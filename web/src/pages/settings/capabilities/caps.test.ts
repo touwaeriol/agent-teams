@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { McpServerView, SkillView } from "@/api/views";
-import { groups, iconProblem, mcpItem, mcpJsonOf, parseMcpJson, skillItem, tile } from "./caps";
+import { draftOf, groups, iconProblem, mcpItem, mcpJsonOf, parseMcpJson, skillItem, tile } from "./caps";
 
 const skill = (name: string, builtin = false): SkillView => ({ id: builtin ? "" : `sk_${name}`, name, description: `${name} desc`, builtin, size: 1, file_count: 2, icon: "" });
 const server = (over: Partial<McpServerView> = {}): McpServerView => ({
@@ -58,5 +58,11 @@ describe("技能与 MCP", () => {
   it("writes one saved server back as .mcp.json that reads the same", () => {
     const text = mcpJsonOf(server());
     expect(parseMcpJson(text, base)[0]).toMatchObject({ name: "pg", transport: "stdio", command: "npx", args: ["pg-mcp"], env: { DATABASE_URL: "••••••" } });
+  });
+
+  it("draftOf keeps only the fields the API accepts", () => {
+    const d = draftOf(server(), { icon: "data:image/png;base64,AA" });
+    expect(Object.keys(d).sort()).toEqual(["args", "command", "description", "env", "headers", "icon", "name", "read_only", "transport", "url"]);
+    expect(d.icon).toBe("data:image/png;base64,AA");
   });
 });

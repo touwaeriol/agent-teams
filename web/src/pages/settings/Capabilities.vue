@@ -18,7 +18,7 @@ import IconPicker from "./capabilities/IconPicker.vue";
 import ItemRow, { type RowCommand } from "./capabilities/ItemRow.vue";
 import McpDialog from "./capabilities/McpDialog.vue";
 import SkillDrawer from "./capabilities/SkillDrawer.vue";
-import { groups, mcpItem, skillItem, type Item, type Tab } from "./capabilities/caps";
+import { draftOf, groups, mcpItem, skillItem, type Item, type Tab } from "./capabilities/caps";
 
 const skillList = useSkills();
 const mcpList = useMcpServers();
@@ -55,8 +55,7 @@ const remove = useAction((item: Item) => (item.kind === "mcp" ? mcpActions.remov
 
 function saveIcon(item: Item, icon: string) {
   if (item.kind === "skill") return skillActions.setIcon(item.skill!.id, icon);
-  const m = item.server!;
-  return mcpActions.update(m.id, { ...m, icon });
+  return mcpActions.update(item.server!.id, draftOf(item.server!, { icon }));
 }
 
 const ACTIONS: Record<RowCommand, (item: Item) => void> = {

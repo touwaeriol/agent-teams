@@ -101,10 +101,10 @@ export function parseMcpJson(text: string, base: Pick<McpDraft, "description" | 
   }
   const root = isObject(raw) && isObject(raw.mcpServers) ? raw.mcpServers : raw;
   if (!isObject(root) || Object.keys(root).length === 0) throw new Error($t("没有找到服务器：在 mcpServers 里按名称写上每个服务器"));
-  return Object.entries(root).map(([name, e]) => draftOf(name, e as Entry, base));
+  return Object.entries(root).map(([name, e]) => entryDraft(name, e as Entry, base));
 }
 
-function draftOf(name: string, e: Entry, base: Pick<McpDraft, "description" | "icon" | "read_only">): McpDraft {
+function entryDraft(name: string, e: Entry, base: Pick<McpDraft, "description" | "icon" | "read_only">): McpDraft {
   if (!isObject(e)) throw new Error($t("{name} 的配置要是一个对象", { name }));
   if (typeof e.command === "string") {
     return { ...base, name, transport: "stdio", command: e.command, args: strings(e.args, name), env: pairs(e.env, name) };
@@ -138,6 +138,12 @@ export function mcpJsonOf(m: McpServerView): string {
       ? { command: m.command, ...(m.args?.length ? { args: m.args } : {}), ...(Object.keys(m.env ?? {}).length ? { env: m.env } : {}) }
       : { type: m.transport, url: m.url, ...(Object.keys(m.headers ?? {}).length ? { headers: m.headers } : {}) };
   return JSON.stringify({ mcpServers: { [m.name]: entry } }, null, 2);
+}
+
+/** draftOf is the editable part of a saved server (the API rejects the view's other fields). */
+export function draftOf(m: McpServerView, patch: Partial<McpDraft> = {}): McpDraft {
+  const { name, description, icon, transport, command, args, env, url, headers, read_only } = m;
+  return { name, description, icon, transport, command, args, env, url, headers, read_only, ...patch };
 }
 
 export const MCP_EXAMPLE = JSON.stringify(

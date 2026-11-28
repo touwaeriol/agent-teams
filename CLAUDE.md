@@ -35,7 +35,13 @@ Real-Claude end-to-end runs: `deploy/e2e/README.md` (`up.sh <scratch>` then `run
 
 ## Conventions
 
-- Keep functions small and flat: early returns, dispatch tables, no deep nesting.
+- Code review checks six things, in this order:
+  - **Abstraction**: name the concept once (a type, a helper, a table-driven rule), not a copy per caller.
+  - **Reuse**: before writing a helper or component, look for one: `internal/store`, `msg`, `credvault`, `icon`, `web/src/components/common`, `useAction`. Extend it rather than fork it.
+  - **Decoupling**: packages talk through small exported functions. HTTP handlers only parse, authorize and map errors; rules live in the domain package. Vue pages wire components, while pure logic goes in a `.ts` file with its own vitest.
+  - **Low nesting**: keep functions small and flat, using early returns and dispatch tables (`Record<Command, fn>`, `switch` over error kinds).
+  - **Concise**: no dead code, no speculative options, and one comment line per non-obvious why. A retired feature is deleted, not left behind a flag (data drops wait for a go-ahead).
+  - **Low intrusion**: a change touches as few files as it needs. Optional additions to the protocol are ignored by older daemons and clients. Never reshape shared helpers for one caller.
 - Schema changes are new goose migrations (`000N0_name.sql`, next free number, with a Down when it can be reversed) plus a test in `server/migrations/migrations_test.go`; `TestLatest` pins the highest version.
 - A new route needs its line in `policy.csv` (`TestEveryRouteHasExplicitPolicy`) and a regenerated `web/src/api/openapi.json` + `schema.d.ts` (`TestOpenAPIUpToDate`).
 - Scheduled work is a built-in `jobs.Job` registered in `server/internal/engine/jobs.go` (name, title, description, default interval, optional wake channel and timeout, a one-round `Run` returning a summary), never a bare goroutine with a ticker: every job runs on River (a periodic job per task, one run at a time under its advisory lock), the registry records every run, and the admin console's 后台任务 page lists, pauses, reschedules (interval or cron) and runs it. Other River jobs add their workers through `jobs.Registry.Workers()` and share its client.
