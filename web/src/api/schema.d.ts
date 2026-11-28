@@ -3467,7 +3467,7 @@ export interface components {
         FlowDraft: {
             description?: string;
             edges?: components["schemas"]["FlowEdge"][] | null;
-            /** @description The flow of the projects that pick none */
+            /** @description Listed first (projects that pick nothing follow every flow) */
             is_default?: boolean;
             name: string;
             steps: components["schemas"]["FlowStep"][] | null;
@@ -4439,7 +4439,7 @@ export interface components {
             thread_model?: string;
             /** @enum {string} */
             work_mode?: "worktree" | "clone";
-            /** @description [] = my default workflow, [none] = no workflow, else workflow ids (at most 10) */
+            /** @description [] = all my workflows, [none] = no workflow, else workflow ids (at most 10) */
             workflows?: string[];
         };
         ProjectUsage: {
@@ -4501,7 +4501,7 @@ export interface components {
             waiting: number;
             /** @enum {string} */
             work_mode: "worktree" | "clone";
-            /** @description The workflows (流程图) its thread leads follow, any number (the lead picks the one that fits each task): [] = my default workflow, [none] = no workflow, else workflow ids */
+            /** @description The workflows (流程图) its thread leads follow, any number (the lead picks the one that fits each task): [] = all my workflows, [none] = no workflow, else workflow ids */
             workflows: string[] | null;
         };
         PutLayoutInputBody: {

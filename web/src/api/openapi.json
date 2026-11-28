@@ -2430,7 +2430,7 @@
             ]
           },
           "is_default": {
-            "description": "The flow of the projects that pick none",
+            "description": "Listed first (projects that pick nothing follow every flow)",
             "type": "boolean"
           },
           "name": {
@@ -5598,7 +5598,7 @@
             "type": "string"
           },
           "workflows": {
-            "description": "[] = my default workflow, [none] = no workflow, else workflow ids (at most 10)",
+            "description": "[] = all my workflows, [none] = no workflow, else workflow ids (at most 10)",
             "items": {
               "type": "string"
             },
@@ -5775,7 +5775,7 @@
             "type": "string"
           },
           "workflows": {
-            "description": "The workflows (流程图) its thread leads follow, any number (the lead picks the one that fits each task): [] = my default workflow, [none] = no workflow, else workflow ids",
+            "description": "The workflows (流程图) its thread leads follow, any number (the lead picks the one that fits each task): [] = all my workflows, [none] = no workflow, else workflow ids",
             "items": {
               "type": "string"
             },

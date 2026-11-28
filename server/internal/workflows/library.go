@@ -115,7 +115,7 @@ func uniqueName(err error, name string) error {
 }
 
 // Delete removes a flow and takes it out of every project that picked it (a project left with
-// none falls back to the user's default).
+// none falls back to every flow).
 func Delete(ctx context.Context, db store.DB, userID, id string) error {
 	tag, err := store.Exec(ctx, db, `DELETE FROM at_workflows WHERE user_id = $1 AND id = $2`, userID, id)
 	if err != nil {
@@ -129,22 +129,15 @@ func Delete(ctx context.Context, db store.DB, userID, id string) error {
 	return err
 }
 
-// ForProject is the flows a project's leads follow, in the project's order: the picked ones,
-// else the user's default (none for [none], or when the user has no default). Picked ids that no
-// longer exist are skipped.
+// ForProject is the flows a project's leads follow, in the project's order: the picked ones, else
+// (nothing picked) every flow of the user, so a new flow reaches every project that keeps the
+// default; none for [none]. Picked ids that no longer exist are skipped.
 func ForProject(ctx context.Context, db store.DB, userID string, picks []string) ([]Flow, error) {
 	if slices.Contains(picks, ProjectNone) {
 		return nil, nil
 	}
 	if len(picks) == 0 {
-		w, err := scan(store.QueryRow(ctx, db, `SELECT `+cols+` FROM at_workflows WHERE user_id = $1 AND is_default`, userID))
-		if store.IsNoRows(err) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		return []Flow{w}, nil
+		return List(ctx, db, userID)
 	}
 	out := []Flow{}
 	for _, id := range picks {

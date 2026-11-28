@@ -8,7 +8,8 @@ import { RouterLink } from "vue-router";
 import { useRoles, useWorkflows } from "@/api/queries";
 import type { ProjectView } from "@/api/views";
 import { usesAsk } from "@/lib/roles";
-import { NO_FLOW, pickFlows } from "@/pages/settings/workflows/flow";
+import FlowCard from "@/pages/settings/workflows/FlowCard.vue";
+import { checkedFlows, roleChoices, toggleFlow } from "@/pages/settings/workflows/flow";
 import ApprovalRows from "./ApprovalRows.vue";
 import Heading from "./Heading.vue";
 import Row from "./Row.vue";
@@ -21,12 +22,12 @@ const roles = useRoles();
 const ask = computed(() => usesAsk(roles.data.value?.roles ?? []));
 const flows = useWorkflows();
 const flowList = computed(() => flows.data.value?.workflows ?? []);
-const flowOptions = computed(() => [{ value: NO_FLOW, label: $t("不用流程") }, ...flowList.value.map((f) => ({ value: f.id, label: f.name }))]);
-const flowHint = computed(() => {
-  const def = flowList.value.find((f) => f.is_default);
-  return def ? $t("没选时用默认流程（{name}）", { name: def.name }) : $t("没选时不用流程");
-});
-const picked = computed(() => (props.project.workflows ?? []).filter((id) => id === NO_FLOW || flowList.value.some((f) => f.id === id)));
+const flowIds = computed(() => flowList.value.map((f) => f.id));
+const stored = computed(() => props.project.workflows ?? []);
+const checked = computed(() => checkedFlows(stored.value, flowIds.value));
+const followsAll = computed(() => stored.value.length === 0);
+const choices = computed(() => roleChoices(roles.data.value?.roles ?? []));
+const tick = (id: string, on: boolean) => update.mutate({ workflows: toggleFlow(stored.value, flowIds.value, id, on) });
 const POLICY: { value: ProjectView["merge_policy"]; label: string }[] = [
   { value: "pr", label: $t("提交 PR 即完成") },
   { value: "auto", label: $t("检查通过后自动合并") },
@@ -42,22 +43,32 @@ const MERGE = [
 <template>
   <div class="flex flex-col">
     <Heading>{{ $t("高级") }}</Heading>
-    <Row :title="$t('工作流程')" :desc="$t('讨论串的组长拆任务时参考的流程图，可以选多个，组长按每个任务挑合适的流程。改了以后，新开的组长会话按新流程。')">
-      <el-select
-        :model-value="picked"
-        multiple
-        collapse-tags
-        collapse-tags-tooltip
-        :max-collapse-tags="2"
-        :placeholder="flowHint"
-        :aria-label="$t('工作流程')"
-        class="at-select-36 at-raised !w-64"
-        @update:model-value="(v: string[]) => update.mutate({ workflows: pickFlows(v, picked) })"
-      >
-        <el-option v-for="f in flowOptions" :key="f.value" :value="f.value" :label="f.label" />
-      </el-select>
+    <Row :title="$t('工作流程')" :desc="$t('讨论串的组长拆任务时参考这些流程，按每个任务挑合适的一个。默认全部带上，以后新建的也会自动带上；鼠标放到流程上看步骤。改了以后，新开的组长会话按新流程。')">
       <RouterLink to="/settings/workflows" class="text-[13px] text-brand hover:underline">{{ $t("编辑流程") }}</RouterLink>
     </Row>
+    <div v-if="flowList.length" class="flex flex-col gap-1.5 pb-3">
+      <div class="flex flex-wrap gap-2">
+        <el-popover v-for="f in flowList" :key="f.id" trigger="hover" placement="bottom-start" :width="'auto'" :show-after="150" popper-class="!max-w-[min(820px,90vw)] !rounded-xl">
+          <template #reference>
+            <label
+              :class="[
+                'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-[13px] transition-colors',
+                checked.includes(f.id) ? 'border-brand/50 bg-brand/5' : 'border-border bg-panel text-muted-foreground',
+              ]"
+            >
+              <el-checkbox :model-value="checked.includes(f.id)" :aria-label="f.name" @update:model-value="(v: boolean | string | number) => tick(f.id, !!v)" />
+              <span>{{ f.name }}</span>
+              <span class="text-xs text-muted-foreground">{{ $t("{n} 步", { n: (f.steps ?? []).length }) }}</span>
+            </label>
+          </template>
+          <FlowCard :flow="f" :roles="choices" />
+        </el-popover>
+      </div>
+      <span class="text-xs text-muted-foreground">{{
+        followsAll ? $t("现在：全部流程（含以后新建的）") : checked.length ? $t("现在：选了 {n} 个", { n: checked.length }) : $t("现在：不用流程，组长自己拆")
+      }}</span>
+    </div>
+    <span v-else class="pb-3 text-[13px] text-muted-foreground">{{ $t("还没有流程，去“编辑流程”新建一个。") }}</span>
     <span class="pb-1 text-[13px] text-muted-foreground">{{ $t("审批与交付") }}</span>
     <span v-if="!ask" class="pb-2 text-xs leading-[18px] text-muted-foreground">{{ $t("成员都是“直接执行”，不会弹权限确认。有岗位改成“逐条问”时，这里才有审批方式可设。") }}</span>
     <ApprovalRows v-else :project="project" />

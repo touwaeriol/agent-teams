@@ -143,7 +143,7 @@ func TestLibrary(t *testing.T) {
 	if _, err := Get(ctx, pool, "u2", a.ID); err != ErrNotFound {
 		t.Fatalf("u2 get: %v", err)
 	}
-	if got, _ := ForProject(ctx, pool, "u1", nil); len(got) != 1 || got[0].ID != b.ID {
+	if got, _ := ForProject(ctx, pool, "u1", nil); len(got) != 2 {
 		t.Fatalf("default pick %+v", got)
 	}
 	if got, _ := ForProject(ctx, pool, "u1", []string{ProjectNone}); len(got) != 0 {

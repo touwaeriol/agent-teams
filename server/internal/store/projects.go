@@ -35,7 +35,7 @@ type Project struct {
 	ThreadCodexModel string
 	ThreadEffort     string
 	AutoResume       bool
-	// Workflows are the flows its leads follow: empty = the user's default, [none] = none, else
+	// Workflows are the flows its leads follow: empty = every flow of the user, [none] = none, else
 	// workflow ids.
 	Workflows []string `gorm:"serializer:pgtext"`
 	// Kind is project (default) or session (多仓库会话: one thread, its employee talks to the user

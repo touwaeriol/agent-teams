@@ -82,7 +82,7 @@ type FlowDraft struct {
 	Description string     `json:"description,omitempty" maxLength:"2000"`
 	Steps       []FlowStep `json:"steps" maxItems:"30"`
 	Edges       []FlowEdge `json:"edges" required:"false" maxItems:"60"`
-	IsDefault   bool       `json:"is_default,omitempty" doc:"The flow of the projects that pick none"`
+	IsDefault   bool       `json:"is_default,omitempty" doc:"Listed first (projects that pick nothing follow every flow)"`
 }
 
 // Problem is a validation failure shown to the user (a translatable message).

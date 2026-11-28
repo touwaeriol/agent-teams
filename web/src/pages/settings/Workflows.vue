@@ -87,7 +87,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
         <NavButton />
         <div class="flex min-w-0 flex-1 basis-80 flex-col gap-1.5">
           <h1 class="text-2xl font-semibold">{{ $t("工作流程") }}</h1>
-          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一件事怎么做：每一步交给哪个岗位、先后顺序、哪些步骤并行、审查不通过退回到哪里。讨论串的组长拆任务时会参考项目的流程；项目没单独选时用默认流程（项目设置 → 高级）。") }}</p>
+          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一件事怎么做：每一步交给哪个岗位、先后顺序、哪些步骤并行、审查不通过退回到哪里。讨论串的组长拆任务时会参考项目的流程；项目默认带上全部流程，可以在 项目设置 → 高级 里去掉不要的。") }}</p>
         </div>
         <el-dropdown trigger="click" @command="(i: number) => startNew(options[i]!.draft)">
           <el-button type="primary" class="h-[38px]">{{ $t("新建流程") }}</el-button>
@@ -100,7 +100,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
       </header>
 
       <Loading v-if="list.isLoading.value" />
-      <EmptyState v-else-if="flows.length === 0 && !current" :title="$t('还没有工作流程')" :description="$t('新建一个流程，或从预设开始。第一个流程会成为默认流程，所有项目的组长都会参考它。')">
+      <EmptyState v-else-if="flows.length === 0 && !current" :title="$t('还没有工作流程')" :description="$t('新建一个流程，或从预设开始。所有项目默认都会带上你的全部流程。')">
         <template #icon><FlowIcon /></template>
         <template #action>
           <div class="flex flex-wrap justify-center gap-2">
@@ -121,13 +121,12 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
             @click="open(f)"
           >
             {{ f.name }}
-            <span v-if="f.is_default" class="rounded bg-muted px-1.5 text-[11px] text-muted-foreground">{{ $t("默认") }}</span>
           </button>
           <span v-if="current && !current.id" class="flex h-9 items-center rounded-lg border border-dashed border-brand px-3 text-[13px] font-medium">{{ current.draft.name || $t("新流程") }}{{ $t("（未保存）") }}</span>
         </div>
 
         <template v-if="current">
-          <div class="grid gap-3 sm:grid-cols-[minmax(0,280px)_minmax(0,1fr)_auto] sm:items-end">
+          <div class="grid gap-3 sm:grid-cols-[minmax(0,280px)_minmax(0,1fr)] sm:items-end">
             <Field v-slot="{ id }" :label="$t('流程名称')">
               <el-input :id="id" :model-value="current.draft.name" maxlength="40" @update:model-value="(v: string) => edit({ ...current!.draft, name: v })" />
             </Field>
@@ -140,10 +139,6 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
                 @update:model-value="(v: string) => edit({ ...current!.draft, description: v })"
               />
             </Field>
-            <label class="flex h-9 items-center gap-2 text-[13px]">
-              <el-switch :model-value="!!current.draft.is_default" @update:model-value="(v) => edit({ ...current!.draft, is_default: !!v })" />
-              {{ $t("默认流程") }}
-            </label>
           </div>
 
           <FlowEditor :key="current.id ?? 'new'" :model-value="current.draft" :roles="choices" @update:model-value="edit" />
@@ -156,7 +151,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
             <ConfirmAction
               v-if="current.id"
               :title="$t('删除流程 {name}？', { name: current.draft.name })"
-              :description="$t('选了这个流程的项目会改用默认流程；已经在做的讨论串下次开会话时生效。')"
+              :description="$t('所有项目都会去掉这个流程；已经在做的讨论串下次开会话时生效。')"
               @confirm="remove.mutate(current!.id!)"
             />
             <el-button v-if="dirty && current.id" @click="open(flows.find((f) => f.id === current!.id)!)">{{ $t("放弃修改") }}</el-button>

@@ -165,12 +165,41 @@ function clone<T>(v: T): T {
 /** The project pick meaning "no flow at all" (alone in at_projects.workflows). */
 export const NO_FLOW = "none";
 
+/** The flows a project follows, as ids: nothing stored = every flow, [none] = none. */
+export function checkedFlows(picks: string[], all: string[]): string[] {
+  if (picks.includes(NO_FLOW)) return [];
+  if (picks.length === 0) return all;
+  return all.filter((id) => picks.includes(id));
+}
+
 /**
- * A project's flow picks after the multi-select changed from prev to next: choosing 不用流程 clears
- * the flows, choosing a flow drops 不用流程; at most 10.
+ * What to store after ticking (on) or unticking a flow: every flow ticked = [] (so flows made later
+ * join too), none ticked = [none], else the ticked ids in list order (the server takes at most 10).
  */
-export function pickFlows(next: string[], prev: string[]): string[] {
-  const added = next.filter((v) => !prev.includes(v));
-  if (added.includes(NO_FLOW)) return [NO_FLOW];
-  return next.filter((v) => v !== NO_FLOW).slice(0, 10);
+export function toggleFlow(picks: string[], all: string[], id: string, on: boolean): string[] {
+  const now = new Set(checkedFlows(picks, all));
+  if (on) now.add(id);
+  else now.delete(id);
+  const next = all.filter((f) => now.has(f));
+  if (next.length === all.length) return [];
+  if (next.length === 0) return [NO_FLOW];
+  return next.slice(0, 10);
+}
+
+/** A flow drawn small (the hover card): steps in columns by depth, plus its reject and branch notes. */
+export interface FlowPreview {
+  columns: FlowStep[][];
+  rejects: { from: string; to: string; label: string }[];
+  branches: { from: string; to: string; label: string }[];
+}
+
+export function flowPreview(f: Pick<FlowView, "steps" | "edges">): FlowPreview {
+  const steps = f.steps ?? [];
+  const edges = f.edges ?? [];
+  const placed = layout(steps, edges);
+  const columns: FlowStep[][] = [];
+  for (const s of placed) (columns[Math.round((s.x ?? 0) / COL)] ??= []).push(s);
+  const name = (id: string) => steps.find((s) => s.id === id)?.name ?? id;
+  const notes = (kind: EdgeKind) => edges.filter((e) => (e.kind ?? "next") === kind).map((e) => ({ from: name(e.from), to: name(e.to), label: e.label ?? "" }));
+  return { columns: columns.filter(Boolean), rejects: notes("reject"), branches: notes("branch") };
 }

@@ -33,7 +33,7 @@ type ProjectView struct {
 	ThreadCodexModel string    `json:"thread_codex_model" doc:"Codex model of Codex leads and members; '' = each role's model"`
 	ThreadEffort     string    `json:"thread_effort" doc:"'' = each role's effort; low | medium | high | xhigh | max"`
 	AutoResume       bool      `json:"auto_resume" doc:"Continue threads paused by a usage limit once it resets"`
-	Workflows        []string  `json:"workflows" doc:"The workflows (流程图) its thread leads follow, any number (the lead picks the one that fits each task): [] = my default workflow, [none] = no workflow, else workflow ids"`
+	Workflows        []string  `json:"workflows" doc:"The workflows (流程图) its thread leads follow, any number (the lead picks the one that fits each task): [] = all my workflows, [none] = no workflow, else workflow ids"`
 	Kind             string    `json:"kind" enum:"project,session" doc:"project, or session (多仓库会话: one employee the user talks to directly in thread 1; no coordinator)"`
 	Waiting          int       `json:"waiting"`
 	ThreadsActive    int       `json:"threads_active"`
@@ -91,7 +91,7 @@ type ProjectUpdate struct {
 	ThreadCodexModel *string        `json:"thread_codex_model,omitempty" maxLength:"100" doc:"Codex model of Codex leads and members; '' = each role's model"`
 	ThreadEffort     *string        `json:"thread_effort,omitempty" maxLength:"16" doc:"'' | low | medium | high | xhigh | max"`
 	AutoResume       *bool          `json:"auto_resume,omitempty"`
-	Workflows        *[]string      `json:"workflows,omitempty" maxItems:"10" doc:"[] = my default workflow, [none] = no workflow, else workflow ids (at most 10)"`
+	Workflows        *[]string      `json:"workflows,omitempty" maxItems:"10" doc:"[] = all my workflows, [none] = no workflow, else workflow ids (at most 10)"`
 }
 
 type projectsInput struct {

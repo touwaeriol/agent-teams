@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { reactive } from "vue";
 import type { RoleView } from "@/api/views";
-import { addEdge, draftOf, freeName, layout, looseSteps, newStepId, NO_FLOW, pickFlows, presets, removeStep, roleChoices, roleLabel, unlabeledBranches } from "./flow";
+import { addEdge, checkedFlows, draftOf, flowPreview, freeName, layout, looseSteps, newStepId, NO_FLOW, presets, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
 
 const role = (tier: string, key: string, title: string) => ({ tier, role: key, title }) as unknown as RoleView;
 const team = [role("coordinator", "coordinator", "统筹"), role("lead", "lead", "组长"), role("member", "dev", "开发"), role("member", "qa", "测试")];
@@ -72,10 +72,35 @@ describe("workflow page logic", () => {
   });
 
   it("lets a project pick several flows, or none alone", () => {
-    expect(pickFlows(["a", "b"], ["a"])).toEqual(["a", "b"]);
-    expect(pickFlows(["a", NO_FLOW], ["a"])).toEqual([NO_FLOW]);
-    expect(pickFlows([NO_FLOW, "b"], [NO_FLOW])).toEqual(["b"]);
-    expect(pickFlows([], ["a"])).toEqual([]);
-    expect(pickFlows(Array.from({ length: 12 }, (_, i) => `f${i}`), [])).toHaveLength(10);
+    const all = ["a", "b", "c"];
+    expect(checkedFlows([], all)).toEqual(all);
+    expect(checkedFlows([NO_FLOW], all)).toEqual([]);
+    expect(checkedFlows(["c", "gone", "a"], all)).toEqual(["a", "c"]);
+    expect(toggleFlow([], all, "b", false)).toEqual(["a", "c"]);
+    expect(toggleFlow(["a", "c"], all, "b", true)).toEqual([]);
+    expect(toggleFlow(["a"], all, "a", false)).toEqual([NO_FLOW]);
+    expect(toggleFlow([NO_FLOW], all, "b", true)).toEqual(["b"]);
+    const many = Array.from({ length: 12 }, (_, i) => `f${i}`);
+    expect(toggleFlow([], many, "f0", false)).toHaveLength(10);
+  });
+
+  it("draws a flow small: columns by depth, reject and branch notes", () => {
+    const p = flowPreview({
+      steps: [
+        { id: "a", name: "开发", role: "dev" },
+        { id: "b", name: "测试", role: "qa" },
+        { id: "c", name: "文档", role: "dev" },
+        { id: "d", name: "审查", role: "reviewer" },
+      ],
+      edges: [
+        { from: "a", to: "b", kind: "next" },
+        { from: "a", to: "c", kind: "next" },
+        { from: "b", to: "d", kind: "branch", label: "通过" },
+        { from: "d", to: "a", kind: "reject", label: "有问题" },
+      ],
+    });
+    expect(p.columns.map((c) => c.map((s) => s.id))).toEqual([["a"], ["b", "c"], ["d"]]);
+    expect(p.rejects).toEqual([{ from: "审查", to: "开发", label: "有问题" }]);
+    expect(p.branches).toEqual([{ from: "测试", to: "审查", label: "通过" }]);
   });
 });
