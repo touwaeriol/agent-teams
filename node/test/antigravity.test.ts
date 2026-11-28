@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -28,7 +28,7 @@ let h: Harness | undefined;
 let logFile = "";
 const tmp: string[] = [];
 afterEach(async () => {
-  for (const k of ["FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_REPLAY", "FAKE_AGY_INIT_MS"]) delete process.env[k];
+  for (const k of ["FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_REPLAY", "FAKE_AGY_INIT_MS", "FAKE_AGY_STDERR_LATE_MS"]) delete process.env[k];
   for (const d of tmp.splice(0)) rmSync(d, { recursive: true, force: true });
   if (!h) return;
   const invalid = [...h.console.invalid];
@@ -63,7 +63,7 @@ type Call = { method: string; argv?: string[]; env?: Record<string, string>; cwd
 async function startAgy() {
   logFile = join(process.env.TMPDIR ?? tmpdir(), `fake-agy-${process.pid}-${Date.now()}.jsonl`);
   process.env.FAKE_AGY_LOG = logFile;
-  h = await startHarness({ agyCommand: AGY, nodeCmd: NODE_CMD, passEnv: ["FAKE_AGY_LOG", "FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_INIT_MS"] });
+  h = await startHarness({ agyCommand: AGY, nodeCmd: NODE_CMD, passEnv: ["FAKE_AGY_LOG", "FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_INIT_MS", "FAKE_AGY_STDERR_LATE_MS"] });
   return () => (existsSync(logFile) ? readFileSync(logFile, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Call) : []);
 }
 
@@ -324,6 +324,16 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect((await h!.console.waitType("session.event", (b) => b.kind === "turn_ended")).body).toMatchObject({ result_subtype: "error", is_error: true });
   });
 
+  it("keeps the AGY_ERROR detail when agy's stderr line comes after the result (two pipes race)", async () => {
+    process.env.FAKE_AGY_STDERR_LATE_MS = "60";
+    await startAgy();
+    await openAndRelease("s_BL");
+    await say("s_BL", "m_1", "quota please");
+    const rl = await h!.console.waitType("session.event", (b) => b.kind === "rate_limited");
+    expect(rl.body.detail).toMatch(/RESOURCE_EXHAUSTED: quota exceeded.*"code":429/);
+    expect((await h!.console.waitType("session.event", (b) => b.kind === "turn_ended")).body).toMatchObject({ result_subtype: "error", is_error: true });
+  });
+
   it("reports an ERROR result as an error, never as the answer", async () => {
     await startAgy();
     await openAndRelease("s_BF");
@@ -499,6 +509,23 @@ describe("antigravity permissions (PreToolUse hook)", () => {
     expect(decidePermission(ro, { name: "view_file", args: { AbsolutePath: "/etc/passwd" } }).action).toBe("deny");
     expect(decidePermission(ro, { name: "call_mcp_tool", args: { ServerName: "other", ToolName: "x" } }).action).toBe("deny");
   });
+  it("lets read-only sessions read the staged images folder only: no way out by .. or a symlink, no writes", () => {
+    const side = scratch();
+    const images = join(side, "images");
+    mkdirSync(images);
+    writeFileSync(join(images, "img_1.png"), "x");
+    mkdirSync(join(side, ".agents"));
+    writeFileSync(join(side, ".agents", "hooks.json"), "{}");
+    symlinkSync(join(side, ".agents"), join(images, "out"));
+    const ro = ctx({ policy: policy({ readOnly: true }), agyDirs: [images] });
+    const read = (p: string) => decidePermission(ro, { name: "view_file", args: { AbsolutePath: p } }).action;
+    expect(read(join(images, "img_1.png"))).toBe("allow");
+    expect(read(join(images, "..", ".agents", "hooks.json"))).toBe("deny");
+    expect(read(join(images, "out", "hooks.json"))).toBe("deny");
+    expect(decidePermission(ro, { name: "write_file", args: { Path: join(images, "img_1.png") } }).action).toBe("deny");
+    expect(decidePermission(ctx({ agyDirs: [images] }), { name: "write_file", args: { Path: join(side, ".agents", "hooks.json") } })).toEqual({ action: "ask" }); // agy's deny rule write_file(<sidecar>) refuses it first
+  });
+
   it("always approves platform tools, and only the session's", () => {
     const ro = ctx({ policy: policy({ readOnly: true }) });
     expect(decidePermission(ro, { name: "call_mcp_tool", args: { ServerName: "platform", ToolName: "send_message" } })).toEqual({ action: "approve" });

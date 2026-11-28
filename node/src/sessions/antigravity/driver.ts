@@ -45,6 +45,9 @@ export interface AntigravityDriverDeps {
   onStatus?: (s: "opened" | "not_logged_in" | "not_installed") => void;
 }
 
+/** How long an error result waits for agy's AGY_ERROR stderr line (both are written together). */
+const AGY_ERROR_WAIT_MS = 250;
+
 export const AGY_NOT_INSTALLED = "Antigravity CLI (agy) is not installed on this node: install it with the official script (https://antigravity.google/cli/install.sh) and log in with `agy acp --login`";
 export const AGY_NOT_LOGGED_IN = "agy is not logged in on this node: run `agy acp --login` as the node user";
 
@@ -82,6 +85,8 @@ export class AntigravityDriver implements Driver {
   private models: ModelOption[] = [];
   private approval: "ask" | "auto";
   private agyError: Record<string, unknown> | undefined;
+  /** An error result waiting for its AGY_ERROR detail (stderr): ends the turn now. */
+  private flushError: (() => void) | null = null;
   private readonly opts: AntigravitySessionOptions;
   private readonly sidecarDir: string;
 
@@ -285,7 +290,22 @@ export class AntigravityDriver implements Driver {
     const current = proc === this.proc || (proc === this.retiring?.proc && this.retiring.turnId === this.turnId);
     if (!current) return;
     if (m.event === "step_update") return this.onStep((m.step_update ?? {}) as StepUpdate);
-    if (m.event === "result") return this.finishTurn((m.result ?? {}) as AgyResult);
+    if (m.event === "result") return this.onResult((m.result ?? {}) as AgyResult);
+  }
+
+  /**
+   * agy writes an error's AGY_ERROR line to stderr and its result to stdout: two pipes, either may come
+   * first. An error result without the detail yet waits for it (the line, agy's exit, or AGY_ERROR_WAIT_MS).
+   */
+  private onResult(r: AgyResult): void {
+    if (r.status === "SUCCESS" || interrupted(r) || this.agyError) return this.finishTurn(r);
+    const turnId = this.turnId;
+    const timer = setTimeout(() => this.flushError?.(), AGY_ERROR_WAIT_MS);
+    this.flushError = () => {
+      clearTimeout(timer);
+      this.flushError = null;
+      if (this.turnId === turnId) this.finishTurn(r);
+    };
   }
 
   private onStep(s: StepUpdate): void {
@@ -421,7 +441,9 @@ export class AntigravityDriver implements Driver {
 
   private onStderr(line: string): void {
     const e = parseAgyError(line);
-    if (e) this.agyError = e;
+    if (!e) return;
+    this.agyError = e;
+    this.flushError?.();
   }
 
   /**
@@ -430,6 +452,7 @@ export class AntigravityDriver implements Driver {
    */
   private onExit(proc: NdjsonProcess, e: NdjsonExit): void {
     if (this.closed) return;
+    this.flushError?.(); // all of stderr has been read by now
     if (proc === this.retiring?.proc) {
       const { turnId } = this.retiring;
       this.retiring = null;

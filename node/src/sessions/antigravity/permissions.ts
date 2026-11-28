@@ -3,7 +3,7 @@
 // approval mode decides (auto: approved here; ask: an approval card). The answer maps onto the
 // hook's decisions: "allow" leaves the call to agy's own rules (reads in the workspace), "approve"
 // is auto_approve (agy runs it although headless mode could not ask).
-import { isInside } from "../../util/paths.js";
+import { isInside, realpathLoose } from "../../util/paths.js";
 import { decideTool, type ToolPolicy } from "../policy.js";
 import { commandOf, kindOf, pathOf, platformToolOf, policyTool, type AgyToolCall } from "./mapper.js";
 
@@ -15,7 +15,7 @@ export interface PermissionContext {
   cwd: string;
   /** The session's platform tool names. */
   platformTools: readonly string[];
-  /** Directories agy reads for itself (its MCP schema cache under its HOME), left to agy. */
+  /** Directories agy may read whatever the session (its MCP schema cache, the session's staged images), by real path. */
   agyDirs: readonly string[];
 }
 
@@ -28,7 +28,7 @@ export function decidePermission(c: PermissionContext, call: AgyToolCall): Permi
   if (platformToolOf(call, c.platformTools)) return { action: "approve" };
   const kind = kindOf(call.name);
   const path = pathOf(call);
-  if (kind === "read" && path && c.agyDirs.some((d) => isInside(d, path))) return { action: "allow" };
+  if (kind === "read" && path && inAgyDirs(c.agyDirs, path)) return { action: "allow" };
   const input = kind === "execute" ? { command: commandOf(call) ?? "" } : path ? { file_path: path, path } : {};
   if (kind === "execute" && commandOf(call) === null && c.policy.readOnly) return { action: "deny", reason: "read-only session: command not recognised" };
   if (c.policy.readOnly && !["read", "inert", "execute"].includes(kind)) return { action: "deny", reason: `read-only session: ${call.name} is not allowed` };
@@ -45,4 +45,10 @@ export function decidePermission(c: PermissionContext, call: AgyToolCall): Permi
 export function hookAnswer(a: PermissionAction): { decision: string; reason?: string } {
   if (a.action === "deny") return { decision: "deny", reason: a.reason };
   return { decision: a.action === "approve" ? "auto_approve" : "allow" };
+}
+
+/** path is inside one of dirs once symlinks and ".." are resolved (a link in there leads nowhere else). */
+function inAgyDirs(dirs: readonly string[], path: string): boolean {
+  const real = realpathLoose(path);
+  return real !== null && dirs.some((d) => isInside(realpathLoose(d) ?? d, real));
 }

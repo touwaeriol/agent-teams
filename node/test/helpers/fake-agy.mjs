@@ -149,8 +149,13 @@ function stream() {
       return result({ status: "SUCCESS", response: "" });
     }
     if (text.includes("quota")) {
-      process.stderr.write('AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","code":429,"retryable":true}\n');
-      return result({ status: "ERROR", response: "", error: "RESOURCE_EXHAUSTED: quota exceeded for model", finished_reason: "error" });
+      // stderr and stdout are two pipes: $FAKE_AGY_STDERR_LATE_MS writes the AGY_ERROR line after the result.
+      const line = 'AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","code":429,"retryable":true}\n';
+      const late = Number(process.env.FAKE_AGY_STDERR_LATE_MS ?? 0);
+      if (!late) process.stderr.write(line);
+      result({ status: "ERROR", response: "", error: "RESOURCE_EXHAUSTED: quota exceeded for model", finished_reason: "error" });
+      if (late) setTimeout(() => process.stderr.write(line), late);
+      return;
     }
     if (text.includes("forbidden")) return result({ status: "ERROR", response: "", error: "403 PERMISSION_DENIED: the service has been disabled in this account", finished_reason: "error" });
     if (text.includes("softdeny")) {
