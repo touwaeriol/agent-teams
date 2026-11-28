@@ -3014,7 +3014,7 @@ export interface components {
             custom: components["schemas"]["Resolved"][] | null;
             employee: string;
             /**
-             * @description session: what the latest session reported; role: the role's configured skills and plugins
+             * @description session: what the latest session reported; role: the role's configured skills and MCP servers
              * @enum {string}
              */
             from: "session" | "role";
