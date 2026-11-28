@@ -74,7 +74,7 @@ export interface DaemonOptions {
   /** Session confinement (tests); default probeConfine(). */
   confine?: Confine;
   codexCommand?: string[];
-  /** The agy command (tests: a fake ACP agent); default: found on PATH / ~/.local/bin. */
+  /** The agy command (tests: a fake agy); default: found on PATH / ~/.local/bin. */
   agyCommand?: string[];
   link?: { pingMs?: number; deadMs?: number; backoff?: { minMs: number; maxMs: number } };
   crashDelaysMs?: number[];
@@ -217,7 +217,7 @@ export class Daemon {
       secretPaths: () => this.secretPaths(), hub: this.hub, toolhost: this.toolhost, confine, ...(o.queryFn ? { queryFn: o.queryFn } : {}),
       ...(o.codexCommand ? { codexCommand: o.codexCommand } : {}),
       agyHome: this.agyHome, ...(o.agyCommand ? { agyCommand: o.agyCommand } : {}), log: o.log,
-      agyEnv: () => buildEnv({ base: process.env, home: this.agyHome, passList: [...this.o.passEnv, ...AGY_PASS_ENV] }),
+      agyEnv: () => buildEnv({ base: process.env, home: this.agyHome, passList: [...this.o.passEnv, ...AGY_PASS_ENV] }), nodeCmd: o.nodeCmd,
       // A session saw a runtime's state change (agy logged out, binary gone): report it without waiting for the timer.
       recheck: () => { if (this.monitorOn) void this.runtimeMonitor.poll("periodic"); },
     });

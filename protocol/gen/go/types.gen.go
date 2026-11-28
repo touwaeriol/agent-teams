@@ -37,10 +37,10 @@ func (j *Ack) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Google Antigravity CLI (agy, driven over ACP). Reported even when agy is not
-// installed (installed false, auth none) so the node page can say so; the console
-// schedules antigravity sessions only on nodes that report it installed and logged
-// in.
+// Google Antigravity CLI (agy, driven in its headless stream-json mode). Reported
+// even when agy is not installed (installed false, auth none) so the node page can
+// say so; the console schedules antigravity sessions only on nodes that report it
+// installed and logged in.
 type AntigravityRuntime struct {
 	// oauth: a Google account login (agy acp --login); api_key: GEMINI_API_KEY with
 	// modelProvider gemini; adc: AGY_ADC_AUTH application default credentials; none:
@@ -88,11 +88,12 @@ func (j *AntigravityRuntimeAuth) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// agy acp --process-per-session, one process per session. The ACP sessionId is
-// kept as sdk_session_id (session.opened, ResumeRef, sessions.report).
+// agy --input-format stream-json --output-format stream-json, one process per
+// session. agy's conversation_id is kept as sdk_session_id (session.opened,
+// ResumeRef, sessions.report).
 type AntigravitySessionOptions struct {
-	// How ACP session/request_permission is answered when read_only does not already
-	// reject it. ask: forwarded to the console as approval.request; auto: the daemon
+	// How agy's PreToolUse hook is answered when read_only does not already reject
+	// the call. ask: forwarded to the console as approval.request; auto: the daemon
 	// allows it (bypass roles).
 	Approval AntigravitySessionOptionsApproval `json:"approval"`
 
@@ -7839,6 +7840,9 @@ type RuntimeStatus struct {
 	CheckedAt time.Time `json:"checked_at"`
 
 	// Why the check failed or the CLI did not run; never contains credential content.
+	// A leading "outdated: " means the CLI is older than this daemon supports
+	// (installed, auth unknown: not schedulable until it is upgraded);
+	// "detect_failed: " means the check itself failed.
 	Error *string `json:"error,omitempty,omitzero"`
 
 	// The login is known to be expired (the console treats it like auth none for

@@ -9,7 +9,7 @@ import { readJsonFile, writeFileAtomic } from "../util/jsonl.js";
 import type { Logger } from "../util/log.js";
 import { isInside, resolveInRoot } from "../util/paths.js";
 import { loadImages, removeImages, type ImageFetcher, type LoadedImage } from "./images.js";
-import { ATTACH_DIR, AttachmentExpired, DEFAULT_ATTACHMENT_OPTIONS, downloadAttachment, planDelivery, sweepAttachments, type AttachmentOptions, type AttachmentOutcome, type AttachmentRuntime, type ConsoleHttp, type ResourceLink } from "./attachments.js";
+import { ATTACH_DIR, AttachmentExpired, DEFAULT_ATTACHMENT_OPTIONS, downloadAttachment, planDelivery, sweepAttachments, type AttachmentOptions, type AttachmentOutcome, type AttachmentRuntime, type ConsoleHttp } from "./attachments.js";
 import { Session, type SendFn, type SessionHost, type SessionRecord } from "./session.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type ModeApplied, type ModeChange, type ModelOption } from "./types.js";
 import { codexMode } from "./codex/mode.js";
@@ -319,7 +319,7 @@ export class SessionManager implements SessionHost {
       if (attempt === 0 && body.interrupt_first) await s.driver!.interrupt();
       const budget = this.pdfBudget(s);
       const trial = { used: budget.used };
-      const { text, images, links } = await this.planAttachments(s, body, fetched, trial);
+      const { text, images } = await this.planAttachments(s, body, fetched, trial);
       this.checkCurrent(s);
       const driver = s.driver;
       // Parked while the files were read: start it again (the budget only counts what was pushed).
@@ -327,7 +327,7 @@ export class SessionManager implements SessionHost {
         if (attempt < 2) continue;
         throw new Error("the session stopped before the message could be delivered");
       }
-      const r = await driver.push({ msg_id: body.msg_id, text, priority: body.priority ?? "next", ...(images.length ? { images } : {}), ...(links.length ? { links } : {}) });
+      const r = await driver.push({ msg_id: body.msg_id, text, priority: body.priority ?? "next", ...(images.length ? { images } : {}) });
       if (trial.used !== budget.used) {
         budget.used = trial.used;
         this.persist(s);
@@ -366,13 +366,13 @@ export class SessionManager implements SessionHost {
   /** What the runtime gets: content blocks within its limits (counted in budget) and the [附件] block. */
   private async planAttachments(
     s: Session, body: SessionSend, f: { legacy: { text: string; images: LoadedImage[] }; outcomes: AttachmentOutcome[] }, budget: { used: number },
-  ): Promise<{ text: string; images: LoadedImage[]; links: ResourceLink[] }> {
-    if (!body.attachments?.length) return { ...f.legacy, links: [] };
+  ): Promise<{ text: string; images: LoadedImage[] }> {
+    if (!body.attachments?.length) return f.legacy;
     const plan = await planDelivery(s.spec.runtime as AttachmentRuntime, f.outcomes, budget).catch((err: Error) => {
       this.d.log.warn({ session: s.id, err: err.message }, "attachment planning failed");
-      return { note: `\n\n[附件无法读取：${err.message}]`, images: [], links: [] };
+      return { note: `\n\n[附件无法读取：${err.message}]`, images: [] };
     });
-    return { text: f.legacy.text + plan.note, images: [...f.legacy.images, ...plan.images], links: plan.links };
+    return { text: f.legacy.text + plan.note, images: [...f.legacy.images, ...plan.images] };
   }
 
   /** The PDF budget of the session's current SDK conversation (a new conversation starts from zero). */

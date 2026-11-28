@@ -2522,5 +2522,6 @@
   "谁能用": "Who may use it",
   "还没有 MCP 服务器": "No MCP servers yet",
   "配置（JSON）": "Settings (JSON)",
-  "重新上传": "Upload again"
+  "重新上传": "Upload again",
+  "版本过低，需要升级": "Version too old, upgrade needed"
 }

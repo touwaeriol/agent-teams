@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"gorm.io/gorm/clause"
@@ -35,6 +36,10 @@ func (r NodeRuntime) Ready(now time.Time) bool {
 	}
 	return r.AuthExpiresAt == nil || r.AuthExpiresAt.After(now)
 }
+
+// Outdated: the CLI is installed but older than the daemon supports (protocol node.runtimes error
+// "outdated: …"); it is not Ready (auth unknown) until upgraded.
+func (r NodeRuntime) Outdated() bool { return r.Installed && strings.HasPrefix(r.Error, "outdated:") }
 
 // Same reports whether two reports of a runtime say the same thing (checked_at aside).
 func (r NodeRuntime) Same(o NodeRuntime) bool {

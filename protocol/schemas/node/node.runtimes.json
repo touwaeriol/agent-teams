@@ -87,7 +87,7 @@
           "format": "date-time"
         },
         "error": {
-          "description": "Why the check failed or the CLI did not run; never contains credential content.",
+          "description": "Why the check failed or the CLI did not run; never contains credential content. A leading \"outdated: \" means the CLI is older than this daemon supports (installed, auth unknown: not schedulable until it is upgraded); \"detect_failed: \" means the check itself failed.",
           "type": "string",
           "maxLength": 1000
         }

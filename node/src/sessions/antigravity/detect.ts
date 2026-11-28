@@ -1,15 +1,17 @@
 // Antigravity CLI (agy) detection, each step a separate function (thread #41); the CLI detection
 // framework (RuntimeMonitor) runs them through AntigravityAdapter.detect in sessions/registry.ts.
 // detectInstalled finds the binary, detectVersion runs `agy --version` (offline, no login), detectLogin reads env names and token-file metadata.
-// Never `agy -p`: without a login it waits 60 s for an OAuth code. The ACP handshake (session/new
-// answers -32000 when not logged in) is only a fallback and closes the session it opened.
+// A token file is confirmed with `agy -p /usage --output-format json` (no model call, ~1.4 s with
+// agy 1.5.19). Without any login that command waits 60 s for an OAuth code, so it only runs when a
+// token file is there.
 import { execFile } from "node:child_process";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import type { AntigravityRuntime } from "../../protocol.js";
+import type { ModelOption } from "../../protocol.js";
 import type { Logger } from "../../util/log.js";
-import { AcpClient, AcpFailure, ACP_AUTH_REQUIRED } from "./acp.js";
+import { isAuthError } from "./mapper.js";
 
 export type AgyAuth = NonNullable<AntigravityRuntime["auth"]>;
 
@@ -17,11 +19,11 @@ export type AgyAuth = NonNullable<AntigravityRuntime["auth"]>;
 export const AGY_PASS_ENV = ["GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL", "AGY_ADC_AUTH", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GOOGLE_CLOUD_QUOTA_PROJECT"];
 
 /**
- * Files an OAuth login may leave under agy's HOME. Not verified: agy 1.5.14 was only run without a
- * login; it said "Using file-based token storage because container environment detected" and keeps
- * plugin-secrets.json in ~/.config/antigravity/. Any of these, non-empty, counts as logged in.
+ * Files an OAuth login may leave under agy's HOME; the first is where agy 1.5.16+ keeps it (measured
+ * after `agy acp --login`, file-based token storage). Any of these, non-empty, counts as logged in.
  */
 export const AGY_TOKEN_FILES = [
+  ".gemini/antigravity-cli/antigravity-oauth-token",
   ".gemini/antigravity-cli/oauth_creds.json",
   ".gemini/antigravity-cli/credentials.json",
   ".gemini/antigravity-cli/token.json",
@@ -30,6 +32,25 @@ export const AGY_TOKEN_FILES = [
   ".config/antigravity/credentials.json",
   ".config/antigravity/token.json",
 ];
+
+/**
+ * The oldest agy the stream-json driver supports (official changelog): stream-json output 1.1.8,
+ * --input-format stream-json 1.1.15, -p /usage with --output-format json 1.1.11, PreToolUse hooks
+ * with auto_approve and the hook's toolCall.id/cwd by 1.5.4–1.5.7, --settings by 1.5.8; 1.5.13 stopped
+ * reporting a retried success as status ERROR and 1.5.14 kills a cancelled hook's whole process group
+ * (no hook left waiting after an interrupt). Measured end to end with 1.5.19.
+ */
+export const AGY_MIN_VERSION = "1.5.14";
+
+/** Why this agy is too old for the daemon (node.runtimes error, prefixed "outdated:"), null when it is recent enough (or the version is not x.y.z). */
+export function agyOutdated(version: string): string | null {
+  const parse = (v: string) => /^(\d+)\.(\d+)\.(\d+)/.exec(v)?.slice(1).map(Number);
+  const [have, min] = [parse(version), parse(AGY_MIN_VERSION)!];
+  if (!have) return null;
+  const i = have.findIndex((n, k) => n !== min[k]);
+  if (i < 0 || have[i]! > min[i]!) return null;
+  return `outdated: agy ${version} 版本过低（最低 ${AGY_MIN_VERSION}）：用节点的 agy HOME 运行 agy update（HOME=<agy-home> agy update），或重跑安装脚本，然后点重新检测`;
+}
 
 /**
  * The agy executable: an explicit path (AGENT_TEAMS_AGY_BIN), else `agy` on PATH, else where the
@@ -85,28 +106,39 @@ function nonEmpty(p: string): boolean {
 }
 
 /**
- * Fallback login check over ACP: initialize + session/new in a scratch directory. -32000 means
- * not logged in; a session that opens is closed again (session/close) before agy exits.
+ * Confirms an OAuth login with `agy -p /usage --output-format json`: agy answers from its quota
+ * API without a model call or a conversation. "none" when agy says the login failed; null when it
+ * cannot tell (timeout, no JSON): the token file stands.
  */
-export async function detectLoginAcp(command: string[], env: Record<string, string>, cwd: string, log: Logger, timeoutMs = 15_000): Promise<AgyAuth> {
-  // One deadline for the whole handshake (initialize, session/new, session/close): never more than timeoutMs.
-  const deadline = Date.now() + timeoutMs;
-  const left = () => Math.max(1, deadline - Date.now());
-  const client = new AcpClient({ command, args: ["acp", "--process-per-session"], env, cwd, log });
-  client.on("exit", () => undefined);
-  try {
-    await client.start();
-    await client.request("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } }, left());
-    const s = await client.request<{ sessionId?: string }>("session/new", { cwd, mcpServers: [] }, left());
-    if (s?.sessionId) await client.request("session/close", { sessionId: s.sessionId }, Math.min(3000, left())).catch(() => undefined);
-    return "oauth";
-  } catch (err) {
-    if (err instanceof AcpFailure && err.error.code === ACP_AUTH_REQUIRED) return "none";
-    log.warn({ err: (err as Error).message }, "agy login check failed");
-    return "none";
-  } finally {
-    client.stop();
+export function probeUsage(command: string[], env: Record<string, string>, cwd: string, timeoutMs = 15_000): Promise<AgyAuth | null> {
+  const [cmd, ...pre] = command;
+  return new Promise((resolve) => {
+    const child = execFile(cmd!, [...pre, "-p", "/usage", "--output-format", "json"], { env, cwd, timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (_err, stdout) => {
+      // Only a login error means logged out; any other failure (network, quota API) leaves the token file's word.
+      const text = String(stdout);
+      const status = /"status"\s*:\s*"(\w+)"/.exec(text)?.[1];
+      resolve(status === "SUCCESS" ? "oauth" : status === "ERROR" && isAuthError(text) ? "none" : null);
+    });
+    child.stdin?.end();
+  });
+}
+
+/** agy's models from `agy models` (lines "slug<TAB>name"; 1.5.19 has no JSON output for it). */
+export function listModels(command: string[], env: Record<string, string>, timeoutMs = 15_000): Promise<ModelOption[]> {
+  const [cmd, ...pre] = command;
+  return new Promise((resolve) => {
+    const child = execFile(cmd!, [...pre, "models"], { env, timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (_err, stdout) => resolve(parseModels(String(stdout))));
+    child.stdin?.end();
+  });
+}
+
+export function parseModels(text: string): ModelOption[] {
+  const out: ModelOption[] = [];
+  for (const line of text.split("\n")) {
+    const m = /^([a-z0-9][a-z0-9.-]*)\t+(.+)$/.exec(line.trim());
+    if (m && !out.some((o) => o.id === m[1])) out.push({ id: m[1]!.slice(0, 200), name: m[2]!.trim().slice(0, 200), efforts: [] });
   }
+  return out.slice(0, 100);
 }
 
 export interface AgyProbeOptions {
@@ -116,9 +148,9 @@ export interface AgyProbeOptions {
   /** The resolved agy command (detectInstalled), null when not installed. */
   command: string[] | null;
   log: Logger;
-  /** Run the ACP fallback when no env or token file tells (default true). */
-  acpFallback?: boolean;
-  /** Budget of the whole probe (RuntimeMonitor's probeTimeoutMs); default 5 s for the version plus 15 s for the ACP check. */
+  /** Confirm a token file with `agy -p /usage` (default true). */
+  confirm?: boolean;
+  /** Budget of the whole probe (RuntimeMonitor's probeTimeoutMs); default 5 s for the version plus 15 s for the usage check. */
   timeoutMs?: number;
 }
 
@@ -128,9 +160,15 @@ export async function probeAntigravity(o: AgyProbeOptions): Promise<AntigravityR
   const start = Date.now();
   const cli = (await detectVersion(o.command, o.env, o.timeoutMs ? Math.min(5000, Math.max(1000, Math.floor(o.timeoutMs / 3))) : 5000)) ?? "";
   if (!cli) return { cli: "", auth: "none", installed: false };
+  // Too old to drive: not schedulable (auth none in hello), and no login check that could hang.
+  if (agyOutdated(cli)) return { cli, auth: "none", installed: true };
   let auth = detectLogin(o.home, o.env);
   const left = o.timeoutMs ? Math.max(1000, o.timeoutMs - (Date.now() - start)) : 15_000;
-  if (!auth && o.acpFallback !== false) auth = await detectLoginAcp(o.command, o.env, scratchDir(o.home), o.log, left);
+  if (auth === "oauth" && o.confirm !== false) {
+    const seen = await probeUsage(o.command, o.env, scratchDir(o.home), left);
+    if (seen === "none") o.log.warn("agy has a token file but its login does not work");
+    auth = seen ?? auth;
+  }
   return { cli, auth: auth ?? "none", installed: true };
 }
 
@@ -177,4 +215,15 @@ export function writeAgySettings(home: string, env: Record<string, string | unde
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(file, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
   return true;
+}
+
+/** The deny rules of agy's settings.json (a session's --settings repeats them: it replaces the list). */
+export function agySettingsDeny(home: string): string[] {
+  try {
+    const s = JSON.parse(readFileSync(agySettingsFile(home), "utf8")) as { permissions?: { deny?: unknown } };
+    const deny = s.permissions?.deny;
+    return Array.isArray(deny) ? deny.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
 }

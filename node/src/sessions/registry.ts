@@ -19,11 +19,12 @@ import { CodexDriver } from "./codex/driver.js";
 import { findRollout } from "../move/transcripts.js";
 import type { CodexHub } from "./codex/hub.js";
 import { AntigravityDriver } from "./antigravity/driver.js";
-import { AGY_PASS_ENV, AGY_TOKEN_FILES, detectInstalled, detectLogin, probeAntigravity, writeAgySettings } from "./antigravity/detect.js";
+import { AGY_PASS_ENV, AGY_TOKEN_FILES, agyOutdated, agySettingsDeny, detectInstalled, detectLogin, listModels, probeAntigravity, writeAgySettings } from "./antigravity/detect.js";
+import { shellQuote } from "../git/platform.js";
 import { CODEX_PASS_ENV } from "./env.js";
-import { acpMcpServers, codexMcpServers, type MaterializedPlugin } from "./plugins.js";
+import { agyMcpServers, codexMcpServers, type MaterializedPlugin } from "./plugins.js";
 import type { MaterializedSkills } from "./skills.js";
-import type { Driver, DriverContext } from "./types.js";
+import type { Driver, DriverContext, ModelOption } from "./types.js";
 
 /** What a session brings beyond its spec: skill bundle and plugin copies, already on disk. */
 export interface SessionAssets {
@@ -94,10 +95,12 @@ export interface RuntimeDeps {
   confine?: Confine;
   /** HOME of every agy process on this node (its login, settings and conversations live there). */
   agyHome?: string;
-  /** The agy command (tests: a fake ACP agent); default: detectInstalled (AGENT_TEAMS_AGY_BIN, PATH, ~/.local/bin). */
+  /** The agy command (tests: a fake agy); default: detectInstalled (AGENT_TEAMS_AGY_BIN, PATH, ~/.local/bin). */
   agyCommand?: string[];
   /** Environment agy itself runs with for the probe (the node's pass list plus AGY_PASS_ENV). */
   agyEnv?: () => Record<string, string>;
+  /** This daemon's command (its internal helpers, e.g. agy-hook). */
+  nodeCmd?: string[];
   log?: Logger;
   /** Asks RuntimeMonitor for a check now (a session saw a runtime's state change). */
   recheck?: () => void;
@@ -194,11 +197,12 @@ export class CodexAdapter implements RuntimeAdapter {
 }
 
 /**
- * Google Antigravity CLI (agy) over ACP, one process per session (sessions/antigravity). agy has
- * no CODEX_HOME-like variable, so all its processes get one node-level HOME (agyHome) where an
- * admin logs in once (`HOME=<agyHome> agy acp --login`); auto update is turned off. No usage report.
- * Detection (detectAntigravity): agy is looked up and `agy --version` / the login check run again
- * only when forced or when the binary, a token file under agyHome or the login env changed.
+ * Google Antigravity CLI (agy) in its headless stream-json mode, one process per session
+ * (sessions/antigravity). agy has no CODEX_HOME-like variable, so all its processes get one
+ * node-level HOME (agyHome) where an admin logs in once (`HOME=<agyHome> agy acp --login`); auto
+ * update is turned off. No usage report. Detection: agy is looked up and `agy --version` / the
+ * login check run again only when forced or when the binary, a token file under agyHome or the
+ * login env changed.
  */
 export class AntigravityAdapter implements RuntimeAdapter {
   readonly id = "antigravity" as const;
@@ -209,19 +213,13 @@ export class AntigravityAdapter implements RuntimeAdapter {
   private last: RuntimeState | null = null;
   /** Binary + token files + login env as of the last probe; an unforced check re-probes only when this changes. */
   private stamp = "";
-  /**
-   * When an unforced check probes again although nothing it watches changed: the login is not seen in
-   * the env or a token file (logged out, or logged in where we do not look, e.g. a token path not yet
-   * verified or the keyring), so only the ACP check can tell; Infinity otherwise.
-   */
-  private retryAt = Infinity;
+  /** agy models, listed once per MODELS_TTL_MS. */
+  private models: { at: number; list: Promise<ModelOption[]> } | null = null;
   private readonly now: () => number;
-  private readonly retryMs: number;
   private readonly maxProbeMs: number;
 
-  constructor(private readonly d: RuntimeDeps, o: { now?: () => number; retryMs?: number; maxProbeMs?: number } = {}) {
+  constructor(private readonly d: RuntimeDeps, o: { now?: () => number; maxProbeMs?: number } = {}) {
     this.now = o.now ?? Date.now;
-    this.retryMs = o.retryMs ?? 5 * 60_000;
     this.maxProbeMs = o.maxProbeMs ?? AGY_PROBE_MAX_MS;
   }
 
@@ -246,17 +244,16 @@ export class AntigravityAdapter implements RuntimeAdapter {
     return [bin, bin ? fileStamp(bin) ?? "-" : "-", ...this.watchPaths().map((f) => fileStamp(f) ?? "-"), env.GEMINI_API_KEY ? "key" : "-", env.AGY_ADC_AUTH ?? "-"].join("|");
   }
 
-  /** RuntimeDetector: installed/version/login of agy (detectInstalled, detectVersion, detectLogin with the ACP fallback). */
+  /** RuntimeDetector: installed/version/login of agy (detectInstalled, detectVersion, detectLogin confirmed by agy -p /usage). */
   async detect(o: DetectOptions): Promise<RuntimeState> {
     const env = this.env();
     const command = this.resolveCommand();
-    if (!o.force && this.last && this.stampOf(command, env) === this.stamp && this.now() < this.retryAt) return this.last;
+    if (!o.force && this.last && this.stampOf(command, env) === this.stamp) return this.last;
     // At most AGY_PROBE_MAX_MS even when the caller allows more (the daemon's start check), so agy never holds up hello.
     const timeoutMs = Math.min(o.timeoutMs ?? this.maxProbeMs, this.maxProbeMs);
     this.current = await probeAntigravity({ home: this.home, env, command, log: this.d.log ?? silentLogger, timeoutMs });
     if (this.current.installed) writeAgySettings(this.home, env, this.d.log);
     this.stamp = this.stampOf(command, env);
-    this.retryAt = this.current.installed !== false && (this.current.auth === "none" || !detectLogin(this.home, env)) ? this.now() + this.retryMs : Infinity;
     this.last = antigravityState(this.current, command);
     return this.last;
   }
@@ -269,13 +266,31 @@ export class AntigravityAdapter implements RuntimeAdapter {
   }
 
   createDriver(ctx: DriverContext, a: SessionAssets): Driver {
-    return new AntigravityDriver(ctx, { toolhost: this.d.toolhost, command: () => this.resolveCommand(), pluginServers: acpMcpServers(a.plugins), onStatus: (s) => this.noteStatus(s), ...(this.d.confine ? { confine: this.d.confine } : {}) });
+    const nodeCmd = this.d.nodeCmd ?? [process.execPath, process.argv[1] ?? "agent-teams-node"];
+    return new AntigravityDriver(ctx, {
+      toolhost: this.d.toolhost, command: () => this.resolveCommand(), home: this.home,
+      hookCommand: (url) => [...nodeCmd, "agy-hook", url].map(shellQuote).join(" "),
+      pluginServers: agyMcpServers(a.plugins, this.d.log), baseDeny: () => agySettingsDeny(this.home), models: () => this.listModels(ctx.env),
+      onStatus: (s) => this.noteStatus(s), ...(this.d.confine ? { confine: this.d.confine } : {}),
+    });
+  }
+
+  /** agy's models, cached for MODELS_TTL_MS (an empty list is asked again next time). */
+  private listModels(env: Record<string, string>): Promise<ModelOption[]> {
+    const command = this.resolveCommand();
+    if (!command) return Promise.resolve([]);
+    if (!this.models || this.now() - this.models.at > MODELS_TTL_MS) this.models = { at: this.now(), list: listModels(command, env) };
+    const cached = this.models;
+    return cached.list.then((list) => {
+      if (!list.length && this.models === cached) this.models = null;
+      return list;
+    });
   }
 
   /**
-   * What a session start saw: a session that opened means agy is installed and logged in, -32000
-   * means logged out, a missing binary means not installed. Taken as the current state and handed
-   * to RuntimeMonitor at once (d.recheck), without spawning agy again.
+   * What a session start saw: a session that opened means agy is installed and logged in, an
+   * authentication failure means logged out, a missing binary means not installed. Taken as the
+   * current state and handed to RuntimeMonitor at once (d.recheck), without spawning agy again.
    */
   noteStatus(s: "opened" | "not_logged_in" | "not_installed"): void {
     const before = JSON.stringify(this.current);
@@ -293,7 +308,9 @@ export class AntigravityAdapter implements RuntimeAdapter {
   }
 }
 
-/** Budget of one agy check (version + ACP login check), whatever the caller allows. */
+const MODELS_TTL_MS = 60 * 60_000;
+
+/** Budget of one agy check (version + usage login check), whatever the caller allows. */
 export const AGY_PROBE_MAX_MS = 15_000;
 
 /**
@@ -303,9 +320,12 @@ export const AGY_PROBE_MAX_MS = 15_000;
  */
 export function antigravityState(r: AntigravityRuntime, command: string[] | null): RuntimeState {
   if (r.installed === false) return { installed: false, auth: "unknown", error: "agy not found" };
+  const outdated = agyOutdated(r.cli ?? "");
   const auth = r.auth === "oauth" ? "subscription" : r.auth === "api_key" || r.auth === "adc" ? "api_key" : "none";
   const path = command?.at(-1);
-  return { installed: true, ...(r.cli ? { version: r.cli } : {}), ...(path && path.startsWith("/") ? { path } : {}), auth };
+  const found = { installed: true, ...(r.cli ? { version: r.cli } : {}), ...(path && path.startsWith("/") ? { path } : {}) };
+  // Too old: installed but not usable, whatever its login (the console schedules only a known login).
+  return outdated ? { ...found, auth: "unknown", error: outdated } : { ...found, auth };
 }
 
 /** The runtimes of this daemon, by id. */

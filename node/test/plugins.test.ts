@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildClaudeOptions } from "../src/sessions/claude/options.js";
-import { acpMcpServers, codexMcpServers, materializePlugins, sdkMcpServers, standaloneServers, withRoot } from "../src/sessions/plugins.js";
+import { agyMcpServers, codexMcpServers, materializePlugins, sdkMcpServers, standaloneServers, withRoot } from "../src/sessions/plugins.js";
 import type { PluginBundle } from "../src/protocol.js";
 
 const employee = { name: "dev-1", tier: "member" as const, project_id: "p1", thread_no: 3 };
@@ -126,6 +126,6 @@ describe("plugins", () => {
     const codex = codexMcpServers(extra);
     expect(codex.github).toEqual({ url: "https://api.example.com/mcp", http_headers: { Authorization: "Bearer t0k" }, default_tools_approval_mode: "approve" });
     expect(codex.pg).toEqual({ command: "npx", args: ["pg-mcp"], env: { DATABASE_URL: "postgres://x" } });
-    expect(acpMcpServers(extra).map((s) => s.name)).toEqual(["github", "pg"]);
+    expect(Object.keys(agyMcpServers(extra))).toEqual(["github", "pg"]);
   });
 });

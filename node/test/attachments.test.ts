@@ -13,7 +13,7 @@ import {
   type AttachmentOptions, type ConsoleHttp, type SavedAttachment,
 } from "../src/sessions/attachments.js";
 import { claudeContent, codexImages } from "../src/sessions/images.js";
-import { promptBlocks } from "../src/sessions/antigravity/driver.js";
+import { promptText } from "../src/sessions/antigravity/driver.js";
 import { ToolBroker } from "../src/toolhost/broker.js";
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
@@ -292,7 +292,6 @@ describe("what the runtime gets directly", () => {
     const d = await planDelivery("claude", outcomes, budget);
     expect(d.images.map((i) => [i.id, i.media_type, i.data?.length])).toEqual([["img_p1", "image/png", maxImage], ["img_d1", "application/pdf", 15 * MB]]);
     expect(budget.used).toBe(base64Length(15 * MB));
-    expect(d.links).toEqual([]);
     expect(d.note).toContain("[附件]");
     expect(d.note).not.toContain("save_attachment");
     expect(d.note).toContain(".project-files/");
@@ -337,15 +336,15 @@ describe("what the runtime gets directly", () => {
     expect(d.note).toMatch(/img_pdf .*只给路径/);
   });
 
-  it("Antigravity: small images as image blocks, the rest as resource_link plus the path", async () => {
+  it("Antigravity: every attachment by path (agy's stream input is text only)", async () => {
     const dir = workdir();
     const img = savedFile(dir, "img_i", "image/webp", 1000);
     const pdf = savedFile(dir, "img_pdf", "application/pdf", MB);
     const d = await planDelivery("antigravity", [{ ref: img.ref, saved: img }, { ref: pdf.ref, saved: pdf }]);
-    expect(d.images.map((i) => i.id)).toEqual(["img_i"]);
-    expect(d.links).toEqual([{ type: "resource_link", uri: `file://${pdf.abs}`, name: "img_pdf.bin", mimeType: "application/pdf", size: MB }]);
-    const blocks = promptBlocks("hi" + d.note, d.images, d.links);
-    expect(blocks.map((b) => b.type)).toEqual(["text", "image", "resource_link"]);
+    expect(d.images).toEqual([]);
+    expect(d.note).toMatch(/img_i .*只给路径/);
+    expect(d.note).toMatch(/img_pdf .*只给路径/);
+    expect(promptText("hi" + d.note, d.images)).toBe("hi" + d.note);
   });
 });
 
