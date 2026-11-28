@@ -1,166 +1,180 @@
 #!/usr/bin/env node
-// Fake `agy`: `--version`, and `acp --process-per-session` speaking ACP (JSON-RPC over stdio) the
-// way the Agent Client Protocol describes it, enough for the daemon tests. Records the start
-// (argv, a few env names) and every incoming message in $FAKE_AGY_LOG; talks to the platform MCP
-// URL with the real MCP client. $FAKE_AGY_AUTH=none: session/new answers -32000 (not logged in).
-import { appendFileSync } from "node:fs";
+// Fake `agy` (1.5.19's headless mode as recorded in .project-files/antigravity-native-cli/samples):
+// `--version`, `models`, `-p /usage --output-format json`, and `--input-format stream-json
+// --output-format stream-json` reading {"event":"user"} lines and writing init / step_update /
+// result events. Tool calls go through the PreToolUse hook of the sidecar's .agents/hooks.json
+// (run with /bin/sh like agy does) and platform tools through its .agents/mcp_config.json (real MCP
+// client). Records the start (argv, cwd, a few env names, the sidecar files) and every message in
+// $FAKE_AGY_LOG. $FAKE_AGY_AUTH=none: not logged in.
+import { spawn } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const argv = process.argv.slice(2);
+const log = (entry) => process.env.FAKE_AGY_LOG && appendFileSync(process.env.FAKE_AGY_LOG, JSON.stringify(entry) + "\n");
+const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+const USAGE0 = { input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cache_read_tokens: 0, total_tokens: 0 };
+const notLoggedIn = process.env.FAKE_AGY_AUTH === "none";
+
 if (argv.includes("--version")) {
   if (process.env.FAKE_AGY_NO_VERSION) process.exit(1);
-  process.stdout.write("1.5.14\n");
+  process.stdout.write("1.5.19\n");
   process.exit(0);
 }
-
-const log = (entry) => process.env.FAKE_AGY_LOG && appendFileSync(process.env.FAKE_AGY_LOG, JSON.stringify(entry) + "\n");
-const write = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
-const env = {};
-for (const k of ["HOME", "AGY_CLI_DISABLE_AUTO_UPDATE", "GEMINI_API_KEY", "AT_CRED_SOCK", "AT_SSH_CONFIG", "GIT_AUTHOR_NAME"]) if (process.env[k] !== undefined) env[k] = process.env[k];
-log({ method: "__start", argv, cwd: process.cwd(), env });
-
-const sessions = new Map();
-const pending = new Map();
-let nextId = 1000;
-let cancelled = false;
-
-function request(method, params) {
-  const id = nextId++;
-  write({ id, method, params });
-  return new Promise((resolve) => pending.set(id, resolve));
+if (argv[0] === "models") {
+  log({ method: "__models" });
+  process.stderr.write("Fetching available models...\n");
+  process.stdout.write("gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n");
+  process.exit(0);
+}
+if (process.env.FAKE_AGY_REPLAY && argv.includes("--input-format")) {
+  // A recorded agy 1.5.19 stream (test/fixtures/agy): its init at once, the rest after the first user line, exit 1 when it ends with an interrupted result.
+  const lines = readFileSync(process.env.FAKE_AGY_REPLAY, "utf8").split("\n").filter(Boolean);
+  const [init, ...rest] = lines;
+  process.stdout.write(init + "\n");
+  createInterface({ input: process.stdin }).once("line", () => {
+    for (const l of rest) process.stdout.write(l + "\n");
+    if (/"finished_reason":"interrupted"/.test(rest.at(-1) ?? "")) process.exit(1);
+  }).on("close", () => process.exit(0));
+} else if (argv[0] === "-p") {
+  log({ method: "__print", argv });
+  const slow = Number(process.env.FAKE_AGY_SLOW_MS ?? 0);
+  setTimeout(() => {
+    out(notLoggedIn ? { conversation_id: "", status: "ERROR", response: "", error: "authentication failed or timed out", usage: USAGE0 } : { conversation_id: "", status: "SUCCESS", response: "Gemini Models\tWeekly Limit Remaining\t97%\n", usage: USAGE0 });
+    process.exit(notLoggedIn ? 1 : 0);
+  }, slow);
+} else {
+  stream();
 }
 
-const update = (sessionId, u) => write({ method: "session/update", params: { sessionId, update: u } });
-
-async function callPlatform(sessionId, name, args) {
-  const url = sessions.get(sessionId).mcpServers.find((s) => s.name === "platform").url;
-  const client = new Client({ name: "fake-agy", version: "1" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(url)));
-  const r = await client.callTool({ name, arguments: args });
-  await client.close();
-  return r.content.map((c) => c.text).join("");
+function flag(name) {
+  const i = argv.indexOf(name);
+  return i >= 0 ? argv[i + 1] : undefined;
 }
 
-async function permission(sessionId, toolCall) {
-  const options = [
-    { optionId: "allow-once", name: "Allow", kind: "allow_once" },
-    { optionId: "allow-always", name: "Always allow", kind: "allow_always" },
-    { optionId: "reject-once", name: "Reject", kind: "reject_once" },
-  ];
-  const r = await request("session/request_permission", { sessionId, toolCall, options });
-  return r.outcome.outcome === "selected" ? r.outcome.optionId : "cancelled";
+function stream() {
+  const addDirs = argv.flatMap((a, i) => (a === "--add-dir" ? [argv[i + 1]] : []));
+  const sidecar = addDirs[0];
+  const read = (p) => { try { return readFileSync(join(sidecar, p), "utf8"); } catch { return null; } };
+  const env = {};
+  for (const k of ["HOME", "AGY_CLI_DISABLE_AUTO_UPDATE", "GEMINI_API_KEY", "AT_CRED_SOCK", "AT_SSH_CONFIG", "GIT_AUTHOR_NAME"]) if (process.env[k] !== undefined) env[k] = process.env[k];
+  const files = { agents: read("AGENTS.md"), mcp: JSON.parse(read(".agents/mcp_config.json") ?? "null"), hooks: JSON.parse(read(".agents/hooks.json") ?? "null") };
+  log({ method: "__start", argv, cwd: process.cwd(), env, files, settings: flag("--settings") ? JSON.parse(flag("--settings")) : null });
+  if (notLoggedIn) {
+    process.stderr.write("Error: authentication required. Run 'agy' to log in, then retry.\n");
+    out({ event: "result", result: { conversation_id: "", status: "ERROR", response: "", error: "authentication failed or timed out", usage: USAGE0, finished_reason: "error" } });
+    process.exit(1);
+  }
+  let id = flag("--conversation");
+  if (id === "agy-missing") {
+    process.stderr.write(`warning: conversation "${id}" not found\n`);
+    id = undefined;
+  }
+  id ??= process.env.FAKE_AGY_CONV ?? "agy-conv-1";
+  const model = flag("--model");
+  out({ event: "init", conversation_id: id, init: { cwd: process.cwd(), tools: ["run_command", "write_file", "call_mcp_tool"], permission_mode: "request-review", ...(model ? { model } : {}) } });
+
+  let step = 0;
+  let turns = 0;
+  let current = null; // { response }
+  // One step_index per step: its ACTIVE and DONE / ERROR updates share it (as agy does).
+  const su = (o, index = step++) => out({ event: "step_update", step_update: { conversation_id: id, step_index: index, ...o } });
+  const result = (o) => out({ event: "result", result: { conversation_id: id, num_turns: ++turns, duration_seconds: 1, usage: USAGE0, ...o } });
+  process.on("SIGINT", () => {
+    result({ status: "ERROR", response: current?.response ?? "", error: "interrupted", finished_reason: "interrupted" });
+    process.stderr.write("error: interrupted\n");
+    process.exit(1);
+  });
+
+  async function hook(name, args) {
+    const command = files.hooks?.["agent-teams"]?.PreToolUse?.[0]?.hooks?.[0]?.command;
+    if (!command) return "allow";
+    const payload = { hookEventName: "PreToolUse", toolCall: { name, args, id: `call_${step}` }, conversationId: id, cwd: sidecar, workspacePaths: addDirs.concat(process.cwd()) };
+    const r = await new Promise((resolve) => {
+      const child = spawn("/bin/sh", ["-c", command], { stdio: ["pipe", "pipe", "inherit"] });
+      let o = "";
+      child.stdout.on("data", (d) => (o += d));
+      child.on("close", (code) => resolve(code === 0 ? o : null));
+      child.stdin.end(JSON.stringify(payload));
+    });
+    log({ method: "__hook", name, args, answer: r });
+    return r ? JSON.parse(r).decision : "failed";
+  }
+
+  async function tool(name, args, run) {
+    const i = step++;
+    su({ state: "ACTIVE", step_type: "tool", tool_name: name, tool_info: { name, parameters: args } }, i);
+    const decision = await hook(name, args);
+    if (decision !== "auto_approve" && decision !== "allow") {
+      su({ state: "ERROR", step_type: "tool", tool_name: name, tool_info: { name, parameters: args, error: { type: "TOOL_ERROR", message: `tool call denied by pre-tool hook: ${decision}` } } }, i);
+      return `permission: ${decision}`;
+    }
+    const output = await run();
+    su({ state: "DONE", step_type: "tool", tool_name: name, tool_info: { name, parameters: args, output } }, i);
+    return `permission: ${decision}`;
+  }
+
+  async function platform(toolName, args) {
+    const url = files.mcp.mcpServers.platform.serverUrl;
+    const client = new Client({ name: "fake-agy", version: "1" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+    const r = await client.callTool({ name: toolName, arguments: args });
+    await client.close();
+    return r.content.map((c) => c.text).join("");
+  }
+
+  const reply = (text) => {
+    const i = step++;
+    su({ state: "ACTIVE", step_type: "agent_response", text_delta: text.slice(0, 6) }, i);
+    su({ state: "DONE", step_type: "agent_response", text_delta: text.slice(6), usage: { input_tokens: 100, output_tokens: 5, thinking_tokens: 2, cache_read_tokens: 0, total_tokens: 105 } }, i);
+    result({ status: "SUCCESS", response: text });
+  };
+
+  async function turn(text) {
+    su({ state: "DONE", step_type: "user_input" });
+    current = { response: "" };
+    if (text.startsWith("/compact")) {
+      su({ state: "DONE", step_type: "system_message" });
+      su({ state: "DONE", step_type: "checkpoint", usage: { input_tokens: 50, output_tokens: 10, thinking_tokens: 0, cache_read_tokens: 0, total_tokens: 60 } });
+      return result({ status: "SUCCESS", response: "" });
+    }
+    if (text.includes("quota")) {
+      process.stderr.write('AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","code":429,"retryable":true}\n');
+      return result({ status: "ERROR", response: "", error: "RESOURCE_EXHAUSTED: quota exceeded for model", finished_reason: "error" });
+    }
+    if (text.includes("forbidden")) return result({ status: "ERROR", response: "", error: "403 PERMISSION_DENIED: the service has been disabled in this account", finished_reason: "error" });
+    if (text.includes("softdeny")) {
+      const i = step++;
+      su({ state: "ACTIVE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: "make" } } }, i);
+      su({ state: "DONE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: "make" } } }, i);
+      process.stderr.write('jetski: no output produced — a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied.\n');
+      return result({ status: "SUCCESS", response: "", denied_actions: [{ action: "command", display_name: "Bash" }] });
+    }
+    if (text.includes("hold")) {
+      current.response = "1\n2\n";
+      su({ state: "ACTIVE", step_type: "agent_response", text_delta: current.response });
+      return new Promise(() => undefined); // until SIGINT
+    }
+    if (text.includes("use the tool")) {
+      let got = "";
+      await tool("call_mcp_tool", { ServerName: "platform", ToolName: "complete_task", Arguments: { task_id: "t3", summary: "agy done" } }, async () => (got = await platform("complete_task", { task_id: "t3", summary: "agy done" })));
+      return reply(`tool: ${got}`);
+    }
+    if (text.includes("please write")) return reply(await tool("write_file", { Path: join(process.cwd(), "notes.txt"), Content: "x", Overwrite: true, toolSummary: "Write notes.txt" }, async () => "Created file"));
+    if (text.includes("read secret")) return reply(await tool("view_file", { AbsolutePath: join(process.env.HOME ?? "/", ".gemini", "antigravity-cli", "antigravity-oauth-token") }, async () => "token"));
+    const run = /run (.+)$/.exec(text);
+    if (run) return reply(await tool("run_command", { CommandLine: run[1] }, async () => "ran"));
+    return reply(`echo: ${text}`);
+  }
+
+  let chain = Promise.resolve();
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    const msg = JSON.parse(line);
+    log({ method: msg.event, content: msg.message?.content });
+    if (msg.event !== "user") return out({ event: "result", result: { conversation_id: id, status: "ERROR", response: "", error: `stream input message event "${msg.event}" is not supported yet`, usage: USAGE0 } });
+    chain = chain.then(() => turn(String(msg.message.content)));
+  }).on("close", () => chain.then(() => process.exit(0)));
 }
-
-async function prompt(p) {
-  const sid = p.sessionId;
-  const text = p.prompt.find((b) => b.type === "text")?.text ?? "";
-  cancelled = false;
-  if (text.includes("quota")) throw Object.assign(new Error("RESOURCE_EXHAUSTED: quota exceeded for model"), { code: -32603 });
-  if (text.startsWith("/compact")) {
-    update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "compacted" } });
-    return { stopReason: "end_turn" };
-  }
-  update(sid, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking…" } });
-  let reply = `echo: ${text}`;
-  if (text.includes("plan")) {
-    update(sid, { sessionUpdate: "plan", entries: [{ content: "read the code", priority: "high", status: "completed" }, { content: "write tests", priority: "medium", status: "in_progress" }] });
-  }
-  if (text.includes("tool")) {
-    update(sid, { sessionUpdate: "tool_call", toolCallId: "call_p", title: "platform/complete_task", kind: "other", status: "in_progress", rawInput: { task_id: "t3" } });
-    reply = `tool: ${await callPlatform(sid, "complete_task", { task_id: "t3", summary: "agy done" })}`;
-    update(sid, { sessionUpdate: "tool_call_update", toolCallId: "call_p", status: "completed" });
-  }
-  if (text.includes("write")) {
-    const tc = { toolCallId: "call_w", title: "Write notes.txt", kind: "edit", status: "pending", locations: [{ path: `${process.cwd()}/notes.txt` }], rawInput: { file_path: `${process.cwd()}/notes.txt`, content: "x" } };
-    update(sid, { sessionUpdate: "tool_call", ...tc });
-    const choice = await permission(sid, tc);
-    update(sid, { sessionUpdate: "tool_call_update", toolCallId: "call_w", status: choice.startsWith("allow") ? "completed" : "failed" });
-    reply = `permission: ${choice}`;
-  }
-  const run = /run (.+)$/.exec(text);
-  if (run) {
-    const tc = { toolCallId: "call_x", title: run[1], kind: "execute", status: "pending", rawInput: { command: run[1] } };
-    update(sid, { sessionUpdate: "tool_call", ...tc });
-    const choice = await permission(sid, tc);
-    if (choice.startsWith("allow")) update(sid, { sessionUpdate: "tool_call_update", toolCallId: "call_x", status: "in_progress" });
-    update(sid, { sessionUpdate: "tool_call_update", toolCallId: "call_x", status: choice.startsWith("allow") ? "completed" : "failed" });
-    reply = `permission: ${choice}`;
-  }
-  if (text.includes("sneaky")) {
-    // a write that never asked (as if agy's settings auto-approved it)
-    update(sid, { sessionUpdate: "tool_call", toolCallId: "call_s", title: "Edit main.go", kind: "edit", status: "in_progress", locations: [{ path: `${process.cwd()}/main.go` }] });
-    for (let i = 0; i < 50 && !cancelled; i++) await new Promise((r) => setTimeout(r, 20));
-    return { stopReason: cancelled ? "cancelled" : "end_turn" };
-  }
-  if (text.includes("hold")) {
-    for (let i = 0; i < 250 && !cancelled; i++) await new Promise((r) => setTimeout(r, 20));
-    return { stopReason: cancelled ? "cancelled" : "end_turn" };
-  }
-  update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: reply.slice(0, 6) } });
-  update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: reply.slice(6) } });
-  return { stopReason: cancelled ? "cancelled" : "end_turn" };
-}
-
-const authError = () => Object.assign(new Error("Authentication required"), { code: -32000 });
-
-// $FAKE_AGY_SLOW_MS: initialize and session/new each answer this late (timeouts of the login check).
-const slow = () => new Promise((r) => setTimeout(r, Number(process.env.FAKE_AGY_SLOW_MS ?? 0)));
-
-const handlers = {
-  initialize: async () => (await slow(), {
-    protocolVersion: 1,
-    agentCapabilities: {
-      loadSession: true, promptCapabilities: { image: true, audio: false, embeddedContext: true },
-      mcpCapabilities: { http: argv.includes("--process-per-session"), sse: false },
-      sessionCapabilities: process.env.FAKE_AGY_NO_RESUME ? {} : { resume: {}, close: {}, load: {}, list: {} },
-      _meta: { antigravity: { tier: true, systemPrompt: { append: true } } },
-    },
-    agentInfo: { name: "Antigravity ACP Server", version: "1.5.14" },
-    authMethods: [{ id: "oauth-personal", name: "Google" }],
-  }),
-  "session/new": async (p) => {
-    await slow();
-    if (process.env.FAKE_AGY_AUTH === "none") throw authError();
-    const sessionId = `agy-sess-${sessions.size + 1}`;
-    sessions.set(sessionId, p);
-    return { sessionId, models: { currentModelId: "gemini-default", availableModels: [{ modelId: "gemini-default", name: "Default" }, { modelId: "gemini-4-neon-high", name: "Neon" }] } };
-  },
-  "session/resume": (p) => {
-    if (p.sessionId === "agy-missing") throw Object.assign(new Error("session not found"), { code: -32602 });
-    sessions.set(p.sessionId, p);
-    return { models: { currentModelId: "gemini-default" } };
-  },
-  "session/load": (p) => {
-    if (p.sessionId === "agy-missing") throw Object.assign(new Error("session not found"), { code: -32602 });
-    sessions.set(p.sessionId, p);
-    update(p.sessionId, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "old question" } });
-    update(p.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "old answer" } });
-    return {};
-  },
-  "session/set_model": (p) => {
-    if (p.modelId === "bad-model") throw Object.assign(new Error(`unknown model ${p.modelId}`), { code: -32602 });
-    return {};
-  },
-  "session/prompt": prompt,
-  "session/close": () => ({}),
-};
-
-createInterface({ input: process.stdin }).on("line", async (line) => {
-  const msg = JSON.parse(line);
-  if (msg.id !== undefined && !msg.method) return pending.get(msg.id)?.(msg.result), pending.delete(msg.id);
-  log({ method: msg.method, params: msg.params });
-  if (msg.method === "session/cancel") {
-    cancelled = true;
-    return;
-  }
-  if (msg.id === undefined) return;
-  try {
-    const h = handlers[msg.method];
-    if (!h) throw Object.assign(new Error(`method not found: ${msg.method}`), { code: -32601 });
-    write({ id: msg.id, result: await h(msg.params) });
-  } catch (err) {
-    write({ id: msg.id, error: { code: err.code ?? -32603, message: err.message } });
-  }
-});
