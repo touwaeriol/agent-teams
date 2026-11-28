@@ -74,7 +74,7 @@ export interface DaemonOptions {
   /** Session confinement (tests); default probeConfine(). */
   confine?: Confine;
   codexCommand?: string[];
-  /** The agy command (tests: a fake ACP agent); default: found on PATH / ~/.local/bin. */
+  /** The agy command (tests: a fake agy); default: found on PATH / ~/.local/bin. */
   agyCommand?: string[];
   link?: { pingMs?: number; deadMs?: number; backoff?: { minMs: number; maxMs: number } };
   crashDelaysMs?: number[];
