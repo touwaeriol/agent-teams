@@ -3,6 +3,7 @@ import { ConfigError, loadConfig } from "./config.js";
 import { gitSshMain } from "./cred/gitssh.js";
 import { ghMain, gitCredentialMain } from "./cred/helper.js";
 import { Daemon } from "./daemon.js";
+import { agyHookMain } from "./sessions/antigravity/hook.js";
 import { sshProxyMain } from "./ssh/proxy.js";
 import { createLogger } from "./util/log.js";
 import { disableCoreDumps } from "./util/coredump.js";
@@ -18,7 +19,7 @@ usage:
 Defaults come from ~/.config/agent-teams/node.env (AGENT_TEAMS_CONSOLE, AGENT_TEAMS_NODE_TOKEN,
 AGENT_TEAMS_ROOT, AGENT_TEAMS_MAX_SESSIONS, AGENT_TEAMS_PASS_ENV). Prefer AGENT_TEAMS_NODE_TOKEN over --token
 (visible in the process list). The console URL must be https:// unless it is localhost or
-AGENT_TEAMS_ALLOW_INSECURE=1 is set. Internal helpers: git-credential, git-ssh, gh, ssh-proxy.
+AGENT_TEAMS_ALLOW_INSECURE=1 is set. Internal helpers: git-credential, git-ssh, gh, ssh-proxy, agy-hook.
 `;
 
 async function main(argv: string[]): Promise<number> {
@@ -34,6 +35,8 @@ async function main(argv: string[]): Promise<number> {
       return gitSshMain(rest, process.env);
     case "ssh-proxy":
       return sshProxyMain(rest, process.env);
+    case "agy-hook":
+      return agyHook(rest);
     case "version":
     case "--version":
       process.stdout.write(`${DAEMON_RELEASE}\n`);
@@ -71,6 +74,12 @@ async function gitCredential(argv: string[]): Promise<number> {
   for (let i = 0; i < argv.length - 1; i += 2) args[argv[i]!.replace(/^--/, "")] = argv[i + 1] ?? "";
   const stdin = op === "get" ? readFileSync(0, "utf8") : "";
   const r = await gitCredentialMain(args, op, stdin);
+  process.stdout.write(r.out);
+  return r.code;
+}
+
+async function agyHook(argv: string[]): Promise<number> {
+  const r = await agyHookMain(argv, readFileSync(0, "utf8"));
   process.stdout.write(r.out);
   return r.code;
 }
