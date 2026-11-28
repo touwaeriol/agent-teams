@@ -254,6 +254,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/skills/{id}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the icon of an admin-created built-in skill */
+        put: operations["admin-set-skill-icon"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users": {
         parameters: {
             query?: never;
@@ -1889,41 +1906,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/secrets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** My secrets (names only) and the ones my MCP servers name but I have not set */
-        get: operations["list-secrets"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/secrets/{name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Set or replace a secret's value */
-        put: operations["put-secret"];
-        post?: never;
-        /** Delete a secret */
-        delete: operations["delete-secret"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/servers": {
         parameters: {
             query?: never;
@@ -2078,6 +2060,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/skill-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One skill's files (to read; skills change only by uploading again) */
+        get: operations["skill-files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/skills": {
         parameters: {
             query?: never;
@@ -2108,6 +2107,23 @@ export interface paths {
         post?: never;
         /** Delete an uploaded skill and remove it from the roles */
         delete: operations["delete-skill"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/{id}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the icon of an uploaded skill */
+        put: operations["set-skill-icon"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3306,12 +3322,15 @@ export interface components {
             args?: string[] | null;
             command?: string;
             description?: string;
+            /** @description Stored sealed; •••••• keeps the stored value */
             env?: {
                 [key: string]: string;
             };
+            /** @description Stored sealed; •••••• keeps the stored value */
             headers?: {
                 [key: string]: string;
             };
+            icon?: string;
             name: string;
             read_only?: boolean;
             /** @enum {string} */
@@ -3878,39 +3897,10 @@ export interface components {
             /** @description JSON manifest for the form's manifest field */
             manifest: string;
         };
-        McpServerView: {
-            args: string[] | null;
-            /** @description stdio: the program the node runs */
-            command: string;
-            /** Format: date-time */
-            created_at: string;
-            description: string;
-            /** @description stdio: environment; values may name ${secret:NAME} */
-            env: {
-                [key: string]: string;
-            };
-            /** @description http / sse: request headers; values may name ${secret:NAME} */
-            headers: {
-                [key: string]: string;
-            };
-            id: string;
-            /** @description Secrets its settings name that I have not set: the server is left out of sessions until they are */
-            missing_secrets: string[] | null;
-            /** @description Its tools show as mcp__<name>__<tool> */
-            name: string;
-            /** @description Only reads: leads (read-only sessions) get only these, with their tools pre-approved */
-            read_only: boolean;
-            /** @description Keys of my roles that tick it */
-            roles: string[] | null;
-            /** @enum {string} */
-            transport: "stdio" | "http" | "sse";
-            /** Format: date-time */
-            updated_at: string;
-            /** @description http / sse: the server's address */
-            url: string;
-        };
         McpServersBody: {
-            servers: components["schemas"]["McpServerView"][] | null;
+            /** @description False: the console has no AGENT_TEAMS_SECRET_KEYS, so servers with env or header values cannot be saved */
+            ready: boolean;
+            servers: components["schemas"]["Server"][] | null;
         };
         MemberMessageInputBody: {
             content: string;
@@ -4990,22 +4980,34 @@ export interface components {
             tasks: components["schemas"]["TaskView"][] | null;
             threads: components["schemas"]["ThreadView"][] | null;
         };
-        SecretPutInputBody: {
-            /** @description Stored sealed; never returned */
-            value: string;
-        };
-        SecretView: {
+        Server: {
+            args: string[] | null;
+            /** @description stdio: the program the node runs */
+            command: string;
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            /** @description stdio: environment; every value shows as •••••• */
+            env: {
+                [key: string]: string;
+            };
+            /** @description http / sse: request headers; every value shows as •••••• */
+            headers: {
+                [key: string]: string;
+            };
+            /** @description '' (a letter tile) or a data: URL of a small image */
+            icon: string;
+            id: string;
+            /** @description Its tools show as mcp__<name>__<tool> */
             name: string;
-            /** @description False: an MCP server names it but no value is stored yet */
-            set: boolean;
-            updated_at?: string;
-            /** @description MCP servers whose settings name it */
-            used_by: string[] | null;
-        };
-        SecretsBody: {
-            /** @description False: the console has no AGENT_TEAMS_SECRET_KEYS, so secrets cannot be stored */
-            ready: boolean;
-            secrets: components["schemas"]["SecretView"][] | null;
+            /** @description Only reads: leads (read-only sessions) get only these, with their tools pre-approved */
+            read_only: boolean;
+            /** @enum {string} */
+            transport: "stdio" | "http" | "sse";
+            /** Format: date-time */
+            updated_at: string;
+            /** @description http / sse: the server's address */
+            url: string;
         };
         ServerAuth: {
             /** @enum {string} */
@@ -5192,10 +5194,21 @@ export interface components {
         Skill: {
             builtin: boolean;
             description: string;
+            /** Format: int64 */
+            file_count: number;
+            /** @description '' (a letter tile, or the web's own picture for a shipped built-in) or a data: URL of a small image */
+            icon: string;
             id: string;
             name: string;
             /** Format: int64 */
             size: number;
+        };
+        SkillFilesBody: {
+            files: components["schemas"]["File"][] | null;
+        };
+        SkillIconInputBody: {
+            /** @description '' (a letter tile) or a data: URL of a PNG, JPEG, WebP or SVG image, at most 256 KB */
+            icon: string;
         };
         SkillsBody: {
             skills: components["schemas"]["Skill"][] | null;
@@ -6341,6 +6354,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "admin-set-skill-icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillIconInputBody"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {
@@ -8028,7 +8074,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["McpServerView"];
+                    "application/json": components["schemas"]["Server"];
                 };
             };
             /** @description Error */
@@ -8063,7 +8109,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["McpServerView"];
+                    "application/json": components["schemas"]["Server"];
                 };
             };
             /** @description Error */
@@ -10674,97 +10720,6 @@ export interface operations {
             };
         };
     };
-    "list-secrets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecretsBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "put-secret": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SecretPutInputBody"];
-            };
-        };
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "delete-secret": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
     "list-servers": {
         parameters: {
             query?: never;
@@ -11157,6 +11112,37 @@ export interface operations {
             };
         };
     };
+    "skill-files": {
+        parameters: {
+            query: {
+                name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillFilesBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "list-skills": {
         parameters: {
             query?: never;
@@ -11229,6 +11215,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "set-skill-icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillIconInputBody"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {

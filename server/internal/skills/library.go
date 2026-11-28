@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/icon"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -25,7 +26,7 @@ const (
 // List returns the shipped built-in skills, the admin-created built-ins (user_id NULL) whose
 // name the user does not use, and the user's own uploads.
 func List(ctx context.Context, db store.DB, userID string) ([]Skill, error) {
-	rows, err := store.Query(ctx, db, `SELECT id, name, description, size, user_id IS NULL FROM at_skills s
+	rows, err := store.Query(ctx, db, `SELECT id, name, description, size, jsonb_array_length(files), icon, user_id IS NULL FROM at_skills s
 		WHERE user_id = $1 OR (user_id IS NULL
 			AND NOT EXISTS (SELECT 1 FROM at_skills o WHERE o.user_id = $1 AND o.name = s.name))
 		ORDER BY user_id IS NOT NULL, name`, userID)
@@ -36,7 +37,7 @@ func List(ctx context.Context, db store.DB, userID string) ([]Skill, error) {
 	out := Builtin()
 	for rows.Next() {
 		var s Skill
-		if err := rows.Scan(&s.ID, &s.Name, &s.Description, &s.Size, &s.Builtin); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Description, &s.Size, &s.FileCount, &s.Icon, &s.Builtin); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -57,8 +58,9 @@ func Names(ctx context.Context, db store.DB, userID string) (map[string]bool, er
 	return out, nil
 }
 
-// Create validates and stores an uploaded skill: the user's own, or a platform built-in
-// every user may tick when userID is "" (admins only).
+// Create validates and stores an uploaded skill: the user's own, or a platform built-in every
+// user may tick when userID is "" (admins only). Uploading a name again replaces its files and
+// keeps its id and icon.
 func Create(ctx context.Context, db store.DB, userID string, files []File) (Skill, error) {
 	s, err := Parse(files)
 	if err != nil {
@@ -68,13 +70,33 @@ func Create(ctx context.Context, db store.DB, userID string, files []File) (Skil
 		return Skill{}, err
 	}
 	raw, _ := json.Marshal(s.Files)
-	s.ID, s.Builtin = store.NewID("sk"), userID == ""
-	err = db.Gorm(ctx).Table("at_skills").Create(map[string]any{"id": s.ID, "user_id": ownerArg(userID), "name": s.Name,
-		"description": s.Description, "files": raw, "size": s.Size}).Error
-	if store.IsUnique(err) {
-		return Skill{}, problem("已经有一个叫 {name} 的技能，先删除它再上传", "name", s.Name)
+	target := "(user_id, name)"
+	if userID == "" {
+		target = "(name) WHERE user_id IS NULL"
 	}
+	s.Builtin = userID == ""
+	err = store.QueryRow(ctx, db, `INSERT INTO at_skills (id, user_id, name, description, files, size) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT `+target+` DO UPDATE SET description = EXCLUDED.description, files = EXCLUDED.files, size = EXCLUDED.size
+		RETURNING id, icon`, store.NewID("sk"), ownerArg(userID), s.Name, s.Description, raw, s.Size).Scan(&s.ID, &s.Icon)
 	return s, err
+}
+
+// Files is one skill's files as the user sees it (a shipped built-in, an admin built-in, or their own).
+func Files(ctx context.Context, db store.DB, userID, name string) ([]File, error) {
+	s, err := load(ctx, db, userID, name)
+	return s.Files, err
+}
+
+// SetIcon changes the icon of one of the user's skills ("" for an admin built-in when userID is "").
+func SetIcon(ctx context.Context, db store.DB, userID, id, img string) error {
+	if err := icon.Check(img); err != nil {
+		return err
+	}
+	tag, err := store.Exec(ctx, db, `UPDATE at_skills SET icon = $3 WHERE id = $1 AND user_id IS NOT DISTINCT FROM $2`, id, ownerArg(userID), img)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
 }
 
 // checkName keeps uploads off the names of shipped built-ins, and user uploads off the

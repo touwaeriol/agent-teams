@@ -63,8 +63,8 @@ type Orchestrator struct {
 	office *office.Registry
 	log    *slog.Logger
 
-	// Vault opens the user's secrets for MCP server settings (${secret:NAME}); nil or not Ready:
-	// servers that name a secret are left out.
+	// Vault opens the sealed env and header values of MCP servers; nil or not Ready: servers with
+	// values are left out.
 	Vault *credvault.Vault
 	// Kick asks the scheduler to look at a project's task queue (set by the engine).
 	Kick func(ctx context.Context, projectID string)

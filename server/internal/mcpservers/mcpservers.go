@@ -1,6 +1,6 @@
 // Package mcpservers is the user's library of standalone MCP servers (at_mcp_servers,
 // docs/v2/mcp-servers.md). Roles tick them by name (at_roles.mcp_servers); session open sends the
-// ticked ones in session.open.mcp_servers with ${secret:NAME} replaced.
+// ticked ones in session.open.mcp_servers. Env and header values are sealed and never returned.
 package mcpservers
 
 import (
@@ -11,8 +11,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/touwaeriol/agent-teams/server/internal/icon"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 )
+
+// Masked stands for a stored env or header value: views show it, and a draft that sends it back
+// keeps the stored value.
+const Masked = "••••••"
 
 // Transports.
 const (
@@ -43,27 +48,30 @@ type Server struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name" doc:"Its tools show as mcp__<name>__<tool>"`
 	Description string            `json:"description"`
+	Icon        string            `json:"icon" doc:"'' (a letter tile) or a data: URL of a small image"`
 	Transport   string            `json:"transport" enum:"stdio,http,sse"`
 	Command     string            `json:"command" doc:"stdio: the program the node runs"`
 	Args        []string          `json:"args"`
-	Env         map[string]string `json:"env" doc:"stdio: environment; values may name ${secret:NAME}"`
+	Env         map[string]string `json:"env" doc:"stdio: environment; every value shows as ••••••"`
 	URL         string            `json:"url" doc:"http / sse: the server's address"`
-	Headers     map[string]string `json:"headers" doc:"http / sse: request headers; values may name ${secret:NAME}"`
+	Headers     map[string]string `json:"headers" doc:"http / sse: request headers; every value shows as ••••••"`
 	ReadOnly    bool              `json:"read_only" doc:"Only reads: leads (read-only sessions) get only these, with their tools pre-approved"`
 	CreatedAt   time.Time         `json:"created_at"`
 	UpdatedAt   time.Time         `json:"updated_at"`
+	sealed      []byte            // the env and header values, a credvault envelope (nil without any)
 }
 
 // Draft is what the user saves.
 type Draft struct {
 	Name        string            `json:"name" maxLength:"48"`
 	Description string            `json:"description,omitempty" required:"false"`
+	Icon        string            `json:"icon,omitempty" required:"false" maxLength:"360000"`
 	Transport   string            `json:"transport" enum:"stdio,http,sse"`
 	Command     string            `json:"command,omitempty" required:"false"`
 	Args        []string          `json:"args,omitempty" required:"false"`
-	Env         map[string]string `json:"env,omitempty" required:"false"`
+	Env         map[string]string `json:"env,omitempty" required:"false" doc:"Stored sealed; •••••• keeps the stored value"`
 	URL         string            `json:"url,omitempty" required:"false"`
-	Headers     map[string]string `json:"headers,omitempty" required:"false"`
+	Headers     map[string]string `json:"headers,omitempty" required:"false" doc:"Stored sealed; •••••• keeps the stored value"`
 	ReadOnly    bool              `json:"read_only,omitempty" required:"false"`
 }
 
@@ -104,7 +112,7 @@ func Normalize(d *Draft) {
 
 // Validate checks a normalized draft.
 func Validate(d Draft) error {
-	checks := []func(Draft) error{checkName, checkTransport, checkPairs}
+	checks := []func(Draft) error{checkName, checkIcon, checkTransport, checkPairs}
 	for _, c := range checks {
 		if err := c(d); err != nil {
 			return err
@@ -119,6 +127,13 @@ func checkName(d Draft) error {
 		return problem("名称只能用小写字母、数字、- 和 _，以字母或数字开头，最长 48 个字符，不能叫 platform 或以 plugin_ 开头")
 	case utf8.RuneCountInString(d.Description) > MaxDescRunes:
 		return problem("说明最长 {n} 个字", "n", MaxDescRunes)
+	}
+	return nil
+}
+
+func checkIcon(d Draft) error {
+	if err := icon.Check(d.Icon); err != nil {
+		return &Problem{msg.Of(err)}
 	}
 	return nil
 }
@@ -167,16 +182,4 @@ func checkValues(vals []string) error {
 		}
 	}
 	return nil
-}
-
-// SecretRefs lists the secrets the server's settings name, in order.
-func (s Server) SecretRefs() []string {
-	vals := append([]string{s.Command, s.URL}, s.Args...)
-	for _, k := range sortedKeys(s.Env) {
-		vals = append(vals, s.Env[k])
-	}
-	for _, k := range sortedKeys(s.Headers) {
-		vals = append(vals, s.Headers[k])
-	}
-	return secretRefs(vals...)
 }

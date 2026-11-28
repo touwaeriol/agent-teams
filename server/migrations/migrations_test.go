@@ -2334,8 +2334,9 @@ INSERT INTO at_projects (id, user_id, name) VALUES ('p1', 'u1', 'P');`); err != 
 	}
 }
 
-// TestMcpServersMigration: 00570 adds at_secrets and at_mcp_servers (names unique per user, a
-// known transport) and at_roles.mcp_servers ({} for existing roles); Down drops them.
+// TestMcpServersMigration: 00570 adds at_mcp_servers (names unique per user, a known transport),
+// at_roles.mcp_servers ({} for existing roles) and at_skills.icon (” for existing skills); Down
+// drops them.
 func TestMcpServersMigration(t *testing.T) {
 	db := open(t, testdb.URL(t))
 	ctx := context.Background()
@@ -2348,7 +2349,8 @@ func TestMcpServersMigration(t *testing.T) {
 	}
 	if _, err := db.Exec(`
 INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x'), ('u2', 'b@example.com', 'x');
-INSERT INTO at_roles (id, user_id, tier, role, title) VALUES ('r1', 'u1', 'member', 'dev', '开发');`); err != nil {
+INSERT INTO at_roles (id, user_id, tier, role, title) VALUES ('r1', 'u1', 'member', 'dev', '开发');
+INSERT INTO at_skills (id, user_id, name, files, size) VALUES ('sk1', 'u1', 'tests', '[]', 0);`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.UpTo(ctx, 570); err != nil {
@@ -2368,16 +2370,14 @@ INSERT INTO at_roles (id, user_id, tier, role, title) VALUES ('r1', 'u1', 'membe
 	if _, err := db.Exec(`INSERT INTO at_mcp_servers (id, user_id, name, transport) VALUES ('m4', 'u1', 'x', 'ws')`); err == nil {
 		t.Fatal("unknown transport")
 	}
-	if _, err := db.Exec(`INSERT INTO at_secrets (id, user_id, name, sealed) VALUES ('s1', 'u1', 'TOKEN', '{}'), ('s2', 'u2', 'TOKEN', '{}')`); err != nil {
-		t.Fatalf("insert secrets: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO at_secrets (id, user_id, name, sealed) VALUES ('s3', 'u1', 'TOKEN', '{}')`); err == nil {
-		t.Fatal("duplicate secret name for one user")
+	var icon string
+	if err := db.QueryRow(`SELECT icon FROM at_skills WHERE id = 'sk1'`).Scan(&icon); err != nil || icon != "" {
+		t.Fatalf("existing skill icon %q %v", icon, err)
 	}
 	if _, err := p.DownTo(ctx, 560); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{`SELECT 1 FROM at_mcp_servers`, `SELECT 1 FROM at_secrets`, `SELECT mcp_servers FROM at_roles`} {
+	for _, q := range []string{`SELECT 1 FROM at_mcp_servers`, `SELECT icon FROM at_skills`, `SELECT mcp_servers FROM at_roles`} {
 		if _, err := db.Exec(q); err == nil {
 			t.Fatalf("%s survived down", q)
 		}

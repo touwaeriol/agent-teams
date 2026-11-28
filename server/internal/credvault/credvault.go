@@ -297,6 +297,6 @@ func UserFsAAD(userID, volume string, generation int) []byte {
 	return fields("user-fs:v1", userID, volume, strconv.Itoa(generation))
 }
 
-// SecretAAD is the AAD of a user's secret (at_secrets, ${secret:NAME} in MCP server settings): the
-// user and the secret's name, so a sealed value copied to another user or name never opens.
-func SecretAAD(userID, name string) []byte { return fields("at-secret:v1", userID, name) }
+// McpAAD is the AAD of an MCP server's sealed env and header values (at_mcp_servers.sealed): the
+// user and the server's id, so the values never open for another user or server.
+func McpAAD(userID, serverID string) []byte { return fields("at-mcp:v1", userID, serverID) }

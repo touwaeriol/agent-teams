@@ -1909,13 +1909,19 @@
             "additionalProperties": {
               "type": "string"
             },
+            "description": "Stored sealed; •••••• keeps the stored value",
             "type": "object"
           },
           "headers": {
             "additionalProperties": {
               "type": "string"
             },
+            "description": "Stored sealed; •••••• keeps the stored value",
             "type": "object"
+          },
+          "icon": {
+            "maxLength": 360000,
+            "type": "string"
           },
           "name": {
             "maxLength": 48,
@@ -3698,115 +3704,16 @@
         ],
         "type": "object"
       },
-      "McpServerView": {
-        "additionalProperties": false,
-        "properties": {
-          "args": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "command": {
-            "description": "stdio: the program the node runs",
-            "type": "string"
-          },
-          "created_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "env": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "stdio: environment; values may name ${secret:NAME}",
-            "type": "object"
-          },
-          "headers": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "http / sse: request headers; values may name ${secret:NAME}",
-            "type": "object"
-          },
-          "id": {
-            "type": "string"
-          },
-          "missing_secrets": {
-            "description": "Secrets its settings name that I have not set: the server is left out of sessions until they are",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "name": {
-            "description": "Its tools show as mcp__\u003cname\u003e__\u003ctool\u003e",
-            "type": "string"
-          },
-          "read_only": {
-            "description": "Only reads: leads (read-only sessions) get only these, with their tools pre-approved",
-            "type": "boolean"
-          },
-          "roles": {
-            "description": "Keys of my roles that tick it",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "transport": {
-            "enum": [
-              "stdio",
-              "http",
-              "sse"
-            ],
-            "type": "string"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "url": {
-            "description": "http / sse: the server's address",
-            "type": "string"
-          }
-        },
-        "required": [
-          "roles",
-          "missing_secrets",
-          "id",
-          "name",
-          "description",
-          "transport",
-          "command",
-          "args",
-          "env",
-          "url",
-          "headers",
-          "read_only",
-          "created_at",
-          "updated_at"
-        ],
-        "type": "object"
-      },
       "McpServersBody": {
         "additionalProperties": false,
         "properties": {
+          "ready": {
+            "description": "False: the console has no AGENT_TEAMS_SECRET_KEYS, so servers with env or header values cannot be saved",
+            "type": "boolean"
+          },
           "servers": {
             "items": {
-              "$ref": "#/components/schemas/McpServerView"
+              "$ref": "#/components/schemas/Server"
             },
             "type": [
               "array",
@@ -3815,7 +3722,8 @@
           }
         },
         "required": [
-          "servers"
+          "servers",
+          "ready"
         ],
         "type": "object"
       },
@@ -7381,35 +7289,10 @@
         ],
         "type": "object"
       },
-      "SecretPutInputBody": {
+      "Server": {
         "additionalProperties": false,
         "properties": {
-          "value": {
-            "description": "Stored sealed; never returned",
-            "maxLength": 16384,
-            "type": "string"
-          }
-        },
-        "required": [
-          "value"
-        ],
-        "type": "object"
-      },
-      "SecretView": {
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "set": {
-            "description": "False: an MCP server names it but no value is stored yet",
-            "type": "boolean"
-          },
-          "updated_at": {
-            "type": "string"
-          },
-          "used_by": {
-            "description": "MCP servers whose settings name it",
+          "args": {
             "items": {
               "type": "string"
             },
@@ -7417,35 +7300,78 @@
               "array",
               "null"
             ]
-          }
-        },
-        "required": [
-          "name",
-          "set",
-          "used_by"
-        ],
-        "type": "object"
-      },
-      "SecretsBody": {
-        "additionalProperties": false,
-        "properties": {
-          "ready": {
-            "description": "False: the console has no AGENT_TEAMS_SECRET_KEYS, so secrets cannot be stored",
+          },
+          "command": {
+            "description": "stdio: the program the node runs",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "stdio: environment; every value shows as ••••••",
+            "type": "object"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "http / sse: request headers; every value shows as ••••••",
+            "type": "object"
+          },
+          "icon": {
+            "description": "'' (a letter tile) or a data: URL of a small image",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "description": "Its tools show as mcp__\u003cname\u003e__\u003ctool\u003e",
+            "type": "string"
+          },
+          "read_only": {
+            "description": "Only reads: leads (read-only sessions) get only these, with their tools pre-approved",
             "type": "boolean"
           },
-          "secrets": {
-            "items": {
-              "$ref": "#/components/schemas/SecretView"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
+          "transport": {
+            "enum": [
+              "stdio",
+              "http",
+              "sse"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "description": "http / sse: the server's address",
+            "type": "string"
           }
         },
         "required": [
-          "secrets",
-          "ready"
+          "id",
+          "name",
+          "description",
+          "icon",
+          "transport",
+          "command",
+          "args",
+          "env",
+          "url",
+          "headers",
+          "read_only",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -8075,6 +8001,14 @@
           "description": {
             "type": "string"
           },
+          "file_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "icon": {
+            "description": "'' (a letter tile, or the web's own picture for a shipped built-in) or a data: URL of a small image",
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -8091,7 +8025,41 @@
           "name",
           "description",
           "builtin",
-          "size"
+          "size",
+          "file_count",
+          "icon"
+        ],
+        "type": "object"
+      },
+      "SkillFilesBody": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/File"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      },
+      "SkillIconInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "icon": {
+            "description": "'' (a letter tile) or a data: URL of a PNG, JPEG, WebP or SVG image, at most 256 KB",
+            "maxLength": 360000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "icon"
         ],
         "type": "object"
       },
@@ -10771,6 +10739,51 @@
         ]
       }
     },
+    "/api/admin/skills/{id}/icon": {
+      "put": {
+        "operationId": "admin-set-skill-icon",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillIconInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change the icon of an admin-created built-in skill",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/users": {
       "get": {
         "operationId": "admin-list-users",
@@ -13072,7 +13085,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/McpServerView"
+                  "$ref": "#/components/schemas/Server"
                 }
               }
             },
@@ -13157,7 +13170,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/McpServerView"
+                  "$ref": "#/components/schemas/Server"
                 }
               }
             },
@@ -16957,115 +16970,6 @@
         ]
       }
     },
-    "/api/secrets": {
-      "get": {
-        "operationId": "list-secrets",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecretsBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "My secrets (names only) and the ones my MCP servers name but I have not set",
-        "tags": [
-          "team"
-        ]
-      }
-    },
-    "/api/secrets/{name}": {
-      "delete": {
-        "operationId": "delete-secret",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Delete a secret",
-        "tags": [
-          "team"
-        ]
-      },
-      "put": {
-        "operationId": "put-secret",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SecretPutInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Set or replace a secret's value",
-        "tags": [
-          "team"
-        ]
-      }
-    },
     "/api/servers": {
       "get": {
         "operationId": "list-servers",
@@ -17634,6 +17538,49 @@
         ]
       }
     },
+    "/api/skill-files": {
+      "get": {
+        "operationId": "skill-files",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillFilesBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One skill's files (to read; skills change only by uploading again)",
+        "tags": [
+          "team"
+        ]
+      }
+    },
     "/api/skills": {
       "get": {
         "operationId": "list-skills",
@@ -17734,6 +17681,51 @@
           }
         },
         "summary": "Delete an uploaded skill and remove it from the roles",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/api/skills/{id}/icon": {
+      "put": {
+        "operationId": "set-skill-icon",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillIconInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change the icon of an uploaded skill",
         "tags": [
           "team"
         ]

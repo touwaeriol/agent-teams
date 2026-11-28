@@ -12,8 +12,7 @@ import (
 
 // addMcpServers puts the MCP servers ticked on the employee's role into session.open
 // (docs/v2/mcp-servers.md): read-only sessions get only reading servers, whose tools Claude may
-// call without asking; ${secret:NAME} is replaced, and a server whose secret is missing is left
-// out (logged). The coordinator never gets any.
+// call without asking; a server whose sealed values do not open is left out (logged). The coordinator never gets any.
 func (o *Orchestrator) addMcpServers(ctx context.Context, q core.DB, userID string, e core.Employee, open *protocol.SessionOpen) error {
 	if e.Tier == "coordinator" {
 		return nil
