@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/workflows"
 )
@@ -127,9 +128,9 @@ func workflowError(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, workflows.ErrNotFound):
-		return fail(http.StatusNotFound, "not_found", "没有这个流程")
+		return failf(http.StatusNotFound, "not_found", "没有这个流程")
 	case workflows.IsProblem(err):
-		return fail(http.StatusUnprocessableEntity, "validation", err.Error())
+		return failErr(http.StatusUnprocessableEntity, "validation", err)
 	}
 	return err
 }
@@ -142,10 +143,10 @@ func (s *Server) workflowChange(ctx context.Context, userID string, picks *[]str
 	}
 	ids := uniqueStrings(*picks)
 	if slices.Contains(ids, workflows.ProjectNone) && len(ids) > 1 {
-		return nil, invalid([]FieldError{{"workflows", "选了“不用流程”就不能再选别的流程"}}, "选了“不用流程”就不能再选别的流程")
+		return nil, invalidField("workflows", msg.T("选了“不用流程”就不能再选别的流程"))
 	}
 	if len(ids) > workflows.MaxPerProject {
-		return nil, invalid([]FieldError{{"workflows", "一个项目最多选 10 个流程"}}, "一个项目最多选 10 个流程")
+		return nil, invalidField("workflows", msg.T("一个项目最多选 {n} 个流程", "n", workflows.MaxPerProject))
 	}
 	for _, id := range ids {
 		if id == workflows.ProjectNone {
@@ -153,7 +154,7 @@ func (s *Server) workflowChange(ctx context.Context, userID string, picks *[]str
 		}
 		if _, err := workflows.Get(ctx, s.store.Pool, userID, id); err != nil {
 			if errors.Is(err, workflows.ErrNotFound) {
-				return nil, invalid([]FieldError{{"workflows", "没有这个流程"}}, "没有这个流程："+id)
+				return nil, invalidField("workflows", msg.T("没有这个流程：{id}", "id", id))
 			}
 			return nil, err
 		}

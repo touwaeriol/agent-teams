@@ -6,12 +6,13 @@ package workflows
 
 import (
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 )
 
 // Limits of one flow.
@@ -84,12 +85,15 @@ type FlowDraft struct {
 	IsDefault   bool       `json:"is_default,omitempty" doc:"The flow of the projects that pick none"`
 }
 
-// Problem is a validation failure shown to the user.
-type Problem struct{ msg string }
+// Problem is a validation failure shown to the user (a translatable message).
+type Problem struct{ text msg.Text }
 
-func (p *Problem) Error() string { return p.msg }
+func (p *Problem) Error() string { return p.text.String() }
 
-func problem(format string, args ...any) error { return &Problem{fmt.Sprintf(format, args...)} }
+// Msg is the translatable message (msg.Of).
+func (p *Problem) Msg() msg.Text { return p.text }
+
+func problem(key string, kv ...any) error { return &Problem{msg.T(key, kv...)} }
 
 // IsProblem reports whether err is a validation failure.
 func IsProblem(err error) bool {
@@ -151,15 +155,15 @@ func checkHeader(d FlowDraft) error {
 	case d.Name == "":
 		return problem("请填写流程名称")
 	case utf8.RuneCountInString(d.Name) > MaxNameRunes:
-		return problem("流程名称最多 %d 个字", MaxNameRunes)
+		return problem("流程名称最多 {n} 个字", "n", MaxNameRunes)
 	case utf8.RuneCountInString(d.Description) > MaxDescRunes:
-		return problem("流程说明最多 %d 个字", MaxDescRunes)
+		return problem("流程说明最多 {n} 个字", "n", MaxDescRunes)
 	case len(d.Steps) == 0:
 		return problem("流程至少要有一个步骤")
 	case len(d.Steps) > MaxSteps:
-		return problem("一个流程最多 %d 个步骤", MaxSteps)
+		return problem("一个流程最多 {n} 个步骤", "n", MaxSteps)
 	case len(d.Edges) > MaxEdges:
-		return problem("一个流程最多 %d 条连线", MaxEdges)
+		return problem("一个流程最多 {n} 条连线", "n", MaxEdges)
 	}
 	return nil
 }
@@ -168,58 +172,58 @@ func checkStep(i int, s FlowStep, roles map[string]bool, ids map[string]bool) er
 	label := stepLabel(i, s)
 	switch {
 	case !stepID.MatchString(s.ID):
-		return problem("%s 的 id 只能是 1–32 个字母、数字、_ 或 -", label)
+		return problem("{step} 的 id 只能是 1–32 个字母、数字、_ 或 -", "step", label)
 	case ids[s.ID]:
-		return problem("步骤 id 重复：%s", s.ID)
+		return problem("步骤 id 重复：{id}", "id", s.ID)
 	case s.Name == "":
-		return problem("第 %d 个步骤没有名称", i+1)
+		return problem("第 {n} 个步骤没有名称", "n", i+1)
 	case utf8.RuneCountInString(s.Name) > MaxNameRunes:
-		return problem("%s 的名称最多 %d 个字", label, MaxNameRunes)
+		return problem("{step} 的名称最多 {n} 个字", "step", label, "n", MaxNameRunes)
 	case utf8.RuneCountInString(s.Instructions) > MaxInstrRunes:
-		return problem("%s 的说明最多 %d 个字", label, MaxInstrRunes)
+		return problem("{step} 的说明最多 {n} 个字", "step", label, "n", MaxInstrRunes)
 	case !slices.Contains(StepKinds, s.Kind):
-		return problem("%s 的类型只能是做事、审查、决策或等用户确认", label)
+		return problem("{step} 的类型只能是做事、审查、决策或等用户确认", "step", label)
 	case !inCanvas(s.X) || !inCanvas(s.Y):
-		return problem("%s 的位置超出画布", label)
+		return problem("{step} 的位置超出画布", "step", label)
 	}
 	return checkStepRole(label, s, roles)
 }
 
-func checkStepRole(label string, s FlowStep, roles map[string]bool) error {
+func checkStepRole(label msg.Text, s FlowStep, roles map[string]bool) error {
 	switch {
 	case s.Role == "" && s.Kind == approvalKind:
 		return nil
 	case s.Role == "":
-		return problem("%s 需要选一个岗位", label)
+		return problem("{step} 需要选一个岗位", "step", label)
 	case s.Role == leadRole || roles[s.Role]:
 		return nil
 	}
-	return problem("%s 的岗位 %s 不在你的团队里", label, s.Role)
+	return problem("{step} 的岗位 {role} 不在你的团队里", "step", label, "role", s.Role)
 }
 
 func checkEdge(i int, e FlowEdge, ids map[string]bool, seen map[FlowEdge]bool) error {
 	switch {
 	case !ids[e.From] || !ids[e.To]:
-		return problem("第 %d 条连线连到了不存在的步骤", i+1)
+		return problem("第 {n} 条连线连到了不存在的步骤", "n", i+1)
 	case e.From == e.To:
-		return problem("第 %d 条连线首尾是同一个步骤", i+1)
+		return problem("第 {n} 条连线首尾是同一个步骤", "n", i+1)
 	case !slices.Contains(EdgeKinds, e.Kind):
-		return problem("第 %d 条连线的类型只能是“然后”“条件分支”或“不通过退回”", i+1)
+		return problem("第 {n} 条连线的类型只能是“然后”“条件分支”或“不通过退回”", "n", i+1)
 	case e.Kind == branchEdge && e.Label == "":
-		return problem("第 %d 条连线是条件分支，请在线上写条件（比如：需要设计）", i+1)
+		return problem("第 {n} 条连线是条件分支，请在线上写条件（比如：需要设计）", "n", i+1)
 	case utf8.RuneCountInString(e.Label) > MaxLabelRunes:
-		return problem("第 %d 条连线的文字最多 %d 个字", i+1, MaxLabelRunes)
+		return problem("第 {n} 条连线的文字最多 {max} 个字", "n", i+1, "max", MaxLabelRunes)
 	case seen[FlowEdge{From: e.From, To: e.To, Kind: e.Kind}]:
-		return problem("第 %d 条连线重复了", i+1)
+		return problem("第 {n} 条连线重复了", "n", i+1)
 	}
 	return nil
 }
 
-func stepLabel(i int, s FlowStep) string {
+func stepLabel(i int, s FlowStep) msg.Text {
 	if s.Name != "" {
-		return "步骤“" + s.Name + "”"
+		return msg.T("步骤“{name}”", "name", s.Name)
 	}
-	return fmt.Sprintf("第 %d 个步骤", i+1)
+	return msg.T("第 {n} 个步骤", "n", i+1)
 }
 
 func inCanvas(v float64) bool { return v >= -MaxCoord && v <= MaxCoord }

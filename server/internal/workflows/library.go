@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -61,7 +62,7 @@ func Create(ctx context.Context, db store.DB, userID string, d FlowDraft) (Flow,
 		return Flow{}, err
 	}
 	if n >= MaxPerUser {
-		return Flow{}, problem("最多 %d 个流程，先删掉不用的", MaxPerUser)
+		return Flow{}, problem(msg.K("最多 {n} 个流程，先删掉不用的"), "n", MaxPerUser)
 	}
 	d.IsDefault = d.IsDefault || n == 0
 	if err := clearDefault(ctx, db, userID, d.IsDefault); err != nil {
@@ -108,7 +109,7 @@ func encode(d FlowDraft) ([]byte, []byte) {
 
 func uniqueName(err error, name string) error {
 	if store.IsUnique(err) {
-		return problem("已经有叫 %s 的流程了", name)
+		return problem(msg.K("已经有叫 {name} 的流程了"), "name", name)
 	}
 	return err
 }
