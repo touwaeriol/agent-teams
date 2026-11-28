@@ -1074,7 +1074,7 @@ export interface CodexRuntime {
   sandbox_ok?: boolean;
 }
 /**
- * Google Antigravity CLI (agy, driven over ACP). Reported even when agy is not installed (installed false, auth none) so the node page can say so; the console schedules antigravity sessions only on nodes that report it installed and logged in.
+ * Google Antigravity CLI (agy, driven in its headless stream-json mode). Reported even when agy is not installed (installed false, auth none) so the node page can say so; the console schedules antigravity sessions only on nodes that report it installed and logged in.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "AntigravityRuntime".
@@ -1983,7 +1983,7 @@ export interface CodexSessionOptions {
   approvals_reviewer?: "user" | "auto_review";
 }
 /**
- * agy acp --process-per-session, one process per session. The ACP sessionId is kept as sdk_session_id (session.opened, ResumeRef, sessions.report).
+ * agy --input-format stream-json --output-format stream-json, one process per session. agy's conversation_id is kept as sdk_session_id (session.opened, ResumeRef, sessions.report).
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "AntigravitySessionOptions".
@@ -1998,7 +1998,7 @@ export interface AntigravitySessionOptions {
    */
   read_only: boolean;
   /**
-   * How ACP session/request_permission is answered when read_only does not already reject it. ask: forwarded to the console as approval.request; auto: the daemon allows it (bypass roles).
+   * How agy's PreToolUse hook is answered when read_only does not already reject the call. ask: forwarded to the console as approval.request; auto: the daemon allows it (bypass roles).
    */
   approval: "ask" | "auto";
   /**

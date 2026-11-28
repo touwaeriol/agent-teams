@@ -60,7 +60,7 @@ var order = []Runtime{
 	// Codex: auto = workspace-write + on-request with approvals reviewed by its auto_review subagent.
 	{ID: Codex, Title: "Codex", YAMLType: "codex", TeamType: "codex", NeedsIsolation: true, LiveModeSwitch: true, Efforts: true,
 		Modes: []string{"auto", "default", "bypassPermissions"}},
-	// Google Antigravity CLI (agy) over ACP; agy picks the model when none is set, and it has no
+	// Google Antigravity CLI (agy) in its headless stream-json mode; agy picks the model when none is set, and it has no
 	// usage API. v1 cannot lead.
 	// Its effort is part of the model id (switching effort = switching model).
 	{ID: Antigravity, Title: "Antigravity", YAMLType: "antigravity", TeamType: "antigravity", NeedsIsolation: true,

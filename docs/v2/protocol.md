@@ -104,9 +104,9 @@
 
 `features` 含 `ssh_gateway` 表示守护进程能接远程服务器（§8.1）：认得 `session.open` 的 `ssh_servers`，会发 `ssh.cert_request`，能处理 `ssh.servers_update`。这样的守护进程还可以带 `"ssh_client": {"version": "OpenSSH_9.6p1"}`（`ssh -V` 的结果，找不到 ssh 就不带）。
 
-`hello.runtimes` 里的 `auth` 是守护进程最近一次检测的结果（启动时探测，之后的变化走 §9.2 的 `node.runtimes`，重连时的 hello 也带最新结果）（Claude：起一次 SDK `query()` 读 `initializationResult().account` 后关闭；Codex：不起进程，看 `OPENAI_API_KEY` 和 `$CODEX_HOME/auth.json` 的结构，见 §9.2；Antigravity：先看环境变量（`GEMINI_API_KEY` + `modelProvider:"gemini"` 为 `api_key`，`AGY_ADC_AUTH` 为 `adc`），再看 token 文件，必要时 `agy acp` 握手——`session/new` 返回 -32000 为 `none`；绝不用 `agy -p` 探测，未登录时它会挂 60 秒等 OAuth）；hello 和 `node.runtimes` 不上报邮箱等个人信息（订阅登录的邮箱只在 `node.usage` 里，见 §9.1）。
+`hello.runtimes` 里的 `auth` 是守护进程最近一次检测的结果（启动时探测，之后的变化走 §9.2 的 `node.runtimes`，重连时的 hello 也带最新结果）（Claude：起一次 SDK `query()` 读 `initializationResult().account` 后关闭；Codex：不起进程，看 `OPENAI_API_KEY` 和 `$CODEX_HOME/auth.json` 的结构，见 §9.2；Antigravity：先看环境变量（`GEMINI_API_KEY` + `modelProvider:"gemini"` 为 `api_key`，`AGY_ADC_AUTH` 为 `adc`），再看 token 文件，有 token 文件时用 `agy -p /usage --output-format json` 确认——result ERROR 为 `none`；没有 token 文件时不跑 `agy -p`，未登录时它会挂 60 秒等 OAuth）；hello 和 `node.runtimes` 不上报邮箱等个人信息（订阅登录的邮箱只在 `node.usage` 里，见 §9.1）。
 
-`runtimes.antigravity`（Google Antigravity CLI `agy`，经 ACP 驱动）没装 agy 时也上报（`installed` 为 false，`auth` 为 none，`cli` 为空），节点页据此显示“Antigravity x.y.z 已登录 / 未登录 / 未安装”；`installed` 不带表示已安装。Antigravity 没有用量接口，不进 `node.usage`；带 `runtime_status` 的守护进程同时在 `node.runtimes` 里报 antigravity（`auth` 映射：`oauth` → `subscription`，`api_key`/`adc` → `api_key`），控制台按它调度；没有这个特性的旧守护进程才按 hello：只把 antigravity 会话派给 hello 里报了 antigravity、已安装且 `auth` 不是 `none` 的节点。
+`runtimes.antigravity`（Google Antigravity CLI `agy`，经它的 headless stream-json 模式驱动）没装 agy 时也上报（`installed` 为 false，`auth` 为 none，`cli` 为空），节点页据此显示“Antigravity x.y.z 已登录 / 未登录 / 未安装”；`installed` 不带表示已安装。Antigravity 没有用量接口，不进 `node.usage`；带 `runtime_status` 的守护进程同时在 `node.runtimes` 里报 antigravity（`auth` 映射：`oauth` → `subscription`，`api_key`/`adc` → `api_key`），控制台按它调度；没有这个特性的旧守护进程才按 hello：只把 antigravity 会话派给 hello 里报了 antigravity、已安装且 `auth` 不是 `none` 的节点。
 
 ### `welcome`（控制台 → 守护进程，不可靠）
 
@@ -152,7 +152,7 @@
   "cwd": "projects/7a1c…/threads/12/dev-2",       // 相对 root
   "prepare": "g_01JD…",                            // 可选：依赖的 git.prepare 命令键，守护进程先确保它已成功
   "prepare_jobs": ["g_01JD…", "g_01JE…"],           // 可选：每个仓库一个 git.prepare，全部成功才开会话（prepare = 第一个，给旧守护进程）
-  "resume": {"sdk_session_id": "8d2f…"},           // 或 {"codex_thread_id": "…"}；antigravity 的 ACP sessionId 也放 sdk_session_id；首次打开为 null
+  "resume": {"sdk_session_id": "8d2f…"},           // 或 {"codex_thread_id": "…"}；antigravity 的 conversation_id 也放 sdk_session_id；首次打开为 null
   "claude": {                                      // runtime=claude 时
     "model": "claude-opus-5-5", "effort": null,
     "system_append": "…",
@@ -176,10 +176,10 @@
                                                    // 成员 config 含 sandbox_workspace_write.writable_roots=[<shared>/.git]、network_access=true；
                                                    // mcp_servers.platform 由守护进程每次 start/resume 自己填（URL 路径秘密，architecture.md §6.3）
   "antigravity": null,                             // runtime=antigravity 时：{"model","read_only","approval","system_append","bash_policy"}；
-                                                   // 每个会话一个 `agy acp --process-per-session`，平台工具以 http MCP 挂进 session/new；ACP sessionId 作 sdk_session_id 上报（session.opened）
-                                                   // model 可为 ""（交给 agy 自己选）；approval：ask = session/request_permission 转成 approval.request，auto = 守护进程就地放行（bypass 岗位）；
-                                                   // read_only = true（只读岗位，如审查员）：守护进程禁用写类工具（文件写入/编辑的 deny 规则）、拒绝一切写类权限请求，命令只放行 bash_policy 允许的；
-                                                   // system_append 追加到 agy 的系统提示（session/new 的 _meta.antigravity.systemPrompt.append），技能内联在里面。Antigravity 不能当统筹或组长。
+                                                   // 每个会话一个 `agy --input-format stream-json --output-format stream-json`，平台工具以 http MCP 写进旁路目录的 .agents/mcp_config.json；init 的 conversation_id 作 sdk_session_id 上报（session.opened）
+                                                   // model 可为 ""（交给 agy 自己选）；approval：ask = agy 的 PreToolUse hook 转成 approval.request，auto = 守护进程就地放行（bypass 岗位）；
+                                                   // read_only = true（只读岗位，如审查员）：守护进程禁用写类工具（`--settings` 的 deny 规则）、hook 拒绝一切写类调用，命令只放行 bash_policy 允许的；
+                                                   // system_append 写进旁路目录的 AGENTS.md（agy 的规则文件），技能内联在里面。Antigravity 不能当统筹或组长。
   "platform_tools": [ {"name": "complete_task", "description": "…", "input_schema": {…}, "blocking": false}, … ],
   "env": {"LANG": "C.UTF-8"},                      // 额外的非秘密环境；守护进程自己加 PATH/HOME/MCP_TOOL_TIMEOUT/git 凭证变量
   "git_credentials": true,                         // 是否装 credential helper 与 gh 包装
@@ -358,13 +358,13 @@
 
 守护进程映射：
 
-| decision | Claude `PermissionResult` | Codex 回应 | Antigravity（ACP `session/request_permission` 的回应） |
+| decision | Claude `PermissionResult` | Codex 回应 | Antigravity（PreToolUse hook 的回答） |
 | --- | --- | --- | --- |
-| allow | `{behavior:'allow', updatedInput: updated_input ?? input}` | `accept`（elicitation：`{action:'accept'}`） | 选 `allow_once` 的 option |
-| allow_always | 上式 + `updatedPermissions: suggestions`（守护进程把每条 `destination` 改写为 `session`） | `acceptForSession` | 也选 `allow_once`：agy 自己的“始终允许”作用范围未实测，而节点上所有 agy 会话共用一个 HOME，可能波及其他（只读）会话；卡片的 `available` 也只给 `allow`/`deny` |
-| deny | `{behavior:'deny', message}` | `decline`（elicitation：`{action:'decline'}`） | 选 `reject_once` 的 option（没有就 `{outcome:'cancelled'}`） |
+| allow | `{behavior:'allow', updatedInput: updated_input ?? input}` | `accept`（elicitation：`{action:'accept'}`） | `{"decision":"auto_approve"}` |
+| allow_always | 上式 + `updatedPermissions: suggestions`（守护进程把每条 `destination` 改写为 `session`） | `acceptForSession` | 同 allow（只放行这一次）：节点上所有 agy 会话共用一个 HOME，不写 agy 自己的“始终允许”；卡片的 `available` 也只给 `allow`/`deny` |
+| deny | `{behavior:'deny', message}` | `decline`（elicitation：`{action:'decline'}`） | `{"decision":"deny","reason":…}` |
 
-Antigravity（`source: "antigravity_permission"`）：`tool_name` 是按 ACP 工具 `kind` 换成的名字（`edit`→`Edit`、`execute`→`Bash` 等，见 node/src/sessions/antigravity/permissions.ts），`input` 是 agy 给的 `rawInput`（取不到时带 `title`）。只读会话（`antigravity.read_only`）的写类请求（edit/delete/move/其他未知类、bash_policy 不允许的命令）守护进程直接拒绝，不发卡片；`approval: "auto"` 的会话就地放行；平台 MCP 工具（kind 为空、`other` 或 `think`，且标题整体是 `platform/<本会话的平台工具名>` 这类格式）总是放行；execute/edit/read 等类的调用不论标题是什么都不算平台工具。只读会话的 read/search 取不到路径时拒绝。
+Antigravity（`source: "antigravity_permission"`）：`tool_name` 是按 agy 工具名换成的名字（`write_file` 等写类→`Edit`、`run_command`→`Bash`、`read_url_content`/`search_web`→`WebFetch`，见 node/src/sessions/antigravity/mapper.ts），`input` 是 hook 收到的工具参数（命令放 `command`，路径放 `file_path`）。只读会话（`antigravity.read_only`）的写类调用（写/编辑、联网、子代理等未知工具、非平台 MCP、bash_policy 不允许的命令）守护进程直接拒绝，不发卡片；读类调用交给 agy 自己的工作区限制，只读会话读工作区外的路径拒绝；`approval: "auto"` 的会话就地放行；平台 MCP 工具（`call_mcp_tool` 且 ServerName 为 `platform`、ToolName 是本会话的平台工具）总是放行。秘密路径和危险命令不论模式都拒绝。
 
 守护进程处理后回 `approval.ack {approval_id}`（可靠）。若对应的 Promise / JSON-RPC 请求已不存在（已取消），回 `approval.ack {approval_id, stale: true}`。
 
