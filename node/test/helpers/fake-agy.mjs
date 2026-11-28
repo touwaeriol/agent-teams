@@ -5,7 +5,7 @@
 // result events. Tool calls go through the PreToolUse hook of the sidecar's .agents/hooks.json
 // (run with /bin/sh like agy does) and platform tools through its .agents/mcp_config.json (real MCP
 // client). Records the start (argv, cwd, a few env names, the sidecar files) and every message in
-// $FAKE_AGY_LOG. $FAKE_AGY_AUTH=none: not logged in.
+// $FAKE_AGY_LOG. $FAKE_AGY_AUTH=none: not logged in; $FAKE_AGY_USAGE_ERROR: /usage fails with that error.
 import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -43,6 +43,10 @@ if (process.env.FAKE_AGY_REPLAY && argv.includes("--input-format")) {
   log({ method: "__print", argv });
   const slow = Number(process.env.FAKE_AGY_SLOW_MS ?? 0);
   setTimeout(() => {
+    if (process.env.FAKE_AGY_USAGE_ERROR) {
+      out({ conversation_id: "", status: "ERROR", response: "", error: process.env.FAKE_AGY_USAGE_ERROR, usage: USAGE0 });
+      process.exit(1);
+    }
     out(notLoggedIn ? { conversation_id: "", status: "ERROR", response: "", error: "authentication failed or timed out", usage: USAGE0 } : { conversation_id: "", status: "SUCCESS", response: "Gemini Models\tWeekly Limit Remaining\t97%\n", usage: USAGE0 });
     process.exit(notLoggedIn ? 1 : 0);
   }, slow);
@@ -75,6 +79,9 @@ function stream() {
   }
   id ??= process.env.FAKE_AGY_CONV ?? "agy-conv-1";
   const model = flag("--model");
+  // $FAKE_AGY_INIT_MS: a slow start (init comes later), before stdin is read.
+  const initMs = Number(process.env.FAKE_AGY_INIT_MS ?? 0);
+  if (initMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, initMs);
   out({ event: "init", conversation_id: id, init: { cwd: process.cwd(), tools: ["run_command", "write_file", "call_mcp_tool"], permission_mode: "request-review", ...(model ? { model } : {}) } });
 
   let step = 0;

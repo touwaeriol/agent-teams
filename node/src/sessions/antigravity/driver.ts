@@ -14,7 +14,7 @@ import { textEvent } from "../claude/mapper.js";
 import type { LoadedImage } from "../images.js";
 import { NdjsonProcess, type NdjsonExit } from "../ndjson.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type EventFields, type ModeApplied, type ModeChange, type ModelOption, type OutgoingMessage, type StartResult } from "../types.js";
-import { addUsage, approvalInput, approvalToolName, deniedNotice, interrupted, parseAgyError, resultError, stepCall, toolEnded, toolStarted, turnEnded, type AgyResult, type AgyToolCall, type StepUpdate, type Usage } from "./mapper.js";
+import { addUsage, approvalInput, approvalToolName, deniedNotice, interrupted, isAuthError, parseAgyError, resultError, stepCall, toolEnded, toolStarted, turnEnded, type AgyResult, type AgyToolCall, type StepUpdate, type Usage } from "./mapper.js";
 import { decidePermission, hookAnswer } from "./permissions.js";
 import { removeSidecar, writeSidecar, type AgyMcpServer } from "./sidecar.js";
 import { join } from "node:path";
@@ -58,6 +58,8 @@ type Setup = { init: { conversation_id?: string } } | { failure: string };
 
 export class AntigravityDriver implements Driver {
   private proc: NdjsonProcess | null = null;
+  /** The agy start in progress: every caller waits for this one instead of starting another. */
+  private starting: Promise<void> | null = null;
   /** agy's conversation id (sdk_session_id). */
   private conversationId: string | null;
   private turnId: string | null = null;
@@ -108,10 +110,16 @@ export class AntigravityDriver implements Driver {
 
   async start(): Promise<StartResult> {
     this.closed = false;
-    await this.spawn();
+    await this.ensureProc();
     this.deps.onStatus?.("opened");
     this.models = (await this.deps.models?.().catch(() => [])) ?? [];
     return { sdk_session_id: this.conversationId, init: this.init() };
+  }
+
+  private async ensureProc(): Promise<void> {
+    if (this.proc) return;
+    this.starting ??= this.spawn().finally(() => (this.starting = null));
+    await this.starting;
   }
 
   /**
@@ -137,7 +145,7 @@ export class AntigravityDriver implements Driver {
     const r = await setup;
     if ("failure" in r) {
       proc.stop();
-      if (/auth/i.test(r.failure)) {
+      if (isAuthError(r.failure)) {
         this.deps.onStatus?.("not_logged_in");
         this.ctx.sink.event({ kind: "error", code: "auth_failed", message: AGY_NOT_LOGGED_IN, fatal: false });
         throw new Error(AGY_NOT_LOGGED_IN);
@@ -243,7 +251,7 @@ export class AntigravityDriver implements Driver {
   /** Writes the prompt, starting agy again first when it is not running (after an interrupt or a model change). */
   private async send(turnId: string, text: string): Promise<void> {
     try {
-      if (!this.proc) await this.spawn();
+      await this.ensureProc();
       if (this.turnId !== turnId) return;
       this.proc!.write({ event: "user", message: { content: text } });
     } catch (err) {

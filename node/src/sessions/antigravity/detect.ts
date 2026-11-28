@@ -11,6 +11,7 @@ import { delimiter, dirname, join } from "node:path";
 import type { AntigravityRuntime } from "../../protocol.js";
 import type { ModelOption } from "../../protocol.js";
 import type { Logger } from "../../util/log.js";
+import { isAuthError } from "./mapper.js";
 
 export type AgyAuth = NonNullable<AntigravityRuntime["auth"]>;
 
@@ -113,8 +114,10 @@ export function probeUsage(command: string[], env: Record<string, string>, cwd: 
   const [cmd, ...pre] = command;
   return new Promise((resolve) => {
     const child = execFile(cmd!, [...pre, "-p", "/usage", "--output-format", "json"], { env, cwd, timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (_err, stdout) => {
-      const status = /"status"\s*:\s*"(\w+)"/.exec(String(stdout))?.[1];
-      resolve(status === "SUCCESS" ? "oauth" : status === "ERROR" ? "none" : null);
+      // Only a login error means logged out; any other failure (network, quota API) leaves the token file's word.
+      const text = String(stdout);
+      const status = /"status"\s*:\s*"(\w+)"/.exec(text)?.[1];
+      resolve(status === "SUCCESS" ? "oauth" : status === "ERROR" && isAuthError(text) ? "none" : null);
     });
     child.stdin?.end();
   });

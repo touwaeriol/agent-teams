@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { McpServer, PluginBundle, PluginFile, PluginMcpServer, SessionOpen } from "../protocol.js";
 import { isInside, resolveInRoot } from "../util/paths.js";
 import { isMarkdown, stripToolGrants } from "./frontmatter.js";
+import type { Logger } from "../util/log.js";
 import type { AgyMcpServer } from "./antigravity/sidecar.js";
 import { employeeDir } from "./skills.js";
 
@@ -123,12 +124,13 @@ export function codexMcpServers(plugins: MaterializedPlugin[]): Record<string, R
 }
 
 /** Plugin MCP servers in agy's mcp_config.json form (Antigravity); agy has no SSE transport, so those are left out. */
-export function agyMcpServers(plugins: MaterializedPlugin[]): Record<string, AgyMcpServer> {
+export function agyMcpServers(plugins: MaterializedPlugin[], log?: Logger): Record<string, AgyMcpServer> {
   const out: Record<string, AgyMcpServer> = {};
   for (const p of plugins) {
     for (const [name, s] of Object.entries(p.mcpServers)) {
       if (s.type === "stdio") out[name] = { command: s.command ?? "", args: s.args ?? [], env: s.env ?? {} };
       if (s.type === "http") out[name] = { serverUrl: s.url ?? "", headers: s.headers ?? {} };
+      if (s.type === "sse") log?.warn({ server: name }, "agy has no SSE MCP servers: plugin server left out");
     }
   }
   return out;

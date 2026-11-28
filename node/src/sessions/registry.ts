@@ -270,7 +270,7 @@ export class AntigravityAdapter implements RuntimeAdapter {
     return new AntigravityDriver(ctx, {
       toolhost: this.d.toolhost, command: () => this.resolveCommand(), home: this.home,
       hookCommand: (url) => [...nodeCmd, "agy-hook", url].map(shellQuote).join(" "),
-      pluginServers: agyMcpServers(a.plugins), baseDeny: () => agySettingsDeny(this.home), models: () => this.listModels(ctx.env),
+      pluginServers: agyMcpServers(a.plugins, this.d.log), baseDeny: () => agySettingsDeny(this.home), models: () => this.listModels(ctx.env),
       onStatus: (s) => this.noteStatus(s), ...(this.d.confine ? { confine: this.d.confine } : {}),
     });
   }

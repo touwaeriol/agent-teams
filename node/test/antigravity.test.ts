@@ -28,7 +28,7 @@ let h: Harness | undefined;
 let logFile = "";
 const tmp: string[] = [];
 afterEach(async () => {
-  for (const k of ["FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_REPLAY"]) delete process.env[k];
+  for (const k of ["FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_REPLAY", "FAKE_AGY_INIT_MS"]) delete process.env[k];
   for (const d of tmp.splice(0)) rmSync(d, { recursive: true, force: true });
   if (!h) return;
   const invalid = [...h.console.invalid];
@@ -63,7 +63,7 @@ type Call = { method: string; argv?: string[]; env?: Record<string, string>; cwd
 async function startAgy() {
   logFile = join(process.env.TMPDIR ?? tmpdir(), `fake-agy-${process.pid}-${Date.now()}.jsonl`);
   process.env.FAKE_AGY_LOG = logFile;
-  h = await startHarness({ agyCommand: AGY, nodeCmd: NODE_CMD, passEnv: ["FAKE_AGY_LOG", "FAKE_AGY_AUTH", "FAKE_AGY_CONV"] });
+  h = await startHarness({ agyCommand: AGY, nodeCmd: NODE_CMD, passEnv: ["FAKE_AGY_LOG", "FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_INIT_MS"] });
   return () => (existsSync(logFile) ? readFileSync(logFile, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Call) : []);
 }
 
@@ -243,6 +243,23 @@ describe("antigravity sessions over agy's stream-json", () => {
     const ended = await h!.console.waitType("session.event", (b) => b.kind === "turn_ended");
     expect(ended.body.result_subtype).toBe("cancelled");
     expect((await finalText("s_AI")).body.text).toBe("1\n2\n");
+  });
+
+  it("starts one agy when a turn is interrupted while agy is still starting and the next message comes", async () => {
+    const calls = await startAgy();
+    await openAndRelease("s_AS");
+    await say("s_AS", "m_1", "hold on");
+    await h!.console.waitType("session.event", (b) => b.kind === "turn_started");
+    h!.console.command("session.interrupt", { session_id: "s_AS", reason: "user_stop" });
+    await h!.console.waitType("session.event", (b) => b.kind === "turn_ended");
+    process.env.FAKE_AGY_INIT_MS = "800"; // the respawn waits for a slow init
+    await say("s_AS", "m_2", "first");
+    h!.console.command("session.interrupt", { session_id: "s_AS", reason: "user_stop" }); // agy not up yet
+    await h!.console.waitFor((f) => f.type === "session.event" && f.body.kind === "turn_ended" && h!.console.ofType("session.event").filter((x) => x.body.kind === "turn_ended").length >= 2);
+    await say("s_AS", "m_3", "second");
+    expect((await finalText("s_AS", "echo: second")).body.text).toBe("echo: second");
+    expect(starts(calls()).length).toBe(2); // the first start and one restart, never two at once
+    expect(calls().filter((c) => c.method === "user").map((c) => c.content)).toEqual(["hold on", "second"]);
   });
 
   it("queues a message sent during a turn and runs it after", async () => {
@@ -565,6 +582,8 @@ describe("antigravity detection", () => {
     const env = { PATH: process.env.PATH ?? "" };
     expect(await probeUsage(AGY, env, scratch())).toBe("oauth");
     expect(await probeUsage(AGY, { ...env, FAKE_AGY_AUTH: "none" }, scratch())).toBe("none");
+    // Any other failure (network, the quota API) says nothing about the login.
+    expect(await probeUsage(AGY, { ...env, FAKE_AGY_USAGE_ERROR: "UNAVAILABLE: failed to connect to cloudcode-pa.googleapis.com" }, scratch())).toBeNull();
     expect(await probeUsage(AGY, { ...env, FAKE_AGY_SLOW_MS: "3000" }, scratch(), 500)).toBeNull();
     expect((await listModels(AGY, env)).map((m) => m.id)).toEqual(["gemini-4-neon-high", "gemini-3.8-flash-low"]);
     expect(parseModels("Fetching available models...\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n\nbad line\n")).toEqual([{ id: "claude-opus-5-5-low", name: "Claude Opus 5.5 (Low)", efforts: [] }]);
@@ -583,6 +602,7 @@ describe("antigravity detection", () => {
     writeFileSync(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), "{}");
     expect(await probeAntigravity({ home, env, command: AGY, log: silentLogger })).toEqual({ cli: "1.5.19", auth: "oauth", installed: true });
     expect(await probeAntigravity({ home, env: { ...env, FAKE_AGY_AUTH: "none" }, command: AGY, log: silentLogger })).toEqual({ cli: "1.5.19", auth: "none", installed: true });
+    expect(await probeAntigravity({ home, env: { ...env, FAKE_AGY_USAGE_ERROR: "deadline exceeded" }, command: AGY, log: silentLogger })).toEqual({ cli: "1.5.19", auth: "oauth", installed: true });
   });
 
   it("pins the daemon's settings, keeps the admin's own and reads its deny rules", () => {

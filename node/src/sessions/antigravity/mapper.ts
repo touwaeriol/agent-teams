@@ -152,10 +152,15 @@ export function turnEnded(r: AgyResult, usage: Usage, startedAt: number | undefi
 }
 
 /** A failed result (or exit) → error / rate_limited; agyError is a parsed `AGY_ERROR: {...}` stderr line. */
+/** agy's wording for a missing or failed login ("authentication failed or timed out", "authentication required"). */
+export function isAuthError(text: string): boolean {
+  return /auth(entication)? (required|failed)|not logged in|unauthenticated/i.test(text);
+}
+
 export function resultError(message: string, agyError?: Record<string, unknown>): EventFields {
   const detail = agyError ? `${message} (${JSON.stringify(agyError)})` : message;
   const text = summarize(detail, 500);
-  if (/auth(entication)? (required|failed)|not logged in|unauthenticated/i.test(detail)) return { kind: "error", code: "auth_failed", message: text, fatal: false };
+  if (isAuthError(detail)) return { kind: "error", code: "auth_failed", message: text, fatal: false };
   if (/quota|rate.?limit|resource.?exhausted|\b429\b|too many requests/i.test(detail)) return { kind: "rate_limited", detail: text };
   return { kind: "error", code: "protocol", message: text, fatal: false };
 }
