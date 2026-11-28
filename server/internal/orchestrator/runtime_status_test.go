@@ -59,6 +59,7 @@ func TestHoldReason(t *testing.T) {
 	notInstalled := &store.NodeRuntime{Runtime: "codex"}
 	loggedOut := &store.NodeRuntime{Runtime: "claude", Installed: true, Auth: "none"}
 	expired := &store.NodeRuntime{Runtime: "claude", Installed: true, Auth: "subscription", Expired: true}
+	outdated := &store.NodeRuntime{Runtime: "antigravity", Installed: true, Version: "1.5.10", Auth: "unknown", Error: "outdated: agy 1.5.10 版本过低"}
 	cases := []struct {
 		name   string
 		rts    []string
@@ -71,6 +72,8 @@ func TestHoldReason(t *testing.T) {
 			{id: "b", rt: "codex", online: true, gated: true}}, []string{"Codex 没有安装在任何在线的候选节点上"}},
 		{"expired", []string{"claude"}, []nodeState{{id: "a", rt: "claude", online: true, gated: true, rs: expired}},
 			[]string{"Claude Code 在在线节点上的登录已过期"}},
+		{"outdated", []string{"antigravity"}, []nodeState{{id: "a", rt: "antigravity", online: true, gated: true, rs: outdated}},
+			[]string{"Antigravity 在在线节点上的版本过低，需要升级"}},
 		{"first report not in yet", []string{"claude"}, []nodeState{{id: "a", rt: "claude", online: true, gated: true, unseen: true}},
 			[]string{"正在检测节点上 Claude Code 的安装和登录状态"}},
 		{"two runtimes", []string{"claude", "codex"}, []nodeState{{id: "a", rt: "claude", online: true, gated: true, rs: loggedOut},

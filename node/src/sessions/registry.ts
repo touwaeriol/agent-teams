@@ -19,7 +19,7 @@ import { CodexDriver } from "./codex/driver.js";
 import { findRollout } from "../move/transcripts.js";
 import type { CodexHub } from "./codex/hub.js";
 import { AntigravityDriver } from "./antigravity/driver.js";
-import { AGY_PASS_ENV, AGY_TOKEN_FILES, agySettingsDeny, detectInstalled, detectLogin, listModels, probeAntigravity, writeAgySettings } from "./antigravity/detect.js";
+import { AGY_PASS_ENV, AGY_TOKEN_FILES, agyOutdated, agySettingsDeny, detectInstalled, detectLogin, listModels, probeAntigravity, writeAgySettings } from "./antigravity/detect.js";
 import { shellQuote } from "../git/platform.js";
 import { CODEX_PASS_ENV } from "./env.js";
 import { agyMcpServers, codexMcpServers, type MaterializedPlugin } from "./plugins.js";
@@ -320,9 +320,12 @@ export const AGY_PROBE_MAX_MS = 15_000;
  */
 export function antigravityState(r: AntigravityRuntime, command: string[] | null): RuntimeState {
   if (r.installed === false) return { installed: false, auth: "unknown", error: "agy not found" };
+  const outdated = agyOutdated(r.cli ?? "");
   const auth = r.auth === "oauth" ? "subscription" : r.auth === "api_key" || r.auth === "adc" ? "api_key" : "none";
   const path = command?.at(-1);
-  return { installed: true, ...(r.cli ? { version: r.cli } : {}), ...(path && path.startsWith("/") ? { path } : {}), auth };
+  const found = { installed: true, ...(r.cli ? { version: r.cli } : {}), ...(path && path.startsWith("/") ? { path } : {}) };
+  // Too old: installed but not usable, whatever its login (the console schedules only a known login).
+  return outdated ? { ...found, auth: "unknown", error: outdated } : { ...found, auth };
 }
 
 /** The runtimes of this daemon, by id. */

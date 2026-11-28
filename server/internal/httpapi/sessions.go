@@ -184,6 +184,8 @@ func (s *Server) nodeCannotRun(ctx context.Context, n store.Node, runtime string
 			return why("节点 {node} 上没有安装 {runtime}")
 		case r.Expired:
 			return why("节点 {node} 上 {runtime} 的登录已过期")
+		case r.Outdated():
+			return why("节点 {node} 上 {runtime} 的版本过低，需要升级")
 		case !r.Ready(time.Now()):
 			return why("节点 {node} 上 {runtime} 没有登录")
 		}

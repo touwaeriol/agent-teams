@@ -258,7 +258,7 @@ func holdReason(rts []string, states []nodeState) string {
 
 func runtimeHoldReason(rt string, states []nodeState) string {
 	title := runtimes.Of(rt).Title
-	var online, installed, expired, unseen bool
+	var online, installed, expired, outdated, unseen bool
 	for _, s := range states {
 		if s.rt != rt || !s.online {
 			continue
@@ -266,6 +266,7 @@ func runtimeHoldReason(rt string, states []nodeState) string {
 		online = true
 		installed = installed || !s.gated || (s.rs != nil && s.rs.Installed)
 		expired = expired || (s.rs != nil && s.rs.Installed && s.rs.Expired)
+		outdated = outdated || (s.rs != nil && s.rs.Outdated())
 		unseen = unseen || s.unseen
 	}
 	switch {
@@ -277,6 +278,8 @@ func runtimeHoldReason(rt string, states []nodeState) string {
 		return title + " 没有安装在任何在线的候选节点上"
 	case expired:
 		return title + " 在在线节点上的登录已过期"
+	case outdated:
+		return title + " 在在线节点上的版本过低，需要升级"
 	}
 	return "没有已登录 " + title + " 的在线节点"
 }

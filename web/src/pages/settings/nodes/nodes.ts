@@ -61,8 +61,10 @@ export interface CliRow {
 }
 
 /** The login half of a reported CLI (data-model §2.2): not installed, expired, then by auth. */
-export function cliLogin(c: Pick<NodeCli, "runtime" | "installed" | "auth" | "expired" | "ready">): { login: string; tone: CliTone } {
+export function cliLogin(c: Pick<NodeCli, "runtime" | "installed" | "auth" | "expired" | "ready" | "error">): { login: string; tone: CliTone } {
   if (!c.installed) return { login: RUNTIME_SPECS.find((r) => r.id === c.runtime)?.installHint ?? $t("安装后登录"), tone: "warn" };
+  // The daemon cannot drive this version (protocol node.runtimes error "outdated: …", the how-to is in the tooltip).
+  if (c.error?.startsWith("outdated:")) return { login: $t("版本过低，需要升级"), tone: "warn" };
   if (c.expired) return { login: $t("登录已过期"), tone: "bad" };
   const login = RUNTIME_LOGIN_TEXT[c.runtime]?.[c.auth] ?? LOGIN_TEXT[c.auth] ?? c.auth;
   if (c.auth === "unknown") return { login, tone: "muted" };

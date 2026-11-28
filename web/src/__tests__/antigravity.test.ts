@@ -72,6 +72,8 @@ describe("antigravity on the node card", () => {
     expect(off.map((r) => [r.login, r.tone])).toEqual([["未登录", "warn"]]);
     const missing = cliRows({ runtimes: {}, clis: [cli("antigravity", "unknown", false)], runtime_status: true, online: true } as never);
     expect(missing.map((r) => [r.ver, r.login])).toEqual([["未安装", "安装 agy 后运行 agy acp --login 登录"]]);
+    const old = cliRows({ runtimes: {}, clis: [{ ...cli("antigravity", "unknown"), version: "1.5.10", error: "outdated: agy 1.5.10 版本过低（最低 1.5.14）：…" }], runtime_status: true, online: true } as never);
+    expect(old.map((r) => [r.ver, r.login, r.tone, r.error])).toEqual([["1.5.10", "版本过低，需要升级", "warn", "outdated: agy 1.5.10 版本过低（最低 1.5.14）：…"]]);
   });
 
   it("keeps hello for a daemon without reports, and no Antigravity box when hello lacks it", () => {

@@ -7840,6 +7840,9 @@ type RuntimeStatus struct {
 	CheckedAt time.Time `json:"checked_at"`
 
 	// Why the check failed or the CLI did not run; never contains credential content.
+	// A leading "outdated: " means the CLI is older than this daemon supports
+	// (installed, auth unknown: not schedulable until it is upgraded);
+	// "detect_failed: " means the check itself failed.
 	Error *string `json:"error,omitempty,omitzero"`
 
 	// The login is known to be expired (the console treats it like auth none for

@@ -21,7 +21,7 @@ const notLoggedIn = process.env.FAKE_AGY_AUTH === "none";
 
 if (argv.includes("--version")) {
   if (process.env.FAKE_AGY_NO_VERSION) process.exit(1);
-  process.stdout.write("1.5.19\n");
+  process.stdout.write(`${process.env.FAKE_AGY_VERSION ?? "1.5.19"}\n`);
   process.exit(0);
 }
 if (argv[0] === "models") {

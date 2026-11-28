@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { AGY_NOT_INSTALLED, AntigravityDriver, promptText } from "../src/sessions/antigravity/driver.js";
-import { agySettingsDeny, agySettingsFile, detectInstalled, detectLogin, detectVersion, listModels, parseModels, probeAntigravity, probeUsage, writeAgySettings } from "../src/sessions/antigravity/detect.js";
+import { AGY_MIN_VERSION, agyOutdated, agySettingsDeny, agySettingsFile, detectInstalled, detectLogin, detectVersion, listModels, parseModels, probeAntigravity, probeUsage, writeAgySettings } from "../src/sessions/antigravity/detect.js";
 import { agyHookMain } from "../src/sessions/antigravity/hook.js";
 import { deniedNotice, parseAgyError, platformToolOf, resultError, toolName, toolStarted, turnEnded } from "../src/sessions/antigravity/mapper.js";
 import { decidePermission, hookAnswer, type PermissionContext } from "../src/sessions/antigravity/permissions.js";
@@ -14,6 +14,7 @@ import { AntigravityAdapter, antigravityState, RuntimeRegistry, type RuntimeDeps
 import type { ToolPolicy } from "../src/sessions/policy.js";
 import type { DriverContext, EventFields } from "../src/sessions/types.js";
 import { LoopbackToolHost } from "../src/toolhost/http-server.js";
+import { shellQuote } from "../src/git/platform.js";
 import { silentLogger } from "../src/util/log.js";
 import { startHarness, type Harness } from "./helpers/daemon.js";
 
@@ -104,7 +105,7 @@ describe("antigravity sessions over agy's stream-json", () => {
     const dir = join(h!.opts.root, "agent-plugins", "p1", "3", "rev-1", "tinyplug@2");
     expect(servers.plugin_tinyplug_calc).toEqual({ command: "node", args: [join(dir, "s.mjs")], env: { K: "v" } });
     const hook = start.files!.hooks["agent-teams"].PreToolUse[0];
-    expect(hook.matcher).toBe("");
+    expect(hook.matcher).toBe("*");
     expect(hook.hooks[0]).toMatchObject({ type: "command", timeout: 3600 });
     expect(hook.hooks[0].command).toMatch(/ agy-hook http:\/\/127\.0\.0\.1:\d+\/hook\/s_A1\/[A-Za-z0-9_-]{43}$/);
     expect(start.settings).toEqual({ permissions: { deny: [`write_file(${sidecar})`] } });
@@ -203,7 +204,7 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect(h!.console.ofType("approval.request")).toEqual([]);
     expect(h!.console.ofType("session.opened")[0]!.body.init.permission_mode).toBe("agy/ask/read_only");
     // deny rules agy enforces itself, above the hook's answers
-    expect(starts(calls())[0]!.settings.permissions.deny).toEqual([expect.stringMatching(/^write_file\(.*sessions\/s_A6\)$/), "write_file(*)"]);
+    expect(starts(calls())[0]!.settings.permissions.deny).toEqual([expect.stringMatching(/^write_file\(.*sessions\/s_A6\)$/), "write_file(*)", "read_url(*)", "execute_url(*)"]);
   });
 
   it("never lets a session read agy's own login, whatever the mode", async () => {
@@ -508,7 +509,7 @@ describe("antigravity sidecar and hook helper", () => {
     const md = readFileSync(join(dir, "AGENTS.md"), "utf8");
     expect(Buffer.byteLength(md)).toBeLessThanOrEqual(AGENTS_MD_MAX);
     expect(md.endsWith("测")).toBe(true);
-    expect(JSON.parse(sc.settings)).toEqual({ permissions: { deny: ["write_file(/etc)", `write_file(${dir})`, "write_file(*)"] } });
+    expect(JSON.parse(sc.settings)).toEqual({ permissions: { deny: ["write_file(/etc)", `write_file(${dir})`, "write_file(*)", "read_url(*)", "execute_url(*)"] } });
   });
 
   it("passes agy's JSON to the hook URL and prints the answer, failing closed", async () => {
@@ -638,6 +639,36 @@ describe("antigravity detector (RuntimeMonitor adapter)", () => {
     expect(n).toBe(1);
     await a.detect({ force: false });
     expect(prints(log)).toBe(n); // nothing changed: no agy process
+  });
+
+  it("finds agy in its own HOME off PATH and reports it logged in (the docker-erio node's layout, agy 1.5.16)", async () => {
+    const home = scratch();
+    const bin = join(home, ".local", "bin", "agy");
+    mkdirSync(join(home, ".local", "bin"), { recursive: true });
+    writeFileSync(bin, `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(FAKE)} "$@"\n`, { mode: 0o755 });
+    mkdirSync(join(home, ".gemini", "antigravity-cli"), { recursive: true });
+    writeFileSync(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), "{}");
+    const a = new AntigravityAdapter({ root: scratch(), agyHome: home, agyEnv: () => ({ PATH: "/usr/bin:/bin", FAKE_AGY_VERSION: "1.5.16" }), log: silentLogger } as unknown as RuntimeDeps);
+    expect(await a.detect({ force: true })).toEqual({ installed: true, version: "1.5.16", path: bin, auth: "subscription" });
+    expect(a.info()).toEqual({ cli: "1.5.16", auth: "oauth", installed: true });
+    expect(a.watchPaths()).toContain(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"));
+  });
+
+  it("reports an agy older than the minimum as installed but not usable, with the upgrade hint", async () => {
+    const home = scratch();
+    const log = join(scratch(), "log.jsonl");
+    mkdirSync(join(home, ".gemini", "antigravity-cli"), { recursive: true });
+    writeFileSync(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), "{}");
+    const a = adapter(home, { FAKE_AGY_VERSION: "1.5.10", FAKE_AGY_LOG: log });
+    expect(await a.detect({ force: true })).toEqual({ installed: true, version: "1.5.10", path: FAKE, auth: "unknown", error: expect.stringMatching(/^outdated: agy 1\.5\.10 版本过低（最低 1\.5\.14）.*agy update/) });
+    expect(a.info()).toEqual({ cli: "1.5.10", auth: "none", installed: true }); // old consoles: not logged in, not scheduled
+    expect(prints(log)).toBe(0); // no login check
+  });
+
+  it("compares versions against the minimum", () => {
+    expect(AGY_MIN_VERSION).toBe("1.5.14");
+    for (const v of ["1.5.14", "1.5.16", "1.5.19", "1.6.0", "2.0.1", "1.5.14-beta", "dev"]) expect(agyOutdated(v)).toBeNull();
+    for (const v of ["1.5.13", "1.4.20", "0.9.9", "1.1.15"]) expect(agyOutdated(v)).toMatch(/版本过低/);
   });
 
   it("maps agy's login kinds onto node.runtimes auth", () => {

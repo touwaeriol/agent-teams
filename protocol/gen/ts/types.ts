@@ -1213,7 +1213,7 @@ export interface RuntimeStatus {
    */
   checked_at: string;
   /**
-   * Why the check failed or the CLI did not run; never contains credential content.
+   * Why the check failed or the CLI did not run; never contains credential content. A leading "outdated: " means the CLI is older than this daemon supports (installed, auth unknown: not schedulable until it is upgraded); "detect_failed: " means the check itself failed.
    */
   error?: string;
 }

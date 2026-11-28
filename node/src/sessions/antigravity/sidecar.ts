@@ -37,16 +37,20 @@ export interface SidecarSpec {
 export const AGENTS_MD_MAX = 24_000;
 /** How long agy waits for the hook: an approval card may stay open (agy refuses the call after it). */
 export const HOOK_TIMEOUT_S = 3600;
+/** Deny rules of read-only sessions (permissions docs: actions write_file, read_url, execute_url). */
+export const READ_ONLY_DENY = ["write_file(*)", "read_url(*)", "execute_url(*)"];
 
 export function writeSidecar(s: SidecarSpec): Sidecar {
   mkdirSync(join(s.dir, ".agents"), { recursive: true, mode: 0o700 });
   writeFileSync(join(s.dir, "AGENTS.md"), agentsMd(s), { mode: 0o600 });
   const mcpServers = { ...s.plugins, [PLATFORM_SERVER]: { serverUrl: s.platformUrl, headers: {} } };
   writeFileSync(join(s.dir, ".agents", "mcp_config.json"), JSON.stringify({ mcpServers }, null, 2), { mode: 0o600 });
-  const hooks = { "agent-teams": { PreToolUse: [{ matcher: "", hooks: [{ type: "command", command: s.hookCommand, timeout: HOOK_TIMEOUT_S }] }] } };
+  const hooks = { "agent-teams": { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: s.hookCommand, timeout: HOOK_TIMEOUT_S }] }] } };
   writeFileSync(join(s.dir, ".agents", "hooks.json"), JSON.stringify(hooks, null, 2), { mode: 0o600 });
-  // The sidecar itself is never written by the agent (its hooks and MCP servers); read-only sessions write nowhere.
-  const deny = [...s.baseDeny, `write_file(${s.dir})`, ...(s.readOnly ? ["write_file(*)"] : [])];
+  // The sidecar itself is never written by the agent (its hooks and MCP servers); read-only sessions write
+  // nowhere and open no web page. agy's rules name actions, not tools: write_file covers every writing tool
+  // (write_to_file, replace_file_content…). Commands stay with the hook (bash_policy decides them).
+  const deny = [...s.baseDeny, `write_file(${s.dir})`, ...(s.readOnly ? READ_ONLY_DENY : [])];
   return { dir: s.dir, settings: JSON.stringify({ permissions: { deny: [...new Set(deny)] } }) };
 }
 

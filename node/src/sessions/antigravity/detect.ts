@@ -33,6 +33,25 @@ export const AGY_TOKEN_FILES = [
 ];
 
 /**
+ * The oldest agy the stream-json driver supports (official changelog): stream-json output 1.1.8,
+ * --input-format stream-json 1.1.15, -p /usage with --output-format json 1.1.11, PreToolUse hooks
+ * with auto_approve and the hook's toolCall.id/cwd by 1.5.4–1.5.7, --settings by 1.5.8; 1.5.13 stopped
+ * reporting a retried success as status ERROR and 1.5.14 kills a cancelled hook's whole process group
+ * (no hook left waiting after an interrupt). Measured end to end with 1.5.19.
+ */
+export const AGY_MIN_VERSION = "1.5.14";
+
+/** Why this agy is too old for the daemon (node.runtimes error, prefixed "outdated:"), null when it is recent enough (or the version is not x.y.z). */
+export function agyOutdated(version: string): string | null {
+  const parse = (v: string) => /^(\d+)\.(\d+)\.(\d+)/.exec(v)?.slice(1).map(Number);
+  const [have, min] = [parse(version), parse(AGY_MIN_VERSION)!];
+  if (!have) return null;
+  const i = have.findIndex((n, k) => n !== min[k]);
+  if (i < 0 || have[i]! > min[i]!) return null;
+  return `outdated: agy ${version} 版本过低（最低 ${AGY_MIN_VERSION}）：用节点的 agy HOME 运行 agy update（HOME=<agy-home> agy update），或重跑安装脚本，然后点重新检测`;
+}
+
+/**
  * The agy executable: an explicit path (AGENT_TEAMS_AGY_BIN), else `agy` on PATH, else where the
  * install script puts it (~/.local/bin/agy of the daemon user or of agy's own HOME). null: not installed.
  */
@@ -138,6 +157,8 @@ export async function probeAntigravity(o: AgyProbeOptions): Promise<AntigravityR
   const start = Date.now();
   const cli = (await detectVersion(o.command, o.env, o.timeoutMs ? Math.min(5000, Math.max(1000, Math.floor(o.timeoutMs / 3))) : 5000)) ?? "";
   if (!cli) return { cli: "", auth: "none", installed: false };
+  // Too old to drive: not schedulable (auth none in hello), and no login check that could hang.
+  if (agyOutdated(cli)) return { cli, auth: "none", installed: true };
   let auth = detectLogin(o.home, o.env);
   const left = o.timeoutMs ? Math.max(1000, o.timeoutMs - (Date.now() - start)) : 15_000;
   if (auth === "oauth" && o.confirm !== false) {
