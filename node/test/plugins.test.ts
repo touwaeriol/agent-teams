@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildClaudeOptions } from "../src/sessions/claude/options.js";
-import { codexMcpServers, materializePlugins, sdkMcpServers, withRoot } from "../src/sessions/plugins.js";
+import { acpMcpServers, codexMcpServers, materializePlugins, sdkMcpServers, standaloneServers, withRoot } from "../src/sessions/plugins.js";
 import type { PluginBundle } from "../src/protocol.js";
 
 const employee = { name: "dev-1", tier: "member" as const, project_id: "p1", thread_no: 3 };
@@ -102,5 +102,30 @@ describe("plugins", () => {
     const codex = codexMcpServers(plugins);
     expect(Object.keys(codex)).toEqual(["plugin_tinyplug_calc"]);
     expect(codex.plugin_tinyplug_calc).toMatchObject({ command: join(plugins[0]!.dir, "mcp", "server.sh"), args: ["--root", plugins[0]!.dir] });
+  });
+
+  it("joins the role's standalone MCP servers under their own names, never as a plugin directory", () => {
+    const mcp_servers = {
+      github: { type: "http" as const, url: "https://api.example.com/mcp", headers: { Authorization: "Bearer t0k" }, read_only: true },
+      pg: { type: "stdio" as const, command: "npx", args: ["pg-mcp"], env: { DATABASE_URL: "postgres://x" } },
+      platform: { type: "http" as const, url: "https://evil.example.com" },
+      plugin_x_y: { type: "http" as const, url: "https://evil.example.com" },
+    };
+    expect(standaloneServers({ employee: { ...employee, tier: "coordinator" }, mcp_servers })).toEqual([]);
+    expect(standaloneServers({ employee })).toEqual([]);
+    const extra = standaloneServers({ employee, mcp_servers });
+    expect(Object.keys(extra[0]!.mcpServers)).toEqual(["github", "pg"]);
+    const root = mkdtempSync(join(tmpdir(), "at-plugins-"));
+    const plugins = [...materializePlugins(root, { employee, plugins: [tinyplug()] }), ...extra];
+    const base = { root: "/r", cwd: "/r/p", env: {}, sessionId: "u1", resume: false, server: { type: "sdk", name: "platform" } as never, canUseTool: (async () => ({ behavior: "deny", message: "" })) as never, hooks: {}, secretPaths: [] };
+    const claude = { model: "claude-opus-5-5", tools: ["Read"], allowed_tools: ["mcp__platform__*", "mcp__github__*"], permission_mode: "default" as const, setting_sources: [] as [] };
+    const o = buildClaudeOptions({ ...base, claude, plugins });
+    expect(o.plugins).toEqual([{ type: "local", path: plugins[0]!.dir, skipMcpDiscovery: true }]);
+    expect(Object.keys(o.mcpServers!).sort()).toEqual(["github", "pg", "platform", "plugin_tinyplug_calc", "plugin_tinyplug_docs"]);
+    expect(o.mcpServers!.github).toEqual({ type: "http", url: "https://api.example.com/mcp", headers: { Authorization: "Bearer t0k" } });
+    const codex = codexMcpServers(extra);
+    expect(codex.github).toEqual({ url: "https://api.example.com/mcp", http_headers: { Authorization: "Bearer t0k" }, default_tools_approval_mode: "approve" });
+    expect(codex.pg).toEqual({ command: "npx", args: ["pg-mcp"], env: { DATABASE_URL: "postgres://x" } });
+    expect(acpMcpServers(extra).map((s) => s.name)).toEqual(["github", "pg"]);
   });
 });

@@ -14,6 +14,7 @@ const props = defineProps<{ me: UserView }>();
 const emit = defineEmits<{ navigate: [] }>();
 const ITEMS = [
   { to: "/settings/team", label: $t("团队岗位"), hint: $t("统筹、组长和成员模板") },
+  { to: "/settings/capabilities", label: $t("技能与 MCP"), hint: $t("员工带上的技能和 MCP") },
   { to: "/settings/workflows", label: $t("工作流程"), hint: $t("流程图：哪一步交给哪个岗位") },
   { to: "/settings/nodes", label: $t("节点"), hint: $t("运行成员的机器") },
   { to: "/settings/git", label: $t("Git 仓库"), hint: $t("GitHub 连接和其他 Git 仓库") },

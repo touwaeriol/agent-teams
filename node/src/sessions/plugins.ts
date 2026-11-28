@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { PluginBundle, PluginFile, PluginMcpServer, SessionOpen } from "../protocol.js";
+import type { McpServer, PluginBundle, PluginFile, PluginMcpServer, SessionOpen } from "../protocol.js";
 import { isInside, resolveInRoot } from "../util/paths.js";
 import { isMarkdown, stripToolGrants } from "./frontmatter.js";
 import type { AcpMcpServer } from "./antigravity/driver.js";
@@ -18,7 +18,22 @@ export interface MaterializedPlugin {
   /** Qualified skill and command names for SDK options.skills. */
   skills: string[];
   /** MCP servers keyed plugin_<plugin>_<server>, ${CLAUDE_PLUGIN_ROOT} replaced by dir. */
-  mcpServers: Record<string, PluginMcpServer>;
+  mcpServers: Record<string, McpServer>;
+}
+
+const SERVER_NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+
+/**
+ * The session's standalone MCP servers (session.open.mcp_servers, the user's library ticked on the
+ * role) as one entry without a directory, so they join every runtime's MCP config under their own
+ * names next to the plugins' servers. The coordinator never gets them; platform and plugin_* names
+ * are refused (the console never sends them).
+ */
+export function standaloneServers(spec: Pick<SessionOpen, "employee" | "mcp_servers">): MaterializedPlugin[] {
+  if (spec.employee.tier === "coordinator") return [];
+  const entries = Object.entries(spec.mcp_servers ?? {}).filter(([name]) => SERVER_NAME.test(name) && name !== "platform" && !name.startsWith("plugin_"));
+  if (entries.length === 0) return [];
+  return [{ name: "", version: 0, dir: "", skills: [], mcpServers: Object.fromEntries(entries) }];
 }
 
 /**
@@ -99,8 +114,9 @@ export function codexMcpServers(plugins: MaterializedPlugin[]): Record<string, R
   const out: Record<string, Record<string, unknown>> = {};
   for (const p of plugins) {
     for (const [k, s] of Object.entries(p.mcpServers)) {
-      if (s.type === "stdio") out[k] = { command: s.command, ...(s.args ? { args: s.args } : {}), ...(s.env ? { env: s.env } : {}) };
-      if (s.type === "http") out[k] = { url: s.url, ...(s.headers ? { http_headers: s.headers } : {}) };
+      const approve = s.read_only ? { default_tools_approval_mode: "approve" } : {};
+      if (s.type === "stdio") out[k] = { command: s.command, ...(s.args ? { args: s.args } : {}), ...(s.env ? { env: s.env } : {}), ...approve };
+      if (s.type === "http") out[k] = { url: s.url, ...(s.headers ? { http_headers: s.headers } : {}), ...approve };
     }
   }
   return out;

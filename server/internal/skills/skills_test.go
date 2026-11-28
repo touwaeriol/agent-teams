@@ -137,8 +137,24 @@ func TestLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Create(ctx, pool, "u1", []File{{Path: "SKILL.md", Content: okSkill}}); !IsProblem(err) {
-		t.Fatalf("duplicate must be a problem: %v", err)
+	if err := SetIcon(ctx, pool, "u1", s.ID, "data:image/png;base64,iVBORw0KGgo="); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetIcon(ctx, pool, "u2", s.ID, ""); err != ErrNotFound {
+		t.Fatalf("other user's icon: %v", err)
+	}
+	if err := SetIcon(ctx, pool, "u1", s.ID, "https://x.io/a.png"); err == nil {
+		t.Fatal("bad icon accepted")
+	}
+	again, err := Create(ctx, pool, "u1", []File{{Path: "SKILL.md", Content: okSkill}, {Path: "notes.md", Content: "n"}})
+	if err != nil || again.ID != s.ID || again.Icon == "" || again.FileCount != 2 {
+		t.Fatalf("upload again must replace the files, keep id and icon: %+v %v", again, err)
+	}
+	if files, err := Files(ctx, pool, "u1", "pitch"); err != nil || len(files) != 2 {
+		t.Fatalf("files %+v %v", files, err)
+	}
+	if _, err := Files(ctx, pool, "u2", "pitch"); err != ErrNotFound {
+		t.Fatalf("other user's files: %v", err)
 	}
 	names, _ := Names(ctx, pool, "u1")
 	if !names["pitch"] || !names["design"] || !names["docs"] {

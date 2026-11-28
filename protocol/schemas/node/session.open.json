@@ -229,6 +229,17 @@
       "items": {
         "$ref": "#/$defs/PluginBundle"
       }
+    },
+    "mcp_servers": {
+      "description": "Standalone MCP servers ticked on the employee's role, by name (never platform, never plugin_*). Claude: joined to options.mcpServers under the name. Codex: joined to mcp_servers. Antigravity: joined to session/new mcpServers. Daemons without the mcp_servers feature ignore it.",
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/McpServer"
+      }
     }
   },
   "allOf": [
@@ -872,6 +883,52 @@
           "pattern": "^[0-9a-f]{64}$"
         }
       }
+    },
+    "McpServer": {
+      "title": "McpServer",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "stdio",
+            "http",
+            "sse"
+          ]
+        },
+        "command": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "url": {
+          "type": "string"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "read_only": {
+          "type": "boolean",
+          "description": "The server only reads. Read-only sessions (leads) get only these; their tools are pre-approved (allowed_tools mcp__<name>__* for Claude, default_tools_approval_mode approve for Codex)."
+        }
+      },
+      "description": "A standalone MCP server of the user's library (at_mcp_servers) ticked on the employee's role, ${secret:NAME} already replaced by the console."
     }
   }
 }

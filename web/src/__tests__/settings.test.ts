@@ -8,7 +8,7 @@ import { draftValid, emptyDraft, scheduleBody } from "@/components/app/schedules
 import { parseSetting } from "@/pages/admin/admin";
 import { connectionKind, usedText } from "@/pages/settings/github/github";
 import { accountView, cliLabel, cliLogin, cliRows, createRefreshCooldown, hoverIntent, recheckState, runtimeInfos, withNode, needsUsageRefresh, nodeMeta, nodeStats, planLabel, resetText, runtimeLine, settingsPatch, slotPct, updateView, usageLevel, usageView, windowLabel, withNodeUsage } from "@/pages/settings/nodes/nodes";
-import { isDirty, nodePickerText, ordered, patchAt, removeAt, toggleId, versionText } from "@/pages/settings/team/team";
+import { isDirty, nodePickerText, ordered, patchAt, removeAt, toggleId } from "@/pages/settings/team/team";
 import { memoryFileName, memoryWriter, splitMemory } from "@/components/memory/memory";
 import { employeeRows, fromChoice, inlineCommit, leadTimeoutLabel, repoRefs, threadRows, toChoice } from "@/pages/projectSettings/logic";
 import { newRole } from "@/lib/roles";
@@ -116,11 +116,6 @@ describe("team", () => {
     expect(nodePickerText(["n1", "gone", "gone2"], nodes)).toBe("rc、2 个已删除");
     expect(toggleId(["a"], "b")).toEqual(["a", "b"]);
     expect(toggleId(["a", "b"], "a")).toEqual(["b"]);
-  });
-  it("labels plugin versions", () => {
-    expect(versionText(0, 3, false)).toBe("最新 v3");
-    expect(versionText(2, 3, false)).toBe("v2");
-    expect(versionText(1, 3, true)).toBe("v1（已清理）");
   });
 });
 

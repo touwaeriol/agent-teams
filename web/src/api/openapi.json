@@ -1887,6 +1887,67 @@
         ],
         "type": "object"
       },
+      "Draft": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "command": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Stored sealed; •••••• keeps the stored value",
+            "type": "object"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Stored sealed; •••••• keeps the stored value",
+            "type": "object"
+          },
+          "icon": {
+            "maxLength": 360000,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 48,
+            "type": "string"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "transport": {
+            "enum": [
+              "stdio",
+              "http",
+              "sse"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "transport"
+        ],
+        "type": "object"
+      },
       "DrainInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3643,6 +3704,29 @@
         ],
         "type": "object"
       },
+      "McpServersBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ready": {
+            "description": "False: the console has no AGENT_TEAMS_SECRET_KEYS, so servers with env or header values cannot be saved",
+            "type": "boolean"
+          },
+          "servers": {
+            "items": {
+              "$ref": "#/components/schemas/Server"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "servers",
+          "ready"
+        ],
+        "type": "object"
+      },
       "MemberMessageInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -4216,21 +4300,6 @@
           "docker",
           "compose",
           "guide"
-        ],
-        "type": "object"
-      },
-      "NewPluginInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "zip": {
-            "description": "Base64 of a zip of the plugin folder (.claude-plugin/plugin.json at the root or in one top folder); the same name again uploads a new version",
-            "maxLength": 2900000,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "zip"
         ],
         "type": "object"
       },
@@ -5154,77 +5223,6 @@
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "Plugin": {
-        "additionalProperties": false,
-        "properties": {
-          "builtin": {
-            "description": "Platform built-in (created by an admin, every user may tick it)",
-            "type": "boolean"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string"
-          },
-          "latest": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          },
-          "versions": {
-            "items": {
-              "$ref": "#/components/schemas/Version"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "builtin",
-          "enabled",
-          "latest",
-          "versions"
-        ],
-        "type": "object"
-      },
-      "PluginPatchInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "enabled": {
-            "description": "Disabled plugins stay on roles but are not loaded",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "enabled"
-        ],
-        "type": "object"
-      },
-      "PluginsBody": {
-        "additionalProperties": false,
-        "properties": {
-          "plugins": {
-            "items": {
-              "$ref": "#/components/schemas/Plugin"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "plugins"
-        ],
         "type": "object"
       },
       "PostMessageInputBody": {
@@ -6450,6 +6448,16 @@
               "null"
             ]
           },
+          "mcp_servers": {
+            "description": "Names of the user's MCP servers (/api/mcp-servers) the role's sessions bring; leads and read-only roles only reading ones",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "model": {
             "description": "The model of the role's sessions, typed by hand (any tier; '' = the project setting, then the built-in default). Below the project setting and, for members, /model",
             "type": "string"
@@ -6480,16 +6488,6 @@
               "ask"
             ],
             "type": "string"
-          },
-          "plugins": {
-            "description": "Plugins the role's sessions load: name (latest version) or name@N (pinned)",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
           },
           "read_only": {
             "description": "Omitted: defaults to true for gate review/decision",
@@ -6585,7 +6583,7 @@
           "task_kinds",
           "look",
           "skills",
-          "plugins",
+          "mcp_servers",
           "sort",
           "context_limit",
           "compact_between_pct",
@@ -7291,6 +7289,92 @@
         ],
         "type": "object"
       },
+      "Server": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "command": {
+            "description": "stdio: the program the node runs",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "stdio: environment; every value shows as ••••••",
+            "type": "object"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "http / sse: request headers; every value shows as ••••••",
+            "type": "object"
+          },
+          "icon": {
+            "description": "'' (a letter tile) or a data: URL of a small image",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "description": "Its tools show as mcp__\u003cname\u003e__\u003ctool\u003e",
+            "type": "string"
+          },
+          "read_only": {
+            "description": "Only reads: leads (read-only sessions) get only these, with their tools pre-approved",
+            "type": "boolean"
+          },
+          "transport": {
+            "enum": [
+              "stdio",
+              "http",
+              "sse"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "description": "http / sse: the server's address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "icon",
+          "transport",
+          "command",
+          "args",
+          "env",
+          "url",
+          "headers",
+          "read_only",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
       "ServerAuth": {
         "additionalProperties": false,
         "properties": {
@@ -7917,6 +8001,14 @@
           "description": {
             "type": "string"
           },
+          "file_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "icon": {
+            "description": "'' (a letter tile, or the web's own picture for a shipped built-in) or a data: URL of a small image",
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -7933,7 +8025,41 @@
           "name",
           "description",
           "builtin",
-          "size"
+          "size",
+          "file_count",
+          "icon"
+        ],
+        "type": "object"
+      },
+      "SkillFilesBody": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/File"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      },
+      "SkillIconInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "icon": {
+            "description": "'' (a letter tile) or a data: URL of a PNG, JPEG, WebP or SVG image, at most 256 KB",
+            "maxLength": 360000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "icon"
         ],
         "type": "object"
       },
@@ -8018,58 +8144,6 @@
           "version",
           "updated_at",
           "valid"
-        ],
-        "type": "object"
-      },
-      "Summary": {
-        "additionalProperties": false,
-        "properties": {
-          "agents": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "commands": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "hooks": {
-            "type": "boolean"
-          },
-          "mcp_servers": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "skills": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "skills",
-          "commands",
-          "agents",
-          "hooks",
-          "mcp_servers"
         ],
         "type": "object"
       },
@@ -9503,46 +9577,6 @@
         ],
         "type": "object"
       },
-      "Version": {
-        "additionalProperties": false,
-        "properties": {
-          "contents": {
-            "$ref": "#/components/schemas/Summary"
-          },
-          "created_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "manifest_version": {
-            "description": "plugin.json version, as written",
-            "type": "string"
-          },
-          "sha256": {
-            "type": "string"
-          },
-          "size": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "version": {
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "manifest_version",
-          "description",
-          "size",
-          "sha256",
-          "contents",
-          "created_at"
-        ],
-        "type": "object"
-      },
       "VoiceAdmin": {
         "additionalProperties": false,
         "properties": {
@@ -10561,161 +10595,6 @@
         ]
       }
     },
-    "/api/admin/plugins": {
-      "get": {
-        "operationId": "admin-list-plugins",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PluginsBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Every built-in plugin, disabled ones included",
-        "tags": [
-          "admin"
-        ]
-      },
-      "post": {
-        "operationId": "admin-upload-plugin",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NewPluginInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Plugin"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Upload a built-in plugin or a new version of one",
-        "tags": [
-          "admin"
-        ]
-      }
-    },
-    "/api/admin/plugins/{id}": {
-      "delete": {
-        "operationId": "admin-delete-plugin",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Delete a built-in plugin and remove it from every role",
-        "tags": [
-          "admin"
-        ]
-      },
-      "patch": {
-        "operationId": "admin-update-plugin",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PluginPatchInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Plugin"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Enable or disable a built-in plugin",
-        "tags": [
-          "admin"
-        ]
-      }
-    },
     "/api/admin/settings": {
       "get": {
         "operationId": "admin-get-settings",
@@ -10855,6 +10734,51 @@
           }
         },
         "summary": "Delete an admin-created built-in skill and remove it from every role",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/skills/{id}/icon": {
+      "put": {
+        "operationId": "admin-set-skill-icon",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillIconInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change the icon of an admin-created built-in skill",
         "tags": [
           "admin"
         ]
@@ -13114,6 +13038,161 @@
         ]
       }
     },
+    "/api/mcp-servers": {
+      "get": {
+        "operationId": "list-mcp-servers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServersBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "My MCP servers",
+        "tags": [
+          "team"
+        ]
+      },
+      "post": {
+        "operationId": "create-mcp-server",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Draft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Server"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add an MCP server to my library (roles tick it to bring it)",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/api/mcp-servers/{id}": {
+      "delete": {
+        "operationId": "delete-mcp-server",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete an MCP server and take it off every role",
+        "tags": [
+          "team"
+        ]
+      },
+      "put": {
+        "operationId": "update-mcp-server",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Draft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Server"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Replace an MCP server; a rename follows into the roles",
+        "tags": [
+          "team"
+        ]
+      }
+    },
     "/api/me": {
       "get": {
         "operationId": "me",
@@ -14194,161 +14273,6 @@
         "summary": "A layout's JSON (ETag = content hash)",
         "tags": [
           "office"
-        ]
-      }
-    },
-    "/api/plugins": {
-      "get": {
-        "operationId": "list-plugins",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PluginsBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "The user's plugins and the enabled built-in plugins",
-        "tags": [
-          "team"
-        ]
-      },
-      "post": {
-        "operationId": "upload-plugin",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NewPluginInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Plugin"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Upload a plugin zip (a new plugin, or a new version of one with the same name)",
-        "tags": [
-          "team"
-        ]
-      }
-    },
-    "/api/plugins/{id}": {
-      "delete": {
-        "operationId": "delete-plugin",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Delete one of the user's plugins (all versions) and remove it from the roles",
-        "tags": [
-          "team"
-        ]
-      },
-      "patch": {
-        "operationId": "update-plugin",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PluginPatchInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Plugin"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Enable or disable one of the user's plugins",
-        "tags": [
-          "team"
         ]
       }
     },
@@ -17614,6 +17538,49 @@
         ]
       }
     },
+    "/api/skill-files": {
+      "get": {
+        "operationId": "skill-files",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillFilesBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One skill's files (to read; skills change only by uploading again)",
+        "tags": [
+          "team"
+        ]
+      }
+    },
     "/api/skills": {
       "get": {
         "operationId": "list-skills",
@@ -17714,6 +17681,51 @@
           }
         },
         "summary": "Delete an uploaded skill and remove it from the roles",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/api/skills/{id}/icon": {
+      "put": {
+        "operationId": "set-skill-icon",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillIconInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change the icon of an uploaded skill",
         "tags": [
           "team"
         ]

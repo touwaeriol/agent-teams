@@ -204,42 +204,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/plugins": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Every built-in plugin, disabled ones included */
-        get: operations["admin-list-plugins"];
-        put?: never;
-        /** Upload a built-in plugin or a new version of one */
-        post: operations["admin-upload-plugin"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/plugins/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete a built-in plugin and remove it from every role */
-        delete: operations["admin-delete-plugin"];
-        options?: never;
-        head?: never;
-        /** Enable or disable a built-in plugin */
-        patch: operations["admin-update-plugin"];
-        trace?: never;
-    };
     "/api/admin/settings": {
         parameters: {
             query?: never;
@@ -285,6 +249,23 @@ export interface paths {
         post?: never;
         /** Delete an admin-created built-in skill and remove it from every role */
         delete: operations["admin-delete-skill"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/skills/{id}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the icon of an admin-created built-in skill */
+        put: operations["admin-set-skill-icon"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -910,6 +891,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mcp-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My MCP servers */
+        get: operations["list-mcp-servers"];
+        put?: never;
+        /** Add an MCP server to my library (roles tick it to bring it) */
+        post: operations["create-mcp-server"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp-servers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace an MCP server; a rename follows into the roles */
+        put: operations["update-mcp-server"];
+        post?: never;
+        /** Delete an MCP server and take it off every role */
+        delete: operations["delete-mcp-server"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me": {
         parameters: {
             query?: never;
@@ -1244,42 +1261,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/api/plugins": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The user's plugins and the enabled built-in plugins */
-        get: operations["list-plugins"];
-        put?: never;
-        /** Upload a plugin zip (a new plugin, or a new version of one with the same name) */
-        post: operations["upload-plugin"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/plugins/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete one of the user's plugins (all versions) and remove it from the roles */
-        delete: operations["delete-plugin"];
-        options?: never;
-        head?: never;
-        /** Enable or disable one of the user's plugins */
-        patch: operations["update-plugin"];
         trace?: never;
     };
     "/api/projects": {
@@ -2079,6 +2060,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/skill-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One skill's files (to read; skills change only by uploading again) */
+        get: operations["skill-files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/skills": {
         parameters: {
             query?: never;
@@ -2109,6 +2107,23 @@ export interface paths {
         post?: never;
         /** Delete an uploaded skill and remove it from the roles */
         delete: operations["delete-skill"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/{id}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the icon of an uploaded skill */
+        put: operations["set-skill-icon"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3303,6 +3318,25 @@ export interface components {
             /** Format: int64 */
             message_id: number;
         };
+        Draft: {
+            args?: string[] | null;
+            command?: string;
+            description?: string;
+            /** @description Stored sealed; •••••• keeps the stored value */
+            env?: {
+                [key: string]: string;
+            };
+            /** @description Stored sealed; •••••• keeps the stored value */
+            headers?: {
+                [key: string]: string;
+            };
+            icon?: string;
+            name: string;
+            read_only?: boolean;
+            /** @enum {string} */
+            transport: "stdio" | "http" | "sse";
+            url?: string;
+        };
         DrainInputBody: {
             /** Format: int64 */
             deadline_s: number;
@@ -3863,6 +3897,11 @@ export interface components {
             /** @description JSON manifest for the form's manifest field */
             manifest: string;
         };
+        McpServersBody: {
+            /** @description False: the console has no AGENT_TEAMS_SECRET_KEYS, so servers with env or header values cannot be saved */
+            ready: boolean;
+            servers: components["schemas"]["Server"][] | null;
+        };
         MemberMessageInputBody: {
             content: string;
         };
@@ -4029,10 +4068,6 @@ export interface components {
             node: components["schemas"]["NodeView"];
             /** @description Shown once */
             token: string;
-        };
-        NewPluginInputBody: {
-            /** @description Base64 of a zip of the plugin folder (.claude-plugin/plugin.json at the root or in one top folder); the same name again uploads a new version */
-            zip: string;
         };
         NewScheduleBody: {
             /** @description minute hour day-of-month month day-of-week, or a descriptor such as @daily */
@@ -4320,23 +4355,6 @@ export interface components {
             /** @enum {string} */
             status?: "paused" | "running" | "archived";
             title?: string;
-        };
-        Plugin: {
-            /** @description Platform built-in (created by an admin, every user may tick it) */
-            builtin: boolean;
-            enabled: boolean;
-            id: string;
-            /** Format: int64 */
-            latest: number;
-            name: string;
-            versions: components["schemas"]["Version"][] | null;
-        };
-        PluginPatchInputBody: {
-            /** @description Disabled plugins stay on roles but are not loaded */
-            enabled: boolean;
-        };
-        PluginsBody: {
-            plugins: components["schemas"]["Plugin"][] | null;
         };
         PostMessageInputBody: {
             /** @description Attachment ids (any type) from POST /api/projects/{pid}/uploads or /attachments, in order (at most 20) */
@@ -4702,6 +4720,8 @@ export interface components {
             look: components["schemas"]["Look"];
             /** Format: int64 */
             max_turns: number | null;
+            /** @description Names of the user's MCP servers (/api/mcp-servers) the role's sessions bring; leads and read-only roles only reading ones */
+            mcp_servers: string[] | null;
             /** @description The model of the role's sessions, typed by hand (any tier; '' = the project setting, then the built-in default). Below the project setting and, for members, /model */
             model: string;
             /** @description The model of each further runtime (runtimes[1:]), by runtime id; model is the first runtime's */
@@ -4714,8 +4734,6 @@ export interface components {
              * @enum {string}
              */
             permission_mode?: "bypass" | "ask";
-            /** @description Plugins the role's sessions load: name (latest version) or name@N (pinned) */
-            plugins: string[] | null;
             /** @description Omitted: defaults to true for gate review/decision */
             read_only?: boolean | null;
             role: string;
@@ -4962,6 +4980,35 @@ export interface components {
             tasks: components["schemas"]["TaskView"][] | null;
             threads: components["schemas"]["ThreadView"][] | null;
         };
+        Server: {
+            args: string[] | null;
+            /** @description stdio: the program the node runs */
+            command: string;
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            /** @description stdio: environment; every value shows as •••••• */
+            env: {
+                [key: string]: string;
+            };
+            /** @description http / sse: request headers; every value shows as •••••• */
+            headers: {
+                [key: string]: string;
+            };
+            /** @description '' (a letter tile) or a data: URL of a small image */
+            icon: string;
+            id: string;
+            /** @description Its tools show as mcp__<name>__<tool> */
+            name: string;
+            /** @description Only reads: leads (read-only sessions) get only these, with their tools pre-approved */
+            read_only: boolean;
+            /** @enum {string} */
+            transport: "stdio" | "http" | "sse";
+            /** Format: date-time */
+            updated_at: string;
+            /** @description http / sse: the server's address */
+            url: string;
+        };
         ServerAuth: {
             /** @enum {string} */
             kind: "password" | "private_key";
@@ -5147,10 +5194,21 @@ export interface components {
         Skill: {
             builtin: boolean;
             description: string;
+            /** Format: int64 */
+            file_count: number;
+            /** @description '' (a letter tile, or the web's own picture for a shipped built-in) or a data: URL of a small image */
+            icon: string;
             id: string;
             name: string;
             /** Format: int64 */
             size: number;
+        };
+        SkillFilesBody: {
+            files: components["schemas"]["File"][] | null;
+        };
+        SkillIconInputBody: {
+            /** @description '' (a letter tile) or a data: URL of a PNG, JPEG, WebP or SVG image, at most 256 KB */
+            icon: string;
         };
         SkillsBody: {
             skills: components["schemas"]["Skill"][] | null;
@@ -5167,13 +5225,6 @@ export interface components {
             updated_at: string | null;
             valid: boolean;
             version: string;
-        };
-        Summary: {
-            agents: string[] | null;
-            commands: string[] | null;
-            hooks: boolean;
-            mcp_servers: string[] | null;
-            skills: string[] | null;
         };
         TaskView: {
             assignee: string;
@@ -5657,19 +5708,6 @@ export interface components {
             must_change_password: boolean;
             /** @enum {string} */
             role: "admin" | "user";
-        };
-        Version: {
-            contents: components["schemas"]["Summary"];
-            /** Format: date-time */
-            created_at: string;
-            description: string;
-            /** @description plugin.json version, as written */
-            manifest_version: string;
-            sha256: string;
-            /** Format: int64 */
-            size: number;
-            /** Format: int64 */
-            version: number;
         };
         VoiceAdmin: {
             /** @description Empty = https://api.openai.com/v1 */
@@ -6211,132 +6249,6 @@ export interface operations {
             };
         };
     };
-    "admin-list-plugins": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PluginsBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "admin-upload-plugin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NewPluginInputBody"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Plugin"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "admin-delete-plugin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "admin-update-plugin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PluginPatchInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Plugin"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
     "admin-get-settings": {
         parameters: {
             query?: never;
@@ -6442,6 +6354,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "admin-set-skill-icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillIconInputBody"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {
@@ -8081,6 +8026,132 @@ export interface operations {
             };
         };
     };
+    "list-mcp-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpServersBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "create-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Draft"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Server"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "update-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Draft"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Server"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "delete-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     me: {
         parameters: {
             query?: never;
@@ -8862,132 +8933,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": string;
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "list-plugins": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PluginsBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "upload-plugin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NewPluginInputBody"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Plugin"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "delete-plugin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "update-plugin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PluginPatchInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Plugin"];
                 };
             };
             /** @description Error */
@@ -11167,6 +11112,37 @@ export interface operations {
             };
         };
     };
+    "skill-files": {
+        parameters: {
+            query: {
+                name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillFilesBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "list-skills": {
         parameters: {
             query?: never;
@@ -11239,6 +11215,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "set-skill-icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillIconInputBody"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {

@@ -60,6 +60,8 @@ export const keys = {
   rolePresets: ["roles", "presets"] as const,
   skills: ["skills"] as const,
   workflows: ["workflows"] as const,
+  mcpServers: ["mcp-servers"] as const,
+  skillFiles: (name: string) => ["skills", name, "files"] as const,
   builtinCommands: ["commands", "builtin"] as const,
   conversationModel: (cid: string) => ["c", cid, "model"] as const,
   sessionControls: (pid: string) => ["p", pid, "session-controls"] as const,
@@ -68,8 +70,6 @@ export const keys = {
   contextDetail: (cid: string) => ["c", cid, "context-detail"] as const,
   /** The latest project event context of a conversation (written by events.ts, read by the 刷新 button). */
   contextEvent: (cid: string) => ["c", cid, "context-event"] as const,
-  plugins: ["plugins"] as const,
-  adminPlugins: ["admin", "plugins"] as const,
   deliverableFiles: (id: string, version = 0) => ["deliverable", id, "files", version] as const,
   deliverableComments: (id: string) => ["deliverable", id, "comments"] as const,
   connections: ["git"] as const,
@@ -352,12 +352,15 @@ export const useContextDetail = (cid: Arg, enabled: () => boolean = () => true) 
   });
 export const useRolePresets = () => useQuery({ queryKey: keys.rolePresets, queryFn: () => unwrap(client.GET("/api/roles/presets")), staleTime: 300_000 });
 
+export const useMcpServers = () => useQuery({ queryKey: keys.mcpServers, queryFn: () => unwrap(client.GET("/api/mcp-servers")) });
+export const useSkillFiles = (name: MaybeRefOrGetter<string>) =>
+  useQuery({
+    queryKey: computed(() => keys.skillFiles(toValue(name))),
+    queryFn: () => unwrap(client.GET("/api/skill-files", { params: { query: { name: toValue(name) } } })),
+    enabled: computed(() => !!toValue(name)),
+  });
 export const useWorkflows = () => useQuery({ queryKey: keys.workflows, queryFn: () => unwrap(client.GET("/api/workflows")) });
 export const useSkills = () => useQuery({ queryKey: keys.skills, queryFn: () => unwrap(client.GET("/api/skills")) });
-
-export const usePlugins = () => useQuery({ queryKey: keys.plugins, queryFn: () => unwrap(client.GET("/api/plugins")) });
-
-export const useAdminPlugins = () => useQuery({ queryKey: keys.adminPlugins, queryFn: () => unwrap(client.GET("/api/admin/plugins")) });
 
 /** Signed URLs expire after two hours: refetch well before that. */
 export const useDeliverableFiles = (id: Arg, version: Arg<number> = 0, enabled: Arg<boolean> = true) =>

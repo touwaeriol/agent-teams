@@ -296,3 +296,7 @@ func GitHostKeyMACData(repoID, host, hostKey string) []byte {
 func UserFsAAD(userID, volume string, generation int) []byte {
 	return fields("user-fs:v1", userID, volume, strconv.Itoa(generation))
 }
+
+// McpAAD is the AAD of an MCP server's sealed env and header values (at_mcp_servers.sealed): the
+// user and the server's id, so the values never open for another user or server.
+func McpAAD(userID, serverID string) []byte { return fields("at-mcp:v1", userID, serverID) }

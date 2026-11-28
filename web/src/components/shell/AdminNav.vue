@@ -14,7 +14,7 @@ const emit = defineEmits<{ navigate: [] }>();
 const ITEMS = [
   { to: "/admin/users", label: $t("用户"), hint: $t("账号、角色和节点"), icon: Users },
   { to: "/admin/platform", label: $t("平台设置"), hint: $t("注册、限额和语音输入"), icon: SlidersHorizontal },
-  { to: "/admin/library", label: $t("内置命令和插件"), hint: $t("内置命令、插件、技能"), icon: Boxes },
+  { to: "/admin/library", label: $t("内置命令和技能"), hint: $t("内置命令、技能"), icon: Boxes },
   { to: "/admin/feedback", label: $t("反馈"), hint: $t("用户提交的反馈"), icon: MessageSquareText },
   { to: "/admin/jobs", label: $t("后台任务"), hint: $t("定时运行的任务和运行记录"), icon: Timer },
   { to: "/admin/github-app", label: $t("GitHub App"), hint: $t("平台 App 的创建和状态"), icon: Github },

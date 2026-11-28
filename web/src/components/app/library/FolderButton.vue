@@ -6,7 +6,7 @@ import { ref } from "vue";
 import type { SkillFile } from "@/api/views";
 import { readFolder } from "./upload";
 
-defineProps<{ pending: boolean }>();
+defineProps<{ pending: boolean; label?: string; primary?: boolean }>();
 const emit = defineEmits<{ files: [files: SkillFile[]] }>();
 const input = ref<HTMLInputElement | null>(null);
 
@@ -20,5 +20,5 @@ async function picked(e: Event) {
 
 <template>
   <input ref="input" type="file" multiple hidden webkitdirectory directory @change="picked" />
-  <el-button size="small" class="!ml-0" :disabled="pending" @click="input?.click()"><FolderUp /> {{ $t("选择文件夹") }}</el-button>
+  <el-button :size="primary ? 'default' : 'small'" :type="primary ? 'primary' : undefined" class="!ml-0" :disabled="pending" @click="input?.click()"><FolderUp /> {{ label ?? $t("选择文件夹") }}</el-button>
 </template>

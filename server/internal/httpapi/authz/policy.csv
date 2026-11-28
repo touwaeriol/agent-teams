@@ -117,10 +117,6 @@ p, user, /api/nodes/:id/usage/refresh, POST
 p, user, /api/nodes/:id/recheck, POST
 p, user, /api/office/layout, GET
 p, user, /api/office/layouts/:id, GET
-p, user, /api/plugins, GET
-p, user, /api/plugins, POST
-p, user, /api/plugins/:id, DELETE
-p, user, /api/plugins/:id, PATCH
 p, user, /api/projects, GET
 p, user, /api/projects, POST
 p, user, /api/projects/:pid, DELETE
@@ -173,6 +169,10 @@ p, user, /api/workflows, GET
 p, user, /api/workflows, POST
 p, user, /api/workflows/:id, PUT
 p, user, /api/workflows/:id, DELETE
+p, user, /api/mcp-servers, GET
+p, user, /api/mcp-servers, POST
+p, user, /api/mcp-servers/:id, PUT
+p, user, /api/mcp-servers/:id, DELETE
 p, user, /api/schedules/:id, DELETE
 p, user, /api/schedules/:id, PATCH
 p, user, /api/schedules/:id/run, POST
@@ -189,6 +189,8 @@ p, user, /api/sessions/:sid/stream, GET
 p, user, /api/skills, GET
 p, user, /api/skills, POST
 p, user, /api/skills/:id, DELETE
+p, user, /api/skills/:id/icon, PUT
+p, user, /api/skill-files, GET
 p, user, /api/sessions, POST
 p, user, /api/sessions/:pid/repos, PUT
 p, user, /api/projects/:pid/session-controls, GET
@@ -244,14 +246,11 @@ p, admin, /api/admin/jobs/:name/runs, GET
 p, admin, /api/admin/office/layouts, GET
 p, admin, /api/admin/office/layouts/:id, DELETE
 p, admin, /api/admin/office/layouts/:id, PUT
-p, admin, /api/admin/plugins, GET
-p, admin, /api/admin/plugins, POST
-p, admin, /api/admin/plugins/:id, DELETE
-p, admin, /api/admin/plugins/:id, PATCH
 p, admin, /api/admin/settings, GET
 p, admin, /api/admin/settings, PUT
 p, admin, /api/admin/skills, POST
 p, admin, /api/admin/skills/:id, DELETE
+p, admin, /api/admin/skills/:id/icon, PUT
 p, admin, /api/admin/users, GET
 p, admin, /api/admin/users, POST
 p, admin, /api/admin/users/:id, DELETE

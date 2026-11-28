@@ -9,8 +9,6 @@ import { useQueryClient } from "@tanstack/vue-query";
 import { conversationModels, keys, useProjects, useRoles } from "@/api/queries";
 import type { RoleView } from "@/api/views";
 import { useOfficeLayout } from "@/components/app/avatar/layout";
-import PluginLibrary from "@/components/app/library/PluginLibrary.vue";
-import SkillLibrary from "@/components/app/library/SkillLibrary.vue";
 import Callout from "@/components/common/Callout.vue";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import Loading from "@/components/common/Loading.vue";
@@ -104,8 +102,6 @@ const PILL = "rounded-full px-2.5 py-1";
       <div v-else class="grid gap-3.5 lg:grid-cols-2">
         <RoleCard v-for="(r, i) in draft" :key="r.id || `new-${i}`" :role="r" :roles="draft" :layout="layout" @change="(p) => setRole(i, p)" @remove="removeRole(i)" />
       </div>
-      <SkillLibrary v-if="!yaml" />
-      <PluginLibrary v-if="!yaml" />
     </div>
   </main>
 </template>

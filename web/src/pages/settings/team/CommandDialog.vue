@@ -33,7 +33,7 @@ const touched = computed(() => d.value.name.trim() !== "");
         <el-radio v-if="!promptOnly" value="passthrough">{{ $t("透传给 Claude Code") }}</el-radio>
       </el-radio-group>
       <template #hint>
-        <template v-if="d.mode === 'passthrough'">{{ $t("把 “/名称 后面的文字” 原样发给会话，由 Claude Code 自己运行：适合技能、插件命令和无界面可用的内置命令（如 /compact）。") }}</template>
+        <template v-if="d.mode === 'passthrough'">{{ $t("把 “/名称 后面的文字” 原样发给会话，由 Claude Code 自己运行：适合技能和无界面可用的内置命令（如 /compact）。") }}</template>
         <template v-else-if="noSlash">{{ $t("{noSlash} 没有斜杠命令，只能用提示词模板。", { noSlash }) }}</template>
         <template v-else-if="promptOnly">{{ $t("成员收到的是平台转达的消息，只能用提示词模板。") }}</template>
         <template v-else>{{ $t("平台把模板展开成一段指令再发给员工。") }}</template>

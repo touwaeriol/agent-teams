@@ -165,6 +165,14 @@ export const skills = {
   /** zip: base64 of a zip file; files: a picked folder's text files. */
   create: (body: S["NewSkillInputBody"]) => unwrap(client.POST("/api/skills", { body })),
   remove: (id: string) => unwrap(client.DELETE("/api/skills/{id}", { params: { path: { id } } })),
+  setIcon: (id: string, icon: string) => unwrap(client.PUT("/api/skills/{id}/icon", { params: { path: { id } }, body: { icon } })),
+};
+
+/** MCP servers of my library: env / header values are stored sealed and come back as ••••••. */
+export const mcpServers = {
+  create: (body: S["Draft"]) => unwrap(client.POST("/api/mcp-servers", { body })),
+  update: (id: string, body: S["Draft"]) => unwrap(client.PUT("/api/mcp-servers/{id}", { params: { path: { id } }, body })),
+  remove: (id: string) => unwrap(client.DELETE("/api/mcp-servers/{id}", { params: { path: { id } } })),
 };
 
 /** Workflows (流程图): a lead follows its project's flow as a reference. */
@@ -172,13 +180,6 @@ export const workflows = {
   create: (body: S["FlowDraft"]) => unwrap(client.POST("/api/workflows", { body })),
   update: (id: string, body: S["FlowDraft"]) => unwrap(client.PUT("/api/workflows/{id}", { params: { path: { id } }, body })),
   remove: (id: string) => unwrap(client.DELETE("/api/workflows/{id}", { params: { path: { id } } })),
-};
-
-export const plugins = {
-  /** zip: base64 of a plugin zip; the same name again becomes a new version. */
-  upload: (zip: string) => unwrap(client.POST("/api/plugins", { body: { zip } })),
-  setEnabled: (id: string, enabled: boolean) => unwrap(client.PATCH("/api/plugins/{id}", { params: { path: { id } }, body: { enabled } })),
-  remove: (id: string) => unwrap(client.DELETE("/api/plugins/{id}", { params: { path: { id } } })),
 };
 
 /** Standalone Git repositories and credentials (git-repos.md §6). Secrets are only ever sent. */
@@ -212,9 +213,6 @@ export const admin = {
   resetPassword: (id: string) => unwrap(client.POST("/api/admin/users/{id}/password-reset", { params: { path: { id } } })),
   saveSettings: (body: S["AdminSettings"]) => unwrap(client.PUT("/api/admin/settings", { body })),
   saveCommands: (list: S["CustomCommand"][]) => unwrap(client.PUT("/api/admin/commands", { body: { commands: list } })),
-  uploadPlugin: (zip: string) => unwrap(client.POST("/api/admin/plugins", { body: { zip } })),
-  setPluginEnabled: (id: string, enabled: boolean) => unwrap(client.PATCH("/api/admin/plugins/{id}", { params: { path: { id } }, body: { enabled } })),
-  removePlugin: (id: string) => unwrap(client.DELETE("/api/admin/plugins/{id}", { params: { path: { id } } })),
   createSkill: (body: S["NewSkillInputBody"]) => unwrap(client.POST("/api/admin/skills", { body })),
   removeSkill: (id: string) => unwrap(client.DELETE("/api/admin/skills/{id}", { params: { path: { id } } })),
 };

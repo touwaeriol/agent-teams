@@ -53,6 +53,8 @@ type Skill struct {
 	Description string `json:"description"`
 	Builtin     bool   `json:"builtin"`
 	Size        int    `json:"size"`
+	FileCount   int    `json:"file_count"`
+	Icon        string `json:"icon" doc:"'' (a letter tile, or the web's own picture for a shipped built-in) or a data: URL of a small image"`
 	Files       []File `json:"-"`
 }
 
@@ -157,7 +159,7 @@ func Parse(files []File) (Skill, error) {
 	}
 	sorted := slices.Clone(files)
 	sort.Slice(sorted, func(a, b int) bool { return sorted[a].Path < sorted[b].Path })
-	return Skill{Name: name, Description: desc, Size: size, Files: sorted}, nil
+	return Skill{Name: name, Description: desc, Size: size, FileCount: len(sorted), Files: sorted}, nil
 }
 
 func checkFiles(files []File) (int, error) {

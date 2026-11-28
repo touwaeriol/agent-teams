@@ -12,7 +12,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/composer"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/office"
-	"github.com/touwaeriol/agent-teams/server/internal/plugins"
 	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -63,8 +62,8 @@ type Context struct {
 	Looks office.Looks          // the current global layout's looks
 	// Skills are the skill names the user may give roles (built-in + uploaded); nil skips the check.
 	Skills map[string]bool
-	// Plugins maps the plugin names the user may tick to their versions; nil skips the check.
-	Plugins map[string]map[int]bool
+	// McpServers maps the user's MCP server names to whether the server only reads; nil skips the check.
+	McpServers map[string]bool
 }
 
 // Normalize fills defaults in place: fixed counts, read_only from gate, look from the layout.
@@ -93,7 +92,7 @@ func normalizeOne(r *store.Role, looks office.Looks) {
 	r.Look = fillLook(r.Look, defaultLook(looks, r.Role, r.Tier))
 	r.NodeIDs = dedupe(r.NodeIDs)
 	r.Skills = dedupe(r.Skills)
-	r.Plugins = dedupe(r.Plugins)
+	r.McpServers = dedupe(r.McpServers)
 	r.HiddenCommands = dedupe(r.HiddenCommands)
 	r.Commands = composer.NormalizeCommands(r.Commands)
 	normalizeContext(r)
@@ -207,7 +206,7 @@ func validateOne(path string, r *store.Role, c Context) []Problem {
 		}
 	}
 	out = append(out, skillProblems(path, r, c.Skills)...)
-	out = append(out, pluginProblems(path, r, c.Plugins)...)
+	out = append(out, mcpProblems(path, r, c.McpServers)...)
 	out = append(out, commandProblems(path, r)...)
 	out = append(out, modelProblems(path, r)...)
 	return append(out, nodeProblems(path, r, c.Nodes)...)
@@ -276,15 +275,26 @@ func skillProblems(path string, r *store.Role, known map[string]bool) []Problem 
 	return nil
 }
 
-func pluginProblems(path string, r *store.Role, choices map[string]map[int]bool) []Problem {
-	if len(r.Plugins) == 0 {
+// MaxMcpServers is how many MCP servers one role may bring.
+const MaxMcpServers = 16
+
+// mcpProblems: the coordinator brings none. Read-only sessions (thread leads, review roles) are
+// given only the reading ones at session open, so a writing server may still be ticked on them
+// (a 多仓库会话's lead writes and gets it).
+func mcpProblems(path string, r *store.Role, known map[string]bool) []Problem {
+	field := path + ".mcp_servers"
+	switch {
+	case len(r.McpServers) == 0:
 		return nil
+	case r.Tier == Coordinator:
+		return []Problem{prob(field, "统筹只能用平台工具，不能带 MCP 服务器")}
+	case len(r.McpServers) > MaxMcpServers:
+		return []Problem{prob(field, "一个岗位最多 {n} 个 MCP 服务器", "n", MaxMcpServers)}
 	}
-	if r.Tier == Coordinator {
-		return []Problem{prob(path+".plugins", "统筹只能用平台工具，不能加载插件")}
-	}
-	if m := plugins.CheckRefs(r.Plugins, choices); m != nil {
-		return []Problem{{Path: path + ".plugins", Message: m.String(), Text: m}}
+	for _, name := range r.McpServers {
+		if _, ok := known[name]; known != nil && !ok {
+			return []Problem{prob(field, "没有这个 MCP 服务器：{name}", "name", name)}
+		}
 	}
 	return nil
 }
