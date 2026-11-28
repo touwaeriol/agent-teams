@@ -202,14 +202,12 @@ func mcpError(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, mcpservers.ErrNotFound):
-		return fail(http.StatusNotFound, "not_found", err.Error())
-	case errors.Is(err, secrets.ErrNotFound):
-		return fail(http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, mcpservers.ErrNotFound), errors.Is(err, secrets.ErrNotFound):
+		return failErr(http.StatusNotFound, "not_found", err)
 	case errors.Is(err, credvault.ErrNoKey):
 		return fail(http.StatusServiceUnavailable, "unavailable", "服务没有配置 AGENT_TEAMS_SECRET_KEYS，不能保存密钥")
 	case mcpservers.IsProblem(err), secrets.IsProblem(err):
-		return fail(http.StatusUnprocessableEntity, "validation", err.Error())
+		return failErr(http.StatusUnprocessableEntity, "validation", err)
 	}
 	return err
 }

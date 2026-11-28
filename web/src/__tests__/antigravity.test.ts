@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { promptOnly } from "@/lib/commands";
 import { COMMON_MODELS, emptyRoleModel, modelName, modelSuggestions, validModel } from "@/lib/models";
-import { runtimeNote } from "@/lib/plugins";
 import { RUNTIME_LABEL } from "@/lib/present";
 import { newRole, readOnlyCaveat, roleProblems } from "@/lib/roles";
 import { runtimesFor } from "@/lib/runtimes";
@@ -59,8 +58,6 @@ describe("antigravity runtime", () => {
   it("is named everywhere a runtime is shown", () => {
     expect(RUNTIME_LABEL.antigravity).toBe("Antigravity");
     expect(promptOnly({ tier: "member", runtime: "antigravity" })).toBe(true);
-    expect(runtimeNote({ runtime: "antigravity" })).toContain("Antigravity 员工只用插件里的技能");
-    expect(runtimeNote({ runtime: "claude", runtimes: ["claude", "codex", "antigravity"] })).toContain("Codex / Antigravity 员工");
   });
 });
 

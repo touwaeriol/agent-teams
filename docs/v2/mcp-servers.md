@@ -2,10 +2,14 @@
 
 Two levels only (decided 2026-11-28):
 
-1. **The user's library**: skills (`at_skills`), plugins (`at_plugins`), MCP servers (`at_mcp_servers`)
-   and secrets (`at_secrets`), all scoped by user id. Nothing in the library is on by default.
-2. **Roles tick what their employees bring**: `at_roles.skills`, `plugins` and `mcp_servers`
-   (MCP servers by name, like skills). There is no project level.
+1. **The user's library**: skills (`at_skills`), MCP servers (`at_mcp_servers`) and secrets
+   (`at_secrets`), all scoped by user id. Nothing in the library is on by default.
+2. **Roles tick what their employees bring**: `at_roles.skills` and `mcp_servers` (MCP servers by
+   name, like skills). There is no project level.
+
+Plugins were retired the same day: the routes, the role field and the session wiring are gone.
+`at_plugins`, `at_plugin_versions` and `at_roles.plugins` stay in the schema, unread, until a later
+migration drops them (that drop loses data, so it waits for an explicit go-ahead).
 
 Nothing is installed on nodes: everything rides along with `session.open`.
 
@@ -33,16 +37,15 @@ Nothing is installed on nodes: everything rides along with `session.open`.
 
 ## Session open
 
-`orchestrator.addMcpServers` runs after the plugins are added:
+`orchestrator.addMcpServers` runs after the skills are added:
 
-- `${secret:NAME}` in `env` and `headers` (and in plugin MCP servers' env / headers) is replaced with
-  the opened secret. A server with a missing secret is left out and logged (`缺少密钥 NAME`).
+- `${secret:NAME}` in `env` and `headers` is replaced with the opened secret. A server with a missing secret is left out and logged (`缺少密钥 NAME`).
 - A read-only session gets only `read_only` servers (`可写的 MCP 服务器不给只读会话`); a solo lead
   writes, so it gets them all.
 - The servers go in `session.open.mcp_servers` (`map[name]McpServer`, McpServer = PluginMcpServer +
   `read_only`). Claude's `allowed_tools` gets `mcp__<name>__*` for each reading server.
 
 The daemon (`node/src/sessions/plugins.ts`, `standaloneServers`) turns them into a pseudo plugin with
-no directory, so every runtime reuses the plugin MCP wiring: Claude `mcpServers`, Codex `mcp_servers`
+no directory, so every runtime reuses the daemon's plugin MCP wiring (kept for this): Claude `mcpServers`, Codex `mcp_servers`
 (`default_tools_approval_mode: "approve"` for reading servers), Antigravity ACP `mcpServers`. Older
 daemons ignore the field.

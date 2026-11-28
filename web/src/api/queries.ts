@@ -68,8 +68,6 @@ export const keys = {
   contextDetail: (cid: string) => ["c", cid, "context-detail"] as const,
   /** The latest project event context of a conversation (written by events.ts, read by the 刷新 button). */
   contextEvent: (cid: string) => ["c", cid, "context-event"] as const,
-  plugins: ["plugins"] as const,
-  adminPlugins: ["admin", "plugins"] as const,
   deliverableFiles: (id: string, version = 0) => ["deliverable", id, "files", version] as const,
   deliverableComments: (id: string) => ["deliverable", id, "comments"] as const,
   connections: ["git"] as const,
@@ -354,10 +352,6 @@ export const useRolePresets = () => useQuery({ queryKey: keys.rolePresets, query
 
 export const useWorkflows = () => useQuery({ queryKey: keys.workflows, queryFn: () => unwrap(client.GET("/api/workflows")) });
 export const useSkills = () => useQuery({ queryKey: keys.skills, queryFn: () => unwrap(client.GET("/api/skills")) });
-
-export const usePlugins = () => useQuery({ queryKey: keys.plugins, queryFn: () => unwrap(client.GET("/api/plugins")) });
-
-export const useAdminPlugins = () => useQuery({ queryKey: keys.adminPlugins, queryFn: () => unwrap(client.GET("/api/admin/plugins")) });
 
 /** Signed URLs expire after two hours: refetch well before that. */
 export const useDeliverableFiles = (id: Arg, version: Arg<number> = 0, enabled: Arg<boolean> = true) =>

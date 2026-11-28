@@ -11,7 +11,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/touwaeriol/agent-teams/server/internal/office"
-	"github.com/touwaeriol/agent-teams/server/internal/plugins"
 	"github.com/touwaeriol/agent-teams/server/internal/roles"
 	"github.com/touwaeriol/agent-teams/server/internal/skills"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -64,7 +63,6 @@ func (s *Server) registerRoles(api huma.API) {
 	huma.Register(api, huma.Operation{OperationID: "role-presets", Method: "GET", Path: "/api/roles/presets", Tags: tags,
 		Summary: "Ready-made member roles (designer …) the Team page offers"}, s.rolePresets)
 	s.registerSkills(api)
-	s.registerPlugins(api)
 	s.registerWorkflows(api)
 	s.registerMcpServers(api)
 }
@@ -166,15 +164,11 @@ func (s *Server) replaceRoles(ctx context.Context, userID string, list []store.R
 	if err != nil {
 		return err
 	}
-	pluginChoices, err := plugins.Choices(ctx, s.store.Pool, userID)
-	if err != nil {
-		return err
-	}
 	mcpChoices, err := s.mcpChoices(ctx, userID)
 	if err != nil {
 		return err
 	}
-	vc := roles.Context{Nodes: byID, Looks: looks, Skills: skillNames, Plugins: pluginChoices, McpServers: mcpChoices}
+	vc := roles.Context{Nodes: byID, Looks: looks, Skills: skillNames, McpServers: mcpChoices}
 	if problems := roles.Validate(list, vc); len(problems) > 0 {
 		return rolesInvalid(problems)
 	}

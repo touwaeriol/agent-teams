@@ -30,7 +30,7 @@ const update = useAction((body: Parameters<typeof projects.update>[1]) => projec
   success: $t("已保存，之后打开的会话生效"),
 });
 
-const TITLES: Record<Panel, string> = { effort: $t("思考强度"), status: $t("状态"), context: $t("上下文"), skills: $t("技能和插件") };
+const TITLES: Record<Panel, string> = { effort: $t("思考强度"), status: $t("状态"), context: $t("上下文"), skills: $t("技能") };
 const effort = computed(() => project.data.value?.thread_effort ?? "");
 const status = computed(() => (overview.data.value ? statusSummary(overview.data.value as unknown as OverviewView, coordinator.data.value) : null));
 const rows = computed(() => (context.data.value ? contextRows(context.data.value) : []));
@@ -98,7 +98,7 @@ const loading = computed(
       </template>
       <p v-if="!runtimeSpec(skills.runtime).slashCommands" class="text-muted-foreground">{{ $t("{label} 员工没有斜杠技能。", { label: runtimeSpec(skills.runtime).label }) }}</p>
       <p v-else-if="skills.commands.length === 0" class="text-muted-foreground">
-        {{ skills.tier === "coordinator" ? $t("项目统筹不带技能和插件。") : $t("{employee} 的岗位没有配置技能或插件。", { employee: skills.employee }) }}
+        {{ skills.tier === "coordinator" ? $t("项目统筹不带技能。") : $t("{employee} 的岗位没有配置技能。", { employee: skills.employee }) }}
       </p>
       <template v-else>
         <p class="mb-1.5 text-xs text-muted-foreground">
@@ -107,7 +107,7 @@ const loading = computed(
         <ul class="flex flex-col gap-1">
           <li v-for="c in skills.commands" :key="c.name" class="flex gap-2">
             <span class="shrink-0 font-mono">/{{ c.name }}</span>
-            <span class="truncate text-muted-foreground">{{ c.description || (c.source === "plugin" ? $t("插件命令") : $t("技能")) }}</span>
+            <span class="truncate text-muted-foreground">{{ c.description || (c.source === "plugin" ? $t("命令") : $t("技能")) }}</span>
           </li>
         </ul>
       </template>

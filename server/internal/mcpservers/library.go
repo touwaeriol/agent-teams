@@ -10,6 +10,8 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/secrets"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
+
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 )
 
 const cols = `id, name, description, transport, command, args, env, url, headers, read_only, created_at, updated_at`
@@ -97,7 +99,7 @@ func Create(ctx context.Context, db store.DB, userID string, d Draft) (Server, e
 		return Server{}, err
 	}
 	if n >= MaxPerUser {
-		return Server{}, problem("最多 %d 个 MCP 服务器", MaxPerUser)
+		return Server{}, problem(msg.K("最多 {n} 个 MCP 服务器"), "n", MaxPerUser)
 	}
 	s, err := scan(store.QueryRow(ctx, db, `INSERT INTO at_mcp_servers (id, user_id, name, description, transport, command, args, env, url, headers, read_only)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+cols,
@@ -107,7 +109,7 @@ func Create(ctx context.Context, db store.DB, userID string, d Draft) (Server, e
 
 func duplicate(err error, name string) error {
 	if store.IsUnique(err) {
-		return problem("已经有叫 %s 的 MCP 服务器了", name)
+		return problem(msg.K("已经有叫 {name} 的 MCP 服务器了"), "name", name)
 	}
 	return err
 }

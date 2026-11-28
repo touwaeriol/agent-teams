@@ -45,7 +45,7 @@ export const PLATFORM_COMMANDS: PlatformCommand[] = [
   { name: "effort", desc: $t("讨论串的思考强度"), scopes: ["lead"] },
   { name: "status", desc: $t("谁在忙、待处理的卡片、节点"), scopes: ["coordinator", "lead"] },
   { name: "context", desc: $t("员工手上的上下文和本次会话的用量"), scopes: ["coordinator", "lead"] },
-  { name: "skills", desc: $t("这位员工的技能和插件"), scopes: ["coordinator", "lead"] },
+  { name: "skills", desc: $t("这位员工的技能"), scopes: ["coordinator", "lead"] },
   { name: "usage", desc: $t("打开使用情况"), scopes: ["coordinator", "lead"] },
   { name: "memory", desc: $t("打开记忆设置"), scopes: ["coordinator", "lead"] },
   { name: "config", desc: $t("打开项目设置"), scopes: ["coordinator", "lead"] },
@@ -119,7 +119,7 @@ export function slashItems(q: string, scope: Scope, skills: ComposerCommand[], c
     platformCommands(scope, cfg.hidden).map((c) => ({ key: `cmd:${c.name}`, group: $t("命令"), label: `/${c.name}`, detail: c.desc, command: c.name })),
     (cfg.custom ?? []).map((c) => ({ key: `custom:${c.name}`, group: $t("自定义"), label: `/${c.name}`, detail: customDetail(c), insert: `/${c.name} ` })),
     skills.map((c) => ({
-      key: `skill:${c.name}`, group: $t("技能"), label: `/${c.name}`, detail: c.description || (c.source === "plugin" ? $t("插件命令") : $t("技能")), insert: `/${c.name} `,
+      key: `skill:${c.name}`, group: $t("技能"), label: `/${c.name}`, detail: c.description || (c.source === "plugin" ? $t("命令") : $t("技能")), insert: `/${c.name} `,
     })),
   ];
   const rows = groups

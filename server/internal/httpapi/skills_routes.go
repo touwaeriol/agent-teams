@@ -40,6 +40,12 @@ func (s *Server) registerSkills(api huma.API) {
 		Summary: "Upload a skill (zip or text files; SKILL.md front matter gives name and description)"}, s.createSkill)
 	huma.Register(api, huma.Operation{OperationID: "delete-skill", Method: "DELETE", Path: "/api/skills/{id}", Tags: tags,
 		DefaultStatus: http.StatusNoContent, Summary: "Delete an uploaded skill and remove it from the roles"}, s.deleteSkill)
+
+	admin := []string{"admin"}
+	huma.Register(api, huma.Operation{OperationID: "admin-create-skill", Method: "POST", Path: "/api/admin/skills", Tags: admin,
+		DefaultStatus: http.StatusCreated, MaxBodyBytes: 4 << 20, Summary: "Upload a built-in skill every user may tick"}, s.adminCreateSkill)
+	huma.Register(api, huma.Operation{OperationID: "admin-delete-skill", Method: "DELETE", Path: "/api/admin/skills/{id}", Tags: admin,
+		DefaultStatus: http.StatusNoContent, Summary: "Delete an admin-created built-in skill and remove it from every role"}, s.adminDeleteSkill)
 }
 
 func (s *Server) listSkills(ctx context.Context, _ *struct{}) (*skillsOutput, error) {
@@ -96,4 +102,35 @@ func (s *Server) deleteSkill(ctx context.Context, in *skillIDInput) (*struct{}, 
 		return nil, fail(http.StatusNotFound, "not_found", "没有这个技能（内置技能不能删除）")
 	}
 	return nil, err
+}
+
+func (s *Server) adminCreateSkill(ctx context.Context, in *newSkillInput) (*skillOutput, error) {
+	p, err := requireAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	files, err := uploadedFiles(in.Body.Zip, in.Body.Files)
+	if err != nil {
+		return nil, skillError(err)
+	}
+	sk, err := skills.Create(ctx, s.store.Pool, "", files)
+	if err != nil {
+		return nil, skillError(err)
+	}
+	s.audit(ctx, p.User.ID, "skill_create", "skill", sk.ID, map[string]any{"name": sk.Name, "builtin": true})
+	return &skillOutput{Body: sk}, nil
+}
+
+func (s *Server) adminDeleteSkill(ctx context.Context, in *skillIDInput) (*struct{}, error) {
+	p, err := requireAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := skills.Delete(ctx, s.store.Pool, "", in.ID); errors.Is(err, skills.ErrNotFound) {
+		return nil, fail(http.StatusNotFound, "not_found", "没有这个内置技能（随平台发布的技能不能删除）")
+	} else if err != nil {
+		return nil, err
+	}
+	s.audit(ctx, p.User.ID, "skill_delete", "skill", in.ID, map[string]any{"builtin": true})
+	return nil, nil
 }

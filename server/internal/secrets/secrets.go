@@ -14,6 +14,8 @@ import (
 
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
+
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 )
 
 // Limits.
@@ -26,7 +28,7 @@ var (
 	namePattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 	refPattern  = regexp.MustCompile(`\$\{secret:([A-Z][A-Z0-9_]{0,63})\}`)
 	// ErrNotFound is a secret the user does not have.
-	ErrNotFound = errors.New("没有这个密钥")
+	ErrNotFound = msg.Err("没有这个密钥")
 )
 
 // Secret is a stored secret without its value.
@@ -36,9 +38,12 @@ type Secret struct {
 }
 
 // Problem is a value the user has to fix.
-type Problem struct{ msg string }
+type Problem struct{ text msg.Text }
 
-func (p *Problem) Error() string { return p.msg }
+func (p *Problem) Error() string { return p.text.String() }
+
+// Msg is the translatable message (msg.Of).
+func (p *Problem) Msg() msg.Text { return p.text }
 
 // IsProblem reports whether err is a validation failure.
 func IsProblem(err error) bool {
@@ -46,7 +51,7 @@ func IsProblem(err error) bool {
 	return errors.As(err, &p)
 }
 
-func problem(format string, args ...any) error { return &Problem{fmt.Sprintf(format, args...)} }
+func problem(key string, kv ...any) error { return &Problem{msg.T(key, kv...)} }
 
 // ValidName reports whether name is a secret name (upper-case letters, digits, underscores).
 func ValidName(name string) bool { return namePattern.MatchString(name) }
@@ -111,7 +116,7 @@ func Put(ctx context.Context, db store.DB, v *credvault.Vault, userID, name, val
 		return Secret{}, err
 	}
 	if n >= MaxPerUser {
-		return Secret{}, problem("最多 %d 个密钥", MaxPerUser)
+		return Secret{}, problem("最多 {n} 个密钥", "n", MaxPerUser)
 	}
 	sealed, err := v.Seal(credvault.SecretAAD(userID, name), []byte(value))
 	if err != nil {
@@ -132,7 +137,7 @@ func check(name, value string) error {
 	case value == "":
 		return problem("密钥的值不能为空")
 	case len(value) > MaxValueBytes:
-		return problem("密钥的值最长 %d KB", MaxValueBytes>>10)
+		return problem("密钥的值最长 {n} KB", "n", MaxValueBytes>>10)
 	case !utf8.ValidString(value):
 		return problem("密钥的值必须是文本")
 	}
@@ -167,7 +172,7 @@ func Values(ctx context.Context, db store.DB, v *credvault.Vault, userID string,
 		}
 		val, err := open(v, userID, name, raw)
 		if err != nil {
-			return nil, fmt.Errorf("密钥 %s：%w", name, err)
+			return nil, fmt.Errorf("secret %s: %w", name, err)
 		}
 		out[name] = val
 	}

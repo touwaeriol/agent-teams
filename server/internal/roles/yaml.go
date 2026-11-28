@@ -36,7 +36,6 @@ type yamlRole struct {
 	Gate            string            `yaml:"gate,omitempty"`
 	TaskKinds       []string          `yaml:"task_kinds,omitempty"`
 	Skills          []string          `yaml:"skills,omitempty"`
-	Plugins         []string          `yaml:"plugins,omitempty"`
 	McpServers      []string          `yaml:"mcp_servers,omitempty"`
 	HiddenCommands  []string          `yaml:"hidden_commands,omitempty"`
 	Commands        []yamlCommand     `yaml:"commands,omitempty"`
@@ -139,7 +138,7 @@ func fromYAMLRole(y yamlRole, tier, key string, nodeIDs map[string]string, repor
 		Description: y.Description, Instructions: y.Instructions, Model: y.Model, Effort: y.Effort,
 		PermissionMode: yamlMode(y), CanDelegate: y.CanDelegate, ReadOnly: y.ReadOnly,
 		AllowedTools: y.AllowedTools, DisallowedTools: y.DisallowedTools, Sandbox: y.Sandbox, MaxTurns: y.MaxTurns,
-		Gate: y.Gate, TaskKinds: y.TaskKinds, Skills: y.Skills, Plugins: y.Plugins, McpServers: y.McpServers,
+		Gate: y.Gate, TaskKinds: y.TaskKinds, Skills: y.Skills, McpServers: y.McpServers,
 		HiddenCommands: y.HiddenCommands, Commands: commandsFromYAML(y.Commands)}
 	contextFromYAML(y.Context, tier, y.Gate).apply(&r)
 	r.NodeIDs = resolveNodes(append(nonEmpty(y.Node), y.Nodes...), nodeIDs, r.Role, report)
@@ -223,7 +222,7 @@ func toYAMLRole(r store.Role, nodeNames map[string]string) yamlRole {
 	y := yamlRole{Role: r.Role, Title: r.Title, Type: runtimes.Of(r.Runtime).YAMLType, Count: r.Count, Description: r.Description,
 		Instructions: r.Instructions, Model: r.Model, Effort: r.Effort, PermissionMode: yamlModeOf(r),
 		CanDelegate: r.CanDelegate, AllowedTools: r.AllowedTools, DisallowedTools: r.DisallowedTools,
-		Sandbox: r.Sandbox, MaxTurns: r.MaxTurns, Gate: r.Gate, TaskKinds: r.TaskKinds, Skills: r.Skills, Plugins: r.Plugins, McpServers: r.McpServers,
+		Sandbox: r.Sandbox, MaxTurns: r.MaxTurns, Gate: r.Gate, TaskKinds: r.TaskKinds, Skills: r.Skills, McpServers: r.McpServers,
 		HiddenCommands: r.HiddenCommands, Commands: commandsToYAML(r.Commands),
 		Look:    &yamlLook{Color: r.Look.Color, Outfit: r.Look.Outfit, Accessory: r.Look.Accessory, Hair: r.Look.Hair},
 		Context: contextToYAML(r)}

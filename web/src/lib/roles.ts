@@ -205,7 +205,6 @@ export function newRole(list: RoleView[], color: string): RoleView {
     gate: "",
     task_kinds: [],
     skills: [],
-    plugins: [],
     mcp_servers: [],
     hidden_commands: [],
     commands: [],
@@ -214,7 +213,7 @@ export function newRole(list: RoleView[], color: string): RoleView {
   };
 }
 
-/** The coordinator only has platform tools, so it cannot load skills or plugins (the server refuses too). */
+/** The coordinator only has platform tools, so it cannot load skills or MCP servers (the server refuses too). */
 export function canHaveSkills(r: Pick<RoleView, "tier">): boolean {
   return r.tier !== "coordinator";
 }
@@ -229,7 +228,7 @@ export function fromPreset(list: RoleView[], preset: RoleView): RoleView {
   const taken = new Set(list.map((r) => r.role));
   let role = preset.role;
   for (let n = 2; taken.has(role); n++) role = `${preset.role}-${n}`;
-  return { ...preset, id: "", role, sort: list.length, skills: [...(preset.skills ?? [])], plugins: [...(preset.plugins ?? [])],
+  return { ...preset, id: "", role, sort: list.length, skills: [...(preset.skills ?? [])],
     hidden_commands: [...(preset.hidden_commands ?? [])], commands: [...(preset.commands ?? [])] };
 }
 
@@ -245,7 +244,6 @@ export function roleProblems(list: RoleView[]): string[] {
   });
   list.filter((r) => r.tier === "member" && (r.count < 1 || r.count > 8)).forEach((r) => problems.push($t("{r} 的数量要在 1–8 之间", { r: roleName(r) })));
   list.filter((r) => !canHaveSkills(r) && (r.skills ?? []).length > 0).forEach((r) => problems.push($t("{r} 不能加载技能", { r: roleName(r) })));
-  list.filter((r) => !canHaveSkills(r) && (r.plugins ?? []).length > 0).forEach((r) => problems.push($t("{r} 不能加载插件", { r: roleName(r) })));
   list.filter((r) => r.tier !== "member").forEach((r) =>
     roleRuntimes(r).filter((rt) => !runtimeSpec(rt).canLead).forEach((rt) => problems.push($t("{r} 不能用 {rt}", { r: roleName(r), rt: runtimeLabel(rt) }))));
   list.filter((r) => unfit(r).length > 0).forEach((r) => problems.push($t("{r} 只能用提示词模板命令", { r: roleName(r) })));

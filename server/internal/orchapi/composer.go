@@ -11,7 +11,6 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/composer"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
-	"github.com/touwaeriol/agent-teams/server/internal/plugins"
 	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/skills"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -168,8 +167,8 @@ func sessionCommands(list []protocol.SlashCommand) []ComposerCommand {
 	return out
 }
 
-// roleCommands lists the role's skills and its plugins' skills and commands (before any session
-// reported its own list). The coordinator never gets skills or plugins.
+// roleCommands lists the role's skills (before any session reported its own list). The
+// coordinator never gets skills.
 func (a *API) roleCommands(ctx context.Context, userID string, e core.Employee) ([]ComposerCommand, error) {
 	out := []ComposerCommand{}
 	if e.Tier == "coordinator" {
@@ -186,50 +185,7 @@ func (a *API) roleCommands(ctx context.Context, userID string, e core.Employee) 
 	for _, name := range e.Spec.Skills {
 		out = append(out, ComposerCommand{Name: name, Description: desc[name], Source: "skill"})
 	}
-	more, err := a.pluginCommands(ctx, userID, e.Spec.Plugins)
-	return append(out, more...), err
-}
-
-func (a *API) pluginCommands(ctx context.Context, userID string, refs []string) ([]ComposerCommand, error) {
-	if len(refs) == 0 {
-		return nil, nil
-	}
-	list, err := plugins.List(ctx, a.e.Store.Pool, userID)
-	if err != nil {
-		return nil, err
-	}
-	byName := map[string]plugins.Plugin{}
-	for _, p := range list {
-		byName[p.Name] = p
-	}
-	var out []ComposerCommand
-	for _, s := range refs {
-		r, ok := plugins.ParseRef(s)
-		p, found := byName[r.Name]
-		if !ok || !found || !p.Enabled {
-			continue
-		}
-		v, ok := pluginVersion(p, r.Version)
-		if !ok {
-			continue
-		}
-		for _, name := range append(append([]string{}, v.Contents.Skills...), v.Contents.Commands...) {
-			out = append(out, ComposerCommand{Name: p.Name + ":" + name, Description: v.Description, Source: "plugin"})
-		}
-	}
 	return out, nil
-}
-
-func pluginVersion(p plugins.Plugin, want int) (plugins.Version, bool) {
-	if want == 0 {
-		want = p.Latest
-	}
-	for _, v := range p.Versions {
-		if v.Version == want {
-			return v, true
-		}
-	}
-	return plugins.Version{}, false
 }
 
 func (a *API) context(ctx context.Context, in *cidInput) (*contextOutput, error) {

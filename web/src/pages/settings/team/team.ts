@@ -28,7 +28,3 @@ export const isDirty = (draft: RoleView[], saved: RoleView[]): boolean => JSON.s
 /** PUT /api/roles body: the draft in its display order. */
 export const ordered = (draft: RoleView[]): RoleView[] => draft.map((r, i) => ({ ...r, sort: i }));
 
-/** Plugin version pick: "最新 v3" (following latest) or "v2" / "v2（已清理）" (pinned). */
-export function versionText(pinned: number, latest: number, gone: boolean): string {
-  return pinned ? $t("v{pinned}{n}", { pinned, n: gone ? $t("（已清理）") : "" }) : $t("最新 v{latest}", { latest });
-}

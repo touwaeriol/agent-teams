@@ -15,7 +15,6 @@ import CommandEditor from "./CommandEditor.vue";
 import LookEditor from "./LookEditor.vue";
 import NodePicker from "./NodePicker.vue";
 import PermissionField from "./PermissionField.vue";
-import PluginPicker from "./PluginPicker.vue";
 import RoleDialog from "./RoleDialog.vue";
 import RoleModelSelect from "./RoleModelSelect.vue";
 import SkillPicker from "./SkillPicker.vue";
@@ -87,7 +86,6 @@ function save(r: RoleView) {
     <span v-if="readOnlyCaveat(role)" class="rounded-lg bg-[hsl(var(--warn)/0.12)] px-2.5 py-2 text-xs leading-[19px] text-[hsl(var(--warn))]" data-readonly-caveat>{{ readOnlyCaveat(role) }}</span>
     <LookEditor :role="role" :layout="layout" @change="(look) => emit('change', { look })" />
     <SkillPicker v-if="canHaveSkills(role)" :model-value="role.skills ?? []" @update:model-value="(skills: string[]) => emit('change', { skills })" />
-    <PluginPicker v-if="canHaveSkills(role)" :role="role" @change="(plugins: string[]) => emit('change', { plugins })" />
     <PermissionField v-if="member && !isReadOnly(role)" :role="role" @change="(p) => emit('change', p)" />
     <CommandEditor :role="role" @change="(p) => emit('change', p)" />
     <RoleDialog v-model:open="editing" :role="role" @save="save" />

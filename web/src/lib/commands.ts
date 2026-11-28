@@ -38,7 +38,7 @@ export function commandsHint(r: RoleLike): string {
   if (r.tier === "member" && !allSlash(r))
     return $t("{runtime} 没有斜杠命令，成员也没有聊天框：组长 send_message 或你直接发给这位成员的消息以 /名字 开头时，平台把提示词模板（{args} 换成后面的文字）展开后转给它。", { runtime: runtimeSpec(promptRuntime(r)).label, args: "{{args}}" });
   if (r.tier === "member") return $t("成员没有聊天框：组长 send_message 或你直接发给这位成员的消息以 /名字 开头时，平台把提示词模板展开后转给它。");
-  return $t("在聊天框输入 / 时列出。提示词模板由平台展开后发送；透传把 /名字 原样交给 Claude Code（技能、插件命令或无界面可用的内置命令）。");
+  return $t("在聊天框输入 / 时列出。提示词模板由平台展开后发送；透传把 /名字 原样交给 Claude Code（技能或无界面可用的内置命令）。");
 }
 
 /** The first problem with a command (""= fine). `taken` are the other commands' names of the role. */

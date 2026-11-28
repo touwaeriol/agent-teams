@@ -5,12 +5,13 @@ package mcpservers
 
 import (
 	"errors"
-	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 )
 
 // Transports.
@@ -34,7 +35,7 @@ var (
 	namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
 	keyPattern  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,127}$`)
 	// ErrNotFound is a server the user does not have.
-	ErrNotFound = errors.New("没有这个 MCP 服务器")
+	ErrNotFound = msg.Err("没有这个 MCP 服务器")
 )
 
 // Server is one MCP server of the user's library.
@@ -67,9 +68,12 @@ type Draft struct {
 }
 
 // Problem is a draft the user has to fix.
-type Problem struct{ msg string }
+type Problem struct{ text msg.Text }
 
-func (p *Problem) Error() string { return p.msg }
+func (p *Problem) Error() string { return p.text.String() }
+
+// Msg is the translatable message (msg.Of).
+func (p *Problem) Msg() msg.Text { return p.text }
 
 // IsProblem reports whether err is a validation failure.
 func IsProblem(err error) bool {
@@ -77,7 +81,7 @@ func IsProblem(err error) bool {
 	return errors.As(err, &p)
 }
 
-func problem(format string, args ...any) error { return &Problem{fmt.Sprintf(format, args...)} }
+func problem(key string, kv ...any) error { return &Problem{msg.T(key, kv...)} }
 
 // ValidName reports whether name may name a server (never platform or plugin_*, which the
 // sessions already use).
@@ -114,7 +118,7 @@ func checkName(d Draft) error {
 	case !ValidName(d.Name):
 		return problem("名称只能用小写字母、数字、- 和 _，以字母或数字开头，最长 48 个字符，不能叫 platform 或以 plugin_ 开头")
 	case utf8.RuneCountInString(d.Description) > MaxDescRunes:
-		return problem("说明最长 %d 个字", MaxDescRunes)
+		return problem("说明最长 {n} 个字", "n", MaxDescRunes)
 	}
 	return nil
 }
@@ -126,7 +130,7 @@ func checkTransport(d Draft) error {
 			return problem("要填在节点上运行的命令")
 		}
 		if len(d.Args) > MaxArgs {
-			return problem("参数最多 %d 个", MaxArgs)
+			return problem("参数最多 {n} 个", "n", MaxArgs)
 		}
 		return checkValues(append([]string{d.Command}, d.Args...))
 	case HTTP, SSE:
@@ -140,13 +144,13 @@ func checkTransport(d Draft) error {
 }
 
 func checkPairs(d Draft) error {
-	for label, m := range map[string]map[string]string{"环境变量": d.Env, "请求头": d.Headers} {
+	for label, m := range map[string]map[string]string{msg.K("环境变量"): d.Env, msg.K("请求头"): d.Headers} {
 		if len(m) > MaxPairs {
-			return problem("%s最多 %d 个", label, MaxPairs)
+			return problem("{what}最多 {n} 个", "what", msg.T(label), "n", MaxPairs)
 		}
 		for k, v := range m {
 			if !keyPattern.MatchString(k) {
-				return problem("%s名 %q 不合法", label, k)
+				return problem("{what}名 {name} 不合法", "what", msg.T(label), "name", k)
 			}
 			if err := checkValues([]string{v}); err != nil {
 				return err
@@ -159,7 +163,7 @@ func checkPairs(d Draft) error {
 func checkValues(vals []string) error {
 	for _, v := range vals {
 		if utf8.RuneCountInString(v) > MaxValueRunes || strings.ContainsRune(v, 0) {
-			return problem("单个值最长 %d 个字符", MaxValueRunes)
+			return problem("单个值最长 {n} 个字符", "n", MaxValueRunes)
 		}
 	}
 	return nil
