@@ -109,6 +109,7 @@ func New(d Deps) (*Engine, error) {
 	e.SSH = sshgw.New(sshgw.Deps{Store: d.Store, Core: cs, Nodes: gw, Fan: fan, Vault: vault, Log: d.Log, Cfg: d.SSH})
 	e.Status = status.New(cs, gw.Online, d.Log)
 	e.Orch = orchestrator.New(cs, d.Store, gw, e.Status, gh, d.Office, d.Log)
+	e.Orch.Vault = vault
 	e.Jobs = jobs.New(cs.Pool, d.Log)
 	e.Jobs.FetchPoll = d.JobsPoll
 	e.Sched = scheduler.New(cs, e.Orch, e.Status, fan, d.Log)

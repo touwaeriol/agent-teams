@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 560 {
+	if migrations.Latest() != 570 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2331,5 +2331,55 @@ INSERT INTO at_projects (id, user_id, name) VALUES ('p1', 'u1', 'P');`); err != 
 	}
 	if _, err := db.Exec(`SELECT workflows FROM at_projects`); err == nil {
 		t.Fatal("at_projects.workflows survived down")
+	}
+}
+
+// TestMcpServersMigration: 00570 adds at_secrets and at_mcp_servers (names unique per user, a
+// known transport) and at_roles.mcp_servers ({} for existing roles); Down drops them.
+func TestMcpServersMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 560); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x'), ('u2', 'b@example.com', 'x');
+INSERT INTO at_roles (id, user_id, tier, role, title) VALUES ('r1', 'u1', 'member', 'dev', '开发');`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 570); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT cardinality(mcp_servers) FROM at_roles WHERE id = 'r1'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("existing role servers %d %v", n, err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_mcp_servers (id, user_id, name, transport, command) VALUES
+		('m1', 'u1', 'pg', 'stdio', 'npx'), ('m2', 'u2', 'pg', 'http', '')`); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_mcp_servers (id, user_id, name, transport) VALUES ('m3', 'u1', 'pg', 'http')`); err == nil {
+		t.Fatal("duplicate server name for one user")
+	}
+	if _, err := db.Exec(`INSERT INTO at_mcp_servers (id, user_id, name, transport) VALUES ('m4', 'u1', 'x', 'ws')`); err == nil {
+		t.Fatal("unknown transport")
+	}
+	if _, err := db.Exec(`INSERT INTO at_secrets (id, user_id, name, sealed) VALUES ('s1', 'u1', 'TOKEN', '{}'), ('s2', 'u2', 'TOKEN', '{}')`); err != nil {
+		t.Fatalf("insert secrets: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_secrets (id, user_id, name, sealed) VALUES ('s3', 'u1', 'TOKEN', '{}')`); err == nil {
+		t.Fatal("duplicate secret name for one user")
+	}
+	if _, err := p.DownTo(ctx, 560); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`SELECT 1 FROM at_mcp_servers`, `SELECT 1 FROM at_secrets`, `SELECT mcp_servers FROM at_roles`} {
+		if _, err := db.Exec(q); err == nil {
+			t.Fatalf("%s survived down", q)
+		}
 	}
 }

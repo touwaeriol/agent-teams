@@ -4936,6 +4936,37 @@ func (j *Mail) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A standalone MCP server of the user's library (at_mcp_servers) ticked on the
+// employee's role, ${secret:NAME} already replaced by the console.
+type McpServer struct {
+	// Args corresponds to the JSON schema field "args".
+	Args []string `json:"args,omitempty,omitzero"`
+
+	// Command corresponds to the JSON schema field "command".
+	Command *string `json:"command,omitempty,omitzero"`
+
+	// Env corresponds to the JSON schema field "env".
+	Env McpServerEnv `json:"env,omitempty,omitzero"`
+
+	// Headers corresponds to the JSON schema field "headers".
+	Headers McpServerHeaders `json:"headers,omitempty,omitzero"`
+
+	// The server only reads. Read-only sessions (leads) get only these; their tools
+	// are pre-approved (allowed_tools mcp__<name>__* for Claude,
+	// default_tools_approval_mode approve for Codex).
+	ReadOnly *bool `json:"read_only,omitempty,omitzero"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type McpServerType `json:"type"`
+
+	// URL corresponds to the JSON schema field "url".
+	URL *string `json:"url,omitempty,omitzero"`
+}
+
+type McpServerEnv map[string]string
+
+type McpServerHeaders map[string]string
+
 type McpServerStatus struct {
 	// Name corresponds to the JSON schema field "name".
 	Name string `json:"name"`
@@ -4962,6 +4993,56 @@ func (j *McpServerStatus) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = McpServerStatus(plain)
+	return nil
+}
+
+type McpServerType string
+
+const McpServerTypeHttp McpServerType = "http"
+const McpServerTypeSse McpServerType = "sse"
+const McpServerTypeStdio McpServerType = "stdio"
+
+var enumValues_McpServerType = []interface{}{
+	"stdio",
+	"http",
+	"sse",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *McpServerType) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_McpServerType {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_McpServerType, v)
+	}
+	*j = McpServerType(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *McpServer) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in McpServer: required")
+	}
+	type Plain McpServer
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = McpServer(plain)
 	return nil
 }
 
@@ -9533,6 +9614,12 @@ type SessionOpen struct {
 	// daemons with the session_move feature.
 	Import *SessionImport `json:"import,omitempty,omitzero"`
 
+	// Standalone MCP servers ticked on the employee's role, by name (never platform,
+	// never plugin_*). Claude: joined to options.mcpServers under the name. Codex:
+	// joined to mcp_servers. Antigravity: joined to session/new mcpServers. Daemons
+	// without the mcp_servers feature ignore it.
+	McpServers SessionOpenMcpServers `json:"mcp_servers,omitempty,omitzero"`
+
 	// OpenGen corresponds to the JSON schema field "open_gen".
 	OpenGen OpenGen `json:"open_gen"`
 
@@ -9721,6 +9808,12 @@ func (j *SessionOpenGitHostsElem) UnmarshalJSON(value []byte) error {
 	*j = SessionOpenGitHostsElem(plain)
 	return nil
 }
+
+// Standalone MCP servers ticked on the employee's role, by name (never platform,
+// never plugin_*). Claude: joined to options.mcpServers under the name. Codex:
+// joined to mcp_servers. Antigravity: joined to session/new mcpServers. Daemons
+// without the mcp_servers feature ignore it.
+type SessionOpenMcpServers map[string]McpServer
 
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *SessionOpen) UnmarshalJSON(value []byte) error {

@@ -66,6 +66,7 @@ func (s *Server) registerRoles(api huma.API) {
 	s.registerSkills(api)
 	s.registerPlugins(api)
 	s.registerWorkflows(api)
+	s.registerMcpServers(api)
 }
 
 func (s *Server) currentLooks(ctx context.Context) office.Looks {
@@ -169,7 +170,11 @@ func (s *Server) replaceRoles(ctx context.Context, userID string, list []store.R
 	if err != nil {
 		return err
 	}
-	vc := roles.Context{Nodes: byID, Looks: looks, Skills: skillNames, Plugins: pluginChoices}
+	mcpChoices, err := s.mcpChoices(ctx, userID)
+	if err != nil {
+		return err
+	}
+	vc := roles.Context{Nodes: byID, Looks: looks, Skills: skillNames, Plugins: pluginChoices, McpServers: mcpChoices}
 	if problems := roles.Validate(list, vc); len(problems) > 0 {
 		return rolesInvalid(problems)
 	}

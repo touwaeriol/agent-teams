@@ -910,6 +910,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mcp-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My MCP servers */
+        get: operations["list-mcp-servers"];
+        put?: never;
+        /** Add an MCP server to my library (roles tick it to bring it) */
+        post: operations["create-mcp-server"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp-servers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace an MCP server; a rename follows into the roles */
+        put: operations["update-mcp-server"];
+        post?: never;
+        /** Delete an MCP server and take it off every role */
+        delete: operations["delete-mcp-server"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me": {
         parameters: {
             query?: never;
@@ -1920,6 +1956,41 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My secrets (names only) and the ones my MCP servers name but I have not set */
+        get: operations["list-secrets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/secrets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or replace a secret's value */
+        put: operations["put-secret"];
+        post?: never;
+        /** Delete a secret */
+        delete: operations["delete-secret"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3303,6 +3374,22 @@ export interface components {
             /** Format: int64 */
             message_id: number;
         };
+        Draft: {
+            args?: string[] | null;
+            command?: string;
+            description?: string;
+            env?: {
+                [key: string]: string;
+            };
+            headers?: {
+                [key: string]: string;
+            };
+            name: string;
+            read_only?: boolean;
+            /** @enum {string} */
+            transport: "stdio" | "http" | "sse";
+            url?: string;
+        };
         DrainInputBody: {
             /** Format: int64 */
             deadline_s: number;
@@ -3862,6 +3949,40 @@ export interface components {
             action: string;
             /** @description JSON manifest for the form's manifest field */
             manifest: string;
+        };
+        McpServerView: {
+            args: string[] | null;
+            /** @description stdio: the program the node runs */
+            command: string;
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            /** @description stdio: environment; values may name ${secret:NAME} */
+            env: {
+                [key: string]: string;
+            };
+            /** @description http / sse: request headers; values may name ${secret:NAME} */
+            headers: {
+                [key: string]: string;
+            };
+            id: string;
+            /** @description Secrets its settings name that I have not set: the server is left out of sessions until they are */
+            missing_secrets: string[] | null;
+            /** @description Its tools show as mcp__<name>__<tool> */
+            name: string;
+            /** @description Only reads: leads (read-only sessions) get only these, with their tools pre-approved */
+            read_only: boolean;
+            /** @description Keys of my roles that tick it */
+            roles: string[] | null;
+            /** @enum {string} */
+            transport: "stdio" | "http" | "sse";
+            /** Format: date-time */
+            updated_at: string;
+            /** @description http / sse: the server's address */
+            url: string;
+        };
+        McpServersBody: {
+            servers: components["schemas"]["McpServerView"][] | null;
         };
         MemberMessageInputBody: {
             content: string;
@@ -4702,6 +4823,8 @@ export interface components {
             look: components["schemas"]["Look"];
             /** Format: int64 */
             max_turns: number | null;
+            /** @description Names of the user's MCP servers (/api/mcp-servers) the role's sessions bring; leads and read-only roles only reading ones */
+            mcp_servers: string[] | null;
             /** @description The model of the role's sessions, typed by hand (any tier; '' = the project setting, then the built-in default). Below the project setting and, for members, /model */
             model: string;
             /** @description The model of each further runtime (runtimes[1:]), by runtime id; model is the first runtime's */
@@ -4961,6 +5084,23 @@ export interface components {
             messages: components["schemas"]["SearchMessage"][] | null;
             tasks: components["schemas"]["TaskView"][] | null;
             threads: components["schemas"]["ThreadView"][] | null;
+        };
+        SecretPutInputBody: {
+            /** @description Stored sealed; never returned */
+            value: string;
+        };
+        SecretView: {
+            name: string;
+            /** @description False: an MCP server names it but no value is stored yet */
+            set: boolean;
+            updated_at?: string;
+            /** @description MCP servers whose settings name it */
+            used_by: string[] | null;
+        };
+        SecretsBody: {
+            /** @description False: the console has no AGENT_TEAMS_SECRET_KEYS, so secrets cannot be stored */
+            ready: boolean;
+            secrets: components["schemas"]["SecretView"][] | null;
         };
         ServerAuth: {
             /** @enum {string} */
@@ -8081,6 +8221,132 @@ export interface operations {
             };
         };
     };
+    "list-mcp-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpServersBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "create-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Draft"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "update-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Draft"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "delete-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     me: {
         parameters: {
             query?: never;
@@ -10763,6 +11029,97 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Run"][] | null;
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "list-secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretsBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "put-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretPutInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "delete-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

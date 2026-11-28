@@ -55,6 +55,7 @@ type Role struct {
 	Look            Look              `json:"look" gorm:"serializer:jsonb"`
 	Skills          []string          `json:"skills" gorm:"serializer:pgtext" doc:"Skill names (built-in or uploaded) the role's sessions load"`
 	Plugins         []string          `json:"plugins" gorm:"serializer:pgtext" doc:"Plugins the role's sessions load: name (latest version) or name@N (pinned)"`
+	McpServers      []string          `json:"mcp_servers" gorm:"serializer:pgtext" doc:"Names of the user's MCP servers (/api/mcp-servers) the role's sessions bring; leads and read-only roles only reading ones"`
 	HiddenCommands  []string          `json:"hidden_commands,omitempty" gorm:"serializer:pgtext" doc:"Platform commands (model, status…) the role's chats do not offer"`
 	Commands        []CustomCommand   `json:"commands,omitempty" gorm:"serializer:jsonb" doc:"The role's own slash commands"`
 	Sort            int               `json:"sort" doc:"Display order; PUT uses the position in the list"`
@@ -141,7 +142,7 @@ func roleColumns(r *Role) map[string]any {
 		"read_only": r.ReadOnly != nil && *r.ReadOnly, "allowed_tools": TextArray(r.AllowedTools),
 		"disallowed_tools": TextArray(r.DisallowedTools), "sandbox": r.Sandbox, "max_turns": r.MaxTurns, "gate": r.Gate,
 		"task_kinds": TextArray(r.TaskKinds), "look": r.Look, "sort": r.Sort, "skills": TextArray(r.Skills),
-		"plugins": TextArray(r.Plugins), "hidden_commands": TextArray(r.HiddenCommands), "commands": commandsJSON(r.Commands),
+		"plugins": TextArray(r.Plugins), "mcp_servers": TextArray(r.McpServers), "hidden_commands": TextArray(r.HiddenCommands), "commands": commandsJSON(r.Commands),
 		"context_limit": r.ContextLimit, "compact_between_pct": r.CompactBetweenPct, "compact_in_task_pct": r.CompactInTaskPct,
 		"clear_after_tasks": r.ClearAfterTasks, "compact_focus": r.CompactFocus}
 }

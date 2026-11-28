@@ -206,6 +206,7 @@ export function newRole(list: RoleView[], color: string): RoleView {
     task_kinds: [],
     skills: [],
     plugins: [],
+    mcp_servers: [],
     hidden_commands: [],
     commands: [],
     look: { color, outfit: "tee", accessory: "none", hair: null },

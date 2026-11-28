@@ -29,7 +29,7 @@ import { RuntimeRegistry } from "./sessions/registry.js";
 import { RuntimeMonitor, type RuntimeStatuses } from "./runtime-monitor.js";
 import { CodexHub } from "./sessions/codex/hub.js";
 import { materializeSkills } from "./sessions/skills.js";
-import { materializePlugins } from "./sessions/plugins.js";
+import { materializePlugins, standaloneServers } from "./sessions/plugins.js";
 import { buildEnv, CODEX_PASS_ENV, gitIdentity } from "./sessions/env.js";
 import { AGY_PASS_ENV } from "./sessions/antigravity/detect.js";
 import { SessionManager } from "./sessions/manager.js";
@@ -458,8 +458,8 @@ export class Daemon {
     const spec = f.dirs ? withSharedDirs(open, f.dirs) : open;
     const runtime = this.runtimes.get(spec.runtime);
     const skills = runtime.nativeSkills ? materializeSkills(this.skillsRoot, spec) : null;
-    const plugins = materializePlugins(this.pluginsRoot, spec);
-    const readable = [...(skills ? [skills.pluginDir] : []), ...plugins.map((p) => p.dir), ...(f.dirs ? [f.dirs.project, f.dirs.shared] : [])];
+    const plugins = [...materializePlugins(this.pluginsRoot, spec), ...standaloneServers(spec)];
+    const readable = [...(skills ? [skills.pluginDir] : []), ...plugins.filter((p) => p.dir).map((p) => p.dir), ...(f.dirs ? [f.dirs.project, f.dirs.shared] : [])];
     const env: Record<string, string> = { ...this.sessionEnv(spec), ...(f.dirs ? { AGENT_TEAMS_PROJECT_DIR: f.dirs.project, AGENT_TEAMS_SHARED_DIR: f.dirs.shared } : {}) };
     const extra = [env.AT_SSH_CONFIG ? sshPrompt((spec.ssh_servers ?? []).map((s) => s.name)) : "", f.prompt].filter(Boolean).join("\n\n");
     const ctx: DriverContext = {

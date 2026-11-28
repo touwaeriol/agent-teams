@@ -655,6 +655,9 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 	if err := o.addPlugins(ctx, tx, env.project.UserID, env.emp, &open); err != nil {
 		return err
 	}
+	if err := o.addMcpServers(ctx, tx, env.project.UserID, env.emp, &open); err != nil {
+		return err
+	}
 	if err := recordMode(ctx, tx, sess.ID, open); err != nil {
 		return err
 	}

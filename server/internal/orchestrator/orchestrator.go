@@ -13,6 +13,7 @@ import (
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
@@ -62,6 +63,9 @@ type Orchestrator struct {
 	office *office.Registry
 	log    *slog.Logger
 
+	// Vault opens the user's secrets for MCP server settings (${secret:NAME}); nil or not Ready:
+	// servers that name a secret are left out.
+	Vault *credvault.Vault
 	// Kick asks the scheduler to look at a project's task queue (set by the engine).
 	Kick func(ctx context.Context, projectID string)
 	// ThreadEnded runs (after commit) when a thread reaches done/failed/archived: cleanup.

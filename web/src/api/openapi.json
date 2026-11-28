@@ -1887,6 +1887,61 @@
         ],
         "type": "object"
       },
+      "Draft": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "command": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "name": {
+            "maxLength": 48,
+            "type": "string"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "transport": {
+            "enum": [
+              "stdio",
+              "http",
+              "sse"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "transport"
+        ],
+        "type": "object"
+      },
       "DrainInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3640,6 +3695,127 @@
         "required": [
           "action",
           "manifest"
+        ],
+        "type": "object"
+      },
+      "McpServerView": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "command": {
+            "description": "stdio: the program the node runs",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "stdio: environment; values may name ${secret:NAME}",
+            "type": "object"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "http / sse: request headers; values may name ${secret:NAME}",
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "missing_secrets": {
+            "description": "Secrets its settings name that I have not set: the server is left out of sessions until they are",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Its tools show as mcp__\u003cname\u003e__\u003ctool\u003e",
+            "type": "string"
+          },
+          "read_only": {
+            "description": "Only reads: leads (read-only sessions) get only these, with their tools pre-approved",
+            "type": "boolean"
+          },
+          "roles": {
+            "description": "Keys of my roles that tick it",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "transport": {
+            "enum": [
+              "stdio",
+              "http",
+              "sse"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "description": "http / sse: the server's address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "roles",
+          "missing_secrets",
+          "id",
+          "name",
+          "description",
+          "transport",
+          "command",
+          "args",
+          "env",
+          "url",
+          "headers",
+          "read_only",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "McpServersBody": {
+        "additionalProperties": false,
+        "properties": {
+          "servers": {
+            "items": {
+              "$ref": "#/components/schemas/McpServerView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "servers"
         ],
         "type": "object"
       },
@@ -6450,6 +6626,16 @@
               "null"
             ]
           },
+          "mcp_servers": {
+            "description": "Names of the user's MCP servers (/api/mcp-servers) the role's sessions bring; leads and read-only roles only reading ones",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "model": {
             "description": "The model of the role's sessions, typed by hand (any tier; '' = the project setting, then the built-in default). Below the project setting and, for members, /model",
             "type": "string"
@@ -6586,6 +6772,7 @@
           "look",
           "skills",
           "plugins",
+          "mcp_servers",
           "sort",
           "context_limit",
           "compact_between_pct",
@@ -7288,6 +7475,74 @@
           "messages",
           "tasks",
           "deliverables"
+        ],
+        "type": "object"
+      },
+      "SecretPutInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "description": "Stored sealed; never returned",
+            "maxLength": 16384,
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "SecretView": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "set": {
+            "description": "False: an MCP server names it but no value is stored yet",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "used_by": {
+            "description": "MCP servers whose settings name it",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "set",
+          "used_by"
+        ],
+        "type": "object"
+      },
+      "SecretsBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ready": {
+            "description": "False: the console has no AGENT_TEAMS_SECRET_KEYS, so secrets cannot be stored",
+            "type": "boolean"
+          },
+          "secrets": {
+            "items": {
+              "$ref": "#/components/schemas/SecretView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "secrets",
+          "ready"
         ],
         "type": "object"
       },
@@ -13114,6 +13369,161 @@
         ]
       }
     },
+    "/api/mcp-servers": {
+      "get": {
+        "operationId": "list-mcp-servers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServersBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "My MCP servers",
+        "tags": [
+          "team"
+        ]
+      },
+      "post": {
+        "operationId": "create-mcp-server",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Draft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add an MCP server to my library (roles tick it to bring it)",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/api/mcp-servers/{id}": {
+      "delete": {
+        "operationId": "delete-mcp-server",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete an MCP server and take it off every role",
+        "tags": [
+          "team"
+        ]
+      },
+      "put": {
+        "operationId": "update-mcp-server",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Draft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Replace an MCP server; a rename follows into the roles",
+        "tags": [
+          "team"
+        ]
+      }
+    },
     "/api/me": {
       "get": {
         "operationId": "me",
@@ -17043,6 +17453,115 @@
         "summary": "The schedule's last 100 runs, newest first",
         "tags": [
           "schedules"
+        ]
+      }
+    },
+    "/api/secrets": {
+      "get": {
+        "operationId": "list-secrets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "My secrets (names only) and the ones my MCP servers name but I have not set",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/api/secrets/{name}": {
+      "delete": {
+        "operationId": "delete-secret",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a secret",
+        "tags": [
+          "team"
+        ]
+      },
+      "put": {
+        "operationId": "put-secret",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretPutInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set or replace a secret's value",
+        "tags": [
+          "team"
         ]
       }
     },

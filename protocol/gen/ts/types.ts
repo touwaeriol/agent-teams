@@ -2386,6 +2386,28 @@ export interface SessionImport {
   sha256: string;
 }
 /**
+ * A standalone MCP server of the user's library (at_mcp_servers) ticked on the employee's role, ${secret:NAME} already replaced by the console.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "McpServer".
+ */
+export interface McpServer {
+  type: "stdio" | "http" | "sse";
+  command?: string;
+  args?: string[];
+  env?: {
+    [k: string]: string;
+  };
+  url?: string;
+  headers?: {
+    [k: string]: string;
+  };
+  /**
+   * The server only reads. Read-only sessions (leads) get only these; their tools are pre-approved (allowed_tools mcp__<name>__* for Claude, default_tools_approval_mode approve for Codex).
+   */
+  read_only?: boolean;
+}
+/**
  * Open (or resume) a long-lived employee session on the node. ssh_servers: remote servers granted to the employee's role in this project (remote-servers.md §7), sent only when both sides have the ssh_gateway feature; omitted or empty means no SSH access.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -2628,6 +2650,12 @@ export interface SessionOpen {
         PluginBundle,
         PluginBundle
       ];
+  /**
+   * Standalone MCP servers ticked on the employee's role, by name (never platform, never plugin_*). Claude: joined to options.mcpServers under the name. Codex: joined to mcp_servers. Antigravity: joined to session/new mcpServers. Daemons without the mcp_servers feature ignore it.
+   */
+  mcp_servers?: {
+    [k: string]: McpServer;
+  };
 }
 /**
  * From initializationResult() (Codex: mcpServerStatus/list + sandbox config).

@@ -65,6 +65,8 @@ type Context struct {
 	Skills map[string]bool
 	// Plugins maps the plugin names the user may tick to their versions; nil skips the check.
 	Plugins map[string]map[int]bool
+	// McpServers maps the user's MCP server names to whether the server only reads; nil skips the check.
+	McpServers map[string]bool
 }
 
 // Normalize fills defaults in place: fixed counts, read_only from gate, look from the layout.
@@ -94,6 +96,7 @@ func normalizeOne(r *store.Role, looks office.Looks) {
 	r.NodeIDs = dedupe(r.NodeIDs)
 	r.Skills = dedupe(r.Skills)
 	r.Plugins = dedupe(r.Plugins)
+	r.McpServers = dedupe(r.McpServers)
 	r.HiddenCommands = dedupe(r.HiddenCommands)
 	r.Commands = composer.NormalizeCommands(r.Commands)
 	normalizeContext(r)
@@ -208,6 +211,7 @@ func validateOne(path string, r *store.Role, c Context) []Problem {
 	}
 	out = append(out, skillProblems(path, r, c.Skills)...)
 	out = append(out, pluginProblems(path, r, c.Plugins)...)
+	out = append(out, mcpProblems(path, r, c.McpServers)...)
 	out = append(out, commandProblems(path, r)...)
 	out = append(out, modelProblems(path, r)...)
 	return append(out, nodeProblems(path, r, c.Nodes)...)
@@ -285,6 +289,30 @@ func pluginProblems(path string, r *store.Role, choices map[string]map[int]bool)
 	}
 	if m := plugins.CheckRefs(r.Plugins, choices); m != nil {
 		return []Problem{{Path: path + ".plugins", Message: m.String(), Text: m}}
+	}
+	return nil
+}
+
+// MaxMcpServers is how many MCP servers one role may bring.
+const MaxMcpServers = 16
+
+// mcpProblems: the coordinator brings none. Read-only sessions (thread leads, review roles) are
+// given only the reading ones at session open, so a writing server may still be ticked on them
+// (a 多仓库会话's lead writes and gets it).
+func mcpProblems(path string, r *store.Role, known map[string]bool) []Problem {
+	field := path + ".mcp_servers"
+	switch {
+	case len(r.McpServers) == 0:
+		return nil
+	case r.Tier == Coordinator:
+		return []Problem{{field, "统筹只能用平台工具，不能带 MCP 服务器"}}
+	case len(r.McpServers) > MaxMcpServers:
+		return []Problem{{field, fmt.Sprintf("一个岗位最多 %d 个 MCP 服务器", MaxMcpServers)}}
+	}
+	for _, name := range r.McpServers {
+		if _, ok := known[name]; known != nil && !ok {
+			return []Problem{{field, "没有这个 MCP 服务器：" + name}}
+		}
 	}
 	return nil
 }

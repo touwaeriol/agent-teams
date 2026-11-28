@@ -74,7 +74,7 @@ export function buildClaudeOptions(i: OptionInputs): Options {
  * The Skill / Agent tools themselves come from session.open (tools/allowed_tools).
  */
 function pluginOptions(skills: OptionInputs["skills"], plugins: MaterializedPlugin[]): Partial<Options> {
-  const dirs = [...(skills && skills.names.length ? [skills.pluginDir] : []), ...plugins.map((p) => p.dir)];
+  const dirs = [...(skills && skills.names.length ? [skills.pluginDir] : []), ...plugins.filter((p) => p.dir).map((p) => p.dir)];
   if (dirs.length === 0) return {};
   const names = [...(skills?.names ?? []), ...plugins.flatMap((p) => p.skills)];
   return { plugins: dirs.map((path) => ({ type: "local" as const, path, skipMcpDiscovery: true })), skills: names };
