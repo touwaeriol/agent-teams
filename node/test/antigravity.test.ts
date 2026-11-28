@@ -426,6 +426,33 @@ describe("antigravity driver on recorded agy 1.5.19 streams", () => {
   });
 });
 
+describe("antigravity driver images", () => {
+  it("copies session.send images into the sidecar, where agy may read them, and names that path", async () => {
+    const log = join(scratch(), "log.jsonl");
+    process.env.FAKE_AGY_LOG = log;
+    const outside = join(scratch(), "img_1.png");
+    writeFileSync(outside, "PNGDATA");
+    const toolhost = new LoopbackToolHost(silentLogger);
+    await toolhost.start();
+    const events: EventFields[] = [];
+    const sink = { event: (e: EventFields) => events.push(e), delta: () => undefined, turn: () => undefined, requestApproval: async () => ({ decision: "deny" }), cancelApproval: () => undefined, callTool: async () => ({ content: [] }), exited: () => undefined, anchor: () => "" };
+    const home = scratch();
+    const ctx = { spec: agyOpen("s_IM"), absCwd: scratch(), env: { ...process.env } as Record<string, string>, policy: policy(), sink, log: silentLogger } as unknown as DriverContext;
+    const d = new AntigravityDriver(ctx, { toolhost, command: () => AGY, home, hookCommand: () => "true" });
+    await d.start();
+    await d.push({ msg_id: "m1", text: "look", priority: "next", images: [{ id: "img_1", media_type: "image/png", path: outside }] });
+    for (let i = 0; i < 200 && !events.some((e) => e.kind === "turn_ended"); i++) await new Promise((r) => setTimeout(r, 10));
+    const staged = join(home, "sessions", "s_IM", "images", "img_1.png");
+    expect(readFileSync(staged, "utf8")).toBe("PNGDATA");
+    const sent = readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((c) => c.method === "user").content;
+    expect(sent).toBe(`look\n\n[附件已保存在本机，请用文件工具读取：图片 ${staged}]`);
+    await d.close();
+    await toolhost.stop();
+    expect(existsSync(staged)).toBe(false);
+    delete process.env.FAKE_AGY_LOG;
+  });
+});
+
 describe("antigravity driver without agy", () => {
   it("fails to start with a clear message when agy is not installed", async () => {
     const ctx = { spec: agyOpen("s_N1"), absCwd: scratch(), env: {}, policy: policy(), sink: {} as never, log: silentLogger } as unknown as DriverContext;
