@@ -60,6 +60,8 @@ export const keys = {
   rolePresets: ["roles", "presets"] as const,
   skills: ["skills"] as const,
   workflows: ["workflows"] as const,
+  mcpServers: ["mcp-servers"] as const,
+  skillFiles: (name: string) => ["skills", name, "files"] as const,
   builtinCommands: ["commands", "builtin"] as const,
   conversationModel: (cid: string) => ["c", cid, "model"] as const,
   sessionControls: (pid: string) => ["p", pid, "session-controls"] as const,
@@ -350,6 +352,13 @@ export const useContextDetail = (cid: Arg, enabled: () => boolean = () => true) 
   });
 export const useRolePresets = () => useQuery({ queryKey: keys.rolePresets, queryFn: () => unwrap(client.GET("/api/roles/presets")), staleTime: 300_000 });
 
+export const useMcpServers = () => useQuery({ queryKey: keys.mcpServers, queryFn: () => unwrap(client.GET("/api/mcp-servers")) });
+export const useSkillFiles = (name: MaybeRefOrGetter<string>) =>
+  useQuery({
+    queryKey: computed(() => keys.skillFiles(toValue(name))),
+    queryFn: () => unwrap(client.GET("/api/skill-files", { params: { query: { name: toValue(name) } } })),
+    enabled: computed(() => !!toValue(name)),
+  });
 export const useWorkflows = () => useQuery({ queryKey: keys.workflows, queryFn: () => unwrap(client.GET("/api/workflows")) });
 export const useSkills = () => useQuery({ queryKey: keys.skills, queryFn: () => unwrap(client.GET("/api/skills")) });
 

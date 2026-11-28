@@ -165,6 +165,14 @@ export const skills = {
   /** zip: base64 of a zip file; files: a picked folder's text files. */
   create: (body: S["NewSkillInputBody"]) => unwrap(client.POST("/api/skills", { body })),
   remove: (id: string) => unwrap(client.DELETE("/api/skills/{id}", { params: { path: { id } } })),
+  setIcon: (id: string, icon: string) => unwrap(client.PUT("/api/skills/{id}/icon", { params: { path: { id } }, body: { icon } })),
+};
+
+/** MCP servers of my library: env / header values are stored sealed and come back as ••••••. */
+export const mcpServers = {
+  create: (body: S["Draft"]) => unwrap(client.POST("/api/mcp-servers", { body })),
+  update: (id: string, body: S["Draft"]) => unwrap(client.PUT("/api/mcp-servers/{id}", { params: { path: { id } }, body })),
+  remove: (id: string) => unwrap(client.DELETE("/api/mcp-servers/{id}", { params: { path: { id } } })),
 };
 
 /** Workflows (流程图): a lead follows its project's flow as a reference. */

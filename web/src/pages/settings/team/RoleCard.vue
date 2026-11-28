@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // One role template: name and tier, count, menu (编辑详情 / 删除岗位), runtime, model (every tier,
 // typed by hand; "" = the project setting, then the built-in default) and nodes, the rule line,
-// look, skills, plugins and (members) permission mode. Emits patches; the page keeps the draft.
+// look, skills and MCP servers, and (members) permission mode. Emits patches; the page keeps the draft.
 import { $t } from "@/i18n";
 import { MoreHorizontal } from "lucide-vue-next";
 import { computed, ref } from "vue";
+import { useMcpServers, useSkills } from "@/api/queries";
 import type { RoleView } from "@/api/views";
 import DropdownMenu from "@/components/common/DropdownMenu.vue";
 import type { OfficeLayout } from "@/office";
@@ -16,8 +17,8 @@ import LookEditor from "./LookEditor.vue";
 import NodePicker from "./NodePicker.vue";
 import PermissionField from "./PermissionField.vue";
 import RoleDialog from "./RoleDialog.vue";
+import CapsPicker, { type Choice } from "./CapsPicker.vue";
 import RoleModelSelect from "./RoleModelSelect.vue";
-import SkillPicker from "./SkillPicker.vue";
 
 const props = defineProps<{ role: RoleView; layout: OfficeLayout; roles?: RoleView[] }>();
 const emit = defineEmits<{ change: [patch: Partial<RoleView>]; remove: [] }>();
@@ -26,6 +27,12 @@ const editing = ref(false);
 const COMMANDS: Record<string, () => void> = { edit: () => (editing.value = true), remove: () => emit("remove") };
 const member = computed(() => props.role.tier === "member");
 const runtimeList = computed(() => roleRuntimes(props.role));
+const skills = useSkills();
+const mcp = useMcpServers();
+const skillChoices = computed<Choice[]>(() => (skills.data.value?.skills ?? []).map((s) => ({ name: s.name, description: s.description, icon: s.icon, builtin: s.builtin })));
+const mcpChoices = computed<Choice[]>(() =>
+  (mcp.data.value?.servers ?? []).map((m) => ({ name: m.name, description: m.description, icon: m.icon, note: m.read_only ? $t("只读") : $t("可写") })),
+);
 /** Members only (the others run on Claude Code): several agents, each new session takes the one with the lowest load (quota used plus live sessions), so they share the work; each keeps its own model. */
 function setRuntimes(list: Runtime[]) {
   if (!member.value) return;
@@ -85,7 +92,17 @@ function save(r: RoleView) {
     <span class="rounded-lg bg-background px-2.5 py-2 text-xs leading-[19px] text-[#4A4843]">{{ ruleText(role) }}</span>
     <span v-if="readOnlyCaveat(role)" class="rounded-lg bg-[hsl(var(--warn)/0.12)] px-2.5 py-2 text-xs leading-[19px] text-[hsl(var(--warn))]" data-readonly-caveat>{{ readOnlyCaveat(role) }}</span>
     <LookEditor :role="role" :layout="layout" @change="(look) => emit('change', { look })" />
-    <SkillPicker v-if="canHaveSkills(role)" :model-value="role.skills ?? []" @update:model-value="(skills: string[]) => emit('change', { skills })" />
+    <template v-if="canHaveSkills(role)">
+      <CapsPicker :label="$t('技能')" :choices="skillChoices" :empty="$t('技能库是空的')" :model-value="role.skills ?? []" @update:model-value="(skills: string[]) => emit('change', { skills })" />
+      <CapsPicker
+        :label="$t('MCP')"
+        :choices="mcpChoices"
+        :empty="$t('还没有 MCP 服务器')"
+        :model-value="role.mcp_servers ?? []"
+        @update:model-value="(mcp_servers: string[]) => emit('change', { mcp_servers })"
+      />
+      <span v-if="isReadOnly(role) && (role.mcp_servers ?? []).length" class="text-xs text-muted-foreground">{{ $t("只读岗位只会拿到标了只读的 MCP 服务器。") }}</span>
+    </template>
     <PermissionField v-if="member && !isReadOnly(role)" :role="role" @change="(p) => emit('change', p)" />
     <CommandEditor :role="role" @change="(p) => emit('change', p)" />
     <RoleDialog v-model:open="editing" :role="role" @save="save" />
