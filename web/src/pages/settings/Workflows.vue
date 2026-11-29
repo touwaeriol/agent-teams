@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // 工作流程: the user's flow charts (先开发、再测试、再审查…). Each step names the role that does it;
 // a project's thread leads get the project's flow in their prompt and split tasks by it (a
-// reference: the platform does not expand or block tasks). The default flow applies to projects
-// that pick none (project settings → 高级).
+// reference: the platform does not expand or block tasks). A flow 默认启用 applies to every project
+// that does not turn it off; the others only where a project ticks them (project settings → 高级).
 import { $t } from "@/i18n";
 import { Workflow as FlowIcon } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
@@ -44,7 +44,7 @@ function open(f: FlowView) {
 }
 
 function startNew(draft: FlowDraft) {
-  current.value = { id: null, draft: { ...(JSON.parse(JSON.stringify(draft)) as FlowDraft), name: freeName(draft.name, flows.value) } };
+  current.value = { id: null, draft: { enabled_by_default: true, ...(JSON.parse(JSON.stringify(draft)) as FlowDraft), name: freeName(draft.name, flows.value) } };
   dirty.value = true;
 }
 
@@ -76,6 +76,20 @@ const remove = useAction((id: string) => flowActions.remove(id), {
   },
 });
 
+/** 默认启用 saves at once (the saved flow with only the switch changed); an open draft of it keeps its edits. */
+const setDefault = useAction((c: { flow: FlowView; on: boolean }) => flowActions.update(c.flow.id, { ...draftOf(c.flow), enabled_by_default: c.on }), {
+  invalidate,
+  success: $t("已保存"),
+  onSuccess: (saved) => {
+    if (current.value?.id === saved.id) current.value = { ...current.value, draft: { ...current.value.draft, enabled_by_default: saved.enabled_by_default } };
+  },
+});
+const saved = computed(() => flows.value.find((f) => f.id === current.value?.id));
+function toggleDefault(on: boolean) {
+  if (saved.value) setDefault.mutate({ flow: saved.value, on });
+  else if (current.value) edit({ ...current.value.draft, enabled_by_default: on });
+}
+
 const loose = computed(() => (current.value ? looseSteps(current.value.draft) : []));
 const unlabeled = computed(() => (current.value ? unlabeledBranches(current.value.draft) : 0));
 </script>
@@ -87,7 +101,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
         <NavButton />
         <div class="flex min-w-0 flex-1 basis-80 flex-col gap-1.5">
           <h1 class="text-2xl font-semibold">{{ $t("工作流程") }}</h1>
-          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一件事怎么做：每一步交给哪个岗位、先后顺序、哪些步骤并行、审查不通过退回到哪里。讨论串的组长拆任务时会参考项目的流程；项目默认带上全部流程，可以在 项目设置 → 高级 里去掉不要的。") }}</p>
+          <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一件事怎么做：每一步做什么、先后顺序、哪些步骤并行、审查不通过退回到哪里。讨论串的组长拆任务时会参考项目的流程；打开“默认启用”的流程所有项目自动带上，其他的要在 项目设置 → 高级 里手动勾选。") }}</p>
         </div>
         <el-dropdown trigger="click" @command="(i: number) => startNew(options[i]!.draft)">
           <el-button type="primary" class="h-[38px]">{{ $t("新建流程") }}</el-button>
@@ -100,7 +114,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
       </header>
 
       <Loading v-if="list.isLoading.value" />
-      <EmptyState v-else-if="flows.length === 0 && !current" :title="$t('还没有工作流程')" :description="$t('新建一个流程，或从预设开始。所有项目默认都会带上你的全部流程。')">
+      <EmptyState v-else-if="flows.length === 0 && !current" :title="$t('还没有工作流程')" :description="$t('新建一个流程，或从预设开始。打开“默认启用”的流程所有项目都会带上。')">
         <template #icon><FlowIcon /></template>
         <template #action>
           <div class="flex flex-wrap justify-center gap-2">
@@ -110,22 +124,43 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
       </EmptyState>
 
       <div v-else class="flex flex-col gap-4">
-        <div class="flex flex-wrap gap-2" role="tablist" :aria-label="$t('我的流程')">
-          <button
+        <div class="flex flex-wrap gap-2" role="group" :aria-label="$t('我的流程')">
+          <div
             v-for="f in flows"
             :key="f.id"
-            type="button"
-            role="tab"
-            :aria-selected="current?.id === f.id"
-            :class="cn('flex h-9 items-center gap-2 rounded-lg border px-3 text-[13px]', current?.id === f.id ? 'border-brand bg-brand/10 font-medium' : 'bg-panel hover:bg-accent/60')"
-            @click="open(f)"
+            :class="cn('flex h-9 items-center gap-2 rounded-lg border pl-3 pr-2 text-[13px]', current?.id === f.id ? 'border-brand bg-brand/10' : 'bg-panel hover:bg-accent/60')"
           >
-            {{ f.name }}
-          </button>
+            <button type="button" :aria-pressed="current?.id === f.id" :class="cn('flex items-center gap-1.5', current?.id === f.id && 'font-medium')" @click="open(f)">
+              {{ f.name }}<span class="text-xs font-normal text-muted-foreground">{{ $t("{n} 步", { n: (f.steps ?? []).length }) }}</span>
+            </button>
+            <el-switch
+              size="small"
+              :model-value="f.enabled_by_default"
+              :aria-label="$t('{name} 默认启用', { name: f.name })"
+              :disabled="setDefault.isPending.value"
+              @change="(v: boolean | string | number) => setDefault.mutate({ flow: f, on: !!v })"
+            />
+            <span class="text-xs text-muted-foreground">{{ $t("默认启用") }}</span>
+          </div>
           <span v-if="current && !current.id" class="flex h-9 items-center rounded-lg border border-dashed border-brand px-3 text-[13px] font-medium">{{ current.draft.name || $t("新流程") }}{{ $t("（未保存）") }}</span>
         </div>
 
         <template v-if="current">
+          <div class="flex flex-col gap-1">
+            <div class="flex flex-wrap items-center gap-3">
+              <h2 class="text-lg font-semibold">{{ current.draft.name || $t("新流程") }}</h2>
+              <label class="flex items-center gap-1.5 text-[13px]">
+                <el-switch
+                  :model-value="current.draft.enabled_by_default ?? true"
+                  :aria-label="$t('默认启用')"
+                  :disabled="setDefault.isPending.value"
+                  @change="(v: boolean | string | number) => toggleDefault(!!v)"
+                />
+                {{ $t("默认启用") }}
+              </label>
+            </div>
+            <p class="text-[13px] text-muted-foreground">{{ $t("开：所有项目自动启用这个流程。关：项目不会自动带上，要到 项目设置 → 高级 里手动勾选。") }}</p>
+          </div>
           <div class="grid gap-3 sm:grid-cols-[minmax(0,280px)_minmax(0,1fr)] sm:items-end">
             <Field v-slot="{ id }" :label="$t('流程名称')">
               <el-input :id="id" :model-value="current.draft.name" maxlength="40" @update:model-value="(v: string) => edit({ ...current!.draft, name: v })" />

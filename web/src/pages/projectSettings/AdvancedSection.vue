@@ -25,7 +25,7 @@ const flowList = computed(() => flows.data.value?.workflows ?? []);
 const adjust = computed(() => ({ workflows_enabled: props.project.workflows_enabled ?? [], workflows_disabled: props.project.workflows_disabled ?? [] }));
 const checked = computed(() => checkedFlows(flowList.value, adjust.value));
 const choices = computed(() => roleChoices(roles.data.value?.roles ?? []));
-const tick = (f: FlowView, on: boolean) => update.mutate(toggleFlow(f, adjust.value, on));
+const tick = (f: FlowView, on: boolean) => update.mutate(toggleFlow(flowList.value, adjust.value, f, on));
 const POLICY: { value: ProjectView["merge_policy"]; label: string }[] = [
   { value: "pr", label: $t("提交 PR 即完成") },
   { value: "auto", label: $t("检查通过后自动合并") },
@@ -41,29 +41,33 @@ const MERGE = [
 <template>
   <div class="flex flex-col">
     <Heading>{{ $t("高级") }}</Heading>
-    <Row :title="$t('工作流程')" :desc="$t('讨论串的组长拆任务时参考这些流程，按每个任务挑合适的一个。默认全部带上，以后新建的也会自动带上；鼠标放到流程上看步骤。改了以后，新开的组长会话按新流程。')">
+    <Row :title="$t('工作流程')" :desc="$t('勾选这个项目的组长要参考的流程。默认启用的流程已经勾上，可以取消；默认禁用的流程要在这里手动勾上。改了以后，新开的组长会话按新流程。')">
       <RouterLink to="/settings/workflows" class="text-[13px] text-brand hover:underline">{{ $t("编辑流程") }}</RouterLink>
     </Row>
     <div v-if="flowList.length" class="flex flex-col gap-1.5 pb-3">
-      <div class="flex flex-wrap gap-2">
+      <div class="grid gap-2 sm:grid-cols-2">
         <el-popover v-for="f in flowList" :key="f.id" trigger="hover" placement="bottom-start" :width="'auto'" :show-after="150" popper-class="!max-w-[min(820px,90vw)] !rounded-xl">
           <template #reference>
             <label
+              :data-flow="f.id"
               :class="[
-                'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-[13px] transition-colors',
-                checked.includes(f.id) ? 'border-brand/50 bg-brand/5' : 'border-border bg-panel text-muted-foreground',
+                'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[13px] transition-colors',
+                checked.includes(f.id) ? 'border-brand/50 bg-brand/5' : 'border-border bg-panel',
               ]"
             >
               <el-checkbox :model-value="checked.includes(f.id)" :aria-label="f.name" @update:model-value="(v: boolean | string | number) => tick(f, !!v)" />
-              <span>{{ f.name }}</span>
-              <span class="text-xs text-muted-foreground">{{ $t("{n} 步", { n: (f.steps ?? []).length }) }}</span>
+              <span class="flex min-w-0 flex-1 flex-col">
+                <span class="truncate font-medium">{{ f.name }}<span class="ml-1.5 text-xs font-normal text-muted-foreground">{{ $t("{n} 步", { n: (f.steps ?? []).length }) }}</span></span>
+                <span v-if="f.enabled_by_default" class="text-xs text-muted-foreground">{{ $t("默认启用，可取消") }}</span>
+                <span v-else class="text-xs font-medium text-amber-700 dark:text-amber-300">{{ $t("需手动启用") }}</span>
+              </span>
             </label>
           </template>
           <FlowCard :flow="f" :roles="choices" />
         </el-popover>
       </div>
       <span class="text-xs text-muted-foreground">{{
-        checked.length ? $t("现在：选了 {n} 个", { n: checked.length }) : $t("现在：不用流程，组长自己拆")
+        checked.length ? $t("现在：启用了 {n} 个流程，鼠标放到流程上看步骤", { n: checked.length }) : $t("现在：没有启用流程，组长自己拆")
       }}</span>
     </div>
     <span v-else class="pb-3 text-[13px] text-muted-foreground">{{ $t("还没有流程，去“编辑流程”新建一个。") }}</span>

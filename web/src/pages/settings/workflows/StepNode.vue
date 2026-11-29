@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// One box of the flow chart: step name, who does it and the kind. Handles on the left (in) and
+// One box of the flow chart: step name, who does it (if named), the kind, and a dashed frame when optional. Handles on the left (in) and
 // right (out); drag from the right dot of one step to another to connect them.
+import { $t } from "@/i18n";
 import { Handle, Position } from "@vue-flow/core";
 import { cn } from "@/lib/utils";
 
-defineProps<{ data: { name: string; who: string; kind: string; tone: string; missing: boolean }; selected?: boolean }>();
+defineProps<{ data: { name: string; who: string; kind: string; tone: string; missing: boolean; optional: boolean }; selected?: boolean }>();
 </script>
 
 <template>
@@ -13,6 +14,7 @@ defineProps<{ data: { name: string; who: string; kind: string; tone: string; mis
       cn(
         'min-w-[150px] max-w-[190px] rounded-xl border bg-panel px-3 py-2 text-left shadow-sm transition-colors',
         selected ? 'border-brand ring-2 ring-brand/30' : 'border-border',
+        data.optional && 'border-dashed border-muted-foreground/60',
         data.missing && 'border-destructive/60',
       )
     "
@@ -22,7 +24,10 @@ defineProps<{ data: { name: string; who: string; kind: string; tone: string; mis
       <span class="truncate text-[13px] font-semibold">{{ data.name }}</span>
       <span :class="cn('shrink-0 rounded px-1.5 text-[11px] leading-[18px]', data.tone)">{{ data.kind }}</span>
     </div>
-    <div :class="cn('mt-0.5 truncate text-xs', data.missing ? 'text-destructive' : 'text-muted-foreground')">{{ data.who }}</div>
+    <div v-if="data.optional || data.who" class="mt-0.5 flex items-center gap-1 text-xs">
+      <span v-if="data.optional" class="shrink-0 rounded border border-dashed border-muted-foreground/60 px-1 text-[11px] leading-4 text-muted-foreground">{{ $t("可选") }}</span>
+      <span :class="cn('truncate', data.missing ? 'text-destructive' : 'text-muted-foreground')">{{ data.who }}</span>
+    </div>
     <Handle type="source" :position="Position.Right" class="!size-2.5 !border-2 !border-panel !bg-brand" />
   </div>
 </template>
