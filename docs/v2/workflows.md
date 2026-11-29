@@ -15,7 +15,7 @@
 
 ## 接口
 
-`GET/POST /api/workflows`、`PUT/DELETE /api/workflows/{id}`（`internal/httpapi/workflows_routes.go`），保存时校验填了的岗位必须在用户的团队里（成员岗位或 `lead`），空岗位任何类型的步骤都可以。`enabled_by_default` 不传时为 `true`（`FlowDraft.EnabledByDefault` 是指针，`OnByDefault()` 取值）。项目用 `PATCH /api/projects/{pid}` 的 `workflows_enabled` / `workflows_disabled` 调整（各自整列替换，id 必须是自己的流程，去重，每列最多 20 个）；`ProjectView` 返回这两列。
+`GET/POST /api/workflows`、`PUT/DELETE /api/workflows/{id}`（`internal/httpapi/workflows_routes.go`），保存时校验填了的岗位必须在用户的团队里（成员岗位或 `lead`），空岗位任何类型的步骤都可以。`enabled_by_default` 创建时不传为 `true`，更新时不传保留原值（`FlowDraft.EnabledByDefault` 是指针，`OnByDefault(fallback)` 取值）。项目用 `PATCH /api/projects/{pid}` 的 `workflows_enabled` / `workflows_disabled` 调整（各自整列替换，id 必须是自己的流程，去重，每列最多 20 个）；`ProjectView` 返回这两列。
 
 ## 生效
 
