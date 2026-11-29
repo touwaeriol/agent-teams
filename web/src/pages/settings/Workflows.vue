@@ -55,8 +55,10 @@ function edit(d: FlowDraft) {
 }
 
 const invalidate = [keys.workflows];
+const withoutDefault = ({ enabled_by_default: _, ...rest }: FlowDraft): FlowDraft => rest;
 const save = useAction(
-  (c: { id: string | null; draft: FlowDraft }) => (c.id ? flowActions.update(c.id, c.draft) : flowActions.create(c.draft)),
+  // A saved flow keeps its 默认启用 (the switch saves that on its own); a new one is created with it.
+  (c: { id: string | null; draft: FlowDraft }) => (c.id ? flowActions.update(c.id, withoutDefault(c.draft)) : flowActions.create(c.draft)),
   {
     invalidate,
     success: $t("流程已保存"),
@@ -84,9 +86,9 @@ const setDefault = useAction((c: { flow: FlowView; on: boolean }) => flowActions
     if (current.value?.id === saved.id) current.value = { ...current.value, draft: { ...current.value.draft, enabled_by_default: saved.enabled_by_default } };
   },
 });
-const saved = computed(() => flows.value.find((f) => f.id === current.value?.id));
+const savedFlow = computed(() => flows.value.find((f) => f.id === current.value?.id));
 function toggleDefault(on: boolean) {
-  if (saved.value) setDefault.mutate({ flow: saved.value, on });
+  if (savedFlow.value) setDefault.mutate({ flow: savedFlow.value, on });
   else if (current.value) edit({ ...current.value.draft, enabled_by_default: on });
 }
 

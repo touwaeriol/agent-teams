@@ -14,7 +14,7 @@ defineProps<{ data: { name: string; who: string; kind: string; tone: string; mis
       cn(
         'min-w-[150px] max-w-[190px] rounded-xl border bg-panel px-3 py-2 text-left shadow-sm transition-colors',
         selected ? 'border-brand ring-2 ring-brand/30' : 'border-border',
-        data.optional && 'border-dashed border-muted-foreground/60',
+        data.optional && cn('border-dashed', !selected && 'border-muted-foreground/60'),
         data.missing && 'border-destructive/60',
       )
     "
