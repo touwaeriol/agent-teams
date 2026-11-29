@@ -34,7 +34,7 @@ export function roleChoices(roles: RoleView[]): RoleChoice[] {
   return [...members, { value: LEAD, label: $t("组长") }];
 }
 
-export function roleLabel(role: string, choices: RoleChoice[]): string {
+export function roleLabel(role: string | undefined, choices: RoleChoice[]): string {
   if (!role) return $t("我");
   return choices.find((c) => c.value === role)?.label ?? $t("{role}（已不在团队）", { role });
 }
@@ -134,7 +134,7 @@ export function presets(roles: RoleView[]): { label: string; draft: FlowDraft }[
 
 /** The editable copy of a saved flow. */
 export function draftOf(f: FlowView): FlowDraft {
-  return { name: f.name, description: f.description, is_default: f.is_default, steps: clone(f.steps ?? []), edges: clone(f.edges ?? []) };
+  return { name: f.name, description: f.description, enabled_by_default: f.enabled_by_default, steps: clone(f.steps ?? []), edges: clone(f.edges ?? []) };
 }
 
 /** A name not used by the user's other flows ("新流程", "新流程 2"…). */
@@ -162,28 +162,25 @@ function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
-/** The project pick meaning "no flow at all" (alone in at_projects.workflows). */
-export const NO_FLOW = "none";
-
-/** The flows a project follows, as ids: nothing stored = every flow, [none] = none. */
-export function checkedFlows(picks: string[], all: string[]): string[] {
-  if (picks.includes(NO_FLOW)) return [];
-  if (picks.length === 0) return all;
-  return all.filter((id) => picks.includes(id));
+/** A project's adjustments to the flows' defaults (ProjectView.workflows_enabled / _disabled). */
+export interface FlowAdjust {
+  workflows_enabled: string[];
+  workflows_disabled: string[];
 }
 
-/**
- * What to store after ticking (on) or unticking a flow: every flow ticked = [] (so flows made later
- * join too), none ticked = [none], else the ticked ids in list order (the server takes at most 10).
- */
-export function toggleFlow(picks: string[], all: string[], id: string, on: boolean): string[] {
-  const now = new Set(checkedFlows(picks, all));
-  if (on) now.add(id);
-  else now.delete(id);
-  const next = all.filter((f) => now.has(f));
-  if (next.length === all.length) return [];
-  if (next.length === 0) return [NO_FLOW];
-  return next.slice(0, 10);
+type FlowDefault = Pick<FlowView, "id" | "enabled_by_default">;
+
+/** The flows a project follows (ids in list order): on by default and not turned off, or turned on. */
+export function checkedFlows(flows: FlowDefault[], adj: FlowAdjust): string[] {
+  return flows.filter((f) => (f.enabled_by_default ? !adj.workflows_disabled.includes(f.id) : adj.workflows_enabled.includes(f.id))).map((f) => f.id);
+}
+
+/** What to store after ticking (on) or unticking a flow: an adjustment only where it differs from the flow's default. */
+export function toggleFlow(flow: FlowDefault, adj: FlowAdjust, on: boolean): FlowAdjust {
+  const without = (ids: string[]) => ids.filter((id) => id !== flow.id);
+  const next = { workflows_enabled: without(adj.workflows_enabled), workflows_disabled: without(adj.workflows_disabled) };
+  if (on !== flow.enabled_by_default) (on ? next.workflows_enabled : next.workflows_disabled).push(flow.id);
+  return next;
 }
 
 /** A flow drawn small (the hover card): steps in columns by depth, plus its reject and branch notes. */

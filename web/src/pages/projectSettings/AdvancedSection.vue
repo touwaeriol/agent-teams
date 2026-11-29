@@ -6,7 +6,7 @@ import { $t } from "@/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { useRoles, useWorkflows } from "@/api/queries";
-import type { ProjectView } from "@/api/views";
+import type { FlowView, ProjectView } from "@/api/views";
 import { usesAsk } from "@/lib/roles";
 import FlowCard from "@/pages/settings/workflows/FlowCard.vue";
 import { checkedFlows, roleChoices, toggleFlow } from "@/pages/settings/workflows/flow";
@@ -22,12 +22,10 @@ const roles = useRoles();
 const ask = computed(() => usesAsk(roles.data.value?.roles ?? []));
 const flows = useWorkflows();
 const flowList = computed(() => flows.data.value?.workflows ?? []);
-const flowIds = computed(() => flowList.value.map((f) => f.id));
-const stored = computed(() => props.project.workflows ?? []);
-const checked = computed(() => checkedFlows(stored.value, flowIds.value));
-const followsAll = computed(() => stored.value.length === 0);
+const adjust = computed(() => ({ workflows_enabled: props.project.workflows_enabled ?? [], workflows_disabled: props.project.workflows_disabled ?? [] }));
+const checked = computed(() => checkedFlows(flowList.value, adjust.value));
 const choices = computed(() => roleChoices(roles.data.value?.roles ?? []));
-const tick = (id: string, on: boolean) => update.mutate({ workflows: toggleFlow(stored.value, flowIds.value, id, on) });
+const tick = (f: FlowView, on: boolean) => update.mutate(toggleFlow(f, adjust.value, on));
 const POLICY: { value: ProjectView["merge_policy"]; label: string }[] = [
   { value: "pr", label: $t("提交 PR 即完成") },
   { value: "auto", label: $t("检查通过后自动合并") },
@@ -56,7 +54,7 @@ const MERGE = [
                 checked.includes(f.id) ? 'border-brand/50 bg-brand/5' : 'border-border bg-panel text-muted-foreground',
               ]"
             >
-              <el-checkbox :model-value="checked.includes(f.id)" :aria-label="f.name" @update:model-value="(v: boolean | string | number) => tick(f.id, !!v)" />
+              <el-checkbox :model-value="checked.includes(f.id)" :aria-label="f.name" @update:model-value="(v: boolean | string | number) => tick(f, !!v)" />
               <span>{{ f.name }}</span>
               <span class="text-xs text-muted-foreground">{{ $t("{n} 步", { n: (f.steps ?? []).length }) }}</span>
             </label>
@@ -65,7 +63,7 @@ const MERGE = [
         </el-popover>
       </div>
       <span class="text-xs text-muted-foreground">{{
-        followsAll ? $t("现在：全部流程（含以后新建的）") : checked.length ? $t("现在：选了 {n} 个", { n: checked.length }) : $t("现在：不用流程，组长自己拆")
+        checked.length ? $t("现在：选了 {n} 个", { n: checked.length }) : $t("现在：不用流程，组长自己拆")
       }}</span>
     </div>
     <span v-else class="pb-3 text-[13px] text-muted-foreground">{{ $t("还没有流程，去“编辑流程”新建一个。") }}</span>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { reactive } from "vue";
 import type { RoleView } from "@/api/views";
-import { addEdge, checkedFlows, draftOf, flowPreview, freeName, layout, looseSteps, newStepId, NO_FLOW, presets, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
+import { addEdge, checkedFlows, draftOf, flowPreview, freeName, layout, looseSteps, newStepId, presets, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
 
 const role = (tier: string, key: string, title: string) => ({ tier, role: key, title }) as unknown as RoleView;
 const team = [role("coordinator", "coordinator", "统筹"), role("lead", "lead", "组长"), role("member", "dev", "开发"), role("member", "qa", "测试")];
@@ -65,23 +65,25 @@ describe("workflow page logic", () => {
   });
 
   it("copies a saved flow out of Vue's reactive cache (the page opens it on load)", () => {
-    const saved = reactive({ id: "wf1", name: "f", description: "", is_default: true, created_at: "", updated_at: "", steps: [{ id: "a", name: "A", role: "dev" }], edges: [] });
+    const saved = reactive({ id: "wf1", name: "f", description: "", enabled_by_default: true, created_at: "", updated_at: "", steps: [{ id: "a", name: "A", role: "dev" }], edges: [] });
     const d = draftOf(saved);
     d.steps![0]!.name = "B";
     expect(saved.steps[0]!.name).toBe("A");
   });
 
-  it("lets a project pick several flows, or none alone", () => {
-    const all = ["a", "b", "c"];
-    expect(checkedFlows([], all)).toEqual(all);
-    expect(checkedFlows([NO_FLOW], all)).toEqual([]);
-    expect(checkedFlows(["c", "gone", "a"], all)).toEqual(["a", "c"]);
-    expect(toggleFlow([], all, "b", false)).toEqual(["a", "c"]);
-    expect(toggleFlow(["a", "c"], all, "b", true)).toEqual([]);
-    expect(toggleFlow(["a"], all, "a", false)).toEqual([NO_FLOW]);
-    expect(toggleFlow([NO_FLOW], all, "b", true)).toEqual(["b"]);
-    const many = Array.from({ length: 12 }, (_, i) => `f${i}`);
-    expect(toggleFlow([], many, "f0", false)).toHaveLength(10);
+  it("stores a project's flow choice as adjustments to the defaults", () => {
+    const flows = [
+      { id: "a", enabled_by_default: true },
+      { id: "b", enabled_by_default: false },
+      { id: "c", enabled_by_default: true },
+    ];
+    const none = { workflows_enabled: [], workflows_disabled: [] };
+    expect(checkedFlows(flows, none)).toEqual(["a", "c"]);
+    expect(checkedFlows(flows, { workflows_enabled: ["b", "gone"], workflows_disabled: ["c"] })).toEqual(["a", "b"]);
+    expect(toggleFlow(flows[0]!, none, false)).toEqual({ workflows_enabled: [], workflows_disabled: ["a"] });
+    expect(toggleFlow(flows[1]!, none, true)).toEqual({ workflows_enabled: ["b"], workflows_disabled: [] });
+    expect(toggleFlow(flows[0]!, { workflows_enabled: [], workflows_disabled: ["a"] }, true)).toEqual(none);
+    expect(toggleFlow(flows[1]!, { workflows_enabled: ["b"], workflows_disabled: [] }, false)).toEqual(none);
   });
 
   it("draws a flow small: columns by depth, reject and branch notes", () => {

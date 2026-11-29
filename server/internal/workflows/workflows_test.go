@@ -45,7 +45,6 @@ func TestValidate(t *testing.T) {
 		"duplicate id":   func(d *FlowDraft) { d.Steps[1].ID = "review" },
 		"no step name":   func(d *FlowDraft) { d.Steps[0].Name = "" },
 		"unknown role":   func(d *FlowDraft) { d.Steps[0].Role = "ghost" },
-		"no role":        func(d *FlowDraft) { d.Steps[0].Role = "" },
 		"bad kind":       func(d *FlowDraft) { d.Steps[0].Kind = "party" },
 		"dangling edge":  func(d *FlowDraft) { d.Edges[0].To = "nowhere" },
 		"self edge":      func(d *FlowDraft) { d.Edges[0].To = "dev" },
@@ -69,6 +68,71 @@ func TestValidate(t *testing.T) {
 	if err := Validate(lead, team); err != nil {
 		t.Fatalf("lead may own a step: %v", err)
 	}
+	open := devTestReview()
+	open.Steps[0].Role, open.Steps[1].Role = "", ""
+	Normalize(&open)
+	if err := Validate(open, team); err != nil || open.Steps[0].Kind != "review" || open.Steps[1].Kind != "work" {
+		t.Fatalf("work and review steps may leave the role open: %v", err)
+	}
+}
+
+// TestRenderOpenRoleAndOptional: a step without a role names no role (not the user either), an
+// optional step is marked in the list and the chart, and the guide leaves who does a step to
+// the lead and sends a declined approval down its reject arrow.
+func TestRenderOpenRoleAndOptional(t *testing.T) {
+	w := Flow{Name: "f", Steps: []FlowStep{
+		{ID: "a", Name: "调研", Kind: "work"},
+		{ID: "b", Name: "部署", Kind: "work", Role: "dev", Optional: true},
+		{ID: "c", Name: "确认", Kind: "approval"},
+	}, Edges: []FlowEdge{{From: "a", To: "b", Kind: "next"}, {From: "b", To: "c", Kind: "next"}, {From: "c", To: "a", Kind: "reject"}}}
+	text := Render(w, map[string]string{"dev": "开发"})
+	for _, want := range []string{
+		"1. 调研 (work)\n", "2. 部署 (role 开发 (dev), work, optional, do it only when needed)", "3. 确认 (user approval)\n",
+		`s1["调研<br/>work"]`, `s2["部署<br/>开发 · work · optional"]`, `s3["确认<br/>user approval"]`,
+		"you decide who does each step", "when they do not approve, follow that step's \"reject\" arrow",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("render lacks %q:\n%s", want, text)
+		}
+	}
+	for _, gone := range []string{"the user,", "<br/>user ·", "make each step a task for its role"} {
+		if strings.Contains(text, gone) {
+			t.Errorf("render still has %q:\n%s", gone, text)
+		}
+	}
+}
+
+// TestEffective: on-by-default flows apply unless disabled, off-by-default ones only when
+// enabled, in list order.
+func TestEffective(t *testing.T) {
+	flows := []Flow{{ID: "on1", EnabledByDefault: true}, {ID: "off1"}, {ID: "on2", EnabledByDefault: true}, {ID: "off2"}}
+	ids := func(fs []Flow) string {
+		var out []string
+		for _, f := range fs {
+			out = append(out, f.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	cases := []struct {
+		enabled, disabled []string
+		want              string
+	}{
+		{nil, nil, "on1,on2"},
+		{nil, []string{"on1"}, "on2"},
+		{[]string{"off2"}, nil, "on1,on2,off2"},
+		{[]string{"off2", "off1"}, []string{"on1", "on2"}, "off1,off2"},
+		{nil, []string{"on1", "on2"}, ""},
+		{[]string{"on1"}, []string{"on1"}, "on1,on2"},
+		{[]string{"gone"}, []string{"gone"}, "on1,on2"},
+	}
+	for _, c := range cases {
+		if got := ids(Effective(flows, c.enabled, c.disabled)); got != c.want {
+			t.Errorf("enabled %v disabled %v: %q, want %q", c.enabled, c.disabled, got, c.want)
+		}
+	}
+	if len(flows) != 4 {
+		t.Fatal("Effective changed its input")
+	}
 }
 
 // TestOrderedAndRender: parallel steps follow their common step, a join comes after both
@@ -88,7 +152,7 @@ func TestOrderedAndRender(t *testing.T) {
 	for _, want := range []string{
 		"## Workflow: 开发流程", "parallel", "Flow description (written by the user):\n常规改动",
 		"1. 开发 (role 开发 (dev), work)", "   Instructions: 改代码\n   补测试", "then → 测试, 文档",
-		"审查 (role 审查员 (reviewer), review)", "on failure, back to → 开发 (有问题)", "用户确认 (the user, user approval)",
+		"审查 (role 审查员 (reviewer), review)", "on failure, back to → 开发 (有问题)", "用户确认 (user approval)",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("render lacks %q:\n%s", want, text)
@@ -104,9 +168,9 @@ func TestOrderedAndRender(t *testing.T) {
 	}
 }
 
-// TestLibrary: the first flow becomes the default, a new default takes over, names are unique
-// per user, other users see nothing, the project pick resolves (default, none, id), and
-// deleting a picked flow sends its projects back to the default.
+// TestLibrary: flows are on by default unless saved off, listed by name, names are unique per
+// user, other users see nothing, a project's adjustments resolve, and deleting a flow takes it
+// out of every project's adjustments.
 func TestLibrary(t *testing.T) {
 	ctx := context.Background()
 	pool, err := store.OpenPool(ctx, testdb.Migrated(t))
@@ -122,19 +186,19 @@ func TestLibrary(t *testing.T) {
 	first := devTestReview()
 	Normalize(&first)
 	a, err := Create(ctx, pool, "u1", first)
-	if err != nil || !a.IsDefault || len(a.Steps) != 5 || len(a.Edges) != 6 {
+	if err != nil || !a.EnabledByDefault || len(a.Steps) != 5 || len(a.Edges) != 6 {
 		t.Fatalf("first flow %+v %v", a, err)
 	}
 	if _, err := Create(ctx, pool, "u1", first); !IsProblem(err) {
 		t.Fatalf("duplicate name: %v", err)
 	}
-	second := FlowDraft{Name: "小改动", Steps: []FlowStep{{ID: "dev", Name: "开发", Role: "dev", Kind: "work"}}, Edges: []FlowEdge{}, IsDefault: true}
+	second := FlowDraft{Name: "小改动", Steps: []FlowStep{{ID: "dev", Name: "开发", Role: "dev", Kind: "work"}}, Edges: []FlowEdge{}, EnabledByDefault: new(false)}
 	b, err := Create(ctx, pool, "u1", second)
-	if err != nil || !b.IsDefault {
+	if err != nil || b.EnabledByDefault {
 		t.Fatalf("second flow %+v %v", b, err)
 	}
 	list, _ := List(ctx, pool, "u1")
-	if len(list) != 2 || list[0].ID != b.ID || list[1].IsDefault {
+	if len(list) != 2 || list[0].ID != b.ID || list[1].ID != a.ID {
 		t.Fatalf("list %+v", list)
 	}
 	if other, _ := List(ctx, pool, "u2"); len(other) != 0 {
@@ -143,36 +207,33 @@ func TestLibrary(t *testing.T) {
 	if _, err := Get(ctx, pool, "u2", a.ID); err != ErrNotFound {
 		t.Fatalf("u2 get: %v", err)
 	}
-	if got, _ := ForProject(ctx, pool, "u1", nil); len(got) != 2 {
-		t.Fatalf("default pick %+v", got)
+	if got, _ := ForProject(ctx, pool, "u1", nil, nil); len(got) != 1 || got[0].ID != a.ID {
+		t.Fatalf("default flows %+v", got)
 	}
-	if got, _ := ForProject(ctx, pool, "u1", []string{ProjectNone}); len(got) != 0 {
-		t.Fatal("none must give no flow")
+	if got, _ := ForProject(ctx, pool, "u1", nil, []string{a.ID}); len(got) != 0 {
+		t.Fatal("disabling the only default must give no flow")
 	}
-	if got, _ := ForProject(ctx, pool, "u1", []string{a.ID}); len(got) != 1 || got[0].ID != a.ID {
-		t.Fatalf("id pick %+v", got)
+	if got, _ := ForProject(ctx, pool, "u1", []string{a.ID, b.ID, "wf_gone"}, nil); len(got) != 2 || got[0].ID != b.ID || got[1].ID != a.ID {
+		t.Fatalf("enabled flows keep list order and skip gone ones %+v", got)
 	}
-	if got, _ := ForProject(ctx, pool, "u1", []string{b.ID, "wf_gone", a.ID}); len(got) != 2 || got[0].ID != b.ID || got[1].ID != a.ID {
-		t.Fatalf("several picks keep their order and skip gone ones %+v", got)
-	}
-	section, err := LeadSection(ctx, pool, "u1", []string{a.ID})
+	section, err := LeadSection(ctx, pool, "u1", nil, nil)
 	if err != nil || !strings.Contains(section, "## Workflow: 开发流程") || !strings.Contains(section, "role 开发 (dev)") || !strings.Contains(section, "role qa, no longer on the team") {
 		t.Fatalf("lead section %v:\n%s", err, section)
 	}
-	both, err := LeadSection(ctx, pool, "u1", []string{a.ID, b.ID})
+	both, err := LeadSection(ctx, pool, "u1", []string{b.ID}, nil)
 	if err != nil || !strings.Contains(both, "## Workflows (2)") || !strings.Contains(both, "pick the flow that best fits") ||
 		!strings.Contains(both, "### Flow: 开发流程") || !strings.Contains(both, "### Flow: 小改动") || strings.Count(both, "```mermaid") != 2 {
 		t.Fatalf("two flows %v:\n%s", err, both)
 	}
 	renamed := first
 	renamed.Name = "开发流程 v2"
-	if u, err := Update(ctx, pool, "u1", a.ID, renamed); err != nil || u.Name != "开发流程 v2" || u.IsDefault {
+	if u, err := Update(ctx, pool, "u1", a.ID, renamed); err != nil || u.Name != "开发流程 v2" || !u.EnabledByDefault {
 		t.Fatalf("update %+v %v", u, err)
 	}
 	if _, err := Update(ctx, pool, "u2", a.ID, renamed); err != ErrNotFound {
 		t.Fatalf("u2 update: %v", err)
 	}
-	if _, err := store.Exec(ctx, pool, `UPDATE at_projects SET workflows = ARRAY[$1, $2] WHERE id = 'p1'`, a.ID, b.ID); err != nil {
+	if _, err := store.Exec(ctx, pool, `UPDATE at_projects SET workflows_enabled = ARRAY[$2], workflows_disabled = ARRAY[$1, $2] WHERE id = 'p1'`, a.ID, b.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := Delete(ctx, pool, "u2", a.ID); err != ErrNotFound {
@@ -181,9 +242,10 @@ func TestLibrary(t *testing.T) {
 	if err := Delete(ctx, pool, "u1", a.ID); err != nil {
 		t.Fatal(err)
 	}
-	var picks store.TextArray
-	if err := store.QueryRow(ctx, pool, `SELECT workflows FROM at_projects WHERE id = 'p1'`).Scan(&picks); err != nil || len(picks) != 1 || picks[0] != b.ID {
-		t.Fatalf("project picks after delete %v %v", picks, err)
+	var on, off store.TextArray
+	if err := store.QueryRow(ctx, pool, `SELECT workflows_enabled, workflows_disabled FROM at_projects WHERE id = 'p1'`).Scan(&on, &off); err != nil ||
+		len(on) != 1 || on[0] != b.ID || len(off) != 1 || off[0] != b.ID {
+		t.Fatalf("project adjustments after delete %v %v %v", on, off, err)
 	}
 }
 

@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -12,7 +13,7 @@ var kindText = map[string]string{
 	approvalKind: "user approval",
 }
 
-const renderGuide = `Split tasks and assign roles by the flow chart: make each step a task for its role and express the order with depends_on. When a step has several "then" arrows, those steps run in parallel (each depends only on the step before; do not chain them); when several "then" arrows point into a step, it waits for all of them (list them all in depends_on). When a step has several "branch" arrows, take only one: choose by the condition on the line, create no tasks for the steps of the branches not taken, and at the join depend only on the branch actually taken. When a review or decision step fails, follow its "reject" arrow: open a rework task for the step it points to, then run the later steps again. For a "user approval" step, ask the user with ask_user and continue only after they approve. Steps whose role is the lead are yours to do. The flow is a reference: you may adjust it or add tasks for cases it does not cover, but say why in your reply.`
+const renderGuide = `The flow chart is a reference for splitting tasks: you decide who does each step (a step that names a role suggests that role; steps whose role is the lead are yours to do) and express the order with depends_on. When a step has several "then" arrows, those steps run in parallel (each depends only on the step before; do not chain them); when several "then" arrows point into a step, it waits for all of them (list them all in depends_on). When a step has several "branch" arrows, take only one: choose by the condition on the line, create no tasks for the steps of the branches not taken, and at the join depend only on the branch actually taken. When a review or decision step fails, follow its "reject" arrow: open a rework task for the step it points to, then run the later steps again. For a "user approval" step, ask the user with ask_user and continue only after they approve; when they do not approve, follow that step's "reject" arrow the same way (redo the step it points to, then ask the user again). Optional steps are done only when the task needs them. You may adjust the flow or add tasks for cases it does not cover, but say why in your reply.`
 
 const multiGuide = `This project has %d workflows, each for a different kind of work. Before splitting each task, pick the flow that best fits it (combine several if needed), say in your reply which flow you are following, then split the task by it. Rules inside every flow:`
 
@@ -53,7 +54,7 @@ func writeFlow(b *strings.Builder, w Flow, titles map[string]string) {
 	b.WriteString(Mermaid(w, titles))
 	b.WriteString("\n\nEach step in detail (in flow order):\n")
 	for i, s := range Ordered(w) {
-		fmt.Fprintf(b, "%d. %s (%s, %s)\n", i+1, s.Name, roleText(s, titles), kindText[s.Kind])
+		fmt.Fprintf(b, "%d. %s (%s)\n", i+1, s.Name, strings.Join(nonEmpty(roleText(s, titles), kindText[s.Kind], optionalText(s, "optional, do it only when needed")), ", "))
 		if s.Instructions != "" {
 			b.WriteString("   Instructions: " + indent(s.Instructions) + "\n")
 		}
@@ -70,7 +71,8 @@ func Mermaid(w Flow, titles map[string]string) string {
 	b.WriteString("```mermaid\nflowchart LR\n")
 	for i, s := range Ordered(w) {
 		ids[s.ID] = fmt.Sprintf("s%d", i+1)
-		fmt.Fprintf(&b, "  %s[\"%s<br/>%s · %s\"]\n", ids[s.ID], mermaidText(s.Name), mermaidText(shortRole(s, titles)), kindText[s.Kind])
+		meta := strings.Join(nonEmpty(mermaidText(shortRole(s, titles)), kindText[s.Kind], optionalText(s, "optional")), " · ")
+		fmt.Fprintf(&b, "  %s[\"%s<br/>%s\"]\n", ids[s.ID], mermaidText(s.Name), meta)
 	}
 	for _, e := range w.Edges {
 		from, to := ids[e.From], ids[e.To]
@@ -88,11 +90,8 @@ func Mermaid(w Flow, titles map[string]string) string {
 }
 
 func shortRole(s FlowStep, titles map[string]string) string {
-	switch {
-	case s.Role == "":
-		return "user"
-	case s.Role == leadRole:
-		return "lead"
+	if s.Role == "" || s.Role == leadRole {
+		return s.Role
 	}
 	if t := titles[s.Role]; t != "" {
 		return t
@@ -112,10 +111,23 @@ func firstNonEmpty(a, b string) string {
 	return b
 }
 
+// optionalText is text for an optional step, else "".
+func optionalText(s FlowStep, text string) string {
+	if s.Optional {
+		return text
+	}
+	return ""
+}
+
+// nonEmpty drops the empty values.
+func nonEmpty(values ...string) []string {
+	return slices.DeleteFunc(values, func(v string) bool { return v == "" })
+}
+
 func roleText(s FlowStep, titles map[string]string) string {
 	switch {
 	case s.Role == "":
-		return "the user"
+		return ""
 	case s.Role == leadRole:
 		return "the lead: you"
 	}

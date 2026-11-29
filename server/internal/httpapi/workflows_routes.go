@@ -36,13 +36,13 @@ type workflowUpdateInput struct {
 func (s *Server) registerWorkflows(api huma.API) {
 	tags := []string{"team"}
 	huma.Register(api, huma.Operation{OperationID: "list-workflows", Method: "GET", Path: "/api/workflows", Tags: tags,
-		Summary: "My workflows (流程图), the default first"}, s.listWorkflows)
+		Summary: "My workflows (流程图) by name"}, s.listWorkflows)
 	huma.Register(api, huma.Operation{OperationID: "create-workflow", Method: "POST", Path: "/api/workflows", Tags: tags,
-		DefaultStatus: http.StatusCreated, Summary: "Add a workflow (the first one becomes the default)"}, s.createWorkflow)
+		DefaultStatus: http.StatusCreated, Summary: "Add a workflow (enabled by default unless enabled_by_default is false)"}, s.createWorkflow)
 	huma.Register(api, huma.Operation{OperationID: "update-workflow", Method: "PUT", Path: "/api/workflows/{id}", Tags: tags,
 		Summary: "Replace a workflow's name, steps and edges"}, s.updateWorkflow)
 	huma.Register(api, huma.Operation{OperationID: "delete-workflow", Method: "DELETE", Path: "/api/workflows/{id}", Tags: tags,
-		DefaultStatus: http.StatusNoContent, Summary: "Delete a workflow; projects that picked it fall back to the default"}, s.deleteWorkflow)
+		DefaultStatus: http.StatusNoContent, Summary: "Delete a workflow; it leaves every project's adjustments"}, s.deleteWorkflow)
 }
 
 func (s *Server) listWorkflows(ctx context.Context, _ *struct{}) (*workflowsOutput, error) {
@@ -135,31 +135,46 @@ func workflowError(err error) error {
 	return err
 }
 
-// workflowChange validates a project's flow pick: ” (the default), none, or one of the
-// user's flows.
-func (s *Server) workflowChange(ctx context.Context, userID string, picks *[]string) ([]store.Change, error) {
-	if picks == nil {
+// workflowChanges validates a project's flow adjustments (nil = unchanged).
+func (s *Server) workflowChanges(ctx context.Context, userID string, b ProjectUpdate) ([]store.Change, error) {
+	if b.WorkflowsEnabled == nil && b.WorkflowsDisabled == nil {
 		return nil, nil
 	}
-	ids := uniqueStrings(*picks)
-	if slices.Contains(ids, workflows.ProjectNone) && len(ids) > 1 {
-		return nil, invalidField("workflows", msg.T("选了“不用流程”就不能再选别的流程"))
+	known, err := workflows.List(ctx, s.store.Pool, userID)
+	if err != nil {
+		return nil, err
 	}
-	if len(ids) > workflows.MaxPerProject {
-		return nil, invalidField("workflows", msg.T("一个项目最多选 {n} 个流程", "n", workflows.MaxPerProject))
-	}
-	for _, id := range ids {
-		if id == workflows.ProjectNone {
+	var ch []store.Change
+	cols := []struct {
+		name  string
+		picks *[]string
+	}{{"workflows_enabled", b.WorkflowsEnabled}, {"workflows_disabled", b.WorkflowsDisabled}}
+	for _, col := range cols {
+		if col.picks == nil {
 			continue
 		}
-		if _, err := workflows.Get(ctx, s.store.Pool, userID, id); err != nil {
-			if errors.Is(err, workflows.ErrNotFound) {
-				return nil, invalidField("workflows", msg.T("没有这个流程：{id}", "id", id))
-			}
+		c, err := workflowChange(col.name, *col.picks, known)
+		if err != nil {
 			return nil, err
 		}
+		ch = append(ch, c)
 	}
-	return []store.Change{{Col: "workflows", Val: store.TextArray(ids)}}, nil
+	return ch, nil
+}
+
+// workflowChange is one adjustment column: the user's flow ids, duplicates dropped, at most
+// MaxPerUser.
+func workflowChange(col string, picks []string, known []workflows.Flow) (store.Change, error) {
+	ids := uniqueStrings(picks)
+	if len(ids) > workflows.MaxPerUser {
+		return store.Change{}, invalidField(col, msg.T("最多 {n} 个流程", "n", workflows.MaxPerUser))
+	}
+	for _, id := range ids {
+		if !slices.ContainsFunc(known, func(w workflows.Flow) bool { return w.ID == id }) {
+			return store.Change{}, invalidField(col, msg.T("没有这个流程：{id}", "id", id))
+		}
+	}
+	return store.Change{Col: col, Val: store.TextArray(ids)}, nil
 }
 
 // uniqueStrings keeps the first of each value, in order (never nil).
