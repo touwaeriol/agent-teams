@@ -64,7 +64,7 @@ func Create(ctx context.Context, db store.DB, userID string, d FlowDraft) (Flow,
 	steps, edges := encode(d)
 	w, err := scan(store.QueryRow(ctx, db, `INSERT INTO at_workflows (id, user_id, name, description, steps, edges, enabled_by_default)
 		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+cols,
-		store.NewID("wf"), userID, d.Name, d.Description, steps, edges, d.EnabledByDefault))
+		store.NewID("wf"), userID, d.Name, d.Description, steps, edges, d.OnByDefault()))
 	return w, uniqueName(err, d.Name)
 }
 
@@ -76,7 +76,7 @@ func Update(ctx context.Context, db store.DB, userID, id string, d FlowDraft) (F
 	steps, edges := encode(d)
 	w, err := scan(store.QueryRow(ctx, db, `UPDATE at_workflows SET name = $3, description = $4, steps = $5, edges = $6,
 		enabled_by_default = $7, updated_at = now() WHERE user_id = $1 AND id = $2 RETURNING `+cols,
-		userID, id, d.Name, d.Description, steps, edges, d.EnabledByDefault))
+		userID, id, d.Name, d.Description, steps, edges, d.OnByDefault()))
 	if store.IsNoRows(err) {
 		return w, ErrNotFound
 	}

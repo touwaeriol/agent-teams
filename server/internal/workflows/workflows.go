@@ -81,8 +81,11 @@ type FlowDraft struct {
 	Description      string     `json:"description,omitempty" maxLength:"2000"`
 	Steps            []FlowStep `json:"steps" maxItems:"30"`
 	Edges            []FlowEdge `json:"edges" required:"false" maxItems:"60"`
-	EnabledByDefault bool       `json:"enabled_by_default" required:"false" default:"true" doc:"Followed by projects that did not turn it off (default true)"`
+	EnabledByDefault *bool      `json:"enabled_by_default,omitempty" doc:"Followed by projects that did not turn it off; not given = true"`
 }
+
+// OnByDefault is the draft's enabled_by_default (true when not given).
+func (d FlowDraft) OnByDefault() bool { return d.EnabledByDefault == nil || *d.EnabledByDefault }
 
 // Problem is a validation failure shown to the user (a translatable message).
 type Problem struct{ text msg.Text }

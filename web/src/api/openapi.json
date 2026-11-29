@@ -2452,11 +2452,12 @@
               "null"
             ]
           },
+          "enabled_by_default": {
+            "description": "Followed by every project that did not turn it off (at_projects.workflows_disabled); off = only projects that turned it on (workflows_enabled)",
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
-          },
-          "is_default": {
-            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -2481,7 +2482,7 @@
           "description",
           "steps",
           "edges",
-          "is_default",
+          "enabled_by_default",
           "created_at",
           "updated_at"
         ],
@@ -2504,8 +2505,8 @@
               "null"
             ]
           },
-          "is_default": {
-            "description": "Listed first (projects that pick nothing follow every flow)",
+          "enabled_by_default": {
+            "description": "Followed by projects that did not turn it off; not given = true",
             "type": "boolean"
           },
           "name": {
@@ -2588,8 +2589,12 @@
             "maxLength": 40,
             "type": "string"
           },
+          "optional": {
+            "description": "可选步骤，组长按需执行",
+            "type": "boolean"
+          },
           "role": {
-            "description": "A member role (its role key, e.g. dev) or lead; '' only for an approval step (the user confirms)",
+            "description": "Optional: the suggested member role (its role key, e.g. dev) or lead; '' = the lead decides who does it",
             "maxLength": 24,
             "type": "string"
           },
@@ -2605,8 +2610,7 @@
         },
         "required": [
           "id",
-          "name",
-          "role"
+          "name"
         ],
         "type": "object"
       },
@@ -5612,12 +5616,20 @@
             ],
             "type": "string"
           },
-          "workflows": {
-            "description": "[] = all my workflows, [none] = no workflow, else workflow ids (at most 10)",
+          "workflows_disabled": {
+            "description": "Replaces the workflows on by default turned off for this project (ids)",
             "items": {
               "type": "string"
             },
-            "maxItems": 10,
+            "maxItems": 20,
+            "type": "array"
+          },
+          "workflows_enabled": {
+            "description": "Replaces the workflows off by default turned on for this project (ids)",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
             "type": "array"
           }
         },
@@ -5789,8 +5801,18 @@
             ],
             "type": "string"
           },
-          "workflows": {
-            "description": "The workflows (流程图) its thread leads follow, any number (the lead picks the one that fits each task): [] = all my workflows, [none] = no workflow, else workflow ids",
+          "workflows_disabled": {
+            "description": "Workflows on by default that its thread leads do not follow (ids); the rest of the on-by-default ones apply (the lead picks the one that fits each task)",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "workflows_enabled": {
+            "description": "Workflows (流程图) off by default that its thread leads follow anyway (ids)",
             "items": {
               "type": "string"
             },
@@ -5819,7 +5841,8 @@
           "thread_codex_model",
           "thread_effort",
           "auto_resume",
-          "workflows",
+          "workflows_enabled",
+          "workflows_disabled",
           "kind",
           "waiting",
           "threads_active",
@@ -19492,7 +19515,7 @@
             "description": "Error"
           }
         },
-        "summary": "My workflows (流程图), the default first",
+        "summary": "My workflows (流程图) by name",
         "tags": [
           "team"
         ]
@@ -19531,7 +19554,7 @@
             "description": "Error"
           }
         },
-        "summary": "Add a workflow (the first one becomes the default)",
+        "summary": "Add a workflow (enabled by default unless enabled_by_default is false)",
         "tags": [
           "team"
         ]
@@ -19566,7 +19589,7 @@
             "description": "Error"
           }
         },
-        "summary": "Delete a workflow; projects that picked it fall back to the default",
+        "summary": "Delete a workflow; it leaves every project's adjustments",
         "tags": [
           "team"
         ]

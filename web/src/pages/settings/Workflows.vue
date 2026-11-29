@@ -44,7 +44,7 @@ function open(f: FlowView) {
 }
 
 function startNew(draft: FlowDraft) {
-  current.value = { id: null, draft: { ...(JSON.parse(JSON.stringify(draft)) as FlowDraft), name: freeName(draft.name, flows.value), is_default: flows.value.length === 0 } };
+  current.value = { id: null, draft: { ...(JSON.parse(JSON.stringify(draft)) as FlowDraft), name: freeName(draft.name, flows.value) } };
   dirty.value = true;
 }
 
