@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 630 {
+	if migrations.Latest() != 640 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2653,5 +2653,35 @@ func TestPerfIndexesMigration(t *testing.T) {
 		if n, def := state(); n != step.want || !strings.Contains(def, step.msgID) {
 			t.Fatalf("indexes %d (want %d), msg_id index %q (want %q)", n, step.want, def, step.msgID)
 		}
+	}
+}
+
+// TestWorkflowsSeededMigration: 00640 adds at_users.workflows_seeded_at, NULL for existing users
+// (their library gets the built-in templates on its next read); Down drops it.
+func TestWorkflowsSeededMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 630); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 640); err != nil {
+		t.Fatal(err)
+	}
+	var unseeded bool
+	if err := db.QueryRow(`SELECT workflows_seeded_at IS NULL FROM at_users WHERE id = 'u1'`).Scan(&unseeded); err != nil || !unseeded {
+		t.Fatalf("existing user seeded %v %v", !unseeded, err)
+	}
+	if _, err := p.DownTo(ctx, 630); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT workflows_seeded_at FROM at_users`); err == nil {
+		t.Fatal("at_users.workflows_seeded_at survived down")
 	}
 }

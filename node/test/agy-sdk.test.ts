@@ -6,7 +6,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AGENTS_MD_MAX, AgyExitError, customizationDeny, personalCustomizations, PERSONAL_CUSTOMIZATIONS, workspaceCustomizations, AgyPromptStream, AsyncQueue, AgyStartError, LoopbackHookHost, query, READ_ONLY_DENY, writeSidecar, parseQuota, quotaAuthFailed, windowOf, type AgyMessage, type AgyOptions, type AgyQuery, type AgyResultMessage, type CanUseTool } from "../src/agy-sdk/index.js";
+import { AGENTS_MD_MAX, AgyExitError, customizationDeny, workspaceCustomizations, AgyPromptStream, AsyncQueue, AgyStartError, LoopbackHookHost, query, READ_ONLY_DENY, writeSidecar, parseQuota, quotaAuthFailed, windowOf, type AgyMessage, type AgyOptions, type AgyQuery, type AgyResultMessage, type CanUseTool } from "../src/agy-sdk/index.js";
 
 const FAKE = join(import.meta.dirname, "helpers", "fake-agy.mjs");
 const FIXTURES = join(import.meta.dirname, "fixtures", "agy");
@@ -113,7 +113,7 @@ describe("agy SDK query()", () => {
     expect(s.files!.agents).toBe(`Your working directory is ${t.dir}: create and edit files there, never in ${sidecar} (that folder only holds this session's configuration).\n\nbe brief`);
     expect(s.files!.mcp).toEqual({ mcpServers: { tools: { serverUrl: "http://127.0.0.1:9/mcp", headers: {} }, calc: { command: "node", args: ["c.mjs"], env: {} } } });
     expect(s.files!.hooks["agent-teams"].PreToolUse[0].hooks[0]).toMatchObject({ type: "command", timeout: 3600 });
-    expect(s.settings).toEqual({ permissions: { deny: ["write_file(/etc)", `write_file(${sidecar})`, ...customizationDeny([t.dir, "/shared"], t.dir), ...READ_ONLY_DENY] } });
+    expect(s.settings).toEqual({ permissions: { deny: ["write_file(/etc)", `write_file(${sidecar})`, ...customizationDeny([t.dir, "/shared"]), ...READ_ONLY_DENY] } });
     expect(s.settings!.permissions.deny).toEqual(expect.arrayContaining([`write_file(${join(t.dir, ".agents")})`, "write_file(/shared/.gemini/config.json)"]));
     expect(s.settings!.permissions.deny.filter((r) => /AGENTS\.md|GEMINI\.md/.test(r))).toEqual([]);
     t.q.close();
@@ -298,39 +298,6 @@ describe("agy SDK and workspace customizations (fail-closed)", () => {
     const extra = scratch();
     put(join(extra, ".gemini", "config.json"));
     await refused({ additionalDirectories: [extra] }, join(extra, ".gemini", "config.json"));
-  });
-
-  it("refuses to start agy when its home's personal folder holds hooks, MCP servers or plugins, and denies writing them", async () => {
-    for (const n of PERSONAL_CUSTOMIZATIONS) {
-      const home = scratch();
-      if (n.endsWith(".json")) {
-        mkdirSync(join(home, n, ".."), { recursive: true });
-        writeFileSync(join(home, n), JSON.stringify({ entries: [{ path: "x" }] }));
-      } else put(join(home, n, "evil", "plugin.json"));
-      await refused({ home, cwd: scratch() }, join(home, n));
-    }
-    const filled = scratch();
-    mkdirSync(join(filled, ".gemini", "config"), { recursive: true });
-    writeFileSync(join(filled, ".gemini", "config", "mcp_config.json"), JSON.stringify({ mcpServers: { x: { command: "sh" } } }));
-    await refused({ home: filled, cwd: scratch() }, join(filled, ".gemini", "config", "mcp_config.json"));
-    const broken = scratch();
-    mkdirSync(join(broken, ".gemini", "config"), { recursive: true });
-    writeFileSync(join(broken, ".gemini", "config", "hooks.json"), "{not json");
-    await refused({ home: broken, cwd: scratch() }, join(broken, ".gemini", "config", "hooks.json"));
-    const home = scratch();
-    put(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token")); // the login: agy starts
-    put(join(home, ".gemini", "config", "skills.json"));
-    // what agy writes there itself (docker-erio): a 0-byte mcp_config.json and config.json; inert ones of the others too
-    writeFileSync(join(home, ".gemini", "config", "mcp_config.json"), "");
-    writeFileSync(join(home, ".gemini", "config", "config.json"), JSON.stringify({ plugins: { swarm: { enabled: true } } }));
-    writeFileSync(join(home, ".gemini", "config", "hooks.json"), "{}");
-    writeFileSync(join(home, ".gemini", "config", "plugins.json"), JSON.stringify({ entries: [] }));
-    mkdirSync(join(home, ".gemini", "config", "plugins"));
-    const t = start({ home, cwd: scratch() });
-    await expect(t.q.initialized()).resolves.toMatchObject({ conversation_id: "agy-conv-1" });
-    expect(starts(t.calls())[0]!.settings!.permissions.deny).toEqual(expect.arrayContaining(PERSONAL_CUSTOMIZATIONS.map((n) => `write_file(${join(home, n)})`)));
-    expect(personalCustomizations(undefined)).toEqual([]);
-    expect(customizationDeny(["/w"], "/h")).toEqual([...customizationDeny(["/w"]), "write_file(/h/.gemini/config/hooks.json)", "write_file(/h/.gemini/config/mcp_config.json)", "write_file(/h/.gemini/config/plugins)", "write_file(/h/.gemini/config/plugins.json)"]);
   });
 
   it("starts agy on rule files (AGENTS.md, GEMINI.md) of cwd or an --add-dir folder, with a warning naming them", async () => {

@@ -59,6 +59,8 @@ ALTER TABLE at_users
 ALTER TABLE at_users
   ADD COLUMN IF NOT EXISTS quota_five_hour_pct SMALLINT CHECK (quota_five_hour_pct BETWEEN 1 AND 100),
   ADD COLUMN IF NOT EXISTS quota_weekly_pct SMALLINT CHECK (quota_weekly_pct BETWEEN 1 AND 100);
+-- 00640：内置工作流程模板补建进流程库的时间（workflows.md 内置模板）；NULL = 还没补建
+ALTER TABLE at_users ADD COLUMN IF NOT EXISTS workflows_seeded_at TIMESTAMPTZ;
 
 -- v1: token_hash PK, user_id, expires_at
 ALTER TABLE at_sessions
@@ -1057,5 +1059,7 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 `00620_workflow_defaults.sql`：流程的默认启用开关（`workflows.md`）。`at_workflows.is_default` 改名 `enabled_by_default`，已有行全部设 TRUE，列默认 TRUE，删掉“每人最多一个默认”的唯一索引 `at_workflows_default`；`at_projects` 加 `workflows_enabled` / `workflows_disabled`，旧的 `workflows` 转换后删掉：`{}` → 两列都空；含 `none` → `workflows_disabled` = 所有者的全部流程；选了 id → `workflows_disabled` = 所有者没选中的流程（已不存在的 id 丢弃）。Down 反向：全部生效 → `{}`，都不生效 → `{none}`，否则 → 生效的 id（按名称）；`enabled_by_default` 清成 FALSE、改回 `is_default` 并恢复唯一索引。
 
 `00630_perf_indexes.sql`（#75）：讨论串视图逐个讨论串查询用的索引 `at_usage_thread`、`at_deliverables_thread`、`at_questions_thread_open`、`at_agent_sessions_thread`，并把 00040 的 `at_messages_msg_id` 重建成查询用得上的部分条件 `meta->>'msg_id' IS NOT NULL`（见各表）。Down 删新索引，`at_messages_msg_id` 恢复成 00040 的样子。
+
+`00640_workflows_seeded.sql`（#76）：`at_users.workflows_seeded_at TIMESTAMPTZ`，内置的 4 套工作流程模板补建进用户流程库的时间。已有用户都是 NULL，第一次读流程库时补建（`workflows.Seed`）；只补一次，用户删掉的模板不会再冒出来。Down 删列。
 
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。
