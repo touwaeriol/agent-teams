@@ -24,7 +24,7 @@ import type { ApprovalResolve, ClaudeRuntime, CodexRuntime, CredResponse, FileDo
 import { readClaudeAccount } from "./claude-account.js";
 import { readClaudeUsage, UsageReporter, type UsageSources } from "./usage.js";
 import type { QueryFn } from "./sessions/claude/driver.js";
-import { RuntimeRegistry } from "./sessions/registry.js";
+import { AntigravityAdapter, RuntimeRegistry } from "./sessions/registry.js";
 import { RuntimeMonitor, type RuntimeStatuses } from "./runtime-monitor.js";
 import { CodexHub } from "./sessions/codex/hub.js";
 import { materializeSkills } from "./sessions/skills.js";
@@ -367,7 +367,11 @@ export class Daemon {
     if (Object.keys(prev).length > 0 && auth(prev) !== auth(next)) void this.usage.report();
   }
 
-  /** Where node.usage reads from: the login kinds last detected (RuntimeMonitor), the Claude CLI and the shared codex app-server. */
+  private agy(): AntigravityAdapter {
+    return this.runtimes.get("antigravity") as AntigravityAdapter;
+  }
+
+  /** Where node.usage reads from: the login kinds last detected (RuntimeMonitor), the Claude CLI, the shared codex app-server and agy. */
   private usageSources(): UsageSources {
     return {
       claudeAuth: () => (this.runtimes.get("claude").info() as ClaudeRuntime).auth,
@@ -377,6 +381,8 @@ export class Daemon {
       codexAccount: () => this.hub.request("account/read", { refreshToken: false }),
       codexRateLimits: () => this.hub.request("account/rateLimits/read", { excludeResetCreditDetails: true }),
       lastCodexEvent: () => this.hub.lastRateLimits,
+      antigravityAuth: () => this.agy().info().auth,
+      antigravityQuota: (timeoutMs, signal) => this.agy().quota(timeoutMs, signal),
     };
   }
 

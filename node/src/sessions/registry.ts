@@ -19,7 +19,8 @@ import { CodexDriver } from "./codex/driver.js";
 import { findRollout } from "../move/transcripts.js";
 import type { CodexHub } from "./codex/hub.js";
 import { AntigravityDriver } from "./antigravity/driver.js";
-import { AGY_PASS_ENV, AGY_TOKEN_FILES, agyOutdated, agySettingsDeny, detectInstalled, detectLogin, listModels, probeAntigravity, writeAgySettings } from "./antigravity/detect.js";
+import { AGY_PASS_ENV, AGY_TOKEN_FILES, agyOutdated, agySettingsDeny, detectInstalled, detectLogin, listModels, probeAntigravity, pruneAgyLogs, scratchDir, writeAgySettings } from "./antigravity/detect.js";
+import { readQuota, type AgyQuota } from "../agy-sdk/index.js";
 import { shellQuote } from "../git/platform.js";
 import { CODEX_PASS_ENV } from "./env.js";
 import { agyMcpServers, codexMcpServers, type MaterializedPlugin } from "./plugins.js";
@@ -273,6 +274,17 @@ export class AntigravityAdapter implements RuntimeAdapter {
       pluginServers: agyMcpServers(a.plugins, this.d.log), baseDeny: () => agySettingsDeny(this.home), models: () => this.listModels(ctx.env),
       onStatus: (s) => this.noteStatus(s), ...(this.d.confine ? { confine: this.d.confine } : {}),
     });
+  }
+
+  /** node.usage: agy's quota (`agy -p /usage`) with the node's agy HOME; old cli-*.log files it leaves are pruned. */
+  async quota(timeoutMs: number, signal?: AbortSignal): Promise<AgyQuota> {
+    const command = this.resolveCommand();
+    if (!command) return { status: null, error: "agy not found", groups: [] };
+    try {
+      return await readQuota(command, this.env(), scratchDir(this.home), timeoutMs, signal);
+    } finally {
+      pruneAgyLogs(this.home, this.now());
+    }
   }
 
   /** agy's models, cached for MODELS_TTL_MS (an empty list is asked again next time). */

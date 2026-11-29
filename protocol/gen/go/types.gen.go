@@ -6066,10 +6066,10 @@ func (j *NodeUpgrade) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Subscription quota of the node's runtimes (Claude Code, Codex), unreliable; sent
-// after hello and then periodically. Never carries credentials; the account email
-// (owner-only on the console) is the only identity it carries. The console keeps
-// only the latest report per node and drops unknown fields.
+// Subscription quota of the node's runtimes (Claude Code, Codex, Antigravity),
+// unreliable; sent after hello and then periodically. Never carries credentials;
+// the account email (owner-only on the console) is the only identity it carries.
+// The console keeps only the latest report per node and drops unknown fields.
 type NodeUsage struct {
 	// Runtimes corresponds to the JSON schema field "runtimes".
 	Runtimes NodeUsageRuntimes `json:"runtimes"`
@@ -6084,12 +6084,14 @@ type NodeUsageRefresh struct {
 
 type NodeUsageRefreshRuntimesElem string
 
+const NodeUsageRefreshRuntimesElemAntigravity NodeUsageRefreshRuntimesElem = "antigravity"
 const NodeUsageRefreshRuntimesElemClaude NodeUsageRefreshRuntimesElem = "claude"
 const NodeUsageRefreshRuntimesElemCodex NodeUsageRefreshRuntimesElem = "codex"
 
 var enumValues_NodeUsageRefreshRuntimesElem = []interface{}{
 	"claude",
 	"codex",
+	"antigravity",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -6113,6 +6115,9 @@ func (j *NodeUsageRefreshRuntimesElem) UnmarshalJSON(value []byte) error {
 }
 
 type NodeUsageRuntimes struct {
+	// Antigravity corresponds to the JSON schema field "antigravity".
+	Antigravity *RuntimeUsage `json:"antigravity,omitempty,omitzero"`
+
 	// Claude corresponds to the JSON schema field "claude".
 	Claude *RuntimeUsage `json:"claude,omitempty,omitzero"`
 
@@ -7929,8 +7934,8 @@ func (j *RuntimeStatus) UnmarshalJSON(value []byte) error {
 }
 
 type RuntimeUsage struct {
-	// How the runtime is logged in: subscription (Claude), chatgpt (Codex), api_key,
-	// or none.
+	// How the runtime is logged in: subscription (Claude; Antigravity's Google
+	// account), chatgpt (Codex), api_key, or none.
 	Auth RuntimeUsageAuth `json:"auth"`
 
 	// Email of the logged-in subscription account (Claude: `claude auth status`;
@@ -11923,7 +11928,8 @@ func (j *UploadID) UnmarshalJSON(value []byte) error {
 
 type UsageWindow struct {
 	// five_hour, weekly, weekly_opus, weekly_sonnet, weekly_model (per-model weekly
-	// window, see label) (Claude); primary, secondary (Codex).
+	// window, see label) (Claude); primary, secondary (Codex); five_hour_model,
+	// weekly_model with the model group as label (Antigravity, from agy -p /usage).
 	Key string `json:"key"`
 
 	// Display name given by the provider, e.g. the model of a weekly_model window;

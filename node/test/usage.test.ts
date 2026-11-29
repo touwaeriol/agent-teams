@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GetAccountRateLimitsResponse } from "../src/codex-protocol/v2/GetAccountRateLimitsResponse.js";
 import type { RateLimitSnapshot } from "../src/codex-protocol/v2/RateLimitSnapshot.js";
-import { collectUsage, errorText, readClaudeUsage, UsageReporter, type ClaudeUsage, type UsageSources } from "../src/usage.js";
+import { antigravityWindows, collectUsage, errorText, groupLabel, readClaudeUsage, UsageReporter, type ClaudeUsage, type UsageSources } from "../src/usage.js";
+import type { AgyQuota } from "../src/agy-sdk/index.js";
 import { silentLogger } from "../src/util/log.js";
 import { startHarness, type Harness } from "./helpers/daemon.js";
 
@@ -46,6 +47,47 @@ function sources(over: Partial<UsageSources> = {}): UsageSources & { calls: stri
     ...over,
   };
 }
+
+const agyOk: AgyQuota = {
+  status: "SUCCESS",
+  groups: [
+    { name: "Gemini Models", buckets: [{ window: "five_hour", remaining: 0.4, resetsAt: "2026-11-19T15:00:00.000Z" }, { window: "weekly", remaining: 0.97, resetsAt: null }, { window: "Daily", remaining: 0.5, resetsAt: null }] },
+    { name: "Claude and GPT models", buckets: [{ window: "weekly", remaining: 0, resetsAt: null }] },
+  ],
+};
+
+describe("antigravity usage", () => {
+  it("maps agy's groups to five_hour_model / weekly_model windows labelled by family", () => {
+    expect(antigravityWindows(agyOk)).toEqual([
+      { key: "five_hour_model", label: "Gemini", used_percent: 60, window_minutes: 300, resets_at: "2026-11-19T15:00:00.000Z" },
+      { key: "weekly_model", label: "Gemini", used_percent: 3, window_minutes: 10080, resets_at: null },
+      { key: "weekly_model", label: "Claude/GPT", used_percent: 100, window_minutes: 10080, resets_at: null },
+    ]);
+    expect(groupLabel("Gemini Models")).toBe("Gemini");
+    expect(groupLabel("Claude and GPT models")).toBe("Claude/GPT");
+    expect(groupLabel("Models")).toBe("Models");
+  });
+
+  it("reads only a Google account login, and reports agy's errors", async () => {
+    const calls: string[] = [];
+    const src = (auth: "oauth" | "api_key" | "adc" | "none", q: () => Promise<AgyQuota>) =>
+      sources({ antigravityAuth: () => auth, antigravityQuota: () => (calls.push(auth), q()) });
+    expect((await collectUsage(src("oauth", async () => agyOk), 1000, now, ["antigravity"])).runtimes.antigravity).toMatchObject({ auth: "subscription", status: "ok", fetched_at: NOW.toISOString() });
+    expect((await collectUsage(src("adc", async () => agyOk), 1000, now, ["antigravity"])).runtimes.antigravity).toEqual({ auth: "api_key", status: "unsupported", windows: [], fetched_at: NOW.toISOString() });
+    expect((await collectUsage(src("none", async () => agyOk), 1000, now, ["antigravity"])).runtimes.antigravity).toMatchObject({ auth: "none", status: "unsupported" });
+    expect(calls).toEqual(["oauth"]);
+    const err = await collectUsage(src("oauth", async () => ({ status: "ERROR", error: "UNAVAILABLE: x", groups: [] })), 1000, now, ["antigravity"]);
+    expect(err.runtimes.antigravity).toMatchObject({ status: "error", error: "UNAVAILABLE: x" });
+    const empty = await collectUsage(src("oauth", async () => ({ status: null, groups: [] })), 1000, now, ["antigravity"]);
+    expect(empty.runtimes.antigravity).toMatchObject({ status: "error", error: "no_output" });
+    const slow = await collectUsage(src("oauth", () => new Promise(() => {})), 50, now, ["antigravity"]);
+    expect(slow.runtimes.antigravity).toMatchObject({ status: "error", error: "timeout" });
+  });
+
+  it("leaves Antigravity out when the node has no agy source", async () => {
+    expect(Object.keys((await collectUsage(sources(), 1000, now)).runtimes).sort()).toEqual(["claude", "codex"]);
+  });
+});
 
 describe("collectUsage", () => {
   it("maps Claude /usage windows and Codex rate limits", async () => {

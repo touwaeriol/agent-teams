@@ -82,7 +82,17 @@ describe("antigravity on the node card", () => {
     expect(keys({ claude: { cli: "2.1", auth: "subscription" }, antigravity: { cli: "1.5.14", auth: "oauth" } })).toEqual(["claude", "codex", "antigravity"]);
   });
 
-  it("has no quota to show", () => {
-    expect(usageView("antigravity", { cli: "1.5.14", auth: "subscription" }, undefined, { online: true })).toBeNull();
+  it("shows the model groups' quota of a Google account login", () => {
+    const info = { cli: "1.5.20", auth: "subscription" };
+    const usage = { auth: "subscription", status: "ok", fetched_at: new Date().toISOString(), received_at: new Date().toISOString(), windows: [
+      { key: "five_hour_model", label: "Gemini", used_percent: 60, window_minutes: 300, resets_at: null },
+      { key: "weekly_model", label: "Claude/GPT", used_percent: 97, window_minutes: 10080, resets_at: null },
+    ] } as never;
+    const v = usageView("antigravity", info, usage, { online: true });
+    expect(v?.kind === "windows" && v.rows.map((r) => [r.label, r.pct])).toEqual([["5 小时 Gemini", 60], ["每周 Claude/GPT", 97]]);
+    // An API key / ADC login has no quota; an older daemon that reports only Claude / Codex shows nothing, not "loading".
+    expect(usageView("antigravity", { cli: "1.5.20", auth: "api_key" }, usage, { online: true })).toBeNull();
+    expect(usageView("antigravity", info, undefined, { online: true, usage: { claude: usage } })).toBeNull();
+    expect(usageView("antigravity", info, undefined, { online: true })).toEqual({ kind: "pending" });
   });
 });

@@ -1,6 +1,6 @@
 # 订阅余量的数据来源（node.usage）
 
-节点守护进程会上报本机 Claude Code、Codex 登录的订阅余量（protocol.md §9.1 的 `node.usage`），节点页据此显示每个节点还剩多少额度。本文写清楚每个数字从哪里来、是不是官方接口、可靠程度和版本兼容风险。调研基于 2026-11-19 的锁定版本：`@anthropic-ai/claude-agent-sdk` 0.3.325（自带 Claude Code CLI 2.1.325）和 `@openai/codex` 0.169.0。
+节点守护进程会上报本机 Claude Code、Codex、Antigravity 登录的订阅余量（protocol.md §9.1 的 `node.usage`），节点页据此显示每个节点还剩多少额度。本文写清楚每个数字从哪里来、是不是官方接口、可靠程度和版本兼容风险。调研基于 2026-11-19 的锁定版本：`@anthropic-ai/claude-agent-sdk` 0.3.325（自带 Claude Code CLI 2.1.325）和 `@openai/codex` 0.169.0。
 
 ## 结论
 
@@ -8,6 +8,7 @@
 | --- | --- | --- | --- | --- |
 | Claude Code（订阅登录） | SDK `Query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({skipBehaviors:true})`，也就是 CLI 的 `get_usage` 控制请求，和交互式 `/usage` 用的是同一份数据 | SDK 公开导出，但明确标为**实验性**（名字和返回结构都可能改） | 高：数字和 `/usage` 界面一致；CLI 自己负责凭证和刷新 | **中到高**：升级 SDK 时方法可能改名或删除。降级处理见下文 |
 | Codex（ChatGPT 登录） | `codex app-server` 的 JSON-RPC `account/rateLimits/read`；读失败时退回到最近一次 `account/rateLimits/updated` 推送 | app-server 协议是 Codex 官方给 IDE 插件用的接口，有生成的 TS 类型（`node/src/codex-protocol`），不算公开的 REST API | 高：就是 Codex 自己 `/status` 显示的那份数据 | 低到中：方法在 v2 协议里，有 `gen:codex` 生成类型，升级时能在 typecheck 阶段发现字段变化 |
+| Antigravity（Google 账号登录） | `agy -p /usage --output-format json`，即 agy 交互式 `/usage`（别名 `/quota`）命令的非交互形式（agy ≥ 1.1.11） | agy 官方命令；JSON 结构没有文档承诺 | 高：就是 agy 自己 `/usage` 面板的数据；agy 自己负责凭证和刷新，不调模型、不建对话 | 中：输出结构可能随 agy 版本变，解析同时认 `command.data.groups[].buckets[]` 和 `response` 里的 TSV 行，认不出时报 `no_quota_in_output` |
 | API Key 登录或未登录 | 不请求任何接口 | — | — | — |
 
 ## 1. Claude Code
@@ -109,6 +110,12 @@ ChatGPT 的 token 在 `$CODEX_HOME/auth.json`，由 app-server 自己读取和�
 ### 2.5 版本兼容风险
 
 app-server 协议有版本化的生成类型（`npm run gen:codex` → `node/src/codex-protocol/`），升级 `@openai/codex` 后重新生成，字段变化能在 typecheck 阶段发现。`account/rateLimits/read` 在 v2 协议里，是 Codex IDE 插件显示额度用的接口，比 Claude 那边稳定。
+
+## 2.5 Antigravity
+
+守护进程（`node/src/agy-sdk/usage.ts` 的 `readQuota`，经 `AntigravityAdapter.quota`）用节点级 agy HOME 跑 `agy -p /usage --output-format json`，只在 agy 是 Google 账号登录（hello `auth: oauth`）时跑：没有登录时这条命令会挂 60 秒等 OAuth，API Key / ADC 按量计费没有额度。agy 按模型组给桶（例如 “Gemini Models”、“Claude and GPT models”，各有 5 小时和每周桶），每个桶是剩余比例 `remaining_fraction`（0–1）和重置时间 `reset_time`；没用过的桶重置时间是 1970 年，按“无”处理。一次读取 1.5–5 秒（起一个 agy 进程）。
+
+不采用的做法：直接拿 agy 的 OAuth 令牌调 `cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` / `fetchAvailableModels`，或连 agy 本机 language server 的 `GetUserStatus`。都是逆向出来的非公开接口，而且要守护进程碰令牌（Linux 上 agy 的令牌在 `<agy-home>/.gemini/antigravity-cli/antigravity-oauth-token`），和 Claude 不直接调 `/api/oauth/usage` 的理由一样。
 
 ## 3. 判断订阅还是 API Key
 

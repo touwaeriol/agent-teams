@@ -213,7 +213,7 @@ func (o *Orchestrator) nodeStates(ctx context.Context, tx *core.Tx, cands []stor
 			ru := runtimeUsage(o.gw.Usage(n.ID), runtime)
 			st.online = true
 			// Old daemons (no runtime_status): login from usage, plus the hello's runtimes entry for
-			// runtimes without a usage API (Antigravity).
+			// runtimes whose quota the daemon does not report (Antigravity before node.usage had it).
 			st.usable = loggedIn(ru) && o.gw.RuntimeReady(n.ID, runtime)
 			if o.gw.SupportsRuntimeStatus(n.ID) {
 				// A daemon with runtime_status decides by its report only; until the first one of
@@ -362,11 +362,9 @@ func runtimeUsage(u *platform.NodeUsage, runtime string) *platform.RuntimeUsage 
 
 // usageOf is where node.usage reports each runtime (TestRuntimeOptionsCoverRegistry).
 var usageOf = map[string]func(*platform.NodeUsage) *platform.RuntimeUsage{
-	runtimes.Claude: func(u *platform.NodeUsage) *platform.RuntimeUsage { return u.Claude },
-	runtimes.Codex:  func(u *platform.NodeUsage) *platform.RuntimeUsage { return u.Codex },
-	// Antigravity has no usage API: its quota is unknown (unknownUsage) and its login comes from
-	// node.runtimes (at_node_runtimes), or from hello (Gateway.RuntimeReady) on an old daemon.
-	runtimes.Antigravity: func(*platform.NodeUsage) *platform.RuntimeUsage { return nil },
+	runtimes.Claude:      func(u *platform.NodeUsage) *platform.RuntimeUsage { return u.Claude },
+	runtimes.Codex:       func(u *platform.NodeUsage) *platform.RuntimeUsage { return u.Codex },
+	runtimes.Antigravity: func(u *platform.NodeUsage) *platform.RuntimeUsage { return u.Antigravity },
 }
 
 // loggedIn: a node whose daemon reported the runtime as not logged in cannot run it; without a
@@ -426,15 +424,23 @@ func shortWindow(w platform.UsageWindow) bool {
 // windowApplies: the per-model weekly windows (weekly_opus, weekly_sonnet, weekly_model with the
 // provider's label such as "Fable") count only for a model of that family; the others always.
 func windowApplies(w platform.UsageWindow, model string) bool {
+	if model == "" {
+		return true // the CLI's own default (Antigravity without a model): unknown family, every window counts
+	}
 	model = strings.ToLower(model)
 	switch w.Key {
 	case "weekly_opus":
 		return strings.Contains(model, "opus")
 	case "weekly_sonnet":
 		return strings.Contains(model, "sonnet")
-	case "weekly_model":
-		family := strings.Fields(strings.ToLower(w.Label)) // "Fable" or "Fable 5": the family is the first word
-		return len(family) > 0 && strings.Contains(model, family[0])
+	case "weekly_model", "five_hour_model":
+		// "Fable" or "Fable 5": the family is the first word; Antigravity's groups list several ("Claude/GPT").
+		for _, f := range strings.Split(strings.ToLower(w.Label), "/") {
+			if family := strings.Fields(f); len(family) > 0 && strings.Contains(model, family[0]) {
+				return true
+			}
+		}
+		return false
 	}
 	return true
 }

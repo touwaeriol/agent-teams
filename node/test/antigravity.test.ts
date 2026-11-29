@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -739,6 +739,19 @@ describe("antigravity detector (RuntimeMonitor adapter)", () => {
   const adapter = (home: string, env: Record<string, string>, recheck?: () => void, o: ConstructorParameters<typeof AntigravityAdapter>[1] = {}) =>
     new AntigravityAdapter({ root: home, agyHome: home, agyCommand: AGY, agyEnv: () => ({ PATH: process.env.PATH ?? "", ...env }), log: silentLogger, ...(recheck ? { recheck } : {}) } as unknown as RuntimeDeps, o);
   const prints = (log: string) => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((l) => l.includes('"__print"')).length : 0);
+
+  it("reads agy's quota with its HOME and prunes the day-old cli logs agy leaves", async () => {
+    const home = scratch();
+    const logs = join(home, ".gemini", "antigravity-cli", "log");
+    mkdirSync(logs, { recursive: true });
+    for (const n of ["cli-old.log", "cli-new.log", "other.log"]) writeFileSync(join(logs, n), "x");
+    const day = Date.now() / 1000 - 2 * 86400;
+    for (const n of ["cli-old.log", "other.log"]) utimesSync(join(logs, n), day, day);
+    expect(await adapter(home, {}).quota(5000)).toEqual({ status: "SUCCESS", groups: [{ name: "Gemini Models", buckets: [{ window: "weekly", remaining: 0.97, resetsAt: null }] }] });
+    expect(readdirSync(logs).sort()).toEqual(["cli-new.log", "other.log"]);
+    const failed = await adapter(home, { FAKE_AGY_AUTH: "none" }).quota(5000);
+    expect(failed).toMatchObject({ status: "ERROR", groups: [] });
+  });
 
   it("caps one check at maxProbeMs whatever budget the caller gives", async () => {
     const home = scratch();

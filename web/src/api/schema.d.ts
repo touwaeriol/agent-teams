@@ -4282,6 +4282,7 @@ export interface components {
             updated_at: string;
         };
         NodeUsage: {
+            antigravity?: components["schemas"]["RuntimeUsage"];
             claude?: components["schemas"]["RuntimeUsage"];
             codex?: components["schemas"]["RuntimeUsage"];
         };
@@ -4853,7 +4854,7 @@ export interface components {
              * @description When the daemon fetched the data
              */
             fetched_at: string | null;
-            /** @description Claude: subscription type (pro, max, team, enterprise); Codex: plan type (plus, pro, prolite, promax, ...) */
+            /** @description Claude: subscription type (pro, max, team, enterprise); Codex: plan type (plus, pro, prolite, promax, ...); Antigravity: none */
             plan?: string;
             /** @description Claude: the CLI's plan tier (pro, max_5x, max_20x, max_other, other) */
             plan_tier?: string;

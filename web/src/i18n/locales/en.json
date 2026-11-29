@@ -31,6 +31,7 @@
   "1～100 的百分比{n}。Codex 按一天以内的窗口算。": "Percentage from 1 to 100{n}. Codex counts windows of up to one day.",
   "1～100 的百分比{n}。包括按模型分的周窗口；Codex 按超过一天的窗口算。": "Percentage from 1 to 100{n}. Includes per-model weekly windows; Codex counts windows longer than one day.",
   "5 小时": "5 hours",
+  "5 小时 {label}": "5 hours {label}",
   "5 小时窗口超过多少后不再主动派会话": "Stop assigning new sessions once the 5-hour window exceeds",
   "Antigravity 每次申请权限都先问（组长或你，看项目的审批方式）。": "Antigravity asks before every permission request (you or the lead, depending on the project's approval setting).",
   "Antigravity 的只读靠禁用写类工具和拒绝写权限实现，不是沙箱级保证": "Antigravity's read-only mode disables write tools and denies write permissions; it is not a sandbox-level guarantee",

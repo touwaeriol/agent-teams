@@ -62,7 +62,7 @@ func usageFresh(u *platform.NodeUsage, now time.Time) bool {
 		return false
 	}
 	var newest time.Time
-	for _, r := range []*platform.RuntimeUsage{u.Claude, u.Codex} {
+	for _, r := range []*platform.RuntimeUsage{u.Claude, u.Codex, u.Antigravity} {
 		if r != nil && r.ReceivedAt.After(newest) {
 			newest = r.ReceivedAt
 		}
@@ -148,7 +148,7 @@ func (g *Gateway) Usage(nodeID string) *platform.NodeUsage {
 func sanitizeUsage(b *protocol.NodeUsage, now time.Time) *platform.NodeUsage {
 	now = now.UTC()
 	return &platform.NodeUsage{Claude: sanitizeRuntimeUsage(b.Runtimes.Claude, now),
-		Codex: sanitizeRuntimeUsage(b.Runtimes.Codex, now)}
+		Codex: sanitizeRuntimeUsage(b.Runtimes.Codex, now), Antigravity: sanitizeRuntimeUsage(b.Runtimes.Antigravity, now)}
 }
 
 func sanitizeRuntimeUsage(r *protocol.RuntimeUsage, now time.Time) *platform.RuntimeUsage {

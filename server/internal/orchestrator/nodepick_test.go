@@ -120,6 +120,12 @@ func TestQuotaUsed(t *testing.T) {
 		{Key: "weekly_model", Label: "Fable", UsedPercent: 90, ResetsAt: &later},
 		{Key: "weekly_opus", UsedPercent: 70, ResetsAt: &past},
 	}}
+	fiveHours := 300
+	agy := &platform.RuntimeUsage{Auth: "subscription", Status: "ok", Windows: []platform.UsageWindow{
+		{Key: "five_hour_model", Label: "Gemini", UsedPercent: 40, WindowMinutes: &fiveHours, ResetsAt: &later},
+		{Key: "weekly_model", Label: "Gemini", UsedPercent: 10},
+		{Key: "weekly_model", Label: "Claude/GPT", UsedPercent: 95},
+	}}
 	cases := []struct {
 		name  string
 		ru    *platform.RuntimeUsage
@@ -132,6 +138,9 @@ func TestQuotaUsed(t *testing.T) {
 		{"failed read", &platform.RuntimeUsage{Auth: "subscription", Status: "error"}, "claude-opus-5-5", unknownUsage},
 		{"codex: every window", &platform.RuntimeUsage{Auth: "chatgpt", Status: "ok", Windows: []platform.UsageWindow{
 			{Key: "primary", UsedPercent: 12}, {Key: "secondary", UsedPercent: 64}}}, "", 64},
+		{"antigravity gemini: only the Gemini group", agy, "gemini-4-neon-high", 40},
+		{"antigravity claude: the Claude/GPT group", agy, "claude-opus-5-5-low", 95},
+		{"antigravity default model: every group", agy, "", 95},
 	}
 	for _, c := range cases {
 		if got := quotaUsed(c.ru, c.model, now); got != c.want {

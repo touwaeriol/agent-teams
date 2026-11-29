@@ -5,13 +5,13 @@
 // agy 1.5.19). Without any login that command waits 60 s for an OAuth code, so it only runs when a
 // token file is there.
 import { execFile } from "node:child_process";
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import type { AntigravityRuntime } from "../../protocol.js";
 import type { ModelOption } from "../../protocol.js";
 import type { Logger } from "../../util/log.js";
-import { isAuthError, listModels as agyModels, parseModels as parseAgyModels } from "../../agy-sdk/index.js";
+import { listModels as agyModels, parseModels as parseAgyModels, quotaAuthFailed, readQuota } from "../../agy-sdk/index.js";
 
 export type AgyAuth = NonNullable<AntigravityRuntime["auth"]>;
 
@@ -110,17 +110,10 @@ function nonEmpty(p: string): boolean {
  * API without a model call or a conversation. "none" when agy says the login failed; null when it
  * cannot tell (timeout, no JSON): the token file stands.
  */
-export function probeUsage(command: string[], env: Record<string, string>, cwd: string, timeoutMs = 15_000): Promise<AgyAuth | null> {
-  const [cmd, ...pre] = command;
-  return new Promise((resolve) => {
-    const child = execFile(cmd!, [...pre, "-p", "/usage", "--output-format", "json"], { env, cwd, timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (_err, stdout) => {
-      // Only a login error means logged out; any other failure (network, quota API) leaves the token file's word.
-      const text = String(stdout);
-      const status = /"status"\s*:\s*"(\w+)"/.exec(text)?.[1];
-      resolve(status === "SUCCESS" ? "oauth" : status === "ERROR" && isAuthError(text) ? "none" : null);
-    });
-    child.stdin?.end();
-  });
+export async function probeUsage(command: string[], env: Record<string, string>, cwd: string, timeoutMs = 15_000): Promise<AgyAuth | null> {
+  // Only a login error means logged out; any other failure (network, quota API) leaves the token file's word.
+  const q = await readQuota(command, env, cwd, timeoutMs);
+  return q.status === "SUCCESS" ? "oauth" : quotaAuthFailed(q) ? "none" : null;
 }
 
 /** agy's models (`agy models`) as session.opened options (agy has no separate effort: it is part of the id). */
@@ -165,7 +158,28 @@ export async function probeAntigravity(o: AgyProbeOptions): Promise<AntigravityR
   return { cli, auth: auth ?? "none", installed: true };
 }
 
-function scratchDir(home: string): string {
+/**
+ * Every agy run writes ~/.gemini/antigravity-cli/log/cli-<time>.log; the 5-minute quota read would
+ * pile them up, so cli-*.log files older than a day are removed. Never throws.
+ */
+export function pruneAgyLogs(home: string, now = Date.now(), maxAgeMs = 24 * 60 * 60_000): void {
+  const dir = join(home, ".gemini", "antigravity-cli", "log");
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const n of names) {
+    if (!/^cli-.*\.log$/.test(n)) continue;
+    try {
+      const p = join(dir, n);
+      if (now - statSync(p).mtimeMs > maxAgeMs) unlinkSync(p);
+    } catch { /* gone or not ours */ }
+  }
+}
+
+export function scratchDir(home: string): string {
   const d = join(home, "probe");
   mkdirSync(d, { recursive: true, mode: 0o700 });
   return d;

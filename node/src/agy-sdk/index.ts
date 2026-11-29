@@ -33,4 +33,5 @@ export { AgyPromptStream, AsyncQueue, type AgyUserMessage } from "./stream.js";
 export { agyHookMain, defaultHookCommand, LoopbackHookHost, type AgyHookHandler, type AgyHookHost } from "./hook.js";
 export { AGENTS_MD_MAX, HOOK_TIMEOUT_S, READ_ONLY_DENY, writeSidecar, type AgyMcpServerConfig } from "./sidecar.js";
 export { listModels, parseModels, type AgyModel } from "./models.js";
+export { parseQuota, quotaAuthFailed, readQuota, runUsage, windowOf, type AgyQuota, type AgyQuotaBucket, type AgyQuotaGroup } from "./usage.js";
 export type { AgyLogger, AgySpawn } from "./process.js";
