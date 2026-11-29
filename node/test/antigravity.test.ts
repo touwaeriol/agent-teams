@@ -488,6 +488,43 @@ describe("antigravity driver images", () => {
   });
 });
 
+describe("antigravity driver closed while agy starts", () => {
+  it("stops that agy and removes its sidecar: start() fails, no agy is left behind", async () => {
+    const dir = scratch();
+    const log = join(dir, "log.jsonl");
+    process.env.FAKE_AGY_INIT_MS = "20000";
+    const toolhost = new LoopbackToolHost(silentLogger);
+    await toolhost.start();
+    const ctx = { spec: agyOpen("s_C1"), absCwd: scratch(), env: { ...process.env, FAKE_AGY_LOG: log } as Record<string, string>, policy: policy(), sink: {} as never, log: silentLogger } as unknown as DriverContext;
+    const home = scratch();
+    const d = new AntigravityDriver(ctx, { toolhost, command: () => AGY, home, hookCommand: () => "true" });
+    const started = d.start();
+    started.catch(() => undefined);
+    const startLine = async () => {
+      for (let i = 0; i < 500; i++) {
+        const line = existsSync(log) ? readFileSync(log, "utf8").split("\n").find((l) => l.includes('"__start"')) : undefined;
+        if (line) return JSON.parse(line) as { pid: number; argv: string[] };
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      throw new Error("agy did not start");
+    };
+    const { pid, argv } = await startLine();
+    await d.close();
+    await expect(started).rejects.toThrow();
+    const alive = () => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    for (let i = 0; i < 200 && alive(); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(alive()).toBe(false);
+    expect(existsSync(argv[argv.indexOf("--add-dir") + 1]!)).toBe(false);
+    await toolhost.stop();
+  });
+});
+
 describe("antigravity driver without agy", () => {
   it("fails to start with a clear message when agy is not installed", async () => {
     const ctx = { spec: agyOpen("s_N1"), absCwd: scratch(), env: {}, policy: policy(), sink: {} as never, log: silentLogger } as unknown as DriverContext;

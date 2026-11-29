@@ -24,7 +24,7 @@ function scratch(): string {
   return d;
 }
 
-type Call = { method: string; argv?: string[]; settings?: { permissions: { deny: string[] } }; files?: Record<string, any>; content?: string; answer?: string };
+type Call = { method: string; pid?: number; argv?: string[]; settings?: { permissions: { deny: string[] } }; files?: Record<string, any>; content?: string; answer?: string };
 
 /** A query on fake agy (fakeEnv: its FAKE_AGY_* switches), with its log and the messages it yields. */
 function start(o: Partial<AgyOptions> = {}, fakeEnv: Record<string, string> = {}) {
@@ -61,6 +61,13 @@ function start(o: Partial<AgyOptions> = {}, fakeEnv: Record<string, string> = {}
   return { q, prompt, messages, calls, results, until, turn, failure, dir };
 }
 
+const alive = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
 const starts = (calls: Call[]) => calls.filter((c) => c.method === "__start");
 const flag = (argv: string[] | undefined, name: string) => (argv?.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
 
@@ -234,6 +241,29 @@ describe("agy SDK query()", () => {
     await t.q.initialized();
     child!.kill("SIGKILL");
     expect(await t.failure).toBeInstanceOf(AgyExitError);
+  });
+
+  it("stops agy at once when closed before agy's init: no wait for the init or its timeout", async () => {
+    const t = start({}, { FAKE_AGY_INIT_MS: "20000" });
+    await t.until(() => starts(t.calls()).length === 1);
+    const { pid, argv } = starts(t.calls())[0]!;
+    const t0 = Date.now();
+    t.q.close();
+    await expect(t.q.initialized()).rejects.toMatchObject({ constructor: AgyStartError, message: "agy query closed" });
+    expect(await t.failure).toBeNull();
+    await t.until(() => !alive(pid!), 2000);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(existsSync(flag(argv, "--add-dir")!)).toBe(false);
+  });
+
+  it("closes at once on an AbortController aborted already: agy is never started", async () => {
+    const abortController = new AbortController();
+    abortController.abort();
+    const t = start({ abortController, canUseTool: async () => ({ behavior: "allow" }) });
+    await expect(t.q.initialized()).rejects.toMatchObject({ message: "agy query closed" });
+    expect(await t.failure).toBeNull();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(starts(t.calls())).toEqual([]);
   });
 
   it("closes when its AbortController aborts", async () => {

@@ -100,13 +100,15 @@ export class AntigravityDriver implements Driver {
     }
     const prompt = new AgyPromptStream();
     const q = query({ prompt, options: this.options(command) });
+    [this.q, this.prompt] = [q, prompt]; // before agy's init: a close() meanwhile stops this agy
     try {
       await q.initialized();
     } catch (err) {
       q.close();
+      if (this.q === q) this.q = this.prompt = null;
       throw this.startError(err as Error);
     }
-    [this.q, this.prompt, this.conversationId] = [q, prompt, q.conversationId];
+    this.conversationId = q.conversationId;
     void this.consume(q);
     this.deps.onStatus?.("opened");
     this.models = (await this.deps.models?.().catch(() => [])) ?? [];

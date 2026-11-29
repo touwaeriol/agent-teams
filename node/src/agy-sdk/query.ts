@@ -129,6 +129,8 @@ class Query implements AgyQuery {
   /** The running agy's init. */
   private current: AgyInit | null = null;
   private starting: Promise<AgyInit> | null = null;
+  /** The agy being started (until its init): close() stops it too. */
+  private spawning: NdjsonProcess | null = null;
   private turn: Turn | null = null;
   private conversation: string | null;
   private model: string | undefined;
@@ -147,6 +149,7 @@ class Query implements AgyQuery {
     this.conversation = o.resume ?? null;
     this.model = o.model;
     o.abortController?.signal.addEventListener("abort", () => this.close(), { once: true });
+    if (o.abortController?.signal.aborted) this.close();
     this.init = this.ensureProc();
     this.init.catch((err: unknown) => this.out.end(err));
     void this.pump(typeof prompt === "string" ? [{ type: "user", text: prompt }] : prompt);
@@ -201,8 +204,8 @@ class Query implements AgyQuery {
     if (this.closed) return;
     this.closed = true;
     this.abortHooks("closed");
-    for (const p of [this.proc, ...this.retiring]) p?.stop();
-    this.proc = null;
+    for (const p of [this.proc, this.spawning, ...this.retiring]) p?.stop();
+    this.proc = this.spawning = null;
     this.retiring.clear();
     removeSidecar(this.sidecarDir);
     if (this.hookHost && !this.o.hookHost) void this.hookHost.close?.();
@@ -272,7 +275,17 @@ class Query implements AgyQuery {
 
   /** Starts agy (on the conversation when there is one) and waits for its init. */
   private async spawnAgy(): Promise<AgyInit> {
-    const proc = new NdjsonProcess({ command: this.command, args: await this.args(), env: this.env, ...(this.o.cwd ? { cwd: this.o.cwd } : {}), ...(this.o.spawn ? { spawn: this.o.spawn } : {}), log: this.log, name: "agy" });
+    if (this.closed) throw closedError();
+    const args = await this.args();
+    const proc = (this.spawning = new NdjsonProcess({ command: this.command, args, env: this.env, ...(this.o.cwd ? { cwd: this.o.cwd } : {}), ...(this.o.spawn ? { spawn: this.o.spawn } : {}), log: this.log, name: "agy" }));
+    try {
+      return await this.awaitInit(proc);
+    } finally {
+      if (this.spawning === proc) this.spawning = null;
+    }
+  }
+
+  private async awaitInit(proc: NdjsonProcess): Promise<AgyInit> {
     const setup = this.setup(proc);
     proc.on("message", (m) => this.onMessage(proc, m));
     proc.on("stderr", (line) => this.onStderr(proc, line));
@@ -283,7 +296,7 @@ class Query implements AgyQuery {
       throw new AgyStartError(`cannot start agy: ${(err as Error).message}`, "start");
     }
     const r = await setup;
-    const failure = "failure" in r ? r.failure : this.checkInit(r.init);
+    const failure = this.closed ? closedError() : "failure" in r ? r.failure : this.checkInit(r.init);
     if (failure) {
       proc.stop();
       throw failure instanceof AgyStartError ? failure : new AgyStartError(`agy did not start: ${failure}`.slice(0, 500), isAuthError(failure) ? "auth" : "start");
@@ -298,7 +311,6 @@ class Query implements AgyQuery {
   private checkInit(init: AgyInit): AgyStartError | null {
     if (this.conversation && init.conversation_id !== this.conversation) return new AgyStartError(`agy no longer has conversation ${this.conversation}`, "resume");
     if (!init.conversation_id) return new AgyStartError("agy did not report a conversation id", "start");
-    if (this.closed) return new AgyStartError("agy query closed", "start");
     return null;
   }
 
@@ -306,6 +318,7 @@ class Query implements AgyQuery {
   private async args(): Promise<string[]> {
     const mcpServers = lazy(this.o.mcpServers) ?? {};
     const hookUrl = this.hookHost ? await this.hookHost.url((p, signal) => this.onHook(p, signal)) : null;
+    if (this.closed) throw closedError(); // the sidecar is gone already: do not write it again
     const sidecar = writeSidecar({
       dir: this.sidecarDir, cwd: this.o.cwd ?? process.cwd(), appendSystemPrompt: this.o.appendSystemPrompt ?? "", mcpServers,
       ...(hookUrl ? { hookCommand: (this.o.hookCommand ?? defaultHookCommand)(hookUrl) } : {}),
@@ -485,3 +498,5 @@ function lazy<T>(v: Lazy<T> | undefined): T | undefined {
 function definedEnv(): Record<string, string> {
   return Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
 }
+
+const closedError = (): AgyStartError => new AgyStartError("agy query closed", "start");
