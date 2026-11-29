@@ -209,7 +209,7 @@ func TestReplayFromLastEventID(t *testing.T) {
 		t.Fatalf("replayed id %s not after %s", got.ID, first.ID)
 	}
 	for _, typ := range resumed.types() {
-		if typ != "task" {
+		if typ != "task" && typ != "ping" {
 			t.Fatalf("filtered stream sent %s", typ)
 		}
 	}

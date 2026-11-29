@@ -175,7 +175,8 @@ func (s *Store) ProjectOf(ctx context.Context, userID, id string) (Project, erro
 	return p, mapErr(err)
 }
 
-// CreateProject inserts a project; ErrConflict when the name is taken.
+// CreateProject inserts a project with the servers its role templates tick (ApplyRoleServers);
+// ErrConflict when the name is taken.
 func (s *Store) CreateProject(ctx context.Context, userID string, n NewProject) (Project, error) {
 	delivery := n.Delivery
 	if len(delivery) == 0 {
@@ -194,7 +195,11 @@ func (s *Store) CreateProject(ctx context.Context, userID string, n NewProject) 
 		if err := tx.writeRepos(ctx, id, n.Repos); err != nil {
 			return err
 		}
-		return tx.adoptAttachments(ctx, userID, id, n.Attachments, n.AttachmentTTL)
+		if err := tx.adoptAttachments(ctx, userID, id, n.Attachments, n.AttachmentTTL); err != nil {
+			return err
+		}
+		_, err = tx.ApplyRoleServers(ctx, userID, id)
+		return err
 	})
 	if err != nil {
 		if errors.Is(err, ErrAttachmentExpired) || errors.Is(err, ErrAttachmentUnknown) {
