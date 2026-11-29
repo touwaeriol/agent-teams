@@ -85,13 +85,13 @@ func (a *API) deliverables(ctx context.Context, pid string, f core.DeliverableFi
 	if err != nil {
 		return nil, err
 	}
+	noOf, err := core.ThreadNosOf(ctx, a.e.Core.Pool, ds, func(d core.Deliverable) *string { return d.ThreadID })
+	if err != nil {
+		return nil, err
+	}
 	out := make([]core.DeliverableView, 0, len(ds))
 	for _, d := range ds {
-		v, err := core.DeliverableViewOf(ctx, a.e.Core.Pool, d)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, v)
+		out = append(out, core.DeliverableViewWith(d, noOf(d)))
 	}
 	return out, nil
 }
