@@ -162,13 +162,9 @@ func (s *Server) workflowChanges(ctx context.Context, userID string, b ProjectUp
 	return ch, nil
 }
 
-// workflowChange is one adjustment column: the user's flow ids, duplicates dropped, at most
-// MaxPerUser.
+// workflowChange is one adjustment column: the user's flow ids, duplicates dropped.
 func workflowChange(col string, picks []string, known []workflows.Flow) (store.Change, error) {
 	ids := uniqueStrings(picks)
-	if len(ids) > workflows.MaxPerUser {
-		return store.Change{}, invalidField(col, msg.T("最多 {n} 个流程", "n", workflows.MaxPerUser))
-	}
 	for _, id := range ids {
 		if !slices.ContainsFunc(known, func(w workflows.Flow) bool { return w.ID == id }) {
 			return store.Change{}, invalidField(col, msg.T("没有这个流程：{id}", "id", id))

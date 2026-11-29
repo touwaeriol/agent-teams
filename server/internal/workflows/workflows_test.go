@@ -230,6 +230,18 @@ func TestLibrary(t *testing.T) {
 	if u, err := Update(ctx, pool, "u1", a.ID, renamed); err != nil || u.Name != "开发流程 v2" || !u.EnabledByDefault {
 		t.Fatalf("update %+v %v", u, err)
 	}
+	renamed.EnabledByDefault = new(false)
+	if u, err := Update(ctx, pool, "u1", a.ID, renamed); err != nil || u.EnabledByDefault {
+		t.Fatalf("turn off %+v %v", u, err)
+	}
+	renamed.EnabledByDefault = nil
+	if u, err := Update(ctx, pool, "u1", a.ID, renamed); err != nil || u.EnabledByDefault {
+		t.Fatalf("an update without enabled_by_default must keep it off %+v %v", u, err)
+	}
+	renamed.EnabledByDefault = new(true)
+	if u, err := Update(ctx, pool, "u1", a.ID, renamed); err != nil || !u.EnabledByDefault {
+		t.Fatalf("turn on %+v %v", u, err)
+	}
 	if _, err := Update(ctx, pool, "u2", a.ID, renamed); err != ErrNotFound {
 		t.Fatalf("u2 update: %v", err)
 	}
