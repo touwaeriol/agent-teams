@@ -138,6 +138,7 @@ Windows 安装包是 NSIS 向导式（中文界面）：安装时可以改安装
 
 - 改了 desktop/ 的每次 push：Linux 上跑 typecheck 和测试，再在 `macos-latest` 和 `windows-latest`（GitHub 自带的 runner）上打包，产物作为 workflow artifacts 上传（Actions → 那次运行 → Artifacts）。
 - 推送 `desktop-v<版本号>` 的 tag：同样打包，然后建 GitHub Release，上传 dmg、zip、exe、blockmap 和 `latest.yml` / `latest-mac.yml`。
+- 推到 develop 时，如果 `desktop/package.json` 的版本还没有发布过：同样建 Release（tag `desktop-v<版本号>` 打在那个提交上）。所以 PR 里改了版本号，合并就会发布。
 
 发一个新版本：
 
