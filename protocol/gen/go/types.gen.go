@@ -8408,29 +8408,32 @@ func (j *SendMessageInput) UnmarshalJSON(value []byte) error {
 }
 
 // Give git on one of your remote servers (a Host in your ssh config) access to a
-// GitHub repository of this project for a while, so `git clone/fetch/pull
-// https://github.com/<owner>/<name>.git` (and, with write, `git push`) works there
-// without any credential. The platform writes a short-lived GitHub App token to
-// the server through its own login and configures a git credential helper for that
-// repository only; you never see the token. It expires after `minutes` (at most
-// 60) or when your session ends, whichever comes first, and is then revoked. Use
-// the HTTPS URL on the server (not git@github.com). Only repositories connected
-// through the GitHub App can be used; for others, and for jobs that must outlive
-// your session, the server needs its own deploy key. Call it again to extend
-// access.
+// repository of this project for a while, so `git clone/fetch/pull <clone_url>`
+// (and, for GitHub with write, `git push`) works there without any credential. The
+// platform writes the credential to the server through its own login and
+// configures git for that repository only; you never see it. A GitHub App
+// repository gets a fresh short-lived token (read-only unless write). A standalone
+// (non-GitHub) private repository gets its own long-lived credential
+// (token/password, or SSH key), so the user is asked first and the call waits for
+// their answer; if they refuse, nothing is installed. Access ends after `minutes`
+// (at most 60) or when your session ends, whichever comes first: the file is
+// deleted and a GitHub token revoked. Use the returned clone_url on the server.
+// For jobs that must outlive your session, the server needs its own deploy key.
+// Call it again to extend access.
 type ServerGitAccessInput struct {
 	// How long access lasts, 5 to 60 minutes (default 60).
 	Minutes *int `json:"minutes,omitempty,omitzero"`
 
-	// owner/name of a project repository; may be left out when the project has only
-	// one.
+	// owner/name of a GitHub repository, or host/path of a standalone repository of
+	// this project; may be left out when the project has only one.
 	Repo *string `json:"repo,omitempty,omitzero"`
 
 	// The server's name, as in `ssh <name>`.
 	Server string `json:"server"`
 
-	// true also allows pushing (contents write); default read-only. Push only to
-	// branches you are meant to push to.
+	// GitHub only: true also allows pushing (contents write); default read-only. A
+	// standalone repository's credential has whatever rights the user gave it. Push
+	// only to branches you are meant to push to.
 	Write *bool `json:"write,omitempty,omitzero"`
 }
 

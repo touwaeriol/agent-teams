@@ -640,7 +640,8 @@ sequenceDiagram
 
 成员在服务器上要拉（或推）项目仓库时调平台工具 `server_git_access(server, repo?, write?, minutes?)`。不做 agent 转发（§5.2），也不把凭证转发进 SSH 连接，而是由控制台**用网关自己的登录**往服务器装一个临时令牌：
 
-- 只给 **GitHub App** 连接的仓库：`ghops.FreshToken` 现铸一个不进缓存的安装令牌（读：contents/pull_requests/metadata 只读；写：contents write，项目允许改工作流时加 workflows），所以撤销它不会影响节点正在用的缓存令牌。个人令牌和独立仓库的凭据长期有效，拒绝（`ghops.ErrNotApp`）。
+- **GitHub App** 连接的仓库：`ghops.FreshToken` 现铸一个不进缓存的安装令牌（读：contents/pull_requests/metadata 只读；写：contents write，项目允许改工作流时加 workflows），所以撤销它不会影响节点正在用的缓存令牌。个人令牌长期有效，拒绝（`ghops.ErrNotApp`）。公开仓库不需要凭据，直接拒绝。
+- **独立仓库**（非 GitHub）：把仓库自己的凭据（HTTPS 用户名+密码/令牌，或 SSH 私钥+主机公钥）原样装过去，权限就是用户给这份凭据的权限，`write` 不起作用。这份凭据长期有效、平台撤销不了，所以**每次都要用户确认**：工具调用挂起（`Result{Wait:true}`），在讨论串输入框上方弹出确认（`at_questions` 卡片，`detail.server_git`），用户点“允许”才安装、点“拒绝”工具调用直接失败；没有开关。只有用户本人的回答算数（`close_question` 关不掉这类卡片），安装前再核对调用仍在等待。SSH 仓库写 `~/.agent-teams/git-ssh` 包装脚本和 known_hosts，经 `includeIf "hasconfig:remote.*.url:<地址>"` 只对该仓库设 `core.sshCommand`。到期后照样删文件（无可撤销的令牌）。
 - 授权和员工自己 `ssh` 一样：`SessionServerGrant`（成员、非只读、项目把服务器授权给了岗位）。
 - 网关（`sshgw.RunForSession`）登录服务器，开一个 exec 通道跑 `servergit/install.sh`，令牌只走 stdin：写到 `/dev/shm/agent-teams-git-<uid>/<owner>__<name>/<到期unix>-<id>`（`/dev/shm` 不可写时 `~/.agent-teams/git-tokens/`，目录 0700 且必须属于本用户），装一个不含秘密的凭据助手 `~/.agent-teams/git-credential`，在 `~/.agent-teams/gitconfig` 里只对 `https://github.com/<owner>/<name>(.git)` 配置它（先清空该地址的其他助手），`~/.gitconfig` 加一行 `include.path`。审计照常写 `at_ssh_audit`（`kind=exec`，`detail.by=platform`），命令行里没有令牌。
 - 有效期 5–60 分钟（默认 60），记在 `at_server_git_tokens`（令牌用 SecretBox 密封，迁移 00600）。后台任务 `server-git-tokens`（每分钟）在到期或会话结束（closed/crashed）后撤销令牌（`DELETE /installation/token`）并 `rm` 文件；凭据助手自己也会跳过并删除过期文件，所以服务器连不上时最多留一个已撤销或已过期的令牌文件。

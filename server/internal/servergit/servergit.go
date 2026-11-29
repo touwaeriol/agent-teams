@@ -1,8 +1,10 @@
-// Package servergit installs short-lived GitHub App tokens on remote servers for member sessions
+// Package servergit installs repository credentials on remote servers for member sessions
 // (server_git_access), so git on a server the member reaches through the SSH gateway can fetch
-// (and, when asked, push to) the project's repositories. The gateway writes the token with its own
-// login; the member never sees it. A token lives at most an hour: the cleanup job revokes it on
-// GitHub and deletes its file when it expires or the session ends.
+// (and, when asked, push to) the project's repositories. The gateway writes the credential with its
+// own login; the member never sees it. A GitHub App repository gets a fresh token; a standalone
+// repository its own long-lived credential, only after the user confirmed it. Either lives at most
+// an hour on the server: the cleanup job deletes the file (and revokes a GitHub token) when it
+// expires or the session ends.
 package servergit
 
 import (
@@ -18,6 +20,7 @@ import (
 
 	"github.com/touwaeriol/agent-teams/server/internal/auth"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/delivery"
 	"github.com/touwaeriol/agent-teams/server/internal/github"
 	"github.com/touwaeriol/agent-teams/server/internal/sshgw"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -44,8 +47,11 @@ var (
 	ErrServerNotGranted = errors.New("you may not use this server (it is not in the project, or not granted to your role)")
 	// ErrRepoRequired: the project has several repositories and none was named.
 	ErrRepoRequired = errors.New("the project has several repositories; name one with repo (owner/name)")
-	slugRE          = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
+	// ErrNeedsConfirm: a standalone repository's own credential needs the user's yes first.
+	ErrNeedsConfirm = errors.New("installing a standalone repository's credential needs the user's confirmation")
 	pathRE          = regexp.MustCompile(`^/[A-Za-z0-9/._-]+$`)
+	unsafeRE        = regexp.MustCompile(`[^A-Za-z0-9._-]`)
+	safeArgRE       = regexp.MustCompile(`^[A-Za-z0-9._/:@=-]+$`)
 )
 
 // Runner runs the platform's own commands on servers (sshgw.Gateway).
@@ -54,14 +60,16 @@ type Runner interface {
 	RunOnServer(ctx context.Context, userID, serverID string, cmd sshgw.Command) (string, error)
 }
 
-// Tokens mints and revokes the tokens (delivery.Engine).
+// Tokens resolves repositories and hands out their credentials (delivery.Engine).
 type Tokens interface {
+	ServerRepo(ctx context.Context, projectID, slug string) (delivery.ServerRepo, error)
 	ServerToken(ctx context.Context, projectID, slug string, write bool) (string, github.Token, error)
+	StandaloneSecret(ctx context.Context, projectID, slug string) (delivery.ServerSecret, error)
 	ProjectRepos(ctx context.Context, projectID string) ([]string, error)
 	RevokeServerToken(ctx context.Context, token string) error
 }
 
-// Service installs and cleans up server tokens.
+// Service installs and cleans up server credentials.
 type Service struct {
 	Store  *store.Store
 	Run    Runner
@@ -71,18 +79,30 @@ type Service struct {
 	Now    func() time.Time
 }
 
-// Request is one server_git_access call.
+// Request is one server_git_access call. Confirmed: the user said yes to installing a
+// standalone repository's own (long-lived) credential.
 type Request struct {
 	SessionID    string
 	Server, Repo string // Repo "" = the project's only repository
 	Write        bool
 	TTL          time.Duration
+	Confirmed    bool
+}
+
+// Plan is what a request would install: the server, the repository, and whether the user must
+// confirm first (a standalone repository's own credential).
+type Plan struct {
+	Server  string
+	Repo    delivery.ServerRepo
+	Confirm bool
+	session store.SSHSession
+	server  store.RemoteServer
 }
 
 // Grant is what was installed.
 type Grant struct {
 	Server, Repo, CloneURL string
-	Write                  bool
+	Write, Standalone      bool
 	ExpiresAt              time.Time
 }
 
@@ -93,43 +113,60 @@ func (s *Service) now() time.Time {
 	return time.Now()
 }
 
-// Grant mints a token for the repository and writes it to the server for git.
+// Plan checks the session may use the server and resolves the repository.
+func (s *Service) Plan(ctx context.Context, r Request) (Plan, error) {
+	x, srv, err := s.Store.SessionServerGrant(ctx, r.SessionID, r.Server)
+	if err != nil {
+		return Plan{}, ErrServerNotGranted
+	}
+	slug, err := s.repo(ctx, x.ProjectID, r.Repo)
+	if err != nil {
+		return Plan{}, err
+	}
+	repo, err := s.Tokens.ServerRepo(ctx, x.ProjectID, slug)
+	if err != nil {
+		return Plan{}, err
+	}
+	if repo.Public {
+		return Plan{}, fmt.Errorf("%s is public: clone %s on the server without any credential", repo.Slug, repo.CloneURL)
+	}
+	return Plan{Server: srv.Name, Repo: repo, Confirm: repo.Standalone, session: x, server: srv.RemoteServer}, nil
+}
+
+// Grant installs the repository's credential on the server for git: a fresh GitHub App token, or
+// (only with Confirmed) a standalone repository's own credential.
 func (s *Service) Grant(ctx context.Context, r Request) (Grant, error) {
 	if s.Box == nil || !s.Box.Ready() || s.Run == nil {
 		return Grant{}, ErrUnavailable
 	}
-	x, srv, err := s.Store.SessionServerGrant(ctx, r.SessionID, r.Server)
-	if err != nil {
-		return Grant{}, ErrServerNotGranted
-	}
-	slug, err := s.repo(ctx, x.ProjectID, r.Repo)
+	plan, err := s.Plan(ctx, r)
 	if err != nil {
 		return Grant{}, err
 	}
-	slug, tok, err := s.Tokens.ServerToken(ctx, x.ProjectID, slug, r.Write)
+	if plan.Confirm && !r.Confirmed {
+		return Grant{}, ErrNeedsConfirm
+	}
+	x, srv := plan.session, plan.server
+	sec, err := s.secret(ctx, x.ProjectID, plan.Repo, r.Write)
 	if err != nil {
 		return Grant{}, err
-	}
-	if !slugRE.MatchString(slug) {
-		s.revoke(ctx, tok.Value)
-		return Grant{}, fmt.Errorf("repository name %q cannot be used for git on a server", slug)
 	}
 	exp := s.now().Add(clampTTL(r.TTL))
-	if !tok.ExpiresAt.IsZero() && tok.ExpiresAt.Before(exp) {
-		exp = tok.ExpiresAt
+	if !sec.expires.IsZero() && sec.expires.Before(exp) {
+		exp = sec.expires
 	}
-	row, err := s.record(ctx, x, srv.RemoteServer, r.Write, slug, tok.Value, exp)
+	row, err := s.record(ctx, x, srv, r.Write && sec.revocable != "", plan.Repo.Slug, sec.revocable, exp)
 	if err != nil {
-		s.revoke(ctx, tok.Value)
+		s.revoke(ctx, sec.revocable)
 		return Grant{}, err
 	}
-	cmd := sshgw.Command{Line: installLine(row.ID, exp, slug), Stdin: []byte(tok.Value), Tool: tool}
+	cmd := sshgw.Command{Line: installLine(sec.mode, row.ID, exp, plan.Repo.Slug, sec.knownHost, sec.urls), Stdin: []byte(sec.content), Tool: tool}
 	out, err := s.Run.RunForSession(ctx, r.SessionID, r.Server, cmd)
 	if err == nil && !pathRE.MatchString(out) {
 		err = fmt.Errorf("server %s answered with an unexpected path", r.Server)
 	}
 	if err != nil {
-		s.revoke(ctx, tok.Value)
+		s.revoke(ctx, sec.revocable)
 		s.finish(ctx, row.ID, "")
 		if errors.Is(err, sshgw.ErrNotGranted) {
 			return Grant{}, ErrServerNotGranted
@@ -139,7 +176,44 @@ func (s *Service) Grant(ctx context.Context, r Request) (Grant, error) {
 	if err := s.Store.SetServerGitTokenPath(ctx, row.ID, out); err != nil {
 		s.Log.Warn("server git token: record path", "id", row.ID, "err", err)
 	}
-	return Grant{Server: srv.Name, Repo: slug, Write: r.Write, ExpiresAt: exp.UTC(), CloneURL: "https://github.com/" + slug + ".git"}, nil
+	return Grant{Server: srv.Name, Repo: plan.Repo.Slug, CloneURL: plan.Repo.CloneURL, Write: row.Write, Standalone: plan.Repo.Standalone,
+		ExpiresAt: exp.UTC()}, nil
+}
+
+// secret is what goes to the server: the stdin content, the install mode, the URLs git uses, and
+// for a GitHub token its expiry and value to revoke.
+type secret struct {
+	mode, content, knownHost string
+	urls                     []string
+	revocable                string
+	expires                  time.Time
+}
+
+func (s *Service) secret(ctx context.Context, projectID string, repo delivery.ServerRepo, write bool) (secret, error) {
+	urls := urlVariants(repo.CloneURL)
+	if !repo.Standalone {
+		_, tok, err := s.Tokens.ServerToken(ctx, projectID, repo.Slug, write)
+		if err != nil {
+			return secret{}, err
+		}
+		return secret{mode: "https", content: "x-access-token\n" + tok.Value, urls: urls, revocable: tok.Value, expires: tok.ExpiresAt}, nil
+	}
+	sec, err := s.Tokens.StandaloneSecret(ctx, projectID, repo.Slug)
+	if err != nil {
+		return secret{}, err
+	}
+	if repo.Transport == "ssh" {
+		return secret{mode: "ssh", content: sec.PrivateKey, knownHost: sec.KnownHost, urls: urls}, nil
+	}
+	return secret{mode: "https", content: sec.Username + "\n" + sec.Password, urls: urls}, nil
+}
+
+// urlVariants is the URL with and without ".git" (git matches credential and includeIf URLs exactly).
+func urlVariants(u string) []string {
+	if strings.HasSuffix(u, ".git") {
+		return []string{u, strings.TrimSuffix(u, ".git")}
+	}
+	return []string{u, u + ".git"}
 }
 
 // repo is the repository asked for, or the project's only one.
@@ -164,10 +238,14 @@ func clampTTL(d time.Duration) time.Duration {
 	return min(max(d, MinTTL), MaxTTL)
 }
 
-func (s *Service) record(ctx context.Context, x store.SSHSession, srv store.RemoteServer, write bool, slug, token string, exp time.Time) (store.ServerGitToken, error) {
-	sealed, err := s.Box.Seal(token)
-	if err != nil {
-		return store.ServerGitToken{}, err
+// record writes the row before anything reaches the server; a GitHub token is kept sealed to revoke it.
+func (s *Service) record(ctx context.Context, x store.SSHSession, srv store.RemoteServer, write bool, slug, revocable string, exp time.Time) (store.ServerGitToken, error) {
+	sealed := ""
+	if revocable != "" {
+		var err error
+		if sealed, err = s.Box.Seal(revocable); err != nil {
+			return store.ServerGitToken{}, err
+		}
 	}
 	row := store.ServerGitToken{ID: core.NewID("sgt"), UserID: srv.UserID, ProjectID: x.ProjectID, SessionID: x.SessionID,
 		Employee: x.Employee, ServerID: srv.ID, ServerName: srv.Name, Repo: slug, Write: write, TokenSealed: sealed, ExpiresAt: exp}
@@ -175,8 +253,26 @@ func (s *Service) record(ctx context.Context, x store.SSHSession, srv store.Remo
 }
 
 // installLine is the audited command: the install script with its arguments (no secret).
-func installLine(id string, exp time.Time, slug string) string {
-	return "sh -c '" + installScript + "' agent-teams-git " + id + " " + strconv.FormatInt(exp.Unix(), 10) + " " + slug
+func installLine(mode, id string, exp time.Time, slug, knownHost string, urls []string) string {
+	args := []string{"sh", "-c", installScript, "agent-teams-git", mode, id, strconv.FormatInt(exp.Unix(), 10), dirName(slug), knownHost}
+	quoted := make([]string, 0, len(args)+len(urls))
+	for _, a := range append(args, urls...) {
+		quoted = append(quoted, shellQuote(a))
+	}
+	return strings.Join(quoted, " ")
+}
+
+// dirName is the repository's directory on the server: its slug with "/" as "__" and anything
+// else outside [A-Za-z0-9._-] as "_".
+func dirName(slug string) string {
+	return unsafeRE.ReplaceAllString(strings.ReplaceAll(slug, "/", "__"), "_")
+}
+
+func shellQuote(s string) string {
+	if s != "" && safeArgRE.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // Sweep cleans up due tokens: revoke on GitHub, delete the file on the server. A revocation that

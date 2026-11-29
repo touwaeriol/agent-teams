@@ -64,6 +64,7 @@ function stubApi(server: MessageView[] = []) {
       gets++;
       return json({ items: server, next_cursor: null });
     }
+    if (path.endsWith("/questions")) return json([]);
     return json({});
   });
   return { posts, gets: () => gets };
