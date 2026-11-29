@@ -207,15 +207,14 @@ describe("daemon integration", () => {
     expect(readFileSync(env.AT_SSH_CONFIG, "utf8")).toContain("Host prod\n");
     for (const name of ["ssh", "scp", "sftp"]) expect(readFileSync(join(h.dir, "platform", "bin", name), "utf8")).toContain('-F "$AT_SSH_CONFIG"');
 
-    // ssh.servers_update: rewritten atomically, older versions ignored, empty list removes ssh_config.
-    h.console.command("ssh.servers_update", { session_id: "s_ssh1", open_gen: 1, version: 5, servers: [{ name: "db" }] });
-    await waitUntil(() => readFileSync(env.AT_SSH_CONFIG, "utf8").includes("Host db\n"));
+    // ssh.servers_update without new names: rewritten in place, older versions ignored, empty list removes ssh_config.
+    h.console.command("ssh.servers_update", { session_id: "s_ssh1", open_gen: 1, version: 5, servers: [{ name: "prod" }] });
+    await waitUntil(() => !readFileSync(env.AT_SSH_CONFIG, "utf8").includes("Host staging"));
     h.console.command("ssh.servers_update", { session_id: "s_ssh1", open_gen: 1, version: 4, servers: [{ name: "old" }] });
     h.console.command("ssh.servers_update", { session_id: "s_ssh1", open_gen: 1, version: 6, servers: [] });
     await waitUntil(() => !existsSync(env.AT_SSH_CONFIG));
-    h.console.command("ssh.servers_update", { session_id: "s_ssh1", open_gen: 1, version: 7, servers: [{ name: "prod" }] });
-    await waitUntil(() => existsSync(env.AT_SSH_CONFIG));
-    expect(readFileSync(env.AT_SSH_CONFIG, "utf8")).not.toContain("Host old");
+    expect(existsSync(sdir)).toBe(true);
+    expect(h.console.ofType("session.state").some((f) => f.body.state === "parked")).toBe(false);
 
     h.console.command("session.close", { session_id: "s_ssh1", open_gen: 1 });
     await h.console.waitType("session.closed");
@@ -262,6 +261,32 @@ describe("daemon integration", () => {
     await h.restart();
     expect(existsSync(join(h.dir, "ssh", "s_stale"))).toBe(false);
     expect(existsSync(join(h.dir, "tmp", `${shortBasePrefix()}abc`))).toBe(false);
+  });
+
+  it.skipIf(!hasSsh)("restarts a live session at its next idle moment when servers are added, not when they are removed", async () => {
+    h = await startHarness();
+    h.console.command("session.open", claudeOpen("s_late", 1, { git_credentials: true }));
+    await h.console.waitType("session.opened");
+    h.console.command("session.release", { session_id: "s_late", open_gen: 1 });
+    h.console.command("session.send", { session_id: "s_late", msg_id: "m_l0", text: "one" });
+    await h.console.waitType("session.event", (b) => b.kind === "turn_ended");
+    expect((h.log.options[0]! as { env: Record<string, string> }).env.AT_SSH_CONFIG).toBeUndefined();
+
+    // Granted while the process runs: its env and prompt cannot change, so it is parked and resumed with the list.
+    h.console.command("ssh.servers_update", { session_id: "s_late", open_gen: 1, version: 2, servers: [{ name: "do" }] });
+    await h.console.waitType("session.state", (b) => b.session_id === "s_late" && b.state === "parked");
+    h.console.command("session.send", { session_id: "s_late", msg_id: "m_l1", text: "hi" });
+    await h.console.waitType("session.delivered", (b) => b.msg_id === "m_l1");
+    const again = h.log.options.at(-1)! as { env: Record<string, string>; systemPrompt: { append: string } };
+    expect(readFileSync(again.env.AT_SSH_CONFIG, "utf8")).toContain("Host do\n");
+    expect(again.systemPrompt.append).toContain(": do.");
+    await h.console.waitType("session.event", (b) => b.kind === "turn_ended" && h.log.options.length === 2);
+
+    // Removing a server only rewrites ssh_config: no restart.
+    const parked = h.console.ofType("session.state").filter((f) => f.body.state === "parked").length;
+    h.console.command("ssh.servers_update", { session_id: "s_late", open_gen: 1, version: 3, servers: [] });
+    await waitUntil(() => !existsSync(again.env.AT_SSH_CONFIG));
+    expect(h.console.ofType("session.state").filter((f) => f.body.state === "parked").length).toBe(parked);
   });
 
   it.skipIf(!hasSsh)("ssh-proxy: wrong secret and ungranted server are refused; a good request is piped to /nodes/ssh", async () => {

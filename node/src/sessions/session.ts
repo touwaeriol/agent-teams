@@ -46,6 +46,8 @@ export class Session implements SessionSink {
   slot = false;
   lastActivity = Date.now();
   crashes = 0;
+  /** Its process was started with an older ssh_servers list: park it at the next idle moment (manager.setSshServers). */
+  restartWhenIdle = false;
   init: SessionInit | null = null;
   driver: Driver | null = null;
   absCwd = "";

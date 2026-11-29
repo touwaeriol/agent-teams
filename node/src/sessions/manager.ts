@@ -547,8 +547,14 @@ export class SessionManager implements SessionHost {
   setSshServers(sessionId: string, openGen: number, servers: SessionOpen["ssh_servers"]): boolean {
     const s = this.sessions.get(sessionId);
     if (!s || s.gen !== openGen || s.state === "closed") return false;
+    const before = new Set((s.spec.ssh_servers ?? []).map((x) => x.name));
     s.spec.ssh_servers = servers;
     this.persist(s);
+    // A live process keeps the env and system prompt it started with: added servers need a fresh one.
+    if (s.driver && (servers ?? []).some((x) => !before.has(x.name))) {
+      s.restartWhenIdle = true;
+      void this.parkIfStale(s);
+    }
     return true;
   }
 
@@ -677,7 +683,13 @@ export class SessionManager implements SessionHost {
     }
   }
 
+  /** Parks a session marked restartWhenIdle once it is between turns; the next message resumes it with the current spec. */
+  private async parkIfStale(s: Session): Promise<void> {
+    if (s.restartWhenIdle && s.driver && s.idle) await this.park(s);
+  }
+
   private async park(s: Session): Promise<void> {
+    s.restartWhenIdle = false;
     await this.stop(s, "process_restarted");
     s.setState("parked");
     this.persist(s);
@@ -697,6 +709,7 @@ export class SessionManager implements SessionHost {
     if (!running) s.crashes = 0;
     s.setState(running ? "turn_running" : "active");
     if (!running) this.d.onTurnEnd?.(s);
+    if (!running) void this.parkIfStale(s);
   }
 
   onExit(s: Session, err: Error): void {
