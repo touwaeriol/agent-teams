@@ -4,8 +4,7 @@ import { Square } from "lucide-vue-next";
 import { computed } from "vue";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { useRoles } from "@/api/queries";
-import { agentWhere } from "@/lib/agents";
+import { withModel } from "@/lib/agents";
 import type { EmployeeBrief, ThreadView } from "@/api/views";
 import { askingLabel, elapsed, queueReason, workingHere } from "@/lib/live";
 import { busyElsewhereText, memberTone, RUNTIME_LABEL, TIER_LABEL } from "@/lib/present";
@@ -16,12 +15,11 @@ const props = defineProps<{ thread: ThreadView; member: EmployeeBrief; asking: b
 const stop = useAction(() => threadActions.interruptMember(props.thread.id, props.member.name), { success: $t("已让 {name} 停下", { name: props.member.name }) });
 const working = computed(() => workingHere(props.member));
 const elsewhere = computed(() => busyElsewhereText(props.member));
-const roles = useRoles();
-// The agent configuration the member actually runs: runtime · node · its model (when the agent names one).
+// What the member actually runs: runtime · node · model (the server resolves it; '' = the CLI picks).
 const where = computed(() => {
   const n = props.member.node;
   const base = $t("{n} · {n2}", { n: RUNTIME_LABEL[props.member.runtime] ?? props.member.runtime, n2: n ? $t("{name}{n}", { name: n.name, n: n.online ? "" : $t("（离线）") }) : $t("未分配节点") });
-  return agentWhere(base, roles.data.value?.roles ?? [], props.member);
+  return withModel(base, props.member.model);
 });
 // Queued for want of a node with its CLI logged in (no_runtime): say why, e.g. 没有已登录 Antigravity 的在线节点.
 const reason = computed(() => (elsewhere.value ? "" : queueReason(props.member)));

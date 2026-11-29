@@ -156,7 +156,7 @@ func (o *Orchestrator) syncRoleModels(ctx context.Context, userID string) error 
 	}
 	return o.core.InTx(ctx, func(tx *core.Tx) error {
 		for _, r := range list {
-			if !fixedModel(r.Tier) {
+			if !core.FixedModel(r.Tier) {
 				continue
 			}
 			stale, err := core.StaleRoleModels(ctx, tx, userID, r)

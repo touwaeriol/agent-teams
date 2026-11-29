@@ -451,6 +451,27 @@ describe("Team · role model field", () => {
     ]);
   }, 15000);
 
+  it("shows the server's problem on its agent row until the draft changes", async () => {
+    const problem = { title: "Unprocessable Entity", status: 422, detail: "岗位设置有误", fields: [{ path: "roles[2].agents[0].model", message: "模型格式不对" }] };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      const path = new URL(req.url).pathname;
+      if (req.method === "PUT") return new Response(JSON.stringify(problem), { status: 422, headers: { "Content-Type": "application/json" } });
+      const body = path === "/api/roles" ? { roles: roles(), warnings: [] } : ["/api/servers", "/api/nodes"].includes(path) ? [] : {};
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const w = mountWith(Team);
+    await flushPromises();
+    await type(cards(w)[2]!, "claude-x");
+    await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
+    await flushPromises();
+    expect(cards(w)[2]!.find("[data-agent-error]").text()).toBe("模型格式不对");
+    // A new row (or a moved / removed one) would put the index on another row: the problem goes.
+    await cards(w)[2]!.findAll("button").find((b) => b.text().includes("添加方案"))!.trigger("click");
+    await flushPromises();
+    expect(w.find("[data-agent-error]").exists()).toBe(false);
+  }, 15000);
+
   it("starts the draft again from the PUT's answer, so a second save keeps the first one's agents", async () => {
     // The server derives runtime/runtimes/model from the agents: the answer carries both.
     type Agent = { id: string; runtime: "claude" | "codex"; model: string; enabled: boolean; node_ids: string[] };
