@@ -30,9 +30,10 @@ const mountWith = (c: Component, props: Record<string, unknown> = {}) => {
 const ok = (body: unknown = {}) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 const menuText = () => [...document.body.querySelectorAll(".el-dropdown-menu__item")].map((e) => e.textContent?.replace(/\s+/g, " ").trim() ?? "");
 
+/** Opens the ⋯ menu; its items are rendered only once it is open (not persistent). */
 async function openMenu(w: ReturnType<typeof mountWith>) {
   await w.get("button[aria-label^=讨论串]").trigger("click");
-  await flushPromises();
+  await vi.waitFor(() => expect(document.body.querySelector(".el-dropdown-menu__item")).not.toBeNull());
 }
 
 beforeEach(() => {
@@ -103,6 +104,7 @@ describe("ThreadMenu actions", () => {
     expect([req.method, req.url.endsWith("/api/threads/th_2"), await req.json()]).toEqual(["PATCH", true, { pinned: true }]);
 
     const before = Date.now();
+    await openMenu(w);
     const sub = w.findAllComponents({ name: "ElDropdown" }).find((c) => c.props("trigger") === "hover")!;
     sub.vm.$emit("command", "hour");
     await flushPromises();

@@ -97,8 +97,13 @@ func DeleteDeliverable(ctx context.Context, tx *Tx, id string) error {
 // DeliverableView renders a deliverable.
 func DeliverableViewOf(ctx context.Context, q DB, d Deliverable) (DeliverableView, error) {
 	no, err := threadNoOf(ctx, q, d.ThreadID)
-	return DeliverableView{ID: d.ID, ProjectID: d.ProjectID, ThreadNo: no, Kind: d.Kind, Title: d.Title, URL: d.URL,
-		Detail: d.Detail, PublishedBy: d.PublishedBy, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt}, err
+	return DeliverableViewWith(d, no), err
+}
+
+// DeliverableViewWith renders a deliverable whose thread number is known.
+func DeliverableViewWith(d Deliverable, threadNo *int) DeliverableView {
+	return DeliverableView{ID: d.ID, ProjectID: d.ProjectID, ThreadNo: threadNo, Kind: d.Kind, Title: d.Title, URL: d.URL,
+		Detail: d.Detail, PublishedBy: d.PublishedBy, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt}
 }
 
 // EmitDeliverable emits a deliverable event.
