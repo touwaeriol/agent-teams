@@ -5,8 +5,7 @@ import { createPinia } from "pinia";
 import { createApp } from "vue";
 import { ApiError } from "./api/client";
 import { endSessionOn401 } from "./api/session";
-import { DB_NAME, persistCache, restoreCache } from "./api/persistCache";
-import { idbStore } from "./lib/idbStore";
+import { startCache } from "./api/persistCache";
 import { DEFAULT_STALE_MS, trackFetches } from "./lib/liveCache";
 import App from "./App.vue";
 import i18n from "./i18n";
@@ -33,14 +32,13 @@ trackFetches(queryClient);
 // A 401 anywhere means the session ended (api/session.ts).
 endSessionOn401(queryClient);
 
-// The cache on disk first (a reload shows the lists at once, then refetches them), then the app.
-const disk = idbStore(DB_NAME);
-void restoreCache(queryClient, disk, __BUILD_ID__).then((user) => {
-  persistCache(queryClient, disk, __BUILD_ID__, user);
+// The cache on disk first (a reload shows the lists at once, then refetches them), then the app;
+// startCache never fails, so the app always mounts.
+void startCache(queryClient, __BUILD_ID__).then(() =>
   createApp(App)
     .use(i18n)
     .use(createPinia())
     .use(VueQueryPlugin, { queryClient })
     .use(makeRouter(queryClient))
-    .mount("#app");
-});
+    .mount("#app"),
+);

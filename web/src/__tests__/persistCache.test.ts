@@ -30,11 +30,19 @@ function client() {
   return qc;
 }
 
+/** Every persistCache of a test is stopped after it (its cross-tab channel must not reach the next tests). */
+const stops: (() => void)[] = [];
+const persist = (...a: Parameters<typeof persistCache>) => {
+  const stop = persistCache(...a);
+  stops.push(stop);
+  return stop;
+};
+
 /** A client with what a session of user u1 cached, written to a store. */
 async function saved(build = "b1", user = "u1") {
   const store = memoryStore();
   const qc = client();
-  persistCache(qc, store, build, undefined, 0);
+  persist(qc, store, build, undefined, 0);
   qc.setQueryData(keys.me, { id: user, email: `${user}@x` });
   qc.setQueryData(keys.projects, [{ id: "p1", name: "A" }]);
   qc.setQueryData(keys.threads("p1"), [thread(2), thread(1)]);
@@ -57,6 +65,7 @@ beforeEach(() => {
   resetPending();
 });
 afterEach(() => {
+  stops.splice(0).forEach((stop) => stop());
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -96,7 +105,7 @@ describe("what is written", () => {
     const store = memoryStore();
     const set = vi.spyOn(store, "set");
     const qc = client();
-    persistCache(qc, store, "b1", undefined, 1000);
+    persist(qc, store, "b1", undefined, 1000);
     qc.setQueryData(keys.me, { id: "u1" });
     for (let i = 0; i < 5; i++) qc.setQueryData(keys.threads("p1"), [thread(i + 1)]);
     await vi.advanceTimersByTimeAsync(1000);
@@ -137,7 +146,7 @@ describe("restore", () => {
     expect(await restoreCache(qc, store, "b2")).toBeUndefined();
     expect(qc.getQueryData(keys.threads("p1"))).toBeUndefined();
     expect(await restoreCache(qc, null, "b2")).toBeUndefined();
-    expect(() => persistCache(qc, null, "b2")()).not.toThrow();
+    expect(() => persist(qc, null, "b2")()).not.toThrow();
   });
 
   it("a slow disk does not hold the start up", async () => {
@@ -154,7 +163,7 @@ describe("whose cache", () => {
     const store = await saved();
     const qc = client();
     const user = await restoreCache(qc, store, "b1");
-    persistCache(qc, store, "b1", user, 0);
+    persist(qc, store, "b1", user, 0);
     qc.setQueryData(keys.me, { id: "u2" }); // /api/me answered someone else
     expect(qc.getQueryData(keys.threads("p1"))).toBeUndefined();
     expect(record(store)).toBeUndefined();
@@ -170,7 +179,7 @@ describe("whose cache", () => {
   it("logging out or a 401 (me becomes null) wipes the cache; the same user answering keeps it", async () => {
     const store = await saved();
     const qc = client();
-    persistCache(qc, store, "b1", await restoreCache(qc, store, "b1"), 0);
+    persist(qc, store, "b1", await restoreCache(qc, store, "b1"), 0);
     qc.setQueryData(keys.me, { id: "u1", email: "new@x" });
     expect(record(store)).toBeDefined();
     expect(qc.getQueryData(keys.threads("p1"))).toBeDefined();
