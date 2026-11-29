@@ -62,6 +62,42 @@ describe("Settings · 工作流程", () => {
       { name: "调研排查", description: "", enabled_by_default: true, steps: flows[1]!.steps, edges: [] },
     ]);
   });
+
+  it("saves the detail switch of a saved flow at once, and an edit without 默认启用", async () => {
+    const spy = api([
+      ["GET", /\/api\/workflows$/, { workflows: flows }],
+      ["GET", /\/api\/roles$/, { roles: [] }],
+      ["PUT", /\/api\/workflows\/a$/, flows[0]],
+    ]);
+    const w = mountWith(Workflows);
+    await flushPromises();
+    await w.get("[aria-label='默认启用']").trigger("click");
+    await flushPromises();
+    await w.get("input[maxlength='40']").setValue("功能开发 2");
+    await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
+    await flushPromises();
+    const [toggle, edit] = await bodies(spy, "PUT", /\/api\/workflows\/a$/);
+    expect(toggle).toMatchObject({ name: "功能开发", enabled_by_default: false });
+    expect(edit).toMatchObject({ name: "功能开发 2" });
+    expect(edit).not.toHaveProperty("enabled_by_default");
+  });
+
+  it("only changes the draft of an unsaved flow, then creates it with the switch's value", async () => {
+    const spy = api([
+      ["GET", /\/api\/workflows$/, { workflows: [] }],
+      ["GET", /\/api\/roles$/, { roles: [] }],
+      ["POST", /\/api\/workflows$/, flows[1]],
+    ]);
+    const w = mountWith(Workflows);
+    await flushPromises();
+    await w.findAll("button").find((b) => b.text() === "新流程")!.trigger("click");
+    await w.get("[aria-label='默认启用']").trigger("click");
+    await flushPromises();
+    expect(spy.mock.calls.filter((c) => (c[0] as Request).method !== "GET")).toEqual([]);
+    await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
+    await flushPromises();
+    expect(await bodies(spy, "POST", /\/api\/workflows$/)).toEqual([expect.objectContaining({ name: "新流程", enabled_by_default: false })]);
+  });
 });
 
 describe("Project settings · 高级 · 工作流程", () => {
