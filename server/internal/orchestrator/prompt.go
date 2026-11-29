@@ -10,6 +10,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/composer"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
+	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/workflows"
 )
@@ -27,8 +28,7 @@ const coordinatorGuide = `You are this project's coordinator. You cannot run com
 - Files from the user (the img_… ids in a message's [附件] block): to hand them to a thread, prefer forward_to_thread; when you write with message_thread, pass attachments=[id] so the files go along instead of retelling their content. An attachment is kept only for a while after its last use (24 hours by default); the employees' copies are stored in the project's shared folder (.attachments/) and kept.
 Thread status changes reach you as "[Thread #12 · title · status] …" messages (a subthread's go to its parent thread's lead, not to you; a lead may also write to you as "[Message from thread #n …]", answer with message_thread when needed). Speak to the user only when they need to know something, and keep it short.`
 
-const leadGuide = `You are the lead of thread #%d "%s". You can only read code (Read/Glob/Grep and read-only git commands) and cannot change files except the memory files (see "## Memory").
-The repositories are subdirectories of your working directory, and Bash cannot cd or use operators such as &&: write git commands as git -C <repository subdirectory> log/diff/show/status/fetch … (only paths inside the working directory; git fetch works for the configured remotes, to see the latest remote branches). List directories and find files with Glob, read them with Read/Grep.
+const leadGuide = `You are the lead of thread #%d "%s". %s
 How you work:
 0. Once you have the brief, first send the user a short receipt with tell_user(text) (3–8 lines): how you understand the task, how you plan to split it, and what you expect the user to decide (or that there is nothing). Write it from what the brief actually says, not from a template; do not end the turn after it: go on researching, planning and assigning.
 1. Write the plan of main tasks with update_plan(steps) first; call it again whenever the plan changes (steps keeping their title are kept).
@@ -53,6 +53,23 @@ How you work:
 gh (GitHub CLI) is installed and carries a short-lived token for this project's repositories: run it in a repository subdirectory (or with -R owner/repo): gh pr view/diff/checks/list/comment/review, gh issue, gh run view and so on. The thread's PR is opened with open_pr (the platform tracks its checks, acceptance and merge through it). Your session cannot merge PRs with gh; when the user asks to merge a PR directly (or several), assign a member to merge it with gh pr merge, and the platform notices the merged PR.
 A project may have several repositories: one subdirectory per repository in your working directory (see "## Repositories"). The thread branch is created only in repositories that actually change, from the repository's default branch unless told otherwise.
 When the project instructions or the user name a repository's base branch, pass repo and base in the first assign_task for that repository (enqueue_merge / open_pr can take repo and base too); for other repositories leave base out.`
+
+// leadReading is how a lead reads code with its runtime's tools (the read-only rules of §10.2);
+// runtimes not listed use Claude's.
+var leadReading = map[string]string{
+	runtimes.Claude: `You can only read code (Read/Glob/Grep and read-only git commands) and cannot change files except the memory files (see "## Memory").
+The repositories are subdirectories of your working directory, and Bash cannot cd or use operators such as &&: write git commands as git -C <repository subdirectory> log/diff/show/status/fetch … (only paths inside the working directory; git fetch works for the configured remotes, to see the latest remote branches). List directories and find files with Glob, read them with Read/Grep.`,
+	runtimes.Antigravity: `You can only read code (view_file, list_dir, find_by_name, grep_search, and read-only git commands with run_command) and cannot change files: the platform refuses file-writing tools and every command outside a read-only allow list. Change the memory only with memory_write / memory_edit / memory_delete (see "## Memory").
+The repositories are subdirectories of your working directory. run_command takes one plain command: never write cd X && …, and no &&, ;, |, redirection or $(…) (such commands are refused); write git commands as git -C <repository subdirectory> log/diff/show/status/fetch … (only paths inside the working directory; git fetch works for the configured remotes, to see the latest remote branches). List directories with list_dir, find files with find_by_name, search with grep_search, read with view_file.
+Run gh with -R owner/repo (you cannot cd into a repository subdirectory). You have no TodoWrite: where this guide mentions it, track progress with update_plan and tell_user instead.`,
+}
+
+func leadReadingOf(rt string) string {
+	if text, ok := leadReading[rt]; ok {
+		return text
+	}
+	return leadReading[runtimes.Claude]
+}
 
 // soloGuide is the guide of a session's employee (多仓库会话; argument: its branch).
 const soloGuide = `You work in a multi-repository session: the user talks to you directly and hands you the task. There is no lead, no other member and no task queue; you research, change and verify everything yourself.
@@ -226,7 +243,7 @@ func (o *Orchestrator) systemAppend(ctx context.Context, q core.DB, e core.Emplo
 		parts = append(parts, "## Team (members are shared by the project; list_team shows who is busy in which thread)\n"+roster)
 	}
 	if e.Tier == "lead" {
-		flow, err := workflows.LeadSection(ctx, q, p.UserID, p.Workflows)
+		flow, err := workflows.LeadSection(ctx, q, p.UserID, p.WorkflowsEnabled, p.WorkflowsDisabled)
 		if err != nil {
 			return "", err
 		}
@@ -277,7 +294,7 @@ func guide(e core.Employee, t *core.Thread) string {
 	case e.Spec.Solo:
 		return fmt.Sprintf(soloGuide, t.Branch)
 	case e.Tier == "lead":
-		return fmt.Sprintf(leadGuide, t.No, t.Title)
+		return fmt.Sprintf(leadGuide, t.No, t.Title, leadReadingOf(e.Runtime))
 	}
 	intro := memberIntro
 	if e.ProjectMember() {
@@ -295,10 +312,26 @@ const memoryGuide = `This is the automatic memory kept across sessions, in two p
 // memoryFilesGuide: with the shared folder the memory is files every tier edits with its own file
 // tools (a coordinator or a lead only inside .memory/).
 const memoryFilesGuide = `
-- With the shared folder the memory is files: the project memory is in .project-files/.memory/, the user memory in .user-files/.memory/. Search them with Read/Grep, change them with Edit, create them with Write: a topic file starts with frontmatter (name, a one-sentence description, optional type: project|feedback|reference|user), then the body; the platform adds and removes its index line in MEMORY.md. Read before you change, and keep what others wrote.
+- With the shared folder the memory is files: the project memory is in .project-files/.memory/, the user memory in .user-files/.memory/. %s: a topic file starts with frontmatter (name, a one-sentence description, optional type: project|feedback|reference|user), then the body; the platform adds and removes its index line in MEMORY.md. Read before you change, and keep what others wrote.
 - Without file tools (no shared folder, or a read-only sandbox that cannot write there), write a whole file with memory_write(name, description, content), change part of one with memory_edit(name, old_string, new_string) and delete with memory_delete (scope="user" for the user memory).
 - MEMORY.md holds only short points and the index; details go in topic files. Correct memory that is out of date or wrong, and delete what is no longer useful. When the user says "remember …", write it down at once.
 - Preferences or habits across projects ("from now on always …", "I usually …", "reply in Chinese") go in the user memory; what concerns only this project goes in the project memory.`
+
+// memoryEditing says how a session edits the memory files: Claude's file tools, Antigravity's
+// file tools for writers. agy refuses every write of a read-only session (the memory directories
+// included): its lead changes the memory with the memory_* tools, a read-only member (which has no
+// memory_write) hands what to remember to the lead.
+func memoryEditing(e core.Employee) string {
+	switch {
+	case e.Runtime != runtimes.Antigravity:
+		return "Search them with Read/Grep, change them with Edit, create them with Write"
+	case !readOnly(e):
+		return "Search them with grep_search, read them with view_file, change and create them with your file-writing tools"
+	case e.Tier == "lead":
+		return "Read them with view_file / grep_search; your file-writing tools are refused here, so change them only with memory_write / memory_edit / memory_delete (below)"
+	}
+	return "Read them with view_file / grep_search; you cannot change them in this read-only session (file writes are refused and you have no memory_write): put what is worth remembering in the complete_task summary, and the lead files it into the memory"
+}
 
 const memoryMemberGuide = `
 - Without the shared folder you have no memory write tools: put what is worth remembering for long in the complete_task summary, and the lead files it into the memory.`
@@ -306,7 +339,7 @@ const memoryMemberGuide = `
 // memorySection is the auto-memory guide plus both MEMORY.md (and files they do not link): the
 // user's own first, then the project's.
 func memorySection(e core.Employee, userMem, mem string) string {
-	how := memoryGuide + memoryFilesGuide
+	how := memoryGuide + fmt.Sprintf(memoryFilesGuide, memoryEditing(e))
 	if e.Tier == "member" {
 		how += memoryMemberGuide
 	}

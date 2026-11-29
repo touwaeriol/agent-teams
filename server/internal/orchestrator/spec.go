@@ -209,61 +209,6 @@ func employeeRef(e core.Employee, t *core.Thread) protocol.EmployeeRef {
 	return ref
 }
 
-// Model is what the employee's sessions run: the first non-empty step of the fallback order
-// below (modelSteps). The whole order lives there, one line per step:
-//
-//	member:      /model (e.Model) → project (thread_model / thread_codex_model) → role (Spec.Model) → builtin
-//	lead:        project (thread_model / thread_codex_model) → role (Spec.Model) → builtin
-//	coordinator: project (coordinator_model) → role (Spec.Model) → builtin
-//
-// The coordinator and leads have no /model (fixedModel): their model is set in their role or in
-// the project. A session's employee (a lead with Spec.Solo) goes the member's way: the model its
-// user switched to in the session (e.Model) comes first. A Codex employee never falls through to a Claude id: its built-in last resort is
-// DefaultCodexModel (""), which leaves the choice to the Codex CLI.
-func Model(e core.Employee, p store.Project) string {
-	return firstNonEmpty(modelSteps(e, p)...)
-}
-
-// fixedModel reports whether the employee's tier cannot switch models with /model (coordinator,
-// lead): their model comes from the project and the role only.
-func fixedModel(tier string) bool { return tier == "coordinator" || tier == "lead" }
-
-// modelSteps is Model's fallback order, highest precedence first.
-func modelSteps(e core.Employee, p store.Project) []string {
-	if fixedModel(e.Tier) && !e.Spec.Solo {
-		return []string{
-			projectModel(e, p),         // 1. the project override for the coordinator / the lead's runtime
-			e.Spec.ModelFor(e.Runtime), // 2. the role's model for the runtime (the employee's spec)
-			builtinModel(e.Runtime),    // 3. built in: DefaultModel / DefaultCodexModel
-		}
-	}
-	return []string{
-		e.Model,                    // 1. picked with /model, or in the session (at_employees.model)
-		projectModel(e, p),         // 2. the project override for the employee's runtime
-		e.Spec.ModelFor(e.Runtime), // 3. the role's model for the runtime (the employee's spec)
-		builtinModel(e.Runtime),    // 4. built in: DefaultModel / DefaultCodexModel
-	}
-}
-
-// projectModel is the project's model override for the employee: coordinator_model for the
-// coordinator; by runtime for leads and members so an override only reaches roles of its own
-// runtime: thread_codex_model for Codex (never thread_model, a Claude id), thread_model for
-// Claude. "" falls through to the role's model.
-func projectModel(e core.Employee, p store.Project) string {
-	if e.Tier == "coordinator" {
-		return p.CoordinatorModel
-	}
-	return threadModels[runtimes.Of(e.Runtime).ID](p)
-}
-
-// threadModels is the project's thread model override of each runtime (TestRuntimeOptionsCoverRegistry).
-var threadModels = map[string]func(store.Project) string{
-	runtimes.Claude: func(p store.Project) string { return p.ThreadModel },
-	runtimes.Codex:  func(p store.Project) string { return p.ThreadCodexModel },
-	// No project override for Antigravity yet: the role's model, else agy's own choice.
-	runtimes.Antigravity: func(store.Project) string { return "" },
-}
-
 // effort is the project's thread effort for leads and members, else the role's; a session's
 // employee runs the effort its user picked in the session first.
 func effort(e core.Employee, p store.Project) string {
@@ -288,7 +233,7 @@ func firstNonEmpty(vals ...string) string {
 func claudeOptions(in sessionInput) protocol.ClaudeSessionOptions {
 	e := in.emp
 	system := in.system
-	c := protocol.ClaudeSessionOptions{Model: Model(e, in.project), SystemAppend: &system, SettingSources: []string{},
+	c := protocol.ClaudeSessionOptions{Model: core.Model(e, in.project), SystemAppend: &system, SettingSources: []string{},
 		AllowedTools: []string{"mcp__platform__*"}}
 	if eff := effort(e, in.project); eff != "" {
 		c.Effort = &eff
@@ -376,7 +321,7 @@ func memberClaude(c *protocol.ClaudeSessionOptions, in sessionInput) {
 func codexOptions(in sessionInput) protocol.CodexSessionOptions {
 	e := in.emp
 	dev := in.system
-	c := protocol.CodexSessionOptions{Model: Model(e, in.project), DeveloperInstructions: &dev, Sandbox: "read-only", ApprovalPolicy: "never"}
+	c := protocol.CodexSessionOptions{Model: core.Model(e, in.project), DeveloperInstructions: &dev, Sandbox: "read-only", ApprovalPolicy: "never"}
 	switch {
 	case readOnly(e):
 	case Bypass(e):
@@ -408,7 +353,7 @@ func writableRoots(e core.Employee, repos []string) json.RawMessage {
 func antigravityOptions(in sessionInput) protocol.AntigravitySessionOptions {
 	e := in.emp
 	system := in.system
-	a := protocol.AntigravitySessionOptions{Model: Model(e, in.project), SystemAppend: &system,
+	a := protocol.AntigravitySessionOptions{Model: core.Model(e, in.project), SystemAppend: &system,
 		Approval: protocol.AntigravitySessionOptionsApprovalAsk}
 	switch {
 	case readOnly(e):

@@ -37,6 +37,8 @@ type EmployeeBrief struct {
 	Role     string              `json:"role"`
 	Title    string              `json:"title"`
 	Runtime  string              `json:"runtime"`
+	AgentID  string              `json:"agent_id" doc:"The role agent (RoleView.agents[].id) the employee's latest session runs, or the one its next session starts on; '' when its runtime has no enabled agent in its role copy any more"`
+	Model    string              `json:"model" doc:"The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)"`
 	ThreadNo *int                `json:"thread_no" doc:"The employee's thread: a lead's own; for a project member the thread of its current task, else the thread it last worked in (null: none)"`
 	Sort     int                 `json:"sort" doc:"Position of the employee's role in the team template (office desk rows)"`
 	Instance int                 `json:"instance" doc:"Instance number among the role's employees (dev-2 → 2)"`
@@ -119,6 +121,7 @@ type ThreadView struct {
 	LatestDeliverable *DeliverableView `json:"latest_deliverable" doc:"The newest deliverable the thread published (null: none)"`
 	Dispatch          *ThreadDispatch  `json:"dispatch" doc:"How the thread was handed over (the text itself is brief): who opened it, when, and the user's message it was opened for. Null when the brief is empty or is forwarded user messages (their copies are in the conversation)"`
 	Solo              bool             `json:"solo" doc:"The thread is a session's (多仓库会话): its lead is the one employee the user talks to directly"`
+	Truncated         bool             `json:"truncated" doc:"Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false)"`
 	Session           *ThreadSession   `json:"session" doc:"A session's (solo) employee's latest agent session on its node: working directory and context use. Null for other threads and before the employee's first session"`
 }
 
@@ -126,6 +129,7 @@ type ThreadView struct {
 type ThreadSession struct {
 	NodeID      *string `json:"node_id" doc:"Node the session runs (ran) on"`
 	Runtime     string  `json:"runtime"`
+	AgentID     string  `json:"agent_id,omitempty" doc:"The role agent the session's employee runs on (EmployeeBrief.agent_id)"`
 	State       string  `json:"state" doc:"The agent session's state (opening, idle, busy, parked, closed…)"`
 	Cwd         string  `json:"cwd" doc:"The employee's working directory on the node (every repository is a subdirectory): absolute when the node reported its root, else relative to the daemon root"`
 	ContextUsed *int    `json:"context_used" doc:"Tokens of context the session used at its last turn end (null: the runtime reports none, e.g. Antigravity, or no turn ended yet)"`

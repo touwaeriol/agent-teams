@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -134,6 +135,15 @@ func TestCoordinatorSchedulesThreadAndUserOnes(t *testing.T) {
 	if len(list) != 2 || list[0].CreatedBy != timers.ByCoordinator || list[0].Target != timers.TargetLead {
 		t.Fatalf("list %+v", list)
 	}
+	// ?thread_no= keeps the thread's own: not the coordinator's wake-ups; an unknown number is 404.
+	tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/schedules", map[string]any{"name": "早报", "cron": "0 9 * * *", "message": "早报"}, nil)
+	var mine []timers.Schedule
+	tm.b.must(200, "GET", fmt.Sprintf("/api/projects/%s/schedules?thread_no=%d", tm.projectID, tm.thread.No), nil, &mine)
+	tm.b.must(200, "GET", "/api/projects/"+tm.projectID+"/schedules", nil, &list)
+	if len(mine) != 2 || len(list) != 3 {
+		t.Fatalf("thread schedules %d of %d", len(mine), len(list))
+	}
+	tm.b.must(404, "GET", "/api/projects/"+tm.projectID+"/schedules?thread_no=99", nil, nil)
 
 	dueNow(t, tm, id)
 	fireDue(t, tm)

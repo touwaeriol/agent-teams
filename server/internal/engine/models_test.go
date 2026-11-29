@@ -85,7 +85,7 @@ func TestModelFallback(t *testing.T) {
 	}
 
 	// The role's model (the employees' copy of their role).
-	if _, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_employees SET spec = jsonb_set(spec, '{model}', to_jsonb(tier || '-role-m'))
+	if _, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_employees SET spec = jsonb_set(spec - 'agents', '{model}', to_jsonb(tier || '-role-m'))
 		WHERE project_id = $1`, tm.projectID); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestModelFallback(t *testing.T) {
 
 	b.must(200, "PUT", conv, map[string]any{"model": "", "scope": "thread"}, nil)
 	b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"thread_model": "", "coordinator_model": ""}, nil)
-	if _, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_employees SET spec = jsonb_set(spec, '{model}', '""') WHERE project_id = $1`, tm.projectID); err != nil {
+	if _, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_employees SET spec = jsonb_set(spec - 'agents', '{model}', '""') WHERE project_id = $1`, tm.projectID); err != nil {
 		t.Fatal(err)
 	}
 	b.must(200, "GET", conv, nil, &cm)

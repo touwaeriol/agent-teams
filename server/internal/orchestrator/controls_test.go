@@ -95,17 +95,17 @@ func TestSoloModelAndEffort(t *testing.T) {
 	p := store.Project{ThreadModel: "claude-project", ThreadEffort: "high"}
 	e := soloEmp("claude", store.PermBypass)
 	e.Spec.Model = "claude-role"
-	if Model(e, p) != "claude-project" || effort(e, p) != "high" {
-		t.Fatalf("before a pick: %q %q", Model(e, p), effort(e, p))
+	if core.Model(e, p) != "claude-project" || effort(e, p) != "high" {
+		t.Fatalf("before a pick: %q %q", core.Model(e, p), effort(e, p))
 	}
 	e.Model, e.SessionEffort = "claude-picked", "low"
-	if Model(e, p) != "claude-picked" || effort(e, p) != "low" {
-		t.Fatalf("picked: %q %q", Model(e, p), effort(e, p))
+	if core.Model(e, p) != "claude-picked" || effort(e, p) != "low" {
+		t.Fatalf("picked: %q %q", core.Model(e, p), effort(e, p))
 	}
 	lead := emp("lead", "lead", store.Role{Model: "claude-role"})
 	lead.Model = "claude-picked"
-	if Model(lead, p) != "claude-project" {
-		t.Fatalf("a thread lead's model stays fixed: %q", Model(lead, p))
+	if core.Model(lead, p) != "claude-project" {
+		t.Fatalf("a thread lead's model stays fixed: %q", core.Model(lead, p))
 	}
 }
 

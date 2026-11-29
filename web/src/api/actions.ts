@@ -180,6 +180,8 @@ export const mcpServers = {
 /** Workflows (流程图): a lead follows its project's flow as a reference. */
 export const workflows = {
   create: (body: S["FlowDraft"]) => unwrap(client.POST("/api/workflows", { body })),
+  /** All or none (one transaction). */
+  createAll: (workflows: S["FlowDraft"][]) => unwrap(client.POST("/api/workflows/batch", { body: { workflows } })),
   update: (id: string, body: S["FlowDraft"]) => unwrap(client.PUT("/api/workflows/{id}", { params: { path: { id } }, body })),
   remove: (id: string) => unwrap(client.DELETE("/api/workflows/{id}", { params: { path: { id } } })),
 };

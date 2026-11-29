@@ -35,11 +35,12 @@ const unknownUsage = 50.0
 // used node until its quota report (refreshed every minute) catches up.
 const SessionWeight = 10.0
 
-// pickNode chooses the node and the runtime for an employee's new session. An employee is not
-// tied to a node, and a role with several runtimes not to one of them: each new session goes to
-// the (runtime, node) pair with the lowest load score (pickRank: used quota plus SessionWeight per
-// live session on the node, so sessions spread over the nodes and the less used ones get more)
-// over every runtime of the role and its candidate nodes, and the employee stays on its current node and runtime only while it must
+// pickNode chooses the node and the role agent (runtime, model, candidate nodes) for an employee's
+// new session. An employee is not tied to a node, and a role with several agents not to one of
+// them: each new session goes to the (agent, node) pair with the lowest load score (pickRank: used
+// quota plus SessionWeight per live session on the node, so sessions spread over the nodes and the
+// less used ones get more) over every enabled agent of the role and its candidate nodes (the
+// order of the agents only breaks ties), and the employee stays on its current node and agent only while it must
 // (stay: it resumes a conversation or has a worktree in its thread) and that node is online,
 // still a candidate, not hardFull (a free slot, every window under QuotaHardFull) and either not
 // tight (under the user's thresholds) or tight with no other usable pair under them (openElsewhere). With no usable pair online it is the current node and
@@ -54,6 +55,9 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 		return nodePick{}, err
 	}
 	current := nodeState{rt: e.Runtime}
+	if a, ok := e.Agent(); ok {
+		current.agent = a.ID
+	}
 	if e.NodeID != nil && slices.ContainsFunc(nodes, func(n store.Node) bool { return n.ID == *e.NodeID }) {
 		current.id = *e.NodeID
 	}
@@ -66,20 +70,19 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 		return nodePick{}, err
 	}
 	var states []nodeState
-	rts := employeeRuntimes(e)
-	for _, rt := range rts {
-		as := e
-		as.Runtime = rt
-		states = append(states, o.nodeStates(ctx, tx, core.NodeCandidates(as, nodes), rt, Model(as, p), reports, limits)...)
+	agents := e.Agents()
+	for _, a := range agents {
+		as := onAgent(e, a)
+		states = append(states, o.nodeStates(ctx, tx, core.NodeCandidates(as, nodes), a.ID, a.Runtime, core.Model(as, p), reports, limits)...)
 	}
 	if current.id == "" && len(states) == 0 {
 		return nodePick{}, ErrNoNode
 	}
 	got := chooseNode(current, states, stay)
 	i := slices.IndexFunc(nodes, func(n store.Node) bool { return n.ID == got.id })
-	pick := nodePick{node: nodes[i], rt: got.rt}
+	pick := nodePick{node: nodes[i], rt: got.rt, agent: got.agent}
 	if held(got, states) {
-		pick.hold = holdReason(rts, states)
+		pick.hold = holdReason(agentRuntimes(agents), states)
 	}
 	o.logPick(e, p, stay, purpose, nodes, states, pick)
 	return pick, nil
@@ -105,6 +108,7 @@ type pickCandidate struct {
 	Node   string  `json:"node"`
 	NodeID string  `json:"node_id"`
 	RT     string  `json:"rt"`
+	Agent  string  `json:"agent"`
 	Usable bool    `json:"usable"`
 	Online bool    `json:"online"`
 	Used   float64 `json:"used"`
@@ -126,7 +130,7 @@ func (o *Orchestrator) logPick(e core.Employee, p store.Project, stay bool, purp
 	}
 	cands := make([]pickCandidate, len(states))
 	for i, s := range states {
-		cands[i] = pickCandidate{Node: names[s.id], NodeID: s.id, RT: s.rt, Usable: s.usable, Online: s.online,
+		cands[i] = pickCandidate{Node: names[s.id], NodeID: s.id, RT: s.rt, Agent: s.agent, Usable: s.usable, Online: s.online,
 			Used: s.used, Active: s.active, Free: s.free, Score: s.score(), Tight: s.tight}
 	}
 	thread := ""
@@ -136,15 +140,17 @@ func (o *Orchestrator) logPick(e core.Employee, p store.Project, stay bool, purp
 		thread = *e.ThreadID
 	}
 	o.log.Info("pick node", "employee", e.Name, "employee_id", e.ID, "project_id", p.ID, "thread_id", thread,
-		"purpose", purpose, "stay", stay, "candidates", cands, "picked", pick.node.Name, "picked_id", pick.node.ID, "picked_rt", pick.rt,
+		"purpose", purpose, "stay", stay, "candidates", cands, "picked", pick.node.Name, "picked_id", pick.node.ID, "picked_rt", pick.rt, "picked_agent", pick.agent,
 		"hold", pick.hold != "", "hold_reason", pick.hold)
 }
 
-// nodePick is pickNode's answer: the node and runtime, or why the session must wait (hold).
+// nodePick is pickNode's answer: the node, the role agent and its runtime, or why the session must
+// wait (hold).
 type nodePick struct {
-	node store.Node
-	rt   string
-	hold string
+	node  store.Node
+	rt    string
+	agent string
+	hold  string
 }
 
 func nodeIDs(nodes []store.Node) []string {
@@ -165,19 +171,32 @@ func held(got nodeState, states []nodeState) bool {
 	return i >= 0 && states[i].online && states[i].gated
 }
 
-// employeeRuntimes are the runtimes a session of the employee may run on: its role's, else the
-// one it has. The coordinator and leads have one (CanLead runtimes only).
-func employeeRuntimes(e core.Employee) []string {
-	if len(e.Spec.Runtimes) > 0 {
-		return e.Spec.Runtimes
+// onAgent is the employee as it would run on agent a: its runtime and agent id, and no /model
+// pick when a runs another runtime (the picked id is one of the employee's current runtime).
+func onAgent(e core.Employee, a store.RoleAgent) core.Employee {
+	if a.Runtime != e.Runtime {
+		e.Model = ""
 	}
-	return []string{e.Runtime}
+	e.Runtime, e.AgentID = a.Runtime, a.ID
+	return e
 }
 
-// nodeState is what chooseNode knows about a candidate (runtime, node) pair.
+// agentRuntimes are the agents' runtimes, each once, in order.
+func agentRuntimes(agents []store.RoleAgent) []string {
+	var out []string
+	for _, a := range agents {
+		if !slices.Contains(out, a.Runtime) {
+			out = append(out, a.Runtime)
+		}
+	}
+	return out
+}
+
+// nodeState is what chooseNode knows about a candidate (agent, node) pair.
 type nodeState struct {
 	id     string
-	rt     string // the runtime the session would run on ("" in tests of a single runtime)
+	agent  string // the role agent (store.RoleAgent.ID; "" in tests of a single agent)
+	rt     string // the agent's runtime ("" in tests of a single runtime)
 	usable bool   // online and the runtime is logged in there
 	online bool   // the node has a live link
 	gated  bool   // online with runtime_status: usable only when the runtime is ready (rs)
@@ -192,7 +211,7 @@ type nodeState struct {
 // score is the pair's load score, lower first: used quota plus SessionWeight per live session.
 func (s nodeState) score() float64 { return s.used + SessionWeight*float64(s.active) }
 
-func (s nodeState) same(o nodeState) bool { return s.id == o.id && s.rt == o.rt }
+func (s nodeState) same(o nodeState) bool { return s.id == o.id && s.agent == o.agent && s.rt == o.rt }
 
 // full: no free slot, or the quota is tight (a window over the user's threshold). A full pair is
 // only picked when every usable pair is full.
@@ -202,12 +221,12 @@ func (s nodeState) full() bool { return s.free <= 0 || s.tight != "" }
 // then even when every other node is over the user's thresholds too.
 func (s nodeState) hardFull() bool { return s.free <= 0 || s.used >= QuotaHardFull }
 
-func (o *Orchestrator) nodeStates(ctx context.Context, tx *core.Tx, cands []store.Node, runtime, model string,
+func (o *Orchestrator) nodeStates(ctx context.Context, tx *core.Tx, cands []store.Node, agent, runtime, model string,
 	reports map[string][]store.NodeRuntime, limits store.QuotaLimits) []nodeState {
 	now := time.Now()
 	out := make([]nodeState, 0, len(cands))
 	for _, n := range cands {
-		st := nodeState{id: n.ID, rt: runtime}
+		st := nodeState{id: n.ID, agent: agent, rt: runtime}
 		active, err := core.ActiveSessionCount(ctx, tx, n.ID)
 		if o.gw.Online(n.ID) && err == nil {
 			ru := runtimeUsage(o.gw.Usage(n.ID), runtime)

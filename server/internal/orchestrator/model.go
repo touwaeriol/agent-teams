@@ -74,7 +74,7 @@ func (o *Orchestrator) setThreadModel(ctx context.Context, tx *core.Tx, threadID
 		return err
 	}
 	for _, e := range all {
-		if fixedModel(e.Tier) || e.Runtime != lead.Runtime {
+		if core.FixedModel(e.Tier) || e.Runtime != lead.Runtime {
 			out.Skipped = append(out.Skipped, e.Name)
 			continue
 		}
@@ -98,7 +98,7 @@ func (o *Orchestrator) setThreadModel(ctx context.Context, tx *core.Tx, threadID
 // the running Codex session keeps what it runs; the next session opens without a model, on the
 // Codex CLI's own default.
 func (o *Orchestrator) ApplyModel(ctx context.Context, tx *core.Tx, e core.Employee, p store.Project) (ModelApplied, error) {
-	m := Model(e, p)
+	m := core.Model(e, p)
 	out := ModelApplied{Employee: e.Name, Model: m}
 	if m == "" {
 		return out, nil

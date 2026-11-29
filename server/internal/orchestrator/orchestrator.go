@@ -32,12 +32,6 @@ const DefaultModel = runtimes.ClaudeDefaultModel
 // so this needs a node that does). Never a Claude id: Codex cannot run it.
 const DefaultCodexModel = ""
 
-// builtinModel is the built-in last resort of a runtime (DefaultModel for Claude,
-// DefaultCodexModel for Codex: the registry holds both).
-func builtinModel(runtime string) string {
-	return runtimes.Of(runtime).DefaultModel
-}
-
 // Errors the REST layer maps to status codes.
 var (
 	ErrNoNode        = msg.Err("没有可用的节点：请先在“节点”页添加并启动一个节点")

@@ -1687,6 +1687,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{pid}/threads/{no}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One thread of a project by its number (a page opened at a thread's address need not wait for the list) */
+        get: operations["get-project-thread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{pid}/uploads": {
         parameters: {
             query?: never;
@@ -2659,6 +2676,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The built-in workflow templates (texts are message keys) */
+        get: operations["list-workflow-templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflows": {
         parameters: {
             query?: never;
@@ -2666,11 +2700,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My workflows (流程图), the default first */
+        /** My workflows (流程图) by name */
         get: operations["list-workflows"];
         put?: never;
-        /** Add a workflow (the first one becomes the default) */
+        /** Add a workflow (enabled by default unless enabled_by_default is false) */
         post: operations["create-workflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflows/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add several workflows at once: all or none */
+        post: operations["create-workflows"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2688,7 +2739,7 @@ export interface paths {
         /** Replace a workflow's name, steps and edges */
         put: operations["update-workflow"];
         post?: never;
-        /** Delete a workflow; projects that picked it fall back to the default */
+        /** Delete a workflow; it leaves every project's adjustments */
         delete: operations["delete-workflow"];
         options?: never;
         head?: never;
@@ -3383,6 +3434,8 @@ export interface components {
             deadline_s: number;
         };
         EmployeeBrief: {
+            /** @description The role agent (RoleView.agents[].id) the employee's latest session runs, or the one its next session starts on; '' when its runtime has no enabled agent in its role copy any more */
+            agent_id: string;
             /** @description In a thread's member list: the member's claimed or running task is in another thread (thread_no names it); false elsewhere */
             busy_elsewhere: boolean;
             id: string;
@@ -3392,6 +3445,8 @@ export interface components {
              */
             instance: number;
             look: components["schemas"]["Look"];
+            /** @description The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex) */
+            model: string;
             name: string;
             node: components["schemas"]["NodeRef"];
             role: string;
@@ -3413,6 +3468,8 @@ export interface components {
             title: string;
         };
         EmployeeCard: {
+            /** @description The role agent (RoleView.agents[].id) the employee's latest session runs, or the one its next session starts on; '' when its runtime has no enabled agent in its role copy any more */
+            agent_id: string;
             /** @description In a thread's member list: the member's claimed or running task is in another thread (thread_no names it); false elsewhere */
             busy_elsewhere: boolean;
             current_task: components["schemas"]["TaskView"];
@@ -3423,6 +3480,8 @@ export interface components {
              */
             instance: number;
             look: components["schemas"]["Look"];
+            /** @description The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex) */
+            model: string;
             name: string;
             node: components["schemas"]["NodeRef"];
             recent_activity: components["schemas"]["Activity"][] | null;
@@ -3532,8 +3591,9 @@ export interface components {
             created_at: string;
             description: string;
             edges: components["schemas"]["FlowEdge"][] | null;
+            /** @description Followed by every project that did not turn it off (at_projects.workflows_disabled); off = only projects that turned it on (workflows_enabled) */
+            enabled_by_default: boolean;
             id: string;
-            is_default: boolean;
             name: string;
             steps: components["schemas"]["FlowStep"][] | null;
             /** Format: date-time */
@@ -3542,8 +3602,8 @@ export interface components {
         FlowDraft: {
             description?: string;
             edges?: components["schemas"]["FlowEdge"][] | null;
-            /** @description Listed first (projects that pick nothing follow every flow) */
-            is_default?: boolean;
+            /** @description Followed by projects that did not turn it off; not given = true on create, unchanged on update */
+            enabled_by_default?: boolean;
             name: string;
             steps: components["schemas"]["FlowStep"][] | null;
         };
@@ -3569,8 +3629,10 @@ export interface components {
              */
             kind?: "work" | "review" | "decision" | "approval";
             name: string;
-            /** @description A member role (its role key, e.g. dev) or lead; '' only for an approval step (the user confirms) */
-            role: string;
+            /** @description 可选步骤，组长按需执行 */
+            optional?: boolean;
+            /** @description Optional: the suggested member role (its role key, e.g. dev) or lead; '' = the lead decides who does it */
+            role?: string;
             /**
              * Format: double
              * @description Position on the canvas
@@ -4499,8 +4561,10 @@ export interface components {
             thread_model?: string;
             /** @enum {string} */
             work_mode?: "worktree" | "clone";
-            /** @description [] = all my workflows, [none] = no workflow, else workflow ids (at most 10) */
-            workflows?: string[];
+            /** @description Replaces the workflows on by default turned off for this project (ids) */
+            workflows_disabled?: string[];
+            /** @description Replaces the workflows off by default turned on for this project (ids) */
+            workflows_enabled?: string[];
         };
         ProjectUsage: {
             by_day: components["schemas"]["DayUsage"][] | null;
@@ -4561,8 +4625,10 @@ export interface components {
             waiting: number;
             /** @enum {string} */
             work_mode: "worktree" | "clone";
-            /** @description The workflows (流程图) its thread leads follow, any number (the lead picks the one that fits each task): [] = all my workflows, [none] = no workflow, else workflow ids */
-            workflows: string[] | null;
+            /** @description Workflows on by default that its thread leads do not follow (ids); the rest of the on-by-default ones apply (the lead picks the one that fits each task) */
+            workflows_disabled: string[] | null;
+            /** @description Workflows (流程图) off by default that its thread leads follow anyway (ids) */
+            workflows_enabled: string[] | null;
         };
         PutLayoutInputBody: {
             /** @description Layout document (office-layout.schema.json) */
@@ -4723,6 +4789,8 @@ export interface components {
             source: "role" | "platform";
         };
         Role: {
+            /** @description The role's agent configurations in display order (runtime, model, candidate nodes, on/off; the same runtime may appear several times). Each new session takes the (agent, node) pair with the lowest load score (used quota plus live sessions) over the enabled ones; the order only breaks ties. Omitted on PUT: built from runtime/runtimes/models/model/node_ids. At least one must be enabled */
+            agents?: components["schemas"]["RoleAgent"][] | null;
             allowed_tools: string[] | null;
             can_delegate: boolean;
             /**
@@ -4764,12 +4832,13 @@ export interface components {
             max_turns: number | null;
             /** @description Names of the user's MCP servers (/api/mcp-servers) the role's sessions bring; leads and read-only roles only reading ones */
             mcp_servers: string[] | null;
-            /** @description The model of the role's sessions, typed by hand (any tier; '' = the project setting, then the built-in default). Below the project setting and, for members, /model */
+            /** @description Derived: the first enabled agent's model (legacy input: the model of runtime) */
             model: string;
-            /** @description The model of each further runtime (runtimes[1:]), by runtime id; model is the first runtime's */
+            /** @description Derived: the model of each further runtime (runtimes[1:]) by runtime id, from its first enabled agent; model is the first runtime's */
             models?: {
                 [key: string]: string;
             } | null;
+            /** @description Derived: the union of the enabled agents' nodes ([] when one of them may run on any node). Legacy input: the candidate nodes of every runtime */
             node_ids: string[] | null;
             /**
              * @description bypass (default): members run without permission prompts on any node; ask: every non-read tool asks (lead or user, per the project's approval routing). Ignored for the coordinator, the lead and read-only roles
@@ -4780,11 +4849,11 @@ export interface components {
             read_only?: boolean | null;
             role: string;
             /**
-             * @description The role's first runtime (runtimes[0])
+             * @description Derived: the first enabled agent's runtime
              * @enum {string}
              */
             runtime: "claude" | "codex" | "antigravity";
-            /** @description Every runtime the role's employees may run on, in display order; each new session takes the (runtime, node) pair with the lowest load score (used quota plus live sessions), so sessions spread over them; a runtime whose quota is tight on a node is only used when every pair is. Empty: [runtime] */
+            /** @description Derived: the enabled agents' runtimes, each once, in order (legacy input: every runtime the role may run on; empty = [runtime]) */
             runtimes?: ("claude" | "codex" | "antigravity")[] | null;
             sandbox: string;
             /** @description Names of the user's remote servers (/api/servers) the role's employees may reach; member roles that are not read-only only. Projects take them at creation and on POST /api/servers/apply-roles */
@@ -4800,6 +4869,18 @@ export interface components {
             /** @enum {string} */
             tier: "coordinator" | "lead" | "member";
             title: string;
+        };
+        RoleAgent: {
+            /** @description Off: kept in the list but never scheduled */
+            enabled: boolean;
+            /** @description Unique in the role; given by the server when empty and kept afterwards (employees record the one their session runs: agent_id) */
+            id?: string;
+            /** @description Typed by hand; '' = the project setting (Claude: thread_model, Codex: thread_codex_model), then the built-in default. Below the project setting and, for members, /model */
+            model?: string;
+            /** @description Candidate nodes ([] = any of the user's nodes; when every listed node was deleted, any node) */
+            node_ids?: string[] | null;
+            /** @enum {string} */
+            runtime: "claude" | "codex" | "antigravity";
         };
         RoleCount: {
             /** Format: int64 */
@@ -5307,6 +5388,16 @@ export interface components {
             /** @description Shown once; the user must change it after signing in */
             temp_password: string;
         };
+        Template: {
+            description: string;
+            edges: components["schemas"]["FlowEdge"][] | null;
+            /** @description The suggested default; the user may change it when adding */
+            enabled_by_default: boolean;
+            /** @description feature / bugfix / research / security */
+            key: string;
+            name: string;
+            steps: components["schemas"]["FlowStep"][] | null;
+        };
         TestGitRepoInputBody: {
             /** @description Unsaved credential to try (generate is not allowed) */
             credential?: components["schemas"]["GitCredentialInput"];
@@ -5436,6 +5527,8 @@ export interface components {
             status: "queued" | "running" | "waiting" | "review" | "done" | "failed" | "paused" | "archived";
             summary: string;
             title: string;
+            /** @description Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false) */
+            truncated: boolean;
             /** Format: date-time */
             updated_at: string;
         };
@@ -5460,6 +5553,8 @@ export interface components {
             repo: string;
         };
         ThreadSession: {
+            /** @description The role agent the session's employee runs on (EmployeeBrief.agent_id) */
+            agent_id?: string;
             /**
              * Format: int64
              * @description The context window ContextUsed is measured against (tokens, as the runtime reports it)
@@ -5569,6 +5664,8 @@ export interface components {
             status: "queued" | "running" | "waiting" | "review" | "done" | "failed" | "paused" | "archived";
             summary: string;
             title: string;
+            /** @description Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false) */
+            truncated: boolean;
             /** Format: date-time */
             updated_at: string;
         };
@@ -5865,6 +5962,12 @@ export interface components {
             path: string;
             push_branches: string[] | null;
             triggers: string[] | null;
+        };
+        WorkflowBatch: {
+            workflows: components["schemas"]["FlowDraft"][] | null;
+        };
+        WorkflowTemplatesBody: {
+            templates: components["schemas"]["Template"][] | null;
         };
         WorkflowsBody: {
             workflows: components["schemas"]["Flow"][] | null;
@@ -9917,7 +10020,10 @@ export interface operations {
     };
     "list-schedules": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only the schedules that wake this thread (its lead or a member on one of its tasks) */
+                thread_no?: number;
+            };
             header?: never;
             path: {
                 pid: string;
@@ -10240,6 +10346,38 @@ export interface operations {
         responses: {
             /** @description Created */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "get-project-thread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                no: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12486,6 +12624,35 @@ export interface operations {
             };
         };
     };
+    "list-workflow-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowTemplatesBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "list-workflows": {
         parameters: {
             query?: never;
@@ -12535,6 +12702,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Flow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "create-workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowBatch"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowsBody"];
                 };
             };
             /** @description Error */

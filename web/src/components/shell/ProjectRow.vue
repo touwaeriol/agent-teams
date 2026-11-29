@@ -1,22 +1,27 @@
 <script setup lang="ts">
 import { $t } from "@/i18n";
 import { RouterLink } from "vue-router";
+import { usePrefetchProject } from "@/api/prefetch";
 import type { ProjectView } from "@/api/views";
 import { CodeXml } from "lucide-vue-next";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import SessionMark from "@/components/app/session/SessionMark.vue";
-import { homeOf, isSession, sessionMark } from "@/components/app/session/session";
+import { isSession, sessionMark } from "@/components/app/session/session";
 import { cn } from "@/lib/utils";
+import { useBoardLink } from "./lastBoard";
 import ProjectMenu from "./ProjectMenu.vue";
 
-defineProps<{ project: ProjectView; current: boolean }>();
+const props = defineProps<{ project: ProjectView; current: boolean }>();
 const emit = defineEmits<{ navigate: [] }>();
+const linkOf = useBoardLink();
+// Sessions open their own page, not a board.
+const prefetch = usePrefetchProject(() => (isSession(props.project) ? null : props.project.id));
 </script>
 
 <template>
-  <div :class="cn('group relative flex h-9 items-center rounded-lg', current ? 'bg-accent font-semibold' : 'hover:bg-accent/60')">
+  <div :class="cn('group relative flex h-9 items-center rounded-lg', current ? 'bg-accent font-semibold' : 'hover:bg-accent/60')" v-on="prefetch">
     <RouterLink
-      :to="homeOf(project)"
+      :to="linkOf(project)"
       :aria-current="current ? 'page' : undefined"
       class="flex h-full min-w-0 flex-1 items-center gap-2.5 px-2.5"
       @click="emit('navigate')"

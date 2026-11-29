@@ -1,7 +1,8 @@
 // SSE frames (api.md §1) written straight into the vue-query cache, so every
 // page that shows a thread, message, task or question updates in place.
-import type { QueryClient } from "@tanstack/vue-query";
-import { keys, type MessagePages } from "./queries";
+import type { QueryClient, QueryKey } from "@tanstack/vue-query";
+import { liveWrite, streamReset } from "@/lib/liveCache";
+import { fetchThread, keys, type MessagePages } from "./queries";
 import type {
   ActivityView,
   CheckView,
@@ -82,9 +83,12 @@ function appendPaged<T extends object>(page: Page<T> | undefined, item: T): Page
   return { ...page, items: [...page.items, item] };
 }
 
+/** Thread no of the project: from its list, or the full view of a thread opened before the list arrived (useThreadByNo). */
 function threadOf(qc: QueryClient, pid: string, no: number | null | undefined): ThreadView | undefined {
   if (no === null || no === undefined) return undefined;
-  return qc.getQueryData<ThreadView[]>(keys.threads(pid))?.find((t) => t.no === no);
+  const listed = qc.getQueryData<ThreadView[]>(keys.threads(pid))?.find((t) => t.no === no);
+  const tid = listed ? undefined : qc.getQueryData<string>(keys.threadNo(pid, no));
+  return listed ?? (tid ? qc.getQueryData<ThreadDetail>(keys.thread(tid)) : undefined);
 }
 
 /** The conversation a thread number belongs to: the thread (cid = tid) or the coordinator. */
@@ -95,18 +99,18 @@ function conversationOf(qc: QueryClient, pid: string, no: number | null | undefi
 
 /** Rewrites one thread in the project list and in its own query (live events, optimistic updates). */
 export function patchThread(qc: QueryClient, pid: string, tid: string, patch: (t: ThreadView) => ThreadView) {
-  qc.setQueryData<ThreadView[]>(keys.threads(pid), (list) => list?.map((t) => (t.id === tid ? patch(t) : t)));
-  qc.setQueryData<ThreadDetail>(keys.thread(tid), (t) => (t ? { ...t, ...patch(t) } : t));
+  liveWrite<ThreadView[]>(qc, keys.threads(pid), (list) => list?.map((t) => (t.id === tid ? patch(t) : t)));
+  liveWrite<ThreadDetail>(qc, keys.thread(tid), (t) => (t ? { ...t, ...patch(t) } : t));
 }
 
 function onMessage(qc: QueryClient, _pid: string, d: { conversation_id: string; message: MessageView }) {
-  qc.setQueryData<MessagePages>(keys.messages(d.conversation_id), (data) => appendMessage(data, d.message));
+  liveWrite<MessagePages>(qc, keys.messages(d.conversation_id), (data) => appendMessage(data, d.message));
 }
 
 /** A deleted thread leaves every list; its own queries are dropped. */
 export function onThreadDeleted(qc: QueryClient, pid: string, d: { id: string; no: number }) {
-  qc.setQueryData<ThreadView[]>(keys.threads(pid), (list) => list?.filter((t) => t.id !== d.id));
-  qc.setQueryData<OfficeSnapshot>(keys.office(pid), (s) => (s ? { ...s, threads: s.threads.filter((t) => t.id !== d.id) } : s));
+  liveWrite<ThreadView[]>(qc, keys.threads(pid), (list) => list?.filter((t) => t.id !== d.id));
+  liveWrite<OfficeSnapshot>(qc, keys.office(pid), (s) => (s ? { ...s, threads: s.threads.filter((t) => t.id !== d.id) } : s));
   qc.removeQueries({ queryKey: keys.thread(d.id) });
   qc.invalidateQueries({ queryKey: keys.waiting(pid) });
   qc.invalidateQueries({ queryKey: keys.overview(pid) });
@@ -118,11 +122,10 @@ function onThread(qc: QueryClient, pid: string, d: { thread?: ThreadView; delete
   if (!d.thread) return;
   const thread = d.thread;
   const sortByNo = (list: ThreadView[]) => list.slice().sort((a, b) => b.no - a.no);
-  qc.setQueryData<ThreadView[]>(keys.threads(pid), (list) => (list ? sortByNo(upsert(list, thread)) : list));
-  qc.setQueryData<ThreadDetail>(keys.thread(thread.id), (t) => (t ? { ...t, ...thread } : t));
-  qc.setQueryData<OfficeSnapshot>(keys.office(pid), (s) => (s ? { ...s, threads: upsert(s.threads, thread) } : s));
-  qc.invalidateQueries({ queryKey: keys.waiting(pid) });
-  qc.invalidateQueries({ queryKey: keys.overview(pid) });
+  liveWrite<ThreadView[]>(qc, keys.threads(pid), (list) => (list ? sortByNo(upsert(list, thread)) : list));
+  liveWrite<ThreadDetail>(qc, keys.thread(thread.id), (t) => (t ? { ...t, ...thread } : t));
+  liveWrite<OfficeSnapshot>(qc, keys.office(pid), (s) => (s ? { ...s, threads: upsert(s.threads, thread) } : s));
+  refreshWaiting(qc, pid);
 }
 
 function onMainTask(qc: QueryClient, pid: string, d: { thread_no: number; main_tasks: MainTaskView[] }) {
@@ -130,23 +133,40 @@ function onMainTask(qc: QueryClient, pid: string, d: { thread_no: number; main_t
   if (t) patchThread(qc, pid, t.id, (x) => ({ ...x, main_tasks: d.main_tasks }));
 }
 
-/** At most one office snapshot refetch per project in this window (trailing): a burst of task events is one fetch. */
-export const OFFICE_REFRESH_MS = 750;
-const officeRefresh = new WeakMap<QueryClient, Map<string, ReturnType<typeof setTimeout>>>();
+const later = new WeakMap<QueryClient, Map<string, ReturnType<typeof setTimeout>>>();
 
-/** Refetches the project's office snapshot at the end of the current window (one is already due: nothing). */
-export function refreshOffice(qc: QueryClient, pid: string): void {
-  let due = officeRefresh.get(qc);
-  if (!due) officeRefresh.set(qc, (due = new Map()));
-  if (due.has(pid)) return;
+/** Runs fn once at the end of a window of ms per (client, id): a burst of calls is one run (trailing). */
+export function throttled(qc: QueryClient, id: string, ms: number, fn: () => void): void {
+  let due = later.get(qc);
+  if (!due) later.set(qc, (due = new Map()));
+  if (due.has(id)) return;
   const pending = due;
   pending.set(
-    pid,
+    id,
     setTimeout(() => {
-      pending.delete(pid);
-      qc.invalidateQueries({ queryKey: keys.office(pid) });
-    }, OFFICE_REFRESH_MS),
+      pending.delete(id);
+      fn();
+    }, ms),
   );
+}
+
+/** Invalidates key at the end of the current window of ms (one is already due: nothing). */
+export function invalidateSoon(qc: QueryClient, key: QueryKey, ms: number): void {
+  throttled(qc, JSON.stringify(key), ms, () => qc.invalidateQueries({ queryKey: key }));
+}
+
+/** At most one office snapshot refetch per project in this window (trailing): a burst of task events is one fetch. */
+export const OFFICE_REFRESH_MS = 750;
+/** The same for the waiting list and the overview, which thread and question events make stale. */
+export const WAITING_REFRESH_MS = 400;
+
+/** Refetches the project's office snapshot at the end of the current window (one is already due: nothing). */
+export const refreshOffice = (qc: QueryClient, pid: string) => invalidateSoon(qc, keys.office(pid), OFFICE_REFRESH_MS);
+
+/** Refetches what thread and question events make stale but do not carry: the waiting list and the overview. */
+function refreshWaiting(qc: QueryClient, pid: string) {
+  invalidateSoon(qc, keys.waiting(pid), WAITING_REFRESH_MS);
+  invalidateSoon(qc, keys.overview(pid), WAITING_REFRESH_MS);
 }
 
 /**
@@ -156,7 +176,7 @@ export function refreshOffice(qc: QueryClient, pid: string): void {
  */
 function onTask(qc: QueryClient, pid: string, d: { thread_no: number; task: TaskView; counts?: ThreadView["counts"] }) {
   const t = threadOf(qc, pid, d.thread_no);
-  if (t) qc.setQueryData<TaskView[]>(keys.tasks(t.id), (list) => (list ? upsert(list, d.task) : list));
+  if (t) liveWrite<TaskView[]>(qc, keys.tasks(t.id), (list) => (list ? upsert(list, d.task) : list));
   if (t && d.counts) {
     const counts = d.counts;
     patchThread(qc, pid, t.id, (x) => ({ ...x, counts: { ...x.counts, ...counts } }));
@@ -166,20 +186,20 @@ function onTask(qc: QueryClient, pid: string, d: { thread_no: number; task: Task
 
 function onQuestion(qc: QueryClient, pid: string, d: { thread_no?: number | null; question: QuestionView }) {
   const cid = conversationOf(qc, pid, d.thread_no ?? d.question.thread_no);
-  if (cid) qc.setQueryData<QuestionView[]>(keys.questions(cid), (list) => (list ? upsert(list, d.question) : list));
+  if (cid) liveWrite<QuestionView[]>(qc, keys.questions(cid), (list) => (list ? upsert(list, d.question) : list));
   const t = threadOf(qc, pid, d.thread_no ?? d.question.thread_no);
-  if (t) qc.setQueryData<ThreadDetail>(keys.thread(t.id), (x) => (x?.questions ? { ...x, questions: upsert(x.questions, d.question) } : x));
-  qc.invalidateQueries({ queryKey: keys.waiting(pid) });
+  if (t) liveWrite<ThreadDetail>(qc, keys.thread(t.id), (x) => (x?.questions ? { ...x, questions: upsert(x.questions, d.question) } : x));
+  invalidateSoon(qc, keys.waiting(pid), WAITING_REFRESH_MS);
 }
 
 function onMail(qc: QueryClient, pid: string, d: { thread_no: number; mail: MailView }) {
   const t = threadOf(qc, pid, d.thread_no);
-  if (t) qc.setQueryData<Page<MailView>>(keys.mail(t.id), (p) => appendPaged(p, d.mail));
+  if (t) liveWrite<Page<MailView>>(qc, keys.mail(t.id), (p) => appendPaged(p, d.mail));
 }
 
 function onActivity(qc: QueryClient, pid: string, d: ActivityView) {
   const t = threadOf(qc, pid, d.thread_no);
-  if (t) qc.setQueryData<Page<ActivityView>>(keys.activity(t.id), (p) => appendPaged(p, d));
+  if (t) liveWrite<Page<ActivityView>>(qc, keys.activity(t.id), (p) => appendPaged(p, d));
 }
 
 function employeeId(frame: StatusFrame): string {
@@ -203,23 +223,23 @@ function onStatus(qc: QueryClient, pid: string, d: StatusFrame) {
     if (!t.members.some((m) => m.id === id)) continue;
     const after = (m: EmployeeBrief) => memberAfter(m, d, t.no);
     patchThread(qc, pid, t.id, (x) => ({ ...x, members: x.members.map(after) }));
-    qc.setQueryData<ThreadView["members"]>(keys.members(t.id), (list) => list?.map(after));
+    liveWrite<ThreadView["members"]>(qc, keys.members(t.id), (list) => list?.map(after));
   }
-  qc.setQueryData<StatusFrame[]>(statusLogKey(pid), (log) => [...(log ?? []), d].slice(-STATUS_LOG_LIMIT));
+  liveWrite<StatusFrame[]>(qc, statusLogKey(pid), (log) => [...(log ?? []), d].slice(-STATUS_LOG_LIMIT));
 }
 
 export const statusLogKey = (pid: string) => ["p", pid, "status-log"] as const;
 
 function onMerge(qc: QueryClient, pid: string, d: { thread_no: number; entry: MergeEntryView }) {
   const t = threadOf(qc, pid, d.thread_no);
-  if (t) qc.setQueryData<MergeEntryView[]>(keys.mergeQueue(t.id), (list) => (list ? upsert(list, d.entry) : list));
-  qc.setQueryData<OfficeSnapshot>(keys.office(pid), (s) => (s ? { ...s, merge_queue: upsert(s.merge_queue, d.entry) } : s));
+  if (t) liveWrite<MergeEntryView[]>(qc, keys.mergeQueue(t.id), (list) => (list ? upsert(list, d.entry) : list));
+  liveWrite<OfficeSnapshot>(qc, keys.office(pid), (s) => (s ? { ...s, merge_queue: upsert(s.merge_queue, d.entry) } : s));
 }
 
 function onCi(qc: QueryClient, pid: string, d: { thread_no: number; checks: CheckView[] }) {
   const t = threadOf(qc, pid, d.thread_no);
-  if (t) qc.setQueryData(keys.checks(t.id), d.checks);
-  qc.setQueryData<OfficeSnapshot>(keys.office(pid), (s) => (s ? { ...s, ci: { ...s.ci, [d.thread_no]: d.checks } } : s));
+  if (t) liveWrite(qc, keys.checks(t.id), () => d.checks);
+  liveWrite<OfficeSnapshot>(qc, keys.office(pid), (s) => (s ? { ...s, ci: { ...s.ci, [d.thread_no]: d.checks } } : s));
 }
 
 /** A memory file was written or deleted: refetch the list, the open files and the overview box. */
@@ -232,9 +252,55 @@ function onSessionControls(qc: QueryClient, pid: string, _d: { thread_id: string
   qc.invalidateQueries({ queryKey: keys.sessionControls(pid) });
 }
 
-function onDeliverable(qc: QueryClient, pid: string, _d: { deliverable: DeliverableView }) {
-  qc.invalidateQueries({ queryKey: keys.allDeliverables(pid) });
-  qc.invalidateQueries({ queryKey: keys.overview(pid) });
+type DeliverableList = { items?: DeliverableView[] | null };
+
+/** Hosted lone images: lists asked with no_images leave them out. */
+const loneImage = (d: DeliverableView) => d.detail?.hosted === true && d.detail?.render === "image";
+
+/** Replaces the deliverable in place, or puts a new one first (lists are newest first). */
+function upsertNewest(page: DeliverableList | undefined, d: DeliverableView): DeliverableList | undefined {
+  if (!page) return page;
+  const items = page.items ?? [];
+  return { ...page, items: items.some((x) => x.id === d.id) ? upsert(items, d) : [d, ...items] };
+}
+
+/**
+ * Whether a cached deliverable list (under keys.allDeliverables) takes d as it is: true / false, or
+ * "refetch" when it filters by a search the page cannot evaluate. Keys: [p, pid, deliverables, kind | #ids | #thread, …].
+ */
+function listTakes(key: QueryKey, d: DeliverableView): boolean | "refetch" {
+  const [, , , kind, arg, noImages] = key;
+  if (kind === "#ids") return String(arg).split(",").includes(d.id);
+  if (kind === "#thread") return arg === d.thread_no && !loneImage(d);
+  if (arg) return "refetch";
+  return (!kind || kind === d.kind) && !(noImages && loneImage(d));
+}
+
+/** The library's 已使用 (storage_bytes) comes with the unfiltered lists: refetched at most this often. */
+export const STORAGE_REFRESH_MS = 2000;
+
+const isMainList = (key: QueryKey) => !key[3] && !key[4];
+
+/** What a deliverable frame does to one cached list: drop the id, take the item, or refetch (a search). */
+function changeList(qc: QueryClient, key: QueryKey, item: DeliverableView, deleted: boolean) {
+  if (deleted) return liveWrite<DeliverableList>(qc, key, (page) => page && { ...page, items: (page.items ?? []).filter((x) => x.id !== item.id) });
+  const takes = listTakes(key, item);
+  if (takes === "refetch") return qc.invalidateQueries({ queryKey: key, exact: true });
+  if (takes) liveWrite<DeliverableList>(qc, key, (page) => upsertNewest(page, item));
+}
+
+/**
+ * A deliverable was published, changed or deleted ({deliverable: {id}, op: "delete"}): written into
+ * (or dropped from) every cached list it belongs in; the unfiltered lists also refetch their 已使用.
+ */
+function onDeliverable(qc: QueryClient, pid: string, d: { deliverable?: DeliverableView; op?: "delete" }) {
+  const item = d?.deliverable;
+  if (!item?.id) return qc.invalidateQueries({ queryKey: keys.allDeliverables(pid) });
+  for (const [key] of qc.getQueriesData({ queryKey: keys.allDeliverables(pid) })) {
+    changeList(qc, key, item, d.op === "delete");
+    if (isMainList(key)) invalidateSoon(qc, key, STORAGE_REFRESH_MS);
+  }
+  invalidateSoon(qc, keys.overview(pid), WAITING_REFRESH_MS);
 }
 
 /** A schedule was created, changed, ended or deleted (by an agent, a run or the page): refetch the list. */
@@ -250,10 +316,11 @@ function onNode(qc: QueryClient, pid: string) {
 export const layoutTickKey = (pid: string) => ["p", pid, "layout-tick"] as const;
 
 function onLayout(qc: QueryClient, pid: string) {
-  qc.setQueryData<number>(layoutTickKey(pid), (n) => (n ?? 0) + 1);
+  liveWrite<number>(qc, layoutTickKey(pid), (n) => (n ?? 0) + 1);
 }
 
 function onReset(qc: QueryClient, pid: string) {
+  streamReset(pid);
   qc.invalidateQueries({ queryKey: keys.projectScope(pid) });
   qc.invalidateQueries({ queryKey: ["t"] });
   qc.invalidateQueries({ queryKey: ["c"] });
@@ -271,16 +338,26 @@ export interface ContextEvent {
   updated_at?: string;
 }
 
+/** A burst of stored breakdowns for one session is one thread fetch. */
+export const CONTEXT_REFRESH_MS = 1000;
+
+/** Fetches the thread again and copies its session (context_used/max) into the project list. */
+function refreshSession(qc: QueryClient, pid: string, tid: string) {
+  throttled(qc, `session:${tid}`, CONTEXT_REFRESH_MS, () =>
+    qc
+      .fetchQuery({ queryKey: keys.thread(tid), queryFn: () => fetchThread(tid), staleTime: 0 })
+      .then((t) => patchThread(qc, pid, tid, (x) => ({ ...x, session: t.session })))
+      .catch(() => undefined),
+  );
+}
+
 function onContext(qc: QueryClient, pid: string, d: ContextEvent) {
   if (!d?.conversation_id) return;
-  qc.setQueryData<ContextEvent>(keys.contextEvent(d.conversation_id), d);
+  liveWrite<ContextEvent>(qc, keys.contextEvent(d.conversation_id), () => d);
   qc.invalidateQueries({ queryKey: keys.contextDetail(d.conversation_id) });
-  // A stored breakdown also rewrote the session's totals (context_used/max): the bar above the
-  // categories reads them from the thread, which a refresh between turns does not otherwise refetch.
-  if (d.updated_at) {
-    qc.invalidateQueries({ queryKey: keys.threads(pid), exact: true });
-    qc.invalidateQueries({ queryKey: keys.thread(d.conversation_id), exact: true });
-  }
+  // A stored breakdown also rewrote the session's totals (context_used/max), which the bar above the
+  // categories reads from the thread: refetch that one thread, not the whole list.
+  if (d.updated_at) refreshSession(qc, pid, d.conversation_id);
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

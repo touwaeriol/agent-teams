@@ -43,6 +43,7 @@ import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import IconMenu from "@/components/common/IconMenu.vue";
 import { threadActive } from "@/lib/live";
 import { askNotificationPermission } from "@/lib/reminders";
+import { useMountOnce } from "@/lib/mountOnce";
 import { keyLabel, threadShortcut } from "@/lib/shortcuts";
 import { reminderLabel, reminderPresets } from "@/lib/threadList";
 import { toast } from "@/lib/toast";
@@ -146,6 +147,8 @@ function pickReminder(command: string) {
 }
 
 const setConfirm = (kind: "complete" | "archive" | "delete", open: boolean) => (confirm.value = open ? kind : null);
+/** The confirm dialogs are mounted the first time one is asked for (a list has a menu per row). */
+const confirming = useMountOnce(() => confirm.value !== null);
 
 const SHORTCUT: Record<string, () => void> = { prev: () => go(props.nav?.prev), next: () => go(props.nav?.next), resolve };
 function onKey(e: KeyboardEvent) {
@@ -204,32 +207,34 @@ defineExpose({ resolve });
       <el-dropdown-item command="delete" class="is-destructive"><Trash2 /> {{ $t("删除") }}</el-dropdown-item>
     </template>
   </IconMenu>
-  <ConfirmAction
-    :open="confirm === 'complete'"
-    :title="doneNotice.title"
-    :description="doneNotice.description"
-    :confirm-label="$t('标记为完成')"
-    variant="default"
-    @update:open="(o) => setConfirm('complete', o)"
-    @confirm="complete.mutate()"
-  />
-  <ConfirmAction
-    :open="confirm === 'archive'"
-    :title="notice.title"
-    :description="notice.description"
-    :confirm-label="$t('归档')"
-    variant="default"
-    @update:open="(o) => setConfirm('archive', o)"
-    @confirm="archive.mutate()"
-  />
-  <ConfirmAction
-    :open="confirm === 'delete'"
-    :title="$t('删除 #{no} {title}？', { no: thread.no, title: thread.title })"
-    :description="$t('会关掉员工的会话、取消没做完的任务、删掉节点上的工作目录（包括未推送的改动）和成员分支，对话、任务和审批记录一并删除，不能恢复。它做的交付物会留在资料库里。')"
-    :confirm-label="$t('删除')"
-    @update:open="(o) => setConfirm('delete', o)"
-    @confirm="remove.mutate()"
-  />
+  <template v-if="confirming">
+    <ConfirmAction
+      :open="confirm === 'complete'"
+      :title="doneNotice.title"
+      :description="doneNotice.description"
+      :confirm-label="$t('标记为完成')"
+      variant="default"
+      @update:open="(o) => setConfirm('complete', o)"
+      @confirm="complete.mutate()"
+    />
+    <ConfirmAction
+      :open="confirm === 'archive'"
+      :title="notice.title"
+      :description="notice.description"
+      :confirm-label="$t('归档')"
+      variant="default"
+      @update:open="(o) => setConfirm('archive', o)"
+      @confirm="archive.mutate()"
+    />
+    <ConfirmAction
+      :open="confirm === 'delete'"
+      :title="$t('删除 #{no} {title}？', { no: thread.no, title: thread.title })"
+      :description="$t('会关掉员工的会话、取消没做完的任务、删掉节点上的工作目录（包括未推送的改动）和成员分支，对话、任务和审批记录一并删除，不能恢复。它做的交付物会留在资料库里。')"
+      :confirm-label="$t('删除')"
+      @update:open="(o) => setConfirm('delete', o)"
+      @confirm="remove.mutate()"
+    />
+  </template>
   <ReminderDialog v-if="customReminder" v-model:open="customReminder" :thread="thread" @pick="setReminder" />
   <FeedbackDialog v-if="feedback" v-model:open="feedback" :thread="thread" />
 </template>

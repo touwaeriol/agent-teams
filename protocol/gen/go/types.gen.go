@@ -11061,6 +11061,10 @@ func (j *TaskSummary) UnmarshalJSON(value []byte) error {
 }
 
 type TeamMember struct {
+	// Id of the role's agent configuration (runtime + model + nodes) the member runs
+	// on
+	Agent *string `json:"agent,omitempty,omitzero"`
+
 	// Name corresponds to the JSON schema field "name".
 	Name string `json:"name"`
 

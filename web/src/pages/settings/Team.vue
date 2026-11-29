@@ -4,6 +4,7 @@
 import { $t, serverText } from "@/i18n";
 import { computed, ref, watch } from "vue";
 import { roles as roleActions } from "@/api/actions";
+import { ApiError } from "@/api/client";
 import { useAction } from "@/api/mutations";
 import { useQueryClient } from "@tanstack/vue-query";
 import { conversationModels, keys, useProjects, useRoles } from "@/api/queries";
@@ -15,6 +16,7 @@ import Loading from "@/components/common/Loading.vue";
 import Spinner from "@/components/common/Spinner.vue";
 import ApplyRoleServers from "@/components/app/servers/ApplyRoleServers.vue";
 import NavButton from "@/components/shell/NavButton.vue";
+import { agentFieldErrors } from "@/lib/agents";
 import { fromPreset, LEVEL, newRole, roleProblems, sortRoles } from "@/lib/roles";
 import PresetMenu from "./team/PresetMenu.vue";
 import RoleCard from "./team/RoleCard.vue";
@@ -29,12 +31,22 @@ const draft = ref<RoleView[] | null>(null);
 const saved = computed(() => sortRoles(roles.data.value?.roles ?? []));
 watch(() => roles.data.value, (d) => d && (draft.value = sortRoles(d.roles ?? [])), { immediate: true });
 const client = useQueryClient();
-// Saving also brings the coordinators' and the open threads' leads' models in line: refresh what the chat boxes show.
+// The draft starts again from the PUT's answer (not a later refetch): the server derived the legacy
+// fields from the agents, and a draft with stale ones would read as an older client's edit next
+// time (roles.LegacyEdit) and lose the agents. Saving also brings the coordinators' and the open
+// threads' leads' models in line: refresh what the chat boxes show.
 const save = useAction(() => roleActions.save(ordered(draft.value ?? [])), {
-  invalidate: [keys.roles],
   success: $t("岗位模板已保存"),
-  onSuccess: () => void client.invalidateQueries(conversationModels),
+  onSuccess: (body) => {
+    client.setQueryData(keys.roles, body);
+    void client.invalidateQueries({ queryKey: keys.rolesYaml });
+    void client.invalidateQueries(conversationModels);
+  },
 });
+// The server's problems with each role's agents, shown on their rows (by index) until the draft
+// changes: a removed, moved or added row or role would put them on another.
+const fieldErrors = computed(() => (save.error.value instanceof ApiError ? save.error.value.fields : []));
+watch(draft, () => save.error.value && save.reset());
 const layout = useOfficeLayout();
 const dirty = computed(() => draft.value !== null && isDirty(draft.value, saved.value));
 const problems = computed(() => roleProblems(draft.value ?? []));
@@ -102,7 +114,14 @@ const PILL = "rounded-full px-2.5 py-1";
       />
       <YamlEditor v-if="yaml" />
       <div v-else class="grid gap-3.5 lg:grid-cols-2">
-        <RoleCard v-for="(r, i) in draft" :key="r.id || `new-${i}`" :role="r" :roles="draft" :layout="layout" @change="(p) => setRole(i, p)" @remove="removeRole(i)" />
+        <RoleCard
+          v-for="(r, i) in draft"
+          :key="r.id || `new-${i}`"
+          :role="r"
+          :roles="draft"
+          :layout="layout"
+          :agent-errors="agentFieldErrors(fieldErrors, i)"
+          @change="(p) => setRole(i, p)" @remove="removeRole(i)" />
       </div>
     </div>
   </main>

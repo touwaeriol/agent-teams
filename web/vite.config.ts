@@ -38,6 +38,8 @@ export default defineConfig({
     Components({ resolvers: [elementPlus], dts: path.resolve(__dirname, "src/components.d.ts"), dirs: [] }),
   ],
   resolve: { alias: { "@": path.resolve(__dirname, "src") } },
+  // Each build gets its own id: the query cache on disk (api/persistCache.ts) of another build is dropped.
+  define: { __BUILD_ID__: JSON.stringify(process.env.BUILD_ID || Date.now().toString(36)) },
   build: {
     outDir: path.resolve(__dirname, "dist"),
     emptyOutDir: true,

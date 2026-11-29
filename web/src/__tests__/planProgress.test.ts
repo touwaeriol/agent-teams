@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Plan progress outside the thread: the list row shows the current step and unfolds the whole
 // plan from its "x/y" tag; the coordinator's thread card shows "x/y" and the current step.
+import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -16,7 +17,7 @@ const planned = (patch: Partial<ThreadView> = {}) =>
 
 const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { template: "<div/>" } }] });
 const row = (t: ThreadView) =>
-  mount(ThreadRow, { props: { thread: t, line: "", menu: false, mark: "working", now: Date.parse("2026-11-14T11:00:00Z") }, global: { plugins: [router] } });
+  mount(ThreadRow, { props: { thread: t, line: "", menu: false, mark: "working", now: Date.parse("2026-11-14T11:00:00Z") }, global: { plugins: [router, [VueQueryPlugin, { queryClient: new QueryClient() }]] as never[] } });
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -67,7 +68,7 @@ describe("ThreadRow plan", () => {
   it("compact rows show no plan", () => {
     const w = mount(ThreadRow, {
       props: { thread: planned(), line: "", menu: false, mark: "done", now: 0, compact: true },
-      global: { plugins: [router] },
+      global: { plugins: [router, [VueQueryPlugin, { queryClient: new QueryClient() }]] as never[] },
     });
     expect(w.find("[data-tags]").exists()).toBe(false);
   });

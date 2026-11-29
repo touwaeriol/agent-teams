@@ -1,17 +1,40 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { reactive } from "vue";
-import type { RoleView } from "@/api/views";
-import { addEdge, checkedFlows, draftOf, flowPreview, freeName, layout, looseSteps, newStepId, NO_FLOW, presets, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
+import type { FlowTemplate, RoleView } from "@/api/views";
+import { setLocale } from "@/i18n";
+import * as flow from "./flow";
+import { type FlowAdjust, addEdge, blankDraft, checkedFlows, draftOf, flowPreview, freeName, templateDraft, layout, looseSteps, newStepId, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
 
 const role = (tier: string, key: string, title: string) => ({ tier, role: key, title }) as unknown as RoleView;
 const team = [role("coordinator", "coordinator", "统筹"), role("lead", "lead", "组长"), role("member", "dev", "开发"), role("member", "qa", "测试")];
 
 describe("workflow page logic", () => {
+  afterEach(() => setLocale("zh-CN"));
+
+  it("turns a template into a draft in the interface language, named apart and with the chosen switch", async () => {
+    const t: FlowTemplate = {
+      key: "feature", name: "功能开发", description: "做一个新功能或较大的改动：先问清需求、出设计给用户确认，再拆开并行开发。", enabled_by_default: true,
+      steps: [{ id: "requirements", kind: "work", name: "确认需求", instructions: "", x: 0, y: 130 }, { id: "x", name: "未知的文字 {a}", optional: true }],
+      edges: [{ from: "requirements", to: "x", kind: "next" }, { from: "x", to: "requirements", kind: "reject", label: "未知标签" }],
+    };
+    const zh = templateDraft(t, false, [{ name: "功能开发" }]);
+    expect(zh).toMatchObject({ name: "功能开发 2", enabled_by_default: false });
+    expect(zh.steps?.[1]).toEqual({ id: "x", name: "未知的文字 {a}", instructions: "", optional: true });
+    expect(zh.edges?.[0]).not.toHaveProperty("label");
+    expect(t.steps?.[0]?.name).toBe("确认需求"); // the template is not changed
+    await setLocale("en");
+    const en = templateDraft(t, true, []);
+    expect(en.name).toBe("Feature development");
+    expect(en.steps?.[0]?.name).not.toBe("确认需求");
+    expect(en).toMatchObject({ enabled_by_default: true, edges: [{ kind: "next" }, { label: "未知标签" }] });
+  });
+
   it("offers member roles then the lead, and names unknown roles", () => {
     const choices = roleChoices(team);
     expect(choices.map((c) => c.value)).toEqual(["dev", "qa", "lead"]);
     expect(roleLabel("qa", choices)).toBe("测试");
-    expect(roleLabel("", choices)).toBe("我");
+    expect(roleLabel("", choices)).toBe("");
+    expect(roleLabel(undefined, choices)).toBe("");
     expect(roleLabel("ghost", choices)).toContain("已不在团队");
   });
 
@@ -42,10 +65,9 @@ describe("workflow page logic", () => {
     expect(d.edges).toEqual([]);
   });
 
-  it("builds presets on the user's roles and finds free ids and names", () => {
-    const [dev, parallel] = presets(team);
-    expect(dev?.draft.steps?.map((s) => s.role)).toEqual(["dev", "qa", "dev", "lead"]);
-    expect(parallel?.draft.edges?.filter((e) => e.from === "ok")).toHaveLength(2);
+  it("starts blank with one step and no role, and finds free ids and names", () => {
+    expect(blankDraft().steps?.map((s) => s.role)).toEqual([""]);
+    expect("presets" in flow).toBe(false);
     expect(newStepId([{ id: "s1", name: "", role: "" }, { id: "s3", name: "", role: "" }])).toBe("s2");
     const flows = [{ name: "新流程" }, { name: "新流程 2" }] as never[];
     expect(freeName("新流程", flows)).toBe("新流程 3");
@@ -65,23 +87,32 @@ describe("workflow page logic", () => {
   });
 
   it("copies a saved flow out of Vue's reactive cache (the page opens it on load)", () => {
-    const saved = reactive({ id: "wf1", name: "f", description: "", is_default: true, created_at: "", updated_at: "", steps: [{ id: "a", name: "A", role: "dev" }], edges: [] });
+    const saved = reactive({ id: "wf1", name: "f", description: "", enabled_by_default: true, created_at: "", updated_at: "", steps: [{ id: "a", name: "A", role: "dev" }], edges: [] });
     const d = draftOf(saved);
     d.steps![0]!.name = "B";
     expect(saved.steps[0]!.name).toBe("A");
   });
 
-  it("lets a project pick several flows, or none alone", () => {
-    const all = ["a", "b", "c"];
-    expect(checkedFlows([], all)).toEqual(all);
-    expect(checkedFlows([NO_FLOW], all)).toEqual([]);
-    expect(checkedFlows(["c", "gone", "a"], all)).toEqual(["a", "c"]);
-    expect(toggleFlow([], all, "b", false)).toEqual(["a", "c"]);
-    expect(toggleFlow(["a", "c"], all, "b", true)).toEqual([]);
-    expect(toggleFlow(["a"], all, "a", false)).toEqual([NO_FLOW]);
-    expect(toggleFlow([NO_FLOW], all, "b", true)).toEqual(["b"]);
-    const many = Array.from({ length: 12 }, (_, i) => `f${i}`);
-    expect(toggleFlow([], many, "f0", false)).toHaveLength(10);
+  it("stores a project's flow choice as adjustments to the defaults", () => {
+    const flows = [
+      { id: "a", enabled_by_default: true },
+      { id: "b", enabled_by_default: false },
+      { id: "c", enabled_by_default: true },
+    ];
+    const none = { workflows_enabled: [], workflows_disabled: [] };
+    expect(checkedFlows(flows, none)).toEqual(["a", "c"]);
+    expect(checkedFlows(flows, { workflows_enabled: ["b", "gone"], workflows_disabled: ["c"] })).toEqual(["a", "b"]);
+    const tick = (i: number, adj: FlowAdjust, on: boolean) => toggleFlow(flows, adj, flows[i]!, on);
+    // default on: unticking turns it off, ticking again clears the adjustment
+    expect(tick(0, none, false)).toEqual({ workflows_enabled: [], workflows_disabled: ["a"] });
+    expect(tick(0, { workflows_enabled: [], workflows_disabled: ["a"] }, true)).toEqual(none);
+    expect(tick(0, none, true)).toEqual(none);
+    // default off: ticking turns it on, unticking clears it
+    expect(tick(1, none, true)).toEqual({ workflows_enabled: ["b"], workflows_disabled: [] });
+    expect(tick(1, { workflows_enabled: ["b"], workflows_disabled: [] }, false)).toEqual(none);
+    expect(tick(1, none, false)).toEqual(none);
+    // ids of deleted flows are dropped, the other adjustments stay
+    expect(tick(1, { workflows_enabled: ["gone"], workflows_disabled: ["c", "old"] }, true)).toEqual({ workflows_enabled: ["b"], workflows_disabled: ["c"] });
   });
 
   it("draws a flow small: columns by depth, reject and branch notes", () => {

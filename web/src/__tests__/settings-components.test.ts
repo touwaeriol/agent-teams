@@ -171,14 +171,15 @@ describe("schedule wake-ups", () => {
 
   it("shows the thread's pending wake-ups and deletes one", async () => {
     const spy = api([
-      ["GET", /\/api\/projects\/p1\/schedules$/, [schedule, { ...schedule, id: "sc_2", name: "别的", thread_id: "th9" }, { ...schedule, id: "sc_3", name: "完了", status: "done" }]],
+      ["GET", /\/api\/projects\/p1\/schedules$/, [schedule, { ...schedule, id: "sc_3", name: "完了", status: "done" }]],
       ["DELETE", /\/api\/schedules\/sc_1$/, {}],
     ]);
-    const w = mountWith(ThreadWakeups, { pid: "p1", threadId: "th1" });
+    const w = mountWith(ThreadWakeups, { pid: "p1", no: 3 });
     await flushPromises();
+    // Only this thread's schedules are fetched, not the project's whole list.
+    expect(calls(spy, "GET", /schedules$/).map((r) => new URL(r.url).search)).toEqual(["?thread_no=3"]);
     const box = w.get("[data-thread-wakeups]");
     expect(box.text()).toContain("看 CI");
-    expect(box.text()).not.toContain("别的");
     expect(box.text()).not.toContain("完了");
     await w.get("button[aria-label='取消 看 CI']").trigger("click");
     await flushPromises();
@@ -395,8 +396,8 @@ describe("Team · role model field", () => {
     expect(save.attributes("disabled")).toBeUndefined();
     await save.trigger("click");
     await flushPromises();
-    const body = (await calls(spy, "PUT", /\/api\/roles$/)[0]!.json()) as { roles: { role: string; model: string }[] };
-    expect(body.roles.find((r) => r.role === "coordinator")!.model).toBe("claude-typed-x");
+    const body = (await calls(spy, "PUT", /\/api\/roles$/)[0]!.json()) as { roles: { role: string; agents: { model: string }[] }[] };
+    expect(body.roles.find((r) => r.role === "coordinator")!.agents[0]!.model).toBe("claude-typed-x");
   }, 15000);
 
   it("will not save a role model in the wrong format", async () => {
@@ -421,29 +422,103 @@ describe("Team · role model field", () => {
     expect(cards(w)[2]!.find("[data-testid=model-input-error]").exists()).toBe(true);
     await type(cards(w)[2]!, "us.anthropic.claude-x:0[1m]");
     expect(cards(w)[2]!.find("[data-testid=model-input-error]").exists()).toBe(false);
-    // rev (codex, ""): add Claude Code → a model box per agent; type the Claude one, then drop Codex
-    options(cards(w)[3]!, "agent").find((o) => o.textContent!.includes("Claude Code"))!.click();
+    // rev (codex, ""): add a Claude Code agent → a model box per agent; type the Claude one, then drop Codex
+    const addPlan = (i: number) => cards(w)[i]!.findAll("button").find((b) => b.text().includes("添加方案"))!.trigger("click");
+    await addPlan(3);
     await flushPromises();
     const boxes = cards(w)[3]!.findAll<HTMLInputElement>("input[aria-label=模型]");
     expect(boxes).toHaveLength(2);
-    expect(cards(w)[3]!.text()).toContain("新会话按用量和会话数在几种 agent 间分摊");
+    expect(cards(w)[3]!.text()).toContain("新会话按用量和会话数在各方案间分摊");
     await boxes[1]!.setValue("claude-sonnet-5-5");
     await boxes[1]!.trigger("keyup", { key: "Enter" });
     await flushPromises();
-    options(cards(w)[3]!, "agent").find((o) => o.textContent!.includes("Codex"))!.click();
+    await cards(w)[3]!.get("[aria-label=删除方案]").trigger("click");
     await flushPromises();
-    // dev: add Codex next to Claude Code
-    options(cards(w)[2]!, "agent").find((o) => o.textContent!.includes("Codex"))!.click();
+    // dev: add a second agent and make it Codex
+    await addPlan(2);
+    await flushPromises();
+    options(cards(w)[2]!, "'方案 2 的 agent'").find((o) => o.textContent!.includes("Codex"))!.click();
     await flushPromises();
     expect(info).not.toHaveBeenCalled();
     await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
     await flushPromises();
-    const body = (await calls(spy, "PUT", /\/api\/roles$/)[0]!.json()) as { roles: { role: string; runtime: string; runtimes?: string[]; model: string }[] };
-    expect(body.roles.map((r) => [r.role, r.runtime, (r.runtimes ?? []).join(","), r.model])).toEqual([
-      ["coordinator", "claude", "claude", "claude-fable-5-2"],
-      ["lead", "claude", "claude", ""],
-      ["dev", "claude", "claude,codex", "us.anthropic.claude-x:0[1m]"],
-      ["rev", "claude", "claude", "claude-sonnet-5-5"],
+    type Body = { roles: { role: string; agents: { runtime: string; model: string }[] }[] };
+    const body = (await calls(spy, "PUT", /\/api\/roles$/)[0]!.json()) as Body;
+    expect(body.roles.map((r) => [r.role, r.agents.map((a) => `${a.runtime}:${a.model}`).join(",")])).toEqual([
+      ["coordinator", "claude:claude-fable-5-2"],
+      ["lead", "claude:"],
+      ["dev", "claude:us.anthropic.claude-x:0[1m],codex:"],
+      ["rev", "claude:claude-sonnet-5-5"],
+    ]);
+  }, 15000);
+
+  it("shows the server's problem on its agent row until the draft changes", async () => {
+    const problem = { title: "Unprocessable Entity", status: 422, detail: "岗位设置有误", fields: [{ path: "roles[2].agents[0].model", message: "模型格式不对" }] };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      const path = new URL(req.url).pathname;
+      if (req.method === "PUT") return new Response(JSON.stringify(problem), { status: 422, headers: { "Content-Type": "application/json" } });
+      const body = path === "/api/roles" ? { roles: roles(), warnings: [] } : ["/api/servers", "/api/nodes"].includes(path) ? [] : {};
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const w = mountWith(Team);
+    await flushPromises();
+    await type(cards(w)[2]!, "claude-x");
+    await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
+    await flushPromises();
+    expect(cards(w)[2]!.find("[data-agent-error]").text()).toBe("模型格式不对");
+    // A new row (or a moved / removed one) would put the index on another row: the problem goes.
+    await cards(w)[2]!.findAll("button").find((b) => b.text().includes("添加方案"))!.trigger("click");
+    await flushPromises();
+    expect(w.find("[data-agent-error]").exists()).toBe(false);
+  }, 15000);
+
+  it("starts the draft again from the PUT's answer, so a second save keeps the first one's agents", async () => {
+    // The server derives runtime/runtimes/model from the agents: the answer carries both.
+    type Agent = { id: string; runtime: "claude" | "codex"; model: string; enabled: boolean; node_ids: string[] };
+    const answer = (agents: Agent[]) => {
+      const list = roles();
+      list[2] = { ...list[2]!, agents, runtime: agents[0]!.runtime, runtimes: [...new Set(agents.map((a) => a.runtime))], model: agents[0]!.model };
+      return { roles: list, warnings: [] };
+    };
+    const sonnet: Agent = { id: "claude", runtime: "claude", model: "claude-sonnet-5-5", enabled: true, node_ids: [] };
+    const first = answer([sonnet, { id: "codex", runtime: "codex", model: "", enabled: true, node_ids: [] }]);
+    const second = answer([sonnet, { id: "codex", runtime: "codex", model: "gpt-x", enabled: true, node_ids: [] }]);
+    let puts = 0;
+    let current: unknown = { roles: roles(), warnings: [] };
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      const path = new URL(req.url).pathname;
+      if (req.method === "PUT" && path === "/api/roles") current = [first, second][puts++];
+      const body = path === "/api/roles" ? current : ["/api/servers", "/api/nodes"].includes(path) ? [] : {};
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const w = mountWith(Team);
+    await flushPromises();
+    const save = async () => {
+      await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
+      await flushPromises();
+    };
+    await cards(w)[2]!.findAll("button").find((b) => b.text().includes("添加方案"))!.trigger("click");
+    await flushPromises();
+    options(cards(w)[2]!, "'方案 2 的 agent'").find((o) => o.textContent!.includes("Codex"))!.click();
+    await flushPromises();
+    await save();
+    // The second edit starts from the answer (ids, runtimes claude,codex), not the stale draft.
+    const boxes = cards(w)[2]!.findAll<HTMLInputElement>("input[aria-label=模型]");
+    await boxes[1]!.setValue("gpt-x");
+    await boxes[1]!.trigger("keyup", { key: "Enter" });
+    await flushPromises();
+    await save();
+    type Sent = { roles: { role: string; runtimes: string[]; agents: { id?: string; model: string }[] }[] };
+    const bodies = (await Promise.all(calls(spy, "PUT", /\/api\/roles$/).map((r) => r.json()))) as Sent[];
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]!.roles.find((r) => r.role === "dev")!.agents.map((a) => a.id)).toEqual(["claude", undefined]);
+    const dev = bodies[1]!.roles.find((r) => r.role === "dev")!;
+    expect(dev.runtimes).toEqual(["claude", "codex"]);
+    expect(dev.agents.map((a) => [a.id, a.model])).toEqual([
+      ["claude", "claude-sonnet-5-5"],
+      ["codex", "gpt-x"],
     ]);
   }, 15000);
 });
@@ -707,7 +782,7 @@ describe("LanguageMenu", () => {
     const spy = api([["PUT", /\/api\/me\/locale$/, { id: "u1", email: "a@b.c", display_name: "", role: "member", locale: "zh-CN" }]]);
     const w = mountWith(LanguageMenu);
     await w.get("[aria-label='界面语言']").trigger("click");
-    await flushPromises();
+    await vi.waitFor(() => expect(document.querySelector(".el-dropdown-menu__item")).not.toBeNull());
     const items = [...document.querySelectorAll<HTMLElement>(".el-dropdown-menu__item")];
     expect(items.map((i) => i.textContent?.trim())).toEqual(["跟随浏览器", "简体中文", "English", "한국어", "日本語"]);
     items.find((i) => i.textContent?.trim() === "简体中文")!.click();

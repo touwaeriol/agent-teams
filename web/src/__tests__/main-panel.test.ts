@@ -18,10 +18,13 @@ const project = {
   auto_approve: false, merge_policy: "pr", office_layout: "default", waiting: 0, icon: "", coordinator_model: "", thread_model: "", thread_codex_model: "", thread_effort: "", auto_resume: false,
   threads_active: 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
 };
+const t12 = thread(12, { title: "员工通信" });
 /** Answers GETs by URL fragment (first match), everything else with {}. */
-const routes: [string, unknown][] = [
+const routes: [string | RegExp, unknown][] = [
   ["/coordinator", { conversation_id: "c0", employee, session_state: "active" }],
-  ["/threads", [thread(12, { title: "员工通信" })]],
+  // One thread's full view (the panel replaces the list's item with it).
+  [/\/api\/threads\/[^/?]+(\?|$)|\/threads\/\d+(\?|$)/, t12],
+  ["/threads", [t12]],
   ["/messages", { items: [], next_cursor: null }],
   ["/questions", []],
   ["/waiting", { questions: [], reviews: [] }],
@@ -35,7 +38,7 @@ const routes: [string, unknown][] = [
 async function mountMain(path: string, openNo: number | null) {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = input instanceof Request ? input.url : String(input);
-    const hit = routes.find(([k]) => url.includes(k));
+    const hit = routes.find(([k]) => (typeof k === "string" ? url.includes(k) : k.test(url)));
     return json(hit ? hit[1] : {});
   });
   const blank = { render: () => null };

@@ -107,7 +107,7 @@ func keepMember(ctx context.Context, tx *Tx, projectID string, e Employee, r sto
 	set := map[string]any{"active": true, "spec": jsonOf(r),
 		"role_id": gorm.Expr("(SELECT id FROM at_roles WHERE id = ?)", nilIfEmpty(r.ID))}
 	if !slices.Contains(r.RuntimeList(), e.Runtime) {
-		set["runtime"], set["node_id"], set["model"] = runtimeOf(r), nil, ""
+		set["runtime"], set["agent_id"], set["node_id"], set["model"] = runtimeOf(r), agentOf(r), nil, ""
 	}
 	return tx.Gorm(ctx).Table("at_employees").Where("id = ?", e.ID).Updates(set).Error
 }
@@ -231,12 +231,14 @@ func (l nodeLoad) pick(e Employee, cands []store.Node) *store.Node {
 	return &best
 }
 
-// NodeCandidates are the nodes an employee may run on: the role's configured nodes (any node
-// when they were all deleted), and for Codex only isolated nodes.
+// NodeCandidates are the nodes an employee may run on: its agent's configured nodes (any node
+// when they were all deleted, or the employee's runtime has no agent in its spec any more), and
+// for runtimes that need isolation (Codex…) only isolated nodes.
 func NodeCandidates(e Employee, nodes []store.Node) []store.Node {
+	a, _ := e.Agent()
 	var picked []store.Node
 	for _, n := range nodes {
-		if len(e.Spec.NodeIDs) > 0 && !slices.Contains(e.Spec.NodeIDs, n.ID) {
+		if len(a.NodeIDs) > 0 && !slices.Contains(a.NodeIDs, n.ID) {
 			continue
 		}
 		if !runtimes.RunsOn(e.Runtime, n.Isolated, n.Isolation) {
@@ -244,28 +246,38 @@ func NodeCandidates(e Employee, nodes []store.Node) []store.Node {
 		}
 		picked = append(picked, n)
 	}
-	if len(picked) == 0 && len(e.Spec.NodeIDs) > 0 && !runtimes.Of(e.Runtime).NeedsIsolation {
+	if len(picked) == 0 && len(a.NodeIDs) > 0 && !runtimes.Of(e.Runtime).NeedsIsolation {
 		return nodes // configured nodes were deleted: fall back to any of the user's nodes
 	}
 	return picked
 }
 
 // StaleRoleModels are the user's coordinators and the leads of unfinished threads whose role copy
-// (spec.model) differs from model, the model of their tier's template (tier: coordinator or
-// lead), rows locked. Unlike members (keepMember), their copy is otherwise not refreshed after
-// creation; only the model follows the template (orchestrator.RolesSaved).
-func StaleRoleModels(ctx context.Context, tx *Tx, userID, tier, model string) ([]Employee, error) {
+// (spec.model, spec.agents) differs from the template of their tier (tier: coordinator or lead),
+// rows locked. Unlike members (keepMember), their copy is otherwise not refreshed after creation;
+// only the model and the agents (each with its model) follow the template (orchestrator.RolesSaved).
+func StaleRoleModels(ctx context.Context, tx *Tx, userID string, r store.Role) ([]Employee, error) {
 	var out []Employee
 	err := employees(ctx, tx).Clauses(ForUpdate).
-		Where("tier = ? AND COALESCE(spec->>'model', '') <> ?", tier, model).
+		Where("tier = ? AND (COALESCE(spec->>'model', '') <> ? OR COALESCE(spec->'agents', '[]'::jsonb) <> ?::jsonb)", r.Tier, r.Model, agentsJSON(r)).
 		Where("project_id IN (SELECT id FROM at_projects WHERE user_id = ?)", userID).
+		Where("NOT COALESCE((spec->>'solo')::boolean, false)"). // a session's employee: a copy of a member role (SessionRole)
 		Where("thread_id IS NULL OR thread_id IN (SELECT id FROM at_threads WHERE status NOT IN ('done', 'failed', 'archived'))").
 		Order("id").Find(&out).Error
 	return out, err
 }
 
-// SetSpecModel writes model into the employee's role copy (spec.model).
-func SetSpecModel(ctx context.Context, tx *Tx, employeeID, model string) error {
-	return tx.Gorm(ctx).Exec(`UPDATE at_employees SET spec = jsonb_set(spec, '{model}', to_jsonb(?::text)) WHERE id = ?`,
-		model, employeeID).Error
+// SetSpecModel writes the template's model and agents into the employee's role copy (spec.model,
+// spec.agents).
+func SetSpecModel(ctx context.Context, tx *Tx, employeeID string, r store.Role) error {
+	return tx.Gorm(ctx).Exec(`UPDATE at_employees SET spec = jsonb_set(jsonb_set(spec, '{model}', to_jsonb(?::text)), '{agents}', ?::jsonb) WHERE id = ?`,
+		r.Model, agentsJSON(r), employeeID).Error
+}
+
+func agentsJSON(r store.Role) string {
+	list := r.Agents
+	if list == nil {
+		list = []store.RoleAgent{}
+	}
+	return string(jsonOf(list))
 }
