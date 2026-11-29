@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { AgyPromptStream, AgyStartError, query, resultMessage, type AgyAbortReason, type AgyMcpServerConfig, type AgyMessage, type AgyPermissionResult, type AgyQuery, type AgyResultMessage, type AgySpawn } from "../../agy-sdk/index.js";
+import { AgyPromptStream, AgyStartError, query, resultMessage, type AgyAbortReason, type AgyMcpServerConfig, type AgyMessage, type AgyOptions, type AgyPermissionResult, type AgyQuery, type AgyResultMessage, type AgySpawn } from "../../agy-sdk/index.js";
 import type { AntigravitySessionOptions, ApprovalCancel, SessionInit } from "../../protocol.js";
 import type { LoopbackToolHost } from "../../toolhost/http-server.js";
 import { approvalId, newId } from "../../util/ids.js";
@@ -113,7 +113,7 @@ export class AntigravityDriver implements Driver {
     return { sdk_session_id: this.conversationId, init: this.init() };
   }
 
-  private options(command: string[]): Parameters<typeof query>[0]["options"] {
+  private options(command: string[]): AgyOptions {
     const { spec } = this.ctx;
     return {
       executable: command, env: this.ctx.env, cwd: this.ctx.absCwd, sidecarDir: this.sidecarDir, logger: this.ctx.log,

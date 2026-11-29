@@ -126,6 +126,8 @@ class Query implements AgyQuery {
   private readonly retiring = new Set<NdjsonProcess>();
   private readonly init: Promise<AgyInit>;
   private proc: NdjsonProcess | null = null;
+  /** The running agy's init. */
+  private current: AgyInit | null = null;
   private starting: Promise<AgyInit> | null = null;
   private turn: Turn | null = null;
   private conversation: string | null;
@@ -263,7 +265,7 @@ class Query implements AgyQuery {
   // ---- agy's process ----
 
   private ensureProc(): Promise<AgyInit> {
-    if (this.proc && this.starting === null) return this.init;
+    if (this.proc) return Promise.resolve(this.current!);
     this.starting ??= this.spawnAgy().finally(() => (this.starting = null));
     return this.starting;
   }
@@ -288,7 +290,7 @@ class Query implements AgyQuery {
     }
     const { init, raw } = r as { init: AgyInit; raw: AgyRaw };
     this.conversation = init.conversation_id;
-    this.proc = proc;
+    [this.proc, this.current] = [proc, init];
     this.out.push({ type: "system", subtype: "init", ...init, raw });
     return init;
   }
