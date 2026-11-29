@@ -149,6 +149,19 @@ describe("freshness (liveStaleTime)", () => {
     expect(liveStaleTime(q, 2000)).toBe(DEFAULT_STALE_MS);
   });
 
+  it("a hold released after resetStreams (logout, another user) leaves the next hold's coverage intact", async () => {
+    const qc = client();
+    const old = holdStream("p1");
+    resetStreams();
+    old(); // the page unmounts after the cache was dropped
+    const release = holdStream("p1");
+    streamOpened("p1", false, 500);
+    await qc.fetchQuery({ queryKey: keys.threads("p1"), queryFn: async () => [thread(1)] });
+    expect(liveStaleTime(threadsQuery(qc), 2000)).toBeGreaterThan(60_000);
+    release();
+    expect(liveStaleTime(threadsQuery(qc), 2000)).toBe(DEFAULT_STALE_MS);
+  });
+
   it("(a) an old copy patched by an event stays stale: the fetch time is not dataUpdatedAt", async () => {
     at(100);
     const qc = client();

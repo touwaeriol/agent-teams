@@ -54,10 +54,11 @@ export function noteCursor(pid: string, id: string): void {
   if (id) stream(pid).cursor = id;
 }
 
-/** A component holds the project's stream open; returns the release. */
+/** A component holds the project's stream open; returns the release (of that hold's stream, even after resetStreams). */
 export function holdStream(pid: string): () => void {
-  stream(pid).open++;
-  return () => void stream(pid).open--;
+  const s = stream(pid);
+  s.open++;
+  return () => void s.open--;
 }
 
 /**
