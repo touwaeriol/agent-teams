@@ -68,6 +68,25 @@ func Create(ctx context.Context, db store.DB, userID string, d FlowDraft) (Flow,
 	return w, uniqueName(err, d.Name)
 }
 
+// CreateAll stores validated drafts as new flows in one transaction: all or none.
+func CreateAll(ctx context.Context, db store.DB, userID string, drafts []FlowDraft) ([]Flow, error) {
+	out := make([]Flow, 0, len(drafts))
+	err := store.InTx(ctx, db, func(tx store.DB) error {
+		for _, d := range drafts {
+			w, err := Create(ctx, tx, userID, d)
+			if err != nil {
+				return err
+			}
+			out = append(out, w)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // Update replaces a flow's content.
 func Update(ctx context.Context, db store.DB, userID, id string, d FlowDraft) (Flow, error) {
 	if _, err := Get(ctx, db, userID, id); err != nil {

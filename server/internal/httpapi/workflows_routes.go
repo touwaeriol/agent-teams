@@ -24,6 +24,20 @@ type workflowOutput struct{ Body workflows.Flow }
 
 type workflowDraftInput struct{ Body workflows.FlowDraft }
 
+// WorkflowBatch is POST /api/workflows/batch.
+type WorkflowBatch struct {
+	Workflows []workflows.FlowDraft `json:"workflows" minItems:"1" maxItems:"20"`
+}
+
+type workflowBatchInput struct{ Body WorkflowBatch }
+
+// WorkflowTemplatesBody is GET /api/workflow-templates.
+type WorkflowTemplatesBody struct {
+	Templates []workflows.Template `json:"templates"`
+}
+
+type workflowTemplatesOutput struct{ Body WorkflowTemplatesBody }
+
 type workflowIDInput struct {
 	ID string `path:"id" maxLength:"64"`
 }
@@ -39,6 +53,10 @@ func (s *Server) registerWorkflows(api huma.API) {
 		Summary: "My workflows (流程图) by name"}, s.listWorkflows)
 	huma.Register(api, huma.Operation{OperationID: "create-workflow", Method: "POST", Path: "/api/workflows", Tags: tags,
 		DefaultStatus: http.StatusCreated, Summary: "Add a workflow (enabled by default unless enabled_by_default is false)"}, s.createWorkflow)
+	huma.Register(api, huma.Operation{OperationID: "create-workflows", Method: "POST", Path: "/api/workflows/batch", Tags: tags,
+		DefaultStatus: http.StatusCreated, Summary: "Add several workflows at once: all or none"}, s.createWorkflows)
+	huma.Register(api, huma.Operation{OperationID: "list-workflow-templates", Method: "GET", Path: "/api/workflow-templates", Tags: tags,
+		Summary: "The built-in workflow templates (texts are message keys)"}, s.listWorkflowTemplates)
 	huma.Register(api, huma.Operation{OperationID: "update-workflow", Method: "PUT", Path: "/api/workflows/{id}", Tags: tags,
 		Summary: "Replace a workflow's name, steps and edges"}, s.updateWorkflow)
 	huma.Register(api, huma.Operation{OperationID: "delete-workflow", Method: "DELETE", Path: "/api/workflows/{id}", Tags: tags,
@@ -70,12 +88,23 @@ func (s *Server) memberRoleKeys(ctx context.Context, userID string) (map[string]
 }
 
 func (s *Server) checkedDraft(ctx context.Context, userID string, d workflows.FlowDraft) (workflows.FlowDraft, error) {
-	workflows.Normalize(&d)
+	ds := []workflows.FlowDraft{d}
+	return ds[0], s.checkDrafts(ctx, userID, ds)
+}
+
+// checkDrafts normalizes the drafts in place and validates them; the first problem wins.
+func (s *Server) checkDrafts(ctx context.Context, userID string, ds []workflows.FlowDraft) error {
 	roles, err := s.memberRoleKeys(ctx, userID)
 	if err != nil {
-		return d, err
+		return err
 	}
-	return d, workflowError(workflows.Validate(d, roles))
+	for i := range ds {
+		workflows.Normalize(&ds[i])
+		if err := workflows.Validate(ds[i], roles); err != nil {
+			return workflowError(err)
+		}
+	}
+	return nil
 }
 
 func (s *Server) createWorkflow(ctx context.Context, in *workflowDraftInput) (*workflowOutput, error) {
@@ -93,6 +122,31 @@ func (s *Server) createWorkflow(ctx context.Context, in *workflowDraftInput) (*w
 	}
 	s.audit(ctx, p.User.ID, "workflow_create", "workflow", w.ID, map[string]string{"name": w.Name})
 	return &workflowOutput{Body: w}, nil
+}
+
+func (s *Server) createWorkflows(ctx context.Context, in *workflowBatchInput) (*workflowsOutput, error) {
+	p, err := requireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkDrafts(ctx, p.User.ID, in.Body.Workflows); err != nil {
+		return nil, err
+	}
+	list, err := workflows.CreateAll(ctx, s.store.Pool, p.User.ID, in.Body.Workflows)
+	if err != nil {
+		return nil, workflowError(err)
+	}
+	for _, w := range list {
+		s.audit(ctx, p.User.ID, "workflow_create", "workflow", w.ID, map[string]string{"name": w.Name})
+	}
+	return &workflowsOutput{Body: WorkflowsBody{Workflows: list}}, nil
+}
+
+func (s *Server) listWorkflowTemplates(ctx context.Context, _ *struct{}) (*workflowTemplatesOutput, error) {
+	if _, err := requireUser(ctx); err != nil {
+		return nil, err
+	}
+	return &workflowTemplatesOutput{Body: WorkflowTemplatesBody{Templates: workflows.Templates()}}, nil
 }
 
 func (s *Server) updateWorkflow(ctx context.Context, in *workflowUpdateInput) (*workflowOutput, error) {
