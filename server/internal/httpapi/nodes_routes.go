@@ -218,7 +218,8 @@ func (s *Server) registerNodes(api huma.API) {
 	huma.Register(api, huma.Operation{OperationID: "update-node", Method: "PATCH", Path: "/api/nodes/{id}", Tags: tags}, s.updateNode)
 	huma.Register(api, huma.Operation{OperationID: "rotate-node-token", Method: "POST", Path: "/api/nodes/{id}/token", Tags: tags,
 		Summary: "Rotate the token; the old one stops working at once"}, s.rotateNodeToken)
-	huma.Register(api, huma.Operation{OperationID: "upgrade-node", Method: "POST", Path: "/api/nodes/{id}/upgrade", Tags: tags, DefaultStatus: 202}, s.upgradeNode)
+	huma.Register(api, huma.Operation{OperationID: "upgrade-node", Method: "POST", Path: "/api/nodes/{id}/upgrade", Tags: tags, DefaultStatus: 202,
+		Summary: "Update the node daemon to the current release; administrators may update any user's node"}, s.upgradeNode)
 	huma.Register(api, huma.Operation{OperationID: "drain-node", Method: "POST", Path: "/api/nodes/{id}/drain", Tags: tags, DefaultStatus: 202}, s.drainNode)
 	huma.Register(api, huma.Operation{OperationID: "delete-node", Method: "DELETE", Path: "/api/nodes/{id}", Tags: tags, DefaultStatus: 204}, s.deleteNode)
 	huma.Register(api, huma.Operation{OperationID: "node-sessions", Method: "GET", Path: "/api/nodes/{id}/sessions", Tags: tags}, s.nodeSessions)
@@ -382,7 +383,7 @@ func (s *Server) upgradeNode(ctx context.Context, in *upgradeInput) (*struct{}, 
 	if err != nil {
 		return nil, err
 	}
-	node, err := s.store.NodeOf(ctx, p.User.ID, in.ID)
+	node, err := s.nodeForUpgrade(ctx, p, in.ID)
 	if err != nil {
 		return nil, storeErr(err, "没有这个节点")
 	}
@@ -397,8 +398,21 @@ func (s *Server) upgradeNode(ctx context.Context, in *upgradeInput) (*struct{}, 
 	if err := s.nodes.Upgrade(ctx, in.ID, release, opts); err != nil {
 		return nil, nodeCommandErr(err)
 	}
-	s.audit(ctx, p.User.ID, "node_upgrade", "node", node.ID, map[string]any{"version": release.Version, "mode": opts.Mode})
+	detail := map[string]any{"version": release.Version, "mode": opts.Mode}
+	if node.UserID != p.User.ID {
+		detail["admin"], detail["owner_user_id"] = true, node.UserID
+	}
+	s.audit(ctx, p.User.ID, "node_upgrade", "node", node.ID, detail)
 	return nil, nil
+}
+
+// nodeForUpgrade loads the node to update: administrators may update any user's node (platform
+// rollouts), everyone else only their own.
+func (s *Server) nodeForUpgrade(ctx context.Context, p *principal, id string) (store.Node, error) {
+	if p.Role == roleAdmin {
+		return s.store.NodeByID(ctx, id)
+	}
+	return s.store.NodeOf(ctx, p.User.ID, id)
 }
 
 func (s *Server) drainNode(ctx context.Context, in *drainInput) (*struct{}, error) {

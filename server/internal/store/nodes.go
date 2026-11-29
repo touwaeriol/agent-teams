@@ -68,6 +68,11 @@ func (s *Store) NodeOf(ctx context.Context, userID, id string) (Node, error) {
 	return s.node(s.nodes(ctx).Where("id = ? AND user_id = ?", id, userID))
 }
 
+// NodeByID loads any user's node (administrator actions; callers check the role).
+func (s *Store) NodeByID(ctx context.Context, id string) (Node, error) {
+	return s.node(s.nodes(ctx).Where("id = ?", id))
+}
+
 // NodeByToken identifies a daemon by sha256(token) (node gateway).
 func (s *Store) NodeByToken(ctx context.Context, tokenHash string) (Node, error) {
 	return s.node(s.nodes(ctx).Where("token_hash = ?", tokenHash))

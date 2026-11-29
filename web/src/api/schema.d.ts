@@ -1205,6 +1205,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Update the node daemon to the current release; administrators may update any user's node */
         post: operations["upgrade-node"];
         delete?: never;
         options?: never;
