@@ -1,0 +1,19 @@
+{
+  "appId": "ai.prophey.agentteams",
+  "appName": "Agent Teams",
+  "webDir": "www",
+  "appendUserAgent": "AgentTeamsApp/0.1.0",
+  "backgroundColor": "#ffffff",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": ["*"],
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": false
+  }
+}

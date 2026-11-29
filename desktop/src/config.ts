@@ -1,16 +1,15 @@
-// Which site the shell loads. Pure: tested in config.test.ts.
-
-export const DEFAULT_APP_URL = "https://agent.prophey.ai";
+// Shell settings that do not depend on the chosen server. Pure: tested in config.test.ts.
+import { servers } from "./servers";
 
 /**
- * The site to load: AGENT_TEAMS_URL when it is a valid http(s) URL, else the production site. A
- * packaged (signed) build ignores it, so that nothing that can set the environment can point the app,
- * and the permissions it grants its own site, at another origin.
+ * AGENT_TEAMS_URL (development only) opens that server instead of the saved one, e.g. the Vite dev
+ * server. A packaged (signed) build ignores it, so that nothing that can set the environment can
+ * point the app, and the permissions it grants its own site, at another origin.
  */
-export function resolveAppUrl(env: Record<string, string | undefined>, packaged = false): URL {
-  const raw = packaged ? undefined : env.AGENT_TEAMS_URL?.trim();
-  const url = raw ? parseHttpUrl(raw) : null;
-  return url ?? new URL(DEFAULT_APP_URL);
+export function devServerOverride(env: Record<string, string | undefined>, packaged = false): string | null {
+  const raw = packaged ? "" : env.AGENT_TEAMS_URL?.trim();
+  if (!raw || !/^https?:\/\//i.test(raw)) return null;
+  return servers.toOrigin(raw).origin ?? null;
 }
 
 /** `raw` as an http(s) URL, or null. */

@@ -1,7 +1,7 @@
 // vue-query composables over the API client. Query keys live in `keys` (same arrays as
 // web/src/api/queries.ts) so the SSE layer (events.ts) and mutations update exactly the same
 // cache entries. Arguments are MaybeRefOrGetter: pass a ref, a getter or a plain value.
-import { useInfiniteQuery, useQuery, type InfiniteData } from "@tanstack/vue-query";
+import { useInfiniteQuery, useQueries, useQuery, type InfiniteData } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { client, list, unwrap } from "./client";
 import type { GitCredentialView, GitRepoView, MessageView, Page, ProjectServersView, ServerView, SshAuditPage, ThreadView } from "./views";
@@ -139,6 +139,18 @@ export const useThread = (tid: Arg<string | undefined>) =>
 
 export const useWaiting = (pid: Arg) =>
   useKeyed(() => keys.waiting(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/waiting", path({ pid: val(pid) }))), { enabled: has(pid) });
+
+/** The waiting items of several projects (待处理), refreshed every half minute: only the open project streams its events. */
+export const useWaitingFor = (pids: MaybeRefOrGetter<string[]>) =>
+  useQueries({
+    queries: computed(() =>
+      toValue(pids).map((pid) => ({
+        queryKey: keys.waiting(pid),
+        queryFn: () => unwrap(client.GET("/api/projects/{pid}/waiting", path({ pid }))),
+        refetchInterval: 30_000,
+      })),
+    ),
+  });
 
 export const useOverview = (pid: Arg) =>
   useKeyed(() => keys.overview(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/overview", path({ pid: val(pid) }))), { enabled: has(pid) });

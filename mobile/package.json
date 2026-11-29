@@ -1,0 +1,23 @@
+{
+  "name": "agent-teams-mobile",
+  "version": "0.1.0",
+  "description": "Agent Teams mobile client (iOS / Android): a Capacitor shell for any Agent Teams server",
+  "author": "touwaeriol",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "private": true,
+  "scripts": {
+    "www": "node scripts/build-www.mjs",
+    "sync": "npm run www && cap sync",
+    "test": "node --test scripts/*.test.mjs",
+    "android": "npm run sync && cap open android",
+    "ios": "npm run sync && cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.2",
+    "@capacitor/core": "8.6.2",
+    "@capacitor/ios": "8.6.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.2"
+  }
+}

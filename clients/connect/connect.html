@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'" />
+    <title>Agent Teams</title>
+    <link rel="stylesheet" href="page.css" />
+  </head>
+  <body>
+    <main>
+      <div class="center">
+        <div class="logo" aria-hidden="true"><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="c4"></i></div>
+        <h1 id="title" data-t="connectTitle"></h1>
+        <p id="lead" class="lead" data-t="connectLead"></p>
+      </div>
+      <div id="currentBox" class="card current" hidden>
+        <span class="label" data-t="current"></span>
+        <span id="currentServer" class="mono"></span>
+      </div>
+      <form id="form" novalidate>
+        <label id="addressLabel" for="address" data-t="addressLabel"></label>
+        <input id="address" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="agent.example.com" />
+        <p id="msg" class="msg" role="alert"></p>
+        <p id="changeNote" class="note" data-t="changeWarn" hidden></p>
+        <div class="actions">
+          <button id="submit" type="submit" data-t="connect"></button>
+          <button id="cancel" class="ghost" type="button" data-t="cancel" hidden></button>
+          <button id="official" class="link" type="button" data-t="official"></button>
+        </div>
+        <p id="keepNote" class="hint center" data-t="keepOnFail" hidden></p>
+      </form>
+    </main>
+    <script src="strings.js"></script>
+    <script src="servers.js"></script>
+    <script src="connect-page.js"></script>
+  </body>
+</html>

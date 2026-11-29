@@ -1,21 +1,28 @@
-// Agent Teams desktop: one window on the site (https://agent.prophey.ai or AGENT_TEAMS_URL).
-// The page stays same-origin with its API, so cookies, CSRF, SSE and the voice WebSocket work
-// as in a browser. Everything else (other sites, permissions, deep links) is decided by the
-// pure modules next to this file.
-import { BrowserWindow, Menu, app, session, shell, type WebContents } from "electron";
+// Agent Teams desktop: one window on the user's Agent Teams server. Anyone can run their own, so
+// the first start shows the server picker (clients/connect); after that the window opens the saved
+// server directly. The page stays same-origin with its API, so cookies, CSRF, SSE and the voice
+// WebSocket work as in a browser. Everything else (other sites, permissions, deep links) is decided
+// by the pure modules next to this file, always against the current server.
+import { BrowserWindow, Menu, app, ipcMain, net, session, shell, type IpcMainInvokeEvent, type WebContents } from "electron";
 import { join } from "node:path";
-import { desktopUserAgent, resolveAppUrl } from "./config";
+import { pathToFileURL } from "node:url";
+import { desktopUserAgent, devServerOverride } from "./config";
 import { PROTOCOL, deepLinkToUrl, findDeepLink } from "./deeplink";
 import { menuTemplate, isDevToolsShortcut } from "./menu";
 import { classifyLink, isSameOrigin, staysInWindow } from "./navigation";
-import { OFFLINE_PAGE, showsOfflinePage } from "./offline";
+import { CONNECT_PAGE, OFFLINE_PAGE, SETTINGS_PAGE, isLocalPage, showsOfflinePage } from "./offline";
 import { allowPermission } from "./permissions";
-import { checkForUpdatesNow, startAutoUpdate, updatesEnabled } from "./updater";
+import { serverStore, settingsStore } from "./serverStore";
+import { servers } from "./servers";
+import { checkForUpdatesNow, installNow, startAutoUpdate, updateMode, updatesEnabled } from "./updater";
 import { loadWindowState, trackWindowState } from "./windowStore";
 
 const APP_ID = "ai.prophey.agentteams";
-const appUrl = resolveAppUrl(process.env, app.isPackaged);
-const appOrigin = appUrl.origin;
+const devServer = devServerOverride(process.env, app.isPackaged);
+/** The server the window shows; null until the user picks one. */
+let appOrigin: string | null = devServer ?? serverStore.load().server;
+const homeUrl = () => (appOrigin ? `${appOrigin}/` : null);
+const pagesDir = pathToFileURL(join(__dirname, "connect") + "/").href;
 const isMac = process.platform === "darwin";
 const devMode = !app.isPackaged;
 
@@ -34,19 +41,21 @@ const webPreferences = (): Electron.WebPreferences => ({
   additionalArguments: [`--agent-teams-version=${app.getVersion()}`],
 });
 
+const origin = () => appOrigin ?? "";
+
 function openExternal(url: string) {
-  if (classifyLink(url, appOrigin) === "browser") void shell.openExternal(url);
+  if (classifyLink(url, origin()) === "browser") void shell.openExternal(url);
 }
 
 /** Navigation rules for every page the app opens (main window and same-origin popups). */
 function guardContents(contents: WebContents) {
   contents.on("will-navigate", (event, url) => {
-    if (staysInWindow(classifyLink(url, appOrigin))) return;
+    if (staysInWindow(classifyLink(url, origin()))) return;
     event.preventDefault();
     openExternal(url);
   });
   contents.setWindowOpenHandler(({ url }) => {
-    if (classifyLink(url, appOrigin) === "app") return { action: "allow", overrideBrowserWindowOptions: childWindowOptions() };
+    if (classifyLink(url, origin()) === "app") return { action: "allow", overrideBrowserWindowOptions: childWindowOptions() };
     openExternal(url);
     return { action: "deny" };
   });
@@ -62,9 +71,9 @@ function guardContents(contents: WebContents) {
   });
 }
 
-const childWindowOptions = (): Electron.BrowserWindowConstructorOptions => ({ width: 1100, height: 800, autoHideMenuBar: !isMac, webPreferences: webPreferences() });
+const childWindowOptions = (): Electron.BrowserWindowConstructorOptions => ({ width: 1100, height: 800, webPreferences: webPreferences() });
 
-function createMainWindow(url: string) {
+function createMainWindow(url: string | null) {
   const state = loadWindowState();
   const win = new BrowserWindow({
     ...state.bounds,
@@ -73,7 +82,6 @@ function createMainWindow(url: string) {
     show: false,
     title: "Agent Teams",
     backgroundColor: "#ffffff",
-    autoHideMenuBar: !isMac,
     webPreferences: webPreferences(),
   });
   if (state.maximized) win.maximize();
@@ -86,9 +94,22 @@ function createMainWindow(url: string) {
     win.hide();
   });
   win.on("closed", () => (mainWindow = null));
-  void win.loadURL(url);
   mainWindow = win;
+  if (url) void win.loadURL(url);
+  else void win.loadFile(join(__dirname, CONNECT_PAGE));
 }
+
+/** One of the shell's local pages in the main window. */
+function showLocalPage(page: string, query?: Record<string, string>) {
+  if (!mainWindow) createMainWindow(null);
+  void mainWindow!.loadFile(join(__dirname, page), { query });
+  mainWindow!.show();
+}
+
+/** The server page: connect the first time, change the server after that. */
+const showConnect = () => showLocalPage(CONNECT_PAGE);
+/** Client settings (server, updates); `check` checks for updates right away. */
+const showSettings = (check = false) => showLocalPage(SETTINGS_PAGE, check ? { check: "1" } : undefined);
 
 /** Shows the window, opening `url` in it when given (deep links). */
 function showApp(url?: string) {
@@ -96,7 +117,7 @@ function showApp(url?: string) {
     pendingUrl = url ?? pendingUrl;
     return;
   }
-  if (!mainWindow) return createMainWindow(url ?? appUrl.toString());
+  if (!mainWindow) return createMainWindow(url ?? homeUrl());
   if (url) void mainWindow.loadURL(url);
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
@@ -104,6 +125,7 @@ function showApp(url?: string) {
 }
 
 const openDeepLink = (link: string | undefined) => {
+  if (!appOrigin) return showApp();
   const url = link ? deepLinkToUrl(link, appOrigin) : null;
   if (url) showApp(url);
 };
@@ -112,18 +134,68 @@ function setupPermissions() {
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((_wc, permission, callback, details) => {
     const mediaTypes = "mediaTypes" in details ? details.mediaTypes : undefined;
-    callback(allowPermission({ permission, origin: details.requestingUrl, mediaTypes }, appOrigin));
+    callback(allowPermission({ permission, origin: details.requestingUrl, mediaTypes }, origin()));
   });
   ses.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) => {
     const mediaTypes = details.mediaType ? [details.mediaType] : undefined;
-    return allowPermission({ permission, origin: requestingOrigin, mediaTypes }, appOrigin);
+    return allowPermission({ permission, origin: requestingOrigin, mediaTypes }, origin());
   });
 }
 
-/** The page the main window shows if it is on the site (not the offline page), else the site's home. */
-function currentSiteUrl(): string {
+/** The page the main window shows if it is on the site (not a local page), else the site's home. */
+function currentSiteUrl(): string | null {
   const url = mainWindow?.webContents.getURL() ?? "";
-  return isSameOrigin(url, appOrigin) ? url : appUrl.toString();
+  return isSameOrigin(url, origin()) ? url : homeUrl();
+}
+
+/** GET <origin>/healthz for the server picker: from here, so the page's CORS rules do not apply. */
+async function probe(input: unknown) {
+  const target = servers.toOrigin(input).origin;
+  if (!target) return { error: "invalid address" };
+  try {
+    const res = await net.fetch(`${target}/healthz`, { signal: AbortSignal.timeout(10_000), cache: "no-store" });
+    return { status: res.status, body: (await res.text()).slice(0, 4096), url: res.url };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Saves `target` as the one server and opens it. Changing to another server signs out of the old
+ * one: its cookies, storage and cache on this machine are cleared first.
+ */
+async function openServer(target: unknown) {
+  const next = serverStore.save({ server: target }).server;
+  if (!next) return;
+  const previous = appOrigin;
+  appOrigin = next;
+  if (previous && previous !== next) {
+    await session.defaultSession.clearStorageData({ origin: previous }).catch(() => undefined);
+    await session.defaultSession.clearCache().catch(() => undefined);
+  }
+  showApp(homeUrl() ?? undefined);
+}
+
+/** IPC for agentTeamsHost (preload.ts), answered only for the shell's own local pages. */
+function setupHost() {
+  const handle = (channel: string, fn: (arg: unknown) => unknown) =>
+    ipcMain.handle(channel, (event: IpcMainInvokeEvent, arg: unknown) => {
+      if (!isLocalPage(event.senderFrame?.url, pagesDir)) throw new Error("not allowed");
+      return fn(arg);
+    });
+  handle("host:get-state", () => serverStore.load());
+  handle("host:probe", probe);
+  handle("host:open", openServer);
+  handle("host:show-connect", () => showConnect());
+  handle("host:show-settings", () => showSettings());
+  handle("host:get-info", () => ({ version: app.getVersion(), updates: updateMode(process.env) }));
+  handle("host:get-settings", () => settingsStore.load());
+  handle("host:set-settings", (s) => void settingsStore.save(s));
+  handle("host:check-updates", () => checkForUpdatesNow());
+  handle("host:install-update", () => installNow());
+  handle("host:open-external", (url) => {
+    if (typeof url === "string" && url.startsWith("https://github.com/")) void shell.openExternal(url);
+  });
 }
 
 function setupMenu() {
@@ -131,9 +203,14 @@ function setupMenu() {
     platform: process.platform,
     appName: app.name,
     devTools: devMode,
-    openHome: () => showApp(appUrl.toString()),
-    openWebsite: () => void shell.openExternal(currentSiteUrl()),
-    checkForUpdates: updatesEnabled(process.env) ? () => void checkForUpdatesNow() : undefined,
+    openHome: () => (appOrigin ? showApp(homeUrl() ?? undefined) : showConnect()),
+    switchServer: showConnect,
+    openSettings: () => showSettings(),
+    openWebsite: () => {
+      const url = currentSiteUrl();
+      if (url) void shell.openExternal(url);
+    },
+    checkForUpdates: updatesEnabled(process.env) ? () => showSettings(true) : undefined,
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -168,10 +245,11 @@ function main() {
 
   void app.whenReady().then(() => {
     setupPermissions();
+    setupHost();
     setupMenu();
     const link = findDeepLink(process.argv);
-    const first = pendingUrl ?? (link ? deepLinkToUrl(link, appOrigin) : null);
-    createMainWindow(first ?? appUrl.toString());
+    const first = pendingUrl ?? (link && appOrigin ? deepLinkToUrl(link, appOrigin) : null);
+    createMainWindow(first ?? homeUrl());
     if (updatesEnabled(process.env)) startAutoUpdate();
   });
 }

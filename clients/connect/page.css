@@ -1,0 +1,45 @@
+:root { color-scheme: light dark; --accent: #3b4258; --accent-hover: #2c3243; --muted: rgba(127, 127, 127, 0.18); --danger: #d64545; --warn: #b7791f;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans", "Malgun Gothic", "Microsoft YaHei", sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: Canvas; color: CanvasText;
+  padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom); }
+main { width: 100%; max-width: 420px; padding: 32px 0; }
+.center { text-align: center; }
+h1 { font-size: 20px; margin: 16px 0 8px; }
+p { font-size: 14px; line-height: 1.6; margin: 0 0 20px; }
+.lead { opacity: 0.75; }
+label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+input { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--muted); background: transparent; color: inherit; }
+input:focus { outline: 2px solid #7aa8ff; outline-offset: 1px; }
+button { font: inherit; font-size: 14px; padding: 9px 20px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
+button:hover { background: var(--accent-hover); }
+button:disabled { opacity: 0.6; cursor: default; }
+button.link { background: none; color: #4f7de0; padding: 4px 0; }
+button.link:hover { text-decoration: underline; background: none; }
+.row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.row .grow { flex: 1; text-align: left; }
+.msg { font-size: 13px; line-height: 1.5; margin: 10px 0 0; min-height: 1em; }
+.msg.error { color: var(--danger); }
+.msg.warn { color: var(--warn); }
+h2 { font-size: 13px; font-weight: 600; opacity: 0.7; margin: 28px 0 8px; }
+code { font-size: 12px; opacity: 0.6; word-break: break-all; }
+.logo { display: inline-grid; grid-template-columns: 20px 20px; gap: 4px; }
+.logo i { width: 20px; height: 20px; border-radius: 4px; }
+[hidden] { display: none !important; }
+.logo .c1 { background: #f0954a; } .logo .c2 { background: #4fc39a; } .logo .c3 { background: #7aa8ff; } .logo .c4 { background: #3b4258; }
+.card { border: 1px solid var(--muted); border-radius: 10px; padding: 14px 16px; }
+.card p { margin: 0; }
+.card + .hint, .card .hint { margin-top: 8px; }
+.hint { font-size: 12px; line-height: 1.5; opacity: 0.65; margin: 8px 0 0; }
+.between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mono { word-break: break-all; font-size: 14px; }
+.toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 0; font-size: 14px; font-weight: 400; cursor: pointer; }
+.toggle input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.back { text-align: left; margin-bottom: 8px; }
+.note { font-size: 13px; line-height: 1.6; padding: 10px 12px; border-radius: 8px; margin: 14px 0 0; background: rgba(183, 121, 31, 0.1); border: 1px solid rgba(183, 121, 31, 0.35); }
+.current { margin: 0 0 16px; }
+.current .label { display: block; font-size: 12px; opacity: 0.65; }
+.actions { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.actions button { width: 100%; padding: 12px 20px; font-size: 15px; }
+button.ghost { background: none; color: inherit; border: 1px solid var(--muted); }
+button.ghost:hover { background: var(--muted); }

@@ -51,9 +51,13 @@ const aside = () => document.querySelector<HTMLElement>("aside[aria-label=讨论
 beforeEach(() => {
   window.localStorage.clear();
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+  // Media queries follow innerWidth (the panel only shows from lg up).
+  const query = (q: string) => ({ matches: Number(/min-width:\s*(\d+)px/.exec(q)?.[1] ?? Infinity) <= window.innerWidth, addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal("matchMedia", query);
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
 
@@ -73,6 +77,14 @@ describe("Main thread panel", () => {
     w.unmount();
   }, 20_000);
 
+  it("never squeezes the chat into a strip on a phone, where the panel is hidden", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 400 });
+    window.localStorage.setItem(panelKey("u1"), "5000");
+    const { w } = await mountMain("/projects/p1", null);
+    expect(w.find("[data-testid=coordinator-peek]").exists()).toBe(false);
+    expect(w.find("main [inert]").exists()).toBe(false);
+    w.unmount();
+  });
   it("a panel dragged to the widest leaves an inert strip that goes back to the chat with room for it", async () => {
     window.localStorage.setItem(panelKey("u1"), "5000");
     const { w, router } = await mountMain("/projects/p1/threads/12", 12);

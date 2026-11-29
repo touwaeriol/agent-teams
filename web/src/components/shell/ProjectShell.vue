@@ -5,6 +5,7 @@ import { useRoute } from "vue-router";
 import { useProjectEvents, useUserEvents } from "@/api/sse";
 import type { UserView } from "@/api/views";
 import ProjectSidebar from "./ProjectSidebar.vue";
+import MobileTabBar from "./MobileTabBar.vue";
 import ShellFrame from "./ShellFrame.vue";
 
 defineProps<{ me: UserView }>();
@@ -17,5 +18,6 @@ useProjectEvents(pid);
 <template>
   <ShellFrame>
     <template #nav="{ close }"><ProjectSidebar :me="me" @navigate="close?.()" /></template>
+    <template #bottom><MobileTabBar /></template>
   </ShellFrame>
 </template>

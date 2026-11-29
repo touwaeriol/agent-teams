@@ -21,7 +21,7 @@ const send = useAction(() => threadActions.feedback(props.thread.id, text.value.
   <FormDialog
     v-model:open="open"
     :title="$t('发送反馈')"
-    :description="$t('关于 #{no} {title}。管理员会在“管理后台 → 反馈”里看到。', { no: thread.no, title: thread.title })"
+    :description="$t('关于 #{no} {title}。管理员会在“设置 → 管理 → 反馈”里看到。', { no: thread.no, title: thread.title })"
     :submit-label="$t('发送')"
     :busy="send.isPending.value"
     :disabled="!text.trim()"

@@ -1,0 +1,29 @@
+// The site running inside the mobile client (Capacitor) links to the client's own local pages:
+// 更换服务器 and 更新与版本 (phones have no app menu; the desktop client keeps these in its menu and
+// adds nothing to the site). The mobile shell is recognised by its User-Agent token and its local
+// pages live at the Capacitor origin (https://localhost on Android, capacitor://localhost on iOS).
+export interface ShellWindow {
+  navigator: { userAgent: string };
+  location: { assign(url: string): void };
+}
+
+export interface ClientShell {
+  switchServer: () => void;
+  openSettings: () => void;
+}
+
+/** The mobile shell's origin for its local pages, or null outside the mobile app. */
+export function mobileShellOrigin(userAgent: string): string | null {
+  if (!/\bAgentTeamsApp\//.test(userAgent)) return null;
+  return /\bAndroid\b/i.test(userAgent) ? "https://localhost" : "capacitor://localhost";
+}
+
+/** The mobile client this window runs in, or null (browser, desktop client: no client buttons then). */
+export function clientShell(win: ShellWindow): ClientShell | null {
+  const origin = mobileShellOrigin(win.navigator.userAgent);
+  if (!origin) return null;
+  return { switchServer: () => win.location.assign(`${origin}/index.html?switch=1`), openSettings: () => win.location.assign(`${origin}/settings.html`) };
+}
+
+/** This window's client, read once. */
+export const currentClient = (): ClientShell | null => (typeof window === "undefined" ? null : clientShell(window as unknown as ShellWindow));
