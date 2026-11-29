@@ -159,18 +159,9 @@ func (e *Engine) upstreamCredential(ctx context.Context, cs callerScope, repo gh
 // nodeSSHKey is the private key as unencrypted PKCS#8 PEM (passphrase removed), its
 // authorized_keys line and the known_hosts line pinning host (host[:port]) to hostKey.
 func nodeSSHKey(c credvault.Credential, host, hostKey string) (*protocol.CredResponseSshKey, error) {
-	var raw any
-	var err error
-	if c.Passphrase != "" {
-		raw, err = ssh.ParseRawPrivateKeyWithPassphrase([]byte(c.PrivateKey), []byte(c.Passphrase))
-	} else {
-		raw, err = ssh.ParseRawPrivateKey([]byte(c.PrivateKey))
-	}
+	raw, err := rawKey(c)
 	if err != nil {
 		return nil, err
-	}
-	if k, ok := raw.(*ed25519.PrivateKey); ok {
-		raw = *k // x509 wants the value
 	}
 	der, err := x509.MarshalPKCS8PrivateKey(raw)
 	if err != nil {
@@ -180,14 +171,10 @@ func nodeSSHKey(c credvault.Credential, host, hostKey string) (*protocol.CredRes
 	if err != nil {
 		return nil, err
 	}
-	pattern := host
-	if h, port, ok := strings.Cut(host, ":"); ok {
-		pattern = "[" + h + "]:" + port
-	}
 	return &protocol.CredResponseSshKey{
 		PrivateKey: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
 		PublicKey:  strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))),
-		KnownHosts: pattern + " " + strings.TrimSpace(hostKey),
+		KnownHosts: knownHostsLine(host, hostKey),
 	}, nil
 }
 
@@ -255,4 +242,20 @@ func (e *Engine) jobScope(ctx context.Context, node store.Node, jobID string) (c
 		cs.scope = ghops.ScopePushFlows
 	}
 	return cs, nil
+}
+
+// rawKey parses the credential's private key, removing its passphrase (an Ed25519 key as a value,
+// which x509 and ssh.MarshalPrivateKey want).
+func rawKey(c credvault.Credential) (any, error) {
+	var raw any
+	var err error
+	if c.Passphrase != "" {
+		raw, err = ssh.ParseRawPrivateKeyWithPassphrase([]byte(c.PrivateKey), []byte(c.Passphrase))
+	} else {
+		raw, err = ssh.ParseRawPrivateKey([]byte(c.PrivateKey))
+	}
+	if k, ok := raw.(*ed25519.PrivateKey); ok {
+		raw = *k
+	}
+	return raw, err
 }

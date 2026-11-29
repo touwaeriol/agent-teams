@@ -16,6 +16,7 @@ import (
 
 	"github.com/touwaeriol/agent-teams/server/internal/auth"
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
+	"github.com/touwaeriol/agent-teams/server/internal/delivery"
 	"github.com/touwaeriol/agent-teams/server/internal/github"
 	"github.com/touwaeriol/agent-teams/server/internal/sshgw"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -57,11 +58,24 @@ func (r *localRunner) RunOnServer(_ context.Context, _, _ string, c sshgw.Comman
 }
 
 type fakeTokens struct {
-	mu      sync.Mutex
-	repos   []string
-	minted  []string
-	revoked []string
-	write   bool
+	mu         sync.Mutex
+	repos      []string
+	standalone map[string]delivery.ServerRepo // by slug; others are GitHub App repositories
+	secret     delivery.ServerSecret
+	minted     []string
+	revoked    []string
+	write      bool
+}
+
+func (f *fakeTokens) ServerRepo(_ context.Context, _, slug string) (delivery.ServerRepo, error) {
+	if r, ok := f.standalone[slug]; ok {
+		return r, nil
+	}
+	return delivery.ServerRepo{Slug: slug, CloneURL: "https://github.com/" + slug + ".git", Transport: "https"}, nil
+}
+
+func (f *fakeTokens) StandaloneSecret(context.Context, string, string) (delivery.ServerSecret, error) {
+	return f.secret, nil
 }
 
 func (f *fakeTokens) ServerToken(_ context.Context, _, slug string, write bool) (string, github.Token, error) {
@@ -294,3 +308,131 @@ func TestClampTTL(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// git runs git on the "server" (HOME = the runner's) in dir and returns its trimmed output.
+func (f *fixture) git(dir string, args ...string) string {
+	f.t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "HOME="+f.run.home)
+	out, _ := cmd.Output()
+	return strings.TrimSpace(string(out))
+}
+
+// TestStandaloneNeedsConfirmation: a standalone repository's own credential is never installed
+// without the user's yes: Plan says so, Grant refuses, nothing is read or written.
+func TestStandaloneNeedsConfirmation(t *testing.T) {
+	f := newFixture(t)
+	f.tokens.repos = []string{"git.example.com/grp/app"}
+	f.tokens.standalone = map[string]delivery.ServerRepo{"git.example.com/grp/app": {Slug: "git.example.com/grp/app",
+		CloneURL: "https://git.example.com/grp/app.git", Standalone: true, Transport: "https"}}
+	plan, err := f.svc.Plan(f.ctx, Request{SessionID: f.session, Server: "web"})
+	if err != nil || !plan.Confirm || plan.Server != "web" {
+		t.Fatalf("plan %+v %v", plan, err)
+	}
+	if _, err := f.svc.Grant(f.ctx, Request{SessionID: f.session, Server: "web"}); !errors.Is(err, ErrNeedsConfirm) {
+		t.Fatalf("unconfirmed: %v", err)
+	}
+	if len(f.run.ran) != 0 {
+		t.Fatalf("ran %v", f.run.ran)
+	}
+	f.tokens.standalone["git.example.com/grp/app"] = delivery.ServerRepo{Slug: "git.example.com/grp/app", Standalone: true, Public: true,
+		CloneURL: "https://git.example.com/grp/app.git"}
+	if _, err := f.svc.Plan(f.ctx, Request{SessionID: f.session, Server: "web"}); err == nil || !strings.Contains(err.Error(), "public") {
+		t.Fatalf("public: %v", err)
+	}
+}
+
+// TestStandaloneHTTPS: once confirmed, git gets the repository's own username and token for its URL
+// only; the row keeps nothing to revoke and the sweep deletes the file.
+func TestStandaloneHTTPS(t *testing.T) {
+	f := newFixture(t)
+	f.tokens.repos = []string{"git.example.com:8443/grp/app"}
+	f.tokens.standalone = map[string]delivery.ServerRepo{"git.example.com:8443/grp/app": {Slug: "git.example.com:8443/grp/app",
+		CloneURL: "https://git.example.com:8443/grp/app.git", Standalone: true, Transport: "https"}}
+	f.tokens.secret = delivery.ServerSecret{Username: "deployer", Password: "glpat-secret"}
+	g, err := f.svc.Grant(f.ctx, Request{SessionID: f.session, Server: "web", Confirmed: true, TTL: 5 * time.Minute})
+	if err != nil || !g.Standalone || g.CloneURL != "https://git.example.com:8443/grp/app.git" || g.Write {
+		t.Fatalf("grant %+v %v", g, err)
+	}
+	for _, url := range []string{"https://git.example.com:8443/grp/app.git", "https://git.example.com:8443/grp/app"} {
+		if got := f.fill(url); got != "glpat-secret" {
+			t.Fatalf("%s: %q", url, got)
+		}
+	}
+	if got := f.fill("https://git.example.com:8443/grp/other.git"); got != "" {
+		t.Fatalf("other repo got %q", got)
+	}
+	if strings.Contains(strings.Join(f.run.ran, "\n"), "glpat-secret") {
+		t.Fatal("secret on a command line")
+	}
+	row := f.onlyRow()
+	if row.TokenSealed != "" || !strings.Contains(row.Path, "/git.example.com_8443__grp__app/") {
+		t.Fatalf("row %+v", row)
+	}
+	f.now = f.now.Add(6 * time.Minute)
+	if _, err := f.svc.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(row.Path); !os.IsNotExist(err) || len(f.tokens.revoked) != 0 {
+		t.Fatalf("file %v revoked %v", err, f.tokens.revoked)
+	}
+}
+
+// TestStandaloneSSH: the private key goes to a file only the git-ssh wrapper uses, for checkouts
+// whose remote is that repository (includeIf hasconfig), with the pinned host key.
+func TestStandaloneSSH(t *testing.T) {
+	f := newFixture(t)
+	url := "git@git.example.com:grp/app.git"
+	f.tokens.repos = []string{"git.example.com/grp/app"}
+	f.tokens.standalone = map[string]delivery.ServerRepo{"git.example.com/grp/app": {Slug: "git.example.com/grp/app",
+		CloneURL: url, Standalone: true, Transport: "ssh"}}
+	key := "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n"
+	f.tokens.secret = delivery.ServerSecret{PrivateKey: key, KnownHost: "git.example.com ssh-ed25519 AAAAC3Nza"}
+	if _, err := f.svc.Grant(f.ctx, Request{SessionID: f.session, Server: "web", Confirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	row := f.onlyRow()
+	t.Cleanup(func() {
+		_ = os.RemoveAll(strings.TrimSuffix(row.Path, "/"+row.Path[strings.LastIndex(row.Path, "/")+1:]))
+	})
+	if b, err := os.ReadFile(row.Path); err != nil || string(b) != key {
+		t.Fatalf("key file %q %v", b, err)
+	}
+	dir := row.Path[:strings.LastIndex(row.Path, "/")]
+	if b, _ := os.ReadFile(dir + "/known_hosts"); strings.TrimSpace(string(b)) != "git.example.com ssh-ed25519 AAAAC3Nza" {
+		t.Fatalf("known_hosts %q", b)
+	}
+	repo, other := t.TempDir(), t.TempDir()
+	f.git(repo, "init", "-q")
+	f.git(repo, "remote", "add", "origin", url)
+	f.git(other, "init", "-q")
+	f.git(other, "remote", "add", "origin", "git@git.example.com:grp/other.git")
+	want := f.run.home + "/.agent-teams/git-ssh " + dir
+	if got := f.git(repo, "config", "core.sshCommand"); got != want {
+		t.Fatalf("sshCommand %q, want %q", got, want)
+	}
+	if got := f.git(other, "config", "core.sshCommand"); got != "" {
+		t.Fatalf("other repo sshCommand %q", got)
+	}
+	// The wrapper hands ssh the key and the pinned host key (a fake ssh prints its arguments).
+	bin := t.TempDir()
+	if err := os.WriteFile(bin+"/ssh", []byte("#!/bin/sh\necho \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", f.run.home+"/.agent-teams/git-ssh", dir, "git@git.example.com", "git-upload-pack 'grp/app.git'")
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+	out, err := cmd.Output()
+	if err != nil || !strings.Contains(string(out), "-i "+row.Path) || !strings.Contains(string(out), "UserKnownHostsFile="+dir+"/known_hosts") {
+		t.Fatalf("wrapper %q %v", out, err)
+	}
+}
+
+func TestDirNameAndQuote(t *testing.T) {
+	if got := dirName("git.example.com:2222/grp/a b"); got != "git.example.com_2222__grp__a_b" {
+		t.Fatalf("dirName %q", got)
+	}
+	if got := shellQuote("it's"); got != `'it'\''s'` {
+		t.Fatalf("quote %q", got)
+	}
+}

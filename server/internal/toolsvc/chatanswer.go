@@ -75,6 +75,9 @@ func (s *Service) closeQuestion(ctx context.Context, tx *core.Tx, c *call) (Resu
 	if q.Status != "open" {
 		return Result{}, refuse("question %s is already closed", q.ID)
 	}
+	if serverGitRequest(q) != nil {
+		return Result{}, refuse("question %s asks the user to allow a credential on a server: only the user can answer it", q.ID)
+	}
 	if err := core.MergeQuestionDetail(ctx, tx, q, map[string]any{"answered_in_chat": true}); err != nil {
 		return Result{}, err
 	}
