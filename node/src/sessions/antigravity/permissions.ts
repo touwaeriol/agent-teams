@@ -1,5 +1,5 @@
 // How the daemon answers agy's PreToolUse hook (protocol.md §5.2): platform tools are approved,
-// the node policy (secret paths, dangerous shell, read-only rules) may refuse, then the session's
+// the node policy (secret paths, dangerous shell) may refuse, then the session's
 // approval mode decides (auto: approved here; ask: an approval card). The answer maps onto the agy
 // SDK's canUseTool results: "allow" leaves the call to agy's own rules (behavior default: reads in the
 // workspace), "approve" runs it although headless mode could not ask (behavior allow).
