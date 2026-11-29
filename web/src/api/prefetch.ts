@@ -7,7 +7,7 @@ import { getCurrentScope, onScopeDispose, watch } from "vue";
 import type { ThreadView } from "@/api/views";
 import { liveStaleTime } from "@/lib/liveCache";
 import { lastActivity } from "@/lib/threadList";
-import { fetchConversationModel, fetchCoordinator, fetchMessages, fetchQuestions, fetchThreads, keys, messagePaging } from "./queries";
+import { fetchConversationModel, fetchCoordinator, fetchMessages, fetchQuestions, fetchThread, fetchThreads, keys, messagePaging } from "./queries";
 
 /** How long the pointer rests on a row before its data is fetched. */
 export const HOVER_MS = 150;
@@ -37,9 +37,10 @@ export function prefetchMessages(qc: QueryClient, cid: string): Promise<void> {
   return qc.prefetchInfiniteQuery({ queryKey, queryFn: ({ pageParam }) => fetchMessages(cid, pageParam), ...messagePaging, staleTime: liveStaleTime });
 }
 
-/** What opening a thread loads: its lead chat's newest messages, its questions and the chat box's model. */
+/** What opening a thread loads: its full view (the list's row is trimmed), its lead chat's newest messages, its questions and the chat box's model. */
 export async function prefetchThread(qc: QueryClient, tid: string): Promise<void> {
   await Promise.all([
+    prefetch(qc, { queryKey: keys.thread(tid), queryFn: () => fetchThread(tid), staleTime: liveStaleTime }),
     prefetchMessages(qc, tid),
     prefetch(qc, { queryKey: keys.questions(tid), queryFn: () => fetchQuestions(tid), staleTime: liveStaleTime }),
     prefetch(qc, { queryKey: keys.conversationModel(tid), queryFn: () => fetchConversationModel(tid) }),

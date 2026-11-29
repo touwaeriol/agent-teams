@@ -142,6 +142,12 @@ export const useCoordinator = (pid: Arg) =>
 
 export const useThreads = (pid: Arg) => useKeyed(() => keys.threads(val(pid)), () => fetchThreads(val(pid)), { enabled: has(pid), staleTime: liveStaleTime });
 
+/** A thread number from an address: a positive integer (anything else names no thread and is not asked for). */
+export const isThreadNo = (no: number) => Number.isInteger(no) && no > 0;
+
+/** What an action on a thread makes stale: its row in the project's list and its full view. */
+export const threadKeys = (pid: string, tid: string) => [keys.threads(pid), keys.thread(tid)];
+
 /**
  * The full view of thread `no` of a project. The list's item (trimmed fields) only fills the first paint: the full view
  * replaces it as soon as it arrives, GET /api/threads/{tid} when the list gave the id, else GET .../threads/{no} beside
@@ -159,12 +165,14 @@ export function useThreadByNo(pid: Arg, no: Arg<number>) {
       qc.setQueryData<ThreadDetail>(keys.thread(t.id), (old) => ({ ...old, ...t }));
       return t.id;
     },
-    { enabled: () => has(pid)() && !listed.value, staleTime: Infinity },
+    { enabled: () => has(pid)() && isThreadNo(toValue(no)) && !listed.value, staleTime: Infinity },
   );
   const full = useThread(() => listed.value?.id ?? byNo.data.value);
   return {
     thread: computed<ThreadView | undefined>(() => full.data.value ?? listed.value),
-    isLoading: computed(() => !full.data.value && !listed.value && (threads.isLoading.value || byNo.isLoading.value || full.isLoading.value)),
+    isLoading: computed(
+      () => isThreadNo(toValue(no)) && !full.data.value && !listed.value && (threads.isLoading.value || byNo.isLoading.value || full.isLoading.value),
+    ),
   };
 }
 

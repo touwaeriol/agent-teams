@@ -83,9 +83,12 @@ function appendPaged<T extends object>(page: Page<T> | undefined, item: T): Page
   return { ...page, items: [...page.items, item] };
 }
 
+/** Thread no of the project: from its list, or the full view of a thread opened before the list arrived (useThreadByNo). */
 function threadOf(qc: QueryClient, pid: string, no: number | null | undefined): ThreadView | undefined {
   if (no === null || no === undefined) return undefined;
-  return qc.getQueryData<ThreadView[]>(keys.threads(pid))?.find((t) => t.no === no);
+  const listed = qc.getQueryData<ThreadView[]>(keys.threads(pid))?.find((t) => t.no === no);
+  const tid = listed ? undefined : qc.getQueryData<string>(keys.threadNo(pid, no));
+  return listed ?? (tid ? qc.getQueryData<ThreadDetail>(keys.thread(tid)) : undefined);
 }
 
 /** The conversation a thread number belongs to: the thread (cid = tid) or the coordinator. */

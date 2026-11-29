@@ -62,11 +62,14 @@ describe("prefetchThread / prefetchProject", () => {
     const qc = newClient();
     await prefetchThread(qc, "t1");
     await prefetchThread(qc, "t1");
-    expect(calls.sort()).toEqual(["/api/conversations/t1/messages", "/api/conversations/t1/model", "/api/conversations/t1/questions"]);
+    expect(calls.sort()).toEqual(["/api/conversations/t1/messages", "/api/conversations/t1/model", "/api/conversations/t1/questions", "/api/threads/t1"]);
+    // The full view the detail shows (the list's row is trimmed): opening it after a hover shows no trimmed first frame.
+    expect(qc.getQueryData(keys.thread("t1"))).toEqual({});
     expect(qc.getQueryData(keys.messages("t1"))).toEqual({ pages: [{ items: [], next_cursor: null }], pageParams: [undefined] });
   });
   it("skips queries that are fresh", async () => {
     const qc = newClient();
+    qc.setQueryData(keys.thread("t2"), {});
     qc.setQueryData(keys.questions("t2"), []);
     qc.setQueryData(keys.conversationModel("t2"), {});
     qc.setQueryData(keys.messages("t2"), { pages: [{ items: [], next_cursor: null }], pageParams: [undefined] });
