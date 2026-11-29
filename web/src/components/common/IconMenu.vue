@@ -3,8 +3,10 @@
 // the dropdown's trigger itself) and stays quiet while the menu is open. Items go in the `menu`
 // slot as <el-dropdown-item command="…">; the chosen command is emitted.
 // The tooltip and dropdown are heavy (popper, focus group…) and lists show one menu per row, so a
-// plain button of the same look stands in until the pointer or focus first reaches it (or it is
-// clicked, e.g. by a screen reader without moving focus): then the real menu takes its place.
+// plain button of the same look stands in until it is needed: a mouse entering it or keyboard focus
+// swaps in the real menu ahead of the click; a click on the stand-in itself (a tap, a screen reader,
+// a mouse that never entered) swaps it in and opens it. Taps never swap on pointerenter or focus, so
+// the tap's own click always lands on the stand-in (no click lost on a node that left the page).
 import { nextTick, ref } from "vue";
 import { cn } from "@/lib/utils";
 import DropdownMenu from "./DropdownMenu.vue";
@@ -21,15 +23,18 @@ const root = ref<HTMLElement | null>(null);
 const menu = ref<InstanceType<typeof DropdownMenu> | null>(null);
 defineExpose({ close: () => menu.value?.close() });
 
-/** Swaps in the real menu; the stand-in's focus moves to the real button, and a click opens it. */
-async function wake(how: "hover" | "focus" | "click") {
+/** Swaps in the real menu; focus follows to the real button, and a click on the stand-in opens it. */
+async function wake(how: "warm" | "focus" | "click") {
   if (live.value) return;
   live.value = true;
-  if (how === "hover") return;
+  if (how === "warm") return;
   await nextTick();
   root.value?.querySelector("button")?.focus({ preventScroll: true });
   if (how === "click") menu.value?.open();
 }
+const onEnter = (e: PointerEvent) => e.pointerType === "mouse" && wake("warm");
+/** Only keyboard focus (a tap or click focuses the button too, and its click must reach the stand-in). */
+const onFocus = (e: FocusEvent) => (e.target as HTMLElement).matches(":focus-visible") && wake("focus");
 const ICON =
   "flex size-8 shrink-0 items-center justify-center rounded-lg text-[#4A4843] transition-colors hover:bg-raised dark:text-foreground/80 [&_svg]:size-[17px] aria-expanded:bg-raised";
 </script>
@@ -43,7 +48,7 @@ const ICON =
       </DropdownMenu>
     </span>
   </el-tooltip>
-  <span v-else :class="cn('inline-flex', $props.class)" @pointerenter="wake('hover')" @focusin="wake('focus')">
+  <span v-else :class="cn('inline-flex', $props.class)" @pointerenter="onEnter" @focusin="onFocus">
     <button type="button" :aria-label="label" aria-haspopup="menu" :class="ICON" @click="wake('click')"><slot /></button>
   </span>
 </template>
