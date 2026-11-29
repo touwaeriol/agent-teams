@@ -19,6 +19,7 @@ export const shouldReload = (last: ReloadMark | null, path: string, now: number,
 
 const KEY = "at:chunk-reload";
 
+// Without sessionStorage (blocked, full) there is no mark: every failure reloads, nothing throws.
 function lastMark(): ReloadMark | null {
   try {
     return JSON.parse(sessionStorage.getItem(KEY) ?? "null") as ReloadMark | null;
@@ -27,11 +28,22 @@ function lastMark(): ReloadMark | null {
   }
 }
 
+function mark(m: ReloadMark) {
+  try {
+    sessionStorage.setItem(KEY, JSON.stringify(m));
+  } catch {
+    /* see lastMark */
+  }
+}
+
 /** Load `path` as a new page when shouldReload allows it; returns whether it did. */
 export function reloadTo(path: string): boolean {
   const now = Date.now();
   if (!shouldReload(lastMark(), path, now)) return false;
-  sessionStorage.setItem(KEY, JSON.stringify({ path, at: now } satisfies ReloadMark));
+  mark({ path, at: now });
   window.location.assign(path);
   return true;
 }
+
+/** The page's own address, for failures outside a navigation (the language pack at start-up). */
+export const currentPath = () => window.location.pathname + window.location.search + window.location.hash;

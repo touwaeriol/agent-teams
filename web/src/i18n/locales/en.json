@@ -2457,6 +2457,7 @@
   "音频发送太快": "Audio is being sent too fast",
   "音频格式不对": "Wrong audio format",
   "页面不存在": "Page not found",
+  "页面版本已更新，请刷新": "The app has been updated. Please refresh the page.",
   "页面随服务器更新，客户端本身才需要更新。": "Pages update with the server; only the client itself needs updating.",
   "项目": "Project",
   "项目 {used_by_projects}": "Projects {used_by_projects}",
