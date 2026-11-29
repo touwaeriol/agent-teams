@@ -349,6 +349,7 @@ ALTER TABLE at_messages
   ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ,                  -- 已投递到会话（session.delivered）
   ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}';          -- {thread_no, task_id, msg_id(m_…)}
 -- v2 的 role 取值扩展为 user | leader | employee | system | error（leader 保留指统筹/组长回复，兼容 v1 前端）
+CREATE INDEX at_messages_msg_id ON at_messages ((meta->>'msg_id')) WHERE meta->>'msg_id' IS NOT NULL;  -- 按 session.send 的 msg_id 找消息（MessageByMsgID、MarkDelivered、节点网关查归属、补发未送达）。00040 建的是 WHERE meta ? 'msg_id'，查询条件 meta->>'msg_id' = … 推不出它，从没被用上；00630 重建成 IS NOT NULL
 
 -- v1 at_tasks: PK(conversation_id, id 't<n>'), assignee, instruction, depends_on JSONB, status, output, updated_at, parent
 ALTER TABLE at_tasks
@@ -1046,6 +1047,6 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 
 `00600_server_git_tokens.sql`：`at_server_git_tokens`，成员用 `server_git_access` 装到服务器上的临时 GitHub App 令牌（密封的令牌、服务器上的文件路径、到期时间、`cleaned_at`）；没有外键，令牌撤销前行一直在（`remote-servers.md` §10.5）。Down 删表。
 
-`00630_perf_indexes.sql`（#75）：讨论串视图逐个讨论串查询用的索引 `at_usage_thread`、`at_deliverables_thread`、`at_questions_thread_open`、`at_agent_sessions_thread`（见各表）。Down 删索引。
+`00630_perf_indexes.sql`（#75）：讨论串视图逐个讨论串查询用的索引 `at_usage_thread`、`at_deliverables_thread`、`at_questions_thread_open`、`at_agent_sessions_thread`，并把 00040 的 `at_messages_msg_id` 重建成查询用得上的部分条件 `meta->>'msg_id' IS NOT NULL`（见各表）。Down 删新索引，`at_messages_msg_id` 恢复成 00040 的样子。
 
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。

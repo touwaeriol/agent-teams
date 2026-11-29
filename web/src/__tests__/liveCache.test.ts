@@ -6,7 +6,7 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, ref } from "vue";
-import { applyProjectEvent, WAITING_REFRESH_MS } from "@/api/events";
+import { applyProjectEvent, STORAGE_REFRESH_MS, WAITING_REFRESH_MS } from "@/api/events";
 import { keys, useDeliverablesByIds } from "@/api/queries";
 import { useProjectEvents } from "@/api/sse";
 import type { DeliverableView, ThreadView } from "@/api/views";
@@ -253,6 +253,50 @@ describe("events patch instead of refetching", () => {
     const invalidated = spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
     expect(invalidated).toEqual([JSON.stringify(keys.deliverables("p1", "", "spec", false)), JSON.stringify(keys.deliverables("p1", "", "spec", false))]);
     expect(invalidated).not.toContain(JSON.stringify(keys.allDeliverables("p1")));
+  });
+
+  it("a delete frame drops the id from every list that has it, and no stub is left", () => {
+    const qc = client();
+    qc.setQueryData(keys.deliverablesByIds("p1", ["dl_a", "dl_b"]), { items: [dl("dl_a"), dl("dl_b")] });
+    qc.setQueryData(keys.threadDeliverables("p1", 3), { items: [dl("dl_a")] });
+    qc.setQueryData(keys.deliverables("p1", "", "", true), { items: [dl("dl_b"), dl("dl_a")], next_cursor: null, storage_bytes: 9 });
+    qc.setQueryData(keys.deliverables("p1", "design", "", false), { items: [dl("dl_c", { kind: "design" })] });
+    applyProjectEvent(qc, "p1", "deliverable", { deliverable: { id: "dl_a" }, op: "delete" });
+    expect(ids(qc, keys.deliverablesByIds("p1", ["dl_a", "dl_b"]))).toEqual(["dl_b:dl_b"]);
+    expect(ids(qc, keys.threadDeliverables("p1", 3))).toEqual([]);
+    expect(ids(qc, keys.deliverables("p1", "", "", true))).toEqual(["dl_b:dl_b"]);
+    expect(qc.getQueryData<{ storage_bytes: number }>(keys.deliverables("p1", "", "", true))?.storage_bytes).toBe(9);
+    expect(ids(qc, keys.deliverables("p1", "design", "", false))).toEqual(["dl_c:dl_c"]);
+  });
+
+  it("a delete frame that arrives while the list is refetched is applied to the result, not turned into a stub", async () => {
+    const qc = client();
+    const key = keys.deliverables("p1", "", "", true);
+    qc.setQueryData(key, { items: [dl("dl_a"), dl("dl_b")] });
+    const refetch = deferred<{ items: DeliverableView[] }>();
+    const done = qc.fetchQuery({ queryKey: key, queryFn: () => refetch.promise, staleTime: 0 });
+    applyProjectEvent(qc, "p1", "deliverable", { deliverable: { id: "dl_a" }, op: "delete" });
+    refetch.resolve({ items: [dl("dl_a"), dl("dl_b")] }); // the snapshot was read before the delete
+    await done;
+    expect(ids(qc, key)).toEqual(["dl_b:dl_b"]);
+  });
+
+  it("the unfiltered lists refetch their 已使用 at most once per window; filtered ones do not", () => {
+    vi.useFakeTimers();
+    const qc = client();
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    qc.setQueryData(keys.deliverables("p1", "", "", true), { items: [] });
+    qc.setQueryData(keys.deliverables("p1", "design", "", false), { items: [] });
+    qc.setQueryData(keys.threadDeliverables("p1", 3), { items: [] });
+    applyProjectEvent(qc, "p1", "deliverable", { deliverable: dl("dl_a") });
+    applyProjectEvent(qc, "p1", "deliverable", { deliverable: { id: "dl_a" }, op: "delete" });
+    const refetched = () => spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
+    expect(refetched()).not.toContain(JSON.stringify(keys.deliverables("p1", "", "", true)));
+    vi.advanceTimersByTime(STORAGE_REFRESH_MS);
+    const main = refetched().filter((k) => k === JSON.stringify(keys.deliverables("p1", "", "", true)));
+    expect(main).toHaveLength(1);
+    expect(refetched()).not.toContain(JSON.stringify(keys.deliverables("p1", "design", "", false)));
+    expect(refetched()).not.toContain(JSON.stringify(keys.threadDeliverables("p1", 3)));
   });
 
   it("a lone image does not go into lists without images", () => {
