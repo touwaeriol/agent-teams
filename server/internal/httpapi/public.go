@@ -155,6 +155,9 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	if file := s.webFile(path); file != "" {
 		if strings.HasPrefix(path, "assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			if s.assets.serve(w, r, file) {
+				return
+			}
 		}
 		http.ServeFile(w, r, file)
 		return
