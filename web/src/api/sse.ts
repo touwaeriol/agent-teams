@@ -6,7 +6,8 @@
 // `openEventStream` is the framework-free core (tested with a fake EventSource);
 // `useEventStream` ties it to a component's lifetime and reactive URL.
 import { useQueryClient } from "@tanstack/vue-query";
-import { ref, toValue, watch, type MaybeRefOrGetter, type Ref } from "vue";
+import { getCurrentScope, onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from "vue";
+import { frameBatched } from "@/lib/frameBatch";
 import { toast } from "@/lib/toast";
 import { applyProjectEvent, applyUserEvent, PROJECT_EVENTS, USER_EVENTS } from "./events";
 
@@ -148,13 +149,18 @@ export function useEventStream(o: UseStreamOptions): Ref<StreamState> {
   return state;
 }
 
+/** Frames applied once per animation frame: members' status ticks come in bursts and each one re-renders the lists. */
+const PER_FRAME = new Set(["status"]);
+
 /** The project stream: every frame updates the query cache (events.ts). */
 export function useProjectEvents(pid: MaybeRefOrGetter<string | undefined>): Ref<StreamState> {
   const qc = useQueryClient();
+  const frames = frameBatched((type: string, p: string, data: unknown) => applyProjectEvent(qc, p, type, data), PER_FRAME);
+  if (getCurrentScope()) onScopeDispose(frames.flush);
   return useEventStream({
     url: () => (toValue(pid) ? `/api/projects/${toValue(pid)}/events` : null),
     events: PROJECT_EVENTS,
-    onEvent: (type, data) => applyProjectEvent(qc, toValue(pid)!, type, data),
+    onEvent: (type, data) => frames.push(type, toValue(pid)!, data),
   });
 }
 

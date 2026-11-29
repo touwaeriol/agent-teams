@@ -318,7 +318,8 @@ export const useSearch = (pid: Arg, q: Arg) =>
     { enabled: () => val(q).trim().length > 0 },
   );
 
-export const useNodes = (refetchInterval = 15_000) =>
+/** Node events (online, upgrade, runtimes, folder) refetch the list; the poll is a backstop, faster where load and quota show. */
+export const useNodes = (refetchInterval = 60_000) =>
   useQuery({ queryKey: keys.nodes, queryFn: () => list(client.GET("/api/nodes")), refetchInterval });
 
 /** The Docker guide link on the node registration address (GET /api/nodes/guide). */
