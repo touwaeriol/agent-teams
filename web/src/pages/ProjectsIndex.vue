@@ -10,12 +10,14 @@ import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
 import NavButton from "@/components/shell/NavButton.vue";
+import { useBoardLink } from "@/components/shell/lastBoard";
 import { cn, timeAgo } from "@/lib/utils";
 import { projectGroups } from "./projects";
 
 const projects = useProjects();
 const q = ref("");
 const searching = ref(false);
+const linkOf = useBoardLink();
 const groups = computed(() => projectGroups(projects.data.value ?? [], q.value));
 const none = computed(() => (projects.data.value ?? []).every((p) => p.kind === "session"));
 </script>
@@ -46,7 +48,7 @@ const none = computed(() => (projects.data.value ?? []).every((p) => p.kind === 
           <RouterLink
             v-for="p in g.items"
             :key="p.id"
-            :to="`/projects/${p.id}`"
+            :to="linkOf(p)"
             :class="cn('flex items-center gap-3 rounded-xl bg-raised/60 px-4 py-3 hover:bg-raised', p.archived && 'opacity-60')"
             data-testid="project-card"
           >
