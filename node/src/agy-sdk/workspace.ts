@@ -20,6 +20,13 @@ export const WORKSPACE_CUSTOMIZATIONS: Readonly<Record<string, CustomizationKind
   "AGENTS.md": "prompt", "GEMINI.md": "prompt",
 };
 
+/**
+ * What agy loads for every session from its home's personal folder (~/.gemini/config/; hooks, MCP and
+ * plugins docs): hooks, MCP servers, plugins and their manifest. The platform's agy home holds none of
+ * them (logins live in ~/.gemini/antigravity-cli/), so any is refused like a workspace one.
+ */
+export const PERSONAL_CUSTOMIZATIONS: readonly string[] = ["hooks.json", "mcp_config.json", "plugins", "plugins.json"].map((n) => join(".gemini", "config", n));
+
 export interface WorkspaceCustomization {
   path: string;
   kind: CustomizationKind;
@@ -33,15 +40,21 @@ export function workspaceCustomizations(dirs: readonly string[]): WorkspaceCusto
   return folders.flatMap((f) => NAMES.map(([n, kind]) => ({ path: join(f, n), kind }))).filter((c) => present(c.path));
 }
 
+/** The customizations agy would load from the personal folder of this home (none without a home). */
+export function personalCustomizations(home: string | undefined): WorkspaceCustomization[] {
+  return home ? PERSONAL_CUSTOMIZATIONS.map((n) => ({ path: join(resolve(home), n), kind: "executable" as const })).filter((c) => present(c.path)) : [];
+}
+
 /**
- * Deny rules that keep agy from writing executable customizations into these workspace folders (they
- * load at once; rule files stay writable, a session may edit its AGENTS.md).
+ * Deny rules that keep agy from writing executable customizations into these workspace folders and the
+ * personal folder of home (they load at once; rule files stay writable, a session may edit its AGENTS.md).
  * agy matches a write_file target by whole path segments (measured with 1.5.20): write_file(<d>/.agent)
  * covers <d>/.agent/x but not <d>/.agent-notes/x or <d>/.agent-deliverables/x.
  */
-export function customizationDeny(dirs: readonly string[]): string[] {
+export function customizationDeny(dirs: readonly string[], home?: string): string[] {
   const executable = NAMES.filter(([, kind]) => kind === "executable").map(([n]) => n);
-  return dirs.flatMap((d) => executable.map((n) => `write_file(${join(resolve(d), n)})`));
+  const personal = home ? PERSONAL_CUSTOMIZATIONS.map((n) => `write_file(${join(resolve(home), n)})`) : [];
+  return [...dirs.flatMap((d) => executable.map((n) => `write_file(${join(resolve(d), n)})`)), ...personal];
 }
 
 /** The folder and, inside a repository, its parents up to the repository root (the folder holding .git). */

@@ -23,6 +23,8 @@ export interface SidecarSpec {
   readOnly: boolean;
   /** The other workspace folders (cwd, --add-dir): agy may not write customizations there (workspace.ts). */
   workspaceDirs: string[];
+  /** agy's HOME: agy may not write customizations into its personal folder either (workspace.ts). */
+  home?: string;
   /** Deny rules (agy's rule syntax) besides the read-only ones and the sidecar's own. */
   disallowedTools: string[];
   log: AgyLogger;
@@ -50,7 +52,7 @@ export function writeSidecar(s: SidecarSpec): Sidecar {
   writeFileSync(join(s.dir, ".agents", "hooks.json"), JSON.stringify(hooks, null, 2), { mode: 0o600 });
   // The agent never writes the sidecar (its hooks and MCP servers). agy's rules name actions, not tools:
   // write_file covers every writing tool. Commands stay with the hook (bash_policy decides them).
-  const deny = [...s.disallowedTools, `write_file(${s.dir})`, ...customizationDeny(s.workspaceDirs), ...(s.readOnly ? READ_ONLY_DENY : [])];
+  const deny = [...s.disallowedTools, `write_file(${s.dir})`, ...customizationDeny(s.workspaceDirs, s.home), ...(s.readOnly ? READ_ONLY_DENY : [])];
   return { dir: s.dir, settings: JSON.stringify({ permissions: { deny: [...new Set(deny)] } }) };
 }
 
