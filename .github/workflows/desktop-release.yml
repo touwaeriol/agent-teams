@@ -1,8 +1,5 @@
 # Desktop client (desktop/): builds the Mac and Windows installers.
 #
-# Copy this file to .github/workflows/desktop-release.yml (the platform token cannot write
-# .github/workflows, so it lives here).
-#
 #   - Every push that touches desktop/ or clients/: typecheck, tests, then unsigned-or-signed builds
 #     uploaded as workflow artifacts (Actions → the run → Artifacts).
 #   - A tag desktop-v<version> (equal to desktop/package.json "version"): the same builds,
