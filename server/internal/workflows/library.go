@@ -11,8 +11,15 @@ import (
 
 const cols = `id, name, description, steps, edges, enabled_by_default, created_at, updated_at`
 
-// List returns the user's flows by name.
+// List returns the user's flows by name, the built-in templates added first (Seed).
 func List(ctx context.Context, db store.DB, userID string) ([]Flow, error) {
+	if err := Seed(ctx, db, userID); err != nil {
+		return nil, err
+	}
+	return list(ctx, db, userID)
+}
+
+func list(ctx context.Context, db store.DB, userID string) ([]Flow, error) {
 	rows, err := store.Query(ctx, db, `SELECT `+cols+` FROM at_workflows WHERE user_id = $1 ORDER BY name`, userID)
 	if err != nil {
 		return nil, err
@@ -27,6 +34,57 @@ func List(ctx context.Context, db store.DB, userID string) ([]Flow, error) {
 		out = append(out, w)
 	}
 	return out, rows.Err()
+}
+
+// Seed adds the built-in templates to the user's library once (at_users.workflows_seeded_at): a
+// new user gets them on the first read, an existing one on the first read after the upgrade, and
+// one deleted later does not come back. A template the user added already (a flow with its name
+// or its steps) is skipped, and so are those over MaxPerUser. The texts stay the Chinese keys: the
+// server has no translations. The user row's lock makes concurrent first reads add them once.
+func Seed(ctx context.Context, db store.DB, userID string) error {
+	if done, err := seeded(ctx, db, userID, ""); err != nil || done {
+		return err
+	}
+	return store.InTx(ctx, db, func(tx store.DB) error {
+		if done, err := seeded(ctx, tx, userID, " FOR UPDATE"); err != nil || done {
+			return err
+		}
+		have, err := list(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		for _, t := range missing(Templates(), have) {
+			d := t.Draft()
+			Normalize(&d)
+			if _, err := Create(ctx, tx, userID, d); IsProblem(err) {
+				break // the library is full
+			} else if err != nil {
+				return err
+			}
+		}
+		_, err = store.Exec(ctx, tx, `UPDATE at_users SET workflows_seeded_at = now() WHERE id = $1`, userID)
+		return err
+	})
+}
+
+// seeded reports whether the templates were added (true for an unknown user: nothing to add to).
+func seeded(ctx context.Context, db store.DB, userID, lock string) (bool, error) {
+	var done bool
+	err := store.QueryRow(ctx, db, `SELECT workflows_seeded_at IS NOT NULL FROM at_users WHERE id = $1`+lock, userID).Scan(&done)
+	if store.IsNoRows(err) {
+		return true, nil
+	}
+	return done, err
+}
+
+// missing keeps the templates none of the flows came from (same name, or the same step ids: added
+// in another language).
+func missing(ts []Template, have []Flow) []Template {
+	return slices.DeleteFunc(ts, func(t Template) bool {
+		return slices.ContainsFunc(have, func(w Flow) bool {
+			return w.Name == t.Name || slices.EqualFunc(w.Steps, t.Steps, func(a, b FlowStep) bool { return a.ID == b.ID })
+		})
+	})
 }
 
 type scanner interface{ Scan(dest ...any) error }
