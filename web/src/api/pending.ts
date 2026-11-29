@@ -23,6 +23,7 @@ import { $t } from "@/i18n";
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/vue-query";
 import { reactive } from "vue";
 import { dropPickedRefs } from "@/components/app/composer/useComposerAssist";
+import { isRestored } from "@/lib/liveCache";
 import { clearDraftIf } from "@/lib/persist";
 import { toast } from "@/lib/toast";
 import { conversations, idempotencyKey } from "./actions";
@@ -233,7 +234,8 @@ export function sendMessage(qc: QueryClient, input: SendInput): Promise<MessageV
     at: new Date().toISOString(),
     seen: known.map((m) => m.id),
     seenMax: nums.length ? Math.max(...nums) : -Infinity,
-    blind: !data?.pages.length,
+    // Restored from disk and not refetched yet: messages since then may be missing, so ids tell nothing.
+    blind: !data?.pages.length || isRestored(qc.getQueryCache().find({ queryKey: keys.messages(input.cid), exact: true })),
   };
   store.set(input.cid, [...pendingOf(input.cid), p]);
   extras.set(key, { invalidate: input.invalidate, onRetried: input.onRetried });

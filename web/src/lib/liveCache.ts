@@ -39,6 +39,7 @@ const streams = new Map<string, Stream>();
 const fetched = new WeakMap<AnyQuery, Fetch>();
 const started = new WeakMap<AnyQuery, number>();
 const replays = new WeakMap<AnyQuery, ((old: unknown) => unknown)[]>();
+const restored = new WeakSet<AnyQuery>();
 
 function stream(pid: string): Stream {
   let s = streams.get(pid);
@@ -76,6 +77,14 @@ export function streamReset(pid: string, now = Date.now()): void {
   stream(pid).since = now;
 }
 
+/** The query's data came from disk (persistCache.ts): stale whatever its times say, until fetched. */
+export function markRestored(q: AnyQuery): void {
+  restored.add(q);
+}
+
+/** Restored from disk and not fetched since (its data may be missing what happened meanwhile). */
+export const isRestored = (q: AnyQuery | undefined): boolean => !!q && restored.has(q);
+
 /** When the query was last fetched from the server (undefined: never, or only written by events). */
 export const fetchedAt = (q: AnyQuery): number | undefined => fetched.get(q)?.at;
 
@@ -87,6 +96,7 @@ export function liveStaleTime(q: AnyQuery, now = Date.now()): number {
   const f = fetched.get(q);
   const s = f && streams.get(f.pid);
   const until = f ? f.at + LIVE_MAX_MS : 0;
+  if (restored.has(q)) return 0;
   if (!f || !s?.open || !s.since || f.at < s.since || now >= until) return DEFAULT_STALE_MS;
   return until - q.state.dataUpdatedAt;
 }
@@ -130,6 +140,7 @@ export function trackFetches(qc: QueryClient, now = () => Date.now()): () => voi
     const at = started.get(q);
     const pid = ownerOf(qc, q.queryKey);
     started.delete(q);
+    if (at !== undefined) restored.delete(q);
     if (at !== undefined && pid) fetched.set(q, { pid, at });
     const pending = replays.get(q);
     replays.delete(q);

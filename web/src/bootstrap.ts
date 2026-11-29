@@ -4,6 +4,8 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { createPinia } from "pinia";
 import { createApp } from "vue";
 import { ApiError } from "./api/client";
+import { DB_NAME, persistCache, restoreCache } from "./api/persistCache";
+import { idbStore } from "./lib/idbStore";
 import { DEFAULT_STALE_MS, trackFetches } from "./lib/liveCache";
 import App from "./App.vue";
 import i18n from "./i18n";
@@ -27,17 +29,23 @@ const queryClient = new QueryClient({
 // What the event streams keep fresh: fetch times and writes made during a fetch (lib/liveCache.ts).
 trackFetches(queryClient);
 
-// A 401 anywhere means the session ended: drop the user so the app shows the login page.
+// A 401 anywhere (/api/me too: a user restored from disk) means the session ended: drop the user
+// so the app shows the login page (and the cache on disk is wiped, persistCache.ts).
 queryClient.getQueryCache().subscribe((event) => {
   const error = event.query.state.error;
-  if (event.type === "updated" && error instanceof ApiError && error.status === 401 && event.query.queryKey[0] !== "me") {
+  if (event.type === "updated" && error instanceof ApiError && error.status === 401 && queryClient.getQueryData(["me"]) !== null) {
     queryClient.setQueryData(["me"], null);
   }
 });
 
-createApp(App)
-  .use(i18n)
-  .use(createPinia())
-  .use(VueQueryPlugin, { queryClient })
-  .use(makeRouter(queryClient))
-  .mount("#app");
+// The cache on disk first (a reload shows the lists at once, then refetches them), then the app.
+const disk = idbStore(DB_NAME);
+void restoreCache(queryClient, disk, __BUILD_ID__).then((user) => {
+  persistCache(queryClient, disk, __BUILD_ID__, user);
+  createApp(App)
+    .use(i18n)
+    .use(createPinia())
+    .use(VueQueryPlugin, { queryClient })
+    .use(makeRouter(queryClient))
+    .mount("#app");
+});
