@@ -2659,6 +2659,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The built-in workflow templates (texts are message keys) */
+        get: operations["list-workflow-templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflows": {
         parameters: {
             query?: never;
@@ -2666,11 +2683,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My workflows (流程图), the default first */
+        /** My workflows (流程图) by name */
         get: operations["list-workflows"];
         put?: never;
-        /** Add a workflow (the first one becomes the default) */
+        /** Add a workflow (enabled by default unless enabled_by_default is false) */
         post: operations["create-workflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflows/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add several workflows at once: all or none */
+        post: operations["create-workflows"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2688,7 +2722,7 @@ export interface paths {
         /** Replace a workflow's name, steps and edges */
         put: operations["update-workflow"];
         post?: never;
-        /** Delete a workflow; projects that picked it fall back to the default */
+        /** Delete a workflow; it leaves every project's adjustments */
         delete: operations["delete-workflow"];
         options?: never;
         head?: never;
@@ -3540,8 +3574,9 @@ export interface components {
             created_at: string;
             description: string;
             edges: components["schemas"]["FlowEdge"][] | null;
+            /** @description Followed by every project that did not turn it off (at_projects.workflows_disabled); off = only projects that turned it on (workflows_enabled) */
+            enabled_by_default: boolean;
             id: string;
-            is_default: boolean;
             name: string;
             steps: components["schemas"]["FlowStep"][] | null;
             /** Format: date-time */
@@ -3550,8 +3585,8 @@ export interface components {
         FlowDraft: {
             description?: string;
             edges?: components["schemas"]["FlowEdge"][] | null;
-            /** @description Listed first (projects that pick nothing follow every flow) */
-            is_default?: boolean;
+            /** @description Followed by projects that did not turn it off; not given = true on create, unchanged on update */
+            enabled_by_default?: boolean;
             name: string;
             steps: components["schemas"]["FlowStep"][] | null;
         };
@@ -3577,8 +3612,10 @@ export interface components {
              */
             kind?: "work" | "review" | "decision" | "approval";
             name: string;
-            /** @description A member role (its role key, e.g. dev) or lead; '' only for an approval step (the user confirms) */
-            role: string;
+            /** @description 可选步骤，组长按需执行 */
+            optional?: boolean;
+            /** @description Optional: the suggested member role (its role key, e.g. dev) or lead; '' = the lead decides who does it */
+            role?: string;
             /**
              * Format: double
              * @description Position on the canvas
@@ -4507,8 +4544,10 @@ export interface components {
             thread_model?: string;
             /** @enum {string} */
             work_mode?: "worktree" | "clone";
-            /** @description [] = all my workflows, [none] = no workflow, else workflow ids (at most 10) */
-            workflows?: string[];
+            /** @description Replaces the workflows on by default turned off for this project (ids) */
+            workflows_disabled?: string[];
+            /** @description Replaces the workflows off by default turned on for this project (ids) */
+            workflows_enabled?: string[];
         };
         ProjectUsage: {
             by_day: components["schemas"]["DayUsage"][] | null;
@@ -4569,8 +4608,10 @@ export interface components {
             waiting: number;
             /** @enum {string} */
             work_mode: "worktree" | "clone";
-            /** @description The workflows (流程图) its thread leads follow, any number (the lead picks the one that fits each task): [] = all my workflows, [none] = no workflow, else workflow ids */
-            workflows: string[] | null;
+            /** @description Workflows on by default that its thread leads do not follow (ids); the rest of the on-by-default ones apply (the lead picks the one that fits each task) */
+            workflows_disabled: string[] | null;
+            /** @description Workflows (流程图) off by default that its thread leads follow anyway (ids) */
+            workflows_enabled: string[] | null;
         };
         PutLayoutInputBody: {
             /** @description Layout document (office-layout.schema.json) */
@@ -5330,6 +5371,16 @@ export interface components {
             /** @description Shown once; the user must change it after signing in */
             temp_password: string;
         };
+        Template: {
+            description: string;
+            edges: components["schemas"]["FlowEdge"][] | null;
+            /** @description The suggested default; the user may change it when adding */
+            enabled_by_default: boolean;
+            /** @description feature / bugfix / research / security */
+            key: string;
+            name: string;
+            steps: components["schemas"]["FlowStep"][] | null;
+        };
         TestGitRepoInputBody: {
             /** @description Unsaved credential to try (generate is not allowed) */
             credential?: components["schemas"]["GitCredentialInput"];
@@ -5890,6 +5941,12 @@ export interface components {
             path: string;
             push_branches: string[] | null;
             triggers: string[] | null;
+        };
+        WorkflowBatch: {
+            workflows: components["schemas"]["FlowDraft"][] | null;
+        };
+        WorkflowTemplatesBody: {
+            templates: components["schemas"]["Template"][] | null;
         };
         WorkflowsBody: {
             workflows: components["schemas"]["Flow"][] | null;
@@ -12511,6 +12568,35 @@ export interface operations {
             };
         };
     };
+    "list-workflow-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowTemplatesBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "list-workflows": {
         parameters: {
             query?: never;
@@ -12560,6 +12646,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Flow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "create-workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowBatch"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowsBody"];
                 };
             };
             /** @description Error */

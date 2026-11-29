@@ -60,6 +60,7 @@ export const keys = {
   rolePresets: ["roles", "presets"] as const,
   skills: ["skills"] as const,
   workflows: ["workflows"] as const,
+  workflowTemplates: ["workflow-templates"] as const,
   mcpServers: ["mcp-servers"] as const,
   skillFiles: (name: string) => ["skills", name, "files"] as const,
   builtinCommands: ["commands", "builtin"] as const,
@@ -372,6 +373,7 @@ export const useSkillFiles = (name: MaybeRefOrGetter<string>) =>
     enabled: computed(() => !!toValue(name)),
   });
 export const useWorkflows = () => useQuery({ queryKey: keys.workflows, queryFn: () => unwrap(client.GET("/api/workflows")) });
+export const useWorkflowTemplates = () => useQuery({ queryKey: keys.workflowTemplates, queryFn: () => unwrap(client.GET("/api/workflow-templates")), staleTime: 300_000 });
 export const useSkills = () => useQuery({ queryKey: keys.skills, queryFn: () => unwrap(client.GET("/api/skills")) });
 
 /** Signed URLs expire after two hours: refetch well before that. */

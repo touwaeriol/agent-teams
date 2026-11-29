@@ -259,6 +259,10 @@ ALTER TABLE at_projects                                                     -- 0
   ADD COLUMN IF NOT EXISTS thread_effort TEXT NOT NULL DEFAULT '',          -- '' = 岗位的 effort；low | medium | high | xhigh | max
   ADD COLUMN IF NOT EXISTS auto_resume BOOLEAN NOT NULL DEFAULT FALSE;      -- 使用限额重置后自动继续讨论串（§2.10）
 
+ALTER TABLE at_projects                                                     -- 00620（取代 00560 的 workflows）
+  ADD COLUMN IF NOT EXISTS workflows_enabled TEXT[] NOT NULL DEFAULT '{}',  -- 默认禁用、本项目手动启用的流程 id
+  ADD COLUMN IF NOT EXISTS workflows_disabled TEXT[] NOT NULL DEFAULT '{}'; -- 默认启用、本项目手动关掉的流程 id（workflows.md）
+
 CREATE TABLE at_project_repos (     -- 项目绑定的仓库（00070），position 即界面上的顺序
   project_id        TEXT NOT NULL REFERENCES at_projects(id) ON DELETE CASCADE,
   repo              TEXT NOT NULL,                 -- owner/name（GitHub 返回的 full_name）
@@ -1044,5 +1048,7 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 `00610_role_agents.sql`：岗位的 agent 方案列表（#70）。`at_roles.agents` JSONB：每项 `{id, runtime, model, node_ids, enabled}`，同一种 runtime 可以出现多次（例如 A 节点的 Claude 用 opus、B 节点的 Claude 用 sonnet）；回填规则：每个 runtime（`runtimes`，空则 `[runtime]`）一项，`id` = runtime id，第一项的模型是 `model`，后面的取 `models->>runtime`，节点都是岗位的 `node_ids`，全部启用。`at_employees.agent_id TEXT NOT NULL DEFAULT ''`：员工最近一次会话用的方案，回填为员工的 `runtime`（和派生方案的 id 一致）；`''` 或岗位里已经没有的 id 按员工 runtime 取第一个启用的同 runtime 方案（`store.Role.Agent`）。00610 之前的员工快照（`spec` 里没有 `agents`）由 `store.Role.AgentList` 按同样的规则派生，不改写。旧字段 `runtime` / `runtimes` / `models` / `model` / `node_ids` 保留，保存时由启用的方案派生（`roles.Normalize`：runtime/model = 第一个启用方案，runtimes 每种一次，models = 后面每种 runtime 的第一个方案的模型，node_ids = 各方案节点的并集，有方案是“任意节点”时为空）；请求里没有 `agents` 时反过来用旧字段生成方案。调度见 §2.7 上方 `orchestrator.pickNode`：所有启用方案的 (方案, 节点) 组合按负载分统一比较。Down 删两列。
 
 `00600_server_git_tokens.sql`：`at_server_git_tokens`，成员用 `server_git_access` 装到服务器上的临时 GitHub App 令牌（密封的令牌、服务器上的文件路径、到期时间、`cleaned_at`）；没有外键，令牌撤销前行一直在（`remote-servers.md` §10.5）。Down 删表。
+
+`00620_workflow_defaults.sql`：流程的默认启用开关（`workflows.md`）。`at_workflows.is_default` 改名 `enabled_by_default`，已有行全部设 TRUE，列默认 TRUE，删掉“每人最多一个默认”的唯一索引 `at_workflows_default`；`at_projects` 加 `workflows_enabled` / `workflows_disabled`，旧的 `workflows` 转换后删掉：`{}` → 两列都空；含 `none` → `workflows_disabled` = 所有者的全部流程；选了 id → `workflows_disabled` = 所有者没选中的流程（已不存在的 id 丢弃）。Down 反向：全部生效 → `{}`，都不生效 → `{none}`，否则 → 生效的 id（按名称）；`enabled_by_default` 清成 FALSE、改回 `is_default` 并恢复唯一索引。
 
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。

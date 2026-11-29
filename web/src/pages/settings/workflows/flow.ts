@@ -1,7 +1,7 @@
-// Workflows (流程图) page logic: drafts, presets, layout and the Vue Flow shapes. Kept free of
+// Workflows (流程图) page logic: drafts, templates, layout and the Vue Flow shapes. Kept free of
 // Vue so it is unit-tested (flow.test.ts).
-import { $t } from "@/i18n";
-import type { FlowDraft, FlowEdge, FlowStep, FlowView, RoleView } from "@/api/views";
+import { $t, serverText } from "@/i18n";
+import type { FlowDraft, FlowEdge, FlowStep, FlowTemplate, FlowView, RoleView } from "@/api/views";
 
 export type StepKind = NonNullable<FlowStep["kind"]>;
 export type EdgeKind = NonNullable<FlowEdge["kind"]>;
@@ -34,8 +34,9 @@ export function roleChoices(roles: RoleView[]): RoleChoice[] {
   return [...members, { value: LEAD, label: $t("组长") }];
 }
 
-export function roleLabel(role: string, choices: RoleChoice[]): string {
-  if (!role) return $t("我");
+/** The label of a step's role; "" when the step names none (the lead decides who does it). */
+export function roleLabel(role: string | undefined, choices: RoleChoice[]): string {
+  if (!role) return "";
   return choices.find((c) => c.value === role)?.label ?? $t("{role}（已不在团队）", { role });
 }
 
@@ -91,54 +92,33 @@ export function layout(steps: FlowStep[], edges: FlowEdge[]): FlowStep[] {
   });
 }
 
-/** Ready-made flows; role keys fall back to the first member role when the team lacks one. */
-export function presets(roles: RoleView[]): { label: string; draft: FlowDraft }[] {
-  const keys = roles.filter((r) => r.tier === "member").map((r) => r.role);
-  const pick = (want: string) => (keys.includes(want) ? want : (keys[0] ?? LEAD));
-  const step = (id: string, name: string, role: string, kind: StepKind = "work", instructions = ""): FlowStep => ({ id, name, role, kind, instructions, x: 0, y: 0 });
-  const dev: FlowDraft = {
-    name: $t("开发 → 测试 → 审查"),
-    steps: [
-      step("dev", $t("开发"), pick("dev"), "work", $t("按任务改代码并补上测试")),
-      step("test", $t("测试"), pick("qa"), "work", $t("跑全量测试，复现并记录问题")),
-      step("review", $t("审查"), pick("reviewer"), "review", $t("只读审查改动，不通过写清要改的点")),
-      step("pr", $t("合并开 PR"), LEAD, "work"),
-    ],
-    edges: [
-      { from: "dev", to: "test", kind: "next" },
-      { from: "test", to: "review", kind: "next" },
-      { from: "review", to: "pr", kind: "next" },
-      { from: "review", to: "dev", kind: "reject", label: $t("有问题") },
-    ],
+/** An empty flow to start from: one step, no role (the lead decides who does it). */
+export function blankDraft(): FlowDraft {
+  return { name: $t("新流程"), steps: [{ id: "s1", name: $t("第一步"), role: "", kind: "work", instructions: "", x: 0, y: 0 }], edges: [] };
+}
+
+/**
+ * A built-in template as a flow draft: its texts (server message keys) in the interface language,
+ * the chosen 默认启用, and a name not used by the user's flows.
+ */
+export function templateDraft(t: FlowTemplate, on: boolean, flows: Pick<FlowView, "name">[]): FlowDraft {
+  const tr = (key?: string) => serverText({ key: key ?? "" });
+  return {
+    name: freeName(tr(t.name), flows),
+    description: tr(t.description),
+    enabled_by_default: on,
+    steps: (t.steps ?? []).map((s) => ({ ...s, name: tr(s.name), instructions: tr(s.instructions) })),
+    edges: (t.edges ?? []).map((e) => (e.label ? { ...e, label: tr(e.label) } : { ...e })),
   };
-  const parallel: FlowDraft = {
-    name: $t("设计 → 并行开发 → 汇合"),
-    steps: [
-      step("design", $t("方案设计"), pick("designer"), "work", $t("出方案和接口约定")),
-      step("ok", $t("确认方案"), "", "approval"),
-      step("fe", $t("前端"), pick("dev")),
-      step("be", $t("后端"), pick("dev")),
-      step("join", $t("联调验收"), pick("qa"), "review"),
-    ],
-    edges: [
-      { from: "design", to: "ok", kind: "next" },
-      { from: "ok", to: "fe", kind: "next" },
-      { from: "ok", to: "be", kind: "next" },
-      { from: "fe", to: "join", kind: "next" },
-      { from: "be", to: "join", kind: "next" },
-    ],
-  };
-  const blank: FlowDraft = { name: $t("新流程"), steps: [step("s1", $t("第一步"), pick("dev"))], edges: [] };
-  return [dev, parallel, blank].map((d) => ({ label: d.name, draft: { ...d, steps: layout(d.steps ?? [], d.edges ?? []) } }));
 }
 
 /** The editable copy of a saved flow. */
 export function draftOf(f: FlowView): FlowDraft {
-  return { name: f.name, description: f.description, is_default: f.is_default, steps: clone(f.steps ?? []), edges: clone(f.edges ?? []) };
+  return { name: f.name, description: f.description, enabled_by_default: f.enabled_by_default, steps: clone(f.steps ?? []), edges: clone(f.edges ?? []) };
 }
 
 /** A name not used by the user's other flows ("新流程", "新流程 2"…). */
-export function freeName(base: string, flows: FlowView[]): string {
+export function freeName(base: string, flows: Pick<FlowView, "name">[]): string {
   const used = new Set(flows.map((f) => f.name));
   if (!used.has(base)) return base;
   for (let i = 2; ; i++) if (!used.has(`${base} ${i}`)) return `${base} ${i}`;
@@ -162,28 +142,29 @@ function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
-/** The project pick meaning "no flow at all" (alone in at_projects.workflows). */
-export const NO_FLOW = "none";
+/** A project's adjustments to the flows' defaults (ProjectView.workflows_enabled / _disabled). */
+export interface FlowAdjust {
+  workflows_enabled: string[];
+  workflows_disabled: string[];
+}
 
-/** The flows a project follows, as ids: nothing stored = every flow, [none] = none. */
-export function checkedFlows(picks: string[], all: string[]): string[] {
-  if (picks.includes(NO_FLOW)) return [];
-  if (picks.length === 0) return all;
-  return all.filter((id) => picks.includes(id));
+type FlowDefault = Pick<FlowView, "id" | "enabled_by_default">;
+
+/** The flows a project follows (ids in list order): on by default and not turned off, or turned on. */
+export function checkedFlows(flows: FlowDefault[], adj: FlowAdjust): string[] {
+  return flows.filter((f) => (f.enabled_by_default ? !adj.workflows_disabled.includes(f.id) : adj.workflows_enabled.includes(f.id))).map((f) => f.id);
 }
 
 /**
- * What to store after ticking (on) or unticking a flow: every flow ticked = [] (so flows made later
- * join too), none ticked = [none], else the ticked ids in list order (the server takes at most 10).
+ * What to store after ticking (on) or unticking a flow: an adjustment only where it differs from the
+ * flow's default (default on → workflows_disabled, default off → workflows_enabled). Ids of flows no
+ * longer in the list are dropped.
  */
-export function toggleFlow(picks: string[], all: string[], id: string, on: boolean): string[] {
-  const now = new Set(checkedFlows(picks, all));
-  if (on) now.add(id);
-  else now.delete(id);
-  const next = all.filter((f) => now.has(f));
-  if (next.length === all.length) return [];
-  if (next.length === 0) return [NO_FLOW];
-  return next.slice(0, 10);
+export function toggleFlow(flows: FlowDefault[], adj: FlowAdjust, flow: FlowDefault, on: boolean): FlowAdjust {
+  const keep = (ids: string[]) => ids.filter((id) => id !== flow.id && flows.some((f) => f.id === id));
+  const next = { workflows_enabled: keep(adj.workflows_enabled), workflows_disabled: keep(adj.workflows_disabled) };
+  if (on !== flow.enabled_by_default) (on ? next.workflows_enabled : next.workflows_disabled).push(flow.id);
+  return next;
 }
 
 /** A flow drawn small (the hover card): steps in columns by depth, plus its reject and branch notes. */
@@ -193,7 +174,7 @@ export interface FlowPreview {
   branches: { from: string; to: string; label: string }[];
 }
 
-export function flowPreview(f: Pick<FlowView, "steps" | "edges">): FlowPreview {
+export function flowPreview(f: Pick<FlowDraft, "steps" | "edges">): FlowPreview {
   const steps = f.steps ?? [];
   const edges = f.edges ?? [];
   const placed = layout(steps, edges);

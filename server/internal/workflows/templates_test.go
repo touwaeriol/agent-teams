@@ -1,0 +1,108 @@
+package workflows
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/touwaeriol/agent-teams/server/internal/store"
+	"github.com/touwaeriol/agent-teams/server/internal/testdb"
+)
+
+// TestTemplates: the built-in flows are valid with no team, match the design's step counts,
+// name no role, send every user approval back or branch around it, and render with no role.
+func TestTemplates(t *testing.T) {
+	want := []struct {
+		key   string
+		steps int
+		on    bool
+	}{{"feature", 14, true}, {"bugfix", 11, true}, {"research", 11, false}, {"security", 11, false}}
+	list := Templates()
+	if len(list) != len(want) {
+		t.Fatalf("%d templates", len(list))
+	}
+	for i, tpl := range list {
+		w := want[i]
+		if tpl.Key != w.key || len(tpl.Steps) != w.steps || tpl.EnabledByDefault != w.on {
+			t.Fatalf("template %d = %s, %d steps, on %v; want %+v", i, tpl.Key, len(tpl.Steps), tpl.EnabledByDefault, w)
+		}
+		d := tpl.Draft()
+		Normalize(&d)
+		if err := Validate(d, map[string]bool{}); err != nil {
+			t.Fatalf("%s: %v", tpl.Key, err)
+		}
+		checkTemplateShape(t, tpl)
+		text := strings.Replace(Render(Flow{Name: tpl.Name, Description: tpl.Description, Steps: d.Steps, Edges: d.Edges}, nil), renderGuide, "", 1)
+		for _, bad := range []string{"role ", "the lead: you"} {
+			if strings.Contains(text, bad) {
+				t.Fatalf("%s renders a role %q:\n%s", tpl.Key, bad, text)
+			}
+		}
+	}
+}
+
+func checkTemplateShape(t *testing.T, tpl Template) {
+	t.Helper()
+	has := func(kind, from, to string) bool {
+		return slices.ContainsFunc(tpl.Edges, func(e FlowEdge) bool {
+			return e.Kind == kind && (from == "" || e.From == from) && (to == "" || e.To == to)
+		})
+	}
+	if !has(rejectEdge, "", "") {
+		t.Fatalf("%s has no reject edge", tpl.Key)
+	}
+	for _, s := range tpl.Steps {
+		if s.Role != "" {
+			t.Fatalf("%s step %s names role %q", tpl.Key, s.ID, s.Role)
+		}
+		// A step that branches only branches, so the lead takes exactly one way out.
+		if has(branchEdge, s.ID, "") && has(nextEdge, s.ID, "") {
+			t.Fatalf("%s step %s mixes branch and then edges", tpl.Key, s.ID)
+		}
+		// A user approval needs a way out when the user says no: its reject edge, a branch
+		// out of it, or a branch into it (the other branch is the "no" path).
+		if s.Kind == approvalKind && !has(rejectEdge, s.ID, "") && !has(branchEdge, s.ID, "") && !has(branchEdge, "", s.ID) {
+			t.Fatalf("%s approval %s has no reject or branch", tpl.Key, s.ID)
+		}
+	}
+}
+
+// TestCreateAll: all drafts or none; the per-user limit counts the drafts of the batch.
+func TestCreateAll(t *testing.T) {
+	ctx := context.Background()
+	pool, err := store.OpenPool(ctx, testdb.Migrated(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := store.Exec(ctx, pool, `INSERT INTO at_users (id, email, password_hash) VALUES ('u1','a@x','h')`); err != nil {
+		t.Fatal(err)
+	}
+	var drafts []FlowDraft
+	for _, tpl := range Templates() {
+		d := tpl.Draft()
+		Normalize(&d)
+		drafts = append(drafts, d)
+	}
+	if _, err := CreateAll(ctx, pool, "u1", append(slices.Clone(drafts), drafts[0])); !IsProblem(err) {
+		t.Fatalf("duplicate in batch: %v", err)
+	}
+	if list, _ := List(ctx, pool, "u1"); len(list) != 0 {
+		t.Fatalf("failed batch left %d flows", len(list))
+	}
+	got, err := CreateAll(ctx, pool, "u1", drafts)
+	if err != nil || len(got) != 4 || !got[0].EnabledByDefault || got[2].EnabledByDefault {
+		t.Fatalf("batch %+v %v", got, err)
+	}
+	more := make([]FlowDraft, MaxPerUser-3)
+	for i := range more {
+		more[i] = FlowDraft{Name: "F" + string(rune('a'+i)), Steps: []FlowStep{{ID: "a", Name: "A", Kind: "work"}}, Edges: []FlowEdge{}}
+	}
+	if _, err := CreateAll(ctx, pool, "u1", more); !IsProblem(err) {
+		t.Fatalf("over the limit: %v", err)
+	}
+	if list, _ := List(ctx, pool, "u1"); len(list) != 4 {
+		t.Fatalf("over-limit batch left %d flows", len(list))
+	}
+}

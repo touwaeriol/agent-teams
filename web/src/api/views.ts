@@ -48,6 +48,7 @@ export type FlowView = S["Flow"];
 export type FlowStep = S["FlowStep"];
 export type FlowEdge = S["FlowEdge"];
 export type FlowDraft = S["FlowDraft"];
+export type FlowTemplate = S["Template"];
 export type RolesBody = S["RolesBody"];
 export type Look = S["Look"];
 export type SkillView = S["Skill"];

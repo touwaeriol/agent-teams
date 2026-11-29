@@ -26,7 +26,7 @@ const SETTINGS = [
   {
     to: "/settings/workflows",
     label: $t("工作流程"),
-    hint: $t("流程图：哪一步交给哪个岗位"),
+    hint: $t("流程图：一件事分几步、怎么做"),
   },
   { to: "/settings/nodes", label: $t("节点"), hint: $t("运行成员的机器") },
   {

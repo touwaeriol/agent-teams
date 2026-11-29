@@ -167,6 +167,8 @@ p, user, /api/roles/yaml, GET
 p, user, /api/roles/yaml, PUT
 p, user, /api/workflows, GET
 p, user, /api/workflows, POST
+p, user, /api/workflows/batch, POST
+p, user, /api/workflow-templates, GET
 p, user, /api/workflows/:id, PUT
 p, user, /api/workflows/:id, DELETE
 p, user, /api/mcp-servers, GET

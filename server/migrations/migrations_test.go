@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 610 {
+	if migrations.Latest() != 620 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2550,5 +2550,68 @@ INSERT INTO at_employees (id, project_id, name, tier, role, role_id, runtime, sp
 	}
 	if _, err := db.Exec(`SELECT agent_id FROM at_employees`); err == nil {
 		t.Fatal("at_employees.agent_id survived down")
+	}
+}
+
+// TestWorkflowDefaultsMigration: 00620 turns is_default into enabled_by_default (TRUE for every
+// flow, no longer unique) and each project's pick list into adjustments ({} → none; {none} →
+// every flow off; ids → the flows not picked off, gone ids dropped); Down turns them back.
+func TestWorkflowDefaultsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x'), ('u2', 'b@example.com', 'x');
+INSERT INTO at_workflows (id, user_id, name, is_default) VALUES ('wa', 'u1', 'a', TRUE), ('wb', 'u1', 'b', FALSE), ('wc', 'u1', 'c', FALSE),
+  ('wz', 'u2', 'z', FALSE);
+INSERT INTO at_projects (id, user_id, name, workflows) VALUES ('p1', 'u1', 'P1', '{}'), ('p2', 'u1', 'P2', '{none}'),
+  ('p3', 'u1', 'P3', '{wb}'), ('p4', 'u1', 'P4', '{wf_gone,wc}');`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 620); err != nil {
+		t.Fatal(err)
+	}
+	var off int
+	if err := db.QueryRow(`SELECT count(*) FROM at_workflows WHERE NOT enabled_by_default`).Scan(&off); err != nil || off != 0 {
+		t.Fatalf("flows off by default %d %v", off, err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_workflows (id, user_id, name) VALUES ('wd', 'u1', 'd')`); err != nil {
+		t.Fatalf("a second flow on by default: %v", err)
+	}
+	if _, err := db.Exec(`SELECT workflows FROM at_projects`); err == nil {
+		t.Fatal("at_projects.workflows survived up")
+	}
+	want := map[string]string{"p1": "{} {}", "p2": "{} {wa,wb,wc}", "p3": "{} {wa,wc}", "p4": "{} {wa,wb}"}
+	for id, w := range want {
+		var got string
+		if err := db.QueryRow(`SELECT workflows_enabled::text || ' ' || workflows_disabled::text FROM at_projects WHERE id = $1`, id).Scan(&got); err != nil || got != w {
+			t.Fatalf("%s adjustments %q %v, want %q", id, got, err, w)
+		}
+	}
+	if _, err := db.Exec(`DELETE FROM at_workflows WHERE id = 'wd';
+		UPDATE at_workflows SET enabled_by_default = FALSE WHERE id = 'wc';
+		UPDATE at_projects SET workflows_enabled = '{wc}' WHERE id = 'p3';
+		INSERT INTO at_projects (id, user_id, name, workflows_enabled) VALUES ('p5', 'u1', 'P5', '{wc}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, 600); err != nil {
+		t.Fatal(err)
+	}
+	want = map[string]string{"p1": "{wa,wb}", "p2": "{none}", "p3": "{wb,wc}", "p4": "{none}", "p5": "{}"}
+	for id, w := range want {
+		var got string
+		if err := db.QueryRow(`SELECT workflows::text FROM at_projects WHERE id = $1`, id).Scan(&got); err != nil || got != w {
+			t.Fatalf("%s picks after down %q %v, want %q", id, got, err, w)
+		}
+	}
+	var defaults int
+	if err := db.QueryRow(`SELECT count(*) FROM at_workflows WHERE is_default`).Scan(&defaults); err != nil || defaults != 0 {
+		t.Fatalf("defaults after down %d %v", defaults, err)
 	}
 }
