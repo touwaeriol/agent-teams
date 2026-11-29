@@ -11,13 +11,14 @@ import type { AntigravitySessionOptions, ApprovalResolve, SessionInit } from "..
 import type { LoopbackToolHost } from "../../toolhost/http-server.js";
 import { approvalId, newId } from "../../util/ids.js";
 import { textEvent } from "../claude/mapper.js";
-import type { LoadedImage } from "../images.js";
+import { imageData, type LoadedImage } from "../images.js";
 import { NdjsonProcess, type NdjsonExit } from "../ndjson.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type EventFields, type ModeApplied, type ModeChange, type ModelOption, type OutgoingMessage, type StartResult } from "../types.js";
 import { addUsage, approvalInput, approvalToolName, deniedNotice, interrupted, isAuthError, parseAgyError, resultError, stepCall, toolEnded, toolStarted, turnEnded, type AgyResult, type AgyToolCall, type StepUpdate, type Usage } from "./mapper.js";
 import { decidePermission, hookAnswer } from "./permissions.js";
 import { removeSidecar, writeSidecar, type AgyMcpServer } from "./sidecar.js";
-import { join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 
 export interface AntigravityDriverDeps {
   /** Wraps the agy process (session confinement). */
@@ -43,6 +44,9 @@ export interface AntigravityDriverDeps {
    */
   onStatus?: (s: "opened" | "not_logged_in" | "not_installed") => void;
 }
+
+/** How long an error result waits for agy's AGY_ERROR stderr line (both are written together). */
+const AGY_ERROR_WAIT_MS = 250;
 
 export const AGY_NOT_INSTALLED = "Antigravity CLI (agy) is not installed on this node: install it with the official script (https://antigravity.google/cli/install.sh) and log in with `agy acp --login`";
 export const AGY_NOT_LOGGED_IN = "agy is not logged in on this node: run `agy acp --login` as the node user";
@@ -81,6 +85,8 @@ export class AntigravityDriver implements Driver {
   private models: ModelOption[] = [];
   private approval: "ask" | "auto";
   private agyError: Record<string, unknown> | undefined;
+  /** An error result waiting for its AGY_ERROR detail (stderr): ends the turn now. */
+  private flushError: (() => void) | null = null;
   private readonly opts: AntigravitySessionOptions;
   private readonly sidecarDir: string;
 
@@ -114,6 +120,25 @@ export class AntigravityDriver implements Driver {
     this.deps.onStatus?.("opened");
     this.models = (await this.deps.models?.().catch(() => [])) ?? [];
     return { sdk_session_id: this.conversationId, init: this.init() };
+  }
+
+  /** Where a message's images are copied for agy (inside the sidecar, an --add-dir folder; read-only sessions may read it). */
+  private get imagesDir(): string {
+    return join(this.sidecarDir, "images");
+  }
+
+  /**
+   * session.send images are saved in the daemon's state folder, outside every folder agy may read: each is
+   * copied into the sidecar and given to agy by that path (removed with the sidecar on close).
+   */
+  private stageImages(images: LoadedImage[] | undefined): LoadedImage[] | undefined {
+    if (!images?.length) return images;
+    mkdirSync(this.imagesDir, { recursive: true, mode: 0o700 });
+    return images.map((i) => {
+      const path = join(this.imagesDir, basename(i.path));
+      writeFileSync(path, imageData(i), { mode: 0o600 });
+      return { ...i, path };
+    });
   }
 
   private async ensureProc(): Promise<void> {
@@ -244,7 +269,7 @@ export class AntigravityDriver implements Driver {
       this.ctx.sink.turn(true);
       this.emit({ kind: "turn_started", trigger_msg_ids: [msg.msg_id], tools: this.platformNames.map((t) => `mcp__platform__${t}`) });
     }
-    void this.send(turnId, promptText(msg.text, msg.images));
+    void this.send(turnId, promptText(msg.text, this.stageImages(msg.images)));
     return turnId;
   }
 
@@ -265,7 +290,22 @@ export class AntigravityDriver implements Driver {
     const current = proc === this.proc || (proc === this.retiring?.proc && this.retiring.turnId === this.turnId);
     if (!current) return;
     if (m.event === "step_update") return this.onStep((m.step_update ?? {}) as StepUpdate);
-    if (m.event === "result") return this.finishTurn((m.result ?? {}) as AgyResult);
+    if (m.event === "result") return this.onResult((m.result ?? {}) as AgyResult);
+  }
+
+  /**
+   * agy writes an error's AGY_ERROR line to stderr and its result to stdout: two pipes, either may come
+   * first. An error result without the detail yet waits for it (the line, agy's exit, or AGY_ERROR_WAIT_MS).
+   */
+  private onResult(r: AgyResult): void {
+    if (r.status === "SUCCESS" || interrupted(r) || this.agyError) return this.finishTurn(r);
+    const turnId = this.turnId;
+    const timer = setTimeout(() => this.flushError?.(), AGY_ERROR_WAIT_MS);
+    this.flushError = () => {
+      clearTimeout(timer);
+      this.flushError = null;
+      if (this.turnId === turnId) this.finishTurn(r);
+    };
   }
 
   private onStep(s: StepUpdate): void {
@@ -401,7 +441,9 @@ export class AntigravityDriver implements Driver {
 
   private onStderr(line: string): void {
     const e = parseAgyError(line);
-    if (e) this.agyError = e;
+    if (!e) return;
+    this.agyError = e;
+    this.flushError?.();
   }
 
   /**
@@ -410,6 +452,7 @@ export class AntigravityDriver implements Driver {
    */
   private onExit(proc: NdjsonProcess, e: NdjsonExit): void {
     if (this.closed) return;
+    this.flushError?.(); // all of stderr has been read by now
     if (proc === this.retiring?.proc) {
       const { turnId } = this.retiring;
       this.retiring = null;
@@ -430,7 +473,7 @@ export class AntigravityDriver implements Driver {
   private async onHook(payload: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
     const tc = (payload.toolCall ?? {}) as { name?: unknown; args?: unknown; id?: unknown };
     const call: AgyToolCall = { name: String(tc.name ?? ""), args: tc.args && typeof tc.args === "object" && !Array.isArray(tc.args) ? (tc.args as Record<string, unknown>) : {} };
-    const d = decidePermission({ policy: { ...this.ctx.policy, readOnly: this.readOnly }, approval: this.approval, cwd: this.ctx.absCwd, platformTools: this.platformNames, agyDirs: [join(this.deps.home, ".gemini", "antigravity-cli", "mcp")] }, call);
+    const d = decidePermission({ policy: { ...this.ctx.policy, readOnly: this.readOnly }, approval: this.approval, cwd: this.ctx.absCwd, platformTools: this.platformNames, agyDirs: [join(this.deps.home, ".gemini", "antigravity-cli", "mcp"), this.imagesDir] }, call);
     if (d.action === "deny") this.ctx.log.info({ session: this.ctx.spec.session_id, tool: call.name, reason: d.reason }, "agy tool refused");
     if (d.action !== "ask") return hookAnswer(d);
     const allowed = await this.ask(call, typeof tc.id === "string" ? tc.id : newId("tc_"), signal);
