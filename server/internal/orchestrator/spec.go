@@ -347,9 +347,9 @@ func writableRoots(e core.Employee, repos []string) json.RawMessage {
 	return cfg
 }
 
-// antigravityOptions: read-only roles get read_only (the daemon disables agy's writing tools and
-// rejects writing permission requests) with the read-only shell allow list; bypass members have
-// permission requests allowed by the daemon; ask members forward them as approval.request.
+// antigravityOptions: read-only roles and the lead get read_only (agy's own deny rules: no
+// writing tools, no web; commands are not restricted) with permission requests allowed by the
+// daemon, as bypass members; ask members forward them as approval.request.
 func antigravityOptions(in sessionInput) protocol.AntigravitySessionOptions {
 	e := in.emp
 	system := in.system

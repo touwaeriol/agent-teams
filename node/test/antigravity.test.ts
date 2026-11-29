@@ -202,6 +202,11 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect(h!.console.ofType("session.opened")[0]!.body.init.permission_mode).toBe("agy/auto/read_only");
     // deny rules agy enforces itself, above the hook's answers
     expect(starts(calls())[0]!.settings.permissions.deny).toEqual([expect.stringMatching(/^write_file\(.*sessions\/s_A6\)$/), ...READ_ONLY_DENY]);
+    // and it switches between asking and bypass like any session
+    h!.console.command("session.set_mode", { session_id: "s_A6", permission_mode: "default", request_id: "rm1" });
+    expect((await h!.console.waitType("session.mode_set", (b) => b.request_id === "rm1")).body).toMatchObject({ ok: true, permission_mode: "default" });
+    h!.console.command("session.set_mode", { session_id: "s_A6", permission_mode: "bypassPermissions", request_id: "rm2" });
+    expect((await h!.console.waitType("session.mode_set", (b) => b.request_id === "rm2")).body).toMatchObject({ ok: true, permission_mode: "bypassPermissions" });
   });
 
   it("never lets a session read agy's own login, whatever the mode", async () => {
