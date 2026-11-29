@@ -77,8 +77,10 @@ module.exports = {
   nsis: {
     oneClick: false,
     perMachine: false,
-    allowToChangeInstallationDirectory: true,
+    allowToChangeInstallationDirectory: true, // the installer asks where to install; updates keep that folder
     createDesktopShortcut: true,
+    installerLanguages: ["zh_CN", "en_US"],
+    language: "2052",
     artifactName: "agent-teams-setup-${version}-${arch}.${ext}",
   },
 
