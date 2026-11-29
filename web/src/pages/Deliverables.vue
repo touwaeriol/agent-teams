@@ -27,12 +27,12 @@ const making = ref<string | null>(null);
   <main class="flex min-h-full flex-col px-4 pb-6 pt-4 sm:px-8 sm:pt-8">
     <div class="mx-auto flex w-full max-w-[1080px] flex-1 flex-col gap-5">
       <div class="flex items-start gap-1">
-        <NavButton />
+        <NavButton class="shrink-0" />
         <BackLink :fallback="up" :aria-label="$t('返回')" class="flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-raised md:-ml-2">
           <ArrowLeft class="size-5" :stroke-width="1.8" />
         </BackLink>
-        <div class="flex flex-col gap-1">
-          <RouterLink :to="`/projects/${pid}`" class="text-xs text-muted-foreground hover:text-foreground">{{ project.data.value?.name ?? $t("项目") }}</RouterLink>
+        <div class="flex min-w-0 flex-col gap-1">
+          <RouterLink :to="`/projects/${pid}`" class="truncate text-xs text-muted-foreground hover:text-foreground">{{ project.data.value?.name ?? $t("项目") }}</RouterLink>
           <h1 class="text-[22px] font-semibold">{{ $t("资料库") }}</h1>
         </div>
       </div>
