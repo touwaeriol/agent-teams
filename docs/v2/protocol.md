@@ -175,7 +175,7 @@
   "codex": null,                                   // runtime=codex 时：{"model","sandbox","approval_policy","developer_instructions","config":{…}}（model 可为 ""：节点不传给 thread/start，用 Codex 自己的默认，init.model 报实际解析出的模型）；
                                                    // 成员 config 含 sandbox_workspace_write.writable_roots=[<shared>/.git]、network_access=true；
                                                    // mcp_servers.platform 由守护进程每次 start/resume 自己填（URL 路径秘密，architecture.md §6.3）
-  "antigravity": null,                             // runtime=antigravity 时：{"model","read_only","approval","system_append","bash_policy"}；
+  "antigravity": null,                             // runtime=antigravity 时：{"model","read_only","approval","system_append","bash_policy"}；bash_policy 已不使用：服务端不下发（只读的 agy 会话也不带），守护进程也不对 agy 会话生效，命令只按节点策略（秘密路径、危险 shell）检查；
                                                    // 每个会话一个 `agy --input-format stream-json --output-format stream-json`，平台工具以 http MCP 写进旁路目录的 .agents/mcp_config.json；init 的 conversation_id 作 sdk_session_id 上报（session.opened）
                                                    // model 可为 ""（交给 agy 自己选）；approval：ask = agy 的 PreToolUse hook 转成 approval.request，auto = 守护进程就地放行（bypass 岗位）；
                                                    // read_only = true（只读岗位，如审查员）：只靠 agy 原生 `--settings` deny 规则禁掉写类工具（write_file、read_url、execute_url），命令不受限制；
