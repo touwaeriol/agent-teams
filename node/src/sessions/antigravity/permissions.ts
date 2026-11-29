@@ -1,8 +1,9 @@
 // How the daemon answers agy's PreToolUse hook (protocol.md §5.2): platform tools are approved,
 // the node policy (secret paths, dangerous shell, read-only rules) may refuse, then the session's
-// approval mode decides (auto: approved here; ask: an approval card). The answer maps onto the
-// hook's decisions: "allow" leaves the call to agy's own rules (reads in the workspace), "approve"
-// is auto_approve (agy runs it although headless mode could not ask).
+// approval mode decides (auto: approved here; ask: an approval card). The answer maps onto the agy
+// SDK's canUseTool results: "allow" leaves the call to agy's own rules (behavior default: reads in the
+// workspace), "approve" runs it although headless mode could not ask (behavior allow).
+import type { AgyPermissionResult } from "../../agy-sdk/index.js";
 import { isInside, realpathLoose } from "../../util/paths.js";
 import { decideTool, type ToolPolicy } from "../policy.js";
 import { commandOf, kindOf, pathOf, platformToolOf, policyTool, type AgyToolCall } from "./mapper.js";
@@ -41,10 +42,10 @@ export function decidePermission(c: PermissionContext, call: AgyToolCall): Permi
   return c.approval === "auto" ? { action: "approve" } : { action: "ask" };
 }
 
-/** The hook's stdout for an action. */
-export function hookAnswer(a: PermissionAction): { decision: string; reason?: string } {
-  if (a.action === "deny") return { decision: "deny", reason: a.reason };
-  return { decision: a.action === "approve" ? "auto_approve" : "allow" };
+/** A settled action as the agy SDK's permission result ("allow" leaves the call to agy's own rules). */
+export function permissionResult(a: Exclude<PermissionAction, { action: "ask" }>): AgyPermissionResult {
+  if (a.action === "deny") return { behavior: "deny", message: a.reason };
+  return { behavior: a.action === "approve" ? "allow" : "default" };
 }
 
 /** path is inside one of dirs once symlinks and ".." are resolved (a link in there leads nowhere else). */

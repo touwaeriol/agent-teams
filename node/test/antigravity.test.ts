@@ -5,10 +5,9 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { AGY_NOT_INSTALLED, AntigravityDriver, promptText } from "../src/sessions/antigravity/driver.js";
 import { AGY_MIN_VERSION, agyOutdated, agySettingsDeny, agySettingsFile, detectInstalled, detectLogin, detectVersion, listModels, parseModels, probeAntigravity, probeUsage, writeAgySettings } from "../src/sessions/antigravity/detect.js";
-import { agyHookMain } from "../src/sessions/antigravity/hook.js";
-import { deniedNotice, parseAgyError, platformToolOf, resultError, toolName, toolStarted, turnEnded } from "../src/sessions/antigravity/mapper.js";
-import { decidePermission, hookAnswer, type PermissionContext } from "../src/sessions/antigravity/permissions.js";
-import { AGENTS_MD_MAX, writeSidecar } from "../src/sessions/antigravity/sidecar.js";
+import { agyHookMain, hookDecision, resultMessage } from "../src/agy-sdk/index.js";
+import { deniedNotice, platformToolOf, resultError, toolName, toolStarted, turnEnded } from "../src/sessions/antigravity/mapper.js";
+import { decidePermission, permissionResult, type PermissionContext } from "../src/sessions/antigravity/permissions.js";
 import { agyMcpServers } from "../src/sessions/plugins.js";
 import { AntigravityAdapter, antigravityState, RuntimeRegistry, type RuntimeDeps } from "../src/sessions/registry.js";
 import type { ToolPolicy } from "../src/sessions/policy.js";
@@ -558,9 +557,10 @@ describe("antigravity permissions (PreToolUse hook)", () => {
     expect(decidePermission(ro, { name: "call_mcp_tool", args: { ServerName: "platform", ToolName: "rm_everything" } }).action).toBe("deny");
   });
   it("answers in the hook's terms", () => {
-    expect(hookAnswer({ action: "approve" })).toEqual({ decision: "auto_approve" });
-    expect(hookAnswer({ action: "allow" })).toEqual({ decision: "allow" });
-    expect(hookAnswer({ action: "deny", reason: "no" })).toEqual({ decision: "deny", reason: "no" });
+    const hook = (a: Parameters<typeof permissionResult>[0]) => hookDecision(permissionResult(a));
+    expect(hook({ action: "approve" })).toEqual({ decision: "auto_approve" });
+    expect(hook({ action: "allow" })).toEqual({ decision: "allow" });
+    expect(hook({ action: "deny", reason: "no" })).toEqual({ decision: "deny", reason: "no" });
   });
 });
 
@@ -574,15 +574,14 @@ describe("antigravity mapping", () => {
     expect(toolStarted("c:2", { name: "write_file", args: { Path: "/w/a.go" } }, NAMES)).toMatchObject({ category: "edit", summary: "/w/a.go" });
   });
   it("turns results and errors into events", () => {
-    expect(turnEnded({ status: "SUCCESS" }, {}, undefined)).toMatchObject({ result_subtype: "success", is_error: false });
-    expect(turnEnded({ status: "ERROR", error: "interrupted", finished_reason: "interrupted" }, {}, undefined)).toMatchObject({ result_subtype: "cancelled", is_error: false });
-    expect(turnEnded({ status: "ERROR", error: "boom" }, {}, undefined)).toMatchObject({ result_subtype: "error", is_error: true });
+    const ended = (r: Parameters<typeof resultMessage>[0]) => turnEnded(resultMessage(r, { usage: { input_tokens: 3 }, startedAt: Date.now() }));
+    expect(ended({ status: "SUCCESS" })).toMatchObject({ result_subtype: "success", is_error: false, usage: { input_tokens: 3 } });
+    expect(ended({ status: "ERROR", error: "interrupted", finished_reason: "interrupted" })).toMatchObject({ result_subtype: "cancelled", is_error: false });
+    expect(ended({ status: "ERROR", error: "boom" })).toMatchObject({ result_subtype: "error", is_error: true });
     expect(resultError("authentication failed or timed out")).toMatchObject({ kind: "error", code: "auth_failed" });
     expect(resultError("429 Too Many Requests")).toMatchObject({ kind: "rate_limited" });
     expect(resultError("boom", { code: 500 })).toMatchObject({ kind: "error", code: "protocol", message: 'boom ({"code":500})' });
-    expect(deniedNotice({ status: "SUCCESS", response: "done", denied_actions: [{ action: "command" }] })).toBeNull();
-    expect(parseAgyError('AGY_ERROR: {"status":"UNAVAILABLE"}')).toEqual({ status: "UNAVAILABLE" });
-    expect(parseAgyError("warning: something")).toBeNull();
+    expect(deniedNotice({ response: "done", denied_actions: [{ action: "command" }] })).toBeNull();
   });
   it("gives attached images as paths (agy's stream input is text only)", () => {
     expect(promptText("hi", [{ id: "a", media_type: "image/png", path: "/x/a.png" }, { id: "b", media_type: "application/pdf", path: "/x/b.pdf" }])).toBe("hi\n\n[附件已保存在本机，请用文件工具读取：图片 /x/a.png、PDF /x/b.pdf]");
@@ -594,21 +593,11 @@ describe("antigravity mapping", () => {
       plugin_p_b: { type: "http", url: "http://x/mcp", headers: { Authorization: "Bearer t" } },
       plugin_p_c: { type: "sse", url: "http://x/sse" },
     } }]);
-    expect(servers).toEqual({ plugin_p_a: { command: "node", args: ["s.mjs"], env: { K: "v" } }, plugin_p_b: { serverUrl: "http://x/mcp", headers: { Authorization: "Bearer t" } } });
+    expect(servers).toEqual({ plugin_p_a: { type: "stdio", command: "node", args: ["s.mjs"], env: { K: "v" } }, plugin_p_b: { type: "http", url: "http://x/mcp", headers: { Authorization: "Bearer t" } } });
   });
 });
 
-describe("antigravity sidecar and hook helper", () => {
-  it("cuts a system prompt over agy's rule file limit on a character boundary", () => {
-    const dir = join(scratch(), "s");
-    const long = "测".repeat(20_000);
-    const sc = writeSidecar({ dir, cwd: "/w", systemPrompt: long, platformUrl: "http://127.0.0.1:1/mcp/s/x", plugins: {}, hookCommand: "true", readOnly: true, baseDeny: ["write_file(/etc)"], log: silentLogger });
-    const md = readFileSync(join(dir, "AGENTS.md"), "utf8");
-    expect(Buffer.byteLength(md)).toBeLessThanOrEqual(AGENTS_MD_MAX);
-    expect(md.endsWith("测")).toBe(true);
-    expect(JSON.parse(sc.settings)).toEqual({ permissions: { deny: ["write_file(/etc)", `write_file(${dir})`, "write_file(*)", "read_url(*)", "execute_url(*)"] } });
-  });
-
+describe("antigravity hook helper on the tool host", () => {
   it("passes agy's JSON to the hook URL and prints the answer, failing closed", async () => {
     const toolhost = new LoopbackToolHost(silentLogger);
     await toolhost.start();

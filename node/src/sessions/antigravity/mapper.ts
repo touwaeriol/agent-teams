@@ -1,8 +1,6 @@
-// agy's native tool calls and stream-json output → platform session events (protocol.md §4.8).
-// Event shapes as recorded from agy 1.5.19 (.project-files/antigravity-native-cli samples):
-// step_update {step_index, state ACTIVE|DONE|ERROR, step_type user_input|agent_response|tool|
-// checkpoint|system_message, text_delta?, tool_name?, tool_info {name, parameters, output?, error?},
-// usage?}; result {status, response, error?, finished_reason?, denied_actions?, usage (cumulative)}.
+// agy's tools in platform terms (kinds, policy checks, names, approval cards) and the agy SDK's
+// messages → platform session events (protocol.md §4.8). agy's own protocol lives in agy-sdk/.
+import { isAuthError, type AgyResultMessage } from "../../agy-sdk/index.js";
 import { summarize } from "../../util/redact.js";
 import type { EventFields } from "../types.js";
 
@@ -91,37 +89,7 @@ export function approvalInput(call: AgyToolCall): Record<string, unknown> {
   return path ? { ...call.args, file_path: path } : call.args;
 }
 
-// ---- stream-json events ----
-
-export interface StepUpdate {
-  step_index?: number;
-  state?: string;
-  step_type?: string;
-  text_delta?: string;
-  tool_name?: string;
-  tool_info?: { name?: string; parameters?: Record<string, unknown>; output?: string; error?: { type?: string; message?: string } };
-  usage?: Usage;
-}
-
-export interface Usage {
-  input_tokens?: number;
-  output_tokens?: number;
-  thinking_tokens?: number;
-  cache_read_tokens?: number;
-  total_tokens?: number;
-}
-
-export interface AgyResult {
-  status?: string;
-  response?: string;
-  error?: string;
-  finished_reason?: string;
-  denied_actions?: Array<{ action?: string; display_name?: string }>;
-}
-
-export function stepCall(s: StepUpdate): AgyToolCall {
-  return { name: s.tool_info?.name ?? s.tool_name ?? "tool", args: s.tool_info?.parameters ?? {} };
-}
+// ---- agy SDK messages → session events ----
 
 export function toolStarted(id: string, call: AgyToolCall, names: readonly string[]): EventFields {
   const platform = platformToolOf(call, names) !== null;
@@ -129,34 +97,17 @@ export function toolStarted(id: string, call: AgyToolCall, names: readonly strin
   return { kind: "tool_started", tool: toolName(call, names), category: platform ? "platform" : CATEGORY[kindOf(call.name)], tool_use_id: id, summary: summarize(summary) };
 }
 
-export function toolEnded(id: string, s: StepUpdate, startedAt: number | undefined): EventFields {
-  return { kind: "tool_ended", tool_use_id: id, ok: s.state === "DONE" && !s.tool_info?.error, duration_ms: startedAt ? Date.now() - startedAt : 0 };
-}
-
-/** Adds one step's usage to a turn's (result.usage is the whole conversation's). */
-export function addUsage(sum: Usage, u: Usage | undefined): void {
-  for (const k of ["input_tokens", "output_tokens", "thinking_tokens", "cache_read_tokens", "total_tokens"] as const) {
-    if (typeof u?.[k] === "number") sum[k] = (sum[k] ?? 0) + u[k];
-  }
-}
-
-export function interrupted(r: AgyResult): boolean {
-  return r.finished_reason === "interrupted" || r.error === "interrupted" || r.status === "INTERRUPTED" || r.status === "CANCELED";
+export function toolEnded(id: string, ok: boolean, durationMs: number): EventFields {
+  return { kind: "tool_ended", tool_use_id: id, ok, duration_ms: durationMs };
 }
 
 /** turn_ended for a result: success, cancelled (interrupted) or an error. */
-export function turnEnded(r: AgyResult, usage: Usage, startedAt: number | undefined): EventFields {
-  const ok = r.status === "SUCCESS";
-  const subtype = ok ? "success" : interrupted(r) ? "cancelled" : "error";
-  return { kind: "turn_ended", result_subtype: subtype, is_error: subtype === "error", num_turns: 1, duration_ms: startedAt ? Date.now() - startedAt : 0, usage: { ...usage } };
+export function turnEnded(r: AgyResultMessage): EventFields {
+  const subtype = r.subtype === "interrupted" ? "cancelled" : r.subtype;
+  return { kind: "turn_ended", result_subtype: subtype, is_error: r.is_error, num_turns: 1, duration_ms: r.duration_ms, usage: { ...r.usage } };
 }
 
-/** A failed result (or exit) → error / rate_limited; agyError is a parsed `AGY_ERROR: {...}` stderr line. */
-/** agy's wording for a missing or failed login ("authentication failed or timed out", "authentication required"). */
-export function isAuthError(text: string): boolean {
-  return /auth(entication)? (required|failed)|not logged in|unauthenticated/i.test(text);
-}
-
+/** A failed result → error / rate_limited; agyError is a parsed `AGY_ERROR: {...}` stderr line. */
 export function resultError(message: string, agyError?: Record<string, unknown>): EventFields {
   const detail = agyError ? `${message} (${JSON.stringify(agyError)})` : message;
   const text = summarize(detail, 500);
@@ -169,20 +120,8 @@ export function resultError(message: string, agyError?: Record<string, unknown>)
  * agy ends a turn at once when it refuses a tool it would have to ask for (headless soft denial):
  * the reply is empty, so the refusal is shown.
  */
-export function deniedNotice(r: AgyResult): EventFields | null {
+export function deniedNotice(r: Pick<AgyResultMessage, "denied_actions" | "response">): EventFields | null {
   if (!r.denied_actions?.length || r.response) return null;
   const what = r.denied_actions.map((d) => `${d.display_name ?? d.action ?? "?"} (${d.action ?? "?"})`).join(", ");
   return { kind: "error", code: "protocol", message: `agy stopped the turn: it was not allowed to use ${what}`.slice(0, 500), fatal: false };
-}
-
-/** The JSON of an `AGY_ERROR: {...}` stderr line, if it is one. */
-export function parseAgyError(line: string): Record<string, unknown> | null {
-  const m = /^AGY_ERROR:\s*(\{.*\})\s*$/.exec(line);
-  if (!m) return null;
-  try {
-    const v = JSON.parse(m[1]!) as unknown;
-    return v && typeof v === "object" ? (v as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
 }
