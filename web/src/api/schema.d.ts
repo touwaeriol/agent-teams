@@ -2659,6 +2659,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The built-in workflow templates (texts are message keys) */
+        get: operations["list-workflow-templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflows": {
         parameters: {
             query?: never;
@@ -2671,6 +2688,23 @@ export interface paths {
         put?: never;
         /** Add a workflow (enabled by default unless enabled_by_default is false) */
         post: operations["create-workflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflows/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add several workflows at once: all or none */
+        post: operations["create-workflows"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5314,6 +5348,16 @@ export interface components {
             /** @description Shown once; the user must change it after signing in */
             temp_password: string;
         };
+        Template: {
+            description: string;
+            edges: components["schemas"]["FlowEdge"][] | null;
+            /** @description The suggested default; the user may change it when adding */
+            enabled_by_default: boolean;
+            /** @description feature / bugfix / research / security */
+            key: string;
+            name: string;
+            steps: components["schemas"]["FlowStep"][] | null;
+        };
         TestGitRepoInputBody: {
             /** @description Unsaved credential to try (generate is not allowed) */
             credential?: components["schemas"]["GitCredentialInput"];
@@ -5872,6 +5916,12 @@ export interface components {
             path: string;
             push_branches: string[] | null;
             triggers: string[] | null;
+        };
+        WorkflowBatch: {
+            workflows: components["schemas"]["FlowDraft"][] | null;
+        };
+        WorkflowTemplatesBody: {
+            templates: components["schemas"]["Template"][] | null;
         };
         WorkflowsBody: {
             workflows: components["schemas"]["Flow"][] | null;
@@ -12493,6 +12543,35 @@ export interface operations {
             };
         };
     };
+    "list-workflow-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowTemplatesBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "list-workflows": {
         parameters: {
             query?: never;
@@ -12542,6 +12621,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Flow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "create-workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowBatch"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowsBody"];
                 };
             };
             /** @description Error */
