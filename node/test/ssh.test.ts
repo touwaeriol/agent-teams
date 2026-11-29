@@ -199,22 +199,22 @@ describe("daemon integration", () => {
     expect(env.SSH_AUTH_SOCK).toBeUndefined();
     expect(env.AT_CRED_SESSION).toBe("s_ssh1");
     for (const v of Object.values(env)) for (const p of SECRET_PATTERNS) expect(v).not.toMatch(p);
-    expect(opts.systemPrompt.append).toContain("ssh <name>");
-    expect(opts.systemPrompt.append).toContain("prod, staging");
+    expect(opts.systemPrompt?.append ?? "").not.toContain("prod");
     const sdir = join(env.AT_SSH_CONFIG, "..");
     expect(statSync(sdir).mode & 0o777).toBe(0o700);
     expect(statSync(env.AT_SSH_CONFIG).mode & 0o777).toBe(0o600);
     expect(readFileSync(env.AT_SSH_CONFIG, "utf8")).toContain("Host prod\n");
     for (const name of ["ssh", "scp", "sftp"]) expect(readFileSync(join(h.dir, "platform", "bin", name), "utf8")).toContain('-F "$AT_SSH_CONFIG"');
 
-    // ssh.servers_update without new names: rewritten in place, older versions ignored, empty list removes ssh_config.
-    h.console.command("ssh.servers_update", { session_id: "s_ssh1", open_gen: 1, version: 5, servers: [{ name: "prod" }] });
-    await waitUntil(() => !readFileSync(env.AT_SSH_CONFIG, "utf8").includes("Host staging"));
+    // ssh.servers_update: rewritten atomically, older versions ignored, empty list removes ssh_config.
+    h.console.command("ssh.servers_update", { session_id: "s_ssh1", open_gen: 1, version: 5, servers: [{ name: "db" }] });
+    await waitUntil(() => readFileSync(env.AT_SSH_CONFIG, "utf8").includes("Host db\n"));
     h.console.command("ssh.servers_update", { session_id: "s_ssh1", open_gen: 1, version: 4, servers: [{ name: "old" }] });
     h.console.command("ssh.servers_update", { session_id: "s_ssh1", open_gen: 1, version: 6, servers: [] });
     await waitUntil(() => !existsSync(env.AT_SSH_CONFIG));
-    expect(existsSync(sdir)).toBe(true);
-    expect(h.console.ofType("session.state").some((f) => f.body.state === "parked")).toBe(false);
+    h.console.command("ssh.servers_update", { session_id: "s_ssh1", open_gen: 1, version: 7, servers: [{ name: "prod" }] });
+    await waitUntil(() => existsSync(env.AT_SSH_CONFIG));
+    expect(readFileSync(env.AT_SSH_CONFIG, "utf8")).not.toContain("Host old");
 
     h.console.command("session.close", { session_id: "s_ssh1", open_gen: 1 });
     await h.console.waitType("session.closed");
@@ -222,16 +222,29 @@ describe("daemon integration", () => {
     expect(h.console.invalid).toEqual([]);
   });
 
-  it("gives nothing to the coordinator, sessions without servers, or sandboxed Claude sessions", async () => {
+  it("gives nothing to the coordinator, leads, or sandboxed Claude sessions", async () => {
     h = await startHarness();
     h.console.command("session.open", claudeOpen("s_c", 1, { ssh_servers: [{ name: "prod" }], employee: { name: "coordinator", role: "coordinator", tier: "coordinator", project_id: "p1", thread_no: 1 } }));
-    h.console.command("session.open", claudeOpen("s_none", 1, { git_credentials: true }));
+    h.console.command("session.open", claudeOpen("s_lead", 1, { employee: { name: "lead-1", role: "lead", tier: "lead", project_id: "p1", thread_no: 1 } }));
     h.console.command("session.open", sshOpen("s_box", { claude: { ...claudeOpen("x").claude, sandbox: { enabled: true } } }));
     await h.console.waitFor(() => h.console.ofType("session.opened").length === 3, 10_000, "3 opened").catch((e) => {
       throw new Error(`${e.message} ${JSON.stringify(h.console.ofType("error").map((f) => f.body))}`);
     });
     for (const o of h.log.options as Array<{ env: Record<string, string> }>) expect(o.env.AT_SSH_CONFIG).toBeUndefined();
     expect((h.log.options as Array<{ env: Record<string, string> }>).find((o) => o.env.AT_CRED_SESSION === "s_c")).toBeUndefined();
+  });
+
+  it.skipIf(!hasSsh)("wires a member session with no servers yet, so a later grant works in the running process", async () => {
+    h = await startHarness();
+    h.console.command("session.open", claudeOpen("s_late", 1, { git_credentials: true }));
+    await h.console.waitType("session.opened");
+    const env = (h.log.options[0]! as { env: Record<string, string> }).env;
+    expect(env.AT_SSH_CONFIG).toMatch(/s_late\/ssh_config$/);
+    expect(existsSync(env.AT_SSH_CONFIG)).toBe(false);
+    h.console.command("ssh.servers_update", { session_id: "s_late", open_gen: 1, version: 2, servers: [{ name: "do" }] });
+    await waitUntil(() => existsSync(env.AT_SSH_CONFIG) && readFileSync(env.AT_SSH_CONFIG, "utf8").includes("Host do\n"));
+    expect(h.log.options).toHaveLength(1);
+    expect(h.console.ofType("session.state").some((f) => f.body.state === "parked")).toBe(false);
   });
 
   it.skipIf(!hasSsh)("drops the session directory when the driver is parked, and clears leftovers at start", async () => {
@@ -253,7 +266,6 @@ describe("daemon integration", () => {
     });
     const again = h.log.options.at(-1)! as { env: Record<string, string>; systemPrompt: { append: string } };
     expect(readFileSync(again.env.AT_SSH_CONFIG, "utf8")).toContain("Host db\n");
-    expect(again.systemPrompt.append).toContain(": db.");
     expect(again.env.AT_CRED_SECRET).not.toBe((h.log.options[0]! as { env: Record<string, string> }).env.AT_CRED_SECRET);
     // Leftovers from a crashed daemon (its keys died with it) are removed when the next one starts.
     mkdirSync(join(h.dir, "ssh", "s_stale"), { recursive: true });
@@ -261,32 +273,6 @@ describe("daemon integration", () => {
     await h.restart();
     expect(existsSync(join(h.dir, "ssh", "s_stale"))).toBe(false);
     expect(existsSync(join(h.dir, "tmp", `${shortBasePrefix()}abc`))).toBe(false);
-  });
-
-  it.skipIf(!hasSsh)("restarts a live session at its next idle moment when servers are added, not when they are removed", async () => {
-    h = await startHarness();
-    h.console.command("session.open", claudeOpen("s_late", 1, { git_credentials: true }));
-    await h.console.waitType("session.opened");
-    h.console.command("session.release", { session_id: "s_late", open_gen: 1 });
-    h.console.command("session.send", { session_id: "s_late", msg_id: "m_l0", text: "one" });
-    await h.console.waitType("session.event", (b) => b.kind === "turn_ended");
-    expect((h.log.options[0]! as { env: Record<string, string> }).env.AT_SSH_CONFIG).toBeUndefined();
-
-    // Granted while the process runs: its env and prompt cannot change, so it is parked and resumed with the list.
-    h.console.command("ssh.servers_update", { session_id: "s_late", open_gen: 1, version: 2, servers: [{ name: "do" }] });
-    await h.console.waitType("session.state", (b) => b.session_id === "s_late" && b.state === "parked");
-    h.console.command("session.send", { session_id: "s_late", msg_id: "m_l1", text: "hi" });
-    await h.console.waitType("session.delivered", (b) => b.msg_id === "m_l1");
-    const again = h.log.options.at(-1)! as { env: Record<string, string>; systemPrompt: { append: string } };
-    expect(readFileSync(again.env.AT_SSH_CONFIG, "utf8")).toContain("Host do\n");
-    expect(again.systemPrompt.append).toContain(": do.");
-    await h.console.waitType("session.event", (b) => b.kind === "turn_ended" && h.log.options.length === 2);
-
-    // Removing a server only rewrites ssh_config: no restart.
-    const parked = h.console.ofType("session.state").filter((f) => f.body.state === "parked").length;
-    h.console.command("ssh.servers_update", { session_id: "s_late", open_gen: 1, version: 3, servers: [] });
-    await waitUntil(() => !existsSync(again.env.AT_SSH_CONFIG));
-    expect(h.console.ofType("session.state").filter((f) => f.body.state === "parked").length).toBe(parked);
   });
 
   it.skipIf(!hasSsh)("ssh-proxy: wrong secret and ungranted server are refused; a good request is piped to /nodes/ssh", async () => {
