@@ -226,7 +226,7 @@ func (o *Orchestrator) systemAppend(ctx context.Context, q core.DB, e core.Emplo
 		parts = append(parts, "## Team (members are shared by the project; list_team shows who is busy in which thread)\n"+roster)
 	}
 	if e.Tier == "lead" {
-		flow, err := workflows.LeadSection(ctx, q, p.UserID, p.Workflows)
+		flow, err := workflows.LeadSection(ctx, q, p.UserID, p.WorkflowsEnabled, p.WorkflowsDisabled)
 		if err != nil {
 			return "", err
 		}

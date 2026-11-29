@@ -1,5 +1,5 @@
 // Package workflows keeps a user's flow templates (流程图, docs/v2/workflows.md): steps, each
-// done by a role, and the edges between them. A thread lead gets its project's flow as text in
+// optionally suggesting a role, and the edges between them. A thread lead gets its project's flow as text in
 // its system prompt (Render) and splits tasks by it; the platform neither expands nor blocks
 // tasks.
 package workflows
@@ -25,8 +25,6 @@ const (
 	MaxInstrRunes   = 2000
 	MaxLabelRunes   = 20
 	MaxCoord        = 100000
-	ProjectNone     = "none" // at_projects.workflows: [none] = no flow for this project
-	MaxPerProject   = 10     // flows one project may pick
 	leadRole        = "lead"
 	approvalKind    = "approval"
 	nextEdge        = "next"
@@ -49,11 +47,12 @@ var ErrNotFound = errors.New("workflow not found")
 type FlowStep struct {
 	ID           string  `json:"id" maxLength:"32" doc:"Unique in the flow: letters, digits, _ and -"`
 	Name         string  `json:"name" maxLength:"40"`
-	Role         string  `json:"role" maxLength:"24" doc:"A member role (its role key, e.g. dev) or lead; '' only for an approval step (the user confirms)"`
+	Role         string  `json:"role" required:"false" maxLength:"24" doc:"Optional: the suggested member role (its role key, e.g. dev) or lead; '' = the lead decides who does it"`
 	Kind         string  `json:"kind" required:"false" enum:"work,review,decision,approval" doc:"work = does the step; review / decision = checks the previous step's result; approval = waits for the user's confirmation"`
 	Instructions string  `json:"instructions" required:"false" maxLength:"2000" doc:"What the step does and how it is accepted"`
 	X            float64 `json:"x" required:"false" doc:"Position on the canvas"`
 	Y            float64 `json:"y" required:"false"`
+	Optional     bool    `json:"optional,omitempty" doc:"可选步骤，组长按需执行"`
 }
 
 // FlowEdge is one arrow of the flow.
@@ -66,23 +65,23 @@ type FlowEdge struct {
 
 // Flow is a row of at_workflows.
 type Flow struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Description string     `json:"description"`
-	Steps       []FlowStep `json:"steps"`
-	Edges       []FlowEdge `json:"edges"`
-	IsDefault   bool       `json:"is_default"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	ID               string     `json:"id"`
+	Name             string     `json:"name"`
+	Description      string     `json:"description"`
+	Steps            []FlowStep `json:"steps"`
+	Edges            []FlowEdge `json:"edges"`
+	EnabledByDefault bool       `json:"enabled_by_default" doc:"Followed by every project that did not turn it off (at_projects.workflows_disabled); off = only projects that turned it on (workflows_enabled)"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 // FlowDraft is what a create or update stores.
 type FlowDraft struct {
-	Name        string     `json:"name" maxLength:"40"`
-	Description string     `json:"description,omitempty" maxLength:"2000"`
-	Steps       []FlowStep `json:"steps" maxItems:"30"`
-	Edges       []FlowEdge `json:"edges" required:"false" maxItems:"60"`
-	IsDefault   bool       `json:"is_default,omitempty" doc:"Listed first (projects that pick nothing follow every flow)"`
+	Name             string     `json:"name" maxLength:"40"`
+	Description      string     `json:"description,omitempty" maxLength:"2000"`
+	Steps            []FlowStep `json:"steps" maxItems:"30"`
+	Edges            []FlowEdge `json:"edges" required:"false" maxItems:"60"`
+	EnabledByDefault bool       `json:"enabled_by_default" required:"false" default:"true" doc:"Followed by projects that did not turn it off (default true)"`
 }
 
 // Problem is a validation failure shown to the user (a translatable message).
@@ -190,12 +189,7 @@ func checkStep(i int, s FlowStep, roles map[string]bool, ids map[string]bool) er
 }
 
 func checkStepRole(label msg.Text, s FlowStep, roles map[string]bool) error {
-	switch {
-	case s.Role == "" && s.Kind == approvalKind:
-		return nil
-	case s.Role == "":
-		return problem("{step} 需要选一个岗位", "step", label)
-	case s.Role == leadRole || roles[s.Role]:
+	if s.Role == "" || s.Role == leadRole || roles[s.Role] {
 		return nil
 	}
 	return problem("{step} 的岗位 {role} 不在你的团队里", "step", label, "role", s.Role)
