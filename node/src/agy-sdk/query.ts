@@ -337,12 +337,15 @@ class Query implements AgyQuery {
     ];
   }
 
-  /** Fail-closed: hooks or MCP servers of a workspace folder would run in agy besides the sidecar's (checked on every start). */
+  /** Fail-closed on hooks or MCP servers of a workspace folder besides the sidecar's (checked on every start); rule files are only reported. */
   private refuseCustomizations(dirs: string[]): void {
     const found = workspaceCustomizations(dirs);
-    if (!found.length) return;
-    this.log.warn({ found }, "agy not started: a workspace folder holds agy customizations");
-    throw new AgyStartError(`agy not started: it would load these workspace customizations (hooks, MCP servers, rules) besides the session's own: ${found.join(", ")}. Remove them, then start again.`, "workspace");
+    const rules = found.filter((c) => c.kind === "prompt").map((c) => c.path);
+    const executable = found.filter((c) => c.kind === "executable").map((c) => c.path);
+    if (rules.length) this.log.warn({ found: rules }, "agy reads rule files of a workspace folder into its prompt");
+    if (!executable.length) return;
+    this.log.warn({ found: executable }, "agy not started: a workspace folder holds agy customizations");
+    throw new AgyStartError(`agy not started: it would load these workspace customizations (hooks, MCP servers, plugins) besides the session's own: ${executable.join(", ")}. Remove them, then start again.`, "workspace");
   }
 
   /** agy's init, or a failure when a result, an exit or the timeout comes first. */

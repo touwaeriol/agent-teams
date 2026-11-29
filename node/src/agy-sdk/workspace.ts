@@ -3,26 +3,45 @@
 // tool call), mcp_config.json, skills, plugins…, in each workspace folder (cwd and every --add-dir) and
 // its parents up to the repository root, also when they appear while agy runs. Subfolders are not read.
 // The SDK's sidecar is meant to be the only source of hooks and MCP servers: a query refuses to start
-// agy on a workspace that holds any other, and agy may not write one.
+// agy on a workspace that holds executable customizations, and agy may not write one. Rule files only
+// add to the prompt: they are reported, not refused.
 import { existsSync, lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-/** The names agy reads in each workspace folder (.agent, _agents, _agent: older spellings of .agents). */
-export const WORKSPACE_CUSTOMIZATIONS = [".agents", ".agent", "_agents", "_agent", "AGENTS.md", "GEMINI.md", join(".gemini", "config.json")];
+/** executable: hooks, MCP servers, plugins (or where to find them); prompt: rule files. */
+export type CustomizationKind = "executable" | "prompt";
 
-/** The customizations agy would load from these workspace folders, as paths (none: safe to start). */
-export function workspaceCustomizations(dirs: readonly string[]): string[] {
-  const found = dirs.flatMap((d) => scannedFolders(resolve(d)).flatMap((f) => WORKSPACE_CUSTOMIZATIONS.map((n) => join(f, n)).filter(present)));
-  return [...new Set(found)];
+/**
+ * The names agy reads in each workspace folder, by kind (.agent, _agents, _agent: older spellings of
+ * .agents; .gemini/config.json may point the personal customization folder, hooks included, elsewhere).
+ */
+export const WORKSPACE_CUSTOMIZATIONS: Readonly<Record<string, CustomizationKind>> = {
+  ".agents": "executable", ".agent": "executable", "_agents": "executable", "_agent": "executable", [join(".gemini", "config.json")]: "executable",
+  "AGENTS.md": "prompt", "GEMINI.md": "prompt",
+};
+
+export interface WorkspaceCustomization {
+  path: string;
+  kind: CustomizationKind;
+}
+
+const NAMES = Object.entries(WORKSPACE_CUSTOMIZATIONS);
+
+/** The customizations agy would load from these workspace folders. */
+export function workspaceCustomizations(dirs: readonly string[]): WorkspaceCustomization[] {
+  const folders = [...new Set(dirs.flatMap((d) => scannedFolders(resolve(d))))];
+  return folders.flatMap((f) => NAMES.map(([n, kind]) => ({ path: join(f, n), kind }))).filter((c) => present(c.path));
 }
 
 /**
- * Deny rules that keep agy from writing customizations into these workspace folders (they load at once).
+ * Deny rules that keep agy from writing executable customizations into these workspace folders (they
+ * load at once; rule files stay writable, a session may edit its AGENTS.md).
  * agy matches a write_file target by whole path segments (measured with 1.5.20): write_file(<d>/.agent)
  * covers <d>/.agent/x but not <d>/.agent-notes/x or <d>/.agent-deliverables/x.
  */
 export function customizationDeny(dirs: readonly string[]): string[] {
-  return dirs.flatMap((d) => WORKSPACE_CUSTOMIZATIONS.map((n) => `write_file(${join(resolve(d), n)})`));
+  const executable = NAMES.filter(([, kind]) => kind === "executable").map(([n]) => n);
+  return dirs.flatMap((d) => executable.map((n) => `write_file(${join(resolve(d), n)})`));
 }
 
 /** The folder and, inside a repository, its parents up to the repository root (the folder holding .git). */
