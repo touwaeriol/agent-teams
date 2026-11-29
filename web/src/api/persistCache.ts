@@ -5,11 +5,14 @@
 //   of the database at-query-cache, at most MAX_BYTES, at most every SAVE_MS (and when the page
 //   is hidden). Drafts and panel state stay in localStorage (lib/persist.ts), untouched.
 // - The record carries the build and the user (the buster): another build drops it; a user other
-//   than the one /api/me answers wipes it, and so do logging out and a 401 (me becomes null).
+//   than the one /api/me answers wipes it, and so do logging out and a 401 (me becomes null); the
+//   app's other tabs are told to drop theirs too (lib/crossTab.ts), so none writes it back.
+// - A record that cannot be restored is deleted and the app starts without it.
 // - The user (me) is stored too so the router lets the page show before /api/me answers.
 // - Everything restored is stale: invalidated, and marked for liveStaleTime and pending.ts until
 //   the server answered it again (lib/liveCache.ts).
 import { dehydrate, hydrate, type DehydratedState, type QueryClient, type QueryKey } from "@tanstack/vue-query";
+import { crossTab } from "@/lib/crossTab";
 import type { KeyValueStore } from "@/lib/idbStore";
 import { markRestored } from "@/lib/liveCache";
 
@@ -71,10 +74,21 @@ export function snapshot(qc: QueryClient, max = MAX_BYTES): DehydratedState {
 
 /**
  * Puts the stored cache of this build into qc, every query stale. Returns the user it belongs to
- * (undefined: nothing restored). Waits at most RESTORE_WAIT_MS for the disk.
+ * (undefined: nothing restored). Waits at most RESTORE_WAIT_MS for the disk. Never fails: a record
+ * that does not restore is deleted (with whatever of it got in).
  */
 export async function restoreCache(qc: QueryClient, store: KeyValueStore | null, build: string, wait = RESTORE_WAIT_MS): Promise<string | undefined> {
   if (!store) return undefined;
+  try {
+    return await restore(qc, store, build, wait);
+  } catch {
+    void store.del(RECORD);
+    qc.removeQueries({ predicate: (q) => persisted(q.queryKey) });
+    return undefined;
+  }
+}
+
+async function restore(qc: QueryClient, store: KeyValueStore, build: string, wait: number): Promise<string | undefined> {
   let late!: () => void;
   const timeout = new Promise<undefined>((r) => (late = () => r(undefined)));
   const timer = setTimeout(late, wait);
@@ -98,7 +112,8 @@ function forget(qc: QueryClient, store: KeyValueStore) {
 
 /**
  * Writes qc to the store (throttled, and at once when the page is hidden) while a user is signed in;
- * wipes it when me becomes null or turns out to be another user than `restoredUser`. Returns the stop.
+ * wipes it when me becomes null or turns out to be another user than `restoredUser`, and tells the
+ * other tabs, which drop their cache and user (then ask /api/me again) and stop writing. Returns the stop.
  */
 export function persistCache(qc: QueryClient, store: KeyValueStore | null, build: string, restoredUser?: string, wait = SAVE_MS): () => void {
   if (!store) return () => {};
@@ -114,9 +129,21 @@ export function persistCache(qc: QueryClient, store: KeyValueStore | null, build
     const me = qc.getQueryData<{ id?: string } | null>(["me"]);
     const id = me === undefined ? owner : (me?.id ?? null);
     if (id === owner) return;
-    if (id === null || owner) forget(qc, store);
+    const ended = id === null || Boolean(owner);
     owner = id;
+    if (!ended) return;
+    forget(qc, store);
+    tabs.post();
   };
+  // Another tab logged out, got a 401 or saw another user: same here (owner first, so no echo).
+  const tabs = crossTab(DB_NAME, () => {
+    owner = null;
+    clearTimeout(timer);
+    timer = undefined;
+    forget(qc, store);
+    qc.setQueryData(["me"], null);
+    void qc.refetchQueries({ queryKey: ["me"], exact: true, type: "active" });
+  });
   const stop = qc.getQueryCache().subscribe((e) => {
     if (e.query.queryKey[0] === "me" && e.query.queryKey.length === 1) onMe();
     if (owner && persisted(e.query.queryKey) && (e.type === "updated" || e.type === "removed")) timer ??= setTimeout(save, wait);
@@ -127,6 +154,7 @@ export function persistCache(qc: QueryClient, store: KeyValueStore | null, build
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", hidden);
   return () => {
     stop();
+    tabs.close();
     clearTimeout(timer);
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", hidden);
   };

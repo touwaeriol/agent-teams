@@ -17,8 +17,18 @@ function request<T>(r: IDBRequest<T>): Promise<T> {
   });
 }
 
-/** The store in database `name`, or null when this page has no IndexedDB. */
-export function idbStore(name: string, idb: IDBFactory | undefined = globalThis.indexedDB): KeyValueStore | null {
+/** The page's IndexedDB, if it may use one: reading it throws SecurityError in some sandboxed pages. */
+function usable(factory: () => IDBFactory | undefined): IDBFactory | undefined {
+  try {
+    return factory();
+  } catch {
+    return undefined;
+  }
+}
+
+/** The store in database `name`, or null when this page has no IndexedDB (or may not use it). */
+export function idbStore(name: string, factory: () => IDBFactory | undefined = () => globalThis.indexedDB): KeyValueStore | null {
+  const idb = usable(factory);
   if (!idb) return null;
   let db: Promise<IDBDatabase> | undefined;
   const open = () =>
