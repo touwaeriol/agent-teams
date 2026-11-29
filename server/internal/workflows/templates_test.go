@@ -76,7 +76,7 @@ func TestCreateAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := store.Exec(ctx, pool, `INSERT INTO at_users (id, email, password_hash) VALUES ('u1','a@x','h')`); err != nil {
+	if _, err := store.Exec(ctx, pool, `INSERT INTO at_users (id, email, password_hash, workflows_seeded_at) VALUES ('u1','a@x','h',now())`); err != nil {
 		t.Fatal(err)
 	}
 	var drafts []FlowDraft
@@ -104,5 +104,78 @@ func TestCreateAll(t *testing.T) {
 	}
 	if list, _ := List(ctx, pool, "u1"); len(list) != 4 {
 		t.Fatalf("over-limit batch left %d flows", len(list))
+	}
+}
+
+// TestSeed: a user's library gets the built-in templates once, with their defaults: a new user on
+// the first read, an existing one too; a template added already (same name, or the same steps in
+// another language) is not added again; one deleted does not come back; concurrent first reads add
+// one set.
+func TestSeed(t *testing.T) {
+	ctx := context.Background()
+	pool, err := store.OpenPool(ctx, testdb.Migrated(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := store.Exec(ctx, pool, `INSERT INTO at_users (id, email, password_hash) VALUES ('new','a@x','h'), ('old','b@x','h'), ('race','c@x','h')`); err != nil {
+		t.Fatal(err)
+	}
+	ts := Templates()
+	names := func(fs []Flow) map[string]bool {
+		m := map[string]bool{}
+		for _, f := range fs {
+			m[f.Name] = f.EnabledByDefault
+		}
+		return m
+	}
+
+	list, err := List(ctx, pool, "new")
+	if err != nil || len(list) != len(ts) {
+		t.Fatalf("new user %d flows %v", len(list), err)
+	}
+	for _, tpl := range ts {
+		if on, ok := names(list)[tpl.Name]; !ok || on != tpl.EnabledByDefault {
+			t.Fatalf("template %s: present %v, on %v", tpl.Key, ok, on)
+		}
+	}
+	if err := Delete(ctx, pool, "new", list[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := List(ctx, pool, "new"); len(again) != len(ts)-1 || names(again)[list[0].Name] {
+		t.Fatalf("a deleted template came back: %d flows", len(again))
+	}
+
+	// Added by hand before the upgrade: 功能开发 under its name, Bug 修复 translated (same steps).
+	byHand := []FlowDraft{ts[0].Draft(), ts[1].Draft()}
+	byHand[1].Name = "Bug fix"
+	for i := range byHand {
+		Normalize(&byHand[i])
+		if _, err := Create(ctx, pool, "old", byHand[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old, _ := List(ctx, pool, "old")
+	got := names(old)
+	_, dup := got[ts[1].Name]
+	_, research := got[ts[2].Name]
+	if len(old) != len(ts) || dup || !research {
+		t.Fatalf("existing user %v", got)
+	}
+
+	errs := make(chan error, 8)
+	for range cap(errs) {
+		go func() {
+			_, err := List(ctx, pool, "race")
+			errs <- err
+		}()
+	}
+	for range cap(errs) {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if race, _ := List(ctx, pool, "race"); len(race) != len(ts) {
+		t.Fatalf("concurrent first reads added %d flows", len(race))
 	}
 }

@@ -17,6 +17,7 @@ import (
 // both and picks per task) and turns off the defaults; an unknown id is refused.
 func TestWorkflowInLeadPrompt(t *testing.T) {
 	tm := startTeam(t)
+	dropTemplates(t, tm)
 	flow := map[string]any{"name": "开发流程", "steps": []map[string]any{
 		{"id": "a", "name": "写代码", "role": "dev", "instructions": "按任务改代码"},
 		{"id": "b", "name": "补测试", "role": "dev"},
@@ -111,6 +112,9 @@ func openLeadPrompt(t *testing.T, tm *team, title string) string {
 // bad flow or past the per-user limit adds none.
 func TestWorkflowTemplatesAPI(t *testing.T) {
 	tm := startTeam(t)
+	if n := dropTemplates(t, tm); n != 4 {
+		t.Fatalf("a new user's library has %d flows, want the 4 templates", n)
+	}
 	var lib struct {
 		Templates []map[string]any `json:"templates"`
 	}
@@ -151,4 +155,31 @@ func TestWorkflowTemplatesAPI(t *testing.T) {
 	if len(list.Workflows) != 4 {
 		t.Fatalf("an over-limit batch left %d flows", len(list.Workflows))
 	}
+}
+
+// dropTemplates deletes the flows a new user's library starts with (the built-in templates, on the
+// first read) and checks they do not come back; returns how many there were.
+func dropTemplates(t *testing.T, tm *team) int {
+	t.Helper()
+	var list struct {
+		Workflows []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+			On   bool   `json:"enabled_by_default"`
+		} `json:"workflows"`
+	}
+	tm.b.must(200, "GET", "/api/workflows", nil, &list)
+	on := map[string]bool{}
+	for _, w := range list.Workflows {
+		on[w.Name] = w.On
+		tm.b.must(204, "DELETE", "/api/workflows/"+w.ID, nil, nil)
+	}
+	if !on["功能开发"] || !on["Bug 修复"] || on["调研排查"] || on["安全审计"] {
+		t.Fatalf("templates with their defaults %v", on)
+	}
+	tm.b.must(200, "GET", "/api/workflows", nil, &list)
+	if len(list.Workflows) != 0 {
+		t.Fatalf("deleted templates came back %+v", list.Workflows)
+	}
+	return len(on)
 }

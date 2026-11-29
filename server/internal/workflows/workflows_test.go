@@ -181,7 +181,7 @@ func TestLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := store.Exec(ctx, pool, `INSERT INTO at_users (id, email, password_hash) VALUES ('u1','a@x','h'), ('u2','b@x','h');
+	if _, err := store.Exec(ctx, pool, `INSERT INTO at_users (id, email, password_hash, workflows_seeded_at) VALUES ('u1','a@x','h',now()), ('u2','b@x','h',now());
 		INSERT INTO at_roles (id, user_id, tier, role, title) VALUES ('r1','u1','member','dev','开发'), ('r2','u1','lead','lead','组长');
 		INSERT INTO at_projects (id, user_id, name) VALUES ('p1','u1','P')`); err != nil {
 		t.Fatal(err)
