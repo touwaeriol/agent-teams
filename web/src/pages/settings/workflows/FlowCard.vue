@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // A flow drawn small (the hover card in 项目设置 → 高级, the template cards): its description, the steps in columns
-// (one column per depth, parallel steps stacked), and its branch and reject notes.
+// (one column per depth, parallel steps stacked), and its branch and reject notes (unless notes is false).
 import { $t } from "@/i18n";
 import { computed } from "vue";
 import type { FlowView } from "@/api/views";
 import { cn } from "@/lib/utils";
 import { flowPreview, kindLabel, roleLabel, type RoleChoice } from "./flow";
 
-const props = defineProps<{ flow: Pick<FlowView, "name" | "description" | "steps" | "edges">; roles: RoleChoice[] }>();
+const props = withDefaults(defineProps<{ flow: Pick<FlowView, "name" | "description" | "steps" | "edges">; roles: RoleChoice[]; notes?: boolean }>(), { notes: true });
 const view = computed(() => flowPreview(props.flow));
 const TONE: Record<string, string> = {
   work: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
@@ -41,7 +41,7 @@ const TONE: Record<string, string> = {
       </template>
     </div>
     <span v-else class="text-[13px] text-muted-foreground">{{ $t("这个流程还没有步骤") }}</span>
-    <ul v-if="view.branches.length || view.rejects.length" class="flex flex-col gap-0.5 text-xs text-muted-foreground">
+    <ul v-if="notes && (view.branches.length || view.rejects.length)" class="flex flex-col gap-0.5 text-xs text-muted-foreground">
       <li v-for="(b, i) in view.branches" :key="'b' + i">{{ $t("{from} 条件“{label}” → {to}", b) }}</li>
       <li v-for="(r, i) in view.rejects" :key="'r' + i" class="text-brand">{{ $t("{from} 不通过 → 退回 {to}", r) }}</li>
     </ul>

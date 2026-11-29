@@ -50,7 +50,7 @@ function use(i: number) {
     <Loading v-if="list.isLoading.value" />
     <div v-else class="grid gap-3 md:grid-cols-2">
       <div v-for="(c, i) in cards" :key="c.key" :data-template="c.key" class="flex min-w-0 flex-col gap-2 rounded-xl border p-3 transition-colors hover:border-brand/60">
-        <FlowCard :flow="c.view" :roles="[]" />
+        <FlowCard :flow="c.view" :roles="[]" :notes="false" />
         <div class="mt-auto flex items-center justify-between gap-2">
           <label class="flex items-center gap-1.5 text-[13px]">
             <el-switch v-model="on[c.key]" :aria-label="$t('{name} 默认启用', { name: c.view.name })" />
@@ -61,7 +61,7 @@ function use(i: number) {
       </div>
     </div>
     <template #footer>
-      <div class="flex flex-wrap items-start justify-between gap-3 text-left">
+      <div class="flex w-full flex-wrap items-start justify-between gap-3 pt-1 text-left">
         <el-button @click="open = false; emit('blank')">{{ $t("从空白开始") }}</el-button>
         <div class="flex min-w-0 flex-1 basis-72 flex-col items-end gap-1">
           <el-button type="primary" :loading="addAll.isPending.value" :disabled="!templates.length" @click="addAll.mutate()">{{ $t("一次添加全部") }}</el-button>
