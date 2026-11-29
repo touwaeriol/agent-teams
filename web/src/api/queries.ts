@@ -125,11 +125,18 @@ export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: ()
 export const useProject = (pid: Arg) =>
   useKeyed(() => keys.project(val(pid)), () => unwrap(client.GET("/api/projects/{pid}", path({ pid: val(pid) }))), { enabled: has(pid) });
 
-export const useCoordinator = (pid: Arg) =>
-  useKeyed(() => keys.coordinator(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/coordinator", path({ pid: val(pid) }))), { enabled: has(pid), staleTime: liveStaleTime });
+// Fetchers shared by the hooks below and api/prefetch.ts.
+export const fetchCoordinator = (pid: string) => unwrap(client.GET("/api/projects/{pid}/coordinator", path({ pid })));
+export const fetchThreads = (pid: string) => unwrap(client.GET("/api/projects/{pid}/threads", path({ pid })));
+export const fetchQuestions = (cid: string) => unwrap(client.GET("/api/conversations/{cid}/questions", { params: { path: { cid }, query: { status: "all" } } }));
+export const fetchMessages = (cid: string, before?: string) =>
+  unwrap(client.GET("/api/conversations/{cid}/messages", { params: { path: { cid }, query: { limit: MESSAGE_PAGE, before } } }));
+export const fetchConversationModel = (cid: string) => unwrap(client.GET("/api/conversations/{cid}/model", path({ cid })));
 
-export const useThreads = (pid: Arg) =>
-  useKeyed(() => keys.threads(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/threads", path({ pid: val(pid) }))), { enabled: has(pid), staleTime: liveStaleTime });
+export const useCoordinator = (pid: Arg) =>
+  useKeyed(() => keys.coordinator(val(pid)), () => fetchCoordinator(val(pid)), { enabled: has(pid), staleTime: liveStaleTime });
+
+export const useThreads = (pid: Arg) => useKeyed(() => keys.threads(val(pid)), () => fetchThreads(val(pid)), { enabled: has(pid), staleTime: liveStaleTime });
 
 /** The thread with number `no` of a project, from the project's thread list. */
 export function useThreadByNo(pid: Arg, no: Arg<number>) {
@@ -193,21 +200,24 @@ export const useChecks = (tid: Arg<string | undefined>) =>
 export const useQuestions = (cid: Arg<string | undefined>) =>
   useKeyed(
     () => keys.questions(val(cid)),
-    () => unwrap(client.GET("/api/conversations/{cid}/questions", { params: { path: { cid: val(cid) }, query: { status: "all" } } })),
+    () => fetchQuestions(val(cid)),
     { enabled: has(cid), staleTime: liveStaleTime },
   );
 
 export const MESSAGE_PAGE = 50;
 export type MessagePages = InfiniteData<Page<MessageView>, string | undefined>;
+/** Paging of a conversation's messages (useMessages, prefetch). */
+export const messagePaging = {
+  initialPageParam: undefined as string | undefined,
+  getNextPageParam: (page: Page<MessageView>) => page.next_cursor ?? undefined,
+};
 
 /** Messages of a conversation, newest page first; each page is in chronological order. */
 export const useMessages = (cid: Arg<string | undefined>) =>
   useInfiniteQuery({
     queryKey: computed(() => keys.messages(val(cid))),
-    queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
-      unwrap(client.GET("/api/conversations/{cid}/messages", { params: { path: { cid: val(cid) }, query: { limit: MESSAGE_PAGE, before: pageParam } } })),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: Page<MessageView>) => page.next_cursor ?? undefined,
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) => fetchMessages(val(cid), pageParam),
+    ...messagePaging,
     enabled: computed(() => Boolean(toValue(cid))),
     staleTime: liveStaleTime,
   });
@@ -359,7 +369,7 @@ export const useBuiltinCommands = () => useQuery({ queryKey: keys.builtinCommand
 /** Every conversation's /model state (the models shown in the chat boxes): stale after a role or project model change. */
 export const conversationModels = { predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[0] === "c" && q.queryKey[2] === "model" };
 export const useConversationModel = (cid: Arg) =>
-  useKeyed(() => keys.conversationModel(val(cid)), () => unwrap(client.GET("/api/conversations/{cid}/model", path({ cid: val(cid) }))), { enabled: has(cid) });
+  useKeyed(() => keys.conversationModel(val(cid)), () => fetchConversationModel(val(cid)), { enabled: has(cid) });
 /** A session's permission mode, model and effort (refetched on session_controls events). */
 export const useSessionControls = (pid: Arg) =>
   useKeyed(() => keys.sessionControls(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/session-controls", path({ pid: val(pid) }))), { enabled: has(pid) });
