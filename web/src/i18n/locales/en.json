@@ -2531,5 +2531,7 @@
   "谁能用": "Who may use it",
   "还没有 MCP 服务器": "No MCP servers yet",
   "配置（JSON）": "Settings (JSON)",
-  "重新上传": "Upload again"
+  "重新上传": "Upload again",
+  "服务器 Git 令牌清理": "Server Git token cleanup",
+  "员工装到服务器上的临时仓库令牌到期或会话结束后，在 GitHub 上撤销并删掉服务器上的令牌文件": "Revokes the temporary repository tokens employees installed on servers once they expire or the session ends, and deletes the token files on the servers"
 }
