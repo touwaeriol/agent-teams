@@ -41,7 +41,7 @@ export const settingsRoutes: RouteRecordRaw[] = [
   { path: "/settings/appearance", component: () => import("@/pages/settings/Appearance.vue") },
 ];
 
-/** The admin console (/admin/*). Admin-only: the guard shows non-admins the 404 page instead. */
+/** 设置 → 管理 (/admin/*), in the settings shell. Admin-only: the guard shows non-admins the 404 page instead. */
 export const adminRoutes: RouteRecordRaw[] = [
   // Not a plain `redirect`: those resolve before the guard, so a non-admin's 404 would show /admin/users.
   { path: "", component: () => import("@/pages/admin/Users.vue"), beforeEnter: (to) => ({ path: "/admin/users", query: to.query, hash: to.hash, replace: true }) },
@@ -54,7 +54,7 @@ export const adminRoutes: RouteRecordRaw[] = [
   { path: "audit", component: () => import("@/pages/admin/Audit.vue") },
 ];
 
-/** Addresses that moved to the admin console; the query is kept (GitHub's App callback uses it). */
+/** Addresses that moved under /admin; the query is kept (GitHub's App callback uses it). */
 const moved = (path: string): RouteRecordRedirectOption => (to) => ({ path, query: to.query, hash: to.hash });
 
 export const routes: RouteRecordRaw[] = [
