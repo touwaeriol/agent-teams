@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 更换服务器: only inside the desktop / mobile client (lib/clientShell.ts), never in a browser.
+// 更换服务器: only inside the mobile client (lib/clientShell.ts); the desktop client has it in its menu.
 // `text` (sign-in pages): the server's address with a link to change it.
 import { ArrowLeftRight } from "lucide-vue-next";
 import { $t } from "@/i18n";

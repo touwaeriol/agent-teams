@@ -1,13 +1,13 @@
 // Client updates from GitHub Releases (publish config in electron-builder.config.cjs); packaged
 // builds only. With 自动更新 on (the default) new versions download in the background and install on
-// quit; once one is downloaded the site shows a bar offering to restart now (agentTeamsDesktop.onUpdate).
+// quit; once one is downloaded a dialog offers to restart now. Nothing of this shows inside the site.
 // With it off, a system notification says a new version is out and clicking it downloads it. An
 // unsigned Mac build cannot install updates (Squirrel.Mac needs a signature): it links to the release.
-import { Notification, app, shell } from "electron";
+import { Notification, app, dialog, shell } from "electron";
 import { autoUpdater, type UpdateInfo } from "electron-updater";
 import { canInstallUpdates } from "./config";
 import { settingsStore } from "./serverStore";
-import { checkResult, type CheckResult, type UpdateEvent } from "./updateState";
+import { checkResult, type CheckResult } from "./updateState";
 
 const RELEASES_URL = "https://github.com/touwaeriol/agent-teams/releases";
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
@@ -16,14 +16,11 @@ export const updatesEnabled = (env: Record<string, string | undefined>) => app.i
 
 const installs = () => canInstallUpdates(process.platform, require("../package.json") as { macSigned?: boolean });
 
-let ready: UpdateEvent | null = null;
-let send: (e: UpdateEvent) => void = () => {};
+/** The downloaded version, if any. */
+let ready: string | null = null;
 
 /** What the settings page shows about updates: "auto" installs itself, "notify" links to the release, "none" in development. */
 export const updateMode = (env: Record<string, string | undefined>) => (!updatesEnabled(env) ? "none" : installs() ? "auto" : "notify");
-
-/** The downloaded update, if any (the site asks when it loads, in case it missed the event). */
-export const readyUpdate = () => ready;
 
 export const installNow = () => {
   if (ready) autoUpdater.quitAndInstall();
@@ -36,17 +33,22 @@ function notifyAvailable(info: UpdateInfo) {
   n.show();
 }
 
-/** Starts background checks; `onEvent` passes downloaded updates to the window. */
-export function startAutoUpdate(onEvent: (e: UpdateEvent) => void) {
-  send = onEvent;
+/** Restart now, or let it install on quit. */
+async function offerRestart(version: string) {
+  const { response } = await dialog.showMessageBox({ type: "info", message: `Agent Teams ${version} 已下载好`, detail: "重启后生效，正在跑的员工不受影响。", buttons: ["立即重启", "退出时再装"], defaultId: 0, cancelId: 1 });
+  if (response === 0) installNow();
+}
+
+/** Starts background checks. */
+export function startAutoUpdate() {
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on("error", (err) => console.warn("[updater]", err?.message ?? err));
   autoUpdater.on("update-available", (info) => {
     if (!autoUpdater.autoDownload) notifyAvailable(info);
   });
   autoUpdater.on("update-downloaded", (info) => {
-    ready = { state: "ready", version: info.version };
-    send(ready);
+    ready = info.version;
+    void offerRestart(info.version);
   });
   const check = () => {
     autoUpdater.autoDownload = installs() && settingsStore.load().autoUpdate;
@@ -62,7 +64,7 @@ export async function checkForUpdatesNow(): Promise<CheckResult> {
     const result = await autoUpdater.checkForUpdates();
     const r = checkResult(app.getVersion(), result?.isUpdateAvailable ? result.updateInfo.version : null, installs(), RELEASES_URL);
     if (r.state === "available" && r.downloading && !autoUpdater.autoDownload) void autoUpdater.downloadUpdate().catch(() => undefined);
-    return ready && r.state === "available" ? { state: "available", version: ready.version, downloaded: true } : r;
+    return ready && r.state === "available" ? { state: "available", version: ready, downloaded: true } : r;
   } catch (err) {
     return { state: "error", message: err instanceof Error ? err.message : String(err) };
   }

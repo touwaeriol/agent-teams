@@ -1,11 +1,5 @@
 // The shapes the settings page and the site see about client updates. Pure: updateState.test.ts.
 
-/** Sent to the site when an update has downloaded and installs on restart. */
-export interface UpdateEvent {
-  state: "ready";
-  version: string;
-}
-
 export type CheckResult =
   | { state: "latest"; version: string }
   | { state: "available"; version: string; downloading?: boolean; downloaded?: boolean; url?: string }

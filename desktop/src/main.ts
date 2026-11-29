@@ -14,7 +14,7 @@ import { CONNECT_PAGE, OFFLINE_PAGE, SETTINGS_PAGE, isLocalPage, showsOfflinePag
 import { allowPermission } from "./permissions";
 import { serverStore, settingsStore } from "./serverStore";
 import { servers } from "./servers";
-import { checkForUpdatesNow, installNow, readyUpdate, startAutoUpdate, updateMode, updatesEnabled } from "./updater";
+import { checkForUpdatesNow, installNow, startAutoUpdate, updateMode, updatesEnabled } from "./updater";
 import { loadWindowState, trackWindowState } from "./windowStore";
 
 const APP_ID = "ai.prophey.agentteams";
@@ -71,7 +71,7 @@ function guardContents(contents: WebContents) {
   });
 }
 
-const childWindowOptions = (): Electron.BrowserWindowConstructorOptions => ({ width: 1100, height: 800, autoHideMenuBar: !isMac, webPreferences: webPreferences() });
+const childWindowOptions = (): Electron.BrowserWindowConstructorOptions => ({ width: 1100, height: 800, webPreferences: webPreferences() });
 
 function createMainWindow(url: string | null) {
   const state = loadWindowState();
@@ -82,7 +82,6 @@ function createMainWindow(url: string | null) {
     show: false,
     title: "Agent Teams",
     backgroundColor: "#ffffff",
-    autoHideMenuBar: !isMac,
     webPreferences: webPreferences(),
   });
   if (state.maximized) win.maximize();
@@ -197,13 +196,6 @@ function setupHost() {
   handle("host:open-external", (url) => {
     if (typeof url === "string" && url.startsWith("https://github.com/")) void shell.openExternal(url);
   });
-  // The site's own buttons (更换服务器, 客户端设置, the update bar): only from the current server.
-  const site = (channel: string, fn: () => unknown) =>
-    ipcMain.handle(channel, (event: IpcMainInvokeEvent) => (isSameOrigin(event.senderFrame?.url ?? "", origin()) ? fn() : undefined));
-  site("desktop:switch-server", showConnect);
-  site("desktop:open-settings", () => showSettings());
-  site("desktop:ready-update", readyUpdate);
-  site("desktop:install-update", installNow);
 }
 
 function setupMenu() {
@@ -258,7 +250,7 @@ function main() {
     const link = findDeepLink(process.argv);
     const first = pendingUrl ?? (link && appOrigin ? deepLinkToUrl(link, appOrigin) : null);
     createMainWindow(first ?? homeUrl());
-    if (updatesEnabled(process.env)) startAutoUpdate((e) => mainWindow?.webContents.send("desktop:update", e));
+    if (updatesEnabled(process.env)) startAutoUpdate();
   });
 }
 

@@ -1,26 +1,11 @@
-// Sandboxed preload. Every page gets facts about the shell and the site's client buttons (更换服务器,
-// 客户端设置, the "new version downloaded" bar; the main process only honours them from the current
-// server); only the shell's own local pages (file://) also get agentTeamsHost, and the main process
-// checks the sender again before answering.
+// Sandboxed preload. Every page can read facts about the shell (agentTeamsDesktop); the client's own
+// settings live in the app menu, not in the site. Only the shell's own local pages (file://) get
+// agentTeamsHost, and the main process checks the sender again before answering.
 import { contextBridge, ipcRenderer } from "electron";
 
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? "";
 
-contextBridge.exposeInMainWorld(
-  "agentTeamsDesktop",
-  Object.freeze({
-    version: arg("agent-teams-version"),
-    platform: process.platform,
-    switchServer: () => void ipcRenderer.invoke("desktop:switch-server"),
-    openSettings: () => void ipcRenderer.invoke("desktop:open-settings"),
-    installUpdate: () => void ipcRenderer.invoke("desktop:install-update"),
-    /** Calls `cb` with { state: "ready", version } once an update has downloaded (now, if it already has). */
-    onUpdate: (cb: (e: { state: string; version: string }) => void) => {
-      ipcRenderer.on("desktop:update", (_e, data) => cb(data));
-      void ipcRenderer.invoke("desktop:ready-update").then((data) => data && cb(data));
-    },
-  }),
-);
+contextBridge.exposeInMainWorld("agentTeamsDesktop", Object.freeze({ version: arg("agent-teams-version"), platform: process.platform }));
 
 if (location.protocol === "file:") {
   contextBridge.exposeInMainWorld(
