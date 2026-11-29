@@ -5,7 +5,7 @@
 // The SDK's sidecar is meant to be the only source of hooks and MCP servers: a query refuses to start
 // agy on a workspace that holds executable customizations, and agy may not write one. Rule files only
 // add to the prompt: they are reported, not refused.
-import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 /** executable: hooks, MCP servers, plugins (or where to find them); prompt: rule files. */
@@ -40,26 +40,10 @@ export function workspaceCustomizations(dirs: readonly string[]): WorkspaceCusto
   return folders.flatMap((f) => NAMES.map(([n, kind]) => ({ path: join(f, n), kind }))).filter((c) => present(c.path));
 }
 
-/**
- * The customizations agy would load from the personal folder of this home (none without a home).
- * agy writes an empty mcp_config.json there itself (measured on docker-erio): an inert one counts as none.
- */
+/** The customizations agy would load from the personal folder of this home (none without a home). */
 export function personalCustomizations(home: string | undefined): WorkspaceCustomization[] {
-  return home ? PERSONAL_CUSTOMIZATIONS.map((n) => ({ path: join(resolve(home), n), kind: "executable" as const })).filter((c) => present(c.path) && !inert(c.path)) : [];
+  return home ? PERSONAL_CUSTOMIZATIONS.map((n) => ({ path: join(resolve(home), n), kind: "executable" as const })).filter((c) => present(c.path)) : [];
 }
-
-/** Holds nothing to load: an empty folder, or a file that is blank or JSON whose every value is empty ({}, {"mcpServers": {}}). Unreadable: not inert. */
-function inert(p: string): boolean {
-  try {
-    if (lstatSync(p).isDirectory()) return readdirSync(p).length === 0;
-    const text = readFileSync(p, "utf8").trim();
-    return !text || Object.values(JSON.parse(text) as object).every(empty);
-  } catch {
-    return false;
-  }
-}
-
-const empty = (v: unknown): boolean => v == null || (typeof v === "object" && Object.keys(v).length === 0);
 
 /**
  * Deny rules that keep agy from writing executable customizations into these workspace folders and the
