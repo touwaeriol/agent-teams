@@ -441,7 +441,7 @@ describe("mic menu", () => {
 });
 
 describe("mic button", () => {
-  const input = (phase: VoiceState["phase"], pushToTalk = false) => {
+  const input = (phase: VoiceState["phase"], pushToTalk = false, latched = false) => {
     const calls: string[] = [];
     const v = {
       enabled: ref(true),
@@ -451,6 +451,7 @@ describe("mic button", () => {
       parts: ref(null),
       active: ref(phase === "connecting" || phase === "recording" || phase === "stopping"),
       holding: ref(false),
+      latched: ref(latched),
       setPrefs: () => {},
       toggle: () => calls.push("toggle"),
       press: () => calls.push("press"),
@@ -493,6 +494,11 @@ describe("mic button", () => {
     await mic().trigger("click");
     expect(calls).toEqual([]);
     expect(input("stopping").mic().attributes("title")).toBe("正在整理文字…点击立即结束");
+  });
+
+  it("push-to-talk latched on by a tap reads like click mode", () => {
+    expect(input("recording", true, true).mic().attributes("title")).toBe("正在录音，点击结束（Esc）");
+    expect(input("connecting", true, true).mic().attributes("title")).toBe("正在连接…点击取消");
   });
 
   it("idle titles describe the mode", () => {

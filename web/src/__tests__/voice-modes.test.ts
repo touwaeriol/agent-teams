@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, ref } from "vue";
 import VoiceButton from "@/components/app/voice/VoiceButton.vue";
 import VoiceWave from "@/components/app/voice/VoiceWave.vue";
-import { useVoiceInput, type VoiceInput } from "@/components/app/voice/useVoiceInput";
+import { TAP_MS, useVoiceInput, type VoiceInput } from "@/components/app/voice/useVoiceInput";
 import { barHeight, WAVE_MIN, WAVE_TICK_MS } from "@/components/app/voice/wave";
 import { startMeter } from "@/lib/voice/audio";
 import type { VoiceDeps } from "@/lib/voice/controller";
@@ -119,8 +119,8 @@ async function rig(opts: { pushToTalk?: boolean; gate?: boolean; storage?: Recor
 }
 
 /** jsdom has no PointerEvent: same-named MouseEvents carry what the button reads. */
-const pointer = (el: EventTarget, type: string, init: MouseEventInit = {}) =>
-  el.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, ...init }), { pointerId: 1, pointerType: "mouse", isPrimary: true }));
+const pointer = (el: EventTarget, type: string, init: MouseEventInit = {}, pointerType = "mouse") =>
+  el.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, ...init }), { pointerId: 1, pointerType, isPrimary: true }));
 /** A pointer click (detail 1); keyboard activation clicks have detail 0. */
 const click = (el: EventTarget, detail = 1) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }));
 const settle = async (ms = 0) => {
@@ -312,11 +312,13 @@ describe("which mode", () => {
 });
 
 describe("push-to-talk mode", () => {
-  it("pointerdown starts, pointerup stops", async () => {
+  it("pointerdown starts, pointerup after a hold stops", async () => {
     const r = await rig({ pushToTalk: true });
     expect(r.mic().dataset.mode).toBe("hold");
     pointer(r.mic(), "pointerdown");
     await settle();
+    expect(r.phase()).toBe("recording");
+    await settle(TAP_MS);
     expect(r.phase()).toBe("recording");
     pointer(r.mic(), "pointerup");
     await settle(10);
@@ -336,7 +338,7 @@ describe("push-to-talk mode", () => {
   it("released off the button (or the window losing focus) still stops", async () => {
     const r = await rig({ pushToTalk: true });
     pointer(r.mic(), "pointerdown");
-    await settle();
+    await settle(500);
     pointer(document.body, "pointerup");
     await settle(10);
     expect(r.phase()).toBe("idle");
@@ -408,6 +410,7 @@ describe("push-to-talk mode", () => {
     expect(r.text.value).toBe("第一句。"); // not cut short
     expect(r.phase()).toBe("recording");
     expect(r.opened).toBe(2);
+    await settle(500);
     pointer(r.mic(), "pointerup");
     await settle(10);
     expect(r.phase()).toBe("idle");
@@ -430,10 +433,10 @@ describe("push-to-talk mode", () => {
     expect(r.opened).toBe(1);
   });
 
-  it("released while connecting: stops as soon as the connection is up", async () => {
+  it("held, then released while connecting: stops as soon as the connection is up", async () => {
     const r = await rig({ pushToTalk: true, gate: true });
     pointer(r.mic(), "pointerdown");
-    await settle();
+    await settle(800);
     expect(r.phase()).toBe("connecting");
     pointer(r.mic(), "pointerup");
     click(r.mic());
@@ -458,7 +461,7 @@ describe("push-to-talk mode", () => {
     // A press with no click after it (a touch that moved) leaves nothing behind: switching to click
     // mode, the first click starts.
     pointer(r.mic(), "pointerdown");
-    await settle(300);
+    await settle(500);
     pointer(r.mic(), "pointerup");
     await settle(10);
     r.v.setPrefs({ pushToTalk: false });
@@ -489,6 +492,168 @@ describe("push-to-talk mode", () => {
     await settle(10);
     expect(r.phase()).toBe("idle");
     expect(r.opened).toBe(1);
+  });
+});
+
+describe("push-to-talk: a tap (released within TAP_MS) toggles on", () => {
+  const key = (type: string) => new KeyboardEvent(type, { code: "KeyM", key: "µ", altKey: true, cancelable: true });
+  /** A real tap or hold of `ms`: pointerdown, wait, pointerup, then the click the browser sends. */
+  async function press(r: Rig, ms: number, pointerType = "mouse") {
+    pointer(r.mic(), "pointerdown", {}, pointerType);
+    await settle(ms);
+    pointer(r.mic(), "pointerup", {}, pointerType);
+    click(r.mic());
+    await settle(10);
+  }
+
+  it("a tap keeps recording; the next press (any length) stops it, on the way down", async () => {
+    for (const ms of [50, 800]) {
+      const r = await rig({ pushToTalk: true });
+      await press(r, 100);
+      expect(r.phase()).toBe("recording");
+      expect(r.v.latched.value).toBe(true);
+      await settle(3000);
+      expect(r.phase()).toBe("recording");
+      pointer(r.mic(), "pointerdown");
+      await settle(10);
+      expect(r.phase()).toBe("idle"); // stopped by the press itself, not a new hold
+      await settle(ms);
+      pointer(r.mic(), "pointerup");
+      click(r.mic());
+      await settle(10);
+      expect(r.phase()).toBe("idle");
+      expect(r.opened).toBe(1);
+      expect(r.v.latched.value).toBe(false);
+      // Back to normal: the next hold records and stops on release.
+      await press(r, 800);
+      expect(r.phase()).toBe("idle");
+      expect(r.opened).toBe(2);
+      r.unmount();
+    }
+  });
+
+  it("a touch tap works the same", async () => {
+    const r = await rig({ pushToTalk: true });
+    await press(r, 100, "touch");
+    expect(r.phase()).toBe("recording");
+    await press(r, 100, "touch");
+    expect(r.phase()).toBe("idle");
+    expect(r.opened).toBe(1);
+  });
+
+  it("a press exactly TAP_MS long is a hold", async () => {
+    const r = await rig({ pushToTalk: true });
+    await press(r, TAP_MS);
+    expect(r.phase()).toBe("idle");
+  });
+
+  it("tapped while connecting: keeps recording once connected", async () => {
+    const r = await rig({ pushToTalk: true, gate: true });
+    await press(r, 100);
+    expect(r.phase()).toBe("connecting");
+    expect(r.mic().title).toBe("正在连接…点击取消");
+    r.connect();
+    await settle(10);
+    expect(r.phase()).toBe("recording");
+    expect(r.mic().title).toBe("正在录音，点击结束（Esc）");
+    await settle(2000);
+    expect(r.phase()).toBe("recording");
+    await press(r, 100);
+    expect(r.phase()).toBe("idle");
+    expect([r.metersStopped, r.tracksStopped, r.closed]).toEqual([1, 1, 1]);
+  });
+
+  it("tapped while connecting, pressed again before it connects: cancelled", async () => {
+    const r = await rig({ pushToTalk: true, gate: true });
+    await press(r, 100);
+    await press(r, 100);
+    expect(r.phase()).toBe("idle");
+    r.connect();
+    await settle(10);
+    expect(r.phase()).toBe("idle");
+    expect(r.closed).toBe(1);
+  });
+
+  it("losing the window or the pointer during a short press stops (it is not a tap)", async () => {
+    const r = await rig({ pushToTalk: true });
+    const losses = [
+      () => window.dispatchEvent(new Event("blur")),
+      () => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        document.dispatchEvent(new Event("visibilitychange"));
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+      },
+      () => pointer(r.mic(), "pointercancel"),
+      () => pointer(r.mic(), "lostpointercapture"),
+    ];
+    for (const lose of losses) {
+      pointer(r.mic(), "pointerdown");
+      await settle(100);
+      expect(r.phase()).toBe("recording");
+      lose();
+      await settle(10);
+      expect(r.phase()).toBe("idle");
+      expect(r.v.latched.value).toBe(false);
+    }
+    expect(r.opened).toBe(4);
+    expect(r.tracksStopped).toBe(4);
+  });
+
+  it("a blur while connecting during a short press: stops once connected", async () => {
+    const r = await rig({ pushToTalk: true, gate: true });
+    pointer(r.mic(), "pointerdown");
+    await settle(100);
+    window.dispatchEvent(new Event("blur"));
+    r.connect();
+    await settle(10);
+    expect(r.phase()).toBe("idle");
+  });
+
+  it("a recording latched on by a tap is not ended by the window losing focus (like click mode)", async () => {
+    const r = await rig({ pushToTalk: true });
+    await press(r, 100);
+    window.dispatchEvent(new Event("blur"));
+    await settle(10);
+    expect(r.phase()).toBe("recording");
+  });
+
+  it("Escape or a keyboard click also ends a latched recording, and the next press starts afresh", async () => {
+    const r = await rig({ pushToTalk: true });
+    await press(r, 100);
+    click(r.mic(), 0);
+    await settle(10);
+    expect(r.phase()).toBe("idle");
+    await press(r, 100);
+    expect(r.phase()).toBe("recording");
+    r.v.onKeyDown(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    await settle(10);
+    expect(r.phase()).toBe("idle");
+    await press(r, 800);
+    expect(r.phase()).toBe("idle");
+    expect(r.opened).toBe(3);
+  });
+
+  it("Alt+M tapped keeps recording, the next Alt+M stops; held, it stops on key up", async () => {
+    const r = await rig({ pushToTalk: true });
+    r.v.onKeyDown(key("keydown"));
+    await settle(100);
+    r.v.onKeyUp(key("keyup"));
+    await settle(10);
+    expect(r.phase()).toBe("recording");
+    await settle(2000);
+    r.v.onKeyDown(key("keydown"));
+    await settle(10);
+    expect(r.phase()).toBe("idle");
+    await settle(800);
+    r.v.onKeyUp(key("keyup"));
+    await settle(10);
+    expect(r.phase()).toBe("idle");
+    r.v.onKeyDown(key("keydown"));
+    await settle(800);
+    r.v.onKeyUp(key("keyup"));
+    await settle(10);
+    expect(r.phase()).toBe("idle");
+    expect(r.opened).toBe(2);
   });
 });
 

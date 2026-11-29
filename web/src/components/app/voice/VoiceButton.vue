@@ -4,7 +4,8 @@ import { $t } from "@/i18n";
  * Mic button beside send, in one of two modes (VoicePrefs.pushToTalk, the 按住录音 switch):
  * - click mode (default): click to start, click again to stop. While connecting a click cancels,
  *   while the last words settle a click stops waiting.
- * - push-to-talk: press to start, let go to stop. Moving off the button while held keeps recording
+ * - push-to-talk: press to start, let go to stop. A tap (let go within TAP_MS) instead leaves it
+ *   recording like a click, and the next press stops it. Moving off the button while held keeps recording
  *   until the release (pointer capture, plus window-level pointerup/pointercancel and blur/hidden
  *   in useVoiceInput as backstops, so a lost release can't leave it recording). A click that only
  *   ends a press does nothing more; a bare keyboard click stops a recording but never starts one.
@@ -23,11 +24,13 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
 const shortcut = isMac ? "⌥M" : "Alt+M";
 const phase = computed(() => props.v.state.phase);
 const ptt = computed(() => props.v.prefs.pushToTalk);
+/** Push-to-talk worded as a hold; a tap that latched the recording on reads like click mode. */
+const hold = computed(() => ptt.value && !props.v.latched.value);
 const active = computed(() => phase.value === "connecting" || phase.value === "recording" || phase.value === "stopping");
 const label = computed(() => {
-  if (phase.value === "connecting") return ptt.value ? $t("正在连接…连上后开始录音，松开结束") : $t("正在连接…点击取消");
-  if (phase.value === "stopping") return ptt.value ? $t("正在整理文字…") : $t("正在整理文字…点击立即结束");
-  if (phase.value === "recording") return ptt.value ? $t("正在录音，松开结束") : $t("正在录音，点击结束（Esc）");
+  if (phase.value === "connecting") return hold.value ? $t("正在连接…连上后开始录音，松开结束") : $t("正在连接…点击取消");
+  if (phase.value === "stopping") return hold.value ? $t("正在整理文字…") : $t("正在整理文字…点击立即结束");
+  if (phase.value === "recording") return hold.value ? $t("正在录音，松开结束") : $t("正在录音，点击结束（Esc）");
   return ptt.value ? $t("按住说话，松开结束（{shortcut}）", { shortcut }) : $t("语音输入：点击开始，再点击结束（{shortcut}）", { shortcut });
 });
 const wave = computed(() => phase.value === "connecting" || phase.value === "recording");
@@ -76,6 +79,7 @@ function down(e: PointerEvent) {
 
 function up(e: PointerEvent) {
   if (holder === null || (e.pointerId ?? 0) !== holder) return;
+  if (e.type === "pointercancel") return endHold(); // the system took the pointer: not a release
   endHold(false);
   // The click (if any) is dispatched right after this pointerup, before the timer runs.
   setTimeout(() => (swallowClick = false));
@@ -90,7 +94,7 @@ function endHold(lost: unknown = true) {
   holder = null;
   if (lost !== false) swallowClick = false; // no click follows a press that ended this way
   listen(false);
-  props.v.release();
+  props.v.release(lost !== false);
 }
 const onHidden = () => document.visibilityState === "hidden" && endHold();
 
