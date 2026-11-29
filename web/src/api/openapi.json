@@ -14334,6 +14334,7 @@
             "description": "Error"
           }
         },
+        "summary": "Update the node daemon to the current release; administrators may update any user's node",
         "tags": [
           "nodes"
         ]
