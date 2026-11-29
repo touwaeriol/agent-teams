@@ -566,8 +566,9 @@ func (c *conn) bridge(ctx context.Context, ch *channel, freqs <-chan *ssh.Reques
 	}()
 	select {
 	case <-allOut: // the target closed the channel; exit-status was passed on
-		select { // the node's request in flight gets its reply first
+		select { // the node's request in flight gets its reply first; the slot is handed back at once
 		case busy <- struct{}{}:
+			<-busy
 		case <-time.After(5 * time.Second):
 		}
 	case <-frontDone: // the node closed it
