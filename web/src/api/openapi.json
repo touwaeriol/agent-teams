@@ -15799,6 +15799,18 @@
               "maxLength": 64,
               "type": "string"
             }
+          },
+          {
+            "description": "Only the schedules that wake this thread (its lead or a member on one of its tasks)",
+            "explode": false,
+            "in": "query",
+            "name": "thread_no",
+            "schema": {
+              "description": "Only the schedules that wake this thread (its lead or a member on one of its tasks)",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -16344,6 +16356,58 @@
           }
         },
         "summary": "Open a thread directly (skipping the coordinator)",
+        "tags": [
+          "threads"
+        ]
+      }
+    },
+    "/api/projects/{pid}/threads/{no}": {
+      "get": {
+        "operationId": "get-project-thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "no",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One thread of a project by its number (a page opened at a thread's address need not wait for the list)",
         "tags": [
           "threads"
         ]

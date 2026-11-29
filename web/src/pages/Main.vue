@@ -153,7 +153,6 @@ watchEffect(() => {
         :no="props.openNo"
         :view="props.view"
         :threads="list"
-        :loading="threads.isLoading.value"
         :user-id="me.data.value?.id ?? 'anon'"
         @view="setView"
         @back="router.push(`/projects/${pid}`)"

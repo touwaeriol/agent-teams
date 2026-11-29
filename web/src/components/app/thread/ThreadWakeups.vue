@@ -6,14 +6,14 @@ import { AlarmClock, X } from "lucide-vue-next";
 import { computed } from "vue";
 import { schedules as scheduleActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { keys, useSchedules } from "@/api/queries";
+import { keys, useThreadSchedules } from "@/api/queries";
 import IconButton from "@/components/common/IconButton.vue";
 import { formatDateTime } from "@/lib/library";
 import { describeSchedule, scheduleCreator, scheduleTarget } from "@/lib/schedules";
 
-const props = defineProps<{ pid: string; threadId: string }>();
-const list = useSchedules(() => props.pid);
-const items = computed(() => (Array.isArray(list.data.value) ? list.data.value : []).filter((s) => s.thread_id === props.threadId && s.status === "active" && s.enabled));
+const props = defineProps<{ pid: string; no: number }>();
+const list = useThreadSchedules(() => props.pid, () => props.no);
+const items = computed(() => (Array.isArray(list.data.value) ? list.data.value : []).filter((s) => s.status === "active" && s.enabled));
 const remove = useAction((id: string) => scheduleActions.remove(id), { invalidate: () => [keys.schedules(props.pid)], success: $t("已取消") });
 </script>
 
