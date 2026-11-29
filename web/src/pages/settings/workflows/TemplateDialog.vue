@@ -4,9 +4,9 @@
 import { $t } from "@/i18n";
 import { computed, ref, watch } from "vue";
 import { workflows as flowActions } from "@/api/actions";
-import { useAction } from "@/api/mutations";
+import { errorText, useAction } from "@/api/mutations";
 import { keys, useWorkflowTemplates } from "@/api/queries";
-import type { FlowDraft, FlowView } from "@/api/views";
+import type { FlowDraft, FlowTemplate, FlowView } from "@/api/views";
 import Loading from "@/components/common/Loading.vue";
 import FlowCard from "./FlowCard.vue";
 import { templateDraft } from "./flow";
@@ -23,8 +23,8 @@ const cards = computed(() => templates.value.map((t) => ({ key: t.key, view: tem
 const on = ref<Record<string, boolean>>({});
 watch([open, templates], () => open.value && (on.value = Object.fromEntries(templates.value.map((t) => [t.key, t.enabled_by_default]))), { immediate: true });
 
-const drafts = () => templates.value.map((t) => templateDraft(t, on.value[t.key] ?? t.enabled_by_default, props.flows));
-const addAll = useAction(() => flowActions.createAll(drafts()), {
+const draft = (t: FlowTemplate) => templateDraft(t, on.value[t.key] ?? t.enabled_by_default, props.flows);
+const addAll = useAction(() => flowActions.createAll(templates.value.map(draft)), {
   invalidate: [keys.workflows],
   success: (r) => $t("已添加 {n} 个流程", { n: r.workflows?.length ?? 0 }),
   onSuccess: (r) => {
@@ -35,7 +35,7 @@ const addAll = useAction(() => flowActions.createAll(drafts()), {
 
 function use(i: number) {
   open.value = false;
-  emit("use", drafts()[i]!);
+  emit("use", draft(templates.value[i]!));
 }
 </script>
 
@@ -48,6 +48,7 @@ function use(i: number) {
       </div>
     </template>
     <Loading v-if="list.isLoading.value" />
+    <p v-else-if="list.isError.value" class="text-[13px] text-destructive">{{ $t("模板加载失败：{error}", { error: errorText(list.error.value) }) }}</p>
     <div v-else class="grid gap-3 md:grid-cols-2">
       <div v-for="(c, i) in cards" :key="c.key" :data-template="c.key" class="flex min-w-0 flex-col gap-2 rounded-xl border p-3 transition-colors hover:border-brand/60">
         <FlowCard :flow="c.view" :roles="[]" :notes="false" />

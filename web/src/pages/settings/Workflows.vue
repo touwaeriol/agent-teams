@@ -96,6 +96,11 @@ function toggleDefault(on: boolean) {
   else if (savedFlow.value) setDefault.mutate({ flow: savedFlow.value, on });
 }
 
+/** After 一次添加全部: open the first new flow, unless that would drop unsaved edits (the toast tells what was added). */
+function onAdded(added: FlowView[]) {
+  if (!dirty.value && added[0]) open(added[0]);
+}
+
 const loose = computed(() => (current.value ? looseSteps(current.value.draft) : []));
 const unlabeled = computed(() => (current.value ? unlabeledBranches(current.value.draft) : 0));
 </script>
@@ -189,13 +194,13 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
               :description="$t('所有项目都会去掉这个流程；已经在做的讨论串下次开会话时生效。')"
               @confirm="remove.mutate(current!.id!)"
             />
-            <el-button v-if="dirty && current.id" @click="open(flows.find((f) => f.id === current!.id)!)">{{ $t("放弃修改") }}</el-button>
+            <el-button v-if="dirty && savedFlow" @click="open(savedFlow)">{{ $t("放弃修改") }}</el-button>
             <el-button v-if="!current.id" @click="current = null; flows[0] && open(flows[0])">{{ $t("取消") }}</el-button>
             <el-button type="primary" :loading="save.isPending.value" :disabled="!dirty || unlabeled > 0" @click="save.mutate(current!)">{{ $t("保存") }}</el-button>
           </div>
         </template>
       </div>
     </div>
-    <TemplateDialog v-model:open="picking" :flows="flows" @use="startNew" @blank="startNew(blankDraft())" @added="(fs) => fs[0] && open(fs[0])" />
+    <TemplateDialog v-model:open="picking" :flows="flows" @use="startNew" @blank="startNew(blankDraft())" @added="onAdded" />
   </main>
 </template>

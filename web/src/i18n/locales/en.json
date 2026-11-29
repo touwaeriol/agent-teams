@@ -1642,6 +1642,7 @@
   "模型（{agent}）": "Model ({agent})",
   "模型：{modelLabel}": "Model: {modelLabel}",
   "模式 · {runtimeLabel}": "Mode · {runtimeLabel}",
+  "模板加载失败：{error}": "Couldn't load the templates: {error}",
   "正在上传 {n}%": "Uploading {n}%",
   "正在上传，等这一批传完再拖入新的文件": "Uploading; wait for this batch to finish before dropping new files",
   "正在下载并安装 {target}…": "Downloading and installing {target}…",
