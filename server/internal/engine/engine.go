@@ -28,6 +28,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
+	"github.com/touwaeriol/agent-teams/server/internal/servergit"
 	"github.com/touwaeriol/agent-teams/server/internal/sshgw"
 	"github.com/touwaeriol/agent-teams/server/internal/status"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -83,8 +84,10 @@ type Engine struct {
 	Jobs *jobs.Registry
 	GH   *ghops.GitHub
 	SSH  *sshgw.Gateway
-	FS   *userfs.Service
-	log  *slog.Logger
+	// ServerGit installs and cleans up repository tokens on remote servers (server_git_access).
+	ServerGit *servergit.Service
+	FS        *userfs.Service
+	log       *slog.Logger
 	// memory keeps auto memory in the shared folders (nil: rows only).
 	memory *memfiles.Syncer
 }
@@ -129,6 +132,8 @@ func New(d Deps) (*Engine, error) {
 	e.Orch.Rules = e.Approvals.Rules
 	e.Orch.ChatAnswers = e.Tools.NoteChatReply
 	e.Tools.Reviews = e.Approvals
+	e.ServerGit = &servergit.Service{Store: d.Store, Run: e.SSH, Tokens: e.Delivery, Box: d.Box, Log: d.Log}
+	e.Tools.ServerGit = e.ServerGit
 	e.UseSharedFolder(d.FS)
 	gw.SetHandler(&router{e: e})
 	if err := e.Jobs.Build(); err != nil { // every River worker is added by now

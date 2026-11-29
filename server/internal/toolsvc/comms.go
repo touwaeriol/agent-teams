@@ -194,6 +194,9 @@ func (s *Service) AnswerQuestion(ctx context.Context, user store.User, convID, q
 		out, err = core.QuestionByID(ctx, tx, convID, qid)
 		return err
 	})
+	if err == nil {
+		s.afterServerGit(ctx, out, "user:"+user.ID)
+	}
 	return out, err
 }
 
@@ -235,7 +238,7 @@ func (s *Service) answer(ctx context.Context, tx *core.Tx, q core.Question, answ
 		return ignoreMissing(err)
 	}
 	s.orch.Touch(tx, asker.ID, "question.answered:"+closed.ID)
-	if done, err := s.answerCall(ctx, tx, closed, answer); err != nil || done {
+	if done, err := s.answerCall(ctx, tx, closed, answer, by); err != nil || done {
 		return err
 	}
 	text := fmt.Sprintf("[Answer to %s] %s", closed.ID, answer)
@@ -264,9 +267,12 @@ func answerRecord(q core.Question, asker core.Employee, text string) *core.NewMe
 		Meta: map[string]any{"to": asker.Name}}
 }
 
-func (s *Service) answerCall(ctx context.Context, tx *core.Tx, q core.Question, answer string) (bool, error) {
+func (s *Service) answerCall(ctx context.Context, tx *core.Tx, q core.Question, answer, by string) (bool, error) {
 	if waiting, err := callWaiting(ctx, tx, q); err != nil || !waiting {
 		return false, err
+	}
+	if serverGitRequest(q) != nil {
+		return true, s.serverGitAnswered(ctx, tx, q, answer, by)
 	}
 	res := okJSON(answer, protocol.AskUserResult{QuestionID: protocol.QuestionID(q.ID), Answer: &answer, Answers: storedAnswers(q)})
 	return true, s.Complete(ctx, tx, *q.SessionID, *q.CallID, res)
