@@ -9934,7 +9934,10 @@ export interface operations {
     };
     "list-schedules": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only the schedules that wake this thread (its lead or a member on one of its tasks) */
+                thread_no?: number;
+            };
             header?: never;
             path: {
                 pid: string;

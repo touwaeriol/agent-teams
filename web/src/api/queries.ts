@@ -1,10 +1,10 @@
 // vue-query composables over the API client. Query keys live in `keys` (same arrays as
 // web/src/api/queries.ts) so the SSE layer (events.ts) and mutations update exactly the same
 // cache entries. Arguments are MaybeRefOrGetter: pass a ref, a getter or a plain value.
-import { useInfiniteQuery, useQueries, useQuery, type InfiniteData } from "@tanstack/vue-query";
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { client, list, unwrap } from "./client";
-import type { GitCredentialView, GitRepoView, MessageView, Page, ProjectServersView, ServerView, SshAuditPage, ThreadView } from "./views";
+import type { GitCredentialView, GitRepoView, MessageView, Page, ProjectServersView, ServerView, SshAuditPage, ThreadDetail, ThreadView } from "./views";
 
 type Arg<T = string> = MaybeRefOrGetter<T>;
 
@@ -37,6 +37,8 @@ export const keys = {
   projectDir: (pid: string, dir: string) => ["p", pid, "files", dir] as const,
   memoryFile: (pid: string, name: string) => ["p", pid, "memory", name] as const,
   schedules: (pid: string) => ["p", pid, "schedules"] as const,
+  /** The schedules that wake one thread, under schedules so its invalidation refreshes them. */
+  threadSchedules: (pid: string, no: number) => ["p", pid, "schedules", "#thread", no] as const,
   scheduleRuns: (pid: string, id: string) => ["p", pid, "schedules", id, "runs"] as const,
   usage: (pid: string, days: number) => ["p", pid, "usage", days] as const,
   office: (pid: string) => ["p", pid, "office"] as const,
@@ -44,6 +46,8 @@ export const keys = {
   messages: (cid: string) => ["c", cid, "messages"] as const,
   questions: (cid: string) => ["c", cid, "questions"] as const,
   thread: (tid: string) => ["t", tid] as const,
+  /** The id of a project's thread by number, for a thread opened before the list has it. */
+  threadNo: (pid: string, no: number) => ["p", pid, "thread-no", no] as const,
   tasks: (tid: string) => ["t", tid, "tasks"] as const,
   members: (tid: string) => ["t", tid, "members"] as const,
   mail: (tid: string) => ["t", tid, "mail"] as const,
@@ -125,17 +129,35 @@ export const useCoordinator = (pid: Arg) =>
 export const useThreads = (pid: Arg) =>
   useKeyed(() => keys.threads(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/threads", path({ pid: val(pid) }))), { enabled: has(pid) });
 
-/** The thread with number `no` of a project, from the project's thread list. */
+/**
+ * The thread with number `no` of a project: from the cached thread list when it has it, else fetched on its own beside
+ * the list, so a thread opened at its address does not wait for the whole list. The fetched view is put in
+ * keys.thread(tid), where events keep it current, and its tid-keyed requests start at once.
+ */
 export function useThreadByNo(pid: Arg, no: Arg<number>) {
+  const qc = useQueryClient();
   const threads = useThreads(pid);
+  const listed = computed(() => threads.data.value?.find((t) => t.no === toValue(no)));
+  const alone = () => has(pid)() && !listed.value;
+  const tid = useKeyed(
+    () => keys.threadNo(val(pid), toValue(no)),
+    async () => {
+      const t = await unwrap(client.GET("/api/projects/{pid}/threads/{no}", { params: { path: { pid: val(pid), no: toValue(no) } } }));
+      qc.setQueryData<ThreadDetail>(keys.thread(t.id), (old) => ({ ...old, ...t }));
+      return t.id;
+    },
+    { enabled: alone, staleTime: Infinity },
+  );
+  // Seeded above and kept current by events and invalidations: no refetch on mount.
+  const fetched = useThread(() => (alone() ? tid.data.value : undefined), Infinity);
   return {
-    thread: computed<ThreadView | undefined>(() => threads.data.value?.find((t) => t.no === toValue(no))),
-    isLoading: threads.isLoading,
+    thread: computed<ThreadView | undefined>(() => listed.value ?? fetched.data.value),
+    isLoading: computed(() => !listed.value && !fetched.data.value && (threads.isLoading.value || tid.isLoading.value || fetched.isLoading.value)),
   };
 }
 
-export const useThread = (tid: Arg<string | undefined>) =>
-  useKeyed(() => keys.thread(val(tid)), () => unwrap(client.GET("/api/threads/{tid}", path({ tid: val(tid) }))), { enabled: has(tid) });
+export const useThread = (tid: Arg<string | undefined>, staleTime?: number) =>
+  useKeyed(() => keys.thread(val(tid)), () => unwrap(client.GET("/api/threads/{tid}", path({ tid: val(tid) }))), { enabled: has(tid), staleTime });
 
 export const useWaiting = (pid: Arg) =>
   useKeyed(() => keys.waiting(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/waiting", path({ pid: val(pid) }))), { enabled: has(pid) });
@@ -258,6 +280,14 @@ export const useSchedules = (pid: Arg, enabled: Arg<boolean> = true) =>
   useKeyed(() => keys.schedules(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/schedules", path({ pid: val(pid) }))), {
     enabled: () => Boolean(toValue(pid)) && toValue(enabled),
   });
+
+/** The schedules that wake thread `no` (its lead or a member on one of its tasks), not the whole project's list. */
+export const useThreadSchedules = (pid: Arg, no: Arg<number>) =>
+  useKeyed(
+    () => keys.threadSchedules(val(pid), toValue(no)),
+    () => unwrap(client.GET("/api/projects/{pid}/schedules", { params: { path: { pid: val(pid) }, query: { thread_no: toValue(no) } } })),
+    { enabled: has(pid) },
+  );
 
 export const useScheduleRuns = (pid: Arg, id: Arg, enabled: Arg<boolean> = true) =>
   useKeyed(() => keys.scheduleRuns(val(pid), val(id)), () => unwrap(client.GET("/api/schedules/{id}/runs", path({ id: val(id) }))), {

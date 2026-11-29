@@ -3,16 +3,20 @@
 // The top sheet shows the document itself: a published Markdown file its first lines, a page
 // scaled down in a sandboxed inert iframe, an image cropped to fit; anything else a blank sheet.
 // fresh (updated since last opened) tints the ground light blue.
-import { computed, h } from "vue";
+import { computed, h, ref } from "vue";
 import { useDeliverableFiles } from "@/api/queries";
 import type { DeliverableView } from "@/api/views";
 import { frameSandbox, isHosted } from "@/lib/artifacts";
+import { useSeenOnce } from "@/lib/seen";
 import MarkdownPeek from "./MarkdownPeek.vue";
 
 const props = defineProps<{ item: DeliverableView; fresh?: boolean }>();
 const render = computed(() => (isHosted(props.item) ? (props.item.detail.render ?? "") : ""));
 const live = computed(() => render.value === "html" || render.value === "image" || render.value === "markdown");
-const files = useDeliverableFiles(() => props.item.id, 0, live);
+// The signed URL only once the card is on screen: the strip's cards past its edge wait until scrolled to.
+const card = ref<HTMLElement | null>(null);
+const seen = useSeenOnce(card);
+const files = useDeliverableFiles(() => props.item.id, 0, () => live.value && seen.value);
 /** Grey placeholder lines on the top sheet (also while a Markdown text loads or when it failed). */
 const PaperLines = () =>
   h("span", { "data-blank": "", class: "flex flex-col gap-[5px] px-2.5 pt-3", "aria-hidden": "true" }, [
@@ -23,7 +27,7 @@ const entry = computed(() => (live.value ? files.data.value?.entry_url : undefin
 </script>
 
 <template>
-  <span class="relative block h-[90px] w-full overflow-hidden rounded-xl" :class="fresh ? 'bg-[#EAF1FD] dark:bg-info/15' : 'bg-muted dark:bg-well'">
+  <span ref="card" class="relative block h-[90px] w-full overflow-hidden rounded-xl" :class="fresh ? 'bg-[#EAF1FD] dark:bg-info/15' : 'bg-muted dark:bg-well'">
     <!-- the sheets underneath, slightly askew -->
     <span class="absolute inset-x-[24px] top-[7px] h-full -rotate-[6deg] rounded-[5px] border border-black/[0.08] bg-[#FBFAF8] dark:border-white/[0.07] dark:bg-[hsl(228_22%_14%)]" />
     <span class="absolute inset-x-[22px] top-[10px] h-full rotate-[5deg] rounded-[5px] border border-black/[0.08] bg-[#FDFDFC] dark:border-white/[0.07] dark:bg-[hsl(228_22%_15.5%)]" />

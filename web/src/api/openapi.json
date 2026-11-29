@@ -15789,6 +15789,18 @@
               "maxLength": 64,
               "type": "string"
             }
+          },
+          {
+            "description": "Only the schedules that wake this thread (its lead or a member on one of its tasks)",
+            "explode": false,
+            "in": "query",
+            "name": "thread_no",
+            "schema": {
+              "description": "Only the schedules that wake this thread (its lead or a member on one of its tasks)",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
