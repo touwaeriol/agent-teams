@@ -25,7 +25,6 @@ desktop/
     *.test.ts        vitest 单元测试（纯逻辑模块）
   build/             electron-builder 资源：icon.png、entitlements.mac.plist
   scripts/           make-icon.mjs（生成图标）、copy-static.mjs（把 ../clients/connect 复制进 dist/connect/）
-  ci/desktop-release.yml   GitHub Actions workflow，需要手动复制到 .github/workflows/
   electron-builder.config.cjs   打包、签名、公证、发布配置
 ```
 
@@ -76,6 +75,8 @@ AGENT_TEAMS_URL=http://127.0.0.1:5173 npm start
 
 ```bash
 npm run dist          # 当前系统的安装包（Mac：dmg + zip，x64 和 arm64；Windows：NSIS 安装包 x64）
+
+Windows 安装包是 NSIS 向导式（中文界面）：安装时可以改安装目录，默认装在当前用户下不需要管理员权限；之后的自动更新装回同一个目录。
 npm run dist:dir      # 只出解包后的目录，不做安装包，检查配置用
 ```
 
@@ -133,13 +134,7 @@ npm run dist:dir      # 只出解包后的目录，不做安装包，检查配�
 
 ## 发布
 
-发布走 GitHub Actions，workflow 在 `ci/desktop-release.yml`。**平台令牌不能改 .github/workflows，需要仓库管理员手动复制一次**：
-
-```bash
-cp desktop/ci/desktop-release.yml .github/workflows/desktop-release.yml
-```
-
-它做的事：
+发布走 GitHub Actions（`.github/workflows/desktop-release.yml`）：
 
 - 改了 desktop/ 的每次 push：Linux 上跑 typecheck 和测试，再在 `macos-latest` 和 `windows-latest`（GitHub 自带的 runner）上打包，产物作为 workflow artifacts 上传（Actions → 那次运行 → Artifacts）。
 - 推送 `desktop-v<版本号>` 的 tag：同样打包，然后建 GitHub Release，上传 dmg、zip、exe、blockmap 和 `latest.yml` / `latest-mac.yml`。

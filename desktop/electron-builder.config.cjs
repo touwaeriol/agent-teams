@@ -21,7 +21,7 @@ module.exports = {
   asar: true,
   protocols: [{ name: "Agent Teams", schemes: ["agentteams"] }],
   // Releases are tagged desktop-v<version> (the repo's other tags stay out of the way). The CI
-  // workflow builds with --publish never and uploads the files itself (ci/desktop-release.yml);
+  // workflow builds with --publish never and uploads the files itself (.github/workflows/desktop-release.yml);
   // this entry still goes into app-update.yml, which electron-updater reads.
   publish: [{ provider: "github", owner: "touwaeriol", repo: "agent-teams", releaseType: "release", tagNamePrefix: "desktop-v" }],
   // No spaces in file names: GitHub turns them into dots on upload, and then the URLs in
