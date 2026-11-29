@@ -547,11 +547,16 @@ func (c *conn) bridge(ctx context.Context, ch *channel, freqs <-chan *ssh.Reques
 		_, _ = io.Copy(b, counter{f, &ch.in, &c.in, &c.last})
 		_ = b.CloseWrite()
 	}()
+	// A node request being answered holds busy: a fast target can reply to exec, write its output and
+	// close the channel before that reply reaches the node, and closing then would lose the reply (EOF).
+	busy := make(chan struct{}, 1)
 	frontDone := make(chan struct{})
 	go func() {
 		defer close(frontDone)
 		for r := range freqs {
+			busy <- struct{}{}
 			c.fromNode(ctx, ch, b, r)
+			<-busy
 		}
 	}()
 	allOut := make(chan struct{})
@@ -561,6 +566,11 @@ func (c *conn) bridge(ctx context.Context, ch *channel, freqs <-chan *ssh.Reques
 	}()
 	select {
 	case <-allOut: // the target closed the channel; exit-status was passed on
+		select { // the node's request in flight gets its reply first; the slot is handed back at once
+		case busy <- struct{}{}:
+			<-busy
+		case <-time.After(5 * time.Second):
+		}
 	case <-frontDone: // the node closed it
 	}
 	_ = f.Close()
