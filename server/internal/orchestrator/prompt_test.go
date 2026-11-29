@@ -93,7 +93,7 @@ func TestAntigravityLeadPrompt(t *testing.T) {
 	th := core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"}
 	agy := core.Employee{Tier: "lead", Runtime: runtimes.Antigravity}
 	g := guide(agy, &th)
-	for _, want := range []string{"view_file", "grep_search", "run_command", "never write cd X && …", "git -C", "memory_write"} {
+	for _, want := range []string{"view_file", "grep_search", "run_command", "never write cd X && …", "git -C", "memory_write", "gh with -R owner/repo", "no TodoWrite"} {
 		if !strings.Contains(g, want) {
 			t.Fatalf("antigravity lead guide lacks %q", want)
 		}
