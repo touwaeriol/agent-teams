@@ -58,7 +58,7 @@ describe("codex sessions over app-server", () => {
     expect(set.PATH.split(":")[0]).toBe(join(h!.opts.platformDir, "bin"));
     expect(set.SSH_AUTH_SOCK).toBeUndefined();
     for (const v of Object.values(set)) expect(v).not.toMatch(/PRIVATE KEY|cert-v01|test-token/);
-    expect(p.developerInstructions).toMatch(/^be careful\n\n## Remote servers\n.*: prod\./);
+    expect(p.developerInstructions).toBe("be careful");
   });
 
   it("starts a thread with the loopback platform MCP config and runs a turn", async () => {
