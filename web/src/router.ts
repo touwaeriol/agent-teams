@@ -8,6 +8,7 @@ import { rememberBoard } from "@/components/shell/lastBoard";
 import { lastProject, nextLastProject } from "@/components/shell/lastProject";
 import { $t } from "@/i18n";
 import { PHONE, matches } from "@/lib/media";
+import { mainScroll } from "@/lib/mainScroll";
 import { isChunkLoadError, reloadTo } from "@/lib/staleChunk";
 import { toast } from "@/lib/toast";
 import type { UserView } from "@/api/views";
@@ -112,7 +113,8 @@ async function currentUser(qc: QueryClient): Promise<UserView | null> {
 }
 
 export function makeRouter(qc: QueryClient, history: RouterHistory = createWebHistory()) {
-  const router = createRouter({ history, routes });
+  const router = createRouter({ history, routes, scrollBehavior: mainScroll.behavior });
+  router.beforeEach(mainScroll.remember);
   router.beforeEach(async (to) => guard(to, qc.getQueryData<UserView | null>(keys.me) ?? (await currentUser(qc))));
   router.afterEach((to, _from, failure) => {
     if (failure) return;
