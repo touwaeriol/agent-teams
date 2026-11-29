@@ -65,7 +65,7 @@ func (a *API) getModel(ctx context.Context, in *cidInput) (*conversationModelOut
 	}
 	q := a.e.Core.Pool
 	out := ConversationModel{Scope: "thread", Employee: e.Name, Runtime: e.Runtime, Members: []MemberModel{}}
-	out.Model = orchestrator.Model(e, p)
+	out.Model = core.Model(e, p)
 	out.Inherited = out.Model // the coordinator and the lead have no /model override (orchestrator.Model)
 	if s, err := core.LiveSession(ctx, q, e.ID); err == nil && s.NodeID != nil {
 		out.Live = true
@@ -90,7 +90,7 @@ func (a *API) memberModels(ctx context.Context, threadID string, p store.Project
 	out := make([]MemberModel, 0, len(list))
 	for _, e := range list {
 		out = append(out, MemberModel{Name: e.Name, Tier: e.Tier, Runtime: e.Runtime, Override: e.Model,
-			Model: orchestrator.Model(e, p)})
+			Model: core.Model(e, p)})
 	}
 	return out, nil
 }

@@ -317,16 +317,19 @@ const memoryFilesGuide = `
 - Preferences or habits across projects ("from now on always …", "I usually …", "reply in Chinese") go in the user memory; what concerns only this project goes in the project memory.`
 
 // memoryEditing says how a session edits the memory files: Claude's file tools, Antigravity's
-// file tools for writers, and only the memory_* tools for a read-only Antigravity session (agy
-// refuses every write there, the memory directories included).
+// file tools for writers. agy refuses every write of a read-only session (the memory directories
+// included): its lead changes the memory with the memory_* tools, a read-only member (which has no
+// memory_write) hands what to remember to the lead.
 func memoryEditing(e core.Employee) string {
 	switch {
 	case e.Runtime != runtimes.Antigravity:
 		return "Search them with Read/Grep, change them with Edit, create them with Write"
-	case readOnly(e):
+	case !readOnly(e):
+		return "Search them with grep_search, read them with view_file, change and create them with your file-writing tools"
+	case e.Tier == "lead":
 		return "Read them with view_file / grep_search; your file-writing tools are refused here, so change them only with memory_write / memory_edit / memory_delete (below)"
 	}
-	return "Search them with grep_search, read them with view_file, change and create them with your file-writing tools"
+	return "Read them with view_file / grep_search; you cannot change them in this read-only session (file writes are refused and you have no memory_write): put what is worth remembering in the complete_task summary, and the lead files it into the memory"
 }
 
 const memoryMemberGuide = `

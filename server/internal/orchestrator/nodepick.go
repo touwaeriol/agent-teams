@@ -73,7 +73,7 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 	agents := e.Agents()
 	for _, a := range agents {
 		as := onAgent(e, a)
-		states = append(states, o.nodeStates(ctx, tx, core.NodeCandidates(as, nodes), a.ID, a.Runtime, Model(as, p), reports, limits)...)
+		states = append(states, o.nodeStates(ctx, tx, core.NodeCandidates(as, nodes), a.ID, a.Runtime, core.Model(as, p), reports, limits)...)
 	}
 	if current.id == "" && len(states) == 0 {
 		return nodePick{}, ErrNoNode

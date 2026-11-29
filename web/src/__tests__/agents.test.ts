@@ -4,8 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   agentFieldErrors,
   agentReadiness,
-  agentWhere,
-  employeeAgent,
   enabledAgents,
   moveAgent,
   newAgent,
@@ -14,6 +12,7 @@ import {
   roleAgents,
   setAgentRuntime,
   toggleAgent,
+  withModel,
   type RoleAgent,
 } from "@/lib/agents";
 import { newRole, readOnlyCaveat, ruleText } from "@/lib/roles";
@@ -117,6 +116,17 @@ describe("agentReadiness", () => {
     expect(agentReadiness(a("x", "claude", { node_ids: ["gone"] }), nodes)).toEqual({ ready: 2, total: 4 });
     expect(readinessText({ ready: 2, total: 3 })).toBe("2/3 个节点就绪");
   });
+  it("counts a runtime that needs isolation only on agent_user or isolated nodes", () => {
+    const iso = [
+      { id: "s", online: true, isolation: "sandbox", clis: [cli("codex"), cli("claude")] },
+      { id: "u", online: true, isolation: "agent_user", clis: [cli("codex")] },
+      { id: "i", online: true, isolated: true, isolation: "none", clis: [cli("codex")] },
+      { id: "n", online: true, isolation: "none", clis: [] },
+    ];
+    expect(agentReadiness(a("x", "codex"), iso)).toEqual({ ready: 2, total: 4 });
+    expect(agentReadiness(a("x", "antigravity", { node_ids: ["s", "n"] }), iso)).toEqual({ ready: 0, total: 2 });
+    expect(agentReadiness(a("x", "claude", { node_ids: ["s", "n"] }), iso)).toEqual({ ready: 2, total: 2 });
+  });
 });
 
 describe("agentFieldErrors", () => {
@@ -136,63 +146,11 @@ describe("agentFieldErrors", () => {
   });
 });
 
-describe("employeeAgent", () => {
-  const dev = {
-    ...newRole([], "#111"),
-    role: "dev",
-    agents: [a("claude", "claude", { model: "opus" }), a("fast", "claude", { model: "sonnet" }), a("codex", "codex", { model: "gpt-x" })],
-  };
-  const lead = {
-    ...newRole([], "#222"),
-    tier: "lead" as const,
-    role: "lead",
-    agents: [a("claude", "claude", { model: "lead-m" })],
-  };
-  const roles = [lead, dev] as RoleView[];
-  it("finds the employee's agent by id and runtime, else the first enabled one of its runtime", () => {
-    expect(
-      employeeAgent(roles, {
-        tier: "member",
-        role: "dev",
-        runtime: "claude",
-        agent_id: "fast",
-      })?.model,
-    ).toBe("sonnet");
-    expect(
-      employeeAgent(roles, {
-        tier: "member",
-        role: "dev",
-        runtime: "claude",
-        agent_id: "gone",
-      })?.model,
-    ).toBe("opus");
-    expect(
-      employeeAgent(roles, {
-        tier: "member",
-        role: "dev",
-        runtime: "codex",
-        agent_id: "fast",
-      })?.model,
-    ).toBe("gpt-x");
-    expect(employeeAgent(roles, { tier: "lead", role: "lead", runtime: "claude" })?.model).toBe("lead-m");
-    expect(employeeAgent(roles, { tier: "member", role: "qa", runtime: "claude" })).toBeUndefined();
-  });
-  it("appends the agent's model to the member row's place", () => {
-    expect(
-      agentWhere("Claude Code · b", roles, {
-        tier: "member",
-        role: "dev",
-        runtime: "claude",
-        agent_id: "fast",
-      }),
-    ).toBe("Claude Code · b · sonnet");
-    expect(
-      agentWhere("Codex · a", [], {
-        tier: "member",
-        role: "dev",
-        runtime: "codex",
-      }),
-    ).toBe("Codex · a");
+describe("withModel", () => {
+  it("appends the model the employee runs, when there is one", () => {
+    expect(withModel("Claude Code · b", "sonnet")).toBe("Claude Code · b · sonnet");
+    expect(withModel("Codex · a", "")).toBe("Codex · a");
+    expect(withModel("Codex · a")).toBe("Codex · a");
   });
 });
 

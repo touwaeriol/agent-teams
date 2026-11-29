@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"testing"
 
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -93,7 +94,7 @@ func TestModelByAgent(t *testing.T) {
 	on := func(agent, rt, picked string) string {
 		e := emp("member", "dev", agentSpec())
 		e.AgentID, e.Runtime, e.Model = agent, rt, picked
-		return Model(e, store.Project{ThreadCodexModel: "gpt-project"})
+		return core.Model(e, store.Project{ThreadCodexModel: "gpt-project"})
 	}
 	cases := []struct{ name, got, want string }{
 		{"agent claude", on("claude", runtimes.Claude, ""), "opus"},
@@ -109,7 +110,7 @@ func TestModelByAgent(t *testing.T) {
 	}
 	e := emp("member", "dev", agentSpec())
 	e.AgentID, e.Runtime = "fast", runtimes.Claude
-	if got := Model(e, store.Project{ThreadModel: "claude-project"}); got != "claude-project" {
+	if got := core.Model(e, store.Project{ThreadModel: "claude-project"}); got != "claude-project" {
 		t.Errorf("thread_model on a Claude agent: %q", got)
 	}
 }

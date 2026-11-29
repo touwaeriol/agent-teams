@@ -87,7 +87,8 @@ func TestReplyLanguagePrompt(t *testing.T) {
 
 // TestAntigravityLeadPrompt: an Antigravity lead is told agy's tool names, not to write cd && but
 // git -C, and to change the memory only with the memory_* tools; a Claude lead keeps Read/Glob/Bash.
-// An Antigravity member writes the memory files with its own file tools.
+// An Antigravity member writes the memory files with its own file tools; a read-only one (no
+// memory_write) leaves them to the lead.
 func TestAntigravityLeadPrompt(t *testing.T) {
 	th := core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"}
 	agy := core.Employee{Tier: "lead", Runtime: runtimes.Antigravity}
@@ -108,5 +109,11 @@ func TestAntigravityLeadPrompt(t *testing.T) {
 	}
 	if m := memorySection(core.Employee{Tier: "member", Runtime: runtimes.Antigravity}, "", ""); !strings.Contains(m, "your file-writing tools") || strings.Contains(m, "refused") {
 		t.Fatalf("antigravity member memory %q", m)
+	}
+	ro := true
+	reviewer := core.Employee{Tier: "member", Runtime: runtimes.Antigravity}
+	reviewer.Spec.ReadOnly = &ro
+	if m := memorySection(reviewer, "", ""); !strings.Contains(m, "put what is worth remembering in the complete_task summary") || strings.Contains(m, "change them only with memory_write") {
+		t.Fatalf("antigravity read-only member memory %q", m)
 	}
 }

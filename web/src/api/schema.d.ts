@@ -3394,6 +3394,8 @@ export interface components {
              */
             instance: number;
             look: components["schemas"]["Look"];
+            /** @description The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex) */
+            model: string;
             name: string;
             node: components["schemas"]["NodeRef"];
             role: string;
@@ -3427,6 +3429,8 @@ export interface components {
              */
             instance: number;
             look: components["schemas"]["Look"];
+            /** @description The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex) */
+            model: string;
             name: string;
             node: components["schemas"]["NodeRef"];
             recent_activity: components["schemas"]["Activity"][] | null;
