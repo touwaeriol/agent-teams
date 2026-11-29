@@ -290,7 +290,7 @@ func threadSession(ctx context.Context, q DB, members []EmployeeBrief) (*ThreadS
 		if err != nil {
 			return nil, err
 		}
-		return &ThreadSession{NodeID: s.NodeID, Runtime: s.Runtime, State: s.State, Cwd: cwd,
+		return &ThreadSession{NodeID: s.NodeID, Runtime: s.Runtime, AgentID: m.AgentID, State: s.State, Cwd: cwd,
 			ContextUsed: s.ContextUsed, ContextMax: s.ContextMax}, nil
 	}
 	return nil, nil

@@ -24,7 +24,7 @@ func TestSessionRuntimePick(t *testing.T) {
 	b.must(201, "POST", "/api/git/connections", map[string]string{"name": "gh", "token": "ghp_good"}, &conn)
 	n := w.connect(node.Token, nodetest.Options{Isolation: "agent_user", Features: statusFeatures})
 	// The dev role runs on Claude Code and Codex (the model of Codex in models).
-	if _, err := store.Exec(w.ctx, w.db.Pool, `UPDATE at_roles SET runtime = 'claude', runtimes = '{claude,codex}', models = '{"codex":"gpt-5.5-codex"}'::jsonb
+	if _, err := store.Exec(w.ctx, w.db.Pool, `UPDATE at_roles SET agents = '[]', runtime = 'claude', runtimes = '{claude,codex}', models = '{"codex":"gpt-5.5-codex"}'::jsonb
 		WHERE role = 'dev' AND tier = 'member'`); err != nil {
 		t.Fatal(err)
 	}

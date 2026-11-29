@@ -490,3 +490,37 @@ func TestEnsureStaffGrowReviewersAndHelpers(t *testing.T) {
 		t.Fatalf("after the busy reviewer's task: %s", got)
 	}
 }
+
+// TestEmployeeBriefModel: a brief names the agent and model the employee runs (Model): its
+// agent's model, under the project setting, under /model; a copy from before roles had several
+// runtimes runs the employee's runtime.
+func TestEmployeeBriefModel(t *testing.T) {
+	w := newStaffWorld(t)
+	dev := member("dev", 1)
+	dev.Agents = []store.RoleAgent{{ID: "claude", Runtime: "claude", Model: "opus", Enabled: true}, {ID: "fast", Runtime: "claude", Model: "sonnet", Enabled: true}}
+	w.ensure(dev)
+	brief := func() string {
+		t.Helper()
+		e, err := ProjectMemberByName(w.ctx, w.s.Pool, "p1", "dev-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := w.s.EmployeeBriefOf(w.ctx, w.s.Pool, e.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.AgentID + " " + b.Model
+	}
+	steps := []struct{ sql, want string }{
+		{`UPDATE at_employees SET agent_id = 'fast' WHERE name = 'dev-1'`, "fast sonnet"},
+		{`UPDATE at_projects SET thread_model = 'proj' WHERE id = 'p1'`, "fast proj"},
+		{`UPDATE at_employees SET model = 'picked' WHERE name = 'dev-1'`, "fast picked"},
+		{`UPDATE at_employees SET runtime = 'codex', model = '', agent_id = '', spec = spec - 'agents' - 'runtimes' - 'runtime' WHERE name = 'dev-1'`, "codex "},
+	}
+	for _, s := range steps {
+		w.exec(s.sql)
+		if got := brief(); got != s.want {
+			t.Fatalf("after %s: %q, want %q", s.sql, got, s.want)
+		}
+	}
+}

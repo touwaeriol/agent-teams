@@ -5,6 +5,7 @@ package roles
 import (
 	"fmt"
 	"math/rand/v2"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -24,10 +25,13 @@ const (
 	Claude      = runtimes.Claude
 	Codex       = runtimes.Codex
 	MaxCount    = 8
+	// MaxAgents is how many agent configurations one role may list.
+	MaxAgents = 12
 )
 
 var (
 	keyPattern   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
+	agentPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 	colorPattern = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 	gates        = []string{"", "review", "decision"}
 	permModes    = []string{store.PermBypass, store.PermAsk}
@@ -77,7 +81,7 @@ func Normalize(roles []store.Role, looks office.Looks) {
 
 func normalizeOne(r *store.Role, looks office.Looks) {
 	r.Role = strings.TrimSpace(r.Role)
-	normalizeRuntimes(r)
+	normalizeAgents(r)
 	if r.Tier != Member {
 		r.Count = 1
 	}
@@ -92,13 +96,115 @@ func normalizeOne(r *store.Role, looks office.Looks) {
 		r.ReadOnly = &ro
 	}
 	r.Look = fillLook(r.Look, defaultLook(looks, r.Role, r.Tier))
-	r.NodeIDs = dedupe(r.NodeIDs)
 	r.Skills = dedupe(r.Skills)
 	r.McpServers = dedupe(r.McpServers)
 	r.Servers = dedupe(r.Servers)
 	r.HiddenCommands = dedupe(r.HiddenCommands)
 	r.Commands = composer.NormalizeCommands(r.Commands)
 	normalizeContext(r)
+}
+
+// normalizeAgents makes agents the role's list of agent configurations: a client that sends none
+// (an older one, YAML in the old format, the defaults) gets one per runtime built from runtime,
+// runtimes, models, model and node_ids (store.Role.AgentList, the rule migration 00610 used).
+// Every entry gets an id that is unique in the role: one the client sent is kept, a missing or
+// repeated one is made from the runtime (claude, claude-2…). The legacy fields are then derived
+// from the enabled entries (deriveLegacy) so older clients and readers keep working.
+func normalizeAgents(r *store.Role) {
+	if len(r.Agents) == 0 {
+		normalizeRuntimes(r)
+		r.NodeIDs = dedupe(r.NodeIDs)
+		r.Agents = r.AgentList()
+	}
+	agents := make([]store.RoleAgent, len(r.Agents))
+	used := map[string]bool{}
+	for i, a := range r.Agents {
+		a.ID, a.Runtime, a.Model, a.NodeIDs = strings.TrimSpace(a.ID), strings.TrimSpace(a.Runtime), strings.TrimSpace(a.Model), dedupe(a.NodeIDs)
+		if !agentPattern.MatchString(a.ID) || used[a.ID] {
+			a.ID = ""
+		}
+		used[a.ID] = true
+		agents[i] = a
+	}
+	for i := range agents {
+		if agents[i].ID == "" {
+			agents[i].ID = freeAgentID(agents[i].Runtime, used)
+		}
+	}
+	r.Agents = agents
+	deriveLegacy(r)
+}
+
+// LegacyEdit lets a client that does not know agents (a page from before #70) edit a saved role
+// through runtime, runtimes, models, model and node_ids: when the incoming role carries the saved
+// agents unchanged but different legacy fields, its agents are dropped so Normalize rebuilds them
+// from those fields. A client that edits agents wins over whatever legacy fields it sends.
+func LegacyEdit(in, saved store.Role) store.Role {
+	if len(in.Agents) == 0 || !reflect.DeepEqual(cleanAgents(in.Agents), cleanAgents(saved.Agents)) ||
+		reflect.DeepEqual(legacyOf(in), legacyOf(saved)) {
+		return in
+	}
+	in.Agents = nil
+	return in
+}
+
+// cleanAgents are the agents as normalizeAgents keeps them (trimmed, nodes deduplicated).
+func cleanAgents(list []store.RoleAgent) []store.RoleAgent {
+	r := store.Role{Agents: slices.Clone(list)}
+	if len(list) > 0 {
+		normalizeAgents(&r)
+	}
+	return r.Agents
+}
+
+// legacyOf is the role's legacy agent fields as normalizeRuntimes reads them.
+func legacyOf(r store.Role) store.Role {
+	out := store.Role{Runtime: r.Runtime, Runtimes: r.Runtimes, Models: r.Models, Model: r.Model}
+	normalizeRuntimes(&out)
+	out.NodeIDs = dedupe(r.NodeIDs)
+	return out
+}
+
+// freeAgentID is the first of rt, rt-2, rt-3… not in used (agent for a runtime id unfit as one).
+func freeAgentID(rt string, used map[string]bool) string {
+	base := rt
+	if !agentPattern.MatchString(base) || len(base) > 24 {
+		base = "agent"
+	}
+	id := base
+	for n := 2; used[id]; n++ {
+		id = fmt.Sprintf("%s-%d", base, n)
+	}
+	used[id] = true
+	return id
+}
+
+// deriveLegacy fills runtime, runtimes, models, model and node_ids from the enabled agents (all of
+// them when none is, which Validate refuses): runtime and model are the first one's, runtimes
+// each runtime once, models the first agent's model of each further runtime, and node_ids the
+// union of their nodes, or [] (any node) when one of them may run anywhere, so that node_ids
+// still names every node the role may run on.
+func deriveLegacy(r *store.Role) {
+	on := r.EnabledAgents()
+	if len(on) == 0 {
+		on = r.Agents
+	}
+	r.Runtime, r.Model = on[0].Runtime, on[0].Model
+	r.Runtimes, r.Models, r.NodeIDs = []string{}, map[string]string{}, []string{}
+	anyNode := false
+	for _, a := range on {
+		if !slices.Contains(r.Runtimes, a.Runtime) {
+			r.Runtimes = append(r.Runtimes, a.Runtime)
+			if len(r.Runtimes) > 1 && a.Model != "" {
+				r.Models[a.Runtime] = a.Model
+			}
+		}
+		anyNode = anyNode || len(a.NodeIDs) == 0
+		r.NodeIDs = dedupe(append(r.NodeIDs, a.NodeIDs...))
+	}
+	if anyNode {
+		r.NodeIDs = []string{}
+	}
 }
 
 // normalizeRuntimes makes runtimes the role's list (one entry each, runtime first) and runtime its
@@ -184,13 +290,9 @@ type check struct {
 }
 
 func validateOne(path string, r *store.Role, c Context) []Problem {
-	leaders := runtimes.LeaderTitles()
 	checks := []check{
 		{"tier", !slices.Contains([]string{Coordinator, Lead, Member}, r.Tier), msg.T("tier 只能是 coordinator、lead 或 member")},
 		{"role", !keyPattern.MatchString(r.Role), msg.T("岗位键只能用小写字母开头的小写字母、数字和 -，最多 24 个字符")},
-		{"runtime", !all(r.RuntimeList(), runtimes.Valid), msg.T("runtime 只能是 {runtimes}", "runtimes", strings.Join(runtimes.IDs(), " / "))},
-		{"runtime", r.Tier == Coordinator && !all(r.RuntimeList(), canLead), msg.T("统筹只能用 {runtimes}", "runtimes", leaders)},
-		{"runtime", r.Tier == Lead && !all(r.RuntimeList(), canLead), msg.T("组长只能用 {runtimes}", "runtimes", leaders)},
 		{"count", r.Count < 1 || r.Count > MaxCount, msg.T("人数在 1 到 {n} 之间", "n", MaxCount)},
 		{"gate", !slices.Contains(gates, r.Gate), msg.T("gate 只能是空、review 或 decision")},
 		{"sandbox", !slices.Contains(sandboxes, r.Sandbox), msg.T("sandbox 只能是 read-only、workspace-write 或 danger-full-access")},
@@ -212,30 +314,83 @@ func validateOne(path string, r *store.Role, c Context) []Problem {
 	out = append(out, mcpProblems(path, r, c.McpServers)...)
 	out = append(out, serverProblems(path, r, c.Servers)...)
 	out = append(out, commandProblems(path, r)...)
-	out = append(out, modelProblems(path, r)...)
-	return append(out, nodeProblems(path, r, c.Nodes)...)
+	return append(out, agentProblems(path+".agents", r, c.Nodes)...)
 }
 
-// modelProblems checks role.model, typed by hand for every tier (coordinator and lead too): empty
-// follows the project setting and then the built-in default (orchestrator.Model); otherwise only
-// the id's format is checked (composer.ValidModel), there is no list to check it against.
-func modelProblems(path string, r *store.Role) []Problem {
-	if r.Model == "" || composer.ValidModel(r.Model) {
+// agentProblems checks the role's agent configurations: how many, at least one enabled, each
+// one's runtime (tierAllows), model and nodes, and that some enabled one can be placed on a
+// node (isolation). Paths are like roles[2].agents[1].node_ids.
+func agentProblems(path string, r *store.Role, nodes map[string]store.Node) []Problem {
+	switch {
+	case len(r.Agents) > MaxAgents:
+		return []Problem{prob(path, "一个岗位最多 {n} 个 agent 方案", "n", MaxAgents)}
+	case len(r.EnabledAgents()) == 0:
+		return []Problem{prob(path, "至少要启用一个 agent 方案")}
+	}
+	var out []Problem
+	for j, a := range r.Agents {
+		out = append(out, agentOneProblems(fmt.Sprintf("%s[%d]", path, j), r.Tier, a, nodes)...)
+	}
+	if len(out) > 0 {
+		return out
+	}
+	return placeProblems(path, r, nodes)
+}
+
+func agentOneProblems(path, tier string, a store.RoleAgent, nodes map[string]store.Node) []Problem {
+	var out []Problem
+	switch {
+	case !runtimes.Valid(a.Runtime):
+		out = append(out, prob(path+".runtime", "runtime 只能是 {runtimes}", "runtimes", strings.Join(runtimes.IDs(), " / ")))
+	case !tierAllows(tier, a.Runtime):
+		rule := tierRuntimes[tier]
+		out = append(out, prob(path+".runtime", rule.problem, "runtimes", runtimes.Titles(rule.can)))
+	}
+	// Typed by hand for every tier: '' follows the project setting and then the built-in default
+	// (orchestrator.Model); otherwise only the id's format is checked, there is no list.
+	if a.Model != "" && !composer.ValidModel(a.Model) {
+		out = append(out, Problem{Path: path + ".model", Message: composer.ModelFormatProblem})
+	}
+	if i := slices.IndexFunc(a.NodeIDs, func(id string) bool { _, ok := nodes[id]; return !ok }); i >= 0 {
+		out = append(out, prob(path+".node_ids", "候选节点不存在或不属于你：{id}", "id", a.NodeIDs[i]))
+	}
+	return out
+}
+
+// tierRuntimes: the tiers limited to some runtimes, by capability (members run on any).
+var tierRuntimes = map[string]struct {
+	can     func(runtimes.Runtime) bool
+	problem string
+}{
+	Coordinator: {func(r runtimes.Runtime) bool { return r.CanCoordinate }, msg.K("统筹只能用 {runtimes}")},
+	Lead:        {func(r runtimes.Runtime) bool { return r.CanLead }, msg.K("组长只能用 {runtimes}")},
+}
+
+// tierAllows reports whether a role of tier may run on rt: the coordinator only on CanCoordinate
+// runtimes, thread leads on CanLead ones, members on any. The one place the tier rule lives.
+func tierAllows(tier, rt string) bool {
+	rule, limited := tierRuntimes[tier]
+	return !limited || rule.can(runtimes.Of(rt))
+}
+
+// placeProblems: when no enabled agent can be placed (its runtime needs isolation and its
+// candidate nodes do not isolate it), the first one is refused; while some enabled agent can,
+// the others are only warned about (Warnings).
+func placeProblems(path string, r *store.Role, nodes map[string]store.Node) []Problem {
+	on := r.EnabledAgents()
+	if slices.ContainsFunc(on, func(a store.RoleAgent) bool { return placeable(a, a.NodeIDs, nodes) }) {
 		return nil
 	}
-	return []Problem{{Path: path + ".model", Message: composer.ModelFormatProblem}}
+	j := slices.IndexFunc(r.Agents, func(a store.RoleAgent) bool { return a.Enabled })
+	return []Problem{prob(fmt.Sprintf("%s[%d].node_ids", path, j), "{runtime} 岗位不能派到 sandbox 或 none 隔离级别的节点（需要 agent_user 或 isolated）",
+		"runtime", runtimes.Of(r.Agents[j].Runtime).Title)}
 }
 
-func all(list []string, ok func(string) bool) bool {
-	for _, v := range list {
-		if !ok(v) {
-			return false
-		}
-	}
-	return true
+// placeable reports whether agent a can run on its candidate nodes nodeIDs: its runtime needs no
+// isolation, or they isolate it.
+func placeable(a store.RoleAgent, nodeIDs []string, nodes map[string]store.Node) bool {
+	return !runtimes.Of(a.Runtime).NeedsIsolation || candidatesQualify(nodeIDs, nodes)
 }
-
-func canLead(rt string) bool { return runtimes.Of(rt).CanLead }
 
 // promptRuntime is the runtime the role's commands are checked against: one without slash
 // commands if the role has one (its passthrough commands would not run there), else the first.
@@ -321,39 +476,6 @@ func serverProblems(path string, r *store.Role, known map[string]bool) []Problem
 	return nil
 }
 
-func nodeProblems(path string, r *store.Role, nodes map[string]store.Node) []Problem {
-	for _, id := range r.NodeIDs {
-		if _, ok := nodes[id]; !ok {
-			return []Problem{prob(path+".node_ids", "候选节点不存在或不属于你：{id}", "id", id)}
-		}
-	}
-	if rt, ok := unplaceable(r.RuntimeList(), r.NodeIDs, nodes); ok && !anyPlaceable(r.RuntimeList(), r.NodeIDs, nodes) {
-		return []Problem{prob(path+".node_ids", "{runtime} 岗位不能派到 sandbox 或 none 隔离级别的节点（需要 agent_user 或 isolated）", "runtime", rt.Title)}
-	}
-	return nil
-}
-
-// unplaceable is the first of the role's runtimes that needs isolation while no candidate node
-// isolates it.
-func unplaceable(list, nodeIDs []string, nodes map[string]store.Node) (runtimes.Runtime, bool) {
-	for _, id := range list {
-		if rt := runtimes.Of(id); rt.NeedsIsolation && !candidatesQualify(nodeIDs, nodes) {
-			return rt, true
-		}
-	}
-	return runtimes.Runtime{}, false
-}
-
-// anyPlaceable reports whether some runtime of the role can run on its candidate nodes.
-func anyPlaceable(list, nodeIDs []string, nodes map[string]store.Node) bool {
-	for _, id := range list {
-		if !runtimes.Of(id).NeedsIsolation || candidatesQualify(nodeIDs, nodes) {
-			return true
-		}
-	}
-	return false
-}
-
 // Isolated reports whether a node may run runtimes that need isolation (Codex, architecture.md §10.3).
 func Isolated(n store.Node) bool { return runtimes.Isolated(n.Isolated, n.Isolation) }
 
@@ -384,25 +506,39 @@ func Warnings(roles []store.Role, nodes map[string]store.Node) []Warning {
 	return out
 }
 
+// roleWarnings reports, per enabled agent, nodes that were deleted and a runtime that needs
+// isolation without an isolated candidate node (the role then only uses its other agents).
 func roleWarnings(r store.Role, nodes map[string]store.Node) []Warning {
 	var out []Warning
-	var live []string
-	for _, id := range r.NodeIDs {
-		if _, ok := nodes[id]; ok {
-			live = append(live, id)
+	on := r.EnabledAgents()
+	for _, a := range on {
+		var live []string
+		for _, id := range a.NodeIDs {
+			if _, ok := nodes[id]; ok {
+				live = append(live, id)
+			}
 		}
-	}
-	if len(live) < len(r.NodeIDs) {
-		out = append(out, warn(r.Role, msg.T("候选节点已删除")))
-	}
-	if rt, ok := unplaceable(r.RuntimeList(), live, nodes); ok {
+		if len(live) < len(a.NodeIDs) {
+			out = append(out, warn(r.Role, msg.T("{agent} 的候选节点已删除", "agent", agentTitle(a))))
+		}
+		if placeable(a, live, nodes) {
+			continue
+		}
 		key := "{runtime} 没有 agent_user 或 isolated 节点"
-		if len(r.RuntimeList()) > 1 {
+		if len(on) > 1 {
 			key = "{runtime} 没有 agent_user 或 isolated 节点，这个岗位只会用其他 agent"
 		}
-		out = append(out, warn(r.Role, msg.T(key, "runtime", rt.Title)))
+		out = append(out, warn(r.Role, msg.T(key, "runtime", agentTitle(a))))
 	}
 	return out
+}
+
+// agentTitle names an agent in messages: its runtime's title, with the model when one is set.
+func agentTitle(a store.RoleAgent) string {
+	if a.Model == "" {
+		return runtimes.Of(a.Runtime).Title
+	}
+	return runtimes.Of(a.Runtime).Title + "（" + a.Model + "）"
 }
 
 // Defaults is the starting team for a user with no templates.

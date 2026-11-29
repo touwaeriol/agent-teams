@@ -112,7 +112,8 @@ MessageView     = {id, role: "user"|"leader"|"employee"|"system"|"error", author
                    attachments?: [{id, name, content_type, size}], title?}, created_at}   // image 卡片：员工用 publish_file 发的截图（不是交付物）
                    // todos 卡片原地更新：同一 id 的 message 事件再来一次，网页按 id 替换
 MailView        = {id, sender, recipient, body, created_at}
-EmployeeBrief   = {id, name, tier, role, title, runtime, node: {id, name, online} | null, look: Look,
+EmployeeBrief   = {id, name, tier, role, title, runtime, agent_id, node: {id, name, online} | null, look: Look,
+                   // agent_id：员工实际用的岗位方案（RoleView.agents[].id，最近一次会话的，或下一次会话起步的）；按员工的岗位副本解析，'' = 它的 runtime 在副本里已没有启用的方案
                    status: EmployeeStatusView | null,
                    thread_no: number|null,    // 组长 / 旧成员 = 自己的讨论串；项目成员 = 当前 claimed / running 任务的讨论串，否则最近干活的讨论串；统筹和闲着的成员为 null
                    sort: number,              // 岗位在岗位模板里的顺序（办公室工位按岗位分排）
@@ -145,12 +146,20 @@ RuntimeUsage    = {auth: "subscription"|"chatgpt"|"api_key"|"none", status: "ok"
                    fetched_at: ISO|null,   // 守护进程取数的时间
                    received_at}            // 控制台收到上报的时间
                    // 只保留这些字段（不含任何凭证）；used_percent 超出 0..100 会被截到边界，字符串截断（plan 64、error 500、key 64 字节，label 40 个字符；label 是服务方给的显示名，如 weekly_model 窗口的模型名）
-RoleView        = {id, tier, role, title, runtime, count, node_ids, description, instructions, model, effort,
+RoleView        = {id, tier, role, title, agents: RoleAgent[], runtime, count, node_ids, description, instructions, model, effort,
+                   // agents（#70）：有序的 agent 方案列表，至少一个 enabled，最多 12 个。每个新会话在所有启用方案的 (方案, 节点) 组合里按负载分选
+                   // （和 #52 同一套规则：就绪、有空槽、额度阈值、负载分；列表顺序只用于显示和打平）。续接（resume、已有工作区）留在原方案原节点；
+                   // 原节点不可用时换方案，换了节点或 runtime 就不 resume，带交接摘要开新会话；成员的 /model 只在同一种 runtime 下生效。
+                   // runtime / runtimes / models / model / node_ids 由启用的方案派生（只读意义；旧客户端仍可写：PUT 里 agents 和已保存的相同、
+                   // 旧字段不同时，按旧字段重建方案；PUT 不带 agents 也按旧字段生成）
                    permission_mode: "bypass"|"ask",  // 省略 = bypass（直接执行，任何节点）；旧值 auto 读作 bypass；非成员岗位总是 bypass（architecture.md §9.1）
                    can_delegate, read_only, allowed_tools, disallowed_tools, sandbox, max_turns, gate, task_kinds, look, sort,
                    context_limit, compact_between_pct, compact_in_task_pct, clear_after_tasks, compact_focus}
                   // 会话管理（shared-members.md §5.1）：百分比相对 context_limit（token，null = 模型窗口）；新岗位四项都没给时按类型填默认值
                   // （写代码的成员 60/80/8、审查 / 决策 null/80/1、组长和统筹 null/70/null），组长和统筹的 compact_between_pct、clear_after_tasks 总是 null
+RoleAgent       = {id?, runtime: "claude"|"codex"|"antigravity", model?, node_ids?: string[], enabled: boolean}
+                  // id：岗位内唯一，不带或重复时服务端补（runtime、runtime-2…），之后保持不变；model 空 = 项目指定（Claude: thread_model，Codex: thread_codex_model，
+                  // Antigravity 无）再内置默认；node_ids 空 = 任意节点（列出的节点都删了也按任意节点）
                   // read_only：只读岗位（组长同款策略，Codex = sandbox read-only）；gate 为 review|decision 时默认 true。
                   // Team 页规则行显示“只读：git diff/log/show、gh pr view，不改代码”
 GitConnectionView = {id, name, kind: "token"|"app", login, installation_id, created_at, permissions, needs_permission_approval,
@@ -340,8 +349,8 @@ PR 不在资料库里：它的状态在 `ThreadView.repos[].pr_*` 上，由平�
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/roles` | → `{roles: RoleView[], warnings: [{role, message}]}`（例如“候选节点已删除”“Codex 岗位没有 agent_user 或 isolated 节点”） |
-| PUT | `/api/roles` | `{roles: RoleView[]}` 整体保存（按 `id` 匹配，缺失的删除）→ 同 GET。校验：恰好一个 coordinator 和一个 lead（两者都只能是 Claude）；`model` 对所有岗位（含 coordinator 和 lead）都是手填的模型 ID（去掉首尾空格后保存），空 = 跟随项目指定再落到内置默认，非空只校验格式（`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`，没有模型列表）；保存后，统筹和组长模板的 `model` 会同步到已有的统筹和未结束讨论串的组长，有活会话的从下一轮起生效；`role` 键唯一且符合 `^[a-z][a-z0-9-]{0,23}$`；`count` 1–8；节点属于本人；`look.outfit`/`look.accessory` 是当前全局布局里存在的键；`permission_mode` 是 `bypass`/`ask`（`auto` 和空值按 `bypass` 保存），任何节点都生效，只读岗位的模式不生效；Codex 岗位的候选节点不能是 `sandbox`/`none` 级别（`architecture.md` §10.3）；`read_only` 省略时按 `gate` 取默认值；`skills` 每项须是内置或自己上传的技能，最多 16 个，统筹不能有技能；`plugins` 每项是 `name` 或 `name@N`，须是自己的或内置的插件（钉住的版本须存在），最多 8 个、不重复，统筹不能有插件；`hidden_commands` 每项须是平台命令名；`context_limit` ≥ 100000，`compact_between_pct` / `compact_in_task_pct` 1–100，`clear_after_tasks` ≥ 0，`compact_focus` 最多 2000 字（YAML 视图里是岗位的 `context: {limit, compact_between_pct, compact_in_task_pct, clear_after_tasks, focus}`，没有这一段按岗位类型取默认值；导出时没有设置的岗位写 `context: {}`，导回去仍然没有设置）；`commands` 最多 30 个，名字 `^[a-z][a-z0-9_-]{0,31}(:[a-z0-9][a-z0-9_-]{0,31})?$`、岗位内不重复、不能是平台命令名，`mode` 是 `prompt`（`prompt` 必填，最多 8000 字，不能以 `/` 开头；`{{args}}` 换成命令后面的文字，原样一次替换，没有 `{{args}}` 时附在后面）或 `passthrough`（原样发给 Claude Code；Codex 岗位和成员不能用）。命令按员工的岗位模板现值生效（改了不用重开讨论串）；成员的命令在组长 `send_message` 和用户直接发给成员的消息以 `/名字` 开头时展开 |
+| GET | `/api/roles` | → `{roles: RoleView[], warnings: [{role, message}]}`（按方案报，例如“Claude Code（opus）的候选节点已删除”“Codex 没有 agent_user 或 isolated 节点”） |
+| PUT | `/api/roles` | `{roles: RoleView[]}` 整体保存（按 `id` 匹配，缺失的删除）→ 同 GET。校验：恰好一个 coordinator 和一个 lead（coordinator 的方案只能用能当统筹的 runtime（Claude），lead 的方案只能用能当组长的 runtime（Claude、Antigravity；Antigravity 的只读是规则拦截、尽力而为）：`roles.tierAllows`）；方案（`agents`）至少启用一个、最多 12 个，错误路径写到 `roles[i].agents[j].runtime|model|node_ids`；每个方案的 `model`（以及派生的 `model`）对所有岗位（含 coordinator 和 lead）都是手填的模型 ID（去掉首尾空格后保存），空 = 跟随项目指定再落到内置默认，非空只校验格式（`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`，没有模型列表）；保存后，统筹和组长模板的 `model` 会同步到已有的统筹和未结束讨论串的组长，有活会话的从下一轮起生效；`role` 键唯一且符合 `^[a-z][a-z0-9-]{0,23}$`；`count` 1–8；节点属于本人；`look.outfit`/`look.accessory` 是当前全局布局里存在的键；`permission_mode` 是 `bypass`/`ask`（`auto` 和空值按 `bypass` 保存），任何节点都生效，只读岗位的模式不生效；需要隔离的 runtime（Codex、Antigravity）的方案的候选节点不能是 `sandbox`/`none` 级别（`architecture.md` §10.3；没有任何启用方案能放上节点时报错，否则只在 warnings 里按方案提示）；`read_only` 省略时按 `gate` 取默认值；`skills` 每项须是内置或自己上传的技能，最多 16 个，统筹不能有技能；`plugins` 每项是 `name` 或 `name@N`，须是自己的或内置的插件（钉住的版本须存在），最多 8 个、不重复，统筹不能有插件；`hidden_commands` 每项须是平台命令名；`context_limit` ≥ 100000，`compact_between_pct` / `compact_in_task_pct` 1–100，`clear_after_tasks` ≥ 0，`compact_focus` 最多 2000 字（YAML 视图里是岗位的 `context: {limit, compact_between_pct, compact_in_task_pct, clear_after_tasks, focus}`，没有这一段按岗位类型取默认值；导出时没有设置的岗位写 `context: {}`，导回去仍然没有设置）；`commands` 最多 30 个，名字 `^[a-z][a-z0-9_-]{0,31}(:[a-z0-9][a-z0-9_-]{0,31})?$`、岗位内不重复、不能是平台命令名，`mode` 是 `prompt`（`prompt` 必填，最多 8000 字，不能以 `/` 开头；`{{args}}` 换成命令后面的文字，原样一次替换，没有 `{{args}}` 时附在后面）或 `passthrough`（原样发给 Claude Code；Codex 岗位和成员不能用）。命令按员工的岗位模板现值生效（改了不用重开讨论串）；成员的命令在组长 `send_message` 和用户直接发给成员的消息以 `/名字` 开头时展开 |
 | GET | `/api/commands` | → `{commands: CustomCommand[], platform: [平台命令名]}`：平台内置的自定义命令 |
 | GET | `/api/roles/presets` | → `{roles: RoleView[]}`：Team 页“从预设添加”的现成岗位（“设计师” = `design` + `docs` 技能；“审查员” = review 门禁、只读、编制 3；“助手” = 编制 3） |
 | GET | `/api/skills` | → `{skills: [{id, name, description, builtin, size}]}`：随平台发布的技能（`id` 为空）+ 管理员发布的内置技能（`builtin`，有 `id`；自己有同名技能时不列出）+ 自己上传的 |
@@ -352,7 +361,7 @@ PR 不在资料库里：它的状态在 `ThreadView.repos[].pr_*` 上，由平�
 | PATCH | `/api/plugins/{id}` | `{enabled}` → `Plugin`；停用的插件留在岗位上但不加载 |
 | DELETE | `/api/plugins/{id}` | 删除自己的插件（所有版本），并从岗位的 `plugins` 里去掉 |
 | POST | `/api/roles/look/random` | `{role}` → `Look`（“随机一个”，从布局的调色板和服装里选） |
-| GET | `/api/roles/yaml` / PUT `/api/roles/yaml` | YAML 视图（与 v1 的 YAML 标签页对应；格式为 threads.md 的新格式，旧格式自动转换）；保存走与 PUT `/api/roles` 相同的校验 |
+| GET | `/api/roles/yaml` / PUT `/api/roles/yaml` | YAML 视图（与 v1 的 YAML 标签页对应；格式为 threads.md 的新格式，旧格式自动转换）；保存走与 PUT `/api/roles` 相同的校验。方案（#70）写成岗位的 `agents:` 列表，每项 `type`（claude_code / codex / antigravity）、`model`、`nodes`（节点名）、`enabled`（默认 true），`id` 只在不是服务端会补的默认值时写出；方案就是旧字段能表达的样子（每种 runtime 一个、都启用、节点相同、默认 id）时导出仍用旧的 `type` / `types` / `models` / `model` / `nodes`；旧格式照样能导入 |
 
 形象预览由前端用布局 JSON 里的 `sprites`/`looks` 本地渲染（与办公室同一套渲染代码），不需要接口。
 

@@ -183,7 +183,8 @@ CREATE TABLE at_roles (
   tier             TEXT NOT NULL,                       -- coordinator | lead | member
   role             TEXT NOT NULL,                       -- 岗位键：coordinator、lead、dev、qa、review、decision…
   title            TEXT NOT NULL DEFAULT '',            -- 显示名：开发、测试…
-  runtime          TEXT NOT NULL DEFAULT 'claude',      -- claude | codex | antigravity（coordinator 只能 claude；antigravity 不能当组长）
+  agents           JSONB NOT NULL DEFAULT '[]',         -- 00610：agent 方案列表 [{id, runtime, model, node_ids, enabled}]（#70），见下
+  runtime          TEXT NOT NULL DEFAULT 'claude',      -- claude | codex | antigravity（coordinator 只能 claude；lead 可以是 claude 或 antigravity）；00610 起由 agents 派生
   count            INT  NOT NULL DEFAULT 1,             -- member 每讨论串实例数；coordinator/lead 固定 1
   node_ids         TEXT[] NOT NULL DEFAULT '{}',        -- 候选节点（存 id，不存名字，节点改名不失效）
   description      TEXT NOT NULL DEFAULT '',
@@ -1039,6 +1040,8 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 `00070_project_repos.sql`：`at_project_repos`、`at_thread_repos`、`at_merge_queue.repo`、`at_tasks.pushed`；把每个项目的 repo/branch/git_connection_id 迁进去（基准分支写进 context），给已有讨论串和队列条目补上仓库（architecture.md §8.1）。
 
 `00140_memory_files.sql`：`at_memory_files`；`at_project_memory` 的用户 / 统筹笔记合成 MEMORY.md（置顶在前），讨论串总结（来源 `#<no>`、`thread:<no>`）合成 `thread-summaries.md` 并在 MEMORY.md 里链接；删除 `at_project_memory`。Down 重建旧表，每个文件还原成一条笔记（MEMORY.md 置顶）。
+
+`00610_role_agents.sql`：岗位的 agent 方案列表（#70）。`at_roles.agents` JSONB：每项 `{id, runtime, model, node_ids, enabled}`，同一种 runtime 可以出现多次（例如 A 节点的 Claude 用 opus、B 节点的 Claude 用 sonnet）；回填规则：每个 runtime（`runtimes`，空则 `[runtime]`）一项，`id` = runtime id，第一项的模型是 `model`，后面的取 `models->>runtime`，节点都是岗位的 `node_ids`，全部启用。`at_employees.agent_id TEXT NOT NULL DEFAULT ''`：员工最近一次会话用的方案，回填为员工的 `runtime`（和派生方案的 id 一致）；`''` 或岗位里已经没有的 id 按员工 runtime 取第一个启用的同 runtime 方案（`store.Role.Agent`）。00610 之前的员工快照（`spec` 里没有 `agents`）由 `store.Role.AgentList` 按同样的规则派生，不改写。旧字段 `runtime` / `runtimes` / `models` / `model` / `node_ids` 保留，保存时由启用的方案派生（`roles.Normalize`：runtime/model = 第一个启用方案，runtimes 每种一次，models = 后面每种 runtime 的第一个方案的模型，node_ids = 各方案节点的并集，有方案是“任意节点”时为空）；请求里没有 `agents` 时反过来用旧字段生成方案。调度见 §2.7 上方 `orchestrator.pickNode`：所有启用方案的 (方案, 节点) 组合按负载分统一比较。Down 删两列。
 
 `00600_server_git_tokens.sql`：`at_server_git_tokens`，成员用 `server_git_access` 装到服务器上的临时 GitHub App 令牌（密封的令牌、服务器上的文件路径、到期时间、`cleaned_at`）；没有外键，令牌撤销前行一直在（`remote-servers.md` §10.5）。Down 删表。
 

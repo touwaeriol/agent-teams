@@ -130,7 +130,7 @@ func InsertEmployee(ctx context.Context, tx *Tx, n NewEmployee) (Employee, error
 	err := tx.Gorm(ctx).Table("at_employees").Create(map[string]any{"id": id, "project_id": n.ProjectID,
 		"thread_id": n.ThreadID, "name": n.Name, "tier": n.Role.Tier, "role": n.Role.Role,
 		"role_id": gorm.Expr("(SELECT id FROM at_roles WHERE id = ?)", nilIfEmpty(n.Role.ID)), "runtime": runtimeOf(n.Role),
-		"instance_no": n.InstanceNo, "look": jsonOf(n.Look), "spec": jsonOf(n.Role)}).Error
+		"agent_id": agentOf(n.Role), "instance_no": n.InstanceNo, "look": jsonOf(n.Look), "spec": jsonOf(n.Role)}).Error
 	if err != nil {
 		return Employee{}, err
 	}
@@ -154,6 +154,12 @@ func runtimeOf(r store.Role) string {
 		return runtimes.Default().ID
 	}
 	return r.Runtime
+}
+
+// agentOf is the agent a new employee of the role starts on: the first enabled one of its runtime.
+func agentOf(r store.Role) string {
+	a, _ := r.Agent("", runtimeOf(r))
+	return a.ID
 }
 
 // InstantiateThread creates the thread's lead (lead-<no>) from the roles snapshot; members are
@@ -216,12 +222,16 @@ func LeaveThread(ctx context.Context, tx *Tx, threadID string) error {
 // briefSelect renders employees (alias e) as EmployeeBrief rows. thread_no is the employee's
 // own thread (lead, legacy member) or, for a project member, the thread of its claimed / running
 // task, else its current thread; busy_elsewhere compares that task's thread with $1 (the thread
-// the list is for; NULL: never).
-const briefSelect = `SELECT e.id, e.name, e.tier, e.role, COALESCE(e.spec->>'title', ''), e.runtime, t.no,
+// the list is for; NULL: never). Of the role copy it reads only what the agent and model need
+// (briefModel).
+const briefSelect = `SELECT e.id, e.name, e.tier, e.role, COALESCE(e.spec->>'title', ''), e.runtime, e.agent_id, e.model,
+	jsonb_strip_nulls(jsonb_build_object('agents', e.spec->'agents', 'runtime', e.spec->'runtime', 'runtimes', e.spec->'runtimes',
+		'models', e.spec->'models', 'model', e.spec->'model', 'solo', e.spec->'solo')),
+	pj.coordinator_model, pj.thread_model, pj.thread_codex_model, t.no,
 	COALESCE((e.spec->>'sort')::int, 0), e.instance_no,
 	n.id, n.name, e.look, st.state, st.substate, st.bubble, st.bubble_kind, st.task_id, st.task_kind, st.since, st.seq,
 	COALESCE(cur.thread_id <> $1::text, false), (e.thread_id IS NULL AND e.tier = 'member')
-	FROM at_employees e LEFT JOIN at_threads o ON o.id = e.thread_id
+	FROM at_employees e JOIN at_projects pj ON pj.id = e.project_id LEFT JOIN at_threads o ON o.id = e.thread_id
 	LEFT JOIN LATERAL (SELECT x.thread_id FROM at_tasks x JOIN at_threads xt ON xt.id = x.thread_id
 		WHERE e.thread_id IS NULL AND e.tier = 'member' AND xt.project_id = e.project_id AND x.claimed_by = e.name
 		AND x.status IN ('claimed','running') AND xt.status NOT IN ('done','failed','archived') AND ` + staffOwned + `
@@ -271,11 +281,16 @@ func (s *Store) scanBrief(r Scanner) (EmployeeBrief, error) {
 	var nodeID, nodeName, state, sub, bubble, bk, taskID, taskKind *string
 	var since *time.Time
 	var seq *int64
-	err := r.Scan(&b.ID, &b.Name, &b.Tier, &b.Role, &b.Title, &b.Runtime, &b.ThreadNo, &b.Sort, &b.Instance, &nodeID, &nodeName, &b.Look,
+	var e Employee
+	var p store.Project
+	err := r.Scan(&b.ID, &b.Name, &b.Tier, &b.Role, &b.Title, &b.Runtime, &b.AgentID, &e.Model, &e.Spec,
+		&p.CoordinatorModel, &p.ThreadModel, &p.ThreadCodexModel, &b.ThreadNo, &b.Sort, &b.Instance, &nodeID, &nodeName, &b.Look,
 		&state, &sub, &bubble, &bk, &taskID, &taskKind, &since, &seq, &b.BusyElsewhere, &b.Staff)
 	if err != nil {
 		return b, err
 	}
+	e.Tier, e.Runtime, e.AgentID = b.Tier, b.Runtime, b.AgentID
+	b.AgentID, b.Model = briefModel(e, p)
 	if nodeID != nil {
 		b.Node = &NodeRef{ID: *nodeID, Name: deref(nodeName), Online: s.Online(*nodeID)}
 	}
@@ -284,6 +299,13 @@ func (s *Store) scanBrief(r Scanner) (EmployeeBrief, error) {
 			TaskID: deref(taskID), TaskKind: deref(taskKind), Tier: b.Tier, Role: b.Role, Since: *since, Seq: *seq}
 	}
 	return b, nil
+}
+
+// briefModel is the agent (Employee.Agent; "" when its runtime has none enabled any more) and
+// the model (Model) the employee runs.
+func briefModel(e Employee, p store.Project) (string, string) {
+	a, _ := e.Agent()
+	return a.ID, Model(e, p)
 }
 
 func deref(p *string) string {

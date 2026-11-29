@@ -43,6 +43,7 @@ export type JobRunView = S["JobRunView"];
 export type Enrollment = S["Enrollment"];
 export type NewNodeResult = S["NewNodeOutputBody"];
 export type RoleView = S["Role"];
+export type RoleAgent = S["RoleAgent"];
 export type FlowView = S["Flow"];
 export type FlowStep = S["FlowStep"];
 export type FlowEdge = S["FlowEdge"];
@@ -106,6 +107,10 @@ export interface EmployeeBrief {
   role: string;
   title: string;
   runtime: Runtime;
+  /** The role agent (RoleView.agents[].id) the employee runs on; '' when its runtime has no enabled agent in its role copy. */
+  agent_id?: string;
+  /** The model the employee's sessions run (/model, project setting, its agent's, built-in); '' = the CLI picks. */
+  model?: string;
   node: { id: string; name: string; online: boolean } | null;
   look: Look;
   status: EmployeeStatusView | null;

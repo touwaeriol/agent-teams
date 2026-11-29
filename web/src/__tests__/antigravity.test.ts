@@ -7,20 +7,22 @@ import { runtimesFor } from "@/lib/runtimes";
 import { cliRows, runtimeLine, usageView } from "@/pages/settings/nodes/nodes";
 import type { RoleView } from "@/api/views";
 
-const CAVEAT = "Antigravity 的只读靠禁用写类工具和拒绝写权限实现，不是沙箱级保证";
+const CAVEAT = "Antigravity 的只读靠规则拦截，不是沙箱级保证：允许执行的只读命令本身仍可能写文件";
 
 describe("antigravity runtime", () => {
-  it("is offered to members only", () => {
+  it("is offered to members and the lead, not the coordinator", () => {
     expect(runtimesFor("member").map((r) => r.id)).toContain("antigravity");
-    expect(runtimesFor("lead").map((r) => r.id)).toEqual(["claude"]);
+    expect(runtimesFor("lead").map((r) => r.id)).toEqual(["claude", "antigravity"]);
     expect(runtimesFor("coordinator").map((r) => r.id)).toEqual(["claude"]);
   });
 
-  it("refuses a lead or coordinator on it", () => {
+  it("refuses the coordinator on it, accepts a lead", () => {
     const base = newRole([], "#000");
     const coord = { ...base, tier: "coordinator" as const, role: "leader", title: "" };
     const lead = { ...base, tier: "lead" as const, role: "lead", title: "", runtime: "antigravity" as const, runtimes: ["antigravity" as const] };
-    expect(roleProblems([coord, lead])).toContain("组长 不能用 Antigravity");
+    expect(roleProblems([coord, lead])).toEqual([]);
+    expect(roleProblems([{ ...coord, runtime: "antigravity" as const, runtimes: ["antigravity" as const] }, lead])).toContain("项目统筹 不能用 Antigravity");
+    expect(roleProblems([coord, { ...lead, runtime: "codex" as const, runtimes: ["codex" as const] }])).toContain("组长 不能用 Codex");
     const dev = { ...base, runtime: "antigravity" as const, runtimes: ["antigravity" as const] };
     expect(roleProblems([coord, { ...lead, runtime: "claude" as const, runtimes: ["claude" as const] }, dev])).toEqual([]);
   });
@@ -32,6 +34,12 @@ describe("antigravity runtime", () => {
     expect(readOnlyCaveat({ ...r, runtimes: ["claude"] })).toBe("");
     expect(readOnlyCaveat({ ...r, gate: "" })).toBe("");
     expect(readOnlyCaveat({ ...r, gate: "", read_only: true, runtime: "antigravity", runtimes: ["antigravity"] })).toBe(CAVEAT);
+    expect(readOnlyCaveat({ ...r, tier: "lead", gate: "", read_only: false, runtime: "antigravity", runtimes: ["antigravity"] })).toBe(CAVEAT);
+    expect(readOnlyCaveat({ ...r, tier: "lead", runtime: "claude", runtimes: ["claude"] })).toBe("");
+    expect(readOnlyCaveat({ ...r, tier: "coordinator", runtime: "antigravity", runtimes: ["antigravity"] })).toBe("");
+    const plans = (enabled: boolean) => [{ runtime: "claude" as const, enabled: true }, { runtime: "antigravity" as const, enabled }];
+    expect(readOnlyCaveat({ ...r, tier: "lead", agents: plans(true) })).toBe(CAVEAT);
+    expect(readOnlyCaveat({ ...r, tier: "lead", agents: plans(false) })).toBe("");
   });
 
   it("suggests agy's models and leaves empty to agy", () => {

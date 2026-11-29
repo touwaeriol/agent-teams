@@ -121,7 +121,8 @@ func (o *Orchestrator) moveTarget(ctx context.Context, tx *core.Tx, env sessionE
 	if err != nil {
 		return store.Node{}, false, err
 	}
-	states := o.nodeStates(ctx, tx, core.NodeCandidates(e, nodes), e.Runtime, Model(e, env.project), reports, limits)
+	agent, _ := e.Agent()
+	states := o.nodeStates(ctx, tx, core.NodeCandidates(e, nodes), agent.ID, e.Runtime, core.Model(e, env.project), reports, limits)
 	best := -1
 	for i, c := range states {
 		// The hard limit, not the user's thresholds: the session is moved because its node ran out,

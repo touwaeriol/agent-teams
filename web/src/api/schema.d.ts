@@ -3383,6 +3383,8 @@ export interface components {
             deadline_s: number;
         };
         EmployeeBrief: {
+            /** @description The role agent (RoleView.agents[].id) the employee's latest session runs, or the one its next session starts on; '' when its runtime has no enabled agent in its role copy any more */
+            agent_id: string;
             /** @description In a thread's member list: the member's claimed or running task is in another thread (thread_no names it); false elsewhere */
             busy_elsewhere: boolean;
             id: string;
@@ -3392,6 +3394,8 @@ export interface components {
              */
             instance: number;
             look: components["schemas"]["Look"];
+            /** @description The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex) */
+            model: string;
             name: string;
             node: components["schemas"]["NodeRef"];
             role: string;
@@ -3413,6 +3417,8 @@ export interface components {
             title: string;
         };
         EmployeeCard: {
+            /** @description The role agent (RoleView.agents[].id) the employee's latest session runs, or the one its next session starts on; '' when its runtime has no enabled agent in its role copy any more */
+            agent_id: string;
             /** @description In a thread's member list: the member's claimed or running task is in another thread (thread_no names it); false elsewhere */
             busy_elsewhere: boolean;
             current_task: components["schemas"]["TaskView"];
@@ -3423,6 +3429,8 @@ export interface components {
              */
             instance: number;
             look: components["schemas"]["Look"];
+            /** @description The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex) */
+            model: string;
             name: string;
             node: components["schemas"]["NodeRef"];
             recent_activity: components["schemas"]["Activity"][] | null;
@@ -4723,6 +4731,8 @@ export interface components {
             source: "role" | "platform";
         };
         Role: {
+            /** @description The role's agent configurations in display order (runtime, model, candidate nodes, on/off; the same runtime may appear several times). Each new session takes the (agent, node) pair with the lowest load score (used quota plus live sessions) over the enabled ones; the order only breaks ties. Omitted on PUT: built from runtime/runtimes/models/model/node_ids. At least one must be enabled */
+            agents?: components["schemas"]["RoleAgent"][] | null;
             allowed_tools: string[] | null;
             can_delegate: boolean;
             /**
@@ -4764,12 +4774,13 @@ export interface components {
             max_turns: number | null;
             /** @description Names of the user's MCP servers (/api/mcp-servers) the role's sessions bring; leads and read-only roles only reading ones */
             mcp_servers: string[] | null;
-            /** @description The model of the role's sessions, typed by hand (any tier; '' = the project setting, then the built-in default). Below the project setting and, for members, /model */
+            /** @description Derived: the first enabled agent's model (legacy input: the model of runtime) */
             model: string;
-            /** @description The model of each further runtime (runtimes[1:]), by runtime id; model is the first runtime's */
+            /** @description Derived: the model of each further runtime (runtimes[1:]) by runtime id, from its first enabled agent; model is the first runtime's */
             models?: {
                 [key: string]: string;
             } | null;
+            /** @description Derived: the union of the enabled agents' nodes ([] when one of them may run on any node). Legacy input: the candidate nodes of every runtime */
             node_ids: string[] | null;
             /**
              * @description bypass (default): members run without permission prompts on any node; ask: every non-read tool asks (lead or user, per the project's approval routing). Ignored for the coordinator, the lead and read-only roles
@@ -4780,11 +4791,11 @@ export interface components {
             read_only?: boolean | null;
             role: string;
             /**
-             * @description The role's first runtime (runtimes[0])
+             * @description Derived: the first enabled agent's runtime
              * @enum {string}
              */
             runtime: "claude" | "codex" | "antigravity";
-            /** @description Every runtime the role's employees may run on, in display order; each new session takes the (runtime, node) pair with the lowest load score (used quota plus live sessions), so sessions spread over them; a runtime whose quota is tight on a node is only used when every pair is. Empty: [runtime] */
+            /** @description Derived: the enabled agents' runtimes, each once, in order (legacy input: every runtime the role may run on; empty = [runtime]) */
             runtimes?: ("claude" | "codex" | "antigravity")[] | null;
             sandbox: string;
             /** @description Names of the user's remote servers (/api/servers) the role's employees may reach; member roles that are not read-only only. Projects take them at creation and on POST /api/servers/apply-roles */
@@ -4800,6 +4811,18 @@ export interface components {
             /** @enum {string} */
             tier: "coordinator" | "lead" | "member";
             title: string;
+        };
+        RoleAgent: {
+            /** @description Off: kept in the list but never scheduled */
+            enabled: boolean;
+            /** @description Unique in the role; given by the server when empty and kept afterwards (employees record the one their session runs: agent_id) */
+            id?: string;
+            /** @description Typed by hand; '' = the project setting (Claude: thread_model, Codex: thread_codex_model), then the built-in default. Below the project setting and, for members, /model */
+            model?: string;
+            /** @description Candidate nodes ([] = any of the user's nodes; when every listed node was deleted, any node) */
+            node_ids?: string[] | null;
+            /** @enum {string} */
+            runtime: "claude" | "codex" | "antigravity";
         };
         RoleCount: {
             /** Format: int64 */
@@ -5460,6 +5483,8 @@ export interface components {
             repo: string;
         };
         ThreadSession: {
+            /** @description The role agent the session's employee runs on (EmployeeBrief.agent_id) */
+            agent_id?: string;
             /**
              * Format: int64
              * @description The context window ContextUsed is measured against (tokens, as the runtime reports it)

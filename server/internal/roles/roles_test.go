@@ -2,11 +2,13 @@ package roles
 
 import (
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/touwaeriol/agent-teams/server/internal/composer"
 	"github.com/touwaeriol/agent-teams/server/internal/office"
+	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -58,8 +60,8 @@ func TestValidateRules(t *testing.T) {
 	)
 	Normalize(roles, looks)
 	got := problemPaths(Validate(roles, Context{Nodes: nodes(), Looks: looks}))
-	for _, want := range []string{"roles[3].role", "roles[3].count", "roles[4].node_ids", "roles[5].permission_mode",
-		"roles[7].node_ids", "roles[7].look.outfit"} {
+	for _, want := range []string{"roles[3].role", "roles[3].count", "roles[4].agents[0].node_ids", "roles[5].permission_mode",
+		"roles[7].agents[0].node_ids", "roles[7].look.outfit"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %s in %s", want, got)
 		}
@@ -73,7 +75,7 @@ func TestTierCountsAndCoordinatorRuntime(t *testing.T) {
 	roles := []store.Role{{Tier: Coordinator, Role: "coordinator", Runtime: Codex}}
 	Normalize(roles, looks)
 	got := Validate(roles, Context{Nodes: nodes(), Looks: looks})
-	if !strings.Contains(problemPaths(got), "roles[0].runtime") || len(got) < 2 {
+	if !strings.Contains(problemPaths(got), "roles[0].agents[0].runtime") || len(got) < 2 {
 		t.Fatalf("problems %v", got)
 	}
 }
@@ -108,7 +110,7 @@ func TestBypassIsDefault(t *testing.T) {
 func TestWarnings(t *testing.T) {
 	roles := []store.Role{{Role: "ops", PermissionMode: store.PermBypass, NodeIDs: []string{"gone", "n1"}}}
 	w := Warnings(roles, nodes())
-	if len(w) != 1 || w[0].Message != "候选节点已删除" {
+	if len(w) != 1 || w[0].Message != "Claude Code 的候选节点已删除" {
 		t.Fatalf("warnings %v", w)
 	}
 }
@@ -219,13 +221,28 @@ func TestDesignerPreset(t *testing.T) {
 	}
 }
 
-func TestLeadRuntimeIsClaude(t *testing.T) {
-	roles := Defaults(looks)
-	roles[1].Runtime = Codex
-	Normalize(roles, looks)
-	got := Validate(roles, Context{Nodes: nodes(), Looks: looks})
-	if problemPaths(got) != "roles[1].runtime" || got[0].Message != "组长只能用 Claude Code" {
-		t.Fatalf("problems %v", got)
+// TestTierRuntimes: a lead may run on Claude or Antigravity (read-only, best effort), the
+// coordinator only on Claude; a client that only sends runtime is checked the same way.
+func TestTierRuntimes(t *testing.T) {
+	cases := []struct {
+		name, tier, runtime, want string
+	}{
+		{"lead codex", Lead, Codex, "roles[1].agents[0].runtime 组长只能用 Claude Code、Antigravity"},
+		{"lead antigravity", Lead, runtimes.Antigravity, ""},
+		{"coordinator antigravity", Coordinator, runtimes.Antigravity, "roles[0].agents[0].runtime 统筹只能用 Claude Code"},
+	}
+	for _, c := range cases {
+		roles := Defaults(looks)
+		i := slices.IndexFunc(roles, func(r store.Role) bool { return r.Tier == c.tier })
+		roles[i].Runtime, roles[i].Agents, roles[i].NodeIDs = c.runtime, nil, []string{"n2"}
+		Normalize(roles, looks)
+		got := ""
+		for _, p := range Validate(roles, Context{Nodes: nodes(), Looks: looks}) {
+			got = strings.TrimSpace(got + " " + p.Path + " " + p.Message)
+		}
+		if got != c.want {
+			t.Errorf("%s: problems %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 
@@ -250,6 +267,7 @@ func TestModelValidation(t *testing.T) {
 	}
 	for _, c := range cases {
 		roles := Defaults(looks)
+		roles[0].Agents, roles[1].Agents = nil, nil // set through the legacy model field
 		var at int
 		switch c.role.Tier {
 		case Coordinator:
@@ -285,16 +303,17 @@ func TestSeveralRuntimes(t *testing.T) {
 	roles[2].Models = map[string]string{Claude: "ignored", Codex: " gpt-x ", "gemini": "nope"}
 	roles[2].NodeIDs = []string{"n1"}
 	roles[1].Runtimes = []string{Claude, Codex}
+	roles[1].Agents, roles[2].Agents = nil, nil // set through the legacy fields
 	Normalize(roles, looks)
 	dev := roles[2]
 	if strings.Join(dev.Runtimes, ",") != "claude,codex" || dev.Runtime != Claude || len(dev.Models) != 1 || dev.Models[Codex] != "gpt-x" {
 		t.Fatalf("normalized %v %s %v", dev.Runtimes, dev.Runtime, dev.Models)
 	}
-	if dev.ModelFor(Codex) != "gpt-x" || dev.ModelFor(Claude) != dev.Model {
-		t.Fatalf("ModelFor %q %q", dev.ModelFor(Codex), dev.ModelFor(Claude))
+	if dev.ModelFor("", Codex) != "gpt-x" || dev.ModelFor("", Claude) != dev.Model {
+		t.Fatalf("ModelFor %q %q", dev.ModelFor("", Codex), dev.ModelFor("", Claude))
 	}
 	got := Validate(roles, Context{Nodes: nodes(), Looks: looks})
-	if problemPaths(got) != "roles[1].runtime" {
+	if problemPaths(got) != "roles[1].agents[1].runtime" {
 		t.Fatalf("problems %v", got)
 	}
 	if w := Warnings([]store.Role{dev}, nodes()); len(w) != 1 || !strings.Contains(w[0].Message, "只会用其他 agent") {
