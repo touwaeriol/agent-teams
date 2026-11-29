@@ -24,6 +24,9 @@ func TestStaticWebApp(t *testing.T) {
 	if r.Status != 200 || !strings.Contains(r.Header.Get("Cache-Control"), "immutable") {
 		t.Fatalf("asset = %d %v", r.Status, r.Header)
 	}
+	if r := c.do("GET", "/assets/gone-old.js", nil); r.Status != 404 || r.Header.Get("Content-Type") != "application/json" {
+		t.Fatalf("missing asset = %d %s", r.Status, r.Header.Get("Content-Type"))
+	}
 	if r := c.do("GET", "/api/nope", nil); r.Status != 404 || r.Header.Get("Content-Type") != "application/json" {
 		t.Fatalf("api 404 = %d %s", r.Status, r.Header.Get("Content-Type"))
 	}
