@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 600 {
+	if migrations.Latest() != 630 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2496,5 +2496,39 @@ func TestServerGitTokensMigration(t *testing.T) {
 	}
 	if _, err := db.Exec(`SELECT 1 FROM at_server_git_tokens`); err == nil {
 		t.Fatal("at_server_git_tokens survived down")
+	}
+}
+
+// TestPerfIndexesMigration: 00630 adds the per-thread lookup indexes of the thread view; Down drops
+// them and Up adds them again.
+func TestPerfIndexesMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"at_usage_thread", "at_deliverables_thread", "at_questions_thread_open", "at_agent_sessions_thread"}
+	count := func() int {
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM pg_indexes WHERE indexname = ANY($1)`, names).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, step := range []struct {
+		run  func() error
+		want int
+	}{
+		{func() error { _, err := p.UpTo(ctx, 630); return err }, len(names)},
+		{func() error { _, err := p.DownTo(ctx, 600); return err }, 0},
+		{func() error { _, err := p.UpTo(ctx, 630); return err }, len(names)},
+	} {
+		if err := step.run(); err != nil {
+			t.Fatal(err)
+		}
+		if got := count(); got != step.want {
+			t.Fatalf("indexes %d, want %d", got, step.want)
+		}
 	}
 }
