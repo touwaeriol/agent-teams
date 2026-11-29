@@ -357,9 +357,8 @@ func antigravityOptions(in sessionInput) protocol.AntigravitySessionOptions {
 		Approval: protocol.AntigravitySessionOptionsApprovalAsk}
 	switch {
 	case readOnly(e):
-		t := true
-		a.ReadOnly = true
-		a.BashPolicy = &protocol.BashPolicy{Mode: "argv", Allow: readOnlyBashAllow, DenyFlags: readOnlyDenyFlags, DenyMetachar: &t}
+		// Only agy's own deny rules (read_only: no file writes, no web); no command filter, no cards.
+		a.ReadOnly, a.Approval = true, protocol.AntigravitySessionOptionsApprovalAuto
 	case Bypass(e):
 		a.Approval = protocol.AntigravitySessionOptionsApprovalAuto
 	}

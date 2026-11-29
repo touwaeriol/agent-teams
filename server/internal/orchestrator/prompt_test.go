@@ -85,15 +85,15 @@ func TestReplyLanguagePrompt(t *testing.T) {
 	}
 }
 
-// TestAntigravityLeadPrompt: an Antigravity lead is told agy's tool names, not to write cd && but
-// git -C, and to change the memory only with the memory_* tools; a Claude lead keeps Read/Glob/Bash.
+// TestAntigravityLeadPrompt: an Antigravity lead is told agy's tool names, to write
+// git -C and to change the memory only with the memory_* tools; a Claude lead keeps Read/Glob/Bash.
 // An Antigravity member writes the memory files with its own file tools; a read-only one (no
 // memory_write) leaves them to the lead.
 func TestAntigravityLeadPrompt(t *testing.T) {
 	th := core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"}
 	agy := core.Employee{Tier: "lead", Runtime: runtimes.Antigravity}
 	g := guide(agy, &th)
-	for _, want := range []string{"view_file", "grep_search", "run_command", "never write cd X && …", "git -C", "memory_write", "gh with -R owner/repo", "no TodoWrite"} {
+	for _, want := range []string{"view_file", "grep_search", "run_command", "git -C", "memory_write", "gh with -R owner/repo", "no TodoWrite"} {
 		if !strings.Contains(g, want) {
 			t.Fatalf("antigravity lead guide lacks %q", want)
 		}

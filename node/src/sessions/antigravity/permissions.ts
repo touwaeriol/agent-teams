@@ -21,9 +21,8 @@ export interface PermissionContext {
 }
 
 /**
- * The local decision for one tool call. Read-only sessions refuse every kind but reads, inert tools
- * and platform tools, and run a command only when bash_policy allows it; nothing of a read-only
- * session ever reaches the user as a card.
+ * The local decision for one tool call. A read-only session is held only by agy's own deny rules
+ * (READ_ONLY_DENY in --settings), not here.
  */
 export function decidePermission(c: PermissionContext, call: AgyToolCall): PermissionAction {
   if (platformToolOf(call, c.platformTools)) return { action: "approve" };
@@ -31,12 +30,9 @@ export function decidePermission(c: PermissionContext, call: AgyToolCall): Permi
   const path = pathOf(call);
   if (kind === "read" && path && inAgyDirs(c.agyDirs, path)) return { action: "allow" };
   const input = kind === "execute" ? { command: commandOf(call) ?? "" } : path ? { file_path: path, path } : {};
-  if (kind === "execute" && commandOf(call) === null && c.policy.readOnly) return { action: "deny", reason: "read-only session: command not recognised" };
-  if (c.policy.readOnly && !["read", "inert", "execute"].includes(kind)) return { action: "deny", reason: `read-only session: ${call.name} is not allowed` };
   const d = decideTool(c.policy, policyTool(call), input, c.cwd);
   if (d) return { action: "deny", reason: d.deny };
   if (kind === "read" || kind === "inert") return { action: "allow" };
-  if (c.policy.readOnly) return { action: "approve" };
   // Tools of no known kind (browser, subagents…) follow agy's own rules: what it would have asked for is refused and reported (denied_actions).
   if (kind === "other") return c.approval === "auto" ? { action: "approve" } : { action: "allow" };
   return c.approval === "auto" ? { action: "approve" } : { action: "ask" };

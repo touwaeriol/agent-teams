@@ -221,7 +221,7 @@ func TestDesignerPreset(t *testing.T) {
 	}
 }
 
-// TestTierRuntimes: a lead may run on Claude or Antigravity (read-only, best effort), the
+// TestTierRuntimes: a lead may run on Claude or Antigravity (only agy's own deny rules), the
 // coordinator only on Claude; a client that only sends runtime is checked the same way.
 func TestTierRuntimes(t *testing.T) {
 	cases := []struct {

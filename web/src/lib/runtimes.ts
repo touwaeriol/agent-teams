@@ -34,7 +34,7 @@ export const RUNTIME_SPECS: RuntimeSpec[] = [
   { id: "antigravity", label: "Antigravity", slashCommands: false, builtinModel: "", subscriptionAuth: "subscription", installHint: $t("安装 agy 后运行 agy acp --login 登录"),
     // The daemon re-checks agy's login when its token files change (a session that finds it logged out says so
     // at once; node.runtimes); 重新检测 checks at once. No restart needed.
-    canCoordinate: false, canLead: true, needsIsolation: true, loginHint: $t("未登录 · 用节点的 agy HOME 运行 agy acp --login，登录后点重新检测"), readOnlyCaveat: $t("Antigravity 的只读靠规则拦截，不是沙箱级保证：允许执行的只读命令本身仍可能写文件") },
+    canCoordinate: false, canLead: true, needsIsolation: true, loginHint: $t("未登录 · 用节点的 agy HOME 运行 agy acp --login，登录后点重新检测"), readOnlyCaveat: $t("Antigravity 用在只读岗位时只靠 agy 原生规则禁掉写文件工具和网页访问；命令不受限制，可以通过命令写文件") },
 ];
 
 /** The spec of a runtime id; "" or an unknown id is the default runtime (the first). */

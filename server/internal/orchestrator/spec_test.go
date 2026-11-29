@@ -411,8 +411,15 @@ func TestAntigravityOptions(t *testing.T) {
 	ro := true
 	e.Spec.ReadOnly = &ro
 	o, _ = buildOpen(open(t, e, store.Node{Isolation: "agent_user"}))
-	if a := o.Antigravity; !a.ReadOnly || a.Approval != "ask" || a.BashPolicy == nil || !contains(a.BashPolicy.Allow, "git diff") {
+	// Read-only (and the lead) is only agy's own deny rules: read_only, no command filter, no cards.
+	if a := o.Antigravity; !a.ReadOnly || a.Approval != "auto" || a.BashPolicy != nil {
 		t.Fatalf("read-only antigravity %+v", a)
+	}
+	lead := emp("lead", "lead", store.Role{})
+	lead.Runtime = "antigravity"
+	o, _ = buildOpen(open(t, lead, store.Node{Isolation: "agent_user"}))
+	if a := o.Antigravity; !a.ReadOnly || a.Approval != "auto" || a.BashPolicy != nil {
+		t.Fatalf("antigravity lead %+v", a)
 	}
 	e.Spec.Model = "gemini-4-neon-high"
 	if got := core.Model(e, store.Project{ThreadModel: "claude-x", ThreadCodexModel: "gpt-x"}); got != "gemini-4-neon-high" {

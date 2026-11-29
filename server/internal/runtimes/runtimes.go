@@ -47,8 +47,8 @@ type Runtime struct {
 	NeedsIsolation bool
 	// CanCoordinate: may be the coordinator (only platform tools, no files or commands).
 	CanCoordinate bool
-	// CanLead: may be a thread lead (read-only: the daemon refuses writes as far as the runtime
-	// lets it, best effort for runtimes without a sandbox).
+	// CanLead: may be a thread lead (read-only by the runtime's own means: Claude's tool rules and
+	// sandbox; Antigravity only agy's deny rules, its commands are not restricted).
 	CanLead bool
 	// NeedsHelloReady: may only run on nodes whose hello reports the runtime installed and logged
 	// in (it has no node.usage report to tell whether it is logged in).

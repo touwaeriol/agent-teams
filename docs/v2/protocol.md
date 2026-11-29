@@ -179,7 +179,7 @@
                                                    // 每个会话一个 `agy --input-format stream-json --output-format stream-json`，平台工具以 http MCP 写进旁路目录的 .agents/mcp_config.json；init 的 conversation_id 作 sdk_session_id 上报（session.opened）
                                                    // model 可为 ""（交给 agy 自己选）；approval：ask = agy 的 PreToolUse hook 转成 approval.request，auto = 守护进程就地放行（bypass 岗位）；
                                                    // read_only = true（只读岗位，如审查员）：守护进程禁用写类工具（`--settings` 的 deny 规则）、hook 拒绝一切写类调用，命令只放行 bash_policy 允许的；
-                                                   // system_append 写进旁路目录的 AGENTS.md（agy 的规则文件），技能内联在里面。Antigravity 不能当统筹，可以当组长（只读靠 `read_only` + `bash_policy` 的规则拦截，尽力而为，不是沙箱）。
+                                                   // system_append 写进旁路目录的 AGENTS.md（agy 的规则文件），技能内联在里面。Antigravity 不能当统筹，可以当组长（组长和只读岗位下发 `read_only: true` 和 `approval: "auto"`，只靠 agy 原生 deny 规则禁掉写文件工具和联网，不带 `bash_policy`，命令不受限制，可以通过命令写文件）。
   "platform_tools": [ {"name": "complete_task", "description": "…", "input_schema": {…}, "blocking": false}, … ],
   "env": {"LANG": "C.UTF-8"},                      // 额外的非秘密环境；守护进程自己加 PATH/HOME/MCP_TOOL_TIMEOUT/git 凭证变量
   "git_credentials": true,                         // 是否装 credential helper 与 gh 包装
@@ -364,7 +364,7 @@
 | allow_always | 上式 + `updatedPermissions: suggestions`（守护进程把每条 `destination` 改写为 `session`） | `acceptForSession` | 同 allow（只放行这一次）：节点上所有 agy 会话共用一个 HOME，不写 agy 自己的“始终允许”；卡片的 `available` 也只给 `allow`/`deny` |
 | deny | `{behavior:'deny', message}` | `decline`（elicitation：`{action:'decline'}`） | `{"decision":"deny","reason":…}` |
 
-Antigravity（`source: "antigravity_permission"`）：`tool_name` 是按 agy 工具名换成的名字（`write_file` 等写类→`Edit`、`run_command`→`Bash`、`read_url_content`/`search_web`→`WebFetch`，见 node/src/sessions/antigravity/mapper.ts），`input` 是 hook 收到的工具参数（命令放 `command`，路径放 `file_path`）。只读会话（`antigravity.read_only`）的写类调用（写/编辑、联网、子代理等未知工具、非平台 MCP、bash_policy 不允许的命令）守护进程直接拒绝，不发卡片；读类调用交给 agy 自己的工作区限制，只读会话读工作区外的路径拒绝；`approval: "auto"` 的会话就地放行；平台 MCP 工具（`call_mcp_tool` 且 ServerName 为 `platform`、ToolName 是本会话的平台工具）总是放行。秘密路径和危险命令不论模式都拒绝。
+Antigravity（`source: "antigravity_permission"`）：`tool_name` 是按 agy 工具名换成的名字（`write_file` 等写类→`Edit`、`run_command`→`Bash`、`read_url_content`/`search_web`→`WebFetch`，见 node/src/sessions/antigravity/mapper.ts），`input` 是 hook 收到的工具参数（命令放 `command`，路径放 `file_path`）。只读会话（`antigravity.read_only`）只靠 agy 原生的 `--settings` deny 规则（`write_file(*)`、`read_url(*)`、`execute_url(*)`），hook 不做只读拦截，命令不受限制；读类调用交给 agy 自己的工作区限制；`approval: "auto"` 的会话就地放行；平台 MCP 工具（`call_mcp_tool` 且 ServerName 为 `platform`、ToolName 是本会话的平台工具）总是放行。秘密路径和危险命令不论模式都拒绝。
 
 守护进程处理后回 `approval.ack {approval_id}`（可靠）。若对应的 Promise / JSON-RPC 请求已不存在（已取消），回 `approval.ack {approval_id, stale: true}`。
 
