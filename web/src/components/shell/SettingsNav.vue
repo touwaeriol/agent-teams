@@ -80,7 +80,7 @@ const ADMIN = [
   { to: "/admin/audit", label: $t("审计日志"), hint: $t("管理操作记录") },
 ];
 const groups = computed(() => [
-  { title: $t("设置"), items: SETTINGS },
+  { title: $t("用户设置"), items: SETTINGS },
   ...(props.me.role === "admin" ? [{ title: $t("管理"), items: ADMIN }] : []),
 ]);
 // The list is taller than most screens: bring the current page (often under 管理) into view.

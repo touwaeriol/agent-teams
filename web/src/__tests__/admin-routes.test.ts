@@ -79,6 +79,6 @@ describe("settings sidebar", { timeout: 30_000 }, () => {
   it("adds 管理 with the admin pages for admins", async () => {
     const w = await mountNav("admin");
     expect(w.findAll("a").map((a) => a.attributes("href"))).toEqual([...SETTINGS, ...ADMIN_PAGES]);
-    expect(w.findAll("span.text-xs").map((s) => s.text())).toEqual(["设置", "管理"]);
+    expect(w.findAll("span.text-xs").map((s) => s.text())).toEqual(["用户设置", "管理"]);
   });
 });

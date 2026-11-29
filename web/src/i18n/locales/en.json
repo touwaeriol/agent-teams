@@ -1782,6 +1782,7 @@
   "用户名不合法": "Invalid username",
   "用户定时任务对账": "User schedule reconciliation",
   "用户提交的反馈": "Feedback submitted by users",
+  "用户设置": "User settings",
   "用流程图写下一件事怎么做：每一步交给哪个岗位、先后顺序、哪些步骤并行、审查不通过退回到哪里。讨论串的组长拆任务时会参考项目的流程；项目默认带上全部流程，可以在 项目设置 → 高级 里去掉不要的。": "Write down how a piece of work gets done as a flow chart: which role takes each step, the order, which steps run in parallel, and where a failed review goes back to. Thread leads follow the project's workflows when splitting tasks; projects bring all workflows by default, and you can drop some in Project settings → Advanced.",
   "用默认": "Use default",
   "界面语言": "Interface language",
