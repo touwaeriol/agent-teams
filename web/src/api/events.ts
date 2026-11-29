@@ -273,14 +273,29 @@ function listTakes(key: QueryKey, d: DeliverableView): boolean | "refetch" {
   return (!kind || kind === d.kind) && !(noImages && loneImage(d));
 }
 
-/** A deliverable was published or changed: written into every cached list it belongs in (the frame carries it). */
-function onDeliverable(qc: QueryClient, pid: string, d: { deliverable?: DeliverableView }) {
+/** The library's 已使用 (storage_bytes) comes with the unfiltered lists: refetched at most this often. */
+export const STORAGE_REFRESH_MS = 2000;
+
+const isMainList = (key: QueryKey) => !key[3] && !key[4];
+
+/** What a deliverable frame does to one cached list: drop the id, take the item, or refetch (a search). */
+function changeList(qc: QueryClient, key: QueryKey, item: DeliverableView, deleted: boolean) {
+  if (deleted) return liveWrite<DeliverableList>(qc, key, (page) => page && { ...page, items: (page.items ?? []).filter((x) => x.id !== item.id) });
+  const takes = listTakes(key, item);
+  if (takes === "refetch") return qc.invalidateQueries({ queryKey: key, exact: true });
+  if (takes) liveWrite<DeliverableList>(qc, key, (page) => upsertNewest(page, item));
+}
+
+/**
+ * A deliverable was published, changed or deleted ({deliverable: {id}, op: "delete"}): written into
+ * (or dropped from) every cached list it belongs in; the unfiltered lists also refetch their 已使用.
+ */
+function onDeliverable(qc: QueryClient, pid: string, d: { deliverable?: DeliverableView; op?: "delete" }) {
   const item = d?.deliverable;
-  if (!item) return qc.invalidateQueries({ queryKey: keys.allDeliverables(pid) });
+  if (!item?.id) return qc.invalidateQueries({ queryKey: keys.allDeliverables(pid) });
   for (const [key] of qc.getQueriesData({ queryKey: keys.allDeliverables(pid) })) {
-    const takes = listTakes(key, item);
-    if (takes === "refetch") qc.invalidateQueries({ queryKey: key, exact: true });
-    else if (takes) liveWrite<DeliverableList>(qc, key, (page) => upsertNewest(page, item));
+    changeList(qc, key, item, d.op === "delete");
+    if (isMainList(key)) invalidateSoon(qc, key, STORAGE_REFRESH_MS);
   }
   invalidateSoon(qc, keys.overview(pid), WAITING_REFRESH_MS);
 }

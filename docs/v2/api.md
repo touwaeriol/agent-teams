@@ -31,7 +31,7 @@
 | `mail` | `{thread_no, mail: MailView}` | 员工间留言 |
 | `activity` | `{thread_no?, employee, text, at}` | 员工活动摘要（工具开始/结束、进度；**落库**，可回看） |
 | `status` | `{employee: EmployeeRef, status: EmployeeStatusView}` | 员工状态变化（办公室、讨论串“进度”页；来自 `at_status_events`，**不在 `at_events` 里**，与其他事件同一序号） |
-| `deliverable` | `{deliverable: DeliverableView}` | 交付物登记 / 更新 |
+| `deliverable` | `{deliverable: DeliverableView}`；删除时是 `{deliverable: {id}, op: "delete"}` | 交付物登记 / 更新 / 删除（网页据此直接改缓存里的交付物列表，删除时把这个 id 移出各列表） |
 | `merge` | `{thread_no, entry: MergeEntryView}` | 合并队列变化 |
 | `ci` | `{thread_no, sha, checks: CheckView[]}` | CI 结果变化 |
 | `memory` | `{op: "write"|"delete", name}` | 记忆文件变了（网页重新拉列表和打开的文件） |
