@@ -33,6 +33,7 @@ function stubApi(onSend: () => Promise<Response> | Response = () => json({ id: "
       return onSend();
     }
     if (path.endsWith("/messages")) return json({ items: [], next_cursor: null });
+    if (path.endsWith("/questions")) return json([]);
     return json({});
   });
   return sends;

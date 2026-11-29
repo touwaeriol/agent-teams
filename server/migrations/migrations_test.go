@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 590 {
+	if migrations.Latest() != 600 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2469,5 +2469,32 @@ INSERT INTO at_project_server_grants (project_id, server_id, role) VALUES
 	}
 	if _, err := db.Exec(`SELECT servers FROM at_roles`); err == nil {
 		t.Fatal("at_roles.servers survived down")
+	}
+}
+
+// TestServerGitTokensMigration: 00600 adds at_server_git_tokens with its open-token index; Down drops it.
+func TestServerGitTokensMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_server_git_tokens (id, user_id, project_id, session_id, server_id, server_name, repo, expires_at)
+		VALUES ('g1', 'u1', 'p1', 's1', 'srv1', 'web', 'o/r', now())`); err != nil {
+		t.Fatal(err)
+	}
+	var write bool
+	if err := db.QueryRow(`SELECT write FROM at_server_git_tokens WHERE id = 'g1' AND cleaned_at IS NULL`).Scan(&write); err != nil || write {
+		t.Fatalf("row write=%v %v", write, err)
+	}
+	if _, err := p.DownTo(ctx, 590); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT 1 FROM at_server_git_tokens`); err == nil {
+		t.Fatal("at_server_git_tokens survived down")
 	}
 }

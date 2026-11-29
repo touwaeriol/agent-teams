@@ -26,6 +26,7 @@ function stubApi(user = "u1", send: () => Response = () => json({ id: "m1" })) {
     if (path === "/api/me") return json({ id: user, email: `${user}@x`, name: user });
     if (req.method === "POST" && path.endsWith("/messages")) return send();
     if (path.endsWith("/messages")) return json({ items: [], next_cursor: null });
+    if (path.endsWith("/questions")) return json([]);
     return json({});
   });
 }

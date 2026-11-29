@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -301,5 +302,58 @@ func TestRefreshInstallationToken(t *testing.T) {
 	now = now.Add(ForceRefreshEvery)
 	if e, _ := tokens.RefreshInstallationToken(ctx, 9, req); e.Value == b.Value || mints != 4 {
 		t.Fatalf("forced refresh after the interval: mints=%d", mints)
+	}
+}
+
+// TestFreshTokenAndRevoke: Fresh mints every time (never from the cache, so revoking it leaves the
+// cached token alone); revoking sends DELETE /installation/token with the token, and a token GitHub
+// already dropped (401) counts as revoked.
+func TestFreshTokenAndRevoke(t *testing.T) {
+	var minted int
+	var revoked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/access_tokens"):
+			minted++
+			_ = json.NewEncoder(w).Encode(map[string]any{"token": fmt.Sprintf("ghs_%d", minted), "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
+		case r.Method == "DELETE" && r.URL.Path == "/installation/token":
+			tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			tok = strings.TrimPrefix(tok, "token ")
+			revoked = append(revoked, tok)
+			if tok == "ghs_gone" {
+				w.WriteHeader(401)
+				_, _ = w.Write([]byte(`{"message":"Bad credentials"}`))
+				return
+			}
+			w.WriteHeader(204)
+		default:
+			w.WriteHeader(500)
+		}
+	}))
+	defer srv.Close()
+	_, pemText := testKey(t)
+	box := auth.NewSecretBox("k")
+	apps := NewApps(memSettings{}, box)
+	if _, err := apps.Save(context.Background(), map[string]any{
+		"id": float64(7), "slug": "at", "client_id": "cid", "client_secret": "cs", "pem": pemText,
+		"owner": map[string]any{"login": "me"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	client := &Client{BaseURL: srv.URL, WebURL: srv.URL, HTTP: srv.Client()}
+	tokens := NewTokens(client, apps, kv.NewMemory(), box)
+	req := TokenRequest{Repositories: []string{"r"}, Permissions: map[string]string{"contents": "read"}}
+	a, err1 := tokens.Fresh(context.Background(), 9, req)
+	b, err2 := tokens.Fresh(context.Background(), 9, req)
+	if err1 != nil || err2 != nil || a.Value == b.Value || minted != 2 {
+		t.Fatalf("fresh %q %q %v %v minted %d", a.Value, b.Value, err1, err2, minted)
+	}
+	if err := client.RevokeInstallationToken(context.Background(), a.Value); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.RevokeInstallationToken(context.Background(), "ghs_gone"); err != nil {
+		t.Fatalf("401: %v", err)
+	}
+	if len(revoked) != 2 || revoked[0] != a.Value {
+		t.Fatalf("revoked %v", revoked)
 	}
 }

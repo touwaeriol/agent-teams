@@ -258,6 +258,8 @@ export interface QuestionDetail {
   via?: string;
   /** The user answered in the chat instead of on the card, and the asker closed the card (close_question). */
   answered_in_chat?: boolean;
+  /** server_git_access on a standalone repo: the user allows or refuses sending its credential to the server. */
+  server_git?: { server: string; repo: string; write: boolean; minutes: number };
 }
 
 export interface AskOption {

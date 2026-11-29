@@ -6586,6 +6586,67 @@
         }
       }
     },
+    "ServerGitAccessResult": {
+      "title": "ServerGitAccessResult",
+      "type": "object",
+      "required": [
+        "server",
+        "repo",
+        "write",
+        "expires_at",
+        "clone_url"
+      ],
+      "properties": {
+        "server": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "write": {
+          "type": "boolean"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "clone_url": {
+          "type": "string"
+        }
+      }
+    },
+    "ServerGitAccessInput": {
+      "title": "ServerGitAccessInput",
+      "description": "Give git on one of your remote servers (a Host in your ssh config) access to a repository of this project for a while, so `git clone/fetch/pull <clone_url>` (and, for GitHub with write, `git push`) works there without any credential. The platform writes the credential to the server through its own login and configures git for that repository only; you never see it. A GitHub App repository gets a fresh short-lived token (read-only unless write). A standalone (non-GitHub) private repository gets its own long-lived credential (token/password, or SSH key), so the user is asked first and the call waits for their answer; if they refuse, nothing is installed. Access ends after `minutes` (at most 60) or when your session ends, whichever comes first: the file is deleted and a GitHub token revoked. Use the returned clone_url on the server. For jobs that must outlive your session, the server needs its own deploy key. Call it again to extend access.",
+      "type": "object",
+      "required": [
+        "server"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "server": {
+          "description": "The server's name, as in `ssh <name>`.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        },
+        "repo": {
+          "description": "owner/name of a GitHub repository, or host/path of a standalone repository of this project; may be left out when the project has only one.",
+          "type": "string",
+          "maxLength": 200
+        },
+        "write": {
+          "description": "GitHub only: true also allows pushing (contents write); default read-only. A standalone repository's credential has whatever rights the user gave it. Push only to branches you are meant to push to.",
+          "type": "boolean"
+        },
+        "minutes": {
+          "description": "How long access lasts, 5 to 60 minutes (default 60).",
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 60
+        }
+      }
+    },
     "SetStatusInput": {
       "title": "SetStatusInput",
       "description": "Set your speech-bubble text in the office (one short sentence on what you are doing). Call it when you switch work; it does not change your state or position and expires after 10 minutes.",

@@ -8407,6 +8407,116 @@ func (j *SendMessageInput) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Give git on one of your remote servers (a Host in your ssh config) access to a
+// repository of this project for a while, so `git clone/fetch/pull <clone_url>`
+// (and, for GitHub with write, `git push`) works there without any credential. The
+// platform writes the credential to the server through its own login and
+// configures git for that repository only; you never see it. A GitHub App
+// repository gets a fresh short-lived token (read-only unless write). A standalone
+// (non-GitHub) private repository gets its own long-lived credential
+// (token/password, or SSH key), so the user is asked first and the call waits for
+// their answer; if they refuse, nothing is installed. Access ends after `minutes`
+// (at most 60) or when your session ends, whichever comes first: the file is
+// deleted and a GitHub token revoked. Use the returned clone_url on the server.
+// For jobs that must outlive your session, the server needs its own deploy key.
+// Call it again to extend access.
+type ServerGitAccessInput struct {
+	// How long access lasts, 5 to 60 minutes (default 60).
+	Minutes *int `json:"minutes,omitempty,omitzero"`
+
+	// owner/name of a GitHub repository, or host/path of a standalone repository of
+	// this project; may be left out when the project has only one.
+	Repo *string `json:"repo,omitempty,omitzero"`
+
+	// The server's name, as in `ssh <name>`.
+	Server string `json:"server"`
+
+	// GitHub only: true also allows pushing (contents write); default read-only. A
+	// standalone repository's credential has whatever rights the user gave it. Push
+	// only to branches you are meant to push to.
+	Write *bool `json:"write,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ServerGitAccessInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["server"]; raw != nil && !ok {
+		return fmt.Errorf("field server in ServerGitAccessInput: required")
+	}
+	type Plain ServerGitAccessInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Minutes != nil && 60 < *plain.Minutes {
+		return fmt.Errorf("field %s: must be <= %v", "minutes", 60)
+	}
+	if plain.Minutes != nil && 5 > *plain.Minutes {
+		return fmt.Errorf("field %s: must be >= %v", "minutes", 5)
+	}
+	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) > 200 {
+		return fmt.Errorf("field %s length: must be <= %d", "repo", 200)
+	}
+	if utf8.RuneCountInString(string(plain.Server)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "server", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Server)) > 63 {
+		return fmt.Errorf("field %s length: must be <= %d", "server", 63)
+	}
+	*j = ServerGitAccessInput(plain)
+	return nil
+}
+
+type ServerGitAccessResult struct {
+	// CloneURL corresponds to the JSON schema field "clone_url".
+	CloneURL string `json:"clone_url"`
+
+	// ExpiresAt corresponds to the JSON schema field "expires_at".
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// Repo corresponds to the JSON schema field "repo".
+	Repo string `json:"repo"`
+
+	// Server corresponds to the JSON schema field "server".
+	Server string `json:"server"`
+
+	// Write corresponds to the JSON schema field "write".
+	Write bool `json:"write"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ServerGitAccessResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["clone_url"]; raw != nil && !ok {
+		return fmt.Errorf("field clone_url in ServerGitAccessResult: required")
+	}
+	if _, ok := raw["expires_at"]; raw != nil && !ok {
+		return fmt.Errorf("field expires_at in ServerGitAccessResult: required")
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in ServerGitAccessResult: required")
+	}
+	if _, ok := raw["server"]; raw != nil && !ok {
+		return fmt.Errorf("field server in ServerGitAccessResult: required")
+	}
+	if _, ok := raw["write"]; raw != nil && !ok {
+		return fmt.Errorf("field write in ServerGitAccessResult: required")
+	}
+	type Plain ServerGitAccessResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ServerGitAccessResult(plain)
+	return nil
+}
+
 // Close a session.
 type SessionClose struct {
 	// Also delete the local session record (SDK transcript is kept 7 days).

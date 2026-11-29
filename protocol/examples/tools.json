@@ -47,7 +47,8 @@
 "open_subthread":[{"title":"Research caching","brief":"Compare Valkey and in-process caching; report a recommendation."},{"title":"API client","brief":"Build the client on my branch.","repos":[{"repo":"acme/app","base":"thread/12-login"}],"roles":["dev"]},{"title":"Research caching","brief":"Compare Valkey and in-process caching; report a recommendation.","attachments":["img_01jd3v0000000000000000att1"]}],
 "close_subthread":[{"no":13},{"no":13,"reason":"Result received."}],
 "message_coordinator":[{"text":"Thread #14 changes the same API; please tell its lead to wait for my PR."},{"text":"Thread #14 changes the same API; please tell its lead to wait for my PR.","attachments":["img_01jd3v0000000000000000att1"]}],
-"read_attachment":[{"id":"img_01jd3v0000000000000000att1"}]
+"read_attachment":[{"id":"img_01jd3v0000000000000000att1"}],
+"server_git_access":[{"server":"web"},{"server":"web","repo":"acme/app","write":true,"minutes":30}]
 },
 "invalid": {
 "open_thread":[{"title":"x"}],
@@ -67,6 +68,7 @@
 "close_subthread":[{}],
 "message_coordinator":[{"text":""}],
 "send_message":[{"to":"dev-2","text":"x","attachments":["sf_1"]},{"to":"dev-2","text":"x","attachments":["img_0","img_1","img_2","img_3","img_4","img_5","img_6","img_7","img_8","img_9","img_10","img_11","img_12","img_13","img_14","img_15","img_16","img_17","img_18","img_19","img_20"]},{"to":"dev-2","text":"x","attachments":"img_1"}],
-"read_attachment":[{},{"id":"x_1"},{"id":"img_01jd3v0000000000000000att1","extra":1}]
+"read_attachment":[{},{"id":"x_1"},{"id":"img_01jd3v0000000000000000att1","extra":1}],
+"server_git_access":[{},{"server":"web","minutes":120},{"server":"web","token":"x"}]
 }
 }

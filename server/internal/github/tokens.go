@@ -232,3 +232,9 @@ func scopeHash(req TokenRequest) string {
 	sum := sha256.Sum256([]byte(strings.Join(repos, ",") + "|" + strings.Join(perms, ",")))
 	return hex.EncodeToString(sum[:8])
 }
+
+// Fresh mints a token outside the cache: one that leaves the platform (server_git_access) and is
+// revoked on its own schedule, so revoking it never breaks a cached token the nodes still use.
+func (t *Tokens) Fresh(ctx context.Context, installationID int64, req TokenRequest) (Token, error) {
+	return t.mint(ctx, installationID, req)
+}
