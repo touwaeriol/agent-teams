@@ -1,14 +1,15 @@
-// Subscription quota of the node's Claude Code / Codex logins (protocol.md §9.1, docs/v2/usage-probe.md).
+// Subscription quota of the node's Claude Code / Codex / Antigravity logins (protocol.md §9.1, docs/v2/usage-probe.md).
 // Credentials never leave the runtimes: Claude's numbers come from the CLI's own get_usage control
-// request, Codex's from its app-server; the token is never reported. The only identity reported is the
+// request, Codex's from its app-server, Antigravity's from `agy -p /usage`; the token is never reported. The only identity reported is the
 // subscription account's email (and plan tier), which the console shows to the node's owner only.
 import { query, type SDKControlGetUsageResponse, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { AgyQuota } from "./agy-sdk/index.js";
 import type { ClaudeAccount } from "./claude-account.js";
 import type { GetAccountRateLimitsResponse } from "./codex-protocol/v2/GetAccountRateLimitsResponse.js";
 import type { GetAccountResponse } from "./codex-protocol/v2/GetAccountResponse.js";
 import type { RateLimitSnapshot } from "./codex-protocol/v2/RateLimitSnapshot.js";
 import type { RateLimitWindow } from "./codex-protocol/v2/RateLimitWindow.js";
-import type { ClaudeRuntime, CodexRuntime, NodeUsage as GenNodeUsage, NodeUsageRefresh, RuntimeUsage as GenRuntimeUsage, UsageWindow } from "./protocol.js";
+import type { AntigravityRuntime, ClaudeRuntime, CodexRuntime, NodeUsage as GenNodeUsage, NodeUsageRefresh, RuntimeUsage as GenRuntimeUsage, UsageWindow } from "./protocol.js";
 import type { QueryFn } from "./sessions/claude/driver.js";
 import { AsyncQueue, withTimeout } from "./util/async.js";
 import type { Logger } from "./util/log.js";
@@ -18,10 +19,10 @@ export const USAGE_INTERVAL_MS = 5 * 60_000;
 export const USAGE_TIMEOUT_MS = 12_000;
 /** node.usage_refresh answers from a successful read younger than this instead of asking again. */
 export const USAGE_CACHE_MS = 60_000;
-export const USAGE_RUNTIMES = ["claude", "codex"] as const;
+export const USAGE_RUNTIMES = ["claude", "codex", "antigravity"] as const;
 export type UsageRuntime = (typeof USAGE_RUNTIMES)[number];
 
-/** The generated types (protocol/gen), narrowed: this node always sends windows and fetched_at, and both runtimes. */
+/** The generated types (protocol/gen), narrowed: this node always sends windows and fetched_at. */
 export type RuntimeUsage = GenRuntimeUsage & { windows: UsageWindow[]; fetched_at: string };
 export type NodeUsage = GenNodeUsage & { runtimes: Partial<Record<UsageRuntime, RuntimeUsage>> };
 const MAX_WINDOWS = 8;
@@ -43,12 +44,17 @@ export interface UsageSources {
   codexRateLimits(): Promise<GetAccountRateLimitsResponse>;
   /** The last account/rateLimits/updated notification, the fallback when the read fails. */
   lastCodexEvent(): CodexRateLimitEvent | null;
+  /** agy's login kind; absent: the node does not report Antigravity. */
+  antigravityAuth?(): AntigravityRuntime["auth"];
+  /** `agy -p /usage --output-format json`, parsed; must stop agy when the signal aborts. */
+  antigravityQuota?(timeoutMs: number, signal: AbortSignal): Promise<AgyQuota>;
 }
 
 /** Reads the runtimes in parallel; each read has its own timeout and failures become status "error". */
 export async function collectUsage(src: UsageSources, timeoutMs = USAGE_TIMEOUT_MS, now: () => Date = () => new Date(), which: readonly UsageRuntime[] = USAGE_RUNTIMES): Promise<NodeUsage> {
-  const read = { claude: () => claudeUsage(src, timeoutMs, now), codex: () => codexUsage(src, Date.now() + timeoutMs, now) };
-  const results = await Promise.all(which.map(async (rt) => [rt, await read[rt]()] as const));
+  const read = { claude: () => claudeUsage(src, timeoutMs, now), codex: () => codexUsage(src, Date.now() + timeoutMs, now), antigravity: () => antigravityUsage(src, timeoutMs, now) };
+  const reported = which.filter((rt) => rt !== "antigravity" || src.antigravityQuota);
+  const results = await Promise.all(reported.map(async (rt) => [rt, await read[rt]()] as const));
   return { runtimes: Object.fromEntries(results) };
 }
 
@@ -128,6 +134,39 @@ async function codexUsage(src: UsageSources, deadline: number, now: () => Date):
     if (ev) return withAccount(codexResult(ev.snapshot, ev.at), email, undefined, plan);
     return withAccount(failed(auth, errorText(err), now), email, undefined, plan);
   }
+}
+
+/** Only a Google account login has a quota (an API key or ADC is billed per use). */
+async function antigravityUsage(src: UsageSources, timeoutMs: number, now: () => Date): Promise<RuntimeUsage> {
+  const login = src.antigravityAuth?.() ?? "none";
+  const auth = login === "oauth" ? "subscription" : login === "none" ? "none" : "api_key";
+  if (auth !== "subscription") return unsupported(auth, now);
+  const abort = new AbortController();
+  try {
+    const q = await withTimeout(src.antigravityQuota!(timeoutMs, abort.signal), timeoutMs, () => (abort.abort(), new Error("timeout")));
+    if (q.status === "ERROR") return failed(auth, errorText(q.error ?? "agy /usage failed"), now);
+    const windows = antigravityWindows(q);
+    if (!windows.length) return failed(auth, q.status === null ? "no_output" : "no_quota_in_output", now);
+    return { auth, status: "ok", windows, fetched_at: now().toISOString() };
+  } catch (err) {
+    return failed(auth, errorText(err), now);
+  }
+}
+
+const AGY_WINDOW: Record<string, { key: string; minutes: number }> = { five_hour: { key: "five_hour_model", minutes: 300 }, weekly: { key: "weekly_model", minutes: 10080 } };
+
+/** Each group's buckets as five_hour_model / weekly_model windows labelled with the group ("Gemini", "Claude/GPT"); unknown lengths are skipped. */
+export function antigravityWindows(q: AgyQuota): UsageWindow[] {
+  return q.groups.flatMap((g) => g.buckets.flatMap((b) => {
+    const w = AGY_WINDOW[b.window];
+    if (!w) return [];
+    return [{ key: w.key, label: clip(groupLabel(g.name), 40), used_percent: Math.round((1 - b.remaining) * 1000) / 10, window_minutes: w.minutes, resets_at: b.resetsAt }];
+  })).slice(0, MAX_WINDOWS);
+}
+
+/** "Gemini Models" → "Gemini", "Claude and GPT models" → "Claude/GPT": the families the group covers. */
+export function groupLabel(name: string): string {
+  return name.replace(/\s+models?$/i, "").split(/\s+and\s+|\s*[,&/]\s*/i).map((s) => s.trim()).filter(Boolean).join("/") || name;
 }
 
 function knownPlan(p: unknown): string | undefined {

@@ -1779,7 +1779,7 @@
       ],
       "properties": {
         "auth": {
-          "description": "How the runtime is logged in: subscription (Claude), chatgpt (Codex), api_key, or none.",
+          "description": "How the runtime is logged in: subscription (Claude; Antigravity's Google account), chatgpt (Codex), api_key, or none.",
           "type": "string",
           "enum": [
             "subscription",
@@ -1835,7 +1835,7 @@
       ],
       "properties": {
         "key": {
-          "description": "five_hour, weekly, weekly_opus, weekly_sonnet, weekly_model (per-model weekly window, see label) (Claude); primary, secondary (Codex).",
+          "description": "five_hour, weekly, weekly_opus, weekly_sonnet, weekly_model (per-model weekly window, see label) (Claude); primary, secondary (Codex); five_hour_model, weekly_model with the model group as label (Antigravity, from agy -p /usage).",
           "type": "string"
         },
         "label": {
@@ -1858,7 +1858,7 @@
     },
     "NodeUsage": {
       "title": "NodeUsage",
-      "description": "Subscription quota of the node's runtimes (Claude Code, Codex), unreliable; sent after hello and then periodically. Never carries credentials; the account email (owner-only on the console) is the only identity it carries. The console keeps only the latest report per node and drops unknown fields.",
+      "description": "Subscription quota of the node's runtimes (Claude Code, Codex, Antigravity), unreliable; sent after hello and then periodically. Never carries credentials; the account email (owner-only on the console) is the only identity it carries. The console keeps only the latest report per node and drops unknown fields.",
       "type": "object",
       "required": [
         "runtimes"
@@ -1871,6 +1871,9 @@
               "$ref": "#/$defs/RuntimeUsage"
             },
             "codex": {
+              "$ref": "#/$defs/RuntimeUsage"
+            },
+            "antigravity": {
               "$ref": "#/$defs/RuntimeUsage"
             }
           }
@@ -1889,7 +1892,8 @@
             "type": "string",
             "enum": [
               "claude",
-              "codex"
+              "codex",
+              "antigravity"
             ]
           }
         }

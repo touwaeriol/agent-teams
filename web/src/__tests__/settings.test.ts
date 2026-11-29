@@ -243,7 +243,8 @@ describe("nodes", () => {
     expect(accountView("claude", sub, u({ auth: "api_key", status: "unsupported", email: "me@example.com" }))).toBeNull();
     expect(accountView("codex", { cli: "0.1", auth: "chatgpt" }, u({ auth: "chatgpt", email: "c@example.com", plan: "prolite" }))).toEqual({ email: "c@example.com", plan: "Pro Lite" });
     expect(accountView("codex", { cli: "0.1", auth: "chatgpt" }, u({ auth: "chatgpt", email: "c@example.com", plan: "unknown" }))).toEqual({ email: "c@example.com", plan: "" });
-    expect(accountView("antigravity", { cli: "1", auth: "subscription" }, u({ email: "g@example.com" }))).toBeNull();
+    // agy reports no account (only its quota): no account line
+    expect(accountView("antigravity", { cli: "1", auth: "subscription" }, u({}))).toBeNull();
     // the plan moves from the updated line to the account line
     const ok = { auth: "subscription", status: "ok", plan: "max", fetched_at: new Date().toISOString(), received_at: "", windows: [{ key: "weekly", used_percent: 3, resets_at: null }] };
     expect(usageView("claude", sub, { ...ok, plan_tier: "max_20x" } as never, { online: true })).toMatchObject({ updated: "更新于 刚刚" });

@@ -6,7 +6,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AGENTS_MD_MAX, AgyExitError, AgyPromptStream, AsyncQueue, AgyStartError, LoopbackHookHost, query, READ_ONLY_DENY, writeSidecar, type AgyMessage, type AgyOptions, type AgyQuery, type AgyResultMessage, type CanUseTool } from "../src/agy-sdk/index.js";
+import { AGENTS_MD_MAX, AgyExitError, AgyPromptStream, AsyncQueue, AgyStartError, LoopbackHookHost, query, READ_ONLY_DENY, writeSidecar, parseQuota, quotaAuthFailed, windowOf, type AgyMessage, type AgyOptions, type AgyQuery, type AgyResultMessage, type CanUseTool } from "../src/agy-sdk/index.js";
 
 const FAKE = join(import.meta.dirname, "helpers", "fake-agy.mjs");
 const FIXTURES = join(import.meta.dirname, "fixtures", "agy");
@@ -353,5 +353,36 @@ describe("agy SDK parts", () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(signal?.aborted).toBe(true);
     await host.close();
+  });
+});
+
+describe("agy quota (agy -p /usage --output-format json)", () => {
+  it("parses the print-mode TSV response of agy 1.5.x", () => {
+    const out = JSON.stringify({ conversation_id: "", status: "SUCCESS", response: "Gemini Models\tWeekly Limit Remaining\t97%\nGemini Models\t5-Hour Limit Remaining\t40%\t2026-11-29T15:00:00Z\nClaude and GPT models\tWeekly Limit Remaining\t12.5%\nnoise\n" });
+    expect(parseQuota(`Loading...\n${out}\n`)).toEqual({
+      status: "SUCCESS",
+      groups: [
+        { name: "Gemini Models", buckets: [{ window: "weekly", remaining: 0.97, resetsAt: null }, { window: "five_hour", remaining: 0.4, resetsAt: "2026-11-29T15:00:00.000Z" }] },
+        { name: "Claude and GPT models", buckets: [{ window: "weekly", remaining: 0.125, resetsAt: null }] },
+      ],
+    });
+  });
+
+  it("parses the command result shape with groups and buckets", () => {
+    const out = JSON.stringify({ command: { name: "usage", data: { groups: [
+      { name: "Gemini Models", buckets: [{ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.31, reset_time: "2026-12-01T00:00:00Z" }, { id: "gemini-5h", window: "5h", remaining_fraction: 1.4, reset_time: "1970-01-01T00:00:00Z" }, { id: "x", remaining_fraction: "bad" }] },
+      { name: "", buckets: [{ id: "a-weekly", remaining_fraction: 0.5 }] },
+    ] } } });
+    expect(parseQuota(out)).toEqual({ status: "SUCCESS", groups: [{ name: "Gemini Models", buckets: [{ window: "weekly", remaining: 0.31, resetsAt: "2026-12-01T00:00:00.000Z" }, { window: "five_hour", remaining: 1, resetsAt: null }] }] });
+  });
+
+  it("tells a login failure from other errors and from no output", () => {
+    const err = (error: string) => parseQuota(JSON.stringify({ status: "ERROR", response: "", error }));
+    expect(quotaAuthFailed(err("authentication failed or timed out"))).toBe(true);
+    expect(quotaAuthFailed(err("UNAVAILABLE: failed to connect"))).toBe(false);
+    expect(parseQuota("")).toEqual({ status: null, groups: [] });
+    expect(windowOf("Weekly Limit Remaining")).toBe("weekly");
+    expect(windowOf("five hour")).toBe("five_hour");
+    expect(windowOf("Daily")).toBe("Daily");
   });
 });

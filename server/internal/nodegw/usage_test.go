@@ -64,3 +64,18 @@ func TestSanitizeUsageAccount(t *testing.T) {
 		}
 	}
 }
+
+// TestSanitizeUsageAntigravity: agy's group windows are kept like Claude's, and its report alone keeps the cache fresh.
+func TestSanitizeUsageAntigravity(t *testing.T) {
+	label, minutes := "Claude/GPT", 10080
+	at := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	b := &protocol.NodeUsage{Runtimes: protocol.NodeUsageRuntimes{Antigravity: &protocol.RuntimeUsage{Auth: "subscription", Status: "ok",
+		Windows: []protocol.UsageWindow{{Key: "weekly_model", Label: &label, UsedPercent: 97.5, WindowMinutes: &minutes}}}}}
+	u := sanitizeUsage(b, at)
+	if u.Antigravity == nil || len(u.Antigravity.Windows) != 1 || u.Antigravity.Windows[0].Label != "Claude/GPT" || u.Antigravity.Windows[0].UsedPercent != 97.5 {
+		t.Fatalf("antigravity %+v", u.Antigravity)
+	}
+	if u.Claude != nil || u.Codex != nil || !usageFresh(u, at.Add(time.Second)) {
+		t.Fatalf("usage %+v", u)
+	}
+}

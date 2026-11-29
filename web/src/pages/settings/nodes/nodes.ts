@@ -130,10 +130,11 @@ const SUBSCRIPTION: Record<string, string> = Object.fromEntries(RUNTIME_SPECS.ma
 
 const WINDOW_NAMES: Record<string, string> = { five_hour: $t("5 小时"), weekly: $t("每周"), weekly_opus: $t("每周 Opus"), weekly_sonnet: $t("每周 Sonnet") };
 
-/** Chinese window name: weekly_model is "每周 {label}", a server label wins elsewhere, codex's primary/secondary are named by their length when known. */
+/** Chinese window name: weekly_model / five_hour_model are "每周 {label}" / "5 小时 {label}", a server label wins elsewhere, codex's primary/secondary are named by their length when known. */
 export function windowLabel(w: Pick<UsageWindow, "key" | "window_minutes" | "label">): string {
   const label = w.label?.trim();
   if (w.key === "weekly_model") return label ? $t("每周 {label}", { label }) : $t("每周（模型）");
+  if (w.key === "five_hour_model") return label ? $t("5 小时 {label}", { label }) : $t("5 小时");
   if (label) return label;
   if (WINDOW_NAMES[w.key]) return WINDOW_NAMES[w.key];
   const m = w.window_minutes;
@@ -175,15 +176,15 @@ export type UsageRow = { key: string; label: string; pct: number; width: string;
 /** What goes under a runtime chip: quota rows, a fetch error, a "loading" hint or nothing. */
 export type UsageView = { kind: "windows"; rows: UsageRow[]; updated: string } | { kind: "error"; error: string } | { kind: "pending" } | null;
 
-/** The node fields that decide whether missing quota is still coming: online and a daemon that reports usage (usage_supported; absent counts as supported). */
-export type UsageNodeState = { online: boolean; usage_supported?: boolean };
+/** The node fields that decide whether missing quota is still coming: online, a daemon that reports usage (usage_supported; absent counts as supported) and its last report (usage). */
+export type UsageNodeState = { online: boolean; usage_supported?: boolean; usage?: NodeUsage | null };
 
 export function usageView(key: string, info: RuntimeInfo | undefined, usage: RuntimeUsage | undefined, node: UsageNodeState, now = Date.now()): UsageView {
   const sub = SUBSCRIPTION[key];
   // hello's login state wins: logged out or switched to an API key hides any leftover quota.
   if (!info?.cli || !sub || info.auth !== sub) return null;
-  // An old daemon never reports usage: no endless "loading" hint for it.
-  if (!usage) return node.online && node.usage_supported !== false ? { kind: "pending" } : null;
+  // An old daemon never reports usage, or not this runtime's (a report without it): no endless "loading" hint for it.
+  if (!usage) return node.online && node.usage_supported !== false && !Object.keys(node.usage ?? {}).length ? { kind: "pending" } : null;
   if (usage.auth !== sub || usage.status === "unsupported") return null;
   if (usage.status === "error") return { kind: "error", error: usage.error || $t("未知原因") };
   const rows = (usage.windows ?? []).map((w) => {

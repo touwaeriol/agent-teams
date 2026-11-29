@@ -1320,7 +1320,7 @@ export interface NodeUpgradeResult {
  */
 export interface RuntimeUsage {
   /**
-   * How the runtime is logged in: subscription (Claude), chatgpt (Codex), api_key, or none.
+   * How the runtime is logged in: subscription (Claude; Antigravity's Google account), chatgpt (Codex), api_key, or none.
    */
   auth: "subscription" | "chatgpt" | "api_key" | "none";
   /**
@@ -1355,7 +1355,7 @@ export interface RuntimeUsage {
  */
 export interface UsageWindow {
   /**
-   * five_hour, weekly, weekly_opus, weekly_sonnet, weekly_model (per-model weekly window, see label) (Claude); primary, secondary (Codex).
+   * five_hour, weekly, weekly_opus, weekly_sonnet, weekly_model (per-model weekly window, see label) (Claude); primary, secondary (Codex); five_hour_model, weekly_model with the model group as label (Antigravity, from agy -p /usage).
    */
   key: string;
   /**
@@ -1370,7 +1370,7 @@ export interface UsageWindow {
   resets_at?: string | null;
 }
 /**
- * Subscription quota of the node's runtimes (Claude Code, Codex), unreliable; sent after hello and then periodically. Never carries credentials; the account email (owner-only on the console) is the only identity it carries. The console keeps only the latest report per node and drops unknown fields.
+ * Subscription quota of the node's runtimes (Claude Code, Codex, Antigravity), unreliable; sent after hello and then periodically. Never carries credentials; the account email (owner-only on the console) is the only identity it carries. The console keeps only the latest report per node and drops unknown fields.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "NodeUsage".
@@ -1379,6 +1379,7 @@ export interface NodeUsage {
   runtimes: {
     claude?: RuntimeUsage;
     codex?: RuntimeUsage;
+    antigravity?: RuntimeUsage;
   };
 }
 /**
@@ -1391,7 +1392,7 @@ export interface NodeUsageRefresh {
   /**
    * Runtimes to fetch; omitted = all.
    */
-  runtimes?: ("claude" | "codex")[];
+  runtimes?: ("claude" | "codex" | "antigravity")[];
 }
 /**
  * Close a session.

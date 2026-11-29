@@ -69,15 +69,16 @@ type UpgradeOptions struct {
 
 // NodeUsage is the latest node.usage report of a node (NodeView.usage).
 type NodeUsage struct {
-	Claude *RuntimeUsage `json:"claude,omitempty"`
-	Codex  *RuntimeUsage `json:"codex,omitempty"`
+	Claude      *RuntimeUsage `json:"claude,omitempty"`
+	Codex       *RuntimeUsage `json:"codex,omitempty"`
+	Antigravity *RuntimeUsage `json:"antigravity,omitempty"`
 }
 
 // RuntimeUsage is the subscription quota of one runtime as the daemon reported it.
 type RuntimeUsage struct {
 	Auth       string        `json:"auth" enum:"subscription,chatgpt,api_key,none" doc:"How the runtime is logged in"`
 	Status     string        `json:"status" enum:"ok,error,unsupported"`
-	Plan       string        `json:"plan,omitempty" doc:"Claude: subscription type (pro, max, team, enterprise); Codex: plan type (plus, pro, prolite, promax, ...)"`
+	Plan       string        `json:"plan,omitempty" doc:"Claude: subscription type (pro, max, team, enterprise); Codex: plan type (plus, pro, prolite, promax, ...); Antigravity: none"`
 	PlanTier   string        `json:"plan_tier,omitempty" doc:"Claude: the CLI's plan tier (pro, max_5x, max_20x, max_other, other)"`
 	Email      string        `json:"email,omitempty" doc:"Email of the logged-in subscription account. Only the node's owner can read nodes, so only the owner sees it"`
 	Windows    []UsageWindow `json:"windows"`

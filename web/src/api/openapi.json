@@ -4803,6 +4803,9 @@
       "NodeUsage": {
         "additionalProperties": false,
         "properties": {
+          "antigravity": {
+            "$ref": "#/components/schemas/RuntimeUsage"
+          },
           "claude": {
             "$ref": "#/components/schemas/RuntimeUsage"
           },
@@ -6798,7 +6801,7 @@
             ]
           },
           "plan": {
-            "description": "Claude: subscription type (pro, max, team, enterprise); Codex: plan type (plus, pro, prolite, promax, ...)",
+            "description": "Claude: subscription type (pro, max, team, enterprise); Codex: plan type (plus, pro, prolite, promax, ...); Antigravity: none",
             "type": "string"
           },
           "plan_tier": {
