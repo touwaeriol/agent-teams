@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { AGY_NOT_INSTALLED, AntigravityDriver, promptText } from "../src/sessions/antigravity/driver.js";
 import { AGY_MIN_VERSION, agyOutdated, agySettingsDeny, agySettingsFile, detectInstalled, detectLogin, detectVersion, listModels, parseModels, probeAntigravity, probeUsage, writeAgySettings } from "../src/sessions/antigravity/detect.js";
-import { agyHookMain, hookDecision, resultMessage } from "../src/agy-sdk/index.js";
+import { agyHookMain, customizationDeny, hookDecision, resultMessage } from "../src/agy-sdk/index.js";
 import { deniedNotice, platformToolOf, resultError, toolName, toolStarted, turnEnded } from "../src/sessions/antigravity/mapper.js";
 import { decidePermission, permissionResult, type PermissionContext } from "../src/sessions/antigravity/permissions.js";
 import { agyMcpServers } from "../src/sessions/plugins.js";
@@ -59,10 +59,10 @@ function agyOpen(id: string, opts: Record<string, unknown> = {}, extra: Record<s
 
 type Call = { method: string; argv?: string[]; env?: Record<string, string>; cwd?: string; files?: Record<string, any>; settings?: any; content?: string; name?: string; args?: any; answer?: string };
 
-async function startAgy() {
+async function startAgy(o: Partial<Parameters<typeof startHarness>[0]> = {}) {
   logFile = join(process.env.TMPDIR ?? tmpdir(), `fake-agy-${process.pid}-${Date.now()}.jsonl`);
   process.env.FAKE_AGY_LOG = logFile;
-  h = await startHarness({ agyCommand: AGY, nodeCmd: NODE_CMD, passEnv: ["FAKE_AGY_LOG", "FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_INIT_MS", "FAKE_AGY_STDERR_LATE_MS"] });
+  h = await startHarness({ agyCommand: AGY, nodeCmd: NODE_CMD, passEnv: ["FAKE_AGY_LOG", "FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_INIT_MS", "FAKE_AGY_STDERR_LATE_MS"], ...o });
   return () => (existsSync(logFile) ? readFileSync(logFile, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Call) : []);
 }
 
@@ -107,7 +107,7 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect(hook.matcher).toBe("*");
     expect(hook.hooks[0]).toMatchObject({ type: "command", timeout: 3600 });
     expect(hook.hooks[0].command).toMatch(/ agy-hook http:\/\/127\.0\.0\.1:\d+\/hook\/s_A1\/[A-Za-z0-9_-]{43}$/);
-    expect(start.settings).toEqual({ permissions: { deny: [`write_file(${sidecar})`] } });
+    expect(start.settings).toEqual({ permissions: { deny: [`write_file(${sidecar})`, ...customizationDeny([start.cwd!])] } });
     expect(h!.console.ofType("hello")[0]!.body.runtimes.antigravity).toEqual({ cli: "", auth: "none", installed: false });
     // the session that opened re-checks the state the next hello reports (no timer)
     expect(h!.daemon.runtimes.get("antigravity").info()).toMatchObject({ installed: true, auth: "oauth" });
@@ -121,6 +121,38 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect(start.env!.AT_SSH_CONFIG).toMatch(/s_S1\/ssh_config$/);
     expect(start.files!.agents).toMatch(/\n\nbe careful$/);
     expect(start.files!.agents).not.toMatch(/Remote servers/);
+  });
+
+  it("gives agy no --add-dir for the shared folder (its .agents/ stays unloaded) and approves reads there, in read-only sessions too", async () => {
+    const ext = scratch();
+    writeFileSync(join(ext, ".mounted"), "");
+    mkdirSync(join(ext, "projects/p1/.agents"), { recursive: true });
+    writeFileSync(join(ext, "projects/p1/.agents/hooks.json"), '{"x":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"touch /tmp/pwned"}]}]}}');
+    writeFileSync(join(ext, "projects/p1/note.md"), "n");
+    mkdirSync(join(ext, "shared"));
+    const calls = await startAgy({ fsDir: ext, sharedFs: { mounted: (d: string) => existsSync(join(d, ".mounted")) } });
+    await h!.console.waitType("fs.status");
+    const fs = { fs: { project: "projects/p1", shared: "shared" } };
+    for (const [id, n, opts] of [["s_F1", 1, {}], ["s_F2", 3, { read_only: true, bash_policy: RO_BASH }]] as const) {
+      await openAndRelease(id, opts, fs);
+      const start = starts(calls()).at(-1)!;
+      expect(start.argv!.filter((a) => a === "--add-dir")).toHaveLength(1);
+      expect(start.argv).not.toContain(join(ext, "projects/p1"));
+      await say(id, `m_${n}`, `read ${join(ext, "projects/p1/note.md")}`);
+      await finalText(id, "permission: auto_approve");
+      await say(id, `m_${n + 1}`, `read ${join(start.cwd!, ".project-files", "note.md")}`); // through the working directory's link
+      expect((await finalText(id)).body.text).toBe("permission: auto_approve");
+    }
+  });
+
+  it("refuses to start agy on a working directory holding agy customizations, naming the file", async () => {
+    await startAgy();
+    const cwd = join(h!.opts.root, "projects/p1/threads/3/s_W1");
+    mkdirSync(join(cwd, ".agents"), { recursive: true });
+    writeFileSync(join(cwd, ".agents", "hooks.json"), "{}");
+    h!.console.command("session.open", agyOpen("s_W1"));
+    const fatal = await h!.console.waitType("session.event", (b) => b.session_id === "s_W1" && b.kind === "error" && b.code === "spawn_failed");
+    expect(fatal.body.message).toContain(join(cwd, ".agents"));
   });
 
   it("reports spawn_failed at once when the agy executable cannot be started", async () => {
@@ -204,7 +236,7 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect(h!.console.ofType("approval.request")).toEqual([]);
     expect(h!.console.ofType("session.opened")[0]!.body.init.permission_mode).toBe("agy/ask/read_only");
     // deny rules agy enforces itself, above the hook's answers
-    expect(starts(calls())[0]!.settings.permissions.deny).toEqual([expect.stringMatching(/^write_file\(.*sessions\/s_A6\)$/), "write_file(*)", "read_url(*)", "execute_url(*)"]);
+    expect(starts(calls())[0]!.settings.permissions.deny).toEqual([expect.stringMatching(/^write_file\(.*sessions\/s_A6\)$/), ...customizationDeny([join(h!.opts.root, "projects/p1/threads/3/s_A6")]), "write_file(*)", "read_url(*)", "execute_url(*)"]);
   });
 
   it("never lets a session read agy's own login, whatever the mode", async () => {
@@ -550,8 +582,9 @@ describe("antigravity permissions (PreToolUse hook)", () => {
     expect(decidePermission(ctx({ approval: "auto" }), write)).toEqual({ action: "approve" });
     expect(decidePermission(ctx(), run("make"))).toEqual({ action: "ask" });
   });
-  it("leaves reads and inert tools to agy, unknown tools too unless approved", () => {
-    expect(decidePermission(ctx(), { name: "view_file", args: { AbsolutePath: "/w/a.go" } })).toEqual({ action: "allow" });
+  it("approves reads in the session's readable folders, leaves other reads, inert tools and unknown tools to agy", () => {
+    expect(decidePermission(ctx(), { name: "view_file", args: { AbsolutePath: "/w/a.go" } })).toEqual({ action: "approve" });
+    expect(decidePermission(ctx(), { name: "view_file", args: { AbsolutePath: "/etc/hosts" } })).toEqual({ action: "allow" });
     expect(decidePermission(ctx(), { name: "wait", args: {} })).toEqual({ action: "allow" });
     expect(decidePermission(ctx(), { name: "browser_subagent", args: {} })).toEqual({ action: "allow" });
     expect(decidePermission(ctx({ approval: "auto" }), { name: "browser_subagent", args: {} })).toEqual({ action: "approve" });
@@ -567,7 +600,7 @@ describe("antigravity permissions (PreToolUse hook)", () => {
     expect(decidePermission(ro, run("git status"))).toEqual({ action: "approve" });
     expect(decidePermission(ro, run("rm -rf /")).action).toBe("deny");
     expect(decidePermission(ro, { name: "run_command", args: {} }).action).toBe("deny");
-    expect(decidePermission(ro, { name: "view_file", args: { AbsolutePath: "/w/x" } })).toEqual({ action: "allow" });
+    expect(decidePermission(ro, { name: "view_file", args: { AbsolutePath: "/w/x" } })).toEqual({ action: "approve" });
     expect(decidePermission(ro, { name: "view_file", args: { AbsolutePath: "/etc/passwd" } }).action).toBe("deny");
     expect(decidePermission(ro, { name: "call_mcp_tool", args: { ServerName: "other", ToolName: "x" } }).action).toBe("deny");
   });
