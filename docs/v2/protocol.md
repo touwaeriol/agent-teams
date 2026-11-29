@@ -178,7 +178,7 @@
   "antigravity": null,                             // runtime=antigravity 时：{"model","read_only","approval","system_append","bash_policy"}；
                                                    // 每个会话一个 `agy --input-format stream-json --output-format stream-json`，平台工具以 http MCP 写进旁路目录的 .agents/mcp_config.json；init 的 conversation_id 作 sdk_session_id 上报（session.opened）
                                                    // model 可为 ""（交给 agy 自己选）；approval：ask = agy 的 PreToolUse hook 转成 approval.request，auto = 守护进程就地放行（bypass 岗位）；
-                                                   // read_only = true（只读岗位，如审查员）：守护进程禁用写类工具（`--settings` 的 deny 规则）、hook 拒绝一切写类调用，命令只放行 bash_policy 允许的；
+                                                   // read_only = true（只读岗位，如审查员）：只靠 agy 原生 `--settings` deny 规则禁掉写类工具（write_file、read_url、execute_url），命令不受限制；
                                                    // system_append 写进旁路目录的 AGENTS.md（agy 的规则文件），技能内联在里面。Antigravity 不能当统筹，可以当组长（组长和只读岗位下发 `read_only: true` 和 `approval: "auto"`，只靠 agy 原生 deny 规则禁掉写文件工具和联网，不带 `bash_policy`，命令不受限制，可以通过命令写文件）。
   "platform_tools": [ {"name": "complete_task", "description": "…", "input_schema": {…}, "blocking": false}, … ],
   "env": {"LANG": "C.UTF-8"},                      // 额外的非秘密环境；守护进程自己加 PATH/HOME/MCP_TOOL_TIMEOUT/git 凭证变量
