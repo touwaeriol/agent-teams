@@ -7,9 +7,8 @@ Two levels only (decided 2026-11-28):
 2. **Roles tick what their employees bring**: `at_roles.skills` and `mcp_servers` (by name). There is
    no project level.
 
-Plugins were retired the same day: the routes, the role field and the session wiring are gone.
-`at_plugins`, `at_plugin_versions` and `at_roles.plugins` stay in the schema, unread, until a later
-migration drops them (that drop loses data, so it waits for an explicit go-ahead).
+Plugins were retired the same day: the routes, the role field and the session wiring are gone, and
+migration 00580 drops `at_plugins`, `at_plugin_versions` and `at_roles.plugins` (approved 2026-11-28).
 
 Nothing is installed on nodes: everything rides along with `session.open`.
 

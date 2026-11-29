@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 570 {
+	if migrations.Latest() != 580 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2381,5 +2381,48 @@ INSERT INTO at_skills (id, user_id, name, files, size) VALUES ('sk1', 'u1', 'tes
 		if _, err := db.Exec(q); err == nil {
 			t.Fatalf("%s survived down", q)
 		}
+	}
+}
+
+// TestDropPluginsMigration: 00580 drops the retired plugin tables and role column; Down brings
+// the empty schema back.
+func TestDropPluginsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 570); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x');
+INSERT INTO at_roles (id, user_id, tier, role, title, plugins) VALUES ('r1', 'u1', 'member', 'dev', '开发', '{lint}');
+INSERT INTO at_plugins (id, user_id, name) VALUES ('pl1', 'u1', 'lint');
+INSERT INTO at_plugin_versions (plugin_id, version, files, contents, size, sha256) VALUES ('pl1', 1, '[]', '{}', 0, 'x');`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 580); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`SELECT 1 FROM at_plugins`, `SELECT 1 FROM at_plugin_versions`, `SELECT plugins FROM at_roles`} {
+		if _, err := db.Exec(q); err == nil {
+			t.Fatalf("still there after up: %s", q)
+		}
+	}
+	var role string
+	if err := db.QueryRow(`SELECT role FROM at_roles WHERE id = 'r1'`).Scan(&role); err != nil || role != "dev" {
+		t.Fatalf("role kept %q %v", role, err)
+	}
+	if _, err := p.DownTo(ctx, 570); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM at_plugins`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("down plugins %d %v", n, err)
+	}
+	if err := db.QueryRow(`SELECT cardinality(plugins) FROM at_roles WHERE id = 'r1'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("down role plugins %d %v", n, err)
 	}
 }

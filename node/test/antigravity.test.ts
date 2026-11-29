@@ -114,13 +114,14 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect(h!.daemon.runtimes.get("antigravity").info()).toMatchObject({ installed: true, auth: "oauth" });
   });
 
-  it("gives agy remote servers: AT_SSH_CONFIG in its environment and the remote-server prompt", async () => {
+  it("gives agy remote servers: AT_SSH_CONFIG in its environment, no server list in its prompt", async () => {
     const calls = await startAgy();
     await openAndRelease("s_S1", {}, { git_credentials: true, ssh_servers: [{ name: "prod" }] });
     const start = starts(calls())[0]!;
     if (!h!.console.ofType("hello")[0]!.body.ssh_client) return expect(start.env!.AT_SSH_CONFIG).toBeUndefined(); // no OpenSSH on this machine
     expect(start.env!.AT_SSH_CONFIG).toMatch(/s_S1\/ssh_config$/);
-    expect(start.files!.agents).toMatch(/\n\nbe careful\n\n## Remote servers\n.*: prod\./);
+    expect(start.files!.agents).toMatch(/\n\nbe careful$/);
+    expect(start.files!.agents).not.toMatch(/Remote servers/);
   });
 
   it("reports spawn_failed at once when the agy executable cannot be started", async () => {

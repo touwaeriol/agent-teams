@@ -367,7 +367,7 @@ Host prod staging
 - `ControlMaster no`：第一期不复用连接，避免主连接进程在会话结束后还活着（ansible 自己的 ControlPersist 见 §7.3）。
 - 只想“零文件”的话也可以全部改用命令行 `-o` 选项加 `KnownHostsCommand`（OpenSSH 8.5+），代价是包装脚本复杂、老版本 ssh 不支持；这些文件不含秘密、在 tmpfs、会话结束删除，推荐保留文件方案。
 
-**节点侧实现（#38 t5，`node/src/ssh/`）**：`agent.ts`（ssh-agent 协议，只回 `REQUEST_IDENTITIES`/`SIGN_REQUEST`）、`config.ts`（会话目录、短路径回退、`ssh_config` 渲染、启动清理）、`proxy.ts`（`ssh.sock` 服务端和 `agent-teams-node ssh-proxy` 子命令；请求是一行 JSON `{"op":"ssh","session","secret","server"}`，回 `{"ok":true}` 后这条 unix 连接就是 SSH 字节流，用的是 `cred.sock` 同一个每会话秘密，`CredServer.verify` 用 `timingSafeEqual` 核对）、`hub.ts`（每会话状态、证书请求与重试、`/nodes/ssh` 拨号与管道）、`prompt.ts`（系统提示词里的一段说明）。状态按**驱动**生命周期：`Daemon.createDriver` 建（新密钥、新目录），`SessionManager` 的 `onDriverGone`（关闭、停放、崩溃、启动失败）丢，`onSessionGone` 再清掉 `servers_update` 版本号。停放中的会话收到 `ssh.servers_update` 时只更新并持久化 `spec.ssh_servers`，下次起驱动按新列表生成。会话中途从“没有服务器”变成“有”的，正在跑的进程环境改不了，要等下一个驱动（停放后再起或重开）才有 `AT_SSH_CONFIG`。ProxyCommand 里写的是 `--socket <ssh.sock>`（不是秘密），`--server <名>`。
+**节点侧实现（#38 t5，`node/src/ssh/`）**：`agent.ts`（ssh-agent 协议，只回 `REQUEST_IDENTITIES`/`SIGN_REQUEST`）、`config.ts`（会话目录、短路径回退、`ssh_config` 渲染、启动清理）、`proxy.ts`（`ssh.sock` 服务端和 `agent-teams-node ssh-proxy` 子命令；请求是一行 JSON `{"op":"ssh","session","secret","server"}`，回 `{"ok":true}` 后这条 unix 连接就是 SSH 字节流，用的是 `cred.sock` 同一个每会话秘密，`CredServer.verify` 用 `timingSafeEqual` 核对）、`hub.ts`（每会话状态、证书请求与重试、`/nodes/ssh` 拨号与管道）。系统提示词里不写服务器列表（11-29 起），列表只靠 `ssh_config` 实时更新，员工直接 `ssh <服务器名>`。状态按**驱动**生命周期：`Daemon.createDriver` 建（新密钥、新目录），`SessionManager` 的 `onDriverGone`（关闭、停放、崩溃、启动失败）丢，`onSessionGone` 再清掉 `servers_update` 版本号。停放中的会话收到 `ssh.servers_update` 时只更新并持久化 `spec.ssh_servers`，下次起驱动按新列表生成。成员会话（非统筹、非组长、非 Claude 沙箱）不论有没有授权服务器一律注入 `AT_SSH_CONFIG`（没有服务器时不写文件，包装脚本直接交给真 ssh），所以会话中途新授权的服务器靠 `ssh.servers_update` 改写 `ssh_config` 立即可用，不用重启进程。ProxyCommand 里写的是 `--socket <ssh.sock>`（不是秘密），`--server <名>`。
 
 ### 7.3 包装与间接调用 ssh 的工具
 
@@ -377,7 +377,7 @@ ssh **不从环境变量读配置文件位置**（没有 `SSH_CONFIG` 这种变�
 - 需要节点装 OpenSSH 客户端（`IdentityAgent` 需要 7.3+）；守护进程启动时探测版本，写进 `hello` 的新字段 `ssh_client`，节点页显示。没有 OpenSSH 的节点上会话不注入（守护进程不建 ssh_config），在网页里给出提示是以后的事。
 - **rsync**：默认用 PATH 里的 `ssh`，即我们的包装，`rsync -az dist/ prod:/srv/app/` 直接可用；`-e "ssh -p 22"` 这种写法里的 `ssh` 也走 PATH，同样可用。
 - **git over ssh**（例如在节点上 `git push prod:/srv/repo.git`）：git 默认调用 PATH 里的 `ssh`，即包装，可用；不设置 `GIT_SSH_COMMAND`（免得覆盖员工自己的设置）。会话里若有人设了 `GIT_SSH_COMMAND=ssh -i …`，其中的 `ssh` 仍走 PATH 包装。
-- **ansible**：默认 `ansible_ssh_executable=ssh`（走 PATH），inventory 写 `prod` 这类服务器名即可；ansible 会加自己的 `-o ControlMaster=auto -o ControlPersist=60s -o ControlPath=~/.ansible/cp/…`，主连接进程会在会话结束后最多再活 60 秒，但会话一结束证书就吊销、网关立即断开其连接（§4.6），所以借不到。不要在 inventory 里写 `ansible_user`（§5.1 会拒绝）。系统提示词里写明这两条。
+- **ansible**：默认 `ansible_ssh_executable=ssh`（走 PATH），inventory 写 `prod` 这类服务器名即可；ansible 会加自己的 `-o ControlMaster=auto -o ControlPersist=60s -o ControlPath=~/.ansible/cp/…`，主连接进程会在会话结束后最多再活 60 秒，但会话一结束证书就吊销、网关立即断开其连接（§4.6），所以借不到。不要在 inventory 里写 `ansible_user`（§5.1 会拒绝）。
 - **docker `-H ssh://prod`**：docker CLI 调用 PATH 里的 `ssh`，可用。
 - 不支持：自带 SSH 实现的工具（§2.2）。
 

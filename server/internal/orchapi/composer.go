@@ -33,7 +33,7 @@ type ComposerCommands struct {
 	Employee string              `json:"employee"`
 	Tier     string              `json:"tier" enum:"coordinator,lead"`
 	Runtime  string              `json:"runtime"`
-	From     string              `json:"from" enum:"session,role" doc:"session: what the latest session reported; role: the role's configured skills and plugins"`
+	From     string              `json:"from" enum:"session,role" doc:"session: what the latest session reported; role: the role's configured skills and MCP servers"`
 	Commands []ComposerCommand   `json:"commands" doc:"Empty for Codex employees"`
 	Hidden   []string            `json:"hidden" doc:"Platform commands the employee's role leaves out of its chats"`
 	Custom   []composer.Resolved `json:"custom" doc:"The role's custom commands, then the platform built-ins (prompt: expanded by the server; passthrough: sent to Claude Code as typed)"`

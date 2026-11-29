@@ -12,7 +12,6 @@ import { GhInstaller, type GhInstallOptions } from "./git/gh-install.js";
 import { installPlatformFiles, installSshWrappers, sshClientVersion, type PlatformFiles } from "./git/platform.js";
 import { sshBaseDir, sshSocketPath } from "./ssh/config.js";
 import { gatewayUrl, SshHub } from "./ssh/hub.js";
-import { sshPrompt } from "./ssh/prompt.js";
 import { probeIsolation, type Isolation } from "./isolation.js";
 import { Link } from "./link/client.js";
 import { Dispatcher, type CommandHandler } from "./link/dispatcher.js";
@@ -461,12 +460,11 @@ export class Daemon {
     const plugins = [...materializePlugins(this.pluginsRoot, spec), ...standaloneServers(spec)];
     const readable = [...(skills ? [skills.pluginDir] : []), ...plugins.filter((p) => p.dir).map((p) => p.dir), ...(f.dirs ? [f.dirs.project, f.dirs.shared] : [])];
     const env: Record<string, string> = { ...this.sessionEnv(spec), ...(f.dirs ? { AGENT_TEAMS_PROJECT_DIR: f.dirs.project, AGENT_TEAMS_SHARED_DIR: f.dirs.shared } : {}) };
-    const extra = [env.AT_SSH_CONFIG ? sshPrompt((spec.ssh_servers ?? []).map((s) => s.name)) : "", f.prompt].filter(Boolean).join("\n\n");
     const ctx: DriverContext = {
       spec,
       absCwd,
       env,
-      ...(extra ? { systemExtra: extra } : {}),
+      ...(f.prompt ? { systemExtra: f.prompt } : {}),
       ...(f.extraDirs.length ? { extraDirs: f.extraDirs } : {}),
       policy: this.policy(spec, absCwd, readable, f.memory),
       sink,
@@ -576,19 +574,15 @@ export class Daemon {
   }
 
   /**
-   * Remote servers for this session (remote-servers.md §7.4): the console granted some, the
-   * employee is not the coordinator, the node has an OpenSSH client, and the session does not
-   * run in the Claude Bash sandbox (its network isolation and denyRead keep ssh from reaching
-   * the daemon's sockets; not offered there, §8.3).
+   * Remote servers for this session (remote-servers.md §7.4): every member session is wired, even
+   * with none granted yet, because its env is fixed at start while ssh.servers_update keeps the list
+   * current; the coordinator and leads never get servers. Not offered without an OpenSSH client or in
+   * the Claude Bash sandbox (its network isolation and denyRead keep ssh from the daemon's sockets, §8.3).
    */
   private sshEnabled(spec: SessionOpen): boolean {
-    if (!spec.ssh_servers?.length || spec.employee.tier === "coordinator") return false;
-    if (!this.sshClient) {
-      this.o.log.warn({ session: spec.session_id }, "remote servers granted but no OpenSSH client on this node");
-      return false;
-    }
+    if (spec.employee.tier !== "member" || !this.sshClient) return false;
     if (spec.runtime === "claude" && spec.claude?.sandbox?.enabled) {
-      this.o.log.warn({ session: spec.session_id }, "remote servers are not offered to sandboxed Claude sessions");
+      if (spec.ssh_servers?.length) this.o.log.warn({ session: spec.session_id }, "remote servers are not offered to sandboxed Claude sessions");
       return false;
     }
     return true;

@@ -604,33 +604,7 @@ CREATE TABLE at_skills (                           -- 上传的技能（00060）
 );
 CREATE UNIQUE INDEX at_skills_builtin_name ON at_skills (name) WHERE user_id IS NULL;
 
-CREATE TABLE at_plugins (                          -- 插件库（00080，architecture.md §6.5）
-  id          TEXT PRIMARY KEY,                    -- pl_…
-  user_id     TEXT REFERENCES at_users(id) ON DELETE CASCADE, -- 本人的插件；NULL = 平台内置
-  name        TEXT NOT NULL,                       -- plugin.json 的 name；agent-teams-skills 保留
-  enabled     BOOLEAN NOT NULL DEFAULT TRUE,       -- 停用：岗位勾选保留，会话不加载；停用的内置插件用户看不到
-  latest      INT NOT NULL DEFAULT 0,              -- 最新版本号
-  created_by  TEXT NOT NULL DEFAULT '',
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE UNIQUE INDEX at_plugins_user_name ON at_plugins (user_id, name) WHERE user_id IS NOT NULL;
-CREATE UNIQUE INDEX at_plugins_builtin_name ON at_plugins (name) WHERE user_id IS NULL;
-
-CREATE TABLE at_plugin_versions (                  -- 每次上传一个版本；保留最近 20 个，岗位钉住的不清理
-  plugin_id        TEXT NOT NULL REFERENCES at_plugins(id) ON DELETE CASCADE,
-  version          INT  NOT NULL,
-  manifest_version TEXT NOT NULL DEFAULT '',       -- plugin.json 的 version 原样
-  description      TEXT NOT NULL DEFAULT '',
-  files            JSONB NOT NULL,                 -- [{"path","content","encoding":"base64"?,"executable":true?}]
-  contents         JSONB NOT NULL,                 -- {"skills":[],"commands":[],"agents":[],"hooks":bool,"mcp_servers":{name:{type,command,args,env,url,headers}}}
-  size             INT  NOT NULL,                  -- 解压后字节数（≤ 1 MB）
-  sha256           TEXT NOT NULL,
-  created_by       TEXT NOT NULL DEFAULT '',
-  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (plugin_id, version)
-);
--- 可见性：用户看到自己的插件 + 已启用且自己没有同名插件的内置插件；会话按项目所有者解析
+-- at_plugins / at_plugin_versions（00080）已在 00580 删除：插件下线，MCP 服务器见 at_mcp_servers（docs/v2/mcp-servers.md）。
 
 CREATE TABLE at_deliverable_files (                -- publish_file 发布的文件，按版本保存（00060）
   deliverable_id TEXT NOT NULL REFERENCES at_deliverables(id) ON DELETE CASCADE,
@@ -1056,7 +1030,7 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 
 `00370_antigravity_runtime.sql`：第三种 agent 运行时 `antigravity`（Google Antigravity CLI，经 ACP 驱动，讨论串 #41）。只有 `at_roles` 还用 CHECK 限制 `runtime`（00010；`at_models` 的同类约束随 00320 删表消失），把 `at_roles_runtime_check` 放宽为 `claude`、`codex`、`antigravity`；`at_employees`、`at_agent_sessions`、`at_roles.runtimes` 本来不限。Down：岗位的 `runtimes` / `models` 去掉 antigravity，首个运行时是 antigravity 的岗位改用剩下的下一个（带上它在 `models` 里的模型，没有剩下的就是 Claude、`model = ''`），再还原旧约束；员工的 `runtime` 不动（旧代码把未知运行时当默认的 Claude）。
 
-`00080_plugins.sql`：`at_roles.plugins`、`at_plugins`、`at_plugin_versions`，`at_skills.user_id` 可为空（管理员内置技能）及其唯一索引（architecture.md §6.5）。
+`00080_plugins.sql`：`at_roles.plugins`、`at_plugins`、`at_plugin_versions`（这三样在 00580 删除），`at_skills.user_id` 可为空（管理员内置技能）及其唯一索引（architecture.md §6.5）。
 
 `00090_project_chrome.sql`：`at_projects.icon / coordinator_model / thread_model / thread_effort / auto_resume`、`at_rate_limit_waits`、`at_schedules`（§2.10）。
 
