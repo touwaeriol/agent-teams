@@ -707,7 +707,7 @@ describe("LanguageMenu", () => {
     const spy = api([["PUT", /\/api\/me\/locale$/, { id: "u1", email: "a@b.c", display_name: "", role: "member", locale: "zh-CN" }]]);
     const w = mountWith(LanguageMenu);
     await w.get("[aria-label='界面语言']").trigger("click");
-    await flushPromises();
+    await vi.waitFor(() => expect(document.querySelector(".el-dropdown-menu__item")).not.toBeNull());
     const items = [...document.querySelectorAll<HTMLElement>(".el-dropdown-menu__item")];
     expect(items.map((i) => i.textContent?.trim())).toEqual(["跟随浏览器", "简体中文", "English", "한국어", "日本語"]);
     items.find((i) => i.textContent?.trim() === "简体中文")!.click();
