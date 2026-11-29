@@ -57,16 +57,43 @@ type ServerView struct {
 	CreatedAt          time.Time          `json:"created_at"`
 	UpdatedAt          time.Time          `json:"updated_at"`
 	Projects           []store.ProjectRef `json:"projects" doc:"Projects using the server"`
+	Roles              []string           `json:"roles" doc:"Role templates whose employees may reach the server (role.servers); projects take them at creation and on POST /api/servers/apply-roles"`
 }
 
-func serverView(r store.RemoteServer, projects []store.ProjectRef) ServerView {
+func serverView(r store.RemoteServer, projects []store.ProjectRef, roles []string) ServerView {
 	if projects == nil {
 		projects = []store.ProjectRef{}
+	}
+	if roles == nil {
+		roles = []string{}
 	}
 	return ServerView{ID: r.ID, Name: r.Name, Host: r.Host, Port: r.Port, Username: r.Username, AuthKind: r.AuthKind,
 		HasPassphrase: r.HasPassphrase, KeyFingerprint: r.KeyFingerprint, HostKeyFP: r.HostKeyFP,
 		HostKeyConfirmedAt: r.HostKeyConfirmedAt, CredUpdatedAt: r.CredUpdatedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		Projects: projects}
+		Projects: projects, Roles: roles}
+}
+
+// serverViewer returns serverView with each server's projects and template roles, loaded once.
+func (s *Server) serverViewer(ctx context.Context, userID string) (func(store.RemoteServer) ServerView, error) {
+	used, err := s.store.ServerProjects(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	roles, err := s.store.ServerTemplateRoles(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return func(r store.RemoteServer) ServerView { return serverView(r, used[r.ID], roles[r.Name]) }, nil
+}
+
+// serverNames is the set of the user's server names (role validation).
+func (s *Server) serverNames(ctx context.Context, userID string) (map[string]bool, error) {
+	rows, err := s.store.RemoteServers(ctx, userID)
+	out := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		out[r.Name] = true
+	}
+	return out, err
 }
 
 // ServerAuth is a credential in a request (write only).
@@ -146,6 +173,10 @@ func (s *Server) registerServers(api huma.API) {
 		Summary: "Forget the pinned host key (the next test pins the new one)"}, s.resetServerHostKey)
 	huma.Register(api, huma.Operation{OperationID: "server-audit", Method: "GET", Path: "/api/servers/{id}/audit", Tags: tags,
 		Summary: "Access log of a server"}, s.serverAudit)
+	huma.Register(api, huma.Operation{OperationID: "set-server-roles", Method: "PUT", Path: "/api/servers/{id}/roles", Tags: tags,
+		Summary: "Set which role templates may reach the server (projects change on apply-roles)"}, s.setServerRoles)
+	huma.Register(api, huma.Operation{OperationID: "apply-role-servers", Method: "POST", Path: "/api/servers/apply-roles", Tags: tags,
+		Summary: "Overwrite every project's servers and grants with the role templates' and push them to live sessions"}, s.applyRoleServers)
 	huma.Register(api, huma.Operation{OperationID: "get-project-servers", Method: "GET", Path: "/api/projects/{pid}/servers", Tags: tags,
 		Summary: "Servers the project uses, their roles, and the roles that can be granted"}, s.getProjectServers)
 	huma.Register(api, huma.Operation{OperationID: "set-project-servers", Method: "PUT", Path: "/api/projects/{pid}/servers", Tags: tags,
@@ -234,20 +265,23 @@ func (s *Server) listServers(ctx context.Context, _ *struct{}) (*serversOutput, 
 	if err != nil {
 		return nil, err
 	}
-	used, err := s.store.ServerProjects(ctx, p.User.ID)
+	view, err := s.serverViewer(ctx, p.User.ID)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]ServerView, len(rows))
 	for i, r := range rows {
-		out[i] = serverView(r, used[r.ID])
+		out[i] = view(r)
 	}
 	return &serversOutput{Body: out}, nil
 }
 
 func (s *Server) oneServerView(ctx context.Context, userID string, r store.RemoteServer) (ServerView, error) {
-	used, err := s.store.ServerProjects(ctx, userID)
-	return serverView(r, used[r.ID]), err
+	view, err := s.serverViewer(ctx, userID)
+	if err != nil {
+		return ServerView{}, err
+	}
+	return view(r), nil
 }
 
 func (s *Server) getServer(ctx context.Context, in *serverIDInput) (*serverOutput, error) {
@@ -294,7 +328,7 @@ func (s *Server) createServer(ctx context.Context, in *createServerInput) (*serv
 	}
 	s.audit(ctx, p.User.ID, "server_create", "server", row.ID, map[string]any{"name": row.Name, "host": row.Host,
 		"port": row.Port, "username": row.Username, "auth_kind": row.AuthKind})
-	return &serverOutput{Body: serverView(row, nil)}, nil
+	return &serverOutput{Body: serverView(row, nil, nil)}, nil
 }
 
 // sealServer checks and seals a credential for srv as it will be stored (AAD = its final values).
@@ -513,6 +547,66 @@ func serverTestError(err error, host string) (string, msg.Text) {
 	return "handshake_failed", msg.T("SSH 握手失败：{reason}", "reason", err.Error())
 }
 
+// ---- role templates ------------------------------------------------------------------------
+
+type setServerRolesInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body struct {
+		Roles []string `json:"roles" maxItems:"100" doc:"Role template keys; member roles that are not read-only only"`
+	}
+}
+
+func roleGrantErr(err error) error {
+	if errors.Is(err, store.ErrRoleNotGrantable) {
+		return failErr(http.StatusUnprocessableEntity, "role_not_grantable", err)
+	}
+	return serverStoreErr(err)
+}
+
+func (s *Server) setServerRoles(ctx context.Context, in *setServerRolesInput) (*serverOutput, error) {
+	p, err := requireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.SetServerTemplateRoles(ctx, p.User.ID, in.ID, in.Body.Roles); err != nil {
+		return nil, roleGrantErr(err)
+	}
+	row, err := s.store.RemoteServer(ctx, p.User.ID, in.ID)
+	if err != nil {
+		return nil, serverStoreErr(err)
+	}
+	v, err := s.oneServerView(ctx, p.User.ID, row)
+	if err != nil {
+		return nil, err
+	}
+	s.audit(ctx, p.User.ID, "server_roles_set", "server", in.ID, map[string]any{"roles": v.Roles})
+	return &serverOutput{Body: v}, nil
+}
+
+// ApplyRoleServersResult is the answer of POST /api/servers/apply-roles.
+type ApplyRoleServersResult struct {
+	Projects int `json:"projects" doc:"Projects whose servers and grants were rewritten"`
+}
+
+type applyRoleServersOutput struct{ Body ApplyRoleServersResult }
+
+func (s *Server) applyRoleServers(ctx context.Context, _ *struct{}) (*applyRoleServersOutput, error) {
+	p, err := requireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids, revoked, err := s.store.ApplyRoleServersAll(ctx, p.User.ID)
+	if err != nil {
+		return nil, roleGrantErr(err)
+	}
+	s.certsRevoked(ctx, revoked)
+	if len(ids) > 0 {
+		s.ssh.ServersChanged(ctx, p.User.ID, ids)
+	}
+	s.audit(ctx, p.User.ID, "servers_apply_roles", "user", p.User.ID, map[string]any{"projects": len(ids)})
+	return &applyRoleServersOutput{Body: ApplyRoleServersResult{Projects: len(ids)}}, nil
+}
+
 // ---- project servers ---------------------------------------------------------------------
 
 // ProjectServerView is one server of a project with the roles granted to it.
@@ -559,7 +653,7 @@ func (s *Server) projectServersView(ctx context.Context, userID, projectID strin
 	if err != nil {
 		return v, err
 	}
-	used, err := s.store.ServerProjects(ctx, userID)
+	view, err := s.serverViewer(ctx, userID)
 	if err != nil {
 		return v, err
 	}
@@ -569,11 +663,11 @@ func (s *Server) projectServersView(ctx context.Context, userID, projectID strin
 	}
 	v.Servers = make([]ProjectServerView, len(list))
 	for i, ps := range list {
-		v.Servers[i] = ProjectServerView{Server: serverView(ps.Server, used[ps.Server.ID]), Roles: ps.Roles}
+		v.Servers[i] = ProjectServerView{Server: view(ps.Server), Roles: ps.Roles}
 	}
 	v.Available = make([]ServerView, len(all))
 	for i, r := range all {
-		v.Available[i] = serverView(r, used[r.ID])
+		v.Available[i] = view(r)
 	}
 	v.Roles = make([]GrantableRoleView, len(roles))
 	for i, r := range roles {

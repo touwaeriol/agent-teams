@@ -64,6 +64,8 @@ type Context struct {
 	Skills map[string]bool
 	// McpServers maps the user's MCP server names to whether the server only reads; nil skips the check.
 	McpServers map[string]bool
+	// Servers are the names of the user's remote servers; nil skips the check.
+	Servers map[string]bool
 }
 
 // Normalize fills defaults in place: fixed counts, read_only from gate, look from the layout.
@@ -93,6 +95,7 @@ func normalizeOne(r *store.Role, looks office.Looks) {
 	r.NodeIDs = dedupe(r.NodeIDs)
 	r.Skills = dedupe(r.Skills)
 	r.McpServers = dedupe(r.McpServers)
+	r.Servers = dedupe(r.Servers)
 	r.HiddenCommands = dedupe(r.HiddenCommands)
 	r.Commands = composer.NormalizeCommands(r.Commands)
 	normalizeContext(r)
@@ -207,6 +210,7 @@ func validateOne(path string, r *store.Role, c Context) []Problem {
 	}
 	out = append(out, skillProblems(path, r, c.Skills)...)
 	out = append(out, mcpProblems(path, r, c.McpServers)...)
+	out = append(out, serverProblems(path, r, c.Servers)...)
 	out = append(out, commandProblems(path, r)...)
 	out = append(out, modelProblems(path, r)...)
 	return append(out, nodeProblems(path, r, c.Nodes)...)
@@ -294,6 +298,24 @@ func mcpProblems(path string, r *store.Role, known map[string]bool) []Problem {
 	for _, name := range r.McpServers {
 		if _, ok := known[name]; known != nil && !ok {
 			return []Problem{prob(field, "没有这个 MCP 服务器：{name}", "name", name)}
+		}
+	}
+	return nil
+}
+
+// serverProblems: only member roles that are not read-only reach remote servers (the same rule as
+// project grants, store.ServerGrantReason).
+func serverProblems(path string, r *store.Role, known map[string]bool) []Problem {
+	field := path + ".servers"
+	if len(r.Servers) == 0 {
+		return nil
+	}
+	if store.ServerGrantReason(r.Tier, r.ReadOnly != nil && *r.ReadOnly, r.Gate) != "" {
+		return []Problem{prob(field, "只有非只读的成员岗位能访问服务器")}
+	}
+	for _, name := range r.Servers {
+		if known != nil && !known[name] {
+			return []Problem{prob(field, "没有这台服务器：{name}", "name", name)}
 		}
 	}
 	return nil

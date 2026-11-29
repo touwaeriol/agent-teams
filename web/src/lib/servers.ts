@@ -3,7 +3,9 @@
 // A 服务器 is a remote machine employees reach over SSH through the console; a 节点 is a machine
 // that runs agents. The credential is write-only: the page never has it after saving.
 import { $t, serverText } from "@/i18n";
-import type { GrantableRoleView, ServerTestResult, ServerView, SshAuditView } from "@/api/views";
+import type { QueryKey } from "@tanstack/vue-query";
+import type { GrantableRoleView, RoleView, ServerTestResult, ServerView, SshAuditView } from "@/api/views";
+import { canHaveServers, roleName } from "@/lib/roles";
 
 export type AuthKind = "password" | "private_key";
 
@@ -217,3 +219,22 @@ export function auditResult(
 
 /** Who did it: the employee (and role), or 你 for the user's own test connections. */
 export const auditWho = (a: Pick<SshAuditView, "employee" | "role">): string => (a.employee === "user" ? $t("你") : a.role ? `${a.employee}（${a.role}）` : a.employee || "—");
+
+/** A role template as a tick box on a server card (能访问的岗位), shaped like a project's grantable role (roleReason). */
+export type ServerRoleOption = GrantableRoleView & { on: boolean };
+
+/** Why a template cannot reach servers, as GET /api/projects/{pid}/servers says it for a project's role. */
+function templateReason(r: RoleView): GrantableRoleView["reason"] {
+  if (canHaveServers(r)) return undefined;
+  return r.tier === "member" ? "read_only" : r.tier;
+}
+
+export function serverRoleOptions(roles: RoleView[], ticked: string[]): ServerRoleOption[] {
+  return roles.map((r) => {
+    const reason = templateReason(r);
+    return { role: r.role, title: roleName(r), tier: r.tier, grantable: !reason, reason, on: ticked.includes(r.role) };
+  });
+}
+
+/** The query of one project's servers (keys.projectServers): refreshed for every project after 更新所有项目的服务器权限. */
+export const isProjectServersKey = (key: QueryKey): boolean => key.length === 3 && key[0] === "p" && key[2] === "servers";

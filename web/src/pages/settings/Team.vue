@@ -13,6 +13,7 @@ import Callout from "@/components/common/Callout.vue";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import Loading from "@/components/common/Loading.vue";
 import Spinner from "@/components/common/Spinner.vue";
+import ApplyRoleServers from "@/components/app/servers/ApplyRoleServers.vue";
 import NavButton from "@/components/shell/NavButton.vue";
 import { fromPreset, LEVEL, newRole, roleProblems, sortRoles } from "@/lib/roles";
 import PresetMenu from "./team/PresetMenu.vue";
@@ -68,8 +69,9 @@ const PILL = "rounded-full px-2.5 py-1";
             <p class="max-w-[640px] text-[13px] leading-[22px] text-muted-foreground">{{ $t("每个项目有一个项目统筹；每开一个讨论串配一个组长；成员按下面的岗位人数常驻每个项目，所有讨论串共用。") }}</p>
           </div>
         </div>
-        <div class="flex gap-2">
-          <el-button text class="h-[38px]" @click="yaml = !yaml">{{ yaml ? $t("卡片视图") : "YAML" }}</el-button>
+        <div class="flex flex-wrap gap-2">
+          <ApplyRoleServers :disabled="dirty" />
+          <el-button text class="!ml-0 h-[38px]" @click="yaml = !yaml">{{ yaml ? $t("卡片视图") : "YAML" }}</el-button>
           <template v-if="!yaml">
             <PresetMenu @pick="addPreset" />
             <el-button class="!ml-0 h-[38px]" @click="add">{{ $t("添加岗位") }}</el-button>

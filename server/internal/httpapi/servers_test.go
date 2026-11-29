@@ -429,3 +429,94 @@ func TestServerAudit(t *testing.T) {
 		t.Fatalf("other server audit = %d", r.Status)
 	}
 }
+
+// TestServerRoles: role templates tick servers (from the servers page or the roles save), and
+// apply-roles overwrites every project's servers and grants with them and notifies the gateway.
+func TestServerRoles(t *testing.T) {
+	h := newHarness(t)
+	c, me := h.signUp("a@example.com")
+	other, _ := h.signUp("b@example.com")
+	var body RolesBody
+	c.must(200, "GET", "/api/roles", nil, &body) // seeds the default templates
+	execSQL(t, h, `INSERT INTO at_roles (id, user_id, tier, role, read_only, gate) VALUES
+		('ro_t4a', $1, 'member', 'sx-dev', false, ''), ('ro_t4b', $1, 'member', 'sx-review', false, 'review')`, me.ID)
+	var prj ProjectView
+	c.must(201, "POST", "/api/projects", map[string]any{"name": "P"}, &prj)
+	var prod, staging ServerView
+	c.must(201, "POST", "/api/servers", passwordServer("prod", "203.0.113.10", 22, "x"), &prod)
+	c.must(201, "POST", "/api/servers", passwordServer("staging", "203.0.113.11", 22, "x"), &staging)
+	if len(prod.Roles) != 0 {
+		t.Fatalf("new server roles %v", prod.Roles)
+	}
+
+	setRoles := func(cl *client, status int, id string, roles ...string) ServerView {
+		var v ServerView
+		r := cl.do("PUT", "/api/servers/"+id+"/roles", map[string]any{"roles": roles})
+		if r.Status != status {
+			t.Fatalf("set roles %v = %d %s", roles, r.Status, r.Body)
+		}
+		if status == 200 {
+			r.json(t, &v)
+		}
+		return v
+	}
+	for _, bad := range []string{"sx-review", "lead", "nobody"} {
+		setRoles(c, 422, prod.ID, bad)
+	}
+	setRoles(other, 404, prod.ID, "sx-dev")
+	if v := setRoles(c, 200, prod.ID, "sx-dev"); !slices.Equal(v.Roles, []string{"sx-dev"}) {
+		t.Fatalf("set roles view %+v", v)
+	}
+	var list []ServerView
+	c.must(200, "GET", "/api/servers", nil, &list)
+	if !slices.Equal(list[0].Roles, []string{"sx-dev"}) || len(list[1].Roles) != 0 {
+		t.Fatalf("list roles %+v", list)
+	}
+	// Ticking changes the templates only: projects wait for apply-roles.
+	var v ProjectServersView
+	c.must(200, "GET", "/api/projects/"+prj.ID+"/servers", nil, &v)
+	if len(v.Servers) != 0 {
+		t.Fatalf("project changed before apply %+v", v.Servers)
+	}
+	if _, changed := h.ssh.take(); len(changed) != 0 {
+		t.Fatalf("ticking notified %v", changed)
+	}
+
+	// The roles save sees the same ticks and refuses unknown servers.
+	c.must(200, "GET", "/api/roles", nil, &body)
+	for i := range body.Roles {
+		if body.Roles[i].Role == "sx-dev" && !slices.Equal(body.Roles[i].Servers, []string{"prod"}) {
+			t.Fatalf("role servers %v", body.Roles[i].Servers)
+		}
+		if body.Roles[i].Role == "sx-dev" {
+			body.Roles[i].Servers = []string{"ghost"}
+		}
+	}
+	if r := c.do("PUT", "/api/roles", map[string]any{"roles": body.Roles}); r.Status != 422 {
+		t.Fatalf("unknown server in role = %d %s", r.Status, r.Body)
+	}
+
+	// A project-only grant is replaced by the templates' on apply.
+	c.must(200, "PUT", "/api/projects/"+prj.ID+"/servers", map[string]any{"servers": []map[string]any{
+		{"server_id": staging.ID, "roles": []string{"sx-dev"}}}}, nil)
+	h.ssh.take()
+	var res ApplyRoleServersResult
+	c.must(200, "POST", "/api/servers/apply-roles", nil, &res)
+	if res.Projects != 1 {
+		t.Fatalf("apply %+v", res)
+	}
+	c.must(200, "GET", "/api/projects/"+prj.ID+"/servers", nil, &v)
+	if len(v.Servers) != 1 || v.Servers[0].Server.Name != "prod" || !slices.Equal(v.Servers[0].Roles, []string{"sx-dev"}) {
+		t.Fatalf("after apply %+v", v.Servers)
+	}
+	if _, changed := h.ssh.take(); !slices.Equal(changed, []string{prj.ID}) {
+		t.Fatalf("apply changed %v", changed)
+	}
+	if n := countAudit(t, h, me.ID, "servers_apply_roles"); n != 1 {
+		t.Fatalf("apply audit %d", n)
+	}
+	other.must(200, "POST", "/api/servers/apply-roles", nil, &res)
+	if res.Projects != 0 {
+		t.Fatalf("other apply %+v", res)
+	}
+}
