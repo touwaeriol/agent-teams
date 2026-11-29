@@ -75,12 +75,14 @@ describe("router keeps the last project", { timeout: 30_000 }, () => {
     qc.setQueryData(keys.me, { id: "u", email: "ann@b.c", role: "member", display_name: "Ann" });
     const router = makeRouter(qc, createMemoryHistory());
     lastProject.value = null;
+    localStorage.clear();
     await router.push("/projects/p1/threads/3");
     await router.push("/sessions/new");
     await router.push("/settings/team");
     expect(lastProject.value).toBe("/projects/p1");
     const nav = mount(SettingsNav, { props: { me: { id: "u", email: "ann@b.c", role: "member" } as never }, global: { plugins: [router] } });
-    expect(nav.get("a").attributes("href")).toBe("/projects/p1");
+    // 返回项目 restores the board as it was left (lastBoard.ts): the open thread.
+    expect(nav.get("a").attributes("href")).toBe("/projects/p1/threads/3");
     await router.push("/projects");
     expect(lastProject.value).toBeNull();
     await router.push("/settings/team");
