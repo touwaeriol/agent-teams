@@ -12,6 +12,7 @@ import { listModels, type AgyModel } from "./models.js";
 import { NdjsonProcess, quietLogger, type AgyLogger, type AgySpawn, type NdjsonExit } from "./process.js";
 import { removeSidecar, writeSidecar, type AgyMcpServerConfig } from "./sidecar.js";
 import { AsyncQueue, type AgyUserMessage } from "./stream.js";
+import { workspaceCustomizations } from "./workspace.js";
 
 /** A value, or a function giving it anew on every agy start (URLs that rotate, settings that change). */
 export type Lazy<T> = T | (() => T);
@@ -319,10 +320,13 @@ class Query implements AgyQuery {
     const mcpServers = lazy(this.o.mcpServers) ?? {};
     const hookUrl = this.hookHost ? await this.hookHost.url((p, signal) => this.onHook(p, signal)) : null;
     if (this.closed) throw closedError(); // the sidecar is gone already: do not write it again
+    const cwd = this.o.cwd ?? process.cwd();
+    const workspaceDirs = [cwd, ...(this.o.additionalDirectories ?? [])];
+    this.refuseCustomizations(workspaceDirs);
     const sidecar = writeSidecar({
-      dir: this.sidecarDir, cwd: this.o.cwd ?? process.cwd(), appendSystemPrompt: this.o.appendSystemPrompt ?? "", mcpServers,
+      dir: this.sidecarDir, cwd, appendSystemPrompt: this.o.appendSystemPrompt ?? "", mcpServers,
       ...(hookUrl ? { hookCommand: (this.o.hookCommand ?? defaultHookCommand)(hookUrl) } : {}),
-      readOnly: this.o.readOnly ?? false, disallowedTools: lazy(this.o.disallowedTools) ?? [], log: this.log,
+      readOnly: this.o.readOnly ?? false, disallowedTools: lazy(this.o.disallowedTools) ?? [], workspaceDirs, log: this.log,
     });
     return [
       "--input-format", "stream-json", "--output-format", "stream-json",
@@ -331,6 +335,17 @@ class Query implements AgyQuery {
       ...(this.model ? ["--model", this.model] : []),
       ...(this.conversation ? ["--conversation", this.conversation] : []),
     ];
+  }
+
+  /** Fail-closed on hooks or MCP servers of a workspace folder besides the sidecar's (checked on every start); rule files are only reported. */
+  private refuseCustomizations(dirs: string[]): void {
+    const found = workspaceCustomizations(dirs);
+    const rules = found.filter((c) => c.kind === "prompt").map((c) => c.path);
+    const executable = found.filter((c) => c.kind === "executable").map((c) => c.path);
+    if (rules.length) this.log.warn({ found: rules }, "agy reads rule files of a workspace folder into its prompt");
+    if (!executable.length) return;
+    this.log.warn({ found: executable }, "agy not started: a workspace folder holds agy customizations");
+    throw new AgyStartError(`agy not started: it would load these workspace customizations (hooks, MCP servers, plugins) besides the session's own: ${executable.join(", ")}. Remove them, then start again.`, "workspace");
   }
 
   /** agy's init, or a failure when a result, an exit or the timeout comes first. */

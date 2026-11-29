@@ -126,8 +126,9 @@ export class AntigravityDriver implements Driver {
       hookHost: { url: (handler) => this.deps.toolhost.setHook(spec.session_id, handler)! },
       hookCommand: this.deps.hookCommand,
       canUseTool: (name, input, o) => this.canUseTool({ name, args: input }, o.toolUseId, o.signal),
+      // No --add-dir for ctx.extraDirs (the shared folder): agy would run the hooks and MCP servers anyone
+      // writing there puts in .agents/. decidePermission approves reads there instead.
       disallowedTools: () => this.deps.baseDeny?.() ?? [], readOnly: this.readOnly,
-      ...(this.ctx.extraDirs ? { additionalDirectories: this.ctx.extraDirs } : {}),
       ...(this.deps.confine ? { spawn: confined(this.deps.confine) } : {}),
       ...(this.deps.setupTimeoutMs ? { startTimeoutMs: this.deps.setupTimeoutMs } : {}),
     };
