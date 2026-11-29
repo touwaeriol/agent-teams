@@ -1,6 +1,6 @@
 import { onBeforeUnmount, ref, type Ref } from "vue";
 
-function matches(query: string): boolean {
+export function matches(query: string): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(query).matches;
 }
 
@@ -16,4 +16,5 @@ export function useMedia(query: string): Ref<boolean> {
 }
 
 /** Phone layout (below Tailwind's md). */
-export const useIsMobile = () => useMedia("(max-width: 767px)");
+export const PHONE = "(max-width: 767px)";
+export const useIsMobile = () => useMedia(PHONE);

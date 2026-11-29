@@ -3,7 +3,7 @@
 # Copy this file to .github/workflows/desktop-release.yml (the platform token cannot write
 # .github/workflows, so it lives here).
 #
-#   - Every push that touches desktop/: typecheck, tests, then unsigned-or-signed builds
+#   - Every push that touches desktop/ or clients/: typecheck, tests, then unsigned-or-signed builds
 #     uploaded as workflow artifacts (Actions → the run → Artifacts).
 #   - A tag desktop-v<version> (equal to desktop/package.json "version"): the same builds,
 #     then a GitHub Release with the installers and the latest*.yml files electron-updater
@@ -29,7 +29,7 @@ name: Desktop
 on:
   push:
     branches: ['**']   # without it, a trigger that lists tags ignores branch pushes
-    paths: ['desktop/**', '.github/workflows/desktop-release.yml']   # not applied to tag pushes
+    paths: ['desktop/**', 'clients/**', '.github/workflows/desktop-release.yml']   # not applied to tag pushes
     tags: ['desktop-v*']
   workflow_dispatch:
 

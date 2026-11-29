@@ -14,7 +14,7 @@ export function thread(no: number, patch: Partial<ThreadView> = {}): ThreadView 
 
 export function question(id: string, patch: Partial<QuestionView> = {}): QuestionView {
   return {
-    id, thread_no: 12, asker: "dev-2", task_id: null, audience: "user", kind: "question", text: "?", options: [], detail: {}, blocking: true, answer: null,
+    id, conversation_id: "c1", thread_no: 12, asker: "dev-2", task_id: null, audience: "user", kind: "question", text: "?", options: [], detail: {}, blocking: true, answer: null,
     status: "open", decided_by: null, created_at: "2026-11-14T10:00:00Z", answered_at: null, ...patch,
   };
 }

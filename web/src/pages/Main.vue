@@ -27,10 +27,12 @@ import type { ThreadViewId } from "@/components/app/threadMenu";
 import PanelDetail from "./main/PanelDetail.vue";
 import PanelList from "./main/PanelList.vue";
 import MobileOverview from "./main/MobileOverview.vue";
+import MobileProjectTabs from "./main/MobileProjectTabs.vue";
 import ThreadChips from "./main/ThreadChips.vue";
 import { COORDINATOR_COMPACT, PANEL_DEFAULT, PANEL_MIN, PANEL_WIDE, roomForChat } from "@/lib/panelWidth";
 import { useElementWidth, usePanelWidth } from "@/components/app/usePanelWidth";
 import { overviewTabOf, sidePanelOf, threadPath, type OverviewTab, type SidePanel as Panel } from "./main/logic";
+import { useMedia } from "@/lib/media";
 import { useReminderAlerts } from "@/lib/reminders";
 
 const props = withDefaults(defineProps<{ openNo?: number | null; view?: ThreadViewId | null }>(), { openNo: null, view: null });
@@ -64,7 +66,9 @@ const boardEl = ref<HTMLElement | null>(null);
 const board = useElementWidth(boardEl);
 const panelWidth = usePanelWidth(userId, board);
 /** The coordinator chat is squeezed to a strip: clip it at its own width and make it a way back. */
-const peek = computed(() => panel.value === "threads" && board.value - panelWidth.width.value < COORDINATOR_COMPACT);
+// The panel only shows from lg up (SidePanel); below that the chat has the whole width.
+const panelShown = useMedia("(min-width: 1024px)");
+const peek = computed(() => panelShown.value && panel.value === "threads" && board.value - panelWidth.width.value < COORDINATOR_COMPACT);
 /** The strip goes back to the coordinator chat: the thread closes and the panel narrows to give the chat room. */
 const backToChat = () => {
   panelWidth.set(roomForChat(panelWidth.width.value, board.value));
@@ -105,6 +109,7 @@ watchEffect(() => {
     <main ref="mainEl" :class="['relative flex min-h-0 min-w-0 flex-1', peek && 'overflow-clip']" :data-peek="peek ? '' : undefined">
       <div :class="['flex min-h-0 min-w-0 flex-1 flex-col', peek && 'min-w-[720px]']" :inert="peek || undefined">
         <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" @panel="setPanel" @schedules="schedules = true" @overview="setSheet('threads')" />
+        <MobileProjectTabs :threads="list" @threads="setSheet('threads')" />
         <ThreadChips :pid="pid" :threads="list" />
         <div class="flex-1 overflow-y-auto">
           <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 sm:px-6 sm:pt-8">
