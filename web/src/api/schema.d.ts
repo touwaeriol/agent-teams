@@ -5479,6 +5479,8 @@ export interface components {
             repo: string;
         };
         ThreadSession: {
+            /** @description The role agent the session's employee runs on (EmployeeBrief.agent_id) */
+            agent_id?: string;
             /**
              * Format: int64
              * @description The context window ContextUsed is measured against (tokens, as the runtime reports it)

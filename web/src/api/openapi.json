@@ -8823,6 +8823,10 @@
       "ThreadSession": {
         "additionalProperties": false,
         "properties": {
+          "agent_id": {
+            "description": "The role agent the session's employee runs on (EmployeeBrief.agent_id)",
+            "type": "string"
+          },
           "context_max": {
             "description": "The context window ContextUsed is measured against (tokens, as the runtime reports it)",
             "format": "int64",
