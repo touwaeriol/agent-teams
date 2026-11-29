@@ -53,10 +53,13 @@ func SessionRole(r store.Role, runtime, model, nodeID string) store.Role {
 	model = strings.TrimSpace(model)
 	switch {
 	case runtime != "":
-		r.Runtime, r.Model, r.Runtimes, r.Models = runtime, firstNonEmpty(model, r.ModelFor(runtime)), nil, nil
+		r.Runtime, r.Model, r.Runtimes, r.Models = runtime, firstNonEmpty(model, r.ModelFor("", runtime)), nil, nil
 	case model != "":
 		r.Model, r.Runtimes, r.Models = model, nil, nil
 	}
+	// The session's runtimes, models and node come from the legacy fields (AgentList derives its
+	// agents from them), so the role's per-agent nodes are dropped with node_ids.
+	r.Agents = nil
 	r.NodeIDs = []string{}
 	if nodeID != "" {
 		r.NodeIDs = []string{nodeID}

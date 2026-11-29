@@ -130,7 +130,7 @@ func InsertEmployee(ctx context.Context, tx *Tx, n NewEmployee) (Employee, error
 	err := tx.Gorm(ctx).Table("at_employees").Create(map[string]any{"id": id, "project_id": n.ProjectID,
 		"thread_id": n.ThreadID, "name": n.Name, "tier": n.Role.Tier, "role": n.Role.Role,
 		"role_id": gorm.Expr("(SELECT id FROM at_roles WHERE id = ?)", nilIfEmpty(n.Role.ID)), "runtime": runtimeOf(n.Role),
-		"instance_no": n.InstanceNo, "look": jsonOf(n.Look), "spec": jsonOf(n.Role)}).Error
+		"agent_id": agentOf(n.Role), "instance_no": n.InstanceNo, "look": jsonOf(n.Look), "spec": jsonOf(n.Role)}).Error
 	if err != nil {
 		return Employee{}, err
 	}
@@ -154,6 +154,12 @@ func runtimeOf(r store.Role) string {
 		return runtimes.Default().ID
 	}
 	return r.Runtime
+}
+
+// agentOf is the agent a new employee of the role starts on: the first enabled one of its runtime.
+func agentOf(r store.Role) string {
+	a, _ := r.Agent("", runtimeOf(r))
+	return a.ID
 }
 
 // InstantiateThread creates the thread's lead (lead-<no>) from the roles snapshot; members are

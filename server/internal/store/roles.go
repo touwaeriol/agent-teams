@@ -30,18 +30,23 @@ const (
 
 // Role is a role template (at_roles, user level). JSON tags are the RoleView of api.md.
 type Role struct {
-	ID              string            `json:"id"`
-	Tier            string            `json:"tier" enum:"coordinator,lead,member"`
-	Role            string            `json:"role"`
-	Title           string            `json:"title"`
-	Runtime         string            `json:"runtime" enum:"claude,codex,antigravity" doc:"The role's first runtime (runtimes[0])"`
-	Runtimes        []string          `json:"runtimes,omitempty" enum:"claude,codex,antigravity" gorm:"serializer:pgtext" doc:"Every runtime the role's employees may run on, in display order; each new session takes the (runtime, node) pair with the lowest load score (used quota plus live sessions), so sessions spread over them; a runtime whose quota is tight on a node is only used when every pair is. Empty: [runtime]"`
-	Models          map[string]string `json:"models,omitempty" nullable:"true" gorm:"serializer:jsonb" doc:"The model of each further runtime (runtimes[1:]), by runtime id; model is the first runtime's"`
+	ID    string `json:"id"`
+	Tier  string `json:"tier" enum:"coordinator,lead,member"`
+	Role  string `json:"role"`
+	Title string `json:"title"`
+	// Agents is the role's list of agent configurations (#70); the fields below it (runtime,
+	// runtimes, models, model, node_ids) are derived from its enabled entries for older clients
+	// and snapshots (roles.Normalize), and a client that sends no agents gets them built from
+	// those fields. AgentList reads either form.
+	Agents          []RoleAgent       `json:"agents" required:"false" gorm:"serializer:jsonb" doc:"The role's agent configurations in display order (runtime, model, candidate nodes, on/off; the same runtime may appear several times). Each new session takes the (agent, node) pair with the lowest load score (used quota plus live sessions) over the enabled ones; the order only breaks ties. Omitted on PUT: built from runtime/runtimes/models/model/node_ids. At least one must be enabled"`
+	Runtime         string            `json:"runtime" enum:"claude,codex,antigravity" doc:"Derived: the first enabled agent's runtime"`
+	Runtimes        []string          `json:"runtimes,omitempty" enum:"claude,codex,antigravity" gorm:"serializer:pgtext" doc:"Derived: the enabled agents' runtimes, each once, in order (legacy input: every runtime the role may run on; empty = [runtime])"`
+	Models          map[string]string `json:"models,omitempty" nullable:"true" gorm:"serializer:jsonb" doc:"Derived: the model of each further runtime (runtimes[1:]) by runtime id, from its first enabled agent; model is the first runtime's"`
 	Count           int               `json:"count"`
-	NodeIDs         []string          `json:"node_ids" gorm:"column:node_ids;serializer:pgtext"`
+	NodeIDs         []string          `json:"node_ids" gorm:"column:node_ids;serializer:pgtext" doc:"Derived: the union of the enabled agents' nodes ([] when one of them may run on any node). Legacy input: the candidate nodes of every runtime"`
 	Description     string            `json:"description"`
 	Instructions    string            `json:"instructions"`
-	Model           string            `json:"model" doc:"The model of the role's sessions, typed by hand (any tier; '' = the project setting, then the built-in default). Below the project setting and, for members, /model"`
+	Model           string            `json:"model" doc:"Derived: the first enabled agent's model (legacy input: the model of runtime)"`
 	Effort          string            `json:"effort"`
 	PermissionMode  string            `json:"permission_mode,omitempty" enum:"bypass,ask" doc:"bypass (default): members run without permission prompts on any node; ask: every non-read tool asks (lead or user, per the project's approval routing). Ignored for the coordinator, the lead and read-only roles"`
 	CanDelegate     bool              `json:"can_delegate"`
@@ -136,7 +141,7 @@ func (s *Store) ReplaceRoles(ctx context.Context, userID string, roles []Role) e
 }
 
 func roleColumns(r *Role) map[string]any {
-	return map[string]any{"tier": r.Tier, "role": r.Role, "title": r.Title, "runtime": r.Runtime, "runtimes": TextArray(r.Runtimes), "models": modelsJSON(r.Models), "count": r.Count,
+	return map[string]any{"tier": r.Tier, "role": r.Role, "title": r.Title, "agents": agentsJSON(r.Agents), "runtime": r.Runtime, "runtimes": TextArray(r.Runtimes), "models": modelsJSON(r.Models), "count": r.Count,
 		"node_ids": TextArray(r.NodeIDs), "description": r.Description, "instructions": r.Instructions,
 		"model": r.Model, "effort": r.Effort, "permission_mode": r.PermissionMode, "can_delegate": r.CanDelegate,
 		"read_only": r.ReadOnly != nil && *r.ReadOnly, "allowed_tools": TextArray(r.AllowedTools),
@@ -154,7 +159,69 @@ func modelsJSON(m map[string]string) any {
 	return Param(m)
 }
 
-// RuntimeList is the role's runtimes: Runtimes, or just Runtime for a role saved before roles had several.
+// RoleAgent is one agent configuration of a role (#70): what a session runs (runtime and model)
+// and where (candidate nodes). Several entries may share a runtime.
+type RoleAgent struct {
+	ID      string   `json:"id" required:"false" maxLength:"32" doc:"Unique in the role; given by the server when empty and kept afterwards (employees record the one their session runs: agent_id)"`
+	Runtime string   `json:"runtime" enum:"claude,codex,antigravity"`
+	Model   string   `json:"model" required:"false" doc:"Typed by hand; '' = the project setting (Claude: thread_model, Codex: thread_codex_model), then the built-in default. Below the project setting and, for members, /model"`
+	NodeIDs []string `json:"node_ids" required:"false" doc:"Candidate nodes ([] = any of the user's nodes; when every listed node was deleted, any node)"`
+	Enabled bool     `json:"enabled" doc:"Off: kept in the list but never scheduled"`
+}
+
+func agentsJSON(list []RoleAgent) any {
+	if list == nil {
+		list = []RoleAgent{}
+	}
+	return Param(list)
+}
+
+// AgentList is the role's agent configurations: Agents, or for a role (snapshot) saved before
+// roles had them one enabled entry per runtime (id = the runtime id, as migration 00610 fills
+// at_roles.agents) with that runtime's model and the role's nodes.
+func (r Role) AgentList() []RoleAgent {
+	if len(r.Agents) > 0 {
+		return r.Agents
+	}
+	list := r.RuntimeList()
+	out := make([]RoleAgent, len(list))
+	for i, rt := range list {
+		model := r.Model
+		if i > 0 {
+			model = r.Models[rt]
+		}
+		out[i] = RoleAgent{ID: rt, Runtime: rt, Model: model, NodeIDs: append([]string{}, r.NodeIDs...), Enabled: true}
+	}
+	return out
+}
+
+// EnabledAgents are the agents new sessions may run on, in order.
+func (r Role) EnabledAgents() []RoleAgent {
+	var out []RoleAgent
+	for _, a := range r.AgentList() {
+		if a.Enabled {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Agent is the enabled agent an employee running rt uses: the one with id when it runs rt, else
+// the first enabled one of rt (an id from before the role was edited, or none recorded yet).
+// false when no enabled agent runs rt.
+func (r Role) Agent(id, rt string) (RoleAgent, bool) {
+	enabled := r.EnabledAgents()
+	if i := slices.IndexFunc(enabled, func(a RoleAgent) bool { return a.ID == id && a.Runtime == rt }); id != "" && i >= 0 {
+		return enabled[i], true
+	}
+	if i := slices.IndexFunc(enabled, func(a RoleAgent) bool { return a.Runtime == rt }); i >= 0 {
+		return enabled[i], true
+	}
+	return RoleAgent{}, false
+}
+
+// RuntimeList is the role's runtimes: Runtimes, or just Runtime for a role saved before roles had
+// several (both derived from the enabled agents by roles.Normalize).
 func (r Role) RuntimeList() []string {
 	if len(r.Runtimes) > 0 {
 		return r.Runtimes
@@ -165,13 +232,10 @@ func (r Role) RuntimeList() []string {
 	return []string{r.Runtime}
 }
 
-// ModelFor is the role's model for one of its runtimes: Models[rt] for a further runtime, else
-// Model (the first runtime's, and the only one of a snapshot taken before roles had several).
-func (r Role) ModelFor(rt string) string {
-	if list := r.RuntimeList(); rt != list[0] && slices.Contains(list, rt) {
-		return r.Models[rt]
-	}
-	return r.Model
+// ModelFor is the role's model for an employee on agent id running rt (Agent; ” when none).
+func (r Role) ModelFor(id, rt string) string {
+	a, _ := r.Agent(id, rt)
+	return a.Model
 }
 
 func commandsJSON(list []CustomCommand) any {
