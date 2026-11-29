@@ -629,6 +629,10 @@ func firstLine(text string) string {
 // EnsureCoordinator returns the project's coordinator and its conversation, creating both
 // (no session yet: it opens with the first message).
 func (o *Orchestrator) EnsureCoordinator(ctx context.Context, userID, projectID string) (core.Employee, string, error) {
+	// Read first: only a project that has none yet needs the write path (and its project row lock).
+	if emp, conv, err := core.CoordinatorOf(ctx, o.core.Pool, projectID); !errors.Is(err, core.ErrNotFound) {
+		return emp, conv, err
+	}
 	var emp core.Employee
 	var conv string
 	err := o.core.InTx(ctx, func(tx *core.Tx) error {

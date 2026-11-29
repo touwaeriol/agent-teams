@@ -196,13 +196,13 @@ func (a *API) listQuestions(ctx context.Context, in *questionsInput) (*questions
 }
 
 func (a *API) questionViews(ctx context.Context, qs []core.Question) ([]core.QuestionView, error) {
+	noOf, err := core.ThreadNosOf(ctx, a.e.Core.Pool, qs, func(q core.Question) *string { return q.ThreadID })
+	if err != nil {
+		return nil, err
+	}
 	out := make([]core.QuestionView, 0, len(qs))
 	for _, q := range qs {
-		no, err := core.ThreadNoOf(ctx, a.e.Core.Pool, q.ThreadID)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, core.QuestionViewOf(q, no))
+		out = append(out, core.QuestionViewOf(q, noOf(q)))
 	}
 	return out, nil
 }
