@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Settings sidebar (SettingsNav board): back to projects, the settings pages, then 管理 (the /admin/* pages) for admins only.
+// Settings sidebar (SettingsNav board): back to the last project (lastProject.ts), the settings pages, then 管理 (the /admin/* pages) for admins only.
 import { $t } from "@/i18n";
 import { ArrowLeft } from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
@@ -8,6 +8,7 @@ import type { UserView } from "@/api/views";
 import Initial from "@/components/app/Initial.vue";
 import Logo from "@/components/common/Logo.vue";
 import { cn } from "@/lib/utils";
+import { backTarget, lastProject } from "./lastProject";
 
 const props = defineProps<{ me: UserView }>();
 const emit = defineEmits<{ navigate: [] }>();
@@ -102,7 +103,7 @@ const name = computed(
     </div>
     <div ref="list" class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-3">
       <RouterLink
-        to="/projects"
+        :to="backTarget(lastProject)"
         class="flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-[#4A4843] hover:bg-accent/60"
         @click="emit('navigate')"
       >
