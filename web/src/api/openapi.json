@@ -1980,6 +1980,10 @@
       "EmployeeBrief": {
         "additionalProperties": false,
         "properties": {
+          "agent_id": {
+            "description": "The role agent (RoleView.agents[].id) the employee's latest session runs, or the one its next session starts on; '' when its runtime has no enabled agent in its role copy any more",
+            "type": "string"
+          },
           "busy_elsewhere": {
             "description": "In a thread's member list: the member's claimed or running task is in another thread (thread_no names it); false elsewhere",
             "type": "boolean"
@@ -2041,6 +2045,7 @@
           "role",
           "title",
           "runtime",
+          "agent_id",
           "thread_no",
           "sort",
           "instance",
@@ -2055,6 +2060,10 @@
       "EmployeeCard": {
         "additionalProperties": false,
         "properties": {
+          "agent_id": {
+            "description": "The role agent (RoleView.agents[].id) the employee's latest session runs, or the one its next session starts on; '' when its runtime has no enabled agent in its role copy any more",
+            "type": "string"
+          },
           "busy_elsewhere": {
             "description": "In a thread's member list: the member's claimed or running task is in another thread (thread_no names it); false elsewhere",
             "type": "boolean"
@@ -2134,6 +2143,7 @@
           "role",
           "title",
           "runtime",
+          "agent_id",
           "thread_no",
           "sort",
           "instance",
@@ -6359,6 +6369,16 @@
       "Role": {
         "additionalProperties": false,
         "properties": {
+          "agents": {
+            "description": "The role's agent configurations in display order (runtime, model, candidate nodes, on/off; the same runtime may appear several times). Each new session takes the (agent, node) pair with the lowest load score (used quota plus live sessions) over the enabled ones; the order only breaks ties. Omitted on PUT: built from runtime/runtimes/models/model/node_ids. At least one must be enabled",
+            "items": {
+              "$ref": "#/components/schemas/RoleAgent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "allowed_tools": {
             "items": {
               "type": "string"
@@ -6476,20 +6496,21 @@
             ]
           },
           "model": {
-            "description": "The model of the role's sessions, typed by hand (any tier; '' = the project setting, then the built-in default). Below the project setting and, for members, /model",
+            "description": "Derived: the first enabled agent's model (legacy input: the model of runtime)",
             "type": "string"
           },
           "models": {
             "additionalProperties": {
               "type": "string"
             },
-            "description": "The model of each further runtime (runtimes[1:]), by runtime id; model is the first runtime's",
+            "description": "Derived: the model of each further runtime (runtimes[1:]) by runtime id, from its first enabled agent; model is the first runtime's",
             "type": [
               "object",
               "null"
             ]
           },
           "node_ids": {
+            "description": "Derived: the union of the enabled agents' nodes ([] when one of them may run on any node). Legacy input: the candidate nodes of every runtime",
             "items": {
               "type": "string"
             },
@@ -6517,7 +6538,7 @@
             "type": "string"
           },
           "runtime": {
-            "description": "The role's first runtime (runtimes[0])",
+            "description": "Derived: the first enabled agent's runtime",
             "enum": [
               "claude",
               "codex",
@@ -6526,7 +6547,7 @@
             "type": "string"
           },
           "runtimes": {
-            "description": "Every runtime the role's employees may run on, in display order; each new session takes the (runtime, node) pair with the lowest load score (used quota plus live sessions), so sessions spread over them; a runtime whose quota is tight on a node is only used when every pair is. Empty: [runtime]",
+            "description": "Derived: the enabled agents' runtimes, each once, in order (legacy input: every runtime the role may run on; empty = [runtime])",
             "items": {
               "enum": [
                 "claude",
@@ -6618,6 +6639,47 @@
           "compact_in_task_pct",
           "clear_after_tasks",
           "compact_focus"
+        ],
+        "type": "object"
+      },
+      "RoleAgent": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Off: kept in the list but never scheduled",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Unique in the role; given by the server when empty and kept afterwards (employees record the one their session runs: agent_id)",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "model": {
+            "description": "Typed by hand; '' = the project setting (Claude: thread_model, Codex: thread_codex_model), then the built-in default. Below the project setting and, for members, /model",
+            "type": "string"
+          },
+          "node_ids": {
+            "description": "Candidate nodes ([] = any of the user's nodes; when every listed node was deleted, any node)",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "runtime": {
+            "enum": [
+              "claude",
+              "codex",
+              "antigravity"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "enabled"
         ],
         "type": "object"
       },
