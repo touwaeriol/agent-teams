@@ -9,10 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
 import { pendingOf, resetPending, sendMessage, confirmedKeys } from "@/api/pending";
 import { persistCache, persisted, restoreCache, snapshot } from "@/api/persistCache";
+import { prefetchThread, resetPrefetch } from "@/api/prefetch";
 import { keys, useThreads, type MessagePages } from "@/api/queries";
 import type { MessageView, ThreadView } from "@/api/views";
 import { memoryStore } from "@/lib/idbStore";
-import { holdStream, isRestored, liveStaleTime, liveWrite, resetStreams, streamOpened, trackFetches } from "@/lib/liveCache";
+import { holdStream, isRestored, liveStaleTime, liveWrite, noteCursor, resetStreams, streamCursor, streamOpened, trackFetches } from "@/lib/liveCache";
 import { thread } from "./fixtures";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -189,6 +190,33 @@ describe("whose cache", () => {
     qc.setQueryData(keys.projects, []);
     await vi.advanceTimersByTimeAsync(1);
     expect(record(store)).toBeUndefined(); // nobody signed in: nothing written
+  });
+});
+
+describe("whose cache: memory", () => {
+  it("logging out or another user drops every query but me, the streams' cursors and what was prefetched", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (req: Request) => {
+      calls.push(new URL(req.url, "http://x").pathname);
+      return json(new URL(req.url, "http://x").pathname.endsWith("/messages") ? { items: [], next_cursor: null } : {});
+    }));
+    for (const next of [null, { id: "u2" }]) {
+      resetPrefetch();
+      const qc = client();
+      persist(qc, memoryStore(), "b1", undefined, 0);
+      qc.setQueryData(keys.me, { id: "u1" });
+      qc.setQueryData(keys.office("p1"), { threads: [] }); // not on disk
+      qc.setQueryData(keys.scheduling, { warn: 80 }); // under "me", but the user's
+      noteCursor("p1", "ev-9");
+      await prefetchThread(qc, "t1");
+      const fetched = calls.length;
+      qc.setQueryData(keys.me, next);
+      expect(qc.getQueryCache().getAll().map((q) => q.queryKey)).toEqual([keys.me]);
+      expect(streamCursor("p1")).toBeNull();
+      await prefetchThread(qc, "t1"); // prefetched again for the next user
+      expect(calls.length).toBeGreaterThan(fetched);
+    }
+    vi.unstubAllGlobals();
   });
 });
 

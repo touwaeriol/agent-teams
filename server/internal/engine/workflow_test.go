@@ -32,8 +32,17 @@ func TestWorkflowInLeadPrompt(t *testing.T) {
 	if !created.EnabledByDefault {
 		t.Fatal("a flow is on by default unless said")
 	}
-	bad := map[string]any{"name": "坏流程", "steps": []map[string]any{{"id": "x", "name": "X", "role": "ghost"}}, "edges": []any{}}
+	bad := map[string]any{"name": "坏流程", "steps": []map[string]any{{"id": "x y", "name": "X"}}, "edges": []any{}}
 	tm.b.must(422, "POST", "/api/workflows", bad, nil)
+	// A step's role deleted from the team since does not block saving the flow or switching its default.
+	gone := map[string]any{"name": "旧岗位流程", "steps": []map[string]any{{"id": "x", "name": "X", "role": "ghost"}}, "edges": []any{}}
+	var ghost struct {
+		ID string `json:"id"`
+	}
+	tm.b.must(201, "POST", "/api/workflows", gone, &ghost)
+	gone["enabled_by_default"] = false
+	tm.b.must(200, "PUT", "/api/workflows/"+ghost.ID, gone, nil)
+	tm.b.must(204, "DELETE", "/api/workflows/"+ghost.ID, nil, nil)
 
 	sys := openLeadPrompt(t, tm, "Flow one")
 	for _, want := range []string{"## Workflow: 开发流程", "1. 写代码 (role", "Instructions: 按任务改代码", "then → 补测试, 写文档", "合并开 PR (the lead: you", "部署 (work, optional"} {
@@ -117,7 +126,7 @@ func TestWorkflowTemplatesAPI(t *testing.T) {
 	for i, tpl := range lib.Templates {
 		drafts[i] = map[string]any{"name": tpl["name"], "description": tpl["description"], "steps": tpl["steps"], "edges": tpl["edges"], "enabled_by_default": tpl["enabled_by_default"]}
 	}
-	bad := map[string]any{"name": "坏流程", "steps": []map[string]any{{"id": "x", "name": "X", "role": "ghost"}}, "edges": []any{}}
+	bad := map[string]any{"name": "坏流程", "steps": []map[string]any{{"id": "x y", "name": "X"}}, "edges": []any{}}
 	tm.b.must(422, "POST", "/api/workflows/batch", map[string]any{"workflows": append(slices.Clone(drafts), bad)}, nil)
 	var list struct {
 		Workflows []struct {

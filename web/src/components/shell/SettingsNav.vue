@@ -51,8 +51,12 @@ const SETTINGS = [
     label: $t("工作流程"),
     hint: $t("流程图：一件事分几步、怎么做"),
   },
-  { to: "/settings/nodes",
-    icon: Cpu, label: $t("节点"), hint: $t("运行成员的机器") },
+  {
+    to: "/settings/nodes",
+    icon: Cpu,
+    label: $t("节点"),
+    hint: $t("运行成员的机器"),
+  },
   {
     to: "/settings/git",
     icon: GitBranch,
@@ -85,8 +89,12 @@ const SETTINGS = [
   },
 ];
 const ADMIN = [
-  { to: "/admin/users",
-    icon: UserCog, label: $t("用户"), hint: $t("账号、角色和节点") },
+  {
+    to: "/admin/users",
+    icon: UserCog,
+    label: $t("用户"),
+    hint: $t("账号、角色和节点"),
+  },
   {
     to: "/admin/platform",
     icon: SlidersHorizontal,
@@ -99,8 +107,12 @@ const ADMIN = [
     label: $t("内置命令和技能"),
     hint: $t("内置命令、技能"),
   },
-  { to: "/admin/feedback",
-    icon: MessageSquareText, label: $t("反馈"), hint: $t("用户提交的反馈") },
+  {
+    to: "/admin/feedback",
+    icon: MessageSquareText,
+    label: $t("反馈"),
+    hint: $t("用户提交的反馈"),
+  },
   {
     to: "/admin/jobs",
     icon: CalendarClock,
@@ -113,8 +125,12 @@ const ADMIN = [
     label: $t("GitHub App"),
     hint: $t("平台 App 的创建和状态"),
   },
-  { to: "/admin/audit",
-    icon: ScrollText, label: $t("审计日志"), hint: $t("管理操作记录") },
+  {
+    to: "/admin/audit",
+    icon: ScrollText,
+    label: $t("审计日志"),
+    hint: $t("管理操作记录"),
+  },
 ];
 const groups = computed(() => [
   { title: $t("用户设置"), items: SETTINGS },

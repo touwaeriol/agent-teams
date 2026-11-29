@@ -107,7 +107,7 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect(hook.matcher).toBe("*");
     expect(hook.hooks[0]).toMatchObject({ type: "command", timeout: 3600 });
     expect(hook.hooks[0].command).toMatch(/ agy-hook http:\/\/127\.0\.0\.1:\d+\/hook\/s_A1\/[A-Za-z0-9_-]{43}$/);
-    expect(start.settings).toEqual({ permissions: { deny: [`write_file(${sidecar})`, ...customizationDeny([start.cwd!])] } });
+    expect(start.settings).toEqual({ permissions: { deny: [`write_file(${sidecar})`, ...customizationDeny([start.cwd!], home)] } });
     expect(h!.console.ofType("hello")[0]!.body.runtimes.antigravity).toEqual({ cli: "", auth: "none", installed: false });
     // the session that opened re-checks the state the next hello reports (no timer)
     expect(h!.daemon.runtimes.get("antigravity").info()).toMatchObject({ installed: true, auth: "oauth" });
@@ -236,7 +236,7 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect(h!.console.ofType("approval.request")).toEqual([]);
     expect(h!.console.ofType("session.opened")[0]!.body.init.permission_mode).toBe("agy/ask/read_only");
     // deny rules agy enforces itself, above the hook's answers
-    expect(starts(calls())[0]!.settings.permissions.deny).toEqual([expect.stringMatching(/^write_file\(.*sessions\/s_A6\)$/), ...customizationDeny([join(h!.opts.root, "projects/p1/threads/3/s_A6")]), "write_file(*)", "read_url(*)", "execute_url(*)"]);
+    expect(starts(calls())[0]!.settings.permissions.deny).toEqual([expect.stringMatching(/^write_file\(.*sessions\/s_A6\)$/), ...customizationDeny([join(h!.opts.root, "projects/p1/threads/3/s_A6")], join(h!.dir, "agy-home")), "write_file(*)", "read_url(*)", "execute_url(*)"]);
   });
 
   it("never lets a session read agy's own login, whatever the mode", async () => {

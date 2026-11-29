@@ -14,7 +14,8 @@
 import { dehydrate, hydrate, type DehydratedState, type QueryClient, type QueryKey } from "@tanstack/vue-query";
 import { crossTab } from "@/lib/crossTab";
 import { idbStore, type KeyValueStore } from "@/lib/idbStore";
-import { markRestored } from "@/lib/liveCache";
+import { markRestored, resetStreams } from "@/lib/liveCache";
+import { resetPrefetch } from "./prefetch";
 
 export const DB_NAME = "at-query-cache";
 const RECORD = "cache";
@@ -104,11 +105,18 @@ async function restore(qc: QueryClient, store: KeyValueStore, build: string, wai
   return rec.user;
 }
 
-/** Drops the stored cache and the restored queries in memory (logout, 401, another user). */
+/**
+ * Drops the stored cache and, in memory, every query but me with the streams' resume cursors and what
+ * was prefetched: none of the previous user's data outlives logging out, a 401 or another user.
+ */
 function forget(qc: QueryClient, store: KeyValueStore) {
   void store.del(RECORD);
-  qc.removeQueries({ predicate: (q) => persisted(q.queryKey) && q.queryKey[0] !== "me" });
+  qc.removeQueries({ predicate: (q) => !isMe(q.queryKey) });
+  resetStreams();
+  resetPrefetch();
 }
+
+const isMe = (key: QueryKey) => key[0] === "me" && key.length === 1;
 
 /**
  * Writes qc to the store (throttled, and at once when the page is hidden) while a user is signed in;
@@ -145,7 +153,7 @@ export function persistCache(qc: QueryClient, store: KeyValueStore | null, build
     void qc.refetchQueries({ queryKey: ["me"], exact: true, type: "active" });
   });
   const stop = qc.getQueryCache().subscribe((e) => {
-    if (e.query.queryKey[0] === "me" && e.query.queryKey.length === 1) onMe();
+    if (isMe(e.query.queryKey)) onMe();
     if (owner && persisted(e.query.queryKey) && (e.type === "updated" || e.type === "removed")) timer ??= setTimeout(save, wait);
   });
   const hidden = () => {

@@ -29,7 +29,7 @@ func TestTemplates(t *testing.T) {
 		}
 		d := tpl.Draft()
 		Normalize(&d)
-		if err := Validate(d, map[string]bool{}); err != nil {
+		if err := Validate(d); err != nil {
 			t.Fatalf("%s: %v", tpl.Key, err)
 		}
 		checkTemplateShape(t, tpl)

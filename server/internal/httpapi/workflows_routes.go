@@ -72,36 +72,17 @@ func (s *Server) listWorkflows(ctx context.Context, _ *struct{}) (*workflowsOutp
 	return &workflowsOutput{Body: WorkflowsBody{Workflows: list}}, err
 }
 
-// memberRoleKeys is the set of the user's member role keys (what a step may name besides lead).
-func (s *Server) memberRoleKeys(ctx context.Context, userID string) (map[string]bool, error) {
-	list, err := s.ensureRoles(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]bool{}
-	for _, r := range list {
-		if r.Tier == "member" {
-			out[r.Role] = true
-		}
-	}
-	return out, nil
-}
-
-func (s *Server) checkedDraft(ctx context.Context, userID string, d workflows.FlowDraft) (workflows.FlowDraft, error) {
+func checkedDraft(d workflows.FlowDraft) (workflows.FlowDraft, error) {
 	ds := []workflows.FlowDraft{d}
-	err := s.checkDrafts(ctx, userID, ds)
+	err := checkDrafts(ds)
 	return ds[0], err
 }
 
 // checkDrafts normalizes the drafts in place and validates them; the first problem wins.
-func (s *Server) checkDrafts(ctx context.Context, userID string, ds []workflows.FlowDraft) error {
-	roles, err := s.memberRoleKeys(ctx, userID)
-	if err != nil {
-		return err
-	}
+func checkDrafts(ds []workflows.FlowDraft) error {
 	for i := range ds {
 		workflows.Normalize(&ds[i])
-		if err := workflows.Validate(ds[i], roles); err != nil {
+		if err := workflows.Validate(ds[i]); err != nil {
 			return workflowError(err)
 		}
 	}
@@ -113,7 +94,7 @@ func (s *Server) createWorkflow(ctx context.Context, in *workflowDraftInput) (*w
 	if err != nil {
 		return nil, err
 	}
-	d, err := s.checkedDraft(ctx, p.User.ID, in.Body)
+	d, err := checkedDraft(in.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +111,7 @@ func (s *Server) createWorkflows(ctx context.Context, in *workflowBatchInput) (*
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkDrafts(ctx, p.User.ID, in.Body.Workflows); err != nil {
+	if err := checkDrafts(in.Body.Workflows); err != nil {
 		return nil, err
 	}
 	list, err := workflows.CreateAll(ctx, s.store.Pool, p.User.ID, in.Body.Workflows)
@@ -155,7 +136,7 @@ func (s *Server) updateWorkflow(ctx context.Context, in *workflowUpdateInput) (*
 	if err != nil {
 		return nil, err
 	}
-	d, err := s.checkedDraft(ctx, p.User.ID, in.Body)
+	d, err := checkedDraft(in.Body)
 	if err != nil {
 		return nil, err
 	}
