@@ -17,7 +17,7 @@
 
 ### 1.1 项目事件流 `GET /api/projects/{pid}/events`
 
-- SSE，`Content-Type: text/event-stream`，`Cache-Control: no-cache`，`X-Accel-Buffering: no`，15 s 一次 `: ping`。
+- SSE，`Content-Type: text/event-stream`，`Cache-Control: no-cache`，`X-Accel-Buffering: no`，项目流和用户流 15 s 一次 `event: ping`（`id` = 当前位置，首帧也是它；网页 45 s 收不到任何帧就从最后的 id 重连），会话输出流仍是 `: ping` 注释。
 - 每帧带 `id:` 和 `event:` 名。`id` = **项目事件序号 `seq`**：`at_events` 和 `at_status_events` 共用 `at_projects.event_seq` 分配的同一个序号，按 seq 顺序提交（`architecture.md` §11.1），所以一个数字就能同时标记两类事件的位置。断线重连浏览器自动带 `Last-Event-ID`，服务端从两张表补发 `seq > Last-Event-ID` 的事件（按 seq 合并，再按 `topics`/`thread` 过滤；最多补 24 h / 5000 条，超出则发 `event: reset`，前端整体重新拉取）。过滤掉的事件不发帧，但游标照样前进（服务端在下一帧或每次 ping 前发一条只有 `id:` 的空注释帧 `id: <seq>\n: skip`，保证浏览器记住的位置不落后）。
 - 过滤：`?topics=message,thread,task,question,status…`（默认全部）、`?thread=<no>`（只要某讨论串）。办公室页用 `topics=status,thread,task,merge,ci,node,layout`。
 

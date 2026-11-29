@@ -30,8 +30,11 @@ class FakeSource {
   }
 }
 
+let wake: (() => void) | null = null;
+
 function stream(startId: string | null = null) {
   FakeSource.all = [];
+  wake = null;
   const states: StreamState[] = [];
   const events: [string, unknown, string][] = [];
   const close = openEventStream({
@@ -41,6 +44,7 @@ function stream(startId: string | null = null) {
     onEvent: (t, d, id) => events.push([t, d, id]),
     onState: (s) => states.push(s),
     create: (u) => new FakeSource(u) as unknown as EventSource,
+    onWake: (fn) => ((wake = fn), () => (wake = null)),
   });
   return { states, events, close };
 }
@@ -81,6 +85,38 @@ describe("openEventStream", () => {
     FakeSource.all[1].onerror?.();
     vi.advanceTimersByTime(60_000);
     expect(FakeSource.all).toHaveLength(2);
+    vi.useRealTimers();
+  });
+  it("reopens a silent stream from the last id; pings keep it alive", () => {
+    vi.useFakeTimers();
+    const s = stream();
+    const first = FakeSource.all[0];
+    first.readyState = 1;
+    first.onopen?.();
+    first.emit("message", "{}", "8");
+    for (let i = 0; i < 6; i++) {
+      vi.advanceTimersByTime(10_000);
+      first.emit("ping", "{}", "9");
+    }
+    expect(FakeSource.all).toHaveLength(1);
+    vi.advanceTimersByTime(50_000);
+    expect(first.closed).toBe(true);
+    expect(FakeSource.all[1].url).toBe("/api/projects/p1/events?last_event_id=9");
+    expect(s.events).toHaveLength(1);
+    s.close();
+    vi.useRealTimers();
+  });
+  it("checks at once when the tab wakes up", () => {
+    vi.useFakeTimers();
+    const s = stream();
+    FakeSource.all[0].readyState = 1;
+    wake?.();
+    expect(FakeSource.all).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 120_000); // laptop slept: no timers ran
+    wake?.();
+    expect(FakeSource.all).toHaveLength(2);
+    s.close();
+    expect(wake).toBeNull();
     vi.useRealTimers();
   });
 });
