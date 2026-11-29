@@ -15,7 +15,7 @@
 
 ## 接口
 
-`GET/POST /api/workflows`、`POST /api/workflows/batch`、`PUT/DELETE /api/workflows/{id}`、`GET /api/workflow-templates`（`internal/httpapi/workflows_routes.go`），保存时校验填了的岗位必须在用户的团队里（成员岗位或 `lead`），空岗位任何类型的步骤都可以。`enabled_by_default` 不传时为 `true`（`FlowDraft.EnabledByDefault` 是指针，`OnByDefault()` 取值）。项目用 `PATCH /api/projects/{pid}` 的 `workflows_enabled` / `workflows_disabled` 调整（各自整列替换，id 必须是自己的流程，去重，每列最多 20 个）；`ProjectView` 返回这两列。
+`GET/POST /api/workflows`、`POST /api/workflows/batch`、`PUT/DELETE /api/workflows/{id}`、`GET /api/workflow-templates`（`internal/httpapi/workflows_routes.go`），保存时校验填了的岗位必须在用户的团队里（成员岗位或 `lead`），空岗位任何类型的步骤都可以。`enabled_by_default` 创建时不传为 `true`，更新时不传保留原值（`FlowDraft.EnabledByDefault` 是指针，`OnByDefault(fallback)` 取值）。项目用 `PATCH /api/projects/{pid}` 的 `workflows_enabled` / `workflows_disabled` 调整（各自整列替换，id 必须是自己的流程，去重，每列最多 20 个）；`ProjectView` 返回这两列。
 
 ## 内置模板
 
@@ -30,7 +30,7 @@
 
 - 步骤说明 = 设计稿“每一步”的说明 + 换行 + “做完的标准：…”；类型、可选标记、连线（然后 / 条件分支 / 不通过退回）照图转写，坐标按编辑器网格（列 × 240，行 × 130）。
 - 图上指向整个并行框的退回线，模型里没有“组”，转成给框里每个步骤各连一条同样文字的退回线：功能开发的“代码审核”“CI 检查”连到开发 A、开发 B（可选的“文档和配置”不连）；调研排查的“证据够吗？”“等用户确认结论”连到三个“查…”步骤。
-- 有 3 个“等用户确认”步骤图上没有退回线，照图不补：功能开发和 Bug 修复的“等用户授权部署”本身在“需要更新服务”分支上（不授权就是走另一条分支），安全审计的“等用户决定修哪些”有一条“都不修”分支连到审计报告。
+- 有 3 个“等用户确认”步骤图上没有退回线，照图不补：功能开发和 Bug 修复的“等用户授权部署”本身在“需要更新服务”分支上（不授权就是走另一条分支），安全审计的“等用户决定修哪些”出去是“修选中的”（→ 修复）和“都不修”（→ 审计报告）两条条件分支，二选一。
 - 接口：`GET /api/workflow-templates` → `{templates: [{key, name, description, enabled_by_default, steps, edges}]}`，顺序固定；`POST /api/workflows/batch`，body `{workflows: FlowDraft[]}`（1～20 个），在一个事务里逐个校验并创建，任何一个不合法、重名或超过每用户 20 个的上限就整体回滚，返回那个问题（422）；成功 201 → `{workflows: Flow[]}`（`workflows.CreateAll`）。
 
 ## 生效

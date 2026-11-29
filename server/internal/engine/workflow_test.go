@@ -48,6 +48,11 @@ func TestWorkflowInLeadPrompt(t *testing.T) {
 		On bool   `json:"enabled_by_default"`
 	}
 	tm.b.must(201, "POST", "/api/workflows", small, &second)
+	delete(small, "enabled_by_default")
+	tm.b.must(200, "PUT", "/api/workflows/"+second.ID, small, &second)
+	if second.On {
+		t.Fatal("a PUT without enabled_by_default turned the flow on")
+	}
 	if sys := openLeadPrompt(t, tm, "Flow off"); strings.Contains(sys, "小改动") {
 		t.Fatalf("a flow off by default reached the lead %+v", second)
 	}

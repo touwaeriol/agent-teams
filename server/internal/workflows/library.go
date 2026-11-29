@@ -64,7 +64,7 @@ func Create(ctx context.Context, db store.DB, userID string, d FlowDraft) (Flow,
 	steps, edges := encode(d)
 	w, err := scan(store.QueryRow(ctx, db, `INSERT INTO at_workflows (id, user_id, name, description, steps, edges, enabled_by_default)
 		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+cols,
-		store.NewID("wf"), userID, d.Name, d.Description, steps, edges, d.OnByDefault()))
+		store.NewID("wf"), userID, d.Name, d.Description, steps, edges, d.OnByDefault(true)))
 	return w, uniqueName(err, d.Name)
 }
 
@@ -87,15 +87,16 @@ func CreateAll(ctx context.Context, db store.DB, userID string, drafts []FlowDra
 	return out, nil
 }
 
-// Update replaces a flow's content.
+// Update replaces a flow's content; enabled_by_default not given keeps the saved value.
 func Update(ctx context.Context, db store.DB, userID, id string, d FlowDraft) (Flow, error) {
-	if _, err := Get(ctx, db, userID, id); err != nil {
+	old, err := Get(ctx, db, userID, id)
+	if err != nil {
 		return Flow{}, err
 	}
 	steps, edges := encode(d)
 	w, err := scan(store.QueryRow(ctx, db, `UPDATE at_workflows SET name = $3, description = $4, steps = $5, edges = $6,
 		enabled_by_default = $7, updated_at = now() WHERE user_id = $1 AND id = $2 RETURNING `+cols,
-		userID, id, d.Name, d.Description, steps, edges, d.OnByDefault()))
+		userID, id, d.Name, d.Description, steps, edges, d.OnByDefault(old.EnabledByDefault)))
 	if store.IsNoRows(err) {
 		return w, ErrNotFound
 	}

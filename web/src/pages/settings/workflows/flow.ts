@@ -34,8 +34,9 @@ export function roleChoices(roles: RoleView[]): RoleChoice[] {
   return [...members, { value: LEAD, label: $t("组长") }];
 }
 
+/** The label of a step's role; "" when the step names none (the lead decides who does it). */
 export function roleLabel(role: string | undefined, choices: RoleChoice[]): string {
-  if (!role) return $t("我");
+  if (!role) return "";
   return choices.find((c) => c.value === role)?.label ?? $t("{role}（已不在团队）", { role });
 }
 
@@ -175,10 +176,14 @@ export function checkedFlows(flows: FlowDefault[], adj: FlowAdjust): string[] {
   return flows.filter((f) => (f.enabled_by_default ? !adj.workflows_disabled.includes(f.id) : adj.workflows_enabled.includes(f.id))).map((f) => f.id);
 }
 
-/** What to store after ticking (on) or unticking a flow: an adjustment only where it differs from the flow's default. */
-export function toggleFlow(flow: FlowDefault, adj: FlowAdjust, on: boolean): FlowAdjust {
-  const without = (ids: string[]) => ids.filter((id) => id !== flow.id);
-  const next = { workflows_enabled: without(adj.workflows_enabled), workflows_disabled: without(adj.workflows_disabled) };
+/**
+ * What to store after ticking (on) or unticking a flow: an adjustment only where it differs from the
+ * flow's default (default on → workflows_disabled, default off → workflows_enabled). Ids of flows no
+ * longer in the list are dropped.
+ */
+export function toggleFlow(flows: FlowDefault[], adj: FlowAdjust, flow: FlowDefault, on: boolean): FlowAdjust {
+  const keep = (ids: string[]) => ids.filter((id) => id !== flow.id && flows.some((f) => f.id === id));
+  const next = { workflows_enabled: keep(adj.workflows_enabled), workflows_disabled: keep(adj.workflows_disabled) };
   if (on !== flow.enabled_by_default) (on ? next.workflows_enabled : next.workflows_disabled).push(flow.id);
   return next;
 }

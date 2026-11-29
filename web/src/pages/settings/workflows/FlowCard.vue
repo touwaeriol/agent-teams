@@ -27,12 +27,15 @@ const TONE: Record<string, string> = {
       <template v-for="(col, i) in view.columns" :key="i">
         <span v-if="i > 0" class="shrink-0 text-muted-foreground" aria-hidden="true">→</span>
         <div class="flex shrink-0 flex-col gap-1.5">
-          <div v-for="s in col" :key="s.id" class="w-[112px] rounded-lg border border-border bg-panel px-2 py-1.5 shadow-sm">
+          <div v-for="s in col" :key="s.id" :class="cn('w-[112px] rounded-lg border border-border bg-panel px-2 py-1.5 shadow-sm', s.optional && 'border-dashed border-muted-foreground/60')">
             <div class="flex items-center justify-between gap-1">
               <span class="truncate text-xs font-semibold">{{ s.name }}</span>
               <span :class="cn('shrink-0 rounded px-1 text-[10px] leading-4', TONE[s.kind ?? 'work'])">{{ kindLabel(s.kind) }}</span>
             </div>
-            <div class="truncate text-[11px] text-muted-foreground">{{ roleLabel(s.role, roles) }}</div>
+            <div v-if="s.optional || s.role" class="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <span v-if="s.optional" class="shrink-0 rounded border border-dashed px-1 text-[10px] leading-4">{{ $t("可选") }}</span>
+              <span class="truncate">{{ roleLabel(s.role, roles) }}</span>
+            </div>
           </div>
         </div>
       </template>

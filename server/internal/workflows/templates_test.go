@@ -56,6 +56,10 @@ func checkTemplateShape(t *testing.T, tpl Template) {
 		if s.Role != "" {
 			t.Fatalf("%s step %s names role %q", tpl.Key, s.ID, s.Role)
 		}
+		// A step that branches only branches, so the lead takes exactly one way out.
+		if has(branchEdge, s.ID, "") && has(nextEdge, s.ID, "") {
+			t.Fatalf("%s step %s mixes branch and then edges", tpl.Key, s.ID)
+		}
 		// A user approval needs a way out when the user says no: its reject edge, a branch
 		// out of it, or a branch into it (the other branch is the "no" path).
 		if s.Kind == approvalKind && !has(rejectEdge, s.ID, "") && !has(branchEdge, s.ID, "") && !has(branchEdge, "", s.ID) {

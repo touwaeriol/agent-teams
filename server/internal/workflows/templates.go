@@ -195,8 +195,9 @@ func securityTemplate() Template {
 			chain("findings", "any_fix"),
 			edges(branchEdge, msg.K("有要修的"), from("any_fix"), "fix_ok"),
 			edges(branchEdge, msg.K("没有"), from("any_fix"), "report"),
+			edges(branchEdge, msg.K("修选中的"), from("fix_ok"), "fix"),
 			edges(branchEdge, msg.K("都不修"), from("fix_ok"), "report"),
-			chain("fix_ok", "fix", "retest", "report"),
+			chain("fix", "retest", "report"),
 			edges(rejectEdge, msg.K("没消除"), from("retest"), "fix"),
 		),
 	}

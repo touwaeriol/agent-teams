@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { reactive } from "vue";
 import type { RoleView } from "@/api/views";
-import { addEdge, checkedFlows, draftOf, flowPreview, freeName, layout, looseSteps, newStepId, presets, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
+import { type FlowAdjust, addEdge, checkedFlows, draftOf, flowPreview, freeName, layout, looseSteps, newStepId, presets, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
 
 const role = (tier: string, key: string, title: string) => ({ tier, role: key, title }) as unknown as RoleView;
 const team = [role("coordinator", "coordinator", "统筹"), role("lead", "lead", "组长"), role("member", "dev", "开发"), role("member", "qa", "测试")];
@@ -11,7 +11,8 @@ describe("workflow page logic", () => {
     const choices = roleChoices(team);
     expect(choices.map((c) => c.value)).toEqual(["dev", "qa", "lead"]);
     expect(roleLabel("qa", choices)).toBe("测试");
-    expect(roleLabel("", choices)).toBe("我");
+    expect(roleLabel("", choices)).toBe("");
+    expect(roleLabel(undefined, choices)).toBe("");
     expect(roleLabel("ghost", choices)).toContain("已不在团队");
   });
 
@@ -80,10 +81,17 @@ describe("workflow page logic", () => {
     const none = { workflows_enabled: [], workflows_disabled: [] };
     expect(checkedFlows(flows, none)).toEqual(["a", "c"]);
     expect(checkedFlows(flows, { workflows_enabled: ["b", "gone"], workflows_disabled: ["c"] })).toEqual(["a", "b"]);
-    expect(toggleFlow(flows[0]!, none, false)).toEqual({ workflows_enabled: [], workflows_disabled: ["a"] });
-    expect(toggleFlow(flows[1]!, none, true)).toEqual({ workflows_enabled: ["b"], workflows_disabled: [] });
-    expect(toggleFlow(flows[0]!, { workflows_enabled: [], workflows_disabled: ["a"] }, true)).toEqual(none);
-    expect(toggleFlow(flows[1]!, { workflows_enabled: ["b"], workflows_disabled: [] }, false)).toEqual(none);
+    const tick = (i: number, adj: FlowAdjust, on: boolean) => toggleFlow(flows, adj, flows[i]!, on);
+    // default on: unticking turns it off, ticking again clears the adjustment
+    expect(tick(0, none, false)).toEqual({ workflows_enabled: [], workflows_disabled: ["a"] });
+    expect(tick(0, { workflows_enabled: [], workflows_disabled: ["a"] }, true)).toEqual(none);
+    expect(tick(0, none, true)).toEqual(none);
+    // default off: ticking turns it on, unticking clears it
+    expect(tick(1, none, true)).toEqual({ workflows_enabled: ["b"], workflows_disabled: [] });
+    expect(tick(1, { workflows_enabled: ["b"], workflows_disabled: [] }, false)).toEqual(none);
+    expect(tick(1, none, false)).toEqual(none);
+    // ids of deleted flows are dropped, the other adjustments stay
+    expect(tick(1, { workflows_enabled: ["gone"], workflows_disabled: ["c", "old"] }, true)).toEqual({ workflows_enabled: ["b"], workflows_disabled: ["c"] });
   });
 
   it("draws a flow small: columns by depth, reject and branch notes", () => {
