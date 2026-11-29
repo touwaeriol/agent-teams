@@ -2,14 +2,14 @@
 import { $t } from "@/i18n";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { keys } from "@/api/queries";
+import { threadKeys } from "@/api/queries";
 import type { MainTaskStatus, ThreadView } from "@/api/views";
 import { cn } from "@/lib/utils";
 import CheckMark from "../CheckMark.vue";
 
 const props = defineProps<{ thread: ThreadView; id: string; title: string; status: MainTaskStatus }>();
 const toggle = useAction(() => threadActions.setMainTask(props.thread.id, props.id, props.status === "done" ? "doing" : "done"), {
-  invalidate: () => [keys.threads(props.thread.project_id)],
+  invalidate: () => threadKeys(props.thread.project_id, props.thread.id),
 });
 </script>
 
