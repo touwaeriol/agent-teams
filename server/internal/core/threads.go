@@ -193,12 +193,12 @@ func UpdateThread(ctx context.Context, tx *Tx, id string, set map[string]any) er
 
 // ThreadCountsOf computes a thread's badges.
 func ThreadCountsOf(ctx context.Context, q DB, t Thread) (ThreadCounts, error) {
-	m, err := threadCounts(ctx, q, []Thread{t})
+	m, err := ThreadCountsByID(ctx, q, []Thread{t})
 	return m[t.ID], err
 }
 
-// threadCounts computes the badges of threads (one query for all).
-func threadCounts(ctx context.Context, q DB, ts []Thread) (map[string]ThreadCounts, error) {
+// ThreadCountsByID computes the badges of threads (one query for all), by thread id.
+func ThreadCountsByID(ctx context.Context, q DB, ts []Thread) (map[string]ThreadCounts, error) {
 	ids, pids := make([]string, len(ts)), make([]string, len(ts))
 	for i, t := range ts {
 		ids[i], pids[i] = t.ID, t.ProjectID

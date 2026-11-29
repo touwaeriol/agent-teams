@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/store"
+	"gorm.io/gorm"
 )
 
 // ThreadViewsOf builds the ThreadViews of threads (same order) with a fixed number of queries:
@@ -106,7 +107,7 @@ func (b viewBatch) mainTasks() error {
 }
 
 func (b viewBatch) counts() error {
-	m, err := threadCounts(b.ctx, b.q, b.ts)
+	m, err := ThreadCountsByID(b.ctx, b.q, b.ts)
 	for i, t := range b.ts {
 		b.vs[i].Counts = m[t.ID]
 		b.vs[i].MergePolicy = m[t.ID].MergePolicy
@@ -160,17 +161,15 @@ func (b viewBatch) activity() error {
 		return err
 	}
 	var msgs []struct {
-		ConversationID string
-		CreatedAt      time.Time
+		ID        string
+		CreatedAt time.Time
 	}
-	// The newest message by id (ids grow with time) reads one index entry per conversation.
-	if err := b.q.Gorm(b.ctx).Table("at_messages").Select("DISTINCT ON (conversation_id) conversation_id, created_at").
-		Where("conversation_id IN ?", b.ids).Order("conversation_id, id DESC").Find(&msgs).Error; err != nil {
+	if err := newestMessages(b.ctx, b.q, b.ids, "created_at", "").Scan(&msgs).Error; err != nil {
 		return err
 	}
 	last := map[string]time.Time{}
 	for _, m := range msgs {
-		last[m.ConversationID] = m.CreatedAt
+		last[m.ID] = m.CreatedAt
 	}
 	latest := map[string]Deliverable{}
 	for _, d := range ds {
@@ -366,12 +365,6 @@ func ThreadNos(ctx context.Context, q DB, ids []string) (map[string]int, error) 
 	return out, err
 }
 
-// LeadLastOf is the lead's latest reply in a thread (nil: none yet).
-func LeadLastOf(ctx context.Context, q DB, threadID string) (*LeadLast, error) {
-	m, err := leadLasts(ctx, q, []string{threadID})
-	return m[threadID], err
-}
-
 // ThreadNosOf reads the numbers of the threads items point to (threadOf: the item's thread id,
 // nil for none) in one query and returns the lookup (nil: no thread, or an unknown one).
 func ThreadNosOf[T any](ctx context.Context, q DB, items []T, threadOf func(T) *string) (func(T) *int, error) {
@@ -392,14 +385,22 @@ func ThreadNosOf[T any](ctx context.Context, q DB, items []T, threadOf func(T) *
 
 func leadLasts(ctx context.Context, q DB, threadIDs []string) (map[string]*LeadLast, error) {
 	var rows []struct {
-		ConversationID string
-		LeadLast       `gorm:"embedded"`
+		ID       string
+		LeadLast `gorm:"embedded"`
 	}
-	err := q.Gorm(ctx).Table("at_messages").Select("DISTINCT ON (conversation_id) conversation_id, content AS text, created_at AS at").
-		Where("conversation_id IN ? AND role = 'leader'", threadIDs).Order("conversation_id, id DESC").Find(&rows).Error
+	err := newestMessages(ctx, q, threadIDs, "content AS text, created_at AS at", " AND role = 'leader'").Scan(&rows).Error
 	out := map[string]*LeadLast{}
 	for i := range rows {
-		out[rows[i].ConversationID] = &rows[i].LeadLast
+		out[rows[i].ID] = &rows[i].LeadLast
 	}
 	return out, err
+}
+
+// newestMessages selects cols (and the conversation as id) of each conversation's newest message
+// matching cond: a backward scan of at_messages_conversation (conversation_id, id) that stops at
+// the first match, instead of reading every message of the conversations (ids grow with time).
+func newestMessages(ctx context.Context, q DB, conversationIDs []string, cols, cond string) *gorm.DB {
+	return store.Raw(ctx, q, `SELECT c.id, m.* FROM unnest($1::text[]) AS c(id)
+		CROSS JOIN LATERAL (SELECT `+cols+` FROM at_messages WHERE conversation_id = c.id`+cond+`
+		ORDER BY id DESC LIMIT 1) m`, conversationIDs)
 }
