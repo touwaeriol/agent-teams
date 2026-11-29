@@ -3543,7 +3543,7 @@ export interface components {
         FlowDraft: {
             description?: string;
             edges?: components["schemas"]["FlowEdge"][] | null;
-            /** @description Followed by projects that did not turn it off; not given = true */
+            /** @description Followed by projects that did not turn it off; not given = true on create, unchanged on update */
             enabled_by_default?: boolean;
             name: string;
             steps: components["schemas"]["FlowStep"][] | null;

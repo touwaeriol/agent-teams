@@ -2506,7 +2506,7 @@
             ]
           },
           "enabled_by_default": {
-            "description": "Followed by projects that did not turn it off; not given = true",
+            "description": "Followed by projects that did not turn it off; not given = true on create, unchanged on update",
             "type": "boolean"
           },
           "name": {

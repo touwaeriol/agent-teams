@@ -1461,7 +1461,6 @@
   "最后在线 {last_seen_at}": "Last online {last_seen_at}",
   "最多 {MAX_FORWARD} 条": "At most {MAX_FORWARD}",
   "最多 {n} 个 MCP 服务器": "At most {n} MCP servers",
-  "最多 {n} 个流程": "At most {n} workflows",
   "最多 {n} 个流程，先删掉不用的": "At most {n} flows; delete the ones you don't use first",
   "最多可以添加 {n} 个节点": "You can add at most {n} nodes",
   "最多同时运行的会话": "Max concurrent sessions",
