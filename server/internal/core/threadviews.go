@@ -180,8 +180,8 @@ func (b viewBatch) activity() error {
 		v := &b.vs[i]
 		if d, ok := latest[t.ID]; ok {
 			no := t.No
-			v.LatestDeliverable = &DeliverableView{ID: d.ID, ProjectID: d.ProjectID, ThreadNo: &no, Kind: d.Kind, Title: d.Title,
-				URL: d.URL, Detail: d.Detail, PublishedBy: d.PublishedBy, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt}
+			dv := DeliverableViewWith(d, &no)
+			v.LatestDeliverable = &dv
 			v.LastActivityAt = later(v.LastActivityAt, d.UpdatedAt)
 		}
 		v.LastActivityAt = later(v.LastActivityAt, last[t.ID])
@@ -370,6 +370,24 @@ func ThreadNos(ctx context.Context, q DB, ids []string) (map[string]int, error) 
 func LeadLastOf(ctx context.Context, q DB, threadID string) (*LeadLast, error) {
 	m, err := leadLasts(ctx, q, []string{threadID})
 	return m[threadID], err
+}
+
+// ThreadNosOf reads the numbers of the threads items point to (threadOf: the item's thread id,
+// nil for none) in one query and returns the lookup (nil: no thread, or an unknown one).
+func ThreadNosOf[T any](ctx context.Context, q DB, items []T, threadOf func(T) *string) (func(T) *int, error) {
+	var ids []string
+	for _, it := range items {
+		if id := threadOf(it); id != nil {
+			ids = append(ids, *id)
+		}
+	}
+	nos, err := ThreadNos(ctx, q, ids)
+	return func(it T) *int {
+		if no, ok := nos[deref(threadOf(it))]; ok {
+			return &no
+		}
+		return nil
+	}, err
 }
 
 func leadLasts(ctx context.Context, q DB, threadIDs []string) (map[string]*LeadLast, error) {
