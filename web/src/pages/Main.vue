@@ -7,6 +7,7 @@ import { $t } from "@/i18n";
 import { computed, nextTick, ref, watch, watchEffect } from "vue";
 import { MessagesSquare } from "lucide-vue-next";
 import { useRoute, useRouter } from "vue-router";
+import { useIdlePrefetch } from "@/api/prefetch";
 import { flattenMessages, useCoordinator, useMe, useMessages, useProject, useThreads } from "@/api/queries";
 import type { ForwardView } from "@/api/views";
 import ForwardBar from "@/components/app/forward/ForwardBar.vue";
@@ -84,6 +85,7 @@ watch(peek, (on) => {
 const isWide = computed(() => panelWidth.width.value >= Math.min(PANEL_WIDE, panelWidth.max.value) && panelWidth.width.value > PANEL_DEFAULT);
 const openThread = (no: number) => void router.push(threadPath(pid.value, no));
 useReminderAlerts(() => list.value, openThread);
+useIdlePrefetch(() => threads.data.value);
 // Forwarding project-chat messages: the bar replaces the composer while selecting.
 const cid = computed(() => coordinator.data.value?.conversation_id);
 const chat = useMessages(cid);
