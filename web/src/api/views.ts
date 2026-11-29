@@ -109,6 +109,8 @@ export interface EmployeeBrief {
   runtime: Runtime;
   /** The role agent (RoleView.agents[].id) the employee runs on; '' when its runtime has no enabled agent in its role copy. */
   agent_id?: string;
+  /** The model the employee's sessions run (/model, project setting, its agent's, built-in); '' = the CLI picks. */
+  model?: string;
   node: { id: string; name: string; online: boolean } | null;
   look: Look;
   status: EmployeeStatusView | null;

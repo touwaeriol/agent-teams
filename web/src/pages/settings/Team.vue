@@ -43,8 +43,10 @@ const save = useAction(() => roleActions.save(ordered(draft.value ?? [])), {
     void client.invalidateQueries(conversationModels);
   },
 });
-// The server's problems with each role's agents, shown on their rows until the next save.
+// The server's problems with each role's agents, shown on their rows (by index) until the draft
+// changes: a removed, moved or added row or role would put them on another.
 const fieldErrors = computed(() => (save.error.value instanceof ApiError ? save.error.value.fields : []));
+watch(draft, () => save.error.value && save.reset());
 const layout = useOfficeLayout();
 const dirty = computed(() => draft.value !== null && isDirty(draft.value, saved.value));
 const problems = computed(() => roleProblems(draft.value ?? []));

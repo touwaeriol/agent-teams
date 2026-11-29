@@ -5,7 +5,7 @@
 import { $t } from "@/i18n";
 import type { RoleAgent, RoleView } from "@/api/views";
 import { nodeAgentProblem } from "@/components/app/session/session";
-import { modelOf, roleRuntimes, runtimeLabel, runtimesFor, type Runtime } from "./runtimes";
+import { modelOf, roleRuntimes, runsOn, runtimeLabel, runtimesFor, type Runtime } from "./runtimes";
 
 export type { RoleAgent };
 
@@ -71,6 +71,8 @@ export const toggleAgent = (list: RoleAgent[], i: number, enabled: boolean): Rol
 interface NodeState {
   id: string;
   online: boolean;
+  isolated?: boolean;
+  isolation?: string;
   clis?:
     | {
         runtime: string;
@@ -84,14 +86,15 @@ interface NodeState {
 
 /**
  * How many of the agent's candidate nodes (its node_ids, all nodes when empty or when every listed
- * node was deleted) can run its runtime now: online and its CLI report (runtime_status) has the
- * runtime installed and logged in; a node that never reported counts as ready, as the server does.
+ * node was deleted) can run its runtime now: isolated enough for it (runsOn), online and its CLI
+ * report (runtime_status) has the runtime installed and logged in; a node that never reported
+ * counts as ready, as the server does.
  */
 export function agentReadiness(a: Pick<RoleAgent, "runtime" | "node_ids">, nodes: NodeState[]): { ready: number; total: number } {
   const listed = nodes.filter((n) => (a.node_ids ?? []).includes(n.id));
   const cands = listed.length ? listed : nodes;
   return {
-    ready: cands.filter((n) => !nodeAgentProblem(n, a.runtime, runtimeLabel)).length,
+    ready: cands.filter((n) => runsOn(a.runtime, n) && !nodeAgentProblem(n, a.runtime, runtimeLabel)).length,
     total: cands.length,
   };
 }
@@ -112,27 +115,5 @@ export function agentFieldErrors(fields: { path?: string; message: string }[], i
   return out;
 }
 
-type EmployeeOf = {
-  tier: string;
-  role: string;
-  runtime: string;
-  agent_id?: string | null;
-};
-
-/**
- * The agent an employee runs on, looked up in its role template (members by role key, the lead
- * and the coordinator by tier): the one with agent_id when it runs the employee's runtime, else the
- * first enabled one of that runtime (the server's store.Role.Agent). undefined without one.
- */
-export function employeeAgent(roles: RoleView[], e: EmployeeOf): RoleAgent | undefined {
-  const role = roles.find((r) => (e.tier === "member" ? r.tier === "member" && r.role === e.role : r.tier === e.tier));
-  if (!role) return undefined;
-  const on = enabledAgents(role).filter((a) => a.runtime === e.runtime);
-  return on.find((a) => a.id === e.agent_id) ?? on[0];
-}
-
-/** where ("Claude Code · node") with the model of the employee's agent appended when it names one. */
-export function agentWhere(where: string, roles: RoleView[], e: EmployeeOf): string {
-  const model = employeeAgent(roles, e)?.model;
-  return model ? `${where} · ${model}` : where;
-}
+/** where ("Claude Code · node") with the model the employee runs (EmployeeBrief.model) appended when there is one. */
+export const withModel = (where: string, model?: string | null): string => (model ? `${where} · ${model}` : where);
