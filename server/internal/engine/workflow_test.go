@@ -1,6 +1,8 @@
 package engine_test
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -94,4 +96,50 @@ func openLeadPrompt(t *testing.T, tm *team, title string) string {
 		t.Fatal(err)
 	}
 	return *open.Claude.SystemAppend
+}
+
+// TestWorkflowTemplatesAPI: the built-in templates in order, added all at once; a batch with one
+// bad flow or past the per-user limit adds none.
+func TestWorkflowTemplatesAPI(t *testing.T) {
+	tm := startTeam(t)
+	var lib struct {
+		Templates []map[string]any `json:"templates"`
+	}
+	tm.b.must(200, "GET", "/api/workflow-templates", nil, &lib)
+	var keys []string
+	for _, tpl := range lib.Templates {
+		keys = append(keys, tpl["key"].(string))
+	}
+	if strings.Join(keys, ",") != "feature,bugfix,research,security" {
+		t.Fatalf("templates %v", keys)
+	}
+	drafts := make([]map[string]any, len(lib.Templates))
+	for i, tpl := range lib.Templates {
+		drafts[i] = map[string]any{"name": tpl["name"], "description": tpl["description"], "steps": tpl["steps"], "edges": tpl["edges"], "enabled_by_default": tpl["enabled_by_default"]}
+	}
+	bad := map[string]any{"name": "坏流程", "steps": []map[string]any{{"id": "x", "name": "X", "role": "ghost"}}, "edges": []any{}}
+	tm.b.must(422, "POST", "/api/workflows/batch", map[string]any{"workflows": append(slices.Clone(drafts), bad)}, nil)
+	var list struct {
+		Workflows []struct {
+			Name string `json:"name"`
+			On   bool   `json:"enabled_by_default"`
+		} `json:"workflows"`
+	}
+	tm.b.must(200, "GET", "/api/workflows", nil, &list)
+	if len(list.Workflows) != 0 {
+		t.Fatalf("a failed batch added %+v", list.Workflows)
+	}
+	tm.b.must(201, "POST", "/api/workflows/batch", map[string]any{"workflows": drafts}, &list)
+	if len(list.Workflows) != 4 || !list.Workflows[0].On || list.Workflows[3].On {
+		t.Fatalf("batch added %+v", list.Workflows)
+	}
+	more := make([]map[string]any, 17)
+	for i := range more {
+		more[i] = map[string]any{"name": fmt.Sprintf("流程 %d", i), "steps": []map[string]any{{"id": "a", "name": "A"}}}
+	}
+	tm.b.must(422, "POST", "/api/workflows/batch", map[string]any{"workflows": more}, nil)
+	tm.b.must(200, "GET", "/api/workflows", nil, &list)
+	if len(list.Workflows) != 4 {
+		t.Fatalf("an over-limit batch left %d flows", len(list.Workflows))
+	}
 }
