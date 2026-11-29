@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SwitchServerButton from "@/components/app/shell/SwitchServerButton.vue";
 import Logo from "@/components/common/Logo.vue";
 
 defineProps<{ subtitle: string }>();
@@ -13,6 +14,7 @@ defineProps<{ subtitle: string }>();
         <p class="leading-[22px] text-muted-foreground">{{ subtitle }}</p>
       </div>
       <slot />
+      <div class="text-center"><SwitchServerButton text /></div>
     </div>
   </div>
 </template>

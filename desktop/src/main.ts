@@ -176,6 +176,9 @@ function setupHost() {
   handle("host:open", openServer);
   handle("host:save", (state) => void saveServers(state));
   handle("host:show-connect", () => showConnect());
+  ipcMain.handle("desktop:switch-server", (event: IpcMainInvokeEvent) => {
+    if (isSameOrigin(event.senderFrame?.url ?? "", origin())) showConnect();
+  });
 }
 
 function setupMenu() {

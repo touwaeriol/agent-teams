@@ -9,7 +9,7 @@ h1 { font-size: 20px; margin: 16px 0 8px; }
 p { font-size: 14px; line-height: 1.6; margin: 0 0 20px; }
 .lead { opacity: 0.75; }
 label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-input { width: 100%; font: inherit; font-size: 15px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--muted); background: transparent; color: inherit; }
+input { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--muted); background: transparent; color: inherit; }
 input:focus { outline: 2px solid #7aa8ff; outline-offset: 1px; }
 button { font: inherit; font-size: 14px; padding: 9px 20px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
 button:hover { background: var(--accent-hover); }

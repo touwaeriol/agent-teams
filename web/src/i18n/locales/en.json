@@ -607,6 +607,7 @@
   "分片号要在 1 到 {max} 之间（收到 {got}）": "Part numbers must be between 1 and {max} (got {got})",
   "切换中…": "Switching…",
   "切换到{pendingMode}…": "Switching to {pendingMode}…",
+  "切换服务器": "Switch server",
   "切换没有成功：{error}": "Switch failed: {error}",
   "切换项目": "Switch project",
   "列表": "List",

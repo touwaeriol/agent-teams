@@ -25,5 +25,6 @@
 | `open(state)` | 保存 `state` 并打开 `state.current` |
 | `save(state)` | 只保存（移除某个服务器） |
 | `showConnect()` | 打开服务器选择页（离线页的“切换服务器”） |
+| `homeUrl()`（可选） | 当前服务器首页；离线页没有 `?url=` 时用它重试（Capacitor 的 errorPath 不带地址） |
 
 宿主保存前要再过一遍 `normalizeState`，只让纯 http(s) origin 进入窗口和权限判断。桌面端的实现在 `desktop/src/preload.ts` + `main.ts`（只对 file:// 本地页面注入，主进程再核对来源）。
