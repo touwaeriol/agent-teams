@@ -79,7 +79,10 @@ type Server struct {
 	authz   *authorizer
 
 	router *gin.Engine
-	api    huma.API
+	// handler is router behind response compression (compress.go).
+	handler http.Handler
+	assets  gzAssets
+	api     huma.API
 }
 
 // New wires the router and every operation.
@@ -109,6 +112,7 @@ func New(d Deps) *Server {
 		ext(s.api, routes)
 	}
 	s.mountPublic(s.router)
+	s.handler = compressing(s.router)
 	if s.office != nil {
 		s.office.OnChange = s.layoutChanged
 	}
@@ -196,7 +200,7 @@ func (s *Server) register(api huma.API, r gin.IRoutes) {
 }
 
 // Handler is the root http.Handler.
-func (s *Server) Handler() http.Handler { return s.router }
+func (s *Server) Handler() http.Handler { return s.handler }
 
 // Routes lists every registered route (method + gin route template).
 func (s *Server) Routes() gin.RoutesInfo { return s.router.Routes() }
