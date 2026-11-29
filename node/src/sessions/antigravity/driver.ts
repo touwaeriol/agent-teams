@@ -1,7 +1,7 @@
 // One Antigravity employee = one agy SDK query (agy-sdk/: agy's process, stream-json protocol,
 // sidecar folder, PreToolUse hook, interrupts and restarts). This driver holds the platform side:
 // session turns and their events, the platform MCP tools on the loopback tool host, permissions
-// (decidePermission, approval cards), read-only sessions, attached images, /compact.
+// (decidePermission, approval cards), read-only sessions (agy's own deny rules), attached images, /compact.
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -126,9 +126,8 @@ export class AntigravityDriver implements Driver {
       hookHost: { url: (handler) => this.deps.toolhost.setHook(spec.session_id, handler)! },
       hookCommand: this.deps.hookCommand,
       canUseTool: (name, input, o) => this.canUseTool({ name, args: input }, o.toolUseId, o.signal),
-      // No --add-dir for ctx.extraDirs (the shared folder): agy would run the hooks and MCP servers anyone
-      // writing there puts in .agents/. decidePermission approves reads there instead.
       disallowedTools: () => this.deps.baseDeny?.() ?? [], readOnly: this.readOnly,
+      ...(this.ctx.extraDirs ? { additionalDirectories: this.ctx.extraDirs } : {}),
       ...(this.deps.confine ? { spawn: confined(this.deps.confine) } : {}),
       ...(this.deps.setupTimeoutMs ? { startTimeoutMs: this.deps.setupTimeoutMs } : {}),
     };
@@ -269,7 +268,6 @@ export class AntigravityDriver implements Driver {
    */
   async setMode(change: ModeChange): Promise<ModeApplied> {
     const { mode, model } = change;
-    if (mode === "bypassPermissions" && this.readOnly) throw new Error("a read-only session cannot skip permission prompts");
     if (model && model !== this.model) {
       this.model = this.opts.model = model;
       await this.q?.setModel(model);
@@ -317,8 +315,9 @@ export class AntigravityDriver implements Driver {
 
   // ---- permissions (the SDK's canUseTool) ----
 
+  // Read-only is agy's own deny rules only (sidecar READ_ONLY_DENY): the hook adds no read-only checks.
   private async canUseTool(call: AgyToolCall, toolUseId: string, signal: AbortSignal): Promise<AgyPermissionResult> {
-    const d = decidePermission({ policy: { ...this.ctx.policy, readOnly: this.readOnly }, approval: this.approval, cwd: this.ctx.absCwd, platformTools: this.platformNames, agyDirs: [join(this.deps.home, ".gemini", "antigravity-cli", "mcp"), this.imagesDir] }, call);
+    const d = decidePermission({ policy: { ...this.ctx.policy, readOnly: false }, approval: this.approval, cwd: this.ctx.absCwd, platformTools: this.platformNames, agyDirs: [join(this.deps.home, ".gemini", "antigravity-cli", "mcp"), this.imagesDir] }, call);
     if (d.action === "deny") this.ctx.log.info({ session: this.ctx.spec.session_id, tool: call.name, reason: d.reason }, "agy tool refused");
     if (d.action !== "ask") return permissionResult(d);
     return (await this.ask(call, toolUseId, signal)) ? { behavior: "allow" } : { behavior: "deny", message: "the user did not allow it" };

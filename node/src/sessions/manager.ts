@@ -504,7 +504,6 @@ export class SessionManager implements SessionHost {
   private async applyMode(s: Session, change: ModeChange): Promise<ModeApplied> {
     const spec = s.spec;
     if (change.mode === "bypassPermissions" && spec.claude && !spec.claude.allow_dangerously_skip_permissions) throw new CommandError("unsupported", "bypassPermissions requires allow_dangerously_skip_permissions");
-    if (change.mode === "bypassPermissions" && spec.antigravity?.read_only) throw new CommandError("unsupported", "a read-only session cannot skip permission prompts");
     if (change.mode && !spec.claude && (change.mode === "plan" || change.mode === "acceptEdits")) throw new CommandError("unsupported", `${spec.runtime} has no ${change.mode} mode`);
     if (change.mode === "auto" && spec.antigravity) throw new CommandError("unsupported", "antigravity has no auto mode");
     change.dropEffort = dropsEffort(s.init?.models, change, currentMode(spec).effort);
@@ -827,7 +826,7 @@ export function rememberMode(spec: SessionOpen, change: ModeChange): void {
     if (effort) spec.codex.effort = effort;
   }
   if (spec.antigravity) {
-    if (mode === "bypassPermissions" && !spec.antigravity.read_only) spec.antigravity.approval = "auto";
+    if (mode === "bypassPermissions") spec.antigravity.approval = "auto";
     if (mode === "default") spec.antigravity.approval = "ask";
     if (model) spec.antigravity.model = model;
   }

@@ -1,12 +1,12 @@
 // The agy SDK on its own (no daemon, no platform types): fake agy (helpers/fake-agy.mjs) and agy
 // 1.5.19 streams recorded in fixtures/agy.
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AGENTS_MD_MAX, AgyExitError, customizationDeny, workspaceCustomizations, AgyPromptStream, AsyncQueue, AgyStartError, LoopbackHookHost, query, READ_ONLY_DENY, writeSidecar, parseQuota, quotaAuthFailed, windowOf, type AgyMessage, type AgyOptions, type AgyQuery, type AgyResultMessage, type CanUseTool } from "../src/agy-sdk/index.js";
+import { AGENTS_MD_MAX, AgyExitError, AgyPromptStream, AsyncQueue, AgyStartError, LoopbackHookHost, query, READ_ONLY_DENY, writeSidecar, parseQuota, quotaAuthFailed, windowOf, type AgyMessage, type AgyOptions, type AgyQuery, type AgyResultMessage, type CanUseTool } from "../src/agy-sdk/index.js";
 
 const FAKE = join(import.meta.dirname, "helpers", "fake-agy.mjs");
 const FIXTURES = join(import.meta.dirname, "fixtures", "agy");
@@ -113,9 +113,7 @@ describe("agy SDK query()", () => {
     expect(s.files!.agents).toBe(`Your working directory is ${t.dir}: create and edit files there, never in ${sidecar} (that folder only holds this session's configuration).\n\nbe brief`);
     expect(s.files!.mcp).toEqual({ mcpServers: { tools: { serverUrl: "http://127.0.0.1:9/mcp", headers: {} }, calc: { command: "node", args: ["c.mjs"], env: {} } } });
     expect(s.files!.hooks["agent-teams"].PreToolUse[0].hooks[0]).toMatchObject({ type: "command", timeout: 3600 });
-    expect(s.settings).toEqual({ permissions: { deny: ["write_file(/etc)", `write_file(${sidecar})`, ...customizationDeny([t.dir, "/shared"]), ...READ_ONLY_DENY] } });
-    expect(s.settings!.permissions.deny).toEqual(expect.arrayContaining([`write_file(${join(t.dir, ".agents")})`, "write_file(/shared/.gemini/config.json)"]));
-    expect(s.settings!.permissions.deny.filter((r) => /AGENTS\.md|GEMINI\.md/.test(r))).toEqual([]);
+    expect(s.settings).toEqual({ permissions: { deny: ["write_file(/etc)", `write_file(${sidecar})`, ...READ_ONLY_DENY] } });
     t.q.close();
     expect(existsSync(sidecar)).toBe(false);
   });
@@ -277,75 +275,6 @@ describe("agy SDK query()", () => {
   });
 });
 
-describe("agy SDK and workspace customizations (fail-closed)", () => {
-  const put = (path: string) => {
-    mkdirSync(join(path, ".."), { recursive: true });
-    writeFileSync(path, "{}");
-  };
-  const refused = async (o: Partial<AgyOptions>, file: string) => {
-    const t = start(o);
-    const err = await t.q.initialized().catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(AgyStartError);
-    expect(err).toMatchObject({ kind: "workspace" });
-    expect((err as Error).message).toContain(file);
-    expect(starts(t.calls())).toEqual([]); // agy never ran
-  };
-
-  it("refuses to start agy when cwd or an --add-dir folder holds hooks, MCP servers or a personal folder setting", async () => {
-    const cwd = scratch();
-    put(join(cwd, ".agents", "hooks.json"));
-    await refused({ cwd }, join(cwd, ".agents"));
-    const extra = scratch();
-    put(join(extra, ".gemini", "config.json"));
-    await refused({ additionalDirectories: [extra] }, join(extra, ".gemini", "config.json"));
-  });
-
-  it("starts agy on rule files (AGENTS.md, GEMINI.md) of cwd or an --add-dir folder, with a warning naming them", async () => {
-    const [cwd, extra] = [scratch(), scratch()];
-    put(join(cwd, "AGENTS.md"));
-    put(join(extra, "GEMINI.md"));
-    const warned: Array<{ o: object; m: string }> = [];
-    const t = start({ cwd, additionalDirectories: [extra], logger: { debug: () => undefined, warn: (o, m) => warned.push({ o, m }) } });
-    await expect(t.q.initialized()).resolves.toMatchObject({ conversation_id: "agy-conv-1" });
-    expect(warned).toEqual([{ o: { found: [join(cwd, "AGENTS.md"), join(extra, "GEMINI.md")] }, m: expect.stringMatching(/rule files/) }]);
-  });
-
-  it("checks the parents up to the repository root, not the subfolders", async () => {
-    const repo = scratch();
-    mkdirSync(join(repo, ".git"));
-    put(join(repo, "_agents", "mcp_config.json"));
-    mkdirSync(join(repo, "sub"));
-    await refused({ cwd: join(repo, "sub") }, join(repo, "_agents"));
-    const cwd = scratch();
-    put(join(cwd, "repo", ".agents", "hooks.json")); // a checkout below the working directory: agy does not load it
-    put(join(cwd, "repo", "AGENTS.md"));
-    const t = start({ cwd });
-    await expect(t.q.initialized()).resolves.toMatchObject({ conversation_id: "agy-conv-1" });
-  });
-
-  it("checks again on every agy start: a customization that appeared fails the next turn", async () => {
-    const cwd = scratch();
-    const t = start({ cwd });
-    expect((await t.turn("hi")).subtype).toBe("success");
-    put(join(cwd, "_agent", "hooks.json"));
-    await t.q.setModel("other"); // agy starts again for the next turn
-    const r = await t.turn("again");
-    expect(r).toMatchObject({ subtype: "error", start_failure: "workspace" });
-    expect(r.error).toContain(join(cwd, "_agent"));
-    expect(starts(t.calls())).toHaveLength(1);
-  });
-
-  it("names every spelling agy reads by kind, a dangling link too, and denies writing the executable ones only", () => {
-    const d = scratch();
-    for (const n of [".agent/x", "_agent/x", ".gemini/config.json", "AGENTS.md"]) put(join(d, n));
-    symlinkSync(join(d, "nowhere"), join(d, ".agents"));
-    const found = workspaceCustomizations([d]).sort((a, b) => a.path.localeCompare(b.path));
-    expect(found).toEqual([[".agent", "executable"], [".agents", "executable"], [".gemini/config.json", "executable"], ["AGENTS.md", "prompt"], ["_agent", "executable"]].map(([n, kind]) => ({ path: join(d, n!), kind })).sort((a, b) => a.path.localeCompare(b.path)));
-    expect(workspaceCustomizations([scratch()])).toEqual([]);
-    expect(customizationDeny(["/w"])).toEqual(["write_file(/w/.agents)", "write_file(/w/.agent)", "write_file(/w/_agents)", "write_file(/w/_agent)", "write_file(/w/.gemini/config.json)"]);
-  });
-});
-
 describe("agy SDK on recorded agy 1.5.19 streams", () => {
   const replay = async (file: string) => {
     const t = start({}, { FAKE_AGY_REPLAY: join(FIXTURES, file) });
@@ -394,7 +323,7 @@ describe("agy SDK parts", () => {
 
   it("cuts an appended system prompt over agy's rule file limit on a character boundary", () => {
     const dir = join(scratch(), "s");
-    writeSidecar({ dir, cwd: "/w", appendSystemPrompt: "测".repeat(20_000), mcpServers: {}, readOnly: false, disallowedTools: [], workspaceDirs: [], log: { debug: () => undefined, warn: () => undefined } });
+    writeSidecar({ dir, cwd: "/w", appendSystemPrompt: "测".repeat(20_000), mcpServers: {}, readOnly: false, disallowedTools: [], log: { debug: () => undefined, warn: () => undefined } });
     const md = readFileSync(join(dir, "AGENTS.md"), "utf8");
     expect(Buffer.byteLength(md)).toBeLessThanOrEqual(AGENTS_MD_MAX);
     expect(md.endsWith("测")).toBe(true);

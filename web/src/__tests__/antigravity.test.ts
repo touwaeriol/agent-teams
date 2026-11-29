@@ -7,7 +7,7 @@ import { runtimesFor } from "@/lib/runtimes";
 import { cliRows, runtimeLine, usageView } from "@/pages/settings/nodes/nodes";
 import type { RoleView } from "@/api/views";
 
-const CAVEAT = "Antigravity 的只读靠规则拦截，不是沙箱级保证：允许执行的只读命令本身仍可能写文件";
+const CAVEAT = "Antigravity 用在只读岗位时只靠 agy 原生规则禁掉写文件工具和网页访问；命令不受限制，可以通过命令写文件";
 
 describe("antigravity runtime", () => {
   it("is offered to members and the lead, not the coordinator", () => {

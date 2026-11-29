@@ -177,8 +177,6 @@ function stream() {
     }
     if (text.includes("please write")) return reply(await tool("write_file", { Path: join(process.cwd(), "notes.txt"), Content: "x", Overwrite: true, toolSummary: "Write notes.txt" }, async () => "Created file"));
     if (text.includes("read secret")) return reply(await tool("view_file", { AbsolutePath: join(process.env.HOME ?? "/", ".gemini", "antigravity-cli", "antigravity-oauth-token") }, async () => "token"));
-    const read = /^read (\/\S+)$/.exec(text);
-    if (read) return reply(await tool("view_file", { AbsolutePath: read[1] }, async () => "content"));
     const run = /run (.+)$/.exec(text);
     if (run) return reply(await tool("run_command", { CommandLine: run[1] }, async () => "ran"));
     return reply(`echo: ${text}`);
