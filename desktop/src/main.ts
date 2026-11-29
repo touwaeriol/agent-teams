@@ -10,17 +10,17 @@ import { desktopUserAgent, devServerOverride } from "./config";
 import { PROTOCOL, deepLinkToUrl, findDeepLink } from "./deeplink";
 import { menuTemplate, isDevToolsShortcut } from "./menu";
 import { classifyLink, isSameOrigin, staysInWindow } from "./navigation";
-import { CONNECT_PAGE, OFFLINE_PAGE, isLocalPage, showsOfflinePage } from "./offline";
+import { CONNECT_PAGE, OFFLINE_PAGE, SETTINGS_PAGE, isLocalPage, showsOfflinePage } from "./offline";
 import { allowPermission } from "./permissions";
-import { loadServers, saveServers } from "./serverStore";
+import { serverStore, settingsStore } from "./serverStore";
 import { servers } from "./servers";
-import { checkForUpdatesNow, startAutoUpdate, updatesEnabled } from "./updater";
+import { checkForUpdatesNow, installNow, readyUpdate, startAutoUpdate, updateMode, updatesEnabled } from "./updater";
 import { loadWindowState, trackWindowState } from "./windowStore";
 
 const APP_ID = "ai.prophey.agentteams";
 const devServer = devServerOverride(process.env, app.isPackaged);
 /** The server the window shows; null until the user picks one. */
-let appOrigin: string | null = devServer ?? loadServers().current;
+let appOrigin: string | null = devServer ?? serverStore.load().server;
 const homeUrl = () => (appOrigin ? `${appOrigin}/` : null);
 const pagesDir = pathToFileURL(join(__dirname, "connect") + "/").href;
 const isMac = process.platform === "darwin";
@@ -97,15 +97,20 @@ function createMainWindow(url: string | null) {
   win.on("closed", () => (mainWindow = null));
   mainWindow = win;
   if (url) void win.loadURL(url);
-  else showConnect();
+  else void win.loadFile(join(__dirname, CONNECT_PAGE));
 }
 
-/** The server picker in the main window. */
-function showConnect() {
-  if (!mainWindow) return createMainWindow(null);
-  void mainWindow.loadFile(join(__dirname, CONNECT_PAGE));
-  mainWindow.show();
+/** One of the shell's local pages in the main window. */
+function showLocalPage(page: string, query?: Record<string, string>) {
+  if (!mainWindow) createMainWindow(null);
+  void mainWindow!.loadFile(join(__dirname, page), { query });
+  mainWindow!.show();
 }
+
+/** The server page: connect the first time, change the server after that. */
+const showConnect = () => showLocalPage(CONNECT_PAGE);
+/** Client settings (server, updates); `check` checks for updates right away. */
+const showSettings = (check = false) => showLocalPage(SETTINGS_PAGE, check ? { check: "1" } : undefined);
 
 /** Shows the window, opening `url` in it when given (deep links). */
 function showApp(url?: string) {
@@ -156,11 +161,19 @@ async function probe(input: unknown) {
   }
 }
 
-/** Saves the picker's state and opens its current server. */
-function openServer(state: unknown) {
-  const clean = saveServers(state);
-  if (!clean.current) return;
-  appOrigin = clean.current;
+/**
+ * Saves `target` as the one server and opens it. Changing to another server signs out of the old
+ * one: its cookies, storage and cache on this machine are cleared first.
+ */
+async function openServer(target: unknown) {
+  const next = serverStore.save({ server: target }).server;
+  if (!next) return;
+  const previous = appOrigin;
+  appOrigin = next;
+  if (previous && previous !== next) {
+    await session.defaultSession.clearStorageData({ origin: previous }).catch(() => undefined);
+    await session.defaultSession.clearCache().catch(() => undefined);
+  }
   showApp(homeUrl() ?? undefined);
 }
 
@@ -171,14 +184,26 @@ function setupHost() {
       if (!isLocalPage(event.senderFrame?.url, pagesDir)) throw new Error("not allowed");
       return fn(arg);
     });
-  handle("host:get-state", () => loadServers());
+  handle("host:get-state", () => serverStore.load());
   handle("host:probe", probe);
   handle("host:open", openServer);
-  handle("host:save", (state) => void saveServers(state));
   handle("host:show-connect", () => showConnect());
-  ipcMain.handle("desktop:switch-server", (event: IpcMainInvokeEvent) => {
-    if (isSameOrigin(event.senderFrame?.url ?? "", origin())) showConnect();
+  handle("host:show-settings", () => showSettings());
+  handle("host:get-info", () => ({ version: app.getVersion(), updates: updateMode(process.env) }));
+  handle("host:get-settings", () => settingsStore.load());
+  handle("host:set-settings", (s) => void settingsStore.save(s));
+  handle("host:check-updates", () => checkForUpdatesNow());
+  handle("host:install-update", () => installNow());
+  handle("host:open-external", (url) => {
+    if (typeof url === "string" && url.startsWith("https://github.com/")) void shell.openExternal(url);
   });
+  // The site's own buttons (更换服务器, 客户端设置, the update bar): only from the current server.
+  const site = (channel: string, fn: () => unknown) =>
+    ipcMain.handle(channel, (event: IpcMainInvokeEvent) => (isSameOrigin(event.senderFrame?.url ?? "", origin()) ? fn() : undefined));
+  site("desktop:switch-server", showConnect);
+  site("desktop:open-settings", () => showSettings());
+  site("desktop:ready-update", readyUpdate);
+  site("desktop:install-update", installNow);
 }
 
 function setupMenu() {
@@ -188,11 +213,12 @@ function setupMenu() {
     devTools: devMode,
     openHome: () => (appOrigin ? showApp(homeUrl() ?? undefined) : showConnect()),
     switchServer: showConnect,
+    openSettings: () => showSettings(),
     openWebsite: () => {
       const url = currentSiteUrl();
       if (url) void shell.openExternal(url);
     },
-    checkForUpdates: updatesEnabled(process.env) ? () => void checkForUpdatesNow() : undefined,
+    checkForUpdates: updatesEnabled(process.env) ? () => showSettings(true) : undefined,
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -232,7 +258,7 @@ function main() {
     const link = findDeepLink(process.argv);
     const first = pendingUrl ?? (link && appOrigin ? deepLinkToUrl(link, appOrigin) : null);
     createMainWindow(first ?? homeUrl());
-    if (updatesEnabled(process.env)) startAutoUpdate();
+    if (updatesEnabled(process.env)) startAutoUpdate((e) => mainWindow?.webContents.send("desktop:update", e));
   });
 }
 

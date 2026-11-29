@@ -1,5 +1,8 @@
-// The server picker. The shell provides window.agentTeamsHost (README.md in this folder):
-// getState, probe (GET <origin>/healthz from outside the page, so CORS does not apply), open, save.
+// The server page. With no saved server it connects to the first one; with one saved it changes it:
+// the new address must check out first, then the shell replaces the old server (signing out of it and
+// clearing its data on this device); a failed check changes nothing. The shell provides
+// window.agentTeamsHost (README.md in this folder): getState, probe (GET <origin>/healthz from
+// outside the page, so CORS does not apply), open.
 (function () {
   "use strict";
   var S = window.AgentTeamsServers;
@@ -8,7 +11,7 @@
   var $ = function (id) {
     return document.getElementById(id);
   };
-  var state = { current: null, servers: [] };
+  var current = null;
   var busy = false;
 
   T.apply(document);
@@ -19,11 +22,14 @@
   }
 
   var ORIGIN_ERRORS = { empty: "errEmpty", invalid: "errInvalid", scheme: "errScheme" };
+  var submitText = function () {
+    return T.t(current ? "changeSubmit" : "connect");
+  };
 
   function setBusy(on) {
     busy = on;
     $("submit").disabled = on;
-    $("submit").textContent = T.t(on ? "connecting" : "connect");
+    $("submit").textContent = on ? T.t("connecting") : submitText();
   }
 
   /** Checks that `input` is an Agent Teams server and opens it; the error stays on the page otherwise. */
@@ -40,7 +46,8 @@
       if (health.error) return say("error", T.t("errNotAgentTeams", { status: health.status }));
       // http → https redirects: keep the origin the server answered from.
       var origin = S.toOrigin(res.url).origin || parsed.origin;
-      await host.open(S.remember(state, origin));
+      if (origin === current) return say("warn", T.t("sameServer"));
+      await host.open(origin);
     } catch (e) {
       say("error", T.t("errUnreachable", { detail: (e && e.message) || String(e) }));
     } finally {
@@ -48,46 +55,16 @@
     }
   }
 
-  function item(origin) {
-    var li = document.createElement("li");
-    var open = document.createElement("button");
-    open.type = "button";
-    open.className = "open";
-    open.textContent = origin.replace(/^https:\/\//, "");
-    open.title = origin;
-    open.addEventListener("click", function () {
-      $("address").value = origin;
-      connect(origin);
+  /** Change mode: the current server, the sign-out warning and a way back. */
+  function showChange() {
+    $("title").textContent = T.t("changeTitle");
+    $("lead").textContent = T.t("changeLead");
+    $("addressLabel").textContent = T.t("newAddressLabel");
+    $("currentServer").textContent = current;
+    $("submit").textContent = submitText();
+    ["currentBox", "changeNote", "cancel", "keepNote"].forEach(function (id) {
+      $(id).hidden = false;
     });
-    li.appendChild(open);
-    if (origin === state.current) {
-      var tag = document.createElement("span");
-      tag.className = "tag";
-      tag.textContent = T.t("current");
-      li.appendChild(tag);
-    }
-    var remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "remove";
-    remove.textContent = "×";
-    remove.title = remove.ariaLabel = T.t("remove");
-    remove.addEventListener("click", function () {
-      state = S.forget(state, origin);
-      host.save(state);
-      render();
-    });
-    li.appendChild(remove);
-    return li;
-  }
-
-  function render() {
-    var list = $("list");
-    list.textContent = "";
-    state.servers.forEach(function (o) {
-      list.appendChild(item(o));
-    });
-    $("recent").hidden = state.servers.length === 0;
-    $("backRow").hidden = !state.current;
   }
 
   $("form").addEventListener("submit", function (e) {
@@ -98,13 +75,13 @@
     $("address").value = S.OFFICIAL;
     connect(S.OFFICIAL);
   });
-  $("back").addEventListener("click", function () {
-    if (state.current) host.open(state);
+  $("cancel").addEventListener("click", function () {
+    if (current) host.open(current);
   });
 
   host.getState().then(function (s) {
-    state = S.normalizeState(s);
-    render();
+    current = S.normalizeState(s).server;
+    if (current) showChange();
     $("address").focus();
   });
 })();

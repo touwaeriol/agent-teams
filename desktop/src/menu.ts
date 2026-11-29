@@ -9,6 +9,7 @@ export interface MenuOptions {
   devTools: boolean;
   openHome: () => void;
   switchServer: () => void;
+  openSettings: () => void;
   openWebsite: () => void;
   checkForUpdates?: () => void;
 }
@@ -21,6 +22,8 @@ function appMenu(o: MenuOptions): MenuItemConstructorOptions {
     submenu: [
       { role: "about", label: `关于 ${o.appName}` },
       ...(o.checkForUpdates ? [{ label: "检查更新…", click: o.checkForUpdates }] : []),
+      sep,
+      { label: "设置…", accelerator: "Cmd+,", click: o.openSettings },
       sep,
       { role: "services", label: "服务" },
       sep,
@@ -35,7 +38,7 @@ function appMenu(o: MenuOptions): MenuItemConstructorOptions {
 
 const fileMenu = (o: MenuOptions): MenuItemConstructorOptions => ({
   label: "文件",
-  submenu: [{ label: "回到首页", accelerator: "CmdOrCtrl+Shift+H", click: o.openHome }, { label: "切换服务器…", click: o.switchServer }, sep, o.platform === "darwin" ? { role: "close", label: "关闭窗口" } : { role: "quit", label: "退出" }],
+  submenu: [{ label: "回到首页", accelerator: "CmdOrCtrl+Shift+H", click: o.openHome }, { label: "更换服务器…", click: o.switchServer }, ...(o.platform === "darwin" ? [] : [{ label: "设置…", accelerator: "Ctrl+,", click: o.openSettings }]), sep, o.platform === "darwin" ? { role: "close", label: "关闭窗口" } : { role: "quit", label: "退出" }],
 });
 
 const editMenu = (o: MenuOptions): MenuItemConstructorOptions => ({

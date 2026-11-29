@@ -3,7 +3,7 @@ import type { MenuItemConstructorOptions } from "electron";
 import { isDevToolsShortcut, menuTemplate } from "./menu";
 
 const noop = () => {};
-const build = (platform: NodeJS.Platform, devTools = false) => menuTemplate({ platform, appName: "Agent Teams", devTools, openHome: noop, switchServer: noop, openWebsite: noop });
+const build = (platform: NodeJS.Platform, devTools = false) => menuTemplate({ platform, appName: "Agent Teams", devTools, openHome: noop, switchServer: noop, openSettings: noop, openWebsite: noop });
 const roles = (items: MenuItemConstructorOptions[]): string[] =>
   items.flatMap((i) => [...(i.role ? [i.role] : []), ...(Array.isArray(i.submenu) ? roles(i.submenu) : [])]);
 
@@ -19,6 +19,10 @@ describe("menuTemplate", () => {
   it("shows DevTools only in development", () => {
     expect(roles(build("win32"))).not.toContain("toggleDevTools");
     expect(roles(build("win32", true))).toContain("toggleDevTools");
+  });
+  it("has 设置… once on every platform", () => {
+    const labels = (items: MenuItemConstructorOptions[]): string[] => items.flatMap((i) => [...(i.label ? [i.label] : []), ...(Array.isArray(i.submenu) ? labels(i.submenu) : [])]);
+    for (const p of ["darwin", "win32"] as const) expect(labels(build(p)).filter((l) => l === "设置…")).toHaveLength(1);
   });
   it("has no Mac app menu on Windows", () => {
     expect(roles(build("win32"))).not.toContain("hideOthers");

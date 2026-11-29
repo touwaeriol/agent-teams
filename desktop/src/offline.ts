@@ -2,6 +2,7 @@
 
 export const CONNECT_PAGE = "connect/connect.html";
 export const OFFLINE_PAGE = "connect/offline.html";
+export const SETTINGS_PAGE = "connect/settings.html";
 
 /**
  * Load failures worth the offline page: the main frame loading an http(s) page, except -3

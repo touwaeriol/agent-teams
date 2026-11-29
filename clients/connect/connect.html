@@ -11,23 +11,25 @@
     <main>
       <div class="center">
         <div class="logo" aria-hidden="true"><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="c4"></i></div>
-        <h1 data-t="connectTitle"></h1>
-        <p class="lead" data-t="connectLead"></p>
+        <h1 id="title" data-t="connectTitle"></h1>
+        <p id="lead" class="lead" data-t="connectLead"></p>
+      </div>
+      <div id="currentBox" class="card current" hidden>
+        <span class="label" data-t="current"></span>
+        <span id="currentServer" class="mono"></span>
       </div>
       <form id="form" novalidate>
-        <label for="address" data-t="addressLabel"></label>
+        <label id="addressLabel" for="address" data-t="addressLabel"></label>
         <input id="address" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="agent.example.com" />
-        <div class="row">
-          <button id="official" class="link grow" type="button" data-t="official"></button>
-          <button id="submit" type="submit" data-t="connect"></button>
-        </div>
         <p id="msg" class="msg" role="alert"></p>
+        <p id="changeNote" class="note" data-t="changeWarn" hidden></p>
+        <div class="actions">
+          <button id="submit" type="submit" data-t="connect"></button>
+          <button id="cancel" class="ghost" type="button" data-t="cancel" hidden></button>
+          <button id="official" class="link" type="button" data-t="official"></button>
+        </div>
+        <p id="keepNote" class="hint center" data-t="keepOnFail" hidden></p>
       </form>
-      <section id="recent" hidden>
-        <h2 data-t="recent"></h2>
-        <ul id="list"></ul>
-      </section>
-      <div id="backRow" class="center" hidden><button id="back" class="link" type="button" data-t="back"></button></div>
     </main>
     <script src="strings.js"></script>
     <script src="servers.js"></script>

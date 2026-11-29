@@ -1,6 +1,6 @@
-// Server addresses for the desktop and mobile shells. Anyone can run their own Agent Teams, so the
-// shells ask which server to open: what the user typed → an origin, whether a /healthz answer comes
-// from Agent Teams, and the list of servers used before. Pure. connect.html loads it as a classic
+// The server address for the desktop and mobile shells. Anyone can run their own Agent Teams, so the
+// shells ask which server to open and keep exactly one: what the user typed → an origin, and whether
+// a /healthz answer comes from Agent Teams. Pure. connect.html loads it as a classic
 // script (window.AgentTeamsServers); Node (the desktop main process and the tests) requires it.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -9,7 +9,6 @@
   "use strict";
 
   var OFFICIAL = "https://agent.prophey.ai";
-  var MAX_SERVERS = 8;
   var MAX_LENGTH = 2048;
 
   function isLoopback(host) {
@@ -57,35 +56,10 @@
     return { version: data.version };
   }
 
-  /** A stored state made safe: only bare origins, no duplicates, at most MAX_SERVERS; current is one of them. */
+  /** A stored state made safe: the one saved server, as a bare origin, or null. */
   function normalizeState(raw) {
-    var list = raw && Array.isArray(raw.servers) ? raw.servers : [];
-    var servers = [];
-    for (var i = 0; i < list.length && servers.length < MAX_SERVERS; i++) {
-      var o = asOrigin(list[i]);
-      if (o && servers.indexOf(o) < 0) servers.push(o);
-    }
-    var current = raw ? asOrigin(raw.current) : null;
-    return { current: current && servers.indexOf(current) >= 0 ? current : null, servers: servers };
+    return { server: raw ? asOrigin(raw.server) : null };
   }
 
-  /** `origin` becomes the current server, first in the list. */
-  function remember(state, origin) {
-    var rest = state.servers.filter(function (s) {
-      return s !== origin;
-    });
-    return { current: origin, servers: [origin].concat(rest).slice(0, MAX_SERVERS) };
-  }
-
-  /** `origin` leaves the list (and stops being current). */
-  function forget(state, origin) {
-    return {
-      current: state.current === origin ? null : state.current,
-      servers: state.servers.filter(function (s) {
-        return s !== origin;
-      }),
-    };
-  }
-
-  return { OFFICIAL: OFFICIAL, MAX_SERVERS: MAX_SERVERS, toOrigin: toOrigin, checkHealth: checkHealth, normalizeState: normalizeState, remember: remember, forget: forget };
+  return { OFFICIAL: OFFICIAL, toOrigin: toOrigin, checkHealth: checkHealth, normalizeState: normalizeState };
 });

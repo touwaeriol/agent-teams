@@ -1,6 +1,6 @@
 # Agent Teams 桌面端（Mac / Windows）
 
-一个 Electron 壳。任何人都可以自己部署 Agent Teams，所以壳不写死站点：第一次启动显示“连接到 Agent Teams”，填服务器地址（或点“使用官方服务器” https://agent.prophey.ai），壳请求 `<地址>/healthz` 确认是 Agent Teams 后，窗口直接打开那个站点，在站点自己的登录页登录。以后启动直接打开上次的服务器；“文件 → 切换服务器…”可以换一台或回到最近用过的（最多记 8 个，各自的登录状态互不影响）。服务器选择页和离线页是和手机端共用的本地页面，在 [`../clients/connect`](../clients/connect/README.md)。
+一个 Electron 壳。任何人都可以自己部署 Agent Teams，所以壳不写死站点：第一次启动显示“连接到 Agent Teams”，填服务器地址（或点“使用官方服务器” https://agent.prophey.ai），壳请求 `<地址>/healthz` 确认是 Agent Teams 后，窗口直接打开那个站点，在站点自己的登录页登录。同时只保存一个服务器，以后启动直接打开它；要换就用“文件 → 更换服务器…”（Mac 在应用菜单的“设置…”里也有）、站点设置里的“服务器与更新”或离线页：新地址校验通过才替换，并清掉旧服务器的登录和缓存。服务器页、客户端设置和离线页是和手机端共用的本地页面，在 [`../clients/connect`](../clients/connect/README.md)。
 
 网页、接口和资源都来自同一个站点，所以 cookie、CSRF、SSE、语音 WebSocket 的 Origin 校验、交付物 iframe 都跟在浏览器里一样，**web/ 和 server/ 不需要为桌面端做任何改动**。网页由服务器自己提供，永远和那台服务器的版本一致；网页更新后，用户下次打开（或重新加载）就是新版，只有壳本身的改动才需要发新安装包。
 
@@ -55,16 +55,17 @@ AGENT_TEAMS_URL=http://127.0.0.1:5173 npm start
 | 方面 | 做法 |
 | --- | --- |
 | 窗口 | 记住大小、位置和是否最大化（保存在 userData/window-state.json；显示器拔掉后位置作废，只保留大小）。只允许一个实例，再次启动会聚焦已有窗口。Mac 关窗口只是隐藏（页面继续运行，提醒和通知照常），点 Dock 图标重新显示；Windows 关掉所有窗口就退出。 |
-| 安全 | contextIsolation、sandbox 打开，nodeIntegration 关闭，禁用 `<webview>`。网页拿不到任何 Node 能力，只能读 `window.agentTeamsDesktop.version` / `.platform`。 |
+| 安全 | contextIsolation、sandbox 打开，nodeIntegration 关闭，禁用 `<webview>`。网页拿不到任何 Node 能力，只有 `window.agentTeamsDesktop`：`version`、`platform`，以及只对当前服务器生效的 `switchServer`、`openSettings`、`onUpdate`、`installUpdate`。 |
 | 链接 | 同源（与加载的站点同协议、同域名、同端口）的跳转留在 App 里；`window.open` 打开同源地址（比如讨论串菜单里的“在新窗口中打开”）会在 App 里开新窗口。其他 http/https 链接和 mailto: 交给系统浏览器 / 邮件程序打开；其他协议（file:、javascript: 等）直接拒绝。 |
 | 跳到 GitHub 的流程 | 设置里的“连接 GitHub”、安装 GitHub App、创建 App：这些表单在 github.com 和站点之间来回提交，所以在 App 窗口里走完（`navigation.ts` 的 `FLOW_ORIGINS`），结束时 GitHub 跳回站点。GitHub 页面里点开的其他链接仍交给系统浏览器。 |
 | 权限 | 只对当前服务器放行：麦克风（只要音频，摄像头拒绝）、通知、剪贴板写入。其他权限（定位、摄像头、剪贴板读取、MIDI、USB 等）和其他来源（比如交付物 iframe）一律拒绝。 |
 | 深链接 | 注册 `agentteams://` 协议。`agentteams://projects/<pid>/threads/12` 打开当前服务器上的 `/projects/<pid>/threads/12`，其他路径同理（`/sessions/new`、`/projects/<pid>/deliverables` 等，见 web/src/router.ts）。只接受站点上的路径：带协议的（`agentteams://https://…`）、带反斜杠或控制字符的、超过 2048 字符的都会被忽略。Mac 走 open-url 事件，Windows 走第二个实例的命令行参数。 |
 | 菜单 | Mac：应用菜单、文件、编辑（没有它 Cmd+C/V 不能用）、显示（重新加载、缩放、全屏）、窗口、帮助。Windows：同样的菜单，菜单栏默认隐藏，按 Alt 显示。 |
-| 服务器 | 选择页填的地址先过 `servers.js`（补 https://、去掉路径），再由主进程请求 `/healthz`（不受页面 CORS 限制，跟随 http→https 重定向并记下最终的 origin），确认是 Agent Teams 才保存并打开。http 且不是本机的地址会提示：密码明文传输、语音输入不可用。导航、权限、深链接都只认**当前**服务器；没选服务器时深链接打开选择页。 |
-| 离线 | 主页面加载失败（断网、DNS、证书……）时显示本地提示页（四种语言），带“重试”和“切换服务器”；网络恢复（online 事件）时自动重新加载原来的地址。 |
+| 服务器 | 服务器页填的地址先过 `servers.js`（补 https://、去掉路径），再由主进程请求 `/healthz`（不受页面 CORS 限制，跟随 http→https 重定向并记下最终的 origin），确认是 Agent Teams 才保存并打开；换服务器时先 `clearStorageData({ origin: 旧服务器 })` + 清缓存。http 且不是本机的地址会提示：密码明文传输、语音输入不可用。导航、权限、深链接都只认**当前**服务器；没选服务器时深链接打开服务器页。 |
+| 离线 | 主页面加载失败（断网、DNS、证书……）时显示本地提示页（四种语言），带“重试”和“更换服务器”；网络恢复（online 事件）时自动重新加载原来的地址。 |
 | 下载 | 用 Electron 默认行为：附件、共享文件的下载会弹出系统保存对话框。附件的下载按钮是普通链接，会被 302 重定向到对象存储（rustfs.prophey.ai）的预签名地址，所以壳**不拦截跨域重定向**（will-redirect），否则下载会被打断。 |
 | User-Agent | 原来的 UA 后面追加 `AgentTeamsDesktop/<版本号>`，网页以后可以据此识别桌面端。 |
+| 更新 | `updater.ts`：打包版启动时和每 6 小时检查 GitHub Releases（`desktop-v*`）。“自动更新”（客户端设置，存在 userData/settings.json，默认开）开着时后台下载、退出时安装，下完后站点顶部出现“客户端新版本已下载好”横幅（立即重启 / 退出时再装）；关着时只发系统通知，点它才下载。没签名的 Mac 包不能自己安装，只链接到发布页。菜单“检查更新…”打开客户端设置并立即检查。 |
 | 通知 | Windows 上设了 AppUserModelId（`ai.prophey.agentteams`），否则系统通知弹不出来。 |
 
 ## 图标

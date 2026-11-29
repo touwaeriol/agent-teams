@@ -42,25 +42,16 @@ describe("checkHealth", () => {
   });
 });
 
-describe("server list", () => {
-  it("normalizeState keeps only bare origins, unique, at most MAX_SERVERS", () => {
-    const many = Array.from({ length: 12 }, (_, i) => `https://s${i}.example`);
-    const state = servers.normalizeState({ current: "https://s1.example", servers: ["https://s1.example", "https://s1.example", "javascript:alert(1)", "https://a.example/path", 7, ...many] });
-    expect(state.current).toBe("https://s1.example");
-    expect(state.servers).toHaveLength(servers.MAX_SERVERS);
-    expect(state.servers.slice(0, 2)).toEqual(["https://s1.example", "https://s0.example"]);
+describe("saved server", () => {
+  it("normalizeState keeps one bare origin", () => {
+    expect(servers.normalizeState({ server: "https://a.example" })).toEqual({ server: "https://a.example" });
   });
-  it("normalizeState drops a current server that is not in the list, and garbage", () => {
-    expect(servers.normalizeState({ current: "https://x.example", servers: [] })).toEqual({ current: null, servers: [] });
-    expect(servers.normalizeState(null)).toEqual({ current: null, servers: [] });
-    expect(servers.normalizeState("x")).toEqual({ current: null, servers: [] });
-  });
-  it("remember puts the server first and makes it current; forget removes it", () => {
-    const start = { current: "https://a.example", servers: ["https://a.example", "https://b.example"] };
-    const next = servers.remember(start, "https://b.example");
-    expect(next).toEqual({ current: "https://b.example", servers: ["https://b.example", "https://a.example"] });
-    expect(servers.forget(next, "https://b.example")).toEqual({ current: null, servers: ["https://a.example"] });
-    expect(servers.forget(next, "https://a.example").current).toBe("https://b.example");
+  it("normalizeState drops paths, other schemes and garbage", () => {
+    expect(servers.normalizeState({ server: "https://a.example/path" })).toEqual({ server: null });
+    expect(servers.normalizeState({ server: "javascript:alert(1)" })).toEqual({ server: null });
+    expect(servers.normalizeState({ server: 7 })).toEqual({ server: null });
+    expect(servers.normalizeState(null)).toEqual({ server: null });
+    expect(servers.normalizeState("x")).toEqual({ server: null });
   });
 });
 

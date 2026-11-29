@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'" />
+    <title>Agent Teams</title>
+    <link rel="stylesheet" href="page.css" />
+  </head>
+  <body>
+    <main>
+      <div class="card update">
+        <div class="app-head">
+          <div class="app-icon" aria-hidden="true">AT</div>
+          <div>
+            <h1 id="title"></h1>
+            <p id="current" class="hint"></p>
+          </div>
+        </div>
+        <pre id="notes" class="notes" hidden></pre>
+        <p class="hint" data-t="updateInstallHint"></p>
+        <div class="actions">
+          <button id="download" type="button" data-t="downloadInstall"></button>
+          <div class="row">
+            <button id="later" class="ghost grow" type="button" data-t="remindLater"></button>
+            <button id="skip" class="ghost grow" type="button" data-t="skipVersion"></button>
+          </div>
+        </div>
+      </div>
+    </main>
+    <script src="strings.js"></script>
+    <script src="servers.js"></script>
+    <script src="updates.js"></script>
+    <script src="update-page.js"></script>
+  </body>
+</html>
