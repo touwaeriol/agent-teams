@@ -16339,6 +16339,58 @@
         ]
       }
     },
+    "/api/projects/{pid}/threads/{no}": {
+      "get": {
+        "operationId": "get-project-thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "no",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One thread of a project by its number (a page opened at a thread's address need not wait for the list)",
+        "tags": [
+          "threads"
+        ]
+      }
+    },
     "/api/projects/{pid}/uploads": {
       "post": {
         "operationId": "create-upload",
