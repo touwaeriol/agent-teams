@@ -3,12 +3,12 @@
 // open across a deploy reloads instead of stopping when a lazy chunk is gone.
 import { QueryClient } from "@tanstack/vue-query";
 import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "vue-router";
 import { keys } from "@/api/queries";
 import SettingsNav from "@/components/shell/SettingsNav.vue";
-import { backTarget, lastProject, projectHome } from "@/components/shell/lastProject";
-import { isChunkLoadError, shouldReload } from "@/lib/staleChunk";
+import { backTarget, lastProject, nextLastProject, projectHome } from "@/components/shell/lastProject";
+import { isChunkLoadError, reloadTo, shouldReload } from "@/lib/staleChunk";
 import { makeRouter } from "@/router";
 
 describe("projectHome / backTarget", () => {
@@ -17,6 +17,12 @@ describe("projectHome / backTarget", () => {
     expect(projectHome("/projects/p1/threads/3/tasks")).toBe("/projects/p1");
     expect(projectHome("/sessions/s1")).toBe("/sessions/s1");
     for (const path of ["/projects", "/projects/new", "/sessions/new", "/inbox", "/me", "/settings/team", "/"]) expect(projectHome(path)).toBeNull();
+  });
+  it("keeps the last project across other pages, drops it on the projects list", () => {
+    expect(nextLastProject(null, "/projects/p1/threads/3")).toBe("/projects/p1");
+    for (const path of ["/inbox", "/me", "/sessions/new", "/projects/new", "/settings/team", "/admin/users"]) expect(nextLastProject("/projects/p1", path)).toBe("/projects/p1");
+    expect(nextLastProject("/projects/p1", "/sessions/s2")).toBe("/sessions/s2");
+    expect(nextLastProject("/projects/p1", "/projects")).toBeNull();
   });
   it("goes to the last project, else the projects page", () => {
     expect(backTarget("/projects/p1")).toBe("/projects/p1");
@@ -44,6 +50,25 @@ describe("stale chunks", () => {
   });
 });
 
+describe("reloadTo", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("still reloads, without throwing, when sessionStorage is unavailable", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    expect(reloadTo("/#stale-1")).toBe(true);
+    expect(reloadTo("/#stale-1")).toBe(true);
+  });
+  it("reloads a target once, then declines", () => {
+    sessionStorage.clear();
+    expect(reloadTo("/#stale-2")).toBe(true);
+    expect(reloadTo("/#stale-2")).toBe(false);
+  });
+});
+
 describe("router keeps the last project", { timeout: 30_000 }, () => {
   it("remembers project pages, forgets on the projects list, ignores settings", async () => {
     const qc = new QueryClient();
@@ -51,6 +76,7 @@ describe("router keeps the last project", { timeout: 30_000 }, () => {
     const router = makeRouter(qc, createMemoryHistory());
     lastProject.value = null;
     await router.push("/projects/p1/threads/3");
+    await router.push("/sessions/new");
     await router.push("/settings/team");
     expect(lastProject.value).toBe("/projects/p1");
     const nav = mount(SettingsNav, { props: { me: { id: "u", email: "ann@b.c", role: "member" } as never }, global: { plugins: [router] } });

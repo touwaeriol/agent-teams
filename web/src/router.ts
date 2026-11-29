@@ -4,9 +4,11 @@ import type { QueryClient } from "@tanstack/vue-query";
 import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteLocationRaw, type RouteRecordRaw, type RouteRecordRedirectOption, type RouterHistory } from "vue-router";
 import { client, unwrap } from "@/api/client";
 import { keys } from "@/api/queries";
-import { lastProject, projectHome } from "@/components/shell/lastProject";
+import { lastProject, nextLastProject } from "@/components/shell/lastProject";
+import { $t } from "@/i18n";
 import { PHONE, matches } from "@/lib/media";
 import { isChunkLoadError, reloadTo } from "@/lib/staleChunk";
+import { toast } from "@/lib/toast";
 import type { UserView } from "@/api/views";
 
 export const projectRoutes: RouteRecordRaw[] = [
@@ -63,7 +65,7 @@ export const routes: RouteRecordRaw[] = [
   { path: "/login", component: () => import("@/pages/Login.vue"), meta: { public: true } },
   { path: "/projects/:pid/office", component: () => import("@/pages/Office.vue") },
   { path: "/projects/:pid/deliverables/:id", component: () => import("@/pages/DesignViewer.vue") },
-  { path: "/", component: () => import("@/components/shell/ProjectShellRoute.vue"), meta: { shell: "project" }, children: projectRoutes },
+  { path: "/", component: () => import("@/components/shell/ProjectShellRoute.vue"), children: projectRoutes },
   { path: "/", component: () => import("@/components/shell/SettingsShellRoute.vue"), children: settingsRoutes },
   { path: "/admin", component: () => import("@/components/shell/AdminShellRoute.vue"), meta: { admin: true }, children: adminRoutes },
   { path: "/settings/admin", redirect: moved("/admin") },
@@ -112,11 +114,12 @@ export function makeRouter(qc: QueryClient, history: RouterHistory = createWebHi
   const router = createRouter({ history, routes });
   router.beforeEach(async (to) => guard(to, qc.getQueryData<UserView | null>(keys.me) ?? (await currentUser(qc))));
   router.afterEach((to, _from, failure) => {
-    if (!failure && to.meta.shell === "project") lastProject.value = projectHome(to.path);
+    if (!failure) lastProject.value = nextLastProject(lastProject.value, to.path);
   });
-  // A page opened before a deploy cannot load the new build's chunks: load the target as a new page instead of stopping.
+  // A page opened before a deploy cannot load the new build's chunks: load the target as a new page instead of stopping
+  // (once; if that page fails the same way, ask the user to refresh).
   router.onError((error, to) => {
-    if (isChunkLoadError(error)) reloadTo(to.fullPath);
+    if (isChunkLoadError(error) && !reloadTo(to.fullPath)) toast.warning($t("页面版本已更新，请刷新"));
   });
   return router;
 }
