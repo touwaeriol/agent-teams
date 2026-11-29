@@ -87,6 +87,8 @@ type Service struct {
 	Reviews Reviewer
 	// Schedules creates and changes scheduled tasks (schedule_* tools; the timers runner).
 	Schedules ScheduleRunner
+	// ServerGit installs repository tokens on remote servers (server_git_access).
+	ServerGit ServerGit
 }
 
 // Reviewer is the approvals engine as review_permission needs it.
@@ -128,7 +130,7 @@ func (s *Service) table() map[string]handler {
 		protocol.ToolMessageCoordinator: s.messageCoordinator,
 		protocol.ToolScheduleCreate:     s.scheduleCreate, protocol.ToolScheduleList: s.scheduleList,
 		protocol.ToolScheduleUpdate: s.scheduleUpdate, protocol.ToolScheduleCancel: s.scheduleCancel,
-		protocol.ToolReadAttachment: s.readAttachment,
+		protocol.ToolReadAttachment: s.readAttachment, protocol.ToolServerGitAccess: s.serverGitAccess,
 	}
 }
 

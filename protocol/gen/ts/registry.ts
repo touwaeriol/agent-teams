@@ -183,6 +183,7 @@ export interface ToolInputs {
   schedule_list: T.ScheduleListInput;
   schedule_update: T.ScheduleUpdateInput;
   send_message: T.SendMessageInput;
+  server_git_access: T.ServerGitAccessInput;
   set_status: T.SetStatusInput;
   tell_user: T.TellUserInput;
   thread_status: T.ThreadStatusInput;
@@ -235,6 +236,7 @@ export interface ToolResults {
   schedule_list: unknown;
   schedule_update: unknown;
   send_message: unknown;
+  server_git_access: T.ServerGitAccessResult;
   set_status: unknown;
   tell_user: unknown;
   thread_status: T.ThreadStatusResult;
@@ -553,6 +555,13 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     requires: null,
     description: "Leave a message for a teammate (instance name) or for the lead (\"lead\"). Busy recipients get it after their current turn.",
     input_schema: {"description":"Leave a message for a teammate (instance name) or for the lead (\"lead\"). Busy recipients get it after their current turn.","type":"object","required":["to","text"],"additionalProperties":false,"properties":{"to":{"type":"string","minLength":1},"text":{"type":"string","minLength":1},"attachments":{"description":"Attachments to hand over with this message or task (ids from a message's attachment block, at most 20; duplicates are dropped). They must belong to this project. The recipient's daemon downloads them into its .attachments/ folder.","type":"array","maxItems":20,"items":{"description":"Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.","type":"string","pattern":"^img_[0-9A-Za-z]{1,60}$"}}}},
+  },
+  server_git_access: {
+    tiers: ["member"],
+    blocking: [],
+    requires: null,
+    description: "Give git on one of your remote servers (a Host in your ssh config) access to a GitHub repository of this project for a while, so `git clone/fetch/pull https://github.com/<owner>/<name>.git` (and, with write, `git push`) works there without any credential. The platform writes a short-lived GitHub App token to the server through its own login and configures a git credential helper for that repository only; you never see the token. It expires after `minutes` (at most 60) or when your session ends, whichever comes first, and is then revoked. Use the HTTPS URL on the server (not git@github.com). Only repositories connected through the GitHub App can be used; for others, and for jobs that must outlive your session, the server needs its own deploy key. Call it again to extend access.",
+    input_schema: {"description":"Give git on one of your remote servers (a Host in your ssh config) access to a GitHub repository of this project for a while, so `git clone/fetch/pull https://github.com/<owner>/<name>.git` (and, with write, `git push`) works there without any credential. The platform writes a short-lived GitHub App token to the server through its own login and configures a git credential helper for that repository only; you never see the token. It expires after `minutes` (at most 60) or when your session ends, whichever comes first, and is then revoked. Use the HTTPS URL on the server (not git@github.com). Only repositories connected through the GitHub App can be used; for others, and for jobs that must outlive your session, the server needs its own deploy key. Call it again to extend access.","type":"object","required":["server"],"additionalProperties":false,"properties":{"server":{"description":"The server's name, as in `ssh <name>`.","type":"string","minLength":1,"maxLength":63},"repo":{"description":"owner/name of a project repository; may be left out when the project has only one.","type":"string","maxLength":200},"write":{"description":"true also allows pushing (contents write); default read-only. Push only to branches you are meant to push to.","type":"boolean"},"minutes":{"description":"How long access lasts, 5 to 60 minutes (default 60).","type":"integer","minimum":5,"maximum":60}}},
   },
   set_status: {
     tiers: ["coordinator","lead","member"],

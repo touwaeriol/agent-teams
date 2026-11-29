@@ -5106,6 +5106,41 @@ export interface SendMessageInput {
   attachments?: AttachmentIds;
 }
 /**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "ServerGitAccessResult".
+ */
+export interface ServerGitAccessResult {
+  server: string;
+  repo: string;
+  write: boolean;
+  expires_at: string;
+  clone_url: string;
+}
+/**
+ * Give git on one of your remote servers (a Host in your ssh config) access to a GitHub repository of this project for a while, so `git clone/fetch/pull https://github.com/<owner>/<name>.git` (and, with write, `git push`) works there without any credential. The platform writes a short-lived GitHub App token to the server through its own login and configures a git credential helper for that repository only; you never see the token. It expires after `minutes` (at most 60) or when your session ends, whichever comes first, and is then revoked. Use the HTTPS URL on the server (not git@github.com). Only repositories connected through the GitHub App can be used; for others, and for jobs that must outlive your session, the server needs its own deploy key. Call it again to extend access.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "ServerGitAccessInput".
+ */
+export interface ServerGitAccessInput {
+  /**
+   * The server's name, as in `ssh <name>`.
+   */
+  server: string;
+  /**
+   * owner/name of a project repository; may be left out when the project has only one.
+   */
+  repo?: string;
+  /**
+   * true also allows pushing (contents write); default read-only. Push only to branches you are meant to push to.
+   */
+  write?: boolean;
+  /**
+   * How long access lasts, 5 to 60 minutes (default 60).
+   */
+  minutes?: number;
+}
+/**
  * Set your speech-bubble text in the office (one short sentence on what you are doing). Call it when you switch work; it does not change your state or position and expires after 10 minutes.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema

@@ -204,7 +204,7 @@
 | 其它子系统 | 拒绝 | 只放行 `sftp` |
 | 本地端口转发 `direct-tcpip`（`ssh -L`） | **不支持**（以后按服务器开关） | 风险：把目标服务器变成进入其内网的跳板（例如连目标机房里的数据库）。开了也只允许服务器配置里列出的 `目的主机:端口`（默认只 `127.0.0.1:*` 的指定端口），由**目标 sshd** 去连（网关在后段开 `direct-tcpip` channel），网关本身从不主动连这些地址；证书要带 `permit-port-forwarding` |
 | 远程转发 `tcpip-forward`（`ssh -R`） | 不支持 | 会让目标反向连进节点或网关，没有部署场景需要 |
-| agent 转发 | 不支持 | 会让目标服务器反过来用会话 agent 签名（等于把会话身份交给目标机上的任何人）；部署需要的 git 拉取请在目标机上用它自己的部署密钥 |
+| agent 转发 | 不支持 | 会让目标服务器反过来用会话 agent 签名（等于把会话身份交给目标机上的任何人）；部署需要的 git 拉取请在目标机上用它自己的部署密钥，或在会话期间用 `server_git_access` 装一个临时令牌（§10.5） |
 | X11 | 不支持 | 无图形需求；X11 转发是公认的高风险面（目标可读写节点的显示） |
 | `keepalive@openssh.com` 等全局请求 | 回应 | 保活 |
 
@@ -635,6 +635,16 @@ sequenceDiagram
     H-->>G: 输出给 git，或只放进那一次 gh 子进程的 GH_TOKEN
     Note over G,H: 认证失败时 git 调 erase：守护进程清缓存，下一次 cred.request 带 force_refresh，控制台跳过缓存重新铸造
 ```
+
+### 10.5 服务器上的 Git：`server_git_access`（2026-11-29）
+
+成员在服务器上要拉（或推）项目仓库时调平台工具 `server_git_access(server, repo?, write?, minutes?)`。不做 agent 转发（§5.2），也不把凭证转发进 SSH 连接，而是由控制台**用网关自己的登录**往服务器装一个临时令牌：
+
+- 只给 **GitHub App** 连接的仓库：`ghops.FreshToken` 现铸一个不进缓存的安装令牌（读：contents/pull_requests/metadata 只读；写：contents write，项目允许改工作流时加 workflows），所以撤销它不会影响节点正在用的缓存令牌。个人令牌和独立仓库的凭据长期有效，拒绝（`ghops.ErrNotApp`）。
+- 授权和员工自己 `ssh` 一样：`SessionServerGrant`（成员、非只读、项目把服务器授权给了岗位）。
+- 网关（`sshgw.RunForSession`）登录服务器，开一个 exec 通道跑 `servergit/install.sh`，令牌只走 stdin：写到 `/dev/shm/agent-teams-git-<uid>/<owner>__<name>/<到期unix>-<id>`（`/dev/shm` 不可写时 `~/.agent-teams/git-tokens/`，目录 0700 且必须属于本用户），装一个不含秘密的凭据助手 `~/.agent-teams/git-credential`，在 `~/.agent-teams/gitconfig` 里只对 `https://github.com/<owner>/<name>(.git)` 配置它（先清空该地址的其他助手），`~/.gitconfig` 加一行 `include.path`。审计照常写 `at_ssh_audit`（`kind=exec`，`detail.by=platform`），命令行里没有令牌。
+- 有效期 5–60 分钟（默认 60），记在 `at_server_git_tokens`（令牌用 SecretBox 密封，迁移 00600）。后台任务 `server-git-tokens`（每分钟）在到期或会话结束（closed/crashed）后撤销令牌（`DELETE /installation/token`）并 `rm` 文件；凭据助手自己也会跳过并删除过期文件，所以服务器连不上时最多留一个已撤销或已过期的令牌文件。
+- 残余风险：有效期内服务器上的 root 和同一用户的其他进程能读到令牌（只限这一个仓库、最多一小时、能推送时受 GitHub 分支保护约束）。需要在会话结束后继续跑的任务（定时部署）仍应给服务器配它自己的部署密钥。
 
 ## 11. 凭证存储和轮换
 

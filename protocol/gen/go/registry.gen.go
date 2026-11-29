@@ -175,6 +175,7 @@ const (
 	ToolScheduleList       = "schedule_list"
 	ToolScheduleUpdate     = "schedule_update"
 	ToolSendMessage        = "send_message"
+	ToolServerGitAccess    = "server_git_access"
 	ToolSetStatus          = "set_status"
 	ToolTellUser           = "tell_user"
 	ToolThreadStatus       = "thread_status"
@@ -355,6 +356,10 @@ var Tools = map[string]ToolMeta{
 	ToolSendMessage: {
 		Tiers: []Tier{TierLead, TierMember}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(SendMessageInput) }, NewResult: nil,
+	},
+	ToolServerGitAccess: {
+		Tiers: []Tier{TierMember}, Blocking: nil, Requires: "",
+		NewInput: func() any { return new(ServerGitAccessInput) }, NewResult: func() any { return new(ServerGitAccessResult) },
 	},
 	ToolSetStatus: {
 		Tiers: []Tier{TierCoordinator, TierLead, TierMember}, Blocking: nil, Requires: "",

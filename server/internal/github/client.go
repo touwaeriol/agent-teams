@@ -289,3 +289,13 @@ func (c *Client) UserInstallations(ctx context.Context, userToken string) ([]Ins
 	_, err := c.do(ctx, call{method: "GET", path: "/user/installations", token: userToken, query: q}, &out)
 	return out.Installations, err
 }
+
+// RevokeInstallationToken revokes an installation token with itself; one GitHub already dropped
+// (expired or revoked, 401) counts as revoked.
+func (c *Client) RevokeInstallationToken(ctx context.Context, token string) error {
+	status, err := c.Do(ctx, "DELETE", "/installation/token", token, nil, nil)
+	if status == 401 {
+		return nil
+	}
+	return err
+}
