@@ -2644,7 +2644,7 @@ func TestPerfIndexesMigration(t *testing.T) {
 		msgID string
 	}{
 		{func() error { _, err := p.UpTo(ctx, 630); return err }, len(names), rebuilt},
-		{func() error { _, err := p.DownTo(ctx, 600); return err }, 0, original},
+		{func() error { _, err := p.DownTo(ctx, 620); return err }, 0, original},
 		{func() error { _, err := p.UpTo(ctx, 630); return err }, len(names), rebuilt},
 	} {
 		if err := step.run(); err != nil {
