@@ -114,7 +114,8 @@ describe("agy SDK query()", () => {
     expect(s.files!.mcp).toEqual({ mcpServers: { tools: { serverUrl: "http://127.0.0.1:9/mcp", headers: {} }, calc: { command: "node", args: ["c.mjs"], env: {} } } });
     expect(s.files!.hooks["agent-teams"].PreToolUse[0].hooks[0]).toMatchObject({ type: "command", timeout: 3600 });
     expect(s.settings).toEqual({ permissions: { deny: ["write_file(/etc)", `write_file(${sidecar})`, ...customizationDeny([t.dir, "/shared"]), ...READ_ONLY_DENY] } });
-    expect(s.settings!.permissions.deny).toEqual(expect.arrayContaining([`write_file(${join(t.dir, ".agents")})`, "write_file(/shared/AGENTS.md)"]));
+    expect(s.settings!.permissions.deny).toEqual(expect.arrayContaining([`write_file(${join(t.dir, ".agents")})`, "write_file(/shared/.gemini/config.json)"]));
+    expect(s.settings!.permissions.deny.filter((r) => /AGENTS\.md|GEMINI\.md/.test(r))).toEqual([]);
     t.q.close();
     expect(existsSync(sidecar)).toBe(false);
   });
@@ -290,13 +291,23 @@ describe("agy SDK and workspace customizations (fail-closed)", () => {
     expect(starts(t.calls())).toEqual([]); // agy never ran
   };
 
-  it("refuses to start agy when cwd or an --add-dir folder holds hooks, MCP servers or rules", async () => {
+  it("refuses to start agy when cwd or an --add-dir folder holds hooks, MCP servers or a personal folder setting", async () => {
     const cwd = scratch();
     put(join(cwd, ".agents", "hooks.json"));
     await refused({ cwd }, join(cwd, ".agents"));
     const extra = scratch();
-    put(join(extra, "AGENTS.md"));
-    await refused({ additionalDirectories: [extra] }, join(extra, "AGENTS.md"));
+    put(join(extra, ".gemini", "config.json"));
+    await refused({ additionalDirectories: [extra] }, join(extra, ".gemini", "config.json"));
+  });
+
+  it("starts agy on rule files (AGENTS.md, GEMINI.md) of cwd or an --add-dir folder, with a warning naming them", async () => {
+    const [cwd, extra] = [scratch(), scratch()];
+    put(join(cwd, "AGENTS.md"));
+    put(join(extra, "GEMINI.md"));
+    const warned: Array<{ o: object; m: string }> = [];
+    const t = start({ cwd, additionalDirectories: [extra], logger: { debug: () => undefined, warn: (o, m) => warned.push({ o, m }) } });
+    await expect(t.q.initialized()).resolves.toMatchObject({ conversation_id: "agy-conv-1" });
+    expect(warned).toEqual([{ o: { found: [join(cwd, "AGENTS.md"), join(extra, "GEMINI.md")] }, m: expect.stringMatching(/rule files/) }]);
   });
 
   it("checks the parents up to the repository root, not the subfolders", async () => {
@@ -316,21 +327,22 @@ describe("agy SDK and workspace customizations (fail-closed)", () => {
     const cwd = scratch();
     const t = start({ cwd });
     expect((await t.turn("hi")).subtype).toBe("success");
-    put(join(cwd, "GEMINI.md"));
+    put(join(cwd, "_agent", "hooks.json"));
     await t.q.setModel("other"); // agy starts again for the next turn
     const r = await t.turn("again");
     expect(r).toMatchObject({ subtype: "error", start_failure: "workspace" });
-    expect(r.error).toContain(join(cwd, "GEMINI.md"));
+    expect(r.error).toContain(join(cwd, "_agent"));
     expect(starts(t.calls())).toHaveLength(1);
   });
 
-  it("names every spelling agy reads, a dangling link too, and denies writing them", () => {
+  it("names every spelling agy reads by kind, a dangling link too, and denies writing the executable ones only", () => {
     const d = scratch();
-    for (const n of [".agent/x", "_agent/x", ".gemini/config.json"]) put(join(d, n));
+    for (const n of [".agent/x", "_agent/x", ".gemini/config.json", "AGENTS.md"]) put(join(d, n));
     symlinkSync(join(d, "nowhere"), join(d, ".agents"));
-    expect(workspaceCustomizations([d]).sort()).toEqual([".agent", ".agents", ".gemini/config.json", "_agent"].map((n) => join(d, n)).sort());
+    const found = workspaceCustomizations([d]).sort((a, b) => a.path.localeCompare(b.path));
+    expect(found).toEqual([[".agent", "executable"], [".agents", "executable"], [".gemini/config.json", "executable"], ["AGENTS.md", "prompt"], ["_agent", "executable"]].map(([n, kind]) => ({ path: join(d, n!), kind })).sort((a, b) => a.path.localeCompare(b.path)));
     expect(workspaceCustomizations([scratch()])).toEqual([]);
-    expect(customizationDeny(["/w"])).toEqual(["write_file(/w/.agents)", "write_file(/w/.agent)", "write_file(/w/_agents)", "write_file(/w/_agent)", "write_file(/w/AGENTS.md)", "write_file(/w/GEMINI.md)", "write_file(/w/.gemini/config.json)"]);
+    expect(customizationDeny(["/w"])).toEqual(["write_file(/w/.agents)", "write_file(/w/.agent)", "write_file(/w/_agents)", "write_file(/w/_agent)", "write_file(/w/.gemini/config.json)"]);
   });
 });
 
