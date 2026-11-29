@@ -96,14 +96,18 @@ func (s *Service) listThreads(ctx context.Context, tx *core.Tx, c *call) (Result
 	if err != nil {
 		return Result{}, err
 	}
+	badges, err := core.ThreadCountsByID(ctx, tx, threads)
+	if err != nil {
+		return Result{}, err
+	}
+	parentOf, err := core.ThreadNosOf(ctx, tx, threads, func(t core.Thread) *string { return t.ParentID })
+	if err != nil {
+		return Result{}, err
+	}
 	out := protocol.ListThreadsResult{Threads: []protocol.ThreadSummary{}}
 	var lines []string
 	for _, t := range threads {
-		counts, err := core.ThreadCountsOf(ctx, tx, t)
-		if err != nil {
-			return Result{}, err
-		}
-		parent := parentNo(ctx, tx, t)
+		counts, parent := badges[t.ID], (*protocol.ThreadNo)(parentOf(t))
 		out.Threads = append(out.Threads, protocol.ThreadSummary{No: protocol.ThreadNo(t.No), Title: t.Title,
 			Status: protocol.ThreadStatus(t.Status), PlanDone: counts.MainDone, PlanTotal: counts.MainTotal, Waiting: counts.Waiting,
 			ParentNo: parent})

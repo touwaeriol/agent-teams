@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path"
 	"strings"
 	"time"
 
@@ -194,23 +193,50 @@ func UpdateThread(ctx context.Context, tx *Tx, id string, set map[string]any) er
 
 // ThreadCountsOf computes a thread's badges.
 func ThreadCountsOf(ctx context.Context, q DB, t Thread) (ThreadCounts, error) {
-	var c ThreadCounts
-	err := store.QueryRow(ctx, q, `SELECT
-		(SELECT count(*) FROM at_questions WHERE thread_id = $1 AND status = 'open' AND audience = 'user' AND kind = 'question'),
-		(SELECT count(*) FROM at_questions WHERE thread_id = $1 AND status = 'open' AND audience = 'user' AND kind = 'approval'),
-		(SELECT count(*) FROM at_tasks WHERE thread_id = $1 AND status <> 'cancelled'),
-		(SELECT count(*) FROM at_tasks WHERE thread_id = $1 AND status = 'done'),
-		(SELECT count(*) FROM at_tasks WHERE thread_id = $1 AND status NOT IN ('done', 'failed', 'cancelled')),
-		(SELECT count(*) FROM at_main_tasks WHERE thread_id = $1),
-		(SELECT count(*) FROM at_main_tasks WHERE thread_id = $1 AND status = 'done'),
-		(SELECT count(*) FROM at_deliverables d WHERE d.thread_id = $1 AND `+notImageDeliverable+`),
-		(SELECT merge_policy FROM at_projects WHERE id = $2)`, t.ID, t.ProjectID).
-		Scan(&c.QuestionsOpen, &c.ApprovalsOpen, &c.TasksTotal, &c.TasksDone, &c.TasksOpen, &c.MainTotal, &c.MainDone, &c.Deliverables, &c.MergePolicy)
-	c.Waiting = c.QuestionsOpen + c.ApprovalsOpen
-	if AwaitsUser(t, c.MergePolicy) {
-		c.Waiting++
+	m, err := ThreadCountsByID(ctx, q, []Thread{t})
+	return m[t.ID], err
+}
+
+// ThreadCountsByID computes the badges of threads (one query for all), by thread id.
+func ThreadCountsByID(ctx context.Context, q DB, ts []Thread) (map[string]ThreadCounts, error) {
+	ids, pids := make([]string, len(ts)), make([]string, len(ts))
+	for i, t := range ts {
+		ids[i], pids[i] = t.ID, t.ProjectID
 	}
-	return c, err
+	rows, err := store.Query(ctx, q, `SELECT th.id,
+		(SELECT count(*) FROM at_questions WHERE thread_id = th.id AND status = 'open' AND audience = 'user' AND kind = 'question'),
+		(SELECT count(*) FROM at_questions WHERE thread_id = th.id AND status = 'open' AND audience = 'user' AND kind = 'approval'),
+		(SELECT count(*) FROM at_tasks WHERE thread_id = th.id AND status <> 'cancelled'),
+		(SELECT count(*) FROM at_tasks WHERE thread_id = th.id AND status = 'done'),
+		(SELECT count(*) FROM at_tasks WHERE thread_id = th.id AND status NOT IN ('done', 'failed', 'cancelled')),
+		(SELECT count(*) FROM at_main_tasks WHERE thread_id = th.id),
+		(SELECT count(*) FROM at_main_tasks WHERE thread_id = th.id AND status = 'done'),
+		(SELECT count(*) FROM at_deliverables d WHERE d.thread_id = th.id AND `+notImageDeliverable+`),
+		(SELECT merge_policy FROM at_projects WHERE id = th.project_id)
+		FROM unnest($1::text[], $2::text[]) AS th(id, project_id)`, ids, pids)
+	type row struct {
+		id string
+		c  ThreadCounts
+	}
+	got, err := collect(rows, err, func(r Scanner) (row, error) {
+		var x row
+		c := &x.c
+		return x, r.Scan(&x.id, &c.QuestionsOpen, &c.ApprovalsOpen, &c.TasksTotal, &c.TasksDone, &c.TasksOpen, &c.MainTotal,
+			&c.MainDone, &c.Deliverables, &c.MergePolicy)
+	})
+	out := make(map[string]ThreadCounts, len(got))
+	for _, x := range got {
+		out[x.id] = x.c
+	}
+	for _, t := range ts {
+		c := out[t.ID]
+		c.Waiting = c.QuestionsOpen + c.ApprovalsOpen
+		if AwaitsUser(t, c.MergePolicy) {
+			c.Waiting++
+		}
+		out[t.ID] = c
+	}
+	return out, err
 }
 
 // AwaitsUser reports whether a thread in review waits on the user: an acceptance under
@@ -221,120 +247,26 @@ func AwaitsUser(t Thread, policy string) bool {
 
 // MainTaskViews lists the plan with per-step task counts.
 func MainTaskViews(ctx context.Context, q DB, threadID string) ([]MainTaskView, error) {
-	return find[MainTaskView](q.Gorm(ctx).Table("at_main_tasks m").Select(`m.id, m.pos, m.title, m.status, m.auto_done,
+	m, err := mainTaskViews(ctx, q, []string{threadID})
+	return orEmpty(m[threadID]), err
+}
+
+// mainTaskViews lists the plans of threads (one query for all).
+func mainTaskViews(ctx context.Context, q DB, threadIDs []string) (map[string][]MainTaskView, error) {
+	var rows []struct {
+		ThreadID     string
+		MainTaskView `gorm:"embedded"`
+	}
+	err := q.Gorm(ctx).Table("at_main_tasks m").Select(`m.thread_id, m.id, m.pos, m.title, m.status, m.auto_done,
 		(SELECT count(*) FROM at_tasks t WHERE t.thread_id = m.thread_id AND t.main_task_id = m.id
 		  AND t.status <> 'cancelled') AS tasks_total,
 		(SELECT count(*) FROM at_tasks t WHERE t.thread_id = m.thread_id AND t.main_task_id = m.id
-		  AND t.status = 'done') AS tasks_done`).Where("m.thread_id = ?", threadID).Order("m.pos"))
-}
-
-// ThreadViewOf builds the full ThreadView.
-func (s *Store) ThreadViewOf(ctx context.Context, q DB, t Thread) (ThreadView, error) {
-	v := ThreadView{ID: t.ID, ProjectID: t.ProjectID, No: t.No, Title: t.Title, Brief: t.Brief, Status: t.Status,
-		PauseReason: t.PauseReason, Branch: t.Branch, BaseBranch: t.BaseBranch, PRNumber: t.PRNumber, PRURL: t.PRURL,
-		PRState: t.PRState, MergeError: t.MergeError, Summary: t.Summary, AutoApprove: t.AutoApprove, OpenedBy: t.OpenedBy,
-		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, StartedAt: t.StartedAt, FinishedAt: t.FinishedAt,
-		PinnedAt: t.PinnedAt, RemindAt: t.RemindAt, RemindedAt: t.RemindedAt}
-	var err error
-	if v.ParentNo, err = ThreadNoOf(ctx, q, t.ParentID); err != nil {
-		return v, err
+		  AND t.status = 'done') AS tasks_done`).Where("m.thread_id IN ?", threadIDs).Order("m.thread_id, m.pos").Find(&rows).Error
+	out := map[string][]MainTaskView{}
+	for _, r := range rows {
+		out[r.ThreadID] = append(out[r.ThreadID], r.MainTaskView)
 	}
-	if v.Members, err = s.EmployeeBriefs(ctx, q, t.ProjectID, &t.ID); err != nil {
-		return v, err
-	}
-	if v.MainTasks, err = MainTaskViews(ctx, q, t.ID); err != nil {
-		return v, err
-	}
-	if v.Counts, err = ThreadCountsOf(ctx, q, t); err != nil {
-		return v, err
-	}
-	v.MergePolicy = v.Counts.MergePolicy
-	if v.Repos, err = ThreadRepoViews(ctx, q, t.ID); err != nil {
-		return v, err
-	}
-	if v.LeadLast, err = leadLast(ctx, q, t.ID); err != nil {
-		return v, err
-	}
-	if v.CostUSDEst, err = threadCost(ctx, q, t.ID); err != nil {
-		return v, err
-	}
-	if err = threadActivity(ctx, q, t, &v); err != nil {
-		return v, err
-	}
-	if v.Dispatch, err = DispatchOf(ctx, q, t); err != nil {
-		return v, err
-	}
-	if v.Solo = t.Solo(); v.Solo {
-		if v.Session, err = threadSession(ctx, q, v.Members); err != nil {
-			return v, err
-		}
-	}
-	v.QueuePosition, err = queuePosition(ctx, q, t)
-	return v, err
-}
-
-// threadSession is a session's employee's (its lead's) latest agent session (nil: none yet).
-func threadSession(ctx context.Context, q DB, members []EmployeeBrief) (*ThreadSession, error) {
-	for _, m := range members {
-		if m.Tier != "lead" {
-			continue
-		}
-		s, err := LatestSession(ctx, q, m.ID)
-		if err == ErrNotFound {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		cwd, err := nodePath(ctx, q, s.NodeID, s.Cwd)
-		if err != nil {
-			return nil, err
-		}
-		return &ThreadSession{NodeID: s.NodeID, Runtime: s.Runtime, AgentID: m.AgentID, State: s.State, Cwd: cwd,
-			ContextUsed: s.ContextUsed, ContextMax: s.ContextMax}, nil
-	}
-	return nil, nil
-}
-
-// nodePath is rel (relative to the daemon root) as an absolute path on the node, when the node
-// reported its root (hello.root); rel as is otherwise.
-func nodePath(ctx context.Context, q DB, nodeID *string, rel string) (string, error) {
-	if nodeID == nil || rel == "" || strings.HasPrefix(rel, "/") {
-		return rel, nil
-	}
-	var roots []string
-	err := q.Gorm(ctx).Table("at_nodes").Where("id = ?", *nodeID).Pluck("COALESCE(last_hello->>'root', '')", &roots).Error
-	if err != nil || len(roots) == 0 || !strings.HasPrefix(roots[0], "/") {
-		return rel, err
-	}
-	return path.Join(roots[0], rel), nil
-}
-
-// DispatchOf is the thread's hand-over: who opened it, when, and the user's message it was opened
-// for (its attachments carry expired). Nil when the brief is empty or is the user's forwarded messages (their copies are already
-// in the conversation) or the first message of a session (recorded as the user's message);
-// Source is nil without a message or when it was deleted.
-func DispatchOf(ctx context.Context, q DB, t Thread) (*ThreadDispatch, error) {
-	if strings.TrimSpace(t.Brief) == "" || t.ForwardedBrief || t.Solo() {
-		return nil, nil
-	}
-	d := &ThreadDispatch{OpenedBy: t.OpenedBy, At: t.CreatedAt}
-	m, err := SourceMessage(ctx, q, t)
-	if err != nil || m == nil {
-		return d, err
-	}
-	atts := AttachmentsOf(*m)
-	if atts == nil {
-		atts = []AttachmentRef{}
-	}
-	// The page shows expired ones without probing each card (#58).
-	if len(atts) > 0 {
-		if err := MarkExpiredRefs(ctx, q, atts); err != nil {
-			return nil, err
-		}
-	}
-	d.Source = &DispatchSource{MessageID: m.ID, Content: m.Content, Attachments: atts, CreatedAt: m.CreatedAt}
-	return d, nil
+	return out, err
 }
 
 // SourceMessage loads the user's message the thread was opened for (nil: none or deleted).
@@ -387,55 +319,6 @@ func LatestUserMessageID(ctx context.Context, q DB, conversationID string) (*int
 // another conversation, an employee's message or a platform post).
 func UserWordByID(ctx context.Context, q DB, conversationID string, id int64) (Message, error) {
 	return take[Message](userWords(q.Gorm(ctx).Model(&Message{}), conversationID).Where("id = ?", id))
-}
-
-func leadLast(ctx context.Context, q DB, threadID string) (*LeadLast, error) {
-	l, err := take[LeadLast](q.Gorm(ctx).Table("at_messages").Select("content AS text, created_at AS at").
-		Where("conversation_id = ? AND role = 'leader'", threadID).Order("id DESC"))
-	if err == ErrNotFound {
-		return nil, nil
-	}
-	return &l, err
-}
-
-// threadActivity fills the thread's newest deliverable (hosted images are not deliverables any more) and when anything last happened in it.
-func threadActivity(ctx context.Context, q DB, t Thread, v *ThreadView) error {
-	v.LastActivityAt = t.UpdatedAt
-	ds, err := Deliverables(ctx, q, t.ProjectID, DeliverableFilter{ThreadID: t.ID, Limit: 1, NoImages: true})
-	if err != nil {
-		return err
-	}
-	if len(ds) == 1 {
-		d, no := ds[0], t.No
-		v.LatestDeliverable = &DeliverableView{ID: d.ID, ProjectID: d.ProjectID, ThreadNo: &no, Kind: d.Kind, Title: d.Title,
-			URL: d.URL, Detail: d.Detail, PublishedBy: d.PublishedBy, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt}
-		if d.UpdatedAt.After(v.LastActivityAt) {
-			v.LastActivityAt = d.UpdatedAt
-		}
-	}
-	var last *time.Time
-	if err := q.Gorm(ctx).Table("at_messages").Select("max(created_at)").Where("conversation_id = ?", t.ID).Row().Scan(&last); err != nil {
-		return err
-	}
-	if last != nil && last.After(v.LastActivityAt) {
-		v.LastActivityAt = *last
-	}
-	return nil
-}
-
-func threadCost(ctx context.Context, q DB, threadID string) (*float64, error) {
-	var cost *float64
-	err := q.Gorm(ctx).Table("at_usage").Select("sum(cost_usd)::float8").Where("thread_id = ?", threadID).Row().Scan(&cost)
-	return cost, err
-}
-
-func queuePosition(ctx context.Context, q DB, t Thread) (*int, error) {
-	if t.Status != "queued" {
-		return nil, nil
-	}
-	n, err := count(threads(ctx, q).Where("user_id = ? AND status = 'queued' AND (created_at, no) < (?, ?)",
-		t.UserID, t.CreatedAt, t.No))
-	return &n, err
 }
 
 // EmitThread emits the thread's current ThreadView.

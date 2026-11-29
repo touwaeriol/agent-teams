@@ -15,7 +15,8 @@ import Scheduling from "./nodes/Scheduling.vue";
 import { dockerGuideUrl } from "./nodes/enroll";
 import { nodeStats } from "./nodes/nodes";
 
-const nodes = useNodes();
+// Running sessions and quota change without a node event: poll faster while this page is open.
+const nodes = useNodes(15_000);
 const list = computed(() => nodes.data.value ?? []);
 const stats = computed(() => nodeStats(list.value));
 const adding = ref(false);

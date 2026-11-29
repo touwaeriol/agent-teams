@@ -8790,6 +8790,10 @@
           "title": {
             "type": "string"
           },
+          "truncated": {
+            "description": "Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false)",
+            "type": "boolean"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -8832,6 +8836,7 @@
           "latest_deliverable",
           "dispatch",
           "solo",
+          "truncated",
           "session"
         ],
         "type": "object"
@@ -9185,6 +9190,10 @@
           "title": {
             "type": "string"
           },
+          "truncated": {
+            "description": "Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false)",
+            "type": "boolean"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -9227,6 +9236,7 @@
           "latest_deliverable",
           "dispatch",
           "solo",
+          "truncated",
           "session"
         ],
         "type": "object"
@@ -15972,6 +15982,18 @@
               "maxLength": 64,
               "type": "string"
             }
+          },
+          {
+            "description": "Only the schedules that wake this thread (its lead or a member on one of its tasks)",
+            "explode": false,
+            "in": "query",
+            "name": "thread_no",
+            "schema": {
+              "description": "Only the schedules that wake this thread (its lead or a member on one of its tasks)",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -16517,6 +16539,58 @@
           }
         },
         "summary": "Open a thread directly (skipping the coordinator)",
+        "tags": [
+          "threads"
+        ]
+      }
+    },
+    "/api/projects/{pid}/threads/{no}": {
+      "get": {
+        "operationId": "get-project-thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "no",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One thread of a project by its number (a page opened at a thread's address need not wait for the list)",
         "tags": [
           "threads"
         ]

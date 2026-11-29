@@ -354,6 +354,7 @@ ALTER TABLE at_messages
   ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ,                  -- 已投递到会话（session.delivered）
   ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}';          -- {thread_no, task_id, msg_id(m_…)}
 -- v2 的 role 取值扩展为 user | leader | employee | system | error（leader 保留指统筹/组长回复，兼容 v1 前端）
+CREATE INDEX at_messages_msg_id ON at_messages ((meta->>'msg_id')) WHERE meta->>'msg_id' IS NOT NULL;  -- 按 session.send 的 msg_id 找消息（MessageByMsgID、MarkDelivered、节点网关查归属、补发未送达）。00040 建的是 WHERE meta ? 'msg_id'，查询条件 meta->>'msg_id' = … 推不出它，从没被用上；00630 重建成 IS NOT NULL
 
 -- v1 at_tasks: PK(conversation_id, id 't<n>'), assignee, instruction, depends_on JSONB, status, output, updated_at, parent
 ALTER TABLE at_tasks
@@ -422,6 +423,7 @@ ALTER TABLE at_questions
 -- audience 取值不变：lead | user（组长、统筹的 ask_user 都直接到用户）
 CREATE UNIQUE INDEX IF NOT EXISTS at_questions_approval ON at_questions (approval_id) WHERE approval_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS at_questions_open ON at_questions (project_id, created_at) WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS at_questions_thread_open ON at_questions (thread_id) WHERE status = 'open';  -- 00630：讨论串的待处理卡片计数（ThreadCountsOf 等）
 
 -- v1 at_mail: PK(conversation_id, id), sender, recipient, body, created_at, read_by JSONB —— v2 不改结构，
 -- 讨论串内员工留言 conversation_id = 讨论串对话 id；recipient '*' = 本讨论串全体。
@@ -481,6 +483,7 @@ CREATE TABLE at_agent_sessions (
 );
 CREATE UNIQUE INDEX at_agent_sessions_live ON at_agent_sessions (employee_id) WHERE state <> 'closed';  -- 一个员工最多一个活会话
 CREATE INDEX at_agent_sessions_node ON at_agent_sessions (node_id) WHERE state <> 'closed';
+CREATE INDEX at_agent_sessions_thread ON at_agent_sessions (thread_id, employee_id) WHERE thread_id IS NOT NULL;  -- 00630：讨论串参与者（ThreadParticipants 的 EXISTS）、重启巡检
 
 CREATE TABLE at_tool_calls (
   session_id  TEXT NOT NULL REFERENCES at_agent_sessions(id) ON DELETE CASCADE,
@@ -510,6 +513,7 @@ CREATE TABLE at_usage (
   UNIQUE (session_id, turn_id)
 );
 CREATE INDEX at_usage_project ON at_usage (project_id, created_at);
+CREATE INDEX at_usage_thread ON at_usage (thread_id) WHERE thread_id IS NOT NULL;  -- 00630：讨论串花费合计、/threads/{tid}/usage
 
 CREATE TABLE at_permission_rules (                 -- “总是允许”记住的规则（v1 只在内存）
   id          TEXT PRIMARY KEY,                    -- pr_…
@@ -595,6 +599,7 @@ CREATE TABLE at_deliverables (
 );
 CREATE INDEX at_deliverables_project ON at_deliverables (project_id, kind, created_at DESC);
 CREATE INDEX at_deliverables_title_trgm ON at_deliverables USING gin (title gin_trgm_ops);   -- 交付物搜索 ?q=
+CREATE INDEX at_deliverables_thread ON at_deliverables (thread_id, id DESC) WHERE thread_id IS NOT NULL;  -- 00630：讨论串的交付物计数和最新一个
 -- 托管交付物（publish_file）：url = ''，detail = {by, author, hosted: true, version, entry, content_type, render, files, size}
 
 CREATE TABLE at_skills (                           -- 上传的技能（00060）；随控制台发布的 design/docs 不在表里
@@ -1050,5 +1055,7 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 `00600_server_git_tokens.sql`：`at_server_git_tokens`，成员用 `server_git_access` 装到服务器上的临时 GitHub App 令牌（密封的令牌、服务器上的文件路径、到期时间、`cleaned_at`）；没有外键，令牌撤销前行一直在（`remote-servers.md` §10.5）。Down 删表。
 
 `00620_workflow_defaults.sql`：流程的默认启用开关（`workflows.md`）。`at_workflows.is_default` 改名 `enabled_by_default`，已有行全部设 TRUE，列默认 TRUE，删掉“每人最多一个默认”的唯一索引 `at_workflows_default`；`at_projects` 加 `workflows_enabled` / `workflows_disabled`，旧的 `workflows` 转换后删掉：`{}` → 两列都空；含 `none` → `workflows_disabled` = 所有者的全部流程；选了 id → `workflows_disabled` = 所有者没选中的流程（已不存在的 id 丢弃）。Down 反向：全部生效 → `{}`，都不生效 → `{none}`，否则 → 生效的 id（按名称）；`enabled_by_default` 清成 FALSE、改回 `is_default` 并恢复唯一索引。
+
+`00630_perf_indexes.sql`（#75）：讨论串视图逐个讨论串查询用的索引 `at_usage_thread`、`at_deliverables_thread`、`at_questions_thread_open`、`at_agent_sessions_thread`，并把 00040 的 `at_messages_msg_id` 重建成查询用得上的部分条件 `meta->>'msg_id' IS NOT NULL`（见各表）。Down 删新索引，`at_messages_msg_id` 恢复成 00040 的样子。
 
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。

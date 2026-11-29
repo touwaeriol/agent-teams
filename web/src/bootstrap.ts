@@ -4,6 +4,9 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { createPinia } from "pinia";
 import { createApp } from "vue";
 import { ApiError } from "./api/client";
+import { endSessionOn401 } from "./api/session";
+import { startCache } from "./api/persistCache";
+import { DEFAULT_STALE_MS, trackFetches } from "./lib/liveCache";
 import App from "./App.vue";
 import i18n from "./i18n";
 import { makeRouter } from "./router";
@@ -11,7 +14,11 @@ import { makeRouter } from "./router";
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 5_000,
+      staleTime: DEFAULT_STALE_MS,
+      // Switching away from a project and back keeps its cache (the stream resumes and replays).
+      gcTime: 30 * 60_000,
+      // Polling (refetchInterval) pauses while the tab is in the background (the default, kept);
+      // the event streams keep the cache up to date there.
       refetchOnWindowFocus: false,
       // 4xx answers are final; retry only network errors and 5xx.
       retry: (count, error) => count < 2 && !(error instanceof ApiError && error.status < 500),
@@ -19,17 +26,19 @@ const queryClient = new QueryClient({
   },
 });
 
-// A 401 anywhere means the session ended: drop the user so the app shows the login page.
-queryClient.getQueryCache().subscribe((event) => {
-  const error = event.query.state.error;
-  if (event.type === "updated" && error instanceof ApiError && error.status === 401 && event.query.queryKey[0] !== "me") {
-    queryClient.setQueryData(["me"], null);
-  }
-});
+// What the event streams keep fresh: fetch times and writes made during a fetch (lib/liveCache.ts).
+trackFetches(queryClient);
 
-createApp(App)
-  .use(i18n)
-  .use(createPinia())
-  .use(VueQueryPlugin, { queryClient })
-  .use(makeRouter(queryClient))
-  .mount("#app");
+// A 401 anywhere means the session ended (api/session.ts).
+endSessionOn401(queryClient);
+
+// The cache on disk first (a reload shows the lists at once, then refetches them), then the app;
+// startCache never fails, so the app always mounts.
+void startCache(queryClient, __BUILD_ID__).then(() =>
+  createApp(App)
+    .use(i18n)
+    .use(createPinia())
+    .use(VueQueryPlugin, { queryClient })
+    .use(makeRouter(queryClient))
+    .mount("#app"),
+);

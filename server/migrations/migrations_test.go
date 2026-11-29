@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 620 {
+	if migrations.Latest() != 630 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2613,5 +2613,45 @@ INSERT INTO at_projects (id, user_id, name, workflows) VALUES ('p1', 'u1', 'P1',
 	var defaults int
 	if err := db.QueryRow(`SELECT count(*) FROM at_workflows WHERE is_default`).Scan(&defaults); err != nil || defaults != 0 {
 		t.Fatalf("defaults after down %d %v", defaults, err)
+	}
+}
+
+// TestPerfIndexesMigration: 00630 adds the per-thread lookup indexes of the thread view and
+// rebuilds at_messages_msg_id partial on what its lookups imply; Down drops the new ones and
+// restores 00040's msg_id index, and Up redoes it.
+func TestPerfIndexesMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"at_usage_thread", "at_deliverables_thread", "at_questions_thread_open", "at_agent_sessions_thread"}
+	state := func() (int, string) {
+		var n int
+		var msgID string
+		if err := db.QueryRow(`SELECT count(*) FILTER (WHERE indexname = ANY($1)),
+			COALESCE(max(indexdef) FILTER (WHERE indexname = 'at_messages_msg_id'), '')
+			FROM pg_indexes WHERE tablename LIKE 'at_%'`, names).Scan(&n, &msgID); err != nil {
+			t.Fatal(err)
+		}
+		return n, msgID
+	}
+	const rebuilt, original = "IS NOT NULL", "meta ? 'msg_id'"
+	for _, step := range []struct {
+		run   func() error
+		want  int
+		msgID string
+	}{
+		{func() error { _, err := p.UpTo(ctx, 630); return err }, len(names), rebuilt},
+		{func() error { _, err := p.DownTo(ctx, 600); return err }, 0, original},
+		{func() error { _, err := p.UpTo(ctx, 630); return err }, len(names), rebuilt},
+	} {
+		if err := step.run(); err != nil {
+			t.Fatal(err)
+		}
+		if n, def := state(); n != step.want || !strings.Contains(def, step.msgID) {
+			t.Fatalf("indexes %d (want %d), msg_id index %q (want %q)", n, step.want, def, step.msgID)
+		}
 	}
 }

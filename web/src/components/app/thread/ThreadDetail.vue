@@ -81,7 +81,7 @@ function setPlanOpen(open: boolean) {
       <ThreadChat :pid="pid" :thread="thread" :compact="layout !== 'page'" />
     </div>
   </div>
-  <ThreadWakeups :pid="pid" :thread-id="thread.id" :class="cn('at-reading shrink-0 mb-2', layout === 'page' ? 'mx-3 sm:mx-6' : 'mx-4')" />
+  <ThreadWakeups :pid="pid" :no="thread.no" :class="cn('at-reading shrink-0 mb-2', layout === 'page' ? 'mx-3 sm:mx-6' : 'mx-4')" />
   <div v-if="thread.main_tasks.length" :class="cn('at-reading shrink-0 pb-2', layout === 'page' ? 'px-3 sm:px-6' : 'px-4')" data-plan-dock>
     <PlanChecklist :steps="thread.main_tasks" :open="planOpen" :show-all="planAll" list-class="max-h-[min(40vh,280px)]" @update:open="setPlanOpen" @update:show-all="setPlanAll" />
   </div>

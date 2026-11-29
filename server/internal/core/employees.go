@@ -67,13 +67,17 @@ const participantOrder = "CASE tier WHEN 'lead' THEN 0 ELSE 1 END, role, instanc
 // the project members that have or had a task there, work there now or opened a session there.
 // A project member whose name a legacy member of the thread holds is that legacy member there.
 func ThreadParticipants(ctx context.Context, q DB, threadID string) ([]Employee, error) {
-	return find[Employee](employees(ctx, q).Where(`active AND (thread_id = @t OR (thread_id IS NULL AND tier = 'member'
-		AND project_id = (SELECT project_id FROM at_threads WHERE id = @t)
-		AND NOT EXISTS (SELECT 1 FROM at_employees l WHERE l.thread_id = @t AND l.name = at_employees.name)
-		AND (current_thread_id = @t
-			OR EXISTS (SELECT 1 FROM at_tasks x WHERE x.thread_id = @t AND x.claimed_by = at_employees.name)
-			OR EXISTS (SELECT 1 FROM at_agent_sessions a WHERE a.employee_id = at_employees.id AND a.thread_id = @t))))`,
-		sql.Named("t", threadID)).Order(participantOrder))
+	return find[Employee](employees(ctx, q).Where(participantOf("@t"), sql.Named("t", threadID)).Order(participantOrder))
+}
+
+// participantOf (SQL on at_employees) keeps the participants of thread t (an SQL expression).
+func participantOf(t string) string {
+	return `at_employees.active AND (at_employees.thread_id = ` + t + ` OR (at_employees.thread_id IS NULL
+		AND at_employees.tier = 'member' AND at_employees.project_id = (SELECT project_id FROM at_threads WHERE id = ` + t + `)
+		AND NOT EXISTS (SELECT 1 FROM at_employees l WHERE l.thread_id = ` + t + ` AND l.name = at_employees.name)
+		AND (at_employees.current_thread_id = ` + t + `
+			OR EXISTS (SELECT 1 FROM at_tasks x WHERE x.thread_id = ` + t + ` AND x.claimed_by = at_employees.name)
+			OR EXISTS (SELECT 1 FROM at_agent_sessions a WHERE a.employee_id = at_employees.id AND a.thread_id = ` + t + `))))`
 }
 
 // ThreadWorkers are the members that worked in a thread, active or not (cleanup removes their
@@ -219,19 +223,22 @@ func LeaveThread(ctx context.Context, tx *Tx, threadID string) error {
 	return tx.Gorm(ctx).Table("at_employees").Where("current_thread_id = ?", threadID).Update("current_thread_id", nil).Error
 }
 
-// briefSelect renders employees (alias e) as EmployeeBrief rows. thread_no is the employee's
-// own thread (lead, legacy member) or, for a project member, the thread of its claimed / running
-// task, else its current thread; busy_elsewhere compares that task's thread with $1 (the thread
-// the list is for; NULL: never). Of the role copy it reads only what the agent and model need
-// (briefModel).
-const briefSelect = `SELECT e.id, e.name, e.tier, e.role, COALESCE(e.spec->>'title', ''), e.runtime, e.agent_id, e.model,
+// briefCols renders employees (alias e, joined by briefJoins) as EmployeeBrief rows. thread_no
+// is the employee's own thread (lead, legacy member) or, for a project member, the thread of its
+// claimed / running task, else its current thread; busy_elsewhere compares that task's thread
+// with thread (SQL: the thread the list is for; NULL: never). Of the role copy it reads only what
+// the agent and model need (briefModel).
+func briefCols(thread string) string {
+	return `SELECT e.id, e.name, e.tier, e.role, COALESCE(e.spec->>'title', ''), e.runtime, e.agent_id, e.model,
 	jsonb_strip_nulls(jsonb_build_object('agents', e.spec->'agents', 'runtime', e.spec->'runtime', 'runtimes', e.spec->'runtimes',
 		'models', e.spec->'models', 'model', e.spec->'model', 'solo', e.spec->'solo')),
 	pj.coordinator_model, pj.thread_model, pj.thread_codex_model, t.no,
 	COALESCE((e.spec->>'sort')::int, 0), e.instance_no,
 	n.id, n.name, e.look, st.state, st.substate, st.bubble, st.bubble_kind, st.task_id, st.task_kind, st.since, st.seq,
-	COALESCE(cur.thread_id <> $1::text, false), (e.thread_id IS NULL AND e.tier = 'member')
-	FROM at_employees e JOIN at_projects pj ON pj.id = e.project_id LEFT JOIN at_threads o ON o.id = e.thread_id
+	COALESCE(cur.thread_id <> ` + thread + `, false), (e.thread_id IS NULL AND e.tier = 'member')`
+}
+
+const briefJoins = ` JOIN at_projects pj ON pj.id = e.project_id LEFT JOIN at_threads o ON o.id = e.thread_id
 	LEFT JOIN LATERAL (SELECT x.thread_id FROM at_tasks x JOIN at_threads xt ON xt.id = x.thread_id
 		WHERE e.thread_id IS NULL AND e.tier = 'member' AND xt.project_id = e.project_id AND x.claimed_by = e.name
 		AND x.status IN ('claimed','running') AND xt.status NOT IN ('done','failed','archived') AND ` + staffOwned + `
@@ -239,35 +246,58 @@ const briefSelect = `SELECT e.id, e.name, e.tier, e.role, COALESCE(e.spec->>'tit
 	LEFT JOIN at_threads t ON t.id = COALESCE(e.thread_id, cur.thread_id, e.current_thread_id)
 	LEFT JOIN at_nodes n ON n.id = e.node_id LEFT JOIN at_employee_status st ON st.employee_id = e.id`
 
+// briefSelect lists employees with $1 the thread busy_elsewhere compares with.
+var briefSelect = briefCols("$1::text") + ` FROM at_employees e` + briefJoins
+
+const briefOrder = `(e.thread_id IS NULL AND e.tier = 'member'), o.no NULLS FIRST,
+	CASE e.tier WHEN 'coordinator' THEN 0 WHEN 'lead' THEN 1 ELSE 2 END, e.role, e.instance_no`
+
 // EmployeeBriefs lists employees of a project (threadID nil = all, else that thread's
 // participants, marked busy_elsewhere when their current task is in another thread) with
 // status and node. The project-wide list leaves out the employees of ended threads (their lead
 // and pre-shared-members per-thread members): they can never work again.
 func (s *Store) EmployeeBriefs(ctx context.Context, q DB, projectID string, threadID *string) ([]EmployeeBrief, error) {
-	ids, err := participantIDs(ctx, q, threadID)
-	if err != nil {
-		return nil, err
+	if threadID != nil {
+		m, err := s.threadBriefs(ctx, q, []string{*threadID})
+		return orEmpty(m[*threadID]), err
 	}
-	rows, err := store.Query(ctx, q, briefSelect+`
-		WHERE e.project_id = $2 AND e.active AND ($1::text IS NULL OR e.id = ANY($3))
-		AND ($1::text IS NOT NULL OR o.id IS NULL OR o.status NOT IN ('done','failed','archived'))
-		ORDER BY (e.thread_id IS NULL AND e.tier = 'member'), o.no NULLS FIRST, CASE e.tier WHEN 'coordinator' THEN 0 WHEN 'lead' THEN 1 ELSE 2 END, e.role, e.instance_no`,
-		threadID, projectID, ids)
+	rows, err := store.Query(ctx, q, briefSelect+` WHERE e.project_id = $2 AND e.active
+		AND (o.id IS NULL OR o.status NOT IN ('done','failed','archived')) ORDER BY `+briefOrder, nil, projectID)
 	return collect(rows, err, s.scanBrief)
 }
 
-// participantIDs are the ids of a thread's participants (none for threadID nil).
-func participantIDs(ctx context.Context, q DB, threadID *string) ([]string, error) {
-	ids := []string{}
-	if threadID == nil {
-		return ids, nil
+// threadBriefs lists the participants (ThreadParticipants) of threads as briefs, by thread id
+// (one query for all).
+func (s *Store) threadBriefs(ctx context.Context, q DB, threadIDs []string) (map[string][]EmployeeBrief, error) {
+	rows, err := store.Query(ctx, q, `WITH p AS (SELECT th.id AS tid, at_employees.id AS eid
+		FROM at_threads th JOIN at_employees ON at_employees.project_id = th.project_id AND `+participantOf("th.id")+`
+		WHERE th.id = ANY($1))
+		`+briefCols("p.tid")+`, p.tid FROM p JOIN at_employees e ON e.id = p.eid`+briefJoins+`
+		ORDER BY p.tid, `+briefOrder, threadIDs)
+	type row struct {
+		tid string
+		b   EmployeeBrief
 	}
-	ps, err := ThreadParticipants(ctx, q, *threadID)
-	for _, e := range ps {
-		ids = append(ids, e.ID)
+	got, err := collect(rows, err, func(r Scanner) (row, error) {
+		var x row
+		var err error
+		x.b, err = s.scanBrief(withTail{r, &x.tid})
+		return x, err
+	})
+	out := map[string][]EmployeeBrief{}
+	for _, x := range got {
+		out[x.tid] = append(out[x.tid], x.b)
 	}
-	return ids, err
+	return out, err
 }
+
+// withTail scans one more column after the ones the caller asks for.
+type withTail struct {
+	Scanner
+	tail any
+}
+
+func (w withTail) Scan(dest ...any) error { return w.Scanner.Scan(append(dest, w.tail)...) }
 
 // EmployeeBriefOf renders one employee.
 func (s *Store) EmployeeBriefOf(ctx context.Context, q DB, employeeID string) (EmployeeBrief, error) {

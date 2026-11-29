@@ -243,15 +243,13 @@ func (a *API) threadView(ctx context.Context, t core.Thread) (core.ThreadView, e
 }
 
 func (a *API) threadViews(ctx context.Context, threads []core.Thread) ([]core.ThreadView, error) {
-	out := make([]core.ThreadView, 0, len(threads))
-	for _, t := range threads {
-		v, err := a.threadView(ctx, t)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, nil
+	return a.e.Core.ThreadViewsOf(ctx, a.e.Core.Pool, threads)
+}
+
+// listViews renders threads as lists send them (ThreadView.Listed).
+func (a *API) listViews(ctx context.Context, threads []core.Thread) ([]core.ThreadView, error) {
+	vs, err := a.threadViews(ctx, threads)
+	return core.ListedViews(vs), err
 }
 
 func pageLimit(n, def int) int {

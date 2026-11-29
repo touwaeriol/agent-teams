@@ -36,6 +36,11 @@ type NewScheduleBody struct {
 	ThreadNo *int `json:"thread_no,omitempty" minimum:"1" doc:"Wake this thread's lead instead of the project coordinator"`
 }
 
+type schedulesInput struct {
+	PID      string `path:"pid" maxLength:"64"`
+	ThreadNo int    `query:"thread_no" minimum:"0" doc:"Only the schedules that wake this thread (its lead or a member on one of its tasks)"`
+}
+
 type schedulesOutput struct{ Body []timers.Schedule }
 
 type scheduleOutput struct{ Body timers.Schedule }
@@ -74,12 +79,20 @@ func scheduleErr(err error) error {
 	return fail(err, "没有这个定时任务")
 }
 
-func (a *API) listSchedules(ctx context.Context, in *pidInput) (*schedulesOutput, error) {
+func (a *API) listSchedules(ctx context.Context, in *schedulesInput) (*schedulesOutput, error) {
 	_, p, err := a.project(ctx, in.PID)
 	if err != nil {
 		return nil, err
 	}
-	list, err := timers.Schedules(ctx, a.e.Core.Pool, p.ID)
+	if in.ThreadNo == 0 {
+		list, err := timers.Schedules(ctx, a.e.Core.Pool, p.ID)
+		return &schedulesOutput{Body: list}, err
+	}
+	t, err := core.ThreadByNo(ctx, a.e.Core.Pool, p.ID, in.ThreadNo)
+	if err != nil {
+		return nil, fail(err, "没有这个讨论串")
+	}
+	list, err := timers.ThreadSchedules(ctx, a.e.Core.Pool, t.ID)
 	return &schedulesOutput{Body: list}, err
 }
 

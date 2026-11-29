@@ -153,15 +153,7 @@ func (a *API) snapshot(ctx context.Context, q core.DB, p store.Project) (OfficeS
 }
 
 func (a *API) threadsIn(ctx context.Context, q core.DB, threads []core.Thread) ([]core.ThreadView, error) {
-	out := make([]core.ThreadView, 0, len(threads))
-	for _, t := range threads {
-		v, err := a.e.Core.ThreadViewOf(ctx, q, t)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, nil
+	return a.e.Core.ThreadViewsOf(ctx, q, threads)
 }
 
 func (a *API) queuesAndChecks(ctx context.Context, q core.DB, threads []core.Thread, s *OfficeSnapshot) error {

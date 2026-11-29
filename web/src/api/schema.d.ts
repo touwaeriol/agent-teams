@@ -1687,6 +1687,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{pid}/threads/{no}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One thread of a project by its number (a page opened at a thread's address need not wait for the list) */
+        get: operations["get-project-thread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{pid}/uploads": {
         parameters: {
             query?: never;
@@ -5510,6 +5527,8 @@ export interface components {
             status: "queued" | "running" | "waiting" | "review" | "done" | "failed" | "paused" | "archived";
             summary: string;
             title: string;
+            /** @description Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false) */
+            truncated: boolean;
             /** Format: date-time */
             updated_at: string;
         };
@@ -5645,6 +5664,8 @@ export interface components {
             status: "queued" | "running" | "waiting" | "review" | "done" | "failed" | "paused" | "archived";
             summary: string;
             title: string;
+            /** @description Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false) */
+            truncated: boolean;
             /** Format: date-time */
             updated_at: string;
         };
@@ -9999,7 +10020,10 @@ export interface operations {
     };
     "list-schedules": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only the schedules that wake this thread (its lead or a member on one of its tasks) */
+                thread_no?: number;
+            };
             header?: never;
             path: {
                 pid: string;
@@ -10322,6 +10346,38 @@ export interface operations {
         responses: {
             /** @description Created */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "get-project-thread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                no: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

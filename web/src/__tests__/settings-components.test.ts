@@ -171,14 +171,15 @@ describe("schedule wake-ups", () => {
 
   it("shows the thread's pending wake-ups and deletes one", async () => {
     const spy = api([
-      ["GET", /\/api\/projects\/p1\/schedules$/, [schedule, { ...schedule, id: "sc_2", name: "别的", thread_id: "th9" }, { ...schedule, id: "sc_3", name: "完了", status: "done" }]],
+      ["GET", /\/api\/projects\/p1\/schedules$/, [schedule, { ...schedule, id: "sc_3", name: "完了", status: "done" }]],
       ["DELETE", /\/api\/schedules\/sc_1$/, {}],
     ]);
-    const w = mountWith(ThreadWakeups, { pid: "p1", threadId: "th1" });
+    const w = mountWith(ThreadWakeups, { pid: "p1", no: 3 });
     await flushPromises();
+    // Only this thread's schedules are fetched, not the project's whole list.
+    expect(calls(spy, "GET", /schedules$/).map((r) => new URL(r.url).search)).toEqual(["?thread_no=3"]);
     const box = w.get("[data-thread-wakeups]");
     expect(box.text()).toContain("看 CI");
-    expect(box.text()).not.toContain("别的");
     expect(box.text()).not.toContain("完了");
     await w.get("button[aria-label='取消 看 CI']").trigger("click");
     await flushPromises();
@@ -781,7 +782,7 @@ describe("LanguageMenu", () => {
     const spy = api([["PUT", /\/api\/me\/locale$/, { id: "u1", email: "a@b.c", display_name: "", role: "member", locale: "zh-CN" }]]);
     const w = mountWith(LanguageMenu);
     await w.get("[aria-label='界面语言']").trigger("click");
-    await flushPromises();
+    await vi.waitFor(() => expect(document.querySelector(".el-dropdown-menu__item")).not.toBeNull());
     const items = [...document.querySelectorAll<HTMLElement>(".el-dropdown-menu__item")];
     expect(items.map((i) => i.textContent?.trim())).toEqual(["跟随浏览器", "简体中文", "English", "한국어", "日本語"]);
     items.find((i) => i.textContent?.trim() === "简体中文")!.click();

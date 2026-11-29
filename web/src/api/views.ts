@@ -204,6 +204,9 @@ export interface ThreadView {
   solo?: boolean;
   /** A session's employee's latest agent session: working directory on the node and context use (null for other threads). */
   session?: ThreadSession | null;
+  /** Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and
+   * send an ended thread's members without status; true when a text was cut. GET /api/threads/{tid} is complete (older servers omit it). */
+  truncated?: boolean;
 }
 
 /** ThreadView.session: the live side of a session's employee. */

@@ -43,6 +43,17 @@ func coordinatorConversation(ctx context.Context, q DB, projectID string) (strin
 	return c.ID, err
 }
 
+// CoordinatorOf loads the project's coordinator and its conversation without creating them
+// (ErrNotFound when either is missing).
+func CoordinatorOf(ctx context.Context, q DB, projectID string) (Employee, string, error) {
+	conv, err := coordinatorConversation(ctx, q, projectID)
+	if err != nil {
+		return Employee{}, "", err
+	}
+	emp, err := Coordinator(ctx, q, projectID)
+	return emp, conv, err
+}
+
 // EnsureCoordinatorConversation returns the project's coordinator conversation, creating it.
 func EnsureCoordinatorConversation(ctx context.Context, tx *Tx, userID, projectID string) (string, error) {
 	id, err := coordinatorConversation(ctx, tx, projectID)
