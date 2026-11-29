@@ -2,12 +2,13 @@
 // Settings sidebar (SettingsNav board): back to projects, then the settings pages.
 // No admin entry here: the admin console lives at /admin.
 import { $t } from "@/i18n";
-import { ArrowLeft } from "lucide-vue-next";
+import { ArrowLeft, MonitorSmartphone } from "lucide-vue-next";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import type { UserView } from "@/api/views";
 import Initial from "@/components/app/Initial.vue";
 import Logo from "@/components/common/Logo.vue";
+import { currentClient } from "@/lib/clientShell";
 import { cn } from "@/lib/utils";
 
 const props = defineProps<{ me: UserView }>();
@@ -23,6 +24,7 @@ const ITEMS = [
   { to: "/settings/memory", label: $t("我的记忆"), hint: $t("所有项目共用的偏好") },
   { to: "/settings/appearance", label: $t("外观与语言"), hint: $t("主题和界面语言") },
 ];
+const client = currentClient();
 const name = computed(() => props.me.display_name || props.me.email.split("@")[0]);
 </script>
 
@@ -53,6 +55,13 @@ const name = computed(() => props.me.display_name || props.me.email.split("@")[0
           <span class="text-[11px] font-normal text-muted-foreground">{{ i.hint }}</span>
         </a>
       </RouterLink>
+      <template v-if="client">
+        <span class="block px-2.5 pb-1.5 pt-4 text-xs text-muted-foreground">{{ client.kind === "desktop" ? $t("客户端（这台电脑）") : $t("客户端（这台设备）") }}</span>
+        <button type="button" class="flex flex-col gap-px rounded-lg px-2.5 py-2 text-left hover:bg-accent/60" @click="client.openSettings()">
+          <span class="flex items-center gap-2 text-sm"><MonitorSmartphone class="size-4" :stroke-width="1.8" />{{ $t("服务器与更新") }}</span>
+          <span class="text-[11px] text-muted-foreground">{{ $t("只存在这台设备上") }}</span>
+        </button>
+      </template>
     </div>
     <div class="flex-1" />
     <div class="flex items-center gap-2.5 border-t p-3">

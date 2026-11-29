@@ -37,7 +37,7 @@ function html(c: Component, props: Record<string, unknown>): string {
 const spins = (c: Component, props: Record<string, unknown>) => html(c, props).includes("at-spin");
 
 const structured: QuestionView = {
-  id: "q1", thread_no: 1, asker: "lead-1", task_id: null, audience: "user", kind: "question", text: "会话也直接切吗？", options: ["也直接切", "先保留"],
+  id: "q1", conversation_id: "c1", thread_no: 1, asker: "lead-1", task_id: null, audience: "user", kind: "question", text: "会话也直接切吗？", options: ["也直接切", "先保留"],
   detail: { questions: [{ question: "会话也直接切吗？", header: "会话", options: [{ label: "也直接切", description: "去掉 JWT", recommended: true }, { label: "先保留" }] }] },
   blocking: false, answer: null, status: "open", decided_by: null, created_at: "2026-11-15T10:00:00Z", answered_at: null,
 };

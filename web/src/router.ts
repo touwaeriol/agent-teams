@@ -4,11 +4,15 @@ import type { QueryClient } from "@tanstack/vue-query";
 import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteLocationRaw, type RouteRecordRaw, type RouteRecordRedirectOption, type RouterHistory } from "vue-router";
 import { client, unwrap } from "@/api/client";
 import { keys } from "@/api/queries";
+import { PHONE, matches } from "@/lib/media";
 import type { UserView } from "@/api/views";
 
 export const projectRoutes: RouteRecordRaw[] = [
-  { path: "", redirect: "/sessions/new" },
+  // Phones start on 项目 (the tab bar's first page), larger screens on a new session.
+  { path: "", redirect: () => (matches(PHONE) ? "/projects" : "/sessions/new") },
   { path: "/projects", component: () => import("@/pages/ProjectsIndex.vue") },
+  { path: "/inbox", component: () => import("@/pages/Inbox.vue") },
+  { path: "/me", component: () => import("@/pages/Me.vue") },
   { path: "/projects/new", component: () => import("@/pages/NewProject.vue") },
   { path: "/projects/:pid", component: () => import("@/pages/Main.vue") },
   { path: "/projects/:pid/overview", component: () => import("@/pages/Overview.vue") },

@@ -1,17 +1,22 @@
 <script setup lang="ts">
-// 切换服务器: only inside the desktop / mobile client (lib/clientShell.ts), never in a browser.
+// 更换服务器: only inside the desktop / mobile client (lib/clientShell.ts), never in a browser.
+// `text` (sign-in pages): the server's address with a link to change it.
 import { ArrowLeftRight } from "lucide-vue-next";
 import { $t } from "@/i18n";
-import { switchServerAction, type ShellWindow } from "@/lib/clientShell";
+import { currentClient } from "@/lib/clientShell";
 
 defineProps<{ text?: boolean }>();
-const action = switchServerAction(window as unknown as ShellWindow);
+const client = currentClient();
+const host = location.host;
 </script>
 
 <template>
-  <template v-if="action">
-    <button v-if="text" type="button" class="text-[13px] text-muted-foreground hover:text-foreground" @click="action()">{{ $t("切换服务器") }}</button>
-    <button v-else type="button" :aria-label="$t('切换服务器')" :title="$t('切换服务器')" class="flex size-8 items-center justify-center rounded-lg text-[#4A4843] hover:bg-accent" @click="action()">
+  <template v-if="client">
+    <button v-if="text" type="button" class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] text-muted-foreground hover:text-foreground" @click="client.switchServer()">
+      <span class="size-1.5 rounded-full bg-[#2E7D4F]" />
+      {{ host }} · {{ $t("更换服务器") }}
+    </button>
+    <button v-else type="button" :aria-label="$t('更换服务器')" :title="$t('更换服务器')" class="flex size-8 items-center justify-center rounded-lg text-[#4A4843] hover:bg-accent" @click="client.switchServer()">
       <ArrowLeftRight class="size-4" :stroke-width="1.8" />
     </button>
   </template>

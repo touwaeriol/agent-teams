@@ -8,6 +8,7 @@ import zhCn from "element-plus/es/locale/lang/zh-cn";
 import { watch } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import { useMe } from "@/api/queries";
+import ClientUpdateBar from "@/components/app/shell/ClientUpdateBar.vue";
 import Loading from "@/components/common/Loading.vue";
 import ChangePassword from "@/pages/ChangePassword.vue";
 import { currentLocale, syncAccountLocale, type Locale } from "./i18n";
@@ -33,8 +34,13 @@ watch(
 
 <template>
   <el-config-provider :locale="elementLocale">
-    <Loading v-if="me.isLoading.value" class="h-full" />
-    <ChangePassword v-else-if="me.data.value?.must_change_password" />
-    <RouterView v-else />
+    <div class="flex h-full flex-col">
+      <ClientUpdateBar />
+      <div class="min-h-0 flex-1">
+        <Loading v-if="me.isLoading.value" class="h-full" />
+        <ChangePassword v-else-if="me.data.value?.must_change_password" />
+        <RouterView v-else />
+      </div>
+    </div>
   </el-config-provider>
 </template>
