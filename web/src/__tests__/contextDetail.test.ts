@@ -4,7 +4,7 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyProjectEvent } from "@/api/events";
+import { applyProjectEvent, CONTEXT_REFRESH_MS } from "@/api/events";
 import { keys } from "@/api/queries";
 import { CATEGORY_COLOR, categoryRows, HATCH, mcpGroups, pctText, refreshErrorText, segments, shortTool, swatchStyle, updatedText } from "@/components/app/session/contextDetail";
 import SessionContextPanel from "@/components/app/session/SessionContextPanel.vue";
@@ -316,17 +316,27 @@ describe("SessionContextPanel", () => {
     expect(queryClient.getQueryData(keys.contextEvent("t1"))).toMatchObject({ reason: "turn" });
   });
 
-  it("a stored breakdown refetches the thread too (its totals feed the bar); an error or stale answer does not", async () => {
-    api(() => ({ status: 200, body: contextDetail() }));
+  it("a stored breakdown refetches that one thread and patches its session into the list, not the whole list", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = new URL((input as Request).url).pathname;
+      const body = path === "/api/threads/t1" ? { id: "t1", no: 1, session: session({ context_used: 90000 }) } : contextDetail();
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
     const { queryClient } = mountPanel({ id: "t1", session: session() });
+    queryClient.setQueryData(keys.threads("p1"), [{ id: "t1", no: 1, session: session() }, { id: "t2", no: 2, session: null }]);
     await flushPromises();
-    const spy = vi.spyOn(queryClient, "invalidateQueries");
-    const invalidated = () => spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
+    vi.useFakeTimers();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const invalidated = () => invalidate.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
     applyProjectEvent(queryClient, "p1", "context", { thread_no: 1, conversation_id: "t1", session_id: "s_1", reason: "refresh", refresh_id: "cr_1", error: "x" });
     applyProjectEvent(queryClient, "p1", "context", { thread_no: 1, conversation_id: "t1", session_id: "s_1", reason: "refresh", refresh_id: "cr_2" });
+    for (const id of ["cr_3", "cr_4"]) applyProjectEvent(queryClient, "p1", "context", { thread_no: 1, conversation_id: "t1", session_id: "s_1", reason: "refresh", refresh_id: id, updated_at: "y" });
+    await vi.advanceTimersByTimeAsync(CONTEXT_REFRESH_MS);
+    vi.useRealTimers();
+    await flushPromises();
     expect(invalidated()).not.toContain(JSON.stringify(keys.threads("p1")));
-    applyProjectEvent(queryClient, "p1", "context", { thread_no: 1, conversation_id: "t1", session_id: "s_1", reason: "refresh", refresh_id: "cr_3", updated_at: "y" });
-    expect(invalidated()).toContain(JSON.stringify(keys.threads("p1")));
-    expect(invalidated()).toContain(JSON.stringify(keys.thread("t1")));
+    expect(calls(spy, "/api/threads/t1")).toHaveLength(1); // a burst is one fetch; an error or a stale answer none
+    const list = queryClient.getQueryData<{ id: string; session: { context_used: number } | null }[]>(keys.threads("p1"))!;
+    expect(list.map((t) => t.session?.context_used ?? null)).toEqual([90000, null]);
   });
 });

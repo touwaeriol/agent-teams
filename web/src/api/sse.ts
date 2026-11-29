@@ -8,6 +8,7 @@
 import { useQueryClient } from "@tanstack/vue-query";
 import { getCurrentScope, onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from "vue";
 import { frameBatched } from "@/lib/frameBatch";
+import { holdStream, noteCursor, streamCursor, streamOpened } from "@/lib/liveCache";
 import { toast } from "@/lib/toast";
 import { applyProjectEvent, applyUserEvent, PROJECT_EVENTS, USER_EVENTS } from "./events";
 
@@ -33,6 +34,10 @@ export interface StreamOptions {
   events: readonly string[];
   onEvent: (type: string, data: unknown, id: string) => void;
   onState: (state: StreamState) => void;
+  /** Each connection: resumed = it asked the server to replay from a last seen id. */
+  onOpen?: (resumed: boolean) => void;
+  /** The last seen id moved (an event or a ping). */
+  onCursor?: (id: string) => void;
   /** Resume position for the first connection (e.g. a snapshot's last_event_id). */
   startId?: string | null;
   params?: Record<string, string>;
@@ -57,9 +62,14 @@ export function openEventStream(o: StreamOptions): () => void {
   let attempt = 0;
   let closed = false;
   let seen = now();
-  const receive = (type: string) => (e: MessageEvent) => {
+  const advance = (e: MessageEvent) => {
     seen = now();
-    if (e.lastEventId) lastId = e.lastEventId;
+    if (!e.lastEventId || e.lastEventId === lastId) return;
+    lastId = e.lastEventId;
+    o.onCursor?.(lastId);
+  };
+  const receive = (type: string) => (e: MessageEvent) => {
+    advance(e);
     o.onEvent(type, parse(e.data), e.lastEventId);
   };
   const open = () => {
@@ -68,6 +78,7 @@ export function openEventStream(o: StreamOptions): () => void {
     source.onopen = () => {
       seen = now();
       attempt = 0;
+      o.onOpen?.(lastId !== null);
       o.onState("live");
     };
     source.onerror = () => {
@@ -75,10 +86,7 @@ export function openEventStream(o: StreamOptions): () => void {
       o.onState("down");
       if (!closed) timer = setTimeout(open, backoff(attempt++));
     };
-    source.addEventListener("ping", ((e: MessageEvent) => {
-      seen = now();
-      if (e.lastEventId) lastId = e.lastEventId;
-    }) as EventListener);
+    source.addEventListener("ping", advance as EventListener);
     o.events.forEach((name) => source!.addEventListener(name, receive(name) as EventListener));
   };
   const check = () => {
@@ -123,6 +131,9 @@ export interface UseStreamOptions {
   url: MaybeRefOrGetter<string | null>;
   events: readonly string[];
   onEvent: (type: string, data: unknown, id: string) => void;
+  onOpen?: (resumed: boolean) => void;
+  onCursor?: (id: string) => void;
+  /** Read when the stream (re)opens for a new URL; not watched. */
   startId?: MaybeRefOrGetter<string | null>;
   params?: MaybeRefOrGetter<Record<string, string> | undefined>;
 }
@@ -131,15 +142,17 @@ export interface UseStreamOptions {
 export function useEventStream(o: UseStreamOptions): Ref<StreamState> {
   const state = ref<StreamState>("connecting");
   watch(
-    () => [toValue(o.url), toValue(o.startId) ?? null, JSON.stringify(toValue(o.params) ?? {})] as const,
-    ([url, startId, paramKey], _old, onCleanup) => {
+    () => [toValue(o.url), JSON.stringify(toValue(o.params) ?? {})] as const,
+    ([url, paramKey], _old, onCleanup) => {
       if (!url || typeof EventSource === "undefined") return;
       const close = openEventStream({
         url,
         events: o.events,
-        startId,
+        startId: toValue(o.startId) ?? null,
         params: JSON.parse(paramKey),
         onEvent: o.onEvent,
+        onOpen: o.onOpen,
+        onCursor: o.onCursor,
         onState: (s) => (state.value = s),
       });
       onCleanup(close);
@@ -152,15 +165,29 @@ export function useEventStream(o: UseStreamOptions): Ref<StreamState> {
 /** Frames applied once per animation frame: members' status ticks come in bursts and each one re-renders the lists. */
 const PER_FRAME = new Set(["status"]);
 
-/** The project stream: every frame updates the query cache (events.ts). */
+/**
+ * The project stream: every frame updates the query cache (events.ts). Switching back to a project
+ * resumes from its last event id, so the cache it kept stays covered (lib/liveCache.ts); a fresh
+ * start after coverage was lost refetches the project like a reset.
+ */
 export function useProjectEvents(pid: MaybeRefOrGetter<string | undefined>): Ref<StreamState> {
   const qc = useQueryClient();
   const frames = frameBatched((type: string, p: string, data: unknown) => applyProjectEvent(qc, p, type, data), PER_FRAME);
   if (getCurrentScope()) onScopeDispose(frames.flush);
+  watch(
+    () => toValue(pid),
+    (p, _old, onCleanup) => p && onCleanup(holdStream(p)),
+    { immediate: true },
+  );
   return useEventStream({
     url: () => (toValue(pid) ? `/api/projects/${toValue(pid)}/events` : null),
+    startId: () => streamCursor(toValue(pid) ?? ""),
     events: PROJECT_EVENTS,
     onEvent: (type, data) => frames.push(type, toValue(pid)!, data),
+    onCursor: (id) => noteCursor(toValue(pid)!, id),
+    onOpen: (resumed) => {
+      if (streamOpened(toValue(pid)!, resumed)) frames.push("reset", toValue(pid)!, {});
+    },
   });
 }
 
