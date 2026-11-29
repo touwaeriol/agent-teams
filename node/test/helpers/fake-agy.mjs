@@ -66,7 +66,7 @@ function stream() {
   const env = {};
   for (const k of ["HOME", "AGY_CLI_DISABLE_AUTO_UPDATE", "GEMINI_API_KEY", "AT_CRED_SOCK", "AT_SSH_CONFIG", "GIT_AUTHOR_NAME"]) if (process.env[k] !== undefined) env[k] = process.env[k];
   const files = { agents: read("AGENTS.md"), mcp: JSON.parse(read(".agents/mcp_config.json") ?? "null"), hooks: JSON.parse(read(".agents/hooks.json") ?? "null") };
-  log({ method: "__start", argv, cwd: process.cwd(), env, files, settings: flag("--settings") ? JSON.parse(flag("--settings")) : null });
+  log({ method: "__start", pid: process.pid, argv, cwd: process.cwd(), env, files, settings: flag("--settings") ? JSON.parse(flag("--settings")) : null });
   if (notLoggedIn) {
     process.stderr.write("Error: authentication required. Run 'agy' to log in, then retry.\n");
     out({ event: "result", result: { conversation_id: "", status: "ERROR", response: "", error: "authentication failed or timed out", usage: USAGE0, finished_reason: "error" } });

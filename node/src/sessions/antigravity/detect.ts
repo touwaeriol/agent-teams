@@ -11,7 +11,7 @@ import { delimiter, dirname, join } from "node:path";
 import type { AntigravityRuntime } from "../../protocol.js";
 import type { ModelOption } from "../../protocol.js";
 import type { Logger } from "../../util/log.js";
-import { isAuthError } from "./mapper.js";
+import { isAuthError, listModels as agyModels, parseModels as parseAgyModels } from "../../agy-sdk/index.js";
 
 export type AgyAuth = NonNullable<AntigravityRuntime["auth"]>;
 
@@ -123,23 +123,16 @@ export function probeUsage(command: string[], env: Record<string, string>, cwd: 
   });
 }
 
-/** agy's models from `agy models` (lines "slug<TAB>name"; 1.5.19 has no JSON output for it). */
-export function listModels(command: string[], env: Record<string, string>, timeoutMs = 15_000): Promise<ModelOption[]> {
-  const [cmd, ...pre] = command;
-  return new Promise((resolve) => {
-    const child = execFile(cmd!, [...pre, "models"], { env, timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (_err, stdout) => resolve(parseModels(String(stdout))));
-    child.stdin?.end();
-  });
+/** agy's models (`agy models`) as session.opened options (agy has no separate effort: it is part of the id). */
+export async function listModels(command: string[], env: Record<string, string>, timeoutMs = 15_000): Promise<ModelOption[]> {
+  return (await agyModels(command, env, timeoutMs)).map(asOption);
 }
 
 export function parseModels(text: string): ModelOption[] {
-  const out: ModelOption[] = [];
-  for (const line of text.split("\n")) {
-    const m = /^([a-z0-9][a-z0-9.-]*)\t+(.+)$/.exec(line.trim());
-    if (m && !out.some((o) => o.id === m[1])) out.push({ id: m[1]!.slice(0, 200), name: m[2]!.trim().slice(0, 200), efforts: [] });
-  }
-  return out.slice(0, 100);
+  return parseAgyModels(text).map(asOption);
 }
+
+const asOption = (m: { id: string; name: string }): ModelOption => ({ ...m, efforts: [] });
 
 export interface AgyProbeOptions {
   /** agy's HOME (the node-level agy home; logins and settings live there). */

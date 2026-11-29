@@ -3,7 +3,7 @@ import { ConfigError, loadConfig } from "./config.js";
 import { gitSshMain } from "./cred/gitssh.js";
 import { ghMain, gitCredentialMain } from "./cred/helper.js";
 import { Daemon } from "./daemon.js";
-import { agyHookMain } from "./sessions/antigravity/hook.js";
+import { agyHookMain } from "./agy-sdk/index.js";
 import { sshProxyMain } from "./ssh/proxy.js";
 import { createLogger } from "./util/log.js";
 import { disableCoreDumps } from "./util/coredump.js";

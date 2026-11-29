@@ -1,11 +1,19 @@
-// A child process that speaks newline-delimited JSON: one JSON value per line on stdout, written
-// to with write(). The session runtimes that drive a CLI over stdio (agy's stream-json) use it;
-// it knows nothing of what the messages mean.
-import { spawn, type ChildProcess } from "node:child_process";
+// A child process that speaks newline-delimited JSON: one JSON object per line on stdout, written to
+// with write(). It knows nothing of what the messages mean.
+import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createInterface } from "node:readline";
-import type { Logger } from "../util/log.js";
-import { type Confine, unconfined } from "./confine.js";
+
+/** Starts the process (the default is node's spawn); a caller may wrap the command (confinement, containers). */
+export type AgySpawn = (command: string, args: string[], options: SpawnOptions) => ChildProcess;
+
+/** The few logger methods the SDK uses (pino and console-like loggers fit). */
+export interface AgyLogger {
+  debug(obj: object, msg: string): void;
+  warn(obj: object, msg: string): void;
+}
+
+export const quietLogger: AgyLogger = { debug: () => undefined, warn: () => undefined };
 
 export interface NdjsonExit {
   code: number | null;
@@ -16,7 +24,6 @@ export interface NdjsonExit {
 
 export interface NdjsonEvents {
   message: [Record<string, unknown>];
-  /** A stderr line (also kept for the exit report). */
   stderr: [string];
   exit: [NdjsonExit];
 }
@@ -27,9 +34,8 @@ export interface NdjsonOptions {
   args: string[];
   env: Record<string, string>;
   cwd?: string;
-  log: Logger;
-  /** Wraps the command (session confinement). */
-  confine?: Confine;
+  spawn?: AgySpawn;
+  log: AgyLogger;
   /** Name in log lines. */
   name: string;
 }
@@ -39,7 +45,7 @@ const STDERR_LINES = 50;
 export class NdjsonProcess extends EventEmitter<NdjsonEvents> {
   private child: ChildProcess | null = null;
   private readonly stderr: string[] = [];
-  /** Children whose exit was reported ("error" and "exit" may both come). */
+  /** Children whose exit was reported ("error" and "close" may both come). */
   private readonly ended = new WeakSet<ChildProcess>();
 
   constructor(private readonly o: NdjsonOptions) {
@@ -50,16 +56,11 @@ export class NdjsonProcess extends EventEmitter<NdjsonEvents> {
     return this.child !== null;
   }
 
-  get pid(): number | undefined {
-    return this.child?.pid;
-  }
-
   /** Spawns the process; rejects when the executable cannot be started. */
   start(): Promise<void> {
     if (this.child) return Promise.resolve();
     const [bin, ...pre] = this.o.command;
-    const { cmd, args } = (this.o.confine ?? unconfined)(bin!, [...pre, ...this.o.args]);
-    const child = spawn(cmd, args, { env: this.o.env, cwd: this.o.cwd, stdio: ["pipe", "pipe", "pipe"] });
+    const child = (this.o.spawn ?? nodeSpawn)(bin!, [...pre, ...this.o.args], { env: this.o.env, cwd: this.o.cwd, stdio: ["pipe", "pipe", "pipe"] });
     this.child = child;
     // A write racing the child's exit fails with EPIPE; the exit event reports it.
     child.stdin?.on("error", (err) => this.o.log.debug({ err: err.message }, `${this.o.name} stdin`));
