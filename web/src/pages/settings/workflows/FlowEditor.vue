@@ -36,7 +36,7 @@ const nodes = computed<Node[]>(() =>
     type: "step",
     position: { x: s.x ?? 0, y: s.y ?? 0 },
     selected: selected.value?.kind === "step" && selected.value.id === s.id,
-    data: { name: s.name || $t("未命名"), who: roleLabel(s.role, props.roles), kind: kindLabel(s.kind), tone: TONE[s.kind ?? "work"], missing: !!s.role && !known.value.has(s.role) },
+    data: { name: s.name || $t("未命名"), who: roleLabel(s.role, props.roles), kind: kindLabel(s.kind), tone: TONE[s.kind ?? "work"], missing: !!s.role && !known.value.has(s.role), optional: !!s.optional },
   })),
 );
 const flowEdges = computed<Edge[]>(() =>
@@ -83,8 +83,7 @@ function patchEdge(key: string, patch: Partial<FlowEdge>) {
 function addStep() {
   const id = newStepId(steps.value);
   const right = Math.max(-240, ...steps.value.map((s) => s.x ?? 0)) + 240;
-  const first = props.roles[0]?.value ?? "lead";
-  put({ steps: [...steps.value, { id, name: $t("新步骤"), role: first, kind: "work", instructions: "", x: right, y: 0 }] });
+  put({ steps: [...steps.value, { id, name: $t("新步骤"), role: "", kind: "work", instructions: "", x: right, y: 0 }] });
   selected.value = { kind: "step", id };
 }
 
@@ -111,7 +110,7 @@ function tidy() {
 }
 
 function setKind(id: string, kind: StepKind) {
-  patchStep(id, kind === "approval" ? { kind, role: "" } : { kind, role: step.value?.role || props.roles[0]?.value || "lead" });
+  patchStep(id, kind === "approval" ? { kind, role: "" } : { kind });
 }
 
 const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? id;
@@ -159,11 +158,16 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
           </el-radio-group>
           <template #hint>{{ STEP_KINDS.find((k) => k.value === (step!.kind ?? "work"))?.hint }}</template>
         </Field>
-        <Field v-if="step.kind !== 'approval'" v-slot="{ id }" :label="$t('谁来做')">
-          <el-select :id="id" :model-value="step.role" @update:model-value="(v: string) => patchStep(step!.id, { role: v })">
+        <Field v-if="step.kind !== 'approval'" v-slot="{ id }" :label="$t('谁来做')" :hint="$t('不指定时由组长决定谁来做；选了岗位是建议。')">
+          <el-select :id="id" :model-value="step.role ?? ''" :placeholder="$t('不指定')" @update:model-value="(v: string) => patchStep(step!.id, { role: v })">
+            <el-option value="" :label="$t('不指定')" />
             <el-option v-for="r in roles" :key="r.value" :value="r.value" :label="r.label" />
           </el-select>
         </Field>
+        <div class="flex flex-col">
+          <el-checkbox :model-value="!!step.optional" @update:model-value="(v: boolean | string | number) => patchStep(step!.id, { optional: !!v })">{{ $t("可选步骤") }}</el-checkbox>
+          <span class="text-xs leading-5 text-muted-foreground">{{ $t("组长按需执行，用不上可以跳过。") }}</span>
+        </div>
         <Field v-slot="{ id }" :label="$t('说明和验收标准')" :hint="$t('组长拆任务时会把它写进这一步的任务里。')">
           <el-input
             :id="id"
@@ -192,7 +196,7 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
       </template>
       <div v-else class="flex flex-col gap-2 text-[13px] leading-5 text-muted-foreground">
         <span class="text-sm font-semibold text-foreground">{{ $t("怎么画") }}</span>
-        <span>{{ $t("点“添加步骤”加一个方框，给它选岗位和类型。") }}</span>
+        <span>{{ $t("点“添加步骤”加一个方框，给它选类型，岗位可以不指定。") }}</span>
         <span>{{ $t("从方框右边的圆点拖到另一个方框，就连上一条“然后”的箭头；点箭头可以改成“不通过退回”。") }}</span>
         <span>{{ $t("一个步骤连出几条“然后”，这几步会并行做；几条箭头指向同一步，它要等前面都完成。") }}</span>
         <span>{{ $t("要“是 / 否”这样只走一条路，就把箭头改成“条件分支”，在线上写条件。") }}</span>
