@@ -4,11 +4,15 @@ import type { QueryClient } from "@tanstack/vue-query";
 import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteLocationRaw, type RouteRecordRaw, type RouteRecordRedirectOption, type RouterHistory } from "vue-router";
 import { client, unwrap } from "@/api/client";
 import { keys } from "@/api/queries";
+import { PHONE, matches } from "@/lib/media";
 import type { UserView } from "@/api/views";
 
 export const projectRoutes: RouteRecordRaw[] = [
-  { path: "", redirect: "/sessions/new" },
+  // Phones start on 项目 (the tab bar's first page), larger screens on a new session.
+  { path: "", redirect: () => (matches(PHONE) ? "/projects" : "/sessions/new") },
   { path: "/projects", component: () => import("@/pages/ProjectsIndex.vue") },
+  { path: "/inbox", component: () => import("@/pages/Inbox.vue") },
+  { path: "/me", component: () => import("@/pages/Me.vue") },
   { path: "/projects/new", component: () => import("@/pages/NewProject.vue") },
   { path: "/projects/:pid", component: () => import("@/pages/Main.vue") },
   { path: "/projects/:pid/overview", component: () => import("@/pages/Overview.vue") },
@@ -37,7 +41,7 @@ export const settingsRoutes: RouteRecordRaw[] = [
   { path: "/settings/appearance", component: () => import("@/pages/settings/Appearance.vue") },
 ];
 
-/** The admin console (/admin/*). Admin-only: the guard shows non-admins the 404 page instead. */
+/** 设置 → 管理 (/admin/*), in the settings shell. Admin-only: the guard shows non-admins the 404 page instead. */
 export const adminRoutes: RouteRecordRaw[] = [
   // Not a plain `redirect`: those resolve before the guard, so a non-admin's 404 would show /admin/users.
   { path: "", component: () => import("@/pages/admin/Users.vue"), beforeEnter: (to) => ({ path: "/admin/users", query: to.query, hash: to.hash, replace: true }) },
@@ -50,7 +54,7 @@ export const adminRoutes: RouteRecordRaw[] = [
   { path: "audit", component: () => import("@/pages/admin/Audit.vue") },
 ];
 
-/** Addresses that moved to the admin console; the query is kept (GitHub's App callback uses it). */
+/** Addresses that moved under /admin; the query is kept (GitHub's App callback uses it). */
 const moved = (path: string): RouteRecordRedirectOption => (to) => ({ path, query: to.query, hash: to.hash });
 
 export const routes: RouteRecordRaw[] = [

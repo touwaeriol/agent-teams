@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// App shell: a fixed sidebar on desktop, a drawer on phones. The `nav` slot gets `{ close }`
+// App shell: a fixed sidebar on desktop, a drawer on phones (plus an optional `bottom` slot: the phone tab bar). The `nav` slot gets `{ close }`
 // (undefined for the desktop copy). Pages open the drawer with useShell().openNav.
 import { ref, watch } from "vue";
 import { RouterView, useRoute } from "vue-router";
@@ -20,6 +20,9 @@ const close = () => (open.value = false);
       <div :class="cn('absolute inset-0 bg-black/30 transition-opacity', open ? 'opacity-100' : 'opacity-0')" @click="close" />
       <div :class="cn('absolute inset-y-0 left-0 transition-transform', open ? 'translate-x-0' : '-translate-x-full')"><slot name="nav" :close="close" /></div>
     </div>
-    <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"><RouterView /></div>
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"><RouterView /></div>
+      <slot name="bottom" />
+    </div>
   </div>
 </template>

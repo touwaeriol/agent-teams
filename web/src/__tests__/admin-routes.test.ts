@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
-// The admin console routes (/admin/*): who gets in, the 404 for everyone else, the moved
-// addresses, and the two sidebars (no admin entry on the user side).
+// 设置 → 管理 (/admin/*): who gets in, the 404 for everyone else, the moved addresses,
+// and the settings sidebar (管理 only for admins).
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import { createMemoryHistory } from "vue-router";
 import { keys } from "@/api/queries";
-import AdminNav from "@/components/shell/AdminNav.vue";
 import SettingsNav from "@/components/shell/SettingsNav.vue";
 import { makeRouter } from "@/router";
 
@@ -23,8 +22,8 @@ async function visit(role: "admin" | "member", url: string) {
 const ADMIN_PAGES = ["/admin/users", "/admin/platform", "/admin/library", "/admin/feedback", "/admin/jobs", "/admin/github-app", "/admin/audit"];
 
 // The first visits import the real (lazy) page modules, which takes a few seconds cold.
-describe("admin console routes", { timeout: 30_000 }, () => {
-  it("opens every admin page for admins, inside the admin shell", async () => {
+describe("admin routes", { timeout: 30_000 }, () => {
+  it("opens every admin page for admins, inside the settings shell", async () => {
     for (const path of ADMIN_PAGES) {
       const { route } = await visit("admin", path);
       expect(route.path).toBe(path);
@@ -66,25 +65,20 @@ describe("admin console routes", { timeout: 30_000 }, () => {
   });
 });
 
-describe("sidebars", { timeout: 30_000 }, () => {
-  const mountNav = async (c: typeof SettingsNav | typeof AdminNav, role: "admin" | "member") => {
+describe("settings sidebar", { timeout: 30_000 }, () => {
+  const SETTINGS = ["/projects", "/settings/team", "/settings/capabilities", "/settings/workflows", "/settings/nodes", "/settings/git", "/settings/servers", "/settings/storage", "/settings/memory", "/settings/appearance"];
+  const mountNav = async (role: "admin" | "member") => {
     const { router } = await visit(role, "/settings/team");
-    return mount(c, { props: { me: user(role) }, global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }], router] as never[] } });
+    return mount(SettingsNav, { props: { me: user(role) }, global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }], router] as never[] } });
   };
-  it("has no admin entry on the user side, even for admins", async () => {
-    for (const role of ["admin", "member"] as const) {
-      const w = await mountNav(SettingsNav, role);
-      const hrefs = w.findAll("a").map((a) => a.attributes("href"));
-      expect(hrefs).toEqual(["/projects", "/settings/team", "/settings/capabilities", "/settings/workflows", "/settings/nodes", "/settings/git", "/settings/servers", "/settings/storage", "/settings/memory", "/settings/appearance"]);
-      expect(w.findAll("a").map((a) => a.text()).join(" ")).not.toContain("管理");
-    }
+  it("shows members only their settings", async () => {
+    const w = await mountNav("member");
+    expect(w.findAll("a").map((a) => a.attributes("href"))).toEqual(SETTINGS);
+    expect(w.text()).not.toContain("用户提交的反馈");
   });
-  it("lists the admin pages and the way back", async () => {
-    const w = await mountNav(AdminNav, "admin");
-    expect(w.text()).toContain("管理后台");
-    const links = w.findAll("a");
-    expect(links[0].text()).toBe("返回用户端");
-    expect(links.map((a) => a.attributes("href"))).toEqual(["/projects", ...ADMIN_PAGES]);
-    expect(w.text()).not.toContain("模型");
+  it("adds 管理 with the admin pages for admins", async () => {
+    const w = await mountNav("admin");
+    expect(w.findAll("a").map((a) => a.attributes("href"))).toEqual([...SETTINGS, ...ADMIN_PAGES]);
+    expect(w.findAll("span.text-xs").map((s) => s.text())).toEqual(["设置", "管理"]);
   });
 });

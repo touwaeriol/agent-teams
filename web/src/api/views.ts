@@ -296,6 +296,8 @@ export interface TodoItem {
 
 export interface QuestionView {
   id: string;
+  /** The chat the card belongs to (answering goes through it). */
+  conversation_id: string;
   thread_no: number | null;
   asker: string;
   task_id: string | null;

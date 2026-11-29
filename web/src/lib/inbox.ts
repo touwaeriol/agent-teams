@@ -1,0 +1,30 @@
+// 待处理: what waits on the user across every project (open questions and approvals addressed to
+// the user, threads waiting for acceptance), newest first. Pure: inbox.test.ts.
+import type { ProjectView, QuestionView, ThreadView } from "@/api/views";
+
+export interface Waiting {
+  questions: QuestionView[] | null;
+  reviews: ThreadView[] | null;
+}
+
+export type InboxItem =
+  | { kind: "question"; key: string; project: ProjectView; at: string; question: QuestionView }
+  | { kind: "review"; key: string; project: ProjectView; at: string; thread: ThreadView };
+
+/** Projects with something waiting (the list's own count), so only those are asked for details. */
+export const projectsWaiting = (projects: ProjectView[]) => projects.filter((p) => p.waiting > 0 && !p.archived);
+
+/** How many things wait in total (the tab bar's badge). */
+export const inboxCount = (projects: ProjectView[]) => projectsWaiting(projects).reduce((n, p) => n + p.waiting, 0);
+
+/** Every waiting item of the given projects, newest first. */
+export function inboxItems(entries: { project: ProjectView; waiting: Waiting | undefined }[]): InboxItem[] {
+  const items: InboxItem[] = [];
+  for (const { project, waiting } of entries) {
+    for (const q of waiting?.questions ?? []) {
+      if (q.audience === "user" && q.status === "open") items.push({ kind: "question", key: `q:${q.id}`, project, at: q.created_at, question: q });
+    }
+    for (const t of waiting?.reviews ?? []) items.push({ kind: "review", key: `r:${t.id}`, project, at: t.last_activity_at ?? t.updated_at, thread: t });
+  }
+  return items.sort((a, b) => b.at.localeCompare(a.at));
+}

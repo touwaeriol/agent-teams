@@ -1,6 +1,8 @@
 # Agent Teams 桌面端（Mac / Windows）
 
-一个 Electron 壳，窗口里直接加载线上站点 <https://agent.prophey.ai>。网页、接口和资源都来自同一个站点，所以 cookie、CSRF、SSE、语音 WebSocket 的 Origin 校验、交付物 iframe 都跟在浏览器里一样，**web/ 和 server/ 不需要为桌面端做任何改动**。网页更新后，用户下次打开（或重新加载）就是新版，只有壳本身的改动才需要发新安装包。
+一个 Electron 壳。任何人都可以自己部署 Agent Teams，所以壳不写死站点：第一次启动显示“连接到 Agent Teams”，填服务器地址（或点“使用官方服务器” https://agent.prophey.ai），壳请求 `<地址>/healthz` 确认是 Agent Teams 后，窗口直接打开那个站点，在站点自己的登录页登录。同时只保存一个服务器，以后启动直接打开它；要换就用“文件 → 更换服务器…”（Mac 在应用菜单的“设置…”里也有）、“设置…”或离线页：新地址校验通过才替换，并清掉旧服务器的登录和缓存。服务器页、客户端设置和离线页是和手机端共用的本地页面，在 [`../clients/connect`](../clients/connect/README.md)。
+
+网页、接口和资源都来自同一个站点，所以 cookie、CSRF、SSE、语音 WebSocket 的 Origin 校验、交付物 iframe 都跟在浏览器里一样，**web/ 和 server/ 不需要为桌面端做任何改动**。网页由服务器自己提供，永远和那台服务器的版本一致；网页更新后，用户下次打开（或重新加载）就是新版，只有壳本身的改动才需要发新安装包。
 
 不上 Mac App Store，从官网和 GitHub Releases 下载。
 
@@ -9,20 +11,20 @@
 ```
 desktop/
   src/
-    main.ts          主进程：窗口、导航、权限、深链接、菜单、离线页、自动更新的接线
-    preload.ts       沙盒 preload，只暴露 window.agentTeamsDesktop = { version, platform }
-    config.ts        加载哪个站点（AGENT_TEAMS_URL）、User-Agent
+    main.ts          主进程：窗口、当前服务器、导航、权限、深链接、菜单、离线页、自动更新的接线
+    preload.ts       沙盒 preload：所有页面只读 window.agentTeamsDesktop = { version, platform }；本地页面另有 agentTeamsHost
+    config.ts        开发时的 AGENT_TEAMS_URL、User-Agent
+    servers.ts       加载共用的 clients/connect/servers.js；serverStore.ts 读写 userData/servers.json
     navigation.ts    链接留在 App 里 / GitHub 流程留在窗口 / 交给系统浏览器 / 拒绝
     deeplink.ts      agentteams://<路径> → 站点上的同一路径
     permissions.ts   放行哪些权限
     menu.ts          应用菜单模板、开发者工具快捷键
     windowState.ts   窗口大小和位置（纯逻辑），windowStore.ts 负责读写文件
-    offline.ts       什么样的加载失败显示离线页
+    offline.ts       本地页面路径、什么样的加载失败显示离线页、哪些地址算本地页面
     updater.ts       electron-updater
     *.test.ts        vitest 单元测试（纯逻辑模块）
-  static/            离线提示页（offline.html + offline-page.js），构建时复制进 dist/
   build/             electron-builder 资源：icon.png、entitlements.mac.plist
-  scripts/           make-icon.mjs（生成图标）、copy-static.mjs
+  scripts/           make-icon.mjs（生成图标）、copy-static.mjs（把 ../clients/connect 复制进 dist/connect/）
   ci/desktop-release.yml   GitHub Actions workflow，需要手动复制到 .github/workflows/
   electron-builder.config.cjs   打包、签名、公证、发布配置
 ```
@@ -37,7 +39,7 @@ npm ci
 npm run typecheck      # tsc
 npm test               # vitest
 npm run build          # tsc → dist/，并复制 static/
-npm start              # build 后用 electron 打开 https://agent.prophey.ai
+npm start              # build 后用 electron 打开（第一次是服务器选择页）
 ```
 
 连本地前端调试：先在 web/ 里 `npm run dev`（或 `npm run dev:mock`），然后
@@ -46,7 +48,7 @@ npm start              # build 后用 electron 打开 https://agent.prophey.ai
 AGENT_TEAMS_URL=http://127.0.0.1:5173 npm start
 ```
 
-`AGENT_TEAMS_URL` 只接受 http/https 地址，写错了就回落到线上站点。开发模式（没打包）下“显示”菜单里有“开发者工具”；打包后的版本也能用快捷键打开：Mac 上 `Cmd+Alt+I`，Windows 上 `Ctrl+Shift+I`。
+`AGENT_TEAMS_URL`（只在开发模式生效，打包后忽略）只接受 http/https 地址，这次运行直接打开它，不改保存的服务器；写错了就按保存的服务器或选择页来。开发模式（没打包）下“显示”菜单里有“开发者工具”；打包后的版本也能用快捷键打开：Mac 上 `Cmd+Alt+I`，Windows 上 `Ctrl+Shift+I`。
 
 ## 行为说明
 
@@ -56,12 +58,14 @@ AGENT_TEAMS_URL=http://127.0.0.1:5173 npm start
 | 安全 | contextIsolation、sandbox 打开，nodeIntegration 关闭，禁用 `<webview>`。网页拿不到任何 Node 能力，只能读 `window.agentTeamsDesktop.version` / `.platform`。 |
 | 链接 | 同源（与加载的站点同协议、同域名、同端口）的跳转留在 App 里；`window.open` 打开同源地址（比如讨论串菜单里的“在新窗口中打开”）会在 App 里开新窗口。其他 http/https 链接和 mailto: 交给系统浏览器 / 邮件程序打开；其他协议（file:、javascript: 等）直接拒绝。 |
 | 跳到 GitHub 的流程 | 设置里的“连接 GitHub”、安装 GitHub App、创建 App：这些表单在 github.com 和站点之间来回提交，所以在 App 窗口里走完（`navigation.ts` 的 `FLOW_ORIGINS`），结束时 GitHub 跳回站点。GitHub 页面里点开的其他链接仍交给系统浏览器。 |
-| 权限 | 只对加载的站点放行：麦克风（只要音频，摄像头拒绝）、通知、剪贴板写入。其他权限（定位、摄像头、剪贴板读取、MIDI、USB 等）和其他来源（比如交付物 iframe）一律拒绝。 |
-| 深链接 | 注册 `agentteams://` 协议。`agentteams://projects/<pid>/threads/12` 打开站点上的 `/projects/<pid>/threads/12`，其他路径同理（`/sessions/new`、`/projects/<pid>/deliverables` 等，见 web/src/router.ts）。只接受站点上的路径：带协议的（`agentteams://https://…`）、带反斜杠或控制字符的、超过 2048 字符的都会被忽略。Mac 走 open-url 事件，Windows 走第二个实例的命令行参数。 |
-| 菜单 | Mac：应用菜单、文件、编辑（没有它 Cmd+C/V 不能用）、显示（重新加载、缩放、全屏）、窗口、帮助。Windows：同样的菜单，菜单栏默认隐藏，按 Alt 显示。 |
-| 离线 | 主页面加载失败（断网、DNS、证书……）时显示本地中文提示页，带“重试”按钮；网络恢复（online 事件）时自动重新加载原来的地址。 |
+| 权限 | 只对当前服务器放行：麦克风（只要音频，摄像头拒绝）、通知、剪贴板写入。其他权限（定位、摄像头、剪贴板读取、MIDI、USB 等）和其他来源（比如交付物 iframe）一律拒绝。 |
+| 深链接 | 注册 `agentteams://` 协议。`agentteams://projects/<pid>/threads/12` 打开当前服务器上的 `/projects/<pid>/threads/12`，其他路径同理（`/sessions/new`、`/projects/<pid>/deliverables` 等，见 web/src/router.ts）。只接受站点上的路径：带协议的（`agentteams://https://…`）、带反斜杠或控制字符的、超过 2048 字符的都会被忽略。Mac 走 open-url 事件，Windows 走第二个实例的命令行参数。 |
+| 菜单 | Mac：应用菜单、文件、编辑（没有它 Cmd+C/V 不能用）、显示（重新加载、缩放、全屏）、窗口、帮助。Windows：同样的菜单，菜单栏一直显示。客户端自己的配置都在菜单里（文件 → 更换服务器… / 设置…，帮助 → 检查更新…；Mac 在应用菜单），网页里不加客户端的入口。 |
+| 服务器 | 服务器页填的地址先过 `servers.js`（补 https://、去掉路径），再由主进程请求 `/healthz`（不受页面 CORS 限制，跟随 http→https 重定向并记下最终的 origin），确认是 Agent Teams 才保存并打开；换服务器时先 `clearStorageData({ origin: 旧服务器 })` + 清缓存。http 且不是本机的地址会提示：密码明文传输、语音输入不可用。导航、权限、深链接都只认**当前**服务器；没选服务器时深链接打开服务器页。 |
+| 离线 | 主页面加载失败（断网、DNS、证书……）时显示本地提示页（四种语言），带“重试”和“更换服务器”；网络恢复（online 事件）时自动重新加载原来的地址。 |
 | 下载 | 用 Electron 默认行为：附件、共享文件的下载会弹出系统保存对话框。附件的下载按钮是普通链接，会被 302 重定向到对象存储（rustfs.prophey.ai）的预签名地址，所以壳**不拦截跨域重定向**（will-redirect），否则下载会被打断。 |
 | User-Agent | 原来的 UA 后面追加 `AgentTeamsDesktop/<版本号>`，网页以后可以据此识别桌面端。 |
+| 更新 | `updater.ts`：打包版启动时和每 6 小时检查 GitHub Releases（`desktop-v*`）。“自动更新”（客户端设置，存在 userData/settings.json，默认开）开着时后台下载、退出时安装，下完后弹系统对话框（立即重启 / 退出时再装）；关着时只发系统通知，点它才下载。没签名的 Mac 包不能自己安装，只链接到发布页。菜单“检查更新…”打开客户端设置并立即检查。 |
 | 通知 | Windows 上设了 AppUserModelId（`ai.prophey.agentteams`），否则系统通知弹不出来。 |
 
 ## 图标

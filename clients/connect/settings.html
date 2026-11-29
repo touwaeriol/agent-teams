@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'" />
+    <title>Agent Teams</title>
+    <link rel="stylesheet" href="page.css" />
+  </head>
+  <body>
+    <main>
+      <div class="back"><button id="back" class="link" type="button" data-t="back"></button></div>
+      <h1 data-t="settingsTitle"></h1>
+
+      <h2 data-t="serverSection"></h2>
+      <div class="card between">
+        <span id="server" class="mono"></span>
+        <button id="change" class="link" type="button" data-t="switchServer"></button>
+      </div>
+
+      <h2 data-t="updatesSection"></h2>
+      <div class="card">
+        <div class="between">
+          <p id="version"></p>
+          <button id="check" type="button" data-t="checkUpdates" hidden></button>
+        </div>
+        <label id="autoRow" class="toggle" hidden><span data-t="autoUpdate"></span><input id="auto" type="checkbox" /></label>
+        <p id="hint" class="hint"></p>
+        <p id="msg" class="msg" role="status"></p>
+        <button id="download" type="button" data-t="download" hidden></button>
+        <button id="restart" type="button" data-t="restartNow" hidden></button>
+      </div>
+      <p class="hint" data-t="webNote"></p>
+    </main>
+    <script src="strings.js"></script>
+    <script src="servers.js"></script>
+    <script src="settings-page.js"></script>
+  </body>
+</html>
