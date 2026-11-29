@@ -152,11 +152,11 @@ type session struct {
 func (s *session) start(ctx context.Context, last int64) error {
 	if last < 0 {
 		cur, err := s.src.Current(ctx)
-		s.cursor, s.sent = cur, cur
+		s.cursor = cur
 		if err != nil {
 			return err
 		}
-		return s.comment("connected")
+		return s.ping()
 	}
 	s.cursor, s.sent = last, last
 	return s.replay(ctx)
@@ -234,17 +234,14 @@ func (s *session) skip() error {
 	return nil
 }
 
+// ping is a named event because browsers hide comments from EventSource: the web
+// client's watchdog reopens a stream that stays silent past 45 s. Its id is the cursor,
+// so a stream opened without Last-Event-ID can resume from its first frame.
 func (s *session) ping() error {
-	if s.cursor > s.sent {
-		return s.skip()
-	}
-	return s.comment("ping")
-}
-
-func (s *session) comment(text string) error {
-	if _, err := fmt.Fprintf(s.w.W, ": %s\n\n", text); err != nil {
+	if _, err := fmt.Fprintf(s.w.W, "id: %d\nevent: ping\ndata: {}\n\n", s.cursor); err != nil {
 		return err
 	}
+	s.sent = s.cursor
 	s.w.Flush()
 	return nil
 }

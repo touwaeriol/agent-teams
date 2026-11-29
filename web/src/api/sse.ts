@@ -19,6 +19,9 @@ export function streamUrl(base: string, lastId: string | null, extra: Record<str
   return qs ? `${base}${base.includes("?") ? "&" : "?"}${qs}` : base;
 }
 
+/** The server sends a `ping` frame every 15 s; this long without any frame means the stream is dead. */
+export const STALE_MS = 45_000;
+
 /** Reconnect delay after the browser closed the stream: 1 s, 2 s, 4 s … capped at 30 s. */
 export function backoff(attempt: number): number {
   return Math.min(30_000, 1000 * 2 ** Math.max(0, attempt));
@@ -32,25 +35,37 @@ export interface StreamOptions {
   /** Resume position for the first connection (e.g. a snapshot's last_event_id). */
   startId?: string | null;
   params?: Record<string, string>;
-  /** Injected in tests; defaults to the browser's EventSource. */
+  /** Injected in tests; default to the browser's EventSource, clock and online/visibility events. */
   create?: (url: string) => EventSource;
+  now?: () => number;
+  onWake?: (fn: () => void) => () => void;
 }
 
-/** Opens the stream and keeps it open (with backoff) until the returned close() is called. */
+/**
+ * Opens the stream and keeps it open (with backoff) until the returned close() is called.
+ * A proxy or a sleeping laptop can leave an EventSource "open" while nothing arrives any more;
+ * a watchdog reopens it from the last id when no frame (not even a ping) came for STALE_MS,
+ * and coming back online or to the tab checks at once instead of waiting for a throttled timer.
+ */
 export function openEventStream(o: StreamOptions): () => void {
   const create = o.create ?? ((u: string) => new EventSource(u));
+  const now = o.now ?? Date.now;
   let lastId = o.startId ?? null;
   let source: EventSource | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let attempt = 0;
   let closed = false;
+  let seen = now();
   const receive = (type: string) => (e: MessageEvent) => {
+    seen = now();
     if (e.lastEventId) lastId = e.lastEventId;
     o.onEvent(type, parse(e.data), e.lastEventId);
   };
   const open = () => {
+    seen = now();
     source = create(streamUrl(o.url, lastId, o.params));
     source.onopen = () => {
+      seen = now();
       attempt = 0;
       o.onState("live");
     };
@@ -59,13 +74,39 @@ export function openEventStream(o: StreamOptions): () => void {
       o.onState("down");
       if (!closed) timer = setTimeout(open, backoff(attempt++));
     };
+    source.addEventListener("ping", ((e: MessageEvent) => {
+      seen = now();
+      if (e.lastEventId) lastId = e.lastEventId;
+    }) as EventListener);
     o.events.forEach((name) => source!.addEventListener(name, receive(name) as EventListener));
   };
+  const check = () => {
+    if (closed || !source || source.readyState === 2 || now() - seen < STALE_MS) return;
+    source.close();
+    o.onState("connecting");
+    open();
+  };
   open();
+  const watchdog = setInterval(check, 10_000);
+  const stopWake = (o.onWake ?? onWake)(check);
   return () => {
     closed = true;
     clearTimeout(timer);
+    clearInterval(watchdog);
+    stopWake();
     source?.close();
+  };
+}
+
+/** Calls fn when the network comes back or the tab becomes visible; returns the unsubscribe. */
+function onWake(fn: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const visible = () => document.visibilityState === "visible" && fn();
+  window.addEventListener("online", fn);
+  document.addEventListener("visibilitychange", visible);
+  return () => {
+    window.removeEventListener("online", fn);
+    document.removeEventListener("visibilitychange", visible);
   };
 }
 
