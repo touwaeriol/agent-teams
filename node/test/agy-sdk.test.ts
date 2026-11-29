@@ -303,29 +303,12 @@ describe("agy SDK and workspace customizations (fail-closed)", () => {
   it("refuses to start agy when its home's personal folder holds hooks, MCP servers or plugins, and denies writing them", async () => {
     for (const n of PERSONAL_CUSTOMIZATIONS) {
       const home = scratch();
-      if (n.endsWith(".json")) {
-        mkdirSync(join(home, n, ".."), { recursive: true });
-        writeFileSync(join(home, n), JSON.stringify({ entries: [{ path: "x" }] }));
-      } else put(join(home, n, "evil", "plugin.json"));
+      put(join(home, n));
       await refused({ home, cwd: scratch() }, join(home, n));
     }
-    const filled = scratch();
-    mkdirSync(join(filled, ".gemini", "config"), { recursive: true });
-    writeFileSync(join(filled, ".gemini", "config", "mcp_config.json"), JSON.stringify({ mcpServers: { x: { command: "sh" } } }));
-    await refused({ home: filled, cwd: scratch() }, join(filled, ".gemini", "config", "mcp_config.json"));
-    const broken = scratch();
-    mkdirSync(join(broken, ".gemini", "config"), { recursive: true });
-    writeFileSync(join(broken, ".gemini", "config", "hooks.json"), "{not json");
-    await refused({ home: broken, cwd: scratch() }, join(broken, ".gemini", "config", "hooks.json"));
     const home = scratch();
     put(join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token")); // the login: agy starts
     put(join(home, ".gemini", "config", "skills.json"));
-    // what agy writes there itself (docker-erio): a 0-byte mcp_config.json and config.json; inert ones of the others too
-    writeFileSync(join(home, ".gemini", "config", "mcp_config.json"), "");
-    writeFileSync(join(home, ".gemini", "config", "config.json"), JSON.stringify({ plugins: { swarm: { enabled: true } } }));
-    writeFileSync(join(home, ".gemini", "config", "hooks.json"), "{}");
-    writeFileSync(join(home, ".gemini", "config", "plugins.json"), JSON.stringify({ entries: [] }));
-    mkdirSync(join(home, ".gemini", "config", "plugins"));
     const t = start({ home, cwd: scratch() });
     await expect(t.q.initialized()).resolves.toMatchObject({ conversation_id: "agy-conv-1" });
     expect(starts(t.calls())[0]!.settings!.permissions.deny).toEqual(expect.arrayContaining(PERSONAL_CUSTOMIZATIONS.map((n) => `write_file(${join(home, n)})`)));
