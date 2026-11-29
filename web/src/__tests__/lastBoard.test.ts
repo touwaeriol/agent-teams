@@ -88,9 +88,10 @@ describe("threadGone", () => {
 });
 
 describe("ThreadRoute: a restored thread gone since", () => {
-  async function open(to: Parameters<ReturnType<typeof createRouter>["push"]>[0], threads?: unknown[]) {
+  async function open(to: Parameters<ReturnType<typeof createRouter>["push"]>[0], threads?: unknown[], others: Record<string, unknown[]> = {}) {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     if (threads) qc.setQueryData(keys.threads("p1"), threads);
+    for (const [pid, list] of Object.entries(others)) qc.setQueryData(keys.threads(pid), list);
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -117,6 +118,29 @@ describe("ThreadRoute: a restored thread gone since", () => {
   it("keeps a restored thread that is still there, and an archived one opened on purpose", async () => {
     expect((await open(restoreLink("/projects/p1/threads/3"), listed)).router.currentRoute.value.fullPath).toBe("/projects/p1/threads/3");
     expect((await open("/projects/p1/threads/7", listed)).router.currentRoute.value.fullPath).toBe("/projects/p1/threads/7");
+  });
+  it("checks again when the page is reused for another project's thread", async () => {
+    const { router } = await open("/projects/p1/threads/3", listed, { p2: [{ no: 4, status: "running" }] });
+    await router.push(restoreLink("/projects/p2/threads/4"));
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/projects/p2/threads/4");
+    await router.push(restoreLink("/projects/p1/threads/5"));
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/projects/p1");
+    await router.push("/projects/p1/threads/3");
+    await router.push(restoreLink("/projects/p2/threads/9"));
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/projects/p2");
+  });
+  it("leaves a thread opened on purpose while a restored one was still loading", async () => {
+    let answer = (_: Response) => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (answer = r))));
+    const { router } = await open(restoreLink("/projects/p1/threads/3"));
+    await router.push("/projects/p1/threads/7");
+    answer(new Response(JSON.stringify(listed), { headers: { "content-type": "application/json" } }));
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/projects/p1/threads/7");
+    vi.unstubAllGlobals();
   });
   it("waits for the thread list instead of leaving while it loads", async () => {
     let answer = (_: Response) => {};

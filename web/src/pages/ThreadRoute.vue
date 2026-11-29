@@ -18,17 +18,20 @@ const openNo = computed(() => Number(route.params.no) || null);
 const view = computed(() => detailViewOf(route.params.tab));
 
 // Back on a remembered thread (lastBoard) that was deleted or archived since: the list, not a "not found" page.
-// Checked once, on the first settled thread list.
+// Checked once per thread opened (the page is reused across threads and projects), on its first settled thread list;
+// after render, so the list is the new project's.
 const threads = useThreads(pid);
-let pending = restoredEntry(router.options.history);
+const opened = computed(() => `${pid.value}/${openNo.value}`);
+let pending: string | null = null;
 watch(
-  () => (threads.isFetching.value ? undefined : threads.data.value),
-  (list) => {
-    if (!pending || !list) return;
-    pending = false;
+  [opened, () => (threads.isFetching.value ? undefined : threads.data.value)],
+  ([at, list], prev) => {
+    if (at !== prev?.[0]) pending = restoredEntry(router.options.history) ? at : null;
+    if (pending !== at || !list) return;
+    pending = null;
     if (threadGone(list, openNo.value)) void router.replace(`/projects/${pid.value}`);
   },
-  { immediate: true },
+  { immediate: true, flush: "post" },
 );
 </script>
 
