@@ -1999,6 +1999,10 @@
           "look": {
             "$ref": "#/components/schemas/Look"
           },
+          "model": {
+            "description": "The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)",
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -2046,6 +2050,7 @@
           "title",
           "runtime",
           "agent_id",
+          "model",
           "thread_no",
           "sort",
           "instance",
@@ -2081,6 +2086,10 @@
           },
           "look": {
             "$ref": "#/components/schemas/Look"
+          },
+          "model": {
+            "description": "The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)",
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -2144,6 +2153,7 @@
           "title",
           "runtime",
           "agent_id",
+          "model",
           "thread_no",
           "sort",
           "instance",

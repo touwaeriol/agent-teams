@@ -649,7 +649,7 @@ func emitControls(ctx context.Context, tx *core.Tx, t core.Thread, errText strin
 // controlsView computes SessionControls for a session's employee.
 func controlsView(ctx context.Context, q core.DB, t core.Thread, e core.Employee, p store.Project) (SessionControls, error) {
 	out := SessionControls{ThreadID: t.ID, Runtime: runtimes.Of(e.Runtime).ID, Modes: []ModeOption{}, Models: []ModelChoice{}, Efforts: []string{}}
-	out.PermissionMode, out.Model, out.Effort = soloMode(e), Model(e, p), soloEffort(e, p)
+	out.PermissionMode, out.Model, out.Effort = soloMode(e), core.Model(e, p), soloEffort(e, p)
 	latest, err := core.LatestSession(ctx, q, e.ID)
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return out, err
@@ -829,7 +829,7 @@ func (o *Orchestrator) SessionOptionsFor(ctx context.Context, userID string, rol
 	if len(raw) > 0 {
 		out.Models = initModels(raw[0])
 	}
-	out.Model = firstNonEmpty(model, agentModel(e), builtinModel(e.Runtime))
+	out.Model = firstNonEmpty(model, e.AgentModel(), core.BuiltinModel(e.Runtime))
 	if out.Model == "" {
 		if i := slices.IndexFunc(out.Models, func(m ModelChoice) bool { return m.Default }); i >= 0 {
 			out.Model = out.Models[i].ID

@@ -38,6 +38,7 @@ type EmployeeBrief struct {
 	Title    string              `json:"title"`
 	Runtime  string              `json:"runtime"`
 	AgentID  string              `json:"agent_id" doc:"The role agent (RoleView.agents[].id) the employee's latest session runs, or the one its next session starts on; '' when its runtime has no enabled agent in its role copy any more"`
+	Model    string              `json:"model" doc:"The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)"`
 	ThreadNo *int                `json:"thread_no" doc:"The employee's thread: a lead's own; for a project member the thread of its current task, else the thread it last worked in (null: none)"`
 	Sort     int                 `json:"sort" doc:"Position of the employee's role in the team template (office desk rows)"`
 	Instance int                 `json:"instance" doc:"Instance number among the role's employees (dev-2 → 2)"`
