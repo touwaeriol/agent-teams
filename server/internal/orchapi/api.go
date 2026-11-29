@@ -246,6 +246,12 @@ func (a *API) threadViews(ctx context.Context, threads []core.Thread) ([]core.Th
 	return a.e.Core.ThreadViewsOf(ctx, a.e.Core.Pool, threads)
 }
 
+// listViews renders threads as lists send them (ThreadView.Listed).
+func (a *API) listViews(ctx context.Context, threads []core.Thread) ([]core.ThreadView, error) {
+	vs, err := a.threadViews(ctx, threads)
+	return core.ListedViews(vs), err
+}
+
 func pageLimit(n, def int) int {
 	if n <= 0 || n > 200 {
 		return def

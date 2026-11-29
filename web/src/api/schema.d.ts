@@ -5436,6 +5436,8 @@ export interface components {
             status: "queued" | "running" | "waiting" | "review" | "done" | "failed" | "paused" | "archived";
             summary: string;
             title: string;
+            /** @description Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false) */
+            truncated: boolean;
             /** Format: date-time */
             updated_at: string;
         };
@@ -5569,6 +5571,8 @@ export interface components {
             status: "queued" | "running" | "waiting" | "review" | "done" | "failed" | "paused" | "archived";
             summary: string;
             title: string;
+            /** @description Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false) */
+            truncated: boolean;
             /** Format: date-time */
             updated_at: string;
         };

@@ -162,7 +162,7 @@ func (a *API) searchThreads(ctx context.Context, pid, q string) ([]core.ThreadVi
 			hits = append(hits, t)
 		}
 	}
-	return a.threadViews(ctx, hits)
+	return a.listViews(ctx, hits)
 }
 
 func (a *API) searchMessages(ctx context.Context, pid, q string) ([]SearchMessage, error) {
@@ -218,7 +218,7 @@ func (a *API) overview(ctx context.Context, in *pidInput) (*overviewOutput, erro
 	if err != nil {
 		return nil, err
 	}
-	if ov.Threads, err = a.threadViews(ctx, threads); err != nil {
+	if ov.Threads, err = a.listViews(ctx, threads); err != nil {
 		return nil, err
 	}
 	if ov.Waiting, err = a.waitingOf(ctx, p.ID); err != nil {
