@@ -38,7 +38,7 @@ const add = () => set([...list.value, newAgent(props.role.tier)]);
   <div class="flex flex-col gap-2 text-[13px]" data-agent-plans>
     <span class="text-xs text-muted-foreground">{{ $t("agent 方案") }}</span>
     <div v-for="(a, i) in list" :key="a.id || `new-${i}`" :class="['flex flex-col gap-1.5 rounded-lg border px-2.5 py-2', a.enabled ? '' : 'opacity-60']" data-agent-row>
-      <div class="grid grid-cols-1 items-center gap-2 min-[480px]:grid-cols-[8rem_minmax(0,1.2fr)_minmax(0,1fr)_auto]">
+      <div class="grid grid-cols-1 items-center gap-2 min-[480px]:grid-cols-[8rem_minmax(0,1fr)]">
         <el-select
           :model-value="a.runtime"
           class="at-select-36 at-text-13"
@@ -48,8 +48,10 @@ const add = () => set([...list.value, newAgent(props.role.tier)]);
           <el-option v-for="r in choices" :key="r.id" :value="r.id" :label="r.label" />
         </el-select>
         <RoleModelSelect :runtime="a.runtime" :roles="roles" :model-value="a.model ?? ''" @update:model-value="(model: string) => patch(i, { model })" />
-        <NodePicker :model-value="a.node_ids ?? []" @update:model-value="(node_ids: string[]) => patch(i, { node_ids })" />
-        <span class="flex items-center justify-end gap-0.5">
+      </div>
+      <div class="flex min-w-0 items-center gap-1">
+        <NodePicker class="min-w-0 flex-1" :model-value="a.node_ids ?? []" @update:model-value="(node_ids: string[]) => patch(i, { node_ids })" />
+        <span class="flex shrink-0 items-center gap-0.5">
           <IconButton :label="$t('上移')" :disabled="i === 0" @click="set(moveAgent(list, i, -1))"><ArrowUp :stroke-width="1.8" /></IconButton>
           <IconButton :label="$t('下移')" :disabled="i === list.length - 1" @click="set(moveAgent(list, i, 1))"><ArrowDown :stroke-width="1.8" /></IconButton>
           <IconButton :label="$t('删除方案')" @click="set(removeAgent(list, i))"><Trash2 :stroke-width="1.8" /></IconButton>
