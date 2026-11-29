@@ -13,7 +13,7 @@
 //   the server answered it again (lib/liveCache.ts).
 import { dehydrate, hydrate, type DehydratedState, type QueryClient, type QueryKey } from "@tanstack/vue-query";
 import { crossTab } from "@/lib/crossTab";
-import type { KeyValueStore } from "@/lib/idbStore";
+import { idbStore, type KeyValueStore } from "@/lib/idbStore";
 import { markRestored } from "@/lib/liveCache";
 
 export const DB_NAME = "at-query-cache";
@@ -158,4 +158,17 @@ export function persistCache(qc: QueryClient, store: KeyValueStore | null, build
     clearTimeout(timer);
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", hidden);
   };
+}
+
+/**
+ * The disk cache for the app's start: opens the store, restores and keeps writing it. Never fails
+ * (not even synchronously): whatever goes wrong, the app starts without the disk.
+ */
+export async function startCache(qc: QueryClient, build: string, open: () => KeyValueStore | null = () => idbStore(DB_NAME)): Promise<void> {
+  try {
+    const store = open();
+    persistCache(qc, store, build, await restoreCache(qc, store, build));
+  } catch {
+    // the app runs without the cache on disk
+  }
 }

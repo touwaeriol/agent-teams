@@ -7,7 +7,7 @@ import { QueryClient } from "@tanstack/vue-query";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/client";
-import { DB_NAME, persistCache, restoreCache } from "@/api/persistCache";
+import { DB_NAME, persistCache, restoreCache, startCache } from "@/api/persistCache";
 import { keys } from "@/api/queries";
 import { endSessionOn401 } from "@/api/session";
 import { crossTab } from "@/lib/crossTab";
@@ -41,6 +41,42 @@ describe("start up", () => {
       }),
     ).toBeNull();
     expect(idbStore("x", () => undefined)).toBeNull();
+  });
+});
+
+describe("start up when the browser refuses", () => {
+  it("a BroadcastChannel that cannot be opened: persistCache does not throw, the tabs fall back to the storage event, the app starts", async () => {
+    vi.stubGlobal(
+      "BroadcastChannel",
+      class {
+        constructor() {
+          throw new DOMException("denied", "SecurityError");
+        }
+      },
+    );
+    try {
+      const store = memoryStore();
+      const qc = new QueryClient();
+      await expect(startCache(qc, "b1", () => store)).resolves.toBeUndefined();
+      qc.setQueryData(keys.me, null); // a logout still signals the other tabs, through localStorage
+      expect(localStorage.getItem(`${DB_NAME}:signal`)).not.toBeNull();
+      let stop: () => void = () => {};
+      expect(() => (stop = persistCache(new QueryClient(), store, "b1"))).not.toThrow();
+      stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("anything else failing, even synchronously, still lets the app start (without the disk)", async () => {
+    const qc = new QueryClient();
+    await expect(
+      startCache(qc, "b1", () => {
+        throw new Error("boom");
+      }),
+    ).resolves.toBeUndefined();
+    const store = { get: () => Promise.reject(new Error("disk")), set: () => Promise.reject(new Error("disk")), del: async () => {} };
+    await expect(startCache(qc, "b1", () => store)).resolves.toBeUndefined();
   });
 });
 
