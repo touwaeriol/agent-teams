@@ -346,6 +346,9 @@ func (s *Service) member(ctx context.Context, tx *core.Tx, t core.Thread, e core
 	title := e.Spec.Title
 	typ := protocol.TeamMemberType(runtimes.Of(e.Runtime).TeamType)
 	m := protocol.TeamMember{Name: e.Name, Role: e.Role, Title: &title, Type: &typ}
+	if a, ok := e.Agent(); ok {
+		m.Agent = &a.ID
+	}
 	if task, err := core.CurrentTaskOf(ctx, tx, e); err == nil && task.ConversationID != t.ID {
 		busy := "busy in another thread"
 		m.Status = &busy

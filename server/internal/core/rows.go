@@ -107,7 +107,20 @@ func (t Thread) Solo() bool {
 
 // Agent is the role agent the employee runs on (store.Role.Agent of its spec); false when its
 // runtime has no enabled agent in the spec.
-func (e Employee) Agent() (store.RoleAgent, bool) { return e.Spec.Agent(e.AgentID, e.Runtime) }
+func (e Employee) Agent() (store.RoleAgent, bool) { return e.spec().Agent(e.AgentID, e.Runtime) }
+
+// Agents are the enabled role agents the employee's sessions may run on.
+func (e Employee) Agents() []store.RoleAgent { return e.spec().EnabledAgents() }
+
+// spec is the employee's role copy; one from before roles had several runtimes runs the
+// employee's runtime (with the copy's model).
+func (e Employee) spec() store.Role {
+	s := e.Spec
+	if len(s.Agents) == 0 && len(s.Runtimes) == 0 {
+		s.Runtime = e.Runtime
+	}
+	return s
+}
 
 // ProjectMember reports whether the employee is project staff (a member shared by every thread).
 func (e Employee) ProjectMember() bool { return e.ThreadID == nil && e.Tier == "member" }

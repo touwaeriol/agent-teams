@@ -5361,6 +5361,10 @@
         "node": {
           "type": "string"
         },
+        "agent": {
+          "type": "string",
+          "description": "Id of the role's agent configuration (runtime + model + nodes) the member runs on"
+        },
         "status": {
           "type": "string"
         },

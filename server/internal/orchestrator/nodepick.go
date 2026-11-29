@@ -70,7 +70,7 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 		return nodePick{}, err
 	}
 	var states []nodeState
-	agents := employeeAgents(e)
+	agents := e.Agents()
 	for _, a := range agents {
 		as := onAgent(e, a)
 		states = append(states, o.nodeStates(ctx, tx, core.NodeCandidates(as, nodes), a.ID, a.Runtime, Model(as, p), reports, limits)...)
@@ -169,16 +169,6 @@ func held(got nodeState, states []nodeState) bool {
 	}
 	i := slices.IndexFunc(states, func(c nodeState) bool { return c.same(got) })
 	return i >= 0 && states[i].online && states[i].gated
-}
-
-// employeeAgents are the role agents a session of the employee may run on: the enabled ones of its
-// role copy; a copy from before roles had several runtimes has the employee's runtime.
-func employeeAgents(e core.Employee) []store.RoleAgent {
-	spec := e.Spec
-	if len(spec.Agents) == 0 && len(spec.Runtimes) == 0 {
-		spec.Runtime = e.Runtime
-	}
-	return spec.EnabledAgents()
 }
 
 // onAgent is the employee as it would run on agent a: its runtime and agent id, and no /model
