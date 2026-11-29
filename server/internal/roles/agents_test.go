@@ -93,7 +93,7 @@ func TestLegacyEdit(t *testing.T) {
 	}
 }
 
-// TestAgentValidation: problems name the agent (roles[i].agents[j].field); tiers keep to CanLead
+// TestAgentValidation: problems name the agent (roles[i].agents[j].field); tiers keep to their runtimes (tierAllows)
 // runtimes; at least one enabled agent; isolation only refuses when no enabled agent is placeable.
 func TestAgentValidation(t *testing.T) {
 	roles := Defaults(looks)

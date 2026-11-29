@@ -342,10 +342,9 @@ func agentOneProblems(path, tier string, a store.RoleAgent, nodes map[string]sto
 	switch {
 	case !runtimes.Valid(a.Runtime):
 		out = append(out, prob(path+".runtime", "runtime 只能是 {runtimes}", "runtimes", strings.Join(runtimes.IDs(), " / ")))
-	case !tierAllows(tier, a.Runtime) && tier == Coordinator:
-		out = append(out, prob(path+".runtime", "统筹只能用 {runtimes}", "runtimes", runtimes.LeaderTitles()))
 	case !tierAllows(tier, a.Runtime):
-		out = append(out, prob(path+".runtime", "组长只能用 {runtimes}", "runtimes", runtimes.LeaderTitles()))
+		rule := tierRuntimes[tier]
+		out = append(out, prob(path+".runtime", rule.problem, "runtimes", runtimes.Titles(rule.can)))
 	}
 	// Typed by hand for every tier: '' follows the project setting and then the built-in default
 	// (orchestrator.Model); otherwise only the id's format is checked, there is no list.
@@ -358,9 +357,21 @@ func agentOneProblems(path, tier string, a store.RoleAgent, nodes map[string]sto
 	return out
 }
 
-// tierAllows reports whether a role of tier may run on rt: the coordinator and thread leads only
-// on runtimes that can lead (CanLead), members on any. The one place the tier rule lives.
-func tierAllows(tier, rt string) bool { return tier == Member || runtimes.Of(rt).CanLead }
+// tierRuntimes: the tiers limited to some runtimes, by capability (members run on any).
+var tierRuntimes = map[string]struct {
+	can     func(runtimes.Runtime) bool
+	problem string
+}{
+	Coordinator: {func(r runtimes.Runtime) bool { return r.CanCoordinate }, msg.K("统筹只能用 {runtimes}")},
+	Lead:        {func(r runtimes.Runtime) bool { return r.CanLead }, msg.K("组长只能用 {runtimes}")},
+}
+
+// tierAllows reports whether a role of tier may run on rt: the coordinator only on CanCoordinate
+// runtimes, thread leads on CanLead ones, members on any. The one place the tier rule lives.
+func tierAllows(tier, rt string) bool {
+	rule, limited := tierRuntimes[tier]
+	return !limited || rule.can(runtimes.Of(rt))
+}
 
 // placeProblems: when no enabled agent can be placed (its runtime needs isolation and its
 // candidate nodes do not isolate it), the first one is refused; while some enabled agent can,
