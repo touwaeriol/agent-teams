@@ -148,7 +148,7 @@ export function trackFetches(qc: QueryClient, now = () => Date.now()): () => voi
   });
 }
 
-/** Forgets every stream (tests). */
+/** Forgets every stream (another user, tests). */
 export function resetStreams(): void {
   streams.clear();
 }

@@ -17,7 +17,7 @@ export const IDLE_THREADS = 4;
 const RECENT_MS = 30_000;
 
 const recent = new Map<string, number>();
-/** Forgets what was prefetched (tests). */
+/** Forgets what was prefetched (another user, tests). */
 export const resetPrefetch = () => recent.clear();
 
 function firstTime(key: readonly unknown[], now = Date.now()): boolean {
