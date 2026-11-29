@@ -591,7 +591,7 @@
     },
     "AntigravitySessionOptions": {
       "title": "AntigravitySessionOptions",
-      "description": "agy acp --process-per-session, one process per session. The ACP sessionId is kept as sdk_session_id (session.opened, ResumeRef, sessions.report).",
+      "description": "agy --input-format stream-json --output-format stream-json, one process per session. agy's conversation_id is kept as sdk_session_id (session.opened, ResumeRef, sessions.report).",
       "type": "object",
       "required": [
         "model",
@@ -608,7 +608,7 @@
           "type": "boolean"
         },
         "approval": {
-          "description": "How ACP session/request_permission is answered when read_only does not already reject it. ask: forwarded to the console as approval.request; auto: the daemon allows it (bypass roles).",
+          "description": "How agy's PreToolUse hook is answered when read_only does not already reject the call. ask: forwarded to the console as approval.request; auto: the daemon allows it (bypass roles).",
           "type": "string",
           "enum": [
             "ask",

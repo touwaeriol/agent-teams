@@ -2553,5 +2553,6 @@
   "，输入 /名字 让 {employee} 使用。": "; type /name for {employee} to use it.",
   "，默认 {five_hour_pct}%": ", default {five_hour_pct}%",
   "，默认 {weekly_pct}%": ", default {weekly_pct}%",
-  "；浏览器也会连这个地址": "; browsers connect to this address too"
+  "；浏览器也会连这个地址": "; browsers connect to this address too",
+  "版本过低，需要升级": "Version too old, upgrade needed"
 }

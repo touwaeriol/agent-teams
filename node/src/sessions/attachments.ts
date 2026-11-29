@@ -10,7 +10,6 @@ import { lstat, open, readFile, readdir, realpath, rename, rm, statfs, utimes } 
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { pathToFileURL } from "node:url";
 import type { AttachmentRef } from "../protocol.js";
 import { ensureDir, writeNew } from "../toolhost/download.js";
 import { consoleBase, type LoadedImage } from "./images.js";
@@ -298,17 +297,7 @@ const MB = 1024 * 1024;
 export const DIRECT_LIMITS = {
   /** Claude Code CLI: an image's base64 at most 5 MB; a PDF at most 15 MB raw (20 MB base64), and 20 MB of PDF base64 per conversation. */
   claude: { imageBase64: 5 * MB, pdf: 15 * MB, sessionPdfBase64: 20 * MB },
-  /** agy: images as image blocks, same conservative limit as Claude; everything else a resource_link. */
-  antigravity: { imageBase64: 5 * MB },
 } as const;
-
-export type ResourceLink = {
-  type: "resource_link";
-  uri: string;
-  name: string;
-  mimeType?: string;
-  size?: number;
-};
 
 /** One attachment line of the [附件] block, or a failure. */
 export interface AttachmentOutcome {
@@ -322,10 +311,8 @@ export interface AttachmentOutcome {
 export interface Delivery {
   /** Appended to the message text. */
   note: string;
-  /** Content blocks (Claude image/document, agy image) or Codex localImage paths. */
+  /** Content blocks (Claude image/document) or Codex localImage paths. */
   images: LoadedImage[];
-  /** agy resource_link blocks. */
-  links: ResourceLink[];
 }
 
 export function base64Length(n: number): number {
@@ -344,7 +331,6 @@ export interface PdfBudget {
 /** Decides per attachment what the runtime gets directly and writes the [附件] block. */
 export async function planDelivery(runtime: AttachmentRuntime, outcomes: AttachmentOutcome[], pdfBudget: PdfBudget = { used: 0 }): Promise<Delivery> {
   const images: LoadedImage[] = [];
-  const links: ResourceLink[] = [];
   const lines: string[] = [];
   for (const o of outcomes) {
     const head = `- ${o.ref.id} ${o.ref.name}（${o.ref.content_type}，${formatSize(o.ref.size)}）`;
@@ -354,21 +340,23 @@ export async function planDelivery(runtime: AttachmentRuntime, outcomes: Attachm
       continue;
     }
     const t = baseType(o.ref.content_type);
-    const how = await directOf(runtime, t, o.saved, images, links, pdfBudget);
+    const how = await directOf(runtime, t, o.saved, images, pdfBudget);
     lines.push(`${head} → ${o.saved.abs}（${how}）`);
   }
-  if (!lines.length) return { note: "", images, links };
+  if (!lines.length) return { note: "", images };
   const note =
     `\n\n[附件]\n${lines.join("\n")}\n` +
     "用 read_attachment(id) 可以重新下载；assign_task、send_message 等工具带 attachments=[id] 可以把附件转给别人；开了共享文件夹时附件已经在 .attachments/（随项目保存），要整理成项目文件就复制到 .project-files/。";
-  return { note, images, links };
+  return { note, images };
 }
 
 const PATH_ONLY = "只给路径，请用文件或命令行工具读取";
 
-async function directOf(runtime: AttachmentRuntime, t: string, s: SavedAttachment, images: LoadedImage[], links: ResourceLink[], pdfBudget: PdfBudget): Promise<string> {
+async function directOf(runtime: AttachmentRuntime, t: string, s: SavedAttachment, images: LoadedImage[], pdfBudget: PdfBudget): Promise<string> {
   const isImage = IMAGE_TYPES.has(t);
   const size = s.ref.size;
+  // agy's stream input is text only: it reads every attachment from its path (images too, measured).
+  if (runtime === "antigravity") return PATH_ONLY;
   if (runtime === "codex") {
     if (isImage) {
       images.push({ id: s.ref.id, media_type: t as LoadedImage["media_type"], path: s.abs });
@@ -381,7 +369,6 @@ async function directOf(runtime: AttachmentRuntime, t: string, s: SavedAttachmen
       images.push({ id: s.ref.id, media_type: t as LoadedImage["media_type"], path: s.abs, data: await readFile(s.abs) });
       return "已作为图片附上";
     }
-    if (runtime === "antigravity") links.push(resourceLink(s, t));
     return "未直接附上（超出图片大小上限），请用工具读取路径";
   }
   if (runtime === "claude" && t === PDF) {
@@ -393,15 +380,7 @@ async function directOf(runtime: AttachmentRuntime, t: string, s: SavedAttachmen
     }
     return "未直接附上（超出 Claude 文档上限），请用工具读取路径";
   }
-  if (runtime === "antigravity") {
-    links.push(resourceLink(s, t));
-    return `${PATH_ONLY}（另附 resource_link）`;
-  }
   return PATH_ONLY;
-}
-
-function resourceLink(s: SavedAttachment, t: string): ResourceLink {
-  return { type: "resource_link", uri: pathToFileURL(s.abs).href, name: s.ref.name, mimeType: t, size: s.ref.size };
 }
 
 export function formatSize(n: number): string {

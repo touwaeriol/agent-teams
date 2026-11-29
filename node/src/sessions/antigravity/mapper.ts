@@ -1,115 +1,127 @@
-// ACP session/update → platform session events (protocol.md §4.8). The ACP update kinds are the
-// open standard's (agent_message_chunk, agent_thought_chunk, tool_call, tool_call_update, plan…);
-// agy 1.5.14 advertises them, but its exact tool titles and kinds are not verified yet.
+// agy's tools in platform terms (kinds, policy checks, names, approval cards) and the agy SDK's
+// messages → platform session events (protocol.md §4.8). agy's own protocol lives in agy-sdk/.
+import { isAuthError, type AgyResultMessage } from "../../agy-sdk/index.js";
 import { summarize } from "../../util/redact.js";
 import type { EventFields } from "../types.js";
 
-/** One ACP tool call as session/update reports it (only the fields used here). */
-export interface AcpToolCall {
-  toolCallId: string;
-  title?: string;
-  kind?: string;
-  status?: string;
-  rawInput?: unknown;
-  locations?: Array<{ path?: string }>;
+/** One agy tool call: the hook's toolCall {name, args} or a stream tool_info {name, parameters}. */
+export interface AgyToolCall {
+  name: string;
+  args: Record<string, unknown>;
 }
 
-/** ACP tool kinds that change the workspace or run something. */
-export const WRITE_KINDS = new Set(["edit", "delete", "move", "execute"]);
-/** ACP tool kinds a read-only session may run without asking (execute is checked against bash_policy). */
-export const READ_ONLY_KINDS = new Set(["read", "search", "think"]);
+/** What a tool does, for permissions and the event's category. */
+export type ToolKind = "read" | "edit" | "execute" | "fetch" | "mcp" | "inert" | "other";
 
-const CATEGORY: Record<string, string> = { read: "read", search: "read", edit: "edit", delete: "edit", move: "edit", execute: "shell", fetch: "web", think: "other", switch_mode: "other", other: "other" };
-/** The Claude tool the policy checks (sessions/policy.ts) stand in for each ACP kind. */
-const POLICY_TOOL: Record<string, string> = { read: "Read", search: "Grep", edit: "Edit", delete: "Write", move: "Write", execute: "Bash", fetch: "WebFetch", think: "Think" };
+/** agy 1.5.19's tools by kind (init.tools); unknown names are "other". */
+const KINDS: Record<string, ToolKind> = {
+  view_file: "read", read_file: "read", list_dir: "read", find_by_name: "read", grep_search: "read", read_resource: "read", list_resources: "read",
+  write_file: "edit", write_to_file: "edit", replace_file_content: "edit", multi_replace_file_content: "edit", sed_file: "edit", notebook_edit: "edit",
+  run_command: "execute", send_command_input: "execute", notebook_execution: "execute",
+  read_url_content: "fetch", search_web: "fetch",
+  call_mcp_tool: "mcp",
+  // No effect outside the conversation.
+  wait: "inert", wait_5_seconds: "inert", finish: "inert", command_status: "inert", list_permissions: "inert", ask_question: "inert",
+};
 
-/** The policy tool name of an ACP kind (unknown kinds keep the kind). */
-export function policyTool(kind: string | undefined): string {
-  return POLICY_TOOL[kind ?? "other"] ?? `agy_${kind ?? "other"}`;
+export function kindOf(name: string): ToolKind {
+  return KINDS[name] ?? "other";
+}
+
+/** The Claude tool the policy checks (sessions/policy.ts) stand in for, by kind. */
+const POLICY_TOOL: Partial<Record<ToolKind, string>> = { read: "Read", edit: "Edit", execute: "Bash", fetch: "WebFetch" };
+/** Search tools are checked as Grep (their root must not hold secrets). */
+const SEARCH = new Set(["grep_search", "find_by_name", "list_dir"]);
+
+export function policyTool(call: AgyToolCall): string {
+  if (SEARCH.has(call.name)) return "Grep";
+  return POLICY_TOOL[kindOf(call.name)] ?? `agy_${call.name}`;
+}
+
+const CATEGORY: Record<ToolKind, string> = { read: "read", edit: "edit", execute: "shell", fetch: "web", mcp: "other", inert: "other", other: "other" };
+
+/** The shell command of an execute call. */
+export function commandOf(call: AgyToolCall): string | null {
+  const c = call.args.CommandLine ?? call.args.command;
+  return typeof c === "string" ? c : null;
+}
+
+const PATH_KEYS = ["Path", "AbsolutePath", "TargetFile", "DirectoryPath", "SearchPath", "SearchDirectory", "file_path", "path"];
+
+/** The file or directory a file tool touches. */
+export function pathOf(call: AgyToolCall): string | null {
+  for (const k of PATH_KEYS) if (typeof call.args[k] === "string" && call.args[k]) return call.args[k] as string;
+  return null;
+}
+
+/** The platform tool a call names: call_mcp_tool on the "platform" server, with one of the session's tool names. */
+export function platformToolOf(call: AgyToolCall, names: readonly string[]): string | null {
+  if (call.name !== "call_mcp_tool" || call.args.ServerName !== PLATFORM_SERVER) return null;
+  const tool = call.args.ToolName;
+  return typeof tool === "string" && names.includes(tool) ? tool : null;
+}
+
+/** The MCP server name of the platform tools in the sidecar's mcp_config.json. */
+export const PLATFORM_SERVER = "platform";
+
+/** A readable tool name: mcp__platform__<name> / mcp__<server>__<tool>, else agy's name. */
+export function toolName(call: AgyToolCall, names: readonly string[]): string {
+  const p = platformToolOf(call, names);
+  if (p) return `mcp__platform__${p}`;
+  if (call.name === "call_mcp_tool" && typeof call.args.ServerName === "string") return `mcp__${call.args.ServerName}__${String(call.args.ToolName ?? "")}`;
+  return call.name;
+}
+
+/** The approval card's tool name (the console's own rules key on Claude's names: Bash, Edit…). */
+export function approvalToolName(call: AgyToolCall, names: readonly string[]): string {
+  const kind = kindOf(call.name);
+  if (kind === "execute") return "Bash";
+  if (kind === "edit") return "Edit";
+  if (kind === "fetch") return "WebFetch";
+  return toolName(call, names);
+}
+
+/** The approval card's input: the command or the file, else agy's arguments. */
+export function approvalInput(call: AgyToolCall): Record<string, unknown> {
+  const command = commandOf(call);
+  if (command !== null) return { command };
+  const path = pathOf(call);
+  return path ? { ...call.args, file_path: path } : call.args;
+}
+
+// ---- agy SDK messages → session events ----
+
+export function toolStarted(id: string, call: AgyToolCall, names: readonly string[]): EventFields {
+  const platform = platformToolOf(call, names) !== null;
+  const summary = commandOf(call) ?? pathOf(call) ?? (call.name === "call_mcp_tool" ? String(call.args.ToolName ?? "") : "");
+  return { kind: "tool_started", tool: toolName(call, names), category: platform ? "platform" : CATEGORY[kindOf(call.name)], tool_use_id: id, summary: summarize(summary) };
+}
+
+export function toolEnded(id: string, ok: boolean, durationMs: number): EventFields {
+  return { kind: "tool_ended", tool_use_id: id, ok, duration_ms: durationMs };
+}
+
+/** turn_ended for a result: success, cancelled (interrupted) or an error. */
+export function turnEnded(r: AgyResultMessage): EventFields {
+  const subtype = r.subtype === "interrupted" ? "cancelled" : r.subtype;
+  return { kind: "turn_ended", result_subtype: subtype, is_error: r.is_error, num_turns: 1, duration_ms: r.duration_ms, usage: { ...r.usage } };
+}
+
+/** A failed result → error / rate_limited; agyError is a parsed `AGY_ERROR: {...}` stderr line. */
+export function resultError(message: string, agyError?: Record<string, unknown>): EventFields {
+  const detail = agyError ? `${message} (${JSON.stringify(agyError)})` : message;
+  const text = summarize(detail, 500);
+  if (isAuthError(detail)) return { kind: "error", code: "auth_failed", message: text, fatal: false };
+  if (/quota|rate.?limit|resource.?exhausted|\b429\b|too many requests/i.test(detail)) return { kind: "rate_limited", detail: text };
+  return { kind: "error", code: "protocol", message: text, fatal: false };
 }
 
 /**
- * The platform tool a call names, when its whole title is "platform/<tool>", "mcp_platform_<tool>"
- * or "mcp(platform/<tool>)" (guessed from agy's permission rule syntax; to verify once logged in)
- * and, given the session's platform tool names, <tool> is one of them. A title that merely
- * mentions "platform" ("Edit platform.go") is not one: these calls are allowed without asking.
+ * agy ends a turn at once when it refuses a tool it would have to ask for (headless soft denial):
+ * the reply is empty, so the refusal is shown.
  */
-export function platformToolOf(t: Pick<AcpToolCall, "title" | "kind">, names?: readonly string[]): string | null {
-  // Only calls of no particular kind can be MCP tools: an execute call titled
-  // "platform/send_message" is a command (maybe a file of that name), never a platform tool.
-  if (t.kind && !PLATFORM_KINDS.has(t.kind)) return null;
-  const m = /^\s*(?:mcp[_:(/]\s*)?platform[/_:]([a-z][a-z0-9_]*)\s*\)?\s*$/i.exec(String(t.title ?? ""));
-  if (!m) return null;
-  return !names || names.includes(m[1]!) ? m[1]! : null;
-}
-
-/** ACP kinds an MCP tool call may carry (no kind at all is accepted too). */
-const PLATFORM_KINDS = new Set(["other", "think"]);
-
-export function isPlatformTool(t: Pick<AcpToolCall, "title" | "kind">, names?: readonly string[]): boolean {
-  return platformToolOf(t, names) !== null;
-}
-
-/** The shell command of an execute tool call (rawInput.command as a string or argv). */
-export function commandOf(t: AcpToolCall): string | null {
-  const raw = (t.rawInput ?? {}) as Record<string, unknown>;
-  const c = raw.command ?? raw.cmd ?? raw.CommandLine;
-  if (typeof c === "string") return c;
-  if (Array.isArray(c) && c.every((x) => typeof x === "string")) return c.join(" ");
-  return null;
-}
-
-/** The file a file tool call touches: the first location, else a path field of rawInput. */
-export function pathOf(t: AcpToolCall): string | null {
-  const loc = t.locations?.find((l) => typeof l.path === "string")?.path;
-  if (loc) return loc;
-  const raw = (t.rawInput ?? {}) as Record<string, unknown>;
-  for (const k of ["file_path", "path", "filePath", "TargetFile", "AbsolutePath"]) if (typeof raw[k] === "string") return raw[k] as string;
-  return null;
-}
-
-export function toolStarted(t: AcpToolCall, names?: readonly string[]): EventFields {
-  const platform = isPlatformTool(t, names);
-  const summary = t.kind === "execute" ? (commandOf(t) ?? t.title ?? "") : (t.title ?? pathOf(t) ?? "");
-  return { kind: "tool_started", tool: toolName(t, names), category: platform ? "platform" : (CATEGORY[t.kind ?? "other"] ?? "other"), tool_use_id: t.toolCallId, summary: summarize(summary) };
-}
-
-export function toolEnded(t: AcpToolCall, startedAt: number | undefined): EventFields {
-  return { kind: "tool_ended", tool_use_id: t.toolCallId, ok: t.status === "completed", duration_ms: startedAt ? Date.now() - startedAt : 0 };
-}
-
-/** A readable tool name: the platform tool as mcp__platform__<name>, else the ACP kind. */
-export function toolName(t: Pick<AcpToolCall, "title" | "kind">, names?: readonly string[]): string {
-  const p = platformToolOf(t, names);
-  return p ? `mcp__platform__${p}` : (t.kind ?? "other");
-}
-
-/** ACP plan entries → the "todos" event (the employee's checklist). */
-export function planEvent(entries: unknown): EventFields | null {
-  if (!Array.isArray(entries)) return null;
-  const todos = entries.slice(0, 100).map((e: Record<string, unknown>) => {
-    const status = ["pending", "in_progress", "completed"].includes(String(e.status)) ? (String(e.status) as "pending") : "pending";
-    return { content: String(e.content ?? "").slice(0, 2000), status };
-  });
-  return { kind: "todos", todos };
-}
-
-/** session/prompt's stopReason → turn_ended. */
-export function turnEnded(stopReason: string, startedAt: number | undefined): EventFields {
-  return {
-    kind: "turn_ended",
-    result_subtype: stopReason === "end_turn" ? "success" : stopReason,
-    is_error: stopReason === "refusal",
-    num_turns: 1,
-    duration_ms: startedAt ? Date.now() - startedAt : 0,
-    usage: {},
-  };
-}
-
-/** A failed session/prompt → error / rate_limited (the quota error text is a guess until seen). */
-export function promptError(code: number | undefined, message: string): EventFields {
-  const text = summarize(message, 500);
-  if (code === -32000 || /auth(entication)? required|not logged in|unauthenticated/i.test(message)) return { kind: "error", code: "auth_failed", message: text, fatal: false };
-  if (/quota|rate.?limit|resource.?exhausted|\b429\b|too many requests/i.test(message)) return { kind: "rate_limited", detail: text };
-  return { kind: "error", code: "protocol", message: text, fatal: false };
+export function deniedNotice(r: Pick<AgyResultMessage, "denied_actions" | "response">): EventFields | null {
+  if (!r.denied_actions?.length || r.response) return null;
+  const what = r.denied_actions.map((d) => `${d.display_name ?? d.action ?? "?"} (${d.action ?? "?"})`).join(", ");
+  return { kind: "error", code: "protocol", message: `agy stopped the turn: it was not allowed to use ${what}`.slice(0, 500), fatal: false };
 }
