@@ -81,4 +81,10 @@ describe("settings sidebar", { timeout: 30_000 }, () => {
     expect(w.findAll("a").map((a) => a.attributes("href"))).toEqual([...SETTINGS, ...ADMIN_PAGES]);
     expect(w.findAll("span.text-xs").map((s) => s.text())).toEqual(["用户设置", "管理"]);
   });
+  it("keeps each page on one line with its hint as the hover tooltip", async () => {
+    const w = await mountNav("admin");
+    const feedback = w.get('a[href="/admin/feedback"]');
+    expect([feedback.text(), feedback.attributes("title"), feedback.find("svg").exists()]).toEqual(["反馈", "用户提交的反馈", true]);
+    expect(w.text()).not.toContain("用户提交的反馈");
+  });
 });
