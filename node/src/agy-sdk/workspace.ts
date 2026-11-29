@@ -16,7 +16,11 @@ export function workspaceCustomizations(dirs: readonly string[]): string[] {
   return [...new Set(found)];
 }
 
-/** Deny rules that keep agy from writing customizations into these workspace folders (they load at once). */
+/**
+ * Deny rules that keep agy from writing customizations into these workspace folders (they load at once).
+ * agy matches a write_file target by whole path segments (measured with 1.5.20): write_file(<d>/.agent)
+ * covers <d>/.agent/x but not <d>/.agent-notes/x or <d>/.agent-deliverables/x.
+ */
 export function customizationDeny(dirs: readonly string[]): string[] {
   return dirs.flatMap((d) => WORKSPACE_CUSTOMIZATIONS.map((n) => `write_file(${join(resolve(d), n)})`));
 }
