@@ -174,7 +174,7 @@ export interface FlowPreview {
   branches: { from: string; to: string; label: string }[];
 }
 
-export function flowPreview(f: Pick<FlowView, "steps" | "edges">): FlowPreview {
+export function flowPreview(f: Pick<FlowDraft, "steps" | "edges">): FlowPreview {
   const steps = f.steps ?? [];
   const edges = f.edges ?? [];
   const placed = layout(steps, edges);

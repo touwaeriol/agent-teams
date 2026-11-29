@@ -3,11 +3,11 @@
 // (one column per depth, parallel steps stacked), and its branch and reject notes (unless notes is false).
 import { $t } from "@/i18n";
 import { computed } from "vue";
-import type { FlowView } from "@/api/views";
+import type { FlowDraft } from "@/api/views";
 import { cn } from "@/lib/utils";
 import { flowPreview, kindLabel, roleLabel, type RoleChoice } from "./flow";
 
-const props = withDefaults(defineProps<{ flow: Pick<FlowView, "name" | "description" | "steps" | "edges">; roles: RoleChoice[]; notes?: boolean }>(), { notes: true });
+const props = withDefaults(defineProps<{ flow: Pick<FlowDraft, "name" | "description" | "steps" | "edges">; roles: RoleChoice[]; notes?: boolean }>(), { notes: true });
 const view = computed(() => flowPreview(props.flow));
 const TONE: Record<string, string> = {
   work: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
