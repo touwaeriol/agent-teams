@@ -37,6 +37,7 @@ type EmployeeBrief struct {
 	Role     string              `json:"role"`
 	Title    string              `json:"title"`
 	Runtime  string              `json:"runtime"`
+	AgentID  string              `json:"agent_id" doc:"The role agent (RoleView.agents[].id) the employee's latest session runs, or the one its next session starts on; '' when its runtime has no enabled agent in its role copy any more"`
 	ThreadNo *int                `json:"thread_no" doc:"The employee's thread: a lead's own; for a project member the thread of its current task, else the thread it last worked in (null: none)"`
 	Sort     int                 `json:"sort" doc:"Position of the employee's role in the team template (office desk rows)"`
 	Instance int                 `json:"instance" doc:"Instance number among the role's employees (dev-2 → 2)"`
@@ -126,6 +127,7 @@ type ThreadView struct {
 type ThreadSession struct {
 	NodeID      *string `json:"node_id" doc:"Node the session runs (ran) on"`
 	Runtime     string  `json:"runtime"`
+	AgentID     string  `json:"agent_id,omitempty" doc:"The role agent the session's employee runs on (EmployeeBrief.agent_id)"`
 	State       string  `json:"state" doc:"The agent session's state (opening, idle, busy, parked, closed…)"`
 	Cwd         string  `json:"cwd" doc:"The employee's working directory on the node (every repository is a subdirectory): absolute when the node reported its root, else relative to the daemon root"`
 	ContextUsed *int    `json:"context_used" doc:"Tokens of context the session used at its last turn end (null: the runtime reports none, e.g. Antigravity, or no turn ended yet)"`

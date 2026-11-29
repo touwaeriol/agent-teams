@@ -3,6 +3,8 @@ package roles
 import (
 	"bytes"
 	"fmt"
+	"reflect"
+	"slices"
 
 	"go.yaml.in/yaml/v3"
 
@@ -16,6 +18,7 @@ type yamlRole struct {
 	Role            string            `yaml:"role,omitempty"`
 	Title           string            `yaml:"title,omitempty"`
 	Type            string            `yaml:"type,omitempty"`
+	Agents          []yamlAgent       `yaml:"agents,omitempty"` // agent configurations; replace type/types/models/model/nodes
 	Types           []string          `yaml:"types,omitempty"`  // several runtimes (claude_code, codex…); replaces type
 	Models          map[string]string `yaml:"models,omitempty"` // the model of each further type, by type
 	Count           int               `yaml:"count,omitempty"`
@@ -42,6 +45,61 @@ type yamlRole struct {
 	Commands        []yamlCommand     `yaml:"commands,omitempty"`
 	Look            *yamlLook         `yaml:"look,omitempty"`
 	Context         *yamlContext      `yaml:"context,omitempty"`
+}
+
+// yamlAgent is one agent configuration (store.RoleAgent): type as in a role's type, node names.
+type yamlAgent struct {
+	ID      string   `yaml:"id,omitempty"` // only when not the one the server would give (claude, claude-2…)
+	Type    string   `yaml:"type"`
+	Model   string   `yaml:"model,omitempty"`
+	Nodes   []string `yaml:"nodes,omitempty"`
+	Enabled *bool    `yaml:"enabled,omitempty"` // default true
+}
+
+func agentsFromYAML(list []yamlAgent, nodeIDs map[string]string, role string, report *[]string) []store.RoleAgent {
+	var out []store.RoleAgent
+	for _, a := range list {
+		out = append(out, store.RoleAgent{ID: a.ID, Runtime: runtimeOf(a.Type), Model: a.Model,
+			NodeIDs: resolveNodes(a.Nodes, nodeIDs, role, report), Enabled: a.Enabled == nil || *a.Enabled})
+	}
+	return out
+}
+
+// agentsToYAML renders the role's agents, nil when the legacy fields (type/types, model/models,
+// nodes) say the same (one enabled agent per runtime on the role's nodes, the default ids), so
+// such roles keep the old format.
+func agentsToYAML(r store.Role, nodeNames map[string]string) []yamlAgent {
+	plain := r
+	plain.Agents = nil
+	if reflect.DeepEqual(cleanAgents(plain.AgentList()), cleanAgents(r.Agents)) {
+		return nil
+	}
+	auto := cleanAgents(slices.Clone(r.Agents))
+	for i := range auto {
+		auto[i].ID = ""
+	}
+	auto = cleanAgents(auto)
+	out := make([]yamlAgent, len(r.Agents))
+	for i, a := range r.Agents {
+		out[i] = yamlAgent{Type: runtimes.Of(a.Runtime).YAMLType, Model: a.Model, Nodes: nodeNamesOf(a.NodeIDs, nodeNames)}
+		if a.ID != auto[i].ID {
+			out[i].ID = a.ID
+		}
+		if !a.Enabled {
+			out[i].Enabled = new(bool)
+		}
+	}
+	return out
+}
+
+func nodeNamesOf(ids []string, nodeNames map[string]string) []string {
+	var out []string
+	for _, id := range ids {
+		if name, ok := nodeNames[id]; ok {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 type yamlCommand struct {
@@ -143,6 +201,7 @@ func fromYAMLRole(y yamlRole, tier, key string, nodeIDs map[string]string, repor
 		HiddenCommands: y.HiddenCommands, Commands: commandsFromYAML(y.Commands)}
 	contextFromYAML(y.Context, tier, y.Gate).apply(&r)
 	r.NodeIDs = resolveNodes(append(nonEmpty(y.Node), y.Nodes...), nodeIDs, r.Role, report)
+	r.Agents = agentsFromYAML(y.Agents, nodeIDs, r.Role, report)
 	if y.Look != nil {
 		r.Look = store.Look{Color: y.Look.Color, Outfit: y.Look.Outfit, Accessory: y.Look.Accessory, Hair: y.Look.Hair}
 	}
@@ -242,10 +301,9 @@ func toYAMLRole(r store.Role, nodeNames map[string]string) yamlRole {
 	if r.ReadOnly != nil && *r.ReadOnly != (r.Gate == "review" || r.Gate == "decision") {
 		y.ReadOnly = r.ReadOnly
 	}
-	for _, id := range r.NodeIDs {
-		if name, ok := nodeNames[id]; ok {
-			y.Nodes = append(y.Nodes, name)
-		}
+	y.Nodes = nodeNamesOf(r.NodeIDs, nodeNames)
+	if y.Agents = agentsToYAML(r, nodeNames); y.Agents != nil {
+		y.Type, y.Types, y.Model, y.Models, y.Nodes = "", nil, "", nil, nil
 	}
 	return y
 }

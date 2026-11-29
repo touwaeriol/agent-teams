@@ -167,7 +167,7 @@ func TestSaveRolesModelValidation(t *testing.T) {
 		next[i].Model = model
 		return next
 	}
-	if f := modelError(c.do("PUT", "/api/roles", map[string]any{"roles": withModel(2, "bad model")})); f.Path != "roles[2].model" || !strings.Contains(f.Message, "模型 ID 只能用") {
+	if f := modelError(c.do("PUT", "/api/roles", map[string]any{"roles": withModel(2, "bad model")})); f.Path != "roles[2].agents[0].model" || !strings.Contains(f.Message, "模型 ID 只能用") {
 		t.Fatalf("bad format %+v", f)
 	}
 	// Empty and any well-formed id save (no list; roles.TestModelValidation covers Codex ids).
@@ -184,7 +184,7 @@ func TestSaveRolesModelValidation(t *testing.T) {
 		t.Fatalf("yaml:\n%s", y.YAML)
 	}
 	r := c.do("PUT", "/api/roles/yaml", map[string]string{"yaml": strings.Replace(y.YAML, "model: claude-temp", "model: bad model", 1)})
-	if f := modelError(r); f.Path != "roles[2].model" {
+	if f := modelError(r); f.Path != "roles[2].agents[0].model" {
 		t.Fatalf("yaml model %+v", f)
 	}
 }

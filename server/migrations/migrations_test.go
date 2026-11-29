@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 600 {
+	if migrations.Latest() != 610 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2496,5 +2496,59 @@ func TestServerGitTokensMigration(t *testing.T) {
 	}
 	if _, err := db.Exec(`SELECT 1 FROM at_server_git_tokens`); err == nil {
 		t.Fatal("at_server_git_tokens survived down")
+	}
+}
+
+// TestRoleAgentsMigration: 00610 gives every role one agent per runtime (id = the runtime, the
+// first one with model, further ones with their models entry, all with the role's node_ids,
+// enabled) and every employee its runtime as agent_id; Down drops both columns.
+func TestRoleAgentsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x');
+INSERT INTO at_projects (id, user_id, name) VALUES ('p1', 'u1', 'A');
+INSERT INTO at_roles (id, user_id, tier, role, runtime, runtimes, model) VALUES ('r1', 'u1', 'member', 'dev', 'claude', '{claude}', 'opus');
+INSERT INTO at_roles (id, user_id, tier, role, runtime, runtimes, model, models, node_ids) VALUES
+  ('r2', 'u1', 'member', 'qa', 'codex', '{codex,claude}', 'gpt-x', '{"claude":"sonnet"}', '{n1,n2}');
+INSERT INTO at_roles (id, user_id, tier, role, runtime, runtimes) VALUES ('r3', 'u1', 'member', 'ops', 'codex', '{}');
+INSERT INTO at_employees (id, project_id, name, tier, role, role_id, runtime, spec) VALUES
+  ('e1', 'p1', 'qa-1', 'member', 'qa', 'r2', 'claude', '{"role": "qa"}');`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 610); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"r1": `[{"id": "claude", "model": "opus", "enabled": true, "runtime": "claude", "node_ids": []}]`,
+		"r2": `[{"id": "codex", "model": "gpt-x", "enabled": true, "runtime": "codex", "node_ids": ["n1", "n2"]}, ` +
+			`{"id": "claude", "model": "sonnet", "enabled": true, "runtime": "claude", "node_ids": ["n1", "n2"]}]`,
+		"r3": `[{"id": "codex", "model": "", "enabled": true, "runtime": "codex", "node_ids": []}]`,
+	}
+	for id, w := range want {
+		var got string
+		if err := db.QueryRow(`SELECT agents::text FROM at_roles WHERE id = $1`, id).Scan(&got); err != nil || got != w {
+			t.Fatalf("%s agents %s %v\nwant %s", id, got, err, w)
+		}
+	}
+	var agent string
+	if err := db.QueryRow(`SELECT agent_id FROM at_employees WHERE id = 'e1'`).Scan(&agent); err != nil || agent != "claude" {
+		t.Fatalf("agent_id %q %v", agent, err)
+	}
+	if _, err := p.DownTo(ctx, 600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT agents FROM at_roles`); err == nil {
+		t.Fatal("at_roles.agents survived down")
+	}
+	if _, err := db.Exec(`SELECT agent_id FROM at_employees`); err == nil {
+		t.Fatal("at_employees.agent_id survived down")
 	}
 }

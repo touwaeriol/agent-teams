@@ -144,7 +144,7 @@ func (o *Orchestrator) RolesSaved(ctx context.Context, userID string) error {
 	return nil
 }
 
-// syncRoleModels copies the coordinator and lead templates' model into the role copy (spec.model)
+// syncRoleModels copies the coordinator and lead templates' model and agents into the role copy (spec.model, spec.agents)
 // of the user's coordinators and of the leads of unfinished threads, and sends the resulting model
 // to their live sessions (ApplyModel). Members get their whole copy refreshed by EnsureStaff; the
 // coordinator and leads keep the copy they were created with except for the model, which they
@@ -159,15 +159,15 @@ func (o *Orchestrator) syncRoleModels(ctx context.Context, userID string) error 
 			if !fixedModel(r.Tier) {
 				continue
 			}
-			stale, err := core.StaleRoleModels(ctx, tx, userID, r.Tier, r.Model)
+			stale, err := core.StaleRoleModels(ctx, tx, userID, r)
 			if err != nil {
 				return err
 			}
 			for _, e := range stale {
-				if err := core.SetSpecModel(ctx, tx, e.ID, r.Model); err != nil {
+				if err := core.SetSpecModel(ctx, tx, e.ID, r); err != nil {
 					return err
 				}
-				e.Spec.Model = r.Model
+				e.Spec.Model, e.Spec.Agents = r.Model, r.Agents
 				p, err := o.project(ctx, tx, e.ProjectID)
 				if err != nil {
 					return err

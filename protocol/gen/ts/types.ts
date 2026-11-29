@@ -4056,6 +4056,10 @@ export interface TeamMember {
   title?: string;
   type?: "claude_code" | "codex" | "antigravity";
   node?: string;
+  /**
+   * Id of the role's agent configuration (runtime + model + nodes) the member runs on
+   */
+  agent?: string;
   status?: string;
   task_id?: string | null;
 }

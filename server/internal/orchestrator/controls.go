@@ -829,7 +829,7 @@ func (o *Orchestrator) SessionOptionsFor(ctx context.Context, userID string, rol
 	if len(raw) > 0 {
 		out.Models = initModels(raw[0])
 	}
-	out.Model = firstNonEmpty(model, e.Spec.ModelFor(e.Runtime), builtinModel(e.Runtime))
+	out.Model = firstNonEmpty(model, agentModel(e), builtinModel(e.Runtime))
 	if out.Model == "" {
 		if i := slices.IndexFunc(out.Models, func(m ModelChoice) bool { return m.Default }); i >= 0 {
 			out.Model = out.Models[i].ID

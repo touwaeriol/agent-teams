@@ -130,7 +130,7 @@ func InsertEmployee(ctx context.Context, tx *Tx, n NewEmployee) (Employee, error
 	err := tx.Gorm(ctx).Table("at_employees").Create(map[string]any{"id": id, "project_id": n.ProjectID,
 		"thread_id": n.ThreadID, "name": n.Name, "tier": n.Role.Tier, "role": n.Role.Role,
 		"role_id": gorm.Expr("(SELECT id FROM at_roles WHERE id = ?)", nilIfEmpty(n.Role.ID)), "runtime": runtimeOf(n.Role),
-		"instance_no": n.InstanceNo, "look": jsonOf(n.Look), "spec": jsonOf(n.Role)}).Error
+		"agent_id": agentOf(n.Role), "instance_no": n.InstanceNo, "look": jsonOf(n.Look), "spec": jsonOf(n.Role)}).Error
 	if err != nil {
 		return Employee{}, err
 	}
@@ -154,6 +154,12 @@ func runtimeOf(r store.Role) string {
 		return runtimes.Default().ID
 	}
 	return r.Runtime
+}
+
+// agentOf is the agent a new employee of the role starts on: the first enabled one of its runtime.
+func agentOf(r store.Role) string {
+	a, _ := r.Agent("", runtimeOf(r))
+	return a.ID
 }
 
 // InstantiateThread creates the thread's lead (lead-<no>) from the roles snapshot; members are
@@ -217,7 +223,7 @@ func LeaveThread(ctx context.Context, tx *Tx, threadID string) error {
 // own thread (lead, legacy member) or, for a project member, the thread of its claimed / running
 // task, else its current thread; busy_elsewhere compares that task's thread with $1 (the thread
 // the list is for; NULL: never).
-const briefSelect = `SELECT e.id, e.name, e.tier, e.role, COALESCE(e.spec->>'title', ''), e.runtime, t.no,
+const briefSelect = `SELECT e.id, e.name, e.tier, e.role, COALESCE(e.spec->>'title', ''), e.runtime, e.agent_id, e.spec, t.no,
 	COALESCE((e.spec->>'sort')::int, 0), e.instance_no,
 	n.id, n.name, e.look, st.state, st.substate, st.bubble, st.bubble_kind, st.task_id, st.task_kind, st.since, st.seq,
 	COALESCE(cur.thread_id <> $1::text, false), (e.thread_id IS NULL AND e.tier = 'member')
@@ -271,11 +277,13 @@ func (s *Store) scanBrief(r Scanner) (EmployeeBrief, error) {
 	var nodeID, nodeName, state, sub, bubble, bk, taskID, taskKind *string
 	var since *time.Time
 	var seq *int64
-	err := r.Scan(&b.ID, &b.Name, &b.Tier, &b.Role, &b.Title, &b.Runtime, &b.ThreadNo, &b.Sort, &b.Instance, &nodeID, &nodeName, &b.Look,
+	var spec []byte
+	err := r.Scan(&b.ID, &b.Name, &b.Tier, &b.Role, &b.Title, &b.Runtime, &b.AgentID, &spec, &b.ThreadNo, &b.Sort, &b.Instance, &nodeID, &nodeName, &b.Look,
 		&state, &sub, &bubble, &bk, &taskID, &taskKind, &since, &seq, &b.BusyElsewhere, &b.Staff)
 	if err != nil {
 		return b, err
 	}
+	b.AgentID = briefAgent(spec, b.AgentID, b.Runtime)
 	if nodeID != nil {
 		b.Node = &NodeRef{ID: *nodeID, Name: deref(nodeName), Online: s.Online(*nodeID)}
 	}
@@ -284,6 +292,16 @@ func (s *Store) scanBrief(r Scanner) (EmployeeBrief, error) {
 			TaskID: deref(taskID), TaskKind: deref(taskKind), Tier: b.Tier, Role: b.Role, Since: *since, Seq: *seq}
 	}
 	return b, nil
+}
+
+// briefAgent resolves the employee's agent id against its role copy (Employee.Agent).
+func briefAgent(spec []byte, id, runtime string) string {
+	var r store.Role
+	if json.Unmarshal(spec, &r) != nil {
+		return id
+	}
+	a, _ := r.Agent(id, runtime)
+	return a.ID
 }
 
 func deref(p *string) string {
