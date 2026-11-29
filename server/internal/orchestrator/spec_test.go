@@ -276,7 +276,7 @@ func TestFixedModels(t *testing.T) {
 	for _, c := range cases {
 		e := emp(c.tier, c.tier, store.Role{Model: c.roleModel})
 		e.Runtime, e.Model = c.runtime, "picked"
-		if got := Model(e, c.p); got != c.want {
+		if got := core.Model(e, c.p); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -309,10 +309,10 @@ func TestProjectModelOverride(t *testing.T) {
 		{"back to ''", store.Project{}, "claude-role", "gpt-role"},
 	}
 	for _, s := range steps {
-		if got := Model(claudeDev, s.p); got != s.wantClaude {
+		if got := core.Model(claudeDev, s.p); got != s.wantClaude {
 			t.Errorf("%s: claude %q, want %q", s.name, got, s.wantClaude)
 		}
-		if got := Model(codexDev, s.p); got != s.wantCx {
+		if got := core.Model(codexDev, s.p); got != s.wantCx {
 			t.Errorf("%s: codex %q, want %q", s.name, got, s.wantCx)
 		}
 	}
@@ -347,7 +347,7 @@ func TestModelSteps(t *testing.T) {
 		{"codex built in is empty", "codex", "", "", claudeOnly, DefaultCodexModel},
 	}
 	for _, c := range cases {
-		got := Model(member(c.runtime, c.picked, c.rm), c.p)
+		got := core.Model(member(c.runtime, c.picked, c.rm), c.p)
 		if got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
@@ -411,15 +411,22 @@ func TestAntigravityOptions(t *testing.T) {
 	ro := true
 	e.Spec.ReadOnly = &ro
 	o, _ = buildOpen(open(t, e, store.Node{Isolation: "agent_user"}))
-	if a := o.Antigravity; !a.ReadOnly || a.Approval != "ask" || a.BashPolicy == nil || !contains(a.BashPolicy.Allow, "git diff") {
+	// Read-only (and the lead) is only agy's own deny rules: read_only, no command filter, no cards.
+	if a := o.Antigravity; !a.ReadOnly || a.Approval != "auto" || a.BashPolicy != nil {
 		t.Fatalf("read-only antigravity %+v", a)
 	}
+	lead := emp("lead", "lead", store.Role{})
+	lead.Runtime = "antigravity"
+	o, _ = buildOpen(open(t, lead, store.Node{Isolation: "agent_user"}))
+	if a := o.Antigravity; !a.ReadOnly || a.Approval != "auto" || a.BashPolicy != nil {
+		t.Fatalf("antigravity lead %+v", a)
+	}
 	e.Spec.Model = "gemini-4-neon-high"
-	if got := Model(e, store.Project{ThreadModel: "claude-x", ThreadCodexModel: "gpt-x"}); got != "gemini-4-neon-high" {
+	if got := core.Model(e, store.Project{ThreadModel: "claude-x", ThreadCodexModel: "gpt-x"}); got != "gemini-4-neon-high" {
 		t.Fatalf("antigravity model %q", got)
 	}
 	e.Spec.Model = ""
-	if got := Model(e, store.Project{ThreadModel: "claude-x", ThreadCodexModel: "gpt-x"}); got != "" {
+	if got := core.Model(e, store.Project{ThreadModel: "claude-x", ThreadCodexModel: "gpt-x"}); got != "" {
 		t.Fatalf("antigravity built-in model %q", got)
 	}
 }

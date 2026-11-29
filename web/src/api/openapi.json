@@ -1980,6 +1980,10 @@
       "EmployeeBrief": {
         "additionalProperties": false,
         "properties": {
+          "agent_id": {
+            "description": "The role agent (RoleView.agents[].id) the employee's latest session runs, or the one its next session starts on; '' when its runtime has no enabled agent in its role copy any more",
+            "type": "string"
+          },
           "busy_elsewhere": {
             "description": "In a thread's member list: the member's claimed or running task is in another thread (thread_no names it); false elsewhere",
             "type": "boolean"
@@ -1994,6 +1998,10 @@
           },
           "look": {
             "$ref": "#/components/schemas/Look"
+          },
+          "model": {
+            "description": "The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)",
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -2041,6 +2049,8 @@
           "role",
           "title",
           "runtime",
+          "agent_id",
+          "model",
           "thread_no",
           "sort",
           "instance",
@@ -2055,6 +2065,10 @@
       "EmployeeCard": {
         "additionalProperties": false,
         "properties": {
+          "agent_id": {
+            "description": "The role agent (RoleView.agents[].id) the employee's latest session runs, or the one its next session starts on; '' when its runtime has no enabled agent in its role copy any more",
+            "type": "string"
+          },
           "busy_elsewhere": {
             "description": "In a thread's member list: the member's claimed or running task is in another thread (thread_no names it); false elsewhere",
             "type": "boolean"
@@ -2072,6 +2086,10 @@
           },
           "look": {
             "$ref": "#/components/schemas/Look"
+          },
+          "model": {
+            "description": "The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)",
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -2134,6 +2152,8 @@
           "role",
           "title",
           "runtime",
+          "agent_id",
+          "model",
           "thread_no",
           "sort",
           "instance",
@@ -2452,11 +2472,12 @@
               "null"
             ]
           },
+          "enabled_by_default": {
+            "description": "Followed by every project that did not turn it off (at_projects.workflows_disabled); off = only projects that turned it on (workflows_enabled)",
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
-          },
-          "is_default": {
-            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -2481,7 +2502,7 @@
           "description",
           "steps",
           "edges",
-          "is_default",
+          "enabled_by_default",
           "created_at",
           "updated_at"
         ],
@@ -2504,8 +2525,8 @@
               "null"
             ]
           },
-          "is_default": {
-            "description": "Listed first (projects that pick nothing follow every flow)",
+          "enabled_by_default": {
+            "description": "Followed by projects that did not turn it off; not given = true on create, unchanged on update",
             "type": "boolean"
           },
           "name": {
@@ -2588,8 +2609,12 @@
             "maxLength": 40,
             "type": "string"
           },
+          "optional": {
+            "description": "可选步骤，组长按需执行",
+            "type": "boolean"
+          },
           "role": {
-            "description": "A member role (its role key, e.g. dev) or lead; '' only for an approval step (the user confirms)",
+            "description": "Optional: the suggested member role (its role key, e.g. dev) or lead; '' = the lead decides who does it",
             "maxLength": 24,
             "type": "string"
           },
@@ -2605,8 +2630,7 @@
         },
         "required": [
           "id",
-          "name",
-          "role"
+          "name"
         ],
         "type": "object"
       },
@@ -5612,12 +5636,20 @@
             ],
             "type": "string"
           },
-          "workflows": {
-            "description": "[] = all my workflows, [none] = no workflow, else workflow ids (at most 10)",
+          "workflows_disabled": {
+            "description": "Replaces the workflows on by default turned off for this project (ids)",
             "items": {
               "type": "string"
             },
-            "maxItems": 10,
+            "maxItems": 20,
+            "type": "array"
+          },
+          "workflows_enabled": {
+            "description": "Replaces the workflows off by default turned on for this project (ids)",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
             "type": "array"
           }
         },
@@ -5789,8 +5821,18 @@
             ],
             "type": "string"
           },
-          "workflows": {
-            "description": "The workflows (流程图) its thread leads follow, any number (the lead picks the one that fits each task): [] = all my workflows, [none] = no workflow, else workflow ids",
+          "workflows_disabled": {
+            "description": "Workflows on by default that its thread leads do not follow (ids); the rest of the on-by-default ones apply (the lead picks the one that fits each task)",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "workflows_enabled": {
+            "description": "Workflows (流程图) off by default that its thread leads follow anyway (ids)",
             "items": {
               "type": "string"
             },
@@ -5819,7 +5861,8 @@
           "thread_codex_model",
           "thread_effort",
           "auto_resume",
-          "workflows",
+          "workflows_enabled",
+          "workflows_disabled",
           "kind",
           "waiting",
           "threads_active",
@@ -6359,6 +6402,16 @@
       "Role": {
         "additionalProperties": false,
         "properties": {
+          "agents": {
+            "description": "The role's agent configurations in display order (runtime, model, candidate nodes, on/off; the same runtime may appear several times). Each new session takes the (agent, node) pair with the lowest load score (used quota plus live sessions) over the enabled ones; the order only breaks ties. Omitted on PUT: built from runtime/runtimes/models/model/node_ids. At least one must be enabled",
+            "items": {
+              "$ref": "#/components/schemas/RoleAgent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "allowed_tools": {
             "items": {
               "type": "string"
@@ -6476,20 +6529,21 @@
             ]
           },
           "model": {
-            "description": "The model of the role's sessions, typed by hand (any tier; '' = the project setting, then the built-in default). Below the project setting and, for members, /model",
+            "description": "Derived: the first enabled agent's model (legacy input: the model of runtime)",
             "type": "string"
           },
           "models": {
             "additionalProperties": {
               "type": "string"
             },
-            "description": "The model of each further runtime (runtimes[1:]), by runtime id; model is the first runtime's",
+            "description": "Derived: the model of each further runtime (runtimes[1:]) by runtime id, from its first enabled agent; model is the first runtime's",
             "type": [
               "object",
               "null"
             ]
           },
           "node_ids": {
+            "description": "Derived: the union of the enabled agents' nodes ([] when one of them may run on any node). Legacy input: the candidate nodes of every runtime",
             "items": {
               "type": "string"
             },
@@ -6517,7 +6571,7 @@
             "type": "string"
           },
           "runtime": {
-            "description": "The role's first runtime (runtimes[0])",
+            "description": "Derived: the first enabled agent's runtime",
             "enum": [
               "claude",
               "codex",
@@ -6526,7 +6580,7 @@
             "type": "string"
           },
           "runtimes": {
-            "description": "Every runtime the role's employees may run on, in display order; each new session takes the (runtime, node) pair with the lowest load score (used quota plus live sessions), so sessions spread over them; a runtime whose quota is tight on a node is only used when every pair is. Empty: [runtime]",
+            "description": "Derived: the enabled agents' runtimes, each once, in order (legacy input: every runtime the role may run on; empty = [runtime])",
             "items": {
               "enum": [
                 "claude",
@@ -6618,6 +6672,47 @@
           "compact_in_task_pct",
           "clear_after_tasks",
           "compact_focus"
+        ],
+        "type": "object"
+      },
+      "RoleAgent": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Off: kept in the list but never scheduled",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Unique in the role; given by the server when empty and kept afterwards (employees record the one their session runs: agent_id)",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "model": {
+            "description": "Typed by hand; '' = the project setting (Claude: thread_model, Codex: thread_codex_model), then the built-in default. Below the project setting and, for members, /model",
+            "type": "string"
+          },
+          "node_ids": {
+            "description": "Candidate nodes ([] = any of the user's nodes; when every listed node was deleted, any node)",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "runtime": {
+            "enum": [
+              "claude",
+              "codex",
+              "antigravity"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "enabled"
         ],
         "type": "object"
       },
@@ -8324,6 +8419,52 @@
         ],
         "type": "object"
       },
+      "Template": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/FlowEdge"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "enabled_by_default": {
+            "description": "The suggested default; the user may change it when adding",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "feature / bugfix / research / security",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/FlowStep"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "description",
+          "enabled_by_default",
+          "steps",
+          "edges"
+        ],
+        "type": "object"
+      },
       "TestGitRepoInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -8649,6 +8790,10 @@
           "title": {
             "type": "string"
           },
+          "truncated": {
+            "description": "Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false)",
+            "type": "boolean"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -8691,6 +8836,7 @@
           "latest_deliverable",
           "dispatch",
           "solo",
+          "truncated",
           "session"
         ],
         "type": "object"
@@ -8761,6 +8907,10 @@
       "ThreadSession": {
         "additionalProperties": false,
         "properties": {
+          "agent_id": {
+            "description": "The role agent the session's employee runs on (EmployeeBrief.agent_id)",
+            "type": "string"
+          },
           "context_max": {
             "description": "The context window ContextUsed is measured against (tokens, as the runtime reports it)",
             "format": "int64",
@@ -9040,6 +9190,10 @@
           "title": {
             "type": "string"
           },
+          "truncated": {
+            "description": "Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false)",
+            "type": "boolean"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -9082,6 +9236,7 @@
           "latest_deliverable",
           "dispatch",
           "solo",
+          "truncated",
           "session"
         ],
         "type": "object"
@@ -10000,6 +10155,44 @@
           "path",
           "triggers",
           "push_branches"
+        ],
+        "type": "object"
+      },
+      "WorkflowBatch": {
+        "additionalProperties": false,
+        "properties": {
+          "workflows": {
+            "items": {
+              "$ref": "#/components/schemas/FlowDraft"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "workflows"
+        ],
+        "type": "object"
+      },
+      "WorkflowTemplatesBody": {
+        "additionalProperties": false,
+        "properties": {
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/Template"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "templates"
         ],
         "type": "object"
       },
@@ -15789,6 +15982,18 @@
               "maxLength": 64,
               "type": "string"
             }
+          },
+          {
+            "description": "Only the schedules that wake this thread (its lead or a member on one of its tasks)",
+            "explode": false,
+            "in": "query",
+            "name": "thread_no",
+            "schema": {
+              "description": "Only the schedules that wake this thread (its lead or a member on one of its tasks)",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -16334,6 +16539,58 @@
           }
         },
         "summary": "Open a thread directly (skipping the coordinator)",
+        "tags": [
+          "threads"
+        ]
+      }
+    },
+    "/api/projects/{pid}/threads/{no}": {
+      "get": {
+        "operationId": "get-project-thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "no",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One thread of a project by its number (a page opened at a thread's address need not wait for the list)",
         "tags": [
           "threads"
         ]
@@ -19467,6 +19724,37 @@
         ]
       }
     },
+    "/api/workflow-templates": {
+      "get": {
+        "operationId": "list-workflow-templates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowTemplatesBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The built-in workflow templates (texts are message keys)",
+        "tags": [
+          "team"
+        ]
+      }
+    },
     "/api/workflows": {
       "get": {
         "operationId": "list-workflows",
@@ -19492,7 +19780,7 @@
             "description": "Error"
           }
         },
-        "summary": "My workflows (流程图), the default first",
+        "summary": "My workflows (流程图) by name",
         "tags": [
           "team"
         ]
@@ -19531,7 +19819,48 @@
             "description": "Error"
           }
         },
-        "summary": "Add a workflow (the first one becomes the default)",
+        "summary": "Add a workflow (enabled by default unless enabled_by_default is false)",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/api/workflows/batch": {
+      "post": {
+        "operationId": "create-workflows",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowsBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add several workflows at once: all or none",
         "tags": [
           "team"
         ]
@@ -19566,7 +19895,7 @@
             "description": "Error"
           }
         },
-        "summary": "Delete a workflow; projects that picked it fall back to the default",
+        "summary": "Delete a workflow; it leaves every project's adjustments",
         "tags": [
           "team"
         ]

@@ -92,20 +92,23 @@ func (j *AntigravityRuntimeAuth) UnmarshalJSON(value []byte) error {
 // session. agy's conversation_id is kept as sdk_session_id (session.opened,
 // ResumeRef, sessions.report).
 type AntigravitySessionOptions struct {
-	// How agy's PreToolUse hook is answered when read_only does not already reject
-	// the call. ask: forwarded to the console as approval.request; auto: the daemon
-	// allows it (bypass roles).
+	// How agy's PreToolUse hook is answered once the node policy (secret paths,
+	// dangerous shell) lets the call through. ask: forwarded to the console as
+	// approval.request; auto: the daemon allows it (bypass roles, read_only
+	// sessions).
 	Approval AntigravitySessionOptionsApproval `json:"approval"`
 
-	// read_only: argv allow list for shell commands, as in claude.bash_policy.
+	// Unused: the server does not send it (read_only sessions included) and the
+	// daemon does not apply it to agy sessions, whose hook checks commands only
+	// against the node policy (secret paths, dangerous shell).
 	BashPolicy *BashPolicy `json:"bash_policy,omitempty,omitzero"`
 
 	// Model slug (e.g. gemini-4-neon-high); empty leaves the choice to agy.
 	Model string `json:"model"`
 
-	// Read-only roles (reviewer…): the daemon disables agy's writing tools (deny
-	// rules for file writes and edits) and rejects every writing permission request;
-	// commands run only when bash_policy allows them.
+	// Read-only roles (reviewer…) and the lead: held only by agy's own --settings
+	// deny rules (write_file(*), read_url(*), execute_url(*)); the daemon's hook adds
+	// no read-only checks and commands are not restricted.
 	ReadOnly bool `json:"read_only"`
 
 	// Appended to agy's system prompt (session/new
@@ -11061,6 +11064,10 @@ func (j *TaskSummary) UnmarshalJSON(value []byte) error {
 }
 
 type TeamMember struct {
+	// Id of the role's agent configuration (runtime + model + nodes) the member runs
+	// on
+	Agent *string `json:"agent,omitempty,omitzero"`
+
 	// Name corresponds to the JSON schema field "name".
 	Name string `json:"name"`
 

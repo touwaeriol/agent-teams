@@ -181,3 +181,19 @@ func conversationsAPI(t *testing.T, tm *team) {
 		t.Fatal("thread messages empty")
 	}
 }
+
+// TestThreadByNo: GET /api/projects/{pid}/threads/{no} is the thread's view; an unknown number and
+// another user's project are 404.
+func TestThreadByNo(t *testing.T) {
+	tm := startTeam(t)
+	path := fmt.Sprintf("/api/projects/%s/threads/%d", tm.projectID, tm.thread.No)
+	var v core.ThreadView
+	tm.b.must(200, "GET", path, nil, &v)
+	if v.ID != tm.thread.ID || v.No != tm.thread.No || len(v.Members) == 0 {
+		t.Fatalf("thread by no %+v", v)
+	}
+	tm.b.must(404, "GET", fmt.Sprintf("/api/projects/%s/threads/%d", tm.projectID, tm.thread.No+100), nil, nil)
+	if code, raw := tm.w.signUp("other@example.com").do("GET", path, nil); code != 404 {
+		t.Fatalf("other user = %d %s", code, raw)
+	}
+}

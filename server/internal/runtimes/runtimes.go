@@ -45,7 +45,10 @@ type Runtime struct {
 	// NeedsIsolation: may only run on nodes that isolate it (agent_user or isolated,
 	// architecture.md §10.3), because the runtime cannot be held to the platform's tool policy.
 	NeedsIsolation bool
-	// CanLead: may be a coordinator or a thread lead.
+	// CanCoordinate: may be the coordinator (only platform tools, no files or commands).
+	CanCoordinate bool
+	// CanLead: may be a thread lead (read-only by the runtime's own means: Claude's tool rules and
+	// sandbox; Antigravity only agy's deny rules, its commands are not restricted).
 	CanLead bool
 	// NeedsHelloReady: may only run on nodes whose hello reports the runtime installed and logged
 	// in (it has no node.usage report to tell whether it is logged in).
@@ -55,16 +58,16 @@ type Runtime struct {
 // order is the registry's display order; the first entry is the default runtime.
 var order = []Runtime{
 	{ID: Claude, Title: "Claude Code", YAMLType: "claude_code", TeamType: "claude_code", DefaultModel: ClaudeDefaultModel,
-		SlashCommands: true, LiveModeSwitch: true, ModeSwitchNow: true, CanLead: true, Efforts: true,
+		SlashCommands: true, LiveModeSwitch: true, ModeSwitchNow: true, CanCoordinate: true, CanLead: true, Efforts: true,
 		Modes: []string{"auto", "default", "acceptEdits", "plan", "bypassPermissions"}},
 	// Codex: auto = workspace-write + on-request with approvals reviewed by its auto_review subagent.
 	{ID: Codex, Title: "Codex", YAMLType: "codex", TeamType: "codex", NeedsIsolation: true, LiveModeSwitch: true, Efforts: true,
 		Modes: []string{"auto", "default", "bypassPermissions"}},
 	// Google Antigravity CLI (agy) in its headless stream-json mode; agy picks the model when none is set, and it has no
-	// usage API. v1 cannot lead.
-	// Its effort is part of the model id (switching effort = switching model).
+	// usage API. It may lead a thread (read-only by the daemon's rules, not a sandbox) but not
+	// coordinate. Its effort is part of the model id (switching effort = switching model).
 	{ID: Antigravity, Title: "Antigravity", YAMLType: "antigravity", TeamType: "antigravity", NeedsIsolation: true,
-		NeedsHelloReady: true, LiveModeSwitch: true, Modes: []string{"default", "bypassPermissions"}},
+		NeedsHelloReady: true, CanLead: true, LiveModeSwitch: true, Modes: []string{"default", "bypassPermissions"}},
 }
 
 var byID = func() map[string]Runtime {
@@ -110,11 +113,12 @@ func IDs() []string {
 	return out
 }
 
-// LeaderTitles names the runtimes that may lead (coordinator, lead), for messages.
-func LeaderTitles() string {
+// Titles names the runtimes with a capability, in display order, for messages
+// (Titles(func(r Runtime) bool { return r.CanLead })).
+func Titles(has func(Runtime) bool) string {
 	var out []string
 	for _, r := range order {
-		if r.CanLead {
+		if has(r) {
 			out = append(out, r.Title)
 		}
 	}

@@ -4,11 +4,11 @@
 import { $t } from "@/i18n";
 import { ArrowLeft, ExternalLink } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
 import { conversations } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys, useDeliverableFiles } from "@/api/queries";
 import type { DeliverableView, ThreadView } from "@/api/views";
+import BackLink from "@/components/common/BackLink.vue";
 import { isHosted } from "@/lib/artifacts";
 import { deliverableKind } from "@/lib/present";
 import { safeHref } from "@/lib/safeurl";
@@ -37,9 +37,9 @@ const external = computed(() => (hosted.value ? files.data.value?.entry_url : sa
 <template>
   <div class="flex min-h-full flex-col bg-[#ECEAE5] dark:bg-background">
     <header class="flex min-h-[52px] flex-wrap items-center gap-x-4 gap-y-2.5 border-b bg-panel px-4 py-2">
-      <RouterLink :to="`/projects/${pid}/deliverables`" :aria-label="$t('返回交付物')" class="flex size-9 items-center justify-center rounded-lg hover:bg-raised">
+      <BackLink :fallback="`/projects/${pid}/deliverables`" :aria-label="$t('返回')" class="flex size-9 items-center justify-center rounded-lg hover:bg-raised">
         <ArrowLeft class="size-[18px]" :stroke-width="1.8" />
-      </RouterLink>
+      </BackLink>
       <span class="flex min-w-0 flex-[1_1_260px] flex-col">
         <span class="truncate font-semibold">{{ item.title }} · {{ label }}</span>
         <span class="truncate text-xs text-muted-foreground">{{ sub }}</span>

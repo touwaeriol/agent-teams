@@ -91,7 +91,7 @@ function goOn() {
           <SessionConfirm v-if="finished" :pending="resolve.isPending.value" @resolve="resolve.mutate()" @continue="goOn" />
         </div>
       </div>
-      <ThreadWakeups :pid="pid" :thread-id="thread.id" class="at-reading mx-3 mb-2 shrink-0 sm:mx-6" />
+      <ThreadWakeups :pid="pid" :no="thread.no" class="at-reading mx-3 mb-2 shrink-0 sm:mx-6" />
       <div v-if="thread.main_tasks.length" class="at-reading shrink-0 px-3 pb-2 sm:px-6">
         <PlanChecklist :steps="thread.main_tasks" :open="true" list-class="max-h-[min(40vh,280px)]" />
       </div>

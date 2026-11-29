@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { AGY_NOT_INSTALLED, AntigravityDriver, promptText } from "../src/sessions/antigravity/driver.js";
 import { AGY_MIN_VERSION, agyOutdated, agySettingsDeny, agySettingsFile, detectInstalled, detectLogin, detectVersion, listModels, parseModels, probeAntigravity, probeUsage, writeAgySettings } from "../src/sessions/antigravity/detect.js";
-import { agyHookMain, hookDecision, resultMessage } from "../src/agy-sdk/index.js";
+import { agyHookMain, hookDecision, READ_ONLY_DENY, resultMessage } from "../src/agy-sdk/index.js";
 import { deniedNotice, platformToolOf, resultError, toolName, toolStarted, turnEnded } from "../src/sessions/antigravity/mapper.js";
 import { decidePermission, permissionResult, type PermissionContext } from "../src/sessions/antigravity/permissions.js";
 import { agyMcpServers } from "../src/sessions/plugins.js";
@@ -44,7 +44,6 @@ function scratch(): string {
 }
 
 const NAMES = ["send_message", "complete_task"];
-const RO_BASH = { mode: "argv" as const, allow: ["git status", "git diff", "ls"], deny_metachar: true };
 
 function agyOpen(id: string, opts: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
   return {
@@ -192,19 +191,22 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect(h!.console.ofType("session.event").find((f) => f.body.kind === "tool_ended")!.body).toMatchObject({ ok: false });
   });
 
-  it("refuses writes and commands outside bash_policy in read-only sessions, without cards", async () => {
+  it("holds read-only sessions by agy's own deny rules only: the hook refuses no write or command", async () => {
     const calls = await startAgy();
-    await openAndRelease("s_A6", { read_only: true, bash_policy: RO_BASH });
+    await openAndRelease("s_A6", { read_only: true, approval: "auto" });
     await say("s_A6", "m_1", "please write");
-    await finalText("s_A6", "permission: deny");
-    await say("s_A6", "m_2", "run git status");
     await finalText("s_A6", "permission: auto_approve");
-    await say("s_A6", "m_3", "run rm -rf build");
-    await h!.console.waitFor((f) => f.type === "session.event" && f.body.kind === "text" && f.body.final && f.body.text === "permission: deny" && f.body.turn_id !== h!.console.ofType("session.event").find((x) => x.body.text === "permission: deny")!.body.turn_id, 15_000);
+    await say("s_A6", "m_2", "run make build");
+    await h!.console.waitFor((f) => f.type === "session.event" && f.body.kind === "text" && f.body.final && f.body.text === "permission: auto_approve" && f.body.turn_id !== h!.console.ofType("session.event").find((x) => x.body.text === "permission: auto_approve")!.body.turn_id, 15_000);
     expect(h!.console.ofType("approval.request")).toEqual([]);
-    expect(h!.console.ofType("session.opened")[0]!.body.init.permission_mode).toBe("agy/ask/read_only");
+    expect(h!.console.ofType("session.opened")[0]!.body.init.permission_mode).toBe("agy/auto/read_only");
     // deny rules agy enforces itself, above the hook's answers
-    expect(starts(calls())[0]!.settings.permissions.deny).toEqual([expect.stringMatching(/^write_file\(.*sessions\/s_A6\)$/), "write_file(*)", "read_url(*)", "execute_url(*)"]);
+    expect(starts(calls())[0]!.settings.permissions.deny).toEqual([expect.stringMatching(/^write_file\(.*sessions\/s_A6\)$/), ...READ_ONLY_DENY]);
+    // and it switches between asking and bypass like any session
+    h!.console.command("session.set_mode", { session_id: "s_A6", permission_mode: "default", request_id: "rm1" });
+    expect((await h!.console.waitType("session.mode_set", (b) => b.request_id === "rm1")).body).toMatchObject({ ok: true, permission_mode: "default" });
+    h!.console.command("session.set_mode", { session_id: "s_A6", permission_mode: "bypassPermissions", request_id: "rm2" });
+    expect((await h!.console.waitType("session.mode_set", (b) => b.request_id === "rm2")).body).toMatchObject({ ok: true, permission_mode: "bypassPermissions" });
   });
 
   it("never lets a session read agy's own login, whatever the mode", async () => {
@@ -561,17 +563,7 @@ describe("antigravity permissions (PreToolUse hook)", () => {
     expect(decidePermission(ctx({ approval: "auto" }), run("gh auth token")).action).toBe("deny");
     expect(decidePermission(ctx(), { name: "read_file", args: { Path: "/secret/agy/mcp/probe/x.json" } })).toEqual({ action: "allow" });
   });
-  it("read-only: refuses every writing kind, runs only allowed commands, reads inside the worktree", () => {
-    const ro = ctx({ policy: policy({ readOnly: true, bash: RO_BASH }), approval: "auto" });
-    for (const name of ["write_file", "replace_file_content", "read_url_content", "browser_subagent", "invoke_subagent"]) expect(decidePermission(ro, { name, args: { Path: "/w/a" } }).action).toBe("deny");
-    expect(decidePermission(ro, run("git status"))).toEqual({ action: "approve" });
-    expect(decidePermission(ro, run("rm -rf /")).action).toBe("deny");
-    expect(decidePermission(ro, { name: "run_command", args: {} }).action).toBe("deny");
-    expect(decidePermission(ro, { name: "view_file", args: { AbsolutePath: "/w/x" } })).toEqual({ action: "allow" });
-    expect(decidePermission(ro, { name: "view_file", args: { AbsolutePath: "/etc/passwd" } }).action).toBe("deny");
-    expect(decidePermission(ro, { name: "call_mcp_tool", args: { ServerName: "other", ToolName: "x" } }).action).toBe("deny");
-  });
-  it("lets read-only sessions read the staged images folder only: no way out by .. or a symlink, no writes", () => {
+  it("lets sessions read the staged images folder inside a secret path: no way out by .. or a symlink", () => {
     const side = scratch();
     const images = join(side, "images");
     mkdirSync(images);
@@ -579,19 +571,15 @@ describe("antigravity permissions (PreToolUse hook)", () => {
     mkdirSync(join(side, ".agents"));
     writeFileSync(join(side, ".agents", "hooks.json"), "{}");
     symlinkSync(join(side, ".agents"), join(images, "out"));
-    const ro = ctx({ policy: policy({ readOnly: true }), agyDirs: [images] });
-    const read = (p: string) => decidePermission(ro, { name: "view_file", args: { AbsolutePath: p } }).action;
+    const c = ctx({ policy: policy({ secretPaths: [side] }), agyDirs: [images] });
+    const read = (p: string) => decidePermission(c, { name: "view_file", args: { AbsolutePath: p } }).action;
     expect(read(join(images, "img_1.png"))).toBe("allow");
     expect(read(join(images, "..", ".agents", "hooks.json"))).toBe("deny");
     expect(read(join(images, "out", "hooks.json"))).toBe("deny");
-    expect(decidePermission(ro, { name: "write_file", args: { Path: join(images, "img_1.png") } }).action).toBe("deny");
-    expect(decidePermission(ctx({ agyDirs: [images] }), { name: "write_file", args: { Path: join(side, ".agents", "hooks.json") } })).toEqual({ action: "ask" }); // agy's deny rule write_file(<sidecar>) refuses it first
   });
-
   it("always approves platform tools, and only the session's", () => {
-    const ro = ctx({ policy: policy({ readOnly: true }) });
-    expect(decidePermission(ro, { name: "call_mcp_tool", args: { ServerName: "platform", ToolName: "send_message" } })).toEqual({ action: "approve" });
-    expect(decidePermission(ro, { name: "call_mcp_tool", args: { ServerName: "platform", ToolName: "rm_everything" } }).action).toBe("deny");
+    expect(decidePermission(ctx(), { name: "call_mcp_tool", args: { ServerName: "platform", ToolName: "send_message" } })).toEqual({ action: "approve" });
+    expect(decidePermission(ctx(), { name: "call_mcp_tool", args: { ServerName: "other", ToolName: "send_message" } })).toEqual({ action: "ask" });
   });
   it("answers in the hook's terms", () => {
     const hook = (a: Parameters<typeof permissionResult>[0]) => hookDecision(permissionResult(a));

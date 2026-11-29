@@ -153,7 +153,9 @@ func (s *Server) replaceRoles(ctx context.Context, userID string, list []store.R
 		known[r.ID] = r
 	}
 	for i := range list {
-		if _, ok := known[list[i].ID]; !ok {
+		if saved, ok := known[list[i].ID]; ok {
+			list[i] = roles.LegacyEdit(list[i], saved)
+		} else {
 			list[i].ID = ""
 		}
 		list[i].Sort = i // display order is the order of the saved list

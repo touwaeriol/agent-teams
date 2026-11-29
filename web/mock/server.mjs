@@ -385,7 +385,15 @@ const routes = [
   }],
   ["GET", /^\/api\/projects\/([^/]+)\/events$/, (req, res, [pid]) => openStream(req, res, pid)],
   ["GET", /^\/api\/projects\/([^/]+)\/coordinator$/, (req, res) => json(res, 200, { conversation_id: "c0", employee: state.coordinator, session_state: "active" })],
-  ["GET", /^\/api\/projects\/([^/]+)\/threads$/, (req, res, [pid]) => json(res, 200, pid === "p1" ? state.threads.map(threadOut) : state.sessionThreads.filter((t) => t.project_id === pid).map(threadOut))],
+  // MOCK_THREADS_MS delays the list (default 0), to see a thread opened at its address before the list arrives.
+  ["GET", /^\/api\/projects\/([^/]+)\/threads$/, async (req, res, [pid]) => {
+    await sleep(Number(process.env.MOCK_THREADS_MS ?? 0));
+    json(res, 200, pid === "p1" ? state.threads.map(threadOut) : state.sessionThreads.filter((t) => t.project_id === pid).map(threadOut));
+  }],
+  ["GET", /^\/api\/projects\/([^/]+)\/threads\/(\d+)$/, (req, res, [pid, no]) => {
+    const t = (pid === "p1" ? state.threads : state.sessionThreads.filter((x) => x.project_id === pid)).find((x) => x.no === Number(no));
+    return t ? json(res, 200, threadOut(t)) : fail(res, 404, "没有这个讨论串", "not_found");
+  }],
   ["GET", /^\/api\/projects\/([^/]+)\/waiting$/, (req, res, [pid]) => json(res, 200, pid === "p1" ? waiting() : { questions: [], reviews: [] })],
   ["GET", /^\/api\/projects\/([^/]+)\/overview$/, (req, res, [pid]) => {
     const p = state.projects.find((x) => x.id === pid);
@@ -417,7 +425,10 @@ const routes = [
     json(res, 201, d);
   }],
   ["GET", /^\/api\/projects\/([^/]+)\/usage$/, (req, res, _m, url) => json(res, 200, { ...state.usage, days: Number(url.searchParams.get("days") ?? 7) })],
-  ["GET", /^\/api\/projects\/([^/]+)\/schedules$/, (req, res) => json(res, 200, state.schedules)],
+  ["GET", /^\/api\/projects\/([^/]+)\/schedules$/, (req, res, _m, url) => {
+    const no = Number(url.searchParams.get("thread_no") ?? 0);
+    json(res, 200, no ? state.schedules.filter((s) => s.thread_no === no) : state.schedules);
+  }],
   ["POST", /^\/api\/projects\/([^/]+)\/schedules$/, async (req, res, [pid]) => {
     const b = await body(req);
     const s = { id: `sc${Date.now()}`, project_id: pid, enabled: true, last_run_at: null, last_error: "", next_run_at: ago(-60), created_at: now(), updated_at: now(), ...b };

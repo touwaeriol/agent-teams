@@ -455,7 +455,7 @@ func (o *Orchestrator) openSession(ctx context.Context, tx *core.Tx, e core.Empl
 	if first, resume, err = o.moveResume(ctx, tx, e, node.ID, rt, first, resume); err != nil {
 		return core.AgentSession{}, err
 	}
-	if e, err = switchRuntime(ctx, tx, e, rt); err != nil {
+	if e, err = switchAgent(ctx, tx, e, pick.agent, rt); err != nil {
 		return core.AgentSession{}, err
 	}
 	env.emp = e
@@ -883,15 +883,19 @@ func (o *Orchestrator) RefreshWorktree(ctx context.Context, tx *core.Tx, e core.
 	return err
 }
 
-// switchRuntime records the runtime the employee's new session runs on (a role with several
-// runtimes, pickNode). The /model pick goes with the old runtime: its id would not run on the
-// new one.
-func switchRuntime(ctx context.Context, tx *core.Tx, e core.Employee, rt string) (core.Employee, error) {
-	if rt == "" || rt == e.Runtime {
+// switchAgent records the role agent and runtime the employee's new session runs on (a role with
+// several agents, pickNode). The /model pick goes with the old runtime: its id would not run on a
+// new one, so it is cleared when the runtime changes (kept between agents of the same runtime).
+func switchAgent(ctx context.Context, tx *core.Tx, e core.Employee, agent, rt string) (core.Employee, error) {
+	if rt == "" || (rt == e.Runtime && agent == e.AgentID) {
 		return e, nil
 	}
-	err := tx.Gorm(ctx).Table("at_employees").Where("id = ?", e.ID).Updates(map[string]any{"runtime": rt, "model": ""}).Error
-	e.Runtime, e.Model = rt, ""
+	set := map[string]any{"runtime": rt, "agent_id": agent}
+	if rt != e.Runtime {
+		set["model"], e.Model = "", ""
+	}
+	err := tx.Gorm(ctx).Table("at_employees").Where("id = ?", e.ID).Updates(set).Error
+	e.Runtime, e.AgentID = rt, agent
 	return e, err
 }
 

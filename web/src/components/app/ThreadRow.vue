@@ -12,6 +12,7 @@ import { $t } from "@/i18n";
 import { Bell, ChevronDown, CornerDownRight, GitPullRequest, ListChecks, Package, Pin } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
+import { usePrefetchThread } from "@/api/prefetch";
 import type { ThreadView } from "@/api/views";
 import { cn } from "@/lib/utils";
 import { currentStep, deliverableCount, lastActivity, mainProgress, reminderLabel, shortAgo, type RowMark, type RowNest } from "@/lib/threadList";
@@ -31,6 +32,7 @@ const progress = computed(() => mainProgress(props.thread));
 const delivered = computed(() => deliverableCount(props.thread));
 const step = computed(() => currentStep(props.thread.main_tasks));
 const planOpen = ref(false);
+const prefetch = usePrefetchThread(() => props.thread.id);
 const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.5 text-[11px] leading-none text-muted-foreground";
 </script>
 
@@ -38,6 +40,7 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
   <div
     :class="cn('group -mx-2 rounded-lg hover:bg-background', compact && 'rounded-md', nest?.nested && 'ml-3')"
     data-row=""
+    v-on="prefetch"
     :data-compact="compact ? '' : undefined"
     :data-subthread="thread.parent_no ?? undefined"
   >

@@ -23,13 +23,19 @@ export interface VoiceInput {
   active: Readonly<Ref<boolean>>;
   /** Push-to-talk: a press (pointer or Alt+M) is currently held. */
   holding: Readonly<Ref<boolean>>;
+  /** Push-to-talk: a tap (released within TAP_MS) left the recording on; the next press ends it. */
+  latched: Readonly<Ref<boolean>>;
   setPrefs(patch: Partial<VoicePrefs>): void;
   /** Click mode: start, or end whatever is going on. focus=false keeps the soft keyboard down (touch). */
   toggle(focus?: boolean): void;
-  /** Push-to-talk: held down (starts, or keeps a recording that is still going). */
+  /** Push-to-talk: held down (starts, or keeps a recording that is still going; ends a latched one). */
   press(focus?: boolean): void;
-  /** Push-to-talk: let go (stops; a press released while connecting stops once connected). */
-  release(): void;
+  /**
+   * Push-to-talk: let go. After a hold (≥ TAP_MS) it stops (a press released while connecting stops
+   * once connected); after a tap the recording stays on until the next press. lost: the release
+   * never came (window blur, tab hidden, pointer cancelled): always stops.
+   */
+  release(lost?: boolean): void;
   /** Stops and waits for the last transcripts (before sending). */
   finish(): Promise<void>;
   cancel(): void;
@@ -37,6 +43,9 @@ export interface VoiceInput {
   onKeyDown(e: KeyboardEvent): boolean;
   onKeyUp(e: KeyboardEvent): void;
 }
+
+/** Push-to-talk: a press let go sooner than this is a tap (toggles on), longer is a hold (talk, let go to stop). */
+export const TAP_MS = 300;
 
 export const isVoiceKey = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyM";
 
@@ -67,6 +76,7 @@ export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeD
   const enabled = computed(() => Boolean(config.data.value?.enabled));
   const languages = computed<LanguageOption[]>(() => config.data.value?.languages ?? []);
   const holding = ref(false);
+  const latched = ref(false);
 
   function render(t: Transcript) {
     text.value = t.value;
@@ -79,8 +89,12 @@ export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeD
     });
   }
 
-  const ctl = new VoiceController(state, makeDeps(render, () => config.data.value?.transport ?? "relay"));
+  const deps = makeDeps(render, () => config.data.value?.transport ?? "relay");
+  const ctl = new VoiceController(state, deps);
   const active = computed(() => state.phase === "connecting" || state.phase === "recording" || state.phase === "stopping");
+  watch(active, (on) => {
+    if (!on) latched.value = false;
+  });
 
   function syncPrefs() {
     if (loadedFor === userId.value) return;
@@ -115,7 +129,7 @@ export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeD
     void ctl.start({ text: value, selStart, selEnd, language, deviceId: prefs.deviceId }).then(() => {
       if (state.phase === "error") toast.error(state.error);
       // Released before the connection was up: stop now.
-      if (prefs.pushToTalk && !holding.value && state.phase === "recording") void ctl.stop();
+      if (prefs.pushToTalk && !holding.value && !latched.value && state.phase === "recording") void ctl.stop();
     });
   }
 
@@ -128,11 +142,12 @@ export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeD
 
   // While held, losing the window (alt-tab, a permission prompt taking focus, the tab hidden) ends
   // the press: the key-up or pointer-up that would have ended it will never come.
-  const onHidden = () => document.visibilityState === "hidden" && release();
+  const lose = () => release(true);
+  const onHidden = () => document.visibilityState === "hidden" && lose();
   function watchLoss(on: boolean) {
     if (typeof window === "undefined") return;
     const method = on ? "addEventListener" : "removeEventListener";
-    window[method]("blur", release);
+    window[method]("blur", lose);
     document[method]("visibilitychange", onHidden);
   }
 
@@ -151,19 +166,26 @@ export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeD
     },
   );
 
+  /** When the current press went down (deps.now), to tell a tap from a hold on release. */
+  let pressedAt = 0;
+
   function press(focus = true) {
+    if (latched.value) return toggle(); // a tap left it on: this press is the click that ends it
     if (!holding.value) watchLoss(true);
     holding.value = true;
+    pressedAt = deps.now();
     if (state.phase === "stopping") queued = focus;
     else if (!active.value) start(focus);
   }
 
-  function release() {
+  function release(lost = false) {
     if (!holding.value) return;
     holding.value = false;
     queued = null;
     watchLoss(false);
-    if (state.phase === "recording") void ctl.stop();
+    const tap = !lost && deps.now() - pressedAt < TAP_MS;
+    latched.value = tap && (state.phase === "connecting" || state.phase === "recording");
+    if (!latched.value && state.phase === "recording") void ctl.stop();
   }
 
   function onKeyDown(e: KeyboardEvent): boolean {
@@ -189,6 +211,7 @@ export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeD
     unsubscribe();
     if (holding.value) watchLoss(false);
     holding.value = false;
+    latched.value = false;
     if (ctl.active) ctl.cancel();
   });
 
@@ -200,6 +223,7 @@ export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeD
     parts,
     active,
     holding,
+    latched,
     setPrefs,
     toggle,
     press,

@@ -51,6 +51,7 @@ export interface OrchestrationPaths {
     get: Op<Ok<ThreadView[]>, Pid, { status?: string; group?: "waiting" | "active" | "done" }>;
     post: Op<Ok<ThreadView, 201>, Pid, never, { title: string; brief: string; roles?: { role: string; count: number }[] }>;
   };
+  "/api/projects/{pid}/threads/{no}": { get: Op<Ok<ThreadView>, Pid & { no: number }> };
   "/api/projects/{pid}/waiting": { get: Op<Ok<WaitingView>, Pid> };
   "/api/projects/{pid}/overview": { get: Op<Ok<OverviewView>, Pid> };
   "/api/projects/{pid}/search": { get: Op<Ok<SearchResult>, Pid, { q: string }> };

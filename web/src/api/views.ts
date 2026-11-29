@@ -43,10 +43,12 @@ export type JobRunView = S["JobRunView"];
 export type Enrollment = S["Enrollment"];
 export type NewNodeResult = S["NewNodeOutputBody"];
 export type RoleView = S["Role"];
+export type RoleAgent = S["RoleAgent"];
 export type FlowView = S["Flow"];
 export type FlowStep = S["FlowStep"];
 export type FlowEdge = S["FlowEdge"];
 export type FlowDraft = S["FlowDraft"];
+export type FlowTemplate = S["Template"];
 export type RolesBody = S["RolesBody"];
 export type Look = S["Look"];
 export type SkillView = S["Skill"];
@@ -106,6 +108,10 @@ export interface EmployeeBrief {
   role: string;
   title: string;
   runtime: Runtime;
+  /** The role agent (RoleView.agents[].id) the employee runs on; '' when its runtime has no enabled agent in its role copy. */
+  agent_id?: string;
+  /** The model the employee's sessions run (/model, project setting, its agent's, built-in); '' = the CLI picks. */
+  model?: string;
   node: { id: string; name: string; online: boolean } | null;
   look: Look;
   status: EmployeeStatusView | null;
@@ -198,6 +204,9 @@ export interface ThreadView {
   solo?: boolean;
   /** A session's employee's latest agent session: working directory on the node and context use (null for other threads). */
   session?: ThreadSession | null;
+  /** Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and
+   * send an ended thread's members without status; true when a text was cut. GET /api/threads/{tid} is complete (older servers omit it). */
+  truncated?: boolean;
 }
 
 /** ThreadView.session: the live side of a session's employee. */

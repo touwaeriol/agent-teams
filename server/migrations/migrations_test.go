@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 600 {
+	if migrations.Latest() != 640 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2496,5 +2496,192 @@ func TestServerGitTokensMigration(t *testing.T) {
 	}
 	if _, err := db.Exec(`SELECT 1 FROM at_server_git_tokens`); err == nil {
 		t.Fatal("at_server_git_tokens survived down")
+	}
+}
+
+// TestRoleAgentsMigration: 00610 gives every role one agent per runtime (id = the runtime, the
+// first one with model, further ones with their models entry, all with the role's node_ids,
+// enabled) and every employee its runtime as agent_id; Down drops both columns.
+func TestRoleAgentsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x');
+INSERT INTO at_projects (id, user_id, name) VALUES ('p1', 'u1', 'A');
+INSERT INTO at_roles (id, user_id, tier, role, runtime, runtimes, model) VALUES ('r1', 'u1', 'member', 'dev', 'claude', '{claude}', 'opus');
+INSERT INTO at_roles (id, user_id, tier, role, runtime, runtimes, model, models, node_ids) VALUES
+  ('r2', 'u1', 'member', 'qa', 'codex', '{codex,claude}', 'gpt-x', '{"claude":"sonnet"}', '{n1,n2}');
+INSERT INTO at_roles (id, user_id, tier, role, runtime, runtimes) VALUES ('r3', 'u1', 'member', 'ops', 'codex', '{}');
+INSERT INTO at_employees (id, project_id, name, tier, role, role_id, runtime, spec) VALUES
+  ('e1', 'p1', 'qa-1', 'member', 'qa', 'r2', 'claude', '{"role": "qa"}');`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 610); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"r1": `[{"id": "claude", "model": "opus", "enabled": true, "runtime": "claude", "node_ids": []}]`,
+		"r2": `[{"id": "codex", "model": "gpt-x", "enabled": true, "runtime": "codex", "node_ids": ["n1", "n2"]}, ` +
+			`{"id": "claude", "model": "sonnet", "enabled": true, "runtime": "claude", "node_ids": ["n1", "n2"]}]`,
+		"r3": `[{"id": "codex", "model": "", "enabled": true, "runtime": "codex", "node_ids": []}]`,
+	}
+	for id, w := range want {
+		var got string
+		if err := db.QueryRow(`SELECT agents::text FROM at_roles WHERE id = $1`, id).Scan(&got); err != nil || got != w {
+			t.Fatalf("%s agents %s %v\nwant %s", id, got, err, w)
+		}
+	}
+	var agent string
+	if err := db.QueryRow(`SELECT agent_id FROM at_employees WHERE id = 'e1'`).Scan(&agent); err != nil || agent != "claude" {
+		t.Fatalf("agent_id %q %v", agent, err)
+	}
+	if _, err := p.DownTo(ctx, 600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT agents FROM at_roles`); err == nil {
+		t.Fatal("at_roles.agents survived down")
+	}
+	if _, err := db.Exec(`SELECT agent_id FROM at_employees`); err == nil {
+		t.Fatal("at_employees.agent_id survived down")
+	}
+}
+
+// TestWorkflowDefaultsMigration: 00620 turns is_default into enabled_by_default (TRUE for every
+// flow, no longer unique) and each project's pick list into adjustments ({} → none; {none} →
+// every flow off; ids → the flows not picked off, gone ids dropped); Down turns them back.
+func TestWorkflowDefaultsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x'), ('u2', 'b@example.com', 'x');
+INSERT INTO at_workflows (id, user_id, name, is_default) VALUES ('wa', 'u1', 'a', TRUE), ('wb', 'u1', 'b', FALSE), ('wc', 'u1', 'c', FALSE),
+  ('wz', 'u2', 'z', FALSE);
+INSERT INTO at_projects (id, user_id, name, workflows) VALUES ('p1', 'u1', 'P1', '{}'), ('p2', 'u1', 'P2', '{none}'),
+  ('p3', 'u1', 'P3', '{wb}'), ('p4', 'u1', 'P4', '{wf_gone,wc}');`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 620); err != nil {
+		t.Fatal(err)
+	}
+	var off int
+	if err := db.QueryRow(`SELECT count(*) FROM at_workflows WHERE NOT enabled_by_default`).Scan(&off); err != nil || off != 0 {
+		t.Fatalf("flows off by default %d %v", off, err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_workflows (id, user_id, name) VALUES ('wd', 'u1', 'd')`); err != nil {
+		t.Fatalf("a second flow on by default: %v", err)
+	}
+	if _, err := db.Exec(`SELECT workflows FROM at_projects`); err == nil {
+		t.Fatal("at_projects.workflows survived up")
+	}
+	want := map[string]string{"p1": "{} {}", "p2": "{} {wa,wb,wc}", "p3": "{} {wa,wc}", "p4": "{} {wa,wb}"}
+	for id, w := range want {
+		var got string
+		if err := db.QueryRow(`SELECT workflows_enabled::text || ' ' || workflows_disabled::text FROM at_projects WHERE id = $1`, id).Scan(&got); err != nil || got != w {
+			t.Fatalf("%s adjustments %q %v, want %q", id, got, err, w)
+		}
+	}
+	if _, err := db.Exec(`DELETE FROM at_workflows WHERE id = 'wd';
+		UPDATE at_workflows SET enabled_by_default = FALSE WHERE id = 'wc';
+		UPDATE at_projects SET workflows_enabled = '{wc}' WHERE id = 'p3';
+		INSERT INTO at_projects (id, user_id, name, workflows_enabled) VALUES ('p5', 'u1', 'P5', '{wc}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, 600); err != nil {
+		t.Fatal(err)
+	}
+	want = map[string]string{"p1": "{wa,wb}", "p2": "{none}", "p3": "{wb,wc}", "p4": "{none}", "p5": "{}"}
+	for id, w := range want {
+		var got string
+		if err := db.QueryRow(`SELECT workflows::text FROM at_projects WHERE id = $1`, id).Scan(&got); err != nil || got != w {
+			t.Fatalf("%s picks after down %q %v, want %q", id, got, err, w)
+		}
+	}
+	var defaults int
+	if err := db.QueryRow(`SELECT count(*) FROM at_workflows WHERE is_default`).Scan(&defaults); err != nil || defaults != 0 {
+		t.Fatalf("defaults after down %d %v", defaults, err)
+	}
+}
+
+// TestPerfIndexesMigration: 00630 adds the per-thread lookup indexes of the thread view and
+// rebuilds at_messages_msg_id partial on what its lookups imply; Down drops the new ones and
+// restores 00040's msg_id index, and Up redoes it.
+func TestPerfIndexesMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"at_usage_thread", "at_deliverables_thread", "at_questions_thread_open", "at_agent_sessions_thread"}
+	state := func() (int, string) {
+		var n int
+		var msgID string
+		if err := db.QueryRow(`SELECT count(*) FILTER (WHERE indexname = ANY($1)),
+			COALESCE(max(indexdef) FILTER (WHERE indexname = 'at_messages_msg_id'), '')
+			FROM pg_indexes WHERE tablename LIKE 'at_%'`, names).Scan(&n, &msgID); err != nil {
+			t.Fatal(err)
+		}
+		return n, msgID
+	}
+	const rebuilt, original = "IS NOT NULL", "meta ? 'msg_id'"
+	for _, step := range []struct {
+		run   func() error
+		want  int
+		msgID string
+	}{
+		{func() error { _, err := p.UpTo(ctx, 630); return err }, len(names), rebuilt},
+		{func() error { _, err := p.DownTo(ctx, 620); return err }, 0, original},
+		{func() error { _, err := p.UpTo(ctx, 630); return err }, len(names), rebuilt},
+	} {
+		if err := step.run(); err != nil {
+			t.Fatal(err)
+		}
+		if n, def := state(); n != step.want || !strings.Contains(def, step.msgID) {
+			t.Fatalf("indexes %d (want %d), msg_id index %q (want %q)", n, step.want, def, step.msgID)
+		}
+	}
+}
+
+// TestWorkflowsSeededMigration: 00640 adds at_users.workflows_seeded_at, NULL for existing users
+// (their library gets the built-in templates on its next read); Down drops it.
+func TestWorkflowsSeededMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 630); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 640); err != nil {
+		t.Fatal(err)
+	}
+	var unseeded bool
+	if err := db.QueryRow(`SELECT workflows_seeded_at IS NULL FROM at_users WHERE id = 'u1'`).Scan(&unseeded); err != nil || !unseeded {
+		t.Fatalf("existing user seeded %v %v", !unseeded, err)
+	}
+	if _, err := p.DownTo(ctx, 630); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT workflows_seeded_at FROM at_users`); err == nil {
+		t.Fatal("at_users.workflows_seeded_at survived down")
 	}
 }

@@ -66,14 +66,17 @@ func (t Thread) Active() bool {
 
 // Employee is a row of at_employees.
 type Employee struct {
-	ID         string
-	ProjectID  string
-	ThreadID   *string
-	Name       string
-	Tier       string
-	Role       string
-	RoleID     *string
-	Runtime    string
+	ID        string
+	ProjectID string
+	ThreadID  *string
+	Name      string
+	Tier      string
+	Role      string
+	RoleID    *string
+	Runtime   string
+	// AgentID is the role agent (store.RoleAgent) the employee's latest session runs on; '' or an
+	// id the role no longer has resolves to the first enabled agent of Runtime (Agent).
+	AgentID    string
 	NodeID     *string
 	InstanceNo int
 	Look       store.Look `gorm:"serializer:jsonb"`
@@ -102,6 +105,23 @@ func (t Thread) Solo() bool {
 	return false
 }
 
+// Agent is the role agent the employee runs on (store.Role.Agent of its spec); false when its
+// runtime has no enabled agent in the spec.
+func (e Employee) Agent() (store.RoleAgent, bool) { return e.spec().Agent(e.AgentID, e.Runtime) }
+
+// Agents are the enabled role agents the employee's sessions may run on.
+func (e Employee) Agents() []store.RoleAgent { return e.spec().EnabledAgents() }
+
+// spec is the employee's role copy; one from before roles had several runtimes runs the
+// employee's runtime (with the copy's model).
+func (e Employee) spec() store.Role {
+	s := e.Spec
+	if len(s.Agents) == 0 && len(s.Runtimes) == 0 {
+		s.Runtime = e.Runtime
+	}
+	return s
+}
+
 // ProjectMember reports whether the employee is project staff (a member shared by every thread).
 func (e Employee) ProjectMember() bool { return e.ThreadID == nil && e.Tier == "member" }
 
@@ -117,7 +137,7 @@ func (e Employee) WorkThreadID() *string {
 // TableName maps Employee to at_employees.
 func (Employee) TableName() string { return "at_employees" }
 
-const employeeCols = `id, project_id, thread_id, name, tier, role, role_id, runtime, node_id, instance_no, look, spec,
+const employeeCols = `id, project_id, thread_id, name, tier, role, role_id, runtime, agent_id, node_id, instance_no, look, spec,
 	model, session_mode, session_effort, active, created_at, current_thread_id`
 
 // AgentSession is a row of at_agent_sessions (one logical session).

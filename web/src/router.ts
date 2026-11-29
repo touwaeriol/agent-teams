@@ -4,12 +4,18 @@ import type { QueryClient } from "@tanstack/vue-query";
 import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteLocationRaw, type RouteRecordRaw, type RouteRecordRedirectOption, type RouterHistory } from "vue-router";
 import { client, unwrap } from "@/api/client";
 import { keys } from "@/api/queries";
+import { rememberBoard } from "@/components/shell/lastBoard";
 import { lastProject, nextLastProject } from "@/components/shell/lastProject";
 import { $t } from "@/i18n";
 import { PHONE, matches } from "@/lib/media";
+import { mainScroll } from "@/lib/mainScroll";
 import { isChunkLoadError, reloadTo } from "@/lib/staleChunk";
 import { toast } from "@/lib/toast";
 import type { UserView } from "@/api/views";
+
+// The project board (Main, with a thread or the settings over it): one component for all its addresses, so moving
+// between them reuses the mounted board (vue-router keeps the instance when the matched component is the same).
+const board = () => import("@/pages/ThreadRoute.vue");
 
 export const projectRoutes: RouteRecordRaw[] = [
   // Phones start on 项目 (the tab bar's first page), larger screens on a new session.
@@ -18,16 +24,16 @@ export const projectRoutes: RouteRecordRaw[] = [
   { path: "/inbox", component: () => import("@/pages/Inbox.vue") },
   { path: "/me", component: () => import("@/pages/Me.vue") },
   { path: "/projects/new", component: () => import("@/pages/NewProject.vue") },
-  { path: "/projects/:pid", component: () => import("@/pages/Main.vue") },
+  { path: "/projects/:pid", component: board },
   { path: "/projects/:pid/overview", component: () => import("@/pages/Overview.vue") },
-  { path: "/projects/:pid/threads/:no", component: () => import("@/pages/ThreadRoute.vue") },
+  { path: "/projects/:pid/threads/:no", component: board },
   { path: "/projects/:pid/threads/:no/full", component: () => import("@/pages/ThreadPage.vue") },
-  { path: "/projects/:pid/threads/:no/:tab", component: () => import("@/pages/ThreadRoute.vue") },
+  { path: "/projects/:pid/threads/:no/:tab", component: board },
   { path: "/projects/:pid/deliverables", component: () => import("@/pages/Deliverables.vue") },
   { path: "/projects/:pid/files", component: () => import("@/pages/ProjectFiles.vue") },
   { path: "/projects/:pid/shared-files", redirect: (to) => `/projects/${String(to.params.pid)}/files` },
-  { path: "/projects/:pid/settings", component: () => import("@/pages/Main.vue") },
-  { path: "/projects/:pid/settings/:section", component: () => import("@/pages/Main.vue") },
+  { path: "/projects/:pid/settings", component: board },
+  { path: "/projects/:pid/settings/:section", component: board },
   { path: "/sessions/new", component: () => import("@/pages/NewSession.vue") },
   { path: "/sessions/:pid", component: () => import("@/pages/SessionPage.vue") },
 ];
@@ -111,10 +117,13 @@ async function currentUser(qc: QueryClient): Promise<UserView | null> {
 }
 
 export function makeRouter(qc: QueryClient, history: RouterHistory = createWebHistory()) {
-  const router = createRouter({ history, routes });
+  const router = createRouter({ history, routes, scrollBehavior: mainScroll.behavior });
+  router.beforeEach(mainScroll.remember);
   router.beforeEach(async (to) => guard(to, qc.getQueryData<UserView | null>(keys.me) ?? (await currentUser(qc))));
   router.afterEach((to, _from, failure) => {
-    if (!failure) lastProject.value = nextLastProject(lastProject.value, to.path);
+    if (failure) return;
+    lastProject.value = nextLastProject(lastProject.value, to.path);
+    rememberBoard(qc.getQueryData<UserView | null>(keys.me)?.id, to.path, to.query);
   });
   // A page opened before a deploy cannot load the new build's chunks: load the target as a new page instead of stopping
   // (once; if that page fails the same way, ask the user to refresh).

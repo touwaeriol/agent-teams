@@ -38,6 +38,11 @@ type threadsInput struct {
 
 type threadsOutput struct{ Body []core.ThreadView }
 
+type threadByNoInput struct {
+	PID string `path:"pid" maxLength:"64"`
+	No  int    `path:"no" minimum:"1"`
+}
+
 // ThreadDetail is ThreadView plus what ?include= asked for (Mobile, api.md §3.12).
 type ThreadDetail struct {
 	core.ThreadView
@@ -165,6 +170,8 @@ func (a *API) registerThreads(api huma.API) {
 	huma.Register(api, op("create-thread", "POST", "/api/projects/{pid}/threads", t, status(201),
 		summary("Open a thread directly (skipping the coordinator)")), a.createThread)
 	huma.Register(api, op("list-threads", "GET", "/api/projects/{pid}/threads", t), a.listThreads)
+	huma.Register(api, op("get-project-thread", "GET", "/api/projects/{pid}/threads/{no}", t,
+		summary("One thread of a project by its number (a page opened at a thread's address need not wait for the list)")), a.getThreadByNo)
 	huma.Register(api, op("get-thread", "GET", "/api/threads/{tid}", t), a.getThread)
 	huma.Register(api, op("update-thread", "PATCH", "/api/threads/{tid}", t), a.updateThread)
 	huma.Register(api, op("archive-thread", "POST", "/api/threads/{tid}/archive", t,
@@ -231,8 +238,21 @@ func (a *API) listThreads(ctx context.Context, in *threadsInput) (*threadsOutput
 	if err != nil {
 		return nil, err
 	}
-	views, err := a.threadViews(ctx, threads)
+	views, err := a.listViews(ctx, threads)
 	return &threadsOutput{Body: views}, err
+}
+
+func (a *API) getThreadByNo(ctx context.Context, in *threadByNoInput) (*threadOutput, error) {
+	_, p, err := a.project(ctx, in.PID)
+	if err != nil {
+		return nil, err
+	}
+	t, err := core.ThreadByNo(ctx, a.e.Core.Pool, p.ID, in.No)
+	if err != nil {
+		return nil, fail(err, "没有这个讨论串")
+	}
+	v, err := a.threadView(ctx, t)
+	return &threadOutput{Body: v}, err
 }
 
 func (a *API) getThread(ctx context.Context, in *getThreadInput) (*threadDetailOutput, error) {

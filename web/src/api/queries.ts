@@ -1,10 +1,12 @@
 // vue-query composables over the API client. Query keys live in `keys` (same arrays as
 // web/src/api/queries.ts) so the SSE layer (events.ts) and mutations update exactly the same
 // cache entries. Arguments are MaybeRefOrGetter: pass a ref, a getter or a plain value.
-import { useInfiniteQuery, useQueries, useQuery, type InfiniteData } from "@tanstack/vue-query";
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
+import { batchById } from "@/lib/batch";
+import { liveStaleTime, type AnyQuery } from "@/lib/liveCache";
 import { client, list, unwrap } from "./client";
-import type { GitCredentialView, GitRepoView, MessageView, Page, ProjectServersView, ServerView, SshAuditPage, ThreadView } from "./views";
+import type { GitCredentialView, GitRepoView, MessageView, Page, ProjectServersView, ServerView, SshAuditPage, ThreadDetail, ThreadView } from "./views";
 
 type Arg<T = string> = MaybeRefOrGetter<T>;
 
@@ -37,6 +39,8 @@ export const keys = {
   projectDir: (pid: string, dir: string) => ["p", pid, "files", dir] as const,
   memoryFile: (pid: string, name: string) => ["p", pid, "memory", name] as const,
   schedules: (pid: string) => ["p", pid, "schedules"] as const,
+  /** The schedules that wake one thread, under schedules so its invalidation refreshes them. */
+  threadSchedules: (pid: string, no: number) => ["p", pid, "schedules", "#thread", no] as const,
   scheduleRuns: (pid: string, id: string) => ["p", pid, "schedules", id, "runs"] as const,
   usage: (pid: string, days: number) => ["p", pid, "usage", days] as const,
   office: (pid: string) => ["p", pid, "office"] as const,
@@ -44,6 +48,8 @@ export const keys = {
   messages: (cid: string) => ["c", cid, "messages"] as const,
   questions: (cid: string) => ["c", cid, "questions"] as const,
   thread: (tid: string) => ["t", tid] as const,
+  /** The id of a project's thread by number, for a thread opened before the list has it. */
+  threadNo: (pid: string, no: number) => ["p", pid, "thread-no", no] as const,
   tasks: (tid: string) => ["t", tid, "tasks"] as const,
   members: (tid: string) => ["t", tid, "members"] as const,
   mail: (tid: string) => ["t", tid, "mail"] as const,
@@ -60,6 +66,7 @@ export const keys = {
   rolePresets: ["roles", "presets"] as const,
   skills: ["skills"] as const,
   workflows: ["workflows"] as const,
+  workflowTemplates: ["workflow-templates"] as const,
   mcpServers: ["mcp-servers"] as const,
   skillFiles: (name: string) => ["skills", name, "files"] as const,
   builtinCommands: ["commands", "builtin"] as const,
@@ -97,7 +104,11 @@ export const keys = {
 const path = <P extends Record<string, string>>(p: P) => ({ params: { path: p } });
 
 /** A query whose key and enabled flag follow reactive arguments. */
-function useKeyed<T>(key: () => readonly unknown[], fn: () => Promise<T>, extra: { enabled?: () => boolean; staleTime?: number; refetchInterval?: number; retry?: boolean } = {}) {
+function useKeyed<T>(
+  key: () => readonly unknown[],
+  fn: () => Promise<T>,
+  extra: { enabled?: () => boolean; staleTime?: number | ((q: AnyQuery) => number); refetchInterval?: number; retry?: boolean } = {},
+) {
   return useQuery({
     queryKey: computed(() => key()),
     queryFn: fn,
@@ -119,26 +130,61 @@ export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: ()
 export const useProject = (pid: Arg) =>
   useKeyed(() => keys.project(val(pid)), () => unwrap(client.GET("/api/projects/{pid}", path({ pid: val(pid) }))), { enabled: has(pid) });
 
+// Fetchers shared by the hooks below and api/prefetch.ts.
+export const fetchCoordinator = (pid: string) => unwrap(client.GET("/api/projects/{pid}/coordinator", path({ pid })));
+export const fetchThreads = (pid: string) => unwrap(client.GET("/api/projects/{pid}/threads", path({ pid })));
+export const fetchQuestions = (cid: string) => unwrap(client.GET("/api/conversations/{cid}/questions", { params: { path: { cid }, query: { status: "all" } } }));
+export const fetchMessages = (cid: string, before?: string) =>
+  unwrap(client.GET("/api/conversations/{cid}/messages", { params: { path: { cid }, query: { limit: MESSAGE_PAGE, before } } }));
+export const fetchConversationModel = (cid: string) => unwrap(client.GET("/api/conversations/{cid}/model", path({ cid })));
+
 export const useCoordinator = (pid: Arg) =>
-  useKeyed(() => keys.coordinator(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/coordinator", path({ pid: val(pid) }))), { enabled: has(pid) });
+  useKeyed(() => keys.coordinator(val(pid)), () => fetchCoordinator(val(pid)), { enabled: has(pid), staleTime: liveStaleTime });
 
-export const useThreads = (pid: Arg) =>
-  useKeyed(() => keys.threads(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/threads", path({ pid: val(pid) }))), { enabled: has(pid) });
+export const useThreads = (pid: Arg) => useKeyed(() => keys.threads(val(pid)), () => fetchThreads(val(pid)), { enabled: has(pid), staleTime: liveStaleTime });
 
-/** The thread with number `no` of a project, from the project's thread list. */
+/** A thread number from an address: a positive integer (anything else names no thread and is not asked for). */
+export const isThreadNo = (no: number) => Number.isInteger(no) && no > 0;
+
+/** What an action on a thread makes stale: its row in the project's list and its full view. */
+export const threadKeys = (pid: string, tid: string) => [keys.threads(pid), keys.thread(tid)];
+
+/**
+ * The full view of thread `no` of a project. The list's item (trimmed fields) only fills the first paint: the full view
+ * replaces it as soon as it arrives, GET /api/threads/{tid} when the list gave the id, else GET .../threads/{no} beside
+ * the list, so a thread opened at its address does not wait for the whole list. It lives in keys.thread(tid), where
+ * events keep it current.
+ */
 export function useThreadByNo(pid: Arg, no: Arg<number>) {
+  const qc = useQueryClient();
   const threads = useThreads(pid);
+  const listed = computed(() => threads.data.value?.find((t) => t.no === toValue(no)));
+  const byNo = useKeyed(
+    () => keys.threadNo(val(pid), toValue(no)),
+    async () => {
+      const t = await unwrap(client.GET("/api/projects/{pid}/threads/{no}", { params: { path: { pid: val(pid), no: toValue(no) } } }));
+      qc.setQueryData<ThreadDetail>(keys.thread(t.id), (old) => ({ ...old, ...t }));
+      return t.id;
+    },
+    { enabled: () => has(pid)() && isThreadNo(toValue(no)) && !listed.value, staleTime: Infinity },
+  );
+  const full = useThread(() => listed.value?.id ?? byNo.data.value);
   return {
-    thread: computed<ThreadView | undefined>(() => threads.data.value?.find((t) => t.no === toValue(no))),
-    isLoading: threads.isLoading,
+    thread: computed<ThreadView | undefined>(() => full.data.value ?? listed.value),
+    isLoading: computed(
+      () => isThreadNo(toValue(no)) && !full.data.value && !listed.value && (threads.isLoading.value || byNo.isLoading.value || full.isLoading.value),
+    ),
   };
 }
 
+/** One thread with its messages and questions (also fetched by events.ts after a context event). */
+export const fetchThread = (tid: string) => unwrap(client.GET("/api/threads/{tid}", path({ tid })));
+
 export const useThread = (tid: Arg<string | undefined>) =>
-  useKeyed(() => keys.thread(val(tid)), () => unwrap(client.GET("/api/threads/{tid}", path({ tid: val(tid) }))), { enabled: has(tid) });
+  useKeyed(() => keys.thread(val(tid)), () => fetchThread(val(tid)), { enabled: has(tid), staleTime: liveStaleTime });
 
 export const useWaiting = (pid: Arg) =>
-  useKeyed(() => keys.waiting(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/waiting", path({ pid: val(pid) }))), { enabled: has(pid) });
+  useKeyed(() => keys.waiting(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/waiting", path({ pid: val(pid) }))), { enabled: has(pid), staleTime: liveStaleTime });
 
 /** The waiting items of several projects (待处理), refreshed every half minute: only the open project streams its events. */
 export const useWaitingFor = (pids: MaybeRefOrGetter<string[]>) =>
@@ -156,50 +202,54 @@ export const useOverview = (pid: Arg) =>
   useKeyed(() => keys.overview(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/overview", path({ pid: val(pid) }))), { enabled: has(pid) });
 
 export const useTasks = (tid: Arg<string | undefined>) =>
-  useKeyed(() => keys.tasks(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/tasks", path({ tid: val(tid) }))), { enabled: has(tid) });
+  useKeyed(() => keys.tasks(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/tasks", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });
 
 export const useMembers = (tid: Arg<string | undefined>) =>
-  useKeyed(() => keys.members(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/members", path({ tid: val(tid) }))), { enabled: has(tid) });
+  useKeyed(() => keys.members(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/members", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });
 
 export const useActivity = (tid: Arg<string | undefined>, enabled: Arg<boolean> = true) =>
   useKeyed(
     () => keys.activity(val(tid)),
     () => unwrap(client.GET("/api/threads/{tid}/activity", { params: { path: { tid: val(tid) }, query: { limit: 50 } } })),
-    { enabled: () => Boolean(toValue(tid)) && toValue(enabled) },
+    { enabled: () => Boolean(toValue(tid)) && toValue(enabled), staleTime: liveStaleTime },
   );
 
 export const useMail = (tid: Arg<string | undefined>) =>
   useKeyed(
     () => keys.mail(val(tid)),
     () => unwrap(client.GET("/api/threads/{tid}/mail", { params: { path: { tid: val(tid) }, query: { limit: 50 } } })),
-    { enabled: has(tid) },
+    { enabled: has(tid), staleTime: liveStaleTime },
   );
 
 export const useMergeQueue = (tid: Arg<string | undefined>) =>
-  useKeyed(() => keys.mergeQueue(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/merge-queue", path({ tid: val(tid) }))), { enabled: has(tid) });
+  useKeyed(() => keys.mergeQueue(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/merge-queue", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });
 
 export const useChecks = (tid: Arg<string | undefined>) =>
-  useKeyed(() => keys.checks(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/checks", path({ tid: val(tid) }))), { enabled: has(tid) });
+  useKeyed(() => keys.checks(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/checks", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });
 
 export const useQuestions = (cid: Arg<string | undefined>) =>
   useKeyed(
     () => keys.questions(val(cid)),
-    () => unwrap(client.GET("/api/conversations/{cid}/questions", { params: { path: { cid: val(cid) }, query: { status: "all" } } })),
-    { enabled: has(cid) },
+    () => fetchQuestions(val(cid)),
+    { enabled: has(cid), staleTime: liveStaleTime },
   );
 
 export const MESSAGE_PAGE = 50;
 export type MessagePages = InfiniteData<Page<MessageView>, string | undefined>;
+/** Paging of a conversation's messages (useMessages, prefetch). */
+export const messagePaging = {
+  initialPageParam: undefined as string | undefined,
+  getNextPageParam: (page: Page<MessageView>) => page.next_cursor ?? undefined,
+};
 
 /** Messages of a conversation, newest page first; each page is in chronological order. */
 export const useMessages = (cid: Arg<string | undefined>) =>
   useInfiniteQuery({
     queryKey: computed(() => keys.messages(val(cid))),
-    queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
-      unwrap(client.GET("/api/conversations/{cid}/messages", { params: { path: { cid: val(cid) }, query: { limit: MESSAGE_PAGE, before: pageParam } } })),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page: Page<MessageView>) => page.next_cursor ?? undefined,
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) => fetchMessages(val(cid), pageParam),
+    ...messagePaging,
     enabled: computed(() => Boolean(toValue(cid))),
+    staleTime: liveStaleTime,
   });
 
 /** Flattens message pages (newest page first) into one chronological list. */
@@ -224,6 +274,20 @@ export const useDeliverables = (pid: Arg, kind: Arg, q: Arg, noImages = false) =
     { enabled: has(pid) },
   );
 
+/** Deliverables by id, one request per project for all the lookups of a tick (each message asks for its own ids). */
+const deliverablesById = batchById(
+  async (pid: string, ids: string[]) =>
+    (
+      await unwrap(
+        client.GET("/api/projects/{pid}/deliverables", {
+          params: { path: { pid }, query: { ids, limit: ids.length } },
+          querySerializer: { array: { style: "form", explode: false } },
+        }),
+      )
+    ).items ?? [],
+  (d) => d.id,
+);
+
 /**
  * The given deliverables of a project (ids mentioned in a message). The server only returns the
  * project's own ones and checks the user owns the project, so a foreign id never yields its title.
@@ -231,13 +295,7 @@ export const useDeliverables = (pid: Arg, kind: Arg, q: Arg, noImages = false) =
 export const useDeliverablesByIds = (pid: Arg, ids: MaybeRefOrGetter<string[]>) =>
   useKeyed(
     () => keys.deliverablesByIds(val(pid), toValue(ids)),
-    () =>
-      unwrap(
-        client.GET("/api/projects/{pid}/deliverables", {
-          params: { path: { pid: val(pid) }, query: { ids: toValue(ids) } },
-          querySerializer: { array: { style: "form", explode: false } },
-        }),
-      ),
+    async () => ({ items: await deliverablesById(val(pid), toValue(ids)) }),
     { enabled: () => Boolean(toValue(pid)) && toValue(ids).length > 0, staleTime: 60_000, retry: false },
   );
 
@@ -258,6 +316,14 @@ export const useSchedules = (pid: Arg, enabled: Arg<boolean> = true) =>
   useKeyed(() => keys.schedules(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/schedules", path({ pid: val(pid) }))), {
     enabled: () => Boolean(toValue(pid)) && toValue(enabled),
   });
+
+/** The schedules that wake thread `no` (its lead or a member on one of its tasks), not the whole project's list. */
+export const useThreadSchedules = (pid: Arg, no: Arg<number>) =>
+  useKeyed(
+    () => keys.threadSchedules(val(pid), toValue(no)),
+    () => unwrap(client.GET("/api/projects/{pid}/schedules", { params: { path: { pid: val(pid) }, query: { thread_no: toValue(no) } } })),
+    { enabled: has(pid) },
+  );
 
 export const useScheduleRuns = (pid: Arg, id: Arg, enabled: Arg<boolean> = true) =>
   useKeyed(() => keys.scheduleRuns(val(pid), val(id)), () => unwrap(client.GET("/api/schedules/{id}/runs", path({ id: val(id) }))), {
@@ -318,7 +384,8 @@ export const useSearch = (pid: Arg, q: Arg) =>
     { enabled: () => val(q).trim().length > 0 },
   );
 
-export const useNodes = (refetchInterval = 15_000) =>
+/** Node events (online, upgrade, runtimes, folder) refetch the list; the poll is a backstop, faster where load and quota show. */
+export const useNodes = (refetchInterval = 60_000) =>
   useQuery({ queryKey: keys.nodes, queryFn: () => list(client.GET("/api/nodes")), refetchInterval });
 
 /** The Docker guide link on the node registration address (GET /api/nodes/guide). */
@@ -340,7 +407,7 @@ export const useBuiltinCommands = () => useQuery({ queryKey: keys.builtinCommand
 /** Every conversation's /model state (the models shown in the chat boxes): stale after a role or project model change. */
 export const conversationModels = { predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[0] === "c" && q.queryKey[2] === "model" };
 export const useConversationModel = (cid: Arg) =>
-  useKeyed(() => keys.conversationModel(val(cid)), () => unwrap(client.GET("/api/conversations/{cid}/model", path({ cid: val(cid) }))), { enabled: has(cid) });
+  useKeyed(() => keys.conversationModel(val(cid)), () => fetchConversationModel(val(cid)), { enabled: has(cid) });
 /** A session's permission mode, model and effort (refetched on session_controls events). */
 export const useSessionControls = (pid: Arg) =>
   useKeyed(() => keys.sessionControls(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/session-controls", path({ pid: val(pid) }))), { enabled: has(pid) });
@@ -372,6 +439,7 @@ export const useSkillFiles = (name: MaybeRefOrGetter<string>) =>
     enabled: computed(() => !!toValue(name)),
   });
 export const useWorkflows = () => useQuery({ queryKey: keys.workflows, queryFn: () => unwrap(client.GET("/api/workflows")) });
+export const useWorkflowTemplates = () => useQuery({ queryKey: keys.workflowTemplates, queryFn: () => unwrap(client.GET("/api/workflow-templates")), staleTime: 300_000 });
 export const useSkills = () => useQuery({ queryKey: keys.skills, queryFn: () => unwrap(client.GET("/api/skills")) });
 
 /** Signed URLs expire after two hours: refetch well before that. */

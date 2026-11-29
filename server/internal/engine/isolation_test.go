@@ -95,6 +95,8 @@ func (o owned) param(route, p string) string {
 		return "t1"
 	case ":name":
 		return "dev-1"
+	case ":no":
+		return "1" // the owner's first thread
 	case ":id":
 		return o.idFor(route)
 	}

@@ -46,7 +46,7 @@ export function writeSidecar(s: SidecarSpec): Sidecar {
   const hooks = s.hookCommand ? { "agent-teams": { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: s.hookCommand, timeout: HOOK_TIMEOUT_S }] }] } } : {};
   writeFileSync(join(s.dir, ".agents", "hooks.json"), JSON.stringify(hooks, null, 2), { mode: 0o600 });
   // The agent never writes the sidecar (its hooks and MCP servers). agy's rules name actions, not tools:
-  // write_file covers every writing tool. Commands stay with the hook (bash_policy decides them).
+  // write_file covers every writing tool. Commands stay with the hook (the node policy: secret paths, dangerous shell; not restricted for read-only sessions).
   const deny = [...s.disallowedTools, `write_file(${s.dir})`, ...(s.readOnly ? READ_ONLY_DENY : [])];
   return { dir: s.dir, settings: JSON.stringify({ permissions: { deny: [...new Set(deny)] } }) };
 }
