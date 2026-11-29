@@ -2,7 +2,7 @@
 // automatic-update switch and a manual check. What the shell can do about updates comes from
 // host.getInfo().updates: "auto" (downloads and installs itself), "notify" (says there is a new
 // version and links to it), "store" (the app store updates it) or "none" (development build).
-// ?check=1 checks right away (the desktop menu's 检查更新…, the mobile daily check).
+// ?check=1 checks right away (the desktop menu's 检查更新…).
 (function () {
   "use strict";
   var T = window.AgentTeamsStrings;

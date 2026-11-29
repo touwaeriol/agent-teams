@@ -10,7 +10,7 @@
 mobile/
   capacitor.config.json   appId ai.prophey.agentteams；UA 追加 AgentTeamsApp/<版本>；allowNavigation ["*"]（任意服务器留在 WebView 里）；errorPath offline.html
   host.js                 window.agentTeamsHost 的手机实现（见 ../clients/connect/README.md）
-  scripts/build-www.mjs   ../clients/connect + host.js → www/（服务器页变成 index.html，build-info.js 记版本和更新渠道 MOBILE_CHANNEL），npm test 测它
+  scripts/build-www.mjs   ../clients/connect + host.js → www/（服务器页变成 index.html，build-info.js 记版本号），npm test 测它
   android/  ios/          Capacitor 生成的原生工程（已加麦克风、相机、相册权限说明，允许 http 服务器）
   ci/mobile-build.yml     GitHub Actions：安卓 debug APK + iOS 模拟器构建，需要手动复制进 .github/workflows
 ```
@@ -21,15 +21,15 @@ mobile/
 | --- | --- |
 | 服务器页 | 本地页面在 `capacitor://localhost`（iOS）/ `https://localhost`（安卓）。保存的服务器和客户端设置存在这个来源的 localStorage；`/healthz` 用 Capacitor 自带的原生 CapacitorHttp 请求（不受 CORS 限制，没有全局打开它的 fetch 替换，站点自己的请求不受影响）。 |
 | 打开站点 | `location.replace(<服务器>/)`。启动时如果有保存的服务器且地址里没有 `?switch=1`，直接跳过去。 |
-| 更换服务器 | 站点里的“更换服务器”跳到 `<Capacitor 来源>/index.html?switch=1`，“更新与版本”跳到 `settings.html`；离线页同理。 |
-| 更新 | `MOBILE_CHANNEL=direct`（默认，官网下载的安卓包）：启动时每天最多查一次 GitHub Releases 的 `mobile-v*`（带 .apk），有新版本先显示 `update.html`（立即下载并安装 / 稍后提醒 / 跳过这个版本），下载用系统浏览器（@capacitor/browser）。`store`（应用商店、iOS 一律）只显示版本号，交给商店更新；`dev` 不检查。 |
+| 更换服务器 | 站点里的“更换服务器”跳到 `<Capacitor 来源>/index.html?switch=1`，“更新与版本”跳到 `settings.html`（只显示版本号）；离线页同理。 |
+| 更新 | 新版本只通过应用商店（App Store / 应用市场）发布，App 里不自己检查更新；客户端设置只显示版本号（build-info.js）。 |
 | 离线 | 站点加载失败时 Capacitor 显示 `offline.html`（errorPath），重试回到保存的服务器，网络恢复自动重试。 |
 | 语音 | 安卓 RECORD_AUDIO（Capacitor 在 WebView 请求麦克风时弹系统授权），iOS NSMicrophoneUsageDescription。 |
 | 上传 | `<input type=file>` 由 Capacitor 接管，可选相册、拍照、文件。 |
 | http 服务器 | 安卓 usesCleartextTraffic；iOS 只放开 WebView 里的 http 和局域网地址（NSAllowsArbitraryLoadsInWebContent + NSAllowsLocalNetworking）。 |
 | 返回键 | 安卓默认行为：能后退就后退，否则退出。 |
 
-还没做（第 2 期）：推送通知（自部署服务器需要我们的推送中转）、安卓附件下载、深链接、图标和启动图、签名与上架。站点页面里同样能拿到 Capacitor 桥（`allowNavigation` 的副作用），只用了 CapacitorHttp、CapacitorCookies 和 Browser。
+还没做（第 2 期）：推送通知（自部署服务器需要我们的推送中转）、安卓附件下载、深链接、图标和启动图、签名与上架。站点页面里同样能拿到 Capacitor 桥（`allowNavigation` 的副作用），只用了 CapacitorHttp 和 CapacitorCookies。
 
 ## 本地开发
 

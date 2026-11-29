@@ -43,13 +43,3 @@ code { font-size: 12px; opacity: 0.6; word-break: break-all; }
 .actions button { width: 100%; padding: 12px 20px; font-size: 15px; }
 button.ghost { background: none; color: inherit; border: 1px solid var(--muted); }
 button.ghost:hover { background: var(--muted); }
-.update { display: flex; flex-direction: column; gap: 12px; }
-.update .actions { margin-top: 4px; }
-.update .row { margin-top: 0; }
-.update .row button { padding: 10px 12px; font-size: 14px; }
-.app-head { display: flex; align-items: center; gap: 12px; }
-.app-head h1 { margin: 0; font-size: 18px; }
-.app-head .hint { margin: 2px 0 0; }
-.app-icon { width: 48px; height: 48px; border-radius: 12px; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; }
-.notes { margin: 0; padding: 12px; border-radius: 10px; background: var(--muted); font: inherit; font-size: 13px; line-height: 1.6; white-space: pre-wrap; max-height: 40vh; overflow: auto; }
-.update .row button { text-align: center; }
