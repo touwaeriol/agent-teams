@@ -258,6 +258,10 @@ ALTER TABLE at_projects                                                     -- 0
   ADD COLUMN IF NOT EXISTS thread_effort TEXT NOT NULL DEFAULT '',          -- '' = 岗位的 effort；low | medium | high | xhigh | max
   ADD COLUMN IF NOT EXISTS auto_resume BOOLEAN NOT NULL DEFAULT FALSE;      -- 使用限额重置后自动继续讨论串（§2.10）
 
+ALTER TABLE at_projects                                                     -- 00620（取代 00560 的 workflows）
+  ADD COLUMN IF NOT EXISTS workflows_enabled TEXT[] NOT NULL DEFAULT '{}',  -- 默认禁用、本项目手动启用的流程 id
+  ADD COLUMN IF NOT EXISTS workflows_disabled TEXT[] NOT NULL DEFAULT '{}'; -- 默认启用、本项目手动关掉的流程 id（workflows.md）
+
 CREATE TABLE at_project_repos (     -- 项目绑定的仓库（00070），position 即界面上的顺序
   project_id        TEXT NOT NULL REFERENCES at_projects(id) ON DELETE CASCADE,
   repo              TEXT NOT NULL,                 -- owner/name（GitHub 返回的 full_name）
@@ -1041,5 +1045,7 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 `00140_memory_files.sql`：`at_memory_files`；`at_project_memory` 的用户 / 统筹笔记合成 MEMORY.md（置顶在前），讨论串总结（来源 `#<no>`、`thread:<no>`）合成 `thread-summaries.md` 并在 MEMORY.md 里链接；删除 `at_project_memory`。Down 重建旧表，每个文件还原成一条笔记（MEMORY.md 置顶）。
 
 `00600_server_git_tokens.sql`：`at_server_git_tokens`，成员用 `server_git_access` 装到服务器上的临时 GitHub App 令牌（密封的令牌、服务器上的文件路径、到期时间、`cleaned_at`）；没有外键，令牌撤销前行一直在（`remote-servers.md` §10.5）。Down 删表。
+
+`00620_workflow_defaults.sql`：流程的默认启用开关（`workflows.md`）。`at_workflows.is_default` 改名 `enabled_by_default`，已有行全部设 TRUE，列默认 TRUE，删掉“每人最多一个默认”的唯一索引 `at_workflows_default`；`at_projects` 加 `workflows_enabled` / `workflows_disabled`，旧的 `workflows` 转换后删掉：`{}` → 两列都空；含 `none` → `workflows_disabled` = 所有者的全部流程；选了 id → `workflows_disabled` = 所有者没选中的流程（已不存在的 id 丢弃）。Down 反向：全部生效 → `{}`，都不生效 → `{none}`，否则 → 生效的 id（按名称）；`enabled_by_default` 清成 FALSE、改回 `is_default` 并恢复唯一索引。
 
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。
