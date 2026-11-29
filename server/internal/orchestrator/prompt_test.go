@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -81,5 +82,31 @@ func TestReplyLanguagePrompt(t *testing.T) {
 		if lead := strings.Contains(without, "not a console log"); lead != (c.e.Tier != "member") {
 			t.Fatalf("%s: end-of-turn emphasis %v", c.name, lead)
 		}
+	}
+}
+
+// TestAntigravityLeadPrompt: an Antigravity lead is told agy's tool names, not to write cd && but
+// git -C, and to change the memory only with the memory_* tools; a Claude lead keeps Read/Glob/Bash.
+// An Antigravity member writes the memory files with its own file tools.
+func TestAntigravityLeadPrompt(t *testing.T) {
+	th := core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"}
+	agy := core.Employee{Tier: "lead", Runtime: runtimes.Antigravity}
+	g := guide(agy, &th)
+	for _, want := range []string{"view_file", "grep_search", "run_command", "never write cd X && …", "git -C", "memory_write"} {
+		if !strings.Contains(g, want) {
+			t.Fatalf("antigravity lead guide lacks %q", want)
+		}
+	}
+	if strings.Contains(g, "Read/Glob/Grep") || strings.Contains(g, "%!") {
+		t.Fatalf("antigravity lead guide %q", g)
+	}
+	if c := guide(core.Employee{Tier: "lead", Runtime: runtimes.Claude}, &th); !strings.Contains(c, "Read/Glob/Grep") || c != guide(core.Employee{Tier: "lead"}, &th) {
+		t.Fatal("claude lead guide changed")
+	}
+	if m := memorySection(agy, "", ""); !strings.Contains(m, "change them only with memory_write") || strings.Contains(m, "change them with Edit") {
+		t.Fatalf("antigravity lead memory %q", m)
+	}
+	if m := memorySection(core.Employee{Tier: "member", Runtime: runtimes.Antigravity}, "", ""); !strings.Contains(m, "your file-writing tools") || strings.Contains(m, "refused") {
+		t.Fatalf("antigravity member memory %q", m)
 	}
 }
