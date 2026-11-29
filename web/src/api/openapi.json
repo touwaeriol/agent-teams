@@ -8347,6 +8347,52 @@
         ],
         "type": "object"
       },
+      "Template": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/FlowEdge"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "enabled_by_default": {
+            "description": "The suggested default; the user may change it when adding",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "feature / bugfix / research / security",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/FlowStep"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "description",
+          "enabled_by_default",
+          "steps",
+          "edges"
+        ],
+        "type": "object"
+      },
       "TestGitRepoInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -10023,6 +10069,44 @@
           "path",
           "triggers",
           "push_branches"
+        ],
+        "type": "object"
+      },
+      "WorkflowBatch": {
+        "additionalProperties": false,
+        "properties": {
+          "workflows": {
+            "items": {
+              "$ref": "#/components/schemas/FlowDraft"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "workflows"
+        ],
+        "type": "object"
+      },
+      "WorkflowTemplatesBody": {
+        "additionalProperties": false,
+        "properties": {
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/Template"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "templates"
         ],
         "type": "object"
       },
@@ -19490,6 +19574,37 @@
         ]
       }
     },
+    "/api/workflow-templates": {
+      "get": {
+        "operationId": "list-workflow-templates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowTemplatesBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The built-in workflow templates (texts are message keys)",
+        "tags": [
+          "team"
+        ]
+      }
+    },
     "/api/workflows": {
       "get": {
         "operationId": "list-workflows",
@@ -19555,6 +19670,47 @@
           }
         },
         "summary": "Add a workflow (enabled by default unless enabled_by_default is false)",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/api/workflows/batch": {
+      "post": {
+        "operationId": "create-workflows",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowsBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add several workflows at once: all or none",
         "tags": [
           "team"
         ]
