@@ -205,7 +205,7 @@ RepoItem        = {full_name, private, default_branch, used_by_projects: [{id, n
 | POST | `/api/attachments/{id}/save-shared` | `{path, overwrite?: false}` → 200 `UploadedSharedFile`（同共享文件上传 complete 的返回）。把附件复制成所属项目的共享文件（对象存储内复制，不经过控制台），只给项目所有者；同名 409 `file_exists`（`overwrite: true` 覆盖）、超配额 409 `quota_exceeded`（说明里带已用量）、已过期 410 `attachment_expired`、还没归到项目的附件 404。成功算一次使用，顺延附件保留期（#58 D6） |
 | POST | `/api/uploads`、`/api/uploads/{upload_id}/parts`、`/api/uploads/{upload_id}/complete`；DELETE `/api/uploads/{upload_id}` | 不带项目的附件上传（新建普通会话的第一条消息用），body、返回值和分片流程与 `/api/projects/{pid}/uploads…` 完全一样，`kind` 只能是 `attachment`（否则 422）。对象放在 `users/<uid>/attachments/<id>`，`at_attachments.project_id` 为空；只有上传者本人能续传、完成、取消和预览；没用上的照常 24 小时后过期清理。`POST /api/sessions` 的 `attachments: string[]` 在建项目的同一事务里把它们归到新项目（必须是本人的、ready、未过期、还没归属项目，否则 422；过期 410 `attachment_expired`，都不建会话），第一条消息带上它们投递（规则同普通消息；排队期间过期的只显示不投递，并告诉员工） |
 | POST | `/api/conversations/{cid}/interrupt` | → 202。中止该对话员工的当前回合（停止按钮） |
-| GET | `/api/projects/{pid}/threads?status=&group=waiting\|active\|done` | → `ThreadView[]`（右侧讨论串列表：等你处理 / 进行中 / 已完成，归档的折叠在底部“已归档 N”里） |
+| GET | `/api/projects/{pid}/threads?status=&group=waiting\|active\|done` | → `ThreadView[]`（右侧讨论串列表：等你处理 / 进行中 / 已完成，归档的折叠在底部“已归档 N”里）。**列表形式**（#75，`/search`、`/overview` 的 `threads` 同样）：`brief`、`summary`、`lead_last.text`、`dispatch.source.content` 截到 300 个字符，截过的讨论串 `truncated: true`；已结束（done / failed / archived）的讨论串，`members[].status` 为 null。详情一律用 `GET /api/threads/{tid}`（完整，`truncated: false`）。SSE `thread` 帧带的是完整视图 |
 | GET | `/api/projects/{pid}/waiting` | → `{questions: QuestionView[], reviews: ThreadView[]}`（跨讨论串的“等你处理”） |
 | POST | `/api/conversations/{cid}/questions/{qid}/answer` | `{answer?, answers?, reason?}`；审批用 `answer` = `allow`、`deny`、`allow_always`，可附 `reason`（拒绝理由，发给员工）；提问用 `answer`（文字）或 `answers: [{selected: string[], other?}]`（结构化提问，按问题顺序，对不上卡片 → 422 `validation`）→ `QuestionView`（v1 路径，语义扩展） |
 | GET | `/api/conversations/{cid}/questions?status=open\|all` | → `QuestionView[]`（v1 路径） |
@@ -218,7 +218,7 @@ RepoItem        = {full_name, private, default_branch, used_by_projects: [{id, n
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | `/api/projects/{pid}/threads` | `{title, brief, roles?: [{role, count}]}` → 201 `ThreadView`（用户直接开串，跳过统筹）。**`roles` 的含义变了**：以前是按岗位覆盖这个讨论串的人数，现在成员按项目编制共用，`roles` 只取岗位名，**限定**组长只能往这些岗位派任务（`only_roles`；平台建的审查 / 决策 / 修复任务不受限），`count` 忽略；不传 = 所有岗位。传了模板里没有的岗位 → 422 |
-| GET | `/api/threads/{tid}` | → `ThreadView` |
+| GET | `/api/threads/{tid}` | → `ThreadView`（完整，不截断） |
 | PATCH | `/api/threads/{tid}` | `{title?, status?: "paused"|"running"|"archived", auto_approve?}` → `ThreadView`。`auto_approve` = “本讨论串内全部放行”（只影响 `ask` 岗位，任何节点都能开；打开时一并放行当前所有待审批，并审计） |
 | POST | `/api/threads/{tid}/archive` | → `ThreadView`。归档：讨论串结束（会话关闭、节点上的检出按 `git.cleanup keep_unpushed` 清理），从主列表移到“已归档”，记下归档前的状态（`at_threads.archived_from`）。已结束的讨论串（done / failed）常用它在“解决后归档” |
 | POST | `/api/threads/{tid}/complete` | body `{summary?}` → `ThreadView`。用户把讨论串标记为完成（组长做完了但没自己收尾）：状态改成 `done`（和 finish 同一条路径：会话关闭、未答卡片取消、检出清理），协调员收到 `[Thread #n · 标题 · done] 用户在页面上把讨论串标记为完成。`。已是 done → 原样返回；failed / archived → 409 `thread_not_active`；PR 等待接受/拒绝（review）或正在合并 → 409 `pr_awaiting`；合并队列还有条目 → 409 `merge_in_progress` |

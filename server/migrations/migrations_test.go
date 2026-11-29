@@ -2499,8 +2499,9 @@ func TestServerGitTokensMigration(t *testing.T) {
 	}
 }
 
-// TestPerfIndexesMigration: 00630 adds the per-thread lookup indexes of the thread view; Down drops
-// them and Up adds them again.
+// TestPerfIndexesMigration: 00630 adds the per-thread lookup indexes of the thread view and
+// rebuilds at_messages_msg_id partial on what its lookups imply; Down drops the new ones and
+// restores 00040's msg_id index, and Up redoes it.
 func TestPerfIndexesMigration(t *testing.T) {
 	db := open(t, testdb.URL(t))
 	ctx := context.Background()
@@ -2509,26 +2510,31 @@ func TestPerfIndexesMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := []string{"at_usage_thread", "at_deliverables_thread", "at_questions_thread_open", "at_agent_sessions_thread"}
-	count := func() int {
+	state := func() (int, string) {
 		var n int
-		if err := db.QueryRow(`SELECT count(*) FROM pg_indexes WHERE indexname = ANY($1)`, names).Scan(&n); err != nil {
+		var msgID string
+		if err := db.QueryRow(`SELECT count(*) FILTER (WHERE indexname = ANY($1)),
+			COALESCE(max(indexdef) FILTER (WHERE indexname = 'at_messages_msg_id'), '')
+			FROM pg_indexes WHERE tablename LIKE 'at_%'`, names).Scan(&n, &msgID); err != nil {
 			t.Fatal(err)
 		}
-		return n
+		return n, msgID
 	}
+	const rebuilt, original = "IS NOT NULL", "meta ? 'msg_id'"
 	for _, step := range []struct {
-		run  func() error
-		want int
+		run   func() error
+		want  int
+		msgID string
 	}{
-		{func() error { _, err := p.UpTo(ctx, 630); return err }, len(names)},
-		{func() error { _, err := p.DownTo(ctx, 600); return err }, 0},
-		{func() error { _, err := p.UpTo(ctx, 630); return err }, len(names)},
+		{func() error { _, err := p.UpTo(ctx, 630); return err }, len(names), rebuilt},
+		{func() error { _, err := p.DownTo(ctx, 600); return err }, 0, original},
+		{func() error { _, err := p.UpTo(ctx, 630); return err }, len(names), rebuilt},
 	} {
 		if err := step.run(); err != nil {
 			t.Fatal(err)
 		}
-		if got := count(); got != step.want {
-			t.Fatalf("indexes %d, want %d", got, step.want)
+		if n, def := state(); n != step.want || !strings.Contains(def, step.msgID) {
+			t.Fatalf("indexes %d (want %d), msg_id index %q (want %q)", n, step.want, def, step.msgID)
 		}
 	}
 }

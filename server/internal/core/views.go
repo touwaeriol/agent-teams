@@ -119,6 +119,7 @@ type ThreadView struct {
 	LatestDeliverable *DeliverableView `json:"latest_deliverable" doc:"The newest deliverable the thread published (null: none)"`
 	Dispatch          *ThreadDispatch  `json:"dispatch" doc:"How the thread was handed over (the text itself is brief): who opened it, when, and the user's message it was opened for. Null when the brief is empty or is forwarded user messages (their copies are in the conversation)"`
 	Solo              bool             `json:"solo" doc:"The thread is a session's (多仓库会话): its lead is the one employee the user talks to directly"`
+	Truncated         bool             `json:"truncated" doc:"Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false)"`
 	Session           *ThreadSession   `json:"session" doc:"A session's (solo) employee's latest agent session on its node: working directory and context use. Null for other threads and before the employee's first session"`
 }
 

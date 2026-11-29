@@ -231,7 +231,7 @@ func (a *API) listThreads(ctx context.Context, in *threadsInput) (*threadsOutput
 	if err != nil {
 		return nil, err
 	}
-	views, err := a.threadViews(ctx, threads)
+	views, err := a.listViews(ctx, threads)
 	return &threadsOutput{Body: views}, err
 }
 

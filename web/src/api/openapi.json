@@ -8649,6 +8649,10 @@
           "title": {
             "type": "string"
           },
+          "truncated": {
+            "description": "Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false)",
+            "type": "boolean"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -8691,6 +8695,7 @@
           "latest_deliverable",
           "dispatch",
           "solo",
+          "truncated",
           "session"
         ],
         "type": "object"
@@ -9040,6 +9045,10 @@
           "title": {
             "type": "string"
           },
+          "truncated": {
+            "description": "Thread lists (GET /threads, /search, /overview) cut brief, summary, lead_last.text and dispatch.source.content to 300 characters and leave out the members' status of an ended thread; true when a text was cut. GET /api/threads/{tid} is always complete (false)",
+            "type": "boolean"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -9082,6 +9091,7 @@
           "latest_deliverable",
           "dispatch",
           "solo",
+          "truncated",
           "session"
         ],
         "type": "object"
