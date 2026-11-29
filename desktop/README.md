@@ -83,6 +83,7 @@ npm run dist:dir      # 只出解包后的目录，不做安装包，检查配�
 
 - Mac 的 dmg 只能在 macOS 上打。
 - Windows 的 NSIS 安装包在 Linux 上需要 wine；`npx electron-builder --config electron-builder.config.cjs --win dir` 不需要 wine，可以用来检查配置。
+- Windows 安装向导在选择目录之后有一页“创建桌面快捷方式”（默认勾选），在 `build/installer.nsh`；不勾就在安装完成时把 electron-builder 建的快捷方式删掉。自动更新是静默安装，不显示这一页，也不会重新建用户删掉的快捷方式。
 - 要 Windows on ARM 的包：在 electron-builder.config.cjs 的 `win.target` 里加上 `"arm64"`（安装包会同时带两种架构，体积翻倍）。
 - `linux` 段只是为了能在 Linux 上 `--linux dir` 检查配置，不发布。
 

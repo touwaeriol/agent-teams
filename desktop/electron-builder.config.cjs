@@ -78,7 +78,7 @@ module.exports = {
     oneClick: false,
     perMachine: false,
     allowToChangeInstallationDirectory: true,
-    createDesktopShortcut: true,
+    createDesktopShortcut: true, // build/installer.nsh adds the checkbox (checked) that can drop it again
     artifactName: "agent-teams-setup-${version}-${arch}.${ext}",
   },
 
