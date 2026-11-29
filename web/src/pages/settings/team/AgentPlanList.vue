@@ -9,7 +9,7 @@ import { computed } from "vue";
 import { useNodes } from "@/api/queries";
 import type { RoleView } from "@/api/views";
 import IconButton from "@/components/common/IconButton.vue";
-import { agentReadiness, MAX_AGENTS, moveAgent, newAgent, patchAgent, readinessText, removeAgent, roleAgents, toggleAgent, type RoleAgent } from "@/lib/agents";
+import { agentReadiness, MAX_AGENTS, moveAgent, newAgent, patchAgent, readinessText, removeAgent, roleAgents, setAgentRuntime, toggleAgent, type RoleAgent } from "@/lib/agents";
 import { runtimesFor, type Runtime } from "@/lib/runtimes";
 import { toast } from "@/lib/toast";
 import NodePicker from "./NodePicker.vue";
@@ -43,7 +43,7 @@ const add = () => set([...list.value, newAgent(props.role.tier)]);
           :model-value="a.runtime"
           class="at-select-36 at-text-13"
           :aria-label="$t('方案 {n} 的 agent', { n: i + 1 })"
-          @update:model-value="(runtime: Runtime) => patch(i, { runtime })"
+          @update:model-value="(runtime: Runtime) => set(setAgentRuntime(list, i, runtime))"
         >
           <el-option v-for="r in choices" :key="r.id" :value="r.id" :label="r.label" />
         </el-select>

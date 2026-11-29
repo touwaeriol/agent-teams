@@ -39,6 +39,7 @@ const save = useAction(() => roleActions.save(ordered(draft.value ?? [])), {
   success: $t("岗位模板已保存"),
   onSuccess: (body) => {
     client.setQueryData(keys.roles, body);
+    void client.invalidateQueries({ queryKey: keys.rolesYaml });
     void client.invalidateQueries(conversationModels);
   },
 });

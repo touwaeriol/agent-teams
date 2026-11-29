@@ -12,6 +12,7 @@ import {
   readinessText,
   removeAgent,
   roleAgents,
+  setAgentRuntime,
   toggleAgent,
   type RoleAgent,
 } from "@/lib/agents";
@@ -192,5 +193,15 @@ describe("employeeAgent", () => {
         runtime: "codex",
       }),
     ).toBe("Codex · a");
+  });
+});
+
+describe("setAgentRuntime", () => {
+  const list: RoleAgent[] = [{ id: "claude", runtime: "claude", model: "claude-opus-5-5", node_ids: ["n1"], enabled: true }];
+  it("clears the model when the runtime changes and keeps the rest", () => {
+    expect(setAgentRuntime(list, 0, "codex")).toEqual([{ id: "claude", runtime: "codex", model: "", node_ids: ["n1"], enabled: true }]);
+  });
+  it("keeps the row as it is for the same runtime", () => {
+    expect(setAgentRuntime(list, 0, "claude")).toBe(list);
   });
 });
