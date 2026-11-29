@@ -1,5 +1,8 @@
-// Goes back to the page that failed (?url=, http(s) only) on 重试 or when the network comes back.
+// Goes back to the page that failed (?url=, http(s) only) on retry or when the network comes back;
+// 切换服务器 asks the shell for the server picker.
 (function () {
+  "use strict";
+  window.AgentTeamsStrings.apply(document);
   var params = new URLSearchParams(location.search);
   var target = params.get("url") || "";
   var ok = /^https?:\/\//i.test(target);
@@ -8,5 +11,8 @@
     if (ok) location.replace(target);
   }
   document.getElementById("retry").addEventListener("click", retry);
+  document.getElementById("switch").addEventListener("click", function () {
+    window.agentTeamsHost.showConnect();
+  });
   window.addEventListener("online", retry);
 })();

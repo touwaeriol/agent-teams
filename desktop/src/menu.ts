@@ -8,6 +8,7 @@ export interface MenuOptions {
   /** Show 开发者工具 in the View menu (development builds). Packaged builds use the shortcut. */
   devTools: boolean;
   openHome: () => void;
+  switchServer: () => void;
   openWebsite: () => void;
   checkForUpdates?: () => void;
 }
@@ -34,7 +35,7 @@ function appMenu(o: MenuOptions): MenuItemConstructorOptions {
 
 const fileMenu = (o: MenuOptions): MenuItemConstructorOptions => ({
   label: "文件",
-  submenu: [{ label: "回到首页", accelerator: "CmdOrCtrl+Shift+H", click: o.openHome }, sep, o.platform === "darwin" ? { role: "close", label: "关闭窗口" } : { role: "quit", label: "退出" }],
+  submenu: [{ label: "回到首页", accelerator: "CmdOrCtrl+Shift+H", click: o.openHome }, { label: "切换服务器…", click: o.switchServer }, sep, o.platform === "darwin" ? { role: "close", label: "关闭窗口" } : { role: "quit", label: "退出" }],
 });
 
 const editMenu = (o: MenuOptions): MenuItemConstructorOptions => ({

@@ -3,7 +3,7 @@ import type { MenuItemConstructorOptions } from "electron";
 import { isDevToolsShortcut, menuTemplate } from "./menu";
 
 const noop = () => {};
-const build = (platform: NodeJS.Platform, devTools = false) => menuTemplate({ platform, appName: "Agent Teams", devTools, openHome: noop, openWebsite: noop });
+const build = (platform: NodeJS.Platform, devTools = false) => menuTemplate({ platform, appName: "Agent Teams", devTools, openHome: noop, switchServer: noop, openWebsite: noop });
 const roles = (items: MenuItemConstructorOptions[]): string[] =>
   items.flatMap((i) => [...(i.role ? [i.role] : []), ...(Array.isArray(i.submenu) ? roles(i.submenu) : [])]);
 

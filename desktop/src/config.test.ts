@@ -1,21 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_APP_URL, canInstallUpdates, desktopUserAgent, resolveAppUrl } from "./config";
+import { canInstallUpdates, desktopUserAgent, devServerOverride } from "./config";
 
-describe("resolveAppUrl", () => {
+describe("devServerOverride", () => {
   it("ignores AGENT_TEAMS_URL in a packaged build", () => {
-    expect(resolveAppUrl({ AGENT_TEAMS_URL: "https://phish.example" }, true).origin).toBe(DEFAULT_APP_URL);
+    expect(devServerOverride({ AGENT_TEAMS_URL: "https://phish.example" }, true)).toBeNull();
   });
-  it("defaults to the production site", () => {
-    expect(resolveAppUrl({}).toString()).toBe(`${DEFAULT_APP_URL}/`);
-    expect(resolveAppUrl({ AGENT_TEAMS_URL: "  " }).origin).toBe(DEFAULT_APP_URL);
+  it("is null without AGENT_TEAMS_URL", () => {
+    expect(devServerOverride({})).toBeNull();
+    expect(devServerOverride({ AGENT_TEAMS_URL: "  " })).toBeNull();
   });
-  it("takes AGENT_TEAMS_URL when it is http(s)", () => {
-    expect(resolveAppUrl({ AGENT_TEAMS_URL: "http://127.0.0.1:5173" }).origin).toBe("http://127.0.0.1:5173");
+  it("takes AGENT_TEAMS_URL as an origin when it is http(s)", () => {
+    expect(devServerOverride({ AGENT_TEAMS_URL: "http://127.0.0.1:5173/projects" })).toBe("http://127.0.0.1:5173");
   });
   it("ignores other schemes and garbage", () => {
-    expect(resolveAppUrl({ AGENT_TEAMS_URL: "file:///etc/passwd" }).origin).toBe(DEFAULT_APP_URL);
-    expect(resolveAppUrl({ AGENT_TEAMS_URL: "javascript:alert(1)" }).origin).toBe(DEFAULT_APP_URL);
-    expect(resolveAppUrl({ AGENT_TEAMS_URL: "not a url" }).origin).toBe(DEFAULT_APP_URL);
+    expect(devServerOverride({ AGENT_TEAMS_URL: "file:///etc/passwd" })).toBeNull();
+    expect(devServerOverride({ AGENT_TEAMS_URL: "javascript:alert(1)" })).toBeNull();
+    expect(devServerOverride({ AGENT_TEAMS_URL: "not a url" })).toBeNull();
   });
 });
 
