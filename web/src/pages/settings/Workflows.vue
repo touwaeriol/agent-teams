@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// 工作流程: the user's flow charts (先开发、再测试、再审查…). Each step names the role that does it;
+// 工作流程: the user's flow charts (先开发、再测试、再审查…), new ones from the built-in templates. A step may
+// suggest a role (else the lead picks who does it);
 // a project's thread leads get the project's flow in their prompt and split tasks by it (a
 // reference: the platform does not expand or block tasks). A flow 默认启用 applies to every project
 // that does not turn it off; the others only where a project ticks them (project settings → 高级).
@@ -17,13 +18,14 @@ import Loading from "@/components/common/Loading.vue";
 import NavButton from "@/components/shell/NavButton.vue";
 import { cn } from "@/lib/utils";
 import FlowEditor from "./workflows/FlowEditor.vue";
-import { draftOf, freeName, looseSteps, presets, roleChoices, unlabeledBranches } from "./workflows/flow";
+import TemplateDialog from "./workflows/TemplateDialog.vue";
+import { blankDraft, draftOf, freeName, looseSteps, roleChoices, unlabeledBranches } from "./workflows/flow";
 
 const list = useWorkflows();
 const roles = useRoles();
 const flows = computed(() => list.data.value?.workflows ?? []);
 const choices = computed(() => roleChoices(roles.data.value?.roles ?? []));
-const options = computed(() => presets(roles.data.value?.roles ?? []));
+const picking = ref(false);
 
 /** The flow being edited: a saved one (id) or a new one (id null). */
 const current = ref<{ id: string | null; draft: FlowDraft } | null>(null);
@@ -87,9 +89,11 @@ const setDefault = useAction((c: { flow: FlowView; on: boolean }) => flowActions
   },
 });
 const savedFlow = computed(() => flows.value.find((f) => f.id === current.value?.id));
+/** A saved flow saves its switch at once (disabled until the list has it); a new one only changes the draft. */
 function toggleDefault(on: boolean) {
-  if (savedFlow.value) setDefault.mutate({ flow: savedFlow.value, on });
-  else if (current.value) edit({ ...current.value.draft, enabled_by_default: on });
+  if (!current.value) return;
+  if (!current.value.id) edit({ ...current.value.draft, enabled_by_default: on });
+  else if (savedFlow.value) setDefault.mutate({ flow: savedFlow.value, on });
 }
 
 const loose = computed(() => (current.value ? looseSteps(current.value.draft) : []));
@@ -105,22 +109,16 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
           <h1 class="text-2xl font-semibold">{{ $t("工作流程") }}</h1>
           <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一件事怎么做：每一步做什么、先后顺序、哪些步骤并行、审查不通过退回到哪里。讨论串的组长拆任务时会参考项目的流程；打开“默认启用”的流程所有项目自动带上，其他的要在 项目设置 → 高级 里手动勾选。") }}</p>
         </div>
-        <el-dropdown trigger="click" @command="(i: number) => startNew(options[i]!.draft)">
-          <el-button type="primary" class="h-[38px]">{{ $t("新建流程") }}</el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-for="(p, i) in options" :key="p.label" :command="i">{{ i === options.length - 1 ? $t("空白流程") : $t("从预设：{label}", { label: p.label }) }}</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <el-button type="primary" class="h-[38px]" @click="picking = true">{{ $t("新建流程") }}</el-button>
       </header>
 
       <Loading v-if="list.isLoading.value" />
-      <EmptyState v-else-if="flows.length === 0 && !current" :title="$t('还没有工作流程')" :description="$t('新建一个流程，或从预设开始。打开“默认启用”的流程所有项目都会带上。')">
+      <EmptyState v-else-if="flows.length === 0 && !current" :title="$t('还没有工作流程')" :description="$t('从模板新建，或从空白开始。打开“默认启用”的流程所有项目都会带上。')">
         <template #icon><FlowIcon /></template>
         <template #action>
           <div class="flex flex-wrap justify-center gap-2">
-            <el-button v-for="p in options" :key="p.label" @click="startNew(p.draft)">{{ p.label }}</el-button>
+            <el-button type="primary" @click="picking = true">{{ $t("从模板新建") }}</el-button>
+            <el-button @click="startNew(blankDraft())">{{ $t("从空白开始") }}</el-button>
           </div>
         </template>
       </EmptyState>
@@ -155,7 +153,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
                 <el-switch
                   :model-value="current.draft.enabled_by_default ?? true"
                   :aria-label="$t('默认启用')"
-                  :disabled="setDefault.isPending.value"
+                  :disabled="setDefault.isPending.value || (!!current.id && !savedFlow)"
                   @change="(v: boolean | string | number) => toggleDefault(!!v)"
                 />
                 {{ $t("默认启用") }}
@@ -198,5 +196,6 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
         </template>
       </div>
     </div>
+    <TemplateDialog v-model:open="picking" :flows="flows" @use="startNew" @blank="startNew(blankDraft())" @added="(fs) => fs[0] && open(fs[0])" />
   </main>
 </template>

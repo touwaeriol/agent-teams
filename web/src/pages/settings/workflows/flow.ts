@@ -1,7 +1,7 @@
-// Workflows (流程图) page logic: drafts, presets, layout and the Vue Flow shapes. Kept free of
+// Workflows (流程图) page logic: drafts, templates, layout and the Vue Flow shapes. Kept free of
 // Vue so it is unit-tested (flow.test.ts).
-import { $t } from "@/i18n";
-import type { FlowDraft, FlowEdge, FlowStep, FlowView, RoleView } from "@/api/views";
+import { $t, serverText } from "@/i18n";
+import type { FlowDraft, FlowEdge, FlowStep, FlowTemplate, FlowView, RoleView } from "@/api/views";
 
 export type StepKind = NonNullable<FlowStep["kind"]>;
 export type EdgeKind = NonNullable<FlowEdge["kind"]>;
@@ -92,45 +92,24 @@ export function layout(steps: FlowStep[], edges: FlowEdge[]): FlowStep[] {
   });
 }
 
-/** Ready-made flows; role keys fall back to the first member role when the team lacks one. */
-export function presets(roles: RoleView[]): { label: string; draft: FlowDraft }[] {
-  const keys = roles.filter((r) => r.tier === "member").map((r) => r.role);
-  const pick = (want: string) => (keys.includes(want) ? want : (keys[0] ?? LEAD));
-  const step = (id: string, name: string, role: string, kind: StepKind = "work", instructions = ""): FlowStep => ({ id, name, role, kind, instructions, x: 0, y: 0 });
-  const dev: FlowDraft = {
-    name: $t("开发 → 测试 → 审查"),
-    steps: [
-      step("dev", $t("开发"), pick("dev"), "work", $t("按任务改代码并补上测试")),
-      step("test", $t("测试"), pick("qa"), "work", $t("跑全量测试，复现并记录问题")),
-      step("review", $t("审查"), pick("reviewer"), "review", $t("只读审查改动，不通过写清要改的点")),
-      step("pr", $t("合并开 PR"), LEAD, "work"),
-    ],
-    edges: [
-      { from: "dev", to: "test", kind: "next" },
-      { from: "test", to: "review", kind: "next" },
-      { from: "review", to: "pr", kind: "next" },
-      { from: "review", to: "dev", kind: "reject", label: $t("有问题") },
-    ],
+/** An empty flow to start from: one step, no role (the lead decides who does it). */
+export function blankDraft(): FlowDraft {
+  return { name: $t("新流程"), steps: [{ id: "s1", name: $t("第一步"), role: "", kind: "work", instructions: "", x: 0, y: 0 }], edges: [] };
+}
+
+/**
+ * A built-in template as a flow draft: its texts (server message keys) in the interface language,
+ * the chosen 默认启用, and a name not used by the user's flows.
+ */
+export function templateDraft(t: FlowTemplate, on: boolean, flows: Pick<FlowView, "name">[]): FlowDraft {
+  const tr = (key?: string) => serverText({ key: key ?? "" });
+  return {
+    name: freeName(tr(t.name), flows),
+    description: tr(t.description),
+    enabled_by_default: on,
+    steps: (t.steps ?? []).map((s) => ({ ...s, name: tr(s.name), instructions: tr(s.instructions) })),
+    edges: (t.edges ?? []).map((e) => (e.label ? { ...e, label: tr(e.label) } : { ...e })),
   };
-  const parallel: FlowDraft = {
-    name: $t("设计 → 并行开发 → 汇合"),
-    steps: [
-      step("design", $t("方案设计"), pick("designer"), "work", $t("出方案和接口约定")),
-      step("ok", $t("确认方案"), "", "approval"),
-      step("fe", $t("前端"), pick("dev")),
-      step("be", $t("后端"), pick("dev")),
-      step("join", $t("联调验收"), pick("qa"), "review"),
-    ],
-    edges: [
-      { from: "design", to: "ok", kind: "next" },
-      { from: "ok", to: "fe", kind: "next" },
-      { from: "ok", to: "be", kind: "next" },
-      { from: "fe", to: "join", kind: "next" },
-      { from: "be", to: "join", kind: "next" },
-    ],
-  };
-  const blank: FlowDraft = { name: $t("新流程"), steps: [step("s1", $t("第一步"), pick("dev"))], edges: [] };
-  return [dev, parallel, blank].map((d) => ({ label: d.name, draft: { ...d, steps: layout(d.steps ?? [], d.edges ?? []) } }));
 }
 
 /** The editable copy of a saved flow. */
@@ -139,7 +118,7 @@ export function draftOf(f: FlowView): FlowDraft {
 }
 
 /** A name not used by the user's other flows ("新流程", "新流程 2"…). */
-export function freeName(base: string, flows: FlowView[]): string {
+export function freeName(base: string, flows: Pick<FlowView, "name">[]): string {
   const used = new Set(flows.map((f) => f.name));
   if (!used.has(base)) return base;
   for (let i = 2; ; i++) if (!used.has(`${base} ${i}`)) return `${base} ${i}`;

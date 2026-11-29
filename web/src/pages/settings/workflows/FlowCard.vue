@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A flow drawn small (the hover card in 项目设置 → 高级): its description, the steps in columns
+// A flow drawn small (the hover card in 项目设置 → 高级, the template cards): its description, the steps in columns
 // (one column per depth, parallel steps stacked), and its branch and reject notes.
 import { $t } from "@/i18n";
 import { computed } from "vue";
@@ -7,7 +7,7 @@ import type { FlowView } from "@/api/views";
 import { cn } from "@/lib/utils";
 import { flowPreview, kindLabel, roleLabel, type RoleChoice } from "./flow";
 
-const props = defineProps<{ flow: FlowView; roles: RoleChoice[] }>();
+const props = defineProps<{ flow: Pick<FlowView, "name" | "description" | "steps" | "edges">; roles: RoleChoice[] }>();
 const view = computed(() => flowPreview(props.flow));
 const TONE: Record<string, string> = {
   work: "bg-sky-500/10 text-sky-700 dark:text-sky-300",

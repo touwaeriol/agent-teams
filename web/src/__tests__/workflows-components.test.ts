@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // 工作流程 on Vue: the 默认启用 switch saves the flow at once, and 项目设置 → 高级 ticks flows as
-// adjustments to their defaults (workflows_enabled / workflows_disabled), asserted through the API client.
+// adjustments to their defaults (workflows_enabled / workflows_disabled), and 从模板新建 opens a
+// template in the editor or adds all of them, asserted through the API client.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
@@ -8,21 +9,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Component } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import AdvancedSection from "@/pages/projectSettings/AdvancedSection.vue";
+import { toast } from "@/lib/toast";
 import Workflows from "@/pages/settings/Workflows.vue";
 
-type Route = [method: string, path: RegExp, body: unknown];
+type Route = [method: string, path: RegExp, body: unknown, status?: number];
 
 function api(routes: Route[]) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const req = input as Request;
     const path = new URL(req.url).pathname;
     const hit = routes.find(([m, re]) => m === req.method && re.test(path));
-    return new Response(JSON.stringify(hit ? hit[2] : {}), { status: hit ? 200 : 404, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify(hit ? hit[2] : {}), { status: hit ? (hit[3] ?? 200) : 404, headers: { "Content-Type": "application/json" } });
   });
 }
 
 const bodies = (spy: ReturnType<typeof api>, method: string, re: RegExp) =>
   Promise.all(spy.mock.calls.map((c) => c[0] as Request).filter((r) => r.method === method && re.test(new URL(r.url).pathname)).map((r) => r.json()));
+
+const calls = (spy: ReturnType<typeof api>, method: string) => spy.mock.calls.filter((c) => (c[0] as Request).method === method);
 
 function mountWith(c: Component, props: Record<string, unknown> = {}) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
@@ -90,13 +94,87 @@ describe("Settings · 工作流程", () => {
     ]);
     const w = mountWith(Workflows);
     await flushPromises();
-    await w.findAll("button").find((b) => b.text() === "新流程")!.trigger("click");
+    await w.findAll("button").find((b) => b.text() === "从空白开始")!.trigger("click");
     await w.get("[aria-label='默认启用']").trigger("click");
     await flushPromises();
     expect(spy.mock.calls.filter((c) => (c[0] as Request).method !== "GET")).toEqual([]);
     await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
     await flushPromises();
     expect(await bodies(spy, "POST", /\/api\/workflows$/)).toEqual([expect.objectContaining({ name: "新流程", enabled_by_default: false })]);
+  });
+});
+
+const tpl = (key: string, name: string, on: boolean) => ({
+  key, name, description: `${name}的说明`, enabled_by_default: on,
+  steps: [{ id: "s1", kind: "work", name: "确认需求", instructions: "", x: 0, y: 0 }], edges: [],
+});
+const templates = [tpl("feature", "功能开发", true), tpl("bugfix", "Bug 修复", true), tpl("research", "调研排查", false), tpl("security", "安全审计", false)];
+const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!;
+const click = async (el: Element) => {
+  (el as HTMLElement).click();
+  await flushPromises();
+};
+
+describe("Settings · 工作流程 · 从模板新建", () => {
+  const routes = (batch: Route): Route[] => [
+    ["GET", /\/api\/workflows$/, { workflows: [flows[0]] }],
+    ["GET", /\/api\/workflow-templates$/, { templates }],
+    ["GET", /\/api\/roles$/, { roles: [] }],
+    batch,
+  ];
+  const card = (key: string) => document.querySelector(`[data-template='${key}']`)!;
+
+  it("shows the 4 templates with their suggested switch and opens one in the editor, unsaved", async () => {
+    api(routes(["POST", /\/api\/workflows\/batch$/, {}]));
+    const w = mountWith(Workflows);
+    await flushPromises();
+    await click(button("新建流程"));
+    expect(document.querySelectorAll("[data-template]")).toHaveLength(4);
+    expect(card("research").textContent).toContain("调研排查的说明");
+    expect(card("feature").querySelector("[role=switch]")?.getAttribute("aria-checked")).toBe("true");
+    expect(card("research").querySelector("[role=switch]")?.getAttribute("aria-checked")).toBe("false");
+    await click(card("feature").querySelector("[role=switch]")!);
+    await click(card("feature").querySelector("button")!);
+    expect(w.text()).toContain("功能开发 2（未保存）"); // named apart from the saved 功能开发
+    expect(w.get("[aria-label='默认启用']").attributes("aria-checked")).toBe("false");
+  });
+
+  it("adds all templates at once with each card's switch, and tells why it failed", async () => {
+    const error = vi.spyOn(toast, "error").mockImplementation(() => "" as never);
+    const spy = api(routes(["POST", /\/api\/workflows\/batch$/, { title: "Unprocessable Entity", status: 422, detail: "最多 20 个流程" }, 422]));
+    mountWith(Workflows);
+    await flushPromises();
+    await click(button("新建流程"));
+    await click(card("security").querySelector("[role=switch]")!);
+    await click(button("一次添加全部"));
+    const [body] = await bodies(spy, "POST", /\/api\/workflows\/batch$/);
+    expect(body.workflows.map((f: { name: string; enabled_by_default: boolean }) => [f.name, f.enabled_by_default])).toEqual([
+      ["功能开发 2", true],
+      ["Bug 修复", true],
+      ["调研排查", false],
+      ["安全审计", true],
+    ]);
+    expect(error).toHaveBeenCalled();
+    expect((document.querySelector(".el-overlay") as HTMLElement).style.display).not.toBe("none"); // the dialog stays open
+  });
+
+  it("keeps the switch of a just-created flow off until the list has it", async () => {
+    const spy = api([
+      ["GET", /\/api\/workflows$/, { workflows: [] }],
+      ["GET", /\/api\/roles$/, { roles: [] }],
+      ["POST", /\/api\/workflows$/, flow("n1", "新流程", true)],
+    ]);
+    const w = mountWith(Workflows);
+    await flushPromises();
+    await w.findAll("button").find((b) => b.text() === "从空白开始")!.trigger("click");
+    await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
+    await flushPromises();
+    const sw = w.get("[aria-label='默认启用']");
+    expect((sw.element as HTMLInputElement).disabled).toBe(true);
+    await sw.trigger("click");
+    await flushPromises();
+    expect(calls(spy, "PUT")).toEqual([]);
+    expect(sw.attributes("aria-checked")).toBe("true");
   });
 });
 

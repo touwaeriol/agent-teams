@@ -1,12 +1,34 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { reactive } from "vue";
-import type { RoleView } from "@/api/views";
-import { type FlowAdjust, addEdge, checkedFlows, draftOf, flowPreview, freeName, layout, looseSteps, newStepId, presets, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
+import type { FlowTemplate, RoleView } from "@/api/views";
+import { setLocale } from "@/i18n";
+import * as flow from "./flow";
+import { type FlowAdjust, addEdge, blankDraft, checkedFlows, draftOf, flowPreview, freeName, templateDraft, layout, looseSteps, newStepId, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
 
 const role = (tier: string, key: string, title: string) => ({ tier, role: key, title }) as unknown as RoleView;
 const team = [role("coordinator", "coordinator", "统筹"), role("lead", "lead", "组长"), role("member", "dev", "开发"), role("member", "qa", "测试")];
 
 describe("workflow page logic", () => {
+  afterEach(() => setLocale("zh-CN"));
+
+  it("turns a template into a draft in the interface language, named apart and with the chosen switch", async () => {
+    const t: FlowTemplate = {
+      key: "feature", name: "功能开发", description: "做一个新功能或较大的改动：先问清需求、出设计给用户确认，再拆开并行开发。", enabled_by_default: true,
+      steps: [{ id: "requirements", kind: "work", name: "确认需求", instructions: "", x: 0, y: 130 }, { id: "x", name: "未知的文字 {a}", optional: true }],
+      edges: [{ from: "requirements", to: "x", kind: "next" }, { from: "x", to: "requirements", kind: "reject", label: "未知标签" }],
+    };
+    const zh = templateDraft(t, false, [{ name: "功能开发" }]);
+    expect(zh).toMatchObject({ name: "功能开发 2", enabled_by_default: false });
+    expect(zh.steps?.[1]).toEqual({ id: "x", name: "未知的文字 {a}", instructions: "", optional: true });
+    expect(zh.edges?.[0]).not.toHaveProperty("label");
+    expect(t.steps?.[0]?.name).toBe("确认需求"); // the template is not changed
+    await setLocale("en");
+    const en = templateDraft(t, true, []);
+    expect(en.name).toBe("Feature development");
+    expect(en.steps?.[0]?.name).not.toBe("确认需求");
+    expect(en).toMatchObject({ enabled_by_default: true, edges: [{ kind: "next" }, { label: "未知标签" }] });
+  });
+
   it("offers member roles then the lead, and names unknown roles", () => {
     const choices = roleChoices(team);
     expect(choices.map((c) => c.value)).toEqual(["dev", "qa", "lead"]);
@@ -43,10 +65,9 @@ describe("workflow page logic", () => {
     expect(d.edges).toEqual([]);
   });
 
-  it("builds presets on the user's roles and finds free ids and names", () => {
-    const [dev, parallel] = presets(team);
-    expect(dev?.draft.steps?.map((s) => s.role)).toEqual(["dev", "qa", "dev", "lead"]);
-    expect(parallel?.draft.edges?.filter((e) => e.from === "ok")).toHaveLength(2);
+  it("starts blank with one step and no role, and finds free ids and names", () => {
+    expect(blankDraft().steps?.map((s) => s.role)).toEqual([""]);
+    expect("presets" in flow).toBe(false);
     expect(newStepId([{ id: "s1", name: "", role: "" }, { id: "s3", name: "", role: "" }])).toBe("s2");
     const flows = [{ name: "新流程" }, { name: "新流程 2" }] as never[];
     expect(freeName("新流程", flows)).toBe("新流程 3");
