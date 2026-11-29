@@ -46,7 +46,7 @@ const EXPECTED_TOOLS = {
     "complete_task", "push_branch", "report_progress", "ask_lead", "ask_user", "send_message", "read_messages",
     "list_team", "get_task", "request_review", "publish_deliverable", "publish_file", "set_status", "assign_subtask", "wait_task",
     "memory_list", "memory_read", "list_deliverables", "read_deliverable",
-    "read_attachment",
+    "read_attachment", "server_git_access",
     "schedule_create", "schedule_list", "schedule_update", "schedule_cancel",
   ],
 };

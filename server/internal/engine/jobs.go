@@ -47,6 +47,9 @@ func (e *Engine) registerJobs(ctx context.Context) {
 			st, err := (&blobgc.Worker{DB: e.Core.Pool, Blobs: e.Core.Blobs, Log: e.log}).RunOnce(ctx)
 			return st.String(), err
 		}})
+	add(jobs.Job{Name: "server-git-tokens", Title: msg.K("服务器 Git 令牌清理"), Every: time.Minute,
+		Description: msg.K("员工装到服务器上的临时仓库令牌到期或会话结束后，在 GitHub 上撤销并删掉服务器上的令牌文件"),
+		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.ServerGit.Sweep(ctx) }})
 	if !e.FS.Enabled() {
 		return
 	}

@@ -17,7 +17,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
-	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/sshdial"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -373,8 +372,7 @@ func (c *conn) channel(ctx context.Context, nch ssh.NewChannel) {
 	c.bridge(ctx, &channel{f: fch, started: c.g.now()}, freqs, bch, breqs)
 }
 
-// backendClient returns the back half, dialing and logging in on first use. The host key must
-// equal the one the user confirmed (with a valid MAC); there is no way around it.
+// backendClient returns the back half, dialing and logging in on first use (Gateway.dial).
 func (c *conn) backendClient(ctx context.Context) (*ssh.Client, error) {
 	c.bmu.Lock()
 	defer c.bmu.Unlock()
@@ -384,65 +382,23 @@ func (c *conn) backendClient(ctx context.Context) (*ssh.Client, error) {
 	if c.killed.Load() {
 		return nil, errors.New("connection closed")
 	}
-	deny := func(kind, reason, msg string, detail map[string]any) (*ssh.Client, error) {
-		c.g.audit(ctx, c.base(), kind, reason, detail)
-		return nil, errors.New(msg)
-	}
 	_, srv, err := c.g.store.SessionServerGrant(ctx, c.sess.SessionID, c.server.Name)
 	if err != nil || srv.ID != c.server.ID {
-		return deny(store.SSHAuditDenied, "not_granted", "this session may not use "+c.server.Name, nil)
+		c.g.audit(ctx, c.base(), store.SSHAuditDenied, "not_granted", nil)
+		return nil, errors.New("this session may not use " + c.server.Name)
 	}
-	unconfirmed := "目标服务器 " + srv.Name + " 的主机密钥还没有确认：请用户先在设置里对它点“测试连接”并确认主机密钥"
-	if srv.HostKey == "" {
-		return deny(store.SSHAuditDenied, "host_key_unconfirmed", unconfirmed, nil)
-	}
-	if ok, _ := c.g.vault.VerifyMAC(credvault.HostKeyMACData(srv.ID, srv.Host, srv.Port, srv.HostKey), srv.HostKeyMAC); !ok {
-		return deny(store.SSHAuditDenied, "host_key_mac_invalid", unconfirmed, nil)
-	}
-	if _, err := sshdial.ParseHostKey(srv.HostKey); err != nil {
-		return deny(store.SSHAuditDenied, "host_key_unparsable", unconfirmed, nil)
-	}
-	cred, err := c.g.vault.OpenCredential(credvault.ServerAAD(srv.UserID, srv.ID, srv.AuthKind, srv.Host, srv.Port, srv.Username), srv.Sealed)
-	if err != nil {
-		return deny(store.SSHAuditDenied, "credential_unreadable", "服务器 "+srv.Name+" 的凭证无法解开，请用户在设置里重新填写", nil)
-	}
-	secrets := []string{}
-	for _, v := range []string{cred.Password, cred.Passphrase} {
-		if v != "" {
-			secrets = append(secrets, v)
-		}
-	}
+	client, secrets, fail := c.g.dial(ctx, srv)
 	c.secrets = secrets
-	// sshdial resolves the host again and checks every address (DNS rebinding, internal networks),
-	// dials the checked address and verifies the pinned host key before any credential is sent.
-	res, err := c.g.policy(ctx).Dial(ctx, sshdial.Target{Host: srv.Host, Port: srv.Port, Username: srv.Username,
-		AuthKind: srv.AuthKind, Cred: cred, HostKey: srv.HostKey}, c.g.cfg.BackHandshake)
-	switch {
-	case err == nil:
-	case errors.Is(err, sshdial.ErrHostKeyMismatch):
-		detail := map[string]any{"expected": srv.HostKeyFP}
-		if res.Seen != nil {
-			detail["got"], detail["got_type"] = res.Seen.Fingerprint, res.Seen.Type
-		}
-		return deny(store.SSHAuditHostKeyMismatch, "host_key_mismatch",
-			"目标服务器 "+srv.Name+" 的主机密钥变了，已拒绝连接（没有发送凭证），请用户在设置里核实", detail)
-	case errors.Is(err, sshdial.ErrBlockedAddress), errors.Is(err, sshdial.ErrInvalidHost), errors.Is(err, sshdial.ErrResolve):
-		return deny(store.SSHAuditDenied, "address_refused", "服务器 "+srv.Name+" 的地址不允许连接："+err.Error(), nil)
-	case errors.Is(err, sshdial.ErrAuth):
-		return deny(store.SSHAuditDenied, "target_login_failed", "登录服务器 "+srv.Name+" 失败",
-			map[string]any{"error": Redact(err.Error(), secrets...)})
-	case errors.Is(err, credvault.ErrInvalidCredential):
-		return deny(store.SSHAuditDenied, "credential_invalid", "服务器 "+srv.Name+" 的凭证无效，请用户在设置里重新填写", nil)
-	default:
-		return deny(store.SSHAuditDenied, "dial_failed", "连不上服务器 "+srv.Name,
-			map[string]any{"error": Redact(err.Error(), secrets...)})
+	if fail != nil {
+		c.g.audit(ctx, c.base(), fail.kind, fail.reason, fail.detail)
+		return nil, errors.New(fail.msg)
 	}
-	c.backend.Store(res.Client) // its channel opens from the target (forwarding, agent) are rejected
-	if c.killed.Load() {        // cut while dialling: kill may have missed the client
-		_ = res.Client.Close()
+	c.backend.Store(client) // its channel opens from the target (forwarding, agent) are rejected
+	if c.killed.Load() {    // cut while dialling: kill may have missed the client
+		_ = client.Close()
 		return nil, errors.New("connection closed")
 	}
-	return res.Client, nil
+	return client, nil
 }
 
 // policy is the dialing policy with the administrator's allowed private networks (sshdial.SettingKey).
