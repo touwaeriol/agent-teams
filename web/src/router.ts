@@ -4,9 +4,11 @@ import type { QueryClient } from "@tanstack/vue-query";
 import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteLocationRaw, type RouteRecordRaw, type RouteRecordRedirectOption, type RouterHistory } from "vue-router";
 import { client, unwrap } from "@/api/client";
 import { keys } from "@/api/queries";
+import { rememberBoard } from "@/components/shell/lastBoard";
 import { lastProject, nextLastProject } from "@/components/shell/lastProject";
 import { $t } from "@/i18n";
 import { PHONE, matches } from "@/lib/media";
+import { mainScroll } from "@/lib/mainScroll";
 import { isChunkLoadError, reloadTo } from "@/lib/staleChunk";
 import { toast } from "@/lib/toast";
 import type { UserView } from "@/api/views";
@@ -111,10 +113,13 @@ async function currentUser(qc: QueryClient): Promise<UserView | null> {
 }
 
 export function makeRouter(qc: QueryClient, history: RouterHistory = createWebHistory()) {
-  const router = createRouter({ history, routes });
+  const router = createRouter({ history, routes, scrollBehavior: mainScroll.behavior });
+  router.beforeEach(mainScroll.remember);
   router.beforeEach(async (to) => guard(to, qc.getQueryData<UserView | null>(keys.me) ?? (await currentUser(qc))));
   router.afterEach((to, _from, failure) => {
-    if (!failure) lastProject.value = nextLastProject(lastProject.value, to.path);
+    if (failure) return;
+    lastProject.value = nextLastProject(lastProject.value, to.path);
+    rememberBoard(qc.getQueryData<UserView | null>(keys.me)?.id, to.path, to.query);
   });
   // A page opened before a deploy cannot load the new build's chunks: load the target as a new page instead of stopping
   // (once; if that page fails the same way, ask the user to refresh).
