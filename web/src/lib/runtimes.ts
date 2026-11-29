@@ -42,13 +42,19 @@ export function runtimeSpec(id: string | null | undefined): RuntimeSpec {
 
 export const runtimeLabel = (id: string | null | undefined) => runtimeSpec(id).label;
 
-type RuntimesOf = { runtime: Runtime; runtimes?: Runtime[] | null };
+type RuntimesOf = { runtime: Runtime; runtimes?: Runtime[] | null; agents?: { runtime: Runtime; enabled: boolean }[] | null };
 
 /**
- * A role's runtimes: runtimes, or just runtime for a role saved before roles had several or one
- * whose runtime was changed next to a single-entry list (the server's rule, roles.normalizeRuntimes).
+ * A role's runtimes: those of its enabled agents (each once, in order; the draft edits agents, the
+ * server derives runtime/runtimes from them on save), else runtimes, or just runtime for a role
+ * saved before roles had several or one whose runtime was changed next to a single-entry list (the
+ * server's rule, roles.normalizeRuntimes).
  */
 export function roleRuntimes(r: RuntimesOf): Runtime[] {
+  if (r.agents?.length) {
+    const on = r.agents.filter((a) => a.enabled);
+    return [...new Set((on.length ? on : r.agents).map((a) => a.runtime))];
+  }
   const list = r.runtimes ?? [];
   if (list.length === 0 || (list.length === 1 && list[0] !== r.runtime)) return [r.runtime];
   return list;

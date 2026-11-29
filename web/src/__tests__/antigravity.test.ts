@@ -37,6 +37,9 @@ describe("antigravity runtime", () => {
     expect(readOnlyCaveat({ ...r, tier: "lead", gate: "", read_only: false, runtime: "antigravity", runtimes: ["antigravity"] })).toBe(CAVEAT);
     expect(readOnlyCaveat({ ...r, tier: "lead", runtime: "claude", runtimes: ["claude"] })).toBe("");
     expect(readOnlyCaveat({ ...r, tier: "coordinator", runtime: "antigravity", runtimes: ["antigravity"] })).toBe("");
+    const plans = (enabled: boolean) => [{ runtime: "claude" as const, enabled: true }, { runtime: "antigravity" as const, enabled }];
+    expect(readOnlyCaveat({ ...r, tier: "lead", agents: plans(true) })).toBe(CAVEAT);
+    expect(readOnlyCaveat({ ...r, tier: "lead", agents: plans(false) })).toBe("");
   });
 
   it("suggests agy's models and leaves empty to agy", () => {
