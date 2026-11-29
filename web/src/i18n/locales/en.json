@@ -34,7 +34,7 @@
   "5 小时 {label}": "5 hours {label}",
   "5 小时窗口超过多少后不再主动派会话": "Stop assigning new sessions once the 5-hour window exceeds",
   "Antigravity 每次申请权限都先问（组长或你，看项目的审批方式）。": "Antigravity asks before every permission request (you or the lead, depending on the project's approval setting).",
-  "Antigravity 的只读靠禁用写类工具和拒绝写权限实现，不是沙箱级保证": "Antigravity's read-only mode disables write tools and denies write permissions; it is not a sandbox-level guarantee",
+  "Antigravity 的只读靠规则拦截，不是沙箱级保证：允许执行的只读命令本身仍可能写文件": "Antigravity's read-only mode relies on rule-based blocking, not a sandbox: the read-only commands it is allowed to run may still write files",
   "Antigravity 默认": "Antigravity default",
   "App 有新的权限（读取 CI 检查）等你在 GitHub 上批准，批准前平台看不到 CI 结果。": "The App has new permissions (read CI checks) waiting for your approval on GitHub; until then the platform can't see CI results.",
   "CI 失败": "CI failed",

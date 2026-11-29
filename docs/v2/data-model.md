@@ -184,7 +184,7 @@ CREATE TABLE at_roles (
   role             TEXT NOT NULL,                       -- 岗位键：coordinator、lead、dev、qa、review、decision…
   title            TEXT NOT NULL DEFAULT '',            -- 显示名：开发、测试…
   agents           JSONB NOT NULL DEFAULT '[]',         -- 00610：agent 方案列表 [{id, runtime, model, node_ids, enabled}]（#70），见下
-  runtime          TEXT NOT NULL DEFAULT 'claude',      -- claude | codex | antigravity（coordinator 只能 claude；antigravity 不能当组长）；00610 起由 agents 派生
+  runtime          TEXT NOT NULL DEFAULT 'claude',      -- claude | codex | antigravity（coordinator 只能 claude；lead 可以是 claude 或 antigravity）；00610 起由 agents 派生
   count            INT  NOT NULL DEFAULT 1,             -- member 每讨论串实例数；coordinator/lead 固定 1
   node_ids         TEXT[] NOT NULL DEFAULT '{}',        -- 候选节点（存 id，不存名字，节点改名不失效）
   description      TEXT NOT NULL DEFAULT '',

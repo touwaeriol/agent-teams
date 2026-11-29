@@ -2,11 +2,13 @@ package roles
 
 import (
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/touwaeriol/agent-teams/server/internal/composer"
 	"github.com/touwaeriol/agent-teams/server/internal/office"
+	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -219,13 +221,28 @@ func TestDesignerPreset(t *testing.T) {
 	}
 }
 
-func TestLeadRuntimeIsClaude(t *testing.T) {
-	roles := Defaults(looks)
-	roles[1].Runtime, roles[1].Agents = Codex, nil // a client that only knows runtime
-	Normalize(roles, looks)
-	got := Validate(roles, Context{Nodes: nodes(), Looks: looks})
-	if problemPaths(got) != "roles[1].agents[0].runtime" || got[0].Message != "组长只能用 Claude Code" {
-		t.Fatalf("problems %v", got)
+// TestTierRuntimes: a lead may run on Claude or Antigravity (read-only, best effort), the
+// coordinator only on Claude; a client that only sends runtime is checked the same way.
+func TestTierRuntimes(t *testing.T) {
+	cases := []struct {
+		name, tier, runtime, want string
+	}{
+		{"lead codex", Lead, Codex, "roles[1].agents[0].runtime 组长只能用 Claude Code、Antigravity"},
+		{"lead antigravity", Lead, runtimes.Antigravity, ""},
+		{"coordinator antigravity", Coordinator, runtimes.Antigravity, "roles[0].agents[0].runtime 统筹只能用 Claude Code"},
+	}
+	for _, c := range cases {
+		roles := Defaults(looks)
+		i := slices.IndexFunc(roles, func(r store.Role) bool { return r.Tier == c.tier })
+		roles[i].Runtime, roles[i].Agents, roles[i].NodeIDs = c.runtime, nil, []string{"n2"}
+		Normalize(roles, looks)
+		got := ""
+		for _, p := range Validate(roles, Context{Nodes: nodes(), Looks: looks}) {
+			got = strings.TrimSpace(got + " " + p.Path + " " + p.Message)
+		}
+		if got != c.want {
+			t.Errorf("%s: problems %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 

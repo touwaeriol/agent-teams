@@ -4,7 +4,7 @@ import { MODEL_FORMAT_HINT, validModel } from "./models";
 import { unfit } from "./commands";
 import type { RoleView } from "@/api/views";
 import { roleAgents } from "./agents";
-import { roleRuntimes, runtimeLabel, runtimeSpec, type Runtime } from "./runtimes";
+import { roleRuntimes, runtimeLabel, runtimesFor, runtimeSpec, type Runtime } from "./runtimes";
 
 export const LEVEL: Record<RoleView["tier"], { label: string; bg: string; fg: string }> = {
   coordinator: { label: $t("项目级"), bg: "#F4E3D7", fg: "#8A3D14" },
@@ -43,9 +43,9 @@ export function ruleText(r: Pick<RoleView, "tier" | "runtime" | "sandbox" | "rea
   return $t("可以给其他成员发消息、问组长、问你；不能直接推送基准分支。");
 }
 
-/** The caveat of a read-only member whose runtime's read-only is no sandbox (Antigravity), "" otherwise. */
+/** The caveat of a lead or read-only member whose runtime's read-only is no sandbox (Antigravity), "" otherwise. */
 export function readOnlyCaveat(r: Pick<RoleView, "tier" | "runtime" | "read_only" | "gate"> & Partial<Pick<RoleView, "runtimes" | "agents">>): string {
-  if (r.tier !== "member" || !isReadOnly(r)) return "";
+  if (r.tier !== "lead" && (r.tier !== "member" || !isReadOnly(r))) return "";
   return roleRuntimes(r).map((rt) => runtimeSpec(rt).readOnlyCaveat).filter(Boolean).join("；");
 }
 
@@ -252,8 +252,8 @@ export function roleProblems(list: RoleView[]): string[] {
   list.filter((r) => r.tier === "member" && (r.count < 1 || r.count > 8)).forEach((r) => problems.push($t("{r} 的数量要在 1–8 之间", { r: roleName(r) })));
   list.filter((r) => !canHaveSkills(r) && (r.skills ?? []).length > 0).forEach((r) => problems.push($t("{r} 不能加载技能", { r: roleName(r) })));
   list.filter((r) => !canHaveServers(r) && (r.servers ?? []).length > 0).forEach((r) => problems.push($t("{r} 不能访问服务器", { r: roleName(r) })));
-  list.filter((r) => r.tier !== "member").forEach((r) =>
-    roleRuntimes(r).filter((rt) => !runtimeSpec(rt).canLead).forEach((rt) => problems.push($t("{r} 不能用 {rt}", { r: roleName(r), rt: runtimeLabel(rt) }))));
+  list.forEach((r) =>
+    roleRuntimes(r).filter((rt) => !runtimesFor(r.tier).some((s) => s.id === rt)).forEach((rt) => problems.push($t("{r} 不能用 {rt}", { r: roleName(r), rt: runtimeLabel(rt) }))));
   list.filter((r) => unfit(r).length > 0).forEach((r) => problems.push($t("{r} 只能用提示词模板命令", { r: roleName(r) })));
   list.forEach((r) => problems.push(...contextProblems(r)));
   list.filter((r) => roleAgents(r).some((a) => !validModel(a.model ?? ""))).forEach((r) => problems.push($t("{r} 的{MODEL_FORMAT_HINT}", { r: roleName(r), MODEL_FORMAT_HINT })));
