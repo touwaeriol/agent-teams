@@ -114,13 +114,14 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect(h!.daemon.runtimes.get("antigravity").info()).toMatchObject({ installed: true, auth: "oauth" });
   });
 
-  it("gives agy remote servers: AT_SSH_CONFIG in its environment and the remote-server prompt", async () => {
+  it("gives agy remote servers: AT_SSH_CONFIG in its environment, no server list in its prompt", async () => {
     const calls = await startAgy();
     await openAndRelease("s_S1", {}, { git_credentials: true, ssh_servers: [{ name: "prod" }] });
     const start = starts(calls())[0]!;
     if (!h!.console.ofType("hello")[0]!.body.ssh_client) return expect(start.env!.AT_SSH_CONFIG).toBeUndefined(); // no OpenSSH on this machine
     expect(start.env!.AT_SSH_CONFIG).toMatch(/s_S1\/ssh_config$/);
-    expect(start.files!.agents).toMatch(/\n\nbe careful\n\n## Remote servers\n.*: prod\./);
+    expect(start.files!.agents).toMatch(/\n\nbe careful$/);
+    expect(start.files!.agents).not.toMatch(/Remote servers/);
   });
 
   it("reports spawn_failed at once when the agy executable cannot be started", async () => {
@@ -437,29 +438,54 @@ describe("antigravity driver on recorded agy 1.5.19 streams", () => {
 });
 
 describe("antigravity driver images", () => {
-  it("copies session.send images into the sidecar, where agy may read them, and names that path", async () => {
+  /** A driver on fake agy, logging what agy receives, with the events it emits. */
+  async function imageDriver(sessionId: string) {
     const log = join(scratch(), "log.jsonl");
     process.env.FAKE_AGY_LOG = log;
-    const outside = join(scratch(), "img_1.png");
-    writeFileSync(outside, "PNGDATA");
     const toolhost = new LoopbackToolHost(silentLogger);
     await toolhost.start();
     const events: EventFields[] = [];
     const sink = { event: (e: EventFields) => events.push(e), delta: () => undefined, turn: () => undefined, requestApproval: async () => ({ decision: "deny" }), cancelApproval: () => undefined, callTool: async () => ({ content: [] }), exited: () => undefined, anchor: () => "" };
     const home = scratch();
-    const ctx = { spec: agyOpen("s_IM"), absCwd: scratch(), env: { ...process.env } as Record<string, string>, policy: policy(), sink, log: silentLogger } as unknown as DriverContext;
+    const ctx = { spec: agyOpen(sessionId), absCwd: scratch(), env: { ...process.env } as Record<string, string>, policy: policy(), sink, log: silentLogger } as unknown as DriverContext;
     const d = new AntigravityDriver(ctx, { toolhost, command: () => AGY, home, hookCommand: () => "true" });
     await d.start();
-    await d.push({ msg_id: "m1", text: "look", priority: "next", images: [{ id: "img_1", media_type: "image/png", path: outside }] });
-    for (let i = 0; i < 200 && !events.some((e) => e.kind === "turn_ended"); i++) await new Promise((r) => setTimeout(r, 10));
-    const staged = join(home, "sessions", "s_IM", "images", "img_1.png");
+    const ended = async (n: number) => {
+      for (let i = 0; i < 200 && events.filter((e) => e.kind === "turn_ended").length < n; i++) await new Promise((r) => setTimeout(r, 10));
+      return events.filter((e) => e.kind === "turn_ended");
+    };
+    const sent = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((c) => c.method === "user").map((c) => c.content as string);
+    const close = async () => {
+      await d.close();
+      await toolhost.stop();
+      delete process.env.FAKE_AGY_LOG;
+    };
+    return { d, home, events, ended, sent, close };
+  }
+
+  it("copies session.send images into the sidecar, where agy may read them, and names that path", async () => {
+    const t = await imageDriver("s_IM");
+    const outside = join(scratch(), "img_1.png");
+    writeFileSync(outside, "PNGDATA");
+    await t.d.push({ msg_id: "m1", text: "look", priority: "next", images: [{ id: "img_1", media_type: "image/png", path: outside }] });
+    await t.ended(1);
+    const staged = join(t.home, "sessions", "s_IM", "images", "img_1.png");
     expect(readFileSync(staged, "utf8")).toBe("PNGDATA");
-    const sent = readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((c) => c.method === "user").content;
-    expect(sent).toBe(`look\n\n[附件已保存在本机，请用文件工具读取：图片 ${staged}]`);
-    await d.close();
-    await toolhost.stop();
+    expect(t.sent()[0]).toBe(`look\n\n[附件已保存在本机，请用文件工具读取：图片 ${staged}]`);
+    await t.close();
     expect(existsSync(staged)).toBe(false);
-    delete process.env.FAKE_AGY_LOG;
+  });
+
+  it("ends the turn as an error when an image cannot be copied, and takes the next message", async () => {
+    const t = await imageDriver("s_IF");
+    await t.d.push({ msg_id: "m1", text: "look", priority: "next", images: [{ id: "img_1", media_type: "image/png", path: join(scratch(), "gone.png") }] });
+    expect((await t.ended(1))[0]).toMatchObject({ is_error: true });
+    expect(t.events.find((e) => e.kind === "error")!.message).toMatch(/ENOENT/);
+    const next = await t.d.push({ msg_id: "m2", text: "again", priority: "next" });
+    expect(next.turn_id).toBeTruthy();
+    expect((await t.ended(2))[1]).toMatchObject({ result_subtype: "success" });
+    expect(t.sent()).toEqual(["again"]);
+    await t.close();
   });
 });
 

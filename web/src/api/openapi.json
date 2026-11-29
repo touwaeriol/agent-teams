@@ -929,7 +929,7 @@
             "type": "string"
           },
           "from": {
-            "description": "session: what the latest session reported; role: the role's configured skills and plugins",
+            "description": "session: what the latest session reported; role: the role's configured skills and MCP servers",
             "enum": [
               "session",
               "role"

@@ -269,16 +269,19 @@ export class AntigravityDriver implements Driver {
       this.ctx.sink.turn(true);
       this.emit({ kind: "turn_started", trigger_msg_ids: [msg.msg_id], tools: this.platformNames.map((t) => `mcp__platform__${t}`) });
     }
-    void this.send(turnId, promptText(msg.text, this.stageImages(msg.images)));
+    void this.send(turnId, msg);
     return turnId;
   }
 
-  /** Writes the prompt, starting agy again first when it is not running (after an interrupt or a model change). */
-  private async send(turnId: string, text: string): Promise<void> {
+  /**
+   * Writes the prompt, starting agy again first when it is not running (after an interrupt or a model change).
+   * Any failure, copying the images included, ends the turn as an error.
+   */
+  private async send(turnId: string, msg: OutgoingMessage): Promise<void> {
     try {
       await this.ensureProc();
       if (this.turnId !== turnId) return;
-      this.proc!.write({ event: "user", message: { content: text } });
+      this.proc!.write({ event: "user", message: { content: promptText(msg.text, this.stageImages(msg.images)) } });
     } catch (err) {
       if (this.turnId !== turnId) return;
       this.finishTurn({ status: "ERROR", error: (err as Error).message });
