@@ -36,8 +36,7 @@ export interface AgyRawResult {
 export type AgyRaw = Record<string, unknown>;
 
 /** Why agy could not start (or start again for a turn). */
-/** workspace: a workspace folder holds customizations agy would load besides the sidecar (workspace.ts). */
-export type AgyStartFailureKind = "auth" | "resume" | "start" | "workspace";
+export type AgyStartFailureKind = "auth" | "resume" | "start";
 
 export type AgyMessage =
   /** agy (re)started: once per process. */

@@ -21,7 +21,7 @@
  *   canUseTool: async (name, input, { signal }) => (name === "run_command" ? { behavior: "deny", message: "no shell" } : { behavior: "allow" }),
  *   readOnly: false,
  * } });
- * const { conversation_id } = await q.initialized(); // throws AgyStartError (kind auth | resume | start | workspace)
+ * const { conversation_id } = await q.initialized(); // throws AgyStartError (kind auth | resume | start)
  * prompt.send("hello");
  * for await (const m of q) if (m.type === "result") prompt.send("and now?"); // q.interrupt(), q.setModel(), q.close()
  * ```
@@ -32,7 +32,6 @@ export { addUsage, isAuthError, isInterrupted, parseAgyError, resultMessage } fr
 export { AgyPromptStream, AsyncQueue, type AgyUserMessage } from "./stream.js";
 export { agyHookMain, defaultHookCommand, LoopbackHookHost, type AgyHookHandler, type AgyHookHost } from "./hook.js";
 export { AGENTS_MD_MAX, HOOK_TIMEOUT_S, READ_ONLY_DENY, writeSidecar, type AgyMcpServerConfig } from "./sidecar.js";
-export { customizationDeny, workspaceCustomizations, WORKSPACE_CUSTOMIZATIONS, type CustomizationKind, type WorkspaceCustomization } from "./workspace.js";
 export { listModels, parseModels, type AgyModel } from "./models.js";
 export { parseQuota, quotaAuthFailed, readQuota, runUsage, windowOf, type AgyQuota, type AgyQuotaBucket, type AgyQuotaGroup } from "./usage.js";
 export type { AgyLogger, AgySpawn } from "./process.js";
