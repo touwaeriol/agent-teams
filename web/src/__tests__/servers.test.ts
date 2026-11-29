@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import type { ServerView } from "@/api/views";
 import {
   auditResult, auditWho, createBody, credentialRequired, emptyServerForm, endpoint, fingerprintCommand, patchBody, roleReason,
-  grantableOnly, serverForm, serverFormProblem, testView, toggleRole, toggleServer,
+  grantableOnly, isProjectServersKey, serverForm, serverFormProblem, serverRoleOptions, testView, toggleRole, toggleServer,
 } from "@/lib/servers";
+import { canHaveServers, newRole, roleProblems } from "@/lib/roles";
+import { keys } from "@/api/queries";
 
 const saved: ServerView = {
   id: "srv_1", name: "prod", host: "203.0.113.10", port: 22, username: "deploy", auth_kind: "password", has_passphrase: false,
-  key_fingerprint: "", host_key_fp: "SHA256:abc", host_key_confirmed_at: null, cred_updated_at: "", created_at: "", updated_at: "", projects: [],
+  key_fingerprint: "", host_key_fp: "SHA256:abc", host_key_confirmed_at: null, cred_updated_at: "", created_at: "", updated_at: "", projects: [], roles: [],
 };
 
 describe("server form", () => {
@@ -110,5 +112,32 @@ describe("access log", () => {
     expect(auditResult({ kind: "exec", exit_code: 0, duration_ms: 10, reason: "", detail: { state: "running" } }).text).toBe("退出码 0 · 10 ms");
     expect(auditWho({ employee: "user", role: "" })).toBe("你");
     expect(auditWho({ employee: "dev-1", role: "dev" })).toBe("dev-1（dev）");
+  });
+});
+
+describe("role template servers", () => {
+  const coord = { ...newRole([], "#000"), tier: "coordinator" as const, role: "coordinator", title: "统筹" };
+  const lead = { ...newRole([], "#000"), tier: "lead" as const, role: "lead", title: "组长" };
+  const dev = { ...newRole([], "#000"), role: "dev", title: "开发" };
+  const review = { ...dev, role: "review", title: "审查", gate: "review" };
+  const flagged = { ...dev, role: "ro", title: "只读", read_only: true };
+
+  it("lets only members that are not read-only reach servers", () => {
+    expect([coord, lead, dev, review, flagged, { ...review, read_only: false }].map(canHaveServers)).toEqual([false, false, true, false, false, false]);
+    expect(roleProblems([coord, lead, { ...dev, servers: ["prod"] }])).toEqual([]);
+    expect(roleProblems([coord, lead, { ...review, servers: ["prod"] }])).toContain("审查 不能访问服务器");
+  });
+  it("shows every template on a server card with why it is disabled", () => {
+    expect(serverRoleOptions([coord, lead, dev, review], ["dev"])).toEqual([
+      { role: "coordinator", title: "统筹", tier: "coordinator", grantable: false, reason: "coordinator", on: false },
+      { role: "lead", title: "组长", tier: "lead", grantable: false, reason: "lead", on: false },
+      { role: "dev", title: "开发", tier: "member", grantable: true, reason: undefined, on: true },
+      { role: "review", title: "审查", tier: "member", grantable: false, reason: "read_only", on: false },
+    ]);
+  });
+  it("matches every project's servers query and nothing else", () => {
+    expect(isProjectServersKey(keys.projectServers("p1"))).toBe(true);
+    expect(isProjectServersKey(keys.servers)).toBe(false);
+    expect(isProjectServersKey(["p", "p1", "threads"])).toBe(false);
   });
 });

@@ -171,6 +171,34 @@ func TestSkillsValidation(t *testing.T) {
 	}
 }
 
+func TestServersValidation(t *testing.T) {
+	roles := append(Defaults(looks), store.Role{Tier: Member, Role: "qa", Title: "测试", Gate: "review"})
+	roles[1].Servers = []string{"web"}
+	roles[2].Servers = []string{"web", "web", "ghost"}
+	roles[3].Servers = []string{"web"}
+	Normalize(roles, looks)
+	if len(roles[2].Servers) != 2 {
+		t.Fatalf("servers not deduplicated: %v", roles[2].Servers)
+	}
+	known := map[string]bool{"web": true, "db": true}
+	got := problemPaths(Validate(roles, Context{Nodes: nodes(), Looks: looks, Servers: known}))
+	if got != "roles[1].servers roles[2].servers roles[3].servers" {
+		t.Fatalf("problems %q", got)
+	}
+	roles[1].Servers, roles[2].Servers, roles[3].Servers = nil, []string{"db", "web"}, nil
+	if p := Validate(roles, Context{Nodes: nodes(), Looks: looks, Servers: known}); len(p) != 0 {
+		t.Fatalf("valid servers refused: %v", p)
+	}
+	text, err := ToYAML(roles, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := FromYAML(text, nil)
+	if err != nil || strings.Join(parsed.Roles[2].Servers, ",") != "db,web" {
+		t.Fatalf("yaml round trip %+v %v", parsed.Roles, err)
+	}
+}
+
 func TestDesignerPreset(t *testing.T) {
 	p := Presets(looks)
 	if len(p) == 0 || p[0].Role != "designer" || p[0].Title != "设计师" || strings.Join(p[0].Skills, ",") != "design,docs" {

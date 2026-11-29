@@ -1924,6 +1924,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/servers/apply-roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Overwrite every project's servers and grants with the role templates' and push them to live sessions */
+        post: operations["apply-role-servers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/servers/{id}": {
         parameters: {
             query?: never;
@@ -1969,6 +1986,23 @@ export interface paths {
         put?: never;
         /** Forget the pinned host key (the next test pins the new one) */
         post: operations["reset-server-host-key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers/{id}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set which role templates may reach the server (projects change on apply-roles) */
+        put: operations["set-server-roles"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2863,6 +2897,13 @@ export interface components {
             app?: components["schemas"]["AppPublic"];
             configured: boolean;
             install_url?: string;
+        };
+        ApplyRoleServersResult: {
+            /**
+             * Format: int64
+             * @description Projects whose servers and grants were rewritten
+             */
+            projects: number;
         };
         ArtifactFile: {
             content_type: string;
@@ -4745,6 +4786,8 @@ export interface components {
             /** @description Every runtime the role's employees may run on, in display order; each new session takes the (runtime, node) pair with the lowest load score (used quota plus live sessions), so sessions spread over them; a runtime whose quota is tight on a node is only used when every pair is. Empty: [runtime] */
             runtimes?: ("claude" | "codex" | "antigravity")[] | null;
             sandbox: string;
+            /** @description Names of the user's remote servers (/api/servers) the role's employees may reach; member roles that are not read-only only. Projects take them at creation and on POST /api/servers/apply-roles */
+            servers: string[] | null;
             /** @description Skill names (built-in or uploaded) the role's sessions load */
             skills: string[] | null;
             /**
@@ -5057,6 +5100,8 @@ export interface components {
             port: number;
             /** @description Projects using the server */
             projects: components["schemas"]["ProjectRef"][] | null;
+            /** @description Role templates whose employees may reach the server (role.servers); projects take them at creation and on POST /api/servers/apply-roles */
+            roles: string[] | null;
             /** Format: date-time */
             updated_at: string;
             username: string;
@@ -5187,6 +5232,10 @@ export interface components {
         };
         SetProjectServersInputBody: {
             servers: components["schemas"]["Item"][] | null;
+        };
+        SetServerRolesInputBody: {
+            /** @description Role template keys; member roles that are not read-only only */
+            roles: string[] | null;
         };
         SetupPROutputBody: {
             pr_url: string;
@@ -10782,6 +10831,35 @@ export interface operations {
             };
         };
     };
+    "apply-role-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyRoleServersResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "get-server": {
         parameters: {
             query?: never;
@@ -10925,6 +11003,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "set-server-roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetServerRolesInputBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

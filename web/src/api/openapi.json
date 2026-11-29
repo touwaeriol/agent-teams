@@ -372,6 +372,20 @@
         ],
         "type": "object"
       },
+      "ApplyRoleServersResult": {
+        "additionalProperties": false,
+        "properties": {
+          "projects": {
+            "description": "Projects whose servers and grants were rewritten",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "type": "object"
+      },
       "ArtifactFile": {
         "additionalProperties": false,
         "properties": {
@@ -6526,6 +6540,16 @@
           "sandbox": {
             "type": "string"
           },
+          "servers": {
+            "description": "Names of the user's remote servers (/api/servers) the role's employees may reach; member roles that are not read-only only. Projects take them at creation and on POST /api/servers/apply-roles",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "skills": {
             "description": "Skill names (built-in or uploaded) the role's sessions load",
             "items": {
@@ -6584,6 +6608,7 @@
           "look",
           "skills",
           "mcp_servers",
+          "servers",
           "sort",
           "context_limit",
           "compact_between_pct",
@@ -7519,6 +7544,16 @@
               "null"
             ]
           },
+          "roles": {
+            "description": "Role templates whose employees may reach the server (role.servers); projects take them at creation and on POST /api/servers/apply-roles",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -7541,7 +7576,8 @@
           "cred_updated_at",
           "created_at",
           "updated_at",
-          "projects"
+          "projects",
+          "roles"
         ],
         "type": "object"
       },
@@ -7977,6 +8013,26 @@
         },
         "required": [
           "servers"
+        ],
+        "type": "object"
+      },
+      "SetServerRolesInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "roles": {
+            "description": "Role template keys; member roles that are not read-only only",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "roles"
         ],
         "type": "object"
       },
@@ -17046,6 +17102,37 @@
         ]
       }
     },
+    "/api/servers/apply-roles": {
+      "post": {
+        "operationId": "apply-role-servers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyRoleServersResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Overwrite every project's servers and grants with the role templates' and push them to live sessions",
+        "tags": [
+          "servers"
+        ]
+      }
+    },
     "/api/servers/{id}": {
       "delete": {
         "operationId": "delete-server",
@@ -17290,6 +17377,58 @@
           }
         },
         "summary": "Forget the pinned host key (the next test pins the new one)",
+        "tags": [
+          "servers"
+        ]
+      }
+    },
+    "/api/servers/{id}/roles": {
+      "put": {
+        "operationId": "set-server-roles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetServerRolesInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set which role templates may reach the server (projects change on apply-roles)",
         "tags": [
           "servers"
         ]
