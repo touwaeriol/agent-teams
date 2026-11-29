@@ -75,10 +75,10 @@ AGENT_TEAMS_URL=http://127.0.0.1:5173 npm start
 
 ```bash
 npm run dist          # 当前系统的安装包（Mac：dmg + zip，x64 和 arm64；Windows：NSIS 安装包 x64）
-
-Windows 安装包是 NSIS 向导式（中文界面）：安装时可以改安装目录，默认装在当前用户下不需要管理员权限；之后的自动更新装回同一个目录。
 npm run dist:dir      # 只出解包后的目录，不做安装包，检查配置用
 ```
+
+Windows 安装包是 NSIS 向导式（中文界面）：安装时可以改安装目录，默认装在当前用户下不需要管理员权限；之后的自动更新装回同一个目录。
 
 产物在 `desktop/release/`。
 
