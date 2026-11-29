@@ -159,6 +159,11 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, file)
 		return
 	}
+	// A missing build file (an old page asking for a chunk the new build dropped) is a 404, not the app page.
+	if strings.HasPrefix(path, "assets/") {
+		writeError(w, fail(http.StatusNotFound, "not_found", "Not Found"))
+		return
+	}
 	s.index(w, r)
 }
 
