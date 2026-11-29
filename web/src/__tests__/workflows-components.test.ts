@@ -158,6 +158,39 @@ describe("Settings · 工作流程 · 从模板新建", () => {
     expect((document.querySelector(".el-overlay") as HTMLElement).style.display).not.toBe("none"); // the dialog stays open
   });
 
+  it("adds all, closes the dialog, says how many and opens the first new flow, unless there are unsaved edits", async () => {
+    const success = vi.spyOn(toast, "success").mockImplementation(() => "" as never);
+    const added = { workflows: [flow("n1", "功能开发 2", true), flow("n2", "Bug 修复", true)] };
+    api(routes(["POST", /\/api\/workflows\/batch$/, added, 201]));
+    const w = mountWith(Workflows);
+    await flushPromises();
+    await click(button("新建流程"));
+    await click(button("一次添加全部"));
+    expect(success).toHaveBeenCalledWith("已添加 2 个流程");
+    expect((document.querySelector(".el-overlay") as HTMLElement).style.display).toBe("none");
+    expect(w.get("h2").text()).toBe("功能开发 2");
+
+    await w.get("input[maxlength='40']").setValue("改了没保存");
+    await click(button("新建流程"));
+    await click(button("一次添加全部"));
+    expect(success).toHaveBeenCalledTimes(2);
+    expect(w.get("h2").text()).toBe("改了没保存"); // the unsaved edit stays open
+  });
+
+  it("says so when the templates fail to load", async () => {
+    api([
+      ["GET", /\/api\/workflows$/, { workflows: [] }],
+      ["GET", /\/api\/workflow-templates$/, { title: "Internal Server Error", status: 500, detail: "boom" }, 500],
+      ["GET", /\/api\/roles$/, { roles: [] }],
+    ]);
+    mountWith(Workflows);
+    await flushPromises();
+    await click(button("从模板新建"));
+    await flushPromises();
+    expect(document.body.textContent).toContain("模板加载失败");
+    expect(document.querySelectorAll("[data-template]")).toHaveLength(0);
+  });
+
   it("keeps the switch of a just-created flow off until the list has it", async () => {
     const spy = api([
       ["GET", /\/api\/workflows$/, { workflows: [] }],
