@@ -27,12 +27,10 @@ func devTestReview() FlowDraft {
 		}}
 }
 
-var team = map[string]bool{"dev": true, "qa": true, "reviewer": true}
-
 func TestValidate(t *testing.T) {
 	d := devTestReview()
 	Normalize(&d)
-	if err := Validate(d, team); err != nil {
+	if err := Validate(d); err != nil {
 		t.Fatalf("valid flow: %v", err)
 	}
 	if d.Steps[1].Kind != "work" || d.Edges[0].Kind != "next" {
@@ -44,7 +42,6 @@ func TestValidate(t *testing.T) {
 		"bad id":         func(d *FlowDraft) { d.Steps[0].ID = "a b" },
 		"duplicate id":   func(d *FlowDraft) { d.Steps[1].ID = "review" },
 		"no step name":   func(d *FlowDraft) { d.Steps[0].Name = "" },
-		"unknown role":   func(d *FlowDraft) { d.Steps[0].Role = "ghost" },
 		"bad kind":       func(d *FlowDraft) { d.Steps[0].Kind = "party" },
 		"dangling edge":  func(d *FlowDraft) { d.Edges[0].To = "nowhere" },
 		"self edge":      func(d *FlowDraft) { d.Edges[0].To = "dev" },
@@ -58,20 +55,26 @@ func TestValidate(t *testing.T) {
 		Normalize(&d)
 		mutate(&d)
 		Normalize(&d)
-		if err := Validate(d, team); !IsProblem(err) {
+		if err := Validate(d); !IsProblem(err) {
 			t.Errorf("%s: want a problem, got %v", name, err)
 		}
+	}
+	gone := devTestReview()
+	gone.Steps[0].Role = "ghost" // deleted from the team since: the flow still saves (Render marks it)
+	Normalize(&gone)
+	if err := Validate(gone); err != nil {
+		t.Fatalf("a role no longer on the team blocks saving: %v", err)
 	}
 	lead := devTestReview()
 	lead.Steps[0].Role = "lead"
 	Normalize(&lead)
-	if err := Validate(lead, team); err != nil {
+	if err := Validate(lead); err != nil {
 		t.Fatalf("lead may own a step: %v", err)
 	}
 	open := devTestReview()
 	open.Steps[0].Role, open.Steps[1].Role = "", ""
 	Normalize(&open)
-	if err := Validate(open, team); err != nil || open.Steps[0].Kind != "review" || open.Steps[1].Kind != "work" {
+	if err := Validate(open); err != nil || open.Steps[0].Kind != "review" || open.Steps[1].Kind != "work" {
 		t.Fatalf("work and review steps may leave the role open: %v", err)
 	}
 }
@@ -278,13 +281,13 @@ func TestBranchesAndMermaid(t *testing.T) {
 		{From: "review", To: "dev", Kind: "reject"},
 	}}
 	Normalize(&d)
-	if err := Validate(d, team); err != nil {
+	if err := Validate(d); err != nil {
 		t.Fatalf("valid branches: %v", err)
 	}
 	unlabeled := d
 	unlabeled.Edges = append([]FlowEdge{}, d.Edges...)
 	unlabeled.Edges[0].Label = ""
-	if err := Validate(unlabeled, team); !IsProblem(err) {
+	if err := Validate(unlabeled); !IsProblem(err) {
 		t.Fatalf("a branch without its condition: %v", err)
 	}
 	w := Flow{Name: d.Name, Steps: d.Steps, Edges: d.Edges}

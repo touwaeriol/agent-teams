@@ -256,7 +256,6 @@
   "{step} 的 id 只能是 1–32 个字母、数字、_ 或 -": "The id of {step} may only be 1–32 letters, digits, _ or -",
   "{step} 的位置超出画布": "{step} is outside the canvas",
   "{step} 的名称最多 {n} 个字": "The name of {step} can be at most {n} characters",
-  "{step} 的岗位 {role} 不在你的团队里": "The role {role} of {step} is not in your team",
   "{step} 的类型只能是做事、审查、决策或等用户确认": "The kind of {step} must be work, review, decision or user approval",
   "{step} 的说明最多 {n} 个字": "The description of {step} can be at most {n} characters",
   "{subject} 等你验收 ·": "{subject} awaiting your acceptance ·",

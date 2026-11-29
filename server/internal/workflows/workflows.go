@@ -136,14 +136,15 @@ func Normalize(d *FlowDraft) {
 	}
 }
 
-// Validate checks a normalized draft; roles is the set of the user's member role keys.
-func Validate(d FlowDraft, roles map[string]bool) error {
+// Validate checks a normalized draft. A step's role is not checked against the team: it only
+// suggests who does the step, and Render marks a role no longer on the team.
+func Validate(d FlowDraft) error {
 	if err := checkHeader(d); err != nil {
 		return err
 	}
 	ids := map[string]bool{}
 	for i, s := range d.Steps {
-		if err := checkStep(i, s, roles, ids); err != nil {
+		if err := checkStep(i, s, ids); err != nil {
 			return err
 		}
 		ids[s.ID] = true
@@ -176,7 +177,7 @@ func checkHeader(d FlowDraft) error {
 	return nil
 }
 
-func checkStep(i int, s FlowStep, roles map[string]bool, ids map[string]bool) error {
+func checkStep(i int, s FlowStep, ids map[string]bool) error {
 	label := stepLabel(i, s)
 	switch {
 	case !stepID.MatchString(s.ID):
@@ -194,14 +195,7 @@ func checkStep(i int, s FlowStep, roles map[string]bool, ids map[string]bool) er
 	case !inCanvas(s.X) || !inCanvas(s.Y):
 		return problem("{step} 的位置超出画布", "step", label)
 	}
-	return checkStepRole(label, s, roles)
-}
-
-func checkStepRole(label msg.Text, s FlowStep, roles map[string]bool) error {
-	if s.Role == "" || s.Role == leadRole || roles[s.Role] {
-		return nil
-	}
-	return problem("{step} 的岗位 {role} 不在你的团队里", "step", label, "role", s.Role)
+	return nil
 }
 
 func checkEdge(i int, e FlowEdge, ids map[string]bool, seen map[FlowEdge]bool) error {
