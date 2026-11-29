@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { $t } from "@/i18n";
-/** One server: name, user@host:port, auth, pinned host key, credential age, projects; 测试连接 / 编辑 / 访问记录 / 删除. */
+/** One server: name, user@host:port, auth, pinned host key, credential age, projects, the role templates that may reach it; 测试连接 / 编辑 / 访问记录 / 删除. */
 import { KeyRound, Lock } from "lucide-vue-next";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { servers as serverActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { keys } from "@/api/queries";
+import { keys, useRoles } from "@/api/queries";
 import type { ServerTestResult, ServerView } from "@/api/views";
 import ServerTestPanel from "@/components/app/servers/ServerTestPanel.vue";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import Spinner from "@/components/common/Spinner.vue";
-import { AUTH_LABEL, endpoint } from "@/lib/servers";
+import { toggleSkill } from "@/lib/roles";
+import { AUTH_LABEL, endpoint, roleReason, serverRoleOptions } from "@/lib/servers";
 import { timeAgo } from "@/lib/utils";
 import ServerAudit from "./ServerAudit.vue";
 
@@ -27,6 +28,11 @@ const reset = useAction(() => serverActions.resetHostKey(props.server.id), {
   success: $t("主机密钥已重置，再测试一次会重新固定"),
   onSuccess: () => (result.value = null),
 });
+const roles = useRoles();
+const roleOptions = computed(() => serverRoleOptions(roles.data.value?.roles ?? [], props.server.roles ?? []));
+// Changes the role templates only; projects follow on 更新所有项目的服务器权限.
+const setRoles = useAction((list: string[]) => serverActions.setRoles(props.server.id, list), { invalidate: [keys.servers, keys.roles] });
+const toggleRole = (role: string) => setRoles.mutate(toggleSkill(props.server.roles, role));
 const remove = useAction(() => serverActions.remove(props.server.id), { invalidate: [keys.servers], success: $t("服务器已删除") });
 </script>
 
@@ -75,6 +81,16 @@ const remove = useAction(() => serverActions.remove(props.server.id), { invalida
       <div class="flex gap-2 sm:col-span-2">
         <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("使用的项目") }}</dt>
         <dd class="text-foreground/85">{{ server.projects?.length ? server.projects.map((p) => p.name).join("、") : $t("还没有项目使用（在项目设置 → 环境里选用）") }}</dd>
+      </div>
+      <div class="flex gap-2 sm:col-span-2" data-server-roles>
+        <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("能访问的岗位") }}</dt>
+        <dd class="flex flex-wrap gap-x-4 gap-y-1">
+          <el-tooltip v-for="o in roleOptions" :key="o.role" :content="roleReason(o)" :disabled="o.grantable" placement="top">
+            <span :data-role="o.role">
+              <el-checkbox :model-value="o.on" :disabled="!o.grantable || setRoles.isPending.value" @update:model-value="toggleRole(o.role)">{{ o.title }}</el-checkbox>
+            </span>
+          </el-tooltip>
+        </dd>
       </div>
     </dl>
     <ServerTestPanel v-if="result" :result="result" :resetting="reset.isPending.value" @reset="reset.mutate()" />

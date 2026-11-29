@@ -1,15 +1,16 @@
 <script setup lang="ts">
 // One role template: name and tier, count, menu (编辑详情 / 删除岗位), runtime, model (every tier,
 // typed by hand; "" = the project setting, then the built-in default) and nodes, the rule line,
-// look, skills and MCP servers, and (members) permission mode. Emits patches; the page keeps the draft.
+// look, skills, MCP servers and remote servers, and (members) permission mode. Emits patches; the page keeps the draft.
 import { $t } from "@/i18n";
 import { MoreHorizontal } from "lucide-vue-next";
 import { computed, ref } from "vue";
-import { useMcpServers, useSkills } from "@/api/queries";
+import { useMcpServers, useServers, useSkills } from "@/api/queries";
 import type { RoleView } from "@/api/views";
 import DropdownMenu from "@/components/common/DropdownMenu.vue";
 import type { OfficeLayout } from "@/office";
-import { canHaveSkills, countText, isReadOnly, LEVEL, readOnlyCaveat, roleName, ruleText } from "@/lib/roles";
+import { canHaveServers, canHaveSkills, countText, isReadOnly, LEVEL, readOnlyCaveat, roleName, ruleText } from "@/lib/roles";
+import { endpoint } from "@/lib/servers";
 import { modelOf, modelPatch, roleRuntimes, runtimeLabel, runtimesFor, runtimesPatch, type Runtime } from "@/lib/runtimes";
 import { toast } from "@/lib/toast";
 import CommandEditor from "./CommandEditor.vue";
@@ -29,6 +30,9 @@ const member = computed(() => props.role.tier === "member");
 const runtimeList = computed(() => roleRuntimes(props.role));
 const skills = useSkills();
 const mcp = useMcpServers();
+const servers = useServers();
+const serverChoices = computed<Choice[]>(() => (servers.data.value ?? []).map((s) => ({ name: s.name, description: endpoint(s), icon: "" })));
+const showServers = computed(() => canHaveServers(props.role) || (props.role.servers ?? []).length > 0);
 const skillChoices = computed<Choice[]>(() => (skills.data.value?.skills ?? []).map((s) => ({ name: s.name, description: s.description, icon: s.icon, builtin: s.builtin })));
 const mcpChoices = computed<Choice[]>(() =>
   (mcp.data.value?.servers ?? []).map((m) => ({ name: m.name, description: m.description, icon: m.icon, note: m.read_only ? $t("只读") : $t("可写") })),
@@ -102,6 +106,16 @@ function save(r: RoleView) {
         @update:model-value="(mcp_servers: string[]) => emit('change', { mcp_servers })"
       />
       <span v-if="isReadOnly(role) && (role.mcp_servers ?? []).length" class="text-xs text-muted-foreground">{{ $t("只读岗位只会拿到标了只读的 MCP 服务器。") }}</span>
+    </template>
+    <template v-if="showServers">
+      <CapsPicker
+        :label="$t('服务器')"
+        :choices="serverChoices"
+        :empty="$t('还没有服务器')"
+        :model-value="role.servers ?? []"
+        @update:model-value="(servers: string[]) => emit('change', { servers })"
+      />
+      <span v-if="!canHaveServers(role)" class="text-xs text-warn">{{ $t("只有非只读的成员岗位能访问服务器，请取消勾选。") }}</span>
     </template>
     <PermissionField v-if="member && !isReadOnly(role)" :role="role" @change="(p) => emit('change', p)" />
     <CommandEditor :role="role" @change="(p) => emit('change', p)" />

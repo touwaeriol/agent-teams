@@ -140,6 +140,8 @@ export const servers = {
   remove: (id: string) => unwrap(client.DELETE("/api/servers/{id}", { params: { path: { id } } })),
   test: (id: string) => unwrap(client.POST("/api/servers/{id}/test", { params: { path: { id } } })),
   resetHostKey: (id: string) => unwrap(client.POST("/api/servers/{id}/host-key/reset", { params: { path: { id } } })),
+  setRoles: (id: string, roles: string[]) => unwrap(client.PUT("/api/servers/{id}/roles", { params: { path: { id } }, body: { roles } })) as Promise<ServerView>,
+  applyRoles: () => unwrap(client.POST("/api/servers/apply-roles")),
   setProjectServers: (pid: string, list: { server_id: string; roles: string[] }[]) =>
     unwrap(client.PUT("/api/projects/{pid}/servers", { params: { path: { pid } }, body: { servers: list } })) as Promise<ProjectServersView>,
 };

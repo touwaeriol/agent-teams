@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 580 {
+	if migrations.Latest() != 590 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2424,5 +2424,50 @@ INSERT INTO at_plugin_versions (plugin_id, version, files, contents, size, sha25
 	}
 	if err := db.QueryRow(`SELECT cardinality(plugins) FROM at_roles WHERE id = 'r1'`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("down role plugins %d %v", n, err)
+	}
+}
+
+// TestRoleServersMigration: 00590 adds at_roles.servers and fills each user's member templates with
+// the servers their projects grant to the role (not other users', not project copies, not read-only
+// templates); Down drops the column.
+func TestRoleServersMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 580); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x'), ('u2', 'b@example.com', 'x');
+INSERT INTO at_projects (id, user_id, name) VALUES ('p1', 'u1', 'P1'), ('p2', 'u1', 'P2'), ('p3', 'u2', 'P3');
+INSERT INTO at_roles (id, user_id, tier, role, title) VALUES
+  ('r1', 'u1', 'member', 'dev', '开发'), ('r2', 'u1', 'member', 'ops', '运维'), ('r4', 'u2', 'member', 'dev', '开发');
+INSERT INTO at_roles (id, user_id, tier, role, title, gate) VALUES ('r3', 'u1', 'member', 'qa', '测试', 'review');
+INSERT INTO at_roles (id, user_id, project_id, tier, role, title) VALUES ('r5', 'u1', 'p1', 'member', 'dev', '开发');
+INSERT INTO at_remote_servers (id, user_id, name, host, username, auth_kind, cred_ciphertext, cred_nonce, wrapped_dek, dek_nonce, kek_id) VALUES
+  ('s1', 'u1', 'web', 'h', 'u', 'password', '', '', '', '', 'k'), ('s2', 'u1', 'db', 'h', 'u', 'password', '', '', '', '', 'k'),
+  ('s3', 'u2', 'other', 'h', 'u', 'password', '', '', '', '', 'k');
+INSERT INTO at_project_servers (project_id, server_id, user_id) VALUES ('p1', 's1', 'u1'), ('p2', 's1', 'u1'), ('p2', 's2', 'u1'), ('p3', 's3', 'u2');
+INSERT INTO at_project_server_grants (project_id, server_id, role) VALUES
+  ('p1', 's1', 'dev'), ('p2', 's2', 'dev'), ('p2', 's1', 'dev'), ('p2', 's1', 'qa');`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 590); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"r1": "{db,web}", "r2": "{}", "r3": "{}", "r4": "{}", "r5": "{}"} {
+		var got string
+		if err := db.QueryRow(`SELECT servers::text FROM at_roles WHERE id = $1`, id).Scan(&got); err != nil || got != want {
+			t.Fatalf("%s servers %q %v, want %q", id, got, err, want)
+		}
+	}
+	if _, err := p.DownTo(ctx, 580); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT servers FROM at_roles`); err == nil {
+		t.Fatal("at_roles.servers survived down")
 	}
 }

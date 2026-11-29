@@ -45,7 +45,7 @@ afterEach(() => {
 const prod: ServerView = {
   id: "srv_1", name: "prod", host: "203.0.113.10", port: 22, username: "deploy", auth_kind: "password", has_passphrase: false, key_fingerprint: "",
   host_key_fp: "SHA256:pinned", host_key_confirmed_at: "2026-11-01T00:00:00Z", cred_updated_at: "2026-11-01T00:00:00Z", created_at: "2026-11-01T00:00:00Z",
-  updated_at: "2026-11-01T00:00:00Z", projects: [{ id: "p1", name: "agent team" }],
+  updated_at: "2026-11-01T00:00:00Z", projects: [{ id: "p1", name: "agent team" }], roles: ["dev"],
 };
 
 function input(label: string): HTMLInputElement | HTMLTextAreaElement {
@@ -176,6 +176,39 @@ describe("Servers page", () => {
     await flushPromises();
     expect(calls(spy, "POST", /test$/)).toHaveLength(1);
     expect(w.get("[data-test-result]").text()).toContain("认证失败");
+  });
+});
+
+describe("Servers page: role templates", () => {
+  const roles = { roles: [
+    { role: "coordinator", title: "统筹", tier: "coordinator" },
+    { role: "dev", title: "开发", tier: "member", gate: "" },
+    { role: "qa", title: "测试", tier: "member", gate: "" },
+    { role: "review", title: "审查", tier: "member", gate: "review" },
+  ], warnings: [] };
+  it("ticks role templates on a server card", async () => {
+    const spy = api([["GET", /\/api\/servers$/, [prod]], ["GET", /\/api\/roles$/, roles], ["PUT", /\/api\/servers\/srv_1\/roles$/, { ...prod, roles: ["dev", "qa"] }]]);
+    const w = mountWith(Servers);
+    await flushPromises();
+    const box = (role: string) => w.get(`[data-server='prod'] [data-server-roles] [data-role='${role}'] input`);
+    for (const r of ["coordinator", "review"]) expect(box(r).attributes("disabled")).toBeDefined();
+    expect((box("dev").element as HTMLInputElement).checked).toBe(true);
+    await box("qa").setValue(true);
+    await flushPromises();
+    expect(await bodyOf(calls(spy, "PUT", /roles$/)[0])).toEqual({ roles: ["dev", "qa"] });
+  });
+  it("asks before updating every project's servers from the role templates", async () => {
+    const spy = api([["GET", /\/api\/servers$/, [prod]], ["GET", /\/api\/roles$/, roles], ["POST", /\/api\/servers\/apply-roles$/, { projects: 3 }]]);
+    const w = mountWith(Servers);
+    await flushPromises();
+    await w.findAll("button").find((b) => b.text() === "更新所有项目的服务器权限")!.trigger("click");
+    await flushPromises();
+    expect(document.body.textContent).toContain("项目里单独改过的会被覆盖");
+    expect(calls(spy, "POST", /apply-roles$/)).toHaveLength(0);
+    [...document.body.querySelectorAll<HTMLButtonElement>(".el-dialog button")].find((b) => b.textContent?.trim() === "更新")!.click();
+    await flushPromises();
+    expect(calls(spy, "POST", /apply-roles$/)).toHaveLength(1);
+    expect(document.body.textContent).toContain("已更新 3 个项目的服务器权限");
   });
 });
 

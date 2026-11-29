@@ -199,7 +199,7 @@ type SealFunc func(merged RemoteServer) (*ServerCredential, error)
 // credential sealed for values the row no longer has. A change of host, port, username or auth kind
 // without a new credential is ErrCredentialRequired; a change of host or port also drops the
 // confirmed host key. Renaming revokes the certificates that name the old name (returned, for the
-// gateway to cut their connections). seal may be nil.
+// gateway to cut their connections) and renames it in the role templates. seal may be nil.
 func (s *Store) UpdateRemoteServer(ctx context.Context, userID, id string, p RemoteServerPatch, seal SealFunc) (RemoteServer, []int64, error) {
 	var (
 		out     RemoteServer
@@ -259,6 +259,10 @@ func (s *Store) UpdateRemoteServer(ctx context.Context, userID, id string, p Rem
 			if revoked, err = tx.RevokeServerCerts(ctx, userID, "", cur.Name, "server_renamed"); err != nil {
 				return err
 			}
+			if _, err = Exec(ctx, tx.db, `UPDATE at_roles SET servers = array_replace(servers, $2, $3)
+				 WHERE user_id = $1 AND $2 = ANY(servers)`, userID, cur.Name, merged.Name); err != nil {
+				return err
+			}
 		}
 		var err error
 		out, err = tx.RemoteServer(ctx, userID, id)
@@ -293,7 +297,8 @@ func (s *Store) SetRemoteServerHostKey(ctx context.Context, userID, id, key, fp 
 }
 
 // DeleteRemoteServer removes a server (and with it its project links and grants) and revokes the
-// certificates that name it; the revoked serials are returned. Audit rows stay.
+// certificates that name it; the revoked serials are returned. Role templates stop ticking it. Audit
+// rows stay.
 func (s *Store) DeleteRemoteServer(ctx context.Context, userID, id string) ([]int64, error) {
 	var revoked []int64
 	err := s.Tx(ctx, func(tx *Store) error {
@@ -302,6 +307,10 @@ func (s *Store) DeleteRemoteServer(ctx context.Context, userID, id string) ([]in
 			return err
 		}
 		if revoked, err = tx.RevokeServerCerts(ctx, userID, "", cur.Name, "server_removed"); err != nil {
+			return err
+		}
+		if _, err = Exec(ctx, tx.db, `UPDATE at_roles SET servers = array_remove(servers, $2)
+			 WHERE user_id = $1 AND $2 = ANY(servers)`, userID, cur.Name); err != nil {
 			return err
 		}
 		return Changed(tx.g(ctx).Exec(`DELETE FROM at_remote_servers WHERE id = ? AND user_id = ?`, id, userID))
@@ -481,9 +490,9 @@ type ServerRole struct {
 	Reason string
 }
 
-// serverGrantReason is why a role cannot be granted servers ("" = it can): the coordinator holds no
+// ServerGrantReason is why a role cannot be granted servers ("" = it can): the coordinator holds no
 // credentials, and the lead and read-only roles (gate review / decision) cannot run ssh.
-func serverGrantReason(tier string, readOnly bool, gate string) string {
+func ServerGrantReason(tier string, readOnly bool, gate string) string {
 	switch {
 	case tier == "coordinator":
 		return "coordinator"
@@ -516,7 +525,7 @@ func (s *Store) ProjectServerRoles(ctx context.Context, userID, projectID string
 	}
 	out := make([]ServerRole, len(rows))
 	for i, r := range rows {
-		out[i] = ServerRole{Role: r.Role, Title: r.Title, Tier: r.Tier, Reason: serverGrantReason(r.Tier, r.ReadOnly, r.Gate)}
+		out[i] = ServerRole{Role: r.Role, Title: r.Title, Tier: r.Tier, Reason: ServerGrantReason(r.Tier, r.ReadOnly, r.Gate)}
 	}
 	return out, nil
 }
@@ -538,16 +547,26 @@ func (s *Store) GrantableRoles(ctx context.Context, userID, projectID string, ro
 	}
 	for _, role := range roles {
 		r, ok := byRole[role]
-		switch {
-		case !ok:
-			return msg.Wrap(ErrRoleNotGrantable, "这个岗位不能使用远程服务器：没有岗位 “{role}”", "role", role)
-		case r.Reason == "coordinator" || r.Reason == "lead":
-			return msg.Wrap(ErrRoleNotGrantable, "这个岗位不能使用远程服务器：“{role}” 是统筹或组长", "role", role)
-		case r.Reason != "":
-			return msg.Wrap(ErrRoleNotGrantable, "这个岗位不能使用远程服务器：“{role}” 是只读岗位", "role", role)
+		if !ok {
+			return roleNotGrantable(role, "")
+		}
+		if r.Reason != "" {
+			return roleNotGrantable(role, r.Reason)
 		}
 	}
 	return nil
+}
+
+// roleNotGrantable is the ErrRoleNotGrantable error for a role and its ServerGrantReason ("" = no
+// such role).
+func roleNotGrantable(role, reason string) error {
+	switch reason {
+	case "":
+		return msg.Wrap(ErrRoleNotGrantable, "这个岗位不能使用远程服务器：没有岗位 “{role}”", "role", role)
+	case "coordinator", "lead":
+		return msg.Wrap(ErrRoleNotGrantable, "这个岗位不能使用远程服务器：“{role}” 是统筹或组长", "role", role)
+	}
+	return msg.Wrap(ErrRoleNotGrantable, "这个岗位不能使用远程服务器：“{role}” 是只读岗位", "role", role)
 }
 
 // SetProjectServerGrants replaces the roles of a project that may use a server (the server must be
