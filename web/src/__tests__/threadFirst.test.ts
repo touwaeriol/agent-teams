@@ -18,15 +18,17 @@ vi.mock("@/components/app/thread/ThreadDetail.vue", () => ({
     props: { thread: { type: Object, required: true } },
     setup(p) {
       useMessages(() => (p.thread as ThreadView).id);
-      return () => h("div", { "data-detail": (p.thread as ThreadView).id });
+      return () => h("div", { "data-detail": (p.thread as ThreadView).id }, (p.thread as ThreadView).brief);
     },
   }),
 }));
 
-const t12 = { id: "th12", no: 12, title: "十二", status: "running", project_id: "p1" } as unknown as ThreadView;
+const t12 = { id: "th12", no: 12, title: "十二", status: "running", project_id: "p1", brief: "完整的任务说明，一字不差" } as unknown as ThreadView;
+/** The list's item of the same thread with trimmed fields. */
+const t12listed = { ...t12, brief: "完整的任务…", truncated: true } as unknown as ThreadView;
 
 /** A fake fetch that logs request paths in order; the thread list answers only when released. */
-function server() {
+function server(list: ThreadView[] = [t12]) {
   const log: string[] = [];
   let release = () => {};
   const listed = new Promise<void>((r) => (release = r));
@@ -34,8 +36,8 @@ function server() {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = new URL((input as Request).url);
     log.push(url.pathname + url.search);
-    if (url.pathname === "/api/projects/p1/threads") return listed.then(() => json([t12]));
-    if (url.pathname === "/api/projects/p1/threads/12") return json(t12);
+    if (url.pathname === "/api/projects/p1/threads") return listed.then(() => json(list));
+    if (url.pathname === "/api/projects/p1/threads/12" || url.pathname === "/api/threads/th12") return json(t12);
     if (url.pathname.endsWith("/messages")) return json({ items: [], next_cursor: null });
     return json({});
   });
@@ -74,14 +76,28 @@ describe("thread opened at its address", () => {
     expect(w.find("[data-detail]").exists()).toBe(true);
   });
 
-  it("takes the thread from a cached list without fetching it alone", async () => {
-    const { log } = server();
+  it("shows a cached list's item at once, then the full view by id", async () => {
+    const { log, release } = server();
     const qc = client();
-    qc.setQueryData(keys.threads("p1"), [t12]);
+    qc.setQueryData(keys.threads("p1"), [t12listed]);
     const w = mountPanel(qc);
+    expect(w.find("[data-detail]").text()).toBe("完整的任务…");
     await flushPromises();
-    expect(w.find("[data-detail]").attributes("data-detail")).toBe("th12");
+    release();
+    await flushPromises();
+    expect(log).toContain("/api/threads/th12");
     expect(log).not.toContain("/api/projects/p1/threads/12");
+    expect(w.find("[data-detail]").text()).toBe("完整的任务说明，一字不差");
+  });
+
+  it("keeps the full view when the list arrives with trimmed fields", async () => {
+    const { release } = server([t12listed]);
+    const w = mountPanel(client());
+    await flushPromises();
+    expect(w.find("[data-detail]").text()).toBe("完整的任务说明，一字不差");
+    release();
+    await flushPromises();
+    expect(w.find("[data-detail]").text()).toBe("完整的任务说明，一字不差");
   });
 });
 

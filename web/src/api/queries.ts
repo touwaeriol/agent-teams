@@ -130,29 +130,29 @@ export const useThreads = (pid: Arg) =>
   useKeyed(() => keys.threads(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/threads", path({ pid: val(pid) }))), { enabled: has(pid) });
 
 /**
- * The thread with number `no` of a project: from the cached thread list when it has it, else fetched on its own beside
- * the list, so a thread opened at its address does not wait for the whole list. The fetched view is put in
- * keys.thread(tid), where events keep it current, and its tid-keyed requests start at once.
+ * The full view of thread `no` of a project. The list's item (trimmed fields) only fills the first paint: the full view
+ * replaces it as soon as it arrives, GET /api/threads/{tid} when the list gave the id, else GET .../threads/{no} beside
+ * the list, so a thread opened at its address does not wait for the whole list. It lives in keys.thread(tid), where
+ * events keep it current.
  */
 export function useThreadByNo(pid: Arg, no: Arg<number>) {
   const qc = useQueryClient();
   const threads = useThreads(pid);
   const listed = computed(() => threads.data.value?.find((t) => t.no === toValue(no)));
-  const alone = () => has(pid)() && !listed.value;
-  const tid = useKeyed(
+  const byNo = useKeyed(
     () => keys.threadNo(val(pid), toValue(no)),
     async () => {
       const t = await unwrap(client.GET("/api/projects/{pid}/threads/{no}", { params: { path: { pid: val(pid), no: toValue(no) } } }));
       qc.setQueryData<ThreadDetail>(keys.thread(t.id), (old) => ({ ...old, ...t }));
       return t.id;
     },
-    { enabled: alone, staleTime: Infinity },
+    { enabled: () => has(pid)() && !listed.value, staleTime: Infinity },
   );
-  // Seeded above and kept current by events and invalidations: no refetch on mount.
-  const fetched = useThread(() => (alone() ? tid.data.value : undefined), Infinity);
+  // Kept current by events and invalidations: no refetch on every mount.
+  const full = useThread(() => listed.value?.id ?? byNo.data.value, Infinity);
   return {
-    thread: computed<ThreadView | undefined>(() => listed.value ?? fetched.data.value),
-    isLoading: computed(() => !listed.value && !fetched.data.value && (threads.isLoading.value || tid.isLoading.value || fetched.isLoading.value)),
+    thread: computed<ThreadView | undefined>(() => full.data.value ?? listed.value),
+    isLoading: computed(() => !full.data.value && !listed.value && (threads.isLoading.value || byNo.isLoading.value || full.isLoading.value)),
   };
 }
 
