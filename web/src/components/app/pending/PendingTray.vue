@@ -12,7 +12,6 @@ import type { QuestionView } from "@/api/views";
 import { useJumpToMessage } from "@/lib/jump";
 import { useIsMobile } from "@/lib/media";
 import { followIndex, locatable, pendingCards, trayKind, trayLabel, trayLabels } from "@/lib/pending";
-import { toast } from "@/lib/toast";
 import TrayCard from "./TrayCard.vue";
 
 const props = defineProps<{ pid: string; cid: string; lead?: string; speaker?: string }>();
@@ -37,9 +36,9 @@ const page = (d: number) => {
 };
 
 const { jump } = useJumpToMessage(() => props.cid);
-async function locate(q: QuestionView) {
+function locate(q: QuestionView) {
   sheet.value = false;
-  if (!(await jump({ question: q.id, at: q.created_at }))) toast.info($t("对话里找不到这张卡片了"));
+  void jump({ question: q.id, at: q.created_at }); // says itself when the card is not there (and not when another jump took over)
 }
 const LINK = "rounded-md px-1.5 py-0.5 text-[13px] text-[#B4530B] hover:bg-[#FBE9DA]";
 </script>

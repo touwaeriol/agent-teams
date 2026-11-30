@@ -8,6 +8,7 @@ import { $t } from "@/i18n";
 import { List } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { useUserTurns } from "@/api/queries";
+import { useJumpToMessage } from "@/lib/jump";
 import { useIsMobile } from "@/lib/media";
 import { cn } from "@/lib/utils";
 import OutlinePanel from "./OutlinePanel.vue";
@@ -24,6 +25,12 @@ const open = computed({
   get: () => outlineOpen(props.cid),
   set: (on: boolean) => props.cid && setOutlineOpen(props.cid, on),
 });
+// The jump lives here, not in the panel: the panel unmounts as it closes, which would drop the jump.
+const { jump } = useJumpToMessage(() => props.cid);
+function pick(id: number) {
+  open.value = false;
+  void jump({ message: id });
+}
 const label = computed(() => $t("会话大纲（{n} 轮）", { n: count.value }));
 const BUTTON = "flex h-8 shrink-0 items-center gap-1 rounded-lg px-1.5 text-[#4A4843] transition-colors hover:bg-raised dark:text-foreground/80";
 </script>
@@ -51,13 +58,13 @@ const BUTTON = "flex h-8 shrink-0 items-center gap-1 rounded-lg px-1.5 text-[#4A
         </button>
       </template>
       <div class="h-[min(560px,70vh)]">
-        <OutlinePanel v-if="open" ref="panel" :cid="cid" @close="open = false" />
+        <OutlinePanel v-if="open" ref="panel" :cid="cid" @close="open = false" @pick="pick" />
       </div>
     </el-popover>
     <el-drawer v-if="phone" v-model="open" direction="btt" size="78%" append-to-body :with-header="false" class="!rounded-t-2xl" body-class="!p-0">
       <div class="flex h-full flex-col">
         <div class="mx-auto mt-2 h-1 w-9 shrink-0 rounded bg-input" />
-        <OutlinePanel v-if="open" :cid="cid" mobile class="min-h-0 flex-1" @close="open = false" />
+        <OutlinePanel v-if="open" :cid="cid" mobile class="min-h-0 flex-1" @close="open = false" @pick="pick" />
       </div>
     </el-drawer>
   </template>

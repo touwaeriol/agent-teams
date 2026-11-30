@@ -8,17 +8,16 @@ import { $t } from "@/i18n";
 import { Search, X } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useQuestions, useUserTurns } from "@/api/queries";
-import { useJumpToMessage } from "@/lib/jump";
 import { highlight, outlineRows, pendingTurns, turnTime, type OutlineFilter } from "@/lib/turns";
 import { cn } from "@/lib/utils";
 import { visibleTurns } from "./state";
 
 const props = defineProps<{ cid: string; mobile?: boolean }>();
-const emit = defineEmits<{ close: [] }>();
+/** pick: the turn to jump to (the button jumps: this panel is gone once it closes, and a jump outlives it). */
+const emit = defineEmits<{ close: []; pick: [id: number] }>();
 const turnsQuery = useUserTurns(() => props.cid);
 const turns = computed(() => turnsQuery.data.value ?? []);
 const questions = useQuestions(() => props.cid);
-const { jump } = useJumpToMessage(() => props.cid);
 
 const text = ref("");
 const filter = ref<OutlineFilter>("all");
@@ -53,10 +52,7 @@ onMounted(async () => {
   into("[data-current]", true);
 });
 
-function go(id: number) {
-  emit("close");
-  void jump({ message: id });
-}
+const go = (id: number) => emit("pick", id);
 function key(e: KeyboardEvent) {
   const n = rows.value.length;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {

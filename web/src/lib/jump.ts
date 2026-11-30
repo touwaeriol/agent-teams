@@ -87,7 +87,7 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
           return true;
         }
         if (!messages.hasNextPage.value || page >= MAX_JUMP_PAGES) {
-          toast.info($t("没找到要跳转的消息，它可能已被删除"));
+          toast.info("message" in target ? $t("没找到要跳转的消息，它可能已被删除") : $t("对话里找不到这张卡片了"));
           return false;
         }
         loading.set(c, { page: page + 1, total: total && Math.max(total, page + 1) });
