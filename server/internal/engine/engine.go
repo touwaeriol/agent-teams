@@ -33,6 +33,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/status"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/timers"
+	"github.com/touwaeriol/agent-teams/server/internal/titles"
 	"github.com/touwaeriol/agent-teams/server/internal/toolsvc"
 	"github.com/touwaeriol/agent-teams/server/internal/userfs"
 )
@@ -87,7 +88,9 @@ type Engine struct {
 	// ServerGit installs and cleans up repository tokens on remote servers (server_git_access).
 	ServerGit *servergit.Service
 	FS        *userfs.Service
-	log       *slog.Logger
+	// Titles writes sessions' titles with the admin's title model.
+	Titles *titles.Generator
+	log    *slog.Logger
 	// memory keeps auto memory in the shared folders (nil: rows only).
 	memory *memfiles.Syncer
 }
@@ -131,6 +134,8 @@ func New(d Deps) (*Engine, error) {
 	e.Orch.ThreadEnded = e.Delivery.ThreadEnded
 	e.Orch.Rules = e.Approvals.Rules
 	e.Orch.ChatAnswers = e.Tools.NoteChatReply
+	e.Titles = &titles.Generator{Store: d.Store, Box: d.Box, Events: e.Events, Log: d.Log}
+	e.Orch.SessionTitle = e.Titles.Kick
 	e.Tools.Reviews = e.Approvals
 	e.ServerGit = &servergit.Service{Store: d.Store, Run: e.SSH, Tokens: e.Delivery, Box: d.Box, Log: d.Log}
 	e.Tools.ServerGit = e.ServerGit

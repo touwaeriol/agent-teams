@@ -126,8 +126,11 @@ func (o *Orchestrator) startSolo(ctx context.Context, tx *core.Tx, t core.Thread
 			text += fmt.Sprintf("\n\n（用户还附了 %s，但会话排队期间已过期删除，没能带上；需要的话请用户重新上传。）", strings.Join(gone, "、"))
 		}
 	}
-	_, err := o.Deliver(ctx, tx, lead, Delivery{Text: text, Kind: "user", Priority: "next", Record: rec, Attachments: files})
-	return err
+	if _, err := o.Deliver(ctx, tx, lead, Delivery{Text: text, Kind: "user", Priority: "next", Record: rec, Attachments: files}); err != nil {
+		return err
+	}
+	o.titleAfter(tx, t.ProjectID, store.TitleTruncated)
+	return nil
 }
 
 // liveRefs splits refs into the ones still usable (their retention restarts) and the names of
