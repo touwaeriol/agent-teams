@@ -69,9 +69,9 @@ describe("pending helpers", () => {
       ask("5", "", { conversation_id: "t79", thread_no: 79, status: "answered" }),
       ask("6", "", { conversation_id: "t80", thread_no: 80, audience: "lead" }),
     ];
-    expect(othersByThread(list, "boss")).toEqual([
-      { no: 82, count: 2 },
-      { no: 79, count: 1 },
+    expect(othersByThread(list, "boss").map(({ no, count, card }) => ({ no, count, card: card?.id }))).toEqual([
+      { no: 82, count: 2, card: "2" },
+      { no: 79, count: 1, card: "3" },
     ]);
   });
 });
@@ -126,17 +126,19 @@ describe("PendingDock", () => {
     const tray = () => w.get("[data-pending-tray]");
     expect(tray().text()).toContain("有 3 个待你处理");
     expect(tray().text()).toContain("dev-2 请求权限");
+    // 作答 opens on the arrow's card: the newest before it has been anywhere.
     await tray().findAll("button").find((b) => b.text() === "作答")!.trigger("click");
+    expect(w.get("[data-pager]").text()).toContain("3/3");
+    expect(w.find("[data-plan-summary]").text()).toContain("共 3 步");
+    expect(w.find("[data-plan-summary]").text()).toContain("第一步：建表");
+
+    await w.get("[aria-label='下一张']").trigger("click");
     expect(w.get("[data-pager]").text()).toContain("1/3");
     expect(tray().text()).toContain("问题 a");
-
     await w.get("[aria-label='下一张']").trigger("click");
     expect(w.get("[data-pager]").text()).toContain("2/3");
     expect(tray().text()).toContain("放行");
-    await w.get("[aria-label='下一张']").trigger("click");
-    expect(w.find("[data-plan-summary]").text()).toContain("共 3 步");
-    expect(w.find("[data-plan-summary]").text()).toContain("第一步：建表");
-    await w.get("[aria-label='下一张']").trigger("click");
+    await w.get("[aria-label='上一张']").trigger("click");
     expect(w.get("[data-pager]").text()).toContain("1/3");
 
     // A one-click question answers on pick; the tray then shows the card that took its place.
@@ -148,27 +150,29 @@ describe("PendingDock", () => {
     expect(tray().text()).toContain("有 2 个待你处理");
   });
 
-  it("offers 定位到计划 in the head while a plan card is collapsed, only once when open", async () => {
+  it("locates a plan card with the arrow while collapsed, and with the summary's 定位到计划 once open", async () => {
     const w = mountDock([approval("p", "1", "ExitPlanMode")]);
     await flushPromises();
     const goto = () => w.findAll("button").filter((b) => b.text() === "定位到计划");
-    expect(goto()).toHaveLength(1);
+    expect(w.findAll("[data-locate-arrow]")).toHaveLength(1);
+    expect(goto()).toHaveLength(0);
     await w.get("[data-pending-tray] button[aria-expanded]").trigger("click");
+    expect(w.findAll("[data-locate-arrow]")).toHaveLength(0);
     expect(goto()).toHaveLength(1);
     expect(w.find("[data-plan-summary]").exists()).toBe(true);
   });
 
-  it("starts collapsed on the first card again when the chat changes", async () => {
+  it("starts collapsed on the newest card again when the chat changes", async () => {
     const w = mountDock([ask("a", "1"), ask("b", "2")]);
     await flushPromises();
     await w.get("[data-pending-tray] button[aria-expanded]").trigger("click");
     await w.get("[aria-label='下一张']").trigger("click");
-    expect(w.get("[data-pager]").text()).toContain("2/2");
+    expect(w.get("[data-pager]").text()).toContain("1/2");
     await w.setProps({ cid: "c2" });
     await flushPromises();
     expect(w.get("[data-pending-tray] button[aria-expanded]").attributes("aria-expanded")).toBe("false");
     await w.get("[data-pending-tray] button[aria-expanded]").trigger("click");
-    expect(w.get("[data-pager]").text()).toContain("1/2");
+    expect(w.get("[data-pager]").text()).toContain("2/2");
   });
 
   it("holds the credential confirmations, without 定位", async () => {
@@ -208,7 +212,7 @@ describe("PendingDock", () => {
 describe("OthersWaiting", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("lists the other threads' counts and links to the inbox", async () => {
+  it("lists the other threads' counts, each a link to its newest card, and links to the inbox", async () => {
     const waiting = {
       questions: [ask("1", "", { conversation_id: "t82", thread_no: 82 }), ask("2", "", { conversation_id: "t82", thread_no: 82 }), ask("3", "", { conversation_id: "boss", thread_no: null })],
       reviews: [],
@@ -219,7 +223,8 @@ describe("OthersWaiting", () => {
     await flushPromises();
     expect(v.text()).toContain("#82 ×2");
     expect(v.text()).not.toContain("#null");
-    expect(v.get("a").attributes("href")).toBe("/inbox");
+    expect(v.get("[data-others-link]").attributes("href")).toBe("/projects/p1/threads/82?card=2");
+    expect(v.findAll("a").at(-1)!.attributes("href")).toBe("/inbox");
   });
 });
 
