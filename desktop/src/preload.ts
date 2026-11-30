@@ -31,6 +31,7 @@ if (location.protocol === "file:") {
 // dispatching DOM `contextmenu` and invokes LocalFrameHost::ShowContextMenu. Both travel on the same
 // RenderFrame-associated Mojo pipe, so the main process receives `host:context-target` before `context-menu`.
 if (location.protocol === "http:" || location.protocol === "https:") {
+  // Keep in sync with MAX_CONTEXT_TEXT in contextMenu.ts (sandboxed preload cannot require local modules).
   const MAX_TEXT = 20_000;
   const resolveUrl = (raw: string | null): string | undefined => {
     if (!raw) return undefined;
@@ -49,7 +50,7 @@ if (location.protocol === "http:" || location.protocol === "https:") {
         ipcRenderer.send("host:context-target", null);
         return;
       }
-      const body = kind === "message" ? (el.querySelector<HTMLElement>("[data-ctx-body]") ?? (el as HTMLElement)) : null;
+      const body = kind === "message" ? el.querySelector<HTMLElement>("[data-ctx-body]") : null;
       ipcRenderer.send("host:context-target", {
         kind,
         url: resolveUrl(el.getAttribute("data-ctx-url")),

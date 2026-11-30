@@ -103,6 +103,12 @@ describe("component annotations", () => {
     expect(pendingWrap.attributes("data-ctx")).toBe("message");
     expect(pendingWrap.attributes("data-ctx-id")).toBeUndefined();
     expect(pendingWrap.attributes("data-ctx-url")).toBeUndefined();
+
+    // Image-only user bubble without content has no [data-ctx-body], so preload will not copy wrapper chrome
+    const [imgOnlyBlock] = chatBlocks([message("103", { role: "user", author: "user", content: "" })]);
+    const imgOnlyWrap = mountWith(ChatBlockView, { block: imgOnlyBlock!, threads: [], speakerColor: "#C8622A", pid: "p1" });
+    expect(imgOnlyWrap.attributes("data-ctx")).toBe("message");
+    expect(imgOnlyWrap.find("[data-ctx-body]").exists()).toBe(false);
   });
 
   it("marks ThreadRow, DetailHeader title capsule and ThreadChip", () => {
