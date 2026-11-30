@@ -199,12 +199,13 @@ describe("router guard", () => {
 });
 
 describe("shell and main helpers", () => {
-  it("groups the sidebar: pinned, the rest, archived", () => {
+  it("groups the sidebar: pinned, projects, sessions, archived", () => {
     const p = (id: string, extra: object = {}) => ({ id, name: id, description: "", repos: [], pinned: false, archived: false, ...extra }) as never;
-    const v = sidebarGroups([p("a", { pinned: true }), p("b"), p("c", { archived: true })], "");
+    const v = sidebarGroups([p("a", { pinned: true }), p("b"), p("s", { kind: "session" }), p("c", { archived: true })], "");
     expect(v.groups.map((g) => [g.title, g.items.map((x: { id: string }) => x.id)])).toEqual([
       ["已置顶", ["a"]],
-      ["最近使用", ["b"]],
+      ["项目", ["b"]],
+      ["普通会话", ["s"]],
     ]);
     expect(v.archived).toHaveLength(1);
     expect(sidebarGroups([p("a"), p("b")], "zz").groups).toEqual([]);
