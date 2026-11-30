@@ -5,7 +5,6 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, ref } from "vue";
-import { titleModelKeys } from "@/api/titleModel";
 import type { ProjectView } from "@/api/views";
 import SessionMenu from "@/components/app/session/SessionMenu.vue";
 import SessionTitle from "@/components/app/session/SessionTitle.vue";
@@ -15,7 +14,7 @@ import { thread } from "./fixtures";
 
 const session = (patch: Partial<ProjectView> = {}) =>
   ({
-    id: "s1", kind: "session", name: "修复登录后的跳转", archived: false, waiting: 0, session_status: "finished", title_source: "generated", title_state: "idle",
+    id: "s1", kind: "session", name: "修复登录后的跳转", archived: false, waiting: 0, session_status: "finished", title_source: "generated",
     created_at: "2026-11-14T10:00:00", updated_at: "2026-11-14T11:30:00", ...patch,
   }) as ProjectView;
 
@@ -74,40 +73,21 @@ describe("SessionTitle", () => {
     return mount(SessionTitle, { props: { project: p }, global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] as never[] } });
   }
 
-  it("greys the title and says 生成标题中 while the model writes it", () => {
-    const w = show(session({ name: "帮我看看登录", title_source: "truncated", title_state: "pending" }));
-    expect(w.get("[data-session-title]").classes()).toContain("text-muted-foreground");
-    expect(w.get("[data-title-pending]").text()).toBe("生成标题中");
-  });
-
-  it("shows only the spinner on phones", () => {
-    const w = show(session({ title_state: "pending" }), true);
-    expect(w.get("[data-title-pending]").text()).toBe("");
-    expect(w.get("[data-title-pending]").attributes("aria-label")).toBe("生成标题中");
-  });
-
-  it("fades the generated title in, and drops the mark silently on failure", async () => {
-    const w = show(session({ name: "帮我看看登录", title_source: "truncated", title_state: "pending" }));
-    await w.setProps({ project: session({ name: "修复登录后的跳转", title_state: "idle" }) });
+  it("fades a title taken from a reply in", async () => {
+    const w = show(session({ name: "帮我看看登录", title_source: "truncated" }));
+    await w.setProps({ project: session({ name: "修复登录后的跳转" }) });
     expect(w.get("[data-session-title]").classes()).toContain("at-title-in");
     expect(w.find("[data-title-pending]").exists()).toBe(false);
-
-    const f = show(session({ name: "帮我看看登录", title_source: "truncated", title_state: "pending" }));
-    await f.setProps({ project: session({ name: "帮我看看登录", title_source: "truncated", title_state: "failed" }) });
-    expect(f.find("[data-title-pending]").exists()).toBe(false);
-    expect(f.get("[data-session-title]").classes()).not.toContain("at-title-in");
-    expect(f.get("[data-session-title]").classes()).not.toContain("text-muted-foreground");
-    expect(f.text()).toContain("帮我看看登录");
   });
 
-  it("does not flash a title the user typed while the model was writing", async () => {
-    const w = show(session({ name: "帮我看看登录", title_source: "truncated", title_state: "pending" }));
-    await w.setProps({ project: session({ name: "我起的名字", title_source: "manual", title_state: "idle" }) });
+  it("does not flash a title the user typed", async () => {
+    const w = show(session({ name: "帮我看看登录", title_source: "truncated" }));
+    await w.setProps({ project: session({ name: "我起的名字", title_source: "manual" }) });
     expect(w.get("[data-session-title]").classes()).not.toContain("at-title-in");
   });
 
   it("marks a typed title with a pencil", () => {
-    expect(show(session({ title_source: "manual" })).get("[data-title-manual]").attributes("aria-label")).toBe("手工命名：后台生成的标题不会覆盖");
+    expect(show(session({ title_source: "manual" })).get("[data-title-manual]").attributes("aria-label")).toBe("手工命名：不会被回复里的标题覆盖");
     expect(show(session()).find("[data-title-manual]").exists()).toBe(false);
   });
 
@@ -135,23 +115,19 @@ describe("SessionTitle", () => {
 });
 
 describe("row hover text", () => {
-  it("names the title's source, state and times of a session", () => {
+  it("names the title's source, status and times of a session", () => {
     const tip = sessionTip(session()).split("\n");
     expect(tip[0]).toBe("修复登录后的跳转");
-    expect(tip).toContain("标题来源：模型生成");
+    expect(tip).toContain("标题来源：取自回复标题");
     expect(tip).toContain("状态：已完成");
     expect(tip).toContain("创建：2026年11月14日 10:00");
     expect(tip).toContain("最后更新：2026年11月14日 11:30");
   });
 
-  it("says when the title is being written or could not be", () => {
-    expect(sessionTip(session({ title_source: "truncated", title_state: "pending" }))).toContain("正在生成标题");
-    expect(sessionTip(session({ title_source: "manual", title_state: "failed" }))).toContain("标题生成失败，沿用原标题");
-    expect(sessionTip(session({ title_source: "fallback", title_state: "failed" }))).toContain("标题生成失败，沿用首条消息");
-    const failed = sessionTip(session({ title_source: "truncated", title_state: "failed", waiting: 2 }));
-    expect(failed).toContain("标题来源：首条消息截断");
-    expect(failed).toContain("标题生成失败，沿用首条消息");
-    expect(failed).toContain("状态：等你处理");
+  it("names the other sources, and 等你处理 while cards wait", () => {
+    const tip = sessionTip(session({ title_source: "truncated", waiting: 2 }));
+    expect(tip).toContain("标题来源：首条消息截断");
+    expect(tip).toContain("状态：等你处理");
     expect(titleSourceLabel("manual")).toBe("手工命名");
     expect(titleSourceLabel("fallback")).toBe("兜底");
   });
@@ -171,15 +147,13 @@ describe("SessionMenu", () => {
   });
 
   /** The session header: title and ⋯ menu sharing `editing`, as on SessionPage. */
-  function header(p: ProjectView, enabled: boolean) {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ enabled }));
+  function header(p: ProjectView) {
     const qc = new QueryClient();
-    qc.setQueryData(titleModelKeys.config, { enabled });
     const Host = defineComponent(() => {
       const editing = ref(false);
       return () => [
         h(SessionTitle, { project: p, editing: editing.value, "onUpdate:editing": (v: boolean) => (editing.value = v) }),
-        h(SessionMenu, { project: p, onRename: () => (editing.value = true) }),
+        h(SessionMenu, { onRename: () => (editing.value = true) }),
       ];
     });
     return mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] as never[] }, attachTo: document.body });
@@ -189,27 +163,13 @@ describe("SessionMenu", () => {
     await vi.waitFor(() => expect(items().length).toBeGreaterThan(0));
   }
 
-  it("offers 用模型重新生成标题 only with a title model, disabled while one is being written", async () => {
-    const off = header(session(), false);
-    await open(off);
-    expect(item("重命名")).toBeDefined();
-    expect(item("用模型重新生成标题")).toBeUndefined();
-    off.unmount();
-    document.body.innerHTML = "";
-
-    const on = header(session(), true);
-    await open(on);
-    expect(item("用模型重新生成标题")!.getAttribute("aria-disabled")).not.toBe("true");
-    on.unmount();
-    document.body.innerHTML = "";
-
-    const busy = header(session({ title_state: "pending" }), true);
-    await open(busy);
-    expect(item("用模型重新生成标题")!.getAttribute("aria-disabled")).toBe("true");
+  it("offers only 重命名", async () => {
+    await open(header(session()));
+    expect(items().map((e) => e.textContent?.trim())).toEqual(["重命名"]);
   });
 
   it("⋯ → 重命名 edits in place, and the field stays open after the menu closes", async () => {
-    const w = header(session(), false);
+    const w = header(session());
     await open(w);
     item("重命名")!.click();
     await vi.waitFor(() => expect(w.find("input").exists()).toBe(true));
