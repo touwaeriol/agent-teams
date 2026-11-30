@@ -12,6 +12,9 @@ import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys, useProject, useThreadByNo } from "@/api/queries";
 import StatusPill from "@/components/app/StatusPill.vue";
+import ChatViewport from "@/components/app/outline/ChatViewport.vue";
+import ComposerTop from "@/components/app/outline/ComposerTop.vue";
+import OutlineButton from "@/components/app/outline/OutlineButton.vue";
 import SessionConfirm from "@/components/app/session/SessionConfirm.vue";
 import SessionWorkspace from "@/components/app/session/SessionWorkspace.vue";
 import LeadComposer from "@/components/app/thread/LeadComposer.vue";
@@ -72,6 +75,7 @@ function goOn() {
         <h1 class="min-w-0 truncate text-[15px] font-semibold">{{ project.data.value.name }}</h1>
         <StatusPill v-if="look" :tone="look.tone" :label="look.label" :spin="look.spin" :icon="look.icon" data-testid="session-status" />
         <div class="ml-auto flex items-center gap-1.5">
+          <OutlineButton :cid="thread.id" />
           <button
             type="button"
             :aria-label="panel ? $t('隐藏会话信息') : $t('显示会话信息')"
@@ -85,16 +89,17 @@ function goOn() {
           </button>
         </div>
       </header>
-      <div class="scroll-thin min-h-0 flex-1 overflow-y-auto">
+      <ChatViewport :cid="thread.id">
         <div class="at-reading flex min-w-0 flex-col px-5 pb-6 pt-5 sm:px-6 sm:pt-8">
           <ThreadChat :pid="pid" :thread="thread" :compact="false" session />
           <SessionConfirm v-if="finished" :pending="resolve.isPending.value" @resolve="resolve.mutate()" @continue="goOn" />
         </div>
-      </div>
+      </ChatViewport>
       <ThreadWakeups :pid="pid" :no="thread.no" class="at-reading mx-3 mb-2 shrink-0 sm:mx-6" />
       <div v-if="thread.main_tasks.length" class="at-reading shrink-0 px-3 pb-2 sm:px-6">
         <PlanChecklist :steps="thread.main_tasks" :open="true" list-class="max-h-[min(40vh,280px)]" />
       </div>
+      <ComposerTop :cid="thread.id" class="at-reading px-3 sm:px-6" />
       <LeadComposer :pid="pid" :thread="thread" session class="at-reading px-3 pb-3 sm:px-6 sm:pb-5" />
     </div>
     <aside v-if="wide && panel" :aria-label="$t('会话信息')" class="flex w-[340px] shrink-0 flex-col border-l bg-sidebar" data-testid="session-panel">

@@ -572,6 +572,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/conversations/{cid}/turns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every user message of the conversation as a light index (navigation rail, outline) */
+        get: operations["list-turns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/deliverables/{id}": {
         parameters: {
             query?: never;
@@ -5680,6 +5697,23 @@ export interface components {
             /** Format: int64 */
             output: number;
         };
+        TurnView: {
+            /**
+             * Format: int64
+             * @description How many files were attached
+             */
+            attachments: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Sent as an interrupt */
+            interrupt: boolean;
+            /** @description The message's first 120 characters */
+            preview: string;
+            /** @description First line of the employee's first reply after this message ('' if none yet) */
+            reply_preview: string;
+        };
         UpdateGitCredInputBody: {
             /** Format: date-time */
             expires_at?: string;
@@ -7308,6 +7342,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuestionView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "list-turns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnView"][] | null;
                 };
             };
             /** @description Error */
