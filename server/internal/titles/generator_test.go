@@ -296,3 +296,16 @@ func TestRestartEndsPending(t *testing.T) {
 	}
 	f.expect(p.ID, "会话导航条与刻度压缩方案", store.TitleGenerated, store.TitleIdle)
 }
+
+// TestRenameDuringFailedGeneration: the user renames the session while the model is writing (the
+// rename resets the state to idle, as PATCH does) and the model then fails: manual + idle stays.
+func TestRenameDuringFailedGeneration(t *testing.T) {
+	f := newFixture(t, true)
+	p := f.session("修登录页", store.TitleTruncated, "user:修登录页")
+	f.setAnswer(func(string) (int, string) {
+		f.exec(`UPDATE at_projects SET name = '用户改的', title_source = 'manual', title_state = 'idle' WHERE id = $1`, p.ID)
+		return 503, ""
+	})
+	f.g.Kick(p.ID, store.TitleTruncated)
+	f.expect(p.ID, "用户改的", store.TitleManual, store.TitleIdle)
+}
