@@ -1,12 +1,12 @@
 // vue-query composables over the API client. Query keys live in `keys` (same arrays as
 // web/src/api/queries.ts) so the SSE layer (events.ts) and mutations update exactly the same
 // cache entries. Arguments are MaybeRefOrGetter: pass a ref, a getter or a plain value.
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData } from "@tanstack/vue-query";
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { batchById } from "@/lib/batch";
-import { liveStaleTime, type AnyQuery } from "@/lib/liveCache";
+import { LIVE_MAX_MS, liveStaleTime, type AnyQuery } from "@/lib/liveCache";
 import { client, list, unwrap } from "./client";
-import type { GitCredentialView, GitRepoView, MessageView, Page, ProjectServersView, ServerView, SshAuditPage, ThreadDetail, ThreadView } from "./views";
+import type { GitCredentialView, GitRepoView, MessageView, Page, ProjectServersView, ServerView, SshAuditPage, ThreadDetail, ThreadView, UserView } from "./views";
 
 type Arg<T = string> = MaybeRefOrGetter<T>;
 
@@ -47,6 +47,8 @@ export const keys = {
   search: (pid: string, q: string) => ["p", pid, "search", q] as const,
   messages: (cid: string) => ["c", cid, "messages"] as const,
   questions: (cid: string) => ["c", cid, "questions"] as const,
+  /** Every user message of a conversation, light (GET /turns); kept current by message events. */
+  turns: (cid: string) => ["c", cid, "turns"] as const,
   thread: (tid: string) => ["t", tid] as const,
   /** The id of a project's thread by number, for a thread opened before the list has it. */
   threadNo: (pid: string, no: number) => ["p", pid, "thread-no", no] as const,
@@ -125,10 +127,15 @@ const val = (v: Arg<string | undefined | null>) => toValue(v) ?? "";
 export const useMe = () =>
   useQuery({ queryKey: keys.me, queryFn: () => unwrap(client.GET("/api/me")), retry: false, staleTime: 60_000 });
 
-export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: () => list(client.GET("/api/projects")) });
+/** Signed-in user's id from the query cache without starting a query; undefined when signed out or not loaded. */
+export const currentUserId = (qc: QueryClient): string | undefined => qc.getQueryData<UserView | null>(keys.me)?.id;
+
+// Projects, a project and a conversation's model are not in the project stream: the user stream's project frames
+// (api/events.ts) and the pages' own changes mark them stale, so they wait LIVE_MAX_MS before a mount refetches them.
+export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: () => list(client.GET("/api/projects")), staleTime: LIVE_MAX_MS });
 
 export const useProject = (pid: Arg) =>
-  useKeyed(() => keys.project(val(pid)), () => unwrap(client.GET("/api/projects/{pid}", path({ pid: val(pid) }))), { enabled: has(pid) });
+  useKeyed(() => keys.project(val(pid)), () => unwrap(client.GET("/api/projects/{pid}", path({ pid: val(pid) }))), { enabled: has(pid), staleTime: LIVE_MAX_MS });
 
 // Fetchers shared by the hooks below and api/prefetch.ts.
 export const fetchCoordinator = (pid: string) => unwrap(client.GET("/api/projects/{pid}/coordinator", path({ pid })));
@@ -136,6 +143,7 @@ export const fetchThreads = (pid: string) => unwrap(client.GET("/api/projects/{p
 export const fetchQuestions = (cid: string) => unwrap(client.GET("/api/conversations/{cid}/questions", { params: { path: { cid }, query: { status: "all" } } }));
 export const fetchMessages = (cid: string, before?: string) =>
   unwrap(client.GET("/api/conversations/{cid}/messages", { params: { path: { cid }, query: { limit: MESSAGE_PAGE, before } } }));
+export const fetchTurns = (cid: string) => unwrap(client.GET("/api/conversations/{cid}/turns", path({ cid }))).then((l) => l ?? []);
 export const fetchConversationModel = (cid: string) => unwrap(client.GET("/api/conversations/{cid}/model", path({ cid })));
 
 export const useCoordinator = (pid: Arg) =>
@@ -234,6 +242,10 @@ export const useQuestions = (cid: Arg<string | undefined>) =>
     { enabled: has(cid), staleTime: liveStaleTime },
   );
 
+/** The conversation's user turns (rail, outline): fetched once, then new messages are appended by events.ts. */
+export const useUserTurns = (cid: Arg<string | undefined>) =>
+  useKeyed(() => keys.turns(val(cid)), () => fetchTurns(val(cid)), { enabled: has(cid), staleTime: liveStaleTime });
+
 export const MESSAGE_PAGE = 50;
 export type MessagePages = InfiniteData<Page<MessageView>, string | undefined>;
 /** Paging of a conversation's messages (useMessages, prefetch). */
@@ -271,7 +283,7 @@ export const useDeliverables = (pid: Arg, kind: Arg, q: Arg, noImages = false) =
           params: { path: { pid: val(pid) }, query: { kind: val(kind) || undefined, q: val(q) || undefined, no_images: noImages || undefined } },
         }),
       ),
-    { enabled: has(pid) },
+    { enabled: has(pid), staleTime: liveStaleTime },
   );
 
 /** Deliverables by id, one request per project for all the lookups of a tick (each message asks for its own ids). */
@@ -309,12 +321,13 @@ export const useThreadDeliverables = (pid: Arg, no: MaybeRefOrGetter<number>, en
           params: { path: { pid: val(pid) }, query: { thread: toValue(no), no_images: true, limit: 200 } },
         }),
       ),
-    { enabled: () => Boolean(toValue(pid)) && toValue(no) > 0 && toValue(enabled) },
+    { enabled: () => Boolean(toValue(pid)) && toValue(no) > 0 && toValue(enabled), staleTime: liveStaleTime },
   );
 
 export const useSchedules = (pid: Arg, enabled: Arg<boolean> = true) =>
   useKeyed(() => keys.schedules(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/schedules", path({ pid: val(pid) }))), {
     enabled: () => Boolean(toValue(pid)) && toValue(enabled),
+    staleTime: liveStaleTime,
   });
 
 /** The schedules that wake thread `no` (its lead or a member on one of its tasks), not the whole project's list. */
@@ -322,7 +335,7 @@ export const useThreadSchedules = (pid: Arg, no: Arg<number>) =>
   useKeyed(
     () => keys.threadSchedules(val(pid), toValue(no)),
     () => unwrap(client.GET("/api/projects/{pid}/schedules", { params: { path: { pid: val(pid) }, query: { thread_no: toValue(no) } } })),
-    { enabled: has(pid) },
+    { enabled: has(pid), staleTime: liveStaleTime },
   );
 
 export const useScheduleRuns = (pid: Arg, id: Arg, enabled: Arg<boolean> = true) =>
@@ -407,7 +420,7 @@ export const useBuiltinCommands = () => useQuery({ queryKey: keys.builtinCommand
 /** Every conversation's /model state (the models shown in the chat boxes): stale after a role or project model change. */
 export const conversationModels = { predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[0] === "c" && q.queryKey[2] === "model" };
 export const useConversationModel = (cid: Arg) =>
-  useKeyed(() => keys.conversationModel(val(cid)), () => fetchConversationModel(val(cid)), { enabled: has(cid) });
+  useKeyed(() => keys.conversationModel(val(cid)), () => fetchConversationModel(val(cid)), { enabled: has(cid), staleTime: LIVE_MAX_MS });
 /** A session's permission mode, model and effort (refetched on session_controls events). */
 export const useSessionControls = (pid: Arg) =>
   useKeyed(() => keys.sessionControls(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/session-controls", path({ pid: val(pid) }))), { enabled: has(pid) });

@@ -86,9 +86,11 @@ describe("what is written", () => {
   });
 
   it("the white list", () => {
-    for (const k of [keys.me, keys.projects, keys.project("p1"), keys.threads("p1"), keys.coordinator("p1"), keys.waiting("p1"), keys.thread("t1"), keys.tasks("t1"), keys.members("t1"), keys.messages("c1")])
+    for (const k of [keys.me, keys.projects, keys.project("p1"), keys.threads("p1"), keys.coordinator("p1"), keys.waiting("p1"), keys.thread("t1"), keys.tasks("t1"), keys.members("t1"), keys.messages("c1"), keys.questions("c1"), keys.deliverables("p1", "", "", true)])
       expect(persisted(k)).toBe(true);
-    for (const k of [keys.scheduling, keys.sessions, keys.office("p1"), keys.overview("p1"), keys.mail("t1"), keys.questions("c1"), keys.contextDetail("c1"), keys.nodes, keys.deliverables("p1")])
+    // The board's strip only: no other kind, search, lone images or thread list of deliverables.
+    for (const k of [keys.scheduling, keys.sessions, keys.office("p1"), keys.overview("p1"), keys.mail("t1"), keys.contextDetail("c1"), keys.nodes, keys.deliverables("p1"),
+      keys.deliverables("p1", "design", "", true), keys.deliverables("p1", "", "x", true), keys.threadDeliverables("p1", 3), keys.allDeliverables("p1")])
       expect(persisted(k)).toBe(false);
   });
 

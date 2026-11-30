@@ -36,6 +36,8 @@ type ProjectView struct {
 	WorkflowsEnabled  []string  `json:"workflows_enabled" doc:"Workflows (流程图) off by default that its thread leads follow anyway (ids)"`
 	WorkflowsDisabled []string  `json:"workflows_disabled" doc:"Workflows on by default that its thread leads do not follow (ids); the rest of the on-by-default ones apply (the lead picks the one that fits each task)"`
 	Kind              string    `json:"kind" enum:"project,session" doc:"project, or session (多仓库会话: one employee the user talks to directly in thread 1; no coordinator)"`
+	TitleSource       string    `json:"title_source" enum:"manual,generated,truncated,fallback" doc:"Where name came from: manual (typed by the user; a generated title never replaces it), generated (the title model), truncated (the first line of a session's first message), fallback (a session started with attachments only)"`
+	TitleState        string    `json:"title_state" enum:"idle,pending,failed" doc:"The title model writing a session's title: pending while it runs, failed when it could not (the name stays); changes come as project events"`
 	Waiting           int       `json:"waiting"`
 	ThreadsActive     int       `json:"threads_active"`
 	SessionStatus     string    `json:"session_status" doc:"A session's state for the sidebar ('' for a project), the same rule as the session page: working (in a turn, waking or using a tool), finished (not in a turn and nothing to answer: 已完成), resolved (the user confirmed: 已解决), attention (node offline, session crashed or no node can run it: 等你处理), queued (waiting for a slot), or the thread's status (queued, waiting, review, paused, failed). Open cards are in waiting"`
@@ -53,7 +55,7 @@ func ProjectViewOf(p store.Project, d Delivery) ProjectView {
 		Pinned: p.Pinned, Archived: p.Archived,
 		WorkMode: p.WorkMode, AutoApprove: p.AutoApprove, MergePolicy: p.MergePolicy,
 		Delivery: d, OfficeLayout: p.OfficeLayout, Icon: p.Icon, CoordinatorModel: p.CoordinatorModel,
-		ThreadModel: p.ThreadModel, ThreadCodexModel: p.ThreadCodexModel, ThreadEffort: p.ThreadEffort, AutoResume: p.AutoResume, WorkflowsEnabled: nonNilStrings(p.WorkflowsEnabled), WorkflowsDisabled: nonNilStrings(p.WorkflowsDisabled), Kind: p.Kind, Waiting: p.Waiting,
+		ThreadModel: p.ThreadModel, ThreadCodexModel: p.ThreadCodexModel, ThreadEffort: p.ThreadEffort, AutoResume: p.AutoResume, WorkflowsEnabled: nonNilStrings(p.WorkflowsEnabled), WorkflowsDisabled: nonNilStrings(p.WorkflowsDisabled), Kind: p.Kind, TitleSource: p.TitleSource, TitleState: p.TitleState, Waiting: p.Waiting,
 		ThreadsActive: p.ThreadsActive, SessionStatus: p.SessionStatus, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 }
 
@@ -248,7 +250,10 @@ func (s *Server) projectChanges(ctx context.Context, userID string, cur store.Pr
 	if b.Name != nil && strings.TrimSpace(*b.Name) == "" {
 		return nil, invalid([]FieldError{{Path: "name", Message: "请填写项目名称"}}, "请填写项目名称")
 	}
-	add(b.Name != nil, "name", strings.TrimSpace(deref(b.Name)))
+	renamed := b.Name != nil && strings.TrimSpace(*b.Name) != cur.Name
+	add(renamed, "name", strings.TrimSpace(deref(b.Name)))
+	add(renamed, "title_source", store.TitleManual)
+	add(renamed, "title_state", store.TitleIdle) // a typed name ends any failed (or running) generation
 	add(b.Description != nil, "description", deref(b.Description))
 	add(b.Context != nil, "context", deref(b.Context))
 	add(b.Pinned != nil, "pinned", deref(b.Pinned))

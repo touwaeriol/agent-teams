@@ -3,12 +3,10 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -30,8 +28,8 @@ type SessionRepoRef struct {
 
 // SessionInput is POST /api/sessions.
 type SessionInput struct {
-	Message string           `json:"message" minLength:"1" maxLength:"50000" doc:"The task: the employee's first message"`
-	Title   string           `json:"title,omitempty" maxLength:"200" doc:"'' = the first line of message"`
+	Message string           `json:"message" maxLength:"50000" doc:"The task: the employee's first message; required unless attachments are given"`
+	Title   string           `json:"title,omitempty" maxLength:"200" doc:"'' = the first line of message (title_source truncated), or 附件会话（…） when there is only attachments (fallback); a configured title model then writes one (generated)"`
 	Repos   []SessionRepoRef `json:"repos" maxItems:"20" doc:"Repositories, all checked out side by side in the employee's directory; [] = none: the employee works in a local folder on the node it starts on, pinned there"`
 	Role    string           `json:"role,omitempty" maxLength:"64" doc:"Member role template the employee is made from; '' = the first member role"`
 	Runtime string           `json:"runtime,omitempty" maxLength:"32" doc:"The agent (CLI) the session runs on: one of the role's runtimes; '' = the role's (several: spread like any employee). Fixed once the session starts"`
@@ -77,7 +75,8 @@ func (s *Server) createSession(ctx context.Context, in *createSessionInput) (*se
 	}
 	b := in.Body
 	message := strings.TrimSpace(b.Message)
-	if message == "" {
+	attachments := dedupeIDs(b.Attachments) // drops blank ids: [""] is no attachment
+	if message == "" && len(attachments) == 0 {
 		return nil, invalid([]FieldError{{Path: "message", Message: "请写下要做什么"}}, "请写下要做什么")
 	}
 	// No repository: the employee works in a local folder on the node it starts on (#53).
@@ -90,8 +89,10 @@ func (s *Server) createSession(ctx context.Context, in *createSessionInput) (*se
 		return nil, err
 	}
 	start.Message, start.Repos = message, sessionRepos(repos, b.Repos)
-	start.Attachments = dedupeIDs(b.Attachments)
-	row, err := s.createSessionProject(ctx, p.User.ID, start.Title, repos, start.Attachments)
+	start.Attachments = attachments
+	var source string
+	start.Title, source = s.sessionName(ctx, p.User.ID, b.Title, message, start.Attachments)
+	row, err := s.createSessionProject(ctx, p.User.ID, start.Title, source, repos, start.Attachments)
 	switch {
 	case errors.Is(err, store.ErrAttachmentExpired):
 		return nil, failErr(http.StatusGone, "attachment_expired", err)
@@ -127,10 +128,6 @@ func (s *Server) sessionStart(ctx context.Context, userID string, b SessionInput
 		}
 		node = &n
 	}
-	title := strings.TrimSpace(b.Title)
-	if title == "" {
-		title = titleOf(b.Message)
-	}
 	rt := strings.TrimSpace(b.Runtime)
 	if rt != "" && !slices.Contains(role.RuntimeList(), rt) {
 		m := msg.T("这个岗位没有配置 {runtime}", "runtime", runtimes.Of(rt).Title)
@@ -154,7 +151,7 @@ func (s *Server) sessionStart(ctx context.Context, userID string, b SessionInput
 	if err := checkSessionControls(role, sessRT, b.PermissionMode, b.Effort); err != nil {
 		return platform.SessionStart{}, err
 	}
-	return platform.SessionStart{Title: title, Role: role, Runtime: rt, Model: strings.TrimSpace(b.Model), PermissionMode: b.PermissionMode,
+	return platform.SessionStart{Role: role, Runtime: rt, Model: strings.TrimSpace(b.Model), PermissionMode: b.PermissionMode,
 		Effort: strings.TrimSpace(b.Effort), NodeID: b.NodeID, Branch: strings.TrimSpace(b.Branch)}, nil
 }
 
@@ -225,33 +222,20 @@ func (s *Server) sessionRole(ctx context.Context, userID, name string) (store.Ro
 	return store.Role{}, invalidField("role", m)
 }
 
-// sessionTitleRunes bounds a title taken from the first message.
-const sessionTitleRunes = 40
-
-// titleOf is the first non-empty line of the message, shortened.
-func titleOf(message string) string {
-	line := strings.TrimSpace(message)
-	if i := strings.IndexByte(line, '\n'); i >= 0 {
-		line = strings.TrimSpace(line[:i])
-	}
-	if utf8.RuneCountInString(line) > sessionTitleRunes {
-		line = string([]rune(line)[:sessionTitleRunes]) + "…"
-	}
-	return line
-}
-
 // createSessionProject stores the session; a name another project or session has gets a number.
-func (s *Server) createSessionProject(ctx context.Context, userID, title string, repos []store.ProjectRepo, attachments []string) (store.Project, error) {
-	np := store.NewProject{Name: title, Repos: repos, WorkMode: "worktree", Kind: store.KindSession, Delivery: []byte(`{}`),
-		Attachments: attachments, AttachmentTTL: s.cfg.AttachmentTTL}
-	for i := 2; i <= 50; i++ {
-		row, err := s.store.CreateProject(ctx, userID, np)
-		if !errors.Is(err, store.ErrConflict) {
-			return row, err
-		}
-		np.Name = fmt.Sprintf("%s (%d)", title, i)
+func (s *Server) createSessionProject(ctx context.Context, userID, title, source string, repos []store.ProjectRepo, attachments []string) (store.Project, error) {
+	np := store.NewProject{Repos: repos, WorkMode: "worktree", Kind: store.KindSession, Delivery: []byte(`{}`),
+		TitleSource: source, Attachments: attachments, AttachmentTTL: s.cfg.AttachmentTTL}
+	var row store.Project
+	err := store.TryNumbered(title, func(name string) (err error) {
+		np.Name = name
+		row, err = s.store.CreateProject(ctx, userID, np)
+		return err
+	})
+	if errors.Is(err, store.ErrConflict) {
+		return store.Project{}, fail(http.StatusConflict, "project_exists", "同名的会话太多了，换个标题吧")
 	}
-	return store.Project{}, fail(http.StatusConflict, "project_exists", "同名的会话太多了，换个标题吧")
+	return row, err
 }
 
 // dedupeIDs drops repeated and empty ids, keeping the order.

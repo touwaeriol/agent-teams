@@ -1,0 +1,145 @@
+// Jumping to a message or a card in a chat column: load older pages until its anchor is in the
+// DOM, scroll it to the middle and flash it. Shared by the rail, the outline, ?msg= links and the
+// pending-cards tray. While pages load, the column's top reads 正在加载更早的消息 k/n 页 (loadingOlder).
+import { useQueryClient } from "@tanstack/vue-query";
+import { nextTick, onScopeDispose, reactive, toValue, watch, type MaybeRefOrGetter } from "vue";
+import { flattenMessages, keys, MESSAGE_PAGE, useMessages, type MessagePages } from "@/api/queries";
+import type { TurnView } from "@/api/views";
+import { $t } from "@/i18n";
+import { messageAnchor } from "./forward";
+import { toast } from "./toast";
+import { turnAt } from "./turns";
+
+/** A message (msg-<id>) or a card in the chat (q-<question id>, created_at to estimate the pages). */
+export type JumpTarget = { message: number | string } | { question: string; at?: string };
+
+/** The DOM id of a card drawn in the chat column. */
+export const questionAnchor = (id: string) => `q-${id}`;
+
+export const anchorOf = (t: JumpTarget) => ("message" in t ? messageAnchor(t.message) : questionAnchor(t.question));
+
+/** Most pages one jump loads (50 messages each) before it gives up. */
+export const MAX_JUMP_PAGES = 200;
+
+/** Pages being loaded for a jump, per conversation: page k of about n (n 0 = unknown). */
+const loading = reactive(new Map<string, { page: number; total: number }>());
+export const loadingOlder = (cid: string | undefined) => (cid ? loading.get(cid) : undefined);
+/** The latest jump per conversation: a newer one cancels the one still paging (it stops and leaves the progress alone). */
+const latest = new Map<string, number>();
+const activeRun = new Map<string, number>();
+type JumpHandlers = { hit: (el: HTMLElement) => void; miss?: () => void };
+const listeners = new Map<string, Set<JumpHandlers>>();
+
+/** True while a jump in `cid` is still locating or scrolling to its target. */
+export const isJumping = (cid: string | undefined): boolean => Boolean(cid && activeRun.has(cid));
+
+/** Notifies `onHit` when `useJumpToMessage` reveals a target in `cid`, or `onMiss` when a jump ends without landing. */
+export function onConversationJump(cid: string, onHit: (el: HTMLElement) => void, onMiss?: () => void): () => void {
+  const entry: JumpHandlers = { hit: onHit, miss: onMiss };
+  let set = listeners.get(cid);
+  if (!set) listeners.set(cid, (set = new Set()));
+  set.add(entry);
+  return () => {
+    set.delete(entry);
+    if (!set.size) listeners.delete(cid);
+  };
+}
+
+/**
+ * About how many pages still hold the target: the turns between it and the oldest loaded
+ * message, times the loaded messages per turn. 0 when it cannot tell.
+ */
+export function pagesToLoad(turns: TurnView[] | undefined, loaded: { id: number | string }[], target: JumpTarget): number {
+  if (!turns?.length || !loaded.length) return 0;
+  const oldest = Number(loaded[0].id);
+  const at = "message" in target ? turns.findIndex((t) => t.id === Number(target.message)) : target.at ? turnAt(turns, target.at) : -1;
+  if (at < 0) return 0;
+  const missing = turns.filter((t, i) => i >= at && t.id < oldest).length;
+  if (!missing) return 0;
+  const shown = Math.max(1, turns.filter((t) => t.id >= oldest).length);
+  return Math.ceil((missing * loaded.length) / shown / MESSAGE_PAGE);
+}
+
+/** Scrolls the element to the middle and flashes it (styles/index.css .at-flash). */
+export function reveal(el: HTMLElement) {
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.classList.remove("at-flash");
+  void el.offsetWidth;
+  el.classList.add("at-flash");
+  setTimeout(() => el.classList.remove("at-flash"), 2000);
+}
+
+/**
+ * jump(target) resolves true once the target is on screen; false when it is not in the conversation
+ * or an older page failed to load (a toast says which), or when a newer jump in the same
+ * conversation took over or the component switched conversations / went away (silently).
+ */
+export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
+  const qc = useQueryClient();
+  const messages = useMessages(cid);
+  /** This component's latest jump: dropped when the component switches conversations or goes away, so it ends quietly elsewhere. */
+  let mine: { c: string; run: number } | undefined;
+  function abortMine() {
+    if (!mine || activeRun.get(mine.c) !== mine.run) return;
+    const { c, run } = mine;
+    mine = undefined;
+    latest.set(c, run + 1);
+    loading.delete(c);
+    activeRun.delete(c);
+    listeners.get(c)?.forEach((h) => h.miss?.());
+  }
+  watch(
+    () => toValue(cid),
+    (next, prev) => {
+      if (next !== prev) abortMine();
+    },
+    { flush: "sync" },
+  );
+  onScopeDispose(abortMine);
+
+  async function jump(target: JumpTarget): Promise<boolean> {
+    const c = toValue(cid);
+    if (!c) return false;
+    const id = anchorOf(target);
+    const loaded = () => flattenMessages(qc.getQueryData<MessagePages>(keys.messages(c)));
+    const total = pagesToLoad(qc.getQueryData<TurnView[]>(keys.turns(c)), loaded(), target);
+    const run = (latest.get(c) ?? 0) + 1;
+    latest.set(c, run);
+    activeRun.set(c, run);
+    mine = { c, run };
+    let landed = false;
+    const current = () => latest.get(c) === run && toValue(cid) === c;
+    try {
+      for (let page = 0; ; page += 1) {
+        await nextTick();
+        if (!current()) return false;
+        const el = document.getElementById(id);
+        if (el) {
+          landed = true;
+          reveal(el);
+          listeners.get(c)?.forEach((h) => h.hit(el));
+          return true;
+        }
+        if (!messages.hasNextPage.value || page >= MAX_JUMP_PAGES) {
+          toast.info("message" in target ? $t("没找到要跳转的消息，它可能已被删除") : $t("对话里找不到这张卡片了"));
+          return false;
+        }
+        loading.set(c, { page: page + 1, total: total && Math.max(total, page + 1) });
+        const older = await messages.fetchNextPage();
+        if (older.isError && current()) {
+          toast.error($t("加载更早的消息失败，请稍后再试"));
+          return false;
+        }
+      }
+    } finally {
+      if (mine?.c === c && mine.run === run) mine = undefined;
+      if (current()) {
+        loading.delete(c);
+        activeRun.delete(c);
+        if (!landed) listeners.get(c)?.forEach((h) => h.miss?.());
+      }
+    }
+  }
+
+  return { jump };
+}

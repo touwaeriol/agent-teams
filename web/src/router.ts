@@ -3,12 +3,13 @@
 import type { QueryClient } from "@tanstack/vue-query";
 import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteLocationRaw, type RouteRecordRaw, type RouteRecordRedirectOption, type RouterHistory } from "vue-router";
 import { client, unwrap } from "@/api/client";
-import { keys } from "@/api/queries";
+import { currentUserId, keys } from "@/api/queries";
 import { rememberBoard } from "@/components/shell/lastBoard";
 import { lastProject, nextLastProject } from "@/components/shell/lastProject";
 import { $t } from "@/i18n";
 import { PHONE, matches } from "@/lib/media";
 import { mainScroll } from "@/lib/mainScroll";
+import { rememberVisit } from "@/lib/recentNav";
 import { isChunkLoadError, reloadTo } from "@/lib/staleChunk";
 import { toast } from "@/lib/toast";
 import type { UserView } from "@/api/views";
@@ -30,6 +31,10 @@ export const projectRoutes: RouteRecordRaw[] = [
   { path: "/projects/:pid/threads/:no/full", component: () => import("@/pages/ThreadPage.vue") },
   { path: "/projects/:pid/threads/:no/:tab", component: board },
   { path: "/projects/:pid/deliverables", component: () => import("@/pages/Deliverables.vue") },
+  // Full-screen pages inside the shell (meta.full: no sidebar or tab bar; the drawer still opens): the project stream
+  // and the cache it keeps stay up while they are open.
+  { path: "/projects/:pid/deliverables/:id", component: () => import("@/pages/DesignViewer.vue"), meta: { full: true } },
+  { path: "/projects/:pid/office", component: () => import("@/pages/Office.vue"), meta: { full: true } },
   { path: "/projects/:pid/files", component: () => import("@/pages/ProjectFiles.vue") },
   { path: "/projects/:pid/shared-files", redirect: (to) => `/projects/${String(to.params.pid)}/files` },
   { path: "/projects/:pid/settings", component: board },
@@ -69,8 +74,6 @@ const moved = (path: string): RouteRecordRedirectOption => (to) => ({ path, quer
 
 export const routes: RouteRecordRaw[] = [
   { path: "/login", component: () => import("@/pages/Login.vue"), meta: { public: true } },
-  { path: "/projects/:pid/office", component: () => import("@/pages/Office.vue") },
-  { path: "/projects/:pid/deliverables/:id", component: () => import("@/pages/DesignViewer.vue") },
   { path: "/", component: () => import("@/components/shell/ProjectShellRoute.vue"), children: projectRoutes },
   { path: "/", component: () => import("@/components/shell/SettingsShellRoute.vue"), children: settingsRoutes },
   { path: "/admin", component: () => import("@/components/shell/AdminShellRoute.vue"), meta: { admin: true }, children: adminRoutes },
@@ -123,7 +126,9 @@ export function makeRouter(qc: QueryClient, history: RouterHistory = createWebHi
   router.afterEach((to, _from, failure) => {
     if (failure) return;
     lastProject.value = nextLastProject(lastProject.value, to.path);
-    rememberBoard(qc.getQueryData<UserView | null>(keys.me)?.id, to.path, to.query);
+    const userId = currentUserId(qc);
+    rememberBoard(userId, to.path, to.query);
+    rememberVisit(userId, to.path);
   });
   // A page opened before a deploy cannot load the new build's chunks: load the target as a new page instead of stopping
   // (once; if that page fails the same way, ask the user to refresh).

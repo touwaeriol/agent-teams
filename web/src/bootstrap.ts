@@ -18,8 +18,10 @@ const queryClient = new QueryClient({
       // Switching away from a project and back keeps its cache (the stream resumes and replays).
       gcTime: 30 * 60_000,
       // Polling (refetchInterval) pauses while the tab is in the background (the default, kept);
-      // the event streams keep the cache up to date there.
-      refetchOnWindowFocus: false,
+      // the event streams keep the cache up to date there. Back in the foreground (visibilitychange)
+      // only the queries stale by their own rule are refetched: the ones the stream covers stay
+      // (liveStaleTime), nothing reloads.
+      refetchOnWindowFocus: true,
       // 4xx answers are final; retry only network errors and 5xx.
       retry: (count, error) => count < 2 && !(error instanceof ApiError && error.status < 500),
     },

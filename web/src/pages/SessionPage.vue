@@ -4,7 +4,7 @@
 // wide screens, a drawer on narrow ones). A finished round reads 已完成 and asks 问题解决了吗？
 // under the last reply; 已解决 completes the thread (the next message reopens it).
 import { $t } from "@/i18n";
-import { CodeXml, PanelRight, X } from "lucide-vue-next";
+import { CodeXml, Info, PanelRight, X } from "lucide-vue-next";
 import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useQueryClient } from "@tanstack/vue-query";
@@ -12,7 +12,12 @@ import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys, useProject, useThreadByNo } from "@/api/queries";
 import StatusPill from "@/components/app/StatusPill.vue";
+import ChatViewport from "@/components/app/outline/ChatViewport.vue";
+import OutlineButton from "@/components/app/outline/OutlineButton.vue";
+import PendingDock from "@/components/app/pending/PendingDock.vue";
 import SessionConfirm from "@/components/app/session/SessionConfirm.vue";
+import SessionMenu from "@/components/app/session/SessionMenu.vue";
+import SessionTitle from "@/components/app/session/SessionTitle.vue";
 import SessionWorkspace from "@/components/app/session/SessionWorkspace.vue";
 import LeadComposer from "@/components/app/thread/LeadComposer.vue";
 import ThreadChat from "@/components/app/thread/ThreadChat.vue";
@@ -20,9 +25,11 @@ import ThreadWakeups from "@/components/app/thread/ThreadWakeups.vue";
 import PlanChecklist from "@/components/app/plan/PlanChecklist.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import { useMedia } from "@/lib/media";
+import { useIsMobile, useMedia } from "@/lib/media";
+import MobileTopBar from "@/components/shell/MobileTopBar.vue";
+import { ROUND_BUTTON } from "@/components/shell/shell";
 import { threadPhase } from "@/lib/phase";
-import { threadLook } from "@/lib/present";
+import { leadOf, threadLook } from "@/lib/present";
 
 const route = useRoute();
 const router = useRouter();
@@ -31,8 +38,11 @@ const pid = computed(() => String(route.params.pid ?? ""));
 const project = useProject(pid);
 const { thread, isLoading } = useThreadByNo(pid, 1);
 const wide = useMedia("(min-width: 1024px)");
+/** Phones: the three-part header (☰ · title · 会话信息 and ⋯). */
+const phone = useIsMobile();
 /** 会话信息: closed by default on every screen. */
 const panel = ref(false);
+const renaming = ref(false);
 // Older servers leave solo out: this page only shows sessions.
 const view = computed(() => (thread.value ? { ...thread.value, solo: true } : null));
 const look = computed(() => (view.value ? threadLook(view.value) : null));
@@ -57,21 +67,34 @@ function goOn() {
 </script>
 
 <template>
-  <Loading v-if="project.isLoading.value || isLoading" class="h-full" />
-  <EmptyState v-else-if="!project.data.value || !thread || !view" :title="$t('找不到这个会话')" :description="$t('它可能已被删除。')">
-    <template #action>
-      <RouterLink v-slot="{ href, navigate }" to="/sessions/new" custom>
-        <el-button tag="a" :href="href" type="primary" @click="navigate">{{ $t("新建会话") }}</el-button>
-      </RouterLink>
-    </template>
-  </EmptyState>
+  <div v-if="project.isLoading.value || isLoading || !project.data.value || !thread || !view" class="flex h-full min-h-0 flex-col">
+    <MobileTopBar />
+    <Loading v-if="project.isLoading.value || isLoading" class="min-h-0 flex-1" />
+    <EmptyState v-else :title="$t('找不到这个会话')" :description="$t('它可能已被删除。')">
+      <template #action>
+        <RouterLink v-slot="{ href, navigate }" to="/sessions/new" custom>
+          <el-button tag="a" :href="href" type="primary" @click="navigate">{{ $t("新建会话") }}</el-button>
+        </RouterLink>
+      </template>
+    </EmptyState>
+  </div>
   <div v-else class="flex h-full min-h-0">
     <div class="flex min-w-0 flex-1 flex-col bg-panel">
-      <header class="flex h-14 shrink-0 items-center gap-2.5 border-b px-4">
+      <MobileTopBar v-if="phone">
+        <div class="flex min-w-0 items-center gap-1.5"><SessionTitle v-model:editing="renaming" :project="project.data.value" /></div>
+        <template #right>
+          <button type="button" :aria-label="$t('显示会话信息')" :title="$t('会话信息')" :class="ROUND_BUTTON" data-testid="panel-toggle" @click="panel = true">
+            <Info class="size-5" :stroke-width="1.8" />
+          </button>
+          <SessionMenu :project="project.data.value" @rename="renaming = true" />
+        </template>
+      </MobileTopBar>
+      <header v-else class="flex h-14 shrink-0 items-center gap-2.5 border-b px-4">
         <CodeXml class="size-4 shrink-0 text-muted-foreground" />
-        <h1 class="min-w-0 truncate text-[15px] font-semibold">{{ project.data.value.name }}</h1>
+        <SessionTitle v-model:editing="renaming" :project="project.data.value" />
         <StatusPill v-if="look" :tone="look.tone" :label="look.label" :spin="look.spin" :icon="look.icon" data-testid="session-status" />
         <div class="ml-auto flex items-center gap-1.5">
+          <OutlineButton :cid="thread.id" />
           <button
             type="button"
             :aria-label="panel ? $t('隐藏会话信息') : $t('显示会话信息')"
@@ -83,18 +106,20 @@ function goOn() {
           >
             <PanelRight class="size-4" />
           </button>
+          <SessionMenu :project="project.data.value" @rename="renaming = true" />
         </div>
       </header>
-      <div class="scroll-thin min-h-0 flex-1 overflow-y-auto">
+      <ChatViewport :cid="thread.id">
         <div class="at-reading flex min-w-0 flex-col px-5 pb-6 pt-5 sm:px-6 sm:pt-8">
           <ThreadChat :pid="pid" :thread="thread" :compact="false" session />
           <SessionConfirm v-if="finished" :pending="resolve.isPending.value" @resolve="resolve.mutate()" @continue="goOn" />
         </div>
-      </div>
+      </ChatViewport>
       <ThreadWakeups :pid="pid" :no="thread.no" class="at-reading mx-3 mb-2 shrink-0 sm:mx-6" />
       <div v-if="thread.main_tasks.length" class="at-reading shrink-0 px-3 pb-2 sm:px-6">
         <PlanChecklist :steps="thread.main_tasks" :open="true" list-class="max-h-[min(40vh,280px)]" />
       </div>
+      <PendingDock :pid="pid" :cid="thread.id" :lead="leadOf(thread)?.name" :speaker="$t('员工')" class="at-reading px-3 sm:px-6" />
       <LeadComposer :pid="pid" :thread="thread" session class="at-reading px-3 pb-3 sm:px-6 sm:pb-5" />
     </div>
     <aside v-if="wide && panel" :aria-label="$t('会话信息')" class="flex w-[340px] shrink-0 flex-col border-l bg-sidebar" data-testid="session-panel">

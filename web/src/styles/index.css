@@ -39,6 +39,9 @@
 
 /* A message the user jumped to (the link under a forwarded copy): a brief tint. */
 @keyframes at-flash { 0%, 60% { background: hsl(var(--primary) / 0.12); } 100% { background: transparent; } }
+/* A session title the model just wrote: fades in over a light orange flash. */
+@keyframes at-title-in { 0% { opacity: 0; background: #FDE8D6; } 35% { opacity: 1; background: #FDE8D6; } 100% { background: transparent; } }
 @layer components {
   .at-flash { animation: at-flash 2s ease-out; }
+  .at-title-in { animation: at-title-in 1.6s ease-out; border-radius: 6px; }
 }

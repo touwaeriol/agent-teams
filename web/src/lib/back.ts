@@ -16,6 +16,20 @@ export function goBack(router: Pick<Router, "back" | "replace" | "options">, fal
   else void router.replace(fallback);
 }
 
+/**
+ * Back one entry only when the previous app entry resolved by `router` satisfies `accept` (e.g. belongs to the expected
+ * parent board rather than another project before a lastBoard restore or a sibling thread); else replaces with `fallback`.
+ */
+export function goBackIf(
+  router: Pick<Router, "back" | "replace" | "resolve" | "options">,
+  fallback: RouteLocationRaw,
+  accept: (back: ReturnType<Router["resolve"]>) => boolean,
+): void {
+  const raw = (router.options.history.state as { back?: unknown } | null)?.back;
+  if (typeof raw === "string" && accept(router.resolve(raw))) router.back();
+  else void router.replace(fallback);
+}
+
 /** A plain left click (not opening a new tab or window), which the back link handles itself. */
 const plainClick = (e: MouseEvent) => !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 

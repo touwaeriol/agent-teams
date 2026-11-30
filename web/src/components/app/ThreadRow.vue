@@ -14,11 +14,13 @@ import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { usePrefetchThread } from "@/api/prefetch";
 import type { ThreadView } from "@/api/views";
+import { threadTip } from "@/lib/titles";
 import { cn } from "@/lib/utils";
-import { currentStep, deliverableCount, lastActivity, mainProgress, reminderLabel, shortAgo, type RowMark, type RowNest } from "@/lib/threadList";
+import { currentStep, deliverableCount, lastActivity, mainProgress, MARK_LABEL, reminderLabel, shortAgo, type RowMark, type RowNest } from "@/lib/threadList";
 import PlanChecklist from "./plan/PlanChecklist.vue";
 import NodeStatus from "./NodeStatus.vue";
-import TitleEdit from "./thread/TitleEdit.vue";
+import InlineTitle from "@/components/common/InlineTitle.vue";
+import { useRenameThread } from "./rename";
 import ThreadMark from "./ThreadMark.vue";
 import ThreadMenu from "./ThreadMenu.vue";
 
@@ -26,7 +28,9 @@ const props = defineProps<{ thread: ThreadView; line: string; menu: boolean; mar
 const emit = defineEmits<{ open: [no: number]; toggleSubs: [] }>();
 const at = computed(() => lastActivity(props.thread));
 const ago = computed(() => shortAgo(at.value, props.now));
+const tip = computed(() => threadTip(props.thread, MARK_LABEL[props.mark], at.value, props.line || undefined));
 const renaming = ref(false);
+const rename = useRenameThread(() => props.thread);
 const reminder = computed(() => (props.thread.remind_at ? $t("提醒 {reminderLabel}", { reminderLabel: reminderLabel(props.thread.remind_at, props.now) }) : ""));
 const progress = computed(() => mainProgress(props.thread));
 const delivered = computed(() => deliverableCount(props.thread));
@@ -48,16 +52,16 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
       <CornerDownRight v-if="nest?.nested" aria-hidden="true" :class="cn('ml-1 size-3.5 shrink-0 text-[#B7B3AA]', compact ? '' : 'mt-2.5')" :stroke-width="1.8" />
       <div v-if="renaming" :class="cn('flex min-w-0 flex-1 items-center gap-2.5 pl-2 pr-1', compact ? 'py-0.5' : 'py-1')">
         <ThreadMark :thread="thread" :mark="mark" />
-        <TitleEdit :thread="thread" @done="renaming = false" />
+        <InlineTitle :value="thread.title" :label="$t('重命名 #{no}', { no: thread.no })" @save="rename.mutate" @done="renaming = false" />
       </div>
-      <button v-else-if="compact" type="button" class="flex h-8 min-w-0 flex-1 items-center gap-2.5 pl-2 pr-1 text-left" :title="line || undefined" @click="emit('open', thread.no)">
+      <button v-else-if="compact" type="button" class="flex h-8 min-w-0 flex-1 items-center gap-2.5 pl-2 pr-1 text-left" :title="tip" @click="emit('open', thread.no)">
         <ThreadMark :thread="thread" :mark="mark" class="!mt-0" />
         <Pin v-if="thread.pinned_at" class="size-3 shrink-0 rotate-45 text-muted-foreground" :stroke-width="2" :aria-label="$t('已置顶')" />
         <span :class="cn('truncate text-[13px]', mark === 'archived' || mark === 'done' ? 'text-foreground/70' : 'text-foreground/85')">#{{ thread.no }} {{ thread.title }}</span>
         <span v-if="nest?.parentElsewhere" class="shrink-0 text-[11px] text-muted-foreground" data-parent-tag="">{{ $t("#{parentElsewhere} 的子讨论串", { parentElsewhere: nest.parentElsewhere }) }}</span>
         <Bell v-if="thread.remind_at" class="size-3 shrink-0 text-muted-foreground" :stroke-width="1.8" :aria-label="reminder" data-reminder="" />
       </button>
-      <button v-else type="button" class="flex min-w-0 flex-1 gap-2.5 py-2 pl-2 pr-1 text-left" @click="emit('open', thread.no)">
+      <button v-else type="button" class="flex min-w-0 flex-1 gap-2.5 py-2 pl-2 pr-1 text-left" :title="tip" @click="emit('open', thread.no)">
         <ThreadMark :thread="thread" :mark="mark" />
         <span class="flex min-w-0 flex-1 flex-col gap-[3px]">
           <span class="flex min-w-0 items-center gap-1.5 text-sm font-medium">

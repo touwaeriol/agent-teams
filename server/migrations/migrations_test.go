@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 640 {
+	if migrations.Latest() != 650 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2683,5 +2683,41 @@ func TestWorkflowsSeededMigration(t *testing.T) {
 	}
 	if _, err := db.Exec(`SELECT workflows_seeded_at FROM at_users`); err == nil {
 		t.Fatal("at_users.workflows_seeded_at survived down")
+	}
+}
+
+// TestProjectTitleMigration: 00650 adds at_projects.title_source (manual for existing rows, so no
+// title is ever generated over them) and title_state; Down drops both.
+func TestProjectTitleMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'old', '{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 650); err != nil {
+		t.Fatal(err)
+	}
+	var source, state string
+	if err := db.QueryRow(`SELECT title_source, title_state FROM at_projects WHERE id = 'p1'`).Scan(&source, &state); err != nil || source != "manual" || state != "idle" {
+		t.Fatalf("existing project %q %q %v", source, state, err)
+	}
+	if _, err := db.Exec(`UPDATE at_projects SET title_source = 'guessed' WHERE id = 'p1'`); err == nil {
+		t.Fatal("title_source accepted an unknown value")
+	}
+	if _, err := p.DownTo(ctx, 640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT title_source FROM at_projects`); err == nil {
+		t.Fatal("at_projects.title_source survived down")
 	}
 }

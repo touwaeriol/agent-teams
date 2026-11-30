@@ -5,7 +5,7 @@
 // header is the caller's: only the search box (opened from there) and the list show.
 import { $t } from "@/i18n";
 import { Filter, Maximize2, Minimize2, Search, X } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useWaiting } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
@@ -13,12 +13,16 @@ import DeliverableStrip from "@/components/app/DeliverableStrip.vue";
 import ThreadList from "@/components/app/ThreadList.vue";
 import IconButton from "@/components/common/IconButton.vue";
 import Loading from "@/components/common/Loading.vue";
+import { useScrollMemory } from "@/lib/scrollMemory";
 import { filterActive, LIST_GROUPS, loadFolded, saveFolded, visibleOrder, type Folded } from "@/lib/threadList";
 import { threadShortcut } from "@/lib/shortcuts";
 import { listFilterOf, listView } from "@/lib/threadListView";
 import { waitingIndex } from "./logic";
 
-const props = defineProps<{ pid: string; threads: ThreadView[]; loading: boolean; userId: string; expanded?: boolean; sheet?: boolean }>();
+const props = withDefaults(
+  defineProps<{ pid: string; threads: ThreadView[]; loading: boolean; userId: string; expanded?: boolean; sheet?: boolean; active?: boolean }>(),
+  { expanded: false, sheet: false, active: true },
+);
 const emit = defineEmits<{ open: [no: number]; expand: []; library: [] }>();
 const router = useRouter();
 const waiting = useWaiting(() => props.pid);
@@ -47,6 +51,9 @@ function clearFilter() {
 const library = () => (props.sheet ? emit("library") : void router.replace({ query: { panel: "library" } }));
 const close = () => void router.push(`/projects/${props.pid}?panel=none`);
 
+const scroller = ref<HTMLElement | null>(null);
+useScrollMemory(() => (props.pid ? `panel-list:${props.sheet ? "sheet" : "side"}:${props.pid}` : null), scroller, () => props.active);
+
 // Alt+↓ opens the first thread of the list, Alt+↑ the last (inside a thread they move to its neighbours).
 function onKey(e: KeyboardEvent) {
   const which = threadShortcut(e);
@@ -57,8 +64,15 @@ function onKey(e: KeyboardEvent) {
   e.preventDefault();
   emit("open", no);
 }
-onMounted(() => window.addEventListener("keydown", onKey, true));
-onBeforeUnmount(() => window.removeEventListener("keydown", onKey, true));
+watch(
+  () => props.active,
+  (on, _prev, onCleanup) => {
+    if (!on) return;
+    window.addEventListener("keydown", onKey, true);
+    onCleanup(() => window.removeEventListener("keydown", onKey, true));
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -93,7 +107,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey, true));
       <template #prefix><Search class="size-3.5" /></template>
     </el-input>
   </div>
-  <div class="scroll-thin flex flex-1 flex-col gap-5 overflow-y-auto px-5 pb-6 pt-4">
+  <div ref="scroller" class="scroll-thin flex flex-1 flex-col gap-5 overflow-y-auto px-5 pb-6 pt-4">
     <Loading v-if="loading" />
     <template v-else>
       <DeliverableStrip v-if="!view.q.trim() && !filtering" :pid="pid" :folded="Boolean(folded.deliverables)" @fold="(v) => fold('deliverables', v)" @all="library" />

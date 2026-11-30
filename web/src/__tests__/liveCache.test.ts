@@ -2,12 +2,12 @@
 // #75 F2/F4: the project stream keeps the cache fresh (resume by last event id, reset), what counts
 // as fresh (fetch time apart from patches, coverage across resumes, events during a fetch), events
 // patched in place instead of refetching, and deliverable lookups merged into one request.
-import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import { QueryClient, useQuery, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, ref } from "vue";
 import { applyProjectEvent, STORAGE_REFRESH_MS, WAITING_REFRESH_MS } from "@/api/events";
-import { keys, useDeliverablesByIds } from "@/api/queries";
+import { keys, useConversationModel, useDeliverablesByIds, useThreads } from "@/api/queries";
 import { useProjectEvents } from "@/api/sse";
 import type { DeliverableView, ThreadView } from "@/api/views";
 import { batchById } from "@/lib/batch";
@@ -127,6 +127,99 @@ describe("project stream: resume and reset", () => {
   });
 });
 
+describe("the first screen before the stream opened (#81)", () => {
+  // The board's list is fetched before the project stream connects: its snapshot may miss events up to the subscription.
+  function mountBoard(qc: QueryClient, gate?: Promise<void>, use: () => unknown = () => useThreads("p1")) {
+    let fetches = 0;
+    const C = defineComponent({
+      setup() {
+        use();
+        useProjectEvents("p1");
+        return () => h("div");
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        fetches++;
+        if (fetches === 1 && gate) await gate;
+        return new Response(JSON.stringify([thread(1)]), { headers: { "content-type": "application/json" } });
+      }),
+    );
+    mount(C, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] as never[] } });
+    return { count: () => fetches };
+  }
+  const later = () => new Promise((r) => setTimeout(r, 5));
+
+  it("a query fetched before the first open is refetched once, quietly, and the stream covers it from then on", async () => {
+    const qc = client();
+    const board = mountBoard(qc);
+    await flushPromises();
+    expect(board.count()).toBe(1);
+    expect(liveStaleTime(threadsQuery(qc))).toBe(DEFAULT_STALE_MS); // fetched before the stream: not covered
+    await later();
+    FakeSource.all[0].onopen?.();
+    await flushPromises();
+    expect(board.count()).toBe(2);
+    expect(threadsQuery(qc).state.status).toBe("success"); // the list stayed shown
+    expect(liveStaleTime(threadsQuery(qc))).toBeGreaterThan(60_000);
+    FakeSource.all[0].emit("ping", "{}", "5");
+    FakeSource.all[0].onopen?.(); // the browser reconnecting by itself (resumes from 5): no more refetches
+    await flushPromises();
+    expect(board.count()).toBe(2);
+  });
+
+  it("a query the stream does not keep (not liveStaleTime) is not refetched", async () => {
+    const qc = client();
+    qc.setQueryData(keys.threads("p1"), [thread(1)]); // t1 belongs to p1
+    const board = mountBoard(qc, undefined, () => useConversationModel("t1"));
+    await flushPromises();
+    await later();
+    FakeSource.all[0].onopen?.();
+    await flushPromises();
+    expect(board.count()).toBe(1);
+  });
+
+  it("a refetch whose thread left the cache (deleted) keeps its project: no refetch loop", async () => {
+    const qc = client();
+    qc.setQueryData(keys.threads("p1"), [thread(1)]);
+    let fetches = 0;
+    const C = defineComponent({
+      setup() {
+        useQuery({ queryKey: keys.tasks("t1"), queryFn: async () => (fetches++, await later(), []), staleTime: liveStaleTime });
+        useProjectEvents("p1");
+        return () => h("div");
+      },
+    });
+    mount(C, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] as never[] } });
+    await later();
+    await flushPromises();
+    expect(fetches).toBe(1);
+    qc.setQueryData(keys.threads("p1"), []); // the thread was deleted: nothing names its project any more
+    await later();
+    FakeSource.all[0].onopen?.();
+    for (let i = 0; i < 5; i++) await later();
+    await flushPromises();
+    expect(fetches).toBe(2); // the catch-up, once
+  });
+
+  it("a fetch started before the open and answered after it is refetched once it lands", async () => {
+    const qc = client();
+    let release!: () => void;
+    const board = mountBoard(qc, new Promise<void>((r) => (release = r)));
+    await flushPromises();
+    await later();
+    FakeSource.all[0].onopen?.();
+    await flushPromises();
+    expect(board.count()).toBe(1); // still in flight: nothing to refetch yet
+    release();
+    await flushPromises();
+    await flushPromises();
+    expect(board.count()).toBe(2);
+    expect(liveStaleTime(threadsQuery(qc))).toBeGreaterThan(60_000);
+  });
+});
+
 describe("freshness (liveStaleTime)", () => {
   // Only the clock is fake: dataUpdatedAt (vue-query) and the fetch times read the same Date.now.
   const at = (ms: number) => vi.setSystemTime(ms);
@@ -236,6 +329,19 @@ describe("freshness (liveStaleTime)", () => {
     expect(stale(keys.tasks("t1"))).toBeGreaterThan(DEFAULT_STALE_MS);
     expect(stale(keys.messages("c_lead"))).toBeGreaterThan(DEFAULT_STALE_MS);
     expect(stale(keys.tasks("t9"))).toBe(DEFAULT_STALE_MS);
+  });
+
+  it("a thread opened by number (no list cached) belongs to its project through its full view or the number lookup", async () => {
+    const qc = client();
+    holdStream("p1");
+    streamOpened("p1", false, 500);
+    qc.setQueryData(keys.threadNo("p1", 4), "t4"); // what useThreadByNo stores: the id (no keys.thread("t4") cached)
+    qc.setQueryData(keys.thread("t5"), thread(5));
+    await qc.fetchQuery({ queryKey: keys.messages("t4"), queryFn: async () => ({ pages: [], pageParams: [] }) });
+    await qc.fetchQuery({ queryKey: keys.questions("t5"), queryFn: async () => [] });
+    const stale = (key: readonly unknown[]) => liveStaleTime(qc.getQueryCache().find({ queryKey: key, exact: true })!, 1001);
+    expect(stale(keys.messages("t4"))).toBeGreaterThan(DEFAULT_STALE_MS);
+    expect(stale(keys.questions("t5"))).toBeGreaterThan(DEFAULT_STALE_MS);
   });
 });
 

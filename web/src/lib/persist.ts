@@ -143,8 +143,8 @@ function loadDraft(k: string): string {
 function listen(): void {
   if (listening || typeof window === "undefined") return;
   listening = true;
+  // pagehide also covers unloading; a beforeunload listener would keep the page out of the back/forward cache.
   window.addEventListener("pagehide", flushDrafts);
-  window.addEventListener("beforeunload", flushDrafts);
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flushDrafts());
 }
 
@@ -233,6 +233,7 @@ export function restoredTop(mark: ScrollMark | null, el: { scrollHeight: number;
 /** The nearest scrolling ancestor (the chat column scrolls inside its page). */
 export function scrollParent(el: HTMLElement | null): HTMLElement | null {
   for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
+    if (p.hasAttribute("data-chat-scroll")) return p;
     const o = getComputedStyle(p).overflowY;
     if (o === "auto" || o === "scroll") return p;
   }

@@ -2,6 +2,7 @@
 // page that shows a thread, message, task or question updates in place.
 import type { QueryClient, QueryKey } from "@tanstack/vue-query";
 import { liveWrite, streamReset } from "@/lib/liveCache";
+import { withMessage } from "@/lib/turns";
 import { fetchThread, keys, type MessagePages } from "./queries";
 import type {
   ActivityView,
@@ -20,6 +21,7 @@ import type {
   TaskView,
   ThreadDetail,
   ThreadView,
+  TurnView,
 } from "./views";
 
 export const PROJECT_EVENTS = [
@@ -105,6 +107,7 @@ export function patchThread(qc: QueryClient, pid: string, tid: string, patch: (t
 
 function onMessage(qc: QueryClient, _pid: string, d: { conversation_id: string; message: MessageView }) {
   liveWrite<MessagePages>(qc, keys.messages(d.conversation_id), (data) => appendMessage(data, d.message));
+  liveWrite<TurnView[]>(qc, keys.turns(d.conversation_id), (list) => withMessage(list, d.message));
 }
 
 /** A deleted thread leaves every list; its own queries are dropped. */
@@ -392,6 +395,9 @@ export function applyProjectEvent(qc: QueryClient, pid: string, type: string, da
 /** Applies one user SSE frame (`/api/events`). Returns a notice text to show, if any. */
 export function applyUserEvent(qc: QueryClient, type: string, data: unknown): string | undefined {
   if (type === "project" || type === "reset") qc.invalidateQueries({ queryKey: keys.projects });
+  const pid = (data as { project_id?: string } | undefined)?.project_id;
+  if (type === "project" && pid) qc.invalidateQueries({ queryKey: keys.project(pid) });
+  if (type === "reset") qc.invalidateQueries({ queryKey: ["project"] });
   if (type === "node" || type === "reset") qc.invalidateQueries({ queryKey: keys.nodes });
   if (type === "memory" || type === "reset") qc.invalidateQueries({ queryKey: keys.userMemory });
   if (type === "notice") return (data as { text?: string })?.text;

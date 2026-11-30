@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import LetterBadge from "./LetterBadge.vue";
 
 defineProps<{ item: AskItem; choice: AskChoice; busy: boolean; who?: string }>();
-const emit = defineEmits<{ pick: [label: string]; other: [text: string] }>();
+const emit = defineEmits<{ pick: [label: string]; other: [text: string]; submit: [] }>();
 </script>
 
 <template>
@@ -47,6 +47,7 @@ const emit = defineEmits<{ pick: [label: string]; other: [text: string] }>();
         :aria-label="$t('其他回答：{question}', { question: item.question })"
         class="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/80"
         @input="emit('other', ($event.target as HTMLInputElement).value)"
+        @keydown.enter="!$event.isComposing && emit('submit')"
       />
     </label>
   </fieldset>

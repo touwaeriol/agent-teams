@@ -65,6 +65,7 @@ p, user, /api/conversations/:cid/messages, GET
 p, user, /api/conversations/:cid/messages, POST
 p, user, /api/conversations/:cid/questions, GET
 p, user, /api/conversations/:cid/questions/:qid/answer, POST
+p, user, /api/conversations/:cid/turns, GET
 p, user, /api/deliverables/:id, DELETE
 p, user, /api/deliverables/:id, PATCH
 p, user, /api/deliverables/:id/comments, GET
@@ -234,6 +235,8 @@ p, user, /api/uploads/:upload_id, DELETE
 p, user, /api/uploads/:upload_id/complete, POST
 p, user, /api/uploads/:upload_id/parts, POST
 p, user, /api/voice/config, GET
+p, user, /api/title-model/config, GET
+p, user, /api/projects/:pid/title, POST
 p, user, /api/voice/session, POST
 p, user, /api/voice/stream, GET
 
@@ -264,3 +267,6 @@ p, admin, /api/admin/users/:id/password-reset, POST
 p, admin, /api/admin/voice, GET
 p, admin, /api/admin/voice, PUT
 p, admin, /api/admin/voice/test, POST
+p, admin, /api/admin/title-model, GET
+p, admin, /api/admin/title-model, PUT
+p, admin, /api/admin/title-model/test, POST

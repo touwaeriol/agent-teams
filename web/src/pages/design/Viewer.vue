@@ -9,6 +9,7 @@ import { useAction } from "@/api/mutations";
 import { keys, useDeliverableFiles } from "@/api/queries";
 import type { DeliverableView, ThreadView } from "@/api/views";
 import BackLink from "@/components/common/BackLink.vue";
+import NavButton from "@/components/shell/NavButton.vue";
 import { isHosted } from "@/lib/artifacts";
 import { deliverableKind } from "@/lib/present";
 import { safeHref } from "@/lib/safeurl";
@@ -36,7 +37,8 @@ const external = computed(() => (hosted.value ? files.data.value?.entry_url : sa
 
 <template>
   <div class="flex min-h-full flex-col bg-[#ECEAE5] dark:bg-background">
-    <header class="flex min-h-[52px] flex-wrap items-center gap-x-4 gap-y-2.5 border-b bg-panel px-4 py-2">
+    <header class="flex min-h-[52px] flex-wrap items-center gap-x-2.5 gap-y-2.5 border-b bg-panel px-4 py-2 sm:gap-x-4">
+      <NavButton />
       <BackLink :fallback="`/projects/${pid}/deliverables`" :aria-label="$t('返回')" class="flex size-9 items-center justify-center rounded-lg hover:bg-raised">
         <ArrowLeft class="size-[18px]" :stroke-width="1.8" />
       </BackLink>

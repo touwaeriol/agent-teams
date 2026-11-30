@@ -109,18 +109,48 @@ export function liveWrite<T>(qc: QueryClient, key: QueryKey, update: (old: T | u
   qc.setQueryData<T>(key, update);
 }
 
-/** The project a cached query belongs to: in its key, or found through the cached thread lists and coordinators. */
+/** The project of a thread or conversation id: from its cached full view, a cached thread list, a thread looked up by number or a coordinator. */
+function projectOfThread(qc: QueryClient, id: unknown): string | undefined {
+  const own = qc.getQueryData<{ project_id?: string }>(["t", id]);
+  if (own?.project_id) return own.project_id;
+  for (const q of qc.getQueryCache().findAll({ queryKey: ["p"] })) {
+    const [, pid, kind] = q.queryKey;
+    // thread-no holds the thread's id (useThreadByNo).
+    const data = q.state.data as { id?: string }[] | { conversation_id?: string } | string | undefined;
+    if (kind === "threads" && Array.isArray(data) && data.some((t) => t.id === id)) return String(pid);
+    if (kind === "thread-no" && data === id) return String(pid);
+    if (kind === "coordinator" && typeof data === "object" && !Array.isArray(data) && data?.conversation_id === id) return String(pid);
+  }
+  return undefined;
+}
+
+/** The project a cached query belongs to: in its key, or found through the cached threads and coordinators. */
 function ownerOf(qc: QueryClient, key: QueryKey): string | undefined {
   const [scope, id] = key;
   if (scope === "p") return String(id);
   if (scope !== "t" && scope !== "c") return undefined;
-  for (const q of qc.getQueryCache().findAll({ queryKey: ["p"] })) {
-    const [, pid, kind] = q.queryKey;
-    const data = q.state.data as { id?: string }[] | { conversation_id?: string } | undefined;
-    if (kind === "threads" && Array.isArray(data) && data.some((t) => t.id === id)) return String(pid);
-    if (kind === "coordinator" && !Array.isArray(data) && data?.conversation_id === id) return String(pid);
-  }
-  return undefined;
+  return projectOfThread(qc, id);
+}
+
+/**
+ * Kept up to date by the stream (staleTime liveStaleTime), fetched before the stream began covering the cache, and still
+ * on screen: it may miss what happened in between.
+ */
+function behind(q: AnyQuery, f = fetched.get(q)): boolean {
+  const s = f && streams.get(f.pid);
+  return !!f && !!s?.open && s.since > f.at && q.observers.some((o) => o.options.staleTime === liveStaleTime);
+}
+
+/** Quietly refetches q (its data stays shown); the new fetch starts after the coverage began, so the stream covers it. */
+const refetch = (qc: QueryClient, q: AnyQuery) => void qc.refetchQueries({ queryKey: q.queryKey, exact: true }, { cancelRefetch: false });
+
+/**
+ * The project's stream opened for the first time. The first screen's queries were fetched before it (their snapshots
+ * may miss events up to the subscription): each is refetched once quietly, and is covered from then on. Moving
+ * `since` back instead would leave those events out for good.
+ */
+export function catchUp(qc: QueryClient, pid: string): void {
+  for (const q of qc.getQueryCache().getAll()) if (fetched.get(q)?.pid === pid && behind(q)) refetch(qc, q);
 }
 
 /**
@@ -139,13 +169,17 @@ export function trackFetches(qc: QueryClient, now = () => Date.now()): () => voi
     if (action.type === "error") return void (started.delete(q), replays.delete(q));
     if (action.type !== "success" || action.manual) return;
     const at = started.get(q);
-    const pid = ownerOf(qc, q.queryKey);
+    // The owner may be gone from the cache by now (a deleted thread): the fetch still counts for the one recorded before,
+    // so the fetch time always moves on and behind() cannot refetch it again and again.
+    const pid = ownerOf(qc, q.queryKey) ?? fetched.get(q)?.pid;
     started.delete(q);
     if (at !== undefined) restored.delete(q);
     if (at !== undefined && pid) fetched.set(q, { pid, at });
     const pending = replays.get(q);
     replays.delete(q);
     pending?.forEach((update) => qc.setQueryData(q.queryKey, update));
+    // Started before the stream opened and answered after it (catchUp missed it): once more.
+    if (at !== undefined && behind(q)) refetch(qc, q);
   });
 }
 

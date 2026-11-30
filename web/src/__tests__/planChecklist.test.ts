@@ -237,7 +237,7 @@ describe("ThreadDetail plan card", { timeout: 15_000 }, () => {
     // between the chat's scroll area and the composer
     const box = document.body.querySelector("textarea[placeholder^='回复组长']")!;
     expect(dock.element.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(dock.element.previousElementSibling?.classList.contains("overflow-y-auto")).toBe(true);
+    expect(dock.element.previousElementSibling?.querySelector(":scope > .overflow-y-auto")).not.toBeNull();
     await w.setProps({ thread: thread(12, { main_tasks: [] }) });
     expect(w.find("[data-plan-dock]").exists()).toBe(false);
     await w.setProps({ thread: thread(12, { main_tasks: [step(1, "todo")] }) });
