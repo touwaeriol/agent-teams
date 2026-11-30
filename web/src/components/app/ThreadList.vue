@@ -12,8 +12,16 @@ import { filterThreads, groupThreads, isCompactGroup, NO_FILTER, rowLine, rowMar
 import ThreadRow from "./ThreadRow.vue";
 
 const props = withDefaults(
-  defineProps<{ threads: ThreadView[]; waitingByThread?: Map<number, QuestionView>; menus?: boolean; filter?: ListFilter; folded?: Folded }>(),
-  { menus: false, waitingByThread: undefined, filter: () => NO_FILTER, folded: () => ({ archived: true }) },
+  defineProps<{
+    threads: ThreadView[];
+    waitingByThread?: Map<number, QuestionView>;
+    /** Open cards for the user per thread (lib/pending cardsByThread): a row's 去处理. */
+    cardsByThread?: Map<number, QuestionView[]>;
+    menus?: boolean;
+    filter?: ListFilter;
+    folded?: Folded;
+  }>(),
+  { menus: false, waitingByThread: undefined, cardsByThread: undefined, filter: () => NO_FILTER, folded: () => ({ archived: true }) },
 );
 const emit = defineEmits<{ open: [no: number]; fold: [id: ListGroupId, folded: boolean] }>();
 const shown = computed(() => filterThreads(props.threads, props.filter, props.waitingByThread));
@@ -58,6 +66,7 @@ onBeforeUnmount(() => clearInterval(tick));
             :compact="isCompactGroup(g.id)"
             :nest="rowNest(t, g.items)"
             :subs-folded="foldedSubs.has(t.no)"
+            :cards="cardsByThread?.get(t.no)"
             @open="(no) => emit('open', no)"
             @toggle-subs="toggleSubs(t.no)"
           />

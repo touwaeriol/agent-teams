@@ -17,6 +17,7 @@ import { useScrollMemory } from "@/lib/scrollMemory";
 import { filterActive, LIST_GROUPS, loadFolded, saveFolded, visibleOrder, type Folded } from "@/lib/threadList";
 import { threadShortcut } from "@/lib/shortcuts";
 import { listFilterOf, listView } from "@/lib/threadListView";
+import { cardsByThread } from "@/lib/pending";
 import { waitingIndex } from "./logic";
 
 const props = withDefaults(
@@ -27,6 +28,7 @@ const emit = defineEmits<{ open: [no: number]; expand: []; library: [] }>();
 const router = useRouter();
 const waiting = useWaiting(() => props.pid);
 const index = computed(() => waitingIndex(waiting.data.value?.questions));
+const cards = computed(() => cardsByThread(waiting.data.value?.questions));
 
 // Search and filters live per project outside the panel, so the open thread's 上一个 / 下一个 follow them.
 const view = computed(() => listView(props.pid));
@@ -111,7 +113,7 @@ watch(
     <Loading v-if="loading" />
     <template v-else>
       <DeliverableStrip v-if="!view.q.trim() && !filtering" :pid="pid" :folded="Boolean(folded.deliverables)" @fold="(v) => fold('deliverables', v)" @all="library" />
-      <ThreadList :threads="threads" :waiting-by-thread="index" :filter="filter" :folded="folded" menus @open="(no) => emit('open', no)" @fold="fold" />
+      <ThreadList :threads="threads" :waiting-by-thread="index" :cards-by-thread="cards" :filter="filter" :folded="folded" menus @open="(no) => emit('open', no)" @fold="fold" />
     </template>
   </div>
 </template>

@@ -1,6 +1,9 @@
 // 待处理: what waits on the user across every project (open questions and approvals addressed to
 // the user, threads waiting for acceptance), newest first. Pure: inbox.test.ts.
+import type { RouteLocationRaw } from "vue-router";
 import type { ProjectView, QuestionView, ThreadView } from "@/api/views";
+import { homeOf } from "@/components/app/session/session";
+import { cardLink, landingCard } from "./pending";
 
 export interface Waiting {
   questions: QuestionView[] | null;
@@ -31,4 +34,12 @@ export function inboxItems(entries: { project: ProjectView; waiting: Waiting | u
     for (const t of waiting?.reviews ?? []) items.push({ kind: "review", key: `r:${t.id}`, project, at: t.last_activity_at ?? t.updated_at, thread: t });
   }
   return items.sort((a, b) => b.at.localeCompare(a.at));
+}
+
+/** Where a project's waiting badge leads: its newest card in a chat, else the first thread to accept, else the project. */
+export function waitingLanding(project: Pick<ProjectView, "id" | "kind">, w: Waiting | undefined): RouteLocationRaw {
+  const q = landingCard(w?.questions ?? undefined);
+  if (q) return cardLink(q, project);
+  const review = w?.reviews?.[0];
+  return review && project.kind !== "session" ? `/projects/${project.id}/threads/${review.no}` : homeOf(project);
 }

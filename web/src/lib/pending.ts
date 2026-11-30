@@ -62,12 +62,46 @@ export function planSummary(plan: string): { steps: number; first: string } {
 /** The plan text of an ExitPlanMode card. */
 export const planOf = (q: QuestionView) => (typeof q.detail?.input?.plan === "string" ? q.detail.input.plan : "");
 
-/** Cards waiting for the user in the project's other chats, counted per thread (the coordinator's own excluded). */
-export function othersByThread(questions: QuestionView[] | undefined, own: string | undefined): { no: number; count: number }[] {
-  const counts = new Map<number, number>();
-  for (const q of questions ?? []) {
-    if (q.audience !== "user" || q.status !== "open" || q.conversation_id === own || q.thread_no == null) continue;
-    counts.set(q.thread_no, (counts.get(q.thread_no) ?? 0) + 1);
+/** Cards waiting for the user in the project's other chats, counted per thread with the one to land on (the coordinator's own excluded). */
+export function othersByThread(questions: QuestionView[] | undefined, own: string | undefined): { no: number; count: number; card: QuestionView | undefined }[] {
+  const others = (questions ?? []).filter((q) => q.conversation_id !== own);
+  return [...cardsByThread(others)]
+    .map(([no, cards]) => ({ no, count: cards.length, card: landingCard(cards) }))
+    .sort((a, b) => b.count - a.count || b.no - a.no);
+}
+
+/**
+ * The card the locate arrow goes to next: going up (to older cards) from `from`, wrapping from the
+ * oldest back to the newest; without `from` (or once it is gone) the newest. Skips what is not in
+ * the chat. -1 when nothing can be located.
+ */
+export function nextUp(cards: QuestionView[], from?: string): number {
+  const at = from ? cards.findIndex((q) => q.id === from) : -1;
+  for (let step = 1; step <= cards.length; step += 1) {
+    const i = (((at < 0 ? cards.length : at) - step) % cards.length + cards.length) % cards.length;
+    if (locatable(cards[i])) return i;
   }
-  return [...counts].map(([no, count]) => ({ no, count })).sort((a, b) => b.count - a.count || b.no - a.no);
+  return -1;
+}
+
+/** The card an entry (sidebar badge, thread row, coordinator) lands on: the newest open card for the user that is in a chat. */
+export function landingCard(questions: QuestionView[] | undefined): QuestionView | undefined {
+  const cards = pendingCards(questions).filter((q) => q.audience === "user");
+  return cards[nextUp(cards)];
+}
+
+/** Open cards for the user per thread, oldest first: the thread list's 去处理 targets and counts. */
+export function cardsByThread(questions: QuestionView[] | undefined): Map<number, QuestionView[]> {
+  const map = new Map<number, QuestionView[]>();
+  for (const q of pendingCards(questions)) {
+    if (q.audience !== "user" || q.thread_no == null) continue;
+    map.set(q.thread_no, [...(map.get(q.thread_no) ?? []), q]);
+  }
+  return map;
+}
+
+/** Where a card is in the app, as a link that scrolls to it (?card=, lib/jump useJumpQuery): its thread, a session's page or the coordinator chat. */
+export function cardLink(q: Pick<QuestionView, "id" | "thread_no">, project: { id: string; kind?: string }): { path: string; query: { card: string } } {
+  const path = project.kind === "session" ? `/sessions/${project.id}` : q.thread_no != null ? `/projects/${project.id}/threads/${q.thread_no}` : `/projects/${project.id}`;
+  return { path, query: { card: q.id } };
 }
