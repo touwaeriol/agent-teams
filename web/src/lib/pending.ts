@@ -23,9 +23,11 @@ export function trayKind(q: QuestionView): TrayKind {
 /** Credential confirmations have no place in the chat: nothing to locate. */
 export const locatable = (q: QuestionView) => trayKind(q) !== "server_git";
 
-/** Who asks, for the tray's chips: 组长提问 / dev-3 请求权限 / dev-3 凭据确认; `speaker` names the chat's own asker (员工 in a session, the coordinator's name). */
+/** Who asks, for the tray's chips: 组长提问 / dev-3 请求权限 / dev-2 的计划 / dev-3 凭据确认; `speaker` names the chat's own asker (员工 in a session, the coordinator's name). */
 export function trayLabel(q: QuestionView, lead?: string, speaker?: string): string {
-  if (trayKind(q) === "server_git") return $t("{asker} 凭据确认", { asker: q.asker });
+  const kind = trayKind(q);
+  if (kind === "server_git") return $t("{asker} 凭据确认", { asker: q.asker });
+  if (kind === "plan") return $t("{asker} 的计划", { asker: q.asker });
   if (speaker && q.kind === "question" && q.asker === lead) return $t("{asker} 提问", { asker: speaker });
   return askerTitle(q, lead);
 }

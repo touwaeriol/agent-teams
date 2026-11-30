@@ -39,6 +39,7 @@ describe("pending helpers", () => {
     expect(trayKind(serverGit("g", ""))).toBe("server_git");
     expect(trayLabel(serverGit("g", ""))).toBe("dev-2 凭据确认");
     expect(trayLabel(approval("x", ""))).toBe("dev-2 请求权限");
+    expect(trayLabel(approval("p", "", "ExitPlanMode"))).toBe("dev-2 的计划");
     expect(trayLabel(ask("a", "", { asker: "lead-1" }), "lead-1")).toBe("组长提问");
     expect(trayLabel(ask("a", "", { asker: "lead-1" }), "lead-1", "员工")).toBe("员工 提问");
   });
