@@ -7,13 +7,15 @@ import { $t } from "@/i18n";
  * turn (or the merged turns); clicking jumps there.
  */
 import { Paperclip } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { flattenMessages, useMessages, useQuestions, useUserTurns } from "@/api/queries";
+import { useSubtreeActive } from "@/lib/active";
 import { useJumpToMessage } from "@/lib/jump";
 import { pendingTurns, railTicks, turnTime, type RailTick } from "@/lib/turns";
 import { setOutlineOpen, visibleTurns } from "./state";
 
 const props = defineProps<{ cid: string }>();
+const active = useSubtreeActive();
 const turnsQuery = useUserTurns(() => props.cid);
 const turns = computed(() => turnsQuery.data.value ?? []);
 const questions = useQuestions(() => props.cid);
@@ -27,16 +29,29 @@ const PEEK_ROWS = 6;
 
 const el = ref<HTMLElement | null>(null);
 const height = ref(0);
-let sizer: ResizeObserver | undefined;
-onMounted(() => {
-  const measure = () => (height.value = el.value?.clientHeight ?? 0);
-  measure();
-  if (typeof ResizeObserver !== "undefined" && el.value) {
-    sizer = new ResizeObserver(measure);
-    sizer.observe(el.value);
-  }
-});
-onBeforeUnmount(() => sizer?.disconnect());
+// Hover card: stays while the pointer moves from the tick into it; cleared when deactivated.
+const peek = ref<number | null>(null);
+let hide: ReturnType<typeof setTimeout> | undefined;
+
+watch(
+  [active, el] as const,
+  ([on, node], _prev, onCleanup) => {
+    if (!on || !node) return;
+    const measure = () => (height.value = node.clientHeight);
+    measure();
+    let sizer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      sizer = new ResizeObserver(measure);
+      sizer.observe(node);
+    }
+    onCleanup(() => {
+      sizer?.disconnect();
+      clearTimeout(hide);
+      peek.value = null;
+    });
+  },
+  { immediate: true, flush: "post" },
+);
 
 const ticks = computed(() => railTicks(turns.value.length, Math.max(0, height.value - TICK)));
 const pending = computed(() => pendingTurns(turns.value, questions.data.value));
@@ -59,9 +74,6 @@ const bracket = computed(() => {
   return on.length ? { top: on[0].y - 1, height: on[on.length - 1].y - on[0].y + TICK + 2 } : null;
 });
 
-// Hover card: stays while the pointer moves from the tick into it.
-const peek = ref<number | null>(null);
-let hide: ReturnType<typeof setTimeout> | undefined;
 const show = (k: number) => {
   clearTimeout(hide);
   peek.value = k;

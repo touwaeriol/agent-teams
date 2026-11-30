@@ -11,6 +11,7 @@ import IconButton from "@/components/common/IconButton.vue";
 import Loading from "@/components/common/Loading.vue";
 import { isLibraryDeliverable, nextSort, sortLibrary, type SortKey } from "@/lib/library";
 import { formatBytes } from "@/lib/bytes";
+import { useScrollMemory } from "@/lib/scrollMemory";
 import { cn } from "@/lib/utils";
 import AddButton from "./AddButton.vue";
 import { saveView, storedView, type LibraryView } from "./browser";
@@ -19,8 +20,13 @@ import LibraryTable from "./LibraryTable.vue";
 import TypeFilter from "./TypeFilter.vue";
 import ViewToggle from "./ViewToggle.vue";
 
-const props = defineProps<{ pid: string; variant: "panel" | "page" | "sheet"; search?: boolean }>();
+const props = withDefaults(defineProps<{ pid: string; variant: "panel" | "page" | "sheet"; search?: boolean; active?: boolean }>(), {
+  search: false,
+  active: true,
+});
 const emit = defineEmits<{ close: [] }>();
+const scroller = ref<HTMLElement | null>(null);
+useScrollMemory(() => (props.pid ? `library:${props.variant}:${props.pid}` : null), scroller, () => props.active);
 const kind = ref("");
 const q = ref("");
 const ownSearch = ref(props.variant === "page");
@@ -59,7 +65,7 @@ const vFocus = { mounted: (el: HTMLInputElement) => panel.value && el.focus() };
         <AddButton :pid="pid" />
       </span>
     </div>
-    <div :class="cn('scroll-thin min-h-0 flex-1 overflow-y-auto', panel ? 'px-4 pb-3 pt-2' : 'pt-3')">
+    <div ref="scroller" :class="cn('scroll-thin min-h-0 flex-1 overflow-y-auto', panel ? 'px-4 pb-3 pt-2' : 'pt-3')">
       <Loading v-if="list.isLoading.value" />
       <p v-if="list.data.value && items.length === 0" class="rounded-xl border border-dashed p-8 text-center text-[13px] text-muted-foreground">
         {{ q || kind ? $t("没有匹配的内容。") : $t("资料库还是空的。员工发布的设计稿、文档、PR 会出现在这里，你也可以点“添加”上传文件。") }}

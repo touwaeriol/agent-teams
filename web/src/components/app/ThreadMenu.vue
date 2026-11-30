@@ -33,7 +33,7 @@ import {
   Trash2,
   Users,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
@@ -41,6 +41,7 @@ import { keys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import IconMenu from "@/components/common/IconMenu.vue";
+import { useSubtreeActive } from "@/lib/active";
 import { threadActive } from "@/lib/live";
 import { askNotificationPermission } from "@/lib/reminders";
 import { useMountOnce } from "@/lib/mountOnce";
@@ -158,8 +159,16 @@ function onKey(e: KeyboardEvent) {
   e.stopPropagation();
   SHORTCUT[which]();
 }
-onMounted(() => props.shortcuts && window.addEventListener("keydown", onKey, true));
-onBeforeUnmount(() => window.removeEventListener("keydown", onKey, true));
+const shortcutsActive = useSubtreeActive(() => Boolean(props.shortcuts));
+watch(
+  shortcutsActive,
+  (on, _prev, onCleanup) => {
+    if (!on || typeof window === "undefined") return;
+    window.addEventListener("keydown", onKey, true);
+    onCleanup(() => window.removeEventListener("keydown", onKey, true));
+  },
+  { immediate: true },
+);
 
 defineExpose({ resolve });
 </script>

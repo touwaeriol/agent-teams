@@ -8,6 +8,7 @@ import type { ProjectView, ThreadView } from "@/api/views";
 import { homeOf } from "@/components/app/session/session";
 import { detailViewOf } from "@/components/app/thread/detail";
 import { readLocal, writeLocal } from "@/lib/persist";
+import { overviewTabOf } from "@/pages/main/logic";
 
 const KEY = "board:v1:";
 // /projects/:pid, /projects/:pid/threads/:no, /projects/:pid/threads/:no/:tab (settings, overview, full… are not boards).
@@ -15,12 +16,16 @@ const BOARD = /^\/projects\/([^/]+)(?:\/threads\/(\d+)(?:\/([^/]+))?)?$/;
 /** history.state flag of a navigation that restored a remembered board (boardLink). */
 const RESTORED = "boardRestored";
 
-/** The board address of a page (path + the panel query, nothing else), with its project; null for any other page. */
+/** The board address of a page (path + valid panel/sheet queries), with its project; null for any other page. */
 export function boardAddress(path: string, query: Record<string, unknown> = {}): { pid: string; to: string } | null {
   const m = BOARD.exec(path);
   if (!m || m[1] === "new" || (m[3] !== undefined && !detailViewOf(m[3]))) return null;
-  const panel = query.panel === "none" || query.panel === "library" ? query.panel : null;
-  return { pid: m[1], to: panel ? `${path}?panel=${panel}` : path };
+  const params = new URLSearchParams();
+  if (query.panel === "none" || query.panel === "library") params.set("panel", query.panel);
+  const sheet = !m[2] ? overviewTabOf(query.sheet) : null;
+  if (sheet) params.set("sheet", sheet);
+  const qs = params.toString();
+  return { pid: m[1], to: qs ? `${path}?${qs}` : path };
 }
 
 const keyOf = (user: string, pid: string) => `${KEY}${user}:${pid}`;
