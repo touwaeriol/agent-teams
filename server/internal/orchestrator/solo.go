@@ -129,7 +129,6 @@ func (o *Orchestrator) startSolo(ctx context.Context, tx *core.Tx, t core.Thread
 	if _, err := o.Deliver(ctx, tx, lead, Delivery{Text: text, Kind: "user", Priority: "next", Record: rec, Attachments: files}); err != nil {
 		return err
 	}
-	o.titleAfter(tx, t.ProjectID, store.TitleTruncated)
 	return nil
 }
 

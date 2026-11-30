@@ -74,9 +74,9 @@ type Orchestrator struct {
 	// calls are released and the returned note ("" = none) tells the employee to close the cards
 	// the message answers (close_question).
 	ChatAnswers func(ctx context.Context, tx *core.Tx, c core.Conversation, emp core.Employee, userID, content string) (string, error)
-	// SessionTitle names a session with the title model when its title still comes from from
-	// (store.TitleTruncated, TitleFallback); called after commit, nil = never (set by the engine).
-	SessionTitle func(projectID, from string)
+	// SessionTitle names a session from its employee's reply (the reply's # heading; set by the
+	// engine, nil = never); called after the reply commits.
+	SessionTitle func(ctx context.Context, projectID, reply string)
 	// SharedFolder is session.open fs for a session of the user's project on a node (nil or a nil
 	// result: no shared folder; set by the engine when the console has AGENT_TEAMS_FS_*).
 	SharedFolder func(ctx context.Context, q core.DB, userID, nodeID, projectID string) (*protocol.SessionOpenFs, error)
@@ -122,14 +122,6 @@ func (o *Orchestrator) touch(tx *core.Tx, employeeID, cause string) {
 	tx.AfterCommit(func(ctx context.Context) {
 		o.status.Observe(ctx, employeeID, status.Observation{Kind: status.Touch, Cause: cause})
 	})
-}
-
-// titleAfter asks for a session's title once the transaction commits (SessionTitle).
-func (o *Orchestrator) titleAfter(tx *core.Tx, projectID, from string) {
-	if o.SessionTitle == nil {
-		return
-	}
-	tx.AfterCommit(func(context.Context) { o.SessionTitle(projectID, from) })
 }
 
 // Touch exposes touch to the other engines.

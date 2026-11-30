@@ -307,8 +307,8 @@ func (o *Orchestrator) RecordReply(ctx context.Context, tx *core.Tx, e core.Empl
 	if err := tx.EmitMessage(ctx, e.ProjectID, e.WorkThreadID(), m); err != nil {
 		return err
 	}
-	if e.Spec.Solo {
-		o.titleAfter(tx, e.ProjectID, store.TitleFallback)
+	if e.Spec.Solo && o.SessionTitle != nil {
+		tx.AfterCommit(func(ctx context.Context) { o.SessionTitle(ctx, e.ProjectID, text) })
 	}
 	if e.WorkThreadID() != nil {
 		return tx.EmitThread(ctx, *e.WorkThreadID())
