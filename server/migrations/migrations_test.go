@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 650 {
+	if migrations.Latest() != 660 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2719,5 +2719,44 @@ func TestProjectTitleMigration(t *testing.T) {
 	}
 	if _, err := db.Exec(`SELECT title_source FROM at_projects`); err == nil {
 		t.Fatal("at_projects.title_source survived down")
+	}
+}
+
+// TestDropTitleStateMigration: 00660 drops at_projects.title_state and the title model settings
+// (sessions are named from replies, #83); Down brings the column back, idle.
+func TestDropTitleStateMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 650); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x');
+		INSERT INTO at_projects (id, user_id, name, delivery, title_source, title_state) VALUES ('p1', 'u1', 'old', '{}', 'generated', 'failed');
+		INSERT INTO at_settings (key, value) VALUES ('title_model', '{"enabled": true}'), ('voice', '{"enabled": true}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 660); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT title_state FROM at_projects`); err == nil {
+		t.Fatal("at_projects.title_state survived up")
+	}
+	var source, keys string
+	if err := db.QueryRow(`SELECT title_source FROM at_projects WHERE id = 'p1'`).Scan(&source); err != nil || source != "generated" {
+		t.Fatalf("title_source %q %v", source, err)
+	}
+	if err := db.QueryRow(`SELECT string_agg(key, ',' ORDER BY key) FROM at_settings WHERE key IN ('title_model', 'voice')`).Scan(&keys); err != nil || keys != "voice" {
+		t.Fatalf("settings %q %v", keys, err)
+	}
+	if _, err := p.DownTo(ctx, 650); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err := db.QueryRow(`SELECT title_state FROM at_projects WHERE id = 'p1'`).Scan(&state); err != nil || state != "idle" {
+		t.Fatalf("title_state after down %q %v", state, err)
 	}
 }

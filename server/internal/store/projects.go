@@ -42,10 +42,8 @@ type Project struct {
 	// Kind is project (default) or session (多仓库会话: one thread, its employee talks to the user
 	// directly; see migrations/00420_project_kind.sql).
 	Kind string
-	// TitleSource is where the name came from (TitleManual …) and TitleState whether the title
-	// model is writing one (TitleIdle, TitlePending, TitleFailed); see 00650_project_title.sql.
+	// TitleSource is where the name came from (TitleManual …); see 00650_project_title.sql.
 	TitleSource   string
-	TitleState    string
 	Waiting       int `gorm:"->"`
 	ThreadsActive int `gorm:"->"`
 	// SessionStatus is a session's state for the sidebar ('' for a project): see sessionStatusCol.
@@ -122,7 +120,7 @@ const projectCols = `p.id, p.user_id, p.name, p.description, p.context,
 	  ORDER BY r.position, r.created_at) FROM at_project_repos r WHERE r.project_id = p.id), '[]'::json) AS repos,
 	p.created_at, p.updated_at, p.pinned, p.archived, p.work_mode, p.auto_approve, p.merge_policy,
 	p.delivery, p.office_layout, p.icon, p.coordinator_model, p.thread_model, p.thread_codex_model, p.thread_effort, p.auto_resume, p.workflows_enabled, p.workflows_disabled, p.kind,
-	p.title_source, p.title_state,
+	p.title_source,
 	(SELECT count(*) FROM at_questions q WHERE q.project_id = p.id AND q.status = 'open' AND q.audience = 'user')
 	  + (SELECT count(*) FROM at_threads t WHERE t.project_id = p.id AND t.status = 'review'
 	    AND (p.merge_policy = 'manual' OR t.merge_error IS NOT NULL)) AS waiting,

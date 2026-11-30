@@ -16,7 +16,7 @@ const delivery = {
 const project = (id, name, extra = {}) => ({
   id, name, description: "", context: "", repo: null, branch: "main", git_connection_id: null, pinned: false, archived: false,
   work_mode: "worktree", auto_approve: false, merge_policy: "pr", delivery, office_layout: "default", waiting: 0,
-  icon: "", coordinator_model: "", thread_model: "", thread_codex_model: "", thread_effort: "", auto_resume: false,
+  icon: "", coordinator_model: "", thread_model: "", thread_codex_model: "", thread_effort: "", auto_resume: false, title_source: "manual",
   threads_active: 0, created_at: ago(60 * 24 * 3), updated_at: ago(30), ...extra,
 });
 
@@ -412,7 +412,7 @@ export const adminPlugins = [
 // session with its thread 1. session-controls, session-options and the context breakdown
 // (api.md) come from the templates below; server.mjs keeps the live state.
 const sessionProject = (id, name, status, min) =>
-  project(id, name, { kind: "session", session_status: status, repo: "touwaeriol/agent-teams", git_connection_id: "g1", repos: [{ repo: "touwaeriol/agent-teams", git_connection_id: "g1" }], updated_at: ago(min) });
+  project(id, name, { kind: "session", title_source: "generated", session_status: status, repo: "touwaeriol/agent-teams", git_connection_id: "g1", repos: [{ repo: "touwaeriol/agent-teams", git_connection_id: "g1" }], updated_at: ago(min) });
 projects.push(
   sessionProject("s1", "修复登录后的跳转", "finished", 2),
   sessionProject("s2", "补齐 Codex 回归用例", "working", 25),

@@ -271,38 +271,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/title-model": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["admin-get-title-model"];
-        put: operations["admin-save-title-model"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/title-model/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["admin-test-title-model"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/admin/users": {
         parameters: {
             query?: never;
@@ -1754,23 +1722,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{pid}/title": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Name a session with the title model, also over a title the user typed: the project comes back with title_state pending; the result follows as a project event */
-        post: operations["generate-project-title"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/projects/{pid}/uploads": {
         parameters: {
             query?: never;
@@ -2635,22 +2586,6 @@ export interface paths {
             cookie?: never;
         };
         get: operations["thread-usage"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/title-model/config": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["title-model-config"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4703,15 +4638,10 @@ export interface components {
             /** Format: int64 */
             threads_active: number;
             /**
-             * @description Where name came from: manual (typed by the user; a generated title never replaces it), generated (the title model), truncated (the first line of a session's first message), fallback (a session started with attachments only)
+             * @description Where name came from: manual (typed by the user; never replaced), generated (the first # heading of the employee's reply, taken while the title still is truncated or fallback), truncated (the first line of a session's first message), fallback (a session started with attachments only)
              * @enum {string}
              */
             title_source: "manual" | "generated" | "truncated" | "fallback";
-            /**
-             * @description The title model writing a session's title: pending while it runs, failed when it could not (the name stays); changes come as project events
-             * @enum {string}
-             */
-            title_state: "idle" | "pending" | "failed";
             /** Format: date-time */
             updated_at: string;
             /** Format: int64 */
@@ -5762,41 +5692,6 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
-        TitleModelAdmin: {
-            /** @description OpenAI-compatible API root (POST {base_url}/chat/completions); empty = https://api.openai.com/v1 */
-            base_url: string;
-            enabled: boolean;
-            key_last4: string;
-            key_set: boolean;
-            model: string;
-            /** Format: date-time */
-            updated_at: string;
-            /** @description Enabled with a model and a key the server can unseal: sessions get generated titles */
-            usable: boolean;
-        };
-        TitleModelConfig: {
-            /** @description A title model is set up: 用模型重新生成标题 can be offered */
-            enabled: boolean;
-        };
-        TitleModelInput: {
-            /** @description New key; omit to keep the saved one */
-            api_key?: string;
-            base_url?: string;
-            clear_key?: boolean;
-            enabled: boolean;
-            model?: string;
-        };
-        TitleModelTestInputBody: {
-            /** @description Test this key instead of the saved one */
-            api_key?: string;
-            base_url?: string;
-            model?: string;
-        };
-        TitleModelTestOutputBody: {
-            ok: boolean;
-            /** @description The title the model wrote for a sample conversation */
-            title: string;
-        };
         TokenUsage: {
             /** Format: int64 */
             cache_read: number;
@@ -6692,101 +6587,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "admin-get-title-model": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TitleModelAdmin"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "admin-save-title-model": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TitleModelInput"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TitleModelAdmin"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "admin-test-title-model": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TitleModelTestInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TitleModelTestOutputBody"];
-                };
             };
             /** @description Error */
             default: {
@@ -10667,37 +10467,6 @@ export interface operations {
             };
         };
     };
-    "generate-project-title": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectView"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
     "create-upload": {
         parameters: {
             query?: never;
@@ -12719,35 +12488,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Usage"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "title-model-config": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TitleModelConfig"];
                 };
             };
             /** @description Error */

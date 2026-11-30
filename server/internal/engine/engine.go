@@ -88,9 +88,7 @@ type Engine struct {
 	// ServerGit installs and cleans up repository tokens on remote servers (server_git_access).
 	ServerGit *servergit.Service
 	FS        *userfs.Service
-	// Titles writes sessions' titles with the admin's title model.
-	Titles *titles.Generator
-	log    *slog.Logger
+	log       *slog.Logger
 	// memory keeps auto memory in the shared folders (nil: rows only).
 	memory *memfiles.Syncer
 }
@@ -134,8 +132,7 @@ func New(d Deps) (*Engine, error) {
 	e.Orch.ThreadEnded = e.Delivery.ThreadEnded
 	e.Orch.Rules = e.Approvals.Rules
 	e.Orch.ChatAnswers = e.Tools.NoteChatReply
-	e.Titles = &titles.Generator{Store: d.Store, Box: d.Box, Events: e.Events, Log: d.Log}
-	e.Orch.SessionTitle = e.Titles.Kick
+	e.Orch.SessionTitle = titles.Namer{Store: d.Store, Events: e.Events, Log: d.Log}.FromReply
 	e.Tools.Reviews = e.Approvals
 	e.ServerGit = &servergit.Service{Store: d.Store, Run: e.SSH, Tokens: e.Delivery, Box: d.Box, Log: d.Log}
 	e.Tools.ServerGit = e.ServerGit
@@ -152,7 +149,6 @@ func (e *Engine) Start(ctx context.Context) {
 	if e.memory != nil {
 		e.memory.Start(ctx)
 	}
-	e.Titles.Recover(ctx) // before anything can start a generation
 	go e.Fan.Run(ctx)
 	go e.Sched.ListenHints(ctx)
 	go e.SSH.Run(ctx)

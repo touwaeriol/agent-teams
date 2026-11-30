@@ -1064,4 +1064,6 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 
 `00650_project_title.sql`（#83）：`at_projects.title_source TEXT NOT NULL DEFAULT 'manual'`（manual / generated / truncated / fallback）和 `title_state TEXT NOT NULL DEFAULT 'idle'`（idle / pending / failed），都带 CHECK。会话标题的来源和标题模型的生成状态（`internal/titles`）；已有行都是 manual，不会被自动改名。Down 删两列。
 
+`00660_drop_title_state.sql`（#83）：会话标题改为取员工回复里的第一个 # 标题，不再调标题模型：删 `at_projects.title_state` 和 `at_settings` 里的 `title_model` 配置（`title_source` 保留）。Down 把列加回来（全是 idle），删掉的标题模型配置不恢复。
+
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。
