@@ -44,6 +44,8 @@ type messagesInput struct {
 
 type messagesOutput struct{ Body MessagePage }
 
+type turnsOutput struct{ Body []core.TurnView }
+
 type postMessageInput struct {
 	CID            string `path:"cid" maxLength:"64"`
 	IdempotencyKey string `header:"Idempotency-Key" maxLength:"128"`
@@ -81,6 +83,8 @@ func (a *API) registerConversations(api huma.API) {
 	huma.Register(api, op("get-coordinator", "GET", "/api/projects/{pid}/coordinator", "conversations",
 		summary("The project coordinator and its conversation (created on first use, no session yet)")), a.getCoordinator)
 	huma.Register(api, op("list-messages", "GET", "/api/conversations/{cid}/messages", "conversations"), a.listMessages)
+	huma.Register(api, op("list-turns", "GET", "/api/conversations/{cid}/turns", "conversations",
+		summary("Every user message of the conversation as a light index (navigation rail, outline)")), a.listTurns)
 	huma.Register(api, op("post-message", "POST", "/api/conversations/{cid}/messages", "conversations", status(202),
 		summary("Send a message to the conversation's employee (coordinator or thread lead)")), a.postMessage)
 	huma.Register(api, op("forward-messages", "POST", "/api/conversations/{cid}/forward", "conversations",
@@ -135,6 +139,15 @@ func (a *API) listMessages(ctx context.Context, in *messagesInput) (*messagesOut
 		page.NextCursor = cursorOf(msgs[0].ID, len(msgs) == limit)
 	}
 	return &messagesOutput{Body: page}, nil
+}
+
+func (a *API) listTurns(ctx context.Context, in *cidInput) (*turnsOutput, error) {
+	_, c, err := a.conversation(ctx, in.CID)
+	if err != nil {
+		return nil, err
+	}
+	turns, err := core.UserTurns(ctx, a.e.Core.Pool, c.ID)
+	return &turnsOutput{Body: turns}, err
 }
 
 func (a *API) postMessage(ctx context.Context, in *postMessageInput) (*messageOutput, error) {

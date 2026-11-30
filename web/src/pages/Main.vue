@@ -20,6 +20,7 @@ import Loading from "@/components/common/Loading.vue";
 import { errorText } from "@/api/mutations";
 import { sectionOf, type SettingsSection } from "@/lib/projectSettings";
 import ProjectSettingsDialog from "./projectSettings/ProjectSettingsDialog.vue";
+import ChatViewport from "@/components/app/outline/ChatViewport.vue";
 import CoordinatorChat from "./main/CoordinatorChat.vue";
 import CoordinatorComposer from "./main/CoordinatorComposer.vue";
 import MainHeader from "./main/MainHeader.vue";
@@ -113,11 +114,11 @@ watchEffect(() => {
         <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" @panel="setPanel" @schedules="schedules = true" @overview="setSheet('threads')" />
         <MobileProjectTabs :threads="list" @threads="setSheet('threads')" />
         <ThreadChips :pid="pid" :threads="list" />
-        <div class="flex-1 overflow-y-auto">
+        <ChatViewport :cid="cid">
           <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 sm:px-6 sm:pt-8">
             <CoordinatorChat :pid="pid" :coordinator="coordinator.data.value" :threads="list" @open-thread="openThread" />
           </div>
-        </div>
+        </ChatViewport>
         <ForwardBar v-if="selecting" :count="selection.ids.length" @forward="picking = true" @cancel="stopSelecting" />
         <CoordinatorComposer v-else :pid="pid" :coordinator="coordinator.data.value" />
         <ForwardDialog v-if="cid" v-model:open="picking" :cid="cid" :ids="selection.ids" :messages="flattenMessages(chat.data.value)" :threads="list" @done="forwarded" />

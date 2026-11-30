@@ -10,6 +10,7 @@ import type { CoordinatorView, ProjectView, ThreadView } from "@/api/views";
 import Dot from "@/components/app/Dot.vue";
 import IconButton from "@/components/common/IconButton.vue";
 import IconMenu from "@/components/common/IconMenu.vue";
+import OutlineButton from "@/components/app/outline/OutlineButton.vue";
 import NavButton from "@/components/shell/NavButton.vue";
 import ProjectSwitcher from "@/components/shell/ProjectSwitcher.vue";
 import { coordinatorState, waitingSummary, type SidePanel } from "./logic";
@@ -39,6 +40,7 @@ const COMMANDS: Record<string, () => void> = {
       </span>
     </div>
     <span class="flex shrink-0 items-center gap-0.5">
+      <OutlineButton :cid="coordinator?.conversation_id" />
       <RouterLink
         v-if="waiting.count > 0 && waiting.first"
         :to="`/projects/${project.id}/threads/${waiting.first.no}`"
