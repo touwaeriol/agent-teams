@@ -122,7 +122,9 @@ watchEffect(() => {
         </ChatViewport>
         <ForwardBar v-if="selecting" :count="selection.ids.length" @forward="picking = true" @cancel="stopSelecting" />
         <template v-else>
-          <PendingDock :pid="pid" :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="coordinator.data.value?.employee.name" class="bg-background px-3 sm:px-6" />
+          <div class="shrink-0 bg-background px-3 sm:px-6">
+            <PendingDock :pid="pid" :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="coordinator.data.value?.employee.name" class="mx-auto max-w-[700px]" />
+          </div>
           <CoordinatorComposer :pid="pid" :coordinator="coordinator.data.value" />
         </template>
         <ForwardDialog v-if="cid" v-model:open="picking" :cid="cid" :ids="selection.ids" :messages="flattenMessages(chat.data.value)" :threads="list" @done="forwarded" />
