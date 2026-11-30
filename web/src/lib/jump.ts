@@ -1,6 +1,6 @@
 // Jumping to a message or a card in a chat column: load older pages until its anchor is in the
-// DOM, scroll it to the middle and flash it. Shared by the rail, the outline, ?msg= links and the
-// pending-cards tray. While pages load, the column's top reads 正在加载更早的消息 k/n 页 (loadingOlder).
+// DOM, scroll it to the middle and flash it. Shared by the rail, the outline, ?msg= / ?card= links and the
+// chat's 待处理 button. While pages load, the column's top reads 正在加载更早的消息 k/n 页 (loadingOlder).
 import { useQueryClient } from "@tanstack/vue-query";
 import { nextTick, onScopeDispose, reactive, toValue, watch, type MaybeRefOrGetter } from "vue";
 import { useRoute, useRouter } from "vue-router";

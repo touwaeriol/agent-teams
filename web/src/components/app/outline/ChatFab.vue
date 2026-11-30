@@ -26,7 +26,7 @@ const label = (q: QuestionView) => cardLabel(q, props.lead, props.speaker);
 const tip = ref("");
 let tipTimer: ReturnType<typeof setTimeout> | undefined;
 async function step() {
-  const here = steps.place.value === "here";
+  const here = steps.onScreen.value;
   const q = await steps.step();
   if (!q || steps.current.value !== q.id) return;
   tip.value = `${steps.at.value + 1}/${props.cards.length} · ${here ? $t("在屏幕上") : label(q)}`;
@@ -72,10 +72,10 @@ const size = computed(() => (phone.value ? "size-[38px]" : "size-10"));
           ROUND,
           size,
           'pointer-events-auto border-[#F0C9A8] bg-[#FFF9F4] text-[#B4530B] hover:bg-[#FBE9DA] dark:border-[#5A3F2C] dark:bg-[#2A211B] dark:text-[#E8A06F] dark:hover:bg-[#3a2a1f]',
-          steps.place.value === 'here' && 'border-dashed',
+          steps.onScreen.value && 'border-dashed',
         )
       "
-      :data-place="steps.busy.value ? 'busy' : steps.place.value"
+      :data-state="steps.busy.value ? 'busy' : steps.onScreen.value ? 'here' : 'away'"
       data-fab-pending
       @click="step"
     >

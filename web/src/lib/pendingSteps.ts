@@ -5,7 +5,7 @@
 // when its card is answered it stands on the one that moved into its place.
 import { computed, onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter } from "vue";
 import type { QuestionView } from "@/api/views";
-import { usePlace } from "./cardPlace";
+import { useOnScreen } from "./onScreen";
 import { flash, loadingOlder, onConversationJump, questionAnchor, useJumpToMessage } from "./jump";
 import { followIndex, nextUp } from "./pending";
 
@@ -16,7 +16,7 @@ export function usePendingSteps(cid: MaybeRefOrGetter<string | undefined>, cards
   const list = () => toValue(cards);
   const at = computed(() => (current.value ? list().findIndex((q) => q.id === current.value) : -1));
   const target = computed<QuestionView | undefined>(() => list()[nextUp(list(), current.value)]);
-  const place = usePlace(() => target.value && questionAnchor(target.value.id));
+  const onScreen = useOnScreen(() => target.value && questionAnchor(target.value.id));
 
   watch(
     () => toValue(cards),
@@ -52,7 +52,7 @@ export function usePendingSteps(cid: MaybeRefOrGetter<string | undefined>, cards
     if (busy.value) return void cancel();
     const q = target.value;
     if (!q) return undefined;
-    const el = place.value === "here" ? document.getElementById(questionAnchor(q.id)) : null;
+    const el = onScreen.value ? document.getElementById(questionAnchor(q.id)) : null;
     current.value = q.id;
     if (el) {
       flash(el);
@@ -65,5 +65,5 @@ export function usePendingSteps(cid: MaybeRefOrGetter<string | undefined>, cards
   }
 
   onScopeDispose(() => (paging.value = false));
-  return { current, at, target, place, busy, step, cancel };
+  return { current, at, target, onScreen, busy, step, cancel };
 }

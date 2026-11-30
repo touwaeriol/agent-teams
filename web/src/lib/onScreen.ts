@@ -1,8 +1,6 @@
-// Where an element of a chat sits against what is on screen: above (or not loaded yet), here, or
-// below. The locate arrow above the message box points its way and says 在屏幕上 when it is here.
+// Whether an element of a chat shows on screen: the chat's 待处理 button only flashes a card that
+// is already there instead of scrolling to it.
 import { onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter } from "vue";
-
-export type Place = "above" | "here" | "below";
 
 /** How much of it must show to count as on screen (px). */
 const SHOWN = 24;
@@ -16,24 +14,22 @@ function viewport(el: HTMLElement): { top: number; bottom: number } {
   return { top: 0, bottom: window.innerHeight };
 }
 
-/** Where the element with this id is; a missing one is in older pages, so above. */
-export function placeOf(id: string | undefined): Place {
+/** The element with this id shows at least SHOWN px inside its scrolling box (a missing one is in older pages: not). */
+export function isOnScreen(id: string | undefined): boolean {
   const el = id ? document.getElementById(id) : null;
-  if (!el) return "above";
+  if (!el) return false;
   const box = viewport(el);
   const r = el.getBoundingClientRect();
-  if (r.bottom < box.top + SHOWN) return "above";
-  if (r.top > box.bottom - SHOWN) return "below";
-  return "here";
+  return r.bottom >= box.top + SHOWN && r.top <= box.bottom - SHOWN;
 }
 
-/** placeOf(id), kept fresh as anything scrolls, the window resizes or the id changes. */
-export function usePlace(id: MaybeRefOrGetter<string | undefined>) {
-  const place = ref<Place>("above");
+/** isOnScreen(id), kept fresh as anything scrolls, the window resizes or the id changes. */
+export function useOnScreen(id: MaybeRefOrGetter<string | undefined>) {
+  const shown = ref(false);
   let frame = 0;
   const update = () => {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => (place.value = placeOf(toValue(id))));
+    frame = requestAnimationFrame(() => (shown.value = isOnScreen(toValue(id))));
   };
   watch(() => toValue(id), update, { immediate: true, flush: "post" });
   document.addEventListener("scroll", update, { capture: true, passive: true });
@@ -43,5 +39,5 @@ export function usePlace(id: MaybeRefOrGetter<string | undefined>) {
     document.removeEventListener("scroll", update, { capture: true });
     window.removeEventListener("resize", update);
   });
-  return place;
+  return shown;
 }
