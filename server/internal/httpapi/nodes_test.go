@@ -147,3 +147,37 @@ func TestNodeQuotaAndOnlineStatus(t *testing.T) {
 		t.Fatalf("upgrade without launcher = %d %s", r.Status, r.Body)
 	}
 }
+
+// TestAdminUpgradesAnyNode: administrators may update any user's node (platform rollouts) and the
+// audit names the owner; other users still get 404 and owners keep updating their own.
+func TestAdminUpgradesAnyNode(t *testing.T) {
+	h := newHarness(t)
+	admin, adminUser := h.signUp("a@example.com")
+	owner, ownerUser := h.signUp("b@example.com")
+	stranger, _ := h.signUp("c@example.com")
+	var n createdNode
+	owner.must(201, "POST", "/api/nodes", map[string]string{"name": "theirs"}, &n)
+	h.nodes.online[n.Node.ID] = true
+	var s AdminSettings
+	admin.must(200, "GET", "/api/admin/settings", nil, &s)
+	s.NodeRelease = &platform.NodeRelease{Version: "2.0.1+abcdef12", SHA256: strings.Repeat("a", 64)}
+	admin.must(200, "PUT", "/api/admin/settings", s, nil)
+
+	admin.must(202, "POST", "/api/nodes/"+n.Node.ID+"/upgrade", map[string]any{"mode": "wait_idle"}, nil)
+	if got := strings.Join(h.nodes.upgrades, ","); got != "2.0.1+abcdef12:wait_idle" {
+		t.Fatalf("upgrades sent: %s", got)
+	}
+	var detail string
+	err := h.db.Pool.Gorm(context.Background()).Table("at_audit_log").Select("detail::text").
+		Where("user_id = ? AND action = 'node_upgrade' AND target_id = ?", adminUser.ID, n.Node.ID).Scan(&detail).Error
+	if err != nil || !strings.Contains(detail, `"admin": true`) || !strings.Contains(detail, `"owner_user_id": "`+ownerUser.ID+`"`) {
+		t.Fatalf("admin audit %q: %v", detail, err)
+	}
+	if r := stranger.do("POST", "/api/nodes/"+n.Node.ID+"/upgrade", nil); r.Status != 404 {
+		t.Fatalf("other user upgrade = %d", r.Status)
+	}
+	owner.must(202, "POST", "/api/nodes/"+n.Node.ID+"/upgrade", nil, nil)
+	if len(h.nodes.upgrades) != 2 {
+		t.Fatalf("upgrades sent: %v", h.nodes.upgrades)
+	}
+}

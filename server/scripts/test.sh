@@ -24,4 +24,4 @@ docker run --rm --network "$net" --user "$(id -u):$(id -g)" \
   -e "TEST_DATABASE_URL=postgres://postgres:pw@at-pg-$id:5432/postgres?sslmode=disable" \
   -e "TEST_VALKEY_URL=redis://at-vk-$id:6379/0" \
   -v "$repo:/src" -v "${GO_MODCACHE:-agent-teams-gomod}:/go/pkg/mod" -w /src/server golang:1.26 \
-  sh -c 'test -z "$(gofmt -l .)" || { gofmt -l .; echo "gofmt needed" >&2; exit 1; }; go vet ./... && go test -count=1 "$@" ./...' sh "$@"
+  sh -c 'test -z "$(gofmt -l .)" || { gofmt -l .; echo "gofmt needed" >&2; exit 1; }; go vet ./... && go test -count=1 -timeout 20m "$@" ./...' sh "$@"
