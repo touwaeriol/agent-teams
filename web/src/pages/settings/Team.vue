@@ -72,7 +72,7 @@ const PILL = "rounded-full px-2.5 py-1";
 <template>
   <Loading v-if="!draft" class="h-full" />
   <main v-else class="px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
-    <div class="mx-auto flex max-w-[1040px] flex-col gap-5">
+    <div class="flex w-full flex-col gap-5">
       <header class="flex flex-wrap items-end justify-between gap-3">
         <div class="flex items-start gap-1">
           <NavButton />

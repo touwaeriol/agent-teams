@@ -22,6 +22,12 @@ export const EDGE_KINDS: { value: EdgeKind; label: string }[] = [
 export const LEAD = "lead";
 const COL = 240;
 const ROW = 130;
+/** Vertical layout: steps go down one row per depth, parallel steps side by side. */
+const V_ROW = 120;
+const V_COL = 220;
+
+/** Which way the chart reads: left to right (LR) or top to bottom (TB). */
+export type FlowDirection = "LR" | "TB";
 
 /** A role a step may name: the team's member roles, then the lead. */
 export interface RoleChoice {
@@ -67,11 +73,11 @@ export function removeStep(d: FlowDraft, id: string): FlowDraft {
 }
 
 /**
- * Lays the steps out left to right by depth along the next and branch edges (a step sits one column after
- * its deepest predecessor; parallel steps share a column, one per row). Steps on a cycle keep
- * the depth they reached first.
+ * Lays the steps out by depth along the next and branch edges (a step sits one column, or in TB one row, after
+ * its deepest predecessor; parallel steps share a column, one per row, or in TB a row, side by side). Parallel steps are
+ * centred on the main line, and steps an arrow skips over move off it. Steps on a cycle keep the depth they reached first.
  */
-export function layout(steps: FlowStep[], edges: FlowEdge[]): FlowStep[] {
+export function layout(steps: FlowStep[], edges: FlowEdge[], dir: FlowDirection = "LR"): FlowStep[] {
   const next = edges.filter((e) => (e.kind ?? "next") !== "reject");
   const depth = new Map<string, number>();
   const visit = (id: string, d: number, path: Set<string>) => {
@@ -83,13 +89,34 @@ export function layout(steps: FlowStep[], edges: FlowEdge[]): FlowStep[] {
   };
   const roots = steps.filter((s) => !next.some((e) => e.to === s.id));
   for (const s of roots.length ? roots : steps.slice(0, 1)) visit(s.id, 0, new Set());
+  const at = (id: string) => depth.get(id) ?? 0;
+  const width = new Map<number, number>();
+  for (const s of steps) width.set(at(s.id), (width.get(at(s.id)) ?? 0) + 1);
+  // An arrow that skips over a column keeps the main line; that column's steps move off it.
+  const bypassed = (d: number) => next.some((e) => at(e.from) < d && d < at(e.to));
   const rows = new Map<number, number>();
   return steps.map((s) => {
-    const d = depth.get(s.id) ?? 0;
+    const d = at(s.id);
     const r = rows.get(d) ?? 0;
     rows.set(d, r + 1);
-    return { ...s, x: d * COL, y: r * ROW };
+    const lane = bypassed(d) ? -(r + 1) : r - ((width.get(d) ?? 1) - 1) / 2; // else parallel steps centred on the main line
+    return dir === "TB" ? { ...s, x: lane * V_COL, y: d * V_ROW } : { ...s, x: d * COL, y: lane * ROW };
   });
+}
+
+/** The way a drawn chart reads (it is not stored): TB when its forward arrows mostly point down, else LR. */
+export function flowDirection(steps: FlowStep[], edges: FlowEdge[]): FlowDirection {
+  const at = new Map(steps.map((s) => [s.id, s]));
+  let across = 0;
+  let down = 0;
+  for (const e of edges) {
+    const a = at.get(e.from);
+    const b = at.get(e.to);
+    if (!a || !b || e.kind === "reject") continue;
+    across += Math.abs((b.x ?? 0) - (a.x ?? 0));
+    down += Math.abs((b.y ?? 0) - (a.y ?? 0));
+  }
+  return down > across ? "TB" : "LR";
 }
 
 /** An empty flow to start from: one step, no role (the lead decides who does it). */

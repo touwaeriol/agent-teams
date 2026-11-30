@@ -7,7 +7,7 @@ defineProps<{ title: string; description?: string }>();
 
 <template>
   <main class="px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
-    <div class="mx-auto flex max-w-[980px] flex-col gap-5">
+    <div class="flex w-full flex-col gap-5">
       <div class="flex items-start gap-1">
         <NavButton />
         <div class="flex min-w-0 flex-1 flex-col gap-1.5">
