@@ -15,6 +15,7 @@ import OutlineButton from "@/components/app/outline/OutlineButton.vue";
 import { turnsOnScreen } from "@/components/app/outline/state";
 import { anchorOf, loadingOlder, pagesToLoad, useJumpToMessage, type JumpTarget } from "@/lib/jump";
 import { firstLine, highlight, outlineRows, pendingTurns, RAIL_MAX_GAP, RAIL_MIN_GAP, railTicks, turnAt, withMessage } from "@/lib/turns";
+import { toast } from "@/lib/toast";
 import { message, question } from "./fixtures";
 
 const turn = (id: number, patch: Partial<TurnView> = {}): TurnView => ({
@@ -117,10 +118,13 @@ describe("useJumpToMessage", () => {
   const newer = [user(20, "2026-11-14T11:00:00Z"), message("21", { created_at: "2026-11-14T11:01:00Z" })];
   const older = [user(10, "2026-11-14T10:00:00Z"), message("11", { created_at: "2026-11-14T10:01:00Z" })];
   let pages: string[] = [];
-  let release: () => void = () => {};
+  let waiting: (() => void)[] = [];
+  /** Answers the oldest older-page request still waiting. */
+  const release = () => waiting.shift()?.();
 
   beforeEach(() => {
     pages = [];
+    waiting = [];
     Element.prototype.scrollIntoView = vi.fn();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input instanceof Request ? input : new Request(String(input));
@@ -128,7 +132,7 @@ describe("useJumpToMessage", () => {
       if (url.pathname.endsWith("/messages")) {
         const before = url.searchParams.get("before");
         pages.push(before ?? "");
-        if (before) await new Promise<void>((r) => (release = r));
+        if (before) await new Promise<void>((r) => waiting.push(r));
         return Response.json(before ? { items: older, next_cursor: null } : { items: newer, next_cursor: "20" });
       }
       return Response.json([]);
@@ -139,16 +143,16 @@ describe("useJumpToMessage", () => {
     document.body.innerHTML = "";
   });
 
-  function mountChat() {
+  function mountChat(opts: { select?: (m: MessageView[]) => MessageView[]; cardAt?: string } = {}) {
     const qc = new QueryClient();
     qc.setQueryData(keys.turns("c1"), [turn(10), turn(20)]);
-    const card = question("q7", { conversation_id: "c1", created_at: "2026-11-14T10:00:30Z" });
+    const card = question("q7", { conversation_id: "c1", created_at: opts.cardAt ?? "2026-11-14T10:00:30Z" });
     let jump!: (t: JumpTarget) => Promise<boolean>;
     const Host = defineComponent({
       setup() {
         jump = useJumpToMessage("c1").jump;
         const inserts = computed(() => [{ key: card.id, at: card.created_at, question: card }]);
-        return () => h(Chat as never, { cid: "c1", inserts: inserts.value }, { insert: () => h("p", "card") });
+        return () => h(Chat as never, { cid: "c1", inserts: inserts.value, select: opts.select }, { insert: () => h("p", "card") });
       },
     });
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
@@ -185,13 +189,43 @@ describe("useJumpToMessage", () => {
     expect(document.getElementById("q-q7")?.classList.contains("at-flash")).toBe(true);
   });
 
-  it("gives up when the target is not in the conversation", async () => {
+  it("gives up when the target is not in the conversation, and says so", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => {});
     const { jump } = mountChat();
     await flushPromises();
     const done = jump({ message: 999 });
     await flushPromises();
     release();
     expect(await done).toBe(false);
+    expect(info).toHaveBeenCalledWith("没找到要跳转的消息，它可能已被删除");
+  });
+
+  it("lets a newer jump take over: the older one stops quietly and leaves the newer one's progress", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => {});
+    const { jump } = mountChat();
+    await flushPromises();
+    const first = jump({ message: 999 });
+    await flushPromises();
+    expect(loadingOlder("c1")?.page).toBe(1);
+    const second = jump({ message: 10 });
+    await flushPromises();
+    // The newer jump's page request replaced the older one's: answering that one settles nothing yet.
+    release();
+    await flushPromises();
+    expect(loadingOlder("c1")).toEqual({ page: 1, total: 1 });
+    release();
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+    expect(info).not.toHaveBeenCalled();
+    expect(loadingOlder("c1")).toBeUndefined();
+  });
+
+  it("draws a card inside the loaded page even when the chat hides that page's first message", async () => {
+    // A thread chat drops its opening notes (threadChat): the card after them, still on this page, stays drawn.
+    mountChat({ select: (all) => all.filter((m) => m.id !== "20"), cardAt: "2026-11-14T11:00:30Z" });
+    await flushPromises();
+    expect(document.getElementById("msg-20")).toBeNull();
+    expect(document.getElementById("q-q7")).not.toBeNull();
   });
 });
 
