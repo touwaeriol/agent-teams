@@ -2,8 +2,8 @@
 // One thread, chat only (like Claude Code's thread panel): the capsule header, the
 // conversation between you and the lead — question cards (answered ones collapsed to your
 // choice), the lead's checklist, plans, published files and the acceptance card sit where they
-// happened — the wake-ups waiting to fire and the message box. 任务 / 交付物 / 成员 open in a dialog over the chat.
-import { ref, watch } from "vue";
+// happened — and the message box (the wake-ups waiting to fire are the header's timer pill). 任务 / 交付物 / 成员 open in a dialog over the chat.
+import { computed, ref, watch } from "vue";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys } from "@/api/queries";
@@ -22,7 +22,6 @@ import type { ExpandLink, ThreadNav } from "./detail";
 import LeadComposer from "./LeadComposer.vue";
 import SubthreadStrip from "./SubthreadStrip.vue";
 import ThreadChat from "./ThreadChat.vue";
-import ThreadWakeups from "./ThreadWakeups.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -44,6 +43,8 @@ const props = withDefaults(
   { layout: "panel", expand: undefined, fullHref: undefined, nav: undefined, closable: true },
 );
 const emit = defineEmits<{ view: [view: ThreadViewId | null]; back: []; close: [] }>();
+/** The timer pill above the message box on phones (the header has it from md up). */
+const wakeups = computed(() => ({ pid: props.pid, no: props.thread.no, onTask: () => emit("view", "tasks") }));
 
 // A reminder that fired is seen once the thread is open: clear it (it leaves 等你处理).
 const active = useSubtreeActive();
@@ -79,18 +80,17 @@ function setPlanOpen(open: boolean) {
 </script>
 
 <template>
-  <DetailHeader :thread="thread" :expand="expand" :full-href="fullHref" :nav="nav" :closable="closable" @back="emit('back')" @close="emit('close')" @view="(v) => emit('view', v)" />
+  <DetailHeader :thread="thread" :compact="layout !== 'page'" :expand="expand" :full-href="fullHref" :nav="nav" :closable="closable" @back="emit('back')" @close="emit('close')" @view="(v) => emit('view', v)" />
   <SubthreadStrip :pid="pid" :thread="thread" />
   <ChatViewport :cid="thread.id">
     <div :class="cn('at-reading flex min-w-0 flex-col px-5 pb-6 pt-5', layout === 'page' && 'sm:px-6 sm:pt-8')">
       <ThreadChat :pid="pid" :thread="thread" :compact="layout !== 'page'" />
     </div>
   </ChatViewport>
-  <ThreadWakeups :pid="pid" :no="thread.no" :class="cn('at-reading shrink-0 mb-2', layout === 'page' ? 'mx-3 sm:mx-6' : 'mx-4')" />
   <div v-if="thread.main_tasks.length" :class="cn('at-reading shrink-0 pb-2', layout === 'page' ? 'px-3 sm:px-6' : 'px-4')" data-plan-dock>
     <PlanChecklist :steps="thread.main_tasks" :open="planOpen" :show-all="planAll" list-class="max-h-[min(40vh,280px)]" @update:open="setPlanOpen" @update:show-all="setPlanAll" />
   </div>
-  <PendingDock :pid="pid" :cid="thread.id" :lead="leadOf(thread)?.name" :class="cn('at-reading', layout === 'page' ? 'px-3 sm:px-6' : 'px-4')" />
+  <PendingDock :pid="pid" :cid="thread.id" :lead="leadOf(thread)?.name" :wakeups="wakeups" :class="cn('at-reading', layout === 'page' ? 'px-3 sm:px-6' : 'px-4')" />
   <LeadComposer :pid="pid" :thread="thread" :class="cn('at-reading', layout === 'page' ? 'px-3 pb-3 sm:px-6 sm:pb-5' : 'px-4 pb-4')" />
   <ThreadViewDialog :pid="pid" :thread="thread" :view="view" @view="(v) => emit('view', v)" />
 </template>

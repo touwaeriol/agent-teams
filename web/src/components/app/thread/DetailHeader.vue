@@ -18,6 +18,7 @@ import { mainProgress, threadMark } from "@/lib/threadList";
 import NodeStatus from "../NodeStatus.vue";
 import OutlineButton from "../outline/OutlineButton.vue";
 import ResolveButton from "../ResolveButton.vue";
+import WakeupButton from "../schedules/WakeupButton.vue";
 import ThreadMark from "../ThreadMark.vue";
 import InlineTitle from "@/components/common/InlineTitle.vue";
 import { useRenameThread } from "../rename";
@@ -27,11 +28,12 @@ import type { ExpandLink, ThreadNav } from "./detail";
 import MobileThreadBar from "./MobileThreadBar.vue";
 import ThreadCapsule from "./ThreadCapsule.vue";
 
-const props = withDefaults(defineProps<{ thread: ThreadView; expand?: ExpandLink; fullHref?: string; nav?: ThreadNav; closable?: boolean }>(), {
+const props = withDefaults(defineProps<{ thread: ThreadView; expand?: ExpandLink; fullHref?: string; nav?: ThreadNav; closable?: boolean; compact?: boolean }>(), {
   expand: undefined,
   fullHref: undefined,
   nav: undefined,
   closable: true,
+  compact: false,
 });
 const emit = defineEmits<{ back: []; close: []; view: [view: ThreadViewId] }>();
 const active = useSubtreeActive();
@@ -71,6 +73,7 @@ const PILL = "border border-[#E7E5E0] bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.05
       </div>
     </div>
     <OutlineButton :cid="thread.id" />
+    <WakeupButton :pid="thread.project_id" :no="thread.no" :compact="compact" @task="emit('view', 'tasks')" />
     <div :class="[PILL, 'flex h-9 shrink-0 items-center gap-0.5 rounded-full pl-2.5 pr-0.5 [&_button]:rounded-full']" data-capsule="actions">
       <span class="mr-1 flex"><NodeStatus :thread="thread" /></span>
       <span class="max-sm:hidden"><ResolveButton :thread="thread" /></span>

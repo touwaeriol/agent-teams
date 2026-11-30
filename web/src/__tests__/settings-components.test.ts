@@ -14,7 +14,6 @@ import ScheduleForm from "@/components/app/schedules/ScheduleForm.vue";
 import ScheduleRow from "@/components/app/schedules/ScheduleRow.vue";
 import { emptyDraft } from "@/components/app/schedules/schedule";
 import ScheduleNoteLine from "@/components/app/ScheduleNoteLine.vue";
-import ThreadWakeups from "@/components/app/thread/ThreadWakeups.vue";
 import LanguageMenu from "@/components/app/language/LanguageMenu.vue";
 import TagInput from "@/components/common/TagInput.vue";
 import { newRole } from "@/lib/roles";
@@ -167,23 +166,6 @@ describe("schedule wake-ups", () => {
     expect(runs).toContain("跳过");
     expect(runs).toContain("还没送到");
     expect(runs).toContain("手动运行");
-  });
-
-  it("shows the thread's pending wake-ups and deletes one", async () => {
-    const spy = api([
-      ["GET", /\/api\/projects\/p1\/schedules$/, [schedule, { ...schedule, id: "sc_3", name: "完了", status: "done" }]],
-      ["DELETE", /\/api\/schedules\/sc_1$/, {}],
-    ]);
-    const w = mountWith(ThreadWakeups, { pid: "p1", no: 3 });
-    await flushPromises();
-    // Only this thread's schedules are fetched, not the project's whole list.
-    expect(calls(spy, "GET", /schedules$/).map((r) => new URL(r.url).search)).toEqual(["?thread_no=3"]);
-    const box = w.get("[data-thread-wakeups]");
-    expect(box.text()).toContain("看 CI");
-    expect(box.text()).not.toContain("完了");
-    await w.get("button[aria-label='取消 看 CI']").trigger("click");
-    await flushPromises();
-    expect(calls(spy, "DELETE", /schedules\/sc_1$/)).toHaveLength(1);
   });
 
   it("undoes a schedule an agent just set from its line", async () => {
