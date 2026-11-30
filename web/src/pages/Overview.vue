@@ -8,7 +8,7 @@ import { errorText, useAction } from "@/api/mutations";
 import { keys, useOverview, useRoles } from "@/api/queries";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import { ChevronLeft, Pin, PinOff } from "lucide-vue-next";
+import { ChevronLeft, Pin } from "lucide-vue-next";
 import { projects as projectActions } from "@/api/actions";
 import MobileTopBar from "@/components/shell/MobileTopBar.vue";
 import { ROUND_BUTTON } from "@/components/shell/shell";
@@ -57,8 +57,7 @@ const links = computed(() => [
         data-overview-pin
         @click="pin.mutate(!o.project.pinned)"
       >
-        <PinOff v-if="o.project.pinned" class="size-5" :stroke-width="1.8" />
-        <Pin v-else class="size-5" :stroke-width="1.8" />
+        <Pin :class="['size-5', o.project.pinned && 'fill-current']" :stroke-width="1.8" />
       </button>
     </template>
   </MobileTopBar>
