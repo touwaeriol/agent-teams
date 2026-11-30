@@ -171,13 +171,16 @@ describe("ProjectSidebar component", () => {
     const links = w.findAll("a").map((a) => a.attributes("href"));
     expect(links).toContain("/projects");
     expect(links).toContain("/projects/p1/deliverables");
-    expect(w.text()).toContain("定时任务");
+    const schedulesBtn = w.findAll("button").find((b) => b.text() === "定时任务")!;
+    expect(schedulesBtn.attributes("aria-pressed")).toBeUndefined();
 
     // Clicking 普通会话 toggles the sessions-only filter without emitting navigate
     const sessionToggle = w.findAll("button").find((b) => b.text() === "普通会话")!;
     expect(sessionToggle.attributes("aria-pressed")).toBe("false");
+    expect(sessionToggle.classes()).not.toContain("font-medium");
     await sessionToggle.trigger("click");
     expect(sessionToggle.attributes("aria-pressed")).toBe("true");
+    expect(sessionToggle.classes()).toContain("font-medium");
     expect(w.emitted("navigate")).toBeUndefined();
     expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1")).toBe(false);
     expect(w.findAll("a").some((a) => a.attributes("href") === "/sessions/s1")).toBe(true);
@@ -307,6 +310,40 @@ describe("ProjectSidebar component", () => {
     await searchBtn.trigger("click");
     expect(w.find("input").exists()).toBe(false);
     expect(w.get("[data-testid=sidebar-recent-threads]").text()).toContain("#15 数据库索引优化");
+  });
+
+  it("ignores sessionsOnly filter while searching so projects and threads are still found, and keeps exact-active links without font-medium", async () => {
+    const { w } = await mountSidebar({
+      path: "/projects",
+      cachedThreads: { p1: [thread(12, { title: "移动端抽屉改造" })] },
+    });
+
+    // Exact-active SideLink (/projects) has bg-accent without font-medium
+    const projectsEntry = w.findAll("a").find((a) => a.attributes("href") === "/projects")!;
+    expect(projectsEntry.classes()).toContain("bg-accent");
+    expect(projectsEntry.classes()).not.toContain("font-medium");
+
+    // Enable sessionsOnly: projects and recent threads are hidden
+    const sessionToggle = w.findAll("button").find((b) => b.text() === "普通会话")!;
+    await sessionToggle.trigger("click");
+    expect(w.text()).not.toContain("sup2api");
+    expect(w.find("[data-testid=sidebar-recent-threads]").exists()).toBe(false);
+
+    // Typing a query ignores sessionsOnly and finds matching projects and cached threads
+    await w.get("button[aria-label=搜索]").trigger("click");
+    const input = w.get("input");
+    await input.setValue("sup2api");
+    await flushPromises();
+    expect(w.text()).toContain("sup2api");
+
+    await input.setValue("#12");
+    await flushPromises();
+    expect(w.get("[data-testid=sidebar-recent-threads]").text()).toContain("#12 移动端抽屉改造");
+
+    // Closing search returns to the active sessionsOnly filter
+    await w.get("button[aria-label=关闭]").trigger("click");
+    expect(w.text()).not.toContain("sup2api");
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/sessions/s1")).toBe(true);
   });
 });
 

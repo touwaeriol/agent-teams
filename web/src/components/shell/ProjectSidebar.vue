@@ -79,18 +79,18 @@ const threadsOf = (id: string) => {
 
 /** Returns cached data only when it is settled, not restored/invalidated, and newer than `at`. */
 function freshAfter<T>(client: QueryClient, key: readonly unknown[], at: number): T | undefined {
-  const query = client.getQueryCache().find({ queryKey: key, exact: true });
-  const state = query?.state as { status: string; isInvalidated: boolean; dataUpdatedAt: number; data: T } | undefined;
-  if (!query || isRestored(query) || !state || state.status !== "success" || state.isInvalidated || state.dataUpdatedAt <= at) return undefined;
-  return state.data;
+  const query = client.getQueryCache().find<T>({ queryKey: key, exact: true });
+  if (!query || isRestored(query) || query.state.status !== "success" || query.state.isInvalidated || query.state.dataUpdatedAt <= at) return undefined;
+  return query.state.data;
 }
 
 const hasQuery = computed(() => q.value.trim().length > 0);
 const pinnedHidden = computed(() => pinnedFolded.value && !hasQuery.value);
+const filteringSessions = computed(() => sessionsOnly.value && !hasQuery.value);
 const visited = computed(() => visitedAt(props.me.id));
 const scopedList = computed(() => {
   const all = projects.data.value ?? [];
-  return sessionsOnly.value ? all.filter(isSession) : all;
+  return filteringSessions.value ? all.filter(isSession) : all;
 });
 const view = computed(() => sidebarGroups(scopedList.value, q.value, visited.value));
 const current = computed(() => (projects.data.value ?? []).find((p) => p.id === pid.value));
@@ -98,7 +98,7 @@ const waitingCount = computed(() => inboxCount(projects.data.value ?? []));
 const targetPid = computed(() => targetProjectId(projects.data.value ?? [], pid.value, lastProject.value, visited.value));
 
 const recentItems = computed(() =>
-  sessionsOnly.value
+  filteringSessions.value
     ? []
     : sidebarThreads({
         projects: projects.data.value,
