@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"mime"
 	"net/http"
 	"os"
@@ -81,6 +83,7 @@ type gzAssets struct{ m sync.Map } // file path -> *gzAsset
 
 type gzAsset struct {
 	body []byte
+	etag string // strong validator of the gzip representation
 	mod  time.Time
 	size int64
 }
@@ -101,6 +104,7 @@ func (a *gzAssets) serve(w http.ResponseWriter, r *http.Request, file string) bo
 	h := w.Header()
 	h.Set("Content-Type", typ)
 	h.Set("Content-Encoding", "gzip")
+	h.Set("ETag", asset.etag)
 	h.Add("Vary", "Accept-Encoding")
 	http.ServeContent(w, r, "", asset.mod, bytes.NewReader(asset.body))
 	return true
@@ -126,9 +130,16 @@ func (a *gzAssets) get(file string) *gzAsset {
 	if zw.Close() != nil {
 		return nil
 	}
-	c := &gzAsset{body: buf.Bytes(), mod: info.ModTime(), size: info.Size()}
+	c := &gzAsset{body: buf.Bytes(), etag: contentETag(raw, "-gzip"), mod: info.ModTime(), size: info.Size()}
 	a.m.Store(file, c)
 	return c
+}
+
+// contentETag is a strong ETag of raw; suffix tells representations apart (a strong validator must differ
+// between content codings, RFC 9110 8.8.3).
+func contentETag(raw []byte, suffix string) string {
+	sum := sha256.Sum256(raw)
+	return `"` + hex.EncodeToString(sum[:16]) + suffix + `"`
 }
 
 func acceptsGzip(r *http.Request) bool {
