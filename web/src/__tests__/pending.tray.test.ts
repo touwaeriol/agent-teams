@@ -114,6 +114,8 @@ describe("PendingDock", () => {
     const w = mountDock([ask("a", "1", { status: "answered" })]);
     await flushPromises();
     expect(w.find("[data-pending-tray]").exists()).toBe(false);
+    // From md up the row above the message box takes no height then.
+    expect(w.find("[data-composer-top]").exists()).toBe(false);
   });
 
   it("counts, pages through the cards, and steps to the next card after an answer", async () => {

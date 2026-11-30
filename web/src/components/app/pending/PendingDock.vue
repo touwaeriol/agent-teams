@@ -1,21 +1,22 @@
 <script setup lang="ts">
 /**
- * The strip above a chat's message box: the pending-cards tray, and on phones the outline button
- * in the same row (desktop keeps it in the header). A coordinator puts its other-threads line in
- * the default slot. Empty when there is nothing to show.
+ * The row above a chat's message box (ComposerTop: the outline button on phones) with the
+ * pending-cards tray in it while cards wait for the user; without them the slot stays empty, so
+ * the row takes no height from md up.
  */
-import OutlineButton from "../outline/OutlineButton.vue";
+import { computed } from "vue";
+import { useQuestions } from "@/api/queries";
+import { pendingCards } from "@/lib/pending";
+import ComposerTop from "../outline/ComposerTop.vue";
 import PendingTray from "./PendingTray.vue";
 
-defineProps<{ pid: string; cid: string | undefined; lead?: string; speaker?: string }>();
+const props = defineProps<{ pid: string; cid: string | undefined; lead?: string; speaker?: string }>();
+const questions = useQuestions(() => props.cid);
+const waiting = computed(() => pendingCards(questions.data.value).length > 0);
 </script>
 
 <template>
-  <div v-if="cid" class="empty:hidden" data-pending-dock>
-    <div class="mb-2 flex items-center justify-end gap-2 empty:hidden">
-      <PendingTray :pid="pid" :cid="cid" :lead="lead" :speaker="speaker" />
-      <OutlineButton :cid="cid" place="dock" />
-    </div>
-    <slot />
-  </div>
+  <ComposerTop :cid="cid" data-pending-dock>
+    <template v-if="waiting && cid" #default><PendingTray :pid="pid" :cid="cid" :lead="lead" :speaker="speaker" /></template>
+  </ComposerTop>
 </template>

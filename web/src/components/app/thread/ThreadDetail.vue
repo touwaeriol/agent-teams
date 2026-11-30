@@ -9,9 +9,10 @@ import { useAction } from "@/api/mutations";
 import { keys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import { readLocal, writeLocal } from "@/lib/persist";
+import { leadOf } from "@/lib/present";
 import { cn } from "@/lib/utils";
 import ChatViewport from "../outline/ChatViewport.vue";
-import ComposerTop from "../outline/ComposerTop.vue";
+import PendingDock from "../pending/PendingDock.vue";
 import PlanChecklist from "../plan/PlanChecklist.vue";
 import type { ThreadViewId } from "../threadMenu";
 import ThreadViewDialog from "../threadviews/ThreadViewDialog.vue";
@@ -87,7 +88,7 @@ function setPlanOpen(open: boolean) {
   <div v-if="thread.main_tasks.length" :class="cn('at-reading shrink-0 pb-2', layout === 'page' ? 'px-3 sm:px-6' : 'px-4')" data-plan-dock>
     <PlanChecklist :steps="thread.main_tasks" :open="planOpen" :show-all="planAll" list-class="max-h-[min(40vh,280px)]" @update:open="setPlanOpen" @update:show-all="setPlanAll" />
   </div>
-  <ComposerTop :cid="thread.id" :class="cn('at-reading', layout === 'page' ? 'px-3 sm:px-6' : 'px-4')" />
+  <PendingDock :pid="pid" :cid="thread.id" :lead="leadOf(thread)?.name" :class="cn('at-reading', layout === 'page' ? 'px-3 sm:px-6' : 'px-4')" />
   <LeadComposer :pid="pid" :thread="thread" :class="cn('at-reading', layout === 'page' ? 'px-3 pb-3 sm:px-6 sm:pb-5' : 'px-4 pb-4')" />
   <ThreadViewDialog :pid="pid" :thread="thread" :view="view" @view="(v) => emit('view', v)" />
 </template>
