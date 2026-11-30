@@ -80,11 +80,13 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
   /** This component's latest jump: dropped when the component goes, so it ends quietly elsewhere. */
   let mine: { c: string; run: number } | undefined;
   onScopeDispose(() => {
-    if (!mine || latest.get(mine.c) !== mine.run) return;
-    latest.set(mine.c, mine.run + 1);
-    loading.delete(mine.c);
-    activeRun.delete(mine.c);
-    listeners.get(mine.c)?.forEach((h) => h.miss?.());
+    if (!mine || activeRun.get(mine.c) !== mine.run) return;
+    const { c, run } = mine;
+    mine = undefined;
+    latest.set(c, run + 1);
+    loading.delete(c);
+    activeRun.delete(c);
+    listeners.get(c)?.forEach((h) => h.miss?.());
   });
 
   async function jump(target: JumpTarget): Promise<boolean> {
@@ -122,6 +124,7 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
         }
       }
     } finally {
+      if (mine?.c === c && mine.run === run) mine = undefined;
       if (current()) {
         loading.delete(c);
         activeRun.delete(c);
