@@ -31,6 +31,8 @@ export interface ContextMenuOptions {
   devTools: boolean;
   /** Semantic object under the cursor from a same-origin page (`data-ctx`). */
   target?: ContextTarget | null;
+  /** The right-click hit the top frame; copyImageAt cannot reach into subframes (cross-origin iframes run in their own process). */
+  inMainFrame: boolean;
   replaceMisspelling: (word: string) => void;
   addWordToDictionary: (word: string) => void;
   copyText: (text: string) => void;
@@ -153,7 +155,7 @@ function linkItems(p: ContextMenuInput, o: ContextMenuOptions, hasBizItems: bool
 function imageItems(p: ContextMenuInput, o: ContextMenuOptions): MenuItemConstructorOptions[] {
   if (p.mediaType !== "image" || !p.srcURL) return [];
   return [
-    { label: "复制图片", click: () => o.copyImageAt(p.x, p.y) },
+    ...(o.inMainFrame ? [{ label: "复制图片", click: () => o.copyImageAt(p.x, p.y) }] : []),
     ...(canDownloadImage(p.srcURL) ? [{ label: "图片另存为…", click: () => o.downloadURL(p.srcURL) }] : []),
     ...(parseHttpUrl(p.srcURL) ? [{ label: "复制图片地址", click: () => o.copyText(p.srcURL) }] : []),
   ];
