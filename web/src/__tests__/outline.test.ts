@@ -5,7 +5,7 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { computed, defineComponent, h } from "vue";
+import { computed, defineComponent, h, ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { keys } from "@/api/queries";
 import type { MessageView, TurnView } from "@/api/views";
@@ -13,7 +13,7 @@ import Chat from "@/components/app/Chat.vue";
 import ComposerTop from "@/components/app/outline/ComposerTop.vue";
 import OutlineButton from "@/components/app/outline/OutlineButton.vue";
 import { outlineOpen, setOutlineOpen, turnsOnScreen } from "@/components/app/outline/state";
-import { anchorOf, loadingOlder, pagesToLoad, useJumpToMessage, type JumpTarget } from "@/lib/jump";
+import { anchorOf, isJumping, loadingOlder, onConversationJump, pagesToLoad, useJumpToMessage, type JumpTarget } from "@/lib/jump";
 import { firstLine, highlight, outlineRows, pendingTurns, RAIL_MAX_GAP, RAIL_MIN_GAP, railTicks, turnAt, withMessage } from "@/lib/turns";
 import { toast } from "@/lib/toast";
 import { message, question } from "./fixtures";
@@ -293,6 +293,67 @@ describe("useJumpToMessage", () => {
     await flushPromises();
     expect(document.getElementById("msg-20")).toBeNull();
     expect(document.getElementById("q-q7")).not.toBeNull();
+  });
+
+  it("drops an in-flight jump quietly when cid switches without unmounting the component", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => {});
+    const error = vi.spyOn(toast, "error").mockImplementation(() => {});
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input instanceof Request ? input : new Request(String(input));
+      const url = new URL(req.url, "http://x");
+      requestedUrls.push(url.pathname + url.search);
+      if (url.pathname.endsWith("/c1/messages")) {
+        const before = url.searchParams.get("before");
+        if (before) await new Promise<void>((r) => waiting.push(r));
+        return Response.json(before ? { items: older, next_cursor: null } : { items: newer, next_cursor: "20" });
+      }
+      if (url.pathname.endsWith("/c2/messages")) {
+        return Response.json({ items: newer, next_cursor: null });
+      }
+      return Response.json([]);
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const cid = ref("c1");
+    let jump!: (t: JumpTarget) => Promise<boolean>;
+    const Host = defineComponent({
+      setup() {
+        jump = useJumpToMessage(cid).jump;
+        return () => h(Chat as never, { cid: cid.value });
+      },
+    });
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
+    let misses = 0;
+    const stopListen = onConversationJump(
+      "c1",
+      () => {},
+      () => misses++,
+    );
+    const w = mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router] as never[] }, attachTo: document.body });
+    await flushPromises();
+
+    const done = jump({ message: 999 });
+    await flushPromises();
+    expect(loadingOlder("c1")).toBeDefined();
+    expect(isJumping("c1")).toBe(true);
+
+    // Switch conversation while the component stays mounted and c1's older page is still loading.
+    cid.value = "c2";
+    expect(loadingOlder("c1")).toBeUndefined();
+    expect(isJumping("c1")).toBe(false);
+    expect(misses).toBe(1);
+    await flushPromises();
+
+    release();
+    expect(await done).toBe(false);
+    expect(info).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    expect(misses).toBe(1);
+    expect(requestedUrls.some((u) => u.includes("/c2/messages?before="))).toBe(false);
+
+    stopListen();
+    w.unmount();
   });
 });
 
