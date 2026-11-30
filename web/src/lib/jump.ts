@@ -2,7 +2,7 @@
 // DOM, scroll it to the middle and flash it. Shared by the rail, the outline, ?msg= links and the
 // pending-cards tray. While pages load, the column's top reads 正在加载更早的消息 k/n 页 (loadingOlder).
 import { useQueryClient } from "@tanstack/vue-query";
-import { nextTick, onScopeDispose, reactive, toValue, type MaybeRefOrGetter } from "vue";
+import { nextTick, onScopeDispose, reactive, toValue, watch, type MaybeRefOrGetter } from "vue";
 import { flattenMessages, keys, MESSAGE_PAGE, useMessages, type MessagePages } from "@/api/queries";
 import type { TurnView } from "@/api/views";
 import { $t } from "@/i18n";
@@ -72,14 +72,14 @@ export function reveal(el: HTMLElement) {
 /**
  * jump(target) resolves true once the target is on screen; false when it is not in the conversation
  * or an older page failed to load (a toast says which), or when a newer jump in the same
- * conversation took over or the component that started it went away (silently).
+ * conversation took over or the component switched conversations / went away (silently).
  */
 export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
   const qc = useQueryClient();
   const messages = useMessages(cid);
-  /** This component's latest jump: dropped when the component goes, so it ends quietly elsewhere. */
+  /** This component's latest jump: dropped when the component switches conversations or goes away, so it ends quietly elsewhere. */
   let mine: { c: string; run: number } | undefined;
-  onScopeDispose(() => {
+  function abortMine() {
     if (!mine || activeRun.get(mine.c) !== mine.run) return;
     const { c, run } = mine;
     mine = undefined;
@@ -87,7 +87,15 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
     loading.delete(c);
     activeRun.delete(c);
     listeners.get(c)?.forEach((h) => h.miss?.());
-  });
+  }
+  watch(
+    () => toValue(cid),
+    (next, prev) => {
+      if (next !== prev) abortMine();
+    },
+    { flush: "sync" },
+  );
+  onScopeDispose(abortMine);
 
   async function jump(target: JumpTarget): Promise<boolean> {
     const c = toValue(cid);
@@ -100,7 +108,7 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
     activeRun.set(c, run);
     mine = { c, run };
     let landed = false;
-    const current = () => latest.get(c) === run;
+    const current = () => latest.get(c) === run && toValue(cid) === c;
     try {
       for (let page = 0; ; page += 1) {
         await nextTick();
