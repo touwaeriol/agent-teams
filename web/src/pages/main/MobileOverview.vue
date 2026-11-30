@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Phones: the project overview over the chat (?sheet=threads|library|schedules). A segmented
-// control 讨论串 / 资料库 / 定时任务 on top with ✕ on the left and search on the right; under
+// control 讨论串 / 资料库 / 定时任务 on top with ☰ (the drawer) and ✕ on the left and search on the right; under
 // it the thread list (交付物, 等你处理, 进行中, then compact 已暂停 / 已完成 / 已归档), the library or
 // the scheduled tasks.
 import { $t } from "@/i18n";
@@ -10,6 +10,7 @@ import type { ThreadView } from "@/api/views";
 import LibraryBrowser from "@/components/app/deliverables/LibraryBrowser.vue";
 import SchedulesPanel from "@/components/app/schedules/SchedulesPanel.vue";
 import IconButton from "@/components/common/IconButton.vue";
+import NavButton from "@/components/shell/NavButton.vue";
 import { useMountOnce } from "@/lib/mountOnce";
 import { cn } from "@/lib/utils";
 import { listView } from "@/lib/threadListView";
@@ -36,6 +37,7 @@ function toggleSearch() {
 <template>
   <section :aria-label="$t('项目概览')" class="fixed inset-0 z-30 flex flex-col bg-panel lg:hidden">
     <header class="flex h-14 shrink-0 items-center gap-2 border-b border-[#EFEDE8] px-2.5">
+      <NavButton />
       <IconButton :label="$t('关闭')" @click="emit('close')"><X :stroke-width="1.8" /></IconButton>
       <div class="flex min-w-0 flex-1 justify-center">
         <div role="tablist" :aria-label="$t('项目概览')" class="flex h-9 items-center rounded-full bg-raised p-[3px]">

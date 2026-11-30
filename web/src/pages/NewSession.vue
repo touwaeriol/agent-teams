@@ -21,6 +21,7 @@ import { standaloneUploads } from "@/lib/upload";
 import NewSessionOptions from "@/components/app/session/NewSessionOptions.vue";
 import NewSessionControls from "@/components/app/session/controls/NewSessionControls.vue";
 import SessionRepos from "@/components/app/session/SessionRepos.vue";
+import MobileTopBar from "@/components/shell/MobileTopBar.vue";
 import { DEFAULTS_KEY, nodeAgentProblem, parseDefaults, reposLabel, sessionReposPayload, usableNode, type SessionRepo } from "@/components/app/session/session";
 import { runtimeLabel } from "@/lib/runtimes";
 import Field from "@/components/common/Field.vue";
@@ -133,6 +134,7 @@ const reposText = computed(() => (branch.value.trim() ? `${reposLabel(repos.valu
 
 <template>
   <div class="flex h-full min-h-0 flex-col bg-panel">
+    <MobileTopBar><h1 class="truncate text-[15px] font-semibold">{{ $t("新建会话") }}</h1></MobileTopBar>
     <div class="flex flex-1 items-center justify-center px-6 text-center">
       <p class="text-[15px] text-muted-foreground" data-testid="new-session-hint">{{ $t("要做点什么？可以选仓库，也可以不选，员工直接在节点上的本地文件夹里干。") }}</p>
     </div>

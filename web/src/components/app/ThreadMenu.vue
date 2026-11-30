@@ -61,6 +61,8 @@ const props = defineProps<{
   /** Listen for Alt+↑ / Alt+↓ / Ctrl+Alt+Enter (the open thread's header). */
   shortcuts?: boolean;
   class?: string;
+  /** The trigger's look instead of the ⋯ icon button (the default slot then replaces the ⋯ icon). */
+  buttonClass?: string;
 }>();
 const emit = defineEmits<{ deleted: []; view: [view: ThreadViewId]; rename: [] }>();
 const router = useRouter();
@@ -174,8 +176,8 @@ defineExpose({ resolve });
 </script>
 
 <template>
-  <IconMenu ref="menu" :label="$t('讨论串 #{no} 的操作', { no: thread.no })" :class="props.class" popper-class="w-64" @command="run">
-    <MoreHorizontal :stroke-width="1.8" />
+  <IconMenu ref="menu" :label="$t('讨论串 #{no} 的操作', { no: thread.no })" :class="props.class" popper-class="w-64" :button-class="buttonClass" @command="run">
+    <slot><MoreHorizontal :stroke-width="1.8" /></slot>
     <template #menu>
       <template v-if="nav">
         <el-dropdown-item command="prev" :disabled="!nav.prev"><ArrowUp /> {{ $t("上一个讨论串") }}<kbd class="at-kbd">{{ KEYS.prev }}</kbd></el-dropdown-item>
