@@ -9,6 +9,7 @@ import { lastProject, nextLastProject } from "@/components/shell/lastProject";
 import { $t } from "@/i18n";
 import { PHONE, matches } from "@/lib/media";
 import { mainScroll } from "@/lib/mainScroll";
+import { rememberVisit } from "@/lib/recentNav";
 import { isChunkLoadError, reloadTo } from "@/lib/staleChunk";
 import { toast } from "@/lib/toast";
 import type { UserView } from "@/api/views";
@@ -125,7 +126,9 @@ export function makeRouter(qc: QueryClient, history: RouterHistory = createWebHi
   router.afterEach((to, _from, failure) => {
     if (failure) return;
     lastProject.value = nextLastProject(lastProject.value, to.path);
-    rememberBoard(qc.getQueryData<UserView | null>(keys.me)?.id, to.path, to.query);
+    const userId = qc.getQueryData<UserView | null>(keys.me)?.id;
+    rememberBoard(userId, to.path, to.query);
+    rememberVisit(userId, to.path);
   });
   // A page opened before a deploy cannot load the new build's chunks: load the target as a new page instead of stopping
   // (once; if that page fails the same way, ask the user to refresh).

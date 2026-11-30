@@ -8,6 +8,7 @@ import { errorText } from "@/api/mutations";
 import { useOfficeSnapshot, useProject } from "@/api/queries";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
+import NavButton from "@/components/shell/NavButton.vue";
 import { DARK } from "./office/logic";
 import OfficeView from "./office/OfficeView.vue";
 
@@ -24,7 +25,10 @@ onBeforeUnmount(() => (document.body.style.background = previous));
 </script>
 
 <template>
-  <EmptyState v-if="snapshot.error.value" :title="$t('办公室打不开')" :description="errorText(snapshot.error.value)" />
+  <div v-if="snapshot.error.value" class="flex h-full flex-col">
+    <div class="p-3 md:hidden"><NavButton /></div>
+    <EmptyState class="flex-1" :title="$t('办公室打不开')" :description="errorText(snapshot.error.value)" />
+  </div>
   <div v-else-if="!snapshot.data.value || !project.data.value" class="h-full" :style="{ background: DARK.page }"><Loading class="h-full" /></div>
   <OfficeView
     v-else

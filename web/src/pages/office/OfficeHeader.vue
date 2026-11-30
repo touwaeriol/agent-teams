@@ -3,6 +3,7 @@ import { $t } from "@/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import type { ThreadView } from "@/api/views";
+import NavButton from "@/components/shell/NavButton.vue";
 import { DARK, scopes } from "./logic";
 
 const props = defineProps<{ pid: string; name: string; threads: ThreadView[]; focus: number | null; replaying: boolean; summary?: string }>();
@@ -13,7 +14,8 @@ const style = (on: boolean) => ({ background: on ? "#F0EDE6" : "transparent", co
 
 <template>
   <header class="flex flex-wrap items-center justify-between gap-2.5">
-    <span class="flex items-center gap-2.5">
+    <span class="flex flex-wrap items-center gap-2.5">
+      <NavButton class="border-[#343844] bg-[#23262F] text-[#F0EDE6] hover:bg-[#2E323D]" />
       <RouterLink :to="`/projects/${pid}`" class="text-[13px] text-[#A8A49B] hover:text-white">{{ name }}</RouterLink>
       <span class="text-[#5C5F6B]">/</span>
       <span class="text-base font-semibold">{{ $t("办公室") }}</span>
