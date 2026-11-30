@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { keys } from "@/api/queries";
 import type { QuestionView } from "@/api/views";
+import AskBlock from "@/components/app/chatcards/AskBlock.vue";
 import OthersWaiting from "@/components/app/pending/OthersWaiting.vue";
 import PendingDock from "@/components/app/pending/PendingDock.vue";
 import { followIndex, othersByThread, pendingCards, planSummary, trayKind, trayLabel } from "@/lib/pending";
@@ -106,6 +107,7 @@ describe("PendingDock", () => {
     if (phone) vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
     const qc = new QueryClient();
     qc.setQueryData(keys.questions("c1"), cards);
+    qc.setQueryData(keys.questions("c2"), cards.map((q) => ({ ...q, conversation_id: "c2" })));
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
     return mount(PendingDock, { props: { pid: "p1", cid: "c1" }, global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router] as never[] }, attachTo: document.body });
   }
@@ -144,6 +146,29 @@ describe("PendingDock", () => {
     expect(w.get("[data-pager]").text()).toContain("1/2");
     expect(tray().text()).toContain("放行");
     expect(tray().text()).toContain("有 2 个待你处理");
+  });
+
+  it("offers 定位到计划 in the head while a plan card is collapsed, only once when open", async () => {
+    const w = mountDock([approval("p", "1", "ExitPlanMode")]);
+    await flushPromises();
+    const goto = () => w.findAll("button").filter((b) => b.text() === "定位到计划");
+    expect(goto()).toHaveLength(1);
+    await w.get("[data-pending-tray] button[aria-expanded]").trigger("click");
+    expect(goto()).toHaveLength(1);
+    expect(w.find("[data-plan-summary]").exists()).toBe(true);
+  });
+
+  it("starts collapsed on the first card again when the chat changes", async () => {
+    const w = mountDock([ask("a", "1"), ask("b", "2")]);
+    await flushPromises();
+    await w.get("[data-pending-tray] button[aria-expanded]").trigger("click");
+    await w.get("[aria-label='下一张']").trigger("click");
+    expect(w.get("[data-pager]").text()).toContain("2/2");
+    await w.setProps({ cid: "c2" });
+    await flushPromises();
+    expect(w.get("[data-pending-tray] button[aria-expanded]").attributes("aria-expanded")).toBe("false");
+    await w.get("[data-pending-tray] button[aria-expanded]").trigger("click");
+    expect(w.get("[data-pager]").text()).toContain("1/2");
   });
 
   it("holds the credential confirmations, without 定位", async () => {
@@ -195,5 +220,16 @@ describe("OthersWaiting", () => {
     expect(v.text()).toContain("#82 ×2");
     expect(v.text()).not.toContain("#null");
     expect(v.get("a").attributes("href")).toBe("/inbox");
+  });
+});
+
+describe("AskBlock 其他", () => {
+  it("submits on Enter, but not while an input method is composing", async () => {
+    const w = mount(AskBlock, { props: { item: { question: "?", header: "", options: [{ label: "好" }] }, choice: { selected: [], other: "自己写" }, busy: false } });
+    const input = w.get("input");
+    await input.trigger("keydown", { key: "Enter", isComposing: true });
+    expect(w.emitted("submit")).toBeUndefined();
+    await input.trigger("keydown", { key: "Enter" });
+    expect(w.emitted("submit")).toHaveLength(1);
   });
 });
