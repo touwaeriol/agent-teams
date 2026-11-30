@@ -6,8 +6,7 @@
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { keys, useThreads } from "@/api/queries";
-import type { UserView } from "@/api/views";
+import { currentUserId, useThreads } from "@/api/queries";
 import { detailViewOf } from "@/components/app/thread/detail";
 import { restoredEntry, threadGone } from "@/components/shell/lastBoard";
 import { useMedia } from "@/lib/media";
@@ -39,7 +38,7 @@ watch(
     if (pending !== at || !list || openNo.value === null) return;
     pending = null;
     if (threadGone(list, openNo.value)) {
-      forgetThread(qc.getQueryData<UserView | null>(keys.me)?.id, pid.value, openNo.value);
+      forgetThread(currentUserId(qc), pid.value, openNo.value);
       void router.replace(`/projects/${pid.value}`);
     }
   },

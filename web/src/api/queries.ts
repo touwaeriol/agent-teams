@@ -1,12 +1,12 @@
 // vue-query composables over the API client. Query keys live in `keys` (same arrays as
 // web/src/api/queries.ts) so the SSE layer (events.ts) and mutations update exactly the same
 // cache entries. Arguments are MaybeRefOrGetter: pass a ref, a getter or a plain value.
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData } from "@tanstack/vue-query";
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { batchById } from "@/lib/batch";
 import { LIVE_MAX_MS, liveStaleTime, type AnyQuery } from "@/lib/liveCache";
 import { client, list, unwrap } from "./client";
-import type { GitCredentialView, GitRepoView, MessageView, Page, ProjectServersView, ServerView, SshAuditPage, ThreadDetail, ThreadView } from "./views";
+import type { GitCredentialView, GitRepoView, MessageView, Page, ProjectServersView, ServerView, SshAuditPage, ThreadDetail, ThreadView, UserView } from "./views";
 
 type Arg<T = string> = MaybeRefOrGetter<T>;
 
@@ -126,6 +126,9 @@ const val = (v: Arg<string | undefined | null>) => toValue(v) ?? "";
 
 export const useMe = () =>
   useQuery({ queryKey: keys.me, queryFn: () => unwrap(client.GET("/api/me")), retry: false, staleTime: 60_000 });
+
+/** Signed-in user's id from the query cache without starting a query; undefined when signed out or not loaded. */
+export const currentUserId = (qc: QueryClient): string | undefined => qc.getQueryData<UserView | null>(keys.me)?.id;
 
 // Projects, a project and a conversation's model are not in the project stream: the user stream's project frames
 // (api/events.ts) and the pages' own changes mark them stale, so they wait LIVE_MAX_MS before a mount refetches them.
