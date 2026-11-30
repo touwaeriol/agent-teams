@@ -55,7 +55,7 @@ AGENT_TEAMS_URL=http://127.0.0.1:5173 npm start
 | 方面 | 做法 |
 | --- | --- |
 | 窗口 | 记住大小、位置和是否最大化（保存在 userData/window-state.json；显示器拔掉后位置作废，只保留大小）。只允许一个实例，再次启动会聚焦已有窗口。Mac 关窗口只是隐藏（页面继续运行，提醒和通知照常），点 Dock 图标重新显示；Windows 关掉所有窗口就退出。 |
-| 安全 | contextIsolation、sandbox 打开，nodeIntegration 关闭，禁用 `<webview>`。网页拿不到任何 Node 能力，只能读 `window.agentTeamsDesktop.version` / `.platform`。拼写检查在本地比对（Mac 用系统拼写检查，Windows / Linux 用 Chromium 内置的 `en-US` Hunspell 词典，首次按需下载词典文件后在本地运行，输入文字本身不发往外部服务）。 |
+| 安全 | contextIsolation、sandbox 打开，nodeIntegration 关闭，禁用 `<webview>`。网页拿不到任何 Node 能力，只能读 `window.agentTeamsDesktop.version` / `.platform`。拼写检查在本地比对，输入内容不外发：Mac 用系统拼写检查；Windows / Linux 用 `en-US` Hunspell 词典，词典文件不随应用打包，首次使用时由 Electron 从 Google 的 CDN 下载，连不上时只是不标红、没有拼写建议，其他功能不受影响。 |
 | 链接 | 同源（与加载的站点同协议、同域名、同端口）的跳转留在 App 里；`window.open` 打开同源地址（比如讨论串菜单里的“在新窗口中打开”）会在 App 里开新窗口。其他 http/https 链接和 mailto: 交给系统浏览器 / 邮件程序打开；其他协议（file:、javascript: 等）直接拒绝。 |
 | 跳到 GitHub 的流程 | 设置里的“连接 GitHub”、安装 GitHub App、创建 App：这些表单在 github.com 和站点之间来回提交，所以在 App 窗口里走完（`navigation.ts` 的 `FLOW_ORIGINS`），结束时 GitHub 跳回站点。GitHub 页面里点开的其他链接仍交给系统浏览器。 |
 | 权限 | 只对当前服务器放行：麦克风（只要音频，摄像头拒绝）、通知、剪贴板写入。其他权限（定位、摄像头、剪贴板读取、MIDI、USB 等）和其他来源（比如交付物 iframe）一律拒绝。 |
