@@ -131,10 +131,13 @@ function ownerOf(qc: QueryClient, key: QueryKey): string | undefined {
   return projectOfThread(qc, id);
 }
 
-/** Fetched before the project's stream began covering the cache, and still on screen: it may miss what happened in between. */
+/**
+ * Kept up to date by the stream (staleTime liveStaleTime), fetched before the stream began covering the cache, and still
+ * on screen: it may miss what happened in between.
+ */
 function behind(q: AnyQuery, f = fetched.get(q)): boolean {
   const s = f && streams.get(f.pid);
-  return !!f && !!s?.open && s.since > f.at && q.getObserversCount() > 0;
+  return !!f && !!s?.open && s.since > f.at && q.observers.some((o) => o.options.staleTime === liveStaleTime);
 }
 
 /** Quietly refetches q (its data stays shown); the new fetch starts after the coverage began, so the stream covers it. */

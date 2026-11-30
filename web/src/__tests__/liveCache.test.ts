@@ -7,7 +7,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, ref } from "vue";
 import { applyProjectEvent, STORAGE_REFRESH_MS, WAITING_REFRESH_MS } from "@/api/events";
-import { keys, useDeliverablesByIds, useThreads } from "@/api/queries";
+import { keys, useConversationModel, useDeliverablesByIds, useThreads } from "@/api/queries";
 import { useProjectEvents } from "@/api/sse";
 import type { DeliverableView, ThreadView } from "@/api/views";
 import { batchById } from "@/lib/batch";
@@ -129,11 +129,11 @@ describe("project stream: resume and reset", () => {
 
 describe("the first screen before the stream opened (#81)", () => {
   // The board's list is fetched before the project stream connects: its snapshot may miss events up to the subscription.
-  function mountBoard(qc: QueryClient, gate?: Promise<void>) {
+  function mountBoard(qc: QueryClient, gate?: Promise<void>, use: () => unknown = () => useThreads("p1")) {
     let fetches = 0;
     const C = defineComponent({
       setup() {
-        useThreads("p1");
+        use();
         useProjectEvents("p1");
         return () => h("div");
       },
@@ -167,6 +167,17 @@ describe("the first screen before the stream opened (#81)", () => {
     FakeSource.all[0].onopen?.(); // the browser reconnecting by itself (resumes from 5): no more refetches
     await flushPromises();
     expect(board.count()).toBe(2);
+  });
+
+  it("a query the stream does not keep (not liveStaleTime) is not refetched", async () => {
+    const qc = client();
+    qc.setQueryData(keys.threads("p1"), [thread(1)]); // t1 belongs to p1
+    const board = mountBoard(qc, undefined, () => useConversationModel("t1"));
+    await flushPromises();
+    await later();
+    FakeSource.all[0].onopen?.();
+    await flushPromises();
+    expect(board.count()).toBe(1);
   });
 
   it("a fetch started before the open and answered after it is refetched once it lands", async () => {
