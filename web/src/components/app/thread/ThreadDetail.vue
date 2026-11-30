@@ -10,6 +10,7 @@ import { keys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import { readLocal, writeLocal } from "@/lib/persist";
 import { cn } from "@/lib/utils";
+import ChatViewport from "../outline/ChatViewport.vue";
 import PlanChecklist from "../plan/PlanChecklist.vue";
 import type { ThreadViewId } from "../threadMenu";
 import ThreadViewDialog from "../threadviews/ThreadViewDialog.vue";
@@ -76,11 +77,11 @@ function setPlanOpen(open: boolean) {
 <template>
   <DetailHeader :thread="thread" :expand="expand" :full-href="fullHref" :nav="nav" :closable="closable" @back="emit('back')" @close="emit('close')" @view="(v) => emit('view', v)" />
   <SubthreadStrip :pid="pid" :thread="thread" />
-  <div class="scroll-thin min-h-0 flex-1 overflow-y-auto">
+  <ChatViewport :cid="thread.id">
     <div :class="cn('at-reading flex min-w-0 flex-col px-5 pb-6 pt-5', layout === 'page' && 'sm:px-6 sm:pt-8')">
       <ThreadChat :pid="pid" :thread="thread" :compact="layout !== 'page'" />
     </div>
-  </div>
+  </ChatViewport>
   <ThreadWakeups :pid="pid" :no="thread.no" :class="cn('at-reading shrink-0 mb-2', layout === 'page' ? 'mx-3 sm:mx-6' : 'mx-4')" />
   <div v-if="thread.main_tasks.length" :class="cn('at-reading shrink-0 pb-2', layout === 'page' ? 'px-3 sm:px-6' : 'px-4')" data-plan-dock>
     <PlanChecklist :steps="thread.main_tasks" :open="planOpen" :show-all="planAll" list-class="max-h-[min(40vh,280px)]" @update:open="setPlanOpen" @update:show-all="setPlanAll" />

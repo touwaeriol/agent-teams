@@ -47,6 +47,8 @@ export const keys = {
   search: (pid: string, q: string) => ["p", pid, "search", q] as const,
   messages: (cid: string) => ["c", cid, "messages"] as const,
   questions: (cid: string) => ["c", cid, "questions"] as const,
+  /** Every user message of a conversation, light (GET /turns); kept current by message events. */
+  turns: (cid: string) => ["c", cid, "turns"] as const,
   thread: (tid: string) => ["t", tid] as const,
   /** The id of a project's thread by number, for a thread opened before the list has it. */
   threadNo: (pid: string, no: number) => ["p", pid, "thread-no", no] as const,
@@ -136,6 +138,7 @@ export const fetchThreads = (pid: string) => unwrap(client.GET("/api/projects/{p
 export const fetchQuestions = (cid: string) => unwrap(client.GET("/api/conversations/{cid}/questions", { params: { path: { cid }, query: { status: "all" } } }));
 export const fetchMessages = (cid: string, before?: string) =>
   unwrap(client.GET("/api/conversations/{cid}/messages", { params: { path: { cid }, query: { limit: MESSAGE_PAGE, before } } }));
+export const fetchTurns = (cid: string) => unwrap(client.GET("/api/conversations/{cid}/turns", path({ cid }))).then((l) => l ?? []);
 export const fetchConversationModel = (cid: string) => unwrap(client.GET("/api/conversations/{cid}/model", path({ cid })));
 
 export const useCoordinator = (pid: Arg) =>
@@ -233,6 +236,10 @@ export const useQuestions = (cid: Arg<string | undefined>) =>
     () => fetchQuestions(val(cid)),
     { enabled: has(cid), staleTime: liveStaleTime },
   );
+
+/** The conversation's user turns (rail, outline): fetched once, then new messages are appended by events.ts. */
+export const useUserTurns = (cid: Arg<string | undefined>) =>
+  useKeyed(() => keys.turns(val(cid)), () => fetchTurns(val(cid)), { enabled: has(cid), staleTime: liveStaleTime });
 
 export const MESSAGE_PAGE = 50;
 export type MessagePages = InfiniteData<Page<MessageView>, string | undefined>;
