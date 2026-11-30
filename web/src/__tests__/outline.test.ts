@@ -10,6 +10,8 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { keys } from "@/api/queries";
 import type { MessageView, TurnView } from "@/api/views";
 import Chat from "@/components/app/Chat.vue";
+import ComposerTop from "@/components/app/outline/ComposerTop.vue";
+import OutlineButton from "@/components/app/outline/OutlineButton.vue";
 import { turnsOnScreen } from "@/components/app/outline/state";
 import { anchorOf, loadingOlder, pagesToLoad, useJumpToMessage, type JumpTarget } from "@/lib/jump";
 import { firstLine, highlight, outlineRows, pendingTurns, RAIL_MAX_GAP, RAIL_MIN_GAP, railTicks, turnAt, withMessage } from "@/lib/turns";
@@ -205,5 +207,33 @@ describe("turnsOnScreen", () => {
     expect(turnsOnScreen(box)).toEqual([2]);
     b.getBoundingClientRect = () => rect(400, 450);
     expect(turnsOnScreen(box)).toEqual([1]);
+  });
+});
+
+describe("where the outline button sits", () => {
+  const phoneScreen = (phone: boolean) =>
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(max-width: 767px)" ? phone : !phone, addEventListener() {}, removeEventListener() {} }));
+  const mountIt = (c: unknown, props: Record<string, unknown>, slot?: () => unknown) => {
+    const qc = new QueryClient();
+    qc.setQueryData(keys.turns("c1"), [turn(1), turn(2)]);
+    return mount(c as never, { props: props as never, slots: slot ? { default: slot } : {}, global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] as never[] } });
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is in the header from md up and above the message box on phones", () => {
+    phoneScreen(false);
+    expect(mountIt(OutlineButton, { cid: "c1" }).find("[data-outline-button]").text()).toContain("2");
+    expect(mountIt(ComposerTop, { cid: "c1" }).find("[data-composer-top]").exists()).toBe(false);
+    phoneScreen(true);
+    expect(mountIt(OutlineButton, { cid: "c1" }).find("[data-outline-button]").exists()).toBe(false);
+    expect(mountIt(ComposerTop, { cid: "c1" }).find("[data-composer-top] [data-outline-button]").exists()).toBe(true);
+  });
+  it("keeps the row for what the host puts in it, next to the button", () => {
+    phoneScreen(false);
+    const w = mountIt(ComposerTop, { cid: "c1" }, () => h("span", { "data-tray": "" }, "tray"));
+    expect(w.find("[data-composer-top] [data-tray]").exists()).toBe(true);
+    phoneScreen(true);
+    const p = mountIt(ComposerTop, { cid: "c1" }, () => h("span", { "data-tray": "" }, "tray"));
+    expect(p.findAll("[data-composer-top] > *").map((e) => e.attributes("data-tray") ?? e.attributes("data-outline-button"))).toEqual(["", ""]);
   });
 });
