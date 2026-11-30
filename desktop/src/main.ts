@@ -25,6 +25,8 @@ const homeUrl = () => (appOrigin ? `${appOrigin}/` : null);
 const pagesDir = pathToFileURL(join(__dirname, "connect") + "/").href;
 const isMac = process.platform === "darwin";
 const devMode = !app.isPackaged;
+/** The site's page background (web --background, light theme), shown until its first paint. */
+const SITE_BACKGROUND = "#fafaf8";
 
 let mainWindow: BrowserWindow | null = null;
 let pendingUrl: string | null = null; // a deep link that arrived before the window existed
@@ -81,12 +83,14 @@ function createMainWindow(url: string | null) {
     minHeight: 360,
     show: false,
     title: "Agent Teams",
-    backgroundColor: "#ffffff",
+    backgroundColor: SITE_BACKGROUND,
     webPreferences: webPreferences(),
   });
   if (state.maximized) win.maximize();
   trackWindowState(win);
-  win.once("ready-to-show", () => win.show());
+  // Shown at once, not on ready-to-show: on a slow network the first paint can take seconds, and a window
+  // that has not appeared yet looks like the app did not start. The site's background fills it meanwhile.
+  win.show();
   // Mac keeps the page (reminders, notifications, the live session) running with the window hidden.
   win.on("close", (event) => {
     if (!isMac || quitting) return;
