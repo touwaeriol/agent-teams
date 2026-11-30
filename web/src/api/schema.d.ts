@@ -5262,7 +5262,7 @@ export interface components {
             role?: string;
             /** @description The agent (CLI) the session runs on: one of the role's runtimes; '' = the role's (several: spread like any employee). Fixed once the session starts */
             runtime?: string;
-            /** @description '' = the first line of message (title_source truncated), or 附件会话（…） when there is only attachments (fallback); a configured title model then writes one (generated) */
+            /** @description '' = the first line of message (title_source truncated), or 附件会话（…） when there is only attachments (fallback); replaced by the first # heading in the employee's reply once one appears (generated) */
             title?: string;
         };
         SessionOptions: {

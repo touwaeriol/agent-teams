@@ -7860,7 +7860,7 @@
             "type": "string"
           },
           "title": {
-            "description": "'' = the first line of message (title_source truncated), or 附件会话（…） when there is only attachments (fallback); a configured title model then writes one (generated)",
+            "description": "'' = the first line of message (title_source truncated), or 附件会话（…） when there is only attachments (fallback); replaced by the first # heading in the employee's reply once one appears (generated)",
             "maxLength": 200,
             "type": "string"
           }
