@@ -2,14 +2,16 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { keys } from "@/api/queries";
-import type { ProjectView, ThreadView, UserView } from "@/api/views";
+import type { NodeView, ProjectView, ThreadView, UserView } from "@/api/views";
 import { rememberBoard, resetBoardMemory } from "@/components/shell/lastBoard";
 import { lastProject } from "@/components/shell/lastProject";
 import ProjectSidebar from "@/components/shell/ProjectSidebar.vue";
 import { sidebarGroups, sidebarThreads, targetProjectId } from "@/components/shell/projects";
-import { rememberVisit, resetRecentMemory, visitedAt } from "@/lib/recentNav";
+import { recentThreads, rememberVisit, resetRecentMemory, visitedAt } from "@/lib/recentNav";
+import Me from "@/pages/Me.vue";
 import { thread } from "./fixtures";
 
 function proj(id: string, patch: Partial<ProjectView> = {}): ProjectView {
@@ -30,6 +32,8 @@ function proj(id: string, patch: Partial<ProjectView> = {}): ProjectView {
 }
 
 const ME: UserView = { id: "u1", email: "alice@example.com", display_name: "Alice", role: "admin" } as UserView;
+const ME2: UserView = { id: "u2", email: "bob@example.com", display_name: "Bob", role: "user" } as UserView;
+const cleanups: (() => void)[] = [];
 
 beforeEach(() => {
   localStorage.clear();
@@ -39,6 +43,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanups.splice(0).forEach((fn) => fn());
   vi.restoreAllMocks();
   document.body.innerHTML = "";
 });
@@ -92,16 +97,11 @@ describe("sidebarThreads & targetProjectId", () => {
 
     // With explicit visit records: shows only visited valid threads (drops archived p2#4 and archived project archP#1)
     for (let no = 1; no <= 12; no++) rememberVisit("u1", `/projects/p1/threads/${no}`);
-    rememberVisit("u1", "/projects/p2/threads/4");
     rememberVisit("u1", "/projects/archP/threads/1");
+    rememberVisit("u1", "/projects/p2/threads/4");
     rememberVisit("u1", "/projects/p2/threads/3");
 
-    const warm = sidebarThreads({ projects, q: "", recents: [
-      { pid: "p2", no: 3, at: 300 },
-      { pid: "p2", no: 4, at: 290 },
-      { pid: "archP", no: 1, at: 280 },
-      ...Array.from({ length: 12 }, (_, i) => ({ pid: "p1", no: i + 1, at: 100 + i })),
-    ], threadsOf: (pid) => cache[pid] });
+    const warm = sidebarThreads({ projects, q: "", recents: recentThreads("u1"), threadsOf: (pid) => cache[pid] });
     expect(warm).toHaveLength(10);
     expect(warm[0]).toMatchObject({ pid: "p2", no: 3, projectName: "Sup2API" });
     expect(warm.some((x) => x.pid === "p2" && x.no === 4)).toBe(false);
@@ -118,51 +118,75 @@ describe("sidebarThreads & targetProjectId", () => {
 });
 
 describe("ProjectSidebar component", () => {
-  async function mountSidebar(path = "/projects/p1", cachedThreads: Record<string, ThreadView[]> = {}) {
-    const projects = [
+  async function mountSidebar(opts: {
+    path?: string;
+    me?: UserView;
+    projects?: ProjectView[];
+    nodes?: NodeView[];
+    cachedThreads?: Record<string, ThreadView[]>;
+    qc?: QueryClient;
+  } = {}) {
+    const projects = opts.projects ?? [
       proj("p1", { name: "agent team", pinned: true, waiting: 2 }),
       proj("p2", { name: "sup2api", pinned: false }),
       proj("s1", { name: "修复登录跳转", kind: "session" }),
       proj("pArch", { name: "old-proj", archived: true }),
     ];
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData(keys.me, ME);
-    qc.setQueryData(keys.projects, projects);
-    for (const [pid, list] of Object.entries(cachedThreads)) qc.setQueryData(keys.threads(pid), list);
+    const nodes = opts.nodes ?? ([{ id: "n1", name: "rc-erio", online: true, active_sessions: 1, max_active_sessions: 4, queued: 0, capacity: {} }] as NodeView[]);
+    const qc = opts.qc ?? new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData(keys.me, opts.me ?? ME);
+    if (!qc.getQueryData(keys.projects)) qc.setQueryData(keys.projects, projects);
+    if (!qc.getQueryData(keys.nodes)) qc.setQueryData(keys.nodes, nodes);
+    for (const [pid, list] of Object.entries(opts.cachedThreads ?? {})) qc.setQueryData(keys.threads(pid), list);
 
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("[]", { status: 200 }));
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: "/:p(.*)*", component: { template: "<div />" } }],
     });
-    await router.push(path);
+    await router.push(opts.path ?? "/projects/p1");
 
     const w = mount(ProjectSidebar, {
-      props: { me: ME },
+      props: { me: opts.me ?? ME },
       global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router] as never[] },
       attachTo: document.body,
     });
+    cleanups.push(() => w.unmount());
     await flushPromises();
     return { w, router, qc, fetchSpy };
   }
 
-  it("renders the 5 sections, restores boardLink on project rows, folds pinned/archived, and emits navigate", async () => {
+  it("renders the 5 sections, toggles sessions-only filter, restores boardLink, folds pinned/archived, and renders footer", async () => {
     rememberBoard("u1", "/projects/p2/threads/9");
     rememberVisit("u1", "/projects/p1/threads/12");
-    const { w } = await mountSidebar("/projects/p1", {
-      p1: [thread(12, { title: "员工通信与审批", status: "review" })],
+    const { w } = await mountSidebar({
+      cachedThreads: { p1: [thread(12, { title: "员工通信与审批", status: "review" })] },
     });
 
     // 1. Header + Inbox badge + Search button
     expect(w.text()).toContain("Agent Teams");
     expect(w.get("[data-testid=sidebar-inbox-badge]").text()).toBe("2");
 
-    // 2. Four main entries
+    // 2. Four main entries: 项目 / 普通会话 (filter toggle) / 资料库 / 定时任务
     const links = w.findAll("a").map((a) => a.attributes("href"));
     expect(links).toContain("/projects");
-    expect(links).toContain("/sessions/s1");
     expect(links).toContain("/projects/p1/deliverables");
     expect(w.text()).toContain("定时任务");
+
+    // Clicking 普通会话 toggles the sessions-only filter without emitting navigate
+    const sessionToggle = w.findAll("button").find((b) => b.text() === "普通会话")!;
+    expect(sessionToggle.attributes("aria-pressed")).toBe("false");
+    await sessionToggle.trigger("click");
+    expect(sessionToggle.attributes("aria-pressed")).toBe("true");
+    expect(w.emitted("navigate")).toBeUndefined();
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1")).toBe(false);
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/sessions/s1")).toBe(true);
+    expect(w.find("[data-testid=sidebar-recent-threads]").exists()).toBe(false);
+
+    // Clicking 普通会话 again restores all groups and recent threads
+    await sessionToggle.trigger("click");
+    expect(sessionToggle.attributes("aria-pressed")).toBe("false");
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1")).toBe(true);
 
     // 3. Three groups + useBoardLink on p2 + archived folded
     const p2Link = w.findAll("a").find((a) => a.text().includes("sup2api"))!;
@@ -173,7 +197,6 @@ describe("ProjectSidebar component", () => {
     expect(w.text()).toContain("old-proj");
 
     // Collapsible 已置顶 persisted in localStorage
-    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1")).toBe(true);
     const pinBtn = w.findAll("button").find((b) => b.text() === "已置顶")!;
     await pinBtn.trigger("click");
     expect(localStorage.getItem("at:pinned-projects-folded:u1")).toBe("1");
@@ -184,9 +207,10 @@ describe("ProjectSidebar component", () => {
     expect(rec.text()).toContain("#12 员工通信与审批");
     expect(rec.find("[data-mark=wait]").exists()).toBe(true);
 
-    // 5. Bottom avatar (/me) and "+ 新建会话" (/sessions/new), and clicking emits navigate
-    const meLink = w.get("a[aria-label=我的]");
-    expect(meLink.attributes("href")).toBe("/me");
+    // 5. Footer: desktop node status + settings gear + avatar (/me) + "+ 新建会话" (/sessions/new)
+    expect(w.text()).toContain("节点 1 / 1 在线");
+    expect(w.get("a[aria-label=设置]").attributes("href")).toBe("/settings/team");
+    expect(w.get("a[aria-label=我的]").attributes("href")).toBe("/me");
     const newSession = w.findAll("a").find((a) => a.text().includes("新建会话"))!;
     expect(newSession.attributes("href")).toBe("/sessions/new");
 
@@ -194,14 +218,78 @@ describe("ProjectSidebar component", () => {
     expect(w.emitted("navigate")?.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("searches cached threads with filterThreads without firing any network requests (D4)", async () => {
-    const { w, fetchSpy } = await mountSidebar("/projects/p1", {
-      p1: [thread(12, { title: "移动端抽屉改造" }), thread(15, { title: "数据库索引优化" })],
-      // p2 intentionally has NO cached threads in QueryClient
+  it("does not prune recent threads against stale or invalidated caches, and prunes once fresh data arrives", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(5_000);
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    // Old cached lists captured at t=1000 BEFORE the user visited p1#99 and pNew#5
+    qc.setQueryData(keys.projects, [proj("p1", { name: "agent team" })], { updatedAt: 1_000 });
+    qc.setQueryData(keys.nodes, [], { updatedAt: 1_000 });
+    qc.setQueryData(keys.threads("p1"), [thread(12, { title: "旧串" })], { updatedAt: 1_000 });
+
+    rememberVisit("u1", "/projects/p1/threads/99");
+    rememberVisit("u1", "/projects/pNew/threads/5");
+
+    const { qc: mountedQc } = await mountSidebar({ qc });
+    expect(recentThreads("u1").map((t) => `${t.pid}#${t.no}`)).toEqual(["pNew#5", "p1#99"]);
+
+    // Invalidated cache (like restoreCache from IndexedDB while refetch is still in flight) never prunes either
+    const p1Query = mountedQc.getQueryCache().find({ queryKey: keys.threads("p1"), exact: true })!;
+    p1Query.setState({ data: [thread(12)], dataUpdatedAt: 6_000, isInvalidated: true });
+    await nextTick();
+    expect(recentThreads("u1").map((t) => `${t.pid}#${t.no}`)).toEqual(["pNew#5", "p1#99"]);
+
+    // Fresh non-invalidated p1 thread list arrives at t=7000 and still lacks #99 -> p1#99 is pruned, pNew#5 stays
+    mountedQc.setQueryData(keys.threads("p1"), [thread(12)], { updatedAt: 7_000 });
+    await nextTick();
+    expect(recentThreads("u1").map((t) => `${t.pid}#${t.no}`)).toEqual(["pNew#5"]);
+
+    // Fresh non-invalidated projects list arrives at t=8000 without pNew -> pNew#5 is pruned too
+    mountedQc.setQueryData(keys.projects, [proj("p1", { name: "agent team" })], { updatedAt: 8_000 });
+    await nextTick();
+    expect(recentThreads("u1")).toEqual([]);
+  });
+
+  it("isolates folded state, session filter and recent items when switching users", async () => {
+    localStorage.setItem("at:pinned-projects-folded:u1", "1");
+    rememberVisit("u1", "/projects/p1/threads/12");
+    rememberVisit("u2", "/projects/p2/threads/3");
+
+    const { w } = await mountSidebar({
+      me: ME,
+      cachedThreads: {
+        p1: [thread(12, { title: "Alice 的讨论串" })],
+        p2: [thread(3, { title: "Bob 的讨论串", project_id: "p2" })],
+      },
+    });
+
+    // u1 starts with pinned folded and Alice's recent thread
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1")).toBe(false);
+    expect(w.get("[data-testid=sidebar-recent-threads]").text()).toContain("#12 Alice 的讨论串");
+
+    const sessionToggle = w.findAll("button").find((b) => b.text() === "普通会话")!;
+    await sessionToggle.trigger("click");
+    expect(sessionToggle.attributes("aria-pressed")).toBe("true");
+
+    // Switch to u2 -> pinned unfolds, sessionsOnly resets, and Bob's recent thread shows
+    await w.setProps({ me: ME2 });
+    await nextTick();
+    expect(sessionToggle.attributes("aria-pressed")).toBe("false");
+    expect(w.findAll("a").some((a) => a.attributes("href") === "/projects/p1")).toBe(true);
+    expect(w.get("[data-testid=sidebar-recent-threads]").text()).toContain("#3 Bob 的讨论串");
+    expect(w.get("[data-testid=sidebar-recent-threads]").text()).not.toContain("#12");
+  });
+
+  it("searches cached threads with filterThreads without firing any network requests (D4), and toggles search off cleanly", async () => {
+    const { w, fetchSpy } = await mountSidebar({
+      cachedThreads: {
+        p1: [thread(12, { title: "移动端抽屉改造" }), thread(15, { title: "数据库索引优化" })],
+        // p2 intentionally has NO cached threads in QueryClient
+      },
     });
     fetchSpy.mockClear();
 
-    await w.get("button[aria-label=搜索]").trigger("click");
+    const searchBtn = w.get("button[aria-label=搜索]");
+    await searchBtn.trigger("click");
     const input = w.get("input");
     await input.setValue("#12");
     await flushPromises();
@@ -214,5 +302,27 @@ describe("ProjectSidebar component", () => {
     await flushPromises();
     expect(w.text()).toContain("sup2api");
     expect(fetchSpy).not.toHaveBeenCalled();
+
+    // Toggling search button again closes search and clears query
+    await searchBtn.trigger("click");
+    expect(w.find("input").exists()).toBe(false);
+    expect(w.get("[data-testid=sidebar-recent-threads]").text()).toContain("#15 数据库索引优化");
+  });
+});
+
+describe("Me page shortcuts", () => {
+  it("exposes LanguageMenu and SwitchServerButton on the account card", async () => {
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 Mobile AgentTeamsApp/0.1.0");
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData(keys.me, ME);
+    qc.setQueryData(keys.nodes, []);
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { template: "<div />" } }] });
+    await router.push("/me");
+
+    const w = mount(Me, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router] as never[] }, attachTo: document.body });
+    cleanups.push(() => w.unmount());
+    await flushPromises();
+    expect(w.find("button[aria-label=界面语言]").exists()).toBe(true);
+    expect(w.find("button[aria-label=更换服务器]").exists()).toBe(true);
   });
 });

@@ -1,24 +1,24 @@
 <script setup lang="ts">
-// Unified project sidebar & mobile push drawer (v5 §3.1):
+// Unified project sidebar & mobile push drawer (v5 §3.1 & §3.3):
 // 1. Brand header + Inbox badge button + Search toggle button (expandable search input)
-// 2. Four main entries: 项目 / 普通会话 / 资料库 / 定时任务
+// 2. Four main entries: 项目 / 普通会话 (filter toggle) / 资料库 / 定时任务
 // 3. Three groups: 已置顶 (collapsible) / 项目 / 普通会话 (ordered by visitedAt, archived folded)
 // 4. Cross-project 最近讨论串 (up to 10, ThreadMark + #no title + project tag; cached-only search per D4)
-// 5. Floating bottom dock: circular user avatar (/me) + "+ 新建会话" pill (/sessions/new)
+// 5. SidebarFooter: mobile floating avatar + "+ 新建会话"; desktop adds node status + settings gear
 import { $t } from "@/i18n";
-import { useQueryClient } from "@tanstack/vue-query";
+import { useQueryClient, type QueryClient } from "@tanstack/vue-query";
 import { ChevronDown, ChevronRight, ChevronUp, Clock, CodeXml, FolderKanban, Inbox, LayoutGrid, Plus, Search, X } from "lucide-vue-next";
 import { computed, nextTick, onScopeDispose, ref, watch, watchEffect } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { HOVER_MS, prefetchThread } from "@/api/prefetch";
 import { keys, useProjects } from "@/api/queries";
-import type { ThreadView, UserView } from "@/api/views";
-import Initial from "@/components/app/Initial.vue";
+import type { ProjectView, ThreadView, UserView } from "@/api/views";
 import SchedulesDialog from "@/components/app/schedules/SchedulesDialog.vue";
 import { isSession } from "@/components/app/session/session";
 import ThreadMark from "@/components/app/ThreadMark.vue";
 import Logo from "@/components/common/Logo.vue";
 import { inboxCount } from "@/lib/inbox";
+import { isRestored } from "@/lib/liveCache";
 import { matches } from "@/lib/media";
 import { readLocal, writeLocal } from "@/lib/persist";
 import { forgetThread, recentThreads, visitedAt } from "@/lib/recentNav";
@@ -27,7 +27,8 @@ import { cn } from "@/lib/utils";
 import { threadGone } from "./lastBoard";
 import { lastProject } from "./lastProject";
 import ProjectRow from "./ProjectRow.vue";
-import { byVisited, sidebarGroups, sidebarThreads, targetProjectId } from "./projects";
+import { sidebarGroups, sidebarThreads, targetProjectId } from "./projects";
+import SidebarFooter from "./SidebarFooter.vue";
 import SideLink from "./SideLink.vue";
 
 const props = defineProps<{ me: UserView }>();
@@ -44,23 +45,30 @@ const activeThreadNo = computed(() => {
 const projects = useProjects();
 const q = ref("");
 const searching = ref(false);
+const sessionsOnly = ref(false);
 const searchInput = ref<HTMLInputElement | null>(null);
 const showArchived = ref(false);
 const schedulesOpen = ref(false);
 
 const pinnedFoldedKey = computed(() => `at:pinned-projects-folded:${props.me.id}`);
 const pinnedFolded = ref(readLocal(pinnedFoldedKey.value) === "1");
-watch(pinnedFoldedKey, (k) => (pinnedFolded.value = readLocal(k) === "1"));
+watch(
+  () => props.me.id,
+  (id) => {
+    pinnedFolded.value = readLocal(`at:pinned-projects-folded:${id}`) === "1";
+    sessionsOnly.value = false;
+  },
+);
 function togglePinned() {
   pinnedFolded.value = !pinnedFolded.value;
   writeLocal(pinnedFoldedKey.value, pinnedFolded.value ? "1" : null);
 }
 
-// Track QueryCache updates for ["p", pid, "threads"] without triggering any network fetch (D4).
+// Track QueryCache updates for projects and ["p", pid, "threads"] without triggering any network fetch (D4).
 const cacheTick = ref(0);
 const unsubscribe = qc.getQueryCache().subscribe((event) => {
   const k = event.query.queryKey;
-  if (k[0] === "p" && k[2] === "threads") cacheTick.value++;
+  if (k[0] === "projects" || (k[0] === "p" && k[2] === "threads")) cacheTick.value++;
 });
 onScopeDispose(unsubscribe);
 
@@ -69,42 +77,50 @@ const threadsOf = (id: string) => {
   return qc.getQueryData<ThreadView[]>(keys.threads(id));
 };
 
+/** Returns cached data only when it is settled, not restored/invalidated, and newer than `at`. */
+function freshAfter<T>(client: QueryClient, key: readonly unknown[], at: number): T | undefined {
+  const query = client.getQueryCache().find({ queryKey: key, exact: true });
+  const state = query?.state as { status: string; isInvalidated: boolean; dataUpdatedAt: number; data: T } | undefined;
+  if (!query || isRestored(query) || !state || state.status !== "success" || state.isInvalidated || state.dataUpdatedAt <= at) return undefined;
+  return state.data;
+}
+
 const hasQuery = computed(() => q.value.trim().length > 0);
 const pinnedHidden = computed(() => pinnedFolded.value && !hasQuery.value);
 const visited = computed(() => visitedAt(props.me.id));
-const view = computed(() => sidebarGroups(projects.data.value ?? [], q.value, visited.value));
+const scopedList = computed(() => {
+  const all = projects.data.value ?? [];
+  return sessionsOnly.value ? all.filter(isSession) : all;
+});
+const view = computed(() => sidebarGroups(scopedList.value, q.value, visited.value));
 const current = computed(() => (projects.data.value ?? []).find((p) => p.id === pid.value));
 const waitingCount = computed(() => inboxCount(projects.data.value ?? []));
-const userName = computed(() => props.me.display_name || props.me.email.split("@")[0] || "?");
-
 const targetPid = computed(() => targetProjectId(projects.data.value ?? [], pid.value, lastProject.value, visited.value));
-const sessionEntryTo = computed(() => {
-  const liveSessions = (projects.data.value ?? []).filter((p) => !p.archived && isSession(p)).sort(byVisited(visited.value));
-  return liveSessions[0] ? `/sessions/${liveSessions[0].id}` : "/sessions/new";
-});
 
 const recentItems = computed(() =>
-  sidebarThreads({
-    projects: projects.data.value,
-    q: q.value,
-    recents: recentThreads(props.me.id),
-    visited: visited.value,
-    fallbackPid: current.value && !isSession(current.value) ? current.value.id : "",
-    threadsOf,
-  }),
+  sessionsOnly.value
+    ? []
+    : sidebarThreads({
+        projects: projects.data.value,
+        q: q.value,
+        recents: recentThreads(props.me.id),
+        visited: visited.value,
+        fallbackPid: current.value && !isSession(current.value) ? current.value.id : "",
+        threadsOf,
+      }),
 );
 
-// Prune stored recent threads once cache confirms the project or thread was deleted/archived.
+// Prune stored recent threads only when a fresh, non-invalidated list fetched after `r.at` confirms deletion/archival.
 watchEffect(() => {
-  const list = projects.data.value;
-  const byId = list ? new Map(list.map((p) => [p.id, p])) : null;
+  void cacheTick.value;
   for (const r of recentThreads(props.me.id)) {
-    if (byId && !byId.has(r.pid)) {
+    const freshProjects = freshAfter<ProjectView[]>(qc, keys.projects, r.at);
+    if (freshProjects && !freshProjects.some((p) => p.id === r.pid)) {
       forgetThread(props.me.id, r.pid, r.no);
       continue;
     }
-    const cached = threadsOf(r.pid);
-    if (cached && threadGone(cached, r.no)) forgetThread(props.me.id, r.pid, r.no);
+    const freshThreads = freshAfter<ThreadView[]>(qc, keys.threads(r.pid), r.at);
+    if (freshThreads && threadGone(freshThreads, r.no)) forgetThread(props.me.id, r.pid, r.no);
   }
 });
 
@@ -119,18 +135,15 @@ onScopeDispose(onThreadLeave);
 
 const nav = () => emit("navigate");
 
-function toggleSearch() {
-  searching.value = !searching.value;
-  if (!searching.value) {
-    q.value = "";
-    return;
-  }
-  void nextTick(() => searchInput.value?.focus());
-}
-
 function closeSearch() {
   q.value = "";
   searching.value = false;
+}
+
+function toggleSearch() {
+  if (searching.value) return closeSearch();
+  searching.value = true;
+  void nextTick(() => searchInput.value?.focus());
 }
 
 function openSchedules() {
@@ -207,7 +220,7 @@ function openSchedules() {
       </button>
     </div>
 
-    <div class="scroll-thin flex-1 overflow-y-auto px-3 pb-20 pt-1">
+    <div class="scroll-thin flex-1 overflow-y-auto px-3 pt-1 max-md:pb-20 md:pb-3">
       <div v-if="!hasQuery" class="flex flex-col gap-0.5">
         <div class="group relative">
           <SideLink to="/projects" @navigate="nav">
@@ -224,7 +237,7 @@ function openSchedules() {
             <Plus class="size-4" />
           </RouterLink>
         </div>
-        <SideLink :to="sessionEntryTo" @navigate="nav">
+        <SideLink :active="sessionsOnly" @click="sessionsOnly = !sessionsOnly">
           <template #icon><CodeXml /></template>
           {{ $t("普通会话") }}
         </SideLink>
@@ -232,14 +245,10 @@ function openSchedules() {
           <template #icon><LayoutGrid /></template>
           {{ $t("资料库") }}
         </SideLink>
-        <button
-          type="button"
-          class="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left hover:bg-accent/60 [&_svg]:size-4"
-          @click="openSchedules"
-        >
-          <Clock :stroke-width="1.8" />
+        <SideLink @click="openSchedules">
+          <template #icon><Clock :stroke-width="1.8" /></template>
           {{ $t("定时任务") }}
-        </button>
+        </SideLink>
       </div>
 
       <div v-for="g in view.groups" :key="g.id" class="mt-3.5">
@@ -302,26 +311,7 @@ function openSchedules() {
       </p>
     </div>
 
-    <div class="pointer-events-none absolute inset-x-0 bottom-0 flex h-[72px] items-end justify-between bg-gradient-to-t from-sidebar from-60% to-transparent px-3.5 pb-3.5">
-      <RouterLink
-        to="/me"
-        :aria-label="$t('我的')"
-        :title="`${userName} · ${$t('我的')}`"
-        class="pointer-events-auto flex size-10 items-center justify-center rounded-full border-2 border-panel shadow-[0_2px_8px_rgba(0,0,0,0.1)] transition-transform active:scale-95"
-        @click="nav"
-      >
-        <Initial :name="userName" bg="#F4E3D7" fg="#A24E1E" :size="36" round />
-      </RouterLink>
-      <RouterLink
-        to="/sessions/new"
-        class="pointer-events-auto inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-[13.5px] font-semibold text-primary-foreground shadow-[0_4px_14px_rgba(0,0,0,0.16)] transition-opacity hover:opacity-90 active:scale-[0.98]"
-        @click="nav"
-      >
-        <Plus class="size-4" :stroke-width="2.2" />
-        {{ $t("新建会话") }}
-      </RouterLink>
-    </div>
-
+    <SidebarFooter :me="me" @navigate="nav" />
     <SchedulesDialog v-if="targetPid" v-model:open="schedulesOpen" :pid="targetPid" />
   </nav>
 </template>
