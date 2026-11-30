@@ -2,7 +2,7 @@
 // DOM, scroll it to the middle and flash it. Shared by the rail, the outline, ?msg= links and the
 // pending-cards tray. While pages load, the column's top reads 正在加载更早的消息 k/n 页 (loadingOlder).
 import { useQueryClient } from "@tanstack/vue-query";
-import { nextTick, reactive, toValue, type MaybeRefOrGetter } from "vue";
+import { nextTick, onScopeDispose, reactive, toValue, type MaybeRefOrGetter } from "vue";
 import { flattenMessages, keys, MESSAGE_PAGE, useMessages, type MessagePages } from "@/api/queries";
 import type { TurnView } from "@/api/views";
 import { $t } from "@/i18n";
@@ -53,11 +53,19 @@ export function reveal(el: HTMLElement) {
 
 /**
  * jump(target) resolves true once the target is on screen; false when it is not in the conversation
- * (a toast says so) or a newer jump in the same conversation took over (silently).
+ * or an older page failed to load (a toast says which), or when a newer jump in the same
+ * conversation took over or the component that started it went away (silently).
  */
 export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
   const qc = useQueryClient();
   const messages = useMessages(cid);
+  /** This component's latest jump: dropped when the component goes, so it ends quietly elsewhere. */
+  let mine: { c: string; run: number } | undefined;
+  onScopeDispose(() => {
+    if (!mine || latest.get(mine.c) !== mine.run) return;
+    latest.set(mine.c, mine.run + 1);
+    loading.delete(mine.c);
+  });
 
   async function jump(target: JumpTarget): Promise<boolean> {
     const c = toValue(cid);
@@ -67,6 +75,7 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
     const total = pagesToLoad(qc.getQueryData<TurnView[]>(keys.turns(c)), loaded(), target);
     const run = (latest.get(c) ?? 0) + 1;
     latest.set(c, run);
+    mine = { c, run };
     const current = () => latest.get(c) === run;
     try {
       for (let page = 0; ; page += 1) {
@@ -82,7 +91,11 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
           return false;
         }
         loading.set(c, { page: page + 1, total: total && Math.max(total, page + 1) });
-        await messages.fetchNextPage();
+        const older = await messages.fetchNextPage();
+        if (older.isError && current()) {
+          toast.error($t("加载更早的消息失败，请稍后再试"));
+          return false;
+        }
       }
     } finally {
       if (current()) loading.delete(c);

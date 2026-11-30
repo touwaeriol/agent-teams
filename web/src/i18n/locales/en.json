@@ -726,6 +726,7 @@
   "加载中…": "Loading…",
   "加载中……": "Loading…",
   "加载更多": "Load more",
+  "加载更早的消息失败，请稍后再试": "Could not load earlier messages; try again later",
   "勾选这个项目的组长要参考的流程。默认启用的流程已经勾上，可以取消；默认禁用的流程要在这里手动勾上。改了以后，新开的组长会话按新流程。": "Tick the workflows this project's leads should follow. Workflows enabled by default are already ticked and can be unticked; workflows off by default must be ticked here. After a change, new lead sessions follow the new workflows.",
   "勾选这个项目要用的服务器，再勾选哪些岗位的员工能访问。员工在会话里用": "Tick the servers this project uses, then the roles whose employees can access them. Employees use",
   "包含讨论串内容（最近 100 条消息）": "Include thread content (last 100 messages)",

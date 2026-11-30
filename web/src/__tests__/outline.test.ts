@@ -119,12 +119,15 @@ describe("useJumpToMessage", () => {
   const older = [user(10, "2026-11-14T10:00:00Z"), message("11", { created_at: "2026-11-14T10:01:00Z" })];
   let pages: string[] = [];
   let waiting: (() => void)[] = [];
+  /** Older pages answer 500. */
+  let failOlder = false;
   /** Answers the oldest older-page request still waiting. */
   const release = () => waiting.shift()?.();
 
   beforeEach(() => {
     pages = [];
     waiting = [];
+    failOlder = false;
     Element.prototype.scrollIntoView = vi.fn();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input instanceof Request ? input : new Request(String(input));
@@ -133,6 +136,7 @@ describe("useJumpToMessage", () => {
         const before = url.searchParams.get("before");
         pages.push(before ?? "");
         if (before) await new Promise<void>((r) => waiting.push(r));
+        if (before && failOlder) return Response.json({ detail: "boom" }, { status: 500 });
         return Response.json(before ? { items: older, next_cursor: null } : { items: newer, next_cursor: "20" });
       }
       return Response.json([]);
@@ -144,7 +148,7 @@ describe("useJumpToMessage", () => {
   });
 
   function mountChat(opts: { select?: (m: MessageView[]) => MessageView[]; cardAt?: string } = {}) {
-    const qc = new QueryClient();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(keys.turns("c1"), [turn(10), turn(20)]);
     const card = question("q7", { conversation_id: "c1", created_at: opts.cardAt ?? "2026-11-14T10:00:30Z" });
     let jump!: (t: JumpTarget) => Promise<boolean>;
@@ -218,6 +222,35 @@ describe("useJumpToMessage", () => {
     expect(await second).toBe(true);
     expect(info).not.toHaveBeenCalled();
     expect(loadingOlder("c1")).toBeUndefined();
+  });
+
+  it("stops and says the page failed when an older page does not load (not that the message is gone)", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => {});
+    const error = vi.spyOn(toast, "error").mockImplementation(() => {});
+    failOlder = true;
+    const { jump } = mountChat();
+    await flushPromises();
+    const done = jump({ message: 10 });
+    await flushPromises();
+    release();
+    expect(await done).toBe(false);
+    expect(error).toHaveBeenCalledWith("加载更早的消息失败，请稍后再试");
+    expect(info).not.toHaveBeenCalled();
+    expect(loadingOlder("c1")).toBeUndefined();
+  });
+
+  it("drops the jump quietly when the component that started it goes away", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => {});
+    const { w, jump } = mountChat();
+    await flushPromises();
+    const done = jump({ message: 999 });
+    await flushPromises();
+    expect(loadingOlder("c1")).toBeDefined();
+    w.unmount();
+    expect(loadingOlder("c1")).toBeUndefined();
+    release();
+    expect(await done).toBe(false);
+    expect(info).not.toHaveBeenCalled();
   });
 
   it("draws a card inside the loaded page even when the chat hides that page's first message", async () => {
