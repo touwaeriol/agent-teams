@@ -20,6 +20,7 @@ import {
 import { colorOr } from "./color";
 import { compileScene, type Scene } from "./compile";
 import { Director, type ActorView } from "./director";
+import { loadLayoutFonts } from "./fonts";
 import { useLeaving, withLeaving } from "./leaving";
 import { hasTask } from "./people";
 import { resolveLook, type ResolvedLook } from "./looks";
@@ -96,19 +97,6 @@ function useWidth(el: Ref<HTMLElement | null>): Ref<number> {
   });
   onBeforeUnmount(() => ro?.disconnect());
   return width;
-}
-
-const loadedFonts = new Set<string>();
-
-function loadGoogleFonts(families: string[] | undefined): void {
-  for (const f of families ?? []) {
-    if (loadedFonts.has(f)) continue;
-    loadedFonts.add(f);
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(f).replace(/%20/g, "+")}&display=swap`;
-    document.head.appendChild(link);
-  }
 }
 
 function hasLiveAnimation(scene: Scene, actors: ActorView[], data: OfficeWidgetData): boolean {
@@ -243,7 +231,7 @@ export const Office = defineComponent({
     const localSel = ref<string | null>(null);
     const reducedMotion = useReducedMotion();
     const layout = computed(() => toRaw(props.layout));
-    watch(() => layout.value.fonts?.googleFonts, loadGoogleFonts, { immediate: true });
+    watch(() => layout.value.fonts?.googleFonts, loadLayoutFonts, { immediate: true });
 
     // Threads that just ended stay (fading) while their leads walk out.
     const leaving = useLeaving(() => layout.value, () => toRaw(props.threads), () => toRaw(props.employees), (id) => director.hasLeft(id));

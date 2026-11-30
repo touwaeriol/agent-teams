@@ -2,7 +2,8 @@ import { createApp } from "vue";
 import { initLocale } from "./i18n";
 import { currentPath, isChunkLoadError, reloadTo } from "./lib/staleChunk";
 import "./lib/theme";
-// Order matters: tokens + preflight, Element Plus, its theme, then Tailwind utilities (win last).
+// Order matters: fonts, tokens + preflight, Element Plus, its theme, then Tailwind utilities (win last).
+import "./styles/fonts.css";
 import "./styles/base.css";
 import "element-plus/dist/index.css";
 import "element-plus/theme-chalk/dark/css-vars.css";
