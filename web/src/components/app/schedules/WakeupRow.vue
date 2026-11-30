@@ -18,7 +18,8 @@ const LEFT = { due: $t("已到点 · 正在唤醒…"), waiting: $t("已到点 �
 const left = computed(() => {
   const p = phase.value;
   if (p === "due" || p === "waiting") return LEFT[p];
-  if (p === "none") return describeSchedule(props.item);
+  // No next run: a recurring one already shows its rule beside the name.
+  if (p === "none") return props.item.kind === "cron" ? "" : describeSchedule(props.item);
   return countdown(Date.parse(props.item.next_run_at ?? "") - now.value);
 });
 const s = computed(() => props.item);

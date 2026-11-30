@@ -27,7 +27,7 @@ const LOOK = {
     type="button"
     :aria-label="label"
     :title="label"
-    :class="cn('flex shrink-0 items-center gap-1 border border-transparent text-xs tabular-nums transition-colors', LOOK[place], compact && 'gap-0.5 px-1', due && 'border-[#F0C9A8] bg-[#FFF9F4] text-[#B4530B] dark:text-[#F0A06B]')"
+    :class="cn('flex shrink-0 items-center gap-1 border border-transparent text-xs tabular-nums transition-colors', LOOK[place], compact && 'gap-0.5 px-1', due && 'border-[#F0C9A8] bg-[#FFF9F4] text-[#B4530B] dark:border-[#F0A06B]/40 dark:bg-[#F0A06B]/10 dark:text-[#F0A06B]')"
     :data-due="due ? '' : undefined"
     data-wakeup-pill
   >

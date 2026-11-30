@@ -32,6 +32,9 @@ const phone = useIsMobile();
 const here = computed(() => (props.place === "composer") === phone.value);
 const active = useSubtreeActive();
 const open = ref(false);
+/** The panel stays mounted until the popover or drawer has finished closing, so it does not collapse while fading out. */
+const shown = ref(false);
+watch(open, (on) => on && (shown.value = true));
 watch(active, (on) => !on && (open.value = false));
 watch(() => items.value.length, (n) => !n && (open.value = false));
 
@@ -61,16 +64,16 @@ watch(waiting, (runs) => {
 <template>
   <template v-if="here && items.length">
     <WakeupPill v-if="phone" :items="items" place="composer" :aria-expanded="open" @click="open = true" />
-    <el-popover v-else v-model:visible="open" :disabled="!active" trigger="click" placement="bottom-end" :width="360" :show-arrow="false" popper-class="!p-0 !rounded-xl overflow-hidden">
+    <el-popover v-else v-model:visible="open" :disabled="!active" trigger="click" placement="bottom-end" :width="360" :show-arrow="false" popper-class="!p-0 !rounded-xl overflow-hidden" @after-leave="shown = false">
       <template #reference>
         <WakeupPill :items="items" place="header" :compact="compact" :aria-expanded="open" />
       </template>
-      <WakeupList v-if="open" :pid="pid" :items="items" :tasks="Boolean(onTask)" class="max-h-[min(440px,60vh)]" @task="openTask" @manage="openManage" />
+      <WakeupList v-if="shown" :pid="pid" :items="items" :tasks="Boolean(onTask)" class="max-h-[min(440px,60vh)]" @task="openTask" @manage="openManage" />
     </el-popover>
-    <el-drawer v-if="phone && active" v-model="open" direction="btt" size="70%" append-to-body :with-header="false" class="!rounded-t-2xl" body-class="!p-0">
+    <el-drawer v-if="phone && active" v-model="open" direction="btt" size="70%" append-to-body :with-header="false" class="!rounded-t-2xl" body-class="!p-0" @closed="shown = false">
       <div class="flex h-full flex-col">
         <div class="mx-auto mt-2 h-1 w-9 shrink-0 rounded bg-input" />
-        <WakeupList v-if="open" :pid="pid" :items="items" :tasks="Boolean(onTask)" class="min-h-0 flex-1" @task="openTask" @manage="openManage" />
+        <WakeupList v-if="shown" :pid="pid" :items="items" :tasks="Boolean(onTask)" class="min-h-0 flex-1" @task="openTask" @manage="openManage" />
       </div>
     </el-drawer>
   </template>

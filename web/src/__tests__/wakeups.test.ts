@@ -155,7 +155,9 @@ describe("WakeupList", () => {
     expect(rows.map((r) => r.attributes("data-phase"))).toEqual(["due", "waiting", "none"]);
     expect(rows[0].text()).toContain("已到点 · 正在唤醒…");
     expect(rows[1].text()).toContain("已到点 · 等待结果");
-    expect(rows[2].text()).toContain("每天 9:00");
+    // The rule shows once, beside the name; nothing on the right without a next run.
+    expect(rows[2].text().match(/每天 9:00/g)).toHaveLength(1);
+    expect(rows[2].get("[data-wakeup-left]").text()).toBe("");
     expect(rows[0].text()).toContain("唤醒 dev-1");
     expect(rows[2].text()).toContain("唤醒 组长");
     await rows[0].get("[data-wakeup-task]").trigger("click");
