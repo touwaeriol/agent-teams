@@ -95,6 +95,7 @@ function guardContents(contents: WebContents) {
       platform: process.platform,
       devTools: devMode,
       target,
+      inMainFrame: params.frame === contents.mainFrame,
       replaceMisspelling: (word) => contents.replaceMisspelling(word),
       addWordToDictionary: (word) => contents.session.addWordToSpellCheckerDictionary(word),
       copyText: (text) => clipboard.writeText(text),

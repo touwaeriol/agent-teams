@@ -49,6 +49,7 @@ function makeOpts(overrides: Partial<ContextMenuOptions> = {}) {
   const opts: ContextMenuOptions = {
     platform: "win32",
     devTools: false,
+    inMainFrame: true,
     ...spies,
     ...overrides,
   };
@@ -189,6 +190,14 @@ describe("contextMenuTemplate", () => {
     }
 
     expect(contextMenuTemplate(makeParams({ mediaType: "image", srcURL: "" }), opts)).toEqual([]);
+  });
+
+  it("drops Copy Image in subframes (copyImageAt only hits the top frame) but keeps Save / Copy Address", () => {
+    const params = makeParams({ mediaType: "image", srcURL: "https://deliverables.example/a.png" });
+    expect(view(contextMenuTemplate(params, makeOpts().opts))).toEqual(["复制图片", "图片另存为…", "复制图片地址"]);
+    expect(view(contextMenuTemplate(params, makeOpts({ inMainFrame: false }).opts))).toEqual(["图片另存为…", "复制图片地址"]);
+    const dataImg = makeParams({ mediaType: "image", srcURL: "data:image/png;base64,AAAA" });
+    expect(view(contextMenuTemplate(dataImg, makeOpts({ inMainFrame: false }).opts))).toEqual(["图片另存为…"]);
   });
 
   it("appends Inspect Element only in development builds", () => {
