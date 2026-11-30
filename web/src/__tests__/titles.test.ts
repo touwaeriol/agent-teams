@@ -4,7 +4,10 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { defineComponent, h, ref } from "vue";
+import { titleModelKeys } from "@/api/titleModel";
 import type { ProjectView } from "@/api/views";
+import SessionMenu from "@/components/app/session/SessionMenu.vue";
 import SessionTitle from "@/components/app/session/SessionTitle.vue";
 import InlineTitle from "@/components/common/InlineTitle.vue";
 import { sessionTip, threadTip, titleSourceLabel } from "@/lib/titles";
@@ -97,6 +100,12 @@ describe("SessionTitle", () => {
     expect(f.text()).toContain("帮我看看登录");
   });
 
+  it("does not flash a title the user typed while the model was writing", async () => {
+    const w = show(session({ name: "帮我看看登录", title_source: "truncated", title_state: "pending" }));
+    await w.setProps({ project: session({ name: "我起的名字", title_source: "manual", title_state: "idle" }) });
+    expect(w.get("[data-session-title]").classes()).not.toContain("at-title-in");
+  });
+
   it("marks a typed title with a pencil", () => {
     expect(show(session({ title_source: "manual" })).get("[data-title-manual]").attributes("aria-label")).toBe("手工命名：后台生成的标题不会覆盖");
     expect(show(session()).find("[data-title-manual]").exists()).toBe(false);
@@ -137,6 +146,8 @@ describe("row hover text", () => {
 
   it("says when the title is being written or could not be", () => {
     expect(sessionTip(session({ title_source: "truncated", title_state: "pending" }))).toContain("正在生成标题");
+    expect(sessionTip(session({ title_source: "manual", title_state: "failed" }))).toContain("标题生成失败，沿用原标题");
+    expect(sessionTip(session({ title_source: "fallback", title_state: "failed" }))).toContain("标题生成失败，沿用首条消息");
     const failed = sessionTip(session({ title_source: "truncated", title_state: "failed", waiting: 2 }));
     expect(failed).toContain("标题来源：首条消息截断");
     expect(failed).toContain("标题生成失败，沿用首条消息");
@@ -148,5 +159,63 @@ describe("row hover text", () => {
   it("dates a thread row by its last activity", () => {
     const tip = threadTip(thread(12, { title: "员工通信与审批", created_at: "2026-11-14T09:00:00" }), "进行中", "2026-11-15T08:05:00", "dev-2 在做网页卡片").split("\n");
     expect(tip).toEqual(["#12 员工通信与审批", "标题来源：开讨论串时写入", "状态：进行中", "创建：2026年11月14日 9:00", "最后更新：2026年11月15日 8:05", "dev-2 在做网页卡片"]);
+  });
+});
+
+describe("SessionMenu", () => {
+  const items = () => [...document.body.querySelectorAll(".el-dropdown-menu__item")] as HTMLElement[];
+  const item = (text: string) => items().find((e) => e.textContent?.includes(text));
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+  });
+
+  /** The session header: title and ⋯ menu sharing `editing`, as on SessionPage. */
+  function header(p: ProjectView, enabled: boolean) {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ enabled }));
+    const qc = new QueryClient();
+    qc.setQueryData(titleModelKeys.config, { enabled });
+    const Host = defineComponent(() => {
+      const editing = ref(false);
+      return () => [
+        h(SessionTitle, { project: p, editing: editing.value, "onUpdate:editing": (v: boolean) => (editing.value = v) }),
+        h(SessionMenu, { project: p, onRename: () => (editing.value = true) }),
+      ];
+    });
+    return mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] as never[] }, attachTo: document.body });
+  }
+  async function open(w: ReturnType<typeof header>) {
+    await w.get("[data-session-menu]").trigger("click");
+    await vi.waitFor(() => expect(items().length).toBeGreaterThan(0));
+  }
+
+  it("offers 用模型重新生成标题 only with a title model, disabled while one is being written", async () => {
+    const off = header(session(), false);
+    await open(off);
+    expect(item("重命名")).toBeDefined();
+    expect(item("用模型重新生成标题")).toBeUndefined();
+    off.unmount();
+    document.body.innerHTML = "";
+
+    const on = header(session(), true);
+    await open(on);
+    expect(item("用模型重新生成标题")!.getAttribute("aria-disabled")).not.toBe("true");
+    on.unmount();
+    document.body.innerHTML = "";
+
+    const busy = header(session({ title_state: "pending" }), true);
+    await open(busy);
+    expect(item("用模型重新生成标题")!.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("⋯ → 重命名 edits in place, and the field stays open after the menu closes", async () => {
+    const w = header(session(), false);
+    await open(w);
+    item("重命名")!.click();
+    await vi.waitFor(() => expect(w.find("input").exists()).toBe(true));
+    await new Promise((r) => setTimeout(r, 400));
+    await flushPromises();
+    expect(w.find("input").exists()).toBe(true);
+    expect(document.activeElement).toBe(w.get("input").element);
   });
 });
