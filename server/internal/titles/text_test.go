@@ -9,11 +9,11 @@ import (
 
 func TestClean(t *testing.T) {
 	cases := map[string]string{
-		"修一下登录页":                                 "修一下登录页",
+		"修一下登录页": "修一下登录页",
 		"看看 @README.md\n\n---\n[用户用 @ 引用的上下文]\n\n文件内容": "看看 @README.md",
-		"这张图里的报错\n\n[附件]\n- img_1 shot.png":           "这张图里的报错",
-		"[附件]\n- img_1 shot.png":                     "",
-		"  \n ":                                     "",
+		"这张图里的报错\n\n[附件]\n- img_1 shot.png":            "这张图里的报错",
+		"[附件]\n- img_1 shot.png":                       "",
+		"  \n ":                                        "",
 	}
 	for in, want := range cases {
 		if got := Clean(in); got != want {
@@ -78,8 +78,8 @@ func TestTranscript(t *testing.T) {
 
 func TestTidy(t *testing.T) {
 	cases := map[string]string{
-		"会话导航条与刻度压缩方案":                  "会话导航条与刻度压缩方案",
-		"标题：「登录页表单校验统一提示」。\n解释一下": "登录页表单校验统一提示",
+		"会话导航条与刻度压缩方案":                   "会话导航条与刻度压缩方案",
+		"标题：「登录页表单校验统一提示」。\n解释一下":        "登录页表单校验统一提示",
 		"\"Fix login form validation.\"": "Fix login form validation",
 		"  ":                             "",
 	}

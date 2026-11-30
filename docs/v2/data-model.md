@@ -1062,4 +1062,6 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 
 `00640_workflows_seeded.sql`（#76）：`at_users.workflows_seeded_at TIMESTAMPTZ`，内置的 4 套工作流程模板补建进用户流程库的时间。已有用户都是 NULL，第一次读流程库时补建（`workflows.Seed`）；只补一次，用户删掉的模板不会再冒出来。Down 删列。
 
+`00650_project_title.sql`（#83）：`at_projects.title_source TEXT NOT NULL DEFAULT 'manual'`（manual / generated / truncated / fallback）和 `title_state TEXT NOT NULL DEFAULT 'idle'`（idle / pending / failed），都带 CHECK。会话标题的来源和标题模型的生成状态（`internal/titles`）；已有行都是 manual，不会被自动改名。Down 删两列。
+
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。
