@@ -1,0 +1,8 @@
+/* Self-hosted web fonts: bundled into assets/ (hashed, long-cached), no Google Fonts requests.
+   Only the weights the UI uses; each file's unicode-range subsets load on demand, font-display: swap. */
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
