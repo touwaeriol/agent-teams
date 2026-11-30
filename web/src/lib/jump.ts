@@ -27,19 +27,20 @@ export const loadingOlder = (cid: string | undefined) => (cid ? loading.get(cid)
 /** The latest jump per conversation: a newer one cancels the one still paging (it stops and leaves the progress alone). */
 const latest = new Map<string, number>();
 const activeRun = new Map<string, number>();
-type JumpListener = (el: HTMLElement) => void;
-const listeners = new Map<string, Set<JumpListener>>();
+type JumpHandlers = { hit: (el: HTMLElement) => void; miss?: () => void };
+const listeners = new Map<string, Set<JumpHandlers>>();
 
 /** True while a jump in `cid` is still locating or scrolling to its target. */
 export const isJumping = (cid: string | undefined): boolean => Boolean(cid && activeRun.has(cid));
 
-/** Notifies `fn` whenever `useJumpToMessage` reveals a target in `cid`, so scroll memory yields to it. */
-export function onConversationJump(cid: string, fn: JumpListener): () => void {
+/** Notifies `onHit` when `useJumpToMessage` reveals a target in `cid`, or `onMiss` when a jump ends without landing. */
+export function onConversationJump(cid: string, onHit: (el: HTMLElement) => void, onMiss?: () => void): () => void {
+  const entry: JumpHandlers = { hit: onHit, miss: onMiss };
   let set = listeners.get(cid);
   if (!set) listeners.set(cid, (set = new Set()));
-  set.add(fn);
+  set.add(entry);
   return () => {
-    set.delete(fn);
+    set.delete(entry);
     if (!set.size) listeners.delete(cid);
   };
 }
@@ -79,10 +80,13 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
   /** This component's latest jump: dropped when the component goes, so it ends quietly elsewhere. */
   let mine: { c: string; run: number } | undefined;
   onScopeDispose(() => {
-    if (!mine || latest.get(mine.c) !== mine.run) return;
-    latest.set(mine.c, mine.run + 1);
-    loading.delete(mine.c);
-    activeRun.delete(mine.c);
+    if (!mine || activeRun.get(mine.c) !== mine.run) return;
+    const { c, run } = mine;
+    mine = undefined;
+    latest.set(c, run + 1);
+    loading.delete(c);
+    activeRun.delete(c);
+    listeners.get(c)?.forEach((h) => h.miss?.());
   });
 
   async function jump(target: JumpTarget): Promise<boolean> {
@@ -95,6 +99,7 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
     latest.set(c, run);
     activeRun.set(c, run);
     mine = { c, run };
+    let landed = false;
     const current = () => latest.get(c) === run;
     try {
       for (let page = 0; ; page += 1) {
@@ -102,8 +107,9 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
         if (!current()) return false;
         const el = document.getElementById(id);
         if (el) {
+          landed = true;
           reveal(el);
-          listeners.get(c)?.forEach((fn) => fn(el));
+          listeners.get(c)?.forEach((h) => h.hit(el));
           return true;
         }
         if (!messages.hasNextPage.value || page >= MAX_JUMP_PAGES) {
@@ -118,9 +124,11 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
         }
       }
     } finally {
+      if (mine?.c === c && mine.run === run) mine = undefined;
       if (current()) {
         loading.delete(c);
         activeRun.delete(c);
+        if (!landed) listeners.get(c)?.forEach((h) => h.miss?.());
       }
     }
   }

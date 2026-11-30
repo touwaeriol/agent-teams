@@ -55,7 +55,7 @@ const BUTTON = "flex h-8 shrink-0 items-center gap-1 rounded-lg px-1.5 text-[#4A
       <List class="size-[15px]" :stroke-width="1.8" />
       <span class="text-xs tabular-nums">{{ $t("大纲") }} {{ count }}</span>
     </button>
-    <el-popover v-else-if="active" v-model:visible="open" trigger="click" placement="bottom-end" :width="380" :show-arrow="false" popper-class="!p-0 !rounded-xl overflow-hidden" @after-enter="panel?.focus()">
+    <el-popover v-else v-model:visible="open" :disabled="!active" trigger="click" placement="bottom-end" :width="380" :show-arrow="false" popper-class="!p-0 !rounded-xl overflow-hidden" @after-enter="panel?.focus()">
       <template #reference>
         <button type="button" :aria-label="label" :title="label" :aria-expanded="open" :class="cn(BUTTON, open && 'bg-raised')" data-outline-button>
           <List class="size-[17px]" :stroke-width="1.8" />
@@ -66,10 +66,6 @@ const BUTTON = "flex h-8 shrink-0 items-center gap-1 rounded-lg px-1.5 text-[#4A
         <OutlinePanel v-if="open" ref="panel" :cid="cid" @close="open = false" @pick="pick" />
       </div>
     </el-popover>
-    <button v-else type="button" :aria-label="label" :title="label" aria-expanded="false" :class="BUTTON" data-outline-button>
-      <List class="size-[17px]" :stroke-width="1.8" />
-      <span class="text-xs tabular-nums">{{ count }}</span>
-    </button>
     <el-drawer v-if="phone && active" v-model="open" direction="btt" size="78%" append-to-body :with-header="false" class="!rounded-t-2xl" body-class="!p-0">
       <div class="flex h-full flex-col">
         <div class="mx-auto mt-2 h-1 w-9 shrink-0 rounded bg-input" />

@@ -67,7 +67,7 @@ function onKey(e: KeyboardEvent) {
 watch(
   () => props.active,
   (on, _prev, onCleanup) => {
-    if (!on || typeof window === "undefined") return;
+    if (!on) return;
     window.addEventListener("keydown", onKey, true);
     onCleanup(() => window.removeEventListener("keydown", onKey, true));
   },

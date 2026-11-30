@@ -10,3 +10,6 @@ if (typeof window !== "undefined" && typeof globalThis.Request === "function") {
   }
   globalThis.Request = PageRequest as typeof Request;
 }
+if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}

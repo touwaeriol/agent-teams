@@ -4,16 +4,16 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, KeepAlive, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { defineComponent, h, KeepAlive, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { createMemoryHistory, createRouter, createWebHistory, RouterView } from "vue-router";
-import { keys } from "@/api/queries";
+import { keys, useMessages } from "@/api/queries";
 import Chat from "@/components/app/Chat.vue";
 import ChatViewport from "@/components/app/outline/ChatViewport.vue";
 import OutlineButton from "@/components/app/outline/OutlineButton.vue";
 import { outlineOpen, setOutlineOpen } from "@/components/app/outline/state";
 import { useChatScroll } from "@/components/app/useChatScroll";
 import { provideActive } from "@/lib/active";
-import { useJumpToMessage, type JumpTarget } from "@/lib/jump";
+import { onConversationJump, useJumpToMessage, type JumpTarget } from "@/lib/jump";
 import { draftKey, readLocal, readScroll, resetDraftMemory, writeScroll } from "@/lib/persist";
 import { resetScrollMemory, useScrollMemory } from "@/lib/scrollMemory";
 import Main from "@/pages/Main.vue";
@@ -494,7 +494,7 @@ describe("useScrollMemory & useChatScroll KeepAlive/unmount persistence", () => 
     Object.defineProperty(box, "clientHeight", { configurable: true, value: 400 });
     box.scrollTop = 1600;
     const endFollows: number[] = [];
-    Element.prototype.scrollIntoView = vi.fn(function (this: HTMLElement) {
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
       if (this.id === "msg-10") box.scrollTop = 200;
       else if (this.id === "msg-20") box.scrollTop = 320;
       else endFollows.push(1);
@@ -518,6 +518,158 @@ describe("useScrollMemory & useChatScroll KeepAlive/unmount persistence", () => 
     expect(box.scrollTop).toBe(320);
     expect(readScroll("c_jump")).toEqual({ fromBottom: 1280 });
 
+    w.unmount();
+  });
+
+  it("falls back to restore() and follow() when an initial ?msg= jump misses or fails to load", async () => {
+    const newer = [message("20", { role: "user", content: "u20", created_at: "2026-11-14T11:00:00Z" })];
+    let failOlder = false;
+    const requestedPages: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input instanceof Request ? input : new Request(String(input));
+      const url = new URL(req.url, "http://x");
+      if (url.pathname.endsWith("/messages")) {
+        const before = url.searchParams.get("before");
+        requestedPages.push(before ?? "");
+        if (before && failOlder) return new Response("boom", { status: 500 });
+        return Response.json(before ? { items: [], next_cursor: null } : { items: newer, next_cursor: "20" });
+      }
+      return Response.json([]);
+    });
+
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
+
+    // Mirrors CoordinatorChat.vue: pre-flush watch starts jump() as soon as messages.isLoading turns false,
+    // so isJumping(cid) is true when useChatScroll's post-flush watch runs restore()/follow().
+    function makeJumpOnReadyPane(cid: string) {
+      let settled: Promise<boolean> | undefined;
+      const Pane = defineComponent({
+        setup() {
+          const messages = useMessages(cid);
+          const { jump } = useJumpToMessage(cid);
+          watch(
+            () => messages.isLoading.value,
+            (loading) => {
+              if (!loading && !settled) settled = jump({ message: 999 });
+            },
+            { immediate: true },
+          );
+          return () => h(ChatViewport, { cid }, { default: () => h(Chat as never, { cid }) });
+        },
+      });
+      return { Pane, result: () => settled };
+    }
+
+    // 1. Saved scroll position exists & older page exhausted without finding ?msg=999: onMiss restores saved offset.
+    writeScroll("c_miss_saved", { fromBottom: 500 });
+    const qc1 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const p1 = makeJumpOnReadyPane("c_miss_saved");
+    const w1 = mount(p1.Pane, { global: { plugins: [[VueQueryPlugin, { queryClient: qc1 }], router] as never[] }, attachTo: document.body });
+    const box1 = w1.get("[data-chat-scroll]").element as HTMLElement;
+    Object.defineProperty(box1, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(box1, "clientHeight", { configurable: true, value: 400 });
+    await flushPromises();
+    expect(await p1.result()).toBe(false);
+    await flushPromises();
+    expect(requestedPages).toEqual(["", "20"]);
+    expect(box1.scrollTop).toBe(1100); // 2000 - 400 - 500 = 1100
+    w1.unmount();
+
+    // 2. No saved scroll & older page fetch fails (HTTP 500): onMiss falls back to bottom and calls follow() (scrollIntoView end).
+    failOlder = true;
+    requestedPages.length = 0;
+    const endScrolls: ScrollIntoViewOptions[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation((opts) => {
+      if (opts && typeof opts === "object") endScrolls.push(opts);
+    });
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const p2 = makeJumpOnReadyPane("c_miss_bottom");
+    const w2 = mount(p2.Pane, { global: { plugins: [[VueQueryPlugin, { queryClient: qc2 }], router] as never[] }, attachTo: document.body });
+    const box2 = w2.get("[data-chat-scroll]").element as HTMLElement;
+    Object.defineProperty(box2, "scrollHeight", { configurable: true, value: 1800 });
+    Object.defineProperty(box2, "clientHeight", { configurable: true, value: 400 });
+    await flushPromises();
+    expect(await p2.result()).toBe(false);
+    await flushPromises();
+    expect(requestedPages).toEqual(["", "20"]);
+    expect(box2.scrollTop).toBe(1400); // max = 1800 - 400 = 1400
+    expect(endScrolls).toContainEqual({ block: "end" });
+    w2.unmount();
+  });
+
+  it("onScopeDispose fires onMiss once only when unmounted mid-jump, never after a settled hit or miss", async () => {
+    const newer = [message("20", { role: "user", content: "u20", created_at: "2026-11-14T11:00:00Z" })];
+    let releaseOlder: (() => void) | null = null;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input instanceof Request ? input : new Request(String(input));
+      const url = new URL(req.url, "http://x");
+      if (url.pathname.endsWith("/messages")) {
+        const before = url.searchParams.get("before");
+        if (before && releaseOlder) await new Promise<void>((r) => (releaseOlder = r));
+        return Response.json(before ? { items: [], next_cursor: null } : { items: newer, next_cursor: "20" });
+      }
+      return Response.json([]);
+    });
+
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const showCaller = ref(true);
+    let trigger!: (t: JumpTarget) => Promise<boolean>;
+    const Caller = defineComponent({
+      setup() {
+        trigger = useJumpToMessage("c_dispose").jump;
+        return () => h("span");
+      },
+    });
+    const Host = defineComponent({
+      setup: () => () => h("div", [h(Chat as never, { cid: "c_dispose" }), showCaller.value ? h(Caller) : null]),
+    });
+
+    let hits = 0;
+    let misses = 0;
+    const stop = onConversationJump(
+      "c_dispose",
+      () => hits++,
+      () => misses++,
+    );
+
+    const w = mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router] as never[] }, attachTo: document.body });
+    await flushPromises();
+
+    // 1. Settled hit (#msg-20) followed by caller unmount -> 1 hit, 0 miss.
+    expect(await trigger({ message: 20 })).toBe(true);
+    expect([hits, misses]).toEqual([1, 0]);
+    showCaller.value = false;
+    await nextTick();
+    expect([hits, misses]).toEqual([1, 0]);
+
+    // 2. Settled miss (#msg-999) followed by caller unmount -> miss fires once, not a second time on unmount.
+    showCaller.value = true;
+    await nextTick();
+    expect(await trigger({ message: 999 })).toBe(false);
+    expect([hits, misses]).toEqual([1, 1]);
+    showCaller.value = false;
+    await nextTick();
+    expect([hits, misses]).toEqual([1, 1]);
+
+    // 3. Unmounting caller mid-paging -> fires onMiss once immediately, and not again when fetch resolves.
+    qc.removeQueries({ queryKey: keys.messages("c_dispose") });
+    showCaller.value = true;
+    await nextTick();
+    await flushPromises();
+    releaseOlder = () => {};
+    const mid = trigger({ message: 888 });
+    await flushPromises();
+    expect([hits, misses]).toEqual([1, 1]); // still paging
+    showCaller.value = false;
+    await nextTick();
+    expect([hits, misses]).toEqual([1, 2]); // aborted -> fired once
+    releaseOlder();
+    expect(await mid).toBe(false);
+    await flushPromises();
+    expect([hits, misses]).toEqual([1, 2]); // no duplicate miss
+
+    stop();
     w.unmount();
   });
 
