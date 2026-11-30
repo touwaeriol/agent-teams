@@ -17,6 +17,6 @@ const waiting = computed(() => pendingCards(questions.data.value).length > 0);
 
 <template>
   <ComposerTop :cid="cid" data-pending-dock>
-    <template v-if="waiting && cid" #default><PendingTray :pid="pid" :cid="cid" :lead="lead" :speaker="speaker" /></template>
+    <template v-if="waiting && cid" #default><PendingTray :key="cid" :pid="pid" :cid="cid" :lead="lead" :speaker="speaker" /></template>
   </ComposerTop>
 </template>

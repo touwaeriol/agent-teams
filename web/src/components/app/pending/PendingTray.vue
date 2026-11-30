@@ -68,7 +68,9 @@ const LINK = "rounded-md px-1.5 py-0.5 text-[13px] text-[#B4530B] hover:bg-[#FBE
             {{ index + 1 }}/{{ cards.length }}
             <button type="button" :aria-label="$t('下一张')" :class="LINK" @click="page(1)">›</button>
           </span>
-          <button v-if="current && locatable(current) && trayKind(current) !== 'plan'" type="button" :class="LINK" @click="locate(current)">{{ $t("定位") }}</button>
+          <button v-if="current && locatable(current) && !(open && trayKind(current) === 'plan')" type="button" :class="LINK" @click="locate(current)">
+            {{ trayKind(current) === "plan" ? $t("定位到计划") : $t("定位") }}
+          </button>
           <button type="button" :class="LINK" :aria-expanded="open" @click="open = !open">{{ open ? $t("收起") : $t("作答") }}</button>
         </span>
       </div>
