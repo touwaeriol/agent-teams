@@ -29,7 +29,7 @@ type SessionRepoRef struct {
 // SessionInput is POST /api/sessions.
 type SessionInput struct {
 	Message string           `json:"message" maxLength:"50000" doc:"The task: the employee's first message; required unless attachments are given"`
-	Title   string           `json:"title,omitempty" maxLength:"200" doc:"'' = the first line of message (title_source truncated), or 附件会话（…） when there is only attachments (fallback); a configured title model then writes one (generated)"`
+	Title   string           `json:"title,omitempty" maxLength:"200" doc:"'' = the first line of message (title_source truncated), or 附件会话（…） when there is only attachments (fallback); replaced by the first # heading in the employee's reply once one appears (generated)"`
 	Repos   []SessionRepoRef `json:"repos" maxItems:"20" doc:"Repositories, all checked out side by side in the employee's directory; [] = none: the employee works in a local folder on the node it starts on, pinned there"`
 	Role    string           `json:"role,omitempty" maxLength:"64" doc:"Member role template the employee is made from; '' = the first member role"`
 	Runtime string           `json:"runtime,omitempty" maxLength:"32" doc:"The agent (CLI) the session runs on: one of the role's runtimes; '' = the role's (several: spread like any employee). Fixed once the session starts"`
