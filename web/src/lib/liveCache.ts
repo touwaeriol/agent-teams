@@ -115,10 +115,11 @@ function projectOfThread(qc: QueryClient, id: unknown): string | undefined {
   if (own?.project_id) return own.project_id;
   for (const q of qc.getQueryCache().findAll({ queryKey: ["p"] })) {
     const [, pid, kind] = q.queryKey;
-    const data = q.state.data as { id?: string }[] | { id?: string; conversation_id?: string } | undefined;
+    // thread-no holds the thread's id (useThreadByNo).
+    const data = q.state.data as { id?: string }[] | { conversation_id?: string } | string | undefined;
     if (kind === "threads" && Array.isArray(data) && data.some((t) => t.id === id)) return String(pid);
-    if (kind === "thread-no" && !Array.isArray(data) && data?.id === id) return String(pid);
-    if (kind === "coordinator" && !Array.isArray(data) && data?.conversation_id === id) return String(pid);
+    if (kind === "thread-no" && data === id) return String(pid);
+    if (kind === "coordinator" && typeof data === "object" && !Array.isArray(data) && data?.conversation_id === id) return String(pid);
   }
   return undefined;
 }
@@ -168,7 +169,9 @@ export function trackFetches(qc: QueryClient, now = () => Date.now()): () => voi
     if (action.type === "error") return void (started.delete(q), replays.delete(q));
     if (action.type !== "success" || action.manual) return;
     const at = started.get(q);
-    const pid = ownerOf(qc, q.queryKey);
+    // The owner may be gone from the cache by now (a deleted thread): the fetch still counts for the one recorded before,
+    // so the fetch time always moves on and behind() cannot refetch it again and again.
+    const pid = ownerOf(qc, q.queryKey) ?? fetched.get(q)?.pid;
     started.delete(q);
     if (at !== undefined) restored.delete(q);
     if (at !== undefined && pid) fetched.set(q, { pid, at });

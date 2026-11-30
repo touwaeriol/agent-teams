@@ -2,7 +2,7 @@
 // #75 F2/F4: the project stream keeps the cache fresh (resume by last event id, reset), what counts
 // as fresh (fetch time apart from patches, coverage across resumes, events during a fetch), events
 // patched in place instead of refetching, and deliverable lookups merged into one request.
-import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import { QueryClient, useQuery, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, ref } from "vue";
@@ -180,6 +180,29 @@ describe("the first screen before the stream opened (#81)", () => {
     expect(board.count()).toBe(1);
   });
 
+  it("a refetch whose thread left the cache (deleted) keeps its project: no refetch loop", async () => {
+    const qc = client();
+    qc.setQueryData(keys.threads("p1"), [thread(1)]);
+    let fetches = 0;
+    const C = defineComponent({
+      setup() {
+        useQuery({ queryKey: keys.tasks("t1"), queryFn: async () => (fetches++, await later(), []), staleTime: liveStaleTime });
+        useProjectEvents("p1");
+        return () => h("div");
+      },
+    });
+    mount(C, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] as never[] } });
+    await later();
+    await flushPromises();
+    expect(fetches).toBe(1);
+    qc.setQueryData(keys.threads("p1"), []); // the thread was deleted: nothing names its project any more
+    await later();
+    FakeSource.all[0].onopen?.();
+    for (let i = 0; i < 5; i++) await later();
+    await flushPromises();
+    expect(fetches).toBe(2); // the catch-up, once
+  });
+
   it("a fetch started before the open and answered after it is refetched once it lands", async () => {
     const qc = client();
     let release!: () => void;
@@ -312,7 +335,7 @@ describe("freshness (liveStaleTime)", () => {
     const qc = client();
     holdStream("p1");
     streamOpened("p1", false, 500);
-    qc.setQueryData(keys.threadNo("p1", 4), thread(4));
+    qc.setQueryData(keys.threadNo("p1", 4), "t4"); // what useThreadByNo stores: the id (no keys.thread("t4") cached)
     qc.setQueryData(keys.thread("t5"), thread(5));
     await qc.fetchQuery({ queryKey: keys.messages("t4"), queryFn: async () => ({ pages: [], pageParams: [] }) });
     await qc.fetchQuery({ queryKey: keys.questions("t5"), queryFn: async () => [] });
