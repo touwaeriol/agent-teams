@@ -8,6 +8,7 @@ import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
+import { useSubtreeActive } from "@/lib/active";
 import { readLocal, writeLocal } from "@/lib/persist";
 import { leadOf } from "@/lib/present";
 import { cn } from "@/lib/utils";
@@ -45,10 +46,11 @@ const props = withDefaults(
 const emit = defineEmits<{ view: [view: ThreadViewId | null]; back: []; close: [] }>();
 
 // A reminder that fired is seen once the thread is open: clear it (it leaves 等你处理).
+const active = useSubtreeActive();
 const seen = useAction((tid: string) => threadActions.clearReminder(tid), { invalidate: () => [keys.threads(props.pid), keys.thread(props.thread.id)] });
 watch(
-  () => props.thread.reminded_at,
-  (at) => at && !seen.isPending.value && seen.mutate(props.thread.id),
+  [() => props.thread.reminded_at, active] as const,
+  ([at, on]) => on && at && !seen.isPending.value && seen.mutate(props.thread.id),
   { immediate: true },
 );
 

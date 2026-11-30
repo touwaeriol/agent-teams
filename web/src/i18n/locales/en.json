@@ -1679,6 +1679,7 @@
   "标题": "Title",
   "标题来源：{source}": "Title: {source}",
   "标题模型出错（{status}）：{reason}": "Title model error ({status}): {reason}",
+  "标题生成失败，沿用原标题": "Title generation failed; keeping the current title",
   "标题生成失败，沿用首条消息": "Title generation failed; using the first message",
   "检查上一步的结果，不通过可以退回": "Check the previous step's result; can send it back",
   "检查结论是否站得住。\n做完的标准：够了就写报告；不够退回补充调查。": "Check whether the conclusion holds up.\nDone when: if it does, write the report; if not, go back for more investigation.",

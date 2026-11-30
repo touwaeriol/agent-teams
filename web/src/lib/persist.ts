@@ -233,6 +233,7 @@ export function restoredTop(mark: ScrollMark | null, el: { scrollHeight: number;
 /** The nearest scrolling ancestor (the chat column scrolls inside its page). */
 export function scrollParent(el: HTMLElement | null): HTMLElement | null {
   for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
+    if (p.hasAttribute("data-chat-scroll")) return p;
     const o = getComputedStyle(p).overflowY;
     if (o === "auto" || o === "scroll") return p;
   }

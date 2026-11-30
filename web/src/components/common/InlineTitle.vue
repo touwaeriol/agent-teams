@@ -18,7 +18,12 @@ function finish(keep: boolean) {
   if (keep && t && t !== props.value) emit("save", t);
   emit("done");
 }
-onMounted(() => nextTick(() => input.value?.select()));
+onMounted(() =>
+  nextTick(() => {
+    input.value?.focus();
+    input.value?.select();
+  }),
+);
 </script>
 
 <template>

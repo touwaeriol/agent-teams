@@ -50,8 +50,14 @@ function announce(t: ThreadView, open: (no: number) => void) {
 }
 
 /** Announces reminders that fire while this page is open. */
-export function useReminderAlerts(threads: () => ThreadView[], open: (no: number) => void) {
+export function useReminderAlerts(threads: () => ThreadView[], open: (no: number) => void, enabled: () => boolean = () => true) {
   const since = Date.now() - 60_000;
-  const stop = watch(threads, (list) => freshReminders(list, seen, since).forEach((t) => announce(t, open)), { immediate: true });
+  const stop = watch(
+    [threads, enabled] as const,
+    ([list, on]) => {
+      if (on) freshReminders(list, seen, since).forEach((t) => announce(t, open));
+    },
+    { immediate: true },
+  );
   onBeforeUnmount(stop);
 }

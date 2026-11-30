@@ -26,6 +26,23 @@ const loading = reactive(new Map<string, { page: number; total: number }>());
 export const loadingOlder = (cid: string | undefined) => (cid ? loading.get(cid) : undefined);
 /** The latest jump per conversation: a newer one cancels the one still paging (it stops and leaves the progress alone). */
 const latest = new Map<string, number>();
+const activeRun = new Map<string, number>();
+type JumpListener = (el: HTMLElement) => void;
+const listeners = new Map<string, Set<JumpListener>>();
+
+/** True while a jump in `cid` is still locating or scrolling to its target. */
+export const isJumping = (cid: string | undefined): boolean => Boolean(cid && activeRun.has(cid));
+
+/** Notifies `fn` whenever `useJumpToMessage` reveals a target in `cid`, so scroll memory yields to it. */
+export function onConversationJump(cid: string, fn: JumpListener): () => void {
+  let set = listeners.get(cid);
+  if (!set) listeners.set(cid, (set = new Set()));
+  set.add(fn);
+  return () => {
+    set.delete(fn);
+    if (!set.size) listeners.delete(cid);
+  };
+}
 
 /**
  * About how many pages still hold the target: the turns between it and the oldest loaded
@@ -65,6 +82,7 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
     if (!mine || latest.get(mine.c) !== mine.run) return;
     latest.set(mine.c, mine.run + 1);
     loading.delete(mine.c);
+    activeRun.delete(mine.c);
   });
 
   async function jump(target: JumpTarget): Promise<boolean> {
@@ -75,6 +93,7 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
     const total = pagesToLoad(qc.getQueryData<TurnView[]>(keys.turns(c)), loaded(), target);
     const run = (latest.get(c) ?? 0) + 1;
     latest.set(c, run);
+    activeRun.set(c, run);
     mine = { c, run };
     const current = () => latest.get(c) === run;
     try {
@@ -84,6 +103,7 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
         const el = document.getElementById(id);
         if (el) {
           reveal(el);
+          listeners.get(c)?.forEach((fn) => fn(el));
           return true;
         }
         if (!messages.hasNextPage.value || page >= MAX_JUMP_PAGES) {
@@ -98,7 +118,10 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
         }
       }
     } finally {
-      if (current()) loading.delete(c);
+      if (current()) {
+        loading.delete(c);
+        activeRun.delete(c);
+      }
     }
   }
 
