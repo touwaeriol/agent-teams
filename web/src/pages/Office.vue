@@ -29,7 +29,10 @@ onBeforeUnmount(() => (document.body.style.background = previous));
     <div class="p-3 md:hidden"><NavButton /></div>
     <EmptyState class="flex-1" :title="$t('办公室打不开')" :description="errorText(snapshot.error.value)" />
   </div>
-  <div v-else-if="!snapshot.data.value || !project.data.value" class="h-full" :style="{ background: DARK.page }"><Loading class="h-full" /></div>
+  <div v-else-if="!snapshot.data.value || !project.data.value" class="flex h-full flex-col" :style="{ background: DARK.page }">
+    <div class="p-3 md:hidden"><NavButton class="border-[#343844] bg-[#23262F] text-[#F0EDE6] hover:bg-[#2E323D]" /></div>
+    <Loading class="flex-1" />
+  </div>
   <OfficeView
     v-else
     :key="pid"

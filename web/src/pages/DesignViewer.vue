@@ -28,7 +28,10 @@ watch(
 </script>
 
 <template>
-  <Loading v-if="list.isLoading.value" class="h-full" />
+  <div v-if="list.isLoading.value" class="flex h-full flex-col">
+    <div class="p-3 md:hidden"><NavButton /></div>
+    <Loading class="flex-1" />
+  </div>
   <div v-else-if="!item" class="flex h-full flex-col">
     <div class="p-3 md:hidden"><NavButton /></div>
     <EmptyState class="flex-1" :title="$t('找不到这个交付物')">

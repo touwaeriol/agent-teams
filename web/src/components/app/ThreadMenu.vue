@@ -38,8 +38,8 @@ import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { keys } from "@/api/queries";
-import type { ThreadView, UserView } from "@/api/views";
+import { currentUserId, keys } from "@/api/queries";
+import type { ThreadView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import IconMenu from "@/components/common/IconMenu.vue";
 import { useSubtreeActive } from "@/lib/active";
@@ -69,7 +69,7 @@ const props = defineProps<{
 const emit = defineEmits<{ deleted: []; view: [view: ThreadViewId]; rename: [] }>();
 const router = useRouter();
 const qc = useQueryClient();
-const forget = () => forgetThread(qc.getQueryData<UserView | null>(keys.me)?.id, props.thread.project_id, props.thread.no);
+const forget = () => forgetThread(currentUserId(qc), props.thread.project_id, props.thread.no);
 const menu = ref<InstanceType<typeof IconMenu> | null>(null);
 const confirm = ref<"complete" | "archive" | "delete" | null>(null);
 const customReminder = ref(false);
@@ -190,11 +190,13 @@ defineExpose({ resolve });
   <IconMenu ref="menu" :label="$t('讨论串 #{no} 的操作', { no: thread.no })" :class="props.class" popper-class="w-64" :button-class="buttonClass" @command="run">
     <slot><MoreHorizontal :stroke-width="1.8" /></slot>
     <template #menu>
+      <!-- Read-only lines above the commands (the phone header's node status). -->
+      <slot name="info" />
       <template v-if="nav">
         <el-dropdown-item command="prev" :disabled="!nav.prev"><ArrowUp /> {{ $t("上一个讨论串") }}<kbd class="at-kbd">{{ KEYS.prev }}</kbd></el-dropdown-item>
         <el-dropdown-item command="next" :disabled="!nav.next"><ArrowDown /> {{ $t("下一个讨论串") }}<kbd class="at-kbd">{{ KEYS.next }}</kbd></el-dropdown-item>
       </template>
-      <el-dropdown-item command="window" :divided="Boolean(nav)"><ExternalLink /> {{ $t("在新窗口中打开") }}</el-dropdown-item>
+      <el-dropdown-item command="window" :divided="Boolean(nav || $slots.info)"><ExternalLink /> {{ $t("在新窗口中打开") }}</el-dropdown-item>
       <el-dropdown-item v-if="fullHref" command="full"><Maximize2 /> {{ $t("全屏打开") }}</el-dropdown-item>
       <el-dropdown-item command="copy"><Link /> {{ $t("复制链接") }}</el-dropdown-item>
       <template v-if="withViews">

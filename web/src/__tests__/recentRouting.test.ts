@@ -98,13 +98,44 @@ describe("forgetThread on threadGone and ThreadMenu archive/delete", () => {
     expect(recentThreads("u1").map((t) => `${t.pid}#${t.no}`)).toEqual(["p1#3"]);
   });
 
-  it("evicts the thread from recentNav when archived via ThreadMenu", async () => {
+  it("evicts the thread from recentNav when an active thread is archived after confirmation via ThreadMenu", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(keys.me, ME);
     rememberVisit("u1", "/projects/p1/threads/12");
     expect(recentThreads("u1")).toHaveLength(1);
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify(thread(12, { status: "archived" })), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
+    await router.push("/projects/p1");
+
+    const w = mount(ThreadMenu, {
+      props: { thread: thread(12, { id: "t12", project_id: "p1", status: "running" }) },
+      global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router] as never[] },
+      attachTo: document.body,
+    });
+    cleanups.push(() => w.unmount());
+
+    await w.get("button[aria-label^=讨论串]").trigger("click");
+    await vi.waitFor(() => expect(document.body.querySelector(".el-dropdown-menu__item")).not.toBeNull());
+    [...document.body.querySelectorAll<HTMLElement>(".el-dropdown-menu__item")].find((el) => el.textContent?.includes("归档"))!.click();
+    await flushPromises();
+
+    // Active thread requires confirmation before archiving: still in recentNav until confirmed
+    expect(recentThreads("u1")).toHaveLength(1);
+    const confirmBtn = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "归档")!;
+    expect(confirmBtn).toBeDefined();
+    confirmBtn.click();
+    await flushPromises();
+    expect(recentThreads("u1")).toEqual([]);
+  });
+
+  it("evicts the thread from recentNav and emits deleted when deleted via ThreadMenu", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData(keys.me, ME);
+    rememberVisit("u1", "/projects/p1/threads/12");
+    expect(recentThreads("u1")).toHaveLength(1);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }));
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
     await router.push("/projects/p1");
 
@@ -117,17 +148,17 @@ describe("forgetThread on threadGone and ThreadMenu archive/delete", () => {
 
     await w.get("button[aria-label^=讨论串]").trigger("click");
     await vi.waitFor(() => expect(document.body.querySelector(".el-dropdown-menu__item")).not.toBeNull());
-    const archiveItem = [...document.body.querySelectorAll<HTMLElement>(".el-dropdown-menu__item")].find((el) => el.textContent?.includes("归档"))!;
-    archiveItem.click();
+    [...document.body.querySelectorAll<HTMLElement>(".el-dropdown-menu__item")].find((el) => el.textContent?.includes("删除"))!.click();
     await flushPromises();
 
-    // Done threads archive immediately or after confirm depending on notice; click confirm if shown
-    const confirmBtn = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "归档");
-    if (confirmBtn) {
-      confirmBtn.click();
-      await flushPromises();
-    }
+    // Delete always asks for confirmation first
+    expect(recentThreads("u1")).toHaveLength(1);
+    await vi.waitFor(() => expect(document.body.querySelector("[role=alertdialog] .el-button--danger")).not.toBeNull());
+    const confirmBtn = [...document.body.querySelectorAll<HTMLButtonElement>("[role=alertdialog] .el-button--danger")].find((b) => b.textContent?.trim() === "删除")!;
+    confirmBtn.click();
+    await flushPromises();
     expect(recentThreads("u1")).toEqual([]);
+    expect(w.emitted("deleted")).toHaveLength(1);
   });
 });
 

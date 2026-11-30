@@ -3,7 +3,7 @@
 import type { QueryClient } from "@tanstack/vue-query";
 import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteLocationRaw, type RouteRecordRaw, type RouteRecordRedirectOption, type RouterHistory } from "vue-router";
 import { client, unwrap } from "@/api/client";
-import { keys } from "@/api/queries";
+import { currentUserId, keys } from "@/api/queries";
 import { rememberBoard } from "@/components/shell/lastBoard";
 import { lastProject, nextLastProject } from "@/components/shell/lastProject";
 import { $t } from "@/i18n";
@@ -126,7 +126,7 @@ export function makeRouter(qc: QueryClient, history: RouterHistory = createWebHi
   router.afterEach((to, _from, failure) => {
     if (failure) return;
     lastProject.value = nextLastProject(lastProject.value, to.path);
-    const userId = qc.getQueryData<UserView | null>(keys.me)?.id;
+    const userId = currentUserId(qc);
     rememberBoard(userId, to.path, to.query);
     rememberVisit(userId, to.path);
   });
