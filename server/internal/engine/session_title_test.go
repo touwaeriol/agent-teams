@@ -1,69 +1,22 @@
 package engine_test
 
 import (
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"strings"
-	"sync/atomic"
+	"fmt"
 	"testing"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
-	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// TestSessionTitles (#83): a session starts with the first line of its message (truncated), then
-// the admin's title model names it (generated). A rename is manual; the menu's regenerate writes
-// over it. A session with attachments only is 附件会话（…） (fallback) until the employee replies.
-// Projects get no generated titles.
+// TestSessionTitles (#83): a session starts with the first line of its message (truncated) or, with
+// attachments only, 附件会话（…） (fallback); the first # heading of an employee's reply then names it
+// (generated), from whichever reply has one first. A generated or typed (manual) title stays; a
+// taken name gets (2). Projects keep their typed names, and the title model's routes are gone.
 func TestSessionTitles(t *testing.T) {
 	_, ghSrv := newFakeGitHub(t)
 	w := newWorld(t, ghSrv)
-	admin := w.signUp("title-admin@example.com")
-	var calls atomic.Int32
-	model := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Messages []struct{ Content string } `json:"messages"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		title := "登录跳转修复"
-		if strings.Contains(body.Messages[len(body.Messages)-1].Content, "截图") {
-			title = "截图里的报错排查"
-		}
-		calls.Add(1)
-		_ = json.NewEncoder(rw).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": title}}}})
-	}))
-	t.Cleanup(model.Close)
-
 	b := w.signUp("titles@example.com")
-	var cfg struct{ Enabled bool }
-	b.must(200, "GET", "/api/title-model/config", nil, &cfg)
-	if cfg.Enabled {
-		t.Fatal("title model on before the admin set it up")
-	}
-	b.must(403, "PUT", "/api/admin/title-model", map[string]any{"enabled": true}, nil)
-	admin.must(422, "PUT", "/api/admin/title-model", map[string]any{"enabled": true, "model": "light"}, nil)                      // no key
-	admin.must(422, "POST", "/api/admin/title-model/test", map[string]any{"base_url": model.URL + "/v1", "api_key": "sk-x"}, nil) // no model saved or typed
-	var saved struct {
-		Usable   bool
-		KeyLast4 string `json:"key_last4"`
-	}
-	admin.must(200, "PUT", "/api/admin/title-model", map[string]any{"enabled": true, "model": "light", "base_url": model.URL + "/v1", "api_key": "sk-title-9876"}, &saved)
-	if !saved.Usable || saved.KeyLast4 != "9876" {
-		t.Fatalf("saved %+v", saved)
-	}
-	var tested struct{ Title string }
-	admin.must(200, "POST", "/api/admin/title-model/test", map[string]any{"base_url": model.URL + "/v1"}, &tested)
-	if tested.Title != "登录跳转修复" {
-		t.Fatalf("test title %q", tested.Title)
-	}
-	b.must(200, "GET", "/api/title-model/config", nil, &cfg)
-	if !cfg.Enabled {
-		t.Fatal("title model off after setup")
-	}
-
 	var node nodeCreated
 	b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
 	b.must(200, "GET", "/api/roles", nil, nil)
@@ -73,7 +26,6 @@ func TestSessionTitles(t *testing.T) {
 		ID          string
 		Name        string
 		TitleSource string `json:"title_source"`
-		TitleState  string `json:"title_state"`
 	}
 	project := func(id string) view {
 		var v view
@@ -82,64 +34,82 @@ func TestSessionTitles(t *testing.T) {
 	}
 	waitTitle := func(id, name, source string) {
 		t.Helper()
-		eventually(t, "title "+name, func() bool {
-			v := project(id)
-			return v.Name == name && v.TitleSource == source && v.TitleState == "idle"
+		eventually(t, "title "+name, func() bool { v := project(id); return v.Name == name && v.TitleSource == source })
+	}
+	// start opens a session and returns it with its employee, the first message delivered.
+	start := func(body map[string]any) (view, *fakeAgent) {
+		t.Helper()
+		body["role"], body["node_id"], body["repos"] = "dev", node.Node.ID, []any{}
+		var created struct{ Project view }
+		b.must(201, "POST", "/api/sessions", body, &created)
+		emp, open := expectOpen(t, w, n, "lead-1")
+		emp.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(emp.session), MsgID: open.FirstMessage.MsgID})
+		return created.Project, emp
+	}
+	reply := func(emp *fakeAgent, text string) {
+		emp.event("text", func(ev *protocol.SessionEvent) { f := true; ev.Text, ev.Final = &text, &f })
+	}
+	// settle waits for a last reply: the session's earlier replies (and their titles) are handled by then.
+	settled := 0
+	settle := func(id string, emp *fakeAgent) {
+		t.Helper()
+		settled++
+		last := fmt.Sprintf("收尾 %d", settled)
+		reply(emp, last)
+		eventually(t, "replies recorded", func() bool {
+			return countRows(t, w, `SELECT count(*) FROM at_messages m JOIN at_threads t ON t.id = m.conversation_id
+				WHERE t.project_id = $1 AND m.role = 'leader' AND m.content = $2`, id, last) == 1
 		})
 	}
 
-	var created struct{ Project view }
-	b.must(201, "POST", "/api/sessions", map[string]any{"message": "修复登录后的跳转\n前端在 o/web", "role": "dev", "node_id": node.Node.ID, "repos": []any{}}, &created)
-	p := created.Project
-	if (p.Name != "修复登录后的跳转" || p.TitleSource != "truncated") && p.TitleSource != "generated" { // the model may already be done
+	p, emp := start(map[string]any{"message": "修复登录后的跳转\n前端在 o/web"})
+	if p.Name != "修复登录后的跳转" || p.TitleSource != "truncated" {
 		t.Fatalf("created %+v", p)
 	}
-	emp, open := expectOpen(t, w, n, "lead-1")
-	emp.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(emp.session), MsgID: open.FirstMessage.MsgID})
+	reply(emp, "我先看看路由。\n```md\n# 代码块里的不算\n```\n## 二级标题也不算")
+	settle(p.ID, emp)
+	if v := project(p.ID); v.Name != "修复登录后的跳转" || v.TitleSource != "truncated" {
+		t.Fatalf("named without a heading %+v", v)
+	}
+	reply(emp, "好的。\n\n# **登录**跳转修复\n\n改了 `router.ts`。")
 	waitTitle(p.ID, "登录跳转修复", "generated")
+	reply(emp, "# 后来的标题")
+	settle(p.ID, emp)
+	if v := project(p.ID); v.Name != "登录跳转修复" {
+		t.Fatalf("a generated title replaced %+v", v)
+	}
 
-	if _, err := store.Exec(w.ctx, w.db.Pool, `UPDATE at_projects SET title_state = 'failed' WHERE id = $1`, p.ID); err != nil {
-		t.Fatal(err)
-	}
-	b.must(200, "PATCH", "/api/projects/"+p.ID, map[string]any{"name": "我自己起的名字"}, nil)
-	if v := project(p.ID); v.TitleSource != "manual" || v.TitleState != "idle" { // a typed name ends a failed generation
-		t.Fatalf("renamed %+v", v)
-	}
-	emp.event("text", func(ev *protocol.SessionEvent) { s, f := "改好了", true; ev.Text, ev.Final = &s, &f })
-	before := calls.Load()
-	var regen view
-	b.must(200, "POST", "/api/projects/"+p.ID+"/title", nil, &regen)
-	if regen.TitleState != "pending" {
-		t.Fatalf("regenerate %+v", regen)
-	}
-	waitTitle(p.ID, "登录跳转修复", "generated")
-	if calls.Load() != before+1 {
-		t.Fatalf("model calls %d → %d", before, calls.Load())
+	twin, emp2 := start(map[string]any{"message": "另一个会话"})
+	reply(emp2, "# 登录跳转修复")
+	waitTitle(twin.ID, "登录跳转修复 (2)", "generated")
+
+	typed, emp3 := start(map[string]any{"message": "先随便说说"})
+	b.must(200, "PATCH", "/api/projects/"+typed.ID, map[string]any{"name": "我自己起的名字"}, nil)
+	reply(emp3, "# 不该覆盖")
+	settle(typed.ID, emp3)
+	if v := project(typed.ID); v.Name != "我自己起的名字" || v.TitleSource != "manual" {
+		t.Fatalf("a typed title replaced %+v", v)
 	}
 
 	png := b.userUpload("shot.png", onePixelPNG)
-	b.must(201, "POST", "/api/sessions", map[string]any{"message": "", "role": "dev", "node_id": node.Node.ID, "repos": []any{}, "attachments": []string{png.ID}}, &created)
-	only := created.Project
+	only, emp4 := start(map[string]any{"message": "", "attachments": []string{png.ID}})
 	if only.Name != "附件会话（1 张图片）" || only.TitleSource != "fallback" {
 		t.Fatalf("attachments only %+v", only)
 	}
+	reply(emp4, "截图是登录页的报错。\n# 截图里的报错排查")
+	waitTitle(only.ID, "截图里的报错排查", "generated")
+
 	b.must(422, "POST", "/api/sessions", map[string]any{"message": " ", "role": "dev", "repos": []any{}}, nil)
 	b.must(422, "POST", "/api/sessions", map[string]any{"message": "", "role": "dev", "repos": []any{}, "attachments": []string{"", " "}}, nil) // blank ids are no attachment
-	emp2, open2 := expectOpen(t, w, n, "lead-1")
-	emp2.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(emp2.session), MsgID: open2.FirstMessage.MsgID})
-	if v := project(only.ID); v.TitleSource != "fallback" || v.TitleState != "idle" {
-		t.Fatalf("named before the reply %+v", v)
-	}
-	emp2.event("text", func(ev *protocol.SessionEvent) {
-		s, f := "截图是登录页的报错，我先查表单。", true
-		ev.Text, ev.Final = &s, &f
-	})
-	waitTitle(only.ID, "截图里的报错排查", "generated")
 
 	var proj view
 	b.must(201, "POST", "/api/projects", map[string]any{"name": "普通项目"}, &proj)
 	if proj.TitleSource != "manual" {
 		t.Fatalf("project %+v", proj)
 	}
-	b.must(400, "POST", "/api/projects/"+proj.ID+"/title", nil, nil)
+	for _, r := range [][2]string{{"POST", "/api/projects/" + proj.ID + "/title"}, {"GET", "/api/title-model/config"}, {"GET", "/api/admin/title-model"}} {
+		if code, _ := b.do(r[0], r[1], nil); code < 400 {
+			t.Fatalf("%s %s still answers %d", r[0], r[1], code)
+		}
+	}
 }
