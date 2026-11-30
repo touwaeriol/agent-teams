@@ -17,7 +17,7 @@ import SessionPage from "@/pages/SessionPage.vue";
 import ThreadPage from "@/pages/ThreadPage.vue";
 import { thread } from "./fixtures";
 
-const session = { id: "s1", kind: "session", name: "修复登录跳转", archived: false, pinned: false, waiting: 0, repos: [], title_source: "generated", title_state: "idle" } as unknown as ProjectView;
+const session = { id: "s1", kind: "session", name: "修复登录跳转", archived: false, pinned: false, waiting: 0, repos: [], title_source: "generated" } as unknown as ProjectView;
 const project = { id: "p1", kind: "project", name: "agent team", archived: false, pinned: false, waiting: 0, repos: [], work_mode: "clone" } as unknown as ProjectView;
 const never = () => new Promise(() => {});
 

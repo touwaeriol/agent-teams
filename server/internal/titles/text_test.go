@@ -3,8 +3,6 @@ package titles
 import (
 	"strings"
 	"testing"
-
-	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 func TestClean(t *testing.T) {
@@ -52,44 +50,30 @@ func TestFallback(t *testing.T) {
 	}
 }
 
-// TestTranscript: only the user's words (interrupts too) and the employee's replies, cleaned; cards,
-// system notes, relayed messages, schedule notes and scheduled posts written as the user are left out.
-func TestTranscript(t *testing.T) {
-	lines := []store.ChatLine{
-		{Role: "user", Kind: "chat", Content: "把导航条改成刻度\n\n---\n[用户用 @ 引用的上下文]\n\n秘密内容"},
-		{Role: "system", Kind: "chat", Content: "会话已开始"},
-		{Role: "user", Kind: "relay", Content: "转来的消息"},
-		{Role: "leader", Kind: "chat", Content: "定时提醒", Meta: map[string]any{"schedule_note": true}},
-		{Role: "leader", Kind: "question", Content: "选哪种？"},
-		{Role: "user", Kind: "chat", Content: "定时任务：每天汇报", Meta: map[string]any{"system_post": true, "schedule_id": "s1"}},
-		{Role: "user", Kind: "chat", Content: "旧的定时任务消息", Meta: map[string]any{"schedule_id": "s0"}},
-		{Role: "leader", Kind: "chat", Content: "好的，我先看看 Rail 组件。"},
-		{Role: "user", Kind: "interrupt", Content: "先停一下，改成右侧"},
-		{Role: "leader", Kind: "interrupt", Content: "不该有的"},
-	}
-	text, replied := Transcript(lines)
-	if !replied {
-		t.Fatal("reply not seen")
-	}
-	want := "用户：把导航条改成刻度\n\n员工：好的，我先看看 Rail 组件。\n\n用户：先停一下，改成右侧"
-	if text != want {
-		t.Fatalf("transcript %q", text)
-	}
-	if _, replied := Transcript(lines[:3]); replied {
-		t.Fatal("no reply yet")
-	}
-}
-
-func TestTidy(t *testing.T) {
+// TestHeading: the first "# " line outside fenced code, without inline marks and closing #s,
+// shortened; ## headings, indented or fenced #s and a bare # are no title. Fences follow
+// CommonMark: a block closes on its own character at least as long (a shorter or other fence
+// inside is code), a backtick line with more backticks is inline code, 4 spaces is no fence.
+func TestHeading(t *testing.T) {
 	cases := map[string]string{
-		"会话导航条与刻度压缩方案":                   "会话导航条与刻度压缩方案",
-		"标题：「登录页表单校验统一提示」。\n解释一下":        "登录页表单校验统一提示",
-		"\"Fix login form validation.\"": "Fix login form validation",
-		"  ":                             "",
+		"好的。\n\n# 登录跳转修复\n\n正文\n# 第二个标题":                "登录跳转修复",
+		"## 二级标题\n### 三级\n正文":                           "",
+		"```md\n# 代码块里的标题\n```\n# 真正的标题":                "真正的标题",
+		"~~~\n# 也在代码块里\n~~~":                            "",
+		"````md\n```bash\n# 安装依赖\n```\n````\n# 外层代码块之后": "外层代码块之后",
+		"~~~\n```js\n# 注释\n~~~\n# 波浪线代码块之后":             "波浪线代码块之后",
+		"```\n# 甲\n```js\n# 乙\n```\n# 丙":                "丙",
+		"```# foo``` 是行内代码\n# 行内代码之后":                   "行内代码之后",
+		"    ```\n# 缩进四格不是代码块":                          "缩进四格不是代码块",
+		"没有标题的回复":                                       "",
+		"  # 缩进的不算\n#没有空格也不算\n#\n# ":                    "",
+		"# **修复** `login` 的 [跳转](https://x.y) _问题_ ##":  "修复 login 的 跳转 问题",
+		"# snake_case 与 C#\r\n":                         "snake_case 与 C#",
+		"# " + strings.Repeat("长", 50):                  strings.Repeat("长", TruncatedRunes) + "…",
 	}
 	for in, want := range cases {
-		if got := Tidy(in); got != want {
-			t.Errorf("Tidy(%q) = %q, want %q", in, got, want)
+		if got := Heading(in); got != want {
+			t.Errorf("Heading(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

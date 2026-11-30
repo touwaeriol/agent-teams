@@ -86,7 +86,7 @@ function goOn() {
           <button type="button" :aria-label="$t('显示会话信息')" :title="$t('会话信息')" :class="ROUND_BUTTON" data-testid="panel-toggle" @click="panel = true">
             <Info class="size-5" :stroke-width="1.8" />
           </button>
-          <SessionMenu :project="project.data.value" @rename="renaming = true" />
+          <SessionMenu @rename="renaming = true" />
         </template>
       </MobileTopBar>
       <header v-else class="flex h-14 shrink-0 items-center gap-2.5 border-b px-4">
@@ -106,7 +106,7 @@ function goOn() {
           >
             <PanelRight class="size-4" />
           </button>
-          <SessionMenu :project="project.data.value" @rename="renaming = true" />
+          <SessionMenu @rename="renaming = true" />
         </div>
       </header>
       <ChatViewport :cid="thread.id">
