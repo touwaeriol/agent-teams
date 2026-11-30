@@ -3,13 +3,14 @@
 // server directly. The page stays same-origin with its API, so cookies, CSRF, SSE and the voice
 // WebSocket work as in a browser. Everything else (other sites, permissions, deep links) is decided
 // by the pure modules next to this file, always against the current server.
-import { BrowserWindow, Menu, app, ipcMain, net, session, shell, type IpcMainInvokeEvent, type WebContents } from "electron";
+import { BrowserWindow, Menu, app, clipboard, ipcMain, net, session, shell, type IpcMainInvokeEvent, type WebContents } from "electron";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { desktopUserAgent, devServerOverride } from "./config";
+import { contextMenuTemplate } from "./contextMenu";
 import { PROTOCOL, deepLinkToUrl, findDeepLink } from "./deeplink";
 import { menuTemplate, isDevToolsShortcut } from "./menu";
-import { classifyLink, isSameOrigin, staysInWindow } from "./navigation";
+import { canOpenExternal, classifyLink, isSameOrigin, staysInWindow } from "./navigation";
 import { CONNECT_PAGE, OFFLINE_PAGE, SETTINGS_PAGE, isLocalPage, showsOfflinePage } from "./offline";
 import { allowPermission } from "./permissions";
 import { serverStore, settingsStore } from "./serverStore";
@@ -38,7 +39,7 @@ const webPreferences = (): Electron.WebPreferences => ({
   nodeIntegration: false,
   nodeIntegrationInSubFrames: false,
   webviewTag: false,
-  spellcheck: false,
+  spellcheck: true,
   preload: join(__dirname, "preload.js"),
   additionalArguments: [`--agent-teams-version=${app.getVersion()}`],
 });
@@ -47,6 +48,10 @@ const origin = () => appOrigin ?? "";
 
 function openExternal(url: string) {
   if (classifyLink(url, origin()) === "browser") void shell.openExternal(url);
+}
+
+function openInBrowser(url: string) {
+  if (canOpenExternal(url)) void shell.openExternal(url);
 }
 
 /** Navigation rules for every page the app opens (main window and same-origin popups). */
@@ -70,6 +75,22 @@ function guardContents(contents: WebContents) {
     if (!isDevToolsShortcut(input, process.platform)) return;
     event.preventDefault();
     contents.toggleDevTools();
+  });
+  contents.on("context-menu", (_e, params) => {
+    const window = BrowserWindow.fromWebContents(contents);
+    if (!window) return;
+    const items = contextMenuTemplate(params, {
+      platform: process.platform,
+      devTools: devMode,
+      replaceMisspelling: (word) => contents.replaceMisspelling(word),
+      addWordToDictionary: (word) => contents.session.addWordToSpellCheckerDictionary(word),
+      copyText: (text) => clipboard.writeText(text),
+      openExternal: openInBrowser,
+      copyImageAt: (x, y) => contents.copyImageAt(x, y),
+      downloadURL: (url) => contents.downloadURL(url),
+      inspectElement: (x, y) => contents.inspectElement(x, y),
+    });
+    if (items.length > 0) Menu.buildFromTemplate(items).popup({ window });
   });
 }
 
@@ -248,6 +269,7 @@ function main() {
   });
 
   void app.whenReady().then(() => {
+    if (!isMac) session.defaultSession.setSpellCheckerLanguages(["en-US"]);
     setupPermissions();
     setupHost();
     setupMenu();
