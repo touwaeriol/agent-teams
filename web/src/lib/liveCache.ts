@@ -115,10 +115,11 @@ function projectOfThread(qc: QueryClient, id: unknown): string | undefined {
   if (own?.project_id) return own.project_id;
   for (const q of qc.getQueryCache().findAll({ queryKey: ["p"] })) {
     const [, pid, kind] = q.queryKey;
-    const data = q.state.data as { id?: string }[] | { id?: string; conversation_id?: string } | undefined;
+    // thread-no holds the thread's id (useThreadByNo).
+    const data = q.state.data as { id?: string }[] | { conversation_id?: string } | string | undefined;
     if (kind === "threads" && Array.isArray(data) && data.some((t) => t.id === id)) return String(pid);
-    if (kind === "thread-no" && !Array.isArray(data) && data?.id === id) return String(pid);
-    if (kind === "coordinator" && !Array.isArray(data) && data?.conversation_id === id) return String(pid);
+    if (kind === "thread-no" && data === id) return String(pid);
+    if (kind === "coordinator" && typeof data === "object" && !Array.isArray(data) && data?.conversation_id === id) return String(pid);
   }
   return undefined;
 }
@@ -131,10 +132,13 @@ function ownerOf(qc: QueryClient, key: QueryKey): string | undefined {
   return projectOfThread(qc, id);
 }
 
-/** Fetched before the project's stream began covering the cache, and still on screen: it may miss what happened in between. */
+/**
+ * Kept up to date by the stream (staleTime liveStaleTime), fetched before the stream began covering the cache, and still
+ * on screen: it may miss what happened in between.
+ */
 function behind(q: AnyQuery, f = fetched.get(q)): boolean {
   const s = f && streams.get(f.pid);
-  return !!f && !!s?.open && s.since > f.at && q.getObserversCount() > 0;
+  return !!f && !!s?.open && s.since > f.at && q.observers.some((o) => o.options.staleTime === liveStaleTime);
 }
 
 /** Quietly refetches q (its data stays shown); the new fetch starts after the coverage began, so the stream covers it. */
@@ -165,7 +169,9 @@ export function trackFetches(qc: QueryClient, now = () => Date.now()): () => voi
     if (action.type === "error") return void (started.delete(q), replays.delete(q));
     if (action.type !== "success" || action.manual) return;
     const at = started.get(q);
-    const pid = ownerOf(qc, q.queryKey);
+    // The owner may be gone from the cache by now (a deleted thread): the fetch still counts for the one recorded before,
+    // so the fetch time always moves on and behind() cannot refetch it again and again.
+    const pid = ownerOf(qc, q.queryKey) ?? fetched.get(q)?.pid;
     started.delete(q);
     if (at !== undefined) restored.delete(q);
     if (at !== undefined && pid) fetched.set(q, { pid, at });
