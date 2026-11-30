@@ -11,6 +11,7 @@ import { ChevronLeft, Maximize2, Minimize2, Pin, X } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import type { ThreadView } from "@/api/views";
 import IconButton from "@/components/common/IconButton.vue";
+import { useSubtreeActive } from "@/lib/active";
 import { threadLook } from "@/lib/present";
 import { mainProgress, threadMark } from "@/lib/threadList";
 import NodeStatus from "../NodeStatus.vue";
@@ -29,6 +30,7 @@ const props = withDefaults(defineProps<{ thread: ThreadView; expand?: ExpandLink
   closable: true,
 });
 const emit = defineEmits<{ back: []; close: []; view: [view: ThreadViewId] }>();
+const active = useSubtreeActive();
 const look = computed(() => threadLook(props.thread));
 const mark = computed(() => threadMark(props.thread));
 const progress = computed(() => mainProgress(props.thread));
@@ -38,7 +40,7 @@ const PILL = "border border-[#E7E5E0] bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.05
 
 <template>
   <header class="flex h-14 shrink-0 items-center gap-2 border-b border-[#EFEDE8] px-2.5">
-    <el-tooltip :content="$t('讨论串列表')" placement="bottom" :show-after="300" :hide-after="0" effect="dark" :show-arrow="false">
+    <el-tooltip :content="$t('讨论串列表')" placement="bottom" :show-after="300" :hide-after="0" :disabled="!active" effect="dark" :show-arrow="false">
       <button
         type="button"
         :aria-label="$t('返回讨论串列表')"

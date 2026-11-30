@@ -13,11 +13,13 @@ import Chat from "@/components/app/Chat.vue";
 import WaitingCard from "@/components/app/cards/WaitingCard.vue";
 import Loading from "@/components/common/Loading.vue";
 import { chatQuestions } from "@/lib/ask";
+import { useSubtreeActive } from "@/lib/active";
 import { isSelecting, selection, startSelecting, toggle } from "@/lib/forward";
 import { useJumpToMessage } from "@/lib/jump";
 
 const props = defineProps<{ pid: string; coordinator?: CoordinatorView; threads: ThreadView[] }>();
 const emit = defineEmits<{ openThread: [no: number] }>();
+const active = useSubtreeActive();
 const cid = computed(() => props.coordinator?.conversation_id);
 const questions = useQuestions(cid);
 const inserts = computed(() => (cid.value ? chatQuestions(questions.data.value).map((q: QuestionView) => ({ key: q.id, at: q.created_at, question: q })) : []));
@@ -35,8 +37,8 @@ async function jumpTo(id: string) {
   void router.replace({ query });
 }
 watch(
-  () => [route.query.msg, cid.value, messages.isLoading.value] as const,
-  ([msg, c, loading]) => typeof msg === "string" && c && !loading && void jumpTo(msg),
+  () => [route.query.msg, cid.value, messages.isLoading.value, active.value] as const,
+  ([msg, c, loading, on]) => on && typeof msg === "string" && c && !loading && void jumpTo(msg),
   { immediate: true },
 );
 </script>

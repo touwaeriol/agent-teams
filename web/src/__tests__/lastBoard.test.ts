@@ -19,11 +19,15 @@ beforeEach(() => {
 });
 
 describe("boardAddress", () => {
-  it("keeps board pages and the panel query only", () => {
+  it("keeps board pages and valid panel/sheet queries only", () => {
     expect(boardAddress("/projects/p1")).toEqual({ pid: "p1", to: "/projects/p1" });
     expect(boardAddress("/projects/p1/threads/3")?.to).toBe("/projects/p1/threads/3");
     expect(boardAddress("/projects/p1/threads/3/tasks")?.to).toBe("/projects/p1/threads/3/tasks");
-    expect(boardAddress("/projects/p1", { panel: "none", msg: "9", sheet: "threads" })?.to).toBe("/projects/p1?panel=none");
+    expect(boardAddress("/projects/p1", { panel: "none", msg: "9", sheet: "threads" })?.to).toBe("/projects/p1?panel=none&sheet=threads");
+    expect(boardAddress("/projects/p1", { sheet: "library", msg: "9" })?.to).toBe("/projects/p1?sheet=library");
+    expect(boardAddress("/projects/p1", { sheet: "schedules" })?.to).toBe("/projects/p1?sheet=schedules");
+    expect(boardAddress("/projects/p1", { sheet: "bogus" })?.to).toBe("/projects/p1");
+    expect(boardAddress("/projects/p1/threads/3", { sheet: "threads" })?.to).toBe("/projects/p1/threads/3");
     expect(boardAddress("/projects/p1", { panel: "library" })?.to).toBe("/projects/p1?panel=library");
     expect(boardAddress("/projects/p1", { panel: "bogus" })?.to).toBe("/projects/p1");
   });
@@ -70,6 +74,8 @@ describe("rememberBoard / boardTarget", () => {
   it("links a restored board with its query and the restored mark", () => {
     rememberBoard("u", "/projects/p1", { panel: "none" });
     expect(boardLink("u", "/projects/p1")).toEqual({ path: "/projects/p1", query: { panel: "none" }, state: { boardRestored: true } });
+    rememberBoard("u", "/projects/p1", { sheet: "threads" });
+    expect(boardLink("u", "/projects/p1")).toEqual({ path: "/projects/p1", query: { sheet: "threads" }, state: { boardRestored: true } });
     expect(boardLink("u", "/projects/p2")).toBe("/projects/p2");
   });
 });

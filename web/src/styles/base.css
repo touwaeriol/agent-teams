@@ -66,6 +66,7 @@
     --bad: 0 100% 78%;
   }
   * { @apply border-border; }
+  html, body { overscroll-behavior-y: none; }
   html, body, #app { height: 100%; }
   body { @apply bg-background text-foreground font-sans antialiased text-sm; }
   ::selection { background: hsl(var(--brand) / 0.25); }

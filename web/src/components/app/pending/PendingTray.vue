@@ -9,12 +9,14 @@ import { Hand } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useQuestions } from "@/api/queries";
 import type { QuestionView } from "@/api/views";
+import { useSubtreeActive } from "@/lib/active";
 import { useJumpToMessage } from "@/lib/jump";
 import { useIsMobile } from "@/lib/media";
 import { followIndex, locatable, pendingCards, trayKind, trayLabel, trayLabels } from "@/lib/pending";
 import TrayCard from "./TrayCard.vue";
 
 const props = defineProps<{ pid: string; cid: string; lead?: string; speaker?: string }>();
+const active = useSubtreeActive();
 const questions = useQuestions(() => props.cid);
 const cards = computed(() => pendingCards(questions.data.value));
 const labels = computed(() => trayLabels(cards.value, props.lead, props.speaker));
@@ -22,6 +24,7 @@ const phone = useIsMobile();
 
 const open = ref(false);
 const sheet = ref(false);
+watch(active, (on) => !on && (sheet.value = false));
 const index = ref(0);
 const current = computed<QuestionView | undefined>(() => cards.value[index.value]);
 let shown: string | undefined;
@@ -77,7 +80,7 @@ const LINK = "rounded-md px-1.5 py-0.5 text-[13px] text-[#B4530B] hover:bg-[#FBE
         <TrayCard :key="current.id" :pid="pid" :cid="cid" :question="current" :lead="lead" @locate="locate(current)" />
       </div>
     </section>
-    <el-drawer v-if="phone" v-model="sheet" direction="btt" size="78%" append-to-body :with-header="false" class="!rounded-t-2xl" body-class="!p-0">
+    <el-drawer v-if="phone && active" v-model="sheet" direction="btt" size="78%" append-to-body :with-header="false" class="!rounded-t-2xl" body-class="!p-0">
       <div class="flex h-full flex-col">
         <div class="mx-auto mt-2 h-1 w-9 shrink-0 rounded bg-input" />
         <h2 class="shrink-0 px-4 pb-2 pt-3 text-[15px] font-semibold">{{ $t("有 {n} 个待你处理", { n: cards.length }) }}</h2>

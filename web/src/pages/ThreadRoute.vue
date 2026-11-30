@@ -9,6 +9,7 @@ import { useThreads } from "@/api/queries";
 import { detailViewOf } from "@/components/app/thread/detail";
 import { restoredEntry, threadGone } from "@/components/shell/lastBoard";
 import { useMedia } from "@/lib/media";
+import { useMountOnce } from "@/lib/mountOnce";
 import Main from "./Main.vue";
 import ThreadPage from "./ThreadPage.vue";
 
@@ -18,6 +19,8 @@ const wide = useMedia("(min-width: 1024px)");
 const pid = computed(() => String(route.params.pid ?? ""));
 const openNo = computed(() => Number(route.params.no) || null);
 const view = computed(() => detailViewOf(route.params.tab));
+const mainActive = computed(() => wide.value || !openNo.value);
+const mainMounted = useMountOnce(() => mainActive.value);
 
 // Back on a remembered thread (lastBoard) that was deleted or archived since: the list, not a "not found" page.
 // Checked once per thread opened (the page is reused across threads and projects), on its first settled thread list;
@@ -38,6 +41,10 @@ watch(
 </script>
 
 <template>
-  <Main v-if="wide || !openNo" :open-no="openNo" :view="view" />
-  <ThreadPage v-else />
+  <div v-if="mainMounted" v-show="mainActive" class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+    <Main :open-no="openNo" :view="view" :active="mainActive" />
+  </div>
+  <KeepAlive :max="5">
+    <ThreadPage v-if="!wide && openNo" :key="`${pid}:${openNo}`" :pid="pid" :no="openNo" />
+  </KeepAlive>
 </template>
