@@ -12,7 +12,7 @@ import type { MessageView, TurnView } from "@/api/views";
 import Chat from "@/components/app/Chat.vue";
 import ComposerTop from "@/components/app/outline/ComposerTop.vue";
 import OutlineButton from "@/components/app/outline/OutlineButton.vue";
-import { turnsOnScreen } from "@/components/app/outline/state";
+import { outlineOpen, setOutlineOpen, turnsOnScreen } from "@/components/app/outline/state";
 import { anchorOf, loadingOlder, pagesToLoad, useJumpToMessage, type JumpTarget } from "@/lib/jump";
 import { firstLine, highlight, outlineRows, pendingTurns, RAIL_MAX_GAP, RAIL_MIN_GAP, railTicks, turnAt, withMessage } from "@/lib/turns";
 import { toast } from "@/lib/toast";
@@ -147,7 +147,7 @@ describe("useJumpToMessage", () => {
     document.body.innerHTML = "";
   });
 
-  function mountChat(opts: { select?: (m: MessageView[]) => MessageView[]; cardAt?: string } = {}) {
+  function mountChat(opts: { select?: (m: MessageView[]) => MessageView[]; cardAt?: string; outline?: boolean } = {}) {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(keys.turns("c1"), [turn(10), turn(20)]);
     const card = question("q7", { conversation_id: "c1", created_at: opts.cardAt ?? "2026-11-14T10:00:30Z" });
@@ -156,7 +156,10 @@ describe("useJumpToMessage", () => {
       setup() {
         jump = useJumpToMessage("c1").jump;
         const inserts = computed(() => [{ key: card.id, at: card.created_at, question: card }]);
-        return () => h(Chat as never, { cid: "c1", inserts: inserts.value, select: opts.select }, { insert: () => h("p", "card") });
+        return () => [
+          opts.outline ? h(OutlineButton, { cid: "c1" }) : null,
+          h(Chat as never, { cid: "c1", inserts: inserts.value, select: opts.select }, { insert: () => h("p", "card") }),
+        ];
       },
     });
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
@@ -251,6 +254,37 @@ describe("useJumpToMessage", () => {
     release();
     expect(await done).toBe(false);
     expect(info).not.toHaveBeenCalled();
+  });
+
+  it("jumps from the outline even though the outline closes (and unmounts) as it jumps", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => {});
+    mountChat({ outline: true });
+    await flushPromises();
+    setOutlineOpen("c1", true);
+    await flushPromises();
+    const row = document.querySelector<HTMLButtonElement>("[data-outline] [role=option]");
+    expect(row?.textContent).toContain("turn 10");
+    row!.click();
+    await flushPromises();
+    expect(outlineOpen("c1")).toBe(false);
+    expect(loadingOlder("c1")?.page).toBe(1);
+    release();
+    await flushPromises();
+    await flushPromises();
+    expect(document.getElementById("msg-10")?.classList.contains("at-flash")).toBe(true);
+    expect(loadingOlder("c1")).toBeUndefined();
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it("names a missing card, not a message, when a card jump finds nothing", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => {});
+    const { jump } = mountChat();
+    await flushPromises();
+    const done = jump({ question: "gone", at: "2026-11-14T10:00:30Z" });
+    await flushPromises();
+    release();
+    expect(await done).toBe(false);
+    expect(info).toHaveBeenCalledWith("对话里找不到这张卡片了");
   });
 
   it("draws a card inside the loaded page even when the chat hides that page's first message", async () => {

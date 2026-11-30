@@ -8,7 +8,7 @@
 import { useQueryClient } from "@tanstack/vue-query";
 import { getCurrentScope, onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from "vue";
 import { frameBatched } from "@/lib/frameBatch";
-import { holdStream, noteCursor, streamCursor, streamOpened } from "@/lib/liveCache";
+import { catchUp, holdStream, noteCursor, streamCursor, streamOpened } from "@/lib/liveCache";
 import { toast } from "@/lib/toast";
 import { applyProjectEvent, applyUserEvent, PROJECT_EVENTS, USER_EVENTS } from "./events";
 
@@ -45,6 +45,7 @@ export interface StreamOptions {
   create?: (url: string) => EventSource;
   now?: () => number;
   onWake?: (fn: () => void) => () => void;
+  onPage?: (hide: () => void, show: () => void) => () => void;
 }
 
 /**
@@ -95,15 +96,41 @@ export function openEventStream(o: StreamOptions): () => void {
     o.onState("connecting");
     open();
   };
+  // Leaving the page closes the stream (an open one keeps the page out of the back/forward cache); coming back
+  // from that cache reopens it at once from the last id instead of waiting for the watchdog.
+  const suspend = () => {
+    clearTimeout(timer);
+    source?.close();
+    source = null;
+  };
+  const resume = () => {
+    if (closed || source) return;
+    o.onState("connecting");
+    open();
+  };
   open();
   const watchdog = setInterval(check, 10_000);
   const stopWake = (o.onWake ?? onWake)(check);
+  const stopPage = (o.onPage ?? onPage)(suspend, resume);
   return () => {
     closed = true;
     clearTimeout(timer);
     clearInterval(watchdog);
     stopWake();
+    stopPage();
     source?.close();
+  };
+}
+
+/** Calls hide when the page is left (pagehide) and show when it comes back from the back/forward cache. */
+function onPage(hide: () => void, show: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const shown = (e: PageTransitionEvent) => e.persisted && show();
+  window.addEventListener("pagehide", hide);
+  window.addEventListener("pageshow", shown);
+  return () => {
+    window.removeEventListener("pagehide", hide);
+    window.removeEventListener("pageshow", shown);
   };
 }
 
@@ -186,7 +213,9 @@ export function useProjectEvents(pid: MaybeRefOrGetter<string | undefined>): Ref
     onEvent: (type, data) => frames.push(type, toValue(pid)!, data),
     onCursor: (id) => noteCursor(toValue(pid)!, id),
     onOpen: (resumed) => {
-      if (streamOpened(toValue(pid)!, resumed)) frames.push("reset", toValue(pid)!, {});
+      const p = toValue(pid)!;
+      if (streamOpened(p, resumed)) frames.push("reset", p, {});
+      else if (!resumed) catchUp(qc, p);
     },
   });
 }

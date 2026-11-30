@@ -5,6 +5,7 @@ import { $t } from "@/i18n";
 import { FolderPlus, Search } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
+import { usePrefetchProjects } from "@/api/prefetch";
 import { useProjects } from "@/api/queries";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -18,6 +19,7 @@ const projects = useProjects();
 const q = ref("");
 const searching = ref(false);
 const linkOf = useBoardLink();
+const prefetchOf = usePrefetchProjects();
 const groups = computed(() => projectGroups(projects.data.value ?? [], q.value));
 const none = computed(() => (projects.data.value ?? []).every((p) => p.kind === "session"));
 </script>
@@ -51,6 +53,7 @@ const none = computed(() => (projects.data.value ?? []).every((p) => p.kind === 
             :to="linkOf(p)"
             :class="cn('flex items-center gap-3 rounded-xl bg-raised/60 px-4 py-3 hover:bg-raised', p.archived && 'opacity-60')"
             data-testid="project-card"
+            v-on="prefetchOf(p.id)"
           >
             <ProjectIcon :project="p" :size="32" />
             <span class="flex min-w-0 flex-col">

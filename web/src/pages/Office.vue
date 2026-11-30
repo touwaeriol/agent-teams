@@ -1,12 +1,11 @@
 <script setup lang="ts">
-// Office board: the pixel office (src/office) for one project. It lives outside the project
-// shell (full-bleed dark page), so it opens its own event stream and paints the body dark.
+// Office board: the pixel office (src/office) for one project, a full-screen page of the project
+// shell (route meta.full): the shell keeps the project's event stream; the page paints the body dark.
 import { $t } from "@/i18n";
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import { useRoute } from "vue-router";
 import { errorText } from "@/api/mutations";
 import { useOfficeSnapshot, useProject } from "@/api/queries";
-import { useProjectEvents } from "@/api/sse";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
 import { DARK } from "./office/logic";
@@ -16,7 +15,6 @@ const route = useRoute();
 const pid = computed(() => String(route.params.pid ?? ""));
 const project = useProject(pid);
 const snapshot = useOfficeSnapshot(pid);
-useProjectEvents(pid);
 let previous = "";
 onMounted(() => {
   previous = document.body.style.background;

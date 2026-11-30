@@ -30,6 +30,10 @@ export const projectRoutes: RouteRecordRaw[] = [
   { path: "/projects/:pid/threads/:no/full", component: () => import("@/pages/ThreadPage.vue") },
   { path: "/projects/:pid/threads/:no/:tab", component: board },
   { path: "/projects/:pid/deliverables", component: () => import("@/pages/Deliverables.vue") },
+  // Full-screen pages inside the shell (meta.full: no sidebar or tab bar; the drawer still opens): the project stream
+  // and the cache it keeps stay up while they are open.
+  { path: "/projects/:pid/deliverables/:id", component: () => import("@/pages/DesignViewer.vue"), meta: { full: true } },
+  { path: "/projects/:pid/office", component: () => import("@/pages/Office.vue"), meta: { full: true } },
   { path: "/projects/:pid/files", component: () => import("@/pages/ProjectFiles.vue") },
   { path: "/projects/:pid/shared-files", redirect: (to) => `/projects/${String(to.params.pid)}/files` },
   { path: "/projects/:pid/settings", component: board },
@@ -69,8 +73,6 @@ const moved = (path: string): RouteRecordRedirectOption => (to) => ({ path, quer
 
 export const routes: RouteRecordRaw[] = [
   { path: "/login", component: () => import("@/pages/Login.vue"), meta: { public: true } },
-  { path: "/projects/:pid/office", component: () => import("@/pages/Office.vue") },
-  { path: "/projects/:pid/deliverables/:id", component: () => import("@/pages/DesignViewer.vue") },
   { path: "/", component: () => import("@/components/shell/ProjectShellRoute.vue"), children: projectRoutes },
   { path: "/", component: () => import("@/components/shell/SettingsShellRoute.vue"), children: settingsRoutes },
   { path: "/admin", component: () => import("@/components/shell/AdminShellRoute.vue"), meta: { admin: true }, children: adminRoutes },

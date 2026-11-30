@@ -174,19 +174,25 @@ func (s *Server) adminSaveVoice(ctx context.Context, in *voiceAdminSaveInput) (*
 
 // applyVoiceKey seals a new key or clears the saved one; it reports whether the key changed.
 func (s *Server) applyVoiceKey(v *voice.Settings, b VoiceAdminInput) (bool, error) {
-	key := strings.TrimSpace(b.APIKey)
-	if b.ClearKey && key == "" {
-		v.SealedKey, v.KeyLast4 = "", ""
+	return s.applyKey(&v.SealedKey, &v.KeyLast4, b.APIKey, b.ClearKey)
+}
+
+// applyKey seals a new API key into sealed (and its last 4 characters) or clears the saved one
+// (clear without a new key); empty keeps it. It reports whether the key changed.
+func (s *Server) applyKey(sealed, last4 *string, apiKey string, clear bool) (bool, error) {
+	key := strings.TrimSpace(apiKey)
+	if clear && key == "" {
+		*sealed, *last4 = "", ""
 		return true, nil
 	}
 	if key == "" {
 		return false, nil
 	}
-	sealed, err := s.box.Seal(key)
+	box, err := s.box.Seal(key)
 	if err != nil {
 		return false, fail(http.StatusServiceUnavailable, "no_secret_key", "服务没有配置 AGENT_TEAMS_SECRET_KEY，不能保存 API Key")
 	}
-	v.SealedKey, v.KeyLast4 = sealed, voice.Last4(key)
+	*sealed, *last4 = box, voice.Last4(key)
 	return true, nil
 }
 
