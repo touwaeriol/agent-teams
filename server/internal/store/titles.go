@@ -94,9 +94,10 @@ func (s *Store) ClaimTitle(ctx context.Context, id string) (bool, error) {
 	return res.RowsAffected > 0, res.Error
 }
 
-// SetTitleState records whether the title model is writing the project's title.
-func (s *Store) SetTitleState(ctx context.Context, id, state string) error {
-	return s.g(ctx).Table("at_projects").Where("id = ?", id).Update("title_state", state).Error
+// EndTitle ends a generation (idle or failed). Only a pending state is ended: a rename while the
+// model was writing already reset it to idle, which a late failure must not turn into failed.
+func (s *Store) EndTitle(ctx context.Context, id, state string) error {
+	return s.g(ctx).Table("at_projects").Where("id = ? AND title_state = ?", id, TitlePending).Update("title_state", state).Error
 }
 
 // ChatLine is a message of a session's conversation, as the title model reads it.

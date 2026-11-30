@@ -2,10 +2,10 @@
 import { RouterLink } from "vue-router";
 import { cn } from "@/lib/utils";
 
-const props = defineProps<{ to?: string; strong?: boolean; active?: boolean }>();
+const props = withDefaults(defineProps<{ to?: string; strong?: boolean; active?: boolean }>(), { active: undefined });
 const emit = defineEmits<{ navigate: []; click: [e: MouseEvent] }>();
-const rowClass = (on: boolean) =>
-  cn("flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left [&_svg]:size-4", props.strong && "font-medium", on ? "bg-accent font-medium" : "hover:bg-accent/60");
+const rowClass = (highlighted: boolean) =>
+  cn("flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left [&_svg]:size-4", (props.strong || props.active) && "font-medium", highlighted ? "bg-accent" : "hover:bg-accent/60");
 </script>
 
 <template>
@@ -28,7 +28,7 @@ const rowClass = (on: boolean) =>
   <button
     v-else
     type="button"
-    :aria-pressed="active !== undefined ? active : undefined"
+    :aria-pressed="active"
     :class="rowClass(Boolean(active))"
     @click="(e) => emit('click', e)"
   >

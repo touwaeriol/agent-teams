@@ -12,10 +12,12 @@ import type { UserView } from "@/api/views";
 import Dot from "@/components/app/Dot.vue";
 import Initial from "@/components/app/Initial.vue";
 import SwitchServerButton from "@/components/app/shell/SwitchServerButton.vue";
+import { useIsMobile } from "@/lib/media";
 import { runningText, summarizeNodes } from "./nodes";
 
 const props = defineProps<{ me: UserView }>();
 const emit = defineEmits<{ navigate: [] }>();
+const isMobile = useIsMobile();
 const nodes = useNodes();
 const s = computed(() => summarizeNodes(nodes.data.value ?? []));
 const tone = computed(() => {
@@ -64,7 +66,7 @@ const nav = () => emit("navigate");
         @click="nav"
       >
         <span class="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-panel shadow-[0_2px_8px_rgba(0,0,0,0.1)] md:size-8 md:border-0 md:shadow-none">
-          <Initial :name="name" bg="#F4E3D7" fg="#A24E1E" :size="36" round class="md:!h-8 md:!w-8 md:!text-[13px]" />
+          <Initial :name="name" bg="#F4E3D7" fg="#A24E1E" :size="isMobile ? 36 : 32" round />
         </span>
         <span class="hidden min-w-0 truncate text-[13px] font-medium md:inline">{{ name }}</span>
       </RouterLink>
