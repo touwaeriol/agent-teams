@@ -180,6 +180,20 @@ func conversationsAPI(t *testing.T, tm *team) {
 	if len(page.Items) == 0 {
 		t.Fatal("thread messages empty")
 	}
+	var turns []core.TurnView
+	b.must(200, "GET", "/api/conversations/"+tm.thread.ID+"/turns", nil, &turns)
+	users := 0
+	for _, m := range page.Items {
+		if m.Role == "user" {
+			users++
+		}
+	}
+	if turns == nil || len(turns) != users {
+		t.Fatalf("turns %d, user messages %d", len(turns), users)
+	}
+	if code, raw := tm.w.signUp("turns-other@example.com").do("GET", "/api/conversations/"+tm.thread.ID+"/turns", nil); code != 404 {
+		t.Fatalf("other user's turns = %d %s", code, raw)
+	}
 }
 
 // TestThreadByNo: GET /api/projects/{pid}/threads/{no} is the thread's view; an unknown number and
