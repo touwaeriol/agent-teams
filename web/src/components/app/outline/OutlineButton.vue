@@ -5,7 +5,7 @@ import { $t } from "@/i18n";
  * 380px popover under it on desktop and a bottom drawer on phones. The rail's 打开大纲 opens it too.
  */
 import { List } from "lucide-vue-next";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useUserTurns } from "@/api/queries";
 import { useIsMobile } from "@/lib/media";
 import { cn } from "@/lib/utils";
@@ -16,6 +16,7 @@ const props = defineProps<{ cid: string | undefined }>();
 const turns = useUserTurns(() => props.cid);
 const count = computed(() => turns.data.value?.length ?? 0);
 const phone = useIsMobile();
+const panel = ref<InstanceType<typeof OutlinePanel> | null>(null);
 const open = computed({
   get: () => outlineOpen(props.cid),
   set: (on: boolean) => props.cid && setOutlineOpen(props.cid, on),
@@ -30,7 +31,7 @@ const BUTTON = "flex h-8 shrink-0 items-center gap-1 rounded-lg px-1.5 text-[#4A
       <List class="size-[17px]" :stroke-width="1.8" />
       <span class="text-xs tabular-nums">{{ count }}</span>
     </button>
-    <el-popover v-else v-model:visible="open" trigger="click" placement="bottom-end" :width="380" :show-arrow="false" popper-class="!p-0 !rounded-xl overflow-hidden">
+    <el-popover v-else v-model:visible="open" trigger="click" placement="bottom-end" :width="380" :show-arrow="false" popper-class="!p-0 !rounded-xl overflow-hidden" @after-enter="panel?.focus()">
       <template #reference>
         <button type="button" :aria-label="label" :title="label" :aria-expanded="open" :class="cn(BUTTON, open && 'bg-raised')" data-outline-button>
           <List class="size-[17px]" :stroke-width="1.8" />
@@ -38,7 +39,7 @@ const BUTTON = "flex h-8 shrink-0 items-center gap-1 rounded-lg px-1.5 text-[#4A
         </button>
       </template>
       <div class="h-[min(560px,70vh)]">
-        <OutlinePanel v-if="open" :cid="cid" @close="open = false" />
+        <OutlinePanel v-if="open" ref="panel" :cid="cid" @close="open = false" />
       </div>
     </el-popover>
     <el-drawer v-if="phone" v-model="open" direction="btt" size="78%" append-to-body :with-header="false" class="!rounded-t-2xl" body-class="!p-0">

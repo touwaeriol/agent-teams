@@ -44,8 +44,11 @@ function into(selector: string, center: boolean) {
   if (center) box.scrollTop = el.offsetTop - box.clientHeight / 2;
   else el.scrollIntoView({ block: "nearest" });
 }
+/** Puts the cursor in the search box (the popover calls it once it is shown: a hidden input takes no focus). */
+const focus = () => input.value?.focus({ preventScroll: true });
+defineExpose({ focus });
 onMounted(async () => {
-  if (!props.mobile) input.value?.focus({ preventScroll: true });
+  if (!props.mobile) focus();
   await nextTick();
   into("[data-current]", true);
 });

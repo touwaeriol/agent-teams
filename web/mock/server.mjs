@@ -262,6 +262,17 @@ function page(items) {
   return { items, next_cursor: null };
 }
 
+// GET /turns: the user messages as the server's turn index (core.UserTurns).
+function turnsOf(messages) {
+  const firstLine = (s) => (s.split("\n").map((l) => l.trim().replace(/^[#> ]+/, "").replace(/^[-*+] /, "").trim()).find(Boolean) ?? "").slice(0, 120);
+  return messages.flatMap((m, i) => {
+    if (m.role !== "user") return [];
+    const next = messages.findIndex((x, j) => j > i && x.role === "user");
+    const reply = messages.slice(i + 1, next < 0 ? undefined : next).find((x) => x.role === "leader");
+    return [{ id: Number(m.id), created_at: m.created_at, preview: [...m.content].slice(0, 120).join(""), attachments: m.meta?.attachments?.length ?? 0, interrupt: m.kind === "interrupt", reply_preview: reply ? firstLine(reply.content) : "" }];
+  });
+}
+
 const storageBytes = () => state.deliverables.reduce((n, d) => n + (d.detail.size ?? 0), 0);
 
 // Sending a message. Knobs to see the chat with a slow server (all default 0): MOCK_SEND_MS
@@ -542,6 +553,7 @@ const routes = [
   }],
   ["GET", /^\/api\/conversations\/([^/]+)\/messages$/, (req, res, [cid]) => json(res, 200, page(state.messages[cid] ?? []))],
   ["POST", /^\/api\/conversations\/([^/]+)\/messages$/, (req, res, [cid]) => sendMessage(res, cid, req)],
+  ["GET", /^\/api\/conversations\/([^/]+)\/turns$/, (req, res, [cid]) => json(res, 200, turnsOf(state.messages[cid] ?? []))],
   ["GET", /^\/api\/conversations\/([^/]+)\/model$/, (req, res, [cid]) => json(res, 200, conversationModel(cid))],
   // Same refusal as the server (orchestrator.ErrFixedModel → 409 model_fixed); the mock keeps no member overrides.
   ["PUT", /^\/api\/conversations\/([^/]+)\/model$/, (req, res) => fail(res, 409, "统筹和组长不能用 /model 切换模型，请在岗位配置或项目设置里改", "model_fixed")],
