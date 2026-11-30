@@ -253,6 +253,7 @@ func (s *Server) projectChanges(ctx context.Context, userID string, cur store.Pr
 	renamed := b.Name != nil && strings.TrimSpace(*b.Name) != cur.Name
 	add(renamed, "name", strings.TrimSpace(deref(b.Name)))
 	add(renamed, "title_source", store.TitleManual)
+	add(renamed, "title_state", store.TitleIdle) // a typed name ends any failed (or running) generation
 	add(b.Description != nil, "description", deref(b.Description))
 	add(b.Context != nil, "context", deref(b.Context))
 	add(b.Pinned != nil, "pinned", deref(b.Pinned))

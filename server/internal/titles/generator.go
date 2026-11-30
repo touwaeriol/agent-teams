@@ -48,14 +48,14 @@ func (g *Generator) Kick(projectID, from string) {
 	if err != nil {
 		return
 	}
-	p, err := g.Store.ProjectByID(ctx, projectID)
-	if err != nil || !p.Session() || p.TitleSource != from || p.TitleState != store.TitleIdle {
+	t, err := g.Store.SessionTitle(ctx, projectID)
+	if err != nil || t.TitleSource != from || t.TitleState != store.TitleIdle {
 		return
 	}
-	if from == store.TitleFallback && !g.replied(ctx, p.ID) {
+	if from == store.TitleFallback && !g.replied(ctx, projectID) {
 		return
 	}
-	g.start(ctx, p, s, key, false)
+	g.start(ctx, projectID, t.UserID, s, key, false)
 }
 
 // Regenerate writes a new title even over one the user typed (the session menu's 用模型重新生成标题):
@@ -68,7 +68,7 @@ func (g *Generator) Regenerate(ctx context.Context, p store.Project) (store.Proj
 	if err != nil {
 		return p, err
 	}
-	g.start(ctx, p, s, key, true)
+	g.start(ctx, p.ID, p.UserID, s, key, true)
 	p.TitleState = store.TitlePending
 	return p, nil
 }
@@ -82,40 +82,50 @@ func (g *Generator) Configured(ctx context.Context) bool {
 	return err == nil
 }
 
-func (g *Generator) start(ctx context.Context, p store.Project, s Settings, key string, force bool) {
-	claimed, err := g.Store.ClaimTitle(ctx, p.ID)
+func (g *Generator) start(ctx context.Context, projectID, userID string, s Settings, key string, force bool) {
+	claimed, err := g.Store.ClaimTitle(ctx, projectID)
 	if err != nil {
-		g.Log.Warn("title: claim", "project", p.ID, "err", err)
+		g.Log.Warn("title: claim", "project", projectID, "err", err)
 	}
 	if !claimed {
 		return
 	}
-	g.notify(ctx, p.UserID, p.ID)
+	g.notify(ctx, userID, projectID)
 	g.runs.Add(1)
 	go func() {
 		defer g.runs.Done()
-		g.run(p, s, key, force)
+		g.run(projectID, userID, s, key, force)
 	}()
+}
+
+// Recover ends the generations a previous process left pending (store.ResetPendingTitles).
+func (g *Generator) Recover(ctx context.Context) {
+	n, err := g.Store.ResetPendingTitles(ctx)
+	if err != nil {
+		g.Log.Warn("title: reset pending", "err", err)
+	} else if n > 0 {
+		g.Log.Info("title: generations left pending by a restart marked failed", "count", n)
+	}
 }
 
 // run generates and writes the title, then ends the generation: idle when written (or kept
 // because the user named the session meanwhile), failed otherwise.
-func (g *Generator) run(p store.Project, s Settings, key string, force bool) {
+func (g *Generator) run(projectID, userID string, s Settings, key string, force bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
 	defer cancel()
-	err := g.generate(ctx, p.ID, s, key, force)
+	err := g.generate(ctx, projectID, s, key, force)
 	bg := context.WithoutCancel(ctx)
 	if err != nil {
 		state := store.TitleIdle
 		if !errors.Is(err, store.ErrTitleKept) {
-			g.Log.Warn("title: generation failed", "project", p.ID, "err", err)
+			g.Log.Warn("title: generation failed", "project", projectID, "err", err)
 			state = store.TitleFailed
 		}
-		if err := g.Store.SetTitleState(bg, p.ID, state); err != nil {
-			g.Log.Warn("title: end", "project", p.ID, "err", err)
+		if err := g.Store.SetTitleState(bg, projectID, state); err != nil {
+			g.Log.Warn("title: end", "project", projectID, "err", err)
 		}
 	}
-	g.notify(bg, p.UserID, p.ID)
+	g.notify(bg, userID, projectID)
 }
 
 func (g *Generator) generate(ctx context.Context, projectID string, s Settings, key string, force bool) error {
