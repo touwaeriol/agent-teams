@@ -1,5 +1,8 @@
 <script setup lang="ts">
-/** Project pages: the project sidebar, plus the user's and the project's live event streams. */
+/**
+ * Project pages: the project sidebar, plus the user's and the project's live event streams. A full-screen page
+ * (route meta.full: a deliverable, the office) hides the desktop sidebar and the tab bar; the phone drawer stays.
+ */
 import { computed } from "vue";
 import { useRoute } from "vue-router";
 import { useProjectEvents, useUserEvents } from "@/api/sse";
@@ -13,11 +16,12 @@ const route = useRoute();
 const pid = computed(() => (typeof route.params.pid === "string" ? route.params.pid : undefined));
 useUserEvents(true);
 useProjectEvents(pid);
+const full = computed(() => route.meta.full === true);
 </script>
 
 <template>
   <ShellFrame>
-    <template #nav="{ close }"><ProjectSidebar :me="me" @navigate="close?.()" /></template>
-    <template #bottom><MobileTabBar /></template>
+    <template #nav="{ close }"><ProjectSidebar v-if="!full || close" :me="me" @navigate="close?.()" /></template>
+    <template #bottom><MobileTabBar v-if="!full" /></template>
   </ShellFrame>
 </template>

@@ -37,14 +37,22 @@ interface CacheRecord {
 const p3 = new Set(["threads", "coordinator", "waiting"]);
 const t3 = new Set(["tasks", "members"]);
 
-/** Keys written to disk: the user, projects, a project's thread list / coordinator / waiting, threads with their tasks and members, messages. */
+const c3 = new Set(["messages", "questions"]);
+
+/** The board's deliverable strip: every kind, no search, no lone images (keys.deliverables(pid, "", "", true)). */
+const mainDeliverables = (key: QueryKey) => key.length === 6 && key[2] === "deliverables" && key[3] === "" && key[4] === "" && key[5] === true;
+
+/**
+ * Keys written to disk: the user, projects, a project's thread list / coordinator / waiting / deliverable strip, threads
+ * with their tasks and members, messages and questions (a cold start lays the chat out at once, without a jump).
+ */
 export function persisted(key: QueryKey): boolean {
   const [scope, , kind] = key;
   if (scope === "me" || scope === "projects") return key.length === 1;
   if (scope === "project") return key.length === 2;
-  if (scope === "p") return key.length === 3 && p3.has(String(kind));
+  if (scope === "p") return (key.length === 3 && p3.has(String(kind))) || mainDeliverables(key);
   if (scope === "t") return key.length === 2 || (key.length === 3 && t3.has(String(kind)));
-  if (scope === "c") return key.length === 3 && kind === "messages";
+  if (scope === "c") return key.length === 3 && c3.has(String(kind));
   return false;
 }
 

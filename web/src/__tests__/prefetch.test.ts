@@ -5,7 +5,7 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
-import { HOVER_MS, IDLE_THREADS, prefetchProject, prefetchThread, recentThreads, resetPrefetch, useHoverPrefetch, useIdlePrefetch } from "@/api/prefetch";
+import { HOVER_MS, IDLE_THREADS, prefetchProject, prefetchThread, recentThreads, resetPrefetch, useHoverPrefetch, useIdlePrefetch, usePrefetchProjects } from "@/api/prefetch";
 import { keys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import { DEFAULT_STALE_MS } from "@/lib/liveCache";
@@ -55,6 +55,28 @@ describe("useHoverPrefetch", () => {
     vi.advanceTimersByTime(HOVER_MS);
     expect(run).toHaveBeenCalledTimes(1);
   });
+  it("runs at once when a finger or pen touches the row (they have no hover); a mouse press waits for its hover", () => {
+    vi.useFakeTimers();
+    const run = vi.fn();
+    const hover = useHoverPrefetch(run);
+    hover.pointerdown(pointer("mouse"));
+    expect(run).not.toHaveBeenCalled();
+    hover.pointerdown(pointer("touch"));
+    hover.pointerdown(pointer("pen"));
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("usePrefetchProjects", () => {
+  it("prefetches the board of the card touched", async () => {
+    const qc = newClient();
+    let of!: ReturnType<typeof usePrefetchProjects>;
+    const C = defineComponent({ setup: () => ((of = usePrefetchProjects()), () => h("div")) });
+    mount(C, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] as never[] } });
+    of("p2").pointerdown(pointer("touch"));
+    await flushPromises();
+    expect(calls.sort()).toEqual(["/api/projects/p2/coordinator", "/api/projects/p2/threads"]);
+  });
 });
 
 describe("prefetchThread / prefetchProject", () => {
@@ -100,13 +122,14 @@ describe("useIdlePrefetch", () => {
     mount(C, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] as never[] } });
     return { runIdle: () => idle?.() };
   }
-  it("prefetches the newest messages of at most IDLE_THREADS threads when idle", async () => {
+  it("prefetches what opening each of at most IDLE_THREADS threads loads when idle, one thread after another", async () => {
     const { runIdle } = mountIdle(list);
     expect(calls).toEqual([]);
     runIdle();
     await flushPromises();
-    expect(calls).toEqual(recentThreads(list).map((t) => `/api/conversations/${t.id}/messages`));
-    expect(calls).toHaveLength(IDLE_THREADS);
+    const opening = (id: string) => [`/api/threads/${id}`, `/api/conversations/${id}/messages`, `/api/conversations/${id}/questions`, `/api/conversations/${id}/model`];
+    expect(calls).toEqual(recentThreads(list).flatMap((t) => opening(t.id)));
+    expect(calls).toHaveLength(IDLE_THREADS * 4);
   });
   it("does nothing while the page is hidden or saving data", async () => {
     const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");

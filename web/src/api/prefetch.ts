@@ -1,11 +1,12 @@
-// Prefetching what a click is about to show (#75 F5): a thread row or a project hovered with the mouse for HOVER_MS,
-// and, when the browser is idle, the newest page of the most recently active threads of the open project.
+// Prefetching what a click is about to show (#75 F5): a thread row or a project hovered with the mouse for HOVER_MS or
+// touched (no hover on touch screens: at pointerdown, before the click), and, when the browser is idle, what opening
+// the most recently active threads of the open project loads.
 // Each query is fetched at most once per RECENT_MS and only when stale by the queries' own rule (liveStaleTime:
 // fresh while the project stream keeps it up to date), so prefetching never refetches what the cache already has.
 import { useQueryClient, type FetchQueryOptions, type QueryClient } from "@tanstack/vue-query";
 import { getCurrentScope, onScopeDispose, watch } from "vue";
 import type { ThreadView } from "@/api/views";
-import { liveStaleTime } from "@/lib/liveCache";
+import { LIVE_MAX_MS, liveStaleTime } from "@/lib/liveCache";
 import { lastActivity } from "@/lib/threadList";
 import { fetchConversationModel, fetchCoordinator, fetchMessages, fetchQuestions, fetchThread, fetchThreads, keys, messagePaging } from "./queries";
 
@@ -43,7 +44,7 @@ export async function prefetchThread(qc: QueryClient, tid: string): Promise<void
     prefetch(qc, { queryKey: keys.thread(tid), queryFn: () => fetchThread(tid), staleTime: liveStaleTime }),
     prefetchMessages(qc, tid),
     prefetch(qc, { queryKey: keys.questions(tid), queryFn: () => fetchQuestions(tid), staleTime: liveStaleTime }),
-    prefetch(qc, { queryKey: keys.conversationModel(tid), queryFn: () => fetchConversationModel(tid) }),
+    prefetch(qc, { queryKey: keys.conversationModel(tid), queryFn: () => fetchConversationModel(tid), staleTime: LIVE_MAX_MS }),
   ]);
 }
 
@@ -55,7 +56,10 @@ export async function prefetchProject(qc: QueryClient, pid: string): Promise<voi
   ]);
 }
 
-/** Pointer handlers (v-on) running `run` once the mouse rested on the element for HOVER_MS. Touch and pen have no hover. */
+/**
+ * Pointer handlers (v-on) running `run` once the mouse rested on the element for HOVER_MS, or at once when a finger or
+ * pen touches it (they have no hover; the click follows the pointerdown by about 100 ms).
+ */
 export function useHoverPrefetch(run: () => unknown) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const pointerleave = () => clearTimeout(timer);
@@ -64,8 +68,9 @@ export function useHoverPrefetch(run: () => unknown) {
     pointerleave();
     timer = setTimeout(run, HOVER_MS);
   };
+  const pointerdown = (e: PointerEvent) => e.pointerType !== "mouse" && run();
   if (getCurrentScope()) onScopeDispose(pointerleave);
-  return { pointerenter, pointerleave };
+  return { pointerenter, pointerleave, pointerdown };
 }
 
 export function usePrefetchThread(tid: () => string) {
@@ -78,6 +83,17 @@ export function usePrefetchProject(pid: () => string | null) {
   return useHoverPrefetch(() => {
     const id = pid();
     return id && prefetchProject(qc, id);
+  });
+}
+
+/** usePrefetchProject for a list of projects: one pointer at a time, so the rows share one timer. */
+export function usePrefetchProjects() {
+  let current = "";
+  const h = usePrefetchProject(() => current || null);
+  return (pid: string) => ({
+    pointerenter: (e: PointerEvent) => ((current = pid), h.pointerenter(e)),
+    pointerleave: h.pointerleave,
+    pointerdown: (e: PointerEvent) => ((current = pid), h.pointerdown(e)),
   });
 }
 
@@ -109,11 +125,11 @@ export function recentThreads(threads: ThreadView[], k = IDLE_THREADS): ThreadVi
 async function prefetchAll(qc: QueryClient, tids: string[]): Promise<void> {
   for (const tid of tids) {
     if (!mayPrefetch()) return;
-    await prefetchMessages(qc, tid);
+    await prefetchThread(qc, tid);
   }
 }
 
-/** When idle, prefetches the newest messages of the most recently active threads (again when that set changes). */
+/** When idle, prefetches what opening the most recently active threads loads (again when that set changes). */
 export function useIdlePrefetch(threads: () => ThreadView[] | undefined, k = IDLE_THREADS) {
   const qc = useQueryClient();
   let cancel = () => {};
