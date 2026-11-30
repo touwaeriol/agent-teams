@@ -10,6 +10,8 @@ import { auth } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys, useMe, useNodes } from "@/api/queries";
 import Initial from "@/components/app/Initial.vue";
+import LanguageMenu from "@/components/app/language/LanguageMenu.vue";
+import SwitchServerButton from "@/components/app/shell/SwitchServerButton.vue";
 import NavButton from "@/components/shell/NavButton.vue";
 import { summarizeNodes } from "@/components/shell/nodes";
 import { currentClient } from "@/lib/clientShell";
@@ -43,10 +45,12 @@ const logout = useAction(() => auth.logout(), { onSuccess: () => qc.setQueryData
       </div>
       <div class="mt-3.5 flex items-center gap-3 rounded-2xl border bg-panel p-3.5">
         <Initial :name="name" bg="#F4E3D7" fg="#A24E1E" :size="48" round />
-        <span class="flex min-w-0 flex-col">
+        <span class="flex min-w-0 flex-1 flex-col">
           <b class="text-base">{{ name }}</b>
           <span class="truncate text-[13px] text-muted-foreground">{{ user.role === "admin" ? $t("管理员") : $t("成员") }} · {{ user.email }}</span>
         </span>
+        <SwitchServerButton />
+        <LanguageMenu />
       </div>
 
       <h2 class="mx-1 mb-2 mt-5 text-[13px] font-semibold text-muted-foreground">{{ $t("账号（服务器上的设置，网页版相同）") }}</h2>

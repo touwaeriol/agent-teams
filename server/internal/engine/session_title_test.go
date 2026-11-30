@@ -11,6 +11,7 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // TestSessionTitles (#83): a session starts with the first line of its message (truncated), then
@@ -43,7 +44,8 @@ func TestSessionTitles(t *testing.T) {
 		t.Fatal("title model on before the admin set it up")
 	}
 	b.must(403, "PUT", "/api/admin/title-model", map[string]any{"enabled": true}, nil)
-	admin.must(422, "PUT", "/api/admin/title-model", map[string]any{"enabled": true, "model": "light"}, nil) // no key
+	admin.must(422, "PUT", "/api/admin/title-model", map[string]any{"enabled": true, "model": "light"}, nil)                      // no key
+	admin.must(422, "POST", "/api/admin/title-model/test", map[string]any{"base_url": model.URL + "/v1", "api_key": "sk-x"}, nil) // no model saved or typed
 	var saved struct {
 		Usable   bool
 		KeyLast4 string `json:"key_last4"`
@@ -96,8 +98,11 @@ func TestSessionTitles(t *testing.T) {
 	emp.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(emp.session), MsgID: open.FirstMessage.MsgID})
 	waitTitle(p.ID, "登录跳转修复", "generated")
 
+	if _, err := store.Exec(w.ctx, w.db.Pool, `UPDATE at_projects SET title_state = 'failed' WHERE id = $1`, p.ID); err != nil {
+		t.Fatal(err)
+	}
 	b.must(200, "PATCH", "/api/projects/"+p.ID, map[string]any{"name": "我自己起的名字"}, nil)
-	if v := project(p.ID); v.TitleSource != "manual" {
+	if v := project(p.ID); v.TitleSource != "manual" || v.TitleState != "idle" { // a typed name ends a failed generation
 		t.Fatalf("renamed %+v", v)
 	}
 	emp.event("text", func(ev *protocol.SessionEvent) { s, f := "改好了", true; ev.Text, ev.Final = &s, &f })
@@ -119,6 +124,7 @@ func TestSessionTitles(t *testing.T) {
 		t.Fatalf("attachments only %+v", only)
 	}
 	b.must(422, "POST", "/api/sessions", map[string]any{"message": " ", "role": "dev", "repos": []any{}}, nil)
+	b.must(422, "POST", "/api/sessions", map[string]any{"message": "", "role": "dev", "repos": []any{}, "attachments": []string{"", " "}}, nil) // blank ids are no attachment
 	emp2, open2 := expectOpen(t, w, n, "lead-1")
 	emp2.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(emp2.session), MsgID: open2.FirstMessage.MsgID})
 	if v := project(only.ID); v.TitleSource != "fallback" || v.TitleState != "idle" {

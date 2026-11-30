@@ -102,6 +102,7 @@ func (s *Server) adminSaveTitleModel(ctx context.Context, in *titleModelSaveInpu
 		return nil, err
 	}
 	b := in.Body
+	b.BaseURL = strings.TrimSpace(b.BaseURL)
 	if err := voice.CheckBaseURL(b.BaseURL); err != nil {
 		return nil, invalidField("base_url", msg.Of(err))
 	}
@@ -140,6 +141,7 @@ func (s *Server) adminTestTitleModel(ctx context.Context, in *titleModelTestInpu
 		return nil, err
 	}
 	b := in.Body
+	b.BaseURL = strings.TrimSpace(b.BaseURL)
 	if err := voice.CheckBaseURL(b.BaseURL); err != nil {
 		return nil, invalidField("base_url", msg.Of(err))
 	}
@@ -154,6 +156,9 @@ func (s *Server) adminTestTitleModel(ctx context.Context, in *titleModelTestInpu
 	t.BaseURL = b.BaseURL
 	if m := strings.TrimSpace(b.Model); m != "" {
 		t.Model = m
+	}
+	if t.Model == "" { // no default model: the upstream would only answer 502
+		return nil, invalidField("model", msg.T("请填写模型"))
 	}
 	raw, err := titles.Complete(ctx, s.voiceHTTP(), t, key, titleSample)
 	s.audit(ctx, admin.User.ID, "title_model_test", "settings", titles.SettingKey, map[string]any{"model": t.Model, "ok": err == nil})

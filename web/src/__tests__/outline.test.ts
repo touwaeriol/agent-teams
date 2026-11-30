@@ -10,9 +10,12 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { keys } from "@/api/queries";
 import type { MessageView, TurnView } from "@/api/views";
 import Chat from "@/components/app/Chat.vue";
-import { turnsOnScreen } from "@/components/app/outline/state";
+import ComposerTop from "@/components/app/outline/ComposerTop.vue";
+import OutlineButton from "@/components/app/outline/OutlineButton.vue";
+import { outlineOpen, setOutlineOpen, turnsOnScreen } from "@/components/app/outline/state";
 import { anchorOf, loadingOlder, pagesToLoad, useJumpToMessage, type JumpTarget } from "@/lib/jump";
 import { firstLine, highlight, outlineRows, pendingTurns, RAIL_MAX_GAP, RAIL_MIN_GAP, railTicks, turnAt, withMessage } from "@/lib/turns";
+import { toast } from "@/lib/toast";
 import { message, question } from "./fixtures";
 
 const turn = (id: number, patch: Partial<TurnView> = {}): TurnView => ({
@@ -115,10 +118,16 @@ describe("useJumpToMessage", () => {
   const newer = [user(20, "2026-11-14T11:00:00Z"), message("21", { created_at: "2026-11-14T11:01:00Z" })];
   const older = [user(10, "2026-11-14T10:00:00Z"), message("11", { created_at: "2026-11-14T10:01:00Z" })];
   let pages: string[] = [];
-  let release: () => void = () => {};
+  let waiting: (() => void)[] = [];
+  /** Older pages answer 500. */
+  let failOlder = false;
+  /** Answers the oldest older-page request still waiting. */
+  const release = () => waiting.shift()?.();
 
   beforeEach(() => {
     pages = [];
+    waiting = [];
+    failOlder = false;
     Element.prototype.scrollIntoView = vi.fn();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input instanceof Request ? input : new Request(String(input));
@@ -126,7 +135,8 @@ describe("useJumpToMessage", () => {
       if (url.pathname.endsWith("/messages")) {
         const before = url.searchParams.get("before");
         pages.push(before ?? "");
-        if (before) await new Promise<void>((r) => (release = r));
+        if (before) await new Promise<void>((r) => waiting.push(r));
+        if (before && failOlder) return Response.json({ detail: "boom" }, { status: 500 });
         return Response.json(before ? { items: older, next_cursor: null } : { items: newer, next_cursor: "20" });
       }
       return Response.json([]);
@@ -137,16 +147,19 @@ describe("useJumpToMessage", () => {
     document.body.innerHTML = "";
   });
 
-  function mountChat() {
-    const qc = new QueryClient();
+  function mountChat(opts: { select?: (m: MessageView[]) => MessageView[]; cardAt?: string; outline?: boolean } = {}) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(keys.turns("c1"), [turn(10), turn(20)]);
-    const card = question("q7", { conversation_id: "c1", created_at: "2026-11-14T10:00:30Z" });
+    const card = question("q7", { conversation_id: "c1", created_at: opts.cardAt ?? "2026-11-14T10:00:30Z" });
     let jump!: (t: JumpTarget) => Promise<boolean>;
     const Host = defineComponent({
       setup() {
         jump = useJumpToMessage("c1").jump;
         const inserts = computed(() => [{ key: card.id, at: card.created_at, question: card }]);
-        return () => h(Chat as never, { cid: "c1", inserts: inserts.value }, { insert: () => h("p", "card") });
+        return () => [
+          opts.outline ? h(OutlineButton, { cid: "c1" }) : null,
+          h(Chat as never, { cid: "c1", inserts: inserts.value, select: opts.select }, { insert: () => h("p", "card") }),
+        ];
       },
     });
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
@@ -183,13 +196,103 @@ describe("useJumpToMessage", () => {
     expect(document.getElementById("q-q7")?.classList.contains("at-flash")).toBe(true);
   });
 
-  it("gives up when the target is not in the conversation", async () => {
+  it("gives up when the target is not in the conversation, and says so", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => {});
     const { jump } = mountChat();
     await flushPromises();
     const done = jump({ message: 999 });
     await flushPromises();
     release();
     expect(await done).toBe(false);
+    expect(info).toHaveBeenCalledWith("没找到要跳转的消息，它可能已被删除");
+  });
+
+  it("lets a newer jump take over: the older one stops quietly and leaves the newer one's progress", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => {});
+    const { jump } = mountChat();
+    await flushPromises();
+    const first = jump({ message: 999 });
+    await flushPromises();
+    expect(loadingOlder("c1")?.page).toBe(1);
+    const second = jump({ message: 10 });
+    await flushPromises();
+    // The newer jump's page request replaced the older one's: answering that one settles nothing yet.
+    release();
+    await flushPromises();
+    expect(loadingOlder("c1")).toEqual({ page: 1, total: 1 });
+    release();
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+    expect(info).not.toHaveBeenCalled();
+    expect(loadingOlder("c1")).toBeUndefined();
+  });
+
+  it("stops and says the page failed when an older page does not load (not that the message is gone)", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => {});
+    const error = vi.spyOn(toast, "error").mockImplementation(() => {});
+    failOlder = true;
+    const { jump } = mountChat();
+    await flushPromises();
+    const done = jump({ message: 10 });
+    await flushPromises();
+    release();
+    expect(await done).toBe(false);
+    expect(error).toHaveBeenCalledWith("加载更早的消息失败，请稍后再试");
+    expect(info).not.toHaveBeenCalled();
+    expect(loadingOlder("c1")).toBeUndefined();
+  });
+
+  it("drops the jump quietly when the component that started it goes away", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => {});
+    const { w, jump } = mountChat();
+    await flushPromises();
+    const done = jump({ message: 999 });
+    await flushPromises();
+    expect(loadingOlder("c1")).toBeDefined();
+    w.unmount();
+    expect(loadingOlder("c1")).toBeUndefined();
+    release();
+    expect(await done).toBe(false);
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it("jumps from the outline even though the outline closes (and unmounts) as it jumps", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => {});
+    mountChat({ outline: true });
+    await flushPromises();
+    setOutlineOpen("c1", true);
+    await flushPromises();
+    const row = document.querySelector<HTMLButtonElement>("[data-outline] [role=option]");
+    expect(row?.textContent).toContain("turn 10");
+    row!.click();
+    await flushPromises();
+    expect(outlineOpen("c1")).toBe(false);
+    expect(loadingOlder("c1")?.page).toBe(1);
+    release();
+    await flushPromises();
+    await flushPromises();
+    expect(document.getElementById("msg-10")?.classList.contains("at-flash")).toBe(true);
+    expect(loadingOlder("c1")).toBeUndefined();
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it("names a missing card, not a message, when a card jump finds nothing", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => {});
+    const { jump } = mountChat();
+    await flushPromises();
+    const done = jump({ question: "gone", at: "2026-11-14T10:00:30Z" });
+    await flushPromises();
+    release();
+    expect(await done).toBe(false);
+    expect(info).toHaveBeenCalledWith("对话里找不到这张卡片了");
+  });
+
+  it("draws a card inside the loaded page even when the chat hides that page's first message", async () => {
+    // A thread chat drops its opening notes (threadChat): the card after them, still on this page, stays drawn.
+    mountChat({ select: (all) => all.filter((m) => m.id !== "20"), cardAt: "2026-11-14T11:00:30Z" });
+    await flushPromises();
+    expect(document.getElementById("msg-20")).toBeNull();
+    expect(document.getElementById("q-q7")).not.toBeNull();
   });
 });
 
@@ -205,5 +308,33 @@ describe("turnsOnScreen", () => {
     expect(turnsOnScreen(box)).toEqual([2]);
     b.getBoundingClientRect = () => rect(400, 450);
     expect(turnsOnScreen(box)).toEqual([1]);
+  });
+});
+
+describe("where the outline button sits", () => {
+  const phoneScreen = (phone: boolean) =>
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(max-width: 767px)" ? phone : !phone, addEventListener() {}, removeEventListener() {} }));
+  const mountIt = (c: unknown, props: Record<string, unknown>, slot?: () => unknown) => {
+    const qc = new QueryClient();
+    qc.setQueryData(keys.turns("c1"), [turn(1), turn(2)]);
+    return mount(c as never, { props: props as never, slots: slot ? { default: slot } : {}, global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] as never[] } });
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is in the header from md up and above the message box on phones", () => {
+    phoneScreen(false);
+    expect(mountIt(OutlineButton, { cid: "c1" }).find("[data-outline-button]").text()).toContain("2");
+    expect(mountIt(ComposerTop, { cid: "c1" }).find("[data-composer-top]").exists()).toBe(false);
+    phoneScreen(true);
+    expect(mountIt(OutlineButton, { cid: "c1" }).find("[data-outline-button]").exists()).toBe(false);
+    expect(mountIt(ComposerTop, { cid: "c1" }).find("[data-composer-top] [data-outline-button]").exists()).toBe(true);
+  });
+  it("keeps the row for what the host puts in it, next to the button", () => {
+    phoneScreen(false);
+    const w = mountIt(ComposerTop, { cid: "c1" }, () => h("span", { "data-tray": "" }, "tray"));
+    expect(w.find("[data-composer-top] [data-tray]").exists()).toBe(true);
+    phoneScreen(true);
+    const p = mountIt(ComposerTop, { cid: "c1" }, () => h("span", { "data-tray": "" }, "tray"));
+    expect(p.findAll("[data-composer-top] > *").map((e) => e.attributes("data-tray") ?? e.attributes("data-outline-button"))).toEqual(["", ""]);
   });
 });

@@ -57,7 +57,8 @@ watch(
 );
 // A card older than the oldest loaded message belongs to an older page: drawn once that page loads (a jump to it pages back).
 const inserts = computed(() => {
-  const first = messages.value[0]?.created_at;
+  // The oldest loaded message before any filter: a thread chat hides its opening notes (threadChat), the page still holds them.
+  const first = flattenMessages(query.data.value)[0]?.created_at;
   const from = query.hasNextPage.value && first ? Date.parse(first) : -Infinity;
   return props.inserts.filter((i) => Date.parse(i.at) >= from).map((i) => ({ key: i.key, at: i.at, node: i }));
 });

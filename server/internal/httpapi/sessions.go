@@ -75,7 +75,8 @@ func (s *Server) createSession(ctx context.Context, in *createSessionInput) (*se
 	}
 	b := in.Body
 	message := strings.TrimSpace(b.Message)
-	if message == "" && len(b.Attachments) == 0 {
+	attachments := dedupeIDs(b.Attachments) // drops blank ids: [""] is no attachment
+	if message == "" && len(attachments) == 0 {
 		return nil, invalid([]FieldError{{Path: "message", Message: "请写下要做什么"}}, "请写下要做什么")
 	}
 	// No repository: the employee works in a local folder on the node it starts on (#53).
@@ -88,7 +89,7 @@ func (s *Server) createSession(ctx context.Context, in *createSessionInput) (*se
 		return nil, err
 	}
 	start.Message, start.Repos = message, sessionRepos(repos, b.Repos)
-	start.Attachments = dedupeIDs(b.Attachments)
+	start.Attachments = attachments
 	var source string
 	start.Title, source = s.sessionName(ctx, p.User.ID, b.Title, message, start.Attachments)
 	row, err := s.createSessionProject(ctx, p.User.ID, start.Title, source, repos, start.Attachments)

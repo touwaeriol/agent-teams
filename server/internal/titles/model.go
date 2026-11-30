@@ -53,10 +53,9 @@ func (e *Error) Error() string { return fmt.Sprintf("title model %d: %s", e.Stat
 // Complete asks the model for a title of the transcript (the raw answer; see Tidy).
 func Complete(ctx context.Context, hc *http.Client, s Settings, key, transcript string) (string, error) {
 	raw, err := json.Marshal(map[string]any{
-		"model":       s.Model,
-		"messages":    []map[string]string{{"role": "system", "content": prompt}, {"role": "user", "content": transcript}},
-		"max_tokens":  60,
-		"temperature": 0.2,
+		// No temperature or max_tokens: reasoning models (gpt-5, o-series) refuse them; Tidy keeps the first line.
+		"model":    s.Model,
+		"messages": []map[string]string{{"role": "system", "content": prompt}, {"role": "user", "content": transcript}},
 	})
 	if err != nil {
 		return "", err

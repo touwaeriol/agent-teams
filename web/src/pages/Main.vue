@@ -21,6 +21,7 @@ import { errorText } from "@/api/mutations";
 import { sectionOf, type SettingsSection } from "@/lib/projectSettings";
 import ProjectSettingsDialog from "./projectSettings/ProjectSettingsDialog.vue";
 import ChatViewport from "@/components/app/outline/ChatViewport.vue";
+import PendingDock from "@/components/app/pending/PendingDock.vue";
 import CoordinatorChat from "./main/CoordinatorChat.vue";
 import CoordinatorComposer from "./main/CoordinatorComposer.vue";
 import MainHeader from "./main/MainHeader.vue";
@@ -120,7 +121,12 @@ watchEffect(() => {
           </div>
         </ChatViewport>
         <ForwardBar v-if="selecting" :count="selection.ids.length" @forward="picking = true" @cancel="stopSelecting" />
-        <CoordinatorComposer v-else :pid="pid" :coordinator="coordinator.data.value" />
+        <template v-else>
+          <div class="shrink-0 bg-background px-3 sm:px-6">
+            <PendingDock :pid="pid" :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="coordinator.data.value?.employee.name" class="mx-auto max-w-[700px]" />
+          </div>
+          <CoordinatorComposer :pid="pid" :coordinator="coordinator.data.value" />
+        </template>
         <ForwardDialog v-if="cid" v-model:open="picking" :cid="cid" :ids="selection.ids" :messages="flattenMessages(chat.data.value)" :threads="list" @done="forwarded" />
       </div>
       <button

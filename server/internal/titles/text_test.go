@@ -52,8 +52,8 @@ func TestFallback(t *testing.T) {
 	}
 }
 
-// TestTranscript: only the user's words and the employee's replies, cleaned; cards, system notes,
-// relayed messages and schedule notes are left out.
+// TestTranscript: only the user's words (interrupts too) and the employee's replies, cleaned; cards,
+// system notes, relayed messages, schedule notes and scheduled posts written as the user are left out.
 func TestTranscript(t *testing.T) {
 	lines := []store.ChatLine{
 		{Role: "user", Kind: "chat", Content: "把导航条改成刻度\n\n---\n[用户用 @ 引用的上下文]\n\n秘密内容"},
@@ -61,13 +61,17 @@ func TestTranscript(t *testing.T) {
 		{Role: "user", Kind: "relay", Content: "转来的消息"},
 		{Role: "leader", Kind: "chat", Content: "定时提醒", Meta: map[string]any{"schedule_note": true}},
 		{Role: "leader", Kind: "question", Content: "选哪种？"},
+		{Role: "user", Kind: "chat", Content: "定时任务：每天汇报", Meta: map[string]any{"system_post": true, "schedule_id": "s1"}},
+		{Role: "user", Kind: "chat", Content: "旧的定时任务消息", Meta: map[string]any{"schedule_id": "s0"}},
 		{Role: "leader", Kind: "chat", Content: "好的，我先看看 Rail 组件。"},
+		{Role: "user", Kind: "interrupt", Content: "先停一下，改成右侧"},
+		{Role: "leader", Kind: "interrupt", Content: "不该有的"},
 	}
 	text, replied := Transcript(lines)
 	if !replied {
 		t.Fatal("reply not seen")
 	}
-	want := "用户：把导航条改成刻度\n\n员工：好的，我先看看 Rail 组件。"
+	want := "用户：把导航条改成刻度\n\n员工：好的，我先看看 Rail 组件。\n\n用户：先停一下，改成右侧"
 	if text != want {
 		t.Fatalf("transcript %q", text)
 	}

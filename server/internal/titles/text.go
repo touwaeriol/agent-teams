@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -80,15 +81,23 @@ func Transcript(lines []store.ChatLine) (text string, replied bool) {
 	return clip(strings.TrimSpace(b.String()), maxTranscript), replied
 }
 
+// skipped leaves out what is not the user's words or the employee's replies: cards, system and
+// relayed messages, schedule notes, and posts the platform wrote as the user (scheduled tasks:
+// system_post, or schedule_id before it existed, as core.userWords). A user's interrupt counts.
 func skipped(l store.ChatLine) bool {
 	if l.Role != "user" && l.Role != "leader" {
 		return true
 	}
-	if l.Kind != "" && l.Kind != "chat" {
+	if l.Kind != "" && l.Kind != "chat" && (l.Role != "user" || l.Kind != "interrupt") {
 		return true
 	}
 	note, _ := l.Meta["schedule_note"].(bool)
-	return note || l.Meta["relay"] != nil
+	return note || l.Meta["relay"] != nil || has(l.Meta, core.SystemPostMeta) || has(l.Meta, "schedule_id")
+}
+
+func has(m map[string]any, k string) bool {
+	_, ok := m[k]
+	return ok
 }
 
 // Tidy turns the model's answer into a title: its first line, without quotes, a 标题： label or
