@@ -301,7 +301,7 @@ describe("validateContextTarget", () => {
 describe("business context menu items", () => {
   const app = "https://agent.prophey.ai";
 
-  it("places message actions ahead of generic selection/link items, omitting 复制消息链接 without url", () => {
+  it("places message actions ahead of generic selection/link items, omitting 复制消息 without body or 复制消息链接 without url", () => {
     const { opts, spies } = makeOpts();
     const withUrl = contextMenuTemplate(
       makeParams({ selectionText: "部分文字", linkURL: "https://github.com/touwaeriol/agent-teams" }),
@@ -318,8 +318,8 @@ describe("business context menu items", () => {
       "复制",
       "全选",
       "---",
-      "复制链接",
-      "在浏览器中打开",
+      "复制链接地址",
+      "在浏览器中打开链接地址",
     ]);
     clickByLabel(withUrl, "复制消息");
     expect(spies.copyText).toHaveBeenCalledWith("完整消息正文");
@@ -331,6 +331,13 @@ describe("business context menu items", () => {
       target: { kind: "message", text: "讨论串消息" },
     });
     expect(view(withoutUrl)).toEqual(["复制消息"]);
+
+    // Image-only / bodyless message: no 复制消息, only 复制消息链接 when url exists
+    const noBodyTarget = validateContextTarget({ kind: "message", url: `${app}/projects/p1?msg=99` }, `${app}/projects/p1`, app);
+    expect(noBodyTarget).toEqual({ kind: "message", text: "", url: `${app}/projects/p1?msg=99` });
+    const noBodyItems = contextMenuTemplate(makeParams(), { ...opts, target: noBodyTarget });
+    expect(view(noBodyItems)).toEqual(["复制消息链接"]);
+    expect(validateContextTarget({ kind: "message" }, `${app}/projects/p1`, app)).toBeNull();
   });
 
   it("offers thread actions (preferring openUrl for new window) and deduplicates identical RouterLink URLs", () => {
@@ -351,7 +358,7 @@ describe("business context menu items", () => {
     clickByLabel(items, "在浏览器中打开");
     expect(spies.openExternal).toHaveBeenCalledWith(url);
 
-    // A distinct nested link inside a thread row (e.g. /deliverables tag) keeps its generic link section
+    // A distinct nested link inside a thread row (e.g. /deliverables tag) uses distinct link-address labels
     const nestedLink = contextMenuTemplate(makeParams({ linkURL: `${url}/deliverables` }), {
       ...opts,
       target: { kind: "thread", url, openUrl },
@@ -362,12 +369,12 @@ describe("business context menu items", () => {
       "复制讨论串链接",
       "在浏览器中打开",
       "---",
-      "复制链接",
-      "在浏览器中打开",
+      "复制链接地址",
+      "在浏览器中打开链接地址",
     ]);
   });
 
-  it("offers deliverable actions and deduplicates identical RouterLink URLs", () => {
+  it("offers deliverable actions, deduplicates hosted RouterLink URLs, and distinguishes external-link deliverables", () => {
     const { opts, spies } = makeOpts({ devTools: true });
     const url = `${app}/projects/p1/deliverables/dl_1`;
     const items = contextMenuTemplate(makeParams({ linkURL: url }), {
@@ -383,5 +390,28 @@ describe("business context menu items", () => {
     expect(spies.copyText).toHaveBeenCalledWith(url);
     clickByLabel(items, "在浏览器中打开");
     expect(spies.openExternal).toHaveBeenCalledWith(url);
+
+    // Non-hosted deliverable (<a href="https://figma.com/...">): distinguishes deliverable link vs external href
+    const extHref = "https://figma.com/file/abc";
+    const extSpies = makeOpts();
+    const extItems = contextMenuTemplate(makeParams({ linkURL: extHref }), {
+      ...extSpies.opts,
+      target: { kind: "deliverable", url },
+    });
+    expectCleanSeparators(extItems);
+    expect(view(extItems)).toEqual([
+      "在新窗口中打开",
+      "复制链接",
+      "在浏览器中打开",
+      "---",
+      "复制链接地址",
+      "在浏览器中打开链接地址",
+    ]);
+    clickByLabel(extItems, "复制链接");
+    expect(extSpies.spies.copyText).toHaveBeenCalledWith(url);
+    clickByLabel(extItems, "复制链接地址");
+    expect(extSpies.spies.copyText).toHaveBeenCalledWith(extHref);
+    clickByLabel(extItems, "在浏览器中打开链接地址");
+    expect(extSpies.spies.openExternal).toHaveBeenCalledWith(extHref);
   });
 });

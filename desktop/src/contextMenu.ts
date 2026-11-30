@@ -3,6 +3,7 @@ import type { ContextMenuParams, MenuItemConstructorOptions } from "electron";
 import { parseHttpUrl } from "./config";
 import { canOpenExternal, isSameOrigin } from "./navigation";
 
+/** Keep in sync with MAX_TEXT in preload.ts (sandboxed preload cannot require local modules). */
 export const MAX_CONTEXT_TEXT = 20_000;
 
 export type ContextTarget =
@@ -137,15 +138,15 @@ function selectionItems(p: ContextMenuInput): MenuItemConstructorOptions[] {
   ];
 }
 
-function linkItems(p: ContextMenuInput, o: ContextMenuOptions): MenuItemConstructorOptions[] {
+function linkItems(p: ContextMenuInput, o: ContextMenuOptions, hasBizItems: boolean): MenuItemConstructorOptions[] {
   if (!canOpenExternal(p.linkURL)) return [];
   const t = o.target;
   if (t && (t.kind === "thread" || t.kind === "deliverable") && (sameUrl(p.linkURL, t.url) || sameUrl(p.linkURL, t.openUrl))) {
     return [];
   }
   return [
-    { label: "复制链接", click: () => o.copyText(p.linkURL) },
-    { label: "在浏览器中打开", click: () => o.openExternal(p.linkURL) },
+    { label: hasBizItems ? "复制链接地址" : "复制链接", click: () => o.copyText(p.linkURL) },
+    { label: hasBizItems ? "在浏览器中打开链接地址" : "在浏览器中打开", click: () => o.openExternal(p.linkURL) },
   ];
 }
 
@@ -179,7 +180,7 @@ export function contextMenuTemplate(params: ContextMenuInput, opts: ContextMenuO
     sep,
     ...textSection,
     sep,
-    ...linkItems(params, opts),
+    ...linkItems(params, opts, bizSection.length > 0),
     sep,
     ...imageItems(params, opts),
     sep,
