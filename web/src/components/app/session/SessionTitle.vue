@@ -17,11 +17,11 @@ const props = defineProps<{ project: ProjectView }>();
 const editing = defineModel<boolean>("editing", { default: false });
 const phone = useIsMobile();
 const rename = useRenameProject(() => props.project);
-/** Set when the title is taken from a reply (not by a rename): it fades in over a flash. */
+/** Set when this session's title is taken from a reply (not by a rename, not on switching sessions): it fades in over a flash. */
 const arrived = ref(false);
 watch(
-  () => [props.project.name, props.project.title_source] as const,
-  ([name, source], [before, was]) => (arrived.value = name !== before && source === "generated" && was !== "generated"),
+  () => [props.project.id, props.project.name, props.project.title_source] as const,
+  ([id, name, source], [wasId, before, was]) => (arrived.value = id === wasId && name !== before && source === "generated" && was !== "generated"),
 );
 </script>
 

@@ -54,14 +54,10 @@ func Clean(content string) string {
 // Heading is the reply's first level-one Markdown heading ("# " at the start of a line, outside
 // fenced code blocks) without its inline marks, shortened; "" when it has none.
 func Heading(reply string) string {
-	fenced := false
+	var open fence
 	for _, line := range strings.Split(reply, "\n") {
 		line = strings.TrimRight(line, "\r")
-		if fence := strings.TrimSpace(line); strings.HasPrefix(fence, "```") || strings.HasPrefix(fence, "~~~") {
-			fenced = !fenced
-			continue
-		}
-		if fenced || !strings.HasPrefix(line, "# ") {
+		if open.code(line) || !strings.HasPrefix(line, "# ") {
 			continue
 		}
 		if title := plain(line[2:]); title != "" {
@@ -69,6 +65,43 @@ func Heading(reply string) string {
 		}
 	}
 	return ""
+}
+
+// fence is the open fenced code block (CommonMark): its character and length; zero outside one.
+type fence struct {
+	char byte
+	n    int
+}
+
+// code reports whether line is a fence or inside a fenced block, and opens or closes the block.
+// A block closes on a fence of its own character at least as long with nothing after it; a
+// backtick fence cannot have a backtick after it (that line is inline code).
+func (f *fence) code(line string) bool {
+	c, n, rest := fenceOf(line)
+	switch {
+	case f.n > 0 && c == f.char && n >= f.n && strings.TrimSpace(rest) == "":
+		*f = fence{}
+	case f.n > 0:
+	case n > 0 && (c == '~' || !strings.ContainsRune(rest, '`')):
+		*f = fence{c, n}
+	default:
+		return false
+	}
+	return true
+}
+
+// fenceOf is the run of 3 or more ` or ~ opening line (indented 3 spaces at most) and what
+// follows it; n is 0 when the line is no fence.
+func fenceOf(line string) (c byte, n int, rest string) {
+	s := strings.TrimLeft(line, " ")
+	if len(line)-len(s) > 3 || s == "" || (s[0] != '`' && s[0] != '~') {
+		return 0, 0, ""
+	}
+	n = len(s) - len(strings.TrimLeft(s, s[:1]))
+	if n < 3 {
+		return 0, 0, ""
+	}
+	return s[0], n, s[n:]
 }
 
 var (

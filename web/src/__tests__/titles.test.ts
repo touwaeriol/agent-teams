@@ -80,6 +80,14 @@ describe("SessionTitle", () => {
     expect(w.find("[data-title-pending]").exists()).toBe(false);
   });
 
+  it("does not flash on switching to another session whose title came from a reply", async () => {
+    for (const title_source of ["truncated", "manual"] as const) {
+      const w = show(session({ name: "帮我看看登录", title_source }));
+      await w.setProps({ project: session({ id: "s2", name: "补齐 Codex 回归用例" }) });
+      expect(w.get("[data-session-title]").classes()).not.toContain("at-title-in");
+    }
+  });
+
   it("does not flash a title the user typed", async () => {
     const w = show(session({ name: "帮我看看登录", title_source: "truncated" }));
     await w.setProps({ project: session({ name: "我起的名字", title_source: "manual" }) });

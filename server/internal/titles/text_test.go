@@ -51,18 +51,25 @@ func TestFallback(t *testing.T) {
 }
 
 // TestHeading: the first "# " line outside fenced code, without inline marks and closing #s,
-// shortened; ## headings, indented or fenced #s and a bare # are no title.
+// shortened; ## headings, indented or fenced #s and a bare # are no title. Fences follow
+// CommonMark: a block closes on its own character at least as long (a shorter or other fence
+// inside is code), a backtick line with more backticks is inline code, 4 spaces is no fence.
 func TestHeading(t *testing.T) {
 	cases := map[string]string{
-		"好的。\n\n# 登录跳转修复\n\n正文\n# 第二个标题":               "登录跳转修复",
-		"## 二级标题\n### 三级\n正文":                          "",
-		"```md\n# 代码块里的标题\n```\n# 真正的标题":               "真正的标题",
-		"~~~\n# 也在代码块里\n~~~":                           "",
-		"没有标题的回复":                                      "",
-		"  # 缩进的不算\n#没有空格也不算\n#\n# ":                   "",
-		"# **修复** `login` 的 [跳转](https://x.y) _问题_ ##": "修复 login 的 跳转 问题",
-		"# snake_case 与 C#\r\n":                        "snake_case 与 C#",
-		"# " + strings.Repeat("长", 50):                 strings.Repeat("长", TruncatedRunes) + "…",
+		"好的。\n\n# 登录跳转修复\n\n正文\n# 第二个标题":                "登录跳转修复",
+		"## 二级标题\n### 三级\n正文":                           "",
+		"```md\n# 代码块里的标题\n```\n# 真正的标题":                "真正的标题",
+		"~~~\n# 也在代码块里\n~~~":                            "",
+		"````md\n```bash\n# 安装依赖\n```\n````\n# 外层代码块之后": "外层代码块之后",
+		"~~~\n```js\n# 注释\n~~~\n# 波浪线代码块之后":             "波浪线代码块之后",
+		"```\n# 甲\n```js\n# 乙\n```\n# 丙":                "丙",
+		"```# foo``` 是行内代码\n# 行内代码之后":                   "行内代码之后",
+		"    ```\n# 缩进四格不是代码块":                          "缩进四格不是代码块",
+		"没有标题的回复":                                       "",
+		"  # 缩进的不算\n#没有空格也不算\n#\n# ":                    "",
+		"# **修复** `login` 的 [跳转](https://x.y) _问题_ ##":  "修复 login 的 跳转 问题",
+		"# snake_case 与 C#\r\n":                         "snake_case 与 C#",
+		"# " + strings.Repeat("长", 50):                  strings.Repeat("长", TruncatedRunes) + "…",
 	}
 	for in, want := range cases {
 		if got := Heading(in); got != want {

@@ -957,7 +957,7 @@ routes.push(
     const pid = `s${Date.now()}`;
     const title = (b.title || b.message || "新会话").slice(0, 40);
     const repos = (b.repos ?? []).map((x) => ({ repo: x.repo, git_connection_id: x.git_connection_id ?? null }));
-    const p = { ...structuredClone(state.projects.find((x) => x.id === "s1")), id: pid, name: title, session_status: "working", repos, repo: repos[0]?.repo ?? null, created_at: now(), updated_at: now() };
+    const p = { ...structuredClone(state.projects.find((x) => x.id === "s1")), id: pid, name: title, title_source: b.title ? "manual" : "truncated", session_status: "working", repos, repo: repos[0]?.repo ?? null, created_at: now(), updated_at: now() };
     state.projects.unshift(p);
     const base = state.sessionThreads.find((x) => x.session?.runtime === runtime) ?? state.sessionThreads[0];
     const t = { ...structuredClone(base), id: `t${pid}`, project_id: pid, title, status: "running", branch: b.branch || `session/${pid}`, created_at: now(), updated_at: now() };
