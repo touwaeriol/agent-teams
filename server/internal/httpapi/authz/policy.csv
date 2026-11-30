@@ -65,6 +65,7 @@ p, user, /api/conversations/:cid/messages, GET
 p, user, /api/conversations/:cid/messages, POST
 p, user, /api/conversations/:cid/questions, GET
 p, user, /api/conversations/:cid/questions/:qid/answer, POST
+p, user, /api/conversations/:cid/turns, GET
 p, user, /api/deliverables/:id, DELETE
 p, user, /api/deliverables/:id, PATCH
 p, user, /api/deliverables/:id/comments, GET

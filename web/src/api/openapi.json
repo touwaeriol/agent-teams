@@ -9405,6 +9405,45 @@
         ],
         "type": "object"
       },
+      "TurnView": {
+        "additionalProperties": false,
+        "properties": {
+          "attachments": {
+            "description": "How many files were attached",
+            "format": "int64",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "interrupt": {
+            "description": "Sent as an interrupt",
+            "type": "boolean"
+          },
+          "preview": {
+            "description": "The message's first 120 characters",
+            "type": "string"
+          },
+          "reply_preview": {
+            "description": "First line of the employee's first reply after this message ('' if none yet)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "preview",
+          "attachments",
+          "interrupt",
+          "reply_preview"
+        ],
+        "type": "object"
+      },
       "UpdateGitCredInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -12356,6 +12395,54 @@
           }
         },
         "summary": "Answer a question, or decide an approval card (allow / allow_always / deny)",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/api/conversations/{cid}/turns": {
+      "get": {
+        "operationId": "list-turns",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TurnView"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Every user message of the conversation as a light index (navigation rail, outline)",
         "tags": [
           "conversations"
         ]

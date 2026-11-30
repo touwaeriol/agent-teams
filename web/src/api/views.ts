@@ -13,6 +13,8 @@ import type { components } from "./schema";
 type S = components["schemas"];
 
 export type UserView = S["UserView"];
+/** One user message in a conversation's turn index (navigation rail, outline). */
+export type TurnView = S["TurnView"];
 export type ProjectView = S["ProjectView"];
 export type ProjectInput = S["ProjectInput"];
 export type ProjectUpdate = S["ProjectUpdate"];
