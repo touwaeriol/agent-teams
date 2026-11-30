@@ -152,6 +152,7 @@ func (e *Engine) Start(ctx context.Context) {
 	if e.memory != nil {
 		e.memory.Start(ctx)
 	}
+	e.Titles.Recover(ctx) // before anything can start a generation
 	go e.Fan.Run(ctx)
 	go e.Sched.ListenHints(ctx)
 	go e.SSH.Run(ctx)

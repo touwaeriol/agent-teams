@@ -84,7 +84,14 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	raw, _ := io.ReadAll(r.Body)
+	_ = json.Unmarshal(raw, &body)
+	var fields map[string]any
+	_ = json.Unmarshal(raw, &fields)
+	if _, ok := fields["temperature"]; ok || fields["max_tokens"] != nil { // reasoning models refuse them
+		http.Error(w, `{"error":{"message":"unsupported parameter"}}`, http.StatusBadRequest)
+		return
+	}
 	transcript := body.Messages[len(body.Messages)-1].Content
 	f.mu.Lock()
 	f.asked = append(f.asked, transcript)
@@ -267,4 +274,25 @@ func TestFallbackWaitsForReply(t *testing.T) {
 	if f.asked[0] != "员工：两张截图都是登录页的报错，我先查表单校验。" {
 		t.Fatalf("model read %q", f.asked[0])
 	}
+}
+
+// TestRestartEndsPending: a generation a stopped process left pending is marked failed at start,
+// so the session can be named again (the menu's regenerate) instead of showing 生成中 forever.
+func TestRestartEndsPending(t *testing.T) {
+	f := newFixture(t, true)
+	p := f.session("修登录页", store.TitleTruncated, "user:修登录页")
+	f.exec(`UPDATE at_projects SET title_state = 'pending' WHERE id = $1`, p.ID)
+	if _, err := f.g.Regenerate(f.ctx, f.project(p.ID)); err != nil {
+		t.Fatal(err)
+	}
+	f.g.Wait()
+	if f.calls() != 0 {
+		t.Fatal("a pending title was claimed twice")
+	}
+	f.g.Recover(f.ctx)
+	f.expect(p.ID, "修登录页", store.TitleTruncated, store.TitleFailed)
+	if _, err := f.g.Regenerate(f.ctx, f.project(p.ID)); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(p.ID, "会话导航条与刻度压缩方案", store.TitleGenerated, store.TitleIdle)
 }

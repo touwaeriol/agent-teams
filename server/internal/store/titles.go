@@ -65,6 +65,29 @@ func (s *Store) SetGeneratedTitle(ctx context.Context, id, name string, force bo
 	return nil
 }
 
+// TitleOf is what starting a session's title generation needs; ErrNotFound for a project that
+// is not a session.
+type TitleOf struct {
+	UserID      string
+	TitleSource string
+	TitleState  string
+}
+
+// SessionTitle loads a session's title columns (and its owner) without the rest of the project.
+func (s *Store) SessionTitle(ctx context.Context, id string) (TitleOf, error) {
+	var t TitleOf
+	err := s.g(ctx).Table("at_projects").Select("user_id, title_source, title_state").
+		Where("id = ? AND kind = ?", id, KindSession).Take(&t).Error
+	return t, mapErr(err)
+}
+
+// ResetPendingTitles ends generations a stopped process left pending (they would never finish and
+// the session could not be claimed again): failed, so the user can ask for a new one. Run at start.
+func (s *Store) ResetPendingTitles(ctx context.Context) (int64, error) {
+	res := s.g(ctx).Table("at_projects").Where("title_state = ?", TitlePending).Update("title_state", TitleFailed)
+	return res.RowsAffected, res.Error
+}
+
 // ClaimTitle marks the project's title as being generated; false when a generation already is.
 func (s *Store) ClaimTitle(ctx context.Context, id string) (bool, error) {
 	res := s.g(ctx).Table("at_projects").Where("id = ? AND title_state <> ?", id, TitlePending).Update("title_state", TitlePending)
