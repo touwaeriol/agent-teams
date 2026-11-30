@@ -18,7 +18,7 @@ const close = () => (open.value = false);
 const content = ref<HTMLElement | null>(null);
 useMainScroller(content);
 
-const EASE = "duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]";
+const EASE = "duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)]";
 </script>
 
 <template>

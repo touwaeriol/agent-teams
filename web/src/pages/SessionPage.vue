@@ -16,6 +16,8 @@ import ChatViewport from "@/components/app/outline/ChatViewport.vue";
 import OutlineButton from "@/components/app/outline/OutlineButton.vue";
 import PendingDock from "@/components/app/pending/PendingDock.vue";
 import SessionConfirm from "@/components/app/session/SessionConfirm.vue";
+import SessionMenu from "@/components/app/session/SessionMenu.vue";
+import SessionTitle from "@/components/app/session/SessionTitle.vue";
 import SessionWorkspace from "@/components/app/session/SessionWorkspace.vue";
 import LeadComposer from "@/components/app/thread/LeadComposer.vue";
 import ThreadChat from "@/components/app/thread/ThreadChat.vue";
@@ -36,6 +38,7 @@ const { thread, isLoading } = useThreadByNo(pid, 1);
 const wide = useMedia("(min-width: 1024px)");
 /** 会话信息: closed by default on every screen. */
 const panel = ref(false);
+const renaming = ref(false);
 // Older servers leave solo out: this page only shows sessions.
 const view = computed(() => (thread.value ? { ...thread.value, solo: true } : null));
 const look = computed(() => (view.value ? threadLook(view.value) : null));
@@ -72,7 +75,7 @@ function goOn() {
     <div class="flex min-w-0 flex-1 flex-col bg-panel">
       <header class="flex h-14 shrink-0 items-center gap-2.5 border-b px-4">
         <CodeXml class="size-4 shrink-0 text-muted-foreground" />
-        <h1 class="min-w-0 truncate text-[15px] font-semibold">{{ project.data.value.name }}</h1>
+        <SessionTitle v-model:editing="renaming" :project="project.data.value" />
         <StatusPill v-if="look" :tone="look.tone" :label="look.label" :spin="look.spin" :icon="look.icon" data-testid="session-status" />
         <div class="ml-auto flex items-center gap-1.5">
           <OutlineButton :cid="thread.id" />
@@ -87,6 +90,7 @@ function goOn() {
           >
             <PanelRight class="size-4" />
           </button>
+          <SessionMenu :project="project.data.value" @rename="renaming = true" />
         </div>
       </header>
       <ChatViewport :cid="thread.id">
