@@ -14,7 +14,7 @@ import { keys, useProject, useThreadByNo } from "@/api/queries";
 import StatusPill from "@/components/app/StatusPill.vue";
 import ChatViewport from "@/components/app/outline/ChatViewport.vue";
 import OutlineButton from "@/components/app/outline/OutlineButton.vue";
-import PendingDock from "@/components/app/pending/PendingDock.vue";
+import ComposerTop from "@/components/app/outline/ComposerTop.vue";
 import WakeupButton from "@/components/app/schedules/WakeupButton.vue";
 import SessionConfirm from "@/components/app/session/SessionConfirm.vue";
 import SessionMenu from "@/components/app/session/SessionMenu.vue";
@@ -110,7 +110,7 @@ function goOn() {
           <SessionMenu @rename="renaming = true" />
         </div>
       </header>
-      <ChatViewport :cid="thread.id">
+      <ChatViewport :cid="thread.id" :lead="leadOf(thread)?.name" :speaker="$t('员工')">
         <div class="at-reading flex min-w-0 flex-col px-5 pb-6 pt-5 sm:px-6 sm:pt-8">
           <ThreadChat :pid="pid" :thread="thread" :compact="false" session />
           <SessionConfirm v-if="finished" :pending="resolve.isPending.value" @resolve="resolve.mutate()" @continue="goOn" />
@@ -119,7 +119,7 @@ function goOn() {
       <div v-if="thread.main_tasks.length" class="at-reading shrink-0 px-3 pb-2 sm:px-6">
         <PlanChecklist :steps="thread.main_tasks" :open="true" list-class="max-h-[min(40vh,280px)]" />
       </div>
-      <PendingDock :pid="pid" :cid="thread.id" :lead="leadOf(thread)?.name" :speaker="$t('员工')" :wakeups="{ pid, no: thread.no }" class="at-reading px-3 sm:px-6" />
+      <ComposerTop :cid="thread.id" :wakeups="{ pid, no: thread.no }" class="at-reading px-3 sm:px-6" />
       <LeadComposer :pid="pid" :thread="thread" session class="at-reading px-3 pb-3 sm:px-6 sm:pb-5" />
     </div>
     <aside v-if="wide && panel" :aria-label="$t('会话信息')" class="flex w-[340px] shrink-0 flex-col border-l bg-sidebar" data-testid="session-panel">
