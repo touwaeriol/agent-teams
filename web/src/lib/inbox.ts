@@ -14,7 +14,7 @@ export type InboxItem =
 /** Projects with something waiting (the list's own count), so only those are asked for details. */
 export const projectsWaiting = (projects: ProjectView[]) => projects.filter((p) => p.waiting > 0 && !p.archived);
 
-/** How many things wait in total (the tab bar's badge). */
+/** How many things wait in total (the sidebar's 收件箱 badge, ProjectSidebar). */
 export const inboxCount = (projects: ProjectView[]) => projectsWaiting(projects).reduce((n, p) => n + p.waiting, 0);
 
 /** How many things wait on the user in one project's details (open questions to the user + threads to accept). */

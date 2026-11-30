@@ -67,14 +67,17 @@ function goOn() {
 </script>
 
 <template>
-  <Loading v-if="project.isLoading.value || isLoading" class="h-full" />
-  <EmptyState v-else-if="!project.data.value || !thread || !view" :title="$t('找不到这个会话')" :description="$t('它可能已被删除。')">
-    <template #action>
-      <RouterLink v-slot="{ href, navigate }" to="/sessions/new" custom>
-        <el-button tag="a" :href="href" type="primary" @click="navigate">{{ $t("新建会话") }}</el-button>
-      </RouterLink>
-    </template>
-  </EmptyState>
+  <div v-if="project.isLoading.value || isLoading || !project.data.value || !thread || !view" class="flex h-full min-h-0 flex-col">
+    <MobileTopBar />
+    <Loading v-if="project.isLoading.value || isLoading" class="min-h-0 flex-1" />
+    <EmptyState v-else :title="$t('找不到这个会话')" :description="$t('它可能已被删除。')">
+      <template #action>
+        <RouterLink v-slot="{ href, navigate }" to="/sessions/new" custom>
+          <el-button tag="a" :href="href" type="primary" @click="navigate">{{ $t("新建会话") }}</el-button>
+        </RouterLink>
+      </template>
+    </EmptyState>
+  </div>
   <div v-else class="flex h-full min-h-0">
     <div class="flex min-w-0 flex-1 flex-col bg-panel">
       <MobileTopBar v-if="phone">
