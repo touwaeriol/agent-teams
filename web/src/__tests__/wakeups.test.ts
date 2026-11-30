@@ -100,6 +100,10 @@ describe("WakeupButton", () => {
     vi.advanceTimersByTime(1000);
     await flushPromises();
     expect(w.get("[data-wakeup-left]").text()).toBe("01:59");
+    // The narrow panel's header: just how many.
+    const compact = mountWith(WakeupButton, { pid: "p1", no: 7, compact: true });
+    await flushPromises();
+    expect(compact.get("[data-wakeup-pill]").text()).toBe("3");
   });
 
   it("turns orange while a run is due, then fetches again after a minute and moves on to the next", async () => {
@@ -153,6 +157,7 @@ describe("WakeupList", () => {
     expect(rows[1].text()).toContain("已到点 · 等待结果");
     expect(rows[2].text()).toContain("每天 9:00");
     expect(rows[0].text()).toContain("唤醒 dev-1");
+    expect(rows[2].text()).toContain("唤醒 组长");
     await rows[0].get("[data-wakeup-task]").trigger("click");
     expect(w.emitted("task")).toHaveLength(1);
     const plain = mountWith(WakeupList, { pid: "p1", items, tasks: false });

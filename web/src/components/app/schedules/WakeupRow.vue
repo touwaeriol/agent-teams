@@ -22,8 +22,8 @@ const left = computed(() => {
   return countdown(Date.parse(props.item.next_run_at ?? "") - now.value);
 });
 const s = computed(() => props.item);
-/** A member's row names the member; the task gets its own (clickable) part. */
-const whom = computed(() => (s.value.target === "member" ? (s.value.employee ?? $t("员工")) : scheduleTarget(s.value)));
+/** A member's row names the member (the task gets its own, clickable part); the lead is this thread's. */
+const whom = computed(() => (s.value.target === "member" ? (s.value.employee ?? $t("员工")) : s.value.target === "lead" ? $t("组长") : scheduleTarget(s.value)));
 const task = computed(() => (s.value.task_id ? $t("#{no} 任务 {id}", { no: s.value.thread_no ?? "", id: s.value.task_id }) : ""));
 const LINK = "rounded text-[#B4530B] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-[#F0A06B]";
 </script>

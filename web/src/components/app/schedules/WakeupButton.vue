@@ -18,7 +18,11 @@ import WakeupList from "./WakeupList.vue";
 import WakeupPill from "./WakeupPill.vue";
 import { WAKEUP_NOW } from "./wakeups";
 
-const props = withDefaults(defineProps<{ pid: string; no: number; place?: "header" | "composer"; onTask?: () => void }>(), { place: "header", onTask: undefined });
+/** `compact`: the pill without its countdown, for the narrow thread panel's header. */
+const props = withDefaults(defineProps<{ pid: string; no: number; place?: "header" | "composer"; compact?: boolean; onTask?: () => void }>(), {
+  place: "header",
+  onTask: undefined,
+});
 const list = useThreadSchedules(() => props.pid, () => props.no);
 const items = computed(() => activeWakeups(Array.isArray(list.data.value) ? list.data.value : []));
 const now = useNow(() => items.value.length > 0);
@@ -59,7 +63,7 @@ watch(waiting, (runs) => {
     <WakeupPill v-if="phone" :items="items" place="composer" :aria-expanded="open" @click="open = true" />
     <el-popover v-else v-model:visible="open" :disabled="!active" trigger="click" placement="bottom-end" :width="360" :show-arrow="false" popper-class="!p-0 !rounded-xl overflow-hidden">
       <template #reference>
-        <WakeupPill :items="items" place="header" :aria-expanded="open" />
+        <WakeupPill :items="items" place="header" :compact="compact" :aria-expanded="open" />
       </template>
       <WakeupList v-if="open" :pid="pid" :items="items" :tasks="Boolean(onTask)" class="max-h-[min(440px,60vh)]" @task="openTask" @manage="openManage" />
     </el-popover>

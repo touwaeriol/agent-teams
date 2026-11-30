@@ -80,7 +80,7 @@ function setPlanOpen(open: boolean) {
 </script>
 
 <template>
-  <DetailHeader :thread="thread" :expand="expand" :full-href="fullHref" :nav="nav" :closable="closable" @back="emit('back')" @close="emit('close')" @view="(v) => emit('view', v)" />
+  <DetailHeader :thread="thread" :compact="layout !== 'page'" :expand="expand" :full-href="fullHref" :nav="nav" :closable="closable" @back="emit('back')" @close="emit('close')" @view="(v) => emit('view', v)" />
   <SubthreadStrip :pid="pid" :thread="thread" />
   <ChatViewport :cid="thread.id">
     <div :class="cn('at-reading flex min-w-0 flex-col px-5 pb-6 pt-5', layout === 'page' && 'sm:px-6 sm:pt-8')">
