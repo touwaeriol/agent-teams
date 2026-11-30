@@ -5806,6 +5806,25 @@
             "format": "int64",
             "type": "integer"
           },
+          "title_source": {
+            "description": "Where name came from: manual (typed by the user; a generated title never replaces it), generated (the title model), truncated (the first line of a session's first message), fallback (a session started with attachments only)",
+            "enum": [
+              "manual",
+              "generated",
+              "truncated",
+              "fallback"
+            ],
+            "type": "string"
+          },
+          "title_state": {
+            "description": "The title model writing a session's title: pending while it runs, failed when it could not (the name stays); changes come as project events",
+            "enum": [
+              "idle",
+              "pending",
+              "failed"
+            ],
+            "type": "string"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -5864,6 +5883,8 @@
           "workflows_enabled",
           "workflows_disabled",
           "kind",
+          "title_source",
+          "title_state",
           "waiting",
           "threads_active",
           "session_status",
@@ -7802,9 +7823,8 @@
             "type": "string"
           },
           "message": {
-            "description": "The task: the employee's first message",
+            "description": "The task: the employee's first message; required unless attachments are given",
             "maxLength": 50000,
-            "minLength": 1,
             "type": "string"
           },
           "model": {
@@ -7850,7 +7870,7 @@
             "type": "string"
           },
           "title": {
-            "description": "'' = the first line of message",
+            "description": "'' = the first line of message (title_source truncated), or 附件会话（…） when there is only attachments (fallback); a configured title model then writes one (generated)",
             "maxLength": 200,
             "type": "string"
           }
@@ -9238,6 +9258,122 @@
           "solo",
           "truncated",
           "session"
+        ],
+        "type": "object"
+      },
+      "TitleModelAdmin": {
+        "additionalProperties": false,
+        "properties": {
+          "base_url": {
+            "description": "OpenAI-compatible API root (POST {base_url}/chat/completions); empty = https://api.openai.com/v1",
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "key_last4": {
+            "type": "string"
+          },
+          "key_set": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "usable": {
+            "description": "Enabled with a model and a key the server can unseal: sessions get generated titles",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "base_url",
+          "model",
+          "key_set",
+          "key_last4",
+          "usable",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "TitleModelConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "A title model is set up: 用模型重新生成标题 can be offered",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "TitleModelInput": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "description": "New key; omit to keep the saved one",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "base_url": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "clear_key": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "model": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "TitleModelTestInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "description": "Test this key instead of the saved one",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "base_url": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "TitleModelTestOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "title": {
+            "description": "The title the model wrote for a sample conversation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "title"
         ],
         "type": "object"
       },
@@ -11070,6 +11206,114 @@
           }
         },
         "summary": "Change the icon of an admin-created built-in skill",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/title-model": {
+      "get": {
+        "operationId": "admin-get-title-model",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleModelAdmin"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "operationId": "admin-save-title-model",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TitleModelInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleModelAdmin"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/title-model/test": {
+      "post": {
+        "operationId": "admin-test-title-model",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TitleModelTestInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleModelTestOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
         "tags": [
           "admin"
         ]
@@ -16684,6 +16928,48 @@
         ]
       }
     },
+    "/api/projects/{pid}/title": {
+      "post": {
+        "operationId": "generate-project-title",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Name a session with the title model, also over a title the user typed: the project comes back with title_state pending; the result follows as a project event",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/projects/{pid}/uploads": {
       "post": {
         "operationId": "create-upload",
@@ -19559,6 +19845,36 @@
         },
         "tags": [
           "threads"
+        ]
+      }
+    },
+    "/api/title-model/config": {
+      "get": {
+        "operationId": "title-model-config",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleModelConfig"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "projects"
         ]
       }
     },

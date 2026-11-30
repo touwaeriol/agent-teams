@@ -196,6 +196,7 @@ func (s *Server) register(api huma.API, r gin.IRoutes) {
 	s.registerOffice(api)
 	s.registerHealth(api)
 	s.registerVoice(api)
+	s.registerTitles(api)
 	s.registerVoiceStream(r)
 }
 

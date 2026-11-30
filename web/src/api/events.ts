@@ -395,6 +395,9 @@ export function applyProjectEvent(qc: QueryClient, pid: string, type: string, da
 /** Applies one user SSE frame (`/api/events`). Returns a notice text to show, if any. */
 export function applyUserEvent(qc: QueryClient, type: string, data: unknown): string | undefined {
   if (type === "project" || type === "reset") qc.invalidateQueries({ queryKey: keys.projects });
+  const pid = (data as { project_id?: string } | undefined)?.project_id;
+  if (type === "project" && pid) qc.invalidateQueries({ queryKey: keys.project(pid) });
+  if (type === "reset") qc.invalidateQueries({ queryKey: ["project"] });
   if (type === "node" || type === "reset") qc.invalidateQueries({ queryKey: keys.nodes });
   if (type === "memory" || type === "reset") qc.invalidateQueries({ queryKey: keys.userMemory });
   if (type === "notice") return (data as { text?: string })?.text;

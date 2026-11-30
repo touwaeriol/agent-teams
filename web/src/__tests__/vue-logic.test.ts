@@ -31,6 +31,7 @@ class FakeSource {
 }
 
 let wake: (() => void) | null = null;
+let page: { hide: () => void; show: () => void } | null = null;
 
 function stream(startId: string | null = null) {
   FakeSource.all = [];
@@ -45,6 +46,7 @@ function stream(startId: string | null = null) {
     onState: (s) => states.push(s),
     create: (u) => new FakeSource(u) as unknown as EventSource,
     onWake: (fn) => ((wake = fn), () => (wake = null)),
+    onPage: (hide, show) => ((page = { hide, show }), () => (page = null)),
   });
   return { states, events, close };
 }
@@ -104,6 +106,25 @@ describe("openEventStream", () => {
     expect(FakeSource.all[1].url).toBe("/api/projects/p1/events?last_event_id=9");
     expect(s.events).toHaveLength(1);
     s.close();
+    vi.useRealTimers();
+  });
+  it("closes when the page is left and reopens at once from the last id when it comes back from the back/forward cache", () => {
+    vi.useFakeTimers();
+    const s = stream();
+    const first = FakeSource.all[0];
+    first.onopen?.();
+    first.emit("message", "{}", "12");
+    page!.hide();
+    expect(first.closed).toBe(true);
+    vi.advanceTimersByTime(120_000); // frozen in the cache: no watchdog reopening, no backoff
+    expect(FakeSource.all).toHaveLength(1);
+    page!.show();
+    expect(FakeSource.all).toHaveLength(2);
+    expect(FakeSource.all[1].url).toBe("/api/projects/p1/events?last_event_id=12");
+    page!.show(); // a second pageshow does not open another one
+    expect(FakeSource.all).toHaveLength(2);
+    s.close();
+    expect(page).toBeNull();
     vi.useRealTimers();
   });
   it("checks at once when the tab wakes up", () => {
