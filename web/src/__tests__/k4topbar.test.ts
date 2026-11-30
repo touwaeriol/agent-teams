@@ -66,9 +66,11 @@ describe("phone header of the project chat", () => {
     await flushPromises();
     expect(w.find("[data-mobile-topbar]").exists()).toBe(false);
     const header = w.get("[data-desktop-header]");
-    const labels = header.findAll("[aria-label]").map((e) => e.attributes("aria-label"));
-    for (const l of ["项目概览", "资料库", "收起讨论串", "办公室", "更多"]) expect(labels).toContain(l);
-    expect(header.text()).toContain("agent team"); // the project switcher
+    // Every labelled control, in order: the project switcher, then the header's buttons.
+    expect(header.findAll("[aria-label]").map((e) => e.attributes("aria-label"))).toEqual(["切换项目", "项目概览", "资料库", "收起讨论串", "办公室", "更多"]);
+    expect(header.get('[aria-label="切换项目"]').text()).toContain("agent team");
+    expect(header.find('[aria-label="打开侧栏"]').exists()).toBe(false);
+    expect(header.find("[data-project-badge]").exists()).toBe(false);
   });
 });
 
@@ -95,9 +97,12 @@ describe("phone header of a thread", () => {
     const w = mountWith(DetailHeader, { thread: t });
     await flushPromises();
     expect(w.find("[data-mobile-topbar]").exists()).toBe(false);
-    expect(w.find('[aria-label="返回讨论串列表"]').exists()).toBe(true);
-    expect(w.find('[data-capsule="title"]').text()).toContain("#12 员工通信");
-    expect(w.find('[data-capsule="actions"]').exists()).toBe(true);
+    // ‹ · the title capsule · outline · the actions capsule (nodes, resolve/archive, ⋯) · ✕, in order.
+    expect(w.findAll("[aria-label]").map((e) => e.attributes("aria-label"))).toEqual(["返回讨论串列表", "进行中", "会话大纲（0 轮）", "节点：还没有分配节点", "归档讨论串", "讨论串 #12 的操作", "关闭"]);
+    expect(w.findAll("[data-capsule]").map((e) => e.attributes("data-capsule"))).toEqual(["title", "actions"]);
+    expect(w.get('[data-capsule="title"]').text()).toContain("#12 员工通信");
+    expect(w.get('[data-capsule="actions"]').find("[data-node]").exists()).toBe(true);
+    expect(w.find("[data-project-link]").exists()).toBe(false);
   });
 });
 

@@ -4,7 +4,8 @@ import { $t } from "@/i18n";
  * The thread page's phone header (#81 K4): ☰ · in the middle 「项目名 ›」 (back to the project's
  * chat) over the thread capsule, which opens the thread menu (任务 / 交付物 / 成员 / 解决 / 暂停 /
  * 重命名 …; renaming edits the capsule in place) · the overview button, back to the thread list
- * (`back`: the page's toList, which does not grow the history).
+ * (`back`: the page's toList, which does not grow the history). The node status the wide header
+ * shows sits read-only at the top of the menu.
  */
 import { ChevronRight } from "lucide-vue-next";
 import { ref } from "vue";
@@ -15,6 +16,8 @@ import InlineTitle from "@/components/common/InlineTitle.vue";
 import MobileTopBar from "@/components/shell/MobileTopBar.vue";
 import OverviewButton from "@/components/shell/OverviewButton.vue";
 import { useRenameThread } from "../rename";
+import { threadNodes } from "@/lib/threadList";
+import NodeStatus from "../NodeStatus.vue";
 import ThreadMenu from "../ThreadMenu.vue";
 import type { ThreadViewId } from "../threadMenu";
 import type { ThreadNav } from "./detail";
@@ -53,6 +56,12 @@ const CAPSULE =
         @deleted="emit('back')"
       >
         <ThreadCapsule :thread="thread" />
+        <template #info>
+          <li role="none" class="flex items-center gap-2 px-4 py-1.5 text-[13px] text-muted-foreground" data-menu-node>
+            <NodeStatus :thread="thread" :size="14" />
+            <span class="min-w-0 truncate">{{ $t("节点：{label}", { label: threadNodes(thread).label }) }}</span>
+          </li>
+        </template>
       </ThreadMenu>
     </div>
     <template #right><OverviewButton :pid="thread.project_id" @click="emit('back')" /></template>
