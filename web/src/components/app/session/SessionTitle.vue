@@ -20,11 +20,11 @@ const editing = defineModel<boolean>("editing", { default: false });
 const phone = useIsMobile();
 const rename = useRenameProject(() => props.project);
 const pending = computed(() => titlePending(props.project));
-/** Set when a pending title is replaced by the model's: the title fades in over a flash. */
+/** Set when a pending title is replaced by the model's (not by a rename): the title fades in over a flash. */
 const arrived = ref(false);
 watch(
   () => [props.project.name, pending.value] as const,
-  ([name, now], [before, was]) => (arrived.value = was && !now && name !== before),
+  ([name, now], [before, was]) => (arrived.value = was && !now && name !== before && props.project.title_source === "generated"),
 );
 </script>
 
