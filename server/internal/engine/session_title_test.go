@@ -43,7 +43,8 @@ func TestSessionTitles(t *testing.T) {
 		t.Fatal("title model on before the admin set it up")
 	}
 	b.must(403, "PUT", "/api/admin/title-model", map[string]any{"enabled": true}, nil)
-	admin.must(422, "PUT", "/api/admin/title-model", map[string]any{"enabled": true, "model": "light"}, nil) // no key
+	admin.must(422, "PUT", "/api/admin/title-model", map[string]any{"enabled": true, "model": "light"}, nil)                      // no key
+	admin.must(422, "POST", "/api/admin/title-model/test", map[string]any{"base_url": model.URL + "/v1", "api_key": "sk-x"}, nil) // no model saved or typed
 	var saved struct {
 		Usable   bool
 		KeyLast4 string `json:"key_last4"`
@@ -119,6 +120,7 @@ func TestSessionTitles(t *testing.T) {
 		t.Fatalf("attachments only %+v", only)
 	}
 	b.must(422, "POST", "/api/sessions", map[string]any{"message": " ", "role": "dev", "repos": []any{}}, nil)
+	b.must(422, "POST", "/api/sessions", map[string]any{"message": "", "role": "dev", "repos": []any{}, "attachments": []string{"", " "}}, nil) // blank ids are no attachment
 	emp2, open2 := expectOpen(t, w, n, "lead-1")
 	emp2.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(emp2.session), MsgID: open2.FirstMessage.MsgID})
 	if v := project(only.ID); v.TitleSource != "fallback" || v.TitleState != "idle" {
