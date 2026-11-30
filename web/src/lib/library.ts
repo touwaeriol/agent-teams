@@ -115,9 +115,11 @@ export async function fileBase64(file: Blob): Promise<string> {
   return btoa(binary);
 }
 
+export const deliverablePath = (pid: string, id: string) => `/projects/${pid}/deliverables/${id}`;
+
 /** Where an item opens: designs and hosted files in the viewer, everything else at its URL. */
 export function deliverableHref(pid: string, d: Pick<DeliverableView, "id" | "kind" | "url"> & Partial<Pick<DeliverableView, "detail">>): { to?: string; href?: string } {
-  if (d.kind === "design" || (d.detail && isHosted({ detail: d.detail }))) return { to: `/projects/${pid}/deliverables/${d.id}` };
+  if (d.kind === "design" || (d.detail && isHosted({ detail: d.detail }))) return { to: deliverablePath(pid, d.id) };
   return { href: safeHref(d.url) };
 }
 

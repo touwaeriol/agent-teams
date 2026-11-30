@@ -1,7 +1,14 @@
 // Right-click context menu for every webContents. Pure (builds the template; main.ts pops it up).
 import type { ContextMenuParams, MenuItemConstructorOptions } from "electron";
 import { parseHttpUrl } from "./config";
-import { canOpenExternal } from "./navigation";
+import { canOpenExternal, isSameOrigin } from "./navigation";
+
+export const MAX_CONTEXT_TEXT = 20_000;
+
+export type ContextTarget =
+  | { kind: "message"; text: string; url?: string }
+  | { kind: "thread"; url: string; openUrl?: string }
+  | { kind: "deliverable"; url: string; openUrl?: string };
 
 export type ContextMenuInput = Pick<
   ContextMenuParams,
@@ -21,10 +28,13 @@ export interface ContextMenuOptions {
   platform: NodeJS.Platform;
   /** Show 检查元素 at the bottom (development builds only). */
   devTools: boolean;
+  /** Semantic object under the cursor from a same-origin page (`data-ctx`). */
+  target?: ContextTarget | null;
   replaceMisspelling: (word: string) => void;
   addWordToDictionary: (word: string) => void;
   copyText: (text: string) => void;
   openExternal: (url: string) => void;
+  openInNewWindow?: (url: string) => void;
   copyImageAt: (x: number, y: number) => void;
   downloadURL: (url: string) => void;
   inspectElement: (x: number, y: number) => void;
@@ -32,6 +42,37 @@ export interface ContextMenuOptions {
 
 const sep: MenuItemConstructorOptions = { type: "separator" };
 const isSeparator = (item: MenuItemConstructorOptions) => item.type === "separator";
+
+/**
+ * Validates the `[data-ctx]` payload sent by preload.ts: only accepted when the sender frame is
+ * same-origin with `appOrigin`, and every URL (`url`, `openUrl`) is also same-origin.
+ */
+export function validateContextTarget(raw: unknown, senderUrl: string, appOrigin: string): ContextTarget | null {
+  if (!appOrigin || !isSameOrigin(senderUrl, appOrigin) || !raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const checkSameOrigin = (v: unknown): string | undefined | null => {
+    if (v === undefined || v === null || v === "") return undefined;
+    if (typeof v !== "string" || !isSameOrigin(v, appOrigin)) return null;
+    return v;
+  };
+  const url = checkSameOrigin(r.url);
+  const openUrl = checkSameOrigin(r.openUrl);
+  if (url === null || openUrl === null) return null;
+  if (r.kind === "message") {
+    const text = typeof r.text === "string" ? r.text.slice(0, MAX_CONTEXT_TEXT).trimEnd() : "";
+    if (text.trim().length === 0 && !url) return null;
+    return { kind: "message", text, ...(url ? { url } : {}) };
+  }
+  if ((r.kind === "thread" || r.kind === "deliverable") && url) {
+    return { kind: r.kind, url, ...(openUrl ? { openUrl } : {}) };
+  }
+  return null;
+}
+
+function sameUrl(a: string | undefined, b: string | undefined): boolean {
+  if (!a || !b) return false;
+  return (parseHttpUrl(a)?.href ?? a) === (parseHttpUrl(b)?.href ?? b);
+}
 
 function canDownloadImage(raw: string): boolean {
   if (parseHttpUrl(raw)) return true;
@@ -42,6 +83,23 @@ function canDownloadImage(raw: string): boolean {
   } catch {
     return false;
   }
+}
+
+function targetItems(t: ContextTarget | null | undefined, o: ContextMenuOptions): MenuItemConstructorOptions[] {
+  if (!t) return [];
+  if (t.kind === "message") {
+    return [
+      ...(t.text.trim().length > 0 ? [{ label: "复制消息", click: () => o.copyText(t.text) }] : []),
+      ...(t.url ? [{ label: "复制消息链接", click: () => o.copyText(t.url!) }] : []),
+    ];
+  }
+  const copyLabel = t.kind === "thread" ? "复制讨论串链接" : "复制链接";
+  const winUrl = t.openUrl ?? t.url;
+  return [
+    ...(o.openInNewWindow ? [{ label: "在新窗口中打开", click: () => o.openInNewWindow!(winUrl) }] : []),
+    { label: copyLabel, click: () => o.copyText(t.url) },
+    { label: "在浏览器中打开", click: () => o.openExternal(t.url) },
+  ];
 }
 
 function spellItems(p: ContextMenuInput, o: ContextMenuOptions): MenuItemConstructorOptions[] {
@@ -81,6 +139,10 @@ function selectionItems(p: ContextMenuInput): MenuItemConstructorOptions[] {
 
 function linkItems(p: ContextMenuInput, o: ContextMenuOptions): MenuItemConstructorOptions[] {
   if (!canOpenExternal(p.linkURL)) return [];
+  const t = o.target;
+  if (t && (t.kind === "thread" || t.kind === "deliverable") && (sameUrl(p.linkURL, t.url) || sameUrl(p.linkURL, t.openUrl))) {
+    return [];
+  }
   return [
     { label: "复制链接", click: () => o.copyText(p.linkURL) },
     { label: "在浏览器中打开", click: () => o.openExternal(p.linkURL) },
@@ -107,9 +169,20 @@ export function trimSeparators(items: readonly MenuItemConstructorOptions[]): Me
 }
 
 export function contextMenuTemplate(params: ContextMenuInput, opts: ContextMenuOptions): MenuItemConstructorOptions[] {
+  const bizSection = targetItems(opts.target, opts);
   const textSection = params.isEditable ? editItems(params, opts) : selectionItems(params);
   const devSection: MenuItemConstructorOptions[] = opts.devTools
     ? [{ label: "检查元素", click: () => opts.inspectElement(params.x, params.y) }]
     : [];
-  return trimSeparators([...textSection, sep, ...linkItems(params, opts), sep, ...imageItems(params, opts), sep, ...devSection]);
+  return trimSeparators([
+    ...bizSection,
+    sep,
+    ...textSection,
+    sep,
+    ...linkItems(params, opts),
+    sep,
+    ...imageItems(params, opts),
+    sep,
+    ...devSection,
+  ]);
 }

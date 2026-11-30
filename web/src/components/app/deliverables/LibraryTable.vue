@@ -3,6 +3,7 @@ import { $t } from "@/i18n";
 import { ChevronDown, ChevronUp } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import type { DeliverableView } from "@/api/views";
+import { ctxDeliverable } from "@/lib/contextAttrs";
 import { fileIcon, formatDateTime, libraryColumns, sizeOf, typeLabel, type SortKey } from "@/lib/library";
 import { formatBytes } from "@/lib/bytes";
 import { cn } from "@/lib/utils";
@@ -50,7 +51,7 @@ const ariaSort = (k: SortKey) => (props.sort.key === k ? (props.sort.dir === "as
       </button>
       <span class="w-7" />
     </div>
-    <div v-for="d in items" :key="d.id" role="row" class="group flex h-[38px] items-center gap-3 rounded-lg px-3 hover:bg-raised/60">
+    <div v-for="d in items" :key="d.id" role="row" v-bind="ctxDeliverable(pid, d.id)" class="group flex h-[38px] items-center gap-3 rounded-lg px-3 hover:bg-raised/60">
       <span v-for="c in cols" :key="c.key" role="cell" :class="cn('truncate text-muted-foreground', c.className)">
         <ItemLink v-if="c.key === 'name'" :pid="pid" :item="d" class="flex min-w-0 items-center gap-3 text-foreground">
           <component :is="FILE_ICONS[fileIcon(d)]" aria-hidden="true" class="size-[18px] shrink-0 text-muted-foreground" :stroke-width="1.6" />

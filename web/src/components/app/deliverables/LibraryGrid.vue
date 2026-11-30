@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DeliverableView } from "@/api/views";
+import { ctxDeliverable } from "@/lib/contextAttrs";
 import { fileIcon, ownerLabel, sizeOf, typeLabel } from "@/lib/library";
 import { formatBytes } from "@/lib/bytes";
 import { FILE_ICONS } from "../fileIcons";
@@ -11,7 +12,7 @@ defineProps<{ pid: string; items: DeliverableView[] }>();
 
 <template>
   <div class="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
-    <div v-for="d in items" :key="d.id" class="group relative">
+    <div v-for="d in items" :key="d.id" v-bind="ctxDeliverable(pid, d.id)" class="group relative">
       <ItemLink :pid="pid" :item="d" class="flex flex-col overflow-hidden rounded-xl border bg-panel hover:border-input">
         <span class="flex h-24 flex-col items-center justify-center gap-1.5 bg-raised text-muted-foreground">
           <component :is="FILE_ICONS[fileIcon(d)]" class="size-7" :stroke-width="1.4" />

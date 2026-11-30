@@ -10,6 +10,7 @@ import { computed, ref } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import type { ThreadDispatch } from "@/api/views";
 import Markdown from "@/components/Markdown.vue";
+import { CTX_BODY_ATTR, ctxMessage } from "@/lib/contextAttrs";
 import { backLink } from "@/lib/forward";
 import { clock } from "@/lib/utils";
 import Dot from "../Dot.vue";
@@ -29,7 +30,7 @@ const foldStyle = computed(() =>
 </script>
 
 <template>
-  <article class="flex flex-col gap-2.5" data-dispatch>
+  <article v-bind="ctxMessage()" class="flex flex-col gap-2.5" data-dispatch>
     <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
       <Dot :color="dispatch.opened_by === 'user' ? '#8A8F98' : '#C8622A'" :size="8" />
       {{ dispatchSpeaker(dispatch.opened_by) }} · {{ clock(dispatch.at) }}
@@ -40,7 +41,7 @@ const foldStyle = computed(() =>
       <MessageImages :items="dispatch.source.attachments ?? undefined" align="start" small />
       <RouterLink v-if="back" :to="back" class="self-start text-xs hover:text-foreground hover:underline" data-dispatch-back>{{ $t("在统筹会话中查看原消息") }}</RouterLink>
     </blockquote>
-    <div :style="foldStyle" data-brief>
+    <div :style="foldStyle" data-brief v-bind="CTX_BODY_ATTR">
       <Markdown :source="brief" breaks :class="compact ? 'text-sm leading-[26px]' : 'text-[15px] leading-7'" />
     </div>
     <button

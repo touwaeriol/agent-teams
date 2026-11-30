@@ -5,6 +5,7 @@ import { RouterLink } from "vue-router";
 import type { ThreadView } from "@/api/views";
 import ProgressBar from "@/components/app/ProgressBar.vue";
 import StatusPill from "@/components/app/StatusPill.vue";
+import { ctxThread } from "@/lib/contextAttrs";
 import { leadOf, mainProgress, teamText } from "@/lib/present";
 import { timeAgo } from "@/lib/utils";
 import { cardLook, prText } from "./logic";
@@ -15,7 +16,7 @@ const progress = computed(() => mainProgress(props.thread));
 </script>
 
 <template>
-  <RouterLink :to="`/projects/${pid}/threads/${thread.no}`" class="flex flex-col gap-2.5 rounded-xl border bg-panel px-[18px] py-4 hover:border-input">
+  <RouterLink :to="`/projects/${pid}/threads/${thread.no}`" v-bind="ctxThread({ project_id: pid, no: thread.no })" class="flex flex-col gap-2.5 rounded-xl border bg-panel px-[18px] py-4 hover:border-input">
     <span class="flex items-center justify-between gap-3">
       <span class="flex min-w-0 items-center gap-2">
         <span class="font-mono text-xs text-muted-foreground">#{{ thread.no }}</span>

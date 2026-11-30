@@ -3,11 +3,11 @@
 // server directly. The page stays same-origin with its API, so cookies, CSRF, SSE and the voice
 // WebSocket work as in a browser. Everything else (other sites, permissions, deep links) is decided
 // by the pure modules next to this file, always against the current server.
-import { BrowserWindow, Menu, app, clipboard, ipcMain, net, session, shell, type IpcMainInvokeEvent, type WebContents } from "electron";
+import { BrowserWindow, Menu, app, clipboard, ipcMain, net, session, shell, type IpcMainInvokeEvent, type WebContents, type WebFrameMain } from "electron";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { desktopUserAgent, devServerOverride } from "./config";
-import { contextMenuTemplate } from "./contextMenu";
+import { contextMenuTemplate, validateContextTarget, type ContextTarget } from "./contextMenu";
 import { PROTOCOL, deepLinkToUrl, findDeepLink } from "./deeplink";
 import { menuTemplate, isDevToolsShortcut } from "./menu";
 import { canOpenExternal, classifyLink, isSameOrigin, staysInWindow } from "./navigation";
@@ -28,10 +28,13 @@ const isMac = process.platform === "darwin";
 const devMode = !app.isPackaged;
 /** The site's page background (web --background, light theme), shown until its first paint. */
 const SITE_BACKGROUND = "#fafaf8";
+const CONTEXT_TARGET_TTL_MS = 2000;
 
 let mainWindow: BrowserWindow | null = null;
 let pendingUrl: string | null = null; // a deep link that arrived before the window existed
 let quitting = false; // Mac: closing the window only hides it until the app quits
+/** Last `[data-ctx]` annotation sent by preload's capture-phase `contextmenu` listener, consumed once. */
+const contextTargets = new WeakMap<WebContents, { target: ContextTarget; frame: WebFrameMain | null; at: number }>();
 
 const webPreferences = (): Electron.WebPreferences => ({
   contextIsolation: true,
@@ -77,15 +80,26 @@ function guardContents(contents: WebContents) {
     contents.toggleDevTools();
   });
   contents.on("context-menu", (_e, params) => {
+    const stored = contextTargets.get(contents);
+    contextTargets.delete(contents);
     const window = BrowserWindow.fromWebContents(contents);
     if (!window) return;
+    const target =
+      stored &&
+      stored.frame === params.frame &&
+      Date.now() - stored.at <= CONTEXT_TARGET_TTL_MS &&
+      isSameOrigin(params.frameURL || params.pageURL, origin())
+        ? stored.target
+        : null;
     const items = contextMenuTemplate(params, {
       platform: process.platform,
       devTools: devMode,
+      target,
       replaceMisspelling: (word) => contents.replaceMisspelling(word),
       addWordToDictionary: (word) => contents.session.addWordToSpellCheckerDictionary(word),
       copyText: (text) => clipboard.writeText(text),
       openExternal: openInBrowser,
+      openInNewWindow: openChildWindow,
       copyImageAt: (x, y) => contents.copyImageAt(x, y),
       downloadURL: (url) => contents.downloadURL(url),
       inspectElement: (x, y) => contents.inspectElement(x, y),
@@ -94,7 +108,18 @@ function guardContents(contents: WebContents) {
   });
 }
 
-const childWindowOptions = (): Electron.BrowserWindowConstructorOptions => ({ width: 1100, height: 800, webPreferences: webPreferences() });
+const childWindowOptions = (): Electron.BrowserWindowConstructorOptions => ({
+  width: 1100,
+  height: 800,
+  backgroundColor: SITE_BACKGROUND,
+  webPreferences: webPreferences(),
+});
+
+function openChildWindow(url: string) {
+  if (classifyLink(url, origin()) !== "app") return;
+  const win = new BrowserWindow(childWindowOptions());
+  void win.loadURL(url);
+}
 
 function createMainWindow(url: string | null) {
   const state = loadWindowState();
@@ -220,6 +245,14 @@ function setupHost() {
   handle("host:install-update", () => installNow());
   handle("host:open-external", (url) => {
     if (typeof url === "string" && url.startsWith("https://github.com/")) void shell.openExternal(url);
+  });
+  ipcMain.on("host:context-target", (event, raw: unknown) => {
+    const target = validateContextTarget(raw, event.senderFrame?.url ?? "", origin());
+    if (!target) {
+      contextTargets.delete(event.sender);
+      return;
+    }
+    contextTargets.set(event.sender, { target, frame: event.senderFrame, at: Date.now() });
   });
 }
 
