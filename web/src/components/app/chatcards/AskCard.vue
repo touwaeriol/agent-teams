@@ -6,11 +6,11 @@ import { askItems } from "@/lib/ask";
 import AnsweredAsk from "./AnsweredAsk.vue";
 import OpenAsk from "./OpenAsk.vue";
 
-const props = defineProps<{ cid: string; pid: string; question: QuestionView; who?: string }>();
+const props = defineProps<{ cid: string; pid: string; question: QuestionView; who?: string; tray?: boolean }>();
 const items = computed(() => askItems(props.question));
 </script>
 
 <template>
-  <OpenAsk v-if="question.status === 'open'" :key="question.id" :cid="cid" :pid="pid" :question="question" :items="items" :who="who" />
+  <OpenAsk v-if="question.status === 'open'" :key="question.id" :cid="cid" :pid="pid" :question="question" :items="items" :who="who" :tray="tray" />
   <AnsweredAsk v-else :question="question" :items="items" :who="who" />
 </template>
