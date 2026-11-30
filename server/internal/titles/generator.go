@@ -121,7 +121,7 @@ func (g *Generator) run(projectID, userID string, s Settings, key string, force 
 			g.Log.Warn("title: generation failed", "project", projectID, "err", err)
 			state = store.TitleFailed
 		}
-		if err := g.Store.SetTitleState(bg, projectID, state); err != nil {
+		if err := g.Store.EndTitle(bg, projectID, state); err != nil {
 			g.Log.Warn("title: end", "project", projectID, "err", err)
 		}
 	}
