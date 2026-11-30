@@ -14,6 +14,9 @@ export function titleSourceLabel(s: TitleSource): string {
 /** The title model is writing this session's title. */
 export const titlePending = (p: Pick<ProjectView, "title_state"> | undefined) => p?.title_state === "pending";
 
+/** Titles taken from the session's first message (its first line, or 附件会话 for attachments only). */
+const FIRST_LINE: TitleSource[] = ["truncated", "fallback"];
+
 const lines = (rows: (string | false | undefined)[]) => rows.filter(Boolean).join("\n");
 
 /** A session's state for its hover text: 等你处理 while cards wait, else its row mark (进行中 / 已完成 …). */
@@ -30,7 +33,7 @@ export function sessionTip(p: ProjectView): string {
     p.name,
     $t("标题来源：{source}", { source: titleSourceLabel(p.title_source) }),
     p.title_state === "pending" && $t("正在生成标题"),
-    p.title_state === "failed" && $t("标题生成失败，沿用首条消息"),
+    p.title_state === "failed" && (FIRST_LINE.includes(p.title_source) ? $t("标题生成失败，沿用首条消息") : $t("标题生成失败，沿用原标题")),
     status && $t("状态：{status}", { status }),
     $t("创建：{at}", { at: formatDateTime(p.created_at) }),
     $t("最后更新：{at}", { at: formatDateTime(p.updated_at) }),

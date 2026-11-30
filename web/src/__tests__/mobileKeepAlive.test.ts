@@ -200,7 +200,7 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
 
     const lenBefore = window.history.length;
     // Open overview from coordinator -> push (+1)
-    await w.get('button[aria-label="项目概览"]').trigger("click");
+    await w.get("[data-overview-button]").trigger("click");
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe("/projects/p1?sheet=threads"));
     expect(window.history.length).toBe(lenBefore + 1);
 
@@ -241,7 +241,7 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       expect(w.text()).toContain("#12 移动端保活");
       expect(mainMounts).toBe(0);
 
-      await w.get('button[aria-label="返回讨论串列表"]').trigger("click");
+      await w.get("[data-overview-button]").trigger("click");
       await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe("/projects/p1?sheet=threads"));
       for (let i = 0; i < 4; i++) await flushPromises();
       expect(mainMounts).toBe(1);
@@ -316,7 +316,7 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     for (let i = 0; i < 6; i++) await flushPromises();
 
     const lenInApp = window.history.length;
-    await w.get('button[aria-label="返回讨论串列表"]').trigger("click");
+    await w.get("[data-overview-button]").trigger("click");
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe("/projects/p1?sheet=threads"));
     expect(window.history.length).toBe(lenInApp);
     w.unmount();
@@ -335,7 +335,7 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     const w2 = mount(RouterView, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], directRouter, ElementPlus] as never[] } });
     for (let i = 0; i < 6; i++) await flushPromises();
     const lenDirect = window.history.length;
-    await w2.get('button[aria-label="返回讨论串列表"]').trigger("click");
+    await w2.get("[data-overview-button]").trigger("click");
     await vi.waitFor(() => expect(directRouter.currentRoute.value.fullPath).toBe("/projects/p1?sheet=threads"));
     expect(window.history.length).toBe(lenDirect);
     w2.unmount();
@@ -361,7 +361,7 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     for (let i = 0; i < 6; i++) await flushPromises();
 
     const len1 = window.history.length;
-    await w.get('button[aria-label="返回讨论串列表"]').trigger("click");
+    await w.get("[data-overview-button]").trigger("click");
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe("/projects/p1?sheet=threads"));
     expect(window.history.length).toBe(len1);
 
@@ -378,7 +378,9 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
     for (let i = 0; i < 6; i++) await flushPromises();
     expect(w.text()).toContain("#13 返回栈修复");
     const len3 = window.history.length;
-    await w.get('button[aria-label="返回讨论串列表"]').trigger("click");
+    // #12 stays alive (hidden) next to #13: use the shown thread's header.
+    const bar13 = w.findAll("[data-mobile-topbar]").find((b) => b.text().includes("#13"))!;
+    await bar13.get("[data-overview-button]").trigger("click");
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe("/projects/p1?sheet=threads"));
     expect(window.history.length).toBe(len3);
 

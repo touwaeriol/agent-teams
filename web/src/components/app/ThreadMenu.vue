@@ -33,18 +33,20 @@ import {
   Trash2,
   Users,
 } from "lucide-vue-next";
+import { useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys } from "@/api/queries";
-import type { ThreadView } from "@/api/views";
+import type { ThreadView, UserView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import IconMenu from "@/components/common/IconMenu.vue";
 import { useSubtreeActive } from "@/lib/active";
 import { threadActive } from "@/lib/live";
 import { askNotificationPermission } from "@/lib/reminders";
 import { useMountOnce } from "@/lib/mountOnce";
+import { forgetThread } from "@/lib/recentNav";
 import { keyLabel, threadShortcut } from "@/lib/shortcuts";
 import { reminderLabel, reminderPresets } from "@/lib/threadList";
 import { toast } from "@/lib/toast";
@@ -61,9 +63,13 @@ const props = defineProps<{
   /** Listen for Alt+↑ / Alt+↓ / Ctrl+Alt+Enter (the open thread's header). */
   shortcuts?: boolean;
   class?: string;
+  /** The trigger's look instead of the ⋯ icon button (the default slot then replaces the ⋯ icon). */
+  buttonClass?: string;
 }>();
 const emit = defineEmits<{ deleted: []; view: [view: ThreadViewId]; rename: [] }>();
 const router = useRouter();
+const qc = useQueryClient();
+const forget = () => forgetThread(qc.getQueryData<UserView | null>(keys.me)?.id, props.thread.project_id, props.thread.no);
 const menu = ref<InstanceType<typeof IconMenu> | null>(null);
 const confirm = ref<"complete" | "archive" | "delete" | null>(null);
 const customReminder = ref(false);
@@ -80,11 +86,18 @@ const remind = useAction((at: Date) => threadActions.remind(props.thread.id, at)
   success: (t) => $t("会在 {reminderLabel} 提醒你 #{no}", { reminderLabel: reminderLabel(t.remind_at ?? ""), no: no.value }),
 });
 const clearReminder = useAction(() => threadActions.clearReminder(props.thread.id), { invalidate, success: $t("已取消 #{no} 的提醒", { no: props.thread.no }) });
-const archive = useAction(() => threadActions.archive(props.thread.id), { invalidate, success: $t("#{no} 已归档", { no: props.thread.no }) });
+const archive = useAction(() => threadActions.archive(props.thread.id), { invalidate, success: $t("#{no} 已归档", { no: props.thread.no }), onSuccess: forget });
 const complete = useAction(() => threadActions.complete(props.thread.id), { invalidate, success: $t("#{no} 已标记为完成", { no: props.thread.no }) });
 const reopen = useAction(() => threadActions.reopen(props.thread.id), { invalidate, success: $t("#{no} 已重新打开", { no: props.thread.no }) });
 const unarchive = useAction(() => threadActions.unarchive(props.thread.id), { invalidate, success: $t("#{no} 已取消归档", { no: props.thread.no }) });
-const remove = useAction(() => threadActions.remove(props.thread.id), { invalidate, success: $t("#{no} 已删除", { no: props.thread.no }), onSuccess: () => emit("deleted") });
+const remove = useAction(() => threadActions.remove(props.thread.id), {
+  invalidate,
+  success: $t("#{no} 已删除", { no: props.thread.no }),
+  onSuccess: () => {
+    forget();
+    emit("deleted");
+  },
+});
 const items = computed(() => menuItems(props.thread));
 const notice = computed(() => archiveNotice(props.thread.no));
 const doneNotice = computed(() => completeNotice(props.thread.no));
@@ -174,8 +187,8 @@ defineExpose({ resolve });
 </script>
 
 <template>
-  <IconMenu ref="menu" :label="$t('讨论串 #{no} 的操作', { no: thread.no })" :class="props.class" popper-class="w-64" @command="run">
-    <MoreHorizontal :stroke-width="1.8" />
+  <IconMenu ref="menu" :label="$t('讨论串 #{no} 的操作', { no: thread.no })" :class="props.class" popper-class="w-64" :button-class="buttonClass" @command="run">
+    <slot><MoreHorizontal :stroke-width="1.8" /></slot>
     <template #menu>
       <template v-if="nav">
         <el-dropdown-item command="prev" :disabled="!nav.prev"><ArrowUp /> {{ $t("上一个讨论串") }}<kbd class="at-kbd">{{ KEYS.prev }}</kbd></el-dropdown-item>

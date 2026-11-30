@@ -6,6 +6,7 @@ import { useRoute } from "vue-router";
 import { useDeliverables, useThreads } from "@/api/queries";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
+import NavButton from "@/components/shell/NavButton.vue";
 import { useBack } from "@/lib/back";
 import { useSeenDeliverables } from "@/lib/deliverableStrip";
 import Viewer from "./design/Viewer.vue";
@@ -28,10 +29,13 @@ watch(
 
 <template>
   <Loading v-if="list.isLoading.value" class="h-full" />
-  <EmptyState v-else-if="!item" :title="$t('找不到这个交付物')">
-    <template #action>
-      <el-button tag="a" :href="back.href.value" type="primary" @click="back.onClick">{{ $t("返回") }}</el-button>
-    </template>
-  </EmptyState>
+  <div v-else-if="!item" class="flex h-full flex-col">
+    <div class="p-3 md:hidden"><NavButton /></div>
+    <EmptyState class="flex-1" :title="$t('找不到这个交付物')">
+      <template #action>
+        <el-button tag="a" :href="back.href.value" type="primary" @click="back.onClick">{{ $t("返回") }}</el-button>
+      </template>
+    </EmptyState>
+  </div>
   <Viewer v-else :pid="pid" :item="item" :thread="thread" />
 </template>

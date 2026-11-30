@@ -1,0 +1,115 @@
+// @vitest-environment jsdom
+// #81 K4: the phone header is ☰ · the page's centre · round buttons. On the project chat the centre
+// is the project leading to its overview and the right button opens the overview with what waits
+// on the user; on a thread the centre is 「项目名 ›」 over the thread capsule (the thread menu) and the
+// right button goes back to the list (toList: covered with the history length in
+// mobileKeepAlive.test.ts). From md up the headers stay as they were.
+import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import { flushPromises, mount } from "@vue/test-utils";
+import ElementPlus from "element-plus";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { keys } from "@/api/queries";
+import type { ProjectView } from "@/api/views";
+import DetailHeader from "@/components/app/thread/DetailHeader.vue";
+import OverviewButton from "@/components/shell/OverviewButton.vue";
+import { waitingCount } from "@/lib/inbox";
+import MainHeader from "@/pages/main/MainHeader.vue";
+import { question, thread } from "./fixtures";
+
+const project = { id: "p1", name: "agent team", pinned: false, archived: false, repos: [], icon: "" } as unknown as ProjectView;
+const waiting = {
+  questions: [question("q1"), question("q2", { status: "answered" }), question("q3", { audience: "lead" }), question("q4")],
+  reviews: [thread(7)],
+};
+
+function screen(phone: boolean) {
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width") ? phone : !phone, addEventListener() {}, removeEventListener() {} }));
+}
+
+function mountWith(c: unknown, props: Record<string, unknown>) {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const body = url.includes("/projects/p1/waiting") ? waiting : url.match(/\/api\/projects\/p1$/) ? project : [];
+    return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(keys.waiting("p1"), waiting);
+  qc.setQueryData(keys.project("p1"), project);
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
+  return mount(c as never, { props: props as never, global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] } });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("phone header of the project chat", () => {
+  it("leads the project to its overview and opens the overview from the right, with a waiting badge", async () => {
+    screen(true);
+    const w = mountWith(MainHeader, { project, threads: [], panel: "none" });
+    await flushPromises();
+    expect(w.find("[data-desktop-header]").exists()).toBe(false);
+    const bar = w.get("[data-mobile-topbar]");
+    expect(bar.get("[data-project-badge]").attributes("href")).toBe("/projects/p1/overview");
+    expect(bar.text()).toContain("agent team");
+    expect(bar.find('[aria-label="打开侧栏"]').exists()).toBe(true);
+    expect(bar.get("[data-waiting-badge]").text()).toBe("3"); // q1, q4 and the thread to accept
+    await bar.get("[data-overview-button]").trigger("click");
+    expect(w.emitted("overview")).toHaveLength(1);
+  });
+
+  it("keeps the wide header as it was", async () => {
+    screen(false);
+    const w = mountWith(MainHeader, { project, threads: [], panel: "threads" });
+    await flushPromises();
+    expect(w.find("[data-mobile-topbar]").exists()).toBe(false);
+    const header = w.get("[data-desktop-header]");
+    const labels = header.findAll("[aria-label]").map((e) => e.attributes("aria-label"));
+    for (const l of ["项目概览", "资料库", "收起讨论串", "办公室", "更多"]) expect(labels).toContain(l);
+    expect(header.text()).toContain("agent team"); // the project switcher
+  });
+});
+
+describe("phone header of a thread", () => {
+  const t = thread(12, { id: "t12", title: "员工通信", project_id: "p1" });
+
+  it("shows 「项目名 ›」 over the thread capsule (the thread menu) and goes back to the list from the right", async () => {
+    screen(true);
+    const w = mountWith(DetailHeader, { thread: t });
+    await flushPromises();
+    const bar = w.get("[data-mobile-topbar]");
+    const link = bar.get("[data-project-link]");
+    expect(link.attributes("href")).toBe("/projects/p1");
+    expect(link.text()).toContain("agent team");
+    const capsule = bar.get('button[aria-label="讨论串 #12 的操作"]');
+    expect(capsule.text()).toContain("#12 员工通信");
+    expect(bar.find('[aria-label="返回讨论串列表"]').exists()).toBe(false);
+    await bar.get("[data-overview-button]").trigger("click");
+    expect(w.emitted("back")).toHaveLength(1);
+  });
+
+  it("keeps the wide thread header (‹, capsule, actions)", async () => {
+    screen(false);
+    const w = mountWith(DetailHeader, { thread: t });
+    await flushPromises();
+    expect(w.find("[data-mobile-topbar]").exists()).toBe(false);
+    expect(w.find('[aria-label="返回讨论串列表"]').exists()).toBe(true);
+    expect(w.find('[data-capsule="title"]').text()).toContain("#12 员工通信");
+    expect(w.find('[data-capsule="actions"]').exists()).toBe(true);
+  });
+});
+
+describe("waiting badge", () => {
+  it("counts open questions to the user and threads to accept", () => {
+    expect(waitingCount(waiting as never)).toBe(3);
+    expect(waitingCount(undefined)).toBe(0);
+  });
+  it("shows no badge when nothing waits", async () => {
+    screen(true);
+    const w = mountWith(OverviewButton, { pid: "p2" });
+    await flushPromises();
+    expect(w.find("[data-waiting-badge]").exists()).toBe(false);
+  });
+});

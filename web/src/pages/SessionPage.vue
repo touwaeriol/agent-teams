@@ -4,7 +4,7 @@
 // wide screens, a drawer on narrow ones). A finished round reads 已完成 and asks 问题解决了吗？
 // under the last reply; 已解决 completes the thread (the next message reopens it).
 import { $t } from "@/i18n";
-import { CodeXml, PanelRight, X } from "lucide-vue-next";
+import { CodeXml, Info, PanelRight, X } from "lucide-vue-next";
 import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useQueryClient } from "@tanstack/vue-query";
@@ -25,7 +25,9 @@ import ThreadWakeups from "@/components/app/thread/ThreadWakeups.vue";
 import PlanChecklist from "@/components/app/plan/PlanChecklist.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import { useMedia } from "@/lib/media";
+import { useIsMobile, useMedia } from "@/lib/media";
+import MobileTopBar from "@/components/shell/MobileTopBar.vue";
+import { ROUND_BUTTON } from "@/components/shell/shell";
 import { threadPhase } from "@/lib/phase";
 import { leadOf, threadLook } from "@/lib/present";
 
@@ -36,6 +38,8 @@ const pid = computed(() => String(route.params.pid ?? ""));
 const project = useProject(pid);
 const { thread, isLoading } = useThreadByNo(pid, 1);
 const wide = useMedia("(min-width: 1024px)");
+/** Phones: the three-part header (☰ · title · 会话信息 and ⋯). */
+const phone = useIsMobile();
 /** 会话信息: closed by default on every screen. */
 const panel = ref(false);
 const renaming = ref(false);
@@ -73,7 +77,16 @@ function goOn() {
   </EmptyState>
   <div v-else class="flex h-full min-h-0">
     <div class="flex min-w-0 flex-1 flex-col bg-panel">
-      <header class="flex h-14 shrink-0 items-center gap-2.5 border-b px-4">
+      <MobileTopBar v-if="phone">
+        <div class="flex min-w-0 items-center gap-1.5"><SessionTitle v-model:editing="renaming" :project="project.data.value" /></div>
+        <template #right>
+          <button type="button" :aria-label="$t('显示会话信息')" :title="$t('会话信息')" :class="ROUND_BUTTON" data-testid="panel-toggle" @click="panel = true">
+            <Info class="size-5" :stroke-width="1.8" />
+          </button>
+          <SessionMenu :project="project.data.value" @rename="renaming = true" />
+        </template>
+      </MobileTopBar>
+      <header v-else class="flex h-14 shrink-0 items-center gap-2.5 border-b px-4">
         <CodeXml class="size-4 shrink-0 text-muted-foreground" />
         <SessionTitle v-model:editing="renaming" :project="project.data.value" />
         <StatusPill v-if="look" :tone="look.tone" :label="look.label" :spin="look.spin" :icon="look.icon" data-testid="session-status" />

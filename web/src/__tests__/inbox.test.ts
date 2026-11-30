@@ -24,11 +24,3 @@ describe("inbox", () => {
     expect(items[0]!.project).toBe(b);
   });
 });
-
-describe("isTabPage", () => {
-  it("is true only on the three tab pages", async () => {
-    const { isTabPage } = await import("@/components/shell/tabs");
-    expect(["/projects", "/inbox", "/me", "/me/"].map(isTabPage)).toEqual([true, true, true, true]);
-    expect(["/projects/p1", "/settings/team", "/"].map(isTabPage)).toEqual([false, false, false]);
-  });
-});
