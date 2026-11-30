@@ -35,7 +35,7 @@ async function open(path: string, route: string, page: unknown, seed: (qc: Query
   seed(qc);
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: route, component: page as never }, { path: "/:p(.*)*", component: { render: () => null } }] });
   await router.push(path);
-  const stubs = { ChatViewport: true, ThreadChat: true, LeadComposer: true, PendingDock: true, ThreadWakeups: true, SessionWorkspace: true, ThreadDetail: true, NewSessionControls: true, SessionRepos: true, NewSessionOptions: true };
+  const stubs = { ChatViewport: true, ThreadChat: true, LeadComposer: true, PendingDock: true, WakeupButton: true, SessionWorkspace: true, ThreadDetail: true, NewSessionControls: true, SessionRepos: true, NewSessionOptions: true };
   const w = mount(defineComponent({ render: () => h(RouterView) }), { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[], stubs } });
   await flushPromises();
   return { w, router };
