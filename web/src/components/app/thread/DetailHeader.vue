@@ -17,10 +17,11 @@ import NodeStatus from "../NodeStatus.vue";
 import OutlineButton from "../outline/OutlineButton.vue";
 import ResolveButton from "../ResolveButton.vue";
 import ThreadMark from "../ThreadMark.vue";
+import InlineTitle from "@/components/common/InlineTitle.vue";
+import { useRenameThread } from "../rename";
 import ThreadMenu from "../ThreadMenu.vue";
 import type { ThreadViewId } from "../threadMenu";
 import type { ExpandLink, ThreadNav } from "./detail";
-import TitleEdit from "./TitleEdit.vue";
 
 const props = withDefaults(defineProps<{ thread: ThreadView; expand?: ExpandLink; fullHref?: string; nav?: ThreadNav; closable?: boolean }>(), {
   expand: undefined,
@@ -33,6 +34,7 @@ const look = computed(() => threadLook(props.thread));
 const mark = computed(() => threadMark(props.thread));
 const progress = computed(() => mainProgress(props.thread));
 const renaming = ref(false);
+const rename = useRenameThread(() => props.thread);
 const PILL = "border border-[#E7E5E0] bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.05)] dark:border-border";
 </script>
 
@@ -55,7 +57,7 @@ const PILL = "border border-[#E7E5E0] bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.05
         data-capsule="title"
       >
         <ThreadMark :thread="thread" :mark="mark" class="!mt-0" />
-        <TitleEdit v-if="renaming" :thread="thread" @done="renaming = false" />
+        <InlineTitle v-if="renaming" :value="thread.title" :label="$t('重命名 #{no}', { no: thread.no })" @save="rename.mutate" @done="renaming = false" />
         <template v-else>
           <Pin v-if="thread.pinned_at" class="size-3 shrink-0 rotate-45 text-muted-foreground" :stroke-width="2" :aria-label="$t('已置顶')" />
           <span aria-current="page" class="truncate text-[13px] font-medium" @dblclick="renaming = true">#{{ thread.no }} {{ thread.title }}</span>
