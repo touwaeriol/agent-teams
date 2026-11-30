@@ -17,6 +17,10 @@ export const projectsWaiting = (projects: ProjectView[]) => projects.filter((p) 
 /** How many things wait in total (the tab bar's badge). */
 export const inboxCount = (projects: ProjectView[]) => projectsWaiting(projects).reduce((n, p) => n + p.waiting, 0);
 
+/** How many things wait on the user in one project's details (open questions to the user + threads to accept). */
+export const waitingCount = (w: Waiting | undefined) =>
+  (w?.questions ?? []).filter((q) => q.audience === "user" && q.status === "open").length + (w?.reviews?.length ?? 0);
+
 /** Every waiting item of the given projects, newest first. */
 export function inboxItems(entries: { project: ProjectView; waiting: Waiting | undefined }[]): InboxItem[] {
   const items: InboxItem[] = [];

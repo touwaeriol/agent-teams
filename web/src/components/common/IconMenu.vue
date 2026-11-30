@@ -11,10 +11,12 @@ import { nextTick, ref } from "vue";
 import { cn } from "@/lib/utils";
 import DropdownMenu from "./DropdownMenu.vue";
 
-withDefaults(defineProps<{ label: string; class?: string; placement?: "bottom-end" | "bottom-start"; popperClass?: string }>(), {
+/** buttonClass replaces the icon button's look (a capsule that opens the menu). */
+withDefaults(defineProps<{ label: string; class?: string; placement?: "bottom-end" | "bottom-start"; popperClass?: string; buttonClass?: string }>(), {
   placement: "bottom-end",
   class: undefined,
   popperClass: "w-44",
+  buttonClass: undefined,
 });
 const emit = defineEmits<{ command: [command: string] }>();
 const open = ref(false);
@@ -43,12 +45,12 @@ const ICON =
   <el-tooltip v-if="live" :content="label" placement="bottom" :show-after="300" :hide-after="0" effect="dark" :show-arrow="false" :offset="6" :disabled="open">
     <span ref="root" :class="cn('inline-flex', $props.class)">
       <DropdownMenu ref="menu" :placement="placement" :popper-class="popperClass" @command="(c: string) => emit('command', c)" @open="(v: boolean) => (open = v)">
-        <button type="button" :aria-label="label" :class="ICON"><slot /></button>
+        <button type="button" :aria-label="label" :class="buttonClass ?? ICON"><slot /></button>
         <template #menu><slot name="menu" /></template>
       </DropdownMenu>
     </span>
   </el-tooltip>
   <span v-else :class="cn('inline-flex', $props.class)" @pointerenter="onEnter" @focusin="onFocus">
-    <button type="button" :aria-label="label" aria-haspopup="menu" :class="ICON" @click="wake('click')"><slot /></button>
+    <button type="button" :aria-label="label" aria-haspopup="menu" :class="buttonClass ?? ICON" @click="wake('click')"><slot /></button>
   </span>
 </template>
