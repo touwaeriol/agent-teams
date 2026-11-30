@@ -46,10 +46,12 @@ export function followIndex(cards: QuestionView[], current: string | undefined, 
 
 /** A plan's top-level list items (its steps) and, without a list, its first line. */
 export function planSummary(plan: string): { steps: number; first: string } {
-  const items = plan.split("\n").flatMap((l) => {
-    const m = /^ {0,3}(?:\d+[.)]|[-*+])\s+(?:\[[ xX]\]\s+)?(.+)$/.exec(l);
-    return m ? [m[1].trim()] : [];
+  const all = plan.split("\n").flatMap((l) => {
+    const m = /^(\s*)(?:\d+[.)]|[-*+])\s+(?:\[[ xX]\]\s+)?(.+)$/.exec(l);
+    return m ? [{ indent: m[1].length, text: m[2].trim() }] : [];
   });
+  const top = Math.min(...all.map((i) => i.indent));
+  const items = all.filter((i) => i.indent === top).map((i) => i.text);
   if (items.length) return { steps: items.length, first: items[0] };
   const line = plan.split("\n").find((l) => l.trim()) ?? "";
   return { steps: 0, first: line.replace(/^#+\s*/, "").trim() };

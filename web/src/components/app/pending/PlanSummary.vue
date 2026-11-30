@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { $t } from "@/i18n";
 /** A plan approval in the tray: only its summary (共 N 步 + the first step) and 定位到计划; approving happens on the card in the chat. */
 import { computed } from "vue";
 import type { QuestionView } from "@/api/views";

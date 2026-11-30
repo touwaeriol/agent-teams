@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { $t } from "@/i18n";
 /** One request: who asks, the platform's warning, 允许 / 拒绝 (the answer values the server checks stay Chinese). Drawn in the pending-cards tray (no frame of its own). */
 import { ref } from "vue";
 import type { QuestionView } from "@/api/views";

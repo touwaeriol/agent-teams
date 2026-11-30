@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { $t } from "@/i18n";
 /** The coordinator's line under its tray: cards waiting in the project's other threads, counted per thread, and 去待处理 →. */
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
