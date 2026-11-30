@@ -13,7 +13,8 @@ import IconButton from "@/components/common/IconButton.vue";
 import { useMountOnce } from "@/lib/mountOnce";
 import { cn } from "@/lib/utils";
 import { listView } from "@/lib/threadListView";
-import { OVERVIEW_TABS, type OverviewTab } from "./logic";
+import { type OverviewTab } from "@/lib/overviewTab";
+import { OVERVIEW_TABS } from "./logic";
 import PanelList from "./PanelList.vue";
 
 const props = withDefaults(defineProps<{ pid: string; tab: OverviewTab; threads: ThreadView[]; loading: boolean; userId: string; active?: boolean }>(), {

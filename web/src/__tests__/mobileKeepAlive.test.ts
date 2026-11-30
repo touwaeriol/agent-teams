@@ -492,7 +492,7 @@ describe("useScrollMemory & useChatScroll KeepAlive/unmount persistence", () => 
     Object.defineProperty(box, "clientHeight", { configurable: true, value: 400 });
     box.scrollTop = 1600;
     const endFollows: number[] = [];
-    Element.prototype.scrollIntoView = vi.fn(function (this: HTMLElement) {
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
       if (this.id === "msg-10") box.scrollTop = 200;
       else if (this.id === "msg-20") box.scrollTop = 320;
       else endFollows.push(1);
@@ -517,6 +517,69 @@ describe("useScrollMemory & useChatScroll KeepAlive/unmount persistence", () => 
     expect(readScroll("c_jump")).toEqual({ fromBottom: 1280 });
 
     w.unmount();
+  });
+
+  it("falls back to restore() and follow() when an initial ?msg= jump misses or fails to load", async () => {
+    const newer = [message("20", { role: "user", content: "u20", created_at: "2026-11-14T11:00:00Z" })];
+    let failOlder = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input instanceof Request ? input : new Request(String(input));
+      const url = new URL(req.url, "http://x");
+      if (url.pathname.endsWith("/messages")) {
+        const before = url.searchParams.get("before");
+        if (before && failOlder) return new Response("boom", { status: 500 });
+        return Response.json(before ? { items: [], next_cursor: null } : { items: newer, next_cursor: "20" });
+      }
+      return Response.json([]);
+    });
+
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
+
+    // 1. Saved scroll position exists: missing target (?msg=999) falls back to restoring the saved offset.
+    writeScroll("c_miss_saved", { fromBottom: 500 });
+    const qc1 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let jump1!: (t: JumpTarget) => Promise<boolean>;
+    const Pane1 = defineComponent({
+      setup() {
+        jump1 = useJumpToMessage("c_miss_saved").jump;
+        return () => h(ChatViewport, { cid: "c_miss_saved" }, { default: () => h(Chat as never, { cid: "c_miss_saved" }) });
+      },
+    });
+    const w1 = mount(Pane1, { global: { plugins: [[VueQueryPlugin, { queryClient: qc1 }], router] as never[] }, attachTo: document.body });
+    const box1 = w1.get("[data-chat-scroll]").element as HTMLElement;
+    Object.defineProperty(box1, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(box1, "clientHeight", { configurable: true, value: 400 });
+    // Start jump immediately while messages load, simulating CoordinatorChat's ?msg=999 entry:
+    const p1 = jump1({ message: 999 });
+    expect(await p1).toBe(false);
+    await flushPromises();
+    expect(box1.scrollTop).toBe(1100); // 2000 - 400 - 500 = 1100
+    w1.unmount();
+
+    // 2. No saved scroll & older page fetch fails: falls back to bottom and calls follow() (scrollIntoView end).
+    failOlder = true;
+    const endScrolls: ScrollIntoViewOptions[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation((opts) => {
+      if (opts && typeof opts === "object") endScrolls.push(opts);
+    });
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let jump2!: (t: JumpTarget) => Promise<boolean>;
+    const Pane2 = defineComponent({
+      setup() {
+        jump2 = useJumpToMessage("c_miss_bottom").jump;
+        return () => h(ChatViewport, { cid: "c_miss_bottom" }, { default: () => h(Chat as never, { cid: "c_miss_bottom" }) });
+      },
+    });
+    const w2 = mount(Pane2, { global: { plugins: [[VueQueryPlugin, { queryClient: qc2 }], router] as never[] }, attachTo: document.body });
+    const box2 = w2.get("[data-chat-scroll]").element as HTMLElement;
+    Object.defineProperty(box2, "scrollHeight", { configurable: true, value: 1800 });
+    Object.defineProperty(box2, "clientHeight", { configurable: true, value: 400 });
+    const p2 = jump2({ message: 999 });
+    expect(await p2).toBe(false);
+    await flushPromises();
+    expect(box2.scrollTop).toBe(1400); // max = 1800 - 400 = 1400
+    expect(endScrolls).toContainEqual({ block: "end" });
+    w2.unmount();
   });
 
   it("ChatViewport, ChatRail and OutlineButton stop listeners and close outline when subtree deactivates", async () => {

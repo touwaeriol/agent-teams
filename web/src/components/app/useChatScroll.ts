@@ -42,7 +42,7 @@ export function useChatScroll(cid: () => string | undefined, end: Ref<HTMLElemen
 
   const follow = () => {
     const id = cid();
-    if (active.value && id && !isJumping(id) && restored === id && following) end.value?.scrollIntoView?.({ block: "end" });
+    if (active.value && id && !isJumping(id) && restored === id && following) end.value?.scrollIntoView({ block: "end" });
   };
 
   const listen = () => {
@@ -51,19 +51,28 @@ export function useChatScroll(cid: () => string | undefined, end: Ref<HTMLElemen
     cancelPending = null;
     const id = cid();
     if (!active.value || !id) return;
-    const stopJump = onConversationJump(id, (el) => {
-      cancelPending?.();
-      jumpedCid = id;
-      restored = id;
-      following = false;
-      const box = scrollParent(end.value) ?? scrollParent(el);
-      if (!box || box.scrollHeight <= box.clientHeight) return;
-      const top = centeredTop(box, el);
-      const mark = scrollMarkOf({ scrollTop: top ?? box.scrollTop, scrollHeight: box.scrollHeight, clientHeight: box.clientHeight });
-      following = mark.fromBottom === 0;
-      smoothTarget = top !== null ? { top, until: performance.now() + SMOOTH_GUARD_MS } : null;
-      writeScroll(id, mark);
-    });
+    const stopJump = onConversationJump(
+      id,
+      (el) => {
+        cancelPending?.();
+        jumpedCid = id;
+        restored = id;
+        following = false;
+        const box = scrollParent(end.value) ?? scrollParent(el);
+        if (!box || box.scrollHeight <= box.clientHeight) return;
+        const top = centeredTop(box, el);
+        const mark = scrollMarkOf({ scrollTop: top ?? box.scrollTop, scrollHeight: box.scrollHeight, clientHeight: box.clientHeight });
+        following = mark.fromBottom === 0;
+        smoothTarget = top !== null ? { top, until: performance.now() + SMOOTH_GUARD_MS } : null;
+        writeScroll(id, mark);
+      },
+      () => {
+        if (ready()) {
+          restore();
+          follow();
+        }
+      },
+    );
     const box = scrollParent(end.value);
     if (!box) {
       detach = stopJump;

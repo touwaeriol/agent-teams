@@ -7,8 +7,8 @@ import { useMe } from "@/api/queries";
 import type { ProjectView, ThreadView } from "@/api/views";
 import { homeOf } from "@/components/app/session/session";
 import { detailViewOf } from "@/components/app/thread/detail";
+import { overviewTabOf } from "@/lib/overviewTab";
 import { readLocal, writeLocal } from "@/lib/persist";
-import { overviewTabOf } from "@/pages/main/logic";
 
 const KEY = "board:v1:";
 // /projects/:pid, /projects/:pid/threads/:no, /projects/:pid/threads/:no/:tab (settings, overview, full… are not boards).
