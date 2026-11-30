@@ -3,6 +3,7 @@ import { $t } from "@/i18n";
 /**
  * 「≡ N」 in a chat's header (session, thread, coordinator): opens the conversation outline, a
  * 380px popover under it on desktop and a bottom drawer on phones. The rail's 打开大纲 opens it too.
+ * `place`: the header copy shows on desktop only, the dock copy (above the message box) on phones only.
  */
 import { List } from "lucide-vue-next";
 import { computed, ref } from "vue";
@@ -12,10 +13,11 @@ import { cn } from "@/lib/utils";
 import OutlinePanel from "./OutlinePanel.vue";
 import { outlineOpen, setOutlineOpen } from "./state";
 
-const props = defineProps<{ cid: string | undefined }>();
+const props = withDefaults(defineProps<{ cid: string | undefined; place?: "header" | "dock" }>(), { place: "header" });
 const turns = useUserTurns(() => props.cid);
 const count = computed(() => turns.data.value?.length ?? 0);
 const phone = useIsMobile();
+const here = computed(() => phone.value === (props.place === "dock"));
 const panel = ref<InstanceType<typeof OutlinePanel> | null>(null);
 const open = computed({
   get: () => outlineOpen(props.cid),
@@ -26,7 +28,7 @@ const BUTTON = "flex h-8 shrink-0 items-center gap-1 rounded-lg px-1.5 text-[#4A
 </script>
 
 <template>
-  <template v-if="cid">
+  <template v-if="here && cid">
     <button v-if="phone" type="button" :aria-label="label" :title="label" :aria-expanded="open" :class="cn(BUTTON, open && 'bg-raised')" data-outline-button @click="open = true">
       <List class="size-[17px]" :stroke-width="1.8" />
       <span class="text-xs tabular-nums">{{ count }}</span>
