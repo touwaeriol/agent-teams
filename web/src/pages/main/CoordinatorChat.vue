@@ -13,6 +13,7 @@ import Chat from "@/components/app/Chat.vue";
 import WaitingCard from "@/components/app/cards/WaitingCard.vue";
 import Loading from "@/components/common/Loading.vue";
 import { chatQuestions } from "@/lib/ask";
+import { projectMessagePath } from "@/lib/contextAttrs";
 import { isSelecting, messageAnchor, selection, startSelecting, toggle } from "@/lib/forward";
 
 const props = defineProps<{ pid: string; coordinator?: CoordinatorView; threads: ThreadView[] }>();
@@ -58,6 +59,7 @@ watch(
     :pid="pid"
     :threads="threads"
     :inserts="inserts"
+    :message-url="(id) => projectMessagePath(pid, id)"
     speaker-color="#C8622A"
     forwardable
     :selecting="selecting"

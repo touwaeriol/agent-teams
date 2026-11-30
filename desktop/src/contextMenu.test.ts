@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { EditFlags, MenuItemConstructorOptions } from "electron";
-import { contextMenuTemplate, trimSeparators, type ContextMenuInput, type ContextMenuOptions } from "./contextMenu";
+import {
+  MAX_CONTEXT_TEXT,
+  contextMenuTemplate,
+  trimSeparators,
+  validateContextTarget,
+  type ContextMenuInput,
+  type ContextMenuOptions,
+} from "./contextMenu";
 
 const defaultFlags = (overrides: Partial<EditFlags> = {}): EditFlags => ({
   canUndo: false,
@@ -34,6 +41,7 @@ function makeOpts(overrides: Partial<ContextMenuOptions> = {}) {
     addWordToDictionary: vi.fn<(word: string) => void>(),
     copyText: vi.fn<(text: string) => void>(),
     openExternal: vi.fn<(url: string) => void>(),
+    openInNewWindow: vi.fn<(url: string) => void>(),
     copyImageAt: vi.fn<(x: number, y: number) => void>(),
     downloadURL: vi.fn<(url: string) => void>(),
     inspectElement: vi.fn<(x: number, y: number) => void>(),
@@ -235,5 +243,145 @@ describe("trimSeparators", () => {
     expect(trimSeparators([])).toEqual([]);
     expect(trimSeparators([sep, sep])).toEqual([]);
     expect(view(trimSeparators([sep, sep, item("A"), sep, sep, sep, item("B"), sep]))).toEqual(["A", "---", "B"]);
+  });
+});
+
+describe("validateContextTarget", () => {
+  const app = "https://agent.prophey.ai";
+  const page = "https://agent.prophey.ai/projects/p1";
+
+  it("accepts same-origin message, thread and deliverable targets and caps message text", () => {
+    expect(validateContextTarget({ kind: "message", text: "  hello\n\n  " }, page, app)).toEqual({
+      kind: "message",
+      text: "  hello",
+    });
+    expect(validateContextTarget({ kind: "message", text: "a".repeat(MAX_CONTEXT_TEXT + 50), url: `${app}/projects/p1?msg=9` }, page, app)).toEqual({
+      kind: "message",
+      text: "a".repeat(MAX_CONTEXT_TEXT),
+      url: `${app}/projects/p1?msg=9`,
+    });
+    expect(
+      validateContextTarget(
+        { kind: "thread", url: `${app}/projects/p1/threads/80`, openUrl: `${app}/projects/p1/threads/80/full` },
+        page,
+        app,
+      ),
+    ).toEqual({
+      kind: "thread",
+      url: `${app}/projects/p1/threads/80`,
+      openUrl: `${app}/projects/p1/threads/80/full`,
+    });
+    expect(validateContextTarget({ kind: "deliverable", url: `${app}/projects/p1/deliverables/dl_1` }, page, app)).toEqual({
+      kind: "deliverable",
+      url: `${app}/projects/p1/deliverables/dl_1`,
+    });
+  });
+
+  it("rejects foreign senders, cross-origin URLs, unknown kinds and empty targets", () => {
+    const validThread = { kind: "thread", url: `${app}/projects/p1/threads/80` };
+    expect(validateContextTarget(validThread, "file:///app/connect/index.html", app)).toBeNull();
+    expect(validateContextTarget(validThread, "https://github.com/login", app)).toBeNull();
+    expect(validateContextTarget(validThread, page, "")).toBeNull();
+
+    expect(validateContextTarget({ kind: "thread", url: "https://evil.example/threads/80" }, page, app)).toBeNull();
+    expect(
+      validateContextTarget(
+        { kind: "thread", url: `${app}/projects/p1/threads/80`, openUrl: "https://evil.example/full" },
+        page,
+        app,
+      ),
+    ).toBeNull();
+    expect(validateContextTarget({ kind: "message", text: "hi", url: "javascript:alert(1)" }, page, app)).toBeNull();
+    expect(validateContextTarget({ kind: "message", text: "   " }, page, app)).toBeNull();
+    expect(validateContextTarget({ kind: "deliverable" }, page, app)).toBeNull();
+    expect(validateContextTarget(null, page, app)).toBeNull();
+  });
+});
+
+describe("business context menu items", () => {
+  const app = "https://agent.prophey.ai";
+
+  it("places message actions ahead of generic selection/link items, omitting 复制消息链接 without url", () => {
+    const { opts, spies } = makeOpts();
+    const withUrl = contextMenuTemplate(
+      makeParams({ selectionText: "部分文字", linkURL: "https://github.com/touwaeriol/agent-teams" }),
+      {
+        ...opts,
+        target: { kind: "message", text: "完整消息正文", url: `${app}/projects/p1?msg=42` },
+      },
+    );
+    expectCleanSeparators(withUrl);
+    expect(view(withUrl)).toEqual([
+      "复制消息",
+      "复制消息链接",
+      "---",
+      "复制",
+      "全选",
+      "---",
+      "复制链接",
+      "在浏览器中打开",
+    ]);
+    clickByLabel(withUrl, "复制消息");
+    expect(spies.copyText).toHaveBeenCalledWith("完整消息正文");
+    clickByLabel(withUrl, "复制消息链接");
+    expect(spies.copyText).toHaveBeenCalledWith(`${app}/projects/p1?msg=42`);
+
+    const withoutUrl = contextMenuTemplate(makeParams(), {
+      ...opts,
+      target: { kind: "message", text: "讨论串消息" },
+    });
+    expect(view(withoutUrl)).toEqual(["复制消息"]);
+  });
+
+  it("offers thread actions (preferring openUrl for new window) and deduplicates identical RouterLink URLs", () => {
+    const { opts, spies } = makeOpts();
+    const url = `${app}/projects/p1/threads/80`;
+    const openUrl = `${app}/projects/p1/threads/80/full`;
+    const items = contextMenuTemplate(makeParams({ linkURL: url }), {
+      ...opts,
+      target: { kind: "thread", url, openUrl },
+    });
+    expectCleanSeparators(items);
+    expect(view(items)).toEqual(["在新窗口中打开", "复制讨论串链接", "在浏览器中打开"]);
+
+    clickByLabel(items, "在新窗口中打开");
+    expect(spies.openInNewWindow).toHaveBeenCalledWith(openUrl);
+    clickByLabel(items, "复制讨论串链接");
+    expect(spies.copyText).toHaveBeenCalledWith(url);
+    clickByLabel(items, "在浏览器中打开");
+    expect(spies.openExternal).toHaveBeenCalledWith(url);
+
+    // A distinct nested link inside a thread row (e.g. /deliverables tag) keeps its generic link section
+    const nestedLink = contextMenuTemplate(makeParams({ linkURL: `${url}/deliverables` }), {
+      ...opts,
+      target: { kind: "thread", url, openUrl },
+    });
+    expectCleanSeparators(nestedLink);
+    expect(view(nestedLink)).toEqual([
+      "在新窗口中打开",
+      "复制讨论串链接",
+      "在浏览器中打开",
+      "---",
+      "复制链接",
+      "在浏览器中打开",
+    ]);
+  });
+
+  it("offers deliverable actions and deduplicates identical RouterLink URLs", () => {
+    const { opts, spies } = makeOpts({ devTools: true });
+    const url = `${app}/projects/p1/deliverables/dl_1`;
+    const items = contextMenuTemplate(makeParams({ linkURL: url }), {
+      ...opts,
+      target: { kind: "deliverable", url },
+    });
+    expectCleanSeparators(items);
+    expect(view(items)).toEqual(["在新窗口中打开", "复制链接", "在浏览器中打开", "---", "检查元素"]);
+
+    clickByLabel(items, "在新窗口中打开");
+    expect(spies.openInNewWindow).toHaveBeenCalledWith(url);
+    clickByLabel(items, "复制链接");
+    expect(spies.copyText).toHaveBeenCalledWith(url);
+    clickByLabel(items, "在浏览器中打开");
+    expect(spies.openExternal).toHaveBeenCalledWith(url);
   });
 });

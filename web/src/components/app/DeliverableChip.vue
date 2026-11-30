@@ -3,6 +3,7 @@ import { $t } from "@/i18n";
 /** One deliverable as a compact card (icon, title, type, publisher) that opens it: the viewer for hosted files, the link otherwise. */
 import { computed } from "vue";
 import type { DeliverableView } from "@/api/views";
+import { ctxDeliverable } from "@/lib/contextAttrs";
 import { fileIcon } from "@/lib/library";
 import { deliverableKind } from "@/lib/present";
 import { cn } from "@/lib/utils";
@@ -18,7 +19,7 @@ const cls = cn(CARD, "flex w-full max-w-[420px] items-center gap-3 px-3 py-2 hov
 </script>
 
 <template>
-  <ItemLink :pid="pid" :item="item" :class="cls" :aria-label="$t('打开交付物 {title}', { title: item.title })" data-deliverable-chip :data-id="item.id">
+  <ItemLink :pid="pid" :item="item" v-bind="ctxDeliverable(pid, item.id)" :class="cls" :aria-label="$t('打开交付物 {title}', { title: item.title })" data-deliverable-chip :data-id="item.id">
     <span class="flex size-9 shrink-0 items-center justify-center rounded-xl" :style="{ background: look.bg, color: look.fg }">
       <component :is="icon" aria-hidden="true" class="size-[18px]" :stroke-width="1.7" />
     </span>
