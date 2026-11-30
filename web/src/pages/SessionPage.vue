@@ -13,6 +13,7 @@ import { useAction } from "@/api/mutations";
 import { keys, useProject, useThreadByNo } from "@/api/queries";
 import StatusPill from "@/components/app/StatusPill.vue";
 import ChatViewport from "@/components/app/outline/ChatViewport.vue";
+import ComposerTop from "@/components/app/outline/ComposerTop.vue";
 import OutlineButton from "@/components/app/outline/OutlineButton.vue";
 import SessionConfirm from "@/components/app/session/SessionConfirm.vue";
 import SessionWorkspace from "@/components/app/session/SessionWorkspace.vue";
@@ -98,6 +99,7 @@ function goOn() {
       <div v-if="thread.main_tasks.length" class="at-reading shrink-0 px-3 pb-2 sm:px-6">
         <PlanChecklist :steps="thread.main_tasks" :open="true" list-class="max-h-[min(40vh,280px)]" />
       </div>
+      <ComposerTop :cid="thread.id" class="at-reading px-3 sm:px-6" />
       <LeadComposer :pid="pid" :thread="thread" session class="at-reading px-3 pb-3 sm:px-6 sm:pb-5" />
     </div>
     <aside v-if="wide && panel" :aria-label="$t('会话信息')" class="flex w-[340px] shrink-0 flex-col border-l bg-sidebar" data-testid="session-panel">
