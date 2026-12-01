@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/touwaeriol/agent-teams/server/internal/auth"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 func TestProjectsCRUD(t *testing.T) {
@@ -257,5 +258,78 @@ func TestPATIsSealedWithV1Format(t *testing.T) {
 	}
 	if r := c.do("POST", "/api/git/connections", map[string]string{"token": "ghp_good", "name": "mine"}); r.Status != 409 {
 		t.Fatalf("duplicate name = %d", r.Status)
+	}
+}
+
+// TestProjectOrder (#88): new projects come first, only PUT /api/projects/order moves them, and
+// activity (updated_at, settings, pinning) never does.
+func TestProjectOrder(t *testing.T) {
+	h := newHarness(t)
+	c, _ := h.signUp("a@example.com")
+	other, _ := h.signUp("b@example.com")
+	ids := map[string]string{}
+	for _, name := range []string{"A", "B", "C", "D"} {
+		var p ProjectView
+		c.must(201, "POST", "/api/projects", map[string]any{"name": name}, &p)
+		ids[name] = p.ID
+	}
+	order := func() string {
+		var list []ProjectView
+		c.must(200, "GET", "/api/projects", nil, &list)
+		names := make([]string, len(list))
+		for i, p := range list {
+			names[i] = p.Name
+		}
+		return strings.Join(names, "")
+	}
+	if got := order(); got != "DCBA" {
+		t.Fatalf("new first: %s", got)
+	}
+	// Reorder a group (B, D) among themselves: they swap slots, A and C keep theirs.
+	c.must(204, "PUT", "/api/projects/order", map[string]any{"ids": []string{ids["B"], ids["D"]}}, nil)
+	if got := order(); got != "BCDA" {
+		t.Fatalf("after partial reorder: %s", got)
+	}
+	c.must(204, "PUT", "/api/projects/order", map[string]any{"ids": []string{ids["A"], ids["B"], ids["C"], ids["D"]}}, nil)
+	if got := order(); got != "ABCD" {
+		t.Fatalf("after full reorder: %s", got)
+	}
+	// Activity: updated_at moves, settings change, pin and unpin; the order stays.
+	ctx := context.Background()
+	if _, err := store.Exec(ctx, h.db.Pool, `UPDATE at_projects SET updated_at = now() + interval '1 hour' WHERE id = $1`, ids["D"]); err != nil {
+		t.Fatal(err)
+	}
+	c.must(200, "PATCH", "/api/projects/"+ids["C"], map[string]any{"description": "busy", "auto_resume": true}, nil)
+	c.must(200, "PATCH", "/api/projects/"+ids["B"], map[string]any{"pinned": true}, nil)
+	if got := order(); got != "BACD" {
+		t.Fatalf("pinned first, rest kept: %s", got)
+	}
+	c.must(200, "PATCH", "/api/projects/"+ids["B"], map[string]any{"pinned": false}, nil)
+	if got := order(); got != "ABCD" {
+		t.Fatalf("after activity: %s", got)
+	}
+	var e ProjectView
+	c.must(201, "POST", "/api/projects", map[string]any{"name": "E"}, &e)
+	if got := order(); got != "EABCD" {
+		t.Fatalf("new project first: %s", got)
+	}
+	// Refused: another user's project, an unknown id, an archived project, no ids.
+	var theirs ProjectView
+	other.must(201, "POST", "/api/projects", map[string]any{"name": "X"}, &theirs)
+	if r := c.do("PUT", "/api/projects/order", map[string]any{"ids": []string{ids["A"], theirs.ID}}); r.Status != 404 {
+		t.Fatalf("other user's id = %d", r.Status)
+	}
+	if r := c.do("PUT", "/api/projects/order", map[string]any{"ids": []string{"nope", ids["A"]}}); r.Status != 404 {
+		t.Fatalf("unknown id = %d", r.Status)
+	}
+	c.must(200, "PATCH", "/api/projects/"+ids["D"], map[string]any{"archived": true}, nil)
+	if r := c.do("PUT", "/api/projects/order", map[string]any{"ids": []string{ids["D"], ids["A"]}}); r.Status != 400 {
+		t.Fatalf("archived id = %d", r.Status)
+	}
+	if r := c.do("PUT", "/api/projects/order", map[string]any{"ids": []string{}}); r.Status != 422 {
+		t.Fatalf("no ids = %d", r.Status)
+	}
+	if got := order(); got != "EABCD" {
+		t.Fatalf("refused reorders changed the order: %s", got)
 	}
 }
