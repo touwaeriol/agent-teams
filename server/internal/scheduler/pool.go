@@ -252,6 +252,9 @@ func (s *Scheduler) ResumeBlocked(ctx context.Context, tx *core.Tx, sc core.Sess
 		return nil
 	}
 	_, err := s.orch.ResumeBlockedTask(ctx, tx, sc.Employee, *tid, "")
+	if errors.Is(err, orchestrator.ErrBusyElsewhere) {
+		return nil
+	}
 	return err
 }
 
