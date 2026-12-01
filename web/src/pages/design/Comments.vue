@@ -23,21 +23,23 @@ const onSend = (text: string, ids: string[]) => add.mutateAsync({ text, ids });
 </script>
 
 <template>
-  <aside :aria-label="$t('批注')" class="at-wrap flex min-w-0 max-w-full flex-[1_1_300px] flex-col gap-3.5 border-l bg-panel px-[18px] py-4 sm:max-w-[360px]">
-    <span class="flex items-center justify-between">
+  <aside :aria-label="$t('批注')" class="at-wrap flex min-w-0 flex-col gap-3.5 border-t bg-panel px-[18px] py-4 lg:min-h-0 lg:w-[300px] lg:shrink-0 lg:border-l lg:border-t-0">
+    <span class="flex shrink-0 items-center justify-between">
       <span class="font-semibold">{{ $t("批注 · {itemsCount}", { itemsCount: items.length }) }}</span>
       <span class="text-xs text-muted-foreground">{{ $t("批注会转给 {to}", { to }) }}</span>
     </span>
-    <p v-if="items.length === 0" class="text-[13px] leading-6 text-muted-foreground">{{ $t("看完写下意见，会直接发给 {to}，回复在讨论串里。", { to }) }}</p>
-    <div v-for="(c, i) in items" :key="c.id" class="flex flex-col gap-1.5 rounded-[10px] border bg-background px-3 py-2.5">
-      <span class="flex items-center gap-2 text-xs text-muted-foreground">
-        <span class="flex size-[18px] items-center justify-center rounded-full bg-[#C8622A] text-[10px] font-bold text-white">{{ i + 1 }}</span>
-        {{ $t("你 · {created_at}", { created_at: clock(c.created_at) }) }}{{ c.version ? $t(" · 第 {version} 版", { version: c.version }) : "" }}{{ c.sent_to ? $t(" · 已发给 {sent_to}", { sent_to: c.sent_to }) : $t(" · 未转发") }}
-      </span>
-      <span class="whitespace-pre-wrap text-[13px] leading-[21px]">{{ c.text }}</span>
-      <MessageImages :items="c.attachments ?? undefined" align="start" small />
+    <div data-comment-list class="flex flex-col gap-3.5 lg:-mx-[18px] lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-[18px]">
+      <p v-if="items.length === 0" class="text-[13px] leading-6 text-muted-foreground">{{ $t("看完写下意见，会直接发给 {to}，回复在讨论串里。", { to }) }}</p>
+      <div v-for="(c, i) in items" :key="c.id" class="flex flex-col gap-1.5 rounded-[10px] border bg-background px-3 py-2.5">
+        <span class="flex items-center gap-2 text-xs text-muted-foreground">
+          <span class="flex size-[18px] items-center justify-center rounded-full bg-[#C8622A] text-[10px] font-bold text-white">{{ i + 1 }}</span>
+          {{ $t("你 · {created_at}", { created_at: clock(c.created_at) }) }}{{ c.version ? $t(" · 第 {version} 版", { version: c.version }) : "" }}{{ c.sent_to ? $t(" · 已发给 {sent_to}", { sent_to: c.sent_to }) : $t(" · 未转发") }}
+        </span>
+        <span class="whitespace-pre-wrap text-[13px] leading-[21px]">{{ c.text }}</span>
+        <MessageImages :items="c.attachments ?? undefined" align="start" small />
+      </div>
     </div>
-    <div class="mt-auto flex flex-col gap-1.5">
+    <div class="mt-auto flex shrink-0 flex-col gap-1.5">
       <Composer id="note" variant="inline" :label="$t('写批注')" :placeholder="$t('写批注，发给做这个的员工')" :busy="add.isPending.value" :attachments="files" :on-send="onSend" />
       <p v-if="!thread" class="text-xs text-muted-foreground">{{ $t("这个交付物不属于任何讨论串，批注只会保存，不会转发。") }}</p>
     </div>

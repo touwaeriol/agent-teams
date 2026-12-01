@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // A design or any file published with publish_file, shown full size, with a version switcher,
-// comments, "新窗口打开" and "通过，按这个做" (tells the lead to go ahead).
+// comments, "新窗口打开" and "通过，按这个做" (tells the lead to go ahead). It fills the shell's scroller so the header
+// stays put (#87): below lg the body under it scrolls as one; from lg up the content and the comment list scroll apart.
 import { $t } from "@/i18n";
 import { ArrowLeft, ExternalLink } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
@@ -37,8 +38,8 @@ const external = computed(() => (hosted.value ? files.data.value?.entry_url : sa
 </script>
 
 <template>
-  <div class="flex min-h-full flex-col bg-[#ECEAE5] dark:bg-background">
-    <header class="flex min-h-[52px] flex-wrap items-center gap-x-2.5 gap-y-2.5 border-b bg-panel px-4 py-2 sm:gap-x-4">
+  <div class="flex min-h-0 flex-1 flex-col bg-[#ECEAE5] dark:bg-background">
+    <header class="flex min-h-[52px] shrink-0 flex-wrap items-center gap-x-2.5 gap-y-2.5 border-b bg-panel px-4 py-2 sm:gap-x-4">
       <NavButton />
       <BackLink :fallback="`/projects/${pid}/deliverables`" :aria-label="$t('返回')" class="flex size-9 items-center justify-center rounded-lg hover:bg-raised">
         <ArrowLeft class="size-[18px]" :stroke-width="1.8" />
@@ -53,8 +54,8 @@ const external = computed(() => (hosted.value ? files.data.value?.entry_url : sa
         <el-button type="primary" size="small" class="!ml-0" :disabled="!thread || approve.isPending.value" @click="approve.mutate()">{{ $t("通过，按这个做") }}</el-button>
       </span>
     </header>
-    <div class="flex flex-1 flex-wrap">
-      <section :aria-label="$t('内容')" class="flex min-w-0 flex-[999_1_640px] p-4 sm:px-12 sm:py-10">
+    <div data-viewer-body class="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+      <section :aria-label="$t('内容')" class="flex min-w-0 shrink-0 p-4 sm:px-12 sm:py-10 lg:min-h-0 lg:flex-1 lg:overflow-auto">
         <HostedContent v-if="hosted" :title="item.title" :files="files.data.value" :loading="files.isLoading.value" :failed="files.isError.value" />
         <LinkFrame v-else :item="item" />
       </section>
