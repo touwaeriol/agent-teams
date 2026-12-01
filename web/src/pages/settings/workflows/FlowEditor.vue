@@ -1,19 +1,35 @@
 <script setup lang="ts">
 // The flow chart editor: steps are boxes, edges are arrows. Drag a box to move it, drag from its
-// right dot to another box to connect them (然后); click a box or an arrow to edit it on the
-// right. Several arrows out of one step run in parallel; several into one step wait for all.
+// out dot to another box to connect them (然后); click a box or an arrow to edit it in the panel
+// floating over the canvas. Several arrows out of one step run in parallel; several into one step wait for all.
+// The canvas takes the whole width and fits the chart into view on open, after 自动排列 and on 适配视图.
 import { $t } from "@/i18n";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
 import "@vue-flow/controls/dist/style.css";
 import { Background } from "@vue-flow/background";
 import { Controls } from "@vue-flow/controls";
-import { MarkerType, VueFlow, type Connection, type Edge, type Node, type NodeDragEvent } from "@vue-flow/core";
-import { Plus, Trash2, Wand2 } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { MarkerType, VueFlow, useVueFlow, type Connection, type Edge, type Node, type NodeDragEvent } from "@vue-flow/core";
+import { CircleHelp, Maximize, Plus, Trash2, Wand2, X } from "lucide-vue-next";
+import { computed, nextTick, ref, useId } from "vue";
 import type { FlowDraft, FlowEdge, FlowStep } from "@/api/views";
 import Field from "@/components/common/Field.vue";
-import { EDGE_KINDS, STEP_KINDS, addEdge, edgeKey, kindLabel, layout, newStepId, removeStep, roleLabel, type EdgeKind, type RoleChoice, type StepKind } from "./flow";
+import {
+  EDGE_KINDS,
+  STEP_KINDS,
+  addEdge,
+  edgeKey,
+  flowDirection,
+  kindLabel,
+  layout,
+  newStepId,
+  removeStep,
+  roleLabel,
+  type EdgeKind,
+  type FlowDirection,
+  type RoleChoice,
+  type StepKind,
+} from "./flow";
 import StepNode from "./StepNode.vue";
 
 const props = defineProps<{ modelValue: FlowDraft; roles: RoleChoice[] }>();
@@ -22,6 +38,16 @@ const selected = ref<{ kind: "step"; id: string } | { kind: "edge"; key: string 
 
 const steps = computed(() => props.modelValue.steps ?? []);
 const edges = computed(() => props.modelValue.edges ?? []);
+/** The editor is keyed by flow, so the direction is read once from how the chart is drawn. */
+const dir = ref<FlowDirection>(flowDirection(steps.value, edges.value));
+const flowId = useId();
+const { fitView, updateNodeInternals } = useVueFlow(flowId);
+/** Fit the whole chart (never zoomed past 100%) once the moved boxes are rendered; handles are re-measured since a turn moves them. */
+const fit = () =>
+  nextTick(() => {
+    updateNodeInternals();
+    requestAnimationFrame(() => fitView({ padding: 0.12, maxZoom: 1 }));
+  });
 const TONE: Record<string, string> = {
   work: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
   review: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
@@ -36,7 +62,7 @@ const nodes = computed<Node[]>(() =>
     type: "step",
     position: { x: s.x ?? 0, y: s.y ?? 0 },
     selected: selected.value?.kind === "step" && selected.value.id === s.id,
-    data: { name: s.name || $t("未命名"), who: roleLabel(s.role, props.roles), kind: kindLabel(s.kind), tone: TONE[s.kind ?? "work"], missing: !!s.role && !known.value.has(s.role), optional: !!s.optional },
+    data: { name: s.name || $t("未命名"), who: roleLabel(s.role, props.roles), kind: kindLabel(s.kind), tone: TONE[s.kind ?? "work"], missing: !!s.role && !known.value.has(s.role), optional: !!s.optional, dir: dir.value },
   })),
 );
 const flowEdges = computed<Edge[]>(() =>
@@ -80,10 +106,11 @@ function patchEdge(key: string, patch: Partial<FlowEdge>) {
   selected.value = { kind: "edge", key: edgeKey(changed) };
 }
 
+/** A new step goes after the last one along the reading direction. */
 function addStep() {
   const id = newStepId(steps.value);
-  const right = Math.max(-240, ...steps.value.map((s) => s.x ?? 0)) + 240;
-  put({ steps: [...steps.value, { id, name: $t("新步骤"), role: "", kind: "work", instructions: "", x: right, y: 0 }] });
+  const at = dir.value === "TB" ? { x: 0, y: Math.max(-120, ...steps.value.map((s) => s.y ?? 0)) + 120 } : { x: Math.max(-240, ...steps.value.map((s) => s.x ?? 0)) + 240, y: 0 };
+  put({ steps: [...steps.value, { id, name: $t("新步骤"), role: "", kind: "work", instructions: "", ...at }] });
   selected.value = { kind: "step", id };
 }
 
@@ -106,7 +133,13 @@ function onDragStop(e: NodeDragEvent) {
 }
 
 function tidy() {
-  put({ steps: layout(steps.value, edges.value) });
+  put({ steps: layout(steps.value, edges.value, dir.value) });
+  fit();
+}
+
+function turn(d: FlowDirection) {
+  dir.value = d;
+  tidy();
 }
 
 function setKind(id: string, kind: StepKind) {
@@ -117,37 +150,56 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
 </script>
 
 <template>
-  <div class="flex flex-col gap-3 lg:flex-row">
-    <div class="relative h-[460px] min-w-0 flex-1 overflow-hidden rounded-xl border bg-background sm:h-[540px]">
-      <div class="absolute left-3 top-3 z-10 flex gap-2">
-        <el-button size="small" @click="addStep"><Plus class="mr-1 size-3.5" />{{ $t("添加步骤") }}</el-button>
-        <el-button size="small" @click="tidy"><Wand2 class="mr-1 size-3.5" />{{ $t("自动排列") }}</el-button>
-      </div>
-      <VueFlow
-        :nodes="nodes"
-        :edges="flowEdges"
-        :default-viewport="{ zoom: 0.9, x: 40, y: 70 }"
-        :min-zoom="0.3"
-        :max-zoom="1.6"
-        :delete-key-code="null"
-        fit-view-on-init
-        @connect="onConnect"
-        @node-drag-stop="onDragStop"
-        @node-click="(e) => (selected = { kind: 'step', id: e.node.id })"
-        @edge-click="(e) => (selected = { kind: 'edge', key: e.edge.id })"
-        @pane-click="selected = null"
-      >
-        <template #node-step="p"><StepNode :data="p.data" :selected="p.selected" /></template>
-        <Background :gap="18" />
-        <Controls :show-interactive="false" position="bottom-left" />
-      </VueFlow>
+  <div class="relative h-[max(520px,calc(100vh-380px))] overflow-hidden rounded-xl border bg-background">
+    <div class="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2">
+      <el-button size="small" @click="addStep"><Plus class="mr-1 size-3.5" />{{ $t("添加步骤") }}</el-button>
+      <el-button size="small" @click="tidy"><Wand2 class="mr-1 size-3.5" />{{ $t("自动排列") }}</el-button>
+      <el-radio-group :model-value="dir" size="small" :aria-label="$t('布局方向')" @update:model-value="(v) => turn(v as FlowDirection)">
+        <el-radio-button value="LR">{{ $t("横向") }}</el-radio-button>
+        <el-radio-button value="TB">{{ $t("纵向") }}</el-radio-button>
+      </el-radio-group>
+      <el-button size="small" @click="fit"><Maximize class="mr-1 size-3.5" />{{ $t("适配视图") }}</el-button>
+      <el-popover trigger="click" placement="bottom-start" :width="340">
+        <template #reference>
+          <el-button size="small" text><CircleHelp class="mr-1 size-3.5" />{{ $t("怎么画") }}</el-button>
+        </template>
+        <div class="flex flex-col gap-2 text-[13px] leading-5 text-muted-foreground">
+          <span>{{ $t("点“添加步骤”加一个方框，给它选类型，岗位可以不指定。") }}</span>
+          <span>{{ $t("从方框的出口圆点（横向在右边，纵向在下边）拖到另一个方框，就连上一条“然后”的箭头；点箭头可以改成“不通过退回”。") }}</span>
+          <span>{{ $t("一个步骤连出几条“然后”，这几步会并行做；几条箭头指向同一步，它要等前面都完成。") }}</span>
+          <span>{{ $t("要“是 / 否”这样只走一条路，就把箭头改成“条件分支”，在线上写条件。") }}</span>
+          <span>{{ $t("组长拆任务时会参考这张图，遇到特殊情况可以调整，并会说明原因。") }}</span>
+        </div>
+      </el-popover>
     </div>
+    <VueFlow
+      :id="flowId"
+      :nodes="nodes"
+      :edges="flowEdges"
+      :min-zoom="0.2"
+      :max-zoom="1.6"
+      :delete-key-code="null"
+      @nodes-initialized="fit"
+      @connect="onConnect"
+      @node-drag-stop="onDragStop"
+      @node-click="(e) => (selected = { kind: 'step', id: e.node.id })"
+      @edge-click="(e) => (selected = { kind: 'edge', key: e.edge.id })"
+      @pane-click="selected = null"
+    >
+      <template #node-step="p"><StepNode :data="p.data" :selected="p.selected" /></template>
+      <Background :gap="18" />
+      <Controls :show-interactive="false" :show-fit-view="false" position="bottom-left" />
+    </VueFlow>
 
-    <aside class="flex w-full shrink-0 flex-col gap-3 rounded-xl border bg-panel p-4 lg:w-[300px]">
+    <aside
+      v-if="step || edge"
+      class="absolute inset-y-3 right-3 z-10 flex w-[min(320px,calc(100%-1.5rem))] flex-col gap-3 overflow-y-auto rounded-xl border bg-panel p-4 shadow-lg"
+    >
       <template v-if="step">
-        <div class="flex items-center justify-between">
-          <span class="text-sm font-semibold">{{ $t("步骤") }}</span>
+        <div class="flex items-center justify-between gap-1">
+          <span class="flex-1 text-sm font-semibold">{{ $t("步骤") }}</span>
           <el-button text size="small" type="danger" @click="deleteSelected"><Trash2 class="mr-1 size-3.5" />{{ $t("删除步骤") }}</el-button>
+          <el-button text size="small" :aria-label="$t('关闭')" @click="selected = null"><X class="size-4" /></el-button>
         </div>
         <Field v-slot="{ id }" :label="$t('名称')">
           <el-input :id="id" :model-value="step.name" maxlength="40" @update:model-value="(v: string) => patchStep(step!.id, { name: v })" />
@@ -180,9 +232,10 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
         </Field>
       </template>
       <template v-else-if="edge">
-        <div class="flex items-center justify-between">
-          <span class="text-sm font-semibold">{{ stepName(edge.from) }} → {{ stepName(edge.to) }}</span>
+        <div class="flex items-center justify-between gap-1">
+          <span class="flex-1 text-sm font-semibold">{{ stepName(edge.from) }} → {{ stepName(edge.to) }}</span>
           <el-button text size="small" type="danger" @click="deleteSelected"><Trash2 class="mr-1 size-3.5" />{{ $t("删除连线") }}</el-button>
+          <el-button text size="small" :aria-label="$t('关闭')" @click="selected = null"><X class="size-4" /></el-button>
         </div>
         <Field :label="$t('类型')">
           <el-radio-group :model-value="edge.kind ?? 'next'" size="small" @update:model-value="(v) => patchEdge(edgeKey(edge!), { kind: v as EdgeKind })">
@@ -194,14 +247,6 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
           <el-input :id="id" :model-value="edge.label ?? ''" maxlength="20" :placeholder="edge.kind === 'branch' ? $t('比如：需要设计') : $t('比如：有问题')" @update:model-value="(v: string) => patchEdge(edgeKey(edge!), { label: v })" />
         </Field>
       </template>
-      <div v-else class="flex flex-col gap-2 text-[13px] leading-5 text-muted-foreground">
-        <span class="text-sm font-semibold text-foreground">{{ $t("怎么画") }}</span>
-        <span>{{ $t("点“添加步骤”加一个方框，给它选类型，岗位可以不指定。") }}</span>
-        <span>{{ $t("从方框右边的圆点拖到另一个方框，就连上一条“然后”的箭头；点箭头可以改成“不通过退回”。") }}</span>
-        <span>{{ $t("一个步骤连出几条“然后”，这几步会并行做；几条箭头指向同一步，它要等前面都完成。") }}</span>
-        <span>{{ $t("要“是 / 否”这样只走一条路，就把箭头改成“条件分支”，在线上写条件。") }}</span>
-        <span>{{ $t("组长拆任务时会参考这张图，遇到特殊情况可以调整，并会说明原因。") }}</span>
-      </div>
     </aside>
   </div>
 </template>

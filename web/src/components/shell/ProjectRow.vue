@@ -11,6 +11,7 @@ import { sessionTip } from "@/lib/titles";
 import { cn } from "@/lib/utils";
 import { useBoardLink } from "./lastBoard";
 import ProjectMenu from "./ProjectMenu.vue";
+import WaitingBadge from "./WaitingBadge.vue";
 
 const props = defineProps<{ project: ProjectView; current: boolean }>();
 const emit = defineEmits<{ navigate: [] }>();
@@ -34,10 +35,8 @@ const prefetch = usePrefetchProject(() => (isSession(props.project) ? null : pro
       <ProjectIcon v-else :project="project" :size="22" />
       <span class="min-w-0 flex-1 truncate">{{ project.name }}</span>
       <SessionMark v-if="sessionMark(project)" :mark="sessionMark(project)!" class="group-hover:hidden" />
-      <span v-if="project.waiting > 0" class="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#C2570C] px-[5px] text-[11px] font-semibold text-white group-hover:hidden">
-        {{ project.waiting }}
-      </span>
     </RouterLink>
+    <WaitingBadge v-if="project.waiting > 0" :project="project" @navigate="emit('navigate')" />
     <ProjectMenu :project="project" />
   </div>
 </template>

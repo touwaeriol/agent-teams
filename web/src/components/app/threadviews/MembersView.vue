@@ -12,7 +12,7 @@ import { openForUser } from "@/lib/present";
 import { usesAsk } from "@/lib/roles";
 import AutoApproveToggle from "./AutoApproveToggle.vue";
 import MemberRow from "./MemberRow.vue";
-import { useNow } from "./useNow";
+import { useNow } from "@/lib/useNow";
 
 const props = defineProps<{ thread: ThreadView }>();
 const questions = useQuestions(() => props.thread.id);

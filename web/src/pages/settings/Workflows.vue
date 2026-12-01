@@ -107,7 +107,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
 
 <template>
   <main class="px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
-    <div class="mx-auto flex max-w-[1200px] flex-col gap-5">
+    <div class="flex w-full flex-col gap-5">
       <header class="flex flex-wrap items-start gap-3">
         <NavButton />
         <div class="flex min-w-0 flex-1 basis-80 flex-col gap-1.5">

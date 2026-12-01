@@ -1,18 +1,27 @@
 <script setup lang="ts">
 // The scrolling box of a chat column with the user-message rail along its right edge (from md
-// up; phones use the outline only). It also tracks which user turns are on screen, for the rail's
-// and the outline's "you are here", pausing while its page is hidden or deactivated.
-import { ref, watch } from "vue";
+// up; phones use the outline only) and the floating 待处理 / 回到底部 buttons at its bottom right
+// (ChatFab; while cards wait, the chat's end keeps the buttons' height clear, also for scrolling to
+// the end). It also tracks which user turns are on screen, for the rail's and the outline's "you
+// are here", pausing while its page is hidden or deactivated. `lead` / `speaker` name the askers.
+import { computed, ref, watch } from "vue";
+import { useQuestions } from "@/api/queries";
 import { useSubtreeActive } from "@/lib/active";
 import { useIsMobile } from "@/lib/media";
+import { pendingCards } from "@/lib/pending";
 import { cn } from "@/lib/utils";
+import ChatFab from "./ChatFab.vue";
 import ChatRail from "./ChatRail.vue";
 import { setVisibleTurns, turnsOnScreen } from "./state";
 
-const props = defineProps<{ cid: string | undefined; class?: string }>();
+const props = defineProps<{ cid: string | undefined; class?: string; lead?: string; speaker?: string }>();
 const box = ref<HTMLElement | null>(null);
 const phone = useIsMobile();
 const active = useSubtreeActive();
+const questions = useQuestions(() => props.cid);
+const cards = computed(() => pendingCards(questions.data.value));
+/** Room the buttons take at the chat's end while cards wait (two buttons and the gap between). */
+const fabSpace = computed(() => (cards.value.length ? (phone.value ? 84 : 90) : 0));
 
 let frame = 0;
 function track() {
@@ -48,7 +57,11 @@ watch(
 
 <template>
   <div class="relative flex min-h-0 flex-1 flex-col">
-    <div ref="box" data-chat-scroll :class="cn('scroll-thin min-h-0 flex-1 overflow-y-auto', props.class)"><slot /></div>
+    <div ref="box" data-chat-scroll :class="cn('scroll-thin min-h-0 flex-1 overflow-y-auto', props.class)" :style="fabSpace ? { scrollPaddingBottom: `${fabSpace}px` } : undefined">
+      <slot />
+      <div v-if="fabSpace" :style="{ height: `${fabSpace}px` }" aria-hidden="true" data-fab-space />
+    </div>
     <ChatRail v-if="cid && !phone" :cid="cid" class="absolute bottom-3.5 right-3 top-3.5" />
+    <ChatFab v-if="cid" :cid="cid" :box="box" :cards="cards" :lead="lead" :speaker="speaker" />
   </div>
 </template>

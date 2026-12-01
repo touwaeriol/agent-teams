@@ -191,8 +191,10 @@ export const fetchThread = (tid: string) => unwrap(client.GET("/api/threads/{tid
 export const useThread = (tid: Arg<string | undefined>) =>
   useKeyed(() => keys.thread(val(tid)), () => fetchThread(val(tid)), { enabled: has(tid), staleTime: liveStaleTime });
 
-export const useWaiting = (pid: Arg) =>
-  useKeyed(() => keys.waiting(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/waiting", path({ pid: val(pid) }))), { enabled: has(pid), staleTime: liveStaleTime });
+/** A project's waiting items (GET /api/projects/{pid}/waiting); also for queryClient.fetchQuery outside a component's setup. */
+export const fetchWaiting = (pid: string) => unwrap(client.GET("/api/projects/{pid}/waiting", path({ pid })));
+
+export const useWaiting = (pid: Arg) => useKeyed(() => keys.waiting(val(pid)), () => fetchWaiting(val(pid)), { enabled: has(pid), staleTime: liveStaleTime });
 
 /** The waiting items of several projects (待处理), refreshed every half minute: only the open project streams its events. */
 export const useWaitingFor = (pids: MaybeRefOrGetter<string[]>) =>
@@ -200,7 +202,7 @@ export const useWaitingFor = (pids: MaybeRefOrGetter<string[]>) =>
     queries: computed(() =>
       toValue(pids).map((pid) => ({
         queryKey: keys.waiting(pid),
-        queryFn: () => unwrap(client.GET("/api/projects/{pid}/waiting", path({ pid }))),
+        queryFn: () => fetchWaiting(pid),
         refetchInterval: 30_000,
       })),
     ),

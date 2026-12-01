@@ -3,13 +3,14 @@
 // server directly. The page stays same-origin with its API, so cookies, CSRF, SSE and the voice
 // WebSocket work as in a browser. Everything else (other sites, permissions, deep links) is decided
 // by the pure modules next to this file, always against the current server.
-import { BrowserWindow, Menu, app, ipcMain, net, session, shell, type IpcMainInvokeEvent, type WebContents } from "electron";
+import { BrowserWindow, Menu, app, clipboard, ipcMain, net, session, shell, type IpcMainInvokeEvent, type WebContents, type WebFrameMain } from "electron";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { desktopUserAgent, devServerOverride } from "./config";
+import { contextMenuTemplate, validateContextTarget, type ContextTarget } from "./contextMenu";
 import { PROTOCOL, deepLinkToUrl, findDeepLink } from "./deeplink";
 import { menuTemplate, isDevToolsShortcut } from "./menu";
-import { classifyLink, isSameOrigin, staysInWindow } from "./navigation";
+import { canOpenExternal, classifyLink, isSameOrigin, staysInWindow } from "./navigation";
 import { CONNECT_PAGE, OFFLINE_PAGE, SETTINGS_PAGE, isLocalPage, showsOfflinePage } from "./offline";
 import { allowPermission } from "./permissions";
 import { serverStore, settingsStore } from "./serverStore";
@@ -25,10 +26,15 @@ const homeUrl = () => (appOrigin ? `${appOrigin}/` : null);
 const pagesDir = pathToFileURL(join(__dirname, "connect") + "/").href;
 const isMac = process.platform === "darwin";
 const devMode = !app.isPackaged;
+/** The site's page background (web --background, light theme), shown until its first paint. */
+const SITE_BACKGROUND = "#fafaf8";
+const CONTEXT_TARGET_TTL_MS = 2000;
 
 let mainWindow: BrowserWindow | null = null;
 let pendingUrl: string | null = null; // a deep link that arrived before the window existed
 let quitting = false; // Mac: closing the window only hides it until the app quits
+/** Last `[data-ctx]` annotation sent by preload's capture-phase `contextmenu` listener, consumed once. */
+const contextTargets = new WeakMap<WebContents, { target: ContextTarget; frame: WebFrameMain | null; at: number }>();
 
 const webPreferences = (): Electron.WebPreferences => ({
   contextIsolation: true,
@@ -36,7 +42,7 @@ const webPreferences = (): Electron.WebPreferences => ({
   nodeIntegration: false,
   nodeIntegrationInSubFrames: false,
   webviewTag: false,
-  spellcheck: false,
+  spellcheck: true,
   preload: join(__dirname, "preload.js"),
   additionalArguments: [`--agent-teams-version=${app.getVersion()}`],
 });
@@ -45,6 +51,10 @@ const origin = () => appOrigin ?? "";
 
 function openExternal(url: string) {
   if (classifyLink(url, origin()) === "browser") void shell.openExternal(url);
+}
+
+function openInBrowser(url: string) {
+  if (canOpenExternal(url)) void shell.openExternal(url);
 }
 
 /** Navigation rules for every page the app opens (main window and same-origin popups). */
@@ -69,9 +79,48 @@ function guardContents(contents: WebContents) {
     event.preventDefault();
     contents.toggleDevTools();
   });
+  contents.on("context-menu", (_e, params) => {
+    const stored = contextTargets.get(contents);
+    contextTargets.delete(contents);
+    const window = BrowserWindow.fromWebContents(contents);
+    if (!window) return;
+    const target =
+      stored &&
+      stored.frame === params.frame &&
+      Date.now() - stored.at <= CONTEXT_TARGET_TTL_MS &&
+      isSameOrigin(params.frameURL || params.pageURL, origin())
+        ? stored.target
+        : null;
+    const items = contextMenuTemplate(params, {
+      platform: process.platform,
+      devTools: devMode,
+      target,
+      inMainFrame: params.frame === contents.mainFrame,
+      replaceMisspelling: (word) => contents.replaceMisspelling(word),
+      addWordToDictionary: (word) => contents.session.addWordToSpellCheckerDictionary(word),
+      copyText: (text) => clipboard.writeText(text),
+      openExternal: openInBrowser,
+      openInNewWindow: openChildWindow,
+      copyImageAt: (x, y) => contents.copyImageAt(x, y),
+      downloadURL: (url) => contents.downloadURL(url),
+      inspectElement: (x, y) => contents.inspectElement(x, y),
+    });
+    if (items.length > 0) Menu.buildFromTemplate(items).popup({ window });
+  });
 }
 
-const childWindowOptions = (): Electron.BrowserWindowConstructorOptions => ({ width: 1100, height: 800, webPreferences: webPreferences() });
+const childWindowOptions = (): Electron.BrowserWindowConstructorOptions => ({
+  width: 1100,
+  height: 800,
+  backgroundColor: SITE_BACKGROUND,
+  webPreferences: webPreferences(),
+});
+
+function openChildWindow(url: string) {
+  if (classifyLink(url, origin()) !== "app") return;
+  const win = new BrowserWindow(childWindowOptions());
+  void win.loadURL(url);
+}
 
 function createMainWindow(url: string | null) {
   const state = loadWindowState();
@@ -81,12 +130,14 @@ function createMainWindow(url: string | null) {
     minHeight: 360,
     show: false,
     title: "Agent Teams",
-    backgroundColor: "#ffffff",
+    backgroundColor: SITE_BACKGROUND,
     webPreferences: webPreferences(),
   });
   if (state.maximized) win.maximize();
   trackWindowState(win);
-  win.once("ready-to-show", () => win.show());
+  // Shown at once, not on ready-to-show: on a slow network the first paint can take seconds, and a window
+  // that has not appeared yet looks like the app did not start. The site's background fills it meanwhile.
+  win.show();
   // Mac keeps the page (reminders, notifications, the live session) running with the window hidden.
   win.on("close", (event) => {
     if (!isMac || quitting) return;
@@ -196,6 +247,14 @@ function setupHost() {
   handle("host:open-external", (url) => {
     if (typeof url === "string" && url.startsWith("https://github.com/")) void shell.openExternal(url);
   });
+  ipcMain.on("host:context-target", (event, raw: unknown) => {
+    const target = validateContextTarget(raw, event.senderFrame?.url ?? "", origin());
+    if (!target) {
+      contextTargets.delete(event.sender);
+      return;
+    }
+    contextTargets.set(event.sender, { target, frame: event.senderFrame, at: Date.now() });
+  });
 }
 
 function setupMenu() {
@@ -244,6 +303,7 @@ function main() {
   });
 
   void app.whenReady().then(() => {
+    if (!isMac) session.defaultSession.setSpellCheckerLanguages(["en-US"]);
     setupPermissions();
     setupHost();
     setupMenu();

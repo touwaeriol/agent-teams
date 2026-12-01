@@ -235,3 +235,38 @@ func TestStaticAssetsCachingAndGzip(t *testing.T) {
 		t.Fatalf("missing asset = %d %s", res.StatusCode, res.Header.Get("Content-Type"))
 	}
 }
+
+func TestIndexRevalidatesWithETag(t *testing.T) {
+	dir := t.TempDir()
+	index := filepath.Join(dir, "index.html")
+	page := "<html>" + strings.Repeat("<p>app</p>", 200) + "</html>"
+	_ = os.WriteFile(index, []byte(page), 0o644)
+	s := &Server{cfg: config.Config{WebDir: dir}}
+	srv := httptest.NewServer(compressing(http.HandlerFunc(s.static)))
+	defer srv.Close()
+
+	for _, enc := range []string{"gzip", "identity"} {
+		res := rawGet(t, srv.URL+"/projects/p", "Accept-Encoding", enc)
+		tag := res.Header.Get("ETag")
+		if res.StatusCode != 200 || res.Header.Get("Cache-Control") != "no-cache" || !strings.HasPrefix(tag, `"`) ||
+			strings.HasSuffix(tag, `-gzip"`) != (enc == "gzip") {
+			t.Fatalf("%s: %d %v", enc, res.StatusCode, res.Header)
+		}
+		if body, _ := io.ReadAll(res.Body); enc == "identity" && string(body) != page {
+			t.Fatalf("%s body %d bytes", enc, len(body))
+		}
+		res = rawGet(t, srv.URL+"/", "Accept-Encoding", enc, "If-None-Match", tag)
+		if body, _ := io.ReadAll(res.Body); res.StatusCode != http.StatusNotModified || len(body) != 0 || res.Header.Get("ETag") != tag {
+			t.Fatalf("%s revalidate: %d %q %v", enc, res.StatusCode, body, res.Header)
+		}
+	}
+
+	// A new build: the old ETag no longer matches, the page comes back in full.
+	old := rawGet(t, srv.URL+"/", "Accept-Encoding", "gzip").Header.Get("ETag")
+	_ = os.WriteFile(index, []byte(page+"<!-- v2 -->"), 0o644)
+	_ = os.Chtimes(index, time.Now().Add(time.Minute), time.Now().Add(time.Minute))
+	res := rawGet(t, srv.URL+"/", "Accept-Encoding", "gzip", "If-None-Match", old)
+	if tag := res.Header.Get("ETag"); res.StatusCode != 200 || tag == old || gunzip(t, res.Body) != page+"<!-- v2 -->" {
+		t.Fatalf("new build: %d %s", res.StatusCode, tag)
+	}
+}

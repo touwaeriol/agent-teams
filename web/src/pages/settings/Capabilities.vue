@@ -75,7 +75,7 @@ function openMcp(m: McpServerView | null) {
 
 <template>
   <main class="px-4 pb-14 pt-4 sm:px-8 sm:pt-9">
-    <div class="mx-auto flex max-w-[820px] flex-col gap-6">
+    <div class="flex w-full flex-col gap-6">
       <header class="flex flex-wrap items-end gap-3">
         <NavButton />
         <div class="flex min-w-0 flex-1 basis-72 flex-col gap-1">

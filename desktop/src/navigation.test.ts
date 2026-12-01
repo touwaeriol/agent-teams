@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyLink, isSameOrigin, staysInWindow } from "./navigation";
+import { canOpenExternal, classifyLink, isSameOrigin, staysInWindow } from "./navigation";
 
 const app = "https://agent.prophey.ai";
 
@@ -34,4 +34,15 @@ it("only the site and flow pages stay in the window", () => {
   expect(staysInWindow(classifyLink("https://agent.prophey.ai/settings", app))).toBe(true);
   expect(staysInWindow(classifyLink("https://example.com/", app))).toBe(false);
   expect(staysInWindow(classifyLink("file:///etc/passwd", app))).toBe(false);
+});
+
+it("canOpenExternal allows http, https and mailto regardless of origin, and denies unsafe schemes", () => {
+  expect(canOpenExternal("https://agent.prophey.ai/projects/p1")).toBe(true);
+  expect(canOpenExternal("https://github.com/touwaeriol/agent-teams")).toBe(true);
+  expect(canOpenExternal("http://127.0.0.1:5173/")).toBe(true);
+  expect(canOpenExternal("mailto:a@b.c")).toBe(true);
+  expect(canOpenExternal("file:///etc/passwd")).toBe(false);
+  expect(canOpenExternal("javascript:alert(1)")).toBe(false);
+  expect(canOpenExternal("agentteams://projects/x")).toBe(false);
+  expect(canOpenExternal("")).toBe(false);
 });
