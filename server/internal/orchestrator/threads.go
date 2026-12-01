@@ -447,10 +447,29 @@ func (o *Orchestrator) afterStatus(ctx context.Context, tx *core.Tx, t core.Thre
 }
 
 // EndThreadWork stops everything a finished (done, failed, archived) or deleted thread still
-// has going: every session of its employees is closed on its node (parked ones too, which
-// frees their slots), the tool calls they were in are cancelled, the thread's open cards and
-// questions are cancelled and its usage-limit waits are dropped.
+// has going: unfinished tasks are cancelled and their members released, every session of its
+// employees is closed on its node (parked ones too, which frees their slots), the tool calls they
+// were in are cancelled, the thread's open cards and questions are cancelled and its usage-limit
+// waits are dropped.
 func (o *Orchestrator) EndThreadWork(ctx context.Context, tx *core.Tx, threadID string) error {
+	return o.endThreadWork(ctx, tx, threadID, false)
+}
+
+func (o *Orchestrator) endThreadWork(ctx context.Context, tx *core.Tx, threadID string, deleting bool) error {
+	t, tErr := core.ThreadByID(ctx, tx, threadID)
+	var attached []core.Employee
+	_ = tx.Gorm(ctx).Where("current_thread_id = ?", threadID).Find(&attached).Error
+	cancelled, err := core.CancelOpenTasks(ctx, tx, threadID)
+	if err != nil {
+		return err
+	}
+	if !deleting {
+		for _, task := range cancelled {
+			if err := tx.EmitTask(ctx, task); err != nil {
+				return err
+			}
+		}
+	}
 	sessions, err := core.ThreadLiveSessions(ctx, tx, threadID)
 	if err != nil {
 		return err
@@ -471,7 +490,73 @@ func (o *Orchestrator) EndThreadWork(ctx context.Context, tx *core.Tx, threadID 
 	if err := o.cancelOpenCards(ctx, tx, tx.Gorm(ctx).Where("thread_id = ?", threadID), "system:thread_ended"); err != nil {
 		return err
 	}
-	return tx.Gorm(ctx).Exec(`DELETE FROM at_rate_limit_waits WHERE thread_id = ?`, threadID).Error
+	if err := tx.Gorm(ctx).Exec(`DELETE FROM at_rate_limit_waits WHERE thread_id = ?`, threadID).Error; err != nil {
+		return err
+	}
+	if tErr == nil {
+		o.releaseThreadMembers(ctx, tx, t, attached, sessions, cancelled)
+	}
+	return nil
+}
+
+func (o *Orchestrator) releaseThreadMembers(ctx context.Context, tx *core.Tx, t core.Thread, attached []core.Employee, sessions []core.AgentSession, cancelled []core.Task) {
+	seen := map[string]core.Employee{}
+	for _, e := range attached {
+		seen[e.ID] = e
+	}
+	for _, s := range sessions {
+		if _, ok := seen[s.EmployeeID]; !ok {
+			if e, err := core.EmployeeByID(ctx, tx, s.EmployeeID); err == nil && e.Tier == "member" {
+				seen[e.ID] = e
+			}
+		}
+	}
+	for _, task := range cancelled {
+		if task.ClaimedBy == "" {
+			continue
+		}
+		if e, err := core.EmployeeByName(ctx, tx, t.ProjectID, &t.ID, task.ClaimedBy); err == nil && e.Tier == "member" {
+			seen[e.ID] = e
+		}
+	}
+	for _, emp := range seen {
+		o.touch(tx, emp.ID, "thread_ended:"+t.ID)
+		if emp.ProjectMember() {
+			e := emp
+			tx.AfterCommit(func(ctx context.Context) { o.Released(ctx, e) })
+		}
+	}
+	if len(cancelled) > 0 || len(seen) > 0 {
+		tx.AfterCommit(func(ctx context.Context) { o.Kick(ctx, t.ProjectID) })
+	}
+}
+
+// CleanEndedThreads cancels unfinished tasks and releases member state left behind in threads
+// that already ended or were archived before EndThreadWork cancelled open tasks.
+func (o *Orchestrator) CleanEndedThreads(ctx context.Context) {
+	var rows []struct{ ID, ProjectID string }
+	err := store.Raw(ctx, o.core.Pool, `SELECT th.id, th.project_id FROM at_threads th
+		WHERE th.status IN ('done','failed','archived')
+		AND (EXISTS (SELECT 1 FROM at_tasks x WHERE x.thread_id = th.id AND x.status NOT IN ('done','failed','cancelled'))
+			OR EXISTS (SELECT 1 FROM at_employees e WHERE e.current_thread_id = th.id)
+			OR EXISTS (SELECT 1 FROM at_agent_sessions s WHERE s.thread_id = th.id AND s.state <> 'closed'))`).
+		Scan(&rows).Error
+	o.logErr("list ended threads with leaked work", err)
+	for _, r := range rows {
+		err := o.core.InTx(ctx, func(tx *core.Tx) error {
+			if err := core.LockProject(ctx, tx, r.ProjectID); err != nil {
+				return err
+			}
+			if err := o.EndThreadWork(ctx, tx, r.ID); err != nil {
+				return err
+			}
+			return core.EndLeadSchedules(ctx, tx, r.ID)
+		})
+		o.logErr("clean ended thread", err)
+	}
+	if len(rows) > 0 {
+		o.log.Info("cleaned leaked work in ended threads", "threads", len(rows))
+	}
 }
 
 // closeAll closes sessions and cancels the tool calls they were waiting on.

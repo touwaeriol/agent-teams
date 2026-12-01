@@ -153,8 +153,8 @@ func (o *Orchestrator) reachElsewhere(ctx context.Context, tx *core.Tx, tg targe
 	return tg, nil
 }
 
-// staysPut: a project member with a task, or in the middle of a turn, is not moved to another
-// thread (moving closes its session).
+// staysPut: a project member with a task, or in the middle of a turn in a going thread, is not
+// moved to another thread (moving closes its session).
 func staysPut(ctx context.Context, q core.DB, e core.Employee) (bool, error) {
 	_, err := core.CurrentTaskOf(ctx, q, e)
 	if !errors.Is(err, core.ErrNotFound) {
@@ -164,7 +164,16 @@ func staysPut(ctx context.Context, q core.DB, e core.Employee) (bool, error) {
 	if errors.Is(err, core.ErrNotFound) {
 		return false, nil
 	}
-	return err == nil && s.InTurn && s.State == "active", err
+	if err != nil || !s.InTurn || s.State != "active" {
+		return false, err
+	}
+	if s.ThreadID != nil {
+		t, terr := core.ThreadByID(ctx, q, *s.ThreadID)
+		if terr != nil || threadOver(t.Status) {
+			return false, ignoreMissing(terr)
+		}
+	}
+	return true, nil
 }
 
 // otherThread returns the thread conv is when it is a thread of a project member's project that

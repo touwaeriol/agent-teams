@@ -40,7 +40,8 @@ func CurrentTaskOf(ctx context.Context, q DB, e Employee) (Task, error) {
 }
 
 // WorkThreadOf is the thread an employee works in now: a lead's or legacy member's own thread;
-// for a project member the thread of its current task, else its current thread (nil: none).
+// for a project member the thread of its current task, else its current thread while that thread
+// has not ended or been archived (nil: none).
 func WorkThreadOf(ctx context.Context, q DB, e Employee) (*string, error) {
 	if !e.ProjectMember() {
 		return e.WorkThreadID(), nil
@@ -51,6 +52,19 @@ func WorkThreadOf(ctx context.Context, q DB, e Employee) (*string, error) {
 	}
 	if err != ErrNotFound {
 		return nil, err
+	}
+	if e.CurrentThreadID == nil {
+		return nil, nil
+	}
+	th, err := ThreadByID(ctx, q, *e.CurrentThreadID)
+	if err != nil {
+		if err == ErrNotFound {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if ThreadEnded(th.Status) {
+		return nil, nil
 	}
 	return e.CurrentThreadID, nil
 }
@@ -86,12 +100,16 @@ const heldTask = `x.claimed_by = e.name AND ` + busyTask + ` AND (x.thread_id = 
 
 // IdleMembers lists a project's active members with no claimed or running task: project
 // members first, then the legacy members of active (running, waiting or review) threads, by role and instance.
+// Sessions or current_thread_id pointing at ended or archived threads are ignored.
 func IdleMembers(ctx context.Context, q DB, projectID string) ([]IdleMember, error) {
-	return rawAll[IdleMember](ctx, q, `SELECT e.*, COALESCE(e.thread_id, e.current_thread_id, s.thread_id, '') AS thread,
-			CASE WHEN s.in_turn AND s.state = 'active' THEN COALESCE(s.thread_id, '') ELSE '' END AS turn_thread,
-			CASE WHEN s.in_turn AND s.state = 'active' THEN COALESCE(s.node_id, '') ELSE '' END AS turn_node_id
-		FROM at_employees e LEFT JOIN LATERAL (SELECT a.thread_id, a.node_id, a.state, a.in_turn FROM at_agent_sessions a
+	return rawAll[IdleMember](ctx, q, `SELECT e.*, COALESCE(e.thread_id, ct.id, st.id, '') AS thread,
+			CASE WHEN s.in_turn AND s.state = 'active' AND st.id IS NOT NULL THEN st.id ELSE '' END AS turn_thread,
+			CASE WHEN s.in_turn AND s.state = 'active' AND st.id IS NOT NULL THEN COALESCE(s.node_id, '') ELSE '' END AS turn_node_id
+		FROM at_employees e
+		LEFT JOIN LATERAL (SELECT a.thread_id, a.node_id, a.state, a.in_turn FROM at_agent_sessions a
 			WHERE a.employee_id = e.id AND a.state <> 'closed' LIMIT 1) s ON true
+		LEFT JOIN at_threads ct ON ct.id = e.current_thread_id AND ct.status NOT IN ('done','failed','archived')
+		LEFT JOIN at_threads st ON st.id = s.thread_id AND st.status NOT IN ('done','failed','archived')
 		WHERE e.project_id = $1 AND e.active AND e.tier = 'member'
 		AND (e.thread_id IS NULL OR e.thread_id IN (SELECT id FROM at_threads WHERE project_id = $1 AND status IN ('running','waiting','review')))
 		AND NOT EXISTS (SELECT 1 FROM at_tasks x WHERE `+heldTask+`)

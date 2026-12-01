@@ -84,7 +84,7 @@ func TestCompleteUnclaimedNamedTaskAndNotYoursDetail(t *testing.T) {
 
 	// Pooled pending task t3 is NOT auto-claimed on complete_task even when dev-1 is idle.
 	badPool := dev1.call("complete_task", map[string]any{"task_id": "t3", "summary": "wrong"})
-	if badPool.Ok || !strings.Contains(text(badPool), "task t3 is not yours (status=pending, unclaimed, assignee=dev)") ||
+	if badPool.Ok || !strings.Contains(text(badPool), "task t3 is not yours (status=pending, unclaimed, assignee=dev, thread=#1)") ||
 		!strings.Contains(text(badPool), "you currently hold no claimed/running task") {
 		t.Fatalf("pooled pending refusal: %+v (%s)", badPool, text(badPool))
 	}
@@ -103,7 +103,7 @@ func TestCompleteUnclaimedNamedTaskAndNotYoursDetail(t *testing.T) {
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "blocked on t4", "main": "做", "depends_on": []string{"t4"}})
 
 	wrongOwner := dev1.call("complete_task", map[string]any{"task_id": "t4", "summary": "oops"})
-	if wrongOwner.Ok || !strings.Contains(text(wrongOwner), "task t4 is not yours (status=running, claimed_by=dev-2)") ||
+	if wrongOwner.Ok || !strings.Contains(text(wrongOwner), "task t4 is not yours (status=running, claimed_by=dev-2, thread=#1)") ||
 		!strings.Contains(text(wrongOwner), `your current task in this thread is t3 (running) — pass task_id="t3"`) {
 		t.Fatalf("wrong owner refusal: %+v (%s)", wrongOwner, text(wrongOwner))
 	}
@@ -224,4 +224,105 @@ func TestSweepKicksAndNotifiesLeadOnceForUnclaimedTasks(t *testing.T) {
 	movedDev2, _ := startTask(t, tm, "dev-2", "picked up by sweep without kick")
 	movedDev2.mustCall("complete_task", map[string]any{"task_id": "t3", "summary": "sweep claimed done"})
 	dev1.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "done 1"})
+}
+
+// TestArchiveCancelsOpenTasksReleasesMemberAndCleansLeaks (#64 / #21 t1 / #62 t26 reproduction):
+//  1. Archiving a thread with open tasks (running, review, pending) cancels every non-terminal task
+//     and immediately releases the member so waiting tasks in another thread are claimed.
+//  2. Historical leaked non-terminal tasks (review, running, blocked) in already-archived threads
+//     neither keep the member busy nor survive CleanEndedThreads on startup.
+func TestArchiveCancelsOpenTasksReleasesMemberAndCleansLeaks(t *testing.T) {
+	tm := sharedTeam(t)
+	tm.setRoleCount(t, "dev", 1)
+
+	one, lead1 := tm.openThread(t, "ToArchive", nil)
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "stuck in #1", "main": "做"})
+	dev1, _ := startTask(t, tm, "dev-1", "stuck in #1")
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "queued in #1", "main": "做"})
+
+	two, lead2 := tm.openThread(t, "ActiveTwo", nil)
+	lead2.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "waiting in #2", "main": "做"})
+	if got := tm.taskRow(t, two.ID, "t1"); got.Status != "pending" {
+		t.Fatalf("#2/t1 claimed while dev-1 busy in #1: %+v", got)
+	}
+
+	// Archive #1: #1's open tasks become cancelled, dev-1's #1 session closes, and dev-1 claims #2/t1!
+	tm.b.must(200, "POST", "/api/threads/"+one.ID+"/archive", nil, nil)
+	if reason := expectClosed(t, tm.w, tm.n, dev1); reason != "thread_done" {
+		t.Fatalf("dev-1 close on archive: %q", reason)
+	}
+	for _, id := range []string{"t1", "t2"} {
+		if got := tm.taskRow(t, one.ID, id); got.Status != "cancelled" || got.FinishedAt == nil {
+			t.Fatalf("#1/%s after archive: %+v", id, got)
+		}
+	}
+	dev1In2, _ := startTask(t, tm, "dev-1", "waiting in #2")
+	dev1In2.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "done in #2"})
+	lead2.expectSend("[Task t1 · dev-1 · done]")
+
+	// Inject historical leaked rows in archived #1 (#21 t1 review + #62 t26 running):
+	// 1) dev-1 still counts as idle and claims #2/t2; 2) CleanEndedThreads cancels all leaked rows.
+	tm.sql(t, `UPDATE at_tasks SET status = 'review', claimed_by = 'dev-1', finished_at = NULL WHERE thread_id = $1 AND id = 't1'`, one.ID)
+	tm.sql(t, `UPDATE at_tasks SET status = 'running', claimed_by = 'dev-1', finished_at = NULL WHERE thread_id = $1 AND id = 't2'`, one.ID)
+	if team := text(dev1In2.mustCall("list_team", map[string]any{})); !strings.Contains(team, "dev-1") || !strings.Contains(team, "idle") {
+		t.Fatalf("list_team with leaked archived tasks: %s", team)
+	}
+	lead2.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "still claims with leak", "main": "做"})
+	dev1In2.expectSend("still claims with leak")
+	dev1In2.mustCall("complete_task", map[string]any{"task_id": "t2", "summary": "done despite leak"})
+	lead2.expectSend("[Task t2 · dev-1 · done]")
+
+	tm.w.e.Orch.CleanEndedThreads(tm.w.ctx)
+	for _, id := range []string{"t1", "t2"} {
+		if got := tm.taskRow(t, one.ID, id); got.Status != "cancelled" || got.FinishedAt == nil {
+			t.Fatalf("#1/%s after CleanEndedThreads: %+v", id, got)
+		}
+	}
+}
+
+// TestCrossThreadCompleteTaskExplainsThreadMismatch: if a member's session is in thread #1 and
+// tries to call complete_task for a task_id that exists in thread #2 (for example after receiving
+// cross-thread mail from lead-2), the refusal explicitly names both threads.
+func TestCrossThreadCompleteTaskExplainsThreadMismatch(t *testing.T) {
+	tm := sharedTeam(t)
+	_, lead1 := tm.openThread(t, "One", nil)
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "keep dev-1 in #1", "main": "做"})
+	dev1, _ := startTask(t, tm, "dev-1", "keep dev-1 in #1")
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "#1 t2 by dev-2", "main": "做"})
+	dev2, _ := startTask(t, tm, "dev-2", "#1 t2 by dev-2")
+
+	two, _ := tm.openThread(t, "Two", nil)
+	if err := tm.w.e.Core.InTx(tm.w.ctx, func(tx *core.Tx) error {
+		th2, err := core.ThreadByID(tm.w.ctx, tx, two.ID)
+		if err != nil {
+			return err
+		}
+		for range 3 {
+			if _, err := core.InsertTask(tm.w.ctx, tx, core.NewTask{
+				Thread: th2, Assignee: "dev-1", Role: "dev", Instruction: "task in #2", CreatedBy: "lead",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 1: #1 has t2 (claimed by dev-2), while #2 ALSO has t2 (assigned to dev-1).
+	res1 := dev1.call("complete_task", map[string]any{"task_id": "t2", "summary": "meant #2/t2"})
+	if res1.Ok || !strings.Contains(text(res1), "task t2 is not yours (status=running, claimed_by=dev-2, thread=#1)") ||
+		!strings.Contains(text(res1), "note: thread #2 has task t2 (status=pending, assignee=dev-1, claimed_by=-) — your session is in thread #1") {
+		t.Fatalf("cross-thread collision refusal: %+v (%s)", res1, text(res1))
+	}
+
+	// Case 2: #1 has no t3 at all, while #2 has t3 (assigned to dev-1).
+	res2 := dev1.call("complete_task", map[string]any{"task_id": "t3", "summary": "meant #2/t3"})
+	if res2.Ok || !strings.Contains(text(res2), "no task t3 in thread #1") ||
+		!strings.Contains(text(res2), "note: thread #2 has task t3 (status=pending, assignee=dev-1, claimed_by=-) — your session is in thread #1") {
+		t.Fatalf("cross-thread missing refusal: %+v (%s)", res2, text(res2))
+	}
+
+	dev1.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "done 1"})
+	dev2.mustCall("complete_task", map[string]any{"task_id": "t2", "summary": "done 2"})
 }

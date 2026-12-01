@@ -105,7 +105,7 @@ func withArtifacts(summary string, artifacts []string) string {
 func (s *Service) ownTask(ctx context.Context, tx *core.Tx, t core.Thread, c *call, id string) (core.Task, error) {
 	peek, err := core.TaskByID(ctx, tx, t.ID, id)
 	if err != nil {
-		return peek, refuse("no task %s", id)
+		return peek, refuse("no task %s in thread #%d%s", id, t.No, s.otherThreadHint(ctx, tx, t, c.emp(), id))
 	}
 	if peek.Status == "pending" && peek.ClaimedBy == "" {
 		claimed, ok, err := s.sched.ClaimForComplete(ctx, tx, t, c.emp(), id)
@@ -118,7 +118,7 @@ func (s *Service) ownTask(ctx context.Context, tx *core.Tx, t core.Thread, c *ca
 	}
 	task, err := core.LockTask(ctx, tx, t.ID, id)
 	if err != nil {
-		return task, refuse("no task %s", id)
+		return task, refuse("no task %s in thread #%d%s", id, t.No, s.otherThreadHint(ctx, tx, t, c.emp(), id))
 	}
 	owner, hasOwner := core.Employee{}, false
 	if task.ClaimedBy != "" {
@@ -130,7 +130,7 @@ func (s *Service) ownTask(ctx context.Context, tx *core.Tx, t core.Thread, c *ca
 		return task, refuse("%s", s.notYoursText(ctx, tx, t, c.emp(), task, owner, hasOwner))
 	}
 	if !workable[task.Status] {
-		return task, refuse("task %s is %s and cannot be completed", id, task.Status)
+		return task, refuse("task %s is %s and cannot be completed%s", id, task.Status, s.otherThreadHint(ctx, tx, t, c.emp(), id))
 	}
 	return task, nil
 }
@@ -152,7 +152,7 @@ func (s *Service) notYoursText(ctx context.Context, tx *core.Tx, t core.Thread, 
 			fmt.Fprintf(&b, ", waiting on depends_on=%s", strings.Join(unmet, ","))
 		}
 	}
-	b.WriteByte(')')
+	fmt.Fprintf(&b, ", thread=#%d)", t.No)
 	if cur, err := core.CurrentTaskOf(ctx, tx, emp); err == nil {
 		if cur.ConversationID == t.ID {
 			fmt.Fprintf(&b, "; your current task in this thread is %s (%s) — pass task_id=%q if completing your own task", cur.ID, cur.Status, cur.ID)
@@ -162,7 +162,28 @@ func (s *Service) notYoursText(ctx context.Context, tx *core.Tx, t core.Thread, 
 	} else {
 		b.WriteString("; you currently hold no claimed/running task")
 	}
+	b.WriteString(s.otherThreadHint(ctx, tx, t, emp, task.ID))
 	return b.String()
+}
+
+func (s *Service) otherThreadHint(ctx context.Context, q core.DB, t core.Thread, emp core.Employee, taskID string) string {
+	var row struct {
+		No        int
+		Status    string
+		Assignee  string
+		ClaimedBy string
+	}
+	err := store.Raw(ctx, q, `SELECT th.no, x.status, x.assignee, x.claimed_by
+		FROM at_tasks x JOIN at_threads th ON th.id = x.thread_id
+		WHERE th.project_id = $1 AND th.id <> $2 AND th.status NOT IN ('done','failed','archived')
+		AND x.id = $3 AND x.status NOT IN ('done','failed','cancelled')
+		ORDER BY (x.claimed_by = $4 OR x.assignee = $4 OR x.reserved_for = $4) DESC, th.no DESC LIMIT 1`,
+		t.ProjectID, t.ID, taskID, emp.Name).Scan(&row).Error
+	if err != nil || row.No == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; note: thread #%d has task %s (status=%s, assignee=%s, claimed_by=%s) — your session is in thread #%d, so complete_task cannot submit thread #%d's task",
+		row.No, taskID, row.Status, orDash(row.Assignee), orDash(row.ClaimedBy), t.No, row.No)
 }
 
 func unmetDeps(ctx context.Context, q core.DB, task core.Task) []string {

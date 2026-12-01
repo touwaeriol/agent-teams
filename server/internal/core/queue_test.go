@@ -326,4 +326,27 @@ func TestClaimableReviewAndLegacyShadow(t *testing.T) {
 	if idx < 0 || idle[idx].TurnThread != a.ID || idle[idx].TurnNodeID != "n1" {
 		t.Fatalf("dev-2 idle turn node: %+v", idle)
 	}
+
+	// Archiving thread A ignores any leaked running/review tasks, current_thread_id, and in_turn sessions there.
+	w.exec(`UPDATE at_tasks SET status = 'running', claimed_by = 'dev-2' WHERE thread_id = $1 AND id = $2`, a.ID, pooled.ID)
+	w.exec(`UPDATE at_employees SET current_thread_id = $1 WHERE id = $2`, a.ID, dev2.ID)
+	w.exec(`UPDATE at_threads SET status = 'archived' WHERE id = $1`, a.ID)
+	if _, err := CurrentTask(w.ctx, w.s.Pool, a.ID, "dev-2"); err != ErrNotFound {
+		t.Fatalf("CurrentTask in archived thread: %v", err)
+	}
+	dev2, _ = ProjectMemberByName(w.ctx, w.s.Pool, "p1", "dev-2")
+	if _, err := CurrentTaskOf(w.ctx, w.s.Pool, dev2); err != ErrNotFound {
+		t.Fatalf("CurrentTaskOf in archived thread: %v", err)
+	}
+	if wt, err := WorkThreadOf(w.ctx, w.s.Pool, dev2); err != nil || wt != nil {
+		t.Fatalf("WorkThreadOf with archived current_thread_id: %v %v", wt, err)
+	}
+	idle, err = IdleMembers(w.ctx, w.s.Pool, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx = slices.IndexFunc(idle, func(m IdleMember) bool { return m.ID == dev2.ID })
+	if idx < 0 || idle[idx].Thread != "" || idle[idx].TurnThread != "" || idle[idx].TurnNodeID != "" {
+		t.Fatalf("dev-2 idle state with archived session/task: %+v", idle)
+	}
 }
