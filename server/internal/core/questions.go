@@ -53,8 +53,21 @@ func OpenQuestionsFor(ctx context.Context, q DB, conversationID, asker string) (
 
 // ThreadQuestionsWaiting counts the thread's question cards still waiting on the user (approval
 // cards are not counted: they belong to a running turn). Ending the thread would cancel them.
+// A card of a task that has ended does not count: nobody waits on its answer any more.
 func ThreadQuestionsWaiting(ctx context.Context, q DB, threadID string) (int, error) {
-	return count(questions(ctx, q).Where("thread_id = ? AND status = 'open' AND audience = 'user' AND kind = 'question'", threadID))
+	return count(questions(ctx, q).Where("thread_id = ? AND status = 'open' AND audience = 'user' AND kind = 'question'", threadID).
+		Where(liveTaskCard))
+}
+
+// liveTaskCard keeps the at_questions rows whose task (if any) has not ended: a card of an ended
+// task waits on nobody (questions waiting, thread badges).
+const liveTaskCard = `NOT EXISTS (SELECT 1 FROM at_tasks x WHERE x.conversation_id = at_questions.conversation_id
+	AND x.id = at_questions.task_id AND x.status IN ('done', 'failed', 'cancelled'))`
+
+// OpenTaskQuestions lists the open cards (questions and approvals) asked for a task.
+func OpenTaskQuestions(ctx context.Context, q DB, conversationID, taskID string) ([]Question, error) {
+	return find[Question](questions(ctx, q).Where("conversation_id = ? AND task_id = ? AND status = 'open'", conversationID, taskID).
+		Order("created_at, id"))
 }
 
 // openApprovals selects open approval cards.

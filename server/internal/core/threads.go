@@ -204,7 +204,8 @@ func ThreadCountsByID(ctx context.Context, q DB, ts []Thread) (map[string]Thread
 		ids[i], pids[i] = t.ID, t.ProjectID
 	}
 	rows, err := store.Query(ctx, q, `SELECT th.id,
-		(SELECT count(*) FROM at_questions WHERE thread_id = th.id AND status = 'open' AND audience = 'user' AND kind = 'question'),
+		(SELECT count(*) FROM at_questions WHERE thread_id = th.id AND status = 'open' AND audience = 'user' AND kind = 'question'
+			AND `+liveTaskCard+`),
 		(SELECT count(*) FROM at_questions WHERE thread_id = th.id AND status = 'open' AND audience = 'user' AND kind = 'approval'),
 		(SELECT count(*) FROM at_tasks WHERE thread_id = th.id AND status <> 'cancelled'),
 		(SELECT count(*) FROM at_tasks WHERE thread_id = th.id AND status = 'done'),
