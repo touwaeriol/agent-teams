@@ -141,7 +141,7 @@ func unackedCommands(ctx context.Context, tx *Tx, sessionID string) *gorm.DB {
 // CloseSession marks a session closed; its unacked commands are superseded, except tool
 // results queued before the close (the call that ended the thread still gets its answer).
 func CloseSession(ctx context.Context, tx *Tx, id, reason string) error {
-	err := openSession(ctx, tx, id).Updates(map[string]any{"state": "closed", "closed_at": gorm.Expr("now()"),
+	err := openSession(ctx, tx, id).Updates(map[string]any{"state": "closed", "in_turn": false, "closed_at": gorm.Expr("now()"),
 		"close_reason": reason}).Error
 	if err != nil {
 		return err

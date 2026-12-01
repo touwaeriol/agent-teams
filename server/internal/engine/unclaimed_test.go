@@ -1,0 +1,363 @@
+package engine_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/engine"
+)
+
+// TestReviewThreadClaimsAssignedTasks (#64 reproduction): when a thread is in status="review"
+// (open PR waiting on manual acceptance or checks) and the lead assigns named or pooled tasks,
+// idle members claim them immediately without requiring a pause+resume cycle.
+func TestReviewThreadClaimsAssignedTasks(t *testing.T) {
+	c := newAcceptCase(t, "manual", "review")
+	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
+	answerPrepares(t, c.w, c.n)
+	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "修", "status": "doing"}}})
+
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "fix named in review", "main": "修"})
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "fix pooled in review", "main": "修"})
+
+	tm := &team{w: c.w, n: c.n, b: c.b, projectID: c.thread.ProjectID}
+	dev1, _ := startTask(t, tm, "dev-1", "fix named in review")
+	dev2, _ := startTask(t, tm, "dev-2", "fix pooled in review")
+	answerPrepares(t, c.w, c.n)
+
+	if got := tm.taskRow(t, c.thread.ID, "t1"); got.ClaimedBy != "dev-1" || got.Status != "running" {
+		t.Fatalf("t1 in review thread: %+v", got)
+	}
+	if got := tm.taskRow(t, c.thread.ID, "t2"); got.ClaimedBy != "dev-2" || got.Status != "running" {
+		t.Fatalf("t2 in review thread: %+v", got)
+	}
+
+	gen1 := protocol.OpenGen(dev1.gen)
+	dev1.send(protocol.TypeToolCall, protocol.ToolCall{
+		CallID: "tc_rev_1", SessionID: protocol.SessionID(dev1.session), OpenGen: &gen1,
+		Tool: "complete_task", Args: []byte(`{"task_id":"t1","summary":"named done"}`),
+	})
+	push(t, c.w, c.gh, c.n, "thread/1/dev-1", "sha-rev-1")
+	if res := dev1.result("tc_rev_1"); !res.Ok {
+		t.Fatalf("complete t1 in review thread: %+v", res)
+	}
+	lead.mustCall("cancel_task", map[string]any{"task_id": "t2", "reason": "done enough"})
+	_ = dev2
+	if v := c.view(t); v.Status != "review" {
+		t.Fatalf("thread left review unexpectedly: %s", v.Status)
+	}
+}
+
+// TestCompleteUnclaimedNamedTaskAndNotYoursDetail:
+//  1. An idle member with a session in the thread can complete a ready, unclaimed pending task
+//     explicitly assigned to it (#64 t15 scenario: lead messaged dev-1 directly while t15 was pending).
+//  2. Completing a generic unclaimed pooled task or another member's task is refused with "is not yours",
+//     stating the task's current status, owner/assignee, unmet dependencies, and the caller's own task.
+func TestCompleteUnclaimedNamedTaskAndNotYoursDetail(t *testing.T) {
+	tm := sharedTeam(t)
+	th, lead := tm.openThread(t, "Ownership", nil)
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "warmup", "main": "做"})
+	dev1, _ := startTask(t, tm, "dev-1", "warmup")
+	dev1.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "warmup done"})
+	lead.expectSend("[Task t1 · dev-1 · done]")
+
+	if err := tm.w.e.Core.InTx(tm.w.ctx, func(tx *core.Tx) error {
+		threadRow, err := core.ThreadByID(tm.w.ctx, tx, th.ID)
+		if err != nil {
+			return err
+		}
+		if _, err := core.InsertTask(tm.w.ctx, tx, core.NewTask{
+			Thread: threadRow, Assignee: "dev-1", Role: "dev", Instruction: "direct named pending", CreatedBy: "lead",
+		}); err != nil {
+			return err
+		}
+		_, err = core.InsertTask(tm.w.ctx, tx, core.NewTask{
+			Thread: threadRow, Assignee: "dev", Role: "dev", Instruction: "pooled pending", CreatedBy: "lead",
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pooled pending task t3 is NOT auto-claimed on complete_task even when dev-1 is idle.
+	badPool := dev1.call("complete_task", map[string]any{"task_id": "t3", "summary": "wrong"})
+	if badPool.Ok || !strings.Contains(text(badPool), "task t3 is not yours (status=pending, unclaimed, assignee=dev, thread=#1)") ||
+		!strings.Contains(text(badPool), "you currently hold no claimed/running task") {
+		t.Fatalf("pooled pending refusal: %+v (%s)", badPool, text(badPool))
+	}
+
+	// Named pending task t2 assigned to dev-1 IS auto-claimed and completed when idle dev-1 completes it.
+	dev1.mustCall("complete_task", map[string]any{"task_id": "t2", "summary": "finished via message"})
+	lead.expectSend("[Task t2 · dev-1 · done] finished via message")
+	if got := tm.taskRow(t, th.ID, "t2"); got.Status != "done" || got.ClaimedBy != "dev-1" {
+		t.Fatalf("t2 after auto-claim complete: %+v", got)
+	}
+
+	// Completing t2 kicked the scheduler, so sticky dev-1 claims t3 ("pooled pending").
+	dev1.expectSend("pooled pending")
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "dev2 active task", "main": "做"})
+	dev2, _ := startTask(t, tm, "dev-2", "dev2 active task")
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "blocked on t4", "main": "做", "depends_on": []string{"t4"}})
+
+	wrongOwner := dev1.call("complete_task", map[string]any{"task_id": "t4", "summary": "oops"})
+	if wrongOwner.Ok || !strings.Contains(text(wrongOwner), "task t4 is not yours (status=running, claimed_by=dev-2, thread=#1)") ||
+		!strings.Contains(text(wrongOwner), `your current task in this thread is t3 (running) — pass task_id="t3"`) {
+		t.Fatalf("wrong owner refusal: %+v (%s)", wrongOwner, text(wrongOwner))
+	}
+
+	unready := dev1.call("complete_task", map[string]any{"task_id": "t5", "summary": "too early"})
+	if unready.Ok || !strings.Contains(text(unready), "waiting on depends_on=t4[running]") {
+		t.Fatalf("unready refusal: %+v (%s)", unready, text(unready))
+	}
+
+	dev1.mustCall("complete_task", map[string]any{"task_id": "t3", "summary": "t3 done"})
+	dev2.mustCall("complete_task", map[string]any{"task_id": "t4", "summary": "t4 done", "handoff": "none"})
+	dev1.expectSend("blocked on t4")
+	dev1.mustCall("complete_task", map[string]any{"task_id": "t5", "summary": "t5 done"})
+}
+
+// TestSweepKicksAndNotifiesLeadOnceForUnclaimedTasks:
+//  1. Periodic sweep notifies the lead once (never spamming on later sweeps) when a named task stays
+//     unclaimed past UnclaimedAfter, explaining which thread the named member is busy in and reminding
+//     the lead they can cancel + reassign to the role queue.
+//  2. Periodic sweep notifies the lead once when a pooled task stays unclaimed past UnclaimedAfter
+//     because all members of that role are busy.
+//  3. Periodic sweep claims a ready pending task inserted without an AfterCommit Kick once a member frees up.
+func TestSweepKicksAndNotifiesLeadOnceForUnclaimedTasks(t *testing.T) {
+	tm := sharedTeamWith(t, func(e *engine.Engine) { e.Sched.Interval = 150 * time.Millisecond })
+	one, lead1 := tm.openThread(t, "BusyOne", nil)
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "long work 1", "main": "做"})
+	dev1, _ := startTask(t, tm, "dev-1", "long work 1")
+
+	two, lead2 := tm.openThread(t, "WaitingTwo", nil)
+	// Named task to dev-1 while dev-1 is busy in #1 and dev-2 is idle.
+	lead2.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "only dev-1", "main": "做"})
+	tm.sql(t, `UPDATE at_tasks SET ready_at = now() - interval '11 minutes' WHERE thread_id = $1 AND id = 't1'`, two.ID)
+
+	note1 := lead2.expectSend("[Task t1 · 待领取提醒]")
+	if !strings.Contains(note1.Text, "指定的成员 dev-1 正忙在讨论串 #1（任务 t1") ||
+		!strings.Contains(note1.Text, `assign_task(assignee="dev")`) ||
+		!strings.Contains(note1.Text, "dev-2") {
+		t.Fatalf("unexpected named unclaimed note: %s", note1.Text)
+	}
+
+	// Make dev-2 busy too, then add a pooled task in #2 backdated past UnclaimedAfter.
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "long work 2", "main": "做"})
+	dev2, _ := startTask(t, tm, "dev-2", "long work 2")
+	lead2.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "pooled waiting", "main": "做"})
+	tm.sql(t, `UPDATE at_tasks SET ready_at = now() - interval '11 minutes' WHERE thread_id = $1 AND id = 't2'`, two.ID)
+
+	note2 := lead2.expectSend("[Task t2 · 待领取提醒]")
+	if !strings.Contains(note2.Text, "没有 dev 岗位的空闲成员") ||
+		!strings.Contains(note2.Text, "dev-1 正忙在讨论串 #1") ||
+		!strings.Contains(note2.Text, "dev-2 正忙在讨论串 #1") {
+		t.Fatalf("unexpected pooled unclaimed note: %s", note2.Text)
+	}
+
+	// Let multiple sweep intervals pass: neither t1 nor t2 may notify lead-2 a second time.
+	time.Sleep(650 * time.Millisecond)
+	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND meta->>'unclaimed_task' = 't1'`, two.ID); n != 1 {
+		t.Fatalf("t1 notified %d times, want 1", n)
+	}
+	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND meta->>'unclaimed_task' = 't2'`, two.ID); n != 1 {
+		t.Fatalf("t2 notified %d times, want 1", n)
+	}
+
+	// Insert t3 directly in SQL without Kick while dev-2 finishes its task without triggering #2:
+	// verify the periodic sweep picks up pending+ready work automatically.
+	lead2.mustCall("cancel_task", map[string]any{"task_id": "t2", "reason": "replace"})
+	dev2.mustCall("complete_task", map[string]any{"task_id": "t2", "summary": "done 2"})
+	lead1.expectSend("[Task t2 · dev-2 · done]")
+	if err := tm.w.e.Core.InTx(tm.w.ctx, func(tx *core.Tx) error {
+		thRow, err := core.ThreadByID(tm.w.ctx, tx, two.ID)
+		if err != nil {
+			return err
+		}
+		_, err = core.InsertTask(tm.w.ctx, tx, core.NewTask{
+			Thread: thRow, Assignee: "dev", Role: "dev", Instruction: "picked up by sweep without kick", CreatedBy: "lead",
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if reason := expectClosed(t, tm.w, tm.n, dev2); reason != "switch_thread" {
+		t.Fatalf("dev-2 close reason: %q (one=%s)", reason, one.ID)
+	}
+	movedDev2, _ := startTask(t, tm, "dev-2", "picked up by sweep without kick")
+	movedDev2.mustCall("complete_task", map[string]any{"task_id": "t3", "summary": "sweep claimed done"})
+	dev1.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "done 1"})
+}
+
+// TestArchiveCancelsOpenTasksReleasesMemberAndCleansLeaks (#64 / #21 t1 / #62 t26 reproduction):
+//  1. Archiving a thread with open tasks (running, review, pending) cancels every non-terminal task
+//     and immediately releases the member so waiting tasks in another thread are claimed.
+//  2. Historical leaked non-terminal tasks (review, running, blocked) in already-archived threads
+//     neither keep the member busy nor survive CleanEndedThreads on startup.
+func TestArchiveCancelsOpenTasksReleasesMemberAndCleansLeaks(t *testing.T) {
+	tm := sharedTeam(t)
+	tm.setRoleCount(t, "dev", 1)
+
+	one, lead1 := tm.openThread(t, "ToArchive", nil)
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "stuck in #1", "main": "做"})
+	dev1, _ := startTask(t, tm, "dev-1", "stuck in #1")
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "queued in #1", "main": "做"})
+
+	two, lead2 := tm.openThread(t, "ActiveTwo", nil)
+	lead2.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "waiting in #2", "main": "做"})
+	if got := tm.taskRow(t, two.ID, "t1"); got.Status != "pending" {
+		t.Fatalf("#2/t1 claimed while dev-1 busy in #1: %+v", got)
+	}
+
+	// A merge entry of #1 still queued and a nudged task must not survive the archive.
+	tm.sql(t, `UPDATE at_tasks SET nudges = 2 WHERE thread_id = $1 AND id = 't1'`, one.ID)
+	queued := insertQueuedMerge(t, tm, one.ID, "t1")
+
+	// Archive #1: #1's open tasks become cancelled, dev-1's #1 session closes, and dev-1 claims #2/t1!
+	tm.b.must(200, "POST", "/api/threads/"+one.ID+"/archive", nil, nil)
+	if got := tm.taskRow(t, one.ID, "t1"); got.Nudges != 0 {
+		t.Fatalf("#1/t1 nudges after archive: %d", got.Nudges)
+	}
+	if st := mergeStatus(t, tm, queued); st != "cancelled" {
+		t.Fatalf("#1 merge entry after archive: %s", st)
+	}
+	if reason := expectClosed(t, tm.w, tm.n, dev1); reason != "thread_done" {
+		t.Fatalf("dev-1 close on archive: %q", reason)
+	}
+	for _, id := range []string{"t1", "t2"} {
+		if got := tm.taskRow(t, one.ID, id); got.Status != "cancelled" || got.FinishedAt == nil {
+			t.Fatalf("#1/%s after archive: %+v", id, got)
+		}
+	}
+	dev1In2, _ := startTask(t, tm, "dev-1", "waiting in #2")
+	dev1In2.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "done in #2"})
+	lead2.expectSend("[Task t1 · dev-1 · done]")
+
+	// Inject historical leaked rows in archived #1 (#21 t1 review + #62 t26 running):
+	// 1) dev-1 still counts as idle and claims #2/t2; 2) CleanEndedThreads cancels all leaked rows.
+	tm.sql(t, `UPDATE at_tasks SET status = 'review', claimed_by = 'dev-1', finished_at = NULL WHERE thread_id = $1 AND id = 't1'`, one.ID)
+	tm.sql(t, `UPDATE at_tasks SET status = 'running', claimed_by = 'dev-1', finished_at = NULL WHERE thread_id = $1 AND id = 't2'`, one.ID)
+	if team := text(dev1In2.mustCall("list_team", map[string]any{})); !strings.Contains(team, "dev-1") || !strings.Contains(team, "idle") {
+		t.Fatalf("list_team with leaked archived tasks: %s", team)
+	}
+	lead2.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "still claims with leak", "main": "做"})
+	dev1In2.expectSend("still claims with leak")
+	dev1In2.mustCall("complete_task", map[string]any{"task_id": "t2", "summary": "done despite leak"})
+	lead2.expectSend("[Task t2 · dev-1 · done]")
+
+	leaked := insertQueuedMerge(t, tm, one.ID, "t2")
+	tm.w.e.Orch.CleanEndedThreads(tm.w.ctx)
+	for _, id := range []string{"t1", "t2"} {
+		if got := tm.taskRow(t, one.ID, id); got.Status != "cancelled" || got.FinishedAt == nil {
+			t.Fatalf("#1/%s after CleanEndedThreads: %+v", id, got)
+		}
+	}
+	if st := mergeStatus(t, tm, leaked); st != "cancelled" {
+		t.Fatalf("leaked merge entry after CleanEndedThreads: %s", st)
+	}
+}
+
+func insertQueuedMerge(t *testing.T, tm *team, threadID, taskID string) string {
+	t.Helper()
+	var id string
+	if err := tm.w.e.Core.InTx(tm.w.ctx, func(tx *core.Tx) error {
+		m, err := core.InsertMerge(tm.w.ctx, tx, threadID, &taskID, "dev-1", "o/r", "thread/1/dev-1")
+		id = m.ID
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func mergeStatus(t *testing.T, tm *team, id string) string {
+	t.Helper()
+	m, err := core.MergeByID(tm.w.ctx, tm.w.e.Core.Pool, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m.Status
+}
+
+// TestSessionOutsideThreadDoesNotClaimOnComplete: complete_task from a session not working in the
+// task's thread (here a project member's session without thread_id; closed sessions are already
+// rejected by the gateway) must not claim a pending task named for the member: claiming would move
+// the member and close the very session making the call. It is refused with the task's state.
+func TestSessionOutsideThreadDoesNotClaimOnComplete(t *testing.T) {
+	tm := sharedTeam(t)
+	th, lead := tm.openThread(t, "LateCall", nil)
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "warmup", "main": "做"})
+	dev1, _ := startTask(t, tm, "dev-1", "warmup")
+	dev1.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "warmup done"})
+	lead.expectSend("[Task t1 · dev-1 · done]")
+
+	tm.sql(t, `UPDATE at_agent_sessions SET thread_id = NULL WHERE id = $1`, dev1.session)
+	if err := tm.w.e.Core.InTx(tm.w.ctx, func(tx *core.Tx) error {
+		row, err := core.ThreadByID(tm.w.ctx, tx, th.ID)
+		if err != nil {
+			return err
+		}
+		_, err = core.InsertTask(tm.w.ctx, tx, core.NewTask{Thread: row, Assignee: "dev-1", Role: "dev", Instruction: "fresh named", CreatedBy: "lead"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	late := dev1.call("complete_task", map[string]any{"task_id": "t2", "summary": "late"})
+	if late.Ok || !strings.Contains(text(late), "task t2 is not yours (status=pending, unclaimed, assignee=dev-1") {
+		t.Fatalf("call from a session outside the thread: %+v (%s)", late, text(late))
+	}
+	if got := tm.taskRow(t, th.ID, "t2"); got.Status == "done" {
+		t.Fatalf("t2 completed from a session outside the thread: %+v", got)
+	}
+	if n := tm.count(t, `SELECT count(*) FROM at_agent_sessions WHERE id = ? AND state = 'closed'`, dev1.session); n != 0 {
+		t.Fatal("the calling session was closed by the refused complete_task")
+	}
+}
+
+// TestCrossThreadCompleteTaskExplainsThreadMismatch: if a member's session is in thread #1 and
+// tries to call complete_task for a task_id that exists in thread #2 (for example after receiving
+// cross-thread mail from lead-2), the refusal explicitly names both threads.
+func TestCrossThreadCompleteTaskExplainsThreadMismatch(t *testing.T) {
+	tm := sharedTeam(t)
+	_, lead1 := tm.openThread(t, "One", nil)
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "keep dev-1 in #1", "main": "做"})
+	dev1, _ := startTask(t, tm, "dev-1", "keep dev-1 in #1")
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "#1 t2 by dev-2", "main": "做"})
+	dev2, _ := startTask(t, tm, "dev-2", "#1 t2 by dev-2")
+
+	two, _ := tm.openThread(t, "Two", nil)
+	if err := tm.w.e.Core.InTx(tm.w.ctx, func(tx *core.Tx) error {
+		th2, err := core.ThreadByID(tm.w.ctx, tx, two.ID)
+		if err != nil {
+			return err
+		}
+		for range 3 {
+			if _, err := core.InsertTask(tm.w.ctx, tx, core.NewTask{
+				Thread: th2, Assignee: "dev-1", Role: "dev", Instruction: "task in #2", CreatedBy: "lead",
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 1: #1 has t2 (claimed by dev-2), while #2 ALSO has t2 (assigned to dev-1).
+	res1 := dev1.call("complete_task", map[string]any{"task_id": "t2", "summary": "meant #2/t2"})
+	if res1.Ok || !strings.Contains(text(res1), "task t2 is not yours (status=running, claimed_by=dev-2, thread=#1)") ||
+		!strings.Contains(text(res1), "note: thread #2 has task t2 (status=pending, assignee=dev-1, claimed_by=-) — your session is in thread #1") {
+		t.Fatalf("cross-thread collision refusal: %+v (%s)", res1, text(res1))
+	}
+
+	// Case 2: #1 has no t3 at all, while #2 has t3 (assigned to dev-1).
+	res2 := dev1.call("complete_task", map[string]any{"task_id": "t3", "summary": "meant #2/t3"})
+	if res2.Ok || !strings.Contains(text(res2), "no task t3 in thread #1") ||
+		!strings.Contains(text(res2), "note: thread #2 has task t3 (status=pending, assignee=dev-1, claimed_by=-) — your session is in thread #1") {
+		t.Fatalf("cross-thread missing refusal: %+v (%s)", res2, text(res2))
+	}
+
+	dev1.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "done 1"})
+	dev2.mustCall("complete_task", map[string]any{"task_id": "t2", "summary": "done 2"})
+}

@@ -144,6 +144,13 @@ func ThreadsWithActiveMerges(ctx context.Context, q DB) ([]string, error) {
 	return out, err
 }
 
+// CancelActiveMerges cancels a thread's queued or in-flight merge entries (the thread ended: its
+// tasks are cancelled, so the queue must not merge them or open fixes for them later).
+func CancelActiveMerges(ctx context.Context, tx *Tx, threadID, reason string) ([]MergeEntry, error) {
+	return rawAll[MergeEntry](ctx, tx, `UPDATE at_merge_queue SET status = 'cancelled', error = $2, updated_at = now()
+		WHERE thread_id = $1 AND `+activeMerge+` RETURNING `+mergeCols, threadID, reason)
+}
+
 // InsertMerge enqueues an entry for one repository.
 func InsertMerge(ctx context.Context, tx *Tx, threadID string, taskID *string, employee, repo, headBranch string) (MergeEntry, error) {
 	return rawOne[MergeEntry](ctx, tx, `INSERT INTO at_merge_queue (id, thread_id, task_id, employee, repo, head_branch)

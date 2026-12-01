@@ -244,6 +244,7 @@ const briefJoins = ` JOIN at_projects pj ON pj.id = e.project_id LEFT JOIN at_th
 		AND x.status IN ('claimed','running') AND xt.status NOT IN ('done','failed','archived') AND ` + staffOwned + `
 		ORDER BY x.claimed_at DESC LIMIT 1) cur ON true
 	LEFT JOIN at_threads t ON t.id = COALESCE(e.thread_id, cur.thread_id, e.current_thread_id)
+		AND (e.thread_id IS NOT NULL OR t.status NOT IN ('done','failed','archived'))
 	LEFT JOIN at_nodes n ON n.id = e.node_id LEFT JOIN at_employee_status st ON st.employee_id = e.id`
 
 // briefSelect lists employees with $1 the thread busy_elsewhere compares with.

@@ -49,7 +49,7 @@ func ignoreMissing(err error) error {
 }
 
 // choose loads the idle members and claimable tasks, scores them and locks the chosen pair
-// (ok=false when no member can take a task, or the pair changed under us).
+// (ok=false when no member can take a task, or every eligible pair changed under us).
 func (s *Scheduler) choose(ctx context.Context, tx *core.Tx, projectID string) (core.Employee, core.Task, bool, error) {
 	idle, err := core.IdleMembers(ctx, tx, projectID)
 	if err != nil || len(idle) == 0 {
@@ -63,11 +63,33 @@ func (s *Scheduler) choose(ctx context.Context, tx *core.Tx, projectID string) (
 	if err != nil {
 		return core.Employee{}, core.Task{}, false, err
 	}
-	si, ji, ok := pick(seatsOf(idle, repos), jobsOf(queue, repos), time.Now())
-	if !ok {
-		return core.Employee{}, core.Task{}, false, nil
+	seats, jobs, now := seatsOf(idle, repos), jobsOf(queue, repos), time.Now()
+	for len(seats) > 0 && len(jobs) > 0 {
+		si, ji, ok := pick(seats, jobs, now)
+		if !ok {
+			return core.Employee{}, core.Task{}, false, nil
+		}
+		m, mOK, err := lockMember(ctx, tx, idle[si].Employee)
+		if err != nil {
+			return core.Employee{}, core.Task{}, false, err
+		}
+		if !mOK {
+			idle = slices.Delete(idle, si, si+1)
+			seats = slices.Delete(seats, si, si+1)
+			continue
+		}
+		task, tOK, err := lockTask(ctx, tx, queue[ji].Task)
+		if err != nil {
+			return core.Employee{}, core.Task{}, false, err
+		}
+		if !tOK {
+			queue = slices.Delete(queue, ji, ji+1)
+			jobs = slices.Delete(jobs, ji, ji+1)
+			continue
+		}
+		return m, task, true, nil
 	}
-	return lockPair(ctx, tx, idle[si].Employee, queue[ji].Task)
+	return core.Employee{}, core.Task{}, false, nil
 }
 
 func rolesOf(idle []core.IdleMember) []string {
@@ -80,21 +102,26 @@ func rolesOf(idle []core.IdleMember) []string {
 	return out
 }
 
-// lockPair locks the chosen member and task (skipping rows another transaction holds) and
-// checks both are still free: the member active with no task, the task pending.
-func lockPair(ctx context.Context, tx *core.Tx, m core.Employee, task core.Task) (core.Employee, core.Task, bool, error) {
+// lockMember locks the chosen member (skipping rows another transaction holds) and checks it is
+// still active with no claimed or running task.
+func lockMember(ctx context.Context, tx *core.Tx, m core.Employee) (core.Employee, bool, error) {
 	m, err := core.TryLockEmployee(ctx, tx, m.ID)
 	if err != nil || !m.Active {
-		return m, task, false, ignoreMissing(err)
+		return m, false, ignoreMissing(err)
 	}
 	if _, err := core.CurrentTaskOf(ctx, tx, m); err != core.ErrNotFound {
-		return m, task, false, ignoreMissing(err)
+		return m, false, ignoreMissing(err)
 	}
-	task, err = core.TryLockTask(ctx, tx, task.ConversationID, task.ID)
+	return m, true, nil
+}
+
+// lockTask locks the chosen task (skipping rows another transaction holds) and checks it is still pending.
+func lockTask(ctx context.Context, tx *core.Tx, task core.Task) (core.Task, bool, error) {
+	task, err := core.TryLockTask(ctx, tx, task.ConversationID, task.ID)
 	if err != nil || task.Status != "pending" {
-		return m, task, false, ignoreMissing(err)
+		return task, false, ignoreMissing(err)
 	}
-	return m, task, true, nil
+	return task, true, nil
 }
 
 func seatsOf(idle []core.IdleMember, repos map[string][]string) []seat {
@@ -127,27 +154,39 @@ func Named(task core.Task) bool { return task.Assignee != "" && task.Assignee !=
 // claim marks the task claimed, emits task.claimed and sends the member its brief; a project
 // member moves to the task's thread first.
 func (s *Scheduler) claim(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, m core.Employee) error {
-	m, err := s.orch.MoveToThread(ctx, tx, m, t.ID)
+	task, m, err := s.markClaimed(ctx, tx, t, task, m, "claimed")
 	if err != nil {
 		return err
 	}
-	task, err = core.UpdateTask(ctx, tx, task, core.WithAttemptReset(map[string]any{"status": "claimed", "claimed_by": m.Name,
+	return s.startTask(ctx, tx, t, task, m)
+}
+
+// markClaimed moves the member to the thread and records it as the task's claimer in status
+// (claimed for a scheduling pass, running when the member already works on it: ClaimForComplete).
+func (s *Scheduler) markClaimed(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, m core.Employee, st string) (core.Task, core.Employee, error) {
+	m, err := s.orch.MoveToThread(ctx, tx, m, t.ID)
+	if err != nil {
+		return task, m, err
+	}
+	task, err = core.UpdateTask(ctx, tx, task, core.WithAttemptReset(map[string]any{"status": st, "claimed_by": m.Name,
 		"claimed_at": time.Now().UTC(), "branch": orchestrator.MemberBranch(t.No, m.Name), "nudges": 0,
 		"sync": map[string]core.TaskSync{}, "sync_pending": 0, "sync_round": "", "compact_id": "", "wait_since": nil}))
 	if err != nil {
-		return err
+		return task, m, err
 	}
 	if err := tx.EmitTask(ctx, task); err != nil {
-		return err
+		return task, m, err
 	}
 	if err := tx.EmitActivity(ctx, t.ProjectID, &t.ID, m.Name, msg.T("领取 {task}：{instruction}", "task", task.ID, "instruction", clip(task.Instruction, 80))); err != nil {
-		return err
+		return task, m, err
 	}
-	tx.AfterCommit(func(ctx context.Context) {
-		s.status.Observe(ctx, m.ID, status.Observation{Kind: status.Claimed, Cause: "task.claimed:" + task.ID,
-			TaskID: task.ID, TaskKind: task.Kind})
-	})
-	return s.startTask(ctx, tx, t, task, m)
+	if s.status != nil {
+		tx.AfterCommit(func(ctx context.Context) {
+			s.status.Observe(ctx, m.ID, status.Observation{Kind: status.Claimed, Cause: "task.claimed:" + task.ID,
+				TaskID: task.ID, TaskKind: task.Kind})
+		})
+	}
+	return task, m, nil
 }
 
 // syncThenBrief syncs the member's worktree before the brief when the daemon can (shared-members.md

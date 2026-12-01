@@ -74,10 +74,31 @@ func ThreadTasks(ctx context.Context, q DB, threadID string, f TaskFilter) ([]Ta
 	return find[Task](g.Order("substring(id from 2)::int"))
 }
 
-// CurrentTask is the claimed/running task of an employee in a thread.
+// CurrentTask is the claimed/running task of an employee in an active (non-ended, non-archived) thread.
 func CurrentTask(ctx context.Context, q DB, threadID, employee string) (Task, error) {
-	return take[Task](tasks(ctx, q).Where("thread_id = ? AND claimed_by = ? AND status IN ('claimed','running')",
+	return take[Task](tasks(ctx, q).Where(`thread_id = ? AND claimed_by = ? AND status IN ('claimed','running')
+		AND EXISTS (SELECT 1 FROM at_threads th WHERE th.id = at_tasks.thread_id AND th.status NOT IN ('done','failed','archived'))`,
 		threadID, employee).Order("claimed_at DESC"))
+}
+
+// CancelOpenTasks cancels every unfinished task of an ended or archived thread through
+// SetTaskStatus (residual fields cleared, schedules ended) and returns the cancelled rows, with
+// claimed_by kept for cleanup and history.
+func CancelOpenTasks(ctx context.Context, tx *Tx, threadID string) ([]Task, error) {
+	open, err := find[Task](tasks(ctx, tx).Where("thread_id = ? AND status NOT IN ('done','failed','cancelled')", threadID).
+		Order("substring(id from 2)::int"))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Task, 0, len(open))
+	for _, t := range open {
+		t, err := SetTaskStatus(ctx, tx, t, "cancelled")
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, nil
 }
 
 // NewTask is what InsertTask stores (a new task is always pending).
