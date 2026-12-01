@@ -29,6 +29,8 @@ export const projects = {
   create: (body: S["ProjectInput"]) => unwrap(client.POST("/api/projects", { body, ...idem() })),
   update: (pid: string, body: S["ProjectUpdate"]) => unwrap(client.PATCH("/api/projects/{pid}", { params: { path: { pid } }, body })),
   remove: (pid: string) => unwrap(client.DELETE("/api/projects/{pid}", { params: { path: { pid } } })),
+  /** The new order of a group of the user's projects (dragged in the sidebar); they swap their places only. */
+  reorder: (ids: string[]) => unwrap(client.PUT("/api/projects/order", { body: { ids } })),
   /** Create or replace a memory file (MEMORY.md or a topic file; topic files need a description). */
   putMemory: (pid: string, name: string, body: S["MemoryBody"]) =>
     unwrap(client.PUT("/api/projects/{pid}/memory/{name}", { params: { path: { pid, name } }, body })),
