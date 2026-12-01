@@ -279,6 +279,7 @@ export class Daemon {
     if (this.o.prefetchGh ?? this.o.probeRuntimes !== false) this.prefetchGh();
     this.cancelOrphans();
     this.dispatcher.resumeUnfinished();
+    this.sessions.openDeferred(); // opened during the drain before this (update) restart
     this.sessions.startTimers();
     if (this.monitorOn) this.runtimeMonitor.start();
     this.link.start();
