@@ -7,23 +7,28 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Project is a row of at_projects plus the sidebar counters.
 type Project struct {
-	ID               string
-	UserID           string
-	Name             string
-	Description      string
-	Context          string
-	Repos            []ProjectRepo `gorm:"->;serializer:jsonb"`
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	Pinned           bool
-	Archived         bool
+	ID          string
+	UserID      string
+	Name        string
+	Description string
+	Context     string
+	Repos       []ProjectRepo `gorm:"->;serializer:jsonb"`
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Pinned      bool
+	Archived    bool
+	// SortOrder is the user's manual order (ascending, pinned first): set on create (first) and by
+	// ReorderProjects only, never by activity (#88, 00670_project_sort_order.sql).
+	SortOrder        int64
 	WorkMode         string
 	AutoApprove      bool
 	MergePolicy      string // pr | auto | manual (architecture.md §8.4)
@@ -118,7 +123,7 @@ func (r ProjectRepo) Standalone() bool { return r.GitRepoID != nil && *r.GitRepo
 const projectCols = `p.id, p.user_id, p.name, p.description, p.context,
 	COALESCE((SELECT json_agg(json_build_object('repo', r.repo, 'git_connection_id', r.git_connection_id, 'git_repo_id', r.git_repo_id, 'base_branch', r.base_branch)
 	  ORDER BY r.position, r.created_at) FROM at_project_repos r WHERE r.project_id = p.id), '[]'::json) AS repos,
-	p.created_at, p.updated_at, p.pinned, p.archived, p.work_mode, p.auto_approve, p.merge_policy,
+	p.created_at, p.updated_at, p.pinned, p.archived, p.sort_order, p.work_mode, p.auto_approve, p.merge_policy,
 	p.delivery, p.office_layout, p.icon, p.coordinator_model, p.thread_model, p.thread_codex_model, p.thread_effort, p.auto_resume, p.workflows_enabled, p.workflows_disabled, p.kind,
 	p.title_source,
 	(SELECT count(*) FROM at_questions q WHERE q.project_id = p.id AND q.status = 'open' AND q.audience = 'user')
@@ -163,15 +168,70 @@ func (s *Store) projects(ctx context.Context, userID string) *gorm.DB {
 // HasRepos reports whether the project works in at least one repository.
 func (p Project) HasRepos() bool { return len(p.Repos) > 0 }
 
-// ListProjects returns the user's projects, pinned first then most recent; q filters name/description.
+// projectOrder is the sidebar order: pinned first, then the user's manual order (#88); activity
+// (updated_at) never moves a project.
+const projectOrder = "p.pinned DESC, p.sort_order, p.created_at DESC, p.id"
+
+// ListProjects returns the user's projects in projectOrder; q filters name/description.
 func (s *Store) ListProjects(ctx context.Context, userID, q string) ([]Project, error) {
 	out := []Project{}
 	g := s.projects(ctx, userID)
 	if q != "" {
 		g = g.Where("p.name ILIKE '%' || ? || '%' OR p.description ILIKE '%' || ? || '%'", q, q)
 	}
-	err := g.Order("p.pinned DESC, p.updated_at DESC").Find(&out).Error
+	err := g.Order(projectOrder).Find(&out).Error
 	return out, err
+}
+
+// ErrProjectArchived is an archived project given to ReorderProjects (archived ones keep no order).
+var ErrProjectArchived = msg.Err("已归档的项目不能调整顺序")
+
+// ReorderProjects puts the user's projects ids in this order (a drag in one group of the
+// sidebar): the sort_order values they hold now are handed out again in the new order, so
+// projects outside the group keep their places. ErrNotFound when an id is not one of the
+// user's projects; ErrProjectArchived when one is archived.
+func (s *Store) ReorderProjects(ctx context.Context, userID string, ids []string) error {
+	ids = dedupe(ids)
+	return s.Tx(ctx, func(tx *Store) error {
+		var rows []struct {
+			ID        string
+			SortOrder int64
+			Archived  bool
+		}
+		err := tx.g(ctx).Table("at_projects").Select("id, sort_order, archived").
+			Where("user_id = ? AND id = ANY(?)", userID, TextArray(ids)).
+			Clauses(clause.Locking{Strength: "UPDATE"}).Find(&rows).Error
+		if err != nil {
+			return mapErr(err)
+		}
+		if len(rows) != len(ids) {
+			return ErrNotFound
+		}
+		slots := make([]int64, len(rows))
+		for i, r := range rows {
+			if r.Archived {
+				return ErrProjectArchived
+			}
+			slots[i] = r.SortOrder
+		}
+		slots = orderSlots(slots)
+		for i, id := range ids {
+			if err := tx.g(ctx).Table("at_projects").Where("id = ?", id).Update("sort_order", slots[i]).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// orderSlots sorts the slots and makes them distinct (projects created at the same moment may
+// share one), so the new order is total.
+func orderSlots(slots []int64) []int64 {
+	slices.Sort(slots)
+	for i := 1; i < len(slots); i++ {
+		slots[i] = max(slots[i], slots[i-1]+1)
+	}
+	return slots
 }
 
 // ProjectOf loads one of the user's projects.
@@ -194,7 +254,8 @@ func (s *Store) CreateProject(ctx context.Context, userID string, n NewProject) 
 			"description": n.Description, "context": n.Context, "work_mode": n.WorkMode, "auto_approve": n.AutoApprove,
 			"merge_policy": mergePolicy(n.MergePolicy), "delivery": delivery,
 			"coordinator_model": n.CoordinatorModel, "thread_model": n.ThreadModel, "thread_codex_model": n.ThreadCodexModel,
-			"kind": projectKind(n.Kind), "title_source": titleSource(n.TitleSource)}).Error
+			"kind": projectKind(n.Kind), "title_source": titleSource(n.TitleSource),
+			"sort_order": gorm.Expr("(SELECT COALESCE(MIN(sort_order), 1) - 1 FROM at_projects WHERE user_id = ?)", userID)}).Error
 		if err != nil {
 			return err
 		}
