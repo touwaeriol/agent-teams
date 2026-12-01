@@ -272,7 +272,25 @@ func (f *fixture) connect(sid, server, user string, id identity) (*ssh.Client, *
 		_ = nc.Close()
 		return nil, rec, err
 	}
+	f.waitTracked(cc.SessionID())
 	return ssh.NewClient(cc, chans, reqs), rec, nil
+}
+
+// waitTracked waits until the gateway registered the connection with this SSH session id: the
+// client's handshake can finish before the server half returns from NewServerConn, and a
+// RecheckAll in between would not see the connection yet.
+func (f *fixture) waitTracked(sessionID []byte) {
+	f.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, c := range f.g.live() {
+			if bytes.Equal(c.sc.SessionID(), sessionID) {
+				return
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	f.t.Fatal("gateway did not register the connection")
 }
 
 func (f *fixture) audit(kind string) []store.SSHAudit {
