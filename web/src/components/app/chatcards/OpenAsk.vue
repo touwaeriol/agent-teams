@@ -4,7 +4,7 @@ import { $t } from "@/i18n";
 import { computed, ref } from "vue";
 import { conversations } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { keys, threadKeys } from "@/api/queries";
+import { keys, threadKeys, waitingKeys } from "@/api/queries";
 import type { AskChoice, AskItem, QuestionView } from "@/api/views";
 import Spinner from "@/components/common/Spinner.vue";
 import { answerBody, complete, emptyChoices, oneClick, toggle, typeOther } from "@/lib/ask";
@@ -20,7 +20,7 @@ const answer = useAction(
     return conversations.answer(props.cid, props.question.id, body.answer, undefined, body.answers);
   },
   // A thread's conversation id is its thread id: its full view (open questions) is stale too.
-  { invalidate: () => [keys.questions(props.cid), keys.waiting(props.pid), ...threadKeys(props.pid, props.cid)] },
+  { invalidate: () => [keys.questions(props.cid), ...waitingKeys(props.pid), ...threadKeys(props.pid, props.cid)] },
 );
 const quick = computed(() => oneClick(props.items));
 const set = (i: number, c: AskChoice) => (choices.value = choices.value.map((x, j) => (j === i ? c : x)));

@@ -5,7 +5,7 @@ import { CircleCheck } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { keys } from "@/api/queries";
+import { keys, waitingKeys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import IconButton from "@/components/common/IconButton.vue";
@@ -14,7 +14,7 @@ import { archiveNotice } from "./threadMenu";
 
 const props = defineProps<{ thread: ThreadView }>();
 const confirming = ref(false);
-const invalidate = () => [keys.threads(props.thread.project_id), keys.thread(props.thread.id), keys.waiting(props.thread.project_id)];
+const invalidate = () => [keys.threads(props.thread.project_id), keys.thread(props.thread.id), ...waitingKeys(props.thread.project_id)];
 const archive = useAction(() => threadActions.archive(props.thread.id), { invalidate, success: $t("#{no} 已归档", { no: props.thread.no }) });
 const notice = computed(() => archiveNotice(props.thread.no));
 const click = () => (threadActive(props.thread) ? (confirming.value = true) : archive.mutate());
