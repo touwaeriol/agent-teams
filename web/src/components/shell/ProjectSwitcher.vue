@@ -9,14 +9,14 @@ import type { ProjectView } from "@/api/views";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import DropdownMenu from "@/components/common/DropdownMenu.vue";
 import { useBoardLink } from "./lastBoard";
-import { matchesProject } from "./projects";
+import { inProjectOrder, matchesProject } from "./projects";
 
 const props = defineProps<{ project: ProjectView }>();
 const router = useRouter();
 const projects = useProjects();
 const q = ref("");
 const linkOf = useBoardLink();
-const list = computed(() => (projects.data.value ?? []).filter((p) => !p.archived || p.id === props.project.id).filter((p) => matchesProject(p, q.value)));
+const list = computed(() => inProjectOrder((projects.data.value ?? []).filter((p) => (!p.archived || p.id === props.project.id) && matchesProject(p, q.value))));
 const go = (command: string) => {
   const p = (projects.data.value ?? []).find((x) => x.id === command);
   void router.push(command === "new" ? "/projects/new" : p ? linkOf(p) : `/projects/${command}`);

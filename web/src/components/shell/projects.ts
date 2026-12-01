@@ -29,11 +29,47 @@ export function matchesProject(p: Pick<ProjectView, "name" | "description" | "re
   return [p.name, p.description, ...(p.repos ?? []).map((r) => r.repo)].some((s) => s.toLowerCase().includes(needle));
 }
 
+type Ordered = Pick<ProjectView, "id" | "pinned" | "created_at"> & { sort_order?: number };
+
+/** The one stable project order (matches the server): pinned first, then the user's manual
+ * sort_order, then newest created. Activity and visits never move a project. */
+export const byProjectOrder = (a: Ordered, b: Ordered): number =>
+  Number(b.pinned) - Number(a.pinned) ||
+  (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
+  Date.parse(b.created_at ?? "") - Date.parse(a.created_at ?? "") ||
+  (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** A sorted copy in the stable project order. */
+export const inProjectOrder = <T extends Ordered>(list: readonly T[]): T[] => [...list].sort(byProjectOrder);
+
+/** Gives `ids` the sort_order slots they already hold, in the new order (as PUT /api/projects/order does);
+ * the other projects keep theirs. Applying the old id order undoes it. */
+export function applyProjectOrder<T extends Ordered>(list: readonly T[], ids: readonly string[]): T[] {
+  const moved = new Set(ids);
+  const slots = inProjectOrder(list.filter((p) => moved.has(p.id))).map((p) => p.sort_order ?? 0);
+  if (slots.length !== ids.length) return [...list];
+  const next = new Map(ids.map((id, i) => [id, slots[i]]));
+  return inProjectOrder(list.map((p) => (next.has(p.id) ? { ...p, sort_order: next.get(p.id) } : p)));
+}
+
+/** The sidebar's three groups (已置顶 / 项目 / 普通会话, empty ones omitted) plus archived (folded), in the stable project order. */
+export function sidebarGroups(list: ProjectView[], q: string) {
+  const shown = inProjectOrder(list.filter((p) => matchesProject(p, q)));
+  const live = shown.filter((p) => !p.archived);
+  const groups: SidebarGroup[] = [
+    { id: "pinned" as const, title: $t("已置顶"), items: live.filter((p) => p.pinned) },
+    { id: "projects" as const, title: $t("项目"), items: live.filter((p) => !p.pinned && !isSession(p)) },
+    { id: "sessions" as const, title: $t("普通会话"), items: live.filter((p) => !p.pinned && isSession(p)) },
+  ].filter((g) => g.items.length > 0);
+  return { shown, groups, archived: shown.filter((p) => p.archived) };
+}
+
 const byRecent = (a: Pick<ProjectView, "updated_at">, b: Pick<ProjectView, "updated_at">) =>
   Date.parse(b.updated_at ?? "") - Date.parse(a.updated_at ?? "") || 0;
 
-/** Visited items first (most recent visit first); never-visited items follow, ordered by updated_at. */
-export const byVisited =
+/** Visited items first (most recent visit first); never-visited items follow, ordered by updated_at.
+ * Only for picking a target (shortcuts, recent threads), never for ordering a project list. */
+const byVisited =
   (visited: ReadonlyMap<string, number>) =>
   (a: Pick<ProjectView, "id" | "updated_at">, b: Pick<ProjectView, "id" | "updated_at">): number => {
     const va = visited.get(a.id);
@@ -43,19 +79,6 @@ export const byVisited =
     if (vb !== undefined) return 1;
     return byRecent(a, b);
   };
-
-/** The sidebar's three groups (已置顶 / 项目 / 普通会话, empty ones omitted) plus archived (folded), ordered by visitedAt then updated_at. */
-export function sidebarGroups(list: ProjectView[], q: string, visited: ReadonlyMap<string, number> = EMPTY_VISITED) {
-  const shown = list.filter((p) => matchesProject(p, q));
-  const live = shown.filter((p) => !p.archived);
-  const order = byVisited(visited);
-  const groups: SidebarGroup[] = [
-    { id: "pinned" as const, title: $t("已置顶"), items: live.filter((p) => p.pinned).sort(order) },
-    { id: "projects" as const, title: $t("项目"), items: live.filter((p) => !p.pinned && !isSession(p)).sort(order) },
-    { id: "sessions" as const, title: $t("普通会话"), items: live.filter((p) => !p.pinned && isSession(p)).sort(order) },
-  ].filter((g) => g.items.length > 0);
-  return { shown, groups, archived: shown.filter((p) => p.archived).sort(order) };
-}
 
 /** Picks the current or most recently visited non-session project for 资料库 / 定时任务 shortcuts. */
 export function targetProjectId(

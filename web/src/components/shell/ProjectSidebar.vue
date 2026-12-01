@@ -2,7 +2,8 @@
 // Unified project sidebar & mobile push drawer (v5 §3.1 & §3.3):
 // 1. Brand header + Inbox badge button + Search toggle button (expandable search input)
 // 2. Four main entries: 项目 / 普通会话 (filter toggle) / 资料库 / 定时任务
-// 3. Three groups: 已置顶 (collapsible) / 项目 / 普通会话 (ordered by visitedAt, archived folded)
+// 3. Three groups: 已置顶 (collapsible) / 项目 / 普通会话 in the stable project order, archived folded;
+//    rows are dragged within their group to reorder (not while searching), saved to the server
 // 4. Cross-project 最近讨论串 (up to 10, ThreadMark + #no title + project tag; cached-only search per D4)
 // 5. SidebarFooter: mobile floating avatar + "+ 新建会话"; desktop adds node status + settings gear
 import { $t } from "@/i18n";
@@ -23,9 +24,11 @@ import { matches } from "@/lib/media";
 import { readLocal, writeLocal } from "@/lib/persist";
 import { forgetThread, recentThreads, visitedAt } from "@/lib/recentNav";
 import { threadMark } from "@/lib/threadList";
+import { useDragSort } from "@/lib/dragSort";
 import { cn } from "@/lib/utils";
 import { threadGone } from "./lastBoard";
 import { lastProject } from "./lastProject";
+import { saveProjectOrder } from "./projectOrder";
 import ProjectRow from "./ProjectRow.vue";
 import { sidebarGroups, sidebarThreads, targetProjectId } from "./projects";
 import SidebarFooter from "./SidebarFooter.vue";
@@ -92,7 +95,8 @@ const scopedList = computed(() => {
   const all = projects.data.value ?? [];
   return filteringSessions.value ? all.filter(isSession) : all;
 });
-const view = computed(() => sidebarGroups(scopedList.value, q.value, visited.value));
+const view = computed(() => sidebarGroups(scopedList.value, q.value));
+const sorter = useDragSort({ enabled: () => !hasQuery.value, onDrop: (_group, ids, before) => void saveProjectOrder(qc, before, ids) });
 const current = computed(() => (projects.data.value ?? []).find((p) => p.id === pid.value));
 const waitingCount = computed(() => inboxCount(projects.data.value ?? []));
 const targetPid = computed(() => targetProjectId(projects.data.value ?? [], pid.value, lastProject.value, visited.value));
@@ -264,8 +268,17 @@ function openSchedules() {
           <ChevronUp v-else class="size-3.5" :stroke-width="2" />
         </button>
         <span v-else class="block px-2.5 pb-1.5 text-xs text-muted-foreground">{{ g.title }}</span>
-        <div v-if="g.id !== 'pinned' || !pinnedHidden" class="flex flex-col gap-px">
-          <ProjectRow v-for="p in g.items" :key="p.id" :project="p" :current="p.id === pid" @navigate="nav" />
+        <div v-if="g.id !== 'pinned' || !pinnedHidden" class="flex flex-col gap-px" :data-drag-group="g.id">
+          <ProjectRow
+            v-for="p in sorter.order(g.id, g.items)"
+            :key="p.id"
+            :project="p"
+            :current="p.id === pid"
+            :data-drag-id="p.id"
+            :class="cn(!hasQuery && 'select-none [-webkit-touch-callout:none]', sorter.dragging.value === p.id && 'z-10 cursor-grabbing bg-panel shadow-md ring-1 ring-border')"
+            @pointerdown="(e: PointerEvent) => sorter.press(e, g.id, p.id, g.items.map((x) => x.id))"
+            @navigate="nav"
+          />
         </div>
       </div>
 

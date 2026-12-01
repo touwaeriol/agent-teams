@@ -2688,6 +2688,7 @@
   "项目适合长期协作：关联仓库，和项目统筹说需求，它会开讨论串让团队去做。临时的活直接点左上角「新建」开个会话就行。": "Projects suit long-term collaboration: link repositories and tell the coordinator what you need, and it opens threads for the team. For a one-off job, just click \"New\" at the top left to open a session.",
   "项目里没有仓库 {repo}": "The project has no repository {repo}",
   "项目首页": "Project home",
+  "顺序没有保存：{error}": "Order not saved: {error}",
   "预留给 {reserved_for}": "Reserved for {reserved_for}",
   "领下一个任务时已用 ≥ 上限的这个比例{between}，先压缩再发任务。留空 = 不压缩": "When claiming the next task with at least this share of the limit used{between}, compact first, then hand out the task. Empty = no compaction",
   "领任务": "Claiming a task",
