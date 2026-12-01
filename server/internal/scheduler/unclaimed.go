@@ -9,9 +9,6 @@ import (
 	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
-	"github.com/touwaeriol/agent-teams/server/internal/msg"
-	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
-	"github.com/touwaeriol/agent-teams/server/internal/status"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -26,69 +23,68 @@ func (s *Scheduler) unclaimedAfter() time.Duration {
 	return DefaultUnclaimedAfter
 }
 
+// errNotClaimable rolls back ClaimForComplete's savepoint (and the project lock it took).
+var errNotClaimable = errors.New("not claimable on complete")
+
 // ClaimForComplete claims a ready, unclaimed pending task when the idle member it was explicitly
 // assigned to (or reserved for) calls complete_task directly (for example after the lead messaged
 // it before a scheduling pass delivered the brief). Generic pooled tasks are not auto-claimed here
-// so a typo in task_id cannot complete someone else's queued work.
-func (s *Scheduler) ClaimForComplete(ctx context.Context, tx *core.Tx, t core.Thread, emp core.Employee, taskID string) (core.Task, bool, error) {
-	if emp.Tier != "member" || !t.Active() {
-		return core.Task{}, false, nil
+// so a typo in task_id cannot complete someone else's queued work. peek is the task read without a
+// lock. It follows claimOne's lock order (project, then member and task without waiting) inside a
+// savepoint, so a refusal leaves the caller holding no project lock.
+func (s *Scheduler) ClaimForComplete(ctx context.Context, tx *core.Tx, t core.Thread, emp core.Employee, peek core.Task) (core.Task, bool, error) {
+	if emp.Tier != "member" || !t.Active() || !claimableOnComplete(t, emp, peek) {
+		return peek, false, nil
 	}
-	if err := core.LockProject(ctx, tx, t.ProjectID); err != nil {
-		return core.Task{}, false, err
+	var claimed core.Task
+	err := tx.Savepoint(ctx, func(sub *core.Tx) error {
+		if err := core.LockProject(ctx, sub, t.ProjectID); err != nil {
+			return err
+		}
+		m, ok, err := lockMember(ctx, sub, emp)
+		if err != nil || !ok {
+			return orNotClaimable(err)
+		}
+		if resolved, err := core.EmployeeByName(ctx, sub, t.ProjectID, &t.ID, m.Name); err != nil || resolved.ID != m.ID {
+			return orNotClaimable(ignoreMissing(err))
+		}
+		task, ok, err := lockTask(ctx, sub, peek)
+		if err != nil || !ok || !claimableOnComplete(t, m, task) {
+			return orNotClaimable(err)
+		}
+		claimed, _, err = s.markClaimed(ctx, sub, t, task, m, "running")
+		return err
+	})
+	if errors.Is(err, errNotClaimable) {
+		return peek, false, nil
 	}
-	m, err := core.TryLockEmployee(ctx, tx, emp.ID)
-	if err != nil || !m.Active {
-		return core.Task{}, false, ignoreMissing(err)
-	}
-	if _, err := core.CurrentTaskOf(ctx, tx, m); !errors.Is(err, core.ErrNotFound) {
-		return core.Task{}, false, ignoreMissing(err)
-	}
-	resolved, err := core.EmployeeByName(ctx, tx, t.ProjectID, &t.ID, m.Name)
-	if err != nil || resolved.ID != m.ID {
-		return core.Task{}, false, ignoreMissing(err)
-	}
-	task, err := core.LockTask(ctx, tx, t.ID, taskID)
-	if err != nil || !claimableOnComplete(t, m, task) {
-		return core.Task{}, false, ignoreMissing(err)
-	}
-	if m, err = s.orch.MoveToThread(ctx, tx, m, t.ID); err != nil {
-		return core.Task{}, false, err
-	}
-	task, err = core.UpdateTask(ctx, tx, task, core.WithAttemptReset(map[string]any{
-		"status": "running", "claimed_by": m.Name, "claimed_at": time.Now().UTC(),
-		"branch": orchestrator.MemberBranch(t.No, m.Name), "nudges": 0,
-		"sync": map[string]core.TaskSync{}, "sync_pending": 0, "sync_round": "", "compact_id": "", "wait_since": nil,
-	}))
+	return claimed, err == nil, err
+}
+
+func orNotClaimable(err error) error {
 	if err != nil {
-		return task, false, err
+		return err
 	}
-	if err := tx.EmitTask(ctx, task); err != nil {
-		return task, false, err
-	}
-	if err := tx.EmitActivity(ctx, t.ProjectID, &t.ID, m.Name, msg.T("领取 {task}：{instruction}", "task", task.ID, "instruction", clip(task.Instruction, 80))); err != nil {
-		return task, false, err
-	}
-	if s.status != nil {
-		tx.AfterCommit(func(ctx context.Context) {
-			s.status.Observe(ctx, m.ID, status.Observation{Kind: status.Claimed, Cause: "task.claimed:" + task.ID,
-				TaskID: task.ID, TaskKind: task.Kind})
-		})
-	}
-	return task, true, nil
+	return errNotClaimable
 }
 
 func claimableOnComplete(t core.Thread, m core.Employee, task core.Task) bool {
 	if task.Status != "pending" || task.ClaimedBy != "" || task.ReadyAt == nil || task.Role != m.Role {
 		return false
 	}
-	if !isGateTask(task) && len(t.OnlyRoles) > 0 && !slices.Contains(t.OnlyRoles, m.Role) {
+	if !roleAllowed(t, task, m.Role) {
 		return false
 	}
 	if Named(task) {
 		return task.Assignee == m.Name
 	}
-	return task.ReservedFor == m.Name
+	return task.ReservedFor == m.Name && task.ReservedUntil != nil && time.Now().Before(*task.ReservedUntil)
+}
+
+// roleAllowed: the thread's OnlyRoles bind every task but the platform's own (gates and fixes),
+// as in jobsOf.
+func roleAllowed(t core.Thread, task core.Task, role string) bool {
+	return task.CreatedBy == "platform" || len(t.OnlyRoles) == 0 || slices.Contains(t.OnlyRoles, role)
 }
 
 type overdueTask struct {
@@ -106,6 +102,7 @@ func (s *Scheduler) sweepUnclaimed(ctx context.Context) {
 	err := store.Raw(ctx, s.core.Pool, `SELECT t.conversation_id, t.id, th.project_id
 		FROM at_tasks t JOIN at_threads th ON th.id = t.thread_id
 		WHERE t.status = 'pending' AND `+core.TaskReady+` AND t.ready_at <= $1 AND `+core.ClaimingThread+`
+		AND EXISTS (SELECT 1 FROM at_employees l WHERE l.thread_id = t.thread_id AND l.tier = 'lead')
 		AND NOT EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.conversation_id
 			AND m.author = 'platform' AND m.meta->>'unclaimed_task' = t.id AND m.created_at >= t.ready_at)
 		ORDER BY t.ready_at, t.created_at`, cutoff).Scan(&rows).Error
@@ -118,6 +115,7 @@ func (s *Scheduler) sweepUnclaimed(ctx context.Context) {
 		if !kicked[r.ProjectID] {
 			kicked[r.ProjectID] = true
 			s.Kick(ctx, r.ProjectID)
+			s.orch.WarmProject(ctx, r.ProjectID)
 		}
 		if err := s.notifyUnclaimed(ctx, r, wait); err != nil {
 			s.log.Warn("notify unclaimed task", "thread_id", r.ConversationID, "task_id", r.ID, "err", err)
@@ -134,25 +132,14 @@ func (s *Scheduler) notifyUnclaimed(ctx context.Context, r overdueTask, wait tim
 		if err != nil || !th.Active() {
 			return ignoreMissing(err)
 		}
-		task, err := core.LockTask(ctx, tx, r.ConversationID, r.ID)
+		task, err := core.TryLockTask(ctx, tx, r.ConversationID, r.ID)
 		if err != nil || task.Status != "pending" || task.ReadyAt == nil || time.Since(*task.ReadyAt) < wait {
 			return ignoreMissing(err)
 		}
 		if sent, err := unclaimedNotified(ctx, tx, task); err != nil || sent {
 			return err
 		}
-		lead, err := core.Lead(ctx, tx, th.ID)
-		if err != nil {
-			return ignoreMissing(err)
-		}
-		text := s.unclaimedText(ctx, tx, th, task)
-		if err := s.orch.RefreshWorktree(ctx, tx, lead); err != nil {
-			return err
-		}
-		rec := &core.NewMessage{ConversationID: th.ID, Role: "system", Author: "platform", Kind: "note",
-			Content: text, Meta: map[string]any{"to": lead.Name, "unclaimed_task": task.ID}}
-		_, err = s.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later", Record: rec})
-		return err
+		return s.leadNote(ctx, tx, th, s.unclaimedText(ctx, tx, th, task), map[string]any{"unclaimed_task": task.ID})
 	})
 }
 
@@ -196,7 +183,7 @@ func (s *Scheduler) namedUnclaimedWhy(ctx context.Context, tx *core.Tx, th core.
 	if state, busy := s.memberBusyWhere(ctx, tx, th, m); busy {
 		return fmt.Sprintf("指定的成员 %s %s", m.Name, state)
 	}
-	if !isGateTask(task) && len(th.OnlyRoles) > 0 && !slices.Contains(th.OnlyRoles, m.Role) {
+	if !roleAllowed(th, task, m.Role) {
 		return fmt.Sprintf("指定的成员 %s 所属岗位 %s 不在本讨论串限定的可用岗位（%s）内",
 			m.Name, m.Role, strings.Join(th.OnlyRoles, "、"))
 	}
@@ -204,7 +191,7 @@ func (s *Scheduler) namedUnclaimedWhy(ctx context.Context, tx *core.Tx, th core.
 }
 
 func (s *Scheduler) poolUnclaimedWhy(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task) string {
-	if !isGateTask(task) && len(th.OnlyRoles) > 0 && !slices.Contains(th.OnlyRoles, task.Role) {
+	if !roleAllowed(th, task, task.Role) {
 		return fmt.Sprintf("岗位 %s 不在本讨论串限定的可用岗位（%s）内。", task.Role, strings.Join(th.OnlyRoles, "、"))
 	}
 	if task.ReservedFor != "" && task.ReservedUntil != nil && time.Now().Before(*task.ReservedUntil) {
@@ -257,9 +244,6 @@ func (s *Scheduler) memberBusyWhere(ctx context.Context, tx *core.Tx, th core.Th
 	}
 	sess, err := core.LiveSession(ctx, tx, m.ID)
 	if err != nil || !sess.InTurn || sess.State != "active" || sess.ThreadID == nil || *sess.ThreadID == th.ID {
-		return "", false
-	}
-	if sess.NodeID != nil && s.orch != nil && s.orch.Gateway() != nil && !s.orch.Gateway().Online(*sess.NodeID) {
 		return "", false
 	}
 	if other, err := core.ThreadByID(ctx, tx, *sess.ThreadID); err == nil {

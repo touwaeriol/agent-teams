@@ -107,13 +107,10 @@ func (s *Service) ownTask(ctx context.Context, tx *core.Tx, t core.Thread, c *ca
 	if err != nil {
 		return peek, refuse("no task %s in thread #%d%s", id, t.No, s.otherThreadHint(ctx, tx, t, c.emp(), id))
 	}
-	if peek.Status == "pending" && peek.ClaimedBy == "" {
-		claimed, ok, err := s.sched.ClaimForComplete(ctx, tx, t, c.emp(), id)
-		if err != nil {
+	if peek.Status == "pending" && peek.ClaimedBy == "" && liveIn(c, t) {
+		claimed, ok, err := s.sched.ClaimForComplete(ctx, tx, t, c.emp(), peek)
+		if err != nil || ok {
 			return claimed, err
-		}
-		if ok {
-			return claimed, nil
 		}
 	}
 	task, err := core.LockTask(ctx, tx, t.ID, id)
@@ -133,6 +130,16 @@ func (s *Service) ownTask(ctx context.Context, tx *core.Tx, t core.Thread, c *ca
 		return task, refuse("task %s is %s and cannot be completed%s", id, task.Status, s.otherThreadHint(ctx, tx, t, c.emp(), id))
 	}
 	return task, nil
+}
+
+// liveIn: the call comes from an open session working in thread t (a late call of a closed session,
+// or a project member's session of no thread, must not claim a task: claiming would move it).
+func liveIn(c *call, t core.Thread) bool {
+	sess := c.sc.Session
+	if sess.State == "closed" {
+		return false
+	}
+	return !c.emp().ProjectMember() || (sess.ThreadID != nil && *sess.ThreadID == t.ID)
 }
 
 func (s *Service) notYoursText(ctx context.Context, tx *core.Tx, t core.Thread, emp core.Employee, task core.Task, owner core.Employee, hasOwner bool) string {

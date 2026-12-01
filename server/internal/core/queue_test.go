@@ -267,7 +267,7 @@ func TestClaimableGateNotByLegacyName(t *testing.T) {
 
 // TestClaimableReviewAndLegacyShadow: tasks in a review thread remain claimable (and keep the
 // project in ProjectsWithWork); a named assignee hidden in the thread by a retired legacy member
-// falls back to the role pool (NamedActive=false); IdleMembers reports TurnNodeID alongside TurnThread.
+// falls back to the role pool (NamedActive=false).
 func TestClaimableReviewAndLegacyShadow(t *testing.T) {
 	w := newStaffWorld(t)
 	w.ensure(lead(), member("dev", 2))
@@ -323,7 +323,7 @@ func TestClaimableReviewAndLegacyShadow(t *testing.T) {
 		t.Fatal(err)
 	}
 	idx := slices.IndexFunc(idle, func(m IdleMember) bool { return m.ID == dev2.ID })
-	if idx < 0 || idle[idx].TurnThread != a.ID || idle[idx].TurnNodeID != "n1" {
+	if idx < 0 || idle[idx].TurnThread != a.ID {
 		t.Fatalf("dev-2 idle turn node: %+v", idle)
 	}
 
@@ -346,7 +346,7 @@ func TestClaimableReviewAndLegacyShadow(t *testing.T) {
 		t.Fatal(err)
 	}
 	idx = slices.IndexFunc(idle, func(m IdleMember) bool { return m.ID == dev2.ID })
-	if idx < 0 || idle[idx].Thread != "" || idle[idx].TurnThread != "" || idle[idx].TurnNodeID != "" {
+	if idx < 0 || idle[idx].Thread != "" || idle[idx].TurnThread != "" {
 		t.Fatalf("dev-2 idle state with archived session/task: %+v", idle)
 	}
 }

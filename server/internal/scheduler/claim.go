@@ -63,7 +63,7 @@ func (s *Scheduler) choose(ctx context.Context, tx *core.Tx, projectID string) (
 	if err != nil {
 		return core.Employee{}, core.Task{}, false, err
 	}
-	seats, jobs, now := s.seats(idle, repos), jobsOf(queue, repos), time.Now()
+	seats, jobs, now := seatsOf(idle, repos), jobsOf(queue, repos), time.Now()
 	for len(seats) > 0 && len(jobs) > 0 {
 		si, ji, ok := pick(seats, jobs, now)
 		if !ok {
@@ -124,21 +124,6 @@ func lockTask(ctx context.Context, tx *core.Tx, task core.Task) (core.Task, bool
 	return task, true, nil
 }
 
-// seats builds the scoring seats, ignoring a stale in_turn flag from a session whose node is offline.
-func (s *Scheduler) seats(idle []core.IdleMember, repos map[string][]string) []seat {
-	out := seatsOf(idle, repos)
-	if s.orch == nil || s.orch.Gateway() == nil {
-		return out
-	}
-	gw := s.orch.Gateway()
-	for i, m := range idle {
-		if m.TurnNodeID != "" && !gw.Online(m.TurnNodeID) {
-			out[i].TurnThread = ""
-		}
-	}
-	return out
-}
-
 func seatsOf(idle []core.IdleMember, repos map[string][]string) []seat {
 	out := make([]seat, len(idle))
 	for i, m := range idle {
@@ -169,27 +154,39 @@ func Named(task core.Task) bool { return task.Assignee != "" && task.Assignee !=
 // claim marks the task claimed, emits task.claimed and sends the member its brief; a project
 // member moves to the task's thread first.
 func (s *Scheduler) claim(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, m core.Employee) error {
-	m, err := s.orch.MoveToThread(ctx, tx, m, t.ID)
+	task, m, err := s.markClaimed(ctx, tx, t, task, m, "claimed")
 	if err != nil {
 		return err
 	}
-	task, err = core.UpdateTask(ctx, tx, task, core.WithAttemptReset(map[string]any{"status": "claimed", "claimed_by": m.Name,
+	return s.startTask(ctx, tx, t, task, m)
+}
+
+// markClaimed moves the member to the thread and records it as the task's claimer in status
+// (claimed for a scheduling pass, running when the member already works on it: ClaimForComplete).
+func (s *Scheduler) markClaimed(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, m core.Employee, st string) (core.Task, core.Employee, error) {
+	m, err := s.orch.MoveToThread(ctx, tx, m, t.ID)
+	if err != nil {
+		return task, m, err
+	}
+	task, err = core.UpdateTask(ctx, tx, task, core.WithAttemptReset(map[string]any{"status": st, "claimed_by": m.Name,
 		"claimed_at": time.Now().UTC(), "branch": orchestrator.MemberBranch(t.No, m.Name), "nudges": 0,
 		"sync": map[string]core.TaskSync{}, "sync_pending": 0, "sync_round": "", "compact_id": "", "wait_since": nil}))
 	if err != nil {
-		return err
+		return task, m, err
 	}
 	if err := tx.EmitTask(ctx, task); err != nil {
-		return err
+		return task, m, err
 	}
 	if err := tx.EmitActivity(ctx, t.ProjectID, &t.ID, m.Name, msg.T("领取 {task}：{instruction}", "task", task.ID, "instruction", clip(task.Instruction, 80))); err != nil {
-		return err
+		return task, m, err
 	}
-	tx.AfterCommit(func(ctx context.Context) {
-		s.status.Observe(ctx, m.ID, status.Observation{Kind: status.Claimed, Cause: "task.claimed:" + task.ID,
-			TaskID: task.ID, TaskKind: task.Kind})
-	})
-	return s.startTask(ctx, tx, t, task, m)
+	if s.status != nil {
+		tx.AfterCommit(func(ctx context.Context) {
+			s.status.Observe(ctx, m.ID, status.Observation{Kind: status.Claimed, Cause: "task.claimed:" + task.ID,
+				TaskID: task.ID, TaskKind: task.Kind})
+		})
+	}
+	return task, m, nil
 }
 
 // syncThenBrief syncs the member's worktree before the brief when the daemon can (shared-members.md

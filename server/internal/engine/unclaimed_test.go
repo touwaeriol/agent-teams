@@ -8,7 +8,6 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
-	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 )
 
 // TestReviewThreadClaimsAssignedTasks (#64 reproduction): when a thread is in status="review"
@@ -117,41 +116,6 @@ func TestCompleteUnclaimedNamedTaskAndNotYoursDetail(t *testing.T) {
 	dev2.mustCall("complete_task", map[string]any{"task_id": "t4", "summary": "t4 done", "handoff": "none"})
 	dev1.expectSend("blocked on t4")
 	dev1.mustCall("complete_task", map[string]any{"task_id": "t5", "summary": "t5 done"})
-}
-
-// TestOfflineNodeTurnDoesNotBlockClaim: if a member's old node disconnected while its session row
-// still had in_turn=true (after its task was already done), the stale TurnThread on the offline
-// node must not prevent the member from claiming a task in another thread on an online node.
-func TestOfflineNodeTurnDoesNotBlockClaim(t *testing.T) {
-	tm := sharedTeam(t)
-	tm.setRoleCount(t, "dev", 1)
-	var node2 nodeCreated
-	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "backup"}, &node2)
-
-	one, lead1 := tm.openThread(t, "One", nil)
-	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "work on n1", "main": "做"})
-	dev1, _ := startTask(t, tm, "dev-1", "work on n1")
-	dev1.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "done on n1"})
-	lead1.expectSend("[Task t1 · dev-1 · done]")
-
-	// Start a turn on dev-1's session on tm.n, then disconnect tm.n abruptly.
-	turnStarted(dev1)
-	var oldNodeID string
-	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Raw(`SELECT node_id FROM at_agent_sessions WHERE id = ?`, dev1.session).Scan(&oldNodeID).Error; err != nil {
-		t.Fatal(err)
-	}
-	tm.n.Close()
-	eventually(t, "first node offline", func() bool { return !tm.w.e.Gateway.Online(oldNodeID) })
-
-	// Connect backup node n2, open thread #2 and assign a task to dev-1: dev-1 claims it on n2.
-	tm.n = tm.w.connect(node2.Token, nodetest.Options{})
-	two, lead2 := tm.openThread(t, "Two", nil)
-	lead2.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "work on n2", "main": "做"})
-	dev1OnN2, _ := startTask(t, tm, "dev-1", "work on n2")
-	if got := tm.taskRow(t, two.ID, "t1"); got.ClaimedBy != "dev-1" || got.Status != "running" {
-		t.Fatalf("t1 in #2 not claimed on online node: %+v (one=%s)", got, one.ID)
-	}
-	dev1OnN2.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "done on n2"})
 }
 
 // TestSweepKicksAndNotifiesLeadOnceForUnclaimedTasks:

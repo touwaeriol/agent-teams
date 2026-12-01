@@ -109,15 +109,10 @@ func (s *Scheduler) Signal() <-chan struct{} { return s.signal }
 
 // Round is one scheduling round (the scheduler background job, on whichever replica works it;
 // every replica marks every hint, so any replica has the marks): the marked
-// projects when woken (falling back to ProjectsWithWork if the hint missed this replica), else the
-// sweep. It says how many projects it went through.
+// projects when woken, else the sweep. It says how many projects it went through.
 func (s *Scheduler) Round(ctx context.Context, woken bool) string {
-	ids := s.take()
-	if woken && len(ids) == 0 {
-		ids, _ = core.ProjectsWithWork(ctx, s.core.Pool)
-	}
 	n := 0
-	for _, id := range ids {
+	for _, id := range s.take() {
 		s.Schedule(ctx, id)
 		n++
 	}
