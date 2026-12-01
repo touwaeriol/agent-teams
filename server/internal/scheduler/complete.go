@@ -59,7 +59,7 @@ func (s *Scheduler) completeWork(ctx context.Context, tx *core.Tx, task core.Tas
 		if err != nil {
 			return task, err
 		}
-		return task, s.notifyLead(ctx, tx, th, fmt.Sprintf("[Task %s · %s · done] %s", task.ID, task.ClaimedBy, task.Summary))
+		return task, s.notifyResult(ctx, tx, th, task, fmt.Sprintf("[Task %s · %s · done] %s", task.ID, task.ClaimedBy, task.Summary))
 	}
 	task, err = s.setStatus(ctx, tx, task, "review")
 	if err != nil {
@@ -81,7 +81,10 @@ func (s *Scheduler) afterWork(ctx context.Context, tx *core.Tx, th core.Thread, 
 	if d.Gates.Review && role != "" {
 		return s.openGate(ctx, tx, th, task, "review", role)
 	}
-	return s.notifyLead(ctx, tx, th, fmt.Sprintf("[Task %s · %s · done] %s\n分支：%s%s", task.ID, task.ClaimedBy, task.Summary, task.Branch, pushedNote(task)))
+	if !hasCommits(task) {
+		return s.doneUnchanged(ctx, tx, th, task, fmt.Sprintf("[Task %s · %s · done] %s", task.ID, task.ClaimedBy, task.Summary))
+	}
+	return s.notifyResult(ctx, tx, th, task, fmt.Sprintf("[Task %s · %s · done] %s\n分支：%s%s", task.ID, task.ClaimedBy, task.Summary, task.Branch, pushedNote(task)))
 }
 
 // gateRole is the role of the member responsible for a gate: a project member's, else one of
@@ -159,14 +162,35 @@ func (s *Scheduler) passed(ctx context.Context, tx *core.Tx, th core.Thread, par
 	if gate.Kind == "review" && d.Gates.Decision && role != "" {
 		return s.openGate(ctx, tx, th, parent, "decision", role)
 	}
+	if !hasCommits(parent) {
+		return s.doneUnchanged(ctx, tx, th, parent, passedText(parent, gate))
+	}
 	if parent.Status == "decision" {
 		if _, err := s.setStatus(ctx, tx, parent, "review"); err != nil {
 			return err
 		}
 	}
-	return s.notifyLead(ctx, tx, th, fmt.Sprintf("[Task %s · %s · done] %s\n%s（%s）：通过。%s\n分支：%s",
-		parent.ID, parent.ClaimedBy, parent.Summary, gateName(gate), gate.ClaimedBy, gate.Summary, parent.Branch))
+	return s.notifyResult(ctx, tx, th, parent, passedText(parent, gate)+"\n分支："+parent.Branch)
 }
+
+// doneUnchanged: a task that passed its gates (or has none) without pushing a commit (research,
+// read-only work) has nothing to merge, so it is done at once and the tasks waiting on it start.
+// head opens the note to the lead.
+func (s *Scheduler) doneUnchanged(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task, head string) error {
+	task, err := s.finish(ctx, tx, task, "done")
+	if err != nil {
+		return err
+	}
+	return s.notifyResult(ctx, tx, th, task, head+"\n无代码提交，已直接完成（不进合并队列）。")
+}
+
+func passedText(parent, gate core.Task) string {
+	return fmt.Sprintf("[Task %s · %s · done] %s\n%s（%s）：通过。%s",
+		parent.ID, parent.ClaimedBy, parent.Summary, gateName(gate), gate.ClaimedBy, gate.Summary)
+}
+
+// hasCommits reports whether the task pushed work to merge.
+func hasCommits(t core.Task) bool { return len(reviewedSHAs(t)) > 0 }
 
 func gateName(t core.Task) string {
 	if t.Kind == "decision" {
@@ -181,7 +205,7 @@ func gateName(t core.Task) string {
 func (s *Scheduler) rejected(ctx context.Context, tx *core.Tx, th core.Thread, parent, gate core.Task) error {
 	text := fmt.Sprintf("[%s %s · %s · rejected] %s", gateName(gate), gate.ID, gate.ClaimedBy, gate.Summary)
 	if gate.Kind == "decision" {
-		return s.notifyLead(ctx, tx, th, text+fmt.Sprintf("\n任务 %s 等你决定。", parent.ID))
+		return s.notifyResult(ctx, tx, th, parent, text+fmt.Sprintf("\n任务 %s 等你决定。", parent.ID))
 	}
 	parent, err := core.RequeueTask(ctx, tx, parent, reworkOf(parent.ClaimedBy))
 	if err != nil {
@@ -191,7 +215,7 @@ func (s *Scheduler) rejected(ctx context.Context, tx *core.Tx, th core.Thread, p
 		return err
 	}
 	s.kickAfter(tx, th.ProjectID)
-	return s.notifyLead(ctx, tx, th, text+fmt.Sprintf("\n任务 %s 已退回队列，预留给 %s 返工。", parent.ID, parent.ReservedFor))
+	return s.notifyResult(ctx, tx, th, parent, text+fmt.Sprintf("\n任务 %s 已退回队列，预留给 %s 返工。", parent.ID, parent.ReservedFor))
 }
 
 // reworkOf is the change that returns a task to the queue reserved for member.
@@ -229,7 +253,7 @@ func (s *Scheduler) failOrRetry(ctx context.Context, tx *core.Tx, task core.Task
 	if err != nil {
 		return task, err
 	}
-	return task, s.notifyLead(ctx, tx, th, fmt.Sprintf("[Task %s · %s · failed] %s", task.ID, who, reason))
+	return task, s.notifyResult(ctx, tx, th, task, fmt.Sprintf("[Task %s · %s · failed] %s", task.ID, who, reason))
 }
 
 // setStatus changes a task's status and emits it.
@@ -386,14 +410,31 @@ func (s *Scheduler) kickTaskAfter(ctx context.Context, tx *core.Tx, task core.Ta
 
 // notifyLead sends a platform note to the thread's lead (priority later), refreshing its worktree first.
 func (s *Scheduler) notifyLead(ctx context.Context, tx *core.Tx, th core.Thread, text string) error {
+	return s.leadNote(ctx, tx, th, text, nil)
+}
+
+// notifyResult tells the lead the result of a task with a note marked core.ResultMeta: one that
+// does not reach the lead's session is sent again (resendResults).
+func (s *Scheduler) notifyResult(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task, text string) error {
+	return s.leadNote(ctx, tx, th, text, map[string]any{core.ResultMeta: task.ID})
+}
+
+// leadNote delivers a platform note to the thread's lead, recorded with meta when given. A failed
+// worktree refresh only costs the refresh: it must not roll back the result the note reports.
+func (s *Scheduler) leadNote(ctx context.Context, tx *core.Tx, th core.Thread, text string, meta map[string]any) error {
 	lead, err := core.Lead(ctx, tx, th.ID)
 	if err != nil {
 		return ignoreMissing(err)
 	}
-	if err := s.orch.RefreshWorktree(ctx, tx, lead); err != nil {
-		return err
+	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return s.orch.RefreshWorktree(ctx, sub, lead) }); err != nil {
+		s.log.Warn("refresh lead worktree", "thread_id", th.ID, "err", err)
 	}
-	_, err = s.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later"})
+	d := orchestrator.Delivery{Text: text, Kind: "system", Priority: "later"}
+	if meta != nil {
+		meta["to"] = lead.Name
+		d.Record = &core.NewMessage{ConversationID: th.ID, Role: "system", Author: "platform", Kind: "note", Content: text, Meta: meta}
+	}
+	_, err = s.orch.Deliver(ctx, tx, lead, d)
 	return err
 }
 

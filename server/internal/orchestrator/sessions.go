@@ -867,6 +867,9 @@ func sharedFor(projectID, slug string, legacy bool) string {
 	return SharedDir(projectID, slug)
 }
 
+// NodeOnline reports whether the node has a live link to this replica's gateway.
+func (o *Orchestrator) NodeOnline(nodeID string) bool { return o.gw.Online(nodeID) }
+
 // RefreshWorktree queues a fetch for a read-only session's worktree before review messages (§10.2).
 func (o *Orchestrator) RefreshWorktree(ctx context.Context, tx *core.Tx, e core.Employee) error {
 	if !readOnly(e) {

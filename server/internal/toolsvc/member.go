@@ -553,7 +553,8 @@ func outcomeOf(task core.Task, tool string) Result {
 		Result: task.Summary})
 }
 
-// taskFinished answers wait_task / request_review calls waiting on a task (scheduler hook).
+// taskFinished answers wait_task / request_review calls waiting on a task and closes the task's
+// open cards (scheduler hook).
 func (s *Service) taskFinished(ctx context.Context, tx *core.Tx, task core.Task) error {
 	var ws []struct{ SessionID, CallID, Tool string }
 	err := tx.Gorm(ctx).Table("at_tool_calls").Select("session_id, call_id, tool").
@@ -567,5 +568,5 @@ func (s *Service) taskFinished(ctx context.Context, tx *core.Tx, task core.Task)
 			return err
 		}
 	}
-	return nil
+	return s.closeTaskCards(ctx, tx, task)
 }
