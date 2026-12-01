@@ -16,6 +16,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const layoutPath = path.resolve(here, "../../office/default.json");
 const { ago, ...data } = F;
 const state = structuredClone(data);
+// Projects keep a manual order (sort_order); new ones go first, like the server.
+state.projects.forEach((p, i) => (p.sort_order ??= i));
+const firstOrder = () => Math.min(0, ...state.projects.map((p) => p.sort_order)) - 1;
+const byOrder = (a, b) => Number(b.pinned) - Number(a.pinned) || a.sort_order - b.sort_order || Date.parse(b.created_at) - Date.parse(a.created_at);
 state.feedback ??= [];
 let seq = 100;
 const streams = new Set();
@@ -372,10 +376,18 @@ const routes = [
   }],
   ["DELETE", /^\/api\/me\/sessions\/[^/]+$/, (req, res) => json(res, 204)],
   ["GET", /^\/api\/events$/, (req, res) => openStream(req, res, "user")],
-  ["GET", /^\/api\/projects$/, (req, res) => json(res, 200, state.projects)],
+  ["GET", /^\/api\/projects$/, (req, res) => json(res, 200, [...state.projects].sort(byOrder))],
+  ["PUT", /^\/api\/projects\/order$/, async (req, res) => {
+    const { ids = [] } = await body(req);
+    const moved = ids.map((id) => state.projects.find((p) => p.id === id));
+    if (moved.some((p) => !p || p.archived)) return fail(res, 400, "只能给自己未归档的项目排序", "invalid");
+    const slots = moved.map((p) => p.sort_order).sort((a, b) => a - b);
+    moved.forEach((p, i) => (p.sort_order = slots[i]));
+    json(res, 204);
+  }],
   ["POST", /^\/api\/projects$/, async (req, res) => {
     const b = await body(req);
-    const p = { ...state.projects[3], id: `p${Date.now()}`, name: b.name, coordinator_model: b.coordinator_model ?? "", thread_model: b.thread_model ?? "", thread_codex_model: b.thread_codex_model ?? "", repo: b.repo ?? null, branch: b.branch ?? "main", git_connection_id: b.git_connection_id ?? null, pinned: false, archived: false, waiting: 0, created_at: now(), updated_at: now() };
+    const p = { ...state.projects[3], id: `p${Date.now()}`, name: b.name, coordinator_model: b.coordinator_model ?? "", thread_model: b.thread_model ?? "", thread_codex_model: b.thread_codex_model ?? "", repo: b.repo ?? null, branch: b.branch ?? "main", git_connection_id: b.git_connection_id ?? null, pinned: false, archived: false, waiting: 0, sort_order: firstOrder(), created_at: now(), updated_at: now() };
     state.projects.unshift(p);
     json(res, 201, p);
   }],
@@ -957,7 +969,7 @@ routes.push(
     const pid = `s${Date.now()}`;
     const title = (b.title || b.message || "新会话").slice(0, 40);
     const repos = (b.repos ?? []).map((x) => ({ repo: x.repo, git_connection_id: x.git_connection_id ?? null }));
-    const p = { ...structuredClone(state.projects.find((x) => x.id === "s1")), id: pid, name: title, title_source: b.title ? "manual" : "truncated", session_status: "working", repos, repo: repos[0]?.repo ?? null, created_at: now(), updated_at: now() };
+    const p = { ...structuredClone(state.projects.find((x) => x.id === "s1")), id: pid, name: title, title_source: b.title ? "manual" : "truncated", session_status: "working", repos, repo: repos[0]?.repo ?? null, sort_order: firstOrder(), created_at: now(), updated_at: now() };
     state.projects.unshift(p);
     const base = state.sessionThreads.find((x) => x.session?.runtime === runtime) ?? state.sessionThreads[0];
     const t = { ...structuredClone(base), id: `t${pid}`, project_id: pid, title, status: "running", branch: b.branch || `session/${pid}`, created_at: now(), updated_at: now() };

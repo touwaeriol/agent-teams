@@ -120,6 +120,7 @@ p, user, /api/office/layout, GET
 p, user, /api/office/layouts/:id, GET
 p, user, /api/projects, GET
 p, user, /api/projects, POST
+p, user, /api/projects/order, PUT
 p, user, /api/projects/:pid, DELETE
 p, user, /api/projects/:pid, GET
 p, user, /api/projects/:pid, PATCH

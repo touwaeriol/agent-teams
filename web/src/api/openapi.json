@@ -5475,6 +5475,27 @@
         ],
         "type": "object"
       },
+      "ProjectOrder": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "description": "Projects of one group (pinned or not, projects or sessions) in their new order after a drag; the slots they hold are handed out again in this order, other projects keep their places. Archived projects are refused",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
       "ProjectRef": {
         "additionalProperties": false,
         "properties": {
@@ -5790,6 +5811,11 @@
             "description": "A session's state for the sidebar ('' for a project), the same rule as the session page: working (in a turn, waking or using a tool), finished (not in a turn and nothing to answer: 已完成), resolved (the user confirmed: 已解决), attention (node offline, session crashed or no node can run it: 等你处理), queued (waiting for a slot), or the thread's status (queued, waiting, review, paused, failed). Open cards are in waiting",
             "type": "string"
           },
+          "sort_order": {
+            "description": "The user's manual order (ascending, after pinned DESC): new projects come first, only PUT /api/projects/order changes it, activity never does",
+            "format": "int64",
+            "type": "integer"
+          },
           "thread_codex_model": {
             "description": "Codex model of Codex leads and members; '' = each role's model",
             "type": "string"
@@ -5860,6 +5886,7 @@
           "repos",
           "pinned",
           "archived",
+          "sort_order",
           "work_mode",
           "auto_approve",
           "merge_policy",
@@ -14707,6 +14734,40 @@
             "description": "Error"
           }
         },
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/order": {
+      "put": {
+        "operationId": "reorder-projects",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Save the order of projects the user dragged",
         "tags": [
           "projects"
         ]

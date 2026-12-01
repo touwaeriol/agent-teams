@@ -22,6 +22,7 @@ type ProjectView struct {
 	Repos             []RepoRef `json:"repos" doc:"Bound repositories in project order; base branches belong in context (the project instructions)"`
 	Pinned            bool      `json:"pinned"`
 	Archived          bool      `json:"archived"`
+	SortOrder         int64     `json:"sort_order" doc:"The user's manual order (ascending, after pinned DESC): new projects come first, only PUT /api/projects/order changes it, activity never does"`
 	WorkMode          string    `json:"work_mode" enum:"worktree,clone"`
 	AutoApprove       bool      `json:"auto_approve"`
 	MergePolicy       string    `json:"merge_policy" enum:"pr,auto,manual" doc:"How a thread with PRs ends: pr = done once the checks pass, the PRs stay open for a person to merge; auto = merged into the base once the checks pass; manual = the user accepts"`
@@ -51,7 +52,7 @@ func (s *Server) projectView(p store.Project, defaults Delivery) ProjectView {
 // ProjectViewOf renders a project with its effective delivery settings.
 func ProjectViewOf(p store.Project, d Delivery) ProjectView {
 	return ProjectView{ID: p.ID, Name: p.Name, Description: p.Description, Context: p.Context, Repos: RepoRefs(p.Repos),
-		Pinned: p.Pinned, Archived: p.Archived,
+		Pinned: p.Pinned, Archived: p.Archived, SortOrder: p.SortOrder,
 		WorkMode: p.WorkMode, AutoApprove: p.AutoApprove, MergePolicy: p.MergePolicy,
 		Delivery: d, OfficeLayout: p.OfficeLayout, Icon: p.Icon, CoordinatorModel: p.CoordinatorModel,
 		ThreadModel: p.ThreadModel, ThreadCodexModel: p.ThreadCodexModel, ThreadEffort: p.ThreadEffort, AutoResume: p.AutoResume, WorkflowsEnabled: nonNilStrings(p.WorkflowsEnabled), WorkflowsDisabled: nonNilStrings(p.WorkflowsDisabled), Kind: p.Kind, TitleSource: p.TitleSource, Waiting: p.Waiting,
@@ -97,6 +98,13 @@ type ProjectUpdate struct {
 	WorkflowsDisabled *[]string      `json:"workflows_disabled,omitempty" maxItems:"20" doc:"Replaces the workflows on by default turned off for this project (ids)"`
 }
 
+// ProjectOrder is PUT /api/projects/order.
+type ProjectOrder struct {
+	IDs []string `json:"ids" minItems:"1" maxItems:"1000" doc:"Projects of one group (pinned or not, projects or sessions) in their new order after a drag; the slots they hold are handed out again in this order, other projects keep their places. Archived projects are refused"`
+}
+
+type reorderProjectsInput struct{ Body ProjectOrder }
+
 type projectsInput struct {
 	Q string `query:"q" maxLength:"200"`
 }
@@ -122,6 +130,8 @@ func (s *Server) registerProjects(api huma.API) {
 		Summary: "My projects, pinned first"}, s.listProjects)
 	huma.Register(api, huma.Operation{OperationID: "create-project", Method: "POST", Path: "/api/projects", Tags: tags,
 		DefaultStatus: 201}, s.createProject)
+	huma.Register(api, huma.Operation{OperationID: "reorder-projects", Method: "PUT", Path: "/api/projects/order", Tags: tags,
+		Summary: "Save the order of projects the user dragged", DefaultStatus: 204}, s.reorderProjects)
 	huma.Register(api, huma.Operation{OperationID: "get-project", Method: "GET", Path: "/api/projects/{pid}", Tags: tags}, s.getProject)
 	huma.Register(api, huma.Operation{OperationID: "update-project", Method: "PATCH", Path: "/api/projects/{pid}", Tags: tags,
 		Summary: "Rename, pin, archive, change repository and settings"}, s.updateProject)
@@ -144,6 +154,22 @@ func (s *Server) listProjects(ctx context.Context, in *projectsInput) (*projects
 		out[i] = s.projectView(row, defaults)
 	}
 	return &projectsOutput{Body: out}, nil
+}
+
+func (s *Server) reorderProjects(ctx context.Context, in *reorderProjectsInput) (*struct{}, error) {
+	p, err := requireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = s.store.ReorderProjects(ctx, p.User.ID, in.Body.IDs)
+	if errors.Is(err, store.ErrProjectArchived) {
+		return nil, failErr(http.StatusBadRequest, "archived", err)
+	}
+	if err != nil {
+		return nil, storeErr(err, "没有这个项目")
+	}
+	s.events.User(ctx, p.User.ID, "project", map[string]any{"op": "order"})
+	return nil, nil
 }
 
 func (s *Server) getProject(ctx context.Context, in *projectIDInput) (*projectOutput, error) {

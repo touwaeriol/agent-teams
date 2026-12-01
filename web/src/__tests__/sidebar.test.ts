@@ -9,9 +9,10 @@ import type { NodeView, ProjectView, ThreadView, UserView } from "@/api/views";
 import { rememberBoard, resetBoardMemory } from "@/components/shell/lastBoard";
 import { lastProject } from "@/components/shell/lastProject";
 import ProjectSidebar from "@/components/shell/ProjectSidebar.vue";
-import { sidebarGroups, sidebarThreads, targetProjectId } from "@/components/shell/projects";
+import { applyProjectOrder, inProjectOrder, sidebarGroups, sidebarThreads, targetProjectId } from "@/components/shell/projects";
 import { recentThreads, rememberVisit, resetRecentMemory, visitedAt } from "@/lib/recentNav";
 import Me from "@/pages/Me.vue";
+import { toast } from "@/lib/toast";
 import { thread } from "./fixtures";
 
 function proj(id: string, patch: Partial<ProjectView> = {}): ProjectView {
@@ -51,27 +52,40 @@ afterEach(() => {
 describe("sidebarGroups", () => {
   it("splits into 已置顶 / 项目 / 普通会话, keeps sessions out of projects, and folds archived", () => {
     const list = [
-      proj("pin1", { pinned: true, updated_at: "2026-11-01T00:00:00Z" }),
-      proj("pin2", { pinned: true, updated_at: "2026-11-10T00:00:00Z" }),
-      proj("pOld", { updated_at: "2026-11-02T00:00:00Z" }),
-      proj("pNew", { updated_at: "2026-11-20T00:00:00Z" }),
-      proj("pVisited", { updated_at: "2026-11-01T00:00:00Z" }),
-      proj("sOld", { kind: "session", updated_at: "2026-11-03T00:00:00Z" }),
-      proj("sVisited", { kind: "session", updated_at: "2026-11-01T00:00:00Z" }),
+      proj("pin1", { pinned: true, sort_order: 2 }),
+      proj("pin2", { pinned: true, sort_order: 1 }),
+      proj("pOld", { sort_order: 5, created_at: "2026-10-01T00:00:00Z" }),
+      proj("pNew", { sort_order: 5, created_at: "2026-11-20T00:00:00Z" }),
+      proj("pFirst", { sort_order: -1 }),
+      proj("sB", { kind: "session", sort_order: 4 }),
+      proj("sA", { kind: "session", sort_order: 3 }),
       proj("arch", { archived: true }),
     ];
-
-    rememberVisit("u1", "/projects/pin1");
-    rememberVisit("u1", "/projects/pVisited");
-    rememberVisit("u1", "/sessions/sVisited");
-
-    const res = sidebarGroups(list, "", visitedAt("u1"));
+    const res = sidebarGroups(list, "");
     expect(res.groups.map((g) => [g.id, g.title, g.items.map((x) => x.id)])).toEqual([
-      ["pinned", "已置顶", ["pin1", "pin2"]],
-      ["projects", "项目", ["pVisited", "pNew", "pOld"]],
-      ["sessions", "普通会话", ["sVisited", "sOld"]],
+      ["pinned", "已置顶", ["pin2", "pin1"]],
+      ["projects", "项目", ["pFirst", "pNew", "pOld"]],
+      ["sessions", "普通会话", ["sA", "sB"]],
     ]);
     expect(res.archived.map((x) => x.id)).toEqual(["arch"]);
+  });
+
+  it("keeps the order when projects get activity or are visited", () => {
+    const list = [proj("a", { sort_order: 0 }), proj("b", { sort_order: 1 }), proj("c", { sort_order: 2 })];
+    const ids = (l: ProjectView[]) => sidebarGroups(l, "").groups[0].items.map((x) => x.id);
+    const before = ids(list);
+    rememberVisit("u1", "/projects/c");
+    const busy = list.map((p) => (p.id === "c" ? { ...p, updated_at: "2026-12-01T00:00:00Z", waiting: 3 } : p));
+    expect(ids(busy)).toEqual(before);
+    expect(ids([...busy].reverse())).toEqual(["a", "b", "c"]);
+  });
+
+  it("applyProjectOrder swaps only the moved projects' slots, and the old ids undo it", () => {
+    const list = [proj("pin", { pinned: true, sort_order: 1 }), proj("a", { sort_order: 0 }), proj("b", { sort_order: 2 }), proj("c", { sort_order: 4 }), proj("s", { kind: "session", sort_order: 3 })];
+    const moved = applyProjectOrder(list, ["c", "a", "b"]);
+    expect(moved.map((p) => [p.id, p.sort_order])).toEqual([["pin", 1], ["c", 0], ["a", 2], ["s", 3], ["b", 4]]);
+    expect(applyProjectOrder(moved, ["a", "b", "c"]).map((p) => p.id)).toEqual(["pin", "a", "b", "s", "c"]);
+    expect(inProjectOrder(list).map((p) => p.id)).toEqual(["pin", "a", "b", "s", "c"]);
   });
 
   it("omits empty groups and filters by matchesProject", () => {
@@ -344,6 +358,104 @@ describe("ProjectSidebar component", () => {
     await w.get("button[aria-label=关闭]").trigger("click");
     expect(w.text()).not.toContain("sup2api");
     expect(w.findAll("a").some((a) => a.attributes("href") === "/sessions/s1")).toBe(true);
+  });
+});
+
+describe("ProjectSidebar drag to reorder", () => {
+  const list = () => [proj("pin", { pinned: true, sort_order: 0 }), proj("a", { sort_order: 1 }), proj("b", { sort_order: 2 }), proj("c", { sort_order: 3 })];
+
+  async function mountWith(status: number) {
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData(keys.me, ME);
+    qc.setQueryData(keys.projects, list());
+    qc.setQueryData(keys.nodes, []);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/projects/order")) return new Response(status === 204 ? null : JSON.stringify({ detail: "boom" }), { status });
+      return new Response("[]", { status: 200 });
+    });
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { template: "<div />" } }] });
+    await router.push("/projects/a");
+    const w = mount(ProjectSidebar, { props: { me: ME }, global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router] as never[] }, attachTo: document.body });
+    cleanups.push(() => w.unmount());
+    await flushPromises();
+    return { w, qc, fetchSpy, router };
+  }
+
+  const groupIds = (w: ReturnType<typeof mount>, g: string) => w.findAll(`[data-drag-group=${g}] [data-drag-id]`).map((x) => x.attributes("data-drag-id"));
+  const pointer = (type: string, y: number) => Object.assign(new MouseEvent(type, { bubbles: true, button: 0, clientX: 0, clientY: y }), { pointerId: 1, pointerType: "mouse" });
+
+  /** Drags row `id` with the mouse below every other row (jsdom rects are all 0, so it lands last). */
+  async function dragToEnd(w: ReturnType<typeof mount>, id: string) {
+    w.get(`[data-drag-id=${id}]`).element.dispatchEvent(pointer("pointerdown", 0));
+    window.dispatchEvent(pointer("pointermove", 20));
+    await nextTick();
+    expect(w.get(`[data-drag-id=${id}]`).classes()).toContain("cursor-grabbing");
+    window.dispatchEvent(pointer("pointerup", 20));
+    await flushPromises();
+  }
+
+  it("moves a row within its group, saves the order and keeps the click from navigating", async () => {
+    const { w, qc, fetchSpy, router } = await mountWith(204);
+    expect(groupIds(w, "projects")).toEqual(["a", "b", "c"]);
+    await dragToEnd(w, "a");
+    expect(groupIds(w, "projects")).toEqual(["b", "c", "a"]);
+    expect(groupIds(w, "pinned")).toEqual(["pin"]);
+    const put = fetchSpy.mock.calls.map(([r]) => r as Request).find((r) => r.url.endsWith("/api/projects/order"))!;
+    expect(put.method).toBe("PUT");
+    expect(await put.json()).toEqual({ ids: ["b", "c", "a"] });
+    expect(inProjectOrder(qc.getQueryData<ProjectView[]>(keys.projects)!).map((p) => p.id)).toEqual(["pin", "b", "c", "a"]);
+
+    w.get("[data-drag-id=b] a").element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/projects/a");
+  });
+
+  it("puts the old order back and says so when saving fails", async () => {
+    const error = vi.spyOn(toast, "error").mockImplementation(() => {});
+    const { w, qc } = await mountWith(500);
+    await dragToEnd(w, "a");
+    expect(groupIds(w, "projects")).toEqual(["a", "b", "c"]);
+    expect(inProjectOrder(qc.getQueryData<ProjectView[]>(keys.projects)!).map((p) => p.id)).toEqual(["pin", "a", "b", "c"]);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("顺序没有保存"));
+  });
+
+  it("drags on touch only after a long press; a swipe scrolls instead", async () => {
+    const { w, fetchSpy } = await mountWith(204);
+    const touch = (type: string, y: number) => Object.assign(pointer(type, y), { pointerType: "touch" });
+    vi.useFakeTimers();
+    try {
+      w.get("[data-drag-id=a]").element.dispatchEvent(touch("pointerdown", 0));
+      window.dispatchEvent(touch("pointermove", 30));
+      vi.advanceTimersByTime(500);
+      window.dispatchEvent(touch("pointerup", 30));
+      await nextTick();
+      expect(groupIds(w, "projects")).toEqual(["a", "b", "c"]);
+
+      w.get("[data-drag-id=a]").element.dispatchEvent(touch("pointerdown", 0));
+      vi.advanceTimersByTime(500);
+      const scroll = new Event("touchmove", { cancelable: true });
+      window.dispatchEvent(scroll);
+      expect(scroll.defaultPrevented).toBe(true);
+      window.dispatchEvent(touch("pointermove", 30));
+      window.dispatchEvent(touch("pointerup", 30));
+    } finally {
+      vi.useRealTimers();
+    }
+    await flushPromises();
+    expect(groupIds(w, "projects")).toEqual(["b", "c", "a"]);
+    expect(fetchSpy.mock.calls.some(([r]) => (r as Request).url?.endsWith("/api/projects/order"))).toBe(true);
+  });
+
+  it("does not drag while searching", async () => {
+    const { w, fetchSpy } = await mountWith(204);
+    await w.get("button[aria-label=搜索]").trigger("click");
+    await w.get("input").setValue("a");
+    w.get("[data-drag-id=a]").element.dispatchEvent(pointer("pointerdown", 0));
+    window.dispatchEvent(pointer("pointermove", 20));
+    window.dispatchEvent(pointer("pointerup", 20));
+    await flushPromises();
+    expect(fetchSpy.mock.calls.some(([r]) => String((r as Request).url ?? r).endsWith("/api/projects/order"))).toBe(false);
   });
 });
 

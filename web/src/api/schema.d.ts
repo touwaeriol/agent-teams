@@ -1298,6 +1298,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save the order of projects the user dragged */
+        put: operations["reorder-projects"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{pid}": {
         parameters: {
             query?: never;
@@ -4536,6 +4553,10 @@ export interface components {
             /** @enum {string} */
             work_mode?: "worktree" | "clone";
         };
+        ProjectOrder: {
+            /** @description Projects of one group (pinned or not, projects or sessions) in their new order after a drag; the slots they hold are handed out again in this order, other projects keep their places. Archived projects are refused */
+            ids: string[] | null;
+        };
         ProjectRef: {
             id: string;
             name: string;
@@ -4629,6 +4650,11 @@ export interface components {
             repos: components["schemas"]["RepoRef"][] | null;
             /** @description A session's state for the sidebar ('' for a project), the same rule as the session page: working (in a turn, waking or using a tool), finished (not in a turn and nothing to answer: 已完成), resolved (the user confirmed: 已解决), attention (node offline, session crashed or no node can run it: 等你处理), queued (waiting for a slot), or the thread's status (queued, waiting, review, paused, failed). Open cards are in waiting */
             session_status: string;
+            /**
+             * Format: int64
+             * @description The user's manual order (ascending, after pinned DESC): new projects come first, only PUT /api/projects/order changes it, activity never does
+             */
+            sort_order: number;
             /** @description Codex model of Codex leads and members; '' = each role's model */
             thread_codex_model: string;
             /** @description '' = each role's effort; low | medium | high | xhigh | max */
@@ -9222,6 +9248,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProjectView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "reorder-projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectOrder"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
