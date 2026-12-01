@@ -16,9 +16,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// maxFastForwardRetries rebuilds a trial branch when the thread head moved meanwhile (§8.2 step 4).
-const maxFastForwardRetries = 3
-
 // mergeable task states: the member finished (review/decision) or the lead takes it as it is.
 var mergeable = map[string]bool{"review": true, "decision": true, "running": true, "blocked": true, "claimed": true}
 
@@ -32,7 +29,18 @@ type MergeRequest struct {
 // Enqueue puts a member's task into the thread's merge queue (enqueue_merge): one entry per
 // repository the task pushed. It returns the entries and the queue position of the first.
 func (e *Engine) Enqueue(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, req MergeRequest) ([]core.MergeEntry, int, error) {
-	if !mergeable[task.Status] || task.ClaimedBy == "" {
+	if task.ClaimedBy == "" {
+		return nil, 0, ErrTaskNotReady
+	}
+	if task.Status == "merging" {
+		active, pos, err := activeTaskMerges(ctx, tx, t.ID, task.ID)
+		if err != nil || len(active) > 0 {
+			if err == nil {
+				tx.AfterCommit(func(ctx context.Context) { e.Kick(ctx) })
+			}
+			return active, pos, err
+		}
+	} else if !mergeable[task.Status] {
 		return nil, 0, ErrTaskNotReady
 	}
 	repos, err := e.mergeRepos(ctx, tx, t, task, req)
@@ -64,7 +72,9 @@ func (e *Engine) Enqueue(ctx context.Context, tx *core.Tx, t core.Thread, task c
 
 // mergeRepos are the repositories to merge for a task: those it pushed (optionally one of them).
 // Tasks completed before multi-repository support recorded only a head sha: their single
-// repository is the project's only one.
+// repository is the project's only one. Tasks enqueued before complete_task (running/blocked/claimed)
+// have no recorded push yet: check the project's repositories in the merge loop instead of silently
+// treating the task as empty (#85).
 func (e *Engine) mergeRepos(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, req MergeRequest) ([]string, error) {
 	if !e.orch.HasRepo(ctx, t.ProjectID) {
 		return nil, nil
@@ -73,8 +83,11 @@ func (e *Engine) mergeRepos(ctx context.Context, tx *core.Tx, t core.Thread, tas
 	if len(pushed) == 0 && task.HeadSHA != "" {
 		pushed = e.legacyRepo(ctx, t.ProjectID)
 	}
+	if len(pushed) == 0 && uncompletedTask(task.Status) {
+		pushed = e.projectRepoSlugs(ctx, t.ProjectID)
+	}
 	if req.Repo == "" {
-		return pushed, nil
+		return unmergedRepos(ctx, tx, t.ID, task.ID, pushed)
 	}
 	slug, err := e.orch.SetBase(ctx, tx, t, req.Repo, req.Base)
 	if err != nil {
@@ -127,6 +140,7 @@ func orDefault(v, d string) string {
 
 // Tick processes the head entry of every thread's queue, then pull requests waiting to merge.
 func (e *Engine) Tick(ctx context.Context) {
+	e.sweepStalePushes(ctx)
 	threads, err := core.ThreadsWithActiveMerges(ctx, e.core.Pool)
 	if err != nil {
 		e.log.Warn("merge queue", "err", err)
@@ -179,8 +193,29 @@ func (e *Engine) stepEntry(ctx context.Context, t core.Thread, entry core.MergeE
 	if entry.Status == "ci_running" {
 		return e.checkEntry(ctx, t, repo, entry)
 	}
+	claimed, ok, err := e.claimMerge(ctx, t, repo, entry)
+	if err != nil || !ok {
+		return err
+	}
+	return e.runMerge(ctx, t, repo, claimed)
+}
+
+func (e *Engine) runMerge(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry) error {
+	checkBranch, err := e.needsBranchCheck(ctx, entry)
+	if err != nil {
+		return err
+	}
+	if checkBranch {
+		unchanged, err := e.branchUnchanged(ctx, t, repo, entry.HeadBranch)
+		if err != nil {
+			return e.stepFailed(ctx, t, repo, entry, "检查成员分支 "+entry.HeadBranch+" 失败", err)
+		}
+		if unchanged {
+			return e.mergedUnchanged(ctx, t, entry)
+		}
+	}
 	if err := e.orch.EnsureThreadBranch(ctx, t, repo); err != nil {
-		return e.fail(ctx, t, entry, "创建讨论串分支失败", err)
+		return e.stepFailed(ctx, t, repo, entry, "创建讨论串分支失败", err)
 	}
 	return e.startEntry(ctx, t, repo, entry)
 }
@@ -199,17 +234,17 @@ func (e *Engine) startEntry(ctx context.Context, t core.Thread, repo ghops.Repo,
 		head, err = e.recreateThreadBranch(ctx, t, repo)
 	}
 	if err != nil {
-		return e.fail(ctx, t, entry, "读取讨论串分支失败", err)
+		return e.stepFailed(ctx, t, repo, entry, "读取讨论串分支失败", err)
 	}
 	trial := fmt.Sprintf("mq/%d/%s", t.No, entry.ID)
 	_ = e.gh.DeleteRef(ctx, repo, trial)
 	if err := e.gh.CreateRef(ctx, repo, trial, head); err != nil {
-		return e.fail(ctx, t, entry, "创建试合并分支失败", err)
+		return e.stepFailed(ctx, t, repo, entry, "创建试合并分支失败", err)
 	}
 	res, err := e.gh.Merge(ctx, repo, trial, entry.HeadBranch, fmt.Sprintf("Merge %s into thread #%d (queue %s)", entry.HeadBranch, t.No, entry.ID))
 	if err != nil || res.Conflict {
 		_ = e.gh.DeleteRef(ctx, repo, trial)
-		return e.mergeProblem(ctx, t, entry, res, err)
+		return e.mergeProblem(ctx, t, repo, entry, res, err)
 	}
 	return e.toCI(ctx, t, entry, trial, orDefault(res.SHA, head), head)
 }
@@ -264,33 +299,34 @@ func lostMergesNote(ctx context.Context, tx *core.Tx, t core.Thread, repo string
 		"成员分支也没有了的，只能重新做。", strings.Join(items, "、")), nil
 }
 
-func (e *Engine) mergeProblem(ctx context.Context, t core.Thread, entry core.MergeEntry, res ghops.MergeResult, err error) error {
+func (e *Engine) mergeProblem(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry, res ghops.MergeResult, err error) error {
 	if res.Conflict {
 		return e.conflict(ctx, t, entry)
 	}
-	return e.fail(ctx, t, entry, "试合并失败", err)
+	return e.stepFailed(ctx, t, repo, entry, "试合并失败", err)
 }
 
 // directMerge merges the member branch into the thread branch without a trial (merge_queue gate off).
 func (e *Engine) directMerge(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry) error {
 	base, err := e.gh.RefSHA(ctx, repo, t.Branch) // the hand-over range; a missing branch is cut again first
 	if ghops.Status(err) == 404 {
-		if base, err = e.recreateThreadBranch(ctx, t, repo); err != nil {
-			return e.fail(ctx, t, entry, "读取讨论串分支失败", err)
-		}
+		base, err = e.recreateThreadBranch(ctx, t, repo)
+	}
+	if err != nil {
+		return e.stepFailed(ctx, t, repo, entry, "读取讨论串分支失败", err)
 	}
 	entry.BaseSHA = base
 	res, err := e.gh.Merge(ctx, repo, t.Branch, entry.HeadBranch, fmt.Sprintf("Merge %s into thread #%d", entry.HeadBranch, t.No))
 	if err != nil || res.Conflict {
-		return e.mergeProblem(ctx, t, entry, res, err)
+		return e.mergeProblem(ctx, t, repo, entry, res, err)
 	}
-	return e.merged(ctx, t, repo, entry, res.SHA)
+	return e.merged(ctx, t, repo, entry, orDefault(res.SHA, base))
 }
 
 func (e *Engine) toCI(ctx context.Context, t core.Thread, entry core.MergeEntry, trial, sha, base string) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		entry, err := core.UpdateMerge(ctx, tx, entry.ID, map[string]any{"status": "ci_running", "trial_branch": trial,
-			"trial_sha": sha, "base_sha": base, "attempts": entry.Attempts + 1, "error": ""})
+		entry, err := e.updateMerge(ctx, tx, entry.ID, map[string]any{"status": "ci_running", "trial_branch": trial,
+			"trial_sha": sha, "base_sha": base, "error": ""})
 		if err != nil {
 			return err
 		}
@@ -300,15 +336,32 @@ func (e *Engine) toCI(ctx context.Context, t core.Thread, entry core.MergeEntry,
 
 // checkEntry polls CI on the trial head and acts on the verdict.
 func (e *Engine) checkEntry(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry) error {
-	verdict, failed, err := e.ciVerdict(ctx, t, repo, entry.TrialSHA, &entry.ID, entry.UpdatedAt)
+	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
 	if err != nil {
+		return err
+	}
+	rules := e.effectiveCIRules(d)
+	waited := e.now().Sub(entry.UpdatedAt)
+	verdict, failed, err := e.ciVerdictWith(ctx, t, repo, rules, entry.TrialSHA, &entry.ID, waited)
+	if err != nil {
+		if permanent(err) {
+			_ = e.gh.DeleteRef(ctx, repo, entry.TrialBranch)
+			return e.fail(ctx, t, entry, "查询试合并分支 "+entry.TrialBranch+" 的 CI 状态失败", err)
+		}
+		if rules.Timeout > 0 && waited >= rules.Timeout {
+			return e.exhausted(ctx, t, repo, entry, fmt.Sprintf("查询试合并分支 %s 的 CI 状态超时：%v", entry.TrialBranch, err))
+		}
 		return err
 	}
 	switch verdict {
 	case CIPass:
 		return e.fastForward(ctx, t, repo, entry)
 	case CIFail:
-		return e.ciFailed(ctx, t, repo, entry, failed, "")
+		reason := ""
+		if len(failed) == 0 && rules.Timeout > 0 && waited >= rules.Timeout {
+			reason = fmt.Sprintf("等待 CI 检查超时（已超过 %s，项目要求的检查未全部完成）", rules.Timeout.Round(time.Second))
+		}
+		return e.ciFailed(ctx, t, repo, entry, failed, reason)
 	case CIMissing:
 		return e.ciFailed(ctx, t, repo, entry, nil, "等待超时，仓库上没有出现任何 CI 检查（项目设置 on_missing=block）")
 	}
@@ -322,7 +375,11 @@ func (e *Engine) ciVerdict(ctx context.Context, t core.Thread, repo ghops.Repo, 
 	if err != nil {
 		return CIPending, nil, err
 	}
-	rules := RulesOf(d)
+	return e.ciVerdictWith(ctx, t, repo, RulesOf(d), sha, queueID, e.now().Sub(since))
+}
+
+func (e *Engine) ciVerdictWith(ctx context.Context, t core.Thread, repo ghops.Repo, rules CIRules, sha string, queueID *string,
+	waited time.Duration) (Verdict, []core.CheckView, error) {
 	if rules.Mode == "off" {
 		return CIPass, nil, nil
 	}
@@ -336,7 +393,7 @@ func (e *Engine) ciVerdict(ctx context.Context, t core.Thread, repo ghops.Repo, 
 	if err := e.recordChecks(ctx, t, queueID, sha, checks); err != nil {
 		return CIPending, nil, err
 	}
-	v, failed := Evaluate(checks, rules, e.now().Sub(since))
+	v, failed := Evaluate(checks, rules, waited)
 	return v, failed, nil
 }
 
@@ -383,19 +440,30 @@ func (e *Engine) degraded(ctx context.Context, t core.Thread, repo ghops.Repo) e
 // fastForward moves the thread branch to the green trial head (422 = thread moved: rebuild).
 func (e *Engine) fastForward(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry) error {
 	err := e.gh.UpdateRef(ctx, repo, t.Branch, entry.TrialSHA, false)
-	if ghops.Status(err) == 422 && entry.Attempts < maxFastForwardRetries {
-		_ = e.gh.DeleteRef(ctx, repo, entry.TrialBranch)
-		return e.requeue(ctx, t, entry)
+	if err == nil {
+		return e.merged(ctx, t, repo, entry, entry.TrialSHA)
 	}
-	if err != nil {
-		return e.fail(ctx, t, entry, "快进讨论串分支失败", err)
+	if ghops.Status(err) == 422 {
+		if entry.Attempts < e.maxAttempts() {
+			_ = e.gh.DeleteRef(ctx, repo, entry.TrialBranch)
+			return e.requeue(ctx, t, entry, "讨论串分支已更新，重新试合并")
+		}
+		return e.exhausted(ctx, t, repo, entry, fmt.Sprintf("快进讨论串分支 %s 失败（讨论串分支连续变化）：%v", t.Branch, err))
 	}
-	return e.merged(ctx, t, repo, entry, entry.TrialSHA)
+	if transientMergeErr(err) {
+		if entry.Attempts < e.maxAttempts() {
+			return e.retryFastForward(ctx, t, entry, "快进讨论串分支失败："+err.Error(), err)
+		}
+		return e.exhausted(ctx, t, repo, entry, "快进讨论串分支失败："+err.Error())
+	}
+	_ = e.gh.DeleteRef(ctx, repo, entry.TrialBranch)
+	return e.fail(ctx, t, entry, "快进讨论串分支失败", err)
 }
 
-func (e *Engine) requeue(ctx context.Context, t core.Thread, entry core.MergeEntry) error {
+func (e *Engine) requeue(ctx context.Context, t core.Thread, entry core.MergeEntry, reason string) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		entry, err := core.UpdateMerge(ctx, tx, entry.ID, map[string]any{"status": "queued", "trial_branch": "", "trial_sha": ""})
+		entry, err := e.updateMerge(ctx, tx, entry.ID, map[string]any{"status": "queued", "trial_branch": "",
+			"trial_sha": "", "error": clip(reason, 500)})
 		if err != nil {
 			return err
 		}
@@ -410,7 +478,8 @@ func (e *Engine) merged(ctx context.Context, t core.Thread, repo ghops.Repo, ent
 	}
 	added := e.mergeRange(ctx, repo, entry.BaseSHA, sha)
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		entry, err := core.UpdateMerge(ctx, tx, entry.ID, map[string]any{"status": "merged", "head_sha": sha, "base_sha": entry.BaseSHA})
+		entry, err := e.updateMerge(ctx, tx, entry.ID, map[string]any{"status": "merged", "head_sha": sha,
+			"base_sha": entry.BaseSHA, "error": ""})
 		if err != nil {
 			return err
 		}
@@ -560,26 +629,14 @@ func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry 
 	return fix.ID, err
 }
 
-// fail marks an entry failed for a non-merge reason (GitHub unavailable, no repo) and tells the lead.
+// fail marks an entry failed for a permanent non-merge reason (no repo, missing base, bad token)
+// and tells the lead.
 func (e *Engine) fail(ctx context.Context, t core.Thread, entry core.MergeEntry, label string, cause error) error {
-	if ghops.Status(cause) == 503 || ghops.Status(cause) >= 500 {
+	if transientMergeErr(cause) {
 		return cause // GitHub unavailable: retry on the next tick
 	}
 	reason := label + "：" + cause.Error()
-	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		entry, err := core.UpdateMerge(ctx, tx, entry.ID, map[string]any{"status": "cancelled", "error": clip(reason, 500)})
-		if err != nil {
-			return err
-		}
-		if err := tx.EmitMerge(ctx, t, entry); err != nil {
-			return err
-		}
-		retry, err := e.releaseTask(ctx, tx, entry)
-		if err != nil {
-			return err
-		}
-		return e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf("[Merge · %s · %s] %s%s", entry.Employee, entry.Repo, reason, retry))
-	})
+	return e.cancelMerge(ctx, t, entry, reason, fmt.Sprintf("[Merge · %s · %s] %s", entry.Employee, entry.Repo, reason))
 }
 
 // cancelledUnmerged reports a task with a repository whose last entry was cancelled and that
@@ -598,14 +655,23 @@ func cancelledUnmerged(ctx context.Context, q core.DB, threadID, taskID string) 
 // A task whose other repositories are still in the queue stays merging until they are through.
 func (e *Engine) releaseTask(ctx context.Context, tx *core.Tx, entry core.MergeEntry) (string, error) {
 	if entry.TaskID == nil {
-		return "", nil
+		return fmt.Sprintf("。合并条目已取消，原因解决后可以调用 enqueue_merge(member=%s) 重新入队", entry.Employee), nil
 	}
 	task, err := core.LockTask(ctx, tx, entry.ThreadID, *entry.TaskID)
-	if err != nil || task.Status != "merging" {
+	if err != nil {
 		return "", ignoreMissing(err)
 	}
+	if task.Status != "merging" {
+		if mergeable[task.Status] {
+			return fmt.Sprintf("。合并条目已取消，原因解决后可以再调用 enqueue_merge(task_id=%s) 重新入队，不需要了就 cancel_task", task.ID), nil
+		}
+		return "", nil
+	}
 	if open, err := core.TaskMergesOpen(ctx, tx, entry.ThreadID, task.ID, entry.Repo); err != nil || open > 0 {
-		return "", err
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("。合并条目已取消；等任务 %s 的其余仓库处理完回到 blocked 后，可再调用 enqueue_merge(task_id=%s) 重新入队", task.ID, task.ID), nil
 	}
 	if _, err := e.sched.SetStatus(ctx, tx, task, "blocked"); err != nil {
 		return "", err
