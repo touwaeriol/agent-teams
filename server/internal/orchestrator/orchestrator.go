@@ -128,10 +128,15 @@ func (o *Orchestrator) touch(tx *core.Tx, employeeID, cause string) {
 // Touch exposes touch to the other engines.
 func (o *Orchestrator) Touch(tx *core.Tx, employeeID, cause string) { o.touch(tx, employeeID, cause) }
 
+// ErrBusyElsewhere reports that a shared member is running a turn in another thread, so moving
+// it back right now would close that live session mid-turn.
+var ErrBusyElsewhere = errors.New("orchestrator: member in turn in another thread")
+
 // ResumeBlockedTask returns a member's TurnEnded-blocked task (status = 'blocked' and nudges > 0)
 // in threadID (matching taskID when non-empty, else the newest one) back to running with nudges
 // cleared, moving a shared member back to threadID when it wandered elsewhere while idle.
-// It reports whether a task was resumed.
+// When the member is currently running a turn in another thread, it returns ErrBusyElsewhere
+// without closing that session or changing the task.
 func (o *Orchestrator) ResumeBlockedTask(ctx context.Context, tx *core.Tx, e core.Employee, threadID, taskID string) (bool, error) {
 	has, err := core.HasBlockedTask(ctx, tx, e, threadID, taskID)
 	if err != nil || !has {
@@ -146,6 +151,13 @@ func (o *Orchestrator) ResumeBlockedTask(ctx context.Context, tx *core.Tx, e cor
 	}
 	if err != nil {
 		return false, err
+	}
+	busy, err := inTurnElsewhere(ctx, tx, e, task.ConversationID)
+	if err != nil {
+		return false, err
+	}
+	if busy {
+		return false, ErrBusyElsewhere
 	}
 	if e, err = o.MoveToThread(ctx, tx, e, task.ConversationID); err != nil {
 		return false, err

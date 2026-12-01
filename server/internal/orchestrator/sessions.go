@@ -167,6 +167,21 @@ func staysPut(ctx context.Context, q core.DB, e core.Employee) (bool, error) {
 	return err == nil && s.InTurn && s.State == "active", err
 }
 
+// inTurnElsewhere reports whether a project member is currently running a turn in another thread.
+func inTurnElsewhere(ctx context.Context, q core.DB, e core.Employee, threadID string) (bool, error) {
+	if !e.ProjectMember() {
+		return false, nil
+	}
+	s, err := core.LiveSession(ctx, q, e.ID)
+	if errors.Is(err, core.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return s.State == "active" && s.InTurn && !sameThread(s.ThreadID, &threadID), nil
+}
+
 // otherThread returns the thread conv is when it is a thread of a project member's project that
 // the member does not work in now (other=false otherwise).
 func otherThread(ctx context.Context, q core.DB, e core.Employee, conv string) (core.Thread, bool, error) {

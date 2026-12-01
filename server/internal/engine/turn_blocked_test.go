@@ -320,3 +320,90 @@ func TestBlockedWakeUpMovesSharedMemberBack(t *testing.T) {
 		t.Fatalf("#1 t1 after wake-up: %+v err=%v", t1, err)
 	}
 }
+
+// TestBlockedWakeUpDefersWhileInTurnElsewhere: when #1's wake-up fires after a shared member has
+// just completed #2's task (so it holds no claimed/running task) while #2's turn is still running
+// (in_turn = true), ResumeBlockedTask does not close #2's live session or resume #1's task yet;
+// instead the wake-up is postponed, and once #2's turn ends the postponed wake-up switches back to
+// #1 and resumes t1.
+func TestBlockedWakeUpDefersWhileInTurnElsewhere(t *testing.T) {
+	tm := sharedTeam(t)
+	one, lead1 := tm.openThread(t, "One", nil)
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "task of one", "main": "做"})
+	dev1One, _ := startTask(t, tm, "dev-1", "task of one")
+	res := dev1One.mustCall("schedule_create", map[string]any{"name": "回看一", "in_minutes": 30, "message": "检查讨论串一的测试"})
+	id := scheduleID.FindString(text(res))
+
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Table("at_tasks").
+		Where("conversation_id = ? AND id = 't1'", one.ID).
+		Updates(map[string]any{"status": "blocked", "nudges": scheduler.BlockAfterNudges}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	two, lead2 := tm.openThread(t, "Two", nil)
+	lead2.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "task of two", "main": "做"})
+	ctx, cancel := tm.w.waitCtx()
+	defer cancel()
+	if _, err := tm.n.Wait(ctx, protocol.TypeSessionClose, dev1One.mine); err != nil {
+		t.Fatalf("close #1 session on switch to #2: %v", err)
+	}
+	dev1Two, _ := startTask(t, tm, "dev-1", "task of two")
+
+	// Start a turn in #2, call complete_task on #2's t1, and leave the turn open (no turn_ended yet).
+	turnStarted(dev1Two)
+	eventually(t, "#2 session in_turn=true", func() bool {
+		return sessionOf(t, tm.w, dev1Two.session).InTurn
+	})
+	dev1Two.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "two done"})
+	lead2.expectSend("[Task t1 · dev-1 · done] two done")
+
+	// Wake-up fires while dev-1 is still in_turn in #2: must postpone without closing #2's session.
+	dueNow(t, tm, id)
+	beforeFire := time.Now().UTC()
+	fireDue(t, tm)
+
+	s2 := sessionOf(t, tm.w, dev1Two.session)
+	if s2.State != "active" || !s2.InTurn {
+		t.Fatalf("#2 session closed or disrupted mid-turn: %+v", s2)
+	}
+	t1Deferred, err := core.TaskByID(tm.w.ctx, tm.w.e.Core.Pool, one.ID, "t1")
+	if err != nil || t1Deferred.Status != "blocked" || t1Deferred.Nudges != scheduler.BlockAfterNudges {
+		t.Fatalf("#1 t1 changed while #2 was in_turn: %+v err=%v", t1Deferred, err)
+	}
+	sched := scheduleOf(t, tm, id)
+	if sched.Status != timers.StatusActive || sched.RunCount != 0 || sched.NextRunAt == nil ||
+		sched.NextRunAt.Before(beforeFire.Add(timers.DeferInTurn-5*time.Second)) {
+		t.Fatalf("schedule not postponed while #2 in_turn: %+v", sched)
+	}
+	if n := tm.count(t, `SELECT count(*) FROM river_job WHERE kind = 'schedule_fire' AND args->>'schedule_id' = ?
+		AND (args->>'run_at')::timestamptz = ?`, id, *sched.NextRunAt); n != 1 {
+		t.Fatalf("postponed river_job count = %d, want 1", n)
+	}
+	_ = two
+
+	// End #2's turn; when the postponed wake-up comes due, it moves dev-1 back to #1 and resumes t1.
+	endMemberTurn(dev1Two)
+	eventually(t, "#2 session in_turn=false", func() bool {
+		return !sessionOf(t, tm.w, dev1Two.session).InTurn
+	})
+	dueNow(t, tm, id)
+	fireDue(t, tm)
+	if _, err := tm.n.Wait(ctx, protocol.TypeSessionClose, dev1Two.mine); err != nil {
+		t.Fatalf("close #2 session after turn ended: %v", err)
+	}
+	_, open := expectOpen(t, tm.w, tm.n, "dev-1")
+	if open.Cwd != protocol.RelPath("projects/"+tm.projectID+"/threads/1/dev-1") {
+		t.Fatalf("reopened cwd = %s, want thread 1", open.Cwd)
+	}
+	if open.FirstMessage == nil || !strings.Contains(open.FirstMessage.Text, "【定时唤醒：回看一】") {
+		t.Fatalf("first message on reopened #1 session: %+v", open.FirstMessage)
+	}
+	t1Resumed, err := core.TaskByID(tm.w.ctx, tm.w.e.Core.Pool, one.ID, "t1")
+	if err != nil || t1Resumed.Status != "running" || t1Resumed.Nudges != 0 {
+		t.Fatalf("#1 t1 after postponed wake-up: %+v err=%v", t1Resumed, err)
+	}
+	schedDone := scheduleOf(t, tm, id)
+	if schedDone.Status != timers.StatusDone || schedDone.RunCount != 1 {
+		t.Fatalf("schedule after postponed wake-up: %+v", schedDone)
+	}
+}

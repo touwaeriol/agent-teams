@@ -122,6 +122,9 @@ const (
 	MaxPerMember   = 3
 	// MissedAfter: a one-off schedule this late (the control plane was down) is marked missed.
 	MissedAfter = 24 * time.Hour
+	// DeferInTurn is how far forward a member wake-up is postponed while the shared member is
+	// finishing a turn in another thread.
+	DeferInTurn = time.Minute
 	// KeepEnded is how long ended schedules stay in the list.
 	KeepEnded = 7 * 24 * time.Hour
 )
