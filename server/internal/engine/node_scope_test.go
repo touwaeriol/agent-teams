@@ -132,11 +132,11 @@ func TestNodeSecondaryIDsScoped(t *testing.T) {
 	if task := tm.taskRow(t, th.ID, "t2"); task.Status != "claimed" || task.CompactID != c.CompactID {
 		t.Fatalf("victim t2 moved on: %s %q", task.Status, task.CompactID)
 	}
-	var audits int64
-	if err := pool.Gorm(ctx).Table("at_audit_log").Where("actor = ? AND action = 'node_message_rejected'", "node:"+an.Node.ID).
-		Count(&audits).Error; err != nil || audits < 5 {
-		t.Fatalf("audit rows %d %v", audits, err)
-	}
+	eventually(t, "5 audit rows", func() bool {
+		var audits int64
+		return pool.Gorm(ctx).Table("at_audit_log").Where("actor = ? AND action = 'node_message_rejected'", "node:"+an.Node.ID).
+			Count(&audits).Error == nil && audits >= 5
+	})
 
 	// The victim's own daemon: approval.cancel without session_id still cancels its card, and
 	// its compaction goes on.

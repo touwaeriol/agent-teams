@@ -158,6 +158,7 @@ func (e *Engine) Start(ctx context.Context) {
 	}
 	go func() {
 		e.Orch.CleanEndedThreads(ctx)
+		e.Tools.CleanEndedTaskCards(ctx)
 		e.Orch.WarmAll(ctx)
 		e.Orch.StartAllQueued(ctx)
 	}()

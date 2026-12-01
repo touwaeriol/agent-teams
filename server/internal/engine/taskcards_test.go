@@ -139,3 +139,61 @@ func TestTaskEndFailsServerGitCall(t *testing.T) {
 		t.Fatal("installed after the task ended")
 	}
 }
+
+// TestCleanEndedTaskCardsIdempotent: historical cards left open on ended tasks (done/failed/cancelled)
+// are closed with the exact same note/status/decided_by as closeTaskCards, while cards of active
+// tasks and lead cards stay open; running the cleanup a second time is a no-op.
+func TestCleanEndedTaskCardsIdempotent(t *testing.T) {
+	tm := startTeam(t)
+	tm.dev.startCall("ask_user", `{"question":"旧取消任务的问题？"}`)
+	eventually(t, "legacy card open", func() bool { return tm.cardsByText(t)["旧取消任务的问题？"].Status == "open" })
+
+	// Simulate pre-#86 legacy state: t1 ended (cancelled) without closing its open card.
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Table("at_tasks").
+		Where("conversation_id = ? AND id = 't1'", tm.thread.ID).
+		Updates(map[string]any{"status": "cancelled", "finished_at": tm.thread.CreatedAt}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Open a second running task on dev-1 with an open blocking card, plus a lead card (no task_id).
+	tm.lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "active t2", "main": "做"})
+	brief := tm.dev.expectSend("[Task t2")
+	tm.dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{
+		SessionID: protocol.SessionID(tm.dev.session), MsgID: brief.MsgID,
+	})
+	eventually(t, "t2 running", func() bool {
+		t2, err := core.TaskByID(tm.w.ctx, tm.w.e.Core.Pool, tm.thread.ID, "t2")
+		return err == nil && t2.Status == "running"
+	})
+	tm.dev.startCall("ask_user", `{"question":"进行中任务的问题？"}`)
+	tm.lead.mustCall("ask_user", map[string]any{"question": "组长的问题？"})
+	eventually(t, "active cards open", func() bool {
+		cards := tm.cardsByText(t)
+		return cards["进行中任务的问题？"].Status == "open" && cards["组长的问题？"].Status == "open"
+	})
+
+	tm.w.e.Tools.CleanEndedTaskCards(tm.w.ctx)
+
+	cards1 := tm.cardsByText(t)
+	closed1 := cards1["旧取消任务的问题？"]
+	if closed1.Status != "cancelled" || closed1.Answer == nil || *closed1.Answer != "任务已结束，卡片自动关闭" || closed1.DecidedBy != "task:ended" || closed1.AnsweredAt == nil {
+		t.Fatalf("legacy card after 1st cleanup: %+v", closed1)
+	}
+	if cards1["进行中任务的问题？"].Status != "open" {
+		t.Fatalf("running task card closed: %+v", cards1["进行中任务的问题？"])
+	}
+	if cards1["组长的问题？"].Status != "open" {
+		t.Fatalf("lead card closed: %+v", cards1["组长的问题？"])
+	}
+
+	// Run a second time: idempotent.
+	tm.w.e.Tools.CleanEndedTaskCards(tm.w.ctx)
+	cards2 := tm.cardsByText(t)
+	closed2 := cards2["旧取消任务的问题？"]
+	if closed2.Status != "cancelled" || !closed2.AnsweredAt.Equal(*closed1.AnsweredAt) {
+		t.Fatalf("legacy card changed on 2nd cleanup: %+v vs %+v", closed2, closed1)
+	}
+	if cards2["进行中任务的问题？"].Status != "open" || cards2["组长的问题？"].Status != "open" {
+		t.Fatalf("open cards changed on 2nd cleanup: %+v", cards2)
+	}
+}

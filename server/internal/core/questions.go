@@ -59,15 +59,33 @@ func ThreadQuestionsWaiting(ctx context.Context, q DB, threadID string) (int, er
 		Where(liveTaskCard))
 }
 
+// endedTaskExists matches at_questions rows whose bound task reached a terminal status.
+const endedTaskExists = `EXISTS (SELECT 1 FROM at_tasks x WHERE x.conversation_id = at_questions.conversation_id
+	AND x.id = at_questions.task_id AND x.status IN ('done', 'failed', 'cancelled'))`
+
 // liveTaskCard keeps the at_questions rows whose task (if any) has not ended: a card of an ended
 // task waits on nobody (questions waiting, thread badges).
-const liveTaskCard = `NOT EXISTS (SELECT 1 FROM at_tasks x WHERE x.conversation_id = at_questions.conversation_id
-	AND x.id = at_questions.task_id AND x.status IN ('done', 'failed', 'cancelled'))`
+const liveTaskCard = "NOT " + endedTaskExists
 
 // OpenTaskQuestions lists the open cards (questions and approvals) asked for a task.
 func OpenTaskQuestions(ctx context.Context, q DB, conversationID, taskID string) ([]Question, error) {
 	return find[Question](questions(ctx, q).Where("conversation_id = ? AND task_id = ? AND status = 'open'", conversationID, taskID).
 		Order("created_at, id"))
+}
+
+// HasTaskBlockingCard reports whether asker has an open blocking card on t (waiting on the user
+// or the lead).
+func HasTaskBlockingCard(ctx context.Context, q DB, asker string, t Task) (bool, error) {
+	n, err := count(questions(ctx, q).Where("conversation_id = ? AND task_id = ? AND asker = ? AND blocking AND status = 'open'",
+		t.ConversationID, t.ID, asker))
+	return n > 0, err
+}
+
+// EndedTaskOpenQuestions lists open cards whose bound task has already ended (done, failed,
+// cancelled).
+func EndedTaskOpenQuestions(ctx context.Context, q DB) ([]Question, error) {
+	return find[Question](questions(ctx, q).Where("status = 'open' AND task_id IS NOT NULL").
+		Where(endedTaskExists).Order("created_at, id"))
 }
 
 // openApprovals selects open approval cards.

@@ -59,6 +59,45 @@ func TestMemberWakeUpSkipsNudgeAndBlocked(t *testing.T) {
 	tm.dev.expectSend("[平台提醒] 任务 t1 还没有完成")
 }
 
+// TestMemberBlockingCardSkipsNudgeAndBlocked: while a member's task has an open blocking card
+// waiting on the user (e.g. after a daemon restart cuts the waiting turn and the resumed turn ends),
+// ended turns neither nudge nor mark the task blocked; once answered, normal nudging resumes.
+func TestMemberBlockingCardSkipsNudgeAndBlocked(t *testing.T) {
+	tm := startTeam(t)
+	ask := tm.dev.startCall("ask_user", `{"question":"生产环境用哪个域名？"}`)
+	tm.dev.noResult(ask)
+	eventually(t, "blocking card open", func() bool {
+		return tm.cardsByText(t)["生产环境用哪个域名？"].Status == "open"
+	})
+
+	for range scheduler.BlockAfterNudges + 1 {
+		endMemberTurn(tm.dev)
+	}
+	ctx, cancel := context.WithTimeout(tm.w.ctx, 400*time.Millisecond)
+	defer cancel()
+	if f, err := tm.n.Wait(ctx, protocol.TypeSessionSend, func(f nodetest.Frame) bool {
+		return tm.dev.mine(f) && strings.Contains(string(f.Body), "平台提醒")
+	}); err == nil {
+		t.Fatalf("member waiting on blocking card was nudged: %s", f.Body)
+	}
+	var row core.Task
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Where("conversation_id = ? AND id = 't1'", tm.thread.ID).Take(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != "running" || row.Nudges != 0 {
+		t.Fatalf("task with open blocking card: status=%s nudges=%d", row.Status, row.Nudges)
+	}
+
+	// Answer the card: subsequent idle turn ends count nudges again.
+	card := tm.cardsByText(t)["生产环境用哪个域名？"]
+	tm.b.must(200, "POST", "/api/conversations/"+tm.thread.ID+"/questions/"+card.ID+"/answer",
+		map[string]any{"answer": "app.example.com"}, nil)
+	_ = tm.dev.result(ask)
+
+	endMemberTurn(tm.dev)
+	tm.dev.expectSend("[平台提醒] 任务 t1 还没有完成")
+}
+
 // TestBlockedMemberResumesOnActivity: a member marked blocked after BlockAfterNudges ended turns
 // automatically returns to running with nudges=0 upon a tool call or new turn activity.
 func TestBlockedMemberResumesOnActivity(t *testing.T) {
