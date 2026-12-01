@@ -542,7 +542,7 @@ Antigravity（`source: "antigravity_permission"`）：`tool_name` 是按 agy 工
 | `node.runtimes` | 守护进程 → | `runtimes`, `reason`, `in_reply_to?` | 不可靠；各运行时 CLI 的安装和登录状态（§9.2）。`runtimes` 以运行时 id 为键（`claude`、`codex` 和以后新增的运行时，开放字符串），值为 `{installed, version?, path?, auth, auth_expires_at?, expired?, checked_at, error?}`，每次都带守护进程认识的全部运行时；`reason`：`hello`/`periodic`/`fs_event`/`refresh`。只在 `hello.features` 含 `runtime_status` 时发；不带凭证 |
 | `node.runtimes_refresh` | 控制台 → | `runtimes?` | 不可靠；立即重新检测（`runtimes` 省略 = 全部）并回 `node.runtimes`（`reason:"refresh"`，`in_reply_to` = 本命令的信封 id），没有变化也回。只在 `hello.features` 含 `runtime_status` 时发；由节点页的“重新检测”触发 |
 | `log` | 守护进程 → | `level`, `msg`, `fields` | 不可靠；只发 warn 及以上。控制台每条连接限速（突发 200 条、之后每秒 5 条，超出的直接丢弃），`msg` 保留前 4000 字节，`fields` 超过 16 KiB 换成 `{"truncated":true,"bytes":N}`；`at_node_logs` 每个节点只留最近 2000 条、30 天内 |
-| `error` | 双向 | `ref_id`, `code`, `message` | 对某条消息的协议级错误：`bad_schema`、`unsupported`、`unknown_session`、`busy`。守护进程执行命令失败时 `ref_id` 是该命令的信封 id，控制台据此把 `at_node_commands` 里那条命令标 `failed`；`session.open` 回 `busy`（节点在 drain）→ 约 45 秒后以新 `open_gen` 重开，带上没送达的消息；`session.send` 回 `unknown_session`（节点没有这个会话）→ 立即重开并带上这条消息（该代的 open 已被拒时等它的重试）；其余只记日志 |
+| `error` | 双向 | `ref_id`, `code`, `message` | 对某条消息的协议级错误：`bad_schema`、`unsupported`、`unknown_session`、`busy`。守护进程执行命令失败时 `ref_id` 是该命令的信封 id，控制台据此把 `at_node_commands` 里那条命令标 `failed`；`session.open` 回 `busy`（节点在 drain）→ 约 45 秒后以新 `open_gen` 重开，带上没送达的消息；`session.send` 回 `unknown_session`（节点没有这个会话）→ 立即重开并带上这条消息（该代的 open 已因 busy 被拒时等它的重试）；其余只记日志 |
 
 ### 9.1 订阅余量（`hello.features` 含 `usage`）
 

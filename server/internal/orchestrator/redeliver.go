@@ -21,7 +21,7 @@ const DefaultBusyRetry = 45 * time.Second
 //     messages it never got, so it does not stay in opening;
 //   - session.send refused with unknown_session (the node lost the session): the session is
 //     opened again at once with the message. Not when the open of that generation was refused
-//     itself: its retry carries the message.
+//     with busy itself: its retry carries the message.
 //
 // Other refusals are only logged by the gateway.
 func (o *Orchestrator) CommandRejected(ctx context.Context, _ store.Node, r nodegw.Rejection) error {
@@ -33,7 +33,7 @@ func (o *Orchestrator) CommandRejected(ctx context.Context, _ store.Node, r node
 			}
 		})
 	case r.Type == protocol.TypeSessionSend && r.Code == string(protocol.ProtocolErrorCodeUnknownSession):
-		if openRefused(ctx, o.core.Pool, r.SessionID, r.OpenGen) {
+		if openBusy(ctx, o.core.Pool, r.SessionID, r.OpenGen) {
 			return nil
 		}
 		return o.ReopenInFlight(ctx, r.SessionID, r.OpenGen)
@@ -41,11 +41,12 @@ func (o *Orchestrator) CommandRejected(ctx context.Context, _ store.Node, r node
 	return nil
 }
 
-// openRefused: the daemon refused the session.open of this generation (the gateway marked it failed).
-func openRefused(ctx context.Context, q core.DB, sessionID string, gen int) bool {
+// openBusy: the daemon refused the session.open of this generation with busy (the gateway marked
+// it failed with the error as its result), so a retry is on its way.
+func openBusy(ctx context.Context, q core.DB, sessionID string, gen int) bool {
 	var n int64
 	_ = q.Gorm(ctx).Table("at_node_commands").Where(`session_id = ? AND open_gen = ? AND type = 'session.open'
-		AND status = 'failed'`, sessionID, gen).Count(&n).Error
+		AND status = 'failed' AND result->>'code' = ?`, sessionID, gen, string(protocol.ProtocolErrorCodeBusy)).Count(&n).Error
 	return n > 0
 }
 
