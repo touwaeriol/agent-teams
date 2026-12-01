@@ -81,6 +81,9 @@ func (s *Scheduler) afterWork(ctx context.Context, tx *core.Tx, th core.Thread, 
 	if d.Gates.Review && role != "" {
 		return s.openGate(ctx, tx, th, task, "review", role)
 	}
+	if !hasCommits(task) {
+		return s.doneUnchanged(ctx, tx, th, task, fmt.Sprintf("[Task %s · %s · done] %s", task.ID, task.ClaimedBy, task.Summary))
+	}
 	return s.notifyResult(ctx, tx, th, task, fmt.Sprintf("[Task %s · %s · done] %s\n分支：%s%s", task.ID, task.ClaimedBy, task.Summary, task.Branch, pushedNote(task)))
 }
 
@@ -160,7 +163,7 @@ func (s *Scheduler) passed(ctx context.Context, tx *core.Tx, th core.Thread, par
 		return s.openGate(ctx, tx, th, parent, "decision", role)
 	}
 	if !hasCommits(parent) {
-		return s.doneUnchanged(ctx, tx, th, parent, gate)
+		return s.doneUnchanged(ctx, tx, th, parent, passedText(parent, gate))
 	}
 	if parent.Status == "decision" {
 		if _, err := s.setStatus(ctx, tx, parent, "review"); err != nil {
@@ -170,14 +173,15 @@ func (s *Scheduler) passed(ctx context.Context, tx *core.Tx, th core.Thread, par
 	return s.notifyResult(ctx, tx, th, parent, passedText(parent, gate)+"\n分支："+parent.Branch)
 }
 
-// doneUnchanged: a task that passed its gates without pushing a commit (research, read-only work)
-// has nothing to merge, so it is done at once and the tasks waiting on it start.
-func (s *Scheduler) doneUnchanged(ctx context.Context, tx *core.Tx, th core.Thread, parent, gate core.Task) error {
-	parent, err := s.finish(ctx, tx, parent, "done")
+// doneUnchanged: a task that passed its gates (or has none) without pushing a commit (research,
+// read-only work) has nothing to merge, so it is done at once and the tasks waiting on it start.
+// head opens the note to the lead.
+func (s *Scheduler) doneUnchanged(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task, head string) error {
+	task, err := s.finish(ctx, tx, task, "done")
 	if err != nil {
 		return err
 	}
-	return s.notifyResult(ctx, tx, th, parent, passedText(parent, gate)+"\n无代码提交，已直接完成（不进合并队列）。")
+	return s.notifyResult(ctx, tx, th, task, head+"\n无代码提交，已直接完成（不进合并队列）。")
 }
 
 func passedText(parent, gate core.Task) string {

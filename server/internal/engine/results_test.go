@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -86,35 +87,96 @@ func TestReviewedWithoutCommitsIsDone(t *testing.T) {
 	}
 }
 
-// TestLostResultIsResent: the lead's "审查：通过" note never reached it (its session was closed
-// with the note still undelivered). The sweep sends it again: the next session opens with it,
-// the old note counts as delivered, and a delivered result is not sent a second time.
+// TestLostResultIsResent: the lead's "审查：通过" note never reached it. While the lead's node is
+// offline nothing is sent again (a resend would expire too); once the node is back the sweep
+// sends it again, and when that one is lost as well (the session closed) the next session opens
+// with it, headed "[补发]" once. A delivered result is not sent again.
 func TestLostResultIsResent(t *testing.T) {
 	rw := newReviewWorld(t, reviewFeatures, fastSweep)
 	passReview(t, rw, "t2", reviewedSHA)
-	ctx, cancel := rw.w.waitCtx()
-	_, err := rw.n.Wait(ctx, protocol.TypeSessionSend, func(f nodetest.Frame) bool {
-		return rw.lead.mine(f) && strings.Contains(string(f.Body), "审查（reviewer-1）：通过")
-	})
-	cancel()
-	if err != nil {
-		t.Fatal(err) // queued in the session, never confirmed
+	rw.lead.lostSend(t, "审查（reviewer-1）：通过")
+	notes := func(where string) int {
+		return rw.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND jsonb_exists(meta, 'task_result') `+where, rw.thread.ID)
 	}
-	rw.sql(t, `UPDATE at_agent_sessions SET state = 'closed', in_turn = false, closed_at = now(), close_reason = 'idle'
-		WHERE employee_id = (SELECT id FROM at_employees WHERE thread_id = $1 AND tier = 'lead')`, rw.thread.ID)
-	rw.sql(t, `UPDATE at_messages SET created_at = now() - interval '20 minutes' WHERE conversation_id = $1 AND jsonb_exists(meta, 'task_result')`, rw.thread.ID)
+	age := func() {
+		rw.sql(t, `UPDATE at_messages SET created_at = now() - interval '20 minutes' WHERE conversation_id = $1 AND jsonb_exists(meta, 'task_result')`, rw.thread.ID)
+	}
+	leadSession := `UPDATE at_agent_sessions SET %s WHERE employee_id = (SELECT id FROM at_employees WHERE thread_id = $1 AND tier = 'lead') AND state <> 'closed'`
+	var offline nodeCreated
+	rw.b.must(201, "POST", "/api/nodes", map[string]string{"name": "offline"}, &offline)
+	var home string
+	rw.w.e.Core.Pool.Gorm(rw.w.ctx).Raw(`SELECT node_id FROM at_agent_sessions WHERE id = ?`, rw.lead.session).Scan(&home)
 
+	// The lead's node is offline: no resend, whatever the age.
+	rw.sql(t, fmt.Sprintf(leadSession, "node_id = '"+offline.Node.ID+"', state = 'active', in_turn = false"), rw.thread.ID)
+	age()
+	time.Sleep(2 * time.Second) // a few throttled sweeps
+	if n, lost := notes(""), notes("AND delivered_at IS NULL"); n != 1 || lost != 1 {
+		t.Fatalf("offline lead: %d notes, %d undelivered", n, lost)
+	}
+
+	// Back online: sent again into the live session (and lost once more).
+	rw.sql(t, fmt.Sprintf(leadSession, "node_id = '"+home+"'"), rw.thread.ID)
+	rw.lead.lostSend(t, "[补发] [Task t1 · dev-1 · done]")
+
+	// The session closed: the next one opens with it.
+	rw.sql(t, fmt.Sprintf(leadSession, "state = 'closed', in_turn = false, closed_at = now(), close_reason = 'idle'"), rw.thread.ID)
+	age()
 	lead, open := expectOpen(t, rw.w, rw.n, "lead-1")
-	if !strings.Contains(open.FirstMessage.Text, "[补发] [Task t1 · dev-1 · done]") || !strings.Contains(open.FirstMessage.Text, "审查（reviewer-1）：通过") {
-		t.Fatalf("reopened lead's first message: %s", open.FirstMessage.Text)
+	text := open.FirstMessage.Text
+	if !strings.Contains(text, "[补发] [Task t1 · dev-1 · done]") || strings.Contains(text, "[补发] [补发]") || !strings.Contains(text, "审查（reviewer-1）：通过") {
+		t.Fatalf("reopened lead's first message: %s", text)
 	}
 	lead.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(lead.session), MsgID: open.FirstMessage.MsgID})
-	eventually(t, "both notes delivered", func() bool {
-		return rw.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND jsonb_exists(meta, 'task_result') AND delivered_at IS NULL`, rw.thread.ID) == 0
-	})
-	rw.sql(t, `UPDATE at_messages SET created_at = now() - interval '20 minutes' WHERE conversation_id = $1 AND jsonb_exists(meta, 'task_result')`, rw.thread.ID)
-	time.Sleep(2 * time.Second) // a few throttled sweeps
-	if n := rw.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND jsonb_exists(meta, 'task_result')`, rw.thread.ID); n != 2 {
-		t.Fatalf("%d result notes after the resend", n)
+	eventually(t, "all notes delivered", func() bool { return notes("AND delivered_at IS NULL") == 0 })
+	age()
+	time.Sleep(2 * time.Second)
+	if n := notes(""); n != 3 {
+		t.Fatalf("%d result notes after the resends", n)
+	}
+}
+
+// TestUnreviewedWithoutCommitsIsDone: without a review gate a task of a project with a repository
+// that pushed nothing is done at once instead of waiting in review for a merge.
+func TestUnreviewedWithoutCommitsIsDone(t *testing.T) {
+	gh, ghSrv := newFakeGitHub(t)
+	w := newWorld(t, ghSrv)
+	tm := &team{w: w, b: w.signUp("unreviewed@example.com")}
+	var node nodeCreated
+	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
+	var conn struct{ ID string }
+	tm.b.must(201, "POST", "/api/git/connections", map[string]string{"name": "gh", "token": "ghp_good"}, &conn)
+	var project struct{ ID string }
+	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "web",
+		"repos": []map[string]any{{"repo": "o/r", "git_connection_id": conn.ID}}}, &project)
+	tm.projectID = project.ID
+	tm.n = w.connect(node.Token, nodetest.Options{})
+	var th struct{ ID string }
+	tm.b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Look", "brief": "看看"}, &th)
+	lead, _ := expectOpen(t, w, tm.n, "lead-1")
+	answerPrepares(t, w, tm.n)
+	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "调研", "status": "doing"}}})
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "读代码写结论", "main": "调研"})
+	dev1, open := expectOpen(t, w, tm.n, "dev-1")
+	answerPrepares(t, w, tm.n)
+	dev1.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(dev1.session), MsgID: open.FirstMessage.MsgID})
+	if res, _ := completeTask(t, w, gh, tm.n, dev1, "t1", map[string]string{"o/r": ""}); !res.Ok {
+		t.Fatalf("complete t1: %+v", res)
+	}
+	lead.expectSend("无代码提交，已直接完成")
+	if p := tm.taskRow(t, th.ID, "t1"); p.Status != "done" {
+		t.Fatalf("t1: %s", p.Status)
+	}
+}
+
+// lostSend waits for a session.send to this session containing needle and never confirms it.
+func (a *fakeAgent) lostSend(t *testing.T, needle string) {
+	t.Helper()
+	ctx, cancel := a.w.waitCtx()
+	defer cancel()
+	if _, err := a.node.Wait(ctx, protocol.TypeSessionSend, func(f nodetest.Frame) bool {
+		return a.mine(f) && strings.Contains(string(f.Body), needle)
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

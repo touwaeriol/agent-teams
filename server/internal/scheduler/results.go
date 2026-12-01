@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -52,6 +53,7 @@ func (s *Scheduler) settleReviewed(ctx context.Context) error {
 		return err
 	}
 	for _, t := range stuck {
+		s.warm(ctx, t.ConversationID)
 		err := s.core.InTx(ctx, func(tx *core.Tx) error { return s.settleOne(ctx, tx, t) })
 		if err != nil {
 			s.log.Warn("settle reviewed task", "thread_id", t.ConversationID, "task_id", t.ID, "err", err)
@@ -69,11 +71,11 @@ func (s *Scheduler) settleOne(ctx context.Context, tx *core.Tx, t core.Task) err
 	if err != nil || gate.Status != "done" {
 		return ignoreMissing(err)
 	}
-	th, err := core.ThreadByID(ctx, tx, t.ConversationID)
-	if err != nil {
+	th, err := liveThread(ctx, tx, t.ConversationID)
+	if err != nil || th == nil {
 		return err
 	}
-	return s.doneUnchanged(ctx, tx, th, t, gate)
+	return s.doneUnchanged(ctx, tx, *th, t, passedText(t, gate))
 }
 
 // resendResults sends the notes of core.LostResults again, one transaction each.
@@ -83,6 +85,7 @@ func (s *Scheduler) resendResults(ctx context.Context) error {
 		return err
 	}
 	for _, m := range lost {
+		s.warm(ctx, m.ConversationID)
 		if err := s.core.InTx(ctx, func(tx *core.Tx) error { return s.resendOne(ctx, tx, m) }); err != nil {
 			s.log.Warn("resend task result", "thread_id", m.ConversationID, "message_id", m.ID, "err", err)
 		}
@@ -90,10 +93,18 @@ func (s *Scheduler) resendResults(ctx context.Context) error {
 	return nil
 }
 
+// resendPrefix heads a result note sent again.
+const resendPrefix = "[补发] "
+
 // resendOne delivers a lost result note again as a new note (the old one counts as delivered
-// by it), unless the lead's session is busy or held: then the note may still be on its way.
+// by it), unless the note may still arrive (mayStillArrive). A note the task's progress made
+// stale is only marked delivered.
 func (s *Scheduler) resendOne(ctx context.Context, tx *core.Tx, m core.Message) error {
-	lead, err := core.Lead(ctx, tx, m.ConversationID)
+	th, err := liveThread(ctx, tx, m.ConversationID)
+	if err != nil || th == nil {
+		return err
+	}
+	lead, err := core.Lead(ctx, tx, th.ID)
 	if err != nil {
 		return ignoreMissing(err)
 	}
@@ -104,18 +115,23 @@ func (s *Scheduler) resendOne(ctx context.Context, tx *core.Tx, m core.Message) 
 	if _, fresh, err := core.MarkDelivered(ctx, tx, msgID); err != nil || !fresh {
 		return err // delivered meanwhile
 	}
-	meta := map[string]any{"to": lead.Name, core.ResultMeta: m.Meta[core.ResultMeta], "resends": resends(m) + 1}
-	text := "[补发] " + m.Content
+	taskID, _ := m.Meta[core.ResultMeta].(string)
+	if stale, err := staleResult(ctx, tx, th.ID, taskID); err != nil || stale {
+		return err
+	}
+	meta := map[string]any{"to": lead.Name, core.ResultMeta: taskID, "resends": resends(m) + 1}
+	text := resendPrefix + strings.TrimPrefix(m.Content, resendPrefix)
 	_, err = s.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later",
 		Record: &core.NewMessage{ConversationID: m.ConversationID, Role: "system", Author: "platform", Kind: "note", Content: text, Meta: meta}})
 	return err
 }
 
-// mayStillArrive: the lead's session runs a turn or opens (the note may be queued behind it), or
+// mayStillArrive: the lead's session runs a turn or opens (the note may be queued behind it), its
+// node is offline (a resend would expire the same way; the note goes once the node is back), or
 // its messages are held for a node (they arrive with the session).
 func (s *Scheduler) mayStillArrive(ctx context.Context, tx *core.Tx, lead core.Employee) (bool, error) {
 	sess, err := core.LiveSession(ctx, tx, lead.ID)
-	if err == nil && (busyStates[sess.State] || sess.InTurn) {
+	if err == nil && (busyStates[sess.State] || sess.InTurn || sess.NodeID == nil || !s.orch.NodeOnline(*sess.NodeID)) {
 		return true, nil
 	}
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
@@ -126,6 +142,37 @@ func (s *Scheduler) mayStillArrive(ctx context.Context, tx *core.Tx, lead core.E
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// staleResult: the task went on since the note (cancelled, or its commits are merging or merged),
+// so the note would only cost the lead a turn.
+func staleResult(ctx context.Context, q core.DB, threadID, taskID string) (bool, error) {
+	t, err := core.TaskByID(ctx, q, threadID, taskID)
+	if errors.Is(err, core.ErrNotFound) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return t.Status == "cancelled" || (hasCommits(t) && (t.Status == "merging" || t.Status == "done")), nil
+}
+
+// liveThread loads the thread when it works now (core.ThreadLive), else nil.
+func liveThread(ctx context.Context, q core.DB, threadID string) (*core.Thread, error) {
+	live, err := core.ThreadLive(ctx, q, threadID)
+	if err != nil || !live {
+		return nil, err
+	}
+	th, err := core.ThreadByID(ctx, q, threadID)
+	return &th, err
+}
+
+// warm fills the project's repository caches before a transaction that may open a session
+// (no network call while the project row is locked).
+func (s *Scheduler) warm(ctx context.Context, threadID string) {
+	if th, err := core.ThreadByID(ctx, s.core.Pool, threadID); err == nil {
+		s.orch.WarmProject(ctx, th.ProjectID)
+	}
 }
 
 func resends(m core.Message) int {
