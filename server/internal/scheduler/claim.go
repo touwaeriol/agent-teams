@@ -49,7 +49,7 @@ func ignoreMissing(err error) error {
 }
 
 // choose loads the idle members and claimable tasks, scores them and locks the chosen pair
-// (ok=false when no member can take a task, or the pair changed under us).
+// (ok=false when no member can take a task, or every eligible pair changed under us).
 func (s *Scheduler) choose(ctx context.Context, tx *core.Tx, projectID string) (core.Employee, core.Task, bool, error) {
 	idle, err := core.IdleMembers(ctx, tx, projectID)
 	if err != nil || len(idle) == 0 {
@@ -63,11 +63,33 @@ func (s *Scheduler) choose(ctx context.Context, tx *core.Tx, projectID string) (
 	if err != nil {
 		return core.Employee{}, core.Task{}, false, err
 	}
-	si, ji, ok := pick(seatsOf(idle, repos), jobsOf(queue, repos), time.Now())
-	if !ok {
-		return core.Employee{}, core.Task{}, false, nil
+	seats, jobs, now := s.seats(idle, repos), jobsOf(queue, repos), time.Now()
+	for len(seats) > 0 && len(jobs) > 0 {
+		si, ji, ok := pick(seats, jobs, now)
+		if !ok {
+			return core.Employee{}, core.Task{}, false, nil
+		}
+		m, mOK, err := lockMember(ctx, tx, idle[si].Employee)
+		if err != nil {
+			return core.Employee{}, core.Task{}, false, err
+		}
+		if !mOK {
+			idle = slices.Delete(idle, si, si+1)
+			seats = slices.Delete(seats, si, si+1)
+			continue
+		}
+		task, tOK, err := lockTask(ctx, tx, queue[ji].Task)
+		if err != nil {
+			return core.Employee{}, core.Task{}, false, err
+		}
+		if !tOK {
+			queue = slices.Delete(queue, ji, ji+1)
+			jobs = slices.Delete(jobs, ji, ji+1)
+			continue
+		}
+		return m, task, true, nil
 	}
-	return lockPair(ctx, tx, idle[si].Employee, queue[ji].Task)
+	return core.Employee{}, core.Task{}, false, nil
 }
 
 func rolesOf(idle []core.IdleMember) []string {
@@ -80,21 +102,41 @@ func rolesOf(idle []core.IdleMember) []string {
 	return out
 }
 
-// lockPair locks the chosen member and task (skipping rows another transaction holds) and
-// checks both are still free: the member active with no task, the task pending.
-func lockPair(ctx context.Context, tx *core.Tx, m core.Employee, task core.Task) (core.Employee, core.Task, bool, error) {
+// lockMember locks the chosen member (skipping rows another transaction holds) and checks it is
+// still active with no claimed or running task.
+func lockMember(ctx context.Context, tx *core.Tx, m core.Employee) (core.Employee, bool, error) {
 	m, err := core.TryLockEmployee(ctx, tx, m.ID)
 	if err != nil || !m.Active {
-		return m, task, false, ignoreMissing(err)
+		return m, false, ignoreMissing(err)
 	}
 	if _, err := core.CurrentTaskOf(ctx, tx, m); err != core.ErrNotFound {
-		return m, task, false, ignoreMissing(err)
+		return m, false, ignoreMissing(err)
 	}
-	task, err = core.TryLockTask(ctx, tx, task.ConversationID, task.ID)
+	return m, true, nil
+}
+
+// lockTask locks the chosen task (skipping rows another transaction holds) and checks it is still pending.
+func lockTask(ctx context.Context, tx *core.Tx, task core.Task) (core.Task, bool, error) {
+	task, err := core.TryLockTask(ctx, tx, task.ConversationID, task.ID)
 	if err != nil || task.Status != "pending" {
-		return m, task, false, ignoreMissing(err)
+		return task, false, ignoreMissing(err)
 	}
-	return m, task, true, nil
+	return task, true, nil
+}
+
+// seats builds the scoring seats, ignoring a stale in_turn flag from a session whose node is offline.
+func (s *Scheduler) seats(idle []core.IdleMember, repos map[string][]string) []seat {
+	out := seatsOf(idle, repos)
+	if s.orch == nil || s.orch.Gateway() == nil {
+		return out
+	}
+	gw := s.orch.Gateway()
+	for i, m := range idle {
+		if m.TurnNodeID != "" && !gw.Online(m.TurnNodeID) {
+			out[i].TurnThread = ""
+		}
+	}
+	return out
 }
 
 func seatsOf(idle []core.IdleMember, repos map[string][]string) []seat {

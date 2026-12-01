@@ -103,17 +103,79 @@ func withArtifacts(summary string, artifacts []string) string {
 }
 
 func (s *Service) ownTask(ctx context.Context, tx *core.Tx, t core.Thread, c *call, id string) (core.Task, error) {
+	peek, err := core.TaskByID(ctx, tx, t.ID, id)
+	if err != nil {
+		return peek, refuse("no task %s", id)
+	}
+	if peek.Status == "pending" && peek.ClaimedBy == "" {
+		claimed, ok, err := s.sched.ClaimForComplete(ctx, tx, t, c.emp(), id)
+		if err != nil {
+			return claimed, err
+		}
+		if ok {
+			return claimed, nil
+		}
+	}
 	task, err := core.LockTask(ctx, tx, t.ID, id)
 	if err != nil {
 		return task, refuse("no task %s", id)
 	}
-	if task.ClaimedBy != c.emp().Name {
-		return task, refuse("task %s is not yours", id)
+	owner, hasOwner := core.Employee{}, false
+	if task.ClaimedBy != "" {
+		if got, oerr := core.EmployeeByName(ctx, tx, t.ProjectID, &t.ID, task.ClaimedBy); oerr == nil {
+			owner, hasOwner = got, true
+		}
+	}
+	if task.ClaimedBy != c.emp().Name || (hasOwner && owner.ID != c.emp().ID) {
+		return task, refuse("%s", s.notYoursText(ctx, tx, t, c.emp(), task, owner, hasOwner))
 	}
 	if !workable[task.Status] {
 		return task, refuse("task %s is %s and cannot be completed", id, task.Status)
 	}
 	return task, nil
+}
+
+func (s *Service) notYoursText(ctx context.Context, tx *core.Tx, t core.Thread, emp core.Employee, task core.Task, owner core.Employee, hasOwner bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "task %s is not yours (status=%s, ", task.ID, task.Status)
+	switch {
+	case task.ClaimedBy != "" && hasOwner && owner.ID != emp.ID && owner.Name == emp.Name:
+		fmt.Fprintf(&b, "claimed_by=%s [thread-scoped legacy member in #%d]", task.ClaimedBy, t.No)
+	case task.ClaimedBy != "":
+		fmt.Fprintf(&b, "claimed_by=%s", task.ClaimedBy)
+	default:
+		fmt.Fprintf(&b, "unclaimed, assignee=%s", orDash(task.Assignee))
+		if task.ReservedFor != "" {
+			fmt.Fprintf(&b, ", reserved_for=%s", task.ReservedFor)
+		}
+		if unmet := unmetDeps(ctx, tx, task); len(unmet) > 0 {
+			fmt.Fprintf(&b, ", waiting on depends_on=%s", strings.Join(unmet, ","))
+		}
+	}
+	b.WriteByte(')')
+	if cur, err := core.CurrentTaskOf(ctx, tx, emp); err == nil {
+		if cur.ConversationID == t.ID {
+			fmt.Fprintf(&b, "; your current task in this thread is %s (%s) — pass task_id=%q if completing your own task", cur.ID, cur.Status, cur.ID)
+		} else if other, err := core.ThreadByID(ctx, tx, cur.ConversationID); err == nil {
+			fmt.Fprintf(&b, "; your current task is %s (%s) in thread #%d", cur.ID, cur.Status, other.No)
+		}
+	} else {
+		b.WriteString("; you currently hold no claimed/running task")
+	}
+	return b.String()
+}
+
+func unmetDeps(ctx context.Context, q core.DB, task core.Task) []string {
+	if task.Status != "pending" || task.ReadyAt != nil || len(task.DependsOn) == 0 {
+		return nil
+	}
+	var out []string
+	for _, id := range task.DependsOn {
+		if d, err := core.TaskByID(ctx, q, task.ConversationID, id); err == nil && d.Status != "done" {
+			out = append(out, fmt.Sprintf("%s[%s]", d.ID, d.Status))
+		}
+	}
+	return out
 }
 
 func (s *Service) complete(ctx context.Context, tx *core.Tx, task core.Task, out scheduler.Outcome) (Result, error) {

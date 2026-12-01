@@ -76,6 +76,8 @@ type IdleMember struct {
 	// TurnThread is the thread of its live session while a turn runs there ("" when none): it
 	// takes no task of another thread until that turn ends (shared-members.md §4.1).
 	TurnThread string
+	// TurnNodeID is the node of that session while a turn runs there ("" when none).
+	TurnNodeID string
 }
 
 // heldTask holds for a claimed or running task (alias x) of employee e: a legacy member's in its
@@ -83,14 +85,15 @@ type IdleMember struct {
 const heldTask = `x.claimed_by = e.name AND ` + busyTask + ` AND (x.thread_id = e.thread_id OR (e.thread_id IS NULL AND ` + staffOwned + `))`
 
 // IdleMembers lists a project's active members with no claimed or running task: project
-// members first, then the legacy members of running or waiting threads, by role and instance.
+// members first, then the legacy members of active (running, waiting or review) threads, by role and instance.
 func IdleMembers(ctx context.Context, q DB, projectID string) ([]IdleMember, error) {
 	return rawAll[IdleMember](ctx, q, `SELECT e.*, COALESCE(e.thread_id, e.current_thread_id, s.thread_id, '') AS thread,
-			CASE WHEN s.in_turn AND s.state = 'active' THEN COALESCE(s.thread_id, '') ELSE '' END AS turn_thread
-		FROM at_employees e LEFT JOIN LATERAL (SELECT a.thread_id, a.state, a.in_turn FROM at_agent_sessions a
+			CASE WHEN s.in_turn AND s.state = 'active' THEN COALESCE(s.thread_id, '') ELSE '' END AS turn_thread,
+			CASE WHEN s.in_turn AND s.state = 'active' THEN COALESCE(s.node_id, '') ELSE '' END AS turn_node_id
+		FROM at_employees e LEFT JOIN LATERAL (SELECT a.thread_id, a.node_id, a.state, a.in_turn FROM at_agent_sessions a
 			WHERE a.employee_id = e.id AND a.state <> 'closed' LIMIT 1) s ON true
 		WHERE e.project_id = $1 AND e.active AND e.tier = 'member'
-		AND (e.thread_id IS NULL OR e.thread_id IN (SELECT id FROM at_threads WHERE project_id = $1 AND status IN ('running','waiting')))
+		AND (e.thread_id IS NULL OR e.thread_id IN (SELECT id FROM at_threads WHERE project_id = $1 AND status IN ('running','waiting','review')))
 		AND NOT EXISTS (SELECT 1 FROM at_tasks x WHERE `+heldTask+`)
 		ORDER BY e.thread_id NULLS FIRST, e.role, e.instance_no`, projectID)
 }
@@ -130,12 +133,14 @@ const depsDone = `NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(t.depends_
 const TaskReady = `t.ready_at IS NOT NULL`
 
 // ClaimingThread holds for a thread (alias th) whose pending tasks members claim now.
-const ClaimingThread = `th.status IN ('running','waiting')`
+const ClaimingThread = `th.status IN ('running','waiting','review')`
 
 // NamedActive holds for a task (alias t, thread alias th) that names an active member of the
-// project (a member of another thread's legacy team or a retired one does not count).
+// project (a member of another thread's legacy team, a retired one, or a project member hidden in
+// the thread by a legacy member of the same name does not count).
 const NamedActive = `EXISTS (SELECT 1 FROM at_employees n WHERE n.project_id = th.project_id AND n.name = t.assignee AND n.active
-	AND n.tier = 'member' AND (n.thread_id IS NULL OR n.thread_id = t.thread_id))`
+	AND n.tier = 'member' AND (n.thread_id = t.thread_id OR (n.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM at_employees l
+		WHERE l.project_id = th.project_id AND l.thread_id = t.thread_id AND l.name = n.name))))`
 
 // queuedCols are the task columns a scheduling pass reads (alias t).
 const queuedCols = `t.conversation_id, t.id, t.thread_id, t.assignee, t.role, t.kind, t.status, t.depends_on, t.priority,
