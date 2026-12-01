@@ -21,17 +21,6 @@ export function cardLabel(q: QuestionView, lead?: string, speaker?: string): str
   return askerTitle(q, lead);
 }
 
-/**
- * The card to stand on after the list changes: the same card while it is still open; once it is
- * answered (gone), the one that moved into its place.
- */
-export function followIndex(cards: QuestionView[], current: string | undefined, index: number): number {
-  if (!cards.length) return 0;
-  const at = current ? cards.findIndex((q) => q.id === current) : -1;
-  if (at >= 0) return at;
-  return Math.min(Math.max(index, 0), cards.length - 1);
-}
-
 /** The card the 待处理 button goes to next: the next older one from `from`, wrapping from the oldest to the newest; the newest without `from`. -1 without cards. */
 export function nextUp(cards: QuestionView[], from?: string): number {
   if (!cards.length) return -1;

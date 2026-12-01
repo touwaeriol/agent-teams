@@ -18,8 +18,9 @@ import ThreadRow from "@/components/app/ThreadRow.vue";
 import { useChatScroll } from "@/components/app/useChatScroll";
 import ProjectRow from "@/components/shell/ProjectRow.vue";
 import { waitingLanding } from "@/lib/inbox";
-import { useJumpQuery } from "@/lib/jump";
-import { cardLabel, cardLink, cardsByThread, followIndex, landingCard, nextUp, pendingCards } from "@/lib/pending";
+import { isJumping, loadingOlder, useJumpQuery, useJumpToMessage } from "@/lib/jump";
+import { cardLabel, cardLink, cardsByThread, landingCard, nextUp, pendingCards } from "@/lib/pending";
+import { usePendingSteps } from "@/lib/pendingSteps";
 import { FOLLOW_PX } from "@/lib/persist";
 import { toast } from "@/lib/toast";
 import { message, question, thread } from "./fixtures";
@@ -56,12 +57,6 @@ describe("pending helpers", () => {
     expect(nextUp(cards, "a")).toBe(2);
     expect(nextUp(cards, "gone")).toBe(2);
     expect(nextUp([])).toBe(-1);
-  });
-
-  it("stands on the card that moved into an answered one's place", () => {
-    expect(followIndex([a, c], "b", 1)).toBe(1);
-    expect(followIndex([a, b], "c", 2)).toBe(1);
-    expect(followIndex([a, b, c], "b", 0)).toBe(1);
   });
 
   it("lands entries on the newest card, per thread too, and links to it", () => {
@@ -179,6 +174,94 @@ describe("the chat's floating buttons", () => {
     await nextTick();
     expect(bottom().attributes("aria-hidden")).toBe("true");
     expect(w.find("[data-fab-dot]").exists()).toBe(false);
+  });
+
+  it("回到底部 cancels a jump from elsewhere still loading older pages", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://x");
+      if (!url.pathname.endsWith("/messages")) return Response.json([]);
+      return url.searchParams.has("before") ? new Promise<Response>(() => {}) : Response.json({ items: [message("9")], next_cursor: "c" });
+    });
+    let jump!: ReturnType<typeof useJumpToMessage>["jump"];
+    const Rail = defineComponent({
+      setup() {
+        jump = useJumpToMessage("c1").jump;
+        return () => null;
+      },
+    });
+    const w = mount(ChatViewport, {
+      props: { cid: "c1" },
+      slots: { default: () => h(Rail) },
+      global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }], router()] as never[] },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    setFollowing("c1", false);
+    void jump({ message: "1" });
+    await flushPromises();
+    expect([isJumping("c1"), Boolean(loadingOlder("c1"))]).toEqual([true, true]);
+    await w.get("[data-fab-bottom]").trigger("click");
+    expect([isJumping("c1"), Boolean(loadingOlder("c1"))]).toEqual([false, false]);
+    setFollowing("c1", true);
+    w.unmount();
+  });
+});
+
+describe("the 待处理 button's order as cards come and go (usePendingSteps)", () => {
+  beforeEach(() => {
+    serve({ questions: [], messages: [message("1")] });
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+  });
+
+  /** The steps over `cards` (a ref the test changes), every card an anchor off screen. */
+  async function mountSteps(list: QuestionView[]) {
+    const cards = ref(list);
+    let steps!: ReturnType<typeof usePendingSteps>;
+    const Host = defineComponent({
+      setup() {
+        steps = usePendingSteps("c1", cards);
+        return () => h("div", ["a", "b", "c", "d"].map((id) => h("div", { id: `q-${id}` })));
+      },
+    });
+    mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] as never[] }, attachTo: document.body });
+    await flushPromises();
+    const click = async () => {
+      const q = steps.step();
+      await flushPromises();
+      return (await q)?.id;
+    };
+    return { cards, click };
+  }
+  const [a, b, c, d] = [ask("a", "1"), ask("b", "2"), ask("c", "3"), ask("d", "4")];
+
+  it("goes on up from the card that moved into an answered one's place", async () => {
+    const { cards, click } = await mountSteps([a, b, c]);
+    expect([await click(), await click()]).toEqual(["c", "b"]);
+    cards.value = [a, c];
+    await nextTick();
+    expect([await click(), await click()]).toEqual(["a", "c"]);
+  });
+
+  it("goes to the newest first once a newer card came in", async () => {
+    const { cards, click } = await mountSteps([a, b, c]);
+    expect(await click()).toBe("c");
+    cards.value = [a, b, c, d];
+    await nextTick();
+    cards.value = [a, b, d];
+    await nextTick();
+    expect([await click(), await click()]).toEqual(["d", "b"]);
+  });
+
+  it("starts again from the newest once the newest card it stood on is answered", async () => {
+    const { cards, click } = await mountSteps([a, b, c]);
+    expect(await click()).toBe("c");
+    cards.value = [a, b];
+    await nextTick();
+    expect(await click()).toBe("b");
   });
 });
 

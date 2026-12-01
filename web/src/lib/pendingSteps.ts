@@ -2,28 +2,33 @@
 // click goes to the newest card, each next one to the next older card, wrapping back to the
 // newest; a card already on screen only flashes; while older pages load for it, a click cancels.
 // A jump from elsewhere (a ?card= link, the outline) that lands on a card moves it there, and
-// when its card is answered it stands on the one that moved into its place.
+// when its card is answered it stands on the one that moved into its place; a newer card coming in
+// sends the next click to the newest.
 import { computed, onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter } from "vue";
 import type { QuestionView } from "@/api/views";
 import { useOnScreen } from "./onScreen";
 import { flash, loadingOlder, onConversationJump, questionAnchor, useJumpToMessage } from "./jump";
-import { followIndex, nextUp } from "./pending";
+import { nextUp } from "./pending";
+
+/** The newest card is one `old` did not have. */
+const isNewer = (now: QuestionView[], old: QuestionView[]) => Boolean(now.length) && !old.some((q) => q.id === now.at(-1)?.id);
 
 export function usePendingSteps(cid: MaybeRefOrGetter<string | undefined>, cards: MaybeRefOrGetter<QuestionView[]>) {
-  /** The card last gone to (none before the first click). */
+  /** The card last gone to (none before the first click, or once a newer card came in: the next click goes to the newest). */
   const current = ref<string>();
-  let lastIndex = 0;
   const list = () => toValue(cards);
   const at = computed(() => (current.value ? list().findIndex((q) => q.id === current.value) : -1));
   const target = computed<QuestionView | undefined>(() => list()[nextUp(list(), current.value)]);
   const onScreen = useOnScreen(() => target.value && questionAnchor(target.value.id));
 
+  // A newer card came in: start again from the newest. The current card answered: stand on the one
+  // that moved into its place (the next click goes on up from there), none when it was the newest.
   watch(
     () => toValue(cards),
-    (now) => {
+    (now, old = []) => {
       if (!current.value) return;
-      if (at.value >= 0) return void (lastIndex = at.value);
-      current.value = now.length ? now[followIndex(now, current.value, lastIndex)].id : undefined;
+      if (isNewer(now, old)) current.value = undefined;
+      else if (at.value < 0) current.value = now[old.findIndex((q) => q.id === current.value)]?.id;
     },
   );
 

@@ -5,7 +5,8 @@ import { $t } from "@/i18n";
  * room): 待处理 with the number of waiting cards (lib/pendingSteps: newest first, then up; a
  * bubble says which one it reached), and 回到底部 while the reader does not follow the bottom
  * (useChatScroll's own state), with a blue dot once something new came in. Under the rail's hover
- * card (z-[5]). Sizes: 40 px buttons from md up, 38 px on phones (FAB_SPACE keeps the chat's end clear).
+ * card (z-[5]). Sizes: 40 px buttons from md up, 38 px on phones (ChatViewport's fabSpace keeps the chat's end clear).
+ * Their distance from the bottom (bottom-3 / bottom-4) counts on the page's content area keeping its pb-6 under the chat.
  */
 import { ArrowDown, Hand } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
@@ -52,7 +53,7 @@ watch(
   () => (fresh.value = false),
 );
 function toBottom() {
-  steps.cancel();
+  steps.cancel(); // any jump still loading older pages here (this button, the rail, a ?card= link)
   props.box?.scrollTo({ top: props.box.scrollHeight, behavior: "smooth" }); // the chat's scroll listener resumes following
 }
 

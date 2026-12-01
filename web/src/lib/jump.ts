@@ -80,21 +80,30 @@ export function reveal(el: HTMLElement) {
  * jump(target) resolves true once the target is on screen; false when it is not in the conversation
  * or an older page failed to load (a toast says which, unless `quiet`), or when a newer jump in the
  * same conversation took over or the component switched conversations / went away (silently).
- * cancel() stops this component's jump still loading pages.
+ * cancel() stops the conversation's jump still loading pages, whoever started it (回到底部 too).
  */
 export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
   const qc = useQueryClient();
   const messages = useMessages(cid);
   /** This component's latest jump: dropped when the component switches conversations or goes away, so it ends quietly elsewhere. */
   let mine: { c: string; run: number } | undefined;
-  function abortMine() {
-    if (!mine || activeRun.get(mine.c) !== mine.run) return;
-    const { c, run } = mine;
-    mine = undefined;
+  function stop(c: string, run: number) {
     latest.set(c, run + 1);
     loading.delete(c);
     activeRun.delete(c);
     listeners.get(c)?.forEach((h) => h.miss?.());
+  }
+  function abortMine() {
+    if (!mine || activeRun.get(mine.c) !== mine.run) return;
+    const { c, run } = mine;
+    mine = undefined;
+    stop(c, run);
+  }
+  /** Stops the jump still loading pages in this conversation, whoever started it (the rail, a ?card= link, this component). */
+  function cancel() {
+    const c = toValue(cid);
+    const run = c ? activeRun.get(c) : undefined;
+    if (c && run !== undefined) stop(c, run);
   }
   watch(
     () => toValue(cid),
@@ -149,7 +158,7 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
     }
   }
 
-  return { jump, cancel: abortMine };
+  return { jump, cancel };
 }
 
 /** What a ?card= link finds in a chat's cards: open (jump), answered elsewhere (still drawn when a question), or gone. */
