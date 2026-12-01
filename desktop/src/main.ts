@@ -3,11 +3,12 @@
 // server directly. The page stays same-origin with its API, so cookies, CSRF, SSE and the voice
 // WebSocket work as in a browser. Everything else (other sites, permissions, deep links) is decided
 // by the pure modules next to this file, always against the current server.
-import { BrowserWindow, Menu, app, clipboard, ipcMain, net, session, shell, type IpcMainInvokeEvent, type WebContents, type WebFrameMain } from "electron";
+import { BrowserWindow, ClipboardItem, Menu, app, clipboard, ipcMain, nativeImage, net, session, shell, type IpcMainInvokeEvent, type WebContents, type WebFrameMain } from "electron";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { desktopUserAgent, devServerOverride } from "./config";
 import { contextMenuTemplate, validateContextTarget, type ContextTarget } from "./contextMenu";
+import { copyImageFromPage } from "./copyImage";
 import { PROTOCOL, deepLinkToUrl, findDeepLink } from "./deeplink";
 import { menuTemplate, isDevToolsShortcut } from "./menu";
 import { canOpenExternal, classifyLink, isSameOrigin, staysInWindow } from "./navigation";
@@ -247,6 +248,13 @@ function setupHost() {
   handle("host:open-external", (url) => {
     if (typeof url === "string" && url.startsWith("https://github.com/")) void shell.openExternal(url);
   });
+  // The site's 复制图片 (agentTeamsDesktop.copyImage): PNG bytes from a same-origin page.
+  ipcMain.handle("host:copy-image", (event, raw: unknown) =>
+    copyImageFromPage(raw, event.senderFrame?.url ?? "", origin(), {
+      decode: (bytes) => nativeImage.createFromBuffer(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)),
+      writePng: (png) => clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) })]),
+    }),
+  );
   ipcMain.on("host:context-target", (event, raw: unknown) => {
     const target = validateContextTarget(raw, event.senderFrame?.url ?? "", origin());
     if (!target) {

@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { MAX_CONTEXT_TEXT } from "./contextMenu";
 
-const send = vi.fn();
+const { send, invoke, exposed } = vi.hoisted(() => ({ send: vi.fn(), invoke: vi.fn(), exposed: {} as Record<string, Record<string, unknown>> }));
 vi.mock("electron", () => ({
-  contextBridge: { exposeInMainWorld: vi.fn() },
-  ipcRenderer: { send, invoke: vi.fn() },
+  contextBridge: { exposeInMainWorld: (name: string, api: Record<string, unknown>) => (exposed[name] = api) },
+  ipcRenderer: { send, invoke },
 }));
 
 class FakeElement {
@@ -72,5 +72,17 @@ describe("preload contextmenu capture", () => {
       openUrl: undefined,
       text: "z".repeat(MAX_CONTEXT_TEXT),
     });
+  });
+});
+
+describe("preload agentTeamsDesktop.copyImage", () => {
+  it("is offered to the site and hands the PNG bytes to main over host:copy-image", async () => {
+    const copyImage = exposed.agentTeamsDesktop?.copyImage as ((png: Uint8Array) => Promise<boolean>) | undefined;
+    expect(copyImage).toBeTypeOf("function");
+    invoke.mockResolvedValueOnce(true);
+    const png = new Uint8Array([1, 2, 3]);
+    await expect(copyImage!(png)).resolves.toBe(true);
+    expect(invoke).toHaveBeenCalledWith("host:copy-image", png);
+    expect(exposed.agentTeamsHost).toBeUndefined();
   });
 });
