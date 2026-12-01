@@ -2,7 +2,7 @@
 
 一个 Electron 壳。任何人都可以自己部署 Agent Teams，所以壳不写死站点：第一次启动显示“连接到 Agent Teams”，填服务器地址（或点“使用官方服务器” https://agent.prophey.ai），壳请求 `<地址>/healthz` 确认是 Agent Teams 后，窗口直接打开那个站点，在站点自己的登录页登录。同时只保存一个服务器，以后启动直接打开它；要换就用“文件 → 更换服务器…”（Mac 在应用菜单的“设置…”里也有）、“设置…”或离线页：新地址校验通过才替换，并清掉旧服务器的登录和缓存。服务器页、客户端设置和离线页是和手机端共用的本地页面，在 [`../clients/connect`](../clients/connect/README.md)。
 
-网页、接口和资源都来自同一个站点，所以 cookie、CSRF、SSE、语音 WebSocket 的 Origin 校验、交付物 iframe 都跟在浏览器里一样，**server/ 不需要为桌面端做改动，web/ 也完全不依赖 Electron**（只在消息、讨论串、交付物元素上带浏览器无副作用的 `data-ctx*` 语义属性供右键菜单识别）。网页由服务器自己提供，永远和那台服务器的版本一致；网页更新后，用户下次打开（或重新加载）就是新版，只有壳本身的改动才需要发新安装包。前端资源走 Chromium 的磁盘缓存：JS/CSS 文件名带内容 hash、长期缓存（immutable），index.html 每次用 ETag 协商（没变就是 304，不带正文），所以只有首次启动（或网页发新版后）才下载全部前端，之后启动只多一次很小的 index.html 校验请求。窗口创建后立即显示，首屏绘制前用站点背景色 `#fafaf8` 填充，网络慢时也不会迟迟不见窗口。
+网页、接口和资源都来自同一个站点，所以 cookie、CSRF、SSE、语音 WebSocket 的 Origin 校验、交付物 iframe 都跟在浏览器里一样，**server/ 不需要为桌面端做改动，web/ 也完全不依赖 Electron**（只在消息、讨论串、交付物元素上带浏览器无副作用的 `data-ctx*` 语义属性供右键菜单识别；“复制图片”按钮在桌面端优先走 `agentTeamsDesktop.copyImage`，没有时用浏览器的 Clipboard API）。网页由服务器自己提供，永远和那台服务器的版本一致；网页更新后，用户下次打开（或重新加载）就是新版，只有壳本身的改动才需要发新安装包。前端资源走 Chromium 的磁盘缓存：JS/CSS 文件名带内容 hash、长期缓存（immutable），index.html 每次用 ETag 协商（没变就是 304，不带正文），所以只有首次启动（或网页发新版后）才下载全部前端，之后启动只多一次很小的 index.html 校验请求。窗口创建后立即显示，首屏绘制前用站点背景色 `#fafaf8` 填充，网络慢时也不会迟迟不见窗口。
 
 不上 Mac App Store，从官网和 GitHub Releases 下载。
 
@@ -12,13 +12,14 @@
 desktop/
   src/
     main.ts          主进程：窗口、当前服务器、导航、权限、深链接、菜单、离线页、自动更新的接线
-    preload.ts       沙盒 preload：所有页面只读 window.agentTeamsDesktop = { version, platform }，捕获右键时上报 [data-ctx] 语义标注；本地页面另有 agentTeamsHost
+    preload.ts       沙盒 preload：所有页面只读 window.agentTeamsDesktop = { version, platform }（站点页面另有 copyImage），捕获右键时上报 [data-ctx] 语义标注；本地页面另有 agentTeamsHost
     config.ts        开发时的 AGENT_TEAMS_URL、User-Agent
     servers.ts       加载共用的 clients/connect/servers.js；serverStore.ts 读写 userData/servers.json
     navigation.ts    链接留在 App 里 / GitHub 流程留在窗口 / 交给系统浏览器 / 拒绝
     deeplink.ts      agentteams://<路径> → 站点上的同一路径
     permissions.ts   放行哪些权限
     menu.ts          应用菜单模板、开发者工具快捷键
+    copyImage.ts     站点“复制图片”的 host:copy-image 校验（同源、Uint8Array、≤64 MB）和写剪贴板
     contextMenu.ts   右键菜单模板与 [data-ctx] 同源校验（消息/讨论串/交付物业务项 + 编辑、拼写建议、选中文字、链接、图片、开发期检查元素）
     windowState.ts   窗口大小和位置（纯逻辑），windowStore.ts 负责读写文件
     offline.ts       本地页面路径、什么样的加载失败显示离线页、哪些地址算本地页面
@@ -55,7 +56,7 @@ AGENT_TEAMS_URL=http://127.0.0.1:5173 npm start
 | 方面 | 做法 |
 | --- | --- |
 | 窗口 | 记住大小、位置和是否最大化（保存在 userData/window-state.json；显示器拔掉后位置作废，只保留大小）。只允许一个实例，再次启动会聚焦已有窗口。Mac 关窗口只是隐藏（页面继续运行，提醒和通知照常），点 Dock 图标重新显示；Windows 关掉所有窗口就退出。 |
-| 安全 | contextIsolation、sandbox 打开，nodeIntegration 关闭，禁用 `<webview>`。网页拿不到任何 Node 能力，只能读 `window.agentTeamsDesktop.version` / `.platform`。拼写检查在本地比对，输入内容不外发：Mac 用系统拼写检查；Windows / Linux 用 `en-US` Hunspell 词典，词典文件不随应用打包，首次使用时由 Electron 从 Google 的 CDN 下载，连不上时只是不标红、没有拼写建议，其他功能不受影响。 |
+| 安全 | contextIsolation、sandbox 打开，nodeIntegration 关闭，禁用 `<webview>`。网页拿不到任何 Node 能力，只能读 `window.agentTeamsDesktop.version` / `.platform`，以及把 PNG 字节交给 `.copyImage()` 写进剪贴板（主进程再校验发送方同源、大小，并用 `nativeImage` 解码，解不出图片就不写）。拼写检查在本地比对，输入内容不外发：Mac 用系统拼写检查；Windows / Linux 用 `en-US` Hunspell 词典，词典文件不随应用打包，首次使用时由 Electron 从 Google 的 CDN 下载，连不上时只是不标红、没有拼写建议，其他功能不受影响。 |
 | 链接 | 同源（与加载的站点同协议、同域名、同端口）的跳转留在 App 里；`window.open` 打开同源地址（比如讨论串菜单里的“在新窗口中打开”）会在 App 里开新窗口。其他 http/https 链接和 mailto: 交给系统浏览器 / 邮件程序打开；其他协议（file:、javascript: 等）直接拒绝。 |
 | 跳到 GitHub 的流程 | 设置里的“连接 GitHub”、安装 GitHub App、创建 App：这些表单在 github.com 和站点之间来回提交，所以在 App 窗口里走完（`navigation.ts` 的 `FLOW_ORIGINS`），结束时 GitHub 跳回站点。GitHub 页面里点开的其他链接仍交给系统浏览器。 |
 | 权限 | 只对当前服务器放行：麦克风（只要音频，摄像头拒绝）、通知、剪贴板写入。其他权限（定位、摄像头、剪贴板读取、MIDI、USB 等）和其他来源（比如交付物 iframe）一律拒绝。 |

@@ -377,6 +377,8 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
   font-variant-numeric: tabular-nums;
   opacity: 1;
 }
+/* 复制图片: the same round button as ×, one slot to its left. */
+.el-image-viewer__wrapper .el-image-viewer__btn.at-viewer-copy { right: 96px; }
 /* A textarea drawn as part of its box (the new-session box): no well, no ring, no padding. */
 .at-bare-textarea .el-textarea__inner,
 .at-bare-textarea .el-textarea__inner:focus { background: transparent; box-shadow: none !important; padding: 4px 0; }

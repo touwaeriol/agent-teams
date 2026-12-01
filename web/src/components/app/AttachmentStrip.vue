@@ -3,7 +3,7 @@ import { $t } from "@/i18n";
 /**
  * Thumbnails of the attached images (file cards for everything else), each with a remove button
  * (which also cancels a running upload) and a progress bar while it uploads; a click on a
- * thumbnail opens the in-page preview.
+ * thumbnail opens the in-page preview, its hover button copies the image.
  */
 import { computed, ref } from "vue";
 import { X } from "lucide-vue-next";
@@ -14,6 +14,9 @@ import Spinner from "@/components/common/Spinner.vue";
 import { cn } from "@/lib/utils";
 import type { Attachments } from "./attachments";
 import ImagePreview from "./ImagePreview.vue";
+import CopyImageButton from "./CopyImageButton.vue";
+import ThumbImage from "./ThumbImage.vue";
+import { THUMB_COPY, THUMB_FRAME } from "./thumbStyles";
 
 const props = defineProps<{ a: Attachments; class?: string }>();
 /** Every image attachment, uploading ones included (their preview is an object URL). */
@@ -31,11 +34,11 @@ const open = (key: string) => {
     <span
       v-for="x in a.items.value"
       :key="x.key"
-      :class="cn('group relative h-14 shrink-0 overflow-hidden rounded-lg border bg-raised', x.kind === 'image' ? 'w-14' : 'w-52', x.error && 'border-destructive')"
+      :class="cn('group relative h-14 shrink-0 overflow-hidden rounded-lg border bg-raised', x.kind === 'image' ? `w-14 ${THUMB_FRAME}` : 'w-52', x.error && 'border-destructive')"
       :title="x.error ?? x.name"
     >
       <button v-if="x.kind === 'image'" type="button" :aria-label="$t('查看 {name}', { name: x.name })" class="block size-full cursor-zoom-in" @click="open(x.key)">
-        <img :src="x.preview" :alt="x.name" :class="cn('size-full object-cover', !x.id && 'opacity-60')" />
+        <ThumbImage :src="x.preview" :name="x.name" :img-class="x.id ? undefined : 'opacity-60'" />
       </button>
       <span v-else :class="cn('flex size-full items-center gap-2 py-2 pl-2.5 pr-6 text-xs', !x.id && 'opacity-70')">
         <FileIcon :kind="x.kind" :name="x.name" class="size-5 shrink-0" />
@@ -59,6 +62,7 @@ const open = (key: string) => {
       >
         <span class="block h-full bg-brand transition-[width] duration-200" :style="{ width: `${Math.round((x.progress ?? 0) * 100)}%` }" />
       </span>
+      <CopyImageButton v-if="x.kind === 'image' && x.preview" :src="x.preview" :class="THUMB_COPY" />
       <span v-if="x.error" class="pointer-events-none absolute inset-x-0 bottom-0 bg-destructive/90 px-1 text-center text-[10px] text-white">{{ $t("失败") }}</span>
       <button
         type="button"
