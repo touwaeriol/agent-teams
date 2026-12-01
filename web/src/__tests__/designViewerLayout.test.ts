@@ -7,6 +7,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { DeliverableView } from "@/api/views";
+import HostedContent from "@/pages/design/HostedContent.vue";
 import Viewer from "@/pages/design/Viewer.vue";
 
 const item = { id: "d1", project_id: "p1", thread_no: null, kind: "doc", title: "设计", url: "https://example.com/x", detail: {}, published_by: "dev-2", created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" } as unknown as DeliverableView;
@@ -41,5 +42,12 @@ describe("deliverable viewer layout", () => {
     expect(aside.firstElementChild!.textContent).toContain("批注 · 0");
     expect(list.contains(aside.firstElementChild)).toBe(false);
     expect(list.contains(aside.querySelector("textarea"))).toBe(false);
+  });
+
+  it("lets cards in the content area keep their own height instead of stretching to the scroller's", () => {
+    // from lg the section has a fixed height; a stretched card would cut off at one screen and spill text onto the page
+    const files = { render: "other", files: [{ path: "a.txt", size: 1 }], base_url: "https://f.example/", entry_url: "" };
+    const w = mount(HostedContent, { props: { title: "x", files: files as never, loading: false, failed: false } });
+    expect(w.classes()).toContain("self-start");
   });
 });
