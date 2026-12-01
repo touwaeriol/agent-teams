@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -81,12 +82,19 @@ type Orchestrator struct {
 	// SharedFolder is session.open fs for a session of the user's project on a node (nil or a nil
 	// result: no shared folder; set by the engine when the console has AGENT_TEAMS_FS_*).
 	SharedFolder func(ctx context.Context, q core.DB, userID, nodeID, projectID string) (*protocol.SessionOpenFs, error)
+	// Delivered runs for a message folded into another one's first message once it is stamped
+	// delivered, as for a session.delivered from the node (set by the engine: a task brief
+	// starts its task); nil = nothing.
+	Delivered func(ctx context.Context, tx *core.Tx, m core.Message, sessionID string) error
+	// BusyRetry is how long a session.open refused with busy waits before it is sent again
+	// (CommandRejected; DefaultBusyRetry).
+	BusyRetry time.Duration
 }
 
 // New builds the orchestrator.
 func New(cs *core.Store, st *store.Store, gw *nodegw.Gateway, se *status.Engine, gh *ghops.GitHub, reg *office.Registry,
 	log *slog.Logger) *Orchestrator {
-	return &Orchestrator{core: cs, store: st, gw: gw, status: se, gh: gh, office: reg, log: log,
+	return &Orchestrator{core: cs, store: st, gw: gw, status: se, gh: gh, office: reg, log: log, BusyRetry: DefaultBusyRetry,
 		Kick:        func(context.Context, string) {},
 		ThreadEnded: func(context.Context, string) {},
 		Rules:       func(context.Context, core.DB, string, *string, string) ([]string, error) { return nil, nil },

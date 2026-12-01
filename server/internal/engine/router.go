@@ -464,3 +464,10 @@ func clip(s string, n int) string {
 	}
 	return string(r[:n]) + "…"
 }
+
+var _ nodegw.Rejecter = (*router)(nil)
+
+// CommandRejected implements nodegw.Rejecter: refused session commands go to the orchestrator.
+func (r *router) CommandRejected(ctx context.Context, node store.Node, rej nodegw.Rejection) error {
+	return r.e.Orch.CommandRejected(ctx, node, rej)
+}
