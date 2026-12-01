@@ -11,6 +11,7 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
 import NavButton from "@/components/shell/NavButton.vue";
 import { inboxItems, projectsWaiting, type InboxItem } from "@/lib/inbox";
+import { cardLink } from "@/lib/pending";
 import { timeAgo } from "@/lib/utils";
 import { threadPath } from "./main/logic";
 
@@ -23,7 +24,7 @@ const loading = computed(() => projects.isLoading.value || waiting.value.some((q
 const LABEL = (i: InboxItem) => (i.kind === "review" ? $t("待验收") : i.question.kind === "approval" ? $t("审批") : $t("提问"));
 const TONE = (i: InboxItem) => (i.kind === "review" ? "text-[#2E7D4F]" : "text-[#C2570C]");
 const no = (i: InboxItem) => (i.kind === "review" ? i.thread.no : i.question.thread_no);
-const link = (i: InboxItem) => (no(i) ? threadPath(i.project.id, no(i)!) : `/projects/${i.project.id}`);
+const link = (i: InboxItem) => (i.kind === "question" ? cardLink(i.question, i.project) : threadPath(i.project.id, i.thread.no));
 </script>
 
 <template>

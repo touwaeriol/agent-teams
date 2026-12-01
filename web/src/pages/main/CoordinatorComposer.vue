@@ -9,7 +9,6 @@ import { useMe } from "@/api/queries";
 import type { CoordinatorView } from "@/api/views";
 import { useAttachments } from "@/components/app/attachments";
 import Composer from "@/components/app/Composer.vue";
-import OthersWaiting from "@/components/app/pending/OthersWaiting.vue";
 import { draftKey } from "@/lib/persist";
 import { coordinatorBusy } from "./logic";
 
@@ -27,7 +26,6 @@ const name = computed(() => props.coordinator?.employee.name ?? "leader");
 
 <template>
   <div class="shrink-0 bg-background px-3 pb-3 sm:px-6 sm:pb-5">
-    <OthersWaiting :pid="pid" :cid="cid || undefined" class="mx-auto max-w-[700px]" />
     <Composer
       id="boss"
       class="mx-auto max-w-[700px]"

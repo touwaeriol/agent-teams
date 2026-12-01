@@ -63,13 +63,11 @@ export function answeredRows(q: Pick<QuestionView, "text" | "options" | "detail"
   return [{ question: items[0].question, header: items[0].header, selected: picked ? [text] : [], ...(picked || !text ? {} : { other: text }) }];
 }
 
-/** Open requests to send a repository credential to a server: confirmed above the message box, not in the chat. */
-export function serverGitConfirms(list: QuestionView[] | undefined): QuestionView[] {
-  return (list ?? []).filter((q) => q.status === "open" && Boolean(q.detail?.server_git));
-}
-
-/** Cards a chat shows where they were asked: the user's questions (open and answered) and open approvals. */
+/**
+ * Cards a chat shows where they were asked: the user's questions (open and answered), open
+ * approvals, and open requests to send a repository credential to a server (asked of the lead's
+ * side, confirmed by the user).
+ */
 export function chatQuestions(list: QuestionView[] | undefined): QuestionView[] {
-  const above = new Set(serverGitConfirms(list).map((q) => q.id));
-  return (list ?? []).filter((q) => q.audience === "user" && !above.has(q.id) && (q.kind === "question" ? q.status !== "cancelled" : q.status === "open"));
+  return (list ?? []).filter((q) => (q.detail?.server_git ? q.status === "open" : q.audience === "user" && (q.kind === "question" ? q.status !== "cancelled" : q.status === "open")));
 }

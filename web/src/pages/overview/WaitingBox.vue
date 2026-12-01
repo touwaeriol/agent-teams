@@ -3,6 +3,7 @@ import { $t } from "@/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import type { OverviewView } from "@/api/views";
+import { cardLink } from "@/lib/pending";
 import { reviewText, waitingFrom, waitingText } from "./logic";
 
 const props = defineProps<{ pid: string; overview: OverviewView }>();
@@ -18,7 +19,7 @@ const total = computed(() => questions.value.length + reviews.value.length);
     <RouterLink
       v-for="q in questions"
       :key="q.id"
-      :to="q.thread_no ? `/projects/${pid}/threads/${q.thread_no}` : `/projects/${pid}`"
+      :to="cardLink(q, { id: pid })"
       class="flex flex-col gap-0.5 rounded-lg bg-[#FFF9F4] px-2.5 py-2"
     >
       <span class="text-[13px]">{{ waitingText(q) }}</span>

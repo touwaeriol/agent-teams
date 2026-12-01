@@ -103,3 +103,39 @@ export const scheduleStatus = (status: string) => STATUSES[status] ?? status;
 
 const OUTCOMES: Record<string, string> = { delivered: $t("已发出"), skipped: $t("跳过"), failed: $t("失败"), missed: $t("错过") };
 export const runOutcome = (outcome: string) => OUTCOMES[outcome] ?? outcome;
+
+// ---- Wake-ups waiting to fire (the timer pill over a thread or session) ----
+
+type WakeupLike = { status: string; enabled: boolean; next_run_at?: string | null };
+
+const nextAt = (s: Pick<WakeupLike, "next_run_at">) => (s.next_run_at ? Date.parse(s.next_run_at) : Infinity);
+
+/** The active, enabled ones, soonest first; those without a next run go last. */
+export function activeWakeups<T extends WakeupLike>(list: readonly T[] | null | undefined): T[] {
+  return (list ?? []).filter((s) => s.status === "active" && s.enabled).sort((a, b) => nextAt(a) - nextAt(b) || 0);
+}
+
+/** How long a due wake-up waits for the server's word (a schedule event) before the list is fetched again. */
+export const WAKEUP_CONFIRM_MS = 60_000;
+
+/**
+ * Where a wake-up stands by the local clock: `none` without a next run, `pending` before it,
+ * `due` once it passed (the server is firing it), `waiting` when no word came within
+ * WAKEUP_CONFIRM_MS. Whether it reached anyone is only known from the server's data.
+ */
+export type WakeupPhase = "none" | "pending" | "due" | "waiting";
+export function wakeupPhase(s: Pick<WakeupLike, "next_run_at">, now: number): WakeupPhase {
+  const at = nextAt(s);
+  if (at === Infinity) return "none";
+  if (at > now) return "pending";
+  return now - at < WAKEUP_CONFIRM_MS ? "due" : "waiting";
+}
+
+/** Time left, ticking: "08:05", "3:12:05", "2 天". */
+export function countdown(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  if (s >= 86_400) return $t("{n} 天", { n: Math.floor(s / 86_400) });
+  const h = Math.floor(s / 3600);
+  const ms2 = `${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+  return h ? `${h}:${ms2}` : ms2;
+}

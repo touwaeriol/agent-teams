@@ -22,7 +22,7 @@ import LiveDot from "@/components/app/LiveDot.vue";
 import StateMark from "@/components/app/StateMark.vue";
 import StatusPill from "@/components/app/StatusPill.vue";
 import ThreadMark from "@/components/app/ThreadMark.vue";
-import { answerBody, answeredInChat, answeredRows, askItems, chatQuestions, serverGitConfirms, complete, emptyChoices, letter, oneClick, toggle, typeOther } from "@/lib/ask";
+import { answerBody, answeredInChat, answeredRows, askItems, chatQuestions, complete, emptyChoices, letter, oneClick, toggle, typeOther } from "@/lib/ask";
 import { chatBlocks, threadChat, threadTalk } from "@/lib/chat";
 import { readScroll, restoredTop, scrollMarkOf, writeScroll } from "@/lib/persist";
 import { checkLook, taskLook, threadLook } from "@/lib/present";
@@ -94,11 +94,10 @@ describe("question cards", () => {
     expect(chatQuestions(list).map((q) => q.id)).toEqual(["q1", "q2"]);
   });
 
-  it("moves an open server credential request above the message box, keeping it in the chat once answered", () => {
-    const sg = { ...plain, id: "s1", detail: { server_git: { server: "ovh", repo: "o/r", write: false, minutes: 60 } } };
-    const list = [plain, sg, { ...sg, id: "s2", status: "answered" as const }];
-    expect(serverGitConfirms(list).map((q) => q.id)).toEqual(["s1"]);
-    expect(chatQuestions(list).map((q) => q.id)).toEqual(["q2", "s2"]);
+  it("draws a server credential request in the chat while it is open, whoever it was asked of", () => {
+    const sg = { ...plain, id: "s1", audience: "lead" as const, detail: { server_git: { server: "ovh", repo: "o/r", write: false, minutes: 60 } } };
+    const list = [plain, sg, { ...sg, id: "s2", status: "answered" as const }, { ...sg, id: "s3", status: "cancelled" as const }];
+    expect(chatQuestions(list).map((q) => q.id)).toEqual(["q2", "s1"]);
   });
 });
 
