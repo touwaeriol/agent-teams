@@ -146,32 +146,27 @@ func TestMergeExceedsMaxAttemptsNotifiesLeadAndManualRetry(t *testing.T) {
 	q1, _ := core.MergeQueue(w.ctx, w.e.Core.Pool, thread.ID, true)
 	e1ID := q1[0].ID
 
-	// Attempt 1 at t=0 fails with 503 → back to queued with attempts=1.
 	w.e.Delivery.Tick(w.ctx)
 	if got, _ := core.MergeByID(w.ctx, w.e.Core.Pool, e1ID); got.Status != "queued" || got.Attempts != 1 || got.Error == "" {
 		t.Fatalf("after attempt 1: %+v", got)
 	}
-	// At t=1m (< 1×2m backoff), Tick must NOT re-claim the entry.
 	nowMu.Store(base.Add(time.Minute).UnixNano())
 	w.e.Delivery.Tick(w.ctx)
 	if got, _ := core.MergeByID(w.ctx, w.e.Core.Pool, e1ID); got.Status != "queued" || got.Attempts != 1 {
 		t.Fatalf("claimed inside 1st backoff window: %+v", got)
 	}
 
-	// At t=2m (>= 1×2m backoff), Attempt 2 runs and fails → attempts=2.
 	nowMu.Store(base.Add(2 * time.Minute).UnixNano())
 	w.e.Delivery.Tick(w.ctx)
 	if got, _ := core.MergeByID(w.ctx, w.e.Core.Pool, e1ID); got.Status != "queued" || got.Attempts != 2 {
 		t.Fatalf("after attempt 2: %+v", got)
 	}
-	// At t=5m (3m since attempt 2 < 2×2m backoff), Tick must NOT re-claim the entry.
 	nowMu.Store(base.Add(5 * time.Minute).UnixNano())
 	w.e.Delivery.Tick(w.ctx)
 	if got, _ := core.MergeByID(w.ctx, w.e.Core.Pool, e1ID); got.Status != "queued" || got.Attempts != 2 {
 		t.Fatalf("claimed inside 2nd backoff window: %+v", got)
 	}
 
-	// At t=6m (>= 2×2m since attempt 2), Attempt 3 hits MaxMergeAttempts → cancelled + lead alerted.
 	nowMu.Store(base.Add(6 * time.Minute).UnixNano())
 	w.e.Delivery.Tick(w.ctx)
 	events.wait(t, "merge", `"id":"`+e1ID+`"`, `"status":"cancelled"`)
@@ -190,8 +185,8 @@ func TestMergeExceedsMaxAttemptsNotifiesLeadAndManualRetry(t *testing.T) {
 	if !strings.Contains(text(res), "merge queue") {
 		t.Fatalf("manual retry enqueue_merge: %q", text(res))
 	}
-	w.e.Delivery.Tick(w.ctx) // queued → ci_running
-	w.e.Delivery.Tick(w.ctx) // ci_running → merged
+	w.e.Delivery.Tick(w.ctx)
+	w.e.Delivery.Tick(w.ctx)
 	events.wait(t, "task", `"id":"t1"`, `"status":"done"`)
 	lead.expectSend("[Merge · t1 · dev-1 · merged]")
 
@@ -229,8 +224,8 @@ func TestMergeExceedsMaxAttemptsNotifiesLeadAndManualRetry(t *testing.T) {
 }
 
 // TestEnqueueBlockedTaskAndNoCommitReasons covers:
-//  1. enqueue_merge on a task with no commits tells the lead explicitly "无代码提交，未生成讨论串分支";
-//  2. open_pr without a thread branch distinguishes "已完成的任务都没有代码提交" vs "还没有 enqueue_merge";
+//  1. open_pr distinguishes running/in-review tasks, submitted-but-unenqueued tasks, and done tasks with no commits;
+//  2. mergedUnchanged says "本次没有新提交", adding "未生成讨论串分支" only while no thread branch exists;
 //  3. enqueue_merge on a blocked task whose member pushed directly merges those commits (#85), while
 //     a member branch sitting behind an advanced thread branch (ahead==0) is skipped as unchanged.
 func TestEnqueueBlockedTaskAndNoCommitReasons(t *testing.T) {
@@ -243,6 +238,7 @@ func TestEnqueueBlockedTaskAndNoCommitReasons(t *testing.T) {
 	b.must(201, "POST", "/api/git/connections", map[string]string{"name": "gh", "token": "ghp_good"}, &conn)
 	var project struct{ ID string }
 	b.must(201, "POST", "/api/projects", map[string]any{"name": "web", "repos": []map[string]any{{"repo": "o/r", "git_connection_id": conn.ID}}}, &project)
+	b.must(200, "PATCH", "/api/projects/"+project.ID, map[string]any{"delivery": map[string]any{"gates": map[string]any{"review": false}}}, nil)
 	n := w.connect(node.Token, nodetest.Options{})
 	events := b.stream("/api/projects/"+project.ID+"/events?topics=merge,task,thread", "")
 
@@ -252,64 +248,51 @@ func TestEnqueueBlockedTaskAndNoCommitReasons(t *testing.T) {
 	answerPrepares(t, w, n)
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "集成", "status": "done"}}})
 
-	// 1) t1 completes with unchanged=true (no commits): enqueue_merge explicitly states no commits & no thread branch,
-	//    and open_pr explains that finished tasks had no code commits.
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "只读核查", "main": "集成"})
 	dev, devOpen := expectOpen(t, w, n, "dev-1")
 	answerPrepares(t, w, n)
 	dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(dev.session), MsgID: devOpen.FirstMessage.MsgID})
-	gen := protocol.OpenGen(dev.gen)
-	dev.send(protocol.TypeToolCall, protocol.ToolCall{CallID: "tc_ro", SessionID: protocol.SessionID(dev.session), OpenGen: &gen,
-		Tool: "complete_task", Args: []byte(`{"task_id":"t1","summary":"只读结论"}`)})
-	ctx, cancel := w.waitCtx()
-	f, err := n.Wait(ctx, protocol.TypeGitPush, nil)
-	if err != nil {
-		cancel()
+
+	// While t1 is still running: open_pr reports "还在进行或审查中".
+	prRunning := lead.call("open_pr", map[string]any{"title": "集成 PR", "body": "完成"})
+	if prRunning.Ok || !strings.Contains(text(prRunning), "t1") || !strings.Contains(text(prRunning), "还在进行或审查中") {
+		t.Fatalf("expected in-flight task reason, got %+v (%q)", prRunning, text(prRunning))
+	}
+
+	// Blocked t1 without remote commits (no thread branch exists yet): mergedUnchanged includes "本次没有新提交" and "未生成讨论串分支".
+	if _, err := store.Exec(w.ctx, w.e.Core.Pool, `UPDATE at_tasks SET status = 'blocked' WHERE thread_id = $1 AND id = 't1'`, thread.ID); err != nil {
 		t.Fatal(err)
 	}
-	var p protocol.GitPush
-	_ = f.Decode(&p)
-	unchanged := true
-	headMain := "sha-main"
-	_, _ = n.Send(ctx, protocol.TypeGitResult, protocol.GitResult{JobID: p.JobID, Ok: true, HeadSHA: &headMain, Unchanged: &unchanged})
-	cancel()
-	if r := dev.result("tc_ro"); !r.Ok {
-		t.Fatalf("complete t1: %+v", r)
-	}
-	lead.expectSend("[Task t1 · dev-1 · done]")
-
-	// Before enqueue_merge(t1), open_pr points out t1 has not been enqueued into the merge queue yet.
-	prBefore := lead.call("open_pr", map[string]any{"title": "集成 PR", "body": "完成"})
-	if prBefore.Ok || !strings.Contains(text(prBefore), "t1") || !strings.Contains(text(prBefore), "enqueue_merge") {
-		t.Fatalf("expected unmerged task reason, got %+v (%q)", prBefore, text(prBefore))
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t1"})
+	events.wait(t, "task", `"id":"t1"`, `"status":"done"`)
+	note1 := lead.expectSend("[Merge · t1 · dev-1 · merged]")
+	if !strings.Contains(note1.Text, "任务 t1 本次没有新提交") || !strings.Contains(note1.Text, "未生成讨论串分支") {
+		t.Fatalf("expected no-branch unchanged notice, got %q", note1.Text)
 	}
 
-	// Enqueue t1 (no commits): message explicitly states "任务 t1（dev-1）无代码提交，未生成讨论串分支".
-	noCommitRes := lead.mustCall("enqueue_merge", map[string]any{"task_id": "t1"})
-	if !strings.Contains(text(noCommitRes), "无代码提交") || !strings.Contains(text(noCommitRes), "未生成讨论串分支") {
-		t.Fatalf("expected explicit no-commit message, got %q", text(noCommitRes))
-	}
-
-	// Now all done tasks have no commits: open_pr clearly explains that and suggests finish(summary).
+	// All done tasks have no commits: open_pr clearly explains that and suggests finish(summary).
 	prNoCommits := lead.call("open_pr", map[string]any{"title": "集成 PR", "body": "完成"})
 	if prNoCommits.Ok || !strings.Contains(text(prNoCommits), "都没有代码提交") || !strings.Contains(text(prNoCommits), "finish(summary)") {
 		t.Fatalf("expected done-without-commits reason, got %+v (%q)", prNoCommits, text(prNoCommits))
 	}
 
-	// 2) t2 pushed commits directly without complete_task and became blocked (#85): merges into thread branch.
+	// t2 completes with commits (review gate off → awaits enqueue_merge): open_pr reports "已提交但还没有调用 enqueue_merge".
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "合并 PR", "main": "集成"})
 	dev.expectSend("[Task t2")
-	gh.setRef("thread/1/dev-1", "sha-direct-85")
-	if _, err := store.Exec(w.ctx, w.e.Core.Pool, `UPDATE at_tasks SET status = 'blocked' WHERE thread_id = $1 AND id = 't2'`, thread.ID); err != nil {
-		t.Fatal(err)
+	completeWithPush(t, w, gh, n, dev, "t2", "sha-direct-85")
+	lead.expectSend("[Task t2 · dev-1 · done]")
+	prReady := lead.call("open_pr", map[string]any{"title": "集成 PR", "body": "完成"})
+	if prReady.Ok || !strings.Contains(text(prReady), "t2") || !strings.Contains(text(prReady), "已提交但还没有调用 enqueue_merge") {
+		t.Fatalf("expected ready-to-merge reason, got %+v (%q)", prReady, text(prReady))
 	}
+
 	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t2"})
 	events.wait(t, "merge", `"repo":"o/r"`, `"status":"merged"`)
 	events.wait(t, "task", `"id":"t2"`, `"status":"done"`)
 	lead.expectSend("[Merge · t2 · dev-1 · merged]")
 
-	// 3) t3's member branch sits at sha-main (behind the advanced thread branch sha-merge-1, ahead==0):
-	//    enqueue_merge on blocked t3 treats it as unchanged and tells lead "无代码提交，未生成讨论串分支".
+	// t3's member branch sits at sha-main (behind thread branch sha-merge-1, ahead==0) while thread branch
+	// already exists: notice says "任务 t3 本次没有新提交" and does NOT say "未生成讨论串分支".
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "复核", "main": "集成"})
 	dev.expectSend("[Task t3")
 	gh.setRef("thread/1/dev-1", "sha-main")
@@ -319,8 +302,8 @@ func TestEnqueueBlockedTaskAndNoCommitReasons(t *testing.T) {
 	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t3"})
 	events.wait(t, "task", `"id":"t3"`, `"status":"done"`)
 	note3 := lead.expectSend("[Merge · t3 · dev-1 · merged]")
-	if !strings.Contains(note3.Text, "无代码提交") {
-		t.Fatalf("expected no-commit notice for behind branch, got %q", note3.Text)
+	if !strings.Contains(note3.Text, "任务 t3 本次没有新提交") || strings.Contains(note3.Text, "未生成讨论串分支") {
+		t.Fatalf("expected existing-branch unchanged notice, got %q", note3.Text)
 	}
 
 	pr := lead.call("open_pr", map[string]any{"title": "集成 PR", "body": "完成"})
@@ -329,9 +312,55 @@ func TestEnqueueBlockedTaskAndNoCommitReasons(t *testing.T) {
 	}
 }
 
+// TestMultiRepoLastRepoUnchangedNotifiesLead: in a multi-repository task where the first repository
+// merged commits and the last repository processed had no new commits (mergedUnchanged finishes the
+// task as done), the lead still gets the completion notice for that last repository.
+func TestMultiRepoLastRepoUnchangedNotifiesLead(t *testing.T) {
+	gh, ghSrv := newFakeGitHub(t)
+	w := newWorld(t, ghSrv)
+	b := w.signUp("mq-multi-last@example.com")
+	var node nodeCreated
+	b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
+	var conn struct{ ID string }
+	b.must(201, "POST", "/api/git/connections", map[string]string{"name": "gh", "token": "ghp_good"}, &conn)
+	var project struct{ ID string }
+	b.must(201, "POST", "/api/projects", map[string]any{"name": "multi", "repos": []map[string]any{
+		{"repo": "o/r", "git_connection_id": conn.ID},
+		{"repo": "o/web", "git_connection_id": conn.ID},
+	}}, &project)
+	b.must(200, "PATCH", "/api/projects/"+project.ID, map[string]any{"delivery": map[string]any{
+		"gates": map[string]any{"merge_queue": false},
+	}}, nil)
+	n := w.connect(node.Token, nodetest.Options{})
+	events := b.stream("/api/projects/"+project.ID+"/events?topics=merge,task", "")
+
+	var thread core.ThreadView
+	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Multi", "brief": "多仓"}, &thread)
+	lead, _ := expectOpen(t, w, n, "lead-1")
+	answerPrepares(t, w, n)
+	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "实现", "status": "doing"}}})
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "只改第一个仓库", "main": "实现"})
+	dev, devOpen := expectOpen(t, w, n, "dev-1")
+	answerPrepares(t, w, n)
+	dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(dev.session), MsgID: devOpen.FirstMessage.MsgID})
+
+	// Member pushed commits only to o/r (processed 1st); o/web (processed 2nd) has no commits.
+	gh.setRefIn("o/r", "thread/1/dev-1", "sha-r-1")
+	if _, err := store.Exec(w.ctx, w.e.Core.Pool, `UPDATE at_tasks SET status = 'blocked' WHERE thread_id = $1 AND id = 't1'`, thread.ID); err != nil {
+		t.Fatal(err)
+	}
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t1"})
+	events.wait(t, "task", `"id":"t1"`, `"status":"done"`)
+	lead.expectSend("已合并进 o/r")
+	lastNote := lead.expectSend("仓库 o/web")
+	if !strings.Contains(lastNote.Text, "任务 t1 本次没有新提交") || strings.Contains(lastNote.Text, "未生成讨论串分支") {
+		t.Fatalf("expected completion notice for last unchanged repo, got %q", lastNote.Text)
+	}
+}
+
 // TestStaleGitPushTimesOutAndLateResultIgnored: a git.push that never receives git.result fails
-// once PushTimeout elapses, releasing complete_task; a late git.result arriving afterwards does
-// not complete the task since the tool call is no longer waiting.
+// once PushTimeout elapses, releasing complete_task; a late git.result arriving afterwards is
+// processed to command status "done" yet does not complete the task.
 func TestStaleGitPushTimesOutAndLateResultIgnored(t *testing.T) {
 	_, ghSrv := newFakeGitHub(t)
 	nowMu := atomic.Int64{}
@@ -381,7 +410,8 @@ func TestStaleGitPushTimesOutAndLateResultIgnored(t *testing.T) {
 		t.Fatalf("expected timed-out complete_task failure, got %+v (%q)", res, text(res))
 	}
 
-	// Late git.result{ok:true} arriving after tc_hang already failed must NOT complete t1.
+	// Late git.result{ok:true} arriving after tc_hang already failed: wait until FinishCommand
+	// commits status='done' on the command row, then verify t1 was NOT completed.
 	lateSHA := "sha-late"
 	ctx2, cancel2 := w.waitCtx()
 	if _, err := n.Send(ctx2, protocol.TypeGitResult, protocol.GitResult{JobID: pushed.JobID, Ok: true, HeadSHA: &lateSHA}); err != nil {
@@ -389,6 +419,12 @@ func TestStaleGitPushTimesOutAndLateResultIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancel2()
+	eventually(t, "late git.push command marked done", func() bool {
+		var st string
+		_ = store.QueryRow(w.ctx, w.e.Core.Pool, `SELECT status FROM at_node_commands WHERE type = $1 AND body->>'job_id' = $2`,
+			protocol.TypeGitPush, string(pushed.JobID)).Scan(&st)
+		return st == "done"
+	})
 	if st := taskStatus(t, w, thread.ID, "t1"); st == "review" || st == "done" {
 		t.Fatalf("late git.result completed t1 (%s) after tool call had failed", st)
 	}

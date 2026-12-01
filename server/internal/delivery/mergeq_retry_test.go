@@ -63,12 +63,28 @@ func TestStuckStepUsesSavedErrorAndState(t *testing.T) {
 }
 
 func TestExplainNothingToPR(t *testing.T) {
-	errUnmerged := explainNothingToPR([]core.Task{
+	errReady := explainNothingToPR([]core.Task{
 		{ID: "t1", Status: "done"},
 		{ID: "t2", Status: "review", Pushed: map[string]string{"o/r": "sha-1"}},
 	})
-	if !errors.Is(errUnmerged, ErrNothingToPR) || !strings.Contains(errUnmerged.Error(), "t2") || !strings.Contains(errUnmerged.Error(), "enqueue_merge") {
-		t.Fatalf("unmerged task reason = %v", errUnmerged)
+	if !errors.Is(errReady, ErrNothingToPR) || !strings.Contains(errReady.Error(), "t2") ||
+		!strings.Contains(errReady.Error(), "已提交但还没有调用 enqueue_merge") {
+		t.Fatalf("ready-to-merge reason = %v", errReady)
+	}
+
+	errInReview := explainNothingToPR([]core.Task{
+		{ID: "t2", Status: "review", Pushed: map[string]string{"o/r": "sha-1"}},
+		{ID: "t3", Kind: "review", Parent: "t2", Status: "running", CreatedBy: "platform"},
+	})
+	if !errors.Is(errInReview, ErrNothingToPR) || !strings.Contains(errInReview.Error(), "t2") ||
+		strings.Contains(errInReview.Error(), "t3") || !strings.Contains(errInReview.Error(), "还在进行或审查中") {
+		t.Fatalf("in-review reason = %v", errInReview)
+	}
+
+	errRunning := explainNothingToPR([]core.Task{{ID: "t4", Status: "running"}})
+	if !errors.Is(errRunning, ErrNothingToPR) || !strings.Contains(errRunning.Error(), "t4") ||
+		!strings.Contains(errRunning.Error(), "还在进行或审查中") {
+		t.Fatalf("running reason = %v", errRunning)
 	}
 
 	errNoCommits := explainNothingToPR([]core.Task{
