@@ -200,8 +200,9 @@ const (
 
 // TurnEnded nudges twice (adding a schedule_create hint on the second), then on the
 // BlockAfterNudges-th ended turn marks the task blocked and tells the lead. While an active
-// one-off wake-up is bound to the task, no nudge is counted or sent. A project member's ended
-// turn may free it for a task of another thread (shared-members.md §4.1): a pass follows.
+// one-off wake-up is bound to the task or the member has an open blocking card on it, no nudge
+// is counted or sent. A project member's ended turn may free it for a task of another thread
+// (shared-members.md §4.1): a pass follows.
 func (s *Scheduler) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext) error {
 	e := sc.Employee
 	if e.Tier != "member" {
@@ -218,6 +219,9 @@ func (s *Scheduler) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionC
 		return err
 	}
 	if woken, err := core.HasTaskWakeup(ctx, tx, e.ID, task); err != nil || woken {
+		return err
+	}
+	if waiting, err := core.HasTaskBlockingCard(ctx, tx, e.Name, task); err != nil || waiting {
 		return err
 	}
 	task, err = core.UpdateTask(ctx, tx, task, map[string]any{"nudges": task.Nudges + 1})
