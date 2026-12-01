@@ -15,6 +15,7 @@ import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { usePrefetchThread } from "@/api/prefetch";
 import type { QuestionView, ThreadView } from "@/api/views";
+import { ctxThread } from "@/lib/contextAttrs";
 import { cardLink, landingCard } from "@/lib/pending";
 import { threadTip } from "@/lib/titles";
 import { cn } from "@/lib/utils";
@@ -48,6 +49,7 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
   <div
     :class="cn('group -mx-2 rounded-lg hover:bg-background', compact && 'rounded-md', nest?.nested && 'ml-3')"
     data-row=""
+    v-bind="ctxThread(thread)"
     v-on="prefetch"
     :data-compact="compact ? '' : undefined"
     :data-subthread="thread.parent_no ?? undefined"

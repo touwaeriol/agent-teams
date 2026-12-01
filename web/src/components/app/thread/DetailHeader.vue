@@ -12,6 +12,7 @@ import { computed, ref } from "vue";
 import type { ThreadView } from "@/api/views";
 import IconButton from "@/components/common/IconButton.vue";
 import { useSubtreeActive } from "@/lib/active";
+import { ctxThread } from "@/lib/contextAttrs";
 import { useIsMobile } from "@/lib/media";
 import { threadLook } from "@/lib/present";
 import { mainProgress, threadMark } from "@/lib/threadList";
@@ -64,6 +65,7 @@ const PILL = "border border-[#E7E5E0] bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.05
         :class="[PILL, 'flex h-9 min-w-0 max-w-full items-center gap-2 rounded-full pl-3 pr-3.5']"
         :title="$t('#{no} {title} · {label}{n}', { no: thread.no, title: thread.title, label: look.label, n: progress ? $t(' · 主任务 {label}', { label: progress.label }) : '' })"
         data-capsule="title"
+        v-bind="ctxThread(thread)"
       >
         <template v-if="renaming">
           <ThreadMark :thread="thread" :mark="mark" class="!mt-0" />

@@ -14,6 +14,7 @@ import { dropPending, retryMessage } from "@/api/pending";
 import type { ThreadView } from "@/api/views";
 import Markdown from "@/components/Markdown.vue";
 import { messageText, type ChatBlock } from "@/lib/chat";
+import { CTX_BODY_ATTR, ctxMessage } from "@/lib/contextAttrs";
 import { backLink, forwardLine, messageAnchor } from "@/lib/forward";
 import { clock, cn } from "@/lib/utils";
 import ChatCard from "./chatcards/ChatCard.vue";
@@ -31,6 +32,7 @@ const props = defineProps<{
   speakerName?: string;
   compact?: boolean;
   pid: string;
+  messageUrl?: (id: number | string) => string;
   /** The user's bubbles offer "转发到讨论串" (project chat). */
   forwardable?: boolean;
   /** Selection mode: bubbles toggle instead. */
@@ -46,6 +48,9 @@ const forwardedTo = computed(() => props.block.message.meta?.forwarded_to);
 const pick = () => props.selecting && emit("toggle", id.value);
 // A message the server has not confirmed yet: 发送中…, or 发送失败 with 重试 / 删除.
 const local = computed(() => props.block.message.local);
+const msgCtx = computed(() =>
+  local.value ? ctxMessage() : ctxMessage({ id: props.block.message.id, url: props.messageUrl?.(props.block.message.id) }),
+);
 const qc = useQueryClient();
 const retry = () => local.value && retryMessage(qc, local.value.key).catch(() => undefined);
 const remove = () => local.value && dropPending(local.value.key);
@@ -56,6 +61,7 @@ const remove = () => local.value && dropPending(local.value.key);
   <div
     v-else-if="block.kind === 'user'"
     :id="messageAnchor(block.message.id)"
+    v-bind="msgCtx"
     :class="cn('group/msg flex items-start gap-3 rounded-2xl transition-colors', selecting ? 'cursor-pointer self-stretch' : 'self-end max-w-[85%]', selected && 'bg-primary/5')"
     :data-selected="selecting ? String(Boolean(selected)) : undefined"
     :data-pending="local?.status"
@@ -87,6 +93,7 @@ const remove = () => local.value && dropPending(local.value.key);
       <MessageRefs :refs="block.message.meta?.refs" />
       <div
         v-if="block.message.content"
+        v-bind="CTX_BODY_ATTR"
         :class="
           cn(
             'self-end whitespace-pre-wrap rounded-2xl bg-raised px-4 py-2.5',
@@ -114,14 +121,14 @@ const remove = () => local.value && dropPending(local.value.key);
   </p>
   <ScheduleNoteLine v-else-if="block.kind === 'line' && block.message.meta?.schedule_note" :pid="pid" :message="block.message" />
   <p v-else-if="block.kind === 'line'" :class="cn('text-center text-xs', block.message.role === 'error' ? 'text-destructive' : 'text-muted-foreground')">{{ messageText(block.message) }}</p>
-  <article v-else class="flex flex-col gap-2.5">
+  <article v-else :id="messageAnchor(block.message.id)" v-bind="msgCtx" class="flex flex-col gap-2.5">
     <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
       <Dot :color="speakerColor" :size="8" />
       {{ speakerName || block.message.author || "leader" }} · {{ clock(block.message.created_at) }}
       <span v-if="block.message.kind === 'interrupt'" class="text-[#B4530B]">{{ $t("· 插话") }}</span>
     </span>
-    <Markdown :source="block.message.content" :class="compact ? 'text-sm leading-[26px]' : 'text-[15px] leading-7'" />
+    <Markdown :source="block.message.content" v-bind="CTX_BODY_ATTR" :class="compact ? 'text-sm leading-[26px]' : 'text-[15px] leading-7'" />
     <MessageDeliverables :pid="pid" :source="block.message.content" />
-    <ThreadChip v-for="no in block.opens" :key="no" :thread="threads.find((t) => t.no === no)" :no="no" @open="(n) => emit('openThread', n)" />
+    <ThreadChip v-for="no in block.opens" :key="no" :pid="pid" :thread="threads.find((t) => t.no === no)" :no="no" @open="(n) => emit('openThread', n)" />
   </article>
 </template>

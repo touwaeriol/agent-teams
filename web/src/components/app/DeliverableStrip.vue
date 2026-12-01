@@ -7,6 +7,7 @@ import { $t } from "@/i18n";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useDeliverables } from "@/api/queries";
+import { ctxDeliverable } from "@/lib/contextAttrs";
 import { isStripDeliverable, scrollEdges, useSeenDeliverables } from "@/lib/deliverableStrip";
 import { shortAgo } from "@/lib/threadList";
 import DeliverablePreview from "./DeliverablePreview.vue";
@@ -64,6 +65,7 @@ watch([scroller, () => items.value.length, () => props.folded], () => nextTick((
             :key="d.id"
             :pid="pid"
             :item="d"
+            v-bind="ctxDeliverable(pid, d.id)"
             class="group flex w-[140px] shrink-0 flex-col gap-1.5 outline-none"
             :title="d.title"
             @click="seen.markSeen(d)"

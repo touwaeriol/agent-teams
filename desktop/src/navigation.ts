@@ -24,3 +24,6 @@ export function classifyLink(url: string, appOrigin: string): LinkTarget {
 
 /** In-window navigation (will-navigate) is allowed for the site and for flow pages. */
 export const staysInWindow = (target: LinkTarget) => target === "app" || target === "flow";
+
+/** Explicit "open in browser" (e.g. context menu): any http(s) or mailto URL, including same-origin and flow pages. */
+export const canOpenExternal = (url: string): boolean => classifyLink(url, "") !== "deny";

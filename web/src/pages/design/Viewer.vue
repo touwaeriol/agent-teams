@@ -11,6 +11,7 @@ import type { DeliverableView, ThreadView } from "@/api/views";
 import BackLink from "@/components/common/BackLink.vue";
 import NavButton from "@/components/shell/NavButton.vue";
 import { isHosted } from "@/lib/artifacts";
+import { ctxDeliverable } from "@/lib/contextAttrs";
 import { deliverableKind } from "@/lib/present";
 import { safeHref } from "@/lib/safeurl";
 import Comments from "./Comments.vue";
@@ -42,7 +43,7 @@ const external = computed(() => (hosted.value ? files.data.value?.entry_url : sa
       <BackLink :fallback="`/projects/${pid}/deliverables`" :aria-label="$t('返回')" class="flex size-9 items-center justify-center rounded-lg hover:bg-raised">
         <ArrowLeft class="size-[18px]" :stroke-width="1.8" />
       </BackLink>
-      <span class="flex min-w-0 flex-[1_1_260px] flex-col">
+      <span v-bind="ctxDeliverable(pid, item.id)" class="flex min-w-0 flex-[1_1_260px] flex-col">
         <span class="truncate font-semibold">{{ item.title }} · {{ label }}</span>
         <span class="truncate text-xs text-muted-foreground">{{ sub }}</span>
       </span>

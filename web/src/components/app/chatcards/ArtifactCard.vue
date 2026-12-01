@@ -5,7 +5,8 @@ import { ExternalLink } from "lucide-vue-next";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import type { DeliverableView, MessageView } from "@/api/views";
-import { fileIcon } from "@/lib/library";
+import { ctxDeliverable } from "@/lib/contextAttrs";
+import { deliverablePath, fileIcon } from "@/lib/library";
 import { deliverableKind } from "@/lib/present";
 import { safeHref } from "@/lib/safeurl";
 import { cn } from "@/lib/utils";
@@ -26,7 +27,7 @@ const cls = cn(CARD, "flex max-w-[420px] items-center gap-3 px-3 py-2.5 hover:bo
   <component
     :is="d.hosted ? RouterLink : 'a'"
     v-if="d"
-    v-bind="d.hosted ? { to: `/projects/${pid}/deliverables/${d.id}` } : { href: safeHref(d.url), target: '_blank', rel: 'noreferrer' }"
+    v-bind="{ ...(d.hosted ? { to: deliverablePath(pid, d.id) } : { href: safeHref(d.url), target: '_blank', rel: 'noreferrer' }), ...ctxDeliverable(pid, d.id) }"
     :class="cls"
     :aria-label="$t('打开交付物 {title}', { title: d.title })"
   >
