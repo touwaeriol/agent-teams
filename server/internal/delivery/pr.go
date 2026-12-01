@@ -9,6 +9,7 @@ import (
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 )
 
 // PRRequest opens a thread's pull requests (open_pr tool, "开 PR" button).
@@ -96,7 +97,7 @@ func (e *Engine) prTargets(ctx context.Context, t core.Thread, req PRRequest) ([
 		return nil, ErrStandaloneNoPR
 	}
 	if len(pending) == 0 {
-		return nil, ErrNothingToPR
+		return nil, e.nothingToPRError(ctx, t)
 	}
 	if req.Base != "" && req.Repo == "" && len(pending) > 1 {
 		return nil, ErrBaseNeedsRepo
@@ -132,6 +133,37 @@ func branchedWithoutPR(rows []core.ThreadRepo, only string, standalone map[strin
 		}
 	}
 	return pending, withPR, delivered
+}
+
+// nothingToPRError explains why no thread branch is ready for a PR: either tasks are still waiting
+// for enqueue_merge, or every finished task had no code commits (so no thread branch was cut).
+func (e *Engine) nothingToPRError(ctx context.Context, t core.Thread) error {
+	tasks, err := core.ThreadTasks(ctx, e.core.Pool, t.ID, core.TaskFilter{})
+	if err != nil {
+		return ErrNothingToPR
+	}
+	return explainNothingToPR(tasks)
+}
+
+func explainNothingToPR(tasks []core.Task) error {
+	var unmerged, doneNoCommits []string
+	for _, task := range tasks {
+		switch {
+		case !task.Finished():
+			unmerged = append(unmerged, task.ID)
+		case task.Status == "done" && len(task.Merged) == 0:
+			doneNoCommits = append(doneNoCommits, task.ID)
+		}
+	}
+	if len(unmerged) > 0 {
+		return msg.Wrap(ErrNothingToPR, "讨论串还没有生成讨论串分支：任务 {tasks} 还没有 enqueue_merge 合并进讨论串分支，请先完成并调用 enqueue_merge 再 open_pr",
+			"tasks", strings.Join(unmerged, "、"))
+	}
+	if len(doneNoCommits) > 0 {
+		return msg.Wrap(ErrNothingToPR, "讨论串没有生成讨论串分支：已完成的任务（{tasks}）都没有代码提交；如无需代码改动请直接调用 finish(summary) 收尾",
+			"tasks", strings.Join(doneNoCommits, "、"))
+	}
+	return msg.Wrap(ErrNothingToPR, "讨论串还没有生成讨论串分支：还没有任务通过 enqueue_merge 合并代码改动")
 }
 
 // openOne opens a repository's pull request; false when GitHub finds nothing to merge there.
