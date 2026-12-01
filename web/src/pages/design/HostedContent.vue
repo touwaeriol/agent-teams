@@ -29,7 +29,7 @@ defineProps<{ title: string; files?: DeliverableFiles; loading: boolean; failed:
   <div v-else-if="files.render === 'image'" class="flex flex-1 items-start justify-center overflow-auto">
     <img :src="files.entry_url" :alt="title" referrerpolicy="no-referrer" class="max-w-full rounded-md bg-white shadow-[0_1px_3px_rgba(0,0,0,0.12)]" />
   </div>
-  <div v-else class="flex w-full flex-col gap-2 rounded-md bg-panel p-5">
+  <div v-else class="flex w-full flex-col gap-2 self-start rounded-md bg-panel p-5">
     <span class="text-sm font-medium">{{ $t("{render} · {filesCount} 个文件", { render: renderLabel(files.render), filesCount: files.files.length }) }}</span>
     <a
       v-for="f in files.files"
