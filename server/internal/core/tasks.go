@@ -30,7 +30,8 @@ func LockTask(ctx context.Context, tx *Tx, conversationID, id string) (Task, err
 	return take[Task](tasks(ctx, tx).Clauses(ForUpdate).Where("conversation_id = ? AND id = ?", conversationID, id))
 }
 
-// SetTaskProgress keeps the latest report_progress of the employee's current task (if any).
+// SetTaskProgress keeps the latest report_progress of the employee's current task (if any) and
+// resets its turn-end nudges.
 func SetTaskProgress(ctx context.Context, tx *Tx, e Employee, text string) error {
 	task, err := CurrentTaskOf(ctx, tx, e)
 	if errors.Is(err, ErrNotFound) {
@@ -42,7 +43,7 @@ func SetTaskProgress(ctx context.Context, tx *Tx, e Employee, text string) error
 	if r := []rune(text); len(r) > 2000 {
 		text = string(r[:2000])
 	}
-	return taskRow(ctx, tx, task).Update("progress", text).Error
+	return taskRow(ctx, tx, task).Updates(map[string]any{"progress": text, "nudges": 0}).Error
 }
 
 // LockTaskByCompact loads FOR UPDATE the claimed task that waits for session.compacted of compactID.

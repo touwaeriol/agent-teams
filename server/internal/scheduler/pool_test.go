@@ -182,17 +182,57 @@ func TestTurnEndedEscalationAndResume(t *testing.T) {
 	if got.Status != "blocked" || got.Nudges != BlockAfterNudges {
 		t.Fatalf("after 3rd turn: status=%s nudges=%d", got.Status, got.Nudges)
 	}
-	if note := f.latestNoteTo(t, f.lead.Name); !strings.Contains(note, "需要关注") || !strings.Contains(note, "blocked") {
+	if note := f.latestNoteTo(t, f.lead.Name); !strings.Contains(note, "需要关注") || !strings.Contains(note, "累计") || !strings.Contains(note, "blocked") {
 		t.Fatalf("lead note %q", note)
 	}
 
-	// Member resumes activity: task returns to running and nudges reset to 0.
+	// If the member already claimed another active task meanwhile, ResumeBlocked leaves the old one blocked.
+	var other core.Task
+	if err := f.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		var err error
+		other, err = core.InsertTask(f.ctx, tx, core.NewTask{Thread: f.thread, Assignee: "dev", Role: "dev", Instruction: "other work"})
+		if err != nil {
+			return err
+		}
+		other, err = core.UpdateTask(f.ctx, tx, other, map[string]any{"status": "running", "claimed_by": f.dev.Name, "claimed_at": time.Now().UTC()})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cs.InTx(f.ctx, func(tx *core.Tx) error { return f.sched.ResumeBlocked(f.ctx, tx, f.sc) }); err != nil {
+		t.Fatal(err)
+	}
+	if got = f.reloadTask(t, f.task.ID); got.Status != "blocked" {
+		t.Fatalf("resumed while member holds another running task: %s", got.Status)
+	}
+	if err := f.cs.InTx(f.ctx, func(tx *core.Tx) error {
+		_, err := f.sched.Finish(f.ctx, tx, other, "done")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Member resumes activity with no other active task: task returns to running and nudges reset to 0.
 	if err := f.cs.InTx(f.ctx, func(tx *core.Tx) error { return f.sched.ResumeBlocked(f.ctx, tx, f.sc) }); err != nil {
 		t.Fatal(err)
 	}
 	got = f.reloadTask(t, f.task.ID)
 	if got.Status != "running" || got.Nudges != 0 {
 		t.Fatalf("after ResumeBlocked: status=%s nudges=%d", got.Status, got.Nudges)
+	}
+
+	// report_progress on a running task resets nudges to 0.
+	if err := f.cs.InTx(f.ctx, func(tx *core.Tx) error { return f.sched.TurnEnded(f.ctx, tx, f.sc) }); err != nil {
+		t.Fatal(err)
+	}
+	if got = f.reloadTask(t, f.task.ID); got.Nudges != 1 {
+		t.Fatalf("expected nudges=1, got %d", got.Nudges)
+	}
+	if err := f.cs.InTx(f.ctx, func(tx *core.Tx) error { return core.SetTaskProgress(f.ctx, tx, f.dev, "halfway") }); err != nil {
+		t.Fatal(err)
+	}
+	if got = f.reloadTask(t, f.task.ID); got.Nudges != 0 || got.Progress != "halfway" {
+		t.Fatalf("after SetTaskProgress: nudges=%d progress=%q", got.Nudges, got.Progress)
 	}
 
 	// A task blocked for non-TurnEnded reasons (nudges == 0, e.g. merge queue or dependency) stays blocked.

@@ -261,44 +261,49 @@ func (r *Runner) deliverLead(ctx context.Context, tx *core.Tx, s Schedule, text,
 	return postedMsg(m), err
 }
 
-// deliverMember wakes a member while it still holds the task the wake-up is bound to; a blocked
-// task returns to running with nudges cleared once the wake-up goes out.
+// deliverMember wakes a member while it still holds the task the wake-up is bound to; a
+// TurnEnded-blocked task returns to running with nudges cleared once the wake-up goes out.
 func (r *Runner) deliverMember(ctx context.Context, tx *core.Tx, s Schedule, text string) (posted, error) {
 	e, err := core.EmployeeByID(ctx, tx, *s.EmployeeID)
 	if err != nil {
 		return posted{}, err
 	}
 	task, err := core.TaskByID(ctx, tx, *s.ThreadID, *s.TaskID)
-	if errors.Is(err, core.ErrNotFound) || (err == nil && !holds(task, e)) {
+	if errors.Is(err, core.ErrNotFound) {
 		return posted{ended: true}, skipped(fmt.Sprintf("任务 %s 已不在 %s 手上，唤醒取消", *s.TaskID, e.Name))
 	}
 	if err != nil {
 		return posted{}, err
 	}
+	held, err := holds(ctx, tx, task, e)
+	if err != nil {
+		return posted{}, err
+	}
+	if !held {
+		return posted{ended: true}, skipped(fmt.Sprintf("任务 %s 已不在 %s 手上，唤醒取消", *s.TaskID, e.Name))
+	}
 	m, err := r.orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later"})
-	if err != nil || task.Status != "blocked" {
+	if err != nil || !task.BlockedByTurns() {
 		return postedMsg(m), err
 	}
-	return postedMsg(m), r.resumeBlockedTask(ctx, tx, e, task)
+	return postedMsg(m), r.orch.ResumeBlockedTask(ctx, tx, e, task.ConversationID, task.ID)
 }
 
-func (r *Runner) resumeBlockedTask(ctx context.Context, tx *core.Tx, e core.Employee, t core.Task) error {
-	cur, err := core.LockTask(ctx, tx, t.ConversationID, t.ID)
-	if err != nil || cur.Status != "blocked" || cur.ClaimedBy != e.Name {
-		return ignoreMissing(err)
+func holds(ctx context.Context, q core.DB, t core.Task, e core.Employee) (bool, error) {
+	if t.ClaimedBy != e.Name {
+		return false, nil
 	}
-	if cur, err = core.UpdateTask(ctx, tx, cur, map[string]any{"nudges": 0}); err != nil {
-		return err
+	if t.Status == "claimed" || t.Status == "running" {
+		return true, nil
 	}
-	if cur, err = core.SetTaskStatus(ctx, tx, cur, "running"); err != nil {
-		return err
+	if !t.BlockedByTurns() {
+		return false, nil
 	}
-	r.orch.Touch(tx, e.ID, "task:"+cur.ID)
-	return tx.EmitTask(ctx, cur)
-}
-
-func holds(t core.Task, e core.Employee) bool {
-	return t.ClaimedBy == e.Name && (t.Status == "claimed" || t.Status == "running" || t.Status == "blocked")
+	_, err := core.CurrentTaskOf(ctx, q, e)
+	if errors.Is(err, core.ErrNotFound) {
+		return true, nil
+	}
+	return false, err
 }
 
 // ScheduledText is the message the target receives: the user's schedules read as before

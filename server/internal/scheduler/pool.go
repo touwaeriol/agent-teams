@@ -240,29 +240,18 @@ func (s *Scheduler) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionC
 	if err != nil {
 		return err
 	}
-	return s.notifyLead(ctx, tx, th, fmt.Sprintf("[Task %s · %s · 需要关注] 连续 %d 次回合结束都没有调用 complete_task，任务已标为 blocked。",
-		task.ID, e.Name, BlockAfterNudges))
+	return s.notifyLead(ctx, tx, th, fmt.Sprintf("[Task %s · %s · 需要关注] 累计 %d 次回合结束都没有调用 complete_task，任务已标为 blocked。",
+		task.ID, e.Name, task.Nudges))
 }
 
 // ResumeBlocked returns a member's TurnEnded-blocked task to running and resets nudges when the
 // member resumes activity (a new turn or a tool call).
 func (s *Scheduler) ResumeBlocked(ctx context.Context, tx *core.Tx, sc core.SessionContext) error {
-	has, err := core.HasBlockedSessionTask(ctx, tx, sc)
-	if err != nil || !has {
-		return err
+	tid := core.SessionThread(sc)
+	if tid == nil {
+		return nil
 	}
-	if err := core.LockProject(ctx, tx, sc.Employee.ProjectID); err != nil {
-		return err
-	}
-	task, err := core.LockBlockedSessionTask(ctx, tx, sc)
-	if err != nil {
-		return ignoreMissing(err)
-	}
-	if task, err = core.UpdateTask(ctx, tx, task, map[string]any{"nudges": 0}); err != nil {
-		return err
-	}
-	_, err = s.setStatus(ctx, tx, task, "running")
-	return err
+	return s.orch.ResumeBlockedTask(ctx, tx, sc.Employee, *tid, "")
 }
 
 // autoPush pushes the member's committed work at the end of a turn, at most once per

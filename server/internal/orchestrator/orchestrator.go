@@ -9,6 +9,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
@@ -126,6 +127,34 @@ func (o *Orchestrator) touch(tx *core.Tx, employeeID, cause string) {
 
 // Touch exposes touch to the other engines.
 func (o *Orchestrator) Touch(tx *core.Tx, employeeID, cause string) { o.touch(tx, employeeID, cause) }
+
+// ResumeBlockedTask returns a member's TurnEnded-blocked task (status = 'blocked' and nudges > 0)
+// in threadID (matching taskID when non-empty, else the newest one) back to running with nudges
+// cleared, provided the member holds no claimed or running task now.
+func (o *Orchestrator) ResumeBlockedTask(ctx context.Context, tx *core.Tx, e core.Employee, threadID, taskID string) error {
+	has, err := core.HasBlockedTask(ctx, tx, e, threadID, taskID)
+	if err != nil || !has {
+		return err
+	}
+	if err := core.LockProject(ctx, tx, e.ProjectID); err != nil {
+		return err
+	}
+	task, err := core.LockBlockedTask(ctx, tx, e, threadID, taskID)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if task, err = core.UpdateTask(ctx, tx, task, map[string]any{"nudges": 0}); err != nil {
+		return err
+	}
+	if task, err = core.SetTaskStatus(ctx, tx, task, "running"); err != nil {
+		return err
+	}
+	o.Touch(tx, e.ID, "task:"+task.ID)
+	return tx.EmitTask(ctx, task)
+}
 
 // HasRepo reports whether a project works in a GitHub repository.
 func (o *Orchestrator) HasRepo(ctx context.Context, projectID string) bool {
