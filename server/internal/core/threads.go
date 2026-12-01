@@ -173,22 +173,52 @@ func Slug(title string) string {
 }
 
 // SetThreadStatus changes the status and stamps started/finished; returns the previous status.
+// Entering or leaving review notifies the project's owner (NotifyProjectWaiting).
 func SetThreadStatus(ctx context.Context, tx *Tx, id, status, pauseReason string) (string, error) {
-	var prev string
+	var prev, projectID string
 	err := store.QueryRow(ctx, tx, `UPDATE at_threads t SET status = $2, pause_reason = $3, updated_at = now(),
 		started_at = CASE WHEN $2 = 'running' AND t.started_at IS NULL THEN now() ELSE t.started_at END,
 		finished_at = CASE WHEN $2 IN ('done','failed','archived') THEN COALESCE(t.finished_at, now()) ELSE t.finished_at END,
 		done_pending_at = CASE WHEN $2 IN ('done','failed','archived') THEN NULL ELSE t.done_pending_at END
-		FROM at_threads old WHERE t.id = $1 AND old.id = t.id RETURNING old.status`, id, status, pauseReason).Scan(&prev)
+		FROM at_threads old WHERE t.id = $1 AND old.id = t.id RETURNING old.status, t.project_id`, id, status, pauseReason).
+		Scan(&prev, &projectID)
+	if err == nil && (prev == "review") != (status == "review") {
+		tx.NotifyProjectWaiting(projectID)
+	}
 	return prev, MapErr(err)
 }
 
-// UpdateThread applies column changes.
+// UpdateThread applies column changes. Setting merge_error notifies the project's owner
+// (NotifyProjectWaiting): a thread in review with one waits on the user.
 func UpdateThread(ctx context.Context, tx *Tx, id string, set map[string]any) error {
 	if len(set) == 0 {
 		return nil
 	}
-	return Changed(tx.Gorm(ctx).Table("at_threads").Where("id = ?", id).Updates(stamped(set)))
+	if err := Changed(tx.Gorm(ctx).Table("at_threads").Where("id = ?", id).Updates(stamped(set))); err != nil {
+		return err
+	}
+	if _, ok := set["merge_error"]; ok {
+		return tx.notifyThreadWaiting(ctx, id)
+	}
+	return nil
+}
+
+// notifyThreadWaiting is NotifyProjectWaiting for the project of a thread.
+func (tx *Tx) notifyThreadWaiting(ctx context.Context, threadID string) error {
+	var projectID string
+	if err := store.QueryRow(ctx, tx, `SELECT project_id FROM at_threads WHERE id = $1`, threadID).Scan(&projectID); err != nil {
+		return MapErr(err)
+	}
+	tx.NotifyProjectWaiting(projectID)
+	return nil
+}
+
+// ReviewsAwaitingUser lists a project's threads in review that wait on the user
+// (store.ReviewAwaitsUser), in Threads order.
+func ReviewsAwaitingUser(ctx context.Context, q DB, projectID string) ([]Thread, error) {
+	return find[Thread](threads(ctx, q).Where(`project_id = ? AND id IN (SELECT t.id FROM at_threads t
+		JOIN at_projects p ON p.id = t.project_id WHERE t.project_id = ? AND `+store.ReviewAwaitsUser+`)`, projectID, projectID).
+		Order("pinned_at DESC NULLS LAST, no DESC"))
 }
 
 // ThreadCountsOf computes a thread's badges.

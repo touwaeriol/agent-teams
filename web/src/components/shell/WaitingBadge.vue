@@ -20,6 +20,8 @@ const router = useRouter();
 async function go() {
   const pid = props.project.id;
   const waiting = await qc.fetchQuery({ queryKey: keys.waiting(pid), queryFn: () => fetchWaiting(pid), staleTime: 5_000 }).catch(() => undefined);
+  // The count may be older than the list just fetched (a lost signal): fetch it again too.
+  void qc.invalidateQueries({ queryKey: keys.projects });
   emit("navigate");
   await router.push(waitingLanding(props.project, waiting));
 }

@@ -392,8 +392,15 @@ export function applyProjectEvent(qc: QueryClient, pid: string, type: string, da
   HANDLERS[type as ProjectEventType]?.(qc, pid, data);
 }
 
+/** A user "project" frame saying only that a project's waiting count may have changed (#92): no count, refetch the list. */
+const isWaitingSignal = (type: string, data: unknown) => type === "project" && (data as { op?: string } | undefined)?.op === "waiting";
+
 /** Applies one user SSE frame (`/api/events`). Returns a notice text to show, if any. */
 export function applyUserEvent(qc: QueryClient, type: string, data: unknown): string | undefined {
+  if (isWaitingSignal(type, data)) {
+    invalidateSoon(qc, keys.projects, WAITING_REFRESH_MS);
+    return undefined;
+  }
   if (type === "project" || type === "reset") qc.invalidateQueries({ queryKey: keys.projects });
   const pid = (data as { project_id?: string } | undefined)?.project_id;
   if (type === "project" && pid) qc.invalidateQueries({ queryKey: keys.project(pid) });

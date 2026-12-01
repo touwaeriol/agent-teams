@@ -515,6 +515,7 @@ func (o *Orchestrator) DeleteThread(ctx context.Context, tx *core.Tx, t core.Thr
 	if _, err := tx.Emit(ctx, t.ProjectID, nil, core.EvThread, "", map[string]any{"deleted": map[string]any{"id": t.ID, "no": t.No}}); err != nil {
 		return err
 	}
+	tx.NotifyProjectWaiting(t.ProjectID) // its cards and its review go with it
 	if err := deleteThreadImages(ctx, tx, t); err != nil {
 		return err
 	}

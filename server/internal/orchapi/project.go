@@ -97,7 +97,7 @@ type setupPROutput struct {
 
 func (a *API) registerProjectViews(api huma.API) {
 	t := "projects"
-	huma.Register(api, op("project-waiting", "GET", "/api/projects/{pid}/waiting", t, summary("Open questions and cards, threads in review")), a.waiting)
+	huma.Register(api, op("project-waiting", "GET", "/api/projects/{pid}/waiting", t, summary("Open cards for the user, threads in review waiting on the user (the sidebar count)")), a.waiting)
 	huma.Register(api, op("project-search", "GET", "/api/projects/{pid}/search", t), a.search)
 	huma.Register(api, op("project-overview", "GET", "/api/projects/{pid}/overview", t), a.overview)
 	huma.Register(api, op("ci-detect", "GET", "/api/projects/{pid}/ci/detect", t, summary("Workflows, branch coverage, checks permission, ruleset advice")), a.ciDetect)
@@ -122,7 +122,7 @@ func (a *API) waitingOf(ctx context.Context, projectID string) (Waiting, error) 
 	if err != nil {
 		return Waiting{}, err
 	}
-	reviews, err := core.Threads(ctx, a.e.Core.Pool, projectID, []string{"review"})
+	reviews, err := core.ReviewsAwaitingUser(ctx, a.e.Core.Pool, projectID)
 	if err != nil {
 		return Waiting{}, err
 	}

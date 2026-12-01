@@ -5,7 +5,7 @@ import { computed } from "vue";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { useSendMessage } from "@/api/pending";
-import { keys, useMe } from "@/api/queries";
+import { keys, useMe, waitingKeys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import { draftKey, useDraft } from "@/lib/persist";
 import { leadOf } from "@/lib/present";
@@ -39,7 +39,7 @@ const onSend = useSendMessage(() => props.thread.id, {
   assist: () => ({ scope: "lead", pid: props.pid, cid: props.thread.id }),
 });
 const unarchive = useAction(() => threadActions.unarchive(props.thread.id), {
-  invalidate: () => [keys.threads(props.thread.project_id), keys.thread(props.thread.id), keys.waiting(props.thread.project_id)],
+  invalidate: () => [keys.threads(props.thread.project_id), keys.thread(props.thread.id), ...waitingKeys(props.thread.project_id)],
   success: $t("#{no} 已取消归档", { no: props.thread.no }),
 });
 </script>

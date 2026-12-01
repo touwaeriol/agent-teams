@@ -79,6 +79,8 @@ type Tx struct {
 	hints map[string]string
 	// settled are the thread conversations whose tasks settle after the commit (settleAfter).
 	settled map[string]bool
+	// waiting are the projects whose owner is told after the commit (NotifyProjectWaiting).
+	waiting map[string]bool
 }
 
 // Gorm returns the transaction's handle bound to ctx (Tx satisfies DB).

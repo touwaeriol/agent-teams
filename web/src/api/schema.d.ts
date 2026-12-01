@@ -1831,7 +1831,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Open questions and cards, threads in review */
+        /** Open cards for the user, threads in review waiting on the user (the sidebar count) */
         get: operations["project-waiting"];
         put?: never;
         post?: never;
