@@ -210,8 +210,8 @@ func (s *Service) enqueueMerge(ctx context.Context, tx *core.Tx, c *call) (Resul
 	}
 	out := protocol.EnqueueMergeResult{EntryID: entries[0].ID, Position: pos, Entries: entryRefs(entries)}
 	if pos == 0 {
-		return okJSON(fmt.Sprintf("%s's task %s has no commits to merge and is recorded as done (the entry is already merged and no merge notice will follow: do not wait for it, carry on, e.g. with open_pr)",
-			task.ClaimedBy, task.ID), out), nil
+		return okJSON(fmt.Sprintf("任务 %s（%s）无代码提交，未生成讨论串分支，已直接记为 done（不会再有后续合并通知；如本讨论串无其他代码改动，请直接调用 finish(summary) 收尾，不要调用 open_pr）",
+			task.ID, task.ClaimedBy), out), nil
 	}
 	return okJSON(fmt.Sprintf("%s's branch is in the merge queue (position %d%s)", task.ClaimedBy, pos, reposOf(entries)), out), nil
 }
