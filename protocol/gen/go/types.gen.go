@@ -1351,9 +1351,10 @@ func (j *ClaudeSessionOptions) UnmarshalJSON(value []byte) error {
 }
 
 // Close one of your open question cards for the user (ask_user / AskUserQuestion)
-// because the user already answered it in the chat instead of on the card. Use it
-// only when the user's message really answers the question; otherwise leave the
-// card open and wait.
+// because the user already answered it in the chat instead of on the card. A lead
+// can also close the question cards that members of its thread asked the user; the
+// answer then goes to that member. Use it only when the user's message really
+// answers the question; otherwise leave the card open and wait.
 type CloseQuestionInput struct {
 	// The user's answer as you understood it from the chat (shown on the closed
 	// card).

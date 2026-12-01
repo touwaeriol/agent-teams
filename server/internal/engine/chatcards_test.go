@@ -274,7 +274,8 @@ func TestTypedReplyLetsTheAgentClose(t *testing.T) {
 	tm.b.must(200, "POST", "/api/conversations/"+tm.thread.ID+"/questions/"+plain.ID+"/answer", map[string]any{"answer": "develop"}, nil)
 	tm.lead.expectSend("[Answer to " + plain.ID + "] develop")
 	tm.dev.noResult(member)
-	if dev.Status != "open" {
-		t.Fatalf("member card %+v", dev)
+	openCards()
+	if q := cards["测试库用哪个？"]; q.Status != "open" {
+		t.Fatalf("member card %+v", q)
 	}
 }

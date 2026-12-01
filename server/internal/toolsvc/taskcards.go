@@ -28,6 +28,16 @@ func (s *Service) closeTaskCards(ctx context.Context, tx *core.Tx, task core.Tas
 }
 
 func (s *Service) closeTaskCard(ctx context.Context, tx *core.Tx, q core.Question) error {
+	err := s.endTaskCard(ctx, tx, q)
+	if errors.Is(err, core.ErrConflict) {
+		return nil // answered meanwhile (the user, the lead): nothing left to close
+	}
+	return err
+}
+
+// endTaskCard closes one card: a permission request is denied; a question is cancelled and its
+// waiting call returns with the note (a server_git_access call fails: nothing was installed).
+func (s *Service) endTaskCard(ctx context.Context, tx *core.Tx, q core.Question) error {
 	if q.Kind == "approval" {
 		if s.Reviews == nil {
 			return nil
@@ -36,9 +46,6 @@ func (s *Service) closeTaskCard(ctx context.Context, tx *core.Tx, q core.Questio
 	}
 	note := taskEndedNote
 	closed, err := core.CloseQuestion(ctx, tx, q, "cancelled", &note, "task:ended")
-	if errors.Is(err, core.ErrConflict) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}
@@ -46,6 +53,10 @@ func (s *Service) closeTaskCard(ctx context.Context, tx *core.Tx, q core.Questio
 		return err
 	}
 	if err := s.refreshThread(ctx, tx, closed.ThreadID); err != nil {
+		return err
+	}
+	if serverGitRequest(closed) != nil {
+		_, err := s.answerCall(ctx, tx, closed, note, "task:ended")
 		return err
 	}
 	return s.releaseCall(ctx, tx, closed, note)

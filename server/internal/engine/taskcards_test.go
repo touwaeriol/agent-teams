@@ -98,3 +98,44 @@ func TestLeadClosesMemberCard(t *testing.T) {
 		t.Fatal("closed twice")
 	}
 }
+
+// TestTaskEndDeniesPermissionCard: a permission request still open when its task is cancelled
+// is denied with the note, so the member's waiting turn goes on.
+func TestTaskEndDeniesPermissionCard(t *testing.T) {
+	tm := startTeam(t)
+	askApproval(tm.dev, "ap_end", "make deploy")
+	qid := leadRequest(t, tm.lead, "make deploy")
+	tm.lead.mustCall("cancel_task", map[string]any{"task_id": "t1", "reason": "不做了"})
+	r := waitResolve(t, tm.w, tm.dev, "ap_end")
+	if r.Decision != "deny" || r.DecidedBy != "policy:rule:task-ended" || r.Message == nil || *r.Message != "任务已结束，卡片自动关闭" {
+		t.Fatalf("resolve %+v", r)
+	}
+	if c := tm.card(t, qid); c.Status != "answered" || c.DecidedBy != "task:ended" {
+		t.Fatalf("card %+v", c)
+	}
+}
+
+// TestTaskEndFailsServerGitCall: a server_git_access call still waiting on the user's yes when
+// its task ends fails (nothing was installed) instead of reporting success.
+func TestTaskEndFailsServerGitCall(t *testing.T) {
+	tm := startTeam(t)
+	fake := &fakeServerGit{}
+	tm.w.e.Tools.ServerGit = fake
+	call := tm.dev.startCall("server_git_access", `{"server":"web","repo":"private","minutes":10}`)
+	tm.dev.noResult(call)
+	eventually(t, "server_git card", func() bool {
+		for _, q := range tm.cardsByText(t) {
+			if q.Detail["server_git"] != nil && q.Status == "open" {
+				return true
+			}
+		}
+		return false
+	})
+	tm.lead.mustCall("cancel_task", map[string]any{"task_id": "t1", "reason": "不做了"})
+	if res := tm.dev.result(call); res.Ok || !strings.Contains(text(res), "任务已结束") {
+		t.Fatalf("server_git call %+v", res)
+	}
+	if len(fake.granted()) != 0 {
+		t.Fatal("installed after the task ended")
+	}
+}
