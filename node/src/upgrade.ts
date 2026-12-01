@@ -83,12 +83,15 @@ export class Updater {
     const id = await this.stage(msg);
     if (job.cancelled) return this.cancelled(job);
     this.o.sessions.drain();
-    const deadlineS = msg.deadline_s ?? DEFAULT_DEADLINE_S;
-    const deadline = this.now() + deadlineS * 1000;
+    const deadline = this.now() + (msg.deadline_s ?? DEFAULT_DEADLINE_S) * 1000;
+    let timedOut = false;
     this.o.send({ ok: true, phase: "draining", version: msg.version, active_turns: this.o.sessions.busyTurns() });
     while (!job.now && this.o.sessions.busyTurns() > 0) {
       if (job.cancelled) return this.cancelled(job);
-      if (this.now() > deadline) return this.timedOut(job, deadlineS);
+      if (!timedOut && this.now() > deadline) {
+        timedOut = true;
+        this.o.send({ ok: true, phase: "drain_timeout", version: msg.version, active_turns: this.o.sessions.busyTurns() });
+      }
       await new Promise((r) => setTimeout(r, this.o.pollMs ?? 2000));
     }
     if (job.cancelled) return this.cancelled(job);
@@ -103,19 +106,6 @@ export class Updater {
     this.o.sessions.undrain();
     this.job = null;
     this.o.send({ ok: true, phase: "cancelled", version: job.version });
-  }
-
-  /**
-   * wait_idle ran past deadline_s: the update is given up rather than left draining for hours (a
-   * turn may wait on a person). The node takes sessions again; whether to cut the turns off with
-   * mode=now is the operator's call.
-   */
-  private timedOut(job: { version: string }, deadlineS: number): void {
-    const turns = this.o.sessions.busyTurns();
-    this.o.sessions.undrain();
-    this.job = null;
-    this.o.log.warn({ version: job.version, active_turns: turns }, "drain timed out; update abandoned");
-    this.o.send({ ok: false, phase: "failed", version: job.version, active_turns: turns, error: `drain_timeout: ${deadlineS} 秒后仍有 ${turns} 个回合在跑，已放弃本次更新，节点照常接收会话；可稍后重试，或用 mode=now 立即更新（会中断这些回合）` });
   }
 
   private now(): number {

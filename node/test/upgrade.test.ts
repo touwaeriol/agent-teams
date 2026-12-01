@@ -97,37 +97,17 @@ describe("Updater", () => {
     expect(t.npmRuns).toEqual([`${t.layout.dir(rel.id)}.staging`]);
   });
 
-  it("waits for running turns and switches at once on mode now", async () => {
+  it("waits for running turns, reports drain_timeout, and switches at once on mode now", async () => {
     const rel = makeTgz("new();");
     const t = setup({ tgz: rel.tgz, turns: 2 });
-    t.u.handle({ version: rel.id, sha256: rel.sha256 });
+    t.u.handle({ version: rel.id, sha256: rel.sha256, deadline_s: 1 });
     await until(() => t.sent.some((s) => s.phase === "draining"));
     expect(t.sent.find((s) => s.phase === "draining")?.active_turns).toBe(2);
-    await new Promise((r) => setTimeout(r, 30));
+    await until(() => t.sent.some((s) => s.phase === "drain_timeout"), 3000);
     expect(t.exits).toEqual([]);
     t.u.handle({ version: rel.id, sha256: rel.sha256, mode: "now" });
     await until(() => t.exits.length > 0);
     expect(t.layout.target("current")).toBe(rel.id);
-  });
-
-  it("gives the update up after deadline_s: undrains, clears the job, reports failed (drain_timeout) and never switches", async () => {
-    const rel = makeTgz("new();");
-    const t = setup({ tgz: rel.tgz, turns: 1 });
-    t.u.handle({ version: rel.id, sha256: rel.sha256, deadline_s: 1 });
-    await until(() => t.sent.some((s) => s.phase === "failed"), 3000);
-    const failed = t.sent.find((s) => s.phase === "failed")!;
-    expect(failed).toMatchObject({ ok: false, version: rel.id, active_turns: 1 });
-    expect(failed.error).toMatch(/^drain_timeout: 1 秒后仍有 1 个回合在跑/);
-    expect(t.sessions.undrained).toBe(1);
-    expect(t.u.busy).toBe(false);
-    await new Promise((r) => setTimeout(r, 30));
-    expect(t.exits).toEqual([]);
-    expect(t.layout.target("current")).toBe(t.self);
-    expect(t.sent.map((s) => s.phase)).toEqual(["staging", "draining", "failed"]);
-    // a later update starts afresh
-    t.sessions.turns = 0;
-    t.u.handle({ version: rel.id, sha256: rel.sha256 });
-    await until(() => t.exits.length > 0);
   });
 
   it("cancel during the drain undrains and keeps the running release", async () => {
