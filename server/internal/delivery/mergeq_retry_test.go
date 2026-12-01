@@ -63,6 +63,15 @@ func TestStuckStepUsesSavedErrorAndState(t *testing.T) {
 }
 
 func TestExplainNothingToPR(t *testing.T) {
+	errMerging := explainNothingToPR([]core.Task{
+		{ID: "t1", Status: "done"},
+		{ID: "t2", Status: "merging"},
+	})
+	if !errors.Is(errMerging, ErrNothingToPR) || !strings.Contains(errMerging.Error(), "t2") ||
+		!strings.Contains(errMerging.Error(), "正在合并队列中") {
+		t.Fatalf("merging reason = %v", errMerging)
+	}
+
 	errReady := explainNothingToPR([]core.Task{
 		{ID: "t1", Status: "done"},
 		{ID: "t2", Status: "review", Pushed: map[string]string{"o/r": "sha-1"}},
@@ -70,6 +79,15 @@ func TestExplainNothingToPR(t *testing.T) {
 	if !errors.Is(errReady, ErrNothingToPR) || !strings.Contains(errReady.Error(), "t2") ||
 		!strings.Contains(errReady.Error(), "已提交但还没有调用 enqueue_merge") {
 		t.Fatalf("ready-to-merge reason = %v", errReady)
+	}
+
+	errBlockedUnpushed := explainNothingToPR([]core.Task{
+		{ID: "t1", Status: "done"},
+		{ID: "t2", Status: "blocked"},
+	})
+	if !errors.Is(errBlockedUnpushed, ErrNothingToPR) || !strings.Contains(errBlockedUnpushed.Error(), "t2") ||
+		!strings.Contains(errBlockedUnpushed.Error(), "可直接 enqueue_merge 或重派") {
+		t.Fatalf("blocked-without-push reason = %v", errBlockedUnpushed)
 	}
 
 	errInReview := explainNothingToPR([]core.Task{
