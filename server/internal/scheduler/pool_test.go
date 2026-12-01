@@ -292,6 +292,118 @@ func TestTurnEndedSkipsActiveWakeup(t *testing.T) {
 	}
 }
 
+// TestTurnEndedSkipsBlockingCard: while the task has an open blocking card from the member
+// (waiting on the user or the lead), ended turns neither nudge nor mark the task blocked; once
+// the card closes, normal nudge counting and blocking resume. Non-blocking cards or cards of
+// other tasks / askers do not exempt the turn.
+func TestTurnEndedSkipsBlockingCard(t *testing.T) {
+	for _, audience := range []string{"user", "lead"} {
+		t.Run(audience, func(t *testing.T) {
+			f := newTurnFixture(t)
+			var card core.Question
+			err := f.cs.InTx(f.ctx, func(tx *core.Tx) error {
+				// Non-blocking card on the same task does not exempt TurnEnded; insert an open blocking card too.
+				var err error
+				tid := f.task.ID
+				sid := f.sc.Session.ID
+				card, err = core.InsertQuestion(f.ctx, tx, core.NewQuestion{
+					ConversationID: f.thread.ID, ProjectID: f.thread.ProjectID, ThreadID: &f.thread.ID,
+					Asker: f.dev.Name, TaskID: &tid, Audience: audience, Kind: "question",
+					Text: "请确认方案？", SessionID: &sid, Blocking: true,
+				})
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for range BlockAfterNudges + 1 {
+				if err := f.cs.InTx(f.ctx, func(tx *core.Tx) error { return f.sched.TurnEnded(f.ctx, tx, f.sc) }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := f.reloadTask(t, f.task.ID)
+			if got.Status != "running" || got.Nudges != 0 {
+				t.Fatalf("with open blocking card (%s): status=%s nudges=%d", audience, got.Status, got.Nudges)
+			}
+			if n := f.noteCountTo(t, f.dev.Name); n != 0 {
+				t.Fatalf("nudges sent while blocking card open: %d", n)
+			}
+			if n := f.noteCountTo(t, f.lead.Name); n != 0 {
+				t.Fatalf("lead notified while blocking card open: %d", n)
+			}
+
+			// Close the card: subsequent ended turns count nudges and escalate to blocked normally.
+			ans := "按方案 A"
+			if err := f.cs.InTx(f.ctx, func(tx *core.Tx) error {
+				_, err := core.CloseQuestion(f.ctx, tx, card, "answered", &ans, audience+":1")
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := f.cs.InTx(f.ctx, func(tx *core.Tx) error { return f.sched.TurnEnded(f.ctx, tx, f.sc) }); err != nil {
+				t.Fatal(err)
+			}
+			if got = f.reloadTask(t, f.task.ID); got.Status != "running" || got.Nudges != 1 {
+				t.Fatalf("1st turn after card closed: status=%s nudges=%d", got.Status, got.Nudges)
+			}
+			for range BlockAfterNudges - 1 {
+				if err := f.cs.InTx(f.ctx, func(tx *core.Tx) error { return f.sched.TurnEnded(f.ctx, tx, f.sc) }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got = f.reloadTask(t, f.task.ID); got.Status != "blocked" || got.Nudges != BlockAfterNudges {
+				t.Fatalf("after %d turns post-close: status=%s nudges=%d", BlockAfterNudges, got.Status, got.Nudges)
+			}
+		})
+	}
+
+	t.Run("non_blocking_or_other_task_not_exempt", func(t *testing.T) {
+		f := newTurnFixture(t)
+		err := f.cs.InTx(f.ctx, func(tx *core.Tx) error {
+			other, err := core.InsertTask(f.ctx, tx, core.NewTask{Thread: f.thread, Assignee: "dev", Role: "dev", Instruction: "other"})
+			if err != nil {
+				return err
+			}
+			tid := f.task.ID
+			oid := other.ID
+			// Approval / non-blocking card on f.task:
+			if _, err := core.InsertQuestion(f.ctx, tx, core.NewQuestion{
+				ConversationID: f.thread.ID, ProjectID: f.thread.ProjectID, ThreadID: &f.thread.ID,
+				Asker: f.dev.Name, TaskID: &tid, Audience: "user", Kind: "approval",
+				Text: "non-blocking", Blocking: false,
+			}); err != nil {
+				return err
+			}
+			// Blocking card on another task:
+			if _, err := core.InsertQuestion(f.ctx, tx, core.NewQuestion{
+				ConversationID: f.thread.ID, ProjectID: f.thread.ProjectID, ThreadID: &f.thread.ID,
+				Asker: f.dev.Name, TaskID: &oid, Audience: "user", Kind: "question",
+				Text: "other task", Blocking: true,
+			}); err != nil {
+				return err
+			}
+			// Blocking card on f.task left by a previous asker:
+			_, err = core.InsertQuestion(f.ctx, tx, core.NewQuestion{
+				ConversationID: f.thread.ID, ProjectID: f.thread.ProjectID, ThreadID: &f.thread.ID,
+				Asker: "dev-2", TaskID: &tid, Audience: "user", Kind: "question",
+				Text: "other asker", Blocking: true,
+			})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.cs.InTx(f.ctx, func(tx *core.Tx) error { return f.sched.TurnEnded(f.ctx, tx, f.sc) }); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.reloadTask(t, f.task.ID); got.Nudges != 1 {
+			t.Fatalf("expected nudge=1 without open blocking card on f.task, got %d", got.Nudges)
+		}
+	})
+}
+
 // TestFinalStatusClearsTaskResiduals: moving a task to cancelled, failed or done clears nudges and
 // transient wait/reservation fields, cancels task schedules, and blocks pending dependents cleanly.
 func TestFinalStatusClearsTaskResiduals(t *testing.T) {

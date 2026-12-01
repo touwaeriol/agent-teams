@@ -61,3 +61,53 @@ func (s *Service) endTaskCard(ctx context.Context, tx *core.Tx, q core.Question)
 	}
 	return s.releaseCall(ctx, tx, closed, note)
 }
+
+// CleanEndedTaskCards closes cards still open on tasks that have already ended (done, failed,
+// cancelled), such as rows left open before task completion closed them automatically. Idempotent.
+func (s *Service) CleanEndedTaskCards(ctx context.Context) {
+	open, err := core.EndedTaskOpenQuestions(ctx, s.core.Pool)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.log.Warn("list open cards of ended tasks", "err", err)
+		}
+		return
+	}
+	cleaned := 0
+	for _, q := range open {
+		ok, err := s.cleanEndedTaskCard(ctx, q)
+		if err != nil {
+			if ctx.Err() == nil {
+				s.log.Warn("clean ended task card", "conversation_id", q.ConversationID, "question_id", q.ID, "err", err)
+			}
+			continue
+		}
+		if ok {
+			cleaned++
+		}
+	}
+	if cleaned > 0 {
+		s.log.Info("cleaned open cards of ended tasks", "cards", cleaned)
+	}
+}
+
+func (s *Service) cleanEndedTaskCard(ctx context.Context, q core.Question) (bool, error) {
+	closed := false
+	err := s.core.InTx(ctx, func(tx *core.Tx) error {
+		if q.ProjectID != nil && *q.ProjectID != "" {
+			if err := core.LockProject(ctx, tx, *q.ProjectID); err != nil {
+				return ignoreMissing(err)
+			}
+		}
+		cur, err := core.LockQuestion(ctx, tx, q.ConversationID, q.ID)
+		if err != nil || cur.Status != "open" || cur.TaskID == nil {
+			return ignoreMissing(err)
+		}
+		task, err := core.TaskByID(ctx, tx, cur.ConversationID, *cur.TaskID)
+		if err != nil || !task.Finished() {
+			return ignoreMissing(err)
+		}
+		closed = true
+		return s.closeTaskCard(ctx, tx, cur)
+	})
+	return closed && err == nil, err
+}
