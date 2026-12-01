@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
@@ -321,7 +322,7 @@ func (e *Engine) compareTargetSHA(ctx context.Context, t core.Thread, repo ghops
 }
 
 // mergedUnchanged finishes an entry whose repository had no commits to merge without creating an
-// empty thread branch there.
+// empty thread branch there. When this entry finishes the task, the lead is told.
 func (e *Engine) mergedUnchanged(ctx context.Context, t core.Thread, entry core.MergeEntry) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		updated, err := e.updateMerge(ctx, tx, entry.ID, map[string]any{"status": "merged", "error": ""})
@@ -332,16 +333,31 @@ func (e *Engine) mergedUnchanged(ctx context.Context, t core.Thread, entry core.
 			return err
 		}
 		task, err := e.finishTasks(ctx, tx, updated)
+		if err != nil || task.Status != "done" {
+			return err
+		}
+		branched, err := HasThreadBranch(ctx, tx, t.ID)
 		if err != nil {
 			return err
 		}
-		if task.Status == "done" && len(task.Merged) == 0 {
+		if !branched {
 			return e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf(
-				"[Merge · %s · %s · merged] 任务 %s 无代码提交，未生成讨论串分支，已直接记为 done（如本讨论串无其他代码改动，请直接调用 finish(summary) 收尾）",
+				"[Merge · %s · %s · merged] 任务 %s 本次没有新提交，未生成讨论串分支，已直接记为 done（如本讨论串无其他代码改动，请直接调用 finish(summary) 收尾）",
 				task.ID, entry.Employee, task.ID))
 		}
-		return nil
+		return e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf(
+			"[Merge · %s · %s · merged] 任务 %s 本次没有新提交（仓库 %s），已记为 done",
+			task.ID, entry.Employee, task.ID, entry.Repo))
 	})
+}
+
+// HasThreadBranch reports whether any repository of the thread already has its thread branch cut.
+func HasThreadBranch(ctx context.Context, q core.DB, threadID string) (bool, error) {
+	rows, err := core.ThreadRepos(ctx, q, threadID)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(rows, func(r core.ThreadRepo) bool { return r.BranchCreated }), nil
 }
 
 // sweepStalePushes fails git.push commands that expired or never reported git.result within
@@ -350,7 +366,8 @@ func (e *Engine) sweepStalePushes(ctx context.Context) {
 	cutoff := e.now().Add(-e.pushTimeout()).UTC()
 	rows, err := store.Query(ctx, e.core.Pool, `SELECT node_id, COALESCE(body->>'job_id', ''), meta FROM at_node_commands
 		WHERE type = $1 AND (status IN ('expired', 'superseded')
-			OR (status IN ('pending', 'sent', 'acked') AND created_at <= $2)) LIMIT 100`,
+			OR (status IN ('pending', 'sent', 'acked') AND created_at <= $2))
+		ORDER BY created_at LIMIT 100`,
 		protocol.TypeGitPush, cutoff)
 	if err != nil {
 		e.log.Warn("sweep stale pushes", "err", err)

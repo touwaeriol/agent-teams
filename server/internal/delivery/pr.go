@@ -10,6 +10,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
+	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 )
 
 // PRRequest opens a thread's pull requests (open_pr tool, "开 PR" button).
@@ -146,24 +147,46 @@ func (e *Engine) nothingToPRError(ctx context.Context, t core.Thread) error {
 }
 
 func explainNothingToPR(tasks []core.Task) error {
-	var unmerged, doneNoCommits []string
+	openGate := map[string]bool{}
 	for _, task := range tasks {
+		if scheduler.IsGateTask(task) && !task.Finished() && task.Parent != "" {
+			openGate[task.Parent] = true
+		}
+	}
+	var readyToMerge, inFlight, doneNoCommits []string
+	for _, task := range tasks {
+		if scheduler.IsGateTask(task) {
+			continue
+		}
 		switch {
+		case !task.Finished() && readyForEnqueueMerge(task, openGate[task.ID]):
+			readyToMerge = append(readyToMerge, task.ID)
 		case !task.Finished():
-			unmerged = append(unmerged, task.ID)
+			inFlight = append(inFlight, task.ID)
 		case task.Status == "done" && len(task.Merged) == 0:
 			doneNoCommits = append(doneNoCommits, task.ID)
 		}
 	}
-	if len(unmerged) > 0 {
-		return msg.Wrap(ErrNothingToPR, "讨论串还没有生成讨论串分支：任务 {tasks} 还没有 enqueue_merge 合并进讨论串分支，请先完成并调用 enqueue_merge 再 open_pr",
-			"tasks", strings.Join(unmerged, "、"))
+	if len(readyToMerge) > 0 {
+		return msg.Wrap(ErrNothingToPR, "讨论串还没有生成讨论串分支：任务 {tasks} 已提交但还没有调用 enqueue_merge 合并进讨论串分支，请先调用 enqueue_merge 再 open_pr",
+			"tasks", strings.Join(readyToMerge, "、"))
+	}
+	if len(inFlight) > 0 {
+		return msg.Wrap(ErrNothingToPR, "讨论串还没有生成讨论串分支：任务 {tasks} 还在进行或审查中，请等完成并调用 enqueue_merge 后再 open_pr",
+			"tasks", strings.Join(inFlight, "、"))
 	}
 	if len(doneNoCommits) > 0 {
 		return msg.Wrap(ErrNothingToPR, "讨论串没有生成讨论串分支：已完成的任务（{tasks}）都没有代码提交；如无需代码改动请直接调用 finish(summary) 收尾",
 			"tasks", strings.Join(doneNoCommits, "、"))
 	}
 	return msg.Wrap(ErrNothingToPR, "讨论串还没有生成讨论串分支：还没有任务通过 enqueue_merge 合并代码改动")
+}
+
+func readyForEnqueueMerge(task core.Task, gateOpen bool) bool {
+	if (task.Status == "review" || task.Status == "decision") && !gateOpen {
+		return true
+	}
+	return task.Status == "blocked" && (len(task.Pushed) > 0 || task.HeadSHA != "")
 }
 
 // openOne opens a repository's pull request; false when GitHub finds nothing to merge there.
