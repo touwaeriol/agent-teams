@@ -164,13 +164,52 @@ export class SessionManager implements SessionHost {
     const existing = this.sessions.get(spec.session_id);
     if (existing && existing.gen === spec.open_gen && existing.driver && existing.init) return [opened(existing)];
     if (existing && existing.gen > spec.open_gen) return [];
-    if (this.draining) throw new CommandError("busy", "node is draining");
+    if (existing?.deferred && existing.gen === spec.open_gen) return [];
     if (existing) await this.stop(existing, "process_restarted");
-    const failure = await this.preflight(spec);
-    if (failure) return this.openFailed(new Session(spec, this), failure);
-    const moved = await this.importMoved(spec);
-    if (moved) return this.resumeFailed(new Session(spec, this), moved);
-    return this.startNew(spec);
+    const session = new Session(structuredClone(spec), this);
+    session.taskAnchor = spec.anchor ?? ""; // the task the employee holds; a first_message anchor replaces it
+    if (this.draining) return this.defer(session);
+    return this.start(session);
+  }
+
+  /** Preflight, import of a moved session, then the runtime: session.opened, or why it failed. */
+  private async start(session: Session): Promise<Reply[]> {
+    const failure = await this.preflight(session.spec);
+    if (failure) return this.openFailed(session, failure);
+    const moved = await this.importMoved(session.spec);
+    if (moved) return this.resumeFailed(session, moved);
+    return this.startNew(session);
+  }
+
+  /**
+   * session.open while the node drains for an update: the session is registered and persisted but
+   * not started (a new turn would hold the drain up), and messages sent to it are held. It opens
+   * when the drain ends (undrain) or after the update's restart (openDeferred), so nothing sent
+   * meanwhile is lost and the console never hears "busy" for an open.
+   */
+  private defer(session: Session): Reply[] {
+    try {
+      this.register(session);
+    } catch (err) {
+      return this.openFailed(session, (err as Error).message);
+    }
+    session.deferred = true;
+    session.setState("queued", "node is draining for an update");
+    this.persist(session);
+    return [];
+  }
+
+  /** Opens the sessions deferred by a drain (after undrain, or loaded after a restart); the replies go out as messages. */
+  openDeferred(): void {
+    for (const s of [...this.sessions.values()]) if (s.deferred) void this.openOne(s);
+  }
+
+  private async openOne(s: Session): Promise<void> {
+    s.deferred = false;
+    const replies = await this.start(s).catch((err: Error) => this.openError(s, err));
+    // Closed while it started (session.close runs in the command lane, this does not): no stray runtime.
+    if (this.sessions.get(s.id) !== s && s.driver) return this.stop(s, "session_closed");
+    for (const r of replies) this.send(r.type, r.body);
   }
 
   /**
@@ -202,12 +241,8 @@ export class SessionManager implements SessionHost {
     return null;
   }
 
-  private async startNew(spec: SessionOpen): Promise<Reply[]> {
-    const session = new Session(structuredClone(spec), this);
-    session.taskAnchor = spec.anchor ?? ""; // the task the employee holds; a first_message anchor replaces it
-    session.absCwd = resolveInRoot(this.d.root, spec.cwd);
-    mkdirSync(session.absCwd, { recursive: true });
-    this.sessions.set(spec.session_id, session);
+  private async startNew(session: Session): Promise<Reply[]> {
+    this.register(session);
     session.setState("starting");
     try {
       await this.run(session);
@@ -217,11 +252,22 @@ export class SessionManager implements SessionHost {
     }
   }
 
+  private register(session: Session): void {
+    session.absCwd = resolveInRoot(this.d.root, session.spec.cwd);
+    mkdirSync(session.absCwd, { recursive: true });
+    this.sessions.set(session.id, session);
+  }
+
   private openError(session: Session, err: Error): Reply[] {
     if (err instanceof ResumeFailed) return this.resumeFailed(session, err);
+    return this.openFailed(session, err.message);
+  }
+
+  /** Drops a session that never opened from the map and the disk (only if it is still the registered one). */
+  private unregister(session: Session): void {
+    if (this.sessions.get(session.id) !== session) return;
     this.sessions.delete(session.id);
     rmSync(this.recordPath(session.id), { force: true });
-    return this.openFailed(session, err.message);
   }
 
   /**
@@ -231,8 +277,7 @@ export class SessionManager implements SessionHost {
    */
   private resumeFailed(session: Session, err: Error): Reply[] {
     this.d.log.warn({ session: session.id, err: err.message }, "resume failed");
-    this.sessions.delete(session.id);
-    rmSync(this.recordPath(session.id), { force: true });
+    this.unregister(session);
     session.cancelPending("process_restarted", "process_restarted");
     session.state = "closed"; // no session.state: the console would close the row before it sees resume_failed
     return [{ type: "session.opened", body: { session_id: session.id, open_gen: session.gen, resume_failed: true, error: err.message.slice(0, 1000) } }];
@@ -240,6 +285,7 @@ export class SessionManager implements SessionHost {
 
   /** session.opened can only carry success or resume_failed, so other failures are a fatal error event + crashed. */
   private openFailed(session: Session, error: string): Reply[] {
+    this.unregister(session);
     session.event({ kind: "error", code: "spawn_failed", message: error.slice(0, 500), fatal: true });
     session.setState("crashed", error.slice(0, 200));
     return [];
@@ -297,6 +343,7 @@ export class SessionManager implements SessionHost {
     this.checkCurrent(s);
     if (!s.released) {
       s.held.push(body);
+      if (s.deferred) this.persist(s); // a deferred session's held messages survive the update's restart
       return [];
     }
     s.sends++;
@@ -582,9 +629,10 @@ export class SessionManager implements SessionHost {
     void this.parkIdle(true);
   }
 
-  /** Ends a drain (a cancelled or failed update): sessions open again. */
+  /** Ends a drain (a cancelled, failed or timed-out update): sessions open again, the deferred ones now. */
   undrain(): void {
     this.draining = false;
+    this.openDeferred();
   }
 
   /** Turns running now; a turn waiting on the user (approval or question card) does not count (it survives a restart). */
@@ -755,6 +803,8 @@ export class SessionManager implements SessionHost {
       s.checkTranscript = true;
       s.taskAnchor = rec.anchor ?? "";
       s.pdfBudget = rec.pdf_budget ?? null;
+      s.deferred = !!rec.deferred;
+      s.held = rec.deferred?.held ?? [];
       s.absCwd = resolveInRoot(this.d.root, rec.spec.cwd);
       this.sessions.set(s.id, s);
       this.failCompactions(s, rec.compacting ?? []);
