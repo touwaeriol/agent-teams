@@ -463,11 +463,13 @@ func (o *Orchestrator) endThreadWork(ctx context.Context, tx *core.Tx, threadID 
 	if err != nil {
 		return err
 	}
+	merges, err := core.CancelActiveMerges(ctx, tx, threadID, "thread ended")
+	if err != nil {
+		return err
+	}
 	if !deleting {
-		for _, task := range cancelled {
-			if err := tx.EmitTask(ctx, task); err != nil {
-				return err
-			}
+		if err := emitEnded(ctx, tx, t, cancelled, merges); err != nil {
+			return err
 		}
 	}
 	sessions, err := core.ThreadLiveSessions(ctx, tx, threadID)
@@ -495,6 +497,21 @@ func (o *Orchestrator) endThreadWork(ctx context.Context, tx *core.Tx, threadID 
 	}
 	if tErr == nil {
 		o.releaseThreadMembers(ctx, tx, t, attached, sessions, cancelled)
+	}
+	return nil
+}
+
+// emitEnded emits the tasks and merge entries a thread's end cancelled.
+func emitEnded(ctx context.Context, tx *core.Tx, t core.Thread, tasks []core.Task, merges []core.MergeEntry) error {
+	for _, task := range tasks {
+		if err := tx.EmitTask(ctx, task); err != nil {
+			return err
+		}
+	}
+	for _, m := range merges {
+		if err := tx.EmitMerge(ctx, t, m); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -539,7 +556,9 @@ func (o *Orchestrator) CleanEndedThreads(ctx context.Context) {
 		WHERE th.status IN ('done','failed','archived')
 		AND (EXISTS (SELECT 1 FROM at_tasks x WHERE x.thread_id = th.id AND x.status NOT IN ('done','failed','cancelled'))
 			OR EXISTS (SELECT 1 FROM at_employees e WHERE e.current_thread_id = th.id)
-			OR EXISTS (SELECT 1 FROM at_agent_sessions s WHERE s.thread_id = th.id AND s.state <> 'closed'))`).
+			OR EXISTS (SELECT 1 FROM at_merge_queue q WHERE q.thread_id = th.id AND q.status IN ('queued','merging','ci_running'))
+			OR EXISTS (SELECT 1 FROM at_agent_sessions s JOIN at_employees e ON e.id = s.employee_id
+				WHERE s.state <> 'closed' AND (s.thread_id = th.id OR e.thread_id = th.id)))`).
 		Scan(&rows).Error
 	o.logErr("list ended threads with leaked work", err)
 	for _, r := range rows {

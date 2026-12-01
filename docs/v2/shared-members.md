@@ -42,8 +42,8 @@
 
 任务表结构不变（主键仍是 `(conversation_id, id)`，id 仍按讨论串编号 `t<n>`），只是调度不再按讨论串分开：
 
-- **可领取**：`status = 'pending'`、依赖全部 `done`（由事件维护成 `ready_at` 非空，领取查询不再逐个查依赖，见 §4.1 末尾）、所属讨论串在 `running` / `waiting`（暂停、排队、待验收的讨论串不发新任务）、岗位匹配。依赖断了的处理见 architecture.md §7.3（下游标 `blocked`）。
-- **触发**：任务新建或状态变化、成员回合结束且手里没任务、节点上线、每 10 秒兜底。调度从 `Schedule(threadID)` 改成 `Schedule(projectID)`（Valkey 频道 `sched:<project>`，调度进程按前缀订阅），同一个项目一个调度循环。
+- **可领取**：`status = 'pending'`、依赖全部 `done`（由事件维护成 `ready_at` 非空，领取查询不再逐个查依赖，见 §4.1 末尾）、所属讨论串在 `running` / `waiting` / `review`（暂停、排队的讨论串不发新任务；`review` 下组长仍可 `assign_task`，任务照常领取，否则会卡死，见 #64）、岗位匹配。依赖断了的处理见 architecture.md §7.3（下游标 `blocked`）。
+- **触发**：任务新建或状态变化、成员回合结束且手里没任务、节点上线、每 10 秒兜底。兜底扫描还会找出就绪后超过 10 分钟仍没人领的任务，给组长发一次说明原因的提醒（指定成员忙在哪个讨论串、该岗位没有空闲成员等；点名任务提示可取消后改派到岗位队列），按任务和 `ready_at` 去重。调度从 `Schedule(threadID)` 改成 `Schedule(projectID)`（Valkey 频道 `sched:<project>`，调度进程按前缀订阅），同一个项目一个调度循环。
 - **点名**：`assign_task(assignee="dev-2")` 仍然只给 dev-2；dev-2 手里有别的讨论串的任务时排队等它。
 
 ### 4.1 谁领哪个任务

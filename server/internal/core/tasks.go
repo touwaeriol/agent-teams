@@ -81,31 +81,22 @@ func CurrentTask(ctx context.Context, q DB, threadID, employee string) (Task, er
 		threadID, employee).Order("claimed_at DESC"))
 }
 
-// CancelOpenTasks cancels every unfinished task of an ended or archived thread, ending any member
-// schedules bound to them, and returns the cancelled rows (with claimed_by kept for cleanup/history).
+// CancelOpenTasks cancels every unfinished task of an ended or archived thread through
+// SetTaskStatus (residual fields cleared, schedules ended) and returns the cancelled rows, with
+// claimed_by kept for cleanup and history.
 func CancelOpenTasks(ctx context.Context, tx *Tx, threadID string) ([]Task, error) {
-	open, err := find[Task](tasks(ctx, tx).Clauses(ForUpdate).
-		Where("thread_id = ? AND status NOT IN ('done','failed','cancelled')", threadID).
+	open, err := find[Task](tasks(ctx, tx).Where("thread_id = ? AND status NOT IN ('done','failed','cancelled')", threadID).
 		Order("substring(id from 2)::int"))
-	if err != nil || len(open) == 0 {
+	if err != nil {
 		return nil, err
 	}
 	out := make([]Task, 0, len(open))
 	for _, t := range open {
-		if err := taskRow(ctx, tx, t).Updates(map[string]any{
-			"status": "cancelled", "finished_at": gorm.Expr("now()"), "updated_at": gorm.Expr("now()"),
-			"sync_pending": 0, "sync_round": "", "compact_id": "", "wait_since": nil,
-		}).Error; err != nil {
-			return nil, err
-		}
-		if err := EndTaskSchedules(ctx, tx, t); err != nil {
-			return nil, err
-		}
-		updated, err := TaskByID(ctx, tx, t.ConversationID, t.ID)
+		t, err := SetTaskStatus(ctx, tx, t, "cancelled")
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, updated)
+		out = append(out, t)
 	}
 	return out, nil
 }
