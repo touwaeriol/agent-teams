@@ -186,3 +186,28 @@ func TestUnknownSessionReopens(t *testing.T) {
 		return err == nil && m.DeliveredAt != nil
 	})
 }
+
+// TestReconcileCarriesAckedUndelivered: a session.send the daemon acknowledged (transport) but
+// never reported delivered, like t29's brief, rides in the first message of the reopen that
+// reconcile does after a daemon restart lost the session.
+func TestReconcileCarriesAckedUndelivered(t *testing.T) {
+	tm := startTeam(t)
+	tm.lead.mustCall("send_message", map[string]any{"to": "dev-1", "text": leadNote})
+	s, _ := waitSend(t, tm.n, leadNote)
+	eventually(t, "send acked", func() bool {
+		var status string
+		_ = store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT status FROM at_node_commands WHERE type = 'session.send'
+			AND body->>'msg_id' = $1`, string(s.MsgID)).Scan(&status)
+		return status == "acked"
+	})
+	tm.n.Close()
+	n2 := tm.w.connect(tm.token, nodetest.Options{Epoch: "e-restarted"})
+	items := []protocol.SessionReportItem{{SessionID: protocol.SessionID(tm.lead.session), OpenGen: protocol.OpenGen(tm.lead.gen), State: "parked", Kind: "claude"}}
+	if _, err := n2.Send(tm.w.ctx, protocol.TypeSessionsReport, protocol.SessionsReport{Sessions: items}); err != nil {
+		t.Fatal(err)
+	}
+	open, _ := waitOpen(t, n2, `"session_id":"`+tm.dev.session+`"`)
+	if open.FirstMessage == nil || open.FirstMessage.MsgID != s.MsgID || !strings.Contains(open.FirstMessage.Text, leadNote) {
+		t.Fatalf("reopen without the acked message: %+v", open.FirstMessage)
+	}
+}
