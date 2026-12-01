@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 660 {
+	if migrations.Latest() != 670 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2758,5 +2758,40 @@ func TestDropTitleStateMigration(t *testing.T) {
 	var state string
 	if err := db.QueryRow(`SELECT title_state FROM at_projects WHERE id = 'p1'`).Scan(&state); err != nil || state != "idle" {
 		t.Fatalf("title_state after down %q %v", state, err)
+	}
+}
+
+// TestProjectSortOrderMigration: 00670 adds at_projects.sort_order, numbered per user newest
+// created first (#88); Down drops it.
+func TestProjectSortOrderMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 660); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x'), ('u2', 'b@example.com', 'x');
+		INSERT INTO at_projects (id, user_id, name, delivery, created_at, updated_at) VALUES
+		  ('a', 'u1', 'old', '{}', now() - interval '3 days', now()),
+		  ('b', 'u1', 'mid', '{}', now() - interval '2 days', now() - interval '9 days'),
+		  ('c', 'u1', 'new', '{}', now() - interval '1 day', now() - interval '5 days'),
+		  ('d', 'u2', 'only', '{}', now() - interval '7 days', now())`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 670); err != nil {
+		t.Fatal(err)
+	}
+	var order string
+	if err := db.QueryRow(`SELECT string_agg(user_id || ':' || id || '=' || sort_order, ',' ORDER BY user_id, sort_order) FROM at_projects`).Scan(&order); err != nil || order != "u1:c=0,u1:b=1,u1:a=2,u2:d=0" {
+		t.Fatalf("sort_order %q %v", order, err)
+	}
+	if _, err := p.DownTo(ctx, 660); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT sort_order FROM at_projects`); err == nil {
+		t.Fatal("at_projects.sort_order survived down")
 	}
 }

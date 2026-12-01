@@ -59,6 +59,7 @@ ProjectView     = {id, name, description, context, repos: RepoRef[],   // contex
 RepoRef         = {repo: "owner/name", git_connection_id: string|null}
                    /* ProjectView 其余字段： */
                    pinned, archived, work_mode: "worktree"|"clone", auto_approve,
+                   sort_order: number,      // 用户手动排的顺序（升序，排在 pinned 之后）：新建的排最前，只有 PUT /api/projects/order 会改，活动不改（#88）
                    merge_policy,            // pr（默认）：PR 的必需 check 通过即完成，PR 留给人合并；auto：check 通过后平台按 merge_method 自动合并；manual：用户验收后平台合并（architecture.md §8.4）
                    delivery: DeliverySettings, office_layout: string, waiting: number, threads_active: number,
                    icon: string,            // '' = 名字首字母配稳定底色；一个表情；或 "color:#RRGGBB" = 首字母配该颜色
@@ -191,7 +192,8 @@ RepoItem        = {full_name, private, default_branch, used_by_projects: [{id, n
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/projects` | → `ProjectView[]`（置顶优先，再按 `updated_at`；带 `waiting` 用于侧栏数字）。`?q=` 搜索名字/描述 |
+| GET | `/api/projects` | → `ProjectView[]`（置顶优先，再按 `sort_order`、`created_at` 倒序、`id`；发消息、讨论串状态、改设置、置顶都不改顺序；带 `waiting` 用于侧栏数字）。`?q=` 搜索名字/描述 |
+| PUT | `/api/projects/order` | 用户拖动排序后保存：`{ids: string[]}`（1–1000 个，同一分组的项目按新顺序，可以只是部分项目）→ 204，发用户事件 `project`（`op: "order"`）。这些项目原来占的 `sort_order` 排序后按新顺序重新分给它们，分组外的项目位置不变。有不是自己的或不存在的 id 404 `not_found`，有已归档的 400 `archived`，空列表 422 |
 | PATCH | `/api/projects/{pid}` | 侧栏菜单：`{pinned?, archived?, name?}`（完整字段见 3.6）。`name` 改了就记 `title_source=manual`，之后自动生成的标题不覆盖它；重名 409 `project_exists`，不自动加编号 |
 | DELETE | `/api/projects/{pid}` | → 204；关闭全部会话，向用过的节点发 `git.purge` |
 | GET | `/api/projects/{pid}/coordinator` | → `{conversation_id, employee: EmployeeBrief, session_state}`；不存在则创建统筹（员工 + 对话），**不立即开会话**（第一条消息时才开） |

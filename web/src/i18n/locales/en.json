@@ -1128,6 +1128,7 @@
   "已归档": "Archived",
   "已归档 {n}": "Archived {n}",
   "已归档的讨论串要先取消归档": "Unarchive the thread first",
+  "已归档的项目不能调整顺序": "Archived projects can't be reordered",
   "已归档：侧栏收在“已归档”里。": "Archived: kept under \"Archived\" in the sidebar.",
   "已恢复": "Restored",
   "已挂载": "Mounted",
