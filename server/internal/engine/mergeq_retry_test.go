@@ -146,27 +146,32 @@ func TestMergeExceedsMaxAttemptsNotifiesLeadAndManualRetry(t *testing.T) {
 	q1, _ := core.MergeQueue(w.ctx, w.e.Core.Pool, thread.ID, true)
 	e1ID := q1[0].ID
 
+	// Attempt 1 at t=0 fails with 503 → back to queued with attempts=1.
 	w.e.Delivery.Tick(w.ctx)
 	if got, _ := core.MergeByID(w.ctx, w.e.Core.Pool, e1ID); got.Status != "queued" || got.Attempts != 1 || got.Error == "" {
 		t.Fatalf("after attempt 1: %+v", got)
 	}
+	// At t=1m (< 1×2m backoff), Tick must NOT re-claim the entry.
 	nowMu.Store(base.Add(time.Minute).UnixNano())
 	w.e.Delivery.Tick(w.ctx)
 	if got, _ := core.MergeByID(w.ctx, w.e.Core.Pool, e1ID); got.Status != "queued" || got.Attempts != 1 {
 		t.Fatalf("claimed inside 1st backoff window: %+v", got)
 	}
 
+	// At t=2m (>= 1×2m backoff), Attempt 2 runs and fails → attempts=2.
 	nowMu.Store(base.Add(2 * time.Minute).UnixNano())
 	w.e.Delivery.Tick(w.ctx)
 	if got, _ := core.MergeByID(w.ctx, w.e.Core.Pool, e1ID); got.Status != "queued" || got.Attempts != 2 {
 		t.Fatalf("after attempt 2: %+v", got)
 	}
+	// At t=5m (3m since attempt 2 < 2×2m backoff), Tick must NOT re-claim the entry.
 	nowMu.Store(base.Add(5 * time.Minute).UnixNano())
 	w.e.Delivery.Tick(w.ctx)
 	if got, _ := core.MergeByID(w.ctx, w.e.Core.Pool, e1ID); got.Status != "queued" || got.Attempts != 2 {
 		t.Fatalf("claimed inside 2nd backoff window: %+v", got)
 	}
 
+	// At t=6m (>= 2×2m since attempt 2), Attempt 3 hits MaxMergeAttempts → cancelled + lead alerted.
 	nowMu.Store(base.Add(6 * time.Minute).UnixNano())
 	w.e.Delivery.Tick(w.ctx)
 	events.wait(t, "merge", `"id":"`+e1ID+`"`, `"status":"cancelled"`)
@@ -185,8 +190,8 @@ func TestMergeExceedsMaxAttemptsNotifiesLeadAndManualRetry(t *testing.T) {
 	if !strings.Contains(text(res), "merge queue") {
 		t.Fatalf("manual retry enqueue_merge: %q", text(res))
 	}
-	w.e.Delivery.Tick(w.ctx)
-	w.e.Delivery.Tick(w.ctx)
+	w.e.Delivery.Tick(w.ctx) // queued → ci_running
+	w.e.Delivery.Tick(w.ctx) // ci_running → merged
 	events.wait(t, "task", `"id":"t1"`, `"status":"done"`)
 	lead.expectSend("[Merge · t1 · dev-1 · merged]")
 
@@ -259,9 +264,14 @@ func TestEnqueueBlockedTaskAndNoCommitReasons(t *testing.T) {
 		t.Fatalf("expected in-flight task reason, got %+v (%q)", prRunning, text(prRunning))
 	}
 
-	// Blocked t1 without remote commits (no thread branch exists yet): mergedUnchanged includes "本次没有新提交" and "未生成讨论串分支".
+	// Blocked t1 without push records: open_pr reports "可直接 enqueue_merge 或重派", and mergedUnchanged
+	// (no thread branch exists yet) includes "本次没有新提交" and "未生成讨论串分支".
 	if _, err := store.Exec(w.ctx, w.e.Core.Pool, `UPDATE at_tasks SET status = 'blocked' WHERE thread_id = $1 AND id = 't1'`, thread.ID); err != nil {
 		t.Fatal(err)
+	}
+	prBlocked := lead.call("open_pr", map[string]any{"title": "集成 PR", "body": "完成"})
+	if prBlocked.Ok || !strings.Contains(text(prBlocked), "t1") || !strings.Contains(text(prBlocked), "可直接 enqueue_merge 或重派") {
+		t.Fatalf("expected blocked-without-push reason, got %+v (%q)", prBlocked, text(prBlocked))
 	}
 	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t1"})
 	events.wait(t, "task", `"id":"t1"`, `"status":"done"`)
