@@ -222,9 +222,11 @@ func SetTaskStatus(ctx context.Context, tx *Tx, t Task, status string) (Task, er
 		return t, err
 	}
 	set := map[string]any{"status": status, "updated_at": gorm.Expr("now()"), "finished_at": gorm.Expr("NULL")}
+	if status != "running" && !(status == "blocked" && old == "running") {
+		set["nudges"] = 0
+	}
 	if finalStatus(status) {
 		set["finished_at"] = gorm.Expr("now()")
-		set["nudges"] = 0
 		set["handoff_asked"] = false
 		set["sync_pending"] = 0
 		set["sync_round"] = ""

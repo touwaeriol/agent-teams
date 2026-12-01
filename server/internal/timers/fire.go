@@ -262,7 +262,8 @@ func (r *Runner) deliverLead(ctx context.Context, tx *core.Tx, s Schedule, text,
 }
 
 // deliverMember wakes a member while it still holds the task the wake-up is bound to; a
-// TurnEnded-blocked task returns to running with nudges cleared once the wake-up goes out.
+// TurnEnded-blocked task is returned to running (and its shared member moved back to the task's
+// thread) before Delivery runs so the session keeps its task anchor and targets the right thread.
 func (r *Runner) deliverMember(ctx context.Context, tx *core.Tx, s Schedule, text string) (posted, error) {
 	e, err := core.EmployeeByID(ctx, tx, *s.EmployeeID)
 	if err != nil {
@@ -282,28 +283,25 @@ func (r *Runner) deliverMember(ctx context.Context, tx *core.Tx, s Schedule, tex
 	if !held {
 		return posted{ended: true}, skipped(fmt.Sprintf("任务 %s 已不在 %s 手上，唤醒取消", *s.TaskID, e.Name))
 	}
-	m, err := r.orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later"})
-	if err != nil || !task.BlockedByTurns() {
-		return postedMsg(m), err
+	if task.BlockedByTurns() {
+		resumed, err := r.orch.ResumeBlockedTask(ctx, tx, e, task.ConversationID, task.ID)
+		if err != nil {
+			return posted{}, err
+		}
+		if !resumed {
+			return posted{ended: true}, skipped(fmt.Sprintf("任务 %s 已不在 %s 手上，唤醒取消", *s.TaskID, e.Name))
+		}
+		e.CurrentThreadID = &task.ConversationID
 	}
-	return postedMsg(m), r.orch.ResumeBlockedTask(ctx, tx, e, task.ConversationID, task.ID)
+	m, err := r.orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later"})
+	return postedMsg(m), err
 }
 
 func holds(ctx context.Context, q core.DB, t core.Task, e core.Employee) (bool, error) {
-	if t.ClaimedBy != e.Name {
-		return false, nil
-	}
-	if t.Status == "claimed" || t.Status == "running" {
+	if t.ClaimedBy == e.Name && (t.Status == "claimed" || t.Status == "running") {
 		return true, nil
 	}
-	if !t.BlockedByTurns() {
-		return false, nil
-	}
-	_, err := core.CurrentTaskOf(ctx, q, e)
-	if errors.Is(err, core.ErrNotFound) {
-		return true, nil
-	}
-	return false, err
+	return core.HasBlockedTask(ctx, q, e, t.ConversationID, t.ID)
 }
 
 // ScheduledText is the message the target receives: the user's schedules read as before

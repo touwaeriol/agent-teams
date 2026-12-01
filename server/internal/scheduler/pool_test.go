@@ -365,3 +365,75 @@ func TestFinalStatusClearsTaskResiduals(t *testing.T) {
 		})
 	}
 }
+
+// TestNonTurnBlockClearsNudges: a task with nudges > 0 that enters merging (direct enqueue_merge
+// without complete_task) and then blocked, a legacy merging row with nudges > 0 moving to blocked,
+// or a gate hitting MaxAttempts in ReviewPlatformError all clear nudges to 0 so ResumeBlocked
+// never mistakes them for TurnEnded blocks.
+func TestNonTurnBlockClearsNudges(t *testing.T) {
+	t.Run("merging_to_blocked", func(t *testing.T) {
+		f := newTurnFixture(t)
+		// Direct enqueue_merge on a task with nudges=2: SetStatus("merging") clears nudges.
+		err := f.cs.InTx(f.ctx, func(tx *core.Tx) error {
+			cur, err := core.UpdateTask(f.ctx, tx, f.task, map[string]any{"nudges": 2})
+			if err != nil {
+				return err
+			}
+			cur, err = f.sched.SetStatus(f.ctx, tx, cur, "merging")
+			if err != nil {
+				return err
+			}
+			if cur.Nudges != 0 {
+				t.Fatalf("entering merging left nudges=%d", cur.Nudges)
+			}
+			// Simulate a pre-upgrade row that already had nudges=2 while in merging, then hits conflict/cancel -> blocked.
+			if cur, err = core.UpdateTask(f.ctx, tx, cur, map[string]any{"nudges": 2}); err != nil {
+				return err
+			}
+			_, err = f.sched.SetStatus(f.ctx, tx, cur, "blocked")
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := f.reloadTask(t, f.task.ID)
+		if got.Status != "blocked" || got.Nudges != 0 {
+			t.Fatalf("after merging->blocked: status=%s nudges=%d", got.Status, got.Nudges)
+		}
+		if err := f.cs.InTx(f.ctx, func(tx *core.Tx) error { return f.sched.ResumeBlocked(f.ctx, tx, f.sc) }); err != nil {
+			t.Fatal(err)
+		}
+		if got = f.reloadTask(t, f.task.ID); got.Status != "blocked" {
+			t.Fatalf("merging->blocked task resumed by ResumeBlocked: %s", got.Status)
+		}
+	})
+
+	t.Run("review_platform_error", func(t *testing.T) {
+		f := newTurnFixture(t)
+		var gate core.Task
+		err := f.cs.InTx(f.ctx, func(tx *core.Tx) error {
+			var err error
+			gate, err = core.InsertTask(f.ctx, tx, core.NewTask{Thread: f.thread, Assignee: "dev", Role: "dev",
+				Kind: "review", Instruction: "review t1", Parent: f.task.ID, CreatedBy: "platform"})
+			if err != nil {
+				return err
+			}
+			gate, err = core.UpdateTask(f.ctx, tx, gate, map[string]any{
+				"status": "running", "claimed_by": f.dev.Name, "claimed_at": time.Now().UTC(),
+				"attempt": MaxAttempts - 1, "nudges": 2,
+			})
+			if err != nil {
+				return err
+			}
+			gate, err = f.sched.ReviewPlatformError(f.ctx, tx, gate, "worktree mismatch")
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := f.reloadTask(t, gate.ID)
+		if got.Status != "blocked" || got.Nudges != 0 || got.ClaimedBy != "" {
+			t.Fatalf("gate after MaxAttempts platform error: status=%s nudges=%d claimed_by=%q", got.Status, got.Nudges, got.ClaimedBy)
+		}
+	})
+}

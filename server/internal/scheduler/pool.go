@@ -251,7 +251,8 @@ func (s *Scheduler) ResumeBlocked(ctx context.Context, tx *core.Tx, sc core.Sess
 	if tid == nil {
 		return nil
 	}
-	return s.orch.ResumeBlockedTask(ctx, tx, sc.Employee, *tid, "")
+	_, err := s.orch.ResumeBlockedTask(ctx, tx, sc.Employee, *tid, "")
+	return err
 }
 
 // autoPush pushes the member's committed work at the end of a turn, at most once per

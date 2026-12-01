@@ -411,7 +411,7 @@ func (s *Scheduler) retryReviewSync(ctx context.Context, tx *core.Tx, t core.Thr
 // for a fresh claim until MaxAttempts; then it is blocked and the lead is told.
 func (s *Scheduler) reviewPlatformError(ctx context.Context, tx *core.Tx, t core.Thread, gate core.Task, why string) (core.Task, error) {
 	clear := map[string]any{"sync": map[string]core.TaskSync{}, "sync_pending": 0, "sync_round": "", "wait_since": nil,
-		"attempt": gate.Attempt + 1}
+		"nudges": 0, "attempt": gate.Attempt + 1}
 	if err := tx.EmitActivity(ctx, t.ProjectID, &t.ID, "platform", msg.T("{gate} {task} 平台错误：{why}", "gate", msg.T(gateName(gate)), "task", gate.ID, "why", clip(why, 200))); err != nil {
 		return gate, err
 	}

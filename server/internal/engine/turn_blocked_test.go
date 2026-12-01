@@ -152,8 +152,12 @@ func TestBlockedTaskWakeUpDeliversAndResumes(t *testing.T) {
 
 	dueNow(t, tm, id)
 	fireDue(t, tm)
-	if send := tm.dev.expectSend("【定时唤醒：检查 PR CI】"); !strings.Contains(send.Text, "查看 CI 状态") {
+	send := tm.dev.expectSend("【定时唤醒：检查 PR CI】")
+	if !strings.Contains(send.Text, "查看 CI 状态") {
 		t.Fatalf("wake-up text %q", send.Text)
+	}
+	if send.Anchor != nil {
+		t.Fatalf("wake-up cleared or overwrote session anchor: %q", *send.Anchor)
 	}
 	if runs := runsOf(t, tm, id); len(runs) != 1 || runs[0].Outcome != timers.RunDelivered {
 		t.Fatalf("runs %+v", runs)
@@ -256,5 +260,63 @@ func TestReportProgressResetsNudges(t *testing.T) {
 	nudge := tm.dev.expectSend("[平台提醒] 任务 t1 还没有完成")
 	if strings.Contains(nudge.Text, "schedule_create") {
 		t.Fatalf("expected 1st nudge after reset, got %q", nudge.Text)
+	}
+}
+
+// TestBlockedWakeUpMovesSharedMemberBack: if a shared member's task in thread #1 becomes blocked,
+// the member works on thread #2's task and finishes it (staying idle in #2), and #1's wake-up then
+// fires, the member is moved back to #1 (closing #2's session with switch_thread), the wake-up is
+// recorded in #1 and opens a fresh #1 session carrying t1's anchor, and #1's t1 returns to running.
+func TestBlockedWakeUpMovesSharedMemberBack(t *testing.T) {
+	tm := sharedTeam(t)
+	one, lead1 := tm.openThread(t, "One", nil)
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "task of one", "main": "做"})
+	dev1One, _ := startTask(t, tm, "dev-1", "task of one")
+	res := dev1One.mustCall("schedule_create", map[string]any{"name": "回看一", "in_minutes": 30, "message": "检查讨论串一的测试"})
+	id := scheduleID.FindString(text(res))
+
+	// Simulate #1's t1 having been marked blocked by TurnEnded, freeing dev-1 for #2.
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Table("at_tasks").
+		Where("conversation_id = ? AND id = 't1'", one.ID).
+		Updates(map[string]any{"status": "blocked", "nudges": scheduler.BlockAfterNudges}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	two, lead2 := tm.openThread(t, "Two", nil)
+	lead2.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "task of two", "main": "做"})
+	ctx, cancel := tm.w.waitCtx()
+	defer cancel()
+	if _, err := tm.n.Wait(ctx, protocol.TypeSessionClose, dev1One.mine); err != nil {
+		t.Fatalf("close #1 session on switch to #2: %v", err)
+	}
+	dev1Two, _ := startTask(t, tm, "dev-1", "task of two")
+	dev1Two.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "two done"})
+	lead2.expectSend("[Task t1 · dev-1 · done] two done")
+
+	// dev-1 is now idle in #2 with a live #2 session; firing #1's wake-up must switch it back to #1.
+	dueNow(t, tm, id)
+	fireDue(t, tm)
+	if _, err := tm.n.Wait(ctx, protocol.TypeSessionClose, dev1Two.mine); err != nil {
+		t.Fatalf("close #2 session on wake-up switch back to #1: %v", err)
+	}
+	_, open := expectOpen(t, tm.w, tm.n, "dev-1")
+	if open.Cwd != protocol.RelPath("projects/"+tm.projectID+"/threads/1/dev-1") {
+		t.Fatalf("reopened cwd = %s, want thread 1", open.Cwd)
+	}
+	if open.FirstMessage == nil || !strings.Contains(open.FirstMessage.Text, "【定时唤醒：回看一】") {
+		t.Fatalf("first message on reopened #1 session: %+v", open.FirstMessage)
+	}
+	if open.Anchor == nil || !strings.Contains(*open.Anchor, "[任务锚点]") || !strings.Contains(*open.Anchor, "task of one") {
+		t.Fatalf("reopened #1 session anchor = %v", open.Anchor)
+	}
+	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND content LIKE '%定时唤醒：回看一%'`, one.ID); n != 1 {
+		t.Fatalf("wake-up messages in #1 = %d, want 1", n)
+	}
+	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND content LIKE '%定时唤醒：回看一%'`, two.ID); n != 0 {
+		t.Fatalf("wake-up leaked into #2 conversation: %d", n)
+	}
+	t1, err := core.TaskByID(tm.w.ctx, tm.w.e.Core.Pool, one.ID, "t1")
+	if err != nil || t1.Status != "running" || t1.Nudges != 0 {
+		t.Fatalf("#1 t1 after wake-up: %+v err=%v", t1, err)
 	}
 }
