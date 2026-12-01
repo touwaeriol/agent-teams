@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"gorm.io/gorm"
 
@@ -200,6 +201,62 @@ func SessionTask(ctx context.Context, q DB, sc SessionContext) (Task, error) {
 		return task, ErrNotFound
 	}
 	return task, nil
+}
+
+// HasBlockedSessionTask reports whether the session's member has a TurnEnded-blocked task
+// (status = 'blocked' and nudges > 0) in the session's live thread and holds no claimed or
+// running task now.
+func HasBlockedSessionTask(ctx context.Context, q DB, sc SessionContext) (bool, error) {
+	g, ok, err := blockedSessionTask(ctx, q, sc)
+	if err != nil || !ok {
+		return false, err
+	}
+	n, err := count(g)
+	return n > 0, err
+}
+
+// LockBlockedSessionTask locks FOR UPDATE the newest TurnEnded-blocked task of the session's
+// member in the session's live thread (ErrNotFound when there is none or the member holds a
+// claimed/running task). Lock the project row first when emitting events on the task.
+func LockBlockedSessionTask(ctx context.Context, tx *Tx, sc SessionContext) (Task, error) {
+	g, ok, err := blockedSessionTask(ctx, tx, sc)
+	if err != nil {
+		return Task{}, err
+	}
+	if !ok {
+		return Task{}, ErrNotFound
+	}
+	return take[Task](g.Clauses(ForUpdate).Order("claimed_at DESC"))
+}
+
+func blockedSessionTask(ctx context.Context, q DB, sc SessionContext) (*gorm.DB, bool, error) {
+	e := sc.Employee
+	tid := sessionThread(sc)
+	if e.Tier != "member" || sc.Session.State == "closed" || tid == nil {
+		return nil, false, nil
+	}
+	if _, err := CurrentTaskOf(ctx, q, e); err == nil {
+		return nil, false, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return nil, false, err
+	}
+	g := tasks(ctx, q).
+		Where("thread_id = ? AND claimed_by = ? AND status = 'blocked' AND nudges > 0", *tid, e.Name).
+		Where("thread_id IN (SELECT id FROM at_threads WHERE id = ? AND status NOT IN ('done','failed','archived'))", *tid)
+	if e.ProjectMember() {
+		g = g.Where("NOT EXISTS (SELECT 1 FROM at_employees l WHERE l.thread_id = at_tasks.thread_id AND l.name = at_tasks.claimed_by)")
+	}
+	return g, true, nil
+}
+
+func sessionThread(sc SessionContext) *string {
+	if !sc.Employee.ProjectMember() {
+		return sc.Employee.WorkThreadID()
+	}
+	if sc.Session.ThreadID != nil {
+		return sc.Session.ThreadID
+	}
+	return sc.Employee.CurrentThreadID
 }
 
 // ProjectOwner returns the id of the user who owns a project.

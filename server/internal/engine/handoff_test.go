@@ -109,6 +109,8 @@ func TestTaskHandoff(t *testing.T) {
 	auto := push(t, w, gh, n, "thread/1/dev-1", "sha-dev-1b")
 	dev.expectSend("[平台提醒] 任务 t2 还没有完成")
 	dev.event("turn_ended", ended)
+	dev.expectSend("schedule_create")
+	dev.event("turn_ended", ended)
 	lead.expectSend("[Task t2 · dev-1 · 需要关注]")
 	if f, ok := takeNow(n, protocol.TypeGitPush); ok {
 		t.Fatalf("pushed again within AutoPushEvery: %s (first %s)", f.Body, auto.JobID)

@@ -1,0 +1,168 @@
+package engine_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
+	"github.com/touwaeriol/agent-teams/server/internal/timers"
+)
+
+func endMemberTurn(a *fakeAgent) {
+	a.event("turn_ended", func(e *protocol.SessionEvent) {
+		sub, isErr, turns, ms := "success", false, 1, 10
+		usage := json.RawMessage(`{"input_tokens":10,"output_tokens":5}`)
+		cost := 0.01
+		e.ResultSubtype, e.IsError, e.NumTurns, e.DurationMS, e.Usage, e.CostUSD = &sub, &isErr, &turns, &ms, &usage, &cost
+	})
+}
+
+// TestMemberWakeUpSkipsNudgeAndBlocked: while a member has an active one-off schedule bound to its
+// task (e.g. waiting on CI or a long test), ended turns neither send nudges nor mark the task blocked.
+func TestMemberWakeUpSkipsNudgeAndBlocked(t *testing.T) {
+	tm := startTeam(t)
+	res := tm.dev.mustCall("schedule_create", map[string]any{"name": "等全量测试", "in_minutes": 20, "message": "检查测试结果"})
+	id := scheduleID.FindString(text(res))
+
+	for range scheduler.BlockAfterNudges + 1 {
+		endMemberTurn(tm.dev)
+	}
+	ctx, cancel := context.WithTimeout(tm.w.ctx, 400*time.Millisecond)
+	defer cancel()
+	if f, err := tm.n.Wait(ctx, protocol.TypeSessionSend, func(f nodetest.Frame) bool {
+		return tm.dev.mine(f) && strings.Contains(string(f.Body), "平台提醒")
+	}); err == nil {
+		t.Fatalf("member with active wake-up was nudged: %s", f.Body)
+	}
+	var row core.Task
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Where("conversation_id = ? AND id = 't1'", tm.thread.ID).Take(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != "running" || row.Nudges != 0 {
+		t.Fatalf("task with active wake-up: status=%s nudges=%d", row.Status, row.Nudges)
+	}
+
+	// Once the one-off wake-up fires (status becomes done), subsequent idle turn ends count nudges normally.
+	dueNow(t, tm, id)
+	fireDue(t, tm)
+	tm.dev.expectSend("【定时唤醒：等全量测试】")
+	if s := scheduleOf(t, tm, id); s.Status != timers.StatusDone {
+		t.Fatalf("fired schedule status=%s", s.Status)
+	}
+	endMemberTurn(tm.dev)
+	tm.dev.expectSend("[平台提醒] 任务 t1 还没有完成")
+}
+
+// TestBlockedMemberResumesOnActivity: a member marked blocked after BlockAfterNudges ended turns
+// automatically returns to running with nudges=0 upon a tool call or new turn activity.
+func TestBlockedMemberResumesOnActivity(t *testing.T) {
+	for _, how := range []string{"turn_started", "tool_started", "mcp_tool"} {
+		t.Run(how, func(t *testing.T) {
+			tm := startTeam(t)
+			endMemberTurn(tm.dev)
+			tm.dev.expectSend("[平台提醒] 任务 t1 还没有完成")
+			endMemberTurn(tm.dev)
+			tm.dev.expectSend("schedule_create")
+			endMemberTurn(tm.dev)
+			tm.lead.expectSend("[Task t1 · dev-1 · 需要关注]")
+
+			load := func() core.Task {
+				var row core.Task
+				if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Where("conversation_id = ? AND id = 't1'", tm.thread.ID).Take(&row).Error; err != nil {
+					t.Fatal(err)
+				}
+				return row
+			}
+			if got := load(); got.Status != "blocked" || got.Nudges != scheduler.BlockAfterNudges {
+				t.Fatalf("before activity: status=%s nudges=%d", got.Status, got.Nudges)
+			}
+
+			switch how {
+			case "turn_started":
+				turnStarted(tm.dev)
+			case "tool_started":
+				tm.dev.event("tool_started", func(e *protocol.SessionEvent) {
+					tool, cat, id, sum := "Bash", "shell", "tu1", "go test ./..."
+					e.Tool, e.Category, e.ToolUseID, e.Summary = &tool, &cat, &id, &sum
+				})
+			case "mcp_tool":
+				tm.dev.mustCall("report_progress", map[string]any{"text": "继续收尾"})
+			}
+
+			eventually(t, "resumed via "+how, func() bool {
+				got := load()
+				return got.Status == "running" && got.Nudges == 0
+			})
+		})
+	}
+}
+
+// TestCancelledTaskClearsResiduals: cancelling a blocked or nudged task leaves status=cancelled and
+// clears nudges and wake-ups, without reviving to running when the stop notice runs a turn.
+func TestCancelledTaskClearsResiduals(t *testing.T) {
+	tm := startTeam(t)
+	endMemberTurn(tm.dev)
+	tm.dev.expectSend("[平台提醒] 任务 t1 还没有完成")
+	endMemberTurn(tm.dev)
+	tm.dev.expectSend("schedule_create")
+	endMemberTurn(tm.dev)
+	tm.lead.expectSend("[Task t1 · dev-1 · 需要关注]")
+
+	tm.lead.mustCall("cancel_task", map[string]any{"task_id": "t1", "reason": "方案调整"})
+	tm.dev.expectSend("[Task t1 · cancelled]")
+
+	// The stop notice triggers a turn on dev-1: t1 must stay cancelled with nudges=0.
+	turnStarted(tm.dev)
+	endMemberTurn(tm.dev)
+	eventually(t, "turn recorded", func() bool {
+		var n int64
+		_ = tm.w.e.Core.Pool.Gorm(tm.w.ctx).Table("at_usage").Where("thread_id = ?", tm.thread.ID).Count(&n).Error
+		return n >= 4
+	})
+
+	var row core.Task
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Where("conversation_id = ? AND id = 't1'", tm.thread.ID).Take(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != "cancelled" || row.Nudges != 0 || row.FinishedAt == nil {
+		t.Fatalf("after cancel: status=%s nudges=%d finished_at=%v", row.Status, row.Nudges, row.FinishedAt)
+	}
+}
+
+// TestBlockedTaskWakeUpDeliversAndResumes: if a task held by the member is already blocked when its
+// bound wake-up fires, holds() still treats it as the member's, delivers the wake-up (not skipped),
+// and transitions the task back to running with nudges=0.
+func TestBlockedTaskWakeUpDeliversAndResumes(t *testing.T) {
+	tm := startTeam(t)
+	res := tm.dev.mustCall("schedule_create", map[string]any{"name": "检查 PR CI", "in_minutes": 20, "message": "查看 CI 状态"})
+	id := scheduleID.FindString(text(res))
+
+	// Simulate a task already in blocked (e.g. pre-existing row before upgrade).
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Table("at_tasks").
+		Where("conversation_id = ? AND id = 't1'", tm.thread.ID).
+		Updates(map[string]any{"status": "blocked", "nudges": 2}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	dueNow(t, tm, id)
+	fireDue(t, tm)
+	if send := tm.dev.expectSend("【定时唤醒：检查 PR CI】"); !strings.Contains(send.Text, "查看 CI 状态") {
+		t.Fatalf("wake-up text %q", send.Text)
+	}
+	if runs := runsOf(t, tm, id); len(runs) != 1 || runs[0].Outcome != timers.RunDelivered {
+		t.Fatalf("runs %+v", runs)
+	}
+	var row core.Task
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Where("conversation_id = ? AND id = 't1'", tm.thread.ID).Take(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != "running" || row.Nudges != 0 {
+		t.Fatalf("after wake-up on blocked task: status=%s nudges=%d", row.Status, row.Nudges)
+	}
+}

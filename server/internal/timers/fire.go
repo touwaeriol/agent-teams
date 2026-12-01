@@ -261,7 +261,8 @@ func (r *Runner) deliverLead(ctx context.Context, tx *core.Tx, s Schedule, text,
 	return postedMsg(m), err
 }
 
-// deliverMember wakes a member while it still holds the task the wake-up is bound to.
+// deliverMember wakes a member while it still holds the task the wake-up is bound to; a blocked
+// task returns to running with nudges cleared once the wake-up goes out.
 func (r *Runner) deliverMember(ctx context.Context, tx *core.Tx, s Schedule, text string) (posted, error) {
 	e, err := core.EmployeeByID(ctx, tx, *s.EmployeeID)
 	if err != nil {
@@ -275,11 +276,29 @@ func (r *Runner) deliverMember(ctx context.Context, tx *core.Tx, s Schedule, tex
 		return posted{}, err
 	}
 	m, err := r.orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later"})
-	return postedMsg(m), err
+	if err != nil || task.Status != "blocked" {
+		return postedMsg(m), err
+	}
+	return postedMsg(m), r.resumeBlockedTask(ctx, tx, e, task)
+}
+
+func (r *Runner) resumeBlockedTask(ctx context.Context, tx *core.Tx, e core.Employee, t core.Task) error {
+	cur, err := core.LockTask(ctx, tx, t.ConversationID, t.ID)
+	if err != nil || cur.Status != "blocked" || cur.ClaimedBy != e.Name {
+		return ignoreMissing(err)
+	}
+	if cur, err = core.UpdateTask(ctx, tx, cur, map[string]any{"nudges": 0}); err != nil {
+		return err
+	}
+	if cur, err = core.SetTaskStatus(ctx, tx, cur, "running"); err != nil {
+		return err
+	}
+	r.orch.Touch(tx, e.ID, "task:"+cur.ID)
+	return tx.EmitTask(ctx, cur)
 }
 
 func holds(t core.Task, e core.Employee) bool {
-	return t.ClaimedBy == e.Name && (t.Status == "claimed" || t.Status == "running")
+	return t.ClaimedBy == e.Name && (t.Status == "claimed" || t.Status == "running" || t.Status == "blocked")
 }
 
 // ScheduledText is the message the target receives: the user's schedules read as before

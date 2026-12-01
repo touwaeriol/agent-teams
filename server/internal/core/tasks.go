@@ -141,7 +141,7 @@ func stampReadyTask(ctx context.Context, tx *Tx, conversationID, id string) erro
 // anchor quotes and the long-task metrics (shared-members.md §5.2). A requeued or (re)claimed
 // task starts them afresh.
 func WithAttemptReset(set map[string]any) map[string]any {
-	out := map[string]any{"progress": "", "compactions": 0, "ctx_start": nil, "ctx_end": nil, "split_hinted": false}
+	out := map[string]any{"nudges": 0, "handoff_asked": false, "progress": "", "compactions": 0, "ctx_start": nil, "ctx_end": nil, "split_hinted": false}
 	maps.Copy(out, set)
 	return out
 }
@@ -220,12 +220,19 @@ func SetTaskStatus(ctx context.Context, tx *Tx, t Task, status string) (Task, er
 	if err != nil {
 		return t, err
 	}
-	finished := gorm.Expr("NULL")
+	set := map[string]any{"status": status, "updated_at": gorm.Expr("now()"), "finished_at": gorm.Expr("NULL")}
 	if finalStatus(status) {
-		finished = gorm.Expr("now()")
+		set["finished_at"] = gorm.Expr("now()")
+		set["nudges"] = 0
+		set["handoff_asked"] = false
+		set["sync_pending"] = 0
+		set["sync_round"] = ""
+		set["compact_id"] = ""
+		set["wait_since"] = nil
+		set["reserved_for"] = ""
+		set["reserved_until"] = nil
 	}
-	err = taskRow(ctx, tx, t).Updates(map[string]any{"status": status, "updated_at": gorm.Expr("now()"),
-		"finished_at": finished}).Error
+	err = taskRow(ctx, tx, t).Updates(set).Error
 	if err != nil {
 		return t, err
 	}
