@@ -42,7 +42,7 @@ func TestCredentialFullSlotsDoNotBlock(t *testing.T) {
 			<-credSlots
 		}
 	}()
-	e := &Engine{log: slog.New(slog.NewTextHandler(io.Discard, nil)), now: time.Now}
+	e := &Engine{log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: time.Now}
 	done := make(chan error, 1)
 	go func() {
 		done <- e.Credential(context.Background(), store.Node{ID: "n1"}, &protocol.CredRequest{ReqID: "r1", Host: "github.com", Path: "o/r.git", Purpose: "read"})

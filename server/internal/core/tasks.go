@@ -30,7 +30,8 @@ func LockTask(ctx context.Context, tx *Tx, conversationID, id string) (Task, err
 	return take[Task](tasks(ctx, tx).Clauses(ForUpdate).Where("conversation_id = ? AND id = ?", conversationID, id))
 }
 
-// SetTaskProgress keeps the latest report_progress of the employee's current task (if any).
+// SetTaskProgress keeps the latest report_progress of the employee's current task (if any) and
+// resets its turn-end nudges.
 func SetTaskProgress(ctx context.Context, tx *Tx, e Employee, text string) error {
 	task, err := CurrentTaskOf(ctx, tx, e)
 	if errors.Is(err, ErrNotFound) {
@@ -42,7 +43,7 @@ func SetTaskProgress(ctx context.Context, tx *Tx, e Employee, text string) error
 	if r := []rune(text); len(r) > 2000 {
 		text = string(r[:2000])
 	}
-	return taskRow(ctx, tx, task).Update("progress", text).Error
+	return taskRow(ctx, tx, task).Updates(map[string]any{"progress": text, "nudges": 0}).Error
 }
 
 // LockTaskByCompact loads FOR UPDATE the claimed task that waits for session.compacted of compactID.
@@ -73,10 +74,31 @@ func ThreadTasks(ctx context.Context, q DB, threadID string, f TaskFilter) ([]Ta
 	return find[Task](g.Order("substring(id from 2)::int"))
 }
 
-// CurrentTask is the claimed/running task of an employee in a thread.
+// CurrentTask is the claimed/running task of an employee in an active (non-ended, non-archived) thread.
 func CurrentTask(ctx context.Context, q DB, threadID, employee string) (Task, error) {
-	return take[Task](tasks(ctx, q).Where("thread_id = ? AND claimed_by = ? AND status IN ('claimed','running')",
+	return take[Task](tasks(ctx, q).Where(`thread_id = ? AND claimed_by = ? AND status IN ('claimed','running')
+		AND EXISTS (SELECT 1 FROM at_threads th WHERE th.id = at_tasks.thread_id AND th.status NOT IN ('done','failed','archived'))`,
 		threadID, employee).Order("claimed_at DESC"))
+}
+
+// CancelOpenTasks cancels every unfinished task of an ended or archived thread through
+// SetTaskStatus (residual fields cleared, schedules ended) and returns the cancelled rows, with
+// claimed_by kept for cleanup and history.
+func CancelOpenTasks(ctx context.Context, tx *Tx, threadID string) ([]Task, error) {
+	open, err := find[Task](tasks(ctx, tx).Where("thread_id = ? AND status NOT IN ('done','failed','cancelled')", threadID).
+		Order("substring(id from 2)::int"))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Task, 0, len(open))
+	for _, t := range open {
+		t, err := SetTaskStatus(ctx, tx, t, "cancelled")
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, nil
 }
 
 // NewTask is what InsertTask stores (a new task is always pending).
@@ -141,7 +163,7 @@ func stampReadyTask(ctx context.Context, tx *Tx, conversationID, id string) erro
 // anchor quotes and the long-task metrics (shared-members.md §5.2). A requeued or (re)claimed
 // task starts them afresh.
 func WithAttemptReset(set map[string]any) map[string]any {
-	out := map[string]any{"progress": "", "compactions": 0, "ctx_start": nil, "ctx_end": nil, "split_hinted": false}
+	out := map[string]any{"nudges": 0, "handoff_asked": false, "progress": "", "compactions": 0, "ctx_start": nil, "ctx_end": nil, "split_hinted": false}
 	maps.Copy(out, set)
 	return out
 }
@@ -220,12 +242,21 @@ func SetTaskStatus(ctx context.Context, tx *Tx, t Task, status string) (Task, er
 	if err != nil {
 		return t, err
 	}
-	finished := gorm.Expr("NULL")
-	if finalStatus(status) {
-		finished = gorm.Expr("now()")
+	set := map[string]any{"status": status, "updated_at": gorm.Expr("now()"), "finished_at": gorm.Expr("NULL")}
+	if status != "running" && !(status == "blocked" && old == "running") {
+		set["nudges"] = 0
 	}
-	err = taskRow(ctx, tx, t).Updates(map[string]any{"status": status, "updated_at": gorm.Expr("now()"),
-		"finished_at": finished}).Error
+	if finalStatus(status) {
+		set["finished_at"] = gorm.Expr("now()")
+		set["handoff_asked"] = false
+		set["sync_pending"] = 0
+		set["sync_round"] = ""
+		set["compact_id"] = ""
+		set["wait_since"] = nil
+		set["reserved_for"] = ""
+		set["reserved_until"] = nil
+	}
+	err = taskRow(ctx, tx, t).Updates(set).Error
 	if err != nil {
 		return t, err
 	}

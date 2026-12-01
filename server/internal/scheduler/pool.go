@@ -187,11 +187,21 @@ func (s *Scheduler) TaskDelivered(ctx context.Context, tx *core.Tx, m core.Messa
 	return briefDelivered(ctx, tx, task, sessionID)
 }
 
-// nudgeText reminds a member whose turn ended with the task still open (§7.3).
-const nudgeText = "[平台提醒] 任务 %s 还没有完成：如果已经做完，请调用 complete_task(task_id=\"%s\", summary=…)；没做完请继续。"
+// BlockAfterNudges is how many ended turns with a running task still open (and no active wake-up
+// scheduled on it) mark the task blocked and notify the lead (§7.3).
+const BlockAfterNudges = 3
 
-// TurnEnded nudges once, then marks the task blocked and tells the lead. A project member's
-// ended turn may free it for a task of another thread (shared-members.md §4.1): a pass follows.
+// nudgeText reminds a member whose turn ended with the task still open (§7.3); nudgeScheduleHint
+// is appended on the second reminder before the task becomes blocked.
+const (
+	nudgeText         = "[平台提醒] 任务 %s 还没有完成：如果已经做完，请调用 complete_task(task_id=\"%s\", summary=…)；没做完请继续。"
+	nudgeScheduleHint = "等待时请用 schedule_create 设唤醒后再结束回合。"
+)
+
+// TurnEnded nudges twice (adding a schedule_create hint on the second), then on the
+// BlockAfterNudges-th ended turn marks the task blocked and tells the lead. While an active
+// one-off wake-up is bound to the task, no nudge is counted or sent. A project member's ended
+// turn may free it for a task of another thread (shared-members.md §4.1): a pass follows.
 func (s *Scheduler) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext) error {
 	e := sc.Employee
 	if e.Tier != "member" {
@@ -207,13 +217,19 @@ func (s *Scheduler) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionC
 	if err := s.autoPush(ctx, tx, e, task); err != nil {
 		return err
 	}
+	if woken, err := core.HasTaskWakeup(ctx, tx, e.ID, task); err != nil || woken {
+		return err
+	}
 	task, err = core.UpdateTask(ctx, tx, task, map[string]any{"nudges": task.Nudges + 1})
 	if err != nil {
 		return err
 	}
-	if task.Nudges < 2 {
-		_, err := s.orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: fmt.Sprintf(nudgeText, task.ID, task.ID),
-			Kind: "system", Priority: "later"})
+	if task.Nudges < BlockAfterNudges {
+		text := fmt.Sprintf(nudgeText, task.ID, task.ID)
+		if task.Nudges > 1 {
+			text += nudgeScheduleHint
+		}
+		_, err := s.orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later"})
 		return err
 	}
 	task, err = s.setStatus(ctx, tx, task, "blocked")
@@ -224,7 +240,22 @@ func (s *Scheduler) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionC
 	if err != nil {
 		return err
 	}
-	return s.notifyLead(ctx, tx, th, fmt.Sprintf("[Task %s · %s · 需要关注] 两次回合结束都没有调用 complete_task，任务已标为 blocked。", task.ID, e.Name))
+	return s.notifyLead(ctx, tx, th, fmt.Sprintf("[Task %s · %s · 需要关注] 累计 %d 次回合结束都没有调用 complete_task，任务已标为 blocked。",
+		task.ID, e.Name, task.Nudges))
+}
+
+// ResumeBlocked returns a member's TurnEnded-blocked task to running and resets nudges when the
+// member resumes activity (a new turn or a tool call).
+func (s *Scheduler) ResumeBlocked(ctx context.Context, tx *core.Tx, sc core.SessionContext) error {
+	tid := core.SessionThread(sc)
+	if tid == nil {
+		return nil
+	}
+	_, err := s.orch.ResumeBlockedTask(ctx, tx, sc.Employee, *tid, "")
+	if errors.Is(err, orchestrator.ErrBusyElsewhere) {
+		return nil
+	}
+	return err
 }
 
 // autoPush pushes the member's committed work at the end of a turn, at most once per

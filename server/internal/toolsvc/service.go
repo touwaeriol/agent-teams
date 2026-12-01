@@ -94,6 +94,8 @@ type Service struct {
 // Reviewer is the approvals engine as review_permission needs it.
 type Reviewer interface {
 	LeadReview(ctx context.Context, tx *core.Tx, lead core.Employee, threadID, requestID, decision, reason string) (string, error)
+	// TaskEnded settles an open permission card of a task that has ended.
+	TaskEnded(ctx context.Context, tx *core.Tx, q core.Question, note string) error
 }
 
 // New builds the service and hooks its continuations into the scheduler and delivery engines.
@@ -175,6 +177,9 @@ func (s *Service) start(ctx context.Context, tx *core.Tx, m *protocol.ToolCall) 
 	c, res := s.prepare(ctx, tx, m)
 	if c == nil {
 		return res, true, nil
+	}
+	if err := s.sched.ResumeBlocked(ctx, tx, c.sc); err != nil {
+		return Result{}, false, err
 	}
 	err = tx.Savepoint(ctx, func(sub *core.Tx) error {
 		var herr error

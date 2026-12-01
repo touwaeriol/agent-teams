@@ -58,7 +58,8 @@ func currentWork(ctx context.Context, tx *core.Tx, emp core.Employee) (core.Task
 		return core.Task{}, false, nil
 	}
 	var n int64
-	err = tx.Gorm(ctx).Model(&core.Task{}).Where("thread_id = ? AND claimed_by = ? AND status IN ('review','decision','merging')",
+	err = tx.Gorm(ctx).Model(&core.Task{}).Where(`thread_id = ? AND claimed_by = ? AND status IN ('review','decision','merging')
+		AND EXISTS (SELECT 1 FROM at_threads th WHERE th.id = at_tasks.thread_id AND th.status NOT IN ('done','failed','archived'))`,
 		*emp.WorkThreadID(), emp.Name).Count(&n).Error
 	return core.Task{}, n > 0, err
 }

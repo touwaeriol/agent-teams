@@ -503,6 +503,11 @@ func (e *Engine) cancelCard(ctx context.Context, tx *core.Tx, q core.Question, b
 	return e.refreshThread(ctx, tx, closed)
 }
 
+// TaskEnded denies an open card of a task that has ended, so a turn waiting on it goes on.
+func (e *Engine) TaskEnded(ctx context.Context, tx *core.Tx, q core.Question, note string) error {
+	return e.resolve(ctx, tx, q, "deny", DecidedTaskEnded, note)
+}
+
 // SessionGone cancels the session's open cards that are not in keep (crash, close).
 func (e *Engine) SessionGone(ctx context.Context, tx *core.Tx, sessionID string, keep []string) error {
 	open, err := core.OpenApprovals(ctx, tx, sessionID)

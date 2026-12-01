@@ -157,6 +157,7 @@ func (e *Engine) Start(ctx context.Context) {
 		e.log.Error("background jobs not started", "err", err)
 	}
 	go func() {
+		e.Orch.CleanEndedThreads(ctx)
 		e.Orch.WarmAll(ctx)
 		e.Orch.StartAllQueued(ctx)
 	}()

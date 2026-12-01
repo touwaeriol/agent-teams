@@ -264,3 +264,89 @@ func TestClaimableGateNotByLegacyName(t *testing.T) {
 		t.Fatalf("not_by with an active legacy reviewer-2 in the thread %q", got)
 	}
 }
+
+// TestClaimableReviewAndLegacyShadow: tasks in a review thread remain claimable (and keep the
+// project in ProjectsWithWork); a named assignee hidden in the thread by a retired legacy member
+// falls back to the role pool (NamedActive=false).
+func TestClaimableReviewAndLegacyShadow(t *testing.T) {
+	w := newStaffWorld(t)
+	w.ensure(lead(), member("dev", 2))
+	a := w.thread("A")
+	w.exec(`UPDATE at_threads SET status = 'review' WHERE id = $1`, a.ID)
+
+	var named, pooled Task
+	w.tx(func(tx *Tx) error {
+		var err error
+		if named, err = InsertTask(w.ctx, tx, NewTask{Thread: a, Assignee: "dev-1", Role: "dev"}); err != nil {
+			return err
+		}
+		pooled, err = InsertTask(w.ctx, tx, NewTask{Thread: a, Assignee: "dev", Role: "dev"})
+		return err
+	})
+	pids, err := ProjectsWithWork(w.ctx, w.s.Pool)
+	if err != nil || !slices.Equal(pids, []string{"p1"}) {
+		t.Fatalf("projects with work in review: %v %v", pids, err)
+	}
+	q, err := ClaimableTasks(w.ctx, w.s.Pool, "p1", []string{"dev"})
+	if err != nil || len(q) != 2 || !q[0].NamedActive || q[1].NamedActive {
+		t.Fatalf("claimable in review: %+v %v", q, err)
+	}
+
+	shadow := w.legacy(a, "dev-1")
+	w.exec(`UPDATE at_employees SET active = false WHERE id = $1`, shadow.ID)
+	q, err = ClaimableTasks(w.ctx, w.s.Pool, "p1", []string{"dev"})
+	if err != nil || len(q) != 2 {
+		t.Fatalf("claimable with retired legacy shadow: %+v %v", q, err)
+	}
+	for _, x := range q {
+		if x.ID == named.ID && x.NamedActive {
+			t.Fatalf("named_active remained true when shadowed by retired legacy dev-1: %+v", x)
+		}
+		if x.ID == pooled.ID && x.NamedActive {
+			t.Fatalf("pooled task marked named_active: %+v", x)
+		}
+	}
+
+	dev2, _ := ProjectMemberByName(w.ctx, w.s.Pool, "p1", "dev-2")
+	w.tx(func(tx *Tx) error {
+		s, err := InsertSession(w.ctx, tx, NewSession{EmployeeID: dev2.ID, NodeID: "n1", Runtime: "claude", Cwd: "x", ThreadID: &a.ID})
+		if err != nil {
+			return err
+		}
+		if err := SetSessionState(w.ctx, tx, s.ID, "active"); err != nil {
+			return err
+		}
+		return SetInTurn(w.ctx, tx, s.ID, true)
+	})
+	idle, err := IdleMembers(w.ctx, w.s.Pool, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx := slices.IndexFunc(idle, func(m IdleMember) bool { return m.ID == dev2.ID })
+	if idx < 0 || idle[idx].TurnThread != a.ID {
+		t.Fatalf("dev-2 idle turn node: %+v", idle)
+	}
+
+	// Archiving thread A ignores any leaked running/review tasks, current_thread_id, and in_turn sessions there.
+	w.exec(`UPDATE at_tasks SET status = 'running', claimed_by = 'dev-2' WHERE thread_id = $1 AND id = $2`, a.ID, pooled.ID)
+	w.exec(`UPDATE at_employees SET current_thread_id = $1 WHERE id = $2`, a.ID, dev2.ID)
+	w.exec(`UPDATE at_threads SET status = 'archived' WHERE id = $1`, a.ID)
+	if _, err := CurrentTask(w.ctx, w.s.Pool, a.ID, "dev-2"); err != ErrNotFound {
+		t.Fatalf("CurrentTask in archived thread: %v", err)
+	}
+	dev2, _ = ProjectMemberByName(w.ctx, w.s.Pool, "p1", "dev-2")
+	if _, err := CurrentTaskOf(w.ctx, w.s.Pool, dev2); err != ErrNotFound {
+		t.Fatalf("CurrentTaskOf in archived thread: %v", err)
+	}
+	if wt, err := WorkThreadOf(w.ctx, w.s.Pool, dev2); err != nil || wt != nil {
+		t.Fatalf("WorkThreadOf with archived current_thread_id: %v %v", wt, err)
+	}
+	idle, err = IdleMembers(w.ctx, w.s.Pool, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx = slices.IndexFunc(idle, func(m IdleMember) bool { return m.ID == dev2.ID })
+	if idx < 0 || idle[idx].Thread != "" || idle[idx].TurnThread != "" {
+		t.Fatalf("dev-2 idle state with archived session/task: %+v", idle)
+	}
+}

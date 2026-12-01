@@ -105,7 +105,9 @@ func (s *Store) ListUsers(ctx context.Context) ([]UserSummary, error) {
 	err := s.users(ctx).Select(userCols + `,
 		(SELECT count(*) FROM at_nodes n WHERE n.user_id = u.id) AS nodes,
 		(SELECT count(*) FROM at_tasks t JOIN at_conversations c ON c.id = t.conversation_id
-		  WHERE c.user_id = u.id AND t.status = 'running') AS running_tasks`).Order("u.created_at").Find(&out).Error
+		  LEFT JOIN at_threads th ON th.id = t.thread_id
+		  WHERE c.user_id = u.id AND t.status = 'running'
+		  AND (th.id IS NULL OR th.status NOT IN ('done','failed','archived'))) AS running_tasks`).Order("u.created_at").Find(&out).Error
 	return out, err
 }
 

@@ -40,20 +40,26 @@ type Scheduler struct {
 	PushWork func(ctx context.Context, tx *core.Tx, e core.Employee, t core.Thread) error
 	// AutoPushEvery throttles PushWork per member.
 	AutoPushEvery time.Duration
+	// UnclaimedAfter is how long a ready pending task may stay unclaimed before the sweep tells
+	// the thread's lead once (<= 0 uses DefaultUnclaimedAfter).
+	UnclaimedAfter time.Duration
 
 	mu       sync.Mutex
 	pending  map[string]bool
 	signal   chan struct{}
 	lastPush map[string]time.Time // employee id → last automatic push
+	// lastResults is when the sweep last ran repairResults.
+	lastResults time.Time
 }
 
 // New builds the scheduler.
 func New(cs *core.Store, orch *orchestrator.Orchestrator, se *status.Engine, hub *fanout.Hub, log *slog.Logger) *Scheduler {
 	return &Scheduler{core: cs, orch: orch, status: se, hub: hub, log: log, Interval: 10 * time.Second,
-		TaskFinished:  func(context.Context, *core.Tx, core.Task) error { return nil },
-		PushWork:      func(context.Context, *core.Tx, core.Employee, core.Thread) error { return nil },
-		AutoPushEvery: 5 * time.Minute,
-		pending:       map[string]bool{}, signal: make(chan struct{}, 1), lastPush: map[string]time.Time{}}
+		TaskFinished:   func(context.Context, *core.Tx, core.Task) error { return nil },
+		PushWork:       func(context.Context, *core.Tx, core.Employee, core.Thread) error { return nil },
+		AutoPushEvery:  5 * time.Minute,
+		UnclaimedAfter: DefaultUnclaimedAfter,
+		pending:        map[string]bool{}, signal: make(chan struct{}, 1), lastPush: map[string]time.Time{}}
 }
 
 // Kick asks for a scheduling pass over a project's task queue (local and other replicas).
@@ -119,13 +125,15 @@ func (s *Scheduler) Round(ctx context.Context, woken bool) string {
 	return fmt.Sprintf("调度了 %d 个项目", n)
 }
 
-// sweep schedules every project with claimable work (the 10 s safety net) and moves on the tasks
-// whose pre-task compaction or sync timed out. A project that has work but no members yet (created before
-// members were project staff) is staffed first.
+// sweep schedules every project with claimable work (the 10 s safety net), moves on the tasks
+// whose pre-task compaction or sync timed out, and notifies leads once about tasks that stayed
+// ready and unclaimed past UnclaimedAfter. A project that has work but no members yet (created
+// before members were project staff) is staffed first.
 func (s *Scheduler) sweep(ctx context.Context) int {
 	s.releaseStaleCompactions(ctx)
 	s.releaseStaleSyncs(ctx)
 	s.repairReady(ctx)
+	s.repairResults(ctx)
 	ids, err := core.ProjectsWithWork(ctx, s.core.Pool)
 	if err != nil {
 		s.log.Warn("scheduler sweep", "err", err)
@@ -135,6 +143,7 @@ func (s *Scheduler) sweep(ctx context.Context) int {
 		s.staff(ctx, id)
 		s.Schedule(ctx, id)
 	}
+	s.sweepUnclaimed(ctx)
 	return len(ids)
 }
 

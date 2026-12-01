@@ -218,7 +218,7 @@ func TestReplayFromLastEventID(t *testing.T) {
 }
 
 // TestNudgeThenBlocked: a turn that ends with the task still running gets a reminder; the
-// second one marks the task blocked and tells the lead (architecture.md §7.3).
+// second adds a schedule_create hint; the third marks the task blocked and tells the lead (§7.3).
 func TestNudgeThenBlocked(t *testing.T) {
 	tm := startTeam(t)
 	ended := func(e *protocol.SessionEvent) {
@@ -228,7 +228,15 @@ func TestNudgeThenBlocked(t *testing.T) {
 		e.ResultSubtype, e.IsError, e.NumTurns, e.DurationMS, e.Usage, e.CostUSD = &sub, &isErr, &turns, &ms, &usage, &cost
 	}
 	tm.dev.event("turn_ended", ended)
-	tm.dev.expectSend("[平台提醒] 任务 t1 还没有完成")
+	first := tm.dev.expectSend("[平台提醒] 任务 t1 还没有完成")
+	if strings.Contains(first.Text, "schedule_create") {
+		t.Fatalf("first nudge already hints schedule_create: %q", first.Text)
+	}
+	tm.dev.event("turn_ended", ended)
+	second := tm.dev.expectSend("[平台提醒] 任务 t1 还没有完成")
+	if !strings.Contains(second.Text, "schedule_create") {
+		t.Fatalf("second nudge misses schedule_create hint: %q", second.Text)
+	}
 	tm.dev.event("turn_ended", ended)
 	tm.lead.expectSend("[Task t1 · dev-1 · 需要关注]")
 	var tasks []core.TaskView
@@ -241,7 +249,7 @@ func TestNudgeThenBlocked(t *testing.T) {
 		Tokens     struct{ Input int64 } `json:"tokens"`
 	}
 	tm.b.must(200, "GET", "/api/threads/"+tm.thread.ID+"/usage", nil, &usage)
-	if usage.CostUSDEst == nil || *usage.CostUSDEst < 0.019 || usage.Tokens.Input != 20 {
+	if usage.CostUSDEst == nil || *usage.CostUSDEst < 0.029 || usage.Tokens.Input != 30 {
 		t.Fatalf("usage %+v", usage)
 	}
 	tm.b.must(200, "POST", "/api/threads/"+tm.thread.ID+"/tasks/t1/retry", nil, nil)

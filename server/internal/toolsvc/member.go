@@ -103,17 +103,107 @@ func withArtifacts(summary string, artifacts []string) string {
 }
 
 func (s *Service) ownTask(ctx context.Context, tx *core.Tx, t core.Thread, c *call, id string) (core.Task, error) {
+	peek, err := core.TaskByID(ctx, tx, t.ID, id)
+	if err != nil {
+		return peek, refuse("no task %s in thread #%d%s", id, t.No, s.otherThreadHint(ctx, tx, t, c.emp(), id))
+	}
+	if peek.Status == "pending" && peek.ClaimedBy == "" && liveIn(c, t) {
+		claimed, ok, err := s.sched.ClaimForComplete(ctx, tx, t, c.emp(), peek)
+		if err != nil || ok {
+			return claimed, err
+		}
+	}
 	task, err := core.LockTask(ctx, tx, t.ID, id)
 	if err != nil {
-		return task, refuse("no task %s", id)
+		return task, refuse("no task %s in thread #%d%s", id, t.No, s.otherThreadHint(ctx, tx, t, c.emp(), id))
 	}
-	if task.ClaimedBy != c.emp().Name {
-		return task, refuse("task %s is not yours", id)
+	owner, hasOwner := core.Employee{}, false
+	if task.ClaimedBy != "" {
+		if got, oerr := core.EmployeeByName(ctx, tx, t.ProjectID, &t.ID, task.ClaimedBy); oerr == nil {
+			owner, hasOwner = got, true
+		}
+	}
+	if task.ClaimedBy != c.emp().Name || (hasOwner && owner.ID != c.emp().ID) {
+		return task, refuse("%s", s.notYoursText(ctx, tx, t, c.emp(), task, owner, hasOwner))
 	}
 	if !workable[task.Status] {
-		return task, refuse("task %s is %s and cannot be completed", id, task.Status)
+		return task, refuse("task %s is %s and cannot be completed%s", id, task.Status, s.otherThreadHint(ctx, tx, t, c.emp(), id))
 	}
 	return task, nil
+}
+
+// liveIn: the call comes from an open session working in thread t (a late call of a closed session,
+// or a project member's session of no thread, must not claim a task: claiming would move it).
+func liveIn(c *call, t core.Thread) bool {
+	sess := c.sc.Session
+	if sess.State == "closed" {
+		return false
+	}
+	return !c.emp().ProjectMember() || (sess.ThreadID != nil && *sess.ThreadID == t.ID)
+}
+
+func (s *Service) notYoursText(ctx context.Context, tx *core.Tx, t core.Thread, emp core.Employee, task core.Task, owner core.Employee, hasOwner bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "task %s is not yours (status=%s, ", task.ID, task.Status)
+	switch {
+	case task.ClaimedBy != "" && hasOwner && owner.ID != emp.ID && owner.Name == emp.Name:
+		fmt.Fprintf(&b, "claimed_by=%s [thread-scoped legacy member in #%d]", task.ClaimedBy, t.No)
+	case task.ClaimedBy != "":
+		fmt.Fprintf(&b, "claimed_by=%s", task.ClaimedBy)
+	default:
+		fmt.Fprintf(&b, "unclaimed, assignee=%s", orDash(task.Assignee))
+		if task.ReservedFor != "" {
+			fmt.Fprintf(&b, ", reserved_for=%s", task.ReservedFor)
+		}
+		if unmet := unmetDeps(ctx, tx, task); len(unmet) > 0 {
+			fmt.Fprintf(&b, ", waiting on depends_on=%s", strings.Join(unmet, ","))
+		}
+	}
+	fmt.Fprintf(&b, ", thread=#%d)", t.No)
+	if cur, err := core.CurrentTaskOf(ctx, tx, emp); err == nil {
+		if cur.ConversationID == t.ID {
+			fmt.Fprintf(&b, "; your current task in this thread is %s (%s) — pass task_id=%q if completing your own task", cur.ID, cur.Status, cur.ID)
+		} else if other, err := core.ThreadByID(ctx, tx, cur.ConversationID); err == nil {
+			fmt.Fprintf(&b, "; your current task is %s (%s) in thread #%d", cur.ID, cur.Status, other.No)
+		}
+	} else {
+		b.WriteString("; you currently hold no claimed/running task")
+	}
+	b.WriteString(s.otherThreadHint(ctx, tx, t, emp, task.ID))
+	return b.String()
+}
+
+func (s *Service) otherThreadHint(ctx context.Context, q core.DB, t core.Thread, emp core.Employee, taskID string) string {
+	var row struct {
+		No        int
+		Status    string
+		Assignee  string
+		ClaimedBy string
+	}
+	err := store.Raw(ctx, q, `SELECT th.no, x.status, x.assignee, x.claimed_by
+		FROM at_tasks x JOIN at_threads th ON th.id = x.thread_id
+		WHERE th.project_id = $1 AND th.id <> $2 AND th.status NOT IN ('done','failed','archived')
+		AND x.id = $3 AND x.status NOT IN ('done','failed','cancelled')
+		ORDER BY (x.claimed_by = $4 OR x.assignee = $4 OR x.reserved_for = $4) DESC, th.no DESC LIMIT 1`,
+		t.ProjectID, t.ID, taskID, emp.Name).Scan(&row).Error
+	if err != nil || row.No == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; note: thread #%d has task %s (status=%s, assignee=%s, claimed_by=%s) — your session is in thread #%d, so complete_task cannot submit thread #%d's task",
+		row.No, taskID, row.Status, orDash(row.Assignee), orDash(row.ClaimedBy), t.No, row.No)
+}
+
+func unmetDeps(ctx context.Context, q core.DB, task core.Task) []string {
+	if task.Status != "pending" || task.ReadyAt != nil || len(task.DependsOn) == 0 {
+		return nil
+	}
+	var out []string
+	for _, id := range task.DependsOn {
+		if d, err := core.TaskByID(ctx, q, task.ConversationID, id); err == nil && d.Status != "done" {
+			out = append(out, fmt.Sprintf("%s[%s]", d.ID, d.Status))
+		}
+	}
+	return out
 }
 
 func (s *Service) complete(ctx context.Context, tx *core.Tx, task core.Task, out scheduler.Outcome) (Result, error) {
@@ -156,6 +246,10 @@ func (s *Service) pushDone(ctx context.Context, tx *core.Tx, meta map[string]any
 	if sessionID == "" || callID == "" {
 		return nil
 	}
+	waiting, err := s.lockWaitingCall(ctx, tx, sessionID, callID)
+	if err != nil || !waiting {
+		return err
+	}
 	outcomes, done, err := s.pushOutcomes(ctx, tx, meta, r)
 	if err != nil || !done {
 		return err
@@ -169,16 +263,20 @@ func (s *Service) pushDone(ctx context.Context, tx *core.Tx, meta map[string]any
 	return s.pushBranchDone(ctx, tx, meta, outcomes)
 }
 
+// lockWaitingCall locks the tool call row and reports whether it is still waiting for its result.
+func (s *Service) lockWaitingCall(ctx context.Context, tx *core.Tx, sessionID, callID string) (bool, error) {
+	var rows []struct{ Status string }
+	if err := toolCall(ctx, tx, sessionID, callID).Select("status").Clauses(core.ForUpdate).Find(&rows).Error; err != nil {
+		return false, err
+	}
+	return len(rows) == 1 && (rows[0].Status == "running" || rows[0].Status == "waiting"), nil
+}
+
 // pushOutcomes returns the call's push results once all are in (done=false while some are missing).
 func (s *Service) pushOutcomes(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) ([]delivery.PushOutcome, bool, error) {
 	group := str(meta["push_group"])
 	if group == "" { // a push queued before multi-repository support: one job, no repository name
 		return []delivery.PushOutcome{single(r)}, true, nil
-	}
-	var locked []struct{ CallID string }
-	if err := toolCall(ctx, tx, str(meta["session_id"]), str(meta["call_id"])).Select("call_id").Clauses(core.ForUpdate).
-		Find(&locked).Error; err != nil {
-		return nil, false, err
 	}
 	outcomes, err := delivery.PushGroup(ctx, tx, str(meta["node_id"]), group)
 	if err != nil {
@@ -491,7 +589,8 @@ func outcomeOf(task core.Task, tool string) Result {
 		Result: task.Summary})
 }
 
-// taskFinished answers wait_task / request_review calls waiting on a task (scheduler hook).
+// taskFinished answers wait_task / request_review calls waiting on a task and closes the task's
+// open cards (scheduler hook).
 func (s *Service) taskFinished(ctx context.Context, tx *core.Tx, task core.Task) error {
 	var ws []struct{ SessionID, CallID, Tool string }
 	err := tx.Gorm(ctx).Table("at_tool_calls").Select("session_id, call_id, tool").
@@ -505,5 +604,5 @@ func (s *Service) taskFinished(ctx context.Context, tx *core.Tx, task core.Task)
 			return err
 		}
 	}
-	return nil
+	return s.closeTaskCards(ctx, tx, task)
 }

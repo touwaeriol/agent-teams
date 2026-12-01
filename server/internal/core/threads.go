@@ -204,7 +204,8 @@ func ThreadCountsByID(ctx context.Context, q DB, ts []Thread) (map[string]Thread
 		ids[i], pids[i] = t.ID, t.ProjectID
 	}
 	rows, err := store.Query(ctx, q, `SELECT th.id,
-		(SELECT count(*) FROM at_questions WHERE thread_id = th.id AND status = 'open' AND audience = 'user' AND kind = 'question'),
+		(SELECT count(*) FROM at_questions WHERE thread_id = th.id AND status = 'open' AND audience = 'user' AND kind = 'question'
+			AND `+liveTaskCard+`),
 		(SELECT count(*) FROM at_questions WHERE thread_id = th.id AND status = 'open' AND audience = 'user' AND kind = 'approval'),
 		(SELECT count(*) FROM at_tasks WHERE thread_id = th.id AND status <> 'cancelled'),
 		(SELECT count(*) FROM at_tasks WHERE thread_id = th.id AND status = 'done'),
@@ -416,6 +417,16 @@ func EndLeadSchedules(ctx context.Context, tx *Tx, threadID string) error {
 // the queue.
 func EndTaskSchedules(ctx context.Context, tx *Tx, t Task) error {
 	return endSchedules(ctx, tx, `thread_id = ? AND task_id = ?`, t.ConversationID, t.ID)
+}
+
+// HasTaskWakeup reports whether the employee has an active, enabled one-off schedule bound to t.
+func HasTaskWakeup(ctx context.Context, q DB, employeeID string, t Task) (bool, error) {
+	var ok bool
+	err := store.QueryRow(ctx, q, `SELECT EXISTS (SELECT 1 FROM at_schedules
+		WHERE thread_id = $1 AND task_id = $2 AND task_id IS NOT NULL AND employee_id = $3
+		  AND kind = 'once' AND status = 'active' AND enabled)`,
+		t.ConversationID, t.ID, employeeID).Scan(&ok)
+	return ok, err
 }
 
 // endSchedules cancels the active schedules matching where and tells the pages about each.

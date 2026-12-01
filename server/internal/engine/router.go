@@ -273,9 +273,15 @@ func (r *router) applyEvent(ctx context.Context, tx *core.Tx, sc core.SessionCon
 		if err := core.SetInTurn(ctx, tx, sc.Session.ID, true); err != nil {
 			return nil, err
 		}
-		return []status.Observation{{Kind: status.TurnStarted, Cause: cause}}, r.checkTools(ctx, tx, sc, ev.Tools)
+		closed, err := r.checkTools(ctx, tx, sc, ev.Tools)
+		if err != nil || closed {
+			return []status.Observation{{Kind: status.TurnStarted, Cause: cause}}, err
+		}
+		return []status.Observation{{Kind: status.TurnStarted, Cause: cause}}, r.e.Sched.ResumeBlocked(ctx, tx, sc)
 	case "tool_started":
 		return r.toolStarted(ctx, tx, sc, ev)
+	case "thinking":
+		return []status.Observation{{Kind: status.Touch, Cause: cause}}, r.e.Sched.ResumeBlocked(ctx, tx, sc)
 	case "tool_ended":
 		return []status.Observation{{Kind: status.ToolEnded, Cause: cause}}, nil
 	case "turn_ended":
@@ -303,26 +309,30 @@ func val(p *string) string {
 	return *p
 }
 
-// checkTools re-checks the per-turn tool list against the role (§10.2).
-func (r *router) checkTools(ctx context.Context, tx *core.Tx, sc core.SessionContext, tools []string) error {
+// checkTools re-checks the per-turn tool list against the role (§10.2); closed reports whether
+// a violation closed the session.
+func (r *router) checkTools(ctx context.Context, tx *core.Tx, sc core.SessionContext, tools []string) (bool, error) {
 	if len(tools) == 0 {
-		return nil
+		return false, nil
 	}
 	memoryFiles, err := orchestrator.MemoryFilesOn(ctx, tx, sc.Employee, sc.Session, tools)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if ok, bad := orchestrator.ToolsAllowed(sc.Employee, tools, memoryFiles); !ok {
 		r.e.log.Warn("turn tools violate the role policy", "session_id", sc.Session.ID, "tool", bad)
 		if err := r.e.Orch.CloseSession(ctx, tx, sc.Session, "policy_violation"); err != nil {
-			return err
+			return true, err
 		}
-		return r.e.Orch.PostError(ctx, tx, sc.Employee, msg.T("{name} 的会话出现了不允许的工具 {tool}，已关闭", "name", sc.Employee.Name, "tool", bad))
+		return true, r.e.Orch.PostError(ctx, tx, sc.Employee, msg.T("{name} 的会话出现了不允许的工具 {tool}，已关闭", "name", sc.Employee.Name, "tool", bad))
 	}
-	return nil
+	return false, nil
 }
 
 func (r *router) toolStarted(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) ([]status.Observation, error) {
+	if err := r.e.Sched.ResumeBlocked(ctx, tx, sc); err != nil {
+		return nil, err
+	}
 	tool := val(ev.Tool)
 	cat := val(ev.Category)
 	if cat == "" {

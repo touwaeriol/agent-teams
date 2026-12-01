@@ -54,6 +54,9 @@ func (r *Runner) Fire(ctx context.Context, s Schedule, owner string) error {
 		if err != nil {
 			return err
 		}
+		if p.deferBy > 0 {
+			return invalid("id", "员工正在别的讨论串跑回合，请稍后再试")
+		}
 		if err := recordRun(ctx, tx, Run{ScheduleID: s.ID, Manual: true, Outcome: RunDelivered, MessageID: p.msgID}); err != nil {
 			return err
 		}
@@ -99,7 +102,11 @@ func (r *Runner) fire(ctx context.Context, args FireArgs, lastTry bool) error {
 		}
 		now := r.Now()
 		run := Run{ScheduleID: s.ID, PlannedAt: &args.RunAt}
-		if s.Kind == KindOnce && now.Sub(args.RunAt) > MissedAfter {
+		ref := args.RunAt
+		if s.Kind == KindOnce && s.RunAt != nil {
+			ref = *s.RunAt
+		}
+		if s.Kind == KindOnce && now.Sub(ref) > MissedAfter {
 			run.Outcome = RunMissed
 			if err := recordRun(ctx, tx, run); err != nil {
 				return err
@@ -107,6 +114,9 @@ func (r *Runner) fire(ctx context.Context, args FireArgs, lastTry bool) error {
 			return endSchedule(ctx, tx, s, StatusMissed, now)
 		}
 		p, err := r.tryDeliver(ctx, tx, s, args.RunAt, now)
+		if err == nil && p.deferBy > 0 {
+			return r.postpone(ctx, tx, s, maxTime(now, args.RunAt).Add(p.deferBy))
+		}
 		var skip skipped
 		if err != nil && !lastTry && !errors.As(err, &skip) {
 			deliverErr = err
@@ -187,6 +197,21 @@ func (r *Runner) advance(ctx context.Context, tx *core.Tx, s Schedule, now, plan
 	return r.enqueue(ctx, tx, s)
 }
 
+// postpone pushes a due run forward without counting it (for example while a shared member
+// finishes a turn in another thread) and enqueues its new River job.
+func (r *Runner) postpone(ctx context.Context, tx *core.Tx, s Schedule, next time.Time) error {
+	at := next.UTC().Truncate(time.Second)
+	if err := tx.Gorm(ctx).Table("at_schedules").Where("id = ?", s.ID).
+		Updates(map[string]any{"next_run_at": at, "updated_at": r.Now()}).Error; err != nil {
+		return err
+	}
+	if err := changed(ctx, tx, s); err != nil {
+		return err
+	}
+	s.NextRunAt = &at
+	return r.enqueue(ctx, tx, s)
+}
+
 // skipped is a run that could not reach its target for a reason trying again will not fix.
 type skipped string
 
@@ -207,11 +232,13 @@ func errText(err error) string {
 	return msg
 }
 
-// posted is what a delivery did: the message it posted, or ended when the target is gone for
-// good (the thread of a lead's own schedule finished, a member's task ended).
+// posted is what a delivery did: the message it posted, ended when the target is gone for good
+// (the thread of a lead's own schedule finished, a member's task ended), or deferBy when the
+// run should be postponed without counting it.
 type posted struct {
-	msgID *int64
-	ended bool
+	msgID   *int64
+	ended   bool
+	deferBy time.Duration
 }
 
 func postedMsg(m core.Message) posted {
@@ -261,25 +288,50 @@ func (r *Runner) deliverLead(ctx context.Context, tx *core.Tx, s Schedule, text,
 	return postedMsg(m), err
 }
 
-// deliverMember wakes a member while it still holds the task the wake-up is bound to.
+// deliverMember wakes a member while it still holds the task the wake-up is bound to; a
+// TurnEnded-blocked task is returned to running (and its shared member moved back to the task's
+// thread) before Delivery runs so the session keeps its task anchor and targets the right thread.
 func (r *Runner) deliverMember(ctx context.Context, tx *core.Tx, s Schedule, text string) (posted, error) {
 	e, err := core.EmployeeByID(ctx, tx, *s.EmployeeID)
 	if err != nil {
 		return posted{}, err
 	}
 	task, err := core.TaskByID(ctx, tx, *s.ThreadID, *s.TaskID)
-	if errors.Is(err, core.ErrNotFound) || (err == nil && !holds(task, e)) {
+	if errors.Is(err, core.ErrNotFound) {
 		return posted{ended: true}, skipped(fmt.Sprintf("任务 %s 已不在 %s 手上，唤醒取消", *s.TaskID, e.Name))
 	}
 	if err != nil {
 		return posted{}, err
 	}
+	held, err := holds(ctx, tx, task, e)
+	if err != nil {
+		return posted{}, err
+	}
+	if !held {
+		return posted{ended: true}, skipped(fmt.Sprintf("任务 %s 已不在 %s 手上，唤醒取消", *s.TaskID, e.Name))
+	}
+	if task.BlockedByTurns() {
+		resumed, err := r.orch.ResumeBlockedTask(ctx, tx, e, task.ConversationID, task.ID)
+		if errors.Is(err, orchestrator.ErrBusyElsewhere) {
+			return posted{deferBy: DeferInTurn}, nil
+		}
+		if err != nil {
+			return posted{}, err
+		}
+		if !resumed {
+			return posted{ended: true}, skipped(fmt.Sprintf("任务 %s 已不在 %s 手上，唤醒取消", *s.TaskID, e.Name))
+		}
+		e.CurrentThreadID = &task.ConversationID
+	}
 	m, err := r.orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later"})
 	return postedMsg(m), err
 }
 
-func holds(t core.Task, e core.Employee) bool {
-	return t.ClaimedBy == e.Name && (t.Status == "claimed" || t.Status == "running")
+func holds(ctx context.Context, q core.DB, t core.Task, e core.Employee) (bool, error) {
+	if t.ClaimedBy == e.Name && (t.Status == "claimed" || t.Status == "running") {
+		return true, nil
+	}
+	return core.HasBlockedTask(ctx, q, e, t.ConversationID, t.ID)
 }
 
 // ScheduledText is the message the target receives: the user's schedules read as before

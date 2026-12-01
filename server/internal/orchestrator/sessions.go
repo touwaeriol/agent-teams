@@ -153,8 +153,8 @@ func (o *Orchestrator) reachElsewhere(ctx context.Context, tx *core.Tx, tg targe
 	return tg, nil
 }
 
-// staysPut: a project member with a task, or in the middle of a turn, is not moved to another
-// thread (moving closes its session).
+// staysPut: a project member with a task, or in the middle of a turn in a going thread, is not
+// moved to another thread (moving closes its session).
 func staysPut(ctx context.Context, q core.DB, e core.Employee) (bool, error) {
 	_, err := core.CurrentTaskOf(ctx, q, e)
 	if !errors.Is(err, core.ErrNotFound) {
@@ -164,7 +164,31 @@ func staysPut(ctx context.Context, q core.DB, e core.Employee) (bool, error) {
 	if errors.Is(err, core.ErrNotFound) {
 		return false, nil
 	}
-	return err == nil && s.InTurn && s.State == "active", err
+	if err != nil || !s.InTurn || s.State != "active" {
+		return false, err
+	}
+	if s.ThreadID != nil {
+		t, terr := core.ThreadByID(ctx, q, *s.ThreadID)
+		if terr != nil || threadOver(t.Status) {
+			return false, ignoreMissing(terr)
+		}
+	}
+	return true, nil
+}
+
+// inTurnElsewhere reports whether a project member is currently running a turn in another thread.
+func inTurnElsewhere(ctx context.Context, q core.DB, e core.Employee, threadID string) (bool, error) {
+	if !e.ProjectMember() {
+		return false, nil
+	}
+	s, err := core.LiveSession(ctx, q, e.ID)
+	if errors.Is(err, core.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return s.State == "active" && s.InTurn && !sameThread(s.ThreadID, &threadID), nil
 }
 
 // otherThread returns the thread conv is when it is a thread of a project member's project that
@@ -866,6 +890,9 @@ func sharedFor(projectID, slug string, legacy bool) string {
 	}
 	return SharedDir(projectID, slug)
 }
+
+// NodeOnline reports whether the node has a live link to this replica's gateway.
+func (o *Orchestrator) NodeOnline(nodeID string) bool { return o.gw.Online(nodeID) }
 
 // RefreshWorktree queues a fetch for a read-only session's worktree before review messages (§10.2).
 func (o *Orchestrator) RefreshWorktree(ctx context.Context, tx *core.Tx, e core.Employee) error {

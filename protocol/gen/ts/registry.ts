@@ -301,8 +301,8 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     tiers: ["coordinator","lead"],
     blocking: [],
     requires: null,
-    description: "Close one of your open question cards for the user (ask_user / AskUserQuestion) because the user already answered it in the chat instead of on the card. Use it only when the user's message really answers the question; otherwise leave the card open and wait.",
-    input_schema: {"description":"Close one of your open question cards for the user (ask_user / AskUserQuestion) because the user already answered it in the chat instead of on the card. Use it only when the user's message really answers the question; otherwise leave the card open and wait.","type":"object","required":["question_id"],"additionalProperties":false,"properties":{"question_id":{"type":"string","pattern":"^q[0-9]+$"},"answer":{"type":"string","maxLength":2000,"description":"The user's answer as you understood it from the chat (shown on the closed card)."}}},
+    description: "Close one of your open question cards for the user (ask_user / AskUserQuestion) because the user already answered it in the chat instead of on the card. A lead can also close the question cards that members of its thread asked the user; the answer then goes to that member. Use it only when the user's message really answers the question; otherwise leave the card open and wait.",
+    input_schema: {"description":"Close one of your open question cards for the user (ask_user / AskUserQuestion) because the user already answered it in the chat instead of on the card. A lead can also close the question cards that members of its thread asked the user; the answer then goes to that member. Use it only when the user's message really answers the question; otherwise leave the card open and wait.","type":"object","required":["question_id"],"additionalProperties":false,"properties":{"question_id":{"type":"string","pattern":"^q[0-9]+$"},"answer":{"type":"string","maxLength":2000,"description":"The user's answer as you understood it from the chat (shown on the closed card)."}}},
   },
   close_subthread: {
     tiers: ["lead"],

@@ -3,6 +3,7 @@ package gitrelay
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/touwaeriol/agent-teams/server/internal/gitremote"
@@ -84,6 +85,19 @@ func (r *Relay) Compare(ctx context.Context, repo store.GitRepo, base, head stri
 		}
 	}
 	return files, nil
+}
+
+// Ahead counts the commits reachable from head and not from base (base..head).
+func (r *Relay) Ahead(ctx context.Context, repo store.GitRepo, base, head string) (int, error) {
+	dir, err := r.Sync(ctx, repo, false)
+	if err != nil {
+		return 0, err
+	}
+	out, err := r.Git.Local(ctx, dir, nil, "rev-list", "--count", refArg(base)+".."+refArg(head))
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(string(out)))
 }
 
 // refArg names a branch, or passes a full sha through.

@@ -446,6 +446,21 @@ func (g *GitHub) Compare(ctx context.Context, r Repo, base, head string) ([]stri
 	return files, nil
 }
 
+// Ahead counts how many commits head has beyond base (GitHub compare ahead_by, or git rev-list).
+func (g *GitHub) Ahead(ctx context.Context, r Repo, base, head string) (int, error) {
+	if r.git != nil {
+		n, err := g.relay().Ahead(ctx, *r.git, base, head)
+		return n, relayErr(err)
+	}
+	var out struct {
+		AheadBy int `json:"ahead_by"`
+	}
+	if _, err := g.call(ctx, r, http.MethodGet, "/compare/"+url.PathEscape(base)+"..."+url.PathEscape(head), nil, &out); err != nil {
+		return 0, err
+	}
+	return out.AheadBy, nil
+}
+
 // CreateRef creates refs/heads/<branch> at sha; an existing ref is not an error.
 func (g *GitHub) CreateRef(ctx context.Context, r Repo, branch, sha string) error {
 	if r.git != nil {
