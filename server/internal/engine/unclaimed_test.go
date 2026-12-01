@@ -210,8 +210,18 @@ func TestArchiveCancelsOpenTasksReleasesMemberAndCleansLeaks(t *testing.T) {
 		t.Fatalf("#2/t1 claimed while dev-1 busy in #1: %+v", got)
 	}
 
+	// A merge entry of #1 still queued and a nudged task must not survive the archive.
+	tm.sql(t, `UPDATE at_tasks SET nudges = 2 WHERE thread_id = $1 AND id = 't1'`, one.ID)
+	queued := insertQueuedMerge(t, tm, one.ID, "t1")
+
 	// Archive #1: #1's open tasks become cancelled, dev-1's #1 session closes, and dev-1 claims #2/t1!
 	tm.b.must(200, "POST", "/api/threads/"+one.ID+"/archive", nil, nil)
+	if got := tm.taskRow(t, one.ID, "t1"); got.Nudges != 0 {
+		t.Fatalf("#1/t1 nudges after archive: %d", got.Nudges)
+	}
+	if st := mergeStatus(t, tm, queued); st != "cancelled" {
+		t.Fatalf("#1 merge entry after archive: %s", st)
+	}
 	if reason := expectClosed(t, tm.w, tm.n, dev1); reason != "thread_done" {
 		t.Fatalf("dev-1 close on archive: %q", reason)
 	}
@@ -236,11 +246,72 @@ func TestArchiveCancelsOpenTasksReleasesMemberAndCleansLeaks(t *testing.T) {
 	dev1In2.mustCall("complete_task", map[string]any{"task_id": "t2", "summary": "done despite leak"})
 	lead2.expectSend("[Task t2 · dev-1 · done]")
 
+	leaked := insertQueuedMerge(t, tm, one.ID, "t2")
 	tm.w.e.Orch.CleanEndedThreads(tm.w.ctx)
 	for _, id := range []string{"t1", "t2"} {
 		if got := tm.taskRow(t, one.ID, id); got.Status != "cancelled" || got.FinishedAt == nil {
 			t.Fatalf("#1/%s after CleanEndedThreads: %+v", id, got)
 		}
+	}
+	if st := mergeStatus(t, tm, leaked); st != "cancelled" {
+		t.Fatalf("leaked merge entry after CleanEndedThreads: %s", st)
+	}
+}
+
+func insertQueuedMerge(t *testing.T, tm *team, threadID, taskID string) string {
+	t.Helper()
+	var id string
+	if err := tm.w.e.Core.InTx(tm.w.ctx, func(tx *core.Tx) error {
+		m, err := core.InsertMerge(tm.w.ctx, tx, threadID, &taskID, "dev-1", "o/r", "thread/1/dev-1")
+		id = m.ID
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func mergeStatus(t *testing.T, tm *team, id string) string {
+	t.Helper()
+	m, err := core.MergeByID(tm.w.ctx, tm.w.e.Core.Pool, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m.Status
+}
+
+// TestSessionOutsideThreadDoesNotClaimOnComplete: complete_task from a session not working in the
+// task's thread (here a project member's session without thread_id; closed sessions are already
+// rejected by the gateway) must not claim a pending task named for the member: claiming would move
+// the member and close the very session making the call. It is refused with the task's state.
+func TestSessionOutsideThreadDoesNotClaimOnComplete(t *testing.T) {
+	tm := sharedTeam(t)
+	th, lead := tm.openThread(t, "LateCall", nil)
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "warmup", "main": "做"})
+	dev1, _ := startTask(t, tm, "dev-1", "warmup")
+	dev1.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "warmup done"})
+	lead.expectSend("[Task t1 · dev-1 · done]")
+
+	tm.sql(t, `UPDATE at_agent_sessions SET thread_id = NULL WHERE id = $1`, dev1.session)
+	if err := tm.w.e.Core.InTx(tm.w.ctx, func(tx *core.Tx) error {
+		row, err := core.ThreadByID(tm.w.ctx, tx, th.ID)
+		if err != nil {
+			return err
+		}
+		_, err = core.InsertTask(tm.w.ctx, tx, core.NewTask{Thread: row, Assignee: "dev-1", Role: "dev", Instruction: "fresh named", CreatedBy: "lead"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	late := dev1.call("complete_task", map[string]any{"task_id": "t2", "summary": "late"})
+	if late.Ok || !strings.Contains(text(late), "task t2 is not yours (status=pending, unclaimed, assignee=dev-1") {
+		t.Fatalf("call from a session outside the thread: %+v (%s)", late, text(late))
+	}
+	if got := tm.taskRow(t, th.ID, "t2"); got.Status == "done" {
+		t.Fatalf("t2 completed from a session outside the thread: %+v", got)
+	}
+	if n := tm.count(t, `SELECT count(*) FROM at_agent_sessions WHERE id = ? AND state = 'closed'`, dev1.session); n != 0 {
+		t.Fatal("the calling session was closed by the refused complete_task")
 	}
 }
 
