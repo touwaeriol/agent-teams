@@ -71,8 +71,8 @@ export function turnAt(turns: TurnView[], at: string): number {
 }
 
 /**
- * Turn ids with a card still waiting on the user, each card on the turn it was asked after.
- * Only cards drawn in the chat count (a credential confirm sits above the message box).
+ * Turn ids with a card still waiting on the user, each card on the turn it was asked after
+ * (every card drawn in the chat, credential confirmations included).
  */
 export function pendingTurns(turns: TurnView[], questions: QuestionView[] | undefined): Set<number> {
   const out = new Set<number>();

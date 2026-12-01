@@ -1,11 +1,13 @@
 // Jumping to a message or a card in a chat column: load older pages until its anchor is in the
-// DOM, scroll it to the middle and flash it. Shared by the rail, the outline, ?msg= links and the
-// pending-cards tray. While pages load, the column's top reads 正在加载更早的消息 k/n 页 (loadingOlder).
+// DOM, scroll it to the middle and flash it. Shared by the rail, the outline, ?msg= / ?card= links and the
+// chat's 待处理 button. While pages load, the column's top reads 正在加载更早的消息 k/n 页 (loadingOlder).
 import { useQueryClient } from "@tanstack/vue-query";
 import { nextTick, onScopeDispose, reactive, toValue, watch, type MaybeRefOrGetter } from "vue";
-import { flattenMessages, keys, MESSAGE_PAGE, useMessages, type MessagePages } from "@/api/queries";
-import type { TurnView } from "@/api/views";
+import { useRoute, useRouter } from "vue-router";
+import { flattenMessages, keys, MESSAGE_PAGE, useMessages, useQuestions, type MessagePages } from "@/api/queries";
+import type { QuestionView, TurnView } from "@/api/views";
 import { $t } from "@/i18n";
+import { useSubtreeActive } from "./active";
 import { messageAnchor } from "./forward";
 import { toast } from "./toast";
 import { turnAt } from "./turns";
@@ -60,19 +62,25 @@ export function pagesToLoad(turns: TurnView[] | undefined, loaded: { id: number 
   return Math.ceil((missing * loaded.length) / shown / MESSAGE_PAGE);
 }
 
-/** Scrolls the element to the middle and flashes it (styles/index.css .at-flash). */
-export function reveal(el: HTMLElement) {
-  el.scrollIntoView({ block: "center", behavior: "smooth" });
+/** Flashes the element where it is (styles/index.css .at-flash). */
+export function flash(el: HTMLElement) {
   el.classList.remove("at-flash");
   void el.offsetWidth;
   el.classList.add("at-flash");
   setTimeout(() => el.classList.remove("at-flash"), 2000);
 }
 
+/** Scrolls the element to the middle and flashes it. */
+export function reveal(el: HTMLElement) {
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  flash(el);
+}
+
 /**
  * jump(target) resolves true once the target is on screen; false when it is not in the conversation
- * or an older page failed to load (a toast says which), or when a newer jump in the same
- * conversation took over or the component switched conversations / went away (silently).
+ * or an older page failed to load (a toast says which, unless `quiet`), or when a newer jump in the
+ * same conversation took over or the component switched conversations / went away (silently).
+ * cancel() stops this component's jump still loading pages.
  */
 export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
   const qc = useQueryClient();
@@ -97,7 +105,7 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
   );
   onScopeDispose(abortMine);
 
-  async function jump(target: JumpTarget): Promise<boolean> {
+  async function jump(target: JumpTarget, { quiet = false } = {}): Promise<boolean> {
     const c = toValue(cid);
     if (!c) return false;
     const id = anchorOf(target);
@@ -121,7 +129,7 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
           return true;
         }
         if (!messages.hasNextPage.value || page >= MAX_JUMP_PAGES) {
-          toast.info("message" in target ? $t("没找到要跳转的消息，它可能已被删除") : $t("对话里找不到这张卡片了"));
+          if (!quiet) toast.info("message" in target ? $t("没找到要跳转的消息，它可能已被删除") : $t("对话里找不到这张卡片了"));
           return false;
         }
         loading.set(c, { page: page + 1, total: total && Math.max(total, page + 1) });
@@ -141,5 +149,56 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
     }
   }
 
-  return { jump };
+  return { jump, cancel: abortMine };
+}
+
+/** What a ?card= link finds in a chat's cards: open (jump), answered elsewhere (still drawn when a question), or gone. */
+export type CardArrival = "open" | "answered" | "gone";
+
+export function cardArrival(q: QuestionView): CardArrival {
+  if (q.status === "open") return "open";
+  return q.status === "answered" ? "answered" : "gone";
+}
+
+/**
+ * ?msg=<message id> (with `messages`) and ?card=<card id> links: once the chat's first page and its
+ * cards are loaded, scroll to the target and drop the query. A card link is handled only by the chat
+ * holding the card (a thread page shows the coordinator and the thread side by side under one
+ * address); answered says so (and still finds a question, which stays drawn), cancelled is not found.
+ */
+export function useJumpQuery(cid: MaybeRefOrGetter<string | undefined>, { messages: withMessages = false } = {}) {
+  const route = useRoute();
+  const router = useRouter();
+  const active = useSubtreeActive();
+  const messages = useMessages(cid);
+  const questions = useQuestions(cid);
+  const { jump } = useJumpToMessage(cid);
+  const drop = (name: string) => {
+    const query = { ...route.query };
+    delete query[name];
+    void router.replace({ query });
+  };
+
+  async function toCard(q: QuestionView) {
+    drop("card");
+    const arrival = cardArrival(q);
+    if (arrival === "gone") return void toast.info($t("对话里找不到这张卡片了"));
+    if (arrival === "answered") toast.info($t("这张卡片已在别处作答"));
+    if (arrival === "open" || q.kind === "question") await jump({ question: q.id, at: q.created_at }, { quiet: arrival === "answered" });
+  }
+
+  watch(
+    () => [route.query.msg, route.query.card, toValue(cid), messages.isLoading.value, questions.data.value, active.value] as const,
+    ([msg, card, c, loading, list, on]) => {
+      if (!on || !c || loading) return;
+      if (withMessages && typeof msg === "string") {
+        drop("msg");
+        void jump({ message: msg });
+        return;
+      }
+      const q = typeof card === "string" ? list?.find((x) => x.id === card) : undefined;
+      if (q) void toCard(q);
+    },
+    { immediate: true },
+  );
 }

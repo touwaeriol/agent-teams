@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { $t } from "@/i18n";
-/** One request: who asks, the platform's warning, 允许 / 拒绝 (the answer values the server checks stay Chinese). Drawn in the pending-cards tray (no frame of its own). */
+/** A request to put a repository credential on a server, drawn in the chat where it was asked (open ones only): who asks, the platform's warning, 允许 / 拒绝 (the answer values the server checks stay Chinese). */
 import { ref } from "vue";
 import type { QuestionView } from "@/api/views";
+import CardActions from "../cards/CardActions.vue";
 import CardButton from "../cards/CardButton.vue";
+import CardFrame from "../cards/CardFrame.vue";
 import { useAnswer } from "../cards/useAnswer";
+import type { CardVariant } from "../cards/variant";
 
-const props = defineProps<{ pid: string; cid: string; q: QuestionView }>();
+const props = withDefaults(defineProps<{ pid: string; cid: string; q: QuestionView; variant?: CardVariant }>(), { variant: "soft" });
 const answer = useAnswer(() => props.cid, () => props.q, () => props.pid);
 const picked = ref<string>();
 const send = (v: "允许" | "拒绝") => {
@@ -16,14 +19,16 @@ const send = (v: "允许" | "拒绝") => {
 </script>
 
 <template>
-  <div role="alertdialog" :aria-label="$t('允许把仓库凭据发到服务器吗？')">
-    <div class="mb-1 text-[13px] font-medium">
-      {{ $t("{asker} 想把仓库 {repo} 的凭据装到服务器 {server}", { asker: q.asker, repo: q.detail.server_git?.repo ?? "", server: q.detail.server_git?.server ?? "" }) }}
-    </div>
-    <p class="mb-2.5 whitespace-pre-wrap text-xs text-muted-foreground">{{ q.text }}</p>
-    <div class="flex justify-end gap-2">
-      <CardButton kind="danger" variant="tray" :busy="answer.isPending.value && picked === '拒绝'" :disabled="answer.isPending.value" @click="send('拒绝')">{{ $t("拒绝") }}</CardButton>
-      <CardButton kind="primary" variant="tray" :busy="answer.isPending.value && picked === '允许'" :disabled="answer.isPending.value" @click="send('允许')">{{ $t("允许") }}</CardButton>
-    </div>
-  </div>
+  <CardFrame role="alertdialog" :variant="variant" :label="$t('允许把仓库凭据发到服务器吗？')">
+    <template #head>
+      <span class="font-medium">
+        {{ $t("{asker} 想把仓库 {repo} 的凭据装到服务器 {server}", { asker: q.asker, repo: q.detail.server_git?.repo ?? "", server: q.detail.server_git?.server ?? "" }) }}
+      </span>
+    </template>
+    <p class="whitespace-pre-wrap text-xs text-muted-foreground">{{ q.text }}</p>
+    <CardActions :variant="variant" :count="2">
+      <CardButton kind="primary" :variant="variant" :busy="answer.isPending.value && picked === '允许'" :disabled="answer.isPending.value" @click="send('允许')">{{ $t("允许") }}</CardButton>
+      <CardButton kind="danger" :variant="variant" :busy="answer.isPending.value && picked === '拒绝'" :disabled="answer.isPending.value" @click="send('拒绝')">{{ $t("拒绝") }}</CardButton>
+    </CardActions>
+  </CardFrame>
 </template>

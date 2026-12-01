@@ -21,7 +21,7 @@ import { errorText } from "@/api/mutations";
 import { sectionOf, type SettingsSection } from "@/lib/projectSettings";
 import ProjectSettingsDialog from "./projectSettings/ProjectSettingsDialog.vue";
 import ChatViewport from "@/components/app/outline/ChatViewport.vue";
-import PendingDock from "@/components/app/pending/PendingDock.vue";
+import ComposerTop from "@/components/app/outline/ComposerTop.vue";
 import CoordinatorChat from "./main/CoordinatorChat.vue";
 import CoordinatorComposer from "./main/CoordinatorComposer.vue";
 import MainHeader from "./main/MainHeader.vue";
@@ -139,7 +139,7 @@ watchEffect(() => {
       <div :class="['flex min-h-0 min-w-0 flex-1 flex-col', peek && 'min-w-[720px]']" :inert="peek || undefined">
         <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" @panel="setPanel" @schedules="schedules = true" @overview="setSheet('threads')" />
         <ThreadChips :pid="pid" :threads="list" />
-        <ChatViewport :cid="cid">
+        <ChatViewport :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="coordinator.data.value?.employee.name">
           <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 sm:px-6 sm:pt-8">
             <CoordinatorChat :pid="pid" :coordinator="coordinator.data.value" :threads="list" @open-thread="openThread" />
           </div>
@@ -147,7 +147,7 @@ watchEffect(() => {
         <ForwardBar v-if="selecting" :count="selection.ids.length" @forward="picking = true" @cancel="stopSelecting" />
         <template v-else>
           <div class="shrink-0 bg-background px-3 sm:px-6">
-            <PendingDock :pid="pid" :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="coordinator.data.value?.employee.name" class="mx-auto max-w-[700px]" />
+            <ComposerTop :cid="cid" class="mx-auto max-w-[700px]" />
           </div>
           <CoordinatorComposer :pid="pid" :coordinator="coordinator.data.value" />
         </template>

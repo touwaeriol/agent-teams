@@ -3,44 +3,27 @@ import { $t } from "@/i18n";
 /**
  * The coordinator conversation, with the questions it asked drawn where they were asked. The
  * user's bubbles can be selected and forwarded to a thread (lib/forward), and ?msg=<id> scrolls
- * to that message (the link under a forwarded copy in a thread chat).
+ * to that message (the link under a forwarded copy in a thread chat), ?card=<id> to a card.
  */
-import { computed, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { useMessages, useQuestions } from "@/api/queries";
+import { computed } from "vue";
+import { useQuestions } from "@/api/queries";
 import type { CoordinatorView, QuestionView, ThreadView } from "@/api/views";
 import Chat from "@/components/app/Chat.vue";
 import WaitingCard from "@/components/app/cards/WaitingCard.vue";
 import Loading from "@/components/common/Loading.vue";
 import { chatQuestions } from "@/lib/ask";
-import { useSubtreeActive } from "@/lib/active";
 import { isSelecting, selection, startSelecting, toggle } from "@/lib/forward";
-import { useJumpToMessage } from "@/lib/jump";
+import { useJumpQuery } from "@/lib/jump";
 
 const props = defineProps<{ pid: string; coordinator?: CoordinatorView; threads: ThreadView[] }>();
 const emit = defineEmits<{ openThread: [no: number] }>();
-const active = useSubtreeActive();
 const cid = computed(() => props.coordinator?.conversation_id);
 const questions = useQuestions(cid);
 const inserts = computed(() => (cid.value ? chatQuestions(questions.data.value).map((q: QuestionView) => ({ key: q.id, at: q.created_at, question: q })) : []));
 const selecting = computed(() => isSelecting(cid.value));
 
-// ?msg=<id>: jump to the message (older pages load until it is there), then drop the query.
-const route = useRoute();
-const router = useRouter();
-const messages = useMessages(cid);
-const { jump } = useJumpToMessage(cid);
-async function jumpTo(id: string) {
-  await jump({ message: id });
-  const query = { ...route.query };
-  delete query.msg;
-  void router.replace({ query });
-}
-watch(
-  () => [route.query.msg, cid.value, messages.isLoading.value, active.value] as const,
-  ([msg, c, loading, on]) => on && typeof msg === "string" && c && !loading && void jumpTo(msg),
-  { immediate: true },
-);
+// ?msg=<id> and ?card=<id>: scroll there once the chat is loaded, then drop the query.
+useJumpQuery(cid, { messages: true });
 </script>
 
 <template>
