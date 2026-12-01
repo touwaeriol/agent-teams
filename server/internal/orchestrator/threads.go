@@ -467,7 +467,7 @@ func (o *Orchestrator) endThreadWork(ctx context.Context, tx *core.Tx, threadID 
 	if err != nil {
 		return err
 	}
-	if !deleting {
+	if !deleting && tErr == nil {
 		if err := emitEnded(ctx, tx, t, cancelled, merges); err != nil {
 			return err
 		}

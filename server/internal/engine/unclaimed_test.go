@@ -8,6 +8,7 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
+	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 )
 
 // TestReviewThreadClaimsAssignedTasks (#64 reproduction): when a thread is in status="review"
@@ -210,17 +211,26 @@ func TestArchiveCancelsOpenTasksReleasesMemberAndCleansLeaks(t *testing.T) {
 		t.Fatalf("#2/t1 claimed while dev-1 busy in #1: %+v", got)
 	}
 
-	// A merge entry of #1 still queued and a nudged task must not survive the archive.
+	// A merge entry of #1 still queued/merging/ci_running and a nudged task must not survive the archive,
+	// and archiving (!deleting) must emit EvMerge for each cancelled entry.
+	mergeEvents := tm.b.stream("/api/projects/"+tm.projectID+"/events?topics=merge", "")
 	tm.sql(t, `UPDATE at_tasks SET nudges = 2 WHERE thread_id = $1 AND id = 't1'`, one.ID)
 	queued := insertQueuedMerge(t, tm, one.ID, "t1")
+	mergingEntry := insertQueuedMerge(t, tm, one.ID, "t1")
+	tm.sql(t, `UPDATE at_merge_queue SET status = 'merging' WHERE id = $1`, mergingEntry)
+	ciEntry := insertQueuedMerge(t, tm, one.ID, "t1")
+	tm.sql(t, `UPDATE at_merge_queue SET status = 'ci_running' WHERE id = $1`, ciEntry)
 
 	// Archive #1: #1's open tasks become cancelled, dev-1's #1 session closes, and dev-1 claims #2/t1!
 	tm.b.must(200, "POST", "/api/threads/"+one.ID+"/archive", nil, nil)
+	for _, mid := range []string{queued, mergingEntry, ciEntry} {
+		mergeEvents.wait(t, "merge", `"id":"`+mid+`"`, `"status":"cancelled"`)
+		if st := mergeStatus(t, tm, mid); st != "cancelled" {
+			t.Fatalf("#1 merge entry %s after archive: %s", mid, st)
+		}
+	}
 	if got := tm.taskRow(t, one.ID, "t1"); got.Nudges != 0 {
 		t.Fatalf("#1/t1 nudges after archive: %d", got.Nudges)
-	}
-	if st := mergeStatus(t, tm, queued); st != "cancelled" {
-		t.Fatalf("#1 merge entry after archive: %s", st)
 	}
 	if reason := expectClosed(t, tm.w, tm.n, dev1); reason != "thread_done" {
 		t.Fatalf("dev-1 close on archive: %q", reason)
@@ -256,6 +266,76 @@ func TestArchiveCancelsOpenTasksReleasesMemberAndCleansLeaks(t *testing.T) {
 	if st := mergeStatus(t, tm, leaked); st != "cancelled" {
 		t.Fatalf("leaked merge entry after CleanEndedThreads: %s", st)
 	}
+
+	// Even with NO open tasks left, CleanEndedThreads catches an unclosed session with thread_id IS NULL
+	// whose employee belongs to the ended thread (e.thread_id = one.ID) and active merging/ci_running entries.
+	tm.sql(t, `UPDATE at_agent_sessions SET state = 'parked', closed_at = NULL, close_reason = '', thread_id = NULL
+		WHERE employee_id = (SELECT id FROM at_employees WHERE thread_id = $1 AND tier = 'lead')`, one.ID)
+	leakedMerging := insertQueuedMerge(t, tm, one.ID, "t1")
+	tm.sql(t, `UPDATE at_merge_queue SET status = 'merging' WHERE id = $1`, leakedMerging)
+	leakedCI := insertQueuedMerge(t, tm, one.ID, "t1")
+	tm.sql(t, `UPDATE at_merge_queue SET status = 'ci_running' WHERE id = $1`, leakedCI)
+
+	tm.w.e.Orch.CleanEndedThreads(tm.w.ctx)
+	if n := tm.count(t, `SELECT count(*) FROM at_agent_sessions s JOIN at_employees e ON e.id = s.employee_id
+		WHERE e.thread_id = ? AND s.state <> 'closed'`, one.ID); n != 0 {
+		t.Fatalf("unclosed e.thread_id session with thread_id NULL survived CleanEndedThreads: %d", n)
+	}
+	for _, mid := range []string{leakedMerging, leakedCI} {
+		if st := mergeStatus(t, tm, mid); st != "cancelled" {
+			t.Fatalf("leaked merge %s after CleanEndedThreads: %s", mid, st)
+		}
+	}
+}
+
+// TestJustOfflineNodeInTurnNotIgnored: when a shared member's node has just gone offline while
+// its session in thread #1 is still in_turn=true (after completing #1's task mid-turn), in_turn
+// is NOT ignored: neither seats() claims #2's task onto another node nor memberBusyWhere() treats
+// the member as free when reporting why #2's task stayed unclaimed.
+func TestJustOfflineNodeInTurnNotIgnored(t *testing.T) {
+	tm := sharedTeamWith(t, func(e *engine.Engine) { e.Sched.Interval = 150 * time.Millisecond })
+	one, lead1 := tm.openThread(t, "OfflineInTurn", nil)
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "finish mid-turn", "main": "做"})
+	dev1, _ := startTask(t, tm, "dev-1", "finish mid-turn")
+
+	turnStarted(dev1)
+	eventually(t, "dev-1 session in_turn=true", func() bool {
+		return sessionOf(t, tm.w, dev1.session).InTurn
+	})
+	dev1.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "done before turn_ended"})
+	lead1.expectSend("[Task t1 · dev-1 · done]")
+
+	// Connect backup node n2, then take node 1 offline while dev-1's #1 session is still in_turn=true.
+	var secondNode nodeCreated
+	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "backup"}, &secondNode)
+	n2 := tm.w.connect(secondNode.Token, nodetest.Options{})
+	tm.n.Close()
+	eventually(t, "node 1 offline", func() bool {
+		var nodeID string
+		_ = tm.w.e.Core.Pool.Gorm(tm.w.ctx).Table("at_agent_sessions").Select("node_id").Where("id = ?", dev1.session).Scan(&nodeID)
+		return nodeID != "" && !tm.w.e.Orch.NodeOnline(nodeID)
+	})
+
+	// Open thread #2 on the online backup node n2 and assign a named task to dev-1.
+	var two core.ThreadView
+	tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/threads", map[string]any{"title": "Two", "brief": "do Two"}, &two)
+	lead2, _ := expectOpen(t, tm.w, n2, "lead-2")
+	lead2.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "doing"}}})
+	lead2.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "must wait for #1 turn", "main": "做"})
+
+	// Even with n2 online and sweeps running, dev-1 must NOT claim #2/t1 while #1's in_turn is true.
+	time.Sleep(350 * time.Millisecond)
+	if got := tm.taskRow(t, two.ID, "t1"); got.Status != "pending" || got.ClaimedBy != "" {
+		t.Fatalf("#2/t1 claimed while dev-1's just-offline node was still in_turn: %+v", got)
+	}
+
+	// Backdate #2/t1 past UnclaimedAfter: memberBusyWhere must report #1's unfinished turn, not free!
+	tm.sql(t, `UPDATE at_tasks SET ready_at = now() - interval '11 minutes' WHERE thread_id = $1 AND id = 't1'`, two.ID)
+	note := lead2.expectSend("[Task t1 · 待领取提醒]")
+	if !strings.Contains(note.Text, "指定的成员 dev-1 在讨论串 #1 的上一轮对话尚未结束") {
+		t.Fatalf("expected in_turn busy reason for just-offline node, got: %s", note.Text)
+	}
+	_ = one
 }
 
 func insertQueuedMerge(t *testing.T, tm *team, threadID, taskID string) string {

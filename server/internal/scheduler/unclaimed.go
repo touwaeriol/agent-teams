@@ -114,8 +114,8 @@ func (s *Scheduler) sweepUnclaimed(ctx context.Context) {
 	for _, r := range rows {
 		if !kicked[r.ProjectID] {
 			kicked[r.ProjectID] = true
-			s.Kick(ctx, r.ProjectID)
 			s.orch.WarmProject(ctx, r.ProjectID)
+			s.Kick(ctx, r.ProjectID)
 		}
 		if err := s.notifyUnclaimed(ctx, r, wait); err != nil {
 			s.log.Warn("notify unclaimed task", "thread_id", r.ConversationID, "task_id", r.ID, "err", err)
