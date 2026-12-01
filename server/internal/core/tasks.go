@@ -30,7 +30,8 @@ func LockTask(ctx context.Context, tx *Tx, conversationID, id string) (Task, err
 	return take[Task](tasks(ctx, tx).Clauses(ForUpdate).Where("conversation_id = ? AND id = ?", conversationID, id))
 }
 
-// SetTaskProgress keeps the latest report_progress of the employee's current task (if any).
+// SetTaskProgress keeps the latest report_progress of the employee's current task (if any) and
+// resets its turn-end nudges.
 func SetTaskProgress(ctx context.Context, tx *Tx, e Employee, text string) error {
 	task, err := CurrentTaskOf(ctx, tx, e)
 	if errors.Is(err, ErrNotFound) {
@@ -42,7 +43,7 @@ func SetTaskProgress(ctx context.Context, tx *Tx, e Employee, text string) error
 	if r := []rune(text); len(r) > 2000 {
 		text = string(r[:2000])
 	}
-	return taskRow(ctx, tx, task).Update("progress", text).Error
+	return taskRow(ctx, tx, task).Updates(map[string]any{"progress": text, "nudges": 0}).Error
 }
 
 // LockTaskByCompact loads FOR UPDATE the claimed task that waits for session.compacted of compactID.
@@ -141,7 +142,7 @@ func stampReadyTask(ctx context.Context, tx *Tx, conversationID, id string) erro
 // anchor quotes and the long-task metrics (shared-members.md §5.2). A requeued or (re)claimed
 // task starts them afresh.
 func WithAttemptReset(set map[string]any) map[string]any {
-	out := map[string]any{"progress": "", "compactions": 0, "ctx_start": nil, "ctx_end": nil, "split_hinted": false}
+	out := map[string]any{"nudges": 0, "handoff_asked": false, "progress": "", "compactions": 0, "ctx_start": nil, "ctx_end": nil, "split_hinted": false}
 	maps.Copy(out, set)
 	return out
 }
@@ -220,12 +221,21 @@ func SetTaskStatus(ctx context.Context, tx *Tx, t Task, status string) (Task, er
 	if err != nil {
 		return t, err
 	}
-	finished := gorm.Expr("NULL")
-	if finalStatus(status) {
-		finished = gorm.Expr("now()")
+	set := map[string]any{"status": status, "updated_at": gorm.Expr("now()"), "finished_at": gorm.Expr("NULL")}
+	if status != "running" && !(status == "blocked" && old == "running") {
+		set["nudges"] = 0
 	}
-	err = taskRow(ctx, tx, t).Updates(map[string]any{"status": status, "updated_at": gorm.Expr("now()"),
-		"finished_at": finished}).Error
+	if finalStatus(status) {
+		set["finished_at"] = gorm.Expr("now()")
+		set["handoff_asked"] = false
+		set["sync_pending"] = 0
+		set["sync_round"] = ""
+		set["compact_id"] = ""
+		set["wait_since"] = nil
+		set["reserved_for"] = ""
+		set["reserved_until"] = nil
+	}
+	err = taskRow(ctx, tx, t).Updates(set).Error
 	if err != nil {
 		return t, err
 	}

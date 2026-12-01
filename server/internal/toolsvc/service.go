@@ -178,6 +178,9 @@ func (s *Service) start(ctx context.Context, tx *core.Tx, m *protocol.ToolCall) 
 	if c == nil {
 		return res, true, nil
 	}
+	if err := s.sched.ResumeBlocked(ctx, tx, c.sc); err != nil {
+		return Result{}, false, err
+	}
 	err = tx.Savepoint(ctx, func(sub *core.Tx) error {
 		var herr error
 		res, herr = s.handlers[m.Tool](ctx, sub, c)

@@ -169,9 +169,11 @@ func TestReviewBlockedByTurnsTakesVerdict(t *testing.T) {
 			rev.event("turn_ended", ended)
 			rev.expectSend("[平台提醒] 任务 t2 还没有完成")
 			rev.event("turn_ended", ended)
+			rev.expectSend("schedule_create")
+			rev.event("turn_ended", ended)
 			rw.lead.expectSend("[Task t2 · reviewer-1 · 需要关注]")
 			if gate := rw.taskRow(t, rw.thread.ID, "t2"); gate.Status != "blocked" || gate.ClaimedBy != "reviewer-1" {
-				t.Fatalf("gate after two ended turns: %s claimed by %q", gate.Status, gate.ClaimedBy)
+				t.Fatalf("gate after three ended turns: %s claimed by %q", gate.Status, gate.ClaimedBy)
 			}
 
 			rev.mustCall("complete_task", map[string]any{"task_id": "t2", "status": verdict, "summary": "缺少输入校验"})
