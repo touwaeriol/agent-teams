@@ -45,7 +45,7 @@
 
 ### 1.2 用户事件流 `GET /api/events`
 
-侧栏和设置页用：`project`（项目列表变化、等你处理数 `{project_id, waiting}`）、`node`（节点上下线）、`notice`（系统通知）。同样支持 `Last-Event-ID`（序号来自 `at_users.event_seq`，只补 1 h，之后 `reset`）。
+侧栏和设置页用：`project`（项目列表变化；`{project_id, op: "waiting"}` 表示该项目“等你处理”的数可能变了：用户卡片打开/作答/取消、讨论串进出 review、merge_error 变化、讨论串删除，提交后发出，不带数字，客户端重拉 `/api/projects`）、`node`（节点上下线）、`notice`（系统通知）。同样支持 `Last-Event-ID`（序号来自 `at_users.event_seq`，只补 1 h，之后 `reset`）。
 
 ### 1.3 只在需要时的实时输出
 
@@ -221,7 +221,7 @@ RepoItem        = {full_name, private, default_branch, used_by_projects: [{id, n
 | POST | `/api/uploads`、`/api/uploads/{upload_id}/parts`、`/api/uploads/{upload_id}/complete`；DELETE `/api/uploads/{upload_id}` | 不带项目的附件上传（新建普通会话的第一条消息用），body、返回值和分片流程与 `/api/projects/{pid}/uploads…` 完全一样，`kind` 只能是 `attachment`（否则 422）。对象放在 `users/<uid>/attachments/<id>`，`at_attachments.project_id` 为空；只有上传者本人能续传、完成、取消和预览；没用上的照常 24 小时后过期清理。`POST /api/sessions` 的 `attachments: string[]` 在建项目的同一事务里把它们归到新项目（必须是本人的、ready、未过期、还没归属项目，否则 422；过期 410 `attachment_expired`，都不建会话），第一条消息带上它们投递（规则同普通消息；排队期间过期的只显示不投递，并告诉员工） |
 | POST | `/api/conversations/{cid}/interrupt` | → 202。中止该对话员工的当前回合（停止按钮） |
 | GET | `/api/projects/{pid}/threads?status=&group=waiting\|active\|done` | → `ThreadView[]`（右侧讨论串列表：等你处理 / 进行中 / 已完成，归档的折叠在底部“已归档 N”里）。**列表形式**（#75，`/search`、`/overview` 的 `threads` 同样）：`brief`、`summary`、`lead_last.text`、`dispatch.source.content` 截到 300 个字符，截过的讨论串 `truncated: true`；已结束（done / failed / archived）的讨论串，`members[].status` 为 null。详情一律用 `GET /api/threads/{tid}`（完整，`truncated: false`）。SSE `thread` 帧带的是完整视图 |
-| GET | `/api/projects/{pid}/waiting` | → `{questions: QuestionView[], reviews: ThreadView[]}`（跨讨论串的“等你处理”） |
+| GET | `/api/projects/{pid}/waiting` | → `{questions: QuestionView[], reviews: ThreadView[]}`（跨讨论串的“等你处理”：给用户的未关卡片 + 等用户的 review 讨论串，即 manual 或有 merge_error 的；和 `ProjectView.waiting` 同一口径） |
 | POST | `/api/conversations/{cid}/questions/{qid}/answer` | `{answer?, answers?, reason?}`；审批用 `answer` = `allow`、`deny`、`allow_always`，可附 `reason`（拒绝理由，发给员工）；提问用 `answer`（文字）或 `answers: [{selected: string[], other?}]`（结构化提问，按问题顺序，对不上卡片 → 422 `validation`）→ `QuestionView`（v1 路径，语义扩展） |
 | GET | `/api/conversations/{cid}/questions?status=open\|all` | → `QuestionView[]`（v1 路径） |
 | GET | `/api/projects/{pid}/search?q=` | 搜索消息、讨论串标题、任务、交付物（PG `tsvector` + `pg_trgm`，中文用 trigram）→ `{threads, messages, tasks, deliverables}` |

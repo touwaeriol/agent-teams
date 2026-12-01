@@ -353,6 +353,7 @@ async function answer(res, cid, qid, req) {
     emit("thread", { thread: threadOut(t) });
   }
   emit("question", { thread_no: q.thread_no, question: q });
+  emit("project", { project_id: "p1", op: "waiting" }, "user"); // the sidebar badge refetches (#92)
   json(res, 200, q);
 }
 
@@ -376,7 +377,7 @@ const routes = [
   }],
   ["DELETE", /^\/api\/me\/sessions\/[^/]+$/, (req, res) => json(res, 204)],
   ["GET", /^\/api\/events$/, (req, res) => openStream(req, res, "user")],
-  ["GET", /^\/api\/projects$/, (req, res) => json(res, 200, [...state.projects].sort(byOrder))],
+  ["GET", /^\/api\/projects$/, (req, res) => json(res, 200, [...state.projects].sort(byOrder).map((p) => (p.id === "p1" ? { ...p, waiting: waitingCount() } : p)))],
   ["PUT", /^\/api\/projects\/order$/, async (req, res) => {
     const { ids = [] } = await body(req);
     const moved = ids.map((id) => state.projects.find((p) => p.id === id));
@@ -1013,8 +1014,19 @@ routes.push(
   }],
 );
 
+/** p1's sidebar count, as the server counts it: open cards to the user + threads in review waiting on the user (#92). */
+function waitingCount() {
+  const w = waiting();
+  return w.questions.length + w.reviews.length;
+}
+
+/** p1's waiting items (GET /waiting): open cards to the user, threads in review under merge_policy manual or with a merge_error. */
 function waiting() {
-  return { questions: [...state.questions.t12, ...state.questions.t13].filter((q) => q.status === "open"), reviews: state.threads.filter((t) => t.status === "review") };
+  const policy = state.projects.find((p) => p.id === "p1")?.merge_policy;
+  return {
+    questions: [...state.questions.t12, ...state.questions.t13].filter((q) => q.status === "open" && q.audience === "user"),
+    reviews: state.threads.filter((t) => t.status === "review" && (policy === "manual" || t.merge_error)),
+  };
 }
 
 const PUBLIC = new Set(["/auth/login", "/auth/register"]);

@@ -13,7 +13,7 @@ import { computed, ref, watch } from "vue";
 import { threads as threadActions } from "@/api/actions";
 import { patchThread } from "@/api/events";
 import { errorText, useAction } from "@/api/mutations";
-import { keys } from "@/api/queries";
+import { keys, waitingKeys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import Spinner from "@/components/common/Spinner.vue";
 import { INK, threadBases, threadPRs } from "@/lib/present";
@@ -28,7 +28,7 @@ import type { CardVariant } from "./variant";
 const props = withDefaults(defineProps<{ thread: ThreadView; variant?: CardVariant; files?: number }>(), { variant: "soft", files: undefined });
 const client = useQueryClient();
 const rejecting = ref(false);
-const invalidate = () => [keys.threads(props.thread.project_id), keys.thread(props.thread.id), keys.waiting(props.thread.project_id)];
+const invalidate = () => [keys.threads(props.thread.project_id), keys.thread(props.thread.id), ...waitingKeys(props.thread.project_id)];
 const refresh = () => invalidate().forEach((queryKey) => client.invalidateQueries({ queryKey }));
 const patch = (fn: (t: ThreadView) => ThreadView) => patchThread(client, props.thread.project_id, props.thread.id, fn);
 

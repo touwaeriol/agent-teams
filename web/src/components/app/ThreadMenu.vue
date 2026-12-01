@@ -38,7 +38,7 @@ import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { currentUserId, keys } from "@/api/queries";
+import { currentUserId, keys, waitingKeys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import IconMenu from "@/components/common/IconMenu.vue";
@@ -74,7 +74,7 @@ const menu = ref<InstanceType<typeof IconMenu> | null>(null);
 const confirm = ref<"complete" | "archive" | "delete" | null>(null);
 const customReminder = ref(false);
 const feedback = ref(false);
-const invalidate = () => [keys.threads(props.thread.project_id), keys.thread(props.thread.id), keys.waiting(props.thread.project_id)];
+const invalidate = () => [keys.threads(props.thread.project_id), keys.thread(props.thread.id), ...waitingKeys(props.thread.project_id)];
 const no = computed(() => props.thread.no);
 const update = useAction((status: "paused" | "running") => threadActions.update(props.thread.id, { status }), { invalidate });
 const pin = useAction((pinned: boolean) => threadActions.update(props.thread.id, { pinned }), {

@@ -157,6 +157,9 @@ export const isThreadNo = (no: number) => Number.isInteger(no) && no > 0;
 /** What an action on a thread makes stale: its row in the project's list and its full view. */
 export const threadKeys = (pid: string, tid: string) => [keys.threads(pid), keys.thread(tid)];
 
+/** What waits on the user in a project: its waiting list and the project list's count (the sidebar badge, #92). */
+export const waitingKeys = (pid: string) => [keys.waiting(pid), keys.projects];
+
 /**
  * The full view of thread `no` of a project. The list's item (trimmed fields) only fills the first paint: the full view
  * replaces it as soon as it arrives, GET /api/threads/{tid} when the list gave the id, else GET .../threads/{no} beside
