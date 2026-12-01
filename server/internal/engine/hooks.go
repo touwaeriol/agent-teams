@@ -83,8 +83,13 @@ func (h *Hooks) UserCutOff(ctx context.Context, userID string) error {
 				return err
 			}
 		}
-		_, err = store.Exec(ctx, tx, `UPDATE at_questions q SET status = 'cancelled', decided_by = 'system:user_cutoff', answered_at = now()
-			FROM at_projects p WHERE p.id = q.project_id AND p.user_id = $1 AND q.status = 'open'`, userID)
+		var projects []string
+		err = tx.Gorm(ctx).Raw(`UPDATE at_questions q SET status = 'cancelled', decided_by = 'system:user_cutoff', answered_at = now()
+			FROM at_projects p WHERE p.id = q.project_id AND p.user_id = ? AND q.status = 'open'
+			RETURNING q.project_id`, userID).Scan(&projects).Error
+		for _, pid := range projects {
+			tx.NotifyProjectWaiting(pid)
+		}
 		return err
 	})
 }

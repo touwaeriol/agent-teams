@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 
 	"gorm.io/gorm"
+
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 func questions(ctx context.Context, q DB) *gorm.DB { return q.Gorm(ctx).Model(&Question{}) }
@@ -40,8 +42,8 @@ func ConversationQuestions(ctx context.Context, q DB, conversationID, status str
 
 // OpenUserQuestions lists the project's open questions and cards addressed to the user.
 func OpenUserQuestions(ctx context.Context, q DB, projectID string) ([]Question, error) {
-	return find[Question](questions(ctx, q).Where("project_id = ? AND status = 'open' AND audience = 'user'", projectID).
-		Order("created_at"))
+	return find[Question](q.Gorm(ctx).Table("at_questions q").Where("q.project_id = ? AND "+store.UserCardOpen, projectID).
+		Order("q.created_at"))
 }
 
 // OpenQuestionsFor lists the open question cards (not approvals) an employee asked the user in
@@ -184,6 +186,9 @@ func (tx *Tx) EmitQuestion(ctx context.Context, q Question) error {
 	pid := ""
 	if q.ProjectID != nil {
 		pid = *q.ProjectID
+	}
+	if q.Audience == "user" {
+		tx.NotifyProjectWaiting(pid)
 	}
 	_, err = tx.Emit(ctx, pid, q.ThreadID, EvQuestion, q.Asker, map[string]any{"thread_no": no, "question": QuestionViewOf(q, no)})
 	return err
