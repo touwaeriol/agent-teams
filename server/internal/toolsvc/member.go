@@ -239,6 +239,10 @@ func (s *Service) pushDone(ctx context.Context, tx *core.Tx, meta map[string]any
 	if sessionID == "" || callID == "" {
 		return nil
 	}
+	waiting, err := s.lockWaitingCall(ctx, tx, sessionID, callID)
+	if err != nil || !waiting {
+		return err
+	}
 	outcomes, done, err := s.pushOutcomes(ctx, tx, meta, r)
 	if err != nil || !done {
 		return err
@@ -252,16 +256,20 @@ func (s *Service) pushDone(ctx context.Context, tx *core.Tx, meta map[string]any
 	return s.pushBranchDone(ctx, tx, meta, outcomes)
 }
 
+// lockWaitingCall locks the tool call row and reports whether it is still waiting for its result.
+func (s *Service) lockWaitingCall(ctx context.Context, tx *core.Tx, sessionID, callID string) (bool, error) {
+	var rows []struct{ Status string }
+	if err := toolCall(ctx, tx, sessionID, callID).Select("status").Clauses(core.ForUpdate).Find(&rows).Error; err != nil {
+		return false, err
+	}
+	return len(rows) == 1 && (rows[0].Status == "running" || rows[0].Status == "waiting"), nil
+}
+
 // pushOutcomes returns the call's push results once all are in (done=false while some are missing).
 func (s *Service) pushOutcomes(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) ([]delivery.PushOutcome, bool, error) {
 	group := str(meta["push_group"])
 	if group == "" { // a push queued before multi-repository support: one job, no repository name
 		return []delivery.PushOutcome{single(r)}, true, nil
-	}
-	var locked []struct{ CallID string }
-	if err := toolCall(ctx, tx, str(meta["session_id"]), str(meta["call_id"])).Select("call_id").Clauses(core.ForUpdate).
-		Find(&locked).Error; err != nil {
-		return nil, false, err
 	}
 	outcomes, err := delivery.PushGroup(ctx, tx, str(meta["node_id"]), group)
 	if err != nil {

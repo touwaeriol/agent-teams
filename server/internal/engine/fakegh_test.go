@@ -55,9 +55,7 @@ func newFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
 	mux.HandleFunc("PATCH /repos/{o}/{r}/git/refs/heads/{ref...}", f.updateRef)
 	mux.HandleFunc("DELETE /repos/{o}/{r}/git/refs/heads/{ref...}", f.deleteRef)
 	mux.HandleFunc("POST /repos/{o}/{r}/merges", f.merge)
-	mux.HandleFunc("GET /repos/{o}/{r}/compare/{spec}", func(w http.ResponseWriter, r *http.Request) {
-		write(w, 200, map[string]any{"files": []map[string]string{{"filename": "src/" + r.PathValue("spec") + ".go"}}})
-	})
+	mux.HandleFunc("GET /repos/{o}/{r}/compare/{spec}", f.compare)
 	mux.HandleFunc("GET /repos/{o}/{r}/commits/{sha}/check-runs", f.checkRuns)
 	mux.HandleFunc("POST /repos/{o}/{r}/pulls", f.createPR)
 	mux.HandleFunc("GET /repos/{o}/{r}/pulls/{n}", f.getPR)
@@ -175,6 +173,23 @@ func (f *fakeGitHub) merge(w http.ResponseWriter, r *http.Request) {
 	f.refs[key(repo, body.Base)] = sha
 	f.merges = append(f.merges, repo+":"+body.Head+"→"+body.Base)
 	write(w, 201, map[string]string{"sha": sha})
+}
+
+func (f *fakeGitHub) compare(w http.ResponseWriter, r *http.Request) {
+	spec := r.PathValue("spec")
+	base, head, _ := strings.Cut(spec, "...")
+	repo := repoOf(r)
+	if sha, ok := f.refIn(repo, base); ok {
+		base = sha
+	}
+	if sha, ok := f.refIn(repo, head); ok {
+		head = sha
+	}
+	if base == head || (strings.HasPrefix(base, "sha-merge-") && (head == "sha-main" || head == "sha-web-main" || head == "sha-web-dev")) {
+		write(w, 200, map[string]any{"ahead_by": 0, "files": []any{}})
+		return
+	}
+	write(w, 200, map[string]any{"ahead_by": 1, "files": []map[string]string{{"filename": "src/" + spec + ".go"}}})
 }
 
 func (f *fakeGitHub) checkRuns(w http.ResponseWriter, r *http.Request) {
