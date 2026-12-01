@@ -3,7 +3,7 @@ import { reactive } from "vue";
 import type { FlowTemplate, RoleView } from "@/api/views";
 import { setLocale } from "@/i18n";
 import * as flow from "./flow";
-import { type FlowAdjust, addEdge, blankDraft, checkedFlows, draftOf, flowPreview, freeName, templateDraft, layout, looseSteps, newStepId, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
+import { type FlowAdjust, addEdge, blankDraft, checkedFlows, draftOf, flowDirection, flowPreview, freeName, templateDraft, layout, looseSteps, newStepId, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
 
 const role = (tier: string, key: string, title: string) => ({ tier, role: key, title }) as unknown as RoleView;
 const team = [role("coordinator", "coordinator", "统筹"), role("lead", "lead", "组长"), role("member", "dev", "开发"), role("member", "qa", "测试")];
@@ -52,6 +52,40 @@ describe("workflow page logic", () => {
     expect(pos.b?.[0]).toBe(pos.c?.[0]);
     expect(pos.b?.[1]).not.toBe(pos.c?.[1]);
     expect(pos.d?.[0]).toBeGreaterThan(pos.b?.[0] ?? 0);
+  });
+
+  it("lays a flow out top to bottom on request, centres parallel steps and tells which way a chart reads", () => {
+    const steps = ["a", "b", "c", "d"].map((id) => ({ id, name: id }));
+    const edges = [
+      { from: "a", to: "b", kind: "next" as const },
+      { from: "a", to: "c", kind: "next" as const },
+      { from: "b", to: "d", kind: "next" as const },
+      { from: "c", to: "d", kind: "next" as const },
+      { from: "d", to: "a", kind: "reject" as const },
+    ];
+    const lr = layout(steps, edges);
+    const tb = layout(steps, edges, "TB");
+    const pos = Object.fromEntries(tb.map((s) => [s.id, [s.x, s.y]]));
+    expect(pos.a).toEqual([0, 0]);
+    expect(pos.b?.[1]).toBe(pos.c?.[1]);
+    expect((pos.b?.[0] ?? 0) + (pos.c?.[0] ?? 0)).toBe(0); // centred under a
+    expect(pos.d?.[1]).toBeGreaterThan(pos.b?.[1] ?? 0);
+    expect(flowDirection(lr, edges)).toBe("LR");
+    expect(flowDirection(tb, edges)).toBe("TB");
+    expect(flowDirection(steps, [])).toBe("LR");
+  });
+
+  it("moves a step off the main line when an arrow skips over its column", () => {
+    const steps = ["pick", "ask", "fix"].map((id) => ({ id, name: id }));
+    const edges = [
+      { from: "pick", to: "ask", kind: "branch" as const, label: "大" },
+      { from: "pick", to: "fix", kind: "branch" as const, label: "小" },
+      { from: "ask", to: "fix", kind: "next" as const },
+    ];
+    const pos = Object.fromEntries(layout(steps, edges).map((s) => [s.id, [s.x, s.y]]));
+    expect(pos.pick?.[1]).toBe(0);
+    expect(pos.fix?.[1]).toBe(0);
+    expect(pos.ask?.[1]).toBeLessThan(0);
   });
 
   it("keeps edges unique and off their own step, and removing a step drops its edges", () => {

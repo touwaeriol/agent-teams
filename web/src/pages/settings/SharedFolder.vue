@@ -40,7 +40,7 @@ const retry = useAction(() => sharedFolder.enable(), { invalidate: [keys.sharedF
 
 <template>
   <main class="px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
-    <div class="mx-auto flex max-w-[960px] flex-col gap-5">
+    <div class="flex w-full flex-col gap-5">
       <header class="flex items-start gap-1">
         <NavButton />
         <div class="flex flex-col gap-1.5">
