@@ -23,7 +23,7 @@ const onSend = (text: string, ids: string[]) => add.mutateAsync({ text, ids });
 </script>
 
 <template>
-  <aside :aria-label="$t('批注')" class="at-wrap flex min-w-0 flex-col gap-3.5 border-t bg-panel px-[18px] py-4 lg:min-h-0 lg:w-[300px] lg:shrink-0 lg:border-l lg:border-t-0">
+  <aside :aria-label="$t('批注')" class="at-wrap flex min-w-0 grow flex-col gap-3.5 border-t bg-panel px-[18px] py-4 lg:min-h-0 lg:grow-0 lg:w-[300px] lg:shrink-0 lg:border-l lg:border-t-0">
     <span class="flex shrink-0 items-center justify-between">
       <span class="font-semibold">{{ $t("批注 · {itemsCount}", { itemsCount: items.length }) }}</span>
       <span class="text-xs text-muted-foreground">{{ $t("批注会转给 {to}", { to }) }}</span>

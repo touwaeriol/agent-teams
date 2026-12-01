@@ -35,7 +35,7 @@ describe("deliverable viewer layout", () => {
     expect(cls("[data-viewer-body]")).toEqual(expect.arrayContaining(["min-h-0", "flex-1", "overflow-y-auto", "lg:flex-row", "lg:overflow-hidden"]));
     expect(cls("section")).toEqual(expect.arrayContaining(["lg:min-h-0", "lg:flex-1", "lg:overflow-auto"]));
     expect(cls("[data-comment-list]")).toEqual(expect.arrayContaining(["lg:min-h-0", "lg:flex-1", "lg:overflow-y-auto"]));
-    expect(cls("aside")).toContain("lg:min-h-0");
+    expect(cls("aside")).toEqual(expect.arrayContaining(["grow", "lg:grow-0", "lg:min-h-0"]));
     const aside = w.get("aside").element;
     const list = w.get("[data-comment-list]").element;
     expect(aside.firstElementChild!.textContent).toContain("批注 · 0");
