@@ -87,7 +87,7 @@ func (e *Engine) mergeRepos(ctx context.Context, tx *core.Tx, t core.Thread, tas
 		pushed = e.projectRepoSlugs(ctx, t.ProjectID)
 	}
 	if req.Repo == "" {
-		return unmergedRepos(ctx, tx, t.ID, task.ID, pushed)
+		return pushed, nil
 	}
 	slug, err := e.orch.SetBase(ctx, tx, t, req.Repo, req.Base)
 	if err != nil {
@@ -336,15 +336,18 @@ func (e *Engine) toCI(ctx context.Context, t core.Thread, entry core.MergeEntry,
 
 // checkEntry polls CI on the trial head and acts on the verdict.
 func (e *Engine) checkEntry(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry) error {
+	waited := e.now().Sub(entry.UpdatedAt)
+	if entry.Error != "" && waited < e.retryBackoff(entry.Attempts) {
+		return nil
+	}
 	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
 	if err != nil {
 		return err
 	}
 	rules := e.effectiveCIRules(d)
-	waited := e.now().Sub(entry.UpdatedAt)
 	verdict, failed, err := e.ciVerdictWith(ctx, t, repo, rules, entry.TrialSHA, &entry.ID, waited)
 	if err != nil {
-		if permanent(err) {
+		if isPermanentMergeErr(err) {
 			_ = e.gh.DeleteRef(ctx, repo, entry.TrialBranch)
 			return e.fail(ctx, t, entry, "查询试合并分支 "+entry.TrialBranch+" 的 CI 状态失败", err)
 		}
@@ -446,11 +449,11 @@ func (e *Engine) fastForward(ctx context.Context, t core.Thread, repo ghops.Repo
 	if ghops.Status(err) == 422 {
 		if entry.Attempts < e.maxAttempts() {
 			_ = e.gh.DeleteRef(ctx, repo, entry.TrialBranch)
-			return e.requeue(ctx, t, entry, "讨论串分支已更新，重新试合并")
+			return e.requeue(ctx, t, entry, "")
 		}
 		return e.exhausted(ctx, t, repo, entry, fmt.Sprintf("快进讨论串分支 %s 失败（讨论串分支连续变化）：%v", t.Branch, err))
 	}
-	if transientMergeErr(err) {
+	if !isPermanentMergeErr(err) {
 		if entry.Attempts < e.maxAttempts() {
 			return e.retryFastForward(ctx, t, entry, "快进讨论串分支失败："+err.Error(), err)
 		}
@@ -632,8 +635,8 @@ func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry 
 // fail marks an entry failed for a permanent non-merge reason (no repo, missing base, bad token)
 // and tells the lead.
 func (e *Engine) fail(ctx context.Context, t core.Thread, entry core.MergeEntry, label string, cause error) error {
-	if transientMergeErr(cause) {
-		return cause // GitHub unavailable: retry on the next tick
+	if !isPermanentMergeErr(cause) {
+		return cause // transient failure: retry on a later tick
 	}
 	reason := label + "：" + cause.Error()
 	return e.cancelMerge(ctx, t, entry, reason, fmt.Sprintf("[Merge · %s · %s] %s", entry.Employee, entry.Repo, reason))

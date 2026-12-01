@@ -59,12 +59,13 @@ type Engine struct {
 	gw    *nodegw.Gateway
 	hub   *fanout.Hub
 	log   *slog.Logger
-	now   func() time.Time
 
 	// PollInterval is how often waiting CI is polled (§8.3: 15 s).
 	PollInterval time.Duration
 	// MergeLease bounds how long an entry stays in "merging" before a scan retries it (DefaultMergeLease).
 	MergeLease time.Duration
+	// RetryBackoff is the base delay (scaled by attempts) before retrying a transient failure (DefaultMergeRetryBackoff).
+	RetryBackoff time.Duration
 	// MaxMergeAttempts caps retries of a merge entry before alerting the lead (DefaultMergeMaxAttempts).
 	MaxMergeAttempts int
 	// CITimeout bounds ci_running when a project's ci.timeout_s <= 0 (DefaultCITimeout).
@@ -89,15 +90,14 @@ type Engine struct {
 // New builds the engine.
 func New(cs *core.Store, orch *orchestrator.Orchestrator, sched *scheduler.Scheduler, gh *ghops.GitHub, gw *nodegw.Gateway,
 	hub *fanout.Hub, log *slog.Logger) *Engine {
-	e := &Engine{core: cs, orch: orch, sched: sched, gh: gh, gw: gw, hub: hub, log: log,
-		PollInterval: 15 * time.Second, MergeLease: DefaultMergeLease, MaxMergeAttempts: DefaultMergeMaxAttempts,
-		CITimeout: DefaultCITimeout, PushTimeout: DefaultPushTimeout, AcceptTimeout: defaultAcceptTimeout, DoneGrace: DefaultDoneGrace,
+	return &Engine{core: cs, orch: orch, sched: sched, gh: gh, gw: gw, hub: hub, log: log,
+		PollInterval: 15 * time.Second, MergeLease: DefaultMergeLease, RetryBackoff: DefaultMergeRetryBackoff,
+		MaxMergeAttempts: DefaultMergeMaxAttempts, CITimeout: DefaultCITimeout, PushTimeout: DefaultPushTimeout,
+		AcceptTimeout: defaultAcceptTimeout, DoneGrace: DefaultDoneGrace,
 		PushDone: func(context.Context, *core.Tx, map[string]any, *protocol.GitResult) error { return nil }}
-	e.now = e.clock
-	return e
 }
 
-func (e *Engine) clock() time.Time {
+func (e *Engine) now() time.Time {
 	if e.Now != nil {
 		return e.Now()
 	}

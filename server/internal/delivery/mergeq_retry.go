@@ -5,23 +5,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
+	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// Defaults for merge queue leases, retry bounds, CI fallback timeout and stale git.push cleanup.
+// Defaults for merge queue leases, retry backoff/bounds, CI fallback timeout and stale git.push cleanup.
 const (
-	DefaultMergeLease       = 2 * time.Minute
-	DefaultMergeMaxAttempts = 3
-	DefaultCITimeout        = time.Hour
-	DefaultPushTimeout      = 35 * time.Minute
+	DefaultMergeLease        = 2 * time.Minute
+	DefaultMergeRetryBackoff = 2 * time.Minute
+	DefaultMergeMaxAttempts  = 3
+	DefaultCITimeout         = time.Hour
+	DefaultPushTimeout       = 35 * time.Minute
 )
 
 func (e *Engine) mergeLease() time.Duration {
@@ -29,6 +29,19 @@ func (e *Engine) mergeLease() time.Duration {
 		return e.MergeLease
 	}
 	return DefaultMergeLease
+}
+
+func (e *Engine) baseRetryBackoff() time.Duration {
+	if e.RetryBackoff > 0 {
+		return e.RetryBackoff
+	}
+	return DefaultMergeRetryBackoff
+}
+
+// retryBackoff grows linearly with attempts (1×, 2×, … of RetryBackoff) so transient outages span
+// several minutes across retries instead of exhausting the budget in seconds.
+func (e *Engine) retryBackoff(attempts int) time.Duration {
+	return time.Duration(max(attempts, 1)) * e.baseRetryBackoff()
 }
 
 func (e *Engine) maxAttempts() int {
@@ -60,8 +73,11 @@ func (e *Engine) effectiveCIRules(d core.Delivery) CIRules {
 	return r
 }
 
-func transientMergeErr(err error) bool {
-	return ghops.Status(err) >= 500 || rateLimited(err)
+// isPermanentMergeErr reuses accept.go's permanent() for GitHub 4xx (excluding rate limits) and
+// covers local repository configuration errors; all other errors (network, DB, 429, 5xx) retry.
+func isPermanentMergeErr(err error) bool {
+	return permanent(err) || errors.Is(err, orchestrator.ErrUnknownRepo) || errors.Is(err, ErrNoRepo) ||
+		errors.Is(err, ErrBaseUnknown) || errors.Is(err, ghops.ErrEmptyRepo) || errors.Is(err, ghops.ErrUnsupported)
 }
 
 func isActiveMerge(status string) bool {
@@ -106,36 +122,16 @@ func activeTaskMerges(ctx context.Context, tx *core.Tx, threadID, taskID string)
 	return own, pos, err
 }
 
-// unmergedRepos filters out repositories that already merged for this task (manual retry of a
-// multi-repository task whose other repositories failed).
-func unmergedRepos(ctx context.Context, q core.DB, threadID, taskID string, repos []string) ([]string, error) {
-	if len(repos) <= 1 || taskID == "" {
-		return repos, nil
-	}
-	var merged []string
-	err := q.Gorm(ctx).Table("at_merge_queue").Where("thread_id = ? AND task_id = ? AND status = 'merged'", threadID, taskID).
-		Pluck("repo", &merged).Error
-	if err != nil || len(merged) == 0 {
-		return repos, err
-	}
-	var left []string
-	for _, r := range repos {
-		if !slices.ContainsFunc(merged, func(m string) bool { return strings.EqualFold(m, r) }) {
-			left = append(left, r)
-		}
-	}
-	if len(left) == 0 {
-		return repos, nil
-	}
-	return left, nil
-}
-
 // claimMerge acquires or renews the lease ("merging") on a queued or lease-expired entry.
-// While an active "merging" lease is still fresh it returns ok=false; once the retry limit is
-// reached it cancels the entry and alerts the lead.
+// Fresh "merging" leases and backed-off "queued" retries return ok=false; once MaxMergeAttempts
+// is reached it cancels the entry and alerts the lead.
 func (e *Engine) claimMerge(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry) (core.MergeEntry, bool, error) {
 	now := e.now().UTC()
 	if entry.Status == "merging" && now.Sub(entry.UpdatedAt) < e.mergeLease() {
+		return entry, false, nil
+	}
+	backoff := e.retryBackoff(entry.Attempts)
+	if entry.Status == "queued" && entry.Error != "" && now.Sub(entry.UpdatedAt) < backoff {
 		return entry, false, nil
 	}
 	if entry.Attempts >= e.maxAttempts() {
@@ -143,13 +139,12 @@ func (e *Engine) claimMerge(ctx context.Context, t core.Thread, repo ghops.Repo,
 	}
 	var claimed core.MergeEntry
 	var ok bool
-	cutoff := now.Add(-e.mergeLease())
 	err := e.core.InTx(ctx, func(tx *core.Tx) error {
 		q := tx.Gorm(ctx).Table("at_merge_queue").Where("id = ?", entry.ID)
 		if entry.Status == "merging" {
-			q = q.Where("status = 'merging' AND updated_at <= ?", cutoff)
+			q = q.Where("status = 'merging' AND updated_at <= ?", now.Add(-e.mergeLease()))
 		} else {
-			q = q.Where("status = 'queued'")
+			q = q.Where("status = 'queued' AND (error = '' OR updated_at <= ?)", now.Add(-backoff))
 		}
 		res := q.Updates(map[string]any{"status": "merging", "attempts": entry.Attempts + 1, "updated_at": now})
 		if res.Error != nil || res.RowsAffected == 0 {
@@ -185,10 +180,10 @@ func (e *Engine) stuckStep(ctx context.Context, t core.Thread, entry core.MergeE
 	return "排队等待合并重试已达上限"
 }
 
-// stepFailed handles an error during a merge step: transient errors retry up to maxAttempts,
-// permanent ones fail immediately.
+// stepFailed handles an error during a merge step: non-permanent errors back off and retry up to
+// maxAttempts, permanent ones fail immediately.
 func (e *Engine) stepFailed(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry, label string, cause error) error {
-	if !transientMergeErr(cause) {
+	if isPermanentMergeErr(cause) {
 		return e.fail(ctx, t, entry, label, cause)
 	}
 	reason := label + "：" + cause.Error()
@@ -201,12 +196,13 @@ func (e *Engine) stepFailed(ctx context.Context, t core.Thread, repo ghops.Repo,
 	return cause
 }
 
-// retryFastForward records a transient fast-forward failure on a ci_running entry so the next tick
-// retries UpdateRef without rebuilding the trial branch or rerunning CI.
+// retryFastForward records a transient fast-forward failure on a ci_running entry (with updated_at
+// for backoff) so a later tick retries UpdateRef without rebuilding the trial branch or rerunning CI.
 func (e *Engine) retryFastForward(ctx context.Context, t core.Thread, entry core.MergeEntry, reason string, cause error) error {
+	now := e.now().UTC()
 	err := e.core.InTx(ctx, func(tx *core.Tx) error {
 		res := tx.Gorm(ctx).Table("at_merge_queue").Where("id = ? AND status = 'ci_running'", entry.ID).
-			Updates(map[string]any{"attempts": entry.Attempts + 1, "error": clip(reason, 500)})
+			Updates(map[string]any{"attempts": entry.Attempts + 1, "error": clip(reason, 500), "updated_at": now})
 		if res.Error != nil || res.RowsAffected == 0 {
 			return res.Error
 		}
@@ -222,12 +218,11 @@ func (e *Engine) retryFastForward(ctx context.Context, t core.Thread, entry core
 	return cause
 }
 
-// exhausted cancels an entry that used up its retry budget, releases the task back to blocked and
-// alerts the lead with the stuck step and manual retry instructions.
+// exhausted cancels an entry that used up its retry budget, cleans up its trial branch (even if it
+// crashed before saving trial_branch), puts the task back to blocked and alerts the lead.
 func (e *Engine) exhausted(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry, stuckAt string) error {
-	if entry.TrialBranch != "" {
-		_ = e.gh.DeleteRef(ctx, repo, entry.TrialBranch)
-	}
+	trial := orDefault(entry.TrialBranch, fmt.Sprintf("mq/%d/%s", t.No, entry.ID))
+	_ = e.gh.DeleteRef(ctx, repo, trial)
 	reason := fmt.Sprintf("重试 %d 次仍未成功（卡在：%s）", max(entry.Attempts, 1), stuckAt)
 	note := fmt.Sprintf("[Merge · %s · %s · 超时] 合并条目 %s（分支 %s）%s", entry.Employee, entry.Repo, entry.ID, entry.HeadBranch, reason)
 	return e.cancelMerge(ctx, t, entry, reason, note)
@@ -282,27 +277,47 @@ func (e *Engine) needsBranchCheck(ctx context.Context, entry core.MergeEntry) (b
 	return len(task.Pushed) == 0 && task.HeadSHA == "", nil
 }
 
-// branchUnchanged checks on GitHub whether headBranch is absent or sits on the thread branch / base
-// without new commits.
+// branchUnchanged reports whether headBranch does not exist on GitHub or has zero commits ahead of
+// the thread branch (or base branch before the thread branch exists).
 func (e *Engine) branchUnchanged(ctx context.Context, t core.Thread, repo ghops.Repo, headBranch string) (bool, error) {
-	sha, err := e.gh.RefSHA(ctx, repo, headBranch)
+	headSHA, err := e.gh.RefSHA(ctx, repo, headBranch)
 	if ghops.Status(err) == 404 {
 		return true, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	baseSHA, err := e.compareTargetSHA(ctx, t, repo)
+	if err != nil || baseSHA == "" {
+		return false, err
+	}
+	if baseSHA == headSHA {
+		return true, nil
+	}
+	ahead, err := e.gh.Ahead(ctx, repo, baseSHA, headSHA)
+	if err != nil {
+		return false, err
+	}
+	return ahead == 0, nil
+}
+
+func (e *Engine) compareTargetSHA(ctx context.Context, t core.Thread, repo ghops.Repo) (string, error) {
 	if tr, err := core.ThreadRepoOf(ctx, e.core.Pool, t.ID, repo.Slug); err == nil && tr.BranchCreated {
-		if tsha, terr := e.gh.RefSHA(ctx, repo, t.Branch); terr == nil && tsha == sha {
-			return true, nil
+		if sha, err := e.gh.RefSHA(ctx, repo, t.Branch); err == nil {
+			return sha, nil
+		} else if ghops.Status(err) != 404 {
+			return "", err
 		}
 	}
-	if base := e.orch.BaseFor(ctx, e.core.Pool, t, repo); base != "" {
-		if bsha, berr := e.gh.RefSHA(ctx, repo, base); berr == nil && bsha == sha {
-			return true, nil
-		}
+	base := e.orch.BaseFor(ctx, e.core.Pool, t, repo)
+	if base == "" {
+		return "", nil
 	}
-	return false, nil
+	sha, err := e.gh.RefSHA(ctx, repo, base)
+	if ghops.Status(err) == 404 {
+		return "", nil
+	}
+	return sha, err
 }
 
 // mergedUnchanged finishes an entry whose repository had no commits to merge without creating an
@@ -321,8 +336,9 @@ func (e *Engine) mergedUnchanged(ctx context.Context, t core.Thread, entry core.
 			return err
 		}
 		if task.Status == "done" && len(task.Merged) == 0 {
-			return e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf("[Merge · %s · %s · merged] %s 没有新的仓库提交，任务已记为完成",
-				task.ID, entry.Employee, entry.HeadBranch))
+			return e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf(
+				"[Merge · %s · %s · merged] 任务 %s 无代码提交，未生成讨论串分支，已直接记为 done（如本讨论串无其他代码改动，请直接调用 finish(summary) 收尾）",
+				task.ID, entry.Employee, task.ID))
 		}
 		return nil
 	})
