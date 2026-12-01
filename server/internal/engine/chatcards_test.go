@@ -225,7 +225,7 @@ func TestCoordinatorRecapAndResume(t *testing.T) {
 // cards. Nothing closes by itself: the waiting AskUserQuestion call returns at once saying a
 // message came, the message reaches the lead naming the open cards, and the lead closes the one
 // the message answers with close_question. A card it leaves open still takes the user's answer
-// later ("[Answer to qN]"); a member's card is not the lead's to close.
+// later ("[Answer to qN]"). A member's card the lead closes too (TestLeadClosesMemberCard).
 func TestTypedReplyLetsTheAgentClose(t *testing.T) {
 	tm := startTeam(t)
 	via := tm.lead.startCall("ask_user", `{"via":"AskUserQuestion","questions":[{"question":"现在发布吗？","header":"发布","options":[{"label":"发布"},{"label":"等等"}]}]}`)
@@ -263,9 +263,6 @@ func TestTypedReplyLetsTheAgentClose(t *testing.T) {
 		}
 	}
 
-	if r := tm.lead.call("close_question", map[string]any{"question_id": dev.ID}); r.Ok {
-		t.Fatal("lead closed a member's card")
-	}
 	tm.lead.mustCall("close_question", map[string]any{"question_id": release.ID, "answer": "先不发布"})
 	if r := tm.lead.call("close_question", map[string]any{"question_id": release.ID}); r.Ok {
 		t.Fatal("closed twice")
@@ -277,4 +274,7 @@ func TestTypedReplyLetsTheAgentClose(t *testing.T) {
 	tm.b.must(200, "POST", "/api/conversations/"+tm.thread.ID+"/questions/"+plain.ID+"/answer", map[string]any{"answer": "develop"}, nil)
 	tm.lead.expectSend("[Answer to " + plain.ID + "] develop")
 	tm.dev.noResult(member)
+	if dev.Status != "open" {
+		t.Fatalf("member card %+v", dev)
+	}
 }

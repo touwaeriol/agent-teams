@@ -56,8 +56,9 @@ func (s *Service) releaseCall(ctx context.Context, tx *core.Tx, q core.Question,
 	return s.Complete(ctx, tx, *q.SessionID, *q.CallID, res)
 }
 
-// closeQuestion is the coordinator or lead closing its own open card because the user answered
-// it in the chat: the card closes as answered with detail.answered_in_chat.
+// closeQuestion is the coordinator or lead closing an open card because the user answered it in
+// the chat: its own card, or (lead) a card a member of its thread asked, whose answer then goes
+// to that member. The card closes as answered with detail.answered_in_chat.
 func (s *Service) closeQuestion(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
 	var in protocol.CloseQuestionInput
 	if err := c.decode(&in); err != nil {
@@ -69,7 +70,7 @@ func (s *Service) closeQuestion(ctx context.Context, tx *core.Tx, c *call) (Resu
 		return Result{}, err
 	}
 	q, err := core.LockQuestion(ctx, tx, conv, string(in.QuestionID))
-	if err != nil || q.Asker != e.Name || q.Audience != "user" || q.Kind != "question" {
+	if err != nil || !mayClose(e, q) {
 		return Result{}, refuse("you have no question %s to the user", in.QuestionID)
 	}
 	if q.Status != "open" {
@@ -82,6 +83,9 @@ func (s *Service) closeQuestion(ctx context.Context, tx *core.Tx, c *call) (Resu
 		return Result{}, err
 	}
 	answer := strings.TrimSpace(deref(in.Answer))
+	if q.Asker != e.Name {
+		return okText("closed " + q.ID + "; the answer goes to " + q.Asker), s.answer(ctx, tx, q, answer, "employee:"+e.Name)
+	}
 	closed, err := core.CloseQuestion(ctx, tx, q, "answered", &answer, "employee:"+e.Name)
 	if errors.Is(err, core.ErrConflict) {
 		return Result{}, refuse("question %s is already closed", q.ID)
@@ -96,4 +100,13 @@ func (s *Service) closeQuestion(ctx context.Context, tx *core.Tx, c *call) (Resu
 		return Result{}, err
 	}
 	return okText("closed " + q.ID), s.releaseCall(ctx, tx, closed, "card closed: "+answer)
+}
+
+// mayClose: an employee closes its own question cards to the user; a lead also those of the
+// members of its thread (the card's conversation is the lead's thread).
+func mayClose(e core.Employee, q core.Question) bool {
+	if q.Audience != "user" || q.Kind != "question" {
+		return false
+	}
+	return q.Asker == e.Name || e.Tier == "lead"
 }

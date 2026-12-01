@@ -1,0 +1,100 @@
+package engine_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+)
+
+// cardsByText lists the thread's question cards (every status) by their text.
+func (tm *team) cardsByText(t *testing.T) map[string]core.QuestionView {
+	t.Helper()
+	var list []core.QuestionView
+	tm.b.must(200, "GET", "/api/conversations/"+tm.thread.ID+"/questions?status=all", nil, &list)
+	out := map[string]core.QuestionView{}
+	for _, q := range list {
+		out[q.Text] = q
+	}
+	return out
+}
+
+// TestTaskEndClosesMemberCards: a member's ask_user card of a task that gets cancelled closes
+// by itself ("任务已结束，卡片自动关闭"), the member's waiting call returns with that note, and
+// the lead's finish is no longer held by the card.
+func TestTaskEndClosesMemberCards(t *testing.T) {
+	tm := startTeam(t)
+	ask := tm.dev.startCall("ask_user", `{"question":"测试库用哪个？"}`)
+	tm.dev.noResult(ask)
+	if q := tm.cardsByText(t)["测试库用哪个？"]; q.Status != "open" || q.TaskID == nil || *q.TaskID != "t1" {
+		t.Fatalf("card %+v", q)
+	}
+	tm.lead.mustCall("cancel_task", map[string]any{"task_id": "t1", "reason": "不做了"})
+	res := tm.dev.result(ask)
+	var out protocol.AskUserResult
+	_ = json.Unmarshal(*res.Structured, &out)
+	if !res.Ok || !strings.Contains(text(res), "任务已结束") || out.Answer == nil || *out.Answer != "任务已结束，卡片自动关闭" {
+		t.Fatalf("released call %+v %+v", res, out)
+	}
+	q := tm.cardsByText(t)["测试库用哪个？"]
+	if q.Status != "cancelled" || q.Answer == nil || *q.Answer != "任务已结束，卡片自动关闭" || q.DecidedBy != "task:ended" {
+		t.Fatalf("closed card %+v", q)
+	}
+	tm.lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}})
+	if res := tm.lead.call("finish", map[string]string{"summary": "不做了"}); !res.Ok {
+		t.Fatalf("finish held by the ended task's card: %s", text(res))
+	}
+}
+
+// TestEndedTaskCardDoesNotHoldFinish: a card left open on a task that has already ended (cards
+// from before the automatic close) does not count as waiting on the user.
+func TestEndedTaskCardDoesNotHoldFinish(t *testing.T) {
+	tm := startTeam(t)
+	tm.dev.startCall("ask_user", `{"question":"还要吗？"}`)
+	eventually(t, "card", func() bool { return tm.cardsByText(t)["还要吗？"].Status == "open" })
+	waiting := func() int {
+		n, err := core.ThreadQuestionsWaiting(tm.w.ctx, tm.w.e.Core.Pool, tm.thread.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := waiting(); n != 1 {
+		t.Fatalf("waiting %d, want 1", n)
+	}
+	err := tm.w.e.Core.InTx(tm.w.ctx, func(tx *core.Tx) error {
+		return tx.Gorm(tm.w.ctx).Table("at_tasks").Where("conversation_id = ? AND id = 't1'", tm.thread.ID).
+			Update("status", "cancelled").Error
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := waiting(); n != 0 {
+		t.Fatalf("waiting %d after the task ended, want 0", n)
+	}
+}
+
+// TestLeadClosesMemberCard: the user answers a member's card in the chat; the lead closes it
+// with close_question and the answer reaches the member's waiting call.
+func TestLeadClosesMemberCard(t *testing.T) {
+	tm := startTeam(t)
+	ask := tm.dev.startCall("ask_user", `{"question":"测试库用哪个？"}`)
+	tm.dev.noResult(ask)
+	q := tm.cardsByText(t)["测试库用哪个？"]
+	res := tm.lead.mustCall("close_question", map[string]any{"question_id": q.ID, "answer": "用 PG 17"})
+	if !strings.Contains(text(res), "dev-1") {
+		t.Fatalf("close result %q", text(res))
+	}
+	if r := tm.dev.result(ask); !r.Ok || text(r) != "用 PG 17" {
+		t.Fatalf("member call %+v", r)
+	}
+	q = tm.cardsByText(t)["测试库用哪个？"]
+	if q.Status != "answered" || q.Detail["answered_in_chat"] != true || q.DecidedBy != "employee:lead-1" {
+		t.Fatalf("closed card %+v", q)
+	}
+	if r := tm.dev.call("close_question", map[string]any{"question_id": q.ID}); r.Ok {
+		t.Fatal("closed twice")
+	}
+}
