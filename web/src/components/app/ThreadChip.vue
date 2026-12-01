@@ -4,6 +4,7 @@ import { $t } from "@/i18n";
 import { ChevronRight, ListChecks } from "lucide-vue-next";
 import { computed } from "vue";
 import type { ThreadView } from "@/api/views";
+import { ctxThread } from "@/lib/contextAttrs";
 import { featured, isWorking, liveLine } from "@/lib/live";
 import { markTone } from "@/lib/present";
 import { currentStep, mainProgress } from "@/lib/threadList";
@@ -11,8 +12,9 @@ import { cn } from "@/lib/utils";
 import Dot from "./Dot.vue";
 import LiveDot from "./LiveDot.vue";
 
-const props = defineProps<{ thread?: ThreadView; no: number }>();
+const props = defineProps<{ thread?: ThreadView; no: number; pid?: string }>();
 const emit = defineEmits<{ open: [no: number] }>();
+const chipCtx = computed(() => ctxThread({ project_id: props.thread?.project_id ?? props.pid ?? "", no: props.no }));
 const tone = computed(() => (props.thread ? markTone(props.thread) : "#8A877F"));
 const line = computed(() => (props.thread ? liveLine(props.thread) : ""));
 const plan = computed(() => (props.thread ? mainProgress(props.thread) : null));
@@ -27,6 +29,7 @@ const working = computed(() => {
 <template>
   <button
     type="button"
+    v-bind="chipCtx"
     class="flex min-h-8 max-w-full flex-col items-start gap-0.5 self-start rounded-lg border bg-panel px-3 py-1.5 text-left text-[13px] hover:border-input"
     @click="emit('open', no)"
   >

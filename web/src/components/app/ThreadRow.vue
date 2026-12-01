@@ -2,18 +2,21 @@
 // One row of the panel list. Rich (等你处理 / 进行中): mark, "#N 标题" (PR icon when it opened
 // one), the node icon and last activity on the right (⋯ menu on hover), a grey one-line
 // progress, then small tags: plan "2/7" and "N 个交付物" (opens the thread's deliverables), and
-// the step being worked on (one line). The "2/7" tag is a button that unfolds the whole plan
+// the step being worked on (one line); with cards waiting on the user, 「去处理 · N」 leads to the
+// newest of them (?card=), a link of its own beside the tags, not inside the row's button. The "2/7" tag is a button that unfolds the whole plan
 // as a checklist card under the row.
 // Compact (已暂停 / 已完成 / 已归档): mark, title and time on one short line.
 // A pin marks a pinned thread; "提醒" a reminder that fired, "提醒 明天 09:00" one still to come.
 // A subthread under its parent is indented; one whose parent is elsewhere says "#n 的子讨论串";
 // a parent with subthreads right under it gets a "n 个子讨论串" toggle that folds them.
 import { $t } from "@/i18n";
-import { Bell, ChevronDown, CornerDownRight, GitPullRequest, ListChecks, Package, Pin } from "lucide-vue-next";
+import { ArrowUp, Bell, ChevronDown, CornerDownRight, GitPullRequest, ListChecks, Package, Pin } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { usePrefetchThread } from "@/api/prefetch";
-import type { ThreadView } from "@/api/views";
+import type { QuestionView, ThreadView } from "@/api/views";
+import { ctxThread } from "@/lib/contextAttrs";
+import { cardLink, landingCard } from "@/lib/pending";
 import { threadTip } from "@/lib/titles";
 import { cn } from "@/lib/utils";
 import { currentStep, deliverableCount, lastActivity, mainProgress, MARK_LABEL, reminderLabel, shortAgo, type RowMark, type RowNest } from "@/lib/threadList";
@@ -24,7 +27,7 @@ import { useRenameThread } from "./rename";
 import ThreadMark from "./ThreadMark.vue";
 import ThreadMenu from "./ThreadMenu.vue";
 
-const props = defineProps<{ thread: ThreadView; line: string; menu: boolean; mark: RowMark; now: number; compact?: boolean; nest?: RowNest; subsFolded?: boolean }>();
+const props = defineProps<{ thread: ThreadView; line: string; menu: boolean; mark: RowMark; now: number; compact?: boolean; nest?: RowNest; subsFolded?: boolean; cards?: QuestionView[] }>();
 const emit = defineEmits<{ open: [no: number]; toggleSubs: [] }>();
 const at = computed(() => lastActivity(props.thread));
 const ago = computed(() => shortAgo(at.value, props.now));
@@ -36,6 +39,8 @@ const progress = computed(() => mainProgress(props.thread));
 const delivered = computed(() => deliverableCount(props.thread));
 const step = computed(() => currentStep(props.thread.main_tasks));
 const planOpen = ref(false);
+/** 去处理: the newest waiting card, and how many wait in this thread. */
+const landing = computed(() => landingCard(props.cards));
 const prefetch = usePrefetchThread(() => props.thread.id);
 const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.5 text-[11px] leading-none text-muted-foreground";
 </script>
@@ -44,6 +49,7 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
   <div
     :class="cn('group -mx-2 rounded-lg hover:bg-background', compact && 'rounded-md', nest?.nested && 'ml-3')"
     data-row=""
+    v-bind="ctxThread(thread)"
     v-on="prefetch"
     :data-compact="compact ? '' : undefined"
     :data-subthread="thread.parent_no ?? undefined"
@@ -92,7 +98,7 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
         />
       </span>
     </div>
-    <div v-if="!compact && (progress || delivered > 0)" class="-mt-1 flex min-w-0 items-center gap-1.5 pb-2 pl-[34px] pr-2" data-tags="">
+    <div v-if="!compact && (progress || delivered > 0 || landing)" class="-mt-1 flex min-w-0 items-center gap-1.5 pb-2 pl-[34px] pr-2" data-tags="">
       <template v-if="progress">
         <button
           v-if="thread.main_tasks.length"
@@ -107,6 +113,15 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
         </button>
         <span v-else :class="cn(TAG, 'shrink-0')" :title="$t('主任务完成 {label}', { label: progress.label })"><ListChecks class="size-3" :stroke-width="1.8" />{{ progress.label }}</span>
       </template>
+      <RouterLink
+        v-if="landing"
+        :to="cardLink(landing, { id: thread.project_id })"
+        :class="cn(TAG, 'shrink-0 border-[#F0C9A8] bg-[#FFF9F4] text-[#B4530B] hover:bg-[#FBE9DA]')"
+        :title="$t('定位到待处理卡片')"
+        data-go-card=""
+      >
+        <ArrowUp class="size-3" :stroke-width="2" />{{ cards!.length > 1 ? $t("去处理 · {n}", { n: cards!.length }) : $t("去处理") }}
+      </RouterLink>
       <RouterLink
         v-if="delivered > 0"
         :to="`/projects/${thread.project_id}/threads/${thread.no}/deliverables`"

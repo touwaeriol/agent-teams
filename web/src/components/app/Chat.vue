@@ -32,6 +32,8 @@ const props = withDefaults(
     inserts?: I[];
     /** Project id, for links from cards (deliverables). */
     pid?: string;
+    /** Optional site path for a confirmed message (`?msg=` in the project chat). */
+    messageUrl?: (id: number | string) => string;
     /** The user's bubbles can be forwarded to a thread (project chat). */
     forwardable?: boolean;
     /** Selecting messages to forward: the chosen ids. */
@@ -91,6 +93,7 @@ useChatScroll(() => props.cid, end, () => messages.value.length + props.inserts.
         :speaker-name="speakerName"
         :compact="compact"
         :pid="pid"
+        :message-url="messageUrl"
         :forwardable="forwardable"
         :selecting="selecting && it.block.kind === 'user' && !it.block.message.local"
         :selected="selectedIds.includes(Number(it.block.message.id))"

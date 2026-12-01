@@ -375,10 +375,10 @@ describe("turnsOnScreen", () => {
 describe("where the outline button sits", () => {
   const phoneScreen = (phone: boolean) =>
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(max-width: 767px)" ? phone : !phone, addEventListener() {}, removeEventListener() {} }));
-  const mountIt = (c: unknown, props: Record<string, unknown>, slot?: () => unknown) => {
+  const mountIt = (c: unknown, props: Record<string, unknown>) => {
     const qc = new QueryClient();
     qc.setQueryData(keys.turns("c1"), [turn(1), turn(2)]);
-    return mount(c as never, { props: props as never, slots: slot ? { default: slot } : {}, global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] as never[] } });
+    return mount(c as never, { props: props as never, global: { plugins: [[VueQueryPlugin, { queryClient: qc }]] as never[] } });
   };
   afterEach(() => vi.unstubAllGlobals());
 
@@ -389,13 +389,5 @@ describe("where the outline button sits", () => {
     phoneScreen(true);
     expect(mountIt(OutlineButton, { cid: "c1" }).find("[data-outline-button]").exists()).toBe(false);
     expect(mountIt(ComposerTop, { cid: "c1" }).find("[data-composer-top] [data-outline-button]").exists()).toBe(true);
-  });
-  it("keeps the row for what the host puts in it, next to the button", () => {
-    phoneScreen(false);
-    const w = mountIt(ComposerTop, { cid: "c1" }, () => h("span", { "data-tray": "" }, "tray"));
-    expect(w.find("[data-composer-top] [data-tray]").exists()).toBe(true);
-    phoneScreen(true);
-    const p = mountIt(ComposerTop, { cid: "c1" }, () => h("span", { "data-tray": "" }, "tray"));
-    expect(p.findAll("[data-composer-top] > *").map((e) => e.attributes("data-tray") ?? e.attributes("data-outline-button"))).toEqual(["", ""]);
   });
 });

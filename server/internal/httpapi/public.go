@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -192,15 +193,23 @@ func (s *Server) webFile(path string) string {
 	return full
 }
 
+// index serves the app page: revalidated on every load (no-cache), with a strong ETag per representation so an
+// unchanged build answers 304 without a body. The gzip is cached until index.html changes (mtime and size).
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
-	raw, err := os.ReadFile(filepath.Join(s.cfg.WebDir, "index.html"))
+	file := filepath.Join(s.cfg.WebDir, "index.html")
+	raw, err := os.ReadFile(file)
 	if err != nil {
 		writeError(w, fail(http.StatusNotFound, "not_found", "网页没有构建"))
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = w.Write(raw)
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-cache")
+	if s.assets.serve(w, r, file) {
+		return
+	}
+	h.Set("ETag", contentETag(raw, ""))
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(raw))
 }
 
 type healthOutput struct {

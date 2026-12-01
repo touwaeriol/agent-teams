@@ -4,6 +4,7 @@
 import { nextTick, onBeforeUnmount, watch, type Ref } from "vue";
 import { useSubtreeActive } from "@/lib/active";
 import { isJumping, onConversationJump } from "@/lib/jump";
+import { setFollowing } from "./outline/state";
 import { readScroll, restoredTop, scrollMarkOf, scrollParent, writeScroll, type ScrollMark } from "@/lib/persist";
 
 const SMOOTH_GUARD_MS = 500;
@@ -22,6 +23,12 @@ export function useChatScroll(cid: () => string | undefined, end: Ref<HTMLElemen
   let restored: string | null = null;
   let jumpedCid: string | null = null;
   let following = true;
+  /** Also published per conversation (outline/state isFollowing) for the 回到底部 button. */
+  const follows = (on: boolean) => {
+    following = on;
+    const id = cid();
+    if (id) setFollowing(id, on);
+  };
   let smoothTarget: { top: number; until: number } | null = null;
   let detach: (() => void) | null = null;
   let cancelPending: (() => void) | null = null;
@@ -36,7 +43,7 @@ export function useChatScroll(cid: () => string | undefined, end: Ref<HTMLElemen
     }
     restored = id;
     const mark = readScroll(id);
-    following = !mark;
+    follows(!mark);
     box.scrollTop = restoredTop(mark, box);
   };
 
@@ -57,12 +64,12 @@ export function useChatScroll(cid: () => string | undefined, end: Ref<HTMLElemen
         cancelPending?.();
         jumpedCid = id;
         restored = id;
-        following = false;
+        follows(false);
         const box = scrollParent(end.value) ?? scrollParent(el);
         if (!box || box.scrollHeight <= box.clientHeight) return;
         const top = centeredTop(box, el);
         const mark = scrollMarkOf({ scrollTop: top ?? box.scrollTop, scrollHeight: box.scrollHeight, clientHeight: box.clientHeight });
-        following = mark.fromBottom === 0;
+        follows(mark.fromBottom === 0);
         smoothTarget = top !== null ? { top, until: performance.now() + SMOOTH_GUARD_MS } : null;
         writeScroll(id, mark);
       },
@@ -100,7 +107,7 @@ export function useChatScroll(cid: () => string | undefined, end: Ref<HTMLElemen
         smoothTarget = null;
       }
       const mark = scrollMarkOf(box);
-      following = mark.fromBottom === 0;
+      follows(mark.fromBottom === 0);
       pending = mark;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {

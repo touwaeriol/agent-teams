@@ -31,7 +31,7 @@
 ```
 format, id, name, extends?
 canvas      场景尺寸、像素倍数、背景、外框、页面底色
-fonts       label（房间名、名牌）、bubble（气泡）、googleFonts（需要加载的字体）
+fonts       label（房间名、名牌）、bubble（气泡）、googleFonts（需要加载的字体；字体随前端自托管，目前只有 Silkscreen，Inter、JetBrains Mono 始终可用，其他名字忽略、按字体栈回退）
 palette     命名颜色（labelText / labelDark / labelMuted / roomLabel 是叠加层文字、牌子、卡片的颜色，缺省时用内置值）
 floors      地板样式：plain | planks（横竖两组木纹线）| grid | checker | image
 sprites     家具和小部件的精灵：shapes（矩形/椭圆组合）| pixels（字符网格）| image（/office/assets 下的图片或图集）
