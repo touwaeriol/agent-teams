@@ -6,7 +6,17 @@ import { contextBridge, ipcRenderer } from "electron";
 
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? "";
 
-contextBridge.exposeInMainWorld("agentTeamsDesktop", Object.freeze({ version: arg("agent-teams-version"), platform: process.platform }));
+const isSite = location.protocol === "http:" || location.protocol === "https:";
+
+// copyImage: the site's 复制图片 hands PNG bytes to main (clipboard.writeImage); main checks the sender's origin again.
+contextBridge.exposeInMainWorld(
+  "agentTeamsDesktop",
+  Object.freeze({
+    version: arg("agent-teams-version"),
+    platform: process.platform,
+    ...(isSite ? { copyImage: (png: Uint8Array): Promise<boolean> => ipcRenderer.invoke("host:copy-image", png) } : {}),
+  }),
+);
 
 if (location.protocol === "file:") {
   contextBridge.exposeInMainWorld(
@@ -30,7 +40,7 @@ if (location.protocol === "file:") {
 // Forward semantic [data-ctx] annotations on right-click in the capture phase, before Blink finishes
 // dispatching DOM `contextmenu` and invokes LocalFrameHost::ShowContextMenu. Both travel on the same
 // RenderFrame-associated Mojo pipe, so the main process receives `host:context-target` before `context-menu`.
-if (location.protocol === "http:" || location.protocol === "https:") {
+if (isSite) {
   // Keep in sync with MAX_CONTEXT_TEXT in contextMenu.ts (sandboxed preload cannot require local modules).
   const MAX_TEXT = 20_000;
   const resolveUrl = (raw: string | null): string | undefined => {

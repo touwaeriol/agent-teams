@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { $t } from "@/i18n";
 /**
- * Attachments of a sent message: images as thumbnails that open the in-page preview; PDFs and any
- * other file as a card (icon, name, type, size) with download and "存到项目文件". An attachment whose
+ * Attachments of a sent message: images as thumbnails that open the in-page preview (a hover
+ * button copies one); PDFs and any other file as a card (icon, name, type, size) with download and "存到项目文件". An attachment whose
  * retention ran out (410) shows "已过期" and offers nothing.
  */
 import { computed, inject, reactive, ref } from "vue";
@@ -15,6 +15,9 @@ import { formatBytes } from "@/lib/bytes";
 import { cn } from "@/lib/utils";
 import FileIcon from "./FileIcon.vue";
 import ImagePreview from "./ImagePreview.vue";
+import CopyImageButton from "./CopyImageButton.vue";
+import ThumbImage from "./ThumbImage.vue";
+import { THUMB_COPY, THUMB_FRAME } from "./thumbStyles";
 import SaveSharedDialog from "./SaveSharedDialog.vue";
 
 type Item = AttachmentRef & { expired?: boolean };
@@ -47,17 +50,19 @@ function save(x: Item) {
 
 <template>
   <div v-if="items?.length" :class="cn('flex flex-wrap gap-2', align === 'end' ? 'justify-end self-end' : 'self-start')">
-    <button
-      v-for="(x, i) in images"
-      :key="x.id"
-      type="button"
-      :class="cn('block cursor-zoom-in overflow-hidden border bg-raised', small ? 'size-14 rounded-lg' : 'size-24 rounded-xl')"
-      :title="x.name"
-      :aria-label="$t('查看图片 {name}', { name: x.name })"
-      @click="viewing = i"
-    >
-      <img :src="urls[i]" :alt="x.name" loading="lazy" class="size-full object-cover" @error="imageFailed(x)" />
-    </button>
+    <span v-for="(x, i) in images" :key="x.id" class="group relative block">
+      <button
+        type="button"
+        :class="cn('relative block cursor-zoom-in overflow-hidden border bg-raised', THUMB_FRAME, small ? 'size-14 rounded-lg' : 'size-24 rounded-xl')"
+        :title="x.name"
+        :aria-label="$t('查看图片 {name}', { name: x.name })"
+        data-thumb
+        @click="viewing = i"
+      >
+        <ThumbImage :src="urls[i]!" :name="x.name" lazy @error="imageFailed(x)" />
+      </button>
+      <CopyImageButton :src="urls[i]!" :class="THUMB_COPY" />
+    </span>
     <div
       v-for="x in files"
       :key="x.id"
