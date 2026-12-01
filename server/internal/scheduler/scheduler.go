@@ -45,6 +45,8 @@ type Scheduler struct {
 	pending  map[string]bool
 	signal   chan struct{}
 	lastPush map[string]time.Time // employee id → last automatic push
+	// lastResults is when the sweep last ran repairResults.
+	lastResults time.Time
 }
 
 // New builds the scheduler.
@@ -126,6 +128,7 @@ func (s *Scheduler) sweep(ctx context.Context) int {
 	s.releaseStaleCompactions(ctx)
 	s.releaseStaleSyncs(ctx)
 	s.repairReady(ctx)
+	s.repairResults(ctx)
 	ids, err := core.ProjectsWithWork(ctx, s.core.Pool)
 	if err != nil {
 		s.log.Warn("scheduler sweep", "err", err)

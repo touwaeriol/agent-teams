@@ -220,7 +220,7 @@ func (s *Scheduler) syncFor(ctx context.Context, tx *core.Tx, t core.Thread, tas
 // reviewedSHAs is the commit under review per repository: what the task pushed, or (a record
 // without per-repository pushes) its head under the key "" for a single-repository project.
 func reviewedSHAs(parent core.Task) map[string]string {
-	if parent.Pushed != nil {
+	if len(parent.Pushed) > 0 {
 		return maps.Clone(parent.Pushed)
 	}
 	if parent.HeadSHA != "" {
