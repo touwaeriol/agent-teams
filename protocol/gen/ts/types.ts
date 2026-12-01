@@ -3586,7 +3586,7 @@ export interface CancelTaskInput {
   reason?: string;
 }
 /**
- * Close one of your open question cards for the user (ask_user / AskUserQuestion) because the user already answered it in the chat instead of on the card. Use it only when the user's message really answers the question; otherwise leave the card open and wait.
+ * Close one of your open question cards for the user (ask_user / AskUserQuestion) because the user already answered it in the chat instead of on the card. A lead can also close the question cards that members of its thread asked the user; the answer then goes to that member. Use it only when the user's message really answers the question; otherwise leave the card open and wait.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "CloseQuestionInput".
