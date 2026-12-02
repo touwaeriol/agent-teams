@@ -190,10 +190,16 @@ func (s *Service) endMeeting(ctx context.Context, tx *core.Tx, c *call) (Result,
 		if c.emp().Tier != "lead" {
 			return Result{}, refuse("only the lead may cancel a meeting")
 		}
+		if in.Conclusion != nil || in.Synth != nil {
+			return Result{}, refuse("cancel=true ends the meeting without a result: leave conclusion and synth out")
+		}
 		return okText("cancelled " + m.ID), s.cancelMeeting(ctx, tx, t, m, "组长取消："+orText(deref(in.Reason), "未说明原因"))
 	}
 	if err := checkHost(m, c.emp()); err != nil {
 		return Result{}, err
+	}
+	if in.Conclusion == nil || in.Synth == nil || in.Disputes == nil {
+		return Result{}, refuse("end_meeting needs conclusion, synth and disputes ([] when none), or cancel=true (lead only)")
 	}
 	res := resultOf(in)
 	if err := s.closeMeeting(ctx, tx, t, m, core.MeetingDone, res); err != nil {

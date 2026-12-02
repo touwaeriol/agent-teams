@@ -59,7 +59,7 @@
 "set_status":[{"text":"x","kind":"shout"}],
 "assign_task":[{"assignee":"dev","instruction":"x","main":"API","depends_on":["task-3"]},{"assignee":"dev","instruction":"x","main":"API","group":"m3"},{"assignee":"dev","instruction":"x","main":"API","group":"g 1"},{"assignee":"dev","instruction":"x","main":"API","target_branch":"thread/93/dev-1"}],
 "start_meeting":[{"topic":"x","main":"API","participants":["reviewer-1"]},{"topic":"x","main":"API","participants":["a","b"],"refs":[{"sha":"abc1234"}]}],
-"end_meeting":[{"meeting_id":"m3"},{"meeting_id":"m3","conclusion":"x","synth":"merge"},{"meeting_id":"m3","cancel":true,"conclusion":"x","synth":"merge","disputes":[]},{"meeting_id":"3","cancel":true}],
+"end_meeting":[{},{"meeting_id":"3","cancel":true},{"meeting_id":"m3","synth":"keep"}],
 "drop_group":[{},{"group":"g1","meeting_id":"m3"},{"group":"m2"}],
 "enqueue_merge":[{},{"member":"dev-1","task_id":"t7"}],
 "complete_task":[{"task_id":"t8","summary":"x","status":"maybe"}],

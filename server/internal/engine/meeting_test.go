@@ -214,6 +214,9 @@ func TestMeetingTalk(t *testing.T) {
 	if seat := tm.taskRow(t, th.ID, "t2"); seat.Status != "running" || seat.Nudges != 0 {
 		t.Fatalf("meeting task after ended turns %+v", seat)
 	}
+	if res := dev1.call("end_meeting", map[string]any{"meeting_id": "m1", "conclusion": "x", "synth": "merge"}); res.Ok || !strings.Contains(text(res), "disputes") {
+		t.Fatalf("end_meeting without disputes: ok=%v %s", res.Ok, text(res))
+	}
 	if res := dev2.call("end_meeting", endArgs("m1")); res.Ok || !strings.Contains(text(res), "only the host") {
 		t.Fatalf("non-host end_meeting: %s", text(res))
 	}
@@ -347,6 +350,9 @@ func TestMeetingCancel(t *testing.T) {
 	dev1, _ := startTask(t, tm, "dev-1", "only copy")
 	if res := dev1.call("end_meeting", map[string]any{"meeting_id": "m1", "cancel": true}); res.Ok {
 		t.Fatal("a member cancelled a meeting")
+	}
+	if res := lead.call("end_meeting", map[string]any{"meeting_id": "m1", "cancel": true, "conclusion": "x", "synth": "merge", "disputes": []string{}}); res.Ok {
+		t.Fatal("cancel with a result accepted")
 	}
 	lead.mustCall("end_meeting", map[string]any{"meeting_id": "m1", "cancel": true, "reason": "改主意"})
 	lead.expectSend("[Meeting m1 cancelled]")
