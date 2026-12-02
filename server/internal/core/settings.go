@@ -19,10 +19,9 @@ type Delivery struct {
 		TimeoutS       int      `json:"timeout_s"`
 		OnMissing      string   `json:"on_missing"`
 	} `json:"ci"`
-	MergeMethod        string `json:"merge_method"`
-	ApprovalTimeoutS   *int   `json:"approval_timeout_s"`
-	NotifyOnAsk        bool   `json:"notify_on_ask"`
-	AllowWorkflowEdits bool   `json:"allow_workflow_edits"`
+	MergeMethod      string `json:"merge_method"`
+	ApprovalTimeoutS *int   `json:"approval_timeout_s"`
+	NotifyOnAsk      bool   `json:"notify_on_ask"`
 	// ApprovalRouting: lead_first (the thread lead decides, unsure → user) or user (every card asks the user).
 	ApprovalRouting    string `json:"approval_routing"`
 	LeadReviewTimeoutS int    `json:"lead_review_timeout_s"`

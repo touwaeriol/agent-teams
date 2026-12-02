@@ -28,12 +28,10 @@ type Scope int
 
 // Scopes.
 const (
-	ScopeFull          Scope = iota // console-side merge queue, PRs, merges
-	ScopeRead                       // prepare/status jobs
-	ScopePush                       // push jobs: contents write
-	ScopePushFlows                  // push jobs when workflow edits are allowed
-	ScopeEmployee                   // lead/member sessions: push branches, open PRs and issues, read checks
-	ScopeEmployeeFlows              // ScopeEmployee when workflow edits are allowed
+	ScopeFull     Scope = iota // console-side merge queue, PRs, merges
+	ScopeRead                  // prepare/status jobs
+	ScopePush                  // push jobs: contents and workflows write
+	ScopeEmployee              // lead/member sessions: push branches (workflows too), open PRs and issues, read checks
 )
 
 // ErrNoRepo means the project has no GitHub repository with a connection.
@@ -371,16 +369,11 @@ func request(r Repo, scope Scope) github.TokenRequest {
 			req.Permissions["checks"] = "read"
 		}
 	case ScopePush:
-		req.Permissions = map[string]string{"contents": "write", "metadata": "read"}
-	case ScopePushFlows:
 		req.Permissions = map[string]string{"contents": "write", "workflows": "write", "metadata": "read"}
-	case ScopeEmployee, ScopeEmployeeFlows:
-		req.Permissions = map[string]string{"contents": "write", "pull_requests": "write", "issues": "write", "metadata": "read"}
+	case ScopeEmployee:
+		req.Permissions = map[string]string{"contents": "write", "workflows": "write", "pull_requests": "write", "issues": "write", "metadata": "read"}
 		if r.HasChecks() {
 			req.Permissions["checks"] = "read"
-		}
-		if scope == ScopeEmployeeFlows {
-			req.Permissions["workflows"] = "write"
 		}
 	}
 	return req

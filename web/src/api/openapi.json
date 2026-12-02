@@ -1732,9 +1732,6 @@
       "Delivery": {
         "additionalProperties": false,
         "properties": {
-          "allow_workflow_edits": {
-            "type": "boolean"
-          },
           "approval_routing": {
             "description": "lead_first: the thread lead decides permission requests and asks the user when unsure; user: every request asks the user",
             "enum": [
@@ -1781,7 +1778,6 @@
           "merge_method",
           "approval_timeout_s",
           "notify_on_ask",
-          "allow_workflow_edits",
           "approval_routing",
           "lead_review_timeout_s"
         ],
@@ -1790,9 +1786,6 @@
       "DeliveryPatch": {
         "additionalProperties": false,
         "properties": {
-          "allow_workflow_edits": {
-            "type": "boolean"
-          },
           "approval_routing": {
             "enum": [
               "lead_first",

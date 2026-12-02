@@ -236,11 +236,7 @@ func (e *Engine) sessionScope(ctx context.Context, sessionID string, _ protocol.
 	if sc.Employee.Tier == "coordinator" {
 		return "", 0, errors.New("coordinator_has_no_credentials")
 	}
-	scope := ghops.ScopeEmployee
-	if d, err := core.DeliveryOf(ctx, e.core.Pool, sc.Employee.ProjectID); err == nil && d.AllowWorkflowEdits {
-		scope = ghops.ScopeEmployeeFlows
-	}
-	return sc.Employee.ProjectID, scope, nil
+	return sc.Employee.ProjectID, ghops.ScopeEmployee, nil
 }
 
 // jobScope: the repository and scope of a git job of this node that still runs (#55 N8/F9: a
@@ -261,9 +257,6 @@ func (e *Engine) jobScope(ctx context.Context, node store.Node, jobID string) (c
 		return cs, nil
 	}
 	cs.scope = ghops.ScopePush
-	if d, err := core.DeliveryOf(ctx, e.core.Pool, cs.projectID); err == nil && d.AllowWorkflowEdits {
-		cs.scope = ghops.ScopePushFlows
-	}
 	return cs, nil
 }
 
