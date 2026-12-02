@@ -371,7 +371,7 @@ export const adminUsers = [
   { id: "u3", email: "old@example.com", display_name: "", role: "user", active: false, max_nodes: null, must_change_password: false, created_at: ago(60 * 24 * 5), nodes: 0, running_tasks: 0, last_login_at: null, max_running_threads: null },
 ];
 
-export const adminSettings = { registration_open: true, default_max_nodes: 5, max_running_threads: 4, delivery_default: delivery, office_default: "default" };
+export const adminSettings = { registration_open: true, default_max_nodes: 5, max_running_threads: 4, max_role_count: 8, delivery_default: delivery, office_default: "default" };
 
 export const skills = [
   { id: "", name: "design", description: "单文件 HTML 原型、界面稿和 SVG 示意图，做完用 publish_file 发布。", builtin: true, size: 4200 },

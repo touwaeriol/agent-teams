@@ -40,6 +40,25 @@ func TestDefaultsValidate(t *testing.T) {
 	}
 }
 
+func TestValidateCountLimit(t *testing.T) {
+	cases := []struct {
+		max, count int
+		ok         bool
+	}{
+		{DefaultMaxCount, 8, true}, {DefaultMaxCount, 9, false},
+		{12, 10, true}, {12, 13, false},
+		{0, 50, true}, {0, 0, false}, {DefaultMaxCount, 0, false},
+	}
+	for _, tc := range cases {
+		list := Defaults(looks)
+		list[2].Count = tc.count // dev
+		got := problemPaths(Validate(list, Context{Nodes: nodes(), Looks: looks, MaxCount: tc.max}))
+		if bad := strings.Contains(got, "roles[2].count"); bad == tc.ok {
+			t.Errorf("max %d count %d: problems %q", tc.max, tc.count, got)
+		}
+	}
+}
+
 func problemPaths(ps []Problem) string {
 	var s []string
 	for _, p := range ps {
@@ -59,7 +78,7 @@ func TestValidateRules(t *testing.T) {
 		store.Role{Tier: Member, Role: "x", ReadOnly: &ro, NodeIDs: []string{"ghost"}, Look: store.Look{Outfit: "kimono"}},
 	)
 	Normalize(roles, looks)
-	got := problemPaths(Validate(roles, Context{Nodes: nodes(), Looks: looks}))
+	got := problemPaths(Validate(roles, Context{Nodes: nodes(), Looks: looks, MaxCount: DefaultMaxCount}))
 	for _, want := range []string{"roles[3].role", "roles[3].count", "roles[4].agents[0].node_ids", "roles[5].permission_mode",
 		"roles[7].agents[0].node_ids", "roles[7].look.outfit"} {
 		if !strings.Contains(got, want) {
@@ -374,7 +393,7 @@ func TestReviewerHelperPresets(t *testing.T) {
 		t.Fatalf("reviewer preset %+v", rev)
 	}
 	if help.Title != "助手" || help.Tier != Member || help.Count != 3 || help.Gate != "" || help.ReadOnly == nil || *help.ReadOnly ||
-		help.Look.Accessory != "cap" || help.Count > MaxCount {
+		help.Look.Accessory != "cap" || help.Count > DefaultMaxCount {
 		t.Fatalf("helper preset %+v", help)
 	}
 	for _, r := range Defaults(looks) {
