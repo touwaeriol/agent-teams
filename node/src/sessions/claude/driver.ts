@@ -1,4 +1,5 @@
 import { type Confine, confinedClaudeSpawn, unconfined } from "../confine.js";
+import { openTools } from "../../agent/claude.js";
 import { randomUUID } from "node:crypto";
 import { query as sdkQuery, type HookCallbackMatcher, type HookEvent, type HookInput, type HookJSONOutput, type ModelInfo, type Options, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeSessionOptions, ContextDetail, ContextUsage } from "../../protocol.js";
@@ -111,7 +112,7 @@ export class ClaudeDriver implements Driver {
       const init = await q.initializationResult();
       const mcp = await q.mcpServerStatus();
       const platform = mcp.find((s) => s.name === "platform");
-      const tools = [...this.claude.tools, ...(platform?.tools ?? []).map((t) => PLATFORM_PREFIX + t.name)];
+      const tools = [...openTools(this.claude), ...(platform?.tools ?? []).map((t) => PLATFORM_PREFIX + t.name)];
       this.lastTools ??= tools;
       const commands = sessionCommands(init.commands);
       this.commandNames = commands.map((c) => c.name);

@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -96,7 +97,27 @@ func (e *Engine) mergeRepos(ctx context.Context, tx *core.Tx, t core.Thread, tas
 	if !slices.ContainsFunc(pushed, func(r string) bool { return strings.EqualFold(r, slug) }) {
 		return nil, fmt.Errorf("%w：任务 %s 没有在 %s 里推送改动", ErrNotPushed, task.ID, slug)
 	}
-	return []string{slug}, nil
+	return []string{slug}, wholePanel(ctx, tx, t, task, pushed, slug)
+}
+
+// wholePanel: a panel branch merges in every repository it changed at once (its merge ends the
+// branch); a repository given alone is refused while another one it changed has not merged.
+func wholePanel(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, pushed []string, slug string) error {
+	if task.TargetBranch == "" {
+		return nil
+	}
+	merged, err := core.BranchMergedRepos(ctx, tx, t.ID, task.TargetBranch)
+	if err != nil {
+		return err
+	}
+	rest := slices.DeleteFunc(slices.Clone(pushed), func(r string) bool { // slug is typed (as above); merged and pushed are recorded: exact, as BranchMerged
+		return strings.EqualFold(r, slug) || slices.Contains(merged, r)
+	})
+	if len(rest) > 0 {
+		return fmt.Errorf("%w：汇总分支 %s 还在 %s 有改动，要一起合并：enqueue_merge 不带 repo（基准分支可以在 assign_task 里用 repo+base 定）",
+			ErrNotPushed, task.TargetBranch, strings.Join(rest, "、"))
+	}
+	return nil
 }
 
 func pushedRepos(task core.Task) []string {
@@ -153,6 +174,7 @@ func (e *Engine) Tick(ctx context.Context) {
 	}
 	e.prTick(ctx)
 	e.doneTick(ctx)
+	e.panelTick(ctx)
 }
 
 // step advances the first active entry of each repository of the thread by one state.
@@ -246,7 +268,7 @@ func (e *Engine) startEntry(ctx context.Context, t core.Thread, repo ghops.Repo,
 		_ = e.gh.DeleteRef(ctx, repo, trial)
 		return e.mergeProblem(ctx, t, repo, entry, res, err)
 	}
-	return e.toCI(ctx, t, entry, trial, orDefault(res.SHA, head), head)
+	return e.toCI(ctx, t, repo, entry, trial, orDefault(res.SHA, head), head)
 }
 
 // recreateThreadBranch cuts the thread branch again from the thread's base when GitHub no longer
@@ -300,6 +322,9 @@ func lostMergesNote(ctx context.Context, tx *core.Tx, t core.Thread, repo string
 }
 
 func (e *Engine) mergeProblem(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry, res ghops.MergeResult, err error) error {
+	if !e.stillIs(ctx, entry, entry.Status) { // cancelled while it merged: no fix for it
+		return nil
+	}
 	if res.Conflict {
 		return e.conflict(ctx, t, entry)
 	}
@@ -316,6 +341,9 @@ func (e *Engine) directMerge(ctx context.Context, t core.Thread, repo ghops.Repo
 		return e.stepFailed(ctx, t, repo, entry, "读取讨论串分支失败", err)
 	}
 	entry.BaseSHA = base
+	if !e.stillIs(ctx, entry, "merging") {
+		return nil
+	}
 	res, err := e.gh.Merge(ctx, repo, t.Branch, entry.HeadBranch, fmt.Sprintf("Merge %s into thread #%d", entry.HeadBranch, t.No))
 	if err != nil || res.Conflict {
 		return e.mergeProblem(ctx, t, repo, entry, res, err)
@@ -323,15 +351,33 @@ func (e *Engine) directMerge(ctx context.Context, t core.Thread, repo ghops.Repo
 	return e.merged(ctx, t, repo, entry, orDefault(res.SHA, base))
 }
 
-func (e *Engine) toCI(ctx context.Context, t core.Thread, entry core.MergeEntry, trial, sha, base string) error {
-	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		entry, err := e.updateMerge(ctx, tx, entry.ID, map[string]any{"status": "ci_running", "trial_branch": trial,
-			"trial_sha": sha, "base_sha": base, "error": ""})
+func (e *Engine) toCI(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry, trial, sha, base string) error {
+	err := e.core.InTx(ctx, func(tx *core.Tx) error {
+		res := tx.Gorm(ctx).Table("at_merge_queue").Where("id = ? AND status = 'merging'", entry.ID).Updates(map[string]any{
+			"status": "ci_running", "trial_branch": trial, "trial_sha": sha, "base_sha": base, "error": "", "updated_at": e.now().UTC()})
+		if res.Error != nil || res.RowsAffected == 0 {
+			return cmp.Or(res.Error, errLeft)
+		}
+		entry, err := core.MergeByID(ctx, tx, entry.ID)
 		if err != nil {
 			return err
 		}
 		return tx.EmitMerge(ctx, t, entry)
 	})
+	if errors.Is(err, errLeft) { // cancelled meanwhile (a dropped panel branch, the thread ended)
+		_ = e.gh.DeleteRef(ctx, repo, trial)
+		return nil
+	}
+	return err
+}
+
+// errLeft: the entry left the step it was in (cancelled while the step ran outside a transaction).
+var errLeft = errors.New("merge entry left its step")
+
+// stillIs re-reads an entry before a step moves the thread branch: one cancelled meanwhile stops.
+func (e *Engine) stillIs(ctx context.Context, entry core.MergeEntry, status string) bool {
+	cur, err := core.MergeByID(ctx, e.core.Pool, entry.ID)
+	return err == nil && cur.Status == status
 }
 
 // checkEntry polls CI on the trial head and acts on the verdict.
@@ -442,6 +488,10 @@ func (e *Engine) degraded(ctx context.Context, t core.Thread, repo ghops.Repo) e
 
 // fastForward moves the thread branch to the green trial head (422 = thread moved: rebuild).
 func (e *Engine) fastForward(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry) error {
+	if !e.stillIs(ctx, entry, "ci_running") {
+		_ = e.gh.DeleteRef(ctx, repo, entry.TrialBranch)
+		return nil
+	}
 	err := e.gh.UpdateRef(ctx, repo, t.Branch, entry.TrialSHA, false)
 	if err == nil {
 		return e.merged(ctx, t, repo, entry, entry.TrialSHA)
@@ -463,10 +513,15 @@ func (e *Engine) fastForward(ctx context.Context, t core.Thread, repo ghops.Repo
 	return e.fail(ctx, t, entry, "快进讨论串分支失败", err)
 }
 
+// requeue puts an entry back in the queue, unless it left its step meanwhile (cancelled).
 func (e *Engine) requeue(ctx context.Context, t core.Thread, entry core.MergeEntry, reason string) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		entry, err := e.updateMerge(ctx, tx, entry.ID, map[string]any{"status": "queued", "trial_branch": "",
-			"trial_sha": "", "error": clip(reason, 500)})
+		res := tx.Gorm(ctx).Table("at_merge_queue").Where("id = ? AND status = ?", entry.ID, entry.Status).Updates(map[string]any{
+			"status": "queued", "trial_branch": "", "trial_sha": "", "error": clip(reason, 500), "updated_at": e.now().UTC()})
+		if res.Error != nil || res.RowsAffected == 0 {
+			return res.Error
+		}
+		entry, err := core.MergeByID(ctx, tx, entry.ID)
 		if err != nil {
 			return err
 		}
@@ -570,7 +625,7 @@ func (e *Engine) finishTasks(ctx context.Context, tx *core.Tx, entry core.MergeE
 // conflict marks the entry and gives the member a fix task (§8.2 step 2).
 func (e *Engine) conflict(ctx context.Context, t core.Thread, entry core.MergeEntry) error {
 	text := fmt.Sprintf("仓库 %s：把讨论串分支 %s 合并（或 rebase）进你的分支 %s 并解决冲突，提交后调用 complete_task。",
-		entry.Repo, t.Branch, entry.HeadBranch)
+		entry.Repo, t.Branch, workBranch(t, entry))
 	return e.problem(ctx, t, entry, "conflict", "合并冲突", text)
 }
 
@@ -589,6 +644,10 @@ func (e *Engine) ciFailed(ctx context.Context, t core.Thread, repo ghops.Repo, e
 }
 
 func (e *Engine) problem(ctx context.Context, t core.Thread, entry core.MergeEntry, status, label, instruction string) error {
+	if entry.Employee == "platform" { // an empty absorb has nobody to fix it: the lead re-queues it
+		return e.cancelMerge(ctx, t, entry, label, fmt.Sprintf("[Merge · %s · platform] %s 在 %s 的合并没有完成（空吸收，没有修复人）。原因解决后再调一次 drop_group 会重新吸收", label,
+			entry.HeadBranch, entry.Repo))
+	}
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		entry, err := core.UpdateMerge(ctx, tx, entry.ID, map[string]any{"status": status, "error": label})
 		if err != nil {
@@ -609,7 +668,7 @@ func (e *Engine) problem(ctx context.Context, t core.Thread, entry core.MergeEnt
 // fixTask blocks the original task and queues a fix task for the member's role, reserved for
 // the member whose branch it fixes (scheduler.ReserveFor; shared-members.md §4.1).
 func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry core.MergeEntry, instruction string) (string, error) {
-	var mainID, parent string
+	var mainID, parent, target string
 	if entry.TaskID != nil {
 		task, err := core.LockTask(ctx, tx, t.ID, *entry.TaskID)
 		if err != nil {
@@ -618,7 +677,7 @@ func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry 
 		if _, err := e.sched.SetStatus(ctx, tx, task, "blocked"); err != nil {
 			return "", err
 		}
-		parent = task.ID
+		parent, target = task.ID, task.TargetBranch
 		if task.MainTaskID != nil {
 			mainID = *task.MainTaskID
 		}
@@ -628,8 +687,17 @@ func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry 
 		assignee = m.Role
 	}
 	fix, _, err := e.sched.Assign(ctx, tx, scheduler.Assignment{Thread: t, Assignee: assignee, Instruction: instruction,
-		Main: mainID, Kind: "fix", Parent: parent, CreatedBy: "platform", Priority: 50, ReservedFor: entry.Employee})
+		Main: mainID, Kind: "fix", Parent: parent, CreatedBy: "platform", Priority: 50, ReservedFor: entry.Employee, TargetBranch: target})
 	return fix.ID, err
+}
+
+// workBranch is the branch the member fixes an entry on: its member branch when the entry merges
+// a panel branch (only the platform moves those, #93 §4.2 step 6), else the entry's head branch.
+func workBranch(t core.Thread, entry core.MergeEntry) string {
+	if strings.HasPrefix(entry.HeadBranch, "panel/") {
+		return orchestrator.MemberBranch(t.No, entry.Employee)
+	}
+	return entry.HeadBranch
 }
 
 // fail marks an entry failed for a permanent non-merge reason (no repo, missing base, bad token)
@@ -666,7 +734,7 @@ func (e *Engine) releaseTask(ctx context.Context, tx *core.Tx, entry core.MergeE
 	}
 	if task.Status != "merging" {
 		if mergeable[task.Status] {
-			return fmt.Sprintf("。合并条目已取消，原因解决后可以再调用 enqueue_merge(task_id=%s) 重新入队，不需要了就 cancel_task", task.ID), nil
+			return requeueHint(task, "。合并条目已取消，原因解决后可以再调用 enqueue_merge(task_id=%s) 重新入队，不需要了就 cancel_task"), nil
 		}
 		return "", nil
 	}
@@ -674,12 +742,21 @@ func (e *Engine) releaseTask(ctx context.Context, tx *core.Tx, entry core.MergeE
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("。合并条目已取消；等任务 %s 的其余仓库处理完回到 blocked 后，可再调用 enqueue_merge(task_id=%s) 重新入队", task.ID, task.ID), nil
+		return requeueHint(task, "。合并条目已取消；等任务 %[1]s 的其余仓库处理完回到 blocked 后，可再调用 enqueue_merge(task_id=%[1]s) 重新入队"), nil
 	}
 	if _, err := e.sched.SetStatus(ctx, tx, task, "blocked"); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("。合并条目已取消，任务 %s 回到 blocked：原因解决后可以再调用 enqueue_merge(task_id=%s) 重新入队，不需要了就 cancel_task", task.ID, task.ID), nil
+	return requeueHint(task, "。合并条目已取消，任务 %[1]s 回到 blocked：原因解决后可以再调用 enqueue_merge(task_id=%[1]s) 重新入队，不需要了就 cancel_task"), nil
+}
+
+// requeueHint tells the lead how to queue the task again; an empty absorb (the platform's) is
+// absorbed again by drop_group instead, which the caller already says.
+func requeueHint(task core.Task, format string) string {
+	if task.CreatedBy == "platform" {
+		return ""
+	}
+	return fmt.Sprintf(format, task.ID)
 }
 
 // Hints fires when a merge hint arrives (the merge job then runs Tick at once).

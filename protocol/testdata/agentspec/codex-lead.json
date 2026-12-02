@@ -1,0 +1,110 @@
+{
+  "agent": {
+    "allowed_tools": [
+      "Bash(pnpm add:*)"
+    ],
+    "bash_policy": {
+      "allow": [
+        "git log",
+        "git diff",
+        "git show",
+        "git status",
+        "git rev-parse",
+        "git ls-files",
+        "git blame",
+        "git merge-base",
+        "git branch:list",
+        "git tag:list",
+        "git remote:list",
+        "git remote get-url",
+        "git remote show",
+        "git fetch:fetch",
+        "git ls-remote:fetch",
+        "git reflog:reflog",
+        "git describe",
+        "git shortlog",
+        "git show-ref",
+        "git for-each-ref",
+        "git name-rev",
+        "git rev-list",
+        "git cat-file",
+        "git count-objects",
+        "git stash list",
+        "git worktree list",
+        "gh pr view",
+        "gh pr diff",
+        "gh pr checks",
+        "gh pr list",
+        "gh pr status",
+        "gh pr create",
+        "gh pr comment",
+        "gh pr review",
+        "gh pr edit",
+        "gh issue",
+        "gh run list",
+        "gh run view",
+        "gh workflow list",
+        "gh workflow view",
+        "gh repo view",
+        "gh search",
+        "gh release list",
+        "gh release view",
+        "gh auth status"
+      ],
+      "deny_flags": [
+        "--output",
+        "-o",
+        "--ext-diff",
+        "--textconv",
+        "--filters",
+        "-c",
+        "--exec-path",
+        "--git-dir",
+        "--work-tree",
+        "--upload-pack"
+      ],
+      "deny_metachar": true,
+      "mode": "argv"
+    },
+    "builtin_tools": {
+      "mode": "all",
+      "tools": []
+    },
+    "disallowed_tools": [],
+    "instructions": "sys",
+    "mode": "default",
+    "model": "",
+    "permission": "ask",
+    "profile": "read_only",
+    "protected_refs": [
+      "develop",
+      "thread/3-x"
+    ],
+    "sandbox": {
+      "enabled": true
+    }
+  },
+  "legacy": {
+    "codex": {
+      "approval_policy": "never",
+      "developer_instructions": "sys",
+      "model": "",
+      "sandbox": "read-only"
+    }
+  },
+  "top": {
+    "runtime": "codex",
+    "employee": {
+      "name": "lead-3",
+      "project_id": "p1",
+      "role": "lead",
+      "scope": "thread",
+      "thread_no": 3,
+      "tier": "lead"
+    },
+    "env": {
+      "AT_PROTECTED_REFS": "develop thread/3-x",
+      "LANG": "C.UTF-8"
+    }
+  }
+}

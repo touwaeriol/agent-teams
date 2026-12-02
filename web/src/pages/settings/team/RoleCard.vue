@@ -5,10 +5,11 @@
 import { $t } from "@/i18n";
 import { MoreHorizontal } from "lucide-vue-next";
 import { computed, ref } from "vue";
-import { useMcpServers, useServers, useSkills } from "@/api/queries";
+import { useMcpServers, useRuntimeCaps, useServers, useSkills } from "@/api/queries";
 import type { RoleView } from "@/api/views";
 import DropdownMenu from "@/components/common/DropdownMenu.vue";
 import type { OfficeLayout } from "@/office";
+import { noNativeSkills } from "@/lib/builtinTools";
 import { canHaveServers, canHaveSkills, countText, isReadOnly, LEVEL, readOnlyCaveat, roleName, ruleText } from "@/lib/roles";
 import { endpoint } from "@/lib/servers";
 import type { RoleAgent } from "@/lib/agents";
@@ -27,6 +28,8 @@ const editing = ref(false);
 const COMMANDS: Record<string, () => void> = { edit: () => (editing.value = true), remove: () => emit("remove") };
 const member = computed(() => props.role.tier === "member");
 const skills = useSkills();
+const caps = useRuntimeCaps();
+const skillGaps = computed(() => noNativeSkills(props.role, caps.value).join(" / "));
 const mcp = useMcpServers();
 const servers = useServers();
 const serverChoices = computed<Choice[]>(() => (servers.data.value ?? []).map((s) => ({ name: s.name, description: endpoint(s), icon: "" })));
@@ -71,6 +74,7 @@ function save(r: RoleView) {
     <LookEditor :role="role" :layout="layout" @change="(look) => emit('change', { look })" />
     <template v-if="canHaveSkills(role)">
       <CapsPicker :label="$t('技能')" :choices="skillChoices" :empty="$t('技能库是空的')" :model-value="role.skills ?? []" @update:model-value="(skills: string[]) => emit('change', { skills })" />
+      <span v-if="skillGaps && (role.skills ?? []).length" class="text-xs text-warn" data-skill-gap>{{ $t("{list} 不支持原生加载技能", { list: skillGaps }) }}</span>
       <CapsPicker
         :label="$t('MCP')"
         :choices="mcpChoices"

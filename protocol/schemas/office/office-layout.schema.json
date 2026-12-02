@@ -803,7 +803,7 @@
             "substate": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
             "tier": { "enum": ["coordinator", "lead", "member"] },
             "role": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
-            "taskKind": { "type": "array", "items": { "enum": ["work", "fix", "review", "decision", "test"] }, "minItems": 1 }
+            "taskKind": { "type": "array", "items": { "enum": ["work", "fix", "review", "decision", "test", "meeting"] }, "minItems": 1 }
           }
         },
         "place": { "$ref": "#/$defs/place" },

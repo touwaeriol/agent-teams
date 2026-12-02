@@ -28,7 +28,8 @@
 | `main_task` | `{thread_no, main_tasks: MainTaskView[]}` | 计划变化、自动打勾 |
 | `task` | `{thread_no, task: TaskView, counts: ThreadCounts}` | 小任务新建、领取、状态变化；`counts` 是变化后讨论串的计数（含 `tasks_open`），网页据此更新列表里的讨论串，不用等 `thread` 事件 |
 | `question` | `{thread_no?, question: QuestionView}` | 提问 / 审批新建、答复、取消 |
-| `mail` | `{thread_no, mail: MailView}` | 员工间留言 |
+| `mail` | `{thread_no, mail: MailView}` | 员工间留言（会议发言的 `recipient` 是 `meeting:<会议号>`） |
+| `meeting` | `{thread_no, meeting: MeetingView}` | 会审会议新建、就绪、到场、发言、开会、截止、结束（#93）；讨论串对话里另有一张 `kind=meeting` 的卡片（`meta.meeting` 同为 `MeetingView`），随之原地更新 |
 | `activity` | `{thread_no?, employee, text, at}` | 员工活动摘要（工具开始/结束、进度；**落库**，可回看） |
 | `status` | `{employee: EmployeeRef, status: EmployeeStatusView}` | 员工状态变化（办公室、讨论串“进度”页；来自 `at_status_events`，**不在 `at_events` 里**，与其他事件同一序号） |
 | `deliverable` | `{deliverable: DeliverableView}`；删除时是 `{deliverable: {id}, op: "delete"}` | 交付物登记 / 更新 / 删除（网页据此直接改缓存里的交付物列表，删除时把这个 id 移出各列表） |
@@ -156,7 +157,7 @@ RoleView        = {id, tier, role, title, agents: RoleAgent[], runtime, count, n
                    // runtime / runtimes / models / model / node_ids 由启用的方案派生（只读意义；旧客户端仍可写：PUT 里 agents 和已保存的相同、
                    // 旧字段不同时，按旧字段重建方案；PUT 不带 agents 也按旧字段生成）
                    permission_mode: "bypass"|"ask",  // 省略 = bypass（直接执行，任何节点）；旧值 auto 读作 bypass；非成员岗位总是 bypass（architecture.md §9.1）
-                   can_delegate, read_only, allowed_tools, disallowed_tools, sandbox, max_turns, gate, task_kinds, look, sort,
+                   can_delegate, read_only, allowed_tools, disallowed_tools, builtin_tools, sandbox, max_turns, gate, task_kinds, look, sort,
                    context_limit, compact_between_pct, compact_in_task_pct, clear_after_tasks, compact_focus}
                   // 会话管理（shared-members.md §5.1）：百分比相对 context_limit（token，null = 模型窗口）；新岗位四项都没给时按类型填默认值
                   // （写代码的成员 60/80/8、审查 / 决策 null/80/1、组长和统筹 null/70/null），组长和统筹的 compact_between_pct、clear_after_tasks 总是 null
@@ -164,6 +165,8 @@ RoleAgent       = {id?, runtime: "claude"|"codex"|"antigravity", model?, node_id
                   // id：岗位内唯一，不带或重复时服务端补（runtime、runtime-2…），之后保持不变；model 空 = 项目指定（Claude: thread_model，Codex: thread_codex_model，
                   // Antigravity 无）再内置默认；node_ids 空 = 任意节点（列出的节点都删了也按任意节点）
                   // read_only：只读岗位（组长同款策略，Codex = sandbox read-only）；gate 为 review|decision 时默认 true。
+                  // builtin_tools（#96）：{mode: "all"|"allow"|"deny", tools: string[]}，省略 = all（真正全开）；allow + 空列表 = 只有平台必需工具；列表混放各 runtime 的名字，每个 runtime 只认自己的：allow 的列表非空但没有当前 runtime 认识的名字时这个 runtime 按 all，deny 只处理认识的名字；tools 去首尾空格后去重；写代码会话用，统筹和只读会话仍是固定工具集。
+                  // 工具名用 runtime 自己的（Claude 工具名、Codex 的 feature 开关如 shell_tool/view_image/web_search/agents），各 runtime 支持度见 RuntimeInfo.builtin_tools
                   // Team 页规则行显示“只读：git diff/log/show、gh pr view，不改代码”
 GitConnectionView = {id, name, kind: "token"|"app", login, installation_id, created_at, permissions, needs_permission_approval,
                    installation_settings_url: string|null}   // App 连接：https://github.com/settings/installations/<id>（组织安装为 /organizations/<org>/settings/installations/<id>）
@@ -248,6 +251,7 @@ RepoItem        = {full_name, private, default_branch, used_by_projects: [{id, n
 | POST | `/api/threads/{tid}/members/{name}/interrupt` | 打断某个成员的当前回合 |
 | POST | `/api/threads/{tid}/members/{name}/message` | `{content}` → 直接给成员发话（以“用户”身份，进该成员会话，同时记到讨论串对话里）。讨论串已结束（done / failed）时先自动重新打开；已归档 → 409 `thread_archived` |
 | GET | `/api/threads/{tid}/mail?before=` | → 分页 `MailView` |
+| GET | `/api/threads/{tid}/meetings` | → `MeetingView[]`（会审会议，按会议号排序；之后的变化由 SSE `meeting` 推送） |
 | GET | `/api/threads/{tid}/activity?before=` | → 分页 activity（来自 `at_events`，v1 不落库）。“进度”页的动态列表先拉这里，之后由 SSE `activity` 追加 |
 | GET | `/api/threads/{tid}/merge-queue` | → `MergeEntryView[]` |
 | GET | `/api/threads/{tid}/checks` | → 最近一次合并的 `CheckView[]` |

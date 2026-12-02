@@ -126,6 +126,8 @@ describe("plugins", () => {
     const codex = codexMcpServers(extra);
     expect(codex.github).toEqual({ url: "https://api.example.com/mcp", http_headers: { Authorization: "Bearer t0k" }, default_tools_approval_mode: "approve" });
     expect(codex.pg).toEqual({ command: "npx", args: ["pg-mcp"], env: { DATABASE_URL: "postgres://x" } });
-    expect(Object.keys(agyMcpServers(extra))).toEqual(["github", "pg"]);
+    const agy = agyMcpServers(extra);
+    expect(agy.servers.map((s) => s.name)).toEqual(["github", "pg"]);
+    expect(agy.readOnly).toEqual(["github"]);
   });
 });

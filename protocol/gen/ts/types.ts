@@ -405,7 +405,15 @@ export type TaskStatus =
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "TaskKind".
  */
-export type TaskKind = "work" | "fix" | "review" | "decision" | "test";
+export type TaskKind = "work" | "fix" | "review" | "decision" | "test" | "meeting";
+/**
+ * Independent execution group: tasks of one group go to different members who cannot see each other's work; they finish as done without a review gate or merge (candidates and reviews for a meeting).
+ */
+export type GroupName = string;
+/**
+ * Work on this panel branch (panel/<thread no>/<meeting id or group>) instead of the thread branch: land the candidates of an ended meeting or a group. Created when first used.
+ */
+export type PanelBranch = string;
 /**
  * Thread number inside the project (#12).
  *
@@ -413,6 +421,25 @@ export type TaskKind = "work" | "fix" | "review" | "decision" | "test";
  * via the `definition` "ThreadNo".
  */
 export type ThreadNo = number;
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MeetingId".
+ */
+export type MeetingId = string;
+/**
+ * Independent execution group: letters, digits, _ and -; m<digits> is reserved for meeting ids.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "GroupName".
+ */
+export type GroupName1 = string;
+/**
+ * Panel branch: panel/<thread no>/<meeting id or group>.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "PanelBranch".
+ */
+export type PanelBranch1 = string;
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "ThreadStatus".
@@ -440,6 +467,55 @@ export type MemoryScope = "project" | "user";
  * Thread number inside the project (#12).
  */
 export type ThreadNo1 = number;
+/**
+ * A member name, or {"task":"tX"}: whoever does that task (resolved when the meeting is ready; tX must be in wait_for).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MeetingPerson".
+ */
+export type MeetingPerson =
+  | string
+  | {
+      task: TaskId;
+    };
+/**
+ * A result under review: a task, a deliverable or a branch at a commit.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MeetingRef".
+ */
+export type MeetingRef =
+  | {
+      task: TaskId;
+    }
+  | {
+      deliverable: string;
+    }
+  | {
+      branch: string;
+      sha: string;
+    };
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MeetingState".
+ */
+export type MeetingState = "waiting" | "gathering" | "open" | "closing" | "done" | "cancelled" | "timeout";
+/**
+ * A member name, or {"task":"tX"}: whoever does that task (resolved when the meeting is ready; tX must be in wait_for).
+ */
+export type MeetingPerson1 =
+  | string
+  | {
+      task: TaskId;
+    };
+/**
+ * A member name, or {"task":"tX"}: whoever does that task (resolved when the meeting is ready; tX must be in wait_for).
+ */
+export type MeetingPerson2 =
+  | string
+  | {
+      task: TaskId;
+    };
 /**
  * Thread number inside the project (#12).
  */
@@ -1074,7 +1150,7 @@ export interface CodexRuntime {
   sandbox_ok?: boolean;
 }
 /**
- * Google Antigravity CLI (agy, driven in its headless stream-json mode). Reported even when agy is not installed (installed false, auth none) so the node page can say so; the console schedules antigravity sessions only on nodes that report it installed and logged in.
+ * Google Antigravity CLI (agy, driven over ACP with `agy acp`). Reported even when agy is not installed (installed false, auth none) so the node page can say so; the console schedules antigravity sessions only on nodes that report it installed and logged in.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "AntigravityRuntime".
@@ -1127,7 +1203,7 @@ export interface Hello {
   capacity?: Capacity;
   runtimes?: Runtimes;
   /**
-   * Feature names, e.g. sessions, codex_app_server, git_worktree, git_sync, cred_helper, upgrade, file_download (read_deliverable file.download), context_usage (turn_ended carries context), session_compact (session.compact), usage (node.usage), runtime_status (node.runtimes, node.runtimes_refresh), ssh_gateway (session.open ssh_servers, ssh.cert_request, ssh.servers_update, /nodes/ssh), session_move (session.export, session.open.import, /nodes/moves), self_update (runs under the update launcher: node.upgrade with mode, drain, rollback), attachments_v2 (session.send/first_message attachments with /nodes/attachments/<id>/url downloads into .attachments/, read_attachment attachment_download), fs_s3_mount / fs_external (shared folder: fs.mount, session.open.fs).
+   * Feature names, e.g. sessions, codex_app_server, git_worktree, git_sync, cred_helper, upgrade, file_download (read_deliverable file.download), context_usage (turn_ended carries context), session_compact (session.compact), usage (node.usage), runtime_status (node.runtimes, node.runtimes_refresh), ssh_gateway (session.open ssh_servers, ssh.cert_request, ssh.servers_update, /nodes/ssh), session_move (session.export, session.open.import, /nodes/moves), self_update (runs under the update launcher: node.upgrade with mode, drain, rollback), attachments_v2 (session.send/first_message attachments with /nodes/attachments/<id>/url downloads into .attachments/, read_attachment attachment_download), fs_s3_mount / fs_external (shared folder: fs.mount, session.open.fs), agent_spec (session.open.agent instead of the per-runtime options block).
    */
   features?: string[];
   /**
@@ -1984,7 +2060,7 @@ export interface CodexSessionOptions {
   approvals_reviewer?: "user" | "auto_review";
 }
 /**
- * agy --input-format stream-json --output-format stream-json, one process per session. agy's conversation_id is kept as sdk_session_id (session.opened, ResumeRef, sessions.report).
+ * `agy acp --process-per-session` driven with the official ACP SDK, one process per session. agy's ACP sessionId is kept as sdk_session_id (session.opened, ResumeRef, sessions.report).
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "AntigravitySessionOptions".
@@ -1995,11 +2071,15 @@ export interface AntigravitySessionOptions {
    */
   model: string;
   /**
-   * Read-only roles (reviewer…) and the lead: held only by agy's own --settings deny rules (write_file(*), read_url(*), execute_url(*)); the daemon's hook adds no read-only checks and commands are not restricted.
+   * Thought level (agy's thought_level config option: low, medium, high, xhigh); null or absent: the level the model id carries, else agy's default. A value agy does not offer is skipped.
+   */
+  effort?: string | null;
+  /**
+   * Read-only roles (reviewer…) and the lead: the daemon refuses agy's permission requests of ACP tool kinds edit, delete and move; commands (execute) and reads are not restricted.
    */
   read_only: boolean;
   /**
-   * How agy's PreToolUse hook is answered once the node policy (secret paths, dangerous shell) lets the call through. ask: forwarded to the console as approval.request; auto: the daemon allows it (bypass roles, read_only sessions).
+   * How agy's session/request_permission is answered once the node policy (secret paths, dangerous shell) lets the call through. ask: forwarded to the console as approval.request; auto: the daemon allows it (bypass roles, read_only sessions).
    */
   approval: "ask" | "auto";
   /**
@@ -2007,9 +2087,108 @@ export interface AntigravitySessionOptions {
    */
   system_append?: string;
   /**
-   * Unused: the server does not send it (read_only sessions included) and the daemon does not apply it to agy sessions, whose hook checks commands only against the node policy (secret paths, dangerous shell).
+   * Unused: the server does not send it (read_only sessions included) and the daemon does not apply it to agy sessions, whose permission requests check commands only against the node policy (secret paths, dangerous shell).
    */
   bash_policy?: BashPolicy | null;
+}
+/**
+ * Runtime-neutral agent definition (#96): what the role and the session ask for, never a runtime's own option names. Values are already resolved for the session's runtime (e.g. effort is left out where the runtime takes none). Derived by the daemon, not sent: the platform tools' allow rule (mcp__platform__*), the fixed tool sets of each profile, the Skill tool when skills is non-empty, and the pre-approval of reading MCP servers' tools (mcp_servers with read_only).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "AgentSpec".
+ */
+export interface AgentSpec {
+  /**
+   * Appended to the runtime's system prompt / developer instructions: platform rules, project and role instructions. Never the skills' text (skills go in the top-level skills, loaded natively).
+   */
+  instructions: string;
+  /**
+   * Model id; empty leaves the choice to the runtime.
+   */
+  model: string;
+  /**
+   * Thinking effort the session runs with, resolved for its runtime; absent: the model's default (and always absent for runtimes without a separate effort).
+   */
+  effort?: string;
+  /**
+   * coordinator: platform tools and chat tools only (Claude: fixed tool set, deny list and deny_non_platform_tools). read_only: the lead and read_only roles (Claude: read tools + bash_policy + sandbox without writable paths; Codex: read-only sandbox; Antigravity: ACP tool calls of kind edit, delete or move are rejected). writer: a member or a session's employee; permission and mode decide its approvals. The fixed tool sets of coordinator and read_only ignore builtin_tools.
+   */
+  profile: "coordinator" | "read_only" | "writer";
+  /**
+   * A session's employee (多仓库会话) on a daemon with session controls: mode is the one picked in the session. Codex keeps its writable_roots config in bypassPermissions only then.
+   */
+  solo?: boolean;
+  /**
+   * The role's permission policy: bypass = a writer that may run without permission prompts (Claude: allow_dangerously_skip_permissions); ask otherwise (always ask for coordinator and read_only).
+   */
+  permission: "bypass" | "ask";
+  /**
+   * The platform permission mode a writer opens in (coordinator and read_only: default, unused). bypassPermissions only with permission bypass. auto: Claude opens in default and switches to auto once the model supports it (prefer_auto); Codex workspace-write + on-request with approvals_reviewer auto_review. default: Claude default, Codex workspace-write + untrusted, Antigravity asks. acceptEdits and plan: Claude only.
+   */
+  mode: "auto" | "default" | "acceptEdits" | "plan" | "bypassPermissions";
+  builtin_tools: BuiltinTools;
+  /**
+   * Pre-approved tool rules of a writer or read_only session: the role's allowed_tools followed by the session's approval rules (thread/project rules), merged without duplicates. Claude appends them after mcp__platform__* and the profile's tools; the coordinator ignores them.
+   */
+  allowed_tools: string[];
+  /**
+   * The role's disallowed_tools. Claude: read_only adds them after its write tools, writer uses them as they are; the coordinator keeps its fixed deny list and only uses them to keep a memory file tool off.
+   */
+  disallowed_tools: string[];
+  /**
+   * Claude only: the role's turn cap.
+   */
+  max_turns?: number;
+  bash_policy?: BashPolicy1;
+  sandbox?: SandboxPolicy1;
+  /**
+   * Branches the session may not push (read_only and writer): Claude checks them in its hook; every runtime gets them through the pre-push hook (env AT_PROTECTED_REFS).
+   */
+  protected_refs?: string[];
+  /**
+   * coordinator / read_only with fs: the file tools (Read, Glob, Grep, Edit, Write) also work inside the shared folder's memory directories (Claude: added to tools and allowed_tools, lifted from the platform's deny list unless disallowed_tools has them).
+   */
+  memory_files?: boolean;
+  /**
+   * coordinator (Claude): the PreToolUse hook rejects everything except mcp__platform__* (and the memory file tools with memory_files).
+   */
+  deny_non_platform_tools?: boolean;
+  /**
+   * coordinator / writer: the shared clones' .git directories the session commits into. Codex: sandbox_workspace_write.writable_roots of workspace-write (Claude's sandbox carries the same list in sandbox.extra_write_paths).
+   */
+  writable_roots?: string[];
+  /**
+   * Codex workspace-write: sandbox_workspace_write.network_access.
+   */
+  network?: boolean;
+}
+/**
+ * Which of the runtime's built-in tools a writer gets (at_roles.builtin_tools). all: every built-in tool the runtime has; allow: only tools; deny: all but tools. Names are the runtime's own (Claude tool names, Codex feature switches such as shell_tool, view_image, web_search, agents); a name the runtime does not know is ignored. allow with an empty list: only the tools the platform needs; allow whose non-empty list has no name the runtime knows: all for that runtime (the list holds every runtime's names); deny only applies the names it knows.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "BuiltinTools".
+ */
+export interface BuiltinTools {
+  mode: "all" | "allow" | "deny";
+  tools: string[];
+}
+/**
+ * argv-parsed allow list for read-only sessions (not regex).
+ */
+export interface BashPolicy1 {
+  mode: "argv";
+  allow: string[];
+  deny_flags?: string[];
+  deny_metachar?: boolean;
+}
+/**
+ * OS sandbox of the session (Claude): read_only gets one without writable paths (enabled unless the node's isolation is none); writers only on sandbox-isolated nodes, writing in . and extra_write_paths.
+ */
+export interface SandboxPolicy1 {
+  enabled: boolean;
+  write_paths?: string[];
+  extra_write_paths?: string[];
+  deny_read?: string[];
 }
 /**
  * One platform tool, from /protocol/schemas/tools.
@@ -2448,6 +2627,10 @@ export interface SessionOpen {
    * Set when runtime = antigravity.
    */
   antigravity?: AntigravitySessionOptions | null;
+  /**
+   * The runtime-neutral agent definition (AgentSpec), sent instead of claude / codex / antigravity to daemons with the agent_spec feature: the daemon translates it, with the top-level fields (skills, mcp_servers, platform_tools, context, fs, ssh_servers…), into its runtime's native configuration. Older daemons keep getting the per-runtime block.
+   */
+  agent?: AgentSpec | null;
   platform_tools: PlatformToolSpec[];
   /**
    * Extra non-secret environment; the daemon adds PATH/HOME/MCP_TOOL_TIMEOUT/git credential variables itself.
@@ -3565,6 +3748,16 @@ export interface AssignTaskInput {
    */
   base?: string;
   attachments?: AttachmentIds;
+  /**
+   * Bind the task to one agent of the role: a role agent id (codex-2) or a runtime (claude, codex, antigravity). Only members whose role has it take the task; refused when the role has none. The platform never switches it: you get a note when nobody can start it.
+   */
+  agent?: string;
+  /**
+   * Model for this task's session only (overrides the member's /model while the task runs). When the role has members on several runtimes, give agent too.
+   */
+  model?: string;
+  group?: GroupName;
+  target_branch?: PanelBranch;
 }
 /**
  * Send a message to every member of the thread.
@@ -3631,6 +3824,26 @@ export interface TaskSummary {
   kind?: TaskKind;
   status: TaskStatus;
   instruction: string;
+  /**
+   * Agent the task is bound to (role agent id or runtime); absent = any.
+   */
+  agent?: string;
+  /**
+   * Model the task's session uses; absent = the usual order.
+   */
+  model?: string;
+  /**
+   * Independent execution group.
+   */
+  group?: string;
+  /**
+   * Meeting this attendance task belongs to.
+   */
+  meeting_id?: string;
+  /**
+   * Panel branch the task works on.
+   */
+  target_branch?: string;
 }
 /**
  * Final state of a task that was waited on.
@@ -3714,6 +3927,304 @@ export interface CompleteTaskInput {
    * Note for whoever builds on this task: what is left, pitfalls, interfaces agreed on. Asked for when other tasks depend on this one.
    */
   handoff?: string;
+}
+/**
+ * Give up a group's candidates: cancels its unfinished tasks and the meetings waiting on them, then absorbs the candidate commits without changing the thread branch. Give group or meeting_id (every group of the meeting's refs).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "DropGroupInput".
+ */
+export interface DropGroupInput {
+  group?: GroupName1;
+  meeting_id?: MeetingId;
+  reason?: string;
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MeetingCandidate".
+ */
+export interface MeetingCandidate {
+  ref: string;
+  label?: string;
+  pros?: string;
+  cons?: string;
+  score?: number;
+}
+/**
+ * End a meeting. The host submits the result the writer gave in the meeting (only the host may): conclusion, synth and disputes are required. The lead may cancel instead (cancel=true, any state; no result fields).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "EndMeetingInput".
+ */
+export interface EndMeetingInput {
+  meeting_id: MeetingId;
+  /**
+   * The merge plan or final verdict.
+   */
+  conclusion?: string;
+  /**
+   * @maxItems 20
+   */
+  candidates?:
+    | []
+    | [MeetingCandidate]
+    | [MeetingCandidate, MeetingCandidate]
+    | [MeetingCandidate, MeetingCandidate, MeetingCandidate]
+    | [MeetingCandidate, MeetingCandidate, MeetingCandidate, MeetingCandidate]
+    | [MeetingCandidate, MeetingCandidate, MeetingCandidate, MeetingCandidate, MeetingCandidate]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ];
+  /**
+   * The candidate taken as the base (task id).
+   */
+  base?: string;
+  /**
+   * What is taken from the other candidates.
+   *
+   * @maxItems 50
+   */
+  adopt?: {
+    from: string;
+    what: string;
+  }[];
+  /**
+   * merge: land a merged result; as_is: land the base as it is; none: keep nothing (the candidates are absorbed without changes).
+   */
+  synth?: "merge" | "as_is" | "none";
+  /**
+   * Disagreements and how they were settled ([] when none).
+   *
+   * @maxItems 50
+   */
+  disputes?: string[];
+  /**
+   * Lead only: cancel the meeting.
+   */
+  cancel?: boolean;
+  reason?: string;
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -5100,12 +5611,15 @@ export interface ScheduleUpdateInput {
   enabled?: boolean;
 }
 /**
- * Leave a message for a teammate (instance name) or for the lead ("lead"). Busy recipients get it after their current turn.
+ * Leave a message for a teammate (instance name), for the lead ("lead"), or for your open meeting ("meeting": every other attendee gets it at once). Busy recipients get it after their current turn.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "SendMessageInput".
  */
 export interface SendMessageInput {
+  /**
+   * Instance name, lead, or meeting (the meeting you attend).
+   */
   to: string;
   text: string;
   attachments?: AttachmentIds;
@@ -5154,6 +5668,66 @@ export interface ServerGitAccessInput {
 export interface SetStatusInput {
   text: string;
   kind?: BubbleKind;
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "StartMeetingResult".
+ */
+export interface StartMeetingResult {
+  meeting_id: MeetingId;
+  state: MeetingState;
+}
+/**
+ * Call a live review meeting in the office meeting room. It waits until every wait_for task has ended (dropped ones are left out of refs and attendees), then gives each attendee a meeting task; they talk with send_message(to="meeting"). The writer posts the result in the meeting and the host submits it with end_meeting.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "StartMeetingInput".
+ */
+export interface StartMeetingInput {
+  topic: string;
+  /**
+   * Title of the main task (plan step) this belongs to.
+   */
+  main: string;
+  /**
+   * 2 to 6 attendees.
+   *
+   * @minItems 2
+   * @maxItems 6
+   */
+  participants:
+    | [MeetingPerson, MeetingPerson]
+    | [MeetingPerson, MeetingPerson, MeetingPerson]
+    | [MeetingPerson, MeetingPerson, MeetingPerson, MeetingPerson]
+    | [MeetingPerson, MeetingPerson, MeetingPerson, MeetingPerson, MeetingPerson]
+    | [MeetingPerson, MeetingPerson, MeetingPerson, MeetingPerson, MeetingPerson, MeetingPerson];
+  writer?: MeetingPerson1;
+  host?: MeetingPerson2;
+  /**
+   * Member or role the landing task goes to when the meeting ends (default: you assign it).
+   */
+  lander?: string;
+  /**
+   * Tasks that must end before the meeting gathers (default: gather now).
+   *
+   * @maxItems 50
+   */
+  wait_for?: TaskId[];
+  /**
+   * Results under review.
+   *
+   * @maxItems 50
+   */
+  refs?: MeetingRef[];
+  max_minutes?: number;
+  /**
+   * Messages each attendee may send.
+   */
+  max_turns?: number;
+  /**
+   * Minutes to wait for absent attendees before opening.
+   */
+  gather_min?: number;
 }
 /**
  * Post a short message to the user in the thread conversation right away (shown as the lead's own message), without ending the turn. Use it for the receipt after the brief and for updates the user should see; it is not a question (use ask_user to ask).

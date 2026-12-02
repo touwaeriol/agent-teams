@@ -1,0 +1,83 @@
+## Workflow: 安全审计
+The flow chart is a reference for splitting tasks: you decide who does each step (a step that names a role suggests that role; steps whose role is the lead are yours to do) and express the order with depends_on. When a step has several "then" arrows, those steps run in parallel (each depends only on the step before; do not chain them); when several arrows point into a step, read the step's Join line: it says which of them to wait for (list those in depends_on). When a step has several "branch" arrows, take only one: choose by the condition on the line, create no tasks for the steps of the branches not taken, and at the join depend only on the branch actually taken. When a review or decision step fails, follow its "reject" arrow: open a rework task for the step it points to, then run the later steps again. For a "user approval" step, ask the user with ask_user and continue only after they approve; when they do not approve, follow that step's "reject" arrow the same way (redo the step it points to, then ask the user again). Optional steps are done only when the task needs them. You may adjust the flow or add tasks for cases it does not cover, but say why in your reply. Steps may name an agent and model (pass them to assign_task), be marked "Multi" (several members do the same work independently: same group, one task per copy; candidates are not merged by themselves), or be a "Meeting" (gather the reviewers with start_meeting, wait_for the review tasks, and the writer, host and lander the step names; the host ends it, and the landing task works on the panel branch). The chart is a reference: you may run a Multi step with one member when the agents are unavailable or the user does not want the cost, and say so.
+Flow description (written by the user):
+对自己的代码和部署做安全检查：先确认范围和授权，只测自己拥有或已授权的目标。
+
+Flow chart (Mermaid; solid = then, solid with a condition = branch, dashed = reject):
+```mermaid
+flowchart LR
+  s1["明确目标和归属<br/>work"]
+  s2["等用户确认范围<br/>user approval"]
+  s3["代码审计<br/>review"]
+  s4["配置和部署检查<br/>review"]
+  s5["网络测试<br/>review · optional"]
+  s6["汇总发现并定级<br/>work"]
+  s7["有要修的吗？<br/>decision"]
+  s8["等用户决定修哪些<br/>user approval"]
+  s9["修复<br/>work · optional"]
+  s10["复测<br/>review · optional"]
+  s11["审计报告<br/>work"]
+  s1 --> s2
+  s2 -.->|"范围不清：重新确认"| s1
+  s2 --> s3
+  s2 --> s4
+  s2 --> s5
+  s3 --> s6
+  s4 --> s6
+  s5 --> s6
+  s6 --> s7
+  s7 -->|"有要修的"| s8
+  s7 -->|"没有"| s11
+  s8 -->|"修选中的"| s9
+  s8 -->|"都不修"| s11
+  s9 --> s10
+  s10 --> s11
+  s10 -.->|"没消除"| s9
+```
+
+Each step in detail (in flow order):
+1. 明确目标和归属 (work)
+   Instructions: 列出要审计的代码、服务、机器，确认都归用户所有。
+   做完的标准：每个目标的归属都清楚。
+   then → 等用户确认范围
+2. 等用户确认范围 (user approval)
+   Instructions: 把目标清单和测试方式交给用户。
+   做完的标准：用户明确授权范围；不清楚就回去重新确认。
+   then → 代码审计, 配置和部署检查, 网络测试; on failure, back to → 明确目标和归属 (范围不清：重新确认)
+3. 代码审计 (review)
+   Instructions: 按安全检查要点过一遍代码：鉴权、输入校验、令牌和密钥的处理。
+   做完的标准：发现的问题带文件和行号。
+   then → 汇总发现并定级
+4. 配置和部署检查 (review)
+   Instructions: 查端口、防火墙、TLS、权限、密钥存放。
+   做完的标准：每项给出现状和结论。
+   then → 汇总发现并定级
+5. 网络测试 (review, optional, do it only when needed)
+   Instructions: 只对授权目标做非破坏性测试。
+   做完的标准：测试命令和结果有记录。
+   then → 汇总发现并定级
+6. 汇总发现并定级 (work)
+   Instructions: 合并发现，按高、中、低定级，写修复建议。
+   做完的标准：每条发现有等级、证据和建议。
+   Join: waits for all of "代码审计", "配置和部署检查", "网络测试" (parallel) (skip optional inputs you did not create).
+   then → 有要修的吗？
+7. 有要修的吗？ (decision)
+   Instructions: 看有没有需要修复的问题。
+   做完的标准：有就请用户决定修哪些；没有直接写报告。
+   take only one by condition: if 有要修的 → 等用户决定修哪些; if 没有 → 审计报告
+8. 等用户决定修哪些 (user approval)
+   Instructions: 列出问题、风险和修复成本，给出推荐。
+   做完的标准：用户选定要修的问题；都不修就直接写报告。
+   take only one by condition: if 修选中的 → 修复; if 都不修 → 审计报告
+9. 修复 (work, optional, do it only when needed)
+   Instructions: 按 Bug 修复流程修，较大的另开讨论串。
+   做完的标准：修复已合并（需要时已部署）。
+   then → 复测
+10. 复测 (review, optional, do it only when needed)
+   Instructions: 用原来的方法再测一遍。
+   做完的标准：问题已消除；没消除退回修复。
+   then → 审计报告; on failure, back to → 修复 (没消除)
+11. 审计报告 (work)
+   Instructions: 写报告：范围、发现、已修和遗留风险，遗留风险记进项目记忆。
+   做完的标准：报告已发给用户。
+   Join: waits only for the branch actually taken among "有要修的吗？", "等用户决定修哪些", "复测" (conditional).

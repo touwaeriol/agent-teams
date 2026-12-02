@@ -83,6 +83,9 @@ type Engine struct {
 	// held is the unfinished tasks the lead was last told hold each thread's end (endHeld).
 	held sync.Map
 
+	// panels remembers the panel branches' backoff between passes (#93).
+	panels panels
+
 	// PushDone runs inside the transaction that recorded a push job's git.result.
 	PushDone func(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error
 }

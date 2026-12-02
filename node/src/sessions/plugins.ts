@@ -4,7 +4,7 @@ import type { McpServer, PluginBundle, PluginFile, PluginMcpServer, SessionOpen 
 import { isInside, resolveInRoot } from "../util/paths.js";
 import { isMarkdown, stripToolGrants } from "./frontmatter.js";
 import type { Logger } from "../util/log.js";
-import type { AgyMcpServerConfig } from "../agy-sdk/index.js";
+import type { McpServer as AcpMcpServer } from "@agentclientprotocol/sdk/unstable";
 import { employeeDir } from "./skills.js";
 
 const SAFE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -123,14 +123,27 @@ export function codexMcpServers(plugins: MaterializedPlugin[]): Record<string, R
   return out;
 }
 
-/** Plugin MCP servers for the agy SDK (Antigravity); agy has no SSE transport, so those are left out. */
-export function agyMcpServers(plugins: MaterializedPlugin[], log?: Logger): Record<string, AgyMcpServerConfig> {
-  const out: Record<string, AgyMcpServerConfig> = {};
+/** Plugin and standalone MCP servers for `agy acp` session/new (ACP McpServer), and which of them are read-only. */
+export interface AgyMcpServers {
+  servers: AcpMcpServer[];
+  /** Names of the servers whose tools need no approval (read_only). */
+  readOnly: string[];
+}
+
+/** agy declares no SSE transport (ACP mcpCapabilities), so those servers are left out. */
+export function agyMcpServers(plugins: MaterializedPlugin[], log?: Logger): AgyMcpServers {
+  const out: AgyMcpServers = { servers: [], readOnly: [] };
+  const pairs = (r: Record<string, string> | undefined) => Object.entries(r ?? {}).map(([name, value]) => ({ name, value }));
   for (const p of plugins) {
     for (const [name, s] of Object.entries(p.mcpServers)) {
-      if (s.type === "stdio") out[name] = { type: "stdio", command: s.command ?? "", args: s.args ?? [], env: s.env ?? {} };
-      if (s.type === "http") out[name] = { type: "http", url: s.url ?? "", headers: s.headers ?? {} };
-      if (s.type === "sse") log?.warn({ server: name }, "agy has no SSE MCP servers: plugin server left out");
+      if (s.type === "sse") {
+        log?.warn({ server: name }, "agy has no SSE MCP servers: plugin server left out");
+        continue;
+      }
+      out.servers.push(s.type === "stdio"
+        ? { name, command: s.command ?? "", args: s.args ?? [], env: pairs(s.env) }
+        : { type: "http", name, url: s.url ?? "", headers: pairs(s.headers) });
+      if (s.read_only) out.readOnly.push(name);
     }
   }
   return out;

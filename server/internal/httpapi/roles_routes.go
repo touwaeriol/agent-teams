@@ -12,16 +12,18 @@ import (
 
 	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/roles"
+	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/skills"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // RolesBody is GET/PUT /api/roles.
 type RolesBody struct {
-	Roles    []store.Role    `json:"roles"`
-	Warnings []roles.Warning `json:"warnings"`
-	Report   []string        `json:"report,omitempty" doc:"Conversion notes (dropped v1 settings, unknown nodes)"`
-	MaxCount int             `json:"max_count" readOnly:"true" doc:"Most members one role may have (platform max_role_count); 0 = no limit"`
+	Roles    []store.Role           `json:"roles"`
+	Warnings []roles.Warning        `json:"warnings"`
+	Report   []string               `json:"report,omitempty" doc:"Conversion notes (dropped v1 settings, unknown nodes)"`
+	MaxCount int                    `json:"max_count" readOnly:"true" doc:"Most members one role may have (platform max_role_count); 0 = no limit"`
+	Runtimes []runtimes.RuntimeInfo `json:"runtimes" doc:"What each runtime supports (builtin_tools reach, native skills), for the Team page's badges"`
 }
 
 type rolesOutput struct{ Body RolesBody }
@@ -116,7 +118,7 @@ func (s *Server) rolesBody(ctx context.Context, userID string, list []store.Role
 	if err != nil {
 		return RolesBody{}, err
 	}
-	return RolesBody{Roles: list, Warnings: roles.Warnings(list, byID), Report: report, MaxCount: maxCount}, nil
+	return RolesBody{Roles: list, Warnings: roles.Warnings(list, byID), Report: report, MaxCount: maxCount, Runtimes: runtimes.Infos()}, nil
 }
 
 func (s *Server) getRoles(ctx context.Context, _ *struct{}) (*rolesOutput, error) {

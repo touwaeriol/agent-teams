@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,12 +36,20 @@ type sessionFacts struct {
 	tasksDone  int  // task briefs the session got so far
 	used, max  *int // context used at the last turn end, and the runtime's window (tokens)
 	canCompact bool // the node runs session.compact
+	offAgent   bool // the session runs an agent the task's binding does not allow (#93)
+	inTurn     bool // a turn runs in it
 }
 
 // decideStep is the table of shared-members.md §5: clear after clear_after_tasks tasks; compact
 // when the context reached context_limit × compact_between_pct (the runtime's window when the
 // role has no limit), or clear when the node cannot compact; otherwise continue.
 func decideStep(r store.Role, f sessionFacts) step {
+	if f.sameThread && f.offAgent && !f.inTurn {
+		// Idle, opening or crashed on an agent the task does not allow: the brief opens a fresh
+		// session on a bound agent, with a thread digest (a turn on it keeps the member from
+		// claiming: bindingFits).
+		return stepClear
+	}
 	if !f.sameThread || !f.idle {
 		return stepContinue
 	}
@@ -93,16 +102,33 @@ func (s *Scheduler) sessionStep(ctx context.Context, tx *core.Tx, m core.Employe
 	}
 	idle := (sess.State == "active" || sess.State == "parked") && !sess.InTurn
 	f := sessionFacts{sameThread: sess.ThreadID != nil && *sess.ThreadID == threadID, idle: idle,
-		tasksDone: sess.TasksDone, used: sess.ContextUsed, max: sess.ContextMax, canCompact: can}
+		tasksDone: sess.TasksDone, used: sess.ContextUsed, max: sess.ContextMax, canCompact: can, offAgent: offAgent(m), inTurn: sess.InTurn}
 	return sess, decideStep(m.Spec, f), nil
+}
+
+// offAgent: m's task binds agents (m.Bound) and its session runs none of them.
+func offAgent(m core.Employee) bool {
+	if !m.Bound.Set() {
+		return false
+	}
+	cur, _ := m.Agent()
+	return !slices.ContainsFunc(m.Agents(), func(a store.RoleAgent) bool { return a.ID == cur.ID && a.Runtime == m.Runtime })
 }
 
 // startTask manages the member's session, then syncs its worktree and sends the brief: a
 // compaction comes first and the rest waits for session.compacted (or CompactTimeout).
+// A session that goes on switches to the model the task binds, or back from the one the member's
+// previous task bound (applyTaskModel).
 func (s *Scheduler) startTask(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, m core.Employee) error {
+	m.Bound = task.Binding()
 	sess, st, err := s.sessionStep(ctx, tx, m, t.ID)
 	if err != nil {
 		return err
+	}
+	if st != stepClear {
+		if err := s.applyTaskModel(ctx, tx, task, m); err != nil {
+			return err
+		}
 	}
 	switch st {
 	case stepCompact:
@@ -113,6 +139,20 @@ func (s *Scheduler) startTask(ctx context.Context, tx *core.Tx, t core.Thread, t
 		}
 	}
 	return s.syncThenBrief(ctx, tx, t, task, m)
+}
+
+// applyTaskModel sends the member's live session the model of its new task (core.Model with the
+// task's binding) when the task binds one or its previous task did: the model is never written to
+// the member (at_employees.model), so a task without one goes back to the usual order (#93).
+func (s *Scheduler) applyTaskModel(ctx context.Context, tx *core.Tx, task core.Task, m core.Employee) error {
+	if task.Model == "" {
+		prev, err := core.PrevTaskModel(ctx, tx, m, task)
+		if err != nil || prev == "" {
+			return err
+		}
+	}
+	_, err := s.orch.ApplyEmployeeModel(ctx, tx, m)
+	return err
 }
 
 // compactFirst queues session.compact; the task stays claimed with its compact_id.
