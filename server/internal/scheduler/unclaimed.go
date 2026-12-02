@@ -120,7 +120,7 @@ func (s *Scheduler) sweepUnclaimed(ctx context.Context) {
 	var rows []overdueTask
 	err := store.Raw(ctx, s.core.Pool, `SELECT t.conversation_id, t.id, th.project_id
 		FROM at_tasks t JOIN at_threads th ON th.id = t.thread_id
-		WHERE t.status = 'pending' AND `+core.TaskReady+` AND t.ready_at <= CASE WHEN t.agent <> '' THEN $2 ELSE $1 END
+		WHERE t.status = 'pending' AND `+core.TaskReady+` AND t.ready_at <= CASE WHEN t.agent <> '' THEN $2::timestamptz ELSE $1::timestamptz END
 		AND `+core.ClaimingThread+`
 		AND EXISTS (SELECT 1 FROM at_employees l WHERE l.thread_id = t.thread_id AND l.tier = 'lead')
 		AND NOT EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.conversation_id
