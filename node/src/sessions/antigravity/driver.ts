@@ -335,6 +335,7 @@ export class AntigravityDriver implements Driver {
   async setMode(change: ModeChange): Promise<ModeApplied> {
     const { mode, model } = change;
     const effort = change.dropEffort ? null : change.effort;
+    if (change.dropEffort) this.effort = undefined;
     if ((model && model !== this.model) || (effort && effort !== this.effort)) {
       if (model) this.model = this.opts.model = model;
       if (effort) this.effort = effort;

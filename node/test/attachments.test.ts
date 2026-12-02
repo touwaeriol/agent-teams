@@ -13,7 +13,6 @@ import {
   type AttachmentOptions, type ConsoleHttp, type SavedAttachment,
 } from "../src/sessions/attachments.js";
 import { claudeContent, codexImages } from "../src/sessions/images.js";
-import { promptText } from "../src/sessions/antigravity/driver.js";
 import { ToolBroker } from "../src/toolhost/broker.js";
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
@@ -336,15 +335,16 @@ describe("what the runtime gets directly", () => {
     expect(d.note).toMatch(/img_pdf .*只给路径/);
   });
 
-  it("Antigravity: every attachment by path (agy's stream input is text only)", async () => {
+  it("Antigravity: images as image blocks up to the size limit, everything else by path", async () => {
     const dir = workdir();
     const img = savedFile(dir, "img_i", "image/webp", 1000);
+    const big = savedFile(dir, "img_big", "image/png", 6 * MB);
     const pdf = savedFile(dir, "img_pdf", "application/pdf", MB);
-    const d = await planDelivery("antigravity", [{ ref: img.ref, saved: img }, { ref: pdf.ref, saved: pdf }]);
-    expect(d.images).toEqual([]);
-    expect(d.note).toMatch(/img_i .*只给路径/);
+    const d = await planDelivery("antigravity", [{ ref: img.ref, saved: img }, { ref: big.ref, saved: big }, { ref: pdf.ref, saved: pdf }]);
+    expect(d.images.map((i) => [i.id, i.media_type, i.data?.length])).toEqual([["img_i", "image/webp", 1000]]);
+    expect(d.note).toMatch(/img_i .*已作为图片附上/);
+    expect(d.note).toMatch(/img_big .*超出图片大小上限/);
     expect(d.note).toMatch(/img_pdf .*只给路径/);
-    expect(promptText("hi" + d.note, d.images)).toBe("hi" + d.note);
   });
 });
 
