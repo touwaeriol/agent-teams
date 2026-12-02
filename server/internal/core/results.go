@@ -49,3 +49,31 @@ func LostResults(ctx context.Context, q DB, olderThan time.Duration, maxSends in
 		AND COALESCE((meta->>'resends')::int, 0) < $2 AND `+inWorkingThread+`
 		ORDER BY id`, fmt.Sprintf("%d seconds", int(olderThan.Seconds())), maxSends)
 }
+
+// Watchdog marks on dispatches (meta keys): ResendOfMeta is on a dispatch sent again (value: the
+// lost message's id), AlertedMeta on a resend that did not arrive either and was reported.
+const (
+	ResendOfMeta = "resend_of"
+	AlertedMeta  = "dispatch_alerted"
+)
+
+// LostDispatches lists the deliveries of live threads still undelivered after olderThan (and
+// younger than a day) that the watchdog has to handle: with resends false the originals (task
+// result notes have their own repair, LostResults), with resends true its resends not reported yet.
+func LostDispatches(ctx context.Context, q DB, olderThan time.Duration, resends bool) ([]Message, error) {
+	which := `NOT jsonb_exists(meta, '` + ResultMeta + `') AND NOT jsonb_exists(meta, '` + ResendOfMeta + `')`
+	if resends {
+		which = `jsonb_exists(meta, '` + ResendOfMeta + `') AND NOT jsonb_exists(meta, '` + AlertedMeta + `')`
+	}
+	return rawAll[Message](ctx, q, `SELECT `+messageCols+` FROM at_messages
+		WHERE delivered_at IS NULL AND jsonb_exists(meta, 'msg_id') AND `+which+`
+		AND created_at < now() - $1::interval AND created_at > now() - interval '1 day' AND `+inWorkingThread+`
+		ORDER BY id`, fmt.Sprintf("%d seconds", int(olderThan.Seconds())))
+}
+
+// MarkAlerted marks a lost resend reported (AlertedMeta); false when it already was.
+func MarkAlerted(ctx context.Context, tx *Tx, id int64) (bool, error) {
+	res := tx.Gorm(ctx).Exec(`UPDATE at_messages SET meta = meta || jsonb_build_object(?::text, true)
+		WHERE id = ? AND NOT jsonb_exists(meta, ?)`, AlertedMeta, id, AlertedMeta)
+	return res.RowsAffected > 0, res.Error
+}
