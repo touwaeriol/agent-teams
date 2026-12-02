@@ -54,7 +54,7 @@ func (s *Scheduler) Assign(ctx context.Context, tx *core.Tx, a Assignment) (core
 	if err != nil {
 		return core.Task{}, false, err
 	}
-	if err := checkBinding(e, a.Bind); err != nil {
+	if err := checkPoolBinding(ctx, tx, a.Thread, e, named, a.Bind); err != nil {
 		return core.Task{}, false, err
 	}
 	if err := s.checkGroup(ctx, tx, a, e, named); err != nil {
@@ -129,6 +129,25 @@ func checkBinding(e core.Employee, b core.TaskBinding) error {
 	}
 	want := strings.TrimSpace(b.Agent + " " + b.Model)
 	return fmt.Errorf("%w：岗位 %s 没有能运行 %s 的启用方案（它的方案：%s）", ErrBadBinding, e.Role, want, strings.Join(have, "、"))
+}
+
+// checkPoolBinding is checkBinding for the named member, or for a task of the role's pool for
+// any member of the role (members keep their own copy of the role, which may lack the agent).
+func checkPoolBinding(ctx context.Context, tx *core.Tx, t core.Thread, e core.Employee, named bool, b core.TaskBinding) error {
+	err := checkBinding(e, b)
+	if err == nil || named {
+		return err
+	}
+	team, terr := core.ThreadTeam(ctx, tx, t)
+	if terr != nil {
+		return terr
+	}
+	for _, m := range team {
+		if m.Tier == "member" && m.Role == e.Role && checkBinding(m, b) == nil {
+			return nil
+		}
+	}
+	return err
 }
 
 func resolveMain(ctx context.Context, tx *core.Tx, threadID, main string) (*string, error) {

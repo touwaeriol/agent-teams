@@ -450,3 +450,40 @@ func TestGroupCrashRetryCancel(t *testing.T) {
 	dev2.expectSend("请停止")
 	eventually(t, "the cancelled candidate's push is recorded", func() bool { return groupTask(t, tm, th, "t3").Pushed["o/r"] == "sha-c" })
 }
+
+// TestBoundAgentAmongMembers (#93 §10 test 1, several members): a task bound to codex goes only to
+// a member whose role copy has a Codex agent, even when another idle member comes first and the
+// task starves; naming the member without one is refused; an unbound task still goes to it.
+func TestBoundAgentAmongMembers(t *testing.T) {
+	tm := boundTeam(t, func(a string) []string { return []string{a} })
+	var roles struct{ Roles []store.Role }
+	tm.b.must(200, "GET", "/api/roles", nil, &roles)
+	for i := range roles.Roles {
+		if roles.Roles[i].Role == "dev" {
+			roles.Roles[i].Count = 2
+		}
+	}
+	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": roles.Roles}, nil)
+	th, lead := tm.openThread(t, "Bound members", nil)
+	// dev-1 keeps an older copy of the role: Claude only
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Exec(`UPDATE at_employees SET spec = jsonb_set(spec, '{agents}',
+		(SELECT jsonb_agg(a) FROM jsonb_array_elements(spec->'agents') a WHERE a->>'runtime' = 'claude'))
+		WHERE project_id = ? AND name = 'dev-1'`, tm.projectID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	mustRefuse(t, lead.call("assign_task", map[string]any{"assignee": "dev-1", "instruction": "x", "main": "做", "agent": "codex"}), "agent 或模型")
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "codex one", "main": "做", "agent": "codex"})
+	starve(t, tm, th)
+	_, open := startTask(t, tm, "dev-2", "codex one")
+	if open.Runtime != "codex" {
+		t.Fatalf("codex task on %s", open.Runtime)
+	}
+	if task := groupTask(t, tm, th, "t1"); task.ClaimedBy != "dev-2" {
+		t.Fatalf("codex task taken by %q", task.ClaimedBy)
+	}
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "plain two", "main": "做"})
+	if _, open := startTask(t, tm, "dev-1", "plain two"); open.Runtime != "claude" {
+		t.Fatalf("plain task on %s", open.Runtime)
+	}
+}
