@@ -7,7 +7,7 @@ import ElementPlus from "element-plus";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, ref, type Component } from "vue";
 import type { RoleView, RuntimeInfo } from "@/api/views";
-import { builtinTools, noNativeSkills, toggleTool, toolGroups } from "@/lib/builtinTools";
+import { builtinTools, hiddenTools, noNativeSkills, switchMode, toggleTool, toolGroups } from "@/lib/builtinTools";
 import { newRole } from "@/lib/roles";
 import AgentPlanList from "@/pages/settings/team/AgentPlanList.vue";
 import BuiltinToolsField from "@/pages/settings/team/BuiltinToolsField.vue";
@@ -59,6 +59,21 @@ describe("builtin tools helpers", () => {
     ]);
   });
 
+  it("empties the list between allow and deny, keeps it across all", () => {
+    const cur = { mode: "allow" as const, tools: ["Read"] };
+    expect(switchMode(cur, "deny", "allow")).toEqual({ mode: "deny", tools: [] });
+    expect(switchMode(cur, "all", "allow")).toEqual({ mode: "all", tools: ["Read"] });
+    expect(switchMode({ mode: "all", tools: ["Read"] }, "allow", "allow")).toEqual({ mode: "allow", tools: ["Read"] });
+    expect(switchMode({ mode: "all", tools: ["Read"] }, "deny", "allow")).toEqual({ mode: "deny", tools: [] });
+    expect(switchMode({ mode: "all", tools: ["Read"] }, "deny", "all")).toEqual({ mode: "deny", tools: ["Read"] });
+  });
+
+  it("finds names no shown group offers", () => {
+    // antigravity is disabled; js_repl belongs to codex (shown); Nope is in no table.
+    expect(hiddenTools(role({ builtin_tools: { mode: "allow", tools: ["Read", "web_search", "Nope"] }, agents: [agent("claude")] }), CAPS)).toEqual(["web_search", "Nope"]);
+    expect(hiddenTools(role({ builtin_tools: { mode: "allow", tools: ["Read", "web_search"] } }), CAPS)).toEqual([]);
+  });
+
   it("names the runtimes that cannot load skills natively", () => {
     expect(noNativeSkills(role(), CAPS)).toEqual([]);
     expect(noNativeSkills(role({ agents: [agent("claude"), agent("antigravity")] }), CAPS)).toEqual(["Antigravity"]);
@@ -78,7 +93,7 @@ describe("BuiltinToolsField", () => {
     expect(w.find("[data-tool-group]").exists()).toBe(false);
   });
 
-  it("switches between the three modes, keeping the list", async () => {
+  it("switches between the three modes: all keeps the list, allow ↔ deny empties it", async () => {
     const { w, value } = await mountModel(BuiltinToolsField, role());
     await pick(w, "allow");
     expect(value.value.builtin_tools).toEqual({ mode: "allow", tools: [] });
@@ -86,12 +101,26 @@ describe("BuiltinToolsField", () => {
     expect(w.get("[data-mode-hint]").text()).toContain("一个都不勾就只给这些必需工具");
     await w.get("[data-tool-group=claude] button").trigger("click");
     expect(value.value.builtin_tools).toEqual({ mode: "allow", tools: ["Read"] });
-    await pick(w, "deny");
-    expect(value.value.builtin_tools).toEqual({ mode: "deny", tools: ["Read"] });
-    expect(w.get("[data-mode-hint]").text()).toContain("关掉勾选的工具");
     await pick(w, "all");
-    expect(value.value.builtin_tools?.mode).toBe("all");
+    expect(value.value.builtin_tools).toEqual({ mode: "all", tools: ["Read"] });
     expect(w.find("[data-tool-group]").exists()).toBe(false);
+    await pick(w, "allow");
+    expect(value.value.builtin_tools).toEqual({ mode: "allow", tools: ["Read"] });
+    await pick(w, "deny");
+    expect(value.value.builtin_tools).toEqual({ mode: "deny", tools: [] });
+    expect(w.get("[data-mode-hint]").text()).toContain("关掉勾选的工具");
+    await w.get("[data-tool-group=codex] button").trigger("click");
+    await pick(w, "all");
+    await pick(w, "allow");
+    expect(value.value.builtin_tools).toEqual({ mode: "allow", tools: [] });
+  });
+
+  it("counts names outside the current plans and clears them", async () => {
+    const { w, value } = await mountModel(BuiltinToolsField, role({ builtin_tools: { mode: "deny", tools: ["Edit", "Nope", "js_repl"] }, agents: [agent("claude")] }));
+    expect(w.get("[data-hidden-tools]").text()).toContain("另有 2 个不在当前方案中的名字");
+    await w.get("[data-hidden-tools] button").trigger("click");
+    expect(value.value.builtin_tools).toEqual({ mode: "deny", tools: ["Edit"] });
+    expect(w.find("[data-hidden-tools]").exists()).toBe(false);
   });
 
   it("lists names by the role's enabled runtimes with their support badges", async () => {

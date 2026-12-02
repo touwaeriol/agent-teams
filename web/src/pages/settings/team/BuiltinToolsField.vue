@@ -3,19 +3,28 @@
 // role's enabled runtimes, each with its support badge. Names and support come from the server's
 // capability table; a runtime that cannot narrow its tools says so instead of listing any.
 import { $t } from "@/i18n";
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRuntimeCaps } from "@/api/queries";
 import type { RoleView } from "@/api/views";
 import StatusBadge from "@/components/common/StatusBadge.vue";
-import { BUILTIN_MODES, builtinTools, fixedToolLimits, MODE_HINT, SUPPORT, toggleTool, toolGroups, type BuiltinMode, type ToolGroup } from "@/lib/builtinTools";
+import { BUILTIN_MODES, builtinTools, fixedToolLimits, hiddenTools, MODE_HINT, SUPPORT, switchMode, toggleTool, toolGroups, type BuiltinMode, type ToolGroup } from "@/lib/builtinTools";
 import ToggleChip from "./ToggleChip.vue";
 
 const d = defineModel<RoleView>({ required: true });
 const caps = useRuntimeCaps();
 const value = computed(() => builtinTools(d.value));
 const groups = computed(() => toolGroups(d.value, caps.value));
-const setMode = (mode: BuiltinMode) => (d.value.builtin_tools = { ...value.value, mode });
-const toggle = (name: string, on: boolean) => (d.value.builtin_tools = { ...value.value, tools: toggleTool(value.value.tools, name, on) });
+const hidden = computed(() => hiddenTools(d.value, caps.value));
+// The mode the list was ticked under (all until allow / deny is picked): see switchMode.
+const listMode = ref<BuiltinMode>(value.value.mode);
+watch(() => d.value, () => (listMode.value = value.value.mode)); // the dialog opened on a fresh copy
+const setMode = (mode: BuiltinMode) => {
+  d.value.builtin_tools = switchMode(value.value, mode, listMode.value);
+  if (mode !== "all") listMode.value = mode;
+};
+const setTools = (tools: string[]) => (d.value.builtin_tools = { ...value.value, tools });
+const toggle = (name: string, on: boolean) => setTools(toggleTool(value.value.tools, name, on));
+const clearHidden = () => setTools(value.value.tools.filter((t) => !hidden.value.includes(t)));
 // allow with names of other runtimes only: this runtime keeps all of its tools (the node's rule).
 const fallsBackToAll = (g: ToolGroup) => g.info.builtin_tools !== "none" && value.value.mode === "allow" && value.value.tools.length > 0 && g.checked === 0;
 </script>
@@ -44,6 +53,10 @@ const fallsBackToAll = (g: ToolGroup) => g.info.builtin_tools !== "none" && valu
         </span>
         <span v-if="fallsBackToAll(g)" class="text-[11px] leading-4 text-muted-foreground" data-falls-back>{{ $t("这个 runtime 一个都没勾，按全部开启") }}</span>
       </div>
+      <span v-if="hidden.length" class="flex items-center justify-between gap-2 text-[11px] leading-4 text-muted-foreground" data-hidden-tools :title="hidden.join(', ')">
+        {{ $t("另有 {n} 个不在当前方案中的名字", { n: hidden.length }) }}
+        <el-button text size="small" @click="clearHidden">{{ $t("清除") }}</el-button>
+      </span>
     </template>
   </section>
 </template>

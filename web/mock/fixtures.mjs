@@ -348,7 +348,7 @@ export const roles = [
 // GET /api/roles/presets (roles.Presets): 从预设添加.
 // What each runtime supports (server runtimes.Info, #96): GET/PUT /api/roles → runtimes.
 export const runtimeCaps = [
-  { id: "claude", title: "Claude", builtin_tools: "full", native_skills: true, tool_names: ["Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Task", "TodoWrite", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode"] },
+  { id: "claude", title: "Claude", builtin_tools: "full", native_skills: true, tool_names: ["Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Agent", "Skill", "TodoWrite", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "ToolSearch", "LSP", "Monitor", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TaskStop", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "EnterWorktree", "ExitWorktree", "ListMcpResourcesTool", "ReadMcpResourceTool"] },
   { id: "codex", title: "Codex", builtin_tools: "features", native_skills: true, tool_names: ["shell_tool", "unified_exec", "view_image", "web_search", "agents", "update_plan", "image_generation", "js_repl"] },
   { id: "antigravity", title: "Antigravity", builtin_tools: "none", native_skills: true, tool_names: [] },
 ];
