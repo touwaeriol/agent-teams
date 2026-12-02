@@ -305,6 +305,9 @@ export class AntigravityDriver implements Driver {
   /** The prompt's answer (or its failure) ends the turn: the text, a refusal notice, an error, turn_ended. */
   private finishTurn(turn: Turn, r: acp.PromptResponse | null, error?: string, loggedOut = false): void {
     if (this.turn !== turn || this.closed) return;
+    // agy died mid-turn (the prompt failed as its connection ended): onExit reports the crash; no error,
+    // no turn_ended, no sink.turn(false) (it would reset the crash count), no queued message to a dead connection.
+    if (r === null && this.agy?.disconnected) return;
     // No context in the result: agy's usage_update after /compact still counts the old context (measured with 1.5.20; the next turn shows the smaller one).
     if (turn.compact) return this.endCompact(r?.stopReason === "end_turn" ? { ok: true } : { ok: false, error: error ?? `compaction ended with ${r?.stopReason}` });
     if (turn.segment) this.emit(textEvent(turn.segment, true));
@@ -408,7 +411,7 @@ export class AntigravityDriver implements Driver {
     const call = this.remember(req.toolCall).call;
     const d = decidePermission({
       policy: this.ctx.policy, approval: this.approval, readOnly: this.readOnly, cwd: this.ctx.absCwd, platformTools: this.platformNames,
-      readOnlyServers: this.deps.mcp?.readOnly ?? [], agyDirs: [join(this.deps.home, ".gemini", "antigravity-cli", "mcp")],
+      servers: [PLATFORM_SERVER, ...(this.deps.mcp?.servers ?? []).map((m) => m.name)], readOnlyServers: this.deps.mcp?.readOnly ?? [], agyDirs: [join(this.deps.home, ".gemini", "antigravity-cli", "mcp")],
     }, call);
     if (d.note) this.ctx.log.info({ session: this.ctx.spec.session_id, tool: nameOf(call) }, d.note);
     if (d.action === "deny") this.ctx.log.info({ session: this.ctx.spec.session_id, tool: nameOf(call), reason: d.reason }, "agy tool refused");
