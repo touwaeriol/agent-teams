@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 type repoPage struct {
@@ -41,6 +43,10 @@ func TestRepoAndBranchListing(t *testing.T) {
 	c.must(200, "GET", "/api/git/connections/"+conn.ID+"/branches?repo=o/r&q=feat", nil, &branches)
 	if len(branches) != 1 || branches[0] != "feature/x" {
 		t.Fatalf("branches %v", branches)
+	}
+	// No installation to read: refresh must say so instead of silently succeeding.
+	if r := c.do("POST", "/api/git/connections/"+conn.ID+"/refresh", nil); r.Status != 409 || !strings.Contains(string(r.Body), "no_installation") {
+		t.Fatalf("refresh without installation = %d %s", r.Status, r.Body)
 	}
 	other, _ := h.signUp("b@example.com")
 	if r := other.do("GET", "/api/git/connections/"+conn.ID+"/repos", nil); r.Status != 404 {
@@ -157,4 +163,20 @@ func postWebhook(t *testing.T, h *harness, event, body, secret string) *http.Res
 	}
 	resp.Body.Close()
 	return resp
+}
+
+func TestConnectionViewNeedsApprovalWithoutChecks(t *testing.T) {
+	inst := int64(7)
+	for _, tc := range []struct {
+		perms map[string]string
+		want  bool
+	}{{nil, true}, {map[string]string{}, true}, {map[string]string{"contents": "write"}, true}, {map[string]string{"checks": "read"}, false}} {
+		v := connectionView(store.GitConnection{Kind: "app", InstallationID: &inst, Permissions: tc.perms})
+		if v.NeedsPermissionApproval != tc.want {
+			t.Fatalf("perms %v: needs approval = %v", tc.perms, v.NeedsPermissionApproval)
+		}
+	}
+	if connectionView(store.GitConnection{Kind: "token"}).NeedsPermissionApproval {
+		t.Fatal("token connection asks for approval")
+	}
 }
