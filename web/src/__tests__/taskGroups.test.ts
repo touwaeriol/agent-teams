@@ -36,9 +36,9 @@ describe("task view groups (#93)", () => {
     expect(groupStats([{ status: "cancelled" }, { status: "cancelled" }])).toEqual({ copies: 2, delivered: 0, dropped: true });
   });
 
-  it("puts about 4× on the user's example and the copies on a group nobody reviews", () => {
+  it("puts about 4× on the user's example and none on its review group", () => {
     expect(groupTimes("g1", tasks)).toBe(4);
-    expect(groupTimes("g2", tasks)).toBe(2);
+    expect(groupTimes("g2", tasks)).toBe(1); // a review group shows no badge: the copies' badge counts it
   });
 
   it("counts a meeting once, not its attendees' tasks (§6.2)", () => {
