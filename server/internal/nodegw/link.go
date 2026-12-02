@@ -255,6 +255,9 @@ func (l *link) handleUnreliable(ctx context.Context, env *protocol.Envelope, bod
 		return l.storeLog(ctx, b)
 	case *protocol.ProtocolError:
 		l.g.log.Warn("node reported a protocol error", "node_id", l.node.ID, "code", b.Code, "ref", b.RefID, "message", b.Message)
+		if err := l.g.commandRejected(ctx, l.node, b); err != nil {
+			l.g.log.Warn("act on a refused command", "node_id", l.node.ID, "ref", b.RefID, "err", err)
+		}
 		return nil
 	case *protocol.Hello:
 		return nil

@@ -21,6 +21,8 @@ export interface SessionRecord {
   compacting?: string[];
   /** Claude: PDF base64 handed to this SDK conversation as document blocks (attachments.ts DIRECT_LIMITS). */
   pdf_budget?: { sdk_session_id: string; used: number };
+  /** Opened while the node was draining: not started yet (manager.defer), with the messages held for it. */
+  deferred?: { held: SessionSend[] };
 }
 
 export interface SessionHost {
@@ -40,6 +42,8 @@ export class Session implements SessionSink {
   state: State = "closed";
   released = false;
   held: SessionSend[] = [];
+  /** Opened while the node drained: the runtime starts (and session.opened goes out) when the drain ends or after the restart. */
+  deferred = false;
   watching = false;
   running = false;
   /** Holds one of the node's max_active_sessions process slots. */
@@ -98,6 +102,7 @@ export class Session implements SessionSink {
       ...(this.taskAnchor ? { anchor: this.taskAnchor } : {}),
       ...(this.compacts.size ? { compacting: [...this.compacts] } : {}),
       ...(this.pdfBudget ? { pdf_budget: this.pdfBudget } : {}),
+      ...(this.deferred ? { deferred: { held: this.held } } : {}),
     };
   }
 

@@ -214,17 +214,15 @@ func (o *Orchestrator) startMove(ctx context.Context, tx *core.Tx, env sessionEn
 // movedFirst is the moved session's first message: the note, then the messages the old session
 // never got (folded in like a handoff: the first keeps its msg id, the others count as delivered).
 func (o *Orchestrator) movedFirst(ctx context.Context, tx *core.Tx, s core.AgentSession, note string) (protocol.FirstMessage, error) {
-	first := protocol.FirstMessage{MsgID: protocol.MsgID(core.NewID("m")), Text: note}
 	queued, err := o.inFlight(ctx, tx, s, nil)
-	if err != nil || len(queued) == 0 {
-		return first, err
+	if err != nil {
+		return protocol.FirstMessage{}, err
 	}
-	first.MsgID = queued[0].MsgID
-	for _, q := range queued {
-		first.Text += "\n\n---\n" + q.Text
-		joinRefs(&first, q)
+	first, err := o.fold(ctx, tx, s.ID, note, queued)
+	if err != nil || first == nil {
+		return protocol.FirstMessage{}, err
 	}
-	return first, markForwarded(ctx, tx, queued[1:])
+	return *first, nil
 }
 
 // sessionMove is a row of at_session_moves.

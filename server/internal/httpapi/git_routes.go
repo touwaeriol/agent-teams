@@ -37,7 +37,8 @@ func connectionView(c store.GitConnection) GitConnectionView {
 		v.Permissions = map[string]string{}
 	}
 	if c.Kind == "app" && c.InstallationID != nil {
-		v.NeedsPermissionApproval = len(c.Permissions) > 0 && c.Permissions["checks"] == ""
+		// An empty snapshot (never read, or {}) also lacks checks: the card must offer approve + refresh.
+		v.NeedsPermissionApproval = c.Permissions["checks"] == ""
 		v.InstallationSettingsURL = ptr(installationSettingsURL(c))
 	}
 	return v
@@ -325,7 +326,7 @@ func (s *Server) refreshConnection(ctx context.Context, in *connectionIDInput) (
 	}
 	s.repos.forget(c.ID)
 	if c.InstallationID == nil {
-		return &connectionOutput{Body: connectionView(c)}, nil
+		return nil, fail(http.StatusConflict, "no_installation", "这条连接没有绑定 GitHub App 安装，请重新安装 App")
 	}
 	inst, err := s.readInstallation(ctx, *c.InstallationID)
 	if err != nil {

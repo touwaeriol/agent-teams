@@ -134,7 +134,7 @@
 
 控制台对账（每次重连和每次纪元变化后）：
 
-- 库里应开着但节点上没有的 → 重新 `session.open {resume}`（新 `open_gen`）；节点上有但库里已关闭或 `open_gen` 落后的 → `session.close`。
+- 库里应开着但节点上没有的 → 重新 `session.open {resume}`（新 `open_gen`），旧会话没收到的消息（上一次 open 的 first_message 和未投递的 `session.send`）按顺序合并进新的 `first_message`，沿用第一条的 `msg_id`，其余直接记为已投递（和交接一样）；节点上有但库里已关闭或 `open_gen` 落后的 → `session.close`。
 - **审批与阻塞调用**：库里该会话 open 的审批，`approval_id` 不在 `pending_approvals` 里的 → 标 `cancelled`（卡片显示“已失效”）；`running/waiting` 的工具调用不在 `pending_tool_calls` 里的 → 标 `cancelled`，对应的阻塞型提问保持 open，答复到达时按非阻塞方式用 `session.send {kind:"answer"}` 送达。收到 `session.state crashed|parked|closed` 时对该会话做同样处理（parked 时本应没有挂起项，有则同样取消）。
 
 ## 4. 会话
@@ -534,15 +534,15 @@ Antigravity（`source: "antigravity_permission"`）：`tool_name` 是按 agy 工
 | 消息 | 方向 | 字段 | 说明 |
 | --- | --- | --- | --- |
 | `node.config` | 控制台 → | `max_active_sessions`, `park_after_s`, `log_level`, `isolated` | 节点页修改后即时下发 |
-| `node.upgrade` | 控制台 → | `version`, `sha256`, `signature?`, `mode?`, `deadline_s?`, `min_node?` | 只发给 `features` 含 `self_update` 的守护进程（在更新启动器下运行，architecture.md §14.3）。下载地址**不由消息指定**：固定为本链路所连控制台的 `<console>/node/dist/agent-teams-node-<version>.tgz`，`version` 是版本 id `<x.y.z>+<build>`。守护进程校验 sha256（有 `~/.config/agent-teams/release.pub` 时再验 Ed25519 签名），装到 `releases/<id>/`，按 `mode` 排空（`wait_idle` 等正在跑的回合结束，超过 deadline_s 秒报 `drain_timeout` 后继续等；`now` 不等；`cancel` 取消尚未切换的更新），切换 `current` 软链后 `exit 75` 由启动器重启；新版本连上 60 秒后自我确认，未确认的由启动器回滚。每个阶段回 `node.upgrade_result` |
-| `node.drain` | 控制台 → | `deadline_s` | 不再接受新会话；空闲会话停放；用于节点维护 |
+| `node.upgrade` | 控制台 → | `version`, `sha256`, `signature?`, `mode?`, `deadline_s?`, `min_node?` | 只发给 `features` 含 `self_update` 的守护进程（在更新启动器下运行，architecture.md §14.3）。下载地址**不由消息指定**：固定为本链路所连控制台的 `<console>/node/dist/agent-teams-node-<version>.tgz`，`version` 是版本 id `<x.y.z>+<build>`。守护进程校验 sha256（有 `~/.config/agent-teams/release.pub` 时再验 Ed25519 签名），装到 `releases/<id>/`，按 `mode` 排空（`wait_idle` 等正在跑的回合结束，超过 deadline_s 秒放弃这次更新、解除排空，回 `phase: failed`、error 以 `drain_timeout:` 开头；`now` 不等；`cancel` 取消尚未切换的更新），切换 `current` 软链后 `exit 75` 由启动器重启；新版本连上 60 秒后自我确认，未确认的由启动器回滚。每个阶段回 `node.upgrade_result` |
+| `node.drain` | 控制台 → | `deadline_s` | 空闲会话停放，新会话不再启动：排空期间的 `session.open` 登记为待启动（`session.state` 为 `queued`，消息扣住），排空结束或重启后再启动并回 `session.opened`（重启后的 `sessions.report` 里它是同代的 `parked`，控制台不重开）；用于节点维护 |
 | `node.stats` | 守护进程 → | `active_sessions`, `parked_sessions`, `queued`, `mem_mb`, `load1`, `disk_free_mb` | 每 30 s，不可靠；机房机柜灯数据 |
 | `node.usage` | 守护进程 → | `runtimes` | 不可靠；hello 后和之后定期上报 Claude Code / Codex / Antigravity 的订阅余量：`runtimes.claude`/`runtimes.codex`/`runtimes.antigravity` 各为 `{auth, status, plan?, plan_tier?, email?, windows?: [{key, label?, used_percent, window_minutes?, resets_at?}], error?, fetched_at?}`（`key`：`five_hour`/`weekly`/`weekly_opus`/`weekly_sonnet`/`weekly_model`，Codex 为 `primary`/`secondary`，Antigravity 为 `five_hour_model`/`weekly_model`（`label` 是模型组）；`label` 是服务方给的显示名，如 `weekly_model` 窗口的模型名，最多保留 40 字符；`plan_tier` 只有 Claude 有，是 `claude auth status` 的 planTier：`pro`/`max_5x`/`max_20x`/`max_other`/`other`；`email` 是订阅登录的账号邮箱，API Key 登录不带，控制台只返回给节点所有者）。不带凭证；控制台只保存每个节点最近一次上报（内存），校验后通过 `NodeView.usage` 返回；收到 `node.usage_refresh` 后立即采集并回一条 |
 | `node.usage_refresh` | 控制台 → | `runtimes?` | 不可靠；立即采集一次订阅余量并回 `node.usage`（`runtimes` 省略 = 全部）。只在 `hello.features` 含 `usage` 时发；由 `POST /api/nodes/{id}/usage/refresh` 触发（api.md） |
 | `node.runtimes` | 守护进程 → | `runtimes`, `reason`, `in_reply_to?` | 不可靠；各运行时 CLI 的安装和登录状态（§9.2）。`runtimes` 以运行时 id 为键（`claude`、`codex` 和以后新增的运行时，开放字符串），值为 `{installed, version?, path?, auth, auth_expires_at?, expired?, checked_at, error?}`，每次都带守护进程认识的全部运行时；`reason`：`hello`/`periodic`/`fs_event`/`refresh`。只在 `hello.features` 含 `runtime_status` 时发；不带凭证 |
 | `node.runtimes_refresh` | 控制台 → | `runtimes?` | 不可靠；立即重新检测（`runtimes` 省略 = 全部）并回 `node.runtimes`（`reason:"refresh"`，`in_reply_to` = 本命令的信封 id），没有变化也回。只在 `hello.features` 含 `runtime_status` 时发；由节点页的“重新检测”触发 |
 | `log` | 守护进程 → | `level`, `msg`, `fields` | 不可靠；只发 warn 及以上。控制台每条连接限速（突发 200 条、之后每秒 5 条，超出的直接丢弃），`msg` 保留前 4000 字节，`fields` 超过 16 KiB 换成 `{"truncated":true,"bytes":N}`；`at_node_logs` 每个节点只留最近 2000 条、30 天内 |
-| `error` | 双向 | `ref_id`, `code`, `message` | 对某条消息的协议级错误：`bad_schema`、`unsupported`、`unknown_session`、`busy` |
+| `error` | 双向 | `ref_id`, `code`, `message` | 对某条消息的协议级错误：`bad_schema`、`unsupported`、`unknown_session`、`busy`。守护进程执行命令失败时 `ref_id` 是该命令的信封 id，控制台据此把 `at_node_commands` 里那条命令标 `failed`；`session.open` 回 `busy`（节点在 drain）→ 约 45 秒后以新 `open_gen` 重开，带上没送达的消息；`session.send` 回 `unknown_session`（节点没有这个会话）→ 立即重开并带上这条消息（该代的 open 已因 busy 被拒时等它的重试）；其余只记日志 |
 
 ### 9.1 订阅余量（`hello.features` 含 `usage`）
 
