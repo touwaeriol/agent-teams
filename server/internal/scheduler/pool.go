@@ -216,6 +216,9 @@ func (s *Scheduler) TaskDelivered(ctx context.Context, tx *core.Tx, m core.Messa
 	if task, err = s.setStatus(ctx, tx, task, "running"); err != nil {
 		return err
 	}
+	if err := s.TaskStarted(ctx, tx, task); err != nil {
+		return err
+	}
 	return briefDelivered(ctx, tx, task, sessionID)
 }
 
@@ -233,7 +236,8 @@ const (
 // TurnEnded nudges twice (adding a schedule_create hint on the second), then on the
 // BlockAfterNudges-th ended turn marks the task blocked and tells the lead. While an active
 // one-off wake-up is bound to the task or the member has an open blocking card on it, no nudge
-// is counted or sent. A project member's ended turn may free it for a task of another thread
+// is counted or sent, nor while the task is a meeting task of a meeting that gathers or talks.
+// A project member's ended turn may free it for a task of another thread
 // (shared-members.md §4.1): a pass follows.
 func (s *Scheduler) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext) error {
 	e := sc.Employee
@@ -255,6 +259,9 @@ func (s *Scheduler) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionC
 	}
 	if waiting, err := core.HasTaskBlockingCard(ctx, tx, e.Name, task); err != nil || waiting {
 		return err
+	}
+	if meeting, err := core.InLiveMeeting(ctx, tx, task); err != nil || meeting {
+		return err // waiting for the other attendees (#93 §5.5)
 	}
 	task, err = core.UpdateTask(ctx, tx, task, map[string]any{"nudges": task.Nudges + 1})
 	if err != nil {
