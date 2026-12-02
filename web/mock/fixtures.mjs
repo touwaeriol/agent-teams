@@ -346,6 +346,13 @@ export const roles = [
 ];
 
 // GET /api/roles/presets (roles.Presets): 从预设添加.
+// What each runtime supports (server runtimes.Info, #96): GET/PUT /api/roles → runtimes.
+export const runtimeCaps = [
+  { id: "claude", title: "Claude", builtin_tools: "full", native_skills: true, tool_names: ["Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Task", "TodoWrite", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode"] },
+  { id: "codex", title: "Codex", builtin_tools: "features", native_skills: true, tool_names: ["shell_tool", "unified_exec", "view_image", "web_search", "agents", "update_plan", "image_generation", "js_repl"] },
+  { id: "antigravity", title: "Antigravity", builtin_tools: "none", native_skills: true, tool_names: [] },
+];
+
 export const rolePresets = [
   role("", "member", "designer", "设计师", "claude", 1, [], "做 HTML 原型、界面稿、示意图和设计文档，发布成交付物", look("#4C7BD0", "tee", "glasses"), { task_kinds: ["design", "doc"], skills: ["design", "docs"], read_only: false }),
   role("", "member", "reviewer", "审查员", "claude", 3, [], "只读审查每个开发任务的改动，不改代码", look("#4C7BD0", "tee", "headset"), { gate: "review", read_only: true }),

@@ -6,10 +6,12 @@
 import { $t } from "@/i18n";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";
-import { useNodes } from "@/api/queries";
+import { useNodes, useRuntimeCaps } from "@/api/queries";
 import type { RoleView } from "@/api/views";
 import IconButton from "@/components/common/IconButton.vue";
+import StatusBadge from "@/components/common/StatusBadge.vue";
 import { agentReadiness, MAX_AGENTS, moveAgent, newAgent, patchAgent, readinessText, removeAgent, roleAgents, setAgentRuntime, toggleAgent, type RoleAgent } from "@/lib/agents";
+import { SUPPORT } from "@/lib/builtinTools";
 import { runtimesFor, type Runtime } from "@/lib/runtimes";
 import { toast } from "@/lib/toast";
 import NodePicker from "./NodePicker.vue";
@@ -26,6 +28,12 @@ const choices = computed(() => runtimesFor(props.role.tier));
 const nodes = useNodes();
 const nodeList = computed(() => (Array.isArray(nodes.data.value) ? nodes.data.value : []));
 const readiness = (a: RoleAgent) => agentReadiness(a, nodeList.value);
+// How far the role's 内置工具 setting reaches each row's runtime (the server's capability table).
+const caps = useRuntimeCaps();
+const support = (a: RoleAgent) => {
+  const level = caps.value.find((c) => c.id === a.runtime)?.builtin_tools;
+  return level && SUPPORT[level];
+};
 const spread = computed(() => list.value.filter((a) => a.enabled).length > 1);
 const keepOne = () => toast.info($t("至少要启用一个 agent 方案"));
 
@@ -63,11 +71,21 @@ const add = () => set([...list.value, newAgent(props.role.tier)]);
           />
         </span>
       </div>
-      <span v-if="readiness(a).ready === 0" class="text-[11px] leading-4 text-[hsl(var(--warn))]" data-agent-unready>
-        {{ $t("候选节点里没有能运行这个 agent 的（离线、没安装或没登录），这个方案暂时用不上") }}
-      </span>
-      <span v-else class="text-[11px] leading-4 text-muted-foreground">
-        {{ readinessText(readiness(a)) }}<template v-if="!a.enabled"> · {{ $t("已停用") }}</template>
+      <span class="flex items-start justify-between gap-2">
+        <span v-if="readiness(a).ready === 0" class="text-[11px] leading-4 text-[hsl(var(--warn))]" data-agent-unready>
+          {{ $t("候选节点里没有能运行这个 agent 的（离线、没安装或没登录），这个方案暂时用不上") }}
+        </span>
+        <span v-else class="text-[11px] leading-4 text-muted-foreground">
+          {{ readinessText(readiness(a)) }}<template v-if="!a.enabled"> · {{ $t("已停用") }}</template>
+        </span>
+        <StatusBadge
+          v-if="support(a)"
+          :tone="support(a)!.tone"
+          :label="$t('内置工具：{level}', { level: support(a)!.label })"
+          :title="support(a)!.note"
+          class="shrink-0 px-2 py-px text-[11px] font-normal"
+          data-builtin-support
+        />
       </span>
       <span v-for="m in errors?.get(i) ?? []" :key="m" class="text-[11px] leading-4 text-destructive" data-agent-error>{{ m }}</span>
     </div>

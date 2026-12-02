@@ -5,7 +5,7 @@
 import { isInside, realpathLoose } from "../../util/paths.js";
 import { decideTool, type ToolPolicy } from "../policy.js";
 import type { acp } from "./acp.js";
-import { commandOf, mcpServerOf, pathOf, platformToolOf, type AgyToolCall } from "./mapper.js";
+import { commandOf, isReadOnlyMcpCall, pathOf, platformToolOf, type AgyToolCall } from "./mapper.js";
 
 export type PermissionAction = ({ action: "allow" } | { action: "deny"; reason: string } | { action: "ask" }) & {
   /** Something worth a log line (a read-only session let through a kind it cannot judge). */
@@ -19,6 +19,8 @@ export interface PermissionContext {
   cwd: string;
   /** The session's platform tool names. */
   platformTools: readonly string[];
+  /** All the session's MCP server names (platform included): a call's server is the longest match among them. */
+  servers: readonly string[];
   /** MCP servers whose tools need no approval (read_only plugin / standalone servers). */
   readOnlyServers: readonly string[];
   /** Directories agy may read whatever the policy says (its MCP schema cache), by real path. */
@@ -50,7 +52,7 @@ export function decidePermission(c: PermissionContext, call: AgyToolCall): Permi
   const withNote = (a: PermissionAction): PermissionAction => (note ? { ...a, note } : a);
   // switch_mode: agy 1.5.20 offers the model no tool to change its own mode (measured, #96); logged in case one comes.
   if (kind === "switch_mode") note ??= "agy asked to switch its mode";
-  if (NO_CARD.has(kind) || mcpServerOf(call, c.readOnlyServers)) return withNote({ action: "allow" });
+  if (NO_CARD.has(kind) || isReadOnlyMcpCall(call, c.servers, c.readOnlyServers)) return withNote({ action: "allow" });
   // bypass (approval auto) is answered here, never with `agy acp --dangerously-skip-permissions`:
   // with that flag agy sends no permission requests at all, and the node policy above would never run.
   return withNote(c.approval === "auto" ? { action: "allow" } : { action: "ask" });

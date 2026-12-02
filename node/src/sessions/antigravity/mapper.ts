@@ -44,6 +44,15 @@ export function mcpServerOf(call: AgyToolCall, servers: readonly string[]): stri
   return hits.sort((a, b) => b.length - a.length)[0] ?? null;
 }
 
+/**
+ * The call is a tool of a read-only MCP server: its server is the longest match among all the
+ * session's servers first, so a tool of server a_b is never taken for one of server a.
+ */
+export function isReadOnlyMcpCall(call: AgyToolCall, servers: readonly string[], readOnly: readonly string[]): boolean {
+  const server = mcpServerOf(call, [...new Set([...servers, ...readOnly])]);
+  return server !== null && readOnly.includes(server);
+}
+
 /** The platform tool a call names (mcp_platform_<tool>, one of the session's tools); by agy's tool name only, never its free-text title. */
 export function platformToolOf(call: AgyToolCall, names: readonly string[]): string | null {
   const prefix = `mcp_${PLATFORM_SERVER}_`;
@@ -222,16 +231,25 @@ export interface ConfigChange {
 /**
  * What to set for a model (and thought level): only values agy offers in the session's config
  * options; the others are skipped (agy keeps its default) and named, so a stale role model never
- * stops a session.
+ * stops a session. A thought level agy does not offer (a project's "max" for Claude) falls back to
+ * the one in the model id ("gemini-4-neon-high").
  */
 export function configChanges(model: string | undefined, effort: string | undefined, opts: readonly acp.SessionConfigOption[] | null | undefined): { set: ConfigChange[]; skipped: string[] } {
   const split = model ? splitModel(model, opts) : { model: undefined, effort: undefined };
   const out: { set: ConfigChange[]; skipped: string[] } = { set: [], skipped: [] };
-  for (const [category, value] of [["model", split.model], ["thought_level", effort ?? split.effort]] as const) {
-    if (!value) continue;
+  const wanted: Array<[string, Array<string | undefined>]> = [["model", [split.model]], ["thought_level", [effort, split.effort]]];
+  for (const [category, candidates] of wanted) {
     const o = configOption(opts, category);
-    if (!o || !selectValues(o).some((v) => v.value === value)) out.skipped.push(`${category} ${value}`);
-    else if (o.type === "select" && o.currentValue !== value) out.set.push({ configId: o.id, value });
+    const offered = (v: string) => !!o && selectValues(o).some((x) => x.value === v);
+    for (const value of candidates) {
+      if (!value) continue;
+      if (!offered(value)) {
+        out.skipped.push(`${category} ${value}`);
+        continue;
+      }
+      if (o!.type === "select" && o!.currentValue !== value) out.set.push({ configId: o!.id, value });
+      break;
+    }
   }
   return out;
 }
