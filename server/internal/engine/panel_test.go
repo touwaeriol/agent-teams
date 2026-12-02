@@ -162,6 +162,11 @@ func (pw *panelWorld) landReviewed(t *testing.T) {
 	}
 	mustRefuse(t, pw.lead.call("enqueue_merge", map[string]any{"task_id": "t3"}), "还没有 complete_task") // not checked nor mirrored yet
 	pw.gh.commit("sha-land", "sha-l1", "sha-b")
+	pw.sql(t, `UPDATE at_node_commands SET status = 'acked' WHERE type = 'git.push' AND meta->>'task_id' = 't2'`) // a candidate's push still out
+	if res := pw.complete(t, "dev-1", "t3", "sha-land"); res.Ok || !strings.Contains(text(res), "推送没回报") {
+		t.Fatalf("a landing passed with a candidate's push out: %s", text(res))
+	}
+	pw.sql(t, `UPDATE at_node_commands SET status = 'done' WHERE type = 'git.push' AND meta->>'task_id' = 't2'`)
 	if res := pw.complete(t, "dev-1", "t3", "sha-land"); !res.Ok {
 		t.Fatalf("landing: %s", text(res))
 	}
@@ -351,7 +356,10 @@ func TestPanelDropAbsorb(t *testing.T) {
 	}
 	push(t, pw.w, pw.gh, pw.n, "thread/1/dev-1", "sha-a")
 	eventually(t, "the cancel push is recorded", func() bool { return pw.taskRow(t, pw.th.ID, "t1").Pushed["o/r"] == "sha-a" })
-	pw.w.e.Delivery.SettlePanels(pw.w.ctx, pw.th.ID)
+	eventually(t, "the absorb commit", func() bool { // a background pass may hold the branch: ask again
+		pw.w.e.Delivery.SettlePanels(pw.w.ctx, pw.th.ID)
+		return len(pw.gh.created()) > 0
+	})
 	c := pw.gh.created()
 	if len(c) != 1 {
 		t.Fatalf("absorb commits %v", c)
@@ -423,7 +431,12 @@ func TestPanelEndMeeting(t *testing.T) {
 
 	pw.gh.setConflict("o/r", "panel/1/m2", true)
 	pw.closingMeeting(t, "m2", "", "t2")
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "late B", "main": "做", "group": "g2"})
 	pw.lead.mustCall("end_meeting", map[string]any{"meeting_id": "m2", "conclusion": "都不要", "synth": "none", "disputes": []string{}})
+	late := pw.threadTasks(t, pw.th.ID)
+	if i := slices.IndexFunc(late, func(x core.Task) bool { return x.Instruction == "late B" }); i < 0 || late[i].Status != "cancelled" {
+		t.Fatal("synth=none left a candidate of the group at work")
+	}
 	eventually(t, "the empty absorb is queued", func() bool { return pw.panel(t, "panel/1/m2").Absorb == core.AbsorbQueued })
 	if c := pw.gh.created(); len(c) != 1 || !slices.Equal(pw.gh.parentsOf(c[0]), []string{"sha-main", "sha-b"}) {
 		t.Fatalf("absorb commits %v", c)
@@ -557,6 +570,9 @@ func TestPanelDropQueued(t *testing.T) {
 	}
 	if _, ok := pw.gh.ref("mq/1/mq_l"); ok {
 		t.Fatal("the cancelled entry's trial branch is left")
+	}
+	if code, raw := pw.b.do("POST", "/api/threads/"+pw.th.ID+"/tasks/t3/retry", nil); code != 409 || !strings.Contains(string(raw), "panel/1/g1") {
+		t.Fatalf("retry of a landing on an ended panel branch: %d %s", code, raw)
 	}
 	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "plain after", "main": "做"})
 }

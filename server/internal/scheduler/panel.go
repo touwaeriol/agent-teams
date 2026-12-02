@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -63,6 +64,24 @@ func (s *Scheduler) EnsurePanel(ctx context.Context, tx *core.Tx, th core.Thread
 		s.settleAfter(tx, th.ID)
 	}
 	return p, err
+}
+
+// panelRetry refuses to retry a task of a group that has a panel branch (it would escape the
+// absorption) or a task on a panel branch that ended.
+func panelRetry(ctx context.Context, tx *core.Tx, task core.Task) error {
+	if task.Group != "" {
+		if ps, err := core.PanelsWith(ctx, tx, task.ConversationID, []string{task.Group}); err != nil || len(ps) > 0 {
+			return cmp.Or(err, inPanel(task.Group, ps[len(ps)-1]))
+		}
+	}
+	if task.TargetBranch == "" {
+		return nil
+	}
+	p, err := core.PanelByBranch(ctx, tx, task.ConversationID, task.TargetBranch)
+	if err == nil && p.Ended() {
+		return endedPanel(p, p.Branch)
+	}
+	return ignoreMissing(err)
 }
 
 // unfinishedWork refuses a panel branch while a candidate of its groups is still at work: what it

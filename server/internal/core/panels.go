@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 	"time"
 
@@ -203,13 +204,19 @@ func PendingPushes(ctx context.Context, q DB, conversationID string, groups []st
 	return n, err
 }
 
-// BranchMerged reports whether the thread's branch merged: every repository it was queued for
-// has a merge of it that went through. absorb counts only the platform's entries (a dropped
-// branch: what the landings it gave up queued does not count).
+// BranchMerged reports whether the thread's branch merged: every repository it was queued for,
+// and every one a live task on it pushed to, has a merge of it that went through (a repository
+// left out of the queue keeps it unmerged). absorb counts only the platform's entries (a dropped
+// branch: what the landings it gave up queued or pushed does not count).
 func BranchMerged(ctx context.Context, q DB, threadID, branch string, absorb bool) (bool, error) {
 	var ok bool
-	err := q.Gorm(ctx).Raw(`SELECT count(DISTINCT repo) > 0 AND count(DISTINCT repo) = count(DISTINCT repo) FILTER (WHERE status = 'merged')
-		FROM at_merge_queue WHERE thread_id = ? AND head_branch = ? AND (NOT ? OR employee = 'platform')`, threadID, branch, absorb).Scan(&ok).Error
+	err := q.Gorm(ctx).Raw(`WITH need AS (
+			SELECT repo FROM at_merge_queue WHERE thread_id = @t AND head_branch = @b AND (NOT @a OR employee = 'platform')
+			UNION SELECT jsonb_object_keys(pushed) FROM at_tasks WHERE conversation_id = @t AND target_branch = @b AND NOT @a
+				AND created_by <> 'platform' AND status NOT IN ('cancelled','failed'))
+		SELECT count(*) > 0 AND coalesce(bool_and(EXISTS (SELECT 1 FROM at_merge_queue m WHERE m.thread_id = @t AND m.head_branch = @b
+			AND m.repo = need.repo AND m.status = 'merged' AND (NOT @a OR m.employee = 'platform'))), false) FROM need`,
+		sql.Named("t", threadID), sql.Named("b", branch), sql.Named("a", absorb)).Scan(&ok).Error
 	return ok, err
 }
 
