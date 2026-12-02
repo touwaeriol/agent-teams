@@ -123,7 +123,7 @@ func mergeError(v core.ThreadView) string {
 func TestAcceptAsync(t *testing.T) {
 	c := newAcceptCase(t, "auto", "review")
 	const latency = time.Second // accept must not wait for GitHub: it answers within one request's latency even on a loaded runner
-	c.setLatency(latency) // the background merge makes ≥ 4 GitHub calls: ≥ 4 s
+	c.setLatency(latency)       // the background merge makes ≥ 4 GitHub calls: ≥ 4 s
 	var seen int
 	c.set(func(gh *fakeGitHub) { seen = gh.requests })
 	// Accept while a loop step is reading the PR: both reach the merge at about the same time.
