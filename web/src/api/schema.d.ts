@@ -3071,9 +3071,12 @@ export interface components {
             queue: components["schemas"]["QueueCard"][] | null;
         };
         BuiltinTools: {
-            /** @enum {string} */
-            mode: "all" | "allow" | "deny";
-            /** @description Tool names for allow / deny (ignored for all) */
+            /**
+             * @description Omitted: all
+             * @enum {string}
+             */
+            mode?: "all" | "allow" | "deny";
+            /** @description Tool names for allow / deny (ignored for all); never null in responses */
             tools: string[] | null;
         };
         CIPatch: {
