@@ -52,6 +52,9 @@ export type FlowView = S["Flow"];
 export type FlowStep = S["FlowStep"];
 export type FlowEdge = S["FlowEdge"];
 export type FlowDraft = S["FlowDraft"];
+export type StepMeet = S["StepMeet"];
+export type StepMulti = S["StepMulti"];
+export type MeetingView = S["MeetingView"];
 export type FlowTemplate = S["Template"];
 export type RolesBody = S["RolesBody"];
 export type Look = S["Look"];
@@ -252,6 +255,17 @@ export interface TaskView {
   created_at: string;
   claimed_at: string | null;
   finished_at: string | null;
+  /** #93: the agent and model the task is bound to ('' = any). */
+  agent?: string;
+  model?: string;
+  /** #93: the independent group of a copy or a review ('' = none). */
+  group?: string;
+  /** #93: an attendee's task of this meeting. */
+  meeting_id?: string;
+  /** #93: a landing task's panel branch. */
+  target_branch?: string;
+  /** #93: a group review's conclusion (pass / reject / failed). */
+  verdict?: string;
 }
 
 export interface QuestionDetail {
@@ -346,7 +360,7 @@ export interface MessageView {
   role: "user" | "leader" | "employee" | "system" | "error";
   author: string;
   /** chat / note / interrupt, or a chat card: todos, plan, artifact, resumed, image (screenshots an employee uploaded), relay (a message between threads or with the coordinator). */
-  kind: "chat" | "note" | "interrupt" | "todos" | "plan" | "artifact" | "resumed" | "image" | "relay";
+  kind: "chat" | "note" | "interrupt" | "todos" | "plan" | "artifact" | "resumed" | "image" | "relay" | "meeting";
   content: string;
   meta: {
     thread_no?: number;
@@ -377,6 +391,9 @@ export interface MessageView {
     schedule_undo?: boolean;
     /** A platform line's message (key + params, web i18n); content is its Chinese. */
     text?: ServerText;
+    /** #93: a meeting's card (kind=meeting), updated in place as the meeting goes on. */
+    meeting_id?: string;
+    meeting?: MeetingView;
   };
   created_at: string;
   /** Client only: a message the user sent that the server has not confirmed yet (api/pending.ts). */

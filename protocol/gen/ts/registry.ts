@@ -149,6 +149,8 @@ export interface ToolInputs {
   close_question: T.CloseQuestionInput;
   close_subthread: T.CloseSubthreadInput;
   complete_task: T.CompleteTaskInput;
+  drop_group: T.DropGroupInput;
+  end_meeting: T.EndMeetingInput;
   enqueue_merge: T.EnqueueMergeInput;
   finish: T.FinishInput;
   forward_to_thread: T.ForwardToThreadInput;
@@ -185,6 +187,7 @@ export interface ToolInputs {
   send_message: T.SendMessageInput;
   server_git_access: T.ServerGitAccessInput;
   set_status: T.SetStatusInput;
+  start_meeting: T.StartMeetingInput;
   tell_user: T.TellUserInput;
   thread_status: T.ThreadStatusInput;
   update_plan: T.UpdatePlanInput;
@@ -202,6 +205,8 @@ export interface ToolResults {
   close_question: unknown;
   close_subthread: unknown;
   complete_task: T.CompleteTaskResult;
+  drop_group: unknown;
+  end_meeting: unknown;
   enqueue_merge: T.EnqueueMergeResult;
   finish: unknown;
   forward_to_thread: T.ForwardToThreadResult;
@@ -238,6 +243,7 @@ export interface ToolResults {
   send_message: unknown;
   server_git_access: T.ServerGitAccessResult;
   set_status: unknown;
+  start_meeting: T.StartMeetingResult;
   tell_user: unknown;
   thread_status: T.ThreadStatusResult;
   update_plan: unknown;
@@ -281,7 +287,7 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     blocking: [],
     requires: null,
     description: "Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy).",
-    input_schema: {"description":"Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy).","type":"object","required":["assignee","instruction","main"],"additionalProperties":false,"properties":{"assignee":{"type":"string","minLength":1},"instruction":{"type":"string","minLength":1},"main":{"description":"Title of the main task (plan step) this belongs to.","type":"string","minLength":1},"depends_on":{"type":"array","items":{"type":"string","pattern":"^t[0-9]+$"}},"kind":{"type":"string","enum":["work","fix","review","decision","test"]},"repo":{"description":"Repository the task is about (owner/name); named in the task text. With base, records the thread's base branch in it.","type":"string","minLength":1,"maxLength":300},"base":{"description":"Base branch the thread uses in repo (only before the thread branch exists there; read the project context for stated bases).","type":"string","minLength":1,"maxLength":255},"attachments":{"description":"Attachments to hand over with this message or task (ids from a message's attachment block, at most 20; duplicates are dropped). They must belong to this project. The recipient's daemon downloads them into its .attachments/ folder.","type":"array","maxItems":20,"items":{"description":"Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.","type":"string","pattern":"^img_[0-9A-Za-z]{1,60}$"}}}},
+    input_schema: {"description":"Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy).","type":"object","required":["assignee","instruction","main"],"additionalProperties":false,"properties":{"assignee":{"type":"string","minLength":1},"instruction":{"type":"string","minLength":1},"main":{"description":"Title of the main task (plan step) this belongs to.","type":"string","minLength":1},"depends_on":{"type":"array","items":{"type":"string","pattern":"^t[0-9]+$"}},"kind":{"type":"string","enum":["work","fix","review","decision","test","meeting"]},"repo":{"description":"Repository the task is about (owner/name); named in the task text. With base, records the thread's base branch in it.","type":"string","minLength":1,"maxLength":300},"base":{"description":"Base branch the thread uses in repo (only before the thread branch exists there; read the project context for stated bases).","type":"string","minLength":1,"maxLength":255},"attachments":{"description":"Attachments to hand over with this message or task (ids from a message's attachment block, at most 20; duplicates are dropped). They must belong to this project. The recipient's daemon downloads them into its .attachments/ folder.","type":"array","maxItems":20,"items":{"description":"Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.","type":"string","pattern":"^img_[0-9A-Za-z]{1,60}$"}},"agent":{"description":"Bind the task to one agent of the role: a role agent id (codex-2) or a runtime (claude, codex, antigravity). Only members whose role has it take the task; refused when the role has none. The platform never switches it: you get a note when nobody can start it.","type":"string","minLength":1,"maxLength":64},"model":{"description":"Model for this task's session only (overrides the member's /model while the task runs). When the role has members on several runtimes, give agent too.","type":"string","minLength":1,"maxLength":128},"group":{"description":"Independent execution group: tasks of one group go to different members who cannot see each other's work; they finish as done without a review gate or merge (candidates and reviews for a meeting).","type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"},"target_branch":{"description":"Work on this panel branch (panel/<thread no>/<meeting id or group>) instead of the thread branch: land the candidates of an ended meeting or a group. Created when first used.","type":"string","pattern":"^panel/[0-9]+/[A-Za-z0-9_-]{1,40}$"}}},
   },
   broadcast: {
     tiers: ["lead"],
@@ -317,6 +323,20 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     requires: null,
     description: "Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it.",
     input_schema: {"description":"Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it.","type":"object","required":["task_id","summary"],"additionalProperties":false,"properties":{"task_id":{"type":"string","pattern":"^t[0-9]+$"},"summary":{"type":"string","minLength":1},"status":{"type":"string","enum":["done","failed","platform_error"],"default":"done","description":"platform_error: review/decision tasks only, when the platform did not prepare what you were asked to check (for example the worktree HEAD is not the commit under review). It is not a verdict: the platform prepares the review again."},"artifacts":{"description":"Paths, commit SHAs or URLs produced by the task.","type":"array","items":{"type":"string"}},"handoff":{"type":"string","maxLength":4000,"description":"Note for whoever builds on this task: what is left, pitfalls, interfaces agreed on. Asked for when other tasks depend on this one."}}},
+  },
+  drop_group: {
+    tiers: ["lead"],
+    blocking: [],
+    requires: null,
+    description: "Give up a group's candidates: cancels its unfinished tasks and the meetings waiting on them, then absorbs the candidate commits without changing the thread branch. Give group or meeting_id (every group of the meeting's refs).",
+    input_schema: {"description":"Give up a group's candidates: cancels its unfinished tasks and the meetings waiting on them, then absorbs the candidate commits without changing the thread branch. Give group or meeting_id (every group of the meeting's refs).","type":"object","additionalProperties":false,"properties":{"group":{"description":"Independent execution group: letters, digits, _ and -; m<digits> is reserved for meeting ids.","type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"},"meeting_id":{"type":"string","pattern":"^m[0-9]+$"},"reason":{"type":"string","maxLength":2000}}},
+  },
+  end_meeting: {
+    tiers: ["lead","member"],
+    blocking: [],
+    requires: null,
+    description: "End a meeting. The host submits the result the writer gave in the meeting (only the host may): conclusion, synth and disputes are required. The lead may cancel instead (cancel=true, any state; no result fields).",
+    input_schema: {"description":"End a meeting. The host submits the result the writer gave in the meeting (only the host may): conclusion, synth and disputes are required. The lead may cancel instead (cancel=true, any state; no result fields).","type":"object","required":["meeting_id"],"additionalProperties":false,"properties":{"meeting_id":{"type":"string","pattern":"^m[0-9]+$"},"conclusion":{"description":"The merge plan or final verdict.","type":"string","minLength":1},"candidates":{"type":"array","maxItems":20,"items":{"type":"object","required":["ref"],"additionalProperties":false,"properties":{"ref":{"type":"string","minLength":1,"maxLength":64},"label":{"type":"string","maxLength":40},"pros":{"type":"string"},"cons":{"type":"string"},"score":{"type":"number","minimum":0,"maximum":10}}}},"base":{"description":"The candidate taken as the base (task id).","type":"string","minLength":1,"maxLength":64},"adopt":{"description":"What is taken from the other candidates.","type":"array","maxItems":50,"items":{"type":"object","required":["from","what"],"additionalProperties":false,"properties":{"from":{"type":"string","minLength":1,"maxLength":64},"what":{"type":"string","minLength":1}}}},"synth":{"description":"merge: land a merged result; as_is: land the base as it is; none: keep nothing (the candidates are absorbed without changes).","type":"string","enum":["merge","as_is","none"]},"disputes":{"description":"Disagreements and how they were settled ([] when none).","type":"array","maxItems":50,"items":{"type":"string","minLength":1}},"cancel":{"description":"Lead only: cancel the meeting.","type":"boolean"},"reason":{"type":"string","maxLength":2000}}},
   },
   enqueue_merge: {
     tiers: ["lead"],
@@ -553,8 +573,8 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     tiers: ["lead","member"],
     blocking: [],
     requires: null,
-    description: "Leave a message for a teammate (instance name) or for the lead (\"lead\"). Busy recipients get it after their current turn.",
-    input_schema: {"description":"Leave a message for a teammate (instance name) or for the lead (\"lead\"). Busy recipients get it after their current turn.","type":"object","required":["to","text"],"additionalProperties":false,"properties":{"to":{"type":"string","minLength":1},"text":{"type":"string","minLength":1},"attachments":{"description":"Attachments to hand over with this message or task (ids from a message's attachment block, at most 20; duplicates are dropped). They must belong to this project. The recipient's daemon downloads them into its .attachments/ folder.","type":"array","maxItems":20,"items":{"description":"Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.","type":"string","pattern":"^img_[0-9A-Za-z]{1,60}$"}}}},
+    description: "Leave a message for a teammate (instance name), for the lead (\"lead\"), or for your open meeting (\"meeting\": every other attendee gets it at once). Busy recipients get it after their current turn.",
+    input_schema: {"description":"Leave a message for a teammate (instance name), for the lead (\"lead\"), or for your open meeting (\"meeting\": every other attendee gets it at once). Busy recipients get it after their current turn.","type":"object","required":["to","text"],"additionalProperties":false,"properties":{"to":{"type":"string","minLength":1,"description":"Instance name, lead, or meeting (the meeting you attend)."},"text":{"type":"string","minLength":1},"attachments":{"description":"Attachments to hand over with this message or task (ids from a message's attachment block, at most 20; duplicates are dropped). They must belong to this project. The recipient's daemon downloads them into its .attachments/ folder.","type":"array","maxItems":20,"items":{"description":"Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.","type":"string","pattern":"^img_[0-9A-Za-z]{1,60}$"}}}},
   },
   server_git_access: {
     tiers: ["member"],
@@ -569,6 +589,13 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     requires: null,
     description: "Set your speech-bubble text in the office (one short sentence on what you are doing). Call it when you switch work; it does not change your state or position and expires after 10 minutes.",
     input_schema: {"description":"Set your speech-bubble text in the office (one short sentence on what you are doing). Call it when you switch work; it does not change your state or position and expires after 10 minutes.","type":"object","required":["text"],"additionalProperties":false,"properties":{"text":{"type":"string","minLength":1,"maxLength":120},"kind":{"type":"string","enum":["plain","ask","error","done"]}}},
+  },
+  start_meeting: {
+    tiers: ["lead"],
+    blocking: [],
+    requires: null,
+    description: "Call a live review meeting in the office meeting room. It waits until every wait_for task has ended (dropped ones are left out of refs and attendees), then gives each attendee a meeting task; they talk with send_message(to=\"meeting\"). The writer posts the result in the meeting and the host submits it with end_meeting.",
+    input_schema: {"description":"Call a live review meeting in the office meeting room. It waits until every wait_for task has ended (dropped ones are left out of refs and attendees), then gives each attendee a meeting task; they talk with send_message(to=\"meeting\"). The writer posts the result in the meeting and the host submits it with end_meeting.","type":"object","required":["topic","main","participants"],"additionalProperties":false,"properties":{"topic":{"type":"string","minLength":1,"maxLength":300},"main":{"description":"Title of the main task (plan step) this belongs to.","type":"string","minLength":1},"participants":{"description":"2 to 6 attendees.","type":"array","minItems":2,"maxItems":6,"items":{"description":"A member name, or {\"task\":\"tX\"}: whoever does that task (resolved when the meeting is ready; tX must be in wait_for).","anyOf":[{"type":"string","minLength":1,"maxLength":64},{"type":"object","required":["task"],"additionalProperties":false,"properties":{"task":{"type":"string","pattern":"^t[0-9]+$"}}}]}},"writer":{"description":"Who writes the result in the meeting (default: the first attendee).","anyOf":[{"type":"string","minLength":1,"maxLength":64},{"type":"object","required":["task"],"additionalProperties":false,"properties":{"task":{"type":"string","pattern":"^t[0-9]+$"}}}]},"host":{"description":"Who confirms the result and calls end_meeting: an attendee or \"lead\" (default: the writer).","anyOf":[{"type":"string","minLength":1,"maxLength":64},{"type":"object","required":["task"],"additionalProperties":false,"properties":{"task":{"type":"string","pattern":"^t[0-9]+$"}}}]},"lander":{"description":"Member or role the landing task goes to when the meeting ends (default: you assign it).","type":"string","minLength":1,"maxLength":64},"wait_for":{"description":"Tasks that must end before the meeting gathers (default: gather now).","type":"array","maxItems":50,"items":{"type":"string","pattern":"^t[0-9]+$"}},"refs":{"description":"Results under review.","type":"array","maxItems":50,"items":{"description":"A result under review: a task, a deliverable or a branch at a commit.","anyOf":[{"type":"object","required":["task"],"additionalProperties":false,"properties":{"task":{"type":"string","pattern":"^t[0-9]+$"}}},{"type":"object","required":["deliverable"],"additionalProperties":false,"properties":{"deliverable":{"type":"string","pattern":"^dl_[A-Za-z0-9]+$"}}},{"type":"object","required":["branch","sha"],"additionalProperties":false,"properties":{"branch":{"type":"string","minLength":1,"maxLength":255},"sha":{"type":"string","pattern":"^[0-9a-f]{7,64}$"}}}]}},"max_minutes":{"type":"integer","minimum":5,"maximum":60,"default":30},"max_turns":{"description":"Messages each attendee may send.","type":"integer","minimum":1,"maximum":8,"default":4},"gather_min":{"description":"Minutes to wait for absent attendees before opening.","type":"integer","minimum":1,"maximum":60,"default":15}}},
   },
   tell_user: {
     tiers: ["lead"],

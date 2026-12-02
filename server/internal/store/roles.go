@@ -248,6 +248,32 @@ func (r Role) Agent(id, rt string) (RoleAgent, bool) {
 	return RoleAgent{}, false
 }
 
+// MatchAgents narrows agents to those a task binding allows (#93): agent is a role agent id
+// (exact match first) or a runtime (the first agent of it); model keeps the agents whose runtime
+// can run it. Both empty: agents as they are. Empty result: the binding matches none.
+func MatchAgents(agents []RoleAgent, agent, model string) []RoleAgent {
+	if agent != "" {
+		i := slices.IndexFunc(agents, func(a RoleAgent) bool { return a.ID == agent })
+		if i < 0 {
+			i = slices.IndexFunc(agents, func(a RoleAgent) bool { return a.Runtime == agent })
+		}
+		if i < 0 {
+			return nil
+		}
+		agents = agents[i : i+1]
+	}
+	if model == "" {
+		return agents
+	}
+	var out []RoleAgent
+	for _, a := range agents {
+		if runtimes.Of(a.Runtime).Runs(model) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // RuntimeList is the role's runtimes: Runtimes, or just Runtime for a role saved before roles had
 // several (both derived from the enabled agents by roles.Normalize).
 func (r Role) RuntimeList() []string {

@@ -354,10 +354,12 @@ func (o *Orchestrator) MoveToThread(ctx context.Context, tx *core.Tx, e core.Emp
 }
 
 // atWork pins a project member to the thread it works in now (its current task's, else its
-// current thread; shared-members.md §3), so paths, conversation and session follow that thread.
+// current thread; shared-members.md §3), so paths, conversation and session follow that thread,
+// with the agent and model its current task binds (core.BindTask, #93).
 func atWork(ctx context.Context, q core.DB, e core.Employee) (core.Employee, error) {
-	if !e.ProjectMember() {
-		return e, nil
+	e, err := core.BindTask(ctx, q, e)
+	if err != nil || !e.ProjectMember() {
+		return e, err
 	}
 	th, err := core.WorkThreadOf(ctx, q, e)
 	e.CurrentThreadID = th

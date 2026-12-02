@@ -33,6 +33,9 @@ func (s *Service) completeTask(ctx context.Context, tx *core.Tx, c *call) (Resul
 	if err != nil {
 		return Result{}, err
 	}
+	if task.Kind == "meeting" {
+		return Result{}, refuse("%s is your seat in meeting %s: the platform completes it when the meeting ends (the host calls end_meeting)", task.ID, task.MeetingID)
+	}
 	if in.Status == protocol.CompleteTaskInputStatusPlatformError {
 		return s.platformError(ctx, tx, task, in.Summary)
 	}
@@ -43,11 +46,11 @@ func (s *Service) completeTask(ctx context.Context, tx *core.Tx, c *call) (Resul
 		}
 	}
 	summary := withArtifacts(in.Summary, in.Artifacts)
-	if !ok || !s.orch.HasRepo(ctx, t.ProjectID) || isReviewOnly(task) {
+	if !s.pushesFirst(ctx, t, task, ok) {
 		return s.complete(ctx, tx, task, scheduler.Outcome{OK: ok, Summary: summary})
 	}
 	meta := map[string]any{"then": "complete", "session_id": c.sc.Session.ID, "call_id": c.callID, "task_id": task.ID,
-		"thread_id": t.ID, "summary": summary}
+		"thread_id": t.ID, "summary": summary, "failed": !ok, "target_branch": task.TargetBranch}
 	if _, err := s.deliv.Push(ctx, tx, c.emp(), t, meta); err != nil {
 		return Result{}, err
 	}
@@ -233,6 +236,7 @@ func (s *Service) pushBranch(ctx context.Context, tx *core.Tx, c *call) (Result,
 		return Result{}, refuse("the project has no GitHub repository; nothing to push")
 	}
 	meta := map[string]any{"then": "push_branch", "session_id": c.sc.Session.ID, "call_id": c.callID, "thread_id": t.ID}
+	s.recordFor(ctx, tx, t, c.emp(), meta)
 	if _, err := s.deliv.Push(ctx, tx, c.emp(), t, meta); err != nil {
 		return Result{}, err
 	}
@@ -242,6 +246,9 @@ func (s *Service) pushBranch(ctx context.Context, tx *core.Tx, c *call) (Result,
 // pushDone continues complete_task / push_branch once every repository's push job of the call
 // reported back (jobs of one call share a push group; the tool call row serializes them).
 func (s *Service) pushDone(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error {
+	if err := s.recordPushed(ctx, tx, meta, r); err != nil {
+		return err
+	}
 	sessionID, callID := str(meta["session_id"]), str(meta["call_id"])
 	if sessionID == "" || callID == "" {
 		return nil
@@ -254,7 +261,7 @@ func (s *Service) pushDone(ctx context.Context, tx *core.Tx, meta map[string]any
 	if err != nil || !done {
 		return err
 	}
-	if f, ok := firstFailure(outcomes); ok {
+	if f, ok := firstFailure(outcomes); ok && !failedCandidate(meta) {
 		return s.Complete(ctx, tx, sessionID, callID, failText("%s", pushFailText(f, len(outcomes))))
 	}
 	if str(meta["then"]) == "complete" {
@@ -381,6 +388,17 @@ func pushedText(pushed map[string]string) string {
 }
 
 func (s *Service) completeAfterPush(ctx context.Context, tx *core.Tx, meta map[string]any, outcomes []delivery.PushOutcome) error {
+	pushed, sha := pushedRepos(okOutcomes(outcomes))
+	out := scheduler.Outcome{OK: !failedCandidate(meta), Summary: str(meta["summary"]), HeadSHA: sha, Pushed: pushed}
+	if str(meta["target_branch"]) != "" && out.OK {
+		tx.AfterCommit(func(ctx context.Context) { go s.landThenComplete(context.WithoutCancel(ctx), meta, out) })
+		return nil // the panel branch is checked and moved outside the transaction first
+	}
+	return s.completeWith(ctx, tx, meta, out)
+}
+
+// completeWith completes the task of a complete_task call that pushed, and answers the call.
+func (s *Service) completeWith(ctx context.Context, tx *core.Tx, meta map[string]any, out scheduler.Outcome) error {
 	sessionID, callID := str(meta["session_id"]), str(meta["call_id"])
 	task, err := core.LockTask(ctx, tx, str(meta["thread_id"]), str(meta["task_id"]))
 	if err != nil {
@@ -389,11 +407,10 @@ func (s *Service) completeAfterPush(ctx context.Context, tx *core.Tx, meta map[s
 	if !workable[task.Status] {
 		return s.Complete(ctx, tx, sessionID, callID, failText("task %s is already %s", task.ID, task.Status))
 	}
-	pushed, sha := pushedRepos(outcomes)
 	var res Result
 	err = tx.Savepoint(ctx, func(sub *core.Tx) error {
 		var cerr error
-		res, cerr = s.complete(ctx, sub, task, scheduler.Outcome{OK: true, Summary: str(meta["summary"]), HeadSHA: sha, Pushed: pushed})
+		res, cerr = s.complete(ctx, sub, task, out)
 		return cerr
 	})
 	if err != nil {
@@ -480,6 +497,9 @@ func (s *Service) getTask(ctx context.Context, tx *core.Tx, c *call) (Result, er
 	if err != nil {
 		return Result{}, refuse("no task %s", in.TaskID)
 	}
+	if err := s.groupTaskWall(ctx, tx, t, c.emp(), task); err != nil {
+		return Result{}, err
+	}
 	kind := protocol.TaskKind(task.Kind)
 	deps := make([]protocol.TaskID, len(task.DependsOn))
 	for i, d := range task.DependsOn {
@@ -513,6 +533,9 @@ func (s *Service) requestReview(ctx context.Context, tx *core.Tx, c *call) (Resu
 	if in.Reviewer == c.emp().Name {
 		return Result{}, refuse("you cannot ask yourself for a review")
 	}
+	if err := s.groupWall(ctx, tx, t, c.emp(), in.Reviewer); err != nil {
+		return Result{}, err
+	}
 	parent := ""
 	branch := orchestrator.MemberBranch(t.No, c.emp().Name)
 	if cur, err := core.CurrentTask(ctx, tx, t.ID, c.emp().Name); err == nil {
@@ -539,6 +562,9 @@ func (s *Service) assignSubtask(ctx context.Context, tx *core.Tx, c *call) (Resu
 	}
 	if in.Assignee == c.emp().Name {
 		return Result{}, refuse("you cannot assign to yourself")
+	}
+	if err := s.groupWall(ctx, tx, t, c.emp(), in.Assignee); err != nil {
+		return Result{}, err
 	}
 	parent, mainID := "", ""
 	if cur, err := core.CurrentTask(ctx, tx, t.ID, c.emp().Name); err == nil {

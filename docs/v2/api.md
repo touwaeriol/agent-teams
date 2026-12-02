@@ -28,7 +28,8 @@
 | `main_task` | `{thread_no, main_tasks: MainTaskView[]}` | 计划变化、自动打勾 |
 | `task` | `{thread_no, task: TaskView, counts: ThreadCounts}` | 小任务新建、领取、状态变化；`counts` 是变化后讨论串的计数（含 `tasks_open`），网页据此更新列表里的讨论串，不用等 `thread` 事件 |
 | `question` | `{thread_no?, question: QuestionView}` | 提问 / 审批新建、答复、取消 |
-| `mail` | `{thread_no, mail: MailView}` | 员工间留言 |
+| `mail` | `{thread_no, mail: MailView}` | 员工间留言（会议发言的 `recipient` 是 `meeting:<会议号>`） |
+| `meeting` | `{thread_no, meeting: MeetingView}` | 会审会议新建、就绪、到场、发言、开会、截止、结束（#93）；讨论串对话里另有一张 `kind=meeting` 的卡片（`meta.meeting` 同为 `MeetingView`），随之原地更新 |
 | `activity` | `{thread_no?, employee, text, at}` | 员工活动摘要（工具开始/结束、进度；**落库**，可回看） |
 | `status` | `{employee: EmployeeRef, status: EmployeeStatusView}` | 员工状态变化（办公室、讨论串“进度”页；来自 `at_status_events`，**不在 `at_events` 里**，与其他事件同一序号） |
 | `deliverable` | `{deliverable: DeliverableView}`；删除时是 `{deliverable: {id}, op: "delete"}` | 交付物登记 / 更新 / 删除（网页据此直接改缓存里的交付物列表，删除时把这个 id 移出各列表） |
@@ -251,6 +252,7 @@ RepoItem        = {full_name, private, default_branch, used_by_projects: [{id, n
 | POST | `/api/threads/{tid}/members/{name}/interrupt` | 打断某个成员的当前回合 |
 | POST | `/api/threads/{tid}/members/{name}/message` | `{content}` → 直接给成员发话（以“用户”身份，进该成员会话，同时记到讨论串对话里）。讨论串已结束（done / failed）时先自动重新打开；已归档 → 409 `thread_archived` |
 | GET | `/api/threads/{tid}/mail?before=` | → 分页 `MailView` |
+| GET | `/api/threads/{tid}/meetings` | → `MeetingView[]`（会审会议，按会议号排序；之后的变化由 SSE `meeting` 推送） |
 | GET | `/api/threads/{tid}/activity?before=` | → 分页 activity（来自 `at_events`，v1 不落库）。“进度”页的动态列表先拉这里，之后由 SSE `activity` 追加 |
 | GET | `/api/threads/{tid}/merge-queue` | → `MergeEntryView[]` |
 | GET | `/api/threads/{tid}/checks` | → 最近一次合并的 `CheckView[]` |

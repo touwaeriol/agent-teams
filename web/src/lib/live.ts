@@ -3,6 +3,7 @@
 import { statusBubble } from "@/lib/bubble";
 import { $t } from "@/i18n";
 import type { EmployeeBrief, TaskView, ThreadView } from "@/api/views";
+import { countable } from "@/lib/taskGroups";
 
 /**
  * Why a queued employee is waiting when the server says it is not a free slot (substate
@@ -70,9 +71,9 @@ export interface TaskProgress {
   pct: number;
 }
 
-/** Small-task progress (cancelled tasks are left out). */
-export function taskProgress(tasks: Pick<TaskView, "status">[]): TaskProgress {
-  const live = tasks.filter((t) => t.status !== "cancelled");
+/** Small-task progress (cancelled tasks are left out; a meeting counts once, not its attendees' tasks). */
+export function taskProgress(tasks: (Pick<TaskView, "status"> & Partial<Pick<TaskView, "kind" | "meeting_id">>)[]): TaskProgress {
+  const live = countable(tasks).filter((t) => t.status !== "cancelled");
   const done = live.filter((t) => t.status === "done").length;
   const running = live.filter((t) => ["claimed", "running", "review", "decision", "merging"].includes(t.status)).length;
   const failed = live.filter((t) => t.status === "failed").length;

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -330,5 +331,21 @@ func TestAgentSpecFields(t *testing.T) {
 	e := emp("member", "dev", store.Role{})
 	if a := buildAgentSpec(sessionInput{emp: e, project: store.Project{}}); a.BuiltinTools.Mode != "all" || a.BuiltinTools.Tools == nil {
 		t.Fatalf("old snapshot %+v", a.BuiltinTools)
+	}
+}
+
+// TestAgentSpecTaskModel: the AgentSpec of a member runs the model its current task binds (#93),
+// ahead of the session's pick and the project's, when the runtime can run it.
+func TestAgentSpecTaskModel(t *testing.T) {
+	e := emp("member", "dev", member)
+	e.Model = "picked"
+	p := store.Project{ThreadModel: "claude-project"}
+	e.Bound = core.TaskBinding{Model: "claude-sonnet-5-5"}
+	if a := buildAgentSpec(sessionInput{emp: e, project: p}); a.Model != "claude-sonnet-5-5" {
+		t.Fatalf("task model: %q", a.Model)
+	}
+	e.Bound = core.TaskBinding{Model: "gpt-5.5"} // another runtime's model is skipped
+	if a := buildAgentSpec(sessionInput{emp: e, project: p}); a.Model != "picked" {
+		t.Fatalf("foreign task model: %q", a.Model)
 	}
 }

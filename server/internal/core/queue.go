@@ -39,6 +39,33 @@ func CurrentTaskOf(ctx context.Context, q DB, e Employee) (Task, error) {
 		e.ProjectID, e.Name)
 }
 
+// BindTask loads into e.Bound the agent and model its current task binds (#93); a member without a
+// claimed or running task is unbound.
+func BindTask(ctx context.Context, q DB, e Employee) (Employee, error) {
+	e.Bound = TaskBinding{}
+	if e.Tier != "member" {
+		return e, nil
+	}
+	task, err := CurrentTaskOf(ctx, q, e)
+	if err == nil {
+		e.Bound = task.Binding()
+	}
+	if err == ErrNotFound {
+		err = nil
+	}
+	return e, err
+}
+
+// PrevTaskModel is the model bound by the member's latest task before t (” none): a task
+// without a model after one with a model switches its session back (#93).
+func PrevTaskModel(ctx context.Context, q DB, e Employee, t Task) (string, error) {
+	var model string
+	err := q.Gorm(ctx).Raw(`SELECT x.model FROM at_tasks x JOIN at_threads th ON th.id = x.thread_id
+		WHERE th.project_id = ? AND x.claimed_by = ? AND NOT (x.conversation_id = ? AND x.id = ?) AND x.claimed_at IS NOT NULL
+		ORDER BY x.claimed_at DESC LIMIT 1`, e.ProjectID, e.Name, t.ConversationID, t.ID).Scan(&model).Error
+	return model, err
+}
+
 // WorkThreadOf is the thread an employee works in now: a lead's or legacy member's own thread;
 // for a project member the thread of its current task, else its current thread while that thread
 // has not ended or been archived (nil: none).
@@ -157,9 +184,13 @@ const NamedActive = `EXISTS (SELECT 1 FROM at_employees n WHERE n.project_id = t
 	AND n.tier = 'member' AND (n.thread_id = t.thread_id OR (n.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM at_employees l
 		WHERE l.project_id = th.project_id AND l.thread_id = t.thread_id AND l.name = n.name))))`
 
+// BoundSQL holds for a task (alias t) that binds an agent or a model (TaskBinding.Set).
+const BoundSQL = `(t.agent <> '' OR t.model <> '')`
+
 // queuedCols are the task columns a scheduling pass reads (alias t).
 const queuedCols = `t.conversation_id, t.id, t.thread_id, t.assignee, t.role, t.kind, t.status, t.depends_on, t.priority,
-	t.created_by, t.created_at, t.reserved_for, t.reserved_until, t.ready_at, t.downstream`
+	t.created_by, t.created_at, t.reserved_for, t.reserved_until, t.ready_at, t.downstream, t.agent, t.model,
+	t.task_group, t.target_branch`
 
 // ClaimableTasks lists the project's claimable tasks of the given roles (those of the idle
 // members): pending and ready (ready_at set: every dependency done), in a running, waiting or review
@@ -183,6 +214,8 @@ func ClaimableTasks(ctx context.Context, q DB, projectID string, roles []string)
 			row_number() OVER (PARTITION BY t.role ORDER BY t.priority, t.downstream DESC, t.ready_at, t.created_at) AS rank
 		FROM at_tasks t JOIN at_threads th ON th.id = t.thread_id
 		WHERE th.project_id = $1 AND `+ClaimingThread+` AND t.status = 'pending' AND `+TaskReady+`
+			AND (t.target_branch = '' OR EXISTS (SELECT 1 FROM at_panels p WHERE p.conversation_id = t.conversation_id
+				AND p.branch = t.target_branch AND p.ready))
 			AND t.role = ANY($2::text[])) q
 		WHERE rank <= $3 ORDER BY priority, downstream DESC, ready, created_at`, projectID, store.TextArray(roles), QueueLimit)
 }

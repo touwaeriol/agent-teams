@@ -71,6 +71,21 @@ type Runtime struct {
 	// NativeSkills: the daemon loads the role's skills (session.open skills) natively (a plugin or
 	// a skills directory) on daemons with the agent_spec feature; no skill text in the instructions.
 	NativeSkills bool
+	// ForeignModels are prefixes of model ids that obviously belong to another runtime (a task
+	// bound to a model goes only to runtimes that can run it, #93).
+	ForeignModels []string
+}
+
+// Runs reports whether the runtime can plausibly run model: nothing about it names another
+// runtime's family (models are typed by hand; there is no list to check them against).
+func (r Runtime) Runs(model string) bool {
+	m := strings.ToLower(model)
+	for _, p := range r.ForeignModels {
+		if strings.HasPrefix(m, p) {
+			return false
+		}
+	}
+	return true
 }
 
 // Built-in tool support levels (Runtime.BuiltinTools).
@@ -86,6 +101,7 @@ var order = []Runtime{
 		SlashCommands: true, LiveModeSwitch: true, ModeSwitchNow: true, CanCoordinate: true, CanLead: true, Efforts: true, RoleEffort: true,
 		Modes:        []string{"auto", "default", "acceptEdits", "plan", "bypassPermissions"},
 		BuiltinTools: BuiltinFull, NativeSkills: true,
+		ForeignModels: []string{"gpt-", "o1", "o3", "o4", "codex", "gemini"},
 		// From the SDK's BUILTIN_TOOL_NAMES (claude-agent-sdk 0.3.325 sdk.d.ts): the ones a role may
 		// sensibly pick (no MultiEdit or Task there: Agent is the subagent tool).
 		ToolNames: []string{"Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Agent",
@@ -96,7 +112,8 @@ var order = []Runtime{
 	{ID: Codex, Title: "Codex", YAMLType: "codex", TeamType: "codex", NeedsIsolation: true, LiveModeSwitch: true, Efforts: true,
 		Modes:        []string{"auto", "default", "bypassPermissions"},
 		BuiltinTools: BuiltinFeatures, NativeSkills: true, // thread/start config: features.<name>, web_search, agents.enabled
-		ToolNames: []string{"shell_tool", "unified_exec", "view_image", "web_search", "agents", "update_plan", "image_generation", "js_repl"}},
+		ForeignModels: []string{"claude", "opus", "sonnet", "haiku", "fable", "gemini"},
+		ToolNames:     []string{"shell_tool", "unified_exec", "view_image", "web_search", "agents", "update_plan", "image_generation", "js_repl"}},
 	// Google Antigravity CLI (agy acp); agy picks the model when none is set, and it has no usage
 	// API. It may lead a thread (read-only by agy's own rules, not a sandbox) but not coordinate.
 	// Its effort is ACP's thought_level config option (the levels session.opened reports per model,

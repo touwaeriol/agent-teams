@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/tools/drop_group.json",
+  "title": "DropGroupInput",
+  "description": "Give up a group's candidates: cancels its unfinished tasks and the meetings waiting on them, then absorbs the candidate commits without changing the thread branch. Give group or meeting_id (every group of the meeting's refs).",
+  "x-tool": {
+    "tiers": [
+      "lead"
+    ],
+    "blocking": []
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "group": {
+      "$ref": "common.json#/$defs/GroupName"
+    },
+    "meeting_id": {
+      "$ref": "common.json#/$defs/MeetingId"
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 2000
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "group"
+      ]
+    },
+    {
+      "required": [
+        "meeting_id"
+      ]
+    }
+  ]
+}
