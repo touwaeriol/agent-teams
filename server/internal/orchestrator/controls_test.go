@@ -246,6 +246,28 @@ func TestAntigravityEffortMenu(t *testing.T) {
 	}
 }
 
+// TestMenuEffort (#96): an effort not on the menu is cleared, also when the menu is the runtime's
+// defaults for lack of a model list; kept when the menu is unknown.
+func TestMenuEffort(t *testing.T) {
+	models := []ModelChoice{{ID: "claude-opus", Efforts: []string{"high", "max"}}}
+	for _, c := range []struct {
+		name string
+		in   SessionControls
+		want string
+	}{
+		{"antigravity default menu, max", SessionControls{Runtime: "antigravity", Effort: "max", Models: []ModelChoice{}, Efforts: effortsOf("antigravity", nil, "")}, ""},
+		{"antigravity default menu, high", SessionControls{Runtime: "antigravity", Effort: "high", Models: []ModelChoice{}, Efforts: effortsOf("antigravity", nil, "")}, "high"},
+		{"antigravity without agent_spec", SessionControls{Runtime: "antigravity", Effort: "high", Models: []ModelChoice{}, Efforts: []string{}}, ""},
+		{"claude reported, max", SessionControls{Runtime: "claude", Model: "claude-opus", Effort: "max", Models: models, Efforts: effortsOf("claude", models, "claude-opus")}, "max"},
+		{"claude reported, low", SessionControls{Runtime: "claude", Model: "claude-opus", Effort: "low", Models: models, Efforts: effortsOf("claude", models, "claude-opus")}, ""},
+		{"claude unknown menu", SessionControls{Runtime: "claude", Effort: "max", Models: []ModelChoice{}, Efforts: []string{}}, "max"},
+	} {
+		if got := menuEffort(c.in); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 // TestOpenControlsAntigravity: the recorded effort of an Antigravity session is the AgentSpec's
 // (a daemon with agent_spec applies it), none on the legacy block alone.
 func TestOpenControlsAntigravity(t *testing.T) {

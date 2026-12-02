@@ -74,7 +74,9 @@ team and no task pool.
   Antigravity from the next turn. Effort levels come from the model (`init.models[].efforts`);
   Antigravity's effort is ACP's thought_level: the levels the daemon reported, else low / medium /
   high / xhigh, and only on daemons with `agent_spec` (older ones show no effort menu). Without a
-  pick Claude and Antigravity run the project's thread effort, then the role's (#96).
+  pick Claude and Antigravity run the project's thread effort, then the role's (#96). An effort
+  not on the menu (the model's levels, else those defaults; e.g. a project's `max`) is shown as
+  none: the session runs on its default.
 - A switch goes to the live session as `session.set_mode` with a `request_id`; it is shown
   pending until `session.mode_set` comes back (protocol.md §4.5) and the web shows what the
   server wrote back (`at_agent_sessions.permission_mode` and `controls`). A failed switch is
@@ -117,6 +119,8 @@ projects/<pid>/repos/<owner>__<repo>    ← shared clone
   `field` for a value the session cannot take) and kept on the employee (`session_mode`,
   `session_effort`), so the first turn already runs with them. `runtime` is the agent, one of the
   role's runtimes (422 with `field: "runtime"` otherwise); modes and efforts are checked against it.
+  The effort picked before the session exists is not checked against the node's daemon: on an
+  older node (no `agent_spec`) Antigravity silently ignores it and runs on agy's default.
   A picked `node_id` must be able to run the agent: a runtime that needs isolation on a node
   without it, or a node whose CLI report (`at_node_runtimes`, runtime_status) lacks the agent's
   install or login, is refused (422, `field: "node_id"`, the reason in the message). The
