@@ -1074,7 +1074,7 @@ export interface CodexRuntime {
   sandbox_ok?: boolean;
 }
 /**
- * Google Antigravity CLI (agy, driven in its headless stream-json mode). Reported even when agy is not installed (installed false, auth none) so the node page can say so; the console schedules antigravity sessions only on nodes that report it installed and logged in.
+ * Google Antigravity CLI (agy, driven over ACP with `agy acp`). Reported even when agy is not installed (installed false, auth none) so the node page can say so; the console schedules antigravity sessions only on nodes that report it installed and logged in.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "AntigravityRuntime".
@@ -1984,7 +1984,7 @@ export interface CodexSessionOptions {
   approvals_reviewer?: "user" | "auto_review";
 }
 /**
- * agy --input-format stream-json --output-format stream-json, one process per session. agy's conversation_id is kept as sdk_session_id (session.opened, ResumeRef, sessions.report).
+ * `agy acp --process-per-session` driven with the official ACP SDK, one process per session. agy's ACP sessionId is kept as sdk_session_id (session.opened, ResumeRef, sessions.report).
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "AntigravitySessionOptions".
@@ -1995,11 +1995,15 @@ export interface AntigravitySessionOptions {
    */
   model: string;
   /**
-   * Read-only roles (reviewer…) and the lead: held only by agy's own --settings deny rules (write_file(*), read_url(*), execute_url(*)); the daemon's hook adds no read-only checks and commands are not restricted.
+   * Thought level (agy's thought_level config option: low, medium, high, xhigh); null or absent: the level the model id carries, else agy's default. A value agy does not offer is skipped.
+   */
+  effort?: string | null;
+  /**
+   * Read-only roles (reviewer…) and the lead: the daemon refuses agy's permission requests of ACP tool kinds edit, delete and move; commands (execute) and reads are not restricted.
    */
   read_only: boolean;
   /**
-   * How agy's PreToolUse hook is answered once the node policy (secret paths, dangerous shell) lets the call through. ask: forwarded to the console as approval.request; auto: the daemon allows it (bypass roles, read_only sessions).
+   * How agy's session/request_permission is answered once the node policy (secret paths, dangerous shell) lets the call through. ask: forwarded to the console as approval.request; auto: the daemon allows it (bypass roles, read_only sessions).
    */
   approval: "ask" | "auto";
   /**
@@ -2007,7 +2011,7 @@ export interface AntigravitySessionOptions {
    */
   system_append?: string;
   /**
-   * Unused: the server does not send it (read_only sessions included) and the daemon does not apply it to agy sessions, whose hook checks commands only against the node policy (secret paths, dangerous shell).
+   * Unused: the server does not send it (read_only sessions included) and the daemon does not apply it to agy sessions, whose permission requests check commands only against the node policy (secret paths, dangerous shell).
    */
   bash_policy?: BashPolicy | null;
 }
@@ -2083,7 +2087,7 @@ export interface AgentSpec {
   network?: boolean;
 }
 /**
- * Which of the runtime's built-in tools a writer gets (at_roles.builtin_tools). all: every built-in tool the runtime has; allow: only tools; deny: all but tools. Names are the runtime's own (Claude tool names, Codex feature switches such as shell_tool, view_image, web_search, agents); a name the runtime does not know is ignored.
+ * Which of the runtime's built-in tools a writer gets (at_roles.builtin_tools). all: every built-in tool the runtime has; allow: only tools; deny: all but tools. Names are the runtime's own (Claude tool names, Codex feature switches such as shell_tool, view_image, web_search, agents); a name the runtime does not know is ignored. allow with an empty list: only the tools the platform needs; allow whose non-empty list has no name the runtime knows: all for that runtime (the list holds every runtime's names); deny only applies the names it knows.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "BuiltinTools".

@@ -4,7 +4,6 @@
 // (agy 1.5.x, e.g. "Gemini Models\tWeekly Limit Remaining\t97%"), and a command result
 // {command: {name: "usage", data: {groups: [{name, buckets: [{id, window ("5h" | "weekly"), remaining_fraction, reset_time}]}]}}}.
 import { execFile } from "node:child_process";
-import { isAuthError } from "./messages.js";
 
 /** One quota bucket of a model group: the share still available (0..1) and when it refills. */
 export interface AgyQuotaBucket {
@@ -120,4 +119,9 @@ function iso(v: unknown): string | null {
 
 function str(v: unknown): string {
   return typeof v === "string" ? v : "";
+}
+
+/** agy's wording for a missing or failed login ("authentication failed or timed out", "authentication required"). */
+export function isAuthError(text: string): boolean {
+  return /auth(entication)? (required|failed)|not logged in|unauthenticated/i.test(text);
 }
