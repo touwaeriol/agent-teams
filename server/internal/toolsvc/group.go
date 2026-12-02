@@ -57,9 +57,20 @@ func okOutcomes(outcomes []delivery.PushOutcome) []delivery.PushOutcome {
 	return out
 }
 
+// recordFor marks a push_branch of a member working on a candidate to record its result as the
+// candidate's pushed.
+func (s *Service) recordFor(ctx context.Context, tx *core.Tx, t core.Thread, e core.Employee, meta map[string]any) {
+	if cur, err := core.CurrentTask(ctx, tx, t.ID, e.Name); err == nil && core.GroupWork(cur) {
+		meta["record_task"] = cur.ID
+	}
+}
+
 // recordPushed stores what a push made for a task's sake delivered as the task's pushed, once
 // every repository reported (a cancelled candidate's last push).
 func (s *Service) recordPushed(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error {
+	if str(meta["record_task"]) == "" {
+		return nil
+	}
 	outcomes, done, err := s.pushOutcomes(ctx, tx, meta, r)
 	if err != nil || !done {
 		return err

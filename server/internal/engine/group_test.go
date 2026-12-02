@@ -386,6 +386,15 @@ func TestGroupTasksEndWithoutGate(t *testing.T) {
 			t.Fatalf("%s taken by %s with an unabsorbed candidate", id, task.ClaimedBy)
 		}
 	}
+	// a member holding a candidate still works for another thread
+	var other core.ThreadView
+	tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/threads", map[string]any{"title": "Other", "brief": "do other"}, &other)
+	lead2, _ := expectOpen(t, tm.w, tm.n, "lead-2")
+	answerPrepares(t, tm.w, tm.n)
+	lead2.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "todo"}}})
+	lead2.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "other work", "main": "做"})
+	eventually(t, "a dev holding a candidate takes another thread's work", func() bool { return groupTask(t, tm, other, "t1").ClaimedBy != "" })
+	answerPrepares(t, tm.w, tm.n)
 	// t6 claimed around the rule (an older task): its branch carries g1's candidate
 	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Exec(`UPDATE at_tasks SET status = 'review', claimed_by = 'dev-1', branch = 'thread/1/dev-1',
 		pushed = '{"o/r":"sha-old"}' WHERE conversation_id = ? AND id = 't6'`, th.ID).Error; err != nil {
@@ -437,6 +446,9 @@ func TestGroupCrashRetryCancel(t *testing.T) {
 	answerPrepares(t, tm.w, tm.n)
 	rev1, _ := startTask(t, tm, "reviewer-1", "review R")
 
+	dev1.turnEnded(100, 1000) // the turn's autoPush records the candidate's push
+	push(t, tm.w, gh, tm.n, "thread/1/dev-1", "sha-auto")
+	eventually(t, "the autoPush is recorded", func() bool { return groupTask(t, tm, th, "t1").Pushed["o/r"] == "sha-auto" })
 	dev1.setState(t, "crashed")
 	lead.expectSend("[Task t1 · dev-1 · failed] (group g1) dev-1 的会话崩溃")
 	if task := groupTask(t, tm, th, "t1"); task.Status != "failed" || task.ClaimedBy != "dev-1" {
@@ -462,6 +474,64 @@ func TestGroupCrashRetryCancel(t *testing.T) {
 	push(t, tm.w, gh, tm.n, "thread/1/dev-2", "sha-c")
 	dev2.expectSend("请停止")
 	eventually(t, "the cancelled candidate's push is recorded", func() bool { return groupTask(t, tm, th, "t3").Pushed["o/r"] == "sha-c" })
+	code, raw = tm.b.do("POST", "/api/threads/"+th.ID+"/tasks/t3/retry", nil)
+	if code != 409 || !strings.Contains(string(raw), "不能重试") {
+		t.Fatalf("retry of a cancelled candidate: %d %s", code, raw)
+	}
+
+	// dev-1 (crashed after an autoPush) and dev-2 (cancelled after a push) hold unabsorbed
+	// candidates: plain work stays pending however long it waits
+	mustRefuse(t, lead.call("assign_task", map[string]any{"assignee": "dev-1", "instruction": "x", "main": "做"}), "未吸收")
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "plain work", "main": "做"})
+	starve(t, tm, th)
+	if task := groupTask(t, tm, th, "t4"); task.Status != "pending" {
+		t.Fatalf("plain work taken by %s", task.ClaimedBy)
+	}
+}
+
+// TestGroupFailedPushAndOffline: a candidate completed as failed whose push fails still ends
+// failed (claimed_by kept, nothing pushed, the call succeeds); cancelling a candidate whose
+// member has no node tells the lead its worktree may keep unpushed commits.
+func TestGroupFailedPushAndOffline(t *testing.T) {
+	tm, _ := ghTeam(t)
+	var th core.ThreadView
+	tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/threads", map[string]any{"title": "F", "brief": "do F"}, &th)
+	lead, _ := expectOpen(t, tm.w, tm.n, "lead-1")
+	answerPrepares(t, tm.w, tm.n)
+	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "todo"}}})
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "cand A", "main": "做", "group": "g1"})
+	dev1, _ := startTask(t, tm, "dev-1", "cand A")
+	answerPrepares(t, tm.w, tm.n)
+
+	callID := dev1.startCall("complete_task", `{"task_id":"t1","summary":"做不出来","status":"failed"}`)
+	ctx, cancel := tm.w.waitCtx()
+	defer cancel()
+	f, err := tm.n.Wait(ctx, protocol.TypeGitPush, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p protocol.GitPush
+	_ = f.Decode(&p)
+	why := "remote rejected"
+	if _, err := tm.n.Send(ctx, protocol.TypeGitResult, protocol.GitResult{JobID: p.JobID, Ok: false, Error: &why}); err != nil {
+		t.Fatal(err)
+	}
+	if res := dev1.result(callID); !res.Ok {
+		t.Fatalf("failed candidate with a failed push: %s", text(res))
+	}
+	lead.expectSend("[Task t1 · dev-1 · failed] (group g1)")
+	if task := groupTask(t, tm, th, "t1"); task.Status != "failed" || task.ClaimedBy != "dev-1" || len(task.Pushed) != 0 {
+		t.Fatalf("failed candidate: %s by %q pushed %v", task.Status, task.ClaimedBy, task.Pushed)
+	}
+
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "cand B", "main": "做", "group": "g2"})
+	startTask(t, tm, "dev-2", "cand B")
+	answerPrepares(t, tm.w, tm.n)
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Exec(`UPDATE at_employees SET node_id = NULL WHERE project_id = ? AND name = 'dev-2'`, tm.projectID).Error; err != nil {
+		t.Fatal(err)
+	}
+	lead.mustCall("cancel_task", map[string]any{"task_id": "t2"})
+	lead.expectSend("dev-2 的工作区可能有未推送的候选提交")
 }
 
 // TestBoundAgentAmongMembers (#93 §10 test 1, several members): a task bound to codex goes only to

@@ -333,7 +333,7 @@ func (s *Scheduler) autoPush(ctx context.Context, tx *core.Tx, e core.Employee, 
 	if err != nil {
 		return err
 	}
-	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return s.PushWork(ctx, sub, e, t) }); err != nil {
+	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return s.pushWork(ctx, sub, e, t, task) }); err != nil {
 		s.log.Warn("auto push", "employee", e.Name, "err", err)
 	}
 	return nil

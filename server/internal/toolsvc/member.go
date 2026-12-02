@@ -233,6 +233,7 @@ func (s *Service) pushBranch(ctx context.Context, tx *core.Tx, c *call) (Result,
 		return Result{}, refuse("the project has no GitHub repository; nothing to push")
 	}
 	meta := map[string]any{"then": "push_branch", "session_id": c.sc.Session.ID, "call_id": c.callID, "thread_id": t.ID}
+	s.recordFor(ctx, tx, t, c.emp(), meta)
 	if _, err := s.deliv.Push(ctx, tx, c.emp(), t, meta); err != nil {
 		return Result{}, err
 	}
@@ -242,8 +243,8 @@ func (s *Service) pushBranch(ctx context.Context, tx *core.Tx, c *call) (Result,
 // pushDone continues complete_task / push_branch once every repository's push job of the call
 // reported back (jobs of one call share a push group; the tool call row serializes them).
 func (s *Service) pushDone(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error {
-	if str(meta["record_task"]) != "" {
-		return s.recordPushed(ctx, tx, meta, r)
+	if err := s.recordPushed(ctx, tx, meta, r); err != nil {
+		return err
 	}
 	sessionID, callID := str(meta["session_id"]), str(meta["call_id"])
 	if sessionID == "" || callID == "" {

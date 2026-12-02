@@ -38,16 +38,17 @@ func checkGroupName(name string) error {
 
 // groupSide is what the group rules look at for a task.
 type groupSide struct {
-	Kind, Group string
+	ID, Kind    string
+	Group       string
 	Writable    bool                      // work / fix in a project with a repository
 	Panel       string                    // the panel branch it works on (target_branch)
 	PanelGroups []string                  // the groups that branch absorbs
-	Takers      []string                  // members that took a task of its group
+	Takers      []core.GroupRef           // tasks of its group taken or named, by member
 	Holds       map[string]core.GroupHold // the thread's members whose branch holds writable work
 }
 
 func sideOf(t core.Task, writable bool, f core.GroupFacts) groupSide {
-	return groupSide{Kind: t.Kind, Group: t.Group, Writable: writable && (t.Kind == "work" || t.Kind == "fix"), Panel: t.TargetBranch,
+	return groupSide{ID: t.ID, Kind: t.Kind, Group: t.Group, Writable: writable && (t.Kind == "work" || t.Kind == "fix"), Panel: t.TargetBranch,
 		PanelGroups: f.Panels[core.GroupKey(t.ConversationID, t.TargetBranch)], Takers: f.Takers[core.GroupKey(t.ConversationID, t.Group)],
 		Holds: f.Holds[t.ConversationID]}
 }
@@ -56,7 +57,7 @@ func sideOf(t core.Task, writable bool, f core.GroupFacts) groupSide {
 func groupRefusal(member string, j job) string {
 	g := j.G
 	switch {
-	case g.Group != "" && slices.Contains(g.Takers, member):
+	case g.Group != "" && slices.ContainsFunc(g.Takers, g.other(member)):
 		return fmt.Sprintf("%s 已经做过组 %s 的另一份任务（同组任务交给不同的人）", member, g.Group)
 	case g.Kind == "review" && !j.Gate && slices.Contains(j.DepWorkers, member):
 		return fmt.Sprintf("%s 是被审任务的执行者，审核者不能是作者", member)
@@ -70,10 +71,31 @@ func groupRefusal(member string, j job) string {
 		return ""
 	case len(h.Groups) > 0:
 		return fmt.Sprintf("%s 在本讨论串有未吸收的候选（组 %s），汇总分支合并前不能领可写任务", member, strings.Join(h.Groups, "、"))
-	case h.Busy != "" && (g.Group != "" || g.Panel != ""):
-		return fmt.Sprintf("%s 的分支上还有没结束的任务 %s（已推送、预留返工或在合并队列里），分支不干净", member, h.Busy)
+	case g.Group == "" && g.Panel == "":
+		return ""
+	}
+	if i := slices.IndexFunc(h.Busy, g.elsewhere); i >= 0 {
+		return fmt.Sprintf("%s 的分支上还有没结束的任务 %s（已推送、预留返工或在合并队列里），分支不干净", member, orMerge(h.Busy[i].Task))
 	}
 	return ""
+}
+
+// other matches a task of member's in the group other than this one.
+func (g groupSide) other(member string) func(core.GroupRef) bool {
+	return func(r core.GroupRef) bool { return r.Member == member && r.Task != g.ID }
+}
+
+// elsewhere matches a busy task that is not this one nor on its panel branch (its own rework and
+// fixes do not hold it back).
+func (g groupSide) elsewhere(r core.GroupRef) bool {
+	return r.Task != g.ID && (g.Panel == "" || r.Branch != g.Panel)
+}
+
+func orMerge(task string) string {
+	if task == "" {
+		return "（合并队列条目）"
+	}
+	return task
 }
 
 // withGroups fills the group side of the jobs (facts only from threads that use groups).
@@ -89,15 +111,21 @@ func (s *Scheduler) withGroups(ctx context.Context, q core.DB, projectID string,
 	return nil
 }
 
-// checkGroup refuses a group name of the wrong form and a task named to a member the group rules
-// keep from it (assign_task).
+// checkGroup refuses a group name of the wrong form or of a group whose panel branch is over, and a
+// task named to a member the group rules keep from it (assign_task).
 func (s *Scheduler) checkGroup(ctx context.Context, tx *core.Tx, a Assignment, e core.Employee, named bool) error {
-	if err := checkGroupName(a.Group); err != nil || !named {
+	if err := checkGroupName(a.Group); err != nil || (!named && a.Group == "") {
 		return err
 	}
 	f, err := core.LoadGroupFacts(ctx, tx, a.Thread.ProjectID, a.Thread.ID)
 	if err != nil {
 		return err
+	}
+	if f.Closed[core.GroupKey(a.Thread.ID, a.Group)] {
+		return fmt.Errorf("%w：组 %s 的汇总分支已合并或已放弃，请换个组名", ErrGroupRule, a.Group)
+	}
+	if !named {
+		return nil
 	}
 	kind := cmpOr(a.Kind, "work")
 	t := core.Task{ConversationID: a.Thread.ID, Kind: kind, Group: a.Group, TargetBranch: a.TargetBranch}
@@ -197,6 +225,15 @@ func (s *Scheduler) pushCandidate(ctx context.Context, tx *core.Tx, task core.Ta
 	return true
 }
 
+// pushWork pushes a member's work at the end of a turn; a candidate's push records what it
+// delivered as its pushed, so the absorption sees it however the task ends.
+func (s *Scheduler) pushWork(ctx context.Context, tx *core.Tx, e core.Employee, t core.Thread, task core.Task) error {
+	if core.GroupWork(task) {
+		return s.PushTask(ctx, tx, e, t, task)
+	}
+	return s.PushWork(ctx, tx, e, t)
+}
+
 // cancelGroupWork is Cancel's extra step for a candidate: push it (best effort), or warn the lead
 // that its member's worktree may keep commits nobody will absorb.
 func (s *Scheduler) cancelGroupWork(ctx context.Context, tx *core.Tx, task core.Task, worker string) error {
@@ -241,12 +278,12 @@ func (s *Scheduler) CheckMerge(ctx context.Context, q core.DB, th core.Thread, t
 }
 
 // verdictLine reads "结论：…" / "Verdict: …" (either colon, any case).
-var verdictLine = regexp.MustCompile(`(?i)^\s*(?:结论|verdict)\s*[:：]\s*(.*)$`)
+var verdictLine = regexp.MustCompile(`(?i)^\s*(?:结论|verdict)\**\s*[:：]\s*\**\s*(.*)$`)
 
 // ParseVerdict reads a group review's verdict from the first line of its summary: pass, reject or
 // unmarked.
 func ParseVerdict(summary string) string {
-	first, _, _ := strings.Cut(strings.TrimSpace(summary), "\n")
+	first, _, _ := strings.Cut(strings.TrimLeft(summary, "#* \t\r\n"), "\n")
 	m := verdictLine.FindStringSubmatch(first)
 	if m == nil {
 		return "unmarked"

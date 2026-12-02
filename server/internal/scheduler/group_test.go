@@ -20,6 +20,9 @@ func TestParseVerdict(t *testing.T) {
 		"结论：再议":           "unmarked",
 		"第一行\n结论：通过":      "unmarked",
 		"":                "unmarked",
+		"**结论：通过**":       "pass",
+		"## 结论：建议驳回":      "reject",
+		"**结论**：通过":       "pass",
 	} {
 		if got := ParseVerdict(in); got != want {
 			t.Errorf("ParseVerdict(%q) = %s, want %s", in, got, want)
@@ -47,7 +50,7 @@ func TestGroupRules(t *testing.T) {
 	seats := []seat{dev("dev-1", "A"), dev("dev-2", "A")}
 
 	// the member who took g1's first task never takes its second, even starving
-	j := starving(grouped(work("A"), groupSide{Kind: "work", Group: "g1", Takers: []string{"dev-1"}}))
+	j := starving(grouped(work("A"), groupSide{ID: "t9", Kind: "work", Group: "g1", Takers: []core.GroupRef{{Member: "dev-1", Task: "t1"}, {Member: "dev-2", Task: "t9"}}}))
 	if si, _, ok := pick(seats[:1], []job{j}, t0); ok {
 		t.Fatalf("dev-1 took a second g1 task (seat %d)", si)
 	}
@@ -66,7 +69,7 @@ func TestGroupRules(t *testing.T) {
 		t.Fatal("a starving platform gate still follows NotBy, not the author rule")
 	}
 
-	holds := map[string]core.GroupHold{"dev-1": {Groups: []string{"g1"}}, "dev-2": {Busy: "t4"}}
+	holds := map[string]core.GroupHold{"dev-1": {Groups: []string{"g1"}}, "dev-2": {Busy: []core.GroupRef{{Member: "dev-2", Task: "t4"}}}}
 	plain := starving(grouped(work("A"), groupSide{Kind: "work", Writable: true, Holds: holds}))
 	if si, _, ok := pick(seats, []job{plain}, t0); !ok || si != 1 {
 		t.Fatalf("writable work: seat %d ok=%v, want dev-2 (a busy branch only keeps it from group and panel work)", si, ok)
@@ -85,5 +88,24 @@ func TestGroupRules(t *testing.T) {
 	}
 	if why := groupRefusal("dev-2", candidate); why == "" {
 		t.Fatal("no reason for the busy branch")
+	}
+
+	// a lander who is no candidate author takes its own rework (reserved for it: busy with the task
+	// itself) and a fix on the same panel branch while the landing task is merging
+	lander := map[string]core.GroupHold{"dev-2": {Busy: []core.GroupRef{{Member: "dev-2", Task: "t7", Branch: "panel/1/g1"},
+		{Member: "dev-2", Task: "t8", Branch: "panel/1/g1"}}}}
+	rework := starving(grouped(work("A"), groupSide{ID: "t7", Kind: "work", Writable: true, Panel: "panel/1/g1", PanelGroups: []string{"g1"}, Holds: lander}))
+	if why := groupRefusal("dev-2", rework); why != "" {
+		t.Fatalf("the lander's own rework refused: %s", why)
+	}
+	fix := rework
+	fix.G.ID, fix.G.Kind = "t9", "fix"
+	if why := groupRefusal("dev-2", fix); why != "" {
+		t.Fatalf("a fix on the lander's panel refused: %s", why)
+	}
+	other := rework
+	other.G.ID, other.G.Panel = "t10", "panel/1/g2"
+	if why := groupRefusal("dev-2", other); why == "" {
+		t.Fatal("a landing task on another panel branch went to a busy branch")
 	}
 }
