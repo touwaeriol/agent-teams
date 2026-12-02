@@ -21,7 +21,7 @@ export const BUILTIN_MODES: { id: BuiltinMode; label: string }[] = [
 /** The support badge of a capability level (RuntimeInfo.builtin_tools) and what it means. */
 export const SUPPORT: Record<RuntimeInfo["builtin_tools"], { label: string; tone: Tone; note: string }> = {
   full: { label: $t("支持"), tone: "ok", note: $t("按工具名开关") },
-  features: { label: $t("部分支持"), tone: "warn", note: $t("只能按 feature 整组开关") },
+  features: { label: $t("部分支持"), tone: "info", note: $t("只能按 feature 整组开关") },
   none: { label: $t("不支持"), tone: "neutral", note: $t("不能按会话开关内置工具，始终用默认工具集") },
 };
 
