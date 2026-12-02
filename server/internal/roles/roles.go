@@ -101,6 +101,7 @@ func normalizeOne(r *store.Role, looks office.Looks) {
 	r.Servers = dedupe(r.Servers)
 	r.HiddenCommands = dedupe(r.HiddenCommands)
 	r.Commands = composer.NormalizeCommands(r.Commands)
+	r.BuiltinTools = r.BuiltinTools.Normalized()
 	normalizeContext(r)
 }
 
@@ -314,6 +315,7 @@ func validateOne(path string, r *store.Role, c Context) []Problem {
 	out = append(out, mcpProblems(path, r, c.McpServers)...)
 	out = append(out, serverProblems(path, r, c.Servers)...)
 	out = append(out, commandProblems(path, r)...)
+	out = append(out, builtinProblems(path+".builtin_tools", r.BuiltinTools)...)
 	return append(out, agentProblems(path+".agents", r, c.Nodes)...)
 }
 
@@ -410,6 +412,23 @@ func commandProblems(path string, r *store.Role) []Problem {
 	}
 	for _, p := range composer.ValidateCommands(path+".commands", r.Commands, composer.For(promptRuntime(r.RuntimeList()), r.Tier)) {
 		out = append(out, Problem{Path: p.Path, Message: p.Message})
+	}
+	return out
+}
+
+// builtinModes are the valid builtin_tools modes.
+var builtinModes = []string{store.BuiltinAll, store.BuiltinAllow, store.BuiltinDeny}
+
+// builtinProblems checks a role's builtin_tools: a known mode and no empty tool name.
+func builtinProblems(path string, b store.BuiltinTools) []Problem {
+	var out []Problem
+	if !slices.Contains(builtinModes, b.Mode) {
+		out = append(out, prob(path+".mode", "内置工具模式只能是 all、allow 或 deny"))
+	}
+	for i, t := range b.Tools {
+		if strings.TrimSpace(t) == "" {
+			out = append(out, prob(fmt.Sprintf("%s.tools[%d]", path, i), "内置工具名不能为空"))
+		}
 	}
 	return out
 }

@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 670 {
+	if migrations.Latest() != 700 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2793,5 +2793,36 @@ func TestProjectSortOrderMigration(t *testing.T) {
 	}
 	if _, err := db.Exec(`SELECT sort_order FROM at_projects`); err == nil {
 		t.Fatal("at_projects.sort_order survived down")
+	}
+}
+
+// TestRoleBuiltinToolsMigration: 00700 gives every role builtin_tools {"mode":"all","tools":[]}
+// (#96); Down drops it.
+func TestRoleBuiltinToolsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 670); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x');
+		INSERT INTO at_roles (id, user_id, tier, role, runtime, runtimes, model) VALUES ('r1', 'u1', 'member', 'dev', 'claude', '{claude}', 'opus')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 700); err != nil {
+		t.Fatal(err)
+	}
+	var mode, tools string
+	if err := db.QueryRow(`SELECT builtin_tools->>'mode', builtin_tools->>'tools' FROM at_roles WHERE id = 'r1'`).Scan(&mode, &tools); err != nil || mode != "all" || tools != "[]" {
+		t.Fatalf("builtin_tools %q %q %v", mode, tools, err)
+	}
+	if _, err := p.DownTo(ctx, 670); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT builtin_tools FROM at_roles`); err == nil {
+		t.Fatal("at_roles.builtin_tools survived down")
 	}
 }

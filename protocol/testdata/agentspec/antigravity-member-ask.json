@@ -1,0 +1,49 @@
+{
+  "agent": {
+    "allowed_tools": [
+      "Bash(pnpm add:*)"
+    ],
+    "builtin_tools": {
+      "mode": "all",
+      "tools": []
+    },
+    "disallowed_tools": [],
+    "instructions": "sys",
+    "mode": "default",
+    "model": "",
+    "network": true,
+    "permission": "ask",
+    "profile": "writer",
+    "protected_refs": [
+      "develop",
+      "thread/3-x"
+    ],
+    "writable_roots": [
+      "projects/p1/repos/o__api/.git",
+      "projects/p1/repos/o__web/.git"
+    ]
+  },
+  "legacy": {
+    "antigravity": {
+      "approval": "ask",
+      "model": "",
+      "read_only": false,
+      "system_append": "sys"
+    }
+  },
+  "top": {
+    "runtime": "antigravity",
+    "employee": {
+      "name": "dev-1",
+      "project_id": "p1",
+      "role": "dev",
+      "scope": "thread",
+      "thread_no": 3,
+      "tier": "member"
+    },
+    "env": {
+      "AT_PROTECTED_REFS": "develop thread/3-x",
+      "LANG": "C.UTF-8"
+    }
+  }
+}

@@ -3070,6 +3070,15 @@ export interface components {
             /** @description The project queue: pending tasks of running and waiting threads, by thread, then in claim order (priority, then readiness); at most 12 per thread and 120 in all */
             queue: components["schemas"]["QueueCard"][] | null;
         };
+        BuiltinTools: {
+            /**
+             * @description Omitted: all
+             * @enum {string}
+             */
+            mode?: "all" | "allow" | "deny";
+            /** @description Tool names for allow / deny (ignored for all); never null in responses */
+            tools: string[] | null;
+        };
         CIPatch: {
             /** Format: int64 */
             appear_timeout_s?: number;
@@ -4841,6 +4850,8 @@ export interface components {
             /** @description The role's agent configurations in display order (runtime, model, candidate nodes, on/off; the same runtime may appear several times). Each new session takes the (agent, node) pair with the lowest load score (used quota plus live sessions) over the enabled ones; the order only breaks ties. Omitted on PUT: built from runtime/runtimes/models/model/node_ids. At least one must be enabled */
             agents?: components["schemas"]["RoleAgent"][] | null;
             allowed_tools: string[] | null;
+            /** @description Which of the runtime's built-in tools the role's writing sessions get (all: every one; allow: only tools; deny: all but tools). The coordinator and read-only sessions keep their fixed tool sets. Omitted on PUT: all */
+            builtin_tools?: components["schemas"]["BuiltinTools"];
             can_delegate: boolean;
             /**
              * Format: int64
@@ -4940,6 +4951,8 @@ export interface components {
             /** @description Conversion notes (dropped v1 settings, unknown nodes) */
             report?: string[] | null;
             roles: components["schemas"]["Role"][] | null;
+            /** @description What each runtime supports (builtin_tools reach, native skills), for the Team page's badges */
+            runtimes: components["schemas"]["RuntimeInfo"][] | null;
             warnings: components["schemas"]["Warning"][] | null;
         };
         RolesInputBody: {
@@ -4969,6 +4982,19 @@ export interface components {
              */
             planned_at: string | null;
             schedule_id: string;
+        };
+        RuntimeInfo: {
+            /**
+             * @description full: any built-in tool by name; features: whole feature switches only; none: builtin_tools cannot narrow it
+             * @enum {string}
+             */
+            builtin_tools: "full" | "features" | "none";
+            id: string;
+            /** @description Skills load natively (plugin / skills directory) on daemons with agent_spec */
+            native_skills: boolean;
+            title: string;
+            /** @description Names builtin_tools may list for this runtime (Claude tools, Codex feature switches) */
+            tool_names: string[] | null;
         };
         RuntimeUsage: {
             /**

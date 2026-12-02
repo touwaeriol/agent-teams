@@ -24,14 +24,20 @@ func (o *Orchestrator) addMcpServers(ctx context.Context, q core.DB, userID stri
 	for _, s := range skipped {
 		o.log.Warn("mcp server left out of session", "employee", e.ID, "server", s.Name, "reason", s.Reason)
 	}
+	applyMcpServers(open, servers)
+	return nil
+}
+
+// applyMcpServers puts the servers into session.open; Claude's legacy block pre-approves the
+// reading ones' tools (a daemon with agent_spec derives that from mcp_servers itself).
+func applyMcpServers(open *protocol.SessionOpen, servers map[string]protocol.McpServer) {
 	if len(servers) == 0 {
-		return nil
+		return
 	}
 	open.McpServers = servers
 	if open.Claude != nil {
 		open.Claude.AllowedTools = mergeLists(open.Claude.AllowedTools, readingTools(servers))
 	}
-	return nil
 }
 
 // readingTools pre-approves the tools of the reading servers (mcp__<name>__*).
