@@ -157,7 +157,7 @@ RoleView        = {id, tier, role, title, agents: RoleAgent[], runtime, count, n
                    // runtime / runtimes / models / model / node_ids 由启用的方案派生（只读意义；旧客户端仍可写：PUT 里 agents 和已保存的相同、
                    // 旧字段不同时，按旧字段重建方案；PUT 不带 agents 也按旧字段生成）
                    permission_mode: "bypass"|"ask",  // 省略 = bypass（直接执行，任何节点）；旧值 auto 读作 bypass；非成员岗位总是 bypass（architecture.md §9.1）
-                   can_delegate, read_only, allowed_tools, disallowed_tools, sandbox, max_turns, gate, task_kinds, look, sort,
+                   can_delegate, read_only, allowed_tools, disallowed_tools, builtin_tools, sandbox, max_turns, gate, task_kinds, look, sort,
                    context_limit, compact_between_pct, compact_in_task_pct, clear_after_tasks, compact_focus}
                   // 会话管理（shared-members.md §5.1）：百分比相对 context_limit（token，null = 模型窗口）；新岗位四项都没给时按类型填默认值
                   // （写代码的成员 60/80/8、审查 / 决策 null/80/1、组长和统筹 null/70/null），组长和统筹的 compact_between_pct、clear_after_tasks 总是 null
@@ -165,6 +165,8 @@ RoleAgent       = {id?, runtime: "claude"|"codex"|"antigravity", model?, node_id
                   // id：岗位内唯一，不带或重复时服务端补（runtime、runtime-2…），之后保持不变；model 空 = 项目指定（Claude: thread_model，Codex: thread_codex_model，
                   // Antigravity 无）再内置默认；node_ids 空 = 任意节点（列出的节点都删了也按任意节点）
                   // read_only：只读岗位（组长同款策略，Codex = sandbox read-only）；gate 为 review|decision 时默认 true。
+                  // builtin_tools（#96）：{mode: "all"|"allow"|"deny", tools: string[]}，省略 = all（真正全开）；allow + 空列表 = 只有平台必需工具；列表混放各 runtime 的名字，每个 runtime 只认自己的：allow 的列表非空但没有当前 runtime 认识的名字时这个 runtime 按 all，deny 只处理认识的名字；tools 去首尾空格后去重；写代码会话用，统筹和只读会话仍是固定工具集。
+                  // 工具名用 runtime 自己的（Claude 工具名、Codex 的 feature 开关如 shell_tool/view_image/web_search/agents），各 runtime 支持度见 RuntimeInfo.builtin_tools
                   // Team 页规则行显示“只读：git diff/log/show、gh pr view，不改代码”
 GitConnectionView = {id, name, kind: "token"|"app", login, installation_id, created_at, permissions, needs_permission_approval,
                    installation_settings_url: string|null}   // App 连接：https://github.com/settings/installations/<id>（组织安装为 /organizations/<org>/settings/installations/<id>）

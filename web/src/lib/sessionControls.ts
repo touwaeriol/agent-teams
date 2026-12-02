@@ -97,7 +97,6 @@ export function modelLabel(models: ModelChoice[] | null | undefined, id: string,
 /** "Opus 5.5 · 高" (no effort part for a runtime without one or while it runs on the default). */
 export function modelChipText(models: ModelChoice[] | null | undefined, model: string, effort: string, runtime: string): string {
   const name = modelLabel(models, model, runtime);
-  if (runtime === "antigravity") return name;
   return effort ? `${name} · ${effortLabel(effort)}` : name;
 }
 

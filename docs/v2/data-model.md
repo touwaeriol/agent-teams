@@ -200,6 +200,7 @@ CREATE TABLE at_roles (
                                                         -- Codex = sandbox read-only）。API 保存时 gate IN ('review','decision') 且未显式给值 → true
   allowed_tools    TEXT[] NOT NULL DEFAULT '{}',
   disallowed_tools TEXT[] NOT NULL DEFAULT '{}',
+  builtin_tools JSONB NOT NULL DEFAULT '{"mode":"all","tools":[]}',  -- 00700（#96）：写代码会话的内置工具 all/allow/deny
   sandbox          TEXT NOT NULL DEFAULT '',            -- codex: read-only | workspace-write | danger-full-access
   max_turns        INT,
   gate             TEXT NOT NULL DEFAULT '',            -- '' | review | decision：此岗位负责的交付关卡
@@ -1070,5 +1071,7 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 `00660_drop_title_state.sql`（#83）：会话标题改为取员工回复里的第一个 # 标题，不再调标题模型：删 `at_projects.title_state` 和 `at_settings` 里的 `title_model` 配置（`title_source` 保留）。Down 把列加回来（全是 idle），删掉的标题模型配置不恢复。
 
 `00670_project_sort_order.sql`（#88）：项目列表改成固定顺序，只有用户拖动才变：加 `at_projects.sort_order BIGINT NOT NULL DEFAULT 0`，回填为每个用户内按 `created_at DESC, id` 依次 0、1、2…（最新创建的在最前）。列表排序 `pinned DESC, sort_order, created_at DESC, id`，不再用 `updated_at`。Down 删列。
+
+`00700_role_builtin_tools.sql`（#96）：`at_roles.builtin_tools JSONB NOT NULL DEFAULT '{"mode":"all","tools":[]}'`，岗位写代码会话能用哪些 runtime 内置工具：`all` 全部（默认，真正全开）、`allow` 只开 `tools`、`deny` 除 `tools` 外全开；统筹和只读会话仍用固定工具集。随 `session.open.agent`（AgentSpec）下发给节点，节点按 runtime 翻译。已有行都是 all。Down 删列。
 
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。

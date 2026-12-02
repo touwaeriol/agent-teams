@@ -415,3 +415,24 @@ func TestReviewerHelperPresets(t *testing.T) {
 		t.Fatalf("yaml round trip %+v %v", parsed.Roles, err)
 	}
 }
+
+// TestBuiltinTools: builtin_tools defaults to all, its names are trimmed and kept once, allow with
+// no tools is valid (only the platform's tools); a bad mode or an empty name is refused.
+func TestBuiltinTools(t *testing.T) {
+	b := normalizeBuiltin(store.BuiltinTools{Mode: store.BuiltinDeny, Tools: []string{" Bash", "Bash ", "WebFetch", " "}})
+	if strings.Join(b.Tools, ",") != "Bash,WebFetch," {
+		t.Fatalf("normalized %q", b.Tools)
+	}
+	if p := builtinProblems("r", b); len(p) != 1 || p[0].Path != "r.tools[2]" {
+		t.Fatalf("empty name %+v", p)
+	}
+	if d := normalizeBuiltin(store.BuiltinTools{}); d.Mode != store.BuiltinAll || d.Tools == nil {
+		t.Fatalf("default %+v", d)
+	}
+	if p := builtinProblems("r", store.BuiltinTools{Mode: store.BuiltinAllow, Tools: []string{}}); len(p) != 0 {
+		t.Fatalf("allow with no tools %+v", p)
+	}
+	if p := builtinProblems("r", store.BuiltinTools{Mode: "some", Tools: []string{}}); len(p) != 1 || p[0].Path != "r.mode" {
+		t.Fatalf("bad mode %+v", p)
+	}
+}

@@ -1,0 +1,65 @@
+{
+  "agent": {
+    "allowed_tools": [
+      "Bash(pnpm add:*)"
+    ],
+    "builtin_tools": {
+      "mode": "all",
+      "tools": []
+    },
+    "deny_non_platform_tools": true,
+    "disallowed_tools": [],
+    "instructions": "sys",
+    "mode": "default",
+    "model": "claude-opus-5-5",
+    "network": true,
+    "permission": "ask",
+    "profile": "coordinator",
+    "writable_roots": [
+      "projects/p1/repos/o__api/.git",
+      "projects/p1/repos/o__web/.git"
+    ]
+  },
+  "legacy": {
+    "claude": {
+      "allowed_tools": [
+        "mcp__platform__*"
+      ],
+      "deny_non_platform_tools": true,
+      "disallowed_tools": [
+        "Bash",
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "NotebookEdit",
+        "Read",
+        "Glob",
+        "Grep",
+        "WebFetch",
+        "WebSearch",
+        "Task"
+      ],
+      "model": "claude-opus-5-5",
+      "permission_mode": "dontAsk",
+      "setting_sources": [],
+      "system_append": "sys",
+      "tools": [
+        "TodoWrite",
+        "AskUserQuestion"
+      ]
+    }
+  },
+  "top": {
+    "runtime": "claude",
+    "employee": {
+      "name": "coordinator-1",
+      "project_id": "p1",
+      "role": "coordinator",
+      "scope": "project",
+      "tier": "coordinator"
+    },
+    "env": {
+      "LANG": "C.UTF-8"
+    }
+  }
+}

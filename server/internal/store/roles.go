@@ -53,6 +53,7 @@ type Role struct {
 	ReadOnly        *bool             `json:"read_only,omitempty" nullable:"true" doc:"Omitted: defaults to true for gate review/decision"`
 	AllowedTools    []string          `json:"allowed_tools" gorm:"serializer:pgtext"`
 	DisallowedTools []string          `json:"disallowed_tools" gorm:"serializer:pgtext"`
+	BuiltinTools    BuiltinTools      `json:"builtin_tools" required:"false" gorm:"serializer:jsonb" doc:"Which of the runtime's built-in tools the role's writing sessions get (all: every one; allow: only tools; deny: all but tools). The coordinator and read-only sessions keep their fixed tool sets. Omitted on PUT: all"`
 	Sandbox         string            `json:"sandbox"`
 	MaxTurns        *int              `json:"max_turns" nullable:"true"`
 	Gate            string            `json:"gate"`
@@ -80,6 +81,33 @@ type Role struct {
 	// session is deleted. Repositories added later are checked out inside the folder. Employee
 	// specs only.
 	Local bool `json:"local,omitempty" gorm:"-" hidden:"true"`
+}
+
+// Built-in tool modes of a role (at_roles.builtin_tools.mode).
+const (
+	BuiltinAll   = "all"
+	BuiltinAllow = "allow"
+	BuiltinDeny  = "deny"
+)
+
+// BuiltinTools picks the runtime built-in tools a role's writing sessions get (#96): every one
+// (all, the default), only the listed ones (allow) or all but them (deny). Names are the
+// runtime's own (Claude tool names, Codex feature switches); the daemon ignores unknown ones.
+type BuiltinTools struct {
+	Mode  string   `json:"mode,omitempty" enum:"all,allow,deny" doc:"Omitted: all"`
+	Tools []string `json:"tools" nullable:"true" doc:"Tool names for allow / deny (ignored for all), trimmed and each once; allow with an empty list = only the tools the platform needs; each runtime only uses its own names (allow whose list has none of them: all for that runtime). Never null in responses"`
+}
+
+// Normalized fills the defaults: no mode (a role or snapshot from before #96) is all, and the
+// list is never null.
+func (b BuiltinTools) Normalized() BuiltinTools {
+	if b.Mode == "" {
+		b.Mode = BuiltinAll
+	}
+	if b.Tools == nil {
+		b.Tools = []string{}
+	}
+	return b
 }
 
 // Custom command modes: prompt expands the template on the server before delivery; passthrough
@@ -145,7 +173,7 @@ func roleColumns(r *Role) map[string]any {
 		"node_ids": TextArray(r.NodeIDs), "description": r.Description, "instructions": r.Instructions,
 		"model": r.Model, "effort": r.Effort, "permission_mode": r.PermissionMode, "can_delegate": r.CanDelegate,
 		"read_only": r.ReadOnly != nil && *r.ReadOnly, "allowed_tools": TextArray(r.AllowedTools),
-		"disallowed_tools": TextArray(r.DisallowedTools), "sandbox": r.Sandbox, "max_turns": r.MaxTurns, "gate": r.Gate,
+		"disallowed_tools": TextArray(r.DisallowedTools), "builtin_tools": r.BuiltinTools.Normalized(), "sandbox": r.Sandbox, "max_turns": r.MaxTurns, "gate": r.Gate,
 		"task_kinds": TextArray(r.TaskKinds), "look": r.Look, "sort": r.Sort, "skills": TextArray(r.Skills),
 		"mcp_servers": TextArray(r.McpServers), "servers": TextArray(r.Servers), "hidden_commands": TextArray(r.HiddenCommands), "commands": commandsJSON(r.Commands),
 		"context_limit": r.ContextLimit, "compact_between_pct": r.CompactBetweenPct, "compact_in_task_pct": r.CompactInTaskPct,

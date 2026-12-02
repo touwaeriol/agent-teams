@@ -1,20 +1,19 @@
-// One Antigravity employee = one agy SDK query (agy-sdk/: agy's process, stream-json protocol,
-// sidecar folder, PreToolUse hook, interrupts and restarts). This driver holds the platform side:
-// session turns and their events, the platform MCP tools on the loopback tool host, permissions
-// (decidePermission, approval cards), read-only sessions (agy's own deny rules), attached images, /compact.
-import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
-import { AgyPromptStream, AgyStartError, query, resultMessage, type AgyAbortReason, type AgyMcpServerConfig, type AgyMessage, type AgyOptions, type AgyPermissionResult, type AgyQuery, type AgyResultMessage, type AgySpawn } from "../../agy-sdk/index.js";
-import type { AntigravitySessionOptions, ApprovalCancel, SessionInit } from "../../protocol.js";
+// One Antigravity employee = one `agy acp` session over the official ACP SDK (acp.ts). This driver
+// holds the platform side: session turns and their events, the platform MCP tools on the loopback
+// tool host, permissions (decidePermission, approval cards), read-only sessions (by ACP tool kind),
+// models (session config options), attached images (prompt content), /compact.
+import type { AntigravitySessionOptions, ApprovalCancel, ContextUsage, SessionInit } from "../../protocol.js";
 import type { LoopbackToolHost } from "../../toolhost/http-server.js";
 import { approvalId, newId } from "../../util/ids.js";
 import { textEvent } from "../claude/mapper.js";
 import type { Confine } from "../confine.js";
-import { imageData, type LoadedImage } from "../images.js";
+import type { AgyMcpServers } from "../plugins.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type EventFields, type ModeApplied, type ModeChange, type ModelOption, type OutgoingMessage, type StartResult } from "../types.js";
-import { approvalInput, approvalToolName, deniedNotice, PLATFORM_SERVER, resultError, toolEnded, toolStarted, turnEnded, type AgyToolCall } from "./mapper.js";
-import { decidePermission, permissionResult } from "./permissions.js";
+import { acp, AgyAcp, AUTH_REQUIRED, errorCode } from "./acp.js";
+import { approvalInput, approvalToolName, configChanges, contextOf, currentValue, deniedNotice, describeCall, mergeCall, modelOptions, nameOf, PLATFORM_SERVER, promptBlocks, resultError, stopError, toolEnded, toolStarted, turnEnded, type AgyToolCall } from "./mapper.js";
+import { decidePermission, permissionOutcome } from "./permissions.js";
+import { isAuthError } from "../../agy-sdk/index.js";
+import { join } from "node:path";
 
 export interface AntigravityDriverDeps {
   /** Wraps the agy process (session confinement). */
@@ -22,17 +21,13 @@ export interface AntigravityDriverDeps {
   toolhost: LoopbackToolHost;
   /** The agy executable (and leading args), null when agy is not installed on this node. */
   command: () => string[] | null;
-  /** agy's HOME: the sidecar folders live under it, and agy reads its MCP schema cache there. */
+  /** agy's HOME (its MCP schema cache lives there). */
   home: string;
-  /** The shell command agy runs as the PreToolUse hook, given the hook URL. */
-  hookCommand: (url: string) => string;
-  /** Plugin MCP servers (sessions/plugins.ts agyMcpServers). */
-  pluginServers?: Record<string, AgyMcpServerConfig>;
-  /** Deny rules of agy's settings.json (repeated in --settings, which replaces the list). */
-  baseDeny?: () => string[];
-  /** agy's models (agy models), for session.opened. */
+  /** Plugin and standalone MCP servers (sessions/plugins.ts agyMcpServers). */
+  mcp?: AgyMcpServers;
+  /** agy's models (`agy models`), when session/new gives no model option. */
   models?: () => Promise<ModelOption[]>;
-  /** How long a start waits for agy's init event; default 60 s. */
+  /** How long a start waits for agy's initialize; default 60 s. */
   setupTimeoutMs?: number;
   /** What a session start learned about the node's agy (no timer): the adapter updates hello.runtimes. */
   onStatus?: (s: "opened" | "not_logged_in" | "not_installed") => void;
@@ -41,37 +36,56 @@ export interface AntigravityDriverDeps {
 export const AGY_NOT_INSTALLED = "Antigravity CLI (agy) is not installed on this node: install it with the official script (https://antigravity.google/cli/install.sh) and log in with `agy acp --login`";
 export const AGY_NOT_LOGGED_IN = "agy is not logged in on this node: run `agy acp --login` as the node user";
 
-const PDF = "application/pdf";
-/** How a withdrawn approval card is reported, by why the SDK aborted the tool call. */
-const CANCEL_REASON: Record<AgyAbortReason, ApprovalCancel["reason"]> = { agy: "interrupted", interrupted: "interrupted", closed: "session_closed", exited: "process_restarted" };
+/** agy truncated a rule file (the old AGENTS.md system prompt) above 24,000 bytes; the _meta prompt's own limit is not measured, so the cut stays. */
+export const AGENTS_MD_MAX = 24_000;
+
+/** Why a pending permission request was given up. */
+type AbortReason = "agy" | "interrupted" | "closed" | "exited";
+/** How a withdrawn approval card is reported, by why the permission request was given up. */
+const CANCEL_REASON: Record<AbortReason, ApprovalCancel["reason"]> = { agy: "interrupted", interrupted: "interrupted", closed: "session_closed", exited: "process_restarted" };
 
 interface Turn {
   id: string;
   /** Assistant text since the last tool call (a "text" event when a tool starts or the turn ends). */
   segment: string;
+  startedAt: number;
+  /** Tools refused in this turn (agy then ends the turn without a word). */
+  denied: string[];
   /** A /compact: its output is not shown, its end settles compact(). */
   compact?: (r: CompactResult) => void;
 }
 
+interface CallState {
+  call: AgyToolCall;
+  startedAt: number;
+  started: boolean;
+  ended: boolean;
+}
+
 export class AntigravityDriver implements Driver {
-  private q: AgyQuery | null = null;
-  private prompt: AgyPromptStream | null = null;
+  private agy: AgyAcp | null = null;
+  private sessionId: string | null;
   private turn: Turn | null = null;
   private readonly queue: OutgoingMessage[] = [];
-  private conversationId: string | null;
+  private readonly calls = new Map<string, CallState>();
+  /** Permission requests waiting for a card. */
+  private readonly pending = new Set<AbortController>();
+  private starting: AbortController | null = null;
   private closed = false;
+  private config: acp.SessionConfigOption[] = [];
+  private context: ContextUsage | undefined;
   private model: string | undefined;
+  private effort: string | undefined;
   private models: ModelOption[] = [];
   private approval: "ask" | "auto";
   private readonly opts: AntigravitySessionOptions;
-  private readonly sidecarDir: string;
 
   constructor(private readonly ctx: DriverContext, private readonly deps: AntigravityDriverDeps) {
     this.opts = ctx.spec.antigravity ?? { model: "", read_only: true, approval: "ask" };
     this.approval = this.opts.approval;
-    this.conversationId = ctx.spec.resume?.sdk_session_id ?? null;
+    this.sessionId = ctx.spec.resume?.sdk_session_id ?? null;
     this.model = this.opts.model || undefined;
-    this.sidecarDir = join(deps.home, "sessions", ctx.spec.session_id.replace(/[^A-Za-z0-9_-]/g, "_"));
+    this.effort = this.opts.effort || undefined;
   }
 
   get busy(): boolean {
@@ -86,10 +100,7 @@ export class AntigravityDriver implements Driver {
     return this.ctx.spec.platform_tools.map((t) => t.name);
   }
 
-  /** Where a message's images are copied for agy (inside the sidecar, an --add-dir folder; read-only sessions may read it). */
-  private get imagesDir(): string {
-    return join(this.sidecarDir, "images");
-  }
+  // ---- start ----
 
   async start(): Promise<StartResult> {
     this.closed = false;
@@ -98,46 +109,81 @@ export class AntigravityDriver implements Driver {
       this.deps.onStatus?.("not_installed");
       throw new Error(AGY_NOT_INSTALLED);
     }
-    const prompt = new AgyPromptStream();
-    const q = query({ prompt, options: this.options(command) });
-    [this.q, this.prompt] = [q, prompt]; // before agy's init: a close() meanwhile stops this agy
+    const starting = (this.starting = new AbortController());
+    const agy = await AgyAcp.connect({
+      command, env: this.ctx.env, cwd: this.ctx.absCwd, log: this.ctx.log, signal: starting.signal,
+      ...(this.deps.confine ? { confine: this.deps.confine } : {}), ...(this.deps.setupTimeoutMs ? { timeoutMs: this.deps.setupTimeoutMs } : {}),
+      handlers: { update: (n) => this.onUpdate(n), permission: (r, s) => this.onPermission(r, s), exited: (err) => this.onExit(agy, err) },
+    });
+    this.agy = agy;
     try {
-      await q.initialized();
+      await this.openSession(agy);
     } catch (err) {
-      q.close();
-      if (this.q === q) this.q = this.prompt = null;
+      agy.close();
+      if (this.agy === agy) this.agy = null;
       throw this.startError(err as Error);
+    } finally {
+      this.starting = null;
     }
-    this.conversationId = q.conversationId;
-    void this.consume(q);
+    // The role's model never stops a session: values agy does not offer are skipped, a failed set is logged (agy keeps its default).
+    await this.applyModel().catch((err: Error) => this.ctx.log.warn({ session: this.ctx.spec.session_id, err: err.message }, "agy model not set"));
     this.deps.onStatus?.("opened");
-    this.models = (await this.deps.models?.().catch(() => [])) ?? [];
-    return { sdk_session_id: this.conversationId, init: this.init() };
+    this.models = modelOptions(this.config);
+    if (!this.models.length) this.models = (await this.deps.models?.().catch(() => [])) ?? [];
+    return { sdk_session_id: this.sessionId, init: this.init() };
   }
 
-  private options(command: string[]): AgyOptions {
+  /**
+   * session/new, or for a stored session session/resume (no history replay), then session/load
+   * (replays it: no turn runs, so the replayed updates are dropped); neither → ResumeFailed (the
+   * platform starts a new session with a handover summary). Session ids of the stream-json driver go the same way.
+   */
+  private async openSession(agy: AgyAcp): Promise<void> {
+    const { methods } = acp;
+    const base: acp.NewSessionRequest = { cwd: this.ctx.absCwd, mcpServers: this.mcpServers(), ...(this.ctx.extraDirs?.length ? { additionalDirectories: this.ctx.extraDirs } : {}), ...this.systemPrompt() };
+    if (!this.sessionId) {
+      // session/new is where agy answers auth_required (-32000) for a missing login; elsewhere -32000 is any server error.
+      const r = await agy.agent.request(methods.agent.session.new, base).catch((err: unknown) => {
+        throw errorCode(err) === AUTH_REQUIRED ? new NotLoggedIn((err as Error).message) : err;
+      });
+      [this.sessionId, this.config] = [r.sessionId, r.configOptions ?? []];
+      return;
+    }
+    const sessionId = this.sessionId;
+    const params: acp.ResumeSessionRequest = { sessionId, ...base };
+    const r = await agy.agent.request(methods.agent.session.resume, params).catch((err: unknown) => this.load(agy, { sessionId, ...base }, err));
+    this.config = r.configOptions ?? [];
+  }
+
+  /** session/load after a failed session/resume; ResumeFailed when it fails too (a missing login stays what it is). */
+  private load(agy: AgyAcp, params: acp.LoadSessionRequest, resumeErr: unknown): Promise<acp.LoadSessionResponse> {
+    if (isLoginError(resumeErr)) throw resumeErr;
+    this.ctx.log.info({ session: this.ctx.spec.session_id, err: (resumeErr as Error).message }, "agy session/resume failed, trying session/load");
+    return agy.agent.request(acp.methods.agent.session.load, params).catch((err: unknown) => {
+      throw isLoginError(err) ? err : new ResumeFailed(`agy could not resume session ${params.sessionId}: ${(err as Error).message}`);
+    });
+  }
+
+  /** The platform tools (a new loopback URL on every start; the previous one stops working) and the plugin / standalone servers. */
+  private mcpServers(): acp.McpServer[] {
     const { spec } = this.ctx;
-    return {
-      executable: command, env: this.ctx.env, cwd: this.ctx.absCwd, sidecarDir: this.sidecarDir, logger: this.ctx.log,
-      ...(this.model ? { model: this.model } : {}), ...(this.conversationId ? { resume: this.conversationId } : {}),
-      appendSystemPrompt: [this.opts.system_append, this.ctx.systemExtra].filter(Boolean).join("\n\n"),
-      // Every agy start rotates the platform URL (the previous one stops working), then takes the hook URL of that route.
-      mcpServers: () => ({ ...this.deps.pluginServers, [PLATFORM_SERVER]: { type: "http", url: this.deps.toolhost.rotate(spec.session_id, spec.platform_tools, (tool, args) => this.ctx.sink.callTool(tool, args)) } }),
-      hookHost: { url: (handler) => this.deps.toolhost.setHook(spec.session_id, handler)! },
-      hookCommand: this.deps.hookCommand,
-      canUseTool: (name, input, o) => this.canUseTool({ name, args: input }, o.toolUseId, o.signal),
-      disallowedTools: () => this.deps.baseDeny?.() ?? [], readOnly: this.readOnly,
-      ...(this.ctx.extraDirs ? { additionalDirectories: this.ctx.extraDirs } : {}),
-      ...(this.deps.confine ? { spawn: confined(this.deps.confine) } : {}),
-      ...(this.deps.setupTimeoutMs ? { startTimeoutMs: this.deps.setupTimeoutMs } : {}),
-    };
+    const url = this.deps.toolhost.rotate(spec.session_id, spec.platform_tools, (tool, args) => this.ctx.sink.callTool(tool, args));
+    return [{ type: "http", name: PLATFORM_SERVER, url, headers: [] }, ...(this.deps.mcp?.servers ?? [])];
   }
 
-  /** An SDK start failure in platform terms: a lost conversation is ResumeFailed, a missing login is reported. */
+  /**
+   * The appended system prompt: agy's own _meta.antigravity.systemPrompt.append (it ignores ACP's
+   * systemPrompt field; measured with 1.5.20). Sent on resume and load too: whether agy then
+   * replaces or adds to the stored one is not established (#96 §9.2 #4).
+   */
+  private systemPrompt(): { _meta?: Record<string, unknown> } {
+    const text = cutBytes([this.opts.system_append, this.ctx.systemExtra].filter(Boolean).join("\n\n"), AGENTS_MD_MAX, this.ctx.log);
+    return text ? { _meta: { antigravity: { systemPrompt: { append: text } } } } : {};
+  }
+
+  /** A start failure in platform terms: a missing login is reported. */
   private startError(err: Error): Error {
-    if (!(err instanceof AgyStartError)) return err;
-    if (err.kind === "resume") return new ResumeFailed(err.message);
-    if (err.kind !== "auth") return err;
+    if (err instanceof ResumeFailed || !isLoginError(err)) return err;
     this.noteLoggedOut();
     return new Error(AGY_NOT_LOGGED_IN);
   }
@@ -148,8 +194,9 @@ export class AntigravityDriver implements Driver {
   }
 
   private init(): SessionInit {
+    const model = currentValue(this.config, "model") ?? this.model;
     return {
-      ...(this.model ? { model: this.model } : {}),
+      ...(model ? { model } : {}),
       tools: this.platformNames.map((t) => `mcp__platform__${t}`),
       permission_mode: `agy/${this.approval}${this.readOnly ? "/read_only" : ""}`,
       mcp_servers: [{ name: "platform", status: "connected" }],
@@ -157,10 +204,29 @@ export class AntigravityDriver implements Driver {
     };
   }
 
+  // ---- models ----
+
+  /**
+   * The role's model and thought level as session config options (in the session, no restart).
+   * Values agy does not offer are skipped with a warning and returned.
+   */
+  private async applyModel(): Promise<string[]> {
+    const { set, skipped } = configChanges(this.model, this.effort, this.config);
+    if (skipped.length) this.ctx.log.warn({ session: this.ctx.spec.session_id, skipped, offered: modelOptions(this.config).map((m) => m.id) }, "agy does not offer these config values: left at agy's default");
+    for (const c of set) await this.setConfig(c.configId, c.value);
+    return skipped;
+  }
+
+  private async setConfig(configId: string, value: string): Promise<void> {
+    if (!this.agy || !this.sessionId) return;
+    const r = await this.agy.agent.request(acp.methods.agent.session.setConfigOption, { sessionId: this.sessionId, configId, value });
+    this.config = r.configOptions;
+  }
+
   // ---- turns ----
 
   async push(msg: OutgoingMessage): Promise<{ turn_id?: string }> {
-    if (!this.q || this.closed) throw new Error("agy session is not running");
+    if (!this.agy || this.closed) throw new Error("agy session is not running");
     if (this.turn) {
       // One prompt at a time: a message for a running turn waits for its end.
       if (msg.priority === "now") this.queue.unshift(msg);
@@ -171,62 +237,64 @@ export class AntigravityDriver implements Driver {
   }
 
   private startTurn(msg: OutgoingMessage, compact?: (r: CompactResult) => void): string {
-    const turn: Turn = { id: newId("t_"), segment: "", ...(compact ? { compact } : {}) };
+    const turn: Turn = { id: newId("t_"), segment: "", startedAt: Date.now(), denied: [], ...(compact ? { compact } : {}) };
     this.turn = turn;
+    this.calls.clear();
     if (!compact) {
       this.ctx.sink.turn(true);
       this.emit({ kind: "turn_started", trigger_msg_ids: [msg.msg_id], tools: this.platformNames.map((t) => `mcp__platform__${t}`) });
     }
-    // After push() has returned the turn id: a failure (copying the images) ends the turn as an error.
+    // After push() has returned the turn id: a failure (reading an image) ends the turn as an error.
     queueMicrotask(() => this.send(turn, msg));
     return turn.id;
   }
 
   private send(turn: Turn, msg: OutgoingMessage): void {
-    if (this.turn !== turn) return;
+    if (this.turn !== turn || !this.agy || !this.sessionId) return;
+    let prompt: acp.ContentBlock[];
     try {
-      this.prompt!.send(promptText(msg.text, this.stageImages(msg.images)));
+      prompt = promptBlocks(msg.text, msg.images);
     } catch (err) {
-      this.finishTurn(resultMessage({ status: "ERROR", error: (err as Error).message }, { usage: {}, startedAt: Date.now() }));
+      return this.finishTurn(turn, null, (err as Error).message);
     }
+    this.agy.agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt }).then(
+      (r) => this.finishTurn(turn, r),
+      (err: unknown) => this.finishTurn(turn, null, isLoginError(err) ? AGY_NOT_LOGGED_IN : (err as Error).message, isLoginError(err)),
+    );
   }
 
-  /**
-   * session.send images are saved in the daemon's state folder, outside every folder agy may read: each is
-   * copied into the sidecar and given to agy by that path (removed with the sidecar on close).
-   */
-  private stageImages(images: LoadedImage[] | undefined): LoadedImage[] | undefined {
-    if (!images?.length) return images;
-    mkdirSync(this.imagesDir, { recursive: true, mode: 0o700 });
-    return images.map((i) => {
-      const path = join(this.imagesDir, basename(i.path));
-      writeFileSync(path, imageData(i), { mode: 0o600 });
-      return { ...i, path };
-    });
-  }
-
-  private async consume(q: AgyQuery): Promise<void> {
-    try {
-      for await (const m of q) this.onMessage(m);
-    } catch (err) {
-      if (q === this.q && !this.closed) this.onExit(err as Error);
-    }
-  }
-
-  private onMessage(m: AgyMessage): void {
+  private onUpdate(n: acp.SessionNotification): void {
+    if (this.closed || n.sessionId !== this.sessionId) return;
+    const u = n.update;
+    if (u.sessionUpdate === "usage_update") this.context = contextOf(u);
+    if (u.sessionUpdate === "config_option_update") this.config = u.configOptions;
     const turn = this.turn;
-    if (!turn || this.closed) return;
-    if (m.type === "result") return this.finishTurn(m);
-    if (turn.compact) return;
-    if (m.type === "assistant") {
-      turn.segment += m.text_delta;
-      return this.ctx.sink.delta(m.text_delta, turn.id);
+    if (!turn || turn.compact) return;
+    if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text" && u.content.text) {
+      turn.segment += u.content.text;
+      this.ctx.sink.delta(u.content.text, turn.id);
     }
-    if (m.type === "tool_use") {
+    if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") this.onToolUpdate(turn, u);
+  }
+
+  private onToolUpdate(turn: Turn, u: acp.ToolCall | acp.ToolCallUpdate): void {
+    const s = this.remember(u);
+    if (!s.started) {
+      s.started = true;
       this.flushText(turn);
-      return this.emit(toolStarted(m.id, { name: m.name, args: m.input }, this.platformNames));
+      this.emit(toolStarted(s.call, this.platformNames));
     }
-    if (m.type === "tool_result") this.emit(toolEnded(m.id, m.ok, m.duration_ms));
+    if (!s.ended && (u.status === "completed" || u.status === "failed")) {
+      s.ended = true;
+      this.emit(toolEnded(s.call.id, u.status === "completed", Date.now() - s.startedAt));
+    }
+  }
+
+  private remember(u: acp.ToolCall | acp.ToolCallUpdate): CallState {
+    const s = this.calls.get(u.toolCallId) ?? { call: { id: u.toolCallId }, startedAt: Date.now(), started: false, ended: false };
+    s.call = mergeCall(s.call, u);
+    this.calls.set(u.toolCallId, s);
+    return s;
   }
 
   private flushText(turn: Turn): void {
@@ -234,18 +302,21 @@ export class AntigravityDriver implements Driver {
     turn.segment = "";
   }
 
-  /** A result ends the turn: the text, a refusal notice, an error, turn_ended. */
-  private finishTurn(r: AgyResultMessage): void {
-    const turn = this.turn!;
-    if (turn.compact) return this.endCompact(r.subtype === "success" ? { ok: true } : { ok: false, error: r.error ?? `compaction ended with ${r.status}` });
-    const text = turn.segment || (r.subtype === "success" ? r.response : "");
-    if (text) this.emit(textEvent(text, true));
-    const denied = deniedNotice(r);
+  /** The prompt's answer (or its failure) ends the turn: the text, a refusal notice, an error, turn_ended. */
+  private finishTurn(turn: Turn, r: acp.PromptResponse | null, error?: string, loggedOut = false): void {
+    if (this.turn !== turn || this.closed) return;
+    // agy died mid-turn (the prompt failed as its connection ended): onExit reports the crash; no error,
+    // no turn_ended, no sink.turn(false) (it would reset the crash count), no queued message to a dead connection.
+    if (r === null && this.agy?.disconnected) return;
+    // No context in the result: agy's usage_update after /compact still counts the old context (measured with 1.5.20; the next turn shows the smaller one).
+    if (turn.compact) return this.endCompact(r?.stopReason === "end_turn" ? { ok: true } : { ok: false, error: error ?? `compaction ended with ${r?.stopReason}` });
+    if (turn.segment) this.emit(textEvent(turn.segment, true));
+    const denied = turn.segment ? null : deniedNotice(turn.denied);
     if (denied) this.emit(denied);
-    if (r.start_failure === "auth") this.noteLoggedOut();
-    const error = r.start_failure === "auth" ? AGY_NOT_LOGGED_IN : r.error;
-    if (r.is_error) this.emit(resultError(error ?? `agy ended the turn with ${r.status || "no status"}`, r.agy_error));
-    this.emit(turnEnded(r));
+    if (loggedOut) this.noteLoggedOut();
+    else if (error ?? (r && stopError(r.stopReason))) this.emit(resultError(error ?? stopError(r!.stopReason)!));
+    const model = currentValue(this.config, "model") ?? this.model;
+    this.emit(turnEnded({ stopReason: r?.stopReason ?? null, usage: r?.usage, durationMs: Date.now() - turn.startedAt, ...(this.context ? { context: this.context } : {}), ...(model ? { model } : {}) }));
     this.turn = null;
     this.ctx.sink.turn(false);
     this.next();
@@ -256,31 +327,49 @@ export class AntigravityDriver implements Driver {
     if (next) void this.push(next).catch((err: Error) => this.ctx.log.warn({ err: err.message }, "queued agy message failed"));
   }
 
+  /** session/cancel: agy ends the prompt with stopReason cancelled and keeps running. */
   async interrupt(): Promise<string[]> {
-    if (this.turn && !this.turn.compact) await this.q?.interrupt();
+    if (this.turn && !this.turn.compact && this.agy && this.sessionId) {
+      this.abortPending("interrupted");
+      await this.agy.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => undefined);
+    }
     return this.queue.map((m) => m.msg_id);
   }
 
   /**
-   * set_mode: bypassPermissions → tool calls approved here, default → asked (from the next hook
-   * call); a model change starts agy again with --model (after the running turn). agy has no
-   * separate effort: it is part of the model id.
+   * set_mode: bypassPermissions → permission requests allowed here, default → asked (from the next
+   * request); a model or thought level change is a session config option (no restart).
    */
   async setMode(change: ModeChange): Promise<ModeApplied> {
     const { mode, model } = change;
-    if (model && model !== this.model) {
-      this.model = this.opts.model = model;
-      await this.q?.setModel(model);
-    }
+    const effort = change.dropEffort ? null : change.effort;
+    if (change.dropEffort) this.effort = this.opts.effort = undefined;
+    if ((model && model !== this.model) || (effort && effort !== this.effort)) await this.changeModel(model || undefined, effort || undefined);
     if (mode === "bypassPermissions") this.approval = "auto";
     if (mode === "default" || mode === "acceptEdits") this.approval = "ask";
     this.opts.approval = this.approval;
-    return { permission_mode: this.approval === "auto" ? "bypassPermissions" : "default", ...(this.model ? { model: this.model } : {}), applies: "next_turn" };
+    const current = currentValue(this.config, "model") ?? this.model;
+    const level = currentValue(this.config, "thought_level");
+    return { permission_mode: this.approval === "auto" ? "bypassPermissions" : "default", ...(current ? { model: current } : {}), ...(level ? { effort: level } : {}), applies: this.turn ? "next_turn" : "now" };
   }
 
-  /** session.compact: "/compact <instructions>" sent as a message (agy compacts into a checkpoint). */
+  /** A set_mode model / thought level change; on failure the previous values are kept (a later start must not reuse a bad one) and it throws. */
+  private async changeModel(model: string | undefined, effort: string | undefined): Promise<void> {
+    const before = { model: this.model, effort: this.effort };
+    if (model) this.model = this.opts.model = model;
+    if (effort) this.effort = this.opts.effort = effort;
+    if (!this.agy || !this.sessionId) return; // set at the next start
+    const failure = await this.applyModel().then((skipped) => (skipped.length ? `agy does not offer ${skipped.join(", ")}` : null), (err: Error) => err.message);
+    if (!failure) return;
+    [this.model, this.effort] = [before.model, before.effort];
+    this.opts.model = before.model ?? "";
+    this.opts.effort = before.effort ?? null;
+    throw new Error(failure);
+  }
+
+  /** session.compact: "/compact <instructions>" sent as a prompt (agy's compact command). */
   async compact(instructions: string): Promise<CompactResult> {
-    if (!this.q || this.closed) return { ok: false, error: "no agy session" };
+    if (!this.agy || this.closed) return { ok: false, error: "no agy session" };
     if (this.turn) return { ok: false, error: "busy: a turn is running" };
     return new Promise<CompactResult>((resolve) => {
       this.startTurn({ msg_id: newId("m_compact_"), text: `/compact${instructions ? ` ${instructions}` : ""}`, priority: "next" }, resolve);
@@ -296,58 +385,74 @@ export class AntigravityDriver implements Driver {
 
   async close(): Promise<void> {
     this.closed = true;
+    this.starting?.abort();
+    this.abortPending("closed");
     if (this.turn?.compact) this.endCompact({ ok: false, error: "session closed" });
-    const q = this.q;
-    this.q = this.prompt = null;
-    q?.close();
+    const agy = this.agy;
+    this.agy = null;
+    agy?.close();
     this.deps.toolhost.remove(this.ctx.spec.session_id);
     if (this.turn) this.ctx.sink.turn(false);
     this.turn = null;
   }
 
   /** agy went away on its own: the manager handles the crash. */
-  private onExit(err: Error): void {
-    this.q = this.prompt = null;
+  private onExit(agy: AgyAcp, err: Error): void {
+    if (this.agy !== agy || this.closed) return;
+    this.agy = null;
+    this.abortPending("exited");
     if (this.turn?.compact) this.endCompact({ ok: false, error: err.message });
     this.turn = null;
     this.ctx.sink.exited(err);
   }
 
-  // ---- permissions (the SDK's canUseTool) ----
+  // ---- permissions (session/request_permission) ----
 
-  // Read-only is agy's own deny rules only (sidecar READ_ONLY_DENY): the hook adds no read-only checks.
-  private async canUseTool(call: AgyToolCall, toolUseId: string, signal: AbortSignal): Promise<AgyPermissionResult> {
-    const d = decidePermission({ policy: { ...this.ctx.policy, readOnly: false }, approval: this.approval, cwd: this.ctx.absCwd, platformTools: this.platformNames, agyDirs: [join(this.deps.home, ".gemini", "antigravity-cli", "mcp"), this.imagesDir] }, call);
-    if (d.action === "deny") this.ctx.log.info({ session: this.ctx.spec.session_id, tool: call.name, reason: d.reason }, "agy tool refused");
-    if (d.action !== "ask") return permissionResult(d);
-    return (await this.ask(call, toolUseId, signal)) ? { behavior: "allow" } : { behavior: "deny", message: "the user did not allow it" };
+  private async onPermission(req: acp.RequestPermissionRequest, signal: AbortSignal): Promise<acp.RequestPermissionResponse> {
+    const call = this.remember(req.toolCall).call;
+    const d = decidePermission({
+      policy: this.ctx.policy, approval: this.approval, readOnly: this.readOnly, cwd: this.ctx.absCwd, platformTools: this.platformNames,
+      servers: [PLATFORM_SERVER, ...(this.deps.mcp?.servers ?? []).map((m) => m.name)], readOnlyServers: this.deps.mcp?.readOnly ?? [], agyDirs: [join(this.deps.home, ".gemini", "antigravity-cli", "mcp")],
+    }, call);
+    if (d.note) this.ctx.log.info({ session: this.ctx.spec.session_id, tool: nameOf(call) }, d.note);
+    if (d.action === "deny") this.ctx.log.info({ session: this.ctx.spec.session_id, tool: nameOf(call), reason: d.reason }, "agy tool refused");
+    const allowed = d.action === "ask" ? await this.ask(call, signal) : d.action === "allow";
+    if (allowed === false) this.turn?.denied.push(nameOf(call));
+    return permissionOutcome(req.options, allowed);
   }
 
-  /** An approval card; withdrawn when the SDK gives up on the call (agy's hook timeout, interrupt, close, exit). */
-  private ask(call: AgyToolCall, toolUseId: string, signal: AbortSignal): Promise<boolean> {
-    const id = approvalId(this.ctx.spec.session_id, toolUseId);
-    return new Promise((resolve) => {
-      let open = true;
-      const settle = (allowed: boolean) => {
-        if (!open) return;
-        open = false;
-        signal.removeEventListener("abort", onAbort);
-        resolve(allowed);
+  /** An approval card: true / false as answered, null when withdrawn (agy gave up the request, interrupt, close, exit). */
+  private ask(call: AgyToolCall, signal: AbortSignal): Promise<boolean | null> {
+    const id = approvalId(this.ctx.spec.session_id, call.id);
+    const ac = new AbortController();
+    this.pending.add(ac);
+    // agy gave up the request, or its connection ended (agy is exiting: its close event may come later).
+    const agy = this.agy;
+    const fromAgy = () => ac.abort((agy?.disconnected ? "exited" : "agy") satisfies AbortReason);
+    signal.addEventListener("abort", fromAgy, { once: true });
+    return new Promise<boolean | null>((resolve) => {
+      const settle = (v: boolean | null) => {
+        if (!this.pending.delete(ac)) return;
+        signal.removeEventListener("abort", fromAgy);
+        resolve(v);
       };
-      const onAbort = () => {
-        if (open) this.ctx.sink.cancelApproval(id, CANCEL_REASON[signal.reason as AgyAbortReason] ?? "interrupted");
-        settle(false);
-      };
-      if (signal.aborted) return onAbort();
-      signal.addEventListener("abort", onAbort, { once: true });
-      const description = summary(call);
+      ac.signal.addEventListener("abort", () => {
+        if (this.pending.has(ac)) this.ctx.sink.cancelApproval(id, CANCEL_REASON[ac.signal.reason as AbortReason] ?? "interrupted");
+        settle(null);
+      }, { once: true });
+      if (signal.aborted) return fromAgy();
+      const description = describeCall(call);
       this.ctx.sink.requestApproval({
         approval_id: id, source: "antigravity_permission", tool_name: approvalToolName(call, this.platformNames), input: approvalInput(call),
-        // No "always allow": agy's HOME (and its permission grants) is shared by every session of the node.
+        // No "always allow": agy offers allow_once / reject_once only.
         available: ["allow", "deny"],
-        tool_use_id: toolUseId, ...(description ? { description } : {}),
+        tool_use_id: call.id, ...(description ? { description } : {}),
       }).then((res) => settle(res.decision !== "deny"), () => settle(false));
     });
+  }
+
+  private abortPending(reason: AbortReason): void {
+    for (const ac of [...this.pending]) ac.abort(reason);
   }
 
   private emit(ev: EventFields): void {
@@ -355,25 +460,18 @@ export class AntigravityDriver implements Driver {
   }
 }
 
-/** The SDK's spawn with the node's confinement around the command. */
-function confined(confine: Confine): AgySpawn {
-  return (command, args, options) => {
-    const c = confine(command, args);
-    return spawn(c.cmd, c.args, options);
-  };
+/** session/new answered auth_required (-32000). */
+class NotLoggedIn extends Error {}
+
+/** agy's "not logged in": session/new's auth_required, else (resume, load, prompt) only agy's wording. */
+function isLoginError(err: unknown): boolean {
+  return err instanceof NotLoggedIn || isAuthError(String((err as Error | null)?.message ?? ""));
 }
 
-function summary(call: AgyToolCall): string {
-  const s = call.args.toolSummary ?? call.args.Description;
-  return typeof s === "string" ? s.slice(0, 500) : "";
-}
-
-/**
- * The message as agy's stream input: text only (agy 1.5.19 refuses other blocks), so attached
- * images (legacy session.send images) are given by path; agy reads them with its file tools.
- */
-export function promptText(text: string, images: LoadedImage[] | undefined): string {
-  if (!images?.length) return text;
-  const kind = (i: LoadedImage) => (i.media_type === PDF ? "PDF" : "图片");
-  return `${text}\n\n[附件已保存在本机，请用文件工具读取：${images.map((i) => `${kind(i)} ${i.path}`).join("、")}]`;
+/** text cut to max UTF-8 bytes on a character boundary. */
+export function cutBytes(text: string, max: number, log?: { warn: (o: object, m: string) => void }): string {
+  const bytes = Buffer.from(text, "utf8");
+  if (bytes.length <= max) return text;
+  log?.warn({ bytes: bytes.length, max }, "agy system prompt cut to its limit");
+  return bytes.subarray(0, max).toString("utf8").replace(/�+$/, "");
 }

@@ -37,9 +37,249 @@ func (j *Ack) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Google Antigravity CLI (agy, driven in its headless stream-json mode). Reported
-// even when agy is not installed (installed false, auth none) so the node page can
-// say so; the console schedules antigravity sessions only on nodes that report it
+// Runtime-neutral agent definition (#96): what the role and the session ask for,
+// never a runtime's own option names. Values are already resolved for the
+// session's runtime (e.g. effort is left out where the runtime takes none).
+// Derived by the daemon, not sent: the platform tools' allow rule
+// (mcp__platform__*), the fixed tool sets of each profile, the Skill tool when
+// skills is non-empty, and the pre-approval of reading MCP servers' tools
+// (mcp_servers with read_only).
+type AgentSpec struct {
+	// Pre-approved tool rules of a writer or read_only session: the role's
+	// allowed_tools followed by the session's approval rules (thread/project rules),
+	// merged without duplicates. Claude appends them after mcp__platform__* and the
+	// profile's tools; the coordinator ignores them.
+	AllowedTools []string `json:"allowed_tools"`
+
+	// read_only, Claude only: argv allow list enforced by the daemon's PreToolUse
+	// hook.
+	BashPolicy *BashPolicy `json:"bash_policy,omitempty,omitzero"`
+
+	// BuiltinTools corresponds to the JSON schema field "builtin_tools".
+	BuiltinTools BuiltinTools `json:"builtin_tools"`
+
+	// coordinator (Claude): the PreToolUse hook rejects everything except
+	// mcp__platform__* (and the memory file tools with memory_files).
+	DenyNonPlatformTools *bool `json:"deny_non_platform_tools,omitempty,omitzero"`
+
+	// The role's disallowed_tools. Claude: read_only adds them after its write tools,
+	// writer uses them as they are; the coordinator keeps its fixed deny list and
+	// only uses them to keep a memory file tool off.
+	DisallowedTools []string `json:"disallowed_tools"`
+
+	// Thinking effort the session runs with, resolved for its runtime; absent: the
+	// model's default (and always absent for runtimes without a separate effort).
+	Effort *string `json:"effort,omitempty,omitzero"`
+
+	// Appended to the runtime's system prompt / developer instructions: platform
+	// rules, project and role instructions. Never the skills' text (skills go in the
+	// top-level skills, loaded natively).
+	Instructions string `json:"instructions"`
+
+	// Claude only: the role's turn cap.
+	MaxTurns *int `json:"max_turns,omitempty,omitzero"`
+
+	// coordinator / read_only with fs: the file tools (Read, Glob, Grep, Edit, Write)
+	// also work inside the shared folder's memory directories (Claude: added to tools
+	// and allowed_tools, lifted from the platform's deny list unless disallowed_tools
+	// has them).
+	MemoryFiles *bool `json:"memory_files,omitempty,omitzero"`
+
+	// The platform permission mode a writer opens in (coordinator and read_only:
+	// default, unused). bypassPermissions only with permission bypass. auto: Claude
+	// opens in default and switches to auto once the model supports it (prefer_auto);
+	// Codex workspace-write + on-request with approvals_reviewer auto_review.
+	// default: Claude default, Codex workspace-write + untrusted, Antigravity asks.
+	// acceptEdits and plan: Claude only.
+	Mode AgentSpecMode `json:"mode"`
+
+	// Model id; empty leaves the choice to the runtime.
+	Model string `json:"model"`
+
+	// Codex workspace-write: sandbox_workspace_write.network_access.
+	Network *bool `json:"network,omitempty,omitzero"`
+
+	// The role's permission policy: bypass = a writer that may run without permission
+	// prompts (Claude: allow_dangerously_skip_permissions); ask otherwise (always ask
+	// for coordinator and read_only).
+	Permission AgentSpecPermission `json:"permission"`
+
+	// coordinator: platform tools and chat tools only (Claude: fixed tool set, deny
+	// list and deny_non_platform_tools). read_only: the lead and read_only roles
+	// (Claude: read tools + bash_policy + sandbox without writable paths; Codex:
+	// read-only sandbox; Antigravity: ACP tool calls of kind edit, delete or move are
+	// rejected). writer: a member or a session's employee; permission and mode decide
+	// its approvals. The fixed tool sets of coordinator and read_only ignore
+	// builtin_tools.
+	Profile AgentSpecProfile `json:"profile"`
+
+	// Branches the session may not push (read_only and writer): Claude checks them in
+	// its hook; every runtime gets them through the pre-push hook (env
+	// AT_PROTECTED_REFS).
+	ProtectedRefs []string `json:"protected_refs,omitempty,omitzero"`
+
+	// OS sandbox of the session (Claude): read_only gets one without writable paths
+	// (enabled unless the node's isolation is none); writers only on sandbox-isolated
+	// nodes, writing in . and extra_write_paths.
+	Sandbox *SandboxPolicy `json:"sandbox,omitempty,omitzero"`
+
+	// A session's employee (多仓库会话) on a daemon with session controls: mode is the one
+	// picked in the session. Codex keeps its writable_roots config in
+	// bypassPermissions only then.
+	Solo *bool `json:"solo,omitempty,omitzero"`
+
+	// coordinator / writer: the shared clones' .git directories the session commits
+	// into. Codex: sandbox_workspace_write.writable_roots of workspace-write
+	// (Claude's sandbox carries the same list in sandbox.extra_write_paths).
+	WritableRoots []string `json:"writable_roots,omitempty,omitzero"`
+}
+
+type AgentSpecMode string
+
+const AgentSpecModeAcceptEdits AgentSpecMode = "acceptEdits"
+const AgentSpecModeAuto AgentSpecMode = "auto"
+const AgentSpecModeBypassPermissions AgentSpecMode = "bypassPermissions"
+const AgentSpecModeDefault AgentSpecMode = "default"
+const AgentSpecModePlan AgentSpecMode = "plan"
+
+var enumValues_AgentSpecMode = []interface{}{
+	"auto",
+	"default",
+	"acceptEdits",
+	"plan",
+	"bypassPermissions",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentSpecMode) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_AgentSpecMode {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_AgentSpecMode, v)
+	}
+	*j = AgentSpecMode(v)
+	return nil
+}
+
+type AgentSpecPermission string
+
+const AgentSpecPermissionAsk AgentSpecPermission = "ask"
+const AgentSpecPermissionBypass AgentSpecPermission = "bypass"
+
+var enumValues_AgentSpecPermission = []interface{}{
+	"bypass",
+	"ask",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentSpecPermission) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_AgentSpecPermission {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_AgentSpecPermission, v)
+	}
+	*j = AgentSpecPermission(v)
+	return nil
+}
+
+type AgentSpecProfile string
+
+const AgentSpecProfileCoordinator AgentSpecProfile = "coordinator"
+const AgentSpecProfileReadOnly AgentSpecProfile = "read_only"
+const AgentSpecProfileWriter AgentSpecProfile = "writer"
+
+var enumValues_AgentSpecProfile = []interface{}{
+	"coordinator",
+	"read_only",
+	"writer",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentSpecProfile) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_AgentSpecProfile {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_AgentSpecProfile, v)
+	}
+	*j = AgentSpecProfile(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentSpec) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["allowed_tools"]; raw != nil && !ok {
+		return fmt.Errorf("field allowed_tools in AgentSpec: required")
+	}
+	if _, ok := raw["builtin_tools"]; raw != nil && !ok {
+		return fmt.Errorf("field builtin_tools in AgentSpec: required")
+	}
+	if _, ok := raw["disallowed_tools"]; raw != nil && !ok {
+		return fmt.Errorf("field disallowed_tools in AgentSpec: required")
+	}
+	if _, ok := raw["instructions"]; raw != nil && !ok {
+		return fmt.Errorf("field instructions in AgentSpec: required")
+	}
+	if _, ok := raw["mode"]; raw != nil && !ok {
+		return fmt.Errorf("field mode in AgentSpec: required")
+	}
+	if _, ok := raw["model"]; raw != nil && !ok {
+		return fmt.Errorf("field model in AgentSpec: required")
+	}
+	if _, ok := raw["permission"]; raw != nil && !ok {
+		return fmt.Errorf("field permission in AgentSpec: required")
+	}
+	if _, ok := raw["profile"]; raw != nil && !ok {
+		return fmt.Errorf("field profile in AgentSpec: required")
+	}
+	type Plain AgentSpec
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Effort != nil && utf8.RuneCountInString(string(*plain.Effort)) > 32 {
+		return fmt.Errorf("field %s length: must be <= %d", "effort", 32)
+	}
+	if plain.MaxTurns != nil && 1 > *plain.MaxTurns {
+		return fmt.Errorf("field %s: must be >= %v", "max_turns", 1)
+	}
+	*j = AgentSpec(plain)
+	return nil
+}
+
+// Google Antigravity CLI (agy, driven over ACP with `agy acp`). Reported even when
+// agy is not installed (installed false, auth none) so the node page can say so;
+// the console schedules antigravity sessions only on nodes that report it
 // installed and logged in.
 type AntigravityRuntime struct {
 	// oauth: a Google account login (agy acp --login); api_key: GEMINI_API_KEY with
@@ -88,27 +328,32 @@ func (j *AntigravityRuntimeAuth) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// agy --input-format stream-json --output-format stream-json, one process per
-// session. agy's conversation_id is kept as sdk_session_id (session.opened,
+// `agy acp --process-per-session` driven with the official ACP SDK, one process
+// per session. agy's ACP sessionId is kept as sdk_session_id (session.opened,
 // ResumeRef, sessions.report).
 type AntigravitySessionOptions struct {
-	// How agy's PreToolUse hook is answered once the node policy (secret paths,
-	// dangerous shell) lets the call through. ask: forwarded to the console as
+	// How agy's session/request_permission is answered once the node policy (secret
+	// paths, dangerous shell) lets the call through. ask: forwarded to the console as
 	// approval.request; auto: the daemon allows it (bypass roles, read_only
 	// sessions).
 	Approval AntigravitySessionOptionsApproval `json:"approval"`
 
 	// Unused: the server does not send it (read_only sessions included) and the
-	// daemon does not apply it to agy sessions, whose hook checks commands only
-	// against the node policy (secret paths, dangerous shell).
+	// daemon does not apply it to agy sessions, whose permission requests check
+	// commands only against the node policy (secret paths, dangerous shell).
 	BashPolicy *BashPolicy `json:"bash_policy,omitempty,omitzero"`
+
+	// Thought level (agy's thought_level config option: low, medium, high, xhigh);
+	// null or absent: the level the model id carries, else agy's default. A value agy
+	// does not offer is skipped.
+	Effort *string `json:"effort,omitempty,omitzero"`
 
 	// Model slug (e.g. gemini-4-neon-high); empty leaves the choice to agy.
 	Model string `json:"model"`
 
-	// Read-only roles (reviewer…) and the lead: held only by agy's own --settings
-	// deny rules (write_file(*), read_url(*), execute_url(*)); the daemon's hook adds
-	// no read-only checks and commands are not restricted.
+	// Read-only roles (reviewer…) and the lead: the daemon refuses agy's permission
+	// requests of ACP tool kinds edit, delete and move; commands (execute) and reads
+	// are not restricted.
 	ReadOnly bool `json:"read_only"`
 
 	// Appended to agy's system prompt (session/new
@@ -1128,6 +1373,74 @@ func (j *BubbleKind) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_BubbleKind, v)
 	}
 	*j = BubbleKind(v)
+	return nil
+}
+
+// Which of the runtime's built-in tools a writer gets (at_roles.builtin_tools).
+// all: every built-in tool the runtime has; allow: only tools; deny: all but
+// tools. Names are the runtime's own (Claude tool names, Codex feature switches
+// such as shell_tool, view_image, web_search, agents); a name the runtime does not
+// know is ignored. allow with an empty list: only the tools the platform needs;
+// allow whose non-empty list has no name the runtime knows: all for that runtime
+// (the list holds every runtime's names); deny only applies the names it knows.
+type BuiltinTools struct {
+	// Mode corresponds to the JSON schema field "mode".
+	Mode BuiltinToolsMode `json:"mode"`
+
+	// Tools corresponds to the JSON schema field "tools".
+	Tools []string `json:"tools"`
+}
+
+type BuiltinToolsMode string
+
+const BuiltinToolsModeAll BuiltinToolsMode = "all"
+const BuiltinToolsModeAllow BuiltinToolsMode = "allow"
+const BuiltinToolsModeDeny BuiltinToolsMode = "deny"
+
+var enumValues_BuiltinToolsMode = []interface{}{
+	"all",
+	"allow",
+	"deny",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *BuiltinToolsMode) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_BuiltinToolsMode {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_BuiltinToolsMode, v)
+	}
+	*j = BuiltinToolsMode(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *BuiltinTools) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["mode"]; raw != nil && !ok {
+		return fmt.Errorf("field mode in BuiltinTools: required")
+	}
+	if _, ok := raw["tools"]; raw != nil && !ok {
+		return fmt.Errorf("field tools in BuiltinTools: required")
+	}
+	type Plain BuiltinTools
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = BuiltinTools(plain)
 	return nil
 }
 
@@ -4449,7 +4762,8 @@ type Hello struct {
 	// rollback), attachments_v2 (session.send/first_message attachments with
 	// /nodes/attachments/<id>/url downloads into .attachments/, read_attachment
 	// attachment_download), fs_s3_mount / fs_external (shared folder: fs.mount,
-	// session.open.fs).
+	// session.open.fs), agent_spec (session.open.agent instead of the per-runtime
+	// options block).
 	Features []string `json:"features,omitempty,omitzero"`
 
 	// Host corresponds to the JSON schema field "host".
@@ -9680,6 +9994,13 @@ func (j *SessionModeSet) UnmarshalJSON(value []byte) error {
 // sent only when both sides have the ssh_gateway feature; omitted or empty means
 // no SSH access.
 type SessionOpen struct {
+	// The runtime-neutral agent definition (AgentSpec), sent instead of claude /
+	// codex / antigravity to daemons with the agent_spec feature: the daemon
+	// translates it, with the top-level fields (skills, mcp_servers, platform_tools,
+	// context, fs, ssh_servers…), into its runtime's native configuration. Older
+	// daemons keep getting the per-runtime block.
+	Agent *AgentSpec `json:"agent,omitempty,omitzero"`
+
 	// The anchor of the task the employee holds when the session (re)opens without a
 	// first_message anchor (a crash reopen, a reopen after a daemon restart): the new
 	// process starts with it, as if session.send had carried it.
