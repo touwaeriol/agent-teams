@@ -404,8 +404,9 @@ async function driver(sessionId: string, env: Record<string, string> = {}, o: { 
   const cards: string[] = [];
   const cancels: Array<[string, string]> = [];
   const exits: Error[] = [];
+  const turns: boolean[] = [];
   const sink = {
-    event: (e: EventFields) => evs.push(e), delta: () => undefined, turn: () => undefined,
+    event: (e: EventFields) => evs.push(e), delta: () => undefined, turn: (on: boolean) => turns.push(on),
     requestApproval: async (a: { approval_id: string }) => (cards.push(a.approval_id), (o.approve ?? (async () => ({ decision: "deny" })))()),
     cancelApproval: (id: string, reason: string) => cancels.push([id, reason]), callTool: async () => ({ content: [] }), exited: (e: Error) => exits.push(e), anchor: () => "",
   };
@@ -422,7 +423,7 @@ async function driver(sessionId: string, env: Record<string, string> = {}, o: { 
   const until = async (f: () => boolean) => {
     for (let i = 0; i < 500 && !f(); i++) await new Promise((r) => setTimeout(r, 10));
   };
-  return { d, evs, cards, cancels, exits, ended, until, calls: () => readLog(log), close };
+  return { d, evs, cards, cancels, exits, turns, ended, until, calls: () => readLog(log), close };
 }
 
 describe("antigravity driver: withdrawn cards and model changes", () => {
@@ -442,11 +443,18 @@ describe("antigravity driver: withdrawn cards and model changes", () => {
     await t.d.start();
     await t.d.push({ msg_id: "m1", text: "please write", priority: "next" });
     await t.until(() => t.cards.length > 0);
+    await t.d.push({ msg_id: "m2", text: "queued", priority: "next" });
     process.kill(of(t.calls(), "__start")[0]!.pid!, "SIGKILL");
     await t.until(() => t.exits.length > 0);
+    await new Promise((r) => setTimeout(r, 50));
     expect(t.cancels).toEqual([[t.cards[0], "process_restarted"]]);
+    expect(t.exits).toHaveLength(1);
     expect(t.exits[0]!.message).toMatch(/agy exited/);
     expect(t.d.busy).toBe(false);
+    // the crash is onExit's alone: no error or turn_ended, no turn(false) resetting the crash count, the queued message not sent
+    expect(t.evs.filter((e) => e.kind === "error" || e.kind === "turn_ended")).toEqual([]);
+    expect(t.turns).toEqual([true]);
+    expect(of(t.calls(), "session/prompt").map((c) => c.params.prompt[0].text)).toEqual(["please write"]);
     await t.close();
   });
 
@@ -526,7 +534,7 @@ describe("antigravity driver without agy", () => {
 });
 
 describe("antigravity permissions (session/request_permission)", () => {
-  const ctx = (o: Partial<PermissionContext> = {}): PermissionContext => ({ policy: policy(), approval: "ask", readOnly: false, cwd: "/w", platformTools: NAMES, readOnlyServers: [], agyDirs: ["/secret/agy/mcp"], ...o });
+  const ctx = (o: Partial<PermissionContext> = {}): PermissionContext => ({ policy: policy(), approval: "ask", readOnly: false, cwd: "/w", platformTools: NAMES, servers: ["platform", "docs", "a", "a_b"], readOnlyServers: [], agyDirs: ["/secret/agy/mcp"], ...o });
   const call = (kind: acp.ToolKind, o: Partial<AgyToolCall> = {}): AgyToolCall => ({ id: "c1", kind, ...o });
   const write = call("edit", { name: "write_file", locations: [{ path: "/w/a.go" }] });
   const run = (c: string) => call("execute", { name: "run_command", rawInput: { CommandLine: c } });
@@ -585,6 +593,11 @@ describe("antigravity permissions (session/request_permission)", () => {
     expect(decidePermission(ctx(), call("other", { name: "mcp_docs_search" }))).toEqual({ action: "ask" });
     expect(decidePermission(ctx({ readOnlyServers: ["docs"] }), call("other", { name: "mcp_docs_search" }))).toEqual({ action: "allow" });
     expect(decidePermission(ctx({ readOnlyServers: ["docs"] }), call("other", { title: "mcp_docs_search" }))).toEqual({ action: "ask" });
+    // the server is the longest name among all servers: a_b's tools are not a's
+    expect(decidePermission(ctx({ readOnlyServers: ["a"] }), call("other", { name: "mcp_a_b_drop" }))).toEqual({ action: "ask" });
+    expect(decidePermission(ctx({ readOnlyServers: ["a"] }), call("other", { name: "mcp_a_list" }))).toEqual({ action: "allow" });
+    expect(decidePermission(ctx({ readOnlyServers: ["a_b"] }), call("other", { name: "mcp_a_b_list" }))).toEqual({ action: "allow" });
+    expect(decidePermission(ctx({ readOnlyServers: ["a_b"] }), call("other", { name: "mcp_a_list" }))).toEqual({ action: "ask" });
   });
 
   it("answers with agy's options, or cancelled", () => {
@@ -643,6 +656,10 @@ describe("antigravity mapping", () => {
     expect(configChanges("a-high", undefined, opts)).toEqual({ set: [], skipped: [] });
     expect(configChanges("gone-high", "max", opts)).toEqual({ set: [], skipped: ["model gone-high", "thought_level max"] });
     expect(configChanges("a", undefined, [])).toEqual({ set: [], skipped: ["model a"] });
+    // a thought level agy does not offer falls back to the model id's own
+    expect(configChanges("b-x-low", "max", opts)).toEqual({ set: [{ configId: "model", value: "b-x" }, { configId: "thought_level", value: "low" }], skipped: ["thought_level max"] });
+    expect(configChanges("b-x", "max", opts)).toEqual({ set: [{ configId: "model", value: "b-x" }], skipped: ["thought_level max"] });
+    expect(configChanges("b-x-high", "low", opts)).toEqual({ set: [{ configId: "model", value: "b-x" }, { configId: "thought_level", value: "low" }], skipped: [] });
   });
 
   it("makes prompt content of the text and the attachments", () => {
