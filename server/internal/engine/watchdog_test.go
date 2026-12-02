@@ -25,6 +25,13 @@ func (tm *team) quietFor(t *testing.T, ago string) {
 	tm.sql(t, `UPDATE at_threads SET status = 'running' WHERE id = $1`, id)
 }
 
+// setSolo marks the thread's lead role a Solo session's (core.Thread.Solo) or not.
+func (tm *team) setSolo(t *testing.T, on bool) {
+	t.Helper()
+	tm.sql(t, `UPDATE at_threads SET roles_snapshot = (SELECT jsonb_agg(CASE WHEN r->>'tier' <> 'lead' THEN r
+		WHEN $2 THEN r || '{"solo":true}'::jsonb ELSE r - 'solo' END) FROM jsonb_array_elements(roles_snapshot) r) WHERE id = $1`, tm.thread.ID, on)
+}
+
 // notes counts the thread's platform notes carrying the meta key.
 func (tm *team) notes(t *testing.T, key string) int {
 	t.Helper()
@@ -70,6 +77,21 @@ func TestWatchdogIdleThreadNudgesLeadOnce(t *testing.T) {
 	tm.quietFor(t, "20 minutes")
 	tm.sql(t, `UPDATE at_agent_sessions SET in_turn = true WHERE id = $1`, tm.lead.session)
 	tm.watch()
+
+	// Quiet for longer than a day: abandoned, not stuck.
+	tm.quietFor(t, "25 hours")
+	tm.watch()
+
+	// A Solo session's thread is not even a candidate (no per-minute scan of it).
+	tm.setSolo(t, true)
+	tm.quietFor(t, "20 minutes")
+	var candidates []string
+	if _, err := tm.w.e.Orch.WakeIdleThreads(tm.w.ctx, 15*time.Minute, 24*time.Hour, func(_ context.Context, id string) {
+		candidates = append(candidates, id)
+	}); err != nil || len(candidates) != 0 {
+		t.Fatalf("solo thread among idle candidates: %v %v", candidates, err)
+	}
+	tm.setSolo(t, false)
 
 	// Something happened five minutes ago.
 	tm.quietFor(t, "5 minutes")
@@ -194,7 +216,9 @@ func TestWatchdogStuckReviewTellsLeadOnce(t *testing.T) {
 	if n := tm.notes(t, "review_stuck"); n != 0 {
 		t.Fatalf("review noted too early: %d", n)
 	}
-	tm.sql(t, `UPDATE at_tasks SET created_at = now() - interval '31 minutes' WHERE conversation_id = $1 AND id = $2`, tm.thread.ID, gate.ID)
+	// The reviewer claimed it and runs a turn, but in another thread: still stuck here.
+	tm.sql(t, `UPDATE at_tasks SET claimed_by = 'dev-1', created_at = now() - interval '31 minutes' WHERE conversation_id = $1 AND id = $2`, tm.thread.ID, gate.ID)
+	tm.sql(t, `UPDATE at_agent_sessions SET in_turn = true, thread_id = NULL WHERE id = $1`, tm.dev.session)
 	tm.watch()
 	note := tm.lead.expectSend("审查卡住提醒")
 	if !strings.Contains(note.Text, "任务 t1 停在 review") || !strings.Contains(note.Text, gate.ID) {
