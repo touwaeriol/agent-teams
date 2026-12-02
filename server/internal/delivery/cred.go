@@ -68,7 +68,7 @@ func (e *Engine) credential(ctx context.Context, node store.Node, r *protocol.Cr
 	if err != nil {
 		return refuse(err.Error())
 	}
-	p, repos, err := e.reposOf(ctx, cs.projectID)
+	p, repos, err := e.credRepos(ctx, cs.projectID, r)
 	if err != nil {
 		return refuse("no_repo")
 	}
@@ -96,6 +96,29 @@ func (e *Engine) credential(ctx context.Context, node store.Node, r *protocol.Cr
 	user := "x-access-token"
 	exp = credExpiry(exp, e.now())
 	return protocol.CredResponse{Ok: true, Username: &user, Password: &tok, ExpiresAt: &exp}
+}
+
+// credRepos is the project's repositories for a credential request. When the requested GitHub
+// repository is missing because its connection was removed (authorizing GitHub again creates a
+// new connection), the user's orphaned repositories are re-attached first, so running sessions
+// get a token from the new connection without a restart.
+func (e *Engine) credRepos(ctx context.Context, projectID string, r *protocol.CredRequest) (store.Project, []ghops.Repo, error) {
+	p, repos, err := e.reposOf(ctx, projectID)
+	if p.UserID == "" || r.Host != "github.com" {
+		return p, repos, err
+	}
+	if _, found := ghops.Find(repos, r.Path); found && err == nil {
+		return p, repos, nil
+	}
+	n, rerr := e.gh.RelinkSoon(ctx, p.UserID, r.Path)
+	if rerr != nil {
+		e.log.Warn("relink orphaned repositories", "user_id", p.UserID, "err", rerr)
+	}
+	if n == 0 {
+		return p, repos, err
+	}
+	e.log.Info("re-attached orphaned repositories", "user_id", p.UserID, "rows", n)
+	return e.reposOf(ctx, projectID)
 }
 
 // credExpiry is the expiry reported to the daemon: the token's own, or patTTL from now for a

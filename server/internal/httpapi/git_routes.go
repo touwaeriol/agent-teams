@@ -12,6 +12,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/github"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -161,6 +162,7 @@ func (s *Server) addConnection(ctx context.Context, in *newConnectionInput) (*co
 		return nil, err
 	}
 	s.audit(ctx, p.User.ID, "git_connection_add", "git_connection", c.ID, map[string]string{"kind": "token", "login": login})
+	s.relinkRepos(ctx, p.User.ID)
 	return &connectionOutput{Body: connectionView(c)}, nil
 }
 
@@ -325,6 +327,7 @@ func (s *Server) refreshConnection(ctx context.Context, in *connectionIDInput) (
 		return nil, storeErr(err, "没有这个连接")
 	}
 	s.repos.forget(c.ID)
+	s.relinkRepos(ctx, p.User.ID)
 	if c.InstallationID == nil {
 		return nil, fail(http.StatusConflict, "no_installation", "这条连接没有绑定 GitHub App 安装，请重新安装 App")
 	}
@@ -387,4 +390,18 @@ func (c *repoCache) forget(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.items, id)
+}
+
+// relinkRepos re-attaches the user's project repositories left without a connection (one was
+// removed before authorizing again) to the connection that can now reach them. Best effort:
+// the credential path retries it when a node asks for a token.
+func (s *Server) relinkRepos(ctx context.Context, userID string) {
+	gh := &ghops.GitHub{Client: s.gh, Tokens: s.tokens, Box: s.box, Store: s.store}
+	n, err := gh.Relink(ctx, userID)
+	if err != nil {
+		s.log.Warn("relink orphaned repositories", "user_id", userID, "err", err)
+	}
+	if n > 0 {
+		s.audit(ctx, userID, "git_repos_relink", "git_connection", "", map[string]any{"rows": n})
+	}
 }

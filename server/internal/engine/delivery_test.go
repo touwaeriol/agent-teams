@@ -7,8 +7,10 @@ import (
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 
+	"github.com/touwaeriol/agent-teams/server/internal/auth"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // answerGit replies to every pending git.prepare with success (the fake checkout).
@@ -262,6 +264,37 @@ func assertCredentials(t *testing.T, w *world, n *nodetest.Node, dev *fakeAgent,
 	foreign := credential(t, w, n, protocol.CredRequest{ReqID: "r4", SessionID: &sid, Host: "github.com", Path: "evil/repo.git", Purpose: "push"})
 	if foreign.Ok || foreign.Error == nil || *foreign.Error != "repo_not_in_project" {
 		t.Fatalf("session credential for a foreign repository %+v", foreign)
+	}
+	assertReconnectCredential(t, w, n, sid)
+}
+
+// assertReconnectCredential: the user removed the connection and connected again (a new row, no
+// relink by the console yet): the running session's next request re-attaches the repository to
+// the new connection and gets its token, without a restart.
+func assertReconnectCredential(t *testing.T, w *world, n *nodetest.Node, sid protocol.SessionID) {
+	t.Helper()
+	var userID, connID string
+	if err := store.QueryRow(w.ctx, w.db.Pool, `SELECT user_id, id FROM at_git_connections LIMIT 1`).Scan(&userID, &connID); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.DeleteConnection(w.ctx, userID, connID); err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := auth.NewSecretBox(secret).Seal("ghp_good")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := w.db.CreateConnection(w.ctx, userID, "again", "octo", sealed, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := credential(t, w, n, protocol.CredRequest{ReqID: "r5", SessionID: &sid, Host: "github.com", Path: "o/r.git", Purpose: "read"})
+	if !sess.Ok || sess.Password == nil || *sess.Password != "ghp_good" {
+		t.Fatalf("session credential after reconnecting %+v", sess)
+	}
+	var linked string
+	if err := store.QueryRow(w.ctx, w.db.Pool, `SELECT COALESCE(git_connection_id, '') FROM at_project_repos WHERE repo = 'o/r'`).Scan(&linked); err != nil || linked != again.ID {
+		t.Fatalf("repository connection %q, want %q (%v)", linked, again.ID, err)
 	}
 }
 
