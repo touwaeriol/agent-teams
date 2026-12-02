@@ -136,10 +136,13 @@ func writeRefs(b *strings.Builder, th core.Thread, items []refItem, labels map[s
 func (s *Service) meetingBrief(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "会议 %s：%s\n参会：%s。", m.ID, m.Topic, strings.Join(attendeeNames(m), "、"))
-	if len(m.Participants) == 1 {
+	if m.Solo() {
 		fmt.Fprintf(&b, "只剩你一人，按单人收尾：你同时是执笔人和主持人，到场后直接给出结果并调用 end_meeting(meeting_id=%q, conclusion, candidates, base, adopt, synth, disputes)。\n", m.ID)
 	} else {
 		fmt.Fprintf(&b, "执笔人 %s，主持人 %s。\n", m.Writer.Name, hostName(m.Host))
+		if len(m.Participants) == 1 {
+			b.WriteString("只剩你一人：到场后在会上发出完整结果，由组长确认后结会（你不调用 end_meeting）。\n")
+		}
 		fmt.Fprintf(&b, "规则：用 send_message(to=\"meeting\", text=…) 发言（同时在多个会议里时写 to=\"meeting:%s\"），消息会实时转给其他在场的人；"+
 			"每人最多 %d 次发言（执笔人和主持人不限），每条最长 %d 字；会议最长 %d 分钟，开会前最多等 %d 分钟。"+
 			"第一轮按参会者顺序各自陈述评审，执笔人最后；然后自由讨论；最后执笔人在会上发出完整结果（结论、各份优缺点、以哪份为底、采纳了什么、分歧点），"+
