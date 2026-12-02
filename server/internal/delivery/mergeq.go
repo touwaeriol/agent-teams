@@ -110,8 +110,8 @@ func wholePanel(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task,
 	if err != nil {
 		return err
 	}
-	rest := slices.DeleteFunc(slices.Clone(pushed), func(r string) bool {
-		return strings.EqualFold(r, slug) || slices.ContainsFunc(merged, func(m string) bool { return strings.EqualFold(m, r) })
+	rest := slices.DeleteFunc(slices.Clone(pushed), func(r string) bool { // slug is typed (as above); merged and pushed are recorded: exact, as BranchMerged
+		return strings.EqualFold(r, slug) || slices.Contains(merged, r)
 	})
 	if len(rest) > 0 {
 		return fmt.Errorf("%w：汇总分支 %s 还在 %s 有改动，要一起合并：enqueue_merge 不带 repo（基准分支可以在 assign_task 里用 repo+base 定）",

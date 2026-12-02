@@ -193,7 +193,10 @@ func TestPanelLanding(t *testing.T) {
 	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "做", "group": "g9", "target_branch": "panel/1/g1"}), "不能同时带 group")
 	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "reviewer", "instruction": "x", "main": "做", "kind": "review", "target_branch": "panel/1/g1"}), "只用于 work 或 fix")
 	pw.sql(t, `UPDATE at_tasks SET pushed = pushed || '{"o/r2":"sha-land2"}' WHERE conversation_id = $1 AND id = 't3'`, pw.th.ID)
+	pw.sql(t, `INSERT INTO at_merge_queue (id, thread_id, task_id, employee, repo, head_branch, head_sha, status, position)
+		VALUES ('mq_case', $1, 't3', 'dev-1', 'O/R2', 'panel/1/g1', 'sha-x', 'merged', 9)`, pw.th.ID) // another case is another repository (as BranchMerged)
 	mustRefuse(t, pw.lead.call("enqueue_merge", map[string]any{"task_id": "t3", "repo": "o/r"}), "o/r2")
+	pw.sql(t, `DELETE FROM at_merge_queue WHERE id = 'mq_case'`)
 	pw.sql(t, `UPDATE at_tasks SET pushed = pushed - 'o/r2' WHERE conversation_id = $1 AND id = 't3'`, pw.th.ID)
 	pw.lead.mustCall("enqueue_merge", map[string]any{"task_id": "t3"})
 	eventually(t, "the landing merged", func() bool { return pw.taskRow(t, pw.th.ID, "t3").Status == "done" })
@@ -575,4 +578,46 @@ func TestPanelDropQueued(t *testing.T) {
 		t.Fatalf("retry of a landing on an ended panel branch: %d %s", code, raw)
 	}
 	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "plain after", "main": "做"})
+}
+
+// taskID finds a task of the thread by its instruction.
+func (pw *panelWorld) taskID(t *testing.T, instruction string) string {
+	t.Helper()
+	for _, x := range pw.threadTasks(t, pw.th.ID) {
+		if strings.Contains(x.Instruction, instruction) {
+			return x.ID
+		}
+	}
+	t.Fatalf("no task %q", instruction)
+	return ""
+}
+
+// TestPanelFollowups: a retry of a group's task once the group has a panel branch is refused; a
+// synth=none drop the panel rules refuse undoes its cancellations (the meeting still ends); a
+// group in several panel rows is named by the latest.
+func TestPanelFollowups(t *testing.T) {
+	pw := newPanelWorld(t)
+	pw.candidates(t, "g1", "g2")
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "spare A", "main": "做", "group": "g1"})
+	spare := pw.taskID(t, "spare A")
+	pw.lead.mustCall("cancel_task", map[string]any{"task_id": spare})
+	pw.sql(t, `UPDATE at_tasks SET claimed_by = '' WHERE conversation_id = $1 AND id = $2`, pw.th.ID, spare)
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "land g1", "main": "做", "target_branch": "panel/1/g1"})
+	if code, raw := pw.b.do("POST", "/api/threads/"+pw.th.ID+"/tasks/"+spare+"/retry", nil); code != 409 || !strings.Contains(string(raw), "已有汇总分支 panel/1/g1") {
+		t.Fatalf("retry of a group task after its panel branch: %d %s", code, raw)
+	}
+
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "late B", "main": "做", "group": "g2"})
+	pw.closingMeeting(t, "m3", "", "t1", "t2")
+	pw.lead.mustCall("end_meeting", map[string]any{"meeting_id": "m3", "conclusion": "都不要", "synth": "none", "disputes": []string{}})
+	if task := pw.taskRow(t, pw.th.ID, pw.taskID(t, "late B")); task.Status == "cancelled" {
+		t.Fatal("a refused drop kept its cancellations")
+	}
+	if n := pw.count(t, `SELECT count(*) FROM at_panels WHERE conversation_id = ? AND branch = 'panel/1/m3'`, pw.th.ID); n != 0 {
+		t.Fatal("a refused drop recorded a panel branch")
+	}
+
+	pw.sql(t, `INSERT INTO at_panels (conversation_id, branch, groups, state, created_at) VALUES
+		($1, 'panel/1/old8', '["g8"]', 'merged', now() - interval '1 hour'), ($1, 'panel/1/new8', '["g8"]', 'open', now())`, pw.th.ID)
+	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "做", "group": "g8"}), "已有汇总分支 panel/1/new8")
 }
