@@ -285,10 +285,10 @@ func (s *Scheduler) finish(ctx context.Context, tx *core.Tx, task core.Task, fin
 	if err := s.TaskFinished(ctx, tx, task); err != nil {
 		return task, err
 	}
+	if err := s.panelTaskEnded(ctx, tx, task); err != nil {
+		return task, err
+	}
 	if final == "failed" || final == "cancelled" {
-		if err := s.panelTaskEnded(ctx, tx, task); err != nil {
-			return task, err
-		}
 		if err := s.cancelGates(ctx, tx, task); err != nil {
 			return task, err
 		}

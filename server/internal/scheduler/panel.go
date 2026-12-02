@@ -81,8 +81,12 @@ func panelName(th core.Thread, branch string) (string, error) {
 	return name, nil
 }
 
-// panelGroups are the groups a panel branch of a meeting (the groups of the candidates in its
-// refs) or of a group absorbs, checked to hold a code candidate.
+// errNoCode refuses a panel branch for groups without a code candidate (no candidate pushed).
+var errNoCode = fmt.Errorf("%w：没有代码候选；非代码结果用 publish_file 落地", ErrPanel)
+
+// panelGroups are the groups a panel branch of a meeting (the groups of its candidates) or of a
+// group absorbs, checked to hold a code candidate: a project with repositories and a candidate
+// that pushed.
 func (s *Scheduler) panelGroups(ctx context.Context, tx *core.Tx, th core.Thread, name string) (string, []string, error) {
 	meetingID, groups := "", []string{name}
 	if meetingName.MatchString(name) {
@@ -98,24 +102,37 @@ func (s *Scheduler) panelGroups(ctx context.Context, tx *core.Tx, th core.Thread
 		}
 		meetingID = m.ID
 	}
-	workers, err := core.GroupWorkers(ctx, tx, th.ID, groups)
-	if err != nil {
-		return "", nil, err
+	code, err := s.hasCode(ctx, tx, th, groups)
+	if err == nil && !code {
+		err = fmt.Errorf("%w（%s）", errNoCode, name)
 	}
-	if len(groups) == 0 || len(workers) == 0 || !s.orch.HasRepo(ctx, th.ProjectID) {
-		return "", nil, fmt.Errorf("%w：%s 没有代码候选；非代码结果用 publish_file 落地", ErrPanel, name)
-	}
-	return meetingID, groups, nil
+	return meetingID, groups, err
 }
 
-// RefGroups are the groups of the candidates a meeting refers to.
+// hasCode: the groups' candidates delivered code to a repository of the project.
+func (s *Scheduler) hasCode(ctx context.Context, q core.DB, th core.Thread, groups []string) (bool, error) {
+	if len(groups) == 0 || !s.orch.HasRepo(ctx, th.ProjectID) {
+		return false, nil
+	}
+	return core.GroupPushed(ctx, q, th.ID, groups)
+}
+
+// RefGroups are the groups of the candidates a meeting refers to, and of those it left out when it
+// became ready.
 func RefGroups(ctx context.Context, q core.DB, m core.Meeting) ([]string, error) {
-	var out []string
+	ids := make([]string, 0, len(m.Refs)+len(m.Dropped))
 	for _, r := range m.Refs {
-		if r.Task == "" {
+		ids = append(ids, r.Task)
+	}
+	for _, d := range m.Dropped {
+		ids = append(ids, d.Task)
+	}
+	var out []string
+	for _, id := range ids {
+		if id == "" {
 			continue
 		}
-		t, err := core.TaskByID(ctx, q, m.ConversationID, r.Task)
+		t, err := core.TaskByID(ctx, q, m.ConversationID, id)
 		if err != nil {
 			return nil, ignoreMissing(err)
 		}
@@ -126,52 +143,102 @@ func RefGroups(ctx context.Context, q core.DB, m core.Meeting) ([]string, error)
 	return out, nil
 }
 
-// PanelBranchOf is the panel branch a meeting's landing lands on ("" when it has no code
-// candidate: nothing to land on a branch).
-func (s *Scheduler) PanelBranchOf(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting) (string, error) {
-	_, _, err := s.panelGroups(ctx, tx, th, m.ID)
-	if errors.Is(err, ErrPanel) {
+// LandingPanel is the panel branch a meeting's landing lands on, recorded before the landing task
+// is assigned (its group rules see the branch); "" when the meeting has no code candidate.
+func (s *Scheduler) LandingPanel(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting) (string, error) {
+	branch := fmt.Sprintf("panel/%d/%s", th.No, m.ID)
+	_, err := s.EnsurePanel(ctx, tx, th, branch)
+	if errors.Is(err, errNoCode) {
 		return "", nil
 	}
-	return fmt.Sprintf("panel/%d/%s", th.No, m.ID), err
+	return branch, err
 }
 
-// DropPanel records the empty absorb of groups (drop_group, end_meeting synth=none): the open
-// panel branch that absorbs them, else a new one named name, becomes dropped with its absorb
-// pending. A branch that absorbs more groups than these is refused; groups without a code
-// candidate need none (false).
+// DropPanel records the empty absorb of groups (drop_group, end_meeting synth=none), groups whose
+// panel branch merged aside: their one unfinished panel branch, which must absorb exactly these
+// groups, else a new one named name, becomes dropped with its absorb pending. Nothing to absorb
+// (no code candidate, no push on its way) needs no branch (false).
 func (s *Scheduler) DropPanel(ctx context.Context, tx *core.Tx, th core.Thread, name string, groups []string) (bool, error) {
-	workers, err := core.GroupWorkers(ctx, tx, th.ID, groups)
-	if err != nil || len(workers) == 0 || !s.orch.HasRepo(ctx, th.ProjectID) {
-		return false, err
-	}
 	if err := core.LockPanels(ctx, tx, th.ID); err != nil {
 		return false, err
 	}
-	p, ok, err := core.PanelOf(ctx, tx, th.ID, groups)
+	rows, err := core.PanelsWith(ctx, tx, th.ID, groups)
 	if err != nil {
 		return false, err
 	}
-	if !ok {
-		branch := fmt.Sprintf("panel/%d/%s", th.No, name)
-		meetingID := ""
-		if meetingName.MatchString(name) {
-			meetingID = name
-		}
-		if p, err = core.InsertPanel(ctx, tx, core.Panel{ConversationID: th.ID, Branch: branch, MeetingID: meetingID, Groups: groups}); err != nil {
-			return false, err
+	var live []core.Panel
+	for _, p := range rows {
+		if p.State == core.PanelMerged {
+			groups = slices.DeleteFunc(slices.Clone(groups), func(g string) bool { return slices.Contains(p.Groups, g) })
+		} else {
+			live = append(live, p)
 		}
 	}
-	if extra := slices.DeleteFunc(slices.Clone(p.Groups), func(g string) bool { return slices.Contains(groups, g) }); len(extra) > 0 {
-		return false, fmt.Errorf("%w：%s 还吸收 %s，请用 drop_group(meeting_id=…) 一起放弃", ErrPanel, p.Branch, strings.Join(extra, "、"))
+	switch {
+	case len(groups) == 0:
+		return false, nil
+	case len(live) > 1 || len(live) == 1 && !sameSet(live[0].Groups, groups):
+		return false, fmt.Errorf("%w：%s 分属不同的汇总分支（%s），请按分支分别 drop_group", ErrPanel, strings.Join(groups, "、"), branchesOf(live))
+	case len(live) == 1:
+		return true, s.dropLive(ctx, tx, th, live[0])
 	}
-	if p.State == core.PanelOpen {
-		if err := core.UpdatePanel(ctx, tx, p, map[string]any{"state": core.PanelDropped, "absorb": core.AbsorbPending}); err != nil {
-			return false, err
+	if ok, err := s.toAbsorb(ctx, tx, th, groups); err != nil || !ok {
+		return false, err
+	}
+	meetingID := ""
+	if meetingName.MatchString(name) {
+		meetingID = name
+	}
+	p, err := core.InsertPanel(ctx, tx, core.Panel{ConversationID: th.ID, Branch: fmt.Sprintf("panel/%d/%s", th.No, name), MeetingID: meetingID, Groups: groups})
+	if err != nil {
+		return false, err
+	}
+	return true, s.dropLive(ctx, tx, th, p)
+}
+
+// toAbsorb: the groups have something to absorb, a candidate that pushed or a push on its way.
+func (s *Scheduler) toAbsorb(ctx context.Context, tx *core.Tx, th core.Thread, groups []string) (bool, error) {
+	if code, err := s.hasCode(ctx, tx, th, groups); err != nil || code {
+		return code, err
+	}
+	n, err := core.PendingPushes(ctx, tx, th.ID, groups)
+	return n > 0 && s.orch.HasRepo(ctx, th.ProjectID), err
+}
+
+// dropLive marks an unfinished panel branch dropped with its absorb pending; a dropped one whose
+// absorb task ended without merging (cancelled) is absorbed again.
+func (s *Scheduler) dropLive(ctx context.Context, tx *core.Tx, th core.Thread, p core.Panel) error {
+	var set map[string]any
+	switch {
+	case p.State == core.PanelOpen:
+		set = map[string]any{"state": core.PanelDropped, "absorb": core.AbsorbPending}
+	case p.Absorb == core.AbsorbQueued:
+		n, err := core.OpenOnBranch(ctx, tx, th.ID, p.Branch, "")
+		if err != nil || n > 0 {
+			return err // the absorb is still in the merge queue
+		}
+		set = map[string]any{"absorb": core.AbsorbPending}
+	}
+	if set != nil {
+		if err := core.UpdatePanel(ctx, tx, p, set); err != nil {
+			return err
 		}
 	}
 	s.settleAfter(tx, th.ID)
-	return true, nil
+	return nil
+}
+
+func sameSet(a, b []string) bool {
+	return !slices.ContainsFunc(a, func(x string) bool { return !slices.Contains(b, x) }) &&
+		!slices.ContainsFunc(b, func(x string) bool { return !slices.Contains(a, x) })
+}
+
+func branchesOf(ps []core.Panel) string {
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = p.Branch
+	}
+	return strings.Join(out, "、")
 }
 
 // settleAfter asks the delivery engine to do the remote side of the thread's panel branches once
@@ -187,19 +254,36 @@ func (s *Scheduler) landOnPanel(ctx context.Context, tx *core.Tx, task core.Task
 	return core.UpdateTask(ctx, tx, task, map[string]any{"branch": task.TargetBranch})
 }
 
-// panelTaskEnded tells the lead a landing task failed or was cancelled: the platform does not
-// absorb on its own (§4.2 step 8).
+// panelTaskEnded settles the panel branch of a task that ended (§4.2 step 8, §4.4): once no task
+// is left on it and a merge of it went through, it is merged (its workers are free); a landing
+// that failed or was cancelled before tells the lead, the platform does not absorb on its own.
 func (s *Scheduler) panelTaskEnded(ctx context.Context, tx *core.Tx, task core.Task) error {
-	if task.TargetBranch == "" || (task.Status != "failed" && task.Status != "cancelled") || task.CreatedBy == "platform" && task.Kind != "fix" {
+	if task.TargetBranch == "" {
 		return nil
 	}
+	if err := core.LockPanels(ctx, tx, task.ConversationID); err != nil {
+		return err
+	}
 	p, err := core.PanelByBranch(ctx, tx, task.ConversationID, task.TargetBranch)
-	if err != nil || p.Ended() {
+	if err != nil || p.State == core.PanelMerged {
 		return ignoreMissing(err)
+	}
+	if n, err := core.OpenOnBranch(ctx, tx, task.ConversationID, p.Branch, task.ID); err != nil || n > 0 {
+		return err
 	}
 	th, err := core.ThreadByID(ctx, tx, task.ConversationID)
 	if err != nil {
 		return err
+	}
+	merged, err := core.BranchMerged(ctx, tx, th.ID, p.Branch)
+	switch {
+	case err != nil:
+		return err
+	case merged:
+		tx.AfterCommit(func(ctx context.Context) { s.Kick(ctx, th.ProjectID) })
+		return core.UpdatePanel(ctx, tx, p, map[string]any{"state": core.PanelMerged, "absorb": ""})
+	case p.Ended() || task.Status == "done" || task.CreatedBy == "platform" && task.Kind != "fix":
+		return nil
 	}
 	drop := "drop_group(group=" + strings.Join(p.Groups, ",") + ")"
 	if p.MeetingID != "" {

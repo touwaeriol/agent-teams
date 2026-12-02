@@ -555,7 +555,7 @@ func (e *Engine) finishTasks(ctx context.Context, tx *core.Tx, entry core.MergeE
 		return task, err
 	}
 	if task.Kind != "fix" || task.Parent == "" {
-		return task, e.panelMerged(ctx, tx, task)
+		return task, nil
 	}
 	parent, err := core.LockTask(ctx, tx, entry.ThreadID, task.Parent)
 	if err != nil || parent.Finished() {
@@ -564,10 +564,8 @@ func (e *Engine) finishTasks(ctx context.Context, tx *core.Tx, entry core.MergeE
 	if open, err := core.TaskMergesOpen(ctx, tx, entry.ThreadID, parent.ID, entry.Repo); err != nil || open > 0 {
 		return task, err
 	}
-	if parent, err = e.sched.Finish(ctx, tx, parent, "done"); err != nil {
-		return task, err
-	}
-	return task, e.panelMerged(ctx, tx, parent)
+	_, err = e.sched.Finish(ctx, tx, parent, "done")
+	return task, err
 }
 
 // conflict marks the entry and gives the member a fix task (§8.2 step 2).
@@ -592,6 +590,10 @@ func (e *Engine) ciFailed(ctx context.Context, t core.Thread, repo ghops.Repo, e
 }
 
 func (e *Engine) problem(ctx context.Context, t core.Thread, entry core.MergeEntry, status, label, instruction string) error {
+	if entry.Employee == "platform" { // an empty absorb has nobody to fix it: the lead re-queues it
+		return e.cancelMerge(ctx, t, entry, label, fmt.Sprintf("[Merge · %s · platform] %s 在 %s 的合并没有完成（空吸收，没有修复人）", label,
+			entry.HeadBranch, entry.Repo))
+	}
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		entry, err := core.UpdateMerge(ctx, tx, entry.ID, map[string]any{"status": status, "error": label})
 		if err != nil {

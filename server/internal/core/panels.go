@@ -82,16 +82,19 @@ func AnyPanelOf(ctx context.Context, q DB, conversationID string, groups []strin
 }
 
 func panelWith(ctx context.Context, q DB, conversationID string, groups []string, keep func(Panel) bool) (Panel, bool, error) {
+	all, err := PanelsWith(ctx, q, conversationID, groups)
+	if i := slices.IndexFunc(all, keep); err == nil && i >= 0 {
+		return all[i], true, nil
+	}
+	return Panel{}, false, err
+}
+
+// PanelsWith lists the panel branches, whatever their state, that absorb one of groups.
+func PanelsWith(ctx context.Context, q DB, conversationID string, groups []string) ([]Panel, error) {
 	all, err := ThreadPanels(ctx, q, conversationID)
-	if err != nil {
-		return Panel{}, false, err
-	}
-	for _, p := range all {
-		if keep(p) && slices.ContainsFunc(groups, func(g string) bool { return slices.Contains(p.Groups, g) }) {
-			return p, true, nil
-		}
-	}
-	return Panel{}, false, nil
+	return slices.DeleteFunc(all, func(p Panel) bool {
+		return !slices.ContainsFunc(groups, func(g string) bool { return slices.Contains(p.Groups, g) })
+	}), err
 }
 
 // InsertPanel adds a panel branch (open, not ready).
@@ -176,18 +179,36 @@ func GroupWorkers(ctx context.Context, q DB, conversationID string, groups []str
 	return out, err
 }
 
+// GroupPushed reports whether a candidate of the groups delivered code (every push of a candidate
+// is recorded in its pushed).
+func GroupPushed(ctx context.Context, q DB, conversationID string, groups []string) (bool, error) {
+	var ok bool
+	err := q.Gorm(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM at_tasks WHERE conversation_id = ? AND task_group = ANY(?)
+		AND kind NOT IN ('review','decision','meeting') AND pushed <> '{}'::jsonb)`, conversationID, store.TextArray(groups)).Scan(&ok).Error
+	return ok, err
+}
+
 // GroupTasks lists the tasks of the groups, in id order.
 func GroupTasks(ctx context.Context, q DB, conversationID string, groups []string) ([]Task, error) {
 	return find[Task](tasks(ctx, q).Where("conversation_id = ? AND task_group = ANY(?)", conversationID, store.TextArray(groups)).Order("created_at"))
 }
 
-// PendingPushes counts the pushes made for the tasks' sake (a cancelled candidate's) that have
-// not reported yet.
-func PendingPushes(ctx context.Context, q DB, taskIDs []string) (int, error) {
+// PendingPushes counts the pushes made for the sake of a candidate of the groups (a cancelled
+// candidate's, push_branch, autoPush) that have not reported yet.
+func PendingPushes(ctx context.Context, q DB, conversationID string, groups []string) (int, error) {
 	var n int
 	err := q.Gorm(ctx).Raw(`SELECT count(*) FROM at_node_commands WHERE type = 'git.push' AND status IN ('pending','sent','acked')
-		AND meta->>'record_task' = ANY(?)`, store.TextArray(taskIDs)).Scan(&n).Error
+		AND meta->>'thread_id' = ? AND meta->>'record_task' IN (SELECT id FROM at_tasks WHERE conversation_id = ? AND task_group = ANY(?))`,
+		conversationID, conversationID, store.TextArray(groups)).Scan(&n).Error
 	return n, err
+}
+
+// BranchMerged reports whether a merge of the thread's branch went through.
+func BranchMerged(ctx context.Context, q DB, threadID, branch string) (bool, error) {
+	var ok bool
+	err := q.Gorm(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM at_merge_queue WHERE thread_id = ? AND head_branch = ? AND status = 'merged')`,
+		threadID, branch).Scan(&ok).Error
+	return ok, err
 }
 
 // OpenOnBranch counts a thread's unfinished tasks on a panel branch other than except.

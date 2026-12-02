@@ -20,17 +20,18 @@ func (s *Service) PanelSide() Panels { return panelSide{s} }
 
 type panelSide struct{ s *Service }
 
+// LandingBranch records the panel branch before the landing task is assigned, so the group rules
+// let a candidate's author land it.
 func (p panelSide) LandingBranch(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting) (string, error) {
-	return p.s.sched.PanelBranchOf(ctx, tx, th, m)
+	return p.s.sched.LandingPanel(ctx, tx, th, m)
 }
 
-func (p panelSide) Landing(ctx context.Context, tx *core.Tx, th core.Thread, _ core.Meeting, task core.Task) error {
-	_, err := p.s.sched.EnsurePanel(ctx, tx, th, task.TargetBranch)
-	return err
+func (panelSide) Landing(context.Context, *core.Tx, core.Thread, core.Meeting, core.Task) error {
+	return nil
 }
 
 func (p panelSide) Drop(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting) error {
-	groups, err := meetingGroups(ctx, tx, m)
+	groups, err := scheduler.RefGroups(ctx, tx, m)
 	if err != nil {
 		return err
 	}
@@ -46,17 +47,6 @@ func (s *Service) checkTarget(ctx context.Context, tx *core.Tx, t core.Thread, b
 	}
 	_, err := s.sched.EnsurePanel(ctx, tx, t, branch)
 	return err
-}
-
-// meetingGroups are the groups of a meeting's candidates: those still in its refs and those it
-// left out when it became ready.
-func meetingGroups(ctx context.Context, q core.DB, m core.Meeting) ([]string, error) {
-	for _, d := range m.Dropped {
-		if d.Task != "" {
-			m.Refs = append(m.Refs, core.MeetingRef{Task: d.Task})
-		}
-	}
-	return scheduler.RefGroups(ctx, q, m)
 }
 
 // dropGroup gives up a group, or the groups of a meeting (§4.3): the meetings waiting on them are
@@ -113,7 +103,7 @@ func (s *Service) dropTarget(ctx context.Context, tx *core.Tx, t core.Thread, in
 	if err != nil {
 		return "", nil, refuse("thread #%d has no meeting %s", t.No, *in.MeetingID)
 	}
-	groups, err := meetingGroups(ctx, tx, m)
+	groups, err := scheduler.RefGroups(ctx, tx, m)
 	if err == nil && len(groups) == 0 {
 		err = refuse("meeting %s refers to no group's candidates", m.ID)
 	}

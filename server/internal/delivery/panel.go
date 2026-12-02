@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -96,18 +97,24 @@ func (e *Engine) settlePanel(ctx context.Context, p core.Panel, st *panelState) 
 		return
 	}
 	_, repos, err := e.reposOf(ctx, t.ProjectID)
-	if err == nil && !p.Ready {
-		if err = e.createPanel(ctx, t, p, repos); err == nil {
-			err = e.panelReady(ctx, t, p)
-			p.Ready = err == nil
-		}
-	}
-	if err == nil && p.Ready && p.Absorb == core.AbsorbPending {
+	switch {
+	case err != nil:
+	case p.Absorb == core.AbsorbPending:
 		err = e.absorbEmpty(ctx, t, p, repos, st)
+	case !p.Ready:
+		err = e.makePanel(ctx, t, p, repos)
 	}
 	if err != nil {
 		e.panelFailed(ctx, t, p, st, err)
 	}
+}
+
+// makePanel creates the branch and marks it ready.
+func (e *Engine) makePanel(ctx context.Context, t core.Thread, p core.Panel, repos []ghops.Repo) error {
+	if err := e.createPanel(ctx, t, p, repos); err != nil {
+		return err
+	}
+	return e.panelReady(ctx, t, p)
 }
 
 // createPanel creates the panel branch in every repository at the thread branch's head (the
@@ -209,7 +216,8 @@ func (e *Engine) absorbSet(ctx context.Context, q core.DB, t core.Thread, groups
 }
 
 // absorbEmpty makes the empty absorb of a dropped panel branch (§4.3, §4.5): ① wait (at most
-// PushWaitMax) for the pushes of the candidates the drop cancelled, ② the absorb set, ③ per
+// PushWaitMax) for the pushes of the candidates the drop cancelled, ② the absorb set (empty: the
+// branch ends without being created), ③ the branch when it is not there yet, then per
 // repository a commit with the panel's tree whose parents are its head and the heads not in it
 // yet, fast-forwarded onto the branch, ④ a platform task queues the branch for merging. Nothing
 // to absorb: the branch ends at once.
@@ -220,6 +228,14 @@ func (e *Engine) absorbEmpty(ctx context.Context, t core.Thread, p core.Panel, r
 	heads, err := e.absorbSet(ctx, e.core.Pool, t, p.Groups, repos)
 	if err != nil {
 		return err
+	}
+	if len(heads) == 0 { // nothing to absorb: no branch, no merge
+		return e.core.InTx(ctx, func(tx *core.Tx) error { return e.queueAbsorb(ctx, tx, t, p, nil) })
+	}
+	if !p.Ready {
+		if err := e.makePanel(ctx, t, p, repos); err != nil {
+			return err
+		}
 	}
 	pushed := map[string]string{}
 	for _, r := range repos {
@@ -247,15 +263,7 @@ func headsIn(heads []absorbHead, r ghops.Repo) []string {
 // pushesOut: the drop cancelled candidates whose last push has not reported yet, and PushWaitMax
 // has not passed since this was first seen: the pass waits.
 func (e *Engine) pushesOut(ctx context.Context, t core.Thread, p core.Panel, st *panelState) (bool, error) {
-	ts, err := core.GroupTasks(ctx, e.core.Pool, t.ID, p.Groups)
-	if err != nil {
-		return false, err
-	}
-	ids := make([]string, len(ts))
-	for i, x := range ts {
-		ids[i] = x.ID
-	}
-	n, err := core.PendingPushes(ctx, e.core.Pool, ids)
+	n, err := core.PendingPushes(ctx, e.core.Pool, t.ID, p.Groups)
 	if err != nil || n == 0 {
 		return false, err
 	}
@@ -282,7 +290,7 @@ func (e *Engine) absorbInto(ctx context.Context, r ghops.Repo, p core.Panel, hea
 		if err != nil {
 			return "", err
 		}
-		if !in {
+		if !in && !slices.Contains(parents, h) {
 			parents = append(parents, h)
 		}
 	}
@@ -404,30 +412,6 @@ func absorbCommands(t core.Thread, h absorbHead) string {
 	branch := orchestrator.MemberBranch(t.No, h.Member)
 	return fmt.Sprintf("git fetch origin %s\ngit merge origin/%s   # 或不采纳：git merge -s ours origin/%s -m \"absorb %s\"",
 		branch, branch, branch, h.Member)
-}
-
-// panelMerged is the merge hook (§4.4): once the last task on a panel branch merged, the branch
-// is merged and the workers of its groups are free again.
-func (e *Engine) panelMerged(ctx context.Context, tx *core.Tx, task core.Task) error {
-	if task.TargetBranch == "" || task.Status != "done" {
-		return nil
-	}
-	if err := core.LockPanels(ctx, tx, task.ConversationID); err != nil {
-		return err
-	}
-	if n, err := core.OpenOnBranch(ctx, tx, task.ConversationID, task.TargetBranch, task.ID); err != nil || n > 0 {
-		return err
-	}
-	p, err := core.PanelByBranch(ctx, tx, task.ConversationID, task.TargetBranch)
-	if err != nil || p.State == core.PanelMerged {
-		return ignoreMissing(err)
-	}
-	t, err := core.ThreadByID(ctx, tx, task.ConversationID)
-	if err != nil {
-		return err
-	}
-	e.kickAfter(tx, t.ProjectID)
-	return core.UpdatePanel(ctx, tx, p, map[string]any{"state": core.PanelMerged})
 }
 
 // deletePanelBranches deletes a thread's panel branches when it ends (a missing branch counts as deleted).
