@@ -394,35 +394,39 @@ func TestVoiceStreamSharedDeadline(t *testing.T) {
 
 	fake := &fakeRealtime{dialDelay: 400 * time.Millisecond, updateDelay: 400 * time.Millisecond}
 	h, user, _ := relayHarness(t, fake)
-	start := time.Now()
 	c, _, err := user.voiceWS(t, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev := readEvent(t, c)
-	if took := time.Since(start); !ev.Fatal || ev.Error.Code != "voice_timeout" || took > 750*time.Millisecond {
-		t.Fatalf("dial+handshake over the deadline: %+v after %s", ev, took)
+	if ev := readEvent(t, c); !ev.Fatal || ev.Error.Code != "voice_timeout" {
+		t.Fatalf("dial+handshake over the deadline: %+v", ev)
 	}
 	drain(t, c)
+	// The relay's own timings, not the client's clock: that one also counts the sign-in before
+	// Accept and the audit write before the error is sent, which a loaded database stretches.
+	// Unshared deadlines would let dial (400) + handshake (400) run to 800.
 	stop := waitAudit(t, h, "voice_stream_stop")
-	if stop["reason"] != "handshake: voice_timeout" || stop["dial_ms"].(float64) < 400 || stop["handshake_ms"].(float64) < 100 {
+	dial, handshake := stop["dial_ms"].(float64), stop["handshake_ms"].(float64)
+	if stop["reason"] != "handshake: voice_timeout" || dial < 400 || dial+handshake > sharedDeadlineSlackMS {
 		t.Fatalf("stop audit %v", stop)
 	}
 
-	// A dial alone slower than the deadline fails as a timeout too.
+	// A dial alone slower than the deadline fails as a timeout too, cut at the deadline (not 900).
 	slow := &fakeRealtime{dialDelay: 900 * time.Millisecond}
 	h2, user2, _ := relayHarness(t, slow)
-	start = time.Now()
 	c, _, _ = user2.voiceWS(t, "", nil, nil)
-	ev = readEvent(t, c)
-	if took := time.Since(start); !ev.Fatal || ev.Error.Code != "voice_timeout" || took > 750*time.Millisecond {
-		t.Fatalf("slow dial: %+v after %s", ev, took)
+	if ev := readEvent(t, c); !ev.Fatal || ev.Error.Code != "voice_timeout" {
+		t.Fatalf("slow dial: %+v", ev)
 	}
 	drain(t, c)
-	if stop := waitAudit(t, h2, "voice_stream_stop"); stop["reason"] != "voice_timeout" || stop["dial_ms"].(float64) < 500 {
+	if stop := waitAudit(t, h2, "voice_stream_stop"); stop["reason"] != "voice_timeout" || stop["dial_ms"].(float64) > sharedDeadlineSlackMS {
 		t.Fatalf("slow dial audit %v", stop)
 	}
 }
+
+// sharedDeadlineSlackMS bounds the relay's measured dial (+ handshake) under a 600 ms deadline:
+// below the 800 / 900 ms the fakes would take without it, with room for a late timer.
+const sharedDeadlineSlackMS = 750
 
 // The start audit carries how long dialing and the session handshake took.
 func TestVoiceStreamTimings(t *testing.T) {

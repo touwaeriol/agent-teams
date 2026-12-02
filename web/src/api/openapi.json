@@ -146,6 +146,12 @@
           "delivery_default": {
             "$ref": "#/components/schemas/Delivery"
           },
+          "max_role_count": {
+            "description": "Most members one role may have; 0 = no limit (default 8); omit on PUT to keep the current value",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "max_running_threads": {
             "description": "0 = no limit",
             "format": "int64",
@@ -6759,7 +6765,6 @@
         "properties": {
           "count": {
             "format": "int64",
-            "maximum": 8,
             "minimum": 1,
             "type": "integer"
           },
@@ -6776,6 +6781,12 @@
       "RolesBody": {
         "additionalProperties": false,
         "properties": {
+          "max_count": {
+            "description": "Most members one role may have (platform max_role_count); 0 = no limit",
+            "format": "int64",
+            "readOnly": true,
+            "type": "integer"
+          },
           "report": {
             "description": "Conversion notes (dropped v1 settings, unknown nodes)",
             "items": {
@@ -6807,7 +6818,8 @@
         },
         "required": [
           "roles",
-          "warnings"
+          "warnings",
+          "max_count"
         ],
         "type": "object"
       },

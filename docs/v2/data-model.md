@@ -84,7 +84,7 @@ CREATE TABLE casbin_rule (
 );
 CREATE UNIQUE INDEX idx_casbin_rule ON casbin_rule (ptype, v0, v1, v2, v3, v4, v5);
 
--- v1: key PK, value JSONB。键：platform、github_app。platform 增加字段 max_running_threads（默认 0 = 不限）。v2 新增键：
+-- v1: key PK, value JSONB。键：platform、github_app。platform 增加字段 max_running_threads（默认 0 = 不限）、max_role_count（每个岗位最多几人，没有这个键时按 8，0 = 不限）。v2 新增键：
 --   office_default   {"layout": "default"}           默认布局文件名
 --   delivery_default {"gates": {...}, "ci": {...}}  新项目的交付流程默认值
 --   node_release     {"version": "2.0.3", "sha256": "…", "signature": "…"}   -- 签名用发布私钥离线生成，控制台不持有私钥

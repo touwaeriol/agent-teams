@@ -24,7 +24,8 @@ const (
 	Member      = "member"
 	Claude      = runtimes.Claude
 	Codex       = runtimes.Codex
-	MaxCount    = 8
+	// DefaultMaxCount is the platform's max_role_count when the admin never set it.
+	DefaultMaxCount = 8
 	// MaxAgents is how many agent configurations one role may list.
 	MaxAgents = 12
 )
@@ -45,7 +46,7 @@ type Problem struct {
 	Text    *msg.Text `json:"text,omitempty" doc:"Translatable form of message"`
 }
 
-// prob is a Problem whose message is translatable: prob(path, "人数在 1 到 {n} 之间", "n", MaxCount).
+// prob is a Problem whose message is translatable: prob(path, "人数在 1 到 {n} 之间", "n", 8).
 func prob(path, key string, kv ...any) Problem {
 	m := msg.T(key, kv...)
 	return Problem{Path: path, Message: m.String(), Text: &m}
@@ -70,6 +71,16 @@ type Context struct {
 	McpServers map[string]bool
 	// Servers are the names of the user's remote servers; nil skips the check.
 	Servers map[string]bool
+	// MaxCount is the most members one role may have (platform max_role_count); 0 means no limit.
+	MaxCount int
+}
+
+// countCheck checks a role's count against the limit: 1..MaxCount, or at least 1 with no limit.
+func (c Context) countCheck(count int) check {
+	if c.MaxCount > 0 {
+		return check{"count", count < 1 || count > c.MaxCount, msg.T("人数在 1 到 {n} 之间", "n", c.MaxCount)}
+	}
+	return check{"count", count < 1, msg.T("人数至少为 1")}
 }
 
 // Normalize fills defaults in place: fixed counts, read_only from gate, look from the layout.
@@ -293,7 +304,7 @@ func validateOne(path string, r *store.Role, c Context) []Problem {
 	checks := []check{
 		{"tier", !slices.Contains([]string{Coordinator, Lead, Member}, r.Tier), msg.T("tier 只能是 coordinator、lead 或 member")},
 		{"role", !keyPattern.MatchString(r.Role), msg.T("岗位键只能用小写字母开头的小写字母、数字和 -，最多 24 个字符")},
-		{"count", r.Count < 1 || r.Count > MaxCount, msg.T("人数在 1 到 {n} 之间", "n", MaxCount)},
+		c.countCheck(r.Count),
 		{"gate", !slices.Contains(gates, r.Gate), msg.T("gate 只能是空、review 或 decision")},
 		{"sandbox", !slices.Contains(sandboxes, r.Sandbox), msg.T("sandbox 只能是 read-only、workspace-write 或 danger-full-access")},
 		{"max_turns", r.MaxTurns != nil && *r.MaxTurns < 1, msg.T("max_turns 至少为 1")},

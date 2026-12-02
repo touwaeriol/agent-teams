@@ -17,7 +17,7 @@ import Spinner from "@/components/common/Spinner.vue";
 import ApplyRoleServers from "@/components/app/servers/ApplyRoleServers.vue";
 import NavButton from "@/components/shell/NavButton.vue";
 import { agentFieldErrors } from "@/lib/agents";
-import { fromPreset, LEVEL, newRole, roleProblems, sortRoles } from "@/lib/roles";
+import { DEFAULT_MAX_COUNT, fromPreset, LEVEL, newRole, roleProblems, sortRoles } from "@/lib/roles";
 import PresetMenu from "./team/PresetMenu.vue";
 import RoleCard from "./team/RoleCard.vue";
 import { addEmployee, headcountChanges, saveImpact } from "./team/staff";
@@ -49,7 +49,7 @@ const fieldErrors = computed(() => (save.error.value instanceof ApiError ? save.
 watch(draft, () => save.error.value && save.reset());
 const layout = useOfficeLayout();
 const dirty = computed(() => draft.value !== null && isDirty(draft.value, saved.value));
-const problems = computed(() => roleProblems(draft.value ?? []));
+const problems = computed(() => roleProblems(draft.value ?? [], roles.data.value?.max_count ?? DEFAULT_MAX_COUNT));
 const warnings = computed(() => roles.data.value?.warnings ?? []);
 const list = () => draft.value ?? [];
 // Changing 编制 re-staffs every project: ask first.

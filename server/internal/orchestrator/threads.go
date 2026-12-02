@@ -22,7 +22,7 @@ const DefaultMaxRunningThreads = 0
 // RoleCount names a member role a thread uses; Count is ignored (members are project staff).
 type RoleCount struct {
 	Role  string `json:"role"`
-	Count int    `json:"count" minimum:"1" maximum:"8"`
+	Count int    `json:"count" minimum:"1"`
 }
 
 // ThreadRequest opens a thread.

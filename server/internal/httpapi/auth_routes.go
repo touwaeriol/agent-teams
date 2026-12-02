@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/touwaeriol/agent-teams/server/internal/auth"
+	"github.com/touwaeriol/agent-teams/server/internal/roles"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -57,16 +58,24 @@ type sessionIDInput struct {
 	ID string `path:"id" minLength:"8" maxLength:"64"`
 }
 
-// PlatformSettings is at_settings.platform (v1 fields + max_running_threads + node_url).
+// PlatformSettings is at_settings.platform (v1 fields + max_running_threads + node_url + max_role_count).
 type PlatformSettings struct {
 	RegistrationOpen  bool   `json:"registration_open"`
 	DefaultMaxNodes   int    `json:"default_max_nodes"`
 	MaxRunningThreads int    `json:"max_running_threads"`
 	NodeURL           string `json:"node_url,omitempty"`
+	MaxRoleCount      int    `json:"max_role_count"` // most members one role may have; 0 = no limit
 }
 
+// defaultPlatform holds the values of the keys at_settings.platform does not have.
 func defaultPlatform() PlatformSettings {
-	return PlatformSettings{RegistrationOpen: true, DefaultMaxNodes: 5}
+	return PlatformSettings{RegistrationOpen: true, DefaultMaxNodes: 5, MaxRoleCount: roles.DefaultMaxCount}
+}
+
+// maxRoleCount is the platform's per-role headcount limit (0 = no limit).
+func (s *Server) maxRoleCount(ctx context.Context) (int, error) {
+	p, err := s.platformSettings(ctx)
+	return p.MaxRoleCount, err
 }
 
 func (s *Server) platformSettings(ctx context.Context) (PlatformSettings, error) {
