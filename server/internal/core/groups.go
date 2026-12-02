@@ -81,7 +81,7 @@ func LoadGroupFacts(ctx context.Context, q DB, projectID, threadID string) (Grou
 		return f, err
 	}
 	panels, err := rawAll[row](ctx, q, `SELECT p.conversation_id, p.branch AS name, p.groups, p.state FROM at_panels p
-		WHERE p.conversation_id IN (`+groupThreads+`)`, projectID, threadID)
+		WHERE p.conversation_id IN (`+groupThreads+`) ORDER BY p.created_at`, projectID, threadID)
 	for _, r := range panels {
 		f.Panels[GroupKey(r.ConversationID, r.Name)] = r.Groups
 		for _, g := range r.Groups {

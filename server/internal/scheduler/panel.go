@@ -1,7 +1,6 @@
 package scheduler
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -70,8 +69,12 @@ func (s *Scheduler) EnsurePanel(ctx context.Context, tx *core.Tx, th core.Thread
 // absorption) or a task on a panel branch that ended.
 func panelRetry(ctx context.Context, tx *core.Tx, task core.Task) error {
 	if task.Group != "" {
-		if ps, err := core.PanelsWith(ctx, tx, task.ConversationID, []string{task.Group}); err != nil || len(ps) > 0 {
-			return cmp.Or(err, inPanel(task.Group, ps[len(ps)-1]))
+		if err := core.LockPanels(ctx, tx, task.ConversationID); err != nil { // as checkGroup: EnsurePanel waits
+			return err
+		}
+		ps, err := core.PanelsWith(ctx, tx, task.ConversationID, []string{task.Group})
+		if err := groupInPanel(task.Group, ps, err); err != nil {
+			return err
 		}
 	}
 	if task.TargetBranch == "" {
@@ -82,6 +85,15 @@ func panelRetry(ctx context.Context, tx *core.Tx, task core.Task) error {
 		return endedPanel(p, p.Branch)
 	}
 	return ignoreMissing(err)
+}
+
+// groupInPanel refuses a task of a group absorbed by a panel branch (the latest of ps, oldest
+// first), or passes on the error of reading them.
+func groupInPanel(group string, ps []core.Panel, err error) error {
+	if err != nil || len(ps) == 0 {
+		return err
+	}
+	return inPanel(group, ps[len(ps)-1])
 }
 
 // unfinishedWork refuses a panel branch while a candidate of its groups is still at work: what it

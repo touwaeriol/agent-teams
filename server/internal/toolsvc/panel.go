@@ -31,21 +31,24 @@ func (panelSide) Landing(context.Context, *core.Tx, core.Thread, core.Meeting, c
 }
 
 // Drop gives up the meeting's groups as drop_group does: the other meetings on them and their
-// unfinished tasks are cancelled first, then the empty absorb is recorded.
+// unfinished tasks are cancelled first, then the empty absorb is recorded; a refusal undoes the
+// cancellations too (the meeting still ends, the lead is told).
 func (p panelSide) Drop(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting) error {
 	groups, err := scheduler.RefGroups(ctx, tx, m)
 	if err != nil || len(groups) == 0 {
 		return err
 	}
 	reason := "会议 " + m.ID + " 决定都不采纳（synth=none）"
-	if _, err := p.s.cancelGroupMeetings(ctx, tx, th, groups, m.ID, reason); err != nil {
+	return tx.Savepoint(ctx, func(sub *core.Tx) error {
+		if _, err := p.s.cancelGroupMeetings(ctx, sub, th, groups, m.ID, reason); err != nil {
+			return err
+		}
+		if _, err := p.s.cancelGroupTasks(ctx, sub, th, groups, reason); err != nil {
+			return err
+		}
+		_, err := p.s.sched.DropPanel(ctx, sub, th, m.ID, groups)
 		return err
-	}
-	if _, err := p.s.cancelGroupTasks(ctx, tx, th, groups, reason); err != nil {
-		return err
-	}
-	_, err = p.s.sched.DropPanel(ctx, tx, th, m.ID, groups)
-	return err
+	})
 }
 
 // checkTarget checks and records the panel branch of an assign_task(target_branch) before the
