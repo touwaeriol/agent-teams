@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/riverqueue/river"
+
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/testdb"
 )
@@ -235,4 +237,51 @@ func TestOneAtATime(t *testing.T) {
 	if cronRuns.Load() != 0 {
 		t.Fatal("a cron task ran at start")
 	}
+}
+
+// TestQueuesFitThePool: running tasks (two connections each: the lock and the work) plus the
+// default queue leave room in the pool; the defaults stay for a large pool.
+func TestQueuesFitThePool(t *testing.T) {
+	for _, conns := range []int32{1, 4, 12, 32, 200} {
+		q := queues(conns)
+		tasks, other := q[Queue].MaxWorkers, q[river.QueueDefault].MaxWorkers
+		if tasks < 1 || other < 1 || tasks > 16 || other > 4 {
+			t.Fatalf("pool %d: tasks %d, default %d", conns, tasks, other)
+		}
+		if conns >= 12 && int32(2*tasks+other) >= conns {
+			t.Fatalf("pool %d: tasks %d and default %d can take every connection", conns, tasks, other)
+		}
+	}
+	if q := queues(200); q[Queue].MaxWorkers != 16 || q[river.QueueDefault].MaxWorkers != 4 {
+		t.Fatalf("large pool %+v", q)
+	}
+}
+
+// TestManyTasksSmallPool: more periodic tasks than pool connections, each using the database
+// while it holds its lock, all run at start (the production deadlock of 2026-12-02).
+func TestManyTasksSmallPool(t *testing.T) {
+	st, err := store.Open(context.Background(), testdb.Migrated(t)+"&pool_max_conns=6")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	r := New(st.Pool, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r.Poll, r.FetchPoll = 20*time.Millisecond, 20*time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var ran atomic.Int32
+	for i := range 10 {
+		r.Add(Job{Name: "t" + string(rune('a'+i)), Title: "t", Every: time.Hour,
+			Run: func(ctx context.Context, _ Trigger) (string, error) {
+				time.Sleep(50 * time.Millisecond)
+				var one int
+				err := st.Pool.SQL().QueryRowContext(ctx, `SELECT 1`).Scan(&one)
+				ran.Add(1)
+				return "", err
+			}})
+	}
+	if err := r.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "every task's run at start", func() bool { return ran.Load() == 10 })
 }

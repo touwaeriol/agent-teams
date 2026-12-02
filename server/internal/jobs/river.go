@@ -66,10 +66,7 @@ func (r *Registry) Build() error {
 	}
 	poll := orDefault(r.FetchPoll, DefaultFetchPoll)
 	c, err := river.NewClient(riverdatabasesql.New(r.DB.SQL()), &river.Config{
-		Queues: map[string]river.QueueConfig{
-			river.QueueDefault: {MaxWorkers: 4},
-			Queue:              {MaxWorkers: 16},
-		},
+		Queues:     queues(r.DB.MaxConns()),
 		Workers:    r.workers,
 		JobTimeout: 2 * time.Minute,
 		// database/sql has no LISTEN: workers poll for due jobs.
@@ -81,6 +78,18 @@ func (r *Registry) Build() error {
 	})
 	r.client = c
 	return err
+}
+
+// queues sizes River's workers to the database pool: a running task holds its advisory-lock
+// connection and needs another to work (tryLock), so tasks running at once must stay well below
+// the pool or they all wait on each other (2026-12-02: a 12th periodic task deadlocked a 12-connection
+// pool). Tasks get a quarter of the pool, the default queue a sixth, leaving the rest to requests.
+func queues(maxConns int32) map[string]river.QueueConfig {
+	clamp := func(n, lo, hi int32) int { return int(max(lo, min(n, hi))) }
+	return map[string]river.QueueConfig{
+		river.QueueDefault: {MaxWorkers: clamp(maxConns/6, 1, 4)},
+		Queue:              {MaxWorkers: clamp(maxConns/4, 1, 16)},
+	}
 }
 
 // ErrNotBuilt is an insert before Build.
