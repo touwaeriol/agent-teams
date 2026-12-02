@@ -370,3 +370,104 @@ func must[T any](v T, err error) T {
 	}
 	return v
 }
+
+// closingMeeting inserts a meeting the lead hosts, ready for end_meeting, referring to the tasks.
+func (pw *panelWorld) closingMeeting(t *testing.T, id, lander string, tasks ...string) {
+	t.Helper()
+	pw.meetingRow(t, id, core.MeetingClosing, tasks...)
+	pw.sql(t, `UPDATE at_meetings SET host = '"lead"', lander = $3 WHERE conversation_id = $1 AND id = $2`, pw.th.ID, id, lander)
+}
+
+// pushNothing answers the next push as having no commits to deliver.
+func (pw *panelWorld) pushNothing(t *testing.T) {
+	t.Helper()
+	ctx, cancel := pw.w.waitCtx()
+	defer cancel()
+	f, err := pw.n.Wait(ctx, protocol.TypeGitPush, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p protocol.GitPush
+	_ = f.Decode(&p)
+	yes := true
+	if _, err := pw.n.Send(ctx, protocol.TypeGitResult, protocol.GitResult{JobID: p.JobID, Ok: true, Unchanged: &yes}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestPanelEndMeeting (§4.2, §4.3, §5.8 through end_meeting): a lander who wrote a candidate gets
+// the landing (the panel branch is recorded before the assignment); synth=none absorbs without
+// changes, and its platform entry that cannot merge is cancelled (nobody to fix it) instead of
+// holding the queue; a merged group can be dropped again harmlessly.
+func TestPanelEndMeeting(t *testing.T) {
+	pw := newPanelWorld(t)
+	pw.candidates(t, "g1", "g2")
+	pw.gh.commit("sha-a", "sha-main")
+	pw.gh.commit("sha-b", "sha-main")
+
+	pw.closingMeeting(t, "m1", "dev-1", "t1")
+	pw.lead.mustCall("end_meeting", map[string]any{"meeting_id": "m1", "conclusion": "用 A", "synth": "as_is", "base": "t1", "disputes": []string{}})
+	land := pw.taskRow(t, pw.th.ID, "t3")
+	if land.Assignee != "dev-1" || land.TargetBranch != "panel/1/m1" || !slices.Equal(pw.panel(t, "panel/1/m1").Groups, []string{"g1"}) {
+		t.Fatalf("landing %+v", land)
+	}
+	eventually(t, "the author lands it", func() bool { return pw.taskRow(t, pw.th.ID, "t3").ClaimedBy == "dev-1" })
+
+	pw.gh.setConflict("o/r", "panel/1/m2", true)
+	pw.closingMeeting(t, "m2", "", "t2")
+	pw.lead.mustCall("end_meeting", map[string]any{"meeting_id": "m2", "conclusion": "都不要", "synth": "none", "disputes": []string{}})
+	eventually(t, "the empty absorb is queued", func() bool { return pw.panel(t, "panel/1/m2").Absorb == core.AbsorbQueued })
+	if c := pw.gh.created(); len(c) != 1 || !slices.Equal(pw.gh.parentsOf(c[0]), []string{"sha-main", "sha-b"}) {
+		t.Fatalf("absorb commits %v", c)
+	}
+	pw.lead.expectSend("[Merge · 合并冲突 · platform] panel/1/m2")
+	eventually(t, "the platform entry is cancelled, not fixed", func() bool {
+		return pw.count(t, `SELECT count(*) FROM at_merge_queue WHERE thread_id = ? AND head_branch = 'panel/1/m2' AND status = 'cancelled'`, pw.th.ID) == 1
+	})
+	if n := pw.count(t, `SELECT count(*) FROM at_tasks WHERE conversation_id = ? AND kind = 'fix'`, pw.th.ID); n != 0 {
+		t.Fatalf("%d fix tasks for the platform's absorb", n)
+	}
+
+	pw.sql(t, `UPDATE at_panels SET state = 'merged' WHERE conversation_id = $1 AND branch = 'panel/1/m1'`, pw.th.ID)
+	if res := pw.lead.call("drop_group", map[string]any{"group": "g1"}); !res.Ok || strings.Contains(text(res), "absorbed") {
+		t.Fatalf("drop_group of a merged group: ok=%v %s", res.Ok, text(res))
+	}
+	if n := pw.count(t, `SELECT count(*) FROM at_panels WHERE conversation_id = ?`, pw.th.ID); n != 2 {
+		t.Fatalf("%d panel rows after dropping a merged group", n)
+	}
+}
+
+// TestPanelNoCode (§4.2 step 1, §4.3 step 4, §10 test 9): candidates without commits get no panel
+// branch: a landing on them is refused, a meeting on them lands nothing, and dropping a group whose
+// member took it but committed nothing creates no branch and frees the member.
+func TestPanelNoCode(t *testing.T) {
+	pw := newPanelWorld(t)
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "research A", "main": "做", "group": "g1"})
+	pw.take(t, "dev-1", "research A", "sha-main")
+	callID := pw.agents["dev-1"].startCall("complete_task", `{"task_id":"t1","summary":"调研结论"}`)
+	pw.pushNothing(t)
+	if res := pw.agents["dev-1"].result(callID); !res.Ok {
+		t.Fatalf("t1: %s", text(res))
+	}
+	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "做", "target_branch": "panel/1/g1"}), "没有代码候选")
+	pw.closingMeeting(t, "m1", "dev-2", "t1")
+	pw.lead.mustCall("end_meeting", map[string]any{"meeting_id": "m1", "conclusion": "用 A", "synth": "as_is", "base": "t1", "disputes": []string{}})
+	if n := pw.count(t, `SELECT count(*) FROM at_tasks WHERE conversation_id = ? AND target_branch <> ''`, pw.th.ID); n != 0 {
+		t.Fatal("a meeting without code candidates assigned a landing")
+	}
+
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "cand B", "main": "做", "group": "g2"})
+	pw.take(t, "dev-2", "cand B", "sha-main")
+	pw.lead.mustCall("drop_group", map[string]any{"group": "g2"})
+	pw.pushNothing(t) // the cancel push: nothing committed
+	eventually(t, "the drop ends without a branch", func() bool {
+		var n int
+		pw.w.e.Core.Pool.Gorm(pw.w.ctx).Raw(`SELECT count(*) FROM at_panels WHERE conversation_id = ? AND state <> 'merged'`, pw.th.ID).Scan(&n)
+		pw.w.e.Delivery.SettlePanels(pw.w.ctx, pw.th.ID)
+		return n == 0
+	})
+	if _, ok := pw.gh.ref("panel/1/g2"); ok || len(pw.gh.created()) != 0 {
+		t.Fatal("a drop with nothing pushed created a branch")
+	}
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "plain after", "main": "做"})
+}
