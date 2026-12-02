@@ -92,7 +92,16 @@ type Employee struct {
 	// CurrentThreadID is where a project member works: its current task's thread, or the thread
 	// of its latest session (shared-members.md §2). Nil for the coordinator, leads, legacy members.
 	CurrentThreadID *string
+	// Bound is the agent and model its current task binds it to (#93): loaded with the task
+	// (BindTask) where sessions are opened and models applied, never stored on the row.
+	Bound TaskBinding `gorm:"-"`
 }
+
+// TaskBinding is a task's agent and model (assign_task agent, model; '' = not bound).
+type TaskBinding struct{ Agent, Model string }
+
+// Set reports whether the binding restricts anything.
+func (b TaskBinding) Set() bool { return b.Agent != "" || b.Model != "" }
 
 // Solo reports whether the thread is a session's (多仓库会话): its lead is the one writing
 // employee the user talks to directly (store.Role.Solo in the role snapshot).
@@ -110,7 +119,10 @@ func (t Thread) Solo() bool {
 func (e Employee) Agent() (store.RoleAgent, bool) { return e.spec().Agent(e.AgentID, e.Runtime) }
 
 // Agents are the enabled role agents the employee's sessions may run on.
-func (e Employee) Agents() []store.RoleAgent { return e.spec().EnabledAgents() }
+// A task binding (Bound) narrows them to the agents it allows (store.MatchAgents).
+func (e Employee) Agents() []store.RoleAgent {
+	return store.MatchAgents(e.spec().EnabledAgents(), e.Bound.Agent, e.Bound.Model)
+}
 
 // spec is the employee's role copy; one from before roles had several runtimes runs the
 // employee's runtime (with the copy's model).
@@ -262,7 +274,20 @@ type Task struct {
 	// Attachments the task carries (assign_task attachments): every brief of it, rework
 	// included, delivers them to the member (#58).
 	Attachments []AttachmentRef `gorm:"serializer:jsonb"`
+	// Agent and Model bind the task to one agent of its role (a role agent id or a runtime) and a
+	// model for its session ('' = any / the usual order, #93).
+	Agent string
+	Model string
+	// Group is the independent execution group, MeetingID the meeting of an attendance task,
+	// TargetBranch the panel branch the task works on, Verdict a group review's verdict (#93).
+	Group        string `gorm:"column:task_group"`
+	MeetingID    string
+	TargetBranch string
+	Verdict      string
 }
+
+// Binding is the agent and model the task binds its session to.
+func (t Task) Binding() TaskBinding { return TaskBinding{Agent: t.Agent, Model: t.Model} }
 
 // TaskSync is one repository's pre-task sync result (Error when the job failed).
 type TaskSync struct {

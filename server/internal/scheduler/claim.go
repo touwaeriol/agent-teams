@@ -128,7 +128,10 @@ func seatsOf(idle []core.IdleMember, repos map[string][]string) []seat {
 	out := make([]seat, len(idle))
 	for i, m := range idle {
 		out[i] = seat{Name: m.Name, Role: m.Role, Legacy: deref(m.ThreadID), Thread: m.Thread, TurnThread: m.TurnThread,
-			Repos: repos[m.Thread]}
+			Repos: repos[m.Thread], Agents: m.Agents()}
+		if a, ok := m.Agent(); ok {
+			out[i].Agent = a.ID
+		}
 	}
 	return out
 }
@@ -139,7 +142,8 @@ func jobsOf(queue []core.QueuedTask, repos map[string][]string) []job {
 		th := q.ConversationID
 		j := job{Thread: th, Role: q.Role, Gate: q.CreatedBy == "platform", OnlyRoles: q.OnlyRoles,
 			ReservedFor: q.ReservedFor, ReservedUntil: q.ReservedUntil, DepWorkers: q.DepWorkers, Repos: repos[th], NotBy: q.NotBy,
-			Legacy: q.Legacy, Priority: q.Priority, Downstream: q.Downstream, Ready: q.Ready, Created: q.CreatedAt}
+			Legacy: q.Legacy, Priority: q.Priority, Downstream: q.Downstream, Ready: q.Ready, Created: q.CreatedAt,
+			Agent: q.Agent, Model: q.Model}
 		if Named(q.Task) && q.NamedActive {
 			j.Named = q.Assignee // a task named to a retired member goes to the role's pool
 		}

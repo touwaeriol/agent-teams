@@ -53,16 +53,33 @@ type Runtime struct {
 	// NeedsHelloReady: may only run on nodes whose hello reports the runtime installed and logged
 	// in (it has no node.usage report to tell whether it is logged in).
 	NeedsHelloReady bool
+	// ForeignModels are prefixes of model ids that obviously belong to another runtime (a task
+	// bound to a model goes only to runtimes that can run it, #93).
+	ForeignModels []string
+}
+
+// Runs reports whether the runtime can plausibly run model: nothing about it names another
+// runtime's family (models are typed by hand; there is no list to check them against).
+func (r Runtime) Runs(model string) bool {
+	m := strings.ToLower(model)
+	for _, p := range r.ForeignModels {
+		if strings.HasPrefix(m, p) {
+			return false
+		}
+	}
+	return true
 }
 
 // order is the registry's display order; the first entry is the default runtime.
 var order = []Runtime{
 	{ID: Claude, Title: "Claude Code", YAMLType: "claude_code", TeamType: "claude_code", DefaultModel: ClaudeDefaultModel,
 		SlashCommands: true, LiveModeSwitch: true, ModeSwitchNow: true, CanCoordinate: true, CanLead: true, Efforts: true,
-		Modes: []string{"auto", "default", "acceptEdits", "plan", "bypassPermissions"}},
+		Modes:         []string{"auto", "default", "acceptEdits", "plan", "bypassPermissions"},
+		ForeignModels: []string{"gpt-", "o1", "o3", "o4", "codex", "gemini"}},
 	// Codex: auto = workspace-write + on-request with approvals reviewed by its auto_review subagent.
 	{ID: Codex, Title: "Codex", YAMLType: "codex", TeamType: "codex", NeedsIsolation: true, LiveModeSwitch: true, Efforts: true,
-		Modes: []string{"auto", "default", "bypassPermissions"}},
+		Modes:         []string{"auto", "default", "bypassPermissions"},
+		ForeignModels: []string{"claude", "opus", "sonnet", "haiku", "fable", "gemini"}},
 	// Google Antigravity CLI (agy) in its headless stream-json mode; agy picks the model when none is set, and it has no
 	// usage API. It may lead a thread (read-only by the daemon's rules, not a sandbox) but not
 	// coordinate. Its effort is part of the model id (switching effort = switching model).

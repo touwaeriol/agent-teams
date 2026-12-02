@@ -63,7 +63,9 @@ func (s *Service) assignTask(ctx context.Context, tx *core.Tx, c *call) (Result,
 		return Result{}, err
 	}
 	task, pooled, err := s.sched.Assign(ctx, tx, scheduler.Assignment{Thread: t, Assignee: in.Assignee, Instruction: instruction,
-		Main: in.Main, DependsOn: deps, Kind: kind, CreatedBy: "lead", Attachments: files})
+		Main: in.Main, DependsOn: deps, Kind: kind, CreatedBy: "lead", Attachments: files,
+		Bind: core.TaskBinding{Agent: deref(in.Agent), Model: deref(in.Model)}, Group: derefAs(in.Group),
+		TargetBranch: derefAs(in.TargetBranch)})
 	if err != nil {
 		return Result{}, err
 	}
@@ -136,7 +138,17 @@ func summaryOf(ctx context.Context, q core.DB, t core.Task) protocol.TaskSummary
 	if title := mainTitle(ctx, q, t); title != "" {
 		sum.Main = &title
 	}
+	sum.Agent, sum.Model, sum.Group = optional(t.Agent), optional(t.Model), optional(t.Group)
+	sum.MeetingID, sum.TargetBranch = optional(t.MeetingID), optional(t.TargetBranch)
 	return sum
+}
+
+// optional is v, or nil when it is empty (an absent field of a tool result).
+func optional(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
 }
 
 func mainTitle(ctx context.Context, q core.DB, t core.Task) string {
@@ -526,4 +538,12 @@ func (s *Service) tellUser(ctx context.Context, tx *core.Tx, c *call) (Result, e
 		return Result{}, err
 	}
 	return okText("sent to the user"), nil
+}
+
+// derefAs is the string a typed optional tool field holds ("" when absent).
+func derefAs[T ~string](p *T) string {
+	if p == nil {
+		return ""
+	}
+	return string(*p)
 }
