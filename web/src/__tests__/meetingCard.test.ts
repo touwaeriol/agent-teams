@@ -14,7 +14,7 @@ const meeting = (host: string): MeetingView =>
   ({
     id: "m3", thread_no: 12, topic: "会审", state: "open", solo: false, wait_for: [], refs: [], dropped: [], writer: "qa-1", host, lander: "", max_minutes: 30, max_turns: 4, gather_min: 10,
     participants: [{ spec: "t22", name: "rev-1", task_id: "t24", state: "present", said: 1 }, { spec: "t23", name: "qa-1", task_id: "t25", state: "present", said: 2 }],
-    opened_at: null, deadline: null, last_said_at: null, result: {}, record_id: "", created_by: "lead-12", created_at: "", main_task_id: null,
+    opened_at: null, deadline: null, last_said_at: null, result: {}, record_id: "", created_by: "lead-12", created_at: "", main_task_id: null, panel_branch: "", panel_state: "",
   }) as MeetingView;
 
 function render(host: string) {
