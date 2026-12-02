@@ -16,14 +16,12 @@ const FeatureAgentSpec = "agent_spec"
 // What the daemon derives itself is listed on protocol.AgentSpec.
 func buildAgentSpec(in sessionInput) protocol.AgentSpec {
 	e := in.emp
+	b := e.Spec.BuiltinTools.Normalized()
 	a := protocol.AgentSpec{Instructions: in.system, Model: core.Model(e, in.project), Profile: profileOf(e),
 		Permission: protocol.AgentSpecPermissionAsk, Mode: agentMode(in), MaxTurns: e.Spec.MaxTurns,
-		BuiltinTools:    protocol.BuiltinTools{Mode: protocol.BuiltinToolsModeAll, Tools: []string{}},
+		BuiltinTools:    protocol.BuiltinTools{Mode: protocol.BuiltinToolsMode(b.Mode), Tools: b.Tools},
 		AllowedTools:    mergeLists(e.Spec.AllowedTools, in.rules),
 		DisallowedTools: mergeLists(e.Spec.DisallowedTools)}
-	if b := e.Spec.BuiltinTools.Normalized(); b.Mode != "" {
-		a.BuiltinTools = protocol.BuiltinTools{Mode: protocol.BuiltinToolsMode(b.Mode), Tools: b.Tools}
-	}
 	if Bypass(e) {
 		a.Permission = protocol.AgentSpecPermissionBypass
 	}
@@ -89,9 +87,12 @@ func agentMode(in sessionInput) protocol.AgentSpecMode {
 }
 
 // agentEffort is the effort the session runs with: Claude's project / role effort (a session's
-// pick first); the other runtimes only take an effort picked in a session's controls.
+// pick first); the other runtimes only take an effort picked in a session's controls, by a
+// writer (codexOptions applies soloCodex only to sessions that are not read-only).
 func agentEffort(in sessionInput) string {
-	if runtimes.Of(in.emp.Runtime).ID != runtimes.Claude && !(in.emp.Spec.Solo && in.controls) {
+	e := in.emp
+	sessionPick := e.Spec.Solo && in.controls && profileOf(e) == protocol.AgentSpecProfileWriter
+	if runtimes.Of(e.Runtime).ID != runtimes.Claude && !sessionPick {
 		return ""
 	}
 	return soloEffort(in.emp, in.project)

@@ -101,7 +101,7 @@ func normalizeOne(r *store.Role, looks office.Looks) {
 	r.Servers = dedupe(r.Servers)
 	r.HiddenCommands = dedupe(r.HiddenCommands)
 	r.Commands = composer.NormalizeCommands(r.Commands)
-	r.BuiltinTools = r.BuiltinTools.Normalized()
+	r.BuiltinTools = normalizeBuiltin(r.BuiltinTools)
 	normalizeContext(r)
 }
 
@@ -419,7 +419,22 @@ func commandProblems(path string, r *store.Role) []Problem {
 // builtinModes are the valid builtin_tools modes.
 var builtinModes = []string{store.BuiltinAll, store.BuiltinAllow, store.BuiltinDeny}
 
-// builtinProblems checks a role's builtin_tools: a known mode and no empty tool name.
+// normalizeBuiltin fills builtin_tools' defaults and trims the tool names, keeping each once (an
+// empty name stays for builtinProblems to report).
+func normalizeBuiltin(b store.BuiltinTools) store.BuiltinTools {
+	b = b.Normalized()
+	tools := []string{}
+	for _, t := range b.Tools {
+		if t = strings.TrimSpace(t); t == "" || !slices.Contains(tools, t) {
+			tools = append(tools, t)
+		}
+	}
+	b.Tools = tools
+	return b
+}
+
+// builtinProblems checks a role's builtin_tools: a known mode and no empty tool name. allow with
+// no tools is valid: only the tools the platform needs.
 func builtinProblems(path string, b store.BuiltinTools) []Problem {
 	var out []Problem
 	if !slices.Contains(builtinModes, b.Mode) {
