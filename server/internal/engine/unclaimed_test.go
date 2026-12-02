@@ -56,8 +56,11 @@ func TestReviewThreadClaimsAssignedTasks(t *testing.T) {
 //     explicitly assigned to it (#64 t15 scenario: lead messaged dev-1 directly while t15 was pending).
 //  2. Completing a generic unclaimed pooled task or another member's task is refused with "is not yours",
 //     stating the task's current status, owner/assignee, unmet dependencies, and the caller's own task.
+//
+// The periodic sweep is off: a sweep landing between inserting t2/t3 and completing t2 would claim
+// both itself (t2 → dev-1, t3 → dev-2) and break the claim-on-complete steps below.
 func TestCompleteUnclaimedNamedTaskAndNotYoursDetail(t *testing.T) {
-	tm := sharedTeam(t)
+	tm := sharedTeamWith(t, func(e *engine.Engine) { e.Sched.Interval = time.Hour })
 	th, lead := tm.openThread(t, "Ownership", nil)
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "warmup", "main": "做"})
 	dev1, _ := startTask(t, tm, "dev-1", "warmup")
