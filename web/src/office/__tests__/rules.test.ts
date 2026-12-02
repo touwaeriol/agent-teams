@@ -29,6 +29,13 @@ describe("matchRule", () => {
     expect(pick({ state: "running", substate: "ci" }).place).toBe("anchor:machineWatch");
   });
 
+  it("meeting attendees sit at the decision table whatever they are doing, but stay grey when offline (#93)", () => {
+    for (const state of ["typing", "thinking", "waiting", "idle", "reading"] as const) expect(pick({ state, task_kind: "meeting" })).toMatchObject({ place: "anchor:decisionSeats", anim: "sit", bubble: "会议中" });
+    expect(pick({ state: "offline", task_kind: "meeting" }).place).toBe("seat");
+    expect(pick({ state: "broken", task_kind: "meeting" }).overlay).toBe("smoke");
+    expect(defaultLayout().anchors.decisionSeats?.points).toHaveLength(6);
+  });
+
   it("covers reviewing, committing, merging and rate limits", () => {
     expect(pick({ state: "reading", task_kind: "review" })).toMatchObject({ bubble: "审查中" });
     expect(pick({ state: "running", substate: "git_push" })).toMatchObject({ bubble: "提交代码" });

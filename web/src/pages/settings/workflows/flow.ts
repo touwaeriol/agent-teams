@@ -11,6 +11,7 @@ export const STEP_KINDS: { value: StepKind; label: string; hint: string }[] = [
   { value: "review", label: $t("审查"), hint: $t("检查上一步的结果，不通过可以退回") },
   { value: "decision", label: $t("决策"), hint: $t("拍板选方案，不通过可以退回") },
   { value: "approval", label: $t("等我确认"), hint: $t("组长问你，你确认后才继续") },
+  { value: "meeting", label: $t("会议合并"), hint: $t("连进来的审核者开会讨论，把几份结果合成一份") },
 ];
 
 export const EDGE_KINDS: { value: EdgeKind; label: string }[] = [

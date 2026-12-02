@@ -181,7 +181,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
             </Field>
           </div>
 
-          <FlowEditor :key="current.id ?? 'new'" :model-value="current.draft" :roles="choices" @update:model-value="edit" />
+          <FlowEditor :key="current.id ?? 'new'" :model-value="current.draft" :roles="choices" :team="roles.data.value?.roles ?? []" @update:model-value="edit" />
 
           <p v-if="loose.length" class="text-[13px] text-amber-700 dark:text-amber-300">{{ $t("这些步骤还没连线：{loose}。组长会把它们当作和别的步骤无关、可以单独做的事。", { loose: loose.join("、") }) }}</p>
 

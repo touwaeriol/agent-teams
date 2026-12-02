@@ -4306,8 +4306,8 @@ export interface StateRule {
      * @minItems 1
      */
     taskKind?: [
-      "work" | "fix" | "review" | "decision" | "test",
-      ...("work" | "fix" | "review" | "decision" | "test")[]
+      "work" | "fix" | "review" | "decision" | "test" | "meeting",
+      ...("work" | "fix" | "review" | "decision" | "test" | "meeting")[]
     ];
   };
   place: Place;
