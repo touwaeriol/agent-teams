@@ -182,7 +182,13 @@ func (m Meeting) Present() []string {
 	return out
 }
 
-// Speaks reports whether name is the writer or the host (no message limit, may speak in closing).
+// RestAbsent reports whether every attendee not present is absent (none awaited, none left).
+func (m Meeting) RestAbsent() bool {
+	return !slices.ContainsFunc(m.Participants, func(a Attendee) bool {
+		return a.State != AttendeePresent && a.State != AttendeeAbsent
+	})
+}
+
 // Solo reports whether one attendee closes the meeting alone, as writer and host: never with the
 // lead hosting; while gathering, a meeting called with one attendee; once it talks, one attendee
 // present and every other one absent (one who came and left took part: no solo).
@@ -193,11 +199,10 @@ func (m Meeting) Solo() bool {
 	case m.State == MeetingGathering:
 		return len(m.Participants) == 1
 	}
-	return len(m.Present()) == 1 && !slices.ContainsFunc(m.Participants, func(a Attendee) bool {
-		return a.State != AttendeePresent && a.State != AttendeeAbsent
-	})
+	return len(m.Present()) == 1 && m.RestAbsent()
 }
 
+// Speaks reports whether name is the writer or the host (no message limit, may speak in closing).
 func (m Meeting) Speaks(name string) bool { return m.Writer.Name == name || m.Host.Name == name }
 
 func meetings(ctx context.Context, q DB) *gorm.DB { return q.Gorm(ctx).Model(&Meeting{}) }

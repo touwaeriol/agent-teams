@@ -373,3 +373,31 @@ func TestMeetingOthersLeftNoSolo(t *testing.T) {
 		t.Fatalf("record:\n%s", record)
 	}
 }
+
+// TestMeetingLeadHostsOneAtReady: with the lead hosting and one attendee left when the meeting is
+// ready, the lead stays host: the ready note and the brief say the lead ends it after the result,
+// not a solo close.
+func TestMeetingLeadHostsOneAtReady(t *testing.T) {
+	tm := meetingTeam(t, 2)
+	th, lead := tm.openThread(t, "Lead at ready", nil)
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "review it", "kind": "review", "main": "做"})
+	startMeetingCall(t, lead, map[string]any{"participants": []string{"dev-1", "dev-2"}, "wait_for": []string{"t1"}, "host": "lead"})
+	tm.sql(t, `UPDATE at_employees SET active = false WHERE project_id = $1 AND name = 'dev-2'`, tm.projectID)
+	dev1, _ := startTask(t, tm, "dev-1", "review it")
+	dev1.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "结论：通过"})
+	note := lead.expectSend("[Meeting m1 · 就绪]")
+	if strings.Contains(note.Text, "单人收尾") || !strings.Contains(note.Text, "由你确认并调用 end_meeting") {
+		t.Fatalf("ready note %s", note.Text)
+	}
+	brief := dev1.expectSend("会议 m1")
+	if strings.Contains(brief.Text, "单人收尾") || !strings.Contains(brief.Text, "主持人 组长") || !strings.Contains(brief.Text, "由组长确认后结会") {
+		t.Fatalf("brief:\n%s", brief.Text)
+	}
+	if mt := tm.meeting(t, th.ID, "m1"); mt.Host.Name != core.HostLead || mt.Writer.Name != "dev-1" || mt.Solo() {
+		t.Fatalf("roles %+v %+v", mt.Writer, mt.Host)
+	}
+	eventually(t, "m1 open", func() bool { return tm.meeting(t, th.ID, "m1").State == core.MeetingOpen })
+	dev1.mustCall("send_message", map[string]any{"to": "meeting", "text": "结果：以 A 为底"})
+	lead.mustCall("end_meeting", endArgs("m1"))
+	lead.expectSend("[Meeting m1 done]")
+}
