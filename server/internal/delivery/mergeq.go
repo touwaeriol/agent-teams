@@ -680,7 +680,7 @@ func (e *Engine) releaseTask(ctx context.Context, tx *core.Tx, entry core.MergeE
 	}
 	if task.Status != "merging" {
 		if mergeable[task.Status] {
-			return fmt.Sprintf("。合并条目已取消，原因解决后可以再调用 enqueue_merge(task_id=%s) 重新入队，不需要了就 cancel_task", task.ID), nil
+			return requeueHint(task, "。合并条目已取消，原因解决后可以再调用 enqueue_merge(task_id=%s) 重新入队，不需要了就 cancel_task"), nil
 		}
 		return "", nil
 	}
@@ -693,7 +693,16 @@ func (e *Engine) releaseTask(ctx context.Context, tx *core.Tx, entry core.MergeE
 	if _, err := e.sched.SetStatus(ctx, tx, task, "blocked"); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("。合并条目已取消，任务 %s 回到 blocked：原因解决后可以再调用 enqueue_merge(task_id=%s) 重新入队，不需要了就 cancel_task", task.ID, task.ID), nil
+	return requeueHint(task, "。合并条目已取消，任务 %[1]s 回到 blocked：原因解决后可以再调用 enqueue_merge(task_id=%[1]s) 重新入队，不需要了就 cancel_task"), nil
+}
+
+// requeueHint tells the lead how to queue the task again; an empty absorb (the platform's) is
+// absorbed again by drop_group instead, which the caller already says.
+func requeueHint(task core.Task, format string) string {
+	if task.CreatedBy == "platform" {
+		return ""
+	}
+	return fmt.Sprintf(format, task.ID)
 }
 
 // Hints fires when a merge hint arrives (the merge job then runs Tick at once).

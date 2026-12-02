@@ -427,6 +427,12 @@ func TestPanelEndMeeting(t *testing.T) {
 	if n := pw.count(t, `SELECT count(*) FROM at_tasks WHERE conversation_id = ? AND kind = 'fix'`, pw.th.ID); n != 0 {
 		t.Fatalf("%d fix tasks for the platform's absorb", n)
 	}
+	pw.gh.setConflict("o/r", "panel/1/m2", false)
+	pw.lead.mustCall("drop_group", map[string]any{"meeting_id": "m2"}) // the blocked absorb is cancelled and absorbed again
+	eventually(t, "the re-absorb merged", func() bool { return pw.panel(t, "panel/1/m2").State == core.PanelMerged })
+	if c := pw.gh.created(); len(c) != 1 {
+		t.Fatalf("the retry made another absorb commit: %v", c)
+	}
 
 	pw.sql(t, `UPDATE at_panels SET state = 'merged' WHERE conversation_id = $1 AND branch = 'panel/1/m1'`, pw.th.ID)
 	if res := pw.lead.call("drop_group", map[string]any{"group": "g1"}); !res.Ok || strings.Contains(text(res), "absorbed") {
