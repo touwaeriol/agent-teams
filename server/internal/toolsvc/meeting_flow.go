@@ -2,6 +2,7 @@ package toolsvc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -112,6 +113,11 @@ func (s *Service) checkMeetings(ctx context.Context, tx *core.Tx, conversationID
 func (s *Service) convene(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting, g taskGraph) error {
 	refs, droppedRefs := keptRefs(m.Refs, g)
 	attendees, droppedPeople := resolveAttendees(m.Participants, g)
+	attendees, retired, err := s.activeAttendees(ctx, tx, th, attendees)
+	if err != nil {
+		return err
+	}
+	droppedPeople = append(droppedPeople, retired...)
 	m.Refs, m.Participants = refs, attendees
 	m.Dropped = append(append(m.Dropped, droppedRefs...), droppedPeople...)
 	m.Writer = resolveRole(m.Writer, attendees, g)
@@ -140,6 +146,34 @@ func (s *Service) convene(ctx context.Context, tx *core.Tx, th core.Thread, m co
 		return err
 	}
 	return s.meetingLeadNote(ctx, tx, th, m, "", readyText(m))
+}
+
+// activeAttendees leaves out the attendees who are no active member any more (retired since the
+// meeting started): they are dropped, not called.
+func (s *Service) activeAttendees(ctx context.Context, tx *core.Tx, th core.Thread, in []core.Attendee) ([]core.Attendee, []core.MeetingDrop, error) {
+	var kept []core.Attendee
+	var dropped []core.MeetingDrop
+	for _, a := range in {
+		active, err := s.memberActive(ctx, tx, th, a.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !active {
+			dropped = append(dropped, core.MeetingDrop{Task: a.Spec.Task, Member: a.Name, Reason: "已退编"})
+			continue
+		}
+		kept = append(kept, a)
+	}
+	return kept, dropped, nil
+}
+
+// memberActive reports whether name is an active member of the thread's project.
+func (s *Service) memberActive(ctx context.Context, tx *core.Tx, th core.Thread, name string) (bool, error) {
+	e, err := core.EmployeeByName(ctx, tx, th.ProjectID, &th.ID, name)
+	if errors.Is(err, core.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && e.Active, err
 }
 
 func readyText(m core.Meeting) string {
@@ -208,11 +242,32 @@ func (s *Service) taskStarted(ctx context.Context, tx *core.Tx, task core.Task) 
 }
 
 // presence brings the attendees' states up to date with their tasks (running = present; a
-// present one whose task stopped running has left), moves the writer and host off attendees who
-// are not there, opens a gathering meeting once everybody came, and times out an open one nobody
-// is left in.
+// present one whose task stopped running has left; a waiting one who retired is absent), moves
+// the writer and host off attendees who are not there, opens a gathering meeting once nobody is
+// still awaited, and times out an open one nobody is left in. Nothing changed: nothing is written.
 func (s *Service) presence(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting) error {
-	running, err := s.runningAttendees(ctx, tx, m)
+	before := presenceKey(m)
+	if err := s.markPresence(ctx, tx, th, &m); err != nil {
+		return err
+	}
+	switch {
+	case m.State == core.MeetingGathering && gathered(m):
+		return s.openMeeting(ctx, tx, th, m)
+	case m.State != core.MeetingGathering && len(m.Present()) == 0:
+		return s.closeMeeting(ctx, tx, th, m, core.MeetingTimeout, &core.MeetingResult{Reason: "所有参会者都离开了"})
+	case m.State != core.MeetingGathering:
+		if err := s.replaceRoles(ctx, tx, th, &m); err != nil {
+			return err
+		}
+	}
+	if presenceKey(m) == before {
+		return nil
+	}
+	return s.saveMeeting(ctx, tx, th, m)
+}
+
+func (s *Service) markPresence(ctx context.Context, tx *core.Tx, th core.Thread, m *core.Meeting) error {
+	running, err := s.runningAttendees(ctx, tx, *m)
 	if err != nil {
 		return err
 	}
@@ -223,19 +278,38 @@ func (s *Service) presence(ctx context.Context, tx *core.Tx, th core.Thread, m c
 			a.State = core.AttendeePresent
 		case a.State == core.AttendeePresent:
 			a.State = core.AttendeeLeft
+		case a.State == core.AttendeeWaiting:
+			active, err := s.memberActive(ctx, tx, th, a.Name)
+			if err != nil {
+				return err
+			}
+			if !active {
+				a.State = core.AttendeeAbsent // retired after the meeting was called: its task is kept for nobody
+			}
 		}
 	}
-	if m.State == core.MeetingGathering && len(m.Present()) == len(m.Participants) {
-		return s.openMeeting(ctx, tx, th, m)
+	return nil
+}
+
+// gathered: somebody came and nobody is still awaited (every other attendee is absent).
+func gathered(m core.Meeting) bool {
+	return len(m.Present()) > 0 && !slices.ContainsFunc(m.Participants, func(a core.Attendee) bool {
+		return a.State != core.AttendeePresent && a.State != core.AttendeeAbsent
+	})
+}
+
+// presenceKey is what presence may change: the meeting's state, its roles and who is there.
+func presenceKey(m core.Meeting) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s|%s|%s", m.State, m.Writer.Name, m.Host.Name)
+	for _, a := range m.Participants {
+		fmt.Fprintf(&b, "|%s=%s", a.Name, a.State)
 	}
-	if m.State != core.MeetingGathering && len(m.Present()) == 0 {
-		return s.closeMeeting(ctx, tx, th, m, core.MeetingTimeout, &core.MeetingResult{Reason: "所有参会者都离开了"})
-	}
-	if m.State != core.MeetingGathering {
-		if err := s.replaceRoles(ctx, tx, th, &m); err != nil {
-			return err
-		}
-	}
+	return b.String()
+}
+
+// saveMeeting stores the meeting and updates its view and card.
+func (s *Service) saveMeeting(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting) error {
 	if err := core.SaveMeeting(ctx, tx, m); err != nil {
 		return err
 	}
@@ -362,7 +436,7 @@ func (s *Service) cancelMeeting(ctx context.Context, tx *core.Tx, th core.Thread
 // caller's transaction. The meeting's final state is stored first, so the meeting tasks ending
 // below do not come back here.
 func (s *Service) closeMeeting(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting, state string, res *core.MeetingResult) error {
-	talked := m.State != core.MeetingWaiting
+	talked := m.OpenedAt != nil // cancelled before it opened: no (empty) record
 	m.State, m.Result = state, res
 	if err := core.SaveMeeting(ctx, tx, m); err != nil {
 		return err
@@ -469,6 +543,8 @@ func endText(th core.Thread, m core.Meeting) string {
 		fmt.Fprintf(&b, "; panel branch %s (being created); landing task %s assigned to %s.", r.PanelBranch, r.LandingTask, m.Lander)
 	case r.Synth == "none":
 		b.WriteString("; nothing is kept: the candidates are absorbed without changes.")
+	case r.Reason != "":
+		fmt.Fprintf(&b, "; %s; assign the landing task yourself with target_branch=%q.", r.Reason, PanelBranch(th.No, m.ID))
 	default:
 		fmt.Fprintf(&b, "; assign the landing task with target_branch=%q when the candidates are code.", PanelBranch(th.No, m.ID))
 	}
@@ -507,10 +583,18 @@ func (s *Service) land(ctx context.Context, tx *core.Tx, th core.Thread, m *core
 	if m.MainTaskID != nil {
 		main = *m.MainTaskID
 	}
-	task, _, err := s.sched.Assign(ctx, tx, scheduler.Assignment{Thread: th, Assignee: m.Lander, Instruction: text, Main: main,
-		Kind: "work", CreatedBy: "lead", TargetBranch: branch})
-	if err != nil {
+	var task core.Task
+	err = tx.Savepoint(ctx, func(sub *core.Tx) error {
+		var err error
+		task, _, err = s.sched.Assign(ctx, sub, scheduler.Assignment{Thread: th, Assignee: m.Lander, Instruction: text, Main: main,
+			Kind: "work", CreatedBy: "lead", TargetBranch: branch})
 		return err
+	})
+	if err != nil {
+		// The result stands: the lead assigns the landing task instead (endText says why).
+		s.log.Warn("assign meeting landing task", "thread_id", th.ID, "meeting", m.ID, "lander", m.Lander, "err", err)
+		m.Result.Reason = fmt.Sprintf("落地任务没能自动派给 %s：%v", m.Lander, err)
+		return nil
 	}
 	m.Result.LandingTask, m.Result.PanelBranch = task.ID, branch
 	if s.Panels == nil {
@@ -674,6 +758,9 @@ func (s *Service) tickOpen(ctx context.Context, tx *core.Tx, th core.Thread, m c
 	switch {
 	case !now.Before(*m.Deadline):
 		m.State = core.MeetingClosing
+		if err := s.saveMeeting(ctx, tx, th, m); err != nil {
+			return err
+		}
 		if err := s.remind(ctx, tx, th, m, m.ID+":closing", []string{m.Writer.Name, m.Host.Name},
 			fmt.Sprintf("[Meeting %s · 时间到] 现在只有执笔人和主持人能发言：请执笔人给出结果、主持人确认后 end_meeting；%d 分钟内不收尾会议按超时结束。",
 				m.ID, int(MeetingGrace.Minutes()))); err != nil {

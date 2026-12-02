@@ -148,8 +148,10 @@ func jobsOf(queue []core.QueuedTask, repos map[string][]string) []job {
 			ReservedFor: q.ReservedFor, ReservedUntil: q.ReservedUntil, DepWorkers: q.DepWorkers, Repos: repos[th], NotBy: q.NotBy,
 			Legacy: q.Legacy, Priority: q.Priority, Downstream: q.Downstream, Ready: q.Ready, Created: q.CreatedAt,
 			Agent: q.Agent, Model: q.Model, Meeting: q.Kind == "meeting"}
-		if Named(q.Task) && q.NamedActive {
-			j.Named = q.Assignee // a task named to a retired member goes to the role's pool
+		if Named(q.Task) && (q.NamedActive || j.Meeting) {
+			// A task named to a retired member goes to the role's pool; a meeting task never does:
+			// nobody else attends in its place (the meeting counts the attendee absent).
+			j.Named = q.Assignee
 		}
 		out[i] = j
 	}
