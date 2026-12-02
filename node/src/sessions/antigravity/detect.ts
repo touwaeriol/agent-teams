@@ -223,14 +223,3 @@ export function writeAgySettings(home: string, env: Record<string, string | unde
   writeFileSync(file, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
   return true;
 }
-
-/** The deny rules of agy's settings.json (a session's --settings repeats them: it replaces the list). */
-export function agySettingsDeny(home: string): string[] {
-  try {
-    const s = JSON.parse(readFileSync(agySettingsFile(home), "utf8")) as { permissions?: { deny?: unknown } };
-    const deny = s.permissions?.deny;
-    return Array.isArray(deny) ? deny.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
