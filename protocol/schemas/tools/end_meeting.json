@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-teams.dev/schemas/tools/end_meeting.json",
   "title": "EndMeetingInput",
-  "description": "End a meeting. The host submits the result the writer gave in the meeting (only the host may); the lead may cancel instead (cancel=true, any state).",
+  "description": "End a meeting. The host submits the result the writer gave in the meeting (only the host may): conclusion, synth and disputes are required. The lead may cancel instead (cancel=true, any state; no result fields).",
   "x-tool": {
     "tiers": [
       "lead",
@@ -88,44 +88,6 @@
       "maxLength": 2000
     }
   },
-  "oneOf": [
-    {
-      "required": [
-        "cancel"
-      ],
-      "properties": {
-        "cancel": {
-          "const": true
-        }
-      },
-      "not": {
-        "anyOf": [
-          {
-            "required": [
-              "conclusion"
-            ]
-          },
-          {
-            "required": [
-              "synth"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "required": [
-        "conclusion",
-        "synth",
-        "disputes"
-      ],
-      "properties": {
-        "cancel": {
-          "const": false
-        }
-      }
-    }
-  ],
   "$defs": {
     "MeetingCandidate": {
       "title": "MeetingCandidate",

@@ -146,7 +146,7 @@ func jobsOf(queue []core.QueuedTask, repos map[string][]string) []job {
 		j := job{Thread: th, Role: q.Role, Gate: q.CreatedBy == "platform", OnlyRoles: q.OnlyRoles,
 			ReservedFor: q.ReservedFor, ReservedUntil: q.ReservedUntil, DepWorkers: q.DepWorkers, Repos: repos[th], NotBy: q.NotBy,
 			Legacy: q.Legacy, Priority: q.Priority, Downstream: q.Downstream, Ready: q.Ready, Created: q.CreatedAt,
-			Agent: q.Agent, Model: q.Model}
+			Agent: q.Agent, Model: q.Model, Meeting: q.Kind == "meeting"}
 		if Named(q.Task) && q.NamedActive {
 			j.Named = q.Assignee // a task named to a retired member goes to the role's pool
 		}
@@ -571,6 +571,9 @@ func (s *Scheduler) taskBrief(ctx context.Context, tx *core.Tx, t core.Thread, t
 	}
 	if len(mail) > 0 {
 		fmt.Fprintf(&b, "\n你有 %d 条未读留言，可用 read_messages 查看。\n", len(mail))
+	}
+	if task.Kind == "meeting" {
+		return b.String(), nil // the meeting ends it (end_meeting), not complete_task
 	}
 	fmt.Fprintf(&b, "\n你的分支：%s。做完后调用 complete_task(task_id=\"%s\", summary=…)。", task.Branch, task.ID)
 	return b.String(), nil

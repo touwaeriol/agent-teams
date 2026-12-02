@@ -562,15 +562,22 @@ func (o *Orchestrator) CleanEndedThreads(ctx context.Context) {
 		Scan(&rows).Error
 	o.logErr("list ended threads with leaked work", err)
 	for _, r := range rows {
-		err := o.core.InTx(ctx, func(tx *core.Tx) error {
-			if err := core.LockProject(ctx, tx, r.ProjectID); err != nil {
-				return err
+		// A deadlock victim (e.g. against a merge queue step on the same entries) is run again.
+		var err error
+		for range 3 {
+			err = o.core.InTx(ctx, func(tx *core.Tx) error {
+				if err := core.LockProject(ctx, tx, r.ProjectID); err != nil {
+					return err
+				}
+				if err := o.EndThreadWork(ctx, tx, r.ID); err != nil {
+					return err
+				}
+				return core.EndLeadSchedules(ctx, tx, r.ID)
+			})
+			if !store.IsRetryable(err) {
+				break
 			}
-			if err := o.EndThreadWork(ctx, tx, r.ID); err != nil {
-				return err
-			}
-			return core.EndLeadSchedules(ctx, tx, r.ID)
-		})
+		}
 		o.logErr("clean ended thread", err)
 	}
 	if len(rows) > 0 {
