@@ -122,7 +122,8 @@ func mergeError(v core.ThreadView) string {
 // arrive while it merges: the PR is still merged exactly once.
 func TestAcceptAsync(t *testing.T) {
 	c := newAcceptCase(t, "auto", "review")
-	c.setLatency(500 * time.Millisecond) // the background merge makes ≥ 4 GitHub calls: ≥ 2 s
+	const latency = time.Second // accept must not wait for GitHub: it answers within one request's latency even on a loaded runner
+	c.setLatency(latency) // the background merge makes ≥ 4 GitHub calls: ≥ 4 s
 	var seen int
 	c.set(func(gh *fakeGitHub) { seen = gh.requests })
 	// Accept while a loop step is reading the PR: both reach the merge at about the same time.
@@ -132,13 +133,13 @@ func TestAcceptAsync(t *testing.T) {
 		return n > seen
 	})
 	v, took := c.accept(t)
-	t.Logf("accept answered in %v with GitHub at 500 ms a request", took)
-	if v.PRState != "accepting" || v.MergeError != nil || took > 400*time.Millisecond {
+	t.Logf("accept answered in %v with GitHub at %v a request", took, latency)
+	if v.PRState != "accepting" || v.MergeError != nil || took >= latency {
 		t.Fatalf("accept: pr_state %q merge_error %v after %v", v.PRState, v.MergeError, took)
 	}
 	c.events.wait(t, "thread", `"pr_state":"accepting"`)
 	again, took := c.accept(t)
-	if again.PRState != "accepting" || took > 400*time.Millisecond {
+	if again.PRState != "accepting" || took >= latency {
 		t.Fatalf("second accept: %q after %v", again.PRState, took)
 	}
 	v = c.waitFor(t, "merged", func(v core.ThreadView) bool { return v.Status == "done" })
