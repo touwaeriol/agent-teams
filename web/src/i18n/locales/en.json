@@ -1699,6 +1699,8 @@
   "服务商": "Provider",
   "服务器": "Servers",
   "服务器 Git 令牌清理": "Server Git token cleanup",
+  "仓库重新关联": "Repository relink",
+  "断开 GitHub 连接后再重新授权时，把失去连接的项目仓库接回能访问它们的连接": "After a GitHub connection is removed and authorized again, re-attaches project repositories that lost their connection to one that can reach them",
   "服务器出示的主机密钥": "Host key presented by the server",
   "服务器出错了": "Something went wrong on the server",
   "服务器已删除": "Server deleted",

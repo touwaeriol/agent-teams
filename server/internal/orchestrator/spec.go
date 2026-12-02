@@ -138,7 +138,7 @@ type sessionInput struct {
 	resume   *protocol.ResumeRef
 	system   string
 	rules    []string
-	hasRepo  bool
+	hasRepo  bool     // the project binds a repository, even one without a connection (re-attached later)
 	repos    []string // repository slugs checked out under the employee's directory
 	protRefs []string
 	gitHosts []protocol.SessionOpenGitHostsElem // standalone repositories' hosts (git-repos.md §5)

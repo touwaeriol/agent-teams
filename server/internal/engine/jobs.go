@@ -55,6 +55,9 @@ func (e *Engine) registerJobs(ctx context.Context) {
 	add(jobs.Job{Name: "server-git-tokens", Title: msg.K("服务器 Git 令牌清理"), Every: time.Minute,
 		Description: msg.K("员工装到服务器上的临时仓库令牌到期或会话结束后，在 GitHub 上撤销并删掉服务器上的令牌文件"),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.ServerGit.Sweep(ctx) }})
+	add(jobs.Job{Name: "git-relink", Title: msg.K("仓库重新关联"), Every: 5 * time.Minute,
+		Description: msg.K("断开 GitHub 连接后再重新授权时，把失去连接的项目仓库接回能访问它们的连接"),
+		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.GH.RelinkAll(ctx) }})
 	if !e.FS.Enabled() {
 		return
 	}

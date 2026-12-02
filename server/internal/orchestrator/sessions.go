@@ -656,7 +656,7 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 		return err
 	}
 	open, err := buildOpen(sessionInput{emp: env.emp, thread: env.thread, project: env.project, node: node, sess: sess,
-		prepare: prepare, first: first, resume: resume, system: system, rules: rules, hasRepo: len(env.repos) > 0,
+		prepare: prepare, first: first, resume: resume, system: system, rules: rules, hasRepo: env.project.HasRepos(), // the credential channel is fixed when the session opens
 		repos: env.slugs(), protRefs: o.protectedRefs(ctx, tx, env), gitHosts: env.gitHosts(),
 		window: window, controls: controls, agentSpec: agent})
 	if err != nil {

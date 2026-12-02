@@ -4,7 +4,7 @@ import type { SessionOpen } from "../protocol.js";
 import { isInside } from "../util/paths.js";
 
 /** The names of the links a working directory gets into the shared folder. */
-const LINK_NAMES = [".project-files", ".user-files", ".attachments"];
+export const LINK_NAMES = [".project-files", ".user-files", ".attachments"];
 
 export interface SharedDirs {
   project: string;

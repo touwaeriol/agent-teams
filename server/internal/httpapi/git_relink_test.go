@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/url"
 	"testing"
+
+	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 )
 
 // projectConn is the connection of the project's only repository ("" when it has none).
@@ -88,5 +90,35 @@ func TestRelinkAfterAppReinstall(t *testing.T) {
 	second := install()
 	if second == first || projectConn(user, p.ID) != second {
 		t.Fatalf("repository connection %q, want %q", projectConn(user, p.ID), second)
+	}
+}
+
+// TestRelinkAll: the git-relink job re-attaches repositories whose new connection was added
+// without the console relinking them (nothing asked for a credential yet).
+func TestRelinkAll(t *testing.T) {
+	h := newHarness(t)
+	c, me := h.signUp("a@example.com")
+	var conn GitConnectionView
+	c.must(201, "POST", "/api/git/connections", map[string]string{"token": "ghp_good"}, &conn)
+	var p ProjectView
+	c.must(201, "POST", "/api/projects", map[string]any{"name": "R", "repos": []map[string]any{{"repo": "o/r", "git_connection_id": conn.ID}}}, &p)
+	c.must(204, "DELETE", "/api/git/connections/"+conn.ID, nil, nil)
+	sealed, err := h.server.box.Seal("ghp_good")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := h.db.CreateConnection(context.Background(), me.ID, "again", "octo", sealed, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gh := &ghops.GitHub{Client: h.server.gh, Tokens: h.server.tokens, Box: h.server.box, Store: h.db}
+	if sum, err := gh.RelinkAll(context.Background()); err != nil || sum != "re-attached 1" {
+		t.Fatalf("RelinkAll = %q %v", sum, err)
+	}
+	if got := projectConn(c, p.ID); got != again.ID {
+		t.Fatalf("repository connection %q, want %q", got, again.ID)
+	}
+	if sum, _ := gh.RelinkAll(context.Background()); sum != "" {
+		t.Fatalf("second run %q", sum)
 	}
 }

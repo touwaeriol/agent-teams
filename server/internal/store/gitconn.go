@@ -153,3 +153,11 @@ func (s *Store) DeleteConnectionsByInstallation(ctx context.Context, installatio
 		Scan(&users).Error
 	return users, err
 }
+
+// OrphanRepoUsers lists the users whose projects have a GitHub repository without a connection.
+func (s *Store) OrphanRepoUsers(ctx context.Context) ([]string, error) {
+	var out []string
+	err := s.g(ctx).Raw(`SELECT DISTINCT p.user_id FROM at_project_repos r JOIN at_projects p ON p.id = r.project_id
+		WHERE r.git_connection_id IS NULL AND r.git_repo_id IS NULL AND r.repo <> '' ORDER BY 1`).Scan(&out).Error
+	return out, err
+}

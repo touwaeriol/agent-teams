@@ -9,6 +9,7 @@ import { gitEnv, run, type RunResult } from "./exec.js";
 import { LockTimeout, withLock } from "./lock.js";
 import type { PlatformFiles } from "./platform.js";
 import { untrustedRepoArgs } from "./safe.js";
+import { setAsidePlatformEntries } from "./takeover.js";
 import { upstreamOf, type GitSshKey } from "../cred/gitssh.js";
 
 /** A job's credential for host and path: a token, or a standalone SSH repository's key. */
@@ -173,10 +174,11 @@ export class GitJobs {
     await this.excludeNotes(shared);
     const refetch = () => this.fetch(b.job_id, b.repo, shared);
     if (isGitDir(cwd)) return { created: false, ...(b.sync ? await this.syncWorktree(cwd, b.branch, b.sync, refetch) : { head_sha: await this.head(cwd) }) };
-    if (existsSync(cwd) && readdirSync(cwd).length > 0) throw new JobError("dirty_conflict", `${b.cwd} exists and is not a worktree`);
     const start = await this.startPoint(shared, b.branch, b.base);
     await this.requireStart(shared, start, b.base);
-    const add = await this.git(shared, ["worktree", "add", "-B", b.branch, "--", cwd, start]);
+    const restore = existsSync(cwd) && readdirSync(cwd).length > 0 ? setAsidePlatformEntries(cwd) : () => {};
+    if (!restore) throw new JobError("dirty_conflict", `${b.cwd} exists and is not a worktree`);
+    const add = await this.git(shared, ["worktree", "add", "-B", b.branch, "--", cwd, start]).finally(restore);
     if (add.code !== 0) throw new JobError("dirty_conflict", "git worktree add failed", add.stderr);
     const log_tail = tail(add.stdout + add.stderr);
     // A reviewer's first review in a thread: the new worktree goes on to the commit under review.
