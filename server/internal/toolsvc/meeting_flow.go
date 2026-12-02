@@ -400,12 +400,12 @@ func (s *Service) openMeeting(ctx context.Context, tx *core.Tx, th core.Thread, 
 }
 
 func openingText(m core.Meeting) string {
-	if len(m.Present()) == 1 {
+	if m.Solo() {
 		return fmt.Sprintf("[Meeting %s · 开会] 单人收尾：你同时是执笔人和主持人，直接给出结果并调用 end_meeting(meeting_id=%q, …)。", m.ID, m.ID)
 	}
 	return fmt.Sprintf("[Meeting %s · 开会] 到场：%s。建议顺序：第一轮按参会者顺序各自陈述评审，执笔人（%s）最后；之后自由讨论；"+
 		"最后执笔人用 send_message(to=\"meeting\") 给出完整结果，主持人（%s）确认后调用 end_meeting。会议在 %s 截止。",
-		m.ID, strings.Join(m.Present(), "、"), m.Writer.Name, m.Host.Name, m.Deadline.Format("15:04 MST"))
+		m.ID, strings.Join(m.Present(), "、"), m.Writer.Name, hostName(m.Host), m.Deadline.Format("15:04 MST"))
 }
 
 // sendTranscript gives a late attendee the talk so far.

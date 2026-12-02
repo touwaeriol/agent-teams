@@ -226,7 +226,7 @@ func checkHost(m core.Meeting, e core.Employee) error {
 		return refuse("only the host (%s) ends the meeting: the writer posts the result in the meeting and the host confirms it", m.Host.Name)
 	case m.State != core.MeetingOpen && m.State != core.MeetingClosing:
 		return refuse("meeting %s has not opened yet (%s)", m.ID, m.State)
-	case m.State == core.MeetingClosing || len(m.Present()) == 1:
+	case m.State == core.MeetingClosing || m.Solo():
 		return nil
 	}
 	var silent []string

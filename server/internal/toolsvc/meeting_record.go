@@ -241,7 +241,7 @@ func (s *Service) recordText(ctx context.Context, tx *core.Tx, th core.Thread, m
 	var b strings.Builder
 	fmt.Fprintf(&b, "# 会审记录 %s：%s\n\n", m.ID, m.Topic)
 	how := endWord[m.State]
-	if m.State == core.MeetingDone && len(m.Present()) == 1 {
+	if m.State == core.MeetingDone && m.Solo() {
 		how = "单人收尾"
 	}
 	if r.Reason != "" {
