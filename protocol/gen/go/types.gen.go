@@ -37,9 +37,9 @@ func (j *Ack) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Google Antigravity CLI (agy, driven in its headless stream-json mode). Reported
-// even when agy is not installed (installed false, auth none) so the node page can
-// say so; the console schedules antigravity sessions only on nodes that report it
+// Google Antigravity CLI (agy, driven over ACP with `agy acp`). Reported even when
+// agy is not installed (installed false, auth none) so the node page can say so;
+// the console schedules antigravity sessions only on nodes that report it
 // installed and logged in.
 type AntigravityRuntime struct {
 	// oauth: a Google account login (agy acp --login); api_key: GEMINI_API_KEY with
@@ -88,27 +88,26 @@ func (j *AntigravityRuntimeAuth) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// agy --input-format stream-json --output-format stream-json, one process per
-// session. agy's conversation_id is kept as sdk_session_id (session.opened,
+// `agy acp --process-per-session` driven with the official ACP SDK, one process
+// per session. agy's ACP sessionId is kept as sdk_session_id (session.opened,
 // ResumeRef, sessions.report).
 type AntigravitySessionOptions struct {
-	// How agy's PreToolUse hook is answered once the node policy (secret paths,
-	// dangerous shell) lets the call through. ask: forwarded to the console as
-	// approval.request; auto: the daemon allows it (bypass roles, read_only
-	// sessions).
+	// How agy's session/request_permission is answered once the node policy (secret
+	// paths, dangerous shell) lets the call through. ask: forwarded to the console as
+	// approval.request; auto: the daemon allows it (bypass roles, read_only sessions).
 	Approval AntigravitySessionOptionsApproval `json:"approval"`
 
-	// Unused: the server does not send it (read_only sessions included) and the
-	// daemon does not apply it to agy sessions, whose hook checks commands only
+	// Unused: the server does not send it (read_only sessions included) and the daemon
+	// does not apply it to agy sessions, whose permission requests check commands only
 	// against the node policy (secret paths, dangerous shell).
 	BashPolicy *BashPolicy `json:"bash_policy,omitempty,omitzero"`
 
 	// Model slug (e.g. gemini-4-neon-high); empty leaves the choice to agy.
 	Model string `json:"model"`
 
-	// Read-only roles (reviewer…) and the lead: held only by agy's own --settings
-	// deny rules (write_file(*), read_url(*), execute_url(*)); the daemon's hook adds
-	// no read-only checks and commands are not restricted.
+	// Read-only roles (reviewer…) and the lead: the daemon refuses agy's permission
+	// requests of ACP tool kinds edit, delete and move; commands (execute) and reads
+	// are not restricted.
 	ReadOnly bool `json:"read_only"`
 
 	// Appended to agy's system prompt (session/new

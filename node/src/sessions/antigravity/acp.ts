@@ -57,6 +57,11 @@ export class AgyAcp {
     return this.conn.agent;
   }
 
+  /** The connection is gone (agy's output ended: it is exiting or closed). */
+  get disconnected(): boolean {
+    return this.conn.signal.aborted;
+  }
+
   /** Spawns agy, connects and initializes; rejects (agy stopped) when any of it fails. */
   static async connect(o: AgyAcpOptions): Promise<AgyAcp> {
     const [bin, ...pre] = o.command;

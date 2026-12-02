@@ -54,7 +54,7 @@ function serve() {
   const initMs = Number(process.env.FAKE_AGY_INIT_MS ?? 0);
   const sessions = new Map(); // id -> { mcpServers, model, level, cancel }
   const options = (s) => [
-    { id: "model", name: "Model", category: "model", type: "select", currentValue: s.model, options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }, { value: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" }] },
+    { id: "model", name: "Model", category: "model", type: "select", currentValue: s.model, options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }, { value: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" }, ...(process.env.FAKE_AGY_BROKEN ? [{ value: "claude-broken", name: "Offered but failing" }] : [])] },
     { id: "thought_level", name: "Thinking", category: "thought_level", type: "select", currentValue: s.level, options: ["low", "high"].map((v) => ({ value: v, name: v })) },
   ];
   const open = (id, params) => {
@@ -77,6 +77,7 @@ function serve() {
     })
     .onRequest(acp.methods.agent.session.resume, async ({ params }) => {
       log({ method: "session/resume", params });
+      if (params.sessionId === "agy-err32000") throw new acp.RequestError(-32000, "Internal error: storage busy");
       if (params.sessionId.startsWith("agy-missing") || params.sessionId === "agy-loadonly") throw new acp.RequestError(-32603, `Failed to read session ${params.sessionId}; retry, or load it with session/load`);
       return open(params.sessionId, params);
     })
@@ -90,6 +91,9 @@ function serve() {
     .onRequest(acp.methods.agent.session.setConfigOption, async ({ params }) => {
       log({ method: "session/set_config_option", params });
       const s = sessions.get(params.sessionId);
+      // like agy: an unknown value is an error (-32602 "Unknown model ID"); "claude-broken" is offered but fails
+      const known = options(s).find((o) => o.id === params.configId)?.options.some((v) => v.value === params.value);
+      if (!known || params.value === "claude-broken") throw new acp.RequestError(-32602, `Unknown model ID: ${params.value}`);
       if (params.configId === "model") s.model = params.value;
       if (params.configId === "thought_level") s.level = params.value;
       return { configOptions: options(s) };

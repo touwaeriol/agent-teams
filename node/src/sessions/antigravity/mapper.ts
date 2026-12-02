@@ -37,17 +37,17 @@ export function nameOf(call: AgyToolCall): string {
   return call.name || call.title || "tool";
 }
 
-/** The MCP server of a call named mcp_<server>_<tool> (agy's naming), among the session's servers. */
+/** The MCP server of a call named mcp_<server>_<tool> (agy's naming), among the session's servers; by agy's tool name only, never its free-text title. */
 export function mcpServerOf(call: AgyToolCall, servers: readonly string[]): string | null {
-  const name = nameOf(call);
+  const name = call.name ?? "";
   const hits = servers.filter((s) => name.startsWith(`mcp_${s}_`));
   return hits.sort((a, b) => b.length - a.length)[0] ?? null;
 }
 
-/** The platform tool a call names (mcp_platform_<tool>, one of the session's tools). */
+/** The platform tool a call names (mcp_platform_<tool>, one of the session's tools); by agy's tool name only, never its free-text title. */
 export function platformToolOf(call: AgyToolCall, names: readonly string[]): string | null {
   const prefix = `mcp_${PLATFORM_SERVER}_`;
-  const name = nameOf(call);
+  const name = call.name ?? "";
   const tool = name.startsWith(prefix) ? name.slice(prefix.length) : null;
   return tool !== null && names.includes(tool) ? tool : null;
 }
@@ -213,18 +213,41 @@ export function splitModel(id: string, opts: readonly acp.SessionConfigOption[] 
   return { model: id };
 }
 
+/** One session config option to set. */
+export interface ConfigChange {
+  configId: string;
+  value: string;
+}
+
+/**
+ * What to set for a model (and thought level): only values agy offers in the session's config
+ * options; the others are skipped (agy keeps its default) and named, so a stale role model never
+ * stops a session.
+ */
+export function configChanges(model: string | undefined, effort: string | undefined, opts: readonly acp.SessionConfigOption[] | null | undefined): { set: ConfigChange[]; skipped: string[] } {
+  const split = model ? splitModel(model, opts) : { model: undefined, effort: undefined };
+  const out: { set: ConfigChange[]; skipped: string[] } = { set: [], skipped: [] };
+  for (const [category, value] of [["model", split.model], ["thought_level", effort ?? split.effort]] as const) {
+    if (!value) continue;
+    const o = configOption(opts, category);
+    if (!o || !selectValues(o).some((v) => v.value === value)) out.skipped.push(`${category} ${value}`);
+    else if (o.type === "select" && o.currentValue !== value) out.set.push({ configId: o.id, value });
+  }
+  return out;
+}
+
 // ---- prompt ----
 
 const PDF = "application/pdf";
 
-/** A message as ACP prompt content: the text, then each attachment as an image block (a PDF as an embedded resource). */
+/**
+ * A message as ACP prompt content: the text, then each image as an image block. A PDF is named by
+ * its path for agy's file tools: an embedded PDF resource is ignored by agy 1.5.20 (measured, #96).
+ */
 export function promptBlocks(text: string, images: LoadedImage[] | undefined): acp.ContentBlock[] {
-  const blocks: acp.ContentBlock[] = [{ type: "text", text }];
-  for (const i of images ?? []) {
-    const data = imageData(i).toString("base64");
-    blocks.push(i.media_type === PDF
-      ? { type: "resource", resource: { uri: `file://${i.path}`, mimeType: PDF, blob: data } }
-      : { type: "image", mimeType: i.media_type, data });
-  }
+  const pdfs = (images ?? []).filter((i) => i.media_type === PDF);
+  const note = pdfs.length ? `\n\n[附件已保存在本机，请用文件工具读取：${pdfs.map((i) => `PDF ${i.path}`).join("、")}]` : "";
+  const blocks: acp.ContentBlock[] = [{ type: "text", text: text + note }];
+  for (const i of images ?? []) if (i.media_type !== PDF) blocks.push({ type: "image", mimeType: i.media_type, data: imageData(i).toString("base64") });
   return blocks;
 }

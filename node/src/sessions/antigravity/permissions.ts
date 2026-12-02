@@ -48,6 +48,8 @@ export function decidePermission(c: PermissionContext, call: AgyToolCall): Permi
   const refused = policyRefusal(c, call, kind);
   if (refused) return { action: "deny", reason: refused };
   const withNote = (a: PermissionAction): PermissionAction => (note ? { ...a, note } : a);
+  // switch_mode: agy 1.5.20 offers the model no tool to change its own mode (measured, #96); logged in case one comes.
+  if (kind === "switch_mode") note ??= "agy asked to switch its mode";
   if (NO_CARD.has(kind) || mcpServerOf(call, c.readOnlyServers)) return withNote({ action: "allow" });
   // bypass (approval auto) is answered here, never with `agy acp --dangerously-skip-permissions`:
   // with that flag agy sends no permission requests at all, and the node policy above would never run.

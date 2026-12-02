@@ -10,7 +10,7 @@ import type { Confine } from "../confine.js";
 import type { AgyMcpServers } from "../plugins.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type EventFields, type ModeApplied, type ModeChange, type ModelOption, type OutgoingMessage, type StartResult } from "../types.js";
 import { acp, AgyAcp, AUTH_REQUIRED, errorCode } from "./acp.js";
-import { approvalInput, approvalToolName, configOption, contextOf, currentValue, deniedNotice, describeCall, mergeCall, modelOptions, nameOf, PLATFORM_SERVER, promptBlocks, resultError, splitModel, stopError, toolEnded, toolStarted, turnEnded, type AgyToolCall } from "./mapper.js";
+import { approvalInput, approvalToolName, configChanges, contextOf, currentValue, deniedNotice, describeCall, mergeCall, modelOptions, nameOf, PLATFORM_SERVER, promptBlocks, resultError, stopError, toolEnded, toolStarted, turnEnded, type AgyToolCall } from "./mapper.js";
 import { decidePermission, permissionOutcome } from "./permissions.js";
 import { isAuthError } from "../../agy-sdk/index.js";
 import { join } from "node:path";
@@ -119,7 +119,6 @@ export class AntigravityDriver implements Driver {
     this.agy = agy;
     try {
       await this.openSession(agy);
-      await this.applyModel();
     } catch (err) {
       agy.close();
       if (this.agy === agy) this.agy = null;
@@ -127,6 +126,8 @@ export class AntigravityDriver implements Driver {
     } finally {
       this.starting = null;
     }
+    // The role's model never stops a session: values agy does not offer are skipped, a failed set is logged (agy keeps its default).
+    await this.applyModel().catch((err: Error) => this.ctx.log.warn({ session: this.ctx.spec.session_id, err: err.message }, "agy model not set"));
     this.deps.onStatus?.("opened");
     this.models = modelOptions(this.config);
     if (!this.models.length) this.models = (await this.deps.models?.().catch(() => [])) ?? [];
@@ -142,7 +143,10 @@ export class AntigravityDriver implements Driver {
     const { methods } = acp;
     const base: acp.NewSessionRequest = { cwd: this.ctx.absCwd, mcpServers: this.mcpServers(), ...(this.ctx.extraDirs?.length ? { additionalDirectories: this.ctx.extraDirs } : {}), ...this.systemPrompt() };
     if (!this.sessionId) {
-      const r = await agy.agent.request(methods.agent.session.new, base);
+      // session/new is where agy answers auth_required (-32000) for a missing login; elsewhere -32000 is any server error.
+      const r = await agy.agent.request(methods.agent.session.new, base).catch((err: unknown) => {
+        throw errorCode(err) === AUTH_REQUIRED ? new NotLoggedIn((err as Error).message) : err;
+      });
       [this.sessionId, this.config] = [r.sessionId, r.configOptions ?? []];
       return;
     }
@@ -203,13 +207,15 @@ export class AntigravityDriver implements Driver {
 
   // ---- models ----
 
-  /** The role's model and thought level as session config options (in the session, no restart). */
-  private async applyModel(): Promise<void> {
-    if (!this.model && !this.effort) return;
-    const split = this.model ? splitModel(this.model, this.config) : { model: undefined, effort: undefined };
-    if (split.model && split.model !== currentValue(this.config, "model")) await this.setConfig("model", split.model);
-    const effort = this.effort ?? split.effort;
-    if (effort && configOption(this.config, "thought_level") && effort !== currentValue(this.config, "thought_level")) await this.setConfig(configOption(this.config, "thought_level")!.id, effort);
+  /**
+   * The role's model and thought level as session config options (in the session, no restart).
+   * Values agy does not offer are skipped with a warning and returned.
+   */
+  private async applyModel(): Promise<string[]> {
+    const { set, skipped } = configChanges(this.model, this.effort, this.config);
+    if (skipped.length) this.ctx.log.warn({ session: this.ctx.spec.session_id, skipped, offered: modelOptions(this.config).map((m) => m.id) }, "agy does not offer these config values: left at agy's default");
+    for (const c of set) await this.setConfig(c.configId, c.value);
+    return skipped;
   }
 
   private async setConfig(configId: string, value: string): Promise<void> {
@@ -336,17 +342,26 @@ export class AntigravityDriver implements Driver {
     const { mode, model } = change;
     const effort = change.dropEffort ? null : change.effort;
     if (change.dropEffort) this.effort = undefined;
-    if ((model && model !== this.model) || (effort && effort !== this.effort)) {
-      if (model) this.model = this.opts.model = model;
-      if (effort) this.effort = effort;
-      await this.applyModel();
-    }
+    if ((model && model !== this.model) || (effort && effort !== this.effort)) await this.changeModel(model || undefined, effort || undefined);
     if (mode === "bypassPermissions") this.approval = "auto";
     if (mode === "default" || mode === "acceptEdits") this.approval = "ask";
     this.opts.approval = this.approval;
     const current = currentValue(this.config, "model") ?? this.model;
     const level = currentValue(this.config, "thought_level");
     return { permission_mode: this.approval === "auto" ? "bypassPermissions" : "default", ...(current ? { model: current } : {}), ...(level ? { effort: level } : {}), applies: this.turn ? "next_turn" : "now" };
+  }
+
+  /** A set_mode model / thought level change; on failure the previous values are kept (a later start must not reuse a bad one) and it throws. */
+  private async changeModel(model: string | undefined, effort: string | undefined): Promise<void> {
+    const before = { model: this.model, effort: this.effort };
+    if (model) this.model = this.opts.model = model;
+    if (effort) this.effort = effort;
+    if (!this.agy || !this.sessionId) return; // set at the next start
+    const failure = await this.applyModel().then((skipped) => (skipped.length ? `agy does not offer ${skipped.join(", ")}` : null), (err: Error) => err.message);
+    if (!failure) return;
+    [this.model, this.effort] = [before.model, before.effort];
+    this.opts.model = before.model ?? "";
+    throw new Error(failure);
   }
 
   /** session.compact: "/compact <instructions>" sent as a prompt (agy's compact command). */
@@ -408,7 +423,9 @@ export class AntigravityDriver implements Driver {
     const id = approvalId(this.ctx.spec.session_id, call.id);
     const ac = new AbortController();
     this.pending.add(ac);
-    const fromAgy = () => ac.abort("agy" satisfies AbortReason);
+    // agy gave up the request, or its connection ended (agy is exiting: its close event may come later).
+    const agy = this.agy;
+    const fromAgy = () => ac.abort((agy?.disconnected ? "exited" : "agy") satisfies AbortReason);
     signal.addEventListener("abort", fromAgy, { once: true });
     return new Promise<boolean | null>((resolve) => {
       const settle = (v: boolean | null) => {
@@ -440,9 +457,12 @@ export class AntigravityDriver implements Driver {
   }
 }
 
-/** agy's "not logged in": ACP auth_required (-32000) or its wording. */
+/** session/new answered auth_required (-32000). */
+class NotLoggedIn extends Error {}
+
+/** agy's "not logged in": session/new's auth_required, else (resume, load, prompt) only agy's wording. */
 function isLoginError(err: unknown): boolean {
-  return errorCode(err) === AUTH_REQUIRED || isAuthError(String((err as Error | null)?.message ?? ""));
+  return err instanceof NotLoggedIn || isAuthError(String((err as Error | null)?.message ?? ""));
 }
 
 /** text cut to max UTF-8 bytes on a character boundary. */
