@@ -35,6 +35,11 @@ type Scheduler struct {
 
 	// TaskFinished runs inside the transaction that finished a task (wait_task / request_review results).
 	TaskFinished func(ctx context.Context, tx *core.Tx, t core.Task) error
+	// AfterFinish runs at the end of finish, after the dependents of a failed or cancelled task
+	// were blocked (the thread's waiting meetings are checked again, #93 §5.3).
+	AfterFinish func(ctx context.Context, tx *core.Tx, t core.Task) error
+	// TaskStarted runs when a claimed task's brief reached the member's session (running).
+	TaskStarted func(ctx context.Context, tx *core.Tx, t core.Task) error
 	// PushWork pushes a member's committed work to its member branch (delivery.Push), so it
 	// survives the node going away (shared-members.md §4.3).
 	PushWork func(ctx context.Context, tx *core.Tx, e core.Employee, t core.Thread) error
@@ -58,6 +63,8 @@ type Scheduler struct {
 func New(cs *core.Store, orch *orchestrator.Orchestrator, se *status.Engine, hub *fanout.Hub, log *slog.Logger) *Scheduler {
 	return &Scheduler{core: cs, orch: orch, status: se, hub: hub, log: log, Interval: 10 * time.Second,
 		TaskFinished:   func(context.Context, *core.Tx, core.Task) error { return nil },
+		AfterFinish:    func(context.Context, *core.Tx, core.Task) error { return nil },
+		TaskStarted:    func(context.Context, *core.Tx, core.Task) error { return nil },
 		PushWork:       func(context.Context, *core.Tx, core.Employee, core.Thread) error { return nil },
 		AutoPushEvery:  5 * time.Minute,
 		UnclaimedAfter: DefaultUnclaimedAfter,

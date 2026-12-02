@@ -2397,6 +2397,23 @@ export interface paths {
         patch: operations["update-main-task"];
         trace?: never;
     };
+    "/api/threads/{tid}/meetings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Review meetings of a thread */
+        get: operations["list-meetings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/threads/{tid}/members": {
         parameters: {
             query?: never;
@@ -4047,6 +4064,97 @@ export interface components {
             /** @description False: the console has no AGENT_TEAMS_SECRET_KEYS, so servers with env or header values cannot be saved */
             ready: boolean;
             servers: components["schemas"]["Server"][] | null;
+        };
+        MeetingAdopt: {
+            from: string;
+            what: string;
+        };
+        MeetingAttendeeView: {
+            /** @description The member ('' until the meeting is ready) */
+            name: string;
+            /**
+             * Format: int64
+             * @description Messages it sent
+             */
+            said: number;
+            /** @description As given: a member name, or tX for whoever does task tX */
+            spec: string;
+            /** @enum {string} */
+            state: "waiting" | "present" | "left" | "absent" | "";
+            /** @description Its meeting task */
+            task_id: string;
+        };
+        MeetingCandidate: {
+            cons?: string;
+            label?: string;
+            pros?: string;
+            ref: string;
+            /** Format: double */
+            score?: number;
+        };
+        MeetingDrop: {
+            member?: string;
+            reason: string;
+            task?: string;
+        };
+        MeetingRef: {
+            branch?: string;
+            deliverable?: string;
+            sha?: string;
+            task?: string;
+        };
+        MeetingResult: {
+            adopt?: components["schemas"]["MeetingAdopt"][] | null;
+            base?: string;
+            candidates?: components["schemas"]["MeetingCandidate"][] | null;
+            conclusion?: string;
+            disputes?: string[] | null;
+            landing_task?: string;
+            panel_branch?: string;
+            reason?: string;
+            /** @enum {string} */
+            synth?: "merge" | "as_is" | "none" | "";
+        };
+        MeetingView: {
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            /**
+             * Format: date-time
+             * @description End of gathering while gathering, then end of the talk
+             */
+            deadline: string | null;
+            dropped: components["schemas"]["MeetingDrop"][] | null;
+            /** Format: int64 */
+            gather_min: number;
+            /** @description Member name, lead, or tX before the meeting is ready */
+            host: string;
+            id: string;
+            lander: string;
+            /** Format: date-time */
+            last_said_at: string | null;
+            main_task_id: string | null;
+            /** Format: int64 */
+            max_minutes: number;
+            /** Format: int64 */
+            max_turns: number;
+            /** Format: date-time */
+            opened_at: string | null;
+            participants: components["schemas"]["MeetingAttendeeView"][] | null;
+            /** @description The review record deliverable ('' until it ends) */
+            record_id: string;
+            refs: components["schemas"]["MeetingRef"][] | null;
+            result: components["schemas"]["MeetingResult"];
+            /** @description One attendee closes the meeting alone */
+            solo: boolean;
+            /** @enum {string} */
+            state: "waiting" | "gathering" | "open" | "closing" | "done" | "cancelled" | "timeout";
+            /** Format: int64 */
+            thread_no: number;
+            topic: string;
+            wait_for: string[] | null;
+            /** @description Member name, or tX before the meeting is ready */
+            writer: string;
         };
         MemberMessageInputBody: {
             content: string;
@@ -12116,6 +12224,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MainTaskView"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "list-meetings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingView"][] | null;
                 };
             };
             /** @description Error */

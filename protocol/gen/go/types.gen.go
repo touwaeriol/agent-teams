@@ -2822,7 +2822,8 @@ func (j *EmployeeRef) UnmarshalJSON(value []byte) error {
 }
 
 // End a meeting. The host submits the result the writer gave in the meeting (only
-// the host may); the lead may cancel instead (cancel=true, any state).
+// the host may): conclusion, synth and disputes are required. The lead may cancel
+// instead (cancel=true, any state; no result fields).
 type EndMeetingInput struct {
 	// What is taken from the other candidates.
 	Adopt []EndMeetingInputAdoptElem `json:"adopt,omitempty,omitzero"`

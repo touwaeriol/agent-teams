@@ -17,6 +17,8 @@ const (
 	fsSweepEvery     = time.Minute      // provisioning, removals, deliverable moves
 	orphanSweepEvery = time.Hour        // an ownerless volume goes at the second sweep that finds it
 	fsQuotaEvery     = 15 * time.Minute // shared folders over their capacity become read-only (stores without quotas)
+	// meetingSweepEvery runs the meetings' clock (#93 §5.7: minute-scale limits).
+	meetingSweepEvery = 15 * time.Second
 )
 
 // registerJobs adds the engine's background jobs to e.Jobs (Start, before the registry starts).
@@ -38,6 +40,9 @@ func (e *Engine) registerJobs(ctx context.Context) {
 	add(jobs.Job{Name: "schedules", Title: msg.K("用户定时任务对账"), Every: timers.ReconcileEvery,
 		Description: msg.K("给缺了下一次运行的用户定时任务补上，删除结束很久的定时任务（定时任务到点由 River 逐个触发）"),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return "", e.Timers.Reconcile(ctx) }})
+	add(jobs.Job{Name: "meetings", Title: msg.K("会议计时"), Every: meetingSweepEvery,
+		Description: msg.K("会审会议的计时：开会前等人、冷场和截止前提醒、截止、宽限和超时收尾"),
+		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.Tools.SweepMeetings(ctx) }})
 	add(jobs.Job{Name: "approvals", Title: msg.K("审批超时"), Every: 15 * time.Second,
 		Description: msg.K("按超时处理等太久的审批和组长审核"),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { e.Approvals.Sweep(ctx); return "", nil }})

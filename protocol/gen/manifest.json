@@ -996,9 +996,9 @@
       ],
       "blocking": [],
       "requires": null,
-      "description": "End a meeting. The host submits the result the writer gave in the meeting (only the host may); the lead may cancel instead (cancel=true, any state).",
+      "description": "End a meeting. The host submits the result the writer gave in the meeting (only the host may): conclusion, synth and disputes are required. The lead may cancel instead (cancel=true, any state; no result fields).",
       "input_schema": {
-        "description": "End a meeting. The host submits the result the writer gave in the meeting (only the host may); the lead may cancel instead (cancel=true, any state).",
+        "description": "End a meeting. The host submits the result the writer gave in the meeting (only the host may): conclusion, synth and disputes are required. The lead may cancel instead (cancel=true, any state; no result fields).",
         "type": "object",
         "required": [
           "meeting_id"
@@ -1103,31 +1103,7 @@
             "type": "string",
             "maxLength": 2000
           }
-        },
-        "oneOf": [
-          {
-            "required": [
-              "cancel"
-            ],
-            "properties": {
-              "cancel": {
-                "const": true
-              }
-            }
-          },
-          {
-            "required": [
-              "conclusion",
-              "synth",
-              "disputes"
-            ],
-            "properties": {
-              "cancel": {
-                "const": false
-              }
-            }
-          }
-        ]
+        }
       }
     },
     {
