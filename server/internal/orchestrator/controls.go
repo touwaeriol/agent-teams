@@ -63,7 +63,7 @@ type ModelChoice struct {
 	ID            string   `json:"id"`
 	Name          string   `json:"name,omitempty"`
 	Description   string   `json:"description,omitempty"`
-	Efforts       []string `json:"efforts" doc:"Thinking effort levels of the model; [] = none to pick (Antigravity: the effort is part of the model id)"`
+	Efforts       []string `json:"efforts" doc:"Thinking effort levels of the model; [] = none to pick (Antigravity: its thought_level values)"`
 	DefaultEffort string   `json:"default_effort,omitempty"`
 	SupportsAuto  bool     `json:"supports_auto" doc:"Claude: the model supports the auto permission mode"`
 	Default       bool     `json:"default,omitempty" doc:"The runtime's default model"`
@@ -224,6 +224,9 @@ func openControls(open protocol.SessionOpen) core.SessionControls {
 		c.Model, c.Effort = open.Codex.Model, deref(open.Codex.Effort)
 	case open.Antigravity != nil:
 		c.Model = open.Antigravity.Model
+		if open.Agent != nil {
+			c.Effort = deref(open.Agent.Effort) // the legacy block has none; a daemon with agent_spec applies it
+		}
 	}
 	return c
 }
@@ -442,12 +445,15 @@ func checkChange(cur SessionControls, in ControlsChange) (ControlsPending, error
 		if !runtimes.Of(cur.Runtime).Efforts {
 			return ch, &ControlError{"effort", msg.T("这个运行时的思考强度写在模型里，请切换模型")}
 		}
-		if efforts := effortsOf(cur.Models, model); len(cur.Models) > 0 && !slices.Contains(efforts, *in.Effort) {
+		if runtimes.Of(cur.Runtime).EffortFeature != "" && len(cur.Efforts) == 0 {
+			return ch, &ControlError{"effort", msg.T("会话所在节点的守护进程太旧，不能切换思考强度，请先升级节点")}
+		}
+		if efforts := effortsOf(cur.Runtime, cur.Models, model); len(cur.Models) > 0 && !slices.Contains(efforts, *in.Effort) {
 			return ch, &ControlError{"effort", msg.T("模型 {model} 没有 {effort} 这一档思考强度", "model", model, "effort", *in.Effort)}
 		}
 		ch.Effort = *in.Effort
 	}
-	if ch.Model != "" && ch.Effort == "" && cur.Effort != "" && len(cur.Models) > 0 && !slices.Contains(effortsOf(cur.Models, model), cur.Effort) {
+	if ch.Model != "" && ch.Effort == "" && cur.Effort != "" && len(cur.Models) > 0 && !slices.Contains(effortsOf(cur.Runtime, cur.Models, model), cur.Effort) {
 		ch.clearEffort = true // the new model has no such level: back to its default
 	}
 	return ch, nil
@@ -675,9 +681,18 @@ func controlsView(ctx context.Context, q core.DB, t core.Thread, e core.Employee
 	}
 	bypass := Bypass(e) && !readOnly(e)
 	out.Modes = modesFor(out.Runtime, out.Models, out.Model, bypass)
-	out.Efforts = effortsOf(out.Models, out.Model)
+	out.Efforts = effortsOf(out.Runtime, out.Models, out.Model)
 	if !runtimes.Of(out.Runtime).Efforts {
 		out.Efforts = []string{}
+	}
+	if f := runtimes.Of(out.Runtime).EffortFeature; f != "" {
+		has, err := nodeHas(ctx, q, e, latest, f)
+		if err != nil {
+			return out, err
+		}
+		if !has {
+			out.Efforts, out.Effort = []string{}, "" // e.g. Antigravity before agent_spec: no effort reaches agy
+		}
 	}
 	if knownModel(out.Models, out.Model) && !slices.Contains(out.Efforts, out.Effort) {
 		out.Effort = "" // the model does not take it: it runs on its default
@@ -706,15 +721,21 @@ func legacyMenu(runtime string, modes []ModeOption) []ModeOption {
 // nodeOutdated reports whether the node of the employee's latest session (else its own node)
 // runs a daemon without session_controls; false when there is no node yet.
 func nodeOutdated(ctx context.Context, q core.DB, e core.Employee, latest core.AgentSession) (bool, error) {
+	ok, err := nodeHas(ctx, q, e, latest, FeatureSessionControls)
+	return !ok, err
+}
+
+// nodeHas reports whether the node of the employee's latest session (else its own node) has a
+// hello feature; true when there is no node yet.
+func nodeHas(ctx context.Context, q core.DB, e core.Employee, latest core.AgentSession, feature string) (bool, error) {
 	node := latest.NodeID
 	if node == nil {
 		node = e.NodeID
 	}
 	if node == nil {
-		return false, nil
+		return true, nil
 	}
-	ok, err := core.NodeHasFeature(ctx, q, *node, FeatureSessionControls)
-	return !ok, err
+	return core.NodeHasFeature(ctx, q, *node, feature)
 }
 
 // legacyMode is the mode a session's employee opens in on a daemon without session_controls: the
@@ -726,10 +747,11 @@ func legacyMode(e core.Employee) string {
 	return "default"
 }
 
-// soloEffort is the effort a session's employee runs with: the user's pick, else (Claude) the
-// project's thread effort or the role's; Codex sessions only take an effort the user picked.
+// soloEffort is the effort a session's employee runs with: the user's pick, else (Claude,
+// Antigravity: RoleEffort) the project's thread effort or the role's; Codex sessions only take an
+// effort the user picked.
 func soloEffort(e core.Employee, p store.Project) string {
-	if runtimes.Of(e.Runtime).ID == runtimes.Claude {
+	if runtimes.Of(e.Runtime).RoleEffort {
 		return effort(e, p)
 	}
 	if runtimes.Of(e.Runtime).Efforts {
@@ -769,11 +791,13 @@ func knownModel(models []ModelChoice, model string) bool {
 	return slices.ContainsFunc(models, func(m ModelChoice) bool { return m.ID == model })
 }
 
-func effortsOf(models []ModelChoice, model string) []string {
-	if i := slices.IndexFunc(models, func(m ModelChoice) bool { return m.ID == model }); i >= 0 {
+// effortsOf is the effort menu of a model: the levels the daemon reported for it, else the
+// runtime's DefaultEfforts (Antigravity: low / medium / high / xhigh).
+func effortsOf(runtime string, models []ModelChoice, model string) []string {
+	if i := slices.IndexFunc(models, func(m ModelChoice) bool { return m.ID == model }); i >= 0 && len(models[i].Efforts) > 0 {
 		return slices.Clone(models[i].Efforts)
 	}
-	return []string{}
+	return append([]string{}, runtimes.Of(runtime).DefaultEfforts...)
 }
 
 // initModels reads the models session.opened reported.
@@ -841,7 +865,7 @@ func (o *Orchestrator) SessionOptionsFor(ctx context.Context, userID string, rol
 		out.DefaultMode = "default"
 	}
 	if runtimes.Of(e.Runtime).Efforts {
-		out.Efforts = effortsOf(out.Models, out.Model)
+		out.Efforts = effortsOf(out.Runtime, out.Models, out.Model)
 	}
 	return out, nil
 }

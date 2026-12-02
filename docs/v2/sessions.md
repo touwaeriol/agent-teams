@@ -72,7 +72,9 @@ team and no task pool.
   Antigravity 手动 (ask) / 跳过权限确认 (auto). 跳过权限确认 shows only when the role lets the
   employee skip permission prompts (not an ask role). Claude switches at once; Codex and
   Antigravity from the next turn. Effort levels come from the model (`init.models[].efforts`);
-  Antigravity's effort is part of the model id.
+  Antigravity's effort is ACP's thought_level: the levels the daemon reported, else low / medium /
+  high / xhigh, and only on daemons with `agent_spec` (older ones show no effort menu). Without a
+  pick Claude and Antigravity run the project's thread effort, then the role's (#96).
 - A switch goes to the live session as `session.set_mode` with a `request_id`; it is shown
   pending until `session.mode_set` comes back (protocol.md §4.5) and the web shows what the
   server wrote back (`at_agent_sessions.permission_mode` and `controls`). A failed switch is

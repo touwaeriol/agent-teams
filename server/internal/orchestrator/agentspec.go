@@ -86,16 +86,17 @@ func agentMode(in sessionInput) protocol.AgentSpecMode {
 	return protocol.AgentSpecMode(legacyMode(e))
 }
 
-// agentEffort is the effort the session runs with: Claude's project / role effort (a session's
-// pick first); the other runtimes only take an effort picked in a session's controls, by a
-// writer (codexOptions applies soloCodex only to sessions that are not read-only).
+// agentEffort is the effort the session runs with: Claude's and Antigravity's (RoleEffort) is
+// the session's pick, else the project's or the role's, whatever the profile; Codex only takes an
+// effort picked in a session's controls, by a writer (codexOptions applies soloCodex only to
+// sessions that are not read-only).
 func agentEffort(in sessionInput) string {
 	e := in.emp
 	sessionPick := e.Spec.Solo && in.controls && profileOf(e) == protocol.AgentSpecProfileWriter
-	if runtimes.Of(e.Runtime).ID != runtimes.Claude && !sessionPick {
+	if !runtimes.Of(e.Runtime).RoleEffort && !sessionPick {
 		return ""
 	}
-	return soloEffort(in.emp, in.project)
+	return soloEffort(e, in.project)
 }
 
 // agentOpen switches a session.open built for a daemon with agent_spec over to the AgentSpec:

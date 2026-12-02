@@ -155,7 +155,7 @@ func TestModesFor(t *testing.T) {
 		t.Fatalf("unchanged values are dropped: %+v %v", ch, err)
 	}
 	if _, err := checkChange(SessionControls{Runtime: "antigravity", Models: []ModelChoice{}}, ControlsChange{Effort: str("high")}); err == nil {
-		t.Fatal("antigravity has no effort apart from the model")
+		t.Fatal("antigravity on a daemon without agent_spec has no effort menu")
 	}
 	ch, err = checkChange(SessionControls{Runtime: "claude", PermissionMode: "default", Model: "claude-a", Effort: "high", Models: models,
 		Modes: modesFor("claude", models, "claude-a", false)}, ControlsChange{Model: str("claude-old")})
