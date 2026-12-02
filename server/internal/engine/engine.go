@@ -131,6 +131,7 @@ func New(d Deps) (*Engine, error) {
 	}
 	e.Orch.ThreadEnded = e.Delivery.ThreadEnded
 	e.Orch.Rules = e.Approvals.Rules
+	e.Orch.Delivered = e.Sched.TaskDelivered
 	e.Orch.ChatAnswers = e.Tools.NoteChatReply
 	e.Orch.SessionTitle = titles.Namer{Store: d.Store, Events: e.Events, Log: d.Log}.FromReply
 	e.Tools.Reviews = e.Approvals

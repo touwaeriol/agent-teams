@@ -253,7 +253,7 @@ func (o *Orchestrator) reconcileOne(ctx context.Context, tx *core.Tx, s core.Age
 	if s.State == "opening" && hasPendingOpen(ctx, tx, s) {
 		return nil // the replayed session.open is on its way
 	}
-	if err := o.reopen(ctx, tx, e, s, nil); err != nil {
+	if err := o.reopenInFlight(ctx, tx, e, s); err != nil {
 		return err
 	}
 	if s.State == "turn_running" {
