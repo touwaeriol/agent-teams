@@ -56,6 +56,7 @@ describe("session control menus", () => {
     expect(modelChipText(CLAUDE.models, CLAUDE.model, "high", "claude")).toBe("Opus 5.5 · 高");
     expect(modelChipText(CODEX.models, CODEX.model, "", "codex")).toBe("GPT-5.5 Codex");
     expect(modelChipText(AGY.models, AGY.model, "", "antigravity")).toBe("Neon (high)");
+    expect(modelChipText(AGY.models, AGY.model, "xhigh", "antigravity")).toBe("Neon (high) · 超高");
     expect(modelChipText([], "", "", "codex")).toBe("Codex 默认");
     expect(effortLabel("xhigh")).toBe("超高");
     expect(effortFor(haiku, "high")).toBe("");
@@ -98,8 +99,13 @@ describe("menu components", () => {
     expect(w.emitted("effort")).toEqual([["low"]]);
     await w.find('[data-model="claude-haiku-4-5"]').trigger("click");
     expect(w.emitted("model")).toEqual([["claude-haiku-4-5"]]);
-    const agy = mount(ModelMenuBody, { props: { models: AGY.models!, model: AGY.model, effort: "", efforts: [], runtime: "antigravity" } });
-    expect(agy.text()).toContain("强度是模型的一部分");
+    // Antigravity's thought_level shows like any other runtime's efforts (#96): chips when the server lists levels.
+    const agy = mount(ModelMenuBody, { props: { models: AGY.models!, model: AGY.model, effort: "high", efforts: ["low", "medium", "high", "xhigh"], runtime: "antigravity" } });
+    expect(agy.findAll("[data-effort]").map((b) => b.text())).toEqual(["低", "中", "高", "超高"]);
+    expect(agy.find('[data-effort="high"]').attributes("aria-pressed")).toBe("true");
+    const none = mount(ModelMenuBody, { props: { models: AGY.models!, model: AGY.model, effort: "", efforts: [], runtime: "antigravity" } });
+    expect(none.find("[data-effort]").exists()).toBe(false);
+    expect(none.text()).toContain("这个模型没有可选的思考强度");
   });
 });
 

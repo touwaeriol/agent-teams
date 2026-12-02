@@ -31,6 +31,16 @@ export const builtinTools = (r: Pick<RoleView, "builtin_tools">): BuiltinTools =
 /** The list with name added or removed. */
 export const toggleTool = (tools: string[], name: string, on: boolean) => (on ? [...new Set([...tools, name])] : tools.filter((t) => t !== name));
 
+/**
+ * The setting after picking mode. The list was ticked under listMode (the last of allow / deny it
+ * was edited in): moving it to the other one would flip its meaning, so it starts empty; going to
+ * all keeps it for coming back.
+ */
+export function switchMode(cur: BuiltinTools, mode: BuiltinMode, listMode: BuiltinMode): BuiltinTools {
+  const flips = mode !== "all" && listMode !== "all" && mode !== listMode;
+  return { mode, tools: flips ? [] : cur.tools };
+}
+
 /** The capability entries of the role's (enabled) runtimes, in the role's order, with how many of their names are checked. */
 export function toolGroups(r: Parameters<typeof roleRuntimes>[0] & Pick<RoleView, "builtin_tools">, caps: RuntimeInfo[]): ToolGroup[] {
   const { tools } = builtinTools(r);
@@ -38,6 +48,12 @@ export function toolGroups(r: Parameters<typeof roleRuntimes>[0] & Pick<RoleView
     .map((id) => caps.find((c) => c.id === id))
     .filter((c): c is RuntimeInfo => !!c)
     .map((info) => ({ info, checked: (info.tool_names ?? []).filter((n) => tools.includes(n)).length }));
+}
+
+/** Names in the list that no shown group offers (a disabled runtime's, or not in the capability table). */
+export function hiddenTools(r: Parameters<typeof toolGroups>[0], caps: RuntimeInfo[]): string[] {
+  const shown = new Set(toolGroups(r, caps).flatMap((g) => g.info.tool_names ?? []));
+  return builtinTools(r).tools.filter((t) => !shown.has(t));
 }
 
 /** Read-only members, the lead and the coordinator keep their fixed tool limits whatever is checked. */

@@ -2,9 +2,8 @@
 import { $t } from "@/i18n";
 /**
  * Model · 思考强度: the models the session's CLI listed (each with its effort levels) and the
- * effort levels of the current model as chips. A runtime without a separate effort (Antigravity)
- * says the effort is part of the model id. Without a list (no session yet, older node) only the
- * current model shows.
+ * effort levels of the current model as chips (any runtime the server gives a list for, Antigravity's
+ * thought_level included). Without a list (no session yet, older node) only the current model shows.
  */
 import { Check } from "lucide-vue-next";
 import { computed } from "vue";
@@ -46,8 +45,7 @@ function sub(m: ModelChoice): string {
       <p v-if="!models.length" class="px-2.5 py-1 text-xs text-muted-foreground">{{ $t("会话在节点上打开后才能列出可选的模型。") }}</p>
     </div>
     <div class="mt-1 border-t px-2.5 pb-1 pt-2 text-xs font-semibold text-foreground">{{ $t("思考强度") }}</div>
-    <p v-if="runtime === 'antigravity'" class="px-2.5 pb-1 text-xs text-muted-foreground">{{ $t("强度是模型的一部分：在上面选带 high / xhigh 的模型即可。") }}</p>
-    <div v-else-if="efforts.length" class="flex flex-wrap gap-1 px-2.5 pb-1.5" data-testid="effort-chips">
+    <div v-if="efforts.length" class="flex flex-wrap gap-1 px-2.5 pb-1.5" data-testid="effort-chips">
       <button
         v-for="e in efforts"
         :key="e"
