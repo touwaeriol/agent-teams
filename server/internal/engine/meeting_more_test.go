@@ -1,0 +1,262 @@
+package engine_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+)
+
+// openTwo starts a meeting of dev-1 and dev-2 (extra arguments added) and waits for it to open.
+func openTwo(t *testing.T, tm *team, threadID string, lead *fakeAgent, args map[string]any) (*fakeAgent, *fakeAgent) {
+	t.Helper()
+	args["participants"] = []string{"dev-1", "dev-2"}
+	startMeetingCall(t, lead, args)
+	dev1, _ := startTask(t, tm, "dev-1", "会议 m1")
+	dev2, _ := startTask(t, tm, "dev-2", "会议 m1")
+	eventually(t, "m1 open", func() bool { return tm.meeting(t, threadID, "m1").State == core.MeetingOpen })
+	return dev1, dev2
+}
+
+func attendeeState(t *testing.T, tm *team, threadID, id, name string) string {
+	t.Helper()
+	m := tm.meeting(t, threadID, id)
+	a, _ := m.Attendee(name)
+	return a.State
+}
+
+// TestMeetingLeadHosts (§5.4): with host "lead" every message also goes to the lead at once, and
+// the lead ends the meeting.
+func TestMeetingLeadHosts(t *testing.T) {
+	tm := meetingTeam(t, 2)
+	th, lead := tm.openThread(t, "Lead hosts", nil)
+	dev1, dev2 := openTwo(t, tm, th.ID, lead, map[string]any{"writer": "dev-1", "host": "lead"})
+	dev1.mustCall("send_message", map[string]any{"to": "meeting", "text": "结果：以 B 为底"})
+	if got := lead.expectSend("[Meeting m1 · dev-1]"); got.Priority != "next" {
+		t.Fatalf("host lead got the message with priority %s", got.Priority)
+	}
+	dev2.expectSend("结果：以 B 为底")
+	dev2.mustCall("send_message", map[string]any{"to": "meeting", "text": "同意"})
+	lead.expectSend("[Meeting m1 · dev-2]")
+	if res := dev1.call("end_meeting", endArgs("m1")); res.Ok {
+		t.Fatal("the writer ended a meeting the lead hosts")
+	}
+	lead.mustCall("end_meeting", endArgs("m1"))
+	lead.expectSend("[Meeting m1 done]")
+	if mt := tm.meeting(t, th.ID, "m1"); mt.State != core.MeetingDone || mt.RecordID == "" {
+		t.Fatalf("meeting the lead ended %+v", mt)
+	}
+}
+
+// TestMeetingLateAttendee (§5.6): one who comes after the meeting opened gets the talk so far; an
+// absent attendee does not speak before it came.
+func TestMeetingLateAttendee(t *testing.T) {
+	tm := meetingTeam(t, 3)
+	th, lead := tm.openThread(t, "Late", nil)
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-3", "instruction": "busy work", "main": "做"})
+	dev3, _ := startTask(t, tm, "dev-3", "busy work")
+	startMeetingCall(t, lead, map[string]any{"participants": []string{"dev-1", "dev-2", "dev-3"}, "gather_min": 1})
+	dev1, _ := startTask(t, tm, "dev-1", "会议 m1")
+	startTask(t, tm, "dev-2", "会议 m1")
+	tm.sql(t, `UPDATE at_meetings SET deadline = now() - interval '1 second' WHERE conversation_id = $1`, th.ID)
+	tm.sweepMeetings(t)
+	lead.expectSend("[Meeting m1 · 开会]")
+	dev1.mustCall("send_message", map[string]any{"to": "meeting", "text": "第一轮：我看好 A"})
+	if res := dev3.call("send_message", map[string]any{"to": "meeting", "text": "插一句"}); res.Ok || !strings.Contains(text(res), "absent") {
+		t.Fatalf("absent attendee spoke: ok=%v %s", res.Ok, text(res))
+	}
+
+	dev3.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "busy done"})
+	dev3.expectSend("会议 m1")
+	got := dev3.expectSend("[Meeting m1 · 目前的记录]")
+	if !strings.Contains(got.Text, "第一轮：我看好 A") {
+		t.Fatalf("transcript %s", got.Text)
+	}
+	eventually(t, "dev-3 present", func() bool {
+		return attendeeState(t, tm, th.ID, "m1", "dev-3") == core.AttendeePresent
+	})
+	dev3.mustCall("send_message", map[string]any{"to": "meeting", "text": "我来晚了，同意 A"})
+}
+
+// TestMeetingSessionLost (§5.6): an attendee whose session went away has left; the writer's and
+// the host's parts move to a present attendee and everybody is told.
+func TestMeetingSessionLost(t *testing.T) {
+	tm := meetingTeam(t, 3)
+	th, lead := tm.openThread(t, "Lost", nil)
+	startMeetingCall(t, lead, map[string]any{"participants": []string{"dev-1", "dev-2", "dev-3"}, "writer": "dev-1", "host": "dev-1"})
+	dev1, _ := startTask(t, tm, "dev-1", "会议 m1")
+	dev2, _ := startTask(t, tm, "dev-2", "会议 m1")
+	dev3, _ := startTask(t, tm, "dev-3", "会议 m1")
+	eventually(t, "m1 open", func() bool { return tm.meeting(t, th.ID, "m1").State == core.MeetingOpen })
+	dev3.expectSend("[Meeting m1 · 开会]")
+
+	dev1.setState(t, "crashed")
+	eventually(t, "dev-1 left", func() bool {
+		tm.sweepMeetings(t)
+		return attendeeState(t, tm, th.ID, "m1", "dev-1") == core.AttendeeLeft
+	})
+	moved := dev3.expectSend("执笔人由 dev-1 换成 dev-2")
+	if !strings.Contains(moved.Text, "主持人由 dev-1 换成 dev-2") {
+		t.Fatalf("role change %s", moved.Text)
+	}
+	lead.expectSend("执笔人由 dev-1 换成 dev-2")
+	if mt := tm.meeting(t, th.ID, "m1"); mt.Writer.Name != "dev-2" || mt.Host.Name != "dev-2" {
+		t.Fatalf("roles after dev-1 left %+v %+v", mt.Writer, mt.Host)
+	}
+	if res := dev2.call("end_meeting", endArgs("m1")); res.Ok || strings.Contains(text(res), "only the host") {
+		t.Fatalf("the new host is refused as host: %s", text(res))
+	}
+}
+
+// TestMeetingSeveral (§5.4): a member in two live meetings names the one it speaks in.
+func TestMeetingSeveral(t *testing.T) {
+	tm := meetingTeam(t, 3)
+	th, lead := tm.openThread(t, "Several", nil)
+	dev1, dev2 := openTwo(t, tm, th.ID, lead, map[string]any{})
+	startMeetingCall(t, lead, map[string]any{"participants": []string{"dev-1", "dev-3"}, "topic": "第二个会"})
+	startTask(t, tm, "dev-3", "会议 m2")
+	if res := dev1.call("send_message", map[string]any{"to": "meeting", "text": "说给谁"}); res.Ok || !strings.Contains(text(res), "meeting:m1") || !strings.Contains(text(res), "meeting:m2") {
+		t.Fatalf("ambiguous meeting message: ok=%v %s", res.Ok, text(res))
+	}
+	dev1.mustCall("send_message", map[string]any{"to": "meeting:m1", "text": "说给 m1"})
+	dev2.expectSend("说给 m1")
+	if res := dev1.call("send_message", map[string]any{"to": "meeting:m2", "text": "说给 m2"}); res.Ok {
+		t.Fatal("spoke in a meeting that has not opened")
+	}
+}
+
+// TestMeetingThreadEnds (§5.7): a thread that ended cancels its live meetings; one cancelled
+// before it opened publishes no record.
+func TestMeetingThreadEnds(t *testing.T) {
+	tm := meetingTeam(t, 3)
+	th, lead := tm.openThread(t, "Ends", nil)
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-3", "instruction": "busy work", "main": "做"})
+	startTask(t, tm, "dev-3", "busy work")
+	startMeetingCall(t, lead, map[string]any{"participants": []string{"dev-1", "dev-3"}})
+	startTask(t, tm, "dev-1", "会议 m1")
+	if st := tm.meeting(t, th.ID, "m1").State; st != core.MeetingGathering {
+		t.Fatalf("m1 %s", st)
+	}
+	tm.sql(t, `UPDATE at_threads SET status = 'done' WHERE id = $1`, th.ID)
+	tm.sweepMeetings(t)
+	mt := tm.meeting(t, th.ID, "m1")
+	if mt.State != core.MeetingCancelled || !strings.Contains(mt.Result.Reason, "讨论串已结束") || mt.RecordID != "" {
+		t.Fatalf("meeting of an ended thread %+v %+v", mt, mt.Result)
+	}
+	for _, a := range mt.Participants {
+		if st := tm.taskRow(t, th.ID, a.TaskID).Status; st != "cancelled" {
+			t.Fatalf("%s's meeting task %s", a.Name, st)
+		}
+	}
+}
+
+// TestMeetingOneCopyCancelled (§10 test 4): three candidates, one cancelled with its review: the
+// meeting gathers the two reviewers left and opens as usual.
+func TestMeetingOneCopyCancelled(t *testing.T) {
+	tm := meetingTeam(t, 6)
+	th, lead := tm.openThread(t, "Three", nil)
+	for i, name := range []string{"A", "B", "C"} {
+		lead.mustCall("assign_task", map[string]any{"assignee": "dev-" + itoa(i+1), "instruction": "candidate " + name, "main": "做", "group": "g1"})
+	}
+	for i := range 3 {
+		lead.mustCall("assign_task", map[string]any{"assignee": "dev-" + itoa(i+4), "instruction": "review " + itoa(i+1), "main": "做",
+			"kind": "review", "depends_on": []string{"t" + itoa(i+1)}, "group": "r1"})
+	}
+	var parts, refs []any
+	for i := 1; i <= 3; i++ {
+		parts = append(parts, map[string]string{"task": "t" + itoa(i+3)})
+		refs = append(refs, map[string]string{"task": "t" + itoa(i)}, map[string]string{"task": "t" + itoa(i+3)})
+	}
+	startMeetingCall(t, lead, map[string]any{"participants": parts, "wait_for": []string{"t4", "t5", "t6"}, "refs": refs})
+	for i := 1; i <= 2; i++ {
+		dev, _ := startTask(t, tm, "dev-"+itoa(i), "candidate")
+		dev.mustCall("complete_task", map[string]any{"task_id": "t" + itoa(i), "summary": "done", "handoff": "无"})
+	}
+	lead.mustCall("cancel_task", map[string]any{"task_id": "t3"})
+	lead.mustCall("cancel_task", map[string]any{"task_id": "t6"})
+	var reviewers []*fakeAgent
+	for i := 4; i <= 5; i++ {
+		rev, _ := startTask(t, tm, "dev-"+itoa(i), "review")
+		rev.mustCall("complete_task", map[string]any{"task_id": "t" + itoa(i), "summary": "结论：通过"})
+		reviewers = append(reviewers, rev)
+	}
+	note := lead.expectSend("[Meeting m1 · 就绪]")
+	if !strings.Contains(note.Text, "参会：dev-4、dev-5") || !strings.Contains(note.Text, "t3") || !strings.Contains(note.Text, "t6") {
+		t.Fatalf("ready note %s", note.Text)
+	}
+	for _, rev := range reviewers {
+		rev.expectSend("会议 m1")
+	}
+	eventually(t, "m1 open", func() bool { return tm.meeting(t, th.ID, "m1").State == core.MeetingOpen })
+	if mt := tm.meeting(t, th.ID, "m1"); len(mt.Participants) != 2 || len(mt.Refs) != 4 {
+		t.Fatalf("meeting of two %+v", mt)
+	}
+}
+
+// TestMeetingRetiredAttendee: an attendee retired before the meeting is ready is dropped; one
+// retired while it gathers keeps its meeting task for nobody else and counts absent, so the
+// meeting opens with the others. A landing task that cannot be assigned (the lander retired)
+// leaves the result standing and the landing to the lead.
+func TestMeetingRetiredAttendee(t *testing.T) {
+	tm := meetingTeam(t, 5)
+	tm.w.e.Tools.Panels = &stubPanels{}
+	th, lead := tm.openThread(t, "Retired", nil)
+	retire := func(name string) {
+		tm.sql(t, `UPDATE at_employees SET active = false WHERE project_id = $1 AND name = $2`, tm.projectID, name)
+	}
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-3", "instruction": "busy work", "main": "做"})
+	startTask(t, tm, "dev-3", "busy work")
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "review it", "kind": "review", "main": "做"})
+	startMeetingCall(t, lead, map[string]any{"participants": []any{"dev-1", "dev-2", "dev-3", "dev-4"}, "wait_for": []string{"t2"}, "lander": "dev-5"})
+	retire("dev-4")
+	dev1, _ := startTask(t, tm, "dev-1", "review it")
+	dev1.mustCall("complete_task", map[string]any{"task_id": "t2", "summary": "结论：通过"})
+	note := lead.expectSend("[Meeting m1 · 就绪]")
+	if !strings.Contains(note.Text, "参会：dev-1、dev-2、dev-3") || !strings.Contains(note.Text, "dev-4（已退编）") {
+		t.Fatalf("ready note %s", note.Text)
+	}
+
+	retire("dev-3")
+	retire("dev-5")
+	dev1.expectSend("会议 m1")
+	dev2, _ := startTask(t, tm, "dev-2", "会议 m1")
+	eventually(t, "m1 open without dev-3", func() bool {
+		tm.sweepMeetings(t)
+		return tm.meeting(t, th.ID, "m1").State == core.MeetingOpen
+	})
+	mt := tm.meeting(t, th.ID, "m1")
+	if a, _ := mt.Attendee("dev-3"); a.State != core.AttendeeAbsent {
+		t.Fatalf("retired attendee %s", a.State)
+	}
+	if seat := tm.taskRow(t, th.ID, mt.Participants[2].TaskID); seat.Status != "pending" || seat.ClaimedBy != "" {
+		t.Fatalf("retired attendee's meeting task %s by %q", seat.Status, seat.ClaimedBy)
+	}
+
+	dev1.mustCall("send_message", map[string]any{"to": "meeting", "text": "结果草稿"})
+	dev2.mustCall("send_message", map[string]any{"to": "meeting", "text": "同意"})
+	dev1.mustCall("end_meeting", endArgs("m1"))
+	done := lead.expectSend("[Meeting m1 done]")
+	if !strings.Contains(done.Text, "落地任务没能自动派给 dev-5") || !strings.Contains(done.Text, "assign the landing task yourself") {
+		t.Fatalf("done note %s", done.Text)
+	}
+	if mt := tm.meeting(t, th.ID, "m1"); mt.State != core.MeetingDone || mt.Result.LandingTask != "" {
+		t.Fatalf("meeting after a failed landing %+v", mt.Result)
+	}
+}
+
+// TestMeetingPresenceQuiet: a sweep that changes nothing writes nothing.
+func TestMeetingPresenceQuiet(t *testing.T) {
+	tm := meetingTeam(t, 2)
+	th, lead := tm.openThread(t, "Quiet", nil)
+	openTwo(t, tm, th.ID, lead, map[string]any{})
+	tm.sweepMeetings(t)
+	cards := func() int {
+		return tm.count(t, `SELECT count(*) FROM at_events WHERE thread_id = ? AND type = 'meeting'`, th.ID)
+	}
+	before := cards()
+	tm.sweepMeetings(t)
+	tm.sweepMeetings(t)
+	if after := cards(); after != before {
+		t.Fatalf("quiet sweeps emitted %d meeting events", after-before)
+	}
+}

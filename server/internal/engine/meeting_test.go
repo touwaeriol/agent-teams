@@ -140,7 +140,7 @@ func TestMeetingWaitsAndDrops(t *testing.T) {
 	}
 
 	brief := dev4.expectSend("会议 m1")
-	if !strings.Contains(brief.Text, "单人收尾") || !strings.Contains(brief.Text, "候选 A · t2") || strings.Contains(brief.Text, "complete_task(task_id") {
+	if !strings.Contains(brief.Text, "单人收尾") || !strings.Contains(brief.Text, "候选 A · t2：") || strings.Contains(brief.Text, "complete_task(task_id") {
 		t.Fatalf("meeting brief:\n%s", brief.Text)
 	}
 	dev4.expectSend("[Meeting m1 · 开会] 单人收尾")
@@ -163,7 +163,7 @@ func TestMeetingWaitsAndDrops(t *testing.T) {
 		t.Fatalf("host's meeting task summary %q", got)
 	}
 	record := tm.recordBody(t, mt.RecordID)
-	for _, want := range []string{"单人收尾", "## 分歧点", "不该引入 Redis", "## 附录", "t1（cancelled）", "| A | t2 | dev-2", "| B | t1 | dev-1"} {
+	for _, want := range []string{"单人收尾", "## 分歧点", "不该引入 Redis", "## 附录", "t1（cancelled）", "| A | t2 | dev-2", "| B | t1 | dev-1", "| 成员 | agent | 模型 |", "### B t1", "### A t2"} {
 		if !strings.Contains(record, want) {
 			t.Fatalf("record lacks %q:\n%s", want, record)
 		}
