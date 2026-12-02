@@ -450,3 +450,40 @@ func (tm *team) threadTasks(t *testing.T, threadID string) []core.Task {
 	}
 	return list
 }
+
+// TestMeetingFirstAcrossThreads (§10 test 5): the reviewer whose review makes a meeting ready
+// takes its meeting task next, before an older task of another thread waiting in its role's pool.
+func TestMeetingFirstAcrossThreads(t *testing.T) {
+	tm := meetingTeam(t, 1)
+	one, lead1 := tm.openThread(t, "One", nil)
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "review it", "kind": "review", "main": "做"})
+	startMeetingCall(t, lead1, map[string]any{"participants": []any{map[string]string{"task": "t1"}, "dev-1"}, "wait_for": []string{"t1"}})
+	dev, _ := startTask(t, tm, "dev-1", "review it")
+	_, lead2 := tm.openThread(t, "Two", nil)
+	lead2.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "other thread work", "main": "做"})
+	tm.sql(t, `UPDATE at_tasks SET ready_at = now() - interval '20 minutes', created_at = now() - interval '20 minutes'
+		WHERE instruction = 'other thread work'`)
+	dev.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "结论：通过"})
+	dev.expectSend("会议 m1")
+	if mt := tm.meeting(t, one.ID, "m1"); mt.State != core.MeetingOpen {
+		t.Fatalf("meeting %s after its only attendee came", mt.State)
+	}
+}
+
+// TestMeetingWaitsForTurnBlocked (§10 test 4): a review marked blocked for its stalled turns (not
+// for a dropped dependency) has not dropped: the meeting keeps waiting, the lead decides.
+func TestMeetingWaitsForTurnBlocked(t *testing.T) {
+	tm := meetingTeam(t, 2)
+	th, lead := tm.openThread(t, "Stalled", nil)
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "slow review", "kind": "review", "main": "做"})
+	startMeetingCall(t, lead, map[string]any{"participants": []any{map[string]string{"task": "t1"}, "dev-2"}, "wait_for": []string{"t1"}})
+	dev, _ := startTask(t, tm, "dev-1", "slow review")
+	for range 3 {
+		endMemberTurn(dev)
+	}
+	eventually(t, "t1 blocked", func() bool { return tm.taskRow(t, th.ID, "t1").Status == "blocked" })
+	time.Sleep(300 * time.Millisecond)
+	if st := tm.meeting(t, th.ID, "m1").State; st != core.MeetingWaiting {
+		t.Fatalf("meeting %s with its review blocked for turns", st)
+	}
+}
