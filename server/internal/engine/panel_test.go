@@ -184,6 +184,12 @@ func TestPanelLanding(t *testing.T) {
 	pw := newPanelWorld(t)
 	pw.landReviewed(t)
 	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev-2", "instruction": "x", "main": "做"}), "未吸收")
+	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "late", "main": "做", "group": "g1"}), "已有汇总分支 panel/1/g1")
+	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "做", "group": "g9", "target_branch": "panel/1/g1"}), "不能同时带 group")
+	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "reviewer", "instruction": "x", "main": "做", "kind": "review", "target_branch": "panel/1/g1"}), "只用于 work 或 fix")
+	pw.sql(t, `UPDATE at_tasks SET pushed = pushed || '{"o/r2":"sha-land2"}' WHERE conversation_id = $1 AND id = 't3'`, pw.th.ID)
+	mustRefuse(t, pw.lead.call("enqueue_merge", map[string]any{"task_id": "t3", "repo": "o/r"}), "o/r2")
+	pw.sql(t, `UPDATE at_tasks SET pushed = pushed - 'o/r2' WHERE conversation_id = $1 AND id = 't3'`, pw.th.ID)
 	pw.lead.mustCall("enqueue_merge", map[string]any{"task_id": "t3"})
 	eventually(t, "the landing merged", func() bool { return pw.taskRow(t, pw.th.ID, "t3").Status == "done" })
 	if p := pw.panel(t, "panel/1/g1"); p.State != core.PanelMerged {
@@ -336,6 +342,7 @@ func TestPanelDropAbsorb(t *testing.T) {
 	if res := pw.complete(t, "dev-2", "t2", "sha-b"); !res.Ok {
 		t.Fatalf("t2: %s", text(res))
 	}
+	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev-2", "instruction": "land", "main": "做", "target_branch": "panel/1/g1"}), "候选 t1 还没结束")
 	pw.lead.mustCall("drop_group", map[string]any{"group": "g1", "reason": "都不要"})
 	pw.agents["dev-1"].expectSend("请停止")
 	time.Sleep(time.Second) // the absorb pass after the commit waits for dev-1's push

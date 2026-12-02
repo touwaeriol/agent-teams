@@ -62,7 +62,7 @@ func (s *Service) assignTask(ctx context.Context, tx *core.Tx, c *call) (Result,
 	if err != nil {
 		return Result{}, err
 	}
-	if err := s.checkTarget(ctx, tx, t, derefAs(in.TargetBranch)); err != nil {
+	if err := s.checkTarget(ctx, tx, t, derefAs(in.TargetBranch), kind, derefAs(in.Group)); err != nil {
 		return Result{}, err
 	}
 	task, pooled, err := s.sched.Assign(ctx, tx, scheduler.Assignment{Thread: t, Assignee: in.Assignee, Instruction: instruction,

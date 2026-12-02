@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -255,13 +256,17 @@ func (e *Engine) absorbEmpty(ctx context.Context, t core.Thread, p core.Panel, r
 // as deleted; a failure is only logged).
 func (e *Engine) deleteTrials(ctx context.Context, t core.Thread, p core.Panel, repos []ghops.Repo) {
 	entries, err := core.CancelledTrials(ctx, e.core.Pool, t.ID, p.Branch)
-	for _, m := range entries {
-		if i := slices.IndexFunc(repos, func(r ghops.Repo) bool { return r.Slug == m.Repo }); i >= 0 && err == nil {
-			err = e.gh.DeleteRef(ctx, repos[i], m.TrialBranch)
-		}
-	}
 	if err != nil {
 		e.log.Warn("delete trial branches", "branch", p.Branch, "err", err)
+	}
+	for _, m := range entries {
+		i := slices.IndexFunc(repos, func(r ghops.Repo) bool { return r.Slug == m.Repo })
+		if i < 0 {
+			continue
+		}
+		if err := e.gh.DeleteRef(ctx, repos[i], m.TrialBranch); err != nil {
+			e.log.Warn("delete trial branch", "branch", m.TrialBranch, "err", err)
+		}
 	}
 }
 
@@ -396,6 +401,9 @@ func (e *Engine) MirrorPanel(ctx context.Context, threadID, taskID string, pushe
 	_, repos, err := e.reposOf(ctx, t.ProjectID)
 	if err != nil {
 		return err
+	}
+	if n, err := core.PendingPushes(ctx, e.core.Pool, t.ID, p.Groups); err != nil || n > 0 {
+		return cmp.Or(err, errLanding("候选还有 %d 次推送没回报，过一会儿再 complete_task", n))
 	}
 	heads, err := e.absorbSet(ctx, e.core.Pool, t, p.Groups, repos)
 	if err != nil {

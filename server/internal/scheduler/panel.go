@@ -55,11 +55,33 @@ func (s *Scheduler) EnsurePanel(ctx context.Context, tx *core.Tx, th core.Thread
 		return p, fmt.Errorf("%w：%s 已经在 %s 里（未合并）：落地任务请用 target_branch=%s；要放弃用 drop_group",
 			ErrPanel, strings.Join(groups, "、"), other.Branch, other.Branch)
 	}
+	if err := unfinishedWork(ctx, tx, th, groups); err != nil {
+		return p, err
+	}
 	p, err = core.InsertPanel(ctx, tx, core.Panel{ConversationID: th.ID, Branch: branch, MeetingID: meetingID, Groups: groups})
 	if err == nil {
 		s.settleAfter(tx, th.ID)
 	}
 	return p, err
+}
+
+// unfinishedWork refuses a panel branch while a candidate of its groups is still at work: what it
+// pushes later would escape the absorption.
+func unfinishedWork(ctx context.Context, tx *core.Tx, th core.Thread, groups []string) error {
+	ts, err := core.GroupTasks(ctx, tx, th.ID, groups)
+	if err != nil {
+		return err
+	}
+	var open []string
+	for _, t := range ts {
+		if core.GroupWork(t) && !t.Finished() {
+			open = append(open, t.ID)
+		}
+	}
+	if len(open) > 0 {
+		return fmt.Errorf("%w：候选 %s 还没结束，等它们完成或先 cancel_task", ErrPanel, strings.Join(open, "、"))
+	}
+	return nil
 }
 
 // endedPanel refuses what a merged or dropped panel branch already ended (the group names cannot

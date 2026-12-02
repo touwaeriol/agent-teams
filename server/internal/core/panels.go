@@ -213,6 +213,14 @@ func BranchMerged(ctx context.Context, q DB, threadID, branch string, absorb boo
 	return ok, err
 }
 
+// BranchMergedRepos lists the repositories where a merge of the thread's branch went through.
+func BranchMergedRepos(ctx context.Context, q DB, threadID, branch string) ([]string, error) {
+	var out []string
+	err := q.Gorm(ctx).Raw(`SELECT DISTINCT repo FROM at_merge_queue WHERE thread_id = ? AND head_branch = ? AND status = 'merged' ORDER BY repo`,
+		threadID, branch).Scan(&out).Error
+	return out, err
+}
+
 // BranchPartlyMerged reports a merge of the branch by a member (not the platform's absorb) that
 // went through: its content is in the thread branch, at least in one repository.
 func BranchPartlyMerged(ctx context.Context, q DB, threadID, branch string) (bool, error) {

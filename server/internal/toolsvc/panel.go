@@ -30,9 +30,18 @@ func (panelSide) Landing(context.Context, *core.Tx, core.Thread, core.Meeting, c
 	return nil
 }
 
+// Drop gives up the meeting's groups as drop_group does: the other meetings on them and their
+// unfinished tasks are cancelled first, then the empty absorb is recorded.
 func (p panelSide) Drop(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting) error {
 	groups, err := scheduler.RefGroups(ctx, tx, m)
-	if err != nil {
+	if err != nil || len(groups) == 0 {
+		return err
+	}
+	reason := "会议 " + m.ID + " 决定都不采纳（synth=none）"
+	if _, err := p.s.cancelGroupMeetings(ctx, tx, th, groups, m.ID, reason); err != nil {
+		return err
+	}
+	if _, err := p.s.cancelGroupTasks(ctx, tx, th, groups, reason); err != nil {
 		return err
 	}
 	_, err = p.s.sched.DropPanel(ctx, tx, th, m.ID, groups)
@@ -40,10 +49,16 @@ func (p panelSide) Drop(ctx context.Context, tx *core.Tx, th core.Thread, m core
 }
 
 // checkTarget checks and records the panel branch of an assign_task(target_branch) before the
-// task is assigned (the group rules then see its groups).
-func (s *Service) checkTarget(ctx context.Context, tx *core.Tx, t core.Thread, branch string) error {
-	if branch == "" {
+// task is assigned (the group rules then see its groups): a landing is work (or a fix) outside
+// any group.
+func (s *Service) checkTarget(ctx context.Context, tx *core.Tx, t core.Thread, branch, kind, group string) error {
+	switch {
+	case branch == "":
 		return nil
+	case group != "":
+		return fmt.Errorf("%w：落地任务（target_branch）不能同时带 group", scheduler.ErrPanel)
+	case kind != "work" && kind != "fix":
+		return fmt.Errorf("%w：target_branch 只用于 work 或 fix 任务", scheduler.ErrPanel)
 	}
 	_, err := s.sched.EnsurePanel(ctx, tx, t, branch)
 	return err
