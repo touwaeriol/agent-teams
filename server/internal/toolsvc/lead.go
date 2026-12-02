@@ -216,6 +216,9 @@ func (s *Service) enqueueMerge(ctx context.Context, tx *core.Tx, c *call) (Resul
 	if in.Base != nil && in.Repo == nil {
 		return Result{}, refuse("base needs repo too")
 	}
+	if err := s.sched.CheckMerge(ctx, tx, t, task); err != nil {
+		return Result{}, err
+	}
 	entries, pos, err := s.deliv.Enqueue(ctx, tx, t, task, delivery.MergeRequest{Repo: deref(in.Repo), Base: deref(in.Base)})
 	if err != nil {
 		return Result{}, refuseMerge(err)

@@ -33,6 +33,8 @@ func (s *Scheduler) Complete(ctx context.Context, tx *core.Tx, task core.Task, o
 	switch {
 	case isGateTask(task):
 		return s.gateResult(ctx, tx, task, out)
+	case task.Group != "":
+		return s.completeGroup(ctx, tx, task, out)
 	case !out.OK:
 		return s.failOrRetry(ctx, tx, task, out.Summary)
 	case isSubtask(task):

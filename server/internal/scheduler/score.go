@@ -57,7 +57,8 @@ type job struct {
 	Downstream    int      // unfinished tasks waiting on it, more first
 	Ready         time.Time
 	Created       time.Time
-	Agent, Model  string // the agent and model the task binds ("" = any, #93)
+	Agent, Model  string    // the agent and model the task binds ("" = any, #93)
+	G             groupSide // what the independent execution group rules look at (#93)
 }
 
 // pick returns the best (member, task) pair, or ok=false when no idle member can take any task.
@@ -148,8 +149,8 @@ func stickiness(s seat, j job, now time.Time) int {
 // (switching would close the session under the running turn: it claims once the turn ended);
 // not reserved for someone else; not the author of the work a gate checks (while a peer can,
 // until the gate starves);
-// a role the thread uses; for a task bound to an agent or model, a role with an agent it allows
-// (hard: never relaxed by StarveAfter).
+// a role the thread uses; for a task bound to an agent or model, a role with an agent it allows;
+// none of the group rules against it (groupRefusal) (both hard: never relaxed by StarveAfter).
 func eligible(s seat, j job, now time.Time) bool {
 	switch {
 	case j.Named != "" && j.Named != s.Name, j.Named == "" && j.Role != s.Role:
@@ -163,6 +164,8 @@ func eligible(s seat, j job, now time.Time) bool {
 	case reserved(j, now) && j.ReservedFor != s.Name:
 		return false
 	case !bindingFits(s, j):
+		return false
+	case groupRefusal(s.Name, j) != "":
 		return false
 	}
 	return j.Gate || len(j.OnlyRoles) == 0 || slices.Contains(j.OnlyRoles, s.Role)
