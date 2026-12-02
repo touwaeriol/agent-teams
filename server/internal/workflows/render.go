@@ -11,23 +11,37 @@ var kindText = map[string]string{
 	"review":     "review",
 	"decision":   "decision",
 	approvalKind: "user approval",
+	meetingKind:  "review meeting",
 }
 
-const renderGuide = `The flow chart is a reference for splitting tasks: you decide who does each step (a step that names a role suggests that role; steps whose role is the lead are yours to do) and express the order with depends_on. When a step has several "then" arrows, those steps run in parallel (each depends only on the step before; do not chain them); when several "then" arrows point into a step, it waits for all of them (list them all in depends_on). When a step has several "branch" arrows, take only one: choose by the condition on the line, create no tasks for the steps of the branches not taken, and at the join depend only on the branch actually taken. When a review or decision step fails, follow its "reject" arrow: open a rework task for the step it points to, then run the later steps again. For a "user approval" step, ask the user with ask_user and continue only after they approve; when they do not approve, follow that step's "reject" arrow the same way (redo the step it points to, then ask the user again). Optional steps are done only when the task needs them. You may adjust the flow or add tasks for cases it does not cover, but say why in your reply.`
+const renderGuide = `The flow chart is a reference for splitting tasks: you decide who does each step (a step that names a role suggests that role; steps whose role is the lead are yours to do) and express the order with depends_on. When a step has several "then" arrows, those steps run in parallel (each depends only on the step before; do not chain them); when several arrows point into a step, read the step's Join line: it says which of them to wait for (list those in depends_on). When a step has several "branch" arrows, take only one: choose by the condition on the line, create no tasks for the steps of the branches not taken, and at the join depend only on the branch actually taken. When a review or decision step fails, follow its "reject" arrow: open a rework task for the step it points to, then run the later steps again. For a "user approval" step, ask the user with ask_user and continue only after they approve; when they do not approve, follow that step's "reject" arrow the same way (redo the step it points to, then ask the user again). Optional steps are done only when the task needs them. You may adjust the flow or add tasks for cases it does not cover, but say why in your reply. Steps may name an agent and model (pass them to assign_task), be marked "Multi" (several members do the same work independently: same group, one task per copy; candidates are not merged by themselves), or be a "Meeting" (gather the reviewers with start_meeting, wait_for the review tasks, and the writer, host and lander the step names; the host ends it, and the landing task works on the panel branch). The chart is a reference: you may run a Multi step with one member when the agents are unavailable or the user does not want the cost, and say so.`
 
 const multiGuide = `This project has %d workflows, each for a different kind of work. Before splitting each task, pick the flow that best fits it (combine several if needed), say in your reply which flow you are following, then split the task by it. Rules inside every flow:`
+
+// Team is what rendering knows of the user's team: Titles maps member role keys to their titles
+// (a key missing there is a role no longer in the team); Agents are the enabled agent ids and
+// runtimes of the member roles (nil: unknown, a step's agent is not checked).
+type Team struct {
+	Titles map[string]string
+	Agents map[string]bool
+}
 
 // RenderAll is the lead's system prompt section for the project's flows: one flow as Render, several
 // under one heading with a note to pick the flow that fits each task.
 func RenderAll(flows []Flow, titles map[string]string) string {
+	return RenderTeam(flows, Team{Titles: titles})
+}
+
+// RenderTeam is RenderAll with the team's agents.
+func RenderTeam(flows []Flow, team Team) string {
 	if len(flows) == 1 {
-		return Render(flows[0], titles)
+		return renderOne(flows[0], team)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "## Workflows (%d)\n"+multiGuide+" %s\n", len(flows), len(flows), renderGuide)
 	for _, w := range flows {
 		b.WriteString("\n### Flow: " + w.Name + "\n")
-		writeFlow(&b, w, titles)
+		writeFlow(&b, w, team)
 		b.WriteString("\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
@@ -35,14 +49,17 @@ func RenderAll(flows []Flow, titles map[string]string) string {
 
 // Render is the flow as the lead's system prompt section; titles maps member role keys to
 // their titles (a key missing there is a role no longer in the team).
-func Render(w Flow, titles map[string]string) string {
+func Render(w Flow, titles map[string]string) string { return renderOne(w, Team{Titles: titles}) }
+
+func renderOne(w Flow, team Team) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## Workflow: %s\n%s\n", w.Name, renderGuide)
-	writeFlow(&b, w, titles)
+	writeFlow(&b, w, team)
 	return strings.TrimRight(b.String(), "\n")
 }
 
-func writeFlow(b *strings.Builder, w Flow, titles map[string]string) {
+func writeFlow(b *strings.Builder, w Flow, team Team) {
+	titles := team.Titles
 	if w.Description != "" {
 		b.WriteString("Flow description (written by the user):\n" + w.Description + "\n")
 	}
@@ -53,15 +70,25 @@ func writeFlow(b *strings.Builder, w Flow, titles map[string]string) {
 	b.WriteString("\nFlow chart (Mermaid; solid = then, solid with a condition = branch, dashed = reject):\n")
 	b.WriteString(Mermaid(w, titles))
 	b.WriteString("\n\nEach step in detail (in flow order):\n")
+	joins := map[string]Join{}
+	for _, j := range JoinScenarios(w) {
+		joins[j.Step] = j
+	}
 	for i, s := range Ordered(w) {
 		fmt.Fprintf(b, "%d. %s (%s)\n", i+1, s.Name, strings.Join(nonEmpty(roleText(s, titles), kindText[s.Kind], optionalText(s, "optional, do it only when needed")), ", "))
-		if s.Instructions != "" {
-			b.WriteString("   Instructions: " + indent(s.Instructions) + "\n")
-		}
-		if out := outgoing(w, s.ID, byID); out != "" {
-			b.WriteString("   " + out + "\n")
+		lines := nonEmpty(instructionsLine(s), agentLine(s, team), multiLine(s, team), meetingLine(w, s, byID),
+			joinLine(joins, s.ID, byID), outgoing(w, s.ID, byID))
+		for _, l := range lines {
+			b.WriteString("   " + l + "\n")
 		}
 	}
+}
+
+func instructionsLine(s FlowStep) string {
+	if s.Instructions == "" {
+		return ""
+	}
+	return "Instructions: " + indent(s.Instructions)
 }
 
 // Mermaid is the flow as a Mermaid flowchart (left to right), the same chart the user drew.
@@ -71,8 +98,12 @@ func Mermaid(w Flow, titles map[string]string) string {
 	b.WriteString("```mermaid\nflowchart LR\n")
 	for i, s := range Ordered(w) {
 		ids[s.ID] = fmt.Sprintf("s%d", i+1)
-		meta := strings.Join(nonEmpty(mermaidText(shortRole(s, titles)), kindText[s.Kind], optionalText(s, "optional")), " · ")
-		fmt.Fprintf(&b, "  %s[\"%s<br/>%s\"]\n", ids[s.ID], mermaidText(s.Name), meta)
+		meta := strings.Join(nonEmpty(mermaidText(shortRole(s, titles)), kindText[s.Kind], mermaidText(agentTag(s)), optionalText(s, "optional")), " · ")
+		open, end := "[", "]"
+		if s.Kind == meetingKind {
+			open, end = "(", ")" // rounded: a meeting
+		}
+		fmt.Fprintf(&b, "  %s%s\"%s<br/>%s\"%s\n", ids[s.ID], open, mermaidText(s.Name), meta, end)
 	}
 	for _, e := range w.Edges {
 		from, to := ids[e.From], ids[e.To]
@@ -119,9 +150,9 @@ func optionalText(s FlowStep, text string) string {
 	return ""
 }
 
-// nonEmpty drops the empty values.
+// nonEmpty is the values without the empty ones (values itself is left alone).
 func nonEmpty(values ...string) []string {
-	return slices.DeleteFunc(values, func(v string) bool { return v == "" })
+	return slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "" })
 }
 
 func roleText(s FlowStep, titles map[string]string) string {
