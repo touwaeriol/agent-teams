@@ -64,9 +64,6 @@ func (a *API) getModel(ctx context.Context, in *cidInput) (*conversationModelOut
 		return nil, err
 	}
 	q := a.e.Core.Pool
-	if e, err = core.BindTask(ctx, q, e); err != nil {
-		return nil, err
-	}
 	out := ConversationModel{Scope: "thread", Employee: e.Name, Runtime: e.Runtime, Members: []MemberModel{}}
 	out.Model = core.Model(e, p)
 	out.Inherited = out.Model // the coordinator and the lead have no /model override (orchestrator.Model)

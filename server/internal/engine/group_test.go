@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -239,10 +240,12 @@ func TestTaskModelSurvivesSwitch(t *testing.T) {
 		Members []struct{ Name, Model, Override string }
 	}
 	tm.b.must(200, "GET", conv, nil, &shown)
-	for _, m := range shown.Members {
-		if m.Name == "dev-1" && (m.Model != "claude-task" || m.Override != "claude-picked") {
-			t.Fatalf("/model shows %+v", m)
-		}
+	i := slices.IndexFunc(shown.Members, func(m struct{ Name, Model, Override string }) bool { return m.Name == "dev-1" })
+	if i < 0 {
+		t.Fatalf("/model lists no dev-1: %+v", shown.Members)
+	}
+	if m := shown.Members[i]; m.Model != "claude-task" || m.Override != "claude-picked" {
+		t.Fatalf("/model shows %+v", m)
 	}
 	dev.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "ok"})
 	lead.expectSend("[Task t1 · dev-1 · done]")
