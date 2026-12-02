@@ -30,7 +30,6 @@ type Delivery struct {
 	MergeMethod        string     `json:"merge_method" enum:"squash,merge,rebase"`
 	ApprovalTimeoutS   *int       `json:"approval_timeout_s" nullable:"true"`
 	NotifyOnAsk        bool       `json:"notify_on_ask"`
-	AllowWorkflowEdits bool       `json:"allow_workflow_edits"`
 	ApprovalRouting    string     `json:"approval_routing" enum:"lead_first,user" doc:"lead_first: the thread lead decides permission requests and asks the user when unsure; user: every request asks the user"`
 	LeadReviewTimeoutS int        `json:"lead_review_timeout_s" minimum:"10" maximum:"3600" doc:"Seconds the lead has before a request goes to the user"`
 }
@@ -58,7 +57,6 @@ type DeliveryPatch struct {
 	MergeMethod        *string     `json:"merge_method,omitempty" enum:"squash,merge,rebase"`
 	ApprovalTimeoutS   *int        `json:"approval_timeout_s,omitempty" minimum:"0"`
 	NotifyOnAsk        *bool       `json:"notify_on_ask,omitempty"`
-	AllowWorkflowEdits *bool       `json:"allow_workflow_edits,omitempty"`
 	ApprovalRouting    *string     `json:"approval_routing,omitempty" enum:"lead_first,user"`
 	LeadReviewTimeoutS *int        `json:"lead_review_timeout_s,omitempty" minimum:"10" maximum:"3600"`
 }

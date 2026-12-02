@@ -8,7 +8,6 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/github"
@@ -37,8 +36,7 @@ func (e *Engine) ServerRepo(ctx context.Context, projectID, slug string) (Server
 }
 
 // ServerToken mints a fresh token for one GitHub App repository of the project, to be installed on
-// a remote server (server_git_access): read-only, or contents write (plus workflows when the
-// project allows workflow edits). It returns the repository's owner/name.
+// a remote server (server_git_access): read-only, or contents and workflows write. It returns the repository's owner/name.
 func (e *Engine) ServerToken(ctx context.Context, projectID, slug string, write bool) (string, github.Token, error) {
 	repo, err := e.repoIn(ctx, projectID, slug)
 	if err != nil {
@@ -47,9 +45,6 @@ func (e *Engine) ServerToken(ctx context.Context, projectID, slug string, write 
 	scope := ghops.ScopeRead
 	if write {
 		scope = ghops.ScopePush
-		if d, err := core.DeliveryOf(ctx, e.core.Pool, projectID); err == nil && d.AllowWorkflowEdits {
-			scope = ghops.ScopePushFlows
-		}
 	}
 	tok, err := e.gh.FreshToken(ctx, repo, scope)
 	return repo.Slug, tok, err

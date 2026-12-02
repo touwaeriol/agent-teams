@@ -246,7 +246,6 @@ ALTER TABLE at_projects
     --  "ci":{"mode":"checks","required":[],"appear_timeout_s":300,"timeout_s":3600,"on_missing":"pass"},
     --  "merge_method":"squash","approval_timeout_s":null,
     --  "notify_on_ask":true,            -- “成员提问时通知我”
-    --  "allow_workflow_edits":false,    -- 推送作业令牌是否带 workflows: write
     --  "approval_routing":"lead_first", -- 审批方式：lead_first | user（architecture.md §9.2）
     --  "lead_review_timeout_s":120}     -- 组长判断时限
     -- 讨论串开出 PR 后怎么收尾看 merge_policy（00250，architecture.md §8.4）：

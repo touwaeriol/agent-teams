@@ -90,12 +90,6 @@ const MERGE = [
         <el-option v-for="m in POLICY" :key="m.value" :value="m.value" :label="m.label" />
       </el-select>
     </Row>
-    <SwitchRow
-      :title="$t('允许员工修改 workflow')"
-      :desc="$t('允许成员改 .github/workflows 下的文件（默认不允许）。')"
-      :checked="project.delivery.allow_workflow_edits"
-      @change="(v: boolean) => update.mutate({ delivery: { allow_workflow_edits: v } })"
-    />
     <Row :title="$t('合并方式')" :desc="$t('讨论串 PR 合并到基准分支时用。')">
       <el-select
         :model-value="project.delivery.merge_method"
