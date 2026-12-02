@@ -365,15 +365,21 @@ func (e *Engine) MirrorPanel(ctx context.Context, threadID, taskID string, pushe
 	if err != nil {
 		return errLanding("平台暂时读不了候选分支（%v），请稍后重新 complete_task", err)
 	}
+	for _, r := range repos { // every repository checked before any branch moves
+		if err := e.checkAbsorbed(ctx, t, r, pushed[r.Slug], heads); err != nil {
+			return err
+		}
+	}
 	for _, r := range repos {
-		if err := e.mirrorRepo(ctx, t, r, p, pushed[r.Slug], heads); err != nil {
+		if err := e.movePanel(ctx, r, p, pushed[r.Slug]); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (e *Engine) mirrorRepo(ctx context.Context, t core.Thread, r ghops.Repo, p core.Panel, head string, heads []absorbHead) error {
+// checkAbsorbed: the pushed head of a repository holds every candidate head of the panel there.
+func (e *Engine) checkAbsorbed(ctx context.Context, t core.Thread, r ghops.Repo, head string, heads []absorbHead) error {
 	var missing []string
 	for _, h := range heads {
 		if h.Repo.Slug != r.Slug {
@@ -394,6 +400,11 @@ func (e *Engine) mirrorRepo(ctx context.Context, t core.Thread, r ghops.Repo, p 
 		return errLanding("仓库 %s 还没吸收全部候选，先把它们合进你的分支（采纳的正常 merge，不采纳的用 -s ours），推送后再 complete_task：\n%s",
 			r.Slug, strings.Join(missing, "\n"))
 	}
+	return nil
+}
+
+// movePanel fast-forwards the panel branch of a repository to the landing's pushed head.
+func (e *Engine) movePanel(ctx context.Context, r ghops.Repo, p core.Panel, head string) error {
 	if head == "" {
 		return nil
 	}
@@ -415,11 +426,7 @@ func absorbCommands(t core.Thread, h absorbHead) string {
 }
 
 // deletePanelBranches deletes a thread's panel branches when it ends (a missing branch counts as deleted).
-func (e *Engine) deletePanelBranches(ctx context.Context, t core.Thread, repos []ghops.Repo) {
-	ps, err := core.ThreadPanels(ctx, e.core.Pool, t.ID)
-	if err != nil {
-		return
-	}
+func (e *Engine) deletePanelBranches(ctx context.Context, t core.Thread, ps []core.Panel, repos []ghops.Repo) {
 	for _, r := range repos {
 		for _, p := range ps {
 			if err := e.gh.DeleteRef(ctx, r, p.Branch); err != nil {

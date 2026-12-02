@@ -274,7 +274,11 @@ func (r *Relay) IsAncestor(ctx context.Context, repo store.GitRepo, a, b string)
 	if err != nil {
 		return false, err
 	}
-	return r.isAncestor(ctx, dir, a, b), nil
+	_, err = r.Git.Local(ctx, dir, nil, "merge-base", "--is-ancestor", refArg(a), refArg(b))
+	if gitremote.ExitCode(err) == 1 {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // CreateCommit makes a commit in the mirror with the tree of commit treeOf and the given parents

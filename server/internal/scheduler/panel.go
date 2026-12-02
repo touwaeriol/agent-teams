@@ -241,6 +241,16 @@ func branchesOf(ps []core.Panel) string {
 	return strings.Join(out, "、")
 }
 
+// panelReady: a task with target_branch is claimable once its panel branch exists (as in
+// core.ClaimableTasks).
+func panelReady(ctx context.Context, q core.DB, task core.Task) (bool, error) {
+	if task.TargetBranch == "" {
+		return true, nil
+	}
+	p, err := core.PanelByBranch(ctx, q, task.ConversationID, task.TargetBranch)
+	return err == nil && p.Ready, ignoreMissing(err)
+}
+
 // settleAfter asks the delivery engine to do the remote side of the thread's panel branches once
 // the transaction committed.
 func (s *Scheduler) settleAfter(tx *core.Tx, threadID string) {

@@ -72,6 +72,9 @@ func (s *Scheduler) ClaimForComplete(ctx context.Context, tx *core.Tx, t core.Th
 		if err != nil || !ok || !claimableOnComplete(t, m, task) {
 			return orNotClaimable(err)
 		}
+		if ready, err := panelReady(ctx, sub, task); err != nil || !ready {
+			return orNotClaimable(err)
+		}
 		claimed, _, err = s.markClaimed(ctx, sub, t, task, m, "running")
 		return err
 	})
