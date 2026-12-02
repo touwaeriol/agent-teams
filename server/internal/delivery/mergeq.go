@@ -591,7 +591,7 @@ func (e *Engine) ciFailed(ctx context.Context, t core.Thread, repo ghops.Repo, e
 
 func (e *Engine) problem(ctx context.Context, t core.Thread, entry core.MergeEntry, status, label, instruction string) error {
 	if entry.Employee == "platform" { // an empty absorb has nobody to fix it: the lead re-queues it
-		return e.cancelMerge(ctx, t, entry, label, fmt.Sprintf("[Merge · %s · platform] %s 在 %s 的合并没有完成（空吸收，没有修复人）", label,
+		return e.cancelMerge(ctx, t, entry, label, fmt.Sprintf("[Merge · %s · platform] %s 在 %s 的合并没有完成（空吸收，没有修复人）。原因解决后再调一次 drop_group 会重新吸收", label,
 			entry.HeadBranch, entry.Repo))
 	}
 	return e.core.InTx(ctx, func(tx *core.Tx) error {

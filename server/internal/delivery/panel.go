@@ -218,8 +218,8 @@ func (e *Engine) absorbSet(ctx context.Context, q core.DB, t core.Thread, groups
 // absorbEmpty makes the empty absorb of a dropped panel branch (§4.3, §4.5): ① wait (at most
 // PushWaitMax) for the pushes of the candidates the drop cancelled, ② the absorb set (empty: the
 // branch ends without being created), ③ the branch when it is not there yet, then per
-// repository a commit with the panel's tree whose parents are its head and the heads not in it
-// yet, fast-forwarded onto the branch, ④ a platform task queues the branch for merging. Nothing
+// repository a commit with the thread branch's tree whose parents are its head and the heads not
+// in it yet (absorbInto), fast-forwarded onto the branch, ④ a platform task queues the branch for merging. Nothing
 // to absorb: the branch ends at once.
 func (e *Engine) absorbEmpty(ctx context.Context, t core.Thread, p core.Panel, repos []ghops.Repo, st *panelState) error {
 	if wait, err := e.pushesOut(ctx, t, p, st); err != nil || wait {
@@ -239,7 +239,7 @@ func (e *Engine) absorbEmpty(ctx context.Context, t core.Thread, p core.Panel, r
 	}
 	pushed := map[string]string{}
 	for _, r := range repos {
-		sha, err := e.absorbInto(ctx, r, p, headsIn(heads, r))
+		sha, err := e.absorbInto(ctx, t, r, p, headsIn(heads, r))
 		if err != nil {
 			return fmt.Errorf("%s：%w", r.Slug, err)
 		}
@@ -273,10 +273,13 @@ func (e *Engine) pushesOut(ctx context.Context, t core.Thread, p core.Panel, st 
 	return e.now().Sub(st.waitSince) < PushWaitMax, nil
 }
 
-// absorbInto makes the panel branch of a repository contain heads (no content change) and returns
-// its head ("" when there was nothing to absorb there). Heads already in it are skipped, so a
-// retry after a fast-forward that went through makes no second commit.
-func (e *Engine) absorbInto(ctx context.Context, r ghops.Repo, p core.Panel, heads []string) (string, error) {
+// absorbInto makes the panel branch of a repository contain heads without bringing any content
+// into the thread branch, and returns its head ("" when there was nothing to absorb there): a
+// commit with the thread branch's tree whose parents are the panel head, the thread branch head
+// and the heads not in the panel yet. So what a landing mirrored onto a dropped branch never
+// merges. A retry after a fast-forward that went through (every head in it, the thread's
+// content) makes no second commit.
+func (e *Engine) absorbInto(ctx context.Context, t core.Thread, r ghops.Repo, p core.Panel, heads []string) (string, error) {
 	if len(heads) == 0 {
 		return "", nil
 	}
@@ -284,24 +287,39 @@ func (e *Engine) absorbInto(ctx context.Context, r ghops.Repo, p core.Panel, hea
 	if err != nil {
 		return "", err
 	}
-	parents := []string{head}
-	for _, h := range heads {
-		in, err := e.gh.IsAncestor(ctx, r, h, head)
-		if err != nil {
-			return "", err
-		}
-		if !in && !slices.Contains(parents, h) {
-			parents = append(parents, h)
+	base, err := e.gh.RefSHA(ctx, r, e.threadRef(ctx, t, r))
+	if err != nil {
+		return "", err
+	}
+	parents, err := e.notIn(ctx, r, head, append([]string{base}, heads...))
+	if err != nil {
+		return "", err
+	}
+	if len(parents) == 0 {
+		if same, err := e.gh.SameTree(ctx, r, head, base); err != nil || same {
+			return head, err
 		}
 	}
-	if len(parents) == 1 {
-		return head, nil
-	}
-	sha, err := e.gh.CreateCommit(ctx, r, head, parents, "absorb the candidates of "+p.Branch+" (no content change)")
+	sha, err := e.gh.CreateCommit(ctx, r, base, append([]string{head}, parents...), "absorb the candidates of "+p.Branch+" (no content change)")
 	if err != nil {
 		return "", err
 	}
 	return sha, e.gh.UpdateRef(ctx, r, p.Branch, sha, false)
+}
+
+// notIn are the heads (once each) not in the history of commit.
+func (e *Engine) notIn(ctx context.Context, r ghops.Repo, commit string, heads []string) ([]string, error) {
+	var out []string
+	for _, h := range heads {
+		in, err := e.gh.IsAncestor(ctx, r, h, commit)
+		if err != nil {
+			return nil, err
+		}
+		if !in && !slices.Contains(out, h) {
+			out = append(out, h)
+		}
+	}
+	return out, nil
 }
 
 // queueAbsorb is step ④: under the thread's panel lock and the row's, still pending, a platform
@@ -354,8 +372,11 @@ func (e *Engine) MirrorPanel(ctx context.Context, threadID, taskID string, pushe
 		return err
 	}
 	p, err := core.PanelByBranch(ctx, e.core.Pool, t.ID, task.TargetBranch)
-	if err != nil {
+	switch {
+	case err != nil:
 		return errLanding("汇总分支 %s 不存在", task.TargetBranch)
+	case p.Ended():
+		return errLanding("汇总分支 %s 已结束（%s），不能再落地", p.Branch, p.State)
 	}
 	_, repos, err := e.reposOf(ctx, t.ProjectID)
 	if err != nil {

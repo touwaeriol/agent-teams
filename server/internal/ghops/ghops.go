@@ -518,20 +518,41 @@ func (g *GitHub) CreateCommit(ctx context.Context, r Repo, treeOf string, parent
 		sha, err := g.relay().CreateCommit(ctx, *r.git, treeOf, parents, message)
 		return sha, relayErr(err)
 	}
-	var base struct {
-		Tree struct {
-			SHA string `json:"sha"`
-		} `json:"tree"`
-	}
-	if _, err := g.call(ctx, r, http.MethodGet, "/git/commits/"+url.PathEscape(treeOf), nil, &base); err != nil {
+	tree, err := g.treeSHA(ctx, r, treeOf)
+	if err != nil {
 		return "", err
 	}
 	var out struct {
 		SHA string `json:"sha"`
 	}
-	body := map[string]any{"message": message, "tree": base.Tree.SHA, "parents": parents}
-	_, err := g.call(ctx, r, http.MethodPost, "/git/commits", body, &out)
+	body := map[string]any{"message": message, "tree": tree, "parents": parents}
+	_, err = g.call(ctx, r, http.MethodPost, "/git/commits", body, &out)
 	return out.SHA, err
+}
+
+// SameTree reports whether commits a and b have the same tree (the same content).
+func (g *GitHub) SameTree(ctx context.Context, r Repo, a, b string) (bool, error) {
+	if r.git != nil {
+		ok, err := g.relay().SameTree(ctx, *r.git, a, b)
+		return ok, relayErr(err)
+	}
+	ta, err := g.treeSHA(ctx, r, a)
+	if err != nil {
+		return false, err
+	}
+	tb, err := g.treeSHA(ctx, r, b)
+	return ta == tb, err
+}
+
+// treeSHA is the tree of a commit.
+func (g *GitHub) treeSHA(ctx context.Context, r Repo, commit string) (string, error) {
+	var out struct {
+		Tree struct {
+			SHA string `json:"sha"`
+		} `json:"tree"`
+	}
+	_, err := g.call(ctx, r, http.MethodGet, "/git/commits/"+url.PathEscape(commit), nil, &out)
+	return out.Tree.SHA, err
 }
 
 // DeleteRef deletes a branch; a missing branch is not an error.

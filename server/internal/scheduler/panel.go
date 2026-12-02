@@ -205,27 +205,63 @@ func (s *Scheduler) toAbsorb(ctx context.Context, tx *core.Tx, th core.Thread, g
 	return n > 0 && s.orch.HasRepo(ctx, th.ProjectID), err
 }
 
-// dropLive marks an unfinished panel branch dropped with its absorb pending; a dropped one whose
-// absorb task ended without merging (cancelled) is absorbed again.
+// dropLive marks an unfinished panel branch dropped with its absorb pending, and cancels the tasks
+// left on it (a landing, its review, rework and fixes: what they mirrored never merges); a
+// dropped one whose absorb task left the merge queue without merging (cancelled, or blocked by a
+// conflict or failed CI) is absorbed again.
 func (s *Scheduler) dropLive(ctx context.Context, tx *core.Tx, th core.Thread, p core.Panel) error {
-	var set map[string]any
-	switch {
-	case p.State == core.PanelOpen:
-		set = map[string]any{"state": core.PanelDropped, "absorb": core.AbsorbPending}
-	case p.Absorb == core.AbsorbQueued:
-		n, err := core.OpenOnBranch(ctx, tx, th.ID, p.Branch, "")
-		if err != nil || n > 0 {
-			return err // the absorb is still in the merge queue
-		}
-		set = map[string]any{"absorb": core.AbsorbPending}
+	if p.Ended() && p.Absorb != core.AbsorbQueued {
+		s.settleAfter(tx, th.ID)
+		return nil
 	}
-	if set != nil {
-		if err := core.UpdatePanel(ctx, tx, p, set); err != nil {
+	if p.Ended() {
+		queued, err := core.AbsorbInQueue(ctx, tx, th.ID, p.Branch)
+		if err != nil || queued {
 			return err
 		}
 	}
+	if err := core.UpdatePanel(ctx, tx, p, map[string]any{"state": core.PanelDropped, "absorb": core.AbsorbPending}); err != nil {
+		return err
+	}
+	on := func(t core.Task) bool { return t.TargetBranch == p.Branch }
+	if _, err := s.CancelWith(ctx, tx, th, on, "汇总分支 "+p.Branch+" 已放弃（drop_group）"); err != nil {
+		return err
+	}
 	s.settleAfter(tx, th.ID)
 	return nil
+}
+
+// CancelWith cancels a thread's unfinished tasks that match and, transitively, the unfinished
+// tasks waiting on one cancelled here (a review of it); it returns their ids.
+func (s *Scheduler) CancelWith(ctx context.Context, tx *core.Tx, th core.Thread, match func(core.Task) bool, reason string) ([]string, error) {
+	all, err := core.ThreadTasks(ctx, tx, th.ID, core.TaskFilter{})
+	if err != nil {
+		return nil, err
+	}
+	var done []string
+	for changed := true; changed; {
+		changed = false
+		for _, x := range all {
+			if x.Finished() || slices.Contains(done, x.ID) || (!match(x) && !dependsOnAny(x, done)) {
+				continue
+			}
+			task, err := core.LockTask(ctx, tx, th.ID, x.ID)
+			if err != nil {
+				return done, err
+			}
+			if !task.Finished() {
+				if _, err := s.Cancel(ctx, tx, task, reason); err != nil {
+					return done, err
+				}
+			}
+			done, changed = append(done, x.ID), true
+		}
+	}
+	return done, nil
+}
+
+func dependsOnAny(t core.Task, ids []string) bool {
+	return slices.ContainsFunc(t.DependsOn, func(d string) bool { return slices.Contains(ids, d) })
 }
 
 func sameSet(a, b []string) bool {

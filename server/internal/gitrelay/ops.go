@@ -281,6 +281,18 @@ func (r *Relay) IsAncestor(ctx context.Context, repo store.GitRepo, a, b string)
 	return err == nil, err
 }
 
+// SameTree reports whether commits a and b have the same tree.
+func (r *Relay) SameTree(ctx context.Context, repo store.GitRepo, a, b string) (bool, error) {
+	defer r.lock(repo.ID)()
+	dir, err := r.syncLocked(ctx, repo, true)
+	if err != nil {
+		return false, err
+	}
+	out, err := r.Git.Local(ctx, dir, nil, "rev-parse", refArg(a)+"^{tree}", refArg(b)+"^{tree}")
+	trees := strings.Fields(string(out))
+	return err == nil && len(trees) == 2 && trees[0] == trees[1], err
+}
+
 // CreateCommit makes a commit in the mirror with the tree of commit treeOf and the given parents
 // and returns it; a branch update (UpdateRef) pushes it to the upstream.
 func (r *Relay) CreateCommit(ctx context.Context, repo store.GitRepo, treeOf string, parents []string, message string) (string, error) {

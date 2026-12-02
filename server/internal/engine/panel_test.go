@@ -471,3 +471,45 @@ func TestPanelNoCode(t *testing.T) {
 	}
 	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "plain after", "main": "做"})
 }
+
+// TestPanelDropLanded (§4.3): dropping a panel branch a landing was already mirrored onto cancels
+// the landing (nothing on the branch goes on) and the empty absorb carries the thread branch's
+// content, not the landing's: its commit has the thread branch's tree, the landed head as parent.
+func TestPanelDropLanded(t *testing.T) {
+	pw := newPanelWorld(t)
+	pw.landReviewed(t)
+	pw.lead.mustCall("drop_group", map[string]any{"group": "g1", "reason": "不要了"})
+	if task := pw.taskRow(t, pw.th.ID, "t3"); task.Status != "cancelled" {
+		t.Fatalf("the landing is %s after the drop", task.Status)
+	}
+	eventually(t, "the empty absorb is queued", func() bool { return pw.panel(t, "panel/1/g1").Absorb == core.AbsorbQueued })
+	c := pw.gh.created()
+	if len(c) != 1 || !slices.Equal(pw.gh.parentsOf(c[0]), []string{"sha-land"}) || pw.gh.treeOf(c[0]) != "tree-sha-main" {
+		t.Fatalf("absorb commits %v: parents %v, tree %s", c, pw.gh.parentsOf(c[0]), pw.gh.treeOf(c[0]))
+	}
+	eventually(t, "the absorb merged", func() bool { return pw.panel(t, "panel/1/g1").State == core.PanelMerged })
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "plain after", "main": "做"})
+}
+
+// TestPanelPartlyMerged (§4.2 step 8): a panel branch merged in one repository but not the other
+// is not merged: ending its last task leaves it open (the workers stay held) and tells the lead;
+// it is merged once every repository it was queued for merged it.
+func TestPanelPartlyMerged(t *testing.T) {
+	pw := newPanelWorld(t)
+	pw.landReviewed(t)
+	for _, e := range []struct{ id, repo, status string }{{"mq_a", "o/r", "merged"}, {"mq_b", "o/r2", "cancelled"}} {
+		pw.sql(t, `INSERT INTO at_merge_queue (id, thread_id, task_id, employee, repo, head_branch, head_sha, status, position)
+			VALUES ($1, $2, 't3', 'dev-1', $3, 'panel/1/g1', 'sha-land', $4, 1)`, e.id, pw.th.ID, e.repo, e.status)
+	}
+	pw.lead.mustCall("cancel_task", map[string]any{"task_id": "t3"})
+	pw.lead.expectSend("panel/1/g1 的候选还没吸收")
+	if p := pw.panel(t, "panel/1/g1"); p.State != core.PanelOpen {
+		t.Fatalf("a branch merged in one repository of two is %s", p.State)
+	}
+	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev-2", "instruction": "x", "main": "做"}), "未吸收")
+	pw.sql(t, `INSERT INTO at_merge_queue (id, thread_id, task_id, employee, repo, head_branch, head_sha, status, position)
+		VALUES ('mq_c', $1, 't3', 'dev-1', 'o/r2', 'panel/1/g1', 'sha-land', 'merged', 2)`, pw.th.ID)
+	if ok, err := core.BranchMerged(pw.w.ctx, pw.w.e.Core.Pool, pw.th.ID, "panel/1/g1"); err != nil || !ok {
+		t.Fatalf("merged in both repositories: %v %v", ok, err)
+	}
+}

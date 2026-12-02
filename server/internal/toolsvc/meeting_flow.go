@@ -572,6 +572,10 @@ func (s *Service) land(ctx context.Context, tx *core.Tx, th core.Thread, m *core
 		return nil
 	}
 	branch, err := s.landingBranch(ctx, tx, th, *m)
+	if errors.Is(err, scheduler.ErrGroupRule) { // the result stands: the lead lands it (endText says why)
+		m.Result.Reason = fmt.Sprintf("落地任务没能自动派给 %s：%v", m.Lander, err)
+		return nil
+	}
 	if err != nil || branch == "" {
 		return err
 	}

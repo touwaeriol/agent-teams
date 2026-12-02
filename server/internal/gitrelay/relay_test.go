@@ -189,6 +189,12 @@ func TestRelayAbsorb(t *testing.T) {
 	if ok, err := r.IsAncestor(ctx, f.repo, cand, "panel/1/g1"); err != nil || !ok {
 		t.Fatalf("candidate not absorbed: %v %v", ok, err)
 	}
+	if same, err := r.SameTree(ctx, f.repo, "panel/1/g1", main); err != nil || !same {
+		t.Fatalf("same tree as main: %v %v", same, err)
+	}
+	if same, err := r.SameTree(ctx, f.repo, cand, main); err != nil || same {
+		t.Fatalf("candidate's tree: %v %v", same, err)
+	}
 	if tree := gittest.Git(t, f.upstream, "rev-parse", "refs/heads/panel/1/g1^{tree}"); tree != gittest.Git(t, f.upstream, "rev-parse", main+"^{tree}") {
 		t.Fatal("the absorb changed the panel's content")
 	}

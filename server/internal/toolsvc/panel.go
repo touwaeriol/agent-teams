@@ -82,7 +82,7 @@ func (s *Service) dropGroup(ctx context.Context, tx *core.Tx, c *call) (Result, 
 	text := fmt.Sprintf("dropped %s: cancelled meetings [%s], tasks [%s]", strings.Join(groups, ", "), strings.Join(meetings, ", "),
 		strings.Join(cancelled, ", "))
 	if absorbing {
-		text += "; the pushed candidates are absorbed without changes (panel branch, then the merge queue)"
+		text += "; the unfinished tasks on its panel branch are cancelled, the pushed candidates are absorbed without changes (panel branch, then the merge queue)"
 	}
 	return okText(text), nil
 }
@@ -153,34 +153,7 @@ func refersTo(m core.Meeting, ids []string) bool {
 // cancelGroupTasks cancels the groups' unfinished tasks and, transitively, the unfinished tasks
 // waiting on a task cancelled here (a review of a dropped candidate).
 func (s *Service) cancelGroupTasks(ctx context.Context, tx *core.Tx, t core.Thread, groups []string, reason string) ([]string, error) {
-	all, err := core.ThreadTasks(ctx, tx, t.ID, core.TaskFilter{})
-	if err != nil {
-		return nil, err
-	}
-	var done []string
-	for changed := true; changed; {
-		changed = false
-		for _, x := range all {
-			if x.Finished() || slices.Contains(done, x.ID) || (!slices.Contains(groups, x.Group) && !dependsOnAny(x, done)) {
-				continue
-			}
-			task, err := core.LockTask(ctx, tx, t.ID, x.ID)
-			if err != nil {
-				return done, err
-			}
-			if !task.Finished() {
-				if _, err := s.sched.Cancel(ctx, tx, task, reason); err != nil {
-					return done, err
-				}
-			}
-			done, changed = append(done, x.ID), true
-		}
-	}
-	return done, nil
-}
-
-func dependsOnAny(t core.Task, ids []string) bool {
-	return slices.ContainsFunc(t.DependsOn, func(d string) bool { return slices.Contains(ids, d) })
+	return s.sched.CancelWith(ctx, tx, t, func(x core.Task) bool { return slices.Contains(groups, x.Group) }, reason)
 }
 
 // landThenComplete is complete_task of a landing task once its push reported (§4.2 step 4, §4.5):

@@ -194,20 +194,21 @@ func GroupTasks(ctx context.Context, q DB, conversationID string, groups []strin
 }
 
 // PendingPushes counts the pushes made for the sake of a candidate of the groups (a cancelled
-// candidate's, push_branch, autoPush) that have not reported yet.
+// candidate's, push_branch, autoPush, complete_task's) that have not reported yet.
 func PendingPushes(ctx context.Context, q DB, conversationID string, groups []string) (int, error) {
 	var n int
 	err := q.Gorm(ctx).Raw(`SELECT count(*) FROM at_node_commands WHERE type = 'git.push' AND status IN ('pending','sent','acked')
-		AND meta->>'thread_id' = ? AND meta->>'record_task' IN (SELECT id FROM at_tasks WHERE conversation_id = ? AND task_group = ANY(?))`,
+		AND meta->>'thread_id' = ? AND COALESCE(meta->>'record_task', meta->>'task_id') IN (SELECT id FROM at_tasks WHERE conversation_id = ? AND task_group = ANY(?))`,
 		conversationID, conversationID, store.TextArray(groups)).Scan(&n).Error
 	return n, err
 }
 
-// BranchMerged reports whether a merge of the thread's branch went through.
+// BranchMerged reports whether the thread's branch merged: every repository it was queued for
+// has a merge of it that went through.
 func BranchMerged(ctx context.Context, q DB, threadID, branch string) (bool, error) {
 	var ok bool
-	err := q.Gorm(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM at_merge_queue WHERE thread_id = ? AND head_branch = ? AND status = 'merged')`,
-		threadID, branch).Scan(&ok).Error
+	err := q.Gorm(ctx).Raw(`SELECT count(DISTINCT repo) > 0 AND count(DISTINCT repo) = count(DISTINCT repo) FILTER (WHERE status = 'merged')
+		FROM at_merge_queue WHERE thread_id = ? AND head_branch = ?`, threadID, branch).Scan(&ok).Error
 	return ok, err
 }
 
@@ -217,4 +218,13 @@ func OpenOnBranch(ctx context.Context, q DB, conversationID, branch, except stri
 	err := q.Gorm(ctx).Raw(`SELECT count(*) FROM at_tasks WHERE conversation_id = ? AND target_branch = ? AND id <> ?
 		AND status NOT IN ('done','failed','cancelled')`, conversationID, branch, except).Scan(&n).Error
 	return n, err
+}
+
+// AbsorbInQueue reports a platform absorb task of the branch still in the merge queue (unfinished
+// and not blocked: a blocked one left the queue on a conflict or failed CI).
+func AbsorbInQueue(ctx context.Context, q DB, conversationID, branch string) (bool, error) {
+	var ok bool
+	err := q.Gorm(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM at_tasks WHERE conversation_id = ? AND target_branch = ? AND created_by = 'platform'
+		AND status NOT IN ('done','failed','cancelled','blocked'))`, conversationID, branch).Scan(&ok).Error
+	return ok, err
 }

@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -35,6 +36,7 @@ type fakeGitHub struct {
 	n         int
 	files     map[string]string   // "repo:path" → content, served by contents and git/trees at any ref
 	parents   map[string][]string // commit → parents (merges and created commits record theirs; tests declare others)
+	trees     map[string]string   // created commit → its tree (others: "tree-<sha>")
 	commits   []string            // commits created with POST git/commits, in order
 
 	latency    time.Duration  // added to every request (a slow GitHub)
@@ -47,7 +49,7 @@ type fakeGitHub struct {
 func newFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
 	f := &fakeGitHub{refs: map[string]string{"o/r:main": "sha-main", "o/web:main": "sha-web-main", "o/web:dev": "sha-web-dev"},
 		conflicts: map[string]bool{}, mergeFail: map[string]int{}, checks: map[string][]map[string]any{}, pulls: map[string]*fakePR{}, files: map[string]string{},
-		parents: map[string][]string{}}
+		parents: map[string][]string{}, trees: map[string]string{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /user", f.user)
 	mux.HandleFunc("GET /repos/{o}/{r}", func(w http.ResponseWriter, r *http.Request) {
@@ -403,7 +405,10 @@ func (f *fakeGitHub) relation(base, head string) string {
 }
 
 func (f *fakeGitHub) getCommit(w http.ResponseWriter, r *http.Request) {
-	write(w, 200, map[string]any{"sha": r.PathValue("sha"), "tree": map[string]string{"sha": "tree-" + r.PathValue("sha")}})
+	f.mu.Lock()
+	tree := cmp.Or(f.trees[r.PathValue("sha")], "tree-"+r.PathValue("sha"))
+	f.mu.Unlock()
+	write(w, 200, map[string]any{"sha": r.PathValue("sha"), "tree": map[string]string{"sha": tree}})
 }
 
 func (f *fakeGitHub) createCommit(w http.ResponseWriter, r *http.Request) {
@@ -416,6 +421,7 @@ func (f *fakeGitHub) createCommit(w http.ResponseWriter, r *http.Request) {
 	f.n++
 	sha := fmt.Sprintf("sha-commit-%d", f.n)
 	f.parents[sha] = body.Parents
+	f.trees[sha] = body.Tree
 	f.commits = append(f.commits, sha)
 	f.mu.Unlock()
 	write(w, 201, map[string]any{"sha": sha})
@@ -433,4 +439,11 @@ func (f *fakeGitHub) parentsOf(sha string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.parents[sha]...)
+}
+
+// treeOf is the tree a created commit was made with.
+func (f *fakeGitHub) treeOf(sha string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.trees[sha]
 }
