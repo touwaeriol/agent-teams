@@ -1082,4 +1082,6 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 
 `00680_task_agents_meetings.sql`（#93）：`at_tasks` 加 `agent`、`model`、`task_group`、`meeting_id`、`target_branch`、`verdict`（见上）；新表 `at_meetings`（会议：议题、主任务、`refs`/`dropped`/`wait_for`、参会者/执笔人/主持人/落地人、`state` waiting→gathering→open→closing→done/cancelled/timeout、时长/发言次数/开会前等待上限、`opened_at`/`deadline`/`last_said_at`、`result`、会审记录交付物 `record_id`，主键 `(conversation_id, id m<n>)`）和 `at_panels`（汇总分支：`branch`、`meeting_id`、吸收的 `groups`、`state` open/merged/dropped、远端分支建好的 `ready`、空吸收进度 `absorb` ''/pending/queued、`remote_err`、`attempts`，主键 `(conversation_id, branch)`）。设计见交付物 dl_01m8se9k7c6wp4q45kyr10yyjd（§2.1、§4.5、§5.2）。Down 删两张表和六列。
 
+`at_meetings` 的取值约定（S3）：`participants` 一律存成 `[{spec, name, task_id, state, said}]`，`spec` 是发起时的写法（成员名或 `{"task":"tX"}`），就绪前 `name`、`task_id` 为空；`writer`/`host` 就绪前是原写法，就绪后是成员名（主持人也可以是 `"lead"`）。`deadline` 在 `gathering` 时是开会前等人的截止，开会后是会议截止。`result` 是 `MeetingResult`（结论、候选、底稿、采纳、合成方式、分歧，取消或超时的 `reason`，以及自动派出的 `landing_task`、`panel_branch`）。会议的提醒只发一次，靠 `at_messages.meta.meeting_note`（`<会议号>:gather|warn|closing|idle:<秒>`）去重。
+
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。

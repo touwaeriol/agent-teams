@@ -19,7 +19,8 @@ const ReserveFor = 10 * time.Minute
 
 // Tiers of a (member, task) pair, best first.
 const (
-	tierNamed    = iota // assigned to this instance
+	tierMeeting  = iota // a meeting's attendance task, named to it: first in every thread (#93 §5.3)
+	tierNamed           // assigned to this instance
 	tierReserved        // rework reserved for it
 	tierStarving        // claimable for StarveAfter: anyone of the role, oldest first
 	tierDeps            // it did the task's dependency (the most of them)
@@ -59,6 +60,7 @@ type job struct {
 	Created       time.Time
 	Agent, Model  string    // the agent and model the task binds ("" = any, #93)
 	G             groupSide // what the independent execution group rules look at (#93)
+	Meeting       bool      // a meeting's attendance task
 }
 
 // pick returns the best (member, task) pair, or ok=false when no idle member can take any task.
@@ -128,6 +130,8 @@ func tier(s seat, j job, now time.Time) (int, bool) {
 
 func stickiness(s seat, j job, now time.Time) int {
 	switch {
+	case j.Named != "" && j.Meeting:
+		return tierMeeting
 	case j.Named != "":
 		return tierNamed
 	case j.ReservedFor == s.Name && reserved(j, now):

@@ -464,19 +464,6 @@ export type BubbleKind = "plain" | "ask" | "error" | "done";
  */
 export type MemoryScope = "project" | "user";
 /**
- * End a meeting. The host submits the result the writer gave in the meeting (only the host may); the lead may cancel instead (cancel=true, any state).
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "EndMeetingInput".
- */
-export type EndMeetingInput =
-  | {
-      cancel: true;
-    }
-  | {
-      cancel?: false;
-    };
-/**
  * Thread number inside the project (#12).
  */
 export type ThreadNo1 = number;
@@ -3855,6 +3842,282 @@ export interface MeetingCandidate {
   pros?: string;
   cons?: string;
   score?: number;
+}
+/**
+ * End a meeting. The host submits the result the writer gave in the meeting (only the host may): conclusion, synth and disputes are required. The lead may cancel instead (cancel=true, any state; no result fields).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "EndMeetingInput".
+ */
+export interface EndMeetingInput {
+  meeting_id: MeetingId;
+  /**
+   * The merge plan or final verdict.
+   */
+  conclusion?: string;
+  /**
+   * @maxItems 20
+   */
+  candidates?:
+    | []
+    | [MeetingCandidate]
+    | [MeetingCandidate, MeetingCandidate]
+    | [MeetingCandidate, MeetingCandidate, MeetingCandidate]
+    | [MeetingCandidate, MeetingCandidate, MeetingCandidate, MeetingCandidate]
+    | [MeetingCandidate, MeetingCandidate, MeetingCandidate, MeetingCandidate, MeetingCandidate]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ]
+    | [
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate,
+        MeetingCandidate
+      ];
+  /**
+   * The candidate taken as the base (task id).
+   */
+  base?: string;
+  /**
+   * What is taken from the other candidates.
+   *
+   * @maxItems 50
+   */
+  adopt?: {
+    from: string;
+    what: string;
+  }[];
+  /**
+   * merge: land a merged result; as_is: land the base as it is; none: keep nothing (the candidates are absorbed without changes).
+   */
+  synth?: "merge" | "as_is" | "none";
+  /**
+   * Disagreements and how they were settled ([] when none).
+   *
+   * @maxItems 50
+   */
+  disputes?: string[];
+  /**
+   * Lead only: cancel the meeting.
+   */
+  cancel?: boolean;
+  reason?: string;
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema

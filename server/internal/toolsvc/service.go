@@ -89,6 +89,8 @@ type Service struct {
 	Schedules ScheduleRunner
 	// ServerGit installs repository tokens on remote servers (server_git_access).
 	ServerGit ServerGit
+	// Panels is the panel-branch side of a meeting's end (#93 S4; nil until it is wired).
+	Panels Panels
 }
 
 // Reviewer is the approvals engine as review_permission needs it.
@@ -108,6 +110,8 @@ func New(cs *core.Store, st *store.Store, orch *orchestrator.Orchestrator, sched
 	s := &Service{core: cs, store: st, orch: orch, sched: sched, deliv: deliv, status: se, gw: gw, validator: v, log: log}
 	s.handlers = s.table()
 	sched.TaskFinished = s.taskFinished
+	sched.AfterFinish = s.afterFinish
+	sched.TaskStarted = s.taskStarted
 	deliv.PushDone = s.pushDone
 	return s, nil
 }
@@ -133,6 +137,7 @@ func (s *Service) table() map[string]handler {
 		protocol.ToolScheduleCreate:     s.scheduleCreate, protocol.ToolScheduleList: s.scheduleList,
 		protocol.ToolScheduleUpdate: s.scheduleUpdate, protocol.ToolScheduleCancel: s.scheduleCancel,
 		protocol.ToolReadAttachment: s.readAttachment, protocol.ToolServerGitAccess: s.serverGitAccess,
+		protocol.ToolStartMeeting: s.startMeeting, protocol.ToolEndMeeting: s.endMeeting,
 	}
 }
 

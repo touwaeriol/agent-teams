@@ -289,6 +289,9 @@ func (s *Scheduler) finish(ctx context.Context, tx *core.Tx, task core.Task, fin
 			return task, err
 		}
 	}
+	if err := s.AfterFinish(ctx, tx, task); err != nil {
+		return task, err
+	}
 	return task, s.kickTaskAfter(ctx, tx, task)
 }
 
