@@ -142,6 +142,32 @@ func TestWatchdogResendsLostDispatchThenTellsLead(t *testing.T) {
 	}
 }
 
+// TestWatchdogLostDispatchToFreshOpeningSession: N1 — a member's fresh session never finished
+// opening (no last_active_at at all). Its dispatch is resent once and, still undelivered, reported.
+func TestWatchdogLostDispatchToFreshOpeningSession(t *testing.T) {
+	tm := startTeam(t)
+	tm.lead.mustCall("send_message", map[string]any{"to": "dev-1", "text": "ping-opening"})
+	tm.sql(t, `UPDATE at_messages SET delivered_at = now() WHERE delivered_at IS NULL AND content NOT LIKE '%ping-opening%'`)
+	tm.sql(t, `UPDATE at_agent_sessions SET state = 'active', in_turn = false WHERE state <> 'closed'`)
+	tm.sql(t, `UPDATE at_agent_sessions SET state = 'opening', last_active_at = NULL, opened_at = now() - interval '11 minutes'
+		WHERE state <> 'closed' AND employee_id = (SELECT id FROM at_employees WHERE name = 'dev-1' LIMIT 1)`)
+	tm.sql(t, `UPDATE at_messages SET created_at = now() - interval '11 minutes' WHERE content LIKE '%ping-opening%'`)
+
+	tm.watch()
+	if n := tm.notes(t, core.ResendOfMeta); n != 1 {
+		t.Fatalf("resends = %d, want 1 (a session stuck opening must not hide a lost dispatch)", n)
+	}
+	tm.sql(t, `UPDATE at_messages SET created_at = now() - interval '11 minutes' WHERE jsonb_exists(meta, $1)`, core.ResendOfMeta)
+	tm.watch()
+	note := tm.lead.expectSend("没有送达")
+	if !strings.Contains(note.Text, "dev-1") {
+		t.Fatalf("lost note %q", note.Text)
+	}
+	if n := tm.notes(t, "dispatch_lost"); n != 1 {
+		t.Fatalf("lost notes = %d, want 1", n)
+	}
+}
+
 // TestWatchdogStuckReviewTellsLeadOnce: a task waiting past the threshold for a review gate that
 // nobody works on gets one note to the lead.
 func TestWatchdogStuckReviewTellsLeadOnce(t *testing.T) {

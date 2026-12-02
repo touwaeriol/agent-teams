@@ -104,9 +104,18 @@ func recipient(ctx context.Context, q core.DB, th core.Thread, m core.Message) (
 	return core.Lead(ctx, q, th.ID)
 }
 
-// stuckOpening: the session has been opening (or queued to open) for longer than after.
+// stuckOpening: the session has been opening (or queued to open) for longer than after. A session
+// that never reported anything has no last_active_at (core.InsertSession leaves it NULL), so its
+// opened_at counts: that is the N1 case, a fresh session whose session.open was lost.
 func stuckOpening(s core.AgentSession, after time.Duration) bool {
-	return (s.State == "opening" || s.State == "queued") && s.LastActiveAt != nil && time.Since(*s.LastActiveAt) > after
+	if s.State != "opening" && s.State != "queued" {
+		return false
+	}
+	since := s.OpenedAt
+	if s.LastActiveAt != nil && s.LastActiveAt.After(since) {
+		since = *s.LastActiveAt
+	}
+	return time.Since(since) > after
 }
 
 // resendDispatch sends a lost delivery again once, as a new note headed resendPrefix (the old one
