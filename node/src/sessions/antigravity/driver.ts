@@ -340,7 +340,7 @@ export class AntigravityDriver implements Driver {
   async setMode(change: ModeChange): Promise<ModeApplied> {
     const { mode, model } = change;
     const effort = change.dropEffort ? null : change.effort;
-    if (change.dropEffort) this.effort = undefined;
+    if (change.dropEffort) this.effort = this.opts.effort = undefined;
     if ((model && model !== this.model) || (effort && effort !== this.effort)) await this.changeModel(model || undefined, effort || undefined);
     if (mode === "bypassPermissions") this.approval = "auto";
     if (mode === "default" || mode === "acceptEdits") this.approval = "ask";
@@ -354,12 +354,13 @@ export class AntigravityDriver implements Driver {
   private async changeModel(model: string | undefined, effort: string | undefined): Promise<void> {
     const before = { model: this.model, effort: this.effort };
     if (model) this.model = this.opts.model = model;
-    if (effort) this.effort = effort;
+    if (effort) this.effort = this.opts.effort = effort;
     if (!this.agy || !this.sessionId) return; // set at the next start
     const failure = await this.applyModel().then((skipped) => (skipped.length ? `agy does not offer ${skipped.join(", ")}` : null), (err: Error) => err.message);
     if (!failure) return;
     [this.model, this.effort] = [before.model, before.effort];
     this.opts.model = before.model ?? "";
+    this.opts.effort = before.effort ?? null;
     throw new Error(failure);
   }
 

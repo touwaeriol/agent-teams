@@ -107,9 +107,10 @@ type AgentSpec struct {
 	// coordinator: platform tools and chat tools only (Claude: fixed tool set, deny
 	// list and deny_non_platform_tools). read_only: the lead and read_only roles
 	// (Claude: read tools + bash_policy + sandbox without writable paths; Codex:
-	// read-only sandbox; Antigravity: its read_only deny rules). writer: a member or
-	// a session's employee; permission and mode decide its approvals. The fixed tool
-	// sets of coordinator and read_only ignore builtin_tools.
+	// read-only sandbox; Antigravity: ACP tool calls of kind edit, delete or move are
+	// rejected). writer: a member or a session's employee; permission and mode decide
+	// its approvals. The fixed tool sets of coordinator and read_only ignore
+	// builtin_tools.
 	Profile AgentSpecProfile `json:"profile"`
 
 	// Branches the session may not push (read_only and writer): Claude checks them in

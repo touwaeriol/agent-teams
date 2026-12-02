@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentSpec, SessionOpen } from "../src/protocol.js";
 import { nativeOpen, translate } from "../src/agent/translate.js";
 import { switchesOff } from "../src/agent/codex.js";
+import { CLAUDE_TOOLS, openTools } from "../src/agent/claude.js";
 
 const DIR = fileURLToPath(new URL("../../protocol/testdata/agentspec/", import.meta.url));
 type Fixture = { agent: AgentSpec; top: Pick<SessionOpen, "runtime" | "employee" | "skills" | "mcp_servers" | "env">; legacy: Partial<SessionOpen> };
@@ -39,6 +40,8 @@ function expected(fx: Fixture): Record<string, unknown> {
     const config = { ...(legacy.config as object), ...switchesOff(fx.agent) };
     if (Object.keys(config).length) legacy.config = config;
   }
+  // 3. Effort (Antigravity): the legacy block has none; the translator sets the session's thought level.
+  if (rt === "antigravity" && fx.agent.effort) legacy.effort = fx.agent.effort;
   // 2. Skills (Codex, Antigravity): no skill text in the instructions.
   for (const key of ["developer_instructions", "system_append"]) {
     const text = legacy[key];
@@ -69,6 +72,13 @@ describe("intended differences are explicit", () => {
     expect(get("claude-member-bypass.json").legacy.claude!.tools).toContain("Bash");
   });
 
+  it("a Claude session with all_tools reports the known built-in tools at open, less the disallowed", () => {
+    const all = translate(openOf(get("claude-member-builtin-deny.json"))).claude!;
+    expect(openTools(all)).toEqual(CLAUDE_TOOLS.filter((t) => t !== "WebSearch" && t !== "WebFetch"));
+    const allow = translate(openOf(get("claude-member-builtin-allow.json"))).claude!;
+    expect(openTools(allow)).toBe(allow.tools);
+  });
+
   it("Claude writer with builtin_tools allow: the listed tools plus the platform's", () => {
     const c = translate(openOf(get("claude-member-builtin-allow.json"))).claude!;
     expect(c.all_tools).toBeUndefined();
@@ -92,6 +102,16 @@ describe("intended differences are explicit", () => {
 
   it("Codex builtin_tools deny switches the named features off", () => {
     expect(translate(openOf(get("codex-member-builtin-deny.json"))).codex!.config).toEqual({ web_search: "disabled", "features.view_image": false });
+  });
+
+  it("Antigravity gets the effort the legacy block lacks, unless its model id already names a level", () => {
+    const fx = get("antigravity-solo-bypass.json");
+    expect(fx.legacy.antigravity).not.toHaveProperty("effort");
+    expect(translate(openOf(fx)).antigravity!.effort).toBe("xhigh");
+    const suffixed = translate(openOf({ ...fx, agent: { ...fx.agent, model: "gemini-4-neon-high" } })).antigravity!;
+    expect(suffixed.model).toBe("gemini-4-neon-high");
+    expect(suffixed).not.toHaveProperty("effort");
+    expect(translate(openOf({ ...fx, agent: { ...fx.agent, model: "gemini-4-neon" } })).antigravity!.effort).toBe("xhigh");
   });
 
   it("Codex and Antigravity get no skill text", () => {
