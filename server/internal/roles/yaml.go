@@ -34,6 +34,7 @@ type yamlRole struct {
 	ReadOnly        *bool             `yaml:"read_only,omitempty"`
 	AllowedTools    []string          `yaml:"allowed_tools,omitempty"`
 	DisallowedTools []string          `yaml:"disallowed_tools,omitempty"`
+	BuiltinTools    *yamlBuiltin      `yaml:"builtin_tools,omitempty"` // omitted: all
 	Sandbox         string            `yaml:"sandbox,omitempty"`
 	MaxTurns        *int              `yaml:"max_turns,omitempty"`
 	Gate            string            `yaml:"gate,omitempty"`
@@ -45,6 +46,27 @@ type yamlRole struct {
 	Commands        []yamlCommand     `yaml:"commands,omitempty"`
 	Look            *yamlLook         `yaml:"look,omitempty"`
 	Context         *yamlContext      `yaml:"context,omitempty"`
+}
+
+// yamlBuiltin is a role's builtin_tools (store.BuiltinTools).
+type yamlBuiltin struct {
+	Mode  string   `yaml:"mode"`
+	Tools []string `yaml:"tools,omitempty"`
+}
+
+func builtinFromYAML(y *yamlBuiltin) store.BuiltinTools {
+	if y == nil {
+		return store.BuiltinTools{}.Normalized()
+	}
+	return store.BuiltinTools{Mode: y.Mode, Tools: y.Tools}.Normalized()
+}
+
+// builtinToYAML leaves the default (all) out of the YAML.
+func builtinToYAML(b store.BuiltinTools) *yamlBuiltin {
+	if b = b.Normalized(); b.Mode == store.BuiltinAll && len(b.Tools) == 0 {
+		return nil
+	}
+	return &yamlBuiltin{Mode: b.Mode, Tools: b.Tools}
 }
 
 // yamlAgent is one agent configuration (store.RoleAgent): type as in a role's type, node names.
@@ -196,7 +218,8 @@ func fromYAMLRole(y yamlRole, tier, key string, nodeIDs map[string]string, repor
 		Runtimes: runtimesOf(y.Types), Models: modelsFromYAML(y.Models),
 		Description: y.Description, Instructions: y.Instructions, Model: y.Model, Effort: y.Effort,
 		PermissionMode: yamlMode(y), CanDelegate: y.CanDelegate, ReadOnly: y.ReadOnly,
-		AllowedTools: y.AllowedTools, DisallowedTools: y.DisallowedTools, Sandbox: y.Sandbox, MaxTurns: y.MaxTurns,
+		AllowedTools: y.AllowedTools, DisallowedTools: y.DisallowedTools, BuiltinTools: builtinFromYAML(y.BuiltinTools),
+		Sandbox: y.Sandbox, MaxTurns: y.MaxTurns,
 		Gate: y.Gate, TaskKinds: y.TaskKinds, Skills: y.Skills, McpServers: y.McpServers, Servers: y.Servers,
 		HiddenCommands: y.HiddenCommands, Commands: commandsFromYAML(y.Commands)}
 	contextFromYAML(y.Context, tier, y.Gate).apply(&r)
@@ -281,7 +304,7 @@ func yamlModeOf(r store.Role) string {
 func toYAMLRole(r store.Role, nodeNames map[string]string) yamlRole {
 	y := yamlRole{Role: r.Role, Title: r.Title, Type: runtimes.Of(r.Runtime).YAMLType, Count: r.Count, Description: r.Description,
 		Instructions: r.Instructions, Model: r.Model, Effort: r.Effort, PermissionMode: yamlModeOf(r),
-		CanDelegate: r.CanDelegate, AllowedTools: r.AllowedTools, DisallowedTools: r.DisallowedTools,
+		CanDelegate: r.CanDelegate, AllowedTools: r.AllowedTools, DisallowedTools: r.DisallowedTools, BuiltinTools: builtinToYAML(r.BuiltinTools),
 		Sandbox: r.Sandbox, MaxTurns: r.MaxTurns, Gate: r.Gate, TaskKinds: r.TaskKinds, Skills: r.Skills, McpServers: r.McpServers,
 		Servers: r.Servers, HiddenCommands: r.HiddenCommands, Commands: commandsToYAML(r.Commands),
 		Look:    &yamlLook{Color: r.Look.Color, Outfit: r.Look.Outfit, Accessory: r.Look.Accessory, Hair: r.Look.Hair},

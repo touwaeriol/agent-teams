@@ -634,6 +634,8 @@
   "内置命令、技能": "Built-in commands, skills",
   "内置命令和技能": "Built-in commands and skills",
   "内置命令已保存": "Built-in commands saved",
+  "内置工具名不能为空": "Built-in tool names cannot be empty",
+  "内置工具模式只能是 all、allow 或 deny": "Built-in tool mode must be all, allow or deny",
   "内置技能": "Built-in skills",
   "内置技能已上传": "Built-in skill uploaded",
   "内置最小布局": "Built-in minimal layout",
