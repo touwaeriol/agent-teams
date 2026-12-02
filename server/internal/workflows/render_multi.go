@@ -10,13 +10,28 @@ import (
 // The step detail lines of #93: the agent and model a step binds, its independent copies (Multi),
 // its meeting and what it waits for when several arrows point into it (Join).
 
-// agentTag is the Mermaid note of a step's agents: "codex", "claude/codex ×3", "×2".
+// agentTag is the Mermaid note of a step's agents: "codex", "claude/codex ×3", "any/gemini ×2", "×2".
 func agentTag(s FlowStep) string {
 	if s.Multi == nil {
 		return s.Agent
 	}
-	agents := strings.Join(nonEmpty(s.Multi.Agents...), "/")
+	agents := strings.Join(copyAgents(s.Multi), "/")
 	return strings.TrimSpace(firstNonEmpty(agents, s.Agent) + " ×" + strconv.Itoa(s.Multi.Count))
+}
+
+// copyAgents is the agent of each copy, "any" where unset (nil when no copy names one).
+func copyAgents(m *StepMulti) []string {
+	if len(nonEmpty(m.Agents...)) == 0 {
+		return nil
+	}
+	list := make([]string, m.Count)
+	for i := range list {
+		list[i] = "any"
+		if i < len(m.Agents) && m.Agents[i] != "" {
+			list[i] = m.Agents[i]
+		}
+	}
+	return list
 }
 
 func agentLine(s FlowStep, team Team) string {
@@ -61,14 +76,7 @@ func multiLine(s FlowStep, team Team) string {
 		return ""
 	}
 	agents := ""
-	if len(nonEmpty(m.Agents...)) > 0 {
-		list := make([]string, m.Count)
-		for i := range list {
-			list[i] = "any"
-			if i < len(m.Agents) && m.Agents[i] != "" {
-				list[i] = m.Agents[i]
-			}
-		}
+	if list := copyAgents(m); list != nil {
 		agents = ", agents " + strings.Join(list, ", ")
 	}
 	group, unknown := GroupName(s.ID), unknownAgents(team, m.Agents...)
@@ -131,7 +139,7 @@ func landerText(lander string, byID map[string]FlowStep) string {
 		return "no lander (assign the landing task yourself with target_branch)"
 	}
 	if s, ok := byID[lander]; ok {
-		return fmt.Sprintf("lander = the member who did %q", s.Name)
+		return fmt.Sprintf("lander = the member name of whoever did %q (not claimed yet: leave lander out and assign the landing task yourself with target_branch after the meeting)", s.Name)
 	}
 	return fmt.Sprintf("lander = %q", lander)
 }

@@ -835,7 +835,7 @@ type AssignTaskInput struct {
 	Main string `json:"main"`
 
 	// Model for this task's session only (overrides the member's /model while the
-	// task runs).
+	// task runs). When the role has members on several runtimes, give agent too.
 	Model *string `json:"model,omitempty,omitzero"`
 
 	// Repository the task is about (owner/name); named in the task text. With base,

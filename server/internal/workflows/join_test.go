@@ -132,11 +132,12 @@ func TestRenderMultiAndMeeting(t *testing.T) {
 		`Agent: codex (model gpt-5.5) — pass agent="codex", model="gpt-5.5" to assign_task.`,
 		`Agent: antigravity — pass agent="antigravity" to assign_task. No member role has "antigravity": use another agent or ask the user.`,
 		`Multi: done independently by 3 members — create 3 assign_task calls with the same group (group="g-m2"), agents claude, codex, any; each copy is a candidate and is not merged by itself.`,
-		`Meeting: call start_meeting with participants = {"task": <id>} of each review task of "Review A", "Review B", wait_for = those review tasks, refs = the candidates and the reviews, writer = {"task": <id of "Review B">}, host = {"task": <id of "Review A">}, lander = the member who did "Impl B", max_minutes = 30.`,
+		`Meeting: call start_meeting with participants = {"task": <id>} of each review task of "Review A", "Review B", wait_for = those review tasks, refs = the candidates and the reviews, writer = {"task": <id of "Review B">}, host = {"task": <id of "Review A">}, lander = the member name of whoever did "Impl B" (not claimed yet: leave lander out and assign the landing task yourself with target_branch after the meeting), max_minutes = 30.`,
 		`Join: waits for all of "Review A", "Review B" (parallel).`,
 		`Multi (review): reviewed independently by 2 members — 2 review tasks with the same group (group="cross"), agents any, gemini, each depending on every candidate. No member role has "gemini": use another agent or ask the user.`,
 		`s5("Merge meeting<br/>review meeting")`,
-		`["Docs<br/>work · claude/codex ×3"]`,
+		`["Docs<br/>work · claude/codex/any ×3"]`,
+		`["Cross review<br/>review · any/gemini ×2"]`,
 		`["Impl B<br/>开发 · work · codex"]`,
 	} {
 		if !strings.Contains(text, want) {
