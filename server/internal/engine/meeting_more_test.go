@@ -103,8 +103,16 @@ func TestMeetingSessionLost(t *testing.T) {
 	if mt := tm.meeting(t, th.ID, "m1"); mt.Writer.Name != "dev-2" || mt.Host.Name != "dev-2" {
 		t.Fatalf("roles after dev-1 left %+v %+v", mt.Writer, mt.Host)
 	}
-	if res := dev2.call("end_meeting", endArgs("m1")); res.Ok || strings.Contains(text(res), "only the host") {
-		t.Fatalf("the new host is refused as host: %s", text(res))
+	// The new host ends it once the present ones spoke (dev-1, who left, need not).
+	if res := dev2.call("end_meeting", endArgs("m1")); res.Ok || !strings.Contains(text(res), "dev-2, dev-3 have not spoken") {
+		t.Fatalf("end before the present ones spoke: ok=%v %s", res.Ok, text(res))
+	}
+	dev2.mustCall("send_message", map[string]any{"to": "meeting", "text": "结果：以 B 为底"})
+	dev3.mustCall("send_message", map[string]any{"to": "meeting", "text": "同意"})
+	dev2.mustCall("end_meeting", endArgs("m1"))
+	lead.expectSend("[Meeting m1 done]")
+	if st := tm.meeting(t, th.ID, "m1").State; st != core.MeetingDone {
+		t.Fatalf("meeting after the new host ended it: %s", st)
 	}
 }
 
@@ -258,5 +266,41 @@ func TestMeetingPresenceQuiet(t *testing.T) {
 	tm.sweepMeetings(t)
 	if after := cards(); after != before {
 		t.Fatalf("quiet sweeps emitted %d meeting events", after-before)
+	}
+}
+
+// TestMeetingRetiredAfterGatherMin (§5.6): attendees who retire after gather_min passed count
+// absent at the next sweep: the lead's note says so (a member gone from the table too), and once
+// nobody is awaited the meeting opens with the one there, who closes it alone.
+func TestMeetingRetiredAfterGatherMin(t *testing.T) {
+	tm := meetingTeam(t, 3)
+	th, lead := tm.openThread(t, "Retired late", nil)
+	for _, name := range []string{"dev-2", "dev-3"} {
+		lead.mustCall("assign_task", map[string]any{"assignee": name, "instruction": "busy " + name, "main": "做"})
+		startTask(t, tm, name, "busy "+name)
+	}
+	startMeetingCall(t, lead, map[string]any{"participants": []string{"dev-1", "dev-2", "dev-3"}, "gather_min": 1})
+	dev1, _ := startTask(t, tm, "dev-1", "会议 m1")
+	tm.sql(t, `UPDATE at_meetings SET deadline = now() - interval '1 second' WHERE conversation_id = $1`, th.ID)
+	tm.sql(t, `UPDATE at_employees SET name = 'gone-3' WHERE project_id = $1 AND name = 'dev-3'`, tm.projectID)
+	tm.sweepMeetings(t)
+	note := lead.expectSend("[Meeting m1 · 凑不齐]")
+	if !strings.Contains(note.Text, "dev-2 在 #1 忙") || !strings.Contains(note.Text, "dev-3 已退编") {
+		t.Fatalf("gather note %s", note.Text)
+	}
+	if st := attendeeState(t, tm, th.ID, "m1", "dev-3"); st != core.AttendeeAbsent {
+		t.Fatalf("dev-3 gone after gather_min: %s", st)
+	}
+
+	tm.sql(t, `UPDATE at_employees SET active = false WHERE project_id = $1 AND name = 'dev-2'`, tm.projectID)
+	tm.sweepMeetings(t)
+	dev1.expectSend("[Meeting m1 · 开会] 单人收尾")
+	if st := tm.meeting(t, th.ID, "m1").State; st != core.MeetingOpen {
+		t.Fatalf("meeting %s with nobody awaited", st)
+	}
+	dev1.mustCall("end_meeting", endArgs("m1")) // the only one there closes alone without a talk
+	lead.expectSend("[Meeting m1 done]")
+	if record := tm.recordBody(t, tm.meeting(t, th.ID, "m1").RecordID); !strings.Contains(record, "单人收尾") {
+		t.Fatalf("record:\n%s", record)
 	}
 }

@@ -400,7 +400,7 @@ func (s *Service) openMeeting(ctx context.Context, tx *core.Tx, th core.Thread, 
 }
 
 func openingText(m core.Meeting) string {
-	if len(m.Participants) == 1 {
+	if len(m.Present()) == 1 {
 		return fmt.Sprintf("[Meeting %s · 开会] 单人收尾：你同时是执笔人和主持人，直接给出结果并调用 end_meeting(meeting_id=%q, …)。", m.ID, m.ID)
 	}
 	return fmt.Sprintf("[Meeting %s · 开会] 到场：%s。建议顺序：第一轮按参会者顺序各自陈述评审，执笔人（%s）最后；之后自由讨论；"+
@@ -705,23 +705,23 @@ func (s *Service) tick(ctx context.Context, tx *core.Tx, k core.MeetingKey, now 
 	return s.presence(ctx, tx, th, m)
 }
 
-// tickGathering opens a meeting past gather_min with two attendees there (or its only one);
-// with fewer it tells the lead once and keeps waiting (§5.6).
+// tickGathering opens a meeting past gather_min with two attendees there (or one, with every
+// other one absent); with fewer it tells the lead once and keeps waiting (§5.6).
 func (s *Service) tickGathering(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting, now time.Time) error {
 	if now.Before(*m.Deadline) {
 		return s.presence(ctx, tx, th, m)
 	}
-	running, err := s.runningAttendees(ctx, tx, m)
-	if err != nil {
+	before := presenceKey(m)
+	if err := s.markPresence(ctx, tx, th, &m); err != nil {
 		return err
 	}
-	for i := range m.Participants {
-		if running[m.Participants[i].Name] {
-			m.Participants[i].State = core.AttendeePresent
-		}
-	}
-	if n := len(m.Present()); n >= 2 || (n == 1 && len(m.Participants) == 1) {
+	if n := len(m.Present()); n >= 2 || gathered(m) {
 		return s.openMeeting(ctx, tx, th, m)
+	}
+	if presenceKey(m) != before {
+		if err := s.saveMeeting(ctx, tx, th, m); err != nil {
+			return err
+		}
 	}
 	key := m.ID + ":gather"
 	if noted, err := core.MeetingNoted(ctx, tx, th.ID, key); err != nil || noted {
@@ -744,10 +744,14 @@ func (s *Service) missingWhy(ctx context.Context, tx *core.Tx, th core.Thread, m
 			continue
 		}
 		e, err := core.EmployeeByName(ctx, tx, th.ProjectID, &th.ID, a.Name)
-		if err != nil {
+		switch {
+		case errors.Is(err, core.ErrNotFound) || (err == nil && !e.Active):
+			parts = append(parts, a.Name+" 已退编")
+		case err != nil:
 			return "", err
+		default:
+			parts = append(parts, a.Name+" "+s.whereIs(ctx, tx, e))
 		}
-		parts = append(parts, a.Name+" "+s.whereIs(ctx, tx, e))
 	}
 	return strings.Join(parts, "，"), nil
 }
