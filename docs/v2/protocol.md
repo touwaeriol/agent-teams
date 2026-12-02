@@ -204,7 +204,7 @@
 | `solo` | 可选：普通会话的员工，且节点支持 session_controls（`mode` 是会话里选的）。Codex 只有这时在 bypassPermissions 下也带 writable_roots 配置 |
 | `permission` | `bypass`：可写成员可以跳过权限确认（Claude 的 allow_dangerously_skip_permissions）；其余是 `ask` |
 | `mode` | 可写会话打开时的平台模式：`auto`（Claude 先 default 再切 auto，即 prefer_auto；Codex 是 workspace-write + on-request + approvals_reviewer auto_review）、`default`、`acceptEdits`、`plan`（这两个只有 Claude）、`bypassPermissions`。统筹和只读固定为 `default`，不使用 |
-| `builtin_tools` | 岗位的内置工具选择：`mode` 为 `all`（全部，真正全开）/ `allow`（只开 `tools`）/ `deny`（除 `tools` 外全开）。工具名用 runtime 自己的（Claude 工具名、Codex 的 feature 开关），不认识的忽略 |
+| `builtin_tools` | 岗位的内置工具选择：`mode` 为 `all`（全部，真正全开）/ `allow`（只开 `tools`）/ `deny`（除 `tools` 外全开）。工具名用 runtime 自己的（Claude 工具名、Codex 的 feature 开关），一个列表混放各 runtime 的名字，每个 runtime 只认自己的、其余忽略。`allow` + 空列表 = 只给平台必需工具；`allow` 的列表非空但没有当前 runtime 认识的名字 = 这个 runtime 按 `all`；`deny` 只处理认识的名字 |
 | `allowed_tools` | 预批准规则：岗位的 allowed_tools 后接本会话的“总是允许”规则（讨论串和项目规则），已去重。Claude 放在 `mcp__platform__*` 和 profile 固定工具之后；统筹忽略 |
 | `disallowed_tools` | 岗位的 disallowed_tools。Claude 只读会话接在写类工具后面，可写会话原样用；统筹保持固定拒绝列表，只用它让某个记忆文件工具保持关闭 |
 | `max_turns` | 可选，只有 Claude 用：岗位的轮数上限 |

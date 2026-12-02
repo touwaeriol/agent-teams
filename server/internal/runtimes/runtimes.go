@@ -78,8 +78,12 @@ var order = []Runtime{
 		SlashCommands: true, LiveModeSwitch: true, ModeSwitchNow: true, CanCoordinate: true, CanLead: true, Efforts: true,
 		Modes:        []string{"auto", "default", "acceptEdits", "plan", "bypassPermissions"},
 		BuiltinTools: BuiltinFull, NativeSkills: true,
-		ToolNames: []string{"Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Task",
-			"TodoWrite", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode"}},
+		// From the SDK's BUILTIN_TOOL_NAMES (claude-agent-sdk 0.3.325 sdk.d.ts): the ones a role may
+		// sensibly pick (no MultiEdit or Task there: Agent is the subagent tool).
+		ToolNames: []string{"Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Agent",
+			"Skill", "TodoWrite", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "ToolSearch", "LSP", "Monitor",
+			"TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TaskStop", "CronCreate", "CronDelete", "CronList",
+			"ScheduleWakeup", "EnterWorktree", "ExitWorktree", "ListMcpResourcesTool", "ReadMcpResourceTool"}},
 	// Codex: auto = workspace-write + on-request with approvals reviewed by its auto_review subagent.
 	{ID: Codex, Title: "Codex", YAMLType: "codex", TeamType: "codex", NeedsIsolation: true, LiveModeSwitch: true, Efforts: true,
 		Modes:        []string{"auto", "default", "bypassPermissions"},
