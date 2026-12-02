@@ -186,7 +186,8 @@ const NamedActive = `EXISTS (SELECT 1 FROM at_employees n WHERE n.project_id = t
 
 // queuedCols are the task columns a scheduling pass reads (alias t).
 const queuedCols = `t.conversation_id, t.id, t.thread_id, t.assignee, t.role, t.kind, t.status, t.depends_on, t.priority,
-	t.created_by, t.created_at, t.reserved_for, t.reserved_until, t.ready_at, t.downstream, t.agent, t.model`
+	t.created_by, t.created_at, t.reserved_for, t.reserved_until, t.ready_at, t.downstream, t.agent, t.model,
+	t.task_group, t.target_branch`
 
 // ClaimableTasks lists the project's claimable tasks of the given roles (those of the idle
 // members): pending and ready (ready_at set: every dependency done), in a running, waiting or review

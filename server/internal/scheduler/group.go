@@ -1,0 +1,262 @@
+package scheduler
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
+)
+
+// Independent execution groups (#93 §3.1, §4.4): tasks of one group go to different members, end
+// without a platform gate, are never requeued (their commits stay their author's), and a member
+// whose candidate is not absorbed yet takes no writable work in the thread.
+
+// ErrGroupRule refuses what the group rules forbid (a ErrTaskState: tools and REST explain it).
+var ErrGroupRule = msg.Wrap(ErrTaskState, "独立执行组的规则不允许")
+
+var (
+	groupName   = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
+	meetingName = regexp.MustCompile(`^[mM][0-9]+$`)
+)
+
+// checkGroupName refuses a group name that cannot be a branch name part or looks like a meeting id.
+func checkGroupName(name string) error {
+	switch {
+	case name == "":
+		return nil
+	case !groupName.MatchString(name):
+		return fmt.Errorf("%w：组名 %q 只能用字母、数字、_ 和 -，最长 40 个字符", ErrGroupRule, name)
+	case meetingName.MatchString(name):
+		return fmt.Errorf("%w：m<数字> 留给会议号，请换个组名（%s）", ErrGroupRule, name)
+	}
+	return nil
+}
+
+// groupSide is what the group rules look at for a task.
+type groupSide struct {
+	Kind, Group string
+	Writable    bool                      // work / fix in a project with a repository
+	Panel       string                    // the panel branch it works on (target_branch)
+	PanelGroups []string                  // the groups that branch absorbs
+	Takers      []string                  // members that took a task of its group
+	Holds       map[string]core.GroupHold // the thread's members whose branch holds writable work
+}
+
+func sideOf(t core.Task, writable bool, f core.GroupFacts) groupSide {
+	return groupSide{Kind: t.Kind, Group: t.Group, Writable: writable && (t.Kind == "work" || t.Kind == "fix"), Panel: t.TargetBranch,
+		PanelGroups: f.Panels[core.GroupKey(t.ConversationID, t.TargetBranch)], Takers: f.Takers[core.GroupKey(t.ConversationID, t.Group)],
+		Holds: f.Holds[t.ConversationID]}
+}
+
+// groupRefusal says why member may not take job j ("" when it may). Never relaxed by StarveAfter.
+func groupRefusal(member string, j job) string {
+	g := j.G
+	switch {
+	case g.Group != "" && slices.Contains(g.Takers, member):
+		return fmt.Sprintf("%s 已经做过组 %s 的另一份任务（同组任务交给不同的人）", member, g.Group)
+	case g.Kind == "review" && !j.Gate && slices.Contains(j.DepWorkers, member):
+		return fmt.Sprintf("%s 是被审任务的执行者，审核者不能是作者", member)
+	case !g.Writable:
+		return ""
+	}
+	h := g.Holds[member]
+	landing := len(h.Groups) > 0 && !slices.ContainsFunc(h.Groups, func(x string) bool { return !slices.Contains(g.PanelGroups, x) })
+	switch {
+	case landing:
+		return ""
+	case len(h.Groups) > 0:
+		return fmt.Sprintf("%s 在本讨论串有未吸收的候选（组 %s），汇总分支合并前不能领可写任务", member, strings.Join(h.Groups, "、"))
+	case h.Busy != "" && (g.Group != "" || g.Panel != ""):
+		return fmt.Sprintf("%s 的分支上还有没结束的任务 %s（已推送、预留返工或在合并队列里），分支不干净", member, h.Busy)
+	}
+	return ""
+}
+
+// withGroups fills the group side of the jobs (facts only from threads that use groups).
+func (s *Scheduler) withGroups(ctx context.Context, q core.DB, projectID string, queue []core.QueuedTask, jobs []job) error {
+	f, err := core.LoadGroupFacts(ctx, q, projectID, "")
+	if err != nil {
+		return err
+	}
+	repo := len(f.Holds) > 0 && s.orch.HasRepo(ctx, projectID)
+	for i, t := range queue {
+		jobs[i].G = sideOf(t.Task, repo, f)
+	}
+	return nil
+}
+
+// checkGroup refuses a group name of the wrong form and a task named to a member the group rules
+// keep from it (assign_task).
+func (s *Scheduler) checkGroup(ctx context.Context, tx *core.Tx, a Assignment, e core.Employee, named bool) error {
+	if err := checkGroupName(a.Group); err != nil || !named {
+		return err
+	}
+	f, err := core.LoadGroupFacts(ctx, tx, a.Thread.ProjectID, a.Thread.ID)
+	if err != nil {
+		return err
+	}
+	kind := cmpOr(a.Kind, "work")
+	t := core.Task{ConversationID: a.Thread.ID, Kind: kind, Group: a.Group, TargetBranch: a.TargetBranch}
+	j := job{G: sideOf(t, s.orch.HasRepo(ctx, a.Thread.ProjectID), f), Gate: a.CreatedBy == "platform"}
+	for _, d := range a.DependsOn {
+		if dep, err := core.TaskByID(ctx, tx, a.Thread.ID, d); err == nil {
+			j.DepWorkers = append(j.DepWorkers, dep.ClaimedBy)
+		}
+	}
+	if why := groupRefusal(e.Name, j); why != "" {
+		return fmt.Errorf("%w：%s", ErrGroupRule, why)
+	}
+	return nil
+}
+
+func cmpOr(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
+}
+
+// completeGroup ends a group task without a gate and without a retry: a review is done with its
+// verdict (a failed one too: the reviewer still attends the meeting), a candidate done or failed.
+func (s *Scheduler) completeGroup(ctx context.Context, tx *core.Tx, task core.Task, out Outcome) (core.Task, error) {
+	final, set := "done", map[string]any{}
+	switch {
+	case task.Kind == "review" && out.OK:
+		set["verdict"] = ParseVerdict(out.Summary)
+	case task.Kind == "review":
+		set["verdict"] = "failed"
+	case !out.OK:
+		final, set["attempt"] = "failed", task.Attempt+1
+	}
+	task, err := core.UpdateTask(ctx, tx, task, set)
+	if err != nil {
+		return task, err
+	}
+	return s.endGroupTask(ctx, tx, task, final, out.Summary)
+}
+
+// endGroupTask finishes a group task (claimed_by kept) and tells the lead.
+func (s *Scheduler) endGroupTask(ctx context.Context, tx *core.Tx, task core.Task, final, text string) (core.Task, error) {
+	task, err := s.finish(ctx, tx, task, final)
+	if err != nil {
+		return task, err
+	}
+	th, err := core.ThreadByID(ctx, tx, task.ConversationID)
+	if err != nil {
+		return task, err
+	}
+	tag := "group " + task.Group
+	if task.Verdict != "" {
+		tag += ", verdict " + task.Verdict
+	}
+	return task, s.notifyResult(ctx, tx, th, task, fmt.Sprintf("[Task %s · %s · %s] (%s) %s", task.ID, task.ClaimedBy, final, tag, text))
+}
+
+// loseGroupWork fails a candidate whose session crashed instead of requeueing it: its commits stay
+// its author's (the absorption counts them by claimed_by).
+func (s *Scheduler) loseGroupWork(ctx context.Context, tx *core.Tx, task core.Task, who string) error {
+	task, err := core.UpdateTask(ctx, tx, task, map[string]any{"attempt": task.Attempt + 1})
+	if err != nil {
+		return err
+	}
+	_, err = s.endGroupTask(ctx, tx, task, "failed", fmt.Sprintf("%s 的会话崩溃，已按 failed 结束；要重做就新派一份（同 group），或者 drop_group。%s",
+		who, residueNote(who)))
+	return err
+}
+
+func residueNote(who string) string {
+	return who + " 的工作区可能有未推送的候选提交。"
+}
+
+// checkGroupRetry refuses to retry a candidate someone took: its commits count as its author's.
+func checkGroupRetry(task core.Task) error {
+	if core.GroupWork(task) && task.ClaimedBy != "" {
+		return fmt.Errorf("%w：组内执行任务不能重试：它的提交算在原执行者名下。要再来一份请新派（同 group），或者 drop_group", ErrGroupRule)
+	}
+	return nil
+}
+
+// pushCandidate pushes a cancelled candidate's work once, best effort, before its member is told
+// to stop: what reaches the member branch is absorbed later. False when it could not be tried.
+func (s *Scheduler) pushCandidate(ctx context.Context, tx *core.Tx, task core.Task, m core.Employee) bool {
+	if !core.GroupWork(task) || m.NodeID == nil || !s.orch.NodeOnline(*m.NodeID) || !s.orch.HasRepo(ctx, m.ProjectID) {
+		return false
+	}
+	t, err := core.ThreadByID(ctx, tx, task.ConversationID)
+	if err != nil {
+		return false
+	}
+	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return s.PushTask(ctx, sub, m, t, task) }); err != nil {
+		s.log.Warn("push cancelled candidate", "task", task.ID, "employee", m.Name, "err", err)
+		return false
+	}
+	return true
+}
+
+// cancelGroupWork is Cancel's extra step for a candidate: push it (best effort), or warn the lead
+// that its member's worktree may keep commits nobody will absorb.
+func (s *Scheduler) cancelGroupWork(ctx context.Context, tx *core.Tx, task core.Task, worker string) error {
+	if !core.GroupWork(task) || worker == "" {
+		return nil
+	}
+	th, err := core.ThreadByID(ctx, tx, task.ConversationID)
+	if err != nil {
+		return err
+	}
+	m, err := core.EmployeeByName(ctx, tx, th.ProjectID, &th.ID, worker)
+	if err == nil && s.pushCandidate(ctx, tx, task, m) {
+		return nil
+	}
+	if !s.orch.HasRepo(ctx, th.ProjectID) {
+		return nil
+	}
+	return s.notifyLead(ctx, tx, th, fmt.Sprintf("[Task %s · cancelled] (group %s) %s", task.ID, task.Group, residueNote(worker)))
+}
+
+// CheckMerge refuses to queue a candidate, and a task whose member branch carries a candidate not
+// absorbed yet (unless the task works on the panel branch that absorbs it) (§3.1, §4.4).
+func (s *Scheduler) CheckMerge(ctx context.Context, q core.DB, th core.Thread, task core.Task) error {
+	if core.GroupWork(task) {
+		return fmt.Errorf("%w：组任务 %s 是候选，请先会审，再派落地任务（target_branch）", ErrGroupRule, task.ID)
+	}
+	if task.ClaimedBy == "" {
+		return nil
+	}
+	f, err := core.LoadGroupFacts(ctx, q, th.ProjectID, th.ID)
+	if err != nil {
+		return err
+	}
+	h := f.Holds[th.ID][task.ClaimedBy]
+	panel := f.Panels[core.GroupKey(th.ID, task.TargetBranch)]
+	for _, g := range h.Groups {
+		if !slices.Contains(panel, g) {
+			return fmt.Errorf("%w：%s 的分支里带着未会审的候选（组 %s），等它的汇总分支合并后再入队", ErrGroupRule, task.ClaimedBy, g)
+		}
+	}
+	return nil
+}
+
+// verdictLine reads "结论：…" / "Verdict: …" (either colon, any case).
+var verdictLine = regexp.MustCompile(`(?i)^\s*(?:结论|verdict)\s*[:：]\s*(.*)$`)
+
+// ParseVerdict reads a group review's verdict from the first line of its summary: pass, reject or
+// unmarked.
+func ParseVerdict(summary string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(summary), "\n")
+	m := verdictLine.FindStringSubmatch(first)
+	if m == nil {
+		return "unmarked"
+	}
+	v := strings.ToLower(strings.TrimSpace(m[1]))
+	for _, w := range []struct{ prefix, verdict string }{{"建议驳回", "reject"}, {"驳回", "reject"}, {"reject", "reject"},
+		{"通过", "pass"}, {"pass", "pass"}, {"approve", "pass"}} {
+		if strings.HasPrefix(v, w.prefix) {
+			return w.verdict
+		}
+	}
+	return "unmarked"
+}
