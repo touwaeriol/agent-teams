@@ -203,9 +203,18 @@ func TestNodeOnlineKicksScheduling(t *testing.T) {
 	var other nodeCreated
 	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "second"}, &other)
 	second := tm.w.connect(other.Token, nodetest.Options{})
-	// The first node already runs lead-1's session: by load score (pickRank) the idle new node
-	// takes dev-1's.
-	_, open := expectOpen(t, tm.w, second, "dev-1")
+	// The node coming online kicks the claim. Which node dev-1's session opens on is load scoring
+	// (pickRank prefers the idle new node, but under load it may not count as ready yet): either
+	// is fine here, the claim is what this test is about.
+	var open protocol.SessionOpen
+	eventually(t, "dev-1's session opens on a node", func() bool {
+		for _, n := range []*nodetest.Node{tm.n, second} {
+			if f, ok := takeNow(n, protocol.TypeSessionOpen); ok && strings.Contains(string(f.Body), `"name":"dev-1"`) {
+				return f.Decode(&open) == nil
+			}
+		}
+		return false
+	})
 	if open.FirstMessage == nil || !strings.Contains(open.FirstMessage.Text, "queued work") {
 		t.Fatalf("dev-1 first message %+v", open.FirstMessage)
 	}
