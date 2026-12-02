@@ -35,7 +35,7 @@ func (s *Scheduler) EnsurePanel(ctx context.Context, tx *core.Tx, th core.Thread
 	p, err := core.PanelByBranch(ctx, tx, th.ID, branch)
 	switch {
 	case err == nil && p.Ended():
-		return p, fmt.Errorf("%w：%s 已%s，不能再在上面派任务", ErrPanel, branch, map[string]string{core.PanelMerged: "合并", core.PanelDropped: "放弃"}[p.State])
+		return p, endedPanel(p, branch)
 	case err == nil:
 		return p, nil
 	case !errors.Is(err, core.ErrNotFound):
@@ -45,9 +45,15 @@ func (s *Scheduler) EnsurePanel(ctx context.Context, tx *core.Tx, th core.Thread
 	if err != nil {
 		return p, err
 	}
-	if other, ok, err := core.PanelOf(ctx, tx, th.ID, groups); err != nil || ok {
-		return p, cmpErr(err, fmt.Errorf("%w：%s 已经在 %s 里（未合并）：落地任务请用 target_branch=%s；要放弃用 drop_group",
-			ErrPanel, strings.Join(groups, "、"), other.Branch, other.Branch))
+	other, ok, err := core.AnyPanelOf(ctx, tx, th.ID, groups)
+	switch {
+	case err != nil:
+		return p, err
+	case ok && other.Ended():
+		return p, endedPanel(other, strings.Join(groups, "、"))
+	case ok:
+		return p, fmt.Errorf("%w：%s 已经在 %s 里（未合并）：落地任务请用 target_branch=%s；要放弃用 drop_group",
+			ErrPanel, strings.Join(groups, "、"), other.Branch, other.Branch)
 	}
 	p, err = core.InsertPanel(ctx, tx, core.Panel{ConversationID: th.ID, Branch: branch, MeetingID: meetingID, Groups: groups})
 	if err == nil {
@@ -56,11 +62,14 @@ func (s *Scheduler) EnsurePanel(ctx context.Context, tx *core.Tx, th core.Thread
 	return p, err
 }
 
-func cmpErr(err, refusal error) error {
-	if err != nil {
-		return err
+// endedPanel refuses what a merged or dropped panel branch already ended (the group names cannot
+// be used again).
+func endedPanel(p core.Panel, what string) error {
+	word := map[string]string{core.PanelMerged: "合并", core.PanelDropped: "放弃"}[p.State]
+	if what == p.Branch {
+		return fmt.Errorf("%w：%s 已%s，不能再在上面派任务", ErrPanel, p.Branch, word)
 	}
-	return refusal
+	return fmt.Errorf("%w：%s 已随 %s %s，组名不能再用", ErrPanel, what, p.Branch, word)
 }
 
 // panelName is the meeting id or group name of a panel branch of the thread.

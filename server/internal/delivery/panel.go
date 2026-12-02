@@ -444,3 +444,44 @@ func (e *Engine) deletePanelBranches(ctx context.Context, t core.Thread, repos [
 		}
 	}
 }
+
+// CheckCandidates (enqueue_merge; outside any transaction): the task's branch head must not carry a
+// candidate of the groups not absorbed yet (a head of the absorb set in its history).
+func (e *Engine) CheckCandidates(ctx context.Context, t core.Thread, task core.Task, groups []string) error {
+	_, repos, err := e.reposOf(ctx, t.ProjectID)
+	if err != nil {
+		return err
+	}
+	heads, err := e.absorbSet(ctx, e.core.Pool, t, groups, repos)
+	if err != nil {
+		return errLanding("平台暂时读不了候选分支（%v），请稍后再 enqueue_merge", err)
+	}
+	for _, h := range heads {
+		head, err := e.taskHead(ctx, task, h.Repo)
+		if err != nil || head == "" {
+			return err
+		}
+		carries, err := e.gh.IsAncestor(ctx, h.Repo, h.SHA, head)
+		if err != nil {
+			return errLanding("平台暂时检查不了候选（%v），请稍后再 enqueue_merge", err)
+		}
+		if carries {
+			return fmt.Errorf("%w：%s 的分支里带着未会审的候选（组 %s，%s 的 %s），等它的汇总分支合并后再入队",
+				scheduler.ErrGroupRule, task.ClaimedBy, strings.Join(groups, "、"), h.Member, h.SHA)
+		}
+	}
+	return nil
+}
+
+// taskHead is the commit a task would merge in a repository: what it pushed, else its branch head
+// ("" when the branch is not there).
+func (e *Engine) taskHead(ctx context.Context, task core.Task, r ghops.Repo) (string, error) {
+	if sha := task.Pushed[r.Slug]; sha != "" {
+		return sha, nil
+	}
+	sha, err := e.gh.RefSHA(ctx, r, task.Branch)
+	if ghops.Status(err) == http.StatusNotFound {
+		return "", nil
+	}
+	return sha, err
+}

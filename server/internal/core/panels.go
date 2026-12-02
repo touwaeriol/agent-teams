@@ -73,12 +73,21 @@ func ThreadPanels(ctx context.Context, q DB, conversationID string) ([]Panel, er
 
 // PanelOf is the unfinished panel branch (state <> merged) that absorbs one of groups (ok=false: none).
 func PanelOf(ctx context.Context, q DB, conversationID string, groups []string) (Panel, bool, error) {
+	return panelWith(ctx, q, conversationID, groups, func(p Panel) bool { return p.State != PanelMerged })
+}
+
+// AnyPanelOf is a panel branch, whatever its state, that absorbs one of groups (ok=false: none).
+func AnyPanelOf(ctx context.Context, q DB, conversationID string, groups []string) (Panel, bool, error) {
+	return panelWith(ctx, q, conversationID, groups, func(Panel) bool { return true })
+}
+
+func panelWith(ctx context.Context, q DB, conversationID string, groups []string, keep func(Panel) bool) (Panel, bool, error) {
 	all, err := ThreadPanels(ctx, q, conversationID)
 	if err != nil {
 		return Panel{}, false, err
 	}
 	for _, p := range all {
-		if p.State != PanelMerged && slices.ContainsFunc(groups, func(g string) bool { return slices.Contains(p.Groups, g) }) {
+		if keep(p) && slices.ContainsFunc(groups, func(g string) bool { return slices.Contains(p.Groups, g) }) {
 			return p, true, nil
 		}
 	}

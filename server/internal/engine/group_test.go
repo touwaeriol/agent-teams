@@ -405,7 +405,15 @@ func TestGroupTasksEndWithoutGate(t *testing.T) {
 		pushed = '{"o/r":"sha-old"}' WHERE conversation_id = ? AND id = 't6'`, th.ID).Error; err != nil {
 		t.Fatal(err)
 	}
+	gh.commit("sha-old", "sha-a")
 	mustRefuse(t, lead.call("enqueue_merge", map[string]any{"task_id": "t6"}), "未会审的候选")
+	// the check is by history: a head of dev-1 that does not carry the candidate passes
+	t6 := groupTask(t, tm, th, "t6")
+	t6.Pushed = map[string]string{"o/r": "sha-fresh"}
+	thread := must(core.ThreadByID(tm.w.ctx, tm.w.e.Core.Pool, th.ID))
+	if err := tm.w.e.Delivery.CheckCandidates(tm.w.ctx, thread, t6, []string{"g1"}); err != nil {
+		t.Fatalf("a head without the candidate: %v", err)
+	}
 
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "plain review", "main": "做", "kind": "review"})
 	eventually(t, "a dev takes the plain review", func() bool { return groupTask(t, tm, th, "t7").ClaimedBy != "" })

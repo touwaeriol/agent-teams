@@ -237,6 +237,7 @@ func TestPanelBranchRules(t *testing.T) {
 	}
 	pw.sql(t, `UPDATE at_panels SET state = 'merged' WHERE conversation_id = $1 AND branch = 'panel/1/m1'`, pw.th.ID)
 	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "做", "target_branch": "panel/1/m1"}), "已合并")
+	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "做", "target_branch": "panel/1/g1"}), "组名不能再用")
 }
 
 // TestPanelConcurrentEnsure (§4.2 step 3): a landing on m1 (whose refs hold g1) and one on g1 in

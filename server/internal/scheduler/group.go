@@ -311,27 +311,22 @@ func (s *Scheduler) cancelGroupWork(ctx context.Context, tx *core.Tx, task core.
 	return s.notifyLead(ctx, tx, th, fmt.Sprintf("[Task %s · cancelled] (group %s) %s", task.ID, task.Group, residueNote(worker)))
 }
 
-// CheckMerge refuses to queue a candidate, and a task whose member branch carries a candidate not
-// absorbed yet (unless the task works on the panel branch that absorbs it) (§3.1, §4.4).
-func (s *Scheduler) CheckMerge(ctx context.Context, q core.DB, th core.Thread, task core.Task) error {
+// CheckMerge refuses to queue a candidate. The groups it returns are those whose candidates the
+// task's member took and its branch (a landing task's panel branch aside) has not absorbed: whether
+// the branch head really carries one is a remote question (delivery.CheckCandidates).
+func (s *Scheduler) CheckMerge(ctx context.Context, q core.DB, th core.Thread, task core.Task) ([]string, error) {
 	if core.GroupWork(task) {
-		return fmt.Errorf("%w：组任务 %s 是候选，请先会审，再派落地任务（target_branch）", ErrGroupRule, task.ID)
+		return nil, fmt.Errorf("%w：组任务 %s 是候选，请先会审，再派落地任务（target_branch）", ErrGroupRule, task.ID)
 	}
 	if task.ClaimedBy == "" {
-		return nil
+		return nil, nil
 	}
 	f, err := core.LoadGroupFacts(ctx, q, th.ProjectID, th.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	h := f.Holds[th.ID][task.ClaimedBy]
 	panel := f.Panels[core.GroupKey(th.ID, task.TargetBranch)]
-	for _, g := range h.Groups {
-		if !slices.Contains(panel, g) {
-			return fmt.Errorf("%w：%s 的分支里带着未会审的候选（组 %s），等它的汇总分支合并后再入队", ErrGroupRule, task.ClaimedBy, g)
-		}
-	}
-	return nil
+	return slices.DeleteFunc(slices.Clone(f.Holds[th.ID][task.ClaimedBy].Groups), func(g string) bool { return slices.Contains(panel, g) }), nil
 }
 
 // verdictLine reads "结论：…" / "Verdict: …" (either colon, any case).
