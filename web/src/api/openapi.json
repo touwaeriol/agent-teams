@@ -651,6 +651,34 @@
         ],
         "type": "object"
       },
+      "BuiltinTools": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "description": "Omitted: all",
+            "enum": [
+              "all",
+              "allow",
+              "deny"
+            ],
+            "type": "string"
+          },
+          "tools": {
+            "description": "Tool names for allow / deny (ignored for all), trimmed and each once; allow with an empty list = only the tools the platform needs; each runtime only uses its own names (allow whose list has none of them: all for that runtime). Never null in responses",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "tools"
+        ],
+        "type": "object"
+      },
       "CIPatch": {
         "additionalProperties": false,
         "properties": {
@@ -6459,6 +6487,10 @@
               "null"
             ]
           },
+          "builtin_tools": {
+            "$ref": "#/components/schemas/BuiltinTools",
+            "description": "Which of the runtime's built-in tools the role's writing sessions get (all: every one; allow: only tools; deny: all but tools). The coordinator and read-only sessions keep their fixed tool sets. Omitted on PUT: all"
+          },
           "can_delegate": {
             "type": "boolean"
           },
@@ -6795,6 +6827,16 @@
               "null"
             ]
           },
+          "runtimes": {
+            "description": "What each runtime supports (builtin_tools reach, native skills), for the Team page's badges",
+            "items": {
+              "$ref": "#/components/schemas/RuntimeInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "warnings": {
             "items": {
               "$ref": "#/components/schemas/Warning"
@@ -6807,7 +6849,8 @@
         },
         "required": [
           "roles",
-          "warnings"
+          "warnings",
+          "runtimes"
         ],
         "type": "object"
       },
@@ -6902,6 +6945,48 @@
           "outcome",
           "message_id",
           "error"
+        ],
+        "type": "object"
+      },
+      "RuntimeInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "builtin_tools": {
+            "description": "full: any built-in tool by name; features: whole feature switches only; none: builtin_tools cannot narrow it",
+            "enum": [
+              "full",
+              "features",
+              "none"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "native_skills": {
+            "description": "Skills load natively (plugin / skills directory) on daemons with agent_spec",
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool_names": {
+            "description": "Names builtin_tools may list for this runtime (Claude tools, Codex feature switches)",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "builtin_tools",
+          "tool_names",
+          "native_skills"
         ],
         "type": "object"
       },

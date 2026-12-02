@@ -1,0 +1,76 @@
+{
+  "agent": {
+    "allowed_tools": [
+      "Bash(pnpm add:*)"
+    ],
+    "builtin_tools": {
+      "mode": "allow",
+      "tools": [
+        "Read",
+        "Grep",
+        "Bash"
+      ]
+    },
+    "disallowed_tools": [],
+    "effort": "medium",
+    "instructions": "sys",
+    "mode": "bypassPermissions",
+    "model": "claude-opus-5-5",
+    "network": true,
+    "permission": "bypass",
+    "profile": "writer",
+    "protected_refs": [
+      "develop",
+      "thread/3-x"
+    ],
+    "writable_roots": [
+      "projects/p1/repos/o__api/.git",
+      "projects/p1/repos/o__web/.git"
+    ]
+  },
+  "legacy": {
+    "claude": {
+      "allow_dangerously_skip_permissions": true,
+      "allowed_tools": [
+        "mcp__platform__*",
+        "Bash(pnpm add:*)"
+      ],
+      "effort": "medium",
+      "model": "claude-opus-5-5",
+      "permission_mode": "bypassPermissions",
+      "protected_refs": [
+        "develop",
+        "thread/3-x"
+      ],
+      "setting_sources": [],
+      "system_append": "sys",
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Edit",
+        "Write",
+        "Bash",
+        "TodoWrite",
+        "AskUserQuestion",
+        "EnterPlanMode",
+        "ExitPlanMode"
+      ]
+    }
+  },
+  "top": {
+    "runtime": "claude",
+    "employee": {
+      "name": "dev-1",
+      "project_id": "p1",
+      "role": "dev",
+      "scope": "thread",
+      "thread_no": 3,
+      "tier": "member"
+    },
+    "env": {
+      "AT_PROTECTED_REFS": "develop thread/3-x",
+      "LANG": "C.UTF-8"
+    }
+  }
+}

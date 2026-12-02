@@ -53,21 +53,49 @@ type Runtime struct {
 	// NeedsHelloReady: may only run on nodes whose hello reports the runtime installed and logged
 	// in (it has no node.usage report to tell whether it is logged in).
 	NeedsHelloReady bool
+	// BuiltinTools is how far a role's builtin_tools reaches the runtime (#96): BuiltinFull picks
+	// any built-in tool by name, BuiltinFeatures only switches whole features on and off,
+	// BuiltinNone cannot narrow them (everything stays on).
+	BuiltinTools string
+	// ToolNames are the names a role's builtin_tools may list for the runtime: its built-in tools
+	// (Claude) or its feature switches (Codex); empty for BuiltinNone.
+	ToolNames []string
+	// NativeSkills: the daemon loads the role's skills (session.open skills) natively (a plugin or
+	// a skills directory) on daemons with the agent_spec feature; no skill text in the instructions.
+	NativeSkills bool
 }
+
+// Built-in tool support levels (Runtime.BuiltinTools).
+const (
+	BuiltinFull     = "full"
+	BuiltinFeatures = "features"
+	BuiltinNone     = "none"
+)
 
 // order is the registry's display order; the first entry is the default runtime.
 var order = []Runtime{
 	{ID: Claude, Title: "Claude Code", YAMLType: "claude_code", TeamType: "claude_code", DefaultModel: ClaudeDefaultModel,
 		SlashCommands: true, LiveModeSwitch: true, ModeSwitchNow: true, CanCoordinate: true, CanLead: true, Efforts: true,
-		Modes: []string{"auto", "default", "acceptEdits", "plan", "bypassPermissions"}},
+		Modes:        []string{"auto", "default", "acceptEdits", "plan", "bypassPermissions"},
+		BuiltinTools: BuiltinFull, NativeSkills: true,
+		// From the SDK's BUILTIN_TOOL_NAMES (claude-agent-sdk 0.3.325 sdk.d.ts): the ones a role may
+		// sensibly pick (no MultiEdit or Task there: Agent is the subagent tool).
+		ToolNames: []string{"Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Agent",
+			"Skill", "TodoWrite", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "ToolSearch", "LSP", "Monitor",
+			"TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TaskStop", "CronCreate", "CronDelete", "CronList",
+			"ScheduleWakeup", "EnterWorktree", "ExitWorktree", "ListMcpResourcesTool", "ReadMcpResourceTool"}},
 	// Codex: auto = workspace-write + on-request with approvals reviewed by its auto_review subagent.
 	{ID: Codex, Title: "Codex", YAMLType: "codex", TeamType: "codex", NeedsIsolation: true, LiveModeSwitch: true, Efforts: true,
-		Modes: []string{"auto", "default", "bypassPermissions"}},
+		Modes:        []string{"auto", "default", "bypassPermissions"},
+		BuiltinTools: BuiltinFeatures, NativeSkills: true, // thread/start config: features.<name>, web_search, agents.enabled
+		ToolNames: []string{"shell_tool", "unified_exec", "view_image", "web_search", "agents", "update_plan", "image_generation", "js_repl"}},
 	// Google Antigravity CLI (agy) in its headless stream-json mode; agy picks the model when none is set, and it has no
 	// usage API. It may lead a thread (read-only by the daemon's rules, not a sandbox) but not
 	// coordinate. Its effort is part of the model id (switching effort = switching model).
 	{ID: Antigravity, Title: "Antigravity", YAMLType: "antigravity", TeamType: "antigravity", NeedsIsolation: true,
-		NeedsHelloReady: true, CanLead: true, LiveModeSwitch: true, Modes: []string{"default", "bypassPermissions"}},
+		NeedsHelloReady: true, CanLead: true, LiveModeSwitch: true, Modes: []string{"default", "bypassPermissions"},
+		// agy has no built-in tool list for its main agent (its deny rules are per action).
+		BuiltinTools: BuiltinNone, NativeSkills: true},
 }
 
 var byID = func() map[string]Runtime {
@@ -144,4 +172,24 @@ func Isolated(isolatedFlag bool, isolation string) bool {
 // RunsOn reports whether runtime id may run on a node with these isolation settings.
 func RunsOn(id string, isolatedFlag bool, isolation string) bool {
 	return !Of(id).NeedsIsolation || Isolated(isolatedFlag, isolation)
+}
+
+// RuntimeInfo is what the web shows of a runtime's support (the roles API's runtimes): how far
+// builtin_tools reaches it, the names it offers and whether skills load natively.
+type RuntimeInfo struct {
+	ID           string   `json:"id"`
+	Title        string   `json:"title"`
+	BuiltinTools string   `json:"builtin_tools" enum:"full,features,none" doc:"full: any built-in tool by name; features: whole feature switches only; none: builtin_tools cannot narrow it"`
+	ToolNames    []string `json:"tool_names" doc:"Names builtin_tools may list for this runtime (Claude tools, Codex feature switches)"`
+	NativeSkills bool     `json:"native_skills" doc:"Skills load natively (plugin / skills directory) on daemons with agent_spec"`
+}
+
+// Infos lists every runtime's RuntimeInfo in display order.
+func Infos() []RuntimeInfo {
+	out := make([]RuntimeInfo, len(order))
+	for i, r := range order {
+		out[i] = RuntimeInfo{ID: r.ID, Title: r.Title, BuiltinTools: r.BuiltinTools, ToolNames: append([]string{}, r.ToolNames...),
+			NativeSkills: r.NativeSkills}
+	}
+	return out
 }

@@ -1127,7 +1127,7 @@ export interface Hello {
   capacity?: Capacity;
   runtimes?: Runtimes;
   /**
-   * Feature names, e.g. sessions, codex_app_server, git_worktree, git_sync, cred_helper, upgrade, file_download (read_deliverable file.download), context_usage (turn_ended carries context), session_compact (session.compact), usage (node.usage), runtime_status (node.runtimes, node.runtimes_refresh), ssh_gateway (session.open ssh_servers, ssh.cert_request, ssh.servers_update, /nodes/ssh), session_move (session.export, session.open.import, /nodes/moves), self_update (runs under the update launcher: node.upgrade with mode, drain, rollback), attachments_v2 (session.send/first_message attachments with /nodes/attachments/<id>/url downloads into .attachments/, read_attachment attachment_download), fs_s3_mount / fs_external (shared folder: fs.mount, session.open.fs).
+   * Feature names, e.g. sessions, codex_app_server, git_worktree, git_sync, cred_helper, upgrade, file_download (read_deliverable file.download), context_usage (turn_ended carries context), session_compact (session.compact), usage (node.usage), runtime_status (node.runtimes, node.runtimes_refresh), ssh_gateway (session.open ssh_servers, ssh.cert_request, ssh.servers_update, /nodes/ssh), session_move (session.export, session.open.import, /nodes/moves), self_update (runs under the update launcher: node.upgrade with mode, drain, rollback), attachments_v2 (session.send/first_message attachments with /nodes/attachments/<id>/url downloads into .attachments/, read_attachment attachment_download), fs_s3_mount / fs_external (shared folder: fs.mount, session.open.fs), agent_spec (session.open.agent instead of the per-runtime options block).
    */
   features?: string[];
   /**
@@ -2016,6 +2016,105 @@ export interface AntigravitySessionOptions {
   bash_policy?: BashPolicy | null;
 }
 /**
+ * Runtime-neutral agent definition (#96): what the role and the session ask for, never a runtime's own option names. Values are already resolved for the session's runtime (e.g. effort is left out where the runtime takes none). Derived by the daemon, not sent: the platform tools' allow rule (mcp__platform__*), the fixed tool sets of each profile, the Skill tool when skills is non-empty, and the pre-approval of reading MCP servers' tools (mcp_servers with read_only).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "AgentSpec".
+ */
+export interface AgentSpec {
+  /**
+   * Appended to the runtime's system prompt / developer instructions: platform rules, project and role instructions. Never the skills' text (skills go in the top-level skills, loaded natively).
+   */
+  instructions: string;
+  /**
+   * Model id; empty leaves the choice to the runtime.
+   */
+  model: string;
+  /**
+   * Thinking effort the session runs with, resolved for its runtime; absent: the model's default (and always absent for runtimes without a separate effort).
+   */
+  effort?: string;
+  /**
+   * coordinator: platform tools and chat tools only (Claude: fixed tool set, deny list and deny_non_platform_tools). read_only: the lead and read_only roles (Claude: read tools + bash_policy + sandbox without writable paths; Codex: read-only sandbox; Antigravity: its read_only deny rules). writer: a member or a session's employee; permission and mode decide its approvals. The fixed tool sets of coordinator and read_only ignore builtin_tools.
+   */
+  profile: "coordinator" | "read_only" | "writer";
+  /**
+   * A session's employee (多仓库会话) on a daemon with session controls: mode is the one picked in the session. Codex keeps its writable_roots config in bypassPermissions only then.
+   */
+  solo?: boolean;
+  /**
+   * The role's permission policy: bypass = a writer that may run without permission prompts (Claude: allow_dangerously_skip_permissions); ask otherwise (always ask for coordinator and read_only).
+   */
+  permission: "bypass" | "ask";
+  /**
+   * The platform permission mode a writer opens in (coordinator and read_only: default, unused). bypassPermissions only with permission bypass. auto: Claude opens in default and switches to auto once the model supports it (prefer_auto); Codex workspace-write + on-request with approvals_reviewer auto_review. default: Claude default, Codex workspace-write + untrusted, Antigravity asks. acceptEdits and plan: Claude only.
+   */
+  mode: "auto" | "default" | "acceptEdits" | "plan" | "bypassPermissions";
+  builtin_tools: BuiltinTools;
+  /**
+   * Pre-approved tool rules of a writer or read_only session: the role's allowed_tools followed by the session's approval rules (thread/project rules), merged without duplicates. Claude appends them after mcp__platform__* and the profile's tools; the coordinator ignores them.
+   */
+  allowed_tools: string[];
+  /**
+   * The role's disallowed_tools. Claude: read_only adds them after its write tools, writer uses them as they are; the coordinator keeps its fixed deny list and only uses them to keep a memory file tool off.
+   */
+  disallowed_tools: string[];
+  /**
+   * Claude only: the role's turn cap.
+   */
+  max_turns?: number;
+  bash_policy?: BashPolicy1;
+  sandbox?: SandboxPolicy1;
+  /**
+   * Branches the session may not push (read_only and writer): Claude checks them in its hook; every runtime gets them through the pre-push hook (env AT_PROTECTED_REFS).
+   */
+  protected_refs?: string[];
+  /**
+   * coordinator / read_only with fs: the file tools (Read, Glob, Grep, Edit, Write) also work inside the shared folder's memory directories (Claude: added to tools and allowed_tools, lifted from the platform's deny list unless disallowed_tools has them).
+   */
+  memory_files?: boolean;
+  /**
+   * coordinator (Claude): the PreToolUse hook rejects everything except mcp__platform__* (and the memory file tools with memory_files).
+   */
+  deny_non_platform_tools?: boolean;
+  /**
+   * coordinator / writer: the shared clones' .git directories the session commits into. Codex: sandbox_workspace_write.writable_roots of workspace-write (Claude's sandbox carries the same list in sandbox.extra_write_paths).
+   */
+  writable_roots?: string[];
+  /**
+   * Codex workspace-write: sandbox_workspace_write.network_access.
+   */
+  network?: boolean;
+}
+/**
+ * Which of the runtime's built-in tools a writer gets (at_roles.builtin_tools). all: every built-in tool the runtime has; allow: only tools; deny: all but tools. Names are the runtime's own (Claude tool names, Codex feature switches such as shell_tool, view_image, web_search, agents); a name the runtime does not know is ignored. allow with an empty list: only the tools the platform needs; allow whose non-empty list has no name the runtime knows: all for that runtime (the list holds every runtime's names); deny only applies the names it knows.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "BuiltinTools".
+ */
+export interface BuiltinTools {
+  mode: "all" | "allow" | "deny";
+  tools: string[];
+}
+/**
+ * argv-parsed allow list for read-only sessions (not regex).
+ */
+export interface BashPolicy1 {
+  mode: "argv";
+  allow: string[];
+  deny_flags?: string[];
+  deny_metachar?: boolean;
+}
+/**
+ * OS sandbox of the session (Claude): read_only gets one without writable paths (enabled unless the node's isolation is none); writers only on sandbox-isolated nodes, writing in . and extra_write_paths.
+ */
+export interface SandboxPolicy1 {
+  enabled: boolean;
+  write_paths?: string[];
+  extra_write_paths?: string[];
+  deny_read?: string[];
+}
+/**
  * One platform tool, from /protocol/schemas/tools.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -2452,6 +2551,10 @@ export interface SessionOpen {
    * Set when runtime = antigravity.
    */
   antigravity?: AntigravitySessionOptions | null;
+  /**
+   * The runtime-neutral agent definition (AgentSpec), sent instead of claude / codex / antigravity to daemons with the agent_spec feature: the daemon translates it, with the top-level fields (skills, mcp_servers, platform_tools, context, fs, ssh_servers…), into its runtime's native configuration. Older daemons keep getting the per-runtime block.
+   */
+  agent?: AgentSpec | null;
   platform_tools: PlatformToolSpec[];
   /**
    * Extra non-secret environment; the daemon adds PATH/HOME/MCP_TOOL_TIMEOUT/git credential variables itself.

@@ -191,6 +191,32 @@
 }
 ```
 
+#### `agent`：中立的 agent 定义（`hello.features` 含 `agent_spec`，#96）
+
+声明 `agent_spec` 的守护进程收到的 `session.open` 带 `agent`（AgentSpec），**不再带** `claude` / `codex` / `antigravity`；守护进程只靠 `agent` 加上顶层字段（`runtime`、`employee`、`skills`、`mcp_servers`、`platform_tools`、`context`、`fs`、`ssh_servers`、`env`）在本机翻译成所用 runtime 的原生配置。旧守护进程照旧收到各 runtime 的块，内容和以前逐字节一致（控制台仍先生成旧块，用它记录会话的权限模式、模型和强度，再按特性决定发哪个）。新路径下技能不再拼进 Codex / Antigravity 的指令：三个 runtime 都只收顶层 `skills`，由守护进程用原生目录加载。
+
+| 字段 | 含义（取值已按会话的 runtime 解析好；没有 runtime 名字的分支字段） |
+|---|---|
+| `instructions` | 平台规则、项目和岗位指令（以前的 `system_append` / `developer_instructions`），不含技能正文 |
+| `model` | 模型 id；空串交给 runtime 自己选 |
+| `effort` | 可选：会话用的思考强度。Claude 是项目或岗位的强度（普通会话先取用户选的）；其他 runtime 只在普通会话里用户选了才有 |
+| `profile` | `coordinator`（只有平台工具和聊天工具）/ `read_only`（组长和只读岗位）/ `writer`（成员、普通会话的员工）。统筹和只读用固定工具集，不受 `builtin_tools` 影响 |
+| `solo` | 可选：普通会话的员工，且节点支持 session_controls（`mode` 是会话里选的）。Codex 只有这时在 bypassPermissions 下也带 writable_roots 配置 |
+| `permission` | `bypass`：可写成员可以跳过权限确认（Claude 的 allow_dangerously_skip_permissions）；其余是 `ask` |
+| `mode` | 可写会话打开时的平台模式：`auto`（Claude 先 default 再切 auto，即 prefer_auto；Codex 是 workspace-write + on-request + approvals_reviewer auto_review）、`default`、`acceptEdits`、`plan`（这两个只有 Claude）、`bypassPermissions`。统筹和只读固定为 `default`，不使用 |
+| `builtin_tools` | 岗位的内置工具选择：`mode` 为 `all`（全部，真正全开）/ `allow`（只开 `tools`）/ `deny`（除 `tools` 外全开）。工具名用 runtime 自己的（Claude 工具名、Codex 的 feature 开关），一个列表混放各 runtime 的名字，每个 runtime 只认自己的、其余忽略。`allow` + 空列表 = 只给平台必需工具；`allow` 的列表非空但没有当前 runtime 认识的名字 = 这个 runtime 按 `all`；`deny` 只处理认识的名字 |
+| `allowed_tools` | 预批准规则：岗位的 allowed_tools 后接本会话的“总是允许”规则（讨论串和项目规则），已去重。Claude 放在 `mcp__platform__*` 和 profile 固定工具之后；统筹忽略 |
+| `disallowed_tools` | 岗位的 disallowed_tools。Claude 只读会话接在写类工具后面，可写会话原样用；统筹保持固定拒绝列表，只用它让某个记忆文件工具保持关闭 |
+| `max_turns` | 可选，只有 Claude 用：岗位的轮数上限 |
+| `bash_policy` | 只读会话，只有 Claude 用：argv 白名单（守护进程 PreToolUse 钩子执行） |
+| `sandbox` | Claude 的系统沙箱：只读会话没有可写路径（节点隔离为 none 时 enabled=false）；可写会话只在 sandbox 隔离的节点上有，写 `.` 和 extra_write_paths |
+| `protected_refs` | 只读和可写会话不能推送的分支（Claude 钩子检查；所有 runtime 也经 pre-push 钩子和 env 的 AT_PROTECTED_REFS 拦） |
+| `memory_files` | 可选：统筹和只读会话在有 fs 且节点有 memory_files 时为 true，文件工具可以进记忆目录 |
+| `deny_non_platform_tools` | 可选：统筹为 true（Claude 钩子拒绝 `mcp__platform__*` 以外的工具） |
+| `writable_roots` / `network` | 统筹和可写会话：要提交进去的共享克隆 `.git` 目录和联网开关（Codex workspace-write 的 sandbox_workspace_write） |
+
+守护进程自己推导、控制台不下发：`mcp__platform__*` 的预批准、各 profile 的固定工具集、有 `skills` 时 Claude 的 Skill 工具、`mcp_servers` 里 `read_only` 服务器工具的预批准（`mcp__<名字>__*`）。一致性测试用 `protocol/testdata/agentspec/` 下的 golden 文件（服务端 `TestAgentSpecFixtures` 生成，`-update` 重写）：翻译结果必须等于其中的 `legacy`，有意的改动列在那里的 README。
+
 守护进程行为：
 
 1. 校验 `cwd` 在 root 内；`prepare_jobs`（没有时 `prepare`）指定的 git 操作逐个等待成功（每个最多 10 分钟），任何一个失败就打开失败。
