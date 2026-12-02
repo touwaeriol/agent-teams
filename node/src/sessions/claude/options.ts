@@ -3,6 +3,7 @@ import type { CanUseTool, HookCallbackMatcher, HookEvent, McpSdkServerConfigWith
 import type { ClaudeSessionOptions, SandboxPolicy, SessionOpen } from "../../protocol.js";
 import { sdkMcpServers, type MaterializedPlugin } from "../plugins.js";
 import { claudeCompactEnv } from "./compact.js";
+import type { ClaudeNativeOptions } from "../../agent/claude.js";
 
 export interface OptionInputs {
   claude: ClaudeSessionOptions;
@@ -38,7 +39,8 @@ export function buildClaudeOptions(i: OptionInputs): Options {
     ...(i.additionalDirectories?.length ? { additionalDirectories: i.additionalDirectories } : {}),
     model: c.model,
     ...(c.effort ? { effort: c.effort as Options["effort"] } : {}),
-    tools: c.tools,
+    // all_tools (AgentSpec builtin_tools all, #96): every built-in tool of the SDK.
+    tools: (c as ClaudeNativeOptions).all_tools ? { type: "preset", preset: "claude_code" } : c.tools,
     allowedTools: c.allowed_tools,
     disallowedTools: disallowed(c),
     // auto opens as default: the driver switches once the model says it supports it (ClaudeDriver.preferAuto).
