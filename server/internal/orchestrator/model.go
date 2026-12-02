@@ -101,13 +101,19 @@ func (o *Orchestrator) ApplyEmployeeModel(ctx context.Context, tx *core.Tx, e co
 	return o.ApplyModel(ctx, tx, e, p)
 }
 
-// ApplyModel sends the employee's model to its session on a node, if it has one.
+// ApplyModel sends the employee's model to its session on a node, if it has one: a member's
+// current task's model comes first (core.BindTask), so a /model switch during the task does not
+// take the session off it.
 //
 // m is ” only for a Codex employee with nothing set at any level (DefaultCodexModel). Nothing is
 // sent then (Live false): a set_mode with an empty model would be ignored by the node anyway, and
 // the running Codex session keeps what it runs; the next session opens without a model, on the
 // Codex CLI's own default.
 func (o *Orchestrator) ApplyModel(ctx context.Context, tx *core.Tx, e core.Employee, p store.Project) (ModelApplied, error) {
+	e, err := core.BindTask(ctx, tx, e) // the model of the member's current task comes first (#93)
+	if err != nil {
+		return ModelApplied{Employee: e.Name}, err
+	}
 	m := core.Model(e, p)
 	out := ModelApplied{Employee: e.Name, Model: m}
 	if m == "" {
