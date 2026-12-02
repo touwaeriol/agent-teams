@@ -465,6 +465,16 @@ func effortsKnown(cur SessionControls) bool {
 	return len(cur.Models) > 0 || len(runtimes.Of(cur.Runtime).DefaultEfforts) > 0
 }
 
+// menuEffort is the session's effort as the menu shows it: none when the menu is known (the
+// model's levels, else the runtime's defaults) and lacks it, e.g. a project's "max" for
+// Antigravity; the session runs on its default.
+func menuEffort(c SessionControls) string {
+	if effortsKnown(c) && !slices.Contains(c.Efforts, c.Effort) {
+		return ""
+	}
+	return c.Effort
+}
+
 // saveChoice keeps the picks on the employee: a reopened session opens with them.
 func saveChoice(ctx context.Context, tx *core.Tx, employeeID string, ch ControlsPending) error {
 	set := map[string]any{}
@@ -700,9 +710,7 @@ func controlsView(ctx context.Context, q core.DB, t core.Thread, e core.Employee
 			out.Efforts, out.Effort = []string{}, "" // e.g. Antigravity before agent_spec: no effort reaches agy
 		}
 	}
-	if knownModel(out.Models, out.Model) && !slices.Contains(out.Efforts, out.Effort) {
-		out.Effort = "" // the model does not take it: it runs on its default
-	}
+	out.Effort = menuEffort(out)
 	if out.NodeOutdated, err = nodeOutdated(ctx, q, e, latest); err != nil || !out.NodeOutdated {
 		return out, err
 	}
@@ -791,10 +799,6 @@ func modesFor(runtime string, models []ModelChoice, model string, bypass bool) [
 		out = append(out, ModeOption{ID: id, Label: modeLabels[id], Hint: hint, Applies: applies})
 	}
 	return out
-}
-
-func knownModel(models []ModelChoice, model string) bool {
-	return slices.ContainsFunc(models, func(m ModelChoice) bool { return m.ID == model })
 }
 
 // effortsOf is the effort menu of a model: the levels the daemon reported for it, else the
