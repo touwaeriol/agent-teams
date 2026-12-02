@@ -5407,6 +5407,7 @@ export interface components {
             version: string;
         };
         TaskView: {
+            agent: string;
             assignee: string;
             /** Format: int64 */
             attempt: number;
@@ -5419,19 +5420,24 @@ export interface components {
             depends_on: string[] | null;
             /** Format: date-time */
             finished_at: string | null;
+            group: string;
             head_sha: string;
             id: string;
             instruction: string;
             kind: string;
             main_task_id: string | null;
+            meeting_id: string;
+            model: string;
             parent: string;
             /** Format: int64 */
             priority: number;
             role: string;
             status: string;
             summary: string;
+            target_branch: string;
             /** Format: int64 */
             thread_no: number;
+            verdict: string;
         };
         TempPasswordOutputBody: {
             /** @description Shown once; the user must change it after signing in */
