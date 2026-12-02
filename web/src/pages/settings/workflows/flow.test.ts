@@ -3,7 +3,7 @@ import { reactive } from "vue";
 import type { FlowTemplate, RoleView } from "@/api/views";
 import { setLocale } from "@/i18n";
 import * as flow from "./flow";
-import { type FlowAdjust, addEdge, blankDraft, checkedFlows, draftOf, flowDirection, flowPreview, freeName, templateDraft, layout, looseSteps, newStepId, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
+import { type FlowAdjust, addEdge, blankDraft, checkedFlows, draftOf, flowDirection, flowPreview, freeName, templateDraft, layout, looseSteps, newStepId, removeEdge, removeStep, roleChoices, roleLabel, toggleFlow, unlabeledBranches } from "./flow";
 
 const role = (tier: string, key: string, title: string) => ({ tier, role: key, title }) as unknown as RoleView;
 const team = [role("coordinator", "coordinator", "统筹"), role("lead", "lead", "组长"), role("member", "dev", "开发"), role("member", "qa", "测试")];
@@ -111,16 +111,41 @@ describe("workflow page logic", () => {
     expect(removeStep({ name: "x", steps, edges: [] }, "r2").steps?.find((s) => s.id === "m")?.meet).toEqual(steps[3]!.meet);
   });
 
-  it("keeps a writer, host or lander that is also a role key or the lead when a step of that id goes (#93)", () => {
+  it("always clears writer and host naming the removed step; a lander that is a role key or the lead stays (#93)", () => {
     const steps = [
       { id: "dev", name: "D", kind: "review" as const },
       { id: "lead", name: "L", kind: "review" as const },
-      { id: "m", name: "M", kind: "meeting" as const, meet: { writer: "dev", host: "lead", lander: "dev" } },
+      { id: "m", name: "M", kind: "meeting" as const, meet: { writer: "dev", host: "dev", lander: "dev" } },
+      { id: "n", name: "N", kind: "meeting" as const, meet: { writer: "lead", host: "lead", lander: "lead" } },
     ];
-    const meetAfter = (id: string, roles: string[]) => removeStep({ name: "x", steps, edges: [] }, id, roles).steps?.find((s) => s.id === "m")?.meet;
-    expect(meetAfter("dev", ["dev", "lead"])).toEqual(steps[2]!.meet);
-    expect(meetAfter("lead", [])).toEqual(steps[2]!.meet);
-    expect(meetAfter("dev", ["qa"])).toEqual({ host: "lead" });
+    const meetAfter = (id: string, roles: string[], at = "m") => removeStep({ name: "x", steps, edges: [] }, id, roles).steps?.find((s) => s.id === at)?.meet;
+    expect(meetAfter("dev", ["dev", "lead"])).toEqual({ lander: "dev" }); // the role dev may land it
+    expect(meetAfter("dev", ["qa"])).toEqual({});
+    expect(meetAfter("lead", [], "n")).toEqual({ host: "lead", lander: "lead" }); // host and lander 'lead' are the lead
+  });
+
+  it("clears a meeting's writer and host naming the start of a removed arrow into it (#93)", () => {
+    const d = {
+      name: "x",
+      steps: [
+        { id: "r1", name: "R1", kind: "review" as const },
+        { id: "r2", name: "R2", kind: "review" as const },
+        { id: "m", name: "M", kind: "meeting" as const, meet: { writer: "r1", host: "r1", lander: "r1" } },
+      ],
+      edges: [
+        { from: "r1", to: "m", kind: "next" as const },
+        { from: "r2", to: "m", kind: "next" as const },
+        { from: "r1", to: "m", kind: "branch" as const, label: "需要" },
+      ],
+    };
+    const meetOf = (x: typeof d | ReturnType<typeof removeEdge>) => x.steps?.find((s) => s.id === "m")?.meet;
+    const once = removeEdge(d, "r1->m:next");
+    expect(once.edges).toHaveLength(2);
+    expect(meetOf(once)).toEqual(d.steps[2]!.meet); // r1 still arrows in by its branch edge
+    const twice = removeEdge(once, "r1->m:branch");
+    expect(meetOf(twice)).toEqual({ lander: "r1" });
+    expect(meetOf(removeEdge(d, "r2->m:next"))).toEqual(d.steps[2]!.meet);
+    expect(removeEdge(d, "nope").steps).toBe(d.steps);
   });
 
   it("starts blank with one step and no role, and finds free ids and names", () => {

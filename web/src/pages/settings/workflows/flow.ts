@@ -1,7 +1,7 @@
 // Workflows (流程图) page logic: drafts, templates, layout and the Vue Flow shapes. Kept free of
 // Vue so it is unit-tested (flow.test.ts).
 import { $t, serverText } from "@/i18n";
-import type { FlowDraft, FlowEdge, FlowStep, FlowTemplate, FlowView, RoleView } from "@/api/views";
+import type { FlowDraft, FlowEdge, FlowStep, FlowTemplate, FlowView, RoleView, StepMeet } from "@/api/views";
 
 export type StepKind = NonNullable<FlowStep["kind"]>;
 export type EdgeKind = NonNullable<FlowEdge["kind"]>;
@@ -68,18 +68,34 @@ export function addEdge(edges: FlowEdge[], e: FlowEdge): FlowEdge[] {
   return [...edges, e];
 }
 
+/** A meeting step without the fields (writer, host, lander) that name id; other steps as they are. */
+function unname(s: FlowStep, id: string, fields: (keyof StepMeet)[]): FlowStep {
+  if (!s.meet || !fields.some((k) => s.meet?.[k] === id)) return s;
+  return { ...s, meet: Object.fromEntries(Object.entries(s.meet).filter(([k, v]) => !(fields.includes(k as keyof StepMeet) && v === id))) };
+}
+
 /**
- * Removes a step, every edge touching it and a meeting's writer, host or lander naming it; a value
- * that is also a role key (roles) or the lead stays, as it may mean that role rather than the step.
+ * Removes a step, every edge touching it and a meeting's writer and host naming it (a host 'lead'
+ * stays: it is the lead), and its lander unless that is also a role key (roles) or the lead.
  */
 export function removeStep(d: FlowDraft, id: string, roles: Iterable<string> = []): FlowDraft {
-  const named = id !== LEAD && !new Set(roles).has(id);
-  const unname = (s: FlowStep): FlowStep => {
-    if (!named || !s.meet) return s;
-    const meet = Object.fromEntries(Object.entries(s.meet).filter(([k, v]) => !(["writer", "host", "lander"].includes(k) && v === id)));
-    return { ...s, meet };
-  };
-  return { ...d, steps: (d.steps ?? []).filter((s) => s.id !== id).map(unname), edges: (d.edges ?? []).filter((e) => e.from !== id && e.to !== id) };
+  const fields: (keyof StepMeet)[] = id === LEAD ? ["writer"] : ["writer", "host"];
+  if (id !== LEAD && !new Set(roles).has(id)) fields.push("lander");
+  return { ...d, steps: (d.steps ?? []).filter((s) => s.id !== id).map((s) => unname(s, id, fields)), edges: (d.edges ?? []).filter((e) => e.from !== id && e.to !== id) };
+}
+
+/**
+ * Removes the edge of key; when its start no longer arrows into the meeting it ended at (so it no
+ * longer attends), that meeting's writer and host naming the start go too (a host 'lead' stays).
+ */
+export function removeEdge(d: FlowDraft, key: string): FlowDraft {
+  const gone = (d.edges ?? []).find((e) => edgeKey(e) === key);
+  const edges = (d.edges ?? []).filter((e) => edgeKey(e) !== key);
+  if (!gone) return { ...d, edges };
+  const attends = edges.some((e) => e.from === gone.from && e.to === gone.to && (e.kind ?? "next") !== "reject");
+  const fields: (keyof StepMeet)[] = gone.from === LEAD ? ["writer"] : ["writer", "host"];
+  const steps = attends ? d.steps : (d.steps ?? []).map((s) => (s.id === gone.to && s.kind === "meeting" ? unname(s, gone.from, fields) : s));
+  return { ...d, steps, edges };
 }
 
 /**

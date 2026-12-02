@@ -78,11 +78,16 @@ export function panelNote(state: string | undefined): string {
 }
 
 /**
- * The panel state of a group of copies: that of the latest meeting referring to (or leaving out)
- * one of its tasks and having a panel branch; "" when none has.
+ * The panel state of a group: that of the latest meeting referring to (or leaving out) one of its
+ * tasks and having a panel branch; "" when none has, and always for a review group (only a group
+ * of copies lands on a panel branch).
  */
-export function groupPanelState(taskIds: string[], meetings: Pick<MeetingView, "refs" | "dropped" | "panel_state" | "created_at">[]): string {
-  const ids = new Set(taskIds);
+export function groupPanelState(
+  tasks: { id: string; kind?: string }[],
+  meetings: Pick<MeetingView, "refs" | "dropped" | "panel_state" | "created_at">[],
+): string {
+  if (tasks.some((t) => t.kind === "review")) return "";
+  const ids = new Set(tasks.map((t) => t.id));
   const hit = meetings
     .filter((m) => m.panel_state && [...(m.refs ?? []), ...(m.dropped ?? [])].some((r) => !!r.task && ids.has(r.task)))
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
