@@ -109,7 +109,7 @@ func writeRefs(b *strings.Builder, th core.Thread, items []refItem, labels map[s
 		switch {
 		case it.Task != nil && it.Label != "":
 			t := *it.Task
-			fmt.Fprintf(b, "- 候选 %s · %s（%s）：%s\n", it.Label, t.ID, orText(t.ClaimedBy, "无执行人"), clipText(t.Summary, 3000))
+			fmt.Fprintf(b, "- 候选 %s · %s：%s\n", it.Label, t.ID, clipText(t.Summary, 3000))
 			if t.Handoff != "" {
 				fmt.Fprintf(b, "  交接说明：%s\n", clipText(t.Handoff, 2000))
 			}
@@ -149,7 +149,7 @@ func (s *Service) meetingBrief(ctx context.Context, tx *core.Tx, th core.Thread,
 	b.WriteString("等别人发言时可以直接结束回合：会议期间不会被提醒或标成 blocked。不要调用 complete_task：会议结束时平台会完成这个任务。\n")
 	items, labels := refItems(ctx, tx, th.ID, m.Refs, nil)
 	if len(items) > 0 {
-		b.WriteString("\n待审结果（不写执行者名字的标签是 A、B…）：\n")
+		b.WriteString("\n待审结果（候选用平台分配的标签 A、B… 指代，不写执行者名字）：\n")
 		writeRefs(&b, th, items, labels)
 	}
 	if len(m.Dropped) > 0 {
@@ -286,15 +286,15 @@ func timeText(t *time.Time) string {
 }
 
 func (s *Service) writeAttendees(ctx context.Context, tx *core.Tx, b *strings.Builder, th core.Thread, m core.Meeting) error {
-	b.WriteString("\n## 参会者\n\n| 成员 | agent | 到场 | 发言次数 |\n|---|---|---|---|\n")
+	b.WriteString("\n## 参会者\n\n| 成员 | agent | 模型 | 到场 | 发言次数 |\n|---|---|---|---|---|\n")
 	for _, a := range m.Participants {
-		agent := "—"
+		agent, model := "—", "—"
 		if e, err := core.EmployeeByName(ctx, tx, th.ProjectID, &th.ID, a.Name); err == nil {
 			if ag, ok := e.Agent(); ok {
-				agent = ag.ID + "（" + ag.Runtime + "）"
+				agent, model = ag.ID+"（"+ag.Runtime+"）", orText(ag.Model, "—")
 			}
 		}
-		fmt.Fprintf(b, "| %s | %s | %s | %d |\n", a.Name, agent, presenceWord[a.State], a.Said)
+		fmt.Fprintf(b, "| %s | %s | %s | %s | %d |\n", a.Name, agent, model, presenceWord[a.State], a.Said)
 	}
 	return nil
 }
@@ -331,8 +331,22 @@ func writeCandidates(ctx context.Context, q core.DB, b *strings.Builder, th core
 	}
 	b.WriteString("\n## 各候选优缺点\n\n")
 	for _, c := range m.Result.Candidates {
-		fmt.Fprintf(b, "### %s %s\n\n- 优点：%s\n- 缺点：%s\n\n", orText(c.Label, labels[c.Ref]), c.Ref, orText(c.Pros, "—"), orText(c.Cons, "—"))
+		fmt.Fprintf(b, "### %s\n\n- 优点：%s\n- 缺点：%s\n\n", candidateHeading(c, labels), orText(c.Pros, "—"), orText(c.Cons, "—"))
 	}
+}
+
+// candidateHeading names an assessed candidate by the platform's label (the host's own label
+// only for a ref the platform did not label).
+func candidateHeading(c core.MeetingCandidate, labels map[string]string) string {
+	if l := labels[c.Ref]; l != "" {
+		return l + " " + c.Ref
+	}
+	for _, l := range labels {
+		if l == c.Ref {
+			return c.Ref
+		}
+	}
+	return strings.TrimSpace(c.Label + " " + c.Ref)
 }
 
 func shaList(shas map[string]string) []string {

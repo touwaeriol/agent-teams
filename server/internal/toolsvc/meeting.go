@@ -104,9 +104,9 @@ func (s *Service) newMeeting(ctx context.Context, tx *core.Tx, t core.Thread, le
 		return core.Meeting{}, refuse("the host must be one of the participants, or \"lead\"")
 	}
 	if in.Lander != "" && !slices.ContainsFunc(team, func(e core.Employee) bool {
-		return e.Tier == "member" && (e.Name == in.Lander || e.Role == in.Lander)
+		return writes(e) && (e.Name == in.Lander || e.Role == in.Lander)
 	}) {
-		return core.Meeting{}, refuse("lander %q is no member or role of this thread", in.Lander)
+		return core.Meeting{}, refuse("lander %q is no member or role of this thread that writes code (read-only roles cannot land)", in.Lander)
 	}
 	return core.Meeting{ConversationID: t.ID, Topic: strings.TrimSpace(in.Topic), MainTaskID: &main.ID, Refs: in.Refs,
 		WaitFor: in.WaitFor, Participants: attendees, Writer: writer, Host: host, Lander: in.Lander,
@@ -146,6 +146,11 @@ func meetingAttendees(in startMeetingInput, team []core.Employee) ([]core.Attend
 		out = append(out, core.Attendee{Spec: p})
 	}
 	return out, nil
+}
+
+// writes reports whether the employee is a member of a role that writes (not read-only).
+func writes(e core.Employee) bool {
+	return e.Tier == "member" && (e.Spec.ReadOnly == nil || !*e.Spec.ReadOnly)
 }
 
 func attends(list []core.Attendee, p core.Person) bool {
@@ -345,6 +350,8 @@ func mayTalk(m core.Meeting, e core.Employee) error {
 		return nil
 	case !attendee:
 		return refuse("you do not attend meeting %s", m.ID)
+	case a.State == core.AttendeeAbsent || a.State == core.AttendeeLeft:
+		return refuse("you are %s in meeting %s: only present attendees speak", a.State, m.ID)
 	case m.State == core.MeetingClosing && !m.Speaks(e.Name):
 		return refuse("meeting %s is past its time: only the writer (%s) and the host (%s) speak now", m.ID, m.Writer.Name, m.Host.Name)
 	case !m.Speaks(e.Name) && a.Said >= m.MaxTurns:
