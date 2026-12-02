@@ -1,0 +1,185 @@
+package workflows
+
+import (
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var updateGolden = flag.Bool("update", false, "rewrite the golden renders of testdata")
+
+// joinCases is testdata/join_scenarios.json, shared with the web editor's flow.ts: flows with the
+// joins JoinScenarios gives them, and GroupName examples.
+type joinCases struct {
+	Joins []struct {
+		Name  string `json:"name"`
+		Flow  Flow   `json:"flow"`
+		Joins []Join `json:"joins"`
+	} `json:"joins"`
+	GroupNames []struct{ ID, Group string } `json:"group_names"`
+}
+
+func loadJoinCases(t *testing.T) joinCases {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "join_scenarios.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c joinCases
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// TestJoinScenarios (#93 §7.4): parallel, conditional, a condition then parallel, nested forks,
+// reject loops left out, more than MaxJoinScenarios scenarios as generic text, optional inputs.
+func TestJoinScenarios(t *testing.T) {
+	for _, c := range loadJoinCases(t).Joins {
+		got, _ := json.Marshal(nilIfEmpty(JoinScenarios(c.Flow)))
+		want, _ := json.Marshal(nilIfEmpty(c.Joins))
+		if string(got) != string(want) {
+			t.Errorf("%s:\n got %s\nwant %s", c.Name, got, want)
+		}
+	}
+}
+
+func nilIfEmpty(j []Join) []Join {
+	if len(j) == 0 {
+		return nil
+	}
+	return j
+}
+
+func TestGroupName(t *testing.T) {
+	for _, c := range loadJoinCases(t).GroupNames {
+		if got := GroupName(c.ID); got != c.Group {
+			t.Errorf("GroupName(%q) = %q, want %q", c.ID, got, c.Group)
+		}
+	}
+}
+
+// TestTemplateJoins: the seven joins of the built-in templates are parallel or conditional, as the
+// design checked them, and the renders of the templates are the golden files (go test -update).
+func TestTemplateJoins(t *testing.T) {
+	want := map[string]string{
+		"feature":  "code_review parallel dev_a,dev_b,docs; report conditional ci,deploy",
+		"bugfix":   "fix conditional pick_fix,fix_ok; verify conditional pr_ci,deploy",
+		"research": "analyze parallel code,logs,external",
+		"security": "findings parallel code_audit,config_check,net_test; report conditional any_fix,fix_ok,retest",
+	}
+	for _, tpl := range Templates() {
+		d := tpl.Draft()
+		Normalize(&d)
+		w := Flow{Name: tpl.Name, Description: tpl.Description, Steps: d.Steps, Edges: d.Edges}
+		var parts []string
+		for _, j := range JoinScenarios(w) {
+			parts = append(parts, j.Step+" "+j.Kind+" "+strings.Join(j.Inputs, ","))
+		}
+		if got := strings.Join(parts, "; "); got != want[tpl.Key] {
+			t.Errorf("%s joins: %s, want %s", tpl.Key, got, want[tpl.Key])
+		}
+		golden(t, "template_"+tpl.Key+".golden", Render(w, nil))
+	}
+}
+
+func golden(t *testing.T, name, got string) {
+	t.Helper()
+	path := filepath.Join("testdata", name)
+	if *updateGolden {
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run go test -update)", err)
+	}
+	if string(want) != got {
+		t.Errorf("%s changed; run go test -update and check the diff:\n%s", name, got)
+	}
+}
+
+// panelFlow is the design's example: A on Claude and B on Codex, each reviewed on another agent,
+// a meeting written by B's reviewer and hosted by A's, landed by whoever did B; plus a Multi step
+// whose id looks like a meeting id.
+func panelFlow() Flow {
+	return Flow{Name: "Panel", Steps: []FlowStep{
+		{ID: "impl_a", Name: "Impl A", Kind: "work", Role: "dev", Agent: "claude"},
+		{ID: "impl_b", Name: "Impl B", Kind: "work", Role: "dev", Agent: "codex", Model: "gpt-5.5"},
+		{ID: "rev_a", Name: "Review A", Kind: "review", Agent: "antigravity"},
+		{ID: "rev_b", Name: "Review B", Kind: "review", Agent: "claude"},
+		{ID: "meet", Name: "Merge meeting", Kind: "meeting", Meet: &StepMeet{Writer: "rev_b", Host: "rev_a", Lander: "impl_b", MaxMinutes: 30}},
+		{ID: "m2", Name: "Docs", Kind: "work", Multi: &StepMulti{Count: 3, Agents: []string{"claude", "codex"}}},
+		{ID: "cross", Name: "Cross review", Kind: "review", Multi: &StepMulti{Count: 2, Agents: []string{"", "gemini"}}},
+	}, Edges: []FlowEdge{
+		{From: "impl_a", To: "rev_a", Kind: "next"}, {From: "impl_b", To: "rev_b", Kind: "next"},
+		{From: "rev_a", To: "meet", Kind: "next"}, {From: "rev_b", To: "meet", Kind: "next"},
+		{From: "meet", To: "m2", Kind: "next"}, {From: "m2", To: "cross", Kind: "next"},
+	}}
+}
+
+// TestRenderMultiAndMeeting: the Agent, Multi, Meeting and Join lines, the Mermaid tags (a rounded
+// meeting box), group names from step ids, and agents no member role has.
+func TestRenderMultiAndMeeting(t *testing.T) {
+	w := panelFlow()
+	text := renderOne(w, Team{Titles: map[string]string{"dev": "开发"}, Agents: map[string]bool{"claude": true, "codex": true}})
+	for _, want := range []string{
+		`Agent: codex (model gpt-5.5) — pass agent="codex", model="gpt-5.5" to assign_task.`,
+		`Agent: antigravity — pass agent="antigravity" to assign_task. No member role has "antigravity": use another agent or ask the user.`,
+		`Multi: done independently by 3 members — create 3 assign_task calls with the same group (group="g-m2"), agents claude, codex, any; each copy is a candidate and is not merged by itself.`,
+		`Meeting: call start_meeting with participants = {"task": <id>} of each review task of "Review A", "Review B", wait_for = those review tasks, refs = the candidates and the reviews, writer = {"task": <id of "Review B">}, host = {"task": <id of "Review A">}, lander = the member who did "Impl B", max_minutes = 30.`,
+		`Join: waits for all of "Review A", "Review B" (parallel).`,
+		`Multi (review): reviewed independently by 2 members — 2 review tasks with the same group (group="cross"), agents any, gemini, each depending on every candidate. No member role has "gemini": use another agent or ask the user.`,
+		`s5("Merge meeting<br/>review meeting")`,
+		`["Docs<br/>work · claude/codex ×3"]`,
+		`["Impl B<br/>开发 · work · codex"]`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("render lacks %s\n%s", want, text)
+		}
+	}
+	golden(t, "panel.golden", text)
+}
+
+// TestValidateMultiAndMeeting: copies 2–6 with no more agents than copies, agent names and model
+// ids by format, a meeting's writer and host naming steps (or the lead), its limits; Multi and
+// Meet on other kinds are dropped by Normalize.
+func TestValidateMultiAndMeeting(t *testing.T) {
+	ok := FlowDraft{Name: "P", Steps: panelFlow().Steps, Edges: panelFlow().Edges}
+	Normalize(&ok)
+	if err := Validate(ok); err != nil {
+		t.Fatalf("panel flow: %v", err)
+	}
+	bad := map[string]func(d *FlowDraft){
+		"one copy":           func(d *FlowDraft) { d.Steps[5].Multi = &StepMulti{Count: 1} },
+		"seven copies":       func(d *FlowDraft) { d.Steps[5].Multi = &StepMulti{Count: 7} },
+		"more agents":        func(d *FlowDraft) { d.Steps[5].Multi = &StepMulti{Count: 2, Agents: []string{"a", "b", "c"}} },
+		"bad agent":          func(d *FlowDraft) { d.Steps[0].Agent = "co dex" },
+		"bad model":          func(d *FlowDraft) { d.Steps[0].Model = "gpt 5" },
+		"writer not a step":  func(d *FlowDraft) { d.Steps[4].Meet.Writer = "gone" },
+		"host not a step":    func(d *FlowDraft) { d.Steps[4].Meet.Host = "gone" },
+		"too long a meeting": func(d *FlowDraft) { d.Steps[4].Meet.MaxMinutes = 90 },
+		"too many turns":     func(d *FlowDraft) { d.Steps[4].Meet.MaxTurns = 9 },
+	}
+	for name, change := range bad {
+		d := FlowDraft{Name: "P", Steps: panelFlow().Steps, Edges: panelFlow().Edges}
+		change(&d)
+		Normalize(&d)
+		if err := Validate(d); !IsProblem(err) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	d := FlowDraft{Name: "P", Steps: panelFlow().Steps, Edges: panelFlow().Edges}
+	d.Steps[4].Meet.Host = "lead"
+	d.Steps[0].Meet = &StepMeet{Writer: "gone"}
+	d.Steps[4].Multi = &StepMulti{Count: 1}
+	Normalize(&d)
+	if err := Validate(d); err != nil || d.Steps[0].Meet != nil || d.Steps[4].Multi != nil {
+		t.Fatalf("host lead, Meet on work and Multi on a meeting dropped: %v", err)
+	}
+}
