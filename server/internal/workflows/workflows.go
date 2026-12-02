@@ -248,7 +248,7 @@ func checkStep(i int, s FlowStep, ids map[string]bool) error {
 	case s.Agent != "" && !agentName.MatchString(s.Agent):
 		return problem("{step} 的 agent 只能是 1–32 个字母、数字、.、_ 或 -", "step", label)
 	case s.Model != "" && !composer.ValidModel(s.Model):
-		return problem("{step} 的模型 ID 只能用字母、数字和 . _ - : / @ [ ]，最多 100 个字符", "step", label)
+		return problem("{step} 的模型 ID 格式不对（字母、数字和少量符号，最多 100 个字符）", "step", label)
 	}
 	return checkMulti(label, s.Multi)
 }
