@@ -99,6 +99,18 @@ describe("workflow page logic", () => {
     expect(d.edges).toEqual([]);
   });
 
+  it("clears a meeting's writer, host and lander that named the removed step (#93)", () => {
+    const steps = [
+      { id: "r1", name: "R1", kind: "review" as const },
+      { id: "r2", name: "R2", kind: "review" as const },
+      { id: "w", name: "W", kind: "work" as const },
+      { id: "m", name: "M", kind: "meeting" as const, meet: { writer: "r1", host: "r1", lander: "w", max_minutes: 30 } },
+    ];
+    expect(removeStep({ name: "x", steps, edges: [] }, "r1").steps?.find((s) => s.id === "m")?.meet).toEqual({ lander: "w", max_minutes: 30 });
+    expect(removeStep({ name: "x", steps, edges: [] }, "w").steps?.find((s) => s.id === "m")?.meet).toEqual({ writer: "r1", host: "r1", max_minutes: 30 });
+    expect(removeStep({ name: "x", steps, edges: [] }, "r2").steps?.find((s) => s.id === "m")?.meet).toEqual(steps[3]!.meet);
+  });
+
   it("starts blank with one step and no role, and finds free ids and names", () => {
     expect(blankDraft().steps?.map((s) => s.role)).toEqual([""]);
     expect("presets" in flow).toBe(false);

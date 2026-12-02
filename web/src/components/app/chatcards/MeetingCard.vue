@@ -83,6 +83,10 @@ const dropped = computed(() => droppedLine(m.value));
         <span v-if="p.host" class="rounded bg-violet-500/10 px-1 text-[10px] text-violet-700 dark:text-violet-300">{{ $t("主持") }}</span>
         <span v-if="talking" class="text-[10px] text-muted-foreground">{{ m.max_turns ? `${p.said}/${m.max_turns}` : p.said }}</span>
       </li>
+      <li v-if="m.host === 'lead'" data-lead-host class="flex items-center gap-1.5 rounded-full border border-dashed px-2 py-0.5 text-xs">
+        <span>{{ $t("组长") }}</span>
+        <span class="rounded bg-violet-500/10 px-1 text-[10px] text-violet-700 dark:text-violet-300">{{ $t("主持") }}</span>
+      </li>
     </ul>
     <p v-else-if="!ended" class="text-xs text-muted-foreground">{{ $t("执笔人 {w} · 主持人 {h}", { w: roleName(m.writer) || "—", h: roleName(m.host) || "—" }) }}</p>
 

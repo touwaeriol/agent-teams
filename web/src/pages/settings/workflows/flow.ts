@@ -68,9 +68,14 @@ export function addEdge(edges: FlowEdge[], e: FlowEdge): FlowEdge[] {
   return [...edges, e];
 }
 
-/** Removes a step and every edge touching it. */
+/** Removes a step, every edge touching it and a meeting's writer, host or lander naming it. */
 export function removeStep(d: FlowDraft, id: string): FlowDraft {
-  return { ...d, steps: (d.steps ?? []).filter((s) => s.id !== id), edges: (d.edges ?? []).filter((e) => e.from !== id && e.to !== id) };
+  const unname = (s: FlowStep): FlowStep => {
+    if (!s.meet) return s;
+    const meet = Object.fromEntries(Object.entries(s.meet).filter(([k, v]) => !(["writer", "host", "lander"].includes(k) && v === id)));
+    return { ...s, meet };
+  };
+  return { ...d, steps: (d.steps ?? []).filter((s) => s.id !== id).map(unname), edges: (d.edges ?? []).filter((e) => e.from !== id && e.to !== id) };
 }
 
 /**
