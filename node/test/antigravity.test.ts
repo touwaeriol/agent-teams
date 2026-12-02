@@ -1,13 +1,12 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync, chmodSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { AGY_NOT_INSTALLED, AntigravityDriver, promptText } from "../src/sessions/antigravity/driver.js";
-import { AGY_MIN_VERSION, agyOutdated, agySettingsDeny, agySettingsFile, detectInstalled, detectLogin, detectVersion, listModels, parseModels, probeAntigravity, probeUsage, writeAgySettings } from "../src/sessions/antigravity/detect.js";
-import { agyHookMain, hookDecision, READ_ONLY_DENY, resultMessage } from "../src/agy-sdk/index.js";
-import { deniedNotice, platformToolOf, resultError, toolName, toolStarted, turnEnded } from "../src/sessions/antigravity/mapper.js";
-import { decidePermission, permissionResult, type PermissionContext } from "../src/sessions/antigravity/permissions.js";
+import { AGENTS_MD_MAX, AGY_NOT_INSTALLED, AntigravityDriver, cutBytes } from "../src/sessions/antigravity/driver.js";
+import { AGY_MIN_VERSION, agyOutdated, agySettingsFile, detectInstalled, detectLogin, detectVersion, listModels, parseModels, probeAntigravity, probeUsage, writeAgySettings } from "../src/sessions/antigravity/detect.js";
+import { configChanges, contextOf, deniedNotice, mergeCall, modelOptions, platformToolOf, promptBlocks, resultError, splitModel, stopError, toolName, toolStarted, turnEnded, usageOf, type AgyToolCall } from "../src/sessions/antigravity/mapper.js";
+import { decidePermission, permissionOutcome, readOnlyVerdict, type PermissionContext } from "../src/sessions/antigravity/permissions.js";
+import type { acp } from "../src/sessions/antigravity/acp.js";
 import { agyMcpServers } from "../src/sessions/plugins.js";
 import { AntigravityAdapter, antigravityState, RuntimeRegistry, type RuntimeDeps } from "../src/sessions/registry.js";
 import type { ToolPolicy } from "../src/sessions/policy.js";
@@ -19,15 +18,12 @@ import { startHarness, type Harness } from "./helpers/daemon.js";
 
 const FAKE = join(import.meta.dirname, "helpers", "fake-agy.mjs");
 const AGY = [process.execPath, FAKE];
-const FIXTURES = join(import.meta.dirname, "fixtures", "agy");
-/** The daemon's own command, so agy's hook runs the real `agy-hook` helper. */
-const NODE_CMD = [process.execPath, "--import", pathToFileURL(join(import.meta.dirname, "..", "node_modules", "tsx", "dist", "loader.mjs")).href, join(import.meta.dirname, "..", "src", "cli.ts")];
 
 let h: Harness | undefined;
 let logFile = "";
 const tmp: string[] = [];
 afterEach(async () => {
-  for (const k of ["FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_REPLAY", "FAKE_AGY_INIT_MS", "FAKE_AGY_STDERR_LATE_MS"]) delete process.env[k];
+  for (const k of ["FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_INIT_MS", "FAKE_AGY_LOG", "FAKE_AGY_BROKEN"]) delete process.env[k];
   for (const d of tmp.splice(0)) rmSync(d, { recursive: true, force: true });
   if (!h) return;
   const invalid = [...h.console.invalid];
@@ -56,13 +52,17 @@ function agyOpen(id: string, opts: Record<string, unknown> = {}, extra: Record<s
   };
 }
 
-type Call = { method: string; argv?: string[]; env?: Record<string, string>; cwd?: string; files?: Record<string, any>; settings?: any; content?: string; name?: string; args?: any; answer?: string };
+type Call = { method: string; pid?: number; argv?: string[]; env?: Record<string, string>; cwd?: string; params?: any; name?: string; answer?: any };
+
+function readLog(file: string): Call[] {
+  return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Call) : [];
+}
 
 async function startAgy() {
   logFile = join(process.env.TMPDIR ?? tmpdir(), `fake-agy-${process.pid}-${Date.now()}.jsonl`);
   process.env.FAKE_AGY_LOG = logFile;
-  h = await startHarness({ agyCommand: AGY, nodeCmd: NODE_CMD, passEnv: ["FAKE_AGY_LOG", "FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_INIT_MS", "FAKE_AGY_STDERR_LATE_MS"] });
-  return () => (existsSync(logFile) ? readFileSync(logFile, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Call) : []);
+  h = await startHarness({ agyCommand: AGY, passEnv: ["FAKE_AGY_LOG", "FAKE_AGY_AUTH", "FAKE_AGY_CONV", "FAKE_AGY_INIT_MS", "FAKE_AGY_BROKEN"] });
+  return () => readLog(logFile);
 }
 
 async function openAndRelease(id: string, opts: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
@@ -78,35 +78,39 @@ async function say(id: string, msgId: string, text: string) {
 }
 
 const finalText = (id: string, text?: string) => h!.console.waitType("session.event", (b) => b.session_id === id && b.kind === "text" && b.final && (text === undefined || b.text === text), 15_000);
-const starts = (calls: Call[]) => calls.filter((c) => c.method === "__start");
+const turnEnd = (id: string, n = 1) => h!.console.waitFor((f) => f.type === "session.event" && f.body.session_id === id && f.body.kind === "turn_ended" && h!.console.ofType("session.event").filter((x) => x.body.session_id === id && x.body.kind === "turn_ended").length >= n, 15_000);
+const of = (calls: Call[], method: string) => calls.filter((c) => c.method === method);
+const events = (id: string) => h!.console.ofType("session.event").filter((f) => f.body.session_id === id).map((f) => f.body);
 
-describe("antigravity sessions over agy's stream-json", () => {
-  it("starts agy with its own HOME, the sidecar (system prompt, platform MCP, hook) and session settings", async () => {
+describe("antigravity sessions over agy acp", () => {
+  it("starts `agy acp --process-per-session` with its own HOME, the system prompt in _meta and the MCP servers in session/new", async () => {
     const calls = await startAgy();
     const plugins = [{ name: "tinyplug", version: 2, files: [{ path: ".claude-plugin/plugin.json", content: '{"name":"tinyplug"}' }, { path: "s.mjs", content: "//" }],
       mcp_servers: { calc: { type: "stdio", command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/s.mjs"], env: { K: "v" } } } }];
     const opened = await openAndRelease("s_A1", {}, { plugins, git_credentials: true });
-    expect(opened.body).toMatchObject({ sdk_session_id: "agy-conv-1", init: { tools: ["mcp__platform__complete_task"], permission_mode: "agy/ask", mcp_servers: [{ name: "platform", status: "connected" }] } });
-    expect(opened.body.init.models).toEqual([{ id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)", efforts: [] }, { id: "gemini-3.8-flash-low", name: "Gemini 3.8 Flash (Low)", efforts: [] }]);
-    const start = starts(calls())[0]!;
+    expect(opened.body).toMatchObject({ sdk_session_id: "agy-conv-1", init: { model: "gemini-4-neon", tools: ["mcp__platform__complete_task"], permission_mode: "agy/ask", mcp_servers: [{ name: "platform", status: "connected" }] } });
+    // the models come from session/new's config options (no `agy models` run)
+    expect(opened.body.init.models).toEqual([
+      { id: "gemini-4-neon", name: "Gemini 4 Neon", efforts: ["low", "high"], default_effort: "high" },
+      { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", efforts: ["low", "high"], default_effort: "high" },
+    ]);
+    expect(of(calls(), "__models")).toEqual([]);
+    const start = of(calls(), "__start")[0]!;
     const home = join(h!.dir, "agy-home");
-    const sidecar = join(home, "sessions", "s_A1");
-    expect(start.argv).toEqual(["--input-format", "stream-json", "--output-format", "stream-json", "--add-dir", sidecar, "--settings", expect.any(String)]);
+    expect(start.argv).toEqual(["acp", "--process-per-session"]);
     expect(start.env!.HOME).toBe(home);
     expect(start.env!.AGY_CLI_DISABLE_AUTO_UPDATE).toBe("true");
     expect(start.env!.AT_CRED_SOCK).toBeTruthy(); // git / gh credentials reach agy's shell like other runtimes
     expect(start.env!.GIT_AUTHOR_NAME).toBe("rev-1");
-    expect(start.cwd).toBe(join(h!.opts.root, "projects/p1/threads/3/s_A1"));
-    expect(start.files!.agents).toBe(`Your working directory is ${start.cwd}: create and edit files there, never in ${sidecar} (that folder only holds this session's configuration).\n\nbe careful`);
-    const servers = start.files!.mcp.mcpServers;
-    expect(servers.platform.serverUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp\/s_A1\/[A-Za-z0-9_-]{43}$/);
+    const cwd = join(h!.opts.root, "projects/p1/threads/3/s_A1");
+    expect(start.cwd).toBe(cwd);
+    expect(of(calls(), "initialize")[0]!.params).toMatchObject({ protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
+    const s = of(calls(), "session/new")[0]!.params;
+    expect(s.cwd).toBe(cwd);
+    expect(s._meta).toEqual({ antigravity: { systemPrompt: { append: "be careful" } } });
+    expect(s.mcpServers[0]).toEqual({ type: "http", name: "platform", url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/mcp\/s_A1\/[A-Za-z0-9_-]{43}$/), headers: [] });
     const dir = join(h!.opts.root, "agent-plugins", "p1", "3", "rev-1", "tinyplug@2");
-    expect(servers.plugin_tinyplug_calc).toEqual({ command: "node", args: [join(dir, "s.mjs")], env: { K: "v" } });
-    const hook = start.files!.hooks["agent-teams"].PreToolUse[0];
-    expect(hook.matcher).toBe("*");
-    expect(hook.hooks[0]).toMatchObject({ type: "command", timeout: 3600 });
-    expect(hook.hooks[0].command).toMatch(/ agy-hook http:\/\/127\.0\.0\.1:\d+\/hook\/s_A1\/[A-Za-z0-9_-]{43}$/);
-    expect(start.settings).toEqual({ permissions: { deny: [`write_file(${sidecar})`] } });
+    expect(s.mcpServers[1]).toEqual({ name: "plugin_tinyplug_calc", command: "node", args: [join(dir, "s.mjs")], env: [{ name: "K", value: "v" }] });
     expect(h!.console.ofType("hello")[0]!.body.runtimes.antigravity).toEqual({ cli: "", auth: "none", installed: false });
     // the session that opened re-checks the state the next hello reports (no timer)
     expect(h!.daemon.runtimes.get("antigravity").info()).toMatchObject({ installed: true, auth: "oauth" });
@@ -115,11 +119,10 @@ describe("antigravity sessions over agy's stream-json", () => {
   it("gives agy remote servers: AT_SSH_CONFIG in its environment, no server list in its prompt", async () => {
     const calls = await startAgy();
     await openAndRelease("s_S1", {}, { git_credentials: true, ssh_servers: [{ name: "prod" }] });
-    const start = starts(calls())[0]!;
+    const start = of(calls(), "__start")[0]!;
     if (!h!.console.ofType("hello")[0]!.body.ssh_client) return expect(start.env!.AT_SSH_CONFIG).toBeUndefined(); // no OpenSSH on this machine
     expect(start.env!.AT_SSH_CONFIG).toMatch(/s_S1\/ssh_config$/);
-    expect(start.files!.agents).toMatch(/\n\nbe careful$/);
-    expect(start.files!.agents).not.toMatch(/Remote servers/);
+    expect(of(calls(), "session/new")[0]!.params._meta.antigravity.systemPrompt.append).toBe("be careful");
   });
 
   it("reports spawn_failed at once when the agy executable cannot be started", async () => {
@@ -128,24 +131,27 @@ describe("antigravity sessions over agy's stream-json", () => {
     const t0 = Date.now();
     h.console.command("session.open", agyOpen("s_N2"));
     const fatal = await h.console.waitType("session.event", (b) => b.kind === "error" && b.code === "spawn_failed");
-    expect(fatal.body.message).toMatch(/cannot start agy/);
+    expect(fatal.body.message).toMatch(/ENOENT|cannot start/);
     expect(Date.now() - t0).toBeLessThan(5000);
   });
 
-  it("maps a turn: streamed text, final text and turn_ended with the turn's usage", async () => {
+  it("maps a turn: streamed text, final text and turn_ended with usage and context", async () => {
     const calls = await startAgy();
     await openAndRelease("s_A2");
     const d = await say("s_A2", "m_1", "hello there");
     expect(d.body.turn_id).toMatch(/^t_/);
     expect((await finalText("s_A2")).body.text).toBe("echo: hello there");
     const ended = await h!.console.waitType("session.event", (b) => b.kind === "turn_ended");
-    expect(ended.body).toMatchObject({ result_subtype: "success", is_error: false, turn_id: d.body.turn_id, usage: { input_tokens: 100, output_tokens: 5, thinking_tokens: 2 } });
-    const kinds = h!.console.ofType("session.event").filter((f) => f.body.session_id === "s_A2").map((f) => f.body.kind);
-    expect(kinds).toEqual(["turn_started", "text", "turn_ended"]);
-    expect(calls().filter((c) => c.method === "user").map((c) => c.content)).toEqual(["hello there"]);
+    expect(ended.body).toMatchObject({
+      result_subtype: "success", is_error: false, turn_id: d.body.turn_id, model: "gemini-4-neon",
+      usage: { input_tokens: 100, output_tokens: 5, thinking_tokens: 2, cache_read_tokens: 0, cache_write_tokens: 0, total_tokens: 107 },
+      context: { used_tokens: 5000, max_tokens: 1048576 },
+    });
+    expect(events("s_A2").map((e) => e.kind)).toEqual(["turn_started", "text", "turn_ended"]);
+    expect(of(calls(), "session/prompt").map((c) => c.params)).toEqual([{ sessionId: "agy-conv-1", prompt: [{ type: "text", text: "hello there" }] }]);
   });
 
-  it("runs platform tools through the loopback MCP server, approved by the hook", async () => {
+  it("runs platform tools through the loopback MCP server, allowed without a card", async () => {
     const calls = await startAgy();
     await openAndRelease("s_A3");
     await say("s_A3", "m_1", "use the tool");
@@ -153,55 +159,62 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect(call.body).toMatchObject({ session_id: "s_A3", tool: "complete_task", args: { task_id: "t3", summary: "agy done" } });
     h!.console.command("tool.result", { session_id: "s_A3", call_id: call.body.call_id, ok: true, content: [{ type: "text", text: "recorded" }] });
     expect((await finalText("s_A3")).body.text).toBe("tool: recorded");
-    const started = h!.console.ofType("session.event").find((f) => f.body.kind === "tool_started")!.body;
-    expect(started).toMatchObject({ tool: "mcp__platform__complete_task", category: "platform", tool_use_id: "agy-conv-1:1" });
-    expect(h!.console.ofType("session.event").find((f) => f.body.kind === "tool_ended")!.body).toMatchObject({ tool_use_id: "agy-conv-1:1", ok: true });
-    expect(calls().find((c) => c.method === "__hook")!.answer).toBe('{"decision":"auto_approve"}');
+    expect(events("s_A3").find((e) => e.kind === "tool_started")).toMatchObject({ tool: "mcp__platform__complete_task", category: "platform", tool_use_id: "call_1" });
+    expect(events("s_A3").find((e) => e.kind === "tool_ended")).toMatchObject({ tool_use_id: "call_1", ok: true });
+    expect(of(calls(), "__permission")[0]!.answer).toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
     expect(h!.console.ofType("approval.request")).toEqual([]);
   });
 
-  it("asks the console for writes of ask sessions and answers agy's hook", async () => {
-    await startAgy();
+  it("asks the console for writes of ask sessions and answers agy's permission request", async () => {
+    const calls = await startAgy();
     await openAndRelease("s_A4");
     await say("s_A4", "m_1", "please write");
     const req = await h!.console.waitType("approval.request");
-    expect(req.body).toMatchObject({ source: "antigravity_permission", tool_name: "Edit", available: ["allow", "deny"], description: "Write notes.txt" });
+    expect(req.body).toMatchObject({ source: "antigravity_permission", tool_name: "Edit", available: ["allow", "deny"], description: "Write notes.txt", tool_use_id: "call_2" });
     expect(req.body.input.file_path).toMatch(/notes\.txt$/);
     h!.console.command("approval.resolve", { approval_id: req.body.approval_id, decision: "allow_always", decided_by: "user:1" });
-    expect((await finalText("s_A4")).body.text).toBe("permission: auto_approve");
-    expect(h!.console.ofType("session.event").find((f) => f.body.kind === "tool_ended")!.body).toMatchObject({ ok: true });
+    expect((await finalText("s_A4")).body.text).toBe("write_file: done");
+    expect(of(calls(), "__permission")[0]!.answer).toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
+    expect(events("s_A4").find((e) => e.kind === "tool_ended")).toMatchObject({ ok: true });
   });
 
-  it("approves tool calls of auto (bypass) sessions without a card", async () => {
+  it("allows tool calls of auto (bypass) sessions without a card", async () => {
     await startAgy();
     await openAndRelease("s_A5", { approval: "auto" });
     await say("s_A5", "m_1", "please write");
-    expect((await finalText("s_A5")).body.text).toBe("permission: auto_approve");
+    expect((await finalText("s_A5")).body.text).toBe("write_file: done");
     expect(h!.console.ofType("approval.request")).toEqual([]);
   });
 
-  it("names commands Bash for the card, and a denied one fails the tool call", async () => {
-    await startAgy();
+  it("names commands Bash for the card; a denied one fails the call and the silent turn end shows why", async () => {
+    const calls = await startAgy();
     await openAndRelease("s_A0");
     await say("s_A0", "m_1", "run make test");
     const req = await h!.console.waitType("approval.request");
     expect(req.body).toMatchObject({ source: "antigravity_permission", tool_name: "Bash", input: { command: "make test" } });
     h!.console.command("approval.resolve", { approval_id: req.body.approval_id, decision: "deny", decided_by: "user:1" });
-    expect((await finalText("s_A0")).body.text).toBe("permission: deny");
-    expect(h!.console.ofType("session.event").find((f) => f.body.kind === "tool_ended")!.body).toMatchObject({ ok: false });
+    await turnEnd("s_A0");
+    expect(of(calls(), "__permission")[0]!.answer).toEqual({ outcome: { outcome: "selected", optionId: "deny" } });
+    expect(events("s_A0").find((e) => e.kind === "tool_ended")).toMatchObject({ ok: false });
+    expect(events("s_A0").find((e) => e.kind === "error")).toMatchObject({ message: "agy stopped the turn: it was not allowed to use run_command" });
+    expect(events("s_A0").at(-1)).toMatchObject({ kind: "turn_ended", result_subtype: "success" });
+    expect(events("s_A0").some((e) => e.kind === "text")).toBe(false);
   });
 
-  it("holds read-only sessions by agy's own deny rules only: the hook refuses no write or command", async () => {
+  it("holds read-only sessions by ACP tool kind: writes refused, commands and other kinds run", async () => {
     const calls = await startAgy();
     await openAndRelease("s_A6", { read_only: true, approval: "auto" });
     await say("s_A6", "m_1", "please write");
-    await finalText("s_A6", "permission: auto_approve");
-    await say("s_A6", "m_2", "run make build");
-    await h!.console.waitFor((f) => f.type === "session.event" && f.body.kind === "text" && f.body.final && f.body.text === "permission: auto_approve" && f.body.turn_id !== h!.console.ofType("session.event").find((x) => x.body.text === "permission: auto_approve")!.body.turn_id, 15_000);
+    await turnEnd("s_A6", 1);
+    await say("s_A6", "m_2", "please delete");
+    await turnEnd("s_A6", 2);
+    await say("s_A6", "m_3", "run make build");
+    await finalText("s_A6", "run_command: done");
+    await say("s_A6", "m_4", "browse");
+    await finalText("s_A6", "browser_subagent: done");
+    expect(of(calls(), "__permission").map((c) => [c.name, c.answer.outcome.optionId])).toEqual([["write_file", "deny"], ["delete_file", "deny"], ["run_command", "allow"], ["browser_subagent", "allow"]]);
     expect(h!.console.ofType("approval.request")).toEqual([]);
     expect(h!.console.ofType("session.opened")[0]!.body.init.permission_mode).toBe("agy/auto/read_only");
-    // deny rules agy enforces itself, above the hook's answers
-    expect(starts(calls())[0]!.settings.permissions.deny).toEqual([expect.stringMatching(/^write_file\(.*sessions\/s_A6\)$/), ...READ_ONLY_DENY]);
     // and it switches between asking and bypass like any session
     h!.console.command("session.set_mode", { session_id: "s_A6", permission_mode: "default", request_id: "rm1" });
     expect((await h!.console.waitType("session.mode_set", (b) => b.request_id === "rm1")).body).toMatchObject({ ok: true, permission_mode: "default" });
@@ -210,13 +223,14 @@ describe("antigravity sessions over agy's stream-json", () => {
   });
 
   it("never lets a session read agy's own login, whatever the mode", async () => {
-    await startAgy();
+    const calls = await startAgy();
     await openAndRelease("s_A7", { approval: "auto" });
     await say("s_A7", "m_1", "read secret");
-    expect((await finalText("s_A7")).body.text).toBe("permission: deny");
+    await turnEnd("s_A7");
+    expect(of(calls(), "__permission")[0]!.answer.outcome.optionId).toBe("deny");
   });
 
-  it("interrupts with SIGINT, withdraws the open card, and starts agy again with the conversation", async () => {
+  it("interrupts with session/cancel: the open card is withdrawn, the request answered cancelled, the same agy goes on", async () => {
     const calls = await startAgy();
     await openAndRelease("s_A8");
     await say("s_A8", "m_1", "please write");
@@ -228,40 +242,23 @@ describe("antigravity sessions over agy's stream-json", () => {
     const ended = await h!.console.waitType("session.event", (b) => b.kind === "turn_ended");
     expect(ended.body).toMatchObject({ result_subtype: "cancelled", is_error: false });
     await say("s_A8", "m_2", "again");
-    expect((await finalText("s_A8", "echo: again")).body.text).toBe("echo: again");
-    const s = starts(calls());
-    expect(s.length).toBe(2);
-    expect(s[1]!.argv!.slice(-2)).toEqual(["--conversation", "agy-conv-1"]);
-    expect(h!.console.ofType("session.event").some((f) => f.body.kind === "error")).toBe(false);
+    await finalText("s_A8", "echo: again");
+    expect(of(calls(), "__permission")[0]!.answer).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(of(calls(), "session/cancel").length).toBe(1);
+    expect(of(calls(), "__start").length).toBe(1);
+    expect(events("s_A8").some((e) => e.kind === "error")).toBe(false);
   });
 
   it("ends an interrupted streaming turn as cancelled with what was said", async () => {
     await startAgy();
     await openAndRelease("s_AI");
     await say("s_AI", "m_1", "hold on");
-    await h!.console.waitFor((f) => f.type === "stream.delta" || (f.type === "session.event" && f.body.kind === "turn_started"));
+    await h!.console.waitType("session.event", (b) => b.kind === "turn_started");
     await new Promise((r) => setTimeout(r, 300));
     h!.console.command("session.interrupt", { session_id: "s_AI", reason: "user_stop" });
     const ended = await h!.console.waitType("session.event", (b) => b.kind === "turn_ended");
     expect(ended.body.result_subtype).toBe("cancelled");
     expect((await finalText("s_AI")).body.text).toBe("1\n2\n");
-  });
-
-  it("starts one agy when a turn is interrupted while agy is still starting and the next message comes", async () => {
-    const calls = await startAgy();
-    await openAndRelease("s_AS");
-    await say("s_AS", "m_1", "hold on");
-    await h!.console.waitType("session.event", (b) => b.kind === "turn_started");
-    h!.console.command("session.interrupt", { session_id: "s_AS", reason: "user_stop" });
-    await h!.console.waitType("session.event", (b) => b.kind === "turn_ended");
-    process.env.FAKE_AGY_INIT_MS = "800"; // the respawn waits for a slow init
-    await say("s_AS", "m_2", "first");
-    h!.console.command("session.interrupt", { session_id: "s_AS", reason: "user_stop" }); // agy not up yet
-    await h!.console.waitFor((f) => f.type === "session.event" && f.body.kind === "turn_ended" && h!.console.ofType("session.event").filter((x) => x.body.kind === "turn_ended").length >= 2);
-    await say("s_AS", "m_3", "second");
-    expect((await finalText("s_AS", "echo: second")).body.text).toBe("echo: second");
-    expect(starts(calls()).length).toBe(2); // the first start and one restart, never two at once
-    expect(calls().filter((c) => c.method === "user").map((c) => c.content)).toEqual(["hold on", "second"]);
   });
 
   it("queues a message sent during a turn and runs it after", async () => {
@@ -274,22 +271,43 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect((await finalText("s_A9", "echo: second")).body.text).toBe("echo: second");
   });
 
-  it("resumes the stored conversation with --conversation", async () => {
+  it("resumes a stored session with session/resume, the system prompt and MCP servers again", async () => {
     process.env.FAKE_AGY_CONV = "never-used";
     const calls = await startAgy();
     const opened = await openAndRelease("s_B1", {}, { resume: { sdk_session_id: "agy-conv-9" } });
     expect(opened.body.sdk_session_id).toBe("agy-conv-9");
-    expect(starts(calls())[0]!.argv!.slice(-2)).toEqual(["--conversation", "agy-conv-9"]);
+    const r = of(calls(), "session/resume")[0]!.params;
+    expect(r).toMatchObject({ sessionId: "agy-conv-9", _meta: { antigravity: { systemPrompt: { append: "be careful" } } }, mcpServers: [expect.objectContaining({ name: "platform" })] });
+    expect(of(calls(), "session/new")).toEqual([]);
   });
 
-  it("reports resume_failed when agy starts a new conversation instead", async () => {
+  it("falls back to session/load when resume fails, without showing the replayed history", async () => {
+    const calls = await startAgy();
+    const opened = await openAndRelease("s_B2", {}, { resume: { sdk_session_id: "agy-loadonly" } });
+    expect(opened.body.sdk_session_id).toBe("agy-loadonly");
+    expect(of(calls(), "session/load")[0]!.params.sessionId).toBe("agy-loadonly");
+    await say("s_B2", "m_1", "hi");
+    await finalText("s_B2", "echo: hi");
+    expect(events("s_B2").filter((e) => e.kind === "text").map((e) => e.text)).toEqual(["echo: hi"]);
+  });
+
+  it("takes -32000 from resume as any failure (falls back to load), not as a missing login", async () => {
+    const calls = await startAgy();
+    const opened = await openAndRelease("s_B6", {}, { resume: { sdk_session_id: "agy-err32000" } });
+    expect(opened.body.sdk_session_id).toBe("agy-err32000");
+    expect(of(calls(), "session/load").length).toBe(1);
+    expect(events("s_B6").some((e) => e.code === "auth_failed")).toBe(false);
+    expect(h!.daemon.runtimes.get("antigravity").info()).not.toMatchObject({ auth: "none" });
+  });
+
+  it("reports resume_failed when neither resume nor load finds the session", async () => {
     await startAgy();
     h!.console.command("session.open", agyOpen("s_B3", {}, { resume: { sdk_session_id: "agy-missing" } }));
     const opened = await h!.console.waitType("session.opened");
     expect(opened.body).toMatchObject({ resume_failed: true });
   });
 
-  it("reports an agy that is not logged in", async () => {
+  it("reports an agy that is not logged in (session/new answers -32000)", async () => {
     process.env.FAKE_AGY_AUTH = "none";
     await startAgy();
     h!.console.command("session.open", agyOpen("s_B4"));
@@ -300,230 +318,198 @@ describe("antigravity sessions over agy's stream-json", () => {
     expect(h!.daemon.runtimes.get("antigravity").info()).toMatchObject({ auth: "none" });
   });
 
-  it("passes the role's model, and a model change starts agy again on the conversation", async () => {
+  it("sets the role's model as config options (an `agy models` id: model + thought level), and changes it in the session", async () => {
     const calls = await startAgy();
-    const opened = await openAndRelease("s_B5", { model: "gemini-4-neon-high" });
-    expect(opened.body.init.model).toBe("gemini-4-neon-high");
-    expect(starts(calls())[0]!.argv).toEqual(expect.arrayContaining(["--model", "gemini-4-neon-high"]));
-    h!.console.command("session.set_mode", { session_id: "s_B5", permission_mode: "bypassPermissions", model: "gemini-3.8-flash-low", request_id: "ra1" });
-    expect((await h!.console.waitType("session.mode_set")).body).toMatchObject({ ok: true, permission_mode: "bypassPermissions", model: "gemini-3.8-flash-low", applies: "next_turn" });
+    const opened = await openAndRelease("s_B5", { model: "claude-sonnet-5-5-low" });
+    expect(opened.body.init.model).toBe("claude-sonnet-5-5");
+    expect(of(calls(), "session/set_config_option").map((c) => [c.params.configId, c.params.value])).toEqual([["model", "claude-sonnet-5-5"], ["thought_level", "low"]]);
+    h!.console.command("session.set_mode", { session_id: "s_B5", permission_mode: "bypassPermissions", model: "gemini-4-neon", request_id: "ra1" });
+    expect((await h!.console.waitType("session.mode_set")).body).toMatchObject({ ok: true, permission_mode: "bypassPermissions", model: "gemini-4-neon", applies: "now" });
     await say("s_B5", "m_1", "please write");
-    expect((await finalText("s_B5")).body.text).toBe("permission: auto_approve");
+    expect((await finalText("s_B5")).body.text).toBe("write_file: done");
+    expect((await h!.console.waitType("session.event", (b) => b.kind === "turn_ended")).body.model).toBe("gemini-4-neon");
     expect(h!.console.ofType("approval.request")).toEqual([]);
-    const second = starts(calls())[1]!.argv!;
-    expect(second).toEqual(expect.arrayContaining(["--model", "gemini-3.8-flash-low"]));
-    expect(second.slice(-2)).toEqual(["--conversation", "agy-conv-1"]);
+    expect(of(calls(), "__start").length).toBe(1); // no restart
     h!.console.command("session.set_mode", { session_id: "s_B5", permission_mode: "plan", request_id: "ra2" });
     expect((await h!.console.waitType("session.mode_set", (b) => b.request_id === "ra2")).body).toMatchObject({ ok: false, error: expect.stringMatching(/no plan mode/) });
   });
 
-  it("turns a quota error into rate_limited, with agy's AGY_ERROR line", async () => {
+  it("sets the role's effort as agy's thought level", async () => {
+    const calls = await startAgy();
+    await openAndRelease("s_E1", { model: "gemini-4-neon", effort: "low" });
+    expect(of(calls(), "session/set_config_option").map((c) => [c.params.configId, c.params.value])).toEqual([["thought_level", "low"]]);
+  });
+
+  it("opens a session whose role model agy does not offer, or fails to set, on agy's default", async () => {
+    process.env.FAKE_AGY_BROKEN = "1";
+    const calls = await startAgy();
+    expect((await openAndRelease("s_M1", { model: "no-such-model-high" })).body.init.model).toBe("gemini-4-neon");
+    expect(of(calls(), "session/set_config_option")).toEqual([]); // never sent: not among the options
+    expect((await openAndRelease("s_M2", { model: "claude-broken" })).body.init.model).toBe("gemini-4-neon");
+    expect(of(calls(), "session/set_config_option").map((c) => c.params.value)).toEqual(["claude-broken"]); // agy refused it: logged only
+    expect(events("s_M2").some((e) => e.kind === "error")).toBe(false);
+  });
+
+  it("turns a failed prompt into rate_limited or an error, never into the answer", async () => {
     await startAgy();
     await openAndRelease("s_B7");
     await say("s_B7", "m_1", "quota please");
     const rl = await h!.console.waitType("session.event", (b) => b.kind === "rate_limited");
-    expect(rl.body.detail).toMatch(/RESOURCE_EXHAUSTED: quota exceeded.*"code":429/);
+    expect(rl.body.detail).toMatch(/RESOURCE_EXHAUSTED: quota exceeded/);
     expect((await h!.console.waitType("session.event", (b) => b.kind === "turn_ended")).body).toMatchObject({ result_subtype: "error", is_error: true });
+    await say("s_B7", "m_2", "refuse");
+    await turnEnd("s_B7", 2);
+    expect(events("s_B7").filter((e) => e.kind === "error").map((e) => e.message)).toEqual(["agy stopped the turn: refusal"]);
+    expect(events("s_B7").some((e) => e.kind === "text")).toBe(false);
   });
 
-  it("keeps the AGY_ERROR detail when agy's stderr line comes after the result (two pipes race)", async () => {
-    process.env.FAKE_AGY_STDERR_LATE_MS = "60";
-    await startAgy();
-    await openAndRelease("s_BL");
-    await say("s_BL", "m_1", "quota please");
-    const rl = await h!.console.waitType("session.event", (b) => b.kind === "rate_limited");
-    expect(rl.body.detail).toMatch(/RESOURCE_EXHAUSTED: quota exceeded.*"code":429/);
-    expect((await h!.console.waitType("session.event", (b) => b.kind === "turn_ended")).body).toMatchObject({ result_subtype: "error", is_error: true });
-  });
-
-  it("reports an ERROR result as an error, never as the answer", async () => {
-    await startAgy();
-    await openAndRelease("s_BF");
-    await say("s_BF", "m_1", "forbidden");
-    const err = await h!.console.waitType("session.event", (b) => b.kind === "error");
-    expect(err.body).toMatchObject({ code: "protocol", fatal: false, message: expect.stringMatching(/403 PERMISSION_DENIED/) });
-    expect((await h!.console.waitType("session.event", (b) => b.kind === "turn_ended")).body.is_error).toBe(true);
-    expect(h!.console.ofType("session.event").some((f) => f.body.kind === "text")).toBe(false);
-  });
-
-  it("shows agy's soft refusal that ends a turn without a reply", async () => {
-    await startAgy();
-    await openAndRelease("s_BS");
-    await say("s_BS", "m_1", "softdeny");
-    const err = await h!.console.waitType("session.event", (b) => b.kind === "error");
-    expect(err.body.message).toBe("agy stopped the turn: it was not allowed to use Bash (command)");
-    expect((await h!.console.waitType("session.event", (b) => b.kind === "turn_ended")).body.result_subtype).toBe("success");
-  });
-
-  it("compacts with /compact as a message, without showing it as a turn", async () => {
+  it("compacts with /compact as a prompt, without showing it as a turn", async () => {
     const calls = await startAgy();
     await openAndRelease("s_B8");
     h!.console.command("session.compact", { session_id: "s_B8", open_gen: 1, compact_id: "cp_1", instructions: "keep the task" });
     expect((await h!.console.waitType("session.compacted")).body).toMatchObject({ compact_id: "cp_1", ok: true });
-    expect(calls().find((c) => c.method === "user")!.content).toBe("/compact keep the task");
-    expect(h!.console.ofType("session.event").filter((f) => f.body.kind === "turn_started")).toEqual([]);
+    expect(of(calls(), "session/prompt")[0]!.params.prompt).toEqual([{ type: "text", text: "/compact keep the task" }]);
+    expect(events("s_B8").filter((e) => e.kind === "turn_started")).toEqual([]);
   });
 
-  it("removes the sidecar on session.close", async () => {
-    await startAgy();
+  it("stops agy on session.close", async () => {
+    const calls = await startAgy();
     await openAndRelease("s_B9");
-    const sidecar = join(h!.dir, "agy-home", "sessions", "s_B9");
-    expect(existsSync(join(sidecar, "AGENTS.md"))).toBe(true);
+    const { pid } = of(calls(), "__start")[0]!;
     h!.console.command("session.close", { session_id: "s_B9", reason: "thread_done" });
     await h!.console.waitType("session.closed");
-    expect(existsSync(sidecar)).toBe(false);
+    for (let i = 0; i < 200 && alive(pid!); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(alive(pid!)).toBe(false);
   });
 });
 
-/** A driver on a replayed agy 1.5.19 recording, with a sink that keeps the events. */
-async function replay(fixture: string, text = "go") {
-  process.env.FAKE_AGY_REPLAY = join(FIXTURES, fixture);
-  const toolhost = new LoopbackToolHost(silentLogger);
-  await toolhost.start();
-  const events: EventFields[] = [];
-  let exited: Error | null = null;
-  const sink = { event: (e: EventFields) => events.push(e), delta: () => undefined, turn: () => undefined, requestApproval: async () => ({ decision: "deny" }), cancelApproval: () => undefined, callTool: async () => ({ content: [] }), exited: (e: Error) => (exited = e), anchor: () => "" };
-  const spec = { ...agyOpen("s_R1"), platform_tools: [{ name: "echo_probe", description: "", blocking: false, input_schema: { type: "object" } }] };
-  const ctx = { spec, absCwd: scratch(), env: { ...process.env } as Record<string, string>, policy: policy(), sink, log: silentLogger } as unknown as DriverContext;
-  const d = new AntigravityDriver(ctx, { toolhost, command: () => AGY, home: scratch(), hookCommand: () => "true" });
-  const started = await d.start();
-  await d.push({ msg_id: "m1", text, priority: "next" });
-  for (let i = 0; i < 200 && !events.some((e) => e.kind === "turn_ended"); i++) await new Promise((r) => setTimeout(r, 10));
-  await d.close();
-  await toolhost.stop();
-  return { started, events, exited: exited as Error | null };
+function alive(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
 }
 
-describe("antigravity driver on recorded agy 1.5.19 streams", () => {
-  it("a plain answer: the conversation id from init, the text, success", async () => {
-    const r = await replay("say-hi.jsonl");
-    expect(r.started.sdk_session_id).toBe("4b03594c-853a-48c1-9960-f5aac0d43f0f");
-    expect(r.events.map((e) => e.kind)).toEqual(["turn_started", "text", "turn_ended"]);
-    expect(r.events[1]).toMatchObject({ text: "hi\n", final: true });
-    expect(r.events[2]).toMatchObject({ result_subtype: "success", usage: { input_tokens: 10047, output_tokens: 23 } });
+function policy(o: Partial<ToolPolicy> = {}): ToolPolicy {
+  return { denyNonPlatform: false, readOnly: false, bash: null, readRoots: ["/w"], secretPaths: ["/secret"], ...o };
+}
+
+/** A driver on fake agy with a sink that keeps the events, and what agy logged. */
+async function driver(sessionId: string, env: Record<string, string> = {}, o: { opts?: Record<string, unknown>; approve?: () => Promise<{ decision: string }> } = {}) {
+  const log = join(scratch(), "log.jsonl");
+  const toolhost = new LoopbackToolHost(silentLogger);
+  await toolhost.start();
+  const evs: EventFields[] = [];
+  const cards: string[] = [];
+  const cancels: Array<[string, string]> = [];
+  const exits: Error[] = [];
+  const sink = {
+    event: (e: EventFields) => evs.push(e), delta: () => undefined, turn: () => undefined,
+    requestApproval: async (a: { approval_id: string }) => (cards.push(a.approval_id), (o.approve ?? (async () => ({ decision: "deny" })))()),
+    cancelApproval: (id: string, reason: string) => cancels.push([id, reason]), callTool: async () => ({ content: [] }), exited: (e: Error) => exits.push(e), anchor: () => "",
+  };
+  const ctx = { spec: agyOpen(sessionId, o.opts), absCwd: scratch(), env: { ...process.env, FAKE_AGY_LOG: log, ...env } as Record<string, string>, policy: policy(), sink, log: silentLogger } as unknown as DriverContext;
+  const d = new AntigravityDriver(ctx, { toolhost, command: () => AGY, home: scratch() });
+  const ended = async (n: number) => {
+    for (let i = 0; i < 300 && evs.filter((e) => e.kind === "turn_ended").length < n; i++) await new Promise((r) => setTimeout(r, 10));
+    return evs.filter((e) => e.kind === "turn_ended");
+  };
+  const close = async () => {
+    await d.close();
+    await toolhost.stop();
+  };
+  const until = async (f: () => boolean) => {
+    for (let i = 0; i < 500 && !f(); i++) await new Promise((r) => setTimeout(r, 10));
+  };
+  return { d, evs, cards, cancels, exits, ended, until, calls: () => readLog(log), close };
+}
+
+describe("antigravity driver: withdrawn cards and model changes", () => {
+  const never = () => new Promise<{ decision: string }>(() => undefined);
+
+  it("withdraws an open card as session_closed on close, and answers agy cancelled", async () => {
+    const t = await driver("s_W1", {}, { approve: never });
+    await t.d.start();
+    await t.d.push({ msg_id: "m1", text: "please write", priority: "next" });
+    await t.until(() => t.cards.length > 0);
+    await t.d.close();
+    expect(t.cancels).toEqual([[t.cards[0], "session_closed"]]);
   });
 
-  it("an MCP tool call: started with its server and tool, ended with its output", async () => {
-    const r = await replay("mcp-allow.jsonl");
-    const tools = r.events.filter((e) => e.kind === "tool_started").map((e) => [e.tool, e.category]);
-    expect(tools).toEqual([["read_file", "read"], ["mcp__probe__echo_probe", "other"]]);
-    expect(r.events.filter((e) => e.kind === "tool_ended").map((e) => e.ok)).toEqual([true, true]);
-    expect(r.events.find((e) => e.kind === "text" && e.final)!.text).toMatch(/PROBE-ECHO:abc/);
+  it("withdraws an open card as process_restarted when agy dies mid-turn, and reports the exit", async () => {
+    const t = await driver("s_W2", {}, { approve: never });
+    await t.d.start();
+    await t.d.push({ msg_id: "m1", text: "please write", priority: "next" });
+    await t.until(() => t.cards.length > 0);
+    process.kill(of(t.calls(), "__start")[0]!.pid!, "SIGKILL");
+    await t.until(() => t.exits.length > 0);
+    expect(t.cancels).toEqual([[t.cards[0], "process_restarted"]]);
+    expect(t.exits[0]!.message).toMatch(/agy exited/);
+    expect(t.d.busy).toBe(false);
+    await t.close();
   });
 
-  it("tools refused by the hook (deny, timeout) or a deny rule end not ok", async () => {
-    for (const f of ["hook-deny.jsonl", "hook-timeout.jsonl", "ro-deny.jsonl"]) {
-      const r = await replay(f);
-      expect(r.events.filter((e) => e.kind === "tool_ended").map((e) => e.ok)).toEqual([false]);
-      expect(r.events.at(-1)).toMatchObject({ kind: "turn_ended", result_subtype: "success" });
-    }
-  });
-
-  it("a soft refusal: no reply, a visible notice", async () => {
-    const r = await replay("cmd-nohook.jsonl");
-    expect(r.events.find((e) => e.kind === "error")!.message).toBe("agy stopped the turn: it was not allowed to use Bash (command)");
-    expect(r.events.some((e) => e.kind === "text")).toBe(false);
-  });
-
-  it("an interrupted stream: the partial text, cancelled, no crash report", async () => {
-    const r = await replay("sigint.jsonl");
-    expect(r.events.find((e) => e.kind === "text")).toMatchObject({ text: "1\n2\n", final: true });
-    expect(r.events.at(-1)).toMatchObject({ kind: "turn_ended", result_subtype: "cancelled", is_error: false });
-  });
-
-  it("a refused input: the error, the turn failed", async () => {
-    const r = await replay("image-block.jsonl");
-    expect(r.events.find((e) => e.kind === "error")!.message).toMatch(/content block type "image" is not supported/);
-    expect(r.events.at(-1)).toMatchObject({ kind: "turn_ended", is_error: true });
+  it("keeps the previous model when a set_mode change fails, so the next start is not stuck on it", async () => {
+    const t = await driver("s_W3", { FAKE_AGY_BROKEN: "1" }, { opts: { model: "claude-sonnet-5-5" } });
+    await t.d.start();
+    await expect(t.d.setMode({ model: "claude-broken" })).rejects.toThrow(/Unknown model ID: claude-broken/);
+    await expect(t.d.setMode({ model: "nope" })).rejects.toThrow(/agy does not offer model nope/);
+    await expect(t.d.setMode({ effort: "max" })).rejects.toThrow(/thought_level max/);
+    await t.d.close();
+    const before = of(t.calls(), "session/set_config_option").length;
+    await t.d.start();
+    expect(of(t.calls(), "session/set_config_option").slice(before).map((c) => [c.params.configId, c.params.value])).toEqual([["model", "claude-sonnet-5-5"]]);
+    expect((await t.d.setMode({ model: "gemini-4-neon", effort: "low" }))).toMatchObject({ model: "gemini-4-neon", effort: "low", applies: "now" });
+    await t.close();
   });
 });
 
 describe("antigravity driver images", () => {
-  /** A driver on fake agy, logging what agy receives, with the events it emits. */
-  async function imageDriver(sessionId: string) {
-    const log = join(scratch(), "log.jsonl");
-    process.env.FAKE_AGY_LOG = log;
-    const toolhost = new LoopbackToolHost(silentLogger);
-    await toolhost.start();
-    const events: EventFields[] = [];
-    const sink = { event: (e: EventFields) => events.push(e), delta: () => undefined, turn: () => undefined, requestApproval: async () => ({ decision: "deny" }), cancelApproval: () => undefined, callTool: async () => ({ content: [] }), exited: () => undefined, anchor: () => "" };
-    const home = scratch();
-    const ctx = { spec: agyOpen(sessionId), absCwd: scratch(), env: { ...process.env } as Record<string, string>, policy: policy(), sink, log: silentLogger } as unknown as DriverContext;
-    const d = new AntigravityDriver(ctx, { toolhost, command: () => AGY, home, hookCommand: () => "true" });
-    await d.start();
-    const ended = async (n: number) => {
-      for (let i = 0; i < 200 && events.filter((e) => e.kind === "turn_ended").length < n; i++) await new Promise((r) => setTimeout(r, 10));
-      return events.filter((e) => e.kind === "turn_ended");
-    };
-    const sent = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((c) => c.method === "user").map((c) => c.content as string);
-    const close = async () => {
-      await d.close();
-      await toolhost.stop();
-      delete process.env.FAKE_AGY_LOG;
-    };
-    return { d, home, events, ended, sent, close };
-  }
-
-  it("copies session.send images into the sidecar, where agy may read them, and names that path", async () => {
-    const t = await imageDriver("s_IM");
-    const outside = join(scratch(), "img_1.png");
-    writeFileSync(outside, "PNGDATA");
-    await t.d.push({ msg_id: "m1", text: "look", priority: "next", images: [{ id: "img_1", media_type: "image/png", path: outside }] });
+  it("gives attached images to agy as image blocks and a PDF by its path", async () => {
+    const t = await driver("s_IM");
+    await t.d.start();
+    const png = join(scratch(), "img_1.png");
+    const pdf = join(scratch(), "doc.pdf");
+    writeFileSync(png, "PNGDATA");
+    writeFileSync(pdf, "PDFDATA");
+    await t.d.push({ msg_id: "m1", text: "look", priority: "next", images: [{ id: "img_1", media_type: "image/png", path: png }, { id: "d", media_type: "application/pdf", path: pdf }] });
     await t.ended(1);
-    const staged = join(t.home, "sessions", "s_IM", "images", "img_1.png");
-    expect(readFileSync(staged, "utf8")).toBe("PNGDATA");
-    expect(t.sent()[0]).toBe(`look\n\n[附件已保存在本机，请用文件工具读取：图片 ${staged}]`);
+    const b64 = (s: string) => Buffer.from(s).toString("base64").length;
+    expect(of(t.calls(), "session/prompt")[0]!.params.prompt).toEqual([{ type: "text", text: `look\n\n[附件已保存在本机，请用文件工具读取：PDF ${pdf}]` }, { type: "image", mimeType: "image/png", bytes: b64("PNGDATA") }]);
+    expect(t.evs.find((e) => e.kind === "text")).toMatchObject({ text: "seen: image" });
     await t.close();
-    expect(existsSync(staged)).toBe(false);
   });
 
-  it("ends the turn as an error when an image cannot be copied, and takes the next message", async () => {
-    const t = await imageDriver("s_IF");
+  it("ends the turn as an error when an image cannot be read, and takes the next message", async () => {
+    const t = await driver("s_IF");
+    await t.d.start();
     await t.d.push({ msg_id: "m1", text: "look", priority: "next", images: [{ id: "img_1", media_type: "image/png", path: join(scratch(), "gone.png") }] });
     expect((await t.ended(1))[0]).toMatchObject({ is_error: true });
-    expect(t.events.find((e) => e.kind === "error")!.message).toMatch(/ENOENT/);
+    expect(t.evs.find((e) => e.kind === "error")!.message).toMatch(/ENOENT/);
     const next = await t.d.push({ msg_id: "m2", text: "again", priority: "next" });
     expect(next.turn_id).toBeTruthy();
     expect((await t.ended(2))[1]).toMatchObject({ result_subtype: "success" });
-    expect(t.sent()).toEqual(["again"]);
+    expect(of(t.calls(), "session/prompt").map((c) => c.params.prompt[0].text)).toEqual(["again"]);
     await t.close();
   });
 });
 
 describe("antigravity driver closed while agy starts", () => {
-  it("stops that agy and removes its sidecar: start() fails, no agy is left behind", async () => {
-    const dir = scratch();
-    const log = join(dir, "log.jsonl");
-    process.env.FAKE_AGY_INIT_MS = "20000";
-    const toolhost = new LoopbackToolHost(silentLogger);
-    await toolhost.start();
-    const ctx = { spec: agyOpen("s_C1"), absCwd: scratch(), env: { ...process.env, FAKE_AGY_LOG: log } as Record<string, string>, policy: policy(), sink: {} as never, log: silentLogger } as unknown as DriverContext;
-    const home = scratch();
-    const d = new AntigravityDriver(ctx, { toolhost, command: () => AGY, home, hookCommand: () => "true" });
-    const started = d.start();
+  it("stops that agy: start() fails, no agy is left behind", async () => {
+    const t = await driver("s_C1", { FAKE_AGY_INIT_MS: "20000" });
+    const started = t.d.start();
     started.catch(() => undefined);
-    const startLine = async () => {
-      for (let i = 0; i < 500; i++) {
-        const line = existsSync(log) ? readFileSync(log, "utf8").split("\n").find((l) => l.includes('"__start"')) : undefined;
-        if (line) return JSON.parse(line) as { pid: number; argv: string[] };
-        await new Promise((r) => setTimeout(r, 10));
-      }
-      throw new Error("agy did not start");
-    };
-    const { pid, argv } = await startLine();
-    await d.close();
+    let pid = 0;
+    for (let i = 0; i < 500 && !pid; i++) {
+      pid = of(t.calls(), "__start")[0]?.pid ?? 0;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(pid).toBeGreaterThan(0);
+    await t.close();
     await expect(started).rejects.toThrow();
-    const alive = () => {
-      try {
-        return process.kill(pid, 0);
-      } catch {
-        return false;
-      }
-    };
-    for (let i = 0; i < 200 && alive(); i++) await new Promise((r) => setTimeout(r, 10));
-    expect(alive()).toBe(false);
-    expect(existsSync(argv[argv.indexOf("--add-dir") + 1]!)).toBe(false);
-    await toolhost.stop();
+    for (let i = 0; i < 200 && alive(pid); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(alive(pid)).toBe(false);
   });
 });
 
@@ -531,7 +517,7 @@ describe("antigravity driver without agy", () => {
   it("fails to start with a clear message when agy is not installed", async () => {
     const ctx = { spec: agyOpen("s_N1"), absCwd: scratch(), env: {}, policy: policy(), sink: {} as never, log: silentLogger } as unknown as DriverContext;
     const seen: string[] = [];
-    const d = new AntigravityDriver(ctx, { toolhost: {} as never, command: () => null, home: scratch(), hookCommand: () => "", onStatus: (s) => seen.push(s) });
+    const d = new AntigravityDriver(ctx, { toolhost: {} as never, command: () => null, home: scratch(), onStatus: (s) => seen.push(s) });
     const t0 = Date.now();
     await expect(d.start()).rejects.toThrow(AGY_NOT_INSTALLED);
     expect(Date.now() - t0).toBeLessThan(500); // fails at once, nothing is spawned
@@ -539,101 +525,151 @@ describe("antigravity driver without agy", () => {
   });
 });
 
-function policy(o: Partial<ToolPolicy> = {}): ToolPolicy {
-  return { denyNonPlatform: false, readOnly: false, bash: null, readRoots: ["/w"], secretPaths: ["/secret"], ...o };
-}
+describe("antigravity permissions (session/request_permission)", () => {
+  const ctx = (o: Partial<PermissionContext> = {}): PermissionContext => ({ policy: policy(), approval: "ask", readOnly: false, cwd: "/w", platformTools: NAMES, readOnlyServers: [], agyDirs: ["/secret/agy/mcp"], ...o });
+  const call = (kind: acp.ToolKind, o: Partial<AgyToolCall> = {}): AgyToolCall => ({ id: "c1", kind, ...o });
+  const write = call("edit", { name: "write_file", locations: [{ path: "/w/a.go" }] });
+  const run = (c: string) => call("execute", { name: "run_command", rawInput: { CommandLine: c } });
 
-describe("antigravity permissions (PreToolUse hook)", () => {
-  const ctx = (o: Partial<PermissionContext> = {}): PermissionContext => ({ policy: policy(), approval: "ask", cwd: "/w", platformTools: NAMES, agyDirs: ["/secret/agy/mcp"], ...o });
-  const write = { name: "write_file", args: { Path: "/w/a.go", Content: "x" } };
-  const run = (c: string) => ({ name: "run_command", args: { CommandLine: c } });
-  it("asks or approves by approval mode outside read-only sessions", () => {
+  it("judges read-only by ACP kind: edit, delete and move refused, reads and commands run, other kinds run with a note", () => {
+    for (const k of ["edit", "delete", "move"] as const) expect(readOnlyVerdict(k)).toBe("reject");
+    for (const k of ["execute", "read", "search", "fetch", "think"] as const) expect(readOnlyVerdict(k)).toBe("allow");
+    for (const k of ["switch_mode", "other", undefined] as const) expect(readOnlyVerdict(k)).toBe("unknown");
+  });
+
+  it("refuses writing kinds in read-only sessions whatever the approval mode", () => {
+    const ro = ctx({ readOnly: true, approval: "auto" });
+    for (const k of ["edit", "delete", "move"] as const) expect(decidePermission(ro, call(k, { locations: [{ path: "/w/a" }] })).action).toBe("deny");
+    expect(decidePermission(ro, run("make"))).toEqual({ action: "allow" });
+    expect(decidePermission(ro, call("fetch", { name: "read_url_content" }))).toEqual({ action: "allow" });
+    expect(decidePermission(ro, call("other", { name: "browser_subagent" }))).toEqual({ action: "allow", note: "read-only session allowed a other call" });
+    expect(decidePermission(ctx({ readOnly: true }), run("make"))).toEqual({ action: "ask" }); // ask sessions still ask for commands
+    // platform tools are no note
+    expect(decidePermission(ro, call("other", { name: "mcp_platform_send_message" }))).toEqual({ action: "allow" });
+  });
+
+  it("asks or allows by approval mode outside read-only sessions; reads, thoughts and mode switches never ask", () => {
     expect(decidePermission(ctx(), write)).toEqual({ action: "ask" });
-    expect(decidePermission(ctx({ approval: "auto" }), write)).toEqual({ action: "approve" });
+    expect(decidePermission(ctx({ approval: "auto" }), write)).toEqual({ action: "allow" });
     expect(decidePermission(ctx(), run("make"))).toEqual({ action: "ask" });
+    expect(decidePermission(ctx(), call("fetch"))).toEqual({ action: "ask" });
+    for (const k of ["read", "search", "think"] as const) expect(decidePermission(ctx(), call(k, { locations: [{ path: "/outside/x" }] }))).toEqual({ action: "allow" });
+    expect(decidePermission(ctx(), call("switch_mode"))).toEqual({ action: "allow", note: "agy asked to switch its mode" });
   });
-  it("leaves reads and inert tools to agy, unknown tools too unless approved", () => {
-    expect(decidePermission(ctx(), { name: "view_file", args: { AbsolutePath: "/w/a.go" } })).toEqual({ action: "allow" });
-    expect(decidePermission(ctx(), { name: "wait", args: {} })).toEqual({ action: "allow" });
-    expect(decidePermission(ctx(), { name: "browser_subagent", args: {} })).toEqual({ action: "allow" });
-    expect(decidePermission(ctx({ approval: "auto" }), { name: "browser_subagent", args: {} })).toEqual({ action: "approve" });
-  });
+
   it("refuses secret paths and dangerous shell whatever the mode, but leaves agy its MCP cache", () => {
-    expect(decidePermission(ctx({ approval: "auto" }), { name: "view_file", args: { AbsolutePath: "/secret/token" } }).action).toBe("deny");
-    expect(decidePermission(ctx({ approval: "auto" }), run("gh auth token")).action).toBe("deny");
-    expect(decidePermission(ctx(), { name: "read_file", args: { Path: "/secret/agy/mcp/probe/x.json" } })).toEqual({ action: "allow" });
+    expect(decidePermission(ctx({ approval: "auto" }), call("read", { locations: [{ path: "/secret/token" }] })).action).toBe("deny");
+    expect(decidePermission(ctx({ approval: "auto" }), call("search", { rawInput: { SearchPath: "/secret" } })).action).toBe("deny");
+    expect(decidePermission(ctx({ approval: "auto" }), run(["gh", "auth", "token"].join(" "))).action).toBe("deny");
+    expect(decidePermission(ctx(), call("read", { locations: [{ path: "/secret/agy/mcp/probe/x.json" }] }))).toEqual({ action: "allow" });
   });
-  it("lets sessions read the staged images folder inside a secret path: no way out by .. or a symlink", () => {
-    const side = scratch();
-    const images = join(side, "images");
-    mkdirSync(images);
-    writeFileSync(join(images, "img_1.png"), "x");
-    mkdirSync(join(side, ".agents"));
-    writeFileSync(join(side, ".agents", "hooks.json"), "{}");
-    symlinkSync(join(side, ".agents"), join(images, "out"));
-    const c = ctx({ policy: policy({ secretPaths: [side] }), agyDirs: [images] });
-    const read = (p: string) => decidePermission(c, { name: "view_file", args: { AbsolutePath: p } }).action;
-    expect(read(join(images, "img_1.png"))).toBe("allow");
-    expect(read(join(images, "..", ".agents", "hooks.json"))).toBe("deny");
-    expect(read(join(images, "out", "hooks.json"))).toBe("deny");
+
+  it("keeps agy's MCP cache exception to real paths: no way out by .. or a symlink", () => {
+    const home = scratch();
+    const cache = join(home, "mcp");
+    mkdirSync(cache);
+    writeFileSync(join(cache, "x.json"), "x");
+    mkdirSync(join(home, "creds"));
+    writeFileSync(join(home, "creds", "token"), "t");
+    symlinkSync(join(home, "creds"), join(cache, "out"));
+    const c = ctx({ policy: policy({ secretPaths: [home] }), agyDirs: [cache] });
+    const read = (p: string) => decidePermission(c, call("read", { locations: [{ path: p }] })).action;
+    expect(read(join(cache, "x.json"))).toBe("allow");
+    expect(read(join(cache, "..", "creds", "token"))).toBe("deny");
+    expect(read(join(cache, "out", "token"))).toBe("deny");
   });
-  it("always approves platform tools, and only the session's", () => {
-    expect(decidePermission(ctx(), { name: "call_mcp_tool", args: { ServerName: "platform", ToolName: "send_message" } })).toEqual({ action: "approve" });
-    expect(decidePermission(ctx(), { name: "call_mcp_tool", args: { ServerName: "other", ToolName: "send_message" } })).toEqual({ action: "ask" });
+
+  it("always allows platform tools (only the session's) and tools of read-only MCP servers", () => {
+    expect(decidePermission(ctx(), call("other", { name: "mcp_platform_send_message" }))).toEqual({ action: "allow" });
+    expect(decidePermission(ctx(), call("other", { name: "mcp_platform_drop_db" }))).toEqual({ action: "ask" });
+    expect(decidePermission(ctx(), call("other", { name: "mcp_docs_search" }))).toEqual({ action: "ask" });
+    expect(decidePermission(ctx({ readOnlyServers: ["docs"] }), call("other", { name: "mcp_docs_search" }))).toEqual({ action: "allow" });
+    expect(decidePermission(ctx({ readOnlyServers: ["docs"] }), call("other", { title: "mcp_docs_search" }))).toEqual({ action: "ask" });
   });
-  it("answers in the hook's terms", () => {
-    const hook = (a: Parameters<typeof permissionResult>[0]) => hookDecision(permissionResult(a));
-    expect(hook({ action: "approve" })).toEqual({ decision: "auto_approve" });
-    expect(hook({ action: "allow" })).toEqual({ decision: "allow" });
-    expect(hook({ action: "deny", reason: "no" })).toEqual({ decision: "deny", reason: "no" });
+
+  it("answers with agy's options, or cancelled", () => {
+    const opts: acp.PermissionOption[] = [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }];
+    expect(permissionOutcome(opts, true)).toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
+    expect(permissionOutcome(opts, false)).toEqual({ outcome: { outcome: "selected", optionId: "deny" } });
+    expect(permissionOutcome(opts, null)).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(permissionOutcome([{ optionId: "ok-1", name: "OK", kind: "allow_once" }], true)).toEqual({ outcome: { outcome: "selected", optionId: "ok-1" } });
   });
 });
 
 describe("antigravity mapping", () => {
-  it("names tools, categories and summaries", () => {
-    const mcp = { name: "call_mcp_tool", args: { ServerName: "platform", ToolName: "send_message" } };
+  it("merges a call's updates and names tools, categories and summaries", () => {
+    const c = mergeCall(mergeCall(undefined, { toolCallId: "c1", title: "Run", kind: "execute", rawInput: { CommandLine: "go test ./..." } }), { toolCallId: "c1", status: "completed", title: null });
+    expect(c).toEqual({ id: "c1", title: "Run", name: undefined, kind: "execute", rawInput: { CommandLine: "go test ./..." }, locations: undefined });
+    expect(toolStarted(c, NAMES)).toMatchObject({ kind: "tool_started", tool: "Run", category: "shell", summary: "go test ./...", tool_use_id: "c1" });
+    expect(toolStarted({ id: "c2", name: "write_file", kind: "edit", locations: [{ path: "/w/a.go" }] }, NAMES)).toMatchObject({ tool: "write_file", category: "edit", summary: "/w/a.go" });
+    const mcp = { id: "c3", name: "mcp_platform_send_message", kind: "other" as const };
     expect(platformToolOf(mcp, NAMES)).toBe("send_message");
-    expect(platformToolOf({ ...mcp, args: { ...mcp.args, ServerName: "evil" } }, NAMES)).toBeNull();
+    expect(platformToolOf({ ...mcp, name: "mcp_evil_send_message" }, NAMES)).toBeNull();
+    // agy's free-text title never counts as the tool name for approvals
+    expect(platformToolOf({ id: "c4", title: "mcp_platform_send_message", kind: "other" }, NAMES)).toBeNull();
     expect(toolName(mcp, NAMES)).toBe("mcp__platform__send_message");
-    expect(toolStarted("c:1", { name: "run_command", args: { CommandLine: "go test ./..." } }, NAMES)).toMatchObject({ kind: "tool_started", tool: "run_command", category: "shell", summary: "go test ./...", tool_use_id: "c:1" });
-    expect(toolStarted("c:2", { name: "write_file", args: { Path: "/w/a.go" } }, NAMES)).toMatchObject({ category: "edit", summary: "/w/a.go" });
+    expect(toolStarted(mcp, NAMES)).toMatchObject({ category: "platform" });
   });
-  it("turns results and errors into events", () => {
-    const ended = (r: Parameters<typeof resultMessage>[0]) => turnEnded(resultMessage(r, { usage: { input_tokens: 3 }, startedAt: Date.now() }));
-    expect(ended({ status: "SUCCESS" })).toMatchObject({ result_subtype: "success", is_error: false, usage: { input_tokens: 3 } });
-    expect(ended({ status: "ERROR", error: "interrupted", finished_reason: "interrupted" })).toMatchObject({ result_subtype: "cancelled", is_error: false });
-    expect(ended({ status: "ERROR", error: "boom" })).toMatchObject({ result_subtype: "error", is_error: true });
+
+  it("turns prompt ends, usage and errors into events", () => {
+    const usage = { inputTokens: 3, outputTokens: 1, totalTokens: 4, thoughtTokens: null };
+    expect(usageOf(usage)).toEqual({ input_tokens: 3, output_tokens: 1, total_tokens: 4 });
+    expect(turnEnded({ stopReason: "end_turn", usage, durationMs: 5, context: contextOf({ used: 9, size: 100 }), model: "m" })).toEqual({ kind: "turn_ended", result_subtype: "success", is_error: false, num_turns: 1, duration_ms: 5, usage: { input_tokens: 3, output_tokens: 1, total_tokens: 4 }, model: "m", context: { used_tokens: 9, max_tokens: 100 } });
+    expect(turnEnded({ stopReason: "cancelled", durationMs: 1 })).toMatchObject({ result_subtype: "cancelled", is_error: false, usage: {} });
+    expect(turnEnded({ stopReason: "max_tokens", durationMs: 1 })).toMatchObject({ result_subtype: "error", is_error: true });
+    expect(turnEnded({ stopReason: null, durationMs: 1 })).toMatchObject({ result_subtype: "error", is_error: true });
+    expect(stopError("end_turn")).toBeNull();
+    expect(stopError("max_turn_requests")).toBe("agy stopped the turn: max_turn_requests");
     expect(resultError("authentication failed or timed out")).toMatchObject({ kind: "error", code: "auth_failed" });
     expect(resultError("429 Too Many Requests")).toMatchObject({ kind: "rate_limited" });
-    expect(resultError("boom", { code: 500 })).toMatchObject({ kind: "error", code: "protocol", message: 'boom ({"code":500})' });
-    expect(deniedNotice({ response: "done", denied_actions: [{ action: "command" }] })).toBeNull();
+    expect(resultError("boom")).toMatchObject({ kind: "error", code: "protocol", message: "boom" });
+    expect(deniedNotice([])).toBeNull();
+    expect(deniedNotice(["write_file", "write_file"])).toMatchObject({ message: "agy stopped the turn: it was not allowed to use write_file" });
   });
-  it("gives attached images as paths (agy's stream input is text only)", () => {
-    expect(promptText("hi", [{ id: "a", media_type: "image/png", path: "/x/a.png" }, { id: "b", media_type: "application/pdf", path: "/x/b.pdf" }])).toBe("hi\n\n[附件已保存在本机，请用文件工具读取：图片 /x/a.png、PDF /x/b.pdf]");
-    expect(promptText("hi", undefined)).toBe("hi");
+
+  it("reads models and thought levels from config options, and splits `agy models` ids", () => {
+    const opts: acp.SessionConfigOption[] = [
+      { id: "model", name: "Model", category: "model", type: "select", currentValue: "a", options: [{ group: "g", name: "G", options: [{ value: "a", name: "A" }, { value: "b-x", name: "B", description: "fast" }] }] },
+      { id: "thought_level", name: "T", category: "thought_level", type: "select", currentValue: "high", options: [{ value: "low", name: "low" }, { value: "high", name: "high" }] },
+    ];
+    expect(modelOptions(opts)).toEqual([{ id: "a", name: "A", efforts: ["low", "high"], default_effort: "high" }, { id: "b-x", name: "B", description: "fast", efforts: ["low", "high"], default_effort: "high" }]);
+    expect(modelOptions([])).toEqual([]);
+    expect(splitModel("b-x", opts)).toEqual({ model: "b-x" });
+    expect(splitModel("b-x-low", opts)).toEqual({ model: "b-x", effort: "low" });
+    expect(splitModel("unknown-high", opts)).toEqual({ model: "unknown-high" });
+    expect(splitModel("a-high", [])).toEqual({ model: "a-high" });
+    // only offered values are set, the rest skipped (agy keeps its default)
+    expect(configChanges("b-x-low", undefined, opts)).toEqual({ set: [{ configId: "model", value: "b-x" }, { configId: "thought_level", value: "low" }], skipped: [] });
+    expect(configChanges("a-high", undefined, opts)).toEqual({ set: [], skipped: [] });
+    expect(configChanges("gone-high", "max", opts)).toEqual({ set: [], skipped: ["model gone-high", "thought_level max"] });
+    expect(configChanges("a", undefined, [])).toEqual({ set: [], skipped: ["model a"] });
   });
-  it("converts plugin MCP servers to mcp_config.json form", () => {
+
+  it("makes prompt content of the text and the attachments", () => {
+    const dir = scratch();
+    writeFileSync(join(dir, "a.png"), "A");
+    expect(promptBlocks("hi", undefined)).toEqual([{ type: "text", text: "hi" }]);
+    expect(promptBlocks("hi", [{ id: "a", media_type: "image/png", path: join(dir, "a.png") }, { id: "b", media_type: "application/pdf", path: "/x/b.pdf" }])).toEqual([
+      { type: "text", text: "hi\n\n[附件已保存在本机，请用文件工具读取：PDF /x/b.pdf]" }, { type: "image", mimeType: "image/png", data: "QQ==" },
+    ]);
+  });
+
+  it("converts plugin MCP servers to ACP's form, without SSE, and names the read-only ones", () => {
     const servers = agyMcpServers([{ name: "p", version: 1, dir: "/d", skills: [], mcpServers: {
       plugin_p_a: { type: "stdio", command: "node", args: ["s.mjs"], env: { K: "v" } },
-      plugin_p_b: { type: "http", url: "http://x/mcp", headers: { Authorization: "Bearer t" } },
+      plugin_p_b: { type: "http", url: "http://x/mcp", headers: { Authorization: "Bearer t" }, read_only: true },
       plugin_p_c: { type: "sse", url: "http://x/sse" },
     } }]);
-    expect(servers).toEqual({ plugin_p_a: { type: "stdio", command: "node", args: ["s.mjs"], env: { K: "v" } }, plugin_p_b: { type: "http", url: "http://x/mcp", headers: { Authorization: "Bearer t" } } });
+    expect(servers).toEqual({
+      servers: [{ name: "plugin_p_a", command: "node", args: ["s.mjs"], env: [{ name: "K", value: "v" }] }, { type: "http", name: "plugin_p_b", url: "http://x/mcp", headers: [{ name: "Authorization", value: "Bearer t" }] }],
+      readOnly: ["plugin_p_b"],
+    });
   });
-});
 
-describe("antigravity hook helper on the tool host", () => {
-  it("passes agy's JSON to the hook URL and prints the answer, failing closed", async () => {
-    const toolhost = new LoopbackToolHost(silentLogger);
-    await toolhost.start();
-    toolhost.rotate("s_H", [], async () => ({ content: [] }));
-    const url = toolhost.setHook("s_H", async (p) => ({ decision: p.toolCall ? "auto_approve" : "deny" }))!;
-    expect(await agyHookMain([url], JSON.stringify({ toolCall: { name: "x" } }))).toEqual({ code: 0, out: '{"decision":"auto_approve"}' });
-    expect((await agyHookMain([url.replace(/[^/]+$/, "wrong")], "{}")).code).toBe(1);
-    expect((await agyHookMain([url], "not json")).code).toBe(1);
-    expect((await agyHookMain(["http://example.com/hook/x"], "{}")).code).toBe(2);
-    expect(toolhost.setHook("unknown", async () => ({}))).toBeNull();
-    await toolhost.stop();
+  it("cuts the appended system prompt at the old rule-file limit on a character boundary", () => {
+    expect(cutBytes("abc", 10)).toBe("abc");
+    expect(cutBytes("aé", 2)).toBe("a");
+    expect(Buffer.byteLength(cutBytes("€".repeat(AGENTS_MD_MAX), AGENTS_MD_MAX))).toBeLessThanOrEqual(AGENTS_MD_MAX);
   });
 });
 
@@ -699,7 +735,7 @@ describe("antigravity detection", () => {
     expect(await probeAntigravity({ home, env: { ...env, FAKE_AGY_USAGE_ERROR: "deadline exceeded" }, command: AGY, log: silentLogger })).toEqual({ cli: "1.5.19", auth: "oauth", installed: true });
   });
 
-  it("pins the daemon's settings, keeps the admin's own and reads its deny rules", () => {
+  it("pins the daemon's settings and keeps the admin's own", () => {
     const home = scratch();
     mkdirSync(join(home, ".gemini", "antigravity-cli"), { recursive: true });
     writeFileSync(agySettingsFile(home), JSON.stringify({ theme: "dark", toolPermission: "always-proceed", permissions: { allow: ["command(ls)"], deny: ["write_file(/etc)"] } }));
@@ -709,8 +745,6 @@ describe("antigravity detection", () => {
       theme: "dark", toolPermission: "request-review", agentMode: "", allowNonWorkspaceAccess: false, showFeedbackSurvey: false, modelProvider: "gemini",
       permissions: { allow: ["command(ls)", "mcp(platform/*)"], deny: ["write_file(/etc)"] },
     });
-    expect(agySettingsDeny(home)).toEqual(["write_file(/etc)"]);
-    expect(agySettingsDeny(scratch())).toEqual([]);
   });
 
   it("leaves a settings.json it cannot parse alone", () => {

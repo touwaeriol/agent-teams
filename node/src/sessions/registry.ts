@@ -19,9 +19,8 @@ import { CodexDriver } from "./codex/driver.js";
 import { findRollout } from "../move/transcripts.js";
 import type { CodexHub } from "./codex/hub.js";
 import { AntigravityDriver } from "./antigravity/driver.js";
-import { AGY_PASS_ENV, AGY_TOKEN_FILES, agyOutdated, agySettingsDeny, detectInstalled, detectLogin, listModels, probeAntigravity, pruneAgyLogs, scratchDir, writeAgySettings } from "./antigravity/detect.js";
+import { AGY_PASS_ENV, AGY_TOKEN_FILES, agyOutdated, detectInstalled, detectLogin, listModels, probeAntigravity, pruneAgyLogs, scratchDir, writeAgySettings } from "./antigravity/detect.js";
 import { readQuota, type AgyQuota } from "../agy-sdk/index.js";
-import { shellQuote } from "../git/platform.js";
 import { CODEX_PASS_ENV } from "./env.js";
 import { agyMcpServers, codexMcpServers, type MaterializedPlugin } from "./plugins.js";
 import type { MaterializedSkills } from "./skills.js";
@@ -100,8 +99,6 @@ export interface RuntimeDeps {
   agyCommand?: string[];
   /** Environment agy itself runs with for the probe (the node's pass list plus AGY_PASS_ENV). */
   agyEnv?: () => Record<string, string>;
-  /** This daemon's command (its internal helpers, e.g. agy-hook). */
-  nodeCmd?: string[];
   log?: Logger;
   /** Asks RuntimeMonitor for a check now (a session saw a runtime's state change). */
   recheck?: () => void;
@@ -267,11 +264,9 @@ export class AntigravityAdapter implements RuntimeAdapter {
   }
 
   createDriver(ctx: DriverContext, a: SessionAssets): Driver {
-    const nodeCmd = this.d.nodeCmd ?? [process.execPath, process.argv[1] ?? "agent-teams-node"];
     return new AntigravityDriver(ctx, {
       toolhost: this.d.toolhost, command: () => this.resolveCommand(), home: this.home,
-      hookCommand: (url) => [...nodeCmd, "agy-hook", url].map(shellQuote).join(" "),
-      pluginServers: agyMcpServers(a.plugins, this.d.log), baseDeny: () => agySettingsDeny(this.home), models: () => this.listModels(ctx.env),
+      mcp: agyMcpServers(a.plugins, this.d.log), models: () => this.listModels(ctx.env),
       onStatus: (s) => this.noteStatus(s), ...(this.d.confine ? { confine: this.d.confine } : {}),
     });
   }
