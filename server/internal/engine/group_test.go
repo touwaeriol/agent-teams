@@ -187,8 +187,21 @@ func TestBoundAgentWaits(t *testing.T) {
 		t.Fatalf("unclaimed note %s", note.Text)
 	}
 
+	// Bound to a model only: the same fifteen minutes and note.
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "model queued", "main": "做", "model": "gpt-5.5"})
+	tm.sql(t, `UPDATE at_tasks SET ready_at = now() - interval '11 minutes' WHERE thread_id = $1 AND id = 't3'`, th.ID)
 	time.Sleep(600 * time.Millisecond)
-	for _, c := range []struct{ meta, id string }{{"bound_wait_task", "t1"}, {"unclaimed_task", "t2"}} {
+	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND meta->>'unclaimed_task' = 't3'`, th.ID); n != 0 {
+		t.Fatalf("model-bound task noted at eleven minutes (%d)", n)
+	}
+	tm.sql(t, `UPDATE at_tasks SET ready_at = now() - interval '16 minutes' WHERE thread_id = $1 AND id = 't3'`, th.ID)
+	note = lead.expectSend("[Task t3 · 待领取提醒]")
+	if !strings.Contains(note.Text, "任务绑定 模型 gpt-5.5") {
+		t.Fatalf("model-bound unclaimed note %s", note.Text)
+	}
+
+	time.Sleep(600 * time.Millisecond)
+	for _, c := range []struct{ meta, id string }{{"bound_wait_task", "t1"}, {"unclaimed_task", "t2"}, {"unclaimed_task", "t3"}} {
 		if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND meta->>'`+c.meta+`' = ?`, th.ID, c.id); n != 1 {
 			t.Fatalf("%s noted %d times, want 1", c.id, n)
 		}
@@ -200,5 +213,41 @@ func TestBoundAgentWaits(t *testing.T) {
 	}
 	if _, agent := tm.employeeModel(t, "dev-1"); agent != "codex" {
 		t.Fatalf("dev-1 agent %q (the platform switched)", agent)
+	}
+}
+
+// TestTaskModelSurvivesSwitch (#93): while a task with a model runs, a /model switch of the thread
+// is saved for the member but its session stays on the task's model, and /model shows the task's
+// model; the member's pick applies after the task.
+func TestTaskModelSurvivesSwitch(t *testing.T) {
+	tm := boundTeam(t, func(a string) []string { return []string{a} })
+	th, lead := tm.openThread(t, "Switch", nil)
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "model one", "main": "做", "model": "claude-task"})
+	dev, open := startTask(t, tm, "dev-1", "model one")
+	if open.Claude == nil || open.Claude.Model != "claude-task" {
+		t.Fatalf("task model at open: %+v", open.Claude)
+	}
+	conv := "/api/conversations/" + th.ID + "/model"
+	tm.b.must(200, "PUT", conv, map[string]any{"model": "claude-picked", "scope": "thread"}, nil)
+	if got := dev.expectSetMode(); got != "claude-task" {
+		t.Fatalf("set_mode during the task %q", got)
+	}
+	if model, _ := tm.employeeModel(t, "dev-1"); model != "claude-picked" {
+		t.Fatalf("the member's pick was not saved: %q", model)
+	}
+	var shown struct {
+		Members []struct{ Name, Model, Override string }
+	}
+	tm.b.must(200, "GET", conv, nil, &shown)
+	for _, m := range shown.Members {
+		if m.Name == "dev-1" && (m.Model != "claude-task" || m.Override != "claude-picked") {
+			t.Fatalf("/model shows %+v", m)
+		}
+	}
+	dev.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "ok"})
+	lead.expectSend("[Task t1 · dev-1 · done]")
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "plain two", "main": "做"})
+	if got := dev.expectSetMode(); got != "claude-picked" {
+		t.Fatalf("set_mode after the task %q", got)
 	}
 }
