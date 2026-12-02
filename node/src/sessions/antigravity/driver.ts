@@ -300,7 +300,8 @@ export class AntigravityDriver implements Driver {
   /** The prompt's answer (or its failure) ends the turn: the text, a refusal notice, an error, turn_ended. */
   private finishTurn(turn: Turn, r: acp.PromptResponse | null, error?: string, loggedOut = false): void {
     if (this.turn !== turn || this.closed) return;
-    if (turn.compact) return this.endCompact(r?.stopReason === "end_turn" ? { ok: true, ...(this.context ? { context: this.context } : {}) } : { ok: false, error: error ?? `compaction ended with ${r?.stopReason}` });
+    // No context in the result: agy's usage_update after /compact still counts the old context (measured with 1.5.20; the next turn shows the smaller one).
+    if (turn.compact) return this.endCompact(r?.stopReason === "end_turn" ? { ok: true } : { ok: false, error: error ?? `compaction ended with ${r?.stopReason}` });
     if (turn.segment) this.emit(textEvent(turn.segment, true));
     const denied = turn.segment ? null : deniedNotice(turn.denied);
     if (denied) this.emit(denied);
