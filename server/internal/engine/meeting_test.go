@@ -61,7 +61,7 @@ func startMeetingCall(t *testing.T, lead *fakeAgent, args map[string]any) protoc
 
 func endArgs(id string) map[string]any {
 	return map[string]any{"meeting_id": id, "conclusion": "以 B 为底，采纳 A 的窗口实现", "synth": "merge", "base": "t2",
-		"disputes": []string{"dev-1 认为不该引入 Redis，未采纳"},
+		"disputes":   []string{"dev-1 认为不该引入 Redis，未采纳"},
 		"candidates": []map[string]any{{"ref": "t1", "label": "A", "pros": "简单", "cons": "慢", "score": 6}, {"ref": "t2", "label": "B", "score": 8}}}
 }
 
@@ -402,7 +402,6 @@ func (p *stubPanels) Drop(_ context.Context, _ *core.Tx, _ core.Thread, m core.M
 	p.drop = append(p.drop, m.ID)
 	return nil
 }
-
 
 // TestMeetingLanding (§5.8 step 4): a confirmed result with a lander assigns the landing task on
 // the panel branch in end_meeting's transaction and hands it to the panel side; synth=none hands

@@ -23,7 +23,9 @@ type refItem struct {
 	Label string // A, B, … for a candidate (work) task
 }
 
-func isCandidate(t core.Task) bool { return !slices.Contains([]string{"review", "decision", "meeting"}, t.Kind) }
+func isCandidate(t core.Task) bool {
+	return !slices.Contains([]string{"review", "decision", "meeting"}, t.Kind)
+}
 
 // refItems loads the ref tasks and labels the candidates in ref order; extra (the dropped ref
 // tasks) are labelled after them.
