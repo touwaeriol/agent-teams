@@ -30,6 +30,10 @@ except for these intended changes:
 2. **Skills (Codex, Antigravity).** `legacy.codex.developer_instructions` and
    `legacy.antigravity.system_append` end with the skills' text (`# Skills …`); the translator
    leaves `agent.instructions` as it is and loads `top.skills` from a native skills directory.
+3. **Effort (Antigravity).** `legacy.antigravity` has no `effort` (older drivers do not know the
+   field); the translator sets `antigravity.effort` (ACP thought_level) from `agent.effort`, which
+   Antigravity takes like Claude: the session's pick, else the project's, else the role's, for
+   every profile.
 
 Everything else the translator derives must match: `mcp__platform__*` and the profile's tools in
 Claude's allowed_tools, the Skill tool when `top.skills` is set, `mcp__<name>__*` for the

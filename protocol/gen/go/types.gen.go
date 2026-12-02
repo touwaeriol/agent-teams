@@ -333,12 +333,13 @@ func (j *AntigravityRuntimeAuth) UnmarshalJSON(value []byte) error {
 type AntigravitySessionOptions struct {
 	// How agy's session/request_permission is answered once the node policy (secret
 	// paths, dangerous shell) lets the call through. ask: forwarded to the console as
-	// approval.request; auto: the daemon allows it (bypass roles, read_only sessions).
+	// approval.request; auto: the daemon allows it (bypass roles, read_only
+	// sessions).
 	Approval AntigravitySessionOptionsApproval `json:"approval"`
 
-	// Unused: the server does not send it (read_only sessions included) and the daemon
-	// does not apply it to agy sessions, whose permission requests check commands only
-	// against the node policy (secret paths, dangerous shell).
+	// Unused: the server does not send it (read_only sessions included) and the
+	// daemon does not apply it to agy sessions, whose permission requests check
+	// commands only against the node policy (secret paths, dangerous shell).
 	BashPolicy *BashPolicy `json:"bash_policy,omitempty,omitzero"`
 
 	// Thought level (agy's thought_level config option: low, medium, high, xhigh);

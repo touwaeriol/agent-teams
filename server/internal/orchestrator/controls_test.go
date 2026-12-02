@@ -155,7 +155,7 @@ func TestModesFor(t *testing.T) {
 		t.Fatalf("unchanged values are dropped: %+v %v", ch, err)
 	}
 	if _, err := checkChange(SessionControls{Runtime: "antigravity", Models: []ModelChoice{}}, ControlsChange{Effort: str("high")}); err == nil {
-		t.Fatal("antigravity has no effort apart from the model")
+		t.Fatal("antigravity on a daemon without agent_spec has no effort menu")
 	}
 	ch, err = checkChange(SessionControls{Runtime: "claude", PermissionMode: "default", Model: "claude-a", Effort: "high", Models: models,
 		Modes: modesFor("claude", models, "claude-a", false)}, ControlsChange{Model: str("claude-old")})
@@ -188,6 +188,75 @@ func TestModesFor(t *testing.T) {
 	cur.Pending = &ControlsPending{Effort: "low"}
 	if _, err := checkChange(cur, ControlsChange{Effort: str("low")}); err != ErrControlsBusy {
 		t.Fatalf("one switch at a time: %v", err)
+	}
+}
+
+// TestAntigravityEffortMenu (#96): Antigravity's effort menu is the thought levels the daemon
+// reported for the model, else low / medium / high / xhigh (also without any model list); Claude
+// and Codex have no fallback. An empty menu (a daemon without agent_spec, controlsView) refuses an
+// effort. Without a pick Antigravity takes the project's effort, then the role's.
+func TestAntigravityEffortMenu(t *testing.T) {
+	models := []ModelChoice{{ID: "gemini-4-neon", Efforts: []string{"low", "high"}}, {ID: "gemini-4-flash", Efforts: []string{}}}
+	for _, c := range []struct{ runtime, model, want string }{
+		{"antigravity", "gemini-4-neon", "low,high"},
+		{"antigravity", "gemini-4-flash", "low,medium,high,xhigh"},
+		{"antigravity", "unknown", "low,medium,high,xhigh"},
+		{"claude", "unknown", ""},
+		{"codex", "gemini-4-flash", ""},
+	} {
+		if got := strings.Join(effortsOf(c.runtime, models, c.model), ","); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.runtime, c.model, got, c.want)
+		}
+	}
+	str := func(s string) *string { return &s }
+	cur := SessionControls{Runtime: "antigravity", PermissionMode: "default", Model: "gemini-4-neon", Models: models,
+		Modes: modesFor("antigravity", models, "gemini-4-neon", false), Efforts: effortsOf("antigravity", models, "gemini-4-neon")}
+	if ch, err := checkChange(cur, ControlsChange{Effort: str("high")}); err != nil || ch.Effort != "high" {
+		t.Fatalf("a reported level: %+v %v", ch, err)
+	}
+	if _, err := checkChange(cur, ControlsChange{Effort: str("xhigh")}); err == nil {
+		t.Fatal("a level the model did not report")
+	}
+	if ch, err := checkChange(cur, ControlsChange{Model: str("gemini-4-flash"), Effort: str("xhigh")}); err != nil || ch.Effort != "xhigh" {
+		t.Fatalf("the default levels of a model without reported ones: %+v %v", ch, err)
+	}
+	noModels := SessionControls{Runtime: "antigravity", PermissionMode: "default", Models: []ModelChoice{},
+		Modes: modesFor("antigravity", nil, "", false), Efforts: effortsOf("antigravity", nil, "")}
+	if _, err := checkChange(noModels, ControlsChange{Effort: str("max")}); err == nil {
+		t.Fatal("without a model list the default levels still check the pick")
+	}
+	if ch, err := checkChange(noModels, ControlsChange{Effort: str("medium")}); err != nil || ch.Effort != "medium" {
+		t.Fatalf("a default level without a model list: %+v %v", ch, err)
+	}
+	cur.Efforts = []string{}
+	if _, err := checkChange(cur, ControlsChange{Effort: str("high")}); err == nil {
+		t.Fatal("no menu (daemon without agent_spec): no effort")
+	}
+	e := soloEmp("antigravity", store.PermBypass)
+	if got := soloEffort(e, store.Project{ThreadEffort: "high"}); got != "high" {
+		t.Fatalf("antigravity takes the project's effort: %q", got)
+	}
+	e.Spec.Effort = "low"
+	if got := soloEffort(e, store.Project{}); got != "low" {
+		t.Fatalf("then the role's: %q", got)
+	}
+	e.SessionEffort = "xhigh"
+	if got := soloEffort(e, store.Project{ThreadEffort: "high"}); got != "xhigh" {
+		t.Fatalf("the session's pick first: %q", got)
+	}
+}
+
+// TestOpenControlsAntigravity: the recorded effort of an Antigravity session is the AgentSpec's
+// (a daemon with agent_spec applies it), none on the legacy block alone.
+func TestOpenControlsAntigravity(t *testing.T) {
+	eff := "high"
+	open := protocol.SessionOpen{Antigravity: &protocol.AntigravitySessionOptions{Model: "gemini-4-neon"}}
+	if c := openControls(open); c.Model != "gemini-4-neon" || c.Effort != "" {
+		t.Fatalf("legacy %+v", c)
+	}
+	open.Agent = &protocol.AgentSpec{Effort: &eff}
+	if c := openControls(open); c.Model != "gemini-4-neon" || c.Effort != "high" {
+		t.Fatalf("agent_spec %+v", c)
 	}
 }
 

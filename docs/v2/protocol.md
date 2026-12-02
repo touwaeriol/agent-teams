@@ -199,7 +199,7 @@
 |---|---|
 | `instructions` | 平台规则、项目和岗位指令（以前的 `system_append` / `developer_instructions`），不含技能正文 |
 | `model` | 模型 id；空串交给 runtime 自己选 |
-| `effort` | 可选：会话用的思考强度。Claude 是项目或岗位的强度（普通会话先取用户选的）；其他 runtime 只在普通会话里用户选了才有 |
+| `effort` | 可选：会话用的思考强度。Claude 和 Antigravity（thought_level）按 普通会话里用户选的 → 项目 → 岗位 取值，只读会话也带；Codex 只在普通会话的可写员工选了才有 |
 | `profile` | `coordinator`（只有平台工具和聊天工具）/ `read_only`（组长和只读岗位）/ `writer`（成员、普通会话的员工）。统筹和只读用固定工具集，不受 `builtin_tools` 影响 |
 | `solo` | 可选：普通会话的员工，且节点支持 session_controls（`mode` 是会话里选的）。Codex 只有这时在 bypassPermissions 下也带 writable_roots 配置 |
 | `permission` | `bypass`：可写成员可以跳过权限确认（Claude 的 allow_dangerously_skip_permissions）；其余是 `ask` |

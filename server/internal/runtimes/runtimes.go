@@ -42,6 +42,14 @@ type Runtime struct {
 	Modes []string
 	// Efforts: the runtime has a thinking effort apart from the model id.
 	Efforts bool
+	// RoleEffort: without a session's pick the project's thread effort, then the role's, apply
+	// (Claude, Antigravity); otherwise only an effort picked in a session's controls does (Codex).
+	RoleEffort bool
+	// DefaultEfforts are the effort levels offered when the daemon reported none for the model.
+	DefaultEfforts []string
+	// EffortFeature: the hello feature a daemon needs to apply the effort ('' = any daemon with
+	// session controls); on other daemons a session has no effort to pick.
+	EffortFeature string
 	// NeedsIsolation: may only run on nodes that isolate it (agent_user or isolated,
 	// architecture.md §10.3), because the runtime cannot be held to the platform's tool policy.
 	NeedsIsolation bool
@@ -75,7 +83,7 @@ const (
 // order is the registry's display order; the first entry is the default runtime.
 var order = []Runtime{
 	{ID: Claude, Title: "Claude Code", YAMLType: "claude_code", TeamType: "claude_code", DefaultModel: ClaudeDefaultModel,
-		SlashCommands: true, LiveModeSwitch: true, ModeSwitchNow: true, CanCoordinate: true, CanLead: true, Efforts: true,
+		SlashCommands: true, LiveModeSwitch: true, ModeSwitchNow: true, CanCoordinate: true, CanLead: true, Efforts: true, RoleEffort: true,
 		Modes:        []string{"auto", "default", "acceptEdits", "plan", "bypassPermissions"},
 		BuiltinTools: BuiltinFull, NativeSkills: true,
 		// From the SDK's BUILTIN_TOOL_NAMES (claude-agent-sdk 0.3.325 sdk.d.ts): the ones a role may
@@ -89,11 +97,14 @@ var order = []Runtime{
 		Modes:        []string{"auto", "default", "bypassPermissions"},
 		BuiltinTools: BuiltinFeatures, NativeSkills: true, // thread/start config: features.<name>, web_search, agents.enabled
 		ToolNames: []string{"shell_tool", "unified_exec", "view_image", "web_search", "agents", "update_plan", "image_generation", "js_repl"}},
-	// Google Antigravity CLI (agy) in its headless stream-json mode; agy picks the model when none is set, and it has no
-	// usage API. It may lead a thread (read-only by the daemon's rules, not a sandbox) but not
-	// coordinate. Its effort is part of the model id (switching effort = switching model).
+	// Google Antigravity CLI (agy acp); agy picks the model when none is set, and it has no usage
+	// API. It may lead a thread (read-only by agy's own rules, not a sandbox) but not coordinate.
+	// Its effort is ACP's thought_level config option (the levels session.opened reports per model,
+	// else DefaultEfforts); only daemons with agent_spec get it (session.open antigravity.effort).
 	{ID: Antigravity, Title: "Antigravity", YAMLType: "antigravity", TeamType: "antigravity", NeedsIsolation: true,
 		NeedsHelloReady: true, CanLead: true, LiveModeSwitch: true, Modes: []string{"default", "bypassPermissions"},
+		Efforts: true, RoleEffort: true, DefaultEfforts: []string{"low", "medium", "high", "xhigh"},
+		EffortFeature: "agent_spec",
 		// agy has no built-in tool list for its main agent (its deny rules are per action).
 		BuiltinTools: BuiltinNone, NativeSkills: true},
 }

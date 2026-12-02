@@ -81,7 +81,7 @@ func specCases() []specCase {
 		{name: "antigravity-member-ask", runtime: "antigravity", tier: "member", spec: askRole, iso: "agent_user"},
 		{name: "antigravity-member-readonly", runtime: "antigravity", tier: "member", spec: review, iso: "agent_user"},
 		{name: "antigravity-solo-default", runtime: "antigravity", tier: "lead", spec: member, iso: "agent_user", solo: true, mode: "default"},
-		{name: "antigravity-solo-bypass", runtime: "antigravity", tier: "lead", spec: member, iso: "agent_user", solo: true},
+		{name: "antigravity-solo-bypass", runtime: "antigravity", tier: "lead", spec: member, iso: "agent_user", solo: true, effort: "xhigh"},
 	}
 }
 
@@ -316,8 +316,15 @@ func TestAgentSpecFields(t *testing.T) {
 	if s := byName["codex-solo-bypass-skills"]; s.Mode != "bypassPermissions" || s.Solo == nil {
 		t.Fatalf("codex solo bypass %+v", s)
 	}
-	if s := byName["antigravity-solo-default"]; s.Mode != "default" || s.Effort != nil {
+	// Antigravity (thought_level) takes Claude's layers: the session's pick, the project's, the role's.
+	if s := byName["antigravity-solo-default"]; s.Mode != "default" || s.Effort == nil || *s.Effort != "medium" {
 		t.Fatalf("antigravity solo %+v", s)
+	}
+	if s := byName["antigravity-solo-bypass"]; s.Effort == nil || *s.Effort != "xhigh" {
+		t.Fatalf("antigravity solo pick %+v", s)
+	}
+	if s := byName["antigravity-member-readonly"]; s.Profile != "read_only" || s.Effort == nil || *s.Effort != "medium" {
+		t.Fatalf("antigravity read-only %+v", s)
 	}
 	// A role or snapshot from before #96 (no builtin_tools) is all.
 	e := emp("member", "dev", store.Role{})
