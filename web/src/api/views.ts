@@ -46,6 +46,8 @@ export type Enrollment = S["Enrollment"];
 export type NewNodeResult = S["NewNodeOutputBody"];
 export type RoleView = S["Role"];
 export type RoleAgent = S["RoleAgent"];
+/** What a runtime supports (builtin_tools reach, its tool names, native skills), from GET/PUT /api/roles. */
+export type RuntimeInfo = S["RuntimeInfo"];
 export type FlowView = S["Flow"];
 export type FlowStep = S["FlowStep"];
 export type FlowEdge = S["FlowEdge"];

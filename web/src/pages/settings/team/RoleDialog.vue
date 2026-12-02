@@ -9,6 +9,7 @@ import FormDialog from "@/components/common/FormDialog.vue";
 import TagInput from "@/components/common/TagInput.vue";
 import { readOnlyCaveat, roleName } from "@/lib/roles";
 import { roleRuntimes } from "@/lib/runtimes";
+import BuiltinToolsField from "./BuiltinToolsField.vue";
 import ContextFields from "./ContextFields.vue";
 import { GATES } from "./team";
 
@@ -43,6 +44,7 @@ const num = (v: string) => (v === "" ? null : Number(v));
     <Field v-slot="{ id }" :label="$t('职责说明')"><el-input :id="id" v-model="d.description" type="textarea" :rows="2" /></Field>
     <Field v-slot="{ id }" :label="$t('指令')" :hint="$t('开工时写进系统提示')"><el-input :id="id" v-model="d.instructions" type="textarea" :rows="4" /></Field>
     <ContextFields v-model="d" />
+    <BuiltinToolsField v-model="d" />
     <div v-if="member" class="grid gap-3 sm:grid-cols-2">
       <Field v-slot="{ id }" :label="$t('把关')">
         <el-select :id="id" :model-value="d.gate || 'none'" @update:model-value="(v: string) => (d.gate = v === 'none' ? '' : v)">

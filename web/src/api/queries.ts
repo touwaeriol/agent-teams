@@ -417,6 +417,11 @@ export const useNodeSessions = (id: Arg) =>
   useKeyed(() => keys.nodeSessions(val(id)), () => list(client.GET("/api/nodes/{id}/sessions", path({ id: val(id) }))));
 
 export const useRoles = () => useQuery({ queryKey: keys.roles, queryFn: () => unwrap(client.GET("/api/roles")) });
+/** What each runtime supports (builtin tools, native skills): the capability table that comes with the roles. */
+export const useRuntimeCaps = () => {
+  const roles = useRoles();
+  return computed(() => roles.data.value?.runtimes ?? []);
+};
 
 export const useRolesYaml = (enabled: Arg<boolean>) =>
   useKeyed(() => keys.rolesYaml, () => unwrap(client.GET("/api/roles/yaml")), { enabled: () => toValue(enabled) });
