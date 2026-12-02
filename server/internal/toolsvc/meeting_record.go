@@ -270,7 +270,10 @@ func (s *Service) recordText(ctx context.Context, tx *core.Tx, th core.Thread, m
 	for _, d := range r.Disputes {
 		fmt.Fprintf(&b, "- %s\n", d)
 	}
-	return b.String(), writeTranscript(ctx, tx, &b, th, m)
+	if err := writeTranscript(ctx, tx, &b, th, m); err != nil {
+		return "", err
+	}
+	return b.String(), nil
 }
 
 func timeText(t *time.Time) string {
