@@ -13,7 +13,7 @@ import { RouterLink } from "vue-router";
 import { useMail, useTasks, useThreadByNo } from "@/api/queries";
 import type { MessageView } from "@/api/views";
 import { deliverablePath } from "@/lib/library";
-import { countdown, droppedLine, landingLine, meetingLive, meetingLook, meetingRecord, refLabel, roleName, specLabel, waitLine } from "@/lib/meetings";
+import { countdown, droppedLine, landingLine, meetingLive, meetingLook, meetingRecord, panelNote, refLabel, roleName, specLabel, waitLine } from "@/lib/meetings";
 import { useNow } from "@/lib/useNow";
 import { cn } from "@/lib/utils";
 import StateMark from "../StateMark.vue";
@@ -56,6 +56,7 @@ const candidates = computed(() => result.value.candidates ?? []);
 const disputes = computed(() => result.value.disputes?.length ?? 0);
 const left = computed(() => countdown(m.value.deadline, now.value));
 const dropped = computed(() => droppedLine(m.value));
+const panel = computed(() => panelNote(m.value.panel_state));
 </script>
 
 <template>
@@ -130,6 +131,7 @@ const dropped = computed(() => droppedLine(m.value));
         <FileText aria-hidden="true" class="size-3.5" />{{ $t("查看完整会审记录") }}
       </RouterLink>
       <span class="text-muted-foreground" data-landing>{{ landingLine(m) }}</span>
+      <span v-if="panel" data-panel :class="cn('rounded px-1.5 text-[11px]', m.panel_state === 'merged' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-foreground/[0.06] text-muted-foreground')">{{ panel }}</span>
     </footer>
     <p v-if="m.state === 'waiting' && (m.refs ?? []).length" class="text-xs text-muted-foreground">{{ $t("待审：{refs}", { refs: (m.refs ?? []).map(refLabel).join($t("、")) }) }}</p>
   </section>

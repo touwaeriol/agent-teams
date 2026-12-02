@@ -143,7 +143,7 @@ function addStep() {
 }
 
 function deleteSelected() {
-  if (selected.value?.kind === "step") put(removeStep(props.modelValue, selected.value.id));
+  if (selected.value?.kind === "step") put(removeStep(props.modelValue, selected.value.id, known.value));
   if (selected.value?.kind === "edge") {
     const key = selected.value.key;
     put({ edges: edges.value.filter((e) => edgeKey(e) !== key) });

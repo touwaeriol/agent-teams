@@ -62,10 +62,29 @@ export function meetingRecord(mail: MailView[], id: string): MailView[] {
  * The line after a meeting that did not merge (§6.2): its landing task and panel branch once the
  * lead assigned one, else what is left to do.
  */
-export function landingLine(m: Pick<MeetingView, "state" | "result">): string {
+export function landingLine(m: Pick<MeetingView, "state" | "result"> & Partial<Pick<MeetingView, "panel_branch">>): string {
   const r = m.result ?? {};
-  if (r.landing_task) return $t("落地任务 {task} · 汇总分支 {branch}", { task: r.landing_task, branch: r.panel_branch || "—" });
+  if (r.landing_task) return $t("落地任务 {task} · 汇总分支 {branch}", { task: r.landing_task, branch: m.panel_branch || r.panel_branch || "—" });
   if (r.synth === "none") return $t("不需要落地");
   if (m.state === "done") return $t("待组长派落地任务");
   return $t("候选未吸收：等组长派落地任务或放弃这组");
+}
+
+/** The ended panel branch's mark (panel_state): 已合并 / 已放弃; "" while open or without one. */
+export function panelNote(state: string | undefined): string {
+  if (state === "merged") return $t("已合并");
+  if (state === "dropped") return $t("已放弃");
+  return "";
+}
+
+/**
+ * The panel state of a group of copies: that of the latest meeting referring to (or leaving out)
+ * one of its tasks and having a panel branch; "" when none has.
+ */
+export function groupPanelState(taskIds: string[], meetings: Pick<MeetingView, "refs" | "dropped" | "panel_state" | "created_at">[]): string {
+  const ids = new Set(taskIds);
+  const hit = meetings
+    .filter((m) => m.panel_state && [...(m.refs ?? []), ...(m.dropped ?? [])].some((r) => !!r.task && ids.has(r.task)))
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  return hit[0]?.panel_state ?? "";
 }
