@@ -27,7 +27,12 @@ func (a *API) listMeetings(ctx context.Context, in *meetingsInput) (*meetingsOut
 	list, err := core.ThreadMeetings(ctx, a.e.Core.Pool, t.ID)
 	out := make([]core.MeetingView, 0, len(list))
 	for _, m := range list {
-		out = append(out, core.MeetingViewOf(m, t.No))
+		if err != nil {
+			break
+		}
+		var v core.MeetingView
+		v, err = core.MeetingViewIn(ctx, a.e.Core.Pool, m, t.No)
+		out = append(out, v)
 	}
 	return &meetingsOutput{Body: out}, err
 }

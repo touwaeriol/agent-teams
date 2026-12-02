@@ -531,25 +531,12 @@ func (s *Service) landingBranch(ctx context.Context, tx *core.Tx, th core.Thread
 
 // meetingChanged emits the meeting's view and keeps its chat card (one per meeting) up to date.
 func (s *Service) meetingChanged(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting) error {
-	if err := tx.EmitMeeting(ctx, m); err != nil {
-		return err
-	}
-	view := core.MeetingViewOf(m, th.No)
-	meta := map[string]any{"meeting_id": m.ID, "meeting": view}
-	content := fmt.Sprintf("会议 %s：%s（%s）", m.ID, m.Topic, m.State)
-	card, err := core.MeetingCard(ctx, tx, th.ID, m.ID)
-	if err == nil {
-		updated, err := core.UpdateCard(ctx, tx, card.ID, content, meta)
-		if err != nil {
-			return err
-		}
-		return tx.EmitMessage(ctx, th.ProjectID, &th.ID, updated)
-	}
-	if err := ignoreMissing(err); err != nil {
+	view, carded, err := tx.MeetingChanged(ctx, th, m)
+	if err != nil || carded {
 		return err
 	}
 	msg, err := core.InsertMessage(ctx, tx, core.NewMessage{ConversationID: th.ID, Role: "system", Author: "platform",
-		Kind: core.CardMeeting, Content: content, Meta: meta})
+		Kind: core.CardMeeting, Content: core.MeetingCardText(m), Meta: map[string]any{"meeting_id": m.ID, "meeting": view}})
 	if err != nil {
 		return err
 	}

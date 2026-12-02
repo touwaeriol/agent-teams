@@ -102,12 +102,62 @@ func InsertPanel(ctx context.Context, tx *Tx, p Panel) (Panel, error) {
 	if err != nil {
 		return p, err
 	}
-	return PanelByBranch(ctx, tx, p.ConversationID, p.Branch)
+	if p, err = PanelByBranch(ctx, tx, p.ConversationID, p.Branch); err != nil {
+		return p, err
+	}
+	return p, tx.panelMeetingsChanged(ctx, p)
 }
 
-// UpdatePanel changes columns of a panel branch.
-func UpdatePanel(ctx context.Context, q DB, p Panel, set map[string]any) error {
-	return panels(ctx, q).Where("conversation_id = ? AND branch = ?", p.ConversationID, p.Branch).Updates(set).Error
+// UpdatePanel changes columns of a panel branch; a new state shows on the meetings it belongs to.
+func UpdatePanel(ctx context.Context, tx *Tx, p Panel, set map[string]any) error {
+	if err := panels(ctx, tx).Where("conversation_id = ? AND branch = ?", p.ConversationID, p.Branch).Updates(set).Error; err != nil {
+		return err
+	}
+	if _, ok := set["state"]; !ok {
+		return nil
+	}
+	return tx.panelMeetingsChanged(ctx, p)
+}
+
+// MeetingPanel is the panel branch of a meeting: the one named after it, else the latest that
+// absorbs a group of the candidates it refers to (or left out).
+func MeetingPanel(ctx context.Context, q DB, m Meeting) (Panel, bool, error) {
+	ids := []string{}
+	for _, r := range m.Refs {
+		ids = append(ids, r.Task)
+	}
+	for _, d := range m.Dropped {
+		ids = append(ids, d.Task)
+	}
+	ps, err := find[Panel](panels(ctx, q).Where(`conversation_id = ? AND (meeting_id = ? OR EXISTS (SELECT 1 FROM at_tasks t
+		WHERE t.conversation_id = at_panels.conversation_id AND t.id = ANY(?) AND t.task_group <> '' AND jsonb_exists(at_panels.groups, t.task_group)))`,
+		m.ConversationID, m.ID, store.TextArray(ids)).Order(gorm.Expr("meeting_id = ? DESC, created_at DESC", m.ID)).Limit(1))
+	if err != nil || len(ps) == 0 {
+		return Panel{}, false, err
+	}
+	return ps[0], true, nil
+}
+
+// panelMeetingsChanged re-emits the meetings (and their cards) whose panel branch is p.
+func (tx *Tx) panelMeetingsChanged(ctx context.Context, p Panel) error {
+	th, err := ThreadByID(ctx, tx, p.ConversationID)
+	if err != nil {
+		return err
+	}
+	all, err := ThreadMeetings(ctx, tx, p.ConversationID)
+	if err != nil {
+		return err
+	}
+	for _, m := range all {
+		mp, ok, err := MeetingPanel(ctx, tx, m)
+		if err == nil && ok && mp.Branch == p.Branch {
+			_, _, err = tx.MeetingChanged(ctx, th, m)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // PendingPanels lists the panel branches with remote work left (thread "" = all live threads).

@@ -235,6 +235,17 @@ func TestPanelBranchRules(t *testing.T) {
 		"panel/2/g1": "不是本讨论串"} {
 		mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "做", "target_branch": branch}), why)
 	}
+	var views []core.MeetingView
+	pw.b.must(200, "GET", "/api/threads/"+pw.th.ID+"/meetings", nil, &views)
+	for _, v := range views {
+		want := map[string]string{"m1": "panel/1/m1", "m2": "panel/1/m2", "m3": "panel/1/m1"}[v.ID]
+		if v.PanelBranch != want || v.PanelState != core.PanelOpen {
+			t.Fatalf("meeting %s shows panel %q %q", v.ID, v.PanelBranch, v.PanelState)
+		}
+	}
+	events := pw.b.stream("/api/projects/"+pw.projectID+"/events?topics=meeting", "")
+	pw.lead.mustCall("drop_group", map[string]any{"meeting_id": "m2"})
+	events.wait(t, "meeting", `"id":"m2"`, `"panel_branch":"panel/1/m2"`, `"panel_state":"dropped"`)
 	pw.sql(t, `UPDATE at_panels SET state = 'merged' WHERE conversation_id = $1 AND branch = 'panel/1/m1'`, pw.th.ID)
 	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "做", "target_branch": "panel/1/m1"}), "已合并")
 	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "做", "target_branch": "panel/1/g1"}), "组名不能再用")
