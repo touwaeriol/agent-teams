@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -102,6 +102,28 @@ describe("git jobs", () => {
     expect(res.body).toMatchObject({ ok: false, error_code: "base_missing" });
     expect(res.body.error).toContain("develop");
     expect(existsSync(join(h.opts.root, "projects/p1/threads/12/dev-3"))).toBe(false);
+  });
+
+  it("takes over a directory holding only the platform's links and notes; refuses one with other files", async () => {
+    h = await startHarness();
+    makeRemote(h.dir);
+    const wt = join(h.opts.root, "projects/p1/threads/12/dev-6");
+    mkdirSync(join(wt, ".agent-notes"), { recursive: true });
+    writeFileSync(join(wt, ".agent-notes", "t1.md"), "notes\n");
+    symlinkSync(h.dir, join(wt, ".project-files"), "dir");
+    h.console.command("git.prepare", prepare("g_t1", "dev-6"));
+    expect((await h.console.waitType("git.result", (b) => b.job_id === "g_t1")).body).toMatchObject({ ok: true, created: true });
+    expect(git(wt, "rev-parse", "--abbrev-ref", "HEAD")).toBe("thread/12/dev-6");
+    expect(readlinkSync(join(wt, ".project-files"))).toBe(h.dir);
+    expect(readFileSync(join(wt, ".agent-notes", "t1.md"), "utf8")).toBe("notes\n");
+
+    const other = join(h.opts.root, "projects/p1/threads/12/dev-7");
+    mkdirSync(other, { recursive: true });
+    symlinkSync(h.dir, join(other, ".project-files"), "dir");
+    writeFileSync(join(other, "mine.txt"), "x");
+    h.console.command("git.prepare", prepare("g_t2", "dev-7"));
+    expect((await h.console.waitType("git.result", (b) => b.job_id === "g_t2")).body).toMatchObject({ ok: false, error_code: "dirty_conflict" });
+    expect(readlinkSync(join(other, ".project-files"))).toBe(h.dir);
   });
 
   it("syncs an existing worktree before a task: reset, current, merged, conflict, dirty, review checkout", async () => {
