@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/tools/end_meeting.json",
+  "title": "EndMeetingInput",
+  "description": "End a meeting. The host submits the result the writer gave in the meeting (only the host may); the lead may cancel instead (cancel=true, any state).",
+  "x-tool": {
+    "tiers": [
+      "lead",
+      "member"
+    ],
+    "blocking": []
+  },
+  "type": "object",
+  "required": [
+    "meeting_id"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "meeting_id": {
+      "$ref": "common.json#/$defs/MeetingId"
+    },
+    "conclusion": {
+      "description": "The merge plan or final verdict.",
+      "type": "string",
+      "minLength": 1
+    },
+    "candidates": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/MeetingCandidate"
+      }
+    },
+    "base": {
+      "description": "The candidate taken as the base (task id).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "adopt": {
+      "description": "What is taken from the other candidates.",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "required": [
+          "from",
+          "what"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "what": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "synth": {
+      "description": "merge: land a merged result; as_is: land the base as it is; none: keep nothing (the candidates are absorbed without changes).",
+      "type": "string",
+      "enum": [
+        "merge",
+        "as_is",
+        "none"
+      ]
+    },
+    "disputes": {
+      "description": "Disagreements and how they were settled ([] when none).",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "cancel": {
+      "description": "Lead only: cancel the meeting.",
+      "type": "boolean"
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 2000
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "cancel"
+      ],
+      "properties": {
+        "cancel": {
+          "const": true
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "conclusion"
+            ]
+          },
+          {
+            "required": [
+              "synth"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "required": [
+        "conclusion",
+        "synth",
+        "disputes"
+      ],
+      "properties": {
+        "cancel": {
+          "const": false
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "MeetingCandidate": {
+      "title": "MeetingCandidate",
+      "type": "object",
+      "required": [
+        "ref"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "pros": {
+          "type": "string"
+        },
+        "cons": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        }
+      }
+    }
+  }
+}

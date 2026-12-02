@@ -53,6 +53,26 @@
     },
     "attachments": {
       "$ref": "common.json#/$defs/AttachmentIds"
+    },
+    "agent": {
+      "description": "Bind the task to one agent of the role: a role agent id (codex-2) or a runtime (claude, codex, antigravity). Only members whose role has it take the task; refused when the role has none. The platform never switches it: you get a note when nobody can start it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "model": {
+      "description": "Model for this task's session only (overrides the member's /model while the task runs).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "group": {
+      "description": "Independent execution group: tasks of one group go to different members who cannot see each other's work; they finish as done without a review gate or merge (candidates and reviews for a meeting).",
+      "$ref": "common.json#/$defs/GroupName"
+    },
+    "target_branch": {
+      "description": "Work on this panel branch (panel/<thread no>/<meeting id or group>) instead of the thread branch: land the candidates of an ended meeting or a group. Created when first used.",
+      "$ref": "common.json#/$defs/PanelBranch"
     }
   },
   "$defs": {
