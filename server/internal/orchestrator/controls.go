@@ -448,15 +448,21 @@ func checkChange(cur SessionControls, in ControlsChange) (ControlsPending, error
 		if runtimes.Of(cur.Runtime).EffortFeature != "" && len(cur.Efforts) == 0 {
 			return ch, &ControlError{"effort", msg.T("会话所在节点的守护进程太旧，不能切换思考强度，请先升级节点")}
 		}
-		if efforts := effortsOf(cur.Runtime, cur.Models, model); len(cur.Models) > 0 && !slices.Contains(efforts, *in.Effort) {
+		if efforts := effortsOf(cur.Runtime, cur.Models, model); effortsKnown(cur) && !slices.Contains(efforts, *in.Effort) {
 			return ch, &ControlError{"effort", msg.T("模型 {model} 没有 {effort} 这一档思考强度", "model", model, "effort", *in.Effort)}
 		}
 		ch.Effort = *in.Effort
 	}
-	if ch.Model != "" && ch.Effort == "" && cur.Effort != "" && len(cur.Models) > 0 && !slices.Contains(effortsOf(cur.Runtime, cur.Models, model), cur.Effort) {
+	if ch.Model != "" && ch.Effort == "" && cur.Effort != "" && effortsKnown(cur) && !slices.Contains(effortsOf(cur.Runtime, cur.Models, model), cur.Effort) {
 		ch.clearEffort = true // the new model has no such level: back to its default
 	}
 	return ch, nil
+}
+
+// effortsKnown reports whether the effort menu is known: the session's models were reported, or
+// the runtime has default levels (Antigravity).
+func effortsKnown(cur SessionControls) bool {
+	return len(cur.Models) > 0 || len(runtimes.Of(cur.Runtime).DefaultEfforts) > 0
 }
 
 // saveChoice keeps the picks on the employee: a reopened session opens with them.
