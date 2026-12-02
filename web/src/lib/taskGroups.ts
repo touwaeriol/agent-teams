@@ -43,9 +43,11 @@ export function groupStats(tasks: Pick<Task, "status">[]): { copies: number; del
 /**
  * About how many times a single member's work a group of copies costs (§8): its copies, the
  * review group checking them (each review and its meeting task), and the landing task with its
- * gate, against one task and its review. A group nobody reviews: its copies.
+ * gate, against one task and its review. A group nobody reviews: its copies. A review group: 1
+ * (no badge; its cost is counted on the copies it reviews).
  */
 export function groupTimes(group: string, all: Task[]): number {
+  if (all.some((t) => t.group === group && t.kind === "review")) return 1; // a review group's cost is on the copies' badge
   const copies = all.filter((t) => t.group === group && t.status !== "cancelled");
   const ids = new Set(copies.map((t) => t.id));
   const reviews = all.filter((t) => t.kind === "review" && t.group && t.group !== group && t.status !== "cancelled" && (t.depends_on ?? []).some((d) => ids.has(d)));
