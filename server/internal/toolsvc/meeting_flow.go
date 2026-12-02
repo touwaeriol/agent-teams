@@ -125,9 +125,14 @@ func (s *Service) convene(ctx context.Context, tx *core.Tx, th core.Thread, m co
 	if len(attendees) == 0 {
 		return s.cancelMeeting(ctx, tx, th, m, "就绪时没有留下任何参会者")
 	}
-	if len(attendees) == 1 {
-		m.Writer, m.Host = core.Person{Name: attendees[0].Name}, core.Person{Name: attendees[0].Name}
+	if len(attendees) == 1 { // the one left writes, and hosts unless the lead does
+		m.Writer = core.Person{Name: attendees[0].Name}
+		if m.Host.Name != core.HostLead {
+			m.Host = m.Writer
+		}
 	}
+	deadline := time.Now().UTC().Add(time.Duration(m.GatherMin) * time.Minute)
+	m.State, m.Deadline = core.MeetingGathering, &deadline
 	brief, err := s.meetingBrief(ctx, tx, th, m)
 	if err != nil {
 		return err
@@ -137,8 +142,6 @@ func (s *Service) convene(ctx context.Context, tx *core.Tx, th core.Thread, m co
 			return err
 		}
 	}
-	deadline := time.Now().UTC().Add(time.Duration(m.GatherMin) * time.Minute)
-	m.State, m.Deadline = core.MeetingGathering, &deadline
 	if err := core.SaveMeeting(ctx, tx, m); err != nil {
 		return err
 	}
@@ -182,8 +185,11 @@ func readyText(m core.Meeting) string {
 	if len(m.Dropped) > 0 {
 		fmt.Fprintf(&b, "；剔掉：%s", dropList(m.Dropped))
 	}
-	if len(m.Participants) == 1 {
+	switch {
+	case m.Solo():
 		fmt.Fprintf(&b, "。%s 只剩 %s，按单人收尾；要换人就 end_meeting(meeting_id=%q, cancel=true) 后重开", m.ID, m.Participants[0].Name, m.ID)
+	case len(m.Participants) == 1:
+		fmt.Fprintf(&b, "。%s 只剩 %s：他在会上发出结果后，由你确认并调用 end_meeting(meeting_id=%q, …) 结会", m.ID, m.Participants[0].Name, m.ID)
 	}
 	return b.String() + "。"
 }
@@ -293,9 +299,7 @@ func (s *Service) markPresence(ctx context.Context, tx *core.Tx, th core.Thread,
 
 // gathered: somebody came and nobody is still awaited (every other attendee is absent).
 func gathered(m core.Meeting) bool {
-	return len(m.Present()) > 0 && !slices.ContainsFunc(m.Participants, func(a core.Attendee) bool {
-		return a.State != core.AttendeePresent && a.State != core.AttendeeAbsent
-	})
+	return len(m.Present()) > 0 && m.RestAbsent()
 }
 
 // presenceKey is what presence may change: the meeting's state, its roles and who is there.
