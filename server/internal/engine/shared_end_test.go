@@ -179,17 +179,9 @@ func TestBusyElsewhereAndMailAcrossThreads(t *testing.T) {
 func TestNodeOnlineKicksScheduling(t *testing.T) {
 	tm := sharedTeamWith(t, func(e *engine.Engine) { e.Sched.Interval = time.Hour })
 	th, _ := tm.openThread(t, "Queued", nil)
-	// Drain the startup and first-node NodeOnline scheduler runs (polled by River every 250 ms)
-	// before inserting the un-kicked task so they cannot race with takeNow below. The startup run
-	// is the periodic job's RunOnStart, inserted only once River elects its leader (which can come
-	// after the woken runs): wait until it was inserted, then until nothing is left to run.
-	eventually(t, "startup scheduler runs drained", func() bool {
-		return tm.count(t, `SELECT count(*) FROM river_job WHERE kind = 'job_run' AND args->>'job' = 'scheduler'
-				AND args->>'trigger' = 'scheduled'`) > 0 &&
-			tm.count(t, `SELECT count(*) FROM at_jobs WHERE name = 'scheduler' AND runs > 0 AND running_since IS NULL`) == 1 &&
-			tm.count(t, `SELECT count(*) FROM river_job WHERE kind = 'job_run' AND args->>'job' = 'scheduler'
-				AND state IN ('available', 'pending', 'retryable', 'running', 'scheduled')`) == 0
-	})
+	// Drain the startup and first-node NodeOnline scheduler runs before inserting the un-kicked
+	// task so they cannot race with takeNow below.
+	tm.drainSchedulerRuns(t)
 	err := tm.w.e.Core.InTx(tm.w.ctx, func(tx *core.Tx) error {
 		thread, err := core.ThreadByID(tm.w.ctx, tx, th.ID)
 		if err != nil {
