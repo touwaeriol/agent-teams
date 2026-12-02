@@ -222,6 +222,8 @@ func TestBoundTasks(t *testing.T) {
 		{"the member already on the agent first", []seat{onClaude(dev("dev-1", "A")), onCodex(dev("dev-2", "A"))}, []job{bound("codex", "")}, 1, false},
 		{"by model: the member on a runtime that runs it first", []seat{onClaude(dev("dev-1", "A")), onCodex(dev("dev-2", "A"))}, []job{bound("", "gpt-5.5")}, 1, false},
 		{"stickiness still ranks first", []seat{onCodex(dev("dev-1", "B")), onClaude(dev("dev-2", "A"))}, []job{bound("codex", "")}, 1, false},
+		{"mid-turn on another agent: waits for the turn to end", []seat{inTurn(onClaude(dev("dev-1", "A")), "A")}, []job{bound("codex", "")}, 0, true},
+		{"mid-turn on the bound agent: takes it", []seat{inTurn(onCodex(dev("dev-1", "A")), "A")}, []job{bound("codex", "")}, 0, false},
 		{"unbound: member order as before", []seat{onClaude(dev("dev-1", "A")), onCodex(dev("dev-2", "A"))}, []job{work("A")}, 0, false},
 	}
 	for _, c := range cases {

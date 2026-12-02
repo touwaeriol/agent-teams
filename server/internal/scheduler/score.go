@@ -168,9 +168,13 @@ func eligible(s seat, j job, now time.Time) bool {
 	return j.Gate || len(j.OnlyRoles) == 0 || slices.Contains(j.OnlyRoles, s.Role)
 }
 
-// bindingFits: the task binds no agent or model, or the member's role has an agent it allows.
+// bindingFits: the task binds no agent or model, or the member's role has an agent it allows and
+// the member is not mid-turn on another one (its session is switched only between turns).
 func bindingFits(s seat, j job) bool {
-	return j.Agent == "" && j.Model == "" || len(store.MatchAgents(s.Agents, j.Agent, j.Model)) > 0
+	if j.Agent == "" && j.Model == "" {
+		return true
+	}
+	return len(store.MatchAgents(s.Agents, j.Agent, j.Model)) > 0 && (s.TurnThread == "" || onBoundAgent(s, j))
 }
 
 // onBoundAgent: the task binds an agent or model and the member's session runs one it allows, so
