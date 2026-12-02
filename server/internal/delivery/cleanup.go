@@ -155,6 +155,7 @@ func (e *Engine) deleteMemberBranches(ctx context.Context, t core.Thread) {
 		return
 	}
 	e.deleteBranchesIn(ctx, t, emps, repos)
+	e.deletePanelBranches(ctx, t, repos)
 }
 
 // deleteBranches deletes the members' branches of a thread whose rows may already be gone.

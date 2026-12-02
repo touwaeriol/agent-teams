@@ -153,6 +153,7 @@ func (e *Engine) Tick(ctx context.Context) {
 	}
 	e.prTick(ctx)
 	e.doneTick(ctx)
+	e.panelTick(ctx)
 }
 
 // step advances the first active entry of each repository of the thread by one state.
@@ -554,7 +555,7 @@ func (e *Engine) finishTasks(ctx context.Context, tx *core.Tx, entry core.MergeE
 		return task, err
 	}
 	if task.Kind != "fix" || task.Parent == "" {
-		return task, nil
+		return task, e.panelMerged(ctx, tx, task)
 	}
 	parent, err := core.LockTask(ctx, tx, entry.ThreadID, task.Parent)
 	if err != nil || parent.Finished() {
@@ -563,14 +564,16 @@ func (e *Engine) finishTasks(ctx context.Context, tx *core.Tx, entry core.MergeE
 	if open, err := core.TaskMergesOpen(ctx, tx, entry.ThreadID, parent.ID, entry.Repo); err != nil || open > 0 {
 		return task, err
 	}
-	_, err = e.sched.Finish(ctx, tx, parent, "done")
-	return task, err
+	if parent, err = e.sched.Finish(ctx, tx, parent, "done"); err != nil {
+		return task, err
+	}
+	return task, e.panelMerged(ctx, tx, parent)
 }
 
 // conflict marks the entry and gives the member a fix task (§8.2 step 2).
 func (e *Engine) conflict(ctx context.Context, t core.Thread, entry core.MergeEntry) error {
 	text := fmt.Sprintf("仓库 %s：把讨论串分支 %s 合并（或 rebase）进你的分支 %s 并解决冲突，提交后调用 complete_task。",
-		entry.Repo, t.Branch, entry.HeadBranch)
+		entry.Repo, t.Branch, workBranch(t, entry))
 	return e.problem(ctx, t, entry, "conflict", "合并冲突", text)
 }
 
@@ -609,7 +612,7 @@ func (e *Engine) problem(ctx context.Context, t core.Thread, entry core.MergeEnt
 // fixTask blocks the original task and queues a fix task for the member's role, reserved for
 // the member whose branch it fixes (scheduler.ReserveFor; shared-members.md §4.1).
 func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry core.MergeEntry, instruction string) (string, error) {
-	var mainID, parent string
+	var mainID, parent, target string
 	if entry.TaskID != nil {
 		task, err := core.LockTask(ctx, tx, t.ID, *entry.TaskID)
 		if err != nil {
@@ -618,7 +621,7 @@ func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry 
 		if _, err := e.sched.SetStatus(ctx, tx, task, "blocked"); err != nil {
 			return "", err
 		}
-		parent = task.ID
+		parent, target = task.ID, task.TargetBranch
 		if task.MainTaskID != nil {
 			mainID = *task.MainTaskID
 		}
@@ -628,8 +631,17 @@ func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry 
 		assignee = m.Role
 	}
 	fix, _, err := e.sched.Assign(ctx, tx, scheduler.Assignment{Thread: t, Assignee: assignee, Instruction: instruction,
-		Main: mainID, Kind: "fix", Parent: parent, CreatedBy: "platform", Priority: 50, ReservedFor: entry.Employee})
+		Main: mainID, Kind: "fix", Parent: parent, CreatedBy: "platform", Priority: 50, ReservedFor: entry.Employee, TargetBranch: target})
 	return fix.ID, err
+}
+
+// workBranch is the branch the member fixes an entry on: its member branch when the entry merges
+// a panel branch (only the platform moves those, #93 §4.2 step 6), else the entry's head branch.
+func workBranch(t core.Thread, entry core.MergeEntry) string {
+	if strings.HasPrefix(entry.HeadBranch, "panel/") {
+		return orchestrator.MemberBranch(t.No, entry.Employee)
+	}
+	return entry.HeadBranch
 }
 
 // fail marks an entry failed for a permanent non-merge reason (no repo, missing base, bad token)

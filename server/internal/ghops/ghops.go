@@ -495,6 +495,45 @@ func (g *GitHub) UpdateRef(ctx context.Context, r Repo, branch, sha string, forc
 	return err
 }
 
+// IsAncestor reports whether commit (or branch) a is an ancestor of, or equal to, b (GitHub
+// compare a...b: b is ahead of a or identical; git merge-base on a relay).
+func (g *GitHub) IsAncestor(ctx context.Context, r Repo, a, b string) (bool, error) {
+	if r.git != nil {
+		ok, err := g.relay().IsAncestor(ctx, *r.git, a, b)
+		return ok, relayErr(err)
+	}
+	var out struct {
+		Status string `json:"status"`
+	}
+	if _, err := g.call(ctx, r, http.MethodGet, "/compare/"+url.PathEscape(a)+"..."+url.PathEscape(b), nil, &out); err != nil {
+		return false, err
+	}
+	return out.Status == "ahead" || out.Status == "identical", nil
+}
+
+// CreateCommit makes a commit with the tree of commit treeOf and the given parents (no branch
+// moves: UpdateRef does that) and returns its sha.
+func (g *GitHub) CreateCommit(ctx context.Context, r Repo, treeOf string, parents []string, message string) (string, error) {
+	if r.git != nil {
+		sha, err := g.relay().CreateCommit(ctx, *r.git, treeOf, parents, message)
+		return sha, relayErr(err)
+	}
+	var base struct {
+		Tree struct {
+			SHA string `json:"sha"`
+		} `json:"tree"`
+	}
+	if _, err := g.call(ctx, r, http.MethodGet, "/git/commits/"+url.PathEscape(treeOf), nil, &base); err != nil {
+		return "", err
+	}
+	var out struct {
+		SHA string `json:"sha"`
+	}
+	body := map[string]any{"message": message, "tree": base.Tree.SHA, "parents": parents}
+	_, err := g.call(ctx, r, http.MethodPost, "/git/commits", body, &out)
+	return out.SHA, err
+}
+
 // DeleteRef deletes a branch; a missing branch is not an error.
 func (g *GitHub) DeleteRef(ctx context.Context, r Repo, branch string) error {
 	if r.git != nil {

@@ -137,7 +137,7 @@ func (s *Service) table() map[string]handler {
 		protocol.ToolScheduleCreate:     s.scheduleCreate, protocol.ToolScheduleList: s.scheduleList,
 		protocol.ToolScheduleUpdate: s.scheduleUpdate, protocol.ToolScheduleCancel: s.scheduleCancel,
 		protocol.ToolReadAttachment: s.readAttachment, protocol.ToolServerGitAccess: s.serverGitAccess,
-		protocol.ToolStartMeeting: s.startMeeting, protocol.ToolEndMeeting: s.endMeeting,
+		protocol.ToolStartMeeting: s.startMeeting, protocol.ToolEndMeeting: s.endMeeting, protocol.ToolDropGroup: s.dropGroup,
 	}
 }
 

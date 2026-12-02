@@ -265,3 +265,30 @@ func (r *Relay) Merge(ctx context.Context, repo store.GitRepo, base, headBranch,
 
 // IsNoRef reports a missing branch.
 func IsNoRef(err error) bool { return errors.Is(err, ErrNoRef) }
+
+// IsAncestor reports whether commit a is an ancestor of (or equal to) commit b; a ref name
+// resolves as a branch of the mirror.
+func (r *Relay) IsAncestor(ctx context.Context, repo store.GitRepo, a, b string) (bool, error) {
+	defer r.lock(repo.ID)()
+	dir, err := r.syncLocked(ctx, repo, true)
+	if err != nil {
+		return false, err
+	}
+	return r.isAncestor(ctx, dir, a, b), nil
+}
+
+// CreateCommit makes a commit in the mirror with the tree of commit treeOf and the given parents
+// and returns it; a branch update (UpdateRef) pushes it to the upstream.
+func (r *Relay) CreateCommit(ctx context.Context, repo store.GitRepo, treeOf string, parents []string, message string) (string, error) {
+	defer r.lock(repo.ID)()
+	dir, err := r.syncLocked(ctx, repo, true)
+	if err != nil {
+		return "", err
+	}
+	args := []string{"commit-tree", treeOf + "^{tree}", "-m", message}
+	for _, p := range parents {
+		args = append(args, "-p", p)
+	}
+	out, err := r.Git.Local(ctx, dir, identity, args...)
+	return strings.TrimSpace(string(out)), err
+}
