@@ -246,12 +246,14 @@ type MeetingKey struct {
 	ProjectID      string
 }
 
-// TalkingMeetings lists the meetings gathering, open or closing in active threads (the sweep).
+// TalkingMeetings lists the meetings the sweep looks at: gathering, open or closing, and the live
+// ones of threads that ended (they are cancelled).
 func TalkingMeetings(ctx context.Context, q DB) ([]MeetingKey, error) {
 	var out []MeetingKey
 	err := q.Gorm(ctx).Raw(`SELECT m.conversation_id, m.id, th.project_id FROM at_meetings m
 		JOIN at_threads th ON th.id = m.conversation_id
-		WHERE m.state IN ('gathering','open','closing') ORDER BY m.created_at`).Scan(&out).Error
+		WHERE m.state IN ('gathering','open','closing')
+		OR (m.state = 'waiting' AND th.status IN ('done','failed','archived')) ORDER BY m.created_at`).Scan(&out).Error
 	return out, err
 }
 

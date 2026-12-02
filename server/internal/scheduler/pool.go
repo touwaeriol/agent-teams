@@ -185,8 +185,8 @@ func (s *Scheduler) Cancel(ctx context.Context, tx *core.Tx, task core.Task, rea
 
 // Retry puts a failed or blocked task back into the pool.
 func (s *Scheduler) Retry(ctx context.Context, tx *core.Tx, task core.Task) (core.Task, error) {
-	if !slices.Contains([]string{"failed", "blocked", "cancelled"}, task.Status) {
-		return task, ErrTaskState
+	if !slices.Contains([]string{"failed", "blocked", "cancelled"}, task.Status) || task.Kind == "meeting" {
+		return task, ErrTaskState // a meeting task ends with its meeting: start a new meeting instead
 	}
 	if err := checkDeps(ctx, tx, task.ConversationID, task.DependsOn); err != nil {
 		return task, err

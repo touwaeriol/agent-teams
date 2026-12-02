@@ -3,6 +3,7 @@ package toolsvc
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -571,7 +572,11 @@ func (s *Service) meetingNote(ctx context.Context, tx *core.Tx, th core.Thread, 
 	if key != "" {
 		meta["meeting_note"] = key
 	}
-	_, err := s.orch.Deliver(ctx, tx, to, orchestrator.Delivery{Text: text, Kind: "system", Priority: "next",
+	priority := "next" // an attendee hears it at once; the lead after its turn, as its other notes
+	if to.Tier == "lead" && m.Host.Name != core.HostLead {
+		priority = "later"
+	}
+	_, err := s.orch.Deliver(ctx, tx, to, orchestrator.Delivery{Text: text, Kind: "system", Priority: priority,
 		Record: &core.NewMessage{ConversationID: th.ID, Role: "system", Author: "platform", Kind: "note", Content: text, Meta: meta}})
 	return err
 }
@@ -595,11 +600,14 @@ func (s *Service) SweepMeetings(ctx context.Context) (string, error) {
 
 func (s *Service) tick(ctx context.Context, tx *core.Tx, k core.MeetingKey, now time.Time) error {
 	th, m, err := s.lockMeeting(ctx, tx, k.ConversationID, k.ID)
-	if err != nil || !m.Talking() || m.Deadline == nil {
+	if err != nil || !m.Live() {
 		return ignoreMissing(err)
 	}
-	if !th.Active() {
+	if slices.Contains([]string{"done", "failed", "archived"}, th.Status) {
 		return s.cancelMeeting(ctx, tx, th, m, "讨论串已结束")
+	}
+	if !th.Active() || !m.Talking() || m.Deadline == nil {
+		return nil // a paused thread's meetings wait for it
 	}
 	switch m.State {
 	case core.MeetingGathering:
