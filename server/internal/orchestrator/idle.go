@@ -19,11 +19,16 @@ const idleQuiet = `GREATEST(
 	COALESCE((SELECT m.created_at FROM at_messages m WHERE m.conversation_id = t.id ORDER BY m.id DESC LIMIT 1), t.created_at),
 	COALESCE((SELECT ev.created_at FROM at_events ev WHERE ev.thread_id = t.id ORDER BY ev.id DESC LIMIT 1), t.created_at))`
 
-// idleWhere (on thread t) holds when the thread was quiet for idleFor and may get a stalled note
-// (stalledArmed). It adds to stalledIdle what a thread that only waits would still have: an open task, a merge on its way, a session in a turn, a wake-up or reminder
+// idleSolo (on thread t): the thread is a Solo session's (core.Thread.Solo), which gets no stalled note.
+const idleSolo = `t.roles_snapshot @> '[{"tier":"lead","solo":true}]'::jsonb`
+
+// idleWhere (on thread t) holds when the thread was quiet for idleFor, but not for longer than
+// within (a thread abandoned long ago is not woken by the first round after a deploy), is no Solo
+// session's and may get a stalled note (stalledArmed). It adds to stalledIdle what a thread that only waits would still have: an open task, a merge on its way, a session in a turn, a wake-up or reminder
 // to come, a usage limit to reset, an end that is due, an archived project.
-func idleWhere(idleFor time.Duration) string {
+func idleWhere(idleFor, within time.Duration) string {
 	return stalledIdle + `
+	AND NOT ` + idleSolo + `
 	AND t.done_pending_at IS NULL
 	AND (t.remind_at IS NULL OR t.remind_at <= now())
 	AND EXISTS (SELECT 1 FROM at_projects p WHERE p.id = t.project_id AND NOT p.archived)
@@ -33,14 +38,15 @@ func idleWhere(idleFor time.Duration) string {
 	AND NOT EXISTS (SELECT 1 FROM at_schedules s WHERE s.thread_id = t.id AND s.status = 'active' AND s.enabled
 		AND s.next_run_at > now())
 	AND NOT EXISTS (SELECT 1 FROM at_rate_limit_waits w WHERE w.thread_id = t.id)
-	AND ` + idleQuiet + fmt.Sprintf(` < now() - interval '%d seconds'`, int(idleFor.Seconds())) + ` AND ` + stalledArmed
+	AND ` + idleQuiet + fmt.Sprintf(` < now() - interval '%d seconds'`, int(idleFor.Seconds())) +
+		` AND ` + idleQuiet + fmt.Sprintf(` > now() - interval '%d seconds'`, int(within.Seconds())) + ` AND ` + stalledArmed
 }
 
-// WakeIdleThreads notes the lead of every thread idle for idleFor (idleWhere), once per stall, and
+// WakeIdleThreads notes the lead of every thread idle for idleFor but active within (idleWhere), once per stall, and
 // says how many it noted. warm runs before each thread's transaction (the note may open the
 // lead's session: no network call under the project lock).
-func (o *Orchestrator) WakeIdleThreads(ctx context.Context, idleFor time.Duration, warm func(ctx context.Context, threadID string)) (int, error) {
-	armed := idleWhere(idleFor)
+func (o *Orchestrator) WakeIdleThreads(ctx context.Context, idleFor, within time.Duration, warm func(ctx context.Context, threadID string)) (int, error) {
+	armed := idleWhere(idleFor, within)
 	ids, err := firstColumn(ctx, o.core.Pool, `SELECT t.id FROM at_threads t WHERE `+armed)
 	if err != nil {
 		return 0, err

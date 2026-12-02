@@ -22,6 +22,9 @@ const (
 	WatchEvery = time.Minute
 	// DefaultIdleAfter: a running thread quiet this long, with nothing left to wait for, wakes its lead.
 	DefaultIdleAfter = 15 * time.Minute
+	// DefaultIdleWithin: a thread quiet for longer than this is left alone (abandoned, not stuck;
+	// the lost-dispatch scan stops at the same day).
+	DefaultIdleWithin = 24 * time.Hour
 	// DefaultDispatchResendAfter: a delivery undelivered this long is sent again once; its resend
 	// undelivered this long again is reported to the lead.
 	DefaultDispatchResendAfter = 10 * time.Minute
@@ -38,7 +41,7 @@ func threshold(d, def time.Duration) time.Duration {
 
 // Watch runs one watchdog round and says what it did.
 func (s *Scheduler) Watch(ctx context.Context) string {
-	idle, err := s.orch.WakeIdleThreads(ctx, threshold(s.IdleAfter, DefaultIdleAfter), s.warm)
+	idle, err := s.orch.WakeIdleThreads(ctx, threshold(s.IdleAfter, DefaultIdleAfter), threshold(s.IdleWithin, DefaultIdleWithin), s.warm)
 	if err != nil {
 		s.log.Warn("watchdog idle threads", "err", err)
 	}
@@ -204,7 +207,8 @@ func (s *Scheduler) sweepStuckReviews(ctx context.Context, after time.Duration) 
 		AND k.status = 'review' AND g.created_at < $1 AND th.status = 'running' AND NOT p.archived
 		AND NOT EXISTS (SELECT 1 FROM at_rate_limit_waits w WHERE w.thread_id = th.id)
 		AND NOT EXISTS (SELECT 1 FROM at_agent_sessions a JOIN at_employees e ON e.id = a.employee_id
-			WHERE e.project_id = th.project_id AND e.name = g.claimed_by AND a.state <> 'closed' AND (a.in_turn OR a.state = 'turn_running'))
+			WHERE e.project_id = th.project_id AND e.name = g.claimed_by AND a.thread_id = th.id AND a.state <> 'closed'
+			AND (a.in_turn OR a.state = 'turn_running'))
 		AND NOT EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = g.conversation_id
 			AND m.author = 'platform' AND m.meta->>'review_stuck' = g.id)
 		ORDER BY g.created_at`, time.Now().Add(-after)).Scan(&rows).Error
@@ -236,7 +240,7 @@ func (s *Scheduler) noteStuckReview(ctx context.Context, tx *core.Tx, r stuckRev
 	}
 	who := "还没有人领取"
 	if r.ClaimedBy != "" {
-		who = r.ClaimedBy + " 领了但没有在做（会话没有进行中的回合）"
+		who = r.ClaimedBy + " 领了但没有在做（它在这个讨论串没有进行中的回合）"
 	}
 	text := fmt.Sprintf("[Task %s · 审查卡住提醒] 任务 %s 停在 review 已经 %s，它的审查任务 %s %s。"+
 		"请确认：给审查员发消息把它叫醒，或者 cancel_task 取消 %s 后重新安排审查。这条提醒同一个审查只发一次。",
