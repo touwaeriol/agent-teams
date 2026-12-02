@@ -27,6 +27,21 @@ const leadNote = "顺便看一下日志"
 
 func startDrained(t *testing.T, busyRetry time.Duration) drained {
 	t.Helper()
+	d, open, of := draining(t, busyRetry)
+	refuse(t, d.n, of.ID, protocol.ProtocolErrorCodeBusy)
+	eventually(t, "open marked failed", func() bool { return d.commandStatus(protocol.TypeSessionOpen, int(open.OpenGen)) == "failed" })
+
+	d.lead.mustCall("send_message", map[string]any{"to": "dev-1", "text": leadNote})
+	send, f := waitSend(t, d.n, leadNote)
+	d.note = send.MsgID
+	refuse(t, d.n, f.ID, protocol.ProtocolErrorCodeUnknownSession)
+	eventually(t, "send marked failed", func() bool { return d.commandStatus(protocol.TypeSessionSend, int(open.OpenGen)) == "failed" })
+	return d
+}
+
+// draining builds the thread up to the dev's session.open with the brief, which the caller answers.
+func draining(t *testing.T, busyRetry time.Duration) (drained, protocol.SessionOpen, nodetest.Frame) {
+	t.Helper()
 	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Orch.BusyRetry = busyRetry })
 	tm := &team{w: w, b: w.signUp("drain@example.com")}
 	var node nodeCreated
@@ -45,16 +60,7 @@ func startDrained(t *testing.T, busyRetry time.Duration) drained {
 	if open.FirstMessage == nil || !strings.Contains(open.FirstMessage.Text, "do t1") {
 		t.Fatalf("dev open without the brief: %+v", open.FirstMessage)
 	}
-	d := drained{team: tm, dev: string(open.SessionID), brief: open.FirstMessage.MsgID}
-	refuse(t, tm.n, of.ID, protocol.ProtocolErrorCodeBusy)
-	eventually(t, "open marked failed", func() bool { return d.commandStatus(protocol.TypeSessionOpen, int(open.OpenGen)) == "failed" })
-
-	tm.lead.mustCall("send_message", map[string]any{"to": "dev-1", "text": leadNote})
-	send, f := waitSend(t, tm.n, leadNote)
-	d.note = send.MsgID
-	refuse(t, tm.n, f.ID, protocol.ProtocolErrorCodeUnknownSession)
-	eventually(t, "send marked failed", func() bool { return d.commandStatus(protocol.TypeSessionSend, int(open.OpenGen)) == "failed" })
-	return d
+	return drained{team: tm, dev: string(open.SessionID), brief: open.FirstMessage.MsgID}, open, of
 }
 
 func waitOpen(t *testing.T, n *nodetest.Node, needle string) (protocol.SessionOpen, nodetest.Frame) {
@@ -110,9 +116,19 @@ func (d drained) receives(t *testing.T, n *nodetest.Node) {
 		!strings.Contains(open.FirstMessage.Text, leadNote) {
 		t.Fatalf("reopen does not carry the brief and the lead's message: %+v", open.FirstMessage)
 	}
+	d.delivers(t, n, open)
+}
+
+// delivers has the dev's session of open start on n and report the brief delivered: the task
+// starts, the brief and the lead's message count as delivered, and neither is sent again.
+// held are messages the node delivers after the brief (session.send it held, not folded in).
+func (d drained) delivers(t *testing.T, n *nodetest.Node, open protocol.SessionOpen, held ...protocol.MsgID) {
+	t.Helper()
 	dev := &fakeAgent{t: t, w: d.w, node: n, session: d.dev, gen: int(open.OpenGen)}
 	dev.opened(open)
-	dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: open.SessionID, MsgID: d.brief})
+	for _, id := range append([]protocol.MsgID{d.brief}, held...) {
+		dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: open.SessionID, MsgID: id})
+	}
 	eventually(t, "t1 running", func() bool {
 		var status string
 		_ = store.QueryRow(d.w.ctx, d.w.e.Core.Pool, `SELECT status FROM at_tasks WHERE thread_id = $1 AND id = 't1'`, d.thread.ID).Scan(&status)
@@ -210,4 +226,35 @@ func TestReconcileCarriesAckedUndelivered(t *testing.T) {
 	if open.FirstMessage == nil || open.FirstMessage.MsgID != s.MsgID || !strings.Contains(open.FirstMessage.Text, leadNote) {
 		t.Fatalf("reopen without the acked message: %+v", open.FirstMessage)
 	}
+}
+
+// TestDeferredOpenSurvivesUpgradeRestart: an upgraded daemon defers a session.open that comes
+// while it drains (session.state queued, messages held) and opens it after the update's restart.
+// The console reconciling that restart leaves the queued session of the same generation alone
+// (no reopen), releases it when session.opened comes, and the brief and the held message go
+// through once (#94 N1).
+func TestDeferredOpenSurvivesUpgradeRestart(t *testing.T) {
+	d, open, _ := draining(t, time.Hour)
+	gen := protocol.OpenGen(open.OpenGen)
+	queued := &fakeAgent{t: t, w: d.w, node: d.n, session: d.dev, gen: int(gen)}
+	queued.send(protocol.TypeSessionState, protocol.SessionState{SessionID: open.SessionID, OpenGen: &gen, State: "queued"})
+	d.lead.mustCall("send_message", map[string]any{"to": "dev-1", "text": leadNote})
+	send, _ := waitSend(t, d.n, leadNote)
+	d.note = send.MsgID
+
+	d.n.Close()
+	n2 := d.w.connect(d.token, nodetest.Options{Epoch: "e-upgraded"})
+	items := []protocol.SessionReportItem{
+		{SessionID: protocol.SessionID(d.lead.session), OpenGen: protocol.OpenGen(d.lead.gen), State: "parked", Kind: "claude"},
+		{SessionID: open.SessionID, OpenGen: gen, State: "queued", Kind: "claude"},
+	}
+	if _, err := n2.Send(d.w.ctx, protocol.TypeSessionsReport, protocol.SessionsReport{Sessions: items}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if f, err := n2.Wait(ctx, protocol.TypeSessionOpen, queued.mine); err == nil {
+		t.Fatalf("a deferred session was reopened: %s", f.Body)
+	}
+	d.delivers(t, n2, open, d.note)
 }
