@@ -4168,7 +4168,7 @@ export interface components {
             default?: boolean;
             default_effort?: string;
             description?: string;
-            /** @description Thinking effort levels of the model; [] = none to pick (Antigravity: the effort is part of the model id) */
+            /** @description Thinking effort levels of the model; [] = none to pick (Antigravity: its thought_level values) */
             efforts: string[] | null;
             id: string;
             name?: string;
