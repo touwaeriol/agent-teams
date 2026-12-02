@@ -184,6 +184,21 @@ func (m Meeting) Present() []string {
 }
 
 // Speaks reports whether name is the writer or the host (no message limit, may speak in closing).
+// Solo reports whether one attendee closes the meeting alone, as writer and host: never with the
+// lead hosting; while gathering, a meeting called with one attendee; once it talks, one attendee
+// present and every other one absent (one who came and left took part: no solo).
+func (m Meeting) Solo() bool {
+	switch {
+	case m.State == MeetingWaiting || m.Host.Name == HostLead:
+		return false
+	case m.State == MeetingGathering:
+		return len(m.Participants) == 1
+	}
+	return len(m.Present()) == 1 && !slices.ContainsFunc(m.Participants, func(a Attendee) bool {
+		return a.State != AttendeePresent && a.State != AttendeeAbsent
+	})
+}
+
 func (m Meeting) Speaks(name string) bool { return m.Writer.Name == name || m.Host.Name == name }
 
 func meetings(ctx context.Context, q DB) *gorm.DB { return q.Gorm(ctx).Model(&Meeting{}) }
@@ -364,7 +379,7 @@ func MeetingViewOf(m Meeting, threadNo int) MeetingView {
 		parts[i] = MeetingAttendeeView{Spec: personLabel(a.Spec), Name: a.Name, TaskID: a.TaskID, State: a.State, Said: a.Said}
 	}
 	return MeetingView{ID: m.ID, ThreadNo: threadNo, Topic: m.Topic, MainTaskID: m.MainTaskID, State: m.State,
-		Solo: m.State != MeetingWaiting && len(m.Participants) == 1, WaitFor: nonNilStrings(m.WaitFor), Refs: nonNilSlice(m.Refs),
+		Solo: m.Solo(), WaitFor: nonNilStrings(m.WaitFor), Refs: nonNilSlice(m.Refs),
 		Dropped: nonNilSlice(m.Dropped), Participants: parts, Writer: personLabel(m.Writer), Host: personLabel(m.Host), Lander: m.Lander,
 		MaxMinutes: m.MaxMinutes, MaxTurns: m.MaxTurns, GatherMin: m.GatherMin, OpenedAt: m.OpenedAt, Deadline: m.Deadline,
 		LastSaidAt: m.LastSaidAt, Result: m.Result, RecordID: m.RecordID, CreatedBy: m.CreatedBy, CreatedAt: m.CreatedAt}
