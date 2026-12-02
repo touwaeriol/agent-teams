@@ -74,6 +74,7 @@ func specCases() []specCase {
 		{name: "codex-member-builtin-deny", runtime: "codex", tier: "member", spec: codexDeny, iso: "agent_user"},
 		{name: "codex-solo-auto", runtime: "codex", tier: "lead", spec: member, iso: "agent_user", solo: true, mode: "auto", effort: "high"},
 		{name: "codex-solo-default", runtime: "codex", tier: "lead", spec: member, iso: "agent_user", solo: true, mode: "default"},
+		{name: "codex-solo-readonly", runtime: "codex", tier: "lead", spec: review, iso: "agent_user", solo: true, mode: "auto", effort: "high"},
 		{name: "codex-solo-bypass-skills", runtime: "codex", tier: "lead", spec: member, iso: "agent_user", solo: true, skills: true},
 		{name: "antigravity-lead-skills", runtime: "antigravity", tier: "lead", iso: "agent_user", skills: true},
 		{name: "antigravity-member-bypass-skills-mcp", runtime: "antigravity", tier: "member", spec: member, iso: "agent_user", skills: true, mcp: true},
@@ -308,6 +309,9 @@ func TestAgentSpecFields(t *testing.T) {
 	}
 	if s := byName["codex-member-bypass"]; s.Effort != nil || s.MaxTurns != nil || s.Mode != "bypassPermissions" {
 		t.Fatalf("codex member %+v", s)
+	}
+	if s := byName["codex-solo-readonly"]; s.Profile != "read_only" || s.Effort != nil || s.Solo != nil || s.Mode != "default" {
+		t.Fatalf("read-only codex solo %+v", s)
 	}
 	if s := byName["codex-solo-bypass-skills"]; s.Mode != "bypassPermissions" || s.Solo == nil {
 		t.Fatalf("codex solo bypass %+v", s)

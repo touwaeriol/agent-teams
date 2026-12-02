@@ -3076,7 +3076,7 @@ export interface components {
              * @enum {string}
              */
             mode?: "all" | "allow" | "deny";
-            /** @description Tool names for allow / deny (ignored for all); never null in responses */
+            /** @description Tool names for allow / deny (ignored for all), trimmed and each once; allow with an empty list = only the tools the platform needs; each runtime only uses its own names (allow whose list has none of them: all for that runtime). Never null in responses */
             tools: string[] | null;
         };
         CIPatch: {

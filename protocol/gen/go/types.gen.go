@@ -1374,7 +1374,9 @@ func (j *BubbleKind) UnmarshalJSON(value []byte) error {
 // all: every built-in tool the runtime has; allow: only tools; deny: all but
 // tools. Names are the runtime's own (Claude tool names, Codex feature switches
 // such as shell_tool, view_image, web_search, agents); a name the runtime does not
-// know is ignored.
+// know is ignored. allow with an empty list: only the tools the platform needs;
+// allow whose non-empty list has no name the runtime knows: all for that runtime
+// (the list holds every runtime's names); deny only applies the names it knows.
 type BuiltinTools struct {
 	// Mode corresponds to the JSON schema field "mode".
 	Mode BuiltinToolsMode `json:"mode"`
