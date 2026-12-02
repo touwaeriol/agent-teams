@@ -25,6 +25,7 @@ import {
   kindLabel,
   layout,
   newStepId,
+  removeEdge,
   removeStep,
   roleLabel,
   type EdgeKind,
@@ -144,10 +145,7 @@ function addStep() {
 
 function deleteSelected() {
   if (selected.value?.kind === "step") put(removeStep(props.modelValue, selected.value.id, known.value));
-  if (selected.value?.kind === "edge") {
-    const key = selected.value.key;
-    put({ edges: edges.value.filter((e) => edgeKey(e) !== key) });
-  }
+  if (selected.value?.kind === "edge") put(removeEdge(props.modelValue, selected.value.key));
   selected.value = null;
 }
 

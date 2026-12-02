@@ -51,10 +51,12 @@ describe("meeting card texts (#93 §6.2)", () => {
     const mt = (refs: string[], dropped: string[], panel_state: string, created_at: string) =>
       ({ refs: refs.map((task) => ({ task })), dropped: dropped.map((task) => ({ task, reason: "已取消" })), panel_state, created_at }) as MeetingView;
     const ms = [mt(["t2", "t3"], [], "dropped", "2026-12-01T00:00:00Z"), mt(["t3"], ["t4"], "merged", "2026-12-02T00:00:00Z"), mt(["t9"], [], "merged", "2026-12-03T00:00:00Z"), mt(["t2"], [], "", "2026-12-04T00:00:00Z")];
-    expect(groupPanelState(["t2"], ms)).toBe("dropped"); // the later meeting on t2 has no panel branch
-    expect(groupPanelState(["t4"], ms)).toBe("merged"); // a left-out copy counts
-    expect(groupPanelState(["t2", "t3"], ms)).toBe("merged"); // the latest one wins
-    expect(groupPanelState(["t7"], ms)).toBe("");
+    const g = (...ids: string[]) => ids.map((id) => ({ id, kind: "work" }));
+    expect(groupPanelState(g("t2"), ms)).toBe("dropped"); // the later meeting on t2 has no panel branch
+    expect(groupPanelState(g("t4"), ms)).toBe("merged"); // a left-out copy counts
+    expect(groupPanelState(g("t2", "t3"), ms)).toBe("merged"); // the latest one wins
+    expect(groupPanelState(g("t7"), ms)).toBe("");
+    expect(groupPanelState([{ id: "t2", kind: "review" }], ms)).toBe(""); // a review group has no panel branch
   });
 
   it("names the meeting's panel branch before the one in its result", () => {

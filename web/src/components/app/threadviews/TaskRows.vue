@@ -19,9 +19,10 @@ type Row = { key: string; item: TaskItem; title?: string; note?: string; badge?:
 
 function groupRow(item: TaskItem & { kind: "group" }): Row {
   const s = groupStats(item.tasks);
-  const what = item.tasks[0]?.kind === "review" ? $t("独立审核组 {group}", { group: item.group }) : $t("独立执行组 {group}", { group: item.group });
+  const review = item.tasks[0]?.kind === "review";
+  const what = review ? $t("独立审核组 {group}", { group: item.group }) : $t("独立执行组 {group}", { group: item.group });
   const times = groupTimes(item.group, props.all);
-  const note = panelNote(groupPanelState(item.tasks.map((t) => t.id), meetings.data.value ?? []));
+  const note = panelNote(groupPanelState(item.tasks, meetings.data.value ?? []));
   return {
     key: `g:${item.group}`,
     item,
