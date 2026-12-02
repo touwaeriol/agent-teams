@@ -2,6 +2,7 @@ package ghops
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -80,4 +81,25 @@ func (g *GitHub) reaches(ctx context.Context, userID string, c store.GitConnecti
 	}
 	_, err = g.Client.Repo(ctx, tok, slug)
 	return err == nil
+}
+
+// RelinkAll is Relink for every user with an orphaned repository (the git-relink job): a session
+// whose workspace lacks the repository never asks for a credential, so nothing else would trigger it.
+func (g *GitHub) RelinkAll(ctx context.Context) (string, error) {
+	users, err := g.Store.OrphanRepoUsers(ctx)
+	if err != nil {
+		return "", err
+	}
+	var linked int64
+	for _, u := range users {
+		n, err := g.Relink(ctx, u)
+		if err != nil {
+			return fmt.Sprintf("re-attached %d", linked), err
+		}
+		linked += n
+	}
+	if linked == 0 {
+		return "", nil
+	}
+	return fmt.Sprintf("re-attached %d", linked), nil
 }
