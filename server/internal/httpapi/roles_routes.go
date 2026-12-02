@@ -21,6 +21,7 @@ type RolesBody struct {
 	Roles    []store.Role    `json:"roles"`
 	Warnings []roles.Warning `json:"warnings"`
 	Report   []string        `json:"report,omitempty" doc:"Conversion notes (dropped v1 settings, unknown nodes)"`
+	MaxCount int             `json:"max_count" readOnly:"true" doc:"Most members one role may have (platform max_role_count); 0 = no limit"`
 }
 
 type rolesOutput struct{ Body RolesBody }
@@ -111,7 +112,11 @@ func (s *Server) rolesBody(ctx context.Context, userID string, list []store.Role
 	if err != nil {
 		return RolesBody{}, err
 	}
-	return RolesBody{Roles: list, Warnings: roles.Warnings(list, byID), Report: report}, nil
+	maxCount, err := s.maxRoleCount(ctx)
+	if err != nil {
+		return RolesBody{}, err
+	}
+	return RolesBody{Roles: list, Warnings: roles.Warnings(list, byID), Report: report, MaxCount: maxCount}, nil
 }
 
 func (s *Server) getRoles(ctx context.Context, _ *struct{}) (*rolesOutput, error) {
@@ -174,7 +179,11 @@ func (s *Server) replaceRoles(ctx context.Context, userID string, list []store.R
 	if err != nil {
 		return err
 	}
-	vc := roles.Context{Nodes: byID, Looks: looks, Skills: skillNames, McpServers: mcpChoices, Servers: serverNames}
+	maxCount, err := s.maxRoleCount(ctx)
+	if err != nil {
+		return err
+	}
+	vc := roles.Context{Nodes: byID, Looks: looks, Skills: skillNames, McpServers: mcpChoices, Servers: serverNames, MaxCount: maxCount}
 	if problems := roles.Validate(list, vc); len(problems) > 0 {
 		return rolesInvalid(problems)
 	}
