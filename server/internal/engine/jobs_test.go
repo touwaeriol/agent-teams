@@ -22,7 +22,7 @@ func TestAdminJobs(t *testing.T) {
 	for _, j := range list {
 		names[j.Name] = j
 	}
-	for _, n := range []string{"scheduler", "merge-queue", "timers", "schedules", "approvals", "watchdog", "blobs"} {
+	for _, n := range []string{"scheduler", "merge-queue", "timers", "schedules", "approvals", "blobs"} {
 		if names[n].Title == "" || names[n].Kind != "builtin" {
 			t.Fatalf("job %s missing or not built in: %+v", n, list)
 		}

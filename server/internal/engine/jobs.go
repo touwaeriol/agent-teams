@@ -7,7 +7,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/blobgc"
 	"github.com/touwaeriol/agent-teams/server/internal/jobs"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
-	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/timers"
 )
 
@@ -33,9 +32,6 @@ func (e *Engine) registerJobs(ctx context.Context) {
 		Description: msg.K("推进合并队列、PR 和 CI 状态；有合并提示时立即运行"),
 		Wake:        e.Delivery.Hints(ctx),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { e.Delivery.Tick(ctx); return "", nil }})
-	add(jobs.Job{Name: "watchdog", Title: msg.K("卡住检测"), Every: scheduler.WatchEvery,
-		Description: msg.K("提醒组长：讨论串空转太久、派发补发后仍未送达、任务等审查太久；没送达的派发先补发一次"),
-		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.Sched.Watch(ctx), nil }})
 	add(jobs.Job{Name: "timers", Title: msg.K("定时与恢复"), Every: e.Timers.Interval,
 		Description: msg.K("额度重置后恢复等待的讨论串、讨论串提醒、超时的会话迁移"),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { e.Timers.Tick(ctx); return "", nil }})

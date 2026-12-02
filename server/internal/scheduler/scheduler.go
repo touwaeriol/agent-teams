@@ -43,11 +43,6 @@ type Scheduler struct {
 	// UnclaimedAfter is how long a ready pending task may stay unclaimed before the sweep tells
 	// the thread's lead once (<= 0 uses DefaultUnclaimedAfter).
 	UnclaimedAfter time.Duration
-	// IdleAfter, DispatchResendAfter and ReviewStuckAfter are the watchdog's thresholds (Watch;
-	// <= 0 uses the Default ones).
-	IdleAfter           time.Duration
-	DispatchResendAfter time.Duration
-	ReviewStuckAfter    time.Duration
 
 	mu       sync.Mutex
 	pending  map[string]bool
