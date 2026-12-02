@@ -54,6 +54,16 @@ describe("Codex managed skills (<cwd>/.agents/skills)", () => {
     expect(readdirSync(dir)).toEqual(["mine"]);
   });
 
+  it("a write failing halfway leaves its directories in the manifest, removed by the next open", () => {
+    const cwd = tmp();
+    const dir = codexSkillsDir(cwd);
+    const bad: SkillBundle = { name: "broken", files: [{ path: "../escape.md", content: "x" }] };
+    expect(() => syncManagedSkills(dir, [skill("review"), bad])).toThrow(/outside/);
+    expect(manifest(dir).skills).toEqual(["review", "broken"]);
+    syncManagedSkills(dir, []);
+    expect(existsSync(join(cwd, ".agents"))).toBe(false);
+  });
+
   it("ignores manifest entries that could leave the directory", () => {
     const cwd = tmp();
     const dir = codexSkillsDir(cwd);

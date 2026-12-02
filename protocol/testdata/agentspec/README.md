@@ -33,7 +33,9 @@ except for these intended changes:
 3. **Effort (Antigravity).** `legacy.antigravity` has no `effort` (older drivers do not know the
    field); the translator sets `antigravity.effort` (ACP thought_level) from `agent.effort`, which
    Antigravity takes like Claude: the session's pick, else the project's, else the role's, for
-   every profile.
+   every profile. A model id that already ends with a thought level (`gemini-4-neon-high`, ids from
+   `agy models`) keeps it: the translator then leaves `effort` out, since the driver would let it
+   win over the suffix.
 
 Everything else the translator derives must match: `mcp__platform__*` and the profile's tools in
 Claude's allowed_tools, the Skill tool when `top.skills` is set, `mcp__<name>__*` for the

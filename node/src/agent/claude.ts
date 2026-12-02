@@ -73,3 +73,13 @@ function withMemoryFiles(c: ClaudeNativeOptions, a: AgentSpec): ClaudeNativeOpti
 function refs(a: AgentSpec): Partial<ClaudeNativeOptions> {
   return a.protected_refs ? { protected_refs: a.protected_refs } : {};
 }
+
+/**
+ * The built-in tools a session reports at open (session.opened init.tools). With all_tools the SDK
+ * names its tools only in the first turn's system/init (turn_started.tools); until then the known
+ * Claude tools stand in for the preset, less the disallowed ones.
+ */
+export function openTools(c: ClaudeNativeOptions): string[] {
+  if (!c.all_tools) return c.tools;
+  return merge(CLAUDE_TOOLS, c.tools).filter((t) => !c.disallowed_tools?.includes(t));
+}

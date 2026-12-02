@@ -1,3 +1,4 @@
+import type { SessionOpen } from "../src/protocol.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync, chmodSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -423,7 +424,7 @@ async function driver(sessionId: string, env: Record<string, string> = {}, o: { 
   const until = async (f: () => boolean) => {
     for (let i = 0; i < 500 && !f(); i++) await new Promise((r) => setTimeout(r, 10));
   };
-  return { d, evs, cards, cancels, exits, turns, ended, until, calls: () => readLog(log), close };
+  return { d, evs, cards, cancels, exits, turns, ended, until, calls: () => readLog(log), close, opts: () => (ctx.spec as SessionOpen).antigravity! };
 }
 
 describe("antigravity driver: withdrawn cards and model changes", () => {
@@ -469,6 +470,25 @@ describe("antigravity driver: withdrawn cards and model changes", () => {
     await t.d.start();
     expect(of(t.calls(), "session/set_config_option").slice(before).map((c) => [c.params.configId, c.params.value])).toEqual([["model", "claude-sonnet-5-5"]]);
     expect((await t.d.setMode({ model: "gemini-4-neon", effort: "low" }))).toMatchObject({ model: "gemini-4-neon", effort: "low", applies: "now" });
+    await t.close();
+  });
+});
+
+describe("antigravity driver: the thought level in the open spec", () => {
+  it("keeps a set_mode thought level in the spec, and the previous one when agy refuses it", async () => {
+    const t = await driver("s_W4", {}, { opts: { model: "gemini-4-neon", effort: "high" } });
+    await t.d.start();
+    await t.d.setMode({ effort: "low" });
+    expect(t.opts().effort).toBe("low");
+    await expect(t.d.setMode({ effort: "max" })).rejects.toThrow(/thought_level max/);
+    expect(t.opts().effort).toBe("low");
+    await t.close();
+  });
+
+  it("writes the level into the spec before agy runs (applied at the next start)", async () => {
+    const t = await driver("s_W5", {}, { opts: { model: "gemini-4-neon" } });
+    await t.d.setMode({ effort: "low" });
+    expect(t.opts().effort).toBe("low");
     await t.close();
   });
 });

@@ -25,10 +25,14 @@ export function syncManagedSkills(dir: string, skills: readonly SkillBundle[]): 
   for (const name of before) rmSync(join(dir, name), { recursive: true, force: true });
   const skipped = skills.filter((s) => existsSync(join(dir, s.name))).map((s) => s.name);
   const write = skills.filter((s) => !skipped.includes(s.name));
-  if (write.length) mkdirSync(dir, { recursive: true });
+  if (!write.length) {
+    if (before.length) removeEmpty(dir);
+    return { skipped };
+  }
+  // The manifest goes first: a write failing halfway still leaves its directories the daemon's to remove.
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, MANAGED_FILE), JSON.stringify({ skills: write.map((s) => s.name) }));
   for (const s of write) writeSkill(dir, s);
-  if (write.length) writeFileSync(join(dir, MANAGED_FILE), JSON.stringify({ skills: write.map((s) => s.name) }));
-  else if (before.length) removeEmpty(dir);
   return { skipped };
 }
 
