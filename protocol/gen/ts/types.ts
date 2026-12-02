@@ -3646,7 +3646,7 @@ export interface AssignTaskInput {
    */
   agent?: string;
   /**
-   * Model for this task's session only (overrides the member's /model while the task runs).
+   * Model for this task's session only (overrides the member's /model while the task runs). When the role has members on several runtimes, give agent too.
    */
   model?: string;
   group?: GroupName;

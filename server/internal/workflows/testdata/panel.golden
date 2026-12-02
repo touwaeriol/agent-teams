@@ -9,8 +9,8 @@ flowchart LR
   s3["Review A<br/>review · antigravity"]
   s4["Review B<br/>review · claude"]
   s5("Merge meeting<br/>review meeting")
-  s6["Docs<br/>work · claude/codex ×3"]
-  s7["Cross review<br/>review · gemini ×2"]
+  s6["Docs<br/>work · claude/codex/any ×3"]
+  s7["Cross review<br/>review · any/gemini ×2"]
   s1 --> s3
   s2 --> s4
   s3 --> s5
@@ -33,7 +33,7 @@ Each step in detail (in flow order):
    Agent: claude — pass agent="claude" to assign_task.
    then → Merge meeting
 5. Merge meeting (review meeting)
-   Meeting: call start_meeting with participants = {"task": <id>} of each review task of "Review A", "Review B", wait_for = those review tasks, refs = the candidates and the reviews, writer = {"task": <id of "Review B">}, host = {"task": <id of "Review A">}, lander = the member who did "Impl B", max_minutes = 30. The writer gives the result in the meeting, the host confirms it and ends the meeting; the landing task then works on the panel branch.
+   Meeting: call start_meeting with participants = {"task": <id>} of each review task of "Review A", "Review B", wait_for = those review tasks, refs = the candidates and the reviews, writer = {"task": <id of "Review B">}, host = {"task": <id of "Review A">}, lander = the member name of whoever did "Impl B" (not claimed yet: leave lander out and assign the landing task yourself with target_branch after the meeting), max_minutes = 30. The writer gives the result in the meeting, the host confirms it and ends the meeting; the landing task then works on the panel branch.
    Join: waits for all of "Review A", "Review B" (parallel).
    then → Docs
 6. Docs (work)

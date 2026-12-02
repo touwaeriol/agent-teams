@@ -54,7 +54,10 @@ func (s *Scheduler) Assign(ctx context.Context, tx *core.Tx, a Assignment) (core
 	if err != nil {
 		return core.Task{}, false, err
 	}
-	if err := checkBinding(e, a.Bind); err != nil {
+	if err := checkPoolBinding(ctx, tx, a.Thread, e, named, a.Bind); err != nil {
+		return core.Task{}, false, err
+	}
+	if err := s.checkGroup(ctx, tx, a, e, named); err != nil {
 		return core.Task{}, false, err
 	}
 	role := e.Role
@@ -128,6 +131,25 @@ func checkBinding(e core.Employee, b core.TaskBinding) error {
 	return fmt.Errorf("%w：岗位 %s 没有能运行 %s 的启用方案（它的方案：%s）", ErrBadBinding, e.Role, want, strings.Join(have, "、"))
 }
 
+// checkPoolBinding is checkBinding for the named member, or for a task of the role's pool for
+// any member of the role (members keep their own copy of the role, which may lack the agent).
+func checkPoolBinding(ctx context.Context, tx *core.Tx, t core.Thread, e core.Employee, named bool, b core.TaskBinding) error {
+	err := checkBinding(e, b)
+	if err == nil || named {
+		return err
+	}
+	team, terr := core.ThreadTeam(ctx, tx, t)
+	if terr != nil {
+		return terr
+	}
+	for _, m := range team {
+		if m.Tier == "member" && m.Role == e.Role && checkBinding(m, b) == nil {
+			return nil
+		}
+	}
+	return err
+}
+
 func resolveMain(ctx context.Context, tx *core.Tx, threadID, main string) (*string, error) {
 	if main == "" {
 		return nil, nil
@@ -167,7 +189,10 @@ func (s *Scheduler) Cancel(ctx context.Context, tx *core.Tx, task core.Task, rea
 		worker = "" // its brief never went out: nothing to stop
 	}
 	task, err := s.finish(ctx, tx, task, "cancelled")
-	if err != nil || worker == "" {
+	if err != nil {
+		return task, err
+	}
+	if err := s.cancelGroupWork(ctx, tx, task, worker); err != nil || worker == "" {
 		return task, err
 	}
 	th, err := core.ThreadByID(ctx, tx, task.ConversationID)
@@ -187,6 +212,9 @@ func (s *Scheduler) Cancel(ctx context.Context, tx *core.Tx, task core.Task, rea
 func (s *Scheduler) Retry(ctx context.Context, tx *core.Tx, task core.Task) (core.Task, error) {
 	if !slices.Contains([]string{"failed", "blocked", "cancelled"}, task.Status) || task.Kind == "meeting" {
 		return task, ErrTaskState // a meeting task ends with its meeting: start a new meeting instead
+	}
+	if err := checkGroupRetry(task); err != nil {
+		return task, err
 	}
 	if err := checkDeps(ctx, tx, task.ConversationID, task.DependsOn); err != nil {
 		return task, err
@@ -312,7 +340,7 @@ func (s *Scheduler) autoPush(ctx context.Context, tx *core.Tx, e core.Employee, 
 	if err != nil {
 		return err
 	}
-	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return s.PushWork(ctx, sub, e, t) }); err != nil {
+	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return s.pushWork(ctx, sub, e, t, task) }); err != nil {
 		s.log.Warn("auto push", "employee", e.Name, "err", err)
 	}
 	return nil
@@ -333,6 +361,9 @@ func (s *Scheduler) SessionLost(ctx context.Context, tx *core.Tx, sc core.Sessio
 	task, err := core.SessionTask(ctx, tx, sc)
 	if err != nil {
 		return ignoreMissing(err)
+	}
+	if core.GroupWork(task) {
+		return s.loseGroupWork(ctx, tx, task, sc.Employee.Name)
 	}
 	_, err = s.failOrRetry(ctx, tx, task, sc.Employee.Name+" 的会话崩溃了")
 	return err

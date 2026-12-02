@@ -53,18 +53,19 @@ type cond []term
 
 // JoinScenarios lists the joins of the flow (steps with two or more inputs) in flow order.
 func JoinScenarios(w Flow) []Join {
-	reach := reachConds(w)
+	reach, cut := reachConds(w)
 	var out []Join
 	for _, s := range Ordered(w) {
-		if j, ok := joinOf(w, s.ID, reach); ok {
+		if j, ok := joinOf(w, s.ID, reach, cut); ok {
 			out = append(out, j)
 		}
 	}
 	return out
 }
 
-// joinOf is the join at step id (ok=false: fewer than two inputs).
-func joinOf(w Flow, id string, reach map[string]cond) (Join, bool) {
+// joinOf is the join at step id (ok=false: fewer than two inputs); an input whose condition was
+// cut short (cut) makes it generic, as the scenarios would be wrong.
+func joinOf(w Flow, id string, reach map[string]cond, cut map[string]bool) (Join, bool) {
 	inputs, conds := joinInputs(w, id, reach)
 	if len(inputs) < 2 {
 		return Join{}, false
@@ -73,6 +74,7 @@ func joinOf(w Flow, id string, reach map[string]cond) (Join, bool) {
 		return s.Optional && slices.Contains(inputs, s.ID)
 	})}
 	scenarios, ok := scenariosOf(w, inputs, conds)
+	ok = ok && !slices.ContainsFunc(inputs, func(in string) bool { return cut[in] })
 	j.Kind = joinKind(scenarios, ok)
 	if j.Kind == JoinScenario {
 		j.Scenarios = scenarios
@@ -111,9 +113,10 @@ func joinInputs(w Flow, id string, reach map[string]cond) ([]string, map[string]
 }
 
 // reachConds is, for every step, the condition under which the flow gets there, built in flow
-// order (a step on a cycle counts an arrow from a later step as always taken).
-func reachConds(w Flow) map[string]cond {
-	reach := map[string]cond{}
+// order (a step on a cycle counts an arrow from a later step as always taken). cut marks the
+// steps whose condition exceeded maxJoinTerms, or comes from such a step, and so is incomplete.
+func reachConds(w Flow) (reach map[string]cond, cut map[string]bool) {
+	reach, cut = map[string]cond{}, map[string]bool{}
 	for _, s := range Ordered(w) {
 		var c cond
 		ins := 0
@@ -121,14 +124,17 @@ func reachConds(w Flow) map[string]cond {
 			if forward(e) && e.To == s.ID {
 				ins++
 				c = append(c, edgeCond(e, reach)...)
+				cut[s.ID] = cut[s.ID] || cut[e.From]
 			}
 		}
 		if ins == 0 {
 			c = cond{term{}}
 		}
-		reach[s.ID] = dedupe(c)
+		var over bool
+		reach[s.ID], over = dedupe(c)
+		cut[s.ID] = cut[s.ID] || over
 	}
-	return reach
+	return reach, cut
 }
 
 // edgeCond is when arrow e is taken: its source is reached and, for a branch, takes its label.
@@ -154,8 +160,9 @@ func edgeCond(e FlowEdge, reach map[string]cond) cond {
 	return out
 }
 
-// dedupe drops repeated terms and caps the condition's size (a huge one only makes the join generic).
-func dedupe(c cond) cond {
+// dedupe drops repeated terms and caps the condition's size; over reports a cut (a join that
+// depends on it is generic).
+func dedupe(c cond) (_ cond, over bool) {
 	seen := map[string]bool{}
 	var out cond
 	for _, t := range c {
@@ -166,9 +173,9 @@ func dedupe(c cond) cond {
 		}
 	}
 	if len(out) > maxJoinTerms {
-		return out[:maxJoinTerms]
+		return out[:maxJoinTerms], true
 	}
-	return out
+	return out, false
 }
 
 func termKey(t term) string {

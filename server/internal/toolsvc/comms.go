@@ -318,6 +318,9 @@ func (s *Service) sendMessage(ctx context.Context, tx *core.Tx, c *call) (Result
 	if err != nil {
 		return Result{}, err
 	}
+	if err := s.groupWall(ctx, tx, t, c.emp(), to.Name); err != nil {
+		return Result{}, err
+	}
 	files, err := s.useAttachments(ctx, tx, c, in.Attachments)
 	if err != nil {
 		return Result{}, err

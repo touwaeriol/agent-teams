@@ -43,6 +43,9 @@ type Scheduler struct {
 	// PushWork pushes a member's committed work to its member branch (delivery.Push), so it
 	// survives the node going away (shared-members.md §4.3).
 	PushWork func(ctx context.Context, tx *core.Tx, e core.Employee, t core.Thread) error
+	// PushTask is PushWork for a task's sake: the push records what it delivered as the task's
+	// pushed (a cancelled group candidate, #93 §4.3).
+	PushTask func(ctx context.Context, tx *core.Tx, e core.Employee, t core.Thread, task core.Task) error
 	// AutoPushEvery throttles PushWork per member.
 	AutoPushEvery time.Duration
 	// UnclaimedAfter is how long a ready pending task may stay unclaimed before the sweep tells
@@ -66,6 +69,7 @@ func New(cs *core.Store, orch *orchestrator.Orchestrator, se *status.Engine, hub
 		AfterFinish:    func(context.Context, *core.Tx, core.Task) error { return nil },
 		TaskStarted:    func(context.Context, *core.Tx, core.Task) error { return nil },
 		PushWork:       func(context.Context, *core.Tx, core.Employee, core.Thread) error { return nil },
+		PushTask:       func(context.Context, *core.Tx, core.Employee, core.Thread, core.Task) error { return nil },
 		AutoPushEvery:  5 * time.Minute,
 		UnclaimedAfter: DefaultUnclaimedAfter,
 		pending:        map[string]bool{}, signal: make(chan struct{}, 1), lastPush: map[string]time.Time{}}
