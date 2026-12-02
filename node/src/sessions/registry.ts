@@ -63,7 +63,10 @@ export interface RuntimeDetector {
 /** One agent runtime as the daemon sees it. */
 export interface RuntimeAdapter extends RuntimeDetector {
   readonly id: Runtime;
-  /** Loads the employee's skills itself (as a local plugin); otherwise the control plane inlines them into the instructions. */
+  /**
+   * Loads the employee's skills natively (Claude: a local plugin; Codex / Antigravity: a .agents/skills
+   * directory, only from a console that sends the AgentSpec); otherwise the control plane inlines them.
+   */
   readonly nativeSkills: boolean;
   /** The login/version info last detected, reported in hello.runtimes and used by node.usage. */
   info(): NonNullable<Runtimes[Runtime]>;
@@ -165,7 +168,7 @@ export class ClaudeAdapter implements RuntimeAdapter {
 
 export class CodexAdapter implements RuntimeAdapter {
   readonly id = "codex" as const;
-  readonly nativeSkills = false;
+  readonly nativeSkills = true;
   readonly passEnv: readonly string[] = CODEX_PASS_ENV;
   private current: CodexRuntime = { cli: CODEX_CLI_VERSION, auth: "none", sandbox_ok: false };
 
@@ -204,7 +207,7 @@ export class CodexAdapter implements RuntimeAdapter {
  */
 export class AntigravityAdapter implements RuntimeAdapter {
   readonly id = "antigravity" as const;
-  readonly nativeSkills = false;
+  readonly nativeSkills = true;
   readonly passEnv: readonly string[] = AGY_PASS_ENV;
   private current: AntigravityRuntime = { cli: "", auth: "none", installed: false };
   private command: string[] | null = null;

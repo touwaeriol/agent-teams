@@ -22,6 +22,12 @@ describe("Claude options", () => {
     expect(buildClaudeOptions({ ...base, claude: claude({ read_only: true, memory_files: true }) }).disallowedTools).toEqual(["NotebookEdit"]);
   });
 
+  it("all_tools (AgentSpec builtin_tools all) gives the SDK every built-in tool", () => {
+    const all = { ...claude({ tools: ["TodoWrite"] }), all_tools: true };
+    expect(buildClaudeOptions({ ...base, claude: all }).tools).toEqual({ type: "preset", preset: "claude_code" });
+    expect(buildClaudeOptions({ ...base, claude: claude() }).tools).toEqual(["Read", "Glob", "Grep", "Bash"]);
+  });
+
   it("passes the role's permission mode through: default (ask) and bypass, which always gets the SDK's skip flag", () => {
     expect(buildClaudeOptions({ ...base, claude: claude({ permission_mode: "default" }) })).toMatchObject({ permissionMode: "default", allowDangerouslySkipPermissions: false });
     const bypass = buildClaudeOptions({ ...base, claude: claude({ permission_mode: "bypassPermissions", allow_dangerously_skip_permissions: true }) });

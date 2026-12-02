@@ -99,9 +99,23 @@ describe("daemon with a fake console", () => {
     expect(h.log.prompts.find((p) => p.startsWith("还有这张"))).toContain("附带的图片下载失败");
   });
 
+  it("translates an AgentSpec open (no claude block) into the Claude options", async () => {
+    h = await startHarness();
+    const agent = { instructions: "sys", model: "claude-opus-5-5", profile: "writer", permission: "ask", mode: "default",
+      builtin_tools: { mode: "allow", tools: ["Read"] }, allowed_tools: ["Bash(ls:*)"], disallowed_tools: ["WebFetch"] };
+    h.console.command("session.open", claudeOpen("s_AGENT", 1, { claude: undefined, agent }));
+    await h.console.waitType("session.opened", (b) => b.session_id === "s_AGENT");
+    const o = h.log.options.at(-1)!;
+    expect(o.tools).toEqual(["Read", "TodoWrite", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode"]);
+    expect(o.allowedTools).toEqual(["mcp__platform__*", "Bash(ls:*)"]);
+    expect(o.disallowedTools).toContain("WebFetch");
+    expect(o.permissionMode).toBe("default");
+  });
+
   it("downloads session.send attachments into .attachments/ and lists them, advertising attachments_v2", async () => {
     h = await startHarness();
     expect(h.console.ofType("hello")[0]!.body.features).toContain("attachments_v2");
+    expect(h.console.ofType("hello")[0]!.body.features).toContain("agent_spec");
     // The fake console has no /url endpoint: the daemon falls back to GET /nodes/attachments/{id}.
     h.console.images.set("img_v2a", Buffer.from("\x89PNG\r\n\x1a\nfake", "binary"));
     h.console.images.set("img_v2b", Buffer.from("PK zip"));

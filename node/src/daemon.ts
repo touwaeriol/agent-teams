@@ -27,7 +27,8 @@ import type { QueryFn } from "./sessions/claude/driver.js";
 import { AntigravityAdapter, RuntimeRegistry } from "./sessions/registry.js";
 import { RuntimeMonitor, type RuntimeStatuses } from "./runtime-monitor.js";
 import { CodexHub } from "./sessions/codex/hub.js";
-import { materializeSkills } from "./sessions/skills.js";
+import { nativeOpen, translate } from "./agent/translate.js";
+import { placeSkills, removeAgySkills } from "./agent/skills.js";
 import { materializePlugins, standaloneServers } from "./sessions/plugins.js";
 import { buildEnv, CODEX_PASS_ENV, gitIdentity } from "./sessions/env.js";
 import { AGY_PASS_ENV } from "./sessions/antigravity/detect.js";
@@ -124,7 +125,7 @@ export interface DaemonOptions {
   sharedFs?: Partial<Pick<SharedFsOptions, "run" | "fetchFn" | "fuse" | "platform" | "checkMs" | "mountWaitMs" | "mounted" | "procs" | "exitWaitMs">>;
 }
 
-const FEATURES = ["sessions", "codex_app_server", "git_worktree", "git_sync", "git_review_sha", "cred_helper", "file_download", "context_usage", "session_compact", "usage", "ssh_gateway", "runtime_status", "session_move", "context_detail", "session_controls", "attachments_v2", "memory_files"];
+const FEATURES = ["sessions", "codex_app_server", "git_worktree", "git_sync", "git_review_sha", "cred_helper", "file_download", "context_usage", "session_compact", "usage", "ssh_gateway", "runtime_status", "session_move", "context_detail", "session_controls", "attachments_v2", "memory_files", "agent_spec"];
 
 /** Wires the link, command handlers, sessions, tools, git and credentials together. */
 export class Daemon {
@@ -150,6 +151,8 @@ export class Daemon {
   private readonly agyHome: string;
   /** Per-employee skill plugins (sessions/skills.ts), outside every worktree. */
   private readonly skillsRoot: string;
+  /** Sessions already told which of their agent settings their runtime ignores. */
+  private readonly notedUnsupported = new WeakSet<Session>();
   /** Per-employee plugin copies at exact versions (sessions/plugins.ts), outside every worktree. */
   private readonly pluginsRoot: string;
   private readonly isolation: Isolation;
@@ -399,7 +402,7 @@ export class Daemon {
     const session = (b: Record<string, unknown>) => `s:${b.session_id}`;
     const s = this.sessions;
     return {
-      "session.open": { lane: session, run: (b) => s.open(b as unknown as SessionOpen) },
+      "session.open": { lane: session, run: (b) => s.open(nativeOpen(b as unknown as SessionOpen)) },
       "session.release": { lane: session, run: async (b) => s.release(b as { session_id: string; open_gen: number }) },
       "session.send": { lane: session, run: (b) => s.sendMessage(b as unknown as SessionSend) },
       "session.interrupt": { run: (b) => s.interrupt(b as unknown as SessionInterrupt) },
@@ -462,21 +465,36 @@ export class Daemon {
     const f = this.sessionFolders(open, absCwd);
     const spec = f.dirs ? withSharedDirs(open, f.dirs) : open;
     const runtime = this.runtimes.get(spec.runtime);
-    const skills = runtime.nativeSkills ? materializeSkills(this.skillsRoot, spec) : null;
+    const placed = runtime.nativeSkills ? placeSkills(spec, absCwd, { skillsRoot: this.skillsRoot, agyHome: this.agyHome }) : null;
+    const skills = placed?.plugin ?? null;
+    const extraDirs = [...f.extraDirs, ...(placed?.dirs ?? [])];
     const plugins = [...materializePlugins(this.pluginsRoot, spec), ...standaloneServers(spec)];
-    const readable = [...(skills ? [skills.pluginDir] : []), ...plugins.filter((p) => p.dir).map((p) => p.dir), ...(f.dirs ? [f.dirs.project, f.dirs.shared] : [])];
+    const readable = [...(skills ? [skills.pluginDir] : []), ...(placed?.dirs ?? []), ...plugins.filter((p) => p.dir).map((p) => p.dir), ...(f.dirs ? [f.dirs.project, f.dirs.shared] : [])];
     const env: Record<string, string> = { ...this.sessionEnv(spec), ...(f.dirs ? { AGENT_TEAMS_PROJECT_DIR: f.dirs.project, AGENT_TEAMS_SHARED_DIR: f.dirs.shared } : {}) };
     const ctx: DriverContext = {
       spec,
       absCwd,
       env,
       ...(f.prompt ? { systemExtra: f.prompt } : {}),
-      ...(f.extraDirs.length ? { extraDirs: f.extraDirs } : {}),
+      ...(extraDirs.length ? { extraDirs } : {}),
       policy: this.policy(spec, absCwd, readable, f.memory),
       sink,
       log: this.o.log.child({ session: spec.session_id }),
     };
+    this.noteUnsupported(spec, sink, placed?.skipped ?? []);
     return { driver: runtime.createDriver(ctx, { skills, plugins }), ctx };
+  }
+
+  /**
+   * What the session's runtime cannot apply of its AgentSpec is ignored, never emulated (#96): a
+   * warning and one notification per session tell the user.
+   */
+  private noteUnsupported(spec: SessionOpen, sink: Session, skipped: string[]): void {
+    const unsupported = [...translate(spec).unsupported, ...skipped.map((n) => `skill ${n} (a directory of that name already exists)`)];
+    if (!unsupported.length || this.notedUnsupported.has(sink)) return;
+    this.notedUnsupported.add(sink);
+    this.o.log.warn({ session: spec.session_id, runtime: spec.runtime, unsupported }, "agent settings the runtime does not support are ignored");
+    sink.event({ kind: "notification", notification_type: "unsupported_config", message: `${spec.runtime} ignores: ${unsupported.join(", ")}`.slice(0, 500) });
   }
 
   /**
@@ -621,5 +639,6 @@ export class Daemon {
     this.credServer.unregister(id);
     this.toolhost.remove(id);
     this.live.forget(id);
+    removeAgySkills(this.agyHome, id);
   }
 }

@@ -28,7 +28,7 @@ export function materializeSkills(skillsRoot: string, spec: Pick<SessionOpen, "e
   rmSync(pluginDir, { recursive: true, force: true });
   mkdirSync(join(pluginDir, ".claude-plugin"), { recursive: true, mode: 0o700 });
   writeFileSync(join(pluginDir, ".claude-plugin", "plugin.json"), JSON.stringify({ name: SKILLS_PLUGIN, version: "1.0.0", description: "Skills of this agent-teams role" }));
-  for (const skill of skills) writeSkill(pluginDir, skill);
+  for (const skill of skills) writeSkill(join(pluginDir, "skills"), skill);
   return { pluginDir, names: skills.map((s) => `${SKILLS_PLUGIN}:${s.name}`) };
 }
 
@@ -49,9 +49,10 @@ function safeSegment(p: string): string {
   return /^\.*$/.test(s) ? `_${s}` : s;
 }
 
-function writeSkill(pluginDir: string, skill: SkillBundle): void {
+/** Writes one skill bundle as <skillsDir>/<name>/ (SKILL.md and its files); names and paths never leave it. */
+export function writeSkill(skillsDir: string, skill: SkillBundle): void {
   if (!SAFE.test(skill.name)) throw new Error(`bad skill name ${skill.name}`);
-  const dir = join(pluginDir, "skills", skill.name);
+  const dir = join(skillsDir, skill.name);
   for (const f of skill.files) {
     const abs = resolveInRoot(dir, f.path);
     if (!isInside(dir, abs) || f.path.split("/").some((p) => p.startsWith("."))) throw new Error(`bad skill file ${f.path}`);
