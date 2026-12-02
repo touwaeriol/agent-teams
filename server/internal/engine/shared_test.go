@@ -33,6 +33,21 @@ func sharedTeamWith(t *testing.T, tune func(*engine.Engine)) *team {
 	return tm
 }
 
+// drainSchedulerRuns waits until no scheduler run is left to race with a test's next step. River
+// polls every 250 ms, and the periodic job's startup run (RunOnStart) is inserted only once River
+// elects its leader, which can come after the woken runs: wait until it was inserted, then until
+// nothing (scheduled state included) is left to run.
+func (tm *team) drainSchedulerRuns(t *testing.T) {
+	t.Helper()
+	eventually(t, "scheduler runs drained", func() bool {
+		return tm.count(t, `SELECT count(*) FROM river_job WHERE kind = 'job_run' AND args->>'job' = 'scheduler'
+				AND args->>'trigger' = 'scheduled'`) > 0 &&
+			tm.count(t, `SELECT count(*) FROM at_jobs WHERE name = 'scheduler' AND runs > 0 AND running_since IS NULL`) == 1 &&
+			tm.count(t, `SELECT count(*) FROM river_job WHERE kind = 'job_run' AND args->>'job' = 'scheduler'
+				AND state IN ('available', 'pending', 'retryable', 'running', 'scheduled')`) == 0
+	})
+}
+
 // openThread opens a thread through the API and returns it with its lead's session.
 func (tm *team) openThread(t *testing.T, title string, body map[string]any) (core.ThreadView, *fakeAgent) {
 	t.Helper()

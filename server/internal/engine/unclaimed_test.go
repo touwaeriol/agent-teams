@@ -57,8 +57,9 @@ func TestReviewThreadClaimsAssignedTasks(t *testing.T) {
 //  2. Completing a generic unclaimed pooled task or another member's task is refused with "is not yours",
 //     stating the task's current status, owner/assignee, unmet dependencies, and the caller's own task.
 //
-// The periodic sweep is off: a sweep landing between inserting t2/t3 and completing t2 would claim
-// both itself (t2 → dev-1, t3 → dev-2) and break the claim-on-complete steps below.
+// No scheduler run may land between inserting t2/t3 and completing t2: it would claim both itself
+// (t2 → dev-1, t3 → dev-2) and break the claim-on-complete steps below. The periodic sweep is off,
+// and the startup run (RunOnStart) and the runs kicked by completing t1 are drained first.
 func TestCompleteUnclaimedNamedTaskAndNotYoursDetail(t *testing.T) {
 	tm := sharedTeamWith(t, func(e *engine.Engine) { e.Sched.Interval = time.Hour })
 	th, lead := tm.openThread(t, "Ownership", nil)
@@ -66,6 +67,7 @@ func TestCompleteUnclaimedNamedTaskAndNotYoursDetail(t *testing.T) {
 	dev1, _ := startTask(t, tm, "dev-1", "warmup")
 	dev1.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "warmup done"})
 	lead.expectSend("[Task t1 · dev-1 · done]")
+	tm.drainSchedulerRuns(t)
 
 	if err := tm.w.e.Core.InTx(tm.w.ctx, func(tx *core.Tx) error {
 		threadRow, err := core.ThreadByID(tm.w.ctx, tx, th.ID)
