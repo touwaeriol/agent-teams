@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -33,7 +34,10 @@ type fakeGitHub struct {
 	pulls     map[string]*fakePR
 	prs       int
 	n         int
-	files     map[string]string // "repo:path" → content, served by contents and git/trees at any ref
+	files     map[string]string   // "repo:path" → content, served by contents and git/trees at any ref
+	parents   map[string][]string // commit → parents (merges and created commits record theirs; tests declare others)
+	trees     map[string]string   // created commit → its tree (others: "tree-<sha>")
+	commits   []string            // commits created with POST git/commits, in order
 
 	latency    time.Duration  // added to every request (a slow GitHub)
 	mergeFail  map[string]int // "repo#n" → HTTP status PUT .../merge answers instead of merging
@@ -44,7 +48,8 @@ type fakeGitHub struct {
 
 func newFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
 	f := &fakeGitHub{refs: map[string]string{"o/r:main": "sha-main", "o/web:main": "sha-web-main", "o/web:dev": "sha-web-dev"},
-		conflicts: map[string]bool{}, mergeFail: map[string]int{}, checks: map[string][]map[string]any{}, pulls: map[string]*fakePR{}, files: map[string]string{}}
+		conflicts: map[string]bool{}, mergeFail: map[string]int{}, checks: map[string][]map[string]any{}, pulls: map[string]*fakePR{}, files: map[string]string{},
+		parents: map[string][]string{}, trees: map[string]string{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /user", f.user)
 	mux.HandleFunc("GET /repos/{o}/{r}", func(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +68,8 @@ func newFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
 	mux.HandleFunc("PUT /repos/{o}/{r}/pulls/{n}/merge", f.mergePR)
 	mux.HandleFunc("GET /repos/{o}/{r}/contents/{path...}", f.contents)
 	mux.HandleFunc("GET /repos/{o}/{r}/git/trees/{ref...}", f.tree)
+	mux.HandleFunc("GET /repos/{o}/{r}/git/commits/{sha}", f.getCommit)
+	mux.HandleFunc("POST /repos/{o}/{r}/git/commits", f.createCommit)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		d := f.latency
@@ -144,9 +151,17 @@ func (f *fakeGitHub) createRef(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fakeGitHub) updateRef(w http.ResponseWriter, r *http.Request) {
-	var body struct{ SHA string }
+	var body struct {
+		SHA   string
+		Force bool
+	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	f.setRefIn(repoOf(r), r.PathValue("ref"), body.SHA)
+	ref := r.PathValue("ref")
+	if old, ok := f.refIn(repoOf(r), ref); ok && strings.HasPrefix(ref, "panel/") && !body.Force && !f.isAncestor(old, body.SHA) {
+		write(w, 422, map[string]string{"message": "Update is not a fast forward"})
+		return
+	}
+	f.setRefIn(repoOf(r), ref, body.SHA)
 	write(w, 200, map[string]any{})
 }
 
@@ -170,6 +185,7 @@ func (f *fakeGitHub) merge(w http.ResponseWriter, r *http.Request) {
 	}
 	f.n++
 	sha := fmt.Sprintf("sha-merge-%d", f.n)
+	f.parents[sha] = []string{f.refs[key(repo, body.Base)], f.refs[key(repo, body.Head)]}
 	f.refs[key(repo, body.Base)] = sha
 	f.merges = append(f.merges, repo+":"+body.Head+"→"+body.Base)
 	write(w, 201, map[string]string{"sha": sha})
@@ -185,11 +201,12 @@ func (f *fakeGitHub) compare(w http.ResponseWriter, r *http.Request) {
 	if sha, ok := f.refIn(repo, head); ok {
 		head = sha
 	}
+	status := f.relation(base, head)
 	if base == head || (strings.HasPrefix(base, "sha-merge-") && (head == "sha-main" || head == "sha-web-main" || head == "sha-web-dev")) {
-		write(w, 200, map[string]any{"ahead_by": 0, "files": []any{}})
+		write(w, 200, map[string]any{"ahead_by": 0, "files": []any{}, "status": status})
 		return
 	}
-	write(w, 200, map[string]any{"ahead_by": 1, "files": []map[string]string{{"filename": "src/" + spec + ".go"}}})
+	write(w, 200, map[string]any{"ahead_by": 1, "files": []map[string]string{{"filename": "src/" + spec + ".go"}}, "status": status})
 }
 
 func (f *fakeGitHub) checkRuns(w http.ResponseWriter, r *http.Request) {
@@ -346,4 +363,87 @@ func (f *fakeGitHub) tree(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	write(w, 200, map[string]any{"tree": entries, "truncated": false})
+}
+
+// commit declares a commit's parents (the history IsAncestor walks).
+func (f *fakeGitHub) commit(sha string, parents ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.parents[sha] = parents
+}
+
+// isAncestor walks the declared history: a is b or one of its ancestors.
+func (f *fakeGitHub) isAncestor(a, b string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	seen := map[string]bool{}
+	for todo := []string{b}; len(todo) > 0; {
+		c := todo[0]
+		todo = todo[1:]
+		if c == a {
+			return true
+		}
+		if !seen[c] {
+			seen[c] = true
+			todo = append(todo, f.parents[c]...)
+		}
+	}
+	return false
+}
+
+// relation is GitHub compare's status of head against base.
+func (f *fakeGitHub) relation(base, head string) string {
+	switch {
+	case base == head:
+		return "identical"
+	case f.isAncestor(base, head):
+		return "ahead"
+	case f.isAncestor(head, base):
+		return "behind"
+	}
+	return "diverged"
+}
+
+func (f *fakeGitHub) getCommit(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	tree := cmp.Or(f.trees[r.PathValue("sha")], "tree-"+r.PathValue("sha"))
+	f.mu.Unlock()
+	write(w, 200, map[string]any{"sha": r.PathValue("sha"), "tree": map[string]string{"sha": tree}})
+}
+
+func (f *fakeGitHub) createCommit(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Tree    string   `json:"tree"`
+		Parents []string `json:"parents"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	f.mu.Lock()
+	f.n++
+	sha := fmt.Sprintf("sha-commit-%d", f.n)
+	f.parents[sha] = body.Parents
+	f.trees[sha] = body.Tree
+	f.commits = append(f.commits, sha)
+	f.mu.Unlock()
+	write(w, 201, map[string]any{"sha": sha})
+}
+
+// created lists the commits made with POST git/commits.
+func (f *fakeGitHub) created() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.commits...)
+}
+
+// parentsOf is a commit's recorded parents.
+func (f *fakeGitHub) parentsOf(sha string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.parents[sha]...)
+}
+
+// treeOf is the tree a created commit was made with.
+func (f *fakeGitHub) treeOf(sha string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.trees[sha]
 }

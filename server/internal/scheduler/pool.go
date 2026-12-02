@@ -216,6 +216,9 @@ func (s *Scheduler) Retry(ctx context.Context, tx *core.Tx, task core.Task) (cor
 	if err := checkGroupRetry(task); err != nil {
 		return task, err
 	}
+	if err := panelRetry(ctx, tx, task); err != nil {
+		return task, err
+	}
 	if err := checkDeps(ctx, tx, task.ConversationID, task.DependsOn); err != nil {
 		return task, err
 	}

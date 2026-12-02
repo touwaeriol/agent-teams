@@ -4027,6 +4027,14 @@
               "null"
             ]
           },
+          "panel_branch": {
+            "description": "The panel branch that lands or absorbs the meeting's candidates ('' when none)",
+            "type": "string"
+          },
+          "panel_state": {
+            "description": "State of panel_branch: open, merged or dropped ('' when none)",
+            "type": "string"
+          },
           "participants": {
             "items": {
               "$ref": "#/components/schemas/MeetingAttendeeView"
@@ -4111,6 +4119,8 @@
           "last_said_at",
           "result",
           "record_id",
+          "panel_branch",
+          "panel_state",
           "created_by",
           "created_at"
         ],

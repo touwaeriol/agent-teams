@@ -151,6 +151,19 @@ func CancelActiveMerges(ctx context.Context, tx *Tx, threadID, reason string) ([
 		WHERE thread_id = $1 AND `+activeMerge+` RETURNING `+mergeCols, threadID, reason)
 }
 
+// CancelBranchMerges cancels the queued or in-flight merge entries of a branch of the thread (a
+// dropped panel branch).
+func CancelBranchMerges(ctx context.Context, tx *Tx, threadID, branch, reason string) ([]MergeEntry, error) {
+	return rawAll[MergeEntry](ctx, tx, `UPDATE at_merge_queue SET status = 'cancelled', error = $3, updated_at = now()
+		WHERE thread_id = $1 AND head_branch = $2 AND `+activeMerge+` RETURNING `+mergeCols, threadID, branch, reason)
+}
+
+// CancelledTrials lists the cancelled entries of a branch of the thread that left a trial branch.
+func CancelledTrials(ctx context.Context, q DB, threadID, branch string) ([]MergeEntry, error) {
+	return rawAll[MergeEntry](ctx, q, `SELECT `+mergeCols+` FROM at_merge_queue WHERE thread_id = $1 AND head_branch = $2
+		AND status = 'cancelled' AND trial_branch <> ''`, threadID, branch)
+}
+
 // InsertMerge enqueues an entry for one repository.
 func InsertMerge(ctx context.Context, tx *Tx, threadID string, taskID *string, employee, repo, headBranch string) (MergeEntry, error) {
 	return rawOne[MergeEntry](ctx, tx, `INSERT INTO at_merge_queue (id, thread_id, task_id, employee, repo, head_branch)

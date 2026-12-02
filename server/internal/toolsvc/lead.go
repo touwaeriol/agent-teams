@@ -62,6 +62,9 @@ func (s *Service) assignTask(ctx context.Context, tx *core.Tx, c *call) (Result,
 	if err != nil {
 		return Result{}, err
 	}
+	if err := s.checkTarget(ctx, tx, t, derefAs(in.TargetBranch), kind, derefAs(in.Group)); err != nil {
+		return Result{}, err
+	}
 	task, pooled, err := s.sched.Assign(ctx, tx, scheduler.Assignment{Thread: t, Assignee: in.Assignee, Instruction: instruction,
 		Main: in.Main, DependsOn: deps, Kind: kind, CreatedBy: "lead", Attachments: files,
 		Bind: core.TaskBinding{Agent: deref(in.Agent), Model: deref(in.Model)}, Group: derefAs(in.Group),
@@ -216,9 +219,34 @@ func (s *Service) enqueueMerge(ctx context.Context, tx *core.Tx, c *call) (Resul
 	if in.Base != nil && in.Repo == nil {
 		return Result{}, refuse("base needs repo too")
 	}
-	if err := s.sched.CheckMerge(ctx, tx, t, task); err != nil {
+	suspects, err := s.sched.CheckMerge(ctx, tx, t, task)
+	if err != nil {
 		return Result{}, err
 	}
+	if len(suspects) == 0 {
+		return s.enqueue(ctx, tx, t, task, in)
+	}
+	return Result{Later: func(ctx context.Context) Result {
+		if err := s.deliv.CheckCandidates(ctx, t, task, suspects); err != nil {
+			return failure(err)
+		}
+		var res Result
+		err := s.core.InTx(ctx, func(tx *core.Tx) error {
+			task, err := s.mergeTask(ctx, tx, t, in)
+			if err == nil {
+				res, err = s.enqueue(ctx, tx, t, task, in)
+			}
+			return err
+		})
+		if err != nil {
+			return failure(err)
+		}
+		return res
+	}}, nil
+}
+
+// enqueue queues the task's branch (enqueue_merge once its checks passed).
+func (s *Service) enqueue(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, in protocol.EnqueueMergeInput) (Result, error) {
 	entries, pos, err := s.deliv.Enqueue(ctx, tx, t, task, delivery.MergeRequest{Repo: deref(in.Repo), Base: deref(in.Base)})
 	if err != nil {
 		return Result{}, refuseMerge(err)

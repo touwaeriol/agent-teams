@@ -25,10 +25,10 @@ type GroupHold struct {
 
 // GroupFacts are the group facts of a project's live threads that use groups.
 type GroupFacts struct {
-	Takers map[string][]GroupRef           // GroupKey(conversation, group) → tasks of it taken or named
-	Holds  map[string]map[string]GroupHold // conversation → member → hold
-	Panels map[string][]string             // GroupKey(conversation, branch) → the groups the panel branch absorbs
-	Closed map[string]bool                 // GroupKey(conversation, group) of a group whose panel branch merged or was dropped
+	Takers  map[string][]GroupRef           // GroupKey(conversation, group) → tasks of it taken or named
+	Holds   map[string]map[string]GroupHold // conversation → member → hold
+	Panels  map[string][]string             // GroupKey(conversation, branch) → the groups the panel branch absorbs
+	InPanel map[string]Panel                // GroupKey(conversation, group) → the panel branch absorbing it (the latest; whatever its state)
 }
 
 // GroupKey keys a group or panel branch of a conversation.
@@ -53,7 +53,7 @@ const unabsorbed = `x.task_group <> '' AND x.kind NOT IN ('review','decision','m
 // LoadGroupFacts reads the group facts of project projectID ("" thread: every live thread using groups).
 func LoadGroupFacts(ctx context.Context, q DB, projectID, threadID string) (GroupFacts, error) {
 	f := GroupFacts{Takers: map[string][]GroupRef{}, Holds: map[string]map[string]GroupHold{}, Panels: map[string][]string{},
-		Closed: map[string]bool{}}
+		InPanel: map[string]Panel{}}
 	type row struct {
 		ConversationID, Name, Member, Task, State string
 		Groups                                    []string `gorm:"serializer:jsonb"`
@@ -85,7 +85,7 @@ func LoadGroupFacts(ctx context.Context, q DB, projectID, threadID string) (Grou
 	for _, r := range panels {
 		f.Panels[GroupKey(r.ConversationID, r.Name)] = r.Groups
 		for _, g := range r.Groups {
-			f.Closed[GroupKey(r.ConversationID, g)] = f.Closed[GroupKey(r.ConversationID, g)] || r.State != "open"
+			f.InPanel[GroupKey(r.ConversationID, g)] = Panel{ConversationID: r.ConversationID, Branch: r.Name, State: r.State}
 		}
 	}
 	return f, err

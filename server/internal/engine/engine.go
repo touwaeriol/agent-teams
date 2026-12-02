@@ -133,6 +133,10 @@ func New(d Deps) (*Engine, error) {
 		_, err := e.Delivery.Push(ctx, tx, emp, t, map[string]any{"auto": true, "record_task": task.ID, "thread_id": t.ID})
 		return err
 	}
+	e.Sched.SettlePanels = func(ctx context.Context, threadID string) {
+		go e.Delivery.SettlePanels(context.WithoutCancel(ctx), threadID)
+	}
+	e.Tools.Panels = e.Tools.PanelSide()
 	e.Orch.ThreadEnded = e.Delivery.ThreadEnded
 	e.Orch.Rules = e.Approvals.Rules
 	e.Orch.ChatAnswers = e.Tools.NoteChatReply

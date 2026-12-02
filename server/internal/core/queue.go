@@ -214,6 +214,8 @@ func ClaimableTasks(ctx context.Context, q DB, projectID string, roles []string)
 			row_number() OVER (PARTITION BY t.role ORDER BY t.priority, t.downstream DESC, t.ready_at, t.created_at) AS rank
 		FROM at_tasks t JOIN at_threads th ON th.id = t.thread_id
 		WHERE th.project_id = $1 AND `+ClaimingThread+` AND t.status = 'pending' AND `+TaskReady+`
+			AND (t.target_branch = '' OR EXISTS (SELECT 1 FROM at_panels p WHERE p.conversation_id = t.conversation_id
+				AND p.branch = t.target_branch AND p.ready))
 			AND t.role = ANY($2::text[])) q
 		WHERE rank <= $3 ORDER BY priority, downstream DESC, ready, created_at`, projectID, store.TextArray(roles), QueueLimit)
 }

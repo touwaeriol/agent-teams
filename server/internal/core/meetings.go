@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -363,6 +364,8 @@ type MeetingView struct {
 	LastSaidAt   *time.Time            `json:"last_said_at"`
 	Result       *MeetingResult        `json:"result"`
 	RecordID     string                `json:"record_id" doc:"The review record deliverable ('' until it ends)"`
+	PanelBranch  string                `json:"panel_branch" doc:"The panel branch that lands or absorbs the meeting's candidates ('' when none)"`
+	PanelState   string                `json:"panel_state" doc:"State of panel_branch: open, merged or dropped ('' when none)"`
 	CreatedBy    string                `json:"created_by"`
 	CreatedAt    time.Time             `json:"created_at"`
 }
@@ -390,14 +393,56 @@ func MeetingViewOf(m Meeting, threadNo int) MeetingView {
 // EvMeeting carries a MeetingView when a meeting changes (the meeting card follows it).
 const EvMeeting = "meeting"
 
+// MeetingViewIn renders a meeting with the state of its panel branch.
+func MeetingViewIn(ctx context.Context, q DB, m Meeting, threadNo int) (MeetingView, error) {
+	v := MeetingViewOf(m, threadNo)
+	p, ok, err := MeetingPanel(ctx, q, m)
+	if ok {
+		v.PanelBranch, v.PanelState = p.Branch, p.State
+	}
+	return v, err
+}
+
 // EmitMeeting emits the meeting's current view.
 func (tx *Tx) EmitMeeting(ctx context.Context, m Meeting) error {
+	_, err := tx.emitMeeting(ctx, m)
+	return err
+}
+
+func (tx *Tx) emitMeeting(ctx context.Context, m Meeting) (MeetingView, error) {
 	th, err := ThreadByID(ctx, tx, m.ConversationID)
 	if err != nil {
-		return err
+		return MeetingView{}, err
 	}
-	_, err = tx.Emit(ctx, th.ProjectID, &th.ID, EvMeeting, "", map[string]any{"thread_no": th.No, "meeting": MeetingViewOf(m, th.No)})
-	return err
+	v, err := MeetingViewIn(ctx, tx, m, th.No)
+	if err != nil {
+		return v, err
+	}
+	_, err = tx.Emit(ctx, th.ProjectID, &th.ID, EvMeeting, "", map[string]any{"thread_no": th.No, "meeting": v})
+	return v, err
+}
+
+// MeetingChanged emits the meeting's view and updates its chat card in place; false when the
+// meeting has no card yet.
+func (tx *Tx) MeetingChanged(ctx context.Context, th Thread, m Meeting) (MeetingView, bool, error) {
+	v, err := tx.emitMeeting(ctx, m)
+	if err != nil {
+		return v, false, err
+	}
+	card, err := MeetingCard(ctx, tx, th.ID, m.ID)
+	if err != nil {
+		return v, false, ignoreNotFound(err)
+	}
+	updated, err := UpdateCard(ctx, tx, card.ID, MeetingCardText(m), map[string]any{"meeting_id": m.ID, "meeting": v})
+	if err == nil {
+		err = tx.EmitMessage(ctx, th.ProjectID, &th.ID, updated)
+	}
+	return v, true, err
+}
+
+// MeetingCardText is the text of a meeting's chat card.
+func MeetingCardText(m Meeting) string {
+	return fmt.Sprintf("会议 %s：%s（%s）", m.ID, m.Topic, m.State)
 }
 
 // CardMeeting is the chat card kind of a meeting (one card per meeting, updated in place).

@@ -545,6 +545,8 @@ func endText(th core.Thread, m core.Meeting) string {
 	switch {
 	case r.LandingTask != "":
 		fmt.Fprintf(&b, "; panel branch %s (being created); landing task %s assigned to %s.", r.PanelBranch, r.LandingTask, m.Lander)
+	case r.Synth == "none" && r.Reason != "":
+		fmt.Fprintf(&b, "; nothing is kept, but %s; drop_group the groups yourself.", r.Reason)
 	case r.Synth == "none":
 		b.WriteString("; nothing is kept: the candidates are absorbed without changes.")
 	case r.Reason != "":
@@ -570,12 +572,21 @@ func (s *Service) land(ctx context.Context, tx *core.Tx, th core.Thread, m *core
 		if s.Panels == nil {
 			return nil
 		}
-		return s.Panels.Drop(ctx, tx, th, *m)
+		err := s.Panels.Drop(ctx, tx, th, *m)
+		if errors.Is(err, scheduler.ErrGroupRule) { // the result stands: the lead drops the groups (endText says why)
+			m.Result.Reason = fmt.Sprintf("候选没能自动放弃：%v", err)
+			return nil
+		}
+		return err
 	}
 	if m.Lander == "" {
 		return nil
 	}
 	branch, err := s.landingBranch(ctx, tx, th, *m)
+	if errors.Is(err, scheduler.ErrGroupRule) { // the result stands: the lead lands it (endText says why)
+		m.Result.Reason = fmt.Sprintf("落地任务没能自动派给 %s：%v", m.Lander, err)
+		return nil
+	}
 	if err != nil || branch == "" {
 		return err
 	}
@@ -619,25 +630,12 @@ func (s *Service) landingBranch(ctx context.Context, tx *core.Tx, th core.Thread
 
 // meetingChanged emits the meeting's view and keeps its chat card (one per meeting) up to date.
 func (s *Service) meetingChanged(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting) error {
-	if err := tx.EmitMeeting(ctx, m); err != nil {
-		return err
-	}
-	view := core.MeetingViewOf(m, th.No)
-	meta := map[string]any{"meeting_id": m.ID, "meeting": view}
-	content := fmt.Sprintf("会议 %s：%s（%s）", m.ID, m.Topic, m.State)
-	card, err := core.MeetingCard(ctx, tx, th.ID, m.ID)
-	if err == nil {
-		updated, err := core.UpdateCard(ctx, tx, card.ID, content, meta)
-		if err != nil {
-			return err
-		}
-		return tx.EmitMessage(ctx, th.ProjectID, &th.ID, updated)
-	}
-	if err := ignoreMissing(err); err != nil {
+	view, carded, err := tx.MeetingChanged(ctx, th, m)
+	if err != nil || carded {
 		return err
 	}
 	msg, err := core.InsertMessage(ctx, tx, core.NewMessage{ConversationID: th.ID, Role: "system", Author: "platform",
-		Kind: core.CardMeeting, Content: content, Meta: meta})
+		Kind: core.CardMeeting, Content: core.MeetingCardText(m), Meta: map[string]any{"meeting_id": m.ID, "meeting": view}})
 	if err != nil {
 		return err
 	}

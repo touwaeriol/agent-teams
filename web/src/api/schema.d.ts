@@ -4140,6 +4140,10 @@ export interface components {
             max_turns: number;
             /** Format: date-time */
             opened_at: string | null;
+            /** @description The panel branch that lands or absorbs the meeting's candidates ('' when none) */
+            panel_branch: string;
+            /** @description State of panel_branch: open, merged or dropped ('' when none) */
+            panel_state: string;
             participants: components["schemas"]["MeetingAttendeeView"][] | null;
             /** @description The review record deliverable ('' until it ends) */
             record_id: string;
