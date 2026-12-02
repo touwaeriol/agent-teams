@@ -126,7 +126,7 @@ func GroupTasks(ctx context.Context, q DB, conversationID string, groups []strin
 // not reported yet.
 func PendingPushes(ctx context.Context, q DB, taskIDs []string) (int, error) {
 	var n int
-	err := q.Gorm(ctx).Raw(`SELECT count(*) FROM at_node_commands WHERE type = 'git.push' AND status IN ('pending','sent')
+	err := q.Gorm(ctx).Raw(`SELECT count(*) FROM at_node_commands WHERE type = 'git.push' AND status IN ('pending','sent','acked')
 		AND meta->>'record_task' = ANY(?)`, store.TextArray(taskIDs)).Scan(&n).Error
 	return n, err
 }

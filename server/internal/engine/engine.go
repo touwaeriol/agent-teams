@@ -133,7 +133,6 @@ func New(d Deps) (*Engine, error) {
 		_, err := e.Delivery.Push(ctx, tx, emp, t, map[string]any{"auto": true, "record_task": task.ID, "thread_id": t.ID})
 		return err
 	}
-	e.Sched.MirrorPanel = e.Delivery.MirrorPanel
 	e.Sched.SettlePanels = func(ctx context.Context, threadID string) {
 		go e.Delivery.SettlePanels(context.WithoutCancel(ctx), threadID)
 	}

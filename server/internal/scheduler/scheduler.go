@@ -46,9 +46,6 @@ type Scheduler struct {
 	// PushTask is PushWork for a task's sake: the push records what it delivered as the task's
 	// pushed (a cancelled group candidate, #93 §4.3).
 	PushTask func(ctx context.Context, tx *core.Tx, e core.Employee, t core.Thread, task core.Task) error
-	// MirrorPanel checks a landing task's push absorbs its panel branch's candidates and
-	// fast-forwards the panel branch to it (remote; an error refuses the complete, #93 §4.2).
-	MirrorPanel func(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task, pushed map[string]string) error
 	// SettlePanels does the remote side of a thread's panel branches (after a commit).
 	SettlePanels func(ctx context.Context, threadID string)
 	// AutoPushEvery throttles PushWork per member.
@@ -75,7 +72,6 @@ func New(cs *core.Store, orch *orchestrator.Orchestrator, se *status.Engine, hub
 		TaskStarted:    func(context.Context, *core.Tx, core.Task) error { return nil },
 		PushWork:       func(context.Context, *core.Tx, core.Employee, core.Thread) error { return nil },
 		PushTask:       func(context.Context, *core.Tx, core.Employee, core.Thread, core.Task) error { return nil },
-		MirrorPanel:    func(context.Context, *core.Tx, core.Thread, core.Task, map[string]string) error { return nil },
 		SettlePanels:   func(context.Context, string) {},
 		AutoPushEvery:  5 * time.Minute,
 		UnclaimedAfter: DefaultUnclaimedAfter,

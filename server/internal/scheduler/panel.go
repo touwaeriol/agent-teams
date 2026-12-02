@@ -171,18 +171,10 @@ func (s *Scheduler) settleAfter(tx *core.Tx, threadID string) {
 	tx.AfterCommit(func(ctx context.Context) { s.SettlePanels(ctx, threadID) })
 }
 
-// landOnPanel is complete_task's step for a task on a panel branch (§4.2 step 4): the absorption
-// check and the fast-forward of the panel branch to the pushed head (MirrorPanel: remote, before
-// any state change, so a refusal leaves the task as it was), then the task's branch is the panel
-// branch: the review and the merge queue take it from there.
-func (s *Scheduler) landOnPanel(ctx context.Context, tx *core.Tx, task core.Task, out Outcome) (core.Task, error) {
-	th, err := core.ThreadByID(ctx, tx, task.ConversationID)
-	if err != nil {
-		return task, err
-	}
-	if err := s.MirrorPanel(ctx, tx, th, task, out.Pushed); err != nil {
-		return task, err
-	}
+// landOnPanel: a landing task's push was checked and mirrored onto its panel branch before
+// complete (delivery.MirrorPanel, outside the transaction); its branch is the panel branch now, so
+// the review and the merge queue take that.
+func (s *Scheduler) landOnPanel(ctx context.Context, tx *core.Tx, task core.Task, _ Outcome) (core.Task, error) {
 	return core.UpdateTask(ctx, tx, task, map[string]any{"branch": task.TargetBranch})
 }
 

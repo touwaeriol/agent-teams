@@ -192,3 +192,19 @@ func (s *Service) cancelGroupTasks(ctx context.Context, tx *core.Tx, t core.Thre
 func dependsOnAny(t core.Task, ids []string) bool {
 	return slices.ContainsFunc(t.DependsOn, func(d string) bool { return slices.Contains(ids, d) })
 }
+
+// landThenComplete is complete_task of a landing task once its push reported (§4.2 step 4, §4.5):
+// the absorption check and the fast-forward of the panel branch run outside any transaction; a
+// refusal answers the call and leaves the task as it was, else the task is completed.
+func (s *Service) landThenComplete(ctx context.Context, meta map[string]any, out scheduler.Outcome) {
+	mirrored := s.deliv.MirrorPanel(ctx, str(meta["thread_id"]), str(meta["task_id"]), out.Pushed)
+	err := s.core.InTx(ctx, func(tx *core.Tx) error {
+		if mirrored != nil {
+			return s.Complete(ctx, tx, str(meta["session_id"]), str(meta["call_id"]), failure(mirrored))
+		}
+		return s.completeWith(ctx, tx, meta, out)
+	})
+	if err != nil {
+		s.log.Warn("landing complete", "task_id", str(meta["task_id"]), "err", err)
+	}
+}

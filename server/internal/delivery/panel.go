@@ -334,10 +334,18 @@ func errLanding(format string, a ...any) error {
 	return fmt.Errorf("%w：%s", scheduler.ErrTaskState, fmt.Sprintf(format, a...))
 }
 
-// MirrorPanel (scheduler.MirrorPanel, §4.2 step 4): every candidate head of the panel's groups
+// MirrorPanel (§4.2 step 4; outside any transaction): every candidate head of the panel's groups
 // must be in the pushed head of its repository, then the panel branch fast-forwards to it.
-func (e *Engine) MirrorPanel(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, pushed map[string]string) error {
-	p, err := core.PanelByBranch(ctx, tx, t.ID, task.TargetBranch)
+func (e *Engine) MirrorPanel(ctx context.Context, threadID, taskID string, pushed map[string]string) error {
+	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
+	if err != nil {
+		return err
+	}
+	task, err := core.TaskByID(ctx, e.core.Pool, threadID, taskID)
+	if err != nil {
+		return err
+	}
+	p, err := core.PanelByBranch(ctx, e.core.Pool, t.ID, task.TargetBranch)
 	if err != nil {
 		return errLanding("汇总分支 %s 不存在", task.TargetBranch)
 	}
@@ -345,7 +353,7 @@ func (e *Engine) MirrorPanel(ctx context.Context, tx *core.Tx, t core.Thread, ta
 	if err != nil {
 		return err
 	}
-	heads, err := e.absorbSet(ctx, tx, t, p.Groups, repos)
+	heads, err := e.absorbSet(ctx, e.core.Pool, t, p.Groups, repos)
 	if err != nil {
 		return errLanding("平台暂时读不了候选分支（%v），请稍后重新 complete_task", err)
 	}

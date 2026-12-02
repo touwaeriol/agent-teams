@@ -1,0 +1,360 @@
+package engine_test
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	protocol "github.com/touwaeriol/agent-teams/protocol"
+
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
+)
+
+// panelWorld: a project with the repository o/r, two devs and a reviewer (the review gate on), on
+// a node that syncs worktrees before a task (git_sync); one thread, its lead started.
+type panelWorld struct {
+	*team
+	gh     *fakeGitHub
+	th     core.ThreadView
+	lead   *fakeAgent
+	agents map[string]*fakeAgent
+}
+
+func newPanelWorld(t *testing.T) *panelWorld {
+	t.Helper()
+	gh, ghSrv := newFakeGitHub(t)
+	w := newWorld(t, ghSrv)
+	tm := &team{w: w, b: w.signUp("panel@example.com")}
+	var node nodeCreated
+	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
+	var roles struct{ Roles []store.Role }
+	tm.b.must(200, "GET", "/api/roles", nil, &roles)
+	reviewer := roles.Roles[2]
+	reviewer.ID, reviewer.Role, reviewer.Title, reviewer.Count, reviewer.Gate = "", "reviewer", "审查", 1, "review"
+	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": append(roles.Roles, reviewer)}, nil)
+	var conn struct{ ID string }
+	tm.b.must(201, "POST", "/api/git/connections", map[string]string{"name": "gh", "token": "ghp_good"}, &conn)
+	var project struct{ ID string }
+	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "web",
+		"repos": []map[string]any{{"repo": "o/r", "git_connection_id": conn.ID}}}, &project)
+	tm.projectID = project.ID
+	tm.n = w.connect(node.Token, nodetest.Options{Features: reviewFeatures})
+	pw := &panelWorld{team: tm, gh: gh, agents: map[string]*fakeAgent{}}
+	tm.b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Panel", "brief": "do panel"}, &pw.th)
+	pw.lead, _ = expectOpen(t, w, tm.n, "lead-1")
+	answerPrepares(t, w, tm.n)
+	pw.lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "todo"}}})
+	return pw
+}
+
+// sync answers the pre-task sync of member (head: the commit it checks out) and returns it.
+func (pw *panelWorld) sync(t *testing.T, member, head string) protocol.GitPrepare {
+	t.Helper()
+	ctx, cancel := pw.w.waitCtx()
+	defer cancel()
+	f, err := pw.n.Wait(ctx, protocol.TypeGitPrepare, func(f nodetest.Frame) bool {
+		return strings.Contains(string(f.Body), `"sync"`) && strings.Contains(string(f.Body), member)
+	})
+	if err != nil {
+		t.Fatalf("no sync for %s: %v", member, err)
+	}
+	var p protocol.GitPrepare
+	_ = f.Decode(&p)
+	r := protocol.GitResult{JobID: p.JobID, Ok: true, HeadSHA: &head, Sync: &protocol.GitResultSync{Action: protocol.GitResultSyncActionCheckout, HeadSHA: head}}
+	if _, err := pw.n.Send(ctx, protocol.TypeGitResult, r); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// take waits for the brief of the task (needle): the first time its session opens, later its
+// worktree is synced first (returned).
+func (pw *panelWorld) take(t *testing.T, member, needle, head string) (*fakeAgent, protocol.GitPrepare) {
+	t.Helper()
+	if a := pw.agents[member]; a != nil {
+		p := pw.sync(t, member, head)
+		a.expectSend(needle)
+		return a, p
+	}
+	a, _ := startTask(t, pw.team, member, needle) // a first task: the worktree is created, not synced
+	answerPrepares(t, pw.w, pw.n)
+	pw.agents[member] = a
+	return a, protocol.GitPrepare{}
+}
+
+// complete calls complete_task, answers its push to the member branch with sha and returns the result.
+func (pw *panelWorld) complete(t *testing.T, member, task, sha string, args ...string) protocol.ToolResult {
+	t.Helper()
+	extra := ""
+	if len(args) > 0 {
+		extra = args[0]
+	}
+	a := pw.agents[member]
+	callID := a.startCall("complete_task", `{"task_id":"`+task+`","summary":"done `+task+`"`+extra+`}`)
+	push(t, pw.w, pw.gh, pw.n, "thread/1/"+member, sha)
+	return a.result(callID)
+}
+
+// candidates: t1 (group g1) by dev-1 pushed sha-a, t2 (group g2) by dev-2 pushed sha-b.
+func (pw *panelWorld) candidates(t *testing.T, g1, g2 string) {
+	t.Helper()
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "cand A", "main": "做", "group": g1})
+	pw.take(t, "dev-1", "cand A", "sha-main")
+	if res := pw.complete(t, "dev-1", "t1", "sha-a"); !res.Ok {
+		t.Fatalf("t1: %s", text(res))
+	}
+	pw.lead.expectSend("[Task t1 · dev-1 · done] (group " + g1 + ")")
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "cand B", "main": "做", "group": g2})
+	pw.take(t, "dev-2", "cand B", "sha-main")
+	if res := pw.complete(t, "dev-2", "t2", "sha-b"); !res.Ok {
+		t.Fatalf("t2: %s", text(res))
+	}
+	pw.lead.expectSend("[Task t2 · dev-2 · done] (group " + g2 + ")")
+}
+
+func (pw *panelWorld) panel(t *testing.T, branch string) core.Panel {
+	t.Helper()
+	p, err := core.PanelByBranch(pw.w.ctx, pw.w.e.Core.Pool, pw.th.ID, branch)
+	if err != nil {
+		t.Fatalf("panel %s: %v", branch, err)
+	}
+	return p
+}
+
+// meetingRow inserts an ended (or waiting) meeting referring to the tasks.
+func (pw *panelWorld) meetingRow(t *testing.T, id, state string, tasks ...string) {
+	t.Helper()
+	refs := make([]core.MeetingRef, len(tasks))
+	for i, x := range tasks {
+		refs[i] = core.MeetingRef{Task: x}
+	}
+	pw.sql(t, `INSERT INTO at_meetings (conversation_id, id, topic, refs, participants, writer, host, state, created_by)
+		VALUES ($1, $2, 'review', $3, '[]', '{}', '{}', $4, 'lead-1')`, pw.th.ID, id, string(must(json.Marshal(refs))), state)
+}
+
+// landReviewed lands g1's candidates (t1, t2) on panel/1/g1 with dev-1 (t3) up to a passed review:
+//   - the landing task waits for the branch, then syncs onto it;
+//   - a push that misses a candidate is refused with the commands to absorb it;
+//   - a push that has both is mirrored onto the panel branch and reviewed there.
+func (pw *panelWorld) landReviewed(t *testing.T) {
+	t.Helper()
+	pw.candidates(t, "g1", "g1")
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "land g1", "main": "做", "target_branch": "panel/1/g1"})
+	eventually(t, "panel branch created", func() bool {
+		sha, _ := pw.gh.ref("panel/1/g1")
+		return pw.panel(t, "panel/1/g1").Ready && sha == "sha-main"
+	})
+	if _, p := pw.take(t, "dev-1", "land g1", "sha-main"); p.Sync == nil || p.Sync.Ref != "panel/1/g1" {
+		t.Fatalf("landing sync %+v", p.Sync)
+	}
+	pw.gh.commit("sha-l1", "sha-main", "sha-a")
+	res := pw.complete(t, "dev-1", "t3", "sha-l1")
+	if res.Ok || !strings.Contains(text(res), "git merge origin/thread/1/dev-2") || !strings.Contains(text(res), "-s ours") {
+		t.Fatalf("a landing missing t2 was not refused: %s", text(res))
+	}
+	if task := pw.taskRow(t, pw.th.ID, "t3"); task.Status != "running" {
+		t.Fatalf("refused landing is %s", task.Status)
+	}
+	pw.gh.commit("sha-land", "sha-l1", "sha-b")
+	if res := pw.complete(t, "dev-1", "t3", "sha-land"); !res.Ok {
+		t.Fatalf("landing: %s", text(res))
+	}
+	if sha, _ := pw.gh.ref("panel/1/g1"); sha != "sha-land" || pw.taskRow(t, pw.th.ID, "t3").Branch != "panel/1/g1" {
+		t.Fatalf("panel at %s, t3 branch %s", sha, pw.taskRow(t, pw.th.ID, "t3").Branch)
+	}
+	p := pw.sync(t, "reviewer-1", "sha-land")
+	if p.Sync == nil || p.Sync.Ref != "panel/1/g1" || p.Sync.Mode != protocol.GitPrepareSyncModeReview {
+		t.Fatalf("review sync %+v", p.Sync)
+	}
+	rev, _ := startTask(t, pw.team, "reviewer-1", "panel/1/g1")
+	answerPrepares(t, pw.w, pw.n)
+	rev.mustCall("complete_task", map[string]any{"task_id": "t4", "summary": "通过"})
+	pw.lead.expectSend("[Task t3 · dev-1 · done]")
+}
+
+// TestPanelLanding (§10 test 8): the landing of a group without a meeting goes through the review
+// gate and the merge queue on the panel branch; the merge ends the branch and frees the workers.
+func TestPanelLanding(t *testing.T) {
+	pw := newPanelWorld(t)
+	pw.landReviewed(t)
+	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev-2", "instruction": "x", "main": "做"}), "未吸收")
+	pw.lead.mustCall("enqueue_merge", map[string]any{"task_id": "t3"})
+	eventually(t, "the landing merged", func() bool { return pw.taskRow(t, pw.th.ID, "t3").Status == "done" })
+	if p := pw.panel(t, "panel/1/g1"); p.State != core.PanelMerged {
+		t.Fatalf("panel %s after the merge", p.State)
+	}
+	if !slices.ContainsFunc(pw.gh.merges, func(m string) bool { return strings.HasPrefix(m, "o/r:panel/1/g1→") }) {
+		t.Fatalf("merges %v", pw.gh.merges)
+	}
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "plain after", "main": "做"})
+}
+
+// TestPanelFixInherits (§4.2 step 6): a conflict of a landing in the merge queue gives a fix task on
+// the same panel branch, worded with the member branch.
+func TestPanelFixInherits(t *testing.T) {
+	pw := newPanelWorld(t)
+	pw.landReviewed(t)
+	pw.gh.setConflict("o/r", "panel/1/g1", true)
+	pw.lead.mustCall("enqueue_merge", map[string]any{"task_id": "t3"})
+	var fix core.Task
+	eventually(t, "a fix task", func() bool {
+		for _, x := range pw.threadTasks(t, pw.th.ID) {
+			if x.Kind == "fix" && x.Parent == "t3" {
+				fix = x
+				return true
+			}
+		}
+		return false
+	})
+	if fix.TargetBranch != "panel/1/g1" || !strings.Contains(fix.Instruction, "你的分支 thread/1/dev-1") {
+		t.Fatalf("fix task %+v", fix)
+	}
+}
+
+// TestPanelBranchRules (§4.2): panel branches of a meeting that timed out or was cancelled; a
+// meeting still waiting, a group in another unfinished panel branch, a name without candidates, a
+// branch of another thread and a merged branch are refused.
+func TestPanelBranchRules(t *testing.T) {
+	pw := newPanelWorld(t)
+	pw.candidates(t, "g1", "g2")
+	pw.meetingRow(t, "m1", core.MeetingTimeout, "t1")
+	pw.meetingRow(t, "m2", core.MeetingCancelled, "t2")
+	pw.meetingRow(t, "m3", core.MeetingWaiting, "t1")
+	for _, branch := range []string{"panel/1/m1", "panel/1/m2"} {
+		pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "land " + branch, "main": "做", "target_branch": branch})
+	}
+	if p := pw.panel(t, "panel/1/m1"); p.MeetingID != "m1" || !slices.Equal(p.Groups, []string{"g1"}) {
+		t.Fatalf("m1 panel %+v", p)
+	}
+	for branch, why := range map[string]string{"panel/1/m3": "还没结束", "panel/1/g1": "panel/1/m1", "panel/1/g9": "没有代码候选",
+		"panel/2/g1": "不是本讨论串"} {
+		mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "做", "target_branch": branch}), why)
+	}
+	pw.sql(t, `UPDATE at_panels SET state = 'merged' WHERE conversation_id = $1 AND branch = 'panel/1/m1'`, pw.th.ID)
+	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "做", "target_branch": "panel/1/m1"}), "已合并")
+}
+
+// TestPanelConcurrentEnsure (§4.2 step 3): a landing on m1 (whose refs hold g1) and one on g1 in
+// two interleaved transactions: the second waits for the thread's panel lock and is refused with
+// the first one's branch; one row.
+func TestPanelConcurrentEnsure(t *testing.T) {
+	pw := newPanelWorld(t)
+	pw.candidates(t, "g1", "g1")
+	pw.meetingRow(t, "m1", core.MeetingDone, "t1", "t2")
+	ctx, e := pw.w.ctx, pw.w.e
+	th, err := core.ThreadByID(ctx, e.Core.Pool, pw.th.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked, release, firstDone, second := make(chan struct{}), make(chan struct{}), make(chan error, 1), make(chan error, 1)
+	go func() {
+		firstDone <- e.Core.InTx(ctx, func(tx *core.Tx) error {
+			_, err := e.Sched.EnsurePanel(ctx, tx, th, "panel/1/m1")
+			close(locked)
+			<-release
+			return err
+		})
+	}()
+	<-locked
+	go func() {
+		second <- e.Core.InTx(ctx, func(tx *core.Tx) error {
+			_, err := e.Sched.EnsurePanel(ctx, tx, th, "panel/1/g1")
+			return err
+		})
+	}()
+	select {
+	case err := <-second:
+		t.Fatalf("the second transaction did not wait for the panel lock: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(release)
+	if err := <-firstDone; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; err == nil || !strings.Contains(err.Error(), "panel/1/m1") {
+		t.Fatalf("second: %v", err)
+	}
+	if n := pw.count(t, `SELECT count(*) FROM at_panels WHERE conversation_id = ?`, pw.th.ID); n != 1 {
+		t.Fatalf("%d panel rows", n)
+	}
+}
+
+// TestPanelSweepAfterRestart (§4.5): the row is committed but the branch was never created (the
+// remote step after the commit did not run): the landing task is not claimable until a tick of
+// the delivery engine creates the branch.
+func TestPanelSweepAfterRestart(t *testing.T) {
+	pw := newPanelWorld(t)
+	pw.candidates(t, "g1", "g1")
+	settle := pw.w.e.Sched.SettlePanels
+	pw.w.e.Sched.SettlePanels = func(context.Context, string) {}
+	t.Cleanup(func() { pw.w.e.Sched.SettlePanels = settle })
+	if err := pw.w.e.Jobs.SetPaused(pw.w.ctx, "merge-queue", true); err != nil {
+		t.Fatal(err)
+	}
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "land g1", "main": "做", "target_branch": "panel/1/g1"})
+	starve(t, pw.team, pw.th)
+	if task := pw.taskRow(t, pw.th.ID, "t3"); task.ClaimedBy != "" || pw.panel(t, "panel/1/g1").Ready {
+		sha, ok := pw.gh.ref("panel/1/g1")
+		t.Fatalf("landing claimed (%q) before its branch exists: %+v ref %s %v", task.ClaimedBy, pw.panel(t, "panel/1/g1"), sha, ok)
+	}
+	if _, ok := pw.gh.ref("panel/1/g1"); ok {
+		t.Fatal("branch created without a pass")
+	}
+	pw.w.e.Delivery.Tick(pw.w.ctx)
+	eventually(t, "the tick creates the branch", func() bool { return pw.panel(t, "panel/1/g1").Ready })
+	eventually(t, "the landing is claimed", func() bool { return pw.taskRow(t, pw.th.ID, "t3").ClaimedBy != "" })
+}
+
+// TestPanelDropAbsorb (§4.3): drop_group cancels the running candidate (its last push goes out)
+// and the empty absorb waits for that push: the absorb commit's parents are the panel head and
+// both candidates' pushed heads; it is queued and merged, which frees the workers. A group nobody
+// took needs no branch.
+func TestPanelDropAbsorb(t *testing.T) {
+	pw := newPanelWorld(t)
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "cand A", "main": "做", "group": "g1"})
+	pw.take(t, "dev-1", "cand A", "sha-main")
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "cand B", "main": "做", "group": "g1"})
+	pw.take(t, "dev-2", "cand B", "sha-main")
+	if res := pw.complete(t, "dev-2", "t2", "sha-b"); !res.Ok {
+		t.Fatalf("t2: %s", text(res))
+	}
+	pw.lead.mustCall("drop_group", map[string]any{"group": "g1", "reason": "都不要"})
+	pw.agents["dev-1"].expectSend("请停止")
+	time.Sleep(time.Second) // the absorb pass after the commit waits for dev-1's push
+	if c := pw.gh.created(); len(c) != 0 || pw.panel(t, "panel/1/g1").Absorb != core.AbsorbPending {
+		t.Fatalf("absorbed before the cancelled candidate's push reported: %v", c)
+	}
+	push(t, pw.w, pw.gh, pw.n, "thread/1/dev-1", "sha-a")
+	eventually(t, "the cancel push is recorded", func() bool { return pw.taskRow(t, pw.th.ID, "t1").Pushed["o/r"] == "sha-a" })
+	pw.w.e.Delivery.SettlePanels(pw.w.ctx, pw.th.ID)
+	c := pw.gh.created()
+	if len(c) != 1 {
+		t.Fatalf("absorb commits %v", c)
+	}
+	if parents := pw.gh.parentsOf(c[0]); !slices.Equal(parents, []string{"sha-main", "sha-a", "sha-b"}) {
+		t.Fatalf("absorb parents %v", parents)
+	}
+	if sha, _ := pw.gh.ref("panel/1/g1"); sha != c[0] {
+		t.Fatalf("panel at %s", sha)
+	}
+	eventually(t, "the absorb merged", func() bool { return pw.panel(t, "panel/1/g1").State == core.PanelMerged })
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "plain after", "main": "做"})
+
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "reviewer", "instruction": "nobody", "main": "做", "group": "g2", "kind": "review"})
+	pw.lead.mustCall("drop_group", map[string]any{"group": "g2"})
+	if n := pw.count(t, `SELECT count(*) FROM at_panels WHERE conversation_id = ? AND jsonb_exists(groups, 'g2')`, pw.th.ID); n != 0 {
+		t.Fatalf("a group without candidates got a panel branch")
+	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
