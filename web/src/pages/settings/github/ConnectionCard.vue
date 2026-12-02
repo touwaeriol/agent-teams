@@ -41,7 +41,7 @@ const settingsUrl = computed(() => props.connection.installation_settings_url ??
         <el-button v-if="settingsUrl" tag="a" :href="settingsUrl" target="_blank" rel="noreferrer" size="small">{{ $t("在 GitHub 上调整仓库") }}</el-button>
         <ConfirmAction
           :title="$t('断开 {login}？', { login: connection.login })"
-          :description="$t('用它的项目会失去仓库凭证，直到你在项目设置里换一个连接。要彻底收回授权，请在 GitHub 上卸载 App。')"
+          :description="$t('用它的项目会暂时失去仓库凭证；之后连上能访问这些仓库的 GitHub 账号或令牌，会自动接回，进行中的讨论串不用重启。要彻底收回授权，请在 GitHub 上卸载 App。')"
           :confirm-label="$t('断开')"
           size="small"
           @confirm="remove.mutate()"

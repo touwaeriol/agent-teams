@@ -123,3 +123,33 @@ func (s *Store) ProjectsByRepo(ctx context.Context, userID string) (map[string][
 	}
 	return out, err
 }
+
+// OrphanRepos lists (lowercase, distinct) the GitHub repositories of the user's projects that
+// lost their connection: it was removed (ON DELETE SET NULL) and nothing re-attached them.
+func (s *Store) OrphanRepos(ctx context.Context, userID string) ([]string, error) {
+	var out []string
+	err := s.g(ctx).Raw(`SELECT DISTINCT lower(r.repo) FROM at_project_repos r JOIN at_projects p ON p.id = r.project_id
+		WHERE p.user_id = ? AND r.git_connection_id IS NULL AND r.git_repo_id IS NULL AND r.repo <> ''
+		ORDER BY 1`, userID).Scan(&out).Error
+	return out, err
+}
+
+// LinkOrphanRepo attaches the user's connection-less project repositories named repo (owner/name,
+// any case) to the connection; returns how many project rows changed.
+func (s *Store) LinkOrphanRepo(ctx context.Context, userID, repo, connectionID string) (int64, error) {
+	res := s.g(ctx).Exec(`UPDATE at_project_repos r SET git_connection_id = ?
+		FROM at_projects p, at_git_connections c
+		WHERE p.id = r.project_id AND p.user_id = ? AND c.id = ? AND c.user_id = p.user_id
+		AND r.git_connection_id IS NULL AND r.git_repo_id IS NULL AND lower(r.repo) = lower(?)`,
+		connectionID, userID, connectionID, repo)
+	return res.RowsAffected, res.Error
+}
+
+// DeleteConnectionsByInstallation removes every connection of an App installation that was
+// uninstalled on GitHub (it can no longer mint tokens); returns the owners of the removed rows.
+func (s *Store) DeleteConnectionsByInstallation(ctx context.Context, installationID int64) ([]string, error) {
+	var users []string
+	err := s.g(ctx).Raw(`DELETE FROM at_git_connections WHERE installation_id = ? RETURNING user_id`, installationID).
+		Scan(&users).Error
+	return users, err
+}
