@@ -316,6 +316,7 @@ func (s *Server) saveInstallation(ctx context.Context, userID string, inst githu
 		s.log.Warn("save installation permissions", "err", err)
 	}
 	s.audit(ctx, userID, "git_connection_add", "git_connection", c.ID, map[string]any{"kind": "app", "installation_id": inst.ID})
+	s.relinkRepos(ctx, userID)
 	return name, nil
 }
 
@@ -361,9 +362,14 @@ func (s *Server) validWebhook(ctx context.Context, signature string, body []byte
 
 func (s *Server) refreshFromWebhook(ctx context.Context, body []byte) {
 	var payload struct {
+		Action       string              `json:"action"`
 		Installation github.Installation `json:"installation"`
 	}
 	if json.Unmarshal(body, &payload) != nil || payload.Installation.ID == 0 {
+		return
+	}
+	if payload.Action == "deleted" {
+		s.forgetInstallation(ctx, payload.Installation.ID)
 		return
 	}
 	conns, err := s.store.ConnectionsByInstallation(ctx, payload.Installation.ID)
@@ -372,5 +378,19 @@ func (s *Server) refreshFromWebhook(ctx context.Context, body []byte) {
 	}
 	for _, c := range conns {
 		_ = s.store.SetConnectionPermissions(ctx, c.ID, payload.Installation.Permissions, payload.Installation.Account.Type)
+	}
+}
+
+// forgetInstallation drops the connections of an App installation uninstalled on GitHub, so their
+// project repositories become orphans that the owner's other (or next) connection re-attaches.
+func (s *Server) forgetInstallation(ctx context.Context, installationID int64) {
+	users, err := s.store.DeleteConnectionsByInstallation(ctx, installationID)
+	if err != nil {
+		s.log.Warn("drop uninstalled installation", "installation_id", installationID, "err", err)
+		return
+	}
+	for _, u := range users {
+		s.audit(ctx, u, "git_connection_delete", "git_connection", "", map[string]any{"installation_id": installationID, "reason": "uninstalled"})
+		s.relinkRepos(ctx, u)
 	}
 }
