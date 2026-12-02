@@ -184,6 +184,9 @@ const NamedActive = `EXISTS (SELECT 1 FROM at_employees n WHERE n.project_id = t
 	AND n.tier = 'member' AND (n.thread_id = t.thread_id OR (n.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM at_employees l
 		WHERE l.project_id = th.project_id AND l.thread_id = t.thread_id AND l.name = n.name))))`
 
+// BoundSQL holds for a task (alias t) that binds an agent or a model (TaskBinding.Set).
+const BoundSQL = `(t.agent <> '' OR t.model <> '')`
+
 // queuedCols are the task columns a scheduling pass reads (alias t).
 const queuedCols = `t.conversation_id, t.id, t.thread_id, t.assignee, t.role, t.kind, t.status, t.depends_on, t.priority,
 	t.created_by, t.created_at, t.reserved_for, t.reserved_until, t.ready_at, t.downstream, t.agent, t.model,

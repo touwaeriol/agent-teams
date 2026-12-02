@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -102,6 +103,18 @@ type TaskBinding struct{ Agent, Model string }
 
 // Set reports whether the binding restricts anything.
 func (b TaskBinding) Set() bool { return b.Agent != "" || b.Model != "" }
+
+// String names the binding for messages: "codex", "模型 gpt-5.5", "codex · 模型 gpt-5.5".
+func (b TaskBinding) String() string {
+	parts := make([]string, 0, 2)
+	if b.Agent != "" {
+		parts = append(parts, b.Agent)
+	}
+	if b.Model != "" {
+		parts = append(parts, "模型 "+b.Model)
+	}
+	return strings.Join(parts, " · ")
+}
 
 // Solo reports whether the thread is a session's (多仓库会话): its lead is the one writing
 // employee the user talks to directly (store.Role.Solo in the role snapshot).

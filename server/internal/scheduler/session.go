@@ -37,17 +37,21 @@ type sessionFacts struct {
 	used, max  *int // context used at the last turn end, and the runtime's window (tokens)
 	canCompact bool // the node runs session.compact
 	offAgent   bool // the session runs an agent the task's binding does not allow (#93)
+	inTurn     bool // a turn runs in it
 }
 
 // decideStep is the table of shared-members.md §5: clear after clear_after_tasks tasks; compact
 // when the context reached context_limit × compact_between_pct (the runtime's window when the
 // role has no limit), or clear when the node cannot compact; otherwise continue.
 func decideStep(r store.Role, f sessionFacts) step {
+	if f.sameThread && f.offAgent && !f.inTurn {
+		// Idle, opening or crashed on an agent the task does not allow: the brief opens a fresh
+		// session on a bound agent, with a thread digest (a turn on it keeps the member from
+		// claiming: bindingFits).
+		return stepClear
+	}
 	if !f.sameThread || !f.idle {
 		return stepContinue
-	}
-	if f.offAgent {
-		return stepClear // the brief opens a fresh session on a bound agent, with a thread digest
 	}
 	if r.ClearAfterTasks != nil && *r.ClearAfterTasks > 0 && f.tasksDone >= *r.ClearAfterTasks {
 		return stepClear
@@ -98,7 +102,7 @@ func (s *Scheduler) sessionStep(ctx context.Context, tx *core.Tx, m core.Employe
 	}
 	idle := (sess.State == "active" || sess.State == "parked") && !sess.InTurn
 	f := sessionFacts{sameThread: sess.ThreadID != nil && *sess.ThreadID == threadID, idle: idle,
-		tasksDone: sess.TasksDone, used: sess.ContextUsed, max: sess.ContextMax, canCompact: can, offAgent: offAgent(m)}
+		tasksDone: sess.TasksDone, used: sess.ContextUsed, max: sess.ContextMax, canCompact: can, offAgent: offAgent(m), inTurn: sess.InTurn}
 	return sess, decideStep(m.Spec, f), nil
 }
 
