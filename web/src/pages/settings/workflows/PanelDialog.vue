@@ -54,7 +54,7 @@ function insert() {
         <span class="text-[13px] font-medium text-foreground/85">{{ $t("各份的 agent") }}</span>
         <div v-for="i in o.count" :key="i" class="flex items-center gap-2 text-xs">
           <span class="w-12 shrink-0 text-muted-foreground">{{ $t("第 {n} 份", { n: i }) }}</span>
-          <el-select size="small" :model-value="o.agents[i - 1] ?? ''" :aria-label="$t('第 {n} 份', { n: i })" @update:model-value="(v: string) => setAgent(i - 1, v)">
+          <el-select :placeholder="$t('不限')" size="small" :model-value="o.agents[i - 1] ?? ''" :aria-label="$t('第 {n} 份', { n: i })" @update:model-value="(v: string) => setAgent(i - 1, v)">
             <el-option v-for="a in agents" :key="a.value" :value="a.value" :label="a.label" />
           </el-select>
         </div>
@@ -81,7 +81,7 @@ function insert() {
         <span class="text-[13px] font-medium text-foreground/85">{{ $t("审核者的 agent") }}</span>
         <div v-for="i in reviewers" :key="i" class="flex items-center gap-2 text-xs">
           <span class="w-12 shrink-0 text-muted-foreground">{{ $t("审核 {x}", { x: String.fromCharCode(64 + i) }) }}</span>
-          <el-select size="small" :model-value="o.reviewAgents[i - 1] ?? ''" :aria-label="$t('审核 {x}', { x: String.fromCharCode(64 + i) })" @update:model-value="(v: string) => setReviewAgent(i - 1, v)">
+          <el-select :placeholder="$t('不限')" size="small" :model-value="o.reviewAgents[i - 1] ?? ''" :aria-label="$t('审核 {x}', { x: String.fromCharCode(64 + i) })" @update:model-value="(v: string) => setReviewAgent(i - 1, v)">
             <el-option v-for="a in agents" :key="a.value" :value="a.value" :label="a.label" />
           </el-select>
         </div>

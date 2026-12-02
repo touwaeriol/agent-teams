@@ -26,7 +26,7 @@ function setCopyAgent(i: number, v: string) {
 
 <template>
   <Field v-slot="{ id }" :label="$t('用哪个 agent')" :hint="$t('不限时按岗位的方案顺序；选了是建议，组长派任务时带上。')">
-    <el-select :id="id" :model-value="step.agent ?? ''" @update:model-value="(v: string) => emit('patch', { agent: opt(v) })">
+    <el-select :placeholder="$t('不限')" :id="id" :model-value="step.agent ?? ''" @update:model-value="(v: string) => emit('patch', { agent: opt(v) })">
       <el-option v-for="a in agents" :key="a.value" :value="a.value" :label="a.label" />
     </el-select>
   </Field>
@@ -45,7 +45,7 @@ function setCopyAgent(i: number, v: string) {
       </Field>
       <div v-for="i in count" :key="i" class="flex items-center gap-2 text-xs">
         <span class="w-12 shrink-0 text-muted-foreground">{{ $t("第 {n} 份", { n: i }) }}</span>
-        <el-select size="small" :model-value="step.multi.agents?.[i - 1] ?? ''" :aria-label="$t('第 {n} 份', { n: i })" @update:model-value="(v: string) => setCopyAgent(i - 1, v)">
+        <el-select :placeholder="$t('不限')" size="small" :model-value="step.multi.agents?.[i - 1] ?? ''" :aria-label="$t('第 {n} 份', { n: i })" @update:model-value="(v: string) => setCopyAgent(i - 1, v)">
           <el-option v-for="a in agents" :key="a.value" :value="a.value" :label="a.label" />
         </el-select>
       </div>
