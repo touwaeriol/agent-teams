@@ -33,7 +33,7 @@ type fakeGitHub struct {
 	pulls     map[string]*fakePR
 	prs       int
 	n         int
-	files     map[string]string // "repo:path" → content, served by contents and git/trees at any ref
+	files     map[string]string   // "repo:path" → content, served by contents and git/trees at any ref
 	parents   map[string][]string // commit → parents (merges and created commits record theirs; tests declare others)
 	commits   []string            // commits created with POST git/commits, in order
 
