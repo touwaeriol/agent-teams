@@ -289,6 +289,10 @@ func TestGroupIsolation(t *testing.T) {
 			t.Fatalf("%s went to the idle dev-1: %s by %s", id, task.Status, task.ClaimedBy)
 		}
 	}
+	if note := lead.expectSend("[Task t3 · 待领取提醒]"); !strings.Contains(note.Text, "组 g1 的份数多于 dev 岗位能领的人数（2 人）") ||
+		!strings.Contains(note.Text, "dev-1 已经做过组 g1 的另一份任务") {
+		t.Fatalf("unclaimed note without the group reason: %s", note.Text)
+	}
 	mustRefuse(t, lead.call("assign_task", map[string]any{"assignee": "dev-1", "instruction": "x", "main": "做", "group": "g1"}), "独立执行组")
 	for _, g := range []string{"m3", "M12"} {
 		if res := lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "做", "group": g}); res.Ok {
@@ -607,5 +611,29 @@ func TestTaskModelSurvivesSwitch(t *testing.T) {
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "plain two", "main": "做"})
 	if got := dev.expectSetMode(); got != "claude-picked" {
 		t.Fatalf("set_mode after the task %q", got)
+	}
+}
+
+// TestGroupFirstTaskNamedToBusyBranch: the thread's first group task, named to a member whose
+// branch holds a task in review, is refused at once (the facts are read for the thread before the
+// task exists).
+func TestGroupFirstTaskNamedToBusyBranch(t *testing.T) {
+	tm, gh := ghTeam(t)
+	var th core.ThreadView
+	tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/threads", map[string]any{"title": "B", "brief": "do B"}, &th)
+	lead, _ := expectOpen(t, tm.w, tm.n, "lead-1")
+	answerPrepares(t, tm.w, tm.n)
+	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "todo"}}})
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "plain work", "main": "做"})
+	dev1, _ := startTask(t, tm, "dev-1", "plain work")
+	answerPrepares(t, tm.w, tm.n)
+	completeWithPush(t, tm.w, gh, tm.n, dev1, "t1", "sha-1")
+	lead.expectSend("[Task t1 · dev-1 · done]")
+	if task := groupTask(t, tm, th, "t1"); task.Status != "review" {
+		t.Fatalf("t1 is %s, want review", task.Status)
+	}
+	mustRefuse(t, lead.call("assign_task", map[string]any{"assignee": "dev-1", "instruction": "cand", "main": "做", "group": "g1"}), "分支不干净")
+	if n := tm.count(t, `SELECT count(*) FROM at_tasks WHERE conversation_id = ? AND task_group <> ''`, th.ID); n != 0 {
+		t.Fatalf("the refused group task was stored (%d)", n)
 	}
 }
