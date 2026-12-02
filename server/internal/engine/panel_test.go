@@ -536,6 +536,7 @@ func TestPanelDropQueued(t *testing.T) {
 	pw.sql(t, `INSERT INTO at_merge_queue (id, thread_id, task_id, employee, repo, head_branch, head_sha, trial_branch, trial_sha, status, position)
 		VALUES ('mq_l', $1, 't3', 'dev-1', 'o/r', 'panel/1/g1', 'sha-land', 'mq/1/mq_l', 'sha-trial', 'ci_running', 1),
 		('mq_l2', $1, 't3', 'dev-1', 'o/r2', 'panel/1/g1', 'sha-land', '', '', 'cancelled', 1)`, pw.th.ID)
+	pw.gh.setRef("mq/1/mq_l", "sha-trial")
 	pw.lead.mustCall("drop_group", map[string]any{"group": "g1"})
 	if n := pw.count(t, `SELECT count(*) FROM at_merge_queue WHERE id = 'mq_l' AND status = 'cancelled'`); n != 1 {
 		t.Fatal("the landing's entry stayed in the merge queue")
@@ -546,6 +547,9 @@ func TestPanelDropQueued(t *testing.T) {
 	eventually(t, "the absorb merged", func() bool { return pw.panel(t, "panel/1/g1").State == core.PanelMerged })
 	if sha, _ := pw.gh.ref(must(core.ThreadByID(pw.w.ctx, pw.w.e.Core.Pool, pw.th.ID)).Branch); sha == "sha-trial" || pw.taskRow(t, pw.th.ID, "t3").Status != "cancelled" {
 		t.Fatalf("thread branch at %s, landing %s", sha, pw.taskRow(t, pw.th.ID, "t3").Status)
+	}
+	if _, ok := pw.gh.ref("mq/1/mq_l"); ok {
+		t.Fatal("the cancelled entry's trial branch is left")
 	}
 	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "plain after", "main": "做"})
 }

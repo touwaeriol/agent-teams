@@ -222,6 +222,7 @@ func (e *Engine) absorbSet(ctx context.Context, q core.DB, t core.Thread, groups
 // in it yet (absorbInto), fast-forwarded onto the branch, ④ a platform task queues the branch for merging. Nothing
 // to absorb: the branch ends at once.
 func (e *Engine) absorbEmpty(ctx context.Context, t core.Thread, p core.Panel, repos []ghops.Repo, st *panelState) error {
+	e.deleteTrials(ctx, t, p, repos)
 	if wait, err := e.pushesOut(ctx, t, p, st); err != nil || wait {
 		return err
 	}
@@ -248,6 +249,20 @@ func (e *Engine) absorbEmpty(ctx context.Context, t core.Thread, p core.Panel, r
 		}
 	}
 	return e.core.InTx(ctx, func(tx *core.Tx) error { return e.queueAbsorb(ctx, tx, t, p, pushed) })
+}
+
+// deleteTrials deletes the trial branches the drop's cancelled entries left (a missing one counts
+// as deleted; a failure is only logged).
+func (e *Engine) deleteTrials(ctx context.Context, t core.Thread, p core.Panel, repos []ghops.Repo) {
+	entries, err := core.CancelledTrials(ctx, e.core.Pool, t.ID, p.Branch)
+	for _, m := range entries {
+		if i := slices.IndexFunc(repos, func(r ghops.Repo) bool { return r.Slug == m.Repo }); i >= 0 && err == nil {
+			err = e.gh.DeleteRef(ctx, repos[i], m.TrialBranch)
+		}
+	}
+	if err != nil {
+		e.log.Warn("delete trial branches", "branch", p.Branch, "err", err)
+	}
 }
 
 func headsIn(heads []absorbHead, r ghops.Repo) []string {

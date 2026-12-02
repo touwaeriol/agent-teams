@@ -251,8 +251,8 @@ func (s *Scheduler) mayDrop(ctx context.Context, tx *core.Tx, th core.Thread, p 
 	return err
 }
 
-// cancelMerges takes a dropped branch's entries out of the merge queue (the trial branch of one
-// in CI is left to the thread's cleanup).
+// cancelMerges takes a dropped branch's entries out of the merge queue (the absorb pass deletes the
+// trial branch of one that was in CI).
 func (s *Scheduler) cancelMerges(ctx context.Context, tx *core.Tx, th core.Thread, branch, reason string) error {
 	entries, err := core.CancelBranchMerges(ctx, tx, th.ID, branch, reason)
 	for _, m := range entries {
