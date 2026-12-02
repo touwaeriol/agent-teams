@@ -68,10 +68,14 @@ export function addEdge(edges: FlowEdge[], e: FlowEdge): FlowEdge[] {
   return [...edges, e];
 }
 
-/** Removes a step, every edge touching it and a meeting's writer, host or lander naming it. */
-export function removeStep(d: FlowDraft, id: string): FlowDraft {
+/**
+ * Removes a step, every edge touching it and a meeting's writer, host or lander naming it; a value
+ * that is also a role key (roles) or the lead stays, as it may mean that role rather than the step.
+ */
+export function removeStep(d: FlowDraft, id: string, roles: Iterable<string> = []): FlowDraft {
+  const named = id !== LEAD && !new Set(roles).has(id);
   const unname = (s: FlowStep): FlowStep => {
-    if (!s.meet) return s;
+    if (!named || !s.meet) return s;
     const meet = Object.fromEntries(Object.entries(s.meet).filter(([k, v]) => !(["writer", "host", "lander"].includes(k) && v === id)));
     return { ...s, meet };
   };

@@ -4,7 +4,7 @@ import { $t } from "@/i18n";
 import { computed } from "vue";
 import { useMeetings } from "@/api/queries";
 import type { TaskView, ThreadView } from "@/api/views";
-import { meetingLook } from "@/lib/meetings";
+import { groupPanelState, meetingLook, panelNote } from "@/lib/meetings";
 import { groupStats, groupTimes, taskItems, type TaskItem } from "@/lib/taskGroups";
 import StateMark from "../StateMark.vue";
 import TaskFold from "./TaskFold.vue";
@@ -21,13 +21,14 @@ function groupRow(item: TaskItem & { kind: "group" }): Row {
   const s = groupStats(item.tasks);
   const what = item.tasks[0]?.kind === "review" ? $t("独立审核组 {group}", { group: item.group }) : $t("独立执行组 {group}", { group: item.group });
   const times = groupTimes(item.group, props.all);
+  const note = panelNote(groupPanelState(item.tasks.map((t) => t.id), meetings.data.value ?? []));
   return {
     key: `g:${item.group}`,
     item,
     tasks: live(item.tasks),
     title: $t("{what} · {n} 份 · {done} 已交", { what, n: s.copies, done: s.delivered }),
-    note: s.dropped ? $t("已放弃") : undefined,
-    badge: !s.dropped && times > 1 ? $t("约 {n}×", { n: times }) : undefined,
+    note: note || undefined,
+    badge: !note && times > 1 ? $t("约 {n}×", { n: times }) : undefined,
   };
 }
 

@@ -111,6 +111,18 @@ describe("workflow page logic", () => {
     expect(removeStep({ name: "x", steps, edges: [] }, "r2").steps?.find((s) => s.id === "m")?.meet).toEqual(steps[3]!.meet);
   });
 
+  it("keeps a writer, host or lander that is also a role key or the lead when a step of that id goes (#93)", () => {
+    const steps = [
+      { id: "dev", name: "D", kind: "review" as const },
+      { id: "lead", name: "L", kind: "review" as const },
+      { id: "m", name: "M", kind: "meeting" as const, meet: { writer: "dev", host: "lead", lander: "dev" } },
+    ];
+    const meetAfter = (id: string, roles: string[]) => removeStep({ name: "x", steps, edges: [] }, id, roles).steps?.find((s) => s.id === "m")?.meet;
+    expect(meetAfter("dev", ["dev", "lead"])).toEqual(steps[2]!.meet);
+    expect(meetAfter("lead", [])).toEqual(steps[2]!.meet);
+    expect(meetAfter("dev", ["qa"])).toEqual({ host: "lead" });
+  });
+
   it("starts blank with one step and no role, and finds free ids and names", () => {
     expect(blankDraft().steps?.map((s) => s.role)).toEqual([""]);
     expect("presets" in flow).toBe(false);

@@ -30,10 +30,10 @@ describe("task view groups (#93)", () => {
     ]);
   });
 
-  it("counts copies, handed in and given up", () => {
-    expect(groupStats([{ status: "done" }, { status: "running" }, { status: "failed" }])).toEqual({ copies: 3, delivered: 2, dropped: false });
-    expect(groupStats([{ status: "done" }, { status: "cancelled" }])).toEqual({ copies: 1, delivered: 1, dropped: false });
-    expect(groupStats([{ status: "cancelled" }, { status: "cancelled" }])).toEqual({ copies: 2, delivered: 0, dropped: true });
+  it("counts copies and handed in", () => {
+    expect(groupStats([{ status: "done" }, { status: "running" }, { status: "failed" }])).toEqual({ copies: 3, delivered: 2 });
+    expect(groupStats([{ status: "done" }, { status: "cancelled" }])).toEqual({ copies: 1, delivered: 1 });
+    expect(groupStats([{ status: "cancelled" }, { status: "cancelled" }])).toEqual({ copies: 2, delivered: 0 });
   });
 
   it("puts about 4× on the user's example and none on its review group", () => {

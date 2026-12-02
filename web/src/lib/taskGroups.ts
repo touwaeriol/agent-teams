@@ -34,10 +34,10 @@ export function taskItems<T extends Task>(tasks: T[]): TaskItem<T>[] {
   return out;
 }
 
-/** A group's line: how many copies, how many handed in, and whether the lead gave it up (all cancelled). */
-export function groupStats(tasks: Pick<Task, "status">[]): { copies: number; delivered: number; dropped: boolean } {
+/** A group's line: how many copies (all of them once every one was cancelled) and how many handed in. */
+export function groupStats(tasks: Pick<Task, "status">[]): { copies: number; delivered: number } {
   const live = tasks.filter((t) => t.status !== "cancelled");
-  return { copies: live.length || tasks.length, delivered: live.filter((t) => t.status === "done" || t.status === "failed").length, dropped: live.length === 0 };
+  return { copies: live.length || tasks.length, delivered: live.filter((t) => t.status === "done" || t.status === "failed").length };
 }
 
 /**

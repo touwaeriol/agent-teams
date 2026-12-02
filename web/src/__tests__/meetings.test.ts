@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MailView, MeetingView } from "@/api/views";
-import { countdown, droppedLine, landingLine, meetingLook, meetingRecord, roleName, specLabel, waitLine } from "@/lib/meetings";
+import { countdown, droppedLine, groupPanelState, landingLine, meetingLook, meetingRecord, panelNote, roleName, specLabel, waitLine } from "@/lib/meetings";
 
 describe("meeting card texts (#93 §6.2)", () => {
   it("names attendees given as tasks and the lead", () => {
@@ -41,5 +41,24 @@ describe("meeting card texts (#93 §6.2)", () => {
     expect(r("timeout", {})).toBe("候选未吸收：等组长派落地任务或放弃这组");
     expect(r("cancelled", { landing_task: "t12", panel_branch: "panel/93/g1" })).toContain("panel/93/g1");
     expect(meetingLook("closing").label).toBe("待主持人确认");
+  });
+
+  it("marks an ended panel branch by its state, not by cancelled tasks", () => {
+    expect(panelNote("merged")).toBe("已合并");
+    expect(panelNote("dropped")).toBe("已放弃");
+    expect(panelNote("open")).toBe("");
+    expect(panelNote("")).toBe("");
+    const mt = (refs: string[], dropped: string[], panel_state: string, created_at: string) =>
+      ({ refs: refs.map((task) => ({ task })), dropped: dropped.map((task) => ({ task, reason: "已取消" })), panel_state, created_at }) as MeetingView;
+    const ms = [mt(["t2", "t3"], [], "dropped", "2026-12-01T00:00:00Z"), mt(["t3"], ["t4"], "merged", "2026-12-02T00:00:00Z"), mt(["t9"], [], "merged", "2026-12-03T00:00:00Z"), mt(["t2"], [], "", "2026-12-04T00:00:00Z")];
+    expect(groupPanelState(["t2"], ms)).toBe("dropped"); // the later meeting on t2 has no panel branch
+    expect(groupPanelState(["t4"], ms)).toBe("merged"); // a left-out copy counts
+    expect(groupPanelState(["t2", "t3"], ms)).toBe("merged"); // the latest one wins
+    expect(groupPanelState(["t7"], ms)).toBe("");
+  });
+
+  it("names the meeting's panel branch before the one in its result", () => {
+    const m = { state: "done", result: { landing_task: "t10", panel_branch: "panel/93/old" }, panel_branch: "panel/93/m3" } as MeetingView;
+    expect(landingLine(m)).toBe("落地任务 t10 · 汇总分支 panel/93/m3");
   });
 });
