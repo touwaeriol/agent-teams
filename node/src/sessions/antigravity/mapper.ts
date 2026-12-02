@@ -1,83 +1,98 @@
-// agy's tools in platform terms (kinds, policy checks, names, approval cards) and the agy SDK's
-// messages → platform session events (protocol.md §4.8). agy's own protocol lives in agy-sdk/.
-import { isAuthError, type AgyResultMessage } from "../../agy-sdk/index.js";
+// agy's ACP messages in platform terms: tool calls (names, categories, approval cards), turn ends,
+// usage, model options, prompt content (protocol.md §4.8). The protocol itself is the ACP SDK's.
+import { isAuthError } from "../../agy-sdk/index.js";
 import { summarize } from "../../util/redact.js";
+import type { ContextUsage, ModelOption } from "../../protocol.js";
+import type { acp } from "./acp.js";
+import { imageData, type LoadedImage } from "../images.js";
 import type { EventFields } from "../types.js";
 
-/** One agy tool call: the hook's toolCall {name, args} or a stream tool_info {name, parameters}. */
+/** One agy tool call as known so far: its tool_call update merged with later updates or a permission request. */
 export interface AgyToolCall {
-  name: string;
-  args: Record<string, unknown>;
+  id: string;
+  title?: string | null;
+  /** agy's tool name (write_file, run_command, mcp_<server>_<tool>…). */
+  name?: string | null;
+  kind?: acp.ToolKind | null;
+  rawInput?: unknown;
+  locations?: acp.ToolCallLocation[] | null;
 }
 
-/** What a tool does, for permissions and the event's category. */
-export type ToolKind = "read" | "edit" | "execute" | "fetch" | "mcp" | "inert" | "other";
-
-/** agy 1.5.19's tools by kind (init.tools); unknown names are "other". */
-const KINDS: Record<string, ToolKind> = {
-  view_file: "read", read_file: "read", list_dir: "read", find_by_name: "read", grep_search: "read", read_resource: "read", list_resources: "read",
-  write_file: "edit", write_to_file: "edit", replace_file_content: "edit", multi_replace_file_content: "edit", sed_file: "edit", notebook_edit: "edit",
-  run_command: "execute", send_command_input: "execute", notebook_execution: "execute",
-  read_url_content: "fetch", search_web: "fetch",
-  call_mcp_tool: "mcp",
-  // No effect outside the conversation.
-  wait: "inert", wait_5_seconds: "inert", finish: "inert", command_status: "inert", list_permissions: "inert", ask_question: "inert",
-};
-
-export function kindOf(name: string): ToolKind {
-  return KINDS[name] ?? "other";
+/** Merges what an update or a permission request says about a call into what was known. */
+export function mergeCall(known: AgyToolCall | undefined, u: acp.ToolCallUpdate | acp.ToolCall): AgyToolCall {
+  const set = <T>(v: T | null | undefined, old: T | null | undefined) => (v === undefined || v === null ? old : v);
+  return {
+    id: u.toolCallId,
+    title: set(u.title, known?.title), name: set(u.name, known?.name), kind: set(u.kind, known?.kind),
+    rawInput: u.rawInput !== undefined ? u.rawInput : known?.rawInput, locations: set(u.locations, known?.locations),
+  };
 }
 
-/** The Claude tool the policy checks (sessions/policy.ts) stand in for, by kind. */
-const POLICY_TOOL: Partial<Record<ToolKind, string>> = { read: "Read", edit: "Edit", execute: "Bash", fetch: "WebFetch" };
-/** Search tools are checked as Grep (their root must not hold secrets). */
-const SEARCH = new Set(["grep_search", "find_by_name", "list_dir"]);
+/** The MCP server name of the platform tools. */
+export const PLATFORM_SERVER = "platform";
 
-export function policyTool(call: AgyToolCall): string {
-  if (SEARCH.has(call.name)) return "Grep";
-  return POLICY_TOOL[kindOf(call.name)] ?? `agy_${call.name}`;
+const args = (call: AgyToolCall): Record<string, unknown> => (call.rawInput && typeof call.rawInput === "object" ? (call.rawInput as Record<string, unknown>) : {});
+
+export function nameOf(call: AgyToolCall): string {
+  return call.name || call.title || "tool";
 }
 
-const CATEGORY: Record<ToolKind, string> = { read: "read", edit: "edit", execute: "shell", fetch: "web", mcp: "other", inert: "other", other: "other" };
+/** The MCP server of a call named mcp_<server>_<tool> (agy's naming), among the session's servers; by agy's tool name only, never its free-text title. */
+export function mcpServerOf(call: AgyToolCall, servers: readonly string[]): string | null {
+  const name = call.name ?? "";
+  const hits = servers.filter((s) => name.startsWith(`mcp_${s}_`));
+  return hits.sort((a, b) => b.length - a.length)[0] ?? null;
+}
+
+/**
+ * The call is a tool of a read-only MCP server: its server is the longest match among all the
+ * session's servers first, so a tool of server a_b is never taken for one of server a.
+ */
+export function isReadOnlyMcpCall(call: AgyToolCall, servers: readonly string[], readOnly: readonly string[]): boolean {
+  const server = mcpServerOf(call, [...new Set([...servers, ...readOnly])]);
+  return server !== null && readOnly.includes(server);
+}
+
+/** The platform tool a call names (mcp_platform_<tool>, one of the session's tools); by agy's tool name only, never its free-text title. */
+export function platformToolOf(call: AgyToolCall, names: readonly string[]): string | null {
+  const prefix = `mcp_${PLATFORM_SERVER}_`;
+  const name = call.name ?? "";
+  const tool = name.startsWith(prefix) ? name.slice(prefix.length) : null;
+  return tool !== null && names.includes(tool) ? tool : null;
+}
 
 /** The shell command of an execute call. */
 export function commandOf(call: AgyToolCall): string | null {
-  const c = call.args.CommandLine ?? call.args.command;
+  const a = args(call);
+  const c = a.CommandLine ?? a.command;
   return typeof c === "string" ? c : null;
 }
 
 const PATH_KEYS = ["Path", "AbsolutePath", "TargetFile", "DirectoryPath", "SearchPath", "SearchDirectory", "file_path", "path"];
 
-/** The file or directory a file tool touches. */
+/** The file or directory a call touches: ACP's locations, else agy's own argument names. */
 export function pathOf(call: AgyToolCall): string | null {
-  for (const k of PATH_KEYS) if (typeof call.args[k] === "string" && call.args[k]) return call.args[k] as string;
+  const loc = call.locations?.find((l) => l.path)?.path;
+  if (loc) return loc;
+  const a = args(call);
+  for (const k of PATH_KEYS) if (typeof a[k] === "string" && a[k]) return a[k] as string;
   return null;
 }
 
-/** The platform tool a call names: call_mcp_tool on the "platform" server, with one of the session's tool names. */
-export function platformToolOf(call: AgyToolCall, names: readonly string[]): string | null {
-  if (call.name !== "call_mcp_tool" || call.args.ServerName !== PLATFORM_SERVER) return null;
-  const tool = call.args.ToolName;
-  return typeof tool === "string" && names.includes(tool) ? tool : null;
-}
-
-/** The MCP server name of the platform tools in the sidecar's mcp_config.json. */
-export const PLATFORM_SERVER = "platform";
-
-/** A readable tool name: mcp__platform__<name> / mcp__<server>__<tool>, else agy's name. */
+/** A readable tool name: mcp__platform__<name> for platform tools, else agy's name. */
 export function toolName(call: AgyToolCall, names: readonly string[]): string {
   const p = platformToolOf(call, names);
-  if (p) return `mcp__platform__${p}`;
-  if (call.name === "call_mcp_tool" && typeof call.args.ServerName === "string") return `mcp__${call.args.ServerName}__${String(call.args.ToolName ?? "")}`;
-  return call.name;
+  return p ? `mcp__platform__${p}` : nameOf(call);
 }
+
+const CATEGORY: Partial<Record<acp.ToolKind, string>> = { read: "read", search: "read", edit: "edit", delete: "edit", move: "edit", execute: "shell", fetch: "web" };
 
 /** The approval card's tool name (the console's own rules key on Claude's names: Bash, Edit…). */
 export function approvalToolName(call: AgyToolCall, names: readonly string[]): string {
-  const kind = kindOf(call.name);
-  if (kind === "execute") return "Bash";
-  if (kind === "edit") return "Edit";
-  if (kind === "fetch") return "WebFetch";
+  const k = call.kind ?? "other";
+  if (k === "execute") return "Bash";
+  if (k === "edit" || k === "delete" || k === "move") return "Edit";
+  if (k === "fetch") return "WebFetch";
   return toolName(call, names);
 }
 
@@ -86,42 +101,171 @@ export function approvalInput(call: AgyToolCall): Record<string, unknown> {
   const command = commandOf(call);
   if (command !== null) return { command };
   const path = pathOf(call);
-  return path ? { ...call.args, file_path: path } : call.args;
+  return path ? { ...args(call), file_path: path } : args(call);
 }
 
-// ---- agy SDK messages → session events ----
+/** The card's description: agy's own summary of the call, else its title. */
+export function describeCall(call: AgyToolCall): string {
+  const s = args(call).toolSummary ?? args(call).Description ?? call.title;
+  return typeof s === "string" ? s.slice(0, 500) : "";
+}
 
-export function toolStarted(id: string, call: AgyToolCall, names: readonly string[]): EventFields {
+// ---- events ----
+
+export function toolStarted(call: AgyToolCall, names: readonly string[]): EventFields {
   const platform = platformToolOf(call, names) !== null;
-  const summary = commandOf(call) ?? pathOf(call) ?? (call.name === "call_mcp_tool" ? String(call.args.ToolName ?? "") : "");
-  return { kind: "tool_started", tool: toolName(call, names), category: platform ? "platform" : CATEGORY[kindOf(call.name)], tool_use_id: id, summary: summarize(summary) };
+  const summary = commandOf(call) ?? pathOf(call) ?? call.title ?? "";
+  return { kind: "tool_started", tool: toolName(call, names), category: platform ? "platform" : (CATEGORY[call.kind ?? "other"] ?? "other"), tool_use_id: call.id, summary: summarize(summary) };
 }
 
 export function toolEnded(id: string, ok: boolean, durationMs: number): EventFields {
   return { kind: "tool_ended", tool_use_id: id, ok, duration_ms: durationMs };
 }
 
-/** turn_ended for a result: success, cancelled (interrupted) or an error. */
-export function turnEnded(r: AgyResultMessage): EventFields {
-  const subtype = r.subtype === "interrupted" ? "cancelled" : r.subtype;
-  return { kind: "turn_ended", result_subtype: subtype, is_error: r.is_error, num_turns: 1, duration_ms: r.duration_ms, usage: { ...r.usage } };
+/** PromptResponse.usage (an unstable ACP field) in the names agy's turn usage had before. */
+export function usageOf(u: acp.Usage | null | undefined): Record<string, number> {
+  if (!u) return {};
+  const pick: Array<[string, number | null | undefined]> = [
+    ["input_tokens", u.inputTokens], ["output_tokens", u.outputTokens], ["thinking_tokens", u.thoughtTokens],
+    ["cache_read_tokens", u.cachedReadTokens], ["cache_write_tokens", u.cachedWriteTokens], ["total_tokens", u.totalTokens],
+  ];
+  return Object.fromEntries(pick.filter(([, v]) => typeof v === "number")) as Record<string, number>;
 }
 
-/** A failed result → error / rate_limited; agyError is a parsed `AGY_ERROR: {...}` stderr line. */
-export function resultError(message: string, agyError?: Record<string, unknown>): EventFields {
-  const detail = agyError ? `${message} (${JSON.stringify(agyError)})` : message;
-  const text = summarize(detail, 500);
-  if (isAuthError(detail)) return { kind: "error", code: "auth_failed", message: text, fatal: false };
-  if (/quota|rate.?limit|resource.?exhausted|\b429\b|too many requests/i.test(detail)) return { kind: "rate_limited", detail: text };
+/** usage_update (tokens in the context, the window) as turn_ended's context. */
+export function contextOf(u: Pick<acp.UsageUpdate, "used" | "size">): ContextUsage {
+  return { used_tokens: Math.max(0, u.used), max_tokens: Math.max(0, u.size) };
+}
+
+export interface TurnEnd {
+  /** null: the prompt request failed (error says why). */
+  stopReason: acp.StopReason | null;
+  usage?: acp.Usage | null;
+  durationMs: number;
+  context?: ContextUsage;
+  model?: string;
+}
+
+/** turn_ended: success, cancelled (session/cancel) or an error (a failed request, refusal, limits). */
+export function turnEnded(e: TurnEnd): EventFields {
+  const subtype = e.stopReason === "end_turn" ? "success" : e.stopReason === "cancelled" ? "cancelled" : "error";
+  return {
+    kind: "turn_ended", result_subtype: subtype, is_error: subtype === "error", num_turns: 1, duration_ms: e.durationMs, usage: usageOf(e.usage),
+    ...(e.model ? { model: e.model } : {}), ...(e.context ? { context: e.context } : {}),
+  };
+}
+
+/** A failed prompt → error / rate_limited. */
+export function resultError(message: string): EventFields {
+  const text = summarize(message, 500);
+  if (isAuthError(message)) return { kind: "error", code: "auth_failed", message: text, fatal: false };
+  if (/quota|rate.?limit|resource.?exhausted|\b429\b|too many requests/i.test(message)) return { kind: "rate_limited", detail: text };
   return { kind: "error", code: "protocol", message: text, fatal: false };
 }
 
+/** Why a turn stopped other than end_turn / cancelled, as an error message. */
+export function stopError(stopReason: acp.StopReason): string | null {
+  return stopReason === "end_turn" || stopReason === "cancelled" ? null : `agy stopped the turn: ${stopReason}`;
+}
+
 /**
- * agy ends a turn at once when it refuses a tool it would have to ask for (headless soft denial):
- * the reply is empty, so the refusal is shown.
+ * agy ends the whole turn at once, without a word, when a permission is refused: the refusal is
+ * shown instead of an empty reply.
  */
-export function deniedNotice(r: Pick<AgyResultMessage, "denied_actions" | "response">): EventFields | null {
-  if (!r.denied_actions?.length || r.response) return null;
-  const what = r.denied_actions.map((d) => `${d.display_name ?? d.action ?? "?"} (${d.action ?? "?"})`).join(", ");
-  return { kind: "error", code: "protocol", message: `agy stopped the turn: it was not allowed to use ${what}`.slice(0, 500), fatal: false };
+export function deniedNotice(denied: readonly string[]): EventFields | null {
+  if (!denied.length) return null;
+  return { kind: "error", code: "protocol", message: `agy stopped the turn: it was not allowed to use ${[...new Set(denied)].join(", ")}`.slice(0, 500), fatal: false };
+}
+
+// ---- models ----
+
+type SelectOption = { value: string; name: string; description?: string | null };
+
+function selectValues(o: acp.SessionConfigOption | undefined): SelectOption[] {
+  if (!o || o.type !== "select") return [];
+  return (o.options as Array<SelectOption | { options: SelectOption[] }>).flatMap((x) => ("options" in x ? x.options : [x]));
+}
+
+/** The session's config option of a category (model, thought_level), by category or id. */
+export function configOption(opts: readonly acp.SessionConfigOption[] | null | undefined, category: string): acp.SessionConfigOption | undefined {
+  return opts?.find((o) => o.category === category) ?? opts?.find((o) => o.id === category);
+}
+
+/** session/new's model option as session.opened models; its thought levels are every model's efforts. */
+export function modelOptions(opts: readonly acp.SessionConfigOption[] | null | undefined): ModelOption[] {
+  const levels = configOption(opts, "thought_level");
+  const efforts = selectValues(levels).map((v) => v.value);
+  const effort = levels?.type === "select" ? levels.currentValue : undefined;
+  return selectValues(configOption(opts, "model")).slice(0, 100).map((v) => ({
+    id: v.value.slice(0, 200), name: v.name.slice(0, 200), ...(v.description ? { description: v.description.slice(0, 500) } : {}),
+    efforts, ...(effort ? { default_effort: effort } : {}),
+  }));
+}
+
+/** The value a select option has now. */
+export function currentValue(opts: readonly acp.SessionConfigOption[] | null | undefined, category: string): string | undefined {
+  const o = configOption(opts, category);
+  return o?.type === "select" ? o.currentValue : undefined;
+}
+
+/**
+ * A model id as the session's options name it: ids from `agy models` carry the thought level
+ * ("gemini-4-neon-high"), ACP's model option does not (model "gemini-4-neon" + thought_level "high").
+ */
+export function splitModel(id: string, opts: readonly acp.SessionConfigOption[] | null | undefined): { model: string; effort?: string } {
+  const models = selectValues(configOption(opts, "model")).map((v) => v.value);
+  if (!models.length || models.includes(id)) return { model: id };
+  for (const level of selectValues(configOption(opts, "thought_level")).map((v) => v.value)) {
+    const base = id.endsWith(`-${level}`) ? id.slice(0, -level.length - 1) : null;
+    if (base && models.includes(base)) return { model: base, effort: level };
+  }
+  return { model: id };
+}
+
+/** One session config option to set. */
+export interface ConfigChange {
+  configId: string;
+  value: string;
+}
+
+/**
+ * What to set for a model (and thought level): only values agy offers in the session's config
+ * options; the others are skipped (agy keeps its default) and named, so a stale role model never
+ * stops a session. A thought level agy does not offer (a project's "max" for Claude) falls back to
+ * the one in the model id ("gemini-4-neon-high").
+ */
+export function configChanges(model: string | undefined, effort: string | undefined, opts: readonly acp.SessionConfigOption[] | null | undefined): { set: ConfigChange[]; skipped: string[] } {
+  const split = model ? splitModel(model, opts) : { model: undefined, effort: undefined };
+  const out: { set: ConfigChange[]; skipped: string[] } = { set: [], skipped: [] };
+  const wanted: Array<[string, Array<string | undefined>]> = [["model", [split.model]], ["thought_level", [effort, split.effort]]];
+  for (const [category, candidates] of wanted) {
+    const o = configOption(opts, category);
+    const offered = (v: string) => !!o && selectValues(o).some((x) => x.value === v);
+    for (const value of candidates) {
+      if (!value) continue;
+      if (!offered(value)) {
+        out.skipped.push(`${category} ${value}`);
+        continue;
+      }
+      if (o!.type === "select" && o!.currentValue !== value) out.set.push({ configId: o!.id, value });
+      break;
+    }
+  }
+  return out;
+}
+
+// ---- prompt ----
+
+const PDF = "application/pdf";
+
+/**
+ * A message as ACP prompt content: the text, then each image as an image block. A PDF is named by
+ * its path for agy's file tools: an embedded PDF resource is ignored by agy 1.5.20 (measured, #96).
+ */
+export function promptBlocks(text: string, images: LoadedImage[] | undefined): acp.ContentBlock[] {
+  const pdfs = (images ?? []).filter((i) => i.media_type === PDF);
+  const note = pdfs.length ? `\n\n[附件已保存在本机，请用文件工具读取：${pdfs.map((i) => `PDF ${i.path}`).join("、")}]` : "";
+  const blocks: acp.ContentBlock[] = [{ type: "text", text: text + note }];
+  for (const i of images ?? []) if (i.media_type !== PDF) blocks.push({ type: "image", mimeType: i.media_type, data: imageData(i).toString("base64") });
+  return blocks;
 }

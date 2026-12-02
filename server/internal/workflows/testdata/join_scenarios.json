@@ -1,0 +1,1061 @@
+{
+ "joins": [
+  {
+   "name": "pure parallel",
+   "flow": {
+    "steps": [
+     {
+      "id": "a",
+      "name": "A",
+      "kind": "work"
+     },
+     {
+      "id": "b",
+      "name": "B",
+      "kind": "work"
+     },
+     {
+      "id": "c",
+      "name": "C",
+      "kind": "work"
+     },
+     {
+      "id": "d",
+      "name": "D",
+      "kind": "work"
+     }
+    ],
+    "edges": [
+     {
+      "from": "a",
+      "to": "b",
+      "kind": "next"
+     },
+     {
+      "from": "a",
+      "to": "c",
+      "kind": "next"
+     },
+     {
+      "from": "b",
+      "to": "d",
+      "kind": "next"
+     },
+     {
+      "from": "c",
+      "to": "d",
+      "kind": "next"
+     }
+    ]
+   },
+   "joins": [
+    {
+     "step": "d",
+     "kind": "parallel",
+     "inputs": [
+      "b",
+      "c"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pure conditional",
+   "flow": {
+    "steps": [
+     {
+      "id": "a",
+      "name": "A",
+      "kind": "work"
+     },
+     {
+      "id": "b",
+      "name": "B",
+      "kind": "work"
+     },
+     {
+      "id": "c",
+      "name": "C",
+      "kind": "work"
+     },
+     {
+      "id": "d",
+      "name": "D",
+      "kind": "work"
+     }
+    ],
+    "edges": [
+     {
+      "from": "a",
+      "to": "b",
+      "kind": "branch",
+      "label": "X"
+     },
+     {
+      "from": "a",
+      "to": "c",
+      "kind": "branch",
+      "label": "Y"
+     },
+     {
+      "from": "b",
+      "to": "d",
+      "kind": "next"
+     },
+     {
+      "from": "c",
+      "to": "d",
+      "kind": "next"
+     }
+    ]
+   },
+   "joins": [
+    {
+     "step": "d",
+     "kind": "conditional",
+     "inputs": [
+      "b",
+      "c"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "condition then parallel",
+   "flow": {
+    "steps": [
+     {
+      "id": "S",
+      "name": "S",
+      "kind": "work"
+     },
+     {
+      "id": "p",
+      "name": "P",
+      "kind": "work"
+     },
+     {
+      "id": "r",
+      "name": "R",
+      "kind": "work"
+     },
+     {
+      "id": "q",
+      "name": "Q",
+      "kind": "work"
+     },
+     {
+      "id": "D",
+      "name": "D",
+      "kind": "work"
+     }
+    ],
+    "edges": [
+     {
+      "from": "S",
+      "to": "p",
+      "kind": "branch",
+      "label": "Needs design"
+     },
+     {
+      "from": "S",
+      "to": "r",
+      "kind": "branch",
+      "label": "Needs design"
+     },
+     {
+      "from": "S",
+      "to": "q",
+      "kind": "branch",
+      "label": "No design"
+     },
+     {
+      "from": "p",
+      "to": "D",
+      "kind": "next"
+     },
+     {
+      "from": "r",
+      "to": "D",
+      "kind": "next"
+     },
+     {
+      "from": "q",
+      "to": "D",
+      "kind": "next"
+     }
+    ]
+   },
+   "joins": [
+    {
+     "step": "D",
+     "kind": "scenarios",
+     "inputs": [
+      "p",
+      "r",
+      "q"
+     ],
+     "scenarios": [
+      {
+       "when": [
+        {
+         "step": "S",
+         "branch": "Needs design"
+        }
+       ],
+       "wait": [
+        "p",
+        "r"
+       ]
+      },
+      {
+       "when": [
+        {
+         "step": "S",
+         "branch": "No design"
+        }
+       ],
+       "wait": [
+        "q"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "nested forks",
+   "flow": {
+    "steps": [
+     {
+      "id": "a",
+      "name": "A",
+      "kind": "work"
+     },
+     {
+      "id": "b",
+      "name": "B",
+      "kind": "work"
+     },
+     {
+      "id": "c",
+      "name": "C",
+      "kind": "work"
+     },
+     {
+      "id": "d",
+      "name": "D",
+      "kind": "work"
+     },
+     {
+      "id": "e",
+      "name": "E",
+      "kind": "work"
+     },
+     {
+      "id": "f",
+      "name": "F",
+      "kind": "work"
+     }
+    ],
+    "edges": [
+     {
+      "from": "a",
+      "to": "b",
+      "kind": "branch",
+      "label": "X"
+     },
+     {
+      "from": "a",
+      "to": "c",
+      "kind": "branch",
+      "label": "Y"
+     },
+     {
+      "from": "c",
+      "to": "d",
+      "kind": "branch",
+      "label": "U"
+     },
+     {
+      "from": "c",
+      "to": "e",
+      "kind": "branch",
+      "label": "V"
+     },
+     {
+      "from": "b",
+      "to": "f",
+      "kind": "next"
+     },
+     {
+      "from": "d",
+      "to": "f",
+      "kind": "next"
+     },
+     {
+      "from": "e",
+      "to": "f",
+      "kind": "next"
+     }
+    ]
+   },
+   "joins": [
+    {
+     "step": "f",
+     "kind": "conditional",
+     "inputs": [
+      "b",
+      "d",
+      "e"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "reject loop does not count",
+   "flow": {
+    "steps": [
+     {
+      "id": "a",
+      "name": "A",
+      "kind": "work"
+     },
+     {
+      "id": "b",
+      "name": "B",
+      "kind": "work"
+     },
+     {
+      "id": "x",
+      "name": "X",
+      "kind": "work"
+     },
+     {
+      "id": "c",
+      "name": "C",
+      "kind": "work"
+     }
+    ],
+    "edges": [
+     {
+      "from": "a",
+      "to": "b",
+      "kind": "next"
+     },
+     {
+      "from": "a",
+      "to": "x",
+      "kind": "next"
+     },
+     {
+      "from": "b",
+      "to": "c",
+      "kind": "next"
+     },
+     {
+      "from": "x",
+      "to": "c",
+      "kind": "next"
+     },
+     {
+      "from": "c",
+      "to": "a",
+      "kind": "reject"
+     },
+     {
+      "from": "b",
+      "to": "a",
+      "kind": "reject"
+     }
+    ]
+   },
+   "joins": [
+    {
+     "step": "c",
+     "kind": "parallel",
+     "inputs": [
+      "b",
+      "x"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "more than 8 scenarios: generic",
+   "flow": {
+    "steps": [
+     {
+      "id": "s",
+      "name": "S",
+      "kind": "work"
+     },
+     {
+      "id": "f1",
+      "name": "F1",
+      "kind": "decision"
+     },
+     {
+      "id": "a1",
+      "name": "A1",
+      "kind": "work"
+     },
+     {
+      "id": "b1",
+      "name": "B1",
+      "kind": "work"
+     },
+     {
+      "id": "f2",
+      "name": "F2",
+      "kind": "decision"
+     },
+     {
+      "id": "a2",
+      "name": "A2",
+      "kind": "work"
+     },
+     {
+      "id": "b2",
+      "name": "B2",
+      "kind": "work"
+     },
+     {
+      "id": "f3",
+      "name": "F3",
+      "kind": "decision"
+     },
+     {
+      "id": "a3",
+      "name": "A3",
+      "kind": "work"
+     },
+     {
+      "id": "b3",
+      "name": "B3",
+      "kind": "work"
+     },
+     {
+      "id": "f4",
+      "name": "F4",
+      "kind": "decision"
+     },
+     {
+      "id": "a4",
+      "name": "A4",
+      "kind": "work"
+     },
+     {
+      "id": "b4",
+      "name": "B4",
+      "kind": "work"
+     },
+     {
+      "id": "j",
+      "name": "J",
+      "kind": "work"
+     }
+    ],
+    "edges": [
+     {
+      "from": "s",
+      "to": "f1",
+      "kind": "next"
+     },
+     {
+      "from": "f1",
+      "to": "a1",
+      "kind": "branch",
+      "label": "A"
+     },
+     {
+      "from": "f1",
+      "to": "b1",
+      "kind": "branch",
+      "label": "B"
+     },
+     {
+      "from": "a1",
+      "to": "j",
+      "kind": "next"
+     },
+     {
+      "from": "b1",
+      "to": "j",
+      "kind": "next"
+     },
+     {
+      "from": "s",
+      "to": "f2",
+      "kind": "next"
+     },
+     {
+      "from": "f2",
+      "to": "a2",
+      "kind": "branch",
+      "label": "A"
+     },
+     {
+      "from": "f2",
+      "to": "b2",
+      "kind": "branch",
+      "label": "B"
+     },
+     {
+      "from": "a2",
+      "to": "j",
+      "kind": "next"
+     },
+     {
+      "from": "b2",
+      "to": "j",
+      "kind": "next"
+     },
+     {
+      "from": "s",
+      "to": "f3",
+      "kind": "next"
+     },
+     {
+      "from": "f3",
+      "to": "a3",
+      "kind": "branch",
+      "label": "A"
+     },
+     {
+      "from": "f3",
+      "to": "b3",
+      "kind": "branch",
+      "label": "B"
+     },
+     {
+      "from": "a3",
+      "to": "j",
+      "kind": "next"
+     },
+     {
+      "from": "b3",
+      "to": "j",
+      "kind": "next"
+     },
+     {
+      "from": "s",
+      "to": "f4",
+      "kind": "next"
+     },
+     {
+      "from": "f4",
+      "to": "a4",
+      "kind": "branch",
+      "label": "A"
+     },
+     {
+      "from": "f4",
+      "to": "b4",
+      "kind": "branch",
+      "label": "B"
+     },
+     {
+      "from": "a4",
+      "to": "j",
+      "kind": "next"
+     },
+     {
+      "from": "b4",
+      "to": "j",
+      "kind": "next"
+     }
+    ]
+   },
+   "joins": [
+    {
+     "step": "j",
+     "kind": "generic",
+     "inputs": [
+      "a1",
+      "b1",
+      "a2",
+      "b2",
+      "a3",
+      "b3",
+      "a4",
+      "b4"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "7 chained forks: condition cut at 64 terms makes the join generic",
+   "flow": {
+    "steps": [
+     {
+      "id": "s",
+      "name": "S",
+      "kind": "work"
+     },
+     {
+      "id": "f1",
+      "name": "F1",
+      "kind": "work"
+     },
+     {
+      "id": "a1",
+      "name": "A1",
+      "kind": "work"
+     },
+     {
+      "id": "b1",
+      "name": "B1",
+      "kind": "work"
+     },
+     {
+      "id": "f2",
+      "name": "F2",
+      "kind": "work"
+     },
+     {
+      "id": "a2",
+      "name": "A2",
+      "kind": "work"
+     },
+     {
+      "id": "b2",
+      "name": "B2",
+      "kind": "work"
+     },
+     {
+      "id": "f3",
+      "name": "F3",
+      "kind": "work"
+     },
+     {
+      "id": "a3",
+      "name": "A3",
+      "kind": "work"
+     },
+     {
+      "id": "b3",
+      "name": "B3",
+      "kind": "work"
+     },
+     {
+      "id": "f4",
+      "name": "F4",
+      "kind": "work"
+     },
+     {
+      "id": "a4",
+      "name": "A4",
+      "kind": "work"
+     },
+     {
+      "id": "b4",
+      "name": "B4",
+      "kind": "work"
+     },
+     {
+      "id": "f5",
+      "name": "F5",
+      "kind": "work"
+     },
+     {
+      "id": "a5",
+      "name": "A5",
+      "kind": "work"
+     },
+     {
+      "id": "b5",
+      "name": "B5",
+      "kind": "work"
+     },
+     {
+      "id": "f6",
+      "name": "F6",
+      "kind": "work"
+     },
+     {
+      "id": "a6",
+      "name": "A6",
+      "kind": "work"
+     },
+     {
+      "id": "b6",
+      "name": "B6",
+      "kind": "work"
+     },
+     {
+      "id": "f7",
+      "name": "F7",
+      "kind": "work"
+     },
+     {
+      "id": "a7",
+      "name": "A7",
+      "kind": "work"
+     },
+     {
+      "id": "b7",
+      "name": "B7",
+      "kind": "work"
+     },
+     {
+      "id": "m",
+      "name": "M",
+      "kind": "work"
+     },
+     {
+      "id": "j",
+      "name": "J",
+      "kind": "work"
+     }
+    ],
+    "edges": [
+     {
+      "from": "s",
+      "to": "f1",
+      "kind": "next"
+     },
+     {
+      "from": "f1",
+      "to": "a1",
+      "kind": "branch",
+      "label": "a"
+     },
+     {
+      "from": "f1",
+      "to": "b1",
+      "kind": "branch",
+      "label": "b"
+     },
+     {
+      "from": "a1",
+      "to": "f2",
+      "kind": "next"
+     },
+     {
+      "from": "b1",
+      "to": "f2",
+      "kind": "next"
+     },
+     {
+      "from": "f2",
+      "to": "a2",
+      "kind": "branch",
+      "label": "a"
+     },
+     {
+      "from": "f2",
+      "to": "b2",
+      "kind": "branch",
+      "label": "b"
+     },
+     {
+      "from": "a2",
+      "to": "f3",
+      "kind": "next"
+     },
+     {
+      "from": "b2",
+      "to": "f3",
+      "kind": "next"
+     },
+     {
+      "from": "f3",
+      "to": "a3",
+      "kind": "branch",
+      "label": "a"
+     },
+     {
+      "from": "f3",
+      "to": "b3",
+      "kind": "branch",
+      "label": "b"
+     },
+     {
+      "from": "a3",
+      "to": "f4",
+      "kind": "next"
+     },
+     {
+      "from": "b3",
+      "to": "f4",
+      "kind": "next"
+     },
+     {
+      "from": "f4",
+      "to": "a4",
+      "kind": "branch",
+      "label": "a"
+     },
+     {
+      "from": "f4",
+      "to": "b4",
+      "kind": "branch",
+      "label": "b"
+     },
+     {
+      "from": "a4",
+      "to": "f5",
+      "kind": "next"
+     },
+     {
+      "from": "b4",
+      "to": "f5",
+      "kind": "next"
+     },
+     {
+      "from": "f5",
+      "to": "a5",
+      "kind": "branch",
+      "label": "a"
+     },
+     {
+      "from": "f5",
+      "to": "b5",
+      "kind": "branch",
+      "label": "b"
+     },
+     {
+      "from": "a5",
+      "to": "f6",
+      "kind": "next"
+     },
+     {
+      "from": "b5",
+      "to": "f6",
+      "kind": "next"
+     },
+     {
+      "from": "f6",
+      "to": "a6",
+      "kind": "branch",
+      "label": "a"
+     },
+     {
+      "from": "f6",
+      "to": "b6",
+      "kind": "branch",
+      "label": "b"
+     },
+     {
+      "from": "a6",
+      "to": "f7",
+      "kind": "next"
+     },
+     {
+      "from": "b6",
+      "to": "f7",
+      "kind": "next"
+     },
+     {
+      "from": "f7",
+      "to": "a7",
+      "kind": "branch",
+      "label": "a"
+     },
+     {
+      "from": "f7",
+      "to": "b7",
+      "kind": "branch",
+      "label": "b"
+     },
+     {
+      "from": "a7",
+      "to": "m",
+      "kind": "next"
+     },
+     {
+      "from": "b7",
+      "to": "m",
+      "kind": "next"
+     },
+     {
+      "from": "m",
+      "to": "j",
+      "kind": "next"
+     },
+     {
+      "from": "f7",
+      "to": "j",
+      "kind": "branch",
+      "label": "b"
+     }
+    ]
+   },
+   "joins": [
+    {
+     "step": "f2",
+     "kind": "conditional",
+     "inputs": [
+      "a1",
+      "b1"
+     ]
+    },
+    {
+     "step": "f3",
+     "kind": "conditional",
+     "inputs": [
+      "a2",
+      "b2"
+     ]
+    },
+    {
+     "step": "f4",
+     "kind": "conditional",
+     "inputs": [
+      "a3",
+      "b3"
+     ]
+    },
+    {
+     "step": "f5",
+     "kind": "conditional",
+     "inputs": [
+      "a4",
+      "b4"
+     ]
+    },
+    {
+     "step": "f6",
+     "kind": "conditional",
+     "inputs": [
+      "a5",
+      "b5"
+     ]
+    },
+    {
+     "step": "f7",
+     "kind": "conditional",
+     "inputs": [
+      "a6",
+      "b6"
+     ]
+    },
+    {
+     "step": "m",
+     "kind": "conditional",
+     "inputs": [
+      "a7",
+      "b7"
+     ]
+    },
+    {
+     "step": "j",
+     "kind": "generic",
+     "inputs": [
+      "f7",
+      "m"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "optional input",
+   "flow": {
+    "steps": [
+     {
+      "id": "a",
+      "name": "A",
+      "kind": "work"
+     },
+     {
+      "id": "b",
+      "name": "B",
+      "kind": "work"
+     },
+     {
+      "id": "c",
+      "name": "C",
+      "kind": "work",
+      "optional": true
+     },
+     {
+      "id": "d",
+      "name": "D",
+      "kind": "work"
+     }
+    ],
+    "edges": [
+     {
+      "from": "a",
+      "to": "b",
+      "kind": "next"
+     },
+     {
+      "from": "a",
+      "to": "c",
+      "kind": "next"
+     },
+     {
+      "from": "b",
+      "to": "d",
+      "kind": "next"
+     },
+     {
+      "from": "c",
+      "to": "d",
+      "kind": "next"
+     }
+    ]
+   },
+   "joins": [
+    {
+     "step": "d",
+     "kind": "parallel",
+     "inputs": [
+      "b",
+      "c"
+     ],
+     "optional": true
+    }
+   ]
+  },
+  {
+   "name": "single input is no join",
+   "flow": {
+    "steps": [
+     {
+      "id": "a",
+      "name": "A",
+      "kind": "work"
+     },
+     {
+      "id": "b",
+      "name": "B",
+      "kind": "work"
+     }
+    ],
+    "edges": [
+     {
+      "from": "a",
+      "to": "b",
+      "kind": "next"
+     }
+    ]
+   },
+   "joins": []
+  }
+ ],
+ "group_names": [
+  {
+   "id": "impl",
+   "group": "impl"
+  },
+  {
+   "id": "m2",
+   "group": "g-m2"
+  },
+  {
+   "id": "M12",
+   "group": "g-M12"
+  },
+  {
+   "id": "m2a",
+   "group": "m2a"
+  },
+  {
+   "id": "meet",
+   "group": "meet"
+  }
+ ]
+}

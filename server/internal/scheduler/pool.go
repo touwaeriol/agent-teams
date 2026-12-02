@@ -8,9 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/touwaeriol/agent-teams/server/internal/composer"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // Errors for tool and REST callers.
@@ -21,6 +23,7 @@ var (
 	ErrDepEnded        = msg.Err("依赖的任务已失败或已取消，等它的任务永远不会开始（先重试它，或改依赖别的任务）")
 	ErrTaskState       = msg.Err("任务当前状态不允许这个操作")
 	ErrRoleExcluded    = errors.New("这个讨论串不用这个岗位（开讨论串时限定了岗位）")
+	ErrBadBinding      = errors.New("任务绑定的 agent 或模型不可用")
 )
 
 // Assignment creates a small task.
@@ -38,14 +41,26 @@ type Assignment struct {
 	ReservedFor string
 	// Attachments go with every brief of the task (assign_task attachments, checked by the caller).
 	Attachments []core.AttachmentRef
+	// Bind is the agent and model the task binds (checked against the role here); Group and
+	// TargetBranch are stored as given (#93).
+	Bind         core.TaskBinding
+	Group        string
+	TargetBranch string
 }
 
 // Assign validates and stores a task, then asks for a scheduling pass.
 func (s *Scheduler) Assign(ctx context.Context, tx *core.Tx, a Assignment) (core.Task, bool, error) {
-	role, named, err := resolveAssignee(ctx, tx, a.Thread, a.Assignee)
+	e, named, err := resolveAssignee(ctx, tx, a.Thread, a.Assignee)
 	if err != nil {
 		return core.Task{}, false, err
 	}
+	if err := checkPoolBinding(ctx, tx, a.Thread, e, named, a.Bind); err != nil {
+		return core.Task{}, false, err
+	}
+	if err := s.checkGroup(ctx, tx, a, e, named); err != nil {
+		return core.Task{}, false, err
+	}
+	role := e.Role
 	mainID, err := resolveMain(ctx, tx, a.Thread.ID, a.Main)
 	if err != nil {
 		return core.Task{}, false, err
@@ -55,7 +70,7 @@ func (s *Scheduler) Assign(ctx context.Context, tx *core.Tx, a Assignment) (core
 	}
 	task, err := core.InsertTask(ctx, tx, core.NewTask{Thread: a.Thread, MainTaskID: mainID, Assignee: a.Assignee, Role: role,
 		Kind: a.Kind, Instruction: a.Instruction, DependsOn: a.DependsOn, Parent: a.Parent, Priority: a.Priority,
-		CreatedBy: a.CreatedBy, Attachments: a.Attachments})
+		CreatedBy: a.CreatedBy, Attachments: a.Attachments, Bind: a.Bind, Group: a.Group, TargetBranch: a.TargetBranch})
 	if err != nil {
 		return task, false, err
 	}
@@ -74,26 +89,65 @@ func (s *Scheduler) Assign(ctx context.Context, tx *core.Tx, a Assignment) (core
 	return task, !named, nil
 }
 
-// resolveAssignee returns the role and whether the assignee names one instance: a role or an
-// instance of the thread's team (project members, the thread's legacy members), within the
-// roles the thread was opened with.
-func resolveAssignee(ctx context.Context, tx *core.Tx, t core.Thread, assignee string) (string, bool, error) {
+// resolveAssignee returns the member the assignee names, or a member of the role it names, and
+// whether it names one instance: a role or an instance of the thread's team (project members, the
+// thread's legacy members), within the roles the thread was opened with.
+func resolveAssignee(ctx context.Context, tx *core.Tx, t core.Thread, assignee string) (core.Employee, bool, error) {
 	every := t
 	every.OnlyRoles = nil // a role outside OnlyRoles is refused below with its own reason
 	emps, err := core.ThreadTeam(ctx, tx, every)
 	if err != nil {
-		return "", false, err
+		return core.Employee{}, false, err
 	}
 	for _, e := range emps {
 		if e.Tier != "member" || (e.Name != assignee && e.Role != assignee) {
 			continue
 		}
 		if len(t.OnlyRoles) > 0 && !slices.Contains(t.OnlyRoles, e.Role) {
-			return "", false, fmt.Errorf("%w：%s（可用：%s）", ErrRoleExcluded, e.Role, strings.Join(t.OnlyRoles, "、"))
+			return e, false, fmt.Errorf("%w：%s（可用：%s）", ErrRoleExcluded, e.Role, strings.Join(t.OnlyRoles, "、"))
 		}
-		return e.Role, e.Name == assignee, nil
+		return e, e.Name == assignee, nil
 	}
-	return "", false, fmt.Errorf("%w：%s", ErrUnknownAssignee, assignee)
+	return core.Employee{}, false, fmt.Errorf("%w：%s", ErrUnknownAssignee, assignee)
+}
+
+// checkBinding refuses a task binding no enabled agent of the member's role allows (assign_task
+// agent, model; #93), listing the role's agents, and a model id of a bad format.
+func checkBinding(e core.Employee, b core.TaskBinding) error {
+	if !b.Set() {
+		return nil
+	}
+	if b.Model != "" && !composer.ValidModel(b.Model) {
+		return fmt.Errorf("%w：%s", ErrBadBinding, composer.ModelFormatProblem)
+	}
+	if len(store.MatchAgents(e.Agents(), b.Agent, b.Model)) > 0 {
+		return nil
+	}
+	var have []string
+	for _, a := range e.Agents() {
+		have = append(have, a.ID+"（"+a.Runtime+"）")
+	}
+	want := strings.TrimSpace(b.Agent + " " + b.Model)
+	return fmt.Errorf("%w：岗位 %s 没有能运行 %s 的启用方案（它的方案：%s）", ErrBadBinding, e.Role, want, strings.Join(have, "、"))
+}
+
+// checkPoolBinding is checkBinding for the named member, or for a task of the role's pool for
+// any member of the role (members keep their own copy of the role, which may lack the agent).
+func checkPoolBinding(ctx context.Context, tx *core.Tx, t core.Thread, e core.Employee, named bool, b core.TaskBinding) error {
+	err := checkBinding(e, b)
+	if err == nil || named {
+		return err
+	}
+	team, terr := core.ThreadTeam(ctx, tx, t)
+	if terr != nil {
+		return terr
+	}
+	for _, m := range team {
+		if m.Tier == "member" && m.Role == e.Role && checkBinding(m, b) == nil {
+			return nil
+		}
+	}
+	return err
 }
 
 func resolveMain(ctx context.Context, tx *core.Tx, threadID, main string) (*string, error) {
@@ -135,7 +189,10 @@ func (s *Scheduler) Cancel(ctx context.Context, tx *core.Tx, task core.Task, rea
 		worker = "" // its brief never went out: nothing to stop
 	}
 	task, err := s.finish(ctx, tx, task, "cancelled")
-	if err != nil || worker == "" {
+	if err != nil {
+		return task, err
+	}
+	if err := s.cancelGroupWork(ctx, tx, task, worker); err != nil || worker == "" {
 		return task, err
 	}
 	th, err := core.ThreadByID(ctx, tx, task.ConversationID)
@@ -153,8 +210,14 @@ func (s *Scheduler) Cancel(ctx context.Context, tx *core.Tx, task core.Task, rea
 
 // Retry puts a failed or blocked task back into the pool.
 func (s *Scheduler) Retry(ctx context.Context, tx *core.Tx, task core.Task) (core.Task, error) {
-	if !slices.Contains([]string{"failed", "blocked", "cancelled"}, task.Status) {
-		return task, ErrTaskState
+	if !slices.Contains([]string{"failed", "blocked", "cancelled"}, task.Status) || task.Kind == "meeting" {
+		return task, ErrTaskState // a meeting task ends with its meeting: start a new meeting instead
+	}
+	if err := checkGroupRetry(task); err != nil {
+		return task, err
+	}
+	if err := panelRetry(ctx, tx, task); err != nil {
+		return task, err
 	}
 	if err := checkDeps(ctx, tx, task.ConversationID, task.DependsOn); err != nil {
 		return task, err
@@ -184,6 +247,9 @@ func (s *Scheduler) TaskDelivered(ctx context.Context, tx *core.Tx, m core.Messa
 	if task, err = s.setStatus(ctx, tx, task, "running"); err != nil {
 		return err
 	}
+	if err := s.TaskStarted(ctx, tx, task); err != nil {
+		return err
+	}
 	return briefDelivered(ctx, tx, task, sessionID)
 }
 
@@ -201,7 +267,8 @@ const (
 // TurnEnded nudges twice (adding a schedule_create hint on the second), then on the
 // BlockAfterNudges-th ended turn marks the task blocked and tells the lead. While an active
 // one-off wake-up is bound to the task or the member has an open blocking card on it, no nudge
-// is counted or sent. A project member's ended turn may free it for a task of another thread
+// is counted or sent, nor while the task is a meeting task of a meeting that gathers or talks.
+// A project member's ended turn may free it for a task of another thread
 // (shared-members.md §4.1): a pass follows.
 func (s *Scheduler) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext) error {
 	e := sc.Employee
@@ -223,6 +290,9 @@ func (s *Scheduler) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionC
 	}
 	if waiting, err := core.HasTaskBlockingCard(ctx, tx, e.Name, task); err != nil || waiting {
 		return err
+	}
+	if meeting, err := core.InLiveMeeting(ctx, tx, task); err != nil || meeting {
+		return err // waiting for the other attendees (#93 §5.5)
 	}
 	task, err = core.UpdateTask(ctx, tx, task, map[string]any{"nudges": task.Nudges + 1})
 	if err != nil {
@@ -273,7 +343,7 @@ func (s *Scheduler) autoPush(ctx context.Context, tx *core.Tx, e core.Employee, 
 	if err != nil {
 		return err
 	}
-	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return s.PushWork(ctx, sub, e, t) }); err != nil {
+	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return s.pushWork(ctx, sub, e, t, task) }); err != nil {
 		s.log.Warn("auto push", "employee", e.Name, "err", err)
 	}
 	return nil
@@ -294,6 +364,9 @@ func (s *Scheduler) SessionLost(ctx context.Context, tx *core.Tx, sc core.Sessio
 	task, err := core.SessionTask(ctx, tx, sc)
 	if err != nil {
 		return ignoreMissing(err)
+	}
+	if core.GroupWork(task) {
+		return s.loseGroupWork(ctx, tx, task, sc.Employee.Name)
 	}
 	_, err = s.failOrRetry(ctx, tx, task, sc.Employee.Name+" 的会话崩溃了")
 	return err

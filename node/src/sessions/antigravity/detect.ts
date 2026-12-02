@@ -34,11 +34,10 @@ export const AGY_TOKEN_FILES = [
 ];
 
 /**
- * The oldest agy the stream-json driver supports (official changelog): stream-json output 1.1.8,
- * --input-format stream-json 1.1.15, -p /usage with --output-format json 1.1.11, PreToolUse hooks
- * with auto_approve and the hook's toolCall.id/cwd by 1.5.4–1.5.7, --settings by 1.5.8; 1.5.13 stopped
- * reporting a retried success as status ERROR and 1.5.14 kills a cancelled hook's whole process group
- * (no hook left waiting after an interrupt). Measured end to end with 1.5.19.
+ * The oldest agy the daemon drives. `agy acp` with session load/resume, http MCP and the _meta
+ * system prompt was already there in 1.5.14 (#41); -p /usage with --output-format json since 1.1.11.
+ * The ACP driver is measured end to end with 1.5.20 (#96); config-option model switching is not
+ * checked on older versions.
  */
 export const AGY_MIN_VERSION = "1.5.14";
 
@@ -222,15 +221,4 @@ export function writeAgySettings(home: string, env: Record<string, string | unde
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(file, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
   return true;
-}
-
-/** The deny rules of agy's settings.json (a session's --settings repeats them: it replaces the list). */
-export function agySettingsDeny(home: string): string[] {
-  try {
-    const s = JSON.parse(readFileSync(agySettingsFile(home), "utf8")) as { permissions?: { deny?: unknown } };
-    const deny = s.permissions?.deny;
-    return Array.isArray(deny) ? deny.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
 }

@@ -297,6 +297,8 @@ const MB = 1024 * 1024;
 export const DIRECT_LIMITS = {
   /** Claude Code CLI: an image's base64 at most 5 MB; a PDF at most 15 MB raw (20 MB base64), and 20 MB of PDF base64 per conversation. */
   claude: { imageBase64: 5 * MB, pdf: 15 * MB, sessionPdfBase64: 20 * MB },
+  /** agy acp: images as ACP image blocks (measured with 1.5.20, #96); its own size limit is not measured, Claude's conservative one is kept. */
+  antigravity: { imageBase64: 5 * MB },
 } as const;
 
 /** One attachment line of the [附件] block, or a failure. */
@@ -355,8 +357,8 @@ const PATH_ONLY = "只给路径，请用文件或命令行工具读取";
 async function directOf(runtime: AttachmentRuntime, t: string, s: SavedAttachment, images: LoadedImage[], pdfBudget: PdfBudget): Promise<string> {
   const isImage = IMAGE_TYPES.has(t);
   const size = s.ref.size;
-  // agy's stream input is text only: it reads every attachment from its path (images too, measured).
-  if (runtime === "antigravity") return PATH_ONLY;
+  // agy acp takes images as content blocks; other files (a PDF as an embedded resource is not measured) by path.
+  if (runtime === "antigravity" && !isImage) return PATH_ONLY;
   if (runtime === "codex") {
     if (isImage) {
       images.push({ id: s.ref.id, media_type: t as LoadedImage["media_type"], path: s.abs });

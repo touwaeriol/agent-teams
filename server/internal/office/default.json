@@ -314,7 +314,7 @@
     "boardClaim": { "points": [[352, 46], [316, 46], [388, 46], [334, 52], [370, 52]], "facing": "up", "nav": "hallTop" },
     "lounge": { "points": [[200, 692], [250, 692], [300, 692], [170, 792], [230, 792], [290, 792], [80, 732], [360, 752]], "nav": "loungeIn", "overflow": "jitter" },
     "bench": { "points": [[510, 620], [550, 620], [590, 620], [630, 620], [670, 620]], "pose": "sit", "nav": "benchIn", "overflow": "standBehind" },
-    "decisionSeats": { "points": [[816, 64], [776, 160], [856, 160]], "nav": "decisionIn" },
+    "decisionSeats": { "points": [[816, 64], [776, 160], [856, 160], [856, 64], [906, 112], [756, 112]], "nav": "decisionIn" },
     "coordinatorDesk": { "points": [[1040, 52]], "pose": "sit", "nav": "coordIn" },
     "coordinatorVisitor": { "points": [[1000, 160], [1060, 160]], "nav": "coordIn" },
     "exit": { "points": [[728, 0]], "nav": "corridorNE", "overflow": "stack" },
@@ -375,6 +375,7 @@
 
       { "match": { "state": ["offline"] }, "place": "seat", "anim": "sit", "opacity": 0.35, "grayscale": true, "screen": "$screenOff", "bubble": "离线" },
       { "match": { "state": ["broken"] }, "place": "seat", "anim": "sit", "overlay": "smoke", "screen": "$screenBroken", "bubbleKind": "error", "bubble": "出错了" },
+      { "match": { "taskKind": ["meeting"] }, "place": "anchor:decisionSeats", "anim": "sit", "bubble": "会议中" },
       { "match": { "state": ["raising_hand"] }, "place": "current", "anim": "keep", "overlay": "raiseHand", "bubbleKind": "ask" },
       { "match": { "substate": ["rate_limited"] }, "place": "anchor:lounge", "anim": "stand", "bubble": "额度用完，稍后继续", "bubbleKind": "error" },
       { "match": { "state": ["waiting"], "substate": ["merge", "ci"] }, "place": "anchor:machineWatch", "anim": "stand", "bubble": "等合并" },

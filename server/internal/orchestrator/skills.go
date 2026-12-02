@@ -12,9 +12,10 @@ import (
 // skillTool is the Agent SDK tool that loads a skill's instructions.
 const skillTool = "Skill"
 
-// addSkills puts the role's skills into session.open (architecture.md §6.5): Claude gets
-// the bundles (the daemon loads them as a local plugin) plus the Skill tool; Codex and
-// Antigravity have no skill loading, so the skill text is appended to their instructions.
+// addSkills puts the role's skills into session.open (architecture.md §6.5): a daemon with
+// agent_spec gets the bundles for every runtime and loads them natively (Claude's Skill tool is
+// its own to add). Legacy blocks: Claude gets the bundles (a local plugin) plus the Skill tool;
+// Codex and Antigravity get the skill text appended to their instructions.
 func (o *Orchestrator) addSkills(ctx context.Context, q core.DB, userID string, e core.Employee, open *protocol.SessionOpen) error {
 	if e.Tier == "coordinator" || len(e.Spec.Skills) == 0 {
 		return nil
@@ -28,6 +29,9 @@ func (o *Orchestrator) addSkills(ctx context.Context, q core.DB, userID string, 
 }
 
 func applySkills(open *protocol.SessionOpen, bundles []protocol.SkillBundle) {
+	if open.Agent != nil {
+		open.Skills = bundles // every runtime loads them natively; the legacy block below is dropped
+	}
 	if field := textInstructions(open); field != nil {
 		appendInstructions(field, skills.Instructions(bundles))
 		return

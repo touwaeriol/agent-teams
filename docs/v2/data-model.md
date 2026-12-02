@@ -200,6 +200,7 @@ CREATE TABLE at_roles (
                                                         -- Codex = sandbox read-only）。API 保存时 gate IN ('review','decision') 且未显式给值 → true
   allowed_tools    TEXT[] NOT NULL DEFAULT '{}',
   disallowed_tools TEXT[] NOT NULL DEFAULT '{}',
+  builtin_tools JSONB NOT NULL DEFAULT '{"mode":"all","tools":[]}',  -- 00700（#96）：写代码会话的内置工具 all/allow/deny
   sandbox          TEXT NOT NULL DEFAULT '',            -- codex: read-only | workspace-write | danger-full-access
   max_turns        INT,
   gate             TEXT NOT NULL DEFAULT '',            -- '' | review | decision：此岗位负责的交付关卡
@@ -398,6 +399,15 @@ ALTER TABLE at_tasks
                                                    -- 新建、重排、进出结束状态的事务提交后整讨论串重算（core.RecountDownstream，跳过别人锁着的行），扫描每 10 秒兜底
 CREATE INDEX at_tasks_ready ON at_tasks (thread_id, role) WHERE status = 'pending' AND ready_at IS NOT NULL;
 CREATE INDEX at_tasks_unready ON at_tasks (updated_at) WHERE status = 'pending' AND ready_at IS NULL;  -- 调度兜底补写 ready_at 用
+-- 00680（#93 多人独立执行 + 会审合并）：任务绑定 agent 和模型、独立执行组、参会任务、汇总分支、组内评审结论
+ALTER TABLE at_tasks
+  ADD COLUMN agent TEXT NOT NULL DEFAULT '',          -- assign_task(agent)：岗位方案 id 或 runtime；'' = 不限。只有岗位里有匹配启用方案的成员能领，会话只开在这些方案上
+  ADD COLUMN model TEXT NOT NULL DEFAULT '',          -- assign_task(model)：只在这个任务期间覆盖成员的模型（core.Model 最高一层），不写 at_employees.model
+  ADD COLUMN task_group TEXT NOT NULL DEFAULT '',     -- assign_task(group)：独立执行组
+  ADD COLUMN meeting_id TEXT NOT NULL DEFAULT '',     -- 参会任务所属的会议（at_meetings.id）
+  ADD COLUMN target_branch TEXT NOT NULL DEFAULT '',  -- assign_task(target_branch)：在汇总分支 panel/<n>/<会议号或组名> 上工作
+  ADD COLUMN verdict TEXT NOT NULL DEFAULT '';        -- 组内 kind=review 的结论：pass | reject | failed | unmarked
+CREATE INDEX at_tasks_group ON at_tasks (conversation_id, task_group) WHERE task_group <> '';
 -- claimed_by 仍是员工名：名字解析先找讨论串自己的员工（组长、旧成员），再找项目成员
 -- v2 status 取值：pending | claimed | running | blocked | review | decision | merging | done | failed | cancelled
 -- 注意：pending/running 与 v1 重叠，v1 只靠防护补丁（kind='chat' 且 platform_version=1）避开 v2 行；补丁同时把 v1 TaskView.status 改为 str
@@ -1070,5 +1080,11 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 `00660_drop_title_state.sql`（#83）：会话标题改为取员工回复里的第一个 # 标题，不再调标题模型：删 `at_projects.title_state` 和 `at_settings` 里的 `title_model` 配置（`title_source` 保留）。Down 把列加回来（全是 idle），删掉的标题模型配置不恢复。
 
 `00670_project_sort_order.sql`（#88）：项目列表改成固定顺序，只有用户拖动才变：加 `at_projects.sort_order BIGINT NOT NULL DEFAULT 0`，回填为每个用户内按 `created_at DESC, id` 依次 0、1、2…（最新创建的在最前）。列表排序 `pinned DESC, sort_order, created_at DESC, id`，不再用 `updated_at`。Down 删列。
+
+`00680_task_agents_meetings.sql`（#93）：`at_tasks` 加 `agent`、`model`、`task_group`、`meeting_id`、`target_branch`、`verdict`（见上）；新表 `at_meetings`（会议：议题、主任务、`refs`/`dropped`/`wait_for`、参会者/执笔人/主持人/落地人、`state` waiting→gathering→open→closing→done/cancelled/timeout、时长/发言次数/开会前等待上限、`opened_at`/`deadline`/`last_said_at`、`result`、会审记录交付物 `record_id`，主键 `(conversation_id, id m<n>)`）和 `at_panels`（汇总分支：`branch`、`meeting_id`、吸收的 `groups`、`state` open/merged/dropped、远端分支建好的 `ready`、空吸收进度 `absorb` ''/pending/queued、`remote_err`、`attempts`，主键 `(conversation_id, branch)`）。设计见交付物 dl_01m8se9k7c6wp4q45kyr10yyjd（§2.1、§4.5、§5.2）。Down 删两张表和六列。
+
+`at_meetings` 的取值约定（S3）：`participants` 一律存成 `[{spec, name, task_id, state, said}]`，`spec` 是发起时的写法（成员名或 `{"task":"tX"}`），就绪前 `name`、`task_id` 为空；`writer`/`host` 就绪前是原写法，就绪后是成员名（主持人也可以是 `"lead"`）。`deadline` 在 `gathering` 时是开会前等人的截止，开会后是会议截止。`result` 是 `MeetingResult`（结论、候选、底稿、采纳、合成方式、分歧，取消或超时的 `reason`，以及自动派出的 `landing_task`、`panel_branch`）。会议的提醒只发一次，靠 `at_messages.meta.meeting_note`（`<会议号>:gather|warn|closing|idle:<秒>`）去重。
+
+`00700_role_builtin_tools.sql`（#96）：`at_roles.builtin_tools JSONB NOT NULL DEFAULT '{"mode":"all","tools":[]}'`，岗位写代码会话能用哪些 runtime 内置工具：`all` 全部（默认，真正全开）、`allow` 只开 `tools`、`deny` 除 `tools` 外全开；统筹和只读会话仍用固定工具集。随 `session.open.agent`（AgentSpec）下发给节点，节点按 runtime 翻译。已有行都是 all。Down 删列。
 
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。

@@ -9,6 +9,26 @@
       "type": "string",
       "pattern": "^t[0-9]+$"
     },
+    "MeetingId": {
+      "title": "MeetingId",
+      "type": "string",
+      "pattern": "^m[0-9]+$"
+    },
+    "GroupName": {
+      "title": "GroupName",
+      "description": "Independent execution group: letters, digits, _ and -; m<digits> is reserved for meeting ids.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,40}$",
+      "not": {
+        "pattern": "^[mM][0-9]+$"
+      }
+    },
+    "PanelBranch": {
+      "title": "PanelBranch",
+      "description": "Panel branch: panel/<thread no>/<meeting id or group>.",
+      "type": "string",
+      "pattern": "^panel/[0-9]+/[A-Za-z0-9_-]{1,40}$"
+    },
     "QuestionId": {
       "title": "QuestionId",
       "type": "string",
@@ -58,7 +78,8 @@
         "fix",
         "review",
         "decision",
-        "test"
+        "test",
+        "meeting"
       ]
     },
     "PlanStepStatus": {
@@ -125,6 +146,26 @@
           "$ref": "#/$defs/TaskStatus"
         },
         "instruction": {
+          "type": "string"
+        },
+        "agent": {
+          "description": "Agent the task is bound to (role agent id or runtime); absent = any.",
+          "type": "string"
+        },
+        "model": {
+          "description": "Model the task's session uses; absent = the usual order.",
+          "type": "string"
+        },
+        "group": {
+          "description": "Independent execution group.",
+          "type": "string"
+        },
+        "meeting_id": {
+          "description": "Meeting this attendance task belongs to.",
+          "type": "string"
+        },
+        "target_branch": {
+          "description": "Panel branch the task works on.",
           "type": "string"
         }
       }

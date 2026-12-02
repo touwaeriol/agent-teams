@@ -50,3 +50,21 @@ func TestAntigravity(t *testing.T) {
 		t.Fatal("only antigravity needs a ready hello")
 	}
 }
+
+// TestRuns: a model id of another runtime's family is refused; anything else is accepted (#93).
+func TestRuns(t *testing.T) {
+	cases := []struct {
+		rt, model string
+		want      bool
+	}{
+		{Claude, "claude-opus-5-5", true}, {Claude, "opus", true}, {Claude, "sonnet[1m]", true},
+		{Claude, "gpt-5.5", false}, {Claude, "o3", false}, {Claude, "Gemini-3-pro", false},
+		{Codex, "gpt-5.5", true}, {Codex, "o4-mini", true}, {Codex, "claude-opus-5-5", false}, {Codex, "sonnet", false},
+		{Antigravity, "gemini-3-pro", true}, {Antigravity, "claude-sonnet-5-5", true},
+	}
+	for _, c := range cases {
+		if got := Of(c.rt).Runs(c.model); got != c.want {
+			t.Errorf("%s runs %s: %v, want %v", c.rt, c.model, got, c.want)
+		}
+	}
+}

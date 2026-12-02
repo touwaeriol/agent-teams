@@ -19,9 +19,8 @@ import { CodexDriver } from "./codex/driver.js";
 import { findRollout } from "../move/transcripts.js";
 import type { CodexHub } from "./codex/hub.js";
 import { AntigravityDriver } from "./antigravity/driver.js";
-import { AGY_PASS_ENV, AGY_TOKEN_FILES, agyOutdated, agySettingsDeny, detectInstalled, detectLogin, listModels, probeAntigravity, pruneAgyLogs, scratchDir, writeAgySettings } from "./antigravity/detect.js";
+import { AGY_PASS_ENV, AGY_TOKEN_FILES, agyOutdated, detectInstalled, detectLogin, listModels, probeAntigravity, pruneAgyLogs, scratchDir, writeAgySettings } from "./antigravity/detect.js";
 import { readQuota, type AgyQuota } from "../agy-sdk/index.js";
-import { shellQuote } from "../git/platform.js";
 import { CODEX_PASS_ENV } from "./env.js";
 import { agyMcpServers, codexMcpServers, type MaterializedPlugin } from "./plugins.js";
 import type { MaterializedSkills } from "./skills.js";
@@ -64,7 +63,10 @@ export interface RuntimeDetector {
 /** One agent runtime as the daemon sees it. */
 export interface RuntimeAdapter extends RuntimeDetector {
   readonly id: Runtime;
-  /** Loads the employee's skills itself (as a local plugin); otherwise the control plane inlines them into the instructions. */
+  /**
+   * Loads the employee's skills natively (Claude: a local plugin; Codex / Antigravity: a .agents/skills
+   * directory, only from a console that sends the AgentSpec); otherwise the control plane inlines them.
+   */
   readonly nativeSkills: boolean;
   /** The login/version info last detected, reported in hello.runtimes and used by node.usage. */
   info(): NonNullable<Runtimes[Runtime]>;
@@ -100,8 +102,6 @@ export interface RuntimeDeps {
   agyCommand?: string[];
   /** Environment agy itself runs with for the probe (the node's pass list plus AGY_PASS_ENV). */
   agyEnv?: () => Record<string, string>;
-  /** This daemon's command (its internal helpers, e.g. agy-hook). */
-  nodeCmd?: string[];
   log?: Logger;
   /** Asks RuntimeMonitor for a check now (a session saw a runtime's state change). */
   recheck?: () => void;
@@ -168,7 +168,7 @@ export class ClaudeAdapter implements RuntimeAdapter {
 
 export class CodexAdapter implements RuntimeAdapter {
   readonly id = "codex" as const;
-  readonly nativeSkills = false;
+  readonly nativeSkills = true;
   readonly passEnv: readonly string[] = CODEX_PASS_ENV;
   private current: CodexRuntime = { cli: CODEX_CLI_VERSION, auth: "none", sandbox_ok: false };
 
@@ -207,7 +207,7 @@ export class CodexAdapter implements RuntimeAdapter {
  */
 export class AntigravityAdapter implements RuntimeAdapter {
   readonly id = "antigravity" as const;
-  readonly nativeSkills = false;
+  readonly nativeSkills = true;
   readonly passEnv: readonly string[] = AGY_PASS_ENV;
   private current: AntigravityRuntime = { cli: "", auth: "none", installed: false };
   private command: string[] | null = null;
@@ -267,11 +267,9 @@ export class AntigravityAdapter implements RuntimeAdapter {
   }
 
   createDriver(ctx: DriverContext, a: SessionAssets): Driver {
-    const nodeCmd = this.d.nodeCmd ?? [process.execPath, process.argv[1] ?? "agent-teams-node"];
     return new AntigravityDriver(ctx, {
       toolhost: this.d.toolhost, command: () => this.resolveCommand(), home: this.home,
-      hookCommand: (url) => [...nodeCmd, "agy-hook", url].map(shellQuote).join(" "),
-      pluginServers: agyMcpServers(a.plugins, this.d.log), baseDeny: () => agySettingsDeny(this.home), models: () => this.listModels(ctx.env),
+      mcp: agyMcpServers(a.plugins, this.d.log), models: () => this.listModels(ctx.env),
       onStatus: (s) => this.noteStatus(s), ...(this.d.confine ? { confine: this.d.confine } : {}),
     });
   }

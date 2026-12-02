@@ -11,7 +11,7 @@ import (
 // Model is what the employee's sessions run: the first non-empty step of the fallback order
 // below (modelSteps). The whole order lives there, one line per step:
 //
-//	member:      /model (e.Model) → project (thread_model / thread_codex_model) → role (Spec.Model) → builtin
+//	member:      task (e.Bound.Model) → /model (e.Model) → project (thread_model / thread_codex_model) → role (Spec.Model) → builtin
 //	lead:        project (thread_model / thread_codex_model) → role (Spec.Model) → builtin
 //	coordinator: project (coordinator_model) → role (Spec.Model) → builtin
 //
@@ -37,11 +37,20 @@ func modelSteps(e Employee, p store.Project) []string {
 		}
 	}
 	return []string{
-		e.Model,                 // 1. picked with /model, or in the session (at_employees.model)
-		projectModel(e, p),      // 2. the project override for the employee's runtime
-		e.AgentModel(),          // 3. the model of the employee's role agent (its spec)
-		BuiltinModel(e.Runtime), // 4. built in: the runtime's default
+		taskModel(e),            // 1. the model its current task binds (assign_task model), only while that task runs
+		e.Model,                 // 2. picked with /model, or in the session (at_employees.model)
+		projectModel(e, p),      // 3. the project override for the employee's runtime
+		e.AgentModel(),          // 4. the model of the employee's role agent (its spec)
+		BuiltinModel(e.Runtime), // 5. built in: the runtime's default
 	}
+}
+
+// taskModel is the model the current task binds, when the runtime the employee runs can run it.
+func taskModel(e Employee) string {
+	if e.Bound.Model == "" || !runtimes.Of(e.Runtime).Runs(e.Bound.Model) {
+		return ""
+	}
+	return e.Bound.Model
 }
 
 // AgentModel is the model of the role agent the employee runs on (Agent): the one pickNode

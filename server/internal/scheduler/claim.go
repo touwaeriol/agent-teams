@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -64,6 +65,9 @@ func (s *Scheduler) choose(ctx context.Context, tx *core.Tx, projectID string) (
 		return core.Employee{}, core.Task{}, false, err
 	}
 	seats, jobs, now := seatsOf(idle, repos), jobsOf(queue, repos), time.Now()
+	if err := s.withGroups(ctx, tx, projectID, queue, jobs); err != nil {
+		return core.Employee{}, core.Task{}, false, err
+	}
 	for len(seats) > 0 && len(jobs) > 0 {
 		si, ji, ok := pick(seats, jobs, now)
 		if !ok {
@@ -128,7 +132,10 @@ func seatsOf(idle []core.IdleMember, repos map[string][]string) []seat {
 	out := make([]seat, len(idle))
 	for i, m := range idle {
 		out[i] = seat{Name: m.Name, Role: m.Role, Legacy: deref(m.ThreadID), Thread: m.Thread, TurnThread: m.TurnThread,
-			Repos: repos[m.Thread]}
+			Repos: repos[m.Thread], Agents: m.Agents()}
+		if a, ok := m.Agent(); ok {
+			out[i].Agent = a.ID
+		}
 	}
 	return out
 }
@@ -139,9 +146,12 @@ func jobsOf(queue []core.QueuedTask, repos map[string][]string) []job {
 		th := q.ConversationID
 		j := job{Thread: th, Role: q.Role, Gate: q.CreatedBy == "platform", OnlyRoles: q.OnlyRoles,
 			ReservedFor: q.ReservedFor, ReservedUntil: q.ReservedUntil, DepWorkers: q.DepWorkers, Repos: repos[th], NotBy: q.NotBy,
-			Legacy: q.Legacy, Priority: q.Priority, Downstream: q.Downstream, Ready: q.Ready, Created: q.CreatedAt}
-		if Named(q.Task) && q.NamedActive {
-			j.Named = q.Assignee // a task named to a retired member goes to the role's pool
+			Legacy: q.Legacy, Priority: q.Priority, Downstream: q.Downstream, Ready: q.Ready, Created: q.CreatedAt,
+			Agent: q.Agent, Model: q.Model, Meeting: q.Kind == "meeting"}
+		if Named(q.Task) && (q.NamedActive || j.Meeting) {
+			// A task named to a retired member goes to the role's pool; a meeting task never does:
+			// nobody else attends in its place (the meeting counts the attendee absent).
+			j.Named = q.Assignee
 		}
 		out[i] = j
 	}
@@ -244,7 +254,7 @@ type syncTarget struct {
 // a review / decision of another member's task the branch under review, at the commits the task
 // was completed with (the repositories it pushed; nothing is expected of the others).
 func (s *Scheduler) syncFor(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task) (syncTarget, error) {
-	member := syncTarget{Sync: protocol.GitPrepareSync{Mode: protocol.GitPrepareSyncModeMember, Ref: t.Branch}}
+	member := syncTarget{Sync: protocol.GitPrepareSync{Mode: protocol.GitPrepareSyncModeMember, Ref: cmp.Or(task.TargetBranch, t.Branch)}}
 	if !isGateTask(task) {
 		return member, nil
 	}
@@ -564,6 +574,9 @@ func (s *Scheduler) taskBrief(ctx context.Context, tx *core.Tx, t core.Thread, t
 	}
 	if len(mail) > 0 {
 		fmt.Fprintf(&b, "\n你有 %d 条未读留言，可用 read_messages 查看。\n", len(mail))
+	}
+	if task.Kind == "meeting" {
+		return b.String(), nil // the meeting ends it (end_meeting), not complete_task
 	}
 	fmt.Fprintf(&b, "\n你的分支：%s。做完后调用 complete_task(task_id=\"%s\", summary=…)。", task.Branch, task.ID)
 	return b.String(), nil

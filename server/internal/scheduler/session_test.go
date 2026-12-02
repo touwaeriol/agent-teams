@@ -41,6 +41,10 @@ func TestDecideStep(t *testing.T) {
 		{"clear_after 0 never clears, no between pct never compacts", never, same(99, 590000, 1000000, true), stepContinue},
 		{"another thread's session (closed by the move)", dev, sessionFacts{idle: true, tasksDone: 9, used: n(590000), canCompact: true}, stepContinue},
 		{"mid-turn or crashed: left alone", dev, sessionFacts{sameThread: true, tasksDone: 9, used: n(590000), canCompact: true}, stepContinue},
+		{"idle on an agent the task does not allow", dev, sessionFacts{sameThread: true, idle: true, offAgent: true}, stepClear},
+		{"opening or crashed on an agent the task does not allow", dev, sessionFacts{sameThread: true, offAgent: true}, stepClear},
+		{"mid-turn on an agent the task does not allow: left alone", dev, sessionFacts{sameThread: true, offAgent: true, inTurn: true}, stepContinue},
+		{"another thread's session off the agent (closed by the move)", dev, sessionFacts{offAgent: true}, stepContinue},
 	}
 	for _, c := range cases {
 		if got := decideStep(c.role, c.f); got != c.want {

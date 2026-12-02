@@ -116,6 +116,11 @@ type NewTask struct {
 	CreatedBy   string
 	// Attachments go with the task's brief (at_tasks.attachments).
 	Attachments []AttachmentRef
+	// Bind is the agent and model the task binds; Group, MeetingID and TargetBranch as in Task (#93).
+	Bind         TaskBinding
+	Group        string
+	MeetingID    string
+	TargetBranch string
 }
 
 // InsertTask allocates t<n> in the thread conversation and inserts the task as pending.
@@ -138,7 +143,9 @@ func InsertTask(ctx context.Context, tx *Tx, n NewTask) (Task, error) {
 	err = tx.Gorm(ctx).Table("at_tasks").Create(map[string]any{"conversation_id": n.Thread.ID, "id": id,
 		"thread_id": n.Thread.ID, "main_task_id": n.MainTaskID, "assignee": n.Assignee, "role": n.Role,
 		"claimed_by": n.ClaimedBy, "kind": n.Kind, "instruction": n.Instruction, "depends_on": deps, "status": "pending",
-		"parent": n.Parent, "priority": n.Priority, "created_by": n.CreatedBy, "attachments": atts}).Error
+		"parent": n.Parent, "priority": n.Priority, "created_by": n.CreatedBy, "attachments": atts,
+		"agent": n.Bind.Agent, "model": n.Bind.Model, "task_group": n.Group, "meeting_id": n.MeetingID,
+		"target_branch": n.TargetBranch}).Error
 	if err != nil {
 		return Task{}, err
 	}

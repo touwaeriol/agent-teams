@@ -146,6 +146,9 @@ type sessionInput struct {
 	// controls: the node's daemon has session_controls (#53), so a session's employee opens in the
 	// mode picked in the session (Claude: auto). Older daemons get the role's mode as before.
 	controls bool
+	// agentSpec: the node's daemon has agent_spec (#96): session.open carries the AgentSpec and,
+	// once the session's mode is recorded, no legacy block (agentOpen).
+	agentSpec bool
 }
 
 // buildOpen renders session.open for an employee.
@@ -167,7 +170,13 @@ func buildOpen(in sessionInput) (protocol.SessionOpen, error) {
 		open.Env[ProtectedRefsEnv] = strings.Join(in.protRefs, " ")
 	}
 	setPrepare(&open, in.prepare)
+	// Legacy: the per-runtime block, still built for every daemon (it records the session's mode);
+	// only sent to daemons without agent_spec. Remove once every node has it.
 	runtimeOptions[runtimes.Of(in.emp.Runtime).ID](&open, in)
+	if in.agentSpec {
+		a := buildAgentSpec(in)
+		open.Agent = &a
+	}
 	return open, nil
 }
 

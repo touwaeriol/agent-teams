@@ -308,8 +308,17 @@ func (s *Service) sendMessage(ctx context.Context, tx *core.Tx, c *call) (Result
 	if err := c.decode(&in); err != nil {
 		return Result{}, err
 	}
+	if id, ok := meetingTarget(in.To); ok {
+		if len(in.Attachments) > 0 {
+			return Result{}, refuse("meeting messages carry no attachments: publish the file and name its id")
+		}
+		return s.say(ctx, tx, c, t, id, in.Text)
+	}
 	to, err := s.recipient(ctx, tx, t, c.emp(), in.To)
 	if err != nil {
+		return Result{}, err
+	}
+	if err := s.groupWall(ctx, tx, t, c.emp(), to.Name); err != nil {
 		return Result{}, err
 	}
 	files, err := s.useAttachments(ctx, tx, c, in.Attachments)
@@ -332,7 +341,7 @@ func (s *Service) sendMessage(ctx context.Context, tx *core.Tx, c *call) (Result
 	if text, err = s.orch.DeliveryText(ctx, tx, t.ProjectID, text, files); err != nil {
 		return Result{}, err
 	}
-	return okText("sent" + carried(files)), s.pushMail(ctx, tx, to, head+"\n"+text, files)
+	return okText("sent" + carried(files)), s.pushMail(ctx, tx, to, head+"\n"+text, files, "later")
 }
 
 // mailHeader opens mail pushed to a teammate. A project member working in another thread (or in
@@ -376,14 +385,15 @@ func (s *Service) mail(ctx context.Context, tx *core.Tx, t core.Thread, from, to
 
 // pushMail sends mail to a recipient that has had a session (the lead always gets it): a
 // parked or closed session wakes up for it. Members that never started read it in their
-// first task brief or with read_messages.
-func (s *Service) pushMail(ctx context.Context, tx *core.Tx, to core.Employee, text string, files []core.AttachmentRef) error {
+// first task brief or with read_messages. priority is later for mail (after the recipient's
+// turn), next for a meeting's messages (at once when idle; no runtime aborts a turn for it).
+func (s *Service) pushMail(ctx context.Context, tx *core.Tx, to core.Employee, text string, files []core.AttachmentRef, priority string) error {
 	if to.Tier != "lead" {
 		if _, err := core.LatestSession(ctx, tx, to.ID); err != nil {
 			return ignoreMissing(err)
 		}
 	}
-	_, err := s.orch.Deliver(ctx, tx, to, orchestrator.Delivery{Text: text, Kind: "mail", Priority: "later", Attachments: files})
+	_, err := s.orch.Deliver(ctx, tx, to, orchestrator.Delivery{Text: text, Kind: "mail", Priority: priority, Attachments: files})
 	return err
 }
 
@@ -412,7 +422,7 @@ func (s *Service) broadcast(ctx context.Context, tx *core.Tx, c *call) (Result, 
 		if err != nil {
 			return Result{}, err
 		}
-		if err := s.pushMail(ctx, tx, e, head+"\n"+in.Text, nil); err != nil {
+		if err := s.pushMail(ctx, tx, e, head+"\n"+in.Text, nil, "later"); err != nil {
 			return Result{}, err
 		}
 	}

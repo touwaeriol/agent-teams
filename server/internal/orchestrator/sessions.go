@@ -354,10 +354,12 @@ func (o *Orchestrator) MoveToThread(ctx context.Context, tx *core.Tx, e core.Emp
 }
 
 // atWork pins a project member to the thread it works in now (its current task's, else its
-// current thread; shared-members.md §3), so paths, conversation and session follow that thread.
+// current thread; shared-members.md §3), so paths, conversation and session follow that thread,
+// with the agent and model its current task binds (core.BindTask, #93).
 func atWork(ctx context.Context, q core.DB, e core.Employee) (core.Employee, error) {
-	if !e.ProjectMember() {
-		return e, nil
+	e, err := core.BindTask(ctx, q, e)
+	if err != nil || !e.ProjectMember() {
+		return e, err
 	}
 	th, err := core.WorkThreadOf(ctx, q, e)
 	e.CurrentThreadID = th
@@ -649,10 +651,14 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 			return err
 		}
 	}
+	agent, err := core.NodeHasFeature(ctx, tx, node.ID, FeatureAgentSpec)
+	if err != nil {
+		return err
+	}
 	open, err := buildOpen(sessionInput{emp: env.emp, thread: env.thread, project: env.project, node: node, sess: sess,
 		prepare: prepare, first: first, resume: resume, system: system, rules: rules, hasRepo: env.project.HasRepos(), // the credential channel is fixed when the session opens
 		repos: env.slugs(), protRefs: o.protectedRefs(ctx, tx, env), gitHosts: env.gitHosts(),
-		window: window, controls: controls})
+		window: window, controls: controls, agentSpec: agent})
 	if err != nil {
 		return err
 	}
@@ -682,6 +688,7 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 	if err := recordMode(ctx, tx, sess.ID, open); err != nil {
 		return err
 	}
+	agentOpen(&open)
 	_, err = o.gw.Enqueue(ctx, tx, node.ID, nodegw.Command{Type: protocol.TypeSessionOpen, Body: open,
 		SessionID: sess.ID, OpenGen: sess.OpenGen, Meta: fitMeta})
 	o.touch(tx, env.emp.ID, "session.open")
@@ -1142,6 +1149,7 @@ func grantMemoryFiles(ctx context.Context, tx *core.Tx, nodeID string, e core.Em
 	ok, err := core.NodeHasFeature(ctx, tx, nodeID, FeatureMemoryFiles)
 	if ok {
 		allowMemoryFiles(e, open.Claude)
+		agentMemoryFiles(e, open.Agent)
 	}
 	return err
 }

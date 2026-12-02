@@ -859,37 +859,32 @@ export function dropsEffort(models: ModelOption[] | undefined, change: ModeChang
 
 /** Keeps a set_mode change in the session's open spec (resumes after parking or a daemon restart use it). */
 export function rememberMode(spec: SessionOpen, change: ModeChange): void {
-  const { mode, model, effort } = change;
-  if (spec.claude) {
-    if (mode) {
-      spec.claude.permission_mode = mode as NonNullable<SessionOpen["claude"]>["permission_mode"];
-      spec.claude.prefer_auto = false;
-    }
-    if (model) spec.claude.model = model;
-    if (change.dropEffort) delete spec.claude.effort;
-    if (effort) spec.claude.effort = effort;
+  const { mode } = change;
+  if (spec.claude && mode) {
+    spec.claude.permission_mode = mode as NonNullable<SessionOpen["claude"]>["permission_mode"];
+    spec.claude.prefer_auto = false;
   }
-  if (spec.codex) {
-    if (mode) Object.assign(spec.codex, codexMode(mode, spec.codex));
-    if (model) spec.codex.model = model;
-    if (change.dropEffort) delete spec.codex.effort;
-    if (effort) spec.codex.effort = effort;
-  }
-  if (spec.antigravity) {
-    if (mode === "bypassPermissions") spec.antigravity.approval = "auto";
-    if (mode === "default") spec.antigravity.approval = "ask";
-    if (model) spec.antigravity.model = model;
-  }
+  if (spec.codex && mode) Object.assign(spec.codex, codexMode(mode, spec.codex));
+  if (spec.antigravity && (mode === "bypassPermissions" || mode === "default")) spec.antigravity.approval = mode === "default" ? "ask" : "auto";
+  const block = spec.claude ?? spec.codex ?? spec.antigravity;
+  if (block) rememberModel(block, change);
+}
+
+/** The model and effort of a set_mode change, kept in the runtime's block. */
+function rememberModel(block: { model: string; effort?: string | null }, change: ModeChange): void {
+  if (change.model) block.model = change.model;
+  if (change.dropEffort) delete block.effort;
+  if (change.effort) block.effort = change.effort;
 }
 
 /** What the open spec says the session runs in. */
 export function currentMode(spec: SessionOpen): Omit<ModeApplied, "applies"> {
   const c = spec.claude, x = spec.codex, a = spec.antigravity;
-  const out: Omit<ModeApplied, "applies"> = {};
-  if (c) Object.assign(out, { permission_mode: c.permission_mode, model: c.model, ...(c.effort ? { effort: c.effort } : {}) });
-  if (x) Object.assign(out, { permission_mode: codexModeName(x), ...(x.model ? { model: x.model } : {}), ...(x.effort ? { effort: x.effort } : {}) });
-  if (a) Object.assign(out, { permission_mode: a.approval === "auto" ? "bypassPermissions" : "default", ...(a.model ? { model: a.model } : {}) });
-  return out;
+  const permission_mode = c ? c.permission_mode : x ? codexModeName(x) : a ? (a.approval === "auto" ? "bypassPermissions" : "default") : undefined;
+  const block = c ?? x ?? a;
+  if (!block) return {};
+  // Claude always names its model; Codex and agy leave an empty one to the runtime.
+  return { permission_mode, ...(block.model || c ? { model: block.model } : {}), ...(block.effort ? { effort: block.effort } : {}) };
 }
 
 /** The set_mode value a Codex sandbox/approval pair stands for. */

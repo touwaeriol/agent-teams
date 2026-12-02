@@ -155,3 +155,47 @@ func TestRelayOps(t *testing.T) {
 		t.Fatalf("file: %q %v", text, err)
 	}
 }
+
+// TestRelayAbsorb: an empty absorb (#93 §4.3) on a relay: a commit with the panel's tree whose
+// parents are the panel head and a candidate, fast-forwarded onto the panel branch; IsAncestor
+// sees the candidate in it afterwards.
+func TestRelayAbsorb(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	r := f.relay
+	main, err := r.RefSHA(ctx, f.repo, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.CreateRef(ctx, f.repo, "panel/1/g1", main); err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	gittest.Git(t, work, "clone", "-q", f.upstream, ".")
+	gittest.Git(t, work, "checkout", "-qb", "thread/1/dev")
+	commit(t, work, "cand.txt", "candidate\n")
+	gittest.Git(t, work, "push", "-q", "origin", "thread/1/dev")
+	cand := gittest.Git(t, work, "rev-parse", "HEAD")
+	if ok, err := r.IsAncestor(ctx, f.repo, cand, "panel/1/g1"); err != nil || ok {
+		t.Fatalf("candidate in the panel before the absorb: %v %v", ok, err)
+	}
+	sha, err := r.CreateCommit(ctx, f.repo, main, []string{main, cand}, "absorb")
+	if err != nil || sha == "" {
+		t.Fatalf("create commit: %q %v", sha, err)
+	}
+	if err := r.UpdateRef(ctx, f.repo, "panel/1/g1", sha, false); err != nil {
+		t.Fatalf("fast-forward the panel: %v", err)
+	}
+	if ok, err := r.IsAncestor(ctx, f.repo, cand, "panel/1/g1"); err != nil || !ok {
+		t.Fatalf("candidate not absorbed: %v %v", ok, err)
+	}
+	if same, err := r.SameTree(ctx, f.repo, "panel/1/g1", main); err != nil || !same {
+		t.Fatalf("same tree as main: %v %v", same, err)
+	}
+	if same, err := r.SameTree(ctx, f.repo, cand, main); err != nil || same {
+		t.Fatalf("candidate's tree: %v %v", same, err)
+	}
+	if tree := gittest.Git(t, f.upstream, "rev-parse", "refs/heads/panel/1/g1^{tree}"); tree != gittest.Git(t, f.upstream, "rev-parse", main+"^{tree}") {
+		t.Fatal("the absorb changed the panel's content")
+	}
+}

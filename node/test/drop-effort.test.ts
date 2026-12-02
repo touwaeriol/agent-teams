@@ -31,4 +31,13 @@ describe("dropsEffort", () => {
     rememberMode(codex, { model: "gpt-mini", dropEffort: true });
     expect(currentMode(codex)).toEqual({ permission_mode: "default", model: "gpt-mini" });
   });
+  it("rememberMode and currentMode keep Antigravity's thought level (parking, daemon restart)", () => {
+    const agy = { antigravity: { model: "", read_only: false, approval: "ask", effort: "medium" } } as unknown as SessionOpen;
+    expect(currentMode(agy)).toEqual({ permission_mode: "default", effort: "medium" });
+    rememberMode(agy, { effort: "xhigh", mode: "bypassPermissions" });
+    expect(currentMode(agy)).toEqual({ permission_mode: "bypassPermissions", effort: "xhigh" });
+    rememberMode(agy, { model: "gemini-4-neon", dropEffort: true });
+    expect(currentMode(agy)).toEqual({ permission_mode: "bypassPermissions", model: "gemini-4-neon" });
+    expect(agy.antigravity).not.toHaveProperty("effort");
+  });
 });

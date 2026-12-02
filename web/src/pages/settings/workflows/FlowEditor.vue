@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // The flow chart editor: steps are boxes, edges are arrows. Drag a box to move it, drag from its
 // out dot to another box to connect them (然后); click a box or an arrow to edit it in the panel
-// floating over the canvas. Several arrows out of one step run in parallel; several into one step wait for all.
+// floating over the canvas. Several arrows out of one step run in parallel; a step several arrows lead into shows
+// a join badge saying what it waits for (JoinScenarios). #93: a step may name an agent and model, be done by several
+// members (多人独立), or be a meeting that merges the reviews; 插入多人会审 spreads that pattern into plain steps.
 // The canvas takes the whole width and fits the chart into view on open, after 自动排列 and on 适配视图.
 import { $t } from "@/i18n";
 import "@vue-flow/core/dist/style.css";
@@ -10,9 +12,9 @@ import "@vue-flow/controls/dist/style.css";
 import { Background } from "@vue-flow/background";
 import { Controls } from "@vue-flow/controls";
 import { MarkerType, VueFlow, useVueFlow, type Connection, type Edge, type Node, type NodeDragEvent } from "@vue-flow/core";
-import { CircleHelp, Maximize, Plus, Trash2, Wand2, X } from "lucide-vue-next";
+import { CircleHelp, Maximize, Plus, Trash2, Users, Wand2, X } from "lucide-vue-next";
 import { computed, nextTick, ref, useId } from "vue";
-import type { FlowDraft, FlowEdge, FlowStep } from "@/api/views";
+import type { FlowDraft, FlowEdge, FlowStep, RoleView } from "@/api/views";
 import Field from "@/components/common/Field.vue";
 import {
   EDGE_KINDS,
@@ -23,6 +25,7 @@ import {
   kindLabel,
   layout,
   newStepId,
+  removeEdge,
   removeStep,
   roleLabel,
   type EdgeKind,
@@ -30,9 +33,14 @@ import {
   type RoleChoice,
   type StepKind,
 } from "./flow";
-import StepNode from "./StepNode.vue";
+import { joinScenarios } from "./join";
+import MeetFields from "./MeetFields.vue";
+import { agentChoices, agentTag, copies, estimate, insertPanel, joinBadge, kindPatch, type PanelOptions } from "./panel";
+import PanelDialog from "./PanelDialog.vue";
+import StepAgentFields from "./StepAgentFields.vue";
+import StepNode, { type StepNodeData } from "./StepNode.vue";
 
-const props = defineProps<{ modelValue: FlowDraft; roles: RoleChoice[] }>();
+const props = withDefaults(defineProps<{ modelValue: FlowDraft; roles: RoleChoice[]; team?: RoleView[] }>(), { team: () => [] });
 const emit = defineEmits<{ "update:modelValue": [d: FlowDraft] }>();
 const selected = ref<{ kind: "step"; id: string } | { kind: "edge"; key: string } | null>(null);
 
@@ -53,16 +61,37 @@ const TONE: Record<string, string> = {
   review: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
   decision: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
   approval: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  meeting: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
 };
 
 const known = computed(() => new Set(props.roles.map((r) => r.value)));
+const allAgents = computed(() => agentChoices(props.team));
+const joins = computed(() => new Map(joinScenarios(props.modelValue).map((j) => [j.step, joinBadge(j, stepName)])));
+function cost(id: string) {
+  const e = estimate(props.modelValue, id);
+  return e && $t("约 {tasks} 个任务，约单人的 {times} 倍", { ...e });
+}
+const nodeData = (s: FlowStep): StepNodeData => ({
+  name: s.name || $t("未命名"),
+  who: roleLabel(s.role, props.roles),
+  kind: kindLabel(s.kind),
+  tone: TONE[s.kind ?? "work"] ?? "",
+  missing: !!s.role && !known.value.has(s.role),
+  optional: !!s.optional,
+  dir: dir.value,
+  agent: agentTag(s, allAgents.value),
+  copies: copies(s),
+  meeting: s.kind === "meeting",
+  join: joins.value.get(s.id),
+  cost: cost(s.id),
+});
 const nodes = computed<Node[]>(() =>
   steps.value.map((s) => ({
     id: s.id,
     type: "step",
     position: { x: s.x ?? 0, y: s.y ?? 0 },
     selected: selected.value?.kind === "step" && selected.value.id === s.id,
-    data: { name: s.name || $t("未命名"), who: roleLabel(s.role, props.roles), kind: kindLabel(s.kind), tone: TONE[s.kind ?? "work"], missing: !!s.role && !known.value.has(s.role), optional: !!s.optional, dir: dir.value },
+    data: nodeData(s),
   })),
 );
 const flowEdges = computed<Edge[]>(() =>
@@ -115,11 +144,8 @@ function addStep() {
 }
 
 function deleteSelected() {
-  if (selected.value?.kind === "step") put(removeStep(props.modelValue, selected.value.id));
-  if (selected.value?.kind === "edge") {
-    const key = selected.value.key;
-    put({ edges: edges.value.filter((e) => edgeKey(e) !== key) });
-  }
+  if (selected.value?.kind === "step") put(removeStep(props.modelValue, selected.value.id, known.value));
+  if (selected.value?.kind === "edge") put(removeEdge(props.modelValue, selected.value.key));
   selected.value = null;
 }
 
@@ -142,8 +168,16 @@ function turn(d: FlowDirection) {
   tidy();
 }
 
-function setKind(id: string, kind: StepKind) {
-  patchStep(id, kind === "approval" ? { kind, role: "" } : { kind });
+function setKind(s: FlowStep, kind: StepKind) {
+  patchStep(s.id, kindPatch(s, kind));
+}
+
+const picking = ref(false);
+/** The selected step the inserted copies start after. */
+const after = computed(() => step.value?.id);
+function onInsert(o: PanelOptions) {
+  put(insertPanel(props.modelValue, o, dir.value, after.value));
+  fit();
 }
 
 const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? id;
@@ -159,6 +193,7 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
         <el-radio-button value="TB">{{ $t("纵向") }}</el-radio-button>
       </el-radio-group>
       <el-button size="small" @click="fit"><Maximize class="mr-1 size-3.5" />{{ $t("适配视图") }}</el-button>
+      <el-button size="small" @click="picking = true"><Users class="mr-1 size-3.5" />{{ $t("插入多人会审") }}</el-button>
       <el-popover trigger="click" placement="bottom-start" :width="340">
         <template #reference>
           <el-button size="small" text><CircleHelp class="mr-1 size-3.5" />{{ $t("怎么画") }}</el-button>
@@ -166,7 +201,8 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
         <div class="flex flex-col gap-2 text-[13px] leading-5 text-muted-foreground">
           <span>{{ $t("点“添加步骤”加一个方框，给它选类型，岗位可以不指定。") }}</span>
           <span>{{ $t("从方框的出口圆点（横向在右边，纵向在下边）拖到另一个方框，就连上一条“然后”的箭头；点箭头可以改成“不通过退回”。") }}</span>
-          <span>{{ $t("一个步骤连出几条“然后”，这几步会并行做；几条箭头指向同一步，它要等前面都完成。") }}</span>
+          <span>{{ $t("一个步骤连出几条“然后”，这几步会并行做；几条箭头指向同一步时，方框旁的汇合徽标说明它要等哪些，悬停可看各种情况。") }}</span>
+          <span>{{ $t("“插入多人会审”会加上几份独立执行、审核和一个会议合并步骤；选中一个步骤再插入，就接在它后面。") }}</span>
           <span>{{ $t("要“是 / 否”这样只走一条路，就把箭头改成“条件分支”，在线上写条件。") }}</span>
           <span>{{ $t("组长拆任务时会参考这张图，遇到特殊情况可以调整，并会说明原因。") }}</span>
         </div>
@@ -205,17 +241,19 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
           <el-input :id="id" :model-value="step.name" maxlength="40" @update:model-value="(v: string) => patchStep(step!.id, { name: v })" />
         </Field>
         <Field :label="$t('类型')">
-          <el-radio-group :model-value="step.kind ?? 'work'" size="small" @update:model-value="(v) => setKind(step!.id, v as StepKind)">
+          <el-radio-group :model-value="step.kind ?? 'work'" size="small" @update:model-value="(v) => setKind(step!, v as StepKind)">
             <el-radio-button v-for="k in STEP_KINDS" :key="k.value" :value="k.value">{{ k.label }}</el-radio-button>
           </el-radio-group>
           <template #hint>{{ STEP_KINDS.find((k) => k.value === (step!.kind ?? "work"))?.hint }}</template>
         </Field>
-        <Field v-if="step.kind !== 'approval'" v-slot="{ id }" :label="$t('谁来做')" :hint="$t('不指定时由组长决定谁来做；选了岗位是建议。')">
+        <Field v-if="step.kind !== 'approval' && step.kind !== 'meeting'" v-slot="{ id }" :label="$t('谁来做')" :hint="$t('不指定时由组长决定谁来做；选了岗位是建议。')">
           <el-select :id="id" :model-value="step.role ?? ''" :placeholder="$t('不指定')" @update:model-value="(v: string) => patchStep(step!.id, { role: v })">
             <el-option value="" :label="$t('不指定')" />
             <el-option v-for="r in roles" :key="r.value" :value="r.value" :label="r.label" />
           </el-select>
         </Field>
+        <StepAgentFields v-if="step.kind !== 'approval' && step.kind !== 'meeting'" :step="step" :agents="agentChoices(team, step.role)" @patch="(p) => patchStep(step!.id, p)" />
+        <MeetFields v-if="step.kind === 'meeting'" :step="step" :flow="modelValue" :roles="roles" @patch="(p) => patchStep(step!.id, p)" />
         <div class="flex flex-col">
           <el-checkbox :model-value="!!step.optional" @update:model-value="(v: boolean | string | number) => patchStep(step!.id, { optional: !!v })">{{ $t("可选步骤") }}</el-checkbox>
           <span class="text-xs leading-5 text-muted-foreground">{{ $t("组长按需执行，用不上可以跳过。") }}</span>
@@ -248,5 +286,6 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
         </Field>
       </template>
     </aside>
+    <PanelDialog v-model:open="picking" :agents="allAgents" :roles="roles" :after="step?.name" @insert="onInsert" />
   </div>
 </template>

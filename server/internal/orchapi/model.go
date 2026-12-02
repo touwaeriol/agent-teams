@@ -89,6 +89,9 @@ func (a *API) memberModels(ctx context.Context, threadID string, p store.Project
 	}
 	out := make([]MemberModel, 0, len(list))
 	for _, e := range list {
+		if e, err = core.BindTask(ctx, q, e); err != nil { // a task's model shows while the task runs (#93)
+			return nil, err
+		}
 		out = append(out, MemberModel{Name: e.Name, Tier: e.Tier, Runtime: e.Runtime, Override: e.Model,
 			Model: core.Model(e, p)})
 	}

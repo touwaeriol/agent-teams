@@ -214,26 +214,28 @@ func LeadSection(ctx context.Context, db store.DB, userID string, enabled, disab
 	if err != nil || len(flows) == 0 {
 		return "", err
 	}
-	titles, err := memberTitles(ctx, db, userID)
+	team, err := memberTeam(ctx, db, userID)
 	if err != nil {
 		return "", err
 	}
-	return RenderAll(flows, titles), nil
+	return RenderTeam(flows, team), nil
 }
 
-func memberTitles(ctx context.Context, db store.DB, userID string) (map[string]string, error) {
-	rows, err := store.Query(ctx, db, `SELECT role, title FROM at_roles WHERE user_id = $1 AND tier = 'member' AND project_id IS NULL`, userID)
+// memberTeam is the user's member roles: their titles and the ids and runtimes of their enabled
+// agents (what a step's agent may name).
+func memberTeam(ctx context.Context, db store.DB, userID string) (Team, error) {
+	var roles []store.Role
+	err := db.Gorm(ctx).Table("at_roles").Select("role", "title", "agents", "runtime", "runtimes", "model").
+		Where("user_id = ? AND tier = 'member' AND project_id IS NULL", userID).Find(&roles).Error
 	if err != nil {
-		return nil, err
+		return Team{}, err
 	}
-	defer rows.Close()
-	titles := map[string]string{}
-	for rows.Next() {
-		var role, title string
-		if err := rows.Scan(&role, &title); err != nil {
-			return nil, err
+	team := Team{Titles: map[string]string{}, Agents: map[string]bool{}}
+	for _, r := range roles {
+		team.Titles[r.Role] = r.Title
+		for _, a := range r.EnabledAgents() {
+			team.Agents[a.ID], team.Agents[a.Runtime] = true, true
 		}
-		titles[role] = title
 	}
-	return titles, rows.Err()
+	return team, nil
 }
