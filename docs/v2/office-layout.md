@@ -280,7 +280,7 @@ replay.ts     回放：GET …/office/replay 的快照 + 事件，按时间轴�
 | #12 / #13 两个虚线工作组、门牌“#12 员工通信与审批 · 7/13” | `threadPods.templates.full`（`plate.value = "#{no} {title} · {mainDone}/{mainTotal}"`），两个讨论串时用 full 模板 |
 | 每组 4 张桌（显示器屏幕变色、计时器） | `templates.full.desks` d1–d4，`sprites.desk` 的 `@screen`，规则里的 `screen`/`timer` |
 | 任务板“任务板 可领 3” | `widgets[id=board]` |
-| 决策室（会议桌） | `rooms[id=decision]`、`furniture[id=decisionTable]`、`anchors.decisionSeats` |
+| 决策室（会议桌，6 个座位；决策任务和会审会议的参会者 `taskKind=meeting` 去这里） | `rooms[id=decision]`、`furniture[id=decisionTable]`、`anchors.decisionSeats` |
 | 项目统筹办公室（桌子、盆栽） | `rooms[id=coordinator]`、`coordDesk`、`coordPlant`、`anchors.coordinatorDesk` |
 | 休息区（沙发、茶几、盆栽） | `rooms[id=lounge]`、`sofa`、`coffee`、`loungePlant`、`anchors.lounge` |
 | 等候凳“等候凳 · 等任务放出”（虚线框） | `rooms[id=bench]`（`wall.style = dashed`）、`waitBench`、`anchors.bench` |
