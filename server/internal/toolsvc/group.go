@@ -66,10 +66,16 @@ func (s *Service) recordFor(ctx context.Context, tx *core.Tx, t core.Thread, e c
 }
 
 // recordPushed stores what a push made for a task's sake delivered as the task's pushed, once
-// every repository reported (a cancelled candidate's last push).
+// every repository reported (a candidate's autoPush, push_branch or cancel push).
 func (s *Service) recordPushed(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error {
 	if str(meta["record_task"]) == "" {
 		return nil
+	}
+	// lock the task first: the results of a multi-repository push arrive concurrently, and the
+	// last one must see every other one committed
+	task, err := core.LockTask(ctx, tx, str(meta["thread_id"]), str(meta["record_task"]))
+	if err != nil {
+		return ignoreMissing(err)
 	}
 	outcomes, done, err := s.pushOutcomes(ctx, tx, meta, r)
 	if err != nil || !done {
@@ -78,10 +84,6 @@ func (s *Service) recordPushed(ctx context.Context, tx *core.Tx, meta map[string
 	pushed, _ := pushedRepos(okOutcomes(outcomes))
 	if len(pushed) == 0 {
 		return nil
-	}
-	task, err := core.LockTask(ctx, tx, str(meta["thread_id"]), str(meta["record_task"]))
-	if err != nil {
-		return ignoreMissing(err)
 	}
 	for repo, sha := range task.Pushed {
 		if _, ok := pushed[repo]; !ok {

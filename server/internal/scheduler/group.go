@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -127,25 +128,72 @@ func (s *Scheduler) checkGroup(ctx context.Context, tx *core.Tx, a Assignment, e
 	if !named {
 		return nil
 	}
-	kind := cmpOr(a.Kind, "work")
+	kind := cmp.Or(a.Kind, "work")
 	t := core.Task{ConversationID: a.Thread.ID, Kind: kind, Group: a.Group, TargetBranch: a.TargetBranch}
-	j := job{G: sideOf(t, s.orch.HasRepo(ctx, a.Thread.ProjectID), f), Gate: a.CreatedBy == "platform"}
-	for _, d := range a.DependsOn {
-		if dep, err := core.TaskByID(ctx, tx, a.Thread.ID, d); err == nil {
-			j.DepWorkers = append(j.DepWorkers, dep.ClaimedBy)
-		}
-	}
+	j := job{G: sideOf(t, s.orch.HasRepo(ctx, a.Thread.ProjectID), f), Gate: a.CreatedBy == "platform",
+		DepWorkers: depWorkers(ctx, tx, a.Thread.ID, a.DependsOn)}
 	if why := groupRefusal(e.Name, j); why != "" {
 		return fmt.Errorf("%w：%s", ErrGroupRule, why)
 	}
 	return nil
 }
 
-func cmpOr(v, def string) string {
-	if v == "" {
-		return def
+// depWorkers are the members who did the dependencies.
+func depWorkers(ctx context.Context, q core.DB, threadID string, deps []string) []string {
+	var out []string
+	for _, d := range deps {
+		if dep, err := core.TaskByID(ctx, q, threadID, d); err == nil {
+			out = append(out, dep.ClaimedBy)
+		}
 	}
-	return v
+	return out
+}
+
+// groupUnclaimedWhy is why the group rules keep every member who could take a pending task from it
+// ("" when one of them may): the unclaimed reminder tells the lead.
+func (s *Scheduler) groupUnclaimedWhy(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task) string {
+	f, err := core.LoadGroupFacts(ctx, tx, th.ProjectID, th.ID)
+	if err != nil {
+		return ""
+	}
+	j := job{G: sideOf(task, s.orch.HasRepo(ctx, th.ProjectID), f), Gate: task.CreatedBy == "platform",
+		DepWorkers: depWorkers(ctx, tx, th.ID, task.DependsOn)}
+	members := s.candidates(ctx, tx, th, task)
+	var why []string
+	for _, m := range members {
+		r := groupRefusal(m, j)
+		if r == "" {
+			return ""
+		}
+		why = append(why, r)
+	}
+	if len(why) == 0 {
+		return ""
+	}
+	if n := len(slices.DeleteFunc(slices.Clone(j.G.Takers), func(r core.GroupRef) bool { return r.Task == task.ID })); task.Group != "" && n >= len(members) {
+		why = append([]string{fmt.Sprintf("组 %s 的份数多于 %s 岗位能领的人数（%d 人），同组任务要交给不同的人", task.Group, task.Role, len(members))}, why...)
+	}
+	return strings.Join(why, "；")
+}
+
+// candidates are the members who could take the task: the one it names, else the role's members.
+func (s *Scheduler) candidates(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task) []string {
+	if Named(task) {
+		return []string{task.Assignee}
+	}
+	every := th
+	every.OnlyRoles = nil
+	team, err := core.ThreadTeam(ctx, tx, every)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range team {
+		if e.Tier == "member" && e.Role == task.Role {
+			out = append(out, e.Name)
+		}
+	}
+	return out
 }
 
 // completeGroup ends a group task without a gate and without a retry: a review is done with its

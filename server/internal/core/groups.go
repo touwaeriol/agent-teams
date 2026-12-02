@@ -34,10 +34,11 @@ type GroupFacts struct {
 // GroupKey keys a group or panel branch of a conversation.
 func GroupKey(conversationID, name string) string { return conversationID + "\x00" + name }
 
-// groupThreads are the live threads of project $1 (only thread $2 unless it is ”) that have a group task.
+// groupThreads are the live threads of project $1 that have a group task, or thread $2 alone when
+// given (read before its first group task is inserted: assign_task's checks).
 const groupThreads = `SELECT th.id FROM at_threads th WHERE th.project_id = $1 AND ($2 = '' OR th.id = $2)
 	AND th.status NOT IN ('done','failed','archived')
-	AND EXISTS (SELECT 1 FROM at_tasks g WHERE g.conversation_id = th.id AND g.task_group <> '')`
+	AND ($2 <> '' OR EXISTS (SELECT 1 FROM at_tasks g WHERE g.conversation_id = th.id AND g.task_group <> ''))`
 
 // unabsorbed holds for a group task (alias x) that is a candidate not absorbed yet (§4.4): a panel
 // branch that is not merged absorbs its group; with no panel branch yet, it has commits (it pushed
