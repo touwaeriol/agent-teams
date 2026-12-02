@@ -91,6 +91,16 @@ func (o *Orchestrator) setThreadModel(ctx context.Context, tx *core.Tx, threadID
 	return nil
 }
 
+// ApplyEmployeeModel is ApplyModel with the employee's project (its model includes the binding of
+// its task, e.Bound).
+func (o *Orchestrator) ApplyEmployeeModel(ctx context.Context, tx *core.Tx, e core.Employee) (ModelApplied, error) {
+	p, err := o.project(ctx, tx, e.ProjectID)
+	if err != nil {
+		return ModelApplied{Employee: e.Name}, err
+	}
+	return o.ApplyModel(ctx, tx, e, p)
+}
+
 // ApplyModel sends the employee's model to its session on a node, if it has one.
 //
 // m is ” only for a Codex employee with nothing set at any level (DefaultCodexModel). Nothing is

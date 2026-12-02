@@ -16,11 +16,31 @@ import (
 // tells the thread's lead once why nobody picked it up.
 const DefaultUnclaimedAfter = 10 * time.Minute
 
+// BoundAgentWaitAfter is how long a task bound to an agent may stay unclaimed, or claimed with its
+// session not started (held, or its node offline), before the lead is told once (#93): fewer
+// members can take it, and the platform never switches the agent itself.
+const BoundAgentWaitAfter = 15 * time.Minute
+
 func (s *Scheduler) unclaimedAfter() time.Duration {
 	if s.UnclaimedAfter > 0 {
 		return s.UnclaimedAfter
 	}
 	return DefaultUnclaimedAfter
+}
+
+func (s *Scheduler) boundWaitAfter() time.Duration {
+	if s.BoundWaitAfter > 0 {
+		return s.BoundWaitAfter
+	}
+	return BoundAgentWaitAfter
+}
+
+// waitFor is how long the task may wait before its lead hears of it.
+func (s *Scheduler) waitFor(task core.Task) time.Duration {
+	if task.Agent != "" {
+		return s.boundWaitAfter()
+	}
+	return s.unclaimedAfter()
 }
 
 // errNotClaimable rolls back ClaimForComplete's savepoint (and the project lock it took).
@@ -96,16 +116,16 @@ type overdueTask struct {
 // sweepUnclaimed finds pending, ready tasks that stayed unclaimed past UnclaimedAfter even after
 // the sweep's Schedule pass, kicks their projects and notifies each thread's lead once.
 func (s *Scheduler) sweepUnclaimed(ctx context.Context) {
-	wait := s.unclaimedAfter()
-	cutoff := time.Now().Add(-wait)
+	now := time.Now()
 	var rows []overdueTask
 	err := store.Raw(ctx, s.core.Pool, `SELECT t.conversation_id, t.id, th.project_id
 		FROM at_tasks t JOIN at_threads th ON th.id = t.thread_id
-		WHERE t.status = 'pending' AND `+core.TaskReady+` AND t.ready_at <= $1 AND `+core.ClaimingThread+`
+		WHERE t.status = 'pending' AND `+core.TaskReady+` AND t.ready_at <= CASE WHEN t.agent <> '' THEN $2::timestamptz ELSE $1::timestamptz END
+		AND `+core.ClaimingThread+`
 		AND EXISTS (SELECT 1 FROM at_employees l WHERE l.thread_id = t.thread_id AND l.tier = 'lead')
 		AND NOT EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.conversation_id
 			AND m.author = 'platform' AND m.meta->>'unclaimed_task' = t.id AND m.created_at >= t.ready_at)
-		ORDER BY t.ready_at, t.created_at`, cutoff).Scan(&rows).Error
+		ORDER BY t.ready_at, t.created_at`, now.Add(-s.unclaimedAfter()), now.Add(-s.boundWaitAfter())).Scan(&rows).Error
 	if err != nil {
 		s.log.Warn("unclaimed sweep", "err", err)
 		return
@@ -117,13 +137,14 @@ func (s *Scheduler) sweepUnclaimed(ctx context.Context) {
 			s.orch.WarmProject(ctx, r.ProjectID)
 			s.Kick(ctx, r.ProjectID)
 		}
-		if err := s.notifyUnclaimed(ctx, r, wait); err != nil {
+		if err := s.notifyUnclaimed(ctx, r); err != nil {
 			s.log.Warn("notify unclaimed task", "thread_id", r.ConversationID, "task_id", r.ID, "err", err)
 		}
 	}
+	s.sweepBoundHeld(ctx)
 }
 
-func (s *Scheduler) notifyUnclaimed(ctx context.Context, r overdueTask, wait time.Duration) error {
+func (s *Scheduler) notifyUnclaimed(ctx context.Context, r overdueTask) error {
 	return s.core.InTx(ctx, func(tx *core.Tx) error {
 		if err := core.LockProject(ctx, tx, r.ProjectID); err != nil {
 			return err
@@ -133,7 +154,7 @@ func (s *Scheduler) notifyUnclaimed(ctx context.Context, r overdueTask, wait tim
 			return ignoreMissing(err)
 		}
 		task, err := core.TryLockTask(ctx, tx, r.ConversationID, r.ID)
-		if err != nil || task.Status != "pending" || task.ReadyAt == nil || time.Since(*task.ReadyAt) < wait {
+		if err != nil || task.Status != "pending" || task.ReadyAt == nil || time.Since(*task.ReadyAt) < s.waitFor(task) {
 			return ignoreMissing(err)
 		}
 		if sent, err := unclaimedNotified(ctx, tx, task); err != nil || sent {
@@ -167,7 +188,76 @@ func (s *Scheduler) unclaimedText(ctx context.Context, tx *core.Tx, th core.Thre
 	}
 	why := s.poolUnclaimedWhy(ctx, tx, th, task)
 	return fmt.Sprintf("[Task %s · 待领取提醒] 任务已就绪 %s 仍未被领取（岗位队列：%s）。原因：%s",
-		task.ID, waited, task.Role, why)
+		task.ID, waited, task.Role, why) + boundNote(task)
+}
+
+// boundNote is what the lead can do about a task bound to an agent that has not started: the
+// platform never switches the agent (#93). "" for a task that binds none.
+func boundNote(task core.Task) string {
+	if task.Agent == "" {
+		return ""
+	}
+	return fmt.Sprintf("\n任务绑定 %s：只有岗位里有这个方案的成员能做，平台不会自动换方案。你可以等、问用户，或者 cancel_task 后换 agent 重派，也可以放弃多人执行。", task.Agent)
+}
+
+// sweepBoundHeld tells the lead once about each task bound to an agent that a member claimed
+// BoundAgentWaitAfter ago and whose brief has not reached a session yet: the session is held (the
+// agent's nodes lack the runtime or are at the hard quota limit) or waits for an offline node.
+func (s *Scheduler) sweepBoundHeld(ctx context.Context) {
+	var rows []overdueTask
+	err := store.Raw(ctx, s.core.Pool, `SELECT t.conversation_id, t.id, th.project_id
+		FROM at_tasks t JOIN at_threads th ON th.id = t.thread_id
+		WHERE t.status = 'claimed' AND t.agent <> '' AND t.claimed_at <= $1 AND `+core.ClaimingThread+`
+		AND NOT EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.conversation_id
+			AND m.author = 'platform' AND m.meta->>'bound_wait_task' = t.id AND m.created_at >= t.claimed_at)
+		ORDER BY t.claimed_at`, time.Now().Add(-s.boundWaitAfter())).Scan(&rows).Error
+	if err != nil {
+		s.log.Warn("bound task sweep", "err", err)
+		return
+	}
+	for _, r := range rows {
+		if err := s.notifyBoundHeld(ctx, r); err != nil {
+			s.log.Warn("notify held bound task", "thread_id", r.ConversationID, "task_id", r.ID, "err", err)
+		}
+	}
+}
+
+func (s *Scheduler) notifyBoundHeld(ctx context.Context, r overdueTask) error {
+	return s.core.InTx(ctx, func(tx *core.Tx) error {
+		if err := core.LockProject(ctx, tx, r.ProjectID); err != nil {
+			return err
+		}
+		th, err := core.ThreadByID(ctx, tx, r.ConversationID)
+		if err != nil || !th.Active() {
+			return ignoreMissing(err)
+		}
+		task, err := core.TryLockTask(ctx, tx, r.ConversationID, r.ID)
+		if err != nil || task.Status != "claimed" || task.ClaimedAt == nil || time.Since(*task.ClaimedAt) < s.boundWaitAfter() {
+			return ignoreMissing(err)
+		}
+		var sent bool
+		err = store.QueryRow(ctx, tx, `SELECT EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = $1
+			AND m.author = 'platform' AND m.meta->>'bound_wait_task' = $2 AND m.created_at >= $3)`,
+			task.ConversationID, task.ID, *task.ClaimedAt).Scan(&sent)
+		if err != nil || sent {
+			return err
+		}
+		text := fmt.Sprintf("[Task %s · 需要关注] %s 领取了这个任务，但绑定 %s 的会话 %s 还没有开始：%s。你可以等、问用户，或者 cancel_task 后换 agent 重派，也可以放弃多人执行。",
+			task.ID, task.ClaimedBy, task.Agent, formatWait(time.Since(*task.ClaimedAt)), s.heldWhy(ctx, tx, th, task))
+		return s.leadNote(ctx, tx, th, text, map[string]any{"bound_wait_task": task.ID})
+	})
+}
+
+// heldWhy is why the claimer's session has not started: its hold reason, else its node is offline.
+func (s *Scheduler) heldWhy(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task) string {
+	m, err := core.EmployeeByName(ctx, tx, th.ProjectID, &th.ID, task.ClaimedBy)
+	if err != nil {
+		return "领取的成员已不可用"
+	}
+	if h, err := core.HoldOf(ctx, tx, m.ID); err == nil && h.Reason != "" {
+		return h.Reason
+	}
+	return task.Agent + " 方案的节点离线或会话还在等节点"
 }
 
 func (s *Scheduler) namedUnclaimedWhy(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task) string {

@@ -405,7 +405,15 @@ export type TaskStatus =
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "TaskKind".
  */
-export type TaskKind = "work" | "fix" | "review" | "decision" | "test";
+export type TaskKind = "work" | "fix" | "review" | "decision" | "test" | "meeting";
+/**
+ * Independent execution group: tasks of one group go to different members who cannot see each other's work; they finish as done without a review gate or merge (candidates and reviews for a meeting).
+ */
+export type GroupName = string;
+/**
+ * Work on this panel branch (panel/<thread no>/<meeting id or group>) instead of the thread branch: land the candidates of an ended meeting or a group. Created when first used.
+ */
+export type PanelBranch = string;
 /**
  * Thread number inside the project (#12).
  *
@@ -413,6 +421,25 @@ export type TaskKind = "work" | "fix" | "review" | "decision" | "test";
  * via the `definition` "ThreadNo".
  */
 export type ThreadNo = number;
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MeetingId".
+ */
+export type MeetingId = string;
+/**
+ * Independent execution group: letters, digits, _ and -; m<digits> is reserved for meeting ids.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "GroupName".
+ */
+export type GroupName1 = string;
+/**
+ * Panel branch: panel/<thread no>/<meeting id or group>.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "PanelBranch".
+ */
+export type PanelBranch1 = string;
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "ThreadStatus".
@@ -437,9 +464,71 @@ export type BubbleKind = "plain" | "ask" | "error" | "done";
  */
 export type MemoryScope = "project" | "user";
 /**
+ * End a meeting. The host submits the result the writer gave in the meeting (only the host may); the lead may cancel instead (cancel=true, any state).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "EndMeetingInput".
+ */
+export type EndMeetingInput =
+  | {
+      cancel: true;
+    }
+  | {
+      cancel?: false;
+    };
+/**
  * Thread number inside the project (#12).
  */
 export type ThreadNo1 = number;
+/**
+ * A member name, or {"task":"tX"}: whoever does that task (resolved when the meeting is ready; tX must be in wait_for).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MeetingPerson".
+ */
+export type MeetingPerson =
+  | string
+  | {
+      task: TaskId;
+    };
+/**
+ * A result under review: a task, a deliverable or a branch at a commit.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MeetingRef".
+ */
+export type MeetingRef =
+  | {
+      task: TaskId;
+    }
+  | {
+      deliverable: string;
+    }
+  | {
+      branch: string;
+      sha: string;
+    };
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MeetingState".
+ */
+export type MeetingState = "waiting" | "gathering" | "open" | "closing" | "done" | "cancelled" | "timeout";
+/**
+ * A member name, or {"task":"tX"}: whoever does that task (resolved when the meeting is ready; tX must be in wait_for).
+ */
+export type MeetingPerson1 =
+  | string
+  | {
+      task: TaskId;
+    };
+/**
+ * A member name, or {"task":"tX"}: whoever does that task (resolved when the meeting is ready; tX must be in wait_for).
+ */
+export type MeetingPerson2 =
+  | string
+  | {
+      task: TaskId;
+    };
 /**
  * Thread number inside the project (#12).
  */
@@ -3565,6 +3654,16 @@ export interface AssignTaskInput {
    */
   base?: string;
   attachments?: AttachmentIds;
+  /**
+   * Bind the task to one agent of the role: a role agent id (codex-2) or a runtime (claude, codex, antigravity). Only members whose role has it take the task; refused when the role has none. The platform never switches it: you get a note when nobody can start it.
+   */
+  agent?: string;
+  /**
+   * Model for this task's session only (overrides the member's /model while the task runs).
+   */
+  model?: string;
+  group?: GroupName;
+  target_branch?: PanelBranch;
 }
 /**
  * Send a message to every member of the thread.
@@ -3631,6 +3730,26 @@ export interface TaskSummary {
   kind?: TaskKind;
   status: TaskStatus;
   instruction: string;
+  /**
+   * Agent the task is bound to (role agent id or runtime); absent = any.
+   */
+  agent?: string;
+  /**
+   * Model the task's session uses; absent = the usual order.
+   */
+  model?: string;
+  /**
+   * Independent execution group.
+   */
+  group?: string;
+  /**
+   * Meeting this attendance task belongs to.
+   */
+  meeting_id?: string;
+  /**
+   * Panel branch the task works on.
+   */
+  target_branch?: string;
 }
 /**
  * Final state of a task that was waited on.
@@ -3714,6 +3833,28 @@ export interface CompleteTaskInput {
    * Note for whoever builds on this task: what is left, pitfalls, interfaces agreed on. Asked for when other tasks depend on this one.
    */
   handoff?: string;
+}
+/**
+ * Give up a group's candidates: cancels its unfinished tasks and the meetings waiting on them, then absorbs the candidate commits without changing the thread branch. Give group or meeting_id (every group of the meeting's refs).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "DropGroupInput".
+ */
+export interface DropGroupInput {
+  group?: GroupName1;
+  meeting_id?: MeetingId;
+  reason?: string;
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MeetingCandidate".
+ */
+export interface MeetingCandidate {
+  ref: string;
+  label?: string;
+  pros?: string;
+  cons?: string;
+  score?: number;
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -5100,12 +5241,15 @@ export interface ScheduleUpdateInput {
   enabled?: boolean;
 }
 /**
- * Leave a message for a teammate (instance name) or for the lead ("lead"). Busy recipients get it after their current turn.
+ * Leave a message for a teammate (instance name), for the lead ("lead"), or for your open meeting ("meeting": every other attendee gets it at once). Busy recipients get it after their current turn.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "SendMessageInput".
  */
 export interface SendMessageInput {
+  /**
+   * Instance name, lead, or meeting (the meeting you attend).
+   */
   to: string;
   text: string;
   attachments?: AttachmentIds;
@@ -5154,6 +5298,66 @@ export interface ServerGitAccessInput {
 export interface SetStatusInput {
   text: string;
   kind?: BubbleKind;
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "StartMeetingResult".
+ */
+export interface StartMeetingResult {
+  meeting_id: MeetingId;
+  state: MeetingState;
+}
+/**
+ * Call a live review meeting in the office meeting room. It waits until every wait_for task has ended (dropped ones are left out of refs and attendees), then gives each attendee a meeting task; they talk with send_message(to="meeting"). The writer posts the result in the meeting and the host submits it with end_meeting.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "StartMeetingInput".
+ */
+export interface StartMeetingInput {
+  topic: string;
+  /**
+   * Title of the main task (plan step) this belongs to.
+   */
+  main: string;
+  /**
+   * 2 to 6 attendees.
+   *
+   * @minItems 2
+   * @maxItems 6
+   */
+  participants:
+    | [MeetingPerson, MeetingPerson]
+    | [MeetingPerson, MeetingPerson, MeetingPerson]
+    | [MeetingPerson, MeetingPerson, MeetingPerson, MeetingPerson]
+    | [MeetingPerson, MeetingPerson, MeetingPerson, MeetingPerson, MeetingPerson]
+    | [MeetingPerson, MeetingPerson, MeetingPerson, MeetingPerson, MeetingPerson, MeetingPerson];
+  writer?: MeetingPerson1;
+  host?: MeetingPerson2;
+  /**
+   * Member or role the landing task goes to when the meeting ends (default: you assign it).
+   */
+  lander?: string;
+  /**
+   * Tasks that must end before the meeting gathers (default: gather now).
+   *
+   * @maxItems 50
+   */
+  wait_for?: TaskId[];
+  /**
+   * Results under review.
+   *
+   * @maxItems 50
+   */
+  refs?: MeetingRef[];
+  max_minutes?: number;
+  /**
+   * Messages each attendee may send.
+   */
+  max_turns?: number;
+  /**
+   * Minutes to wait for absent attendees before opening.
+   */
+  gather_min?: number;
 }
 /**
  * Post a short message to the user in the thread conversation right away (shown as the lead's own message), without ending the turn. Use it for the receipt after the brief and for updates the user should see; it is not a question (use ask_user to ask).

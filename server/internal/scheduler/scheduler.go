@@ -43,6 +43,8 @@ type Scheduler struct {
 	// UnclaimedAfter is how long a ready pending task may stay unclaimed before the sweep tells
 	// the thread's lead once (<= 0 uses DefaultUnclaimedAfter).
 	UnclaimedAfter time.Duration
+	// BoundWaitAfter is BoundAgentWaitAfter for tasks bound to an agent (<= 0 uses the default).
+	BoundWaitAfter time.Duration
 
 	mu       sync.Mutex
 	pending  map[string]bool

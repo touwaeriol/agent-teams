@@ -47,6 +47,9 @@ const SessionWeight = 10.0
 // runtime (the session waits for it), else the first candidate; when that node is online and
 // reports its runtime CLIs (runtime_status) but the runtime is not ready there, the pick is held
 // instead (hold = why no node can take the session, see holdReason).
+// A task binding (core.Employee.Bound, #93) narrows the agents to the ones it allows: the pick
+// stays among them, the user's thresholds still only rank their nodes, and the current agent is
+// no fallback when the binding excludes it.
 // purpose names the caller in the "pick node" log: pickOpen (a new session) or pickSync (the
 // pre-task sync of a review).
 func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employee, p store.Project, stay bool, purpose string) (nodePick, error) {
@@ -69,8 +72,11 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 	if err != nil {
 		return nodePick{}, err
 	}
+	agents, current, hold := boundAgents(e, current)
+	if hold != "" {
+		return nodePick{hold: hold}, nil
+	}
 	var states []nodeState
-	agents := e.Agents()
 	for _, a := range agents {
 		as := onAgent(e, a)
 		states = append(states, o.nodeStates(ctx, tx, core.NodeCandidates(as, nodes), a.ID, a.Runtime, core.Model(as, p), reports, limits)...)
@@ -301,6 +307,32 @@ func runtimeHoldReason(rt string, states []nodeState) string {
 		return title + " 在在线节点上的版本过低，需要升级"
 	}
 	return "没有已登录 " + title + " 的在线节点"
+}
+
+// boundAgents are the agents e's session may run on (core.Employee.Agents: narrowed by its task's
+// binding) and its current pair as a fallback: none when the binding excludes the current agent.
+// hold: the binding matches no enabled agent of the role any more.
+func boundAgents(e core.Employee, current nodeState) ([]store.RoleAgent, nodeState, string) {
+	agents := e.Agents()
+	switch {
+	case !e.Bound.Set():
+		return agents, current, ""
+	case len(agents) == 0:
+		return nil, nodeState{}, boundHoldReason(e.Bound)
+	case !slices.ContainsFunc(agents, func(a store.RoleAgent) bool { return a.ID == current.agent }):
+		return agents, nodeState{}, ""
+	}
+	return agents, current, ""
+}
+
+// boundHoldReason: the agent or model the employee's task binds matches no enabled agent of its
+// role any more (it was edited after the task was assigned).
+func boundHoldReason(b core.TaskBinding) string {
+	what := b.Agent
+	if what == "" {
+		what = "模型 " + b.Model
+	}
+	return "任务绑定的 " + what + " 不是这个岗位启用的方案（组长可以 cancel_task 后换 agent 重派）"
 }
 
 // chooseNode is pickNode's rule over the candidate pairs' states; current is the employee's node

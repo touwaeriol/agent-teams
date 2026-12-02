@@ -1,8 +1,11 @@
 package scheduler
 
 import (
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 var t0 = time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
@@ -171,6 +174,67 @@ func TestDepSticky(t *testing.T) {
 	for _, c := range cases {
 		if got := depSticky("dev-1", c.workers); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+// agents builds a role's enabled agents from "id:runtime" pairs.
+func agents(pairs ...string) []store.RoleAgent {
+	var out []store.RoleAgent
+	for _, p := range pairs {
+		id, rt, _ := strings.Cut(p, ":")
+		out = append(out, store.RoleAgent{ID: id, Runtime: rt, Enabled: true})
+	}
+	return out
+}
+
+// TestBoundTasks: a task bound to an agent or model goes only to a member whose role has an agent
+// it allows, also once it starves (hard); among members that may take it, one already on such an
+// agent goes first (no session switch); unbound tasks are unchanged (#93).
+func TestBoundTasks(t *testing.T) {
+	onClaude := func(s seat) seat {
+		s.Agents, s.Agent = agents("claude:claude", "codex:codex"), "claude"
+		return s
+	}
+	onCodex := func(s seat) seat {
+		s.Agents, s.Agent = agents("claude:claude", "codex:codex"), "codex"
+		return s
+	}
+	claudeOnly := func(s seat) seat {
+		s.Agents, s.Agent = agents("claude:claude"), "claude"
+		return s
+	}
+	bound := func(agent, model string) job {
+		return with(work("A"), func(j *job) { j.Agent, j.Model = agent, model })
+	}
+	starved := func(j job) job { return with(j, func(j *job) { j.Ready = ago(time.Hour) }) }
+	cases := []struct {
+		name  string
+		seats []seat
+		jobs  []job
+		seat  int
+		none  bool
+	}{
+		{"no agent of the binding in the role", []seat{claudeOnly(dev("dev-1", "A"))}, []job{bound("codex", "")}, 0, true},
+		{"starving does not relax it", []seat{claudeOnly(dev("dev-1", "A"))}, []job{starved(bound("codex", ""))}, 0, true},
+		{"a model no runtime of the role runs", []seat{claudeOnly(dev("dev-1", "A"))}, []job{bound("", "gpt-5.5")}, 0, true},
+		{"by agent id", []seat{claudeOnly(dev("dev-1", "A")), onClaude(dev("dev-2", "A"))}, []job{bound("codex", "")}, 1, false},
+		{"the member already on the agent first", []seat{onClaude(dev("dev-1", "A")), onCodex(dev("dev-2", "A"))}, []job{bound("codex", "")}, 1, false},
+		{"by model: the member on a runtime that runs it first", []seat{onClaude(dev("dev-1", "A")), onCodex(dev("dev-2", "A"))}, []job{bound("", "gpt-5.5")}, 1, false},
+		{"stickiness still ranks first", []seat{onCodex(dev("dev-1", "B")), onClaude(dev("dev-2", "A"))}, []job{bound("codex", "")}, 1, false},
+		{"mid-turn on another agent: waits for the turn to end", []seat{inTurn(onClaude(dev("dev-1", "A")), "A")}, []job{bound("codex", "")}, 0, true},
+		{"mid-turn on the bound agent: takes it", []seat{inTurn(onCodex(dev("dev-1", "A")), "A")}, []job{bound("codex", "")}, 0, false},
+		{"unbound: member order as before", []seat{onClaude(dev("dev-1", "A")), onCodex(dev("dev-2", "A"))}, []job{work("A")}, 0, false},
+	}
+	for _, c := range cases {
+		si, _, ok := pick(c.seats, c.jobs, t0)
+		switch {
+		case c.none && ok:
+			t.Errorf("%s: picked %s", c.name, c.seats[si].Name)
+		case !c.none && !ok:
+			t.Errorf("%s: nobody picked", c.name)
+		case !c.none && si != c.seat:
+			t.Errorf("%s: picked %s, want %s", c.name, c.seats[si].Name, c.seats[c.seat].Name)
 		}
 	}
 }

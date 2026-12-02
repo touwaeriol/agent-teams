@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -112,5 +113,88 @@ func TestModelByAgent(t *testing.T) {
 	e.AgentID, e.Runtime = "fast", runtimes.Claude
 	if got := core.Model(e, store.Project{ThreadModel: "claude-project"}); got != "claude-project" {
 		t.Errorf("thread_model on a Claude agent: %q", got)
+	}
+}
+
+// TestBoundAgents: a task binding narrows the candidate agents to the ones it allows (by id, by
+// runtime, by a model the runtime can run); the current agent is no fallback when excluded, and a
+// binding the role no longer has holds the session (#93).
+func TestBoundAgents(t *testing.T) {
+	cur := nodeState{id: "n1", agent: "claude", rt: runtimes.Claude}
+	ids := func(as []store.RoleAgent) []string {
+		var out []string
+		for _, a := range as {
+			out = append(out, a.ID)
+		}
+		return out
+	}
+	bound := func(agent, model string) core.Employee {
+		e := emp("member", "dev", agentSpec())
+		e.AgentID, e.Runtime = "claude", runtimes.Claude
+		e.Bound = core.TaskBinding{Agent: agent, Model: model}
+		return e
+	}
+	cases := []struct {
+		name, agent, model string
+		want               []string
+		keepCurrent        bool
+		hold               bool
+	}{
+		{"unbound: every enabled agent", "", "", []string{"claude", "fast", "codex"}, true, false},
+		{"by id", "fast", "", []string{"fast"}, false, false},
+		{"by runtime: the first agent of it", "codex", "", []string{"codex"}, false, false},
+		{"runtime claude keeps the current agent", "claude", "", []string{"claude"}, true, false},
+		{"model only: the runtimes that run it", "", "gpt-5.5", []string{"codex"}, false, false},
+		{"model only, a Claude id", "", "claude-sonnet-5-5", []string{"claude", "fast"}, true, false},
+		{"codex with a Claude model: none", "codex", "claude-opus-5-5", nil, false, true},
+		{"a disabled agent: none", "agy", "", nil, false, true},
+	}
+	for _, c := range cases {
+		agents, current, hold := boundAgents(bound(c.agent, c.model), cur)
+		if got := ids(agents); !slices.Equal(got, c.want) {
+			t.Errorf("%s: agents %v, want %v", c.name, got, c.want)
+		}
+		if current.same(cur) != c.keepCurrent {
+			t.Errorf("%s: current kept %v, want %v", c.name, current.same(cur), c.keepCurrent)
+		}
+		if (hold != "") != c.hold {
+			t.Errorf("%s: hold %q", c.name, hold)
+		}
+	}
+}
+
+// TestChooseBoundAgent: among a bound agent's nodes the user's thresholds stay soft (a tight node
+// is taken when it is the only one, passed over for one under them), a node at QuotaHardFull is
+// left by a session that would stay, and with no usable node the session waits for the bound
+// agent's first node rather than falling back to the agent it ran before.
+func TestChooseBoundAgent(t *testing.T) {
+	codex := func(id string, used float64, tight string) nodeState {
+		s := roomy(id, used)
+		s.agent, s.rt, s.tight = "codex", runtimes.Codex, tight
+		return s
+	}
+	_, cleared, _ := boundAgents(func() core.Employee {
+		e := emp("member", "dev", agentSpec())
+		e.AgentID, e.Runtime, e.Bound = "claude", runtimes.Claude, core.TaskBinding{Agent: "codex"}
+		return e
+	}(), nodeState{id: "n1", agent: "claude", rt: runtimes.Claude})
+	cases := []struct {
+		name    string
+		current nodeState
+		cands   []nodeState
+		stay    bool
+		want    string
+	}{
+		{"the only node is tight: taken", cleared, []nodeState{codex("n2", 88, "five_hour")}, false, "n2"},
+		{"tight passed over for one under the thresholds", cleared, []nodeState{codex("n2", 88, "five_hour"), codex("n3", 40, "")}, false, "n3"},
+		{"stay leaves a node at the hard limit", nodeState{id: "n2", agent: "codex", rt: runtimes.Codex},
+			[]nodeState{codex("n2", 96, "weekly"), codex("n3", 40, "")}, true, "n3"},
+		{"none usable: the bound agent's first node, not the old agent's", cleared,
+			[]nodeState{{id: "n4", agent: "codex", rt: runtimes.Codex}, {id: "n5", agent: "codex", rt: runtimes.Codex}}, false, "n4"},
+	}
+	for _, c := range cases {
+		if got := chooseNode(c.current, c.cands, c.stay); got.id != c.want || got.agent != "codex" {
+			t.Errorf("%s: got %s/%s, want codex/%s", c.name, got.agent, got.id, c.want)
+		}
 	}
 }

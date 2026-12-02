@@ -199,7 +199,7 @@ INSERT INTO at_nodes (id, user_id, name, token_hash) VALUES ('n1', 'u1', 'one', 
 		t.Fatal(err)
 	}
 
-	if err := sched.notifyUnclaimed(ctx, overdueTask{ConversationID: th.ID, ID: tNamed.ID, ProjectID: "p1"}, time.Minute); err != nil {
+	if err := sched.notifyUnclaimed(ctx, overdueTask{ConversationID: th.ID, ID: tNamed.ID, ProjectID: "p1"}); err != nil {
 		t.Fatalf("notifyUnclaimed with locked task row: %v", err)
 	}
 	if err := cs.InTx(ctx, func(tx *core.Tx) error {

@@ -8341,6 +8341,9 @@
       "TaskView": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "type": "string"
+          },
           "assignee": {
             "type": "string"
           },
@@ -8381,6 +8384,9 @@
               "null"
             ]
           },
+          "group": {
+            "type": "string"
+          },
           "head_sha": {
             "type": "string"
           },
@@ -8399,6 +8405,12 @@
               "null"
             ]
           },
+          "meeting_id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
           "parent": {
             "type": "string"
           },
@@ -8415,9 +8427,15 @@
           "summary": {
             "type": "string"
           },
+          "target_branch": {
+            "type": "string"
+          },
           "thread_no": {
             "format": "int64",
             "type": "integer"
+          },
+          "verdict": {
+            "type": "string"
           }
         },
         "required": [
@@ -8439,7 +8457,13 @@
           "head_sha",
           "created_at",
           "claimed_at",
-          "finished_at"
+          "finished_at",
+          "agent",
+          "model",
+          "group",
+          "meeting_id",
+          "target_branch",
+          "verdict"
         ],
         "type": "object"
       },
