@@ -95,6 +95,27 @@ describe("RepoList", () => {
   });
 });
 
+describe("CI permission approval (#94)", () => {
+  it("offers approve + refresh on an App connection that needs approval, and refreshes", async () => {
+    const spy = api([["GET", /\/repos$/, { items: [], next_cursor: null }], ["POST", /\/refresh$/, connection]]);
+    const url = "https://github.com/settings/installations/7";
+    const card = mountWith(ConnectionCard, { connection: { ...connection, needs_permission_approval: true, installation_settings_url: url } });
+    await flushPromises();
+    const approve = card.findAll("a").find((a) => a.text() === "去批准");
+    expect(approve?.attributes("href")).toBe(url);
+    const refresh = card.findAll("button").find((b) => b.text() === "我已批准，刷新");
+    await refresh!.trigger("click");
+    await flushPromises();
+    expect(calls(spy, "POST", /^\/api\/git\/connections\/g1\/refresh$/)).toHaveLength(1);
+  });
+  it("hides the notice when approval is not needed", async () => {
+    api([["GET", /\/repos$/, { items: [], next_cursor: null }]]);
+    const card = mountWith(ConnectionCard, { connection });
+    await flushPromises();
+    expect(card.text()).not.toContain("我已批准，刷新");
+  });
+});
+
 describe("PAT connection warning (#55 M4)", () => {
   const pat = { ...connection, id: "g2", kind: "token", login: "someone", name: "someone" };
   const repos: Route = ["GET", /\/repos$/, { items: [], next_cursor: null }];
