@@ -239,8 +239,14 @@ export function fromPreset(list: RoleView[], preset: RoleView): RoleView {
     hidden_commands: [...(preset.hidden_commands ?? [])], commands: [...(preset.commands ?? [])] };
 }
 
-/** Local validation mirroring PUT /api/roles (the server is the authority). */
-export function roleProblems(list: RoleView[]): string[] {
+/** The platform's max_role_count when the server did not say (GET /api/roles max_count; 0 = no limit). */
+export const DEFAULT_MAX_COUNT = 8;
+
+/** A member role's count is out of range: below 1, or above maxCount when there is a limit. */
+export const countOutOfRange = (count: number, maxCount: number): boolean => count < 1 || (maxCount > 0 && count > maxCount);
+
+/** Local validation mirroring PUT /api/roles (the server is the authority); maxCount 0 = no limit. */
+export function roleProblems(list: RoleView[], maxCount = DEFAULT_MAX_COUNT): string[] {
   const problems: string[] = [];
   if (list.filter((r) => r.tier === "coordinator").length !== 1) problems.push($t("需要恰好一个项目统筹"));
   if (list.filter((r) => r.tier === "lead").length !== 1) problems.push($t("需要恰好一个组长"));
@@ -249,7 +255,8 @@ export function roleProblems(list: RoleView[]): string[] {
     if (!ROLE_KEY.test(k)) problems.push($t("岗位键“{k}”只能用小写字母、数字和 -，以字母开头", { k }));
     if (keys.indexOf(k) !== i) problems.push($t("岗位键“{k}”重复了", { k }));
   });
-  list.filter((r) => r.tier === "member" && (r.count < 1 || r.count > 8)).forEach((r) => problems.push($t("{r} 的数量要在 1–8 之间", { r: roleName(r) })));
+  const countProblem = (r: RoleView) => (maxCount > 0 ? $t("{r} 的数量要在 1–{n} 之间", { r: roleName(r), n: maxCount }) : $t("{r} 的数量至少为 1", { r: roleName(r) }));
+  list.filter((r) => r.tier === "member" && countOutOfRange(r.count, maxCount)).forEach((r) => problems.push(countProblem(r)));
   list.filter((r) => !canHaveSkills(r) && (r.skills ?? []).length > 0).forEach((r) => problems.push($t("{r} 不能加载技能", { r: roleName(r) })));
   list.filter((r) => !canHaveServers(r) && (r.servers ?? []).length > 0).forEach((r) => problems.push($t("{r} 不能访问服务器", { r: roleName(r) })));
   list.forEach((r) =>

@@ -2916,6 +2916,11 @@ export interface components {
             delivery_default: components["schemas"]["Delivery"];
             /**
              * Format: int64
+             * @description Most members one role may have; 0 = no limit (default 8); omit on PUT to keep the current value
+             */
+            max_role_count?: number;
+            /**
+             * Format: int64
              * @description 0 = no limit
              */
             max_running_threads: number;
@@ -4937,6 +4942,11 @@ export interface components {
             role: string;
         };
         RolesBody: {
+            /**
+             * Format: int64
+             * @description Most members one role may have (platform max_role_count); 0 = no limit
+             */
+            readonly max_count: number;
             /** @description Conversion notes (dropped v1 settings, unknown nodes) */
             report?: string[] | null;
             roles: components["schemas"]["Role"][] | null;

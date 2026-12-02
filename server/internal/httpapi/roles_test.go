@@ -217,3 +217,56 @@ func TestSaveRolesKeepsFixedModels(t *testing.T) {
 		t.Fatalf("GET models %q %q", body.Roles[0].Model, body.Roles[1].Model)
 	}
 }
+
+// TestRoleCountLimitSetting: the platform max_role_count (default 8, 0 = no limit) bounds a
+// role's count on save and is reported by GET /api/roles; a settings PUT without it keeps it.
+func TestRoleCountLimitSetting(t *testing.T) {
+	h := newHarness(t)
+	admin, _ := h.signUp("a@example.com")
+	var s map[string]any
+	admin.must(200, "GET", "/api/admin/settings", nil, &s)
+	if s["max_role_count"] != float64(8) {
+		t.Fatalf("default max_role_count %v", s["max_role_count"])
+	}
+	setLimit := func(v any) {
+		t.Helper()
+		if v == nil {
+			delete(s, "max_role_count")
+		} else {
+			s["max_role_count"] = v
+		}
+		admin.must(200, "PUT", "/api/admin/settings", s, &s)
+	}
+	saveDev := func(count, want int) RolesBody {
+		t.Helper()
+		var body RolesBody
+		admin.must(200, "GET", "/api/roles", nil, &body)
+		body.Roles[2].Count = count
+		r := admin.do("PUT", "/api/roles", map[string]any{"roles": body.Roles})
+		if r.Status != want {
+			t.Fatalf("dev count %d = %d %s", count, r.Status, r.Body)
+		}
+		return body
+	}
+	if body := saveDev(9, 422); body.MaxCount != 8 {
+		t.Fatalf("roles max_count %d", body.MaxCount)
+	}
+	setLimit(12)
+	if body := saveDev(10, 200); body.MaxCount != 12 {
+		t.Fatalf("roles max_count %d", body.MaxCount)
+	}
+	setLimit(nil) // omitted: kept
+	if s["max_role_count"] != float64(12) {
+		t.Fatalf("omitted max_role_count changed to %v", s["max_role_count"])
+	}
+	saveDev(13, 422)
+	setLimit(0)
+	if body := saveDev(50, 200); body.MaxCount != 0 {
+		t.Fatalf("roles max_count %d", body.MaxCount)
+	}
+	saveDev(-1, 422) // 0 is filled with the default 1 by Normalize
+	s["max_role_count"] = -1
+	if r := admin.do("PUT", "/api/admin/settings", s); r.Status != 422 {
+		t.Fatalf("negative max_role_count = %d", r.Status)
+	}
+}

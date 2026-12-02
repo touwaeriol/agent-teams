@@ -3,11 +3,12 @@
 // the copy back (the page saves all roles together).
 import { $t } from "@/i18n";
 import { computed, ref, watch } from "vue";
+import { useRoles } from "@/api/queries";
 import type { RoleView } from "@/api/views";
 import Field from "@/components/common/Field.vue";
 import FormDialog from "@/components/common/FormDialog.vue";
 import TagInput from "@/components/common/TagInput.vue";
-import { readOnlyCaveat, roleName } from "@/lib/roles";
+import { DEFAULT_MAX_COUNT, readOnlyCaveat, roleName } from "@/lib/roles";
 import { roleRuntimes } from "@/lib/runtimes";
 import ContextFields from "./ContextFields.vue";
 import { GATES } from "./team";
@@ -21,6 +22,9 @@ watch(open, (o) => o && (d.value = copy()));
 const member = computed(() => d.value.tier === "member");
 const readOnly = computed(() => d.value.read_only ?? (d.value.gate === "review" || d.value.gate === "decision"));
 const num = (v: string) => (v === "" ? null : Number(v));
+// The platform's headcount limit from the page's GET /api/roles (cached, no extra request); 0 = no limit.
+const roles = useRoles();
+const maxCount = computed(() => roles.data.value?.max_count ?? DEFAULT_MAX_COUNT);
 </script>
 
 <template>
@@ -31,7 +35,7 @@ const num = (v: string) => (v === "" ? null : Number(v));
         <el-input :id="id" :model-value="d.role" :disabled="!member" class="at-mono" @update:model-value="(v: string) => (d.role = v.trim())" />
       </Field>
       <Field v-if="member" v-slot="{ id }" :label="$t('项目编制（人数）')" :hint="$t('每个项目按这个人数配成员，所有讨论串共用')">
-        <el-input :id="id" type="number" :min="1" :max="8" :model-value="String(d.count)" @update:model-value="(v: string) => (d.count = Number(v))" />
+        <el-input :id="id" type="number" :min="1" :max="maxCount || undefined" :model-value="String(d.count)" @update:model-value="(v: string) => (d.count = Number(v))" />
       </Field>
       <Field v-slot="{ id }" :label="$t('思考强度（effort）')">
         <el-input :id="id" :model-value="d.effort" :placeholder="$t('例如 high')" @update:model-value="(v: string) => (d.effort = v.trim())" />
