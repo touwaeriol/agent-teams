@@ -192,7 +192,7 @@
     },
     "AntigravityRuntime": {
       "title": "AntigravityRuntime",
-      "description": "Google Antigravity CLI (agy, driven in its headless stream-json mode). Reported even when agy is not installed (installed false, auth none) so the node page can say so; the console schedules antigravity sessions only on nodes that report it installed and logged in.",
+      "description": "Google Antigravity CLI (agy, driven over ACP with `agy acp`). Reported even when agy is not installed (installed false, auth none) so the node page can say so; the console schedules antigravity sessions only on nodes that report it installed and logged in.",
       "type": "object",
       "properties": {
         "cli": {

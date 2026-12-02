@@ -61,4 +61,4 @@ description. Which roles bring an item is shown only in the role dialog, never h
 The daemon (`node/src/sessions/plugins.ts`, `standaloneServers`) turns them into a pseudo plugin with
 no directory, so every runtime reuses the daemon's plugin MCP wiring (kept for this): Claude
 `mcpServers`, Codex `mcp_servers` (`default_tools_approval_mode: "approve"` for reading servers),
-Antigravity `.agents/mcp_config.json` of the session sidecar (stdio and http; sse is not supported). Older daemons ignore the field.
+Antigravity session/new `mcpServers` of `agy acp` (stdio and http; sse is not supported). Older daemons ignore the field.
