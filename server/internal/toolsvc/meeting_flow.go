@@ -541,6 +541,8 @@ func endText(th core.Thread, m core.Meeting) string {
 	switch {
 	case r.LandingTask != "":
 		fmt.Fprintf(&b, "; panel branch %s (being created); landing task %s assigned to %s.", r.PanelBranch, r.LandingTask, m.Lander)
+	case r.Synth == "none" && r.Reason != "":
+		fmt.Fprintf(&b, "; nothing is kept, but %s; drop_group the groups yourself.", r.Reason)
 	case r.Synth == "none":
 		b.WriteString("; nothing is kept: the candidates are absorbed without changes.")
 	case r.Reason != "":
@@ -566,7 +568,12 @@ func (s *Service) land(ctx context.Context, tx *core.Tx, th core.Thread, m *core
 		if s.Panels == nil {
 			return nil
 		}
-		return s.Panels.Drop(ctx, tx, th, *m)
+		err := s.Panels.Drop(ctx, tx, th, *m)
+		if errors.Is(err, scheduler.ErrGroupRule) { // the result stands: the lead drops the groups (endText says why)
+			m.Result.Reason = fmt.Sprintf("候选没能自动放弃：%v", err)
+			return nil
+		}
+		return err
 	}
 	if m.Lander == "" {
 		return nil

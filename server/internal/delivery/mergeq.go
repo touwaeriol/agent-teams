@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -247,7 +248,7 @@ func (e *Engine) startEntry(ctx context.Context, t core.Thread, repo ghops.Repo,
 		_ = e.gh.DeleteRef(ctx, repo, trial)
 		return e.mergeProblem(ctx, t, repo, entry, res, err)
 	}
-	return e.toCI(ctx, t, entry, trial, orDefault(res.SHA, head), head)
+	return e.toCI(ctx, t, repo, entry, trial, orDefault(res.SHA, head), head)
 }
 
 // recreateThreadBranch cuts the thread branch again from the thread's base when GitHub no longer
@@ -301,6 +302,9 @@ func lostMergesNote(ctx context.Context, tx *core.Tx, t core.Thread, repo string
 }
 
 func (e *Engine) mergeProblem(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry, res ghops.MergeResult, err error) error {
+	if !e.stillIs(ctx, entry, entry.Status) { // cancelled while it merged: no fix for it
+		return nil
+	}
 	if res.Conflict {
 		return e.conflict(ctx, t, entry)
 	}
@@ -317,6 +321,9 @@ func (e *Engine) directMerge(ctx context.Context, t core.Thread, repo ghops.Repo
 		return e.stepFailed(ctx, t, repo, entry, "读取讨论串分支失败", err)
 	}
 	entry.BaseSHA = base
+	if !e.stillIs(ctx, entry, "merging") {
+		return nil
+	}
 	res, err := e.gh.Merge(ctx, repo, t.Branch, entry.HeadBranch, fmt.Sprintf("Merge %s into thread #%d", entry.HeadBranch, t.No))
 	if err != nil || res.Conflict {
 		return e.mergeProblem(ctx, t, repo, entry, res, err)
@@ -324,15 +331,33 @@ func (e *Engine) directMerge(ctx context.Context, t core.Thread, repo ghops.Repo
 	return e.merged(ctx, t, repo, entry, orDefault(res.SHA, base))
 }
 
-func (e *Engine) toCI(ctx context.Context, t core.Thread, entry core.MergeEntry, trial, sha, base string) error {
-	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		entry, err := e.updateMerge(ctx, tx, entry.ID, map[string]any{"status": "ci_running", "trial_branch": trial,
-			"trial_sha": sha, "base_sha": base, "error": ""})
+func (e *Engine) toCI(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry, trial, sha, base string) error {
+	err := e.core.InTx(ctx, func(tx *core.Tx) error {
+		res := tx.Gorm(ctx).Table("at_merge_queue").Where("id = ? AND status = 'merging'", entry.ID).Updates(map[string]any{
+			"status": "ci_running", "trial_branch": trial, "trial_sha": sha, "base_sha": base, "error": "", "updated_at": e.now().UTC()})
+		if res.Error != nil || res.RowsAffected == 0 {
+			return cmp.Or(res.Error, errLeft)
+		}
+		entry, err := core.MergeByID(ctx, tx, entry.ID)
 		if err != nil {
 			return err
 		}
 		return tx.EmitMerge(ctx, t, entry)
 	})
+	if errors.Is(err, errLeft) { // cancelled meanwhile (a dropped panel branch, the thread ended)
+		_ = e.gh.DeleteRef(ctx, repo, trial)
+		return nil
+	}
+	return err
+}
+
+// errLeft: the entry left the step it was in (cancelled while the step ran outside a transaction).
+var errLeft = errors.New("merge entry left its step")
+
+// stillIs re-reads an entry before a step moves the thread branch: one cancelled meanwhile stops.
+func (e *Engine) stillIs(ctx context.Context, entry core.MergeEntry, status string) bool {
+	cur, err := core.MergeByID(ctx, e.core.Pool, entry.ID)
+	return err == nil && cur.Status == status
 }
 
 // checkEntry polls CI on the trial head and acts on the verdict.
@@ -443,6 +468,10 @@ func (e *Engine) degraded(ctx context.Context, t core.Thread, repo ghops.Repo) e
 
 // fastForward moves the thread branch to the green trial head (422 = thread moved: rebuild).
 func (e *Engine) fastForward(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry) error {
+	if !e.stillIs(ctx, entry, "ci_running") {
+		_ = e.gh.DeleteRef(ctx, repo, entry.TrialBranch)
+		return nil
+	}
 	err := e.gh.UpdateRef(ctx, repo, t.Branch, entry.TrialSHA, false)
 	if err == nil {
 		return e.merged(ctx, t, repo, entry, entry.TrialSHA)

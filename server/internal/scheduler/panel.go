@@ -220,15 +220,47 @@ func (s *Scheduler) dropLive(ctx context.Context, tx *core.Tx, th core.Thread, p
 			return err
 		}
 	}
+	if err := s.mayDrop(ctx, tx, th, p); err != nil {
+		return err
+	}
 	if err := core.UpdatePanel(ctx, tx, p, map[string]any{"state": core.PanelDropped, "absorb": core.AbsorbPending}); err != nil {
 		return err
 	}
+	reason := "汇总分支 " + p.Branch + " 已放弃（drop_group）"
+	if err := s.cancelMerges(ctx, tx, th, p.Branch, reason); err != nil {
+		return err
+	}
 	on := func(t core.Task) bool { return t.TargetBranch == p.Branch }
-	if _, err := s.CancelWith(ctx, tx, th, on, "汇总分支 "+p.Branch+" 已放弃（drop_group）"); err != nil {
+	if _, err := s.CancelWith(ctx, tx, th, on, reason); err != nil {
 		return err
 	}
 	s.settleAfter(tx, th.ID)
 	return nil
+}
+
+// mayDrop refuses to drop an open panel branch a member's merge already put into the thread
+// branch in some repository: the rest must merge too.
+func (s *Scheduler) mayDrop(ctx context.Context, tx *core.Tx, th core.Thread, p core.Panel) error {
+	if p.Ended() {
+		return nil
+	}
+	partly, err := core.BranchPartlyMerged(ctx, tx, th.ID, p.Branch)
+	if err == nil && partly {
+		err = fmt.Errorf("%w：%s 已在部分仓库合进讨论串分支，不能放弃；请把其余仓库也合并（enqueue_merge 它的落地或 fix 任务）", ErrPanel, p.Branch)
+	}
+	return err
+}
+
+// cancelMerges takes a dropped branch's entries out of the merge queue (the trial branch of one
+// in CI is left to the thread's cleanup).
+func (s *Scheduler) cancelMerges(ctx context.Context, tx *core.Tx, th core.Thread, branch, reason string) error {
+	entries, err := core.CancelBranchMerges(ctx, tx, th.ID, branch, reason)
+	for _, m := range entries {
+		if err == nil {
+			err = tx.EmitMerge(ctx, th, m)
+		}
+	}
+	return err
 }
 
 // CancelWith cancels a thread's unfinished tasks that match and, transitively, the unfinished
@@ -321,7 +353,7 @@ func (s *Scheduler) panelTaskEnded(ctx context.Context, tx *core.Tx, task core.T
 	if err != nil {
 		return err
 	}
-	merged, err := core.BranchMerged(ctx, tx, th.ID, p.Branch)
+	merged, err := core.BranchMerged(ctx, tx, th.ID, p.Branch, p.State == core.PanelDropped)
 	switch {
 	case err != nil:
 		return err

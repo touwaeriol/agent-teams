@@ -318,6 +318,9 @@ func (s *Scheduler) CheckMerge(ctx context.Context, q core.DB, th core.Thread, t
 	if core.GroupWork(task) {
 		return nil, fmt.Errorf("%w：组任务 %s 是候选，请先会审，再派落地任务（target_branch）", ErrGroupRule, task.ID)
 	}
+	if task.TargetBranch != "" && task.Branch != task.TargetBranch { // still on the member branch: not checked nor mirrored
+		return nil, fmt.Errorf("%w：%s 还没有 complete_task（吸收检查、镜像到 %s），完成后再入队", ErrGroupRule, task.ID, task.TargetBranch)
+	}
 	if task.ClaimedBy == "" {
 		return nil, nil
 	}

@@ -204,11 +204,21 @@ func PendingPushes(ctx context.Context, q DB, conversationID string, groups []st
 }
 
 // BranchMerged reports whether the thread's branch merged: every repository it was queued for
-// has a merge of it that went through.
-func BranchMerged(ctx context.Context, q DB, threadID, branch string) (bool, error) {
+// has a merge of it that went through. absorb counts only the platform's entries (a dropped
+// branch: what the landings it gave up queued does not count).
+func BranchMerged(ctx context.Context, q DB, threadID, branch string, absorb bool) (bool, error) {
 	var ok bool
 	err := q.Gorm(ctx).Raw(`SELECT count(DISTINCT repo) > 0 AND count(DISTINCT repo) = count(DISTINCT repo) FILTER (WHERE status = 'merged')
-		FROM at_merge_queue WHERE thread_id = ? AND head_branch = ?`, threadID, branch).Scan(&ok).Error
+		FROM at_merge_queue WHERE thread_id = ? AND head_branch = ? AND (NOT ? OR employee = 'platform')`, threadID, branch, absorb).Scan(&ok).Error
+	return ok, err
+}
+
+// BranchPartlyMerged reports a merge of the branch by a member (not the platform's absorb) that
+// went through: its content is in the thread branch, at least in one repository.
+func BranchPartlyMerged(ctx context.Context, q DB, threadID, branch string) (bool, error) {
+	var ok bool
+	err := q.Gorm(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM at_merge_queue WHERE thread_id = ? AND head_branch = ? AND status = 'merged'
+		AND employee <> 'platform')`, threadID, branch).Scan(&ok).Error
 	return ok, err
 }
 

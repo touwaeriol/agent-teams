@@ -160,6 +160,7 @@ func (pw *panelWorld) landReviewed(t *testing.T) {
 	if task := pw.taskRow(t, pw.th.ID, "t3"); task.Status != "running" {
 		t.Fatalf("refused landing is %s", task.Status)
 	}
+	mustRefuse(t, pw.lead.call("enqueue_merge", map[string]any{"task_id": "t3"}), "还没有 complete_task") // not checked nor mirrored yet
 	pw.gh.commit("sha-land", "sha-l1", "sha-b")
 	if res := pw.complete(t, "dev-1", "t3", "sha-land"); !res.Ok {
 		t.Fatalf("landing: %s", text(res))
@@ -507,6 +508,7 @@ func TestPanelPartlyMerged(t *testing.T) {
 		pw.sql(t, `INSERT INTO at_merge_queue (id, thread_id, task_id, employee, repo, head_branch, head_sha, status, position)
 			VALUES ($1, $2, 't3', 'dev-1', $3, 'panel/1/g1', 'sha-land', $4, 1)`, e.id, pw.th.ID, e.repo, e.status)
 	}
+	mustRefuse(t, pw.lead.call("drop_group", map[string]any{"group": "g1"}), "已在部分仓库合进讨论串分支")
 	pw.lead.mustCall("cancel_task", map[string]any{"task_id": "t3"})
 	pw.lead.expectSend("panel/1/g1 的候选还没吸收")
 	if p := pw.panel(t, "panel/1/g1"); p.State != core.PanelOpen {
@@ -515,7 +517,35 @@ func TestPanelPartlyMerged(t *testing.T) {
 	mustRefuse(t, pw.lead.call("assign_task", map[string]any{"assignee": "dev-2", "instruction": "x", "main": "做"}), "未吸收")
 	pw.sql(t, `INSERT INTO at_merge_queue (id, thread_id, task_id, employee, repo, head_branch, head_sha, status, position)
 		VALUES ('mq_c', $1, 't3', 'dev-1', 'o/r2', 'panel/1/g1', 'sha-land', 'merged', 2)`, pw.th.ID)
-	if ok, err := core.BranchMerged(pw.w.ctx, pw.w.e.Core.Pool, pw.th.ID, "panel/1/g1"); err != nil || !ok {
+	if ok, err := core.BranchMerged(pw.w.ctx, pw.w.e.Core.Pool, pw.th.ID, "panel/1/g1", false); err != nil || !ok {
 		t.Fatalf("merged in both repositories: %v %v", ok, err)
 	}
+}
+
+// TestPanelDropQueued (§4.3): dropping a panel branch whose landing is in the merge queue (its trial
+// in CI) cancels the entry, so a green CI afterwards moves nothing; the landing's entries (one
+// cancelled earlier in another repository) do not count once dropped: the absorb merging in the
+// one repository it needs ends the branch.
+func TestPanelDropQueued(t *testing.T) {
+	pw := newPanelWorld(t)
+	pw.landReviewed(t)
+	pw.gh.mu.Lock()
+	pw.gh.checks["sha-trial"] = []map[string]any{{"name": "verify", "status": "in_progress"}}
+	pw.gh.mu.Unlock()
+	pw.sql(t, `UPDATE at_tasks SET status = 'merging' WHERE conversation_id = $1 AND id = 't3'`, pw.th.ID)
+	pw.sql(t, `INSERT INTO at_merge_queue (id, thread_id, task_id, employee, repo, head_branch, head_sha, trial_branch, trial_sha, status, position)
+		VALUES ('mq_l', $1, 't3', 'dev-1', 'o/r', 'panel/1/g1', 'sha-land', 'mq/1/mq_l', 'sha-trial', 'ci_running', 1),
+		('mq_l2', $1, 't3', 'dev-1', 'o/r2', 'panel/1/g1', 'sha-land', '', '', 'cancelled', 1)`, pw.th.ID)
+	pw.lead.mustCall("drop_group", map[string]any{"group": "g1"})
+	if n := pw.count(t, `SELECT count(*) FROM at_merge_queue WHERE id = 'mq_l' AND status = 'cancelled'`); n != 1 {
+		t.Fatal("the landing's entry stayed in the merge queue")
+	}
+	pw.gh.mu.Lock()
+	delete(pw.gh.checks, "sha-trial")
+	pw.gh.mu.Unlock()
+	eventually(t, "the absorb merged", func() bool { return pw.panel(t, "panel/1/g1").State == core.PanelMerged })
+	if sha, _ := pw.gh.ref(must(core.ThreadByID(pw.w.ctx, pw.w.e.Core.Pool, pw.th.ID)).Branch); sha == "sha-trial" || pw.taskRow(t, pw.th.ID, "t3").Status != "cancelled" {
+		t.Fatalf("thread branch at %s, landing %s", sha, pw.taskRow(t, pw.th.ID, "t3").Status)
+	}
+	pw.lead.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "plain after", "main": "做"})
 }
