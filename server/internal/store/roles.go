@@ -95,7 +95,7 @@ const (
 // runtime's own (Claude tool names, Codex feature switches); the daemon ignores unknown ones.
 type BuiltinTools struct {
 	Mode  string   `json:"mode,omitempty" enum:"all,allow,deny" doc:"Omitted: all"`
-	Tools []string `json:"tools" nullable:"true" doc:"Tool names for allow / deny (ignored for all), trimmed and each once; allow with an empty list = only the tools the platform needs. Never null in responses"`
+	Tools []string `json:"tools" nullable:"true" doc:"Tool names for allow / deny (ignored for all), trimmed and each once; allow with an empty list = only the tools the platform needs; each runtime only uses its own names (allow whose list has none of them: all for that runtime). Never null in responses"`
 }
 
 // Normalized fills the defaults: no mode (a role or snapshot from before #96) is all, and the

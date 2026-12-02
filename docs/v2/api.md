@@ -165,7 +165,7 @@ RoleAgent       = {id?, runtime: "claude"|"codex"|"antigravity", model?, node_id
                   // id：岗位内唯一，不带或重复时服务端补（runtime、runtime-2…），之后保持不变；model 空 = 项目指定（Claude: thread_model，Codex: thread_codex_model，
                   // Antigravity 无）再内置默认；node_ids 空 = 任意节点（列出的节点都删了也按任意节点）
                   // read_only：只读岗位（组长同款策略，Codex = sandbox read-only）；gate 为 review|decision 时默认 true。
-                  // builtin_tools（#96）：{mode: "all"|"allow"|"deny", tools: string[]}，省略 = all（真正全开）；allow + 空列表 = 只有平台必需工具；tools 去首尾空格后去重；写代码会话用，统筹和只读会话仍是固定工具集。
+                  // builtin_tools（#96）：{mode: "all"|"allow"|"deny", tools: string[]}，省略 = all（真正全开）；allow + 空列表 = 只有平台必需工具；列表混放各 runtime 的名字，每个 runtime 只认自己的：allow 的列表非空但没有当前 runtime 认识的名字时这个 runtime 按 all，deny 只处理认识的名字；tools 去首尾空格后去重；写代码会话用，统筹和只读会话仍是固定工具集。
                   // 工具名用 runtime 自己的（Claude 工具名、Codex 的 feature 开关如 shell_tool/view_image/web_search/agents），各 runtime 支持度见 RuntimeInfo.builtin_tools
                   // Team 页规则行显示“只读：git diff/log/show、gh pr view，不改代码”
 GitConnectionView = {id, name, kind: "token"|"app", login, installation_id, created_at, permissions, needs_permission_approval,
