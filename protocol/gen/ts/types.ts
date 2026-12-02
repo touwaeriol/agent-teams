@@ -1362,7 +1362,7 @@ export interface NodeUpgrade {
    */
   mode?: "wait_idle" | "now" | "cancel";
   /**
-   * wait_idle: report drain_timeout after this many seconds (keeps waiting). Default 1800.
+   * wait_idle: give the update up after this many seconds of running turns: undrain and report phase failed with an error starting drain_timeout: (older daemons report drain_timeout and keep waiting). Default 1800.
    */
   deadline_s?: number;
   /**
@@ -1386,7 +1386,7 @@ export interface NodeUpgradeResult {
   phase?:
     "staging" | "draining" | "drain_timeout" | "restarting" | "done" | "failed" | "rolled_back" | "cancelled";
   /**
-   * draining / drain_timeout: turns still running.
+   * draining / failed (drain_timeout: error) / drain_timeout (older daemons): turns still running.
    */
   active_turns?: number;
 }

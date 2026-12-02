@@ -998,24 +998,15 @@ func (o *Orchestrator) handoff(ctx context.Context, tx *core.Tx, e core.Employee
 	if err != nil {
 		return err
 	}
-	first := protocol.FirstMessage{MsgID: protocol.MsgID(core.NewID("m")), Text: summary}
-	if len(queued) > 0 {
-		first.MsgID = queued[0].MsgID
-		var texts []string
-		for _, q := range queued {
-			texts = append(texts, q.Text)
-			joinRefs(&first, q)
-		}
-		first.Text += "\n\n---\n" + strings.Join(texts, "\n\n---\n")
-		if err := markForwarded(ctx, tx, queued[1:]); err != nil {
-			return err
-		}
+	first, err := o.fold(ctx, tx, s.ID, summary, queued)
+	if err != nil {
+		return err
 	}
 	if err := core.SetEmployeeNode(ctx, tx, e.ID, nil); err != nil {
 		return err
 	}
 	e.NodeID = nil
-	if _, err := o.openSession(ctx, tx, e, &first, nil); err != nil {
+	if _, err := o.openSession(ctx, tx, e, first, nil); err != nil {
 		return err
 	}
 	return o.resumedNote(ctx, tx, e)
@@ -1023,6 +1014,8 @@ func (o *Orchestrator) handoff(ctx context.Context, tx *core.Tx, e core.Employee
 
 // inFlight lists the messages the old session never got: the pending first message (or the
 // first message of its last session.open) and its undelivered session.send commands, in order.
+// A msg_id met again keeps its first place but takes the later text: a reopen that folded
+// messages into its first message reuses the msg_id of the first one (fold).
 func (o *Orchestrator) inFlight(ctx context.Context, tx *core.Tx, s core.AgentSession, pending *protocol.FirstMessage) ([]protocol.FirstMessage, error) {
 	rows, err := store.Query(ctx, tx, `SELECT CASE WHEN c.type = 'session.open' THEN c.body->'first_message' ELSE c.body END, c.meta
 		FROM at_node_commands c
@@ -1036,9 +1029,9 @@ func (o *Orchestrator) inFlight(ctx context.Context, tx *core.Tx, s core.AgentSe
 	}
 	defer rows.Close()
 	var out []protocol.FirstMessage
-	seen := map[protocol.MsgID]bool{}
+	at := map[protocol.MsgID]int{} // place in out of a message from the commands
 	if pending != nil {
-		out, seen[pending.MsgID] = append(out, *pending), true
+		out, at[pending.MsgID] = append(out, *pending), -1
 	}
 	for rows.Next() {
 		var raw, meta []byte
@@ -1046,21 +1039,33 @@ func (o *Orchestrator) inFlight(ctx context.Context, tx *core.Tx, s core.AgentSe
 			return nil, err
 		}
 		var m protocol.FirstMessage
-		if json.Unmarshal(raw, &m) != nil || m.MsgID == "" || seen[m.MsgID] {
+		if json.Unmarshal(raw, &m) != nil || m.MsgID == "" {
 			continue
 		}
 		m = unfit(m, meta) // as it was before an old daemon's rewrite: the new node gets it whole
-		seen[m.MsgID] = true
-		out = append(out, m)
+		i, seen := at[m.MsgID]
+		switch {
+		case !seen:
+			out, at[m.MsgID] = append(out, m), len(out)
+		case i >= 0:
+			out[i] = m
+		}
 	}
 	return out, rows.Err()
 }
 
-// markForwarded stamps messages folded into a recap as delivered (the recap carries them).
-func markForwarded(ctx context.Context, tx *core.Tx, msgs []protocol.FirstMessage) error {
+// markForwarded stamps messages folded into a first message as delivered (it carries them),
+// and hands each newly stamped one to Delivered as if the node had reported it for sessionID.
+func (o *Orchestrator) markForwarded(ctx context.Context, tx *core.Tx, sessionID string, msgs []protocol.FirstMessage) error {
 	for _, m := range msgs {
-		if _, _, err := core.MarkDelivered(ctx, tx, string(m.MsgID)); err != nil {
+		msg, fresh, err := core.MarkDelivered(ctx, tx, string(m.MsgID))
+		if err != nil {
 			return err
+		}
+		if fresh && o.Delivered != nil {
+			if err := o.Delivered(ctx, tx, msg, sessionID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

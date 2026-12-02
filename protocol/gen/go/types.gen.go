@@ -6365,8 +6365,9 @@ func (j *NodeStats) UnmarshalJSON(value []byte) error {
 // symlink and exits 75 for its launcher; progress comes back as
 // node.upgrade_result.
 type NodeUpgrade struct {
-	// wait_idle: report drain_timeout after this many seconds (keeps waiting).
-	// Default 1800.
+	// wait_idle: give the update up after this many seconds of running turns: undrain
+	// and report phase failed with an error starting drain_timeout: (older daemons
+	// report drain_timeout and keep waiting). Default 1800.
 	DeadlineS *int `json:"deadline_s,omitempty,omitzero"`
 
 	// Lowest Node.js major version the release runs on.
@@ -6422,7 +6423,8 @@ func (j *NodeUpgradeMode) UnmarshalJSON(value []byte) error {
 // Update progress and outcome (one per phase change; a rolled-back update is
 // reported by the old version after its restart).
 type NodeUpgradeResult struct {
-	// draining / drain_timeout: turns still running.
+	// draining / failed (drain_timeout: error) / drain_timeout (older daemons): turns
+	// still running.
 	ActiveTurns *int `json:"active_turns,omitempty,omitzero"`
 
 	// Error corresponds to the JSON schema field "error".

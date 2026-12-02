@@ -492,6 +492,53 @@ describe("daemon with a fake console", () => {
     expect(h.console.ofType("session.opened")).toEqual([]);
   });
 
+  describe("session.open while the node drains for an update", () => {
+    const undrain = () => (h.daemon as unknown as { sessions: { undrain(): void } }).sessions.undrain();
+    async function openWhileDraining(id: string) {
+      h.console.command("node.drain", { deadline_s: 600 });
+      h.console.command("session.open", claudeOpen(id, 1, { first_message: { msg_id: `m_${id}_first`, text: "brief" } }));
+      h.console.command("session.send", { session_id: id, msg_id: `m_${id}_held`, text: "held while draining" });
+      await h.console.waitType("session.state", (b) => b.session_id === id && b.state === "queued");
+      await new Promise((r) => setTimeout(r, 200));
+      expect(h.console.ofType("error")).toEqual([]); // neither busy for the open nor unknown_session for the send
+      expect(h.console.ofType("session.opened")).toEqual([]);
+      expect(h.log.prompts).toEqual([]);
+    }
+    async function releaseAndExpectDelivered(id: string) {
+      await h.console.waitType("session.opened", (b) => b.session_id === id);
+      h.console.command("session.release", { session_id: id, open_gen: 1 });
+      await h.console.waitType("session.delivered", (b) => b.msg_id === `m_${id}_held`);
+      await new Promise((r) => setTimeout(r, 200));
+      expect(h.console.ofType("session.opened").filter((f) => f.body.session_id === id)).toHaveLength(1);
+      expect(h.console.ofType("session.delivered").map((f) => f.body.msg_id)).toEqual([`m_${id}_first`, `m_${id}_held`]);
+    }
+
+    it("defers the open and holds its messages; undrain opens it and delivers them once", async () => {
+      h = await startHarness();
+      await openWhileDraining("s_DR");
+      undrain();
+      await releaseAndExpectDelivered("s_DR");
+    });
+
+    it("keeps a deferred open and its held messages across the update's restart", async () => {
+      h = await startHarness();
+      await openWhileDraining("s_DRR");
+      await h.restart();
+      const report = await h.console.waitFor((f) => f.type === "sessions.report" && f.body.sessions.length > 0);
+      expect(report.body.sessions[0]).toMatchObject({ session_id: "s_DRR", open_gen: 1 });
+      await releaseAndExpectDelivered("s_DRR");
+    });
+
+    it("opens normally again after undrain", async () => {
+      h = await startHarness();
+      h.console.command("node.drain", { deadline_s: 600 });
+      await new Promise((r) => setTimeout(r, 100));
+      undrain();
+      await openAndRelease("s_AFTER");
+      expect(h.console.ofType("error")).toEqual([]);
+    });
+  });
+
   it("turns orphaned approval requests into cancels after a daemon restart", async () => {
     h = await startHarness();
     await openAndRelease("s_J");

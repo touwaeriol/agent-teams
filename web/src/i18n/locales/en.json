@@ -1927,6 +1927,7 @@
   "没有这个记忆文件": "No such memory file",
   "没有这个语言": "No such language",
   "没有这个连接": "No such connection",
+  "这条连接没有绑定 GitHub App 安装，请重新安装 App": "This connection is not bound to a GitHub App installation; please reinstall the App",
   "没有这个问题": "Question not found",
   "没有这个附件": "Attachment not found",
   "没有这个项目": "No such project",
