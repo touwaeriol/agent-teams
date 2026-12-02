@@ -109,3 +109,25 @@ func TestGroupRules(t *testing.T) {
 		t.Fatal("a landing task on another panel branch went to a busy branch")
 	}
 }
+
+// TestOutnumbered: "more tasks than members" is said only for a pooled group task every member of
+// the role already took another task of the group, never for a named task, and reviewers of the
+// group (another role) do not count.
+func TestOutnumbered(t *testing.T) {
+	devs := []string{"dev-1", "dev-2", "dev-3"}
+	g := groupSide{ID: "t9", Group: "g1", Takers: []core.GroupRef{{Member: "dev-1", Task: "t1"}, {Member: "dev-2", Task: "t2"},
+		{Member: "reviewer-1", Task: "t3"}, {Member: "reviewer-2", Task: "t4"}}}
+	pooled := core.Task{ID: "t9", Group: "g1", Role: "dev", Assignee: "dev"}
+	if outnumbered(pooled, g, devs) {
+		t.Fatal("dev-3 took no g1 task: the group does not outnumber the role")
+	}
+	g.Takers = append(g.Takers, core.GroupRef{Member: "dev-3", Task: "t5"})
+	if !outnumbered(pooled, g, devs) {
+		t.Fatal("every dev took a g1 task")
+	}
+	named := pooled
+	named.Assignee = "dev-1"
+	if outnumbered(named, g, []string{"dev-1"}) {
+		t.Fatal("a named task is never outnumbered")
+	}
+}

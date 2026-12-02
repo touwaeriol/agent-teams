@@ -170,10 +170,19 @@ func (s *Scheduler) groupUnclaimedWhy(ctx context.Context, tx *core.Tx, th core.
 	if len(why) == 0 {
 		return ""
 	}
-	if n := len(slices.DeleteFunc(slices.Clone(j.G.Takers), func(r core.GroupRef) bool { return r.Task == task.ID })); task.Group != "" && n >= len(members) {
+	if outnumbered(task, j.G, members) {
 		why = append([]string{fmt.Sprintf("组 %s 的份数多于 %s 岗位能领的人数（%d 人），同组任务要交给不同的人", task.Group, task.Role, len(members))}, why...)
 	}
 	return strings.Join(why, "；")
+}
+
+// outnumbered: a pooled group task every member of its role is kept from because each already took
+// (or is named for) another task of the group: the group has more tasks than the role has members.
+func outnumbered(task core.Task, g groupSide, members []string) bool {
+	if task.Group == "" || Named(task) {
+		return false
+	}
+	return !slices.ContainsFunc(members, func(m string) bool { return !slices.ContainsFunc(g.Takers, g.other(m)) })
 }
 
 // candidates are the members who could take the task: the one it names, else the role's members.
