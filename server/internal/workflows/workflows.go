@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/touwaeriol/agent-teams/server/internal/composer"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 )
 
@@ -27,6 +28,10 @@ const (
 	MaxCoord        = 100000
 	leadRole        = "lead"
 	approvalKind    = "approval"
+	meetingKind     = "meeting"
+	reviewKind      = "review"
+	MinMulti        = 2
+	MaxMulti        = 6
 	nextEdge        = "next"
 	rejectEdge      = "reject"
 	branchEdge      = "branch"
@@ -35,9 +40,11 @@ const (
 
 // FlowStep kinds and edge kinds.
 var (
-	StepKinds = []string{"work", "review", "decision", approvalKind}
+	StepKinds = []string{"work", reviewKind, "decision", approvalKind, meetingKind}
 	EdgeKinds = []string{nextEdge, branchEdge, rejectEdge}
 	stepID    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
+	agentName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,32}$`)
+	meetingID = regexp.MustCompile(`^[mM][0-9]+$`)
 )
 
 // ErrNotFound is returned for a flow that does not exist or is not the user's.
@@ -48,11 +55,43 @@ type FlowStep struct {
 	ID           string  `json:"id" maxLength:"32" doc:"Unique in the flow: letters, digits, _ and -"`
 	Name         string  `json:"name" maxLength:"40"`
 	Role         string  `json:"role" required:"false" maxLength:"24" doc:"Optional: the suggested member role (its role key, e.g. dev) or lead; '' = the lead decides who does it"`
-	Kind         string  `json:"kind" required:"false" enum:"work,review,decision,approval" doc:"work = does the step; review / decision = checks the previous step's result; approval = waits for the user's confirmation"`
+	Kind         string  `json:"kind" required:"false" enum:"work,review,decision,approval,meeting" doc:"work = does the step; review / decision = checks the previous step's result; approval = waits for the user's confirmation; meeting = the reviewers meet and merge the candidates"`
 	Instructions string  `json:"instructions" required:"false" maxLength:"2000" doc:"What the step does and how it is accepted"`
 	X            float64 `json:"x" required:"false" doc:"Position on the canvas"`
 	Y            float64 `json:"y" required:"false"`
 	Optional     bool    `json:"optional,omitempty" doc:"可选步骤，组长按需执行"`
+	// Agent and Model bind the step's tasks (assign_task agent, model; #93).
+	Agent string     `json:"agent,omitempty" maxLength:"32" doc:"Runtime (claude / codex / antigravity) or role agent id the step's tasks run on; '' = any"`
+	Model string     `json:"model,omitempty" maxLength:"100" doc:"Model of the step's tasks; '' = the usual order"`
+	Multi *StepMulti `json:"multi,omitempty" doc:"work / review: done independently by several members (one group)"`
+	Meet  *StepMeet  `json:"meet,omitempty" doc:"meeting: who writes, hosts and lands the result"`
+}
+
+// StepMulti marks a step done (or reviewed) independently by Count members, one task each in
+// one group; Agents binds the copies in order (fewer than Count: the rest run on any agent).
+type StepMulti struct {
+	Count  int      `json:"count" minimum:"2" maximum:"6"`
+	Agents []string `json:"agents,omitempty" maxItems:"6"`
+}
+
+// StepMeet is a meeting step's roles: Writer and Host are review step ids (” = the first
+// attendee / the writer; Host may be "lead"); Lander is a role or a work step id (whoever did it;
+// ” = the lead assigns the landing task); the limits are start_meeting's (” / 0 = its default).
+type StepMeet struct {
+	Writer     string `json:"writer,omitempty" maxLength:"32"`
+	Host       string `json:"host,omitempty" maxLength:"32"`
+	Lander     string `json:"lander,omitempty" maxLength:"32"`
+	MaxMinutes int    `json:"max_minutes,omitempty" minimum:"0" maximum:"60"`
+	MaxTurns   int    `json:"max_turns,omitempty" minimum:"0" maximum:"8"`
+}
+
+// GroupName is the independent execution group of a step's copies: its id, except that an id
+// of the form m<digits> (reserved for meeting ids) becomes g-<id>.
+func GroupName(stepID string) string {
+	if meetingID.MatchString(stepID) {
+		return "g-" + stepID
+	}
+	return stepID
 }
 
 // FlowEdge is one arrow of the flow.
@@ -117,8 +156,15 @@ func Normalize(d *FlowDraft) {
 		s := &d.Steps[i]
 		s.ID, s.Name, s.Role = strings.TrimSpace(s.ID), strings.TrimSpace(s.Name), strings.TrimSpace(s.Role)
 		s.Instructions = strings.TrimSpace(s.Instructions)
+		s.Agent, s.Model = strings.TrimSpace(s.Agent), strings.TrimSpace(s.Model)
 		if s.Kind == "" {
 			s.Kind = defaultStepKind
+		}
+		if s.Kind != "work" && s.Kind != reviewKind {
+			s.Multi = nil // only work and review steps run as several copies
+		}
+		if s.Kind != meetingKind {
+			s.Meet = nil
 		}
 	}
 	for i := range d.Edges {
@@ -148,6 +194,11 @@ func Validate(d FlowDraft) error {
 			return err
 		}
 		ids[s.ID] = true
+	}
+	for i, s := range d.Steps {
+		if err := checkMeet(i, s, ids); err != nil {
+			return err
+		}
 	}
 	seen := map[FlowEdge]bool{}
 	for i, e := range d.Edges {
@@ -191,9 +242,48 @@ func checkStep(i int, s FlowStep, ids map[string]bool) error {
 	case utf8.RuneCountInString(s.Instructions) > MaxInstrRunes:
 		return problem("{step} 的说明最多 {n} 个字", "step", label, "n", MaxInstrRunes)
 	case !slices.Contains(StepKinds, s.Kind):
-		return problem("{step} 的类型只能是做事、审查、决策或等用户确认", "step", label)
+		return problem("{step} 的类型只能是做事、审查、决策、等用户确认或会议合并", "step", label)
 	case !inCanvas(s.X) || !inCanvas(s.Y):
 		return problem("{step} 的位置超出画布", "step", label)
+	case s.Agent != "" && !agentName.MatchString(s.Agent):
+		return problem("{step} 的 agent 只能是 1–32 个字母、数字、.、_ 或 -", "step", label)
+	case s.Model != "" && !composer.ValidModel(s.Model):
+		return problem("{step} 的模型 ID 只能用字母、数字和 . _ - : / @ [ ]，最多 100 个字符", "step", label)
+	}
+	return checkMulti(label, s.Multi)
+}
+
+func checkMulti(label msg.Text, m *StepMulti) error {
+	switch {
+	case m == nil:
+		return nil
+	case m.Count < MinMulti || m.Count > MaxMulti:
+		return problem("{step} 的份数只能是 {min}–{max}", "step", label, "min", MinMulti, "max", MaxMulti)
+	case len(m.Agents) > m.Count:
+		return problem("{step} 指定的 agent 比份数多", "step", label)
+	case slices.ContainsFunc(m.Agents, func(a string) bool { return a != "" && !agentName.MatchString(a) }):
+		return problem("{step} 的 agent 只能是 1–32 个字母、数字、.、_ 或 -", "step", label)
+	}
+	return nil
+}
+
+// checkMeet: a meeting step's writer and host name steps of the flow (the host may be the lead),
+// its lander a role or a step, and its limits are start_meeting's.
+func checkMeet(i int, s FlowStep, ids map[string]bool) error {
+	m := s.Meet
+	if m == nil {
+		return nil
+	}
+	label := stepLabel(i, s)
+	switch {
+	case m.Writer != "" && !ids[m.Writer], m.Host != "" && m.Host != leadRole && !ids[m.Host]:
+		return problem("{step} 的执笔人或主持人指向了不存在的步骤", "step", label)
+	case m.Lander != "" && !stepID.MatchString(m.Lander):
+		return problem("{step} 的落地人只能是岗位或步骤", "step", label)
+	case m.MaxMinutes != 0 && (m.MaxMinutes < 5 || m.MaxMinutes > 60):
+		return problem("{step} 的会议时长只能是 5–60 分钟", "step", label)
+	case m.MaxTurns < 0 || m.MaxTurns > 8:
+		return problem("{step} 的每人发言次数只能是 1–8", "step", label)
 	}
 	return nil
 }

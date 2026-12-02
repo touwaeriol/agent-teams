@@ -3654,15 +3654,23 @@ export interface components {
             to: string;
         };
         FlowStep: {
+            /** @description Runtime (claude / codex / antigravity) or role agent id the step's tasks run on; '' = any */
+            agent?: string;
             /** @description Unique in the flow: letters, digits, _ and - */
             id: string;
             /** @description What the step does and how it is accepted */
             instructions?: string;
             /**
-             * @description work = does the step; review / decision = checks the previous step's result; approval = waits for the user's confirmation
+             * @description work = does the step; review / decision = checks the previous step's result; approval = waits for the user's confirmation; meeting = the reviewers meet and merge the candidates
              * @enum {string}
              */
-            kind?: "work" | "review" | "decision" | "approval";
+            kind?: "work" | "review" | "decision" | "approval" | "meeting";
+            /** @description meeting: who writes, hosts and lands the result */
+            meet?: components["schemas"]["StepMeet"];
+            /** @description Model of the step's tasks; '' = the usual order */
+            model?: string;
+            /** @description work / review: done independently by several members (one group) */
+            multi?: components["schemas"]["StepMulti"];
             name: string;
             /** @description 可选步骤，组长按需执行 */
             optional?: boolean;
@@ -5405,6 +5413,20 @@ export interface components {
             updated_at: string | null;
             valid: boolean;
             version: string;
+        };
+        StepMeet: {
+            host?: string;
+            lander?: string;
+            /** Format: int64 */
+            max_minutes?: number;
+            /** Format: int64 */
+            max_turns?: number;
+            writer?: string;
+        };
+        StepMulti: {
+            agents?: string[] | null;
+            /** Format: int64 */
+            count: number;
         };
         TaskView: {
             agent: string;

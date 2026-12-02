@@ -2585,6 +2585,11 @@
       "FlowStep": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "description": "Runtime (claude / codex / antigravity) or role agent id the step's tasks run on; '' = any",
+            "maxLength": 32,
+            "type": "string"
+          },
           "id": {
             "description": "Unique in the flow: letters, digits, _ and -",
             "maxLength": 32,
@@ -2596,14 +2601,28 @@
             "type": "string"
           },
           "kind": {
-            "description": "work = does the step; review / decision = checks the previous step's result; approval = waits for the user's confirmation",
+            "description": "work = does the step; review / decision = checks the previous step's result; approval = waits for the user's confirmation; meeting = the reviewers meet and merge the candidates",
             "enum": [
               "work",
               "review",
               "decision",
-              "approval"
+              "approval",
+              "meeting"
             ],
             "type": "string"
+          },
+          "meet": {
+            "$ref": "#/components/schemas/StepMeet",
+            "description": "meeting: who writes, hosts and lands the result"
+          },
+          "model": {
+            "description": "Model of the step's tasks; '' = the usual order",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "multi": {
+            "$ref": "#/components/schemas/StepMulti",
+            "description": "work / review: done independently by several members (one group)"
           },
           "name": {
             "maxLength": 40,
@@ -8335,6 +8354,61 @@
           "version",
           "updated_at",
           "valid"
+        ],
+        "type": "object"
+      },
+      "StepMeet": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "maxLength": 32,
+            "type": "string"
+          },
+          "lander": {
+            "maxLength": 32,
+            "type": "string"
+          },
+          "max_minutes": {
+            "format": "int64",
+            "maximum": 60,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_turns": {
+            "format": "int64",
+            "maximum": 8,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "writer": {
+            "maxLength": 32,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "StepMulti": {
+        "additionalProperties": false,
+        "properties": {
+          "agents": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "count": {
+            "format": "int64",
+            "maximum": 6,
+            "minimum": 2,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
         ],
         "type": "object"
       },
