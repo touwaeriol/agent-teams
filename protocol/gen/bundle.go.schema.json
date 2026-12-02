@@ -1721,7 +1721,7 @@
           ]
         },
         "deadline_s": {
-          "description": "wait_idle: report drain_timeout after this many seconds (keeps waiting). Default 1800.",
+          "description": "wait_idle: give the update up after this many seconds of running turns: undrain and report phase failed with an error starting drain_timeout: (older daemons report drain_timeout and keep waiting). Default 1800.",
           "type": "integer",
           "minimum": 1
         },
@@ -1764,7 +1764,7 @@
           ]
         },
         "active_turns": {
-          "description": "draining / drain_timeout: turns still running.",
+          "description": "draining / failed (drain_timeout: error) / drain_timeout (older daemons): turns still running.",
           "type": "integer",
           "minimum": 0
         }

@@ -230,7 +230,8 @@ func TestReconcileCarriesAckedUndelivered(t *testing.T) {
 
 // TestDeferredOpenSurvivesUpgradeRestart: an upgraded daemon defers a session.open that comes
 // while it drains (session.state queued, messages held) and opens it after the update's restart.
-// The console reconciling that restart leaves the queued session of the same generation alone
+// Its sessions.report lists that session as parked (no runtime yet, manager.ts reportItem), so the
+// console reconciling that restart leaves the session of the same generation alone
 // (no reopen), releases it when session.opened comes, and the brief and the held message go
 // through once (#94 N1).
 func TestDeferredOpenSurvivesUpgradeRestart(t *testing.T) {
@@ -246,7 +247,7 @@ func TestDeferredOpenSurvivesUpgradeRestart(t *testing.T) {
 	n2 := d.w.connect(d.token, nodetest.Options{Epoch: "e-upgraded"})
 	items := []protocol.SessionReportItem{
 		{SessionID: protocol.SessionID(d.lead.session), OpenGen: protocol.OpenGen(d.lead.gen), State: "parked", Kind: "claude"},
-		{SessionID: open.SessionID, OpenGen: gen, State: "queued", Kind: "claude"},
+		{SessionID: open.SessionID, OpenGen: gen, State: "parked", Kind: "claude"},
 	}
 	if _, err := n2.Send(d.w.ctx, protocol.TypeSessionsReport, protocol.SessionsReport{Sessions: items}); err != nil {
 		t.Fatal(err)

@@ -34,7 +34,7 @@
       ]
     },
     "active_turns": {
-      "description": "draining / drain_timeout: turns still running.",
+      "description": "draining / failed (drain_timeout: error) / drain_timeout (older daemons): turns still running.",
       "type": "integer",
       "minimum": 0
     }
