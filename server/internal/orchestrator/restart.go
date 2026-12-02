@@ -150,73 +150,49 @@ const stalledDebounce = "10 minutes"
 // thread since (a user message or answer, a task, plan, merge or CI change, a PR update; a
 // resume clears the mark) and never within stalledDebounce of the last one.
 func (o *Orchestrator) wakeStalledThreads(ctx context.Context, tx *core.Tx, node store.Node) error {
-	ids, err := firstColumn(ctx, tx, `SELECT DISTINCT t.id FROM at_threads t JOIN at_agent_sessions a ON a.thread_id = t.id
+	rows, err := store.Query(ctx, tx, `SELECT DISTINCT t.id FROM at_threads t JOIN at_agent_sessions a ON a.thread_id = t.id
 		AND a.state <> 'closed'
-		WHERE a.node_id = $1 AND `+stalledIdle+` AND `+stalledArmed, node.ID)
+		WHERE a.node_id = $1 AND t.status = 'running'
+		AND NOT EXISTS (SELECT 1 FROM at_agent_sessions a2 WHERE a2.thread_id = t.id
+			AND a2.state IN ('turn_running','opening','queued'))
+		AND NOT EXISTS (SELECT 1 FROM at_questions q WHERE q.thread_id = t.id AND q.status = 'open')
+		AND NOT EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.id AND m.delivered_at IS NULL
+			AND jsonb_exists(m.meta, 'msg_id') AND m.created_at > now() - interval '1 day')
+		AND `+stalledArmed, node.ID)
 	if err != nil {
 		return err
 	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
 	for _, id := range ids {
-		if _, err := o.noteStalled(ctx, tx, id, stalledArmed, func(core.Thread) (string, map[string]any) {
-			return stalledNote, nil
-		}); err != nil {
+		if t, err := core.ThreadByID(ctx, tx, id); err != nil || t.Solo() {
+			continue // a session's employee idles while it waits for the user: not a stall
+		}
+		lead, err := core.Lead(ctx, tx, id)
+		if err != nil {
+			continue
+		}
+		// Claim the note under the row lock: concurrent reconnects send it once.
+		res := tx.Gorm(ctx).Exec(`UPDATE at_threads t SET stalled_note_at = now() WHERE t.id = ? AND `+stalledArmed, id)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			continue
+		}
+		rec := &core.NewMessage{ConversationID: id, Role: "system", Author: "platform", Kind: "note", Content: stalledNote,
+			Meta: map[string]any{"to": lead.Name, "stalled": true}}
+		if _, err := o.Deliver(ctx, tx, lead, Delivery{Text: stalledNote, Kind: "system", Priority: "later", Record: rec}); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// stalledIdle (on thread t): the thread runs but nobody works in it, no card or question is open
-// and no message is on its way.
-const stalledIdle = `t.status = 'running'
-	AND NOT EXISTS (SELECT 1 FROM at_agent_sessions a2 WHERE a2.thread_id = t.id
-		AND a2.state IN ('turn_running','opening','queued'))
-	AND NOT EXISTS (SELECT 1 FROM at_questions q WHERE q.thread_id = t.id AND q.status = 'open')
-	AND NOT EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.id AND m.delivered_at IS NULL
-		AND jsonb_exists(m.meta, 'msg_id') AND m.created_at > now() - interval '1 day')`
-
-// firstColumn lists the first column of a query's rows.
-func firstColumn(ctx context.Context, q core.DB, query string, args ...any) ([]string, error) {
-	rows, err := store.Query(ctx, q, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
-// noteStalled sends the lead of thread id the stalled note text builds, when the thread still
-// matches armed (a condition on t, stalledArmed at least) under its row lock: concurrent checks
-// send it once. A session's thread (its employee idles while it waits for the user) gets none.
-func (o *Orchestrator) noteStalled(ctx context.Context, tx *core.Tx, id, armed string, text func(core.Thread) (string, map[string]any)) (bool, error) {
-	t, err := core.ThreadByID(ctx, tx, id)
-	if err != nil || t.Solo() {
-		return false, ignoreMissing(err)
-	}
-	lead, err := core.Lead(ctx, tx, id)
-	if err != nil {
-		return false, ignoreMissing(err)
-	}
-	res := tx.Gorm(ctx).Exec(`UPDATE at_threads t SET stalled_note_at = now() WHERE t.id = ? AND `+armed, id)
-	if res.Error != nil || res.RowsAffected == 0 {
-		return false, res.Error
-	}
-	note, meta := text(t)
-	if meta == nil {
-		meta = map[string]any{}
-	}
-	meta["to"], meta["stalled"] = lead.Name, true
-	rec := &core.NewMessage{ConversationID: id, Role: "system", Author: "platform", Kind: "note", Content: note, Meta: meta}
-	_, err = o.Deliver(ctx, tx, lead, Delivery{Text: note, Kind: "system", Priority: "later", Record: rec})
-	return err == nil, err
 }
 
 // stalledArmed (on thread t) holds when the thread may get a stalled note: none was sent yet in

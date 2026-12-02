@@ -2765,7 +2765,5 @@
   "，输入 /名字 让 {employee} 使用。": "; type /name for {employee} to use it.",
   "，默认 {five_hour_pct}%": ", default {five_hour_pct}%",
   "，默认 {weekly_pct}%": ", default {weekly_pct}%",
-  "；浏览器也会连这个地址": "; browsers connect to this address too",
-  "卡住检测": "Stuck detection",
-  "提醒组长：讨论串空转太久、派发补发后仍未送达、任务等审查太久；没送达的派发先补发一次": "Alerts the lead when a thread idles too long, a dispatch is still undelivered after its resend, or a task waits too long for review; resends an undelivered dispatch once first"
+  "；浏览器也会连这个地址": "; browsers connect to this address too"
 }
