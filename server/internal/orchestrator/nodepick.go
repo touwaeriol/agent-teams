@@ -72,14 +72,9 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 	if err != nil {
 		return nodePick{}, err
 	}
-	agents := e.Agents()
-	if e.Bound.Set() {
-		if len(agents) == 0 {
-			return nodePick{hold: boundHoldReason(e.Bound)}, nil
-		}
-		if !slices.ContainsFunc(agents, func(a store.RoleAgent) bool { return a.ID == current.agent }) {
-			current = nodeState{} // the task binds other agents: the current one is no fallback
-		}
+	agents, current, hold := boundAgents(e, current)
+	if hold != "" {
+		return nodePick{hold: hold}, nil
 	}
 	var states []nodeState
 	for _, a := range agents {
@@ -312,6 +307,22 @@ func runtimeHoldReason(rt string, states []nodeState) string {
 		return title + " 在在线节点上的版本过低，需要升级"
 	}
 	return "没有已登录 " + title + " 的在线节点"
+}
+
+// boundAgents are the agents e's session may run on (core.Employee.Agents: narrowed by its task's
+// binding) and its current pair as a fallback: none when the binding excludes the current agent.
+// hold: the binding matches no enabled agent of the role any more.
+func boundAgents(e core.Employee, current nodeState) ([]store.RoleAgent, nodeState, string) {
+	agents := e.Agents()
+	switch {
+	case !e.Bound.Set():
+		return agents, current, ""
+	case len(agents) == 0:
+		return nil, nodeState{}, boundHoldReason(e.Bound)
+	case !slices.ContainsFunc(agents, func(a store.RoleAgent) bool { return a.ID == current.agent }):
+		return agents, nodeState{}, ""
+	}
+	return agents, current, ""
 }
 
 // boundHoldReason: the agent or model the employee's task binds matches no enabled agent of its

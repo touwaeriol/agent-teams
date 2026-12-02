@@ -97,7 +97,7 @@ type Employee struct {
 	Bound TaskBinding `gorm:"-"`
 }
 
-// TaskBinding is a task's agent and model (assign_task agent, model; '' = not bound).
+// TaskBinding is a task's agent and model (assign_task agent, model; ” = not bound).
 type TaskBinding struct{ Agent, Model string }
 
 // Set reports whether the binding restricts anything.

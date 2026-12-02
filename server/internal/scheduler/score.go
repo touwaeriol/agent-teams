@@ -33,10 +33,10 @@ const (
 // seat is an idle member.
 type seat struct {
 	Name, Role string
-	Legacy     string   // a legacy member's own thread (it works only there); "" for project members
-	Thread     string   // the thread it works in now ("" none)
-	TurnThread string   // the thread of its session while a turn runs there ("" none)
-	Repos      []string // the repositories of that thread
+	Legacy     string            // a legacy member's own thread (it works only there); "" for project members
+	Thread     string            // the thread it works in now ("" none)
+	TurnThread string            // the thread of its session while a turn runs there ("" none)
+	Repos      []string          // the repositories of that thread
 	Agents     []store.RoleAgent // the enabled agents of its role
 	Agent      string            // the agent its session runs on now ("" unknown)
 }

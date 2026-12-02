@@ -56,7 +56,7 @@ func BindTask(ctx context.Context, q DB, e Employee) (Employee, error) {
 	return e, err
 }
 
-// PrevTaskModel is the model bound by the member's latest task before t ('' none): a task
+// PrevTaskModel is the model bound by the member's latest task before t (” none): a task
 // without a model after one with a model switches its session back (#93).
 func PrevTaskModel(ctx context.Context, q DB, e Employee, t Task) (string, error) {
 	var model string
