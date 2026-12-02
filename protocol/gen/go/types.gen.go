@@ -102,6 +102,11 @@ type AntigravitySessionOptions struct {
 	// against the node policy (secret paths, dangerous shell).
 	BashPolicy *BashPolicy `json:"bash_policy,omitempty,omitzero"`
 
+	// Thought level (agy's thought_level config option: low, medium, high, xhigh);
+	// null or absent: the level the model id carries, else agy's default. A value agy
+	// does not offer is skipped.
+	Effort *string `json:"effort,omitempty,omitzero"`
+
 	// Model slug (e.g. gemini-4-neon-high); empty leaves the choice to agy.
 	Model string `json:"model"`
 

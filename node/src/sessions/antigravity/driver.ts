@@ -85,8 +85,7 @@ export class AntigravityDriver implements Driver {
     this.approval = this.opts.approval;
     this.sessionId = ctx.spec.resume?.sdk_session_id ?? null;
     this.model = this.opts.model || undefined;
-    // effort is an optional field of newer session.open blocks (the role's thought level).
-    this.effort = (this.opts as { effort?: string | null }).effort || undefined;
+    this.effort = this.opts.effort || undefined;
   }
 
   get busy(): boolean {

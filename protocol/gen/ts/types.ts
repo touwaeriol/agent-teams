@@ -1995,6 +1995,10 @@ export interface AntigravitySessionOptions {
    */
   model: string;
   /**
+   * Thought level (agy's thought_level config option: low, medium, high, xhigh); null or absent: the level the model id carries, else agy's default. A value agy does not offer is skipped.
+   */
+  effort?: string | null;
+  /**
    * Read-only roles (reviewer…) and the lead: the daemon refuses agy's permission requests of ACP tool kinds edit, delete and move; commands (execute) and reads are not restricted.
    */
   read_only: boolean;

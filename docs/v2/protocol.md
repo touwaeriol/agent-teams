@@ -175,7 +175,7 @@
   "codex": null,                                   // runtime=codex 时：{"model","sandbox","approval_policy","developer_instructions","config":{…}}（model 可为 ""：节点不传给 thread/start，用 Codex 自己的默认，init.model 报实际解析出的模型）；
                                                    // 成员 config 含 sandbox_workspace_write.writable_roots=[<shared>/.git]、network_access=true；
                                                    // mcp_servers.platform 由守护进程每次 start/resume 自己填（URL 路径秘密，architecture.md §6.3）
-  "antigravity": null,                             // runtime=antigravity 时：{"model","read_only","approval","system_append","bash_policy"}；bash_policy 已不使用：服务端不下发（只读的 agy 会话也不带），守护进程也不对 agy 会话生效，命令只按节点策略（秘密路径、危险 shell）检查；
+  "antigravity": null,                             // runtime=antigravity 时：{"model","effort"（可选，agy 的 thought_level；agy 不提供的值跳过）,"read_only","approval","system_append","bash_policy"}；bash_policy 已不使用：服务端不下发（只读的 agy 会话也不带），守护进程也不对 agy 会话生效，命令只按节点策略（秘密路径、危险 shell）检查；
                                                    // 每个会话一个 `agy acp --process-per-session`（ACP，官方 SDK @agentclientprotocol/sdk）；平台工具以 http MCP 放进 session/new 的 mcpServers；ACP sessionId 作 sdk_session_id 上报（session.opened）
                                                    // model 可为 ""（交给 agy 自己选），否则用 session/set_config_option 设模型（`agy models` 式带档位的 id 拆成 model + thought_level）；approval：ask = agy 的 session/request_permission 转成 approval.request，auto = 守护进程就地放行（bypass 岗位）；
                                                    // read_only = true（只读岗位，如审查员）：按 ACP ToolCall.kind 拒绝 edit/delete/move，execute/read/search/fetch/think 放行（命令不受限制，可以通过命令写文件）；

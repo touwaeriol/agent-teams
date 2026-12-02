@@ -334,6 +334,12 @@ describe("antigravity sessions over agy acp", () => {
     expect((await h!.console.waitType("session.mode_set", (b) => b.request_id === "ra2")).body).toMatchObject({ ok: false, error: expect.stringMatching(/no plan mode/) });
   });
 
+  it("sets the role's effort as agy's thought level", async () => {
+    const calls = await startAgy();
+    await openAndRelease("s_E1", { model: "gemini-4-neon", effort: "low" });
+    expect(of(calls(), "session/set_config_option").map((c) => [c.params.configId, c.params.value])).toEqual([["thought_level", "low"]]);
+  });
+
   it("opens a session whose role model agy does not offer, or fails to set, on agy's default", async () => {
     process.env.FAKE_AGY_BROKEN = "1";
     const calls = await startAgy();
