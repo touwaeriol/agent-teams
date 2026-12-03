@@ -664,10 +664,11 @@ func (e *Engine) ciMissing(ctx context.Context, threadID string) error {
 		if err != nil || t.Status != "review" {
 			return ignoreMissing(err)
 		}
-		if t.PRState == "open" && deref(t.MergeError) == reason && t.DonePendingAt == nil {
+		if t.PRState == "open" && deref(t.MergeError) == reason && t.DonePendingAt == nil && t.FinishNudgedAt == nil {
 			return nil // already recorded: no event every tick
 		}
-		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": reason, "done_pending_at": nil}); err != nil {
+		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": reason, "done_pending_at": nil,
+			"finish_nudged_at": nil, "finish_escalated_at": nil}); err != nil {
 			return err
 		}
 		if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {
