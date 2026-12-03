@@ -81,20 +81,41 @@ func (e *Engine) resubmit(ctx context.Context, threadID string, force bool) (boo
 	return done, err
 }
 
-// reviewWait says what a thread in review waits for under its project's merge_policy.
+// reviewWait says what a thread in review waits for under its project's merge_policy (and CI
+// mode: in the background nothing waits for the checks).
 func (e *Engine) reviewWait(ctx context.Context, t core.Thread) string {
+	when, after := "once the PR checks all pass", "once the checks pass"
+	if e.ciInBackground(ctx, e.core.Pool, t.ProjectID) {
+		when = "right away (GitHub CI runs in the background and holds nothing; a failure is reported to you)"
+		after = "without waiting for GitHub CI"
+	}
 	switch e.policy(ctx, t) {
 	case "auto":
-		return "once the PR checks all pass the platform merges it automatically, and the thread ends (done) after the merge"
+		return when + " the platform merges it automatically; then you get a \"可以收尾\" reminder: write the final report and call finish"
 	case "manual":
-		return "waiting for the user's acceptance on the page (after acceptance the platform merges once the checks pass), and the thread ends (done) after the merge"
+		return "waiting for the user's acceptance on the page (after acceptance the platform merges " + after + ", and that merge ends the thread)"
 	}
-	return "once the PR checks all pass the thread ends (done), and the PR is left for a person to merge on GitHub"
+	return when + " you get a \"可以收尾\" reminder: write the final report and call finish (the PR is left for a person to merge on GitHub)"
+}
+
+// ciInBackground reports a project whose CI runs in the background (false when unreadable).
+func (e *Engine) ciInBackground(ctx context.Context, q core.DB, projectID string) bool {
+	d, err := core.DeliveryOf(ctx, q, projectID)
+	return err == nil && d.CIInBackground()
+}
+
+// checksWhy is why open pull requests count as ready in the reminders: their checks passed, or
+// (CI in the background) nothing waits for them.
+func checksWhy(background bool) string {
+	if background {
+		return "PR 已开好，CI 在后台兜底，不挡合并"
+	}
+	return "PR 检查已通过"
 }
 
 // FinishWithPR runs inside finish for a thread that has pull requests: a thread back in running
-// with open PRs is resubmitted for review (refused while work is open). It returns the tool's
-// answer: what the thread waits for now, or that it ends after this turn.
+// with open PRs is resubmitted for review (refused while work is open). It returns what the
+// thread in review waits for ("" when it is not in review).
 func (e *Engine) FinishWithPR(ctx context.Context, tx *core.Tx, t core.Thread) (string, error) {
 	t, err := core.LockThread(ctx, tx, t.ID)
 	if err != nil {
@@ -104,22 +125,11 @@ func (e *Engine) FinishWithPR(ctx context.Context, tx *core.Tx, t core.Thread) (
 	if err != nil {
 		return "", err
 	}
-	const tail = " Failed checks come back to you; after fixing them (or changing what the user rejected), call finish again to resubmit. Once the end conditions hold, the thread ends only after this turn ends (with your final report out)."
 	if resubmitted {
-		return "Summary recorded; the thread is resubmitted for acceptance (review): " + e.reviewWait(ctx, t) + "." + tail, nil
+		return "The thread is resubmitted for acceptance (review): " + e.reviewWait(ctx, t) + ".", nil
 	}
-	prs, _, err := e.openPRs(ctx, t)
-	if err != nil {
+	if prs, _, err := e.openPRs(ctx, t); err != nil || t.Status != "review" || len(prs) == 0 {
 		return "", err
 	}
-	switch {
-	case t.Status == "review" && len(prs) > 0:
-		return "Summary recorded. The thread is in review: " + e.reviewWait(ctx, t) + "." + tail, nil
-	case len(prs) == 0 && t.PRState == "merged":
-		if busy, err := openTasksOrMerges(ctx, tx, t.ID); err != nil || busy {
-			return "Summary recorded. The PR is merged, but small tasks are still open or branches are still in the merge queue; the thread ends once they are done.", err
-		}
-		return "Summary recorded. The PR is merged: the thread ends (done) after this turn. Write the final report to the user as the last reply of this turn.", nil
-	}
-	return "Summary recorded. The thread is " + t.Status + " with PR state " + orDefault(t.PRState, "none") + ", so the platform will not end it by itself; ask the user to handle it on the page if needed.", nil
+	return "The thread is in review: " + e.reviewWait(ctx, t) + ".", nil
 }
