@@ -9168,6 +9168,14 @@
             "$ref": "#/components/schemas/ThreadDispatch",
             "description": "How the thread was handed over (the text itself is brief): who opened it, when, and the user's message it was opened for. Null when the brief is empty or is forwarded user messages (their copies are in the conversation)"
           },
+          "finish_ready_at": {
+            "description": "When the thread's end conditions held and its lead was reminded to write the final report and call finish (null: not ready). The platform never ends a thread by itself",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "finished_at": {
             "description": "When it reached done, failed or archived",
             "format": "date-time",
@@ -9399,6 +9407,7 @@
           "pinned_at",
           "remind_at",
           "reminded_at",
+          "finish_ready_at",
           "last_activity_at",
           "latest_deliverable",
           "dispatch",
@@ -9585,6 +9594,14 @@
           "dispatch": {
             "$ref": "#/components/schemas/ThreadDispatch",
             "description": "How the thread was handed over (the text itself is brief): who opened it, when, and the user's message it was opened for. Null when the brief is empty or is forwarded user messages (their copies are in the conversation)"
+          },
+          "finish_ready_at": {
+            "description": "When the thread's end conditions held and its lead was reminded to write the final report and call finish (null: not ready). The platform never ends a thread by itself",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "finished_at": {
             "description": "When it reached done, failed or archived",
@@ -9799,6 +9816,7 @@
           "pinned_at",
           "remind_at",
           "reminded_at",
+          "finish_ready_at",
           "last_activity_at",
           "latest_deliverable",
           "dispatch",

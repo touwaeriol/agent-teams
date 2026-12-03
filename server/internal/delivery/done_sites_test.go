@@ -31,8 +31,10 @@ var (
 		"approvals.refreshThread", // running ↔ waiting
 		"toolsvc.refreshThread",   // running ↔ waiting
 	}
-	// endThreadCallers are the only callers of endThread: explicit end requests.
-	endThreadCallers = []string{"delivery.requestEnd", "delivery.LeadTurnEnded"}
+	// endThreadCallers are the only callers of endThread: settling an explicit end request.
+	endThreadCallers = []string{"delivery.settleEnd"}
+	// settleEndCallers: the lead's turn end, or the end of a request made while the lead is idle.
+	settleEndCallers = []string{"delivery.LeadTurnEnded", "delivery.endIfIdleTx"}
 	// requestEndCallers: the lead's finish, and Merged (which ends only a merge the user accepted).
 	requestEndCallers = []string{"delivery.FinishCalled", "delivery.Merged"}
 )
@@ -69,7 +71,7 @@ type site struct{ fn, pos string }
 // TestThreadEndsOnlyExplicitly scans the non-test code of server/internal for every place that
 // sets a thread's status and checks it against the tables above.
 func TestThreadEndsOnlyExplicitly(t *testing.T) {
-	var done, other, endThread, requestEnd []site
+	var done, other, endThread, settleEnd, requestEnd []site
 	fset := token.NewFileSet()
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -95,6 +97,8 @@ func TestThreadEndsOnlyExplicitly(t *testing.T) {
 				switch {
 				case pkg == "delivery" && calls(call, "endThread"):
 					endThread = append(endThread, at)
+				case pkg == "delivery" && calls(call, "settleEnd"):
+					settleEnd = append(settleEnd, at)
 				case pkg == "delivery" && calls(call, "requestEnd"):
 					requestEnd = append(requestEnd, at)
 				case calls(call, "UpdateThread") && setsStatus(call):
@@ -128,6 +132,7 @@ func TestThreadEndsOnlyExplicitly(t *testing.T) {
 	check(`a thread set to "done"`, done, doneSites)
 	check("a thread status passed through", other, passThroughSites)
 	check("endThread called", endThread, endThreadCallers)
+	check("settleEnd called", settleEnd, settleEndCallers)
 	check("requestEnd called", requestEnd, requestEndCallers)
 }
 

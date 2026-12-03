@@ -446,7 +446,13 @@ func (s *Service) requestEnd(ctx context.Context, threadID, note string) Result 
 		return failure(err)
 	}
 	if blocker == "" {
-		return okText(note + "The end conditions hold: write the final report to the user as the last reply of this turn; when this turn ends the thread ends (done) and your and the members' sessions close.")
+		res := okText(note + "The end conditions hold: write the final report to the user as the last reply of this turn; when this turn ends the thread ends (done) and your and the members' sessions close.")
+		res.Then = func(ctx context.Context) {
+			if err := s.deliv.EndIfIdle(ctx, threadID); err != nil {
+				s.log.Warn("finish", "thread_id", threadID, "err", err)
+			}
+		}
+		return res
 	}
 	return okText(note + "The thread cannot end yet: " + blocker + ". The platform never ends it by itself: once the conditions hold it reminds you (\"可以收尾\"); then write the final report and call finish again.")
 }

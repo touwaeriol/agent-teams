@@ -514,8 +514,8 @@ func (e *Engine) Merged(ctx context.Context, threadID string) error {
 			return err
 		}
 		if accepted {
-			if blocker, err := e.requestEnd(ctx, tx, t); err != nil || blocker == "" {
-				return err
+			if blocker, err := e.requestEnd(ctx, tx, t, false); err != nil || blocker == "" {
+				return errors.Join(err, e.endIfIdleTx(ctx, tx, t.ID))
 			}
 		}
 		return e.readyTx(ctx, tx, t, false)
