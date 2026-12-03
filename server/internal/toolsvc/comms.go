@@ -344,7 +344,7 @@ func (s *Service) sendMessage(ctx context.Context, tx *core.Tx, c *call) (Result
 	if text, err = s.orch.DeliveryText(ctx, tx, t.ProjectID, text, files); err != nil {
 		return Result{}, err
 	}
-	return okText("sent" + carried(files)), s.pushMail(ctx, tx, to, head+"\n"+text, files, "later")
+	return okText("sent" + carried(files)), s.pushMail(ctx, tx, to, head+"\n"+text, files, "later", true)
 }
 
 // mailHeader opens mail pushed to a teammate. A project member working in another thread (or in
@@ -390,13 +390,16 @@ func (s *Service) mail(ctx context.Context, tx *core.Tx, t core.Thread, from, to
 // parked or closed session wakes up for it. Members that never started read it in their
 // first task brief or with read_messages. priority is later for mail (after the recipient's
 // turn), next for a meeting's messages (at once when idle; no runtime aborts a turn for it).
-func (s *Service) pushMail(ctx context.Context, tx *core.Tx, to core.Employee, text string, files []core.AttachmentRef, priority string) error {
+// words: the text is someone's words (a message, a broadcast, meeting talk), stored as a plain
+// note; else it is the platform's (a meeting opening) and stored as a system event.
+func (s *Service) pushMail(ctx context.Context, tx *core.Tx, to core.Employee, text string, files []core.AttachmentRef, priority string,
+	words bool) error {
 	if to.Tier != "lead" {
 		if _, err := core.LatestSession(ctx, tx, to.ID); err != nil {
 			return ignoreMissing(err)
 		}
 	}
-	_, err := s.orch.Deliver(ctx, tx, to, orchestrator.Delivery{Text: text, Kind: "mail", Priority: priority, Attachments: files, Words: true})
+	_, err := s.orch.Deliver(ctx, tx, to, orchestrator.Delivery{Text: text, Kind: "mail", Priority: priority, Attachments: files, Words: words})
 	return err
 }
 
@@ -425,7 +428,7 @@ func (s *Service) broadcast(ctx context.Context, tx *core.Tx, c *call) (Result, 
 		if err != nil {
 			return Result{}, err
 		}
-		if err := s.pushMail(ctx, tx, e, head+"\n"+in.Text, nil, "later"); err != nil {
+		if err := s.pushMail(ctx, tx, e, head+"\n"+in.Text, nil, "later", true); err != nil {
 			return Result{}, err
 		}
 	}

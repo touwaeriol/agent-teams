@@ -20,7 +20,11 @@ WITH picked AS (
   WHERE kind IN ('chat', 'note') AND (
     (role = 'user' AND (jsonb_exists(meta, 'system_post') OR jsonb_exists(meta, 'schedule_id') OR jsonb_exists(meta, 'deliverable_id')))
     OR (role = 'system' AND author = 'platform' AND kind = 'note'
-      AND content ~ '^(【定时唤醒：|【定时任务：|\[Thread #|\[Task t|\[Meeting m|\[Answer to q|\[Question q|\[Permission request q|（平台）|\[交付物批注\] )'))
+      AND content ~ '^(【定时唤醒：|【定时任务：|\[Thread #|\[Task t|\[Meeting m|\[Answer to q|\[Question q|\[Permission request q|（平台）|\[交付物批注\] )'
+      -- meeting talk ("[Meeting mN · dev-1]\n…", the transcript "[Meeting mN · 目前的记录]\n…") is the
+      -- attendees' words and stays a note, as new talk does; the platform's meeting notes (a space
+      -- after the bracket) become events
+      AND content !~ '^\[Meeting m\d+[^\]\n]*\]\n'))
 ),
 src AS (
   SELECT id, role, kind, author, content, meta, post, cmt,
