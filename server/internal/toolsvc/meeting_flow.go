@@ -427,7 +427,7 @@ func (s *Service) sendTranscript(ctx context.Context, tx *core.Tx, th core.Threa
 	for _, x := range mail {
 		fmt.Fprintf(&b, "- %s %s：%s\n", x.CreatedAt.UTC().Format("15:04"), x.Sender, x.Body)
 	}
-	return s.pushMail(ctx, tx, e, b.String(), nil, "next")
+	return s.pushMail(ctx, tx, e, b.String(), nil, "next", true) // the attendees' talk
 }
 
 // cancelMeeting ends a meeting as cancelled (the lead, a cancelled meeting task, nobody left).

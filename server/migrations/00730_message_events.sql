@@ -20,7 +20,11 @@ WITH picked AS (
   WHERE kind IN ('chat', 'note') AND (
     (role = 'user' AND (jsonb_exists(meta, 'system_post') OR jsonb_exists(meta, 'schedule_id') OR jsonb_exists(meta, 'deliverable_id')))
     OR (role = 'system' AND author = 'platform' AND kind = 'note'
-      AND content ~ '^(【定时唤醒：|【定时任务：|\[Thread #|\[Task t|\[Meeting m|\[Answer to q|\[Question q|\[Permission request q|（平台）|\[交付物批注\] )'))
+      AND content ~ '^(【定时唤醒：|【定时任务：|\[Thread #|\[Task t|\[Meeting m|\[Answer to q|\[Question q|\[Permission request q|（平台）|\[交付物批注\] )'
+      -- meeting talk ("[Meeting mN · dev-1]\n…", the transcript "[Meeting mN · 目前的记录]\n…") is the
+      -- attendees' words and stays a note, as new talk does; the platform's meeting notes (a space
+      -- after the bracket) become events
+      AND content !~ '^\[Meeting m\d+[^\]\n]*\]\n'))
 ),
 src AS (
   SELECT id, role, kind, author, content, meta, post, cmt,
@@ -45,8 +49,8 @@ ev AS (
       WHEN s.post THEN CASE WHEN s.sch[1] = '唤醒' THEN 'wake' ELSE 'schedule' END
       WHEN s.cmt THEN 'comment'
       WHEN s.sch IS NOT NULL THEN CASE s.sch[1] WHEN '唤醒' THEN 'wake' ELSE 'schedule' END
-      WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[3] LIKE '% · %' THEN 'thread_status'
       WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[4] IN ('', E'\n') THEN 'brief'
+      WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[4] = ' ' AND s.th[3] LIKE '% · %' THEN 'thread_status'
       WHEN s.th IS NOT NULL THEN 'check'
       WHEN s.tk IS NOT NULL AND jsonb_exists(s.meta, 'task_id') THEN 'brief'
       WHEN s.tk IS NOT NULL THEN 'task'
@@ -61,7 +65,7 @@ ev AS (
       WHEN s.post THEN COALESCE(s.meta->>'schedule_name', s.sch[2], split_part(s.content, E'\n', 1))
       WHEN s.cmt THEN COALESCE('「' || s.cm[1] || '」' || COALESCE(s.cm[2], ''), split_part(s.content, E'\n', 1))
       WHEN s.sch IS NOT NULL THEN s.sch[2]
-      WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[3] LIKE '% · %'
+      WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[4] = ' ' AND s.th[3] LIKE '% · %'
         THEN '#' || s.th[2] || ' ' || regexp_replace(s.th[3], ' · [^·]*$', '')
       WHEN s.th IS NOT NULL THEN '#' || s.th[2] || ' ' || s.th[3]
       WHEN s.tk IS NOT NULL THEN s.tk[1] || CASE
@@ -79,7 +83,7 @@ ev AS (
     END AS title,
     CASE
       WHEN s.sch IS NOT NULL AND s.sch[3] LIKE '%（原定 %' THEN 'late'
-      WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[3] LIKE '% · %' THEN regexp_replace(s.th[3], '^.* · ', '')
+      WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[4] = ' ' AND s.th[3] LIKE '% · %' THEN regexp_replace(s.th[3], '^.* · ', '')
       WHEN s.tk IS NOT NULL AND NOT jsonb_exists(s.meta, 'task_id') AND t.final THEN t.last
     END AS status,
     CASE

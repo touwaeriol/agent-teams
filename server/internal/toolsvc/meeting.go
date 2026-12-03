@@ -369,6 +369,7 @@ func turnsLeft(m core.Meeting, name string) string {
 }
 
 // toMeeting pushes text to every present attendee but the sender, and to the lead when it hosts.
+// An attendee's talk (sender set) is someone's words; the platform's (sender "") a meeting event.
 func (s *Service) toMeeting(ctx context.Context, tx *core.Tx, t core.Thread, m core.Meeting, sender, text string) error {
 	to := m.Present()
 	if m.Host.Name == core.HostLead {
@@ -385,7 +386,7 @@ func (s *Service) toMeeting(ctx context.Context, tx *core.Tx, t core.Thread, m c
 		if e.Tier == "lead" && sender == e.Name {
 			continue
 		}
-		if err := s.pushMail(ctx, tx, e, text, nil, "next"); err != nil {
+		if err := s.pushMail(ctx, tx, e, text, nil, "next", sender != ""); err != nil {
 			return err
 		}
 	}
