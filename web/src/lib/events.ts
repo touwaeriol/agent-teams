@@ -66,6 +66,21 @@ const STATUSES: Record<string, { label: string; cls: string }> = {
   archived: { label: $t("已归档"), cls: TAG.none },
 };
 
+/** Statuses the user has to act on or look at: a folded group still names them. */
+const ATTENTION = new Set(["failed", "review", "waiting", "blocked", "timeout"]);
+
+/** A folded group's summary of the statuses that need the user, worst first ("1 条失败"). */
+export function groupAttention(messages: Pick<MessageView, "meta">[]): { label: string; cls: string }[] {
+  const counts = new Map<string, number>();
+  for (const m of messages) {
+    const st = eventOf(m)?.status;
+    if (st && ATTENTION.has(st)) counts.set(st, (counts.get(st) ?? 0) + 1);
+  }
+  return [...ATTENTION]
+    .filter((st) => counts.has(st))
+    .map((st) => ({ label: $t("{n} 条{s}", { n: counts.get(st)!, s: STATUSES[st].label }), cls: STATUSES[st].cls }));
+}
+
 /** The tag of a status; an unknown one shows as it is, in grey. */
 export const eventStatus = (status: string) => STATUSES[status] ?? { label: status, cls: TAG.none };
 

@@ -4,13 +4,14 @@ import { $t } from "@/i18n";
 import { Layers } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import type { MessageView } from "@/api/views";
-import { groupIcons } from "@/lib/events";
+import { groupAttention, groupIcons } from "@/lib/events";
 import { clock } from "@/lib/utils";
 import FoldRow from "./FoldRow.vue";
 import SystemEvent from "./SystemEvent.vue";
 
 const props = defineProps<{ messages: MessageView[]; pid: string }>();
 const icons = computed(() => groupIcons(props.messages));
+const attention = computed(() => groupAttention(props.messages));
 const last = computed(() => props.messages[props.messages.length - 1]);
 const open = ref(false);
 </script>
@@ -21,6 +22,7 @@ const open = ref(false);
     <span class="ml-1 inline-flex gap-[3px]" aria-hidden="true">
       <component :is="icon" v-for="(icon, i) in icons" :key="i" class="size-3" :stroke-width="1.8" />
     </span>
+    <span v-for="a in attention" :key="a.label" :class="['shrink-0 rounded-[5px] px-1.5 text-[11.5px] leading-[18px]', a.cls]" data-group-attention>{{ a.label }}</span>
     <template #body>
       <div class="flex flex-col gap-2.5 py-1">
         <SystemEvent v-for="m in messages" :key="m.id" :message="m" :pid="pid" />

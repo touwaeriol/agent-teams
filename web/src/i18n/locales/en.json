@@ -216,6 +216,7 @@
   "{n} 小时后重置": "Resets in {n} h",
   "{n} 是空文件（0 字节），不能作为附件": "{n} is empty (0 bytes) and can't be attached",
   "{n} 条 · 刻度已合并": "{n} turns · ticks merged",
+  "{n} 条{s}": "{n} {s}",
   "{n} 条系统事件": "{n} system events",
   "{n} 步": "{n} steps",
   "{n} 的会话记录丢失，平台用对话摘要开了新会话": "{n}'s session history was lost; the platform started a new session from a summary of the conversation",

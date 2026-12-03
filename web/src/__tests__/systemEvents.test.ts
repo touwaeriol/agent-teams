@@ -127,6 +127,12 @@ describe("SystemEvent", () => {
     expect(w.get("[data-event-quote]").text()).toBe("图标颜色太跳了");
     expect(w.text()).not.toContain("完整原文");
   });
+  it("a folded group still names what needs the user: failed and in-review counts", () => {
+    const ms = [ev("1", { type: "thread_status", status: "done" }), ev("2", { type: "thread_status", status: "failed" }), ev("3", { type: "thread_status", status: "review" }), ev("4", { type: "wake" })];
+    const w = mountWith(SystemEventGroup, { messages: ms, pid: "p1" });
+    expect(w.findAll("[data-group-attention]").map((e) => e.text())).toEqual(["1 条失败", "1 条待验收"]);
+    expect(mountWith(SystemEventGroup, { messages: ms.slice(0, 1).concat(ms.slice(3)), pid: "p1" }).find("[data-group-attention]").exists()).toBe(false);
+  });
 });
 
 describe("SystemEventGroup", () => {
@@ -138,5 +144,11 @@ describe("SystemEventGroup", () => {
     await w.get("button").trigger("click");
     expect(w.findAll("[data-event]").map((e) => e.attributes("data-event"))).toEqual(["wake", "thread_status", "check"]);
     expect(w.text()).not.toContain("完整原文");
+  });
+  it("a folded group still names what needs the user: failed and in-review counts", () => {
+    const ms = [ev("1", { type: "thread_status", status: "done" }), ev("2", { type: "thread_status", status: "failed" }), ev("3", { type: "thread_status", status: "review" }), ev("4", { type: "wake" })];
+    const w = mountWith(SystemEventGroup, { messages: ms, pid: "p1" });
+    expect(w.findAll("[data-group-attention]").map((e) => e.text())).toEqual(["1 条失败", "1 条待验收"]);
+    expect(mountWith(SystemEventGroup, { messages: ms.slice(0, 1).concat(ms.slice(3)), pid: "p1" }).find("[data-group-attention]").exists()).toBe(false);
   });
 });
