@@ -205,6 +205,8 @@ export interface ThreadView {
   remind_at?: string | null;
   /** When a reminder fired; the thread waits on the user (等你处理) until it is cleared. */
   reminded_at?: string | null;
+  /** When the thread's end conditions were met and the platform reminded its lead to finish it (null: not yet; older servers leave it out). */
+  finish_ready_at?: string | null;
   /** Who handed over the brief and the user's words it came from (null: forwarded, or older threads; older servers leave it out). */
   dispatch?: ThreadDispatch | null;
   /** A session's thread (多仓库会话): its lead is the one employee the user talks to (older servers leave it out). */
