@@ -4259,7 +4259,9 @@ export interface components {
             created_at: string;
             /** Format: int64 */
             id: number;
+            /** @description chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay, meeting). */
             kind: string;
+            /** @description Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|meeting|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, meeting_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text. */
             meta: {
                 [key: string]: unknown;
             };
@@ -10393,6 +10395,8 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /** @description Leave system events (platform messages, kind event) out of the message matches. */
+                no_events?: boolean;
             };
             header?: never;
             path: {
