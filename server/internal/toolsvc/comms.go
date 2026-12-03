@@ -114,12 +114,14 @@ func (s *Service) askLead(ctx context.Context, tx *core.Tx, c *call) (Result, er
 	return Result{Wait: true}, s.toLead(ctx, tx, t, text, "next")
 }
 
+// toLead mails the lead a platform text (a member's question), stored as the event its head says.
 func (s *Service) toLead(ctx context.Context, tx *core.Tx, t core.Thread, text, priority string) error {
 	lead, err := core.Lead(ctx, tx, t.ID)
 	if err != nil {
 		return err
 	}
-	_, err = s.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: text, Kind: "mail", Priority: priority})
+	ev := core.EventFromText(text)
+	_, err = s.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: text, Kind: "mail", Priority: priority, Event: &ev})
 	return err
 }
 
@@ -248,24 +250,26 @@ func (s *Service) answer(ctx context.Context, tx *core.Tx, q core.Question, answ
 			return err
 		}
 	}
-	rec := answerRecord(closed, asker, text)
+	ev := core.SystemEvent{Type: core.EventAnswer, Title: closed.ID + " " + closed.Text, Quote: plain,
+		Ref: &core.SystemEventRef{QuestionID: closed.ID}}
+	rec := answerRecord(closed, asker, text, ev)
 	if rec != nil && len(files) > 0 {
 		rec.Meta["attachments"] = files
 	}
 	_, err = s.orch.Deliver(ctx, tx, asker, orchestrator.Delivery{Text: deliver, Kind: "answer", Priority: "next",
-		Record: rec, Attachments: files})
+		Record: rec, Attachments: files, Event: &ev})
 	return err
 }
 
 // answerRecord keeps a project member's answer in the question's thread, wherever the member
 // works now (nil: the asker's own conversation).
-func answerRecord(q core.Question, asker core.Employee, text string) *core.NewMessage {
+func answerRecord(q core.Question, asker core.Employee, text string, ev core.SystemEvent) *core.NewMessage {
 	if !asker.ProjectMember() || q.ThreadID == nil {
 		return nil
 	}
-	return &core.NewMessage{ConversationID: *q.ThreadID, Role: "system", Author: "platform", Kind: "note", Content: text,
-		Meta: map[string]any{"to": asker.Name}}
+	return core.EventRecord(*q.ThreadID, text, ev, map[string]any{"to": asker.Name})
 }
+
 
 func (s *Service) answerCall(ctx context.Context, tx *core.Tx, q core.Question, answer, by string) (bool, error) {
 	if waiting, err := callWaiting(ctx, tx, q); err != nil || !waiting {

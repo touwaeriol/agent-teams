@@ -422,18 +422,33 @@ func (s *Scheduler) kickTaskAfter(ctx context.Context, tx *core.Tx, task core.Ta
 
 // notifyLead sends a platform note to the thread's lead (priority later), refreshing its worktree first.
 func (s *Scheduler) notifyLead(ctx context.Context, tx *core.Tx, th core.Thread, text string) error {
-	return s.leadNote(ctx, tx, th, text, nil)
+	return s.leadNote(ctx, tx, th, text, nil, core.EventFromText(text))
 }
 
 // notifyResult tells the lead the result of a task with a note marked core.ResultMeta: one that
 // does not reach the lead's session is sent again (resendResults).
 func (s *Scheduler) notifyResult(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task, text string) error {
-	return s.leadNote(ctx, tx, th, text, map[string]any{core.ResultMeta: task.ID})
+	return s.leadNote(ctx, tx, th, text, map[string]any{core.ResultMeta: task.ID}, resultEvent(task, text))
 }
 
-// leadNote delivers a platform note to the thread's lead, recorded with meta when given. A failed
-// worktree refresh only costs the refresh: it must not roll back the result the note reports.
-func (s *Scheduler) leadNote(ctx context.Context, tx *core.Tx, th core.Thread, text string, meta map[string]any) error {
+// resultEvent is the system event of a task result: a task event linking the task, also for a
+// gate's verdict ("[审查 t4 · reviewer-1 · rejected] …" about the parent).
+func resultEvent(task core.Task, text string) core.SystemEvent {
+	ev := core.EventFromText(text)
+	if ev.Type != core.EventTask {
+		ev = core.SystemEvent{Type: core.EventTask, Title: ev.Title}
+		if title, ok := strings.CutSuffix(ev.Title, " · rejected"); ok {
+			ev.Title, ev.Status = title, "rejected"
+		}
+	}
+	ev.Ref = &core.SystemEventRef{TaskID: task.ID}
+	return ev
+}
+
+// leadNote delivers a platform note (the system event ev) to the thread's lead, recorded with meta
+// when given. A failed worktree refresh only costs the refresh: it must not roll back the result
+// the note reports.
+func (s *Scheduler) leadNote(ctx context.Context, tx *core.Tx, th core.Thread, text string, meta map[string]any, ev core.SystemEvent) error {
 	lead, err := core.Lead(ctx, tx, th.ID)
 	if err != nil {
 		return ignoreMissing(err)
@@ -441,10 +456,10 @@ func (s *Scheduler) leadNote(ctx context.Context, tx *core.Tx, th core.Thread, t
 	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return s.orch.RefreshWorktree(ctx, sub, lead) }); err != nil {
 		s.log.Warn("refresh lead worktree", "thread_id", th.ID, "err", err)
 	}
-	d := orchestrator.Delivery{Text: text, Kind: "system", Priority: "later"}
+	d := orchestrator.Delivery{Text: text, Kind: "system", Priority: "later", Event: &ev}
 	if meta != nil {
 		meta["to"] = lead.Name
-		d.Record = &core.NewMessage{ConversationID: th.ID, Role: "system", Author: "platform", Kind: "note", Content: text, Meta: meta}
+		d.Record = core.EventRecord(th.ID, text, ev, meta)
 	}
 	_, err = s.orch.Deliver(ctx, tx, lead, d)
 	return err

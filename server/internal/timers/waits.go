@@ -90,7 +90,8 @@ func resumeDue(ctx context.Context, tx *core.Tx, orch *orchestrator.Orchestrator
 	if err != nil {
 		return ignoreMissing(err)
 	}
-	_, err = orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: ResumeNote, Kind: "system", Priority: "next"})
+	_, err = orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: ResumeNote, Kind: "system", Priority: "next",
+		Event: &core.SystemEvent{Type: core.EventNotice, Title: "Claude 使用限额已重置，继续未完成的工作"}})
 	return err
 }
 

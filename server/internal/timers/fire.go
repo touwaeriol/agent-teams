@@ -252,6 +252,7 @@ func postedMsg(m core.Message) posted {
 // run says so).
 func (r *Runner) deliver(ctx context.Context, tx *core.Tx, s Schedule, owner string, planned time.Time, scheduled bool) (posted, error) {
 	text := ScheduledText(s, r.Now(), planned, scheduled)
+	ev := ScheduledEvent(s, r.Now(), planned, scheduled)
 	meta := map[string]any{"schedule_id": s.ID, "schedule_name": s.Name}
 	priority := "later"
 	if s.CreatedBy == ByUser {
@@ -259,15 +260,15 @@ func (r *Runner) deliver(ctx context.Context, tx *core.Tx, s Schedule, owner str
 	}
 	switch s.Target {
 	case TargetLead:
-		return r.deliverLead(ctx, tx, s, text, priority, meta)
+		return r.deliverLead(ctx, tx, s, text, priority, ev, meta)
 	case TargetMember:
-		return r.deliverMember(ctx, tx, s, text)
+		return r.deliverMember(ctx, tx, s, text, ev)
 	}
-	m, err := r.orch.PostToCoordinatorTx(ctx, tx, owner, s.ProjectID, text, priority, meta)
+	m, err := r.orch.PostToCoordinatorTx(ctx, tx, owner, s.ProjectID, text, priority, ev, meta)
 	return postedMsg(m), err
 }
 
-func (r *Runner) deliverLead(ctx context.Context, tx *core.Tx, s Schedule, text, priority string, meta map[string]any) (posted, error) {
+func (r *Runner) deliverLead(ctx context.Context, tx *core.Tx, s Schedule, text, priority string, ev core.SystemEvent, meta map[string]any) (posted, error) {
 	t, err := core.LockThread(ctx, tx, *s.ThreadID)
 	if err != nil {
 		return posted{}, err
@@ -284,14 +285,14 @@ func (r *Runner) deliverLead(ctx context.Context, tx *core.Tx, s Schedule, text,
 	if t, err = core.ThreadByID(ctx, tx, t.ID); err != nil {
 		return posted{}, err
 	}
-	m, err := r.orch.PostToLead(ctx, tx, t, text, priority, meta)
+	m, err := r.orch.PostToLead(ctx, tx, t, text, priority, ev, meta)
 	return postedMsg(m), err
 }
 
 // deliverMember wakes a member while it still holds the task the wake-up is bound to; a
 // TurnEnded-blocked task is returned to running (and its shared member moved back to the task's
 // thread) before Delivery runs so the session keeps its task anchor and targets the right thread.
-func (r *Runner) deliverMember(ctx context.Context, tx *core.Tx, s Schedule, text string) (posted, error) {
+func (r *Runner) deliverMember(ctx context.Context, tx *core.Tx, s Schedule, text string, ev core.SystemEvent) (posted, error) {
 	e, err := core.EmployeeByID(ctx, tx, *s.EmployeeID)
 	if err != nil {
 		return posted{}, err
@@ -323,7 +324,7 @@ func (r *Runner) deliverMember(ctx context.Context, tx *core.Tx, s Schedule, tex
 		}
 		e.CurrentThreadID = &task.ConversationID
 	}
-	m, err := r.orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later"})
+	m, err := r.orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later", Event: &ev})
 	return postedMsg(m), err
 }
 
@@ -341,7 +342,7 @@ func ScheduledText(s Schedule, now, planned time.Time, scheduled bool) string {
 	switch {
 	case s.CreatedBy == ByCoordinator && s.Target == TargetLead:
 		head += "（统筹设置的定时任务）"
-	case s.CreatedBy != ByUser:
+	case isWake(s):
 		head = "【定时唤醒：" + s.Name + "】（你用 schedule_create 设置的，id " + s.ID + "）"
 	}
 	if s.Target == TargetMember && s.TaskID != nil {
@@ -351,6 +352,24 @@ func ScheduledText(s Schedule, now, planned time.Time, scheduled bool) string {
 		head += fmt.Sprintf("（原定 %s，晚了 %d 分钟）", planned.In(zone(s.Timezone)).Format("01-02 15:04"), int(late/time.Minute))
 	}
 	return head + "\n" + s.Message
+}
+
+// isWake: an agent's own wake-up (not the user's schedule, nor one the coordinator set for a lead).
+func isWake(s Schedule) bool {
+	return s.CreatedBy != ByUser && (s.CreatedBy != ByCoordinator || s.Target != TargetLead)
+}
+
+// ScheduledEvent is the system event the run is stored as (#105): wake or schedule, titled with
+// the schedule's name, status late when it ran 2 minutes or more after its planned time.
+func ScheduledEvent(s Schedule, now, planned time.Time, scheduled bool) core.SystemEvent {
+	ev := core.SystemEvent{Type: core.EventSchedule, Title: s.Name, Ref: &core.SystemEventRef{ScheduleID: s.ID}}
+	if isWake(s) {
+		ev.Type = core.EventWake
+	}
+	if scheduled && now.Sub(planned) >= 2*time.Minute {
+		ev.Status = "late"
+	}
+	return ev
 }
 
 func zone(name string) *time.Location {
