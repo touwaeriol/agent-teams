@@ -396,7 +396,7 @@ func (s *Service) pushMail(ctx context.Context, tx *core.Tx, to core.Employee, t
 			return ignoreMissing(err)
 		}
 	}
-	_, err := s.orch.Deliver(ctx, tx, to, orchestrator.Delivery{Text: text, Kind: "mail", Priority: priority, Attachments: files})
+	_, err := s.orch.Deliver(ctx, tx, to, orchestrator.Delivery{Text: text, Kind: "mail", Priority: priority, Attachments: files, Words: true})
 	return err
 }
 

@@ -2851,6 +2851,8 @@ var eventCases = []eventCase{
 		core.SystemEvent{Type: "thread_status", Title: "#12 修复 · 时区", Status: "review", Ref: &core.SystemEventRef{ThreadNo: 12}}, true},
 	{"system", "platform", "note", "[Thread #7 · 系统事件]\n把定时唤醒做成紧凑行\n\n讨论串分支：thread/7-work", `{"to":"lead-7"}`,
 		core.SystemEvent{Type: "brief", Title: "#7 系统事件", Ref: &core.SystemEventRef{ThreadNo: 7}}, true},
+	{"system", "platform", "note", "[Thread #8 · 修复 · 时区]\n修定时器\n\n讨论串分支：thread/8-work", `{"to":"lead-8"}`,
+		core.SystemEvent{Type: "brief", Title: "#8 修复 · 时区", Ref: &core.SystemEventRef{ThreadNo: 8}}, true},
 	{"system", "platform", "note", "[Thread #7 · 验收未通过] 少了测试", `{"to":"lead-7"}`,
 		core.SystemEvent{Type: "check", Title: "#7 验收未通过", Ref: &core.SystemEventRef{ThreadNo: 7}}, true},
 	{"system", "platform", "note", "（平台）[Thread #7 · 可以收尾] 请写报告", `{"to":"lead-7"}`,

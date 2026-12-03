@@ -34,6 +34,9 @@ type Delivery struct {
 	// Event is that system event's meta.event (nil: classified by the text's head,
 	// core.EventFromText). Unused with a Record.
 	Event *core.SystemEvent
+	// Words: the text is someone's words (mail between employees), not a platform event: without
+	// a Record it is stored as a plain note.
+	Words bool
 	// Anchor is the task anchor the daemon keeps and re-injects after the runtime compacts
 	// (task briefs; shared-members.md §5.2); "" clears it. nil: decided by the member's task
 	// (sendAnchor, withOpenAnchor).
@@ -393,7 +396,7 @@ func (o *Orchestrator) recordDelivery(ctx context.Context, tx *core.Tx, e core.E
 		if len(d.Attachments) > 0 {
 			meta["attachments"] = d.Attachments // shown on the note; keeps the files while the thread lives
 		}
-		rec = core.EventRecord(conv, d.Text, eventOf(d), meta)
+		rec = deliveryRecord(conv, d, meta)
 	}
 	if rec.Meta == nil {
 		rec.Meta = map[string]any{}
@@ -427,6 +430,15 @@ func (o *Orchestrator) RecordEvent(ctx context.Context, tx *core.Tx, e core.Empl
 	}
 	_, err = o.insertEmit(ctx, tx, e, core.EventRecord(conv, text, ev, map[string]any{"to": e.Name}))
 	return err
+}
+
+// deliveryRecord is the row of a delivery stored without a record: a note for someone's words, else
+// a system event.
+func deliveryRecord(conv string, d Delivery, meta map[string]any) *core.NewMessage {
+	if d.Words {
+		return &core.NewMessage{ConversationID: conv, Role: "system", Author: "platform", Kind: "note", Content: d.Text, Meta: meta}
+	}
+	return core.EventRecord(conv, d.Text, eventOf(d), meta)
 }
 
 // eventOf is the system event of a delivery stored without a record.

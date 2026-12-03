@@ -137,19 +137,20 @@ var textRules = []textRule{
 	}},
 }
 
-// threadEvent: "[Thread #N · title]\n…" is a brief, "[Thread #N · title · status] …" a status
-// change, any other "[Thread #N · …]" (a refusal, a wrap-up nudge) the platform pushing the lead.
+// threadEvent: a head ending the line ("[Thread #N · title]\n…", the title may hold " · ") is a
+// brief; "[Thread #N · title · status] …" (a space after the bracket) a status change; any other
+// "[Thread #N · …]" (a refusal, a wrap-up nudge, （平台）…) the platform pushing the lead.
 func threadEvent(text string, m []string) SystemEvent {
 	no, _ := strconv.Atoi(m[2])
 	ref := &SystemEventRef{ThreadNo: no}
 	parts := strings.Split(m[3], " · ")
 	rest := text[len(m[0]):]
 	switch {
-	case m[1] == "" && len(parts) >= 2:
-		return SystemEvent{Type: EventThreadStatus, Title: "#" + m[2] + " " + strings.Join(parts[:len(parts)-1], " · "),
-			Status: parts[len(parts)-1], Ref: ref}
 	case m[1] == "" && (rest == "" || rest[0] == '\n'):
 		return SystemEvent{Type: EventBrief, Title: "#" + m[2] + " " + m[3], Ref: ref}
+	case m[1] == "" && rest[0] == ' ' && len(parts) >= 2:
+		return SystemEvent{Type: EventThreadStatus, Title: "#" + m[2] + " " + strings.Join(parts[:len(parts)-1], " · "),
+			Status: parts[len(parts)-1], Ref: ref}
 	}
 	return SystemEvent{Type: EventCheck, Title: "#" + m[2] + " " + m[3], Ref: ref}
 }

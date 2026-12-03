@@ -50,6 +50,8 @@ func TestEventFromText(t *testing.T) {
 		{"【定时任务：日报】（统筹设置的定时任务）\n汇总", SystemEvent{Type: EventSchedule, Title: "日报"}},
 		{"[Thread #12 · 修复时区 · done] 已部署", SystemEvent{Type: EventThreadStatus, Title: "#12 修复时区", Status: "done", Ref: &SystemEventRef{ThreadNo: 12}}},
 		{"[Thread #7 · 系统事件]\n简报", SystemEvent{Type: EventBrief, Title: "#7 系统事件", Ref: &SystemEventRef{ThreadNo: 7}}},
+		{"[Thread #7 · 修复 · 时区]\n简报", SystemEvent{Type: EventBrief, Title: "#7 修复 · 时区", Ref: &SystemEventRef{ThreadNo: 7}}},
+		{"[Thread #7 · 修复 · 时区]", SystemEvent{Type: EventBrief, Title: "#7 修复 · 时区", Ref: &SystemEventRef{ThreadNo: 7}}},
 		{"[Thread #7 · 验收未通过] 少测试", SystemEvent{Type: EventCheck, Title: "#7 验收未通过", Ref: &SystemEventRef{ThreadNo: 7}}},
 		{"（平台）[Thread #7 · 可以收尾] 写报告", SystemEvent{Type: EventCheck, Title: "#7 可以收尾", Ref: &SystemEventRef{ThreadNo: 7}}},
 		{"[Task t3 · dev-2 · failed] 测试挂了", SystemEvent{Type: EventTask, Title: "t3 · dev-2", Status: "failed", Ref: &SystemEventRef{TaskID: "t3"}}},

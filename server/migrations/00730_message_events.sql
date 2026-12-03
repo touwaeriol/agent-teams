@@ -45,8 +45,8 @@ ev AS (
       WHEN s.post THEN CASE WHEN s.sch[1] = '唤醒' THEN 'wake' ELSE 'schedule' END
       WHEN s.cmt THEN 'comment'
       WHEN s.sch IS NOT NULL THEN CASE s.sch[1] WHEN '唤醒' THEN 'wake' ELSE 'schedule' END
-      WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[3] LIKE '% · %' THEN 'thread_status'
       WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[4] IN ('', E'\n') THEN 'brief'
+      WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[4] = ' ' AND s.th[3] LIKE '% · %' THEN 'thread_status'
       WHEN s.th IS NOT NULL THEN 'check'
       WHEN s.tk IS NOT NULL AND jsonb_exists(s.meta, 'task_id') THEN 'brief'
       WHEN s.tk IS NOT NULL THEN 'task'
@@ -61,7 +61,7 @@ ev AS (
       WHEN s.post THEN COALESCE(s.meta->>'schedule_name', s.sch[2], split_part(s.content, E'\n', 1))
       WHEN s.cmt THEN COALESCE('「' || s.cm[1] || '」' || COALESCE(s.cm[2], ''), split_part(s.content, E'\n', 1))
       WHEN s.sch IS NOT NULL THEN s.sch[2]
-      WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[3] LIKE '% · %'
+      WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[4] = ' ' AND s.th[3] LIKE '% · %'
         THEN '#' || s.th[2] || ' ' || regexp_replace(s.th[3], ' · [^·]*$', '')
       WHEN s.th IS NOT NULL THEN '#' || s.th[2] || ' ' || s.th[3]
       WHEN s.tk IS NOT NULL THEN s.tk[1] || CASE
@@ -79,7 +79,7 @@ ev AS (
     END AS title,
     CASE
       WHEN s.sch IS NOT NULL AND s.sch[3] LIKE '%（原定 %' THEN 'late'
-      WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[3] LIKE '% · %' THEN regexp_replace(s.th[3], '^.* · ', '')
+      WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[4] = ' ' AND s.th[3] LIKE '% · %' THEN regexp_replace(s.th[3], '^.* · ', '')
       WHEN s.tk IS NOT NULL AND NOT jsonb_exists(s.meta, 'task_id') AND t.final THEN t.last
     END AS status,
     CASE
