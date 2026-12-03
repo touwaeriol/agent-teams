@@ -10,7 +10,7 @@ import type { EventMeta, MessageView } from "@/api/views";
 import SystemEvent from "@/components/app/SystemEvent.vue";
 import SystemEventGroup from "@/components/app/SystemEventGroup.vue";
 import { chatBlocks, coordinatorShows, GROUP_MIN, platformCheck, sessionChat, threadChat } from "@/lib/chat";
-import { eventKind, eventLinks, eventOf, eventShown, EVENT_KINDS, groupIcons, PAGE_EVENTS } from "@/lib/events";
+import { eventKind, eventLinks, eventOf, eventShown, eventStatus, EVENT_KINDS, groupIcons, PAGE_EVENTS } from "@/lib/events";
 import { seekAnchor, useJumpToMessage } from "@/lib/jump";
 import { message } from "./fixtures";
 
@@ -127,6 +127,12 @@ describe("SystemEvent", () => {
     expect(row.attributes("aria-expanded")).toBe("true");
     expect(w.text()).toContain("完整原文 7");
     expect(w.get("a").attributes("href")).toBe("/projects/p1/threads/104");
+  });
+  it("an unknown status (a label like 等组长收尾) shows as it is, in the neutral tag", () => {
+    expect(eventStatus("等组长收尾")).toEqual({ label: "等组长收尾", cls: "text-muted-foreground bg-raised" });
+    const w = mountWith(SystemEvent, { message: ev("9", { type: "thread_status", title: "#103 节点日志轮转", status: "等组长收尾" }), pid: "p1" });
+    const tag = w.findAll("span").find((s) => s.text() === "等组长收尾");
+    expect(tag?.classes()).toEqual(expect.arrayContaining(["text-muted-foreground", "bg-raised"]));
   });
   it("a deliverable comment shows the user's words in a quote while folded", () => {
     const m = ev("8", { type: "comment", title: "「设计」第 1 版", quote: "图标颜色太跳了", ref: { deliverable_id: "dl_1" } });
