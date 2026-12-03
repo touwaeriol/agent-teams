@@ -433,7 +433,7 @@ func (e *Engine) prCheckOne(ctx context.Context, t core.Thread, repo ghops.Repo,
 }
 
 // recordMerged records a pull request found merged on GitHub (a person merged it; the webhook
-// may be missing or late): the poll alone must be enough to end the thread.
+// may be missing or late): the poll alone must be enough to record it.
 func (e *Engine) recordMerged(ctx context.Context, threadID, repo string) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		if err := core.SetThreadRepoPRState(ctx, tx, threadID, repo, "merged"); err != nil {
@@ -443,8 +443,8 @@ func (e *Engine) recordMerged(ctx context.Context, threadID, repo string) error 
 	})
 }
 
-// mergePRs merges every open pull request with the project's merge method, then finishes the
-// thread. want is the pr_state the merge started from ("accepting", or "open" for the automatic
+// mergePRs merges every open pull request with the project's merge method, then records it
+// (Merged). want is the pr_state the merge started from ("accepting", or "open" for the automatic
 // merge under merge_policy auto): errStopped once the thread left it.
 func (e *Engine) mergePRs(ctx context.Context, t core.Thread, want string) error {
 	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
@@ -491,31 +491,34 @@ func (e *Engine) mergedMeanwhile(ctx context.Context, repo ghops.Repo, tr core.T
 	return err == nil && pr.Merged
 }
 
-// Merged records that the thread's pull requests are merged (pr_state merged once none is
-// open) and ends the thread through endThread: not while a task is unfinished or the merge queue
-// is busy (the merge loop's doneTick ends it once they clear, or the lead's finish does), and
-// not in the middle of the lead's turn. Idempotent under the thread's row lock. A thread already
-// done (merge_policy pr: it finished with its PRs open and a person merged them later) only gets
-// pr_state merged.
+// Merged records that the thread's pull requests are merged (pr_state merged once none is open).
+// A merge the user accepted (pr_state accepting) is the user's explicit end: the thread ends
+// (requestEnd: after the lead's current turn, once its tasks and merge queue are clear). Any other
+// merge (merge_policy auto, a person on GitHub) ends nothing: the lead is reminded to wrap up
+// (readyTx). Idempotent under the thread's row lock; a thread that has ended only gets pr_state.
 func (e *Engine) Merged(ctx context.Context, threadID string) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		t, err := core.LockThread(ctx, tx, threadID)
-		if err != nil || (t.Status == "done" && t.PRState == "merged") {
+		if err != nil || (core.ThreadEnded(t.Status) && t.PRState == "merged") {
 			return ignoreMissing(err)
 		}
 		if open, err := anyOpenPR(ctx, tx, t.ID); err != nil || open {
 			return err
 		}
+		accepted := t.PRState == "accepting"
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "merged", "merge_error": nil}); err != nil {
 			return err
 		}
 		t.PRState, t.MergeError = "merged", nil
-		if t.Status != "done" {
-			if done, err := e.endThread(ctx, tx, t, endChecked, false); err != nil || done {
+		if err := tx.EmitThread(ctx, t.ID); err != nil || core.ThreadEnded(t.Status) {
+			return err
+		}
+		if accepted {
+			if blocker, err := e.requestEnd(ctx, tx, t); err != nil || blocker == "" {
 				return err
 			}
 		}
-		return tx.EmitThread(ctx, t.ID)
+		return e.readyTx(ctx, tx, t, false)
 	})
 }
 
@@ -529,32 +532,28 @@ func (e *Engine) policy(ctx context.Context, t core.Thread) string {
 	return p.MergePolicy
 }
 
-// finishWithOpenPRs finishes a thread whose pull requests passed their checks under merge_policy pr: the
-// PRs stay open for a person to merge (Merged records it later); nobody has to accept. The end
-// goes through endThread: it waits for unfinished tasks, the merge queue and the lead's turn.
-func (e *Engine) finishWithOpenPRs(ctx context.Context, threadID string) error {
-	err := e.core.InTx(ctx, func(tx *core.Tx) error {
-		t, err := core.LockThread(ctx, tx, threadID)
-		if err != nil || t.Status != "review" || t.PRState != "open" {
-			return ignoreMissing(err)
-		}
-		_, err = e.endThread(ctx, tx, t, endChecked, true)
-		return err
-	})
-	if err != nil {
+// checksPassed reminds the lead of a thread whose pull requests passed their checks under
+// merge_policy pr that it can wrap up (the PRs stay open for a person to merge; Merged records it
+// later), or tells it which tasks hold that (endHeld). It ends nothing.
+func (e *Engine) checksPassed(ctx context.Context, threadID string) error {
+	if err := e.checkReady(ctx, threadID, true); err != nil {
 		return err
 	}
 	return e.endHeld(ctx, threadID, "PR 检查已通过")
 }
 
-// checksNoLongerPass drops a pending end that relied on passing checks (new commits made them
-// run again): the end waits for the next pass.
+// checksNoLongerPass drops the reminder that relied on passing checks (new commits made them run
+// again): the lead is reminded again once they pass.
 func (e *Engine) checksNoLongerPass(ctx context.Context, t core.Thread) error {
-	if t.DonePendingAt == nil {
+	if t.FinishNudgedAt == nil && t.FinishEscalatedAt == nil {
 		return nil
 	}
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
-		return core.UpdateThread(ctx, tx, t.ID, map[string]any{"done_pending_at": nil})
+		t, err := core.LockThread(ctx, tx, t.ID)
+		if err != nil {
+			return ignoreMissing(err)
+		}
+		return e.clearReady(ctx, tx, t)
 	})
 }
 
@@ -569,7 +568,7 @@ func anyOpenPR(ctx context.Context, q core.DB, threadID string) (bool, error) {
 }
 
 // prTick acts on PRs whose checks passed — merges accepted ones and those of auto projects,
-// finishes the threads of pr projects (prStep) — and reports failures to the lead.
+// reminds the leads of pr projects to wrap up (prStep) — and reports failures to the lead.
 func (e *Engine) prTick(ctx context.Context) {
 	var ids []string
 	err := e.core.Pool.Gorm(ctx).Table("at_threads t").Joins("JOIN at_projects p ON p.id = t.project_id").
@@ -610,7 +609,7 @@ func (e *Engine) prStep(ctx context.Context, threadID string) error {
 	case err != nil:
 		return e.loopFailed(ctx, t, "读取 PR 状态失败", err)
 	case v == CIPass && t.PRState == "open" && e.policy(ctx, t) == "pr":
-		return e.finishWithOpenPRs(ctx, t.ID)
+		return e.checksPassed(ctx, t.ID)
 	case v == CIPass:
 		if err := e.mergePRs(ctx, t, t.PRState); !errors.Is(err, errStopped) {
 			return e.loopFailed(ctx, t, "合并失败", err)
@@ -625,7 +624,7 @@ func (e *Engine) prStep(ctx context.Context, threadID string) error {
 	return nil
 }
 
-// mergedOnGitHub finishes a thread whose pull requests were all merged outside the platform
+// mergedOnGitHub records a thread whose pull requests were all merged outside the platform
 // (Merged: nothing is left to merge); skip when that could not be told.
 func (e *Engine) mergedOnGitHub(ctx context.Context, t core.Thread, skip bool) error {
 	if skip {
@@ -635,8 +634,8 @@ func (e *Engine) mergedOnGitHub(ctx context.Context, t core.Thread, skip bool) e
 }
 
 // questionsOpen reports whether question cards in the thread still wait on the user. A thread
-// whose PRs passed is then neither finished (pr) nor merged (auto) on its own: either would end
-// it and cancel the cards. An acceptance (pr_state accepting) is the user's own decision and
+// whose PRs passed is then neither reported ready (pr) nor merged (auto) on its own while the
+// user still has to decide. An acceptance (pr_state accepting) is the user's own decision and
 // goes ahead.
 func (e *Engine) questionsOpen(ctx context.Context, t core.Thread) (bool, error) {
 	n, err := core.ThreadQuestionsWaiting(ctx, e.core.Pool, t.ID)
@@ -706,7 +705,7 @@ func deref(p *string) string {
 	return *p
 }
 
-// GitHubEvent reacts to verified webhooks: check results wake the loop, a merged PR finishes its thread.
+// GitHubEvent reacts to verified webhooks: check results wake the loop, a merged PR is recorded (Merged).
 func (e *Engine) GitHubEvent(ctx context.Context, event string, payload json.RawMessage) error {
 	switch event {
 	case "check_run", "check_suite", "status":

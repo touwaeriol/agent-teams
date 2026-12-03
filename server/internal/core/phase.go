@@ -23,7 +23,7 @@ func (p ThreadPhase) Text() string {
 var workingStates = map[string]bool{"typing": true, "reading": true, "running": true, "thinking": true, "claiming": true,
 	"walking_to_board": true, "returning": true}
 
-var reviewNotes = map[string]string{"pr": "等 PR 检查通过（通过后讨论串结束，PR 留给人合并）", "auto": "等 PR 检查通过，通过后平台自动合并",
+var reviewNotes = map[string]string{"pr": "等 PR 检查通过（通过后组长收尾，PR 留给人合并）", "auto": "等 PR 检查通过，通过后平台自动合并",
 	"manual": "等用户验收"}
 
 var pauseNotes = map[string]string{"user": "用户暂停了", "rate_limit": "Claude 使用限额用完，已暂停"}
@@ -71,6 +71,11 @@ func PhaseOf(v ThreadView, mergesActive int) ThreadPhase {
 			note = v.PauseReason
 		}
 		return ph("paused", "已暂停", note)
+	}
+	if v.FinishReadyAt != nil {
+		return ph("finishing", "进行中", "工作已完成，等组长写最终汇报并收尾")
+	}
+	switch v.Status {
 	case "review":
 		note, ok := reviewNotes[v.MergePolicy]
 		if !ok {
@@ -87,13 +92,13 @@ func PhaseOf(v ThreadView, mergesActive int) ThreadPhase {
 	if v.PRState == "merged" {
 		switch {
 		case v.Counts.TasksOpen > 0 && mergesActive > 0:
-			return ph("merged_waiting", "进行中", fmt.Sprintf("PR 已合并，等 %d 个未完成的小任务和合并队列清空后结束", v.Counts.TasksOpen))
+			return ph("merged_waiting", "进行中", fmt.Sprintf("PR 已合并，等 %d 个未完成的小任务和合并队列清空后收尾", v.Counts.TasksOpen))
 		case v.Counts.TasksOpen > 0:
-			return ph("merged_waiting", "进行中", fmt.Sprintf("PR 已合并，等 %d 个未完成的小任务结束后结束", v.Counts.TasksOpen))
+			return ph("merged_waiting", "进行中", fmt.Sprintf("PR 已合并，等 %d 个未完成的小任务结束后收尾", v.Counts.TasksOpen))
 		case mergesActive > 0:
-			return ph("merged_waiting", "进行中", "PR 已合并，等合并队列清空后结束")
+			return ph("merged_waiting", "进行中", "PR 已合并，等合并队列清空后收尾")
 		}
-		return ph("merged_waiting", "进行中", "PR 已合并，等组长这一回合结束（最终汇报）后结束")
+		return ph("merged_waiting", "进行中", "PR 已合并，等组长收尾")
 	}
 	var lead *EmployeeBrief
 	for i, m := range v.Members {
