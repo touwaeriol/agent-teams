@@ -92,7 +92,15 @@ func TestReviseDeliverableAcrossThreads(t *testing.T) {
 		t.Fatalf("v1 comment %+v", c)
 	}
 	tm.dev.expectSend("主色换成蓝色")
+	// The comment is stored as a comment event quoting only the user's words.
+	if r := newestEvent(t, tm.w, tm.thread.ID, "[交付物批注]", core.EventComment); r.Author != "user" || r.Event.Quote != "主色换成蓝色" ||
+		r.ref().DeliverableID != id || r.Event.Title == "" {
+		t.Fatalf("stored comment %+v", r)
+	}
 	tm.dev.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "v1 published"})
+	if r := newestEvent(t, tm.w, tm.thread.ID, "[Task t1 ", core.EventTask); r.Event.Status != "done" || r.ref().TaskID != "t1" {
+		t.Fatalf("stored task result %+v", r)
+	}
 
 	lead2, dev2, _ := openSecondThread(t, tm)
 	list := dev2.mustCall("list_deliverables", map[string]any{})

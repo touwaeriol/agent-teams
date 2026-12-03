@@ -3,12 +3,15 @@ package migrations_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/pressly/goose/v3"
 
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/testdb"
 	"github.com/touwaeriol/agent-teams/server/migrations"
 )
@@ -196,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 700 {
+	if migrations.Latest() != 730 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2825,4 +2828,160 @@ func TestRoleBuiltinToolsMigration(t *testing.T) {
 	if _, err := db.Exec(`SELECT builtin_tools FROM at_roles`); err == nil {
 		t.Fatal("at_roles.builtin_tools survived down")
 	}
+}
+
+// eventCase is a message before 00730 and the system event it becomes ("" type: left alone).
+type eventCase struct {
+	role, author, kind, content, meta string
+	want                              core.SystemEvent
+	// sameAsText: the backfill must agree with core.EventFromText on this content.
+	sameAsText bool
+}
+
+var eventCases = []eventCase{
+	{"user", "user", "chat", "【定时唤醒：检查 CI】（你用 schedule_create 设置的，id sc_1）\n看两个 PR", `{"system_post":true,"schedule_id":"sc_1","schedule_name":"检查 CI"}`,
+		core.SystemEvent{Type: "wake", Title: "检查 CI", Ref: &core.SystemEventRef{ScheduleID: "sc_1"}}, false},
+	{"user", "user", "chat", "【定时任务：日报】（原定 12-03 09:00，晚了 6 分钟）\n汇总", `{"schedule_id":"sc_2","schedule_name":"日报"}`,
+		core.SystemEvent{Type: "schedule", Title: "日报", Status: "late", Ref: &core.SystemEventRef{ScheduleID: "sc_2"}}, false},
+	{"user", "user", "chat", "汇总今天的进展", `{"schedule_id":"sc_3","schedule_name":"老日报"}`,
+		core.SystemEvent{Type: "schedule", Title: "老日报", Ref: &core.SystemEventRef{ScheduleID: "sc_3"}}, false},
+	{"system", "platform", "note", "【定时唤醒：等 CI】（你用 schedule_create 设置的，id sc_4）（任务 t2）\n查 CI", `{"to":"dev-1"}`,
+		core.SystemEvent{Type: "wake", Title: "等 CI"}, true},
+	{"system", "platform", "note", "[Thread #12 · 修复 · 时区 · review] PR 等合并", `{"thread_no":12}`,
+		core.SystemEvent{Type: "thread_status", Title: "#12 修复 · 时区", Status: "review", Ref: &core.SystemEventRef{ThreadNo: 12}}, true},
+	{"system", "platform", "note", "[Thread #7 · 系统事件]\n把定时唤醒做成紧凑行\n\n讨论串分支：thread/7-work", `{"to":"lead-7"}`,
+		core.SystemEvent{Type: "brief", Title: "#7 系统事件", Ref: &core.SystemEventRef{ThreadNo: 7}}, true},
+	{"system", "platform", "note", "[Thread #7 · 验收未通过] 少了测试", `{"to":"lead-7"}`,
+		core.SystemEvent{Type: "check", Title: "#7 验收未通过", Ref: &core.SystemEventRef{ThreadNo: 7}}, true},
+	{"system", "platform", "note", "（平台）[Thread #7 · 可以收尾] 请写报告", `{"to":"lead-7"}`,
+		core.SystemEvent{Type: "check", Title: "#7 可以收尾", Ref: &core.SystemEventRef{ThreadNo: 7}}, true},
+	{"system", "platform", "note", "[Task t3 · dev-2 · done] 改好了", `{"to":"lead-7","result_task":"t3"}`,
+		core.SystemEvent{Type: "task", Title: "t3 · dev-2", Status: "done", Ref: &core.SystemEventRef{TaskID: "t3"}}, true},
+	{"system", "platform", "note", "[Task t4 · 待领取提醒] 等了 20 分钟", `{"to":"lead-7"}`,
+		core.SystemEvent{Type: "task", Title: "t4 · 待领取提醒", Ref: &core.SystemEventRef{TaskID: "t4"}}, true},
+	{"system", "platform", "note", "[Task t5 · 设计 · work]\n做原型", `{"to":"dev-4","task_id":"t5"}`,
+		core.SystemEvent{Type: "brief", Title: "t5 · 设计 · work", Ref: &core.SystemEventRef{TaskID: "t5"}}, false},
+	{"system", "platform", "note", "[Meeting m1 done] 以 dev-2 为底", `{"to":"lead-7","meeting_id":"m1"}`,
+		core.SystemEvent{Type: "meeting", Title: "m1 done", Ref: &core.SystemEventRef{MeetingID: "m1"}}, true},
+	{"system", "platform", "note", "[Answer to q5] 今晚 22:00", `{}`,
+		core.SystemEvent{Type: "answer", Title: "q5", Quote: "今晚 22:00", Ref: &core.SystemEventRef{QuestionID: "q5"}}, true},
+	{"system", "platform", "note", "[Question q6 from dev-1 · t2]\n用哪个库？\n(answer with reply_to)", `{"to":"lead-7"}`,
+		core.SystemEvent{Type: "question", Title: "q6 · dev-1 · t2", Ref: &core.SystemEventRef{QuestionID: "q6"}}, true},
+	{"system", "platform", "note", "[Permission request q7 from dev-1]\n工具：Bash", `{"to":"lead-7"}`,
+		core.SystemEvent{Type: "permission", Title: "q7 · dev-1", Ref: &core.SystemEventRef{QuestionID: "q7"}}, true},
+	{"user", "user", "chat", "[交付物批注] 对「设计稿」 第 2 版的批注：图标太跳\n换成灰色\n改稿：先 read_deliverable(deliverable_id=dl_1)", `{"to":"dev-4","deliverable_id":"dl_1"}`,
+		core.SystemEvent{Type: "comment", Title: "「设计稿」 第 2 版", Quote: "图标太跳\n换成灰色", Ref: &core.SystemEventRef{DeliverableID: "dl_1"}}, false},
+	{"system", "platform", "note", "（平台）节点守护进程重启后检查：这个线程仍是运行中", `{"to":"lead-7","stalled":true}`,
+		core.SystemEvent{Type: "check", Title: "守护进程重启后检查：没有成员在工作"}, false},
+	{"system", "platform", "note", "（平台）Claude 使用限额已重置，请从中断的地方继续未完成的工作。", `{"to":"dev-1"}`,
+		core.SystemEvent{Type: "notice", Title: "Claude 使用限额已重置，请从中断的地方继续未完成的工作。"}, true},
+	// Left alone: the user's own words, a relay, a schedule note, a forward line, an unknown note.
+	{"user", "user", "chat", "【定时任务：我自己打的】", `{}`, core.SystemEvent{}, false},
+	{"system", "lead-3", "relay", "[Message from thread #3 · x · lead-3]\nhi", `{"relay":{"dir":"in"}}`, core.SystemEvent{}, false},
+	{"system", "platform", "note", "lead-7 设置了定时唤醒", `{"schedule_note":true,"schedule_id":"sc_9"}`, core.SystemEvent{}, false},
+	{"system", "coordinator", "note", "已转发 2 条消息到 #7", `{"forwarded_to":{"no":7}}`, core.SystemEvent{}, false},
+	{"system", "platform", "note", "定时任务到点，讨论串重新打开。", `{"reopened":true}`, core.SystemEvent{}, false},
+}
+
+// TestMessageEventsMigration: 00730 turns the platform's messages into system events (#105) with
+// the event core.EventFromText gives the same text, leaves the rest alone, changes nothing when
+// run again, and Down restores role, kind and author.
+func TestMessageEventsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x');
+		INSERT INTO at_projects (id, user_id, name) VALUES ('p1', 'u1', 'A');
+		INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('c1', 'u1', 'c', 'p1', 'coordinator')`); err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]int64, len(eventCases))
+	for i, c := range eventCases {
+		if err := db.QueryRow(`INSERT INTO at_messages (conversation_id, role, author, kind, content, meta)
+			VALUES ('c1', $1, $2, $3, $4, $5::jsonb) RETURNING id`, c.role, c.author, c.kind, c.content, c.meta).Scan(&ids[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := messageRows(t, db)
+	if _, err := p.UpTo(ctx, 730); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range eventCases {
+		var role, author, kind string
+		var raw []byte
+		if err := db.QueryRow(`SELECT role, author, kind, COALESCE(meta->'event', 'null') FROM at_messages WHERE id = $1`, ids[i]).
+			Scan(&role, &author, &kind, &raw); err != nil {
+			t.Fatal(err)
+		}
+		if c.want.Type == "" {
+			if kind == "event" || string(raw) != "null" {
+				t.Errorf("case %d %q: became %s %s", i, c.content, kind, raw)
+			}
+			continue
+		}
+		var got struct {
+			core.SystemEvent
+			LegacyRole   string `json:"legacy_role"`
+			LegacyKind   string `json:"legacy_kind"`
+			LegacyAuthor string `json:"legacy_author"`
+		}
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		wantAuthor := "platform"
+		if c.want.Type == "comment" {
+			wantAuthor = c.author
+		}
+		if role != "system" || kind != "event" || author != wantAuthor {
+			t.Errorf("case %d %q: %s/%s/%s", i, c.content, role, kind, author)
+		}
+		if got.LegacyRole != c.role || got.LegacyKind != c.kind || got.LegacyAuthor != c.author {
+			t.Errorf("case %d %q: legacy %s/%s/%s", i, c.content, got.LegacyRole, got.LegacyKind, got.LegacyAuthor)
+		}
+		if !reflect.DeepEqual(got.SystemEvent, c.want) {
+			t.Errorf("case %d %q:\n got %+v %+v\nwant %+v %+v", i, c.content, got.SystemEvent, got.Ref, c.want, c.want.Ref)
+		}
+		if fromText := core.EventFromText(c.content); c.sameAsText && (fromText.Type != got.Type || fromText.Title != got.Title ||
+			fromText.Status != got.Status || fromText.Quote != got.Quote) {
+			t.Errorf("case %d %q: EventFromText %+v, backfill %+v", i, c.content, fromText, got.SystemEvent)
+		}
+	}
+
+	// Running the backfill again changes nothing.
+	once := messageRows(t, db)
+	src, err := os.ReadFile("00730_message_events.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := strings.Split(strings.Split(string(src), "-- +goose StatementBegin")[1], "-- +goose StatementEnd")[0]
+	if _, err := db.Exec(up); err != nil {
+		t.Fatal(err)
+	}
+	if again := messageRows(t, db); again != once {
+		t.Fatalf("second run changed rows:\n%s\n---\n%s", once, again)
+	}
+
+	if _, err := p.DownTo(ctx, 700); err != nil {
+		t.Fatal(err)
+	}
+	if after := messageRows(t, db); after != before {
+		t.Fatalf("down did not restore:\n%s\n---\n%s", before, after)
+	}
+}
+
+// messageRows prints every message row (role, author, kind, meta) in id order.
+func messageRows(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	var out string
+	if err := db.QueryRow(`SELECT string_agg(id || ' ' || role || ' ' || author || ' ' || kind || ' ' || meta::text, E'\n' ORDER BY id)
+		FROM at_messages`).Scan(&out); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

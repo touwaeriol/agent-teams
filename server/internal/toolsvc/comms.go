@@ -270,7 +270,6 @@ func answerRecord(q core.Question, asker core.Employee, text string, ev core.Sys
 	return core.EventRecord(*q.ThreadID, text, ev, map[string]any{"to": asker.Name})
 }
 
-
 func (s *Service) answerCall(ctx context.Context, tx *core.Tx, q core.Question, answer, by string) (bool, error) {
 	if waiting, err := callWaiting(ctx, tx, q); err != nil || !waiting {
 		return false, err

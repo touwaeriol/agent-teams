@@ -38,10 +38,10 @@ const (
 // SystemEvent is meta.event: what the compact line shows. Title is one line written where the
 // message is made; the web never parses the content.
 type SystemEvent struct {
-	Type   string    `json:"type"`
-	Title  string    `json:"title"`
-	Status string    `json:"status,omitempty"`
-	Quote  string    `json:"quote,omitempty"`
+	Type   string          `json:"type"`
+	Title  string          `json:"title"`
+	Status string          `json:"status,omitempty"`
+	Quote  string          `json:"quote,omitempty"`
 	Ref    *SystemEventRef `json:"ref,omitempty"`
 }
 

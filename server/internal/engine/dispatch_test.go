@@ -110,6 +110,9 @@ func TestDispatchSource(t *testing.T) {
 			t.Fatalf("brief lacks %q: %+v", want, first)
 		}
 	}
+	if r := newestEvent(t, tm.w, out.ThreadID, "[Thread #3 · 登录按钮]", core.EventBrief); r.Event.Title != "#3 登录按钮" || r.ref().ThreadNo != 3 {
+		t.Fatalf("stored brief %+v", r)
+	}
 	if len(first.Images) != 1 || first.Images[0].ID != img {
 		t.Fatalf("brief images %+v", first.Images)
 	}
@@ -133,12 +136,13 @@ func TestDispatchSource(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A scheduled-task post (role user, written by the platform) is never the source.
+	// A scheduled-task post (a system event the coordinator gets as the user's) is never the source.
 	confirm(t, tm, coord, "还没送达的消息", pending.ID)
 	coordinatorReply(t, tm, coord, conv, "收到。")
 	var owner string
 	_ = store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT user_id FROM at_projects WHERE id = $1`, tm.projectID).Scan(&owner)
-	post, err := tm.w.e.Orch.PostToCoordinator(tm.w.ctx, owner, tm.projectID, "【定时任务：日报】\n汇总今天的进展", map[string]any{"schedule_id": "sch_1"})
+	post, err := tm.w.e.Orch.PostToCoordinator(tm.w.ctx, owner, tm.projectID, "【定时任务：日报】\n汇总今天的进展",
+		core.SystemEvent{Type: core.EventSchedule, Title: "日报"}, map[string]any{"schedule_id": "sch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
