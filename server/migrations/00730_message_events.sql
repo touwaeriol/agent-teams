@@ -3,27 +3,36 @@
 -- {type, title, status?, quote?, ref?} (core.SystemEvent), so the chat draws them as compact
 -- lines and no longer as the user's bubbles. This backfills the rows written before: scheduled
 -- posts (role user with system_post or schedule_id), deliverable comments (role user,
--- "[交付物批注] …") and the platform notes with a fixed head. The rules mirror
+-- meta.deliverable_id) and the platform notes (role system) with a fixed head. The rules mirror
 -- core.EventFromText (keep the two in step). The original role, kind and author go into
 -- meta.event.legacy_* for Down; rows already events are left alone, so running it again
 -- changes nothing. Relays ([Message from thread …], subthread reports) keep their cards.
 -- +goose StatementBegin
-WITH src AS (
+-- A role=user row is picked by its meta only (a scheduled post: system_post / schedule_id; a
+-- deliverable comment: deliverable_id), never by its text, so the user's own words (even one
+-- starting "[Task ") and forwarded copies stay; the fixed heads only pick role=system notes.
+WITH picked AS (
   SELECT id, role, kind, author, content, meta,
-    regexp_match(content, '^【定时(唤醒|任务)：([^】]*)】([^\n]*)') AS sch,
-    regexp_match(content, '^(（平台）)?\[Thread #(\d+) · ([^\]\n]*)\](.?)') AS th,
-    regexp_match(content, '^\[Task (t\d+)([^\]\n]*)\]') AS tk,
-    regexp_match(content, '^\[Meeting (m\d+)([^\]\n]*)\]') AS mt,
-    regexp_match(content, '^\[Answer to (q\d+)\](.*)$') AS an,
-    regexp_match(content, '^\[(Question|Permission request) (q\d+) from ([^\]\n]*)\]') AS qu,
-    regexp_match(content, '^\[交付物批注\] 对「([^」]*)」( 第 \d+ 版)?的批注：(.*)$') AS cm,
-    btrim(regexp_replace(btrim(content), '^(（平台）|\[平台\])\s*', '')) AS plain
+    role = 'user' AND (jsonb_exists(meta, 'system_post') OR jsonb_exists(meta, 'schedule_id')) AS post,
+    role = 'user' AND jsonb_exists(meta, 'deliverable_id') AND NOT jsonb_exists(meta, 'system_post')
+      AND NOT jsonb_exists(meta, 'schedule_id') AS cmt
   FROM at_messages
   WHERE kind IN ('chat', 'note') AND (
-    (role = 'user' AND (jsonb_exists(meta, 'system_post') OR jsonb_exists(meta, 'schedule_id')))
-    OR (role = 'user' AND jsonb_exists(meta, 'deliverable_id') AND content LIKE '[交付物批注] %')
+    (role = 'user' AND (jsonb_exists(meta, 'system_post') OR jsonb_exists(meta, 'schedule_id') OR jsonb_exists(meta, 'deliverable_id')))
     OR (role = 'system' AND author = 'platform' AND kind = 'note'
-      AND content ~ '^(【定时唤醒：|【定时任务：|\[Thread #|\[Task t|\[Meeting m|\[Answer to q|\[Question q|\[Permission request q|（平台）)'))
+      AND content ~ '^(【定时唤醒：|【定时任务：|\[Thread #|\[Task t|\[Meeting m|\[Answer to q|\[Question q|\[Permission request q|（平台）|\[交付物批注\] )'))
+),
+src AS (
+  SELECT id, role, kind, author, content, meta, post, cmt,
+    regexp_match(content, '^【定时(唤醒|任务)：([^】]*)】([^\n]*)') AS sch,
+    CASE WHEN role = 'system' THEN regexp_match(content, '^(（平台）)?\[Thread #(\d+) · ([^\]\n]*)\](.?)') END AS th,
+    CASE WHEN role = 'system' THEN regexp_match(content, '^\[Task (t\d+)([^\]\n]*)\]') END AS tk,
+    CASE WHEN role = 'system' THEN regexp_match(content, '^\[Meeting (m\d+)([^\]\n]*)\]') END AS mt,
+    CASE WHEN role = 'system' THEN regexp_match(content, '^\[Answer to (q\d+)\](.*)$') END AS an,
+    CASE WHEN role = 'system' THEN regexp_match(content, '^\[(Question|Permission request) (q\d+) from ([^\]\n]*)\]') END AS qu,
+    CASE WHEN NOT post THEN regexp_match(content, '^\[交付物批注\] 对「([^」]*)」( 第 \d+ 版)?的批注：(.*)$') END AS cm,
+    btrim(regexp_replace(btrim(content), '^(（平台）|\[平台\])\s*', '')) AS plain
+  FROM picked
 ),
 task AS (
   SELECT id, rest, last, (last IN ('done', 'failed', 'cancelled', 'blocked')) AS final
@@ -33,8 +42,9 @@ task AS (
 ev AS (
   SELECT s.id, s.role, s.kind, s.author, s.meta,
     CASE
+      WHEN s.post THEN CASE WHEN s.sch[1] = '唤醒' THEN 'wake' ELSE 'schedule' END
+      WHEN s.cmt THEN 'comment'
       WHEN s.sch IS NOT NULL THEN CASE s.sch[1] WHEN '唤醒' THEN 'wake' ELSE 'schedule' END
-      WHEN s.role = 'user' AND s.cm IS NULL THEN 'schedule'
       WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[3] LIKE '% · %' THEN 'thread_status'
       WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[4] IN ('', E'\n') THEN 'brief'
       WHEN s.th IS NOT NULL THEN 'check'
@@ -48,8 +58,9 @@ ev AS (
       ELSE 'notice'
     END AS type,
     CASE
+      WHEN s.post THEN COALESCE(s.meta->>'schedule_name', s.sch[2], split_part(s.content, E'\n', 1))
+      WHEN s.cmt THEN COALESCE('「' || s.cm[1] || '」' || COALESCE(s.cm[2], ''), split_part(s.content, E'\n', 1))
       WHEN s.sch IS NOT NULL THEN s.sch[2]
-      WHEN s.role = 'user' AND s.cm IS NULL THEN COALESCE(s.meta->>'schedule_name', split_part(s.content, E'\n', 1))
       WHEN s.th IS NOT NULL AND s.th[1] IS NULL AND s.th[3] LIKE '% · %'
         THEN '#' || s.th[2] || ' ' || regexp_replace(s.th[3], ' · [^·]*$', '')
       WHEN s.th IS NOT NULL THEN '#' || s.th[2] || ' ' || s.th[3]
@@ -74,6 +85,7 @@ ev AS (
     CASE
       WHEN s.an IS NOT NULL THEN btrim(s.an[2], E' \n')
       WHEN s.cm IS NOT NULL THEN btrim(regexp_replace(s.cm[3], '\n(（这一版由 |改稿：).*$', ''), E' \n')
+      WHEN s.cmt THEN s.content
     END AS quote,
     jsonb_strip_nulls(jsonb_build_object(
       'thread_no', CASE WHEN s.th IS NOT NULL THEN s.th[2]::int END,
@@ -81,7 +93,7 @@ ev AS (
       'task_id', COALESCE(s.tk[1], s.meta->>'result_task'),
       'meeting_id', COALESCE(s.mt[1], s.meta->>'meeting_id'),
       'question_id', COALESCE(s.an[1], s.qu[2]),
-      'deliverable_id', CASE WHEN s.cm IS NOT NULL THEN s.meta->>'deliverable_id' END)) AS ref
+      'deliverable_id', CASE WHEN s.cmt OR s.cm IS NOT NULL THEN s.meta->>'deliverable_id' END)) AS ref
   FROM src s LEFT JOIN task t ON t.id = s.id
 )
 UPDATE at_messages m SET role = 'system', kind = 'event',

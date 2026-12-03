@@ -2841,8 +2841,8 @@ type eventCase struct {
 var eventCases = []eventCase{
 	{"user", "user", "chat", "【定时唤醒：检查 CI】（你用 schedule_create 设置的，id sc_1）\n看两个 PR", `{"system_post":true,"schedule_id":"sc_1","schedule_name":"检查 CI"}`,
 		core.SystemEvent{Type: "wake", Title: "检查 CI", Ref: &core.SystemEventRef{ScheduleID: "sc_1"}}, false},
-	{"user", "user", "chat", "【定时任务：日报】（原定 12-03 09:00，晚了 6 分钟）\n汇总", `{"schedule_id":"sc_2","schedule_name":"日报"}`,
-		core.SystemEvent{Type: "schedule", Title: "日报", Status: "late", Ref: &core.SystemEventRef{ScheduleID: "sc_2"}}, false},
+	{"user", "user", "chat", "【定时任务：日报】（原定 12-03 09:00，晚了 6 分钟）\n汇总", `{"schedule_id":"sc_2","schedule_name":"每日日报"}`,
+		core.SystemEvent{Type: "schedule", Title: "每日日报", Status: "late", Ref: &core.SystemEventRef{ScheduleID: "sc_2"}}, false},
 	{"user", "user", "chat", "汇总今天的进展", `{"schedule_id":"sc_3","schedule_name":"老日报"}`,
 		core.SystemEvent{Type: "schedule", Title: "老日报", Ref: &core.SystemEventRef{ScheduleID: "sc_3"}}, false},
 	{"system", "platform", "note", "【定时唤醒：等 CI】（你用 schedule_create 设置的，id sc_4）（任务 t2）\n查 CI", `{"to":"dev-1"}`,
@@ -2877,6 +2877,8 @@ var eventCases = []eventCase{
 		core.SystemEvent{Type: "notice", Title: "Claude 使用限额已重置，请从中断的地方继续未完成的工作。"}, true},
 	// Left alone: the user's own words, a relay, a schedule note, a forward line, an unknown note.
 	{"user", "user", "chat", "【定时任务：我自己打的】", `{}`, core.SystemEvent{}, false},
+	{"user", "user", "chat", "[Task t1 · dev-1 · done] 我粘贴来的", `{}`, core.SystemEvent{}, false},
+	{"user", "user", "chat", "【定时唤醒：转发的】\n原话", `{"forwarded_from":{"conversation_id":"c0","message_id":1}}`, core.SystemEvent{}, false},
 	{"system", "lead-3", "relay", "[Message from thread #3 · x · lead-3]\nhi", `{"relay":{"dir":"in"}}`, core.SystemEvent{}, false},
 	{"system", "platform", "note", "lead-7 设置了定时唤醒", `{"schedule_note":true,"schedule_id":"sc_9"}`, core.SystemEvent{}, false},
 	{"system", "coordinator", "note", "已转发 2 条消息到 #7", `{"forwarded_to":{"no":7}}`, core.SystemEvent{}, false},

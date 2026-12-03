@@ -199,7 +199,7 @@ func (o *Orchestrator) wakeStalledThreads(ctx context.Context, tx *core.Tx, node
 // this stall, or the last one is older than stalledDebounce and something happened since.
 const stalledArmed = `(t.stalled_note_at IS NULL OR (t.stalled_note_at < now() - interval '` + stalledDebounce + `' AND (
 	EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.id AND m.created_at > t.stalled_note_at
-		AND (m.role = 'user' OR (m.kind = 'event' AND m.meta->'event'->>'type' IN ('schedule','wake'))))
+		AND (m.role = 'user' OR (m.kind = 'event' AND m.meta->'event'->>'type' IN ('schedule','wake','comment'))))
 	OR EXISTS (SELECT 1 FROM at_questions q WHERE q.thread_id = t.id AND q.answered_at > t.stalled_note_at)
 	OR EXISTS (SELECT 1 FROM at_events ev WHERE ev.thread_id = t.id AND ev.created_at > t.stalled_note_at
 		AND ev.type IN ('task','main_task','merge','ci'))

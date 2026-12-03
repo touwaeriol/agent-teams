@@ -897,8 +897,9 @@ const recapMessages = 20
 
 // recentDigest quotes the employee's recent conversation (delivered messages and its replies).
 func recentDigest(ctx context.Context, tx *core.Tx, b *strings.Builder, e core.Employee, conv string) error {
-	rows, err := store.Query(ctx, tx, `SELECT role, author, content, title FROM (SELECT id, role, author, content,
-		COALESCE(meta->'event'->>'title', '') AS title FROM at_messages
+	// System events (#105) are quoted as the notes they were (平台：<full text>): addressed to the
+	// employee (meta.to; scheduled posts carry it too), only a scheduled post now reads 平台, not 用户.
+	rows, err := store.Query(ctx, tx, `SELECT role, author, content FROM (SELECT id, role, author, content FROM at_messages
 		WHERE conversation_id = $1 AND kind IN ('chat','note','interrupt','event')
 		AND ((role = 'leader' AND author = $2) OR (delivered_at IS NOT NULL AND (role = 'user' OR meta->>'to' = $2)))
 		ORDER BY id DESC LIMIT $3) x ORDER BY id`, conv, e.Name, recapMessages)
@@ -908,15 +909,11 @@ func recentDigest(ctx context.Context, tx *core.Tx, b *strings.Builder, e core.E
 	defer rows.Close()
 	var lines []string
 	for rows.Next() {
-		var role, author, content, title string
-		if err := rows.Scan(&role, &author, &content, &title); err != nil {
+		var role, author, content string
+		if err := rows.Scan(&role, &author, &content); err != nil {
 			return err
 		}
-		who := speaker(role, author, e.Name)
-		if title != "" {
-			who += "（" + title + "）" // a system event: 平台（its title）
-		}
-		lines = append(lines, fmt.Sprintf("- %s：%s", who, clip(content, 600)))
+		lines = append(lines, fmt.Sprintf("- %s：%s", speaker(role, author, e.Name), clip(content, 600)))
 	}
 	if len(lines) > 0 {
 		b.WriteString("\n最近的对话（旧→新）：\n" + strings.Join(lines, "\n") + "\n")
