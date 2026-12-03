@@ -5680,6 +5680,11 @@ export interface components {
             dispatch: components["schemas"]["ThreadDispatch"];
             /**
              * Format: date-time
+             * @description When the thread's end conditions held and its lead was reminded to write the final report and call finish (null: not ready). The platform never ends a thread by itself
+             */
+            finish_ready_at: string | null;
+            /**
+             * Format: date-time
              * @description When it reached done, failed or archived
              */
             finished_at: string | null;
@@ -5817,6 +5822,11 @@ export interface components {
             created_at: string;
             /** @description How the thread was handed over (the text itself is brief): who opened it, when, and the user's message it was opened for. Null when the brief is empty or is forwarded user messages (their copies are in the conversation) */
             dispatch: components["schemas"]["ThreadDispatch"];
+            /**
+             * Format: date-time
+             * @description When the thread's end conditions held and its lead was reminded to write the final report and call finish (null: not ready). The platform never ends a thread by itself
+             */
+            finish_ready_at: string | null;
             /**
              * Format: date-time
              * @description When it reached done, failed or archived
