@@ -53,6 +53,7 @@ const KIND_OF: Record<PhaseId, ThreadKind> = {
   lead_waiting: "doing",
   lead_down: "wait",
   checks: "doing",
+  finishing: "doing",
   paused: "paused",
 };
 

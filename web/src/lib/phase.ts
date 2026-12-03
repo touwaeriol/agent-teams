@@ -66,6 +66,8 @@ export type PhaseId =
   | "lead_down"
   /** In review under merge_policy pr / auto: the platform waits on the PR's checks by itself. */
   | "checks"
+  /** The work is done (finish_ready_at set): the platform reminded the lead, who writes the final report and finishes it. */
+  | "finishing"
   | "paused";
 
 export interface ThreadPhase {
@@ -90,7 +92,7 @@ export const REVIEW_LINE: Record<ThreadView["merge_policy"], string> = { pr: $t(
 
 /** The review line, plus the small tasks that still hold the thread's end (they keep it in review after the checks pass). */
 export function reviewLine(t: Pick<ThreadView, "merge_policy" | "counts"> & { pr_state?: string | null }): string {
-  const line = t.pr_state === "merged" ? $t("已合并，等收尾") : (REVIEW_LINE[t.merge_policy] ?? REVIEW_LINE.pr);
+  const line = t.pr_state === "merged" ? $t("已合并，等组长收尾") : (REVIEW_LINE[t.merge_policy] ?? REVIEW_LINE.pr);
   const open = openTasks(t);
   return open > 0 ? $t("{line}，还有 {open} 个小任务没结束", { line, open }) : line;
 }
@@ -107,14 +109,19 @@ export function pauseLine(reason: string): string {
 
 export type PhaseInput = Pick<
   ThreadView,
-  "no" | "status" | "members" | "counts" | "merge_policy" | "merge_error" | "queue_position" | "pause_reason" | "pr_number" | "reminded_at" | "lead_last"
+  "no" | "status" | "members" | "counts" | "merge_policy" | "merge_error" | "queue_position" | "pause_reason" | "pr_number" | "reminded_at" | "lead_last" | "finish_ready_at"
 > & { pr_state?: string | null; solo?: boolean };
+
+/** The states in which a thread whose work is done waits for its lead to finish it (server core/phase.go). */
+const FINISHABLE = new Set<ThreadView["status"]>(["running", "waiting", "review"]);
 
 const phase = (id: PhaseId, group: ListGroupId, mark: RowMark, note: string, label: string = MARK_LABEL[mark]): ThreadPhase => ({ id, group, mark, label, note });
 
 /**
  * The thread's state. In order: archived; a fired reminder; done / failed; waiting on the user
- * (acceptance, status waiting, an open card, or one the caller knows about in `waiting`); queued;
+ * (acceptance, an open card, or one the caller knows about in `waiting`); the work done and the lead
+ * reminded to finish (finish_ready_at, 进行中: only the lead, the user or the coordinator end a
+ * thread); status waiting; queued;
  * paused; review under pr / auto (进行中, waiting on checks); running with someone working here
  * (进行中); running with small tasks still open (进行中, members handle them); then, with nothing
  * else going, by the lead's own state: offline or crashed (等你处理: nothing moves until the user
@@ -128,7 +135,9 @@ export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>):
   if (t.status === "done") return t.solo ? phase("resolved", "done", "resolved", "") : phase("done", "done", "done", "");
   if (t.status === "failed") return phase("failed", "done", "failed", "");
   if (awaitsAcceptance(t)) return phase("acceptance", "waiting", "wait", t.merge_error ? $t("合并失败，等你处理") : $t("等你验收"), $t("待验收"));
-  if (t.status === "waiting" || t.counts.waiting > 0 || waiting?.has(t.no)) return phase("asking", "waiting", "wait", liveLine(t) || $t("等你处理"));
+  const card = t.counts.waiting > 0 || Boolean(waiting?.has(t.no));
+  if (!card && t.finish_ready_at && FINISHABLE.has(t.status)) return phase("finishing", "active", "working", $t("工作已完成，等组长写最终汇报并收尾"));
+  if (t.status === "waiting" || card) return phase("asking", "waiting", "wait", liveLine(t) || $t("等你处理"));
   if (t.status === "queued") return phase("queued", "active", "queued", t.queue_position ? $t("排队中，前面还有 {queue_position} 个", { queue_position: t.queue_position }) : $t("排队等节点"));
   if (t.status === "paused") return phase("paused", "idle", "paused", pauseLine(t.pause_reason));
   if (t.status === "review") return phase("checks", "active", "working", reviewLine(t));
@@ -183,6 +192,8 @@ export function phaseLine(t: PhaseInput): { text: string; spin: boolean } | null
       return { text: p.note, spin: true };
     case "lead_down":
       return { text: p.note, spin: false };
+    case "finishing":
+      return leadLine() ?? { text: p.note, spin: true };
     case "checks":
       return { text: t.pr_number ? `PR #${t.pr_number} ${p.note}` : p.note, spin: true };
     case "replied":
