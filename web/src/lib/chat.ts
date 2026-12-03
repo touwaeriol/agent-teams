@@ -1,12 +1,17 @@
-// Turns a message list into what the chat column draws: user bubbles, speaker
-// articles (with the threads they opened as chips), and system lines.
+// Turns a message list into what the chat column draws: user bubbles, speaker articles (with
+// the threads they opened as chips), system events (one line each, runs of GROUP_MIN or more
+// folded into a group) and the remaining system lines.
 import type { MessageView } from "@/api/views";
 import { serverText } from "@/i18n";
+import { type ChatPage, eventOf, eventShown, PAGE_EVENTS } from "./events";
 
 export type ChatBlock =
   | { kind: "user"; message: MessageView }
   | { kind: "card"; message: MessageView }
   | { kind: "speaker"; message: MessageView; opens: number[] }
+  | { kind: "event"; message: MessageView }
+  /** A run of system events; `message` is the first (the group's time and key). */
+  | { kind: "events"; message: MessageView; messages: MessageView[] }
   | { kind: "line"; message: MessageView };
 
 function opensOf(m: MessageView): number[] {
@@ -20,10 +25,28 @@ export function isCard(m: Pick<MessageView, "kind">): boolean {
   return CARD_KINDS.has(m.kind);
 }
 
-/** System messages that only announce an opened thread attach to the speaker message before them. */
+/** This many system events in a row (nothing else between them) fold into one group line. */
+export const GROUP_MIN = 3;
+
+/**
+ * One pass over the messages. System messages that only announce an opened thread attach to the
+ * speaker message before them; consecutive events collect into a run that becomes a group once it
+ * is GROUP_MIN long, single event lines otherwise.
+ */
 export function chatBlocks(messages: MessageView[]): ChatBlock[] {
   const blocks: ChatBlock[] = [];
+  let run: MessageView[] = [];
+  const flush = () => {
+    if (run.length >= GROUP_MIN) blocks.push({ kind: "events", message: run[0], messages: run });
+    else for (const m of run) blocks.push({ kind: "event", message: m });
+    run = [];
+  };
   for (const m of messages) {
+    if (eventOf(m)) {
+      run.push(m);
+      continue;
+    }
+    flush();
     const last = blocks[blocks.length - 1];
     if (m.role === "system" && m.meta?.opens_thread && last?.kind === "speaker") {
       last.opens.push(m.meta.opens_thread);
@@ -34,11 +57,21 @@ export function chatBlocks(messages: MessageView[]): ChatBlock[] {
     else if (m.role === "system" || m.role === "error") blocks.push({ kind: "line", message: m });
     else blocks.push({ kind: "speaker", message: m, opens: opensOf(m) });
   }
+  flush();
   return blocks;
 }
 
-/** What a thread's chat shows: the user and the lead talking, errors, the chat cards and the lines about wake-ups agents set; task briefs and other platform notes stay out. */
-export function threadTalk(m: MessageView): boolean {
+/** The project chat shows every message except the events on a card there already ([Answer to qN]). */
+export const coordinatorShows = (m: MessageView): boolean => eventShown(m, "coordinator");
+
+/**
+ * What a thread's (or a session's) chat shows: the user and the lead talking, errors, the chat
+ * cards, the lines about wake-ups agents set and the events of that page; task briefs and other
+ * platform notes stay out.
+ */
+export function threadTalk(m: MessageView, page: ChatPage = "thread"): boolean {
+  const ev = eventOf(m);
+  if (ev) return PAGE_EVENTS[page].has(ev.type);
   return m.role === "user" || m.role === "leader" || m.role === "error" || isCard(m) || Boolean(m.meta?.schedule_note);
 }
 
@@ -46,29 +79,36 @@ export function threadTalk(m: MessageView): boolean {
 export const TRIVIAL_REPLY = 200;
 
 /** A platform → lead check (the stalled-thread note after a node daemon restart). */
-export function platformCheck(m: Pick<MessageView, "role" | "meta">): boolean {
-  return m.role === "system" && Boolean(m.meta?.stalled);
+export function platformCheck(m: Pick<MessageView, "meta">): boolean {
+  return eventOf(m)?.type === "check" && Boolean(m.meta?.stalled);
 }
+
+/** Something that came in for the lead to act on: the user's words, or an event other than a check (a wake-up, a schedule). */
+const inbound = (m: MessageView): boolean => m.role === "user" || (m.kind === "event" && !platformCheck(m));
 
 /**
  * The thread chat: threadTalk, minus the lead's short direct reply to a platform check (its
- * first message after the check, with nothing from you in between). The checks talk to the
- * lead, not to you; a substantial reply (a report, a summary) stays.
+ * first message after the check, with nothing inbound in between). The checks talk to the
+ * lead, not to you; a substantial reply (a report, a summary) stays, and so does a reply to a
+ * wake-up that came after the check.
  */
-export function threadChat(messages: MessageView[]): MessageView[] {
+export function threadChat(messages: MessageView[], page: ChatPage = "thread"): MessageView[] {
   const out: MessageView[] = [];
   let afterCheck = false;
   for (const m of messages) {
     if (platformCheck(m)) afterCheck = true;
-    else if (m.role === "user") afterCheck = false;
+    else if (inbound(m)) afterCheck = false;
     else if (m.role === "leader" && afterCheck) {
       afterCheck = false;
       if (m.kind === "chat" && m.content.trim().length <= TRIVIAL_REPLY) continue;
     }
-    if (threadTalk(m)) out.push(m);
+    if (threadTalk(m, page)) out.push(m);
   }
   return out;
 }
+
+/** A session's chat: threadChat with the session's events. */
+export const sessionChat = (messages: MessageView[]): MessageView[] => threadChat(messages, "session");
 
 export type ChatItem<N = unknown> = { kind: "block"; block: ChatBlock } | { kind: "insert"; key: string; node: N };
 

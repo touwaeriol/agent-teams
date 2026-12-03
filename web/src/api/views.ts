@@ -355,12 +355,35 @@ export interface RelayMeta {
   sub_title?: string;
 }
 
+/** #105 meta.event: a platform message (role=system, kind=event) drawn as a compact line; content is its full text. */
+export type EventType = "schedule" | "wake" | "thread_status" | "answer" | "task" | "meeting" | "check" | "comment" | "brief" | "question" | "permission" | "notice";
+
+export interface EventRef {
+  thread_no?: number;
+  schedule_id?: string;
+  task_id?: string;
+  meeting_id?: string;
+  question_id?: string;
+  deliverable_id?: string;
+}
+
+export interface EventMeta {
+  type: EventType;
+  /** One-line title written where the message is made. */
+  title: string;
+  /** done / failed / review / running / cancelled …: a small tag after the title. */
+  status?: string;
+  /** The user's own words (a deliverable comment), shown under the line even when folded. */
+  quote?: string;
+  ref?: EventRef;
+}
+
 export interface MessageView {
   id: string;
   role: "user" | "leader" | "employee" | "system" | "error";
   author: string;
   /** chat / note / interrupt, or a chat card: todos, plan, artifact, resumed, image (screenshots an employee uploaded), relay (a message between threads or with the coordinator). */
-  kind: "chat" | "note" | "interrupt" | "todos" | "plan" | "artifact" | "resumed" | "image" | "relay" | "meeting";
+  kind: "chat" | "note" | "interrupt" | "todos" | "plan" | "artifact" | "resumed" | "image" | "relay" | "meeting" | "event";
   content: string;
   meta: {
     thread_no?: number;
@@ -394,6 +417,8 @@ export interface MessageView {
     /** #93: a meeting's card (kind=meeting), updated in place as the meeting goes on. */
     meeting_id?: string;
     meeting?: MeetingView;
+    /** #105: a platform message drawn as a compact system event (kind=event). */
+    event?: EventMeta;
   };
   created_at: string;
   /** Client only: a message the user sent that the server has not confirmed yet (api/pending.ts). */

@@ -1,0 +1,30 @@
+<script setup lang="ts">
+/** A run of system events folded into one line, "N 条系统事件" with the type icons it holds; unfolding lists each event line. */
+import { $t } from "@/i18n";
+import { Layers } from "lucide-vue-next";
+import { computed, ref } from "vue";
+import type { MessageView } from "@/api/views";
+import { groupIcons } from "@/lib/events";
+import { clock } from "@/lib/utils";
+import FoldRow from "./FoldRow.vue";
+import SystemEvent from "./SystemEvent.vue";
+
+const props = defineProps<{ messages: MessageView[]; pid: string }>();
+const icons = computed(() => groupIcons(props.messages));
+const last = computed(() => props.messages[props.messages.length - 1]);
+const open = ref(false);
+</script>
+
+<template>
+  <FoldRow v-model:open="open" :icon="Layers" :time="clock(last.created_at)" data-event-group>
+    <span class="shrink-0 font-medium text-foreground/80">{{ $t("{n} 条系统事件", { n: messages.length }) }}</span>
+    <span class="ml-1 inline-flex gap-[3px]" aria-hidden="true">
+      <component :is="icon" v-for="(icon, i) in icons" :key="i" class="size-3" :stroke-width="1.8" />
+    </span>
+    <template #body>
+      <div class="flex flex-col gap-2.5 py-1">
+        <SystemEvent v-for="m in messages" :key="m.id" :message="m" :pid="pid" />
+      </div>
+    </template>
+  </FoldRow>
+</template>
