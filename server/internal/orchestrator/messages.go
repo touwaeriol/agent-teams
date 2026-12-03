@@ -391,6 +391,12 @@ func (o *Orchestrator) Complete(ctx context.Context, tx *core.Tx, t core.Thread,
 	return o.completeAs(ctx, tx, t, summary, "用户在页面上把讨论串标记为完成。")
 }
 
+// CloseByCoordinator is the coordinator ending a thread as done (close_thread): the same checks
+// as Complete, the reason kept as the summary.
+func (o *Orchestrator) CloseByCoordinator(ctx context.Context, tx *core.Tx, t core.Thread, reason string) error {
+	return o.completeAs(ctx, tx, t, reason, "统筹把讨论串标记为完成。")
+}
+
 // CloseByParent is the parent's lead ending a subthread as done (close_subthread): the same
 // checks as Complete, the reason kept as the summary.
 func (o *Orchestrator) CloseByParent(ctx context.Context, tx *core.Tx, t core.Thread, parentNo int, reason string) error {

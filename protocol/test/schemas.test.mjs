@@ -31,7 +31,7 @@ const EXPECTED_TYPES = {
 
 // Platform tool sets per tier (architecture.md 6.3).
 const EXPECTED_TOOLS = {
-  coordinator: ["open_thread", "list_threads", "thread_status", "message_thread", "forward_to_thread", "ask_user", "close_question", "remember", "set_status",
+  coordinator: ["open_thread", "list_threads", "thread_status", "close_thread", "message_thread", "forward_to_thread", "ask_user", "close_question", "remember", "set_status",
     "schedule_create", "schedule_list", "schedule_update", "schedule_cancel",
     "memory_list", "memory_read", "memory_write", "memory_edit", "memory_delete", "list_deliverables", "read_attachment"],
   lead: [

@@ -72,6 +72,7 @@ members:
 | `open_thread` | `title`, `brief` | 新建讨论串（编号、分支、成员实例），把 brief 作为组长的第一条消息，立即返回 `#no` |
 | `list_threads` | `status?` | 讨论串一行一个：编号、标题、状态、主要任务进度、待你处理数 |
 | `thread_status` | `no` | 计划、最近动态、组长最近一条回复、PR |
+| `close_thread` | `no`, `reason?` | 按用户“标记为完成”的同一套检查把讨论串置为 done（PR 等用户验收或正在合并时拒绝）；用户要求关闭、或活已合并只是卡在收尾时用 |
 | `message_thread` | `no`, `text` | 以“项目统筹”身份给组长发消息 |
 | `forward_to_thread` | `thread_no` 或 `new_thread`，`message_ids` / `latest`，`note?` | v2：把用户在项目对话里的原话（含图片、附件、@ 引用）原样转给组长，或作为新讨论串的任务说明 |
 | `ask_user` | `question`, `options?` | 同 agent-comms：不阻塞，答案回到统筹对话 |
@@ -136,3 +137,7 @@ members:
 1. **平台监控（默认，无需员工配合）**：会话事件 / hooks → `typing`（Edit/Write）、`reading`（Read/Grep/Glob）、`running`（Bash，按命令识别“跑测试”“看 CI”“提交”）、`thinking`；任务板事件 → `walking_to_board` / `claiming` / `returning`；审批和提问 → `raising_hand`；没有任务 → `idle`；依赖未满足 → `waiting`；节点离线 → `offline`；出错 → `broken`。
 2. **员工自己标注（MCP 工具 `set_status(text, kind?)`）**：员工在提示里被要求在切换工作内容时调用，用于气泡文字（“写迁移脚本”）；平台监控的状态优先决定位置和动作，`set_status` 只决定气泡文案。
 状态变化写入事件表（落库），办公室实时订阅、支持回放。
+
+### 改动已经从别的路合进目标分支（2026-12-03）
+
+讨论串分支建过、但没有通过 `open_pr` 开 PR 时，`finish` 先看每个这样的仓库：`base...讨论串分支` 里改过的每个文件，在目标分支最新提交上的 blob 都一样（删掉的文件那边也不存在），就说明改动已经从别的路（比如成员分支自己开 PR squash 合进去）到了目标分支。这样的仓库忘掉讨论串分支（`branch_created = false`）并在 GitHub 上删掉它，全部如此时讨论串按“没有改动”结束；还有没到的仓库照旧提示先 `open_pr`。超过 100 个文件或查不到时按“没到”处理（`ghops.Absorbed`、`delivery.ForgetAbsorbed`）。

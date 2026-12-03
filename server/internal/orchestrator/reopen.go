@@ -63,7 +63,7 @@ func (o *Orchestrator) Reopen(ctx context.Context, tx *core.Tx, t core.Thread, c
 		// The coordinator reopened it itself (message_thread), or the coordinator's or user's own
 		// scheduled task did: telling the coordinator again costs it a turn.
 		if len(merged) > 0 {
-			tx.AfterCommit(func(ctx context.Context) { o.deleteThreadBranches(context.WithoutCancel(ctx), t, merged) })
+			tx.AfterCommit(func(ctx context.Context) { o.DeleteThreadBranches(context.WithoutCancel(ctx), t, merged) })
 		}
 		return nil
 	}
@@ -72,7 +72,7 @@ func (o *Orchestrator) Reopen(ctx context.Context, tx *core.Tx, t core.Thread, c
 		o.log.Warn("notify coordinator", "thread_id", t.ID, "status", next, "err", err)
 	}
 	if len(merged) > 0 {
-		tx.AfterCommit(func(ctx context.Context) { o.deleteThreadBranches(context.WithoutCancel(ctx), t, merged) })
+		tx.AfterCommit(func(ctx context.Context) { o.DeleteThreadBranches(context.WithoutCancel(ctx), t, merged) })
 	}
 	return nil
 }
@@ -144,10 +144,10 @@ func (o *Orchestrator) reopenNote(ctx context.Context, tx *core.Tx, t core.Threa
 	return tx.EmitMessage(ctx, t.ProjectID, &t.ID, m)
 }
 
-// deleteThreadBranches removes a reopened thread's merged branches on the host, so the next
+// DeleteThreadBranches removes a thread's merged (or absorbed) branches on the host, so the next
 // delivery creates them again from the updated base. Failures are logged: a branch left behind
 // would be reused by EnsureThreadBranch, so the warning names it.
-func (o *Orchestrator) deleteThreadBranches(ctx context.Context, t core.Thread, slugs []string) {
+func (o *Orchestrator) DeleteThreadBranches(ctx context.Context, t core.Thread, slugs []string) {
 	if o.gh == nil {
 		return
 	}

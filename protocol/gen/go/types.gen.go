@@ -1763,6 +1763,39 @@ func (j *CloseSubthreadInput) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Mark a thread of the project done, as the user's "resolve" does (its sessions
+// close; the reason is kept as its summary). Only when the user asks for it, or
+// the thread's work is clearly finished and it is only stuck in wrap-up. Refused
+// while its PR waits for the user's review or a merge is running.
+type CloseThreadInput struct {
+	// No corresponds to the JSON schema field "no".
+	No ThreadNo `json:"no"`
+
+	// Why it is closed (the user asked, the work was merged another way...).
+	Reason *string `json:"reason,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *CloseThreadInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["no"]; raw != nil && !ok {
+		return fmt.Errorf("field no in CloseThreadInput: required")
+	}
+	type Plain CloseThreadInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) > 2000 {
+		return fmt.Errorf("field %s length: must be <= %d", "reason", 2000)
+	}
+	*j = CloseThreadInput(plain)
+	return nil
+}
+
 type CodexRuntime struct {
 	// Auth corresponds to the JSON schema field "auth".
 	Auth *CodexRuntimeAuth `json:"auth,omitempty,omitzero"`
