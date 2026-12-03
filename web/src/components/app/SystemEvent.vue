@@ -34,7 +34,7 @@ const open = ref(false);
     <template #body>
       <p class="whitespace-pre-wrap text-[13.5px] leading-[22px] text-foreground">{{ messageText(message) }}</p>
       <div v-if="links.length" class="mt-1.5 flex gap-3.5 text-xs">
-        <RouterLink v-for="l in links" :key="l.to" :to="l.to" class="text-primary hover:underline">{{ l.label }}</RouterLink>
+        <RouterLink v-for="l in links" :key="l.to" :to="l.to" class="text-info hover:underline">{{ l.label }}</RouterLink>
       </div>
     </template>
   </FoldRow>
