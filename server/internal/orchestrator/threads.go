@@ -665,10 +665,13 @@ func (o *Orchestrator) ProjectDeleting(ctx context.Context, tx *core.Tx, project
 	return o.closeProjectSessions(ctx, tx, projectID, "employee_removed")
 }
 
-// NotifyCoordinator is notifyCoordinator for the platform's own notes about a thread (a CI failure
-// found after the thread ended).
-func (o *Orchestrator) NotifyCoordinator(ctx context.Context, tx *core.Tx, t core.Thread, next, line string) error {
-	return o.notifyCoordinator(ctx, tx, t, next, line)
+// ReportUp tells the coordinator (a subthread's parent lead) about the thread without a status
+// change: "[Thread #12 · title · tag] line".
+func (o *Orchestrator) ReportUp(ctx context.Context, tx *core.Tx, t core.Thread, tag, line string) error {
+	if t.Solo() {
+		return nil
+	}
+	return o.notifyCoordinator(ctx, tx, t, tag, line)
 }
 
 // notifyCoordinator posts "[Thread #12 · title · review] <lead's latest>" to the coordinator; a
