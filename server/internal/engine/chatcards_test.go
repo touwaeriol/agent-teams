@@ -146,6 +146,21 @@ func TestResumeFailedHandsOff(t *testing.T) {
 	tm.b.must(202, "POST", "/api/conversations/"+tm.thread.ID+"/messages", map[string]any{"content": "暗号是 heron-42，记住它"}, nil)
 	tm.lead.expectSend("heron-42")
 	tm.lead.event("text", func(ev *protocol.SessionEvent) { s, f := "记住了：heron-42", true; ev.Text, ev.Final = &s, &f })
+	// System events delivered to the lead (#105) are quoted like the notes they were, in full; one
+	// addressed to a member is not the lead's.
+	events := map[string]string{
+		"【定时唤醒：巡检】（你用 schedule_create 设置的，id sc_1）\n看一下 CI": `{"to":"lead-1","system_post":true,"event":{"type":"wake","title":"巡检"}}`,
+		"（平台）节点守护进程重启后检查：没有成员在工作":                           `{"to":"lead-1","stalled":true,"event":{"type":"check","title":"检查"}}`,
+		"[Answer to q9] 用蓝色":                 `{"to":"lead-1","event":{"type":"answer","title":"q9","quote":"用蓝色"}}`,
+		"[交付物批注] 对「稿」的批注：标题短一点":              `{"to":"lead-1","event":{"type":"comment","title":"「稿」"}}`,
+		"[Task t9 · 设计 · work]\n给 dev-1 的简报": `{"to":"dev-1","event":{"type":"brief","title":"t9"}}`,
+	}
+	for content, meta := range events {
+		if _, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `INSERT INTO at_messages (conversation_id, role, author, kind, content, meta, delivered_at)
+			VALUES ($1, 'system', 'platform', 'event', $2, $3::jsonb, now())`, tm.thread.ID, content, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
 	tm.b.must(202, "POST", "/api/conversations/"+tm.thread.ID+"/messages", map[string]any{"content": "暗号是什么？"}, nil)
 	ctx, cancel := tm.w.waitCtx()
 	defer cancel()
@@ -164,10 +179,15 @@ func TestResumeFailedHandsOff(t *testing.T) {
 		t.Fatalf("fresh session %+v", open)
 	}
 	first := open.FirstMessage.Text
-	for _, want := range []string{"[会话恢复]", "主任务", "do t1", "用户：暗号是 heron-42", "你：记住了：heron-42", "---\n暗号是什么？"} {
+	for _, want := range []string{"[会话恢复]", "主任务", "do t1", "用户：暗号是 heron-42", "你：记住了：heron-42", "---\n暗号是什么？",
+		"- 平台：【定时唤醒：巡检】（你用 schedule_create 设置的，id sc_1）\n看一下 CI", "- 平台：（平台）节点守护进程重启后检查：没有成员在工作",
+		"- 平台：[Answer to q9] 用蓝色", "- 平台：[交付物批注] 对「稿」的批注：标题短一点"} {
 		if !strings.Contains(first, want) {
 			t.Fatalf("recap misses %q:\n%s", want, first)
 		}
+	}
+	if strings.Contains(first, "给 dev-1 的简报") {
+		t.Fatalf("recap quotes a member's event:\n%s", first)
 	}
 	if strings.Count(first, "暗号是什么") != 1 {
 		t.Fatalf("pending message must appear once:\n%s", first)

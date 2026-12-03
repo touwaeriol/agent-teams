@@ -93,6 +93,14 @@ func (s *Scheduler) resendResults(ctx context.Context) error {
 	return nil
 }
 
+// resentEvent is the system event of a result note sent again: the original's.
+func resentEvent(m core.Message) core.SystemEvent {
+	if ev, ok := core.EventOf(m); ok {
+		return ev
+	}
+	return core.EventFromText(strings.TrimPrefix(m.Content, resendPrefix))
+}
+
 // resendPrefix heads a result note sent again.
 const resendPrefix = "[补发] "
 
@@ -122,7 +130,7 @@ func (s *Scheduler) resendOne(ctx context.Context, tx *core.Tx, m core.Message) 
 	meta := map[string]any{"to": lead.Name, core.ResultMeta: taskID, "resends": resends(m) + 1}
 	text := resendPrefix + strings.TrimPrefix(m.Content, resendPrefix)
 	_, err = s.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later",
-		Record: &core.NewMessage{ConversationID: m.ConversationID, Role: "system", Author: "platform", Kind: "note", Content: text, Meta: meta}})
+		Record: core.EventRecord(m.ConversationID, text, resentEvent(m), meta)})
 	return err
 }
 

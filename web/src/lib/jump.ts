@@ -2,7 +2,7 @@
 // DOM, scroll it to the middle and flash it. Shared by the rail, the outline, ?msg= / ?card= links and the
 // chat's 待处理 button. While pages load, the column's top reads 正在加载更早的消息 k/n 页 (loadingOlder).
 import { useQueryClient } from "@tanstack/vue-query";
-import { nextTick, onScopeDispose, reactive, toValue, watch, type MaybeRefOrGetter } from "vue";
+import { nextTick, onScopeDispose, reactive, ref, toValue, watch, type MaybeRefOrGetter } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { flattenMessages, keys, MESSAGE_PAGE, useMessages, useQuestions, type MessagePages } from "@/api/queries";
 import type { QuestionView, TurnView } from "@/api/views";
@@ -31,6 +31,21 @@ const latest = new Map<string, number>();
 const activeRun = new Map<string, number>();
 type JumpHandlers = { hit: (el: HTMLElement) => void; miss?: () => void };
 const listeners = new Map<string, Set<JumpHandlers>>();
+
+/** The anchor a jump is looking for: folded content holding it (a group of system events) unfolds to show it. */
+const sought = ref<string | null>(null);
+export const soughtAnchor = () => sought.value;
+/** Who set the anchor: only that jump's seek clears it (a newer jump, even to the same target, keeps its own). */
+let seeks = 0;
+let owner = 0;
+/** Sets the anchor; returns the token releaseAnchor takes. */
+export const seekAnchor = (id: string): number => {
+  sought.value = id;
+  return (owner = ++seeks);
+};
+export const releaseAnchor = (token: number) => {
+  if (owner === token) sought.value = null;
+};
 
 /** True while a jump in `cid` is still locating or scrolling to its target. */
 export const isJumping = (cid: string | undefined): boolean => Boolean(cid && activeRun.has(cid));
@@ -124,6 +139,7 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
     latest.set(c, run);
     activeRun.set(c, run);
     mine = { c, run };
+    const seek = seekAnchor(id);
     let landed = false;
     const current = () => latest.get(c) === run && toValue(cid) === c;
     try {
@@ -150,6 +166,8 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
       }
     } finally {
       if (mine?.c === c && mine.run === run) mine = undefined;
+      // Even a cancelled jump drops its anchor; one a newer jump has set again stays.
+      releaseAnchor(seek);
       if (current()) {
         loading.delete(c);
         activeRun.delete(c);

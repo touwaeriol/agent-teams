@@ -4448,10 +4448,12 @@
             "type": "integer"
           },
           "kind": {
+            "description": "chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay, meeting).",
             "type": "string"
           },
           "meta": {
             "additionalProperties": {},
+            "description": "Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|meeting|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, meeting_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text.",
             "type": "object"
           },
           "role": {
@@ -16808,6 +16810,16 @@
               "maxLength": 200,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Leave system events (platform messages, kind event) out of the message matches.",
+            "explode": false,
+            "in": "query",
+            "name": "no_events",
+            "schema": {
+              "description": "Leave system events (platform messages, kind event) out of the message matches.",
+              "type": "boolean"
             }
           }
         ],

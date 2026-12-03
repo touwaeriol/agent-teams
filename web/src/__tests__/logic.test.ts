@@ -187,8 +187,9 @@ describe("chat blocks", () => {
     const roles = ["user", "leader", "employee", "system", "error"] as const;
     expect(roles.filter((role) => threadTalk(message("x", { role })))).toEqual(["user", "leader", "error"]);
   });
-  it("thread chat hides platform checks and the lead's short reply to them", () => {
-    const check = (id: string) => message(id, { role: "system", kind: "note", content: "（平台）节点守护进程重启后检查", meta: { stalled: true } });
+  it("thread chat shows platform checks as events and hides the lead's short reply to them", () => {
+    const check = (id: string) =>
+      message(id, { role: "system", kind: "event", content: "（平台）节点守护进程重启后检查", meta: { stalled: true, event: { type: "check", title: "守护进程重启后检查" } } });
     const shown = threadChat([
       message("1", { role: "user", content: "我手动关闭线程" }),
       message("2", { content: "好的" }),
@@ -201,7 +202,7 @@ describe("chat blocks", () => {
       check("9"),
       message("10", { content: "全部完成。".repeat(60) }),
     ]).map((m) => m.id);
-    expect(shown).toEqual(["1", "2", "5", "7", "8", "10"]);
+    expect(shown).toEqual(["1", "2", "3", "5", "6", "7", "8", "9", "10"]);
   });
   it("puts cards between the messages at the time they were asked", () => {
     const at = (min: number) => new Date(Date.UTC(2026, 10, 15, 10, min)).toISOString();

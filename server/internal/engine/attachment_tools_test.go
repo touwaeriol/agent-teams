@@ -409,6 +409,9 @@ func TestReplyToAttachments(t *testing.T) {
 	call := dev.startCall("ask_lead", `{"question":"规格书在哪？"}`)
 	q := tm.lead.expectSend("规格书在哪")
 	qid := strings.Fields(q.Text)[1] // "[Question q1 from dev-1 …]"
+	if r := newestEvent(t, tm.w, tm.thread.ID, "[Question "+qid, core.EventQuestion); r.ref().QuestionID != qid {
+		t.Fatalf("stored question %+v", r)
+	}
 	tm.lead.mustCall("reply_to", map[string]any{"question_id": qid, "answer": "看附件", "attachments": []string{pdf.ID}})
 	res := dev.result(call)
 	if !res.Ok || !strings.Contains(text(res), pdf.ID) || !strings.Contains(text(res), "read_attachment") {

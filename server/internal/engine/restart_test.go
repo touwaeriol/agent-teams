@@ -277,6 +277,18 @@ func TestStalledThreadWakesLead(t *testing.T) {
 	if err := store.QueryRow(ctx, pool, `SELECT count(*) FROM at_messages WHERE conversation_id = $1 AND (meta->>'stalled')::boolean`, tm.thread.ID).Scan(&notes); err != nil || notes != 1 {
 		t.Fatalf("stalled notes = %d (%v)", notes, err)
 	}
+	newestEvent(t, tm.w, tm.thread.ID, "（平台）节点守护进程重启后检查", core.EventCheck)
+	// Another platform note is no news either; a scheduled wake-up (a system event now) is.
+	exec(`INSERT INTO at_messages (conversation_id, role, author, kind, content, meta, delivered_at)
+		VALUES ($1, 'system', 'platform', 'event', '[Task t9 · 待领取提醒]', '{"event":{"type":"task","title":"t9"}}', now())`, tm.thread.ID)
+	reconnect()
+	quiet("a task notice")
+	exec(`INSERT INTO at_messages (conversation_id, role, author, kind, content, meta, delivered_at)
+		VALUES ($1, 'system', 'platform', 'event', '【定时唤醒：巡检】', '{"event":{"type":"wake","title":"巡检"}}', now())`, tm.thread.ID)
+	reconnect()
+	tm.lead.expectSend("没有成员在工作")
+	exec(`DELETE FROM at_messages WHERE conversation_id = $1 AND kind = 'event' AND NOT jsonb_exists(meta, 'msg_id')`, tm.thread.ID)
+	exec(`UPDATE at_threads SET stalled_note_at = now() - interval '1 hour' WHERE id = $1`, tm.thread.ID)
 
 	// The user writes to the thread: the next stall gets a note again.
 	exec(`INSERT INTO at_messages (conversation_id, role, author, content, delivered_at) VALUES ($1, 'user', 'user', '还有一点', now())`, tm.thread.ID)

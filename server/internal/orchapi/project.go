@@ -25,6 +25,8 @@ type waitingOutput struct{ Body Waiting }
 type searchInput struct {
 	PID string `path:"pid" maxLength:"64"`
 	Q   string `query:"q" minLength:"1" maxLength:"200"`
+	// NoEvents leaves the platform's system events (kind event) out of the message matches.
+	NoEvents bool `query:"no_events" doc:"Leave system events (platform messages, kind event) out of the message matches."`
 }
 
 // SearchResult groups matches.
@@ -140,7 +142,7 @@ func (a *API) search(ctx context.Context, in *searchInput) (*searchOutput, error
 	if res.Threads, err = a.searchThreads(ctx, p.ID, q); err != nil {
 		return nil, err
 	}
-	if res.Messages, err = a.searchMessages(ctx, p.ID, q); err != nil {
+	if res.Messages, err = a.searchMessages(ctx, p.ID, q, in.NoEvents); err != nil {
 		return nil, err
 	}
 	if res.Tasks, err = a.searchTasks(ctx, p.ID, q); err != nil {
@@ -165,12 +167,13 @@ func (a *API) searchThreads(ctx context.Context, pid, q string) ([]core.ThreadVi
 	return a.listViews(ctx, hits)
 }
 
-func (a *API) searchMessages(ctx context.Context, pid, q string) ([]SearchMessage, error) {
+func (a *API) searchMessages(ctx context.Context, pid, q string, noEvents bool) ([]SearchMessage, error) {
 	rows, err := store.Query(ctx, a.e.Core.Pool, `SELECT m.id, m.conversation_id, m.role, m.content, m.created_at, m.author, m.kind,
 		m.delivered_at, m.meta, t.no FROM at_messages m JOIN at_conversations c ON c.id = m.conversation_id
 		LEFT JOIN at_threads t ON t.id = c.id
 		WHERE c.project_id = $1 AND c.kind IN ('coordinator','thread') AND m.content ILIKE '%' || $2 || '%'
-		ORDER BY m.id DESC LIMIT 30`, pid, q)
+		AND NOT ($3 AND m.kind = 'event')
+		ORDER BY m.id DESC LIMIT 30`, pid, q, noEvents)
 	if err != nil {
 		return nil, err
 	}

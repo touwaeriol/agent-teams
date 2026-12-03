@@ -111,6 +111,9 @@ func TestWakeOnMessage(t *testing.T) {
 	tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/schedules", map[string]any{"name": "早报", "cron": "0 9 * * *", "message": "汇报"}, &s)
 	tm.b.must(202, "POST", "/api/schedules/"+s.ID+"/run", nil, nil)
 	coord.expectSend("【定时任务：早报】")
+	if r := newestEvent(t, tm.w, conv, "【定时任务：早报】", core.EventSchedule); r.Event.Title != "早报" || r.ref().ScheduleID != s.ID {
+		t.Fatalf("stored schedule post %+v", r)
+	}
 
 	// closed by the node (idle too long, daemon gone): the next message resumes the conversation.
 	coord.setState(t, "closed")

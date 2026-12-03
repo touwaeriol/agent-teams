@@ -17,6 +17,11 @@ func TestRESTSurface(t *testing.T) {
 	b, pid, tid := tm.b, tm.projectID, tm.thread.ID
 	tm.dev.mustCall("send_message", map[string]string{"to": "lead", "text": "表单字段确认了"})
 	tm.lead.expectSend("[Message from dev-1]")
+	// Mail is someone's words: stored as a plain note, never a system event (#105).
+	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND starts_with(content, '[Message from dev-1]')
+		AND role = 'system' AND kind = 'note' AND NOT jsonb_exists(meta, 'event')`, tid); n != 1 {
+		t.Fatalf("mail rows stored as notes: %d", n)
+	}
 	tm.dev.mustCall("report_progress", map[string]string{"text": "写到一半"})
 
 	var mail struct{ Items []core.MailView }

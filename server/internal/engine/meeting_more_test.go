@@ -55,6 +55,9 @@ func TestMeetingLeadHosts(t *testing.T) {
 	if mt := tm.meeting(t, th.ID, "m1"); mt.State != core.MeetingDone || mt.RecordID == "" {
 		t.Fatalf("meeting the lead ended %+v", mt)
 	}
+	if r := newestEvent(t, tm.w, th.ID, "[Meeting m1 done]", core.EventMeeting); r.ref().MeetingID != "m1" || r.Event.Title == "" {
+		t.Fatalf("stored meeting note %+v", r)
+	}
 }
 
 // TestMeetingLateAttendee (§5.6): one who comes after the meeting opened gets the talk so far; an
@@ -71,6 +74,19 @@ func TestMeetingLateAttendee(t *testing.T) {
 	tm.sweepMeetings(t)
 	lead.expectSend("[Meeting m1 · 开会]")
 	dev1.mustCall("send_message", map[string]any{"to": "meeting", "text": "第一轮：我看好 A"})
+	// The platform's opening is a meeting event for every attendee; an attendee's talk stays a note (#105).
+	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND starts_with(content, '[Meeting m1 · 开会]')
+		AND (kind <> 'event' OR meta->'event'->>'type' <> 'meeting')`, th.ID); n != 0 {
+		t.Fatalf("%d opening notes are not meeting events", n)
+	}
+	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND starts_with(content, '[Meeting m1 · 开会]')
+		AND meta->>'to' = 'dev-1' AND kind = 'event'`, th.ID); n == 0 {
+		t.Fatal("dev-1 got no opening event")
+	}
+	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND starts_with(content, '[Meeting m1 · dev-1]')
+		AND kind = 'note' AND NOT jsonb_exists(meta, 'event')`, th.ID); n == 0 {
+		t.Fatal("dev-1's talk was not stored as a note")
+	}
 	if res := dev3.call("send_message", map[string]any{"to": "meeting", "text": "插一句"}); res.Ok || !strings.Contains(text(res), "absent") {
 		t.Fatalf("absent attendee spoke: ok=%v %s", res.Ok, text(res))
 	}

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { $t } from "@/i18n";
 /**
- * One block of a chat: a card, the user's bubble, a centred line, or a speaker's Markdown turn.
+ * One block of a chat: a card, the user's bubble, a system event (or a group of them), a centred
+ * line, or a speaker's Markdown turn.
  * In the project chat the user's bubbles can be forwarded to a thread (hover action, or a
  * round check while selecting); a forwarded copy in a thread chat ends with a grey line that
  * links back to the project chat.
@@ -23,6 +24,8 @@ import MessageDeliverables from "./MessageDeliverables.vue";
 import MessageImages from "./MessageImages.vue";
 import MessageRefs from "./composer/MessageRefs.vue";
 import ScheduleNoteLine from "./ScheduleNoteLine.vue";
+import SystemEvent from "./SystemEvent.vue";
+import SystemEventGroup from "./SystemEventGroup.vue";
 import ThreadChip from "./ThreadChip.vue";
 
 const props = defineProps<{
@@ -116,6 +119,8 @@ const remove = () => local.value && dropPending(local.value.key);
       </p>
     </div>
   </div>
+  <SystemEvent v-else-if="block.kind === 'event'" :message="block.message" :pid="pid" />
+  <SystemEventGroup v-else-if="block.kind === 'events'" :messages="block.messages" :pid="pid" />
   <p v-else-if="block.kind === 'line' && forwardedTo" class="text-center text-xs text-muted-foreground">
     <button type="button" class="hover:text-foreground hover:underline" @click="emit('openThread', forwardedTo.no)">{{ messageText(block.message) }}</button>
   </p>

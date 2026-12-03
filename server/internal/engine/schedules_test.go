@@ -74,6 +74,11 @@ func TestLeadSchedulesWakeItself(t *testing.T) {
 	if !strings.Contains(send.Text, "去看 PR 的 CI") || !strings.Contains(send.Text, id) {
 		t.Fatalf("wake-up %q", send.Text)
 	}
+	// The thread chat stores it as a wake event, not the user's words; the lead got the full text.
+	if r := newestEvent(t, tm.w, tm.thread.ID, "【定时唤醒：检查 CI】", core.EventWake); r.Author != "platform" || r.To == "" ||
+		r.Event.Title != "检查 CI" || r.ref().ScheduleID != id {
+		t.Fatalf("stored wake-up %+v", r)
+	}
 	fireDue(t, tm)
 	if s = scheduleOf(t, tm, id); s.Status != timers.StatusDone || s.RunCount != 1 || s.NextRunAt != nil {
 		t.Fatalf("after firing %+v", s)
@@ -216,6 +221,9 @@ func TestMemberWakeUp(t *testing.T) {
 	fireDue(t, tm)
 	if send := tm.dev.expectSend("【定时唤醒：看 CI】"); !strings.Contains(send.Text, "任务 t1") || !strings.Contains(send.Text, "看 CI 结果") {
 		t.Fatalf("member wake-up %q", send.Text)
+	}
+	if r := newestEvent(t, tm.w, tm.thread.ID, "【定时唤醒：看 CI】", core.EventWake); r.To != "dev-1" || r.ref().ScheduleID != id {
+		t.Fatalf("stored member wake-up %+v", r)
 	}
 	if runs := runsOf(t, tm, id); len(runs) != 1 || runs[0].Outcome != timers.RunDelivered || runs[0].MessageID == nil || runs[0].Manual {
 		t.Fatalf("runs %+v", runs)

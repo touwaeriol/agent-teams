@@ -88,7 +88,9 @@ func (e *Engine) toLead(ctx context.Context, tx *core.Tx, sc core.SessionContext
 		msg.T("请求 {what}，等组长 {lead} 判断", "what", Summary(q), "lead", lead.Name)); err != nil {
 		return err
 	}
-	_, err = e.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: LeadMessage(q), Kind: "mail", Priority: "next"})
+	ev := core.SystemEvent{Type: core.EventPermission, Title: q.ID + " · " + q.Asker + " · " + Summary(q),
+		Ref: &core.SystemEventRef{QuestionID: q.ID}}
+	_, err = e.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: LeadMessage(q), Kind: "mail", Priority: "next", Event: &ev})
 	return err
 }
 

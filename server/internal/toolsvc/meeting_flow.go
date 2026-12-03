@@ -427,7 +427,7 @@ func (s *Service) sendTranscript(ctx context.Context, tx *core.Tx, th core.Threa
 	for _, x := range mail {
 		fmt.Fprintf(&b, "- %s %s：%s\n", x.CreatedAt.UTC().Format("15:04"), x.Sender, x.Body)
 	}
-	return s.pushMail(ctx, tx, e, b.String(), nil, "next")
+	return s.pushMail(ctx, tx, e, b.String(), nil, "next", true) // the attendees' talk
 }
 
 // cancelMeeting ends a meeting as cancelled (the lead, a cancelled meeting task, nobody left).
@@ -514,7 +514,7 @@ func (s *Service) attendanceDone(ctx context.Context, tx *core.Tx, th core.Threa
 		return ignoreMissing(err)
 	}
 	text := fmt.Sprintf("[Meeting %s · %s] 会议已结束，参会任务 %s 已由平台完成，不用调用 complete_task。", m.ID, m.State, task.ID)
-	_, err = s.orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: text, Kind: "system", Priority: "next"})
+	_, err = s.orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: text, Kind: "system", Priority: "next", Event: meetingEvent(m)})
 	return err
 }
 
@@ -663,8 +663,14 @@ func (s *Service) meetingNote(ctx context.Context, tx *core.Tx, th core.Thread, 
 		priority = "later"
 	}
 	_, err := s.orch.Deliver(ctx, tx, to, orchestrator.Delivery{Text: text, Kind: "system", Priority: priority,
-		Record: &core.NewMessage{ConversationID: th.ID, Role: "system", Author: "platform", Kind: "note", Content: text, Meta: meta}})
+		Record: core.EventRecord(th.ID, text, *meetingEvent(m), meta)})
 	return err
+}
+
+// meetingEvent is the system event of a meeting note: titled with the meeting's topic, its state.
+func meetingEvent(m core.Meeting) *core.SystemEvent {
+	return &core.SystemEvent{Type: core.EventMeeting, Title: m.ID + " " + m.Topic, Status: string(m.State),
+		Ref: &core.SystemEventRef{MeetingID: m.ID}}
 }
 
 // SweepMeetings runs the meetings' clock (§5.6, §5.7): gathering past gather_min, the silence

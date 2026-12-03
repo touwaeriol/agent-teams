@@ -308,7 +308,7 @@ CREATE TABLE at_threads (
   summary        TEXT NOT NULL DEFAULT '',
   auto_approve   BOOLEAN NOT NULL DEFAULT FALSE,
   opened_by      TEXT NOT NULL DEFAULT 'coordinator', -- coordinator | user
-  source_message_id BIGINT REFERENCES at_messages(id) ON DELETE SET NULL, -- 00220：统筹 open_thread 时对应的用户原话（open_thread 的 message_id，必须是用户本人在该项目对话里的消息；不写则取统筹上一条回复之后送达的用户本人消息里最新的一条，定时任务等平台写入的 role=user 消息（meta.system_post / schedule_id）不算；取不到为 NULL）；手动开、转发开的为 NULL
+  source_message_id BIGINT REFERENCES at_messages(id) ON DELETE SET NULL, -- 00220：统筹 open_thread 时对应的用户原话（open_thread 的 message_id，必须是用户本人在该项目对话里的消息；不写则取统筹上一条回复之后送达的用户本人消息里最新的一条，定时任务等平台写入的消息不算（#105 起是系统事件 role=system/kind=event；00730 回填前的旧行是带 meta.system_post / schedule_id 的 role=user）；取不到为 NULL）；手动开、转发开的为 NULL
   forwarded_brief BOOLEAN NOT NULL DEFAULT FALSE, -- 00220：brief 是转发的用户原话（forward 新开的讨论串，按 brief 前缀回填历史数据）；这类讨论串 dispatch 为 null
   roles_snapshot JSONB NOT NULL DEFAULT '[]',     -- 开串时的岗位模板快照（之后模板改动不影响进行中的串）
   waiting_count  INT NOT NULL DEFAULT 0,          -- 冗余：等你处理数（触发器/应用维护），列表排序用
@@ -356,10 +356,16 @@ CREATE TABLE at_thread_nodes (       -- 讨论串在哪些节点上有工作目�
 -- v1 at_messages: id BIGSERIAL, conversation_id, role user|leader|error, content, created_at
 ALTER TABLE at_messages
   ADD COLUMN IF NOT EXISTS author TEXT NOT NULL DEFAULT '',          -- 员工名（lead-12、coordinator）或 user
-  ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'chat',         -- chat | note（平台插入的 [Task …]/[Thread …]）| interrupt
+  ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'chat',         -- chat | note | interrupt | event（#105 系统事件：平台写进对话的消息，role=system，见下）| 卡片（todos/plan/relay/meeting…）
   ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ,                  -- 已投递到会话（session.delivered）
   ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}';          -- {thread_no, task_id, msg_id(m_…)}
 -- v2 的 role 取值扩展为 user | leader | employee | system | error（leader 保留指统筹/组长回复，兼容 v1 前端）
+-- 系统事件（#105，core.EventRecord 是唯一构造入口）：定时任务/唤醒、讨论串状态、任务结果、会议、平台检查、卡片回答、
+--   提问/权限请求、简报、交付物批注等平台写进对话的消息存成 role=system, author=platform（批注保留 user）, kind=event，
+--   meta.event = {type: schedule|wake|thread_status|answer|task|meeting|check|comment|brief|question|permission|notice,
+--   title（生成处给的一行标题）, status?, quote?（用户原话：批注、卡片回答）, ref?: {thread_no, schedule_id, task_id,
+--   meeting_id, question_id, deliverable_id}}；content 存完整原文，发给 runtime 的文本（Delivery.Text）不变。
+--   00730 按 meta.system_post/schedule_id 和固定前缀回填旧行（原 role/kind/author 存 meta.event.legacy_*，Down 还原）。
 CREATE INDEX at_messages_msg_id ON at_messages ((meta->>'msg_id')) WHERE meta->>'msg_id' IS NOT NULL;  -- 按 session.send 的 msg_id 找消息（MessageByMsgID、MarkDelivered、节点网关查归属、补发未送达）。00040 建的是 WHERE meta ? 'msg_id'，查询条件 meta->>'msg_id' = … 推不出它，从没被用上；00630 重建成 IS NOT NULL
 
 -- v1 at_tasks: PK(conversation_id, id 't<n>'), assignee, instruction, depends_on JSONB, status, output, updated_at, parent
