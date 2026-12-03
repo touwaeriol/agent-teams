@@ -200,17 +200,13 @@ describe("ThreadMenu 标记为完成", () => {
     expect(["running", "waiting", "queued", "paused"].every((status) => menuItems({ status } as never).complete)).toBe(true);
     expect(["review", "done", "failed", "archived"].some((status) => menuItems({ status } as never).complete)).toBe(false);
   });
-  it("asks first, then closes the thread through the API", async () => {
+  it("closes the thread through the API at once, without asking", async () => {
     document.cookie = "agent_teams_csrf=tok";
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } }));
     const w = mountWith(ThreadMenu, { thread: thread(2, { id: "th_2", status: "running" }) });
     w.findComponent(IconMenu).vm.$emit("command", "complete");
-    await nextTick();
-    expect(document.body.textContent).toContain("把 #2 标记为完成？");
-    expect(fetch).not.toHaveBeenCalled();
-    const confirm = [...document.body.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "标记为完成").at(-1)!;
-    confirm.click();
     await flushPromises();
+    expect(document.body.querySelector(".el-dialog")).toBeNull();
     const req = fetch.mock.calls[0][0] as Request;
     expect(req.method).toBe("POST");
     expect(req.url).toContain("/api/threads/th_2/complete");
