@@ -16,7 +16,7 @@ flowchart LR
   s8["文档和配置<br/>work · optional"]
   s9["代码审核<br/>review"]
   s10["合并、开 PR<br/>work"]
-  s11["本地检查<br/>review"]
+  s11["检查<br/>review"]
   s12["等用户授权部署<br/>user approval · optional"]
   s13["部署更新服务<br/>work · optional"]
   s14["汇报收尾<br/>work"]
@@ -35,8 +35,8 @@ flowchart LR
   s9 -.->|"不通过：退回对应的开发"| s7
   s9 --> s10
   s10 --> s11
-  s11 -.->|"本地检查失败：修复"| s6
-  s11 -.->|"本地检查失败：修复"| s7
+  s11 -.->|"检查失败：修复"| s6
+  s11 -.->|"检查失败：修复"| s7
   s11 -->|"需要更新服务"| s12
   s11 -->|"不需要更新服务"| s14
   s12 --> s13
@@ -66,7 +66,7 @@ Each step in detail (in flow order):
    then → 开发 A, 开发 B, 文档和配置
 6. 开发 A (work)
    Instructions: 按任务写代码和测试（并行的块数按拆分结果定，图里只画两块示意）。
-   做完的标准：按改动范围在本地跑过 CI 对应的检查（语法、类型、lint、相关测试）并通过，命令和结果写进 complete_task，已提交推送。
+   做完的标准：按改动范围跑过检查（语法、类型、lint、相关测试等）并通过，跑了什么、结果如何写进 complete_task，已提交推送。
    then → 代码审核
 7. 开发 B (work)
    Instructions: 同上，和开发 A 同时进行。
@@ -77,27 +77,27 @@ Each step in detail (in flow order):
    做完的标准：改动已提交。
    then → 代码审核
 9. 代码审核 (review)
-   Instructions: 审查全部改动。编码规范：抽象、复用、解耦、低嵌套、简洁、低侵入；测试覆盖到改动，没有安全隐患；核对本地检查结果。
-   做完的标准：审核通过；不通过或本地检查没写、没通过，退回对应的开发返工。
+   Instructions: 审查全部改动。编码规范：抽象、复用、解耦、低嵌套、简洁、低侵入；测试覆盖到改动，没有安全隐患；核对检查结果。
+   做完的标准：审核通过；不通过或检查结果没写、没通过，退回对应的开发返工。
    Join: waits for all of "开发 A", "开发 B", "文档和配置" (parallel) (skip optional inputs you did not create).
    then → 合并、开 PR; on failure, back to → 开发 A (不通过：退回对应的开发), 开发 B (不通过：退回对应的开发)
 10. 合并、开 PR (work)
-   Instructions: 合并各分支，开 PR，不等 GitHub CI：它在后台兜底，失败了平台通知组长派修复，不挡合并和部署。
+   Instructions: 合并各分支，开 PR。
    做完的标准：PR 已开。
-   then → 本地检查
-11. 本地检查 (review)
-   Instructions: 在合并后的提交上按改动范围跑本地检查（CI 对应的命令）。
+   then → 检查
+11. 检查 (review)
+   Instructions: 在合并后的提交上按改动范围跑检查。
    做完的标准：检查全部通过；失败就退回修复。
-   take only one by condition: if 需要更新服务 → 等用户授权部署; if 不需要更新服务 → 汇报收尾; on failure, back to → 开发 A (本地检查失败：修复), 开发 B (本地检查失败：修复)
+   take only one by condition: if 需要更新服务 → 等用户授权部署; if 不需要更新服务 → 汇报收尾; on failure, back to → 开发 A (检查失败：修复), 开发 B (检查失败：修复)
 12. 等用户授权部署 (user approval, optional, do it only when needed)
    Instructions: 需要更新服务时，说明改动和目标机器，请用户授权。
    做完的标准：用户明确说部署。
    then → 部署更新服务
 13. 部署更新服务 (work, optional, do it only when needed)
-   Instructions: 部署前在要部署的提交上跑一次全量本地检查（以它为准）、备份数据库，然后更新服务并验证。
+   Instructions: 部署前在要部署的提交上做一次全量检查、备份数据库，然后更新服务并验证。
    做完的标准：新版本在线、功能可用。
    then → 汇报收尾
 14. 汇报收尾 (work)
-   Instructions: 写收尾报告：改了什么、本地检查结果、是否已部署。
+   Instructions: 写收尾报告：改了什么、检查结果、是否已部署。
    做完的标准：报告已发给用户。
-   Join: waits only for the branch actually taken among "本地检查", "部署更新服务" (conditional).
+   Join: waits only for the branch actually taken among "检查", "部署更新服务" (conditional).
