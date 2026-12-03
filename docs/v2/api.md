@@ -226,7 +226,7 @@ RepoItem        = {full_name, private, default_branch, used_by_projects: [{id, n
 | GET | `/api/projects/{pid}/waiting` | → `{questions: QuestionView[], reviews: ThreadView[]}`（跨讨论串的“等你处理”：给用户的未关卡片 + 等用户的 review 讨论串，即 manual 或有 merge_error 的；和 `ProjectView.waiting` 同一口径） |
 | POST | `/api/conversations/{cid}/questions/{qid}/answer` | `{answer?, answers?, reason?}`；审批用 `answer` = `allow`、`deny`、`allow_always`，可附 `reason`（拒绝理由，发给员工）；提问用 `answer`（文字）或 `answers: [{selected: string[], other?}]`（结构化提问，按问题顺序，对不上卡片 → 422 `validation`）→ `QuestionView`（v1 路径，语义扩展） |
 | GET | `/api/conversations/{cid}/questions?status=open\|all` | → `QuestionView[]`（v1 路径） |
-| GET | `/api/projects/{pid}/search?q=` | 搜索消息、讨论串标题、任务、交付物（PG `tsvector` + `pg_trgm`，中文用 trigram）→ `{threads, messages, tasks, deliverables}` |
+| GET | `/api/projects/{pid}/search?q=&no_events=` | 搜索消息、讨论串标题、任务、交付物（PG `tsvector` + `pg_trgm`，中文用 trigram）→ `{threads, messages, tasks, deliverables}`；`no_events=true` 时消息结果不含平台写的系统事件（`kind=event`） |
 
 讨论串详情面板（右侧展开）用 3.3 的接口。面板顶部是面包屑“讨论串 > #12 标题”（点“讨论串”回列表），下面四个页签：**进度**（为什么在等、每个员工此刻在做什么——工具和命令来自 `status` 事件的 bubble，等审批的员工下面直接是放行 / 拒绝卡片——以及实时“动态”，默认只显示最后几条，可展开）、**任务**、**交付物**（本讨论串的设计稿、文档、文件卡片，点开进查看器）、**成员**。面板宽度可拖动（默认 440 px，最窄 340 px，最宽给统筹对话留 80 px 窄条），列表和打开的讨论串共用同一个宽度，进出讨论串时面板边缘不动；宽度按用户记在浏览器 localStorage，双击拖动条恢复默认。统筹对话被挤到不足 360 px 时显示成可点击的窄条，点它关掉讨论串并把面板收窄到统筹对话够用的宽度。中间统筹对话里讨论串卡片下面显示一行实时状态（谁在跑什么 / 等你审批几条）。
 
@@ -340,7 +340,7 @@ PR 不在资料库里：它的状态在 `ThreadView.repos[].pr_*` 上，由平�
 | POST | `/api/schedules/{id}/run` | → 202：现在发一次（不改 `next_run_at`）；目标已不在（员工的任务结束等）422 |
 | GET | `/api/schedules/{id}/runs` | 运行记录 → `Run[]` = `{id, schedule_id, planned_at, fired_at, manual, outcome: delivered\|skipped\|failed\|missed, message_id, error}`，新的在前，最多 100 条 |
 
-定时任务到点时，平台把消息作为带 `meta = {system_post, schedule_id, schedule_name}` 的用户消息投给目标：用户设置的是 `【定时任务：<name>】\n<message>`（统筹设给组长的加“（统筹设置的定时任务）”），agent 给自己设的是 `【定时唤醒：<name>】（你用 schedule_create 设置的，id …）\n<message>`；晚了 2 分钟以上会注明原定时间。用户设置的以 `next` 优先级投递，agent 设置的以 `later`（等当前回合结束）。目标是组长时：讨论串 done / failed 由 `Reopen(cause "schedule")` 重新打开（“定时任务到点，讨论串重新打开。”）；组长自己设置的定时任务在讨论串结束或归档时直接取消；归档的讨论串跳过并记 `last_error`。项目归档时到点只推进不投递。目标是员工时（员工自己用 schedule_create 设的，只能一次性、24 小时内、每人最多 3 个）：到点时员工仍拿着绑定的任务（claimed / running）才投递（`system` 消息、`later` 优先级），否则跳过并取消；任务结束（done / failed / cancelled）或退回队列时直接取消，讨论串结束时组长和员工自己设的都取消。
+定时任务到点时，平台把消息投给目标（统筹和组长的会话按用户消息收到，原文不变）；对话里存成系统事件（#105：`role=system, kind=event`，`meta = {system_post, schedule_id, schedule_name, to, event}`，`event = {type: schedule|wake, title: <name>, status?: late, ref: {schedule_id}}`），页面画成一行紧凑的事件，不算用户的话：用户设置的是 `【定时任务：<name>】\n<message>`（统筹设给组长的加“（统筹设置的定时任务）”），agent 给自己设的是 `【定时唤醒：<name>】（你用 schedule_create 设置的，id …）\n<message>`；晚了 2 分钟以上会注明原定时间。用户设置的以 `next` 优先级投递，agent 设置的以 `later`（等当前回合结束）。目标是组长时：讨论串 done / failed 由 `Reopen(cause "schedule")` 重新打开（“定时任务到点，讨论串重新打开。”）；组长自己设置的定时任务在讨论串结束或归档时直接取消；归档的讨论串跳过并记 `last_error`。项目归档时到点只推进不投递。目标是员工时（员工自己用 schedule_create 设的，只能一次性、24 小时内、每人最多 3 个）：到点时员工仍拿着绑定的任务（claimed / running）才投递（`system` 消息、`later` 优先级），否则跳过并取消；任务结束（done / failed / cancelled）或退回队列时直接取消，讨论串结束时组长和员工自己设的都取消。
 
 每次到点记一行 `at_schedule_runs`（重试中的失败不记，只写 `last_error`）。重叠合并：上一次发出的消息（`message_id`）3 天内还没送达目标（`delivered_at` 为空，例如会话离线），这次记 `skipped`（“上一次的消息还没送到，这次合并跳过”）并照常推进，目标回来只收到一条。agent 设置或取消定时任务时，平台在它所在的对话里写一条 `meta = {schedule_note, schedule_id, schedule_undo}` 的系统行（讨论串对话也显示）；设置的那条在任务还待触发时带“撤销”按钮（删除这个定时任务）。讨论串面板在输入框上方列出这个讨论串待触发的唤醒，可以取消。
 

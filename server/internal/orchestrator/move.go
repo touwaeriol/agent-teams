@@ -318,8 +318,11 @@ func (o *Orchestrator) releaseMove(ctx context.Context, tx *core.Tx, mv sessionM
 	}
 	if imp != nil {
 		opened, err := o.openMoved(ctx, tx, e, h, mv, imp)
-		if err != nil || opened {
+		if err != nil {
 			return err
+		}
+		if opened {
+			return o.recordMoved(ctx, tx, e, mv)
 		}
 		if err := failMove(ctx, tx, mv.ID, "the new node cannot take the session now"); err != nil {
 			return err
@@ -331,6 +334,14 @@ func (o *Orchestrator) releaseMove(ctx context.Context, tx *core.Tx, mv sessionM
 		return err
 	}
 	return o.releaseHold(ctx, tx, mv.ProjectID, mv.EmployeeID)
+}
+
+// recordMoved stores the move's note (sent only inside the moved session's first message) in the
+// employee's conversation as a notice, so the chat shows why its session moved (#105).
+func (o *Orchestrator) recordMoved(ctx context.Context, tx *core.Tx, e core.Employee, mv sessionMove) error {
+	node := o.nodeName(ctx, tx, e.ProjectID, mv.ToNodeID)
+	ev := core.SystemEvent{Type: core.EventNotice, Title: "额度用完，已迁移到节点 " + node}
+	return o.RecordEvent(ctx, tx, e, MovedNote(mv.Runtime, node), ev)
 }
 
 // openMoved opens the held session on the move's target with the archive; false (nothing done)

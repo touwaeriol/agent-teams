@@ -163,7 +163,8 @@ func (s *Scheduler) notifyUnclaimed(ctx context.Context, r overdueTask) error {
 		if sent, err := unclaimedNotified(ctx, tx, task); err != nil || sent {
 			return err
 		}
-		return s.leadNote(ctx, tx, th, s.unclaimedText(ctx, tx, th, task), map[string]any{"unclaimed_task": task.ID})
+		text := s.unclaimedText(ctx, tx, th, task)
+		return s.leadNote(ctx, tx, th, text, map[string]any{"unclaimed_task": task.ID}, core.EventFromText(text))
 	})
 }
 
@@ -247,7 +248,7 @@ func (s *Scheduler) notifyBoundHeld(ctx context.Context, r overdueTask) error {
 		}
 		text := fmt.Sprintf("[Task %s · 需要关注] %s 领取了这个任务，但绑定 %s 的会话 %s 还没有开始：%s。你可以等、问用户，或者 cancel_task 后换 agent 重派，也可以放弃多人执行。",
 			task.ID, task.ClaimedBy, task.Binding(), formatWait(time.Since(*task.ClaimedAt)), s.heldWhy(ctx, tx, th, task))
-		return s.leadNote(ctx, tx, th, text, map[string]any{"bound_wait_task": task.ID})
+		return s.leadNote(ctx, tx, th, text, map[string]any{"bound_wait_task": task.ID}, core.EventFromText(text))
 	})
 }
 

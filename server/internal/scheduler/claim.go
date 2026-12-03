@@ -298,8 +298,7 @@ func (s *Scheduler) sendBrief(ctx context.Context, tx *core.Tx, t core.Thread, t
 		meta["attachments"] = files
 	}
 	_, err = s.orch.Deliver(ctx, tx, m, orchestrator.Delivery{Text: deliver, Kind: "task", Priority: "next", Anchor: &anchor,
-		Attachments: files, Record: &core.NewMessage{ConversationID: t.ID, Role: "system", Author: "platform", Kind: "note",
-			Content: text, Meta: meta}})
+		Attachments: files, Record: core.EventRecord(t.ID, text, briefEvent(task, text), meta)})
 	return err
 }
 
@@ -543,6 +542,12 @@ func (s *Scheduler) releaseStaleSyncs(ctx context.Context) {
 			s.log.Warn("release stale sync", "task_id", st.ID, "err", err)
 		}
 	}
+}
+
+// briefEvent is the system event of a task brief, titled by its head ("t3 · 设计方案 · work").
+func briefEvent(task core.Task, text string) core.SystemEvent {
+	ev := core.EventFromText(text)
+	return core.SystemEvent{Type: core.EventBrief, Title: ev.Title, Ref: &core.SystemEventRef{TaskID: task.ID}}
 }
 
 // taskBrief is the message a member gets with a task: instruction, dependency results, roster and unread mail (§7.3).

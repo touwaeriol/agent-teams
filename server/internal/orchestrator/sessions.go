@@ -28,9 +28,12 @@ type Delivery struct {
 	// Attachments go with the message (#58): to a daemon with attachments_v2 as attachments
 	// (any type), to an older one as images where they fit (fitAttachments).
 	Attachments []core.AttachmentRef
-	// Record is the conversation message to store with the msg_id; nil stores a note
+	// Record is the conversation message to store with the msg_id; nil stores a system event
 	// in the employee's conversation addressed to it (meta.to).
 	Record *core.NewMessage
+	// Event is that system event's meta.event (nil: classified by the text's head,
+	// core.EventFromText). Unused with a Record.
+	Event *core.SystemEvent
 	// Anchor is the task anchor the daemon keeps and re-injects after the runtime compacts
 	// (task briefs; shared-members.md §5.2); "" clears it. nil: decided by the member's task
 	// (sendAnchor, withOpenAnchor).
@@ -386,16 +389,21 @@ func (o *Orchestrator) NodeRemoved(ctx context.Context, tx *core.Tx, nodeID stri
 func (o *Orchestrator) recordDelivery(ctx context.Context, tx *core.Tx, e core.Employee, d Delivery, conv, msgID string) (core.Message, error) {
 	rec := d.Record
 	if rec == nil {
-		rec = &core.NewMessage{ConversationID: conv, Role: "system", Author: "platform", Kind: "note", Content: d.Text,
-			Meta: map[string]any{"to": e.Name}}
+		meta := map[string]any{"to": e.Name}
 		if len(d.Attachments) > 0 {
-			rec.Meta["attachments"] = d.Attachments // shown on the note; keeps the files while the thread lives
+			meta["attachments"] = d.Attachments // shown on the note; keeps the files while the thread lives
 		}
+		rec = core.EventRecord(conv, d.Text, eventOf(d), meta)
 	}
 	if rec.Meta == nil {
 		rec.Meta = map[string]any{}
 	}
 	rec.Meta["msg_id"] = msgID
+	return o.insertEmit(ctx, tx, e, rec)
+}
+
+// insertEmit stores rec (with its thread's number) and emits it on that thread.
+func (o *Orchestrator) insertEmit(ctx context.Context, tx *core.Tx, e core.Employee, rec *core.NewMessage) (core.Message, error) {
 	var thread *string
 	if no, err := core.ThreadNoOf(ctx, tx, &rec.ConversationID); err == nil && no != nil {
 		rec.Meta["thread_no"], thread = *no, &rec.ConversationID
@@ -405,6 +413,28 @@ func (o *Orchestrator) recordDelivery(ctx context.Context, tx *core.Tx, e core.E
 		return m, err
 	}
 	return m, tx.EmitMessage(ctx, e.ProjectID, thread, m)
+}
+
+// RecordEvent stores a platform text the employee got some other way (folded into a first
+// message) as a system event in its conversation, addressed to it; nothing is sent.
+func (o *Orchestrator) RecordEvent(ctx context.Context, tx *core.Tx, e core.Employee, text string, ev core.SystemEvent) error {
+	if e.ProjectMember() && e.CurrentThreadID == nil {
+		return nil // no conversation of its own (deliveryTarget)
+	}
+	conv, err := o.conversationOf(ctx, tx, e)
+	if err != nil {
+		return err
+	}
+	_, err = o.insertEmit(ctx, tx, e, core.EventRecord(conv, text, ev, map[string]any{"to": e.Name}))
+	return err
+}
+
+// eventOf is the system event of a delivery stored without a record.
+func eventOf(d Delivery) core.SystemEvent {
+	if d.Event != nil {
+		return *d.Event
+	}
+	return core.EventFromText(d.Text)
 }
 
 // conversationOf is the conversation an employee's messages belong to.

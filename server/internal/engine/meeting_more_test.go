@@ -55,6 +55,9 @@ func TestMeetingLeadHosts(t *testing.T) {
 	if mt := tm.meeting(t, th.ID, "m1"); mt.State != core.MeetingDone || mt.RecordID == "" {
 		t.Fatalf("meeting the lead ended %+v", mt)
 	}
+	if r := newestEvent(t, tm.w, th.ID, "[Meeting m1 done]", core.EventMeeting); r.ref().MeetingID != "m1" || r.Event.Title == "" {
+		t.Fatalf("stored meeting note %+v", r)
+	}
 }
 
 // TestMeetingLateAttendee (§5.6): one who comes after the meeting opened gets the talk so far; an
