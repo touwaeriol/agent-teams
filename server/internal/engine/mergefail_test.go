@@ -33,6 +33,7 @@ type mergeCase struct {
 	n         *nodetest.Node
 	b         *browser
 	lead, dev *fakeAgent
+	leadOpen  protocol.SessionOpen
 	events    *sse
 	thread    core.ThreadView
 	projectID string
@@ -41,7 +42,16 @@ type mergeCase struct {
 
 func newMergeCase(t *testing.T, delivery map[string]any) *mergeCase {
 	t.Helper()
+	return newMergeCaseWith(t, delivery, nil)
+}
+
+// newMergeCaseWith is newMergeCase with the fake GitHub set up by setup first.
+func newMergeCaseWith(t *testing.T, delivery map[string]any, setup func(gh *fakeGitHub)) *mergeCase {
+	t.Helper()
 	gh, ghSrv := newFakeGitHub(t)
+	if setup != nil {
+		setup(gh)
+	}
 	w := newWorld(t, ghSrv)
 	b := w.signUp("mq@example.com")
 	var node nodeCreated
@@ -58,7 +68,7 @@ func newMergeCase(t *testing.T, delivery map[string]any) *mergeCase {
 	c.n = w.connect(node.Token, nodetest.Options{})
 	c.events = b.stream("/api/projects/"+project.ID+"/events?topics=merge,task", "")
 	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Login", "brief": "登录页"}, &c.thread)
-	c.lead, _ = expectOpen(t, w, c.n, "lead-1")
+	c.lead, c.leadOpen = expectOpen(t, w, c.n, "lead-1")
 	answerPrepares(t, w, c.n)
 	c.lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "页面", "status": "doing"}}})
 	c.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "写表单", "main": "页面"})

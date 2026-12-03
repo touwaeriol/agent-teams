@@ -697,10 +697,15 @@ func (e *Engine) prFailed(ctx context.Context, t core.Thread, v Verdict, failed 
 	})
 }
 
-// ciFailedText is the "[Thread #n · CI 失败]" note: what failed, then one line per failed check.
+// ciFailedText is the lead's "[Thread #n · CI 失败]" note (failedList after the header).
 func ciFailedText(t core.Thread, what string, failed []core.CheckView) string {
+	return fmt.Sprintf("[Thread #%d · CI 失败] %s", t.No, failedList(what, failed))
+}
+
+// failedList says what failed, then one line per failed check.
+func failedList(what string, failed []core.CheckView) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "[Thread #%d · CI 失败] %s：\n", t.No, what)
+	b.WriteString(what + "：\n")
 	for _, c := range failed {
 		fmt.Fprintf(&b, "- %s：%s %s\n", c.Name, orDefault(c.Conclusion, c.Status), c.URL)
 	}
