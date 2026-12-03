@@ -583,6 +583,14 @@ const routes = [
     else emit("thread", { thread: threadOut(t) }, t.project_id);
     json(res, 200, threadOut(t));
   }],
+  // 重新打开 a done or failed thread (the toast's 撤销 after 标记为已解决).
+  ["POST", /^\/api\/threads\/([^/]+)\/reopen$/, (req, res, [tid]) => {
+    const t = threadById(tid);
+    if (!t) return fail(res, 404, "找不到讨论串", "thread_not_found");
+    if (["done", "failed"].includes(t.status)) Object.assign(t, { status: "running", finished_at: null, updated_at: now() });
+    emit("thread", { thread: threadOut(t) }, t.project_id);
+    json(res, 200, threadOut(t));
+  }],
   ["POST", /^\/api\/threads\/([^/]+)\/(archive|unarchive)$/, (req, res, [tid, op]) => {
     const t = threadById(tid);
     if (op === "archive") Object.assign(t, { archived_from: t.status, status: "archived" });

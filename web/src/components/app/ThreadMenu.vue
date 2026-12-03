@@ -4,7 +4,8 @@
 //   在新窗口中打开 · 全屏打开 (with `fullHref`) · 复制链接
 //   任务 / 交付物 / 成员 (with `withViews`)
 //   重命名 · 置顶 / 取消置顶 · 添加提醒 ▸ (1 小时后 / 今天晚些时候 / 明天上午 9 点 / 下周一 9 点 / 自定义… / 取消提醒)
-//   解决 (标记为完成, asks first; Ctrl+Alt+Enter) or 重新打开 · 暂停 / 继续 · 归档 / 取消归档
+//   标记为已解决 (status done; Ctrl+Alt+Enter) or 重新打开 · 暂停 / 继续 · 归档 / 取消归档 — no confirm,
+//   the toast offers 撤销 (threadLifecycle)
 //   发送反馈 · 删除 (asks first)
 // With `shortcuts` (the open thread's header) the keys work while the thread is shown.
 import { $t } from "@/i18n";
@@ -43,7 +44,6 @@ import type { ThreadView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import IconMenu from "@/components/common/IconMenu.vue";
 import { useSubtreeActive } from "@/lib/active";
-import { threadActive } from "@/lib/live";
 import { askNotificationPermission } from "@/lib/reminders";
 import { useMountOnce } from "@/lib/mountOnce";
 import { forgetThread } from "@/lib/recentNav";
@@ -52,7 +52,8 @@ import { reminderLabel, reminderPresets } from "@/lib/threadList";
 import { toast } from "@/lib/toast";
 import FeedbackDialog from "./thread/FeedbackDialog.vue";
 import ReminderDialog from "./thread/ReminderDialog.vue";
-import { archiveNotice, completeNotice, menuItems, THREAD_VIEWS, threadFullPath, threadLink, type ThreadViewId } from "./threadMenu";
+import { useThreadLifecycle } from "./threadLifecycle";
+import { menuItems, THREAD_VIEWS, threadFullPath, threadLink, type ThreadViewId } from "./threadMenu";
 
 const props = defineProps<{
   thread: ThreadView;
@@ -71,7 +72,7 @@ const router = useRouter();
 const qc = useQueryClient();
 const forget = () => forgetThread(currentUserId(qc), props.thread.project_id, props.thread.no);
 const menu = ref<InstanceType<typeof IconMenu> | null>(null);
-const confirm = ref<"complete" | "archive" | "delete" | null>(null);
+const confirm = ref<"delete" | null>(null);
 const customReminder = ref(false);
 const feedback = ref(false);
 const invalidate = () => [keys.threads(props.thread.project_id), keys.thread(props.thread.id), ...waitingKeys(props.thread.project_id)];
@@ -86,10 +87,7 @@ const remind = useAction((at: Date) => threadActions.remind(props.thread.id, at)
   success: (t) => $t("会在 {reminderLabel} 提醒你 #{no}", { reminderLabel: reminderLabel(t.remind_at ?? ""), no: no.value }),
 });
 const clearReminder = useAction(() => threadActions.clearReminder(props.thread.id), { invalidate, success: $t("已取消 #{no} 的提醒", { no: props.thread.no }) });
-const archive = useAction(() => threadActions.archive(props.thread.id), { invalidate, success: $t("#{no} 已归档", { no: props.thread.no }), onSuccess: forget });
-const complete = useAction(() => threadActions.complete(props.thread.id), { invalidate, success: $t("#{no} 已标记为完成", { no: props.thread.no }) });
-const reopen = useAction(() => threadActions.reopen(props.thread.id), { invalidate, success: $t("#{no} 已重新打开", { no: props.thread.no }) });
-const unarchive = useAction(() => threadActions.unarchive(props.thread.id), { invalidate, success: $t("#{no} 已取消归档", { no: props.thread.no }) });
+const life = useThreadLifecycle(() => props.thread, { archive: forget });
 const remove = useAction(() => threadActions.remove(props.thread.id), {
   invalidate,
   success: $t("#{no} 已删除", { no: props.thread.no }),
@@ -99,8 +97,6 @@ const remove = useAction(() => threadActions.remove(props.thread.id), {
   },
 });
 const items = computed(() => menuItems(props.thread));
-const notice = computed(() => archiveNotice(props.thread.no));
-const doneNotice = computed(() => completeNotice(props.thread.no));
 /** The submenu's times, from when it was last opened. */
 const now = ref(new Date());
 const presets = computed(() => reminderPresets(now.value));
@@ -124,8 +120,8 @@ function setReminder(at: Date) {
 const go = (path: string | null | undefined) => path && void router.push(path);
 
 function resolve() {
-  if (items.value.complete) confirm.value = "complete";
-  else if (items.value.reopen) reopen.mutate();
+  if (items.value.complete) void life.run("resolve");
+  else if (items.value.reopen) void life.run("reopen");
 }
 
 const COMMANDS: Record<string, () => void> = {
@@ -137,12 +133,12 @@ const COMMANDS: Record<string, () => void> = {
   rename: () => emit("rename"),
   pin: () => pin.mutate(true),
   unpin: () => pin.mutate(false),
-  complete: () => (confirm.value = "complete"),
-  reopen: () => reopen.mutate(),
+  complete: () => void life.run("resolve"),
+  reopen: () => void life.run("reopen"),
   pause: () => update.mutate("paused"),
   resume: () => update.mutate("running"),
-  archive: () => (threadActive(props.thread) ? (confirm.value = "archive") : archive.mutate()),
-  unarchive: () => unarchive.mutate(),
+  archive: () => void life.run("archive"),
+  unarchive: () => void life.run("unarchive"),
   feedback: () => (feedback.value = true),
   delete: () => (confirm.value = "delete"),
 };
@@ -160,8 +156,7 @@ function pickReminder(command: string) {
   if (preset) setReminder(preset.at);
 }
 
-const setConfirm = (kind: "complete" | "archive" | "delete", open: boolean) => (confirm.value = open ? kind : null);
-/** The confirm dialogs are mounted the first time one is asked for (a list has a menu per row). */
+/** The delete confirm is mounted the first time it is asked for (a list has a menu per row). */
 const confirming = useMountOnce(() => confirm.value !== null);
 
 const SHORTCUT: Record<string, () => void> = { prev: () => go(props.nav?.prev), next: () => go(props.nav?.next), resolve };
@@ -221,7 +216,7 @@ defineExpose({ resolve });
           </template>
         </el-dropdown>
       </li>
-      <el-dropdown-item v-if="items.complete" command="complete" divided><CircleCheck /> {{ $t("解决") }}<kbd class="at-kbd">{{ KEYS.resolve }}</kbd></el-dropdown-item>
+      <el-dropdown-item v-if="items.complete" command="complete" divided><CircleCheck /> {{ $t("标记为已解决") }}<kbd class="at-kbd">{{ KEYS.resolve }}</kbd></el-dropdown-item>
       <el-dropdown-item v-if="items.reopen" command="reopen" divided><RotateCcw /> {{ $t("重新打开") }}<kbd class="at-kbd">{{ KEYS.resolve }}</kbd></el-dropdown-item>
       <el-dropdown-item v-if="items.pause" command="pause" :divided="!items.complete && !items.reopen"><Pause /> {{ $t("暂停") }}</el-dropdown-item>
       <el-dropdown-item v-if="items.resume" command="resume"><Play /> {{ $t("继续") }}</el-dropdown-item>
@@ -233,29 +228,11 @@ defineExpose({ resolve });
   </IconMenu>
   <template v-if="confirming">
     <ConfirmAction
-      :open="confirm === 'complete'"
-      :title="doneNotice.title"
-      :description="doneNotice.description"
-      :confirm-label="$t('标记为完成')"
-      variant="default"
-      @update:open="(o) => setConfirm('complete', o)"
-      @confirm="complete.mutate()"
-    />
-    <ConfirmAction
-      :open="confirm === 'archive'"
-      :title="notice.title"
-      :description="notice.description"
-      :confirm-label="$t('归档')"
-      variant="default"
-      @update:open="(o) => setConfirm('archive', o)"
-      @confirm="archive.mutate()"
-    />
-    <ConfirmAction
       :open="confirm === 'delete'"
       :title="$t('删除 #{no} {title}？', { no: thread.no, title: thread.title })"
       :description="$t('会关掉员工的会话、取消没做完的任务、删掉节点上的工作目录（包括未推送的改动）和成员分支，对话、任务和审批记录一并删除，不能恢复。它做的交付物会留在资料库里。')"
       :confirm-label="$t('删除')"
-      @update:open="(o) => setConfirm('delete', o)"
+      @update:open="(o) => (confirm = o ? 'delete' : null)"
       @confirm="remove.mutate()"
     />
   </template>

@@ -63,16 +63,16 @@ describe("menuItems", () => {
 });
 
 describe("ThreadMenu items", () => {
-  it("a running thread in the header: navigation with shortcuts, links, views, rename, pin, reminder, 解决, pause, archive, feedback, delete", async () => {
+  it("a running thread in the header: navigation with shortcuts, links, views, rename, pin, reminder, 标记为已解决, pause, archive, feedback, delete", async () => {
     const w = mountWith(ThreadMenu, { thread: thread(2, { status: "running" }), withViews: true, fullHref: "/projects/p1/threads/2/full", nav: { prev: "/a", next: null } });
     await openMenu(w);
     const text = menuText();
-    for (const label of ["上一个讨论串", "下一个讨论串", "在新窗口中打开", "全屏打开", "复制链接", "任务", "交付物", "成员", "重命名", "置顶", "添加提醒", "解决", "暂停", "归档", "发送反馈", "删除"])
+    for (const label of ["上一个讨论串", "下一个讨论串", "在新窗口中打开", "全屏打开", "复制链接", "任务", "交付物", "成员", "重命名", "置顶", "添加提醒", "标记为已解决", "暂停", "归档", "发送反馈", "删除"])
       expect(text.some((t) => t.startsWith(label)), label).toBe(true);
     expect(text.some((t) => t.startsWith("重新打开") || t.startsWith("取消置顶") || t.startsWith("取消归档"))).toBe(false);
     const next = [...document.body.querySelectorAll(".el-dropdown-menu__item")].find((e) => e.textContent?.includes("下一个讨论串"))!;
     expect(next.getAttribute("aria-disabled")).toBe("true");
-    expect(text.find((t) => t.startsWith("解决"))).toMatch(/Ctrl\+Alt\+Enter|⌃⌥↩/);
+    expect(text.find((t) => t.startsWith("标记为已解决"))).toMatch(/Ctrl\+Alt\+Enter|⌃⌥↩/);
     expect(document.body.querySelector(".is-destructive")?.textContent).toContain("删除");
   });
   it("a row (no nav, no views); a pinned done thread offers 取消置顶 and 重新打开, not 解决", async () => {
@@ -150,7 +150,7 @@ describe("ThreadMenu shortcuts", () => {
     await flushPromises();
     expect(router.currentRoute.value.path).toBe("/projects/p1/threads/1");
   });
-  it("Ctrl+Alt+Enter asks to resolve an active thread and reopens a done one; rows without `shortcuts` ignore keys", async () => {
+  it("Ctrl+Alt+Enter resolves an active thread at once and reopens a done one; rows without `shortcuts` ignore keys", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => ok({}));
     const row = mountWith(ThreadMenu, { thread: thread(9, { id: "th_9", status: "done" }) });
     key({ key: "Enter", altKey: true, ctrlKey: true });
@@ -158,17 +158,20 @@ describe("ThreadMenu shortcuts", () => {
     expect(fetch).not.toHaveBeenCalled();
     row.unmount();
 
-    mountWith(ThreadMenu, { thread: thread(2), shortcuts: true });
+    const active = mountWith(ThreadMenu, { thread: thread(2, { id: "th_2" }), shortcuts: true });
     const e = new KeyboardEvent("keydown", { key: "Enter", altKey: true, ctrlKey: true, bubbles: true, cancelable: true });
     document.body.dispatchEvent(e);
-    await nextTick();
+    await flushPromises();
     expect(e.defaultPrevented).toBe(true);
-    expect(document.body.textContent).toContain("把 #2 标记为完成？");
+    expect(document.body.querySelector(".el-dialog")).toBeNull();
+    const done = fetch.mock.calls[0][0] as Request;
+    expect([done.method, done.url.endsWith("/api/threads/th_2/complete")]).toEqual(["POST", true]);
+    active.unmount();
 
     mountWith(ThreadMenu, { thread: thread(3, { id: "th_3", status: "done" }), shortcuts: true });
     key({ key: "Enter", altKey: true, ctrlKey: true });
     await flushPromises();
-    const req = fetch.mock.calls[0][0] as Request;
+    const req = fetch.mock.calls[1][0] as Request;
     expect([req.method, req.url.endsWith("/api/threads/th_3/reopen")]).toEqual(["POST", true]);
   });
   it("threadShortcut and its labels", () => {
