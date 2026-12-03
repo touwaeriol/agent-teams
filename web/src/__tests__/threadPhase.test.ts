@@ -184,6 +184,9 @@ describe("threadPhase", () => {
     }
     expect(threadKind(thread(1, ready))).toBe("doing");
     expect(typingLine(thread(1, ready))).toEqual({ text: "工作已完成，等组长写最终汇报并收尾", spin: true });
+    // The list's row line says so too, also in review with a PR (not 「PR #N 等检查通过」) and instead of the lead's last words.
+    expect(rowLine(thread(1, { ...ready, status: "review", merge_policy: "pr", pr_number: 7 }))).toBe("工作已完成，等组长写最终汇报并收尾");
+    expect(rowLine(thread(1, ready))).toBe("工作已完成，等组长写最终汇报并收尾");
     // An acceptance or an open card still waits on the user first; finished threads stay finished.
     expect(threadPhase(thread(1, { ...ready, status: "review", merge_policy: "manual" })).id).toBe("acceptance");
     expect(threadPhase(thread(1, { ...ready, counts: counts({ waiting: 1 }) })).id).toBe("asking");
