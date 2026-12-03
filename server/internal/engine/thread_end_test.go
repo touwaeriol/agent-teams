@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -183,6 +184,12 @@ func TestChecksPassedOnlyRemind(t *testing.T) {
 	}
 	if note := doneNote(t, c.w, c.thread.ProjectID); !strings.HasSuffix(note, "] 购物车做完了") {
 		t.Fatalf("coordinator note %q", note)
+	}
+	var conv string
+	_ = store.QueryRow(c.w.ctx, c.w.e.Core.Pool, `SELECT conversation_id FROM at_messages WHERE content LIKE '[Thread #% · done]%'`).Scan(&conv)
+	if r := newestEvent(t, c.w, conv, "[Thread #", core.EventThreadStatus); r.Event.Status != "done" || r.ref().ThreadNo != c.thread.No ||
+		r.Event.Title != fmt.Sprintf("#%d %s", c.thread.No, c.thread.Title) {
+		t.Fatalf("stored thread status %+v", r)
 	}
 }
 

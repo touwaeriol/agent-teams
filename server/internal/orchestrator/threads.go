@@ -319,7 +319,8 @@ func (o *Orchestrator) start(ctx context.Context, t core.Thread) error {
 			}
 			src = &quoted
 		}
-		_, err = o.Deliver(ctx, tx, lead, Delivery{Text: briefText(cur, p, src), Kind: "user", Priority: "next", Attachments: files})
+		_, err = o.Deliver(ctx, tx, lead, Delivery{Text: briefText(cur, p, src), Kind: "user", Priority: "next", Attachments: files,
+			Event: &core.SystemEvent{Type: core.EventBrief, Title: fmt.Sprintf("#%d %s", cur.No, cur.Title), Ref: &core.SystemEventRef{ThreadNo: cur.No}}})
 		return err
 	})
 }
@@ -691,8 +692,9 @@ func (o *Orchestrator) notifyCoordinator(ctx context.Context, tx *core.Tx, t cor
 		return err
 	}
 	text := fmt.Sprintf("[Thread #%d · %s · %s] %s", t.No, t.Title, next, line)
-	rec := &core.NewMessage{ConversationID: conv, Role: "system", Author: "platform", Kind: "note", Content: text,
-		Meta: map[string]any{"thread_no": t.No}}
+	ev := core.SystemEvent{Type: core.EventThreadStatus, Title: fmt.Sprintf("#%d %s", t.No, t.Title), Status: next,
+		Ref: &core.SystemEventRef{ThreadNo: t.No}}
+	rec := core.EventRecord(conv, text, ev, map[string]any{"thread_no": t.No})
 	_, err = o.Deliver(ctx, tx, coord, Delivery{Text: text, Kind: "system", Priority: "later", Record: rec})
 	return err
 }
@@ -763,13 +765,14 @@ func (o *Orchestrator) EnsureCoordinator(ctx context.Context, userID, projectID 
 	return emp, conv, err
 }
 
-// PostToCoordinator delivers a message to the project coordinator as if the user sent it
-// (scheduled tasks); meta marks where it came from.
-func (o *Orchestrator) PostToCoordinator(ctx context.Context, userID, projectID, content string, meta map[string]any) (core.Message, error) {
+// PostToCoordinator delivers a platform-written message (a scheduled task) to the project
+// coordinator: the coordinator's session gets it as the user's (Delivery kind user), the chat
+// stores it as the system event ev with meta.
+func (o *Orchestrator) PostToCoordinator(ctx context.Context, userID, projectID, content string, ev core.SystemEvent, meta map[string]any) (core.Message, error) {
 	var m core.Message
 	err := o.core.InTx(ctx, func(tx *core.Tx) error {
 		var err error
-		m, err = o.PostToCoordinatorTx(ctx, tx, userID, projectID, content, "next", meta)
+		m, err = o.PostToCoordinatorTx(ctx, tx, userID, projectID, content, "next", ev, meta)
 		return err
 	})
 	return m, err
@@ -778,29 +781,32 @@ func (o *Orchestrator) PostToCoordinator(ctx context.Context, userID, projectID,
 // PostToCoordinatorTx is PostToCoordinator inside the caller's transaction, at the given
 // delivery priority (next joins a running turn, later waits for it to end).
 func (o *Orchestrator) PostToCoordinatorTx(ctx context.Context, tx *core.Tx, userID, projectID, content, priority string,
-	meta map[string]any) (core.Message, error) {
+	ev core.SystemEvent, meta map[string]any) (core.Message, error) {
 	tx.AfterCommit(func(ctx context.Context) { o.WarmProject(ctx, projectID) })
 	emp, conv, err := o.ensureCoordinatorTx(ctx, tx, userID, projectID)
 	if err != nil {
 		return core.Message{}, err
 	}
-	rec := &core.NewMessage{ConversationID: conv, Role: "user", Author: "user", Kind: "chat", Content: content, Meta: systemPost(meta)}
+	rec := core.EventRecord(conv, content, ev, systemPost(emp, meta))
 	return o.Deliver(ctx, tx, emp, Delivery{Text: content, Kind: "user", Priority: priority, Record: rec})
 }
 
-// PostToLead delivers a platform-written message (a scheduled task) to a thread's lead, shown in
-// the thread chat as the user's line with meta.system_post.
-func (o *Orchestrator) PostToLead(ctx context.Context, tx *core.Tx, t core.Thread, content, priority string, meta map[string]any) (core.Message, error) {
+// PostToLead delivers a platform-written message (a scheduled task) to a thread's lead, its
+// session getting it as the user's; the thread chat stores it as the system event ev.
+func (o *Orchestrator) PostToLead(ctx context.Context, tx *core.Tx, t core.Thread, content, priority string, ev core.SystemEvent,
+	meta map[string]any) (core.Message, error) {
 	lead, err := core.Lead(ctx, tx, t.ID)
 	if err != nil {
 		return core.Message{}, err
 	}
-	rec := &core.NewMessage{ConversationID: t.ID, Role: "user", Author: "user", Kind: "chat", Content: content, Meta: systemPost(meta)}
+	rec := core.EventRecord(t.ID, content, ev, systemPost(lead, meta))
 	return o.Deliver(ctx, tx, lead, Delivery{Text: content, Kind: "user", Priority: priority, Record: rec})
 }
 
-func systemPost(meta map[string]any) map[string]any {
-	marked := map[string]any{core.SystemPostMeta: true}
+// systemPost marks a platform post (system_post, kept for the rows and queries from before system
+// events) addressed to e (meta.to, which the recap quotes).
+func systemPost(e core.Employee, meta map[string]any) map[string]any {
+	marked := map[string]any{core.SystemPostMeta: true, "to": e.Name}
 	for k, v := range meta {
 		marked[k] = v
 	}
@@ -900,8 +906,10 @@ const recapMessages = 20
 
 // recentDigest quotes the employee's recent conversation (delivered messages and its replies).
 func recentDigest(ctx context.Context, tx *core.Tx, b *strings.Builder, e core.Employee, conv string) error {
+	// System events (#105) are quoted as the notes they were (平台：<full text>): addressed to the
+	// employee (meta.to; scheduled posts carry it too), only a scheduled post now reads 平台, not 用户.
 	rows, err := store.Query(ctx, tx, `SELECT role, author, content FROM (SELECT id, role, author, content FROM at_messages
-		WHERE conversation_id = $1 AND kind IN ('chat','note','interrupt')
+		WHERE conversation_id = $1 AND kind IN ('chat','note','interrupt','event')
 		AND ((role = 'leader' AND author = $2) OR (delivered_at IS NOT NULL AND (role = 'user' OR meta->>'to' = $2)))
 		ORDER BY id DESC LIMIT $3) x ORDER BY id`, conv, e.Name, recapMessages)
 	if err != nil {

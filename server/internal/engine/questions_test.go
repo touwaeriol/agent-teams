@@ -122,6 +122,10 @@ func TestBlockingQuestions(t *testing.T) {
 	_ = json.Unmarshal(*res.Structured, &asked)
 	tm.b.must(200, "POST", "/api/conversations/"+tm.thread.ID+"/questions/"+string(asked.QuestionID)+"/answer", map[string]string{"answer": "要"}, nil)
 	tm.lead.expectSend("[Answer to " + string(asked.QuestionID) + "] 要")
+	if r := newestEvent(t, tm.w, tm.thread.ID, "[Answer to "+string(asked.QuestionID)+"]", core.EventAnswer); r.Event.Quote != "要" ||
+		r.ref().QuestionID != string(asked.QuestionID) {
+		t.Fatalf("stored answer %+v", r)
+	}
 }
 
 // TestReconcileReopensMissingSessions: after a daemon restart the report lacks the sessions;

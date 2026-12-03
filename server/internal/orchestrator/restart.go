@@ -57,8 +57,8 @@ func (o *Orchestrator) resumeCutTurn(ctx context.Context, tx *core.Tx, s core.Ag
 	if err != nil {
 		return err
 	}
-	rec := &core.NewMessage{ConversationID: conv, Role: "system", Author: "platform", Kind: "note", Content: text,
-		Meta: map[string]any{"to": e.Name, "resume_cut": true}}
+	rec := core.EventRecord(conv, text, core.SystemEvent{Type: core.EventNotice, Title: "会话中断，继续未完成的工作"},
+		map[string]any{"to": e.Name, "resume_cut": true})
 	_, err = o.Deliver(ctx, tx, e, Delivery{Text: text, Kind: "system", Priority: "next", Record: rec})
 	return err
 }
@@ -186,8 +186,8 @@ func (o *Orchestrator) wakeStalledThreads(ctx context.Context, tx *core.Tx, node
 		if res.RowsAffected == 0 {
 			continue
 		}
-		rec := &core.NewMessage{ConversationID: id, Role: "system", Author: "platform", Kind: "note", Content: stalledNote,
-			Meta: map[string]any{"to": lead.Name, "stalled": true}}
+		rec := core.EventRecord(id, stalledNote, core.SystemEvent{Type: core.EventCheck, Title: "守护进程重启后检查：没有成员在工作"},
+			map[string]any{"to": lead.Name, "stalled": true})
 		if _, err := o.Deliver(ctx, tx, lead, Delivery{Text: stalledNote, Kind: "system", Priority: "later", Record: rec}); err != nil {
 			return err
 		}
@@ -198,7 +198,8 @@ func (o *Orchestrator) wakeStalledThreads(ctx context.Context, tx *core.Tx, node
 // stalledArmed (on thread t) holds when the thread may get a stalled note: none was sent yet in
 // this stall, or the last one is older than stalledDebounce and something happened since.
 const stalledArmed = `(t.stalled_note_at IS NULL OR (t.stalled_note_at < now() - interval '` + stalledDebounce + `' AND (
-	EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.id AND m.role = 'user' AND m.created_at > t.stalled_note_at)
+	EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.id AND m.created_at > t.stalled_note_at
+		AND (m.role = 'user' OR (m.kind = 'event' AND m.meta->'event'->>'type' IN ('schedule','wake','comment'))))
 	OR EXISTS (SELECT 1 FROM at_questions q WHERE q.thread_id = t.id AND q.answered_at > t.stalled_note_at)
 	OR EXISTS (SELECT 1 FROM at_events ev WHERE ev.thread_id = t.id AND ev.created_at > t.stalled_note_at
 		AND ev.type IN ('task','main_task','merge','ci'))

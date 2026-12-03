@@ -275,7 +275,8 @@ func (a *API) deliverComment(ctx context.Context, tx *core.Tx, d core.Deliverabl
 	if len(c.Attachments) > 0 {
 		meta["attachments"] = c.Attachments
 	}
-	rec := &core.NewMessage{ConversationID: deref(conv), Role: "user", Author: "user", Kind: "chat", Content: text, Meta: meta}
+	rec := core.EventRecord(deref(conv), text, commentEvent(d, c), meta)
+	rec.Author = "user" // the user's words: a member reached in another thread reads "来自 用户 的留言" as before
 	// Small text files go into the delivered text, as in any message (the stored one keeps the
 	// comment as written); an older daemon relies on it (legacyFit says the content is inline).
 	delivered, err := a.e.Orch.DeliveryText(ctx, tx, d.ProjectID, text, c.Attachments)
@@ -337,6 +338,16 @@ func commentRecipient(ctx context.Context, tx *core.Tx, d core.Deliverable, pub 
 		}
 	}
 	return core.Lead(ctx, tx, *d.ThreadID)
+}
+
+// commentEvent is the system event of a deliverable comment: the user's words in Quote, the
+// platform's note to the agent left in the content only.
+func commentEvent(d core.Deliverable, c CommentView) core.SystemEvent {
+	title := "「" + d.Title + "」"
+	if c.Version != nil {
+		title += fmt.Sprintf(" 第 %d 版", *c.Version)
+	}
+	return core.SystemEvent{Type: core.EventComment, Title: title, Quote: c.Text, Ref: &core.SystemEventRef{DeliverableID: d.ID}}
 }
 
 func commentText(d core.Deliverable, c CommentView, publishedBy, to string) string {

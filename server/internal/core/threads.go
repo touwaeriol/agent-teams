@@ -315,8 +315,9 @@ func SourceMessage(ctx context.Context, q DB, t Thread) (*Message, error) {
 	return &m, nil
 }
 
-// SystemPostMeta marks a role=user message the platform wrote for the user (scheduled tasks):
-// it is never the user's own words behind a thread.
+// SystemPostMeta marks a message the platform posted on the user's behalf (scheduled tasks). Since
+// #105 such posts are system events (role system, kind event); rows from before the 00730
+// backfill may still be role=user with it, so the user's-words filter keeps excluding it.
 const SystemPostMeta = "system_post"
 
 // userWords filters a conversation's messages to the user's own words (role user, not a

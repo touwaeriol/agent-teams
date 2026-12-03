@@ -12,6 +12,7 @@ import (
 	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/timers"
@@ -155,6 +156,10 @@ func TestSessionMovesOnUsageLimit(t *testing.T) {
 	_ = store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT n.name FROM at_employees e JOIN at_nodes n ON n.id = e.node_id WHERE e.name = 'dev-1'`).Scan(&node)
 	if node != "b" {
 		t.Fatalf("dev-1 on %q", node)
+	}
+	// The note only went inside the first message; the chat keeps it as a notice.
+	if r := newestEvent(t, tm.w, tm.thread.ID, "（平台）原节点的", core.EventNotice); r.To != "dev-1" || !strings.Contains(r.Event.Title, "b") {
+		t.Fatalf("stored move note %+v", r)
 	}
 }
 
