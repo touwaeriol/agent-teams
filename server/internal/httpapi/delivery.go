@@ -16,7 +16,7 @@ type Gates struct {
 
 // CISettings configure how GitHub Checks gate merges.
 type CISettings struct {
-	Mode           string   `json:"mode" enum:"checks,off"`
+	Mode           string   `json:"mode" enum:"checks,off,background"`
 	Required       []string `json:"required"`
 	AppearTimeoutS int      `json:"appear_timeout_s" minimum:"0"`
 	TimeoutS       int      `json:"timeout_s" minimum:"0"`
@@ -43,7 +43,7 @@ type GatesPatch struct {
 
 // CIPatch changes CI settings partially.
 type CIPatch struct {
-	Mode           *string  `json:"mode,omitempty" enum:"checks,off"`
+	Mode           *string  `json:"mode,omitempty" enum:"checks,off,background"`
 	Required       []string `json:"required,omitempty"`
 	AppearTimeoutS *int     `json:"appear_timeout_s,omitempty" minimum:"0"`
 	TimeoutS       *int     `json:"timeout_s,omitempty" minimum:"0"`

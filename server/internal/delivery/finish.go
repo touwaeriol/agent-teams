@@ -294,7 +294,7 @@ func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread, ciPass
 		if err := tx.EmitThread(ctx, t.ID); err != nil {
 			return err
 		}
-		return e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf(readyNudge, t.No, readyWhy(t)))
+		return e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf(readyNudge, t.No, readyWhy(t, e.ciInBackground(ctx, tx, t.ProjectID))))
 	case t.FinishEscalatedAt != nil || e.now().Sub(*t.FinishNudgedAt) < e.finishEscalate():
 		return nil
 	}
@@ -317,14 +317,14 @@ func watched(t core.Thread) bool {
 }
 
 // readyWhy names what made the end conditions hold in the reminder.
-func readyWhy(t core.Thread) string {
+func readyWhy(t core.Thread, ciBackground bool) string {
 	switch {
 	case t.PRNumber == nil:
 		return "你调用 finish 时还没结束的工作都已结束"
 	case t.PRState == "merged":
 		return "PR 已合并"
 	}
-	return "PR 检查已通过，PR 留给人合并"
+	return checksWhy(ciBackground) + "，PR 留给人合并"
 }
 
 // clearReady drops the reminder and escalation marks of a thread whose end conditions stopped

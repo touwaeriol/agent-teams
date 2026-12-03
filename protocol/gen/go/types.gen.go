@@ -1989,7 +1989,8 @@ func (j *CodexSessionOptions) UnmarshalJSON(value []byte) error {
 }
 
 // Finish your current task explicitly; the platform pushes your branch first. Use
-// status failed when you cannot finish it.
+// status failed when you cannot finish it. With code changes, put the local checks
+// you ran (commands and results) in summary.
 type CompleteTaskInput struct {
 	// Paths, commit SHAs or URLs produced by the task.
 	Artifacts []string `json:"artifacts,omitempty,omitzero"`

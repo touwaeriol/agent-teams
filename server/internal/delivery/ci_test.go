@@ -80,3 +80,15 @@ func TestAddPushBranches(t *testing.T) {
 		t.Fatal("a workflow without a branch filter needs no change")
 	}
 }
+
+func TestCIModeBlocking(t *testing.T) {
+	for mode, want := range map[string][2]bool{"checks": {true, true}, "off": {false, false}, "background": {true, false}} {
+		r := CIRules{Mode: mode}
+		if r.Reads() != want[0] || r.Blocking() != want[1] {
+			t.Errorf("%s: reads %v blocking %v, want %v", mode, r.Reads(), r.Blocking(), want)
+		}
+	}
+	if v, _ := Evaluate([]core.CheckView{check("verify", "completed", "failure")}, CIRules{Mode: "background"}, 0); v != CIFail {
+		t.Errorf("background still evaluates the checks: %d", v)
+	}
+}

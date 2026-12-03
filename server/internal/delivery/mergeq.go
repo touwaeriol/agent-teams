@@ -175,6 +175,7 @@ func (e *Engine) Tick(ctx context.Context) {
 	e.prTick(ctx)
 	e.readyTick(ctx)
 	e.panelTick(ctx)
+	e.ciWatchTick(ctx)
 }
 
 // step advances the first active entry of each repository of the thread by one state.
@@ -248,7 +249,7 @@ func (e *Engine) startEntry(ctx context.Context, t core.Thread, repo ghops.Repo,
 	if err != nil {
 		return err
 	}
-	if !d.Gates.MergeQueue {
+	if !d.Gates.MergeQueue || d.CIInBackground() { // no trial when nothing waits for its CI
 		return e.directMerge(ctx, t, repo, entry)
 	}
 	head, err := e.gh.RefSHA(ctx, repo, t.Branch)
@@ -331,7 +332,8 @@ func (e *Engine) mergeProblem(ctx context.Context, t core.Thread, repo ghops.Rep
 	return e.stepFailed(ctx, t, repo, entry, "试合并失败", err)
 }
 
-// directMerge merges the member branch into the thread branch without a trial (merge_queue gate off).
+// directMerge merges the member branch into the thread branch without a trial (merge_queue gate
+// off, or CI in the background).
 func (e *Engine) directMerge(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry) error {
 	base, err := e.gh.RefSHA(ctx, repo, t.Branch) // the hand-over range; a missing branch is cut again first
 	if ghops.Status(err) == 404 {
@@ -429,8 +431,11 @@ func (e *Engine) ciVerdict(ctx context.Context, t core.Thread, repo ghops.Repo, 
 
 func (e *Engine) ciVerdictWith(ctx context.Context, t core.Thread, repo ghops.Repo, rules CIRules, sha string, queueID *string,
 	waited time.Duration) (Verdict, []core.CheckView, error) {
-	if rules.Mode == "off" {
+	if !rules.Reads() {
 		return CIPass, nil, nil
+	}
+	if !rules.Blocking() { // the CI watch reads and records the checks, and reports a failure
+		return CIPass, nil, e.core.InTx(ctx, func(tx *core.Tx) error { return watchCI(ctx, tx, t, repo.Slug, sha, watchBranch, nil) })
 	}
 	checks, err := e.gh.CheckRuns(ctx, repo, sha)
 	if errors.Is(err, ghops.ErrNoChecks) {
@@ -545,6 +550,9 @@ func (e *Engine) merged(ctx context.Context, t core.Thread, repo ghops.Repo, ent
 			return err
 		}
 		if err := recordMerged(ctx, tx, entry, added); err != nil {
+			return err
+		}
+		if err := watchInBackground(ctx, tx, t, entry.Repo, sha, watchBranch, nil); err != nil {
 			return err
 		}
 		task, err := e.finishTasks(ctx, tx, entry)

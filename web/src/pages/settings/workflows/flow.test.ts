@@ -13,19 +13,19 @@ describe("workflow page logic", () => {
 
   it("turns a template into a draft in the interface language, named apart and with the chosen switch", async () => {
     const t: FlowTemplate = {
-      key: "feature", name: "功能开发", description: "做一个新功能或较大的改动：先问清需求、出设计给用户确认，再拆开并行开发。", enabled_by_default: true,
-      steps: [{ id: "requirements", kind: "work", name: "确认需求", instructions: "", x: 0, y: 130 }, { id: "x", name: "未知的文字 {a}", optional: true }],
-      edges: [{ from: "requirements", to: "x", kind: "next" }, { from: "x", to: "requirements", kind: "reject", label: "未知标签" }],
+      key: "feature", name: "功能开发", description: "做一个新功能或较大的改动：先定需求和方案，再拆开并行开发，审核、检查通过后合并。", enabled_by_default: true,
+      steps: [{ id: "design", kind: "work", name: "需求和方案", instructions: "", x: 0, y: 130 }, { id: "x", name: "未知的文字 {a}", optional: true }],
+      edges: [{ from: "design", to: "x", kind: "next" }, { from: "x", to: "design", kind: "reject", label: "未知标签" }],
     };
     const zh = templateDraft(t, false, [{ name: "功能开发" }]);
     expect(zh).toMatchObject({ name: "功能开发 2", enabled_by_default: false });
     expect(zh.steps?.[1]).toEqual({ id: "x", name: "未知的文字 {a}", instructions: "", optional: true });
     expect(zh.edges?.[0]).not.toHaveProperty("label");
-    expect(t.steps?.[0]?.name).toBe("确认需求"); // the template is not changed
+    expect(t.steps?.[0]?.name).toBe("需求和方案"); // the template is not changed
     await setLocale("en");
     const en = templateDraft(t, true, []);
     expect(en.name).toBe("Feature development");
-    expect(en.steps?.[0]?.name).not.toBe("确认需求");
+    expect(en.steps?.[0]?.name).not.toBe("需求和方案");
     expect(en).toMatchObject({ enabled_by_default: true, edges: [{ kind: "next" }, { label: "未知标签" }] });
   });
 

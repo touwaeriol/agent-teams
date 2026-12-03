@@ -3920,7 +3920,7 @@ export interface PushedRepo {
   head_sha: string;
 }
 /**
- * Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it.
+ * Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it. With code changes, put the local checks you ran (commands and results) in summary.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "CompleteTaskInput".
