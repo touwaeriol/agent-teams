@@ -31,6 +31,11 @@ const POLICY: { value: ProjectView["merge_policy"]; label: string }[] = [
   { value: "auto", label: $t("检查通过后自动合并") },
   { value: "manual", label: $t("等我验收") },
 ];
+const CI_MODE: { value: ProjectView["delivery"]["ci"]["mode"]; label: string }[] = [
+  { value: "checks", label: $t("等 CI 通过") },
+  { value: "background", label: $t("后台兜底") },
+  { value: "off", label: $t("不看 CI") },
+];
 const MERGE = [
   { value: "squash", label: "squash" },
   { value: "merge", label: "merge commit" },
@@ -88,6 +93,19 @@ const MERGE = [
         @update:model-value="(v: ProjectView['merge_policy']) => update.mutate({ merge_policy: v })"
       >
         <el-option v-for="m in POLICY" :key="m.value" :value="m.value" :label="m.label" />
+      </el-select>
+    </Row>
+    <Row
+      :title="$t('GitHub CI')"
+      :desc="$t('等 CI 通过：合并队列和 PR 都等检查全绿。后台兜底：不等 CI，失败时通知组长（讨论串结束后通知统筹）。不看 CI：完全不读检查。')"
+    >
+      <el-select
+        :model-value="project.delivery.ci.mode"
+        :aria-label="$t('GitHub CI')"
+        class="at-select-36 at-raised !w-36"
+        @update:model-value="(v: ProjectView['delivery']['ci']['mode']) => update.mutate({ delivery: { ci: { mode: v } } })"
+      >
+        <el-option v-for="m in CI_MODE" :key="m.value" :value="m.value" :label="m.label" />
       </el-select>
     </Row>
     <Row :title="$t('合并方式')" :desc="$t('讨论串 PR 合并到基准分支时用。')">
