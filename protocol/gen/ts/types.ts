@@ -3805,6 +3805,19 @@ export interface CloseSubthreadInput {
   reason?: string;
 }
 /**
+ * Mark a thread of the project done, as the user's "resolve" does (its sessions close; the reason is kept as its summary). Only when the user asks for it, or the thread's work is clearly finished and it is only stuck in wrap-up. Refused while its PR waits for the user's review or a merge is running.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "CloseThreadInput".
+ */
+export interface CloseThreadInput {
+  no: ThreadNo;
+  /**
+   * Why it is closed (the user asked, the work was merged another way...).
+   */
+  reason?: string;
+}
+/**
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "PlanStep".
  */

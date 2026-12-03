@@ -785,3 +785,62 @@ func relayErr(err error) error {
 	}
 	return err
 }
+
+// maxAbsorbedFiles caps the files Absorbed looks up one by one (one contents call each).
+const maxAbsorbedFiles = 100
+
+// Absorbed reports whether every change head made since it left base is already in base: each
+// file the compare base...head lists has the same blob at base's head (a removed one is gone
+// there too). That is the case when the work reached base another way, such as a member branch's
+// pull request squash-merged into it, which leaves head with commits base has not got by
+// ancestry. A head with nothing beyond base is absorbed as well. Only GitHub repositories are
+// looked at (standalone Git repositories have no pull requests); too many files, or anything it
+// cannot tell, is false.
+func (g *GitHub) Absorbed(ctx context.Context, r Repo, base, head string) (bool, error) {
+	if r.git != nil {
+		return false, ErrUnsupported
+	}
+	var cmp struct {
+		Files []struct {
+			Filename         string `json:"filename"`
+			PreviousFilename string `json:"previous_filename"`
+			Status           string `json:"status"`
+			SHA              string `json:"sha"`
+		} `json:"files"`
+	}
+	if _, err := g.call(ctx, r, http.MethodGet, "/compare/"+url.PathEscape(base)+"..."+url.PathEscape(head), nil, &cmp); err != nil {
+		return false, err
+	}
+	if len(cmp.Files) > maxAbsorbedFiles {
+		return false, nil
+	}
+	for _, f := range cmp.Files {
+		want := f.SHA // "" = must be gone at base
+		if f.Status == "removed" {
+			want = ""
+		} else if want == "" {
+			return false, nil
+		}
+		if got, err := g.blobAt(ctx, r, f.Filename, base); err != nil || got != want {
+			return false, err
+		}
+		if f.Status == "renamed" && f.PreviousFilename != "" {
+			if got, err := g.blobAt(ctx, r, f.PreviousFilename, base); err != nil || got != "" {
+				return false, err
+			}
+		}
+	}
+	return true, nil
+}
+
+// blobAt is the blob sha of a file at ref ("" when it does not exist there).
+func (g *GitHub) blobAt(ctx context.Context, r Repo, path, ref string) (string, error) {
+	var out struct {
+		SHA string `json:"sha"`
+	}
+	_, err := g.call(ctx, r, http.MethodGet, "/contents/"+escapeRef(path)+"?ref="+url.QueryEscape(ref), nil, &out)
+	if Status(err) == http.StatusNotFound {
+		return "", nil
+	}
+	return out.SHA, err
+}

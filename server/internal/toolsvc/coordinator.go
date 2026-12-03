@@ -144,6 +144,34 @@ func (s *Service) threadStatus(ctx context.Context, tx *core.Tx, c *call) (Resul
 	return okJSON(statusText(out, phase), out), nil
 }
 
+// closeThread marks a thread of the project done for the coordinator (close_thread).
+func (s *Service) closeThread(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
+	var in protocol.CloseThreadInput
+	if err := c.decode(&in); err != nil {
+		return Result{}, err
+	}
+	t, err := core.ThreadByNo(ctx, tx, c.emp().ProjectID, int(in.No))
+	if err != nil {
+		return Result{}, refuse("no thread #%d", in.No)
+	}
+	if core.ThreadEnded(t.Status) {
+		return okText(fmt.Sprintf("thread #%d has already ended (%s)", t.No, t.Status)), nil
+	}
+	if t, err = core.LockThread(ctx, tx, t.ID); err != nil {
+		return Result{}, err
+	}
+	err = s.orch.CloseByCoordinator(ctx, tx, t, deref(in.Reason))
+	switch {
+	case errors.Is(err, orchestrator.ErrPRAwaiting):
+		return Result{}, refuse("the PR of thread #%d is waiting for the user's review, so it cannot be closed: the user accepts or rejects it", t.No)
+	case errors.Is(err, orchestrator.ErrMerging):
+		return Result{}, refuse("thread #%d is merging and cannot be closed: wait for the merge to end", t.No)
+	case err != nil:
+		return Result{}, err
+	}
+	return okText(fmt.Sprintf("thread #%d closed (done)", t.No)), nil
+}
+
 // statusOf is the thread's status for the coordinator; the phase is the state as the page shows
 // it (core.PhaseOf), told next to the raw status.
 func (s *Service) statusOf(ctx context.Context, tx *core.Tx, t core.Thread) (protocol.ThreadStatusResult, core.ThreadPhase, error) {

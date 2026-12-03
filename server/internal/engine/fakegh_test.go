@@ -34,10 +34,12 @@ type fakeGitHub struct {
 	pulls     map[string]*fakePR
 	prs       int
 	n         int
-	files     map[string]string   // "repo:path" → content, served by contents and git/trees at any ref
-	parents   map[string][]string // commit → parents (merges and created commits record theirs; tests declare others)
-	trees     map[string]string   // created commit → its tree (others: "tree-<sha>")
-	commits   []string            // commits created with POST git/commits, in order
+	files     map[string]string              // "repo:path" → content, served by contents and git/trees at any ref
+	parents   map[string][]string            // commit → parents (merges and created commits record theirs; tests declare others)
+	trees     map[string]string              // created commit → its tree (others: "tree-<sha>")
+	commits   []string                       // commits created with POST git/commits, in order
+	changed   map[string][]map[string]string // "repo:head" → the files compare base...head lists (with blob sha)
+	blobs     map[string]string              // "repo:ref:path" → blob sha the contents API gives at that ref
 
 	latency    time.Duration  // added to every request (a slow GitHub)
 	mergeFail  map[string]int // "repo#n" → HTTP status PUT .../merge answers instead of merging
@@ -49,7 +51,7 @@ type fakeGitHub struct {
 func newFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
 	f := &fakeGitHub{refs: map[string]string{"o/r:main": "sha-main", "o/web:main": "sha-web-main", "o/web:dev": "sha-web-dev"},
 		conflicts: map[string]bool{}, mergeFail: map[string]int{}, checks: map[string][]map[string]any{}, pulls: map[string]*fakePR{}, files: map[string]string{},
-		parents: map[string][]string{}, trees: map[string]string{}}
+		parents: map[string][]string{}, trees: map[string]string{}, changed: map[string][]map[string]string{}, blobs: map[string]string{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /user", f.user)
 	mux.HandleFunc("GET /repos/{o}/{r}", func(w http.ResponseWriter, r *http.Request) {
@@ -195,11 +197,19 @@ func (f *fakeGitHub) compare(w http.ResponseWriter, r *http.Request) {
 	spec := r.PathValue("spec")
 	base, head, _ := strings.Cut(spec, "...")
 	repo := repoOf(r)
+	branch := head
 	if sha, ok := f.refIn(repo, base); ok {
 		base = sha
 	}
 	if sha, ok := f.refIn(repo, head); ok {
 		head = sha
+	}
+	f.mu.Lock()
+	files, ok := f.changed[repo+":"+branch]
+	f.mu.Unlock()
+	if ok {
+		write(w, 200, map[string]any{"ahead_by": 1, "files": files, "status": "diverged"})
+		return
 	}
 	status := f.relation(base, head)
 	if base == head || (strings.HasPrefix(base, "sha-merge-") && (head == "sha-main" || head == "sha-web-main" || head == "sha-web-dev")) {
@@ -345,7 +355,12 @@ func (f *fakeGitHub) setFile(repo, path, content string) {
 func (f *fakeGitHub) contents(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	text, ok := f.files[repoOf(r)+":"+r.PathValue("path")]
+	blob, isBlob := f.blobs[repoOf(r)+":"+r.URL.Query().Get("ref")+":"+r.PathValue("path")]
 	f.mu.Unlock()
+	if isBlob {
+		write(w, 200, map[string]string{"type": "file", "sha": blob})
+		return
+	}
 	if !ok {
 		write(w, 404, map[string]string{"message": "Not Found"})
 		return

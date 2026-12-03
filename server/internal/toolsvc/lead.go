@@ -434,9 +434,27 @@ func (s *Service) finish(ctx context.Context, tx *core.Tx, c *call) (Result, err
 	case finishDelivered:
 		return okText(note + "Summary recorded. The changes are on the thread branch " + t.Branch + " of a standalone Git repository (no PRs there: pushing the thread branch delivers them): now write the final report to the user (branch name, what changed, test results); when the turn ends the thread ends (done)."), nil
 	case finishNeedsPR:
-		return okText(note + "Summary recorded. The thread has code changes and no PR yet: call open_pr(title, body); the platform then wraps up as the project is set up (done when the PR checks pass, automatic merge, or the user's acceptance)."), nil
+		return Result{Later: func(ctx context.Context) Result { return s.finishAbsorbed(ctx, t.ID, note) }}, nil
 	}
 	return okText(strings.TrimPrefix(note+"\n"+answer, "\n")), nil
+}
+
+// finishAbsorbed runs after finish found thread branches without a PR: those whose changes are all
+// in their base already (merged another way, such as a member branch's own PR) are forgotten, and
+// when none is left the thread ends as one without changes; otherwise the lead opens the PR.
+func (s *Service) finishAbsorbed(ctx context.Context, threadID, note string) Result {
+	left, err := s.deliv.ForgetAbsorbed(ctx, threadID)
+	if err != nil {
+		return failure(err)
+	}
+	if len(left) > 0 {
+		return okText(note + "Summary recorded. The thread has code changes and no PR yet (" + strings.Join(left, ", ") +
+			"): call open_pr(title, body); the platform then wraps up as the project is set up (done when the PR checks pass, automatic merge, or the user's acceptance).")
+	}
+	if err := s.deliv.FinishCalled(ctx, threadID, true); err != nil {
+		return failure(err)
+	}
+	return okText(note + "Summary recorded. Everything on the thread branch is already in the base branch (merged another way), so no PR is needed: now write the final report to the user as the last reply of this turn; when the turn ends the thread ends (done).")
 }
 
 // idleStatus are the unfinished task states nobody is working in: finish cancels them, since

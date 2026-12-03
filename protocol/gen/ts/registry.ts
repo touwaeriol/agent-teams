@@ -148,6 +148,7 @@ export interface ToolInputs {
   cancel_task: T.CancelTaskInput;
   close_question: T.CloseQuestionInput;
   close_subthread: T.CloseSubthreadInput;
+  close_thread: T.CloseThreadInput;
   complete_task: T.CompleteTaskInput;
   drop_group: T.DropGroupInput;
   end_meeting: T.EndMeetingInput;
@@ -204,6 +205,7 @@ export interface ToolResults {
   cancel_task: unknown;
   close_question: unknown;
   close_subthread: unknown;
+  close_thread: unknown;
   complete_task: T.CompleteTaskResult;
   drop_group: unknown;
   end_meeting: unknown;
@@ -316,6 +318,13 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     requires: null,
     description: "End one of your subthreads as done (its sessions close; the reason is kept as its summary). Refused while its PR waits for the user's review or is being merged.",
     input_schema: {"description":"End one of your subthreads as done (its sessions close; the reason is kept as its summary). Refused while its PR waits for the user's review or is being merged.","type":"object","required":["no"],"additionalProperties":false,"properties":{"no":{"description":"Thread number inside the project (#12).","type":"integer","minimum":1},"reason":{"description":"Why it is closed (no longer needed, result received...).","type":"string","maxLength":2000}}},
+  },
+  close_thread: {
+    tiers: ["coordinator"],
+    blocking: [],
+    requires: null,
+    description: "Mark a thread of the project done, as the user's \"resolve\" does (its sessions close; the reason is kept as its summary). Only when the user asks for it, or the thread's work is clearly finished and it is only stuck in wrap-up. Refused while its PR waits for the user's review or a merge is running.",
+    input_schema: {"description":"Mark a thread of the project done, as the user's \"resolve\" does (its sessions close; the reason is kept as its summary). Only when the user asks for it, or the thread's work is clearly finished and it is only stuck in wrap-up. Refused while its PR waits for the user's review or a merge is running.","type":"object","required":["no"],"additionalProperties":false,"properties":{"no":{"description":"Thread number inside the project (#12).","type":"integer","minimum":1},"reason":{"description":"Why it is closed (the user asked, the work was merged another way...).","type":"string","maxLength":2000}}},
   },
   complete_task: {
     tiers: ["member"],

@@ -3,6 +3,7 @@
 "open_thread":[{"title":"Employee comms","brief":"Implement mail and questions.","roles":["dev","qa"]},{"title":"Login fix","brief":"Fix the login redirect.","message_id":42}],
 "list_threads":[{},{"status":"running"}],
 "thread_status":[{"no":12}],
+"close_thread":[{"no":12},{"no":12,"reason":"Merged through the members' own PRs."}],
 "message_thread":[{"no":12,"text":"Please prioritise the API."},{"no":12,"text":"Please prioritise the API.","attachments":["img_01jd3v0000000000000000att1"]}],
 "forward_to_thread":[{"thread_no":12,"message_ids":[481,482],"note":"Follow-up on the login page."},{"new_thread":{"title":"Dark mode"},"latest":1}],
 "ask_user":[{"question":"Which database?","options":["PostgreSQL","SQLite"]},{"question":"OK to deploy?"},{"questions":[{"question":"Switch sessions to Valkey tokens too?","header":"Sessions","options":[{"label":"Switch too","description":"Drop JWT and refresh; everyone signs in again.","recommended":true},{"label":"Keep JWT","description":"Only new logins use Valkey."}]},{"question":"Which checks should run?","header":"Checks","multi_select":true,"options":[{"label":"Unit"},{"label":"E2E"},{"label":"Lint"}]}]},{"questions":[{"question":"Ship now?","header":"Release","options":[{"label":"Yes"},{"label":"No"}]}],"via":"AskUserQuestion"}],
@@ -56,6 +57,7 @@
 "invalid": {
 "open_thread":[{"title":"x"}],
 "thread_status":[{"no":0}],
+"close_thread":[{"no":12,"why":"x"}],
 "set_status":[{"text":"x","kind":"shout"}],
 "assign_task":[{"assignee":"dev","instruction":"x","main":"API","depends_on":["task-3"]},{"assignee":"dev","instruction":"x","main":"API","group":"m3"},{"assignee":"dev","instruction":"x","main":"API","group":"g 1"},{"assignee":"dev","instruction":"x","main":"API","target_branch":"thread/93/dev-1"}],
 "start_meeting":[{"topic":"x","main":"API","participants":["reviewer-1"]},{"topic":"x","main":"API","participants":["a","b"],"refs":[{"sha":"abc1234"}]}],

@@ -140,6 +140,7 @@ const (
 	ToolCancelTask         = "cancel_task"
 	ToolCloseQuestion      = "close_question"
 	ToolCloseSubthread     = "close_subthread"
+	ToolCloseThread        = "close_thread"
 	ToolCompleteTask       = "complete_task"
 	ToolDropGroup          = "drop_group"
 	ToolEndMeeting         = "end_meeting"
@@ -219,6 +220,10 @@ var Tools = map[string]ToolMeta{
 	ToolCloseSubthread: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(CloseSubthreadInput) }, NewResult: nil,
+	},
+	ToolCloseThread: {
+		Tiers: []Tier{TierCoordinator}, Blocking: nil, Requires: "",
+		NewInput: func() any { return new(CloseThreadInput) }, NewResult: nil,
 	},
 	ToolCompleteTask: {
 		Tiers: []Tier{TierMember}, Blocking: nil, Requires: "",
