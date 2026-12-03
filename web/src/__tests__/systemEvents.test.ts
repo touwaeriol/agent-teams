@@ -10,7 +10,7 @@ import type { EventMeta, MessageView } from "@/api/views";
 import SystemEvent from "@/components/app/SystemEvent.vue";
 import SystemEventGroup from "@/components/app/SystemEventGroup.vue";
 import { chatBlocks, coordinatorShows, GROUP_MIN, platformCheck, sessionChat, threadChat } from "@/lib/chat";
-import { eventKind, eventLinks, eventOf, eventShown, eventStatus, EVENT_KINDS, groupIcons, PAGE_EVENTS } from "@/lib/events";
+import { eventKind, eventLinks, eventOf, eventShown, eventStatus, eventType, EVENT_KINDS, groupIcons, PAGE_EVENTS } from "@/lib/events";
 import { seekAnchor, useJumpToMessage } from "@/lib/jump";
 import { message } from "./fixtures";
 
@@ -35,6 +35,9 @@ describe("eventOf", () => {
   it("every type has a row in the table; an unknown type draws as a platform notice", () => {
     for (const k of Object.values(EVENT_KINDS)) expect(k.label).toBeTruthy();
     expect(eventKind("from-a-newer-server")).toBe(EVENT_KINDS.notice);
+    expect(eventType("constructor")).toBe("notice");
+    expect(eventType("toString")).toBe("notice");
+    expect(eventType("wake")).toBe("wake");
   });
   it("links to the thread and the deliverable it refers to", () => {
     expect(eventLinks({ type: "comment", title: "x", ref: { deliverable_id: "dl_1", thread_no: 4 } }, "p1").map((l) => l.to)).toEqual(["/projects/p1/threads/4", "/projects/p1/deliverables/dl_1"]);
@@ -185,6 +188,34 @@ describe("SystemEventGroup", () => {
     expect(await jump({ message: "2" }, { quiet: true })).toBe(true);
     expect(w.find("#msg-2").exists()).toBe(true);
     expect(scroll).toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+  it("a cancelled jump leaves no anchor behind: a group mounted afterwards stays folded", async () => {
+    const ms = [ev("1", { type: "wake" }), ev("2", { type: "thread_status" }), ev("3", { type: "check" })];
+    let release!: () => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://x");
+      if (url.searchParams.get("before")) await new Promise<void>((r) => (release = r));
+      return Response.json({ items: [message("50")], next_cursor: url.searchParams.get("before") ? null : "50" });
+    });
+    Element.prototype.scrollIntoView = vi.fn();
+    let api!: ReturnType<typeof useJumpToMessage>;
+    const Harness = defineComponent({
+      setup() {
+        api = useJumpToMessage(() => "c8");
+        return () => h("div");
+      },
+    });
+    mountWith(Harness, {});
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    const pending = api.jump({ message: "2" }, { quiet: true });
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    api.cancel();
+    release();
+    expect(await pending).toBe(false);
+    const w = mountWith(SystemEventGroup, { messages: ms, pid: "p1" });
+    await w.vm.$nextTick();
+    expect(w.find("#msg-2").exists()).toBe(false);
     vi.restoreAllMocks();
   });
 });
