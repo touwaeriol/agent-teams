@@ -11,7 +11,7 @@ import SystemEvent from "@/components/app/SystemEvent.vue";
 import SystemEventGroup from "@/components/app/SystemEventGroup.vue";
 import { chatBlocks, coordinatorShows, GROUP_MIN, platformCheck, sessionChat, threadChat } from "@/lib/chat";
 import { eventKind, eventLinks, eventOf, eventShown, eventStatus, eventType, EVENT_KINDS, groupIcons, PAGE_EVENTS } from "@/lib/events";
-import { seekAnchor, useJumpToMessage } from "@/lib/jump";
+import { releaseAnchor, seekAnchor, useJumpToMessage } from "@/lib/jump";
 import { message } from "./fixtures";
 
 const ev = (id: string, event: Partial<EventMeta> & Pick<EventMeta, "type">, patch: Partial<MessageView> = {}) =>
@@ -164,13 +164,13 @@ describe("SystemEventGroup", () => {
   it("unfolds when a jump looks for an event inside it", async () => {
     const ms = [ev("1", { type: "wake" }), ev("2", { type: "thread_status" }), ev("3", { type: "check" })];
     const w = mountWith(SystemEventGroup, { messages: ms, pid: "p1" });
-    seekAnchor("msg-9");
+    releaseAnchor(seekAnchor("msg-9"));
     await w.vm.$nextTick();
     expect(w.find("#msg-2").exists()).toBe(false);
-    seekAnchor("msg-2");
+    const token = seekAnchor("msg-2");
     await w.vm.$nextTick();
     expect(w.find("#msg-2").exists()).toBe(true);
-    seekAnchor(null);
+    releaseAnchor(token);
   });
   it("?msg=<id> into a folded group: the jump unfolds it, then finds and scrolls to the event", async () => {
     const ms = [ev("1", { type: "wake" }), ev("2", { type: "thread_status" }), ev("3", { type: "check" })];
@@ -216,6 +216,39 @@ describe("SystemEventGroup", () => {
     const w = mountWith(SystemEventGroup, { messages: ms, pid: "p1" });
     await w.vm.$nextTick();
     expect(w.find("#msg-2").exists()).toBe(false);
+    vi.restoreAllMocks();
+  });
+  it("the same target jumped to twice: the first jump, replaced, leaves the second's anchor, so a group loaded later unfolds", async () => {
+    const ms = [ev("1", { type: "wake" }), ev("2", { type: "thread_status" }), ev("3", { type: "check" })];
+    const releases: (() => void)[] = [];
+    let hold = true;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://x");
+      if (hold && url.searchParams.get("before")) await new Promise<void>((r) => releases.push(r));
+      return Response.json({ items: [message("50")], next_cursor: "50" });
+    });
+    Element.prototype.scrollIntoView = vi.fn();
+    let api!: ReturnType<typeof useJumpToMessage>;
+    const Harness = defineComponent({
+      setup() {
+        api = useJumpToMessage(() => "c7");
+        return () => h("div");
+      },
+    });
+    mountWith(Harness, {});
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    const first = api.jump({ message: "2" }, { quiet: true });
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    const second = api.jump({ message: "2" }, { quiet: true });
+    await new Promise((r) => setTimeout(r, 20));
+    hold = false;
+    releases.splice(0).forEach((r) => r());
+    expect(await first).toBe(false);
+    // The group arrives with an older page while the second jump is still looking.
+    const w = mountWith(SystemEventGroup, { messages: ms, pid: "p1" });
+    await w.vm.$nextTick();
+    expect(w.find("#msg-2").exists()).toBe(true);
+    expect(await second).toBe(true);
     vi.restoreAllMocks();
   });
 });

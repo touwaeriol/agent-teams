@@ -35,8 +35,16 @@ const listeners = new Map<string, Set<JumpHandlers>>();
 /** The anchor a jump is looking for: folded content holding it (a group of system events) unfolds to show it. */
 const sought = ref<string | null>(null);
 export const soughtAnchor = () => sought.value;
-export const seekAnchor = (id: string | null) => {
+/** Who set the anchor: only that jump's seek clears it (a newer jump, even to the same target, keeps its own). */
+let seeks = 0;
+let owner = 0;
+/** Sets the anchor; returns the token releaseAnchor takes. */
+export const seekAnchor = (id: string): number => {
   sought.value = id;
+  return (owner = ++seeks);
+};
+export const releaseAnchor = (token: number) => {
+  if (owner === token) sought.value = null;
 };
 
 /** True while a jump in `cid` is still locating or scrolling to its target. */
@@ -131,7 +139,7 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
     latest.set(c, run);
     activeRun.set(c, run);
     mine = { c, run };
-    seekAnchor(id);
+    const seek = seekAnchor(id);
     let landed = false;
     const current = () => latest.get(c) === run && toValue(cid) === c;
     try {
@@ -158,8 +166,8 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
       }
     } finally {
       if (mine?.c === c && mine.run === run) mine = undefined;
-      // Even a cancelled or replaced jump drops its anchor (a newer jump has set its own).
-      if (soughtAnchor() === id) seekAnchor(null);
+      // Even a cancelled jump drops its anchor; one a newer jump has set again stays.
+      releaseAnchor(seek);
       if (current()) {
         loading.delete(c);
         activeRun.delete(c);
