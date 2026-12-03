@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-teams.dev/schemas/tools/complete_task.json",
   "title": "CompleteTaskInput",
-  "description": "Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it.",
+  "description": "Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it. With code changes, put the local checks you ran (commands and results) in summary.",
   "x-tool": {
     "tiers": [
       "member"
