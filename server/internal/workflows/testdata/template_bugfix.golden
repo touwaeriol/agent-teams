@@ -13,7 +13,7 @@ flowchart LR
   s5["等用户确认修法<br/>user approval"]
   s6["修复和回归测试<br/>work"]
   s7["代码审核<br/>review"]
-  s8["合并、开 PR、本地检查<br/>review"]
+  s8["合并、开 PR、检查<br/>review"]
   s9["等用户授权部署<br/>user approval · optional"]
   s10["部署更新服务<br/>work · optional"]
   s11["验证关闭<br/>review"]
@@ -28,7 +28,7 @@ flowchart LR
   s7 --> s8
   s5 -.->|"不同意：重出方案"| s4
   s7 -.->|"不通过"| s6
-  s8 -.->|"本地检查失败"| s6
+  s8 -.->|"检查失败"| s6
   s8 -->|"需要更新服务"| s9
   s8 -->|"不需要更新服务"| s11
   s9 --> s10
@@ -59,27 +59,27 @@ Each step in detail (in flow order):
    then → 修复和回归测试; on failure, back to → 选修法 (不同意：重出方案)
 6. 修复和回归测试 (work)
    Instructions: 改代码，补回归测试。
-   做完的标准：复现用例修前失败、修后通过；按改动范围在本地跑过 CI 对应的检查（语法、类型、lint、相关测试）并通过，命令和结果写进 complete_task，已提交推送。
+   做完的标准：复现用例修前失败、修后通过；按改动范围跑过检查（语法、类型、lint、相关测试等）并通过，跑了什么、结果如何写进 complete_task，已提交推送。
    Join: waits only for the branch actually taken among "选修法", "等用户确认修法" (conditional).
    then → 代码审核
 7. 代码审核 (review)
-   Instructions: 审查修复。编码规范：抽象、复用、解耦、低嵌套、简洁、低侵入；回归测试确实覆盖根因；核对本地检查结果。
-   做完的标准：审核通过；不通过或本地检查没写、没通过，退回修复。
-   then → 合并、开 PR、本地检查; on failure, back to → 修复和回归测试 (不通过)
-8. 合并、开 PR、本地检查 (review)
-   Instructions: 合并分支，在合并后的提交上跑本地检查，通过就开 PR，不等 GitHub CI（后台兜底，失败了平台通知组长派修复，不挡合并和部署）。
-   做完的标准：本地检查全部通过、PR 已开；失败退回修复。
-   take only one by condition: if 需要更新服务 → 等用户授权部署; if 不需要更新服务 → 验证关闭; on failure, back to → 修复和回归测试 (本地检查失败)
+   Instructions: 审查修复。编码规范：抽象、复用、解耦、低嵌套、简洁、低侵入；回归测试确实覆盖根因；核对检查结果。
+   做完的标准：审核通过；不通过或检查结果没写、没通过，退回修复。
+   then → 合并、开 PR、检查; on failure, back to → 修复和回归测试 (不通过)
+8. 合并、开 PR、检查 (review)
+   Instructions: 合并分支，在合并后的提交上跑检查，通过就开 PR。
+   做完的标准：检查全部通过、PR 已开；失败退回修复。
+   take only one by condition: if 需要更新服务 → 等用户授权部署; if 不需要更新服务 → 验证关闭; on failure, back to → 修复和回归测试 (检查失败)
 9. 等用户授权部署 (user approval, optional, do it only when needed)
    Instructions: 需要更新服务时，说明修复内容和目标机器，请用户授权。
    做完的标准：用户明确说部署。
    then → 部署更新服务
 10. 部署更新服务 (work, optional, do it only when needed)
-   Instructions: 部署前在要部署的提交上跑一次全量本地检查（以它为准）、备份数据库，然后更新服务。
+   Instructions: 部署前在要部署的提交上做一次全量检查、备份数据库，然后更新服务。
    做完的标准：修复已上线。
    then → 验证关闭
 11. 验证关闭 (review)
    Instructions: 按原来的复现步骤再走一遍，写关闭说明。
    做完的标准：问题不再出现；还在就回去重新定位。
-   Join: waits only for the branch actually taken among "合并、开 PR、本地检查", "部署更新服务" (conditional).
+   Join: waits only for the branch actually taken among "合并、开 PR、检查", "部署更新服务" (conditional).
    on failure, back to → 定位根因 (没修好：重新定位)
