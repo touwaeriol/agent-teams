@@ -2,7 +2,6 @@ package engine_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -121,7 +120,15 @@ const readyLike = "（平台）[Thread #1 · 可以收尾]%"
 // reminded waits for the n-th "可以收尾" reminder to the lead.
 func (c *acceptCase) reminded(t *testing.T, n int) {
 	t.Helper()
-	eventually(t, fmt.Sprintf("reminder %d", n), func() bool { return countMessages(t, c.w, c.thread.ID, readyLike) >= n })
+	deadline := time.Now().Add(15 * time.Second)
+	for countMessages(t, c.w, c.thread.ID, readyLike) < n {
+		if time.Now().After(deadline) {
+			th := c.row(t)
+			t.Fatalf("no reminder %d: status %s pr_state %q ready %v pending %v tasks %+v", n, th.Status, th.PRState,
+				th.FinishNudgedAt, th.DonePendingAt, c.view(t).Counts)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	if got := countMessages(t, c.w, c.thread.ID, readyLike); got != n {
 		t.Fatalf("reminders %d, want %d", got, n)
 	}
@@ -304,30 +311,50 @@ func (c *acceptCase) checks(conclusion string) {
 	})
 }
 
-// TestResubmitAfterCIFail: review → failed checks → running (lead told) → lead fixes and calls
-// finish → review again → checks pass → the lead is reminded (the turn's end ends nothing: the
-// first finish could not end it) → finish again → done.
+// TestResubmitAfterCIFail: review → failed checks → running (lead told) → the lead fixes CI and
+// calls finish → review again; finish reads the checks itself, so with them passing the thread
+// ends when that turn ends.
 func TestResubmitAfterCIFail(t *testing.T) {
 	c, lead := newEndCase(t, "总结")
 	c.checks("failure")
 	c.update(t, map[string]any{"status": "review"})
 	lead.expectSend("[Thread #1 · CI 失败]")
 	c.waitFor(t, "back to running", func(v core.ThreadView) bool { return v.Status == "running" })
+	c.checks("success") // the lead fixed CI
 	turnStarted(lead)
 	res := lead.mustCall("finish", map[string]string{"summary": "修好了 CI"})
 	if !strings.Contains(text(res), "resubmitted for acceptance") || !strings.Contains(text(res), "left for a person to merge") ||
-		!strings.Contains(text(res), "cannot end yet: the PR checks have not passed yet") {
+		!strings.Contains(text(res), "The end conditions hold") {
 		t.Fatalf("finish result %q", text(res))
 	}
 	v := c.view(t)
 	if v.Status != "review" || v.PRState != "open" || v.MergeError != nil {
 		t.Fatalf("after finish: %s %q %v", v.Status, v.PRState, mergeError(v))
 	}
-	finalReply(lead, "CI 修好了，等检查")
-	c.checks("success") // the lead fixed CI
+	c.stays(t, "review", 600*time.Millisecond) // the lead is still in its turn
+	finalReply(lead, "最终汇报：CI 修好了")
+	c.waitFor(t, "done after the turn", func(v core.ThreadView) bool { return v.Status == "done" })
+}
+
+// TestFinishBeforeChecksPass: finish while the PR checks still run records the summary and says
+// what is missing; the turn's end ends nothing, the passing checks only remind the lead.
+func TestFinishBeforeChecksPass(t *testing.T) {
+	c, lead := newEndCase(t, "")
+	c.set(func(gh *fakeGitHub) {
+		gh.checks["sha-thread"] = []map[string]any{{"name": "verify", "status": "in_progress"}}
+	})
+	c.update(t, map[string]any{"status": "review"})
+	turnStarted(lead)
+	res := lead.mustCall("finish", map[string]string{"summary": "等 CI"})
+	if !strings.Contains(text(res), "cannot end yet: the PR checks have not passed yet") {
+		t.Fatalf("finish result %q", text(res))
+	}
+	finalReply(lead, "等 CI 结果")
+	c.stays(t, "review", 800*time.Millisecond)
+	c.checks("success")
 	c.reminded(t, 1)
 	c.stays(t, "review", 800*time.Millisecond)
-	finishInTurn(t, lead, "修好了 CI", "最终汇报：CI 修好了", c.status(t))
+	finishInTurn(t, lead, "CI 过了", "最终汇报", c.status(t))
 }
 
 // TestResubmitAfterReject: manual acceptance rejected → running → open_pr again resubmits (no
@@ -449,6 +476,7 @@ func TestMergedThenTaskDoesNotEnd(t *testing.T) {
 	var task protocol.AssignTaskResult
 	_ = json.Unmarshal(*res.Structured, &task)
 	finalReply(lead, "PR 合并了，补派了文档任务")
+	eventually(t, "ready mark dropped", func() bool { return c.row(t).FinishNudgedAt == nil })
 	c.stays(t, "running", 800*time.Millisecond)
 	turnStarted(lead)
 	lead.mustCall("cancel_task", map[string]any{"task_id": string(task.TaskID), "reason": "文档写好了"})

@@ -311,30 +311,31 @@ func TestAcceptLoopChecksFail(t *testing.T) {
 }
 
 // TestMergePolicyPR: under merge_policy pr (the default) a thread in review waits on nobody: once
-// its PR's checks pass it is done with the PR left open and unmerged; a person merging it on
-// GitHub later only records pr_state merged.
+// its PR's checks pass its lead is reminded to wrap up (finish_ready_at) with the PR left open and
+// unmerged; nothing ends the thread by itself (#103), and a person merging the PR on GitHub only
+// records pr_state merged.
 func TestMergePolicyPR(t *testing.T) {
 	c := newAcceptCase(t, "pr", "review")
 	if v := c.view(t); v.MergePolicy != "pr" {
 		t.Fatalf("merge_policy %q", v.MergePolicy)
 	}
-	v := c.waitFor(t, "done with the PR open", func(v core.ThreadView) bool { return v.Status == "done" })
-	if v.PRState != "open" || v.Counts.Waiting != 0 || c.mergeCalls() != 0 {
-		t.Fatalf("pr policy: pr_state %q waiting %d merges %d", v.PRState, v.Counts.Waiting, c.mergeCalls())
+	v := c.waitFor(t, "ready with the PR open", func(v core.ThreadView) bool { return v.FinishReadyAt != nil })
+	if v.Status != "review" || v.PRState != "open" || v.Counts.Waiting != 0 || c.mergeCalls() != 0 {
+		t.Fatalf("pr policy: %s pr_state %q waiting %d merges %d", v.Status, v.PRState, v.Counts.Waiting, c.mergeCalls())
 	}
 	c.set(func(gh *fakeGitHub) { gh.pulls["o/r#"+itoa(c.pr)].merged = true })
 	payload, _ := json.Marshal(map[string]any{"action": "closed", "pull_request": map[string]any{"html_url": prURL("o/r", c.pr), "merged": true}})
 	if err := c.w.e.Delivery.GitHubEvent(c.w.ctx, "pull_request", payload); err != nil {
 		t.Fatal(err)
 	}
-	if v := c.view(t); v.Status != "done" || v.PRState != "merged" {
-		t.Fatalf("after the person merged: %s %q", v.Status, v.PRState)
+	if v := c.view(t); v.Status != "review" || v.PRState != "merged" || v.FinishReadyAt == nil {
+		t.Fatalf("after the person merged: %s %q ready %v", v.Status, v.PRState, v.FinishReadyAt)
 	}
 }
 
-// TestMergePolicyWaitsForQuestions: a thread whose PR passed its checks is neither finished (pr)
-// nor merged (auto) while a question card waits on the user; once it is answered the merge loop
-// goes on as usual.
+// TestMergePolicyWaitsForQuestions: a thread whose PR passed its checks is neither reported ready
+// (pr) nor merged (auto) while a question card waits on the user; once it is answered the merge
+// loop goes on as usual (ready, and merged under auto; the thread itself does not end).
 func TestMergePolicyWaitsForQuestions(t *testing.T) {
 	for policy, merges := range map[string]int{"pr": 0, "auto": 1} {
 		t.Run(policy, func(t *testing.T) {
@@ -353,8 +354,8 @@ func TestMergePolicyWaitsForQuestions(t *testing.T) {
 				t.Fatal(err)
 			}
 			time.Sleep(600 * time.Millisecond) // a few loop ticks
-			if v := c.view(t); v.Status != "review" || c.mergeCalls() != 0 {
-				t.Fatalf("%s with an open question: status %s merges %d", policy, v.Status, c.mergeCalls())
+			if v := c.view(t); v.Status != "review" || c.mergeCalls() != 0 || v.FinishReadyAt != nil {
+				t.Fatalf("%s with an open question: status %s merges %d ready %v", policy, v.Status, c.mergeCalls(), v.FinishReadyAt)
 			}
 			if err := c.w.e.Core.InTx(c.w.ctx, func(tx *core.Tx) error {
 				return tx.Gorm(c.w.ctx).Table("at_questions").Where("conversation_id = ? AND id = ?", q.ConversationID, q.ID).
@@ -362,7 +363,9 @@ func TestMergePolicyWaitsForQuestions(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			c.waitFor(t, "done once answered", func(v core.ThreadView) bool { return v.Status == "done" })
+			if v := c.waitFor(t, "ready once answered", func(v core.ThreadView) bool { return v.FinishReadyAt != nil }); v.Status != "review" {
+				t.Fatalf("%s: status %s", policy, v.Status)
+			}
 			if c.mergeCalls() != merges {
 				t.Fatalf("%s: merges %d", policy, c.mergeCalls())
 			}
