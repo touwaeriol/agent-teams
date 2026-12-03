@@ -168,11 +168,35 @@ describe("threadPhase", () => {
     expect(threadPhase(thread(1, { status: "review", merge_policy: "pr" })).note).toBe("等检查通过");
     expect(threadPhase(thread(1, { status: "review", merge_policy: "auto" })).note).toBe("检查通过后自动合并");
     expect(threadPhase(thread(1, { status: "review", merge_policy: "pr", counts: counts({ tasks_open: 1 }) })).note).toBe("等检查通过，还有 1 个小任务没结束");
-    expect(threadPhase(thread(1, { status: "review", merge_policy: "pr", pr_state: "merged" })).note).toBe("已合并，等收尾");
+    expect(threadPhase(thread(1, { status: "review", merge_policy: "pr", pr_state: "merged" })).note).toBe("已合并，等组长收尾");
     expect(threadPhase(thread(1, { counts: counts({ tasks_open: 1 }) })).note).toBe("等成员处理任务");
     expect(threadPhase(thread(1, { lead_last: { text: "好了", at: "" } })).note).toBe("组长已回复，等你回复");
     expect(threadPhase(thread(1)).note).toBe("组长正在阅读任务");
     expect(threadPhase(thread(1, { status: "queued", queue_position: 2 })).note).toBe("排队中，前面还有 2 个");
     expect(threadPhase(thread(1, { status: "paused", pause_reason: "rate_limit" })).note).toBe("Claude 使用限额用完，已暂停");
+  });
+
+  it("work done and the lead reminded to finish (finish_ready_at) reads 进行中, waiting on the lead", () => {
+    const ready = { finish_ready_at: "2026-12-03T10:00:00Z", lead_last: replied, members: [leadIdle] };
+    for (const status of ["running", "waiting", "review"] as const) {
+      const p = threadPhase(thread(1, { ...ready, status, merge_policy: "pr" }));
+      expect([p.id, p.group, p.mark, p.note]).toEqual(["finishing", "active", "working", "工作已完成，等组长写最终汇报并收尾"]);
+    }
+    expect(threadKind(thread(1, ready))).toBe("doing");
+    expect(typingLine(thread(1, ready))).toEqual({ text: "工作已完成，等组长写最终汇报并收尾", spin: true });
+    // An acceptance or an open card still waits on the user first; finished threads stay finished.
+    expect(threadPhase(thread(1, { ...ready, status: "review", merge_policy: "manual" })).id).toBe("acceptance");
+    expect(threadPhase(thread(1, { ...ready, counts: counts({ waiting: 1 }) })).id).toBe("asking");
+    expect(threadPhase(thread(1, ready), new Map([[1, question("q", { thread_no: 1 })]])).id).toBe("asking");
+    expect(threadPhase(thread(1, { ...ready, status: "done" })).id).toBe("done");
+    expect(threadPhase(thread(1, { ...ready, status: "paused" })).id).toBe("paused");
+  });
+
+  it("without finish_ready_at nothing changes", () => {
+    for (const finish_ready_at of [null, undefined]) {
+      expect(threadPhase(thread(1, { finish_ready_at, lead_last: replied, members: [leadIdle] })).id).toBe("replied");
+      expect(threadPhase(thread(1, { finish_ready_at, status: "waiting" })).id).toBe("asking");
+      expect(threadPhase(thread(1, { finish_ready_at, status: "review", merge_policy: "pr" })).id).toBe("checks");
+    }
   });
 });
