@@ -33,18 +33,18 @@ type ciWatch struct {
 	CreatedAt time.Time
 }
 
-// watchCI starts watching a commit (once: a commit watched before is not watched again). A newer
-// thread branch head replaces the older ones: its checks cover them.
+// watchCI starts watching a commit (once: a commit watched before is not watched again). A new
+// thread branch head replaces the older ones (smaller ids): its checks cover them. An old head
+// seen again changes nothing, so it cannot drop a newer head.
 func watchCI(ctx context.Context, tx *core.Tx, t core.Thread, repo, sha, kind string, pr *int) error {
-	if kind == watchBranch {
-		err := tx.Gorm(ctx).Exec(`UPDATE at_ci_watch SET settled_at = now()
-			WHERE thread_id = ? AND repo = ? AND kind = 'branch' AND sha <> ? AND settled_at IS NULL`, t.ID, repo, sha).Error
-		if err != nil {
-			return err
-		}
+	var id int64
+	res := tx.Gorm(ctx).Raw(`INSERT INTO at_ci_watch (project_id, thread_id, repo, sha, pr_number, kind)
+		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id, repo, sha) DO NOTHING RETURNING id`, t.ProjectID, t.ID, repo, sha, pr, kind).Scan(&id)
+	if res.Error != nil || res.RowsAffected == 0 || kind != watchBranch {
+		return res.Error
 	}
-	return tx.Gorm(ctx).Exec(`INSERT INTO at_ci_watch (project_id, thread_id, repo, sha, pr_number, kind)
-		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id, repo, sha) DO NOTHING`, t.ProjectID, t.ID, repo, sha, pr, kind).Error
+	return tx.Gorm(ctx).Exec(`UPDATE at_ci_watch SET settled_at = now()
+		WHERE thread_id = ? AND repo = ? AND kind = 'branch' AND id < ? AND settled_at IS NULL`, t.ID, repo, id).Error
 }
 
 // watchInBackground is watchCI for a project whose CI runs in the background (nothing otherwise).

@@ -249,7 +249,7 @@ func (e *Engine) startEntry(ctx context.Context, t core.Thread, repo ghops.Repo,
 	if err != nil {
 		return err
 	}
-	if !d.Gates.MergeQueue || !RulesOf(d).Blocking() { // no trial when nothing waits for its CI
+	if !d.Gates.MergeQueue || d.CIInBackground() { // no trial when nothing waits for its CI
 		return e.directMerge(ctx, t, repo, entry)
 	}
 	head, err := e.gh.RefSHA(ctx, repo, t.Branch)

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 )
 
@@ -47,8 +48,10 @@ func TestBackgroundMergeSkipsCI(t *testing.T) {
 	if strings.Contains(strings.Join(c.gh.mergeLog(), ","), "mq/") {
 		t.Fatalf("a trial branch in background mode: %v", c.gh.mergeLog())
 	}
-	if p := c.leadOpen.Claude.SystemAppend; p == nil || !strings.Contains(*p, "GitHub CI runs in the background") {
-		t.Fatal("lead prompt lacks the background CI section")
+	for _, o := range []protocol.SessionOpen{c.leadOpen, c.devOpen} {
+		if !hasBackgroundSection(o) {
+			t.Fatalf("%s prompt lacks the background CI section", o.SessionID)
+		}
 	}
 	head, _ := c.gh.ref("thread/1-login")
 	c.gh.mu.Lock()
@@ -75,6 +78,28 @@ func TestBackgroundMergeSkipsCI(t *testing.T) {
 	time.Sleep(time.Second) // more merge loop ticks
 	if notes := coordinatorCINotes(t, c.w); len(notes) != 1 || !strings.Contains(notes[0], head2) {
 		t.Fatalf("coordinator notes %q", notes)
+	}
+}
+
+func hasBackgroundSection(o protocol.SessionOpen) bool {
+	return o.Claude != nil && o.Claude.SystemAppend != nil && strings.Contains(*o.Claude.SystemAppend, "## GitHub CI runs in the background")
+}
+
+// TestBlockingModesKeepTrialMerge: checks and off (with the merge_queue gate on) still merge
+// through an mq/ trial branch, and their prompts have no background CI section.
+func TestBlockingModesKeepTrialMerge(t *testing.T) {
+	for _, mode := range []string{"checks", "off"} {
+		t.Run(mode, func(t *testing.T) {
+			c := newMergeCase(t, map[string]any{"ci": map[string]any{"mode": mode}})
+			if !strings.Contains(strings.Join(c.gh.mergeLog(), ","), "mq/") {
+				t.Fatalf("no trial branch in %s mode: %v", mode, c.gh.mergeLog())
+			}
+			for _, o := range []protocol.SessionOpen{c.leadOpen, c.devOpen} {
+				if hasBackgroundSection(o) {
+					t.Fatalf("%s prompt has the background CI section in %s mode", o.SessionID, mode)
+				}
+			}
+		})
 	}
 }
 

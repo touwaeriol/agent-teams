@@ -34,6 +34,7 @@ type mergeCase struct {
 	b         *browser
 	lead, dev *fakeAgent
 	leadOpen  protocol.SessionOpen
+	devOpen   protocol.SessionOpen
 	events    *sse
 	thread    core.ThreadView
 	projectID string
@@ -72,10 +73,9 @@ func newMergeCaseWith(t *testing.T, delivery map[string]any, setup func(gh *fake
 	answerPrepares(t, w, c.n)
 	c.lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "页面", "status": "doing"}}})
 	c.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "写表单", "main": "页面"})
-	var devOpen protocol.SessionOpen
-	c.dev, devOpen = expectOpen(t, w, c.n, "dev-1")
+	c.dev, c.devOpen = expectOpen(t, w, c.n, "dev-1")
 	answerPrepares(t, w, c.n)
-	c.dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(c.dev.session), MsgID: devOpen.FirstMessage.MsgID})
+	c.dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(c.dev.session), MsgID: c.devOpen.FirstMessage.MsgID})
 	completeWithPush(t, w, gh, c.n, c.dev, "t1", "sha-dev-1")
 	c.lead.expectSend("[Task t1 · dev-1 · done]")
 	c.lead.mustCall("enqueue_merge", map[string]any{"task_id": "t1"})
