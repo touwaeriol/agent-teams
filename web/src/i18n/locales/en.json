@@ -1217,6 +1217,7 @@
   "已归档的项目不能调整顺序": "Archived projects can't be reordered",
   "已归档：侧栏收在“已归档”里。": "Archived: kept under \"Archived\" in the sidebar.",
   "已恢复": "Restored",
+  "已拒绝": "Rejected",
   "已挂载": "Mounted",
   "已提交，等节点确认后才算切换成功": "Submitted; the switch counts once the node confirms it",
   "已提交，等节点确认后才算切换成功。": "Submitted; the switch counts once the node confirms it.",

@@ -62,12 +62,13 @@ const STATUSES: Record<string, { label: string; cls: string }> = {
   late: { label: $t("延迟"), cls: TAG.warn },
   timeout: { label: $t("超时"), cls: TAG.warn },
   failed: { label: $t("失败"), cls: TAG.bad },
+  rejected: { label: $t("已拒绝"), cls: TAG.bad },
   cancelled: { label: $t("已取消"), cls: TAG.none },
   archived: { label: $t("已归档"), cls: TAG.none },
 };
 
 /** Statuses the user has to act on or look at: a folded group still names them. */
-const ATTENTION = new Set(["failed", "review", "waiting", "blocked", "timeout"]);
+const ATTENTION = new Set(["failed", "rejected", "review", "waiting", "blocked", "timeout"]);
 
 /** A folded group's summary of the statuses that need the user, worst first ("1 条失败"). */
 export function groupAttention(messages: Pick<MessageView, "meta">[]): { label: string; cls: string }[] {
