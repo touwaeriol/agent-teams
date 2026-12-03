@@ -173,9 +173,9 @@ func (e *Engine) Tick(ctx context.Context) {
 		}
 	}
 	e.prTick(ctx)
-	e.ciWatchTick(ctx)
 	e.doneTick(ctx)
 	e.panelTick(ctx)
+	e.ciWatchTick(ctx)
 }
 
 // step advances the first active entry of each repository of the thread by one state.
