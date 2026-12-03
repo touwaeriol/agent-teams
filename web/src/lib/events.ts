@@ -44,10 +44,11 @@ export const EVENT_KINDS: Record<EventType, EventKind> = {
   notice: { icon: Info, label: $t("平台") },
 };
 
-const FALLBACK: EventKind = EVENT_KINDS.notice;
+/** A known type as it is; an unknown one (a newer server) counts as a plain platform notice. */
+export const eventType = (type: string): EventType => (type in EVENT_KINDS ? (type as EventType) : "notice");
 
-/** The table row of a type; an unknown type (a newer server) draws as a plain platform notice. */
-export const eventKind = (type: string): EventKind => EVENT_KINDS[type as EventType] ?? FALLBACK;
+/** The table row of a type (an unknown type draws as a notice). */
+export const eventKind = (type: string): EventKind => EVENT_KINDS[eventType(type)];
 
 /** The small status tag after the title: label and Tailwind classes. */
 const TAG = { ok: "text-ok bg-ok/10", run: "text-info bg-info/10", warn: "text-warn bg-warn/10", bad: "text-bad bg-bad/10", none: "text-muted-foreground bg-raised" };
@@ -104,10 +105,13 @@ export const PAGE_EVENTS: Record<ChatPage, ReadonlySet<EventType>> = {
   session: new Set(["wake", "schedule", "notice"]),
 };
 
+/** Whether a page shows an event (by its type, an unknown one taken as a notice). */
+export const pageShows = (ev: EventMeta, page: ChatPage): boolean => PAGE_EVENTS[page].has(eventType(ev.type));
+
 /** Whether a chat shows this message as far as events go: a message that is not an event always passes. */
 export function eventShown(m: Pick<MessageView, "meta">, page: ChatPage): boolean {
   const ev = eventOf(m);
-  return !ev || PAGE_EVENTS[page].has(ev.type);
+  return !ev || pageShows(ev, page);
 }
 
 /** Where an event links to once unfolded: the thread, the deliverable. */
