@@ -30,6 +30,8 @@ type fakeGitHub struct {
 	refs      map[string]string
 	conflicts map[string]bool // "repo:head" whose merge conflicts
 	checks    map[string][]map[string]any
+	// anyChecks answers a commit missing from checks (nil: one passing check)
+	anyChecks []map[string]any
 	merges    []string // "repo:head→base"
 	pulls     map[string]*fakePR
 	prs       int
@@ -225,6 +227,9 @@ func (f *fakeGitHub) checkRuns(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	if !ok {
 		runs = []map[string]any{{"name": "verify", "status": "completed", "conclusion": "success", "html_url": "https://ci/1"}}
+		if f.anyChecks != nil {
+			runs = f.anyChecks
+		}
 	}
 	write(w, 200, map[string]any{"total_count": len(runs), "check_runs": runs})
 }
@@ -299,8 +304,12 @@ func (f *fakeGitHub) getPR(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	merged := pr.merged
 	f.mu.Unlock()
-	write(w, 200, map[string]any{"number": pr.number, "html_url": prURL(repoOf(r), pr.number), "state": "open", "merged": merged,
-		"mergeable": true, "head": map[string]string{"sha": head, "ref": pr.head}})
+	out := map[string]any{"number": pr.number, "html_url": prURL(repoOf(r), pr.number), "state": "open", "merged": merged,
+		"mergeable": true, "head": map[string]string{"sha": head, "ref": pr.head}}
+	if merged {
+		out["merge_commit_sha"] = fmt.Sprintf("sha-pr-%d-merge", pr.number)
+	}
+	write(w, 200, out)
 }
 
 func (f *fakeGitHub) mergePR(w http.ResponseWriter, r *http.Request) {

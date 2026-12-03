@@ -591,7 +591,9 @@ type PR struct {
 	Mergeable *bool  `json:"mergeable"`
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
-	Head      struct {
+	// MergeCommitSHA is the commit a merged pull request left on its base.
+	MergeCommitSHA string `json:"merge_commit_sha"`
+	Head           struct {
 		SHA string `json:"sha"`
 		Ref string `json:"ref"`
 	} `json:"head"`

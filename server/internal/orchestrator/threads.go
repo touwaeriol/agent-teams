@@ -665,6 +665,15 @@ func (o *Orchestrator) ProjectDeleting(ctx context.Context, tx *core.Tx, project
 	return o.closeProjectSessions(ctx, tx, projectID, "employee_removed")
 }
 
+// ReportUp tells the coordinator (a subthread's parent lead) about the thread without a status
+// change: "[Thread #12 · title · tag] line".
+func (o *Orchestrator) ReportUp(ctx context.Context, tx *core.Tx, t core.Thread, tag, line string) error {
+	if t.Solo() {
+		return nil
+	}
+	return o.notifyCoordinator(ctx, tx, t, tag, line)
+}
+
 // notifyCoordinator posts "[Thread #12 · title · review] <lead's latest>" to the coordinator; a
 // subthread's report goes to its parent's lead instead while the parent has not ended.
 func (o *Orchestrator) notifyCoordinator(ctx context.Context, tx *core.Tx, t core.Thread, next, line string) error {
