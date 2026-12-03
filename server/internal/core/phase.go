@@ -56,6 +56,14 @@ func PhaseOf(v ThreadView, mergesActive int) ThreadPhase {
 		}
 		return ph("acceptance", "待验收", "等用户验收")
 	}
+	if v.Counts.Waiting == 0 && !v.Solo && v.FinishReadyAt != nil && v.Active() {
+		// Work done, the lead has to wrap up (only the lead, the user or the coordinator end a
+		// thread, #103) — unless the lead is down, then the user has to look.
+		if note := leadDownNote(leadOf(v)); note != "" {
+			return ph("lead_down", "等你处理", note)
+		}
+		return ph("finishing", "进行中", "工作已完成，等组长写最终汇报并收尾")
+	}
 	if v.Status == "waiting" || v.Counts.Waiting > 0 {
 		return ph("asking", "等你处理", "有给用户的问题或审批卡片，等用户回答")
 	}
@@ -71,11 +79,6 @@ func PhaseOf(v ThreadView, mergesActive int) ThreadPhase {
 			note = v.PauseReason
 		}
 		return ph("paused", "已暂停", note)
-	}
-	if v.FinishReadyAt != nil {
-		return ph("finishing", "进行中", "工作已完成，等组长写最终汇报并收尾")
-	}
-	switch v.Status {
 	case "review":
 		note, ok := reviewNotes[v.MergePolicy]
 		if !ok {
@@ -100,28 +103,21 @@ func PhaseOf(v ThreadView, mergesActive int) ThreadPhase {
 		}
 		return ph("merged_waiting", "进行中", "PR 已合并，等组长收尾")
 	}
-	var lead *EmployeeBrief
-	for i, m := range v.Members {
+	for _, m := range v.Members {
 		if !m.BusyElsewhere && m.Status != nil && workingStates[m.Status.State] {
 			return ph("working", "进行中", "有人在干活（"+m.Name+"）")
 		}
-		if m.Tier == "lead" {
-			lead = &v.Members[i]
-		}
 	}
+	lead := leadOf(v)
 	if v.Counts.TasksOpen > 0 {
 		return ph("tasks", "进行中", fmt.Sprintf("等成员处理任务（%d 个未完成）", v.Counts.TasksOpen))
 	}
+	if note := leadDownNote(lead); note != "" {
+		return ph("lead_down", "等你处理", note)
+	}
 	if lead != nil && lead.Status != nil {
 		switch lead.Status.State {
-		case "offline":
-			return ph("lead_down", "等你处理", "组长离线：节点不在线，节点上线后才能继续")
-		case "broken":
-			return ph("lead_down", "等你处理", "组长的会话出错了，需要用户看一下")
 		case "queued":
-			if lead.Status.Substate == "no_runtime" {
-				return ph("lead_down", "等你处理", "组长排队中："+lead.Status.Bubble)
-			}
 			return ph("lead_queued", "进行中", "等组长上线（节点工位已满，排队中）")
 		case "waiting", "raising_hand":
 			return ph("lead_waiting", "进行中", "组长在等别人回复")
@@ -137,4 +133,38 @@ func PhaseOf(v ThreadView, mergesActive int) ThreadPhase {
 		return ph("reading", "进行中", "组长正在阅读任务")
 	}
 	return ph("replied", "等你处理", "组长已回复，等用户回复")
+}
+
+// Active reports a thread that is going (running, waiting or review).
+func (v ThreadView) Active() bool {
+	return v.Status == "running" || v.Status == "waiting" || v.Status == "review"
+}
+
+// leadOf is the thread's lead among its members (nil when it has none).
+func leadOf(v ThreadView) *EmployeeBrief {
+	for i, m := range v.Members {
+		if m.Tier == "lead" {
+			return &v.Members[i]
+		}
+	}
+	return nil
+}
+
+// leadDownNote says why the lead cannot move until the user looks (offline, crashed, or queued
+// with no node that has its runtime); "" when it is not down (web phase.ts leadDownNote).
+func leadDownNote(lead *EmployeeBrief) string {
+	if lead == nil || lead.Status == nil {
+		return ""
+	}
+	switch lead.Status.State {
+	case "offline":
+		return "组长离线：节点不在线，节点上线后才能继续"
+	case "broken":
+		return "组长的会话出错了，需要用户看一下"
+	case "queued":
+		if lead.Status.Substate == "no_runtime" {
+			return "组长排队中：" + lead.Status.Bubble
+		}
+	}
+	return ""
 }

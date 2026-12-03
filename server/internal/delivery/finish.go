@@ -102,7 +102,7 @@ func (e *Engine) requestEnd(ctx context.Context, tx *core.Tx, t core.Thread, ciP
 	if err != nil || blocker != "" {
 		return blocker, err
 	}
-	if t.PRNumber != nil && t.FinishNudgedAt == nil {
+	if t.PRNumber != nil && !t.Solo() && t.FinishNudgedAt == nil {
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"finish_nudged_at": gorm.Expr("now()")}); err != nil {
 			return "", err
 		}
@@ -262,7 +262,7 @@ func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread, ciPass
 		return err
 	}
 	switch {
-	case blocker != "" || t.PRNumber == nil:
+	case blocker != "" || t.PRNumber == nil || t.Solo(): // a session's user watches it directly
 		return e.clearReady(ctx, tx, t)
 	case t.FinishNudgedAt == nil:
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"finish_nudged_at": gorm.Expr("now()")}); err != nil {
