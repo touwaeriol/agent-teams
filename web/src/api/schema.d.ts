@@ -3105,7 +3105,7 @@ export interface components {
             /** Format: int64 */
             appear_timeout_s?: number;
             /** @enum {string} */
-            mode?: "checks" | "off";
+            mode?: "checks" | "off" | "background";
             /** @enum {string} */
             on_missing?: "pass" | "fail";
             required?: string[] | null;
@@ -3116,7 +3116,7 @@ export interface components {
             /** Format: int64 */
             appear_timeout_s: number;
             /** @enum {string} */
-            mode: "checks" | "off";
+            mode: "checks" | "off" | "background";
             /** @enum {string} */
             on_missing: "pass" | "fail";
             required: string[] | null;

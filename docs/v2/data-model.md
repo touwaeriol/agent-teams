@@ -599,6 +599,21 @@ CREATE TABLE at_ci_runs (
   UNIQUE (sha, check_name, queue_id)
 );
 
+-- ci.mode = background 时后台跟踪的提交（00720，#104）：合并循环读到结论为止，失败每个提交只通知一次
+-- （进行中通知组长；讨论串结束后或 kind=merged 通知统筹）。sha '' = 已合并 PR 的合并提交还没查到（pr_number）。
+CREATE TABLE at_ci_watch (
+  id          BIGSERIAL PRIMARY KEY,
+  project_id  TEXT NOT NULL REFERENCES at_projects(id) ON DELETE CASCADE,
+  thread_id   TEXT NOT NULL REFERENCES at_threads(id) ON DELETE CASCADE,
+  repo        TEXT NOT NULL,
+  sha         TEXT NOT NULL DEFAULT '',
+  pr_number   INT,
+  kind        TEXT NOT NULL CHECK (kind IN ('branch','merged')),  -- 讨论串分支头 | PR 的合并提交
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  settled_at  TIMESTAMPTZ,                         -- 出结论（或超时、被更新的分支头取代）后不再看
+  UNIQUE (thread_id, repo, sha)
+);
+
 CREATE TABLE at_deliverables (
   id          TEXT PRIMARY KEY,                    -- dl_…
   project_id  TEXT NOT NULL REFERENCES at_projects(id) ON DELETE CASCADE,

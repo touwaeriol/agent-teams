@@ -509,6 +509,9 @@ func (e *Engine) Merged(ctx context.Context, threadID string) error {
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "merged", "merge_error": nil}); err != nil {
 			return err
 		}
+		if err := watchMergedPRs(ctx, tx, t); err != nil {
+			return err
+		}
 		t.PRState, t.MergeError = "merged", nil
 		if t.Status != "done" {
 			if done, err := e.endThread(ctx, tx, t, endChecked, false); err != nil || done {
@@ -679,11 +682,6 @@ func (e *Engine) ciMissing(ctx context.Context, threadID string) error {
 }
 
 func (e *Engine) prFailed(ctx context.Context, t core.Thread, v Verdict, failed []core.CheckView) error {
-	var b strings.Builder
-	fmt.Fprintf(&b, "[Thread #%d · CI 失败] PR 的检查没有通过，请安排修复：\n", t.No)
-	for _, c := range failed {
-		fmt.Fprintf(&b, "- %s：%s %s\n", c.Name, orDefault(c.Conclusion, c.Status), c.URL)
-	}
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": checksText(v, failed, true),
 			"done_pending_at": nil}); err != nil {
@@ -692,11 +690,26 @@ func (e *Engine) prFailed(ctx context.Context, t core.Thread, v Verdict, failed 
 		if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {
 			return err
 		}
-		if err := e.sched.NotifyLead(ctx, tx, t, b.String()); err != nil {
+		if err := e.sched.NotifyLead(ctx, tx, t, ciFailedText(t, "PR 的检查没有通过，请安排修复", failed)); err != nil {
 			return err
 		}
 		return e.orch.SetStatus(ctx, tx, t, "running", "")
 	})
+}
+
+// ciFailedText is the lead's "[Thread #n · CI 失败]" note (failedList after the header).
+func ciFailedText(t core.Thread, what string, failed []core.CheckView) string {
+	return fmt.Sprintf("[Thread #%d · CI 失败] %s", t.No, failedList(what, failed))
+}
+
+// failedList says what failed, then one line per failed check.
+func failedList(what string, failed []core.CheckView) string {
+	var b strings.Builder
+	b.WriteString(what + "：\n")
+	for _, c := range failed {
+		fmt.Fprintf(&b, "- %s：%s %s\n", c.Name, orDefault(c.Conclusion, c.Status), c.URL)
+	}
+	return b.String()
 }
 
 func deref(p *string) string {

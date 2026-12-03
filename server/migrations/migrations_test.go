@@ -196,7 +196,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 700 {
+	if migrations.Latest() != 720 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }

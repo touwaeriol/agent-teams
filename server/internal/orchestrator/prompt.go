@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -213,6 +214,9 @@ func (c *docsCache) refresh(ctx context.Context, key string, read func(context.C
 // systemAppend builds the prompt appended to the claude_code preset (§6.1).
 func (o *Orchestrator) systemAppend(ctx context.Context, q core.DB, e core.Employee, t *core.Thread, p store.Project) (string, error) {
 	parts := leadingSections(e, t, p.Context)
+	if ci := o.ciSection(ctx, q, e, t, p); ci != "" {
+		parts = slices.Insert(parts, 1, ci) // right after the guide whose CI sentences it overrides
+	}
 	if e.Spec.Solo && t != nil && !p.HasRepos() {
 		parts[0] = soloLocalGuide // a session in a local folder: nothing to push
 	}
@@ -255,6 +259,27 @@ func (o *Orchestrator) systemAppend(ctx context.Context, q core.DB, e core.Emplo
 	}
 	return strings.Join(parts, "\n\n"), nil
 }
+
+// ciSection tells a thread's lead and members that merges do not wait for GitHub CI, for a project
+// whose CI runs in the background (it overrides the guide's sentences about waiting for checks).
+func (o *Orchestrator) ciSection(ctx context.Context, q core.DB, e core.Employee, t *core.Thread, p store.Project) string {
+	if t == nil || e.Spec.Solo || (e.Tier != "lead" && e.Tier != "member") {
+		return ""
+	}
+	if d, err := core.DeliveryOf(ctx, q, p.ID); err != nil || !d.CIInBackground() {
+		return ""
+	}
+	if e.Tier == "lead" {
+		return ciBackgroundLead
+	}
+	return ciBackgroundMember
+}
+
+const ciBackgroundLead = `## GitHub CI runs in the background (this project's setting)
+This replaces what the guide above says about waiting for the PR checks: merges and the wrap-up do not wait for GitHub CI. enqueue_merge merges a member's branch into the thread branch without waiting for CI, and open_pr, finish and the user's acceptance go ahead while checks are still running or failing. Judge a member's work by the local check results they put in complete_task (the commands from the repository's CI workflow that cover their change, run in their working directory); ask for them when they are missing. GitHub CI still runs as a backstop: when a check fails on the thread branch or the PR you get "[Thread #n · CI 失败] … 后台 CI …"; then assign a fix. Do not wait for CI or set wake-ups to watch it.`
+
+const ciBackgroundMember = `## GitHub CI runs in the background (this project's setting)
+Merging does not wait for GitHub CI, so your local checks are what counts: before complete_task, run in your working directory the commands from the repository's CI workflow (.github/workflows/ci.yml) that cover your change, and put the commands and their results in the summary. Where the text above says to wait for gh pr checks or for the PR checks to pass, that does not apply here; GitHub CI is a backstop, and the lead is told when it fails.`
 
 // leadingSections are the first parts of systemAppend: the platform guide, the user's project
 // instructions (early, so they are not buried under docs and memory), the reply-language rule
