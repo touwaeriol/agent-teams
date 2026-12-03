@@ -943,9 +943,9 @@
       ],
       "blocking": [],
       "requires": null,
-      "description": "Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it.",
+      "description": "Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it. With code changes, put the local checks you ran (commands and results) in summary.",
       "input_schema": {
-        "description": "Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it.",
+        "description": "Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it. With code changes, put the local checks you ran (commands and results) in summary.",
         "type": "object",
         "required": [
           "task_id",
