@@ -2,9 +2,11 @@
 /** A run of system events folded into one line, "N 条系统事件" with the type icons it holds; unfolding lists each event line. */
 import { $t } from "@/i18n";
 import { Layers } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import type { MessageView } from "@/api/views";
 import { groupAttention, groupIcons } from "@/lib/events";
+import { messageAnchor } from "@/lib/forward";
+import { soughtAnchor } from "@/lib/jump";
 import { clock } from "@/lib/utils";
 import FoldRow from "./FoldRow.vue";
 import SystemEvent from "./SystemEvent.vue";
@@ -14,6 +16,14 @@ const icons = computed(() => groupIcons(props.messages));
 const attention = computed(() => groupAttention(props.messages));
 const last = computed(() => props.messages[props.messages.length - 1]);
 const open = ref(false);
+// A jump (?msg=<id>, the rail) to an event inside: unfold first so the jump finds it.
+watch(
+  soughtAnchor,
+  (id) => {
+    if (id && props.messages.some((m) => messageAnchor(m.id) === id)) open.value = true;
+  },
+  { immediate: true },
+);
 </script>
 
 <template>

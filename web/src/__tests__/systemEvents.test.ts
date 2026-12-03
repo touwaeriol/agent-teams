@@ -3,14 +3,15 @@
 // when three or more come in a row, filtered per page; old messages without meta.event unchanged.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { mount } from "@vue/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
-import type { Component } from "vue";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { defineComponent, h, type Component } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { EventMeta, MessageView } from "@/api/views";
 import SystemEvent from "@/components/app/SystemEvent.vue";
 import SystemEventGroup from "@/components/app/SystemEventGroup.vue";
 import { chatBlocks, coordinatorShows, GROUP_MIN, platformCheck, sessionChat, threadChat } from "@/lib/chat";
-import { eventKind, eventLinks, eventOf, eventShown, EVENT_KINDS, groupIcons, PAGE_EVENTS } from "@/lib/events";
+import { eventKind, eventLinks, eventOf, eventShown, eventStatus, EVENT_KINDS, groupIcons, PAGE_EVENTS } from "@/lib/events";
+import { seekAnchor, useJumpToMessage } from "@/lib/jump";
 import { message } from "./fixtures";
 
 const ev = (id: string, event: Partial<EventMeta> & Pick<EventMeta, "type">, patch: Partial<MessageView> = {}) =>
@@ -52,6 +53,12 @@ describe("which events a page shows", () => {
     expect(coordinatorShows(ev("2", { type: "thread_status", status: "done" }))).toBe(true);
     expect(coordinatorShows(message("3", { role: "system", content: "旧的灰字" }))).toBe(true);
     expect(eventShown(message("4"), "session")).toBe(true);
+  });
+  it("an unknown type from a newer server counts as a notice: every page shows it", () => {
+    const m = ev("1", { type: "from_a_newer_server" as never });
+    expect(coordinatorShows(m)).toBe(true);
+    expect(threadChat([m])).toEqual([m]);
+    expect(sessionChat([m])).toEqual([m]);
   });
   it("the thread chat hides what a card or panel already shows; a session shows only its notices and wake-ups", () => {
     const all = (["wake", "schedule", "thread_status", "answer", "task", "meeting", "check", "comment", "brief", "question", "permission", "notice"] as const).map((type, i) => ev(String(i), { type }));
@@ -121,17 +128,17 @@ describe("SystemEvent", () => {
     expect(w.text()).toContain("完整原文 7");
     expect(w.get("a").attributes("href")).toBe("/projects/p1/threads/104");
   });
+  it("an unknown status (a label like 等组长收尾) shows as it is, in the neutral tag", () => {
+    expect(eventStatus("等组长收尾")).toEqual({ label: "等组长收尾", cls: "text-muted-foreground bg-raised" });
+    const w = mountWith(SystemEvent, { message: ev("9", { type: "thread_status", title: "#103 节点日志轮转", status: "等组长收尾" }), pid: "p1" });
+    const tag = w.findAll("span").find((s) => s.text() === "等组长收尾");
+    expect(tag?.classes()).toEqual(expect.arrayContaining(["text-muted-foreground", "bg-raised"]));
+  });
   it("a deliverable comment shows the user's words in a quote while folded", () => {
     const m = ev("8", { type: "comment", title: "「设计」第 1 版", quote: "图标颜色太跳了", ref: { deliverable_id: "dl_1" } });
     const w = mountWith(SystemEvent, { message: m, pid: "p1" });
     expect(w.get("[data-event-quote]").text()).toBe("图标颜色太跳了");
     expect(w.text()).not.toContain("完整原文");
-  });
-  it("a folded group still names what needs the user: failed and in-review counts", () => {
-    const ms = [ev("1", { type: "thread_status", status: "done" }), ev("2", { type: "thread_status", status: "failed" }), ev("3", { type: "thread_status", status: "review" }), ev("4", { type: "wake" })];
-    const w = mountWith(SystemEventGroup, { messages: ms, pid: "p1" });
-    expect(w.findAll("[data-group-attention]").map((e) => e.text())).toEqual(["1 条失败", "1 条待验收"]);
-    expect(mountWith(SystemEventGroup, { messages: ms.slice(0, 1).concat(ms.slice(3)), pid: "p1" }).find("[data-group-attention]").exists()).toBe(false);
   });
 });
 
@@ -150,5 +157,34 @@ describe("SystemEventGroup", () => {
     const w = mountWith(SystemEventGroup, { messages: ms, pid: "p1" });
     expect(w.findAll("[data-group-attention]").map((e) => e.text())).toEqual(["1 条失败", "1 条待验收"]);
     expect(mountWith(SystemEventGroup, { messages: ms.slice(0, 1).concat(ms.slice(3)), pid: "p1" }).find("[data-group-attention]").exists()).toBe(false);
+  });
+  it("unfolds when a jump looks for an event inside it", async () => {
+    const ms = [ev("1", { type: "wake" }), ev("2", { type: "thread_status" }), ev("3", { type: "check" })];
+    const w = mountWith(SystemEventGroup, { messages: ms, pid: "p1" });
+    seekAnchor("msg-9");
+    await w.vm.$nextTick();
+    expect(w.find("#msg-2").exists()).toBe(false);
+    seekAnchor("msg-2");
+    await w.vm.$nextTick();
+    expect(w.find("#msg-2").exists()).toBe(true);
+    seekAnchor(null);
+  });
+  it("?msg=<id> into a folded group: the jump unfolds it, then finds and scrolls to the event", async () => {
+    const ms = [ev("1", { type: "wake" }), ev("2", { type: "thread_status" }), ev("3", { type: "check" })];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ items: ms, next_cursor: null }));
+    const scroll = (Element.prototype.scrollIntoView = vi.fn());
+    let jump!: ReturnType<typeof useJumpToMessage>["jump"];
+    const Harness = defineComponent({
+      setup() {
+        jump = useJumpToMessage(() => "c9").jump;
+        return () => h(SystemEventGroup, { messages: ms, pid: "p1" });
+      },
+    });
+    const w = mountWith(Harness, {});
+    expect(w.find("#msg-2").exists()).toBe(false);
+    expect(await jump({ message: "2" }, { quiet: true })).toBe(true);
+    expect(w.find("#msg-2").exists()).toBe(true);
+    expect(scroll).toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 });

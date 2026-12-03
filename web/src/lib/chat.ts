@@ -3,7 +3,7 @@
 // folded into a group) and the remaining system lines.
 import type { MessageView } from "@/api/views";
 import { serverText } from "@/i18n";
-import { type ChatPage, eventOf, eventShown, PAGE_EVENTS } from "./events";
+import { type ChatPage, eventOf, eventShown, pageShows } from "./events";
 
 export type ChatBlock =
   | { kind: "user"; message: MessageView }
@@ -71,7 +71,7 @@ export const coordinatorShows = (m: MessageView): boolean => eventShown(m, "coor
  */
 export function threadTalk(m: MessageView, page: ChatPage = "thread"): boolean {
   const ev = eventOf(m);
-  if (ev) return PAGE_EVENTS[page].has(ev.type);
+  if (ev) return pageShows(ev, page);
   return m.role === "user" || m.role === "leader" || m.role === "error" || isCard(m) || Boolean(m.meta?.schedule_note);
 }
 
