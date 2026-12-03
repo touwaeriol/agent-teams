@@ -45,7 +45,7 @@ export const EVENT_KINDS: Record<EventType, EventKind> = {
 };
 
 /** A known type as it is; an unknown one (a newer server) counts as a plain platform notice. */
-export const eventType = (type: string): EventType => (type in EVENT_KINDS ? (type as EventType) : "notice");
+export const eventType = (type: string): EventType => (Object.hasOwn(EVENT_KINDS, type) ? (type as EventType) : "notice");
 
 /** The table row of a type (an unknown type draws as a notice). */
 export const eventKind = (type: string): EventKind => EVENT_KINDS[eventType(type)];

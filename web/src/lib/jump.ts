@@ -158,8 +158,9 @@ export function useJumpToMessage(cid: MaybeRefOrGetter<string | undefined>) {
       }
     } finally {
       if (mine?.c === c && mine.run === run) mine = undefined;
+      // Even a cancelled or replaced jump drops its anchor (a newer jump has set its own).
+      if (soughtAnchor() === id) seekAnchor(null);
       if (current()) {
-        if (soughtAnchor() === id) seekAnchor(null);
         loading.delete(c);
         activeRun.delete(c);
         if (!landed) listeners.get(c)?.forEach((h) => h.miss?.());
