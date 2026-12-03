@@ -1,28 +1,32 @@
 <script setup lang="ts">
 import { $t } from "@/i18n";
-/** The header's ✓: archive the thread (asks first while it is still going); hidden once archived. */
+/**
+ * The header's ✓: 标记为已解决 (thread status done, the ⋯ menu's 标记为已解决), at once with a 撤销
+ * toast. A done thread shows it disabled as 已解决; hidden where it does not apply (failed, archived).
+ * 归档 is in the ⋯ menu.
+ */
 import { CircleCheck } from "lucide-vue-next";
-import { computed, ref } from "vue";
-import { threads as threadActions } from "@/api/actions";
-import { useAction } from "@/api/mutations";
-import { keys, waitingKeys } from "@/api/queries";
+import { computed } from "vue";
 import type { ThreadView } from "@/api/views";
-import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import IconButton from "@/components/common/IconButton.vue";
-import { threadActive } from "@/lib/live";
-import { archiveNotice } from "./threadMenu";
+import { useThreadLifecycle } from "./threadLifecycle";
+import { menuItems } from "./threadMenu";
 
 const props = defineProps<{ thread: ThreadView }>();
-const confirming = ref(false);
-const invalidate = () => [keys.threads(props.thread.project_id), keys.thread(props.thread.id), ...waitingKeys(props.thread.project_id)];
-const archive = useAction(() => threadActions.archive(props.thread.id), { invalidate, success: $t("#{no} 已归档", { no: props.thread.no }) });
-const notice = computed(() => archiveNotice(props.thread.no));
-const click = () => (threadActive(props.thread) ? (confirming.value = true) : archive.mutate());
+const life = useThreadLifecycle(() => props.thread);
+const done = computed(() => props.thread.status === "done");
+const can = computed(() => menuItems(props.thread).complete);
 </script>
 
 <template>
-  <template v-if="thread.status !== 'archived'">
-    <IconButton :label="$t('归档讨论串')" :disabled="archive.isPending.value" @click="click"><CircleCheck :stroke-width="1.8" /></IconButton>
-    <ConfirmAction v-model:open="confirming" :title="notice.title" :description="notice.description" :confirm-label="$t('归档')" variant="default" @confirm="archive.mutate()" />
-  </template>
+  <IconButton
+    v-if="can || done"
+    :label="done ? $t('已解决') : $t('标记为已解决')"
+    :disabled="done || life.pending.value"
+    :class="done ? 'cursor-default text-[#2E7D4F] hover:bg-transparent dark:text-[#5FB37F]' : undefined"
+    data-resolve
+    @click="life.run('resolve')"
+  >
+    <CircleCheck :stroke-width="1.8" />
+  </IconButton>
 </template>

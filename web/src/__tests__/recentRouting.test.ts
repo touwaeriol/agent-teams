@@ -98,7 +98,7 @@ describe("forgetThread on threadGone and ThreadMenu archive/delete", () => {
     expect(recentThreads("u1").map((t) => `${t.pid}#${t.no}`)).toEqual(["p1#3"]);
   });
 
-  it("evicts the thread from recentNav when an active thread is archived after confirmation via ThreadMenu", async () => {
+  it("evicts the thread from recentNav when an active thread is archived via ThreadMenu (no confirm)", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(keys.me, ME);
     rememberVisit("u1", "/projects/p1/threads/12");
@@ -120,12 +120,6 @@ describe("forgetThread on threadGone and ThreadMenu archive/delete", () => {
     [...document.body.querySelectorAll<HTMLElement>(".el-dropdown-menu__item")].find((el) => el.textContent?.includes("归档"))!.click();
     await flushPromises();
 
-    // Active thread requires confirmation before archiving: still in recentNav until confirmed
-    expect(recentThreads("u1")).toHaveLength(1);
-    const confirmBtn = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "归档")!;
-    expect(confirmBtn).toBeDefined();
-    confirmBtn.click();
-    await flushPromises();
     expect(recentThreads("u1")).toEqual([]);
   });
 

@@ -2,7 +2,7 @@
 import { $t } from "@/i18n";
 /**
  * The thread page's phone header (#81 K4): ☰ · in the middle 「项目名 ›」 (back to the project's
- * chat) over the thread capsule, which opens the thread menu (任务 / 交付物 / 成员 / 解决 / 暂停 /
+ * chat) over the thread capsule, which opens the thread menu (任务 / 交付物 / 成员 / 标记为已解决 / 归档 / 暂停 /
  * 重命名 …; renaming edits the capsule in place) · the overview button, back to the thread list
  * (`back`: the page's toList, which does not grow the history). The node status the wide header
  * shows sits read-only at the top of the menu.

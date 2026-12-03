@@ -1,19 +1,41 @@
 // Toasts: Element Plus messages with the sonner API the React app used (toast(), .success,
-// .error, .info). Top-centre, closable, themed in styles/element.css.
-import { ElMessage, type MessageOptions } from "element-plus/es/components/message/index.mjs";
+// .error, .info). Top-centre, closable, themed in styles/element.css. An optional action puts a
+// button (撤销 …) after the text; clicking it closes the toast and runs the action.
+import { h } from "vue";
+import { ElMessage, type MessageHandler, type MessageOptions } from "element-plus/es/components/message/index.mjs";
 
 type Kind = "success" | "error" | "info" | "warning";
 
-const DURATION = 4000;
-
-function show(type: Kind | undefined, message: string): void {
-  const options: MessageOptions = { message, type: type ?? "info", showClose: true, duration: DURATION, grouping: true, plain: true };
-  ElMessage(options);
+/** A button on the toast, e.g. 撤销. */
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
 }
 
-export const toast = Object.assign((message: string) => show(undefined, message), {
-  success: (message: string) => show("success", message),
+const DURATION = 4000;
+/** Long enough to reach the action button. */
+const ACTION_DURATION = 6000;
+
+function content(message: string, action: ToastAction, close: () => void) {
+  const click = () => {
+    close();
+    action.onClick();
+  };
+  return h("span", { class: "inline-flex items-center gap-3" }, [
+    h("span", message),
+    h("button", { type: "button", class: "font-medium text-primary underline-offset-2 hover:underline", "data-toast-action": "", onClick: click }, action.label),
+  ]);
+}
+
+function show(type: Kind | undefined, message: string, action?: ToastAction): void {
+  const options: MessageOptions = { message, type: type ?? "info", showClose: true, duration: DURATION, grouping: true, plain: true };
+  if (!action) return void ElMessage(options);
+  const handle: MessageHandler = ElMessage({ ...options, message: content(message, action, () => handle.close()), duration: ACTION_DURATION, grouping: false });
+}
+
+export const toast = Object.assign((message: string, action?: ToastAction) => show(undefined, message, action), {
+  success: (message: string, action?: ToastAction) => show("success", message, action),
   error: (message: string) => show("error", message),
-  info: (message: string) => show("info", message),
+  info: (message: string, action?: ToastAction) => show("info", message, action),
   warning: (message: string) => show("warning", message),
 });

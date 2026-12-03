@@ -98,7 +98,7 @@ describe("phone header of a thread", () => {
     await flushPromises();
     expect(w.find("[data-mobile-topbar]").exists()).toBe(false);
     // ‹ · the title capsule · outline · the actions capsule (nodes, resolve/archive, ⋯) · ✕, in order.
-    expect(w.findAll("[aria-label]").map((e) => e.attributes("aria-label"))).toEqual(["返回讨论串列表", "进行中", "会话大纲（0 轮）", "节点：还没有分配节点", "归档讨论串", "讨论串 #12 的操作", "关闭"]);
+    expect(w.findAll("[aria-label]").map((e) => e.attributes("aria-label"))).toEqual(["返回讨论串列表", "进行中", "会话大纲（0 轮）", "节点：还没有分配节点", "标记为已解决", "讨论串 #12 的操作", "关闭"]);
     expect(w.findAll("[data-capsule]").map((e) => e.attributes("data-capsule"))).toEqual(["title", "actions"]);
     expect(w.get('[data-capsule="title"]').text()).toContain("#12 员工通信");
     expect(w.get('[data-capsule="actions"]').find("[data-node]").exists()).toBe(true);
