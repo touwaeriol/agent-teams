@@ -336,6 +336,27 @@ func TestResubmitAfterCIFail(t *testing.T) {
 	c.waitFor(t, "done after the turn", func(v core.ThreadView) bool { return v.Status == "done" })
 }
 
+// TestFinishRereadsChecks: a ready mark from passing checks does not let finish through once the
+// checks run again: finish reads them itself, drops the mark and says what is missing.
+func TestFinishRereadsChecks(t *testing.T) {
+	c, lead := newEndCase(t, "")
+	c.update(t, map[string]any{"status": "review"})
+	c.reminded(t, 1)
+	c.set(func(gh *fakeGitHub) {
+		gh.checks["sha-thread"] = []map[string]any{{"name": "verify", "status": "in_progress"}}
+	})
+	turnStarted(lead)
+	res := lead.mustCall("finish", map[string]string{"summary": "总结"})
+	if !strings.Contains(text(res), "cannot end yet: the PR checks have not passed yet") {
+		t.Fatalf("finish result %q", text(res))
+	}
+	if th := c.row(t); th.DonePendingAt != nil || th.FinishNudgedAt != nil {
+		t.Fatalf("stale ready let through: pending %v ready %v", th.DonePendingAt, th.FinishNudgedAt)
+	}
+	finalReply(lead, "等 CI")
+	c.stays(t, "review", 800*time.Millisecond)
+}
+
 // TestFinishBeforeChecksPass: finish while the PR checks still run records the summary and says
 // what is missing; the turn's end ends nothing, the passing checks only remind the lead.
 func TestFinishBeforeChecksPass(t *testing.T) {
@@ -377,7 +398,8 @@ func TestResubmitAfterReject(t *testing.T) {
 	c.reject(t)
 	lead.expectSend("验收未通过")
 	res = lead.mustCall("finish", map[string]string{"summary": "又改好了"})
-	if !strings.Contains(text(res), "waiting for the user's acceptance on the page") {
+	if got := text(res); !strings.Contains(got, "waiting for the user's acceptance on the page") || strings.Contains(got, "可以收尾") ||
+		strings.Contains(got, "cannot end yet") {
 		t.Fatalf("finish result %q", text(res))
 	}
 	c.accept(t)

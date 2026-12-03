@@ -72,6 +72,18 @@ func (e *Engine) endBlocker(ctx context.Context, tx *core.Tx, t core.Thread, ciP
 	return "", nil
 }
 
+// Blockers that wait on the user's acceptance: its merge ends the thread, no reminder follows.
+const (
+	blockAcceptance = "the PR waits for the user's acceptance"
+	blockAccepting  = "the PR is being merged after the user's acceptance"
+)
+
+// WaitsForUser reports a blocker (FinishCalled) that only the user's acceptance clears; the merge
+// after it ends the thread.
+func WaitsForUser(blocker string) bool {
+	return blocker == blockAcceptance || blocker == blockAccepting
+}
+
 // openPRBlocker says why a thread with open pull requests cannot end ("" under merge_policy pr in
 // review once the checks passed: the PRs are left for a person to merge).
 func (e *Engine) openPRBlocker(ctx context.Context, t core.Thread, ciPassed bool) string {
@@ -80,9 +92,9 @@ func (e *Engine) openPRBlocker(ctx context.Context, t core.Thread, ciPassed bool
 	case t.Status != "review":
 		return "the PR is open but the thread is not in review (failed checks or a rejection): fix it, then call finish to resubmit"
 	case t.PRState == "accepting":
-		return "the PR is being merged after the user's acceptance"
+		return blockAccepting
 	case policy == "manual":
-		return "the PR waits for the user's acceptance"
+		return blockAcceptance
 	case policy == "pr" && (ciPassed || t.FinishNudgedAt != nil):
 		return ""
 	case policy == "auto":
@@ -200,28 +212,35 @@ func (e *Engine) LeadTurnEnded(ctx context.Context, tx *core.Tx, threadID string
 // returns what still blocks the end ("" when the thread ends).
 func (e *Engine) FinishCalled(ctx context.Context, threadID string) (string, error) {
 	e.recordDelivered(ctx, threadID)
-	ciPassed := e.checksPassNow(ctx, threadID)
+	passed, read := e.checksNow(ctx, threadID)
 	var blocker string
 	err := e.core.InTx(ctx, func(tx *core.Tx) error {
 		t, err := core.LockThread(ctx, tx, threadID)
 		if err != nil {
 			return err
 		}
-		blocker, err = e.requestEnd(ctx, tx, t, ciPassed)
+		if read && !passed {
+			// The checks run again (or fail): a ready mark from an earlier pass is stale.
+			if err := e.clearReady(ctx, tx, t); err != nil {
+				return err
+			}
+			t.FinishNudgedAt, t.FinishEscalatedAt = nil, nil
+		}
+		blocker, err = e.requestEnd(ctx, tx, t, passed)
 		return err
 	})
 	return blocker, err
 }
 
-// checksPassNow reads whether the open pull requests of a pr-policy thread in review pass their
-// checks (false when it is not such a thread or they cannot be read).
-func (e *Engine) checksPassNow(ctx context.Context, threadID string) bool {
+// checksNow reads whether the open pull requests of a pr-policy thread in review pass their
+// checks; read is false when it is not such a thread or they cannot be read.
+func (e *Engine) checksNow(ctx context.Context, threadID string) (passed, read bool) {
 	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
 	if err != nil || t.Status != "review" || t.PRState != "open" || e.policy(ctx, t) != "pr" {
-		return false
+		return false, false
 	}
 	v, _, err := e.prCheck(ctx, t)
-	return err == nil && v == CIPass
+	return v == CIPass, err == nil
 }
 
 // readyTick looks at the threads whose end conditions may hold without their lead having ended

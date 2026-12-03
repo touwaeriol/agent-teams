@@ -454,6 +454,9 @@ func (s *Service) requestEnd(ctx context.Context, threadID, note string) Result 
 		}
 		return res
 	}
+	if delivery.WaitsForUser(blocker) {
+		return okText(note + "Write the final report to the user as the last reply of this turn.")
+	}
 	return okText(note + "The thread cannot end yet: " + blocker + ". The platform never ends it by itself: once the conditions hold it reminds you (\"可以收尾\"); then write the final report and call finish again.")
 }
 
