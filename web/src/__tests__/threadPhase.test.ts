@@ -193,6 +193,15 @@ describe("threadPhase", () => {
     expect(threadPhase(thread(1, ready), new Map([[1, question("q", { thread_no: 1 })]])).id).toBe("asking");
     expect(threadPhase(thread(1, { ...ready, status: "done" })).id).toBe("done");
     expect(threadPhase(thread(1, { ...ready, status: "paused" })).id).toBe("paused");
+    // A lead that cannot move waits on the user even with the work done; sessions never read finishing.
+    for (const lead of [person("lead-20", "offline"), person("lead-20", "broken"), person("lead-20", "queued", { status: { state: "queued", substate: "no_runtime", bubble: "没有节点登录了 Claude", since: "" } } as Partial<EmployeeBrief>)]) {
+      for (const status of ["running", "review"] as const) {
+        const p = threadPhase(thread(1, { ...ready, status, merge_policy: "pr", members: [lead] }));
+        expect([p.id, p.group]).toEqual(["lead_down", "waiting"]);
+      }
+    }
+    expect(threadPhase(thread(1, { ...ready, members: [person("lead-20", "queued")] })).id).toBe("finishing");
+    expect(threadPhase(thread(1, { ...ready, solo: true } as Partial<ThreadView>)).id).toBe("finished");
   });
 
   it("without finish_ready_at nothing changes", () => {
