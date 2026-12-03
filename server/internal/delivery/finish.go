@@ -102,7 +102,7 @@ func (e *Engine) requestEnd(ctx context.Context, tx *core.Tx, t core.Thread, ciP
 	if err != nil || blocker != "" {
 		return blocker, err
 	}
-	if t.PRNumber != nil && !t.Solo() && t.FinishNudgedAt == nil {
+	if watched(t) && t.FinishNudgedAt == nil {
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"finish_nudged_at": gorm.Expr("now()")}); err != nil {
 			return "", err
 		}
@@ -112,14 +112,18 @@ func (e *Engine) requestEnd(ctx context.Context, tx *core.Tx, t core.Thread, ciP
 
 // settleEnd ends a thread (locked) whose end was requested (done_pending_at), once the lead's turn
 // is over, when the end conditions still hold. The request never outlives that turn: it is
-// cleared either way.
+// cleared either way (and with it the ready marks when it could not end, so the lead is reminded
+// once the conditions hold again).
 func (e *Engine) settleEnd(ctx context.Context, tx *core.Tx, t core.Thread) error {
 	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"done_pending_at": nil}); err != nil {
 		return err
 	}
 	blocker, err := e.endBlocker(ctx, tx, t, false)
-	if err != nil || blocker != "" {
-		return errors.Join(err, tx.EmitThread(ctx, t.ID))
+	if err != nil {
+		return err
+	}
+	if blocker != "" { // new work in the turn: remind again once the conditions hold
+		return errors.Join(e.clearReady(ctx, tx, t), tx.EmitThread(ctx, t.ID))
 	}
 	return e.endThread(ctx, tx, t)
 }
@@ -221,11 +225,12 @@ func (e *Engine) checksPassNow(ctx context.Context, threadID string) bool {
 }
 
 // readyTick looks at the threads whose end conditions may hold without their lead having ended
-// them (PRs merged, or reminded before): it only reminds and escalates (readyTx), never ends.
+// them (PRs merged, a finish that was blocked, or reminded before): it only reminds and
+// escalates (readyTx), never ends.
 func (e *Engine) readyTick(ctx context.Context) {
 	var ids []string
 	err := e.core.Pool.Gorm(ctx).Table("at_threads").Where(`status IN ('running','waiting','review')
-		AND (finish_nudged_at IS NOT NULL OR (pr_state = 'merged' AND pr_number IS NOT NULL))`).Pluck("id", &ids).Error
+		AND (finish_nudged_at IS NOT NULL OR (pr_state = 'merged' AND pr_number IS NOT NULL) OR (pr_number IS NULL AND summary <> ''))`).Pluck("id", &ids).Error
 	if err != nil {
 		e.log.Warn("ready tick", "err", err)
 		return
@@ -252,8 +257,7 @@ func (e *Engine) checkReady(ctx context.Context, threadID string, ciPassed bool)
 	})
 }
 
-// readyTx keeps the lead's wrap-up going for a thread (locked) with pull requests whose end
-// conditions hold: the lead is reminded once (finish_nudged_at) and, idle past FinishEscalate
+// readyTx keeps the lead's wrap-up going for a watched thread (locked) whose end conditions hold: the lead is reminded once (finish_nudged_at) and, idle past FinishEscalate
 // after that, the coordinator is told once (finish_escalated_at). When the conditions stop
 // holding both marks are cleared, so the next time they hold reminds again. It changes no status.
 func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread, ciPassed bool) error {
@@ -262,7 +266,7 @@ func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread, ciPass
 		return err
 	}
 	switch {
-	case blocker != "" || t.PRNumber == nil || t.Solo(): // a session's user watches it directly
+	case blocker != "" || !watched(t):
 		return e.clearReady(ctx, tx, t)
 	case t.FinishNudgedAt == nil:
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"finish_nudged_at": gorm.Expr("now()")}); err != nil {
@@ -285,9 +289,20 @@ func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread, ciPass
 	return e.orch.ReportUp(ctx, tx, t, "等组长收尾", fmt.Sprintf(stalledFinish, t.No, mins))
 }
 
+// watched reports a thread whose wrap-up the platform follows (reminders, escalation): one with
+// pull requests, or without any whose lead already called finish (summary) — its finish was
+// blocked (tasks still open) and was told it would be reminded. A session's (solo) user watches
+// it directly.
+func watched(t core.Thread) bool {
+	return !t.Solo() && (t.PRNumber != nil || t.Summary != "")
+}
+
 // readyWhy names what made the end conditions hold in the reminder.
 func readyWhy(t core.Thread) string {
-	if t.PRState == "merged" {
+	switch {
+	case t.PRNumber == nil:
+		return "你调用 finish 时还没结束的工作都已结束"
+	case t.PRState == "merged":
 		return "PR 已合并"
 	}
 	return "PR 检查已通过，PR 留给人合并"

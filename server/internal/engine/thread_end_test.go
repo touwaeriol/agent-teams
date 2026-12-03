@@ -488,8 +488,8 @@ func TestMergedThenTaskDoesNotEnd(t *testing.T) {
 
 // TestReadOnlyFinishThenTask (#102): a thread without changes whose lead calls finish and then
 // assigns a task in the same turn does not end with that turn, nor when the task's result comes
-// back and the lead's next turn ends (no reminder either: nothing but the lead says it is done);
-// a new finish ends it.
+// back and the lead's next turn ends. The lead is reminded once the task is done (its finish was
+// blocked and said so) and a new finish ends it.
 func TestReadOnlyFinishThenTask(t *testing.T) {
 	tm := startTeam(t)
 	tm.dev.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "查完了"})
@@ -503,6 +503,7 @@ func TestReadOnlyFinishThenTask(t *testing.T) {
 	tm.lead.expectSend("[Task t2 · dev-1 · done]")
 	turnStarted(tm.lead)
 	finalReply(tm.lead, "核对过了")
+	tm.lead.expectSend("（平台）[Thread #1 · 可以收尾]")
 	time.Sleep(1500 * time.Millisecond)
 	if st, _ := threadStatus(tm); st == "done" {
 		t.Fatal("ended without a finish in the turn")
@@ -511,6 +512,32 @@ func TestReadOnlyFinishThenTask(t *testing.T) {
 	finishInTurn(t, tm.lead, "调研结论", "最终汇报：数据核对无误", status)
 	if r := leadReplies(t, tm.w, tm.thread.ID); r[len(r)-1] != "最终汇报：数据核对无误" {
 		t.Fatalf("final reply %q", r)
+	}
+}
+
+// TestReadOnlyFinishThenTaskEscalates: on a thread without changes, a finish followed by new work
+// in the same turn is followed up like a PR's wrap-up: the task's end reminds the lead once, and
+// idle past FinishEscalate the coordinator is told once. Nothing ends the thread.
+func TestReadOnlyFinishThenTaskEscalates(t *testing.T) {
+	tm := startTeam(t)
+	tm.w.e.Delivery.FinishEscalate = time.Second
+	tm.dev.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "查完了"})
+	tm.lead.expectSend("[Task t1 · dev-1 · done]")
+	turnStarted(tm.lead)
+	tm.lead.mustCall("finish", map[string]string{"summary": "调研结论"})
+	tm.lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "再核对一个数据", "main": "做"})
+	finalReply(tm.lead, "补派了核对")
+	tm.dev.expectSend("[Task t2")
+	tm.dev.mustCall("complete_task", map[string]any{"task_id": "t2", "summary": "核对过了"})
+	tm.lead.expectSend("（平台）[Thread #1 · 可以收尾]")
+	escalated := func() int { return countMessages(t, tm.w, "", "[Thread #1 · % · 等组长收尾]%") }
+	eventually(t, "coordinator told", func() bool { return escalated() > 0 })
+	time.Sleep(time.Second)
+	if n, r := escalated(), countMessages(t, tm.w, tm.thread.ID, readyLike); n != 1 || r != 1 {
+		t.Fatalf("coordinator told %d times, reminders %d", n, r)
+	}
+	if st, _ := threadStatus(tm); st == "done" {
+		t.Fatal("ended by itself")
 	}
 }
 
