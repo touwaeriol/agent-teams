@@ -11,7 +11,7 @@ import { flattenMessages, useMessages, useQuestions } from "@/api/queries";
 import type { QuestionView, ThreadView } from "@/api/views";
 import { chatQuestions } from "@/lib/ask";
 import { useJumpQuery } from "@/lib/jump";
-import { threadChat } from "@/lib/chat";
+import { sessionChat, threadChat } from "@/lib/chat";
 import { leadOf, showReviewCard } from "@/lib/present";
 import Chat from "../Chat.vue";
 import ReviewCard from "../cards/ReviewCard.vue";
@@ -49,7 +49,7 @@ const dispatched = computed(() => (props.thread.dispatch && props.thread.brief.t
 </script>
 
 <template>
-  <Chat :cid="thread.id" :pid="pid" :select="threadChat" :inserts="inserts" :compact="compact" speaker-color="#2F6FDB" :speaker-name="speaker">
+  <Chat :cid="thread.id" :pid="pid" :select="session ? sessionChat : threadChat" :inserts="inserts" :compact="compact" speaker-color="#2F6FDB" :speaker-name="speaker">
     <template #before><DispatchMessage v-if="dispatched" :brief="thread.brief" :dispatch="dispatched" :pid="pid" :compact="compact" /></template>
     <template #insert="{ item }"><WaitingCard :cid="thread.id" :pid="pid" :question="item.question" variant="soft" :lead-name="speaker ?? lead" /></template>
     <template #empty>
