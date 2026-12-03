@@ -115,13 +115,29 @@ export type PhaseInput = Pick<
 /** The states in which a thread whose work is done waits for its lead to finish it (server core/phase.go). */
 const FINISHABLE = new Set<ThreadView["status"]>(["running", "waiting", "review"]);
 
+/**
+ * Why the lead cannot move until the user looks (offline, crashed, or queued with no node that has
+ * its runtime logged in: server core/phase.go no_runtime); null when it can.
+ */
+function leadDownNote(lead: ThreadView["members"][number] | undefined): string | null {
+  switch (lead?.status?.state) {
+    case "offline":
+      return $t("组长离线：节点不在线，节点上线后才能继续");
+    case "broken":
+      return $t("组长的会话出错了，需要你看一下");
+    case "queued":
+      return lead && queueReason(lead) ? $t("组长排队中：{lead}", { lead: queueReason(lead) }) : null;
+  }
+  return null;
+}
+
 const phase = (id: PhaseId, group: ListGroupId, mark: RowMark, note: string, label: string = MARK_LABEL[mark]): ThreadPhase => ({ id, group, mark, label, note });
 
 /**
  * The thread's state. In order: archived; a fired reminder; done / failed; waiting on the user
  * (acceptance, an open card, or one the caller knows about in `waiting`); the work done and the lead
- * reminded to finish (finish_ready_at, 进行中: only the lead, the user or the coordinator end a
- * thread); status waiting; queued;
+ * reminded to finish (finish_ready_at, not sessions; 进行中: only the lead, the user or the
+ * coordinator end a thread — unless the lead is down, then 等你处理); status waiting; queued;
  * paused; review under pr / auto (进行中, waiting on checks); running with someone working here
  * (进行中); running with small tasks still open (进行中, members handle them); then, with nothing
  * else going, by the lead's own state: offline or crashed (等你处理: nothing moves until the user
@@ -136,23 +152,20 @@ export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>):
   if (t.status === "failed") return phase("failed", "done", "failed", "");
   if (awaitsAcceptance(t)) return phase("acceptance", "waiting", "wait", t.merge_error ? $t("合并失败，等你处理") : $t("等你验收"), $t("待验收"));
   const card = t.counts.waiting > 0 || Boolean(waiting?.has(t.no));
-  if (!card && t.finish_ready_at && FINISHABLE.has(t.status)) return phase("finishing", "active", "working", $t("工作已完成，等组长写最终汇报并收尾"));
+  const lead = t.members.find((m) => m.tier === "lead");
+  const down = leadDownNote(lead);
+  if (!card && !t.solo && t.finish_ready_at && FINISHABLE.has(t.status)) {
+    return down ? phase("lead_down", "waiting", "wait", down) : phase("finishing", "active", "working", $t("工作已完成，等组长写最终汇报并收尾"));
+  }
   if (t.status === "waiting" || card) return phase("asking", "waiting", "wait", liveLine(t) || $t("等你处理"));
   if (t.status === "queued") return phase("queued", "active", "queued", t.queue_position ? $t("排队中，前面还有 {queue_position} 个", { queue_position: t.queue_position }) : $t("排队等节点"));
   if (t.status === "paused") return phase("paused", "idle", "paused", pauseLine(t.pause_reason));
   if (t.status === "review") return phase("checks", "active", "working", reviewLine(t));
   if (t.members.some(workingHere)) return phase("working", "active", "working", liveLine(t) || $t("进行中"));
   if (openTasks(t) > 0) return phase("tasks", "active", "working", $t("等成员处理任务"));
-  const lead = t.members.find((m) => m.tier === "lead");
+  if (down) return phase("lead_down", "waiting", "wait", down);
   switch (lead?.status?.state) {
-    case "offline":
-      return phase("lead_down", "waiting", "wait", $t("组长离线：节点不在线，节点上线后才能继续"));
-    case "broken":
-      return phase("lead_down", "waiting", "wait", $t("组长的会话出错了，需要你看一下"));
     case "queued":
-      // No online node has the lead's runtime logged in (no_runtime): nothing moves until the user
-      // logs in somewhere, so it waits on the user like an offline lead (server core/phase.go).
-      if (lead && queueReason(lead)) return phase("lead_down", "waiting", "wait", $t("组长排队中：{lead}", { lead: queueReason(lead) }));
       return phase("lead_queued", "active", "queued", $t("等组长上线（节点工位已满，排队中）"));
     case "waiting":
     case "raising_hand":
