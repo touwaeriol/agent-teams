@@ -116,6 +116,7 @@ type ThreadView struct {
 	PinnedAt      *time.Time       `json:"pinned_at" doc:"When the user pinned it (null: not pinned); pinned threads sort first"`
 	RemindAt      *time.Time       `json:"remind_at" doc:"When the reminder the user set will fire (null: none pending)"`
 	RemindedAt    *time.Time       `json:"reminded_at" doc:"When a reminder fired; the thread waits on the user until it is cleared"`
+	FinishReadyAt *time.Time       `json:"finish_ready_at" doc:"When the thread's end conditions held and its lead was reminded to write the final report and call finish (null: not ready). The platform never ends a thread by itself"`
 	// LastActivityAt is the latest of a state change, a message in the thread and a deliverable it published.
 	LastActivityAt    time.Time        `json:"last_activity_at" doc:"Latest state change, message or deliverable of the thread"`
 	LatestDeliverable *DeliverableView `json:"latest_deliverable" doc:"The newest deliverable the thread published (null: none)"`

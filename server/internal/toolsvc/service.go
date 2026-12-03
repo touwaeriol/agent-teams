@@ -40,6 +40,9 @@ type Result struct {
 	WaitMeta map[string]any
 	// Later computes the result after the transaction commits (network work such as open_pr).
 	Later func(ctx context.Context) Result
+	// Then runs after a Later result was delivered (work that must not race the result, such as
+	// ending the thread, which closes the caller's session).
+	Then func(ctx context.Context)
 	// Download lists the files read_deliverable queued as file.download frames before this result.
 	Download *protocol.ToolDownload
 	// AttachmentDownload is read_attachment's file for the daemon to download (#58).
@@ -165,6 +168,10 @@ func (s *Service) runLater(ctx context.Context, sessionID, callID string, fn fun
 	err := s.core.InTx(ctx, func(tx *core.Tx) error { return s.Complete(ctx, tx, sessionID, callID, res) })
 	if err != nil {
 		s.log.Warn("finish deferred tool call", "session_id", sessionID, "call_id", callID, "err", err)
+		return
+	}
+	if res.Then != nil {
+		res.Then(ctx)
 	}
 }
 

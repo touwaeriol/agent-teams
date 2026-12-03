@@ -76,8 +76,9 @@ type Engine struct {
 	Now func() time.Time
 	// AcceptTimeout bounds a background merge after accept (merge_policy pr or auto).
 	AcceptTimeout time.Duration
-	// DoneGrace bounds how long a thread whose end is due waits on its lead (DefaultDoneGrace).
-	DoneGrace time.Duration
+	// FinishEscalate is how long a lead may stay idle after the "可以收尾" reminder before the
+	// coordinator is told (DefaultFinishEscalate).
+	FinishEscalate time.Duration
 	// accepting holds the threads Accept is merging in the background (merge_policy pr or auto).
 	accepting sync.Map
 	// held is the unfinished tasks the lead was last told hold each thread's end (endHeld).
@@ -96,7 +97,7 @@ func New(cs *core.Store, orch *orchestrator.Orchestrator, sched *scheduler.Sched
 	return &Engine{core: cs, orch: orch, sched: sched, gh: gh, gw: gw, hub: hub, log: log,
 		PollInterval: 15 * time.Second, MergeLease: DefaultMergeLease, RetryBackoff: DefaultMergeRetryBackoff,
 		MaxMergeAttempts: DefaultMergeMaxAttempts, CITimeout: DefaultCITimeout, PushTimeout: DefaultPushTimeout,
-		AcceptTimeout: defaultAcceptTimeout, DoneGrace: DefaultDoneGrace,
+		AcceptTimeout: defaultAcceptTimeout, FinishEscalate: DefaultFinishEscalate,
 		PushDone: func(context.Context, *core.Tx, map[string]any, *protocol.GitResult) error { return nil }}
 }
 
