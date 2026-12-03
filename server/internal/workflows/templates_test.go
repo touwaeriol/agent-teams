@@ -17,7 +17,7 @@ func TestTemplates(t *testing.T) {
 		key   string
 		steps int
 		on    bool
-	}{{"feature", 14, true}, {"bugfix", 11, true}, {"research", 11, false}, {"security", 11, false}}
+	}{{"feature", 6, true}, {"bugfix", 11, true}, {"research", 11, false}, {"security", 11, false}}
 	list := Templates()
 	if len(list) != len(want) {
 		t.Fatalf("%d templates", len(list))
