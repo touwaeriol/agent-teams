@@ -696,7 +696,8 @@
           "mode": {
             "enum": [
               "checks",
-              "off"
+              "off",
+              "background"
             ],
             "type": "string"
           },
@@ -735,7 +736,8 @@
           "mode": {
             "enum": [
               "checks",
-              "off"
+              "off",
+              "background"
             ],
             "type": "string"
           },

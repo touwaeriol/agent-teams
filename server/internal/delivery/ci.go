@@ -33,11 +33,18 @@ func RulesOf(d core.Delivery) CIRules {
 		Timeout: time.Duration(d.CI.TimeoutS) * time.Second, OnMissing: d.CI.OnMissing}
 }
 
+// Reads reports whether the platform reads the checks at all.
+func (r CIRules) Reads() bool { return r.Mode != core.CIModeOff }
+
+// Blocking reports whether merges and pull requests wait for the checks (the one place the mode
+// decides that).
+func (r CIRules) Blocking() bool { return r.Reads() && r.Mode != core.CIModeBackground }
+
 // Evaluate decides CI for a commit from its checks and how long we have waited.
 // required empty = every check must pass; a required check that never appears keeps it pending
 // until the timeout, which then fails it.
 func Evaluate(checks []core.CheckView, r CIRules, waited time.Duration) (Verdict, []core.CheckView) {
-	if r.Mode == "off" {
+	if !r.Reads() {
 		return CIPass, nil
 	}
 	relevant := relevantChecks(checks, r.Required)

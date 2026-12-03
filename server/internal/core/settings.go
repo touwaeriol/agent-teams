@@ -27,6 +27,17 @@ type Delivery struct {
 	LeadReviewTimeoutS int    `json:"lead_review_timeout_s"`
 }
 
+// CI modes (Delivery.CI.Mode): checks waits for the checks before a merge or an end, off never
+// reads them, background reads them without waiting and reports failures.
+const (
+	CIModeChecks     = "checks"
+	CIModeOff        = "off"
+	CIModeBackground = "background"
+)
+
+// CIInBackground reports a project whose merges and pull requests do not wait for GitHub CI.
+func (d Delivery) CIInBackground() bool { return d.CI.Mode == CIModeBackground }
+
 // Approval routings and the lead's default time to decide.
 const (
 	RouteLeadFirst        = "lead_first"
@@ -38,7 +49,7 @@ const (
 func builtinDelivery() Delivery {
 	var d Delivery
 	d.Gates.Review, d.Gates.MergeQueue = true, true
-	d.CI.Mode, d.CI.Required, d.CI.AppearTimeoutS, d.CI.TimeoutS, d.CI.OnMissing = "checks", []string{}, 300, 3600, "pass"
+	d.CI.Mode, d.CI.Required, d.CI.AppearTimeoutS, d.CI.TimeoutS, d.CI.OnMissing = CIModeChecks, []string{}, 300, 3600, "pass"
 	d.MergeMethod, d.NotifyOnAsk = "squash", true
 	d.ApprovalRouting, d.LeadReviewTimeoutS = RouteLeadFirst, DefaultLeadReviewSecs
 	return d

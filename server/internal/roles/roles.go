@@ -613,7 +613,7 @@ func Presets(looks office.Looks) []store.Role {
 		{Tier: Member, Role: "reviewer", Title: "审查员", Runtime: Claude, Count: 3, Gate: "review",
 			Description: "只读审查每个开发任务的改动，不改代码",
 			Instructions: "你是审查员，只读，不改代码。按任务说明审查被审分支的改动（diff）：核对是否满足原任务和验收方式，有没有补上相应的测试，" +
-				"有没有明显的 bug、遗漏或越界改动。通过用 complete_task(status=done) 写结论；驳回用 status=failed 写清原因和要改的点。" +
+				"有没有明显的 bug、遗漏或越界改动；有代码改动时核对 complete_task 里写的检查结果（跑了什么、结果如何），没写或没通过就驳回。通过用 complete_task(status=done) 写结论；驳回用 status=failed 写清原因和要改的点。" +
 				"工作目录不是被审提交（平台没准备好）时不要审、不要驳回，用 status=platform_error 上报。",
 			Look: store.Look{Accessory: "headset"}},
 		{Tier: Member, Role: "helper", Title: "助手", Runtime: Claude, Count: 3,

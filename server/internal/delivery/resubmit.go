@@ -81,15 +81,36 @@ func (e *Engine) resubmit(ctx context.Context, threadID string, force bool) (boo
 	return done, err
 }
 
-// reviewWait says what a thread in review waits for under its project's merge_policy.
+// reviewWait says what a thread in review waits for under its project's merge_policy (and CI
+// mode: in the background nothing waits for the checks).
 func (e *Engine) reviewWait(ctx context.Context, t core.Thread) string {
+	when, after := "once the PR checks all pass", "once the checks pass"
+	if e.ciInBackground(ctx, e.core.Pool, t.ProjectID) {
+		when = "right away (GitHub CI runs in the background and holds nothing; a failure is reported to you)"
+		after = "without waiting for GitHub CI"
+	}
 	switch e.policy(ctx, t) {
 	case "auto":
-		return "once the PR checks all pass the platform merges it automatically; then you get a \"可以收尾\" reminder: write the final report and call finish"
+		return when + " the platform merges it automatically; then you get a \"可以收尾\" reminder: write the final report and call finish"
 	case "manual":
-		return "waiting for the user's acceptance on the page (after acceptance the platform merges once the checks pass, and that merge ends the thread)"
+		return "waiting for the user's acceptance on the page (after acceptance the platform merges " + after + ", and that merge ends the thread)"
 	}
-	return "once the PR checks all pass you get a \"可以收尾\" reminder: write the final report and call finish (the PR is left for a person to merge on GitHub)"
+	return when + " you get a \"可以收尾\" reminder: write the final report and call finish (the PR is left for a person to merge on GitHub)"
+}
+
+// ciInBackground reports a project whose CI runs in the background (false when unreadable).
+func (e *Engine) ciInBackground(ctx context.Context, q core.DB, projectID string) bool {
+	d, err := core.DeliveryOf(ctx, q, projectID)
+	return err == nil && d.CIInBackground()
+}
+
+// checksWhy is why open pull requests count as ready in the reminders: their checks passed, or
+// (CI in the background) nothing waits for them.
+func checksWhy(background bool) string {
+	if background {
+		return "PR 已开好，CI 在后台兜底，不挡合并"
+	}
+	return "PR 检查已通过"
 }
 
 // FinishWithPR runs inside finish for a thread that has pull requests: a thread back in running
