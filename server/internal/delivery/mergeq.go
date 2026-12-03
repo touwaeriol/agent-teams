@@ -173,7 +173,7 @@ func (e *Engine) Tick(ctx context.Context) {
 		}
 	}
 	e.prTick(ctx)
-	e.doneTick(ctx)
+	e.readyTick(ctx)
 	e.panelTick(ctx)
 	e.ciWatchTick(ctx)
 }

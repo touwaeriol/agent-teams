@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -11,48 +12,48 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 )
 
-// DefaultDoneGrace bounds how long a thread whose end is due waits on its lead (a turn still
-// running, or the prompt to write the final report): past it the thread ends anyway.
-const DefaultDoneGrace = 10 * time.Minute
+// DefaultFinishEscalate is how long a lead may stay idle after the "可以收尾" reminder before the
+// coordinator is told (finish_escalated_at).
+const DefaultFinishEscalate = 30 * time.Minute
 
-// Why a thread's end is looked at (endThread).
-type endSource int
+// readyNudge reminds a lead that its thread's end conditions hold. The platform never ends a
+// thread by itself (#103): only the lead's finish, the user's page and the coordinator's
+// close_thread do.
+const readyNudge = "（平台）[Thread #%d · 可以收尾] 讨论串的结束条件已经满足（%s，没有未完成的任务，合并队列已清空）。" +
+	"请写给用户的最终汇报（改了什么、测试结果、PR 链接、需要用户做的事），并调用 finish(summary)；" +
+	"讨论串在你这一回合结束后结束。平台不会自己结束讨论串。"
 
-const (
-	endChecked endSource = iota // a caller found the end due (checks passed, PRs merged, finish)
-	endTurn                     // the lead's turn just ended (its final reply is recorded)
-	endTimeout                  // the grace period ran out
-)
+// stalledFinish tells the coordinator (a subthread's parent lead) that a lead does not wrap up.
+const stalledFinish = "讨论串 #%d 的结束条件已满足，平台已提醒组长收尾，但组长 %d 分钟内没有调用 finish。" +
+	"是否结束由你决定：可以催组长（message_thread），或确认工作已完成后直接结束（close_thread；子讨论串由父讨论串组长用 close_subthread）。"
 
-// finishNudge prompts a lead that never called finish(summary) once the thread can end.
-const finishNudge = "（平台）[Thread #%d · 可以收尾] 讨论串的结束条件已经满足（PR 检查通过或已合并，没有未完成的任务，合并队列已清空），" +
-	"但你还没有调用 finish(summary)。请现在写给用户的最终汇报（改了什么、测试结果、PR 链接、需要用户做的事），" +
-	"并调用 finish(summary) 记下总结。这一回合结束后讨论串就结束（done）；%d 分钟内没有结束，平台也会结束它。"
-
-// endDue reports whether the thread (locked) may end now as far as its work goes: it is going,
-// no question card waits on the user, no task is unfinished and no merge queue entry is active, and
-//   - with pull requests: all of them are merged, or (merge_policy pr) they are open with
-//     passing checks (ciPassed, or recorded by an earlier pass in done_pending_at);
-//   - without changes in any repository: the lead called finish (summary, or done_pending_at).
-func (e *Engine) endDue(ctx context.Context, tx *core.Tx, t core.Thread, ciPassed bool) (bool, error) {
-	if t.Status != "running" && t.Status != "waiting" && t.Status != "review" {
-		return false, nil
+// endBlocker says why the thread (locked) cannot end now as far as its work goes ("" when it can):
+// it must be going, with no question card waiting on the user, no unfinished task and no active
+// merge queue entry, and
+//   - with pull requests: all of them merged, or (merge_policy pr) open in review with passing
+//     checks (ciPassed, or recorded earlier as finish_nudged_at);
+//   - with changes on a thread branch: a pull request opened for them;
+//   - without changes: nothing more.
+func (e *Engine) endBlocker(ctx context.Context, tx *core.Tx, t core.Thread, ciPassed bool) (string, error) {
+	if !t.Active() {
+		return "the thread is " + t.Status, nil
 	}
-	if busy, err := openTasksOrMerges(ctx, tx, t.ID); err != nil || busy {
-		return false, err
+	if open, err := unfinishedTasks(ctx, tx, t.ID); err != nil || len(open) > 0 {
+		return "tasks are not finished: " + strings.Join(open, ", "), err
 	}
-	// Question cards still waiting on the user keep the thread going: ending it would cancel
-	// them. The lead's turn after the answer (or the next PR tick) looks at the end again.
+	if active, err := core.MergeQueue(ctx, tx, t.ID, true); err != nil || len(active) > 0 {
+		return "branches are still in the merge queue", err
+	}
 	if n, err := core.ThreadQuestionsWaiting(ctx, tx, t.ID); err != nil || n > 0 {
-		return false, err
+		return fmt.Sprintf("%d question card(s) still wait for the user", n), err
 	}
 	repos, err := core.ThreadRepos(ctx, tx, t.ID)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	standalone, err := core.StandaloneRepos(ctx, tx, t.ProjectID)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	hasPR, open, branched := false, false, false
 	for _, r := range repos {
@@ -62,93 +63,104 @@ func (e *Engine) endDue(ctx context.Context, tx *core.Tx, t core.Thread, ciPasse
 	}
 	switch {
 	case open:
-		return t.Status == "review" && t.PRState == "open" && e.policy(ctx, t) == "pr" && (ciPassed || t.DonePendingAt != nil), nil
-	case hasPR:
-		return t.PRState == "merged", nil
-	case branched:
-		return false, nil // changes without a pull request: open_pr first
+		return e.openPRBlocker(ctx, t, ciPassed), nil
+	case hasPR && t.PRState != "merged":
+		return "the PR is " + orDefault(t.PRState, "not merged"), nil
+	case branched && !hasPR:
+		return "the thread branch has changes without a PR: call open_pr first", nil
 	}
-	return t.DonePendingAt != nil || t.Summary != "", nil // finish was called (it records the summary)
+	return "", nil
 }
 
-// openTasksOrMerges reports a thread with an unfinished task or an active merge queue entry.
-func openTasksOrMerges(ctx context.Context, q core.DB, threadID string) (bool, error) {
-	tasks, err := core.ThreadTasks(ctx, q, threadID, core.TaskFilter{})
-	if err != nil {
-		return false, err
-	}
-	for _, task := range tasks {
-		if !task.Finished() {
-			return true, nil
-		}
-	}
-	active, err := core.MergeQueue(ctx, q, threadID, true)
-	return len(active) > 0, err
+// Blockers that wait on the user's acceptance: its merge ends the thread, no reminder follows.
+const (
+	blockAcceptance = "the PR waits for the user's acceptance"
+	blockAccepting  = "the PR is being merged after the user's acceptance"
+)
+
+// WaitsForUser reports a blocker (FinishCalled) that only the user's acceptance clears; the merge
+// after it ends the thread.
+func WaitsForUser(blocker string) bool {
+	return blocker == blockAcceptance || blocker == blockAccepting
 }
 
-// endThread moves a thread (locked) whose end is due to done without cutting its lead off: while
-// the lead is in a turn the end waits (done_pending_at) for that turn's end, when its final reply
-// is recorded; a lead that never called finish(summary) is prompted once to write the final
-// report and the thread ends after that turn. The grace period (DoneGrace) ends it regardless.
-// It reports whether the thread is done.
-func (e *Engine) endThread(ctx context.Context, tx *core.Tx, t core.Thread, src endSource, ciPassed bool) (bool, error) {
-	due, err := e.endDue(ctx, tx, t, ciPassed)
-	if err != nil {
-		return false, err
-	}
-	if !due {
-		// The end is no longer due (a task was added, a merge started): drop the pending mark so
-		// its old timestamp cannot run the grace period out later, in the middle of a lead's turn.
-		// It is set afresh once the end is due again.
-		if t.DonePendingAt != nil {
-			return false, core.UpdateThread(ctx, tx, t.ID, map[string]any{"done_pending_at": nil})
-		}
-		return false, nil
-	}
-	if src != endTimeout {
-		wait, err := e.waitForLead(ctx, tx, t, src)
-		if err != nil || wait {
-			return false, err
-		}
-	}
-	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"done_pending_at": nil}); err != nil {
-		return false, err
-	}
-	return true, e.orch.SetStatus(ctx, tx, t, "done", "")
-}
-
-// waitForLead decides whether the end waits for the lead, marking it pending (and prompting the
-// lead once for its final report) when it does.
-func (e *Engine) waitForLead(ctx context.Context, tx *core.Tx, t core.Thread, src endSource) (bool, error) {
-	lead, err := core.Lead(ctx, tx, t.ID)
-	if errors.Is(err, core.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	inTurn, err := leadInTurn(ctx, tx, lead)
-	if err != nil {
-		return false, err
-	}
+// openPRBlocker says why a thread with open pull requests cannot end ("" under merge_policy pr in
+// review once the checks passed: the PRs are left for a person to merge).
+func (e *Engine) openPRBlocker(ctx context.Context, t core.Thread, ciPassed bool) string {
+	policy := e.policy(ctx, t)
 	switch {
-	case inTurn:
-		return true, e.markPending(ctx, tx, t)
-	case t.Summary != "":
-		return false, nil
-	case t.FinishNudgedAt == nil:
-		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"finish_nudged_at": gorm.Expr("now()")}); err != nil {
-			return false, err
-		}
-		if err := e.markPending(ctx, tx, t); err != nil {
-			return false, err
-		}
-		mins := int(e.doneGrace() / time.Minute)
-		return true, e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf(finishNudge, t.No, max(mins, 1)))
+	case t.Status != "review":
+		return "the PR is open but the thread is not in review (failed checks or a rejection): fix it, then call finish to resubmit"
+	case t.PRState == "accepting":
+		return blockAccepting
+	case policy == "manual":
+		return blockAcceptance
+	case policy == "pr" && (ciPassed || t.FinishNudgedAt != nil):
+		return ""
+	case policy == "auto":
+		return "the PR checks have not passed yet (the platform merges the PR once they pass)"
 	}
-	// Prompted already: the turn that answers the prompt ends the thread (endTurn); a pass in
-	// between (the merge loop) waits for it.
-	return src != endTurn && t.DonePendingAt != nil, nil
+	return "the PR checks have not passed yet"
+}
+
+// requestEnd is an explicit end (the lead's finish, a merge the user accepted) of the thread
+// (locked): when its end conditions hold it is marked to end (done_pending_at) when the lead's
+// current turn ends, so the final reply is kept (endIfIdle ends it at once when the lead is not in
+// a turn). A thread with pull requests is also marked ready (finish_nudged_at: no reminder is due,
+// and passing checks are remembered for the turn's end). It returns what still blocks the end
+// ("" when the end is requested).
+func (e *Engine) requestEnd(ctx context.Context, tx *core.Tx, t core.Thread, ciPassed bool) (string, error) {
+	blocker, err := e.endBlocker(ctx, tx, t, ciPassed)
+	if err != nil || blocker != "" {
+		return blocker, err
+	}
+	if watched(t) && t.FinishNudgedAt == nil {
+		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"finish_nudged_at": gorm.Expr("now()")}); err != nil {
+			return "", err
+		}
+	}
+	return "", e.markPending(ctx, tx, t)
+}
+
+// settleEnd ends a thread (locked) whose end was requested (done_pending_at), once the lead's turn
+// is over, when the end conditions still hold. The request never outlives that turn: it is
+// cleared either way (and with it the ready marks when it could not end, so the lead is reminded
+// once the conditions hold again).
+func (e *Engine) settleEnd(ctx context.Context, tx *core.Tx, t core.Thread) error {
+	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"done_pending_at": nil}); err != nil {
+		return err
+	}
+	blocker, err := e.endBlocker(ctx, tx, t, false)
+	if err != nil {
+		return err
+	}
+	if blocker != "" { // new work in the turn: remind again once the conditions hold
+		return errors.Join(e.clearReady(ctx, tx, t), tx.EmitThread(ctx, t.ID))
+	}
+	return e.endThread(ctx, tx, t)
+}
+
+// endIfIdleTx settles a requested end right away when the thread's lead is not in a turn (no
+// turn_ended is coming to do it).
+func (e *Engine) endIfIdleTx(ctx context.Context, tx *core.Tx, threadID string) error {
+	t, err := core.LockThread(ctx, tx, threadID)
+	if err != nil || t.DonePendingAt == nil {
+		return ignoreMissing(err)
+	}
+	if inTurn, err := e.leadInTurn(ctx, tx, t); err != nil || inTurn {
+		return err
+	}
+	return e.settleEnd(ctx, tx, t)
+}
+
+// EndIfIdle is endIfIdleTx in a transaction of its own (after finish's result went out).
+func (e *Engine) EndIfIdle(ctx context.Context, threadID string) error {
+	return e.core.InTx(ctx, func(tx *core.Tx) error { return e.endIfIdleTx(ctx, tx, threadID) })
+}
+
+// endThread moves the thread to done. Only explicit ends reach it (settleEnd of a requestEnd).
+func (e *Engine) endThread(ctx context.Context, tx *core.Tx, t core.Thread) error {
+	return e.orch.SetStatus(ctx, tx, t, "done", "")
 }
 
 func (e *Engine) markPending(ctx context.Context, tx *core.Tx, t core.Thread) error {
@@ -161,7 +173,15 @@ func (e *Engine) markPending(ctx context.Context, tx *core.Tx, t core.Thread) er
 	return tx.EmitThread(ctx, t.ID)
 }
 
-func leadInTurn(ctx context.Context, q core.DB, lead core.Employee) (bool, error) {
+// leadInTurn reports whether the thread's lead is in the middle of a turn.
+func (e *Engine) leadInTurn(ctx context.Context, q core.DB, t core.Thread) (bool, error) {
+	lead, err := core.Lead(ctx, q, t.ID)
+	if errors.Is(err, core.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
 	s, err := core.LiveSession(ctx, q, lead.ID)
 	if errors.Is(err, core.ErrNotFound) {
 		return false, nil
@@ -169,81 +189,154 @@ func leadInTurn(ctx context.Context, q core.DB, lead core.Employee) (bool, error
 	return err == nil && s.InTurn && s.State == "active", err
 }
 
-func (e *Engine) doneGrace() time.Duration {
-	if e.DoneGrace <= 0 {
-		return DefaultDoneGrace
+func (e *Engine) finishEscalate() time.Duration {
+	if e.FinishEscalate <= 0 {
+		return DefaultFinishEscalate
 	}
-	return e.DoneGrace
+	return e.FinishEscalate
 }
 
 // LeadTurnEnded runs in the transaction of a lead's turn_ended (after its final reply was
-// recorded): a thread whose end waited for the turn ends now, and so does one whose lead called
-// finish before (summary) and whose end was held by work added after it (the task's result came
-// back and this turn answered it).
+// recorded): an end requested in this turn (done_pending_at) is settled (settleEnd).
 func (e *Engine) LeadTurnEnded(ctx context.Context, tx *core.Tx, threadID string) error {
 	t, err := core.LockThread(ctx, tx, threadID)
-	if err != nil || (t.DonePendingAt == nil && t.Summary == "") {
+	if err != nil || t.DonePendingAt == nil {
 		return ignoreMissing(err)
 	}
-	_, err = e.endThread(ctx, tx, t, endTurn, false)
-	return err
+	return e.settleEnd(ctx, tx, t)
 }
 
-// FinishCalled ends the thread after its lead called finish (in its own transaction, after the
-// tool's): a thread without repository changes is marked to end (done_pending_at) and ends when
-// the lead's turn does, so the final reply written after finish is kept; a thread whose pull
-// requests are merged (it waited for its tasks or for finish) ends the same way.
-func (e *Engine) FinishCalled(ctx context.Context, threadID string, noChanges bool) error {
+// FinishCalled requests the end after the lead called finish (in its own transaction, after the
+// tool's; the lead is in the turn that called it): see requestEnd. Open pull requests of a pr-policy thread in review have their checks
+// read now (outside the transaction), so finish does not wait for the merge loop's next pass. It
+// returns what still blocks the end ("" when the thread ends).
+func (e *Engine) FinishCalled(ctx context.Context, threadID string) (string, error) {
 	e.recordDelivered(ctx, threadID)
+	passed, read := e.checksNow(ctx, threadID)
+	var blocker string
+	err := e.core.InTx(ctx, func(tx *core.Tx) error {
+		t, err := core.LockThread(ctx, tx, threadID)
+		if err != nil {
+			return err
+		}
+		if read && !passed {
+			// The checks run again (or fail): a ready mark from an earlier pass is stale.
+			if err := e.clearReady(ctx, tx, t); err != nil {
+				return err
+			}
+			t.FinishNudgedAt, t.FinishEscalatedAt = nil, nil
+		}
+		blocker, err = e.requestEnd(ctx, tx, t, passed)
+		return err
+	})
+	return blocker, err
+}
+
+// checksNow reads whether the open pull requests of a pr-policy thread in review pass their
+// checks; read is false when it is not such a thread or they cannot be read.
+func (e *Engine) checksNow(ctx context.Context, threadID string) (passed, read bool) {
+	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
+	if err != nil || t.Status != "review" || t.PRState != "open" || e.policy(ctx, t) != "pr" {
+		return false, false
+	}
+	v, _, err := e.prCheck(ctx, t)
+	return v == CIPass, err == nil
+}
+
+// readyTick looks at the threads whose end conditions may hold without their lead having ended
+// them (PRs merged, a finish that was blocked, or reminded before): it only reminds and
+// escalates (readyTx), never ends.
+func (e *Engine) readyTick(ctx context.Context) {
+	var ids []string
+	err := e.core.Pool.Gorm(ctx).Table("at_threads").Where(`status IN ('running','waiting','review')
+		AND (finish_nudged_at IS NOT NULL OR (pr_state = 'merged' AND pr_number IS NOT NULL) OR (pr_number IS NULL AND summary <> ''))`).Pluck("id", &ids).Error
+	if err != nil {
+		e.log.Warn("ready tick", "err", err)
+		return
+	}
+	for _, id := range ids {
+		err := e.checkReady(ctx, id, false)
+		if err == nil {
+			err = e.mergedHeld(ctx, id)
+		}
+		if err != nil {
+			e.log.Warn("ready step", "thread_id", id, "err", err)
+		}
+	}
+}
+
+// checkReady is readyTx in a transaction of its own.
+func (e *Engine) checkReady(ctx context.Context, threadID string, ciPassed bool) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		t, err := core.LockThread(ctx, tx, threadID)
 		if err != nil {
 			return ignoreMissing(err)
 		}
-		if noChanges && t.DonePendingAt == nil && (t.Status == "running" || t.Status == "waiting") {
-			if err := e.markPending(ctx, tx, t); err != nil {
-				return err
-			}
-			if t, err = core.LockThread(ctx, tx, threadID); err != nil {
-				return err
-			}
-		}
-		_, err = e.endThread(ctx, tx, t, endChecked, false)
-		return err
+		return e.readyTx(ctx, tx, t, ciPassed)
 	})
 }
 
-// doneTick ends the threads whose end waited past the grace period, and those whose pull
-// requests are merged but that waited for their tasks or merge queue (they end once that clears).
-func (e *Engine) doneTick(ctx context.Context) {
-	var ids []string
-	cutoff := e.now().Add(-e.doneGrace())
-	err := e.core.Pool.Gorm(ctx).Table("at_threads").Where(`status IN ('running','waiting','review')
-		AND (done_pending_at < ? OR (pr_state = 'merged' AND pr_number IS NOT NULL))`, cutoff).Pluck("id", &ids).Error
+// readyTx keeps the lead's wrap-up going for a watched thread (locked) whose end conditions hold: the lead is reminded once (finish_nudged_at) and, idle past FinishEscalate
+// after that, the coordinator is told once (finish_escalated_at). When the conditions stop
+// holding both marks are cleared, so the next time they hold reminds again. It changes no status.
+func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread, ciPassed bool) error {
+	blocker, err := e.endBlocker(ctx, tx, t, ciPassed)
 	if err != nil {
-		e.log.Warn("done tick", "err", err)
-		return
+		return err
 	}
-	for _, id := range ids {
-		err := e.core.InTx(ctx, func(tx *core.Tx) error {
-			t, err := core.LockThread(ctx, tx, id)
-			if err != nil {
-				return ignoreMissing(err)
-			}
-			src := endChecked
-			if t.DonePendingAt != nil && t.DonePendingAt.Before(cutoff) {
-				src = endTimeout
-			}
-			_, err = e.endThread(ctx, tx, t, src, false)
+	switch {
+	case blocker != "" || !watched(t):
+		return e.clearReady(ctx, tx, t)
+	case t.FinishNudgedAt == nil:
+		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"finish_nudged_at": gorm.Expr("now()")}); err != nil {
 			return err
-		})
-		if err == nil {
-			err = e.mergedHeld(ctx, id)
 		}
-		if err != nil {
-			e.log.Warn("done step", "thread_id", id, "err", err)
+		if err := tx.EmitThread(ctx, t.ID); err != nil {
+			return err
 		}
+		return e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf(readyNudge, t.No, readyWhy(t, e.ciInBackground(ctx, tx, t.ProjectID))))
+	case t.FinishEscalatedAt != nil || e.now().Sub(*t.FinishNudgedAt) < e.finishEscalate():
+		return nil
 	}
+	if inTurn, err := e.leadInTurn(ctx, tx, t); err != nil || inTurn {
+		return err
+	}
+	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"finish_escalated_at": gorm.Expr("now()")}); err != nil {
+		return err
+	}
+	mins := max(int(e.finishEscalate()/time.Minute), 1)
+	return e.orch.ReportUp(ctx, tx, t, "等组长收尾", fmt.Sprintf(stalledFinish, t.No, mins))
+}
+
+// watched reports a thread whose wrap-up the platform follows (reminders, escalation): one with
+// pull requests, or without any whose lead already called finish (summary) — its finish was
+// blocked (tasks still open) and was told it would be reminded. A session's (solo) user watches
+// it directly.
+func watched(t core.Thread) bool {
+	return !t.Solo() && (t.PRNumber != nil || t.Summary != "")
+}
+
+// readyWhy names what made the end conditions hold in the reminder.
+func readyWhy(t core.Thread, ciBackground bool) string {
+	switch {
+	case t.PRNumber == nil:
+		return "你调用 finish 时还没结束的工作都已结束"
+	case t.PRState == "merged":
+		return "PR 已合并"
+	}
+	return checksWhy(ciBackground) + "，PR 留给人合并"
+}
+
+// clearReady drops the reminder and escalation marks of a thread whose end conditions stopped
+// holding (a new task, failed checks).
+func (e *Engine) clearReady(ctx context.Context, tx *core.Tx, t core.Thread) error {
+	if t.FinishNudgedAt == nil && t.FinishEscalatedAt == nil {
+		return nil
+	}
+	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"finish_nudged_at": nil, "finish_escalated_at": nil}); err != nil {
+		return err
+	}
+	return tx.EmitThread(ctx, t.ID)
 }
 
 // mergedHeld tells the lead when a thread whose pull requests are merged is still held by

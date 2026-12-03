@@ -358,8 +358,8 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     tiers: ["lead"],
     blocking: [],
     requires: null,
-    description: "Write the thread summary; it is also added to the project memory. With code changes, call it after open_pr: the thread ends when the PR merges. A thread that changed no repository (research, review, Q&A) needs no PR: finish ends it right away (done).",
-    input_schema: {"description":"Write the thread summary; it is also added to the project memory. With code changes, call it after open_pr: the thread ends when the PR merges. A thread that changed no repository (research, review, Q&A) needs no PR: finish ends it right away (done).","type":"object","required":["summary"],"additionalProperties":false,"properties":{"summary":{"type":"string","minLength":1}}},
+    description: "Write the thread summary (also added to the project memory) and end the thread: when its end conditions hold it ends (done) when this turn ends, after your final reply; otherwise the result says what is missing and nothing ends it by itself. With code changes, call it after open_pr once the platform reminds you (\"可以收尾\": checks passed or PR merged). A thread that changed no repository (research, review, Q&A) needs no PR.",
+    input_schema: {"description":"Write the thread summary (also added to the project memory) and end the thread: when its end conditions hold it ends (done) when this turn ends, after your final reply; otherwise the result says what is missing and nothing ends it by itself. With code changes, call it after open_pr once the platform reminds you (\"可以收尾\": checks passed or PR merged). A thread that changed no repository (research, review, Q&A) needs no PR.","type":"object","required":["summary"],"additionalProperties":false,"properties":{"summary":{"type":"string","minLength":1}}},
   },
   forward_to_thread: {
     tiers: ["coordinator"],

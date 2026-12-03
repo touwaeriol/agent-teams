@@ -12,8 +12,10 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// The end of a thread never cuts its lead off (threads.md "结束"): a due end waits for the lead's
-// turn, unfinished tasks and the merge queue; a lead that never called finish is prompted once.
+// A thread ends only through explicit calls (#103): the lead's finish (at the end of that turn),
+// the user's page (complete, an accepted merge) and the coordinator's close_thread. Passing
+// checks, merges, finished tasks and time only remind the lead ("可以收尾") and, when it stays
+// idle, tell the coordinator once.
 
 // endCase is an acceptCase (merge_policy pr, one open PR whose checks pass) whose lead session
 // is live on the fake node; the thread is still running until review() moves it on.
@@ -99,20 +101,81 @@ func (c *acceptCase) stays(t *testing.T, status string, d time.Duration) core.Th
 	return v
 }
 
-// TestEndWaitsForLeadTurn: checks passing while the lead is in a turn do not end the thread; the
-// turn's end does, after the final reply is recorded, and the coordinator gets the summary.
-func TestEndWaitsForLeadTurn(t *testing.T) {
-	c, lead := newEndCase(t, "购物车做完了\n细节见 PR")
-	turnStarted(lead)
-	c.update(t, map[string]any{"status": "review"})
-	c.stays(t, "review", 800*time.Millisecond)
-	eventually(t, "end pending", func() bool { return c.row(t).DonePendingAt != nil })
-	if note := doneNote(t, c.w, c.thread.ProjectID); note != "" {
-		t.Fatalf("coordinator told before the end: %q", note)
+// countMessages counts the platform's messages matching like (in conversation, "" = anywhere).
+func countMessages(t *testing.T, w *world, conversation, like string) int {
+	t.Helper()
+	q := w.e.Core.Pool.Gorm(w.ctx).Table("at_messages").Where("content LIKE ?", like)
+	if conversation != "" {
+		q = q.Where("conversation_id = ?", conversation)
 	}
-	finalReply(lead, "最终汇报：购物车做完了，PR 已开")
-	v := c.waitFor(t, "done after the turn", func(v core.ThreadView) bool { return v.Status == "done" })
-	if v.PRState != "open" || c.row(t).DonePendingAt != nil {
+	var n int64
+	if err := q.Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return int(n)
+}
+
+const readyLike = "（平台）[Thread #1 · 可以收尾]%"
+
+// reminded waits for the n-th "可以收尾" reminder to the lead.
+func (c *acceptCase) reminded(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for countMessages(t, c.w, c.thread.ID, readyLike) < n {
+		if time.Now().After(deadline) {
+			th := c.row(t)
+			t.Fatalf("no reminder %d: status %s pr_state %q ready %v pending %v tasks %+v", n, th.Status, th.PRState,
+				th.FinishNudgedAt, th.DonePendingAt, c.view(t).Counts)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := countMessages(t, c.w, c.thread.ID, readyLike); got != n {
+		t.Fatalf("reminders %d, want %d", got, n)
+	}
+}
+
+// finishInTurn is the lead wrapping up: finish in a turn whose end conditions hold, the final
+// reply, then done.
+func finishInTurn(t *testing.T, lead *fakeAgent, summary, reply string, status func() string) {
+	t.Helper()
+	turnStarted(lead)
+	res := lead.mustCall("finish", map[string]string{"summary": summary})
+	if !strings.Contains(text(res), "The end conditions hold") {
+		t.Fatalf("finish result %q", text(res))
+	}
+	time.Sleep(400 * time.Millisecond)
+	if st := status(); st == "done" {
+		t.Fatal("done in the middle of the lead's turn")
+	}
+	finalReply(lead, reply)
+	eventually(t, "done after the turn", func() bool { return status() == "done" })
+}
+
+func (c *acceptCase) status(t *testing.T) func() string {
+	return func() string { return c.row(t).Status }
+}
+
+// TestChecksPassedOnlyRemind: checks passing (merge_policy pr) do not end the thread, however long
+// it waits: the lead is reminded once (finish_ready_at, phase finishing); idle past FinishEscalate
+// the coordinator is told once; the lead's finish then ends it after that turn.
+func TestChecksPassedOnlyRemind(t *testing.T) {
+	c, lead := newEndCase(t, "")
+	c.w.e.Delivery.FinishEscalate = time.Second
+	c.update(t, map[string]any{"status": "review"})
+	lead.expectSend("（平台）[Thread #1 · 可以收尾]")
+	v := c.stays(t, "review", 2500*time.Millisecond) // past FinishEscalate: still review
+	c.reminded(t, 1)
+	if v.FinishReadyAt == nil || core.PhaseOf(v, 0).ID != "finishing" {
+		t.Fatalf("ready not shown: %v %+v", v.FinishReadyAt, core.PhaseOf(v, 0))
+	}
+	escalated := func() int { return countMessages(t, c.w, "", "[Thread #1 · Acc · 等组长收尾]%") }
+	eventually(t, "coordinator told", func() bool { return escalated() > 0 })
+	c.stays(t, "review", time.Second)
+	if n := escalated(); n != 1 || c.row(t).FinishEscalatedAt == nil {
+		t.Fatalf("coordinator told %d times", n)
+	}
+	finishInTurn(t, lead, "购物车做完了\n细节见 PR", "最终汇报：购物车做完了，PR 已开", c.status(t))
+	if v := c.view(t); v.PRState != "open" || c.row(t).DonePendingAt != nil {
 		t.Fatalf("after the end: pr_state %q pending %v", v.PRState, c.row(t).DonePendingAt)
 	}
 	if r := leadReplies(t, c.w, c.thread.ID); len(r) == 0 || r[len(r)-1] != "最终汇报：购物车做完了，PR 已开" {
@@ -123,48 +186,21 @@ func TestEndWaitsForLeadTurn(t *testing.T) {
 	}
 }
 
-// TestEndNudgesLeadOnce: a lead that never called finish is prompted once to write its final
-// report; the thread ends after the prompted turn and the coordinator gets that reply.
-func TestEndNudgesLeadOnce(t *testing.T) {
+// TestNoEscalationWhileLeadInTurn: a lead busy in a turn after the reminder is not reported.
+func TestNoEscalationWhileLeadInTurn(t *testing.T) {
 	c, lead := newEndCase(t, "")
+	c.w.e.Delivery.FinishEscalate = 500 * time.Millisecond
 	c.update(t, map[string]any{"status": "review"})
 	lead.expectSend("（平台）[Thread #1 · 可以收尾]")
-	c.stays(t, "review", 800*time.Millisecond) // more loop ticks: no second prompt, no end
-	var prompts int64
-	if err := c.w.e.Core.Pool.Gorm(c.w.ctx).Table("at_messages").Where("conversation_id = ? AND content LIKE ?",
-		c.thread.ID, "（平台）[Thread #1 · 可以收尾]%").Count(&prompts).Error; err != nil || prompts != 1 {
-		t.Fatalf("prompts %d %v", prompts, err)
-	}
-	if th := c.row(t); th.FinishNudgedAt == nil || th.DonePendingAt == nil {
-		t.Fatalf("nudge not recorded: %+v", th)
-	}
 	turnStarted(lead)
-	finalReply(lead, "最终汇报：都做完了")
-	c.waitFor(t, "done after the prompted turn", func(v core.ThreadView) bool { return v.Status == "done" })
-	if note := doneNote(t, c.w, c.thread.ProjectID); !strings.HasSuffix(note, "] 最终汇报：都做完了") {
-		t.Fatalf("coordinator note %q", note)
-	}
-}
-
-// TestEndGraceTimeout: a lead stuck in its turn does not keep the thread going forever.
-func TestEndGraceTimeout(t *testing.T) {
-	c, lead := newEndCase(t, "总结")
-	c.w.e.Delivery.DoneGrace = time.Second
-	turnStarted(lead)
-	c.update(t, map[string]any{"status": "review"})
-	eventually(t, "end pending", func() bool { return c.row(t).DonePendingAt != nil })
-	c.waitFor(t, "done after the grace period", func(v core.ThreadView) bool { return v.Status == "done" })
-	if s := sessionOf(t, c.w, lead.session); s.State == "active" && s.InTurn {
-		ctx, cancel := c.w.waitCtx()
-		defer cancel()
-		if _, err := c.n.Wait(ctx, protocol.TypeSessionClose, lead.mine); err != nil {
-			t.Fatal(err)
-		}
+	c.stays(t, "review", 1500*time.Millisecond)
+	if n := countMessages(t, c.w, "", "[Thread #1 · Acc · 等组长收尾]%"); n != 0 || c.row(t).FinishEscalatedAt != nil {
+		t.Fatalf("coordinator told during the lead's turn: %d", n)
 	}
 }
 
 // TestMergedWaitsForTasks: a PR merged on GitHub while a task is unfinished records pr_state
-// merged but does not end the thread; it ends once the task is.
+// merged; finishing the task only reminds the lead, the thread stays until it calls finish.
 func TestMergedWaitsForTasks(t *testing.T) {
 	c, lead := newEndCase(t, "总结")
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}})
@@ -173,6 +209,9 @@ func TestMergedWaitsForTasks(t *testing.T) {
 	_ = json.Unmarshal(*res.Structured, &task)
 	c.update(t, map[string]any{"status": "review"})
 	c.stays(t, "review", 600*time.Millisecond) // checks pass, but a task is open
+	if n := countMessages(t, c.w, c.thread.ID, readyLike); n != 0 {
+		t.Fatalf("reminded with a task open: %d", n)
+	}
 	c.set(func(gh *fakeGitHub) { gh.pulls["o/r#"+itoa(c.pr)].merged = true })
 	payload, _ := json.Marshal(map[string]any{"action": "closed", "pull_request": map[string]any{"html_url": prURL("o/r", c.pr), "merged": true}})
 	if err := c.w.e.Delivery.GitHubEvent(c.w.ctx, "pull_request", payload); err != nil {
@@ -183,11 +222,13 @@ func TestMergedWaitsForTasks(t *testing.T) {
 		t.Fatalf("merged not recorded: %q %+v", v.PRState, v.Repos)
 	}
 	lead.mustCall("cancel_task", map[string]any{"task_id": string(task.TaskID), "reason": "不需要了"})
-	c.waitFor(t, "done once the task is", func(v core.ThreadView) bool { return v.Status == "done" })
+	c.reminded(t, 1)
+	c.stays(t, "review", time.Second)
+	finishInTurn(t, lead, "总结", "最终汇报", c.status(t))
 }
 
-// TestMergedWaitsForMergeQueue: an active merge queue entry holds the end like a task does (the
-// entry's trial checks keep running, so the merge loop leaves it in ci_running).
+// TestMergedWaitsForMergeQueue: an active merge queue entry holds the reminder like a task does
+// (the entry's trial checks keep running, so the merge loop leaves it in ci_running).
 func TestMergedWaitsForMergeQueue(t *testing.T) {
 	c, _ := newEndCase(t, "总结")
 	c.set(func(gh *fakeGitHub) {
@@ -204,10 +245,29 @@ func TestMergedWaitsForMergeQueue(t *testing.T) {
 	if err := c.w.e.Core.Pool.Gorm(c.w.ctx).Table("at_merge_queue").Select("status").Where("id = 'mq_x'").Scan(&st).Error; err != nil || st != "ci_running" {
 		t.Fatalf("entry %q %v (the test needs it active)", st, err)
 	}
+	if n := countMessages(t, c.w, c.thread.ID, readyLike); n != 0 {
+		t.Fatalf("reminded with the queue busy: %d", n)
+	}
 	if _, err := store.Exec(c.w.ctx, c.w.e.Core.Pool, `UPDATE at_merge_queue SET status = 'merged' WHERE id = 'mq_x'`); err != nil {
 		t.Fatal(err)
 	}
-	c.waitFor(t, "done once the queue is empty", func(v core.ThreadView) bool { return v.Status == "done" })
+	c.reminded(t, 1)
+	c.stays(t, "review", time.Second)
+}
+
+// TestAutoMergeOnlyReminds: the platform merging the PR itself (merge_policy auto) records the
+// merge and reminds the lead; it does not end the thread.
+func TestAutoMergeOnlyReminds(t *testing.T) {
+	c := newAcceptCase(t, "auto", "running")
+	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
+	c.update(t, map[string]any{"summary": ""})
+	c.checks("success")
+	c.update(t, map[string]any{"status": "review"})
+	c.waitFor(t, "merged", func(v core.ThreadView) bool { return v.PRState == "merged" })
+	lead.expectSend("（平台）[Thread #1 · 可以收尾] 讨论串的结束条件已经满足（PR 已合并")
+	c.stays(t, "review", 1500*time.Millisecond)
+	c.reminded(t, 1)
+	finishInTurn(t, lead, "合并了", "最终汇报：合并了", c.status(t))
 }
 
 // TestFinishThenFinalReply: finish on a thread without changes keeps the turn going: the final
@@ -216,17 +276,8 @@ func TestFinishThenFinalReply(t *testing.T) {
 	tm := startTeam(t)
 	tm.dev.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "查完了"})
 	tm.lead.expectSend("[Task t1 · dev-1 · done]")
-	turnStarted(tm.lead)
-	res := tm.lead.mustCall("finish", map[string]string{"summary": "调研结论：方案 A\n细节"})
-	if !strings.Contains(text(res), "when the turn ends the thread ends") {
-		t.Fatalf("finish result %q", text(res))
-	}
-	time.Sleep(600 * time.Millisecond)
-	if st, _ := threadStatus(tm); st == "done" {
-		t.Fatal("done in the middle of the lead's turn")
-	}
-	finalReply(tm.lead, "最终汇报：方案 A 更好")
-	eventually(t, "thread done", func() bool { st, _ := threadStatus(tm); return st == "done" })
+	status := func() string { st, _ := threadStatus(tm); return st }
+	finishInTurn(t, tm.lead, "调研结论：方案 A\n细节", "最终汇报：方案 A 更好", status)
 	if r := leadReplies(t, tm.w, tm.thread.ID); len(r) == 0 || r[len(r)-1] != "最终汇报：方案 A 更好" {
 		t.Fatalf("final reply not recorded: %q", r)
 	}
@@ -260,8 +311,9 @@ func (c *acceptCase) checks(conclusion string) {
 	})
 }
 
-// TestResubmitAfterCIFail: review → failed checks → running (lead told) → lead fixes and calls
-// finish → review again → checks pass → done.
+// TestResubmitAfterCIFail: review → failed checks → running (lead told) → the lead fixes CI and
+// calls finish → review again; finish reads the checks itself, so with them passing the thread
+// ends when that turn ends.
 func TestResubmitAfterCIFail(t *testing.T) {
 	c, lead := newEndCase(t, "总结")
 	c.checks("failure")
@@ -271,16 +323,59 @@ func TestResubmitAfterCIFail(t *testing.T) {
 	c.checks("success") // the lead fixed CI
 	turnStarted(lead)
 	res := lead.mustCall("finish", map[string]string{"summary": "修好了 CI"})
-	if !strings.Contains(text(res), "resubmitted for acceptance") || !strings.Contains(text(res), "left for a person to merge") {
+	if !strings.Contains(text(res), "resubmitted for acceptance") || !strings.Contains(text(res), "left for a person to merge") ||
+		!strings.Contains(text(res), "The end conditions hold") {
 		t.Fatalf("finish result %q", text(res))
 	}
 	v := c.view(t)
 	if v.Status != "review" || v.PRState != "open" || v.MergeError != nil {
 		t.Fatalf("after finish: %s %q %v", v.Status, v.PRState, mergeError(v))
 	}
-	c.stays(t, "review", 600*time.Millisecond) // checks pass, the lead is still in its turn
+	c.stays(t, "review", 600*time.Millisecond) // the lead is still in its turn
 	finalReply(lead, "最终汇报：CI 修好了")
-	c.waitFor(t, "done once the checks pass", func(v core.ThreadView) bool { return v.Status == "done" })
+	c.waitFor(t, "done after the turn", func(v core.ThreadView) bool { return v.Status == "done" })
+}
+
+// TestFinishRereadsChecks: a ready mark from passing checks does not let finish through once the
+// checks run again: finish reads them itself, drops the mark and says what is missing.
+func TestFinishRereadsChecks(t *testing.T) {
+	c, lead := newEndCase(t, "")
+	c.update(t, map[string]any{"status": "review"})
+	c.reminded(t, 1)
+	c.set(func(gh *fakeGitHub) {
+		gh.checks["sha-thread"] = []map[string]any{{"name": "verify", "status": "in_progress"}}
+	})
+	turnStarted(lead)
+	res := lead.mustCall("finish", map[string]string{"summary": "总结"})
+	if !strings.Contains(text(res), "cannot end yet: the PR checks have not passed yet") {
+		t.Fatalf("finish result %q", text(res))
+	}
+	if th := c.row(t); th.DonePendingAt != nil || th.FinishNudgedAt != nil {
+		t.Fatalf("stale ready let through: pending %v ready %v", th.DonePendingAt, th.FinishNudgedAt)
+	}
+	finalReply(lead, "等 CI")
+	c.stays(t, "review", 800*time.Millisecond)
+}
+
+// TestFinishBeforeChecksPass: finish while the PR checks still run records the summary and says
+// what is missing; the turn's end ends nothing, the passing checks only remind the lead.
+func TestFinishBeforeChecksPass(t *testing.T) {
+	c, lead := newEndCase(t, "")
+	c.set(func(gh *fakeGitHub) {
+		gh.checks["sha-thread"] = []map[string]any{{"name": "verify", "status": "in_progress"}}
+	})
+	c.update(t, map[string]any{"status": "review"})
+	turnStarted(lead)
+	res := lead.mustCall("finish", map[string]string{"summary": "等 CI"})
+	if !strings.Contains(text(res), "cannot end yet: the PR checks have not passed yet") {
+		t.Fatalf("finish result %q", text(res))
+	}
+	finalReply(lead, "等 CI 结果")
+	c.stays(t, "review", 800*time.Millisecond)
+	c.checks("success")
+	c.reminded(t, 1)
+	c.stays(t, "review", 800*time.Millisecond)
+	finishInTurn(t, lead, "CI 过了", "最终汇报", c.status(t))
 }
 
 // TestResubmitAfterReject: manual acceptance rejected → running → open_pr again resubmits (no
@@ -303,7 +398,8 @@ func TestResubmitAfterReject(t *testing.T) {
 	c.reject(t)
 	lead.expectSend("验收未通过")
 	res = lead.mustCall("finish", map[string]string{"summary": "又改好了"})
-	if !strings.Contains(text(res), "waiting for the user's acceptance on the page") {
+	if got := text(res); !strings.Contains(got, "waiting for the user's acceptance on the page") || strings.Contains(got, "可以收尾") ||
+		strings.Contains(got, "cannot end yet") {
 		t.Fatalf("finish result %q", text(res))
 	}
 	c.accept(t)
@@ -352,41 +448,42 @@ func TestResubmitRefusedWithOpenTasks(t *testing.T) {
 	}
 }
 
-// TestStalePendingEndDoesNotTimeOut: the end became due during a lead's turn, then the lead
-// added a task (the end is no longer due); long after, while the lead writes its final report
-// for that task, the old mark must not run the grace period out under it (review of t1).
-func TestStalePendingEndDoesNotTimeOut(t *testing.T) {
+// TestFinishThenNewTaskDoesNotEnd (#102): the lead calls finish while the end conditions hold,
+// then assigns a review task in the same turn. Neither that turn's end nor the task's completion
+// and the lead's next turn end the thread: the finish lasted one turn. The lead is reminded and
+// ends it with a new finish.
+func TestFinishThenNewTaskDoesNotEnd(t *testing.T) {
 	c, lead := newEndCase(t, "总结")
-	c.w.e.Delivery.DoneGrace = 2 * time.Second
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}})
-	turnStarted(lead)
 	c.update(t, map[string]any{"status": "review"})
-	eventually(t, "end pending", func() bool { return c.row(t).DonePendingAt != nil })
+	c.reminded(t, 1)
+	turnStarted(lead)
+	if res := lead.mustCall("finish", map[string]string{"summary": "总结"}); !strings.Contains(text(res), "The end conditions hold") {
+		t.Fatalf("finish result %q", text(res))
+	}
+	eventually(t, "end requested", func() bool { return c.row(t).DonePendingAt != nil })
 	res := lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "再审一遍", "main": "做"})
 	var task protocol.AssignTaskResult
 	_ = json.Unmarshal(*res.Structured, &task)
 	finalReply(lead, "补派了审查，结果回来后出最终汇报")
-	eventually(t, "pending dropped", func() bool { return c.row(t).DonePendingAt == nil })
-	time.Sleep(2500 * time.Millisecond) // longer than the grace period
+	eventually(t, "request dropped", func() bool { return c.row(t).DonePendingAt == nil })
+	eventually(t, "ready mark dropped", func() bool { return c.row(t).FinishNudgedAt == nil })
+	c.stays(t, "review", 800*time.Millisecond)
 	turnStarted(lead)
 	lead.mustCall("cancel_task", map[string]any{"task_id": string(task.TaskID), "reason": "审完了"})
-	v := c.stays(t, "review", 1200*time.Millisecond)
-	if p := c.row(t).DonePendingAt; p == nil || time.Since(*p) > 2*time.Second {
-		t.Fatalf("pending mark %v (want a fresh one) status %s", p, v.Status)
-	}
-	finalReply(lead, "最终汇报：审查通过")
-	c.waitFor(t, "done after the report", func(v core.ThreadView) bool { return v.Status == "done" })
+	finalReply(lead, "审完了")
+	c.reminded(t, 2) // ready again: reminded again
+	c.stays(t, "review", time.Second)
+	finishInTurn(t, lead, "总结", "最终汇报：审查通过", c.status(t))
 	if r := leadReplies(t, c.w, c.thread.ID); r[len(r)-1] != "最终汇报：审查通过" {
 		t.Fatalf("final reply %q", r)
 	}
 }
 
-// TestMergedThenTaskDoesNotTimeOut: the PR is merged on GitHub during the lead's turn and the lead
-// adds a task in that turn; past the grace period, while the lead answers the task's result, the
-// thread is not ended under it; it ends after that turn.
-func TestMergedThenTaskDoesNotTimeOut(t *testing.T) {
+// TestMergedThenTaskDoesNotEnd: the PR is merged on GitHub during the lead's turn and the lead
+// adds a task in that turn; the task's end and the lead's turns never end the thread by themselves.
+func TestMergedThenTaskDoesNotEnd(t *testing.T) {
 	c, lead := newEndCase(t, "总结")
-	c.w.e.Delivery.DoneGrace = 2 * time.Second
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}})
 	turnStarted(lead)
 	c.set(func(gh *fakeGitHub) { gh.pulls["o/r#"+itoa(c.pr)].merged = true })
@@ -394,59 +491,81 @@ func TestMergedThenTaskDoesNotTimeOut(t *testing.T) {
 	if err := c.w.e.Delivery.GitHubEvent(c.w.ctx, "pull_request", payload); err != nil {
 		t.Fatal(err)
 	}
-	if th := c.row(t); th.Status == "done" || th.DonePendingAt == nil || th.PRState != "merged" {
-		t.Fatalf("merged in the lead's turn: %s pending %v %q", th.Status, th.DonePendingAt, th.PRState)
+	if th := c.row(t); th.Status == "done" || th.DonePendingAt != nil || th.PRState != "merged" || th.FinishNudgedAt == nil {
+		t.Fatalf("merged in the lead's turn: %s pending %v %q ready %v", th.Status, th.DonePendingAt, th.PRState, th.FinishNudgedAt)
 	}
 	res := lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "补文档", "main": "做"})
 	var task protocol.AssignTaskResult
 	_ = json.Unmarshal(*res.Structured, &task)
 	finalReply(lead, "PR 合并了，补派了文档任务")
-	eventually(t, "pending dropped", func() bool { return c.row(t).DonePendingAt == nil })
-	time.Sleep(2500 * time.Millisecond)
+	eventually(t, "ready mark dropped", func() bool { return c.row(t).FinishNudgedAt == nil })
+	c.stays(t, "running", 800*time.Millisecond)
 	turnStarted(lead)
 	lead.mustCall("cancel_task", map[string]any{"task_id": string(task.TaskID), "reason": "文档写好了"})
-	c.stays(t, "running", 1200*time.Millisecond)
-	finalReply(lead, "最终汇报：都合并了")
-	c.waitFor(t, "done after the report", func(v core.ThreadView) bool { return v.Status == "done" })
-	if r := leadReplies(t, c.w, c.thread.ID); r[len(r)-1] != "最终汇报：都合并了" {
-		t.Fatalf("final reply %q", r)
-	}
+	finalReply(lead, "文档写好了")
+	c.reminded(t, 2)
+	c.stays(t, "running", time.Second)
+	finishInTurn(t, lead, "总结", "最终汇报：都合并了", c.status(t))
 }
 
-// TestReadOnlyFinishThenTask: a thread without changes whose lead calls finish and then assigns a
-// task in the same turn does not end with that turn (the task is open), nor while the lead answers
-// the task's result; it ends when that turn ends.
+// TestReadOnlyFinishThenTask (#102): a thread without changes whose lead calls finish and then
+// assigns a task in the same turn does not end with that turn, nor when the task's result comes
+// back and the lead's next turn ends. The lead is reminded once the task is done (its finish was
+// blocked and said so) and a new finish ends it.
 func TestReadOnlyFinishThenTask(t *testing.T) {
 	tm := startTeam(t)
-	tm.w.e.Delivery.DoneGrace = 2 * time.Second
 	tm.dev.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "查完了"})
 	tm.lead.expectSend("[Task t1 · dev-1 · done]")
 	turnStarted(tm.lead)
 	tm.lead.mustCall("finish", map[string]string{"summary": "调研结论"})
 	tm.lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "再核对一个数据", "main": "做"})
 	finalReply(tm.lead, "补派了核对，结果回来后出最终汇报")
-	time.Sleep(2500 * time.Millisecond) // past the grace period
-	if st, _ := threadStatus(tm); st == "done" {
-		t.Fatal("done with a task open")
-	}
 	tm.dev.expectSend("[Task t2")
 	tm.dev.mustCall("complete_task", map[string]any{"task_id": "t2", "summary": "核对过了"})
 	tm.lead.expectSend("[Task t2 · dev-1 · done]")
 	turnStarted(tm.lead)
-	time.Sleep(800 * time.Millisecond)
+	finalReply(tm.lead, "核对过了")
+	tm.lead.expectSend("（平台）[Thread #1 · 可以收尾]")
+	time.Sleep(1500 * time.Millisecond)
 	if st, _ := threadStatus(tm); st == "done" {
-		t.Fatal("done in the middle of the lead's turn")
+		t.Fatal("ended without a finish in the turn")
 	}
-	finalReply(tm.lead, "最终汇报：数据核对无误")
-	eventually(t, "thread done", func() bool { st, _ := threadStatus(tm); return st == "done" })
+	status := func() string { st, _ := threadStatus(tm); return st }
+	finishInTurn(t, tm.lead, "调研结论", "最终汇报：数据核对无误", status)
 	if r := leadReplies(t, tm.w, tm.thread.ID); r[len(r)-1] != "最终汇报：数据核对无误" {
 		t.Fatalf("final reply %q", r)
 	}
 }
 
+// TestReadOnlyFinishThenTaskEscalates: on a thread without changes, a finish followed by new work
+// in the same turn is followed up like a PR's wrap-up: the task's end reminds the lead once, and
+// idle past FinishEscalate the coordinator is told once. Nothing ends the thread.
+func TestReadOnlyFinishThenTaskEscalates(t *testing.T) {
+	tm := startTeam(t)
+	tm.w.e.Delivery.FinishEscalate = time.Second
+	tm.dev.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "查完了"})
+	tm.lead.expectSend("[Task t1 · dev-1 · done]")
+	turnStarted(tm.lead)
+	tm.lead.mustCall("finish", map[string]string{"summary": "调研结论"})
+	tm.lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "再核对一个数据", "main": "做"})
+	finalReply(tm.lead, "补派了核对")
+	tm.dev.expectSend("[Task t2")
+	tm.dev.mustCall("complete_task", map[string]any{"task_id": "t2", "summary": "核对过了"})
+	tm.lead.expectSend("（平台）[Thread #1 · 可以收尾]")
+	escalated := func() int { return countMessages(t, tm.w, "", "[Thread #1 · % · 等组长收尾]%") }
+	eventually(t, "coordinator told", func() bool { return escalated() > 0 })
+	time.Sleep(time.Second)
+	if n, r := escalated(), countMessages(t, tm.w, tm.thread.ID, readyLike); n != 1 || r != 1 {
+		t.Fatalf("coordinator told %d times, reminders %d", n, r)
+	}
+	if st, _ := threadStatus(tm); st == "done" {
+		t.Fatal("ended by itself")
+	}
+}
+
 // TestMergedWithoutWebhook: a PR a person merged on GitHub is noticed by the poll alone (no
-// webhook): pr_state becomes merged, an unfinished task holding the end is reported to the lead
-// once, and the thread ends when the lead cancels it.
+// webhook): pr_state becomes merged, an unfinished task holding the wrap-up is reported to the
+// lead once, and once the lead cancels it the lead is reminded (the thread does not end).
 func TestMergedWithoutWebhook(t *testing.T) {
 	c, lead := newEndCase(t, "总结")
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}})
@@ -473,11 +592,13 @@ func TestMergedWithoutWebhook(t *testing.T) {
 		t.Fatalf("held notes: %q", h)
 	}
 	lead.mustCall("cancel_task", map[string]any{"task_id": string(task.TaskID), "reason": "不需要了"})
-	c.waitFor(t, "done once the task is", func(v core.ThreadView) bool { return v.Status == "done" })
+	c.reminded(t, 1)
+	c.stays(t, "review", 800*time.Millisecond)
 }
 
 // TestFinishDropsIdleTasks: the lead calling finish decides the thread is done: tasks nobody
-// works on (a blocked one here) are cancelled instead of holding the end, and the thread ends.
+// works on (a blocked one here) are cancelled instead of holding the end, and the thread ends (the
+// lead is not in a turn: at once; the checks are read by finish itself).
 func TestFinishDropsIdleTasks(t *testing.T) {
 	c, lead := newEndCase(t, "")
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}})
@@ -508,8 +629,10 @@ func TestFinishDropsIdleTasks(t *testing.T) {
 // commit in a transaction of its own.
 func TestEndNoteSurvivesDeadlock(t *testing.T) {
 	c, lead := newEndCase(t, "购物车做完了")
-	turnStarted(lead)
 	c.update(t, map[string]any{"status": "review"})
+	c.reminded(t, 1)
+	turnStarted(lead)
+	lead.mustCall("finish", map[string]string{"summary": "购物车做完了"})
 	eventually(t, "end pending", func() bool { return c.row(t).DonePendingAt != nil })
 	coord, _, err := c.w.e.Orch.EnsureCoordinator(c.w.ctx, c.row(t).UserID, c.thread.ProjectID)
 	if err != nil {

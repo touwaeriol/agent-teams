@@ -134,12 +134,20 @@ func TestBackgroundPRNotBlocked(t *testing.T) {
 	}
 }
 
-// TestBackgroundChecksDoNotHoldEnd: under merge_policy pr the thread's end does not wait for
-// checks that keep running (in checks mode it would: TestMergePolicyPRChecksPending).
+// TestBackgroundChecksDoNotHoldEnd: under merge_policy pr checks that keep running do not hold
+// the wrap-up: the lead is reminded that it can wrap up (saying CI runs in the background), the
+// platform ends nothing by itself, and the PR is not merged.
 func TestBackgroundChecksDoNotHoldEnd(t *testing.T) {
-	c, _ := newEndCase(t, "总结")
+	c, lead := newEndCase(t, "总结")
 	c.b.must(200, "PATCH", "/api/projects/"+c.thread.ProjectID, map[string]any{"delivery": backgroundCI}, nil)
 	c.set(func(gh *fakeGitHub) { gh.checks["sha-thread"] = running })
 	c.update(t, map[string]any{"status": "review"})
-	c.waitFor(t, "done with checks running", func(v core.ThreadView) bool { return v.Status == "done" })
+	note := lead.expectSend("可以收尾")
+	if !strings.Contains(note.Text, "CI 在后台兜底，不挡合并") || strings.Contains(note.Text, "检查已通过") {
+		t.Fatalf("reminder %q", note.Text)
+	}
+	v := c.stays(t, "review", 600*time.Millisecond)
+	if v.PRState != "open" || c.mergeCalls() != 0 {
+		t.Fatalf("background CI ended or merged by itself: %q merges %d", v.PRState, c.mergeCalls())
+	}
 }
