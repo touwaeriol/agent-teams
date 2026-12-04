@@ -4,7 +4,7 @@
 // and the keyframes are in styles/index.css. Elsewhere (iOS 15–17) only the incoming page moves (Web Animations).
 // Reduced motion fades instead. Durations and curves are base.css's --motion-* tokens, read from there.
 // Not on the desktop, not between tabs or sibling pages, not after the edge swipe (that already moved the page), and
-// not for a history back Safari started itself (its own swipe animates).
+// not for a history move Safari started itself (its own edge swipes animate, back and forward).
 import { nextTick } from "vue";
 import type { Router } from "vue-router";
 import { isTabRoot, parentOf, tabOf } from "./navigation";
@@ -40,8 +40,9 @@ export interface PageTransitionOptions {
   target: () => HTMLElement | null;
   /** Only while this holds (the one-column layout on a phone or tablet). */
   enabled: () => boolean;
-  /** The browser animates its own history back (Safari's edge swipe): leave a traversal we did not start alone. */
-  browserAnimatesBack: boolean;
+  /** The browser animates its own history moves (Safari's edge swipes, back and forward): leave a traversal we did not
+   * start alone. */
+  browserAnimatesHistory: boolean;
 }
 
 type ViewTransitionDoc = Document & { startViewTransition?: (update: () => Promise<void>) => { finished: Promise<void> } };
@@ -61,17 +62,35 @@ export function slideIn(el: HTMLElement | null, dir: NavDirection, doc: Document
   el.animate([{ transform: from, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: ms("--motion-push"), easing: css.getPropertyValue("--ease-push").trim() || "ease-out" });
 }
 
+/** One move played as a view transition: its direction mark and named elements are its own, so a later move's survive. */
+interface Move {
+  /** The router has finished the move: an update callback the browser calls late has nothing left to wait for. */
+  done: boolean;
+  settle?: () => void;
+  named: HTMLElement[];
+}
+
 /** Plays the transitions on `router`'s moves; returns the cleanup. */
 export function installPageTransitions(router: Router, o: PageTransitionOptions, doc: Document = document): () => void {
   const root = doc.documentElement;
   let traversal: Traversal | undefined;
-  let settle: (() => void) | null = null;
   let fallback: NavDirection | null = null;
-  const named = new Set<HTMLElement>();
-  const name = (el: HTMLElement | null) => el && (el.style.setProperty("view-transition-name", NAME), named.add(el));
-  const unname = () => {
-    named.forEach((el) => el.style.removeProperty("view-transition-name"));
-    named.clear();
+  let pending: Move | null = null;
+  let latest: Move | null = null;
+  const name = (move: Move, el: HTMLElement | null) => {
+    if (!el || move.named.includes(el)) return;
+    el.style.setProperty("view-transition-name", NAME);
+    move.named.push(el);
+  };
+  const finish = (move: Move) => {
+    move.done = true;
+    move.settle?.();
+  };
+  const clear = (move: Move) => {
+    const kept = latest === move ? [] : (latest?.named ?? []);
+    move.named.filter((el) => !kept.includes(el)).forEach((el) => el.style.removeProperty("view-transition-name"));
+    if (latest !== move) return;
+    latest = null;
     delete root.dataset.nav;
   };
 
@@ -81,11 +100,11 @@ export function installPageTransitions(router: Router, o: PageTransitionOptions,
 
   function directionFor(from: string, to: string): NavDirection | null {
     const t = traversal;
-    const ours = ownBack;
+    const ours = t === "back" && ownBack;
     const skipped = skip;
     traversal = undefined;
     ownBack = skip = false;
-    if (skipped || !o.enabled() || (t === "back" && !ours && o.browserAnimatesBack)) return null;
+    if (skipped || !o.enabled() || (t && !ours && o.browserAnimatesHistory)) return null;
     return directionOf(from, to, t);
   }
 
@@ -94,22 +113,26 @@ export function installPageTransitions(router: Router, o: PageTransitionOptions,
     if (!dir) return;
     const start = (doc as ViewTransitionDoc).startViewTransition;
     if (!start) return void (fallback = dir);
+    const move: Move = { done: false, named: [] };
+    pending = latest = move;
     return new Promise<void>((ready) => {
       root.dataset.nav = dir;
-      name(o.target());
+      name(move, o.target());
       setTimeout(ready, SNAPSHOT_WAIT_MS);
-      const vt = start.call(doc, () => new Promise<void>((done) => ((settle = done), ready())));
-      void vt.finished.finally(unname);
+      const update = () => (move.done ? Promise.resolve() : new Promise<void>((done) => ((move.settle = done), ready())));
+      void start.call(doc, update).finished.finally(() => clear(move));
     });
   });
 
   const stopAfter = router.afterEach(async () => {
     await nextTick();
     const dir = fallback;
-    fallback = null;
-    if (settle) name(o.target()); // a page under another shell has a new scroller
-    settle?.();
-    settle = null;
+    const move = pending;
+    fallback = pending = null;
+    if (move) {
+      name(move, o.target()); // a page under another shell has a new scroller
+      finish(move);
+    }
     if (dir) slideIn(o.target(), dir, doc);
   });
 
@@ -117,7 +140,7 @@ export function installPageTransitions(router: Router, o: PageTransitionOptions,
     stopListen();
     stopGuard();
     stopAfter();
-    settle?.();
-    unname();
+    if (pending) finish(pending);
+    if (latest) clear(latest);
   };
 }

@@ -49,7 +49,7 @@ void Promise.all([initClientRuntime(), startCache(queryClient, __BUILD_ID__)]).t
   installPageTransitions(router, {
     target: () => document.querySelector<HTMLElement>("[data-single] [data-main] > [data-scroller]"),
     enabled: () => platform !== "desktop" && document.querySelector("[data-single]") !== null,
-    browserAnimatesBack: platform === "ios" && shell === "browser",
+    browserAnimatesHistory: platform === "ios" && shell === "browser",
   });
   if (platform !== "desktop") installSelectionHaptics();
   createApp(App).use(i18n).use(createPinia()).use(VueQueryPlugin, { queryClient }).use(router).mount("#app");
