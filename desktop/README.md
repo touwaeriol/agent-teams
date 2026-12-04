@@ -100,12 +100,11 @@ Windows 安装包是 NSIS 向导式（中文界面）：安装时可以改安装
 | --- | --- |
 | `CSC_LINK` | “Developer ID Application” 证书导出的 .p12（文件路径、https 地址或 base64） |
 | `CSC_KEY_PASSWORD` | .p12 的密码 |
-| `APPLE_ID` | 开发者账号的 Apple ID |
-| `APPLE_APP_SPECIFIC_PASSWORD` | 在 appleid.apple.com 生成的 App 专用密码 |
-| `APPLE_TEAM_ID` | 10 位团队 ID |
+| `APPLE_API_KEY`、`APPLE_API_KEY_ID`、`APPLE_API_ISSUER` | 公证用的 App Store Connect API 密钥：.p8 文件路径、Key ID、Issuer ID（CI 里来自 Secrets `ASC_API_KEY_P8`、`ASC_API_KEY_ID`、`ASC_API_ISSUER_ID`，和手机端 TestFlight 共用） |
+| `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` | 另一种公证方式：Apple ID、appleid.apple.com 生成的 App 专用密码、10 位团队 ID |
 
 - 有 `CSC_LINK` 时：用 Developer ID 签名，打开 hardened runtime，entitlements 用 `build/entitlements.mac.plist`（JIT、`com.apple.security.device.audio-input` 麦克风）。Info.plist 里有 `NSMicrophoneUsageDescription`。
-- 三个 `APPLE_*` 都有时：签名后自动提交公证（notarytool）并装订。只设了其中一部分会报错。
+- API 密钥三项（或 Apple ID 三项）齐全时：签名后自动提交公证（notarytool）并装订。只设了其中一部分会报错。没有 Mac 时怎么申请证书、生成 .p12，见 `mobile/README.md` 的“签名与 TestFlight”。
 - 没有 `CSC_LINK` 时：做 ad-hoc 签名（arm64 的 Mac 没有签名的程序根本启动不了），不开 hardened runtime，不公证。
 
 ### Windows

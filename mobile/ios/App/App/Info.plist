@@ -72,6 +72,8 @@
 	<string>Agent Teams uses the camera when you take a photo to attach.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Agent Teams opens your photo library when you choose a photo to attach.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoadsInWebContent</key>
