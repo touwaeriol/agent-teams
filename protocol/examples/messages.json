@@ -1492,7 +1492,7 @@
       "created": false,
       "sync": {
         "action": "reset",
-        "head_sha": "7c2d9a0e1f3b4c5d6e7f8091a2b3c4d5e6f70812"
+        "head_sha": "5e4a3c1d2b0f9e8d7c6b5a493827160fedcba987"
       },
       "merged_upstreams": [
         {

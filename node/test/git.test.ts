@@ -234,6 +234,13 @@ describe("git jobs", () => {
     expect(first.head_sha).toBe(git(wt, "rev-parse", "HEAD"));
     expect(existsSync(join(wt, "a.txt"))).toBe(true);
 
+    // A new worktree whose sync started after its deadline: the member works there already, nothing is merged.
+    h.console.command("git.prepare", { ...prepare("g_ulate", "dev-6"), sync: { mode: "member", ref: "thread/12-comms", deadline: "2000-01-01T00:00:00Z", merge: [up2] } });
+    const late = (await h.console.waitType("git.result", (r) => r.job_id === "g_ulate")).body;
+    expect(late).toMatchObject({ ok: true, created: true, head_sha: base });
+    expect(late.merged_upstreams).toBeUndefined();
+    expect(existsSync(join(h.opts.root, "projects/p1/threads/12/dev-6/a.txt"))).toBe(false);
+
     // No merge items: no merged_upstreams.
     expect((await sync("dev-1")).merged_upstreams).toBeUndefined();
 
