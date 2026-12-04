@@ -4,6 +4,9 @@ import { ref, watch } from "vue";
 
 export type Theme = "light" | "dark";
 
+/** The page background of each theme (--background in styles/base.css): the browser / PWA status bar colour. */
+export const THEME_COLOR: Record<Theme, string> = { light: "#fafaf8", dark: "#12131c" };
+
 export function readTheme(): Theme {
   try {
     return localStorage.getItem("theme") === "dark" ? "dark" : "light";
@@ -18,6 +21,7 @@ watch(
   theme,
   (t) => {
     document.documentElement.classList.toggle("dark", t === "dark");
+    document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", THEME_COLOR[t]);
     try {
       localStorage.setItem("theme", t);
     } catch {
