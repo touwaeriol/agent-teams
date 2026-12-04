@@ -71,6 +71,8 @@
   var DISPLAY_EVENT = "agentteams:display";
   var FS_KEY = "agentTeams.fs";
   var keyboard = 0;
+  // iOS (resize "none"): the keyboard covers the WebView; Android: the WebView shrinks above it.
+  var KEYBOARD_OVERLAYS = !!window.Capacitor && typeof window.Capacitor.getPlatform === "function" && window.Capacitor.getPlatform() === "ios";
   var android = null; // AgentTeamsDisplay.get(): { fontScale, fold: { left, top, right, bottom, vertical, separating, halfOpened } | null }
 
   var HAPTICS = {
@@ -119,12 +121,17 @@
 
   function display() {
     var d = {};
-    if (plugins.Keyboard) d.keyboard = keyboard;
+    if (plugins.Keyboard) d.keyboard = { height: keyboard, overlays: KEYBOARD_OVERLAYS };
     if (android) {
       d.segments = segmentsOf(android.fold, window.innerWidth, window.innerHeight);
       d.posture = android.fold && android.fold.halfOpened ? "folded" : "continuous";
     }
     return d;
+  }
+
+  /** Status bar text for the page theme: light text on the dark theme. */
+  function setTheme(theme) {
+    if (plugins.SystemBars) plugins.SystemBars.setStyle({ style: theme === "dark" ? "DARK" : "LIGHT" }).catch(function () {});
   }
 
   function changed() {
@@ -219,13 +226,21 @@
     getInfo: function () {
       return Promise.resolve({ version: BUILD.version, updates: "store" });
     },
-    /** Status bar text for the page theme: light text on the dark theme. */
-    setTheme: function (theme) {
-      if (plugins.SystemBars) plugins.SystemBars.setStyle({ style: theme === "dark" ? "DARK" : "LIGHT" }).catch(function () {});
-    },
+    setTheme: setTheme,
     haptic: haptic,
     display: display,
   });
+
+  // The connect / settings / offline pages follow the system appearance (page.css: color-scheme light dark);
+  // the SPA calls setTheme itself (web/src/lib/theme.ts).
+  if (/\/(connect|settings|offline)\.html$/.test(location.pathname) && typeof window.matchMedia === "function") {
+    var darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+    var followScheme = function () {
+      setTheme(darkScheme.matches ? "dark" : "light");
+    };
+    if (darkScheme.addEventListener) darkScheme.addEventListener("change", followScheme);
+    followScheme();
+  }
 
   var onConnectPage = /\/connect\.html$/.test(location.pathname);
   var switching = new URLSearchParams(location.search).has("switch");

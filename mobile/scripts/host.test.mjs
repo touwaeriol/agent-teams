@@ -27,13 +27,13 @@ function plugin(methods = {}) {
   return p;
 }
 
-function load(plugins, store = {}) {
+function load(plugins, store = {}, { platform = "android", pathname = "/index.html", dark } = {}) {
   const win = new EventTarget();
   const style = new Map();
   Object.assign(win, {
     innerWidth: 840,
     innerHeight: 900,
-    Capacitor: { Plugins: plugins },
+    Capacitor: { Plugins: plugins, getPlatform: () => platform },
     AgentTeamsServers: { normalizeState: () => ({ server: null }) },
     AgentTeamsBuild: { version: "1.2.3" },
   });
@@ -43,10 +43,11 @@ function load(plugins, store = {}) {
     window: win,
     document: { documentElement: { style: { setProperty: (k, v) => style.set(k, v) } } },
     localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => (store[k] = v), removeItem: (k) => delete store[k] },
-    location: { pathname: "/index.html", search: "", replace() {} },
+    location: { pathname, search: "", replace() {} },
     URLSearchParams,
     Event,
   };
+  if (dark) win.matchMedia = () => dark;
   vm.runInNewContext(source, context);
   const host = win.agentTeamsHost;
   return { host, display: () => plain(host.display()), events, style, store };
@@ -83,14 +84,34 @@ test("haptic maps the design's kinds onto Capacitor Haptics", async () => {
   assert.doesNotThrow(() => load({}).host.haptic("light"));
 });
 
-test("display reports the keyboard height from the Keyboard plugin and fires on every change", () => {
+test("display reports the keyboard from the Keyboard plugin and fires on every change", () => {
   const Keyboard = plugin();
   const { display, events } = load({ Keyboard });
-  assert.deepEqual(display(), { keyboard: 0 });
+  assert.deepEqual(display(), { keyboard: { height: 0, overlays: false } });
   Keyboard.emit("keyboardWillShow", { keyboardHeight: 336.4 });
   Keyboard.emit("keyboardWillHide");
-  assert.deepEqual(events, [{ keyboard: 336 }, { keyboard: 0 }]);
+  assert.deepEqual(events, [{ keyboard: { height: 336, overlays: false } }, { keyboard: { height: 0, overlays: false } }]);
   assert.deepEqual(load({}).display(), {}, "no plugin: the page asks the browser");
+});
+
+test("on iOS (resize none) the keyboard covers the WebView instead of shrinking it", () => {
+  const Keyboard = plugin();
+  const { display } = load({ Keyboard }, {}, { platform: "ios" });
+  Keyboard.emit("keyboardDidShow", { keyboardHeight: 291 });
+  assert.deepEqual(display(), { keyboard: { height: 291, overlays: true } });
+});
+
+test("the connect / settings / offline pages set the status bar from the system appearance", () => {
+  const dark = Object.assign(new EventTarget(), { matches: true });
+  const SystemBars = plugin({ setStyle: undefined });
+  load({ SystemBars }, {}, { pathname: "/connect.html", dark });
+  dark.matches = false;
+  dark.dispatchEvent(new Event("change"));
+  assert.deepEqual(SystemBars.calls, [["setStyle", { style: "DARK" }], ["setStyle", { style: "LIGHT" }]]);
+
+  const spa = plugin({ setStyle: undefined });
+  load({ SystemBars: spa }, {}, { pathname: "/index.html", dark });
+  assert.deepEqual(spa.calls, [], "the SPA sets its own theme");
 });
 
 test("Android: font scale goes to --fs (and is remembered), the fold becomes two viewport segments", async () => {

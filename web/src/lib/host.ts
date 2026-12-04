@@ -5,10 +5,16 @@ import type { Theme } from "./theme";
 
 export type HapticKind = "light" | "medium" | "heavy" | "selection" | "success" | "warning" | "error";
 
+export interface HostKeyboard {
+  /** On-screen keyboard height in CSS px (0 when hidden). */
+  height: number;
+  /** It covers the WebView (iOS, resize "none") rather than shrinking it (Android). */
+  overlays: boolean;
+}
+
 /** What the shell knows about the screen; a missing field means "ask the browser". */
 export interface HostDisplay {
-  /** On-screen keyboard height in CSS px (0 when hidden); the WebView itself never resizes for it on iOS. */
-  keyboard?: number;
+  keyboard?: HostKeyboard;
   /** Viewport segments around a fold (Android: Jetpack WindowManager); [] when there is none. */
   segments?: Segment[];
   posture?: Posture;

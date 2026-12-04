@@ -17,15 +17,21 @@ describe("keyboardBox", () => {
   });
 });
 
-describe("keyboardBox with the app shell's keyboard height", () => {
-  it("iOS (resize none: nothing shrinks) keeps the part above the keyboard", () => {
-    expect(keyboardBox(852, vv(852), 336)).toEqual({ top: 0, height: 516 });
+describe("keyboardBox with the app shell's keyboard", () => {
+  const ios = (height: number) => ({ height, overlays: true });
+  const android = (height: number) => ({ height, overlays: false });
+  it("iOS (resize none: the keyboard covers the WebView) keeps the part above it", () => {
+    expect(keyboardBox(852, vv(852), ios(336))).toEqual({ top: 0, height: 516 });
   });
-  it("Android (the whole WebView shrinks, innerHeight too) keeps the shrunk height", () => {
-    expect(keyboardBox(500, vv(500), 352, 852)).toEqual({ top: 0, height: 500 });
+  it("Android (the WebView shrank, innerHeight too) keeps all of it", () => {
+    expect(keyboardBox(500, vv(500), android(352))).toEqual({ top: 0, height: 500 });
+  });
+  it("follows a panned visual viewport (offsetTop > 0)", () => {
+    expect(keyboardBox(852, vv(852, 60), ios(336))).toEqual({ top: 60, height: 516 });
+    expect(keyboardBox(852, vv(400, 60), ios(336))).toEqual({ top: 60, height: 400 });
   });
   it("is null once the shell says the keyboard is down, whatever the visual viewport says", () => {
-    expect(keyboardBox(852, vv(400), 0)).toBeNull();
+    expect(keyboardBox(852, vv(400), android(0))).toBeNull();
   });
 });
 
@@ -67,25 +73,61 @@ describe("trackVisualViewport", () => {
     expect(root.dataset.keyboard).toBeUndefined();
   });
 
-  it("follows the app shell's keyboard on Android, where innerHeight shrinks with the visual viewport", () => {
-    const { win, vv: v } = fakeWindow(852);
-    let keyboard = 0;
+  function withShell(win: Window, keyboard: { height: number; overlays: boolean }) {
     Object.assign(win, { agentTeamsHost: { display: () => ({ keyboard }) } });
-    const stop = trackVisualViewport(win);
+    return (height: number) => {
+      keyboard.height = height;
+      win.dispatchEvent(new Event(HOST_DISPLAY_EVENT));
+    };
+  }
+  const height = () => root.style.getPropertyValue("--vv-height");
 
-    keyboard = 352;
-    win.dispatchEvent(new Event(HOST_DISPLAY_EVENT));
-    expect(root.dataset.keyboard).toBe("");
-    expect(root.style.getPropertyValue("--vv-height")).toBe("500px");
+  it("Android: the WebView shrinks before the keyboard event arrives", () => {
+    const { win, vv: v } = fakeWindow(852);
+    const show = withShell(win, { height: 0, overlays: false });
+    const stop = trackVisualViewport(win);
 
     Object.assign(win, { innerHeight: 500 });
     Object.assign(v, { height: 500 });
     v.dispatchEvent(new Event("resize"));
-    expect(root.style.getPropertyValue("--vv-height")).toBe("500px");
-
-    keyboard = 0;
-    win.dispatchEvent(new Event(HOST_DISPLAY_EVENT));
     expect(root.dataset.keyboard).toBeUndefined();
+    show(352);
+    expect(root.dataset.keyboard).toBe("");
+    expect(height()).toBe("500px");
+
+    show(0);
+    Object.assign(win, { innerHeight: 852 });
+    Object.assign(v, { height: 852 });
+    v.dispatchEvent(new Event("resize"));
+    expect(root.dataset.keyboard).toBeUndefined();
+    stop();
+  });
+
+  it("Android: the keyboard event arrives before the WebView shrinks", () => {
+    const { win, vv: v } = fakeWindow(852);
+    const show = withShell(win, { height: 0, overlays: false });
+    const stop = trackVisualViewport(win);
+    show(352);
+    expect(root.dataset.keyboard).toBe("");
+    Object.assign(win, { innerHeight: 500 });
+    Object.assign(v, { height: 500 });
+    v.dispatchEvent(new Event("resize"));
+    expect(height()).toBe("500px");
+    stop();
+  });
+
+  it("iOS: rotating with the keyboard up follows the new window and keyboard height", () => {
+    const { win, vv: v } = fakeWindow(852);
+    const show = withShell(win, { height: 0, overlays: true });
+    const stop = trackVisualViewport(win);
+    show(336);
+    expect(height()).toBe("516px");
+
+    Object.assign(win, { innerHeight: 393 });
+    Object.assign(v, { height: 393 });
+    v.dispatchEvent(new Event("resize"));
+    show(200);
+    expect(height()).toBe("193px");
     stop();
   });
 
