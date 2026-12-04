@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // The project header from md up: project switcher, coordinator state, 等你 N, then the icons
-// 资料库 / 讨论串 panel / 办公室 and the ⋯ menu (项目首页, 定时任务, 设置); narrow screens get 项目概览
-// (讨论串 / 资料库 / 定时任务) instead of the panel toggle. Phones get the three-part bar instead:
-// ☰ · the project (to its overview) · the overview button with what waits on the user (#81 K4).
+// 资料库 / 讨论串 panel / 办公室 and the ⋯ menu (项目首页, 定时任务, 设置); below lg the list column (beside the rail) holds
+// the overview, or a 项目概览 button opens its sheet (short landscape windows). Phones get the three-part bar instead:
+// ☰ · the project capsule (switch project) · the overview button with what waits on the user (#81 K4).
 import { $t } from "@/i18n";
 import { Clock, Home, LayoutList, Library, MoreHorizontal, PanelRight, Settings, Users } from "lucide-vue-next";
 import { computed } from "vue";
@@ -14,12 +14,12 @@ import IconMenu from "@/components/common/IconMenu.vue";
 import OutlineButton from "@/components/app/outline/OutlineButton.vue";
 import NavBar from "@/components/shell/NavBar.vue";
 import OverviewButton from "@/components/shell/OverviewButton.vue";
-import ProjectBadge from "@/components/shell/ProjectBadge.vue";
 import ProjectSwitcher from "@/components/shell/ProjectSwitcher.vue";
 import { useIsMobile } from "@/lib/media";
 import { coordinatorState, waitingSummary, type SidePanel } from "./logic";
 
-const props = defineProps<{ project: ProjectView; coordinator?: CoordinatorView; threads: ThreadView[]; panel: SidePanel }>();
+/** `overviewButton`: the window has neither the list column nor the thread panel (a short landscape phone), so the wide header opens the overview sheet. */
+const props = defineProps<{ project: ProjectView; coordinator?: CoordinatorView; threads: ThreadView[]; panel: SidePanel; overviewButton?: boolean }>();
 const emit = defineEmits<{ panel: [panel: SidePanel]; schedules: []; overview: [] }>();
 const router = useRouter();
 const phone = useIsMobile();
@@ -36,7 +36,7 @@ const COMMANDS: Record<string, () => void> = {
 
 <template>
   <NavBar v-if="phone">
-    <ProjectBadge :project="project" />
+    <ProjectSwitcher :project="project" />
     <template #right><OverviewButton :pid="project.id" @click="emit('overview')" /></template>
   </NavBar>
   <header v-else class="flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background px-2 sm:px-4" data-desktop-header>
@@ -56,7 +56,7 @@ const COMMANDS: Record<string, () => void> = {
       >
         {{ $t("等你 {count}", { count: waiting.count }) }}
       </RouterLink>
-      <IconButton :label="$t('项目概览')" class="lg:hidden" @click="emit('overview')"><LayoutList :stroke-width="1.8" /></IconButton>
+      <IconButton v-if="overviewButton" :label="$t('项目概览')" @click="emit('overview')"><LayoutList :stroke-width="1.8" /></IconButton>
       <IconButton :label="$t('资料库')" :active="panel === 'library'" @click="emit('panel', panel === 'library' ? 'threads' : 'library')">
         <Library :stroke-width="1.8" />
       </IconButton>

@@ -24,7 +24,7 @@ const items = computed(tabs);
     :aria-label="$t('导航')"
     data-tab-bar
   >
-    <ul :class="cn('flex', android ? 'h-20' : short ? 'h-8' : 'h-[49px]')">
+    <ul :class="cn('flex', android ? 'h-20' : short ? 'h-11' : 'h-[49px]')">
       <li v-for="item in items" :key="item.tab" class="flex flex-1">
         <a
           :href="item.to"
@@ -32,7 +32,7 @@ const items = computed(tabs);
           :class="
             cn(
               'relative flex flex-1 items-center justify-center text-muted-foreground',
-              short && !android ? 'flex-row gap-1.5' : 'flex-col',
+              short && !android ? 'flex-row gap-3' : 'flex-col',
               android ? 'gap-1 text-xs font-medium' : 'gap-0.5 text-[10px] font-medium',
               item.tab === active && (android ? 'text-foreground' : 'text-primary'),
             )

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// The 项目 tab in the one-column layout (#107 design §2, §5): a search field, then 已置顶 / 其他项目 / 普通会话 as grouped
+// The 项目 tab in the one-column layout (#107 design §2, §5): a search field, 最近讨论串 (the sidebar's list, t6), then
+// 已置顶 / 其他项目 / 普通会话 as grouped
 // lists in the stable project order (#88). Pull to refresh; swipe a row to pin or archive it (with 撤销); long press
 // for its menu (ActionSheet), or long press and move to reorder within its group (not while searching). 新建: the
 // NavBar's + on iOS (ProjectsIndex), a Material FAB here on Android; both open NewMenu (新项目 / 新建会话).
@@ -7,8 +8,9 @@ import { useQueryClient } from "@tanstack/vue-query";
 import { Archive, ArchiveRestore, CodeXml, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { usePrefetchProjects } from "@/api/prefetch";
-import { keys } from "@/api/queries";
-import type { ProjectView } from "@/api/views";
+import { currentUserId, keys } from "@/api/queries";
+import type { ProjectView, ThreadView } from "@/api/views";
+import ThreadMark from "@/components/app/ThreadMark.vue";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import { isSession } from "@/components/app/session/session";
 import ActionSheet, { type SheetAction } from "@/components/common/ActionSheet.vue";
@@ -23,6 +25,9 @@ import { useBoardLink } from "@/components/shell/lastBoard";
 import NewMenu from "@/components/shell/NewMenu.vue";
 import { useProjectActions, type ProjectPatch } from "@/components/shell/projectActions";
 import { saveProjectOrder } from "@/components/shell/projectOrder";
+import { sidebarThreads } from "@/components/shell/projects";
+import { recentThreads, visitedAt } from "@/lib/recentNav";
+import { threadMark } from "@/lib/threadList";
 import { $t } from "@/i18n";
 import { useDragSort } from "@/lib/dragSort";
 import { usePlatform } from "@/lib/platform";
@@ -38,6 +43,11 @@ const prefetchOf = usePrefetchProjects();
 const q = ref("");
 const groups = computed(() => projectGroups(props.projects, q.value, true));
 const byId = computed(() => new Map(props.projects.map((p) => [p.id, p])));
+/** The sidebar's 最近讨论串 (threads from the query cache, nothing fetched): phones have no sidebar. */
+const recent = computed(() => {
+  const user = currentUserId(qc);
+  return sidebarThreads({ projects: props.projects, q: q.value, recents: recentThreads(user), visited: visitedAt(user), threadsOf: (pid) => qc.getQueryData<ThreadView[]>(keys.threads(pid)) });
+});
 const refresh = () => qc.refetchQueries({ queryKey: keys.projects });
 
 // Pin / archive / rename / delete: the sidebar menu's actions. Swipes and the menu's pin / archive can be undone.
@@ -98,6 +108,13 @@ const subtitle = (p: ProjectView) => [isSession(p) ? $t("会话") : null, timeAg
       <Search class="size-[1.1em] shrink-0" />
       <input v-model="q" type="search" enterkeyhint="search" :placeholder="$t('搜索项目')" class="min-w-0 flex-1 bg-transparent text-base text-foreground outline-none" />
     </label>
+    <GroupedList v-if="recent.length > 0" :header="$t('最近讨论串')" data-testid="recent-threads">
+      <ListRow v-for="item in recent" :key="`${item.pid}:${item.no}`" :to="`/projects/${item.pid}/threads/${item.no}`" :title="item.thread?.title ? `#${item.no} ${item.thread.title}` : `#${item.no}`" :subtitle="item.projectName || undefined" :inset="44">
+        <template #leading>
+          <span class="flex w-4 shrink-0 justify-center"><ThreadMark v-if="item.thread" :thread="item.thread" :mark="threadMark(item.thread)" class="!mt-0" /></span>
+        </template>
+      </ListRow>
+    </GroupedList>
     <p v-if="groups.length === 0" class="px-8 py-6 text-center text-[13px] text-muted-foreground">{{ $t("没有匹配的项目") }}</p>
     <GroupedList v-for="g in groups" :key="g.id" :header="g.title">
       <div :data-drag-group="g.id">

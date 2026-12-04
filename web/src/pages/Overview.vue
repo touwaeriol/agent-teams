@@ -27,7 +27,10 @@ const repos = computed(() => (o.value?.project.repos?.length ? o.value.project.r
 const pin = useAction((pinned: boolean) => projectActions.update(pid.value, { pinned }), {
   invalidate: () => [keys.projects, keys.project(pid.value), keys.overview(pid.value)],
 });
+// 资料库 and 项目文件 are in the sidebar on wider screens; the one-column layout (no sidebar) reaches them from here.
 const links = computed(() => [
+  { to: `/projects/${pid.value}/deliverables`, label: $t("资料库"), primary: false, single: true },
+  { to: `/projects/${pid.value}/files`, label: $t("项目文件"), primary: false, single: true },
   { to: `/projects/${pid.value}/settings`, label: $t("项目设置"), primary: false },
   { to: `/projects/${pid.value}/office`, label: $t("办公室"), primary: false },
   { to: `/projects/${pid.value}`, label: $t("和项目统筹说话"), primary: true },
@@ -68,9 +71,9 @@ const links = computed(() => [
               </span>
             </div>
           </div>
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             <RouterLink v-for="l in links" :key="l.label" v-slot="{ href, navigate }" :to="l.to" custom>
-              <el-button tag="a" :href="href" :type="l.primary ? 'primary' : undefined" class="!ml-0 !h-[38px]" @click="navigate">{{ l.label }}</el-button>
+              <el-button tag="a" :href="href" :type="l.primary ? 'primary' : undefined" :class="['!ml-0 !h-[38px]', 'single' in l && 'hidden single:inline-flex']" @click="navigate">{{ l.label }}</el-button>
             </RouterLink>
           </div>
         </header>
