@@ -1,0 +1,118 @@
+// @vitest-environment jsdom
+// #107 P2c-2: the overview's segmented control per platform, the project switcher's list, and the medium window's
+// list column (ProjectShell puts the project's overview there instead of the project list).
+import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { defineComponent, h, nextTick, ref } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
+import type { ProjectView } from "@/api/views";
+import SegmentedTabs from "@/components/common/SegmentedTabs.vue";
+import { switchableProjects } from "@/components/shell/projects";
+import { initPlatform, type Platform } from "@/lib/platform";
+
+vi.mock("@/api/sse", () => ({ useUserEvents: () => undefined, useProjectEvents: () => undefined }));
+
+const UA: Record<Platform, string> = { ios: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", android: "Mozilla/5.0 (Linux; Android 15; Pixel 9)", desktop: "Mozilla/5.0 (X11; Linux x86_64)" };
+function asPlatform(p: Platform) {
+  initPlatform({ navigator: { userAgent: UA[p], maxTouchPoints: p === "desktop" ? 0 : 5 }, matchMedia: () => ({ matches: false }), document } as unknown as Window);
+}
+const ITEMS = [
+  { id: "threads", label: "讨论串" },
+  { id: "library", label: "资料库" },
+  { id: "schedules", label: "定时任务" },
+] as const;
+
+function mountTabs() {
+  const value = ref<string>("threads");
+  const w = mount(defineComponent(() => () => h(SegmentedTabs, { items: ITEMS, ariaLabel: "项目概览", modelValue: value.value, "onUpdate:modelValue": (v: string) => (value.value = v) })));
+  return { w, value };
+}
+
+afterEach(() => {
+  asPlatform("desktop");
+  delete (window as { agentTeamsHost?: unknown }).agentTeamsHost;
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+});
+
+describe("SegmentedTabs", () => {
+  it("iOS: a sliding thumb on the track and a selection tap", async () => {
+    asPlatform("ios");
+    const tap = vi.fn();
+    (window as { agentTeamsHost?: unknown }).agentTeamsHost = { haptic: tap };
+    const { w, value } = mountTabs();
+    expect(w.get("[role=tablist]").attributes("data-segmented")).toBe("ios");
+    const left = () => (w.get("[aria-hidden=true]").element as HTMLElement).style.left;
+    const first = left();
+    expect(first).toContain("2px");
+    await w.findAll("[role=tab]")[2].trigger("click");
+    expect(value.value).toBe("schedules");
+    expect(tap).toHaveBeenCalledWith("selection");
+    await nextTick();
+    expect(left()).not.toBe(first);
+    expect(w.findAll("[role=tab]").map((t) => t.attributes("aria-selected"))).toEqual(["false", "false", "true"]);
+  });
+
+  it("Android: Material tabs with an underline; tapping the active tab does nothing", async () => {
+    asPlatform("android");
+    const { w, value } = mountTabs();
+    expect(w.get("[role=tablist]").attributes("data-segmented")).toBe("android");
+    expect(w.get("[aria-hidden=true]").classes()).toContain("h-[3px]");
+    await w.findAll("[role=tab]")[0].trigger("click");
+    expect(value.value).toBe("threads");
+    await w.findAll("[role=tab]")[1].trigger("click");
+    expect(value.value).toBe("library");
+  });
+
+  it("desktop: the pill switch, no thumb", () => {
+    const { w } = mountTabs();
+    expect(w.get("[role=tablist]").attributes("data-segmented")).toBe("desktop");
+    expect(w.find("[aria-hidden=true]").exists()).toBe(false);
+    expect(w.findAll("[role=tab]")[0].classes()).toContain("bg-panel");
+  });
+});
+
+describe("switchableProjects", () => {
+  const p = (id: string, patch: Partial<ProjectView> = {}) => ({ id, name: id, description: "", repos: [], archived: false, pinned: false, created_at: "2026-12-01T00:00:00Z", ...patch }) as ProjectView;
+  it("keeps the stable order, drops archived projects except the current one and filters by name / description / repo", () => {
+    const list = [p("b", { sort_order: 2 }), p("old", { archived: true }), p("a", { sort_order: 1 }), p("pin", { pinned: true, sort_order: 9, description: "billing" })];
+    expect(switchableProjects(list, "a", "").map((x) => x.id)).toEqual(["pin", "a", "b"]);
+    expect(switchableProjects(list, "old", "").map((x) => x.id)).toEqual(["pin", "old", "a", "b"]);
+    expect(switchableProjects(list, "a", "bill").map((x) => x.id)).toEqual(["pin"]);
+  });
+});
+
+describe("ProjectShell list column", () => {
+  async function mountShell(width: number, path: string) {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    window.dispatchEvent(new Event("resize"));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } }));
+    const { default: ProjectShell } = await import("@/components/shell/ProjectShell.vue");
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/projects/:pid", component: { render: () => null } }, { path: "/:p(.*)*", component: { render: () => null } }] });
+    await router.push(path);
+    const ShellFrame = defineComponent((_, { slots }) => () => h("div", slots.nav?.({ close: undefined })));
+    const w = mount(ProjectShell, {
+      props: { me: { id: "u1" } as never },
+      global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }], router] as never[], stubs: { ShellFrame, ProjectSidebar: { template: "<nav data-project-sidebar />" } } },
+    });
+    await flushPromises();
+    return { w, router };
+  }
+
+  it("medium windows show the project's overview (tab from ?sheet=) instead of the project list", async () => {
+    const { w, router } = await mountShell(800, "/projects/p1?sheet=library");
+    expect(w.find("[data-project-sidebar]").exists()).toBe(false);
+    const column = w.get("[data-overview-column]");
+    expect(column.find('[role=tab][aria-selected="true"]').text()).toBe("资料库");
+    expect(column.get('header a[href="/projects"]').exists()).toBe(true);
+    await router.push("/projects/p1?sheet=schedules");
+    await flushPromises();
+    expect(column.find('[role=tab][aria-selected="true"]').text()).toBe("定时任务");
+  });
+
+  it("wide windows and pages outside a project keep the project list", async () => {
+    expect((await mountShell(1280, "/projects/p1")).w.find("[data-project-sidebar]").exists()).toBe(true);
+    expect((await mountShell(800, "/projects")).w.find("[data-project-sidebar]").exists()).toBe(true);
+  });
+});
