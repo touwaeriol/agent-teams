@@ -10,6 +10,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -248,6 +249,10 @@ func TestReworkReservedAfterRejection(t *testing.T) {
 	lead.expectSend("预留给 dev-1 返工")
 	if task := tm.taskRow(t, th.ID, "t1"); task.Status != "pending" || task.ReservedFor != "dev-1" || task.ClaimedBy != "" {
 		t.Fatalf("rejected t1: %s reserved %q claimed %q", task.Status, task.ReservedFor, task.ClaimedBy)
+	}
+	if task := tm.taskRow(t, th.ID, "t1"); task.ReservedUntil == nil || time.Until(*task.ReservedUntil) > scheduler.ReserveFor ||
+		time.Until(*task.ReservedUntil) < scheduler.ReserveFor-time.Minute || scheduler.ReserveFor != 5*time.Minute {
+		t.Fatalf("rework reserved until %v, want about %v from now", task.ReservedUntil, scheduler.ReserveFor)
 	}
 	tm.kick()
 	noOpen(t, n, "dev-2")
