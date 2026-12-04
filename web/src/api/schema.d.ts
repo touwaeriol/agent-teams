@@ -3087,10 +3087,22 @@ export interface components {
                     [key: string]: number;
                 };
             };
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Pending tasks members can claim now: dependencies done, in running, waiting and review threads
+             */
             claimable: number;
-            /** @description The project queue: pending tasks of running and waiting threads, by thread, then in claim order (priority, then readiness); at most 12 per thread and 120 in all */
+            /** @description By thread number, threads members claim from only */
+            pool: {
+                [key: string]: components["schemas"]["PoolCounts"];
+            };
+            /** @description The project queue: pending tasks of running, waiting and review threads, by thread, then in claim order (priority, then readiness); at most 12 per thread and 120 in all */
             queue: components["schemas"]["QueueCard"][] | null;
+            /**
+             * Format: int64
+             * @description Pending tasks of those threads still waiting for a dependency
+             */
+            waiting: number;
         };
         BuiltinTools: {
             /**
@@ -4629,6 +4641,12 @@ export interface components {
             status?: "paused" | "running" | "archived";
             title?: string;
         };
+        PoolCounts: {
+            /** Format: int64 */
+            claimable: number;
+            /** Format: int64 */
+            waiting: number;
+        };
         PostMessageInputBody: {
             /** @description Attachment ids (any type) from POST /api/projects/{pid}/uploads or /attachments, in order (at most 20) */
             attachments?: string[] | null;
@@ -4853,6 +4871,8 @@ export interface components {
             role: string;
             /** Format: int64 */
             thread_no: number;
+            /** @description A locked card's unfinished dependencies, in depends_on order */
+            upstream?: components["schemas"]["Upstream"][] | null;
         };
         QuotaLimits: {
             /**
@@ -5587,6 +5607,11 @@ export interface components {
             claimed_by: string;
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description When depends_on unlock the task: submitted (soft) or done (hard)
+             * @enum {string}
+             */
+            dep_wait: "submitted" | "done";
             depends_on: string[] | null;
             /** Format: date-time */
             finished_at: string | null;
@@ -6035,6 +6060,14 @@ export interface components {
             parts: number;
             /** @description img_…, also the attachment's id */
             upload_id: string;
+        };
+        Upstream: {
+            id: string;
+            /**
+             * @description reviewing / deciding: a gate is open; awaiting_merge: gates passed, not queued for merging yet; merge_failed: blocked by a merge conflict or failed CI; missing: no such task
+             * @enum {string}
+             */
+            state: "pending" | "running" | "reviewing" | "deciding" | "awaiting_merge" | "merging" | "merge_failed" | "blocked" | "failed" | "cancelled" | "missing";
         };
         Usage: {
             by_employee: components["schemas"]["EmployeeUsage"][] | null;

@@ -106,7 +106,7 @@ describe("Settings · 工作流程", () => {
 
 const tpl = (key: string, name: string, on: boolean) => ({
   key, name, description: `${name}的说明`, enabled_by_default: on,
-  steps: [{ id: "s1", kind: "work", name: "确认需求", instructions: "", x: 0, y: 0 }], edges: [],
+  steps: [{ id: "s1", kind: "work", name: "确认需求", instructions: "", x: 0, y: 0 }, { id: "s2", kind: "decision", role: "lead", name: "选方案", instructions: "", x: 240, y: 0 }], edges: [],
 });
 const templates = [tpl("feature", "功能开发", true), tpl("bugfix", "Bug 修复", true), tpl("research", "调研排查", false), tpl("security", "安全审计", false)];
 const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!;
@@ -131,6 +131,8 @@ describe("Settings · 工作流程 · 从模板新建", () => {
     await click(button("新建流程"));
     expect(document.querySelectorAll("[data-template]")).toHaveLength(4);
     expect(card("research").textContent).toContain("调研排查的说明");
+    expect(card("research").textContent).toContain("组长"); // a lead step, not a role gone from the team
+    expect(card("research").textContent).not.toContain("已不在团队");
     expect(card("feature").querySelector("[role=switch]")?.getAttribute("aria-checked")).toBe("true");
     expect(card("research").querySelector("[role=switch]")?.getAttribute("aria-checked")).toBe("false");
     await click(card("feature").querySelector("[role=switch]")!);

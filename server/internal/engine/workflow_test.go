@@ -174,7 +174,7 @@ func dropTemplates(t *testing.T, tm *team) int {
 		on[w.Name] = w.On
 		tm.b.must(204, "DELETE", "/api/workflows/"+w.ID, nil, nil)
 	}
-	if !on["功能开发"] || !on["Bug 修复"] || on["调研排查"] || on["安全审计"] {
+	if !on["功能开发"] || !on["Bug 修复"] || !on["调研排查"] || on["安全审计"] {
 		t.Fatalf("templates with their defaults %v", on)
 	}
 	tm.b.must(200, "GET", "/api/workflows", nil, &list)

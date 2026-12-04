@@ -56,6 +56,9 @@
             "$ref": "common.json#/$defs/TaskId"
           }
         },
+        "dep_wait": {
+          "$ref": "common.json#/$defs/DepWait"
+        },
         "summary": {
           "type": "string"
         }

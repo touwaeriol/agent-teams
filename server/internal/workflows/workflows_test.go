@@ -302,3 +302,25 @@ func TestBranchesAndMermaid(t *testing.T) {
 		}
 	}
 }
+
+// TestBranchToSeveralSteps: one branch leading to several steps renders as one condition.
+func TestBranchToSeveralSteps(t *testing.T) {
+	w := Flow{Name: "分叉", Steps: []FlowStep{
+		{ID: "pick", Name: "选修法", Kind: "decision"}, {ID: "ask", Name: "问用户"},
+		{ID: "fix", Name: "修复"}, {ID: "test", Name: "回归测试"},
+	}, Edges: []FlowEdge{
+		{From: "pick", To: "ask", Kind: branchEdge, Label: "影响大"},
+		{From: "pick", To: "fix", Kind: branchEdge, Label: "修法明确"},
+		{From: "pick", To: "test", Kind: branchEdge, Label: "修法明确"},
+		{From: "fix", To: "pick", Kind: rejectEdge, Label: "重来"},
+	}}
+	text := Render(w, nil)
+	for _, want := range []string{
+		"take only one by condition: if 影响大 → 问用户; if 修法明确 → 修复, 回归测试",
+		"on failure, back to → 选修法 (重来)",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("render lacks %q:\n%s", want, text)
+		}
+	}
+}

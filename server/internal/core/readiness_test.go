@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -13,12 +14,14 @@ import (
 // the same transaction), move a task to a status (SetTaskStatus) or requeue it (RequeueTask).
 type step struct {
 	add     []string // dependencies of a new task
+	soft    bool     // with add: the new task waits for its dependencies submitted (DepWaitSubmitted)
 	status  string   // with add: the new task's status ("" pending); else the target status of id
 	id      string
 	requeue bool
 }
 
 func addTask(deps ...string) step { return step{add: append([]string{}, deps...)} }
+func addSoft(deps ...string) step { return step{add: append([]string{}, deps...), soft: true} }
 func addTaskAs(st string, deps ...string) step {
 	return step{add: append([]string{}, deps...), status: st}
 }
@@ -29,7 +32,11 @@ func (w *staffWorld) apply(th Thread, s step) {
 	w.t.Helper()
 	w.tx(func(tx *Tx) error {
 		if s.add != nil {
-			task, err := InsertTask(w.ctx, tx, NewTask{Thread: th, Assignee: "dev", Role: "dev", DependsOn: s.add})
+			wait := DepWaitDone
+			if s.soft {
+				wait = DepWaitSubmitted
+			}
+			task, err := InsertTask(w.ctx, tx, NewTask{Thread: th, Assignee: "dev", Role: "dev", DependsOn: s.add, DepWait: wait})
 			if err != nil || s.status == "" {
 				return err
 			}
@@ -340,7 +347,7 @@ func (w *staffWorld) race(th Thread, a, b [2]string) error {
 	return err
 }
 
-// TestStatusChangesNeverDeadlock: finishing a task while a pending task that depends on it
+// TestStatusChangesNeverDeadlock: finishing (or, soft, handing in or sending back) a task while a pending task that depends on it
 // (directly or through a third) is cancelled, failed or blocked, each transaction holding its own
 // task first: neither change locks the other's row while waiting (MarkReady skips a dependent
 // another transaction holds; downstream is recounted after the commit), so there is no deadlock,
@@ -348,19 +355,30 @@ func (w *staffWorld) race(th Thread, a, b [2]string) error {
 func TestStatusChangesNeverDeadlock(t *testing.T) {
 	w := newStaffWorld(t)
 	w.ensure(lead(), member("dev", 1))
-	chain := []step{addTask(), addTask("t1"), addTask("t2"), addTask("t3")} // t1 ← t2 ← t3 ← t4
-	pairs := [][2][2]string{
-		{{"t2", "done"}, {"t3", "cancelled"}},
-		{{"t2", "done"}, {"t3", "failed"}},
-		{{"t2", "done"}, {"t3", "blocked"}},
-		{{"t1", "done"}, {"t3", "cancelled"}},
-		{{"t2", "cancelled"}, {"t3", "cancelled"}},
-		{{"t1", "done"}, {"t2", "failed"}},
+	hard := []step{addTask(), addTask("t1"), addTask("t2"), addTask("t3")} // t1 ← t2 ← t3 ← t4
+	// t1 ← t2 ← t3 ← t4 waiting for submitted, t1 handed in: t2 ready, moves across the submitted set.
+	soft := []step{addTask(), addSoft("t1"), addSoft("t2"), addSoft("t3"), moveTask("t1", "review")}
+	rounds := []struct {
+		chain []step
+		pair  [2][2]string
+	}{
+		{hard, [2][2]string{{"t2", "done"}, {"t3", "cancelled"}}},
+		{hard, [2][2]string{{"t2", "done"}, {"t3", "failed"}}},
+		{hard, [2][2]string{{"t2", "done"}, {"t3", "blocked"}}},
+		{hard, [2][2]string{{"t1", "done"}, {"t3", "cancelled"}}},
+		{hard, [2][2]string{{"t2", "cancelled"}, {"t3", "cancelled"}}},
+		{hard, [2][2]string{{"t1", "done"}, {"t2", "failed"}}},
+		{soft, [2][2]string{{"t2", "review"}, {"t3", "cancelled"}}},
+		{soft, [2][2]string{{"t2", "review"}, {"t3", "blocked"}}},
+		{soft, [2][2]string{{"t1", "pending"}, {"t2", "cancelled"}}},
+		{soft, [2][2]string{{"t1", "blocked"}, {"t2", "review"}}},
+		{soft, [2][2]string{{"t1", "merging"}, {"t2", "failed"}}},
 	}
-	for i := range 60 {
-		p := pairs[i%len(pairs)]
+	for i := range 66 {
+		r := rounds[i%len(rounds)]
+		p := r.pair
 		th := w.thread(fmt.Sprint("W", i))
-		for _, s := range chain {
+		for _, s := range r.chain {
 			w.apply(th, s)
 		}
 		if err := w.race(th, p[0], p[1]); err != nil {
@@ -369,13 +387,170 @@ func TestStatusChangesNeverDeadlock(t *testing.T) {
 		if got, want := w.render(th, "downstream"), w.recount(th); got != want {
 			t.Fatalf("round %d %v: downstream %s, recount %s", i, p, got, want)
 		}
-		var wrong int
-		if err := w.s.Pool.Gorm(w.ctx).Raw(`SELECT count(*) FROM at_tasks t WHERE t.thread_id = $1 AND t.status = 'pending'
-			AND (t.ready_at IS NOT NULL) <> (`+depsDone+`)`, th.ID).Scan(&wrong).Error; err != nil || wrong != 0 {
-			t.Fatalf("round %d %v: pending tasks with a wrong ready_at: %d %v (%s)", i, p, wrong, err,
-				w.render(th, "status || '/' || (ready_at IS NOT NULL)::text"))
+		if wrong := w.wrongReady(th); wrong != "" {
+			t.Fatalf("round %d %v: pending tasks with a wrong ready_at: %s", i, p, wrong)
 		}
 	}
+}
+
+// wrongReady lists the pending tasks of th whose ready_at disagrees with their dependencies
+// (the invariant the events keep: ready_at set ⟺ depsMet), "" when none.
+func (w *staffWorld) wrongReady(th Thread) string {
+	w.t.Helper()
+	var rows []string
+	if err := w.s.Pool.Gorm(w.ctx).Raw(`SELECT t.id || ':' || (t.ready_at IS NOT NULL)::text FROM at_tasks t
+		WHERE t.thread_id = $1 AND t.status = 'pending' AND (t.ready_at IS NOT NULL) <> (`+depsMet+`)
+		ORDER BY substring(t.id from 2)::int`, th.ID).Scan(&rows).Error; err != nil {
+		w.t.Fatal(err)
+	}
+	if len(rows) == 0 {
+		return ""
+	}
+	return strings.Join(rows, " ") + " in " + w.render(th, "status || '/' || (ready_at IS NOT NULL)::text")
+}
+
+// TestSoftReadyEvents: a task that waits for submitted dependencies is ready once each one is
+// handed in (review, decision, merging) or done, while a task waiting for done still waits; a
+// dependency sent back (rework requeued, released to blocked, failed) locks its unclaimed soft
+// dependents again in the same transaction and hands them back when it is submitted anew; a
+// claimed dependent is left alone.
+func TestSoftReadyEvents(t *testing.T) {
+	w := newStaffWorld(t)
+	w.ensure(lead(), member("dev", 1))
+	th := w.thread("S")
+	// t2 soft on t1, t3 hard on t1, t4 soft on t1 and t2, t5 soft on t1.
+	for _, s := range []step{addTask(), addSoft("t1"), addTask("t1"), addSoft("t1", "t2"), addSoft("t1")} {
+		w.apply(th, s)
+	}
+	ready := func() string { return w.render(th, "(ready_at IS NOT NULL)::text") }
+	checks := []struct {
+		name  string
+		step  step
+		ready string
+	}{
+		{"handed in: the soft dependents", moveTask("t1", "review"), "t1:true t2:true t3:false t4:false t5:true"},
+		{"t2 claimed", moveTask("t2", "claimed"), "t1:true t2:true t3:false t4:false t5:true"},
+		{"rejected: rework locks the unclaimed one", requeueTask("t1"), "t1:true t2:true t3:false t4:false t5:false"},
+		{"rework running", moveTask("t1", "running"), "t1:true t2:true t3:false t4:false t5:false"},
+		{"handed in again", moveTask("t1", "review"), "t1:true t2:true t3:false t4:false t5:true"},
+		{"decision keeps it", moveTask("t1", "decision"), "t1:true t2:true t3:false t4:false t5:true"},
+		{"merge released to blocked", moveTask("t1", "blocked"), "t1:true t2:true t3:false t4:false t5:false"},
+		{"queued again", moveTask("t1", "merging"), "t1:true t2:true t3:false t4:false t5:true"},
+		{"t2 handed in: both of t4 submitted", moveTask("t2", "review"), "t1:true t2:true t3:false t4:true t5:true"},
+		{"t2 fails: t4 locked", moveTask("t2", "failed"), "t1:true t2:true t3:false t4:false t5:true"},
+		{"t1 done: the hard dependent", moveTask("t1", "done"), "t1:true t2:true t3:true t4:false t5:true"},
+		{"t2 done: t4 again", moveTask("t2", "done"), "t1:true t2:true t3:true t4:true t5:true"},
+	}
+	for _, c := range checks {
+		w.apply(th, c.step)
+		if got := ready(); got != c.ready {
+			t.Fatalf("%s: ready\n got %s\nwant %s", c.name, got, c.ready)
+		}
+		if wrong := w.wrongReady(th); wrong != "" {
+			t.Fatalf("%s: wrong ready_at %s", c.name, wrong)
+		}
+	}
+}
+
+// TestReworkUnmarksInItsTransaction: RequeueTask of a task in review (a rejected review) clears
+// its unclaimed soft dependent's ready_at inside its own transaction, before the settling after the
+// commit, so no claim in between sees the dependent ready.
+func TestReworkUnmarksInItsTransaction(t *testing.T) {
+	w := newStaffWorld(t)
+	w.ensure(lead(), member("dev", 1))
+	th := w.thread("RU")
+	for _, s := range []step{addTask(), addSoft("t1"), moveTask("t1", "review")} {
+		w.apply(th, s)
+	}
+	w.tx(func(tx *Tx) error {
+		task, err := TaskByID(w.ctx, tx, th.ID, "t1")
+		if err != nil {
+			return err
+		}
+		if _, err := RequeueTask(w.ctx, tx, task, reworkSet()); err != nil {
+			return err
+		}
+		dep, err := TaskByID(w.ctx, tx, th.ID, "t2")
+		if err == nil && dep.ReadyAt != nil {
+			t.Fatalf("t2 still ready inside the rework transaction (%v)", dep.ReadyAt)
+		}
+		return err
+	})
+	if got := w.render(th, "(ready_at IS NOT NULL)::text"); got != "t1:true t2:false" {
+		t.Fatalf("after the commit %s", got)
+	}
+}
+
+func reworkSet() map[string]any { return map[string]any{"claimed_by": "", "reserved_for": "dev-1"} }
+
+// TestSoftReadyRepair: the safety net clears at once a soft dependent stamped while its
+// dependency is not submitted (a missed UnmarkReady), and the settling after a commit does too.
+func TestSoftReadyRepair(t *testing.T) {
+	w := newStaffWorld(t)
+	w.ensure(lead(), member("dev", 1))
+	th := w.thread("SR")
+	for _, s := range []step{addTask(), addSoft("t1"), addSoft("t1")} {
+		w.apply(th, s)
+	}
+	w.exec(`UPDATE at_tasks SET ready_at = now() WHERE thread_id = $1 AND id IN ('t2', 't3')`, th.ID)
+	got, err := RepairReady(w.ctx, w.s.Pool, time.Hour)
+	if err != nil || !slices.Equal(got, []string{th.ID + "/t2 (cleared)", th.ID + "/t3 (cleared)"}) {
+		t.Fatalf("repaired %v %v", got, err)
+	}
+	w.exec(`UPDATE at_tasks SET ready_at = now() WHERE thread_id = $1 AND id = 't2'`, th.ID)
+	if err := w.s.SettleTasks(w.ctx, th.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.render(th, "(ready_at IS NOT NULL)::text"); got != "t1:true t2:false t3:false" {
+		t.Fatalf("after settling %s", got)
+	}
+}
+
+// TestSoftReadyRandomWalk: whatever sequence of status changes and requeues a thread's tasks go
+// through, across the submitted set and back, with soft and hard dependents mixed, the pending
+// tasks' ready_at agrees with their dependencies after every commit.
+func TestSoftReadyRandomWalk(t *testing.T) {
+	w := newStaffWorld(t)
+	w.ensure(lead(), member("dev", 1))
+	statuses := []string{"pending", "claimed", "running", "review", "decision", "merging", "blocked", "failed", "cancelled", "done", "requeue"}
+	graph := []step{addTask(), addSoft(), addSoft("t1"), addTask("t1"), addSoft("t1", "t2"), addSoft("t3"), addTask("t3", "t5"), addSoft("t4", "t6")}
+	rng := rand.New(rand.NewPCG(113, 9))
+	for round := range 4 {
+		th := w.thread(fmt.Sprint("RW", round))
+		for _, s := range graph {
+			w.apply(th, s)
+		}
+		for i := range 60 {
+			id := fmt.Sprint("t", 1+rng.IntN(len(graph)))
+			to := statuses[rng.IntN(len(statuses))]
+			s := moveTask(id, to)
+			if to == "requeue" {
+				s = requeueTask(id)
+			}
+			if err := w.try(th, s); err != nil && !errors.Is(err, ErrTaskDone) {
+				t.Fatalf("round %d step %d %s → %s: %v", round, i, id, to, err)
+			}
+			if wrong := w.wrongReady(th); wrong != "" {
+				t.Fatalf("round %d step %d %s → %s: wrong ready_at %s", round, i, id, to, wrong)
+			}
+		}
+	}
+}
+
+// try applies a status step and returns its error (a done task refuses to move).
+func (w *staffWorld) try(th Thread, s step) error {
+	return w.s.InTx(w.ctx, func(tx *Tx) error {
+		task, err := TaskByID(w.ctx, tx, th.ID, s.id)
+		if err != nil {
+			return err
+		}
+		if s.requeue {
+			_, err = RequeueTask(w.ctx, tx, task, map[string]any{"claimed_by": ""})
+			return err
+		}
+		_, err = SetTaskStatus(w.ctx, tx, task, s.status)
+		return err
+	})
 }
 
 // TestDoneIsFinal: a done task never leaves done (a ready task's dependencies stay done).

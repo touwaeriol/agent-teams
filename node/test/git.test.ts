@@ -199,6 +199,107 @@ describe("git jobs", () => {
     expect((await sync("reviewer-1", "member", "thread/12-comms", "2000-01-01T00:00:00Z")).sync.action).toBe("expired");
   });
 
+  it("member sync merges upstream commits in order: merged, current, absent, conflict aborted; also before the thread branch exists, never on a thread conflict", async () => {
+    h = await startHarness();
+    makeRemote(h.dir);
+    expect(h.console.ofType("hello")[0]!.body.features).toContain("git_sync_merge");
+    const seed = join(h.dir, "seed-app");
+    /** One commit on the upstream's member branch, on top of from. */
+    const upstream = (branch: string, from: string, file: string, text: string) => {
+      git(seed, "checkout", "-q", "--detach", from);
+      writeFileSync(join(seed, file), text);
+      git(seed, "add", ".");
+      git(seed, "commit", "-m", `${branch} ${file}`);
+      git(seed, "push", "-f", "origin", `HEAD:refs/heads/${branch}`);
+      return git(seed, "rev-parse", "HEAD");
+    };
+    const base = git(seed, "rev-parse", "origin/thread/12-comms");
+    const a = upstream("thread/12/dev-2", base, "a.txt", "a\n");
+    const b = upstream("thread/12/dev-3", a, "b.txt", "b\n"); // dev-3 built on dev-2
+    const c = upstream("thread/12/dev-4", base, "README.md", "dev-4 says\n");
+    const d = upstream("thread/12/dev-7", base, "d.txt", "d\n");
+    const e = upstream("thread/12/dev-8", base, "e.txt", "e\n");
+    let n = 0;
+    const sync = async (name: string, merge?: { ref: string; sha: string }[], ref = "thread/12-comms") => {
+      const job = `g_u${++n}`;
+      h.console.command("git.prepare", { ...prepare(job, name), sync: { mode: "member", ref, ...(merge ? { merge } : {}) } });
+      return (await h.console.waitType("git.result", (r) => r.job_id === job)).body;
+    };
+    const up2 = { ref: "thread/12/dev-2", sha: a };
+    const up3 = { ref: "thread/12/dev-3", sha: b };
+    const up4 = { ref: "thread/12/dev-4", sha: c };
+
+    // A member's first task: the new worktree gets the thread branch plus the upstream commit.
+    const first = await sync("dev-1", [up2]);
+    expect(first).toMatchObject({ ok: true, created: true, merged_upstreams: [{ sha: a, action: "merged" }] });
+    const wt = join(h.opts.root, "projects/p1/threads/12/dev-1");
+    expect(first.head_sha).toBe(git(wt, "rev-parse", "HEAD"));
+    expect(existsSync(join(wt, "a.txt"))).toBe(true);
+
+    // A new worktree whose sync started after its deadline: the member works there already, nothing is merged.
+    h.console.command("git.prepare", { ...prepare("g_ulate", "dev-6"), sync: { mode: "member", ref: "thread/12-comms", deadline: "2000-01-01T00:00:00Z", merge: [up2] } });
+    const late = (await h.console.waitType("git.result", (r) => r.job_id === "g_ulate")).body;
+    expect(late).toMatchObject({ ok: true, created: true, head_sha: base });
+    expect(late.merged_upstreams).toBeUndefined();
+    expect(existsSync(join(h.opts.root, "projects/p1/threads/12/dev-6/a.txt"))).toBe(false);
+
+    // No merge items: no merged_upstreams.
+    expect((await sync("dev-1")).merged_upstreams).toBeUndefined();
+
+    // In order: dev-3's commit contains dev-2's, so dev-2's comes out current; sync.head_sha is the final HEAD.
+    const ordered = await sync("dev-1", [up3, up2]);
+    expect(ordered.merged_upstreams).toEqual([{ sha: b, action: "merged" }, { sha: a, action: "current" }]);
+    expect(ordered.sync.head_sha).toBe(ordered.head_sha);
+    expect(ordered.head_sha).toBe(git(wt, "rev-parse", "HEAD"));
+    expect(existsSync(join(wt, "b.txt"))).toBe(true);
+
+    // A commit the remote no longer has (force-pushed away) is absent; the next one is still merged.
+    const gone = "0123456789abcdef0123456789abcdef01234567";
+    const absent = await sync("dev-5", [{ ref: "thread/12/dev-9", sha: gone }, up2]);
+    expect(absent.merged_upstreams).toEqual([{ sha: gone, action: "absent" }, { sha: a, action: "merged" }]);
+
+    // dev-1 changed README.md too: dev-4's merge conflicts and is aborted, the tree stays clean.
+    writeFileSync(join(wt, "README.md"), "dev-1 says\n");
+    git(wt, "commit", "-am", "readme by dev-1");
+    const before = git(wt, "rev-parse", "HEAD");
+    const conflict = await sync("dev-1", [up4, up3]);
+    expect(conflict).toMatchObject({ ok: true, head_sha: before, sync: { action: "current", head_sha: before } });
+    expect(conflict.merged_upstreams).toEqual([{ sha: c, action: "conflict", conflicts: ["README.md"] }, { sha: b, action: "current" }]);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+
+    // No thread branch on the remote yet (nothing merged in the thread): the upstreams are still merged.
+    const early = await sync("dev-1", [{ ref: "thread/12/dev-7", sha: d }], "thread/12-none");
+    expect(early.sync.action).toBe("absent");
+    expect(early.merged_upstreams).toEqual([{ sha: d, action: "merged" }]);
+    expect(early.sync.head_sha).toBe(git(wt, "rev-parse", "HEAD"));
+    expect(existsSync(join(wt, "d.txt"))).toBe(true);
+
+    // The thread-branch merge conflicts: no upstream is stacked on it and none is reported, so the
+    // brief falls back to merging them by hand.
+    git(seed, "checkout", "-q", "--detach", "origin/thread/12-comms");
+    writeFileSync(join(seed, "README.md"), "thread says\n");
+    git(seed, "commit", "-am", "readme on the thread");
+    git(seed, "push", "origin", "HEAD:refs/heads/thread/12-comms");
+    const stuck = await sync("dev-1", [{ ref: "thread/12/dev-8", sha: e }]);
+    expect(stuck.sync).toMatchObject({ action: "conflict", conflicts: ["README.md"] });
+    expect(stuck.merged_upstreams).toBeUndefined();
+    expect(existsSync(join(wt, "e.txt"))).toBe(false);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+
+    // Uncommitted changes: the thread-branch sync leaves the tree alone, and so do the upstreams.
+    writeFileSync(join(wt, "a.txt"), "half done\n");
+    const dirty = await sync("dev-1", [up4]);
+    expect(dirty.sync.action).toBe("dirty");
+    expect(dirty.merged_upstreams).toBeUndefined();
+  });
+
+  it("refuses option-like upstream refs and commits before running git", async () => {
+    h = await startHarness();
+    makeRemote(h.dir);
+    h.console.command("git.prepare", { ...prepare("g_ux", "dev-1"), sync: { mode: "member", ref: "thread/12-comms", merge: [{ ref: "--upload-pack=x", sha: "0123456789abcdef0123456789abcdef01234567" }] } });
+    expect((await h.console.waitType("git.result", (r) => r.job_id === "g_ux")).body).toMatchObject({ ok: false, error_code: "refspec_not_allowed" });
+  });
+
   it("review sync with expect_sha: new worktree, fetch retries until the commit arrives, a commit that never does fails", async () => {
     h = await startHarness({ reviewRetryMs: 100 });
     makeRemote(h.dir);

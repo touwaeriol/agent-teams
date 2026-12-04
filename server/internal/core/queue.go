@@ -8,8 +8,8 @@ import (
 )
 
 // The project task queue (shared-members.md §4): pending tasks of a project's going threads
-// whose dependencies are done, claimed by idle members of the role. Readiness is kept by events
-// (ready_at, stamped when the last dependency is done) so a scheduling pass never walks the
+// whose dependencies are met (depsMet), claimed by idle members of the role. Readiness is kept by
+// events (ready_at, stamped when the last dependency is met) so a scheduling pass never walks the
 // dependencies itself.
 
 // liveThreads are a project's threads that are not over ($1 = project id): a claimed or running
@@ -166,11 +166,19 @@ type QueuedTask struct {
 // QueueLimit bounds the claimable tasks of one role a scheduling pass looks at.
 const QueueLimit = 200
 
-// depsDone holds for a task (alias t) whose dependencies are all done.
-const depsDone = `NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(t.depends_on) dep(id)
-	LEFT JOIN at_tasks d ON d.conversation_id = t.conversation_id AND d.id = dep.id WHERE d.status IS DISTINCT FROM 'done')`
+// submittedSQL lists the statuses of a task handed in (Submitted): what unlocks the dependents
+// that wait for submitted (DepWaitSubmitted); done alone unlocks the others.
+const submittedSQL = `('review','decision','merging','done')`
 
-// TaskReady holds for a pending task (alias t) whose dependencies are all done: ready_at is kept
+// DepOpen holds for a dependency (alias d, NULL when missing) that does not yet unlock its task
+// (alias t): not done, and not handed in either when the task waits for submitted (dep_wait).
+const DepOpen = `d.status IS DISTINCT FROM 'done' AND NOT (t.dep_wait = 'submitted' AND d.status IN ` + submittedSQL + `)`
+
+// depsMet holds for a task (alias t) whose dependencies all reached what it waits for (DepOpen).
+const depsMet = `NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(t.depends_on) dep(id)
+	LEFT JOIN at_tasks d ON d.conversation_id = t.conversation_id AND d.id = dep.id WHERE ` + DepOpen + `)`
+
+// TaskReady holds for a pending task (alias t) whose dependencies are met (depsMet): ready_at is kept
 // by events (§4.1), so neither the claim nor the office board walks the dependencies.
 const TaskReady = `t.ready_at IS NOT NULL`
 
@@ -193,7 +201,7 @@ const queuedCols = `t.conversation_id, t.id, t.thread_id, t.assignee, t.role, t.
 	t.task_group, t.target_branch`
 
 // ClaimableTasks lists the project's claimable tasks of the given roles (those of the idle
-// members): pending and ready (ready_at set: every dependency done), in a running, waiting or review
+// members): pending and ready (ready_at set: every dependency met), in a running, waiting or review
 // thread; the most urgent first (priority, critical path, readiness, creation), at most
 // QueueLimit per role (one busy role's backlog never hides another role's tasks).
 func ClaimableTasks(ctx context.Context, q DB, projectID string, roles []string) ([]QueuedTask, error) {
@@ -221,14 +229,28 @@ func ClaimableTasks(ctx context.Context, q DB, projectID string, roles []string)
 }
 
 // MarkReady stamps ready_at on the pending tasks of a thread that waited on task id and now
-// have every dependency done (id just became done): only its direct dependents are looked at.
-// It runs inside the transaction that made id done and never waits: a dependent another
-// transaction holds is skipped, and a dependency done by a transaction not committed yet looks
+// have their dependencies met (id was just handed in or done): only its direct dependents are
+// looked at. It runs inside the transaction that moved id and never waits: a dependent another
+// transaction holds is skipped, and a dependency moved by a transaction not committed yet looks
 // open; Store.SettleTasks after the commit stamps both.
 func MarkReady(ctx context.Context, tx *Tx, conversationID, id string) error {
+	return restamp(ctx, tx, conversationID, id, `t.ready_at IS NULL AND `+depsMet, `now()`)
+}
+
+// UnmarkReady clears ready_at on the pending soft dependents of task id that no longer have their
+// dependencies met (id was sent back from submitted: rework, a released merge, a failure), so
+// nobody claims them on a commit that may still change; MarkReady stamps them again when id is
+// handed in anew. Like MarkReady it never waits, and Store.SettleTasks clears what it skipped.
+func UnmarkReady(ctx context.Context, tx *Tx, conversationID, id string) error {
+	return restamp(ctx, tx, conversationID, id, `t.ready_at IS NOT NULL AND NOT `+depsMet, `NULL`)
+}
+
+// restamp sets ready_at to value on the pending direct dependents of id matching cond, skipping
+// rows other transactions hold.
+func restamp(ctx context.Context, tx *Tx, conversationID, id, cond, value string) error {
 	_, err := store.Exec(ctx, tx, `WITH c AS (SELECT t.id FROM at_tasks t WHERE t.conversation_id = $1 AND t.status = 'pending'
-			AND t.ready_at IS NULL AND jsonb_exists(t.depends_on, $2) AND `+depsDone+` FOR UPDATE SKIP LOCKED)
-		UPDATE at_tasks t SET ready_at = now() FROM c WHERE t.conversation_id = $1 AND t.id = c.id`, conversationID, id)
+			AND jsonb_exists(t.depends_on, $2) AND `+cond+` FOR UPDATE SKIP LOCKED)
+		UPDATE at_tasks t SET ready_at = `+value+` FROM c WHERE t.conversation_id = $1 AND t.id = c.id`, conversationID, id)
 	return err
 }
 
@@ -239,17 +261,18 @@ func MarkReady(ctx context.Context, tx *Tx, conversationID, id string) error {
 // dependencies done at once, the later commit's settling finds both done. The settlings of one
 // thread take turns (a transaction-scoped advisory lock no other transaction takes), so a later
 // one never works from an older snapshot than an earlier one. ready_at: the pending tasks whose
-// dependencies are all done get it, locked in id order (it waits for a row another transaction
-// holds, holding only rows of such tasks itself). downstream: RecountDownstream.
+// dependencies are met get it and those whose are not lose it (wrongReady), locked in id order (it
+// waits for a row another transaction holds, holding only rows of such tasks itself).
+// downstream: RecountDownstream.
 func (s *Store) SettleTasks(ctx context.Context, conversationID string) error {
 	return s.InTx(ctx, func(tx *Tx) error {
 		if _, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "settle:"+conversationID); err != nil {
 			return err
 		}
 		_, err := store.Exec(ctx, tx, `WITH c AS (SELECT t.id FROM at_tasks t
-				WHERE t.conversation_id = $1 AND t.status = 'pending' AND t.ready_at IS NULL AND `+depsDone+`
+				WHERE t.conversation_id = $1 AND t.status = 'pending' AND `+wrongReady+`
 				ORDER BY substring(t.id from 2)::int FOR UPDATE)
-			UPDATE at_tasks t SET ready_at = now() FROM c WHERE t.conversation_id = $1 AND t.id = c.id`, conversationID)
+			UPDATE at_tasks t SET ready_at = CASE WHEN `+depsMet+` THEN now() END FROM c WHERE t.conversation_id = $1 AND t.id = c.id`, conversationID)
 		if err != nil {
 			return err
 		}
@@ -291,15 +314,19 @@ func LiveTaskThreads(ctx context.Context, q DB) ([]string, error) {
 	return ids, err
 }
 
+// wrongReady holds for a pending task (alias t) whose ready_at disagrees with its dependencies.
+const wrongReady = `(t.ready_at IS NULL) = (` + depsMet + `)`
+
 // RepairReady is the safety net of the ready_at events: it stamps the pending tasks whose
-// dependencies are all done but that stayed unstamped and untouched for olderThan (an event
-// path that missed the stamp; normally the last dependency's done or the settling after its
-// commit stamps it) and returns them as "conversation/task".
+// dependencies are met but that stayed unstamped and untouched for olderThan (an event path that
+// missed the stamp; normally the dependency's move or the settling after its commit stamps it),
+// clears at once the ones stamped while their dependencies are not met (a missed UnmarkReady),
+// and returns both as "conversation/task" (a cleared one with " (cleared)").
 func RepairReady(ctx context.Context, q DB, olderThan time.Duration) ([]string, error) {
 	var ids []string
-	err := store.Raw(ctx, q, `UPDATE at_tasks t SET ready_at = now() WHERE t.status = 'pending' AND t.ready_at IS NULL
-		AND t.updated_at < now() - make_interval(secs => $1) AND `+depsDone+`
-		RETURNING t.conversation_id || '/' || t.id`, olderThan.Seconds()).Scan(&ids).Error
+	err := store.Raw(ctx, q, `UPDATE at_tasks t SET ready_at = CASE WHEN t.ready_at IS NULL THEN now() END
+		WHERE t.status = 'pending' AND `+wrongReady+` AND (t.ready_at IS NOT NULL OR t.updated_at < now() - make_interval(secs => $1))
+		RETURNING t.conversation_id || '/' || t.id || CASE WHEN t.ready_at IS NULL THEN ' (cleared)' ELSE '' END`, olderThan.Seconds()).Scan(&ids).Error
 	return ids, err
 }
 

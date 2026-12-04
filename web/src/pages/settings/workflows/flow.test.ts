@@ -36,6 +36,8 @@ describe("workflow page logic", () => {
     expect(roleLabel("", choices)).toBe("");
     expect(roleLabel(undefined, choices)).toBe("");
     expect(roleLabel("ghost", choices)).toContain("已不在团队");
+    expect(roleLabel("lead", [])).toBe("组长"); // template previews pass no team
+
   });
 
   it("lays parallel branches out in one column and the join after them", () => {

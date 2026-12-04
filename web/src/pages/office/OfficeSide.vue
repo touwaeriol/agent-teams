@@ -15,7 +15,7 @@ const props = defineProps<{ pid: string; snapshot: OfficeSnapshot; threads: Thre
 const emit = defineEmits<{ replaying: [on: boolean] }>();
 const waiting = useWaiting(() => props.pid);
 const board = computed(() => boardSummary(props.threads, props.focus));
-const items = computed(() => boardItems(props.threads, waiting.data.value?.questions ?? [], props.snapshot.board.claimable, props.focus));
+const items = computed(() => boardItems(props.threads, waiting.data.value?.questions ?? [], props.snapshot.board, props.focus));
 const roster = computed(() => new Map(props.snapshot.employees.map((e) => [e.id, e])));
 const recent = computed(() =>
   recentEvents(props.events, roster.value, props.focus).map((e) => {

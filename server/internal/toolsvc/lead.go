@@ -1,6 +1,7 @@
 package toolsvc
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -66,7 +67,7 @@ func (s *Service) assignTask(ctx context.Context, tx *core.Tx, c *call) (Result,
 		return Result{}, err
 	}
 	task, pooled, err := s.sched.Assign(ctx, tx, scheduler.Assignment{Thread: t, Assignee: in.Assignee, Instruction: instruction,
-		Main: in.Main, DependsOn: deps, Kind: kind, CreatedBy: "lead", Attachments: files,
+		Main: in.Main, DependsOn: deps, DepWait: cmp.Or(string(in.DepWait), core.DepWaitSubmitted), Kind: kind, CreatedBy: "lead", Attachments: files,
 		Bind: core.TaskBinding{Agent: deref(in.Agent), Model: deref(in.Model)}, Group: derefAs(in.Group),
 		TargetBranch: derefAs(in.TargetBranch)})
 	if err != nil {
@@ -122,8 +123,8 @@ func (s *Service) listTasks(ctx context.Context, tx *core.Tx, c *call) (Result, 
 	var lines []string
 	for _, task := range tasks {
 		out.Tasks = append(out.Tasks, summaryOf(ctx, tx, task))
-		lines = append(lines, fmt.Sprintf("%s [%s] %s → %s: %s", task.ID, task.Status, task.Role, orDash(task.ClaimedBy),
-			clip(task.Instruction, 80)))
+		lines = append(lines, fmt.Sprintf("%s [%s] %s → %s%s: %s", task.ID, task.Status, task.Role, orDash(task.ClaimedBy),
+			depsText(task), clip(task.Instruction, 80)))
 	}
 	if len(lines) == 0 {
 		return okJSON("no tasks yet", out), nil
@@ -141,9 +142,30 @@ func summaryOf(ctx context.Context, q core.DB, t core.Task) protocol.TaskSummary
 	if title := mainTitle(ctx, q, t); title != "" {
 		sum.Main = &title
 	}
+	if len(t.DependsOn) > 0 {
+		wait := protocol.DepWait(t.DepWait)
+		sum.DependsOn, sum.DepWait = taskIDs(t.DependsOn), &wait
+	}
 	sum.Agent, sum.Model, sum.Group = optional(t.Agent), optional(t.Model), optional(t.Group)
 	sum.MeetingID, sum.TargetBranch = optional(t.MeetingID), optional(t.TargetBranch)
 	return sum
+}
+
+// depsText is " after t1, t2 (submitted)" for a task with dependencies (soft or hard), else "".
+func depsText(t core.Task) string {
+	if len(t.DependsOn) == 0 {
+		return ""
+	}
+	return " after " + strings.Join(t.DependsOn, ", ") + " (" + t.DepWait + ")"
+}
+
+// taskIDs is ids as protocol task ids.
+func taskIDs(ids []string) []protocol.TaskID {
+	out := make([]protocol.TaskID, len(ids))
+	for i, id := range ids {
+		out[i] = protocol.TaskID(id)
+	}
+	return out
 }
 
 // optional is v, or nil when it is empty (an absent field of a tool result).
@@ -200,6 +222,37 @@ func (s *Service) cancelTask(ctx context.Context, tx *core.Tx, c *call) (Result,
 		return Result{}, err
 	}
 	return okText("cancelled " + task.ID), nil
+}
+
+// setTaskDeps replaces the dependencies of a pending task (only drops them on a started one).
+func (s *Service) setTaskDeps(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
+	t, err := requireThread(c)
+	if err != nil {
+		return Result{}, err
+	}
+	var in protocol.SetTaskDepsInput
+	if err := c.decode(&in); err != nil {
+		return Result{}, err
+	}
+	task, err := core.LockTask(ctx, tx, t.ID, string(in.TaskID))
+	if err != nil {
+		return Result{}, refuse("no task %s", in.TaskID)
+	}
+	deps := make([]string, len(in.DependsOn))
+	for i, d := range in.DependsOn {
+		deps[i] = string(d)
+	}
+	if task, err = s.sched.SetDeps(ctx, tx, t, task, deps); err != nil {
+		return Result{}, err
+	}
+	state := "waiting for its dependencies"
+	switch {
+	case task.Status != "pending":
+		state = "it is " + task.Status + " (its branch no longer counts the dropped ones as upstreams)"
+	case task.ReadyAt != nil:
+		state = "claimable now"
+	}
+	return okText(fmt.Sprintf("%s depends on [%s]: %s", task.ID, strings.Join(deps, ", "), state)), nil
 }
 
 // enqueueMerge puts a member's task into the merge queue.
@@ -292,7 +345,7 @@ func reposOf(entries []core.MergeEntry) string {
 // fixed base) into tool refusals the lead can act on.
 func refuseMerge(err error) error {
 	if errors.Is(err, orchestrator.ErrUnknownRepo) || errors.Is(err, core.ErrBaseFixed) || errors.Is(err, delivery.ErrTaskNotReady) ||
-		errors.Is(err, delivery.ErrNotPushed) {
+		errors.Is(err, delivery.ErrNotPushed) || errors.Is(err, delivery.ErrUpstreamOpen) {
 		return refuse("%s", err.Error())
 	}
 	return err

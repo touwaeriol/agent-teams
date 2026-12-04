@@ -699,9 +699,9 @@
       ],
       "blocking": [],
       "requires": null,
-      "description": "Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy).",
+      "description": "Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy; once ready for 5 minutes with that member still busy and another member of its role idle, it moves to the role's queue and you are told).",
       "input_schema": {
-        "description": "Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy).",
+        "description": "Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy; once ready for 5 minutes with that member still busy and another member of its role idle, it moves to the role's queue and you are told).",
         "type": "object",
         "required": [
           "assignee",
@@ -724,11 +724,21 @@
             "minLength": 1
           },
           "depends_on": {
+            "description": "Tasks this one waits for. Write one only when this task needs that task's output (its code or conclusion); context fits in the instruction. Each dependency still costs waiting, so leave out what can run in parallel. When it unlocks: see dep_wait.",
             "type": "array",
             "items": {
               "type": "string",
               "pattern": "^t[0-9]+$"
             }
+          },
+          "dep_wait": {
+            "description": "When depends_on unlock this task. submitted (default, a soft dependency): as soon as each dependency is handed in (complete_task, in review); the member starts on the dependencies' pushed commits, and is told when one comes back from rework. done: only after each is reviewed and merged into the thread branch: for work that needs the merged result (deploying, testing everything merged together, checks before open_pr).",
+            "type": "string",
+            "enum": [
+              "submitted",
+              "done"
+            ],
+            "default": "submitted"
           },
           "kind": {
             "type": "string",
@@ -1146,9 +1156,9 @@
       ],
       "blocking": [],
       "requires": null,
-      "description": "Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id.",
+      "description": "Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id. A member branch that carries commits of upstream tasks not merged yet (soft dependencies of that member's tasks) merges after them: upstreams handed in with no open review are queued first by themselves; while one is still in review, rework or cancelled the call is refused and says what to do.",
       "input_schema": {
-        "description": "Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id.",
+        "description": "Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id. A member branch that carries commits of upstream tasks not merged yet (soft dependencies of that member's tasks) merges after them: upstreams handed in with no open review are queued first by themselves; while one is still in review, rework or cancelled the call is refused and says what to do.",
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -2555,6 +2565,39 @@
       }
     },
     {
+      "name": "set_task_deps",
+      "input": "SetTaskDepsInput",
+      "result": null,
+      "tiers": [
+        "lead"
+      ],
+      "blocking": [],
+      "requires": null,
+      "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its dep_wait stays). A task already started (claimed, running, in review, merging, blocked) may only drop dependencies, never add one: after an upstream was cancelled and its commits reverted on the branch, dropping it lets enqueue_merge take the branch again. Refused when the task is finished, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
+      "input_schema": {
+        "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its dep_wait stays). A task already started (claimed, running, in review, merging, blocked) may only drop dependencies, never add one: after an upstream was cancelled and its commits reverted on the branch, dropping it lets enqueue_merge take the branch again. Refused when the task is finished, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
+        "type": "object",
+        "required": [
+          "task_id",
+          "depends_on"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "pattern": "^t[0-9]+$"
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^t[0-9]+$"
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "start_meeting",
       "input": "StartMeetingInput",
       "result": "StartMeetingResult",
@@ -2814,9 +2857,9 @@
       ],
       "blocking": [],
       "requires": null,
-      "description": "Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids.",
+      "description": "Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.",
       "input_schema": {
-        "description": "Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids.",
+        "description": "Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.",
         "type": "object",
         "required": [
           "steps"

@@ -96,6 +96,7 @@ INSERT INTO at_nodes (id, user_id, name, token_hash) VALUES ('n1', 'u1', 'one', 
 //     and not holding the project row lock; notifyUnclaimed likewise skips a locked task row.
 //  2. claimableOnComplete checks ReservedUntil (future succeeds, expired refused) and exempts
 //     platform-created tasks (including kind="fix", not only gates) from OnlyRoles.
+//     A claim onto another member's branch than the earlier round's clears the review scope.
 func TestClaimForCompleteSavepointAndReservedUntil(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(ctx, testdb.Migrated(t))
@@ -226,10 +227,19 @@ INSERT INTO at_nodes (id, user_id, name, token_hash) VALUES ('n1', 'u1', 'one', 
 	if claimableOnComplete(th, dev1, tExpired) {
 		t.Fatal("expired ReservedUntil should not be claimable on complete")
 	}
+	// An earlier round on another member's branch leaves no review scope base behind.
+	if _, err := store.Exec(ctx, pool, `UPDATE at_tasks SET branch = 'thread/1/dev-2', review_scope = '{"o/r": {"base": "b", "head": "h", "files": []}}'
+		WHERE conversation_id = $1 AND id = $2`, th.ID, tReserved.ID); err != nil {
+		t.Fatal(err)
+	}
+	tReserved, _ = core.TaskByID(ctx, pool, th.ID, tReserved.ID)
 	if err := cs.InTx(ctx, func(tx *core.Tx) error {
 		claimed, ok, cerr := sched.ClaimForComplete(ctx, tx, th, dev1, tReserved)
 		if cerr != nil || !ok || claimed.Status != "running" || claimed.ClaimedBy != "dev-1" {
 			t.Fatalf("unexpired ReservedUntil claim: ok=%v task=%+v err=%v", ok, claimed, cerr)
+		}
+		if len(claimed.ReviewScope) != 0 {
+			t.Fatalf("review scope of another member's branch kept: %+v", claimed.ReviewScope)
 		}
 		return nil
 	}); err != nil {

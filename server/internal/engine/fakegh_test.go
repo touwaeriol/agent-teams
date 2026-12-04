@@ -43,11 +43,12 @@ type fakeGitHub struct {
 	changed   map[string][]map[string]string // "repo:head" → the files compare base...head lists (with blob sha)
 	blobs     map[string]string              // "repo:ref:path" → blob sha the contents API gives at that ref
 
-	latency    time.Duration  // added to every request (a slow GitHub)
-	mergeFail  map[string]int // "repo#n" → HTTP status PUT .../merge answers instead of merging
-	mergeDelay time.Duration  // added to PUT .../merge (a merge in flight)
-	mergeCalls int            // PUT .../merge requests seen
-	requests   int            // requests seen (counted on arrival)
+	latency     time.Duration  // added to every request (a slow GitHub)
+	mergeFail   map[string]int // "repo#n" → HTTP status PUT .../merge answers instead of merging
+	mergeDelay  time.Duration  // added to PUT .../merge (a merge in flight)
+	mergeCalls  int            // PUT .../merge requests seen
+	requests    int            // requests seen (counted on arrival)
+	compareFail bool           // compare answers 500
 }
 
 func newFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
@@ -196,6 +197,13 @@ func (f *fakeGitHub) merge(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fakeGitHub) compare(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	fail := f.compareFail
+	f.mu.Unlock()
+	if fail {
+		write(w, 500, map[string]string{"message": "compare failed"})
+		return
+	}
 	spec := r.PathValue("spec")
 	base, head, _ := strings.Cut(spec, "...")
 	repo := repoOf(r)

@@ -20,6 +20,7 @@ var (
 	ErrUnknownAssignee = errors.New("没有这个岗位或成员")
 	ErrUnknownMain     = errors.New("计划里没有这个主任务（先 update_plan）")
 	ErrUnknownDep      = errors.New("依赖的任务不存在")
+	ErrDepCycle        = errors.New("依赖成环：这个依赖本身（直接或间接）在等这个任务")
 	ErrDepEnded        = msg.Err("依赖的任务已失败或已取消，等它的任务永远不会开始（先重试它，或改依赖别的任务）")
 	ErrTaskState       = msg.Err("任务当前状态不允许这个操作")
 	ErrRoleExcluded    = errors.New("这个讨论串不用这个岗位（开讨论串时限定了岗位）")
@@ -33,6 +34,7 @@ type Assignment struct {
 	Instruction string
 	Main        string // plan step title or id ("" = none)
 	DependsOn   []string
+	DepWait     string // core.DepWaitSubmitted or "" / core.DepWaitDone (as core.NewTask)
 	Kind        string
 	Parent      string
 	CreatedBy   string
@@ -69,8 +71,8 @@ func (s *Scheduler) Assign(ctx context.Context, tx *core.Tx, a Assignment) (core
 		return core.Task{}, false, err
 	}
 	task, err := core.InsertTask(ctx, tx, core.NewTask{Thread: a.Thread, MainTaskID: mainID, Assignee: a.Assignee, Role: role,
-		Kind: a.Kind, Instruction: a.Instruction, DependsOn: a.DependsOn, Parent: a.Parent, Priority: a.Priority,
-		CreatedBy: a.CreatedBy, Attachments: a.Attachments, Bind: a.Bind, Group: a.Group, TargetBranch: a.TargetBranch})
+		Kind: a.Kind, Instruction: a.Instruction, DependsOn: a.DependsOn, DepWait: a.DepWait, Parent: a.Parent,
+		Priority: a.Priority, CreatedBy: a.CreatedBy, Attachments: a.Attachments, Bind: a.Bind, Group: a.Group, TargetBranch: a.TargetBranch})
 	if err != nil {
 		return task, false, err
 	}
@@ -179,6 +181,48 @@ func checkDeps(ctx context.Context, tx *core.Tx, threadID string, deps []string)
 	return nil
 }
 
+// SetDeps replaces the dependencies of a pending task (set_task_deps): checked like assign_task's
+// and refused when one waits on the task itself; the task is claimable at once when they are all met.
+// A task already started (not finished) may only drop dependencies: the way to release a branch
+// that carried an upstream since cancelled, once its commits are reverted (delivery.ErrUpstreamOpen).
+func (s *Scheduler) SetDeps(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task, deps []string) (core.Task, error) {
+	if task.Finished() {
+		return task, fmt.Errorf("%w：%s 已经是 %s，不能再改依赖", ErrTaskState, task.ID, task.Status)
+	}
+	if task.Status != "pending" && slices.ContainsFunc(deps, func(d string) bool { return !slices.Contains(task.DependsOn, d) }) {
+		return task, fmt.Errorf("%w：%s 是 %s，已开工的任务只能删依赖、不能加", ErrTaskState, task.ID, task.Status)
+	}
+	if isGateTask(task) {
+		return task, fmt.Errorf("%w：%s 是平台开的%s关，依赖由平台维护", ErrTaskState, task.ID, gateName(task))
+	}
+	if err := checkDeps(ctx, tx, th.ID, deps); err != nil {
+		return task, err
+	}
+	if err := checkCycle(ctx, tx, task, deps); err != nil {
+		return task, err
+	}
+	task, err := core.SetTaskDeps(ctx, tx, task, deps)
+	if err != nil {
+		return task, err
+	}
+	s.kickAfter(tx, th.ProjectID)
+	return task, tx.EmitTask(ctx, task)
+}
+
+// checkCycle refuses a dependency that is the task itself or waits on it.
+func checkCycle(ctx context.Context, tx *core.Tx, task core.Task, deps []string) error {
+	down, err := core.OpenDownstream(ctx, tx, task.ConversationID, task.ID)
+	if err != nil {
+		return err
+	}
+	for _, d := range deps {
+		if d == task.ID || slices.ContainsFunc(down, func(t core.Task) bool { return t.ID == d }) {
+			return fmt.Errorf("%w：%s", ErrDepCycle, d)
+		}
+	}
+	return nil
+}
+
 // Cancel cancels a task; a member working on it is told to stop.
 func (s *Scheduler) Cancel(ctx context.Context, tx *core.Tx, task core.Task, reason string) (core.Task, error) {
 	if task.Finished() {
@@ -199,13 +243,7 @@ func (s *Scheduler) Cancel(ctx context.Context, tx *core.Tx, task core.Task, rea
 	if err != nil {
 		return task, err
 	}
-	m, err := core.EmployeeByName(ctx, tx, th.ProjectID, &th.ID, worker)
-	if err != nil {
-		return task, ignoreMissing(err)
-	}
-	text := fmt.Sprintf("[Task %s · cancelled] %s 请停止这个任务。", task.ID, reason)
-	_, err = s.orch.Deliver(ctx, tx, m, orchestrator.Delivery{Text: text, Kind: "system", Priority: "now"})
-	return task, err
+	return task, s.tellMember(ctx, tx, th, worker, fmt.Sprintf("[Task %s · cancelled] %s 请停止这个任务。", task.ID, reason), "now")
 }
 
 // Retry puts a failed or blocked task back into the pool.

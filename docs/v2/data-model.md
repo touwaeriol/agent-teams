@@ -388,8 +388,8 @@ ALTER TABLE at_tasks
 -- 00270（shared-members.md §4）：任务进项目级队列，由项目成员领取
 ALTER TABLE at_tasks
   ADD COLUMN reserved_for TEXT NOT NULL DEFAULT '',  -- 返工预留给的原成员（审查打回、CI / 冲突修复）
-  ADD COLUMN reserved_until TIMESTAMPTZ,             -- 预留到期（10 分钟），过期后同岗位其他成员可领
-  ADD COLUMN ready_at TIMESTAMPTZ;                   -- 依赖都满足、可领取的时刻（饿死保护按它算 5 分钟）；00300 起领取查询只看它（pending 且非空 = 可领取），不再逐个查依赖
+  ADD COLUMN reserved_until TIMESTAMPTZ,             -- 预留到期（5 分钟），过期后同岗位其他成员可领
+  ADD COLUMN ready_at TIMESTAMPTZ;                   -- 依赖都满足（按 dep_wait，00740）、可领取的时刻（饿死保护按它算 5 分钟）；00300 起领取查询只看它（pending 且非空 = 可领取），不再逐个查依赖
 CREATE INDEX at_tasks_queue ON at_tasks (thread_id, status, role);
 -- 00290（shared-members.md §5）：领取时的压缩、任务锚点里的进度、长任务指标
 ALTER TABLE at_tasks
@@ -415,6 +415,11 @@ ALTER TABLE at_tasks
   ADD COLUMN target_branch TEXT NOT NULL DEFAULT '',  -- assign_task(target_branch)：在汇总分支 panel/<n>/<会议号或组名> 上工作
   ADD COLUMN verdict TEXT NOT NULL DEFAULT '';        -- 组内 kind=review 的结论：pass | reject | failed | unmarked
 CREATE INDEX at_tasks_group ON at_tasks (conversation_id, task_group) WHERE task_group <> '';
+-- 00740（#113 P9 软依赖，shared-members.md §4.1“依赖满足”）：depends_on 什么时候算满足
+ALTER TABLE at_tasks
+  ADD COLUMN dep_wait TEXT NOT NULL DEFAULT 'done'
+    CHECK (dep_wait IN ('submitted','done'));  -- submitted = 软依赖：上游进入 review / decision / merging / done 就解锁（assign_task 不填 dep_wait 时）；
+                                               -- done = 硬依赖：上游合并后才解锁（平台建的任务、旧任务）；ready_at 按它维护（core.DepOpen）
 -- claimed_by 仍是员工名：名字解析先找讨论串自己的员工（组长、旧成员），再找项目成员
 -- v2 status 取值：pending | claimed | running | blocked | review | decision | merging | done | failed | cancelled
 -- 注意：pending/running 与 v1 重叠，v1 只靠防护补丁（kind='chat' 且 platform_version=1）避开 v2 行；补丁同时把 v1 TaskView.status 改为 str

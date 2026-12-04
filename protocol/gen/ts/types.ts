@@ -402,6 +402,10 @@ export type TaskStatus =
   | "cancelled"
   | "blocked";
 /**
+ * When depends_on unlock this task. submitted (default, a soft dependency): as soon as each dependency is handed in (complete_task, in review); the member starts on the dependencies' pushed commits, and is told when one comes back from rework. done: only after each is reviewed and merged into the thread branch: for work that needs the merged result (deploying, testing everything merged together, checks before open_pr).
+ */
+export type DepWait = "submitted" | "done";
+/**
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "TaskKind".
  */
@@ -446,6 +450,13 @@ export type PanelBranch1 = string;
  */
 export type ThreadStatus =
   "queued" | "running" | "waiting" | "review" | "done" | "failed" | "paused" | "archived";
+/**
+ * When a task's depends_on unlock it: submitted (a soft dependency, as soon as each is handed in) or done (a hard one, once each is reviewed and merged).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "DepWait".
+ */
+export type DepWait1 = "submitted" | "done";
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "PlanStepStatus".
@@ -930,6 +941,20 @@ export interface GitCleanup {
   delete_local_branches?: boolean;
 }
 /**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "GitMergeUpstream".
+ */
+export interface GitMergeUpstream {
+  /**
+   * Remote branch holding the commit, without origin/ (the upstream member's branch).
+   */
+  ref: string;
+  /**
+   * The upstream's submitted commit.
+   */
+  sha: string;
+}
+/**
  * Clone the shared repo and/or add the worktree (architecture.md 8.1). Idempotent. With sync, an existing worktree is brought up to date before a task starts (shared-members.md 4.2).
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -969,6 +994,10 @@ export interface GitPrepare {
      * review (daemon feature git_review_sha): the commit under review. The daemon fetches again (a few times, before the deadline) until it has the commit, checks it out detached and verifies HEAD; when it cannot, the job fails with error_code sha_mismatch and head_sha set to the actual HEAD.
      */
     expect_sha?: string;
+    /**
+     * member (daemon feature git_sync_merge): upstream task commits to merge after the thread branch, in order (soft dependencies). Each commit already in HEAD is skipped; a conflicting merge is aborted. The outcome is git.result merged_upstreams.
+     */
+    merge?: GitMergeUpstream[];
   };
 }
 /**
@@ -1032,6 +1061,21 @@ export interface GitKeptPath {
   reason: string;
 }
 /**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "GitMergedUpstream".
+ */
+export interface GitMergedUpstream {
+  sha: string;
+  /**
+   * merged: merged into the member branch; current: already in HEAD; absent: the commit is not on the remote (force-pushed away); conflict: the merge conflicted and was aborted.
+   */
+  action: "merged" | "current" | "absent" | "conflict";
+  /**
+   * conflict: the conflicting paths.
+   */
+  conflicts?: string[];
+}
+/**
  * Result of any git.* job.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -1082,12 +1126,19 @@ export interface GitResult {
      * reset: member branch fast-forwarded to origin/<ref>; merged: origin/<ref> merged into unmerged member commits; conflict: that merge conflicted and was aborted; dirty: uncommitted changes, nothing done; checkout: review checkout; current: already up to date; absent: origin/<ref> does not exist (yet); expired: started after the deadline, nothing done.
      */
     action: "reset" | "merged" | "conflict" | "dirty" | "checkout" | "current" | "absent" | "expired";
+    /**
+     * HEAD after the sync, including the upstream commits merged after it (merged_upstreams).
+     */
     head_sha: string;
     /**
      * conflict: the conflicting paths.
      */
     conflicts?: string[];
   };
+  /**
+   * git.prepare with sync.merge: one entry per requested upstream commit, in order. Absent when the request had no merge items, or when the thread-branch sync left the tree alone (dirty, conflict, absent, expired): nothing was merged then.
+   */
+  merged_upstreams?: GitMergedUpstream[];
 }
 /**
  * Report branch/ahead/behind/dirty state of a checkout.
@@ -3725,7 +3776,7 @@ export interface AssignTaskResult {
   pooled: boolean;
 }
 /**
- * Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy).
+ * Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy; once ready for 5 minutes with that member still busy and another member of its role idle, it moves to the role's queue and you are told).
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "AssignTaskInput".
@@ -3737,7 +3788,11 @@ export interface AssignTaskInput {
    * Title of the main task (plan step) this belongs to.
    */
   main: string;
+  /**
+   * Tasks this one waits for. Write one only when this task needs that task's output (its code or conclusion); context fits in the instruction. Each dependency still costs waiting, so leave out what can run in parallel. When it unlocks: see dep_wait.
+   */
   depends_on?: TaskId[];
+  dep_wait?: DepWait;
   kind?: TaskKind;
   /**
    * Repository the task is about (owner/name); named in the task text. With base, records the thread's base branch in it.
@@ -3837,6 +3892,11 @@ export interface TaskSummary {
   kind?: TaskKind;
   status: TaskStatus;
   instruction: string;
+  /**
+   * Tasks this one waits for; absent = none.
+   */
+  depends_on?: TaskId[];
+  dep_wait?: DepWait1;
   /**
    * Agent the task is bound to (role agent id or runtime); absent = any.
    */
@@ -4260,7 +4320,7 @@ export interface MergeEntryRef {
   repo: string;
 }
 /**
- * Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id.
+ * Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id. A member branch that carries commits of upstream tasks not merged yet (soft dependencies of that member's tasks) merges after them: upstreams handed in with no open review are queued first by themselves; while one is still in review, rework or cancelled the call is refused and says what to do.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "EnqueueMergeInput".
@@ -4485,6 +4545,7 @@ export interface GetTaskResult {
   main?: string;
   kind?: TaskKind;
   depends_on?: TaskId[];
+  dep_wait?: DepWait1;
   summary?: string;
 }
 /**
@@ -5683,6 +5744,16 @@ export interface SetStatusInput {
   kind?: BubbleKind;
 }
 /**
+ * Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its dep_wait stays). A task already started (claimed, running, in review, merging, blocked) may only drop dependencies, never add one: after an upstream was cancelled and its commits reverted on the branch, dropping it lets enqueue_merge take the branch again. Refused when the task is finished, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "SetTaskDepsInput".
+ */
+export interface SetTaskDepsInput {
+  task_id: TaskId;
+  depends_on: TaskId[];
+}
+/**
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "StartMeetingResult".
  */
@@ -5779,7 +5850,7 @@ export interface ThreadStatusInput {
   no: ThreadNo;
 }
 /**
- * Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids.
+ * Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "UpdatePlanInput".

@@ -423,16 +423,37 @@ export interface OfficeQueueCard {
   thread_no: number;
   id: string;
   role?: string;
-  /** Some dependency is not done yet. */
+  /** Some dependency is not submitted/done yet. */
   locked?: boolean;
   /** Rework kept for this member until the reservation runs out. */
   reserved_for?: string;
   /** Named assignee (empty: anyone of the role). */
   assignee?: string;
+  /** A locked card's unfinished dependencies and where each stands. */
+  upstream?: OfficeUpstream[];
+}
+
+/** An unfinished dependency: state is pending, running, reviewing, deciding, awaiting_merge, merging, merge_failed, blocked, failed, cancelled or missing. */
+export interface OfficeUpstream {
+  id: string;
+  state: string;
+}
+
+/** Pending tasks of claiming threads: ready to claim, and still waiting for a dependency. */
+export interface OfficePoolCounts {
+  claimable: number;
+  waiting: number;
 }
 
 export interface OfficeWidgetData {
-  board?: { claimable: number; by_thread?: Record<string, Record<string, number>>; queue?: OfficeQueueCard[] };
+  board?: {
+    claimable: number;
+    waiting?: number;
+    by_thread?: Record<string, Record<string, number>>;
+    /** By thread number (threads members claim from). */
+    pool?: Record<string, OfficePoolCounts>;
+    queue?: OfficeQueueCard[];
+  };
   nodes?: OfficeNode[];
   mergeQueue?: OfficeMergeEntry[];
   ci?: OfficeCheck[];

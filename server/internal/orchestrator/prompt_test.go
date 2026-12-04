@@ -117,3 +117,21 @@ func TestAntigravityLeadPrompt(t *testing.T) {
 		t.Fatalf("antigravity read-only member memory %q", m)
 	}
 }
+
+// TestLeadParallelPrompt: the lead's guide asks for parallel splitting (one turn, depends_on only
+// for real needs and unlocked on hand-in unless dep_wait done, contracts and hot-spot owners first), keeps decision and wrap-up steps with the
+// lead, rules out separate code review tasks and explains why naming a member makes a task wait.
+func TestLeadParallelPrompt(t *testing.T) {
+	g := guide(core.Employee{Tier: "lead"}, &core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"})
+	for _, want := range []string{
+		"assign them all in the same turn", "Write depends_on only when a task really needs the upstream's code or conclusion",
+		"goes into its instruction", "fix the contracts", "exactly one task", "check what else can start right now",
+		"split further", "do them yourself instead of assigning tasks", "Do not create separate code review tasks when the project has a review gate",
+		"a named task waits for that one member",
+		"as soon as the upstream is handed in", `dep_wait="done" only when the task needs the merged result`,
+	} {
+		if !strings.Contains(g, want) {
+			t.Fatalf("lead guide lacks %q", want)
+		}
+	}
+}

@@ -268,6 +268,9 @@ type Task struct {
 	HandoffAsked bool
 	// Merged is what the task's merge added to the thread branch, per repository.
 	Merged map[string]TaskMerge `gorm:"serializer:jsonb"`
+	// ReviewScope is, per repository, what the task added by itself (its sync head to its push),
+	// for the review of a branch that carries upstream tasks ('{}' until computed).
+	ReviewScope map[string]TaskMerge `gorm:"serializer:jsonb"`
 	// ReservedFor keeps rework for the member who did the task until ReservedUntil; ReadyAt is
 	// when the task's dependencies were met (shared-members.md §4).
 	ReservedFor   string
@@ -276,6 +279,8 @@ type Task struct {
 	// Downstream counts the unfinished tasks that depend on this one, directly or through others
 	// (the critical-path tie-break of the queue, shared-members.md §4.1).
 	Downstream int
+	// DepWait is when DependsOn unlock the task: DepWaitSubmitted or DepWaitDone.
+	DepWait string
 	// CompactID: the claimed task waits for session.compacted of this id; WaitSince is when its
 	// current wait (compaction, then the pre-task sync) began (shared-members.md §5).
 	CompactID string
@@ -312,6 +317,15 @@ type TaskSync struct {
 	HeadSHA   string   `json:"head_sha,omitempty"`
 	Conflicts []string `json:"conflicts,omitempty"`
 	Error     string   `json:"error,omitempty"`
+	// Upstreams: what the sync did with each upstream commit it was asked to merge (soft dependencies).
+	Upstreams []UpstreamSync `json:"upstreams,omitempty"`
+}
+
+// UpstreamSync is one upstream commit's merge in a pre-task sync: merged, current, absent or conflict.
+type UpstreamSync struct {
+	SHA       string   `json:"sha"`
+	Action    string   `json:"action"`
+	Conflicts []string `json:"conflicts,omitempty"`
 }
 
 // TaskMerge is the range a task's merge added to the thread branch in one repository.
@@ -343,6 +357,19 @@ func (t Task) MergeFix() bool { return t.Kind == "fix" && t.CreatedBy == "platfo
 func finalStatus(status string) bool {
 	return status == "done" || status == "failed" || status == "cancelled"
 }
+
+// Submitted reports whether a task of this status was handed in (submittedSQL): it unlocks the
+// dependents that wait for submitted.
+func Submitted(status string) bool {
+	return status == "review" || status == "decision" || status == "merging" || status == "done"
+}
+
+// What a task's dependencies must reach before it may start (Task.DepWait): submitted (handed in,
+// a soft dependency: the task starts on their pushed commits) or done (merged).
+const (
+	DepWaitSubmitted = "submitted"
+	DepWaitDone      = "done"
+)
 
 // MainTask is a row of at_main_tasks.
 type MainTask struct {

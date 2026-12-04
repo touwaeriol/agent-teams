@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ type Outcome struct {
 
 // Complete applies complete_task (after the platform pushed the branch) and returns the task.
 func (s *Scheduler) Complete(ctx context.Context, tx *core.Tx, task core.Task, out Outcome) (core.Task, error) {
+	before := task.Pushed // the commits of an earlier hand-in (reworkSubmitted)
 	set := map[string]any{"summary": out.Summary, "head_sha": out.HeadSHA, "nudges": 0}
 	if out.Pushed != nil {
 		set["pushed"] = out.Pushed
@@ -44,7 +46,7 @@ func (s *Scheduler) Complete(ctx context.Context, tx *core.Tx, task core.Task, o
 			return task, err
 		}
 	}
-	return s.completeWork(ctx, tx, task)
+	return s.completeWork(ctx, tx, task, before)
 }
 
 // IsGateTask exposes isGateTask.
@@ -54,8 +56,9 @@ func isGateTask(t core.Task) bool {
 	return (t.Kind == "review" || t.Kind == "decision") && t.CreatedBy == "platform"
 }
 
-// completeWork: without a repository the task is done; with one it waits for review and the merge queue.
-func (s *Scheduler) completeWork(ctx context.Context, tx *core.Tx, task core.Task) (core.Task, error) {
+// completeWork: without a repository the task is done; with one it waits for review and the merge
+// queue. before is what the task had pushed when it was handed in earlier (nil: never).
+func (s *Scheduler) completeWork(ctx context.Context, tx *core.Tx, task core.Task, before map[string]string) (core.Task, error) {
 	th, err := core.ThreadByID(ctx, tx, task.ConversationID)
 	if err != nil {
 		return task, err
@@ -69,6 +72,9 @@ func (s *Scheduler) completeWork(ctx context.Context, tx *core.Tx, task core.Tas
 	}
 	task, err = s.setStatus(ctx, tx, task, "review")
 	if err != nil {
+		return task, err
+	}
+	if err := s.reworkSubmitted(ctx, tx, th, task, before); err != nil {
 		return task, err
 	}
 	return task, s.afterWork(ctx, tx, th, task)
@@ -234,7 +240,77 @@ func (s *Scheduler) rejected(ctx context.Context, tx *core.Tx, th core.Thread, p
 		return err
 	}
 	s.kickAfter(tx, th.ProjectID)
-	return s.notifyResult(ctx, tx, th, parent, text+fmt.Sprintf("\n任务 %s 已退回队列，预留给 %s 返工。", parent.ID, parent.ReservedFor))
+	notified, err := s.warnRework(ctx, tx, th, parent, gate.Summary)
+	if err != nil {
+		return err
+	}
+	waiting, err := waitingNote(ctx, tx, parent, notified)
+	if err != nil {
+		return err
+	}
+	return s.notifyResult(ctx, tx, th, parent, text+fmt.Sprintf("\n任务 %s 已退回队列，预留给 %s 返工。", parent.ID, parent.ReservedFor)+waiting)
+}
+
+// waitingNote names the unfinished tasks that wait on a task sent back to rework (directly or
+// through others) by what they do meanwhile, so the lead sees what the rework holds up ("" for
+// none): pending ones wait, the notified ones (warnRework) go on from the old commit, a blocked
+// one never resumes by itself.
+func waitingNote(ctx context.Context, tx *core.Tx, task core.Task, notified []string) (string, error) {
+	down, err := core.OpenDownstream(ctx, tx, task.ConversationID, task.ID)
+	if err != nil {
+		return "", err
+	}
+	groups := map[string][]core.Task{}
+	for _, d := range down {
+		g := waitingGroup(d, notified)
+		groups[g] = append(groups[g], d)
+	}
+	note := ""
+	for _, l := range waitingLines {
+		if len(groups[l.group]) > 0 {
+			note += fmt.Sprintf(l.format, l.names(groups[l.group]))
+		}
+	}
+	return note, nil
+}
+
+func waitingGroup(d core.Task, notified []string) string {
+	switch {
+	case d.Status == "blocked":
+		return "blocked"
+	case slices.Contains(notified, d.ID):
+		return "notified"
+	case d.Status == "pending":
+		return "pending"
+	}
+	return "other"
+}
+
+// waitingLines are waitingNote's lines, one per group of tasks.
+var waitingLines = []struct {
+	group, format string
+	names         func([]core.Task) string
+}{
+	{"pending", "\n下游 %s继续等它返工完成；其中不必等它的，可以用 set_task_deps 改掉依赖。", withStatus},
+	{"notified", "\n下游 %s 已基于它的旧提交在做，已通知成员先继续、返工后合并新提交。", idsOf},
+	{"other", "\n下游 %s已基于它的旧提交推进。", withStatus},
+	{"blocked", "\n下游 %s 已卡住（blocked），不会自动恢复，需要你处理。", idsOf},
+}
+
+func idsOf(tasks []core.Task) string {
+	ids := make([]string, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.ID
+	}
+	return strings.Join(ids, "、")
+}
+
+func withStatus(tasks []core.Task) string {
+	names := make([]string, len(tasks))
+	for i, t := range tasks {
+		names[i] = fmt.Sprintf("%s（%s）", t.ID, t.Status)
+	}
+	return strings.Join(names, "、")
 }
 
 // reworkOf is the change that returns a task to the queue reserved for member.
@@ -341,18 +417,31 @@ func (s *Scheduler) cancelGates(ctx context.Context, tx *core.Tx, task core.Task
 // blockDependents marks blocked the pending tasks that wait on a failed or cancelled task, and
 // the ones waiting on those: they could never start (a dependency must be done), so instead of
 // sitting in the pool unseen they show as blocked and the lead decides what happens to them.
+// The soft dependents already started on it are not stopped (warnStarted); the lead hears of
+// both in one note.
 func (s *Scheduler) blockDependents(ctx context.Context, tx *core.Tx, task core.Task) error {
 	ids, err := s.blockChain(ctx, tx, task, nil)
-	if err != nil || len(ids) == 0 {
+	if err != nil {
 		return err
 	}
 	th, err := core.ThreadByID(ctx, tx, task.ConversationID)
 	if err != nil {
 		return err
 	}
-	return s.notifyLead(ctx, tx, th, fmt.Sprintf("[Task %s · %s] 依赖它的 %s 已标为 blocked，不会自动开始。"+
-		"需要的话 cancel_task 掉它们，再用 assign_task 重新拆（depends_on 写新任务）；也可以让用户在任务页重试。",
-		task.ID, finalWord[task.Status], strings.Join(ids, "、")))
+	started, err := s.warnStarted(ctx, tx, th, task, task, nil)
+	if err != nil || len(ids)+len(started) == 0 {
+		return err
+	}
+	note := fmt.Sprintf("[Task %s · %s]", task.ID, finalWord[task.Status])
+	if len(ids) > 0 {
+		note += fmt.Sprintf(" 依赖它的 %s 已标为 blocked，不会自动开始。"+
+			"需要的话 cancel_task 掉它们，再用 assign_task 重新拆（depends_on 写新任务）；也可以让用户在任务页重试。", strings.Join(ids, "、"))
+	}
+	if len(started) > 0 {
+		note += fmt.Sprintf("\n已基于它的提交开工的 %s没有停，在做的成员已收到暂停消息。"+
+			"由你决定：cancel_task 掉，让它们把上游的改动一并做掉，或者回退掉上游的改动。", taskStates(started))
+	}
+	return s.notifyLead(ctx, tx, th, note)
 }
 
 func (s *Scheduler) blockChain(ctx context.Context, tx *core.Tx, task core.Task, ids []string) ([]string, error) {

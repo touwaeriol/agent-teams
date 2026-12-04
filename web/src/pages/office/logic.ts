@@ -17,10 +17,20 @@ export interface BoardItem {
   color: string;
 }
 
-export function boardItems(threads: ThreadView[], questions: QuestionView[], claimable: number, focus: number | null): BoardItem[] {
+/** The task board line: 可领 N (plus 另有 M 个等依赖), or 等依赖 M when nothing is claimable yet; null when the board is empty. */
+export function poolItem({ claimable, waiting = 0 }: { claimable: number; waiting?: number }): BoardItem | null {
+  if (claimable) {
+    const more = waiting ? $t("，另有 {waiting} 个等依赖", { waiting }) : "";
+    return { state: $t("可领"), text: $t("任务板上 {claimable} 个小任务", { claimable }) + more, color: "#7AB8FF" };
+  }
+  return waiting ? { state: $t("等依赖"), text: $t("任务板上 {waiting} 个小任务在等依赖", { waiting }), color: "#A8A49B" } : null;
+}
+
+export function boardItems(threads: ThreadView[], questions: QuestionView[], board: { claimable: number; waiting?: number }, focus: number | null): BoardItem[] {
   const inScope = (no: number | null) => focus === null || no === focus;
   const items: BoardItem[] = [];
-  if (claimable && focus === null) items.push({ state: $t("可领"), text: $t("任务板上 {claimable} 个小任务", { claimable }), color: "#7AB8FF" });
+  const pool = focus === null ? poolItem(board) : null;
+  if (pool) items.push(pool);
   questions
     .filter((q) => inScope(q.thread_no))
     .forEach((q) => items.push({ state: $t("等你"), text: $t("{n}{n2}", { n: q.thread_no ? `#${q.thread_no} ` : "", n2: q.kind === "approval" ? $t("{asker} 请求权限", { asker: q.asker }) : q.text }), color: "#F2A65E" }));

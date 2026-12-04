@@ -202,7 +202,7 @@ func unmetDeps(ctx context.Context, q core.DB, task core.Task) []string {
 	}
 	var out []string
 	for _, id := range task.DependsOn {
-		if d, err := core.TaskByID(ctx, q, task.ConversationID, id); err == nil && d.Status != "done" {
+		if d, err := core.TaskByID(ctx, q, task.ConversationID, id); err == nil && !task.DepMet(d.Status) {
 			out = append(out, fmt.Sprintf("%s[%s]", d.ID, d.Status))
 		}
 	}
@@ -210,6 +210,14 @@ func unmetDeps(ctx context.Context, q core.DB, task core.Task) []string {
 }
 
 func (s *Service) complete(ctx context.Context, tx *core.Tx, task core.Task, out scheduler.Outcome) (Result, error) {
+	if len(out.Pushed) > 0 {
+		// before the review gate's claim (the commit's kick comes after): its brief reads the scope
+		tx.AfterCommit(func(ctx context.Context) {
+			if err := s.deliv.RecordScope(ctx, task.ConversationID, task.ID); err != nil {
+				s.log.Warn("record review scope", "task", task.ID, "err", err)
+			}
+		})
+	}
 	task, err := s.sched.Complete(ctx, tx, task, out)
 	if err != nil {
 		return Result{}, err
@@ -501,12 +509,9 @@ func (s *Service) getTask(ctx context.Context, tx *core.Tx, c *call) (Result, er
 		return Result{}, err
 	}
 	kind := protocol.TaskKind(task.Kind)
-	deps := make([]protocol.TaskID, len(task.DependsOn))
-	for i, d := range task.DependsOn {
-		deps[i] = protocol.TaskID(d)
-	}
+	wait := protocol.DepWait(task.DepWait)
 	out := protocol.GetTaskResult{TaskID: protocol.TaskID(task.ID), Status: protocol.TaskStatus(task.Status),
-		Instruction: task.Instruction, Kind: &kind, Assignee: &task.Assignee, DependsOn: deps, Summary: &task.Summary}
+		Instruction: task.Instruction, Kind: &kind, Assignee: &task.Assignee, DependsOn: taskIDs(task.DependsOn), DepWait: &wait, Summary: &task.Summary}
 	if task.ClaimedBy != "" {
 		out.ClaimedBy = &task.ClaimedBy
 	}

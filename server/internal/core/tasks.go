@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -111,9 +112,11 @@ type NewTask struct {
 	Kind        string
 	Instruction string
 	DependsOn   []string
-	Parent      string
-	Priority    int
-	CreatedBy   string
+	// DepWait as in Task ("" = DepWaitDone: the platform's own tasks wait for merges).
+	DepWait   string
+	Parent    string
+	Priority  int
+	CreatedBy string
 	// Attachments go with the task's brief (at_tasks.attachments).
 	Attachments []AttachmentRef
 	// Bind is the agent and model the task binds; Group, MeetingID and TargetBranch as in Task (#93).
@@ -142,7 +145,7 @@ func InsertTask(ctx context.Context, tx *Tx, n NewTask) (Task, error) {
 	}
 	err = tx.Gorm(ctx).Table("at_tasks").Create(map[string]any{"conversation_id": n.Thread.ID, "id": id,
 		"thread_id": n.Thread.ID, "main_task_id": n.MainTaskID, "assignee": n.Assignee, "role": n.Role,
-		"claimed_by": n.ClaimedBy, "kind": n.Kind, "instruction": n.Instruction, "depends_on": deps, "status": "pending",
+		"claimed_by": n.ClaimedBy, "kind": n.Kind, "instruction": n.Instruction, "depends_on": deps, "dep_wait": cmp.Or(n.DepWait, DepWaitDone), "status": "pending",
 		"parent": n.Parent, "priority": n.Priority, "created_by": n.CreatedBy, "attachments": atts,
 		"agent": n.Bind.Agent, "model": n.Bind.Model, "task_group": n.Group, "meeting_id": n.MeetingID,
 		"target_branch": n.TargetBranch}).Error
@@ -157,11 +160,11 @@ func InsertTask(ctx context.Context, tx *Tx, n NewTask) (Task, error) {
 }
 
 // stampReadyTask records that a pending task is claimable from now when it has no dependencies
-// or they are all done already (NULL otherwise: MarkReady stamps it when the last one finishes).
+// or they are all met already (NULL otherwise: MarkReady stamps it when the last one is).
 // A dependency done by a transaction that has not committed yet is seen as not done; the
 // settling after the commit (settleAfter) catches that.
 func stampReadyTask(ctx context.Context, tx *Tx, conversationID, id string) error {
-	_, err := store.Exec(ctx, tx, `UPDATE at_tasks t SET ready_at = CASE WHEN `+depsDone+` THEN now() END
+	_, err := store.Exec(ctx, tx, `UPDATE at_tasks t SET ready_at = CASE WHEN `+depsMet+` THEN now() END
 		WHERE t.conversation_id = $1 AND t.id = $2 AND t.status = 'pending'`, conversationID, id)
 	return err
 }
@@ -177,10 +180,11 @@ func WithAttemptReset(set map[string]any) map[string]any {
 
 // RequeueTask puts a task back into the queue (status pending plus set): it is claimable, and
 // waits for the starvation rule, from now on (shared-members.md §4.1); with a dependency not
-// done yet (a blocked task retried) it waits for MarkReady like a new one. A done task is final
-// (ErrTaskDone).
+// met yet (a blocked task retried) it waits for MarkReady like a new one. A done task is final
+// (ErrTaskDone). A task sent back from review (rework) locks its unclaimed soft dependents again.
 func RequeueTask(ctx context.Context, tx *Tx, t Task, set map[string]any) (Task, error) {
-	if _, err := lockStatus(ctx, tx, t, "pending"); err != nil {
+	old, err := lockStatus(ctx, tx, t, "pending")
+	if err != nil {
 		return t, err
 	}
 	set = WithAttemptReset(set)
@@ -189,6 +193,9 @@ func RequeueTask(ctx context.Context, tx *Tx, t Task, set map[string]any) (Task,
 		return t, err
 	}
 	if err := stampReadyTask(ctx, tx, t.ConversationID, t.ID); err != nil {
+		return t, err
+	}
+	if err := statusMoved(ctx, tx, t, old, "pending"); err != nil {
 		return t, err
 	}
 	if err := EndTaskSchedules(ctx, tx, t); err != nil {
@@ -213,19 +220,23 @@ func lockStatus(ctx context.Context, tx *Tx, t Task, to string) (string, error) 
 	return status, nil
 }
 
-// statusMoved keeps what depends on a task's status (shared-members.md §4.1). A task that became
-// done stamps ready_at on those of its direct dependents whose last open dependency it was; a
-// task that entered or left a final state changes the downstream counts of its ancestors. Both
-// run without waiting for other task rows inside the status transaction (MarkReady skips rows
-// another transaction holds), so a status change never waits on a related task's lock: the
-// settling after the commit (settleAfter) stamps what was skipped or not visible yet and
-// recounts downstream.
+// statusMoved keeps what depends on a task's status (shared-members.md §4.1). A task handed in
+// (Submitted) or done stamps ready_at on those of its direct dependents whose dependencies it
+// completed (MarkReady filters by their dep_wait); one sent back from submitted clears it on
+// the unclaimed soft ones (UnmarkReady); a task that entered or left a final state changes the
+// downstream counts of its ancestors. They run without waiting for other task rows inside the
+// status transaction (skipping rows another transaction holds), so a status change never waits
+// on a related task's lock: the settling after the commit (settleAfter) fixes what was skipped or
+// not visible yet and recounts downstream.
 func statusMoved(ctx context.Context, tx *Tx, t Task, from, to string) error {
-	if finalStatus(from) != finalStatus(to) {
+	if finalStatus(from) != finalStatus(to) || Submitted(from) != Submitted(to) {
 		tx.settleAfter(t.ConversationID)
 	}
-	if to == "done" && from != "done" {
+	switch {
+	case to == "done" && from != "done", Submitted(to) && !Submitted(from):
 		return MarkReady(ctx, tx, t.ConversationID, t.ID)
+	case Submitted(from) && !Submitted(to):
+		return UnmarkReady(ctx, tx, t.ConversationID, t.ID)
 	}
 	return nil
 }
@@ -317,11 +328,14 @@ func GateVerdicts(ctx context.Context, q DB, conversationID, taskID string) ([]T
 		conversationID, taskID).Order("finished_at"))
 }
 
+// OpenGateSQL holds for a task row (unqualified columns) that is an open platform review or
+// decision gate (on the task its parent names).
+const OpenGateSQL = `kind IN ('review','decision') AND created_by = 'platform' AND status NOT IN ('done','failed','cancelled')`
+
 // OpenGates lists the unfinished review / decision tasks the platform opened on a task, locked.
 func OpenGates(ctx context.Context, tx *Tx, conversationID, taskID string) ([]Task, error) {
 	return find[Task](tasks(ctx, tx).Clauses(ForUpdate).
-		Where("conversation_id = ? AND parent = ? AND kind IN ('review','decision') AND created_by = 'platform' AND status NOT IN ('done','failed','cancelled')",
-			conversationID, taskID).Order("created_at, substring(id from 2)::int"))
+		Where("conversation_id = ? AND parent = ? AND "+OpenGateSQL, conversationID, taskID).Order("created_at, substring(id from 2)::int"))
 }
 
 // OpenDependents lists the unfinished tasks of the same thread that depend on task id.
@@ -333,16 +347,43 @@ func OpenDependents(ctx context.Context, q DB, conversationID, id string) ([]str
 	return ids, err
 }
 
-// DepsSatisfied reports whether every dependency of the task is done.
-func DepsSatisfied(ctx context.Context, q DB, t Task) (bool, error) {
-	if len(t.DependsOn) == 0 {
-		return true, nil
+// SoftDependents lists the tasks of the same thread in one of statuses that depend on task id and
+// wait only for it to be submitted (DepWaitSubmitted): started on it before it was merged. Read
+// without locks: the callers only tell people about them.
+func SoftDependents(ctx context.Context, q DB, conversationID, id string, statuses ...string) ([]Task, error) {
+	dep, _ := json.Marshal([]string{id})
+	return find[Task](tasks(ctx, q).Where("conversation_id = ? AND dep_wait = ? AND status IN ? AND depends_on @> ?::jsonb",
+		conversationID, DepWaitSubmitted, statuses, string(dep)).Order("created_at, substring(id from 2)::int"))
+}
+
+// OpenDownstream lists the unfinished tasks of the same thread that depend on task id, directly
+// or through other unfinished tasks, in creation order.
+func OpenDownstream(ctx context.Context, q DB, conversationID, id string) ([]Task, error) {
+	return find[Task](tasks(ctx, q).Where(`conversation_id = ? AND id IN (WITH RECURSIVE down(id) AS (SELECT ?::text
+			UNION SELECT t.id FROM at_tasks t JOIN down ON jsonb_exists(t.depends_on, down.id)
+			WHERE t.conversation_id = ? AND t.status NOT IN ('done','failed','cancelled'))
+		SELECT id FROM down WHERE id <> ?)`, conversationID, id, conversationID, id).
+		Order("created_at, substring(id from 2)::int"))
+}
+
+// SetTaskDeps replaces the dependencies of a pending task and stamps ready_at for the new ones
+// (cleared while one is not met).
+func SetTaskDeps(ctx context.Context, tx *Tx, t Task, deps []string) (Task, error) {
+	b, _ := json.Marshal(nonNilStrings(deps))
+	if err := taskRow(ctx, tx, t).Updates(stamped(map[string]any{"depends_on": b})).Error; err != nil {
+		return t, err
 	}
-	var open int
-	err := store.QueryRow(ctx, q, `SELECT count(*) FROM unnest($2::text[]) d(id)
-		LEFT JOIN at_tasks t ON t.conversation_id = $1 AND t.id = d.id WHERE t.status IS DISTINCT FROM 'done'`,
-		t.ConversationID, t.DependsOn).Scan(&open)
-	return open == 0, err
+	if err := stampReadyTask(ctx, tx, t.ConversationID, t.ID); err != nil {
+		return t, err
+	}
+	tx.settleAfter(t.ConversationID) // downstream counts, a dependency done by a concurrent commit
+	return TaskByID(ctx, tx, t.ConversationID, t.ID)
+}
+
+// DepMet reports whether a dependency in status unlocks the task (as depsMet): done, or handed in
+// when the task waits for submitted.
+func (t Task) DepMet(status string) bool {
+	return status == "done" || t.DepWait == DepWaitSubmitted && Submitted(status)
 }
 
 // MainTasks lists a thread's plan.

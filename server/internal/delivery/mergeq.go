@@ -29,7 +29,12 @@ type MergeRequest struct {
 
 // Enqueue puts a member's task into the thread's merge queue (enqueue_merge): one entry per
 // repository the task pushed. It returns the entries and the queue position of the first.
+// Upstream tasks its branch carries are queued first, or refuse it (upstreamsFirst).
 func (e *Engine) Enqueue(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, req MergeRequest) ([]core.MergeEntry, int, error) {
+	return e.enqueue(ctx, tx, t, task, req, map[string]bool{})
+}
+
+func (e *Engine) enqueue(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, req MergeRequest, seen map[string]bool) ([]core.MergeEntry, int, error) {
 	if task.ClaimedBy == "" {
 		return nil, 0, ErrTaskNotReady
 	}
@@ -51,6 +56,9 @@ func (e *Engine) Enqueue(ctx context.Context, tx *core.Tx, t core.Thread, task c
 	branch := orDefault(task.Branch, orchestrator.MemberBranch(t.No, task.ClaimedBy))
 	if len(repos) == 0 {
 		return e.mergedWithoutRepo(ctx, tx, t, task, branch)
+	}
+	if err := e.upstreamsFirst(ctx, tx, t, task, seen); err != nil {
+		return nil, 0, err
 	}
 	entries := make([]core.MergeEntry, 0, len(repos))
 	for _, repo := range repos {
@@ -215,6 +223,12 @@ func (e *Engine) stepEntry(ctx context.Context, t core.Thread, entry core.MergeE
 	}
 	if entry.Status == "ci_running" {
 		return e.checkEntry(ctx, t, repo, entry)
+	}
+	if reason, wait, err := e.upstreamHold(ctx, t, entry); err != nil || wait || reason != "" {
+		if err != nil || wait {
+			return err
+		}
+		return e.cancelMerge(ctx, t, entry, reason, fmt.Sprintf("[Merge · %s · %s · 上游未合并] %s", entry.Employee, entry.Repo, reason))
 	}
 	claimed, ok, err := e.claimMerge(ctx, t, repo, entry)
 	if err != nil || !ok {
