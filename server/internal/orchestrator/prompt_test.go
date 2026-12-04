@@ -126,7 +126,7 @@ func TestLeadParallelPrompt(t *testing.T) {
 	for _, want := range []string{
 		"assign them all in the same turn", "Write depends_on only when a task really needs the upstream's code or conclusion",
 		"goes into its instruction", "fix the contracts", "exactly one task", "check what else can start right now",
-		"split further", "do them yourself instead of assigning tasks", "Do not create separate code review tasks",
+		"split further", "do them yourself instead of assigning tasks", "Do not create separate code review tasks when the project has a review gate",
 		"a named task waits for that one member",
 	} {
 		if !strings.Contains(g, want) {
