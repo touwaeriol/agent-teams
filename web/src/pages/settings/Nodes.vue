@@ -43,7 +43,7 @@ const shown = computed({ get: () => Boolean(enrollment.value), set: (v: boolean)
           <el-button type="primary" class="h-[38px]" @click="adding = true">{{ $t("添加节点") }}</el-button>
         </div>
       </header>
-      <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3">
         <div v-for="x in stats" :key="x.k" class="flex flex-col gap-1 rounded-xl border bg-panel px-4 py-3.5">
           <span class="text-xs text-muted-foreground">{{ x.k }}</span>
           <span class="text-xl font-semibold">{{ x.v }}</span>

@@ -25,10 +25,11 @@ export function readFontScale(): FontScale {
 /** Writes `scale` onto the root: --fs-user everywhere, plus the measured product inline under iOS Dynamic Type. */
 export function applyFontScale(root: HTMLElement, scale: number, win: Window = window): void {
   root.style.removeProperty("font-size");
-  if (scale === 1) return void root.style.removeProperty("--fs-user");
+  root.style.removeProperty("--fs-user");
+  if (scale === 1) return;
+  // Measured before --fs-user is set again, so the system size never includes the old scale.
+  const system = root.dataset.platform === "ios" ? parseFloat(win.getComputedStyle(root).fontSize) : 0;
   root.style.setProperty("--fs-user", String(scale));
-  if (root.dataset.platform !== "ios") return;
-  const system = parseFloat(win.getComputedStyle(root).fontSize);
   if (system > 0) root.style.fontSize = `${Math.round(system * scale * 100) / 100}px`;
 }
 

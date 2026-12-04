@@ -39,11 +39,11 @@ describe("applyFontScale: system size × the user's scale", () => {
     expect(root.style.fontSize).toBe("25.65px");
   });
 
-  it("re-measures without its own inline size, and 标准 removes everything", () => {
+  it("re-measures without its own inline size or scale, and 标准 removes everything", () => {
     root.dataset.platform = "ios";
     const seen: string[] = [];
     vi.spyOn(window, "getComputedStyle").mockImplementation(() => {
-      seen.push(root.style.fontSize);
+      seen.push(root.style.fontSize + root.style.getPropertyValue("--fs-user"));
       return { fontSize: "17px" } as CSSStyleDeclaration;
     });
     applyFontScale(root, 1.18);
