@@ -34,7 +34,7 @@ type Board struct {
 	Waiting   int                    `json:"waiting" doc:"Pending tasks of those threads still waiting for a dependency"`
 	ByThread  map[string]BoardCounts `json:"by_thread" doc:"By thread number"`
 	Pool      map[string]PoolCounts  `json:"pool" doc:"By thread number, threads members claim from only"`
-	Queue     []QueueCard            `json:"queue" doc:"The project queue: pending tasks of running and waiting threads, by thread, then in claim order (priority, then readiness); at most 12 per thread and 120 in all"`
+	Queue     []QueueCard            `json:"queue" doc:"The project queue: pending tasks of running, waiting and review threads, by thread, then in claim order (priority, then readiness); at most 12 per thread and 120 in all"`
 }
 
 // PoolCounts splits one thread's pending tasks by readiness.
@@ -49,12 +49,14 @@ type Upstream struct {
 	State string `json:"state" enum:"pending,running,reviewing,deciding,awaiting_merge,merging,merge_failed,blocked,failed,cancelled,missing" doc:"reviewing / deciding: a gate is open; awaiting_merge: gates passed, not queued for merging yet; merge_failed: blocked by a merge conflict or failed CI; missing: no such task"`
 }
 
-// upstreamState names where a dependency stands from its status, whether a review or decision
-// gate is open on it and whether its last merge failed.
+// upstreamState names where a dependency stands from its status (claimed counts as running),
+// whether a review or decision gate is open on it and whether its last merge failed.
 func upstreamState(status string, gateOpen, mergeFailed bool) string {
 	switch {
 	case status == "":
 		return "missing"
+	case status == "claimed":
+		return "running"
 	case status == "review" && gateOpen:
 		return "reviewing"
 	case status == "review":
@@ -265,8 +267,8 @@ func board(ctx context.Context, q core.DB, projectID string) (Board, error) {
 	return b, err
 }
 
-// queueCards lists the pending tasks members can claim now (those of running and waiting
-// threads) for the board, per thread in claim order: locked while not ready (core.TaskReady, the
+// queueCards lists the pending tasks members can claim now (those of running, waiting and
+// review threads) for the board, per thread in claim order: locked while not ready (core.TaskReady, the
 // claim's own notion: some dependency is not done) with its unfinished dependencies, reserved_for
 // only while the reservation holds. A named assignee that is a role or no active member is not a
 // person, so it is left out.
@@ -300,12 +302,14 @@ func queueCards(ctx context.Context, q core.DB, projectID string) ([]QueueCard, 
 }
 
 // upstreamSQL lists the unfinished dependencies of a task (alias t) as a jsonb array of their
-// status, whether a gate is open on them and whether their last merge entry failed.
+// status, whether a platform gate is open on them and whether the last merge entry of one of
+// their repositories failed.
 const upstreamSQL = `(SELECT COALESCE(jsonb_agg(jsonb_build_object('id', dep.id, 'status', COALESCE(d.status, ''),
 		'gate', EXISTS (SELECT 1 FROM at_tasks g WHERE g.conversation_id = t.conversation_id AND g.parent = dep.id
-			AND g.kind IN ('review','decision') AND g.status NOT IN ('done','failed','cancelled')),
-		'merge_failed', COALESCE((SELECT m.status IN ('conflict','ci_failed') FROM at_merge_queue m
-			WHERE m.thread_id = t.thread_id AND m.task_id = dep.id ORDER BY m.position DESC LIMIT 1), false)) ORDER BY dep.n), '[]'::jsonb)
+			AND g.kind IN ('review','decision') AND g.created_by = 'platform' AND g.status NOT IN ('done','failed','cancelled')),
+		'merge_failed', EXISTS (SELECT 1 FROM at_merge_queue m WHERE m.thread_id = t.thread_id AND m.task_id = dep.id
+			AND m.status IN ('conflict','ci_failed') AND NOT EXISTS (SELECT 1 FROM at_merge_queue l WHERE l.thread_id = m.thread_id
+			AND l.task_id = m.task_id AND l.repo = m.repo AND l.position > m.position))) ORDER BY dep.n), '[]'::jsonb)
 	FROM jsonb_array_elements_text(t.depends_on) WITH ORDINALITY dep(id, n)
 	LEFT JOIN at_tasks d ON d.conversation_id = t.conversation_id AND d.id = dep.id WHERE d.status IS DISTINCT FROM 'done')`
 

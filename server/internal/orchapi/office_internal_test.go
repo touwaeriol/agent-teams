@@ -11,6 +11,7 @@ func TestUpstreamState(t *testing.T) {
 	}{
 		{"", false, false, "missing"},
 		{"pending", false, false, "pending"},
+		{"claimed", false, false, "running"},
 		{"running", false, false, "running"},
 		{"review", true, false, "reviewing"},
 		{"review", false, false, "awaiting_merge"},

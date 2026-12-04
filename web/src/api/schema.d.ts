@@ -3096,7 +3096,7 @@ export interface components {
             pool: {
                 [key: string]: components["schemas"]["PoolCounts"];
             };
-            /** @description The project queue: pending tasks of running and waiting threads, by thread, then in claim order (priority, then readiness); at most 12 per thread and 120 in all */
+            /** @description The project queue: pending tasks of running, waiting and review threads, by thread, then in claim order (priority, then readiness); at most 12 per thread and 120 in all */
             queue: components["schemas"]["QueueCard"][] | null;
             /**
              * Format: int64

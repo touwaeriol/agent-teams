@@ -50,6 +50,10 @@ func TestOfficeBoardQueue(t *testing.T) {
 	}
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "gate", "main": "做"})
 	exec(`UPDATE at_tasks SET kind = 'review', parent = 't1' WHERE thread_id = ? AND id = 't3'`, one.ID)
+	if got := upstream(); got != "awaiting_merge" {
+		t.Fatalf("a member's own review request is no gate: %q", got)
+	}
+	exec(`UPDATE at_tasks SET created_by = 'platform' WHERE thread_id = ? AND id = 't3'`, one.ID)
 	if got := upstream(); got != "reviewing" {
 		t.Fatalf("open gate: %q", got)
 	}
@@ -58,9 +62,18 @@ func TestOfficeBoardQueue(t *testing.T) {
 	if got := upstream(); got != "blocked" {
 		t.Fatalf("blocked: %q", got)
 	}
-	exec(`INSERT INTO at_merge_queue (id, thread_id, task_id, employee, head_branch, status) VALUES ('mq-board', ?, 't1', 'dev-1', 'b', 'conflict')`, one.ID)
+	merge := func(id, repo, status string) {
+		t.Helper()
+		exec(`INSERT INTO at_merge_queue (id, thread_id, task_id, employee, head_branch, repo, status) VALUES (?, ?, 't1', 'dev-1', 'b', ?, ?)`, id, one.ID, repo, status)
+	}
+	merge("mq-a1", "o/a", "conflict")
+	merge("mq-b1", "o/b", "merged")
 	if got := upstream(); got != "merge_failed" {
-		t.Fatalf("merge conflict: %q", got)
+		t.Fatalf("one repository's merge conflict: %q", got)
+	}
+	merge("mq-a2", "o/a", "cancelled")
+	if got := upstream(); got != "blocked" {
+		t.Fatalf("conflict superseded in its repository: %q", got)
 	}
 	exec(`UPDATE at_tasks SET status = 'done' WHERE thread_id = ? AND id = 't1'`, one.ID)
 	exec(`UPDATE at_tasks SET ready_at = now() WHERE thread_id = ? AND id = 't2'`, one.ID)
