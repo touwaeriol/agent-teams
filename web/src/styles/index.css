@@ -24,9 +24,6 @@
   /* Less than SHORT_HEIGHT left above the keyboard (a phone in landscape, an iPhone SE; lib/visualViewport.ts) holds the
      bar and the message box only: the rows around the box (outline / timer, plan, thread chips) fold away. */
   html[data-keyboard="short"] .hide-on-short-keyboard { display: none; }
-  /* A short window (a phone in landscape, large text): the open plan scrolls in at most a third of it, so the message
-     box below stays on screen. */
-  @media (max-height: 479px) { [data-plan-dock] { max-height: 33vh; overflow-y: auto; } }
   /* Room between small touch buttons so each one's touch area (.tap-area) reaches the minimum without overlapping. */
   .tap-gap { column-gap: max(0.5rem, calc(var(--touch-min) - 2rem)); }
 }
@@ -41,6 +38,17 @@
 [data-status-tone="panel"] { --status-bg: hsl(var(--panel)); }
 [data-status-tone="sidebar"] { --status-bg: hsl(var(--sidebar)); }
 [data-status-tone="frost"] { --status-bg: hsl(var(--panel) / 0.85); }
+/* A short window (a phone in landscape, large text): the open plan's card takes at most a third of it, so the message
+   box below stays on screen; its step list scrolls inside the card (whose border stays whole), fading out at the bottom
+   while more is below (the extra padding keeps the last step clear of the fade once scrolled to the end). */
+@media (max-height: 479px) {
+  [data-plan-dock] [data-plan-checklist] > ul {
+    max-height: calc(33vh - 3rem);
+    padding-bottom: 1rem;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1rem), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 1rem), transparent);
+  }
+}
 /* AdaptiveSheet's slot host: its content lays out as the body's own children. */
 [data-sheet-host] { display: contents; }
 
