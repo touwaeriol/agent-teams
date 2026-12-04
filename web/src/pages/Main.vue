@@ -141,7 +141,7 @@ watchEffect(() => {
   <div v-else ref="boardEl" class="flex h-full min-h-0 min-w-0 flex-1">
     <main ref="mainEl" :class="['relative flex min-h-0 min-w-0 flex-1', peek && 'overflow-clip']" :data-peek="peek ? '' : undefined">
       <div :class="['flex min-h-0 min-w-0 flex-1 flex-col', peek && 'min-w-[720px]']" :inert="peek || undefined">
-        <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" :overview-button="overviewSheet" @panel="setPanel" @schedules="schedules = true" @overview="setSheet('threads')" />
+        <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" @panel="setPanel" @schedules="schedules = true" @overview="setSheet('threads')" />
         <ThreadChips :pid="pid" :threads="list" />
         <ChatViewport :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="coordinator.data.value?.employee.name">
           <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 sm:px-6 sm:pt-8">

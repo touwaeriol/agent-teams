@@ -9,13 +9,13 @@ import { Pencil } from "lucide-vue-next";
 import { ref, watch } from "vue";
 import type { ProjectView } from "@/api/views";
 import InlineTitle from "@/components/common/InlineTitle.vue";
-import { useIsMobile } from "@/lib/media";
+import { useSingleColumn } from "@/components/shell/nav";
 import { cn } from "@/lib/utils";
 import { useRenameProject } from "../rename";
 
 const props = defineProps<{ project: ProjectView }>();
 const editing = defineModel<boolean>("editing", { default: false });
-const phone = useIsMobile();
+const phone = useSingleColumn();
 const rename = useRenameProject(() => props.project);
 /** Set when this session's title is taken from a reply (not by a rename, not on switching sessions): it fades in over a flash. */
 const arrived = ref(false);

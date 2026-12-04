@@ -17,7 +17,7 @@ import { anchorOf, isJumping, loadingOlder, onConversationJump, pagesToLoad, use
 import { firstLine, highlight, outlineRows, pendingTurns, RAIL_MAX_GAP, RAIL_MIN_GAP, railTicks, turnAt, withMessage } from "@/lib/turns";
 import { PHONE } from "@/lib/media";
 import { toast } from "@/lib/toast";
-import { message, question } from "./fixtures";
+import { message, question, resizeWindow } from "./fixtures";
 
 const turn = (id: number, patch: Partial<TurnView> = {}): TurnView => ({
   id,
@@ -374,8 +374,10 @@ describe("turnsOnScreen", () => {
 });
 
 describe("where the outline button sits", () => {
-  const phoneScreen = (phone: boolean) =>
+  const phoneScreen = (phone: boolean) => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === PHONE ? phone : !phone, addEventListener() {}, removeEventListener() {} }));
+    resizeWindow(phone ? 390 : 1440);
+  };
   const mountIt = (c: unknown, props: Record<string, unknown>) => {
     const qc = new QueryClient();
     qc.setQueryData(keys.turns("c1"), [turn(1), turn(2)]);

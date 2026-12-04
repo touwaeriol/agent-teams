@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // The project header from md up: project switcher, coordinator state, 等你 N, then the icons
 // 资料库 / 讨论串 panel / 办公室 and the ⋯ menu (项目首页, 定时任务, 设置); below lg the list column (beside the rail) holds
-// the overview, or a 项目概览 button opens its sheet (short landscape windows). Phones get the three-part bar instead:
-// ☰ · the project capsule (switch project) · the overview button with what waits on the user (#81 K4).
+// the overview. In the shell's one column (phones, short landscape windows: useSingleColumn) it is the three-part bar
+// instead: back · the project capsule (switch project) · the overview button with what waits on the user (#81 K4).
 import { $t } from "@/i18n";
-import { Clock, Home, LayoutList, Library, MoreHorizontal, PanelRight, Settings, Users } from "lucide-vue-next";
+import { Clock, Home, Library, MoreHorizontal, PanelRight, Settings, Users } from "lucide-vue-next";
 import { computed } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import type { CoordinatorView, ProjectView, ThreadView } from "@/api/views";
@@ -15,14 +15,13 @@ import OutlineButton from "@/components/app/outline/OutlineButton.vue";
 import NavBar from "@/components/shell/NavBar.vue";
 import OverviewButton from "@/components/shell/OverviewButton.vue";
 import ProjectSwitcher from "@/components/shell/ProjectSwitcher.vue";
-import { useIsMobile } from "@/lib/media";
+import { useSingleColumn } from "@/components/shell/nav";
 import { coordinatorState, waitingSummary, type SidePanel } from "./logic";
 
-/** `overviewButton`: the window has neither the list column nor the thread panel (a short landscape phone), so the wide header opens the overview sheet. */
-const props = defineProps<{ project: ProjectView; coordinator?: CoordinatorView; threads: ThreadView[]; panel: SidePanel; overviewButton?: boolean }>();
+const props = defineProps<{ project: ProjectView; coordinator?: CoordinatorView; threads: ThreadView[]; panel: SidePanel }>();
 const emit = defineEmits<{ panel: [panel: SidePanel]; schedules: []; overview: [] }>();
 const router = useRouter();
-const phone = useIsMobile();
+const phone = useSingleColumn();
 const state = computed(() => coordinatorState(props.coordinator));
 const waiting = computed(() => waitingSummary(props.threads));
 const repos = computed(() => props.project.repos?.map((r) => r.repo).join(" · "));
@@ -56,7 +55,6 @@ const COMMANDS: Record<string, () => void> = {
       >
         {{ $t("等你 {count}", { count: waiting.count }) }}
       </RouterLink>
-      <IconButton v-if="overviewButton" :label="$t('项目概览')" @click="emit('overview')"><LayoutList :stroke-width="1.8" /></IconButton>
       <IconButton :label="$t('资料库')" :active="panel === 'library'" @click="emit('panel', panel === 'library' ? 'threads' : 'library')">
         <Library :stroke-width="1.8" />
       </IconButton>
