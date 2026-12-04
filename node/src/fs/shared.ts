@@ -40,6 +40,7 @@ export interface SharedFsOptions {
   platform?: string;
   fuse?: () => boolean;
   mounted?: (dir: string) => boolean;
+  stale?: (dir: string) => boolean;
   procs?: (dir: string) => number[];
   checkMs?: number;
   /** Tests: how long to wait for a fresh mount to appear (default 30 s) and for geesefs to exit (default 120 s). */
@@ -62,10 +63,12 @@ export class SharedFs {
   private externalSeen = false;
 
   private readonly isMounted: (dir: string) => boolean;
+  private readonly isStale: (dir: string) => boolean;
 
   constructor(private readonly o: SharedFsOptions) {
     this.run = o.run ?? defaultRun;
     this.isMounted = o.mounted ?? isMountPoint;
+    this.isStale = o.stale ?? isStaleMount;
     this.canMount = !o.externalDir && (o.fuse ?? hasFuse)();
     this.status = o.externalDir ? this.externalStatus() : { state: "unmounted", mode: "daemon" };
   }
@@ -208,7 +211,7 @@ export class SharedFs {
     this.set({ state: "mounting", mode: "daemon", name: m.name, generation: m.generation });
     try {
       const bin = await this.client(m.client);
-      if (this.isMounted(dir)) await this.umount(dir);
+      if (this.isMounted(dir) || this.isStale(dir)) await this.umount(dir);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       const r = await this.run(bin, geesefsArgs(m, dir, join(this.o.dataDir, "geesefs.log")), {
         env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "/", AWS_ACCESS_KEY_ID: m.access_key, AWS_SECRET_ACCESS_KEY: m.secret_key },
@@ -227,10 +230,11 @@ export class SharedFs {
   /**
    * Unmounts dir and waits for its geesefs to exit, which it does once it has uploaded what it
    * held. A busy mount (a file still open) is detached lazily: geesefs then exits when the last
-   * user lets go.
+   * user lets go. A dead mount (geesefs killed, e.g. by the OOM killer) is unmounted too, or
+   * nothing can be mounted there again.
    */
   private async umount(dir: string): Promise<void> {
-    if (this.isMounted(dir)) {
+    if (this.isMounted(dir) || this.isStale(dir)) {
       const r = await this.run("fusermount3", ["-u", dir], { timeoutMs: 30_000 });
       if (r.code !== 0) {
         const lazy = await this.run("fusermount3", ["-u", "-z", dir], { timeoutMs: 30_000 });
@@ -312,6 +316,16 @@ export function isMountPoint(dir: string): boolean {
     return statSync(dir).dev !== statSync(join(dir, "..")).dev;
   } catch {
     return false;
+  }
+}
+
+/** dir is a FUSE mount whose server is gone: stat fails with ENOTCONN. */
+export function isStaleMount(dir: string): boolean {
+  try {
+    statSync(dir);
+    return false;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOTCONN";
   }
 }
 
