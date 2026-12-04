@@ -15,7 +15,7 @@ describe("settings cards", () => {
     expect(Object.keys(sources).length).toBeGreaterThan(30);
     const offenders = Object.entries(sources)
       .filter(([path]) => !NOT_SECTIONS.some((n) => path.endsWith(n)))
-      .filter(([, src]) => /class="[^"]*\bborder bg-panel\b/.test(src))
+      .filter(([, src]) => [...src.matchAll(/class="([^"]*)"/g)].some(([, c]) => /(^|\s)border(\s|$)/.test(c) && /(^|\s)bg-panel(\s|$)/.test(c)))
       .map(([path]) => path);
     expect(offenders).toEqual([]);
   });
