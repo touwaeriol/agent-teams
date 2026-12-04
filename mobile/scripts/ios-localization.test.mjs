@@ -14,7 +14,7 @@ test("the Xcode project declares and bundles every region", () => {
   const known = pbx.match(/knownRegions = \(([^)]*)\)/)[1];
   for (const r of regions) {
     assert.match(known, new RegExp(`"?${r}"?,`), `knownRegions lacks ${r}`);
-    assert.ok(pbx.includes(`path = ${r.includes("-") ? `"${r}"` : r}.lproj/InfoPlist.strings;`), `${r} InfoPlist.strings not in the project`);
+    assert.match(pbx, new RegExp(`path = "?${r}\\.lproj/InfoPlist\\.strings"?;`), `${r} InfoPlist.strings not in the project`);
   }
   assert.match(pbx, /\/\* InfoPlist\.strings in Resources \*\/,/, "InfoPlist.strings not in the Resources phase");
 });
