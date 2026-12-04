@@ -11,13 +11,14 @@ import (
 )
 
 // TestTemplates: the built-in flows are valid with no team, match the design's step counts,
-// name no role, send every user approval back or branch around it, and render with no role.
+// name no member role (only the lead), send every user approval back or branch around it, and
+// render with no member role.
 func TestTemplates(t *testing.T) {
 	want := []struct {
 		key   string
 		steps int
 		on    bool
-	}{{"feature", 6, true}, {"bugfix", 11, true}, {"research", 11, false}, {"security", 11, false}}
+	}{{"feature", 8, true}, {"bugfix", 10, true}, {"research", 7, true}, {"security", 11, false}}
 	list := Templates()
 	if len(list) != len(want) {
 		t.Fatalf("%d templates", len(list))
@@ -34,11 +35,46 @@ func TestTemplates(t *testing.T) {
 		}
 		checkTemplateShape(t, tpl)
 		text := strings.Replace(Render(Flow{Name: tpl.Name, Description: tpl.Description, Steps: d.Steps, Edges: d.Edges}, nil), renderGuide, "", 1)
-		for _, bad := range []string{"role ", "the lead: you"} {
-			if strings.Contains(text, bad) {
-				t.Fatalf("%s renders a role %q:\n%s", tpl.Key, bad, text)
+		if strings.Contains(text, "role ") {
+			t.Fatalf("%s renders a member role:\n%s", tpl.Key, text)
+		}
+	}
+}
+
+// TestTemplateParallel: the development flows fork work in parallel, hand merging to the lead and
+// ask the user nothing in 功能开发 (#104).
+func TestTemplateParallel(t *testing.T) {
+	byKey := map[string]Template{}
+	for _, tpl := range Templates() {
+		byKey[tpl.Key] = tpl
+	}
+	parallel := func(tpl Template, step string) []string {
+		for _, j := range JoinScenarios(Flow{Steps: tpl.Steps, Edges: tpl.Edges}) {
+			if j.Step == step && j.Kind == JoinParallel {
+				return j.Inputs
 			}
 		}
+		return nil
+	}
+	for _, c := range []struct{ key, join, inputs string }{
+		{"bugfix", "decide", "reproduce,root_cause"},
+		{"bugfix", "pr_ci", "fix,test"},
+		{"feature", "contract", "design,survey"},
+		{"feature", "pr_ci", "dev_a,dev_b,dev_n"},
+		{"research", "report", "code,logs,external"},
+	} {
+		if got := strings.Join(parallel(byKey[c.key], c.join), ","); got != c.inputs {
+			t.Errorf("%s: %s joins %q in parallel, want %q", c.key, c.join, got, c.inputs)
+		}
+	}
+	for _, key := range []string{"feature", "bugfix"} {
+		i := slices.IndexFunc(byKey[key].Steps, func(s FlowStep) bool { return s.ID == "pr_ci" })
+		if i < 0 || byKey[key].Steps[i].Role != leadRole {
+			t.Errorf("%s: merging is not the lead's", key)
+		}
+	}
+	if slices.ContainsFunc(byKey["feature"].Steps, func(s FlowStep) bool { return s.Kind == approvalKind }) {
+		t.Error("feature asks the user to approve a step")
 	}
 }
 
@@ -53,8 +89,15 @@ func checkTemplateShape(t *testing.T, tpl Template) {
 		t.Fatalf("%s has no reject edge", tpl.Key)
 	}
 	for _, s := range tpl.Steps {
-		if s.Role != "" {
+		if s.Role != "" && s.Role != leadRole {
 			t.Fatalf("%s step %s names role %q", tpl.Key, s.ID, s.Role)
+		}
+		// Decisions are the lead's; the platform's review gate already reviews every task.
+		if s.Kind == "decision" && s.Role != leadRole {
+			t.Fatalf("%s decision %s is not the lead's", tpl.Key, s.ID)
+		}
+		if s.ID == "code_review" {
+			t.Fatalf("%s has a code review step besides the review gate", tpl.Key)
 		}
 		// A step that branches only branches, so the lead takes exactly one way out.
 		if has(branchEdge, s.ID, "") && has(nextEdge, s.ID, "") {
@@ -92,7 +135,7 @@ func TestCreateAll(t *testing.T) {
 		t.Fatalf("failed batch left %d flows", len(list))
 	}
 	got, err := CreateAll(ctx, pool, "u1", drafts)
-	if err != nil || len(got) != 4 || !got[0].EnabledByDefault || got[2].EnabledByDefault {
+	if err != nil || len(got) != 4 || !got[2].EnabledByDefault || got[3].EnabledByDefault {
 		t.Fatalf("batch %+v %v", got, err)
 	}
 	more := make([]FlowDraft, MaxPerUser-3)

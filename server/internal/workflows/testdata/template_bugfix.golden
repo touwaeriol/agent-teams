@@ -1,84 +1,83 @@
 ## Workflow: Bug 修复
 The flow chart is a reference for splitting tasks: you decide who does each step (a step that names a role suggests that role; steps whose role is the lead are yours to do) and express the order with depends_on. When a step has several "then" arrows, those steps run in parallel (each depends only on the step before; do not chain them); when several arrows point into a step, read the step's Join line: it says which of them to wait for (list those in depends_on). When a step has several "branch" arrows, take only one: choose by the condition on the line, create no tasks for the steps of the branches not taken, and at the join depend only on the branch actually taken. When a review or decision step fails, follow its "reject" arrow: open a rework task for the step it points to, then run the later steps again. For a "user approval" step, ask the user with ask_user and continue only after they approve; when they do not approve, follow that step's "reject" arrow the same way (redo the step it points to, then ask the user again). Optional steps are done only when the task needs them. You may adjust the flow or add tasks for cases it does not cover, but say why in your reply. Steps may name an agent and model (pass them to assign_task), be marked "Multi" (several members do the same work independently: same group, one task per copy; candidates are not merged by themselves), or be a "Meeting" (gather the reviewers with start_meeting, wait_for the review tasks, and the writer, host and lander the step names; the host ends it, and the landing task works on the panel branch). The chart is a reference: you may run a Multi step with one member when the agents are unavailable or the user does not want the cost, and say so.
 Flow description (written by the user):
-修一个已知的缺陷：先复现、找到根因再修，修完带回归测试并验证。
+修一个已知的缺陷：复现和定位根因同时进行，修复和回归测试同时进行，合并后验证。
 
 Flow chart (Mermaid; solid = then, solid with a condition = branch, dashed = reject):
 ```mermaid
 flowchart LR
   s1["复现问题<br/>work"]
-  s2["复现了吗？<br/>decision"]
-  s3["定位根因<br/>work"]
-  s4["选修法<br/>decision"]
-  s5["等用户确认修法<br/>user approval"]
-  s6["修复和回归测试<br/>work"]
-  s7["代码审核<br/>review"]
-  s8["合并、开 PR、检查<br/>review"]
-  s9["等用户授权部署<br/>user approval · optional"]
-  s10["部署更新服务<br/>work · optional"]
-  s11["验证关闭<br/>review"]
-  s1 --> s2
+  s2["定位根因<br/>work"]
+  s3["复现了吗？选修法<br/>lead · decision"]
+  s4["等用户确认修法<br/>user approval"]
+  s5["修复<br/>work"]
+  s6["回归测试<br/>work"]
+  s7["合并、开 PR、检查<br/>lead · review"]
+  s8["等用户授权部署<br/>user approval · optional"]
+  s9["部署更新服务<br/>work · optional"]
+  s10["验证关闭<br/>review"]
+  s1 --> s3
   s2 --> s3
-  s3 --> s4
-  s2 -.->|"复现不了：问用户补信息"| s1
-  s4 -->|"影响大或几种修法"| s5
-  s4 -->|"修法明确"| s6
-  s5 --> s6
+  s3 -.->|"复现不了：问用户补信息"| s1
+  s3 -->|"影响大或几种修法"| s4
+  s3 -->|"修法明确"| s5
+  s3 -->|"修法明确"| s6
+  s4 --> s5
+  s4 --> s6
+  s4 -.->|"不同意：重出方案"| s3
+  s5 --> s7
   s6 --> s7
-  s7 --> s8
-  s5 -.->|"不同意：重出方案"| s4
-  s7 -.->|"不通过"| s6
-  s8 -.->|"检查失败"| s6
-  s8 -->|"需要更新服务"| s9
-  s8 -->|"不需要更新服务"| s11
+  s7 -.->|"检查失败"| s5
+  s7 -.->|"检查失败"| s6
+  s7 -->|"需要更新服务"| s8
+  s7 -->|"不需要更新服务"| s10
+  s8 --> s9
   s9 --> s10
-  s10 --> s11
-  s11 -.->|"没修好：重新定位"| s3
+  s10 -.->|"没修好：重新定位"| s2
 ```
 
 Each step in detail (in flow order):
 1. 复现问题 (work)
    Instructions: 按描述、日志、截图做出最小复现，最好写成一个失败的测试。
    做完的标准：能稳定复现，或说清复现不了的原因。
-   then → 复现了吗？
-2. 复现了吗？ (decision)
-   Instructions: 看复现结果决定往下走还是先补信息。
-   做完的标准：已复现就往下；复现不了就问用户补信息再试。
-   then → 定位根因; on failure, back to → 复现问题 (复现不了：问用户补信息)
-3. 定位根因 (work)
-   Instructions: 找到出问题的代码和触发条件。
+   then → 复现了吗？选修法
+2. 定位根因 (work)
+   Instructions: 和复现同时进行：读代码、日志，找到出问题的代码和触发条件。
    做完的标准：根因能解释全部现象。
-   then → 选修法
-4. 选修法 (decision)
-   Instructions: 评估修法和影响面。
-   做完的标准：修法明确就直接修；影响大或有几种修法就先问用户。
-   take only one by condition: if 影响大或几种修法 → 等用户确认修法; if 修法明确 → 修复和回归测试
-5. 等用户确认修法 (user approval)
+   then → 复现了吗？选修法
+3. 复现了吗？选修法 (the lead: you, decision)
+   Instructions: 看复现和根因，评估修法和影响面。
+   做完的标准：复现不了就问用户补信息再试；修法明确就直接修；影响大或有几种修法就先问用户。
+   Join: waits for all of "复现问题", "定位根因" (parallel).
+   take only one by condition: if 影响大或几种修法 → 等用户确认修法; if 修法明确 → 修复; if 修法明确 → 回归测试; on failure, back to → 复现问题 (复现不了：问用户补信息)
+4. 等用户确认修法 (user approval)
    Instructions: 给出几种修法、影响面和推荐。
    做完的标准：用户选定修法；不同意就重新出方案。
-   then → 修复和回归测试; on failure, back to → 选修法 (不同意：重出方案)
-6. 修复和回归测试 (work)
-   Instructions: 改代码，补回归测试。
-   做完的标准：复现用例修前失败、修后通过；按改动范围跑过检查（语法、类型、lint、相关测试等）并通过，跑了什么、结果如何写进 complete_task，已提交推送。
-   Join: waits only for the branch actually taken among "选修法", "等用户确认修法" (conditional).
-   then → 代码审核
-7. 代码审核 (review)
-   Instructions: 审查修复。编码规范：抽象、复用、解耦、低嵌套、简洁、低侵入；回归测试确实覆盖根因；核对检查结果。
-   做完的标准：审核通过；不通过或检查结果没写、没通过，退回修复。
-   then → 合并、开 PR、检查; on failure, back to → 修复和回归测试 (不通过)
-8. 合并、开 PR、检查 (review)
-   Instructions: 合并分支，在合并后的提交上跑检查，通过就开 PR。
-   做完的标准：检查全部通过、PR 已开；失败退回修复。
-   take only one by condition: if 需要更新服务 → 等用户授权部署; if 不需要更新服务 → 验证关闭; on failure, back to → 修复和回归测试 (检查失败)
-9. 等用户授权部署 (user approval, optional, do it only when needed)
+   then → 修复, 回归测试; on failure, back to → 复现了吗？选修法 (不同意：重出方案)
+5. 修复 (work)
+   Instructions: 按选定的修法改代码，和回归测试同时进行。
+   做完的标准：复现用例修后通过；按改动范围跑过检查（语法、类型、lint、相关测试等）并通过，跑了什么、结果如何写进 complete_task，已提交推送。
+   Join: waits only for the branch actually taken among "复现了吗？选修法", "等用户确认修法" (conditional).
+   then → 合并、开 PR、检查
+6. 回归测试 (work)
+   Instructions: 基于复现用例补回归测试，覆盖根因和相关的边界情况，和修复同时进行。
+   做完的标准：测试在修复前失败、在修复后的代码上通过（修复还没合并时在修复分支上验证）；跑了什么、结果如何写进 complete_task，已提交推送。
+   Join: waits only for the branch actually taken among "复现了吗？选修法", "等用户确认修法" (conditional).
+   then → 合并、开 PR、检查
+7. 合并、开 PR、检查 (the lead: you, review)
+   Instructions: 平台审查关已逐个任务审过，不另建审核任务：合并分支，在合并后的提交上做检查，通过就开 PR。
+   做完的标准：检查全部通过、PR 已开；失败退回修复或回归测试。
+   Join: waits for all of "修复", "回归测试" (parallel).
+   take only one by condition: if 需要更新服务 → 等用户授权部署; if 不需要更新服务 → 验证关闭; on failure, back to → 修复 (检查失败), 回归测试 (检查失败)
+8. 等用户授权部署 (user approval, optional, do it only when needed)
    Instructions: 需要更新服务时，说明修复内容和目标机器，请用户授权。
    做完的标准：用户明确说部署。
    then → 部署更新服务
-10. 部署更新服务 (work, optional, do it only when needed)
+9. 部署更新服务 (work, optional, do it only when needed)
    Instructions: 部署前在要部署的提交上做一次全量检查、备份数据库，然后更新服务。
    做完的标准：修复已上线。
    then → 验证关闭
-11. 验证关闭 (review)
+10. 验证关闭 (review)
    Instructions: 按原来的复现步骤再走一遍，写关闭说明。
    做完的标准：问题不再出现；还在就回去重新定位。
    Join: waits only for the branch actually taken among "合并、开 PR、检查", "部署更新服务" (conditional).

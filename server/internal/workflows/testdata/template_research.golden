@@ -6,79 +6,52 @@ Flow description (written by the user):
 Flow chart (Mermaid; solid = then, solid with a condition = branch, dashed = reject):
 ```mermaid
 flowchart LR
-  s1["明确问题和范围<br/>work"]
-  s2["拆分调查方向<br/>work"]
-  s3["查代码<br/>work"]
-  s4["查日志和数据<br/>work"]
-  s5["查外部资料<br/>work · optional"]
-  s6["汇总分析<br/>work"]
-  s7["证据够吗？<br/>decision"]
-  s8["写报告<br/>work"]
-  s9["等用户确认结论<br/>user approval"]
-  s10["记录到项目记忆<br/>work · optional"]
-  s11["收尾<br/>work"]
+  s1["明确问题、拆分方向<br/>lead · work"]
+  s2["查代码<br/>work"]
+  s3["查日志和数据<br/>work"]
+  s4["查外部资料<br/>work · optional"]
+  s5["汇总分析并写报告<br/>work"]
+  s6["核对证据、等用户确认结论<br/>lead · user approval"]
+  s7["记忆和收尾<br/>lead · work"]
   s1 --> s2
-  s2 --> s3
-  s2 --> s4
+  s1 --> s3
+  s1 --> s4
   s2 --> s5
-  s3 --> s6
-  s4 --> s6
+  s3 --> s5
+  s4 --> s5
   s5 --> s6
   s6 --> s7
-  s7 --> s8
-  s8 --> s9
-  s9 --> s10
-  s10 --> s11
-  s7 -.->|"证据不足：补充调查"| s3
-  s7 -.->|"证据不足：补充调查"| s4
-  s7 -.->|"证据不足：补充调查"| s5
-  s9 -.->|"有追问：补充调查"| s3
-  s9 -.->|"有追问：补充调查"| s4
-  s9 -.->|"有追问：补充调查"| s5
+  s6 -.->|"证据不足或有追问：补充调查"| s2
+  s6 -.->|"证据不足或有追问：补充调查"| s3
+  s6 -.->|"证据不足或有追问：补充调查"| s4
 ```
 
 Each step in detail (in flow order):
-1. 明确问题和范围 (work)
-   Instructions: 写清要回答什么问题、查到什么程度为止。
-   做完的标准：问题和范围写清楚；不清楚先问用户。
-   then → 拆分调查方向
-2. 拆分调查方向 (work)
-   Instructions: 按代码、日志数据、外部资料等方向拆开。
-   做完的标准：每个方向有明确要查的点。
+1. 明确问题、拆分方向 (the lead: you, work)
+   Instructions: 写清要回答什么问题、查到什么程度为止，按代码、日志数据、外部资料等方向拆开，同时派出。
+   做完的标准：问题和范围写清楚（不清楚先问用户），每个方向有明确要查的点。
    then → 查代码, 查日志和数据, 查外部资料
-3. 查代码 (work)
+2. 查代码 (work)
    Instructions: 读相关代码和提交记录，只读不改。
    做完的标准：相关逻辑讲清楚，带文件和行号。
-   then → 汇总分析
-4. 查日志和数据 (work)
+   then → 汇总分析并写报告
+3. 查日志和数据 (work)
    Instructions: 只读地查日志、数据库、运行状态。
    做完的标准：关键现象有证据（日志片段、查询结果）。
-   then → 汇总分析
-5. 查外部资料 (work, optional, do it only when needed)
+   then → 汇总分析并写报告
+4. 查外部资料 (work, optional, do it only when needed)
    Instructions: 需要时查官方文档、issue、同类做法。
    做完的标准：引用的资料注明出处。
-   then → 汇总分析
-6. 汇总分析 (work)
-   Instructions: 把各方向的发现合起来，得出结论和建议。
-   做完的标准：结论有证据支撑，待定问题列出来。
+   then → 汇总分析并写报告
+5. 汇总分析并写报告 (work)
+   Instructions: 把各方向的发现合起来，得出结论和建议，写成调研报告，较长的发布成交付物。
+   做完的标准：结论有证据支撑；报告包含结论、证据、建议和待定问题。
    Join: waits for all of "查代码", "查日志和数据", "查外部资料" (parallel) (skip optional inputs you did not create).
-   then → 证据够吗？
-7. 证据够吗？ (decision)
-   Instructions: 检查结论是否站得住。
-   做完的标准：够了就写报告；不够退回补充调查。
-   then → 写报告; on failure, back to → 查代码 (证据不足：补充调查), 查日志和数据 (证据不足：补充调查), 查外部资料 (证据不足：补充调查)
-8. 写报告 (work)
-   Instructions: 写调研报告，较长的发布成交付物。
-   做完的标准：报告包含结论、证据、建议和待定问题。
-   then → 等用户确认结论
-9. 等用户确认结论 (user approval)
-   Instructions: 把报告和待定问题交给用户。
-   做完的标准：用户认可结论；有追问就退回补充调查。
-   then → 记录到项目记忆; on failure, back to → 查代码 (有追问：补充调查), 查日志和数据 (有追问：补充调查), 查外部资料 (有追问：补充调查)
-10. 记录到项目记忆 (work, optional, do it only when needed)
-   Instructions: 以后还会用到的事实和决定写进项目记忆（不写凭证）。
-   做完的标准：记忆已更新。
-   then → 收尾
-11. 收尾 (work)
-   Instructions: 汇报结论；要动手改的，另开讨论串按功能开发或 Bug 修复流程做。
-   做完的标准：报告已发给用户。
+   then → 核对证据、等用户确认结论
+6. 核对证据、等用户确认结论 (the lead: you, user approval)
+   Instructions: 先看证据够不够，够了把报告和待定问题交给用户。
+   做完的标准：用户认可结论；证据不足或有追问就退回补充调查。
+   then → 记忆和收尾; on failure, back to → 查代码 (证据不足或有追问：补充调查), 查日志和数据 (证据不足或有追问：补充调查), 查外部资料 (证据不足或有追问：补充调查)
+7. 记忆和收尾 (the lead: you, work)
+   Instructions: 以后还会用到的事实和决定写进项目记忆（不写凭证）；汇报结论，要动手改的另开讨论串按功能开发或 Bug 修复流程做。
+   做完的标准：报告已发给用户，需要记的已写进记忆。

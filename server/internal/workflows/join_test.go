@@ -62,13 +62,13 @@ func TestGroupName(t *testing.T) {
 	}
 }
 
-// TestTemplateJoins: the six joins of the built-in templates are parallel or conditional, as the
+// TestTemplateJoins: the joins of the built-in templates are parallel or conditional, as the
 // design checked them, and the renders of the templates are the golden files (go test -update).
 func TestTemplateJoins(t *testing.T) {
 	want := map[string]string{
-		"feature":  "code_review parallel dev_a,dev_b",
-		"bugfix":   "fix conditional pick_fix,fix_ok; verify conditional pr_ci,deploy",
-		"research": "analyze parallel code,logs,external",
+		"feature":  "contract parallel design,survey; pr_ci parallel dev_a,dev_b,dev_n",
+		"bugfix":   "decide parallel reproduce,root_cause; fix conditional decide,fix_ok; test conditional decide,fix_ok; pr_ci parallel fix,test; verify conditional pr_ci,deploy",
+		"research": "report parallel code,logs,external",
 		"security": "findings parallel code_audit,config_check,net_test; report conditional any_fix,fix_ok,retest",
 	}
 	for _, tpl := range Templates() {
