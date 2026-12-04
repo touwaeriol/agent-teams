@@ -116,6 +116,11 @@ func TestTemplateParallel(t *testing.T) {
 			t.Errorf("%s: merging is not the lead's", key)
 		}
 	}
+	// 开发 N is a placeholder for more parts: optional, so the merge skips it when not created.
+	joins := JoinScenarios(Flow{Steps: byKey["feature"].Steps, Edges: byKey["feature"].Edges})
+	if !slices.ContainsFunc(joins, func(j Join) bool { return j.Step == "pr_ci" && j.Optional }) {
+		t.Error("feature: 开发 N is not optional at the merge")
+	}
 	if slices.ContainsFunc(byKey["feature"].Steps, func(s FlowStep) bool { return s.Kind == approvalKind }) {
 		t.Error("feature asks the user to approve a step")
 	}

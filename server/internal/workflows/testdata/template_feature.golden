@@ -11,7 +11,7 @@ flowchart LR
   s3["定契约<br/>work"]
   s4["开发 A<br/>work"]
   s5["开发 B<br/>work"]
-  s6["开发 N<br/>work"]
+  s6["开发 N<br/>work · optional"]
   s7["合并、开 PR、检查<br/>lead · review"]
   s8["部署更新服务<br/>work · optional"]
   s1 --> s3
@@ -50,14 +50,14 @@ Each step in detail (in flow order):
    Instructions: 同上，和其他块同时进行。
    做完的标准：同开发 A。
    then → 合并、开 PR、检查
-6. 开发 N (work)
+6. 开发 N (work, optional, do it only when needed)
    Instructions: 同上，块数按方案定，用不到的块不派。
    做完的标准：同开发 A。
    then → 合并、开 PR、检查
 7. 合并、开 PR、检查 (the lead: you, review)
    Instructions: 平台审查关已逐个任务审过，不另建审核任务：各块审查通过后合并分支、开 PR，在合并结果上做检查。
    做完的标准：检查全部通过、PR 已开；失败退回对应的开发；需要更新服务时进入部署，否则结束。
-   Join: waits for all of "开发 A", "开发 B", "开发 N" (parallel).
+   Join: waits for all of "开发 A", "开发 B", "开发 N" (parallel) (skip optional inputs you did not create).
    take only one by condition: if 需要更新服务 → 部署更新服务; on failure, back to → 开发 A (检查失败：退回开发), 开发 B (检查失败：退回开发), 开发 N (检查失败：退回开发)
 8. 部署更新服务 (work, optional, do it only when needed)
    Instructions: 部署前备份数据库，在要部署的提交上做一次全量检查，然后更新服务并验证。
