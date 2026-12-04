@@ -344,6 +344,30 @@ func OpenDependents(ctx context.Context, q DB, conversationID, id string) ([]str
 	return ids, err
 }
 
+// OpenDownstream lists the unfinished tasks of the same thread that depend on task id, directly
+// or through other unfinished tasks, in creation order.
+func OpenDownstream(ctx context.Context, q DB, conversationID, id string) ([]Task, error) {
+	return find[Task](tasks(ctx, q).Where(`conversation_id = ? AND id IN (WITH RECURSIVE down(id) AS (SELECT ?::text
+			UNION SELECT t.id FROM at_tasks t JOIN down ON jsonb_exists(t.depends_on, down.id)
+			WHERE t.conversation_id = ? AND t.status NOT IN ('done','failed','cancelled'))
+		SELECT id FROM down WHERE id <> ?)`, conversationID, id, conversationID, id).
+		Order("created_at, substring(id from 2)::int"))
+}
+
+// SetTaskDeps replaces the dependencies of a pending task and stamps ready_at for the new ones
+// (cleared while one is not met).
+func SetTaskDeps(ctx context.Context, tx *Tx, t Task, deps []string) (Task, error) {
+	b, _ := json.Marshal(nonNilStrings(deps))
+	if err := taskRow(ctx, tx, t).Updates(stamped(map[string]any{"depends_on": b})).Error; err != nil {
+		return t, err
+	}
+	if err := stampReadyTask(ctx, tx, t.ConversationID, t.ID); err != nil {
+		return t, err
+	}
+	tx.settleAfter(t.ConversationID) // downstream counts, a dependency done by a concurrent commit
+	return TaskByID(ctx, tx, t.ConversationID, t.ID)
+}
+
 // DepsSatisfied reports whether every dependency of the task reached what it waits for (DepMet).
 func DepsSatisfied(ctx context.Context, q DB, t Task) (bool, error) {
 	if len(t.DependsOn) == 0 {

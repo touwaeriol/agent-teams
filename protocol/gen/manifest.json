@@ -2555,6 +2555,39 @@
       }
     },
     {
+      "name": "set_task_deps",
+      "input": "SetTaskDepsInput",
+      "result": null,
+      "tiers": [
+        "lead"
+      ],
+      "blocking": [],
+      "requires": null,
+      "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is done. Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
+      "input_schema": {
+        "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is done. Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
+        "type": "object",
+        "required": [
+          "task_id",
+          "depends_on"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "pattern": "^t[0-9]+$"
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^t[0-9]+$"
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "start_meeting",
       "input": "StartMeetingInput",
       "result": "StartMeetingResult",
