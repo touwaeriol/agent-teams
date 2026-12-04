@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { foldOf, paneOf, readViewport, trackPane, type Segment } from "./layout";
+import { foldBoxes, foldOf, paneOf, readViewport, trackPane, type Segment } from "./layout";
 import { HOST_DISPLAY_EVENT, type HostDisplay } from "./host";
 
 const seg = (x: number, y: number, width: number, height: number): Segment => ({ x, y, width, height });
@@ -40,6 +40,26 @@ describe("paneOf", () => {
     expect(foldOf(null)).toBe("none");
     expect(foldOf([seg(0, 0, 400, 800)])).toBe("none");
     expect(foldOf([...SIDE, seg(0, 0, 1, 1)])).toBe("none");
+  });
+});
+
+describe("foldBoxes", () => {
+  it("no hinge: the shell's own layout", () => {
+    expect(foldBoxes({ fold: "none", segments: [] })).toBeNull();
+  });
+  it("side by side: list over the first segment, the page over the second, the hinge left empty", () => {
+    expect(foldBoxes({ fold: "side-by-side", segments: [seg(0, 0, 540, 720), seg(574, 0, 540, 720)] })).toEqual({
+      frame: {},
+      list: { width: "540px" },
+      page: { flex: "none", width: "540px", marginLeft: "34px" },
+    });
+  });
+  it("stacked: the page on top (by order, not by DOM position), the list below the fold", () => {
+    expect(foldBoxes({ fold: "stacked", segments: [seg(0, 0, 1104, 426), seg(0, 458, 1104, 426)] })).toEqual({
+      frame: { flexDirection: "column" },
+      list: { width: "100%", height: "426px", marginTop: "32px" },
+      page: { flex: "none", order: -1, height: "426px" },
+    });
   });
 });
 

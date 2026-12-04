@@ -37,7 +37,7 @@ import { overviewPlace, overviewTabOf, type OverviewTab } from "@/lib/overviewTa
 import { sidePanelOf, threadPath, type SidePanel as Panel } from "./main/logic";
 import { provideActive } from "@/lib/active";
 import { goBackIf } from "@/lib/back";
-import { useMedia } from "@/lib/media";
+import { useIsWide } from "@/lib/media";
 import { useNavMode } from "@/components/shell/nav";
 import { flushDrafts } from "@/lib/persist";
 import { useReminderAlerts } from "@/lib/reminders";
@@ -50,7 +50,7 @@ const props = withDefaults(defineProps<{ openNo?: number | null; view?: ThreadVi
 const route = useRoute();
 const router = useRouter();
 // The panel only shows from lg up (SidePanel); below that the chat has the whole width and a thread opens ThreadPage.
-const panelShown = useMedia("(min-width: 1024px)");
+const panelShown = useIsWide();
 const navMode = useNavMode();
 /** Without the list column or the thread panel (phones, short landscape windows) the overview is a sheet. */
 const overviewSheet = computed(() => overviewPlace(navMode.value, panelShown.value) === "sheet");
@@ -144,13 +144,13 @@ watchEffect(() => {
         <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" :overview-button="overviewSheet" @panel="setPanel" @schedules="schedules = true" @overview="setSheet('threads')" />
         <ThreadChips :pid="pid" :threads="list" />
         <ChatViewport :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="coordinator.data.value?.employee.name">
-          <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 sm:px-6 sm:pt-8">
+          <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 page-sm:px-6 page-sm:pt-8">
             <CoordinatorChat :pid="pid" :coordinator="coordinator.data.value" :threads="list" @open-thread="openThread" />
           </div>
         </ChatViewport>
         <ForwardBar v-if="selecting" :count="selection.ids.length" @forward="picking = true" @cancel="stopSelecting" />
         <template v-else>
-          <div class="shrink-0 bg-background px-3 sm:px-6">
+          <div class="shrink-0 bg-background px-3 page-sm:px-6">
             <ComposerTop :cid="cid" class="mx-auto max-w-[700px]" />
           </div>
           <CoordinatorComposer :pid="pid" :coordinator="coordinator.data.value" />

@@ -53,6 +53,9 @@ export default {
       addVariant("motion-off", 'html[data-motion="reduce"] &');
       // Inside the shell's one-column layout (phones: ShellFrame sets data-single), where NavBar and the back button show.
       addVariant("single", "[data-single] &");
+      // The page column (ShellFrame's [data-main], a `page` container) at least 640 wide, whatever the window: beside a
+      // rail and a list column a 1000px window leaves the page ~500. iOS 15 has no container queries: the window width.
+      addVariant("page-sm", ["@container page (min-width: 640px)", "@supports not (container-type: inline-size) { @media (min-width: 640px) { & } }"]);
     }),
   ],
 } satisfies Config;

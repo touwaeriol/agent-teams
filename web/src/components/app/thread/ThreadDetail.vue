@@ -83,14 +83,14 @@ function setPlanOpen(open: boolean) {
   <DetailHeader :thread="thread" :compact="layout !== 'page'" :expand="expand" :full-href="fullHref" :nav="nav" :closable="closable" @back="emit('back')" @close="emit('close')" @view="(v) => emit('view', v)" />
   <SubthreadStrip :pid="pid" :thread="thread" />
   <ChatViewport :cid="thread.id" :lead="leadOf(thread)?.name">
-    <div :class="cn('at-reading flex min-w-0 flex-col px-5 pb-6 pt-5', layout === 'page' && 'sm:px-6 sm:pt-8')">
+    <div :class="cn('at-reading flex min-w-0 flex-col px-5 pb-6 pt-5', layout === 'page' && 'page-sm:px-6 page-sm:pt-8')">
       <ThreadChat :pid="pid" :thread="thread" :compact="layout !== 'page'" />
     </div>
   </ChatViewport>
-  <div v-if="thread.main_tasks.length" :class="cn('at-reading shrink-0 pb-2', layout === 'page' ? 'px-3 sm:px-6' : 'px-4')" data-plan-dock>
+  <div v-if="thread.main_tasks.length" :class="cn('at-reading shrink-0 pb-2', layout === 'page' ? 'px-3 page-sm:px-6' : 'px-4')" data-plan-dock>
     <PlanChecklist :steps="thread.main_tasks" :open="planOpen" :show-all="planAll" list-class="max-h-[min(40vh,280px)]" @update:open="setPlanOpen" @update:show-all="setPlanAll" />
   </div>
-  <ComposerTop :cid="thread.id" :wakeups="wakeups" :class="cn('at-reading', layout === 'page' ? 'px-3 sm:px-6' : 'px-4')" />
-  <LeadComposer :pid="pid" :thread="thread" :class="cn('at-reading', layout === 'page' ? 'px-3 pb-3 sm:px-6 sm:pb-5' : 'px-4 pb-4')" />
+  <ComposerTop :cid="thread.id" :wakeups="wakeups" :class="cn('at-reading', layout === 'page' ? 'px-3 page-sm:px-6' : 'px-4')" />
+  <LeadComposer :pid="pid" :thread="thread" :class="cn('at-reading', layout === 'page' ? 'px-3 pb-3 page-sm:px-6 page-sm:pb-5' : 'px-4 pb-4')" />
   <ThreadViewDialog :pid="pid" :thread="thread" :view="view" @view="(v) => emit('view', v)" />
 </template>

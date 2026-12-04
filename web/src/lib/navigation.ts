@@ -41,11 +41,13 @@ export function parentOf(path: string): string | null {
 /**
  * What frames the content: `bar` is the navigation bar beside or under it (none: the desktop sidebar does that job),
  * `list` whether the shell's own column (project sidebar, settings list) is shown.
- * - expanded, or two side-by-side segments: the desktop layout, the list fills the left segment;
+ * - two viewport segments (a hinge or fold): the list in one segment (left, or below), the page in the other, the tab
+ *   bar under the list (ShellFrame places them, layout.foldBoxes);
+ * - expanded: the desktop layout;
  * - a short phone or tablet window (landscape phone): one column; iOS keeps a short tab bar, Android uses a rail
  *   (Material 3). Desktop windows stay on the width rules, however low;
  * - medium: a navigation rail, then the list, then the page;
- * - otherwise (phones, a folded device's table-top posture): the tab bar.
+ * - otherwise (phones): the tab bar.
  */
 export interface NavMode {
   bar: "tabs" | "rail" | "none";
@@ -53,7 +55,8 @@ export interface NavMode {
 }
 
 export function navModeOf(p: PaneInfo, platform: Platform): NavMode {
-  if (p.pane === "expanded" || p.fold === "side-by-side") return { bar: "none", list: true };
+  if (p.fold !== "none") return { bar: "tabs", list: true };
+  if (p.pane === "expanded") return { bar: "none", list: true };
   if (p.short && platform !== "desktop") return { bar: platform === "android" ? "rail" : "tabs", list: false };
   if (p.pane === "medium") return { bar: "rail", list: true };
   return { bar: "tabs", list: false };

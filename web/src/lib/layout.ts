@@ -10,7 +10,7 @@
 // orientationchange); the same state is mirrored to <html data-pane data-fold data-posture> for CSS.
 // In the Android app the shell's fold (Jetpack WindowManager, lib/host.ts) wins over the browser
 // APIs, which a WebView may not have.
-import { readonly, ref, type Ref } from "vue";
+import { readonly, ref, type CSSProperties, type Ref } from "vue";
 import { HOST_DISPLAY_EVENT, hostDisplay } from "./host";
 
 export type Pane = "compact" | "medium" | "expanded";
@@ -128,4 +128,21 @@ export function trackPane(win: Window = window): () => void {
 export function usePane(): Readonly<Ref<PaneInfo>> {
   if (!stop && typeof window !== "undefined") trackPane(window);
   return readonly(state) as Readonly<Ref<PaneInfo>>;
+}
+
+
+/** Across a hinge, where the shell's columns go (#107 §3): side by side the list fills the first segment and the page
+ * the second; stacked the page is on top and the list (with the tab bar) below. The hinge between them stays empty.
+ * The DOM order never changes (only `order`), so the page is not remounted when the device folds. */
+export function foldBoxes(info: Pick<PaneInfo, "fold" | "segments">): { frame: CSSProperties; list: CSSProperties; page: CSSProperties } | null {
+  const [a, b] = info.segments;
+  if (info.fold === "none" || !a || !b) return null;
+  if (info.fold === "side-by-side") {
+    return { frame: {}, list: { width: `${a.width}px` }, page: { flex: "none", width: `${b.width}px`, marginLeft: `${b.x - a.x - a.width}px` } };
+  }
+  return {
+    frame: { flexDirection: "column" },
+    list: { width: "100%", height: `${b.height}px`, marginTop: `${b.y - a.y - a.height}px` },
+    page: { flex: "none", order: -1, height: `${a.height}px` },
+  };
 }

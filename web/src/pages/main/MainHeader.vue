@@ -39,7 +39,7 @@ const COMMANDS: Record<string, () => void> = {
     <ProjectSwitcher :project="project" />
     <template #right><OverviewButton :pid="project.id" @click="emit('overview')" /></template>
   </NavBar>
-  <header v-else class="flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background px-2 sm:px-4" data-desktop-header>
+  <header v-else class="flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background px-2 page-sm:px-4" data-desktop-header>
     <div class="flex min-w-0 items-center gap-1">
       <ProjectSwitcher :project="project" />
       <span :class="['ml-1 hidden items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground', panel === 'library' ? '' : 'xl:flex']" :title="repos">
@@ -68,7 +68,7 @@ const COMMANDS: Record<string, () => void> = {
       >
         <PanelRight :stroke-width="1.8" />
       </IconButton>
-      <IconButton :label="$t('办公室')" :to="`/projects/${project.id}/office`" class="max-sm:hidden"><Users :stroke-width="1.8" /></IconButton>
+      <IconButton :label="$t('办公室')" :to="`/projects/${project.id}/office`" class="hidden page-sm:flex"><Users :stroke-width="1.8" /></IconButton>
       <IconMenu :label="$t('更多')" @command="(c: string) => COMMANDS[c]?.()">
         <MoreHorizontal :stroke-width="1.8" />
         <template #menu>
