@@ -203,7 +203,7 @@ func (s *Service) cancelTask(ctx context.Context, tx *core.Tx, c *call) (Result,
 	return okText("cancelled " + task.ID), nil
 }
 
-// setTaskDeps replaces the dependencies of a pending task.
+// setTaskDeps replaces the dependencies of a pending task (only drops them on a started one).
 func (s *Service) setTaskDeps(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
 	t, err := requireThread(c)
 	if err != nil {
@@ -225,7 +225,10 @@ func (s *Service) setTaskDeps(ctx context.Context, tx *core.Tx, c *call) (Result
 		return Result{}, err
 	}
 	state := "waiting for its dependencies"
-	if task.ReadyAt != nil {
+	switch {
+	case task.Status != "pending":
+		state = "it is " + task.Status + " (its branch no longer counts the dropped ones as upstreams)"
+	case task.ReadyAt != nil:
 		state = "claimable now"
 	}
 	return okText(fmt.Sprintf("%s depends on [%s]: %s", task.ID, strings.Join(deps, ", "), state)), nil
@@ -321,7 +324,7 @@ func reposOf(entries []core.MergeEntry) string {
 // fixed base) into tool refusals the lead can act on.
 func refuseMerge(err error) error {
 	if errors.Is(err, orchestrator.ErrUnknownRepo) || errors.Is(err, core.ErrBaseFixed) || errors.Is(err, delivery.ErrTaskNotReady) ||
-		errors.Is(err, delivery.ErrNotPushed) {
+		errors.Is(err, delivery.ErrNotPushed) || errors.Is(err, delivery.ErrUpstreamOpen) {
 		return refuse("%s", err.Error())
 	}
 	return err
