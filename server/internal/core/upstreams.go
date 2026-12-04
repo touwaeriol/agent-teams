@@ -34,3 +34,14 @@ func BranchUpstreams(ctx context.Context, q DB, conversationID, member, taskID s
 		ORDER BY up.depth DESC, substring(t.id from 2)::int`, conversationID, member, taskID).Scan(&out).Error
 	return out, err
 }
+
+// OpenFix is the unfinished fix task the merge loop gave task id after its merge failed (the newest
+// one); ok is false when it has none.
+func OpenFix(ctx context.Context, q DB, conversationID, id string) (fix Task, ok bool, err error) {
+	fixes, err := find[Task](tasks(ctx, q).Where("conversation_id = ? AND parent = ? AND kind = 'fix' AND status NOT IN ('done','failed','cancelled')",
+		conversationID, id).Order("created_at DESC").Limit(1))
+	if err != nil || len(fixes) == 0 {
+		return Task{}, false, err
+	}
+	return fixes[0], true, nil
+}

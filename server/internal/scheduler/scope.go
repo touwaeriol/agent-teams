@@ -40,7 +40,11 @@ func ownScope(parent core.Task, repo string) string {
 	s, ok := parent.ReviewScope[repo]
 	head := parent.Pushed[repo]
 	if ok && s.Head == head {
-		return fmt.Sprintf("%s..%s，改动的文件：%s", short(s.Base), short(s.Head), strings.Join(clipList(s.Files, 50), "、"))
+		line := fmt.Sprintf("%s..%s，改动的文件：%s", short(s.Base), short(s.Head), strings.Join(clipList(s.Files, 50), "、"))
+		if s.Base != parent.Sync[repo].HeadSHA {
+			line += "（返工轮：范围从第一轮的起点算，返工期间同步带入的文件可能也在列表里）"
+		}
+		return line
 	}
 	if base := cmp.Or(s.Base, parent.Sync[repo].HeadSHA); base != "" {
 		return fmt.Sprintf("%s..%s（平台没能列出文件：只审开发者总结里说的改动，上游带入的文件不审）", short(base), short(head))

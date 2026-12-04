@@ -119,7 +119,7 @@ func TestMergeLoopReleasesDownstreamOfFailedUpstream(t *testing.T) {
 	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t2"})
 	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t3"})
 	note := lead.expectSend("上游未合并")
-	if !strings.Contains(note.Text, "上游 t1（dev-1，merging）还没合并") {
+	if !strings.Contains(note.Text, "上游 t1（dev-1）还没合并（merging）") {
 		t.Fatalf("lead note %s", note.Text)
 	}
 	eventually(t, "t2 blocked, t3 merged", func() bool {
@@ -214,4 +214,38 @@ func TestUpstreamQueuedOnce(t *testing.T) {
 		Scan(&n).Error; err != nil || n != 1 {
 		t.Fatalf("t2 entries %d %v", n, err)
 	}
+}
+
+// TestCarryingEachOtherAfterConflict: the first of two branches carrying each other conflicts. Its
+// fix task stands in for it: the other entry is cancelled until the fix is handed in (the refusal
+// names the fix), then enqueue_merge of the fix queues the other first and both tasks end merged.
+func TestCarryingEachOtherAfterConflict(t *testing.T) {
+	tm, gh, th, lead := reviewedTeam(t, "soft-mutual-fix@example.com")
+	tm.softTask(t, gh, th, "t1", "dev-1", "review", "sha-a")
+	tm.softTask(t, gh, th, "t2", "dev-2", "review", "sha-b", "t1")
+	tm.softTask(t, gh, th, "t3", "dev-1", "running", "", "t2")
+	gh.setConflict("o/r", "thread/1/dev-2", true)
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t1"})
+	var fix string
+	eventually(t, "t2 conflicted, t1 released", func() bool {
+		_ = tm.w.e.Core.Pool.Gorm(tm.w.ctx).Raw(`SELECT id FROM at_tasks WHERE thread_id = ? AND kind = 'fix' AND parent = 't2'`, th.ID).Scan(&fix).Error
+		return fix != "" && tm.taskRow(t, th.ID, "t1").Status == "blocked" && tm.taskRow(t, th.ID, "t2").Status == "blocked"
+	})
+	if note := lead.expectSend("上游未合并"); !strings.Contains(note.Text, "它的修复任务 "+fix) {
+		t.Fatalf("lead note %s", note.Text)
+	}
+	res := lead.call("enqueue_merge", map[string]any{"task_id": "t1"})
+	if text := fmt.Sprint(res.Content); res.Ok || !strings.Contains(text, "上游 t2 合并没成功，它的修复任务 "+fix) {
+		t.Fatalf("enqueue t1 before the fix is handed in: ok=%v %s", res.Ok, text)
+	}
+
+	gh.setConflict("o/r", "thread/1/dev-2", false)
+	gh.setRef("thread/1/dev-2", "sha-b2")
+	tm.sql(t, `UPDATE at_tasks SET status = 'review', claimed_by = 'dev-2', reserved_for = '', branch = 'thread/1/dev-2',
+		pushed = '{"o/r": "sha-b2"}' WHERE thread_id = $1 AND id = $2`, th.ID, fix)
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": fix})
+	eventually(t, "t1, t2 and the fix merged", func() bool {
+		return tm.taskRow(t, th.ID, "t1").Status == "done" && tm.taskRow(t, th.ID, "t2").Status == "done" &&
+			tm.taskRow(t, th.ID, fix).Status == "done"
+	})
 }

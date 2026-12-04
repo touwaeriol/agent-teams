@@ -13,7 +13,8 @@ import (
 // TestScopeNote: a reviewer's brief on a branch that carries an upstream task names that upstream
 // as out of scope and the task's own range with the files the platform computed; without them
 // (not computed yet, or compare failed) it names the range in words; a branch without upstreams
-// adds nothing.
+// adds nothing. A rework round's range (from the first round's base) says that files the rework
+// sync brought in may be listed.
 func TestScopeNote(t *testing.T) {
 	ctx := context.Background()
 	pool, err := store.OpenPool(ctx, testdb.Migrated(t))
@@ -78,6 +79,10 @@ func TestScopeNote(t *testing.T) {
 	exec(`UPDATE at_tasks SET review_scope = '{"o/r": {"base": "eeeeeeee55", "head": "ffffffff66", "files": ["old.go"]}}' WHERE conversation_id = $1 AND id = 't2'`)
 	if got := note("t3"); strings.Contains(got, "old.go") || !strings.Contains(got, "o/r：eeeeeeee..cccccccc（平台没能列出文件") {
 		t.Fatalf("stale scope of an earlier round: %s", got)
+	}
+	exec(`UPDATE at_tasks SET review_scope = '{"o/r": {"base": "eeeeeeee55", "head": "cccccccc33", "files": ["a.go"]}}' WHERE conversation_id = $1 AND id = 't2'`)
+	if got := note("t3"); !strings.Contains(got, "o/r：eeeeeeee..cccccccc，改动的文件：a.go（返工轮") || !strings.Contains(got, "同步带入的文件可能也在列表里") {
+		t.Fatalf("rework round: %s", got)
 	}
 	if got := note("t5"); got != "" {
 		t.Fatalf("no upstream: %q", got)

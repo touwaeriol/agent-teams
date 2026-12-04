@@ -17,7 +17,9 @@ var ErrUpstreamOpen = errors.New("分支里带着还没合并的上游任务的�
 
 // upstreamsFirst queues, ahead of task, the upstreams its member's branch carries that are ready to
 // merge (handed in, no open gate), in dependency order; one still open refuses the whole merge
-// (nothing is queued). seen breaks the recursion when two members' branches carry each other.
+// (nothing is queued). An upstream whose merge failed stands in by its open fix task (standIn).
+// seen holds the tasks this call queues: it breaks the recursion when two members' branches carry
+// each other, and an upstream in it is already on its way.
 func (e *Engine) upstreamsFirst(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, seen map[string]bool) error {
 	if task.TargetBranch != "" {
 		return nil // a panel branch carries no member branch
@@ -29,13 +31,19 @@ func (e *Engine) upstreamsFirst(ctx context.Context, tx *core.Tx, t core.Thread,
 	var ready []core.Task
 	var held []string
 	for _, u := range ups {
+		if u, err = standIn(ctx, tx, u); err != nil {
+			return err
+		}
+		if seen[u.ID] {
+			continue
+		}
 		why, err := upstreamHeld(ctx, tx, task, u)
 		switch {
 		case err != nil:
 			return err
 		case why != "":
 			held = append(held, why)
-		case u.Status != "merging" && !seen[u.ID]:
+		case u.Status != "merging":
 			ready = append(ready, u.Task)
 		}
 	}
@@ -55,8 +63,22 @@ func (e *Engine) upstreamsFirst(ctx context.Context, tx *core.Tx, t core.Thread,
 	return nil
 }
 
-// upstreamHeld says why upstream u keeps task's branch out of the queue ("" when it is merging or
-// may be queued now: handed in with no open review or decision gate).
+// standIn is what merges upstream u's commits: u itself, or, when its merge failed (blocked) and
+// the merge loop gave it a fix task not finished yet, that fix (merging it finishes u).
+func standIn(ctx context.Context, q core.DB, u core.BranchUpstream) (core.BranchUpstream, error) {
+	if u.Status != "blocked" {
+		return u, nil
+	}
+	fix, ok, err := core.OpenFix(ctx, q, u.ConversationID, u.ID)
+	if err != nil || !ok {
+		return u, err
+	}
+	return core.BranchUpstream{Task: fix, Depth: u.Depth, Via: u.Via}, nil
+}
+
+// upstreamHeld says why upstream u (or its fix, standIn) keeps task's branch out of the queue (""
+// when it is merging or may be queued now: handed in with no open review or decision gate, or
+// released by the merge loop after its merge failed).
 func upstreamHeld(ctx context.Context, tx *core.Tx, task core.Task, u core.BranchUpstream) (string, error) {
 	switch u.Status {
 	case "merging":
@@ -68,12 +90,24 @@ func upstreamHeld(ctx context.Context, tx *core.Tx, task core.Task, u core.Branc
 		if err != nil || len(gates) == 0 {
 			return "", err
 		}
-		return fmt.Sprintf("上游 %s（%s）的%s还没结束，等它通过", u.ID, u.ClaimedBy, gateWord(gates[0])), nil
+		return fmt.Sprintf("%s的%s还没结束，等它通过", upstreamName(u), gateWord(gates[0])), nil
+	case "blocked":
+		released, err := cancelledUnmerged(ctx, tx, u.ConversationID, u.ID)
+		if err != nil || released {
+			return "", err
+		}
+		return fmt.Sprintf("%s现在是 blocked：先处理好它，再重新 enqueue_merge(task_id=%s)", upstreamName(u), task.ID), nil
 	}
-	if u.Status == "blocked" {
-		return fmt.Sprintf("上游 %s（%s）现在是 blocked（多半是合并没成功被释放）：先处理好再 enqueue_merge(task_id=%s)", u.ID, u.ClaimedBy, u.ID), nil
+	return fmt.Sprintf("%s现在是 %s，还没提交审查", upstreamName(u), u.Status), nil
+}
+
+// upstreamName names an upstream in a refusal, a fix standing in for one by its parent too.
+func upstreamName(u core.BranchUpstream) string {
+	who := orDefault(u.ClaimedBy, u.Assignee)
+	if u.Kind == "fix" && u.Parent != "" {
+		return fmt.Sprintf("上游 %s 合并没成功，它的修复任务 %s（%s）", u.Parent, u.ID, who)
 	}
-	return fmt.Sprintf("上游 %s（%s）现在是 %s，还没提交审查", u.ID, orDefault(u.ClaimedBy, u.Assignee), u.Status), nil
+	return fmt.Sprintf("上游 %s（%s）", u.ID, who)
 }
 
 // endedNote is the way out for an upstream that will never merge: the member reverts its commits,
@@ -112,10 +146,20 @@ func (e *Engine) upstreamHold(ctx context.Context, t core.Thread, entry core.Mer
 		return "", false, err
 	}
 	var missing *core.BranchUpstream
-	for i, u := range ups {
-		switch pos := queuedAt(queue, u.ID); {
+	for _, u := range ups {
+		if pos := queuedAt(queue, u.ID); pos >= 0 {
+			if pos < entry.Position {
+				return "", true, nil
+			}
+			continue
+		}
+		s, err := standIn(ctx, e.core.Pool, u)
+		if err != nil {
+			return "", false, err
+		}
+		switch pos := queuedAt(queue, s.ID); {
 		case pos < 0 && missing == nil:
-			missing = &ups[i]
+			missing = &s
 		case pos >= 0 && pos < entry.Position:
 			return "", true, nil
 		}
@@ -126,8 +170,8 @@ func (e *Engine) upstreamHold(ctx context.Context, t core.Thread, entry core.Mer
 	if missing.Status == "failed" || missing.Status == "cancelled" {
 		return endedNote(task, *missing), false, nil
 	}
-	return fmt.Sprintf("上游 %s（%s，%s）还没合并，队列里也没有它的合并条目：等 %s 合并完成后再 enqueue_merge(task_id=%s)",
-		missing.ID, missing.ClaimedBy, missing.Status, missing.ID, task.ID), false, nil
+	return fmt.Sprintf("%s还没合并（%s），队列里也没有它的合并条目：等它能合并（提交了审查、关卡已过，或合并失败后已处理好）再 enqueue_merge(task_id=%s)，平台会先把它入队",
+		upstreamName(*missing), missing.Status, task.ID), false, nil
 }
 
 // queuedAt is the position of task id's first active entry in queue (-1 when it has none).
