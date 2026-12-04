@@ -392,6 +392,10 @@ queued ──开工──► running ◄──► waiting（有等你处理的�
 5. 红 → 条目 `ci_failed`，按失败的 check 生成修复任务回池（`kind: fix`，role = 原任务岗位，优先该成员），附上失败 check 的名称、摘要和日志链接（Checks API `output.summary`）。
 6. 结束删除 `mq/*` 分支；任务 `done`；主任务打勾判断；发 `merge.*` 事件（机房的“合并队列”面板）。
 
+修复之后（#114 P12）：平台建的修复任务（`kind: fix`，`created_by: platform`）审查通过后自动入队；修复完成（合并了，或没有提交直接 done）后，被挡住的原任务自动重新入队（提交已在讨论串分支里的直接记 done），并通知组长；入队失败时原任务保持 `blocked` 并通知组长。防打转：原任务最近一个修复任务没有提交就完成（`merged` 为空）、原任务重新合并又失败（冲突或 CI 失败）时，不再自动派修复，原任务保持 `blocked`，通知组长接手。
+
+组长回合结束时的检查（#114，事件驱动，没有周期扫描）：讨论串没有任何东西在推进（没有进行中或可领取的任务、合并队列空、没有会话在回合中、没有有效的定时唤醒、待答卡片或限速等待）时，给组长发一次提醒，点名 blocked 的任务和审查已通过等 `enqueue_merge` 的任务、没做完的主任务、没开 PR 的合并；任务都结束了就改发收尾提醒。同一段停滞只发一次（`at_threads.stalled_note_at`，和守护进程重启后的检查共用）。不停滞时再看并行度（P1）：只有一个任务在动、同岗位有至少两个空闲成员、计划没做完，就提醒组长再拆（`parallel_note_key` 去重，任务 done 时也检查）。还没有任何任务的讨论串（组长在和用户对话）两种提醒都不发。
+
 ### 8.3 CI（GitHub Checks）
 
 - 项目设置 `ci`: `{mode: off|checks|background, required: ["verify", "integration"], appear_timeout_s: 300, timeout_s: 3600}`。`required` 为空 = 所有 check 都要通过。

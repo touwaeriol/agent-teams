@@ -103,3 +103,34 @@ func TestLeadTurnEndNotesStall(t *testing.T) {
 	}
 	newestEvent(t, tm.w, th, "（平台）收尾提醒", core.EventCheck)
 }
+
+// TestStallSkipsParallelNote: a stalled thread gets the stalled note and no low-parallelism note,
+// on its first turn end nor on the next; a thread without any task gets neither.
+func TestStallSkipsParallelNote(t *testing.T) {
+	tm := parallelTeam(t, 3)
+	empty, lead2 := tm.openThread(t, "Talk", nil)
+	tm.leadTurnEnds(t, lead2)
+	if n := tm.parallelNotes(t, empty.ID); n != 0 {
+		t.Fatalf("parallel note in a thread without tasks: %d", n)
+	}
+	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND (meta->>'stalled')::boolean`, empty.ID); n != 0 {
+		t.Fatalf("stalled note in a thread without tasks: %d", n)
+	}
+
+	th, lead := tm.openThread(t, "One", nil)
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "build the api", "main": "做"})
+	startTask(t, tm, "dev-1", "build the api")
+	if _, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_tasks SET status = 'blocked' WHERE conversation_id = $1`, th.ID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		tm.leadTurnEnds(t, lead)
+	}
+	lead.expectSend(stallMark)
+	if n := tm.parallelNotes(t, th.ID); n != 0 {
+		t.Fatalf("parallel notes in a stall: %d", n)
+	}
+	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND (meta->>'stalled')::boolean`, th.ID); n != 1 {
+		t.Fatalf("stalled notes = %d", n)
+	}
+}

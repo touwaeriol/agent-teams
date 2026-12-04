@@ -16,8 +16,8 @@ import (
 // LeadTurnEnded runs in the transaction of a lead's turn_ended, after the delivery engine's: the
 // checks of a thread its lead stopped working on.
 func (s *Scheduler) LeadTurnEnded(ctx context.Context, tx *core.Tx, threadID string) error {
-	if err := s.noteStall(ctx, tx, threadID); err != nil {
-		return err
+	if stall, err := s.noteStall(ctx, tx, threadID); err != nil || stall {
+		return err // a stalled thread has its note: no parallelism note on top
 	}
 	return s.CheckParallel(ctx, tx, threadID)
 }
@@ -44,24 +44,25 @@ const stalled = `SELECT EXISTS (SELECT 1 FROM at_threads th JOIN at_projects p O
 	AND EXISTS (SELECT 1 FROM at_tasks k WHERE k.conversation_id = th.id) AND NOT ` + driving + `)`
 
 // noteStall tells the lead of a stalled thread what waits for it, once per stall
-// (orchestrator.ClaimTurnStall: the next note waits for a user message or a task, merge or CI event).
-func (s *Scheduler) noteStall(ctx context.Context, tx *core.Tx, threadID string) error {
+// (orchestrator.ClaimTurnStall: the next note waits for a user message or a task, merge or CI
+// event). It reports whether the thread is stalled, noted now or before.
+func (s *Scheduler) noteStall(ctx context.Context, tx *core.Tx, threadID string) (bool, error) {
 	var stall bool
 	if err := tx.Gorm(ctx).Raw(stalled, threadID).Scan(&stall).Error; err != nil || !stall {
-		return err
+		return false, err
 	}
 	th, err := core.ThreadByID(ctx, tx, threadID)
 	if err != nil || th.Solo() {
-		return ignoreMissing(err) // a session's employee idles while it waits for the user
+		return false, ignoreMissing(err) // a session's employee idles while it waits for the user
 	}
 	if claimed, err := orchestrator.ClaimTurnStall(ctx, tx, threadID); err != nil || !claimed {
-		return err
+		return true, err
 	}
 	text, title, err := stallNote(ctx, tx, th)
 	if err != nil {
-		return err
+		return true, err
 	}
-	return s.leadNote(ctx, tx, th, text, map[string]any{"stalled": true}, core.SystemEvent{Type: core.EventCheck, Title: title})
+	return true, s.leadNote(ctx, tx, th, text, map[string]any{"stalled": true}, core.SystemEvent{Type: core.EventCheck, Title: title})
 }
 
 const (
