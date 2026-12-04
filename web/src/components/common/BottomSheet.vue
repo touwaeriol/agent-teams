@@ -44,7 +44,7 @@ const draggable = computed(() => form.value !== "card");
 const titleId = useId();
 
 const body = ref<HTMLElement | null>(null);
-const box = ref({ height: 0, safeTop: 0 });
+const box = ref({ height: 0, safeTop: 0, keyboard: false });
 const dragH = ref<number | null>(null);
 
 const detents = computed(() => detentHeights({ ...box.value, platform, pane: pane.value }));
@@ -61,8 +61,15 @@ const motion = computed(() => (reduced.value ? { in: "at-fade at-fade-in", out: 
 
 // Measure the box (visible viewport or segment) and the top inset the detents leave free.
 let observer: ResizeObserver | null = null;
-const measure = (el: HTMLElement) => (box.value = { height: el.clientHeight, safeTop: parseFloat(getComputedStyle(el).paddingTop) || 0 });
-const { mounted, zIndex, layer, panel, close, onLeft: unmount } = useModalLayer(open, {
+function measure(el: HTMLElement) {
+  // The keyboard resizes the layer (it is the visible viewport), so this runs when it comes up or goes.
+  box.value = { height: el.clientHeight, safeTop: parseFloat(getComputedStyle(el).paddingTop) || 0, keyboard: "keyboard" in document.documentElement.dataset };
+}
+const { mounted, zIndex, layer, panel, close, onLeft } = useModalLayer(open, {
+  onLeft() {
+    dragH.value = null;
+    emit("closed");
+  },
   onOpen(el) {
     measure(el);
     observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => measure(el));
@@ -74,12 +81,6 @@ const { mounted, zIndex, layer, panel, close, onLeft: unmount } = useModalLayer(
   },
 });
 watch(behind, (v) => document.documentElement.classList.toggle("at-sheet-behind", v));
-
-function onLeft() {
-  unmount();
-  dragH.value = null;
-  emit("closed");
-}
 
 // Drag: pointer events on the grabber and the title bar (touch-action: none), touch events on the
 // content so it scrolls until it is at the top and a further pull down moves the sheet instead.

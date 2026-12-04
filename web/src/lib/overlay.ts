@@ -1,7 +1,7 @@
 // What every modal layer of ours (BottomSheet, ActionSheet) shares: the stack of open layers that the
 // Android back button and Esc close from the top (closeTopOverlay, for the back order of #107 t6),
 // a background the user cannot reach while a layer is open (inert; aria-hidden + no pointer events
-// where inert is missing, iOS < 15.5) and Tab kept inside the panel. Haptics: lib/haptics.ts.
+// where inert is missing: iOS 15.4 and older, inert ships in Safari 15.5) and Tab kept inside the panel. Haptics: lib/haptics.ts.
 
 interface Layer {
   close: () => void;
