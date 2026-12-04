@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { EmployeeBrief, OfficeSnapshot, ThreadView } from "@/api/views";
 import { saveView, storedView, typeName } from "@/components/app/deliverables/browser";
-import { closedNote, detailViewOf, reopenHint, typingLine } from "@/components/app/thread/detail";
+import { closedBar, detailViewOf, reopenHint, typingLine } from "@/components/app/thread/detail";
 import { openPrMode, prLines, queueLines } from "@/components/app/threadviews/delivery";
 import { memberStatusLine } from "@/components/app/threadviews/members";
 import { fileUrl, frameSandbox, hasPicture, isHosted, markdownUrl, renderLabel } from "@/lib/artifacts";
@@ -51,10 +51,12 @@ describe("thread panel", () => {
     expect(typingLine(t("review", "idle", { merge_policy: "manual" }))).toBeNull();
     expect(typingLine(t("done", null))).toBeNull();
   });
-  it("closes the message box of an archived thread only; done and failed ones reopen with a message", () => {
-    expect(closedNote({ status: "archived" })).toEqual({ text: "讨论串已归档，取消归档后再继续", unarchive: true });
-    expect(closedNote({ status: "done" })).toBeNull();
-    expect(closedNote({ status: "running" })).toBeNull();
+  it("shows the closed bar for resolved and archived threads (a session's done keeps its hint); failed ones reopen with a message", () => {
+    expect(closedBar({ status: "archived" })).toEqual({ kind: "archived", title: "此讨论串已归档", sub: null, step: "unarchive", action: "取消归档" });
+    expect(closedBar({ status: "done" })).toEqual({ kind: "done", title: "此讨论串已解决。", sub: "发送一条消息即可重新打开。", step: "reopen", action: "重新打开" });
+    expect(closedBar({ status: "done" }, true)).toBeNull();
+    expect(closedBar({ status: "archived" }, true)?.kind).toBe("archived");
+    for (const status of ["running", "failed", "paused", "review"] as const) expect(closedBar({ status })).toBeNull();
     expect(reopenHint({ status: "done" })).toBe("发送消息会重新打开讨论串");
     expect(reopenHint({ status: "failed" })).toBe("发送消息会重新打开讨论串");
     expect(reopenHint({ status: "archived" })).toBeNull();
