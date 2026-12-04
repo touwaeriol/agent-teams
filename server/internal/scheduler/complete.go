@@ -178,11 +178,24 @@ func (s *Scheduler) passed(ctx context.Context, tx *core.Tx, th core.Thread, par
 		return s.doneUnchanged(ctx, tx, th, parent, passedText(parent, gate))
 	}
 	if parent.Status == "decision" {
-		if _, err := s.setStatus(ctx, tx, parent, "review"); err != nil {
+		if parent, err = s.setStatus(ctx, tx, parent, "review"); err != nil {
 			return err
 		}
 	}
-	return s.notifyResult(ctx, tx, th, parent, passedText(parent, gate)+"\n分支："+parent.Branch)
+	text := passedText(parent, gate) + "\n分支：" + parent.Branch
+	if parent.MergeFix() {
+		text += s.enqueueFix(ctx, tx, th, parent)
+	}
+	return s.notifyResult(ctx, tx, th, parent, text)
+}
+
+// enqueueFix queues a merge fix that passed its gates at once: queueing it is all the lead would
+// do. A refusal is left to the lead.
+func (s *Scheduler) enqueueFix(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task) string {
+	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return s.EnqueueFix(ctx, sub, th, task) }); err != nil {
+		return fmt.Sprintf("\n平台建的合并修复任务自动入队失败（%v），请 enqueue_merge(task_id=%s)。", err, task.ID)
+	}
+	return "\n平台建的合并修复任务，已自动进合并队列，不用再 enqueue_merge。"
 }
 
 // doneUnchanged: a task that passed its gates (or has none) without pushing a commit (research,
@@ -374,6 +387,11 @@ func (s *Scheduler) finish(ctx context.Context, tx *core.Tx, task core.Task, fin
 	}
 	if err := s.AfterFinish(ctx, tx, task); err != nil {
 		return task, err
+	}
+	if final == "done" {
+		if err := s.CheckParallel(ctx, tx, task.ConversationID); err != nil {
+			return task, err
+		}
 	}
 	return task, s.kickTaskAfter(ctx, tx, task)
 }

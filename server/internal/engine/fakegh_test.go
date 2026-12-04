@@ -222,7 +222,7 @@ func (f *fakeGitHub) compare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := f.relation(base, head)
-	if base == head || (strings.HasPrefix(base, "sha-merge-") && (head == "sha-main" || head == "sha-web-main" || head == "sha-web-dev")) {
+	if status == "identical" || status == "behind" || (strings.HasPrefix(base, "sha-merge-") && (head == "sha-main" || head == "sha-web-main" || head == "sha-web-dev")) {
 		write(w, 200, map[string]any{"ahead_by": 0, "files": []any{}, "status": status})
 		return
 	}

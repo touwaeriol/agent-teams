@@ -3062,3 +3062,40 @@ func messageRows(t *testing.T, db *sql.DB) string {
 	}
 	return out
 }
+
+// TestParallelNoteMigration: 00750 adds at_threads.parallel_note_key (the low-parallelism state
+// the lead was told about, #114), NULL on existing threads; Down drops it.
+func TestParallelNoteMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 730); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title) VALUES ('th1', 'p1', 'u1', 1, 't')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.UpTo(ctx, 750); err != nil {
+		t.Fatal(err)
+	}
+	var key sql.NullString
+	if err := db.QueryRow(`SELECT parallel_note_key FROM at_threads WHERE id = 'th1'`).Scan(&key); err != nil || key.Valid {
+		t.Fatalf("existing thread %v %v", key, err)
+	}
+	if _, err := p.DownTo(ctx, 730); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT parallel_note_key FROM at_threads`); err == nil {
+		t.Fatal("at_threads.parallel_note_key survived down")
+	}
+}

@@ -249,3 +249,51 @@ func TestCarryingEachOtherAfterConflict(t *testing.T) {
 			tm.taskRow(t, th.ID, fix).Status == "done"
 	})
 }
+
+// TestUpstreamFixOfFix: an upstream's fix that conflicts again gets a fix of its own. The newest
+// fix stands in for the upstream (named by the member it is reserved for while unclaimed), and
+// enqueue_merge of the downstream once it is handed in queues it first: everything ends merged.
+func TestUpstreamFixOfFix(t *testing.T) {
+	tm, gh, th, lead := reviewedTeam(t, "soft-fix-chain@example.com")
+	tm.softTask(t, gh, th, "t1", "dev-2", "review", "sha-up")
+	tm.softTask(t, gh, th, "t2", "dev-1", "review", "sha-down", "t1")
+	gh.setConflict("o/r", "thread/1/dev-2", true)
+	fixOf := func(parent string) string {
+		t.Helper()
+		var id string
+		eventually(t, "fix of "+parent, func() bool {
+			_ = tm.w.e.Core.Pool.Gorm(tm.w.ctx).Raw(`SELECT id FROM at_tasks WHERE thread_id = ? AND kind = 'fix' AND parent = ?`, th.ID, parent).Scan(&id).Error
+			return id != ""
+		})
+		return id
+	}
+	handIn := func(id, sha string) {
+		t.Helper()
+		gh.setRef("thread/1/dev-2", sha)
+		tm.sql(t, `UPDATE at_tasks SET status = 'review', claimed_by = 'dev-2', reserved_for = '', branch = 'thread/1/dev-2',
+			pushed = jsonb_build_object('o/r', $3::text) WHERE thread_id = $1 AND id = $2`, th.ID, id, sha)
+	}
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t1"})
+	f := fixOf("t1")
+	handIn(f, "sha-fix")
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": f})
+	f2 := fixOf(f)
+	eventually(t, "the fix blocked", func() bool { return tm.taskRow(t, th.ID, f).Status == "blocked" })
+	tm.sql(t, `UPDATE at_tasks SET claimed_by = '', status = 'pending', reserved_for = 'dev-2' WHERE thread_id = $1 AND id = $2`, th.ID, f2)
+
+	res := lead.call("enqueue_merge", map[string]any{"task_id": "t2"})
+	if text := fmt.Sprint(res.Content); res.Ok || !strings.Contains(text, "上游 t1 合并没成功，它的修复任务 "+f2+"（dev-2）") {
+		t.Fatalf("enqueue t2 while the fix of the fix is open: ok=%v %s", res.Ok, text)
+	}
+	gh.setConflict("o/r", "thread/1/dev-2", false)
+	handIn(f2, "sha-fix2")
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t2"})
+	eventually(t, "all merged", func() bool {
+		for _, id := range []string{"t1", f, f2, "t2"} {
+			if tm.taskRow(t, th.ID, id).Status != "done" {
+				return false
+			}
+		}
+		return true
+	})
+}
