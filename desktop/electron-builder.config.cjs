@@ -3,7 +3,8 @@
 // and still succeeds.
 //
 //   Mac signing:      CSC_LINK (+ CSC_KEY_PASSWORD)            Developer ID Application .p12
-//   Mac notarization: APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
+//   Mac notarization: APPLE_API_KEY (.p8 path), APPLE_API_KEY_ID, APPLE_API_ISSUER
+//                     or APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
 //   Windows (.pfx):   WIN_CSC_LINK (+ WIN_CSC_KEY_PASSWORD)     or CSC_LINK on a Windows runner
 //   Windows (Azure Artifact Signing): AZURE_SIGN_ENDPOINT, AZURE_SIGN_ACCOUNT, AZURE_SIGN_PROFILE
 //                                     + AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET

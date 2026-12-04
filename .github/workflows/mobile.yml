@@ -1,0 +1,172 @@
+# Mobile client (mobile/).
+#
+#   - Every push that touches mobile/ or clients/: Android debug APK + iOS simulator build, so every
+#     change to the shell is known to compile.
+#   - A tag mobile-v<version> (equal to mobile/package.json "version"), or Run workflow on the Actions
+#     page: the iOS app is archived, signed for the App Store and uploaded to TestFlight. The build
+#     number is this workflow's run number, so every upload is a new build of that version.
+#     Release: bump mobile/package.json, commit, `git tag mobile-v0.2.0 && git push --tags`.
+#
+# Secrets for TestFlight (Settings → Secrets and variables → Actions):
+#   APPLE_TEAM_ID            10-character team ID
+#   ASC_API_KEY_ID           App Store Connect API key ID (role App Manager or higher)
+#   ASC_API_ISSUER_ID        its issuer ID
+#   ASC_API_KEY_P8           the AuthKey_<id>.p8 file's text
+#   IOS_DIST_P12             Apple Distribution certificate + key, .p12 as base64
+#   IOS_DIST_P12_PASSWORD    its password
+#   IOS_PROVISION_PROFILE    App Store provisioning profile for ai.prophey.agentteams, base64
+
+name: Mobile
+
+on:
+  push:
+    branches: ['**']   # without it, a trigger that lists tags ignores branch pushes
+    paths: ['mobile/**', 'clients/**', '.github/workflows/mobile.yml']   # not applied to tag pushes
+    tags: ['mobile-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: mobile
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm test
+      - run: npm run sync -- android
+      - run: ./gradlew assembleDebug
+        working-directory: mobile/android
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agent-teams-android-debug
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run sync -- ios
+      - run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+        working-directory: mobile/ios/App
+
+  testflight:
+    if: startsWith(github.ref, 'refs/tags/mobile-v') || github.event_name == 'workflow_dispatch'
+    # App Store uploads must be built with the current iOS SDK (Xcode 26 since April 2026).
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+      ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/mobile-v')
+        run: test "mobile-v$(node -p 'require("./package.json").version')" = "${GITHUB_REF_NAME}"
+      - run: npm ci
+      - run: npm test
+      - run: npm run sync -- ios
+      - name: Signing keychain, profile and API key
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          IOS_DIST_P12: ${{ secrets.IOS_DIST_P12 }}
+          IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+          IOS_PROVISION_PROFILE: ${{ secrets.IOS_PROVISION_PROFILE }}
+        run: |
+          for v in APPLE_TEAM_ID ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_P8 IOS_DIST_P12 IOS_DIST_P12_PASSWORD IOS_PROVISION_PROFILE; do
+            [ -n "${!v}" ] || { echo "::error::secret $v is not set"; exit 1; }
+          done
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          kcpass=$(openssl rand -hex 16)
+          security create-keychain -p "$kcpass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$kcpass" "$keychain"
+          printf '%s' "$IOS_DIST_P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          security import "$RUNNER_TEMP/dist.p12" -P "$IOS_DIST_P12_PASSWORD" -f pkcs12 -k "$keychain" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -k "$kcpass" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain"
+
+          profile="$RUNNER_TEMP/profile.mobileprovision"
+          printf '%s' "$IOS_PROVISION_PROFILE" | base64 --decode > "$profile"
+          security cms -D -i "$profile" > "$RUNNER_TEMP/profile.plist"
+          uuid=$(/usr/libexec/PlistBuddy -c 'Print UUID' "$RUNNER_TEMP/profile.plist")
+          name=$(/usr/libexec/PlistBuddy -c 'Print Name' "$RUNNER_TEMP/profile.plist")
+          for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+            mkdir -p "$dir" && cp "$profile" "$dir/$uuid.mobileprovision"
+          done
+          echo "PROFILE_NAME=$name" >> "$GITHUB_ENV"
+
+          printf '%s\n' "$ASC_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+      - name: Manual signing for the App target
+        working-directory: mobile/ios/App
+        # Only the App target's two configurations say CODE_SIGN_STYLE = Automatic; passing these on
+        # the xcodebuild command line instead would also apply them to the Swift packages, which fails.
+        run: |
+          pbx=App.xcodeproj/project.pbxproj
+          test "$(grep -c 'CODE_SIGN_STYLE = Automatic;' "$pbx")" = 2
+          perl -pi -e 's/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual; CODE_SIGN_IDENTITY = "Apple Distribution"; DEVELOPMENT_TEAM = $ENV{APPLE_TEAM_ID}; PROVISIONING_PROFILE_SPECIFIER = "$ENV{PROFILE_NAME}";/' "$pbx"
+      - name: Archive
+        working-directory: mobile/ios/App
+        run: |
+          version=$(node -p 'require("../../package.json").version')
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" archive
+      - name: Upload to TestFlight
+        working-directory: mobile/ios/App
+        run: |
+          plist="$RUNNER_TEMP/ExportOptions.plist"
+          /usr/libexec/PlistBuddy \
+            -c 'Add :method string app-store-connect' \
+            -c 'Add :destination string upload' \
+            -c "Add :teamID string $APPLE_TEAM_ID" \
+            -c 'Add :signingStyle string manual' \
+            -c 'Add :signingCertificate string Apple Distribution' \
+            -c 'Add :provisioningProfiles dict' \
+            -c "Add :provisioningProfiles:ai.prophey.agentteams string $PROFILE_NAME" \
+            -c 'Add :manageAppVersionAndBuildNumber bool false' \
+            "$plist"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$plist" -exportPath "$RUNNER_TEMP/export" \
+            -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_API_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_API_ISSUER_ID"
+          echo "Uploaded $(node -p 'require("../../package.json").version') ($GITHUB_RUN_NUMBER); it shows in TestFlight once App Store Connect has processed it." >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove keychain and key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/dist.p12"

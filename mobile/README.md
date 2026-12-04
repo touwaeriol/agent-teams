@@ -12,7 +12,6 @@ mobile/
   host.js                 window.agentTeamsHost 的手机实现（见 ../clients/connect/README.md）
   scripts/build-www.mjs   ../clients/connect + host.js → www/（服务器页变成 index.html，build-info.js 记版本号），npm test 测它
   android/  ios/          Capacitor 生成的原生工程（已加麦克风、相机、相册权限说明，允许 http 服务器）
-  ci/mobile-build.yml     GitHub Actions：安卓 debug APK + iOS 模拟器构建，需要手动复制进 .github/workflows
 ```
 
 ## 怎么做的
@@ -29,7 +28,7 @@ mobile/
 | http 服务器 | 安卓 usesCleartextTraffic；iOS 只放开 WebView 里的 http 和局域网地址（NSAllowsArbitraryLoadsInWebContent + NSAllowsLocalNetworking）。 |
 | 返回键 | 安卓默认行为：能后退就后退，否则退出。 |
 
-还没做（第 2 期）：推送通知（自部署服务器需要我们的推送中转）、安卓附件下载、深链接、图标和启动图、签名与上架。站点页面里同样能拿到 Capacitor 桥（`allowNavigation` 的副作用），只用了 CapacitorHttp 和 CapacitorCookies。
+还没做（第 2 期）：推送通知（自部署服务器需要我们的推送中转）、安卓附件下载、深链接、图标和启动图、安卓签名与上架。站点页面里同样能拿到 Capacitor 桥（`allowNavigation` 的副作用），只用了 CapacitorHttp 和 CapacitorCookies。
 
 ## 本地开发
 
@@ -45,3 +44,31 @@ npm run ios           # 打开 Xcode
 ```
 
 选择页本身的逻辑和文字在 `../clients/connect`，测试在 `desktop/src/servers.test.ts`。
+
+## CI、签名与 TestFlight
+
+`.github/workflows/mobile.yml`：每次改动 mobile/ 或 clients/ 都构建安卓 debug APK 和 iOS 模拟器版；打标签 `mobile-v<版本>`（等于 package.json 的 version）或在 Actions 页手动 Run workflow 时，在 GitHub 的 macOS 机器上打 Release 包、用 Apple Distribution 签名并上传 TestFlight，build 号 = 这个工作流的运行序号。不需要本地 Mac。
+
+需要的 Secrets（macOS 公证也用前四个）：
+
+| Secret | 内容 |
+| --- | --- |
+| `APPLE_TEAM_ID` | 10 位团队 ID |
+| `ASC_API_KEY_ID`、`ASC_API_ISSUER_ID` | App Store Connect API 密钥（团队密钥，App Manager 或以上）的 Key ID、Issuer ID |
+| `ASC_API_KEY_P8` | `AuthKey_<id>.p8` 的全文 |
+| `IOS_DIST_P12`、`IOS_DIST_P12_PASSWORD` | Apple Distribution 证书 + 私钥的 .p12（base64）和密码 |
+| `IOS_PROVISION_PROFILE` | `ai.prophey.agentteams` 的 App Store 描述文件（base64），名字随意，CI 从文件里读 |
+
+没有 Mac 时用 openssl（Git Bash 或 Linux）做证书：私钥和 CSR → 后台上传 CSR 下载 .cer → 合成 .p12。Developer ID Application（桌面版，Secrets `MAC_CSC_LINK`）可以用同一个 CSR：
+
+```bash
+openssl genrsa -out signing.key 2048
+openssl req -new -key signing.key -out signing.csr -subj "/emailAddress=<邮箱>/CN=<名字>/C=CN"
+# 后台申请证书后：
+openssl x509 -inform der -in distribution.cer -out distribution.pem
+openssl pkcs12 -export -inkey signing.key -in distribution.pem -out ios-dist.p12 \
+  -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -passout pass:<密码>   # 新版默认算法 macOS 钥匙串导入不了
+base64 -w0 ios-dist.p12   # → IOS_DIST_P12
+```
+
+App Store Connect 里要先建好这个 Bundle ID 的 App 记录，否则上传报找不到 App。Info.plist 写了 `ITSAppUsesNonExemptEncryption = false`（只用系统 HTTPS），TestFlight 不再每个 build 问出口合规。
