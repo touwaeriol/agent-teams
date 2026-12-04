@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // #81 K4: the phone header is back (#107; ☰ before) · the page's centre · round buttons. On the project chat the centre
-// is the project leading to its overview and the right button opens the overview with what waits
+// is the project capsule (the 切换项目 sheet) and the right button opens the overview with what waits
 // on the user; on a thread the centre is 「项目名 ›」 over the thread capsule (the thread menu) and the
 // right button goes back to the list (toList: covered with the history length in
 // mobileKeepAlive.test.ts). From md up the headers stay as they were.
@@ -47,14 +47,17 @@ afterEach(() => {
 });
 
 describe("phone header of the project chat", () => {
-  it("leads the project to its overview and opens the overview from the right, with a waiting badge", async () => {
+  it("opens the project switcher sheet from the capsule and the overview from the right, with a waiting badge", async () => {
     screen(true);
     const w = mountWith(MainHeader, { project, threads: [], panel: "none" });
     await flushPromises();
     expect(w.find("[data-desktop-header]").exists()).toBe(false);
     const bar = w.get("[data-mobile-topbar]");
-    expect(bar.get("[data-project-badge]").attributes("href")).toBe("/projects/p1/overview");
-    expect(bar.text()).toContain("agent team");
+    const capsule = bar.get("[data-project-capsule]");
+    expect(capsule.text()).toContain("agent team");
+    await capsule.trigger("click");
+    await flushPromises();
+    expect(document.querySelector("[data-project-switch-list]")?.textContent).toContain("agent team 项目首页");
     expect(bar.get("[data-waiting-badge]").text()).toBe("3"); // q1, q4 and the thread to accept
     await bar.get("[data-overview-button]").trigger("click");
     expect(w.emitted("overview")).toHaveLength(1);
@@ -67,10 +70,10 @@ describe("phone header of the project chat", () => {
     expect(w.find("[data-mobile-topbar]").exists()).toBe(false);
     const header = w.get("[data-desktop-header]");
     // Every labelled control, in order: the project switcher, then the header's buttons.
-    expect(header.findAll("[aria-label]").map((e) => e.attributes("aria-label"))).toEqual(["切换项目", "项目概览", "资料库", "收起讨论串", "办公室", "更多"]);
+    expect(header.findAll("[aria-label]").map((e) => e.attributes("aria-label"))).toEqual(["切换项目", "资料库", "收起讨论串", "办公室", "更多"]);
     expect(header.get('[aria-label="切换项目"]').text()).toContain("agent team");
     expect(header.find("[data-back-button]").exists()).toBe(false);
-    expect(header.find("[data-project-badge]").exists()).toBe(false);
+    expect(header.find("[data-project-capsule]").exists()).toBe(false);
   });
 });
 

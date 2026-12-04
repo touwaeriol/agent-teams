@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Main board: chat with the project coordinator in the middle, the thread list (→ thread
-// detail) in the resizable right panel. Phones get thread chips and the project overview
-// (?sheet=threads|library|schedules).
+// detail) in the resizable right panel. Phones get thread chips and the project overview sheet
+// (?sheet=threads|library|schedules); medium windows have that overview in the list column (ProjectShell).
 // /projects/:pid/settings[/:section] opens the project settings dialog over the board.
 import { $t } from "@/i18n";
 import { computed, nextTick, ref, watch, watchEffect } from "vue";
@@ -33,11 +33,12 @@ import MobileOverview from "./main/MobileOverview.vue";
 import ThreadChips from "./main/ThreadChips.vue";
 import { COORDINATOR_COMPACT, PANEL_DEFAULT, PANEL_MIN, PANEL_WIDE, roomForChat } from "@/lib/panelWidth";
 import { useElementWidth, usePanelWidth } from "@/components/app/usePanelWidth";
-import { overviewTabOf, type OverviewTab } from "@/lib/overviewTab";
+import { overviewPlace, overviewTabOf, type OverviewTab } from "@/lib/overviewTab";
 import { sidePanelOf, threadPath, type SidePanel as Panel } from "./main/logic";
 import { provideActive } from "@/lib/active";
 import { goBackIf } from "@/lib/back";
 import { useMedia } from "@/lib/media";
+import { useNavMode } from "@/components/shell/nav";
 import { flushDrafts } from "@/lib/persist";
 import { useReminderAlerts } from "@/lib/reminders";
 
@@ -50,10 +51,13 @@ const route = useRoute();
 const router = useRouter();
 // The panel only shows from lg up (SidePanel); below that the chat has the whole width and a thread opens ThreadPage.
 const panelShown = useMedia("(min-width: 1024px)");
+const navMode = useNavMode();
+/** Without the list column or the thread panel (phones, short landscape windows) the overview is a sheet. */
+const overviewSheet = computed(() => overviewPlace(navMode.value, panelShown.value) === "sheet");
 const isActive = provideActive(() => props.active);
 watch(isActive, (on) => !on && flushDrafts());
 
-// Freeze pid, panel and sheet while hidden under ThreadPage so leaving ?sheet=threads for a thread does not unmount MobileOverview.
+// Freeze pid, panel and sheet while hidden under ThreadPage so leaving ?sheet=threads for a thread only hides the overview sheet.
 const pid = ref(String(route.params.pid ?? ""));
 const panel = ref<Panel>(sidePanelOf(route.query.panel));
 const sheet = ref<OverviewTab | null>(overviewTabOf(route.query.sheet));
@@ -208,18 +212,7 @@ watchEffect(() => {
     >
       <LibraryBrowser :pid="pid" variant="panel" :active="isActive" @close="setPanel('threads')" />
     </aside>
-    <MobileOverview
-      v-if="sheet"
-      :pid="pid"
-      :tab="sheet"
-      :threads="list"
-      :loading="threads.isLoading.value"
-      :user-id="me.data.value?.id ?? 'anon'"
-      :active="isActive"
-      @tab="setSheet"
-      @open="openThread"
-      @close="closeSheet"
-    />
+    <MobileOverview v-if="overviewSheet" :pid="pid" :tab="sheet" :title="project.data.value.name" :active="isActive" @tab="setSheet" @close="closeSheet" />
     <SchedulesDialog v-model:open="schedules" :pid="pid" />
     <ProjectSettingsDialog v-if="settings" :project="project.data.value" :section="section" @section="setSection" @close="router.push(`/projects/${pid}`)" />
   </div>

@@ -3,23 +3,38 @@
  * Project pages: the project sidebar, plus the user's and the project's live event streams. A full-screen page
  * (route meta.full: a deliverable, the office) hides the sidebar. Phones get the tab bar instead (ShellFrame).
  */
-import { computed } from "vue";
+import { $t } from "@/i18n";
+import { computed, ref, watch, type Component } from "vue";
 import { useRoute } from "vue-router";
+import { overviewPlace, overviewTabOf, type OverviewTab } from "@/lib/overviewTab";
 import { useProjectEvents, useUserEvents } from "@/api/sse";
 import type { UserView } from "@/api/views";
 import ProjectSidebar from "./ProjectSidebar.vue";
+import { useNavMode } from "./nav";
 import ShellFrame from "./ShellFrame.vue";
 
-defineProps<{ me: UserView }>();
+/** `overview`: the project's overview for the list column (pages/main/OverviewPane, handed in by the router). */
+defineProps<{ me: UserView; overview?: Component }>();
 const route = useRoute();
 const pid = computed(() => (typeof route.params.pid === "string" ? route.params.pid : undefined));
 useUserEvents(true);
 useProjectEvents(pid);
 const full = computed(() => route.meta.full === true);
+// Beside the rail (design #107 §2) the list column inside a project is its overview, not the project list
+// (‹ 项目 at its top goes back to that). ?sheet= picks the tab, as it opens the phone's sheet.
+const mode = useNavMode();
+const column = computed(() => (overviewPlace(mode.value, false) === "column" && !full.value ? pid.value : undefined));
+const tab = ref<OverviewTab>("threads");
+watch(() => route.query.sheet, (s) => (tab.value = overviewTabOf(s) ?? tab.value), { immediate: true });
 </script>
 
 <template>
   <ShellFrame>
-    <template #nav><ProjectSidebar v-if="!full" :me="me" /></template>
+    <template #nav>
+      <aside v-if="column && overview" :aria-label="$t('项目概览')" class="flex h-full w-[300px] flex-col border-r bg-panel min-[860px]:w-[360px]" data-overview-column>
+        <component :is="overview" v-model:tab="tab" :pid="column" variant="pane" />
+      </aside>
+      <ProjectSidebar v-else-if="!full" :me="me" />
+    </template>
   </ShellFrame>
 </template>

@@ -91,12 +91,23 @@ const safeLeft = () => parseFloat(getComputedStyle(document.documentElement).get
 export function useBackGestures(page: Ref<HTMLElement | null>) {
   const router = useRouter();
   const info = usePlatform();
+  const mode = useNavMode();
   const path = () => router.currentRoute.value.path;
   const canGoBack = () => parentOf(path()) !== null;
   const back = () => void goBack(router);
+  /** Back, resolved once the router has finished the move (or after a second if nothing moved). */
+  const backAndSettle = () =>
+    new Promise<void>((done) => {
+      const finish = () => (off(), clearTimeout(timer), done());
+      const off = router.afterEach(finish);
+      const timer = setTimeout(finish, 1000);
+      back();
+    });
   const stops: (() => void)[] = [];
   onMounted(() => {
-    if (ownsEdgeSwipe(info)) stops.push(installEdgeSwipe(window, { page: () => page.value, canGoBack, goBack: back, reducedMotion: prefersReducedMotion, inset: safeLeft }));
+    // The edge swipe drags the whole page column: only in the one-column layout, where that column is the page.
+    const swipeBack = () => !mode.value.list && canGoBack();
+    if (ownsEdgeSwipe(info)) stops.push(installEdgeSwipe(window, { page: () => page.value, canGoBack: swipeBack, goBack: backAndSettle, reducedMotion: prefersReducedMotion, inset: safeLeft }));
     stops.push(
       installBackButton(window, {
         canGoBack,

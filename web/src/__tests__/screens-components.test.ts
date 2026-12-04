@@ -3,7 +3,7 @@
 // dialog tabs, the 全部放行 confirmation, the library's view toggle and rows, signed-text fetches.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { defineComponent, h, type Component } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import LibraryBrowser from "@/components/app/deliverables/LibraryBrowser.vue";
@@ -13,6 +13,7 @@ import MembersView from "@/components/app/threadviews/MembersView.vue";
 import ThreadViewDialog from "@/components/app/threadviews/ThreadViewDialog.vue";
 import { useText } from "@/pages/design/viewer";
 import MobileOverview from "@/pages/main/MobileOverview.vue";
+import OverviewPane from "@/pages/main/OverviewPane.vue";
 import PanelList from "@/pages/main/PanelList.vue";
 import { foldedKey } from "@/lib/threadList";
 import { resetSeenCache } from "@/lib/deliverableStrip";
@@ -266,34 +267,59 @@ describe("PanelList", () => {
   });
 });
 
-describe("MobileOverview", () => {
-  it("segmented 讨论串 / 资料库 / 定时任务 with search on the right", async () => {
-    stubApi({ "/deliverables": { items: [], storage_bytes: 0 }, "/waiting": { questions: [], reviews: [] }, "/schedules": [] });
+describe("OverviewPane", () => {
+  it("segmented 讨论串 / 资料库 / 定时任务 with search beside it; the column variant adds ‹ 项目", async () => {
     const threads = [thread(1, { title: "部署", status: "done" }), thread(2, { title: "接口", status: "review" })];
-    const w = mountWith(MobileOverview, { pid: "p1", tab: "threads", threads, loading: false, userId: "u1" });
+    stubApi({ "/deliverables": { items: [], storage_bytes: 0 }, "/waiting": { questions: [], reviews: [] }, "/schedules": [], "/threads": threads });
+    const w = mountWith(OverviewPane, { pid: "p1", variant: "sheet", tab: "threads", "onUpdate:tab": (t: string) => w.setProps({ tab: t }) });
     await flushPromises();
     const tabs = w.findAll("[role=tab]");
     expect(tabs.map((t) => t.text())).toEqual(["讨论串", "资料库", "定时任务"]);
     expect(tabs[0].attributes("aria-selected")).toBe("true");
     expect(w.findAll("section[data-group]").map((s) => s.attributes("data-group"))).toEqual(["waiting", "done"]);
     expect(w.find("[data-group=done] [data-row][data-compact]").exists()).toBe(true);
-    await w.get("header button[aria-label=搜索讨论串]").trigger("click");
+    await w.get("button[aria-label=搜索讨论串]").trigger("click");
     await w.get("input[aria-label=搜索讨论串]").setValue("部署");
     expect(w.text()).toContain("#1 部署");
     expect(w.text()).not.toContain("#2 接口");
     await tabs[2].trigger("click");
-    expect(w.emitted("tab")).toEqual([["schedules"]]);
-    await w.setProps({ tab: "schedules" });
     await flushPromises();
     expect(w.text()).toContain("还没有定时任务");
-    expect(w.find("header button[aria-label^=搜索]").exists()).toBe(false);
+    expect(w.find("button[aria-label^=搜索]").exists()).toBe(false);
     await w.setProps({ tab: "library" });
     await flushPromises();
     expect(w.text()).toContain("资料库还是空的");
     expect(w.find("input[placeholder=搜索资料库]").exists()).toBe(false);
-    await w.get("header button[aria-label=搜索资料库]").trigger("click");
+    await w.get("button[aria-label=搜索资料库]").trigger("click");
     expect(w.find("input[placeholder=搜索资料库]").exists()).toBe(true);
-    await w.get("header button[aria-label=关闭]").trigger("click");
+    expect(w.find('a[href="/projects"]').exists()).toBe(false);
+    await w.setProps({ variant: "pane" });
+    expect(w.get('header a[href="/projects"]').text()).toContain("项目");
+  });
+});
+
+describe("MobileOverview", () => {
+  it("is a sheet open while ?sheet= names a tab and the board is shown; ✕ asks to close, hiding does not", async () => {
+    stubApi({ "/waiting": { questions: [], reviews: [] }, "/threads": [] });
+    const width = window.innerWidth;
+    const resize = (v: number) => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: v });
+      window.dispatchEvent(new Event("resize"));
+    };
+    resize(390);
+    onTestFinished(() => resize(width));
+    const w = mountWith(MobileOverview, { pid: "p1", tab: "threads", title: "agent team" });
+    await flushPromises();
+    const sheet = () => document.querySelector('section[aria-label="项目概览"]');
+    expect(sheet()?.textContent).toContain("agent team");
+    sheet()!.querySelector<HTMLElement>('[role=tab]:nth-of-type(2)')!.click();
+    expect(w.emitted("tab")).toEqual([["library"]]);
+    await w.setProps({ active: false });
+    await flushPromises();
+    expect(w.emitted("close")).toBeUndefined();
+    await w.setProps({ active: true });
+    await flushPromises();
+    sheet()!.querySelector<HTMLElement>('button[aria-label="关闭"]')!.click();
     expect(w.emitted("close")).toHaveLength(1);
   });
 });

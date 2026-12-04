@@ -7,6 +7,8 @@
 // - Android (the app's back button and back gesture, through @capacitor/app): the menu or sheet on top closes first,
 //   then the keyboard, then one page back, then the 项目 tab, and only then "press again to exit".
 // The decisions are pure (edgeBack.test.ts); installEdgeSwipe and installBackButton wire them to the page.
+import { nativeHost } from "./host";
+import { closeTopOverlay, overlayCount } from "./overlay";
 import type { PlatformInfo } from "./platform";
 
 export const EDGE_PX = 20;
@@ -70,30 +72,24 @@ export function backStep(s: BackState): BackStep {
 
 // ---- Layers: things back closes before leaving the page -------------------------------------------------------
 
-const layers: (() => void)[] = [];
-
-/** A component's own menu or sheet registers how to close it while open; returns the unregister. */
-export function pushLayer(close: () => void): () => void {
-  layers.push(close);
-  return () => {
-    const i = layers.lastIndexOf(close);
-    if (i >= 0) layers.splice(i, 1);
-  };
-}
-
-/** Element Plus dialogs, drawers, message boxes and dropdowns that are on screen. */
+/** Element Plus dialogs, drawers, message boxes and dropdowns still on screen (ours are in lib/overlay.ts's stack). */
 const OPEN_POPUPS = ".el-overlay:not([style*='display: none']), .el-popper[aria-hidden='false'], .el-dropdown__popper[aria-hidden='false']";
 
-export const layerOpen = (doc: Document = document) => layers.length > 0 || doc.querySelector(OPEN_POPUPS) !== null;
+const popupOpen = (doc: Document) => doc.querySelector(OPEN_POPUPS) !== null;
 
-/** Closes the top layer: a registered one, else Element's own (Escape closes dialogs and menus, a press outside closes poppers). */
-export function closeLayer(doc: Document = document): void {
-  const close = layers.pop();
-  if (close) return close();
-  const target = doc.activeElement ?? doc.body;
-  target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
-  if (!doc.querySelector(OPEN_POPUPS)) return;
+export const layerOpen = (doc: Document = document) => overlayCount() > 0 || popupOpen(doc);
+
+/**
+ * Closes the top layer: our sheets and menus first (lib/overlay.ts), else Element's own (Escape closes dialogs and
+ * menus, a press outside closes poppers). False when nothing could be closed, so back moves on to the next step.
+ */
+export function closeLayer(doc: Document = document): boolean {
+  if (closeTopOverlay()) return true;
+  if (!popupOpen(doc)) return false;
+  (doc.activeElement ?? doc.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+  if (!popupOpen(doc)) return true;
   for (const type of ["mousedown", "mouseup", "click"]) doc.body.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+  return !popupOpen(doc);
 }
 
 // ---- iOS edge swipe -------------------------------------------------------------------------------------------
@@ -101,8 +97,10 @@ export function closeLayer(doc: Document = document): void {
 export interface EdgeSwipeOptions {
   /** The element dragged along (the shell's page column). */
   page: () => HTMLElement | null;
+  /** Only while this holds (the one-column layout, a page above the current one). */
   canGoBack: () => boolean;
-  goBack: () => void;
+  /** Resolves once the previous page is on screen, so the offset is dropped under it and not over the old page. */
+  goBack: () => void | Promise<void>;
   reducedMotion: () => boolean;
   /** The left safe-area inset in px. */
   inset?: () => number;
@@ -167,9 +165,9 @@ export function installEdgeSwipe(win: Window, o: EdgeSwipeOptions): () => void {
       return;
     }
     paint(back ? width : 0, SETTLE_MS);
-    win.setTimeout(() => {
-      if (back) o.goBack();
-      // The next page paints in place of the old one; drop the offset after it has had a frame.
+    win.setTimeout(async () => {
+      if (back) await o.goBack();
+      // The previous page is in place now; drop the offset after it has had a frame.
       win.requestAnimationFrame(() => reset(node));
     }, SETTLE_MS);
   };
@@ -198,47 +196,36 @@ export interface BackButtonOptions {
   armExit: () => void;
 }
 
-interface AppPlugin {
-  addListener(event: "backButton", cb: () => void): Promise<{ remove: () => Promise<void> }> | { remove: () => Promise<void> };
-  exitApp(): Promise<void>;
-}
-
-/** The native App plugin (@capacitor/app) when running in the Android app; the web build never imports Capacitor. */
-const appPlugin = (win: Window): AppPlugin | null => {
-  const cap = (win as Window & { Capacitor?: { getPlatform?: () => string; Plugins?: { App?: AppPlugin } } }).Capacitor;
-  return cap?.getPlatform?.() === "android" ? (cap.Plugins?.App ?? null) : null;
-};
-
-/** One back press: the step to take and taking it. Returns the step (for tests and logs). */
+/** One back press: the step to take and taking it; a layer that will not close moves on to the next step. */
 export function pressBack(o: BackButtonOptions, armedAt: number, now: number, exit: () => void, doc: Document = document): BackStep {
-  const step = backStep({
+  const state: BackState = {
     layer: layerOpen(doc),
     keyboard: doc.documentElement.hasAttribute("data-keyboard"),
     canGoBack: o.canGoBack(),
     home: o.home(),
     armed: now - armedAt < EXIT_WINDOW_MS,
-  });
-  const ACT: Record<BackStep, () => void> = {
-    layer: () => closeLayer(doc),
+  };
+  if (state.layer && closeLayer(doc)) return "layer";
+  const step = backStep({ ...state, layer: false });
+  const ACT: Record<Exclude<BackStep, "layer">, () => void> = {
     keyboard: () => (doc.activeElement as HTMLElement | null)?.blur?.(),
     page: o.goBack,
     home: o.goHome,
     "arm-exit": o.armExit,
     exit,
   };
-  ACT[step]();
+  ACT[step as Exclude<BackStep, "layer">]();
   return step;
 }
 
-/** Takes over Android's back button inside the app; returns the cleanup. No-op elsewhere. */
+/** Takes over Android's back button inside the app (agentTeamsHost.onBackButton, mobile/host.js); returns the
+ * cleanup. No-op in a browser, on iOS and in an older shell without it. */
 export function installBackButton(win: Window, o: BackButtonOptions): () => void {
-  const app = appPlugin(win);
-  if (!app) return () => undefined;
+  const host = nativeHost(win);
+  if (!host?.onBackButton) return () => undefined;
   let armedAt = -Infinity;
-  const handle = () => {
+  return host.onBackButton(() => {
     const now = Date.now();
-    if (pressBack(o, armedAt, now, () => void app.exitApp()) === "arm-exit") armedAt = now;
-  };
-  const sub = Promise.resolve(app.addListener("backButton", handle));
-  return () => void sub.then((s) => s.remove());
+    if (pressBack(o, armedAt, now, () => host.exitApp?.()) === "arm-exit") armedAt = now;
+  });
 }

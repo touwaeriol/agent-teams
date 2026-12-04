@@ -175,6 +175,23 @@
     plugins.AgentTeamsDisplay.get().then(onAndroidDisplay, function () {});
   }
 
+  /** Android's back button and back gesture (@capacitor/app): while subscribed the page decides (web/src/lib/edgeBack.ts). */
+  function onBackButton(cb) {
+    if (!plugins.App) return function () {};
+    var sub = Promise.resolve(plugins.App.addListener("backButton", function () {
+      cb();
+    }));
+    return function () {
+      sub.then(function (s) {
+        return s && s.remove();
+      }).catch(function () {});
+    };
+  }
+
+  function exitApp() {
+    if (plugins.App) plugins.App.exitApp().catch(function () {});
+  }
+
   window.agentTeamsHost = Object.freeze({
     getState: function () {
       var s = server();
@@ -229,6 +246,8 @@
     setTheme: setTheme,
     haptic: haptic,
     display: display,
+    onBackButton: onBackButton,
+    exitApp: exitApp,
   });
 
   // The connect / settings / offline pages follow the system appearance (page.css: color-scheme light dark);

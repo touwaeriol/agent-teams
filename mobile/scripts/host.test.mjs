@@ -141,3 +141,27 @@ test("Android: font scale goes to --fs (and is remembered), the fold becomes two
   assert.deepEqual(display().segments, [], "a flat fold without a hinge does not split the window");
   assert.equal(style.get("--fs"), "1");
 });
+
+test("onBackButton subscribes to @capacitor/app's backButton until removed; exitApp quits", async () => {
+  const App = plugin({ exitApp: undefined });
+  let removed = 0;
+  App.addListener = (event, fn) => {
+    App.calls.push(["addListener", event]);
+    App.fn = fn;
+    return Promise.resolve({ remove: () => (removed++, Promise.resolve()) });
+  };
+  const { host } = load({ App });
+  let presses = 0;
+  const stop = host.onBackButton(() => presses++);
+  App.fn();
+  assert.equal(presses, 1);
+  stop();
+  await tick();
+  assert.equal(removed, 1);
+  host.exitApp();
+  assert.deepEqual(App.calls, [["addListener", "backButton"], ["exitApp"]]);
+  // Without the plugin (a browser, an old shell) both do nothing.
+  const bare = load({}).host;
+  assert.doesNotThrow(() => bare.onBackButton(() => {})());
+  assert.doesNotThrow(() => bare.exitApp());
+});
