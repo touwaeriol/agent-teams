@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
 import { $t } from "@/i18n";
 /** A memory file of a project (pid) or my own (pid null): read it (Markdown), edit name /
  * description / content, delete a topic file. `name` "" starts a new file in edit mode. MEMORY.md
@@ -43,7 +44,7 @@ const title = computed(() => (isNew.value ? $t("新建记忆文件") : props.nam
 </script>
 
 <template>
-  <el-dialog :model-value="true" align-center append-to-body class="at-dialog w-[calc(100%-2rem)] max-w-[720px]" width="720px" :aria-label="title" @update:model-value="close">
+  <AdaptiveSheet :open="true" class="at-dialog w-[calc(100%-2rem)] max-w-[720px]" width="720px" detent="large" :aria-label="title" @update:open="close">
     <template #header>
       <div class="flex flex-col gap-1 pr-6">
         <h2 class="font-mono text-[15px] font-medium">{{ title }}</h2>
@@ -82,5 +83,5 @@ const title = computed(() => (isNew.value ? $t("新建记忆文件") : props.nam
         <el-button type="primary" @click="editing = true"><Pencil />{{ $t("编辑") }}</el-button>
       </div>
     </div>
-  </el-dialog>
+  </AdaptiveSheet>
 </template>

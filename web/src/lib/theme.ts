@@ -1,6 +1,7 @@
 // Light by default; the choice is remembered in this browser. The `dark` class on <html> drives
 // both our tokens (styles/base.css) and Element Plus' dark variables.
 import { ref, watch } from "vue";
+import { nativeHost } from "./host";
 
 export type Theme = "light" | "dark";
 
@@ -23,6 +24,7 @@ watch(
   (t) => {
     document.documentElement.classList.toggle("dark", t === "dark");
     document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => (m.content = THEME_COLOR[t]));
+    nativeHost()?.setTheme?.(t); // the mobile app's status bar text
     try {
       localStorage.setItem("theme", t);
     } catch {

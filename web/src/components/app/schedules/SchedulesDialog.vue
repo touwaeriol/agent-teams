@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 定时任务 dialog: messages the coordinator or a thread's lead gets on a schedule, the user's and
 // the ones agents set with schedule_create. `v-model:open`.
+import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
 import { $t } from "@/i18n";
 import { browserTimeZone } from "@/lib/schedules";
 import SchedulesPanel from "./SchedulesPanel.vue";
@@ -10,7 +11,7 @@ const open = defineModel<boolean>("open", { required: true });
 </script>
 
 <template>
-  <el-dialog align-center v-model="open" class="at-dialog w-[calc(100%-2rem)] max-w-xl !rounded-[14px]" width="36rem" append-to-body>
+  <AdaptiveSheet v-model:open="open" class="at-dialog w-[calc(100%-2rem)] max-w-xl !rounded-[14px]" width="36rem" detent="large">
     <template #header>
       <div class="flex flex-col gap-1.5 pr-6">
         <h2 class="text-base font-semibold">{{ $t("定时任务") }}</h2>
@@ -18,5 +19,5 @@ const open = defineModel<boolean>("open", { required: true });
       </div>
     </template>
     <SchedulesPanel :pid="pid" :active="open" />
-  </el-dialog>
+  </AdaptiveSheet>
 </template>

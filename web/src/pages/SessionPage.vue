@@ -3,6 +3,8 @@
 // 上下文) on the right, closed by default and toggled from the header (a collapsible side panel on
 // wide screens, a drawer on narrow ones). A finished round reads 已完成 and asks 问题解决了吗？
 // under the last reply; 已解决 completes the thread (the next message reopens it).
+import BottomSheet from "@/components/common/BottomSheet.vue";
+import { useSheetForm } from "@/lib/sheet";
 import { $t } from "@/i18n";
 import { CodeXml, Info, PanelRight, X } from "lucide-vue-next";
 import { computed, nextTick, ref, watch } from "vue";
@@ -38,6 +40,8 @@ const pid = computed(() => String(route.params.pid ?? ""));
 const project = useProject(pid);
 const { thread, isLoading } = useThreadByNo(pid, 1);
 const wide = useMedia("(min-width: 1024px)");
+/** Below 1024 the info panel is a sheet on phones and tablets, a side drawer in narrow desktop windows. */
+const sheetForm = useSheetForm();
 /** Phones: the three-part header (☰ · title · 会话信息 and ⋯). */
 const phone = useIsMobile();
 /** 会话信息: closed by default on every screen. */
@@ -133,7 +137,10 @@ function goOn() {
         <SessionWorkspace :project="project.data.value" :thread="view" />
       </div>
     </aside>
-    <el-drawer v-if="!wide" v-model="panel" :title="$t('会话信息')" size="min(340px, 90vw)">
+    <BottomSheet v-if="!wide && sheetForm !== 'dialog'" v-model:open="panel" :title="$t('会话信息')" class="at-sheet-flush">
+      <SessionWorkspace :project="project.data.value" :thread="view" />
+    </BottomSheet>
+    <el-drawer v-else-if="!wide" v-model="panel" :title="$t('会话信息')" size="min(340px, 90vw)">
       <SessionWorkspace :project="project.data.value" :thread="view" />
     </el-drawer>
   </div>

@@ -26,9 +26,14 @@ mobile/
 | 语音 | 安卓 RECORD_AUDIO（Capacitor 在 WebView 请求麦克风时弹系统授权），iOS NSMicrophoneUsageDescription。 |
 | 上传 | `<input type=file>` 由 Capacitor 接管，可选相册、拍照、文件。 |
 | http 服务器 | 安卓 usesCleartextTraffic；iOS 只放开 WebView 里的 http 和局域网地址（NSAllowsArbitraryLoadsInWebContent + NSAllowsLocalNetworking）。 |
-| 返回键 | 安卓的返回键和返回手势交给站点处理（`@capacitor/app` 的 backButton，`web/src/lib/edgeBack.ts`）：先关菜单或 sheet，再收键盘，再退一页，再回到「项目」，最后「再按一次退出」。AndroidManifest 打开了 `android:enableOnBackInvokedCallback`（预测性返回）。iOS App 里从左边缘滑动返回由站点自己画。 |
+| 返回键 | 安卓的返回键和返回手势交给网页（`@capacitor/app` 的 backButton，host.js 的 `agentTeamsHost.onBackButton` / `exitApp`，网页在 `web/src/lib/edgeBack.ts`）：先关面板或菜单，再收键盘，再退一页，再回到「项目」，最后「再按一次退出」。AndroidManifest 打开了 `android:enableOnBackInvokedCallback`（预测性返回）。iOS App 里从左边缘滑动返回由网页自己画。 |
+| 状态栏 | 网页切换亮暗主题时调 `agentTeamsHost.setTheme`（`web/src/lib/theme.ts`），壳用 Capacitor 8 自带的 SystemBars 切状态栏文字颜色。 |
+| 键盘 | `@capacitor/keyboard`，iOS `resize: "none"`：WebView 不随键盘缩放也不上推（安卓仍由 SystemBars 把 WebView 挤到键盘上方）；键盘由 `agentTeamsHost.display().keyboard`（`{ height, overlays }`：iOS 盖在 WebView 上，安卓把 WebView 挤小）交给网页（`web/src/lib/visualViewport.ts` 优先用它，也修好了安卓 WebView 整体变矮时判断不出键盘的问题）。 |
+| 触感 | `@capacitor/haptics`，网页调 `web/src/lib/haptics.ts` 的 `haptic("light" \| "medium" \| "heavy" \| "selection" \| "success" \| "warning" \| "error")`，不在 App 里时什么都不做。 |
+| 字号 | 安卓：本地插件 `AgentTeamsDisplay`（`android/.../DisplayPlugin.java`）读系统 `fontScale`，host.js 写进 CSS 变量 `--fs`，并把 WebView 的 textZoom 固定为 100，避免重复放大；iOS 由网页的 `font: -apple-system-body` 跟随动态字号。 |
+| 折叠屏 | 安卓：同一个插件用 Jetpack WindowManager 读铰链位置和姿态，host.js 换算成两段视口（`display().segments` / `posture`），`web/src/lib/layout.ts` 优先用它，写到 `<html data-pane data-fold data-posture>`。 |
 
-还没做（第 2 期）：推送通知（自部署服务器需要我们的推送中转）、安卓附件下载、深链接、图标和启动图、安卓签名与上架。站点页面里同样能拿到 Capacitor 桥（`allowNavigation` 的副作用），只用了 CapacitorHttp、CapacitorCookies 和 App（返回键）。
+还没做（第 2 期）：推送通知（自部署服务器需要我们的推送中转）、安卓附件下载、深链接、图标和启动图、安卓签名与上架。网页和原生之间只通过 `window.agentTeamsHost`（host.js）和 `agentteams:display` 事件交流，web 构建不引入 `@capacitor/core`（类型见 `web/src/lib/host.ts`）。
 
 ## 本地开发
 
@@ -37,7 +42,7 @@ mobile/
 ```bash
 cd mobile
 npm ci
-npm test              # build-www 的测试
+npm test              # build-www 和 host.js 的测试
 npm run sync          # 生成 www/ 并同步到 android/ ios/
 npm run android       # 打开 Android Studio
 npm run ios           # 打开 Xcode

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 // A skill, read-only: its files (pick one to read) and, for my own, 重新上传 (same name replaces
 // the files), 换图标 and 删除. Skills change only by uploading again.
+import BottomSheet from "@/components/common/BottomSheet.vue";
+import { useSheetForm } from "@/lib/sheet";
+import { ElDrawer } from "element-plus";
 import { $t } from "@/i18n";
 import { computed, ref, watch } from "vue";
 import { useSkillFiles } from "@/api/queries";
@@ -21,11 +24,18 @@ watch(
   () => props.skill?.name,
   () => (picked.value = "SKILL.md"),
 );
+/** A side drawer on the desktop, a large sheet on phones and tablets. */
+const form = useSheetForm();
+const shell = computed(() =>
+  form.value === "dialog"
+    ? { is: ElDrawer, props: { modelValue: !!props.skill, size: "min(880px, 100vw)", withHeader: false, appendToBody: true, onClose: () => emit("close") } }
+    : { is: BottomSheet, props: { open: !!props.skill, "onUpdate:open": (o: boolean) => o || emit("close"), detent: "large", class: "at-sheet-flush", ariaLabel: props.skill?.name } },
+);
 const shown = computed(() => list.value.find((f) => f.path === picked.value) ?? list.value[0]);
 </script>
 
 <template>
-  <el-drawer :model-value="!!skill" size="min(880px, 100vw)" :with-header="false" append-to-body @close="emit('close')">
+  <component :is="shell.is" v-bind="shell.props">
     <div v-if="skill" class="flex h-full flex-col gap-5 p-6">
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="flex min-w-0 items-start gap-4">
@@ -67,5 +77,5 @@ const shown = computed(() => list.value.find((f) => f.path === picked.value) ?? 
         </section>
       </div>
     </div>
-  </el-drawer>
+  </component>
 </template>

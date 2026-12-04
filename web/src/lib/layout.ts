@@ -8,7 +8,10 @@
 // tabletop posture) is one column with content above the fold and actions below it.
 // usePane() is live (resize, segment and posture changes; folding a phone does not always fire
 // orientationchange); the same state is mirrored to <html data-pane data-fold data-posture> for CSS.
+// In the Android app the shell's fold (Jetpack WindowManager, lib/host.ts) wins over the browser
+// APIs, which a WebView may not have.
 import { readonly, ref, type Ref } from "vue";
+import { HOST_DISPLAY_EVENT, hostDisplay } from "./host";
 
 export type Pane = "compact" | "medium" | "expanded";
 /** The hinge between two viewport segments, if the window spans one. */
@@ -74,14 +77,15 @@ type SegmentWindow = Window & {
   navigator: Navigator & { devicePosture?: { type?: string } & EventTarget };
 };
 
-/** The window as layout sees it (Viewport Segments API: window.viewport, older Chromium visualViewport). */
+/** The window as layout sees it (the app shell, then the Viewport Segments API: window.viewport, older Chromium visualViewport). */
 export function readViewport(win: Window = window): ViewportInfo {
   const w = win as SegmentWindow;
+  const host = hostDisplay(win);
   return {
     width: w.innerWidth,
     height: w.innerHeight,
-    segments: w.viewport?.segments ?? w.visualViewport?.segments ?? null,
-    posture: w.navigator.devicePosture?.type,
+    segments: host.segments ?? w.viewport?.segments ?? w.visualViewport?.segments ?? null,
+    posture: host.posture ?? w.navigator.devicePosture?.type,
   };
 }
 
@@ -106,11 +110,13 @@ export function trackPane(win: Window = window): () => void {
     .filter(() => typeof w.matchMedia === "function")
     .map((q) => w.matchMedia(q));
   w.addEventListener("resize", update);
+  w.addEventListener(HOST_DISPLAY_EVENT, update);
   segmentQueries.forEach((mq) => mq.addEventListener?.("change", update));
   w.navigator.devicePosture?.addEventListener("change", update);
   update();
   stop = () => {
     w.removeEventListener("resize", update);
+    w.removeEventListener(HOST_DISPLAY_EVENT, update);
     segmentQueries.forEach((mq) => mq.removeEventListener?.("change", update));
     w.navigator.devicePosture?.removeEventListener("change", update);
     stop = null;

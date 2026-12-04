@@ -5,6 +5,7 @@
 // the user's nodes), role (a template only), agent (one of the role's runtimes) and model, then
 // effort and permission mode. Node, role and agent are fixed once the session starts.
 // Enter sends (Shift+Enter: new line). The choices are remembered for the next session.
+import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
 import { $t } from "@/i18n";
 import { ChevronDown, FolderGit2 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
@@ -175,7 +176,7 @@ const reposText = computed(() => (branch.value.trim() ? `${reposLabel(repos.valu
         <NewSessionControls v-model:mode="mode" v-model:effort="effort" :role="role" :agent="agent" :model="model" />
       </NewSessionOptions>
     </form>
-    <el-dialog v-model="reposOpen" :title="$t('仓库')" width="600px" class="at-dialog w-[calc(100%-2rem)] max-w-[600px]" append-to-body>
+    <AdaptiveSheet v-model:open="reposOpen" :align-center="false" plain-title :title="$t('仓库')" width="600px" class="at-dialog w-[calc(100%-2rem)] max-w-[600px]">
       <div class="flex flex-col gap-4">
         <p class="text-[13px] leading-5 text-muted-foreground">{{ $t("每个仓库是工作目录下的一个子文件夹，员工从选的分支切出自己的会话分支（session/…），改完推上去、开 PR。会话里随时可以增删。") }}</p>
         <p class="text-[13px] leading-5 text-muted-foreground" data-testid="repos-optional">{{ $t("仓库是可选的：一个都不选时，员工在节点上为这个会话建的本地文件夹里干活，文件只在那台机器上，会话固定在那台节点，点“已解决”后文件夹也保留，删除会话时才清理。") }}</p>
@@ -185,6 +186,6 @@ const reposText = computed(() => (branch.value.trim() ? `${reposLabel(repos.valu
         </Field>
       </div>
       <template #footer><el-button type="primary" @click="reposOpen = false">{{ $t("完成") }}</el-button></template>
-    </el-dialog>
+    </AdaptiveSheet>
   </div>
 </template>

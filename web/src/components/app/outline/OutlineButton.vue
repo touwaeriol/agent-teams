@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BottomSheet from "@/components/common/BottomSheet.vue";
 import { $t } from "@/i18n";
 /**
  * 「≡ N」: opens the conversation outline. From md up it sits in the chat's header (session, thread,
@@ -66,11 +67,8 @@ const BUTTON = "flex h-8 shrink-0 items-center gap-1 rounded-lg px-1.5 text-[#4A
         <OutlinePanel v-if="open" ref="panel" :cid="cid" @close="open = false" @pick="pick" />
       </div>
     </el-popover>
-    <el-drawer v-if="phone && active" v-model="open" direction="btt" size="78%" append-to-body :with-header="false" class="!rounded-t-2xl" body-class="!p-0">
-      <div class="flex h-full flex-col">
-        <div class="mx-auto mt-2 h-1 w-9 shrink-0 rounded bg-input" />
-        <OutlinePanel v-if="open" :cid="cid" mobile class="min-h-0 flex-1" @close="open = false" @pick="pick" />
-      </div>
-    </el-drawer>
+    <BottomSheet v-if="phone && active" v-model:open="open" hide-close class="at-sheet-flush" :aria-label="label">
+      <OutlinePanel :cid="cid" mobile class="min-h-0 flex-1" @close="open = false" @pick="pick" />
+    </BottomSheet>
   </template>
 </template>
