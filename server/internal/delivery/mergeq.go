@@ -234,8 +234,11 @@ func (e *Engine) runMerge(ctx context.Context, t core.Thread, repo ghops.Repo, e
 			return e.stepFailed(ctx, t, repo, entry, "检查成员分支 "+entry.HeadBranch+" 失败", err)
 		}
 		if unchanged {
-			return e.mergedUnchanged(ctx, t, entry)
+			return e.mergedUnchanged(ctx, t, entry, "本次没有新提交（仓库 %s）")
 		}
+	}
+	if e.mergedBefore(ctx, t, repo, entry) {
+		return e.mergedUnchanged(ctx, t, entry, "的提交已经在讨论串分支里（仓库 %s，修复任务合并时带进来了）")
 	}
 	if err := e.orch.EnsureThreadBranch(ctx, t, repo); err != nil {
 		return e.stepFailed(ctx, t, repo, entry, "创建讨论串分支失败", err)
@@ -534,7 +537,7 @@ func (e *Engine) requeue(ctx context.Context, t core.Thread, entry core.MergeEnt
 	})
 }
 
-// merged finishes an entry: trial branch gone, task done (and the original task of a fix), lead told.
+// merged finishes an entry: trial branch gone, task done (a fix resumes its original task), lead told.
 func (e *Engine) merged(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry, sha string) error {
 	if entry.TrialBranch != "" {
 		_ = e.gh.DeleteRef(ctx, repo, entry.TrialBranch)
@@ -613,21 +616,7 @@ func (e *Engine) finishTasks(ctx context.Context, tx *core.Tx, entry core.MergeE
 		// enqueued again (releaseTask).
 		return e.sched.SetStatus(ctx, tx, task, "blocked")
 	}
-	if task, err = e.sched.Finish(ctx, tx, task, "done"); err != nil {
-		return task, err
-	}
-	if task.Kind != "fix" || task.Parent == "" {
-		return task, nil
-	}
-	parent, err := core.LockTask(ctx, tx, entry.ThreadID, task.Parent)
-	if err != nil || parent.Finished() {
-		return task, ignoreMissing(err)
-	}
-	if open, err := core.TaskMergesOpen(ctx, tx, entry.ThreadID, parent.ID, entry.Repo); err != nil || open > 0 {
-		return task, err
-	}
-	_, err = e.sched.Finish(ctx, tx, parent, "done")
-	return task, err
+	return e.sched.Finish(ctx, tx, task, "done") // a merge fix resumes its parent (ResumeFixed)
 }
 
 // conflict marks the entry and gives the member a fix task (§8.2 step 2).
@@ -664,26 +653,35 @@ func (e *Engine) problem(ctx context.Context, t core.Thread, entry core.MergeEnt
 		if err := tx.EmitMerge(ctx, t, entry); err != nil {
 			return err
 		}
-		fix, err := e.fixTask(ctx, tx, t, entry, instruction)
+		fix, idle, err := e.fixTask(ctx, tx, t, entry, instruction)
 		if err != nil {
 			return err
 		}
-		return e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf("[Merge · %s · %s] %s 在 %s 的合并没有完成，已派修复任务 %s。", label,
-			entry.Employee, entry.HeadBranch, entry.Repo, fix))
+		head := fmt.Sprintf("[Merge · %s · %s] %s 在 %s 的合并没有完成，", label, entry.Employee, entry.HeadBranch, entry.Repo)
+		if idle != "" {
+			return e.sched.NotifyLead(ctx, tx, t, head+fmt.Sprintf("上一个修复任务 %[1]s 没有提交就完成了，任务 %[2]s 自动重新合并后又失败。"+
+				"平台不再自动派修复，%[2]s 保持 blocked：请看清原因后处理（派修复后 enqueue_merge(task_id=%[2]s)），不需要了就 cancel_task。", idle, *entry.TaskID))
+		}
+		return e.sched.NotifyLead(ctx, tx, t, head+fmt.Sprintf("已派修复任务 %s。", fix))
 	})
 }
 
 // fixTask blocks the original task and queues a fix task for the member's role, reserved for
-// the member whose branch it fixes (scheduler.ReserveFor; shared-members.md §4.1).
-func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry core.MergeEntry, instruction string) (string, error) {
+// the member whose branch it fixes (scheduler.ReserveFor; shared-members.md §4.1). When the
+// task's last merge fix finished without commits (idle names it), the failure came back unfixed:
+// no fix is queued again, the lead takes over (no fix → resume → fail loop).
+func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry core.MergeEntry, instruction string) (fix, idle string, err error) {
 	var mainID, parent, target string
 	if entry.TaskID != nil {
 		task, err := core.LockTask(ctx, tx, t.ID, *entry.TaskID)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		if _, err := e.sched.SetStatus(ctx, tx, task, "blocked"); err != nil {
-			return "", err
+			return "", "", err
+		}
+		if idle, err := idleFix(ctx, tx, task); err != nil || idle != "" {
+			return "", idle, err
 		}
 		parent, target = task.ID, task.TargetBranch
 		if task.MainTaskID != nil {
@@ -694,9 +692,22 @@ func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry 
 	if m, err := core.EmployeeByName(ctx, tx, t.ProjectID, &t.ID, entry.Employee); err == nil {
 		assignee = m.Role
 	}
-	fix, _, err := e.sched.Assign(ctx, tx, scheduler.Assignment{Thread: t, Assignee: assignee, Instruction: instruction,
+	task, _, err := e.sched.Assign(ctx, tx, scheduler.Assignment{Thread: t, Assignee: assignee, Instruction: instruction,
 		Main: mainID, Kind: "fix", Parent: parent, CreatedBy: "platform", Priority: 50, ReservedFor: entry.Employee, TargetBranch: target})
-	return fix.ID, err
+	return task.ID, "", err
+}
+
+// idleFix names the task's latest merge fix when it was done without merging anything (no
+// commits): resuming after it changed nothing ("" otherwise).
+func idleFix(ctx context.Context, q core.DB, task core.Task) (string, error) {
+	var ids []string
+	err := q.Gorm(ctx).Raw(`SELECT id FROM (SELECT id, status, merged FROM at_tasks WHERE conversation_id = ? AND parent = ?
+		AND kind = 'fix' AND created_by = 'platform' ORDER BY created_at DESC, substring(id from 2)::int DESC LIMIT 1) f
+		WHERE f.status = 'done' AND (f.merged IS NULL OR f.merged IN ('{}'::jsonb, 'null'::jsonb))`, task.ConversationID, task.ID).Scan(&ids).Error
+	if len(ids) == 0 {
+		return "", err
+	}
+	return ids[0], err
 }
 
 // workBranch is the branch the member fixes an entry on: its member branch when the entry merges

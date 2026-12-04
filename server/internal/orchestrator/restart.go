@@ -178,12 +178,10 @@ func (o *Orchestrator) wakeStalledThreads(ctx context.Context, tx *core.Tx, node
 		if err != nil {
 			continue
 		}
-		// Claim the note under the row lock: concurrent reconnects send it once.
-		res := tx.Gorm(ctx).Exec(`UPDATE at_threads t SET stalled_note_at = now() WHERE t.id = ? AND `+stalledArmed, id)
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 {
+		if claimed, err := claimStalled(ctx, tx, id, stalledArmed); err != nil || !claimed {
+			if err != nil {
+				return err
+			}
 			continue
 		}
 		rec := core.EventRecord(id, stalledNote, core.SystemEvent{Type: core.EventCheck, Title: "守护进程重启后检查：没有成员在工作"},
@@ -195,12 +193,34 @@ func (o *Orchestrator) wakeStalledThreads(ctx context.Context, tx *core.Tx, node
 	return nil
 }
 
-// stalledArmed (on thread t) holds when the thread may get a stalled note: none was sent yet in
-// this stall, or the last one is older than stalledDebounce and something happened since.
-const stalledArmed = `(t.stalled_note_at IS NULL OR (t.stalled_note_at < now() - interval '` + stalledDebounce + `' AND (
-	EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.id AND m.created_at > t.stalled_note_at
+// stalledStirred (on thread t) holds when something meaningful happened in the thread since its
+// last stalled note: a user message or answer, a wake-up or comment, a task, plan, merge or CI
+// change, a PR update.
+const stalledStirred = `(EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.id AND m.created_at > t.stalled_note_at
 		AND (m.role = 'user' OR (m.kind = 'event' AND m.meta->'event'->>'type' IN ('schedule','wake','comment'))))
 	OR EXISTS (SELECT 1 FROM at_questions q WHERE q.thread_id = t.id AND q.answered_at > t.stalled_note_at)
 	OR EXISTS (SELECT 1 FROM at_events ev WHERE ev.thread_id = t.id AND ev.created_at > t.stalled_note_at
 		AND ev.type IN ('task','main_task','merge','ci'))
-	OR EXISTS (SELECT 1 FROM at_thread_repos r WHERE r.thread_id = t.id AND r.updated_at > t.stalled_note_at))))`
+	OR EXISTS (SELECT 1 FROM at_thread_repos r WHERE r.thread_id = t.id AND r.updated_at > t.stalled_note_at))`
+
+// stalledArmed (on thread t) holds when the thread may get a stalled note after a reconnect: none
+// was sent yet in this stall, or the last one is older than stalledDebounce and something
+// happened since.
+const stalledArmed = `(t.stalled_note_at IS NULL OR (t.stalled_note_at < now() - interval '` + stalledDebounce + `' AND ` + stalledStirred + `))`
+
+// turnArmed is stalledArmed at a lead's turn end: no debounce, a turn end is no reconnect burst
+// and nothing else would look again before the next one.
+const turnArmed = `(t.stalled_note_at IS NULL OR ` + stalledStirred + `)`
+
+// claimStalled marks the thread's stalled note sent when armed holds, under the row lock, so
+// concurrent checks send it once; it reports whether this call claimed it.
+func claimStalled(ctx context.Context, tx *core.Tx, threadID, armed string) (bool, error) {
+	res := tx.Gorm(ctx).Exec(`UPDATE at_threads t SET stalled_note_at = now() WHERE t.id = ? AND `+armed, threadID)
+	return res.RowsAffected > 0, res.Error
+}
+
+// ClaimTurnStall claims the one stalled note of the current stall at a lead's turn end
+// (turnArmed): the note goes out only when it reports true.
+func ClaimTurnStall(ctx context.Context, tx *core.Tx, threadID string) (bool, error) {
+	return claimStalled(ctx, tx, threadID, turnArmed)
+}
