@@ -33,11 +33,12 @@ import MobileOverview from "./main/MobileOverview.vue";
 import ThreadChips from "./main/ThreadChips.vue";
 import { COORDINATOR_COMPACT, PANEL_DEFAULT, PANEL_MIN, PANEL_WIDE, roomForChat } from "@/lib/panelWidth";
 import { useElementWidth, usePanelWidth } from "@/components/app/usePanelWidth";
-import { overviewTabOf, type OverviewTab } from "@/lib/overviewTab";
+import { overviewPlace, overviewTabOf, type OverviewTab } from "@/lib/overviewTab";
 import { sidePanelOf, threadPath, type SidePanel as Panel } from "./main/logic";
 import { provideActive } from "@/lib/active";
 import { goBackIf } from "@/lib/back";
-import { useIsMobile, useMedia } from "@/lib/media";
+import { useMedia } from "@/lib/media";
+import { useNavMode } from "@/components/shell/nav";
 import { flushDrafts } from "@/lib/persist";
 import { useReminderAlerts } from "@/lib/reminders";
 
@@ -50,7 +51,9 @@ const route = useRoute();
 const router = useRouter();
 // The panel only shows from lg up (SidePanel); below that the chat has the whole width and a thread opens ThreadPage.
 const panelShown = useMedia("(min-width: 1024px)");
-const phone = useIsMobile();
+const navMode = useNavMode();
+/** Without the list column or the thread panel (phones, short landscape windows) the overview is a sheet. */
+const overviewSheet = computed(() => overviewPlace(navMode.value, panelShown.value) === "sheet");
 const isActive = provideActive(() => props.active);
 watch(isActive, (on) => !on && flushDrafts());
 
@@ -138,7 +141,7 @@ watchEffect(() => {
   <div v-else ref="boardEl" class="flex h-full min-h-0 min-w-0 flex-1">
     <main ref="mainEl" :class="['relative flex min-h-0 min-w-0 flex-1', peek && 'overflow-clip']" :data-peek="peek ? '' : undefined">
       <div :class="['flex min-h-0 min-w-0 flex-1 flex-col', peek && 'min-w-[720px]']" :inert="peek || undefined">
-        <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" @panel="setPanel" @schedules="schedules = true" @overview="setSheet('threads')" />
+        <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" :overview-button="overviewSheet" @panel="setPanel" @schedules="schedules = true" @overview="setSheet('threads')" />
         <ThreadChips :pid="pid" :threads="list" />
         <ChatViewport :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="coordinator.data.value?.employee.name">
           <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 sm:px-6 sm:pt-8">
@@ -209,7 +212,7 @@ watchEffect(() => {
     >
       <LibraryBrowser :pid="pid" variant="panel" :active="isActive" @close="setPanel('threads')" />
     </aside>
-    <MobileOverview v-if="phone" :pid="pid" :tab="sheet" :title="project.data.value.name" :active="isActive" @tab="setSheet" @close="closeSheet" />
+    <MobileOverview v-if="overviewSheet" :pid="pid" :tab="sheet" :title="project.data.value.name" :active="isActive" @tab="setSheet" @close="closeSheet" />
     <SchedulesDialog v-model:open="schedules" :pid="pid" />
     <ProjectSettingsDialog v-if="settings" :project="project.data.value" :section="section" @section="setSection" @close="router.push(`/projects/${pid}`)" />
   </div>

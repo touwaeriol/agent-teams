@@ -13,6 +13,7 @@ import OutlineButton from "@/components/app/outline/OutlineButton.vue";
 import { outlineOpen, setOutlineOpen } from "@/components/app/outline/state";
 import { useChatScroll } from "@/components/app/useChatScroll";
 import { provideActive } from "@/lib/active";
+import { initPlatform } from "@/lib/platform";
 import { onConversationJump, useJumpToMessage, type JumpTarget } from "@/lib/jump";
 import { draftKey, readLocal, readScroll, resetDraftMemory, writeScroll } from "@/lib/persist";
 import { resetScrollMemory, useScrollMemory } from "@/lib/scrollMemory";
@@ -186,6 +187,31 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       PanelList.setup = origListSetup;
     }
   });
+
+  it("a short landscape iPhone (874×402) opens the overview sheet from the wide header", async () => {
+    stubApi();
+    initPlatform({ navigator: { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", maxTouchPoints: 5 }, matchMedia: () => ({ matches: false }), document } as unknown as Window);
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 874 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 402 });
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("min-width") ? Number(/(\d+)px/.exec(q)?.[1]) <= 874 : Number(/(\d+)px/.exec(q)?.[1]) >= 874, addEventListener() {}, removeEventListener() {} }));
+    window.dispatchEvent(new Event("resize"));
+    try {
+      const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/projects/:pid", component: Main }, { path: "/:p(.*)*", component: { render: () => null } }] });
+      await router.push("/projects/p1");
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const w = mount(RouterView, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
+      for (let i = 0; i < 5; i++) await flushPromises();
+      await w.get('[data-desktop-header] button[aria-label="项目概览"]').trigger("click");
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe("/projects/p1?sheet=threads"));
+      await vi.waitFor(() => expect(document.querySelector('section[aria-label="项目概览"] [role=tablist]')).not.toBeNull());
+      w.unmount();
+    } finally {
+      initPlatform({ navigator: { userAgent: "jsdom", maxTouchPoints: 0 }, matchMedia: () => ({ matches: false }), document } as unknown as Window);
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 768 });
+      stubNarrowScreen(false);
+      window.dispatchEvent(new Event("resize"));
+    }
+  }, 20_000);
 
   it("opening MobileOverview pushes history, switching tabs replaces, and ✕ uses goBack", async () => {
     stubApi();

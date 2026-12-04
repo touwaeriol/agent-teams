@@ -9,7 +9,11 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import type { ProjectView } from "@/api/views";
 import SegmentedTabs from "@/components/common/SegmentedTabs.vue";
 import { switchableProjects } from "@/components/shell/projects";
+import { paneOf } from "@/lib/layout";
+import { navModeOf } from "@/lib/navigation";
+import { overviewPlace } from "@/lib/overviewTab";
 import { initPlatform, type Platform } from "@/lib/platform";
+import OverviewPane from "@/pages/main/OverviewPane.vue";
 
 vi.mock("@/api/sse", () => ({ useUserEvents: () => undefined, useProjectEvents: () => undefined }));
 
@@ -83,9 +87,24 @@ describe("switchableProjects", () => {
   });
 });
 
+describe("overviewPlace", () => {
+  const place = (width: number, height: number, platform: Platform, panelFits = width >= 1024, segments?: { x: number; y: number; width: number; height: number }[]) =>
+    overviewPlace(navModeOf(paneOf({ width, height, segments }), platform), panelFits);
+  it("follows the shell's navigation mode: column beside the rail, the desktop panel, else a sheet", () => {
+    expect(place(402, 874, "ios")).toBe("sheet");
+    expect(place(874, 402, "ios")).toBe("sheet"); // short landscape iPhone: one column, tab bar
+    expect(place(915, 412, "android")).toBe("sheet"); // short landscape Android: rail without the list
+    expect(place(820, 1180, "ios")).toBe("column");
+    expect(place(1440, 900, "desktop")).toBe("panel");
+    const book = [{ x: 0, y: 0, width: 420, height: 800 }, { x: 440, y: 0, width: 420, height: 800 }];
+    expect(place(860, 800, "android", false, book)).toBe("sheet"); // a narrow book fold: desktop layout without a rail
+  });
+});
+
 describe("ProjectShell list column", () => {
-  async function mountShell(width: number, path: string) {
+  async function mountShell(width: number, path: string, height = 900) {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
     window.dispatchEvent(new Event("resize"));
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } }));
     const { default: ProjectShell } = await import("@/components/shell/ProjectShell.vue");
@@ -93,7 +112,7 @@ describe("ProjectShell list column", () => {
     await router.push(path);
     const ShellFrame = defineComponent((_, { slots }) => () => h("div", slots.nav?.({ close: undefined })));
     const w = mount(ProjectShell, {
-      props: { me: { id: "u1" } as never },
+      props: { me: { id: "u1" } as never, overview: OverviewPane },
       global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }], router] as never[], stubs: { ShellFrame, ProjectSidebar: { template: "<nav data-project-sidebar />" } } },
     });
     await flushPromises();
@@ -111,8 +130,11 @@ describe("ProjectShell list column", () => {
     expect(column.find('[role=tab][aria-selected="true"]').text()).toBe("定时任务");
   });
 
-  it("wide windows and pages outside a project keep the project list", async () => {
+  it("wide windows and pages outside a project keep the project list; a short landscape phone has no column", async () => {
     expect((await mountShell(1280, "/projects/p1")).w.find("[data-project-sidebar]").exists()).toBe(true);
     expect((await mountShell(800, "/projects")).w.find("[data-project-sidebar]").exists()).toBe(true);
+    asPlatform("ios");
+    const short = (await mountShell(874, "/projects/p1", 402)).w;
+    expect(short.find("[data-overview-column]").exists()).toBe(false);
   });
 });
