@@ -89,6 +89,36 @@
           "type": "string",
           "pattern": "^[0-9a-f]{40}$",
           "description": "review (daemon feature git_review_sha): the commit under review. The daemon fetches again (a few times, before the deadline) until it has the commit, checks it out detached and verifies HEAD; when it cannot, the job fails with error_code sha_mismatch and head_sha set to the actual HEAD."
+        },
+        "merge": {
+          "type": "array",
+          "description": "member (daemon feature git_sync_merge): upstream task commits to merge after the thread branch, in order (soft dependencies). Each commit already in HEAD is skipped; a conflicting merge is aborted. The outcome is git.result merged_upstreams.",
+          "items": {
+            "$ref": "#/$defs/GitMergeUpstream"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "GitMergeUpstream": {
+      "title": "GitMergeUpstream",
+      "type": "object",
+      "required": [
+        "ref",
+        "sha"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Remote branch holding the commit, without origin/ (the upstream member's branch)."
+        },
+        "sha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "description": "The upstream's submitted commit."
         }
       }
     }
