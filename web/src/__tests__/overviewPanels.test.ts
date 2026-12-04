@@ -97,7 +97,9 @@ describe("overviewPlace", () => {
     expect(place(820, 1180, "ios")).toBe("column");
     expect(place(1440, 900, "desktop")).toBe("panel");
     const book = [{ x: 0, y: 0, width: 420, height: 800 }, { x: 440, y: 0, width: 420, height: 800 }];
-    expect(place(860, 800, "android", false, book)).toBe("sheet"); // a narrow book fold: desktop layout without a rail
+    expect(place(860, 800, "android", false, book)).toBe("column"); // across a hinge: the list segment, whatever the width
+    const tabletop = [{ x: 0, y: 0, width: 1104, height: 426 }, { x: 0, y: 458, width: 1104, height: 426 }];
+    expect(place(1104, 884, "android", false, tabletop)).toBe("column"); // below the fold
   });
 });
 

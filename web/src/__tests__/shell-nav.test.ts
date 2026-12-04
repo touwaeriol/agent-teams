@@ -26,8 +26,9 @@ const Page = defineComponent({
   },
 });
 
-function resize(width: number, height = 900) {
-  Object.assign(window, { innerWidth: width, innerHeight: height });
+type Seg = { x: number; y: number; width: number; height: number };
+function resize(width: number, height = 900, segments: Seg[] | null = null) {
+  Object.assign(window, { innerWidth: width, innerHeight: height, viewport: { segments } });
   trackPane(window);
   window.dispatchEvent(new Event("resize"));
 }
@@ -106,9 +107,62 @@ describe("ShellFrame by window", () => {
     const { w } = await setup("/projects", 1280);
     expect(w.find("[data-nav-rail]").exists()).toBe(false);
     expect(w.find("[data-tab-bar]").exists()).toBe(false);
-    expect(w.get("[data-shell-nav]").classes()).toEqual(["h-full", "bg-sidebar", "pb-safe", "pt-safe", "pl-safe"]);
+    expect(w.get("[data-shell-nav]").classes()).toEqual(["flex", "h-full", "flex-col", "bg-sidebar", "pb-safe", "pt-safe", "pl-safe"]);
+    expect(w.get("[data-shell-nav]").attributes("style")).toBeUndefined();
     expect(w.get("[data-main]").classes()).toEqual(expect.arrayContaining(["relative", "flex", "flex-1", "flex-col", "bg-background", "pb-safe", "pr-safe", "pt-safe"]));
     expect(w.get("[data-main]").classes()).not.toContain("pl-safe");
+    w.unmount();
+  });
+});
+
+describe("ShellFrame across a hinge", () => {
+  const book: Seg[] = [{ x: 0, y: 0, width: 540, height: 720 }, { x: 574, y: 0, width: 540, height: 720 }];
+  const tabletop: Seg[] = [{ x: 0, y: 0, width: 1104, height: 426 }, { x: 0, y: 458, width: 1104, height: 426 }];
+
+  it("side by side: the list and the tab bar fill the left segment, the page starts after the hinge", async () => {
+    const { w } = await setup("/projects/p1", 390);
+    resize(1114, 720, book);
+    await flushPromises();
+    const nav = w.get("[data-shell-nav]");
+    expect(nav.find("[data-list]").exists()).toBe(true);
+    expect(nav.find("[data-tab-bar]").exists()).toBe(true); // under the list, even on a chat page
+    expect(w.find("[data-nav-rail]").exists()).toBe(false);
+    expect((nav.element as HTMLElement).style.width).toBe("540px");
+    const main = w.get("[data-main]").element as HTMLElement;
+    expect([main.style.width, main.style.marginLeft]).toEqual(["540px", "34px"]);
+    expect(w.get("[data-main]").find("[data-tab-bar]").exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("stacked (table-top): the page on top, the list and the tab bar below the fold", async () => {
+    const { w } = await setup("/projects/p1", 390);
+    resize(1104, 884, tabletop);
+    await flushPromises();
+    const main = w.get("[data-main]").element as HTMLElement;
+    expect([main.style.order, main.style.height]).toEqual(["-1", "426px"]);
+    const nav = w.get("[data-shell-nav]").element as HTMLElement;
+    expect([nav.style.height, nav.style.marginTop]).toEqual(["426px", "32px"]);
+    expect(w.get("[data-shell-nav]").classes()).not.toContain("pt-safe"); // the bottom screen has no status bar
+    expect(w.get("[data-shell-nav]").find("[data-tab-bar]").exists()).toBe(true);
+    w.unmount();
+  });
+
+  it("folding, unfolding, rotating and resizing keep the page mounted, with its scroll and its input", async () => {
+    const { w } = await setup("/projects/p1", 390);
+    const input = document.createElement("textarea");
+    w.get("[data-page]").element.append(input);
+    input.value = "draft";
+    const scroller = w.get("[data-scroller]").element;
+    scroller.scrollTop = 120;
+    for (const [width, height, segs] of [[884, 1104, null], [1114, 720, book], [1104, 884, tabletop], [1366, 1024, null], [660, 1024, null], [390, 844, null]] as const) {
+      resize(width, height, segs as Seg[] | null);
+      await flushPromises();
+    }
+    expect(mounts).toBe(1);
+    expect(w.get("[data-page] textarea").element).toBe(input);
+    expect(input.value).toBe("draft");
+    expect(w.get("[data-scroller]").element).toBe(scroller);
+    expect(scroller.scrollTop).toBe(120);
     w.unmount();
   });
 });

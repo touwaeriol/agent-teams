@@ -15,7 +15,7 @@ import Loading from "@/components/common/Loading.vue";
 import NavBar from "@/components/shell/NavBar.vue";
 import { provideActive } from "@/lib/active";
 import { goBackIf } from "@/lib/back";
-import { useMedia } from "@/lib/media";
+import { useIsWide } from "@/lib/media";
 import { flushDrafts } from "@/lib/persist";
 import { useReminderAlerts } from "@/lib/reminders";
 import { listOrder, loadFolded } from "@/lib/threadList";
@@ -45,7 +45,7 @@ onDeactivated(() => {
 });
 
 const { thread, isLoading } = useThreadByNo(pid, no);
-const wide = useMedia("(min-width: 1024px)");
+const wide = useIsWide();
 const home = () => void router.push(`/projects/${pid.value}`);
 /** ‹ goes back only when the previous entry is this project's board/list, else replaces with the thread list. */
 const toList = () =>

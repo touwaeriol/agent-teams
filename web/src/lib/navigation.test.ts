@@ -59,8 +59,9 @@ describe("navModeOf (design §3 matrix)", () => {
     ["iPad portrait", { width: 820, height: 1180 }, "ios", { bar: "rail", list: true }],
     ["iPad landscape: desktop", { width: 1180, height: 820 }, "ios", { bar: "none", list: true }],
     ["desktop", { width: 1440, height: 900 }, "desktop", { bar: "none", list: true }],
-    ["across a hinge (side by side)", { width: 1114, height: 720, segments: [seg(0, 0, 540, 720), seg(574, 0, 540, 720)] }, "android", { bar: "none", list: true }],
-    ["table-top posture (stacked)", { width: 841, height: 701, segments: [seg(0, 0, 841, 340), seg(0, 361, 841, 340)] }, "android", { bar: "tabs", list: false }],
+    ["across a hinge (side by side)", { width: 1114, height: 720, segments: [seg(0, 0, 540, 720), seg(574, 0, 540, 720)] }, "android", { bar: "tabs", list: true }],
+    ["across a hinge on iOS-like hosts too (no width rule)", { width: 860, height: 800, segments: [seg(0, 0, 420, 800), seg(440, 0, 420, 800)] }, "ios", { bar: "tabs", list: true }],
+    ["table-top posture (stacked)", { width: 841, height: 701, segments: [seg(0, 0, 841, 340), seg(0, 361, 841, 340)] }, "android", { bar: "tabs", list: true }],
   ] as const)("%s", (_name, viewport, platform, mode) => {
     expect(navModeOf(paneOf(viewport), platform)).toEqual(mode);
   });

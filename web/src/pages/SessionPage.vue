@@ -27,7 +27,7 @@ import ThreadChat from "@/components/app/thread/ThreadChat.vue";
 import PlanChecklist from "@/components/app/plan/PlanChecklist.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import { useMedia } from "@/lib/media";
+import { useIsWide } from "@/lib/media";
 import { useSingleColumn } from "@/components/shell/nav";
 import NavBar from "@/components/shell/NavBar.vue";
 import { ROUND_BUTTON } from "@/components/shell/shell";
@@ -40,7 +40,7 @@ const qc = useQueryClient();
 const pid = computed(() => String(route.params.pid ?? ""));
 const project = useProject(pid);
 const { thread, isLoading } = useThreadByNo(pid, 1);
-const wide = useMedia("(min-width: 1024px)");
+const wide = useIsWide();
 /** Below 1024 the info panel is a sheet on phones and tablets, a side drawer in narrow desktop windows. */
 const sheetForm = useSheetForm();
 /** Phones: the three-part header (☰ · title · 会话信息 and ⋯). */

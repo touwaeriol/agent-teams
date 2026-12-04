@@ -27,7 +27,7 @@ import { useRenameThread } from "./rename";
 import ThreadMark from "./ThreadMark.vue";
 import ThreadMenu from "./ThreadMenu.vue";
 
-const props = defineProps<{ thread: ThreadView; line: string; menu: boolean; mark: RowMark; now: number; compact?: boolean; nest?: RowNest; subsFolded?: boolean; cards?: QuestionView[] }>();
+const props = defineProps<{ thread: ThreadView; line: string; menu: boolean; mark: RowMark; now: number; compact?: boolean; nest?: RowNest; subsFolded?: boolean; cards?: QuestionView[]; selected?: boolean }>();
 const emit = defineEmits<{ open: [no: number]; toggleSubs: [] }>();
 const at = computed(() => lastActivity(props.thread));
 const ago = computed(() => shortAgo(at.value, props.now));
@@ -47,8 +47,9 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
 
 <template>
   <div
-    :class="cn('group -mx-2 rounded-lg hover:bg-background', compact && 'rounded-md', nest?.nested && 'ml-3')"
+    :class="cn('group -mx-2 rounded-lg hover:bg-background', compact && 'rounded-md', nest?.nested && 'ml-3', selected && 'bg-accent hover:bg-accent')"
     data-row=""
+    :aria-current="selected ? 'page' : undefined"
     v-bind="ctxThread(thread)"
     v-on="prefetch"
     :data-compact="compact ? '' : undefined"
