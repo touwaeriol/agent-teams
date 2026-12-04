@@ -2,9 +2,10 @@ name: node image
 
 # Builds deploy/node/Dockerfile and publishes ghcr.io/<owner>/agent-teams-node.
 # main is the release branch: every push there that touches the daemon or the image
-# publishes :latest, :main and :sha-<short>. Other branches build only (no push).
+# publishes :latest, :main and :sha-<short>. Other branches build only (no push), via Run workflow.
 on:
   push:
+    branches: [main]
     paths:
       - node/**
       - protocol/**
@@ -22,7 +23,7 @@ concurrency:
 
 jobs:
   image:
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-linux-amd64
     timeout-minutes: 60
     env:
       PUBLISH: ${{ github.ref == 'refs/heads/main' }}

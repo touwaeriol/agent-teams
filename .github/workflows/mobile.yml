@@ -1,6 +1,6 @@
 # Mobile client (mobile/).
 #
-#   - Every push that touches mobile/ or clients/: Android debug APK + iOS simulator build, so every
+#   - Every push to main that touches mobile/ or clients/: Android debug APK + iOS simulator build, so every
 #     change to the shell is known to compile.
 #   - A tag mobile-v<version> (equal to mobile/package.json "version"), or Run workflow on the Actions
 #     page: the iOS app is archived, signed for the App Store and uploaded to TestFlight. The build
@@ -20,7 +20,7 @@ name: Mobile
 
 on:
   push:
-    branches: ['**']   # without it, a trigger that lists tags ignores branch pushes
+    branches: [main]   # automatic builds on main only; other branches via Run workflow
     paths: ['mobile/**', 'clients/**', '.github/workflows/mobile.yml']   # not applied to tag pushes
     tags: ['mobile-v*']
   workflow_dispatch:
@@ -38,7 +38,7 @@ defaults:
 
 jobs:
   android:
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-linux-amd64
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -67,7 +67,7 @@ jobs:
           path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
 
   ios:
-    runs-on: macos-latest
+    runs-on: namespace-profile-macos-arm64
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -89,7 +89,7 @@ jobs:
   testflight:
     if: startsWith(github.ref, 'refs/tags/mobile-v') || github.event_name == 'workflow_dispatch'
     # App Store uploads must be built with the current iOS SDK (Xcode 26 since April 2026).
-    runs-on: macos-26
+    runs-on: namespace-profile-macos-arm64
     timeout-minutes: 45
     env:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}

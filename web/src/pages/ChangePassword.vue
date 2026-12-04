@@ -7,8 +7,9 @@ import { auth } from "@/api/actions";
 import { errorText } from "@/api/mutations";
 import { keys } from "@/api/queries";
 import Spinner from "@/components/common/Spinner.vue";
-import { AUTH_INPUT, AUTH_SUBMIT } from "./auth";
+import { AUTH_SUBMIT } from "./auth";
 import AuthShell from "./AuthShell.vue";
+import PasswordInput from "./PasswordInput.vue";
 
 const qc = useQueryClient();
 const current = ref("");
@@ -35,11 +36,11 @@ async function submit() {
     <form class="flex flex-col gap-4 rounded-2xl border bg-panel p-6" @submit.prevent="submit">
       <label class="flex flex-col gap-1.5">
         <span class="text-[13px] font-medium">{{ $t("临时密码") }}</span>
-        <input v-model="current" type="password" required autocomplete="current-password" :class="AUTH_INPUT" />
+        <PasswordInput v-model="current" required autocomplete="current-password" />
       </label>
       <label class="flex flex-col gap-1.5">
         <span class="text-[13px] font-medium">{{ $t("新密码") }}</span>
-        <input v-model="next" type="password" required minlength="8" autocomplete="new-password" :class="AUTH_INPUT" />
+        <PasswordInput v-model="next" required minlength="8" autocomplete="new-password" />
       </label>
       <p v-if="error" role="alert" class="text-[13px] text-destructive">{{ error }}</p>
       <button type="submit" :disabled="busy" :class="AUTH_SUBMIT">

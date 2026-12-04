@@ -1,9 +1,9 @@
 name: CI
 
-# Push only: every branch is pushed to this repository, so a pull_request
-# trigger would only run the same commit twice.
+# Automatic runs on main only; other branches can be run from the Actions page.
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   server:
     name: server (Go, PostgreSQL, Valkey)
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-linux-amd64
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -25,7 +25,7 @@ jobs:
 
   protocol:
     name: protocol
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-linux-amd64
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
@@ -36,7 +36,7 @@ jobs:
 
   node:
     name: node daemon
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-linux-amd64
     timeout-minutes: 15
     defaults:
       run:
@@ -55,7 +55,7 @@ jobs:
 
   web:
     name: web
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-linux-amd64
     timeout-minutes: 20
     defaults:
       run:
