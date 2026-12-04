@@ -119,7 +119,7 @@ func TestAntigravityLeadPrompt(t *testing.T) {
 }
 
 // TestLeadParallelPrompt: the lead's guide asks for parallel splitting (one turn, depends_on only
-// for real needs, contracts and hot-spot owners first), keeps decision and wrap-up steps with the
+// for real needs and unlocked on hand-in unless wait_for done, contracts and hot-spot owners first), keeps decision and wrap-up steps with the
 // lead, rules out separate code review tasks and explains why naming a member makes a task wait.
 func TestLeadParallelPrompt(t *testing.T) {
 	g := guide(core.Employee{Tier: "lead"}, &core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"})
@@ -128,6 +128,7 @@ func TestLeadParallelPrompt(t *testing.T) {
 		"goes into its instruction", "fix the contracts", "exactly one task", "check what else can start right now",
 		"split further", "do them yourself instead of assigning tasks", "Do not create separate code review tasks when the project has a review gate",
 		"a named task waits for that one member",
+		"as soon as the upstream is handed in", `wait_for="done" only when the task needs the merged result`,
 	} {
 		if !strings.Contains(g, want) {
 			t.Fatalf("lead guide lacks %q", want)
