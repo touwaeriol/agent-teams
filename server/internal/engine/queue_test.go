@@ -200,14 +200,12 @@ func TestStarvationAndThreadSwitch(t *testing.T) {
 	lead1.expectSend("[Task t2 · dev-1 · done] second done")
 }
 
-// TestReworkReservedAfterRejection: a task the reviewer rejects goes back to the queue reserved
-// for its member (the lead's note names the tasks still waiting on it, also through another);
-// while that member is busy another idle dev leaves it alone, and once the
-// reservation runs out the other dev takes it over with the verdict and the original branch.
-func TestReworkReservedAfterRejection(t *testing.T) {
+// reviewedTeam is a project with a GitHub repository, a dev role and one reviewer (the review
+// gate), a connected node and a running thread whose lead planned the step 页面.
+func reviewedTeam(t *testing.T, email string) (*team, *fakeGitHub, core.ThreadView, *fakeAgent) {
 	gh, ghSrv := newFakeGitHub(t)
 	w := newWorld(t, ghSrv)
-	tm := &team{w: w, b: w.signUp("rework@example.com")}
+	tm := &team{w: w, b: w.signUp(email)}
 	var node nodeCreated
 	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
 	var roles struct{ Roles []store.Role }
@@ -229,6 +227,47 @@ func TestReworkReservedAfterRejection(t *testing.T) {
 	lead, _ := expectOpen(t, w, n, "lead-1")
 	answerPrepares(t, w, n)
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "页面", "status": "doing"}}})
+	return tm, gh, th, lead
+}
+
+// TestSoftDependencyStartsOnSubmit: assign_task's dependencies are soft by default: the dependent
+// is claimed as soon as its dependency is handed in (review), while one with wait_for done waits
+// for the merge, also after a rejection sends the dependency back.
+func TestSoftDependencyStartsOnSubmit(t *testing.T) {
+	tm, gh, th, lead := reviewedTeam(t, "soft@example.com")
+	w, n := tm.w, tm.n
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "写表单", "main": "页面"})
+	dev1, open := expectOpen(t, w, n, "dev-1")
+	answerPrepares(t, w, n)
+	dev1.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(dev1.session), MsgID: open.FirstMessage.MsgID})
+	completeWithPush(t, w, gh, n, dev1, "t1", "sha-dev-1") // in review: the gate is t2
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "接登录接口", "main": "页面", "depends_on": []string{"t1"}})
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "部署", "main": "页面", "depends_on": []string{"t1"},
+		"wait_for": "done"})
+	if task := tm.taskRow(t, th.ID, "t4"); task.DepWait != core.DepWaitDone || task.ReadyAt != nil {
+		t.Fatalf("t4 waits for the merge: dep_wait %q ready %v", task.DepWait, task.ReadyAt)
+	}
+	if task := tm.taskRow(t, th.ID, "t3"); task.DepWait != core.DepWaitSubmitted || task.ReadyAt == nil {
+		t.Fatalf("t3 on t1 in review: dep_wait %q ready %v", task.DepWait, task.ReadyAt)
+	}
+	eventually(t, "t3 claimed while t1 is in review", func() bool { return tm.taskRow(t, th.ID, "t3").ClaimedBy != "" })
+	rev, revOpen := expectOpen(t, w, n, "reviewer-1")
+	answerPrepares(t, w, n)
+	rev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(rev.session), MsgID: revOpen.FirstMessage.MsgID})
+	rev.mustCall("complete_task", map[string]any{"task_id": "t2", "status": "failed", "summary": "缺少输入校验"})
+	lead.expectSend("预留给 dev-1 返工")
+	if task := tm.taskRow(t, th.ID, "t4"); task.Status != "pending" || task.ReadyAt != nil {
+		t.Fatalf("t4 after the rejection: %s ready %v", task.Status, task.ReadyAt)
+	}
+}
+
+// TestReworkReservedAfterRejection: a task the reviewer rejects goes back to the queue reserved
+// for its member (the lead's note names the tasks still waiting on it, also through another);
+// while that member is busy another idle dev leaves it alone, and once the
+// reservation runs out the other dev takes it over with the verdict and the original branch.
+func TestReworkReservedAfterRejection(t *testing.T) {
+	tm, gh, th, lead := reviewedTeam(t, "rework@example.com")
+	w, n := tm.w, tm.n
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "写表单", "main": "页面"})
 	dev1, open := expectOpen(t, w, n, "dev-1")
 	answerPrepares(t, w, n)
@@ -245,8 +284,10 @@ func TestReworkReservedAfterRejection(t *testing.T) {
 	answerPrepares(t, w, n)
 	dev1.expectSend("加记住我")
 
-	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "接登录接口", "main": "页面", "depends_on": []string{"t1"}})
-	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "联调", "main": "页面", "depends_on": []string{"t4"}})
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "接登录接口", "main": "页面", "depends_on": []string{"t1"},
+		"wait_for": "done"})
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "联调", "main": "页面", "depends_on": []string{"t4"},
+		"wait_for": "done"})
 
 	rev.mustCall("complete_task", map[string]any{"task_id": "t2", "status": "failed", "summary": "缺少输入校验"})
 	note := lead.expectSend("预留给 dev-1 返工")

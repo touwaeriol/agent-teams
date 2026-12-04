@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-teams.dev/schemas/tools/update_plan.json",
   "title": "UpdatePlanInput",
-  "description": "Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids.",
+  "description": "Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.",
   "x-tool": {
     "tiers": [
       "lead"

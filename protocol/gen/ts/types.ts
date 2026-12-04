@@ -3777,7 +3777,14 @@ export interface AssignTaskInput {
    * Title of the main task (plan step) this belongs to.
    */
   main: string;
+  /**
+   * Tasks this one waits for. Write one only when this task needs that task's output (its code or conclusion); context fits in the instruction. Each dependency still costs waiting, so leave out what can run in parallel. When it unlocks: see wait_for.
+   */
   depends_on?: TaskId[];
+  /**
+   * When depends_on unlock this task. submitted (default, a soft dependency): as soon as each dependency is handed in (complete_task, in review); the member starts on the dependencies' pushed commits, and is told when one comes back from rework. done: only after each is reviewed and merged into the thread branch: for work that needs the merged result (deploying, testing everything merged together, checks before open_pr).
+   */
+  wait_for?: "submitted" | "done";
   kind?: TaskKind;
   /**
    * Repository the task is about (owner/name); named in the task text. With base, records the thread's base branch in it.
@@ -4300,7 +4307,7 @@ export interface MergeEntryRef {
   repo: string;
 }
 /**
- * Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id.
+ * Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id. A task started on soft dependencies (wait_for submitted) carries their commits in its branch: merge those dependencies first.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "EnqueueMergeInput".
@@ -5723,7 +5730,7 @@ export interface SetStatusInput {
   kind?: BubbleKind;
 }
 /**
- * Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is done. Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.
+ * Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its wait_for stays). Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "SetTaskDepsInput".
@@ -5829,7 +5836,7 @@ export interface ThreadStatusInput {
   no: ThreadNo;
 }
 /**
- * Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids.
+ * Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "UpdatePlanInput".

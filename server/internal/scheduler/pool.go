@@ -34,6 +34,7 @@ type Assignment struct {
 	Instruction string
 	Main        string // plan step title or id ("" = none)
 	DependsOn   []string
+	DepWait     string // core.DepWaitSubmitted or "" / core.DepWaitDone (as core.NewTask)
 	Kind        string
 	Parent      string
 	CreatedBy   string
@@ -70,8 +71,8 @@ func (s *Scheduler) Assign(ctx context.Context, tx *core.Tx, a Assignment) (core
 		return core.Task{}, false, err
 	}
 	task, err := core.InsertTask(ctx, tx, core.NewTask{Thread: a.Thread, MainTaskID: mainID, Assignee: a.Assignee, Role: role,
-		Kind: a.Kind, Instruction: a.Instruction, DependsOn: a.DependsOn, Parent: a.Parent, Priority: a.Priority,
-		CreatedBy: a.CreatedBy, Attachments: a.Attachments, Bind: a.Bind, Group: a.Group, TargetBranch: a.TargetBranch})
+		Kind: a.Kind, Instruction: a.Instruction, DependsOn: a.DependsOn, DepWait: a.DepWait, Parent: a.Parent,
+		Priority: a.Priority, CreatedBy: a.CreatedBy, Attachments: a.Attachments, Bind: a.Bind, Group: a.Group, TargetBranch: a.TargetBranch})
 	if err != nil {
 		return task, false, err
 	}

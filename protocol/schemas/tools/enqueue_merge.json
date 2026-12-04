@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-teams.dev/schemas/tools/enqueue_merge.json",
   "title": "EnqueueMergeInput",
-  "description": "Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id.",
+  "description": "Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id. A task started on soft dependencies (wait_for submitted) carries their commits in its branch: merge those dependencies first.",
   "x-tool": {
     "tiers": [
       "lead"
