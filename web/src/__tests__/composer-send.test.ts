@@ -248,15 +248,15 @@ describe("the lead's box across thread status changes", () => {
     expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   });
 
-  it("an archived thread's note says the unsent draft is kept", async () => {
+  it("an archived thread's bar says the unsent draft is kept", async () => {
     stubApi();
     const w = mount(LeadComposer, { props: { pid: "p1", thread: thread(2) }, global: { plugins: plugins() }, attachTo: document.body });
     await flushPromises();
     await w.setProps({ thread: thread(2, { status: "archived" }) });
-    expect(w.get("[data-testid=closed-note]").text()).not.toContain("未发送的内容会保留");
+    expect(w.get("[data-closed-bar=archived]").text()).not.toContain("未发送的内容会保留");
     await w.setProps({ thread: thread(2) });
     await boxOf(w).setValue("还没发");
     await w.setProps({ thread: thread(2, { status: "archived" }) });
-    expect(w.get("[data-testid=closed-note]").text()).toContain("未发送的内容会保留");
+    expect(w.get("[data-closed-bar=archived]").text()).toContain("未发送的内容会保留");
   });
 });

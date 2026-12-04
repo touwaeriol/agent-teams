@@ -144,8 +144,7 @@ describe("a finished thread's deliverables", () => {
     const call = deliverableCalls(fetch).find((u) => u.searchParams.get("thread"));
     expect(call?.searchParams.get("thread")).toBe("55");
     const list = done.find("[data-thread-deliverables]");
-    expect(list.text()).toContain("本讨论串的交付物 · 2");
-    expect(list.findAll("[data-deliverable-chip]").map((c) => c.text())).toEqual([expect.stringContaining("安全审计报告"), expect.stringContaining("落地页")]);
+    expect(list.findAll("[data-kind-tag]").map((c) => c.text())).toEqual(["1 个设计稿", "1 个文档"]);
   });
   it("does not list them while the thread is still running", async () => {
     fakeServer([message("3", { content: "进行中" })]);

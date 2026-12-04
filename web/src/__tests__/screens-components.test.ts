@@ -48,13 +48,13 @@ afterEach(() => {
 });
 
 describe("ThreadDetail", () => {
-  it("shows the capsule header, goes back, and keeps the message box of a done thread with the reopen hint", async () => {
+  it("shows the capsule header, goes back, and keeps the message box of a done thread under the 已解决 bar", async () => {
     stubApi({ "/messages": { items: [], next_cursor: null }, "/questions": [] });
     const w = mountWith(ThreadDetail, { pid: "p1", thread: thread(12, { title: "员工通信", status: "done" }), view: null });
     await flushPromises();
     expect(w.get("[aria-current=page]").text()).toBe("#12 员工通信");
-    expect(w.get("[data-testid=reopen-hint]").text()).toBe("发送消息会重新打开讨论串");
-    expect(w.find("[data-testid=closed-note]").exists()).toBe(false);
+    expect(w.get("[data-closed-bar=done]").text()).toBe("此讨论串已解决。发送一条消息即可重新打开。重新打开");
+    expect(w.find("[data-testid=reopen-hint]").exists()).toBe(false);
     const box = document.body.querySelector<HTMLTextAreaElement>("textarea[placeholder^='回复组长']");
     expect(box).not.toBeNull();
     expect(box!.disabled).toBe(false);
@@ -90,10 +90,10 @@ describe("ThreadDetail", () => {
     const fetch = stubApi({ "/messages": { items: [], next_cursor: null }, "/questions": [] });
     const w = mountWith(ThreadDetail, { pid: "p1", thread: thread(12, { id: "th_12", status: "archived" }), view: null });
     await flushPromises();
-    expect(w.get("[data-testid=closed-note]").text()).toContain("讨论串已归档，取消归档后再继续");
+    expect(w.get("[data-closed-bar=archived]").text()).toBe("此讨论串已归档取消归档");
     expect(document.body.querySelector("textarea[placeholder^='回复组长']")).toBeNull();
     expect(w.find("[data-testid=reopen-hint]").exists()).toBe(false);
-    const button = w.findAll("[data-testid=closed-note] button").find((b) => b.text() === "取消归档");
+    const button = w.findAll("[data-closed-bar] button").find((b) => b.text() === "取消归档");
     await button!.trigger("click");
     await flushPromises();
     const urls = fetch.mock.calls.map(([input]) => (input instanceof Request ? `${input.method} ${input.url}` : String(input)));
@@ -105,6 +105,7 @@ describe("ThreadDetail", () => {
     await flushPromises();
     expect(document.body.querySelector("textarea[placeholder^='回复组长']")).not.toBeNull();
     expect(w.find("[data-testid=reopen-hint]").exists()).toBe(false);
+    expect(w.find("[data-closed-bar]").exists()).toBe(false);
   });
 });
 

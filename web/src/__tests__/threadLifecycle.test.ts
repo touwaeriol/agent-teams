@@ -9,6 +9,8 @@ import type { Component } from "vue";
 import type { ThreadStatus } from "@/api/views";
 import { createMemoryHistory, createRouter } from "vue-router";
 import ResolveButton from "@/components/app/ResolveButton.vue";
+import ClosedBar from "@/components/app/thread/ClosedBar.vue";
+import { closedBar } from "@/components/app/thread/detail";
 import ThreadMenu from "@/components/app/ThreadMenu.vue";
 import IconMenu from "@/components/common/IconMenu.vue";
 import { thread } from "./fixtures";
@@ -98,5 +100,34 @@ describe("⋯ menu 归档 / 标记为已解决", () => {
     undoButton()!.click();
     await flushPromises();
     expect(calls(fetch)).toEqual(["/api/threads/th_8/complete", "/api/threads/th_8/reopen"]);
+  });
+});
+
+describe("closed bar above the message box", () => {
+  const bar = (no: number, status: ThreadStatus) => {
+    const t = thread(no, { id: `th_${no}`, status });
+    return mountWith(ClosedBar, { thread: t, bar: closedBar(t) });
+  };
+  it("已解决: 重新打开 reopens at once, once per double click", async () => {
+    const w = bar(9, "done");
+    expect(w.find("svg").exists()).toBe(true);
+    const btn = w.get("button");
+    await btn.trigger("click");
+    await btn.trigger("click");
+    await flushPromises();
+    noConfirm();
+    expect(calls(fetch)).toEqual(["/api/threads/th_9/reopen"]);
+    await vi.waitFor(() => expect(toastText()).toContain("#9 已重新打开"));
+  });
+  it("已归档: 取消归档 unarchives", async () => {
+    const w = bar(10, "archived");
+    expect(w.text()).toBe("此讨论串已归档取消归档");
+    await w.get("button").trigger("click");
+    await flushPromises();
+    expect(calls(fetch)).toEqual(["/api/threads/th_10/unarchive"]);
+  });
+  it("shows the given second line in place of its own", () => {
+    const t = thread(11, { status: "archived" });
+    expect(mountWith(ClosedBar, { thread: t, bar: closedBar(t), sub: "保留草稿" }).text()).toContain("保留草稿");
   });
 });
