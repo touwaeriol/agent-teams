@@ -4,9 +4,9 @@
  * (route meta.full: a deliverable, the office) hides the sidebar. Phones get the tab bar instead (ShellFrame).
  */
 import { $t } from "@/i18n";
-import { computed, ref, watch, type Component } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { overviewPlace, overviewTabOf, type OverviewTab } from "@/lib/overviewTab";
+import { computed, watch, type Component } from "vue";
+import { useRoute } from "vue-router";
+import { overviewPlace, overviewTabOf, useColumnTab } from "@/lib/overviewTab";
 import { useProjectEvents, useUserEvents } from "@/api/sse";
 import type { UserView } from "@/api/views";
 import ProjectSidebar from "./ProjectSidebar.vue";
@@ -24,14 +24,8 @@ const full = computed(() => route.meta.full === true);
 // (‹ 项目 at its top goes back to that). ?sheet= picks the tab, as it opens the phone's sheet.
 const mode = useNavMode();
 const column = computed(() => (overviewPlace(mode.value, false) === "column" && !full.value ? pid.value : undefined));
-const tab = ref<OverviewTab>("threads");
+const { tab, set: setTab } = useColumnTab();
 watch(() => route.query.sheet, (s) => (tab.value = overviewTabOf(s) ?? tab.value), { immediate: true });
-/** A tab picked in the column also moves ?sheet= once it is in the address, so the header's 资料库 button stays in step. */
-const router = useRouter();
-function setTab(t: OverviewTab) {
-  tab.value = t;
-  if (overviewTabOf(route.query.sheet) && route.query.sheet !== t) void router.replace({ query: { ...route.query, sheet: t } });
-}
 </script>
 
 <template>

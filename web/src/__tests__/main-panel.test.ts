@@ -5,7 +5,9 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defineComponent } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { useColumnTab, type OverviewTab } from "@/lib/overviewTab";
 import { COORDINATOR_COMPACT, COORDINATOR_PEEK, PANEL_DEFAULT, panelKey } from "@/lib/panelWidth";
 import { trackPane } from "@/lib/layout";
 import Main from "@/pages/Main.vue";
@@ -132,17 +134,17 @@ describe("Main across a hinge", () => {
     window.dispatchEvent(new Event("resize"));
   });
 
-  it("1114 wide on two screens: no desktop thread panel or its toggle; the library covers the right screen only", async () => {
+  it("1114 wide on two screens: no desktop thread panel or its toggle; an old ?panel=library opens the column's library tab", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1114 });
     Object.assign(window, { innerHeight: 720, viewport: { segments: book } });
     trackPane(window);
     window.dispatchEvent(new Event("resize"));
-    const { w } = await mountMain("/projects/p1?panel=library", null);
+    const { w, router } = await mountMain("/projects/p1?panel=library", null);
+    await flushPromises();
     expect(document.querySelector("aside[aria-label=讨论串]")).toBeNull();
     expect(w.find('[aria-label="显示讨论串"], [aria-label="收起讨论串"]').exists()).toBe(false);
-    const library = w.get("[data-library-panel]").element as HTMLElement;
-    expect(library.classList).toContain("fixed");
-    expect([library.style.left, library.style.width]).toEqual(["574px", "540px"]);
+    expect(document.querySelector("[data-library-panel]")).toBeNull();
+    expect(router.currentRoute.value.query).toEqual({ sheet: "library" });
     w.unmount();
   });
 
@@ -164,6 +166,24 @@ describe("Main across a hinge", () => {
     w.unmount();
   });
 
+  it("the header's 资料库 follows the column's tab picked by hand, with nothing in the address", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1114 });
+    Object.assign(window, { innerHeight: 720, viewport: { segments: book } });
+    trackPane(window);
+    window.dispatchEvent(new Event("resize"));
+    const { w, router } = await mountMain("/projects/p1", null);
+    const pick = (t: OverviewTab) => mount(defineComponent({ setup: () => useColumnTab().set(t), render: () => null }), { global: { plugins: [router] } });
+    const button = () => w.get('[data-desktop-header] [aria-label="资料库"]');
+    pick("library");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({});
+    expect(button().attributes("aria-pressed")).toBe("true");
+    pick("threads");
+    await flushPromises();
+    expect(button().attributes("aria-pressed")).toBe("false");
+    w.unmount();
+  });
+
   it("the desktop keeps the library beside the chat", async () => {
     const { w, router } = await mountMain("/projects/p1", null);
     await w.get('[data-desktop-header] [aria-label="资料库"]').trigger("click");
@@ -174,5 +194,23 @@ describe("Main across a hinge", () => {
     expect(library.classList).not.toContain("fixed");
     expect(library.getAttribute("style")).toBeNull();
     w.unmount();
+  });
+});
+
+describe("Main on a phone", () => {
+  it("the library covers the page from body (not inside [data-main]) and hides while the page is under another", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    Object.assign(window, { innerHeight: 844 });
+    trackPane(window);
+    window.dispatchEvent(new Event("resize"));
+    const { w } = await mountMain("/projects/p1?panel=library", null);
+    const library = document.querySelector<HTMLElement>("[data-library-panel]")!;
+    expect(library.parentElement).toBe(document.body);
+    expect(library.classList).toContain("fixed");
+    await w.setProps({ active: false });
+    expect(library.style.display).toBe("none");
+    w.unmount();
+    Object.assign(window, { innerHeight: 768 });
+    trackPane(window);
   });
 });
