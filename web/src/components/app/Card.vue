@@ -7,5 +7,5 @@ const BORDER = { ask: "border-[#F0C9A8]", danger: "border-[#F1C8C4]" } as const;
 </script>
 
 <template>
-  <component :is="as" :class="cn('at-card flex flex-col rounded-[14px] border bg-panel p-5', tone ? BORDER[tone] : 'border-border', $props.class)"><slot /></component>
+  <component :is="as" :data-tone="tone" :class="cn('at-card flex flex-col rounded-[14px] border bg-panel p-5', tone ? BORDER[tone] : 'border-border', $props.class)"><slot /></component>
 </template>

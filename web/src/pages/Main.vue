@@ -37,7 +37,9 @@ import { overviewPlace, overviewTabOf, type OverviewTab } from "@/lib/overviewTa
 import { sidePanelOf, threadPath, type SidePanel as Panel } from "./main/logic";
 import { provideActive } from "@/lib/active";
 import { goBackIf } from "@/lib/back";
-import { useMedia } from "@/lib/media";
+import { usePane } from "@/lib/layout";
+import { useIsWide } from "@/lib/media";
+import { sheetBox } from "@/lib/sheet";
 import { useNavMode } from "@/components/shell/nav";
 import { flushDrafts } from "@/lib/persist";
 import { useReminderAlerts } from "@/lib/reminders";
@@ -50,10 +52,13 @@ const props = withDefaults(defineProps<{ openNo?: number | null; view?: ThreadVi
 const route = useRoute();
 const router = useRouter();
 // The panel only shows from lg up (SidePanel); below that the chat has the whole width and a thread opens ThreadPage.
-const panelShown = useMedia("(min-width: 1024px)");
+const panelShown = useIsWide();
 const navMode = useNavMode();
+/** Below the desktop layout the library covers the page; across a hinge only the page's segment (as sheets do). */
+const pane = usePane();
 /** Without the list column or the thread panel (phones, short landscape windows) the overview is a sheet. */
-const overviewSheet = computed(() => overviewPlace(navMode.value, panelShown.value) === "sheet");
+const place = computed(() => overviewPlace(navMode.value, panelShown.value));
+const overviewSheet = computed(() => place.value === "sheet");
 const isActive = provideActive(() => props.active);
 watch(isActive, (on) => !on && flushDrafts());
 
@@ -91,6 +96,8 @@ const closeSheet = () => goBackIf(router, `/projects/${pid.value}`, (back) => ba
 const settings = computed(() => /^\/projects\/[^/]+\/settings(\/|$)/.test(route.path));
 const section = computed(() => sectionOf(typeof route.params.section === "string" ? route.params.section : undefined));
 const setSection = (s: SettingsSection) => void router.replace(`/projects/${pid.value}/settings/${s}`);
+/** The list column's 资料库 tab (ProjectShell follows ?sheet=), from the header's 资料库 button. */
+const toggleLibraryTab = () => void router.replace({ query: { ...route.query, sheet: route.query.sheet === "library" ? "threads" : "library" } });
 const setPanel = (p: Panel) => void router.replace({ query: p === "threads" ? {} : { panel: p } });
 // Panel width: one remembered width for the list and an open thread (opening or leaving a thread
 // keeps the panel's edge where it is), clamped to the board: the area right of the project
@@ -141,16 +148,16 @@ watchEffect(() => {
   <div v-else ref="boardEl" class="flex h-full min-h-0 min-w-0 flex-1">
     <main ref="mainEl" :class="['relative flex min-h-0 min-w-0 flex-1', peek && 'overflow-clip']" :data-peek="peek ? '' : undefined">
       <div :class="['flex min-h-0 min-w-0 flex-1 flex-col', peek && 'min-w-[720px]']" :inert="peek || undefined">
-        <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" @panel="setPanel" @schedules="schedules = true" @overview="setSheet('threads')" />
+        <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" :place="place" @panel="setPanel" @library="toggleLibraryTab" @schedules="schedules = true" @overview="setSheet('threads')" />
         <ThreadChips :pid="pid" :threads="list" />
         <ChatViewport :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="coordinator.data.value?.employee.name">
-          <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 sm:px-6 sm:pt-8">
+          <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 page-sm:px-6 page-sm:pt-8">
             <CoordinatorChat :pid="pid" :coordinator="coordinator.data.value" :threads="list" @open-thread="openThread" />
           </div>
         </ChatViewport>
         <ForwardBar v-if="selecting" :count="selection.ids.length" @forward="picking = true" @cancel="stopSelecting" />
         <template v-else>
-          <div class="shrink-0 bg-background px-3 sm:px-6">
+          <div class="shrink-0 bg-background px-3 page-sm:px-6">
             <ComposerTop :cid="cid" class="mx-auto max-w-[700px]" />
           </div>
           <CoordinatorComposer :pid="pid" :coordinator="coordinator.data.value" />
@@ -208,7 +215,9 @@ watchEffect(() => {
     <aside
       v-if="panel === 'library'"
       :aria-label="$t('资料库')"
-      class="fixed inset-0 z-30 flex flex-col bg-panel p-safe lg:static lg:p-0 lg:z-auto lg:h-full lg:w-[min(820px,56vw)] lg:min-w-[420px] lg:shrink-0 lg:border-l"
+      :class="['flex flex-col bg-panel', panelShown ? 'h-full w-[min(820px,56vw)] min-w-[420px] shrink-0 border-l' : 'fixed inset-0 z-30 p-safe']"
+      :style="panelShown ? undefined : sheetBox(pane)"
+      data-library-panel
     >
       <LibraryBrowser :pid="pid" variant="panel" :active="isActive" @close="setPanel('threads')" />
     </aside>

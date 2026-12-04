@@ -18,7 +18,7 @@ import LanguageMenu from "@/components/app/language/LanguageMenu.vue";
 import SwitchServerButton from "@/components/app/shell/SwitchServerButton.vue";
 import NavBar from "@/components/shell/NavBar.vue";
 import { useNavMode } from "@/components/shell/nav";
-import { settingsGroups } from "@/components/shell/settingsPages";
+import { settingsGroups, TILE } from "@/components/shell/settingsPages";
 import { summarizeNodes } from "@/components/shell/nodes";
 import { currentClient } from "@/lib/clientShell";
 
@@ -62,7 +62,7 @@ const logout = useAction(() => auth.logout(), { onSuccess: () => qc.setQueryData
         <GroupedList v-for="g in groups" :key="g.title" :header="g.title" :data-me-section="g.title">
           <ListRow v-for="i in g.items" :key="i.to" :to="i.to" :title="i.label" :value="valueOf(i.to)" :inset="60">
             <template #leading>
-              <span class="at-icon-tile flex size-8 shrink-0 items-center justify-center text-white" :style="{ background: i.tile }"><component :is="i.icon" class="size-[18px]" :stroke-width="2" /></span>
+              <span class="at-icon-tile flex size-8 shrink-0 items-center justify-center text-white" :style="{ background: i.tile ?? TILE }"><component :is="i.icon" class="size-[18px]" :stroke-width="2" /></span>
             </template>
           </ListRow>
         </GroupedList>

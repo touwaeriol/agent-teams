@@ -30,25 +30,22 @@
 
 /* The chat's floating buttons (ChatFab) hide when the chat area is too short to hold them (a short
    window, a phone in landscape, the keyboard up); the host is sized by its flex parent. */
+/* AdaptiveSheet's slot host: its content lays out as the body's own children. */
+[data-sheet-host] { display: contents; }
+
 .at-fab-host { container-type: size; --fab: max(38px, var(--touch-min)); --fab-space: calc(2 * var(--fab) + 0.5rem); }
 @container (max-height: 160px) { .at-fab-host [data-chat-fab] { display: none; } }
 
-/* Dual-screen devices spanned across a vertical hinge (two side-by-side viewport segments): the
-   shell's sidebar fills the left screen and the main column starts after the hinge, so no button
-   or input sits on it. A full page without a sidebar (empty nav column) keeps the whole width. */
-@media (min-width: 700px) and (horizontal-viewport-segments: 2) {
-  [data-shell-nav]:not(:empty) { width: env(viewport-segment-right 0 0); }
-  [data-shell-nav]:not(:empty) > * { width: 100%; }
-  [data-shell-nav]:not(:empty) + [data-main] { margin-left: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)); }
-}
-
 /* Settings and admin pages pushed from 我的 on phones (the shell's one-column layout, .at-settings on the page):
    their cards read as grouped lists (#107 design §5 列表) — iOS inset rounded cards without a border under a small
-   grey heading, Android full-width flat sections with the heading in the brand colour. Desktop keeps its cards. */
+   grey heading, Android full-width flat sections with the heading in the brand colour. Desktop keeps its cards.
+   A card with a tone (Card / Panel data-tone: a warning, a danger zone) keeps its coloured border; cards laid out in a
+   grid (the node counts) stay tiles. */
 [data-single] .at-settings { padding-top: 8px; }
-[data-single] .at-settings .at-card { border-color: transparent; border-radius: 12px; box-shadow: none; }
+[data-single] .at-settings .at-card { border-radius: 12px; box-shadow: none; }
+[data-single] .at-settings .at-card:not([data-tone]) { border-color: transparent; }
 [data-single] .at-settings .at-card-title { font-size: 0.8125rem; font-weight: 500; color: hsl(var(--muted-foreground)); }
-[data-platform="android"] [data-single] .at-settings .at-card {
+[data-platform="android"] [data-single] .at-settings .at-card:not([data-tone], .grid > *) {
   margin-inline: -16px;
   border-radius: 0;
   border-width: 0 0 1px;

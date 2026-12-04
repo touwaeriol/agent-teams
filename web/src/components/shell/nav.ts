@@ -19,9 +19,9 @@ export const useNavMode = (): ComputedRef<NavMode> => {
   return computed(() => navModeOf(pane.value, platform));
 };
 
-/** The shell shows one column (phones, a short landscape window, a table-top fold; the `single:` variant): pages then put
+/** The shell shows one column (phones, a short landscape window; the `single:` variant): pages then put
  * their header in NavBar and their header buttons above the message box. Not the window width: a window spanning a hinge
- * keeps the list, a phone in landscape does not. */
+ * or half folded (table-top) keeps the list, a phone in landscape does not. */
 export const useSingleColumn = (): ComputedRef<boolean> => {
   const mode = useNavMode();
   return computed(() => !mode.value.list);

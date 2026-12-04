@@ -2,6 +2,7 @@
 // One GitHub connection: who and when, its repositories (most recently used first, four until
 // expanded) and which project uses each; disconnect, the CI-permission approval notice, and for a
 // PAT connection the warning that sessions receive the PAT itself.
+import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
 import { computed, ref } from "vue";
 import { git } from "@/api/actions";
@@ -26,7 +27,7 @@ const settingsUrl = computed(() => props.connection.installation_settings_url ??
 </script>
 
 <template>
-  <article class="flex flex-col gap-3 rounded-[14px] border bg-panel px-5 py-[18px]">
+  <Card as="article" class="gap-3 px-5 py-[18px]">
     <div class="flex flex-wrap items-center justify-between gap-2.5">
       <span class="flex items-center gap-2.5">
         <span class="flex size-9 items-center justify-center rounded-full bg-raised font-semibold">{{ connection.login.slice(0, 1).toUpperCase() }}</span>
@@ -69,5 +70,5 @@ const settingsUrl = computed(() => props.connection.installation_settings_url ??
       </button>
       <span v-if="repos.data.value && items.length === 0" class="px-3 py-2.5 text-[13px] text-muted-foreground">{{ $t("这个连接看不到任何仓库。") }}</span>
     </div>
-  </article>
+  </Card>
 </template>

@@ -97,7 +97,9 @@ describe("overviewPlace", () => {
     expect(place(820, 1180, "ios")).toBe("column");
     expect(place(1440, 900, "desktop")).toBe("panel");
     const book = [{ x: 0, y: 0, width: 420, height: 800 }, { x: 440, y: 0, width: 420, height: 800 }];
-    expect(place(860, 800, "android", false, book)).toBe("sheet"); // a narrow book fold: desktop layout without a rail
+    expect(place(860, 800, "android", false, book)).toBe("column"); // across a hinge: the list segment, whatever the width
+    const tabletop = [{ x: 0, y: 0, width: 1104, height: 426 }, { x: 0, y: 458, width: 1104, height: 426 }];
+    expect(place(1104, 884, "android", false, tabletop)).toBe("column"); // below the fold
   });
 });
 
@@ -128,6 +130,18 @@ describe("ProjectShell list column", () => {
     await router.push("/projects/p1?sheet=schedules");
     await flushPromises();
     expect(column.find('[role=tab][aria-selected="true"]').text()).toBe("定时任务");
+  });
+
+  it("a tab picked in the column moves ?sheet= once it is in the address (the header's 资料库 follows it), else leaves the address alone", async () => {
+    const { w, router } = await mountShell(800, "/projects/p1?sheet=library");
+    await w.get("[data-overview-column]").findAll("[role=tab]").find((t) => t.text() === "讨论串")!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ sheet: "threads" });
+    const plain = await mountShell(800, "/projects/p1");
+    await plain.w.get("[data-overview-column]").findAll("[role=tab]").find((t) => t.text() === "定时任务")!.trigger("click");
+    await flushPromises();
+    expect(plain.router.currentRoute.value.query).toEqual({});
+    expect(plain.w.get('[data-overview-column] [role=tab][aria-selected="true"]').text()).toBe("定时任务");
   });
 
   it("wide windows and pages outside a project keep the project list; a short landscape phone has no column", async () => {

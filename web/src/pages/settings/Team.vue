@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 团队岗位: role templates (coordinator → lead → members) edited as one draft and saved together,
 // presets, a YAML view, then the skill and plugin libraries. Each role names its model by hand.
+import Card from "@/components/app/Card.vue";
 import { $t, serverText } from "@/i18n";
 import { computed, ref, watch } from "vue";
 import { roles as roleActions } from "@/api/actions";
@@ -93,7 +94,7 @@ const PILL = "rounded-full px-2.5 py-1";
           </template>
         </div>
       </header>
-      <section class="flex flex-wrap items-center gap-2 rounded-xl border bg-panel px-3.5 py-3 text-[13px]">
+      <Card class="flex-row flex-wrap items-center gap-2 rounded-xl px-3.5 py-3 text-[13px]">
         <span class="font-semibold">{{ $t("层级") }}</span>
         <span :class="PILL" :style="{ background: LEVEL.coordinator.bg, color: LEVEL.coordinator.fg }">{{ $t("项目统筹 · 每项目 1 个") }}</span>
         <span class="text-[#8A877F]">→</span>
@@ -101,7 +102,7 @@ const PILL = "rounded-full px-2.5 py-1";
         <span class="text-[#8A877F]">→</span>
         <span :class="PILL" :style="{ background: LEVEL.member.bg, color: LEVEL.member.fg }">{{ $t("成员 · 每项目按岗位编制") }}</span>
         <span class="basis-full text-xs text-muted-foreground">{{ $t("成员是项目的固定编制：岗位人数就是每个项目配几个，所有讨论串共用、轮流领任务队列里的活；人手不够就加人数。") }}</span>
-      </section>
+      </Card>
       <Callout v-for="w in warnings" :key="`${w.role}-${w.message}`" tone="warn">{{ w.role ? `${w.role}：` : "" }}{{ serverText(w.text, w.message) }}</Callout>
       <Callout v-if="dirty && problems.length > 0" tone="warn">{{ problems.join("；") }}</Callout>
       <StaffPanel v-if="!yaml" :roles="draft" :saved="saved" @add="addStaff" />

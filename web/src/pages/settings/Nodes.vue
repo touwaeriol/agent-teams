@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 节点: totals, then one card per machine. Adding a node or rotating its token shows the one-time
 // commands (host, docker run, compose).
+import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
 import { computed, ref } from "vue";
 import { useNodeGuide, useNodes } from "@/api/queries";
@@ -44,10 +45,10 @@ const shown = computed({ get: () => Boolean(enrollment.value), set: (v: boolean)
         </div>
       </header>
       <div class="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3">
-        <div v-for="x in stats" :key="x.k" class="flex flex-col gap-1 rounded-xl border bg-panel px-4 py-3.5">
+        <Card v-for="x in stats" :key="x.k" as="div" class="gap-1 rounded-xl px-4 py-3.5">
           <span class="text-xs text-muted-foreground">{{ x.k }}</span>
           <span class="text-xl font-semibold">{{ x.v }}</span>
-        </div>
+        </Card>
       </div>
       <Scheduling />
       <Loading v-if="nodes.isLoading.value" />

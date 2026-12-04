@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
 /** The credentials shared by repositories on the same host: copy a generated public key, replace, delete. */
 import { gitCredentials } from "@/api/actions";
@@ -27,7 +28,7 @@ const soon = (c: GitCredentialView) => {
 </script>
 
 <template>
-  <div class="flex flex-col rounded-[14px] border bg-panel">
+  <Card as="div" class="p-0">
     <div v-for="c in credentials" :key="c.id" class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-sidebar px-5 py-3 text-[13px] first:border-t-0" :data-git-credential="c.name">
       <span class="flex min-w-[180px] flex-1 flex-col">
         <span class="font-medium">{{ c.name }}</span>
@@ -50,5 +51,5 @@ const soon = (c: GitCredentialView) => {
         >{{ $t("删除") }}</ConfirmAction>
       </span>
     </div>
-  </div>
+  </Card>
 </template>

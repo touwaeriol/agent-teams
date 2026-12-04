@@ -7,6 +7,7 @@ import ElementPlus from "element-plus";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { COORDINATOR_COMPACT, COORDINATOR_PEEK, PANEL_DEFAULT, panelKey } from "@/lib/panelWidth";
+import { trackPane } from "@/lib/layout";
 import Main from "@/pages/Main.vue";
 import { thread } from "./fixtures";
 
@@ -121,4 +122,57 @@ describe("Main thread panel", () => {
     expect(document.activeElement).toBe(aside());
     w.unmount();
   }, 20_000);
+});
+
+describe("Main across a hinge", () => {
+  const book = [{ x: 0, y: 0, width: 540, height: 720 }, { x: 574, y: 0, width: 540, height: 720 }];
+  afterEach(() => {
+    Object.assign(window, { viewport: undefined, innerHeight: 768 });
+    trackPane(window);
+    window.dispatchEvent(new Event("resize"));
+  });
+
+  it("1114 wide on two screens: no desktop thread panel or its toggle; the library covers the right screen only", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1114 });
+    Object.assign(window, { innerHeight: 720, viewport: { segments: book } });
+    trackPane(window);
+    window.dispatchEvent(new Event("resize"));
+    const { w } = await mountMain("/projects/p1?panel=library", null);
+    expect(document.querySelector("aside[aria-label=讨论串]")).toBeNull();
+    expect(w.find('[aria-label="显示讨论串"], [aria-label="收起讨论串"]').exists()).toBe(false);
+    const library = w.get("[data-library-panel]").element as HTMLElement;
+    expect(library.classList).toContain("fixed");
+    expect([library.style.left, library.style.width]).toEqual(["574px", "540px"]);
+    w.unmount();
+  });
+
+  it("with the overview in the left segment, 资料库 switches that column to its library tab (?sheet=library)", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1114 });
+    Object.assign(window, { innerHeight: 720, viewport: { segments: book } });
+    trackPane(window);
+    window.dispatchEvent(new Event("resize"));
+    const { w, router } = await mountMain("/projects/p1", null);
+    const button = w.get('[data-desktop-header] [aria-label="资料库"]');
+    await button.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ sheet: "library" });
+    expect(w.find("[data-library-panel]").exists()).toBe(false);
+    expect(button.attributes("aria-pressed")).toBe("true");
+    await button.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ sheet: "threads" });
+    w.unmount();
+  });
+
+  it("the desktop keeps the library beside the chat", async () => {
+    const { w, router } = await mountMain("/projects/p1", null);
+    await w.get('[data-desktop-header] [aria-label="资料库"]').trigger("click");
+    for (let i = 0; i < 3; i++) await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ panel: "library" });
+    expect(w.find('[aria-label="收起讨论串"], [aria-label="显示讨论串"]').exists()).toBe(true);
+    const library = w.get("[data-library-panel]").element as HTMLElement;
+    expect(library.classList).not.toContain("fixed");
+    expect(library.getAttribute("style")).toBeNull();
+    w.unmount();
+  });
 });

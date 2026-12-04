@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
 /** One server: name, user@host:port, auth, pinned host key, credential age, projects, the role templates that may reach it; 测试连接 / 编辑 / 访问记录 / 删除. */
 import { KeyRound, Lock } from "lucide-vue-next";
@@ -37,7 +38,7 @@ const remove = useAction(() => serverActions.remove(props.server.id), { invalida
 </script>
 
 <template>
-  <article class="flex flex-col gap-3 rounded-[14px] border bg-panel px-5 py-[18px]" :data-server="server.name">
+  <Card as="article" class="gap-3 px-5 py-[18px]" :data-server="server.name">
     <div class="flex flex-wrap items-center justify-between gap-2.5">
       <span class="flex min-w-0 flex-wrap items-center gap-2.5">
         <span class="font-mono text-[17px] font-semibold">{{ server.name }}</span>
@@ -95,5 +96,5 @@ const remove = useAction(() => serverActions.remove(props.server.id), { invalida
     </dl>
     <ServerTestPanel v-if="result" :result="result" :resetting="reset.isPending.value" @reset="reset.mutate()" />
     <ServerAudit v-if="showAudit" :server-id="server.id" />
-  </article>
+  </Card>
 </template>

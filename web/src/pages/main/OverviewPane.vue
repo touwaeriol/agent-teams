@@ -6,7 +6,7 @@
 import { $t } from "@/i18n";
 import { ArrowLeft, ChevronLeft, Search } from "lucide-vue-next";
 import { computed, ref } from "vue";
-import { RouterLink, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useMe, useThreads } from "@/api/queries";
 import LibraryBrowser from "@/components/app/deliverables/LibraryBrowser.vue";
 import SchedulesPanel from "@/components/app/schedules/SchedulesPanel.vue";
@@ -23,6 +23,9 @@ import PanelList from "./PanelList.vue";
 const props = withDefaults(defineProps<{ pid: string; variant: "sheet" | "pane"; active?: boolean }>(), { active: true });
 const tab = defineModel<OverviewTab>("tab", { required: true });
 const router = useRouter();
+const route = useRoute();
+/** Beside the page (the list column) the open thread is marked; in the phone sheet nothing is open behind it. */
+const selected = computed(() => (props.variant === "pane" && route.params.pid === props.pid ? Number(route.params.no) || null : null));
 const threads = useThreads(() => props.pid);
 const me = useMe();
 const android = usePlatform().platform === "android";
@@ -59,7 +62,7 @@ const open = (no: number) => void router.push(threadPath(props.pid, no));
       </IconButton>
     </div>
     <div v-if="threadsMounted" v-show="tab === 'threads'" class="flex min-h-0 flex-1 flex-col">
-      <PanelList :pid="pid" :threads="threads.data.value ?? []" :loading="threads.isLoading.value" :user-id="me.data.value?.id ?? 'anon'" :active="active && tab === 'threads'" sheet @open="open" @library="tab = 'library'" />
+      <PanelList :pid="pid" :threads="threads.data.value ?? []" :loading="threads.isLoading.value" :user-id="me.data.value?.id ?? 'anon'" sheet :selected="selected" :active="active && tab === 'threads'" @open="open" @library="tab = 'library'" />
     </div>
     <LibraryBrowser v-if="libraryMounted" v-show="tab === 'library'" :pid="pid" variant="sheet" :search="librarySearch" :active="active && tab === 'library'" />
     <div v-if="schedulesMounted" v-show="tab === 'schedules'" class="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2">

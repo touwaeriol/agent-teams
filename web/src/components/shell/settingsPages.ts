@@ -25,9 +25,12 @@ export interface SettingsPage {
   icon: LucideIcon;
   label: string;
   hint: string;
-  /** The icon tile's colour in the phone 我的 list (SettingsNav draws plain icons). */
-  tile: string;
+  /** The icon tile's colour in the phone 我的 list (SettingsNav draws plain icons); grey (TILE) when unset. */
+  tile?: string;
 }
+
+/** The icon tile's default colour (the 管理 pages). */
+export const TILE = "#8E8E93";
 
 export interface SettingsGroup {
   title: string;
@@ -105,49 +108,42 @@ const adminPages = (): SettingsPage[] => [
     icon: UserCog,
     label: $t("用户"),
     hint: $t("账号、角色和节点"),
-    tile: "#8E8E93",
   },
   {
     to: "/admin/platform",
     icon: SlidersHorizontal,
     label: $t("平台设置"),
     hint: $t("注册、限额和语音输入"),
-    tile: "#8E8E93",
   },
   {
     to: "/admin/library",
     icon: Library,
     label: $t("内置命令和技能"),
     hint: $t("内置命令、技能"),
-    tile: "#8E8E93",
   },
   {
     to: "/admin/feedback",
     icon: MessageSquareText,
     label: $t("反馈"),
     hint: $t("用户提交的反馈"),
-    tile: "#8E8E93",
   },
   {
     to: "/admin/jobs",
     icon: CalendarClock,
     label: $t("后台任务"),
     hint: $t("定时运行的任务和运行记录"),
-    tile: "#8E8E93",
   },
   {
     to: "/admin/github-app",
     icon: Github,
     label: $t("GitHub App"),
     hint: $t("平台 App 的创建和状态"),
-    tile: "#8E8E93",
   },
   {
     to: "/admin/audit",
     icon: ScrollText,
     label: $t("审计日志"),
     hint: $t("管理操作记录"),
-    tile: "#8E8E93",
   },
 ];
 
