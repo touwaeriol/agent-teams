@@ -68,7 +68,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: namespace-profile-macos-arm64
             name: mac
             args: --mac
           - os: windows-latest
