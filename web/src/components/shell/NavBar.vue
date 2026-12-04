@@ -6,8 +6,10 @@
 // `large` (a tab's first page): the title also shows large under the bar and collapses into it as the page scrolls
 // (lib/largeTitle.ts); the bar then sticks to the top and turns frosted.
 import { computed, ref } from "vue";
+import { useSubtreeActive } from "@/lib/active";
 import { largeTitleAt, useScrollTop } from "@/lib/largeTitle";
 import { usePlatform } from "@/lib/platform";
+import { useStatusTone, type StatusTone } from "@/lib/statusTone";
 import { cn } from "@/lib/utils";
 import NavButton from "./NavButton.vue";
 
@@ -19,6 +21,15 @@ const top = useScrollTop(bar, () => props.large === true);
 const state = computed(() => largeTitleAt(top.value));
 const collapsed = computed(() => !props.large || state.value.progress >= 1);
 const BAR = "hidden shrink-0 items-center gap-2 px-2.5 single:flex";
+const TONE: Record<StatusTone, string> = {
+  background: "bg-background",
+  panel: "bg-panel",
+  sidebar: "bg-sidebar",
+  frost: "bg-panel/85 backdrop-blur-xl backdrop-saturate-150",
+};
+const tone = computed<StatusTone>(() => (!props.large ? "panel" : !collapsed.value ? "background" : android ? "sidebar" : "frost"));
+// The status bar above takes the bar's colour (lib/statusTone.ts).
+useStatusTone(bar, tone, useSubtreeActive());
 </script>
 
 <template>
@@ -31,7 +42,7 @@ const BAR = "hidden shrink-0 items-center gap-2 px-2.5 single:flex";
         android ? 'h-16' : 'h-14',
         large && 'sticky top-0 z-20 transition-colors duration-150',
         collapsed ? 'border-b border-[#EFEDE8]' : 'border-b border-transparent',
-        !large ? 'bg-panel' : !collapsed ? 'bg-background' : android ? 'bg-sidebar' : 'bg-panel/85 backdrop-blur-xl backdrop-saturate-150',
+        TONE[tone],
       )
     "
     data-mobile-topbar
