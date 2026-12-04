@@ -24,6 +24,9 @@ export interface NativeHost {
   setTheme?: (theme: Theme) => void;
   haptic?: (kind: HapticKind) => void;
   display?: () => HostDisplay;
+  /** Android's back button: while subscribed the page handles it; returns the unsubscribe. */
+  onBackButton?: (cb: () => void) => () => void;
+  exitApp?: () => void;
 }
 
 /** Fired on window whenever HostDisplay changes. */

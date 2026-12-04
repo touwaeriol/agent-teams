@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // K5 (#83 t16): router.afterEach writes lastBoard and recentNav together (and writes neither on
 // navigation failure), threadGone / ThreadMenu archive & delete call forgetThread, and full-screen
-// shell pages (DesignViewer, Office) open the push drawer via NavButton.
+// shell pages (DesignViewer, Office) leave through NavButton's back button (#107: no drawer).
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -156,8 +156,8 @@ describe("forgetThread on threadGone and ThreadMenu archive/delete", () => {
   });
 });
 
-describe("Full-screen shell pages (DesignViewer & Office) open the push drawer", () => {
-  it("renders NavButton in Viewer and OfficeHeader and opens ShellFrame's drawer", async () => {
+describe("Full-screen shell pages (DesignViewer & Office) have a back button", () => {
+  it("renders NavButton in Viewer and OfficeHeader as back to the project", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }));
 
@@ -194,15 +194,16 @@ describe("Full-screen shell pages (DesignViewer & Office) open the push drawer",
     cleanups.push(() => w.unmount());
     await flushPromises();
 
-    expect(w.get("[data-drawer]").attributes("aria-hidden")).toBe("true");
-    await w.get("header button[aria-label=打开侧栏]").trigger("click");
-    expect(w.get("[data-drawer]").attributes("aria-hidden")).toBe("false");
+    expect(w.find("[data-drawer]").exists()).toBe(false);
+    await w.get("header [data-back-button]").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/projects/p1/deliverables");
 
-    // Navigating to Office closes drawer; OfficeHeader's NavButton opens it again
     await router.push("/projects/p1/office");
     await flushPromises();
-    expect(w.get("[data-drawer]").attributes("aria-hidden")).toBe("true");
-    await w.get("header button[aria-label=打开侧栏]").trigger("click");
-    expect(w.get("[data-drawer]").attributes("aria-hidden")).toBe("false");
+    await w.get("header [data-back-button]").trigger("click");
+    await flushPromises();
+    // Memory history keeps no `back`, so this is the parent fallback (lib/navigation parentOf).
+    expect(router.currentRoute.value.path).toBe("/projects/p1");
   });
 });

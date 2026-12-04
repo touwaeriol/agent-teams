@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #81: a deliverable and the office are full-screen pages inside the project shell (route meta.full). Opening one and
 // going back keeps the shell's event streams (no reconnect, so the cache stays covered and nothing is fetched again);
-// a full-screen page has no desktop sidebar, while the phone drawer keeps the sidebar.
+// a full-screen page has no sidebar.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,12 +68,12 @@ describe("full-screen pages in the project shell", () => {
     await flushPromises();
     const urls = () => FakeSource.all.map((s) => s.url).sort();
     expect(urls()).toEqual(["/api/events", "/api/projects/p1/events"]);
-    expect(w.findAll("[data-sidebar]")).toHaveLength(2); // desktop copy and drawer copy
+    expect(w.findAll("[data-sidebar]")).toHaveLength(1);
 
     await router.push("/projects/p1/deliverables/d1");
     await flushPromises();
     expect(w.find("[data-viewer]").exists()).toBe(true);
-    expect(w.findAll("[data-sidebar]")).toHaveLength(1); // the drawer's only
+    expect(w.findAll("[data-sidebar]")).toHaveLength(0);
 
     await router.back();
     await flushPromises();
