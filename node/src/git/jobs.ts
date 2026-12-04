@@ -82,6 +82,11 @@ type GitSyncResult = NonNullable<GitResult["sync"]>;
 type GitMergedUpstream = NonNullable<GitResult["merged_upstreams"]>[number];
 type GitMergeUpstream = NonNullable<GitSyncRequest["merge"]>[number];
 
+/** Past the deadline the console has already sent the brief: the tree is the member's now. */
+function expired(s: GitSyncRequest): boolean {
+  return s.deadline !== undefined && Date.now() > Date.parse(s.deadline);
+}
+
 function checkCommit(sha: string): void {
   if (!/^[0-9a-f]{7,64}$/i.test(sha)) throw new JobError("refspec_not_allowed", `bad commit ${sha}`);
 }
@@ -198,7 +203,7 @@ export class GitJobs {
     // A reviewer's first review in a thread: the new worktree goes on to the commit under review.
     if (b.sync?.mode === "review") return { created: true, log_tail, ...(await this.syncWorktree(cwd, b.branch, b.sync, refetch)) };
     // A member's first task in a thread starts from the thread branch plus its upstreams' commits.
-    if (b.sync?.mode === "member" && b.sync.merge?.length) return { created: true, log_tail, ...(await this.mergeUpstreams(cwd, b.sync.merge)) };
+    if (b.sync?.mode === "member" && b.sync.merge?.length && !expired(b.sync)) return { created: true, log_tail, ...(await this.mergeUpstreams(cwd, b.sync.merge)) };
     return { created: true, head_sha: await this.head(cwd), log_tail };
   }
 
@@ -210,7 +215,7 @@ export class GitJobs {
    * Past the deadline the console has already sent the brief, so the tree is left alone.
    */
   private async syncWorktree(cwd: string, branch: string, s: GitSyncRequest, refetch: () => Promise<void>): Promise<Partial<GitResult>> {
-    if (s.deadline && Date.now() > Date.parse(s.deadline)) return this.syncDone(cwd, "expired");
+    if (expired(s)) return this.syncDone(cwd, "expired");
     if (s.mode === "review" && s.expect_sha) return this.syncReviewSHA(cwd, s, s.expect_sha, refetch);
     const target = `origin/${s.ref}`;
     const exists = await this.git(cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/${target}`]);

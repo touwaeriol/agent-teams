@@ -344,7 +344,7 @@ queued ──开工──► running ◄──► waiting（有等你处理的�
 任务进**项目级任务队列**，由项目的空闲成员领取（细节见 [shared-members.md](shared-members.md) §4）：
 
 - 触发：任务新建 / 状态变化、成员回合结束且手里没任务、节点上线（节点主人有待领任务的项目）、定时（每 10 s 兜底）。触发写 Valkey 频道 `sched:<project>`，调度循环（advisory lock 选主）按项目消费。
-- 领取：可领取 = `pending`、依赖都 `done`（`ready_at` 非空）、讨论串 `running` / `waiting` / `review`、岗位匹配；空闲 = 全项目没有 claimed / running 任务。每一轮取空闲成员和最多 200 个可领取任务，纯函数 `pick`（`scheduler/score.go`）按档位挑最好的一对：点名 > 返工预留（审查打回、CI / 冲突修复留给原成员 10 分钟）> 饿死（可领取超过 5 分钟）> 依赖粘性 > 讨论串粘性 > 同仓库 > 其他；平台开的审查 / 决策任务在同岗位另有可领的同事时不给被审任务的作者，过了饿死时限才放给作者（最低档，见 shared-members.md §4.1）；锁住成员和任务再核对一次后改成 `claimed`。
+- 领取：可领取 = `pending`、依赖都 `done`（`ready_at` 非空）、讨论串 `running` / `waiting` / `review`、岗位匹配；空闲 = 全项目没有 claimed / running 任务。每一轮取空闲成员和最多 200 个可领取任务，纯函数 `pick`（`scheduler/score.go`）按档位挑最好的一对：点名 > 返工预留（审查打回、CI / 冲突修复留给原成员 5 分钟）> 饿死（可领取超过 5 分钟）> 依赖粘性 > 讨论串粘性 > 同仓库 > 其他；平台开的审查 / 决策任务在同岗位另有可领的同事时不给被审任务的作者，过了饿死时限才放给作者（最低档，见 shared-members.md §4.1）；锁住成员和任务再核对一次后改成 `claimed`。
 - 领取后发事件 `task.claimed`（办公室里那人“走到任务板 → 领取 → 回工位”就由它驱动），再给该成员 `session.send`（必要时先 `git.prepare` + `session.open`）。消息正文 = 任务说明 + 依赖任务的交接内容 + 工作目录同步结果 + 简报（名单、未读留言）。
 - **开工前同步**（shared-members.md §4.2）：员工已有节点、节点支持 `git_sync` 时，领取后先按仓库发 `git.prepare {sync}`（普通任务 `member` 模式同步到讨论串分支；审查 / 决策任务 `review` 模式检出被审的成员分支），任务停在 `claimed`（`sync_pending`），结果都回来才发任务简报；2 分钟没回来照发，并注明没同步。
 - **交接内容**：每个依赖任务给出做的人、总结（≤ 3000 字）、`complete_task` 的 `handoff`（有下游依赖时第一次不写会被提醒一次）、合并进讨论串分支的范围和改动文件（`at_merge_queue.base_sha` 到合并后的 sha，GitHub compare 取文件，记在 `at_tasks.merged`）和审查 / 决策结论。
@@ -354,7 +354,8 @@ queued ──开工──► running ◄──► waiting（有等你处理的�
 - **会话管理**（shared-members.md §5）：同一讨论串里领下一个任务时，按岗位的 `clear_after_tasks`（会话已收到的任务简报数 `tasks_done`）和 `compact_between_pct`（上次回合结束的 `context_used` 对 `context_limit` 的比例）决定继续、先压缩（`session.compact`，任务停在 `claimed`，`session.compacted` 或 10 分钟后再同步、发简报）还是 clear（`context_clear` 关会话，简报开新会话并带讨论串摘要）；节点没有 `session_compact` 时该压缩的改为 clear；会话正在跑回合时不动它。任务简报带“任务锚点”（`session.send.anchor`），任务中运行时自己压缩后守护进程把它补回去；同一任务任务中压缩 ≥ 2 次给组长发一次“考虑拆小”。
 - 讨论串结束：关掉在这个讨论串开着的会话（组长和在这里干活的成员），清空成员的 `current_thread_id`，按“在这里干过活的成员”删成员分支、清 checkout；成员本身不受影响。
 - 失败重试：`complete_task` 报失败或会话崩溃时任务回池（`attempt+1`，上限 2），超限 `failed` 并通知组长。
-- 依赖断了：任务 `failed` 或 `cancelled` 时，依赖它的 `pending` 任务（以及再依赖它们的）都标为 `blocked` 并给组长发一条 `[Task t3 · 失败了] 依赖它的 t5、t6 已标为 blocked…`：依赖必须 `done` 才能开工，这些任务永远等不到，不能悄悄留在池里。组长 `cancel_task` 后重新拆，或由用户在任务页重试。上游被审查打回（重新排队返工）时，打回通知里列出还在等它的下游任务（直接和间接）及其状态；组长可以用 `set_task_deps` 改掉不必等的依赖。同理，`assign_task` 的 `depends_on` 里有 `failed` / `cancelled` 的任务时直接拒绝（错误写明依赖和状态），重试一个依赖仍是 `failed` / `cancelled` 的 blocked 任务也拒绝（409 `dependency_ended`，先重试那个依赖）。
+- 依赖断了：任务 `failed` 或 `cancelled` 时，依赖它的 `pending` 任务（以及再依赖它们的）都标为 `blocked` 并给组长发一条 `[Task t3 · 失败了] 依赖它的 t5、t6 已标为 blocked…`：依赖必须 `done` 才能开工，这些任务永远等不到，不能悄悄留在池里。组长 `cancel_task` 后重新拆，或由用户在任务页重试。同理，`assign_task` 的 `depends_on` 里有 `failed` / `cancelled` 的任务时直接拒绝（错误写明依赖和状态），重试一个依赖仍是 `failed` / `cancelled` 的 blocked 任务也拒绝（409 `dependency_ended`，先重试那个依赖）。
+- 返工挡住下游：上游被审查打回（重新排队返工）时，打回通知里列出还在等它的下游任务（直接和间接）及其状态；组长可以用 `set_task_deps` 改掉不必等的依赖。平台开的审查 / 决策关任务不能改依赖。
 
 ## 8. 分支、worktree、合并队列、CI、PR
 

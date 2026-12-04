@@ -136,22 +136,21 @@ func TestSweepKicksAndNotifiesLeadOnceForUnclaimedTasks(t *testing.T) {
 	one, lead1 := tm.openThread(t, "BusyOne", nil)
 	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "long work 1", "main": "做"})
 	dev1, _ := startTask(t, tm, "dev-1", "long work 1")
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "long work 2", "main": "做"})
+	dev2, _ := startTask(t, tm, "dev-2", "long work 2")
 
 	two, lead2 := tm.openThread(t, "WaitingTwo", nil)
-	// Named task to dev-1 while dev-1 is busy in #1 and dev-2 is idle.
+	// Named task to dev-1 while every dev is busy in #1: it stays named (no free peer to pool it to).
 	lead2.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "only dev-1", "main": "做"})
 	tm.sql(t, `UPDATE at_tasks SET ready_at = now() - interval '11 minutes' WHERE thread_id = $1 AND id = 't1'`, two.ID)
 
 	note1 := lead2.expectSend("[Task t1 · 待领取提醒]")
 	if !strings.Contains(note1.Text, "指定的成员 dev-1 正忙在讨论串 #1（任务 t1") ||
-		!strings.Contains(note1.Text, `assign_task(assignee="dev")`) ||
-		!strings.Contains(note1.Text, "dev-2") {
+		!strings.Contains(note1.Text, `assign_task(assignee="dev")`) {
 		t.Fatalf("unexpected named unclaimed note: %s", note1.Text)
 	}
 
-	// Make dev-2 busy too, then add a pooled task in #2 backdated past UnclaimedAfter.
-	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-2", "instruction": "long work 2", "main": "做"})
-	dev2, _ := startTask(t, tm, "dev-2", "long work 2")
+	// A pooled task in #2 backdated past UnclaimedAfter.
 	lead2.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "pooled waiting", "main": "做"})
 	tm.sql(t, `UPDATE at_tasks SET ready_at = now() - interval '11 minutes' WHERE thread_id = $1 AND id = 't2'`, two.ID)
 
@@ -173,6 +172,7 @@ func TestSweepKicksAndNotifiesLeadOnceForUnclaimedTasks(t *testing.T) {
 
 	// Insert t3 directly in SQL without Kick while dev-2 finishes its task without triggering #2:
 	// verify the periodic sweep picks up pending+ready work automatically.
+	lead2.mustCall("cancel_task", map[string]any{"task_id": "t1", "reason": "replace"})
 	lead2.mustCall("cancel_task", map[string]any{"task_id": "t2", "reason": "replace"})
 	dev2.mustCall("complete_task", map[string]any{"task_id": "t2", "summary": "done 2"})
 	lead1.expectSend("[Task t2 · dev-2 · done]")
@@ -299,6 +299,7 @@ func TestArchiveCancelsOpenTasksReleasesMemberAndCleansLeaks(t *testing.T) {
 // the member as free when reporting why #2's task stayed unclaimed.
 func TestJustOfflineNodeInTurnNotIgnored(t *testing.T) {
 	tm := sharedTeamWith(t, func(e *engine.Engine) { e.Sched.Interval = 150 * time.Millisecond })
+	tm.setRoleCount(t, "dev", 1) // no free peer: the named task stays named for the note below
 	one, lead1 := tm.openThread(t, "OfflineInTurn", nil)
 	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "finish mid-turn", "main": "做"})
 	dev1, _ := startTask(t, tm, "dev-1", "finish mid-turn")
@@ -445,4 +446,47 @@ func TestCrossThreadCompleteTaskExplainsThreadMismatch(t *testing.T) {
 
 	dev1.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "done 1"})
 	dev2.mustCall("complete_task", map[string]any{"task_id": "t2", "summary": "done 2"})
+}
+
+// TestBusyNamedTaskMovesToPool (#113 P10): a task named to a member busy in another thread stays
+// named while it is young; once ready for NamedBusyAfter with a free peer of the role, the sweep
+// moves it to the role's pool, tells the lead once and the free peer takes it. With no free peer
+// it stays named.
+func TestBusyNamedTaskMovesToPool(t *testing.T) {
+	tm := sharedTeamWith(t, func(e *engine.Engine) { e.Sched.Interval = 150 * time.Millisecond })
+	_, lead1 := tm.openThread(t, "BusyOne", nil)
+	lead1.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "busy in one", "main": "做"})
+	dev1, _ := startTask(t, tm, "dev-1", "busy in one")
+
+	two, lead2 := tm.openThread(t, "Two", nil)
+	lead2.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "named to busy", "main": "做"})
+	time.Sleep(500 * time.Millisecond)
+	if got := tm.taskRow(t, two.ID, "t1"); got.Status != "pending" || got.Assignee != "dev-1" {
+		t.Fatalf("young named task moved: %+v", got)
+	}
+
+	tm.sql(t, `UPDATE at_tasks SET ready_at = now() - interval '6 minutes' WHERE thread_id = $1 AND id = 't1'`, two.ID)
+	note := lead2.expectSend("[Task t1 · 点名转岗位队列]")
+	for _, part := range []string{"t1 点名给 dev-1", "dev-1 正忙在讨论串 #1", "同岗位 dev-2 空闲", "已转入 dev 岗位队列", "等他空闲后再点名派"} {
+		if !strings.Contains(note.Text, part) {
+			t.Fatalf("pooled note lacks %q: %s", part, note.Text)
+		}
+	}
+	dev2, _ := startTask(t, tm, "dev-2", "named to busy")
+	if got := tm.taskRow(t, two.ID, "t1"); got.Assignee != "dev" || got.ClaimedBy != "dev-2" {
+		t.Fatalf("pooled t1: %+v", got)
+	}
+
+	// Both devs busy now: a named task waiting past NamedBusyAfter has nobody to go to.
+	lead2.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "no free peer", "main": "做"})
+	tm.sql(t, `UPDATE at_tasks SET ready_at = now() - interval '6 minutes' WHERE thread_id = $1 AND id = 't2'`, two.ID)
+	time.Sleep(600 * time.Millisecond)
+	if got := tm.taskRow(t, two.ID, "t2"); got.Assignee != "dev-1" || got.Status != "pending" {
+		t.Fatalf("t2 moved with no free peer: %+v", got)
+	}
+	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND meta->>'pooled_task' IS NOT NULL`, two.ID); n != 1 {
+		t.Fatalf("pooled notes %d, want 1", n)
+	}
+	dev2.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "done by peer"})
+	dev1.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "one done"})
 }

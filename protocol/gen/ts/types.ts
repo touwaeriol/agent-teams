@@ -3765,7 +3765,7 @@ export interface AssignTaskResult {
   pooled: boolean;
 }
 /**
- * Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy).
+ * Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy; once ready for 5 minutes with that member still busy and another member of its role idle, it moves to the role's queue and you are told).
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "AssignTaskInput".
