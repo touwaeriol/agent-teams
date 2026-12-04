@@ -28,7 +28,7 @@ import PlanChecklist from "@/components/app/plan/PlanChecklist.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
 import { useIsMobile, useMedia } from "@/lib/media";
-import MobileTopBar from "@/components/shell/MobileTopBar.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { ROUND_BUTTON } from "@/components/shell/shell";
 import { threadPhase } from "@/lib/phase";
 import { leadOf, threadLook } from "@/lib/present";
@@ -72,7 +72,7 @@ function goOn() {
 
 <template>
   <div v-if="project.isLoading.value || isLoading || !project.data.value || !thread || !view" class="flex h-full min-h-0 flex-col">
-    <MobileTopBar />
+    <NavBar />
     <Loading v-if="project.isLoading.value || isLoading" class="min-h-0 flex-1" />
     <EmptyState v-else :title="$t('找不到这个会话')" :description="$t('它可能已被删除。')">
       <template #action>
@@ -84,7 +84,7 @@ function goOn() {
   </div>
   <div v-else class="flex h-full min-h-0">
     <div class="flex min-w-0 flex-1 flex-col bg-panel">
-      <MobileTopBar v-if="phone">
+      <NavBar v-if="phone">
         <div class="flex min-w-0 items-center gap-1.5"><SessionTitle v-model:editing="renaming" :project="project.data.value" /></div>
         <template #right>
           <button type="button" :aria-label="$t('显示会话信息')" :title="$t('会话信息')" :class="ROUND_BUTTON" data-testid="panel-toggle" @click="panel = true">
@@ -92,7 +92,7 @@ function goOn() {
           </button>
           <SessionMenu @rename="renaming = true" />
         </template>
-      </MobileTopBar>
+      </NavBar>
       <header v-else class="flex h-14 shrink-0 items-center gap-2.5 border-b px-4">
         <CodeXml class="size-4 shrink-0 text-muted-foreground" />
         <SessionTitle v-model:editing="renaming" :project="project.data.value" />

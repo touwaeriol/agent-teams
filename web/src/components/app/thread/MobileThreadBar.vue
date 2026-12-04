@@ -13,7 +13,7 @@ import { RouterLink } from "vue-router";
 import { useProject } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import InlineTitle from "@/components/common/InlineTitle.vue";
-import MobileTopBar from "@/components/shell/MobileTopBar.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import OverviewButton from "@/components/shell/OverviewButton.vue";
 import { useRenameThread } from "../rename";
 import { threadNodes } from "@/lib/threadList";
@@ -33,7 +33,7 @@ const CAPSULE =
 </script>
 
 <template>
-  <MobileTopBar>
+  <NavBar>
     <div class="flex min-w-0 max-w-full flex-col items-center gap-0.5">
       <RouterLink :to="`/projects/${thread.project_id}`" class="flex max-w-full items-center text-[11px] leading-4 text-muted-foreground" data-project-link>
         <span class="truncate">{{ project.data.value?.name ?? $t("项目") }}</span>
@@ -65,5 +65,5 @@ const CAPSULE =
       </ThreadMenu>
     </div>
     <template #right><OverviewButton :pid="thread.project_id" @click="emit('back')" /></template>
-  </MobileTopBar>
+  </NavBar>
 </template>

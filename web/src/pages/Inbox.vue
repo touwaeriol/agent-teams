@@ -9,7 +9,7 @@ import { useProjects, useWaitingFor } from "@/api/queries";
 import WaitingCard from "@/components/app/cards/WaitingCard.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import NavButton from "@/components/shell/NavButton.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { inboxItems, projectsWaiting, type InboxItem } from "@/lib/inbox";
 import { cardLink } from "@/lib/pending";
 import { timeAgo } from "@/lib/utils";
@@ -28,10 +28,11 @@ const link = (i: InboxItem) => (i.kind === "question" ? cardLink(i.question, i.p
 </script>
 
 <template>
-  <main class="px-4 pb-24 pt-4 sm:px-8 sm:pt-10">
+  <div>
+  <NavBar :title="$t('收件箱')" large />
+  <main class="px-4 pb-24 pt-4 single:pt-0 sm:px-8 sm:pt-10">
     <div class="mx-auto flex max-w-[720px] flex-col gap-3">
-      <div class="flex items-center gap-2">
-        <NavButton />
+      <div class="flex items-center gap-2 single:hidden">
         <h1 class="flex-1 text-2xl font-semibold">{{ $t("待处理") }}</h1>
       </div>
       <p class="-mt-1 text-[13px] text-muted-foreground">{{ $t("所有项目里等你做决定的事，处理完自动消失。") }}</p>
@@ -55,4 +56,5 @@ const link = (i: InboxItem) => (i.kind === "question" ? cardLink(i.question, i.p
       </section>
     </div>
   </main>
+  </div>
 </template>

@@ -10,6 +10,6 @@ useUserEvents(true);
 
 <template>
   <ShellFrame>
-    <template #nav="{ close }"><SettingsNav :me="me" @navigate="close?.()" /></template>
+    <template #nav><SettingsNav :me="me" /></template>
   </ShellFrame>
 </template>
