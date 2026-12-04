@@ -14,6 +14,11 @@
   html[data-keyboard] .hide-on-keyboard { display: none; }
 }
 
+/* The chat's floating buttons (ChatFab) hide when the chat area is too short to hold them (a short
+   window, a phone in landscape, the keyboard up); the host is sized by its flex parent. */
+.at-fab-host { container-type: size; }
+@container (max-height: 160px) { .at-fab-host [data-chat-fab] { display: none; } }
+
 /* Dual-screen devices spanned across a vertical hinge (two side-by-side viewport segments): the
    shell's sidebar fills the left screen and the main column starts after the hinge, so no button
    or input sits on it. A full page without a sidebar (empty nav column) keeps the whole width. */
