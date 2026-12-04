@@ -71,6 +71,14 @@ func TestScopeNote(t *testing.T) {
 	if got := note("t3"); !strings.Contains(got, "o/r：bbbbbbbb..cccccccc，改动的文件：a.go、b.go") {
 		t.Fatalf("computed: %s", got)
 	}
+	exec(`UPDATE at_tasks SET review_scope = '{"o/r": {"base": "bbbbbbbb22", "head": "", "files": []}}' WHERE conversation_id = $1 AND id = 't2'`)
+	if got := note("t3"); !strings.Contains(got, "o/r：bbbbbbbb..cccccccc（平台没能列出文件") {
+		t.Fatalf("compare failed: %s", got)
+	}
+	exec(`UPDATE at_tasks SET review_scope = '{"o/r": {"base": "eeeeeeee55", "head": "ffffffff66", "files": ["old.go"]}}' WHERE conversation_id = $1 AND id = 't2'`)
+	if got := note("t3"); strings.Contains(got, "old.go") || !strings.Contains(got, "o/r：eeeeeeee..cccccccc（平台没能列出文件") {
+		t.Fatalf("stale scope of an earlier round: %s", got)
+	}
 	if got := note("t5"); got != "" {
 		t.Fatalf("no upstream: %q", got)
 	}

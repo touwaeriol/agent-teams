@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -36,11 +37,12 @@ func scopeNote(ctx context.Context, tx *core.Tx, b *strings.Builder, gate core.T
 
 // ownScope is one repository's line of scopeNote.
 func ownScope(parent core.Task, repo string) string {
-	if s, ok := parent.ReviewScope[repo]; ok {
+	s, ok := parent.ReviewScope[repo]
+	head := parent.Pushed[repo]
+	if ok && s.Head == head {
 		return fmt.Sprintf("%s..%s，改动的文件：%s", short(s.Base), short(s.Head), strings.Join(clipList(s.Files, 50), "、"))
 	}
-	head := parent.Pushed[repo]
-	if base := parent.Sync[repo].HeadSHA; base != "" {
+	if base := cmp.Or(s.Base, parent.Sync[repo].HeadSHA); base != "" {
 		return fmt.Sprintf("%s..%s（平台没能列出文件：只审开发者总结里说的改动，上游带入的文件不审）", short(base), short(head))
 	}
 	return fmt.Sprintf("截至 %s（平台没能列出文件：只审开发者总结里说的改动，上游带入的文件不审）", short(head))

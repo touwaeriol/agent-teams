@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -43,6 +44,10 @@ func (e *Engine) upstreamsFirst(ctx context.Context, tx *core.Tx, t core.Thread,
 	}
 	seen[task.ID] = true
 	for _, u := range ready {
+		if seen[u.ID] {
+			continue // queued meanwhile, by the recursion into another upstream
+		}
+		seen[u.ID] = true
 		if _, _, err := e.enqueue(ctx, tx, t, u, MergeRequest{}, seen); err != nil {
 			return err
 		}
@@ -65,6 +70,9 @@ func upstreamHeld(ctx context.Context, tx *core.Tx, task core.Task, u core.Branc
 		}
 		return fmt.Sprintf("上游 %s（%s）的%s还没结束，等它通过", u.ID, u.ClaimedBy, gateWord(gates[0])), nil
 	}
+	if u.Status == "blocked" {
+		return fmt.Sprintf("上游 %s（%s）现在是 blocked（多半是合并没成功被释放）：先处理好再 enqueue_merge(task_id=%s)", u.ID, u.ClaimedBy, u.ID), nil
+	}
 	return fmt.Sprintf("上游 %s（%s）现在是 %s，还没提交审查", u.ID, orDefault(u.ClaimedBy, u.Assignee), u.Status), nil
 }
 
@@ -83,8 +91,10 @@ func gateWord(g core.Task) string {
 }
 
 // upstreamHold is the merge loop's guard before it merges entry: an upstream its branch carries
-// that is not done holds it. wait: the upstream is queued ahead (it merges first); otherwise
-// (its merge failed, it was sent back, cancelled) the reason the entry is cancelled for.
+// that is not done holds it. wait: an upstream is queued ahead (it merges first). An upstream
+// queued behind it lets it merge: only two branches that carry each other's commits are queued
+// so (upstreamsFirst), and the first merges both. An upstream with no active entry at all (its
+// merge failed, it was sent back or cancelled) gives the reason the entry is cancelled for.
 func (e *Engine) upstreamHold(ctx context.Context, t core.Thread, entry core.MergeEntry) (reason string, wait bool, err error) {
 	if entry.TaskID == nil {
 		return "", false, nil
@@ -101,27 +111,47 @@ func (e *Engine) upstreamHold(ctx context.Context, t core.Thread, entry core.Mer
 	if err != nil {
 		return "", false, err
 	}
-	for _, u := range ups {
-		if ahead(queue, u.ID, entry.Position) {
+	var missing *core.BranchUpstream
+	for i, u := range ups {
+		switch pos := queuedAt(queue, u.ID); {
+		case pos < 0 && missing == nil:
+			missing = &ups[i]
+		case pos >= 0 && pos < entry.Position:
 			return "", true, nil
 		}
 	}
-	u := ups[0]
-	if u.Status == "failed" || u.Status == "cancelled" {
-		return endedNote(task, u), false, nil
+	if missing == nil {
+		return "", false, nil
 	}
-	return fmt.Sprintf("上游 %s（%s，%s）还没合并，排在它前面的合并条目也没有了：等 %s 合并完成后再 enqueue_merge(task_id=%s)",
-		u.ID, u.ClaimedBy, u.Status, u.ID, task.ID), false, nil
+	if missing.Status == "failed" || missing.Status == "cancelled" {
+		return endedNote(task, *missing), false, nil
+	}
+	return fmt.Sprintf("上游 %s（%s，%s）还没合并，队列里也没有它的合并条目：等 %s 合并完成后再 enqueue_merge(task_id=%s)",
+		missing.ID, missing.ClaimedBy, missing.Status, missing.ID, task.ID), false, nil
 }
 
-// ahead reports whether task id has an active entry queued before position.
-func ahead(queue []core.MergeEntry, id string, position int64) bool {
+// queuedAt is the position of task id's first active entry in queue (-1 when it has none).
+func queuedAt(queue []core.MergeEntry, id string) int64 {
 	for _, m := range queue {
-		if m.TaskID != nil && *m.TaskID == id && m.Position < position {
-			return true
+		if m.TaskID != nil && *m.TaskID == id {
+			return m.Position
 		}
 	}
-	return false
+	return -1
+}
+
+// scopeOf is the range base..head with the files compare lists; when compare fails it keeps only
+// the base (no head: the brief names the range in words, and the next round keeps the base).
+func (e *Engine) scopeOf(ctx context.Context, projectID, slug, base, head string) core.TaskMerge {
+	repo, err := e.repoIn(ctx, projectID, slug)
+	if err == nil {
+		var files []string
+		if files, err = e.gh.Compare(ctx, repo, base, head); err == nil {
+			return core.TaskMerge{Base: base, Head: head, Files: files}
+		}
+	}
+	e.log.Warn("compare review scope", "repo", slug, "err", err)
+	return core.TaskMerge{Base: base}
 }
 
 // scopeTimeout bounds the compare calls RecordScope makes after complete_task.
@@ -130,8 +160,9 @@ const scopeTimeout = 10 * time.Second
 // RecordScope stores, for a task handed in on a branch that carries upstream tasks, what it added
 // by itself per repository it pushed: its pre-task sync head (the thread branch and the upstream
 // commits merged in) to its pushed head, with the files GitHub's compare lists. It runs after the
-// commit of complete_task (network); a repository whose compare fails is left out, and the
-// reviewer's brief then names the range in words (scheduler.scopeNote).
+// commit of complete_task (network). Rework keeps the first round's base, so the range still holds
+// every commit of the task; a repository whose compare fails keeps only the base, and the reviewer's
+// brief then names the range in words (scheduler.scopeNote).
 func (e *Engine) RecordScope(ctx context.Context, threadID, taskID string) error {
 	task, err := core.TaskByID(ctx, e.core.Pool, threadID, taskID)
 	if err != nil || task.Status != "review" || len(task.Pushed) == 0 {
@@ -149,20 +180,12 @@ func (e *Engine) RecordScope(ctx context.Context, threadID, taskID string) error
 	defer cancel()
 	scope := map[string]core.TaskMerge{}
 	for slug, head := range task.Pushed {
-		base := task.Sync[slug].HeadSHA
+		// the first round's base: a rework's sync head already holds the earlier commits
+		base := cmp.Or(task.ReviewScope[slug].Base, task.Sync[slug].HeadSHA)
 		if base == "" || base == head {
 			continue
 		}
-		repo, err := e.repoIn(ctx, th.ProjectID, slug)
-		if err != nil {
-			continue
-		}
-		files, err := e.gh.Compare(ctx, repo, base, head)
-		if err != nil {
-			e.log.Warn("compare review scope", "repo", slug, "task", task.ID, "err", err)
-			continue
-		}
-		scope[slug] = core.TaskMerge{Base: base, Head: head, Files: files}
+		scope[slug] = e.scopeOf(ctx, th.ProjectID, slug, base, head)
 	}
 	if len(scope) == 0 {
 		return nil

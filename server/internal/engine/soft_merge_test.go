@@ -132,7 +132,8 @@ func TestMergeLoopReleasesDownstreamOfFailedUpstream(t *testing.T) {
 
 // TestReviewScopeRecorded: after a task on a branch carrying an upstream is handed in, the
 // platform records per repository its own range (sync head to push) and the files compare lists;
-// a failed compare records nothing (the brief then names the range in words).
+// a failed compare keeps only the base (the brief then names the range in words); rework keeps the
+// first round's base.
 func TestReviewScopeRecorded(t *testing.T) {
 	tm, gh, th, _ := reviewedTeam(t, "soft-scope@example.com")
 	tm.softTask(t, gh, th, "t1", "dev-1", "review", "sha-up")
@@ -145,8 +146,8 @@ func TestReviewScopeRecorded(t *testing.T) {
 	if err := tm.w.e.Delivery.RecordScope(tm.w.ctx, th.ID, "t2"); err != nil {
 		t.Fatal(err)
 	}
-	if scope := tm.taskRow(t, th.ID, "t2").ReviewScope; len(scope) != 0 {
-		t.Fatalf("scope despite a failed compare: %+v", scope)
+	if got := tm.taskRow(t, th.ID, "t2").ReviewScope["o/r"]; got.Base != "sha-synced" || got.Head != "" {
+		t.Fatalf("scope after a failed compare: %+v", got)
 	}
 	gh.mu.Lock()
 	gh.compareFail = false
@@ -157,5 +158,60 @@ func TestReviewScopeRecorded(t *testing.T) {
 	got := tm.taskRow(t, th.ID, "t2").ReviewScope["o/r"]
 	if got.Base != "sha-synced" || got.Head != "sha-down" || !slices.Equal(got.Files, []string{"src/sha-synced...sha-down.go"}) {
 		t.Fatalf("scope %+v", got)
+	}
+
+	// Rework: the new claim's sync head already holds the first round; the range keeps its base.
+	tm.sql(t, `UPDATE at_tasks SET sync = '{"o/r": {"action": "current", "head_sha": "sha-down"}}', pushed = '{"o/r": "sha-fixed"}'
+		WHERE thread_id = $1 AND id = 't2'`, th.ID)
+	if err := tm.w.e.Delivery.RecordScope(tm.w.ctx, th.ID, "t2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tm.taskRow(t, th.ID, "t2").ReviewScope["o/r"]; got.Base != "sha-synced" || got.Head != "sha-fixed" ||
+		!slices.Equal(got.Files, []string{"src/sha-synced...sha-fixed.go"}) {
+		t.Fatalf("rework scope %+v", got)
+	}
+	// A failed compare on the next round keeps the range without files (not the stale list).
+	gh.mu.Lock()
+	gh.compareFail = true
+	gh.mu.Unlock()
+	tm.sql(t, `UPDATE at_tasks SET pushed = '{"o/r": "sha-again"}' WHERE thread_id = $1 AND id = 't2'`, th.ID)
+	if err := tm.w.e.Delivery.RecordScope(tm.w.ctx, th.ID, "t2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tm.taskRow(t, th.ID, "t2").ReviewScope["o/r"]; got.Base != "sha-synced" || got.Head != "" || len(got.Files) != 0 {
+		t.Fatalf("scope after a failed compare %+v", got)
+	}
+}
+
+// TestBranchesCarryingEachOther: dev-1 does t1, dev-2 t2 on it, dev-1 then t3 on t2: dev-1's
+// branch carries t2 and dev-2's carries t1. Queuing t1 queues t2 first; the merge loop lets the
+// first of the two merge (the other is queued behind it) and both end merged.
+func TestBranchesCarryingEachOther(t *testing.T) {
+	tm, gh, th, lead := reviewedTeam(t, "soft-mutual@example.com")
+	tm.softTask(t, gh, th, "t1", "dev-1", "review", "sha-a")
+	tm.softTask(t, gh, th, "t2", "dev-2", "review", "sha-b", "t1")
+	tm.softTask(t, gh, th, "t3", "dev-1", "running", "", "t2")
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t1"})
+	eventually(t, "t1 and t2 merged", func() bool {
+		return tm.taskRow(t, th.ID, "t1").Status == "done" && tm.taskRow(t, th.ID, "t2").Status == "done"
+	})
+	if !mergedBefore(gh, "thread/1/dev-2", "thread/1/dev-1") {
+		t.Fatalf("merge order %v", gh.mergeLog())
+	}
+}
+
+// TestUpstreamQueuedOnce: an upstream reached twice in one enqueue_merge (directly, and through
+// another upstream's branch) gets one merge entry.
+func TestUpstreamQueuedOnce(t *testing.T) {
+	tm, gh, th, lead := reviewedTeam(t, "soft-once@example.com")
+	tm.softTask(t, gh, th, "t1", "dev-2", "review", "sha-u2")
+	tm.softTask(t, gh, th, "t2", "dev-3", "review", "sha-u")
+	tm.softTask(t, gh, th, "t3", "dev-2", "running", "", "t2")
+	tm.softTask(t, gh, th, "t4", "dev-1", "review", "sha-down", "t1", "t2")
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t4"})
+	var n int
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Raw(`SELECT count(*) FROM at_merge_queue WHERE thread_id = ? AND task_id = 't2'`, th.ID).
+		Scan(&n).Error; err != nil || n != 1 {
+		t.Fatalf("t2 entries %d %v", n, err)
 	}
 }
