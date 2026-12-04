@@ -58,11 +58,11 @@ describe("installPageTransitions", () => {
   let target: HTMLElement & { animate: ReturnType<typeof vi.fn> };
   let stop: () => void;
   const page = { render: () => null };
-  const setup = async (opts: { enabled?: boolean; browserAnimatesBack?: boolean } = {}) => {
+  const setup = async (opts: { enabled?: boolean; browserAnimatesHistory?: boolean } = {}) => {
     router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: page }] });
     await router.push("/projects");
     target = Object.assign(document.createElement("div"), { animate: vi.fn() });
-    stop = installPageTransitions(router, { target: () => target, enabled: () => opts.enabled ?? true, browserAnimatesBack: opts.browserAnimatesBack ?? false });
+    stop = installPageTransitions(router, { target: () => target, enabled: () => opts.enabled ?? true, browserAnimatesHistory: opts.browserAnimatesHistory ?? false });
   };
   const doc = document as unknown as { startViewTransition?: unknown };
   beforeEach(() => delete doc.startViewTransition);
@@ -94,7 +94,7 @@ describe("installPageTransitions", () => {
   });
 
   it("leaves Safari's own swipe back alone but plays our back button's", async () => {
-    await setup({ browserAnimatesBack: true });
+    await setup({ browserAnimatesHistory: true });
     await router.push("/projects/p1");
     await router.push("/projects/p1/threads/2");
     await flushPromises();
@@ -108,6 +108,54 @@ describe("installPageTransitions", () => {
     await flushPromises();
     expect(router.currentRoute.value.path).toBe("/projects");
     expect(target.animate).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves Safari's own swipe forward alone too", async () => {
+    await setup({ browserAnimatesHistory: true });
+    await router.push("/projects/p1");
+    router.back();
+    await flushPromises();
+    target.animate.mockClear();
+    router.forward();
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/projects/p1");
+    expect(target.animate).not.toHaveBeenCalled();
+  });
+
+  it("an update callback the browser calls after the snapshot wait has timed out finishes at once", async () => {
+    vi.useFakeTimers();
+    let update!: () => Promise<void>;
+    doc.startViewTransition = vi.fn((u: () => Promise<void>) => ((update = u), { finished: new Promise<void>(() => {}) }));
+    await setup();
+    const moved = router.push("/projects/p1");
+    await vi.advanceTimersByTimeAsync(600);
+    await moved;
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    expect(router.currentRoute.value.path).toBe("/projects/p1");
+    const late = await Promise.race([update().then(() => "done"), new Promise((r) => setTimeout(() => r("frozen"), 50))]);
+    expect(late).toBe("done");
+  });
+
+  it("an earlier transition ending leaves the next one's mark and name alone", async () => {
+    const ends: (() => void)[] = [];
+    doc.startViewTransition = vi.fn((update: () => Promise<void>) => {
+      const updated = update();
+      return { finished: updated.then(() => new Promise<void>((r) => ends.push(r))) };
+    });
+    await setup();
+    await router.push("/projects/p1");
+    await flushPromises();
+    await router.push("/projects/p1/threads/2");
+    await flushPromises();
+    ends[0]();
+    await flushPromises();
+    expect(document.documentElement.dataset.nav).toBe("push");
+    expect(target.style.getPropertyValue("view-transition-name")).toBe("at-page");
+    ends[1]();
+    await flushPromises();
+    expect(document.documentElement.dataset.nav).toBeUndefined();
+    expect(target.style.getPropertyValue("view-transition-name")).toBe("");
   });
 
   it("with View Transitions it marks the direction and names the page until the transition ends", async () => {
