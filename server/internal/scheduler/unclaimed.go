@@ -117,8 +117,10 @@ type overdueTask struct {
 }
 
 // sweepUnclaimed finds pending, ready tasks that stayed unclaimed past UnclaimedAfter even after
-// the sweep's Schedule pass, kicks their projects and notifies each thread's lead once.
+// the sweep's Schedule pass, kicks their projects and notifies each thread's lead once. A named
+// task it moves to the pool first (poolBusyNamed) waits for the pass that move kicked.
 func (s *Scheduler) sweepUnclaimed(ctx context.Context) {
+	pooled := s.poolBusyNamed(ctx)
 	now := time.Now()
 	var rows []overdueTask
 	err := store.Raw(ctx, s.core.Pool, `SELECT t.conversation_id, t.id, th.project_id
@@ -135,6 +137,9 @@ func (s *Scheduler) sweepUnclaimed(ctx context.Context) {
 	}
 	kicked := map[string]bool{}
 	for _, r := range rows {
+		if pooled[r.ConversationID+"/"+r.ID] {
+			continue
+		}
 		if !kicked[r.ProjectID] {
 			kicked[r.ProjectID] = true
 			s.orch.WarmProject(ctx, r.ProjectID)

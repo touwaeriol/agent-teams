@@ -387,7 +387,7 @@ ALTER TABLE at_tasks
 -- 00270（shared-members.md §4）：任务进项目级队列，由项目成员领取
 ALTER TABLE at_tasks
   ADD COLUMN reserved_for TEXT NOT NULL DEFAULT '',  -- 返工预留给的原成员（审查打回、CI / 冲突修复）
-  ADD COLUMN reserved_until TIMESTAMPTZ,             -- 预留到期（10 分钟），过期后同岗位其他成员可领
+  ADD COLUMN reserved_until TIMESTAMPTZ,             -- 预留到期（5 分钟），过期后同岗位其他成员可领
   ADD COLUMN ready_at TIMESTAMPTZ;                   -- 依赖都满足、可领取的时刻（饿死保护按它算 5 分钟）；00300 起领取查询只看它（pending 且非空 = 可领取），不再逐个查依赖
 CREATE INDEX at_tasks_queue ON at_tasks (thread_id, status, role);
 -- 00290（shared-members.md §5）：领取时的压缩、任务锚点里的进度、长任务指标
