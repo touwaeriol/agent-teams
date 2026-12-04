@@ -57,7 +57,8 @@ const navMode = useNavMode();
 /** Below the desktop layout the library covers the page; across a hinge only the page's segment (as sheets do). */
 const pane = usePane();
 /** Without the list column or the thread panel (phones, short landscape windows) the overview is a sheet. */
-const overviewSheet = computed(() => overviewPlace(navMode.value, panelShown.value) === "sheet");
+const place = computed(() => overviewPlace(navMode.value, panelShown.value));
+const overviewSheet = computed(() => place.value === "sheet");
 const isActive = provideActive(() => props.active);
 watch(isActive, (on) => !on && flushDrafts());
 
@@ -95,6 +96,8 @@ const closeSheet = () => goBackIf(router, `/projects/${pid.value}`, (back) => ba
 const settings = computed(() => /^\/projects\/[^/]+\/settings(\/|$)/.test(route.path));
 const section = computed(() => sectionOf(typeof route.params.section === "string" ? route.params.section : undefined));
 const setSection = (s: SettingsSection) => void router.replace(`/projects/${pid.value}/settings/${s}`);
+/** The list column's 资料库 tab (ProjectShell follows ?sheet=), from the header's 资料库 button. */
+const toggleLibraryTab = () => void router.replace({ query: { ...route.query, sheet: route.query.sheet === "library" ? "threads" : "library" } });
 const setPanel = (p: Panel) => void router.replace({ query: p === "threads" ? {} : { panel: p } });
 // Panel width: one remembered width for the list and an open thread (opening or leaving a thread
 // keeps the panel's edge where it is), clamped to the board: the area right of the project
@@ -145,7 +148,7 @@ watchEffect(() => {
   <div v-else ref="boardEl" class="flex h-full min-h-0 min-w-0 flex-1">
     <main ref="mainEl" :class="['relative flex min-h-0 min-w-0 flex-1', peek && 'overflow-clip']" :data-peek="peek ? '' : undefined">
       <div :class="['flex min-h-0 min-w-0 flex-1 flex-col', peek && 'min-w-[720px]']" :inert="peek || undefined">
-        <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" @panel="setPanel" @schedules="schedules = true" @overview="setSheet('threads')" />
+        <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" :place="place" @panel="setPanel" @library="toggleLibraryTab" @schedules="schedules = true" @overview="setSheet('threads')" />
         <ThreadChips :pid="pid" :threads="list" />
         <ChatViewport :cid="cid" :lead="coordinator.data.value?.employee.name" :speaker="coordinator.data.value?.employee.name">
           <div class="mx-auto flex max-w-[720px] flex-col px-4 pb-6 pt-4 page-sm:px-6 page-sm:pt-8">

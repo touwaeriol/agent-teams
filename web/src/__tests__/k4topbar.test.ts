@@ -49,7 +49,7 @@ afterEach(() => {
 describe("phone header of the project chat", () => {
   it("opens the project switcher sheet from the capsule and the overview from the right, with a waiting badge", async () => {
     screen(true);
-    const w = mountWith(MainHeader, { project, threads: [], panel: "none" });
+    const w = mountWith(MainHeader, { project, threads: [], panel: "none", place: "sheet" });
     await flushPromises();
     expect(w.find("[data-desktop-header]").exists()).toBe(false);
     const bar = w.get("[data-mobile-topbar]");
@@ -65,7 +65,7 @@ describe("phone header of the project chat", () => {
 
   it("keeps the wide header as it was", async () => {
     screen(false);
-    const w = mountWith(MainHeader, { project, threads: [], panel: "threads" });
+    const w = mountWith(MainHeader, { project, threads: [], panel: "threads", place: "panel" });
     await flushPromises();
     expect(w.find("[data-mobile-topbar]").exists()).toBe(false);
     const header = w.get("[data-desktop-header]");
