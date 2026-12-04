@@ -2,11 +2,19 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- viewport-fit=cover: draw edge to edge (behind the notch and home indicator) and let the app
+         pad with env(safe-area-inset-*), see --safe-* in src/styles/base.css. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- Browser / PWA status bar colour; follows the in-app theme (src/lib/theme.ts keeps it in step). -->
+    <meta name="theme-color" content="#fafaf8" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Agent Teams" />
     <title>Agent Teams</title>
     <script>
       // Apply the saved theme before first paint (light unless the user chose dark).
-      try { if (localStorage.getItem("theme") === "dark") document.documentElement.classList.add("dark"); } catch (e) {}
+      try { if (localStorage.getItem("theme") === "dark") { document.documentElement.classList.add("dark"); document.querySelector('meta[name="theme-color"]').content = "#12131c"; } } catch (e) {}
     </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
