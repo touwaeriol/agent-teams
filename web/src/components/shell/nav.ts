@@ -3,6 +3,7 @@
 import { FolderKanban, Inbox, UserRound, type LucideIcon } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, type ComputedRef, type Ref } from "vue";
 import { useRoute, useRouter, type Router } from "vue-router";
+import { cameFromApp, goBack as backOr } from "@/lib/back";
 import { useProjects } from "@/api/queries";
 import { $t } from "@/i18n";
 import { installBackButton, installEdgeSwipe, ownsEdgeSwipe } from "@/lib/edgeBack";
@@ -38,18 +39,11 @@ export function useInboxCount() {
   return computed(() => inboxCount(projects.data.value ?? []));
 }
 
-/** The in-app page the browser's back goes to (vue-router keeps it in history.state), if any. */
-const historyBack = (): string | null => {
-  const back = (window.history.state as { back?: unknown } | null)?.back;
-  return typeof back === "string" ? back : null;
-};
-
 /** Back one page: through the history when it holds an in-app page, else up to the parent (a link opened cold). */
 export function goBack(router: Router, path = router.currentRoute.value.path): boolean {
-  if (parentOf(path) === null) return false;
-  if (historyBack()) router.back();
-  else void router.replace(parentOf(path)!);
-  return true;
+  const parent = parentOf(path);
+  if (parent !== null) backOr(router, parent);
+  return parent !== null;
 }
 
 const BACK_LABEL_MAX = 6;
@@ -58,7 +52,10 @@ const BACK_LABEL_MAX = 6;
 export function useBack() {
   const route = useRoute();
   const router = useRouter();
-  const target = computed(() => (parentOf(route.path) === null ? null : (historyBack() ?? parentOf(route.path))));
+  const target = computed(() => {
+    const state = router.options.history.state as { back?: string } | null;
+    return parentOf(route.path) === null ? null : cameFromApp(state) ? state!.back! : parentOf(route.path);
+  });
   const label = computed(() => {
     const to = target.value;
     const tab = tabs().find((t) => t.to === to);

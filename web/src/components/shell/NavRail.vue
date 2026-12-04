@@ -5,6 +5,7 @@
 import { Plus } from "lucide-vue-next";
 import { computed } from "vue";
 import { useRouter } from "vue-router";
+import { $t } from "@/i18n";
 import DropdownMenu from "@/components/common/DropdownMenu.vue";
 import { cn } from "@/lib/utils";
 import NavBadge from "./NavBadge.vue";

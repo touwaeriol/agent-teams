@@ -26,9 +26,9 @@ mobile/
 | 语音 | 安卓 RECORD_AUDIO（Capacitor 在 WebView 请求麦克风时弹系统授权），iOS NSMicrophoneUsageDescription。 |
 | 上传 | `<input type=file>` 由 Capacitor 接管，可选相册、拍照、文件。 |
 | http 服务器 | 安卓 usesCleartextTraffic；iOS 只放开 WebView 里的 http 和局域网地址（NSAllowsArbitraryLoadsInWebContent + NSAllowsLocalNetworking）。 |
-| 返回键 | 安卓默认行为：能后退就后退，否则退出。 |
+| 返回键 | 安卓的返回键和返回手势交给站点处理（`@capacitor/app` 的 backButton，`web/src/lib/edgeBack.ts`）：先关菜单或 sheet，再收键盘，再退一页，再回到「项目」，最后「再按一次退出」。AndroidManifest 打开了 `android:enableOnBackInvokedCallback`（预测性返回）。iOS App 里从左边缘滑动返回由站点自己画。 |
 
-还没做（第 2 期）：推送通知（自部署服务器需要我们的推送中转）、安卓附件下载、深链接、图标和启动图、安卓签名与上架。站点页面里同样能拿到 Capacitor 桥（`allowNavigation` 的副作用），只用了 CapacitorHttp 和 CapacitorCookies。
+还没做（第 2 期）：推送通知（自部署服务器需要我们的推送中转）、安卓附件下载、深链接、图标和启动图、安卓签名与上架。站点页面里同样能拿到 Capacitor 桥（`allowNavigation` 的副作用），只用了 CapacitorHttp、CapacitorCookies 和 App（返回键）。
 
 ## 本地开发
 

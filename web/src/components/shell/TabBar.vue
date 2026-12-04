@@ -3,6 +3,7 @@
 // page column, over the home indicator. iOS: 49pt, frosted, icon over a 10pt label (icon beside the label in a
 // short landscape window); Android: 80dp with a pill behind the selected icon. Hidden while the keyboard is up.
 import { computed } from "vue";
+import { $t } from "@/i18n";
 import { usePane } from "@/lib/layout";
 import { usePlatform } from "@/lib/platform";
 import { cn } from "@/lib/utils";
