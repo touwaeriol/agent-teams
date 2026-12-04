@@ -1,6 +1,6 @@
 # Desktop client (desktop/): builds the Mac and Windows installers.
 #
-#   - Every push that touches desktop/ or clients/: typecheck, tests, then unsigned-or-signed builds
+#   - Every push to main that touches desktop/ or clients/: typecheck, tests, then unsigned-or-signed builds
 #     uploaded as workflow artifacts (Actions → the run → Artifacts).
 #   - A tag desktop-v<version> (equal to desktop/package.json "version"): the same builds,
 #     then a GitHub Release with the installers and the latest*.yml files electron-updater
@@ -28,7 +28,7 @@ name: Desktop
 
 on:
   push:
-    branches: ['**']   # without it, a trigger that lists tags ignores branch pushes
+    branches: [main]   # automatic builds on main only; other branches via Run workflow
     paths: ['desktop/**', 'clients/**', '.github/workflows/desktop-release.yml']   # not applied to tag pushes
     tags: ['desktop-v*']
   workflow_dispatch:

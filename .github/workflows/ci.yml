@@ -1,9 +1,9 @@
 name: CI
 
-# Push only: every branch is pushed to this repository, so a pull_request
-# trigger would only run the same commit twice.
+# Automatic runs on main only; other branches can be run from the Actions page.
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

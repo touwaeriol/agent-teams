@@ -1,6 +1,6 @@
 # Mobile client (mobile/).
 #
-#   - Every push that touches mobile/ or clients/: Android debug APK + iOS simulator build, so every
+#   - Every push to main that touches mobile/ or clients/: Android debug APK + iOS simulator build, so every
 #     change to the shell is known to compile.
 #   - A tag mobile-v<version> (equal to mobile/package.json "version"), or Run workflow on the Actions
 #     page: the iOS app is archived, signed for the App Store and uploaded to TestFlight. The build
@@ -20,7 +20,7 @@ name: Mobile
 
 on:
   push:
-    branches: ['**']   # without it, a trigger that lists tags ignores branch pushes
+    branches: [main]   # automatic builds on main only; other branches via Run workflow
     paths: ['mobile/**', 'clients/**', '.github/workflows/mobile.yml']   # not applied to tag pushes
     tags: ['mobile-v*']
   workflow_dispatch:
