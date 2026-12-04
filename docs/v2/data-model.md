@@ -317,7 +317,8 @@ CREATE TABLE at_threads (
   started_at     TIMESTAMPTZ,
   finished_at    TIMESTAMPTZ,
   archived_from  TEXT NOT NULL DEFAULT '',        -- 00095：归档前的状态（取消归档时 done/failed 回原状态，其余回 paused）
-  stalled_note_at TIMESTAMPTZ,                    -- 00130：上次给组长发“守护进程重启后无人工作”检查的时间；同一次停滞只发一次（之后有用户消息/回答、任务/计划/合并/CI/PR 变化或恢复运行才再发，且 10 分钟内不重发）
+  stalled_note_at TIMESTAMPTZ,                    -- 00130：上次给组长发停滞检查的时间（守护进程重启后“无人工作”，以及 #114 组长回合结束时“没有任何东西在推进 / 收尾提醒”共用）；同一次停滞只发一次（之后有用户消息/回答、任务/计划/合并/CI/PR 变化或恢复运行才再发；重启那条另有 10 分钟内不重发）
+  parallel_note_key TEXT,                         -- 00750（#114 P1）：上次“并行度提醒”针对的状态（在动的任务 id + 没完成的主任务 id）；状态没变不重发，组长回合结束或任务 done 时检查，讨论串停滞时不发
   only_roles     JSONB,                           -- 00270：open_thread(roles) 限定的成员岗位（组长只能往这些岗位派活；平台建的审查 / 修复任务不受限）；NULL = 全部
   done_pending_at TIMESTAMPTZ,                    -- 00311（#103 改义）：本回合的显式结束请求（组长 finish 或用户 accept 的合并在组长回合中完成）；组长 turn_ended 时条件仍满足就 done，不论结果都清掉，不跨回合
   finish_nudged_at TIMESTAMPTZ,                   -- 00311（#103 改义）：结束条件满足、已给组长发“（平台）[Thread #n · 可以收尾]”提醒的时间；条件不再满足时清掉，下次满足再提醒；视图字段 finish_ready_at

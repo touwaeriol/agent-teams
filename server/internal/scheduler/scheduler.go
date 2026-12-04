@@ -38,6 +38,8 @@ type Scheduler struct {
 	// AfterFinish runs at the end of finish, after the dependents of a failed or cancelled task
 	// were blocked (the thread's waiting meetings are checked again, #93 §5.3).
 	AfterFinish func(ctx context.Context, tx *core.Tx, t core.Task) error
+	// EnqueueFix puts a merge fix task that passed its gates into the merge queue (delivery.Enqueue).
+	EnqueueFix func(ctx context.Context, tx *core.Tx, th core.Thread, t core.Task) error
 	// TaskStarted runs when a claimed task's brief reached the member's session (running).
 	TaskStarted func(ctx context.Context, tx *core.Tx, t core.Task) error
 	// PushWork pushes a member's committed work to its member branch (delivery.Push), so it
@@ -69,6 +71,7 @@ func New(cs *core.Store, orch *orchestrator.Orchestrator, se *status.Engine, hub
 	return &Scheduler{core: cs, orch: orch, status: se, hub: hub, log: log, Interval: 10 * time.Second,
 		TaskFinished:   func(context.Context, *core.Tx, core.Task) error { return nil },
 		AfterFinish:    func(context.Context, *core.Tx, core.Task) error { return nil },
+		EnqueueFix:     func(context.Context, *core.Tx, core.Thread, core.Task) error { return nil },
 		TaskStarted:    func(context.Context, *core.Tx, core.Task) error { return nil },
 		PushWork:       func(context.Context, *core.Tx, core.Employee, core.Thread) error { return nil },
 		PushTask:       func(context.Context, *core.Tx, core.Employee, core.Thread, core.Task) error { return nil },

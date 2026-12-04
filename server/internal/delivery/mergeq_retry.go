@@ -322,8 +322,9 @@ func (e *Engine) compareTargetSHA(ctx context.Context, t core.Thread, repo ghops
 }
 
 // mergedUnchanged finishes an entry whose repository had no commits to merge without creating an
-// empty thread branch there. When this entry finishes the task, the lead is told.
-func (e *Engine) mergedUnchanged(ctx context.Context, t core.Thread, entry core.MergeEntry) error {
+// empty thread branch there. When this entry finishes the task, the lead is told why (a format of
+// the repository).
+func (e *Engine) mergedUnchanged(ctx context.Context, t core.Thread, entry core.MergeEntry, why string) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		updated, err := e.updateMerge(ctx, tx, entry.ID, map[string]any{"status": "merged", "error": ""})
 		if err != nil {
@@ -346,8 +347,7 @@ func (e *Engine) mergedUnchanged(ctx context.Context, t core.Thread, entry core.
 				task.ID, entry.Employee, task.ID))
 		}
 		return e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf(
-			"[Merge · %s · %s · merged] 任务 %s 本次没有新提交（仓库 %s），已记为 done",
-			task.ID, entry.Employee, task.ID, entry.Repo))
+			"[Merge · %s · %s · merged] 任务 %s "+why+"，已记为 done", task.ID, entry.Employee, task.ID, entry.Repo))
 	})
 }
 
