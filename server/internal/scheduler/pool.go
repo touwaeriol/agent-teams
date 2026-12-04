@@ -20,6 +20,7 @@ var (
 	ErrUnknownAssignee = errors.New("没有这个岗位或成员")
 	ErrUnknownMain     = errors.New("计划里没有这个主任务（先 update_plan）")
 	ErrUnknownDep      = errors.New("依赖的任务不存在")
+	ErrDepCycle        = errors.New("依赖成环：这个依赖本身（直接或间接）在等这个任务")
 	ErrDepEnded        = msg.Err("依赖的任务已失败或已取消，等它的任务永远不会开始（先重试它，或改依赖别的任务）")
 	ErrTaskState       = msg.Err("任务当前状态不允许这个操作")
 	ErrRoleExcluded    = errors.New("这个讨论串不用这个岗位（开讨论串时限定了岗位）")
@@ -174,6 +175,43 @@ func checkDeps(ctx context.Context, tx *core.Tx, threadID string, deps []string)
 		}
 		if dep.Status == "failed" || dep.Status == "cancelled" {
 			return fmt.Errorf("%w：%s（%s）", ErrDepEnded, d, dep.Status)
+		}
+	}
+	return nil
+}
+
+// SetDeps replaces the dependencies of a pending task (set_task_deps): checked like assign_task's
+// and refused when one waits on the task itself; the task is claimable at once when they are all done.
+func (s *Scheduler) SetDeps(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task, deps []string) (core.Task, error) {
+	if task.Status != "pending" {
+		return task, fmt.Errorf("%w：%s 是 %s，只能改 pending 任务的依赖", ErrTaskState, task.ID, task.Status)
+	}
+	if isGateTask(task) {
+		return task, fmt.Errorf("%w：%s 是平台开的%s关，依赖由平台维护", ErrTaskState, task.ID, gateName(task))
+	}
+	if err := checkDeps(ctx, tx, th.ID, deps); err != nil {
+		return task, err
+	}
+	if err := checkCycle(ctx, tx, task, deps); err != nil {
+		return task, err
+	}
+	task, err := core.SetTaskDeps(ctx, tx, task, deps)
+	if err != nil {
+		return task, err
+	}
+	s.kickAfter(tx, th.ProjectID)
+	return task, tx.EmitTask(ctx, task)
+}
+
+// checkCycle refuses a dependency that is the task itself or waits on it.
+func checkCycle(ctx context.Context, tx *core.Tx, task core.Task, deps []string) error {
+	down, err := core.OpenDownstream(ctx, tx, task.ConversationID, task.ID)
+	if err != nil {
+		return err
+	}
+	for _, d := range deps {
+		if d == task.ID || slices.ContainsFunc(down, func(t core.Task) bool { return t.ID == d }) {
+			return fmt.Errorf("%w：%s", ErrDepCycle, d)
 		}
 	}
 	return nil

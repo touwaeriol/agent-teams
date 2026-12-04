@@ -10,6 +10,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -201,7 +202,9 @@ func TestStarvationAndThreadSwitch(t *testing.T) {
 }
 
 // TestReworkReservedAfterRejection: a task the reviewer rejects goes back to the queue reserved
-// for its member; while that member is busy another idle dev leaves it alone, and once the
+// for its member (the lead's note names the tasks still waiting on it, also through another, and
+// the blocked ones apart);
+// while that member is busy another idle dev leaves it alone, and once the
 // reservation runs out the other dev takes it over with the verdict and the original branch.
 func TestReworkReservedAfterRejection(t *testing.T) {
 	gh, ghSrv := newFakeGitHub(t)
@@ -244,10 +247,23 @@ func TestReworkReservedAfterRejection(t *testing.T) {
 	answerPrepares(t, w, n)
 	dev1.expectSend("加记住我")
 
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "接登录接口", "main": "页面", "depends_on": []string{"t1"}})
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "联调", "main": "页面", "depends_on": []string{"t4"}})
+
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "收尾", "main": "页面", "depends_on": []string{"t5"}})
+	tm.sql(t, `UPDATE at_tasks SET status = 'blocked' WHERE thread_id = $1 AND id = 't6'`, th.ID)
+
 	rev.mustCall("complete_task", map[string]any{"task_id": "t2", "status": "failed", "summary": "缺少输入校验"})
-	lead.expectSend("预留给 dev-1 返工")
+	note := lead.expectSend("预留给 dev-1 返工")
+	if !strings.Contains(note.Text, "下游 t4（pending）、t5（pending）继续等它返工完成") || !strings.Contains(note.Text, "下游 t6 已卡住（blocked）") {
+		t.Fatalf("rejection note lacks the waiting tasks: %s", note.Text)
+	}
 	if task := tm.taskRow(t, th.ID, "t1"); task.Status != "pending" || task.ReservedFor != "dev-1" || task.ClaimedBy != "" {
 		t.Fatalf("rejected t1: %s reserved %q claimed %q", task.Status, task.ReservedFor, task.ClaimedBy)
+	}
+	if task := tm.taskRow(t, th.ID, "t1"); task.ReservedUntil == nil || time.Until(*task.ReservedUntil) > scheduler.ReserveFor ||
+		time.Until(*task.ReservedUntil) < scheduler.ReserveFor-time.Minute || scheduler.ReserveFor != 5*time.Minute {
+		t.Fatalf("rework reserved until %v, want about %v from now", task.ReservedUntil, scheduler.ReserveFor)
 	}
 	tm.kick()
 	noOpen(t, n, "dev-2")

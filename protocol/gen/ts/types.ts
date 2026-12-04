@@ -930,6 +930,20 @@ export interface GitCleanup {
   delete_local_branches?: boolean;
 }
 /**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "GitMergeUpstream".
+ */
+export interface GitMergeUpstream {
+  /**
+   * Remote branch holding the commit, without origin/ (the upstream member's branch).
+   */
+  ref: string;
+  /**
+   * The upstream's submitted commit.
+   */
+  sha: string;
+}
+/**
  * Clone the shared repo and/or add the worktree (architecture.md 8.1). Idempotent. With sync, an existing worktree is brought up to date before a task starts (shared-members.md 4.2).
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -969,6 +983,10 @@ export interface GitPrepare {
      * review (daemon feature git_review_sha): the commit under review. The daemon fetches again (a few times, before the deadline) until it has the commit, checks it out detached and verifies HEAD; when it cannot, the job fails with error_code sha_mismatch and head_sha set to the actual HEAD.
      */
     expect_sha?: string;
+    /**
+     * member (daemon feature git_sync_merge): upstream task commits to merge after the thread branch, in order (soft dependencies). Each commit already in HEAD is skipped; a conflicting merge is aborted. The outcome is git.result merged_upstreams.
+     */
+    merge?: GitMergeUpstream[];
   };
 }
 /**
@@ -1032,6 +1050,21 @@ export interface GitKeptPath {
   reason: string;
 }
 /**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "GitMergedUpstream".
+ */
+export interface GitMergedUpstream {
+  sha: string;
+  /**
+   * merged: merged into the member branch; current: already in HEAD; absent: the commit is not on the remote (force-pushed away); conflict: the merge conflicted and was aborted.
+   */
+  action: "merged" | "current" | "absent" | "conflict";
+  /**
+   * conflict: the conflicting paths.
+   */
+  conflicts?: string[];
+}
+/**
  * Result of any git.* job.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -1082,12 +1115,19 @@ export interface GitResult {
      * reset: member branch fast-forwarded to origin/<ref>; merged: origin/<ref> merged into unmerged member commits; conflict: that merge conflicted and was aborted; dirty: uncommitted changes, nothing done; checkout: review checkout; current: already up to date; absent: origin/<ref> does not exist (yet); expired: started after the deadline, nothing done.
      */
     action: "reset" | "merged" | "conflict" | "dirty" | "checkout" | "current" | "absent" | "expired";
+    /**
+     * HEAD after the sync, including the upstream commits merged after it (merged_upstreams).
+     */
     head_sha: string;
     /**
      * conflict: the conflicting paths.
      */
     conflicts?: string[];
   };
+  /**
+   * git.prepare with sync.merge: one entry per requested upstream commit, in order. Absent when the request had no merge items, or when the thread-branch sync left the tree alone (dirty, conflict, absent, expired): nothing was merged then.
+   */
+  merged_upstreams?: GitMergedUpstream[];
 }
 /**
  * Report branch/ahead/behind/dirty state of a checkout.
@@ -3725,7 +3765,7 @@ export interface AssignTaskResult {
   pooled: boolean;
 }
 /**
- * Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy).
+ * Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy; once ready for 5 minutes with that member still busy and another member of its role idle, it moves to the role's queue and you are told).
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "AssignTaskInput".
@@ -5681,6 +5721,16 @@ export interface ServerGitAccessInput {
 export interface SetStatusInput {
   text: string;
   kind?: BubbleKind;
+}
+/**
+ * Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is done. Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "SetTaskDepsInput".
+ */
+export interface SetTaskDepsInput {
+  task_id: TaskId;
+  depends_on: TaskId[];
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema

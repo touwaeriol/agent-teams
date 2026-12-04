@@ -927,6 +927,27 @@
         }
       }
     },
+    "GitMergeUpstream": {
+      "title": "GitMergeUpstream",
+      "type": "object",
+      "required": [
+        "ref",
+        "sha"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Remote branch holding the commit, without origin/ (the upstream member's branch)."
+        },
+        "sha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "description": "The upstream's submitted commit."
+        }
+      }
+    },
     "GitPrepare": {
       "title": "GitPrepare",
       "description": "Clone the shared repo and/or add the worktree (architecture.md 8.1). Idempotent. With sync, an existing worktree is brought up to date before a task starts (shared-members.md 4.2).",
@@ -1011,6 +1032,13 @@
               "type": "string",
               "pattern": "^[0-9a-f]{40}$",
               "description": "review (daemon feature git_review_sha): the commit under review. The daemon fetches again (a few times, before the deadline) until it has the commit, checks it out detached and verifies HEAD; when it cannot, the job fails with error_code sha_mismatch and head_sha set to the actual HEAD."
+            },
+            "merge": {
+              "type": "array",
+              "description": "member (daemon feature git_sync_merge): upstream task commits to merge after the thread branch, in order (soft dependencies). Each commit already in HEAD is skipped; a conflicting merge is aborted. The outcome is git.result merged_upstreams.",
+              "items": {
+                "$ref": "#/$defs/GitMergeUpstream"
+              }
             }
           }
         }
@@ -1146,6 +1174,37 @@
         }
       }
     },
+    "GitMergedUpstream": {
+      "title": "GitMergedUpstream",
+      "type": "object",
+      "required": [
+        "sha",
+        "action"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sha": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "merged",
+            "current",
+            "absent",
+            "conflict"
+          ],
+          "description": "merged: merged into the member branch; current: already in HEAD; absent: the commit is not on the remote (force-pushed away); conflict: the merge conflicted and was aborted."
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "conflict: the conflicting paths."
+        }
+      }
+    },
     "GitResult": {
       "title": "GitResult",
       "description": "Result of any git.* job.",
@@ -1239,7 +1298,8 @@
               "description": "reset: member branch fast-forwarded to origin/<ref>; merged: origin/<ref> merged into unmerged member commits; conflict: that merge conflicted and was aborted; dirty: uncommitted changes, nothing done; checkout: review checkout; current: already up to date; absent: origin/<ref> does not exist (yet); expired: started after the deadline, nothing done."
             },
             "head_sha": {
-              "type": "string"
+              "type": "string",
+              "description": "HEAD after the sync, including the upstream commits merged after it (merged_upstreams)."
             },
             "conflicts": {
               "type": "array",
@@ -1248,6 +1308,13 @@
               },
               "description": "conflict: the conflicting paths."
             }
+          }
+        },
+        "merged_upstreams": {
+          "description": "git.prepare with sync.merge: one entry per requested upstream commit, in order. Absent when the request had no merge items, or when the thread-branch sync left the tree alone (dirty, conflict, absent, expired): nothing was merged then.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GitMergedUpstream"
           }
         }
       }
@@ -4649,7 +4716,7 @@
     },
     "AssignTaskInput": {
       "title": "AssignTaskInput",
-      "description": "Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy).",
+      "description": "Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy; once ready for 5 minutes with that member still busy and another member of its role idle, it moves to the role's queue and you are told).",
       "type": "object",
       "required": [
         "assignee",
@@ -7041,6 +7108,27 @@
         },
         "kind": {
           "$ref": "#/$defs/BubbleKind"
+        }
+      }
+    },
+    "SetTaskDepsInput": {
+      "title": "SetTaskDepsInput",
+      "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is done. Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
+      "type": "object",
+      "required": [
+        "task_id",
+        "depends_on"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/TaskId"
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskId"
+          }
         }
       }
     },

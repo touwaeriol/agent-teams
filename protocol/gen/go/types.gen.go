@@ -1043,8 +1043,9 @@ func (j *AssignSubtaskResult) UnmarshalJSON(value []byte) error {
 // Create a task under a main task. assignee is a role name (dev) to put it in the
 // project's task queue, where an idle member of that role claims it (members are
 // shared by every thread of the project and may be busy in another one), or an
-// instance name (dev-2) to assign it directly (it waits while that member is
-// busy).
+// instance name (dev-2) to assign it directly (it waits while that member is busy;
+// once ready for 5 minutes with that member still busy and another member of its
+// role idle, it moves to the role's queue and you are told).
 type AssignTaskInput struct {
 	// Bind the task to one agent of the role: a role agent id (codex-2) or a runtime
 	// (claude, codex, antigravity). Only members whose role has it take the task;
@@ -4413,6 +4414,110 @@ func (j *GitKeptPath) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+type GitMergeUpstream struct {
+	// Remote branch holding the commit, without origin/ (the upstream member's
+	// branch).
+	Ref string `json:"ref"`
+
+	// The upstream's submitted commit.
+	SHA string `json:"sha"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GitMergeUpstream) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["ref"]; raw != nil && !ok {
+		return fmt.Errorf("field ref in GitMergeUpstream: required")
+	}
+	if _, ok := raw["sha"]; raw != nil && !ok {
+		return fmt.Errorf("field sha in GitMergeUpstream: required")
+	}
+	type Plain GitMergeUpstream
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Ref)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "ref", 1)
+	}
+	if matched, _ := regexp.MatchString(`^[0-9a-f]{40}$`, string(plain.SHA)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "SHA", `^[0-9a-f]{40}$`)
+	}
+	*j = GitMergeUpstream(plain)
+	return nil
+}
+
+type GitMergedUpstream struct {
+	// merged: merged into the member branch; current: already in HEAD; absent: the
+	// commit is not on the remote (force-pushed away); conflict: the merge conflicted
+	// and was aborted.
+	Action GitMergedUpstreamAction `json:"action"`
+
+	// conflict: the conflicting paths.
+	Conflicts []string `json:"conflicts,omitempty,omitzero"`
+
+	// SHA corresponds to the JSON schema field "sha".
+	SHA string `json:"sha"`
+}
+
+type GitMergedUpstreamAction string
+
+const GitMergedUpstreamActionAbsent GitMergedUpstreamAction = "absent"
+const GitMergedUpstreamActionConflict GitMergedUpstreamAction = "conflict"
+const GitMergedUpstreamActionCurrent GitMergedUpstreamAction = "current"
+const GitMergedUpstreamActionMerged GitMergedUpstreamAction = "merged"
+
+var enumValues_GitMergedUpstreamAction = []interface{}{
+	"merged",
+	"current",
+	"absent",
+	"conflict",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GitMergedUpstreamAction) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_GitMergedUpstreamAction {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_GitMergedUpstreamAction, v)
+	}
+	*j = GitMergedUpstreamAction(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GitMergedUpstream) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["action"]; raw != nil && !ok {
+		return fmt.Errorf("field action in GitMergedUpstream: required")
+	}
+	if _, ok := raw["sha"]; raw != nil && !ok {
+		return fmt.Errorf("field sha in GitMergedUpstream: required")
+	}
+	type Plain GitMergedUpstream
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = GitMergedUpstream(plain)
+	return nil
+}
+
 // Clone the shared repo and/or add the worktree (architecture.md 8.1). Idempotent.
 // With sync, an existing worktree is brought up to date before a task starts
 // (shared-members.md 4.2).
@@ -4507,6 +4612,12 @@ type GitPrepareSync struct {
 	// checks it out detached and verifies HEAD; when it cannot, the job fails with
 	// error_code sha_mismatch and head_sha set to the actual HEAD.
 	ExpectSHA *string `json:"expect_sha,omitempty,omitzero"`
+
+	// member (daemon feature git_sync_merge): upstream task commits to merge after
+	// the thread branch, in order (soft dependencies). Each commit already in HEAD is
+	// skipped; a conflicting merge is aborted. The outcome is git.result
+	// merged_upstreams.
+	Merge []GitMergeUpstream `json:"merge,omitempty,omitzero"`
 
 	// Mode corresponds to the JSON schema field "mode".
 	Mode GitPrepareSyncMode `json:"mode"`
@@ -4777,6 +4888,11 @@ type GitResult struct {
 	// LogTail corresponds to the JSON schema field "log_tail".
 	LogTail *string `json:"log_tail,omitempty,omitzero"`
 
+	// git.prepare with sync.merge: one entry per requested upstream commit, in order.
+	// Absent when the request had no merge items, or when the thread-branch sync left
+	// the tree alone (dirty, conflict, absent, expired): nothing was merged then.
+	MergedUpstreams []GitMergedUpstream `json:"merged_upstreams,omitempty,omitzero"`
+
 	// Ok corresponds to the JSON schema field "ok".
 	Ok bool `json:"ok"`
 
@@ -4859,7 +4975,8 @@ type GitResultSync struct {
 	// conflict: the conflicting paths.
 	Conflicts []string `json:"conflicts,omitempty,omitzero"`
 
-	// HeadSHA corresponds to the JSON schema field "head_sha".
+	// HEAD after the sync, including the upstream commits merged after it
+	// (merged_upstreams).
 	HeadSHA string `json:"head_sha"`
 }
 
@@ -11380,6 +11497,41 @@ func (j *SetStatusInput) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be <= %d", "text", 120)
 	}
 	*j = SetStatusInput(plain)
+	return nil
+}
+
+// Replace the depends_on of a pending task of this thread, instead of cancelling
+// and re-creating it: e.g. drop a dependency it does not really need so it starts
+// now, or make it wait for a new task. depends_on is the complete new list ([] =
+// no dependencies). The task becomes claimable at once when every new dependency
+// is done. Refused when the task is not pending, a dependency is unknown, failed
+// or cancelled, or the change would make a dependency cycle.
+type SetTaskDepsInput struct {
+	// DependsOn corresponds to the JSON schema field "depends_on".
+	DependsOn []TaskID `json:"depends_on"`
+
+	// TaskID corresponds to the JSON schema field "task_id".
+	TaskID TaskID `json:"task_id"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SetTaskDepsInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["depends_on"]; raw != nil && !ok {
+		return fmt.Errorf("field depends_on in SetTaskDepsInput: required")
+	}
+	if _, ok := raw["task_id"]; raw != nil && !ok {
+		return fmt.Errorf("field task_id in SetTaskDepsInput: required")
+	}
+	type Plain SetTaskDepsInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = SetTaskDepsInput(plain)
 	return nil
 }
 

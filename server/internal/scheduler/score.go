@@ -15,7 +15,7 @@ import (
 const StarveAfter = 5 * time.Minute
 
 // ReserveFor is how long rework stays reserved for the member whose task it continues.
-const ReserveFor = 10 * time.Minute
+const ReserveFor = 5 * time.Minute
 
 // Tiers of a (member, task) pair, best first.
 const (

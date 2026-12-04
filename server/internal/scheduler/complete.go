@@ -221,7 +221,37 @@ func (s *Scheduler) rejected(ctx context.Context, tx *core.Tx, th core.Thread, p
 		return err
 	}
 	s.kickAfter(tx, th.ProjectID)
-	return s.notifyResult(ctx, tx, th, parent, text+fmt.Sprintf("\n任务 %s 已退回队列，预留给 %s 返工。", parent.ID, parent.ReservedFor))
+	waiting, err := waitingNote(ctx, tx, parent)
+	if err != nil {
+		return err
+	}
+	return s.notifyResult(ctx, tx, th, parent, text+fmt.Sprintf("\n任务 %s 已退回队列，预留给 %s 返工。", parent.ID, parent.ReservedFor)+waiting)
+}
+
+// waitingNote names the unfinished tasks that wait on a task sent back to rework (directly or
+// through others) with their status, so the lead sees what the rework holds up ("" for none).
+// A blocked one never resumes by itself, so it is named apart for the lead to handle.
+func waitingNote(ctx context.Context, tx *core.Tx, task core.Task) (string, error) {
+	down, err := core.OpenDownstream(ctx, tx, task.ConversationID, task.ID)
+	if err != nil || len(down) == 0 {
+		return "", err
+	}
+	var waiting, blocked []string
+	for _, d := range down {
+		if d.Status == "blocked" {
+			blocked = append(blocked, d.ID)
+			continue
+		}
+		waiting = append(waiting, fmt.Sprintf("%s（%s）", d.ID, d.Status))
+	}
+	note := ""
+	if len(waiting) > 0 {
+		note += fmt.Sprintf("\n下游 %s继续等它返工完成；其中不必等它的，可以用 set_task_deps 改掉依赖。", strings.Join(waiting, "、"))
+	}
+	if len(blocked) > 0 {
+		note += fmt.Sprintf("\n下游 %s 已卡住（blocked），不会自动恢复，需要你处理。", strings.Join(blocked, "、"))
+	}
+	return note, nil
 }
 
 // reworkOf is the change that returns a task to the queue reserved for member.
