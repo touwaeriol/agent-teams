@@ -4739,10 +4739,20 @@
           "minLength": 1
         },
         "depends_on": {
+          "description": "Tasks this one waits for. Write one only when this task needs that task's output (its code or conclusion); context fits in the instruction. Each dependency still costs waiting, so leave out what can run in parallel. When it unlocks: see wait_for.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/TaskId"
           }
+        },
+        "wait_for": {
+          "description": "When depends_on unlock this task. submitted (default, a soft dependency): as soon as each dependency is handed in (complete_task, in review); the member starts on the dependencies' pushed commits, and is told when one comes back from rework. done: only after each is reviewed and merged into the thread branch: for work that needs the merged result (deploying, testing everything merged together, checks before open_pr).",
+          "type": "string",
+          "enum": [
+            "submitted",
+            "done"
+          ],
+          "default": "submitted"
         },
         "kind": {
           "$ref": "#/$defs/TaskKind"
@@ -5464,7 +5474,7 @@
     },
     "EnqueueMergeInput": {
       "title": "EnqueueMergeInput",
-      "description": "Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id.",
+      "description": "Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id. A task started on soft dependencies (wait_for submitted) carries their commits in its branch: merge those dependencies first.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -7113,7 +7123,7 @@
     },
     "SetTaskDepsInput": {
       "title": "SetTaskDepsInput",
-      "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is done. Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
+      "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its wait_for stays). Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
       "type": "object",
       "required": [
         "task_id",
@@ -7398,7 +7408,7 @@
     },
     "UpdatePlanInput": {
       "title": "UpdatePlanInput",
-      "description": "Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids.",
+      "description": "Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.",
       "type": "object",
       "required": [
         "steps"

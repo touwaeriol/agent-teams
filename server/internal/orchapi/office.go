@@ -301,17 +301,17 @@ func queueCards(ctx context.Context, q core.DB, projectID string) ([]QueueCard, 
 	return out, rows.Err()
 }
 
-// upstreamSQL lists the unfinished dependencies of a task (alias t) as a jsonb array of their
+// upstreamSQL lists the dependencies a task (alias t) still waits for (core.DepOpen) as a jsonb array of their
 // status, whether a platform gate is open on them and whether the last merge entry of one of
 // their repositories failed.
 const upstreamSQL = `(SELECT COALESCE(jsonb_agg(jsonb_build_object('id', dep.id, 'status', COALESCE(d.status, ''),
 		'gate', EXISTS (SELECT 1 FROM at_tasks g WHERE g.conversation_id = t.conversation_id AND g.parent = dep.id
-			AND g.kind IN ('review','decision') AND g.created_by = 'platform' AND g.status NOT IN ('done','failed','cancelled')),
+			AND ` + core.OpenGateSQL + `),
 		'merge_failed', EXISTS (SELECT 1 FROM at_merge_queue m WHERE m.thread_id = t.thread_id AND m.task_id = dep.id
 			AND m.status IN ('conflict','ci_failed') AND NOT EXISTS (SELECT 1 FROM at_merge_queue l WHERE l.thread_id = m.thread_id
 			AND l.task_id = m.task_id AND l.repo = m.repo AND l.position > m.position))) ORDER BY dep.n), '[]'::jsonb)
 	FROM jsonb_array_elements_text(t.depends_on) WITH ORDINALITY dep(id, n)
-	LEFT JOIN at_tasks d ON d.conversation_id = t.conversation_id AND d.id = dep.id WHERE d.status IS DISTINCT FROM 'done')`
+	LEFT JOIN at_tasks d ON d.conversation_id = t.conversation_id AND d.id = dep.id WHERE ` + core.DepOpen + `)`
 
 func upstreamOf(raw []byte) ([]Upstream, error) {
 	var deps []struct {

@@ -423,7 +423,7 @@ export interface OfficeQueueCard {
   thread_no: number;
   id: string;
   role?: string;
-  /** Some dependency is not done yet. */
+  /** Some dependency is not submitted/done yet. */
   locked?: boolean;
   /** Rework kept for this member until the reservation runs out. */
   reserved_for?: string;

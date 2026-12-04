@@ -1,6 +1,7 @@
 package toolsvc
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -66,7 +67,7 @@ func (s *Service) assignTask(ctx context.Context, tx *core.Tx, c *call) (Result,
 		return Result{}, err
 	}
 	task, pooled, err := s.sched.Assign(ctx, tx, scheduler.Assignment{Thread: t, Assignee: in.Assignee, Instruction: instruction,
-		Main: in.Main, DependsOn: deps, Kind: kind, CreatedBy: "lead", Attachments: files,
+		Main: in.Main, DependsOn: deps, DepWait: cmp.Or(string(in.WaitFor), core.DepWaitSubmitted), Kind: kind, CreatedBy: "lead", Attachments: files,
 		Bind: core.TaskBinding{Agent: deref(in.Agent), Model: deref(in.Model)}, Group: derefAs(in.Group),
 		TargetBranch: derefAs(in.TargetBranch)})
 	if err != nil {

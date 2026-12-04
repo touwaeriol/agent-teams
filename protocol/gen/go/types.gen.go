@@ -1063,7 +1063,10 @@ type AssignTaskInput struct {
 	// there; read the project context for stated bases).
 	Base *string `json:"base,omitempty,omitzero"`
 
-	// DependsOn corresponds to the JSON schema field "depends_on".
+	// Tasks this one waits for. Write one only when this task needs that task's
+	// output (its code or conclusion); context fits in the instruction. Each
+	// dependency still costs waiting, so leave out what can run in parallel. When it
+	// unlocks: see wait_for.
 	DependsOn []TaskID `json:"depends_on,omitempty,omitzero"`
 
 	// Independent execution group: tasks of one group go to different members who
@@ -1092,6 +1095,44 @@ type AssignTaskInput struct {
 	// the thread branch: land the candidates of an ended meeting or a group. Created
 	// when first used.
 	TargetBranch *PanelBranch `json:"target_branch,omitempty,omitzero"`
+
+	// When depends_on unlock this task. submitted (default, a soft dependency): as
+	// soon as each dependency is handed in (complete_task, in review); the member
+	// starts on the dependencies' pushed commits, and is told when one comes back
+	// from rework. done: only after each is reviewed and merged into the thread
+	// branch: for work that needs the merged result (deploying, testing everything
+	// merged together, checks before open_pr).
+	WaitFor AssignTaskInputWaitFor `json:"wait_for,omitempty,omitzero"`
+}
+
+type AssignTaskInputWaitFor string
+
+const AssignTaskInputWaitForDone AssignTaskInputWaitFor = "done"
+const AssignTaskInputWaitForSubmitted AssignTaskInputWaitFor = "submitted"
+
+var enumValues_AssignTaskInputWaitFor = []interface{}{
+	"submitted",
+	"done",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AssignTaskInputWaitFor) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_AssignTaskInputWaitFor {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_AssignTaskInputWaitFor, v)
+	}
+	*j = AssignTaskInputWaitFor(v)
+	return nil
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -1146,6 +1187,9 @@ func (j *AssignTaskInput) UnmarshalJSON(value []byte) error {
 	}
 	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) > 300 {
 		return fmt.Errorf("field %s length: must be <= %d", "repo", 300)
+	}
+	if v, ok := raw["wait_for"]; !ok || v == nil {
+		plain.WaitFor = "submitted"
 	}
 	*j = AssignTaskInput(plain)
 	return nil
@@ -3313,7 +3357,8 @@ func (j *EndMeetingInput) UnmarshalJSON(value []byte) error {
 
 // Put a member branch into the merge queue, one entry per repository the task
 // pushed (merged into the thread branch on GitHub, then CI). Give either member or
-// task_id.
+// task_id. A task started on soft dependencies (wait_for submitted) carries their
+// commits in its branch: merge those dependencies first.
 type EnqueueMergeInput struct {
 	// Base branch the thread uses in repo (only before the thread branch exists
 	// there; read the project context for stated bases).
@@ -11504,8 +11549,9 @@ func (j *SetStatusInput) UnmarshalJSON(value []byte) error {
 // and re-creating it: e.g. drop a dependency it does not really need so it starts
 // now, or make it wait for a new task. depends_on is the complete new list ([] =
 // no dependencies). The task becomes claimable at once when every new dependency
-// is done. Refused when the task is not pending, a dependency is unknown, failed
-// or cancelled, or the change would make a dependency cycle.
+// is met (handed in, or done when the task waits for done: its wait_for stays).
+// Refused when the task is not pending, a dependency is unknown, failed or
+// cancelled, or the change would make a dependency cycle.
 type SetTaskDepsInput struct {
 	// DependsOn corresponds to the JSON schema field "depends_on".
 	DependsOn []TaskID `json:"depends_on"`
@@ -12992,7 +13038,8 @@ func (j *TurnID) UnmarshalJSON(value []byte) error {
 }
 
 // Replace the thread plan (main tasks). Steps are matched by title so existing
-// main tasks keep their ids.
+// main tasks keep their ids. Several main tasks may be doing at once: start every
+// one that does not wait for another.
 type UpdatePlanInput struct {
 	// Steps corresponds to the JSON schema field "steps".
 	Steps []PlanStep `json:"steps"`

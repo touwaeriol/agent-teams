@@ -276,6 +276,8 @@ type Task struct {
 	// Downstream counts the unfinished tasks that depend on this one, directly or through others
 	// (the critical-path tie-break of the queue, shared-members.md §4.1).
 	Downstream int
+	// DepWait is when DependsOn unlock the task: DepWaitSubmitted or DepWaitDone.
+	DepWait string
 	// CompactID: the claimed task waits for session.compacted of this id; WaitSince is when its
 	// current wait (compaction, then the pre-task sync) began (shared-members.md §5).
 	CompactID string
@@ -340,6 +342,19 @@ func (t Task) BlockedByTurns() bool { return t.Status == "blocked" && t.Nudges >
 func finalStatus(status string) bool {
 	return status == "done" || status == "failed" || status == "cancelled"
 }
+
+// Submitted reports whether a task of this status was handed in (submittedSQL): it unlocks the
+// dependents that wait for submitted.
+func Submitted(status string) bool {
+	return status == "review" || status == "decision" || status == "merging" || status == "done"
+}
+
+// What a task's dependencies must reach before it may start (Task.DepWait): submitted (handed in,
+// a soft dependency: the task starts on their pushed commits) or done (merged).
+const (
+	DepWaitSubmitted = "submitted"
+	DepWaitDone      = "done"
+)
 
 // MainTask is a row of at_main_tasks.
 type MainTask struct {

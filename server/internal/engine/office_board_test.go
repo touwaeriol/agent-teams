@@ -18,7 +18,8 @@ func TestOfficeBoardQueue(t *testing.T) {
 	one, lead := tm.openThread(t, "One", nil)
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "first", "main": "做"})
 	startTask(t, tm, "dev-1", "first")
-	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "second", "main": "做", "depends_on": []string{"t1"}})
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "second", "main": "做", "depends_on": []string{"t1"},
+		"wait_for": "done"})
 
 	office := tm.office(t)
 	if len(office.Board.Queue) != 1 {
@@ -92,6 +93,37 @@ func TestOfficeBoardQueue(t *testing.T) {
 	dev1, dev2, lead1 := briefOf(t, office.Employees, "dev-1"), briefOf(t, office.Employees, "dev-2"), briefOf(t, office.Employees, "lead-1")
 	if dev1.Instance != 1 || dev2.Instance != 2 || dev1.Sort != dev2.Sort || dev1.Sort <= lead1.Sort {
 		t.Fatalf("desk order: dev-1 %d/%d dev-2 %d/%d lead-1 %d", dev1.Sort, dev1.Instance, dev2.Sort, dev2.Instance, lead1.Sort)
+	}
+}
+
+// TestOfficeBoardSoftUpstream: a task waiting for submitted dependencies (the default) names only
+// the ones not handed in yet: an upstream in review no longer holds it, while a task waiting for
+// done still names it.
+func TestOfficeBoardSoftUpstream(t *testing.T) {
+	tm := sharedTeam(t)
+	one, lead := tm.openThread(t, "Soft", nil)
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "first", "main": "做"})
+	startTask(t, tm, "dev-1", "first")
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "second", "main": "做"})
+	startTask(t, tm, "dev-2", "second")
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "soft", "main": "做", "depends_on": []string{"t1", "t2"}})
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "hard", "main": "做", "depends_on": []string{"t1", "t2"},
+		"wait_for": "done"})
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Exec(`UPDATE at_tasks SET status = 'review' WHERE thread_id = ? AND id = 't1'`, one.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	ids := func(id string) []string {
+		var out []string
+		for _, u := range cardOf(t, tm.office(t).Board, one.No, id).Upstream {
+			out = append(out, u.ID)
+		}
+		return out
+	}
+	if got := ids("t3"); !slices.Equal(got, []string{"t2"}) {
+		t.Fatalf("soft upstream %v", got)
+	}
+	if got := ids("t4"); !slices.Equal(got, []string{"t1", "t2"}) {
+		t.Fatalf("hard upstream %v", got)
 	}
 }
 
