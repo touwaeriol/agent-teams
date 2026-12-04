@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 )
 
 const devBranch = "thread/1/dev-1"
@@ -135,4 +137,46 @@ func TestReviewedMergeFixIsEnqueued(t *testing.T) {
 	eventually(t, "t3 merged", func() bool { return rw.taskRow(t, rw.thread.ID, "t3").Status == "done" })
 	rw.lead.expectSend("[Merge · t1 · resumed] 修复任务 t3")
 	eventually(t, "t1 done", func() bool { return rw.taskRow(t, rw.thread.ID, "t1").Status == "done" })
+}
+
+// TestMergeFixResumesTwoRepos: the original merged in o/r while o/web conflicted. Once the fix
+// merged in o/web the original is done; its o/r commits, already merged, are not merged again.
+func TestMergeFixResumesTwoRepos(t *testing.T) {
+	gh, ghSrv := newFakeGitHub(t)
+	w := newWorld(t, ghSrv)
+	b := w.signUp("fix2@example.com")
+	var node nodeCreated
+	b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
+	b.must(200, "GET", "/api/roles", nil, nil)
+	var conn struct{ ID string }
+	b.must(201, "POST", "/api/git/connections", map[string]string{"name": "gh", "token": "ghp_good"}, &conn)
+	var project struct{ ID string }
+	b.must(201, "POST", "/api/projects", map[string]any{"name": "shop",
+		"repos": []map[string]any{{"repo": "o/r", "git_connection_id": conn.ID}, {"repo": "o/web", "git_connection_id": conn.ID}}}, &project)
+	n := w.connect(node.Token, nodetest.Options{})
+	var thread core.ThreadView
+	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Cart", "brief": "购物车"}, &thread)
+	lead, _ := expectOpen(t, w, n, "lead-1")
+	prepares(t, w, n, 2)
+	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "前端", "status": "doing"}}})
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "接口和页面一起改", "main": "前端"})
+	dev, open := expectOpen(t, w, n, "dev-1")
+	prepares(t, w, n, 2)
+	dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(dev.session), MsgID: open.FirstMessage.MsgID})
+	gh.setConflict("o/web", devBranch, true)
+	completeTask(t, w, gh, n, dev, "t1", map[string]string{"o/r": "sha-r-1", "o/web": "sha-web-1"})
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t1"})
+	lead.expectSend("已派修复任务 t2")
+	dev.expectSend("[Task t2")
+	eventually(t, "o/r merged", func() bool { return strings.Contains(strings.Join(gh.mergeLog(), ","), "o/r:"+devBranch) })
+
+	gh.setConflict("o/web", devBranch, false)
+	gh.commit("sha-web-fix", "sha-web-1")
+	completeTask(t, w, gh, n, dev, "t2", map[string]string{"o/r": "", "o/web": "sha-web-fix"})
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t2"})
+	lead.expectSend("[Merge · t1 · resumed] 修复任务 t2")
+	eventually(t, "t1 done", func() bool { return taskStatus(t, w, thread.ID, "t1") == "done" })
+	if merges := strings.Count(strings.Join(gh.mergeLog(), ","), "o/r:"+devBranch); merges != 1 {
+		t.Fatalf("o/r merged %d times: %v", merges, gh.mergeLog())
+	}
 }

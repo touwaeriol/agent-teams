@@ -35,8 +35,9 @@ func (e *Engine) ResumeFixed(ctx context.Context, tx *core.Tx, fix core.Task) er
 	return e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf("[Merge · %s · resumed] 修复任务 %s 已完成，原任务 %s %s。", parent.ID, fix.ID, parent.ID, note))
 }
 
-// mergedBefore reports an entry whose task failed to merge in this repository before and whose
-// pushed commit is in the thread branch by now (a fix merged it along): nothing is left to merge.
+// mergedBefore reports an entry whose task came through this repository before (failed, or merged
+// when another repository failed) and whose pushed commit is in the thread branch by now (a fix
+// merged it along): nothing is left to merge.
 // A failed check only costs the shortcut: the entry then merges as usual.
 func (e *Engine) mergedBefore(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry) bool {
 	if entry.TaskID == nil {
@@ -50,7 +51,7 @@ func (e *Engine) mergedBefore(ctx context.Context, t core.Thread, repo ghops.Rep
 	if len(task.Pushed) == 0 {
 		sha = task.HeadSHA
 	}
-	if sha == "" || !e.failedBefore(ctx, entry) {
+	if sha == "" || !e.cameBefore(ctx, entry) {
 		return false
 	}
 	head, err := e.compareTargetSHA(ctx, t, repo)
@@ -64,10 +65,10 @@ func (e *Engine) mergedBefore(ctx context.Context, t core.Thread, repo ghops.Rep
 	return err == nil && ahead == 0
 }
 
-// failedBefore reports an earlier entry of the same task and repository that conflicted or failed CI.
-func (e *Engine) failedBefore(ctx context.Context, entry core.MergeEntry) bool {
+// cameBefore reports an earlier entry of the same task and repository that conflicted, failed CI or merged.
+func (e *Engine) cameBefore(ctx context.Context, entry core.MergeEntry) bool {
 	var n int64
-	err := e.core.Pool.Gorm(ctx).Table("at_merge_queue").Where("thread_id = ? AND task_id = ? AND repo = ? AND status IN ('conflict','ci_failed')",
+	err := e.core.Pool.Gorm(ctx).Table("at_merge_queue").Where("thread_id = ? AND task_id = ? AND repo = ? AND status IN ('conflict','ci_failed','merged')",
 		entry.ThreadID, *entry.TaskID, entry.Repo).Count(&n).Error
 	return err == nil && n > 0
 }
