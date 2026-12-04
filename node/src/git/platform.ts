@@ -53,7 +53,8 @@ export function installPlatformFiles(dir: string, nodeCmd: string[]): PlatformFi
   writeExec(join(hooksDir, "pre-push"), PRE_PUSH);
   const askpass = join(dir, "askpass");
   writeExec(askpass, ASKPASS);
-  writeExec(join(binDir, "gh"), `#!/bin/sh\nexec ${nodeCmd.map(shellQuote).join(" ")} gh "$@"\n`);
+  // The wrapper names its own directory, so ghMain never finds itself as the real gh (a fork bomb).
+  writeExec(join(binDir, "gh"), `#!/bin/sh\nAT_GH_WRAPPER_DIR=${shellQuote(binDir)}\nexport AT_GH_WRAPPER_DIR\nexec ${nodeCmd.map(shellQuote).join(" ")} gh "$@"\n`);
   return { hooksDir, askpass, binDir };
 }
 
