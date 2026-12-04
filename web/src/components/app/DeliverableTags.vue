@@ -50,7 +50,7 @@ const prLink = (p: ThreadPR) => {
   return href ? { tag: "a", attrs: { href, target: "_blank", rel: "noreferrer" } } : { tag: "span", attrs: {} };
 };
 
-const TAG = cn(CARD_BORDER, "inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-panel px-3 text-xs text-foreground/80 transition-colors hover:bg-raised");
+const TAG = cn(CARD_BORDER, "inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-panel px-3 text-xs text-foreground/80 transition-colors hover:bg-raised dark:border-border");
 </script>
 
 <template>
