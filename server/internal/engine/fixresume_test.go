@@ -180,3 +180,69 @@ func TestMergeFixResumesTwoRepos(t *testing.T) {
 		t.Fatalf("o/r merged %d times: %v", merges, gh.mergeLog())
 	}
 }
+
+// failCI makes every check run of the fake GitHub fail (pass = false) or pass again.
+func (c *mergeCase) failCI(fail bool) {
+	c.gh.mu.Lock()
+	defer c.gh.mu.Unlock()
+	c.gh.anyChecks = nil
+	if fail {
+		c.gh.anyChecks = []map[string]any{{"name": "verify", "status": "completed", "conclusion": "failure", "html_url": "https://ci/2"}}
+	}
+}
+
+// fixTasks counts the platform's merge fixes in the thread.
+func (c *mergeCase) fixTasks(t *testing.T) int {
+	t.Helper()
+	var n int
+	if err := c.w.e.Core.Pool.Gorm(c.w.ctx).Raw(`SELECT count(*) FROM at_tasks WHERE conversation_id = ? AND kind = 'fix' AND created_by = 'platform'`,
+		c.thread.ID).Scan(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// TestMergeFixResumeEdges (#114 P12): a fix of failed CI resumes the original too; a resume whose
+// enqueue fails leaves the original blocked and tells the lead; a fix without commits after
+// which the original fails again gets no further fix: the original stays blocked for the lead.
+func TestMergeFixResumeEdges(t *testing.T) {
+	t.Run("failed CI", func(t *testing.T) {
+		c := newMergeCase(t, nil)
+		c.failCI(true)
+		c.task(t, "加记住我")
+		c.lead.expectSend("已派修复任务 t3")
+		c.dev.expectSend("[Task t3")
+		c.failCI(false)
+		c.fixAndMerge(t, "t3", "")
+		c.lead.expectSend("[Merge · t2 · resumed] 修复任务 t3")
+		eventually(t, "t2 done", func() bool { return taskStatus(t, c.w, c.thread.ID, "t2") == "done" })
+	})
+	t.Run("enqueue fails", func(t *testing.T) {
+		c := newMergeCase(t, nil)
+		c.conflicted(t)
+		// Enqueue refuses a task nobody claimed: the savepoint rolls the resume back.
+		if err := c.w.e.Core.Pool.Gorm(c.w.ctx).Exec(`UPDATE at_tasks SET claimed_by = '' WHERE conversation_id = ? AND id = 't2'`, c.thread.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		c.gh.setConflict(defaultRepo, devBranch, false)
+		c.fixAndMerge(t, "t3", "")
+		c.lead.expectSend("自动重新入队失败")
+		if st := taskStatus(t, c.w, c.thread.ID, "t2"); st != "blocked" {
+			t.Fatalf("t2 after a failed resume: %s", st)
+		}
+	})
+	t.Run("no loop", func(t *testing.T) {
+		c := newMergeCase(t, nil)
+		c.conflicted(t)
+		c.fixAndMerge(t, "t3", "") // still conflicts
+		c.lead.expectSend("[Merge · t2 · resumed] 修复任务 t3")
+		note := c.lead.expectSend("平台不再自动派修复")
+		if !strings.Contains(note.Text, "上一个修复任务 t3 没有提交就完成了") {
+			t.Fatalf("hold note %q", note.Text)
+		}
+		eventually(t, "t2 blocked", func() bool { return taskStatus(t, c.w, c.thread.ID, "t2") == "blocked" })
+		if n := c.fixTasks(t); n != 1 {
+			t.Fatalf("fix tasks = %d, want only t3", n)
+		}
+	})
+}

@@ -25,8 +25,8 @@ func (s *Scheduler) CheckParallel(ctx context.Context, tx *core.Tx, threadID str
 		return ignoreMissing(err)
 	}
 	tasks, err := core.ThreadTasks(ctx, tx, th.ID, core.TaskFilter{})
-	if err != nil {
-		return err
+	if err != nil || len(tasks) == 0 {
+		return err // no task yet: the lead still talks with the user
 	}
 	moving := movingTasks(tasks)
 	if len(moving) > 1 {
@@ -43,7 +43,7 @@ func (s *Scheduler) CheckParallel(ctx context.Context, tx *core.Tx, threadID str
 	if fresh, err := claimParallelKey(ctx, tx, th.ID, parallelKey(moving, open)); err != nil || !fresh {
 		return err
 	}
-	who := working(moving)
+	who := working(moving, tasks)
 	ev := core.SystemEvent{Type: core.EventCheck, Title: "并行度提醒：" + who}
 	return s.leadNote(ctx, tx, th, parallelText(who, idle, open), map[string]any{"parallel": true}, ev)
 }
@@ -130,16 +130,31 @@ func claimParallelKey(ctx context.Context, tx *core.Tx, threadID, key string) (b
 	return res.RowsAffected > 0, res.Error
 }
 
-// working says who works on the moving tasks: "只有 dev-1（t3）在干活", "没有人在干活（t4 等人领取）".
-func working(moving []core.Task) string {
+// working says who works on the moving tasks: "只有 dev-1（t3）在干活", "没有人在干活（t4 等人领取）",
+// "没有成员在干活，t2 在审查或合并中".
+func working(moving, tasks []core.Task) string {
 	if len(moving) == 0 {
-		return "没有人在干活"
+		return idleWork(tasks)
 	}
 	t := moving[0]
 	if t.Status == "pending" {
 		return fmt.Sprintf("没有人在干活（%s 等人领取）", t.ID)
 	}
 	return fmt.Sprintf("只有 %s（%s）在干活", t.ClaimedBy, t.ID)
+}
+
+// idleWork says what goes on while no work task moves: its tasks under review or merging, if any.
+func idleWork(tasks []core.Task) string {
+	var ids []string
+	for _, t := range tasks {
+		if !isGateTask(t) && (t.Status == "review" || t.Status == "decision" || t.Status == "merging") {
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return "没有人在干活"
+	}
+	return fmt.Sprintf("没有成员在干活，%s 在审查或合并中", strings.Join(ids, "、"))
 }
 
 func parallelText(who string, idle []string, open []core.MainTask) string {
