@@ -1,7 +1,7 @@
 // What every modal layer of ours (BottomSheet, ActionSheet) shares: the stack of open layers that the
 // Android back button and Esc close from the top (closeTopOverlay, for the back order of #107 t6),
 // a background the user cannot reach while a layer is open (inert; aria-hidden + no pointer events
-// where inert is missing, iOS < 15.5), and the haptic tick of the native shell.
+// where inert is missing, iOS < 15.5) and Tab kept inside the panel. Haptics: lib/haptics.ts.
 
 interface Layer {
   close: () => void;
@@ -77,26 +77,5 @@ export function trapTab(e: KeyboardEvent, root: HTMLElement): void {
   } else if (!e.shiftKey && (active === last || !root.contains(active))) {
     e.preventDefault();
     first.focus();
-  }
-}
-
-export type Haptic = "selection" | "light" | "medium" | "warning";
-
-type HapticsPlugin = { selectionChanged?: () => unknown; impact?: (o: { style: string }) => unknown; notification?: (o: { type: string }) => unknown };
-const VIBRATE_MS: Record<Haptic, number | number[]> = { selection: 5, light: 8, medium: 14, warning: [12, 50, 12] };
-
-/** Capacitor Haptics in the app (when the shell has the plugin), a short vibration in Android browsers, nothing on iOS Safari. */
-export function haptic(kind: Haptic): void {
-  const plugin = (window as { Capacitor?: { Plugins?: { Haptics?: HapticsPlugin } } }).Capacitor?.Plugins?.Haptics;
-  try {
-    if (plugin) {
-      if (kind === "selection") void plugin.selectionChanged?.();
-      else if (kind === "warning") void plugin.notification?.({ type: "WARNING" });
-      else void plugin.impact?.({ style: kind.toUpperCase() });
-      return;
-    }
-    navigator.vibrate?.(VIBRATE_MS[kind]);
-  } catch {
-    /* no haptics: never in the way */
   }
 }

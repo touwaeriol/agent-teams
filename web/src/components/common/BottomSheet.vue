@@ -8,7 +8,7 @@
 import { $t } from "@/i18n";
 import { usePane } from "@/lib/layout";
 import { useReducedMotion } from "@/lib/motion";
-import { haptic } from "@/lib/overlay";
+import { haptic } from "@/lib/haptics";
 import { usePlatform } from "@/lib/platform";
 import { CLOSE_SHARE, detentHeights, FIT_CLOSE_SHARE, dragHeight, releaseTarget, scrimOpacity, sheetBox, useSheetForm, velocityOf, type Detent, type SheetForm } from "@/lib/sheet";
 import { X } from "lucide-vue-next";
