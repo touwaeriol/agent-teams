@@ -1,28 +1,41 @@
 import { describe, expect, it } from "vitest";
+import { paneOf } from "./layout";
+import type { Platform } from "./platform";
 import { detentHeights, dragHeight, releaseTarget, scrimOpacity, sheetBox, sheetForm, velocityOf } from "./sheet";
 
 const flat = { fold: "none", short: false, segments: [] } as const;
 
 describe("sheetForm", () => {
   it("phones get a bottom sheet, the desktop keeps its dialog", () => {
-    expect(sheetForm("ios", { pane: "compact", fold: "none" }, 402)).toBe("bottom");
-    expect(sheetForm("android", { pane: "compact", fold: "none" }, 412)).toBe("bottom");
-    expect(sheetForm("desktop", { pane: "expanded", fold: "none" }, 1440)).toBe("dialog");
-    expect(sheetForm("ios", { pane: "expanded", fold: "none" }, 1180)).toBe("dialog");
+    expect(sheetForm("ios", { pane: "compact", fold: "none", short: false }, 402)).toBe("bottom");
+    expect(sheetForm("android", { pane: "compact", fold: "none", short: false }, 412)).toBe("bottom");
+    expect(sheetForm("desktop", { pane: "expanded", fold: "none", short: false }, 1440)).toBe("dialog");
+    expect(sheetForm("ios", { pane: "expanded", fold: "none", short: false }, 1180)).toBe("dialog");
   });
   it("iPad two columns: a form card; Android tablets and the rail: the ≤ 640 sheet", () => {
-    expect(sheetForm("ios", { pane: "medium", fold: "none" }, 820)).toBe("card");
-    expect(sheetForm("android", { pane: "medium", fold: "none" }, 840)).toBe("wide");
-    expect(sheetForm("android", { pane: "compact", fold: "none" }, 640)).toBe("wide");
-    expect(sheetForm("ios", { pane: "compact", fold: "none" }, 640)).toBe("bottom");
+    expect(sheetForm("ios", { pane: "medium", fold: "none", short: false }, 820)).toBe("card");
+    expect(sheetForm("android", { pane: "medium", fold: "none", short: false }, 840)).toBe("wide");
+    expect(sheetForm("android", { pane: "compact", fold: "none", short: false }, 640)).toBe("wide");
+    expect(sheetForm("ios", { pane: "compact", fold: "none", short: false }, 640)).toBe("bottom");
   });
   it("narrow desktop windows get the sheet, medium ones keep the dialog", () => {
-    expect(sheetForm("desktop", { pane: "compact", fold: "none" }, 500)).toBe("bottom");
-    expect(sheetForm("desktop", { pane: "medium", fold: "none" }, 900)).toBe("dialog");
+    expect(sheetForm("desktop", { pane: "compact", fold: "none", short: false }, 500)).toBe("bottom");
+    expect(sheetForm("desktop", { pane: "medium", fold: "none", short: false }, 900)).toBe("dialog");
+  });
+  it("short windows (phone landscape) get the bottom sheet at the large detent; iPad and desktop keep theirs", () => {
+    const form = (platform: Platform, width: number, height: number) => sheetForm(platform, paneOf({ width, height }), width);
+    expect(form("ios", 874, 402)).toBe("bottom"); // iPhone 16 Pro landscape (was the form card)
+    expect(form("android", 915, 412)).toBe("bottom"); // Pixel landscape (was the ≤ 640 sheet)
+    expect(form("ios", 820, 1180)).toBe("card"); // iPad portrait
+    expect(form("ios", 1180, 820)).toBe("dialog"); // iPad landscape
+    expect(form("desktop", 1440, 900)).toBe("dialog");
+    expect(form("desktop", 900, 420)).toBe("dialog"); // a low desktop window follows the width
+    const d = detentHeights({ height: 402, safeTop: 0, platform: "ios", pane: paneOf({ width: 874, height: 402 }) });
+    expect(d.medium).toBe(d.large);
   });
   it("across a hinge always a bottom sheet (in one segment)", () => {
-    expect(sheetForm("android", { pane: "medium", fold: "side-by-side" }, 1114)).toBe("bottom");
-    expect(sheetForm("desktop", { pane: "compact", fold: "stacked" }, 1114)).toBe("bottom");
+    expect(sheetForm("android", { pane: "medium", fold: "side-by-side", short: false }, 1114)).toBe("bottom");
+    expect(sheetForm("desktop", { pane: "compact", fold: "stacked", short: true }, 1114)).toBe("bottom");
   });
 });
 
