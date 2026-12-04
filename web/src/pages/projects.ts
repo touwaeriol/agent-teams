@@ -20,8 +20,8 @@ export function projectGroups(list: ProjectView[], q = "", sessions = false) {
     return [...of.filter((p) => !p.archived), ...of.filter((p) => p.archived)];
   };
   return [
-    { title: $t("已置顶"), items: pinned },
-    { title: $t("其他项目"), items: rest(false) },
-    { title: $t("普通会话"), items: rest(true) },
+    { id: "pinned", title: $t("已置顶"), items: pinned },
+    { id: "projects", title: $t("其他项目"), items: rest(false) },
+    { id: "sessions", title: $t("普通会话"), items: rest(true) },
   ].filter((g) => g.items.length > 0);
 }
