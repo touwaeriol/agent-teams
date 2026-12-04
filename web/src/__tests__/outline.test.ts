@@ -15,6 +15,7 @@ import OutlineButton from "@/components/app/outline/OutlineButton.vue";
 import { outlineOpen, setOutlineOpen, turnsOnScreen } from "@/components/app/outline/state";
 import { anchorOf, isJumping, loadingOlder, onConversationJump, pagesToLoad, useJumpToMessage, type JumpTarget } from "@/lib/jump";
 import { firstLine, highlight, outlineRows, pendingTurns, RAIL_MAX_GAP, RAIL_MIN_GAP, railTicks, turnAt, withMessage } from "@/lib/turns";
+import { PHONE } from "@/lib/media";
 import { toast } from "@/lib/toast";
 import { message, question } from "./fixtures";
 
@@ -374,7 +375,7 @@ describe("turnsOnScreen", () => {
 
 describe("where the outline button sits", () => {
   const phoneScreen = (phone: boolean) =>
-    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(max-width: 767px)" ? phone : !phone, addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === PHONE ? phone : !phone, addEventListener() {}, removeEventListener() {} }));
   const mountIt = (c: unknown, props: Record<string, unknown>) => {
     const qc = new QueryClient();
     qc.setQueryData(keys.turns("c1"), [turn(1), turn(2)]);

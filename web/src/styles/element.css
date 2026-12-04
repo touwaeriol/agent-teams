@@ -9,7 +9,7 @@
 :root,
 html.dark {
   --at-mix-base: hsl(var(--panel));
-  --el-font-family: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --el-font-family: var(--font-sans);
   --el-font-size-base: 14px;
   --el-font-size-small: 13px;
   --el-font-size-extra-small: 12px;
@@ -393,3 +393,12 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
 .el-drawer.btt { padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); }
 .el-drawer.ttb { padding: var(--safe-top) var(--safe-right) 0 var(--safe-left); }
 .el-overlay-dialog, .el-overlay-message-box { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+
+/* Phones and tablets: default-size buttons, inputs and selects reach the touch minimum (--touch-min,
+   base.css). html[…] (0,1,1) also beats the `html.dark` block above; the :where() rules keep the
+   specificity of the 36/40px rules they follow, so small sizes and the compact .at-select-* stay. */
+html[data-platform="ios"],
+html[data-platform="android"] { --el-component-size: var(--touch-min); }
+:where(html[data-platform="ios"], html[data-platform="android"]) .el-button:where(:not(.el-button--small, .el-button--large, .is-circle, .is-text, .is-link)) { height: var(--touch-min); }
+:where(html[data-platform="ios"], html[data-platform="android"]) .el-input:where(:not(.el-input--small)) { --el-input-height: var(--touch-min); }
+:where(html[data-platform="ios"], html[data-platform="android"]) .el-select__wrapper { min-height: var(--touch-min); }

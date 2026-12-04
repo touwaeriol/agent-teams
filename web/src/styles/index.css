@@ -10,6 +10,15 @@
   .pb-safe { padding-bottom: var(--safe-bottom); }
   .pl-safe { padding-left: var(--safe-left); }
   .p-safe { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+  /* Touch targets (--touch-min, base.css; 0 on the desktop). .tap grows the box itself; .tap-area keeps
+     the look and grows only the hit area around it (an invisible ::after), for small icon buttons. */
+  .tap { min-width: var(--touch-min); min-height: var(--touch-min); }
+  :where(.tap-area) { position: relative; }
+  :is([data-platform="ios"], [data-platform="android"]) .tap-area::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - var(--touch-min)) / 2));
+  }
   /* Floating extras that only get in the way while the on-screen keyboard is up (lib/visualViewport.ts). */
   html[data-keyboard] .hide-on-keyboard { display: none; }
 }
@@ -22,7 +31,7 @@
 /* Dual-screen devices spanned across a vertical hinge (two side-by-side viewport segments): the
    shell's sidebar fills the left screen and the main column starts after the hinge, so no button
    or input sits on it. A full page without a sidebar (empty nav column) keeps the whole width. */
-@media (min-width: 768px) and (horizontal-viewport-segments: 2) {
+@media (min-width: 700px) and (horizontal-viewport-segments: 2) {
   [data-shell-nav]:not(:empty) { width: env(viewport-segment-right 0 0); }
   [data-shell-nav]:not(:empty) > * { width: 100%; }
   [data-shell-nav]:not(:empty) + [data-drawer] + [data-main] { margin-left: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)); }
@@ -57,10 +66,9 @@
 @layer components {
   .at-spin { animation: at-spin 0.9s linear infinite; transform-origin: 50% 50%; }
   .at-halo { animation: at-halo 2s ease-out infinite; }
-  @media (prefers-reduced-motion: reduce) {
-    .at-spin { animation: at-breathe 2.4s ease-in-out infinite; }
-    .at-halo { animation: none; box-shadow: 0 0 0 3px rgb(194 87 12 / 0.15); }
-  }
+  /* Reduced motion (lib/motion.ts): breathe instead of spinning, a still halo. */
+  html[data-motion="reduce"] .at-spin { animation: at-breathe 2.4s ease-in-out infinite; }
+  html[data-motion="reduce"] .at-halo { animation: none; box-shadow: 0 0 0 3px rgb(194 87 12 / 0.15); }
 }
 
 /* A message the user jumped to (the link under a forwarded copy): a brief tint. */

@@ -144,7 +144,7 @@ onBeforeUnmount(() => listen(false));
     >
       <span
         v-if="phase === 'recording'"
-        class="pointer-events-none absolute inset-0 rounded-full bg-[#2F6FDB]/40 motion-safe:animate-ping motion-reduce:hidden"
+        class="pointer-events-none absolute inset-0 rounded-full bg-[#2F6FDB]/40 motion-on:animate-ping motion-off:hidden"
         style="animation-duration: 1.6s"
         aria-hidden="true"
         data-testid="voice-pulse"

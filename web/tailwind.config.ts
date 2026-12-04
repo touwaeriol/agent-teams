@@ -1,6 +1,7 @@
 import typography from "@tailwindcss/typography";
 import animate from "tailwindcss-animate";
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 const token = (name: string) => `hsl(var(--${name}) / <alpha-value>)`;
 
@@ -10,8 +11,10 @@ export default {
   theme: {
     container: { center: true, padding: "1.25rem", screens: { "2xl": "1360px" } },
     extend: {
+      // md = the medium pane of lib/layout.ts (two columns from 700px); lg (1024) = expanded, the desktop layout.
+      screens: { md: "700px" },
       fontFamily: {
-        sans: ["Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "sans-serif"],
+        sans: ["var(--font-sans)"], // per platform, styles/base.css
         mono: ["JetBrains Mono", "ui-monospace", "monospace"],
       },
       colors: {
@@ -40,5 +43,14 @@ export default {
       borderRadius: { lg: "var(--radius)", md: "calc(var(--radius) - 2px)", sm: "calc(var(--radius) - 4px)" },
     },
   },
-  plugins: [animate, typography],
+  plugins: [
+    animate,
+    typography,
+    // Reduced motion follows <html data-motion> (lib/motion.ts: the system setting or the user's choice in 外观);
+    // use these instead of motion-safe: / motion-reduce:, which only see the system setting.
+    plugin(({ addVariant }) => {
+      addVariant("motion-on", 'html[data-motion="full"] &');
+      addVariant("motion-off", 'html[data-motion="reduce"] &');
+    }),
+  ],
 } satisfies Config;
