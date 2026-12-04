@@ -47,6 +47,7 @@ async function setup(path: string, width: number, page: unknown = Page) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData(keys.me, { id: "u1", email: "ann@example.com", display_name: "Ann", role: "admin" });
   qc.setQueryData(keys.nodes, []);
+  qc.setQueryData(keys.sessions, []);
   qc.setQueryData(keys.projects, [
     { id: "p1", kind: "project", waiting: 2, archived: false },
     { id: "p2", kind: "project", waiting: 3, archived: false },
@@ -167,5 +168,31 @@ describe("settings pages on phones", () => {
     const wide = await setup("/me", 1280, Me);
     expect(wide.w.findAll("[data-me-section] a").length).toBeLessThan(pages.length); // the short account list
     wide.w.unmount();
+  });
+});
+
+describe("settings pages pushed from 我的 (t29)", () => {
+  it("Appearance: NavBar back to 我的, grouped cards, text size and reduced motion", async () => {
+    localStorage.clear();
+    const { default: Appearance } = await import("@/pages/settings/Appearance.vue");
+    const { w } = await setup("/settings/appearance", 390, Appearance);
+    expect(w.get("main").classes()).toContain("at-settings");
+    const bar = w.get("[data-mobile-topbar]");
+    expect(bar.text()).toContain("外观与账号");
+    expect(bar.get("[data-back-button]").attributes("aria-label")).toBe("我的");
+    expect(w.get("main h1").classes()).toContain("single:hidden");
+
+    await w.findAll("[data-font-scale] label").find((l) => l.text() === "特大")!.trigger("click");
+    expect(localStorage.getItem("fontScale")).toBe("1.35");
+    expect(document.documentElement.style.getPropertyValue("--fs-user")).toBe("1.35");
+    await w.findAll("[data-font-scale] label").find((l) => l.text() === "标准")!.trigger("click");
+    expect(localStorage.getItem("fontScale")).toBeNull();
+
+    await w.findAll("[data-motion-choice] label").find((l) => l.text() === "开")!.trigger("click");
+    expect(document.documentElement.dataset.motion).toBe("reduce");
+    expect(localStorage.getItem("motion")).toBe("reduce");
+    await w.findAll("[data-motion-choice] label").find((l) => l.text() === "跟随系统")!.trigger("click");
+    expect(localStorage.getItem("motion")).toBeNull();
+    w.unmount();
   });
 });

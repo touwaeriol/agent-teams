@@ -11,7 +11,7 @@ import type { GitCredentialView, GitRepoView } from "@/api/views";
 import Callout from "@/components/common/Callout.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import NavButton from "@/components/shell/NavButton.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { useFlash } from "@/lib/flash";
 import ConnectionCard from "./github/ConnectionCard.vue";
 import GitHubMark from "./github/GitHubMark.vue";
@@ -46,13 +46,13 @@ function openCredential(c: GitCredentialView) {
 </script>
 
 <template>
-  <main class="px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
+  <NavBar :title="$t('Git 仓库')" />
+  <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex flex-wrap items-end justify-between gap-3">
         <div class="flex items-start gap-1">
-          <NavButton />
           <div class="flex flex-col gap-1.5">
-            <h1 class="text-2xl font-semibold">{{ $t("Git 仓库") }}</h1>
+            <h1 class="text-2xl font-semibold single:hidden">{{ $t("Git 仓库") }}</h1>
             <p class="max-w-[640px] text-[13px] leading-[22px] text-muted-foreground">
               {{ $t("项目和讨论串能用的仓库。GitHub 用 App 连接，PR 和 CI 都能用；其他仓库（GitLab、Gitea、自建 Git）在这里单独添加，用 HTTPS 令牌或 SSH 私钥验证。凭据加密保存在平台上，员工的 git 用到时才交给节点，只放在内存里，只给这个项目员工会话里的 git 用。") }}
             </p>

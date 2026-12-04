@@ -1,6 +1,9 @@
 <script setup lang="ts">
-// 外观与语言: theme (this browser only), interface language (saved on the account), plus the account
-// basics: change password and signed-in sessions.
+// 外观与语言: theme, text size and reduced motion (this browser only), interface language (saved on the account),
+// plus the account basics: change password and signed-in sessions. On phones a page pushed from 我的 (NavBar back),
+// its cards drawn as grouped lists (.at-settings).
+// Text size multiplies the system's own setting (iOS Dynamic Type, Android font scale): lib/fontScale.ts.
+// Reduced motion: 跟随系统 / 开 / 关 through lib/motion's useMotion.
 import { Moon, Sun } from "lucide-vue-next";
 import { ref } from "vue";
 import { auth } from "@/api/actions";
@@ -9,9 +12,11 @@ import { keys, useSessions } from "@/api/queries";
 import Card from "@/components/app/Card.vue";
 import CardTitle from "@/components/app/CardTitle.vue";
 import Field from "@/components/common/Field.vue";
-import NavButton from "@/components/shell/NavButton.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { $t, storedChoice } from "@/i18n";
 import { languageOptions, useSaveLanguage } from "@/components/app/language/language";
+import { FONT_SCALES, useFontScale, type FontScale } from "@/lib/fontScale";
+import { useMotion, type MotionChoice } from "@/lib/motion";
 import { useTheme, type Theme } from "@/lib/theme";
 import { cn, timeAgo } from "@/lib/utils";
 
@@ -19,6 +24,15 @@ const { theme, setTheme } = useTheme();
 const OPTIONS: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: "light", label: $t("亮色"), icon: Sun },
   { value: "dark", label: $t("暗色"), icon: Moon },
+];
+
+const { scale, setScale } = useFontScale();
+const SCALE_LABEL: Record<FontScale, string> = { 0.88: $t("小"), 1: $t("标准"), 1.18: $t("大"), 1.35: $t("特大") };
+const { choice: motion, setChoice: setMotion } = useMotion();
+const MOTION: { value: MotionChoice; label: string }[] = [
+  { value: "system", label: $t("跟随系统") },
+  { value: "reduce", label: $t("开") },
+  { value: "full", label: $t("关") },
 ];
 
 // "" follows the browser; a pick is saved on the account, then the page reloads in that language.
@@ -42,12 +56,12 @@ const revoke = useAction((id: string) => auth.revokeSession(id), { invalidate: [
 </script>
 
 <template>
-  <main class="px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
+  <NavBar :title="$t('外观与账号')" />
+  <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <div class="flex items-start gap-1">
-        <NavButton />
         <div class="flex flex-col gap-1.5">
-          <h1 class="text-2xl font-semibold">{{ $t("外观与账号") }}</h1>
+          <h1 class="text-2xl font-semibold single:hidden">{{ $t("外观与账号") }}</h1>
           <p class="text-[13px] text-muted-foreground">{{ $t("主题只影响这台设备上的浏览器，界面语言跟着账号走。") }}</p>
         </div>
       </div>
@@ -66,6 +80,24 @@ const revoke = useAction((id: string) => auth.revokeSession(id), { invalidate: [
             <span class="font-medium">{{ o.label }}</span>
           </button>
         </div>
+      </Card>
+      <Card class="gap-3.5" data-font-scale>
+        <CardTitle>{{ $t("文字大小") }}</CardTitle>
+        <p class="-mt-1.5 text-[13px] text-muted-foreground">{{ $t("在系统的文字大小（iOS 动态字体、安卓字体大小）之上再放大或缩小，只影响这台设备。") }}</p>
+        <div class="flex items-center gap-3">
+          <span class="text-xs" aria-hidden="true">A</span>
+          <el-radio-group :model-value="scale" :aria-label="$t('文字大小')" @change="(v) => setScale(v as FontScale)">
+            <el-radio-button v-for="v in FONT_SCALES" :key="v" :value="v">{{ SCALE_LABEL[v] }}</el-radio-button>
+          </el-radio-group>
+          <span class="text-lg" aria-hidden="true">A</span>
+        </div>
+      </Card>
+      <Card class="gap-3.5" data-motion-choice>
+        <CardTitle>{{ $t("减弱动态效果") }}</CardTitle>
+        <p class="-mt-1.5 text-[13px] text-muted-foreground">{{ $t("开启后页面切换改成淡入淡出，拖动仍然跟手。默认跟随系统设置。") }}</p>
+        <el-radio-group :model-value="motion" :aria-label="$t('减弱动态效果')" @change="(v) => setMotion(v as MotionChoice)">
+          <el-radio-button v-for="o in MOTION" :key="o.value" :value="o.value">{{ o.label }}</el-radio-button>
+        </el-radio-group>
       </Card>
       <Card class="gap-3.5">
         <CardTitle>{{ $t("界面语言") }}</CardTitle>

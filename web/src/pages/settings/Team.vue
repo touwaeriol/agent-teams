@@ -15,7 +15,7 @@ import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import Loading from "@/components/common/Loading.vue";
 import Spinner from "@/components/common/Spinner.vue";
 import ApplyRoleServers from "@/components/app/servers/ApplyRoleServers.vue";
-import NavButton from "@/components/shell/NavButton.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { agentFieldErrors } from "@/lib/agents";
 import { DEFAULT_MAX_COUNT, fromPreset, LEVEL, newRole, roleProblems, sortRoles } from "@/lib/roles";
 import PresetMenu from "./team/PresetMenu.vue";
@@ -70,14 +70,14 @@ const PILL = "rounded-full px-2.5 py-1";
 </script>
 
 <template>
+  <NavBar :title="$t('团队岗位')" />
   <Loading v-if="!draft" class="h-full" />
-  <main v-else class="px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
+  <main v-else class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex flex-wrap items-end justify-between gap-3">
         <div class="flex items-start gap-1">
-          <NavButton />
           <div class="flex flex-col gap-1.5">
-            <h1 class="text-2xl font-semibold">{{ $t("团队岗位") }}</h1>
+            <h1 class="text-2xl font-semibold single:hidden">{{ $t("团队岗位") }}</h1>
             <p class="max-w-[640px] text-[13px] leading-[22px] text-muted-foreground">{{ $t("每个项目有一个项目统筹；每开一个讨论串配一个组长；成员按下面的岗位人数常驻每个项目，所有讨论串共用。") }}</p>
           </div>
         </div>

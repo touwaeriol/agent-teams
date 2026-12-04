@@ -42,6 +42,21 @@
   [data-shell-nav]:not(:empty) + [data-main] { margin-left: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)); }
 }
 
+/* Settings and admin pages pushed from 我的 on phones (the shell's one-column layout, .at-settings on the page):
+   their cards read as grouped lists (#107 design §5 列表) — iOS inset rounded cards without a border under a small
+   grey heading, Android full-width flat sections with the heading in the brand colour. Desktop keeps its cards. */
+[data-single] .at-settings { padding-top: 8px; }
+[data-single] .at-settings .at-card { border-color: transparent; border-radius: 12px; box-shadow: none; }
+[data-single] .at-settings .at-card-title { font-size: 0.8125rem; font-weight: 500; color: hsl(var(--muted-foreground)); }
+[data-platform="android"] [data-single] .at-settings .at-card {
+  margin-inline: -16px;
+  border-radius: 0;
+  border-width: 0 0 1px;
+  border-color: hsl(var(--border));
+  background: transparent;
+}
+[data-platform="android"] [data-single] .at-settings .at-card-title { font-size: 0.875rem; color: hsl(var(--brand)); }
+
 @layer components {
   .scroll-thin { scrollbar-width: thin; scrollbar-color: hsl(var(--input)) transparent; }
   /* Reading column of a thread (wide panel and full page): centered, one max width everywhere. */
