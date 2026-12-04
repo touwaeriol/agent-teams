@@ -1,0 +1,4 @@
+/* Permission prompts; keep in step with Info.plist (the fallback) and the zh-Hans / zh-Hant copies. */
+"NSCameraUsageDescription" = "Agent Teams uses the camera when you take a photo to attach.";
+"NSPhotoLibraryUsageDescription" = "Agent Teams opens your photo library when you choose a photo to attach.";
+"NSMicrophoneUsageDescription" = "Agent Teams uses the microphone for voice input.";
