@@ -6,7 +6,7 @@
 import { $t } from "@/i18n";
 import { Clock, Home, Library, MoreHorizontal, PanelRight, Settings, Users } from "lucide-vue-next";
 import { computed } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 import type { CoordinatorView, ProjectView, ThreadView } from "@/api/views";
 import Dot from "@/components/app/Dot.vue";
 import IconButton from "@/components/common/IconButton.vue";
@@ -16,7 +16,7 @@ import NavBar from "@/components/shell/NavBar.vue";
 import OverviewButton from "@/components/shell/OverviewButton.vue";
 import ProjectSwitcher from "@/components/shell/ProjectSwitcher.vue";
 import { useSingleColumn } from "@/components/shell/nav";
-import type { OverviewPlace } from "@/lib/overviewTab";
+import { useColumnTab, type OverviewPlace } from "@/lib/overviewTab";
 import { coordinatorState, waitingSummary, type SidePanel } from "./logic";
 
 /** `place`: where the project overview is (Main): the 讨论串 panel toggle only exists beside the desktop panel, and with the
@@ -24,10 +24,10 @@ import { coordinatorState, waitingSummary, type SidePanel } from "./logic";
 const props = defineProps<{ project: ProjectView; coordinator?: CoordinatorView; threads: ThreadView[]; panel: SidePanel; place: OverviewPlace }>();
 const emit = defineEmits<{ panel: [panel: SidePanel]; schedules: []; overview: []; library: [] }>();
 const router = useRouter();
-const route = useRoute();
+const columnTab = useColumnTab().tab;
 const phone = useSingleColumn();
 const column = computed(() => props.place === "column");
-const libraryOpen = computed(() => (column.value ? route.query.sheet === "library" : props.panel === "library"));
+const libraryOpen = computed(() => (column.value ? columnTab.value === "library" : props.panel === "library"));
 const toggleLibrary = () => (column.value ? emit("library") : emit("panel", props.panel === "library" ? "threads" : "library"));
 const state = computed(() => coordinatorState(props.coordinator));
 const waiting = computed(() => waitingSummary(props.threads));

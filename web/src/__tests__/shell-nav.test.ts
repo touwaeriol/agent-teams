@@ -83,6 +83,17 @@ describe("ShellFrame by window", () => {
     w.unmount();
   });
 
+  it("a short (landscape) window puts the label beside the icon with room for the badge", async () => {
+    const { w } = await setup("/projects", 667);
+    resize(667, 375);
+    await flushPromises();
+    const inbox = w.get('[data-tab="inbox"]').classes();
+    expect(inbox).toEqual(expect.arrayContaining(["flex-row", "gap-3.5"]));
+    expect(inbox).not.toContain("gap-0.5"); // a merged later gap used to cancel the room
+    expect(w.find('[data-tab="inbox"] [data-nav-badge]').exists()).toBe(true);
+    w.unmount();
+  });
+
   it("hides the tab bar on chat pages and full-screen pages", async () => {
     for (const path of ["/projects/p1", "/projects/p1/office"]) {
       const { w } = await setup(path, 390);
