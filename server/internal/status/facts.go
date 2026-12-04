@@ -44,12 +44,13 @@ func (e *Engine) facts(ctx context.Context, tx *core.Tx, emp core.Employee, a ac
 	return f, task, err
 }
 
-// currentWork returns the employee's current task and whether it is waiting on others.
+// currentWork returns the employee's current task and whether it is waiting on others: a claimed
+// or running task never is, even when a dependency it started on went back to rework (soft
+// dependencies, p9 §3): the member keeps working on it.
 func currentWork(ctx context.Context, tx *core.Tx, emp core.Employee) (core.Task, bool, error) {
 	task, err := core.CurrentTaskOf(ctx, tx, emp)
 	if err == nil {
-		ok, err := core.DepsSatisfied(ctx, tx, task)
-		return task, !ok, err
+		return task, false, nil
 	}
 	if err != core.ErrNotFound {
 		return core.Task{}, false, err
