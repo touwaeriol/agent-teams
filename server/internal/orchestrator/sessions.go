@@ -831,12 +831,14 @@ const FeatureSyncMerge = "git_sync_merge"
 // checks out full clones, or (member) there is nothing to sync yet (no session in this thread
 // so far: it will be opened and prepared anyway). A review syncs even then: the job creates
 // the worktree, on the node the session will open on, and checks out the branch under review
-// (a reviewer's first review in a thread must not see the thread branch instead).
+// (a reviewer's first review in a thread must not see the thread branch instead). So does a
+// member sync with upstream commits to merge (ups, soft dependencies), on daemons that can
+// (FeatureSyncMerge): each repository's job merges the upstreams' commits in that repository.
 func (o *Orchestrator) QueueSync(ctx context.Context, tx *core.Tx, e core.Employee, sync protocol.GitPrepareSync,
-	expect map[string]string, meta map[string]any) (int, error) {
+	expect map[string]string, ups []Upstream, meta map[string]any) (int, error) {
 	review := sync.Mode == protocol.GitPrepareSyncModeReview
 	worked, err := o.workedHere(ctx, tx, e)
-	if err != nil || (!worked && !review) {
+	if err != nil || (!worked && !review && len(ups) == 0) {
 		return 0, err
 	}
 	env, err := o.loadEnv(ctx, tx, e)
@@ -854,6 +856,10 @@ func (o *Orchestrator) QueueSync(ctx context.Context, tx *core.Tx, e core.Employ
 	if err != nil {
 		return 0, err
 	}
+	withMerge, err := core.NodeHasFeature(ctx, tx, nodeID, FeatureSyncMerge)
+	if err != nil || (!worked && !review && !withMerge) {
+		return 0, err
+	}
 	if !worked || nodeID != *env.emp.NodeID {
 		p := PathsOf(env.emp, env.thread)
 		if err := o.placeEmployee(ctx, tx, env.emp, nodeID, o.checkoutPaths(ctx, tx, p, env)); err != nil {
@@ -866,6 +872,9 @@ func (o *Orchestrator) QueueSync(ctx context.Context, tx *core.Tx, e core.Employ
 		s := sync
 		if want := ExpectedSHA(expect, r.Slug, len(env.repos)); review && withSHA && fullSHA(want) {
 			s.ExpectSHA = &want
+		}
+		if !review && withMerge {
+			s.Merge = mergeItems(ups, r.Slug, len(env.repos))
 		}
 		if _, err := o.prepareRepo(ctx, tx, env, nodeID, r, prepareOpts{sync: &s, meta: meta}); err != nil {
 			return 0, err
@@ -893,6 +902,24 @@ func (o *Orchestrator) syncNode(ctx context.Context, tx *core.Tx, env sessionEnv
 		return "", nil
 	}
 	return pick.node.ID, err
+}
+
+// Upstream is a soft dependency whose commits a member sync merges: the upstream's member
+// branch and its submitted commit per repository (keyed like ExpectedSHA's expect).
+type Upstream struct {
+	Ref  string
+	SHAs map[string]string
+}
+
+// mergeItems are the upstream commits to merge in repository repo, in dependency order.
+func mergeItems(ups []Upstream, repo string, repos int) []protocol.GitMergeUpstream {
+	var out []protocol.GitMergeUpstream
+	for _, u := range ups {
+		if sha := ExpectedSHA(u.SHAs, repo, repos); fullSHA(sha) {
+			out = append(out, protocol.GitMergeUpstream{Ref: u.Ref, SHA: sha})
+		}
+	}
+	return out
 }
 
 // ExpectedSHA is the commit expected in repository repo of a review: expect[repo], or for a
