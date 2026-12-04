@@ -186,6 +186,9 @@ func (s *Scheduler) SetDeps(ctx context.Context, tx *core.Tx, th core.Thread, ta
 	if task.Status != "pending" {
 		return task, fmt.Errorf("%w：%s 是 %s，只能改 pending 任务的依赖", ErrTaskState, task.ID, task.Status)
 	}
+	if isGateTask(task) {
+		return task, fmt.Errorf("%w：%s 是平台开的%s关，依赖由平台维护", ErrTaskState, task.ID, gateName(task))
+	}
 	if err := checkDeps(ctx, tx, th.ID, deps); err != nil {
 		return task, err
 	}
