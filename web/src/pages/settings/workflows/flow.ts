@@ -44,7 +44,9 @@ export function roleChoices(roles: RoleView[]): RoleChoice[] {
 /** The label of a step's role; "" when the step names none (the lead decides who does it). */
 export function roleLabel(role: string | undefined, choices: RoleChoice[]): string {
   if (!role) return "";
-  return choices.find((c) => c.value === role)?.label ?? $t("{role}（已不在团队）", { role });
+  const label = choices.find((c) => c.value === role)?.label;
+  if (label) return label;
+  return role === LEAD ? $t("组长") : $t("{role}（已不在团队）", { role });
 }
 
 export function kindLabel(kind: FlowStep["kind"]): string {

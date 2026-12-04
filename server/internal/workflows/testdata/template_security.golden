@@ -11,8 +11,8 @@ flowchart LR
   s3["代码审计<br/>review"]
   s4["配置和部署检查<br/>review"]
   s5["网络测试<br/>review · optional"]
-  s6["汇总发现并定级<br/>work"]
-  s7["有要修的吗？<br/>decision"]
+  s6["汇总发现并定级<br/>lead · work"]
+  s7["有要修的吗？<br/>lead · decision"]
   s8["等用户决定修哪些<br/>user approval"]
   s9["修复<br/>work · optional"]
   s10["复测<br/>review · optional"]
@@ -56,12 +56,12 @@ Each step in detail (in flow order):
    Instructions: 只对授权目标做非破坏性测试。
    做完的标准：测试命令和结果有记录。
    then → 汇总发现并定级
-6. 汇总发现并定级 (work)
+6. 汇总发现并定级 (the lead: you, work)
    Instructions: 合并发现，按高、中、低定级，写修复建议。
    做完的标准：每条发现有等级、证据和建议。
    Join: waits for all of "代码审计", "配置和部署检查", "网络测试" (parallel) (skip optional inputs you did not create).
    then → 有要修的吗？
-7. 有要修的吗？ (decision)
+7. 有要修的吗？ (the lead: you, decision)
    Instructions: 看有没有需要修复的问题。
    做完的标准：有就请用户决定修哪些；没有直接写报告。
    take only one by condition: if 有要修的 → 等用户决定修哪些; if 没有 → 审计报告

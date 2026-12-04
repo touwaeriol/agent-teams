@@ -172,36 +172,47 @@ func roleText(s FlowStep, titles map[string]string) string {
 }
 
 func outgoing(w Flow, from string, byID map[string]FlowStep) string {
-	var next, branch, back []string
+	var next, labels, back []string
+	branch := map[string][]string{} // a label's targets: one branch may lead to several steps
 	for _, e := range w.Edges {
 		if e.From != from {
 			continue
 		}
 		name := byID[e.To].Name
-		switch {
-		case e.Kind == branchEdge:
-			branch = append(branch, "if "+e.Label+" → "+name)
-		case e.Label != "":
-			name += " (" + e.Label + ")"
-		}
 		switch e.Kind {
+		case branchEdge:
+			if branch[e.Label] == nil {
+				labels = append(labels, e.Label)
+			}
+			branch[e.Label] = append(branch[e.Label], name)
 		case rejectEdge:
-			back = append(back, name)
+			back = append(back, labelled(name, e.Label))
 		case nextEdge:
-			next = append(next, name)
+			next = append(next, labelled(name, e.Label))
 		}
 	}
 	var parts []string
 	if len(next) > 0 {
 		parts = append(parts, "then → "+strings.Join(next, ", "))
 	}
-	if len(branch) > 0 {
-		parts = append(parts, "take only one by condition: "+strings.Join(branch, "; "))
+	if len(labels) > 0 {
+		conds := make([]string, len(labels))
+		for i, l := range labels {
+			conds[i] = "if " + l + " → " + strings.Join(branch[l], ", ")
+		}
+		parts = append(parts, "take only one by condition: "+strings.Join(conds, "; "))
 	}
 	if len(back) > 0 {
 		parts = append(parts, "on failure, back to → "+strings.Join(back, ", "))
 	}
 	return strings.Join(parts, "; ")
+}
+
+func labelled(name, label string) string {
+	if label == "" {
+		return name
+	}
+	return name + " (" + label + ")"
 }
 
 func indent(text string) string { return strings.ReplaceAll(text, "\n", "\n   ") }
