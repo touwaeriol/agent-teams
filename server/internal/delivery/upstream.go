@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 )
@@ -121,4 +122,53 @@ func ahead(queue []core.MergeEntry, id string, position int64) bool {
 		}
 	}
 	return false
+}
+
+// scopeTimeout bounds the compare calls RecordScope makes after complete_task.
+const scopeTimeout = 10 * time.Second
+
+// RecordScope stores, for a task handed in on a branch that carries upstream tasks, what it added
+// by itself per repository it pushed: its pre-task sync head (the thread branch and the upstream
+// commits merged in) to its pushed head, with the files GitHub's compare lists. It runs after the
+// commit of complete_task (network); a repository whose compare fails is left out, and the
+// reviewer's brief then names the range in words (scheduler.scopeNote).
+func (e *Engine) RecordScope(ctx context.Context, threadID, taskID string) error {
+	task, err := core.TaskByID(ctx, e.core.Pool, threadID, taskID)
+	if err != nil || task.Status != "review" || len(task.Pushed) == 0 {
+		return ignoreMissing(err)
+	}
+	ups, err := core.BranchUpstreams(ctx, e.core.Pool, threadID, task.ClaimedBy, task.ID)
+	if err != nil || len(ups) == 0 {
+		return err
+	}
+	th, err := core.ThreadByID(ctx, e.core.Pool, threadID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, scopeTimeout)
+	defer cancel()
+	scope := map[string]core.TaskMerge{}
+	for slug, head := range task.Pushed {
+		base := task.Sync[slug].HeadSHA
+		if base == "" || base == head {
+			continue
+		}
+		repo, err := e.repoIn(ctx, th.ProjectID, slug)
+		if err != nil {
+			continue
+		}
+		files, err := e.gh.Compare(ctx, repo, base, head)
+		if err != nil {
+			e.log.Warn("compare review scope", "repo", slug, "task", task.ID, "err", err)
+			continue
+		}
+		scope[slug] = core.TaskMerge{Base: base, Head: head, Files: files}
+	}
+	if len(scope) == 0 {
+		return nil
+	}
+	return e.core.InTx(ctx, func(tx *core.Tx) error {
+		_, err := core.UpdateTask(ctx, tx, task, map[string]any{"review_scope": scope})
+		return err
+	})
 }

@@ -570,6 +570,9 @@ func (s *Scheduler) taskBrief(ctx context.Context, tx *core.Tx, t core.Thread, t
 	}
 	if target.Sync.Mode == protocol.GitPrepareSyncModeReview {
 		reviewNote(&b, target, task)
+		if err := scopeNote(ctx, tx, &b, task); err != nil {
+			return "", err
+		}
 	} else if len(task.Sync) > 0 {
 		syncNote(&b, target.Sync, task)
 	}
