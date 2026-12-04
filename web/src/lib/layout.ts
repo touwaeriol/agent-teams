@@ -4,8 +4,9 @@
 //   medium    700 – 1023   two columns: list + detail (small tablets, unfolded foldables)
 //   expanded  ≥ 1024       the desktop layout
 // Two viewport segments win over the width: side by side (a vertical hinge: dual screens, a
-// foldable in book posture) is two columns with the hinge left empty; stacked (a horizontal fold:
-// tabletop posture) is one column with content above the fold and actions below it.
+// foldable in book posture) puts the list in the left segment and the page in the right one; stacked
+// (a horizontal fold: tabletop posture) the page above the fold and the list with the tab bar below it.
+// Either way nothing sits in the hinge (foldBoxes places the shell's columns, sheetBox the sheets).
 // usePane() is live (resize, segment and posture changes; folding a phone does not always fire
 // orientationchange); the same state is mirrored to <html data-pane data-fold data-posture> for CSS.
 // In the Android app the shell's fold (Jetpack WindowManager, lib/host.ts) wins over the browser
@@ -129,7 +130,6 @@ export function usePane(): Readonly<Ref<PaneInfo>> {
   if (!stop && typeof window !== "undefined") trackPane(window);
   return readonly(state) as Readonly<Ref<PaneInfo>>;
 }
-
 
 /** Across a hinge, where the shell's columns go (#107 §3): side by side the list fills the first segment and the page
  * the second; stacked the page is on top and the list (with the tab bar) below. The hinge between them stays empty.

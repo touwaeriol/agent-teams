@@ -5,7 +5,7 @@
  */
 import { $t } from "@/i18n";
 import { computed, ref, watch, type Component } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { overviewPlace, overviewTabOf, type OverviewTab } from "@/lib/overviewTab";
 import { useProjectEvents, useUserEvents } from "@/api/sse";
 import type { UserView } from "@/api/views";
@@ -26,13 +26,19 @@ const mode = useNavMode();
 const column = computed(() => (overviewPlace(mode.value, false) === "column" && !full.value ? pid.value : undefined));
 const tab = ref<OverviewTab>("threads");
 watch(() => route.query.sheet, (s) => (tab.value = overviewTabOf(s) ?? tab.value), { immediate: true });
+/** A tab picked in the column also moves ?sheet= once it is in the address, so the header's 资料库 button stays in step. */
+const router = useRouter();
+function setTab(t: OverviewTab) {
+  tab.value = t;
+  if (overviewTabOf(route.query.sheet) && route.query.sheet !== t) void router.replace({ query: { ...route.query, sheet: t } });
+}
 </script>
 
 <template>
   <ShellFrame>
     <template #nav>
       <aside v-if="column && overview" :aria-label="$t('项目概览')" class="flex h-full w-[300px] flex-col border-r bg-panel min-[860px]:w-[360px]" data-overview-column>
-        <component :is="overview" v-model:tab="tab" :pid="column" variant="pane" />
+        <component :is="overview" :tab="tab" @update:tab="setTab" :pid="column" variant="pane" />
       </aside>
       <ProjectSidebar v-else-if="!full" :me="me" />
     </template>

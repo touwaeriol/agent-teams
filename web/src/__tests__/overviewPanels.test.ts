@@ -132,6 +132,18 @@ describe("ProjectShell list column", () => {
     expect(column.find('[role=tab][aria-selected="true"]').text()).toBe("定时任务");
   });
 
+  it("a tab picked in the column moves ?sheet= once it is in the address (the header's 资料库 follows it), else leaves the address alone", async () => {
+    const { w, router } = await mountShell(800, "/projects/p1?sheet=library");
+    await w.get("[data-overview-column]").findAll("[role=tab]").find((t) => t.text() === "讨论串")!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ sheet: "threads" });
+    const plain = await mountShell(800, "/projects/p1");
+    await plain.w.get("[data-overview-column]").findAll("[role=tab]").find((t) => t.text() === "定时任务")!.trigger("click");
+    await flushPromises();
+    expect(plain.router.currentRoute.value.query).toEqual({});
+    expect(plain.w.get('[data-overview-column] [role=tab][aria-selected="true"]').text()).toBe("定时任务");
+  });
+
   it("wide windows and pages outside a project keep the project list; a short landscape phone has no column", async () => {
     expect((await mountShell(1280, "/projects/p1")).w.find("[data-project-sidebar]").exists()).toBe(true);
     expect((await mountShell(800, "/projects")).w.find("[data-project-sidebar]").exists()).toBe(true);

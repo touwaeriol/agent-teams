@@ -7,6 +7,9 @@
 // - phones: the page alone with the tab bar under it (hidden on chat pages, route meta.chat, and full-screen pages,
 //   meta.full); Android's short landscape window gets the rail instead. There is no drawer: back buttons, the tabs and
 //   the project list take its place.
+// The page column is the `page` size container (container-type: inline-size, for the page-sm: variant). That applies size
+// and style containment only, not layout or paint, so it is not a containing block: position: fixed overlays inside the
+// page (the library panel, Element poppers) stay relative to the viewport (checked in Chromium and WebKit screenshots).
 // Back without a button (iOS edge swipe, Android back button) is wired here, on the page column.
 // The safe-area insets (notch, home indicator, landscape corners) are padded here, once per column, so the
 // column's own background fills behind the status bar and no page pads for them itself.

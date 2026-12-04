@@ -4,7 +4,9 @@
 // either way: header (or title / description), default, footer. `v-model:open`.
 // The default slot is rendered once and teleported into whichever form is up (an empty [data-sheet-host] in its body),
 // so a window that crosses 1024 while the sheet is open (rotating an iPad, a fold, Stage Manager) moves the content
-// instead of remounting it: fields, scroll and child state survive. Between two forms it waits in a detached box.
+// instead of remounting it: field values, focus-independent component state and drafts survive. Scroll positions do not
+// (the scrolling box is the form's own body, which is new), so the content starts at its top again; focus goes to the
+// new form. Between two forms it waits in a detached box.
 import { DIALOG_CLASS, useSheetForm, type Detent } from "@/lib/sheet";
 import { computed, reactive, ref, watch } from "vue";
 import BottomSheet from "./BottomSheet.vue";

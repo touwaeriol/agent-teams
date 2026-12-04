@@ -146,8 +146,30 @@ describe("Main across a hinge", () => {
     w.unmount();
   });
 
+  it("with the overview in the left segment, 资料库 switches that column to its library tab (?sheet=library)", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1114 });
+    Object.assign(window, { innerHeight: 720, viewport: { segments: book } });
+    trackPane(window);
+    window.dispatchEvent(new Event("resize"));
+    const { w, router } = await mountMain("/projects/p1", null);
+    const button = w.get('[data-desktop-header] [aria-label="资料库"]');
+    await button.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ sheet: "library" });
+    expect(w.find("[data-library-panel]").exists()).toBe(false);
+    expect(button.attributes("aria-pressed")).toBe("true");
+    await button.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ sheet: "threads" });
+    w.unmount();
+  });
+
   it("the desktop keeps the library beside the chat", async () => {
-    const { w } = await mountMain("/projects/p1?panel=library", null);
+    const { w, router } = await mountMain("/projects/p1", null);
+    await w.get('[data-desktop-header] [aria-label="资料库"]').trigger("click");
+    for (let i = 0; i < 3; i++) await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ panel: "library" });
+    expect(w.find('[aria-label="收起讨论串"], [aria-label="显示讨论串"]').exists()).toBe(true);
     const library = w.get("[data-library-panel]").element as HTMLElement;
     expect(library.classList).not.toContain("fixed");
     expect(library.getAttribute("style")).toBeNull();
