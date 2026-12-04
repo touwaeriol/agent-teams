@@ -23,6 +23,7 @@ type Outcome struct {
 
 // Complete applies complete_task (after the platform pushed the branch) and returns the task.
 func (s *Scheduler) Complete(ctx context.Context, tx *core.Tx, task core.Task, out Outcome) (core.Task, error) {
+	before := task.Pushed // the commits of an earlier hand-in (reworkSubmitted)
 	set := map[string]any{"summary": out.Summary, "head_sha": out.HeadSHA, "nudges": 0}
 	if out.Pushed != nil {
 		set["pushed"] = out.Pushed
@@ -45,7 +46,7 @@ func (s *Scheduler) Complete(ctx context.Context, tx *core.Tx, task core.Task, o
 			return task, err
 		}
 	}
-	return s.completeWork(ctx, tx, task)
+	return s.completeWork(ctx, tx, task, before)
 }
 
 // IsGateTask exposes isGateTask.
@@ -55,8 +56,9 @@ func isGateTask(t core.Task) bool {
 	return (t.Kind == "review" || t.Kind == "decision") && t.CreatedBy == "platform"
 }
 
-// completeWork: without a repository the task is done; with one it waits for review and the merge queue.
-func (s *Scheduler) completeWork(ctx context.Context, tx *core.Tx, task core.Task) (core.Task, error) {
+// completeWork: without a repository the task is done; with one it waits for review and the merge
+// queue. before is what the task had pushed when it was handed in earlier (nil: never).
+func (s *Scheduler) completeWork(ctx context.Context, tx *core.Tx, task core.Task, before map[string]string) (core.Task, error) {
 	th, err := core.ThreadByID(ctx, tx, task.ConversationID)
 	if err != nil {
 		return task, err
@@ -72,7 +74,7 @@ func (s *Scheduler) completeWork(ctx context.Context, tx *core.Tx, task core.Tas
 	if err != nil {
 		return task, err
 	}
-	if err := s.reworkSubmitted(ctx, tx, th, task); err != nil {
+	if err := s.reworkSubmitted(ctx, tx, th, task, before); err != nil {
 		return task, err
 	}
 	return task, s.afterWork(ctx, tx, th, task)

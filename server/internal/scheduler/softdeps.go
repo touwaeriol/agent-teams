@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -49,14 +50,17 @@ func (s *Scheduler) warnRework(ctx context.Context, tx *core.Tx, th core.Thread,
 	return ids, nil
 }
 
-// reworkSubmitted tells about a task handed in again after a rejected review: the members working
-// on its soft dependents get the new commit to merge, the lead hears of the dependents already
-// handed in on the old one. Pending dependents need nothing: the hand-in unlocked them
-// (core.MarkReady) and the pre-task sync merges the new commit.
-func (s *Scheduler) reworkSubmitted(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task) error {
-	verdicts, err := core.GateVerdicts(ctx, tx, task.ConversationID, task.ID)
-	if err != nil || len(verdicts) == 0 || verdicts[len(verdicts)-1].Status != "failed" {
-		return err
+// reworkSubmitted tells about a task handed in again with other commits than the time before
+// (before: its pushed heads then): the members working on its soft dependents get the new commit
+// to merge, the lead hears of the dependents already handed in on the old one. Any way back counts
+// (a rejected review, a merge released to blocked and retried, a failed attempt retried): only a
+// soft dependent can have started on the old commits, and only if it was handed in. A first
+// hand-in has nothing before; the same commits again have nothing new to merge. Pending dependents
+// need nothing: the hand-in unlocked them (core.MarkReady) and the pre-task sync merges the new
+// commit.
+func (s *Scheduler) reworkSubmitted(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task, before map[string]string) error {
+	if len(before) == 0 || maps.Equal(before, task.Pushed) {
+		return nil
 	}
 	working, err := core.SoftDependents(ctx, tx, task.ConversationID, task.ID, workingStatuses...)
 	if err != nil {
