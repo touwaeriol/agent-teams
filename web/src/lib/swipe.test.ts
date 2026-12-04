@@ -22,5 +22,9 @@ describe("swipe", () => {
     expect(swipeEnd("android", -140, 0, 390, both)).toEqual({ run: "trailing" });
     expect(swipeEnd("android", 60, 1, 390, both)).toEqual({ run: "leading" });
     expect(swipeEnd("android", -100, 0, 390, both)).toEqual({ close: true });
+    // Flung back the other way to cancel: never runs the action.
+    expect(swipeEnd("android", -40, 1.2, 390, both)).toEqual({ close: true });
+    expect(swipeEnd("android", 40, -1.2, 390, both)).toEqual({ close: true });
+    expect(swipeEnd("android", -40, -1.2, 390, both)).toEqual({ run: "trailing" });
   });
 });

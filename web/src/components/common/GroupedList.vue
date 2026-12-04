@@ -25,9 +25,9 @@ defineProps<{ header?: string; footer?: string }>();
 .at-search { height: 36px; padding: 0 8px; border-radius: 10px; background: hsl(var(--accent)); }
 [data-platform="android"] .at-search { height: 56px; padding: 0 16px; gap: 14px; border-radius: 28px; background: hsl(var(--raised)); }
 .at-glist { margin: 0 0 22px; }
-.at-glist-head { padding: 0 calc(32px + var(--safe-right)) 6px calc(32px + var(--safe-left)); font-size: 0.8125rem; line-height: 1.4; color: hsl(var(--muted-foreground)); text-transform: none; }
-.at-glist-body { margin: 0 calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left)); overflow: hidden; border-radius: 12px; background: hsl(var(--panel)); }
-.at-glist-foot { padding: 6px calc(32px + var(--safe-right)) 0 calc(32px + var(--safe-left)); font-size: 0.8125rem; line-height: 1.4; color: hsl(var(--muted-foreground)); }
+.at-glist-head { padding: 0 32px 6px; font-size: 0.8125rem; line-height: 1.4; color: hsl(var(--muted-foreground)); text-transform: none; }
+.at-glist-body { margin: 0 16px; overflow: hidden; border-radius: 12px; background: hsl(var(--panel)); }
+.at-glist-foot { padding: 6px 32px 0; font-size: 0.8125rem; line-height: 1.4; color: hsl(var(--muted-foreground)); }
 /* iOS separators start at the text (--inset), not at the edge: above every row that follows another, whether the
    rows are direct children or wrapped (SwipeRow, a drag group). */
 .at-glist-body .at-row + .at-row .at-row-body::before,
@@ -40,8 +40,8 @@ defineProps<{ header?: string; footer?: string }>();
   border-top: 0.5px solid hsl(var(--border));
 }
 [data-platform="android"] .at-glist { margin-bottom: 8px; }
-[data-platform="android"] .at-glist-head { padding: 12px calc(16px + var(--safe-right)) 8px calc(16px + var(--safe-left)); font-size: 0.875rem; font-weight: 500; color: hsl(var(--brand)); }
+[data-platform="android"] .at-glist-head { padding: 12px 16px 8px; font-size: 0.875rem; font-weight: 500; color: hsl(var(--brand)); }
 [data-platform="android"] .at-glist-body { margin: 0; border-radius: 0; background: transparent; overflow: visible; }
 [data-platform="android"] .at-glist-body .at-row-body::before { display: none; }
-[data-platform="android"] .at-glist-foot { padding-inline: calc(16px + var(--safe-left)) calc(16px + var(--safe-right)); }
+[data-platform="android"] .at-glist-foot { padding-inline: 16px; }
 </style>

@@ -154,6 +154,8 @@ onBeforeUnmount(close);
 <style>
 .at-swipe { position: relative; overflow: hidden; touch-action: pan-y; }
 .at-swipe-row { position: relative; z-index: 1; transition: transform 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* Android rows are transparent; the moving one gets the page's colour so the actions underneath stay hidden. */
+[data-platform="android"] .at-swipe-row { background: hsl(var(--background)); }
 .at-swipe.is-dragging .at-swipe-row { transition: none; }
 .at-swipe-acts { position: absolute; inset-block: 0; display: flex; }
 .at-swipe-acts.is-trailing { right: 0; flex-direction: row-reverse; }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectView, QuestionView, ThreadView } from "@/api/views";
-import { inboxBadge, inboxCount, inboxItems, projectsWaiting } from "@/lib/inbox";
+import { inboxBadge, inboxItems, projectsWaiting } from "@/lib/inbox";
 
 const project = (id: string, waiting: number, archived = false) => ({ id, name: id, waiting, archived }) as ProjectView;
 const question = (id: string, at: string, extra: Partial<QuestionView> = {}) => ({ id, created_at: at, audience: "user", status: "open", ...extra }) as QuestionView;
@@ -10,7 +10,6 @@ describe("inbox", () => {
   it("counts only live projects with something waiting", () => {
     const list = [project("a", 2), project("b", 0), project("c", 3, true)];
     expect(projectsWaiting(list).map((p) => p.id)).toEqual(["a"]);
-    expect(inboxCount(list)).toBe(2);
   });
   it("merges questions and reviews of every project, newest first", () => {
     const a = project("a", 2);

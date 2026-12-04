@@ -73,6 +73,14 @@ describe("GroupedList separators", () => {
     expect(css).toContain(".at-glist-body .at-swipe + .at-swipe .at-row-body::before");
     expect(css).not.toContain("> * + *");
   });
+  it("adds no safe area of its own (the shell and the sheet body already do), so it lines up with the title and search", () => {
+    const css = readFileSync(resolve(__dirname, "../components/common/GroupedList.vue"), "utf8");
+    expect(css).not.toMatch(/--safe-(left|right)/);
+  });
+  it("gives the moving Android row a solid background, so the actions underneath do not show through its text", () => {
+    const css = readFileSync(resolve(__dirname, "../components/common/SwipeRow.vue"), "utf8");
+    expect(css).toContain('[data-platform="android"] .at-swipe-row { background: hsl(var(--background)); }');
+  });
 });
 
 describe("SwipeRow", () => {
@@ -240,6 +248,16 @@ describe("ProjectList on Android", () => {
     await flushPromises();
     expect(w.get("[data-testid=projects-empty]").text()).toContain("右下角");
     expect(w.find("[data-new-menu]").exists()).toBe(true);
+  });
+  it("keeps the FAB above the rows (their badges and links) while its empty box lets taps through", async () => {
+    platform.value = "android";
+    const w = mount({ render: () => h(ProjectList, { projects: [] }) }, { global: { plugins: plugins() }, attachTo: document.body });
+    await flushPromises();
+    const box = w.get("[data-new-menu]").element.closest(".sticky")!;
+    expect(box.classList).toContain("z-10");
+    expect(box.classList).toContain("pointer-events-none");
+    const css = readFileSync(resolve(__dirname, "../components/app/projects/ProjectList.vue"), "utf8");
+    expect(css).toMatch(/\.at-fab \{[^}]*pointer-events: auto/);
   });
   it("on iOS the empty state points at the + (the FAB is Android only)", async () => {
     const w = mount({ render: () => h(ProjectList, { projects: [] }) }, { global: { plugins: plugins() }, attachTo: document.body });

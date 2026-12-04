@@ -39,9 +39,11 @@ export function swipeEnd(platform: Platform, off: number, vx: number, width: num
   const side = off < 0 ? "trailing" : "leading";
   const count = sides[side];
   if (!off || !count) return { close: true };
-  if (platform === "android") return swipeArmed(platform, off, width) || Math.abs(vx) > FIRE_SPEED ? { run: side } : { close: true };
+  // A flick counts only in the direction of the offset: flinging a row back to cancel never runs an action.
+  const flickAt = (speed: number) => (off < 0 ? vx < -speed : vx > speed);
+  if (platform === "android") return swipeArmed(platform, off, width) || flickAt(FIRE_SPEED) ? { run: side } : { close: true };
   if (swipeArmed(platform, off, width)) return { run: side };
   const open = count * ACTION_WIDTH;
-  const flick = off < 0 ? vx < -OPEN_SPEED : vx > OPEN_SPEED;
+  const flick = flickAt(OPEN_SPEED);
   return Math.abs(off) > open / 2 || flick ? { open: off < 0 ? -open : open } : { close: true };
 }

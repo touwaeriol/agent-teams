@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // The 项目 tab in the one-column layout (#107 design §2, §5): a search field, 最近讨论串 (the sidebar's list, t6), then
-// 已置顶 / 其他项目 / 普通会话 as grouped
-// lists in the stable project order (#88). Pull to refresh; swipe a row to pin or archive it (with 撤销); long press
+// 已置顶 / 会话 / 其他项目 as grouped lists in the stable project order (#88). Pull to refresh; swipe a row to pin or archive it (with 撤销); long press
 // for its menu (ActionSheet), or long press and move to reorder within its group (not while searching). 新建: the
 // NavBar's + on iOS (ProjectsIndex), a Material FAB here on Android; both open NewMenu (新项目 / 新建会话).
 import { useQueryClient } from "@tanstack/vue-query";
@@ -154,7 +153,7 @@ const dragging = computed(() => sorter.dragging.value !== null);
         </SwipeRow>
       </div>
     </GroupedList>
-    <div v-if="android" class="sticky bottom-4 mt-auto flex justify-end pr-4">
+    <div v-if="android" class="pointer-events-none sticky bottom-4 z-10 mt-auto flex justify-end pr-4">
       <NewMenu button-class="at-fab" placement="bottom-end" />
     </div>
   </PullToRefresh>
@@ -174,5 +173,5 @@ const dragging = computed(() => sorter.dragging.value !== null);
 </template>
 
 <style>
-.at-fab { display: inline-flex; width: 56px; height: 56px; align-items: center; justify-content: center; border-radius: 16px; background: hsl(var(--brand)); color: #fff; font-weight: 500; box-shadow: 0 3px 8px rgb(0 0 0 / 0.2); }
+.at-fab { display: inline-flex; width: 56px; height: 56px; align-items: center; justify-content: center; border-radius: 16px; background: hsl(var(--brand)); color: #fff; font-weight: 500; box-shadow: 0 3px 8px rgb(0 0 0 / 0.2); pointer-events: auto; }
 </style>
