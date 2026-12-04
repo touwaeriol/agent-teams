@@ -70,6 +70,15 @@
         "blocked"
       ]
     },
+    "DepWait": {
+      "title": "DepWait",
+      "description": "When a task's depends_on unlock it: submitted (a soft dependency, as soon as each is handed in) or done (a hard one, once each is reviewed and merged).",
+      "type": "string",
+      "enum": [
+        "submitted",
+        "done"
+      ]
+    },
     "TaskKind": {
       "title": "TaskKind",
       "type": "string",
@@ -147,6 +156,16 @@
         },
         "instruction": {
           "type": "string"
+        },
+        "depends_on": {
+          "description": "Tasks this one waits for; absent = none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskId"
+          }
+        },
+        "dep_wait": {
+          "$ref": "#/$defs/DepWait"
         },
         "agent": {
           "description": "Agent the task is bound to (role agent id or runtime); absent = any.",

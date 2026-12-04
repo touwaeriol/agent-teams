@@ -5607,6 +5607,11 @@ export interface components {
             claimed_by: string;
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description When depends_on unlock the task: submitted (soft) or done (hard)
+             * @enum {string}
+             */
+            dep_wait: "submitted" | "done";
             depends_on: string[] | null;
             /** Format: date-time */
             finished_at: string | null;
