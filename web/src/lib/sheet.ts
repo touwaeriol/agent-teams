@@ -50,13 +50,16 @@ export interface DetentInput {
   safeTop: number;
   platform: Platform;
   pane: Pick<PaneInfo, "fold" | "short">;
+  /** The on-screen keyboard is up (html[data-keyboard]): the fields get all the room, as in iOS sheets. */
+  keyboard?: boolean;
 }
 
-/** Medium is just over half the box (more across a hinge); large stops under the status bar (iOS leaves 10 to show the page behind). */
-export function detentHeights({ height, safeTop, platform, pane }: DetentInput): Detents {
+/** Medium is just over half the box (more across a hinge); large stops under the status bar (iOS leaves 10 to show the page behind). With the keyboard up both are large. */
+export function detentHeights({ height, safeTop, platform, pane, keyboard }: DetentInput): Detents {
   if (pane.fold === "stacked") return { medium: height, large: height };
   if (pane.short) return { medium: height - 10, large: height - 10 };
   const large = height - safeTop - (platform === "ios" ? 10 : 0);
+  if (keyboard) return { medium: large, large };
   return { medium: Math.min(large, Math.round(height * (pane.fold === "side-by-side" ? 0.62 : 0.55))), large };
 }
 

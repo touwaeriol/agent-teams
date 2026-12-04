@@ -47,6 +47,9 @@ describe("detentHeights", () => {
     expect(detentHeights({ height: 402, safeTop: 0, platform: "ios", pane: { fold: "none", short: true } })).toEqual({ medium: 392, large: 392 });
     expect(detentHeights({ height: 380, safeTop: 0, platform: "android", pane: { fold: "stacked", short: true } })).toEqual({ medium: 380, large: 380 });
   });
+  it("with the keyboard up the medium detent grows to large", () => {
+    expect(detentHeights({ height: 520, safeTop: 62, platform: "ios", pane: flat, keyboard: true })).toEqual({ medium: 448, large: 448 });
+  });
   it("across a vertical hinge medium is taller (62%)", () => {
     expect(detentHeights({ height: 720, safeTop: 24, platform: "android", pane: { fold: "side-by-side", short: false } }).medium).toBe(446);
   });

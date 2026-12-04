@@ -13,7 +13,9 @@ beforeAll(() => {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
   Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
 });
+const mounted: { unmount: () => void }[] = [];
 afterEach(() => {
+  mounted.splice(0).forEach((w) => w.unmount());
   document.body.innerHTML = "";
 });
 
@@ -25,6 +27,7 @@ function mountSheet(open = ref(true)) {
     { setup: () => () => h(BottomSheet, { open: open.value, "onUpdate:open": (v: boolean) => (open.value = v), title: "定时任务" }, { default: () => h("button", { id: "inside" }, "x") }) },
     { attachTo: app, global: { plugins: [ElementPlus] } },
   );
+  mounted.push(w);
   return { w, open, app };
 }
 
@@ -75,6 +78,46 @@ describe("BottomSheet", () => {
     expect(overlayCount()).toBe(0);
     expect(app.inert || app.getAttribute("aria-hidden") === "true").toBe(false);
   });
+  it("jumps to the large detent while the keyboard is up", async () => {
+    const real = Object.getOwnPropertyDescriptor(Element.prototype, "clientHeight")!;
+    Object.defineProperty(Element.prototype, "clientHeight", { configurable: true, get() { return (this as Element).classList.contains("at-sheet-layer") ? 800 : 0; } });
+    try {
+      mountSheet();
+      await flushPromises();
+      expect(document.querySelector<HTMLElement>(".at-sheet")!.style.height).toBe("440px");
+      mounted.splice(0).forEach((w) => w.unmount());
+      document.documentElement.dataset.keyboard = "";
+      mountSheet();
+      await flushPromises();
+      expect(document.querySelector<HTMLElement>(".at-sheet")!.style.height).toBe("800px");
+    } finally {
+      delete document.documentElement.dataset.keyboard;
+      Object.defineProperty(Element.prototype, "clientHeight", real);
+    }
+  });
+  it("Esc closes an open select / date picker first, not the sheet", async () => {
+    const { open } = mountSheet();
+    await flushPromises();
+    const popper = Object.assign(document.createElement("div"), { className: "el-select__popper el-popper" });
+    document.body.append(popper);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(open.value).toBe(true);
+    popper.style.display = "none";
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(open.value).toBe(false);
+  });
+  it("leaves no empty layer when closed before it rendered", async () => {
+    const open = ref(false);
+    mountSheet(open);
+    await flushPromises();
+    open.value = true;
+    await nextTick();
+    open.value = false;
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 700));
+    expect(document.querySelector(".at-sheet-layer")).toBeNull();
+    expect(overlayCount()).toBe(0);
+  });
   it("closes from the Android back button (closeTopOverlay) and from the scrim", async () => {
     const { open } = mountSheet();
     await flushPromises();
@@ -91,10 +134,11 @@ describe("ActionSheet and ConfirmAction on a phone", () => {
   it("picks an action: closes and emits it", async () => {
     const open = ref(true);
     const picked: string[] = [];
-    mount(
+    const w = mount(
       { setup: () => () => h(ActionSheet, { open: open.value, "onUpdate:open": (v: boolean) => (open.value = v), title: "删除？", actions: [{ key: "del", label: "删除", danger: true }], onSelect: (k: string) => picked.push(k) }) },
       { attachTo: document.body, global: { plugins: [ElementPlus] } },
     );
+    mounted.push(w);
     await flushPromises();
     expect(document.querySelector(".at-sheet")?.getAttribute("role")).toBe("alertdialog");
     const del = [...document.querySelectorAll<HTMLButtonElement>(".at-sheet button")].find((b) => b.textContent?.includes("删除") && b.classList.contains("is-danger"))!;
@@ -105,6 +149,7 @@ describe("ActionSheet and ConfirmAction on a phone", () => {
   it("ConfirmAction asks with an action sheet instead of a dialog", async () => {
     const confirmed: number[] = [];
     const w = mount(ConfirmAction, { props: { title: "删除记忆？", onConfirm: () => confirmed.push(1) }, attachTo: document.body, global: { plugins: [ElementPlus] } });
+    mounted.push(w);
     await w.get("button").trigger("click");
     await flushPromises();
     expect(document.querySelector(".el-dialog")).toBeNull();
