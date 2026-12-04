@@ -167,7 +167,7 @@ func (s *Scheduler) sweep(ctx context.Context) int {
 // ready_at before the sweep stamps it (the events stamp it at once; this only catches misses).
 const ReadyRepairAfter = 2 * time.Minute
 
-// repairReady stamps the tasks an event failed to make ready, and says so: each one is a bug.
+// repairReady stamps (or clears) the ready_at an event failed to keep, and says so: each one is a bug.
 // It also recounts the downstream of the live threads: a settling after a commit skips rows
 // other transactions hold, so a count may lag until here (a tie-break; nothing to report).
 func (s *Scheduler) repairReady(ctx context.Context) {
@@ -176,7 +176,7 @@ func (s *Scheduler) repairReady(ctx context.Context) {
 		s.log.Warn("repair ready", "err", err)
 	}
 	if len(ids) > 0 {
-		s.log.Warn("tasks were ready without ready_at", "tasks", ids)
+		s.log.Warn("tasks had a wrong ready_at", "tasks", ids)
 	}
 	threads, err := core.LiveTaskThreads(ctx, s.core.Pool)
 	if err == nil && len(threads) > 0 {
