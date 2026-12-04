@@ -58,7 +58,11 @@ export interface DetentInput {
 /** Medium is just over half the box (more across a hinge); large stops under the status bar (iOS leaves 10 to show the page behind). With the keyboard up both are large. */
 export function detentHeights({ height, safeTop, platform, pane, keyboard }: DetentInput): Detents {
   if (pane.fold === "stacked") return { medium: height, large: height };
-  if (pane.short) return { medium: height - 10, large: height - 10 };
+  // Landscape: one detent, 10 below the top, never into a kept status bar.
+  if (pane.short) {
+    const large = height - Math.max(10, safeTop);
+    return { medium: large, large };
+  }
   const large = height - safeTop - (platform === "ios" ? 10 : 0);
   if (keyboard) return { medium: large, large };
   return { medium: Math.min(large, Math.round(height * (pane.fold === "side-by-side" ? 0.62 : 0.55))), large };

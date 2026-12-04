@@ -1,4 +1,6 @@
 // The phone overview's tabs (?sheet=…): 讨论串 / 资料库 / 定时任务.
+import { ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import type { NavMode } from "./navigation";
 export const OVERVIEW_TAB_IDS = ["threads", "library", "schedules"] as const;
 export type OverviewTab = (typeof OVERVIEW_TAB_IDS)[number];
@@ -15,4 +17,17 @@ export type OverviewPlace = "column" | "panel" | "sheet";
 export function overviewPlace(mode: Pick<NavMode, "bar" | "list">, panelFits: boolean): OverviewPlace {
   if (mode.list && mode.bar !== "none") return "column";
   return panelFits ? "panel" : "sheet";
+}
+
+const columnTab = ref<OverviewTab>("threads");
+/** The list column's open tab, one for the column (ProjectShell) and the header's 资料库 button (MainHeader), so the
+ * button follows a tab picked by hand. Setting it also moves ?sheet= once that is in the address (`address`: always). */
+export function useColumnTab() {
+  const route = useRoute();
+  const router = useRouter();
+  function set(t: OverviewTab, address = false) {
+    columnTab.value = t;
+    if ((address || overviewTabOf(route.query.sheet)) && route.query.sheet !== t) void router.replace({ query: { ...route.query, sheet: t } });
+  }
+  return { tab: columnTab, set };
 }

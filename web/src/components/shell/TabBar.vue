@@ -16,6 +16,11 @@ const pane = usePane();
 const android = usePlatform().platform === "android";
 const short = computed(() => pane.value.short);
 const items = computed(tabs);
+// One layout class per case: merged gap utilities would cancel each other (the later gap-0.5 used to beat gap-3).
+// Beside the label the badge overhangs the icon by 10px, so the gap leaves room for it.
+const linkLayout = computed(() =>
+  android ? "flex-col gap-1 text-xs" : short.value ? "flex-row gap-3.5 text-[10px]" : "flex-col gap-0.5 text-[10px]",
+);
 </script>
 
 <template>
@@ -32,8 +37,8 @@ const items = computed(tabs);
           :class="
             cn(
               'relative flex flex-1 items-center justify-center text-muted-foreground',
-              short && !android ? 'flex-row gap-3' : 'flex-col',
-              android ? 'gap-1 text-xs font-medium' : 'gap-0.5 text-[10px] font-medium',
+              'font-medium',
+              linkLayout,
               item.tab === active && (android ? 'text-foreground' : 'text-primary'),
             )
           "

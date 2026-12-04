@@ -30,6 +30,16 @@
 
 /* The chat's floating buttons (ChatFab) hide when the chat area is too short to hold them (a short
    window, a phone in landscape, the keyboard up); the host is sized by its flex parent. */
+/* Phones: the status bar strip (the page column's pt-safe) in the colour of the page's top bar (lib/statusTone.ts). */
+[data-single] [data-status-tone] {
+  background-image: linear-gradient(var(--status-bg), var(--status-bg));
+  background-size: 100% var(--safe-top);
+  background-repeat: no-repeat;
+}
+[data-status-tone="background"] { --status-bg: hsl(var(--background)); }
+[data-status-tone="panel"] { --status-bg: hsl(var(--panel)); }
+[data-status-tone="sidebar"] { --status-bg: hsl(var(--sidebar)); }
+[data-status-tone="frost"] { --status-bg: hsl(var(--panel) / 0.85); }
 /* AdaptiveSheet's slot host: its content lays out as the body's own children. */
 [data-sheet-host] { display: contents; }
 

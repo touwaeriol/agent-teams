@@ -33,13 +33,11 @@ import MobileOverview from "./main/MobileOverview.vue";
 import ThreadChips from "./main/ThreadChips.vue";
 import { COORDINATOR_COMPACT, PANEL_DEFAULT, PANEL_MIN, PANEL_WIDE, roomForChat } from "@/lib/panelWidth";
 import { useElementWidth, usePanelWidth } from "@/components/app/usePanelWidth";
-import { overviewPlace, overviewTabOf, type OverviewTab } from "@/lib/overviewTab";
+import { overviewPlace, overviewTabOf, useColumnTab, type OverviewTab } from "@/lib/overviewTab";
 import { sidePanelOf, threadPath, type SidePanel as Panel } from "./main/logic";
 import { provideActive } from "@/lib/active";
 import { goBackIf } from "@/lib/back";
-import { usePane } from "@/lib/layout";
 import { useIsWide } from "@/lib/media";
-import { sheetBox } from "@/lib/sheet";
 import { useNavMode } from "@/components/shell/nav";
 import { flushDrafts } from "@/lib/persist";
 import { useReminderAlerts } from "@/lib/reminders";
@@ -54,8 +52,6 @@ const router = useRouter();
 // The panel only shows from lg up (SidePanel); below that the chat has the whole width and a thread opens ThreadPage.
 const panelShown = useIsWide();
 const navMode = useNavMode();
-/** Below the desktop layout the library covers the page; across a hinge only the page's segment (as sheets do). */
-const pane = usePane();
 /** Without the list column or the thread panel (phones, short landscape windows) the overview is a sheet. */
 const place = computed(() => overviewPlace(navMode.value, panelShown.value));
 const overviewSheet = computed(() => place.value === "sheet");
@@ -96,8 +92,17 @@ const closeSheet = () => goBackIf(router, `/projects/${pid.value}`, (back) => ba
 const settings = computed(() => /^\/projects\/[^/]+\/settings(\/|$)/.test(route.path));
 const section = computed(() => sectionOf(typeof route.params.section === "string" ? route.params.section : undefined));
 const setSection = (s: SettingsSection) => void router.replace(`/projects/${pid.value}/settings/${s}`);
-/** The list column's 资料库 tab (ProjectShell follows ?sheet=), from the header's 资料库 button. */
-const toggleLibraryTab = () => void router.replace({ query: { ...route.query, sheet: route.query.sheet === "library" ? "threads" : "library" } });
+/** The list column's 资料库 tab, from the header's 资料库 button. */
+const columnTab = useColumnTab();
+const toggleLibraryTab = () => columnTab.set(columnTab.tab.value === "library" ? "threads" : "library", true);
+/** The library panel beside the chat (desktop) or over it (phones); with the list column it is that column's tab instead. */
+const libraryPanel = computed(() => panel.value === "library" && place.value !== "column");
+// An old ?panel=library link in a list column layout opens the column's 资料库 tab rather than covering the page.
+watch(
+  () => place.value === "column" && panel.value === "library" && isActive.value,
+  (legacy) => legacy && void router.replace({ query: { sheet: "library" } }),
+  { immediate: true },
+);
 const setPanel = (p: Panel) => void router.replace({ query: p === "threads" ? {} : { panel: p } });
 // Panel width: one remembered width for the list and an open thread (opening or leaving a thread
 // keeps the panel's edge where it is), clamped to the board: the area right of the project
@@ -212,15 +217,19 @@ watchEffect(() => {
         @expand="panelWidth.set(isWide ? PANEL_DEFAULT : PANEL_WIDE)"
       />
     </SidePanel>
-    <aside
-      v-if="panel === 'library'"
-      :aria-label="$t('资料库')"
-      :class="['flex flex-col bg-panel', panelShown ? 'h-full w-[min(820px,56vw)] min-w-[420px] shrink-0 border-l' : 'fixed inset-0 z-30 p-safe']"
-      :style="panelShown ? undefined : sheetBox(pane)"
-      data-library-panel
-    >
-      <LibraryBrowser :pid="pid" variant="panel" :active="isActive" @close="setPanel('threads')" />
-    </aside>
+    <!-- Over the page (phones) it goes to body like BottomSheet: an ancestor with transform / filter / contain (older
+         engines: [data-main]) would otherwise be its fixed box. Folds never get here: they have the list column. -->
+    <Teleport to="body" :disabled="panelShown">
+      <aside
+        v-if="libraryPanel"
+        v-show="panelShown || isActive"
+        :aria-label="$t('资料库')"
+        :class="['flex flex-col bg-panel', panelShown ? 'h-full w-[min(820px,56vw)] min-w-[420px] shrink-0 border-l' : 'fixed inset-0 z-30 p-safe']"
+        data-library-panel
+      >
+        <LibraryBrowser :pid="pid" variant="panel" :active="isActive" @close="setPanel('threads')" />
+      </aside>
+    </Teleport>
     <MobileOverview v-if="overviewSheet" :pid="pid" :tab="sheet" :title="project.data.value.name" :active="isActive" @tab="setSheet" @close="closeSheet" />
     <SchedulesDialog v-model:open="schedules" :pid="pid" />
     <ProjectSettingsDialog v-if="settings" :project="project.data.value" :section="section" @section="setSection" @close="router.push(`/projects/${pid}`)" />

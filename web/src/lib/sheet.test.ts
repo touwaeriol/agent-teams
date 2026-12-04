@@ -59,6 +59,8 @@ describe("detentHeights", () => {
   it("landscape opens straight at the large height; a tabletop fold fills the lower half", () => {
     expect(detentHeights({ height: 402, safeTop: 0, platform: "ios", pane: { fold: "none", short: true } })).toEqual({ medium: 392, large: 392 });
     expect(detentHeights({ height: 380, safeTop: 0, platform: "android", pane: { fold: "stacked", short: true } })).toEqual({ medium: 380, large: 380 });
+    // Android landscape keeping its status bar: the sheet stops under it.
+    expect(detentHeights({ height: 412, safeTop: 24, platform: "android", pane: { fold: "none", short: true } })).toEqual({ medium: 388, large: 388 });
   });
   it("with the keyboard up the medium detent grows to large", () => {
     expect(detentHeights({ height: 520, safeTop: 62, platform: "ios", pane: flat, keyboard: true })).toEqual({ medium: 448, large: 448 });
