@@ -12,7 +12,7 @@ const phone = useSingleColumn();
 </script>
 
 <template>
-  <div v-if="phone && cid" class="flex min-w-0 shrink-0 items-center gap-2 pb-1.5" data-composer-top>
+  <div v-if="phone && cid" class="hide-on-short-keyboard flex min-w-0 shrink-0 items-center gap-2 pb-1.5" data-composer-top>
     <OutlineButton v-if="phone" :cid="cid" place="composer" />
     <WakeupButton v-if="phone && wakeups" v-bind="wakeups" place="composer" />
   </div>

@@ -121,10 +121,7 @@ export function useChatScroll(cid: () => string | undefined, end: Ref<HTMLElemen
     box.addEventListener("touchstart", clearSmooth, { passive: true });
     // The box itself got shorter or taller (the on-screen keyboard, a growing message box, rotation): a reader at the
     // bottom stays there instead of the newest messages slipping under the composer.
-    const pin = () => {
-      if (following && restored === id && active.value && !isJumping(id)) box.scrollTop = box.scrollHeight;
-    };
-    const sizer = typeof ResizeObserver === "function" ? new ResizeObserver(pin) : null;
+    const sizer = typeof ResizeObserver === "function" ? new ResizeObserver(follow) : null;
     sizer?.observe(box);
     cancelPending = cancel;
     detach = () => {

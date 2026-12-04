@@ -21,6 +21,9 @@
   }
   /* Floating extras that only get in the way while the on-screen keyboard is up (lib/visualViewport.ts). */
   html[data-keyboard] .hide-on-keyboard { display: none; }
+  /* A low window (a phone in landscape, under SHORT_HEIGHT in lib/layout.ts) with the keyboard up leaves room for the bar
+     and the message box only: the rows around the box (outline / timer, plan, thread chips) fold away. */
+  @media (max-height: 479px) { html[data-keyboard] .hide-on-short-keyboard { display: none; } }
 }
 
 /* The chat's floating buttons (ChatFab) hide when the chat area is too short to hold them (a short

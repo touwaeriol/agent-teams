@@ -121,7 +121,7 @@ function goOn() {
           <SessionConfirm v-if="finished" :pending="resolve.isPending.value" @resolve="resolve.mutate()" @continue="goOn" />
         </div>
       </ChatViewport>
-      <div v-if="thread.main_tasks.length" class="at-reading shrink-0 px-3 pb-2 sm:px-6">
+      <div v-if="thread.main_tasks.length" class="hide-on-short-keyboard at-reading shrink-0 px-3 pb-2 sm:px-6">
         <PlanChecklist :steps="thread.main_tasks" :open="true" list-class="max-h-[min(40vh,280px)]" />
       </div>
       <ComposerTop :cid="thread.id" :wakeups="{ pid, no: thread.no }" class="at-reading px-3 sm:px-6" />
