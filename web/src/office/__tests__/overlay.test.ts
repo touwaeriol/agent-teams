@@ -1,19 +1,47 @@
 import { describe, expect, it } from "vitest";
 import { compileScene } from "../compile";
-import { claimableCount, staffBubbleFit, token } from "../overlay";
+import { boardCounts, boardText, staffBubbleFit, token, upstreamLabel } from "../overlay";
 import type { OfficeEmployee } from "../types";
 import { defaultLayout } from "./fixtures";
 
-describe("claimableCount", () => {
-  const board = { claimable: 5, by_thread: { "12": { pending: 2, done: 7 }, "13": { running: 1 } } };
-  it("counts the focused thread's pending tasks", () => {
-    expect(claimableCount(board, 12)).toBe(2);
-    expect(claimableCount(board, 13)).toBe(0);
-    expect(claimableCount(board, 99)).toBe(0);
+describe("boardCounts", () => {
+  const board = {
+    claimable: 3,
+    waiting: 4,
+    by_thread: { "12": { pending: 5, done: 7 }, "13": { running: 1 } },
+    pool: { "12": { claimable: 1, waiting: 4 } },
+  };
+  it("counts the focused thread's ready and waiting tasks", () => {
+    expect(boardCounts(board, 12)).toEqual({ claimable: 1, waiting: 4 });
+    expect(boardCounts(board, 13)).toEqual({ claimable: 0, waiting: 0 });
   });
-  it("uses the project total without focus", () => {
-    expect(claimableCount(board, null)).toBe(5);
-    expect(claimableCount(undefined, null)).toBe(0);
+  it("counts the whole project without focus", () => {
+    expect(boardCounts(board, null)).toEqual({ claimable: 3, waiting: 4 });
+    expect(boardCounts(undefined, null)).toEqual({ claimable: 0, waiting: 0 });
+  });
+  it("falls back to the pending count of an older server", () => {
+    expect(boardCounts({ claimable: 5, by_thread: { "12": { pending: 2 } } }, 12)).toEqual({ claimable: 2, waiting: 0 });
+    expect(boardCounts({ claimable: 5 }, null)).toEqual({ claimable: 5, waiting: 0 });
+  });
+});
+
+describe("boardText", () => {
+  it("appends the waiting tasks unless the template places them", () => {
+    expect(boardText("任务板 可领 {claimable}", { claimable: 2, waiting: 0 })).toBe("任务板 可领 2");
+    expect(boardText("任务板 可领 {claimable}", { claimable: 0, waiting: 3 })).toBe("任务板 可领 0 · 等依赖 3");
+    expect(boardText("{claimable}/{waiting}", { claimable: 1, waiting: 3 })).toBe("1/3");
+  });
+});
+
+describe("upstreamLabel", () => {
+  it("names each unfinished dependency and where it stands", () => {
+    expect(upstreamLabel([{ id: "t3", state: "reviewing" }])).toBe("等 t3（审查中）");
+    expect(upstreamLabel([{ id: "t3", state: "awaiting_merge" }, { id: "t4", state: "merge_failed" }])).toBe("等 t3（等合并）、t4（合并失败）");
+    expect(upstreamLabel([{ id: "t5", state: "someday" }])).toBe("等 t5（someday）");
+  });
+  it("says only 等依赖 without the list (older server)", () => {
+    expect(upstreamLabel(undefined)).toBe("等依赖");
+    expect(upstreamLabel([])).toBe("等依赖");
   });
 });
 
