@@ -17,6 +17,8 @@ import type { UserView } from "@/api/views";
 // The project board (Main, with a thread or the settings over it): one component for all its addresses, so moving
 // between them reuses the mounted board (vue-router keeps the instance when the matched component is the same).
 const board = () => import("@/pages/ThreadRoute.vue");
+// Chat pages (meta.chat): the phone tab bar steps aside for the message box (ShellFrame).
+const chat = { chat: true };
 
 export const projectRoutes: RouteRecordRaw[] = [
   // Phones start on 项目 (the tab bar's first page), larger screens on a new session.
@@ -25,22 +27,22 @@ export const projectRoutes: RouteRecordRaw[] = [
   { path: "/inbox", component: () => import("@/pages/Inbox.vue") },
   { path: "/me", component: () => import("@/pages/Me.vue") },
   { path: "/projects/new", component: () => import("@/pages/NewProject.vue") },
-  { path: "/projects/:pid", component: board },
+  { path: "/projects/:pid", component: board, meta: chat },
   { path: "/projects/:pid/overview", component: () => import("@/pages/Overview.vue") },
-  { path: "/projects/:pid/threads/:no", component: board },
-  { path: "/projects/:pid/threads/:no/full", component: () => import("@/pages/ThreadPage.vue") },
-  { path: "/projects/:pid/threads/:no/:tab", component: board },
+  { path: "/projects/:pid/threads/:no", component: board, meta: chat },
+  { path: "/projects/:pid/threads/:no/full", component: () => import("@/pages/ThreadPage.vue"), meta: chat },
+  { path: "/projects/:pid/threads/:no/:tab", component: board, meta: chat },
   { path: "/projects/:pid/deliverables", component: () => import("@/pages/Deliverables.vue") },
-  // Full-screen pages inside the shell (meta.full: no sidebar or tab bar; the drawer still opens): the project stream
+  // Full-screen pages inside the shell (meta.full: no sidebar, rail or tab bar; the back button leaves): the project stream
   // and the cache it keeps stay up while they are open.
   { path: "/projects/:pid/deliverables/:id", component: () => import("@/pages/DesignViewer.vue"), meta: { full: true } },
   { path: "/projects/:pid/office", component: () => import("@/pages/Office.vue"), meta: { full: true } },
   { path: "/projects/:pid/files", component: () => import("@/pages/ProjectFiles.vue") },
   { path: "/projects/:pid/shared-files", redirect: (to) => `/projects/${String(to.params.pid)}/files` },
-  { path: "/projects/:pid/settings", component: board },
-  { path: "/projects/:pid/settings/:section", component: board },
-  { path: "/sessions/new", component: () => import("@/pages/NewSession.vue") },
-  { path: "/sessions/:pid", component: () => import("@/pages/SessionPage.vue") },
+  { path: "/projects/:pid/settings", component: board, meta: chat },
+  { path: "/projects/:pid/settings/:section", component: board, meta: chat },
+  { path: "/sessions/new", component: () => import("@/pages/NewSession.vue"), meta: chat },
+  { path: "/sessions/:pid", component: () => import("@/pages/SessionPage.vue"), meta: chat },
 ];
 
 export const settingsRoutes: RouteRecordRaw[] = [

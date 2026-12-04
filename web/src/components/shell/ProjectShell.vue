@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /**
  * Project pages: the project sidebar, plus the user's and the project's live event streams. A full-screen page
- * (route meta.full: a deliverable, the office) hides the desktop sidebar; the phone drawer stays. Phones have no
- * bottom tab bar: every entry is in the drawer (#81 D3).
+ * (route meta.full: a deliverable, the office) hides the sidebar. Phones get the tab bar instead (ShellFrame).
  */
 import { $t } from "@/i18n";
 import { computed, ref, watch } from "vue";
@@ -31,11 +30,11 @@ watch(() => route.query.sheet, (s) => (tab.value = overviewTabOf(s) ?? tab.value
 
 <template>
   <ShellFrame>
-    <template #nav="{ close }">
-      <aside v-if="overview && !close" :aria-label="$t('项目概览')" class="flex h-full w-[300px] flex-col border-r bg-panel min-[860px]:w-[360px]" data-overview-column>
+    <template #nav>
+      <aside v-if="overview" :aria-label="$t('项目概览')" class="flex h-full w-[300px] flex-col border-r bg-panel min-[860px]:w-[360px]" data-overview-column>
         <OverviewPane v-model:tab="tab" :pid="overview" variant="pane" />
       </aside>
-      <ProjectSidebar v-else-if="!full || close" :me="me" @navigate="close?.()" />
+      <ProjectSidebar v-else-if="!full" :me="me" />
     </template>
   </ShellFrame>
 </template>

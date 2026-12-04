@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// #81 K4: the phone header is ☰ · the page's centre · round buttons. On the project chat the centre
+// #81 K4: the phone header is back (#107; ☰ before) · the page's centre · round buttons. On the project chat the centre
 // is the project capsule (the 切换项目 sheet) and the right button opens the overview with what waits
 // on the user; on a thread the centre is 「项目名 ›」 over the thread capsule (the thread menu) and the
 // right button goes back to the list (toList: covered with the history length in
@@ -57,7 +57,6 @@ describe("phone header of the project chat", () => {
     await capsule.trigger("click");
     await flushPromises();
     expect(document.querySelector("[data-project-switch-list]")?.textContent).toContain("agent team 项目首页");
-    expect(bar.find('[aria-label="打开侧栏"]').exists()).toBe(true);
     expect(bar.get("[data-waiting-badge]").text()).toBe("3"); // q1, q4 and the thread to accept
     await bar.get("[data-overview-button]").trigger("click");
     expect(w.emitted("overview")).toHaveLength(1);
@@ -72,7 +71,7 @@ describe("phone header of the project chat", () => {
     // Every labelled control, in order: the project switcher, then the header's buttons.
     expect(header.findAll("[aria-label]").map((e) => e.attributes("aria-label"))).toEqual(["切换项目", "资料库", "收起讨论串", "办公室", "更多"]);
     expect(header.get('[aria-label="切换项目"]').text()).toContain("agent team");
-    expect(header.find('[aria-label="打开侧栏"]').exists()).toBe(false);
+    expect(header.find("[data-back-button]").exists()).toBe(false);
     expect(header.find("[data-project-capsule]").exists()).toBe(false);
   });
 });

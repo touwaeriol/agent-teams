@@ -1,37 +1,36 @@
 <script setup lang="ts">
 // Project home: the project's threads as cards with filters, and on the side what waits for
-// you and project memory. Phones get the three-part bar: ☰ and ‹ (back to the chat) · 项目首页 · pin.
+// you and project memory. Phones get the three-part bar: back (to the chat) · 项目首页 · pin.
 import { $t } from "@/i18n";
 import { computed, ref } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 import { errorText, useAction } from "@/api/mutations";
 import { keys, useOverview, useRoles } from "@/api/queries";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import { ChevronLeft, Pin } from "lucide-vue-next";
+import { Pin } from "lucide-vue-next";
 import { projects as projectActions } from "@/api/actions";
-import MobileTopBar from "@/components/shell/MobileTopBar.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { ROUND_BUTTON } from "@/components/shell/shell";
-import { goBackIf } from "@/lib/back";
 import { teamSummary, type Filter } from "./overview/logic";
 import MemoryBox from "./overview/MemoryBox.vue";
 import ThreadCards from "./overview/ThreadCards.vue";
 import WaitingBox from "./overview/WaitingBox.vue";
 
 const route = useRoute();
-const router = useRouter();
 const pid = computed(() => String(route.params.pid ?? ""));
 const overview = useOverview(pid);
 const roles = useRoles();
 const filter = ref<Filter>("all");
 const o = computed(() => overview.data.value);
 const repos = computed(() => (o.value?.project.repos?.length ? o.value.project.repos.map((r) => r.repo).join("、") : $t("未关联仓库")));
-/** Phones: ‹ back to the project's chat (the previous entry when it is that, else replaced), and pin. */
-const back = () => goBackIf(router, `/projects/${pid.value}`, (b) => b.path === `/projects/${pid.value}`);
 const pin = useAction((pinned: boolean) => projectActions.update(pid.value, { pinned }), {
   invalidate: () => [keys.projects, keys.project(pid.value), keys.overview(pid.value)],
 });
+// 资料库 and 项目文件 are in the sidebar on wider screens; the one-column layout (no sidebar) reaches them from here.
 const links = computed(() => [
+  { to: `/projects/${pid.value}/deliverables`, label: $t("资料库"), primary: false, single: true },
+  { to: `/projects/${pid.value}/files`, label: $t("项目文件"), primary: false, single: true },
   { to: `/projects/${pid.value}/settings`, label: $t("项目设置"), primary: false },
   { to: `/projects/${pid.value}/office`, label: $t("办公室"), primary: false },
   { to: `/projects/${pid.value}`, label: $t("和项目统筹说话"), primary: true },
@@ -40,12 +39,7 @@ const links = computed(() => [
 
 <template>
   <div class="flex min-h-full flex-col">
-    <MobileTopBar class="sticky top-0 z-10">
-      <template #left>
-        <button type="button" :aria-label="$t('回到项目统筹会话')" :title="$t('回到项目统筹会话')" :class="ROUND_BUTTON" data-overview-back @click="back">
-          <ChevronLeft class="size-5" :stroke-width="1.9" />
-        </button>
-      </template>
+    <NavBar class="sticky top-0 z-10">
       <span class="truncate text-[15px] font-semibold">{{ $t("项目首页") }}</span>
       <template #right>
         <button
@@ -61,7 +55,7 @@ const links = computed(() => [
           <Pin :class="['size-5', o.project.pinned && 'fill-current']" :stroke-width="1.8" />
         </button>
       </template>
-    </MobileTopBar>
+    </NavBar>
     <EmptyState v-if="overview.error.value" :title="$t('打不开项目首页')" :description="errorText(overview.error.value)" />
     <Loading v-else-if="!o" class="flex-1" />
     <main v-else class="px-4 pb-12 pt-4 sm:px-8 sm:pt-8">
@@ -77,9 +71,9 @@ const links = computed(() => [
               </span>
             </div>
           </div>
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             <RouterLink v-for="l in links" :key="l.label" v-slot="{ href, navigate }" :to="l.to" custom>
-              <el-button tag="a" :href="href" :type="l.primary ? 'primary' : undefined" class="!ml-0 !h-[38px]" @click="navigate">{{ l.label }}</el-button>
+              <el-button tag="a" :href="href" :type="l.primary ? 'primary' : undefined" :class="['!ml-0 !h-[38px]', 'single' in l && 'hidden single:inline-flex']" @click="navigate">{{ l.label }}</el-button>
             </RouterLink>
           </div>
         </header>
