@@ -1,0 +1,68 @@
+# iOS simulator screenshots (#110): builds the app at a ref, drives it with .github/ios-probe/probe.js and
+# captures the screen on several devices. Manual (Run workflow) only.
+name: iOS screens
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Ref to build (empty = this branch)
+        required: false
+  push:
+    branches: ['thread/110/**']
+    paths: ['.github/workflows/ios-screens.yml', '.github/ios-probe/**']
+
+permissions:
+  contents: read
+
+jobs:
+  screens:
+    runs-on: namespace-profile-macos-arm64
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [before, after]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Pick the ref
+        run: |
+          cp -r .github/ios-probe "$RUNNER_TEMP/probe"
+          if [ "${{ matrix.build }}" = before ]; then git checkout -q c06e6661; elif [ -n "${{ inputs.ref }}" ]; then git checkout -q "${{ inputs.ref }}"; fi
+          git log --oneline -1
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Build web + www
+        run: |
+          (cd web && npm ci --no-audit --no-fund && npm run build)
+          cd mobile && npm ci && npm run sync -- ios
+          pub=ios/App/App/public
+          cp "$RUNNER_TEMP/probe/probe.js" "$pub/ci-probe.js"
+          for f in index.html connect.html; do perl -0pi -e 's#</body>#<script src="/ci-probe.js"></script></body>#' "$pub/$f"; done
+          grep -o 'name="viewport" content="[^"]*"' "$pub/index.html" "$pub/connect.html"
+      - name: Build for the simulator
+        working-directory: mobile/ios/App
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build -quiet
+      - name: Screenshots
+        run: |
+          app=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Debug-iphonesimulator/App.app)
+          out="$GITHUB_WORKSPACE/screens/${{ matrix.build }}"; mkdir -p "$out"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl list devicetypes | grep -E 'iPhone (17|16)|iPhone SE|iPad' || true
+          for spec in "iphone17pro:com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro" "iphonese:com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation" "ipad:com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3"; do
+            name=${spec%%:*}; type=${spec#*:}
+            udid=$(xcrun simctl create "$name" "$type") || { echo "::warning::no $type"; continue; }
+            xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b >/dev/null
+            xcrun simctl install "$udid" "$app"
+            xcrun simctl launch "$udid" ai.prophey.agentteams
+            for i in $(seq -w 1 20); do sleep 3; xcrun simctl io "$udid" screenshot "$out/$name-$i.png" >/dev/null 2>&1; done
+            xcrun simctl shutdown "$udid"; xcrun simctl delete "$udid"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ios-screens-${{ matrix.build }}
+          path: screens/
