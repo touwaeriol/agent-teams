@@ -9,11 +9,11 @@ export function recentProject(list: ProjectView[]): ProjectView | undefined {
   return live.sort(byRecent)[0] ?? list[0];
 }
 
-/** The projects page (/projects, the 项目 tab on phones): pinned, then the other projects, then the plain sessions
- * (#107: phones have no sidebar, so sessions are listed here too), each in the stable project order with archived
- * ones last; filtered by the search text. */
-export function projectGroups(list: ProjectView[], q = "") {
-  const shown = inProjectOrder(list.filter((p) => matchesProject(p, q)));
+/** The projects page (/projects, the 项目 tab on phones): pinned, then the other projects, then, with `sessions`, the
+ * plain sessions (#107: phones have no sidebar, so they are listed here), each in the stable project order with
+ * archived ones last; filtered by the search text. */
+export function projectGroups(list: ProjectView[], q = "", sessions = false) {
+  const shown = inProjectOrder(list.filter((p) => (sessions || p.kind !== "session") && matchesProject(p, q)));
   const pinned = shown.filter((p) => p.pinned && !p.archived);
   const rest = (session: boolean) => {
     const of = shown.filter((p) => !pinned.includes(p) && (p.kind === "session") === session);
