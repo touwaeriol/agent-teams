@@ -72,7 +72,7 @@ func (s *Scheduler) poolIfBusy(ctx context.Context, r overdueTask) (bool, error)
 		}
 		s.kickAfter(tx, th.ProjectID)
 		moved = true
-		text := fmt.Sprintf("[Task %s · 点名转岗位队列] %s 点名给 %s，已就绪 %s：%s %s，同岗位 %s 空闲。任务已转入 %s 岗位队列，空闲成员可以领取；如仍要 %s 做，可 cancel_task 后重新点名派。",
+		text := fmt.Sprintf("[Task %s · 点名转岗位队列] %s 点名给 %s，已就绪 %s：%s %s，同岗位 %s 空闲。任务已转入 %s 岗位队列，由空闲成员领取。如必须由 %s 做：等他空闲后再点名派（他忙且同岗位有人空闲时，点名任务满 5 分钟会再次转入队列）。",
 			task.ID, task.ID, m.Name, formatWait(time.Since(*task.ReadyAt)), m.Name, state, strings.Join(free, "、"), task.Role, m.Name)
 		return s.leadNote(ctx, tx, th, text, map[string]any{"pooled_task": task.ID}, core.EventFromText(text))
 	})

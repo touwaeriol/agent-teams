@@ -467,7 +467,7 @@ func TestBusyNamedTaskMovesToPool(t *testing.T) {
 
 	tm.sql(t, `UPDATE at_tasks SET ready_at = now() - interval '6 minutes' WHERE thread_id = $1 AND id = 't1'`, two.ID)
 	note := lead2.expectSend("[Task t1 · 点名转岗位队列]")
-	for _, part := range []string{"t1 点名给 dev-1", "dev-1 正忙在讨论串 #1", "同岗位 dev-2 空闲", "已转入 dev 岗位队列"} {
+	for _, part := range []string{"t1 点名给 dev-1", "dev-1 正忙在讨论串 #1", "同岗位 dev-2 空闲", "已转入 dev 岗位队列", "等他空闲后再点名派"} {
 		if !strings.Contains(note.Text, part) {
 			t.Fatalf("pooled note lacks %q: %s", part, note.Text)
 		}

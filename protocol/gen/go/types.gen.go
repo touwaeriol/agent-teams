@@ -1043,8 +1043,9 @@ func (j *AssignSubtaskResult) UnmarshalJSON(value []byte) error {
 // Create a task under a main task. assignee is a role name (dev) to put it in the
 // project's task queue, where an idle member of that role claims it (members are
 // shared by every thread of the project and may be busy in another one), or an
-// instance name (dev-2) to assign it directly (it waits while that member is
-// busy).
+// instance name (dev-2) to assign it directly (it waits while that member is busy;
+// once ready for 5 minutes with that member still busy and another member of its
+// role idle, it moves to the role's queue and you are told).
 type AssignTaskInput struct {
 	// Bind the task to one agent of the role: a role agent id (codex-2) or a runtime
 	// (claude, codex, antigravity). Only members whose role has it take the task;
