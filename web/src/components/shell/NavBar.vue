@@ -41,7 +41,7 @@ useStatusTone(bar, tone, useSubtreeActive());
         BAR,
         android ? 'h-16' : 'h-14',
         large && 'sticky top-0 z-20 transition-colors duration-150',
-        collapsed ? 'border-b border-[#EFEDE8]' : 'border-b border-transparent',
+        collapsed ? 'border-b border-[#EFEDE8] dark:border-border' : 'border-b border-transparent',
         TONE[tone],
       )
     "
