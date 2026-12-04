@@ -5,7 +5,7 @@
 #   - A tag desktop-v<version> (equal to desktop/package.json "version"): the same builds,
 #     then a GitHub Release with the installers and the latest*.yml files electron-updater
 #     reads. Release: bump desktop/package.json, commit, `git tag desktop-v0.2.0 && git push --tags`.
-#   - A push to develop whose desktop/package.json version has no release yet: the same release,
+#   - A push to main whose desktop/package.json version has no release yet: the same release,
 #     tagged desktop-v<version> on that commit. So bumping the version in a merged PR publishes it.
 #
 # Secrets (Settings → Secrets and variables → Actions). All optional: without them the
@@ -119,7 +119,7 @@ jobs:
             desktop/release/latest*.yml
 
   release:
-    if: startsWith(github.ref, 'refs/tags/desktop-v') || (github.event_name == 'push' && github.ref == 'refs/heads/develop')
+    if: startsWith(github.ref, 'refs/tags/desktop-v') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15

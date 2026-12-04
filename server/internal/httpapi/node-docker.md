@@ -168,4 +168,4 @@ volumes:                             # 和 docker run 方式同名的卷：两�
 
 进容器看情况：`docker compose exec node bash`。容器里没有 bubblewrap，节点报告的隔离级别是 `none`，容器本身就是隔离边界。
 
-镜像源码和更多说明：<https://github.com/touwaeriol/agent-teams/tree/develop/deploy/node>
+镜像源码和更多说明：<https://github.com/touwaeriol/agent-teams/tree/main/deploy/node>

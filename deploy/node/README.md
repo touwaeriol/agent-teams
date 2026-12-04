@@ -21,8 +21,8 @@ cp node.env.example node.env        # 填 AGENT_TEAMS_NODE_TOKEN（控制面板�
 docker compose up -d                # 拉取 ghcr.io/touwaeriol/agent-teams-node:latest；看日志：docker compose logs -f node
 ```
 
-镜像由 `.github/workflows/node-image.yml` 发布：develop 上改到守护进程或镜像时自动构建 amd64 + arm64，
-推送 `:latest`、`:develop`、`:sha-<短哈希>`。想用自己改过的代码，就在仓库里 `docker compose up -d --build` 就地构建
+镜像由 `.github/workflows/node-image.yml` 发布：main 上改到守护进程或镜像时自动构建 amd64 + arm64，
+推送 `:latest`、`:main`、`:sha-<短哈希>`。想用自己改过的代码，就在仓库里 `docker compose up -d --build` 就地构建
 （同一个标签会被本地镜像覆盖），或用 `AGENT_TEAMS_NODE_IMAGE` 指定别的镜像。GHCR 新建的包默认私有：
 要么在包设置里改成公开，要么先 `docker login ghcr.io`（用有 `read:packages` 权限的令牌）。
 
