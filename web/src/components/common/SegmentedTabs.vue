@@ -18,14 +18,14 @@ const LOOK: Record<Platform, { track: string; tab: string; on: string; off: stri
     tab: "relative z-[1] min-w-0 truncate px-2 text-[13px] transition-colors",
     on: "font-semibold text-foreground",
     off: "text-foreground/80",
-    thumb: "absolute inset-y-0.5 rounded-[7px] bg-panel shadow-[0_3px_8px_rgba(0,0,0,0.12),0_1px_1px_rgba(0,0,0,0.04)] transition-[left] duration-200 ease-out motion-reduce:transition-none",
+    thumb: "absolute inset-y-0.5 rounded-[7px] bg-panel shadow-[0_3px_8px_rgba(0,0,0,0.12),0_1px_1px_rgba(0,0,0,0.04)] transition-[left] duration-200 ease-out",
   },
   android: {
     track: "relative grid h-12 auto-cols-fr grid-flow-col border-b",
     tab: "relative min-w-0 truncate px-3 text-[14px] font-medium transition-colors active:bg-muted",
     on: "text-primary",
     off: "text-muted-foreground",
-    thumb: "absolute bottom-0 h-[3px] rounded-t-[3px] bg-primary transition-[left] duration-200 ease-out motion-reduce:transition-none",
+    thumb: "absolute bottom-0 h-[3px] rounded-t-[3px] bg-primary transition-[left] duration-200 ease-out",
   },
   desktop: {
     track: "flex h-9 items-center rounded-full bg-raised p-[3px]",

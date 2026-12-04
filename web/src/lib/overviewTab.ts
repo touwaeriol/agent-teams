@@ -1,6 +1,6 @@
 // The phone overview's tabs (?sheet=…): 讨论串 / 资料库 / 定时任务.
-import { ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, ref, type Ref } from "vue";
+import { useRoute, useRouter, type Router } from "vue-router";
 import type { NavMode } from "./navigation";
 export const OVERVIEW_TAB_IDS = ["threads", "library", "schedules"] as const;
 export type OverviewTab = (typeof OVERVIEW_TAB_IDS)[number];
@@ -19,15 +19,23 @@ export function overviewPlace(mode: Pick<NavMode, "bar" | "list">, panelFits: bo
   return panelFits ? "panel" : "sheet";
 }
 
-const columnTab = ref<OverviewTab>("threads");
+// One per router (the app has one, each test its own), and only for the project it was picked in: another project opens
+// on its default tab.
+const picked = new WeakMap<Router, Ref<{ pid: unknown; tab: OverviewTab }>>();
 /** The list column's open tab, one for the column (ProjectShell) and the header's 资料库 button (MainHeader), so the
  * button follows a tab picked by hand. Setting it also moves ?sheet= once that is in the address (`address`: always). */
 export function useColumnTab() {
   const route = useRoute();
   const router = useRouter();
+  if (!picked.has(router)) picked.set(router, ref({ pid: undefined, tab: "threads" }));
+  const state = picked.get(router)!;
+  const tab = computed<OverviewTab>({
+    get: () => (state.value.pid === route.params.pid ? state.value.tab : "threads"),
+    set: (t) => (state.value = { pid: route.params.pid, tab: t }),
+  });
   function set(t: OverviewTab, address = false) {
-    columnTab.value = t;
+    tab.value = t;
     if ((address || overviewTabOf(route.query.sheet)) && route.query.sheet !== t) void router.replace({ query: { ...route.query, sheet: t } });
   }
-  return { tab: columnTab, set };
+  return { tab, set };
 }

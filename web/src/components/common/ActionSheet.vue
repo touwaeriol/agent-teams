@@ -3,6 +3,7 @@
 // a group of actions over the bottom edge with 取消 apart (destructive ones in red; centred on iPad), on
 // Android a bottom sheet list. `v-model:open`; picking an action closes it and emits `select`.
 import { $t } from "@/i18n";
+import { haptic } from "@/lib/haptics";
 import { useReducedMotion } from "@/lib/motion";
 import { usePlatform } from "@/lib/platform";
 import { useSheetForm } from "@/lib/sheet";
@@ -39,6 +40,7 @@ const iosOpen = computed({ get: () => ios && open.value, set: (v: boolean) => (o
 const { mounted, zIndex, layer, panel, close, onLeft } = useModalLayer(iosOpen);
 
 function pick(key: string) {
+  if (props.actions.find((a) => a.key === key)?.danger) haptic("warning");
   open.value = false;
   emit("select", key);
 }

@@ -24,12 +24,13 @@
   /* Less than SHORT_HEIGHT left above the keyboard (a phone in landscape, an iPhone SE; lib/visualViewport.ts) holds the
      bar and the message box only: the rows around the box (outline / timer, plan, thread chips) fold away. */
   html[data-keyboard="short"] .hide-on-short-keyboard { display: none; }
+  /* A short window (a phone in landscape, large text): the open plan scrolls in at most a third of it, so the message
+     box below stays on screen. */
+  @media (max-height: 479px) { [data-plan-dock] { max-height: 33vh; overflow-y: auto; } }
   /* Room between small touch buttons so each one's touch area (.tap-area) reaches the minimum without overlapping. */
   .tap-gap { column-gap: max(0.5rem, calc(var(--touch-min) - 2rem)); }
 }
 
-/* The chat's floating buttons (ChatFab) hide when the chat area is too short to hold them (a short
-   window, a phone in landscape, the keyboard up); the host is sized by its flex parent. */
 /* Phones: the status bar strip (the page column's pt-safe) in the colour of the page's top bar (lib/statusTone.ts). */
 [data-single] [data-status-tone] {
   background-image: linear-gradient(var(--status-bg), var(--status-bg));
@@ -43,19 +44,26 @@
 /* AdaptiveSheet's slot host: its content lays out as the body's own children. */
 [data-sheet-host] { display: contents; }
 
+/* The chat's floating buttons (ChatFab) hide when the chat area is too short to hold them (a short
+   window, a phone in landscape, the keyboard up); the host is sized by its flex parent. */
 .at-fab-host { container-type: size; --fab: max(38px, var(--touch-min)); --fab-space: calc(2 * var(--fab) + 0.5rem); }
 @container (max-height: 160px) { .at-fab-host [data-chat-fab] { display: none; } }
+/* iOS 15 has no container queries: hide them in a short window or while a short keyboard is up instead. */
+@supports not (container-type: size) {
+  @media (max-height: 480px) { .at-fab-host [data-chat-fab] { display: none; } }
+  html[data-keyboard="short"] .at-fab-host [data-chat-fab] { display: none; }
+}
 
 /* Settings and admin pages pushed from 我的 on phones (the shell's one-column layout, .at-settings on the page):
    their cards read as grouped lists (#107 design §5 列表) — iOS inset rounded cards without a border under a small
    grey heading, Android full-width flat sections with the heading in the brand colour. Desktop keeps its cards.
-   A card with a tone (Card / Panel data-tone: a warning, a danger zone) keeps its coloured border; cards laid out in a
-   grid (the node counts) stay tiles. */
+   A card with a tone (Card / Panel data-tone: a warning, a danger zone) keeps its coloured border; tiles (a [data-tiles]
+   container: the node counts) stay tiles. */
 [data-single] .at-settings { padding-top: 8px; }
 [data-single] .at-settings .at-card { border-radius: 12px; box-shadow: none; }
 [data-single] .at-settings .at-card:not([data-tone]) { border-color: transparent; }
 [data-single] .at-settings .at-card-title { font-size: 0.8125rem; font-weight: 500; color: hsl(var(--muted-foreground)); }
-[data-platform="android"] [data-single] .at-settings .at-card:not([data-tone], .grid > *) {
+[data-platform="android"] [data-single] .at-settings .at-card:not([data-tone], [data-tiles] > *) {
   margin-inline: -16px;
   border-radius: 0;
   border-width: 0 0 1px;
@@ -106,3 +114,29 @@
   .at-flash { animation: at-flash 2s ease-out; }
   .at-title-in { animation: at-title-in 1.6s ease-out; border-radius: 6px; }
 }
+
+/* Page push / pop with View Transitions (lib/transitions.ts sets html[data-nav] and names the page's scroller at-page):
+   only the page moves, the rest of the window switches at once. iOS: the new page slides over the old one, which shifts
+   a third left (back reverses it); Android: the M3 shared axis (15% and a fade). Reduced motion: a cross-fade. */
+html[data-nav]::view-transition-old(root) { display: none; }
+html[data-nav]::view-transition-new(root) { animation: none; }
+html[data-nav]::view-transition-old(at-page),
+html[data-nav]::view-transition-new(at-page) { mix-blend-mode: normal; }
+html[data-nav="push"]::view-transition-old(at-page) { animation: at-page-to-left var(--motion-push) var(--ease-push) both; }
+html[data-nav="push"]::view-transition-new(at-page) { animation: at-page-from-right var(--motion-push) var(--ease-push) both; box-shadow: -12px 0 24px rgb(0 0 0 / 0.12); }
+html[data-nav="pop"]::view-transition-old(at-page) { z-index: 1; animation: at-page-to-right var(--motion-pop) var(--ease-pop) both; box-shadow: -12px 0 24px rgb(0 0 0 / 0.12); }
+html[data-nav="pop"]::view-transition-new(at-page) { animation: at-page-from-left var(--motion-pop) var(--ease-pop) both; }
+html[data-platform="android"][data-nav="push"]::view-transition-old(at-page) { animation: at-fade-out var(--motion-pop) var(--ease-exit) both; }
+html[data-platform="android"][data-nav="push"]::view-transition-new(at-page) { animation: at-page-axis-in var(--motion-push) var(--ease-push) both; box-shadow: none; }
+html[data-platform="android"][data-nav="pop"]::view-transition-old(at-page) { animation: at-page-axis-out var(--motion-pop) var(--ease-exit) both; box-shadow: none; }
+html[data-platform="android"][data-nav="pop"]::view-transition-new(at-page) { animation: at-fade-in var(--motion-push) var(--ease-push) both; }
+html[data-motion="reduce"][data-nav]::view-transition-old(at-page) { animation: at-fade-out var(--motion-fade-out) ease-in both; box-shadow: none; }
+html[data-motion="reduce"][data-nav]::view-transition-new(at-page) { animation: at-fade-in var(--motion-fade) ease-out both; box-shadow: none; }
+@keyframes at-page-to-left { to { transform: translateX(-30%); } }
+@keyframes at-page-from-right { from { transform: translateX(100%); } }
+@keyframes at-page-to-right { to { transform: translateX(100%); } }
+@keyframes at-page-from-left { from { transform: translateX(-30%); } }
+@keyframes at-page-axis-in { from { transform: translateX(15%); opacity: 0; } }
+@keyframes at-page-axis-out { to { transform: translateX(15%); opacity: 0; } }
+@keyframes at-fade-in { from { opacity: 0; } }
+@keyframes at-fade-out { to { opacity: 0; } }

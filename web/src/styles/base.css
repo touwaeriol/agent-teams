@@ -50,10 +50,20 @@
     --fs: 1;
     /* Smallest touch target (iOS 44pt, Material 48dp); 0 on the desktop (.tap / .tap-area in index.css). */
     --touch-min: 0px;
-    /* Motion: page push / pop, and the fade that replaces movement when motion is reduced. */
+    /* Motion (#107 design §4), one set for every transition: page push / pop (lib/transitions.ts), sheets rising and
+       settling (BottomSheet, ActionSheet), rows springing back (SwipeRow, PullToRefresh), anything leaving, and the
+       fades that replace movement when motion is reduced. Android overrides the page pair below. */
     --motion-push: 400ms;
     --ease-push: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --motion-pop: 290ms;
+    --ease-pop: cubic-bezier(0.3, 0, 0.8, 0.15);
+    --motion-sheet: 420ms;
+    --motion-settle: 340ms;
+    --ease-spring: cubic-bezier(0.2, 0.9, 0.25, 1.04);
+    --motion-exit: 280ms;
+    --ease-exit: cubic-bezier(0.4, 0, 1, 1);
     --motion-fade: 180ms;
+    --motion-fade-out: 150ms;
   }
   [data-platform="ios"] {
     --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
@@ -64,6 +74,7 @@
     --touch-min: 48px;
     --motion-push: 300ms;
     --ease-push: cubic-bezier(0.05, 0.7, 0.1, 1); /* M3 emphasized decelerate */
+    --motion-pop: 210ms;
   }
   /* Root size = the system's text size × the user's choice in 外观 (--fs-user, lib/fontScale.ts; iOS gets the
      product inline there, since Dynamic Type below cannot be multiplied in CSS). */
@@ -76,7 +87,7 @@
   /* Reduced motion (the system setting or 外观, lib/motion.ts → <html data-motion="reduce">): no movement,
      scaling or smooth scrolling; transitions end at once. Finger-driven gestures are unaffected (they
      are not transitions); progress marks (index.css), .at-fade (the fade that replaces movement) and loading spinners (ours, Element's .is-loading and v-loading) keep turning. */
-  html[data-motion="reduce"] { --motion-push: 0ms; scroll-behavior: auto; }
+  html[data-motion="reduce"] { scroll-behavior: auto; }
   html[data-motion="reduce"] *,
   html[data-motion="reduce"] *::before,
   html[data-motion="reduce"] *::after {

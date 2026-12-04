@@ -215,7 +215,7 @@ defineExpose({ close });
 @supports (height: 100dvh) {
   .at-sheet-layer { height: var(--vv-height, 100dvh); }
 }
-.at-sheet-scrim { position: absolute; inset: 0; background: rgb(0 0 0 / 0.4); pointer-events: auto; transition: opacity 0.25s; }
+.at-sheet-scrim { position: absolute; inset: 0; background: rgb(0 0 0 / 0.4); pointer-events: auto; transition: opacity var(--motion-fade); }
 .at-sheet-scrim.is-light { background: rgb(0 0 0 / 0.16); }
 .at-sheet {
   position: absolute;
@@ -230,7 +230,7 @@ defineExpose({ close });
   color: hsl(var(--foreground));
   border-radius: 16px 16px 0 0;
   box-shadow: 0 -10px 30px rgb(0 0 0 / 0.14);
-  transition: height 0.4s cubic-bezier(0.2, 0.9, 0.25, 1.04);
+  transition: height var(--motion-sheet) var(--ease-spring);
 }
 .at-sheet.is-dragging { transition: none; }
 [data-platform="ios"] .at-sheet { border-radius: 14px 14px 0 0; }
@@ -282,19 +282,18 @@ defineExpose({ close });
 .at-sheet-foot .el-button + .el-button { margin-left: 0; }
 .at-sheet--card .at-sheet-foot { flex-direction: row; justify-content: flex-end; padding-bottom: 12px; }
 
-.at-sheet-up-in { animation: at-sheet-up-in 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.02); }
-.at-sheet-up-out { animation: at-sheet-up-out 0.28s cubic-bezier(0.4, 0, 1, 1) forwards; }
-.at-sheet-pop-in { animation: at-sheet-pop-in 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.at-sheet-pop-out { animation: at-sheet-pop-in 0.22s ease-in reverse forwards; }
-.at-fade-in { animation: at-fade-in 0.18s ease-out; }
-.at-fade-out { animation: at-fade-in 0.15s ease-in reverse forwards; }
+.at-sheet-up-in { animation: at-sheet-up-in var(--motion-sheet) var(--ease-spring); }
+.at-sheet-up-out { animation: at-sheet-up-out var(--motion-exit) var(--ease-exit) forwards; }
+.at-sheet-pop-in { animation: at-sheet-pop-in var(--motion-settle) var(--ease-push); }
+.at-sheet-pop-out { animation: at-sheet-pop-in var(--motion-exit) var(--ease-exit) reverse forwards; }
+.at-fade-in { animation: at-fade-in var(--motion-fade) ease-out; }
+.at-fade-out { animation: at-fade-in var(--motion-fade-out) ease-in reverse forwards; }
 @keyframes at-sheet-up-in { from { transform: translateY(100%); } }
 @keyframes at-sheet-up-out { to { transform: translateY(105%); } }
 @keyframes at-sheet-pop-in { from { transform: translateY(6%); opacity: 0; } }
-@keyframes at-fade-in { from { opacity: 0; } }
 
 /* iOS: the page sinks behind a large sheet (card stack). */
-#app { transition: transform 0.4s cubic-bezier(0.2, 0.9, 0.25, 1), border-radius 0.4s; }
+#app { transition: transform var(--motion-sheet) var(--ease-push), border-radius var(--motion-sheet); }
 html.at-sheet-behind body { background: #000; }
 html.at-sheet-behind #app { transform: scale(0.92) translateY(calc(var(--safe-top) * 0.55)); border-radius: 14px; overflow: hidden; }
 </style>
