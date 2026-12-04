@@ -75,7 +75,7 @@ const ROW = "flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left text-[1
       </div>
     </AdaptiveSheet>
   </template>
-  <DropdownMenu v-else bare @command="go" @open="(open: boolean) => !open && (q = '')">
+  <DropdownMenu v-else bare class="min-w-0" @command="go" @open="(open: boolean) => !open && (q = '')">
     <button type="button" :aria-label="$t('切换项目')" class="flex h-9 min-w-0 items-center gap-2 rounded-lg px-1.5 hover:bg-raised aria-expanded:bg-raised">
       <ProjectIcon :project="project" :size="24" />
       <span class="truncate text-[15px] font-semibold">{{ project.name }}</span>
