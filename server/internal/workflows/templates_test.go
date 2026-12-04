@@ -2,6 +2,9 @@ package workflows
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -37,6 +40,46 @@ func TestTemplates(t *testing.T) {
 		text := strings.Replace(Render(Flow{Name: tpl.Name, Description: tpl.Description, Steps: d.Steps, Edges: d.Edges}, nil), renderGuide, "", 1)
 		if strings.Contains(text, "role ") {
 			t.Fatalf("%s renders a member role:\n%s", tpl.Key, text)
+		}
+	}
+}
+
+// TestTemplatesTranslated: the web app saves a template in the user's language, so every
+// locale's texts must still fit the flow limits (a long edge label is a 422 on 从模板新建).
+func TestTemplatesTranslated(t *testing.T) {
+	files, err := filepath.Glob("../../../web/src/i18n/locales/*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("locales %v %v", files, err)
+	}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]string
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		tr := func(k string) string {
+			if v, ok := m[k]; ok {
+				return v
+			}
+			return k
+		}
+		for _, tpl := range Templates() {
+			d := tpl.Draft()
+			d.Name, d.Description = tr(d.Name), tr(d.Description)
+			d.Steps, d.Edges = slices.Clone(d.Steps), slices.Clone(d.Edges)
+			for i := range d.Steps {
+				d.Steps[i].Name, d.Steps[i].Instructions = tr(d.Steps[i].Name), tr(d.Steps[i].Instructions)
+			}
+			for i := range d.Edges {
+				d.Edges[i].Label = tr(d.Edges[i].Label)
+			}
+			Normalize(&d)
+			if err := Validate(d); err != nil {
+				t.Errorf("%s %s: %v", filepath.Base(f), tpl.Key, err)
+			}
 		}
 	}
 }

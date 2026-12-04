@@ -1790,7 +1790,7 @@
   "桌面客户端没能写入剪贴板": "The desktop app couldn't write to the clipboard",
   "检查上一步的结果，不通过可以退回": "Check the previous step's result; can send it back",
   "检查失败": "Check failed",
-  "检查失败：退回开发": "Checks failed: back to development",
+  "检查失败：退回开发": "Failed: back to dev",
   "检查通过后自动合并": "Auto-merge once checks pass",
   "检测中": "Detecting",
   "检测中…": "Detecting…",

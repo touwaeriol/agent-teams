@@ -49,7 +49,7 @@ Each step in detail (in flow order):
    Instructions: 看复现和根因，评估修法和影响面。
    做完的标准：复现不了就问用户补信息再试；修法明确就直接修；影响大或有几种修法就先问用户。
    Join: waits for all of "复现问题", "定位根因" (parallel).
-   take only one by condition: if 影响大或几种修法 → 等用户确认修法; if 修法明确 → 修复; if 修法明确 → 回归测试; on failure, back to → 复现问题 (复现不了：问用户补信息)
+   take only one by condition: if 影响大或几种修法 → 等用户确认修法; if 修法明确 → 修复, 回归测试; on failure, back to → 复现问题 (复现不了：问用户补信息)
 4. 等用户确认修法 (user approval)
    Instructions: 给出几种修法、影响面和推荐。
    做完的标准：用户选定修法；不同意就重新出方案。
