@@ -64,17 +64,27 @@ func (e *Engine) upstreamsFirst(ctx context.Context, tx *core.Tx, t core.Thread,
 }
 
 // standIn is what merges upstream u's commits: u itself, or, when its merge failed (blocked) and
-// the merge loop gave it a fix task not finished yet, that fix (merging it finishes u).
+// the merge loop gave it a fix task not finished yet, that fix (merging it finishes u); a fix whose
+// own merge failed stands in by its fix in turn, down to the newest one. The stand-in's Parent is
+// u, the upstream it is named after.
 func standIn(ctx context.Context, q core.DB, u core.BranchUpstream) (core.BranchUpstream, error) {
-	if u.Status != "blocked" {
-		return u, nil
+	s := u
+	for range maxFixChain {
+		if s.Status != "blocked" {
+			break
+		}
+		fix, ok, err := core.OpenFix(ctx, q, s.ConversationID, s.ID)
+		if err != nil || !ok {
+			return s, err
+		}
+		fix.Parent = u.ID
+		s = core.BranchUpstream{Task: fix, Depth: u.Depth, Via: u.Via}
 	}
-	fix, ok, err := core.OpenFix(ctx, q, u.ConversationID, u.ID)
-	if err != nil || !ok {
-		return u, err
-	}
-	return core.BranchUpstream{Task: fix, Depth: u.Depth, Via: u.Via}, nil
+	return s, nil
 }
+
+// maxFixChain bounds standIn's walk down fixes of fixes.
+const maxFixChain = 8
 
 // upstreamHeld says why upstream u (or its fix, standIn) keeps task's branch out of the queue (""
 // when it is merging or may be queued now: handed in with no open review or decision gate, or
@@ -96,18 +106,30 @@ func upstreamHeld(ctx context.Context, tx *core.Tx, task core.Task, u core.Branc
 		if err != nil || released {
 			return "", err
 		}
-		return fmt.Sprintf("%s现在是 blocked：先处理好它，再重新 enqueue_merge(task_id=%s)", upstreamName(u), task.ID), nil
+		why := fmt.Sprintf("%s现在是 blocked：先处理好它，再重新 enqueue_merge(task_id=%s)", upstreamName(u), task.ID)
+		if id := upstreamID(u); id != u.ID {
+			why += fmt.Sprintf("；也可以直接 enqueue_merge(task_id=%s)，它的分支带着修复的提交", id)
+		}
+		return why, nil
 	}
 	return fmt.Sprintf("%s现在是 %s，还没提交审查", upstreamName(u), u.Status), nil
 }
 
 // upstreamName names an upstream in a refusal, a fix standing in for one by its parent too.
 func upstreamName(u core.BranchUpstream) string {
-	who := orDefault(u.ClaimedBy, u.Assignee)
-	if u.Kind == "fix" && u.Parent != "" {
+	who := cmp.Or(u.ClaimedBy, u.ReservedFor, u.Assignee)
+	if upstreamID(u) != u.ID {
 		return fmt.Sprintf("上游 %s 合并没成功，它的修复任务 %s（%s）", u.Parent, u.ID, who)
 	}
 	return fmt.Sprintf("上游 %s（%s）", u.ID, who)
+}
+
+// upstreamID is the upstream task a stand-in fix is named after (standIn), else u itself.
+func upstreamID(u core.BranchUpstream) string {
+	if u.Kind == "fix" && u.Parent != "" {
+		return u.Parent
+	}
+	return u.ID
 }
 
 // endedNote is the way out for an upstream that will never merge: the member reverts its commits,
