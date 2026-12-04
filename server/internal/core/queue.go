@@ -170,11 +170,13 @@ const QueueLimit = 200
 // that wait for submitted (DepWaitSubmitted); done alone unlocks the others.
 const submittedSQL = `('review','decision','merging','done')`
 
-// depsMet holds for a task (alias t) whose dependencies all reached what it waits for (dep_wait):
-// done, or for soft dependencies (submitted) handed in.
+// DepOpen holds for a dependency (alias d, NULL when missing) that does not yet unlock its task
+// (alias t): not done, and not handed in either when the task waits for submitted (dep_wait).
+const DepOpen = `d.status IS DISTINCT FROM 'done' AND NOT (t.dep_wait = 'submitted' AND d.status IN ` + submittedSQL + `)`
+
+// depsMet holds for a task (alias t) whose dependencies all reached what it waits for (DepOpen).
 const depsMet = `NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(t.depends_on) dep(id)
-	LEFT JOIN at_tasks d ON d.conversation_id = t.conversation_id AND d.id = dep.id
-	WHERE d.status IS DISTINCT FROM 'done' AND NOT (t.dep_wait = 'submitted' AND d.status IN ` + submittedSQL + `))`
+	LEFT JOIN at_tasks d ON d.conversation_id = t.conversation_id AND d.id = dep.id WHERE ` + DepOpen + `)`
 
 // TaskReady holds for a pending task (alias t) whose dependencies are met (depsMet): ready_at is kept
 // by events (§4.1), so neither the claim nor the office board walks the dependencies.
