@@ -2,6 +2,32 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Safe-area padding (variables in base.css). Used by the app shell (ShellFrame) and the few
+   full-screen sheets that cover it; pages themselves never pad for the notch. */
+@layer utilities {
+  .pt-safe { padding-top: var(--safe-top); }
+  .pr-safe { padding-right: var(--safe-right); }
+  .pb-safe { padding-bottom: var(--safe-bottom); }
+  .pl-safe { padding-left: var(--safe-left); }
+  .p-safe { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+  /* Floating extras that only get in the way while the on-screen keyboard is up (lib/visualViewport.ts). */
+  html[data-keyboard] .hide-on-keyboard { display: none; }
+}
+
+/* The chat's floating buttons (ChatFab) hide when the chat area is too short to hold them (a short
+   window, a phone in landscape, the keyboard up); the host is sized by its flex parent. */
+.at-fab-host { container-type: size; }
+@container (max-height: 160px) { .at-fab-host [data-chat-fab] { display: none; } }
+
+/* Dual-screen devices spanned across a vertical hinge (two side-by-side viewport segments): the
+   shell's sidebar fills the left screen and the main column starts after the hinge, so no button
+   or input sits on it. A full page without a sidebar (empty nav column) keeps the whole width. */
+@media (min-width: 700px) and (horizontal-viewport-segments: 2) {
+  [data-shell-nav]:not(:empty) { width: env(viewport-segment-right 0 0); }
+  [data-shell-nav]:not(:empty) > * { width: 100%; }
+  [data-shell-nav]:not(:empty) + [data-drawer] + [data-main] { margin-left: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)); }
+}
+
 @layer components {
   .scroll-thin { scrollbar-width: thin; scrollbar-color: hsl(var(--input)) transparent; }
   /* Reading column of a thread (wide panel and full page): centered, one max width everywhere. */

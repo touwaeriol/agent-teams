@@ -62,7 +62,7 @@ const size = computed(() => (phone.value ? "size-[38px]" : "size-10"));
 </script>
 
 <template>
-  <div :class="cn('pointer-events-none absolute z-[4] flex flex-col items-end', phone ? 'bottom-3 right-3 gap-2' : 'bottom-4 right-[52px] gap-2.5')" data-chat-fab>
+  <div :class="cn('hide-on-keyboard pointer-events-none absolute z-[4] flex flex-col items-end', phone ? 'bottom-3 right-3 gap-2' : 'bottom-4 right-[52px] gap-2.5')" data-chat-fab>
     <button
       v-if="cards.length"
       type="button"

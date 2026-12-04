@@ -204,7 +204,7 @@ watchEffect(() => {
     <aside
       v-if="panel === 'library'"
       :aria-label="$t('资料库')"
-      class="fixed inset-0 z-30 flex flex-col bg-panel lg:static lg:z-auto lg:h-full lg:w-[min(820px,56vw)] lg:min-w-[420px] lg:shrink-0 lg:border-l"
+      class="fixed inset-0 z-30 flex flex-col bg-panel p-safe lg:static lg:p-0 lg:z-auto lg:h-full lg:w-[min(820px,56vw)] lg:min-w-[420px] lg:shrink-0 lg:border-l"
     >
       <LibraryBrowser :pid="pid" variant="panel" :active="isActive" @close="setPanel('threads')" />
     </aside>

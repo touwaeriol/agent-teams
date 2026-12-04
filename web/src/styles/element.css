@@ -382,3 +382,14 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
 /* A textarea drawn as part of its box (the new-session box): no well, no ring, no padding. */
 .at-bare-textarea .el-textarea__inner,
 .at-bare-textarea .el-textarea__inner:focus { background: transparent; box-shadow: none !important; padding: 4px 0; }
+
+/* Safe areas for Element Plus layers mounted on <body>, outside the app shell (--safe-* in base.css):
+   toasts start below the status bar; drawers keep their content off the notch, the home indicator
+   and the landscape corners on the sides they touch; dialogs and message boxes stay inside the safe
+   rectangle. */
+.el-message { margin-top: var(--safe-top); }
+.el-drawer.rtl { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) 0; }
+.el-drawer.ltr { padding: var(--safe-top) 0 var(--safe-bottom) var(--safe-left); }
+.el-drawer.btt { padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); }
+.el-drawer.ttb { padding: var(--safe-top) var(--safe-right) 0 var(--safe-left); }
+.el-overlay-dialog, .el-overlay-message-box { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
