@@ -27,7 +27,7 @@ const btn = (on: boolean) => ({ height: "30px", padding: "0 10px", borderRadius:
 </script>
 
 <template>
-  <aside :aria-label="$t('事件流')" class="flex min-h-screen min-w-0 max-w-[380px] flex-[1_1_320px] flex-col gap-3.5 border-l p-[18px]" :style="{ background: DARK.panel, borderColor: DARK.line }">
+  <aside :aria-label="$t('事件流')" class="flex min-h-screen min-w-0 max-w-[380px] supports-[height:100dvh]:min-h-dvh flex-[1_1_320px] flex-col gap-3.5 border-l p-[18px]" :style="{ background: DARK.panel, borderColor: DARK.line }">
     <span class="flex items-center justify-between">
       <span class="text-base font-semibold">{{ $t("调度看板") }}</span>
       <span class="flex gap-1.5">

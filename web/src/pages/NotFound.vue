@@ -7,8 +7,8 @@ import Logo from "@/components/common/Logo.vue";
 </script>
 
 <template>
-  <main class="flex min-h-full items-center justify-center px-4 py-12">
-    <div class="flex max-w-[380px] flex-col items-center gap-4 text-center">
+  <main class="flex min-h-full items-center justify-center p-safe">
+    <div class="flex max-w-[412px] flex-col items-center gap-4 px-4 py-12 text-center">
       <Logo class="size-10" />
       <p class="text-5xl font-semibold tracking-tight">404</p>
       <h1 class="text-xl font-semibold">{{ $t("页面不存在") }}</h1>

@@ -36,7 +36,7 @@ function toggleSearch() {
 </script>
 
 <template>
-  <section :aria-label="$t('项目概览')" class="fixed inset-0 z-30 flex flex-col bg-panel lg:hidden">
+  <section :aria-label="$t('项目概览')" class="fixed inset-0 z-30 flex flex-col bg-panel p-safe lg:hidden">
     <header class="flex h-14 shrink-0 items-center gap-2 border-b border-[#EFEDE8] px-2.5">
       <NavButton />
       <IconButton :label="$t('关闭')" @click="emit('close')"><X :stroke-width="1.8" /></IconButton>
