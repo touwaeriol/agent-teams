@@ -1,0 +1,4 @@
+/* 權限說明，與 en.lproj、zh-Hans.lproj 保持一致。 */
+"NSCameraUsageDescription" = "Agent Teams 需要使用相機，以便你拍照並加入為附件。";
+"NSPhotoLibraryUsageDescription" = "Agent Teams 需要存取你的照片圖庫，以便你選擇照片加入為附件。";
+"NSMicrophoneUsageDescription" = "Agent Teams 需要使用麥克風進行語音輸入。";
