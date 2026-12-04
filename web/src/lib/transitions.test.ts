@@ -137,6 +137,26 @@ describe("installPageTransitions", () => {
     expect(late).toBe("done");
   });
 
+  it("a cancelled move's afterEach does not end the move that replaced it", async () => {
+    const updates: (() => Promise<void>)[] = [];
+    doc.startViewTransition = vi.fn((u: () => Promise<void>) => (updates.push(u), { finished: new Promise<void>(() => {}) }));
+    await setup();
+    const first = router.push("/projects/p1");
+    await flushPromises();
+    const second = router.push("/projects/p1/threads/2");
+    await flushPromises();
+    expect(updates).toHaveLength(2);
+    void updates[0]();
+    await first;
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/projects");
+    // The second transition still waits for its own page: its snapshot lets the move go on at once.
+    void updates[1]();
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/projects/p1/threads/2");
+    await second;
+  });
+
   it("an earlier transition ending leaves the next one's mark and name alone", async () => {
     const ends: (() => void)[] = [];
     doc.startViewTransition = vi.fn((update: () => Promise<void>) => {

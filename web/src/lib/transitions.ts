@@ -74,8 +74,9 @@ interface Move {
 export function installPageTransitions(router: Router, o: PageTransitionOptions, doc: Document = document): () => void {
   const root = doc.documentElement;
   let traversal: Traversal | undefined;
-  let fallback: NavDirection | null = null;
-  let pending: Move | null = null;
+  // Each move under way, by its target location (the same object reaches the guard and afterEach), so a cancelled
+  // move's afterEach ends that move and never the one that replaced it. `vt` is unset when only the new page slides in.
+  const pending = new Map<object, { dir: NavDirection; vt?: Move }>();
   let latest: Move | null = null;
   const name = (move: Move, el: HTMLElement | null) => {
     if (!el || move.named.includes(el)) return;
@@ -112,9 +113,10 @@ export function installPageTransitions(router: Router, o: PageTransitionOptions,
     const dir = directionFor(from.path, to.path);
     if (!dir) return;
     const start = (doc as ViewTransitionDoc).startViewTransition;
-    if (!start) return void (fallback = dir);
+    if (!start) return void pending.set(to, { dir });
     const move: Move = { done: false, named: [] };
-    pending = latest = move;
+    pending.set(to, { dir, vt: move });
+    latest = move;
     return new Promise<void>((ready) => {
       root.dataset.nav = dir;
       name(move, o.target());
@@ -124,23 +126,23 @@ export function installPageTransitions(router: Router, o: PageTransitionOptions,
     });
   });
 
-  const stopAfter = router.afterEach(async () => {
+  const stopAfter = router.afterEach(async (to, _from, failure) => {
+    const entry = pending.get(to);
+    if (!entry) return;
+    pending.delete(to);
     await nextTick();
-    const dir = fallback;
-    const move = pending;
-    fallback = pending = null;
-    if (move) {
-      name(move, o.target()); // a page under another shell has a new scroller
-      finish(move);
-    }
-    if (dir) slideIn(o.target(), dir, doc);
+    if (entry.vt) {
+      if (!failure) name(entry.vt, o.target()); // a page under another shell has a new scroller
+      finish(entry.vt);
+    } else if (!failure) slideIn(o.target(), entry.dir, doc);
   });
 
   return () => {
     stopListen();
     stopGuard();
     stopAfter();
-    if (pending) finish(pending);
+    pending.forEach((entry) => entry.vt && finish(entry.vt));
+    pending.clear();
     if (latest) clear(latest);
   };
 }
