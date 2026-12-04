@@ -37,7 +37,9 @@ import { overviewPlace, overviewTabOf, type OverviewTab } from "@/lib/overviewTa
 import { sidePanelOf, threadPath, type SidePanel as Panel } from "./main/logic";
 import { provideActive } from "@/lib/active";
 import { goBackIf } from "@/lib/back";
+import { usePane } from "@/lib/layout";
 import { useIsWide } from "@/lib/media";
+import { sheetBox } from "@/lib/sheet";
 import { useNavMode } from "@/components/shell/nav";
 import { flushDrafts } from "@/lib/persist";
 import { useReminderAlerts } from "@/lib/reminders";
@@ -52,6 +54,8 @@ const router = useRouter();
 // The panel only shows from lg up (SidePanel); below that the chat has the whole width and a thread opens ThreadPage.
 const panelShown = useIsWide();
 const navMode = useNavMode();
+/** Below the desktop layout the library covers the page; across a hinge only the page's segment (as sheets do). */
+const pane = usePane();
 /** Without the list column or the thread panel (phones, short landscape windows) the overview is a sheet. */
 const overviewSheet = computed(() => overviewPlace(navMode.value, panelShown.value) === "sheet");
 const isActive = provideActive(() => props.active);
@@ -208,7 +212,9 @@ watchEffect(() => {
     <aside
       v-if="panel === 'library'"
       :aria-label="$t('资料库')"
-      class="fixed inset-0 z-30 flex flex-col bg-panel p-safe lg:static lg:p-0 lg:z-auto lg:h-full lg:w-[min(820px,56vw)] lg:min-w-[420px] lg:shrink-0 lg:border-l"
+      :class="['flex flex-col bg-panel', panelShown ? 'h-full w-[min(820px,56vw)] min-w-[420px] shrink-0 border-l' : 'fixed inset-0 z-30 p-safe']"
+      :style="panelShown ? undefined : sheetBox(pane)"
+      data-library-panel
     >
       <LibraryBrowser :pid="pid" variant="panel" :active="isActive" @close="setPanel('threads')" />
     </aside>

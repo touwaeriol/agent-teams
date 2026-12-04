@@ -16,12 +16,15 @@ import NavBar from "@/components/shell/NavBar.vue";
 import OverviewButton from "@/components/shell/OverviewButton.vue";
 import ProjectSwitcher from "@/components/shell/ProjectSwitcher.vue";
 import { useSingleColumn } from "@/components/shell/nav";
+import { useIsWide } from "@/lib/media";
 import { coordinatorState, waitingSummary, type SidePanel } from "./logic";
 
 const props = defineProps<{ project: ProjectView; coordinator?: CoordinatorView; threads: ThreadView[]; panel: SidePanel }>();
 const emit = defineEmits<{ panel: [panel: SidePanel]; schedules: []; overview: [] }>();
 const router = useRouter();
 const phone = useSingleColumn();
+/** The thread panel only exists in the desktop layout (not across a hinge, whatever the width). */
+const wide = useIsWide();
 const state = computed(() => coordinatorState(props.coordinator));
 const waiting = computed(() => waitingSummary(props.threads));
 const repos = computed(() => props.project.repos?.map((r) => r.repo).join(" · "));
@@ -49,9 +52,9 @@ const COMMANDS: Record<string, () => void> = {
     <span class="flex shrink-0 items-center gap-0.5">
       <OutlineButton :cid="coordinator?.conversation_id" />
       <RouterLink
-        v-if="waiting.count > 0 && waiting.first"
+        v-if="!wide && waiting.count > 0 && waiting.first"
         :to="`/projects/${project.id}/threads/${waiting.first.no}`"
-        class="mr-1.5 flex h-8 items-center rounded-full bg-[#FFF4EC] px-2.5 text-xs text-[#B4530B] lg:hidden"
+        class="mr-1.5 flex h-8 items-center rounded-full bg-[#FFF4EC] px-2.5 text-xs text-[#B4530B]"
       >
         {{ $t("等你 {count}", { count: waiting.count }) }}
       </RouterLink>
@@ -59,9 +62,9 @@ const COMMANDS: Record<string, () => void> = {
         <Library :stroke-width="1.8" />
       </IconButton>
       <IconButton
+        v-if="wide"
         :label="panel === 'threads' ? $t('收起讨论串') : $t('显示讨论串')"
         :active="panel === 'threads'"
-        class="max-lg:hidden"
         @click="emit('panel', panel === 'threads' ? 'none' : 'threads')"
       >
         <PanelRight :stroke-width="1.8" />
