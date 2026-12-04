@@ -127,7 +127,7 @@ onBeforeUnmount(() => listen(false));
       :data-mode="ptt ? 'hold' : 'click'"
       :class="
         cn(
-          'relative flex shrink-0 select-none items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-raised hover:text-foreground',
+          'tap-area relative flex shrink-0 select-none items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-raised hover:text-foreground',
           (phase === 'connecting' || phase === 'stopping') && 'bg-[#2F6FDB]/10 text-[#2F6FDB] hover:bg-[#2F6FDB]/20 hover:text-[#2F6FDB]',
           phase === 'recording' && 'bg-[#2F6FDB] text-white shadow-[0_0_0_3px_rgb(47_111_219/0.18)] hover:bg-[#2860C4] hover:text-white',
           phase === 'error' && 'text-destructive',
@@ -144,7 +144,7 @@ onBeforeUnmount(() => listen(false));
     >
       <span
         v-if="phase === 'recording'"
-        class="pointer-events-none absolute inset-0 rounded-full bg-[#2F6FDB]/40 motion-safe:animate-ping motion-reduce:hidden"
+        class="pointer-events-none absolute inset-0 rounded-full bg-[#2F6FDB]/40 motion-on:animate-ping motion-off:hidden"
         style="animation-duration: 1.6s"
         aria-hidden="true"
         data-testid="voice-pulse"

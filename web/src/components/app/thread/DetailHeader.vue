@@ -13,7 +13,7 @@ import type { ThreadView } from "@/api/views";
 import IconButton from "@/components/common/IconButton.vue";
 import { useSubtreeActive } from "@/lib/active";
 import { ctxThread } from "@/lib/contextAttrs";
-import { useIsMobile } from "@/lib/media";
+import { useSingleColumn } from "@/components/shell/nav";
 import { threadLook } from "@/lib/present";
 import { mainProgress, threadMark } from "@/lib/threadList";
 import NodeStatus from "../NodeStatus.vue";
@@ -38,7 +38,7 @@ const props = withDefaults(defineProps<{ thread: ThreadView; expand?: ExpandLink
 });
 const emit = defineEmits<{ back: []; close: []; view: [view: ThreadViewId] }>();
 const active = useSubtreeActive();
-const phone = useIsMobile();
+const phone = useSingleColumn();
 const look = computed(() => threadLook(props.thread));
 const mark = computed(() => threadMark(props.thread));
 const progress = computed(() => mainProgress(props.thread));

@@ -20,8 +20,10 @@ const props = withDefaults(
     menus?: boolean;
     filter?: ListFilter;
     folded?: Folded;
+    /** The thread open beside the list (a two-column layout): its row is marked. */
+    selected?: number | null;
   }>(),
-  { menus: false, waitingByThread: undefined, cardsByThread: undefined, filter: () => NO_FILTER, folded: () => ({ archived: true }) },
+  { menus: false, selected: null, waitingByThread: undefined, cardsByThread: undefined, filter: () => NO_FILTER, folded: () => ({ archived: true }) },
 );
 const emit = defineEmits<{ open: [no: number]; fold: [id: ListGroupId, folded: boolean] }>();
 const shown = computed(() => filterThreads(props.threads, props.filter, props.waitingByThread));
@@ -67,6 +69,7 @@ onBeforeUnmount(() => clearInterval(tick));
             :nest="rowNest(t, g.items)"
             :subs-folded="foldedSubs.has(t.no)"
             :cards="cardsByThread?.get(t.no)"
+            :selected="t.no === selected"
             @open="(no) => emit('open', no)"
             @toggle-subs="toggleSubs(t.no)"
           />

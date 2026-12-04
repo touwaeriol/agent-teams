@@ -1,6 +1,7 @@
 import typography from "@tailwindcss/typography";
 import animate from "tailwindcss-animate";
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 const token = (name: string) => `hsl(var(--${name}) / <alpha-value>)`;
 
@@ -13,7 +14,7 @@ export default {
       // md = the medium pane of lib/layout.ts (two columns from 700px); lg (1024) = expanded, the desktop layout.
       screens: { md: "700px" },
       fontFamily: {
-        sans: ["Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "sans-serif"],
+        sans: ["var(--font-sans)"], // per platform, styles/base.css
         mono: ["JetBrains Mono", "ui-monospace", "monospace"],
       },
       colors: {
@@ -42,5 +43,19 @@ export default {
       borderRadius: { lg: "var(--radius)", md: "calc(var(--radius) - 2px)", sm: "calc(var(--radius) - 4px)" },
     },
   },
-  plugins: [animate, typography],
+  plugins: [
+    animate,
+    typography,
+    // Reduced motion follows <html data-motion> (lib/motion.ts: the system setting or the user's choice in 外观);
+    // use these instead of motion-safe: / motion-reduce:, which only see the system setting.
+    plugin(({ addVariant }) => {
+      addVariant("motion-on", 'html[data-motion="full"] &');
+      addVariant("motion-off", 'html[data-motion="reduce"] &');
+      // Inside the shell's one-column layout (phones: ShellFrame sets data-single), where NavBar and the back button show.
+      addVariant("single", "[data-single] &");
+      // The page column (ShellFrame's [data-main], a `page` container) at least 640 wide, whatever the window: beside a
+      // rail and a list column a 1000px window leaves the page ~500. iOS 15 has no container queries: the window width.
+      addVariant("page-sm", ["@container page (min-width: 640px)", "@supports not (container-type: inline-size) { @media (min-width: 640px) { & } }"]);
+    }),
+  ],
 } satisfies Config;

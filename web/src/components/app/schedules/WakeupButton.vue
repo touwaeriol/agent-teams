@@ -6,11 +6,13 @@
  * wake-ups. One clock ticks for the pill and the rows. A wake-up still due a minute after its time
  * fetches the list again once; 管理全部 opens the 定时任务 dialog.
  */
+import { $t } from "@/i18n";
+import BottomSheet from "@/components/common/BottomSheet.vue";
 import { computed, provide, ref, watch } from "vue";
 import { useQueryClient } from "@tanstack/vue-query";
 import { keys, useThreadSchedules } from "@/api/queries";
 import { useSubtreeActive } from "@/lib/active";
-import { useIsMobile } from "@/lib/media";
+import { useSingleColumn } from "@/components/shell/nav";
 import { activeWakeups, wakeupPhase } from "@/lib/schedules";
 import { useNow } from "@/lib/useNow";
 import SchedulesDialog from "./SchedulesDialog.vue";
@@ -28,7 +30,7 @@ const items = computed(() => activeWakeups(Array.isArray(list.data.value) ? list
 const now = useNow(() => items.value.length > 0);
 provide(WAKEUP_NOW, now);
 
-const phone = useIsMobile();
+const phone = useSingleColumn();
 const here = computed(() => (props.place === "composer") === phone.value);
 const active = useSubtreeActive();
 const open = ref(false);
@@ -70,12 +72,9 @@ watch(waiting, (runs) => {
       </template>
       <WakeupList v-if="shown" :pid="pid" :items="items" :tasks="Boolean(onTask)" class="max-h-[min(440px,60vh)]" @task="openTask" @manage="openManage" />
     </el-popover>
-    <el-drawer v-if="phone && active" v-model="open" direction="btt" size="70%" append-to-body :with-header="false" class="!rounded-t-2xl" body-class="!p-0" @closed="shown = false">
-      <div class="flex h-full flex-col">
-        <div class="mx-auto mt-2 h-1 w-9 shrink-0 rounded bg-input" />
-        <WakeupList v-if="shown" :pid="pid" :items="items" :tasks="Boolean(onTask)" class="min-h-0 flex-1" @task="openTask" @manage="openManage" />
-      </div>
-    </el-drawer>
+    <BottomSheet v-if="phone && active" v-model:open="open" hide-close class="at-sheet-flush" :aria-label="$t('定时任务')" @closed="shown = false">
+      <WakeupList v-if="shown" :pid="pid" :items="items" :tasks="Boolean(onTask)" class="min-h-0 flex-1" @task="openTask" @manage="openManage" />
+    </BottomSheet>
   </template>
   <SchedulesDialog v-if="manageMounted" v-model:open="manage" :pid="pid" />
 </template>

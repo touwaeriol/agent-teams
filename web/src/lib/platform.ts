@@ -68,7 +68,7 @@ export function applyPlatform(root: HTMLElement, info: PlatformInfo): void {
   root.dataset.shell = info.shell;
 }
 
-let current: PlatformInfo = { platform: "desktop", shell: "browser" };
+let current: PlatformInfo | null = null;
 
 /** Detects once and marks <html>; call at startup before the app mounts. */
 export function initPlatform(win: Window = window): PlatformInfo {
@@ -77,7 +77,10 @@ export function initPlatform(win: Window = window): PlatformInfo {
   return current;
 }
 
-/** The platform and shell (fixed for the page's life). */
-export const usePlatform = (): Readonly<PlatformInfo> => current;
+/** The platform and shell (fixed for the page's life; detected on first use if initPlatform has not run). */
+export function usePlatform(): Readonly<PlatformInfo> {
+  current ??= typeof window === "undefined" ? { platform: "desktop", shell: "browser" } : detect(readEnv(window));
+  return current;
+}
 /** Phones and tablets: touch-sized controls, system font, native conventions. */
-export const isTouchPlatform = (info: PlatformInfo = current): boolean => info.platform !== "desktop";
+export const isTouchPlatform = (info: PlatformInfo = usePlatform()): boolean => info.platform !== "desktop";

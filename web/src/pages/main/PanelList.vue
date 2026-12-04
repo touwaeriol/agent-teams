@@ -21,8 +21,8 @@ import { cardsByThread } from "@/lib/pending";
 import { waitingIndex } from "./logic";
 
 const props = withDefaults(
-  defineProps<{ pid: string; threads: ThreadView[]; loading: boolean; userId: string; expanded?: boolean; sheet?: boolean; active?: boolean }>(),
-  { expanded: false, sheet: false, active: true },
+  defineProps<{ pid: string; threads: ThreadView[]; loading: boolean; userId: string; expanded?: boolean; sheet?: boolean; active?: boolean; selected?: number | null }>(),
+  { expanded: false, sheet: false, active: true, selected: null },
 );
 const emit = defineEmits<{ open: [no: number]; expand: []; library: [] }>();
 const router = useRouter();
@@ -113,7 +113,7 @@ watch(
     <Loading v-if="loading" />
     <template v-else>
       <DeliverableStrip v-if="!view.q.trim() && !filtering" :pid="pid" :folded="Boolean(folded.deliverables)" @fold="(v) => fold('deliverables', v)" @all="library" />
-      <ThreadList :threads="threads" :waiting-by-thread="index" :cards-by-thread="cards" :filter="filter" :folded="folded" menus @open="(no) => emit('open', no)" @fold="fold" />
+      <ThreadList :threads="threads" :waiting-by-thread="index" :cards-by-thread="cards" :filter="filter" menus :selected="selected" :folded="folded" @open="(no) => emit('open', no)" @fold="fold" />
     </template>
   </div>
 </template>

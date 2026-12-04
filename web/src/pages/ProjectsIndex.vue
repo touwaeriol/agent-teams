@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // /projects: every project as a card (pinned, then the others; archived ones dimmed), a search box
-// and 新建项目. Sessions are not listed here: they are made from 新建 and live in the sidebar.
+// and 新建项目. In the one-column layout (phones) the 项目 tab instead: NavBar's large title (+ opens 新项目 / 新会话 on
+// iOS; Android has a FAB) over ProjectList (grouped lists with the plain sessions, #107). Wider windows are unchanged.
 import { $t } from "@/i18n";
 import { FolderPlus, Plus, Search } from "lucide-vue-next";
 import { computed, ref } from "vue";
@@ -10,9 +11,15 @@ import { useProjects } from "@/api/queries";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import NavButton from "@/components/shell/NavButton.vue";
+import NewMenu from "@/components/shell/NewMenu.vue";
+import { ROUND_BUTTON } from "@/components/shell/shell";
+import ProjectList from "@/components/app/projects/ProjectList.vue";
+import { usePlatform } from "@/lib/platform";
 import { useBoardLink } from "@/components/shell/lastBoard";
 import { cn, timeAgo } from "@/lib/utils";
+import { useNavMode } from "@/components/shell/nav";
 import { projectGroups } from "./projects";
 
 const projects = useProjects();
@@ -20,12 +27,20 @@ const q = ref("");
 const searching = ref(false);
 const linkOf = useBoardLink();
 const prefetchOf = usePrefetchProjects();
+const mode = useNavMode();
+const android = usePlatform().platform === "android";
 const groups = computed(() => projectGroups(projects.data.value ?? [], q.value));
 const none = computed(() => (projects.data.value ?? []).every((p) => p.kind === "session"));
 </script>
 
 <template>
   <Loading v-if="projects.isLoading.value" class="h-full" />
+  <div v-else-if="!mode.list" class="flex min-h-full flex-col [&>*]:shrink-0">
+    <NavBar :title="$t('项目')" large>
+      <template v-if="!android" #right><NewMenu :button-class="ROUND_BUTTON" placement="bottom-end" /></template>
+    </NavBar>
+    <ProjectList :projects="projects.data.value ?? []" class="flex-1" />
+  </div>
   <main v-else class="px-4 pb-14 pt-4 sm:px-8 sm:pt-10">
     <div class="mx-auto flex max-w-[960px] flex-col gap-6">
       <div class="flex items-center gap-2">

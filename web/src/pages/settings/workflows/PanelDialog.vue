@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 插入多人会审: how many copies and on which agents, cross reviews (each copy reviewed on another
 // agent) or everyone reviews every copy, and the reviewers' agents. 插入 spreads it into plain steps.
+import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
 import { $t } from "@/i18n";
 import { computed, ref, watch } from "vue";
 import Field from "@/components/common/Field.vue";
@@ -36,7 +37,7 @@ function insert() {
 </script>
 
 <template>
-  <el-dialog v-model="open" :title="$t('插入多人会审')" width="min(480px, calc(100vw - 2rem))" append-to-body>
+  <AdaptiveSheet v-model:open="open" :align-center="false" plain-title :title="$t('插入多人会审')" class="" width="min(480px, calc(100vw - 2rem))">
     <div class="flex flex-col gap-4">
       <p class="text-xs leading-5 text-muted-foreground">{{ after ? $t("接在“{step}”后面：几个人各自独立做，再审核，最后开会合并。", { step: after }) : $t("几个人各自独立做，再审核，最后开会合并。插入后可以再改。") }}</p>
       <div class="grid grid-cols-2 gap-3">
@@ -91,5 +92,5 @@ function insert() {
       <el-button @click="open = false">{{ $t("取消") }}</el-button>
       <el-button type="primary" @click="insert">{{ $t("插入") }}</el-button>
     </template>
-  </el-dialog>
+  </AdaptiveSheet>
 </template>

@@ -1,5 +1,8 @@
 // The platform's shared building blocks (see README.md). Pages compose these and Element Plus
 // primitives instead of styling raw elements.
+export { default as ActionSheet } from "./ActionSheet.vue";
+export { default as AdaptiveSheet } from "./AdaptiveSheet.vue";
+export { default as BottomSheet } from "./BottomSheet.vue";
 export { default as Callout } from "./Callout.vue";
 export { default as Chip } from "./Chip.vue";
 export { default as Combobox } from "./Combobox.vue";
@@ -16,20 +19,26 @@ export { default as FormDialog } from "./FormDialog.vue";
 export { default as IconButton } from "./IconButton.vue";
 export { default as IconMenu } from "./IconMenu.vue";
 export { default as InfoDialog } from "./InfoDialog.vue";
+export { default as GroupedList } from "./GroupedList.vue";
 export { default as KeyValueList } from "./KeyValueList.vue";
+export { default as ListRow } from "./ListRow.vue";
 export { default as Loading } from "./Loading.vue";
 export { default as Logo } from "./Logo.vue";
 export { default as Page } from "./Page.vue";
 export { default as PageHeader } from "./PageHeader.vue";
 export { default as Panel } from "./Panel.vue";
 export { default as PickList } from "./PickList.vue";
+export { default as PullToRefresh } from "./PullToRefresh.vue";
 export { default as SplitLayout } from "./SplitLayout.vue";
 export { default as Spinner } from "./Spinner.vue";
 export { default as StatCard } from "./StatCard.vue";
 export { default as StatGrid } from "./StatGrid.vue";
 export { default as StatusBadge } from "./StatusBadge.vue";
+export { default as SwipeRow } from "./SwipeRow.vue";
 export { default as TagInput } from "./TagInput.vue";
 export { default as ToneDot } from "./ToneDot.vue";
+export type { SheetAction } from "./ActionSheet.vue";
+export type { SwipeAction } from "./SwipeRow.vue";
 export type { Column } from "./DataTable.vue";
 export type { Tone } from "./tone";
 export { errorText } from "@/api/mutations";

@@ -12,7 +12,7 @@ const live = computed(() => props.threads.filter((t) => !["done", "failed", "arc
 </script>
 
 <template>
-  <div v-if="live.length > 0" class="scroll-thin hidden gap-2 overflow-x-auto border-b border-[#EFEDE8] px-3 py-2.5 md:flex lg:hidden">
+  <div v-if="live.length > 0" class="hide-on-short-keyboard scroll-thin hidden gap-2 overflow-x-auto border-b border-[#EFEDE8] px-3 py-2.5 md:flex lg:hidden">
     <RouterLink v-for="t in live" :key="t.id" :to="`/projects/${pid}/threads/${t.no}`" v-bind="ctxThread({ project_id: pid, no: t.no })" class="flex h-8 shrink-0 items-center gap-1.5 rounded-full border bg-panel px-3 text-xs">
       <StateMark :look="{ tone: markTone(t), spin: threadLook(t).spin }" />#{{ t.no }} {{ t.title }}
     </RouterLink>

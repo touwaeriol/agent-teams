@@ -17,12 +17,13 @@ export type InboxItem =
 /** Projects with something waiting (the list's own count), so only those are asked for details. */
 export const projectsWaiting = (projects: ProjectView[]) => projects.filter((p) => p.waiting > 0 && !p.archived);
 
-/** How many things wait in total (the sidebar's 收件箱 badge, ProjectSidebar). */
-export const inboxCount = (projects: ProjectView[]) => projectsWaiting(projects).reduce((n, p) => n + p.waiting, 0);
-
 /** How many things wait on the user in one project's details (open questions to the user + threads to accept). */
 export const waitingCount = (w: Waiting | undefined) =>
   (w?.questions ?? []).filter((q) => q.audience === "user" && q.status === "open").length + (w?.reviews?.length ?? 0);
+
+/** The inbox badge: the items the inbox lists, a project whose details are not in yet counted by its own number. */
+export const inboxBadge = (entries: { project: Pick<ProjectView, "waiting">; waiting: Waiting | undefined }[]) =>
+  entries.reduce((n, e) => n + (e.waiting ? waitingCount(e.waiting) : e.project.waiting), 0);
 
 /** Every waiting item of the given projects, newest first. */
 export function inboxItems(entries: { project: ProjectView; waiting: Waiting | undefined }[]): InboxItem[] {

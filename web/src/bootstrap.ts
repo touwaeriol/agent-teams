@@ -8,6 +8,9 @@ import { endSessionOn401 } from "./api/session";
 import { startCache } from "./api/persistCache";
 import { DEFAULT_STALE_MS, trackFetches } from "./lib/liveCache";
 import { initClientRuntime } from "./lib/runtimeOrigin";
+import { installPageTransitions } from "./lib/transitions";
+import { installSelectionHaptics } from "./lib/haptics";
+import { usePlatform } from "./lib/platform";
 import App from "./App.vue";
 import i18n from "./i18n";
 import { makeRouter } from "./router";
@@ -40,10 +43,14 @@ endSessionOn401(queryClient);
 // opens the server picker and returns false.
 void Promise.all([initClientRuntime(), startCache(queryClient, __BUILD_ID__)]).then(([ready]) => {
   if (!ready) return;
-  createApp(App)
-    .use(i18n)
-    .use(createPinia())
-    .use(VueQueryPlugin, { queryClient })
-    .use(makeRouter(queryClient))
-    .mount("#app");
+  const router = makeRouter(queryClient);
+  const { platform, shell } = usePlatform();
+  // Push / pop transitions in the phone and tablet one-column layout (ShellFrame marks it data-single).
+  installPageTransitions(router, {
+    target: () => document.querySelector<HTMLElement>("[data-single] [data-main] > [data-scroller]"),
+    enabled: () => platform !== "desktop" && document.querySelector("[data-single]") !== null,
+    browserAnimatesHistory: platform === "ios" && shell === "browser",
+  });
+  if (platform !== "desktop") installSelectionHaptics();
+  createApp(App).use(i18n).use(createPinia()).use(VueQueryPlugin, { queryClient }).use(router).mount("#app");
 });

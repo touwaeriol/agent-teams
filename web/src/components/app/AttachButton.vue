@@ -22,7 +22,7 @@ function picked(e: Event) {
     type="button"
     :aria-label="$t('添加文件或照片')"
     :title="$t('添加文件或照片（也可以粘贴或拖进来）')"
-    class="flex shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-raised hover:text-foreground"
+    class="tap-area flex shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-raised hover:text-foreground"
     :style="{ width: `${size}px`, height: `${size}px` }"
     @click="input?.click()"
   >

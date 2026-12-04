@@ -1,8 +1,10 @@
 // Reordering a list by dragging its rows, with plain pointer events (no library):
 // a mouse drags after moving a few pixels; touch and pen drag after a long press, so a swipe still scrolls.
 // Rows carry data-drag-id inside a data-drag-group container; while dragging, `order` gives the
-// previewed order and the list re-renders live. On release a changed order goes to `onDrop`.
+// previewed order and the list re-renders live. On release a changed order goes to `onDrop`; a touch long press
+// released without moving goes to `onHold` (the row's menu, #107: one gesture for both, as on iOS).
 import { computed, onScopeDispose, ref } from "vue";
+import { haptic } from "./haptics";
 
 const MOUSE_SLOP = 4;
 const TOUCH_SLOP = 8;
@@ -25,12 +27,16 @@ interface Drag {
   id: string;
   start: readonly string[];
   ids: string[];
+  /** A touch long press: no pointer move yet past the slop since it began. */
+  held: boolean;
 }
 
 export interface DragSortOptions {
   /** False while dragging must not start (e.g. the list is filtered). */
   enabled: () => boolean;
   onDrop: (group: string, ids: string[], before: readonly string[]) => void;
+  /** A touch long press released where it began (no drag): open the row's menu. */
+  onHold?: (group: string, id: string) => void;
 }
 
 export function useDragSort(opts: DragSortOptions) {
@@ -67,7 +73,11 @@ export function useDragSort(opts: DragSortOptions) {
     const swallow = (e: Event) => d.container.contains(e.target as Node) && (e.preventDefault(), e.stopPropagation());
     window.addEventListener("click", swallow, { capture: true, once: true });
     setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), CLICK_GRACE_MS);
-    if (commit && d.ids.join() !== d.start.join()) opts.onDrop(d.group, d.ids, d.start);
+    const moved = d.ids.join() !== d.start.join();
+    if (commit && moved) {
+      haptic("light");
+      opts.onDrop(d.group, d.ids, d.start);
+    } else if (commit && d.held) opts.onHold?.(d.group, d.id);
   }
 
   /** pointerdown on a row: `ids` are the group's rows in their current order. */
@@ -79,8 +89,8 @@ export function useDragSort(opts: DragSortOptions) {
     const x0 = e.clientX;
     const y0 = e.clientY;
     const begin = () => {
-      drag.value = { container, group, id, start: [...ids], ids: [...ids] };
-      if (!mouse) navigator.vibrate?.(10);
+      drag.value = { container, group, id, start: [...ids], ids: [...ids], held: !mouse };
+      if (!mouse) haptic("medium");
     };
     const timer = mouse ? undefined : setTimeout(begin, LONG_PRESS_MS);
     const move = (ev: PointerEvent) => {
@@ -88,7 +98,9 @@ export function useDragSort(opts: DragSortOptions) {
       const far = Math.hypot(ev.clientX - x0, ev.clientY - y0) > (mouse ? MOUSE_SLOP : TOUCH_SLOP);
       if (!drag.value && far && !mouse) return finish(false); // a swipe: let it scroll
       if (!drag.value && far) begin();
-      if (drag.value) follow(ev.clientY);
+      if (!drag.value) return;
+      if (far) drag.value.held = false;
+      follow(ev.clientY);
     };
     const up = (ev: PointerEvent) => ev.pointerId === e.pointerId && finish(true);
     const cancel = (ev: PointerEvent) => ev.pointerId === e.pointerId && finish(false);

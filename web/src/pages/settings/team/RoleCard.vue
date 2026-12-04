@@ -2,6 +2,7 @@
 // One role template: name and tier, count, menu (编辑详情 / 删除岗位), the agent configurations
 // (AgentPlanList: runtime, model typed by hand, candidate nodes, on/off), the rule line,
 // look, skills, MCP servers and remote servers, and (members) permission mode. Emits patches; the page keeps the draft.
+import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
 import { MoreHorizontal } from "lucide-vue-next";
 import { computed, ref } from "vue";
@@ -46,7 +47,7 @@ function save(r: RoleView) {
 </script>
 
 <template>
-  <article class="flex flex-col gap-3.5 rounded-[14px] border bg-panel p-[18px]">
+  <Card as="article" class="gap-3.5 p-[18px]">
     <div class="flex items-start justify-between gap-2.5">
       <div class="flex flex-col gap-1">
         <span class="flex items-center gap-2">
@@ -97,5 +98,5 @@ function save(r: RoleView) {
     <PermissionField v-if="member && !isReadOnly(role)" :role="role" @change="(p) => emit('change', p)" />
     <CommandEditor :role="role" @change="(p) => emit('change', p)" />
     <RoleDialog v-model:open="editing" :role="role" @save="save" />
-  </article>
+  </Card>
 </template>

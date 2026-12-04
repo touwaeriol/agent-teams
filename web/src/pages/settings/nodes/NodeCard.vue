@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // One machine: name, online pill, meta, actions (重新检测 / 设置 / 更新 / 重新生成令牌 / 移除), the update line, the slot bar,
 // runtime boxes (install and login state as the daemon reported, subscription quota under each) and the sessions running there.
+import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, onBeforeUnmount, ref } from "vue";
@@ -79,7 +80,7 @@ const upgrade = useAction((mode: "wait_idle" | "now" | "cancel") => nodeActions.
 </script>
 
 <template>
-  <article class="flex flex-col gap-3.5 rounded-[14px] border bg-panel px-5 py-[18px]">
+  <Card as="article" class="gap-3.5 px-5 py-[18px]">
     <div class="flex flex-wrap items-center justify-between gap-2.5">
       <span class="flex flex-wrap items-center gap-2.5">
         <span class="font-mono text-[17px] font-semibold">{{ node.name }}</span>
@@ -176,5 +177,5 @@ const upgrade = useAction((mode: "wait_idle" | "now" | "cancel") => nodeActions.
     </div>
     <NodeSessions v-if="node.online" :node-id="node.id" />
     <NodeSettings v-model:open="configuring" :node="node" />
-  </article>
+  </Card>
 </template>

@@ -4,11 +4,15 @@
 //   medium    700 – 1023   two columns: list + detail (small tablets, unfolded foldables)
 //   expanded  ≥ 1024       the desktop layout
 // Two viewport segments win over the width: side by side (a vertical hinge: dual screens, a
-// foldable in book posture) is two columns with the hinge left empty; stacked (a horizontal fold:
-// tabletop posture) is one column with content above the fold and actions below it.
+// foldable in book posture) puts the list in the left segment and the page in the right one; stacked
+// (a horizontal fold: tabletop posture) the page above the fold and the list with the tab bar below it.
+// Either way nothing sits in the hinge (foldBoxes places the shell's columns, sheetBox the sheets).
 // usePane() is live (resize, segment and posture changes; folding a phone does not always fire
 // orientationchange); the same state is mirrored to <html data-pane data-fold data-posture> for CSS.
-import { readonly, ref, type Ref } from "vue";
+// In the Android app the shell's fold (Jetpack WindowManager, lib/host.ts) wins over the browser
+// APIs, which a WebView may not have.
+import { readonly, ref, type CSSProperties, type Ref } from "vue";
+import { HOST_DISPLAY_EVENT, hostDisplay } from "./host";
 
 export type Pane = "compact" | "medium" | "expanded";
 /** The hinge between two viewport segments, if the window spans one. */
@@ -74,14 +78,15 @@ type SegmentWindow = Window & {
   navigator: Navigator & { devicePosture?: { type?: string } & EventTarget };
 };
 
-/** The window as layout sees it (Viewport Segments API: window.viewport, older Chromium visualViewport). */
+/** The window as layout sees it (the app shell, then the Viewport Segments API: window.viewport, older Chromium visualViewport). */
 export function readViewport(win: Window = window): ViewportInfo {
   const w = win as SegmentWindow;
+  const host = hostDisplay(win);
   return {
     width: w.innerWidth,
     height: w.innerHeight,
-    segments: w.viewport?.segments ?? w.visualViewport?.segments ?? null,
-    posture: w.navigator.devicePosture?.type,
+    segments: host.segments ?? w.viewport?.segments ?? w.visualViewport?.segments ?? null,
+    posture: host.posture ?? w.navigator.devicePosture?.type,
   };
 }
 
@@ -106,11 +111,13 @@ export function trackPane(win: Window = window): () => void {
     .filter(() => typeof w.matchMedia === "function")
     .map((q) => w.matchMedia(q));
   w.addEventListener("resize", update);
+  w.addEventListener(HOST_DISPLAY_EVENT, update);
   segmentQueries.forEach((mq) => mq.addEventListener?.("change", update));
   w.navigator.devicePosture?.addEventListener("change", update);
   update();
   stop = () => {
     w.removeEventListener("resize", update);
+    w.removeEventListener(HOST_DISPLAY_EVENT, update);
     segmentQueries.forEach((mq) => mq.removeEventListener?.("change", update));
     w.navigator.devicePosture?.removeEventListener("change", update);
     stop = null;
@@ -122,4 +129,20 @@ export function trackPane(win: Window = window): () => void {
 export function usePane(): Readonly<Ref<PaneInfo>> {
   if (!stop && typeof window !== "undefined") trackPane(window);
   return readonly(state) as Readonly<Ref<PaneInfo>>;
+}
+
+/** Across a hinge, where the shell's columns go (#107 §3): side by side the list fills the first segment and the page
+ * the second; stacked the page is on top and the list (with the tab bar) below. The hinge between them stays empty.
+ * The DOM order never changes (only `order`), so the page is not remounted when the device folds. */
+export function foldBoxes(info: Pick<PaneInfo, "fold" | "segments">): { frame: CSSProperties; list: CSSProperties; page: CSSProperties } | null {
+  const [a, b] = info.segments;
+  if (info.fold === "none" || !a || !b) return null;
+  if (info.fold === "side-by-side") {
+    return { frame: {}, list: { width: `${a.width}px` }, page: { flex: "none", width: `${b.width}px`, marginLeft: `${b.x - a.x - a.width}px` } };
+  }
+  return {
+    frame: { flexDirection: "column" },
+    list: { width: "100%", height: `${b.height}px`, marginTop: `${b.y - a.y - a.height}px` },
+    page: { flex: "none", order: -1, height: `${a.height}px` },
+  };
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 团队岗位: role templates (coordinator → lead → members) edited as one draft and saved together,
 // presets, a YAML view, then the skill and plugin libraries. Each role names its model by hand.
+import Card from "@/components/app/Card.vue";
 import { $t, serverText } from "@/i18n";
 import { computed, ref, watch } from "vue";
 import { roles as roleActions } from "@/api/actions";
@@ -15,7 +16,7 @@ import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import Loading from "@/components/common/Loading.vue";
 import Spinner from "@/components/common/Spinner.vue";
 import ApplyRoleServers from "@/components/app/servers/ApplyRoleServers.vue";
-import NavButton from "@/components/shell/NavButton.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { agentFieldErrors } from "@/lib/agents";
 import { DEFAULT_MAX_COUNT, fromPreset, LEVEL, newRole, roleProblems, sortRoles } from "@/lib/roles";
 import PresetMenu from "./team/PresetMenu.vue";
@@ -70,14 +71,14 @@ const PILL = "rounded-full px-2.5 py-1";
 </script>
 
 <template>
+  <NavBar :title="$t('团队岗位')" />
   <Loading v-if="!draft" class="h-full" />
-  <main v-else class="px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
+  <main v-else class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex flex-wrap items-end justify-between gap-3">
         <div class="flex items-start gap-1">
-          <NavButton />
           <div class="flex flex-col gap-1.5">
-            <h1 class="text-2xl font-semibold">{{ $t("团队岗位") }}</h1>
+            <h1 class="text-2xl font-semibold single:hidden">{{ $t("团队岗位") }}</h1>
             <p class="max-w-[640px] text-[13px] leading-[22px] text-muted-foreground">{{ $t("每个项目有一个项目统筹；每开一个讨论串配一个组长；成员按下面的岗位人数常驻每个项目，所有讨论串共用。") }}</p>
           </div>
         </div>
@@ -93,7 +94,7 @@ const PILL = "rounded-full px-2.5 py-1";
           </template>
         </div>
       </header>
-      <section class="flex flex-wrap items-center gap-2 rounded-xl border bg-panel px-3.5 py-3 text-[13px]">
+      <Card class="flex-row flex-wrap items-center gap-2 rounded-xl px-3.5 py-3 text-[13px]">
         <span class="font-semibold">{{ $t("层级") }}</span>
         <span :class="PILL" :style="{ background: LEVEL.coordinator.bg, color: LEVEL.coordinator.fg }">{{ $t("项目统筹 · 每项目 1 个") }}</span>
         <span class="text-[#8A877F]">→</span>
@@ -101,7 +102,7 @@ const PILL = "rounded-full px-2.5 py-1";
         <span class="text-[#8A877F]">→</span>
         <span :class="PILL" :style="{ background: LEVEL.member.bg, color: LEVEL.member.fg }">{{ $t("成员 · 每项目按岗位编制") }}</span>
         <span class="basis-full text-xs text-muted-foreground">{{ $t("成员是项目的固定编制：岗位人数就是每个项目配几个，所有讨论串共用、轮流领任务队列里的活；人手不够就加人数。") }}</span>
-      </section>
+      </Card>
       <Callout v-for="w in warnings" :key="`${w.role}-${w.message}`" tone="warn">{{ w.role ? `${w.role}：` : "" }}{{ serverText(w.text, w.message) }}</Callout>
       <Callout v-if="dirty && problems.length > 0" tone="warn">{{ problems.join("；") }}</Callout>
       <StaffPanel v-if="!yaml" :roles="draft" :saved="saved" @add="addStaff" />

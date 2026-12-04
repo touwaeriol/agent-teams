@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
 /** One standalone repository, styled like ServerCard: URL, credential, access, default branch, host key,
  * projects; 测试连接 / 编辑 / 重置主机密钥 / 删除. */
@@ -32,7 +33,7 @@ const TONE = { ok: "text-ok", warn: "text-warn", bad: "text-bad" } as const;
 </script>
 
 <template>
-  <article class="flex flex-col gap-3 rounded-[14px] border bg-panel px-5 py-[18px]" :data-git-repo="repo.slug">
+  <Card as="article" class="gap-3 px-5 py-[18px]" :data-git-repo="repo.slug">
     <div class="flex flex-wrap items-center justify-between gap-2.5">
       <span class="flex min-w-0 flex-wrap items-center gap-2.5">
         <span class="font-mono text-[17px] font-semibold">{{ title }}</span>
@@ -105,5 +106,5 @@ const TONE = { ok: "text-ok", warn: "text-warn", bad: "text-bad" } as const;
       </div>
     </dl>
     <TestResult v-if="result" :result="result" />
-  </article>
+  </Card>
 </template>

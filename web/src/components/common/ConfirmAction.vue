@@ -2,9 +2,12 @@
 // Asks before doing something that cannot be undone. Uncontrolled: renders its own trigger
 // (default: a 删除 button; `icon-only` = a bare trash icon; the default slot replaces the label).
 // Controlled (opened from a menu item): pass `v-model:open` and no trigger is drawn.
+// A dialog on the desktop; an action sheet on phones and tablets (the action in red when it destroys).
 import { $t } from "@/i18n";
 import { Trash2 } from "lucide-vue-next";
+import { useSheetForm } from "@/lib/sheet";
 import { computed, ref } from "vue";
+import ActionSheet from "./ActionSheet.vue";
 
 const props = withDefaults(
   defineProps<{ title: string; description?: string; confirmLabel?: string; variant?: "danger" | "primary" | "default"; size?: "small" | "default"; iconOnly?: string; open?: boolean }>(),
@@ -17,6 +20,8 @@ const shown = computed({
   get: () => (controlled.value ? Boolean(props.open) : local.value),
   set: (v: boolean) => (controlled.value ? emit("update:open", v) : (local.value = v)),
 });
+const form = useSheetForm();
+const actions = computed(() => [{ key: "confirm", label: props.confirmLabel, danger: props.variant === "danger" }]);
 function confirm() {
   shown.value = false;
   emit("confirm");
@@ -38,7 +43,8 @@ function confirm() {
       <slot><Trash2 /> {{ confirmLabel }}</slot>
     </el-button>
   </template>
-  <el-dialog align-center v-model="shown" class="at-dialog w-[calc(100%-2rem)] max-w-lg" width="32rem" :show-close="false" append-to-body role="alertdialog">
+  <ActionSheet v-if="form !== 'dialog'" v-model:open="shown" :title="title" :description="description" :actions="actions" @select="emit('confirm')" />
+  <el-dialog v-else align-center v-model="shown" class="at-dialog w-[calc(100%-2rem)] max-w-lg" width="32rem" :show-close="false" append-to-body role="alertdialog">
     <template #header>
       <div class="flex flex-col gap-2">
         <h2 class="text-lg font-semibold">{{ title }}</h2>

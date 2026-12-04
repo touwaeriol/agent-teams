@@ -42,6 +42,64 @@
     --safe-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
     --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
     --safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+
+    /* Platform (lib/platform.ts, <html data-platform>): the desktop keeps Inter and its sizes; phones
+       and tablets get the system font, touch-sized targets and native motion — by platform, not width. */
+    --font-sans: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    /* Text scale: the Android shell writes the system font scale here (iOS follows Dynamic Type below). */
+    --fs: 1;
+    /* Smallest touch target (iOS 44pt, Material 48dp); 0 on the desktop (.tap / .tap-area in index.css). */
+    --touch-min: 0px;
+    /* Motion (#107 design §4), one set for every transition: page push / pop (lib/transitions.ts), sheets rising and
+       settling (BottomSheet, ActionSheet), rows springing back (SwipeRow, PullToRefresh), anything leaving, and the
+       fades that replace movement when motion is reduced. Android overrides the page pair below. */
+    --motion-push: 400ms;
+    --ease-push: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --motion-pop: 290ms;
+    --ease-pop: cubic-bezier(0.3, 0, 0.8, 0.15);
+    --motion-sheet: 420ms;
+    --motion-settle: 340ms;
+    --ease-spring: cubic-bezier(0.2, 0.9, 0.25, 1.04);
+    --motion-exit: 280ms;
+    --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+    --motion-fade: 180ms;
+    --motion-fade-out: 150ms;
+  }
+  [data-platform="ios"] {
+    --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    --touch-min: 44px;
+  }
+  [data-platform="android"] {
+    --font-sans: Roboto, "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+    --touch-min: 48px;
+    --motion-push: 300ms;
+    --ease-push: cubic-bezier(0.05, 0.7, 0.1, 1); /* M3 emphasized decelerate */
+    --motion-pop: 210ms;
+  }
+  /* Root size = the system's text size × the user's choice in 外观 (--fs-user, lib/fontScale.ts; iOS gets the
+     product inline there, since Dynamic Type below cannot be multiplied in CSS). */
+  html { font-size: calc(100% * var(--fs) * var(--fs-user, 1)); }
+  /* iOS Dynamic Type: the root size follows the system text size setting (17px by default). */
+  @supports (font: -apple-system-body) {
+    /* The shorthand also resets line-height and weight: restore preflight's 1.5. */
+    html[data-platform="ios"] { font: -apple-system-body; font-family: var(--font-sans); line-height: 1.5; }
+  }
+  /* Reduced motion (the system setting or 外观, lib/motion.ts → <html data-motion="reduce">): no movement,
+     scaling or smooth scrolling; transitions end at once. Finger-driven gestures are unaffected (they
+     are not transitions); progress marks (index.css), .at-fade (the fade that replaces movement) and loading spinners (ours, Element's .is-loading and v-loading) keep turning. */
+  html[data-motion="reduce"] { scroll-behavior: auto; }
+  html[data-motion="reduce"] *,
+  html[data-motion="reduce"] *::before,
+  html[data-motion="reduce"] *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+  }
+  html[data-motion="reduce"] :not(.at-spin, .at-halo, .at-fade, .animate-spin, .is-loading, .el-loading-spinner .circular, .el-loading-spinner .path),
+  html[data-motion="reduce"] ::before,
+  html[data-motion="reduce"] ::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
   }
   /* The on-screen keyboard covers the home indicator: no bottom inset while it is up (lib/visualViewport.ts). */
   html[data-keyboard] { --safe-bottom: 0px; }
@@ -84,6 +142,10 @@
      contain:layout makes it the containing block of the app's own position:fixed sheets too. */
   #app { position: fixed; inset-inline: 0; top: var(--vv-top, 0px); height: var(--vv-height, 100vh); overflow-y: auto; contain: layout; }
   @supports (height: 100dvh) { #app { height: var(--vv-height, 100dvh); } }
+  /* iOS app: the Keyboard plugin reports the keyboard as its animation starts, so the box follows it with the
+     keyboard's own timing (≈ UIKit's keyboard curve) instead of jumping ahead and leaving a gap; only while the keyboard
+     comes up or goes down (data-keyboard-moving, lib/visualViewport.ts), never on a rotation (reduced motion: instant). */
+  html[data-platform="ios"][data-shell="app"][data-keyboard-moving] #app { transition: height 250ms cubic-bezier(0.38, 0.7, 0.125, 1); }
   body { @apply bg-background text-foreground font-sans antialiased text-sm; }
   ::selection { background: hsl(var(--brand) / 0.25); }
 }

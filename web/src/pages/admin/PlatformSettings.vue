@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
 /** Platform switches: registration open, per-user node and running-thread limits, and the address
  * nodes register with (the backend itself, not a CDN in front of it). */
@@ -25,7 +26,7 @@ function saveNodeURL() {
 
 <template>
   <Loading v-if="!settings.data.value" />
-  <section v-else class="flex flex-wrap items-center gap-6 rounded-[14px] border bg-panel px-5 py-[18px]">
+  <Card v-else class="flex-row flex-wrap items-center gap-6 px-5 py-[18px]">
     <label class="flex items-center gap-2.5">
       <el-switch :model-value="settings.data.value.registration_open" @change="(v: string | number | boolean) => put({ registration_open: Boolean(v) })" />
       {{ $t("开放注册") }}
@@ -49,5 +50,5 @@ function saveNodeURL() {
         {{ $t("新节点的安装命令、Docker 命令、安装脚本和 Docker 部署说明都用这个地址连接后端。网站前面有 CDN 或转发节点时，这里填后端自己的域名。留空就用 {node_url_default}（服务器环境变量没配时，就是打开页面用的域名）。已注册的节点不受影响。", { node_url_default: settings.data.value.node_url_default }) }}
       </p>
     </div>
-  </section>
+  </Card>
 </template>

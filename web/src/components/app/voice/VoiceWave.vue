@@ -2,15 +2,16 @@
 /**
  * Live microphone level beside the mic button: a row of thin bars, the newest on the right (next to
  * the button), scrolling left 20 times a second. Silence is a row of dots; speech makes the bars
- * jump. With prefers-reduced-motion the bars don't scroll or animate:
+ * jump. With reduced motion (lib/motion.ts) the bars don't scroll or animate:
  * they all show the current level, updated a few times a second.
  */
 import { onBeforeUnmount, ref, watch } from "vue";
+import { prefersReducedMotion } from "@/lib/motion";
 import { barHeight, WAVE_TICK_MS } from "./wave";
 
 const props = withDefaults(defineProps<{ level: number; bars?: number; max?: number }>(), { bars: 12, max: 18 });
 
-const reduced = typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+const reduced = prefersReducedMotion();
 const levels = ref<number[]>(Array.from({ length: props.bars }, () => 0));
 
 // Sampled on our own clock rather than on change: a level that stays put (true silence) still

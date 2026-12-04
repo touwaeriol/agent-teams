@@ -25,7 +25,7 @@ const name = computed(() => props.coordinator?.employee.name ?? "leader");
 </script>
 
 <template>
-  <div class="shrink-0 bg-background px-3 pb-3 sm:px-6 sm:pb-5">
+  <div class="shrink-0 bg-background px-3 pb-3 page-sm:px-6 page-sm:pb-5">
     <Composer
       id="boss"
       class="mx-auto max-w-[700px]"
@@ -42,7 +42,7 @@ const name = computed(() => props.coordinator?.employee.name ?? "leader");
           v-if="coordinatorBusy(coordinator)"
           type="button"
           :aria-label="$t('停止')"
-          class="flex size-8 items-center justify-center rounded-lg border border-input bg-white dark:bg-well"
+          class="tap-area flex size-8 items-center justify-center rounded-lg border border-input bg-white dark:bg-well"
           @click="stop.mutate()"
         >
           <Square class="size-3 fill-current" />

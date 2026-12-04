@@ -188,7 +188,7 @@ describe("in-progress marks spin", () => {
   it("rotates with CSS and only breathes with reduced motion", () => {
     const css = readFileSync(path.resolve(__dirname, "../styles/index.css"), "utf8");
     expect(css).toMatch(/\.at-spin\s*{\s*animation:\s*at-spin/);
-    expect(css).toMatch(/prefers-reduced-motion: reduce\)\s*{\s*\.at-spin\s*{\s*animation:\s*at-breathe/);
+    expect(css).toMatch(/html\[data-motion="reduce"\] \.at-spin\s*{\s*animation:\s*at-breathe/); // lib/motion.ts: system setting or 外观
   });
 });
 

@@ -9,7 +9,7 @@
 :root,
 html.dark {
   --at-mix-base: hsl(var(--panel));
-  --el-font-family: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --el-font-family: var(--font-sans);
   --el-font-size-base: 14px;
   --el-font-size-small: 13px;
   --el-font-size-extra-small: 12px;
@@ -123,8 +123,10 @@ html.dark {
 /* Icon + label 8px apart (React Button gap-2): the label lives in an inner span. */
 .el-button > span { display: inline-flex; align-items: center; gap: 8px; }
 .el-button--small { height: 32px; padding: 0 12px; font-size: 13px; border-radius: var(--radius); }
-.el-button--large { height: 42px; padding: 0 20px; }
-.el-button.is-circle { width: 36px; padding: 0; }
+/* max(…, --touch-min): the desktop keeps its size (--touch-min is 0 there); touch platforms reach the minimum, and
+   large stays above the default button there. */
+.el-button--large { height: max(42px, calc(var(--touch-min) + 6px)); padding: 0 20px; }
+.el-button.is-circle { width: max(36px, var(--touch-min)); height: max(36px, var(--touch-min)); padding: 0; }
 .el-button svg { width: 16px; height: 16px; flex-shrink: 0; }
 .el-button--primary {
   --el-button-font-weight: 600;
@@ -328,13 +330,13 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
 .dark .at-input-white .el-textarea__inner { background: hsl(var(--well)); }
 
 /* TagInput: well background, raised monospace chips. */
-.at-tag-input.el-input-tag { min-height: 40px; padding: 6px 8px; background: hsl(var(--well)); box-shadow: 0 0 0 1px hsl(var(--input)) inset; }
+.at-tag-input.el-input-tag { min-height: max(40px, var(--touch-min)); padding: 6px 8px; background: hsl(var(--well)); box-shadow: 0 0 0 1px hsl(var(--input)) inset; }
 .at-tag-input.el-input-tag.is-focused { box-shadow: 0 0 0 1px hsl(var(--input)) inset, 0 0 0 2px hsl(var(--ring) / 0.6); }
 .at-tag-input .el-tag { height: 22px; padding: 0 8px; border: 0; border-radius: calc(var(--radius) - 4px); background: hsl(var(--raised)); color: hsl(var(--foreground)); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; }
 .at-tag-input .el-tag .el-tag__close { color: hsl(var(--muted-foreground)); }
 
 /* Combobox: the trigger is a text box (no caret rotation), rows show a hint on the right. */
-.at-combobox .el-select__wrapper { min-height: 40px; }
+.at-combobox .el-select__wrapper { min-height: max(40px, var(--touch-min)); }
 .at-combobox .el-select__caret { transform: none; width: 16px; height: 16px; color: hsl(var(--muted-foreground)); }
 .at-combobox--mono .el-select__input,
 .at-combobox--mono .el-select__placeholder { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 13px; }
@@ -348,7 +350,8 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
 .at-dialog-flush .el-dialog__body { display: flex; flex: 1; min-height: 0; padding: 0; }
 /* The body is a row flex box: its children must be allowed to shrink below their content width,
    or one long unbreakable line (a truncated name, a path, a URL) widens the dialog past its edge. */
-.at-dialog-flush .el-dialog__body > * { min-width: 0; }
+.at-dialog-flush .el-dialog__body > *,
+.at-dialog-flush .el-dialog__body > [data-sheet-host] > * { min-width: 0; }
 
 /* Menu extras: a grey shortcut or time at the right end of an item, and a submenu row. */
 .at-kbd {
@@ -369,7 +372,7 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
    the wrapper: the Element Plus chunk's CSS can load after this file in the build. */
 .el-image-viewer__wrapper .el-image-viewer__mask { opacity: 0.8; }
 .el-image-viewer__wrapper .el-image-viewer__progress {
-  bottom: 88px;
+  bottom: calc(88px + var(--safe-bottom));
   padding: 2px 10px;
   border-radius: 999px;
   background: rgb(0 0 0 / 0.55);
@@ -378,7 +381,12 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
   opacity: 1;
 }
 /* 复制图片: the same round button as ×, one slot to its left. */
-.el-image-viewer__wrapper .el-image-viewer__btn.at-viewer-copy { right: 96px; }
+.el-image-viewer__wrapper .el-image-viewer__btn.at-viewer-copy { right: calc(96px + var(--safe-right)); }
+/* The full-screen viewer's buttons keep off the notch / Dynamic Island in landscape and the home indicator (--safe-*). */
+.el-image-viewer__wrapper .el-image-viewer__close { top: calc(40px + var(--safe-top)); right: calc(40px + var(--safe-right)); }
+.el-image-viewer__wrapper .el-image-viewer__prev { left: calc(40px + var(--safe-left)); }
+.el-image-viewer__wrapper .el-image-viewer__next { right: calc(40px + var(--safe-right)); }
+.el-image-viewer__wrapper .el-image-viewer__actions { bottom: calc(30px + var(--safe-bottom)); }
 /* A textarea drawn as part of its box (the new-session box): no well, no ring, no padding. */
 .at-bare-textarea .el-textarea__inner,
 .at-bare-textarea .el-textarea__inner:focus { background: transparent; box-shadow: none !important; padding: 4px 0; }
@@ -393,3 +401,16 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
 .el-drawer.btt { padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); }
 .el-drawer.ttb { padding: var(--safe-top) var(--safe-right) 0 var(--safe-left); }
 .el-overlay-dialog, .el-overlay-message-box { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+
+/* Phones and tablets: default-size buttons, inputs and selects reach the touch minimum (--touch-min,
+   base.css). html[…] (0,1,1) also beats the `html.dark` block above; the :where() rules keep the
+   specificity of the 36/40px rules they follow, so small sizes and the compact .at-select-* stay. */
+html[data-platform="ios"],
+html[data-platform="android"] { --el-component-size: var(--touch-min); }
+:where(html[data-platform="ios"], html[data-platform="android"]) .el-button:where(:not(.el-button--small, .el-button--large, .is-circle, .is-text, .is-link)) { height: var(--touch-min); }
+:where(html[data-platform="ios"], html[data-platform="android"]) .el-input:where(:not(.el-input--small)) { --el-input-height: var(--touch-min); }
+:where(html[data-platform="ios"], html[data-platform="android"]) .el-select__wrapper { min-height: var(--touch-min); }
+
+/* The checked segment of el-radio-group sits on --primary (near white in the dark theme): its text follows
+   (Element sets the variable on .el-radio-button itself, so it is overridden there). */
+.el-radio-button { --el-radio-button-checked-text-color: hsl(var(--primary-foreground)); }

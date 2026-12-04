@@ -24,7 +24,7 @@ const groups = computed(() => (snapshot.data.value ? staffGroups(snapshot.data.v
   <Card id="project-staff" class="scroll-mt-4 gap-3">
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="flex flex-col gap-1">
-        <span class="font-semibold">{{ $t("项目编制") }}</span>
+        <span class="at-card-title font-semibold">{{ $t("项目编制") }}</span>
         <span class="text-xs leading-5 text-muted-foreground">{{ $t("成员是项目的固定员工，所有讨论串共用；统筹和组长是管理岗，不算编制。编制按岗位定、所有项目一样：“加一人”把这个岗位的编制加一，保存后每个项目都按新编制配齐。") }}</span>
       </div>
       <el-select v-if="(projects.data.value ?? []).length > 1" v-model="pid" class="at-select-36 at-text-13 !w-56" :aria-label="$t('项目')">

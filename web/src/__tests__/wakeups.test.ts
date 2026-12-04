@@ -12,6 +12,7 @@ import ComposerTop from "@/components/app/outline/ComposerTop.vue";
 import WakeupButton from "@/components/app/schedules/WakeupButton.vue";
 import WakeupList from "@/components/app/schedules/WakeupList.vue";
 import { activeWakeups, countdown, wakeupPhase } from "@/lib/schedules";
+import { resizeWindow } from "./fixtures";
 
 const NOW = Date.parse("2026-12-01T01:00:00Z");
 const at = (ms: number) => new Date(NOW + ms).toISOString();
@@ -35,6 +36,7 @@ const calls = (spy: ReturnType<typeof api>, method: string, re: RegExp) => spy.m
 
 function screen(phone: boolean) {
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width") ? phone : !phone, addEventListener() {}, removeEventListener() {} }));
+  resizeWindow(phone ? 390 : 1440);
 }
 
 function mountWith(c: Component, props: Record<string, unknown>) {
