@@ -99,13 +99,19 @@ func TestSoftUpstreamWithoutMergeFeature(t *testing.T) {
 		!strings.Contains(open.FirstMessage.Text, "o/r：提交 11111111，还没并入你的分支：开工前先 git fetch，再 git merge "+reviewedSHA) {
 		t.Fatalf("brief without merge feature:\n%s", open.FirstMessage.Text)
 	}
+	noMergeItems(t, rw.n)
+}
+
+// noMergeItems drains the git.prepare frames sent so far and fails on any with merge items.
+func noMergeItems(t *testing.T, n *nodetest.Node) {
+	t.Helper()
 	for {
-		f, ok := takeNow(rw.n, protocol.TypeGitPrepare)
+		f, ok := takeNow(n, protocol.TypeGitPrepare)
 		if !ok {
-			break
+			return
 		}
 		if strings.Contains(string(f.Body), `"merge"`) {
-			t.Fatalf("merge items sent to an older daemon: %s", f.Body)
+			t.Fatalf("unexpected merge items: %s", f.Body)
 		}
 	}
 }
@@ -121,7 +127,5 @@ func TestSoftUpstreamWithoutCommit(t *testing.T) {
 	if !strings.Contains(open.FirstMessage.Text, "平台没有记录它的提交：开工前先 git fetch，再 git merge origin/thread/1/dev-1") {
 		t.Fatalf("brief for an upstream without a commit:\n%s", open.FirstMessage.Text)
 	}
-	if f, ok := takeNow(rw.n, protocol.TypeGitPrepare); ok && strings.Contains(string(f.Body), `"merge"`) {
-		t.Fatalf("merge items without a commit: %s", f.Body)
-	}
+	noMergeItems(t, rw.n)
 }

@@ -67,3 +67,40 @@ func TestUpstreamNote(t *testing.T) {
 		}
 	}
 }
+
+// TestDepUpstreamMovedOn: an upstream sent back for rework while the sync merged its commit is
+// no longer open, but the brief still says its commit is in the member's branch; one never
+// merged says nothing.
+func TestDepUpstreamMovedOn(t *testing.T) {
+	task := core.Task{DepWait: core.DepWaitSubmitted, Sync: map[string]core.TaskSync{"o/r": {Action: "reset",
+		Upstreams: []core.UpstreamSync{{SHA: upSHA, Action: "merged"}}}}}
+	var b strings.Builder
+	depUpstream(&b, task, core.Task{Status: "pending", Branch: "thread/1/dev-1", Pushed: map[string]string{"o/r": upSHA}})
+	if want := "已并入你的分支（提交 abcdef01），上游目前被打回、等返工"; !strings.Contains(b.String(), want) {
+		t.Fatalf("moved-on upstream: %q, want %q", b.String(), want)
+	}
+	b.Reset()
+	depUpstream(&b, core.Task{DepWait: core.DepWaitSubmitted}, core.Task{Status: "pending", Pushed: map[string]string{"o/r": upSHA}})
+	if b.Len() > 0 {
+		t.Fatalf("unmerged moved-on upstream: %q", b.String())
+	}
+}
+
+// TestSyncLineWithUpstreams: once upstream commits are merged, HEAD is no longer the thread
+// branch's head and the line says so.
+func TestSyncLineWithUpstreams(t *testing.T) {
+	sync := memberSync(core.Thread{Branch: "thread/1-login"}, core.Task{})
+	ups := []core.UpstreamSync{{SHA: upSHA, Action: "merged"}, {SHA: "1234567890abcdef1234567890abcdef12345678", Action: "absent"}}
+	cases := map[string]string{
+		"reset":  "在讨论串分支 thread/1-login 的最新提交上合入了上游提交 abcdef01（当前 HEAD 99999999）",
+		"merged": "已把讨论串分支 thread/1-login 和上游提交 abcdef01 合进你的分支（当前 HEAD 99999999）",
+	}
+	for action, want := range cases {
+		if got := syncLine(sync, core.TaskSync{Action: action, HeadSHA: "9999999999", Upstreams: ups}); !strings.Contains(got, want) {
+			t.Errorf("%s: %q, want %q", action, got, want)
+		}
+	}
+	if got := syncLine(sync, core.TaskSync{Action: "reset", HeadSHA: "9999999999"}); !strings.Contains(got, "已在讨论串分支 thread/1-login 的最新提交上（99999999）") {
+		t.Errorf("without upstreams: %q", got)
+	}
+}

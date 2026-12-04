@@ -257,18 +257,31 @@ type syncTarget struct {
 // was completed with (the repositories it pushed; nothing is expected of the others). A member
 // also gets its soft upstreams' submitted commits (upstreamsOf).
 func (s *Scheduler) syncFor(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task) (syncTarget, error) {
-	member := syncTarget{Sync: protocol.GitPrepareSync{Mode: protocol.GitPrepareSyncModeMember, Ref: cmp.Or(task.TargetBranch, t.Branch)}}
+	review, ok, err := reviewTarget(ctx, tx, task)
+	if err != nil || ok {
+		return review, err
+	}
+	ups, err := upstreamsOf(ctx, tx, task)
+	return syncTarget{Sync: memberSync(t, task), Ups: ups}, err
+}
+
+// memberSync is a member's sync to the thread branch (or the task's target branch).
+func memberSync(t core.Thread, task core.Task) protocol.GitPrepareSync {
+	return protocol.GitPrepareSync{Mode: protocol.GitPrepareSyncModeMember, Ref: cmp.Or(task.TargetBranch, t.Branch)}
+}
+
+// reviewTarget is, for a review / decision of another member's task, the branch under review at
+// the commits the task was completed with; false for any other task.
+func reviewTarget(ctx context.Context, tx *core.Tx, task core.Task) (syncTarget, bool, error) {
 	if !isGateTask(task) {
-		ups, err := upstreamsOf(ctx, tx, task)
-		member.Ups = ups
-		return member, err
+		return syncTarget{}, false, nil
 	}
 	parent, err := core.TaskByID(ctx, tx, task.ConversationID, task.Parent)
 	if err != nil || parent.Branch == "" {
-		return member, ignoreMissing(err)
+		return syncTarget{}, false, ignoreMissing(err)
 	}
 	return syncTarget{Sync: protocol.GitPrepareSync{Mode: protocol.GitPrepareSyncModeReview, Ref: parent.Branch},
-		Expect: reviewedSHAs(parent)}, nil
+		Expect: reviewedSHAs(parent)}, true, nil
 }
 
 // openUpstream: the dependency unlocked the task (submitted, soft dependency) but is not merged
@@ -601,14 +614,14 @@ func (s *Scheduler) taskBrief(ctx context.Context, tx *core.Tx, t core.Thread, t
 	if err := reworkNotes(ctx, tx, &b, t, task, m); err != nil {
 		return "", err
 	}
-	target, err := s.syncFor(ctx, tx, t, task)
+	review, ok, err := reviewTarget(ctx, tx, task)
 	if err != nil {
 		return "", err
 	}
-	if target.Sync.Mode == protocol.GitPrepareSyncModeReview {
-		reviewNote(&b, target, task)
+	if ok {
+		reviewNote(&b, review, task)
 	} else if len(task.Sync) > 0 {
-		syncNote(&b, target.Sync, task)
+		syncNote(&b, memberSync(t, task), task)
 	}
 	mail, err := core.PeekUnread(ctx, tx, t.ID, m.Name)
 	if err != nil {
@@ -648,9 +661,7 @@ func depResults(ctx context.Context, tx *core.Tx, b *strings.Builder, task core.
 		if d.Handoff != "" {
 			fmt.Fprintf(b, "  交接说明：%s\n", d.Handoff)
 		}
-		if openUpstream(task, d) {
-			upstreamNote(b, task, d)
-		}
+		depUpstream(b, task, d)
 		mergedNote(b, d)
 		if err := gateNotes(ctx, tx, b, d); err != nil {
 			return err
@@ -678,7 +689,47 @@ func mergedNote(b *strings.Builder, d core.Task) {
 	}
 }
 
-var upstreamState = map[string]string{"review": "审查中", "decision": "决策中", "merging": "合并中"}
+var upstreamState = map[string]string{"review": "审查中", "decision": "决策中", "merging": "合并中", "done": "已合并",
+	"pending": "被打回、等返工", "claimed": "返工中", "running": "返工中", "blocked": "卡住了", "failed": "失败", "cancelled": "已取消"}
+
+// depUpstream: an open upstream gets its state and where its commits are; one that moved on
+// (sent back for rework during the sync, say) still says which of its commits are in the branch.
+func depUpstream(b *strings.Builder, task core.Task, d core.Task) {
+	if openUpstream(task, d) {
+		upstreamNote(b, task, d)
+		return
+	}
+	if merged := mergedUpstreamsOf(task, d); len(merged) > 0 {
+		fmt.Fprintf(b, "  已并入你的分支（提交 %s），上游目前%s\n", strings.Join(merged, "、"), orDefault(upstreamState[d.Status], d.Status))
+	}
+}
+
+// mergedUpstreamsOf are the dependency's commits (short) the pre-task sync merged into the
+// member's branch, also when the dependency moved on since (sent back for rework, say).
+func mergedUpstreamsOf(task core.Task, d core.Task) []string {
+	var out []string
+	shas := reviewedSHAs(d)
+	for _, repo := range slices.Sorted(maps.Keys(shas)) {
+		if inBranch(upstreamSynced(task.Sync, repo, shas[repo])) {
+			out = append(out, short(shas[repo]))
+		}
+	}
+	return out
+}
+
+// upstreamsIn are the upstream commits (short) a member sync left in the branch.
+func upstreamsIn(s core.TaskSync) []string {
+	var out []string
+	for _, u := range s.Upstreams {
+		if inBranch(u) {
+			out = append(out, short(u.SHA))
+		}
+	}
+	return out
+}
+
+// inBranch: the sync merged the upstream commit, or the branch had it already.
+func inBranch(u core.UpstreamSync) bool { return u.Action == "merged" || u.Action == "current" }
 
 // upstreamNote tells the member where an open upstream's commits are and whether the pre-task
 // sync merged them; otherwise (older daemon, clone mode, sync failed or timed out, commit not
@@ -714,10 +765,10 @@ func upstreamSynced(syncs map[string]core.TaskSync, repo, sha string) core.Upstr
 }
 
 func upstreamLine(ref, sha string, u core.UpstreamSync) string {
-	switch u.Action {
-	case "merged", "current":
+	switch {
+	case inBranch(u):
 		return "已并入你的分支"
-	case "conflict":
+	case u.Action == "conflict":
 		return fmt.Sprintf("合进你的分支时冲突，已中止：%s。先 git fetch，再 git merge %s，解决冲突后再开工", strings.Join(u.Conflicts, "、"), sha)
 	}
 	return fmt.Sprintf("还没并入你的分支：开工前先 git fetch，再 git merge %s（在 origin/%s 上）", sha, ref)
@@ -810,6 +861,13 @@ func syncLine(sync protocol.GitPrepareSync, s core.TaskSync) string {
 		return reviewLine(sync.Ref, s)
 	}
 	ref, sha := sync.Ref, short(s.HeadSHA)
+	ups := strings.Join(upstreamsIn(s), "、")
+	switch {
+	case ups != "" && (s.Action == "reset" || s.Action == "current" || s.Action == "created"):
+		return fmt.Sprintf("在讨论串分支 %s 的最新提交上合入了上游提交 %s（当前 HEAD %s），包含已合并的依赖任务的改动", ref, ups, sha)
+	case ups != "" && s.Action == "merged":
+		return fmt.Sprintf("已把讨论串分支 %s 和上游提交 %s 合进你的分支（当前 HEAD %s），你还没合并的提交都保留", ref, ups, sha)
+	}
 	switch s.Action {
 	case "reset", "current", "created":
 		return fmt.Sprintf("已在讨论串分支 %s 的最新提交上（%s），包含已合并的依赖任务的改动", ref, sha)
