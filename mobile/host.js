@@ -65,6 +65,116 @@
     location.replace("/");
   }
 
+  // Native extras for the SPA (web/src/lib/host.ts): the status bar follows the theme, haptics, and
+  // display() — the keyboard height (Keyboard plugin, resize "none": the WebView never moves) and, on
+  // Android, the fold (AgentTeamsDisplay: Jetpack WindowManager). Every change fires DISPLAY_EVENT.
+  var DISPLAY_EVENT = "agentteams:display";
+  var FS_KEY = "agentTeams.fs";
+  var keyboard = 0;
+  // iOS (resize "none"): the keyboard covers the WebView; Android: the WebView shrinks above it.
+  var KEYBOARD_OVERLAYS = !!window.Capacitor && typeof window.Capacitor.getPlatform === "function" && window.Capacitor.getPlatform() === "ios";
+  var android = null; // AgentTeamsDisplay.get(): { fontScale, fold: { left, top, right, bottom, vertical, separating, halfOpened } | null }
+
+  var HAPTICS = {
+    light: ["impact", { style: "LIGHT" }],
+    medium: ["impact", { style: "MEDIUM" }],
+    heavy: ["impact", { style: "HEAVY" }],
+    success: ["notification", { type: "SUCCESS" }],
+    warning: ["notification", { type: "WARNING" }],
+    error: ["notification", { type: "ERROR" }],
+  };
+
+  function haptic(kind) {
+    var h = plugins.Haptics;
+    if (!h) return;
+    var quiet = function () {};
+    if (kind === "selection") {
+      // A selection tick only sounds between selectionStart and selectionEnd.
+      h.selectionStart()
+        .then(function () {
+          return h.selectionChanged();
+        })
+        .then(function () {
+          return h.selectionEnd();
+        })
+        .catch(quiet);
+      return;
+    }
+    var call = HAPTICS[kind];
+    if (call) h[call[0]](call[1]).catch(quiet);
+  }
+
+  /** The two viewport segments around a separating fold (CSS px of the WebView), else none. */
+  function segmentsOf(fold, width, height) {
+    if (!fold || !fold.separating) return [];
+    if (fold.vertical) {
+      return [
+        { x: 0, y: 0, width: fold.left, height: height },
+        { x: fold.right, y: 0, width: width - fold.right, height: height },
+      ];
+    }
+    return [
+      { x: 0, y: 0, width: width, height: fold.top },
+      { x: 0, y: fold.bottom, width: width, height: height - fold.bottom },
+    ];
+  }
+
+  function display() {
+    var d = {};
+    if (plugins.Keyboard) d.keyboard = { height: keyboard, overlays: KEYBOARD_OVERLAYS };
+    if (android) {
+      d.segments = segmentsOf(android.fold, window.innerWidth, window.innerHeight);
+      d.posture = android.fold && android.fold.halfOpened ? "folded" : "continuous";
+    }
+    return d;
+  }
+
+  /** Status bar text for the page theme: light text on the dark theme. */
+  function setTheme(theme) {
+    if (plugins.SystemBars) plugins.SystemBars.setStyle({ style: theme === "dark" ? "DARK" : "LIGHT" }).catch(function () {});
+  }
+
+  function changed() {
+    window.dispatchEvent(new Event(DISPLAY_EVENT));
+  }
+
+  /** Android system font scale → --fs (styles/base.css); remembered so the next start paints at the right size. */
+  function setFontScale(scale) {
+    if (!(scale > 0)) return;
+    document.documentElement.style.setProperty("--fs", String(scale));
+    try {
+      localStorage.setItem(FS_KEY, String(scale));
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  function onAndroidDisplay(info) {
+    android = info || null;
+    if (android) setFontScale(android.fontScale);
+    changed();
+  }
+
+  function onKeyboard(info) {
+    keyboard = Math.max(0, Math.round((info && info.keyboardHeight) || 0));
+    changed();
+  }
+
+  if (plugins.Keyboard) {
+    ["keyboardWillShow", "keyboardDidShow", "keyboardWillHide", "keyboardDidHide"].forEach(function (event) {
+      plugins.Keyboard.addListener(event, onKeyboard);
+    });
+  }
+  if (plugins.AgentTeamsDisplay) {
+    try {
+      setFontScale(Number(localStorage.getItem(FS_KEY)));
+    } catch (e) {
+      // ignore
+    }
+    plugins.AgentTeamsDisplay.addListener("change", onAndroidDisplay);
+    plugins.AgentTeamsDisplay.get().then(onAndroidDisplay, function () {});
+  }
+
   window.agentTeamsHost = Object.freeze({
     getState: function () {
       var s = server();
@@ -116,7 +226,21 @@
     getInfo: function () {
       return Promise.resolve({ version: BUILD.version, updates: "store" });
     },
+    setTheme: setTheme,
+    haptic: haptic,
+    display: display,
   });
+
+  // The connect / settings / offline pages follow the system appearance (page.css: color-scheme light dark);
+  // the SPA calls setTheme itself (web/src/lib/theme.ts).
+  if (/\/(connect|settings|offline)\.html$/.test(location.pathname) && typeof window.matchMedia === "function") {
+    var darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+    var followScheme = function () {
+      setTheme(darkScheme.matches ? "dark" : "light");
+    };
+    if (darkScheme.addEventListener) darkScheme.addEventListener("change", followScheme);
+    followScheme();
+  }
 
   var onConnectPage = /\/connect\.html$/.test(location.pathname);
   var switching = new URLSearchParams(location.search).has("switch");
