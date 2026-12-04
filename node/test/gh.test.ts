@@ -234,6 +234,21 @@ describe("pre-push hook", () => {
   });
 });
 
+describe("gh wrapper without a credential socket", () => {
+  it("runs the real gh further down PATH, never itself", async () => {
+    const show = join(dir, "show-env.mjs");
+    writeFileSync(show, "process.stdout.write(process.env.AT_GH_WRAPPER_DIR ?? '')");
+    const platform = installPlatformFiles(join(dir, "platform"), [process.execPath, show]);
+    const real = join(dir, "real");
+    mkdirSync(real);
+    writeFileSync(join(real, "gh"), FAKE_GH, { mode: 0o755 });
+    const PATH = [platform.binDir, real].join(":");
+    const wrapperDir = execFileSync(join(platform.binDir, "gh"), ["--version"], { env: { PATH }, encoding: "utf8" });
+    expect(wrapperDir).toBe(platform.binDir);
+    expect(await ghPlan(["--version"], { PATH, AT_GH_WRAPPER_DIR: wrapperDir }, dir)).toMatchObject({ bin: join(real, "gh") });
+  });
+});
+
 describe("gh and git push policy", () => {
   const policy: ToolPolicy = { denyNonPlatform: false, readOnly: false, bash: null, readRoots: [], secretPaths: [] };
   const bash = (command: string) => decideTool(policy, "Bash", { command }, "/w");
