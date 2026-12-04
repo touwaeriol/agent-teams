@@ -1,4 +1,5 @@
 import { onBeforeUnmount, ref, type Ref } from "vue";
+import { PANE_MEDIUM } from "./layout";
 
 export function matches(query: string): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(query).matches;
@@ -15,6 +16,6 @@ export function useMedia(query: string): Ref<boolean> {
   return on;
 }
 
-/** Phone layout (below Tailwind's md). */
-export const PHONE = "(max-width: 767px)";
+/** Phone layout: the compact pane (lib/layout.ts), below Tailwind's md (700px, tailwind.config.ts). */
+export const PHONE = `(max-width: ${PANE_MEDIUM - 1}px)`;
 export const useIsMobile = () => useMedia(PHONE);

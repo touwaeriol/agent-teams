@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Sidebar footer (§3.1 ⑤ & §3.3):
-// - Below md (<768px, push drawer): floating fade dock with circular avatar (/me) + "+ 新建会话" pill (/sessions/new).
-// - From md up (>=768px, desktop sidebar): node online status row (/settings/nodes) + settings gear (/settings/team),
+// - Below md (<700px, push drawer): floating fade dock with circular avatar (/me) + "+ 新建会话" pill (/sessions/new).
+// - From md up (>=700px, desktop sidebar): node online status row (/settings/nodes) + settings gear (/settings/team),
 //   above the avatar (/me) + "+ 新建会话" row.
 import { $t } from "@/i18n";
 import { Plus, Settings } from "lucide-vue-next";
