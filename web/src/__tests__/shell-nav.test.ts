@@ -12,7 +12,10 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { keys } from "@/api/queries";
 import NavButton from "@/components/shell/NavButton.vue";
 import ShellFrame from "@/components/shell/ShellFrame.vue";
+import { settingsGroups } from "@/components/shell/settingsPages";
+import SettingsNav from "@/components/shell/SettingsNav.vue";
 import { largeTitleAt } from "@/lib/largeTitle";
+import Me from "@/pages/Me.vue";
 import { trackPane } from "@/lib/layout";
 
 let mounts = 0;
@@ -29,7 +32,7 @@ function resize(width: number, height = 900) {
   window.dispatchEvent(new Event("resize"));
 }
 
-async function setup(path: string, width: number) {
+async function setup(path: string, width: number, page: unknown = Page) {
   resize(width);
   mounts = 0;
   const router = createRouter({
@@ -37,11 +40,13 @@ async function setup(path: string, width: number) {
     routes: [
       { path: "/projects/:pid", component: Page, meta: { chat: true } },
       { path: "/projects/:pid/office", component: Page, meta: { full: true } },
-      { path: "/:any(.*)", component: Page },
+      { path: "/:any(.*)", component: page as never },
     ],
   });
   await router.push(path);
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  qc.setQueryData(keys.me, { id: "u1", email: "ann@example.com", display_name: "Ann", role: "admin" });
+  qc.setQueryData(keys.nodes, []);
   qc.setQueryData(keys.projects, [
     { id: "p1", kind: "project", waiting: 2, archived: false },
     { id: "p2", kind: "project", waiting: 3, archived: false },
@@ -144,5 +149,23 @@ describe("largeTitleAt", () => {
     expect(largeTitleAt(400).progress).toBe(1);
     expect(largeTitleAt(-30).scale).toBeCloseTo(1.05);
     expect(largeTitleAt(-500).scale).toBeCloseTo(1.1);
+  });
+});
+
+describe("settings pages on phones", () => {
+  it("我的 lists every settings and admin page in the one-column layout, from SettingsNav's own list", async () => {
+    const pages = settingsGroups(true).flatMap((g) => g.items.map((i) => i.to));
+    expect(settingsGroups(false).map((g) => g.title)).toEqual(["用户设置"]);
+    const nav = mount(SettingsNav, { props: { me: { id: "u1", email: "a@b.c", role: "admin" } as never }, global: { plugins: [createRouter({ history: createMemoryHistory(), routes: [{ path: "/:a(.*)", component: Page }] })] } });
+    expect(nav.findAll("a[title]").map((a) => a.attributes("href"))).toEqual(pages);
+
+    const phone = await setup("/me", 390, Me);
+    const listed = phone.w.findAll("[data-me-section] a").map((a) => a.attributes("href"));
+    expect(listed).toEqual(pages);
+    phone.w.unmount();
+
+    const wide = await setup("/me", 1280, Me);
+    expect(wide.w.findAll("[data-me-section] a").length).toBeLessThan(pages.length); // the short account list
+    wide.w.unmount();
   });
 });

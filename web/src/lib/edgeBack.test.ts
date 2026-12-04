@@ -10,13 +10,13 @@ import {
   layerOpen,
   ownsEdgeSwipe,
   pressBack,
-  pushLayer,
   releaseGoesBack,
   scrolledSideways,
   SETTLE_MS,
   type BackButtonOptions,
   type BackState,
 } from "./edgeBack";
+import { pushOverlay } from "./overlay";
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -100,16 +100,17 @@ describe("backStep (design §5 order)", () => {
 });
 
 describe("layers", () => {
-  it("closes registered layers last-in first-out, then Element's popups by Escape", () => {
+  it("closes our sheets and menus (lib/overlay.ts) from the top, then Element's popups by Escape", () => {
     const closed: string[] = [];
-    const a = pushLayer(() => closed.push("menu"));
-    pushLayer(() => closed.push("sheet"));
+    const offs = [pushOverlay(() => closed.push("menu")), pushOverlay(() => closed.push("sheet"))];
     expect(layerOpen()).toBe(true);
-    closeLayer();
-    closeLayer();
+    expect(closeLayer()).toBe(true);
+    offs[1]();
+    expect(closeLayer()).toBe(true);
+    offs[0]();
     expect(closed).toEqual(["sheet", "menu"]);
-    a();
     expect(layerOpen()).toBe(false);
+    expect(closeLayer()).toBe(false);
 
     const overlay = document.createElement("div");
     overlay.className = "el-overlay";
@@ -117,15 +118,17 @@ describe("layers", () => {
     const keys = vi.fn((e: KeyboardEvent) => e.key === "Escape" && overlay.remove());
     document.addEventListener("keydown", keys);
     expect(layerOpen()).toBe(true);
-    closeLayer();
+    expect(closeLayer()).toBe(true);
     expect(keys).toHaveBeenCalledOnce();
     expect(layerOpen()).toBe(false);
     document.removeEventListener("keydown", keys);
   });
 
-  it("ignores hidden overlays", () => {
+  it("ignores hidden overlays and reports a popup that will not close", () => {
     document.body.innerHTML = `<div class="el-overlay" style="display: none;"></div><div class="el-popper" aria-hidden="true"></div>`;
     expect(layerOpen()).toBe(false);
+    document.body.innerHTML = `<div class="el-popper" aria-hidden="false"></div>`;
+    expect(closeLayer()).toBe(false);
   });
 });
 
@@ -141,9 +144,10 @@ describe("pressBack (Android)", () => {
 
   it("closes a menu, then the keyboard, then goes back a page", () => {
     const o = options({ canGoBack: () => true });
-    const unregister = pushLayer(vi.fn());
+    let off = () => {};
+    off = pushOverlay(() => off());
     expect(pressBack(o, -Infinity, 0, vi.fn())).toBe("layer");
-    unregister();
+    expect(layerOpen()).toBe(false);
     const input = document.createElement("input");
     document.body.append(input);
     input.focus();
@@ -151,6 +155,13 @@ describe("pressBack (Android)", () => {
     expect(pressBack(o, -Infinity, 0, vi.fn())).toBe("keyboard");
     expect(document.activeElement).not.toBe(input);
     document.documentElement.removeAttribute("data-keyboard");
+    expect(pressBack(o, -Infinity, 0, vi.fn())).toBe("page");
+    expect(o.goBack).toHaveBeenCalledOnce();
+  });
+
+  it("moves on when a popup will not close", () => {
+    document.body.innerHTML = `<div class="el-popper" aria-hidden="false"></div>`;
+    const o = options({ canGoBack: () => true });
     expect(pressBack(o, -Infinity, 0, vi.fn())).toBe("page");
     expect(o.goBack).toHaveBeenCalledOnce();
   });
@@ -166,28 +177,22 @@ describe("pressBack (Android)", () => {
     expect(pressBack(o, 1000, 3500, exit)).toBe("arm-exit"); // too late: armed again
   });
 
-  it("listens to @capacitor/app's backButton only in the Android app", async () => {
-    const listeners: (() => void)[] = [];
-    const remove = vi.fn(async () => {});
-    const App = { addListener: vi.fn((_e: string, cb: () => void) => (listeners.push(cb), Promise.resolve({ remove }))), exitApp: vi.fn(async () => {}) };
-    const win = { Capacitor: { getPlatform: () => "android", Plugins: { App } } } as unknown as Window;
+  it("listens through agentTeamsHost.onBackButton (mobile/host.js) and exits through it", () => {
+    let press = () => {};
+    const unsubscribe = vi.fn();
+    const host = { onBackButton: vi.fn((cb: () => void) => ((press = cb), unsubscribe)), exitApp: vi.fn() };
     const o = options();
-    const stop = installBackButton(win, o);
-    expect(App.addListener).toHaveBeenCalledWith("backButton", expect.any(Function));
-    listeners[0]();
-    listeners[0]();
+    const stop = installBackButton({ agentTeamsHost: host } as unknown as Window, o);
+    expect(host.onBackButton).toHaveBeenCalledOnce();
+    press();
+    press();
     expect(o.armExit).toHaveBeenCalledOnce();
-    expect(App.exitApp).toHaveBeenCalledOnce();
+    expect(host.exitApp).toHaveBeenCalledOnce();
     stop();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(remove).toHaveBeenCalled();
-
-    const ios = { Capacitor: { getPlatform: () => "ios", Plugins: { App } } } as unknown as Window;
-    App.addListener.mockClear();
-    installBackButton(ios, o)();
-    installBackButton(window, o)();
-    expect(App.addListener).not.toHaveBeenCalled();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    // A browser or an older shell: nothing to subscribe to.
+    expect(() => installBackButton(window, o)()).not.toThrow();
+    expect(() => installBackButton({ agentTeamsHost: {} } as unknown as Window, o)()).not.toThrow();
   });
 });
 
@@ -221,6 +226,23 @@ describe("installEdgeSwipe", () => {
     expect(goBack).not.toHaveBeenCalled();
     vi.advanceTimersByTime(SETTLE_MS);
     expect(goBack).toHaveBeenCalledOnce();
+    stop();
+  });
+
+  it("keeps the page offset until the previous page is on screen", async () => {
+    vi.useFakeTimers();
+    let arrived = () => {};
+    const page = document.createElement("div");
+    document.body.append(page);
+    const stop = installEdgeSwipe(window, { page: () => page, canGoBack: () => true, goBack: () => new Promise<void>((r) => (arrived = r)), reducedMotion: () => false });
+    touch("touchstart", 8);
+    touch("touchmove", 300, 300, document.body, 300);
+    touch("touchend", 300);
+    await vi.advanceTimersByTimeAsync(SETTLE_MS + 50);
+    expect(page.style.transform).not.toBe(""); // still slid out over the old route
+    arrived();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(page.style.transform).toBe("");
     stop();
   });
 
