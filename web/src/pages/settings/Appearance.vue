@@ -84,10 +84,10 @@ const revoke = useAction((id: string) => auth.revokeSession(id), { invalidate: [
         <CardTitle>{{ $t("修改密码") }}</CardTitle>
         <form class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" @submit.prevent="change.mutate()">
           <Field v-slot="{ id }" :label="$t('当前密码')">
-            <el-input :id="id" v-model="current" type="password" autocomplete="current-password" />
+            <el-input :id="id" v-model="current" type="password" show-password autocomplete="current-password" />
           </Field>
           <Field v-slot="{ id }" :label="$t('新密码（至少 8 位）')">
-            <el-input :id="id" v-model="next" type="password" autocomplete="new-password" :minlength="8" />
+            <el-input :id="id" v-model="next" type="password" show-password autocomplete="new-password" :minlength="8" />
           </Field>
           <el-button type="primary" native-type="submit" :disabled="!current || next.length < 8 || change.isPending.value">{{ $t("保存") }}</el-button>
         </form>

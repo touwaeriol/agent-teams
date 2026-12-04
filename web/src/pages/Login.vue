@@ -11,6 +11,7 @@ import Spinner from "@/components/common/Spinner.vue";
 import { cn } from "@/lib/utils";
 import { AUTH_INPUT, AUTH_SUBMIT } from "./auth";
 import AuthShell from "./AuthShell.vue";
+import PasswordInput from "./PasswordInput.vue";
 
 type Mode = "login" | "register";
 const qc = useQueryClient();
@@ -56,13 +57,11 @@ async function submit() {
       </label>
       <label class="flex flex-col gap-1.5">
         <span class="text-[13px] font-medium">{{ $t("密码") }}</span>
-        <input
+        <PasswordInput
           v-model="password"
-          type="password"
           required
           :minlength="mode === 'register' ? 8 : undefined"
           :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
-          :class="AUTH_INPUT"
         />
         <span v-if="mode === 'register'" class="text-xs text-muted-foreground">{{ $t("至少 8 位。第一个注册的账号自动成为管理员。") }}</span>
       </label>
