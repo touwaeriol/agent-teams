@@ -94,7 +94,7 @@ export function sendXhr(r: XhrRequest): Promise<XMLHttpRequest> {
 
 /** XMLHttpRequest PUT of one part. The storage's CORS exposes ETag. */
 export const xhrPut: PutPart = async (url, body, onProgress, signal) => {
-  const xhr = await sendXhr({ method: "PUT", url, body, signal, onProgress, networkError: () => new PartError(0, $t("网络错误，分片没有传上去")) });
+  const xhr = await sendXhr({ method: "PUT", url, body, signal, onProgress, networkError: () => new PartError(0, $t("网络错误，分片没有传上去（可能是存储的 CORS 没有放行当前客户端）")) });
   if (xhr.status < 200 || xhr.status >= 300) throw new PartError(xhr.status, $t("分片上传失败（HTTP {status}）", { status: xhr.status }));
   const etag = xhr.getResponseHeader("ETag");
   if (!etag) throw new PartError(0, $t("存储没有返回 ETag（检查存储的 CORS 是否暴露了 ETag 头）"));

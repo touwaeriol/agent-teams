@@ -22,7 +22,7 @@ RustFS（`https://rustfs.prophey.ai`，bucket `agent-teams`）。部署流程的
 2. **所以部署前必须 pg_dump**（§2），并且 dump 要留到确认不需要找回为止。
 3. 附件不计入项目配额；共享文件上限改为单文件 200 MB、项目合计 5 GB、最多 1000 个文件。
 4. 浏览器和节点直接和 RustFS 收发字节，控制面只签名、记账。所以 **dmit 和所有节点都要能访问
-   `https://rustfs.prophey.ai`**，浏览器也要能访问（RustFS 的 CORS 只放行 `https://agent.prophey.ai`）。
+   `https://rustfs.prophey.ai`**，浏览器也要能访问。RustFS 的 bucket CORS 放行所有来源（`*`，设置方法见 §3.1）。
 
 ## 1. 上线顺序
 
@@ -125,6 +125,46 @@ grep -E '^AGENT_TEAMS_S3_(ENDPOINT|BUCKET|REGION)=' .env       # 这三项不是
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://rustfs.prophey.ai/health/ready   # 200
+```
+
+### 3.1 bucket 的 CORS
+
+浏览器、桌面和移动 App 直接向 RustFS PUT 分片、GET 附件，所以 bucket 要配 CORS，**来源放行 `*`**。
+放开来源是安全的：预签名地址本身就是鉴权（签名里限定了对象、方法和有效期），请求不带 cookie 等凭证，
+CORS 挡不住拿到地址的人，也不需要它来挡。只放行网页的域名会挡掉这些合法来源：
+桌面 App 的 `app://bundle`、iOS 的 `capacitor://localhost`、安卓的 `https://localhost`，
+以及复制图片时 `/api/attachments/…` 跨域重定向到 RustFS 后变成 `null` 的来源（预检 403，上传直接失败）。
+
+规则：方法 PUT/GET/HEAD，请求头 `*`，暴露 `ETag`（分片完成时要把每片的 ETag 交回控制台），预检缓存 3600 秒。
+在 RustFS 容器里用 `rc` 设置（凭证经 stdin，同 RustFS 的其他管理命令；`rc bucket cors set --help` 可核对语法）：
+
+```bash
+cd /home/debian/rustfs
+docker exec -i rustfs sh -c 'eval "$(cat)"
+export RC_CONFIG_DIR=$(mktemp -d) RC_HOST_r=http://$RUSTFS_ACCESS_KEY:$RUSTFS_SECRET_KEY@127.0.0.1:9000
+cat > /tmp/cors.json <<EOF
+{"rules": [{"id": "agent-teams",
+  "allowedOrigins": ["*"],
+  "allowedMethods": ["PUT", "GET", "HEAD"],
+  "allowedHeaders": ["*"],
+  "exposeHeaders": ["ETag"],
+  "maxAgeSeconds": 3600}]}
+EOF
+rc bucket cors set r/agent-teams - < /tmp/cors.json && rc bucket cors list r/agent-teams --json' < rustfs.env
+```
+
+等价的 S3 标准写法（`aws s3api put-bucket-cors`，PascalCase）：
+
+```json
+{"CORSRules": [{"AllowedOrigins": ["*"], "AllowedMethods": ["PUT", "GET", "HEAD"],
+  "AllowedHeaders": ["*"], "ExposeHeaders": ["ETag"], "MaxAgeSeconds": 3600}]}
+```
+
+验证：任选一个非网页来源做预检，应返回 200 且带 `Access-Control-Allow-Origin`：
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X OPTIONS https://rustfs.prophey.ai/agent-teams/x \
+  -H 'Origin: app://bundle' -H 'Access-Control-Request-Method: PUT'                     # 200
 ```
 
 ## 4. 部署控制面

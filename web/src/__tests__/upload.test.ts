@@ -4,7 +4,7 @@ import { ApiError } from "@/api/client";
 import { directUploader, STORAGE_FALLBACK_NOTE } from "@/components/app/attachments";
 import { pickImages } from "@/lib/images";
 import { toast } from "@/lib/toast";
-import { PartError, UploadCancelled, uploadFile, type PutPart, type UploadApi } from "@/lib/upload";
+import { PartError, UploadCancelled, uploadFile, xhrPut, type PutPart, type UploadApi } from "@/lib/upload";
 
 const MB = 1 << 20;
 
@@ -150,6 +150,27 @@ describe("multipart direct upload", () => {
     await expect(uploadFile(fake("a.bin", 10 * MB), api, { kind: "attachment", put, signal: ctl.signal })).rejects.toBeInstanceOf(UploadCancelled);
     expect(put).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(calls).toContain("abort"));
+  });
+
+  it("a PUT that gets no answer (e.g. the storage's CORS preflight refused) says CORS may be the cause", async () => {
+    class NoAnswer {
+      upload = {};
+      onerror?: () => void;
+      open() {}
+      setRequestHeader() {}
+      send() {
+        setTimeout(() => this.onerror?.());
+      }
+    }
+    vi.stubGlobal("XMLHttpRequest", NoAnswer);
+    try {
+      const err = await xhrPut("https://s3.test/p1", new Blob(["x"]), () => {}, new AbortController().signal).catch((e) => e);
+      expect(err).toBeInstanceOf(PartError);
+      expect((err as PartError).status).toBe(0);
+      expect((err as Error).message).toContain("CORS");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("refuses files over 200 MB before uploading", () => {

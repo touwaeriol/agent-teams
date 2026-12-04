@@ -3,7 +3,10 @@
 // writes it natively (preload's agentTeamsDesktop.copyImage → Electron clipboard.writeImage); a
 // browser uses the async Clipboard API, which in Chromium only takes image/png, so other formats
 // are redrawn as PNG first. `src` is anything the page itself can fetch: a blob: preview, a data:
-// URL or a same-origin /api/attachments/… address (the session cookie goes along).
+// URL or an /api/attachments/… address. In a browser that address is same-origin and the session
+// cookie goes along; in the bundled desktop / mobile clients it is cross-origin (the URL carries its
+// own media ticket, no credentials are sent), and it may redirect to the object store's presigned
+// URL, after which the request's origin is `null` — so the store's CORS has to allow any origin.
 import { $t } from "@/i18n";
 import { isNativeClient } from "@/lib/runtimeOrigin";
 import { toast } from "@/lib/toast";
