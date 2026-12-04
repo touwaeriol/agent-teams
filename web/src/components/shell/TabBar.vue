@@ -32,7 +32,7 @@ const items = computed(tabs);
           :class="
             cn(
               'relative flex flex-1 items-center justify-center text-muted-foreground',
-              short && !android ? 'flex-row gap-1.5' : 'flex-col',
+              short && !android ? 'flex-row gap-3' : 'flex-col',
               android ? 'gap-1 text-xs font-medium' : 'gap-0.5 text-[10px] font-medium',
               item.tab === active && (android ? 'text-foreground' : 'text-primary'),
             )
