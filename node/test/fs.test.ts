@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { SharedFs, geesefsArgs, isMountPoint, platformKey, type SharedFsOptions } from "../src/fs/shared.js";
+import { SharedFs, geesefsArgs, isMountPoint, isStaleMount, platformKey, type SharedFsOptions } from "../src/fs/shared.js";
 import { ensureMemoryDirs, linkSharedDirs, memoryFolderPrompt, safeAttachmentDir, sharedFolderPrompt, unlinkSharedDirs, withSharedDirs } from "../src/fs/session.js";
 import type { FsMount, FsStatus, SessionOpen } from "../src/protocol.js";
 import { claudeOpen, startHarness, type Harness } from "./helpers/daemon.js";
@@ -24,6 +24,8 @@ function binary(): { data: Buffer; sha: string } {
 
 /** Tests stand for a mount point with a marker file in it. */
 const marker = (d: string): boolean => existsSync(join(d, ".mounted"));
+/** …and for a dead mount (its geesefs gone) with a .dead file. */
+const dead = (d: string): boolean => existsSync(join(d, ".dead"));
 
 const NAME = "atu-0123456789abcdef";
 
@@ -42,7 +44,7 @@ function rig(over: Partial<SharedFsOptions> = {}, data = tmp()): Rig {
   const r: Rig = { sent: [], calls: [], data, fetches: 0, sha, procs: new Map() } as unknown as Rig;
   r.fs = new SharedFs({
     dataDir: r.data, preinstalledDir: join(r.data, "no-image"), log: silentLogger, send: (_t, b) => r.sent.push(b), fuse: () => true, platform: "linux-amd64", mountWaitMs: 1000, exitWaitMs: 1000,
-    mounted: marker, procs: (d) => (r.procs.has(d) ? [r.procs.get(d)!] : []),
+    mounted: marker, stale: dead, procs: (d) => (r.procs.has(d) ? [r.procs.get(d)!] : []),
     fetchFn: (async () => (r.fetches++, new Response(bin))) as unknown as typeof fetch,
     run: async (cmd, args, opts) => {
       r.calls.push({ cmd, args, ...(opts?.env ? { env: opts.env } : {}) });
@@ -53,6 +55,7 @@ function rig(over: Partial<SharedFsOptions> = {}, data = tmp()): Rig {
       }
       if (cmd === "fusermount3") {
         rmSync(join(dir, ".mounted"), { force: true });
+        rmSync(join(dir, ".dead"), { force: true });
         // geesefs uploads what it holds, then exits a little later.
         setTimeout(() => r.procs.delete(dir), 50);
       }
@@ -183,6 +186,20 @@ describe("SharedFs", () => {
     expect(r.fs.root()).not.toBeNull();
   });
 
+  it("unmounts a dead mount (geesefs killed) before mounting again", async () => {
+    const r = rig({ checkMs: 20 });
+    await r.fs.mount(spec(r.sha));
+    r.fs.start();
+    const dir = join(r.data, "mnt", NAME);
+    rmSync(join(dir, ".mounted"));
+    writeFileSync(join(dir, ".dead"), "");
+    r.procs.delete(dir);
+    await new Promise((res) => setTimeout(res, 300));
+    r.fs.stop();
+    expect(r.calls.slice(1, 3).map((c) => c.cmd)).toEqual(["fusermount3", expect.stringMatching(/\/geesefs$/)]);
+    expect(r.fs.root()).toBe(dir);
+  });
+
   it("waits for geesefs to exit on shutdown, so writes it holds are uploaded", async () => {
     const r = rig();
     await r.fs.mount(spec(r.sha));
@@ -307,6 +324,8 @@ describe("SharedFs", () => {
   it("knows a real mount point from a plain directory", () => {
     expect(isMountPoint(tmp())).toBe(false);
     expect(isMountPoint("/proc")).toBe(process.platform === "linux");
+    expect(isStaleMount(tmp())).toBe(false);
+    expect(isStaleMount(join(tmp(), "missing"))).toBe(false);
   });
 });
 
