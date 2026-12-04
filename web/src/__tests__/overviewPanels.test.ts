@@ -105,7 +105,7 @@ describe("ProjectShell list column", () => {
     expect(w.find("[data-project-sidebar]").exists()).toBe(false);
     const column = w.get("[data-overview-column]");
     expect(column.find('[role=tab][aria-selected="true"]').text()).toBe("资料库");
-    expect(column.get('header a[href="/projects"]').exists()).toBe(true);
+    expect(column.find('header a[href="/projects"]').exists()).toBe(true);
     await router.push("/projects/p1?sheet=schedules");
     await flushPromises();
     expect(column.find('[role=tab][aria-selected="true"]').text()).toBe("定时任务");
