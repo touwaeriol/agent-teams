@@ -30,6 +30,7 @@
 | `openExternal(url)` | 用系统浏览器打开（下载新版本） |
 | `showSettings()` | 打开客户端设置页 |
 | `homeUrl()`（可选） | 当前服务器首页；离线页没有 `?url=` 时用它重试（Capacitor 的 errorPath 不带地址） |
+| `setTheme(t)` / `haptic(kind)` / `display()`（手机，可选） | 给 SPA 用的原生能力：状态栏随亮暗主题、触感、键盘高度和折叠屏分段（`display()` 变化时发 `agentteams:display` 事件）；类型和用法见 `web/src/lib/host.ts`，实现见 `mobile/host.js` |
 
 桌面端的这些页面从软件菜单打开（更换服务器… / 设置… / 检查更新…），网页里不加东西；手机没有菜单，网页只在 App 里显示“我的”页的客户端一栏和登录页的服务器标签（`web/src/lib/clientShell.ts`）。
 

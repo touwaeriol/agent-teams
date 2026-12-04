@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { foldOf, paneOf, readViewport, trackPane, type Segment } from "./layout";
+import { HOST_DISPLAY_EVENT, type HostDisplay } from "./host";
 
 const seg = (x: number, y: number, width: number, height: number): Segment => ({ x, y, width, height });
 const SIDE = [seg(0, 0, 540, 720), seg(574, 0, 540, 720)];
@@ -84,5 +85,21 @@ describe("readViewport / trackPane", () => {
     win.viewport.segments = null;
     win.dispatchEvent(new Event("resize"));
     expect(root.pane).toBe("medium");
+  });
+
+  it("takes the app shell's fold and posture over the browser's and follows its changes", () => {
+    const { win } = fakeWindow(840, 900);
+    let display: HostDisplay = { segments: [], posture: "continuous" };
+    Object.assign(win, { agentTeamsHost: { display: () => display } });
+    win.viewport.segments = SIDE;
+    expect(readViewport(win)).toMatchObject({ segments: [], posture: "continuous" });
+
+    const stop = trackPane(win);
+    const root = document.documentElement.dataset;
+    expect(root).toMatchObject({ pane: "medium", fold: "none" });
+    display = { segments: STACKED, posture: "folded" };
+    win.dispatchEvent(new Event(HOST_DISPLAY_EVENT));
+    expect(root).toMatchObject({ pane: "compact", fold: "stacked", posture: "folded" });
+    stop();
   });
 });
