@@ -4,31 +4,21 @@
 // it is the 收件箱 tab (#107): NavBar's large title over InboxList (a grouped list; a row opens its card in a sheet).
 import { $t } from "@/i18n";
 import { Inbox } from "lucide-vue-next";
-import { computed } from "vue";
 import { RouterLink } from "vue-router";
-import { useProjects, useWaitingFor } from "@/api/queries";
 import WaitingCard from "@/components/app/cards/WaitingCard.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
 import NavBar from "@/components/shell/NavBar.vue";
 import NavButton from "@/components/shell/NavButton.vue";
-import { inboxItems, projectsWaiting } from "@/lib/inbox";
+import { useInbox } from "@/components/app/inbox/useInbox";
 import { timeAgo } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/vue-query";
 import InboxList from "@/components/app/inbox/InboxList.vue";
 import { useNavMode } from "@/components/shell/nav";
 import { inboxLabel, inboxLink, inboxThreadNo, inboxTone } from "./inbox";
 
-const projects = useProjects();
-const waitingProjects = computed(() => projectsWaiting(projects.data.value ?? []));
-const waiting = useWaitingFor(() => waitingProjects.value.map((p) => p.id));
-const items = computed(() => inboxItems(waitingProjects.value.map((project, i) => ({ project, waiting: waiting.value[i]?.data ?? undefined }))));
-const loading = computed(() => projects.isLoading.value || waiting.value.some((q) => q.isLoading));
+const { items, loading } = useInbox();
 
-const LABEL = inboxLabel;
-const TONE = inboxTone;
-const no = inboxThreadNo;
-const link = inboxLink;
 const mode = useNavMode();
 const qc = useQueryClient();
 /** Pull to refresh: the project list (counts) and every project's waiting items. */
@@ -54,16 +44,16 @@ const refresh = () => qc.refetchQueries({ predicate: (q) => q.queryKey[0] === "p
       <section v-for="i in items" :key="i.key" class="flex flex-col gap-2.5 rounded-2xl border bg-panel p-3.5">
         <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span class="truncate">
-            <b :class="TONE(i)">{{ LABEL(i) }}</b> · {{ i.project.name }}<template v-if="no(i)"> · #{{ no(i) }}</template>
+            <b :class="inboxTone(i)">{{ inboxLabel(i) }}</b> · {{ i.project.name }}<template v-if="inboxThreadNo(i)"> · #{{ inboxThreadNo(i) }}</template>
           </span>
           <span class="shrink-0">{{ timeAgo(i.at) }}</span>
         </div>
         <WaitingCard v-if="i.kind === 'question'" :cid="i.question.conversation_id" :pid="i.project.id" :question="i.question" variant="mobile" />
         <div v-else class="flex items-center gap-3">
           <span class="min-w-0 flex-1 text-sm leading-[21px]">{{ i.thread.title }}</span>
-          <RouterLink :to="link(i)" class="shrink-0 rounded-full bg-[#E3EFE7] px-3.5 py-1.5 text-sm font-semibold text-[#2E7D4F]">{{ $t("查看") }}</RouterLink>
+          <RouterLink :to="inboxLink(i)" class="shrink-0 rounded-full bg-[#E3EFE7] px-3.5 py-1.5 text-sm font-semibold text-[#2E7D4F]">{{ $t("查看") }}</RouterLink>
         </div>
-        <RouterLink v-if="i.kind === 'question'" :to="link(i)" class="self-start text-xs text-muted-foreground hover:text-foreground">{{ $t("去对话里看") }}</RouterLink>
+        <RouterLink v-if="i.kind === 'question'" :to="inboxLink(i)" class="self-start text-xs text-muted-foreground hover:text-foreground">{{ $t("去对话里看") }}</RouterLink>
       </section>
     </div>
   </main>

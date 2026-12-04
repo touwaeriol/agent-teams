@@ -2826,6 +2826,8 @@
   "项目记忆": "Project memory",
   "项目设置": "Project settings",
   "项目适合长期协作：关联仓库，和项目统筹说需求，它会开讨论串让团队去做。临时的活直接点左上角「新建」开个会话就行。": "Projects suit long-term collaboration: link repositories and tell the coordinator what you need, and it opens threads for the team. For a one-off job, just click \"New\" at the top left to open a session.",
+  "项目适合长期协作：关联仓库，和项目统筹说需求，它会开讨论串让团队去做。点右上角的 + 新建项目，临时的活新建一个会话就行。": "Projects are for long-running work: link repositories and tell the project coordinator what you need; it opens threads for the team. Tap + at the top right to create a project; for a quick job, start a session.",
+  "项目适合长期协作：关联仓库，和项目统筹说需求，它会开讨论串让团队去做。点右下角的 + 新建项目，临时的活新建一个会话就行。": "Projects are for long-running work: link repositories and tell the project coordinator what you need; it opens threads for the team. Tap + at the bottom right to create a project; for a quick job, start a session.",
   "项目里没有仓库 {repo}": "The project has no repository {repo}",
   "项目首页": "Project home",
   "顺序没有保存：{error}": "Order not saved: {error}",

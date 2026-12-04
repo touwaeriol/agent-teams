@@ -5,7 +5,7 @@
 // for its menu (ActionSheet), or long press and move to reorder within its group (not while searching). 新建: the
 // NavBar's + on iOS (ProjectsIndex), a Material FAB here on Android; both open NewMenu (新项目 / 新建会话).
 import { useQueryClient } from "@tanstack/vue-query";
-import { Archive, ArchiveRestore, CodeXml, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-vue-next";
+import { Archive, ArchiveRestore, CodeXml, FolderPlus, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { usePrefetchProjects } from "@/api/prefetch";
 import { currentUserId, keys } from "@/api/queries";
@@ -15,6 +15,7 @@ import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import { isSession } from "@/components/app/session/session";
 import ActionSheet, { type SheetAction } from "@/components/common/ActionSheet.vue";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
+import EmptyState from "@/components/common/EmptyState.vue";
 import Field from "@/components/common/Field.vue";
 import FormDialog from "@/components/common/FormDialog.vue";
 import GroupedList from "@/components/common/GroupedList.vue";
@@ -99,11 +100,19 @@ const MENU: Record<string, (p: ProjectView) => void> = {
 const onMenu = (key: string) => menuFor.value && MENU[key]?.(menuFor.value);
 const rename = () => target.value && update.mutate({ id: target.value.id, body: { name: name.value.trim() } }, { onSuccess: () => (renaming.value = false) });
 
-const subtitle = (p: ProjectView) => [isSession(p) ? $t("会话") : null, timeAgo(p.updated_at), p.archived ? $t("已归档") : null].filter(Boolean).join(" · ");
+const subtitle = (p: ProjectView) => [timeAgo(p.updated_at), p.archived ? $t("已归档") : null].filter(Boolean).join(" · ");
+/** Where 新建 is on this platform: the NavBar's + (iOS) or the FAB (Android). */
+const emptyHint = computed(() =>
+  android
+    ? $t("项目适合长期协作：关联仓库，和项目统筹说需求，它会开讨论串让团队去做。点右下角的 + 新建项目，临时的活新建一个会话就行。")
+    : $t("项目适合长期协作：关联仓库，和项目统筹说需求，它会开讨论串让团队去做。点右上角的 + 新建项目，临时的活新建一个会话就行。"),
+);
+/** A drag (long press and move) owns the finger: no pull to refresh, no swipes meanwhile. */
+const dragging = computed(() => sorter.dragging.value !== null);
 </script>
 
 <template>
-  <PullToRefresh :refresh="refresh" class="flex min-h-full flex-col pb-6">
+  <PullToRefresh :refresh="refresh" :disabled="dragging" class="flex min-h-full flex-col pb-6">
     <label class="at-search mx-4 mb-3 flex items-center gap-2 text-muted-foreground">
       <Search class="size-[1.1em] shrink-0" />
       <input v-model="q" type="search" enterkeyhint="search" :placeholder="$t('搜索项目')" class="min-w-0 flex-1 bg-transparent text-base text-foreground outline-none" />
@@ -115,10 +124,13 @@ const subtitle = (p: ProjectView) => [isSession(p) ? $t("会话") : null, timeAg
         </template>
       </ListRow>
     </GroupedList>
-    <p v-if="groups.length === 0" class="px-8 py-6 text-center text-[13px] text-muted-foreground">{{ $t("没有匹配的项目") }}</p>
+    <EmptyState v-if="projects.length === 0" class="mx-4" :title="$t('还没有项目')" :description="emptyHint" data-testid="projects-empty">
+      <template #icon><FolderPlus /></template>
+    </EmptyState>
+    <p v-else-if="groups.length === 0" class="px-8 py-6 text-center text-[13px] text-muted-foreground">{{ $t("没有匹配的项目") }}</p>
     <GroupedList v-for="g in groups" :key="g.id" :header="g.title">
       <div :data-drag-group="g.id">
-        <SwipeRow v-for="p in sorter.order(g.id, g.items)" :key="p.id" v-bind="swipes(p)" :disabled="sorter.dragging.value !== null" @action="(k) => SWIPE[k]?.(p)">
+        <SwipeRow v-for="p in sorter.order(g.id, g.items)" :key="p.id" v-bind="swipes(p)" :disabled="dragging" @action="(k) => SWIPE[k]?.(p)">
           <ListRow
             :to="linkOf(p)"
             :title="p.name"

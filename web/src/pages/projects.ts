@@ -9,8 +9,8 @@ export function recentProject(list: ProjectView[]): ProjectView | undefined {
   return live.sort(byRecent)[0] ?? list[0];
 }
 
-/** The projects page (/projects, the 项目 tab on phones): pinned, then the other projects, then, with `sessions`, the
- * plain sessions (#107: phones have no sidebar, so they are listed here), each in the stable project order with
+/** The projects page (/projects, the 项目 tab on phones): pinned, then, with `sessions`, the plain sessions (#107: phones
+ * have no sidebar, so they are listed here, as in the design: 已置顶 / 会话 / 其他项目), then the other projects, each in the stable project order with
  * archived ones last; filtered by the search text. */
 export function projectGroups(list: ProjectView[], q = "", sessions = false) {
   const shown = inProjectOrder(list.filter((p) => (sessions || p.kind !== "session") && matchesProject(p, q)));
@@ -21,7 +21,7 @@ export function projectGroups(list: ProjectView[], q = "", sessions = false) {
   };
   return [
     { id: "pinned", title: $t("已置顶"), items: pinned },
+    { id: "sessions", title: $t("会话"), items: rest(true) },
     { id: "projects", title: $t("其他项目"), items: rest(false) },
-    { id: "sessions", title: $t("普通会话"), items: rest(true) },
   ].filter((g) => g.items.length > 0);
 }

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { pullArmed, pullDistance } from "./pullRefresh";
 import { swipeArmed, swipeEnd, swipeOffset } from "./swipe";
 
 const both = { leading: 1, trailing: 2 };
@@ -23,15 +22,5 @@ describe("swipe", () => {
     expect(swipeEnd("android", -140, 0, 390, both)).toEqual({ run: "trailing" });
     expect(swipeEnd("android", 60, 1, 390, both)).toEqual({ run: "leading" });
     expect(swipeEnd("android", -100, 0, 390, both)).toEqual({ close: true });
-  });
-});
-
-describe("pull to refresh", () => {
-  it("follows at half the distance, at most 110; armed from 60", () => {
-    expect(pullDistance(100)).toBe(50);
-    expect(pullDistance(400)).toBe(110);
-    expect(pullDistance(-20)).toBe(0);
-    expect(pullArmed(59)).toBe(false);
-    expect(pullArmed(60)).toBe(true);
   });
 });

@@ -4,10 +4,9 @@ import { FolderKanban, Inbox, UserRound, type LucideIcon } from "lucide-vue-next
 import { computed, onBeforeUnmount, onMounted, type ComputedRef, type Ref } from "vue";
 import { useRoute, useRouter, type Router } from "vue-router";
 import { cameFromApp, goBack as backOr } from "@/lib/back";
-import { useProjects } from "@/api/queries";
 import { $t } from "@/i18n";
 import { installBackButton, installEdgeSwipe, ownsEdgeSwipe } from "@/lib/edgeBack";
-import { inboxCount } from "@/lib/inbox";
+import { useInbox } from "@/components/app/inbox/useInbox";
 import { usePane } from "@/lib/layout";
 import { parentOf, navModeOf, TAB_ROOT, tabOf, type NavMode, type Tab } from "@/lib/navigation";
 import { prefersReducedMotion } from "@/lib/motion";
@@ -33,11 +32,8 @@ export const tabs = (): TabItem[] => [
   { tab: "me", to: TAB_ROOT.me, label: $t("我的"), icon: UserRound },
 ];
 
-/** The inbox badge: the same count as the sidebar's inbox button and the project rows' WaitingBadge. */
-export function useInboxCount() {
-  const projects = useProjects();
-  return computed(() => inboxCount(projects.data.value ?? []));
-}
+/** The inbox badge: the number of items the inbox lists (useInbox), as on the sidebar's inbox button. */
+export const useInboxCount = () => useInbox().count;
 
 /** Back one page: through the history when it holds an in-app page, else up to the parent (a link opened cold). */
 export function goBack(router: Router, path = router.currentRoute.value.path): boolean {

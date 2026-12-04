@@ -41,7 +41,22 @@ const shown = computed(() => (offset.value < 0 ? "trailing" : offset.value > 0 ?
 const close = () => {
   offset.value = 0;
   if (closeOpen === close) closeOpen = null;
+  document.removeEventListener("pointerdown", onOutside, true);
 };
+/** Open, a press anywhere else (the search field, blank space, another row) closes it. */
+function onOutside(e: PointerEvent) {
+  if (!root.value?.contains(e.target as Node)) close();
+}
+function stayOpen(at: number) {
+  offset.value = at;
+  closeOpen = close;
+  document.addEventListener("pointerdown", onOutside, true);
+}
+function cancel() {
+  start = null;
+  dragging.value = armed.value = false;
+  close();
+}
 
 const SLOP = 8;
 let start: { x: number; y: number; base: number; id: number } | null = null;
@@ -57,6 +72,8 @@ function onDown(e: PointerEvent) {
 }
 function onMove(e: PointerEvent) {
   if (!start || e.pointerId !== start.id) return;
+  // Disabled mid-swipe (a long press turned into a row drag): put the row back.
+  if (props.disabled) return cancel();
   const dx = e.clientX - start.x;
   const dy = e.clientY - start.y;
   if (!dragging.value) {
@@ -85,10 +102,8 @@ function onUp() {
   const vx = last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
   const end = swipeEnd(platform, offset.value, vx, width(), sides.value);
   if ("run" in end) return run(end.run);
-  if ("open" in end) {
-    offset.value = end.open;
-    closeOpen = close;
-  } else close();
+  if ("open" in end) stayOpen(end.open);
+  else close();
 }
 function run(side: "leading" | "trailing") {
   const action = props[side][0];

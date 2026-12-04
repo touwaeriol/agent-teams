@@ -151,6 +151,9 @@ describe("ProjectSidebar component", () => {
     qc.setQueryData(keys.me, opts.me ?? ME);
     if (!qc.getQueryData(keys.projects)) qc.setQueryData(keys.projects, projects);
     if (!qc.getQueryData(keys.nodes)) qc.setQueryData(keys.nodes, nodes);
+    // The inbox badge counts what the inbox lists (useInbox): p1's two open questions to the user.
+    const open = (id: string) => ({ id, audience: "user", status: "open", created_at: "2026-11-29T07:00:00Z" });
+    if (!qc.getQueryData(keys.waiting("p1"))) qc.setQueryData(keys.waiting("p1"), { questions: [open("q1"), open("q2")], reviews: [] });
     for (const [pid, list] of Object.entries(opts.cachedThreads ?? {})) qc.setQueryData(keys.threads(pid), list);
 
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("[]", { status: 200 }));

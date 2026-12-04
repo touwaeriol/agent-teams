@@ -28,9 +28,10 @@ defineProps<{ header?: string; footer?: string }>();
 .at-glist-head { padding: 0 calc(32px + var(--safe-right)) 6px calc(32px + var(--safe-left)); font-size: 0.8125rem; line-height: 1.4; color: hsl(var(--muted-foreground)); text-transform: none; }
 .at-glist-body { margin: 0 calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left)); overflow: hidden; border-radius: 12px; background: hsl(var(--panel)); }
 .at-glist-foot { padding: 6px calc(32px + var(--safe-right)) 0 calc(32px + var(--safe-left)); font-size: 0.8125rem; line-height: 1.4; color: hsl(var(--muted-foreground)); }
-/* iOS separators start at the text (--inset), not at the edge. */
-.at-glist-body > * + * .at-row-body::before,
-.at-glist-body > .at-row + .at-row .at-row-body::before {
+/* iOS separators start at the text (--inset), not at the edge: above every row that follows another, whether the
+   rows are direct children or wrapped (SwipeRow, a drag group). */
+.at-glist-body .at-row + .at-row .at-row-body::before,
+.at-glist-body .at-swipe + .at-swipe .at-row-body::before {
   content: "";
   position: absolute;
   top: 0;

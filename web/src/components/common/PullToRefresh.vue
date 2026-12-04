@@ -32,6 +32,8 @@ function onStart(e: TouchEvent) {
 }
 function onMove(e: TouchEvent) {
   if (y0 == null) return;
+  // Disabled mid-pull (a long press turned into a row drag): let go without refreshing.
+  if (props.disabled) return void ((y0 = null), (pull.value = 0));
   const dy = e.touches[0].clientY - y0;
   if (dy <= 0 && !pull.value) return;
   if (e.cancelable) e.preventDefault();

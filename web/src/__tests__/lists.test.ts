@@ -2,16 +2,24 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { h, ref } from "vue";
+import { h, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
-import type { ProjectView } from "@/api/views";
+import type { ProjectView, QuestionView, ThreadView } from "@/api/views";
+import type { InboxItem } from "@/lib/inbox";
+import InboxList from "@/components/app/inbox/InboxList.vue";
 import ProjectList from "@/components/app/projects/ProjectList.vue";
 import GroupedList from "@/components/common/GroupedList.vue";
 import ListRow from "@/components/common/ListRow.vue";
 import PullToRefresh from "@/components/common/PullToRefresh.vue";
 import SwipeRow from "@/components/common/SwipeRow.vue";
 import { useDragSort } from "@/lib/dragSort";
+
+// The platform each test runs as (usePlatform is read once per component).
+const platform = vi.hoisted(() => ({ value: "ios" as "ios" | "android" | "desktop" }));
+vi.mock("@/lib/platform", async (orig) => ({ ...(await orig<typeof import("@/lib/platform")>()), usePlatform: () => ({ platform: platform.value, shell: "browser" }) }));
 
 const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
 const plugins = () => [router, ElementPlus, [VueQueryPlugin, { queryClient: new QueryClient() }] as never];
@@ -21,6 +29,7 @@ beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 400 });
 });
 afterEach(() => {
+  platform.value = "ios";
   vi.useRealTimers();
   document.body.innerHTML = "";
 });
@@ -54,6 +63,15 @@ describe("GroupedList / ListRow", () => {
     expect(button.element.tagName).toBe("BUTTON");
     expect(button.classes()).toEqual(expect.arrayContaining(["is-danger", "is-center"]));
     expect(button.find(".at-row-chev").exists()).toBe(false);
+  });
+});
+
+describe("GroupedList separators", () => {
+  it("draw above every row after another, also when rows are wrapped (SwipeRow in a drag group)", () => {
+    const css = readFileSync(resolve(__dirname, "../components/common/GroupedList.vue"), "utf8");
+    expect(css).toContain(".at-glist-body .at-row + .at-row .at-row-body::before");
+    expect(css).toContain(".at-glist-body .at-swipe + .at-swipe .at-row-body::before");
+    expect(css).not.toContain("> * + *");
   });
 });
 
@@ -92,6 +110,32 @@ describe("SwipeRow", () => {
     await w.findAll(".at-swipe-acts button")[1].trigger("click");
     expect(w.emitted("action")).toEqual([["pin"]]);
   });
+  it("an open row closes on a press anywhere else (the search field, blank space)", async () => {
+    const search = document.createElement("input");
+    document.body.append(search);
+    const w = mount(SwipeRow, { props: { trailing: actions }, slots: { default: "<span>row</span>" }, attachTo: document.body });
+    const el = w.element as HTMLElement;
+    el.dispatchEvent(pointer("pointerdown", 380));
+    el.dispatchEvent(pointer("pointermove", 290));
+    el.dispatchEvent(pointer("pointerup", 290));
+    await flushPromises();
+    expect(w.get<HTMLElement>(".at-swipe-row").element.style.transform).toBe("translateX(-152px)");
+    search.dispatchEvent(pointer("pointerdown", 10));
+    await flushPromises();
+    expect(w.get<HTMLElement>(".at-swipe-row").element.style.transform).toBe("");
+  });
+  it("disabled mid-swipe (a row drag began) puts the row back and runs nothing", async () => {
+    const w = mount(SwipeRow, { props: { trailing: actions }, slots: { default: "<span>row</span>" }, attachTo: document.body });
+    const el = w.element as HTMLElement;
+    el.dispatchEvent(pointer("pointerdown", 380));
+    el.dispatchEvent(pointer("pointermove", 300));
+    await w.setProps({ disabled: true });
+    el.dispatchEvent(pointer("pointermove", 100));
+    el.dispatchEvent(pointer("pointerup", 100));
+    await new Promise((r) => setTimeout(r, 260));
+    expect(w.get<HTMLElement>(".at-swipe-row").element.style.transform).toBe("");
+    expect(w.emitted("action")).toBeUndefined();
+  });
   it("ignores the mouse and vertical moves (scrolling)", async () => {
     const w = mount(SwipeRow, { props: { trailing: actions }, slots: { default: "<span>row</span>" } });
     const el = w.element as HTMLElement;
@@ -125,6 +169,22 @@ describe("PullToRefresh", () => {
     await flushPromises();
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(w.classes()).toContain("is-busy");
+  });
+});
+
+describe("PullToRefresh while a row is dragged", () => {
+  it("disabled mid-pull lets go without refreshing", async () => {
+    const refresh = vi.fn(async () => {});
+    const w = mount(PullToRefresh, { props: { refresh }, slots: { default: "<p>list</p>" }, attachTo: document.body });
+    const el = w.element as HTMLElement;
+    el.dispatchEvent(touch("touchstart", 0));
+    el.dispatchEvent(touch("touchmove", 100));
+    await w.setProps({ disabled: true });
+    el.dispatchEvent(touch("touchmove", 200));
+    el.dispatchEvent(touch("touchend", 200));
+    await flushPromises();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(w.classes()).not.toContain("is-pulling");
   });
 });
 
@@ -163,12 +223,61 @@ describe("ProjectList", () => {
     const list = ref([p("web", { pinned: true }), p("api", { waiting: 2 }), p("old", { archived: true }), p("fix", { kind: "session" })]);
     const w = mount({ render: () => h(ProjectList, { projects: list.value }) }, { global: { plugins: plugins() }, attachTo: document.body });
     await flushPromises();
-    expect(w.findAll(".at-glist-head").map((x) => x.text())).toEqual(["已置顶", "其他项目", "普通会话"]);
+    expect(w.findAll(".at-glist-head").map((x) => x.text())).toEqual(["已置顶", "会话", "其他项目"]);
     const rows = w.findAll("[data-testid=project-row]");
-    expect(rows.map((r) => r.get(".at-row-title").text())).toEqual(["web", "api", "old", "fix"]);
-    expect(rows[1].text()).toContain("2");
-    expect(rows[2].classes()).toContain("is-dim");
+    expect(rows.map((r) => r.get(".at-row-title").text())).toEqual(["web", "fix", "api", "old"]);
+    expect(rows[2].text()).toContain("2");
+    expect(rows[3].classes()).toContain("is-dim");
     await w.get("input[type=search]").setValue("ap");
     expect(w.findAll("[data-testid=project-row]").map((r) => r.get(".at-row-title").text())).toEqual(["api"]);
+  });
+});
+
+describe("ProjectList on Android", () => {
+  it("with no projects shows the empty state pointing at the FAB, and the FAB", async () => {
+    platform.value = "android";
+    const w = mount({ render: () => h(ProjectList, { projects: [] }) }, { global: { plugins: plugins() }, attachTo: document.body });
+    await flushPromises();
+    expect(w.get("[data-testid=projects-empty]").text()).toContain("右下角");
+    expect(w.find("[data-new-menu]").exists()).toBe(true);
+  });
+  it("on iOS the empty state points at the + (the FAB is Android only)", async () => {
+    const w = mount({ render: () => h(ProjectList, { projects: [] }) }, { global: { plugins: plugins() }, attachTo: document.body });
+    await flushPromises();
+    expect(w.get("[data-testid=projects-empty]").text()).toContain("右上角");
+    expect(w.find("[data-new-menu]").exists()).toBe(false);
+  });
+});
+
+describe("InboxList", () => {
+  const project = { id: "p1", name: "agent team", kind: "project" } as ProjectView;
+  const question = (id: string, kind: "question" | "approval") =>
+    ({ id, conversation_id: "c1", thread_no: 12, kind, text: `问题 ${id}`, audience: "user", status: "open", options: [], created_at: "2026-12-04T07:00:00Z" }) as unknown as QuestionView;
+  const items: InboxItem[] = [
+    { kind: "question", key: "q:a", project, at: "2026-12-04T07:00:00Z", question: question("a", "approval") },
+    { kind: "review", key: "r:t", project, at: "2026-12-04T06:00:00Z", thread: { id: "t", no: 13, title: "验收我" } as ThreadView },
+  ];
+  const mountList = (list: InboxItem[]) =>
+    mount({ render: () => h(InboxList, { items: list, loading: false, refresh: async () => {} }) }, { global: { plugins: plugins(), stubs: { WaitingCard: { props: ["question"], template: "<div data-card>{{ question.text }}</div>" } } }, attachTo: document.body });
+
+  it("lists what waits under 等你处理 · n; a question opens its card in a sheet, a review opens the thread", async () => {
+    const w = mountList(items);
+    await flushPromises();
+    expect(w.get(".at-glist-head").text()).toBe("等你处理 · 2");
+    const rows = w.findAll("[data-testid=inbox-row]");
+    expect(rows.map((r) => r.get(".at-row-title").text())).toEqual(["问题 a", "验收我"]);
+    expect(rows[0].text()).toContain("审批 · agent team · #12");
+    await rows[0].trigger("click");
+    await flushPromises();
+    expect(document.querySelector("[data-card]")?.textContent).toBe("问题 a");
+    await rows[1].trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/projects/p1/threads/13");
+  });
+  it("says so when nothing waits", async () => {
+    const w = mountList([]);
+    await nextTick();
+    expect(w.get(".at-glist-head").text()).toBe("等你处理");
+    expect(w.text()).toContain("都处理完了");
   });
 });

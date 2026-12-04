@@ -39,10 +39,7 @@ const none = computed(() => (projects.data.value ?? []).every((p) => p.kind === 
     <NavBar :title="$t('项目')" large>
       <template v-if="!android" #right><NewMenu :button-class="ROUND_BUTTON" placement="bottom-end" /></template>
     </NavBar>
-    <EmptyState v-if="!projects.data.value?.length" class="px-6" :title="$t('还没有项目')" :description="$t('项目适合长期协作：关联仓库，和项目统筹说需求，它会开讨论串让团队去做。临时的活直接点左上角「新建」开个会话就行。')">
-      <template #icon><FolderPlus /></template>
-    </EmptyState>
-    <ProjectList v-else :projects="projects.data.value" class="flex-1" />
+    <ProjectList :projects="projects.data.value ?? []" class="flex-1" />
   </div>
   <main v-else class="px-4 pb-14 pt-4 sm:px-8 sm:pt-10">
     <div class="mx-auto flex max-w-[960px] flex-col gap-6">

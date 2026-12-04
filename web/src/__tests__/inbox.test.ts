@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectView, QuestionView, ThreadView } from "@/api/views";
-import { inboxCount, inboxItems, projectsWaiting } from "@/lib/inbox";
+import { inboxBadge, inboxCount, inboxItems, projectsWaiting } from "@/lib/inbox";
 
 const project = (id: string, waiting: number, archived = false) => ({ id, name: id, waiting, archived }) as ProjectView;
 const question = (id: string, at: string, extra: Partial<QuestionView> = {}) => ({ id, created_at: at, audience: "user", status: "open", ...extra }) as QuestionView;
@@ -22,5 +22,12 @@ describe("inbox", () => {
     ]);
     expect(items.map((i) => i.key)).toEqual(["q:q3", "q:q1", "r:t1"]);
     expect(items[0]!.project).toBe(b);
+  });
+  it("badges what the inbox lists: a project's own count only until its details arrive", () => {
+    const a = project("a", 3); // its count includes a question to the lead the inbox does not list
+    const waiting = { questions: [question("q1", "2026-11-29T07:00:00Z"), question("q2", "2026-11-29T07:05:00Z", { audience: "lead" })], reviews: [thread("t1", "2026-11-29T06:00:00Z")] };
+    const entries = [{ project: a, waiting }, { project: project("b", 2), waiting: undefined }];
+    expect(inboxBadge(entries)).toBe(2 + 2);
+    expect(inboxBadge(entries.slice(0, 1))).toBe(inboxItems(entries.slice(0, 1)).length);
   });
 });

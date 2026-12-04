@@ -24,6 +24,10 @@ export const inboxCount = (projects: ProjectView[]) => projectsWaiting(projects)
 export const waitingCount = (w: Waiting | undefined) =>
   (w?.questions ?? []).filter((q) => q.audience === "user" && q.status === "open").length + (w?.reviews?.length ?? 0);
 
+/** The inbox badge: the items the inbox lists, a project whose details are not in yet counted by its own number. */
+export const inboxBadge = (entries: { project: Pick<ProjectView, "waiting">; waiting: Waiting | undefined }[]) =>
+  entries.reduce((n, e) => n + (e.waiting ? waitingCount(e.waiting) : e.project.waiting), 0);
+
 /** Every waiting item of the given projects, newest first. */
 export function inboxItems(entries: { project: ProjectView; waiting: Waiting | undefined }[]): InboxItem[] {
   const items: InboxItem[] = [];
