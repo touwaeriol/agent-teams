@@ -79,6 +79,21 @@ function checkBranch(name: string): void {
 
 type GitSyncRequest = NonNullable<GitPrepare["sync"]>;
 type GitSyncResult = NonNullable<GitResult["sync"]>;
+type GitMergedUpstream = NonNullable<GitResult["merged_upstreams"]>[number];
+type GitMergeUpstream = NonNullable<GitSyncRequest["merge"]>[number];
+
+/** Past the deadline the console has already sent the brief: the tree is the member's now. */
+function expired(s: GitSyncRequest): boolean {
+  return s.deadline !== undefined && Date.now() > Date.parse(s.deadline);
+}
+
+function checkCommit(sha: string): void {
+  if (!/^[0-9a-f]{7,64}$/i.test(sha)) throw new JobError("refspec_not_allowed", `bad commit ${sha}`);
+}
+
+/** Thread-branch sync outcomes after which the member branch is checked out and clean: upstreams may be merged. */
+const MERGEABLE = new Set<GitSyncResult["action"]>(["current", "reset", "merged"]);
+
 /** The merge commit a sync makes is the platform's, not the employee's. */
 const SYNC_IDENTITY = ["-c", "user.name=Agent Teams", "-c", "user.email=platform@agent-teams.local"];
 
@@ -97,7 +112,11 @@ export class GitJobs {
       checkBranch(b.branch);
       if (b.base !== undefined) checkBranch(b.base);
       if (b.sync?.ref !== undefined) checkBranch(b.sync.ref);
-      if (b.sync?.expect_sha !== undefined && !/^[0-9a-f]{7,64}$/i.test(b.sync.expect_sha)) throw new JobError("refspec_not_allowed", `bad commit ${b.sync.expect_sha}`);
+      if (b.sync?.expect_sha !== undefined) checkCommit(b.sync.expect_sha);
+      for (const u of b.sync?.merge ?? []) {
+        checkBranch(u.ref);
+        checkCommit(u.sha);
+      }
       return b.mode === "clone" ? this.prepareClone(b) : this.prepareWorktree(b);
     });
   }
@@ -183,6 +202,8 @@ export class GitJobs {
     const log_tail = tail(add.stdout + add.stderr);
     // A reviewer's first review in a thread: the new worktree goes on to the commit under review.
     if (b.sync?.mode === "review") return { created: true, log_tail, ...(await this.syncWorktree(cwd, b.branch, b.sync, refetch)) };
+    // A member's first task in a thread starts from the thread branch plus its upstreams' commits.
+    if (b.sync?.mode === "member" && b.sync.merge?.length && !expired(b.sync)) return { created: true, log_tail, ...(await this.mergeUpstreams(cwd, b.sync.merge)) };
     return { created: true, head_sha: await this.head(cwd), log_tail };
   }
 
@@ -194,7 +215,7 @@ export class GitJobs {
    * Past the deadline the console has already sent the brief, so the tree is left alone.
    */
   private async syncWorktree(cwd: string, branch: string, s: GitSyncRequest, refetch: () => Promise<void>): Promise<Partial<GitResult>> {
-    if (s.deadline && Date.now() > Date.parse(s.deadline)) return this.syncDone(cwd, "expired");
+    if (expired(s)) return this.syncDone(cwd, "expired");
     if (s.mode === "review" && s.expect_sha) return this.syncReviewSHA(cwd, s, s.expect_sha, refetch);
     const target = `origin/${s.ref}`;
     const exists = await this.git(cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/${target}`]);
@@ -202,7 +223,38 @@ export class GitJobs {
     if (await this.dirty(cwd)) return this.syncDone(cwd, "dirty");
     if (s.mode === "review") return this.syncReview(cwd, target);
     await this.onBranch(cwd, branch, target);
-    return this.syncMember(cwd, target);
+    const r = await this.syncMember(cwd, target);
+    if (!s.merge?.length || !MERGEABLE.has(r.sync!.action)) return r;
+    const up = await this.mergeUpstreams(cwd, s.merge);
+    return { ...r, ...up, sync: { ...r.sync!, head_sha: up.head_sha } };
+  }
+
+  /**
+   * Soft dependencies: merges each upstream task's submitted commit into the member branch, in
+   * order. A commit already in HEAD (an earlier upstream contained it) is skipped, one the clone
+   * does not have (force-pushed away) is reported absent, a conflicting merge is aborted.
+   */
+  private async mergeUpstreams(cwd: string, merge: GitMergeUpstream[]): Promise<{ head_sha: string; merged_upstreams: GitMergedUpstream[] }> {
+    const merged_upstreams: GitMergedUpstream[] = [];
+    for (const { sha } of merge) merged_upstreams.push({ sha, ...(await this.mergeUpstream(cwd, sha)) });
+    return { head_sha: await this.head(cwd), merged_upstreams };
+  }
+
+  private async mergeUpstream(cwd: string, sha: string): Promise<Omit<GitMergedUpstream, "sha">> {
+    if (!(await this.hasCommit(cwd, sha))) return { action: "absent" };
+    if ((await this.git(cwd, ["merge-base", "--is-ancestor", sha, "HEAD"])).code === 0) return { action: "current" };
+    const conflicts = await this.tryMerge(cwd, sha);
+    return conflicts.length ? { action: "conflict", conflicts } : { action: "merged" };
+  }
+
+  /** Merges target into HEAD; a conflicting merge is aborted and its paths returned ([] when it merged). */
+  private async tryMerge(cwd: string, target: string): Promise<string[]> {
+    const merge = await this.git(cwd, [...SYNC_IDENTITY, "merge", "--no-edit", target]);
+    if (merge.code === 0) return [];
+    const conflicts = (await this.git(cwd, ["diff", "--name-only", "--diff-filter=U"])).stdout.split("\n").filter(Boolean);
+    if (conflicts.length === 0) throw new JobError("dirty_conflict", `cannot merge ${target}`, merge.stderr);
+    await this.git(cwd, ["merge", "--abort"]);
+    return conflicts;
   }
 
   private async syncReview(cwd: string, target: string): Promise<Partial<GitResult>> {
@@ -254,12 +306,8 @@ export class GitJobs {
       await this.mustGit(cwd, ["merge", "--ff-only", target], `cannot fast-forward to ${target}`);
       return this.syncDone(cwd, "reset");
     }
-    const merge = await this.git(cwd, [...SYNC_IDENTITY, "merge", "--no-edit", target]);
-    if (merge.code === 0) return this.syncDone(cwd, "merged");
-    const conflicts = (await this.git(cwd, ["diff", "--name-only", "--diff-filter=U"])).stdout.split("\n").filter(Boolean);
-    if (conflicts.length === 0) throw new JobError("dirty_conflict", `cannot merge ${target}`, merge.stderr);
-    await this.git(cwd, ["merge", "--abort"]);
-    return this.syncDone(cwd, "conflict", conflicts);
+    const conflicts = await this.tryMerge(cwd, target);
+    return conflicts.length ? this.syncDone(cwd, "conflict", conflicts) : this.syncDone(cwd, "merged");
   }
 
   private async mustGit(cwd: string, args: string[], message: string): Promise<void> {

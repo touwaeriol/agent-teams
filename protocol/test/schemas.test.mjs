@@ -35,7 +35,7 @@ const EXPECTED_TOOLS = {
     "schedule_create", "schedule_list", "schedule_update", "schedule_cancel",
     "memory_list", "memory_read", "memory_write", "memory_edit", "memory_delete", "list_deliverables", "read_attachment"],
   lead: [
-    "update_plan", "assign_task", "list_tasks", "cancel_task", "reply_to", "review_permission", "broadcast", "send_message", "ask_user", "close_question",
+    "update_plan", "assign_task", "list_tasks", "cancel_task", "set_task_deps", "reply_to", "review_permission", "broadcast", "send_message", "ask_user", "close_question",
     "schedule_create", "schedule_list", "schedule_update", "schedule_cancel",
     "enqueue_merge", "open_pr", "finish", "publish_deliverable", "publish_file", "set_status", "tell_user",
     "memory_list", "memory_read", "memory_write", "memory_edit", "memory_delete", "list_deliverables", "read_deliverable",

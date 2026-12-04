@@ -1318,6 +1318,39 @@
   },
   {
     "v": 2,
+    "type": "git.prepare",
+    "id": "c_01JD3V000000000000000000M",
+    "seq": 981,
+    "ts": "2026-11-14T12:00:01Z",
+    "body": {
+      "job_id": "g_07",
+      "project_id": "7a1c",
+      "repo": "owner/name",
+      "mode": "worktree",
+      "shared": "projects/7a1c/repo",
+      "cwd": "projects/7a1c/threads/12/dev-3",
+      "branch": "thread/12/dev-3",
+      "base": "thread/12-employee-comms",
+      "fetch": true,
+      "sync": {
+        "mode": "member",
+        "ref": "thread/12-employee-comms",
+        "deadline": "2026-11-14T12:05:00Z",
+        "merge": [
+          {
+            "ref": "thread/12/dev-2",
+            "sha": "9fceb02d0ae598e95dc970b74767f19372d61af8"
+          },
+          {
+            "ref": "thread/12/dev-4",
+            "sha": "3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "v": 2,
     "type": "git.status",
     "id": "c_01JD3V000000000000000000E",
     "seq": 992,
@@ -1444,6 +1477,36 @@
       "ok": false,
       "error_code": "rejected_non_ff",
       "error": "non-fast-forward"
+    }
+  },
+  {
+    "v": 2,
+    "type": "git.result",
+    "id": "n_01JD3V00000000000000000M1",
+    "seq": 2009,
+    "ts": "2026-11-14T12:00:03Z",
+    "body": {
+      "job_id": "g_07",
+      "ok": true,
+      "head_sha": "5e4a3c1d2b0f9e8d7c6b5a493827160fedcba987",
+      "created": false,
+      "sync": {
+        "action": "reset",
+        "head_sha": "5e4a3c1d2b0f9e8d7c6b5a493827160fedcba987"
+      },
+      "merged_upstreams": [
+        {
+          "sha": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+          "action": "merged"
+        },
+        {
+          "sha": "3b18e512dba79e4c8300dd08aeb37f8e728b8dad",
+          "action": "conflict",
+          "conflicts": [
+            "README.md"
+          ]
+        }
+      ]
     }
   },
   {

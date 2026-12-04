@@ -124,7 +124,8 @@ func (s *Service) table() map[string]handler {
 		protocol.ToolOpenThread: s.openThread, protocol.ToolListThreads: s.listThreads, protocol.ToolThreadStatus: s.threadStatus,
 		protocol.ToolCloseThread: s.closeThread, protocol.ToolMessageThread: s.messageThread, protocol.ToolForwardToThread: s.forwardToThread, protocol.ToolRemember: s.remember, protocol.ToolAskUser: s.askUser,
 		protocol.ToolSetStatus: s.setStatus, protocol.ToolUpdatePlan: s.updatePlan, protocol.ToolAssignTask: s.assignTask,
-		protocol.ToolListTasks: s.listTasks, protocol.ToolCancelTask: s.cancelTask, protocol.ToolReplyTo: s.replyTo,
+		protocol.ToolListTasks: s.listTasks, protocol.ToolCancelTask: s.cancelTask, protocol.ToolSetTaskDeps: s.setTaskDeps,
+		protocol.ToolReplyTo:   s.replyTo,
 		protocol.ToolBroadcast: s.broadcast, protocol.ToolSendMessage: s.sendMessage, protocol.ToolEnqueueMerge: s.enqueueMerge,
 		protocol.ToolOpenPr: s.openPR, protocol.ToolFinish: s.finish, protocol.ToolPublishDeliverable: s.publish,
 		protocol.ToolCompleteTask: s.completeTask, protocol.ToolPushBranch: s.pushBranch, protocol.ToolReportProgress: s.reportProgress,
@@ -337,7 +338,7 @@ func refuse(format string, a ...any) error { return userError{fmt.Sprintf(format
 
 // knownErrors are engine errors that are explanations for the model, not faults.
 var knownErrors = []error{core.ErrNotFound, scheduler.ErrUnknownAssignee, scheduler.ErrRoleExcluded, scheduler.ErrUnknownMain, scheduler.ErrUnknownDep,
-	scheduler.ErrDepEnded, scheduler.ErrTaskState, scheduler.ErrBadBinding, delivery.ErrPRExists, delivery.ErrMergeInProgress, delivery.ErrPlanOpen, delivery.ErrNoRepo,
+	scheduler.ErrDepEnded, scheduler.ErrDepCycle, scheduler.ErrTaskState, scheduler.ErrBadBinding, delivery.ErrPRExists, delivery.ErrMergeInProgress, delivery.ErrPlanOpen, delivery.ErrNoRepo,
 	delivery.ErrTaskNotReady, delivery.ErrBadURL, delivery.ErrPRKind, orchestrator.ErrNoNode, orchestrator.ErrRoleNotFound, orchestrator.ErrNoEmployee,
 	delivery.ErrNothingToPR, delivery.ErrStandaloneNoPR, delivery.ErrBaseNeedsRepo, delivery.ErrTasksOpen, delivery.ErrNotPushed, orchestrator.ErrUnknownRepo, core.ErrBaseFixed}
 
