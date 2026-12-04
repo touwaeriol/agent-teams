@@ -10,7 +10,7 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
 import { ChevronLeft, Pin } from "lucide-vue-next";
 import { projects as projectActions } from "@/api/actions";
-import MobileTopBar from "@/components/shell/MobileTopBar.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { ROUND_BUTTON } from "@/components/shell/shell";
 import { goBackIf } from "@/lib/back";
 import { teamSummary, type Filter } from "./overview/logic";
@@ -40,7 +40,7 @@ const links = computed(() => [
 
 <template>
   <div class="flex min-h-full flex-col">
-    <MobileTopBar class="sticky top-0 z-10">
+    <NavBar class="sticky top-0 z-10">
       <template #left>
         <button type="button" :aria-label="$t('回到项目统筹会话')" :title="$t('回到项目统筹会话')" :class="ROUND_BUTTON" data-overview-back @click="back">
           <ChevronLeft class="size-5" :stroke-width="1.9" />
@@ -61,7 +61,7 @@ const links = computed(() => [
           <Pin :class="['size-5', o.project.pinned && 'fill-current']" :stroke-width="1.8" />
         </button>
       </template>
-    </MobileTopBar>
+    </NavBar>
     <EmptyState v-if="overview.error.value" :title="$t('打不开项目首页')" :description="errorText(overview.error.value)" />
     <Loading v-else-if="!o" class="flex-1" />
     <main v-else class="px-4 pb-12 pt-4 sm:px-8 sm:pt-8">

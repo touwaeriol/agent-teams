@@ -12,7 +12,7 @@ import Dot from "@/components/app/Dot.vue";
 import IconButton from "@/components/common/IconButton.vue";
 import IconMenu from "@/components/common/IconMenu.vue";
 import OutlineButton from "@/components/app/outline/OutlineButton.vue";
-import MobileTopBar from "@/components/shell/MobileTopBar.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import OverviewButton from "@/components/shell/OverviewButton.vue";
 import ProjectBadge from "@/components/shell/ProjectBadge.vue";
 import ProjectSwitcher from "@/components/shell/ProjectSwitcher.vue";
@@ -35,10 +35,10 @@ const COMMANDS: Record<string, () => void> = {
 </script>
 
 <template>
-  <MobileTopBar v-if="phone">
+  <NavBar v-if="phone">
     <ProjectBadge :project="project" />
     <template #right><OverviewButton :pid="project.id" @click="emit('overview')" /></template>
-  </MobileTopBar>
+  </NavBar>
   <header v-else class="flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background px-2 sm:px-4" data-desktop-header>
     <div class="flex min-w-0 items-center gap-1">
       <ProjectSwitcher :project="project" />

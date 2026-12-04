@@ -10,7 +10,7 @@ import { useProjects } from "@/api/queries";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import NavButton from "@/components/shell/NavButton.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { useBoardLink } from "@/components/shell/lastBoard";
 import { cn, timeAgo } from "@/lib/utils";
 import { projectGroups } from "./projects";
@@ -26,11 +26,12 @@ const none = computed(() => (projects.data.value ?? []).every((p) => p.kind === 
 
 <template>
   <Loading v-if="projects.isLoading.value" class="h-full" />
-  <main v-else class="px-4 pb-14 pt-4 sm:px-8 sm:pt-10">
+  <div v-else>
+  <NavBar :title="$t('项目')" large />
+  <main class="px-4 pb-14 pt-4 single:pt-0 sm:px-8 sm:pt-10">
     <div class="mx-auto flex max-w-[960px] flex-col gap-6">
-      <div class="flex items-center gap-2">
-        <NavButton />
-        <h1 class="min-w-0 flex-1 truncate text-2xl font-semibold">{{ $t("项目") }}</h1>
+      <div class="flex items-center gap-2 single:justify-end">
+        <h1 class="min-w-0 flex-1 truncate text-2xl font-semibold single:hidden">{{ $t("项目") }}</h1>
         <label v-if="searching" class="flex h-8 w-56 min-w-0 shrink items-center gap-2 rounded-lg border px-2 text-muted-foreground">
           <Search class="size-3.5" />
           <input v-model="q" autofocus :placeholder="$t('搜索项目')" class="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none" @keydown.esc="(searching = false), (q = '')" />
@@ -68,4 +69,5 @@ const none = computed(() => (projects.data.value ?? []).every((p) => p.kind === 
       </section>
     </div>
   </main>
+  </div>
 </template>

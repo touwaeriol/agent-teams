@@ -55,13 +55,14 @@ describe("new session box and projects page", () => {
       agent: "",
     });
   });
-  it("lists projects only on the projects page: pinned, then the others in sort_order, archived last", () => {
+  it("lists the projects page: pinned, then the other projects, then plain sessions, in sort_order with archived last", () => {
     const p = (id: string, extra: object = {}) =>
       ({ id, name: id, description: "", repos: [], kind: "project", pinned: false, archived: false, updated_at: "2026-11-01T00:00:00Z", ...extra }) as never;
     const groups = projectGroups([p("old", { sort_order: 2 }), p("s", { kind: "session" }), p("pin", { pinned: true }), p("arch", { archived: true, sort_order: -5 }), p("new", { sort_order: 1, updated_at: "2026-10-10T00:00:00Z" })]);
     expect(groups.map((g) => [g.title, g.items.map((x: { id: string }) => x.id)])).toEqual([
       ["已置顶", ["pin"]],
       ["其他项目", ["new", "old", "arch"]],
+      ["普通会话", ["s"]],
     ]);
     expect(projectGroups([p("web")], "zz")).toEqual([]);
   });

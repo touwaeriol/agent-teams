@@ -12,7 +12,7 @@ import { detailViewOf, threadNav } from "@/components/app/thread/detail";
 import type { ThreadViewId } from "@/components/app/threadMenu";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import MobileTopBar from "@/components/shell/MobileTopBar.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { provideActive } from "@/lib/active";
 import { goBackIf } from "@/lib/back";
 import { useMedia } from "@/lib/media";
@@ -68,7 +68,7 @@ const expand = computed(() => (wide.value && thread.value ? { to: threadPath(pid
 
 <template>
   <div v-if="isLoading || !thread" class="flex h-full min-h-0 flex-col">
-    <MobileTopBar />
+    <NavBar />
     <Loading v-if="isLoading" class="min-h-0 flex-1" />
     <EmptyState v-else :title="$t('找不到讨论串 #{no}', { no })" :description="$t('它可能已被归档或删除。')">
       <template #action>

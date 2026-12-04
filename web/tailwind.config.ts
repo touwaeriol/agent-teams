@@ -51,6 +51,8 @@ export default {
     plugin(({ addVariant }) => {
       addVariant("motion-on", 'html[data-motion="full"] &');
       addVariant("motion-off", 'html[data-motion="reduce"] &');
+      // Inside the shell's one-column layout (phones: ShellFrame sets data-single), where NavBar and the back button show.
+      addVariant("single", "[data-single] &");
     }),
   ],
 } satisfies Config;
