@@ -820,6 +820,10 @@ const FeatureGitSync = "git_sync"
 // expect_sha (fetching again while the commit is not there yet). Older daemons reject the field.
 const FeatureReviewSHA = "git_review_sha"
 
+// FeatureSyncMerge is the hello feature of daemons that merge a member sync's upstream commits
+// (sync.merge, soft dependencies) and report merged_upstreams. Older daemons reject the field.
+const FeatureSyncMerge = "git_sync_merge"
+
 // QueueSync queues one git.prepare with sync per repository of the employee's thread, so the
 // task about to start sees the current thread branch (member) or the branch under review
 // (review, at the commits in expect: repository → sha, see ExpectedSHA); meta comes back with
