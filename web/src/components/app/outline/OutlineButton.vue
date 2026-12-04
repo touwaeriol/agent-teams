@@ -11,7 +11,7 @@ import { computed, ref, watch } from "vue";
 import { useUserTurns } from "@/api/queries";
 import { useSubtreeActive } from "@/lib/active";
 import { useJumpToMessage } from "@/lib/jump";
-import { useIsMobile } from "@/lib/media";
+import { useSingleColumn } from "@/components/shell/nav";
 import { cn } from "@/lib/utils";
 import OutlinePanel from "./OutlinePanel.vue";
 import { outlineOpen, setOutlineOpen } from "./state";
@@ -20,7 +20,7 @@ const props = withDefaults(defineProps<{ cid: string | undefined; place?: "heade
 const active = useSubtreeActive();
 const turns = useUserTurns(() => props.cid);
 const count = computed(() => turns.data.value?.length ?? 0);
-const phone = useIsMobile();
+const phone = useSingleColumn();
 /** Header from md up, above the message box on phones. */
 const here = computed(() => (props.place === "composer") === phone.value);
 const panel = ref<InstanceType<typeof OutlinePanel> | null>(null);

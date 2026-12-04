@@ -129,6 +129,10 @@
      contain:layout makes it the containing block of the app's own position:fixed sheets too. */
   #app { position: fixed; inset-inline: 0; top: var(--vv-top, 0px); height: var(--vv-height, 100vh); overflow-y: auto; contain: layout; }
   @supports (height: 100dvh) { #app { height: var(--vv-height, 100dvh); } }
+  /* iOS app: the Keyboard plugin reports the keyboard as its animation starts, so the box follows it with the
+     keyboard's own timing (≈ UIKit's keyboard curve) instead of jumping ahead and leaving a gap; only while the keyboard
+     comes up or goes down (data-keyboard-moving, lib/visualViewport.ts), never on a rotation (reduced motion: instant). */
+  html[data-platform="ios"][data-shell="app"][data-keyboard-moving] #app { transition: height 250ms cubic-bezier(0.38, 0.7, 0.125, 1); }
   body { @apply bg-background text-foreground font-sans antialiased text-sm; }
   ::selection { background: hsl(var(--brand) / 0.25); }
 }

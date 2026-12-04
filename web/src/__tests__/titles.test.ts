@@ -10,7 +10,7 @@ import SessionMenu from "@/components/app/session/SessionMenu.vue";
 import SessionTitle from "@/components/app/session/SessionTitle.vue";
 import InlineTitle from "@/components/common/InlineTitle.vue";
 import { sessionTip, threadTip, titleSourceLabel } from "@/lib/titles";
-import { thread } from "./fixtures";
+import { resizeWindow, thread } from "./fixtures";
 
 const session = (patch: Partial<ProjectView> = {}) =>
   ({
@@ -70,6 +70,7 @@ describe("SessionTitle", () => {
   });
   function show(p: ProjectView, phone = false) {
     if (phone) vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
+    resizeWindow(phone ? 390 : 1440);
     return mount(SessionTitle, { props: { project: p }, global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] as never[] } });
   }
 

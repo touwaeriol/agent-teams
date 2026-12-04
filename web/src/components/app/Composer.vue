@@ -7,6 +7,7 @@
 import { $t } from "@/i18n";
 import { computed, ref, watch } from "vue";
 import { useDraft } from "@/lib/persist";
+import { haptic } from "@/lib/haptics";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import AttachButton from "./AttachButton.vue";
@@ -98,6 +99,7 @@ async function sendOnce(): Promise<{ done: Promise<void> } | undefined> {
   const taken = props.attachments?.take() ?? [];
   text.value = "";
   assist.clearRefs();
+  haptic("light");
   return { done: deliver(value, images, refs, picked, taken) };
 }
 
@@ -187,7 +189,7 @@ function onKey(e: KeyboardEvent) {
         <slot v-if="$slots.controls" name="controls" />
         <ModelTag v-else-if="props.assist?.cid" :cid="props.assist.cid" />
       </span>
-      <span class="flex shrink-0 items-center gap-2">
+      <span class="tap-gap flex shrink-0 items-center">
         <AttachButton v-if="attachments && !assist.enabled.value" :a="attachments" />
         <slot name="extra" />
         <VoiceButton v-if="voice.enabled.value" :v="voice" />

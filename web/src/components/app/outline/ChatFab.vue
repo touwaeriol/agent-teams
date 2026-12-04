@@ -5,14 +5,16 @@ import { $t } from "@/i18n";
  * room): 待处理 with the number of waiting cards (lib/pendingSteps: newest first, then up; a
  * bubble says which one it reached), and 回到底部 while the reader does not follow the bottom
  * (useChatScroll's own state), with a blue dot once something new came in. Under the rail's hover
- * card (z-[5]). Sizes: 40 px buttons from md up, 38 px on phones (ChatViewport's fabSpace keeps the chat's end clear).
+ * card (z-[5]). Sizes: 40 px buttons from md up; in one column 38 px, or the touch minimum on phones (FAB_PHONE; ChatViewport's
+ * fabSpace keeps the chat's end clear). They ride up with the on-screen keyboard (the chat area shrinks above it) and
+ * step aside only when the area gets too short (.at-fab-host, index.css).
  * Their distance from the bottom (bottom-3 / bottom-4) counts on the page's content area keeping its pb-6 under the chat.
  */
 import { ArrowDown, Hand } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { flattenMessages, useMessages } from "@/api/queries";
 import type { QuestionView } from "@/api/views";
-import { useIsMobile } from "@/lib/media";
+import { useSingleColumn } from "@/components/shell/nav";
 import { cardLabel } from "@/lib/pending";
 import { usePendingSteps } from "@/lib/pendingSteps";
 import { cn } from "@/lib/utils";
@@ -20,7 +22,7 @@ import Spin from "../Spin.vue";
 import { isFollowing } from "./state";
 
 const props = defineProps<{ cid: string; box: HTMLElement | null; cards: QuestionView[]; lead?: string; speaker?: string }>();
-const phone = useIsMobile();
+const phone = useSingleColumn();
 const steps = usePendingSteps(() => props.cid, () => props.cards);
 const label = (q: QuestionView) => cardLabel(q, props.lead, props.speaker);
 
@@ -58,11 +60,11 @@ function toBottom() {
 }
 
 const ROUND = "relative flex items-center justify-center rounded-full border shadow-[0_4px_14px_rgba(31,30,28,0.14)] transition-[opacity,transform] duration-200";
-const size = computed(() => (phone.value ? "size-[38px]" : "size-10"));
+const size = computed(() => (phone.value ? "size-[--fab]" : "size-10"));
 </script>
 
 <template>
-  <div :class="cn('hide-on-keyboard pointer-events-none absolute z-[4] flex flex-col items-end', phone ? 'bottom-3 right-3 gap-2' : 'bottom-4 right-[52px] gap-2.5')" data-chat-fab>
+  <div :class="cn('pointer-events-none absolute z-[4] flex flex-col items-end', phone ? 'bottom-3 right-3 gap-2' : 'bottom-4 right-[52px] gap-2.5')" data-chat-fab>
     <button
       v-if="cards.length"
       type="button"

@@ -119,10 +119,15 @@ export function useChatScroll(cid: () => string | undefined, end: Ref<HTMLElemen
     box.addEventListener("scroll", onScroll, { passive: true });
     box.addEventListener("wheel", clearSmooth, { passive: true });
     box.addEventListener("touchstart", clearSmooth, { passive: true });
+    // The box itself got shorter or taller (the on-screen keyboard, a growing message box, rotation): a reader at the
+    // bottom stays there instead of the newest messages slipping under the composer.
+    const sizer = typeof ResizeObserver === "function" ? new ResizeObserver(follow) : null;
+    sizer?.observe(box);
     cancelPending = cancel;
     detach = () => {
       flush();
       stopJump();
+      sizer?.disconnect();
       box.removeEventListener("scroll", onScroll);
       box.removeEventListener("wheel", clearSmooth);
       box.removeEventListener("touchstart", clearSmooth);

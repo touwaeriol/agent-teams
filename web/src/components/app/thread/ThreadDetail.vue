@@ -87,7 +87,7 @@ function setPlanOpen(open: boolean) {
       <ThreadChat :pid="pid" :thread="thread" :compact="layout !== 'page'" />
     </div>
   </ChatViewport>
-  <div v-if="thread.main_tasks.length" :class="cn('at-reading shrink-0 pb-2', layout === 'page' ? 'px-3 sm:px-6' : 'px-4')" data-plan-dock>
+  <div v-if="thread.main_tasks.length" :class="cn('hide-on-short-keyboard at-reading shrink-0 pb-2', layout === 'page' ? 'px-3 sm:px-6' : 'px-4')" data-plan-dock>
     <PlanChecklist :steps="thread.main_tasks" :open="planOpen" :show-all="planAll" list-class="max-h-[min(40vh,280px)]" @update:open="setPlanOpen" @update:show-all="setPlanAll" />
   </div>
   <ComposerTop :cid="thread.id" :wakeups="wakeups" :class="cn('at-reading', layout === 'page' ? 'px-3 sm:px-6' : 'px-4')" />

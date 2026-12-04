@@ -15,7 +15,7 @@ import NewSession from "@/pages/NewSession.vue";
 import Overview from "@/pages/Overview.vue";
 import SessionPage from "@/pages/SessionPage.vue";
 import ThreadPage from "@/pages/ThreadPage.vue";
-import { thread } from "./fixtures";
+import { resizeWindow, thread } from "./fixtures";
 
 const session = { id: "s1", kind: "session", name: "修复登录跳转", archived: false, pinned: false, waiting: 0, repos: [], title_source: "generated" } as unknown as ProjectView;
 const project = { id: "p1", kind: "project", name: "agent team", archived: false, pinned: false, waiting: 0, repos: [], work_mode: "clone" } as unknown as ProjectView;
@@ -23,6 +23,7 @@ const never = () => new Promise(() => {});
 
 function phone() {
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
+  resizeWindow(390);
 }
 
 /** Mounts the page at `path`. Data comes from `seed` (the query cache); `fetched` answers a request (undefined: 404), by default never, so the seeded cache stays. */

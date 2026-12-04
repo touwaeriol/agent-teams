@@ -7,7 +7,7 @@
 import { computed, ref, watch } from "vue";
 import { useQuestions } from "@/api/queries";
 import { useSubtreeActive } from "@/lib/active";
-import { useIsMobile } from "@/lib/media";
+import { useSingleColumn } from "@/components/shell/nav";
 import { pendingCards } from "@/lib/pending";
 import { cn } from "@/lib/utils";
 import ChatFab from "./ChatFab.vue";
@@ -16,12 +16,12 @@ import { setVisibleTurns, turnsOnScreen } from "./state";
 
 const props = defineProps<{ cid: string | undefined; class?: string; lead?: string; speaker?: string }>();
 const box = ref<HTMLElement | null>(null);
-const phone = useIsMobile();
+const phone = useSingleColumn();
 const active = useSubtreeActive();
 const questions = useQuestions(() => props.cid);
 const cards = computed(() => pendingCards(questions.data.value));
-/** Room the buttons take at the chat's end while cards wait (two buttons and the gap between). */
-const fabSpace = computed(() => (cards.value.length ? (phone.value ? 84 : 90) : 0));
+/** Room the buttons take at the chat's end while cards wait (two buttons and the gap between; --fab-space in index.css). */
+const fabSpace = computed(() => (!cards.value.length ? undefined : phone.value ? "var(--fab-space)" : "90px"));
 
 let frame = 0;
 function track() {
@@ -58,9 +58,9 @@ watch(
 <template>
   <!-- The floating buttons never leave the chat area (overflow-clip) and step aside when it is too short for them (.at-fab-host). -->
   <div class="at-fab-host relative flex min-h-0 flex-1 flex-col overflow-clip">
-    <div ref="box" data-chat-scroll :class="cn('scroll-thin min-h-0 flex-1 overflow-y-auto', props.class)" :style="fabSpace ? { scrollPaddingBottom: `${fabSpace}px` } : undefined">
+    <div ref="box" data-chat-scroll :class="cn('scroll-thin min-h-0 flex-1 overflow-y-auto', props.class)" :style="fabSpace ? { scrollPaddingBottom: fabSpace } : undefined">
       <slot />
-      <div v-if="fabSpace" :style="{ height: `${fabSpace}px` }" aria-hidden="true" data-fab-space />
+      <div v-if="fabSpace" :style="{ height: fabSpace }" aria-hidden="true" data-fab-space />
     </div>
     <ChatRail v-if="cid && !phone" :cid="cid" class="absolute bottom-3.5 right-3 top-3.5" />
     <ChatFab v-if="cid" :cid="cid" :box="box" :cards="cards" :lead="lead" :speaker="speaker" />
