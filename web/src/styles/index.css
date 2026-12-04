@@ -106,3 +106,29 @@
   .at-flash { animation: at-flash 2s ease-out; }
   .at-title-in { animation: at-title-in 1.6s ease-out; border-radius: 6px; }
 }
+
+/* Page push / pop with View Transitions (lib/transitions.ts sets html[data-nav] and names the page's scroller at-page):
+   only the page moves, the rest of the window switches at once. iOS: the new page slides over the old one, which shifts
+   a third left (back reverses it); Android: the M3 shared axis (15% and a fade). Reduced motion: a cross-fade. */
+html[data-nav]::view-transition-old(root) { display: none; }
+html[data-nav]::view-transition-new(root) { animation: none; }
+html[data-nav]::view-transition-old(at-page),
+html[data-nav]::view-transition-new(at-page) { mix-blend-mode: normal; }
+html[data-nav="push"]::view-transition-old(at-page) { animation: at-page-to-left var(--motion-push) var(--ease-push) both; }
+html[data-nav="push"]::view-transition-new(at-page) { animation: at-page-from-right var(--motion-push) var(--ease-push) both; box-shadow: -12px 0 24px rgb(0 0 0 / 0.12); }
+html[data-nav="pop"]::view-transition-old(at-page) { z-index: 1; animation: at-page-to-right var(--motion-pop) var(--ease-pop) both; box-shadow: -12px 0 24px rgb(0 0 0 / 0.12); }
+html[data-nav="pop"]::view-transition-new(at-page) { animation: at-page-from-left var(--motion-pop) var(--ease-pop) both; }
+html[data-platform="android"][data-nav="push"]::view-transition-old(at-page) { animation: at-fade-out var(--motion-pop) var(--ease-exit) both; }
+html[data-platform="android"][data-nav="push"]::view-transition-new(at-page) { animation: at-page-axis-in var(--motion-push) var(--ease-push) both; box-shadow: none; }
+html[data-platform="android"][data-nav="pop"]::view-transition-old(at-page) { animation: at-page-axis-out var(--motion-pop) var(--ease-exit) both; box-shadow: none; }
+html[data-platform="android"][data-nav="pop"]::view-transition-new(at-page) { animation: at-fade-in var(--motion-push) var(--ease-push) both; }
+html[data-motion="reduce"][data-nav]::view-transition-old(at-page) { animation: at-fade-out var(--motion-fade-out) ease-in both; box-shadow: none; }
+html[data-motion="reduce"][data-nav]::view-transition-new(at-page) { animation: at-fade-in var(--motion-fade) ease-out both; box-shadow: none; }
+@keyframes at-page-to-left { to { transform: translateX(-30%); } }
+@keyframes at-page-from-right { from { transform: translateX(100%); } }
+@keyframes at-page-to-right { to { transform: translateX(100%); } }
+@keyframes at-page-from-left { from { transform: translateX(-30%); } }
+@keyframes at-page-axis-in { from { transform: translateX(15%); opacity: 0; } }
+@keyframes at-page-axis-out { to { transform: translateX(15%); opacity: 0; } }
+@keyframes at-fade-in { from { opacity: 0; } }
+@keyframes at-fade-out { to { opacity: 0; } }

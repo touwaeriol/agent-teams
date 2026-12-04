@@ -12,6 +12,7 @@ import { parentOf, navModeOf, TAB_ROOT, tabOf, type NavMode, type Tab } from "@/
 import { prefersReducedMotion } from "@/lib/motion";
 import { usePlatform } from "@/lib/platform";
 import { toast } from "@/lib/toast";
+import { expectBack, skipNextTransition } from "@/lib/transitions";
 
 export const useNavMode = (): ComputedRef<NavMode> => {
   const pane = usePane();
@@ -46,8 +47,10 @@ export const useInboxCount = () => useInbox().count;
 /** Back one page: through the history when it holds an in-app page, else up to the parent (a link opened cold). */
 export function goBack(router: Router, path = router.currentRoute.value.path): boolean {
   const parent = parentOf(path);
-  if (parent !== null) backOr(router, parent);
-  return parent !== null;
+  if (parent === null) return false;
+  expectBack();
+  backOr(router, parent);
+  return true;
 }
 
 const BACK_LABEL_MAX = 6;
@@ -97,6 +100,7 @@ export function useBackGestures(page: Ref<HTMLElement | null>) {
       const finish = () => (off(), clearTimeout(timer), done());
       const off = router.afterEach(finish);
       const timer = setTimeout(finish, 1000);
+      skipNextTransition();
       back();
     });
   const stops: (() => void)[] = [];

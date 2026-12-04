@@ -109,12 +109,14 @@ function run(side: "leading" | "trailing") {
   const action = props[side][0];
   const reduce = prefersReducedMotion();
   if (!reduce) offset.value = side === "trailing" ? -width() : width();
+  haptic("success");
   setTimeout(() => {
     close();
     emit("action", action.key);
   }, reduce ? 0 : 220);
 }
 function pick(a: SwipeAction) {
+  haptic("success");
   close();
   emit("action", a.key);
 }
@@ -153,14 +155,14 @@ onBeforeUnmount(close);
 
 <style>
 .at-swipe { position: relative; overflow: hidden; touch-action: pan-y; }
-.at-swipe-row { position: relative; z-index: 1; transition: transform 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.at-swipe-row { position: relative; z-index: 1; transition: transform var(--motion-settle) var(--ease-push); }
 /* Android rows are transparent; the moving one gets the page's colour so the actions underneath stay hidden. */
 [data-platform="android"] .at-swipe-row { background: hsl(var(--background)); }
 .at-swipe.is-dragging .at-swipe-row { transition: none; }
 .at-swipe-acts { position: absolute; inset-block: 0; display: flex; }
 .at-swipe-acts.is-trailing { right: 0; flex-direction: row-reverse; }
 .at-swipe-acts.is-leading { left: 0; }
-.at-swipe-acts button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; overflow: hidden; white-space: nowrap; color: #fff; font-size: 0.75rem; font-weight: 500; transition: width 0.2s; }
+.at-swipe-acts button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; overflow: hidden; white-space: nowrap; color: #fff; font-size: 0.75rem; font-weight: 500; transition: width var(--motion-fade); }
 /* iOS full swipe: the first button fills the row. */
 .at-swipe.is-armed .at-swipe-acts { inset-inline: 0; }
 .at-swipe.is-armed .at-swipe-acts button:first-child { flex: 1; }

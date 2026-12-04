@@ -83,7 +83,7 @@ onBeforeUnmount(() => {
 
 <style>
 .at-ptr { position: relative; }
-.at-ptr-ind { display: flex; height: 0; align-items: flex-end; justify-content: center; overflow: hidden; transition: height 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.at-ptr-ind { display: flex; height: 0; align-items: flex-end; justify-content: center; overflow: hidden; transition: height var(--motion-settle) var(--ease-push); }
 .at-ptr.is-pulling .at-ptr-ind { transition: none; }
 .at-ptr-spin { width: 22px; height: 22px; margin-bottom: 14px; border-radius: 50%; border: 2.5px solid hsl(var(--border)); border-top-color: hsl(var(--foreground)); opacity: 0.3; }
 .at-ptr.is-armed .at-ptr-spin { opacity: 1; }
@@ -92,7 +92,7 @@ onBeforeUnmount(() => {
 [data-platform="android"] .at-ptr-ind {
   position: absolute; z-index: 15; top: 0; left: 50%; width: 40px; height: 40px; margin-left: -20px; align-items: center;
   border-radius: 20px; background: hsl(var(--panel)); box-shadow: 0 2px 6px rgb(0 0 0 / 0.2); transform: translateY(-48px);
-  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s;
+  transition: transform var(--motion-settle) var(--ease-push), opacity var(--motion-fade);
 }
 /* At rest the circle hides above the list (it would show over the header otherwise). */
 [data-platform="android"] .at-ptr:not(.is-pulling, .is-busy) .at-ptr-ind { opacity: 0; }
