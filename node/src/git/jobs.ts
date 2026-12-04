@@ -219,13 +219,33 @@ export class GitJobs {
     if (s.mode === "review" && s.expect_sha) return this.syncReviewSHA(cwd, s, s.expect_sha, refetch);
     const target = `origin/${s.ref}`;
     const exists = await this.git(cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/${target}`]);
-    if (exists.code !== 0) return this.syncDone(cwd, "absent");
+    if (exists.code !== 0) return this.syncAbsent(cwd, branch, s);
     if (await this.dirty(cwd)) return this.syncDone(cwd, "dirty");
     if (s.mode === "review") return this.syncReview(cwd, target);
     await this.onBranch(cwd, branch, target);
     const r = await this.syncMember(cwd, target);
+    // A thread-branch merge that conflicted is not stacked with upstream merges: without
+    // merged_upstreams the brief tells the member to merge them by hand.
     if (!s.merge?.length || !MERGEABLE.has(r.sync!.action)) return r;
-    const up = await this.mergeUpstreams(cwd, s.merge);
+    return this.withUpstreams(cwd, r, s.merge);
+  }
+
+  /**
+   * The thread branch is not on the remote yet (nothing merged in the thread so far): there is
+   * nothing to follow, but a member still gets its upstreams' commits, on its own branch of a
+   * clean tree.
+   */
+  private async syncAbsent(cwd: string, branch: string, s: GitSyncRequest): Promise<Partial<GitResult>> {
+    const r = await this.syncDone(cwd, "absent");
+    if (s.mode !== "member" || !s.merge?.length || (await this.dirty(cwd))) return r;
+    const local = await this.git(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
+    if (local.code !== 0) return r;
+    await this.onBranch(cwd, branch, branch);
+    return this.withUpstreams(cwd, r, s.merge);
+  }
+
+  private async withUpstreams(cwd: string, r: Partial<GitResult>, merge: GitMergeUpstream[]): Promise<Partial<GitResult>> {
+    const up = await this.mergeUpstreams(cwd, merge);
     return { ...r, ...up, sync: { ...r.sync!, head_sha: up.head_sha } };
   }
 
