@@ -30,19 +30,52 @@ const (
 
 // Board is the task board part of the office.
 type Board struct {
-	Claimable int                    `json:"claimable"`
+	Claimable int                    `json:"claimable" doc:"Pending tasks members can claim now: dependencies done, in running, waiting and review threads"`
+	Waiting   int                    `json:"waiting" doc:"Pending tasks of those threads still waiting for a dependency"`
 	ByThread  map[string]BoardCounts `json:"by_thread" doc:"By thread number"`
+	Pool      map[string]PoolCounts  `json:"pool" doc:"By thread number, threads members claim from only"`
 	Queue     []QueueCard            `json:"queue" doc:"The project queue: pending tasks of running and waiting threads, by thread, then in claim order (priority, then readiness); at most 12 per thread and 120 in all"`
+}
+
+// PoolCounts splits one thread's pending tasks by readiness.
+type PoolCounts struct {
+	Claimable int `json:"claimable"`
+	Waiting   int `json:"waiting"`
+}
+
+// Upstream is an unfinished dependency of a locked card and where it stands.
+type Upstream struct {
+	ID    string `json:"id"`
+	State string `json:"state" enum:"pending,running,reviewing,deciding,awaiting_merge,merging,merge_failed,blocked,failed,cancelled,missing" doc:"reviewing / deciding: a gate is open; awaiting_merge: gates passed, not queued for merging yet; merge_failed: blocked by a merge conflict or failed CI; missing: no such task"`
+}
+
+// upstreamState names where a dependency stands from its status, whether a review or decision
+// gate is open on it and whether its last merge failed.
+func upstreamState(status string, gateOpen, mergeFailed bool) string {
+	switch {
+	case status == "":
+		return "missing"
+	case status == "review" && gateOpen:
+		return "reviewing"
+	case status == "review":
+		return "awaiting_merge"
+	case status == "decision":
+		return "deciding"
+	case status == "blocked" && mergeFailed:
+		return "merge_failed"
+	}
+	return status
 }
 
 // QueueCard is one pending task on the office board (shared-members.md §9).
 type QueueCard struct {
-	ThreadNo    int    `json:"thread_no"`
-	ID          string `json:"id"`
-	Role        string `json:"role"`
-	Assignee    string `json:"assignee" doc:"Named active member, or empty when anyone of the role may claim it (a role name or a retired member)"`
-	Locked      bool   `json:"locked" doc:"Some dependency is not done yet"`
-	ReservedFor string `json:"reserved_for" doc:"Rework kept for this member until the reservation runs out (empty: none or expired)"`
+	ThreadNo    int        `json:"thread_no"`
+	ID          string     `json:"id"`
+	Role        string     `json:"role"`
+	Assignee    string     `json:"assignee" doc:"Named active member, or empty when anyone of the role may claim it (a role name or a retired member)"`
+	Locked      bool       `json:"locked" doc:"Some dependency is not done yet"`
+	ReservedFor string     `json:"reserved_for" doc:"Rework kept for this member until the reservation runs out (empty: none or expired)"`
+	Upstream    []Upstream `json:"upstream,omitempty" doc:"A locked card's unfinished dependencies, in depends_on order"`
 }
 
 // OfficeSnapshot is GET /api/projects/{pid}/office.
@@ -200,18 +233,18 @@ func (a *API) layoutOf(ctx context.Context, p store.Project) (string, string) {
 }
 
 func board(ctx context.Context, q core.DB, projectID string) (Board, error) {
-	b := Board{ByThread: map[string]BoardCounts{}, Queue: []QueueCard{}}
-	rows, err := store.Query(ctx, q, `SELECT th.no, t.status, count(*), `+core.ClaimingThread+` FROM at_tasks t JOIN at_threads th ON th.id = t.thread_id
+	b := Board{ByThread: map[string]BoardCounts{}, Pool: map[string]PoolCounts{}, Queue: []QueueCard{}}
+	rows, err := store.Query(ctx, q, `SELECT th.no, t.status, count(*), count(*) FILTER (WHERE `+core.TaskReady+`), `+core.ClaimingThread+` FROM at_tasks t JOIN at_threads th ON th.id = t.thread_id
 		WHERE th.project_id = $1 AND th.status IN ('queued','running','waiting','review','paused') GROUP BY th.no, t.status, th.status`, projectID)
 	if err != nil {
 		return b, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var no, n int
+		var no, n, ready int
 		var st string
 		var claiming bool
-		if err := rows.Scan(&no, &st, &n, &claiming); err != nil {
+		if err := rows.Scan(&no, &st, &n, &ready, &claiming); err != nil {
 			return b, err
 		}
 		key := strconv.Itoa(no)
@@ -220,7 +253,9 @@ func board(ctx context.Context, q core.DB, projectID string) (Board, error) {
 		}
 		b.ByThread[key][st] = n
 		if st == "pending" && claiming {
-			b.Claimable += n
+			b.Pool[key] = PoolCounts{Claimable: ready, Waiting: n - ready}
+			b.Claimable += ready
+			b.Waiting += n - ready
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -232,12 +267,14 @@ func board(ctx context.Context, q core.DB, projectID string) (Board, error) {
 
 // queueCards lists the pending tasks members can claim now (those of running and waiting
 // threads) for the board, per thread in claim order: locked while not ready (core.TaskReady, the
-// claim's own notion: some dependency is not done), reserved_for only while the reservation holds. A named assignee that is a role or no active
-// member is not a person, so it is left out.
+// claim's own notion: some dependency is not done) with its unfinished dependencies, reserved_for
+// only while the reservation holds. A named assignee that is a role or no active member is not a
+// person, so it is left out.
 func queueCards(ctx context.Context, q core.DB, projectID string) ([]QueueCard, error) {
-	rows, err := store.Query(ctx, q, `SELECT no, id, role, assignee, locked, reserved_for FROM (
+	rows, err := store.Query(ctx, q, `SELECT no, id, role, assignee, locked, reserved_for, upstream FROM (
 			SELECT th.no, t.id, t.role, CASE WHEN `+core.NamedActive+` THEN t.assignee ELSE '' END AS assignee,
 				NOT (`+core.TaskReady+`) AS locked,
+				CASE WHEN `+core.TaskReady+` THEN '[]'::jsonb ELSE `+upstreamSQL+` END AS upstream,
 				CASE WHEN t.reserved_until > now() THEN t.reserved_for ELSE '' END AS reserved_for,
 				row_number() OVER (PARTITION BY th.no ORDER BY t.priority, t.downstream DESC, COALESCE(t.ready_at, t.created_at), t.created_at, t.id) AS rank
 			FROM at_tasks t JOIN at_threads th ON th.id = t.thread_id
@@ -250,12 +287,43 @@ func queueCards(ctx context.Context, q core.DB, projectID string) ([]QueueCard, 
 	out := []QueueCard{}
 	for rows.Next() {
 		var c QueueCard
-		if err := rows.Scan(&c.ThreadNo, &c.ID, &c.Role, &c.Assignee, &c.Locked, &c.ReservedFor); err != nil {
+		var up []byte
+		if err := rows.Scan(&c.ThreadNo, &c.ID, &c.Role, &c.Assignee, &c.Locked, &c.ReservedFor, &up); err != nil {
+			return nil, err
+		}
+		if c.Upstream, err = upstreamOf(up); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// upstreamSQL lists the unfinished dependencies of a task (alias t) as a jsonb array of their
+// status, whether a gate is open on them and whether their last merge entry failed.
+const upstreamSQL = `(SELECT COALESCE(jsonb_agg(jsonb_build_object('id', dep.id, 'status', COALESCE(d.status, ''),
+		'gate', EXISTS (SELECT 1 FROM at_tasks g WHERE g.conversation_id = t.conversation_id AND g.parent = dep.id
+			AND g.kind IN ('review','decision') AND g.status NOT IN ('done','failed','cancelled')),
+		'merge_failed', COALESCE((SELECT m.status IN ('conflict','ci_failed') FROM at_merge_queue m
+			WHERE m.thread_id = t.thread_id AND m.task_id = dep.id ORDER BY m.position DESC LIMIT 1), false)) ORDER BY dep.n), '[]'::jsonb)
+	FROM jsonb_array_elements_text(t.depends_on) WITH ORDINALITY dep(id, n)
+	LEFT JOIN at_tasks d ON d.conversation_id = t.conversation_id AND d.id = dep.id WHERE d.status IS DISTINCT FROM 'done')`
+
+func upstreamOf(raw []byte) ([]Upstream, error) {
+	var deps []struct {
+		ID          string `json:"id"`
+		Status      string `json:"status"`
+		Gate        bool   `json:"gate"`
+		MergeFailed bool   `json:"merge_failed"`
+	}
+	if err := json.Unmarshal(raw, &deps); err != nil || len(deps) == 0 {
+		return nil, err
+	}
+	out := make([]Upstream, len(deps))
+	for i, d := range deps {
+		out[i] = Upstream{ID: d.ID, State: upstreamState(d.Status, d.Gate, d.MergeFailed)}
+	}
+	return out, nil
 }
 
 func (a *API) officeReplay(ctx context.Context, in *replayInput) (*replayOutput, error) {

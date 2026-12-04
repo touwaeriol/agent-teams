@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -9,8 +10,9 @@ import (
 )
 
 // TestOfficeBoardQueue: the office board lists the project queue (pending tasks only); a task
-// waiting for an unfinished dependency is locked; a rework reservation names the member only
-// while it holds. Employees carry their role order and instance number for the desk rows.
+// waiting for an unfinished dependency is locked, names that dependency and where it stands, and
+// counts as waiting rather than claimable; a rework reservation names the member only while it
+// holds. Employees carry their role order and instance number for the desk rows.
 func TestOfficeBoardQueue(t *testing.T) {
 	tm := sharedTeam(t)
 	one, lead := tm.openThread(t, "One", nil)
@@ -22,22 +24,55 @@ func TestOfficeBoardQueue(t *testing.T) {
 	if len(office.Board.Queue) != 1 {
 		t.Fatalf("queue %+v", office.Board.Queue)
 	}
-	want := orchapi.QueueCard{ThreadNo: one.No, ID: "t2", Role: "dev", Locked: true}
-	if got := office.Board.Queue[0]; got != want {
+	want := orchapi.QueueCard{ThreadNo: one.No, ID: "t2", Role: "dev", Locked: true, Upstream: []orchapi.Upstream{{ID: "t1", State: "running"}}}
+	if got := office.Board.Queue[0]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("card %+v, want %+v", got, want)
+	}
+	key := strconv.Itoa(one.No)
+	if b := office.Board; b.Claimable != 0 || b.Waiting != 1 || b.Pool[key] != (orchapi.PoolCounts{Waiting: 1}) {
+		t.Fatalf("claimable %d, waiting %d, pool %v", b.Claimable, b.Waiting, b.Pool)
 	}
 
 	db := tm.w.e.Core.Pool.Gorm(tm.w.ctx)
-	if err := db.Exec(`UPDATE at_tasks SET reserved_for = 'dev-2', reserved_until = now() + interval '5 minutes' WHERE id = 't2'`).Error; err != nil {
-		t.Fatal(err)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := db.Exec(sql, args...).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
-	if got := tm.office(t).Board.Queue[0].ReservedFor; got != "dev-2" {
+	upstream := func() string {
+		t.Helper()
+		return cardOf(t, tm.office(t).Board, one.No, "t2").Upstream[0].State
+	}
+	exec(`UPDATE at_tasks SET status = 'review' WHERE thread_id = ? AND id = 't1'`, one.ID)
+	if got := upstream(); got != "awaiting_merge" {
+		t.Fatalf("reviewed, not queued: %q", got)
+	}
+	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "gate", "main": "做"})
+	exec(`UPDATE at_tasks SET kind = 'review', parent = 't1' WHERE thread_id = ? AND id = 't3'`, one.ID)
+	if got := upstream(); got != "reviewing" {
+		t.Fatalf("open gate: %q", got)
+	}
+	exec(`UPDATE at_tasks SET status = 'done' WHERE thread_id = ? AND id = 't3'`, one.ID)
+	exec(`UPDATE at_tasks SET status = 'blocked' WHERE thread_id = ? AND id = 't1'`, one.ID)
+	if got := upstream(); got != "blocked" {
+		t.Fatalf("blocked: %q", got)
+	}
+	exec(`INSERT INTO at_merge_queue (id, thread_id, task_id, employee, head_branch, status) VALUES ('mq-board', ?, 't1', 'dev-1', 'b', 'conflict')`, one.ID)
+	if got := upstream(); got != "merge_failed" {
+		t.Fatalf("merge conflict: %q", got)
+	}
+	exec(`UPDATE at_tasks SET status = 'done' WHERE thread_id = ? AND id = 't1'`, one.ID)
+	exec(`UPDATE at_tasks SET ready_at = now() WHERE thread_id = ? AND id = 't2'`, one.ID)
+	if b := tm.office(t).Board; b.Claimable != 1 || b.Waiting != 0 || cardOf(t, b, one.No, "t2").Upstream != nil {
+		t.Fatalf("ready: claimable %d, waiting %d, card %+v", b.Claimable, b.Waiting, cardOf(t, b, one.No, "t2"))
+	}
+	exec(`UPDATE at_tasks SET reserved_for = 'dev-2', reserved_until = now() + interval '5 minutes' WHERE id = 't2'`)
+	if got := cardOf(t, tm.office(t).Board, one.No, "t2").ReservedFor; got != "dev-2" {
 		t.Fatalf("reserved_for %q", got)
 	}
-	if err := db.Exec(`UPDATE at_tasks SET reserved_until = now() - interval '1 minute' WHERE id = 't2'`).Error; err != nil {
-		t.Fatal(err)
-	}
-	if got := tm.office(t).Board.Queue[0].ReservedFor; got != "" {
+	exec(`UPDATE at_tasks SET reserved_until = now() - interval '1 minute' WHERE id = 't2'`)
+	if got := cardOf(t, tm.office(t).Board, one.No, "t2").ReservedFor; got != "" {
 		t.Fatalf("expired reservation still shown: %q", got)
 	}
 
@@ -96,8 +131,8 @@ func TestOfficeBoardQueueOrder(t *testing.T) {
 	if ids[0] != "t9" || ids[1] != "t3" || slices.Contains(ids, "t2") {
 		t.Fatalf("thread #%d order %v", one.No, ids)
 	}
-	if board.Claimable != 14 {
-		t.Fatalf("claimable %d", board.Claimable)
+	if board.Claimable != 0 || board.Waiting != 14 {
+		t.Fatalf("claimable %d, waiting %d", board.Claimable, board.Waiting)
 	}
 
 	exec(`UPDATE at_tasks SET assignee = 'dev-9' WHERE thread_id = ? AND id = 't2'`, two.ID)
@@ -116,8 +151,8 @@ func TestOfficeBoardQueueOrder(t *testing.T) {
 			t.Fatalf("paused thread's card on the board: %+v", c)
 		}
 	}
-	if board.Claimable != 13 || board.ByThread[strconv.Itoa(two.No)]["pending"] != 1 {
-		t.Fatalf("claimable %d, by thread %v", board.Claimable, board.ByThread)
+	if board.Claimable != 0 || board.Waiting != 13 || board.ByThread[strconv.Itoa(two.No)]["pending"] != 1 || len(board.Pool) != 1 {
+		t.Fatalf("claimable %d, waiting %d, by thread %v, pool %v", board.Claimable, board.Waiting, board.ByThread, board.Pool)
 	}
 }
 
