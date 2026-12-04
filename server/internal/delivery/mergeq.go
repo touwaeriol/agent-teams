@@ -234,8 +234,11 @@ func (e *Engine) runMerge(ctx context.Context, t core.Thread, repo ghops.Repo, e
 			return e.stepFailed(ctx, t, repo, entry, "检查成员分支 "+entry.HeadBranch+" 失败", err)
 		}
 		if unchanged {
-			return e.mergedUnchanged(ctx, t, entry)
+			return e.mergedUnchanged(ctx, t, entry, "本次没有新提交（仓库 %s）")
 		}
+	}
+	if e.mergedBefore(ctx, t, repo, entry) {
+		return e.mergedUnchanged(ctx, t, entry, "的提交已经在讨论串分支里（仓库 %s，修复任务合并时带进来了）")
 	}
 	if err := e.orch.EnsureThreadBranch(ctx, t, repo); err != nil {
 		return e.stepFailed(ctx, t, repo, entry, "创建讨论串分支失败", err)
@@ -534,7 +537,7 @@ func (e *Engine) requeue(ctx context.Context, t core.Thread, entry core.MergeEnt
 	})
 }
 
-// merged finishes an entry: trial branch gone, task done (and the original task of a fix), lead told.
+// merged finishes an entry: trial branch gone, task done (a fix resumes its original task), lead told.
 func (e *Engine) merged(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry, sha string) error {
 	if entry.TrialBranch != "" {
 		_ = e.gh.DeleteRef(ctx, repo, entry.TrialBranch)
@@ -613,21 +616,7 @@ func (e *Engine) finishTasks(ctx context.Context, tx *core.Tx, entry core.MergeE
 		// enqueued again (releaseTask).
 		return e.sched.SetStatus(ctx, tx, task, "blocked")
 	}
-	if task, err = e.sched.Finish(ctx, tx, task, "done"); err != nil {
-		return task, err
-	}
-	if task.Kind != "fix" || task.Parent == "" {
-		return task, nil
-	}
-	parent, err := core.LockTask(ctx, tx, entry.ThreadID, task.Parent)
-	if err != nil || parent.Finished() {
-		return task, ignoreMissing(err)
-	}
-	if open, err := core.TaskMergesOpen(ctx, tx, entry.ThreadID, parent.ID, entry.Repo); err != nil || open > 0 {
-		return task, err
-	}
-	_, err = e.sched.Finish(ctx, tx, parent, "done")
-	return task, err
+	return e.sched.Finish(ctx, tx, task, "done") // a merge fix resumes its parent (ResumeFixed)
 }
 
 // conflict marks the entry and gives the member a fix task (§8.2 step 2).
