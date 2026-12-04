@@ -86,6 +86,26 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+describe("touch feedback", () => {
+  it("a send gives the light haptic in the app, once per message, and nothing for an empty box", async () => {
+    stubApi();
+    const haptic = vi.fn();
+    Object.assign(window, { agentTeamsHost: { haptic } });
+    const g = gate();
+    const { w } = mountBox(g.onSend);
+    await flushPromises();
+    void enter(w);
+    await flushPromises();
+    expect(haptic).not.toHaveBeenCalled();
+    await boxOf(w).setValue("你好");
+    void enter(w);
+    void enter(w);
+    await flushPromises();
+    expect(haptic.mock.calls).toEqual([["light"]]);
+    delete (window as { agentTeamsHost?: unknown }).agentTeamsHost;
+  });
+});
+
 describe("sending fast", () => {
   it("Enter twice (and the button) send a message with images once", async () => {
     stubApi();

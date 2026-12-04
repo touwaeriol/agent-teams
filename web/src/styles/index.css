@@ -25,7 +25,7 @@
 
 /* The chat's floating buttons (ChatFab) hide when the chat area is too short to hold them (a short
    window, a phone in landscape, the keyboard up); the host is sized by its flex parent. */
-.at-fab-host { container-type: size; }
+.at-fab-host { container-type: size; --fab: max(38px, var(--touch-min)); }
 @container (max-height: 160px) { .at-fab-host [data-chat-fab] { display: none; } }
 
 /* Dual-screen devices spanned across a vertical hinge (two side-by-side viewport segments): the

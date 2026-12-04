@@ -23,7 +23,7 @@ import { cardLabel, cardLink, cardsByThread, landingCard, nextUp, pendingCards }
 import { usePendingSteps } from "@/lib/pendingSteps";
 import { FOLLOW_PX } from "@/lib/persist";
 import { toast } from "@/lib/toast";
-import { message, question, thread } from "./fixtures";
+import { message, question, resizeWindow, thread } from "./fixtures";
 
 const ask = (id: string, at: string, patch: Partial<QuestionView> = {}) => question(id, { created_at: at, text: `问题 ${id}`, options: ["好", "不好"], ...patch });
 const approval = (id: string, at: string, patch: Partial<QuestionView> = {}) =>
@@ -144,6 +144,16 @@ describe("the chat's floating buttons", () => {
     }
     expect(scrolledTo()).toEqual(["q-c", "q-b", "q-a", "q-c"]);
     expect(w.get("[data-fab-tip]").text()).toBe("3/3 · dev-2 凭据确认");
+  });
+
+  it("in one column: touch-sized, riding up with the keyboard (not hidden while it is up), the chat's end kept clear for both", async () => {
+    resizeWindow(390, 844);
+    const w = await mountViewport([ask("a", "1")]);
+    expect(w.get("[data-chat-fab]").classes()).not.toContain("hide-on-keyboard");
+    expect(w.get("[data-fab-pending]").classes()).toContain("size-[--fab]");
+    expect(w.get("[data-fab-space]").attributes("style")).toContain("calc(2 * var(--fab) + 8px)");
+    w.unmount();
+    resizeWindow(1440, 900);
   });
 
   it("only flashes a card already on screen", async () => {

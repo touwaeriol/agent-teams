@@ -15,7 +15,7 @@ import DetailHeader from "@/components/app/thread/DetailHeader.vue";
 import OverviewButton from "@/components/shell/OverviewButton.vue";
 import { waitingCount } from "@/lib/inbox";
 import MainHeader from "@/pages/main/MainHeader.vue";
-import { question, thread } from "./fixtures";
+import { question, resizeWindow, thread } from "./fixtures";
 
 const project = { id: "p1", name: "agent team", pinned: false, archived: false, repos: [], icon: "" } as unknown as ProjectView;
 const waiting = {
@@ -25,6 +25,7 @@ const waiting = {
 
 function screen(phone: boolean) {
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width") ? phone : !phone, addEventListener() {}, removeEventListener() {} }));
+  resizeWindow(phone ? 390 : 1440);
 }
 
 function mountWith(c: unknown, props: Record<string, unknown>) {

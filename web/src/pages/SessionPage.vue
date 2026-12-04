@@ -27,7 +27,8 @@ import ThreadChat from "@/components/app/thread/ThreadChat.vue";
 import PlanChecklist from "@/components/app/plan/PlanChecklist.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import { useIsMobile, useMedia } from "@/lib/media";
+import { useMedia } from "@/lib/media";
+import { useSingleColumn } from "@/components/shell/nav";
 import NavBar from "@/components/shell/NavBar.vue";
 import { ROUND_BUTTON } from "@/components/shell/shell";
 import { threadPhase } from "@/lib/phase";
@@ -43,7 +44,7 @@ const wide = useMedia("(min-width: 1024px)");
 /** Below 1024 the info panel is a sheet on phones and tablets, a side drawer in narrow desktop windows. */
 const sheetForm = useSheetForm();
 /** Phones: the three-part header (☰ · title · 会话信息 and ⋯). */
-const phone = useIsMobile();
+const phone = useSingleColumn();
 /** 会话信息: closed by default on every screen. */
 const panel = ref(false);
 const renaming = ref(false);

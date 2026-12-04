@@ -16,13 +16,13 @@ import NavBar from "@/components/shell/NavBar.vue";
 import OverviewButton from "@/components/shell/OverviewButton.vue";
 import ProjectBadge from "@/components/shell/ProjectBadge.vue";
 import ProjectSwitcher from "@/components/shell/ProjectSwitcher.vue";
-import { useIsMobile } from "@/lib/media";
+import { useSingleColumn } from "@/components/shell/nav";
 import { coordinatorState, waitingSummary, type SidePanel } from "./logic";
 
 const props = defineProps<{ project: ProjectView; coordinator?: CoordinatorView; threads: ThreadView[]; panel: SidePanel }>();
 const emit = defineEmits<{ panel: [panel: SidePanel]; schedules: []; overview: [] }>();
 const router = useRouter();
-const phone = useIsMobile();
+const phone = useSingleColumn();
 const state = computed(() => coordinatorState(props.coordinator));
 const waiting = computed(() => waitingSummary(props.threads));
 const repos = computed(() => props.project.repos?.map((r) => r.repo).join(" · "));

@@ -2,13 +2,13 @@
 // The row right above a chat's message box on phones, shared by the session, thread and
 // coordinator chats: the outline button and, when `wakeups` is given, the timer pill (the header
 // has no room for them; from md up they sit in the header). Renders nothing from md up.
-import { useIsMobile } from "@/lib/media";
+import { useSingleColumn } from "@/components/shell/nav";
 import WakeupButton from "../schedules/WakeupButton.vue";
 import type { WakeupScope } from "../schedules/wakeups";
 import OutlineButton from "./OutlineButton.vue";
 
 defineProps<{ cid: string | undefined; wakeups?: WakeupScope }>();
-const phone = useIsMobile();
+const phone = useSingleColumn();
 </script>
 
 <template>

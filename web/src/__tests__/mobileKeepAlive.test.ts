@@ -21,7 +21,7 @@ import MobileOverview from "@/pages/main/MobileOverview.vue";
 import PanelList from "@/pages/main/PanelList.vue";
 import ThreadPage from "@/pages/ThreadPage.vue";
 import ThreadRoute from "@/pages/ThreadRoute.vue";
-import { message, thread } from "./fixtures";
+import { message, resizeWindow, thread } from "./fixtures";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 const status = { state: "idle", substate: "", bubble: "", bubble_kind: "", task_id: "", task_kind: "", tier: "", role: "", since: new Date().toISOString(), seq: 1 };
@@ -40,7 +40,7 @@ function stubNarrowScreen(wide = false) {
     matches: q.includes("min-width") ? wide : !wide,
     addEventListener() {},
     removeEventListener() {},
-  }));
+  }));  resizeWindow(wide ? 1440 : 390);
 }
 
 function stubApi(hangProject = false) {
