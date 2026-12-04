@@ -23,7 +23,7 @@ import OverviewPane from "@/pages/main/OverviewPane.vue";
 import PanelList from "@/pages/main/PanelList.vue";
 import ThreadPage from "@/pages/ThreadPage.vue";
 import ThreadRoute from "@/pages/ThreadRoute.vue";
-import { message, thread } from "./fixtures";
+import { message, resizeWindow, thread } from "./fixtures";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 const status = { state: "idle", substate: "", bubble: "", bubble_kind: "", task_id: "", task_kind: "", tier: "", role: "", since: new Date().toISOString(), seq: 1 };
@@ -43,6 +43,7 @@ function stubNarrowScreen(wide = false) {
     addEventListener() {},
     removeEventListener() {},
   }));
+  resizeWindow(wide ? 1440 : 390);
 }
 
 function stubApi(hangProject = false) {
@@ -188,7 +189,7 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
     }
   });
 
-  it("a short landscape iPhone (874×402) opens the overview sheet from the wide header", async () => {
+  it("a short landscape iPhone (874×402) is one column: NavBar's overview button opens the overview sheet", async () => {
     stubApi();
     initPlatform({ navigator: { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", maxTouchPoints: 5 }, matchMedia: () => ({ matches: false }), document } as unknown as Window);
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 874 });
@@ -201,7 +202,8 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       const w = mount(RouterView, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
       for (let i = 0; i < 5; i++) await flushPromises();
-      await w.get('[data-desktop-header] button[aria-label="项目概览"]').trigger("click");
+      expect(w.find("[data-desktop-header]").exists()).toBe(false);
+      await w.get("[data-mobile-topbar] [data-overview-button]").trigger("click");
       await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe("/projects/p1?sheet=threads"));
       await vi.waitFor(() => expect(document.querySelector('section[aria-label="项目概览"] [role=tablist]')).not.toBeNull());
       w.unmount();

@@ -27,7 +27,8 @@ import ThreadChat from "@/components/app/thread/ThreadChat.vue";
 import PlanChecklist from "@/components/app/plan/PlanChecklist.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import { useIsMobile, useIsWide } from "@/lib/media";
+import { useIsWide } from "@/lib/media";
+import { useSingleColumn } from "@/components/shell/nav";
 import NavBar from "@/components/shell/NavBar.vue";
 import { ROUND_BUTTON } from "@/components/shell/shell";
 import { threadPhase } from "@/lib/phase";
@@ -43,7 +44,7 @@ const wide = useIsWide();
 /** Below 1024 the info panel is a sheet on phones and tablets, a side drawer in narrow desktop windows. */
 const sheetForm = useSheetForm();
 /** Phones: the three-part header (☰ · title · 会话信息 and ⋯). */
-const phone = useIsMobile();
+const phone = useSingleColumn();
 /** 会话信息: closed by default on every screen. */
 const panel = ref(false);
 const renaming = ref(false);
@@ -120,7 +121,7 @@ function goOn() {
           <SessionConfirm v-if="finished" :pending="resolve.isPending.value" @resolve="resolve.mutate()" @continue="goOn" />
         </div>
       </ChatViewport>
-      <div v-if="thread.main_tasks.length" class="at-reading shrink-0 px-3 pb-2 sm:px-6">
+      <div v-if="thread.main_tasks.length" class="hide-on-short-keyboard at-reading shrink-0 px-3 pb-2 sm:px-6">
         <PlanChecklist :steps="thread.main_tasks" :open="true" list-class="max-h-[min(40vh,280px)]" />
       </div>
       <ComposerTop :cid="thread.id" :wakeups="{ pid, no: thread.no }" class="at-reading px-3 sm:px-6" />

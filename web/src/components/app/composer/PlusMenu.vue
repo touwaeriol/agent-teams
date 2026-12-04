@@ -23,7 +23,7 @@ const run: Record<string, () => void> = {
       type="button"
       :aria-label="$t('添加')"
       :title="$t('添加文件、斜杠命令或引用')"
-      class="flex shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-raised hover:text-foreground aria-expanded:bg-raised"
+      class="tap-area flex shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-raised hover:text-foreground aria-expanded:bg-raised"
       :style="{ width: `${size}px`, height: `${size}px` }"
     >
       <Plus class="size-[18px]" :stroke-width="1.8" />

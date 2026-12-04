@@ -42,7 +42,7 @@ const name = computed(() => props.coordinator?.employee.name ?? "leader");
           v-if="coordinatorBusy(coordinator)"
           type="button"
           :aria-label="$t('停止')"
-          class="flex size-8 items-center justify-center rounded-lg border border-input bg-white dark:bg-well"
+          class="tap-area flex size-8 items-center justify-center rounded-lg border border-input bg-white dark:bg-well"
           @click="stop.mutate()"
         >
           <Square class="size-3 fill-current" />

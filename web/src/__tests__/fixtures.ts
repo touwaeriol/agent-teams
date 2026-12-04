@@ -1,5 +1,6 @@
 import type { components } from "@/api/schema";
 import type { MessageView, QuestionView, TaskView, ThreadView } from "@/api/views";
+import { trackPane } from "@/lib/layout";
 
 type ContextDetailView = components["schemas"]["ContextDetailView"];
 
@@ -60,4 +61,12 @@ export function contextDetail(patch: Partial<ContextDetailView> = {}): ContextDe
     skills: [{ name: "design", source: "plugin", tokens: 1900 }],
     ...patch,
   };
+}
+
+/** The window the layout sees (lib/layout.ts usePane, the shell's one column): set its size and tell the tracker. */
+export function resizeWindow(width: number, height = 900): void {
+  Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width });
+  Object.defineProperty(window, "innerHeight", { configurable: true, writable: true, value: height });
+  trackPane(window);
+  window.dispatchEvent(new Event("resize"));
 }

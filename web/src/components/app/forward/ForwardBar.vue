@@ -14,7 +14,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 </script>
 
 <template>
-  <div class="shrink-0 bg-background px-3 pb-3 sm:px-6 sm:pb-5">
+  <div class="shrink-0 bg-background px-3 pb-3 page-sm:px-6 page-sm:pb-5">
     <div class="mx-auto flex max-w-[700px] items-center gap-3 rounded-2xl border bg-panel px-4 py-3 shadow-sm" role="toolbar" :aria-label="$t('转发消息')">
       <span class="text-sm" data-count>{{ $t("已选 {count} 条", { count }) }}</span>
       <span v-if="count >= MAX_FORWARD" class="text-xs text-muted-foreground">{{ $t("最多 {MAX_FORWARD} 条", { MAX_FORWARD }) }}</span>

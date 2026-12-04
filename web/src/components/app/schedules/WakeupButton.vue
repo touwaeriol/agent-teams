@@ -12,7 +12,7 @@ import { computed, provide, ref, watch } from "vue";
 import { useQueryClient } from "@tanstack/vue-query";
 import { keys, useThreadSchedules } from "@/api/queries";
 import { useSubtreeActive } from "@/lib/active";
-import { useIsMobile } from "@/lib/media";
+import { useSingleColumn } from "@/components/shell/nav";
 import { activeWakeups, wakeupPhase } from "@/lib/schedules";
 import { useNow } from "@/lib/useNow";
 import SchedulesDialog from "./SchedulesDialog.vue";
@@ -30,7 +30,7 @@ const items = computed(() => activeWakeups(Array.isArray(list.data.value) ? list
 const now = useNow(() => items.value.length > 0);
 provide(WAKEUP_NOW, now);
 
-const phone = useIsMobile();
+const phone = useSingleColumn();
 const here = computed(() => (props.place === "composer") === phone.value);
 const active = useSubtreeActive();
 const open = ref(false);

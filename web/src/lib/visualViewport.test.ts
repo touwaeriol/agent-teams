@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HOST_DISPLAY_EVENT } from "./host";
-import { applyViewportBox, keyboardBox, KEYBOARD_MIN_PX, trackVisualViewport } from "./visualViewport";
+import { applyViewportBox, keyboardBox, KEYBOARD_MIN_PX, KEYBOARD_MOVE_MS, trackVisualViewport } from "./visualViewport";
 
 const vv = (height: number, offsetTop = 0, scale = 1) => ({ height, offsetTop, scale });
 
@@ -129,6 +129,32 @@ describe("trackVisualViewport", () => {
     show(200);
     expect(height()).toBe("193px");
     stop();
+  });
+
+  it("marks a short space above the keyboard, and the keyboard moving (not a rotation while it stays up)", () => {
+    vi.useFakeTimers();
+    const { win, vv: v } = fakeWindow(852);
+    const show = withShell(win, { height: 0, overlays: true });
+    const stop = trackVisualViewport(win);
+    show(336);
+    expect(root.dataset.keyboard).toBe(""); // 516 left
+    expect(root.dataset.keyboardMoving).toBe("");
+    vi.advanceTimersByTime(KEYBOARD_MOVE_MS);
+    expect(root.dataset.keyboardMoving).toBeUndefined();
+
+    Object.assign(win, { innerHeight: 393 });
+    Object.assign(v, { height: 393 });
+    v.dispatchEvent(new Event("resize"));
+    show(200);
+    expect(root.dataset.keyboard).toBe("short"); // 193 left: bar and message box only
+    expect(root.dataset.keyboardMoving).toBeUndefined();
+
+    show(0);
+    expect(root.dataset.keyboard).toBeUndefined();
+    expect(root.dataset.keyboardMoving).toBe("");
+    stop();
+    expect(root.dataset.keyboardMoving).toBeUndefined();
+    vi.useRealTimers();
   });
 
   it("does nothing where visualViewport is missing", () => {

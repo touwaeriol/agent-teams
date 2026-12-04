@@ -21,6 +21,11 @@
   }
   /* Floating extras that only get in the way while the on-screen keyboard is up (lib/visualViewport.ts). */
   html[data-keyboard] .hide-on-keyboard { display: none; }
+  /* Less than SHORT_HEIGHT left above the keyboard (a phone in landscape, an iPhone SE; lib/visualViewport.ts) holds the
+     bar and the message box only: the rows around the box (outline / timer, plan, thread chips) fold away. */
+  html[data-keyboard="short"] .hide-on-short-keyboard { display: none; }
+  /* Room between small touch buttons so each one's touch area (.tap-area) reaches the minimum without overlapping. */
+  .tap-gap { column-gap: max(0.5rem, calc(var(--touch-min) - 2rem)); }
 }
 
 /* The chat's floating buttons (ChatFab) hide when the chat area is too short to hold them (a short
@@ -28,7 +33,7 @@
 /* AdaptiveSheet's slot host: its content lays out as the body's own children. */
 [data-sheet-host] { display: contents; }
 
-.at-fab-host { container-type: size; }
+.at-fab-host { container-type: size; --fab: max(38px, var(--touch-min)); --fab-space: calc(2 * var(--fab) + 0.5rem); }
 @container (max-height: 160px) { .at-fab-host [data-chat-fab] { display: none; } }
 
 @layer components {
