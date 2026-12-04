@@ -164,6 +164,7 @@ type TaskView struct {
 	Instruction string     `json:"instruction"`
 	Status      string     `json:"status"`
 	DependsOn   []string   `json:"depends_on"`
+	DepWait     string     `json:"dep_wait" enum:"submitted,done" doc:"When depends_on unlock the task: submitted (soft) or done (hard)"`
 	Parent      string     `json:"parent"`
 	Priority    int        `json:"priority"`
 	Attempt     int        `json:"attempt"`
@@ -186,7 +187,7 @@ type TaskView struct {
 // TaskViewOf renders a task.
 func TaskViewOf(t Task, threadNo int) TaskView {
 	return TaskView{ID: t.ID, ThreadNo: threadNo, MainTaskID: t.MainTaskID, Assignee: t.Assignee, Role: t.Role,
-		ClaimedBy: t.ClaimedBy, Kind: t.Kind, Instruction: t.Instruction, Status: t.Status, DependsOn: t.DependsOn,
+		ClaimedBy: t.ClaimedBy, Kind: t.Kind, Instruction: t.Instruction, Status: t.Status, DependsOn: t.DependsOn, DepWait: t.DepWait,
 		Parent: t.Parent, Priority: t.Priority, Attempt: t.Attempt, Summary: t.Summary, Branch: t.Branch,
 		HeadSHA: t.HeadSHA, CreatedAt: t.CreatedAt, ClaimedAt: t.ClaimedAt, FinishedAt: t.FinishedAt,
 		Agent: t.Agent, Model: t.Model, Group: t.Group, MeetingID: t.MeetingID, TargetBranch: t.TargetBranch, Verdict: t.Verdict}

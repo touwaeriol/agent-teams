@@ -4739,19 +4739,15 @@
           "minLength": 1
         },
         "depends_on": {
-          "description": "Tasks this one waits for. Write one only when this task needs that task's output (its code or conclusion); context fits in the instruction. Each dependency still costs waiting, so leave out what can run in parallel. When it unlocks: see wait_for.",
+          "description": "Tasks this one waits for. Write one only when this task needs that task's output (its code or conclusion); context fits in the instruction. Each dependency still costs waiting, so leave out what can run in parallel. When it unlocks: see dep_wait.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/TaskId"
           }
         },
-        "wait_for": {
+        "dep_wait": {
           "description": "When depends_on unlock this task. submitted (default, a soft dependency): as soon as each dependency is handed in (complete_task, in review); the member starts on the dependencies' pushed commits, and is told when one comes back from rework. done: only after each is reviewed and merged into the thread branch: for work that needs the merged result (deploying, testing everything merged together, checks before open_pr).",
-          "type": "string",
-          "enum": [
-            "submitted",
-            "done"
-          ],
+          "$ref": "#/$defs/DepWait",
           "default": "submitted"
         },
         "kind": {
@@ -4946,6 +4942,15 @@
         "blocked"
       ]
     },
+    "DepWait": {
+      "title": "DepWait",
+      "description": "When a task's depends_on unlock it: submitted (a soft dependency, as soon as each is handed in) or done (a hard one, once each is reviewed and merged).",
+      "type": "string",
+      "enum": [
+        "submitted",
+        "done"
+      ]
+    },
     "TaskKind": {
       "title": "TaskKind",
       "type": "string",
@@ -5023,6 +5028,16 @@
         },
         "instruction": {
           "type": "string"
+        },
+        "depends_on": {
+          "description": "Tasks this one waits for; absent = none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskId"
+          }
+        },
+        "dep_wait": {
+          "$ref": "#/$defs/DepWait"
         },
         "agent": {
           "description": "Agent the task is bound to (role agent id or runtime); absent = any.",
@@ -5474,7 +5489,7 @@
     },
     "EnqueueMergeInput": {
       "title": "EnqueueMergeInput",
-      "description": "Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id. A task started on soft dependencies (wait_for submitted) carries their commits in its branch: merge those dependencies first.",
+      "description": "Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id. A task started on soft dependencies (dep_wait submitted) carries their commits in its branch: merge those dependencies first.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -5617,6 +5632,9 @@
           "items": {
             "$ref": "#/$defs/TaskId"
           }
+        },
+        "dep_wait": {
+          "$ref": "#/$defs/DepWait"
         },
         "summary": {
           "type": "string"
@@ -7123,7 +7141,7 @@
     },
     "SetTaskDepsInput": {
       "title": "SetTaskDepsInput",
-      "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its wait_for stays). Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
+      "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its dep_wait stays). Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
       "type": "object",
       "required": [
         "task_id",

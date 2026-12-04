@@ -19,7 +19,7 @@ func TestOfficeBoardQueue(t *testing.T) {
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "first", "main": "做"})
 	startTask(t, tm, "dev-1", "first")
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "second", "main": "做", "depends_on": []string{"t1"},
-		"wait_for": "done"})
+		"dep_wait": "done"})
 
 	office := tm.office(t)
 	if len(office.Board.Queue) != 1 {
@@ -108,7 +108,7 @@ func TestOfficeBoardSoftUpstream(t *testing.T) {
 	startTask(t, tm, "dev-2", "second")
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "soft", "main": "做", "depends_on": []string{"t1", "t2"}})
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "hard", "main": "做", "depends_on": []string{"t1", "t2"},
-		"wait_for": "done"})
+		"dep_wait": "done"})
 	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Exec(`UPDATE at_tasks SET status = 'review' WHERE thread_id = ? AND id = 't1'`, one.ID).Error; err != nil {
 		t.Fatal(err)
 	}

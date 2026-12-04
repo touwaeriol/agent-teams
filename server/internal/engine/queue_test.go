@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -232,7 +233,7 @@ func reviewedTeam(t *testing.T, email string) (*team, *fakeGitHub, core.ThreadVi
 }
 
 // TestSoftDependencyStartsOnSubmit: assign_task's dependencies are soft by default: the dependent
-// is claimed as soon as its dependency is handed in (review), while one with wait_for done waits
+// is claimed as soon as its dependency is handed in (review), while one with dep_wait done waits
 // for the merge, also after a rejection sends the dependency back.
 func TestSoftDependencyStartsOnSubmit(t *testing.T) {
 	tm, gh, th, lead := reviewedTeam(t, "soft@example.com")
@@ -244,12 +245,34 @@ func TestSoftDependencyStartsOnSubmit(t *testing.T) {
 	completeWithPush(t, w, gh, n, dev1, "t1", "sha-dev-1") // in review: the gate is t2
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "接登录接口", "main": "页面", "depends_on": []string{"t1"}})
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "部署", "main": "页面", "depends_on": []string{"t1"},
-		"wait_for": "done"})
+		"dep_wait": "done"})
 	if task := tm.taskRow(t, th.ID, "t4"); task.DepWait != core.DepWaitDone || task.ReadyAt != nil {
 		t.Fatalf("t4 waits for the merge: dep_wait %q ready %v", task.DepWait, task.ReadyAt)
 	}
 	if task := tm.taskRow(t, th.ID, "t3"); task.DepWait != core.DepWaitSubmitted || task.ReadyAt == nil {
 		t.Fatalf("t3 on t1 in review: dep_wait %q ready %v", task.DepWait, task.ReadyAt)
+	}
+	// The old field name is gone (start_meeting's wait_for means something else).
+	mustRefuse(t, lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "旧字段", "main": "页面",
+		"depends_on": []string{"t1"}, "wait_for": "done"}), "wait_for")
+	list := text(lead.mustCall("list_tasks", map[string]any{}))
+	if !strings.Contains(list, " after t1 (submitted): 接登录接口") || !strings.Contains(list, "t4 [pending] dev → - after t1 (done): 部署") {
+		t.Fatalf("list_tasks shows no soft or hard dependencies:\n%s", list)
+	}
+	var got struct {
+		DepWait string `json:"dep_wait"`
+	}
+	if res := dev1.mustCall("get_task", map[string]any{"task_id": "t4"}); res.Structured == nil || json.Unmarshal(*res.Structured, &got) != nil || got.DepWait != "done" {
+		t.Fatalf("get_task t4 dep_wait %q", got.DepWait)
+	}
+	var views []core.TaskView
+	tm.b.must(200, "GET", "/api/threads/"+th.ID+"/tasks", nil, &views)
+	waits := map[string]string{}
+	for _, v := range views {
+		waits[v.ID] = v.DepWait
+	}
+	if waits["t3"] != core.DepWaitSubmitted || waits["t4"] != core.DepWaitDone {
+		t.Fatalf("task views dep_wait %v", waits)
 	}
 	eventually(t, "t3 claimed while t1 is in review", func() bool { return tm.taskRow(t, th.ID, "t3").ClaimedBy != "" })
 	rev, revOpen := expectOpen(t, w, n, "reviewer-1")
@@ -287,9 +310,9 @@ func TestReworkReservedAfterRejection(t *testing.T) {
 	dev1.expectSend("加记住我")
 
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "接登录接口", "main": "页面", "depends_on": []string{"t1"},
-		"wait_for": "done"})
+		"dep_wait": "done"})
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "联调", "main": "页面", "depends_on": []string{"t4"},
-		"wait_for": "done"})
+		"dep_wait": "done"})
 
 	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "收尾", "main": "页面", "depends_on": []string{"t5"}})
 	tm.sql(t, `UPDATE at_tasks SET status = 'blocked' WHERE thread_id = $1 AND id = 't6'`, th.ID)
