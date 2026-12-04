@@ -3,7 +3,7 @@
 //   dialog  the desktop's centred el-dialog (expanded windows, and desktop browsers wider than a phone)
 //   card    iPad (iOS, two columns): a centred 540 × 620 form card
 //   wide    Android tablets (two columns, or the 600–699 rail): a bottom sheet at most 640 wide
-//   bottom  phones, a split window narrower than that, and both hinge layouts (in one segment)
+//   bottom  phones (also in landscape: short windows), a split window narrower than that, and both hinge layouts (in one segment)
 import { computed, type ComputedRef } from "vue";
 import type { PaneInfo, Segment } from "./layout";
 import { usePane } from "./layout";
@@ -20,8 +20,9 @@ export type Detents = Record<Detent, number>;
 /** Width from which Android draws the rail and a centred sheet instead of the phone's full width one. */
 export const RAIL_WIDTH = 600;
 
-export function sheetForm(platform: Platform, pane: Pick<PaneInfo, "pane" | "fold">, width: number): SheetForm {
-  if (pane.fold !== "none") return "bottom";
+export function sheetForm(platform: Platform, pane: Pick<PaneInfo, "pane" | "fold" | "short">, width: number): SheetForm {
+  // A short phone window (landscape) gets the bottom sheet, at the large detent (detentHeights); desktop windows keep the width rules.
+  if (pane.fold !== "none" || (pane.short && platform !== "desktop")) return "bottom";
   if (pane.pane === "expanded") return "dialog";
   if (platform === "desktop") return pane.pane === "compact" ? "bottom" : "dialog";
   if (pane.pane === "medium") return platform === "ios" ? "card" : "wide";

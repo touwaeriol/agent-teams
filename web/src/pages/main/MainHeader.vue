@@ -2,7 +2,7 @@
 // The project header from md up: project switcher, coordinator state, 等你 N, then the icons
 // 资料库 / 讨论串 panel / 办公室 and the ⋯ menu (项目首页, 定时任务, 设置); below lg the list column (beside the rail) holds
 // the overview, or a 项目概览 button opens its sheet (short landscape windows). Phones get the three-part bar instead:
-// ☰ · the project capsule (switch project) · the overview button with what waits on the user (#81 K4).
+// back · the project capsule (switch project) · the overview button with what waits on the user (#81 K4).
 import { $t } from "@/i18n";
 import { Clock, Home, LayoutList, Library, MoreHorizontal, PanelRight, Settings, Users } from "lucide-vue-next";
 import { computed } from "vue";

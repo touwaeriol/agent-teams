@@ -110,7 +110,7 @@ describe("ProjectShell list column", () => {
     const { default: ProjectShell } = await import("@/components/shell/ProjectShell.vue");
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/projects/:pid", component: { render: () => null } }, { path: "/:p(.*)*", component: { render: () => null } }] });
     await router.push(path);
-    const ShellFrame = defineComponent((_, { slots }) => () => h("div", slots.nav?.({ close: undefined })));
+    const ShellFrame = defineComponent((_, { slots }) => () => h("div", slots.nav?.()));
     const w = mount(ProjectShell, {
       props: { me: { id: "u1" } as never, overview: OverviewPane },
       global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }], router] as never[], stubs: { ShellFrame, ProjectSidebar: { template: "<nav data-project-sidebar />" } } },
