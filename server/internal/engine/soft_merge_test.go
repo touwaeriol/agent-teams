@@ -291,7 +291,6 @@ func TestUpstreamFixOfFix(t *testing.T) {
 	eventually(t, "all merged", func() bool {
 		for _, id := range []string{"t1", f, f2, "t2"} {
 			if tm.taskRow(t, th.ID, id).Status != "done" {
-				t.Logf("%s %s", id, tm.taskRow(t, th.ID, id).Status)
 				return false
 			}
 		}

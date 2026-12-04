@@ -64,9 +64,9 @@ func (e *Engine) upstreamsFirst(ctx context.Context, tx *core.Tx, t core.Thread,
 }
 
 // standIn is what merges upstream u's commits: u itself, or, when its merge failed (blocked) and
-// the merge loop gave it a fix task not finished yet, that fix (merging it finishes u); a fix whose
-// own merge failed stands in by its fix in turn, down to the newest one. The stand-in's Parent is
-// u, the upstream it is named after.
+// the merge loop gave it a fix task not finished yet, that fix (once merged it queues u again,
+// ResumeFixed, and u's commits are in by then); a fix whose own merge failed stands in by its fix
+// in turn, down to the newest one. The stand-in's Parent is u, the upstream it is named after.
 func standIn(ctx context.Context, q core.DB, u core.BranchUpstream) (core.BranchUpstream, error) {
 	s := u
 	for range maxFixChain {
