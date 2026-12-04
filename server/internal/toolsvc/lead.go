@@ -202,6 +202,34 @@ func (s *Service) cancelTask(ctx context.Context, tx *core.Tx, c *call) (Result,
 	return okText("cancelled " + task.ID), nil
 }
 
+// setTaskDeps replaces the dependencies of a pending task.
+func (s *Service) setTaskDeps(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
+	t, err := requireThread(c)
+	if err != nil {
+		return Result{}, err
+	}
+	var in protocol.SetTaskDepsInput
+	if err := c.decode(&in); err != nil {
+		return Result{}, err
+	}
+	task, err := core.LockTask(ctx, tx, t.ID, string(in.TaskID))
+	if err != nil {
+		return Result{}, refuse("no task %s", in.TaskID)
+	}
+	deps := make([]string, len(in.DependsOn))
+	for i, d := range in.DependsOn {
+		deps[i] = string(d)
+	}
+	if task, err = s.sched.SetDeps(ctx, tx, t, task, deps); err != nil {
+		return Result{}, err
+	}
+	state := "waiting for its dependencies"
+	if task.ReadyAt != nil {
+		state = "claimable now"
+	}
+	return okText(fmt.Sprintf("%s depends on [%s]: %s", task.ID, strings.Join(deps, ", "), state)), nil
+}
+
 // enqueueMerge puts a member's task into the merge queue.
 func (s *Service) enqueueMerge(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
 	t, err := requireThread(c)
