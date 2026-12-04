@@ -8,6 +8,7 @@
 // (Keyboard plugin, resize "none") it covers the WebView and nothing shrinks; on Android the whole
 // WebView shrinks (innerHeight with it), so neither shows a gap between innerHeight and the visual viewport.
 import { HOST_DISPLAY_EVENT, hostDisplay, type HostKeyboard } from "./host";
+import { SHORT_HEIGHT } from "./layout";
 
 /** The visible box while the keyboard is up, or null when the layout needs nothing. */
 export interface ViewportBox {
@@ -42,14 +43,31 @@ export function applyViewportBox(root: HTMLElement, box: ViewportBox | null): vo
   }
   root.style.setProperty("--vv-top", `${box.top}px`);
   root.style.setProperty("--vv-height", `${box.height}px`);
-  root.dataset.keyboard = "";
+  // "short": what is left above the keyboard holds the bar and the message box only (.hide-on-short-keyboard, index.css).
+  root.dataset.keyboard = box.height < SHORT_HEIGHT ? "short" : "";
 }
+
+/** How long <html data-keyboard-moving> marks a keyboard coming up or going down (the iOS app animates the box meanwhile, base.css). */
+export const KEYBOARD_MOVE_MS = 300;
 
 /** Keeps <html> in step with the visual viewport; returns the cleanup. Call once at startup. */
 export function trackVisualViewport(win: Window = window): () => void {
   const vv = win.visualViewport;
   const root = win.document.documentElement;
-  const update = () => applyViewportBox(root, keyboardBox(win.innerHeight, vv, hostDisplay(win).keyboard));
+  let up = false;
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  const moving = () => {
+    root.dataset.keyboardMoving = "";
+    clearTimeout(settle);
+    settle = setTimeout(() => delete root.dataset.keyboardMoving, KEYBOARD_MOVE_MS);
+  };
+  const update = () => {
+    const box = keyboardBox(win.innerHeight, vv, hostDisplay(win).keyboard);
+    // Only the keyboard itself moving animates the box, not a rotation or a resize while it stays up.
+    if (!!box !== up) moving();
+    up = !!box;
+    applyViewportBox(root, box);
+  };
   vv?.addEventListener("resize", update);
   vv?.addEventListener("scroll", update);
   win.addEventListener(HOST_DISPLAY_EVENT, update);
@@ -58,6 +76,8 @@ export function trackVisualViewport(win: Window = window): () => void {
     vv?.removeEventListener("resize", update);
     vv?.removeEventListener("scroll", update);
     win.removeEventListener(HOST_DISPLAY_EVENT, update);
+    clearTimeout(settle);
+    delete root.dataset.keyboardMoving;
     applyViewportBox(root, null);
   };
 }

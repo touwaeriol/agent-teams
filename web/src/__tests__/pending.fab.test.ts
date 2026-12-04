@@ -151,7 +151,7 @@ describe("the chat's floating buttons", () => {
     const w = await mountViewport([ask("a", "1")]);
     expect(w.get("[data-chat-fab]").classes()).not.toContain("hide-on-keyboard");
     expect(w.get("[data-fab-pending]").classes()).toContain("size-[--fab]");
-    expect(w.get("[data-fab-space]").attributes("style")).toContain("calc(2 * var(--fab) + 8px)");
+    expect(w.get("[data-fab-space]").attributes("style")).toContain("var(--fab-space)");
     w.unmount();
     resizeWindow(1440, 900);
   });

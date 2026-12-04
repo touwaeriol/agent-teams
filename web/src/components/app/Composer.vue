@@ -189,8 +189,7 @@ function onKey(e: KeyboardEvent) {
         <slot v-if="$slots.controls" name="controls" />
         <ModelTag v-else-if="props.assist?.cid" :cid="props.assist.cid" />
       </span>
-      <!-- On phones the gap lets each 32px button's touch area (.tap-area) reach the touch minimum without overlapping. -->
-      <span class="flex shrink-0 items-center gap-[max(8px,calc(var(--touch-min)-32px))]">
+      <span class="tap-gap flex shrink-0 items-center">
         <AttachButton v-if="attachments && !assist.enabled.value" :a="attachments" />
         <slot name="extra" />
         <VoiceButton v-if="voice.enabled.value" :v="voice" />

@@ -20,8 +20,8 @@ const phone = useSingleColumn();
 const active = useSubtreeActive();
 const questions = useQuestions(() => props.cid);
 const cards = computed(() => pendingCards(questions.data.value));
-/** Room the buttons take at the chat's end while cards wait (two buttons and the gap between; --fab in index.css). */
-const fabSpace = computed(() => (!cards.value.length ? undefined : phone.value ? "calc(2 * var(--fab) + 8px)" : "90px"));
+/** Room the buttons take at the chat's end while cards wait (two buttons and the gap between; --fab-space in index.css). */
+const fabSpace = computed(() => (!cards.value.length ? undefined : phone.value ? "var(--fab-space)" : "90px"));
 
 let frame = 0;
 function track() {
