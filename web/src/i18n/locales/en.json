@@ -2275,7 +2275,7 @@
   "网络不通（{message}）": "Network unreachable ({message})",
   "网络测试": "Network testing",
   "网络错误，上传没有完成": "Network error; the upload didn't complete",
-  "网络错误，分片没有传上去": "Network error; a chunk didn't upload",
+  "网络错误，分片没有传上去（可能是存储的 CORS 没有放行当前客户端）": "Network error; a chunk didn't upload (the storage's CORS may not allow this client)",
   "网络错误，稍后再试": "Network error; try again later",
   "网页": "Web page",
   "网页地址要以 https:// 开头": "The web address must start with https://",
