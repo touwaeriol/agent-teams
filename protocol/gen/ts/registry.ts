@@ -188,6 +188,7 @@ export interface ToolInputs {
   send_message: T.SendMessageInput;
   server_git_access: T.ServerGitAccessInput;
   set_status: T.SetStatusInput;
+  set_task_deps: T.SetTaskDepsInput;
   start_meeting: T.StartMeetingInput;
   tell_user: T.TellUserInput;
   thread_status: T.ThreadStatusInput;
@@ -245,6 +246,7 @@ export interface ToolResults {
   send_message: unknown;
   server_git_access: T.ServerGitAccessResult;
   set_status: unknown;
+  set_task_deps: unknown;
   start_meeting: T.StartMeetingResult;
   tell_user: unknown;
   thread_status: T.ThreadStatusResult;
@@ -598,6 +600,13 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     requires: null,
     description: "Set your speech-bubble text in the office (one short sentence on what you are doing). Call it when you switch work; it does not change your state or position and expires after 10 minutes.",
     input_schema: {"description":"Set your speech-bubble text in the office (one short sentence on what you are doing). Call it when you switch work; it does not change your state or position and expires after 10 minutes.","type":"object","required":["text"],"additionalProperties":false,"properties":{"text":{"type":"string","minLength":1,"maxLength":120},"kind":{"type":"string","enum":["plain","ask","error","done"]}}},
+  },
+  set_task_deps: {
+    tiers: ["lead"],
+    blocking: [],
+    requires: null,
+    description: "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is done. Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
+    input_schema: {"description":"Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is done. Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.","type":"object","required":["task_id","depends_on"],"additionalProperties":false,"properties":{"task_id":{"type":"string","pattern":"^t[0-9]+$"},"depends_on":{"type":"array","items":{"type":"string","pattern":"^t[0-9]+$"}}}},
   },
   start_meeting: {
     tiers: ["lead"],
