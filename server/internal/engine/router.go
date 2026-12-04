@@ -364,7 +364,7 @@ func (r *router) turnEnded(ctx context.Context, tx *core.Tx, sc core.SessionCont
 		if err := r.e.Delivery.LeadTurnEnded(ctx, tx, *sc.Employee.WorkThreadID()); err != nil {
 			return err
 		}
-		if err := r.e.Sched.CheckParallel(ctx, tx, *sc.Employee.WorkThreadID()); err != nil {
+		if err := r.e.Sched.LeadTurnEnded(ctx, tx, *sc.Employee.WorkThreadID()); err != nil {
 			return err
 		}
 	}
