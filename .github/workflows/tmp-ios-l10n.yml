@@ -1,0 +1,46 @@
+# Temporary (thread #110): verify the iOS localization on macOS; removed again before merge.
+name: tmp-ios-l10n
+on:
+  push:
+    branches: ['thread/110/dev-2']
+defaults:
+  run:
+    working-directory: mobile
+jobs:
+  ios:
+    runs-on: namespace-profile-macos-arm64
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: plutil -lint ios/App/App/Info.plist ios/App/App/*.lproj/InfoPlist.strings
+      - working-directory: web
+        run: npm ci --no-audit --no-fund && npm run build
+      - run: npm ci && npm test
+      - run: npm run sync -- ios && git status --short ios
+      - run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build
+        working-directory: mobile/ios/App
+      - name: Inspect bundle
+        run: |
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          ls -d "$APP"/*.lproj
+          for l in en zh-Hans zh-Hant; do plutil -p "$APP/$l.lproj/InfoPlist.strings"; done
+      - name: Screenshot in zh-Hans simulator
+        continue-on-error: true
+        run: |
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for k in d for x in d[k] if 'iPhone' in x['name']))")
+          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" ai.prophey.agentteams -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN
+          sleep 8
+          xcrun simctl spawn "$UDID" defaults read ai.prophey.agentteams AppleLanguages || true
+          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/zh.png"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ios-l10n
+          path: ${{ runner.temp }}/zh.png
+          if-no-files-found: ignore
