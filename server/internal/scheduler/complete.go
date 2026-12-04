@@ -221,7 +221,25 @@ func (s *Scheduler) rejected(ctx context.Context, tx *core.Tx, th core.Thread, p
 		return err
 	}
 	s.kickAfter(tx, th.ProjectID)
-	return s.notifyResult(ctx, tx, th, parent, text+fmt.Sprintf("\n任务 %s 已退回队列，预留给 %s 返工。", parent.ID, parent.ReservedFor))
+	waiting, err := waitingNote(ctx, tx, parent)
+	if err != nil {
+		return err
+	}
+	return s.notifyResult(ctx, tx, th, parent, text+fmt.Sprintf("\n任务 %s 已退回队列，预留给 %s 返工。", parent.ID, parent.ReservedFor)+waiting)
+}
+
+// waitingNote names the unfinished tasks that wait on a task sent back to rework (directly or
+// through others) with their status, so the lead sees what the rework holds up ("" for none).
+func waitingNote(ctx context.Context, tx *core.Tx, task core.Task) (string, error) {
+	down, err := core.OpenDownstream(ctx, tx, task.ConversationID, task.ID)
+	if err != nil || len(down) == 0 {
+		return "", err
+	}
+	names := make([]string, len(down))
+	for i, d := range down {
+		names[i] = fmt.Sprintf("%s（%s）", d.ID, d.Status)
+	}
+	return fmt.Sprintf("\n下游 %s继续等它返工完成；其中不必等它的，可以用 set_task_deps 改掉依赖。", strings.Join(names, "、")), nil
 }
 
 // reworkOf is the change that returns a task to the queue reserved for member.

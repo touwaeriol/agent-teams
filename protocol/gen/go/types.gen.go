@@ -11383,6 +11383,41 @@ func (j *SetStatusInput) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Replace the depends_on of a pending task of this thread, instead of cancelling
+// and re-creating it: e.g. drop a dependency it does not really need so it starts
+// now, or make it wait for a new task. depends_on is the complete new list ([] =
+// no dependencies). The task becomes claimable at once when every new dependency
+// is done. Refused when the task is not pending, a dependency is unknown, failed
+// or cancelled, or the change would make a dependency cycle.
+type SetTaskDepsInput struct {
+	// DependsOn corresponds to the JSON schema field "depends_on".
+	DependsOn []TaskID `json:"depends_on"`
+
+	// TaskID corresponds to the JSON schema field "task_id".
+	TaskID TaskID `json:"task_id"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SetTaskDepsInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["depends_on"]; raw != nil && !ok {
+		return fmt.Errorf("field depends_on in SetTaskDepsInput: required")
+	}
+	if _, ok := raw["task_id"]; raw != nil && !ok {
+		return fmt.Errorf("field task_id in SetTaskDepsInput: required")
+	}
+	type Plain SetTaskDepsInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = SetTaskDepsInput(plain)
+	return nil
+}
+
 type SkillBundle struct {
 	// Text files of the skill; SKILL.md is required.
 	Files []SkillFile `json:"files"`

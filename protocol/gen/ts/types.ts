@@ -5683,6 +5683,16 @@ export interface SetStatusInput {
   kind?: BubbleKind;
 }
 /**
+ * Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is done. Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "SetTaskDepsInput".
+ */
+export interface SetTaskDepsInput {
+  task_id: TaskId;
+  depends_on: TaskId[];
+}
+/**
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "StartMeetingResult".
  */
