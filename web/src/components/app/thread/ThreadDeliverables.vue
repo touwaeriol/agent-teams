@@ -8,14 +8,14 @@ import { computed } from "vue";
 import { useThreadDeliverables } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import { isLibraryDeliverable } from "@/lib/library";
-import { threadPRs } from "@/lib/present";
+import { showReviewCard, threadPRs } from "@/lib/present";
 import DeliverableTags from "../DeliverableTags.vue";
 
 const props = defineProps<{ pid: string; thread: ThreadView }>();
 const list = useThreadDeliverables(() => props.pid, () => props.thread.no);
 const items = computed(() => (list.data.value?.items ?? []).filter((d) => d.kind !== "pr" && isLibraryDeliverable(d)));
-// In review the ReviewCard below already shows the PRs.
-const prs = computed(() => (props.thread.status === "review" ? [] : threadPRs(props.thread)));
+// While the ReviewCard below shows, it already lists the PRs.
+const prs = computed(() => (showReviewCard(props.thread) ? [] : threadPRs(props.thread)));
 </script>
 
 <template>

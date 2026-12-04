@@ -4,7 +4,7 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { computed } from "vue";
+import { computed, defineComponent } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { DeliverableView } from "@/api/views";
 import DeliverableKindList from "@/components/app/DeliverableKindList.vue";
@@ -76,26 +76,30 @@ describe("DeliverableTags", () => {
   });
 
   it("keeps the last list in the sheet while it closes", async () => {
-    const w = mount(DeliverableTags, { props: { pid: "p1", items: docs }, global });
+    // A plain stand-in renders the sheet's content in jsdom (the real one waits for its transition).
+    const SheetStub = defineComponent({ name: "BottomSheet", props: ["open", "title"], template: "<div><slot /></div>" });
+    const w = mount(DeliverableTags, { props: { pid: "p1", items: docs }, global: { ...global, stubs: { BottomSheet: SheetStub } } });
     await w.get("[data-kind-tag]").trigger("click");
-    const sheet = w.getComponent(BottomSheet);
+    const sheet = w.getComponent(SheetStub);
     sheet.vm.$emit("update:open", false);
     await w.vm.$nextTick();
     expect(sheet.props("open")).toBe(false);
     expect(sheet.props("title")).toBe("8 个文档");
+    expect(sheet.findComponent(DeliverableKindList).props("items")).toHaveLength(8);
   });
 });
 
 describe("ThreadDeliverables", () => {
   const pr = { pr_number: 91, pr_url: "https://github.com/o/r/pull/91", pr_state: "merged" };
   it.each([
-    ["review", false],
-    ["done", true],
-    ["failed", true],
-    ["archived", true],
-  ] as const)("in %s shows the PR tag: %s", (status, shown) => {
+    ["review", "manual", false],
+    ["review", "pr", true],
+    ["done", "manual", true],
+    ["failed", "manual", true],
+    ["archived", "manual", true],
+  ] as const)("in %s (%s) shows the PR tag: %s", (status, merge_policy, shown) => {
     byIds.items = [dl("dl_1")];
-    const w = mount(ThreadDeliverables, { props: { pid: "p1", thread: thread(12, { status, ...pr }) }, global });
+    const w = mount(ThreadDeliverables, { props: { pid: "p1", thread: thread(12, { status, merge_policy, ...pr }) }, global });
     expect(w.find("[data-pr-tag]").exists()).toBe(shown);
     expect(w.find("[data-kind-tag]").exists()).toBe(true);
   });
