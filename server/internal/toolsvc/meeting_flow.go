@@ -44,6 +44,9 @@ func PanelBranch(threadNo int, name string) string { return fmt.Sprintf("panel/%
 // failed (its session crashed twice) leaves it; then the thread's waiting meetings are checked
 // again, also after blockDependents (§5.3 rule 3).
 func (s *Service) afterFinish(ctx context.Context, tx *core.Tx, task core.Task) error {
+	if err := s.deliv.ResumeFixed(ctx, tx, task); err != nil {
+		return err
+	}
 	if task.Kind == "meeting" && task.MeetingID != "" && task.Status != "done" {
 		if err := s.meetingTaskEnded(ctx, tx, task); err != nil {
 			return err

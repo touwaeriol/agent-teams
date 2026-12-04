@@ -336,6 +336,9 @@ func (t Task) Finished() bool { return finalStatus(t.Status) }
 // dependency, review-sync or merge-queue blocks where nudges is 0).
 func (t Task) BlockedByTurns() bool { return t.Status == "blocked" && t.Nudges > 0 }
 
+// MergeFix reports a fix task the merge queue created for a task whose merge failed (its parent).
+func (t Task) MergeFix() bool { return t.Kind == "fix" && t.CreatedBy == "platform" && t.Parent != "" }
+
 // finalStatus reports whether a task status is final (done, failed, cancelled).
 func finalStatus(status string) bool {
 	return status == "done" || status == "failed" || status == "cancelled"

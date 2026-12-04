@@ -16,7 +16,10 @@ import (
 // LeadTurnEnded runs in the transaction of a lead's turn_ended, after the delivery engine's: the
 // checks of a thread its lead stopped working on.
 func (s *Scheduler) LeadTurnEnded(ctx context.Context, tx *core.Tx, threadID string) error {
-	return s.noteStall(ctx, tx, threadID)
+	if err := s.noteStall(ctx, tx, threadID); err != nil {
+		return err
+	}
+	return s.CheckParallel(ctx, tx, threadID)
 }
 
 // driving (on thread th) holds when something moves the thread on without its lead: a claimed or
