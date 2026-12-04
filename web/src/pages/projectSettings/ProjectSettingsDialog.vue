@@ -2,9 +2,11 @@
 // 项目设置 as a dialog with a section nav (通用 / 记忆 / 环境 / 使用情况 / 高级).
 // /projects/:pid/settings[/:section] opens it over the main board. Switches and selects save at
 // once; text saves on blur (name, intro) or with its button (项目指令, memory files).
+import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
+import { useSheetForm } from "@/lib/sheet";
 import { $t } from "@/i18n";
 import { BarChart3, Brain, FolderGit2, Settings2, Wrench } from "lucide-vue-next";
-import type { Component } from "vue";
+import { computed, type Component } from "vue";
 import type { ProjectView } from "@/api/views";
 import { SETTINGS_SECTIONS, type SettingsSection } from "@/lib/projectSettings";
 import { cn } from "@/lib/utils";
@@ -18,19 +20,22 @@ defineProps<{ project: ProjectView; section: SettingsSection }>();
 const emit = defineEmits<{ section: [section: SettingsSection]; close: [] }>();
 const ICONS: Record<SettingsSection, Component> = { general: Settings2, memory: Brain, environment: FolderGit2, usage: BarChart3, advanced: Wrench };
 const close = (o: boolean) => !o && emit("close");
+const form = useSheetForm();
+const dialog = computed(() => form.value === "dialog");
 </script>
 
 <template>
-  <el-dialog
-    :model-value="true"
-    align-center
-    append-to-body
+  <AdaptiveSheet
+    :open="true"
     class="at-dialog at-dialog-flush flex h-[min(800px,92vh)] max-h-[90vh] w-[calc(100%-2rem)] max-w-[960px] flex-col overflow-hidden !rounded-[14px]"
+    sheet-class="at-sheet-flush"
     width="960px"
+    detent="large"
+    :title="$t('项目设置')"
     :aria-label="$t('{name} 的设置', { name: project.name })"
-    @update:model-value="close"
+    @update:open="close"
   >
-    <template #header>
+    <template v-if="dialog" #header>
       <div class="flex h-14 shrink-0 items-center border-b px-5">
         <h2 class="text-[15px] font-medium">{{ $t("项目设置") }}</h2>
         <span class="sr-only">{{ $t("{name} 的设置", { name: project.name }) }}</span>
@@ -63,5 +68,5 @@ const close = (o: boolean) => !o && emit("close");
         <GeneralSection v-else :project="project" @close="emit('close')" />
       </div>
     </div>
-  </el-dialog>
+  </AdaptiveSheet>
 </template>

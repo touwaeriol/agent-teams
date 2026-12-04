@@ -2,7 +2,9 @@
 // The thread's side views, opened from the ⋯ menu over the chat: 任务 (main tasks with their
 // small tasks), 交付物 (PRs, merge queue, CI and published deliverables) and 成员 (who is in
 // the thread, where they run, stop buttons). The chat itself stays conversation only.
+import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
 import { $t } from "@/i18n";
+import { useSheetForm } from "@/lib/sheet";
 import { X } from "lucide-vue-next";
 import { computed } from "vue";
 import type { ThreadView } from "@/api/views";
@@ -14,15 +16,26 @@ import TasksView from "./TasksView.vue";
 
 const props = defineProps<{ pid: string; thread: ThreadView; view: ThreadViewId | null }>();
 const emit = defineEmits<{ view: [view: ThreadViewId | null] }>();
+const form = useSheetForm();
+const dialog = computed(() => form.value === "dialog");
 const open = computed({ get: () => props.view !== null, set: (o: boolean) => !o && emit("view", null) });
 const tab = (id: ThreadViewId) => cn("h-9 border-b-2 px-2 text-[13px]", props.view === id ? "border-foreground font-semibold" : "border-transparent text-muted-foreground hover:text-foreground");
 </script>
 
 <template>
-  <el-dialog v-model="open" align-center append-to-body :show-close="false" class="at-view-dialog" width="min(640px, calc(100vw - 32px))" :aria-label="`#${thread.no} ${thread.title}`">
-    <div class="flex max-h-[85vh] flex-col">
-      <div class="flex shrink-0 flex-col gap-2 border-b px-5 pb-0 pt-4">
-        <h2 class="truncate pr-8 text-[15px] font-semibold">#{{ thread.no }} {{ thread.title }}</h2>
+  <AdaptiveSheet
+    v-model:open="open"
+    :show-close="!dialog"
+    class="at-view-dialog"
+    sheet-class="at-sheet-flush"
+    width="min(640px, calc(100vw - 32px))"
+    detent="large"
+    :title="dialog ? undefined : `#${thread.no} ${thread.title}`"
+    :aria-label="`#${thread.no} ${thread.title}`"
+  >
+    <div :class="cn('flex flex-col', dialog ? 'max-h-[85vh]' : 'min-h-0 flex-1')">
+      <div :class="cn('flex shrink-0 flex-col gap-2 border-b px-5 pb-0', dialog && 'pt-4')">
+        <h2 v-if="dialog" class="truncate pr-8 text-[15px] font-semibold">#{{ thread.no }} {{ thread.title }}</h2>
         <nav :aria-label="$t('讨论串视图')" class="-mb-px flex gap-1">
           <button v-for="[id, label] in THREAD_VIEWS" :key="id" type="button" :aria-pressed="view === id" :class="tab(id)" @click="emit('view', id)">{{ label }}</button>
         </nav>
@@ -33,11 +46,11 @@ const tab = (id: ThreadViewId) => cn("h-9 border-b-2 px-2 text-[13px]", props.vi
         <MembersView v-else-if="view === 'members'" :thread="thread" />
       </div>
     </div>
-    <button type="button" class="absolute right-4 top-4 rounded-md p-1 text-muted-foreground hover:bg-raised hover:text-foreground" @click="open = false">
+    <button v-if="dialog" type="button" class="absolute right-4 top-4 rounded-md p-1 text-muted-foreground hover:bg-raised hover:text-foreground" @click="open = false">
       <X class="size-4" />
       <span class="sr-only">{{ $t("关闭") }}</span>
     </button>
-  </el-dialog>
+  </AdaptiveSheet>
 </template>
 
 <style>

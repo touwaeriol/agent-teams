@@ -73,7 +73,7 @@
   }
   /* Reduced motion (the system setting or 外观, lib/motion.ts → <html data-motion="reduce">): no movement,
      scaling or smooth scrolling; transitions end at once. Finger-driven gestures are unaffected (they
-     are not transitions); progress marks (index.css) and loading spinners (ours, Element's .is-loading and v-loading) keep turning. */
+     are not transitions); progress marks (index.css), .at-fade (the fade that replaces movement) and loading spinners (ours, Element's .is-loading and v-loading) keep turning. */
   html[data-motion="reduce"] { --motion-push: 0ms; scroll-behavior: auto; }
   html[data-motion="reduce"] *,
   html[data-motion="reduce"] *::before,
@@ -82,7 +82,7 @@
     transition-duration: 1ms !important;
     transition-delay: 0ms !important;
   }
-  html[data-motion="reduce"] :not(.at-spin, .at-halo, .animate-spin, .is-loading, .el-loading-spinner .circular, .el-loading-spinner .path),
+  html[data-motion="reduce"] :not(.at-spin, .at-halo, .at-fade, .animate-spin, .is-loading, .el-loading-spinner .circular, .el-loading-spinner .path),
   html[data-motion="reduce"] ::before,
   html[data-motion="reduce"] ::after {
     animation-duration: 1ms !important;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 从模板新建: the built-in templates as cards, each with its suggested 默认启用 switch. "用这个模板"
 // opens one in the editor (nothing is saved yet); "一次添加全部" creates all of them at once.
+import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
 import { $t } from "@/i18n";
 import { computed, ref, watch } from "vue";
 import { workflows as flowActions } from "@/api/actions";
@@ -40,7 +41,7 @@ function use(i: number) {
 </script>
 
 <template>
-  <el-dialog align-center v-model="open" class="at-dialog w-[calc(100%-2rem)] max-w-[960px]" width="960px" append-to-body :aria-label="$t('从模板新建')">
+  <AdaptiveSheet v-model:open="open" class="at-dialog w-[calc(100%-2rem)] max-w-[960px]" width="960px" detent="large" :aria-label="$t('从模板新建')">
     <template #header>
       <div class="flex flex-col gap-1.5 pr-6">
         <h2 class="text-lg font-semibold">{{ $t("从模板新建") }}</h2>
@@ -70,5 +71,5 @@ function use(i: number) {
         </div>
       </div>
     </template>
-  </el-dialog>
+  </AdaptiveSheet>
 </template>

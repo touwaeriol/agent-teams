@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BottomSheet from "@/components/common/BottomSheet.vue";
 import { $t, serverText } from "@/i18n";
 /**
  * The session box's controls (#53): "模型 · 强度" and the permission mode chip, from
@@ -199,14 +200,14 @@ const toneClass = computed(() => (busy.value && pendingMode.value ? TONE_CLASS.p
         <span class="truncate">{{ modelText }} · {{ busy ? $t("切换中…") : look.short }}</span>
         <ChevronDown class="size-3 shrink-0" />
       </button>
-      <el-drawer v-model="sheet" direction="btt" size="auto" :title="$t('模型和模式')" append-to-body class="at-sheet !h-auto max-h-[85vh] rounded-t-2xl">
+      <BottomSheet v-model:open="sheet" fit :title="$t('模型和模式')">
         <div class="flex flex-col gap-3 pb-2" data-testid="controls-sheet">
           <ModelMenuBody :models="models" :model="c.model" :effort="c.effort" :efforts="c.node_outdated ? [] : efforts" :runtime="runtime" :disabled="busy" :note="modelNote" touch @model="pickModel" @effort="pickEffort" />
           <div class="border-t pt-2">
             <ModeMenuBody :rows="rows" :current="mode" :pending="pendingMode" :runtime-label="runtimeLabel(runtime)" :notes="modeNotes" :disabled="busy" touch @pick="pickMode" />
           </div>
         </div>
-      </el-drawer>
+      </BottomSheet>
     </template>
   </span>
 </template>
