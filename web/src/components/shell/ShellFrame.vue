@@ -25,7 +25,7 @@ const EASE = "duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,
 
 <template>
   <div class="relative flex h-full min-h-0 overflow-hidden max-md:bg-sidebar">
-    <div class="hidden h-full bg-sidebar pb-safe pl-safe pt-safe md:block"><slot name="nav" :close="undefined" /></div>
+    <div class="hidden h-full bg-sidebar pb-safe pl-safe pt-safe md:block" data-shell-nav><slot name="nav" :close="undefined" /></div>
     <div
       data-drawer
       :aria-hidden="!open"

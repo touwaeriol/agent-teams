@@ -4,7 +4,8 @@ import { ref, watch } from "vue";
 
 export type Theme = "light" | "dark";
 
-/** The page background of each theme (--background in styles/base.css): the browser / PWA status bar colour. */
+/** The page background of each theme (--background in styles/base.css): the browser / PWA status bar colour.
+ *  index.html sets the same values before first paint (its theme-color meta and inline script): change both together. */
 export const THEME_COLOR: Record<Theme, string> = { light: "#fafaf8", dark: "#12131c" };
 
 export function readTheme(): Theme {

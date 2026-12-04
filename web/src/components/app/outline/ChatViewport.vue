@@ -56,7 +56,8 @@ watch(
 </script>
 
 <template>
-  <div class="relative flex min-h-0 flex-1 flex-col">
+  <!-- overflow-clip: the floating buttons never leave the chat area, however short it gets (a short window, the keyboard). -->
+  <div class="relative flex min-h-0 flex-1 flex-col overflow-clip">
     <div ref="box" data-chat-scroll :class="cn('scroll-thin min-h-0 flex-1 overflow-y-auto', props.class)" :style="fabSpace ? { scrollPaddingBottom: `${fabSpace}px` } : undefined">
       <slot />
       <div v-if="fabSpace" :style="{ height: `${fabSpace}px` }" aria-hidden="true" data-fab-space />
