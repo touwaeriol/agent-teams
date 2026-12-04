@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+// #107 P1b: the shell's navigation by window (lib/navigation navModeOf): phones get the tab bar (none on chat and
+// full-screen pages) and no drawer, medium windows a rail beside the list column, desktop keeps its sidebar as it was.
+// Tabs replace rather than push, the current tab goes back to its first page, the inbox tab carries the waiting count,
+// and the back button walks up to the parent page.
+import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import { flushPromises, mount } from "@vue/test-utils";
+import ElementPlus from "element-plus";
+import { afterEach, describe, expect, it } from "vitest";
+import { defineComponent, h, onMounted } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { keys } from "@/api/queries";
+import NavButton from "@/components/shell/NavButton.vue";
+import ShellFrame from "@/components/shell/ShellFrame.vue";
+import { largeTitleAt } from "@/lib/largeTitle";
+import { trackPane } from "@/lib/layout";
+
+let mounts = 0;
+const Page = defineComponent({
+  setup: () => {
+    onMounted(() => mounts++);
+    return () => h("div", { "data-page": "" }, [h(NavButton)]);
+  },
+});
+
+function resize(width: number, height = 900) {
+  Object.assign(window, { innerWidth: width, innerHeight: height });
+  trackPane(window);
+  window.dispatchEvent(new Event("resize"));
+}
+
+async function setup(path: string, width: number) {
+  resize(width);
+  mounts = 0;
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/projects/:pid", component: Page, meta: { chat: true } },
+      { path: "/projects/:pid/office", component: Page, meta: { full: true } },
+      { path: "/:any(.*)", component: Page },
+    ],
+  });
+  await router.push(path);
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  qc.setQueryData(keys.projects, [
+    { id: "p1", kind: "project", waiting: 2, archived: false },
+    { id: "p2", kind: "project", waiting: 3, archived: false },
+    { id: "p3", kind: "project", waiting: 9, archived: true },
+  ]);
+  const Host = defineComponent(() => () => h(ShellFrame, null, { nav: () => h("nav", { "data-list": "" }) }));
+  const w = mount(Host, { global: { plugins: [router, [VueQueryPlugin, { queryClient: qc }], ElementPlus] as never[] }, attachTo: document.body });
+  await flushPromises();
+  return { w, router };
+}
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  resize(1024, 768);
+});
+
+describe("ShellFrame by window", () => {
+  it("phones: the tab bar under the page, no drawer, no list column", async () => {
+    const { w } = await setup("/projects", 390);
+    expect(w.find("[data-drawer]").exists()).toBe(false);
+    expect(w.find("[data-list]").exists()).toBe(false);
+    expect(w.find("[data-nav-rail]").exists()).toBe(false);
+    expect(w.get("[data-main]").attributes()).not.toHaveProperty("data-single"); // the root carries it
+    expect(w.find("[data-single]").exists()).toBe(true);
+    const tabs = w.findAll("[data-tab-bar] [data-tab]");
+    expect(tabs.map((t) => t.attributes("data-tab"))).toEqual(["projects", "inbox", "me"]);
+    expect(w.get('[data-tab="projects"]').attributes("aria-current")).toBe("page");
+    expect(w.get('[data-tab="inbox"] [data-nav-badge]').text()).toBe("5"); // archived projects do not count
+    // The tab bar pads for the home indicator, so the page column does not.
+    expect(w.get("[data-main]").classes()).not.toContain("pb-safe");
+    expect(w.get("[data-tab-bar]").classes()).toContain("pb-safe");
+    w.unmount();
+  });
+
+  it("hides the tab bar on chat pages and full-screen pages", async () => {
+    for (const path of ["/projects/p1", "/projects/p1/office"]) {
+      const { w } = await setup(path, 390);
+      expect(w.find("[data-tab-bar]").exists()).toBe(false);
+      expect(w.get("[data-main]").classes()).toContain("pb-safe");
+      w.unmount();
+    }
+  });
+
+  it("medium: the rail, then the list column, then the page", async () => {
+    const { w } = await setup("/inbox", 820);
+    const columns = w.get("[data-main]").element.parentElement!.children;
+    expect([...columns].map((c) => (c as HTMLElement).dataset)).toMatchObject([{ navRail: "" }, { shellNav: "" }, { main: "" }]);
+    expect(w.get('[data-nav-rail] [data-tab="inbox"]').attributes("aria-current")).toBe("page");
+    expect(w.find("[data-tab-bar]").exists()).toBe(false);
+    expect(w.find("[data-single]").exists()).toBe(false);
+    // The rail pads for the left inset; the list beside it does not pad again.
+    expect(w.get("[data-shell-nav]").classes()).not.toContain("pl-safe");
+    w.unmount();
+  });
+
+  it("desktop keeps its sidebar column exactly as before", async () => {
+    const { w } = await setup("/projects", 1280);
+    expect(w.find("[data-nav-rail]").exists()).toBe(false);
+    expect(w.find("[data-tab-bar]").exists()).toBe(false);
+    expect(w.get("[data-shell-nav]").classes()).toEqual(["h-full", "bg-sidebar", "pb-safe", "pt-safe", "pl-safe"]);
+    expect(w.get("[data-main]").classes()).toEqual(expect.arrayContaining(["relative", "flex", "flex-1", "flex-col", "bg-background", "pb-safe", "pr-safe", "pt-safe"]));
+    expect(w.get("[data-main]").classes()).not.toContain("pl-safe");
+    w.unmount();
+  });
+});
+
+describe("tabs and back", () => {
+  it("a tab opens its first page in place; the current tab returns to its first page", async () => {
+    const { w, router } = await setup("/settings/team", 390);
+    expect(w.get('[data-tab="me"]').attributes("aria-current")).toBe("page");
+    await w.get('[data-tab="inbox"]').trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/inbox");
+    await router.push("/settings/nodes");
+    await w.get('[data-tab="me"]').trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/me");
+    expect(mounts).toBeGreaterThan(0);
+    w.unmount();
+  });
+
+  it("the back button goes up to the parent page and is absent on a tab's first page", async () => {
+    const { w, router } = await setup("/projects/p1/threads/3/tasks", 390);
+    const back = w.get("[data-page] [data-back-button]");
+    expect(back.classes()).toEqual(expect.arrayContaining(["hidden", "single:flex"]));
+    await back.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/projects/p1");
+    await router.push("/projects");
+    await flushPromises();
+    expect(w.find("[data-back-button]").exists()).toBe(false);
+    w.unmount();
+  });
+});
+
+describe("largeTitleAt", () => {
+  it("fades the small title in over 40px of scroll and stretches the large one when pulled down", () => {
+    expect(largeTitleAt(0)).toEqual({ progress: 0, scale: 1 });
+    expect(largeTitleAt(20).progress).toBe(0.5);
+    expect(largeTitleAt(400).progress).toBe(1);
+    expect(largeTitleAt(-30).scale).toBeCloseTo(1.05);
+    expect(largeTitleAt(-500).scale).toBeCloseTo(1.1);
+  });
+});

@@ -1,33 +1,29 @@
 <script setup lang="ts">
 // Project home: the project's threads as cards with filters, and on the side what waits for
-// you and project memory. Phones get the three-part bar: ☰ and ‹ (back to the chat) · 项目首页 · pin.
+// you and project memory. Phones get the three-part bar: back (to the chat) · 项目首页 · pin.
 import { $t } from "@/i18n";
 import { computed, ref } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 import { errorText, useAction } from "@/api/mutations";
 import { keys, useOverview, useRoles } from "@/api/queries";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import { ChevronLeft, Pin } from "lucide-vue-next";
+import { Pin } from "lucide-vue-next";
 import { projects as projectActions } from "@/api/actions";
-import MobileTopBar from "@/components/shell/MobileTopBar.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { ROUND_BUTTON } from "@/components/shell/shell";
-import { goBackIf } from "@/lib/back";
 import { teamSummary, type Filter } from "./overview/logic";
 import MemoryBox from "./overview/MemoryBox.vue";
 import ThreadCards from "./overview/ThreadCards.vue";
 import WaitingBox from "./overview/WaitingBox.vue";
 
 const route = useRoute();
-const router = useRouter();
 const pid = computed(() => String(route.params.pid ?? ""));
 const overview = useOverview(pid);
 const roles = useRoles();
 const filter = ref<Filter>("all");
 const o = computed(() => overview.data.value);
 const repos = computed(() => (o.value?.project.repos?.length ? o.value.project.repos.map((r) => r.repo).join("、") : $t("未关联仓库")));
-/** Phones: ‹ back to the project's chat (the previous entry when it is that, else replaced), and pin. */
-const back = () => goBackIf(router, `/projects/${pid.value}`, (b) => b.path === `/projects/${pid.value}`);
 const pin = useAction((pinned: boolean) => projectActions.update(pid.value, { pinned }), {
   invalidate: () => [keys.projects, keys.project(pid.value), keys.overview(pid.value)],
 });
@@ -40,12 +36,7 @@ const links = computed(() => [
 
 <template>
   <div class="flex min-h-full flex-col">
-    <MobileTopBar class="sticky top-0 z-10">
-      <template #left>
-        <button type="button" :aria-label="$t('回到项目统筹会话')" :title="$t('回到项目统筹会话')" :class="ROUND_BUTTON" data-overview-back @click="back">
-          <ChevronLeft class="size-5" :stroke-width="1.9" />
-        </button>
-      </template>
+    <NavBar class="sticky top-0 z-10">
       <span class="truncate text-[15px] font-semibold">{{ $t("项目首页") }}</span>
       <template #right>
         <button
@@ -61,7 +52,7 @@ const links = computed(() => [
           <Pin :class="['size-5', o.project.pinned && 'fill-current']" :stroke-width="1.8" />
         </button>
       </template>
-    </MobileTopBar>
+    </NavBar>
     <EmptyState v-if="overview.error.value" :title="$t('打不开项目首页')" :description="errorText(overview.error.value)" />
     <Loading v-else-if="!o" class="flex-1" />
     <main v-else class="px-4 pb-12 pt-4 sm:px-8 sm:pt-8">

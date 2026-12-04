@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// #81 K4 on whole pages: the session page's phone header (☰ · title · 会话信息 and ⋯), the overview's
-// ‹ back and pin, the new-session header, ☰ while a session or thread loads or is not found, and the
+// #81 K4 on whole pages: the session page's phone header (back · title · 会话信息 and ⋯), the overview's
+// ‹ back and pin, the new-session header, the back button while a session or thread loads or is not found, and the
 // node status that the phone thread menu keeps (the wide header shows it as an icon).
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
@@ -41,7 +41,7 @@ async function open(path: string, route: string, page: unknown, seed: (qc: Query
   return { w, router };
 }
 
-const hasMenuButton = (w: { get: (s: string) => { find: (s: string) => { exists: () => boolean } } }) => w.get("[data-mobile-topbar]").find('[aria-label="打开侧栏"]').exists();
+const hasBackButton = (w: { get: (s: string) => { find: (s: string) => { exists: () => boolean } } }) => w.get("[data-mobile-topbar]").find("[data-back-button]").exists();
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -55,40 +55,40 @@ describe("session page on a phone", () => {
     qc.setQueryData(keys.threads("s1"), [thread(1, { id: "c1", project_id: "s1", title: "修复登录跳转" })]);
   };
 
-  it("is ☰ · the title · 会话信息 and ⋯, with no wide header", async () => {
+  it("is back · the title · 会话信息 and ⋯, with no wide header", async () => {
     phone();
     const { w } = await open("/sessions/s1", "/sessions/:pid", SessionPage, seed);
     const bar = w.get("[data-mobile-topbar]");
     const labels = bar.findAll("button[aria-label]").map((b) => b.attributes("aria-label"));
-    expect(labels[0]).toBe("打开侧栏");
+    expect(labels[0]).toBe("项目"); // back to the project list
     expect(labels).toContain("显示会话信息");
     expect(bar.text()).toContain("修复登录跳转");
     expect(w.find('[data-testid="session-status"]').exists()).toBe(false); // the wide header's status pill
   });
 
-  it("keeps ☰ while loading and when the session is not found", async () => {
+  it("keeps the back button while loading and when the session is not found", async () => {
     phone();
     const loading = await open("/sessions/s1", "/sessions/:pid", SessionPage);
-    expect(hasMenuButton(loading.w)).toBe(true);
+    expect(hasBackButton(loading.w)).toBe(true);
     const missing = await open("/sessions/s9", "/sessions/:pid", SessionPage, () => {}, () => undefined);
     expect(missing.w.text()).toContain("找不到这个会话");
-    expect(hasMenuButton(missing.w)).toBe(true);
+    expect(hasBackButton(missing.w)).toBe(true);
   });
 });
 
 describe("thread page states on a phone", () => {
-  it("keeps ☰ when the thread is not found", async () => {
+  it("keeps the back button when the thread is not found", async () => {
     phone();
     const { w } = await open("/projects/p1/threads/9", "/projects/:pid/threads/:no", ThreadPage, (qc) => qc.setQueryData(keys.threads("p1"), []), (url) => (url.includes("/threads") ? undefined : never()));
     expect(w.text()).toContain("找不到讨论串 #9");
-    expect(hasMenuButton(w)).toBe(true);
+    expect(hasBackButton(w)).toBe(true);
   });
 });
 
 describe("overview on a phone", () => {
   const overview = (pinned: boolean) => ({ project: { ...project, pinned }, threads: [], waiting: { questions: [], reviews: [] }, memory: [] });
 
-  it("goes back to the project chat with ‹ and pins from the right", async () => {
+  it("goes back to the project chat and pins from the right", async () => {
     phone();
     let patched = false;
     const { w, router } = await open("/projects/p1/overview", "/projects/:pid/overview", Overview, (qc) => qc.setQueryData(keys.overview("p1"), overview(false)), (url) => {
@@ -97,13 +97,13 @@ describe("overview on a phone", () => {
       return { ...project, pinned: true };
     });
     const bar = w.get("[data-mobile-topbar]");
-    expect(hasMenuButton(w)).toBe(true);
+    expect(hasBackButton(w)).toBe(true);
     const pin = bar.get("[data-overview-pin]");
     expect(pin.attributes("aria-pressed")).toBe("false");
     await pin.trigger("click");
     await flushPromises();
     expect(patched).toBe(true);
-    await bar.get("[data-overview-back]").trigger("click");
+    await bar.get("[data-back-button]").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.path).toBe("/projects/p1");
   });
@@ -116,10 +116,10 @@ describe("overview on a phone", () => {
 });
 
 describe("new session on a phone", () => {
-  it("has the top bar with ☰ and 新建会话", async () => {
+  it("has the top bar with back and 新建会话", async () => {
     phone();
     const { w } = await open("/sessions/new", "/sessions/new", NewSession);
-    expect(hasMenuButton(w)).toBe(true);
+    expect(hasBackButton(w)).toBe(true);
     expect(w.get("[data-mobile-topbar] h1").text()).toBe("新建会话");
   });
 });

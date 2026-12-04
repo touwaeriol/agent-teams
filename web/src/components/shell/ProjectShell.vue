@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /**
  * Project pages: the project sidebar, plus the user's and the project's live event streams. A full-screen page
- * (route meta.full: a deliverable, the office) hides the desktop sidebar; the phone drawer stays. Phones have no
- * bottom tab bar: every entry is in the drawer (#81 D3).
+ * (route meta.full: a deliverable, the office) hides the sidebar. Phones get the tab bar instead (ShellFrame).
  */
 import { computed } from "vue";
 import { useRoute } from "vue-router";
@@ -21,6 +20,6 @@ const full = computed(() => route.meta.full === true);
 
 <template>
   <ShellFrame>
-    <template #nav="{ close }"><ProjectSidebar v-if="!full || close" :me="me" @navigate="close?.()" /></template>
+    <template #nav><ProjectSidebar v-if="!full" :me="me" /></template>
   </ShellFrame>
 </template>

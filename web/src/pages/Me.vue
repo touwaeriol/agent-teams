@@ -12,7 +12,7 @@ import { keys, useMe, useNodes } from "@/api/queries";
 import Initial from "@/components/app/Initial.vue";
 import LanguageMenu from "@/components/app/language/LanguageMenu.vue";
 import SwitchServerButton from "@/components/app/shell/SwitchServerButton.vue";
-import NavButton from "@/components/shell/NavButton.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { summarizeNodes } from "@/components/shell/nodes";
 import { currentClient } from "@/lib/clientShell";
 
@@ -37,10 +37,11 @@ const logout = useAction(() => auth.logout(), { onSuccess: () => qc.setQueryData
 </script>
 
 <template>
-  <main class="px-4 pb-24 pt-4 sm:px-8 sm:pt-10">
+  <div>
+  <NavBar :title="$t('我的')" large />
+  <main class="px-4 pb-24 pt-4 single:pt-0 sm:px-8 sm:pt-10">
     <div v-if="user" class="mx-auto flex max-w-[560px] flex-col">
-      <div class="flex items-center gap-2">
-        <NavButton />
+      <div class="flex items-center gap-2 single:hidden">
         <h1 class="flex-1 text-2xl font-semibold">{{ $t("我的") }}</h1>
       </div>
       <div class="mt-3.5 flex items-center gap-3 rounded-2xl border bg-panel p-3.5">
@@ -79,4 +80,5 @@ const logout = useAction(() => auth.logout(), { onSuccess: () => qc.setQueryData
       <button type="button" class="mt-5 h-12 rounded-2xl border bg-panel text-[15px] text-[#C4322B] disabled:opacity-60" :disabled="logout.isPending.value" @click="logout.mutate()">{{ $t("退出登录") }}</button>
     </div>
   </main>
+  </div>
 </template>

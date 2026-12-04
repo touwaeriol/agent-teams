@@ -34,7 +34,7 @@
 @media (min-width: 700px) and (horizontal-viewport-segments: 2) {
   [data-shell-nav]:not(:empty) { width: env(viewport-segment-right 0 0); }
   [data-shell-nav]:not(:empty) > * { width: 100%; }
-  [data-shell-nav]:not(:empty) + [data-drawer] + [data-main] { margin-left: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)); }
+  [data-shell-nav]:not(:empty) + [data-main] { margin-left: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)); }
 }
 
 @layer components {
