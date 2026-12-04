@@ -1,8 +1,8 @@
 # Agent Teams 桌面端（Mac / Windows）
 
-一个 Electron 壳。任何人都可以自己部署 Agent Teams，所以壳不写死站点：第一次启动显示“连接到 Agent Teams”，填服务器地址（或点“使用官方服务器” https://agent.prophey.ai），壳请求 `<地址>/healthz` 确认是 Agent Teams 后，窗口直接打开那个站点，在站点自己的登录页登录。同时只保存一个服务器，以后启动直接打开它；要换就用“文件 → 更换服务器…”（Mac 在应用菜单的“设置…”里也有）、“设置…”或离线页：新地址校验通过才替换，并清掉旧服务器的登录和缓存。服务器页、客户端设置和离线页是和手机端共用的本地页面，在 [`../clients/connect`](../clients/connect/README.md)。
+一个 Electron 桌面客户端。客户端安装包内置打包好的前端界面（`web/dist`，通过本地特权协议 `app://bundle` 加载），不写死后端站点：第一次启动显示“连接到 Agent Teams”，填服务器地址（或点“使用官方服务器” https://agent.prophey.ai），主进程请求 `<地址>/healthz` 确认是 Agent Teams 后，窗口打开本地内置界面并通过 `Authorization: Bearer` 调用那台服务器的接口（令牌由系统 `safeStorage` 加密保存）。同时只保存一个服务器，以后启动直接进入；要换就用“文件 → 更换服务器…”（Mac 在应用菜单的“设置…”里也有）、“设置…”或离线页：新地址校验通过才替换，并清掉旧服务器的令牌和本地缓存。服务器页、客户端设置和离线页是和手机端共用的本地页面，在 [`../clients/connect`](../clients/connect/README.md)。
 
-网页、接口和资源都来自同一个站点，所以 cookie、CSRF、SSE、语音 WebSocket 的 Origin 校验、交付物 iframe 都跟在浏览器里一样，**server/ 不需要为桌面端做改动，web/ 也完全不依赖 Electron**（只在消息、讨论串、交付物元素上带浏览器无副作用的 `data-ctx*` 语义属性供右键菜单识别；“复制图片”按钮在桌面端优先走 `agentTeamsDesktop.copyImage`，没有时用浏览器的 Clipboard API）。网页由服务器自己提供，永远和那台服务器的版本一致；网页更新后，用户下次打开（或重新加载）就是新版，只有壳本身的改动才需要发新安装包。前端资源走 Chromium 的磁盘缓存：JS/CSS 文件名带内容 hash、长期缓存（immutable），index.html 每次用 ETag 协商（没变就是 304，不带正文），所以只有首次启动（或网页发新版后）才下载全部前端，之后启动只多一次很小的 index.html 校验请求。窗口创建后立即显示，首屏绘制前用站点背景色 `#fafaf8` 填充，网络慢时也不会迟迟不见窗口。
+普通浏览器直接访问服务器站点时仍保持原有的同源 Cookie + CSRF 模式不变；桌面端与手机端则在本地运行同一套 Vue SPA（`web/src/lib/runtimeOrigin.ts`），REST、基于 `fetch` 的 SSE 事件流、语音 WebSocket（`bearer.<token>` 子协议）及短期媒体票据均自动指向所选服务器。外部链接统一交由系统浏览器打开。
 
 不上 Mac App Store，从官网和 GitHub Releases 下载。
 

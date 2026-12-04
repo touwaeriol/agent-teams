@@ -2,9 +2,12 @@
 // 更换服务器 and 更新与版本 (phones have no app menu; the desktop client keeps these in its menu and
 // adds nothing to the site). The mobile shell is recognised by its User-Agent token and its local
 // pages live at the Capacitor origin (https://localhost on Android, capacitor://localhost on iOS).
+import { apiOrigin } from "./runtimeOrigin";
+
 export interface ShellWindow {
   navigator: { userAgent: string };
-  location: { assign(url: string): void };
+  location: { assign(url: string): void; host?: string };
+  agentTeamsHost?: { showConnect?: () => void; showSettings?: () => void };
 }
 
 export interface ClientShell {
@@ -18,11 +21,25 @@ export function mobileShellOrigin(userAgent: string): string | null {
   return /\bAndroid\b/i.test(userAgent) ? "https://localhost" : "capacitor://localhost";
 }
 
+/** Host label shown on the sign-in screen's server pill (remote server host when bundled locally). */
+export function currentServerHost(loc: { host: string } = location): string {
+  const remote = apiOrigin();
+  if (!remote) return loc.host;
+  try {
+    return new URL(remote).host;
+  } catch {
+    return remote;
+  }
+}
+
 /** The mobile client this window runs in, or null (browser, desktop client: no client buttons then). */
 export function clientShell(win: ShellWindow): ClientShell | null {
   const origin = mobileShellOrigin(win.navigator.userAgent);
   if (!origin) return null;
-  return { switchServer: () => win.location.assign(`${origin}/index.html?switch=1`), openSettings: () => win.location.assign(`${origin}/settings.html`) };
+  return {
+    switchServer: () => (win.agentTeamsHost?.showConnect ? win.agentTeamsHost.showConnect() : win.location.assign(`${origin}/connect.html?switch=1`)),
+    openSettings: () => (win.agentTeamsHost?.showSettings ? win.agentTeamsHost.showSettings() : win.location.assign(`${origin}/settings.html`)),
+  };
 }
 
 /** This window's client, read once. */

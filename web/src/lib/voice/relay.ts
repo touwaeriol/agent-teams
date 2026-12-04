@@ -10,6 +10,7 @@
 // oldest dropped beyond) and sent first once it comes. Commits wait for ready and their audio.
 import { $t, serverText, type ServerText } from "@/i18n";
 import { csrfToken } from "@/api/client";
+import { apiOrigin, bearerToken, isNativeClient } from "@/lib/runtimeOrigin";
 import { CONNECT_TIMEOUT, ConnectError, type Connect, type RealtimeEvent, type Transport, type TransportHandlers, type VoiceSessionInfo } from "./openai";
 import { OUT_RATE, startCapture, type Capture } from "./pcm";
 
@@ -33,9 +34,10 @@ export function relaySession(language: string): VoiceSessionInfo {
   return { provider: "openai", transport: "relay", connect_url: RELAY_PATH, client_secret: "", expires_at: 0, model: "", language, client_commits: true };
 }
 
-export function relayURL(language: string, loc: { protocol: string; host: string } = location): string {
-  const scheme = loc.protocol === "https:" ? "wss:" : "ws:";
-  return `${scheme}//${loc.host}${RELAY_PATH}?language=${encodeURIComponent(language || "auto")}`;
+export function relayURL(language: string, loc?: { protocol: string; host: string }): string {
+  const target = !loc && apiOrigin() ? new URL(apiOrigin()) : (loc ?? location);
+  const scheme = target.protocol === "https:" ? "wss:" : "ws:";
+  return `${scheme}//${target.host}${RELAY_PATH}?language=${encodeURIComponent(language || "auto")}`;
 }
 
 const browserDeps = (): RelayDeps => ({
@@ -153,7 +155,8 @@ class RelayConnection {
       this.failed = (e) => fail(e.message);
       let ws: WebSocket;
       try {
-        ws = new this.deps.WebSocket(this.deps.url(language), [RELAY_PROTOCOL, `csrf.${this.deps.csrf()}`]);
+        const authSubprotocol = isNativeClient() && bearerToken() ? `bearer.${bearerToken()}` : `csrf.${this.deps.csrf()}`;
+        ws = new this.deps.WebSocket(this.deps.url(language), [RELAY_PROTOCOL, authSubprotocol]);
       } catch (e) {
         return fail(e instanceof Error ? e.message : $t("地址不对"));
       }

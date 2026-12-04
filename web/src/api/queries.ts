@@ -5,6 +5,7 @@ import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteDa
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { batchById } from "@/lib/batch";
 import { LIVE_MAX_MS, liveStaleTime, type AnyQuery } from "@/lib/liveCache";
+import { apiUrl } from "@/lib/runtimeOrigin";
 import { client, list, unwrap } from "./client";
 import type { GitCredentialView, GitRepoView, MessageView, Page, ProjectServersView, ServerView, SshAuditPage, ThreadDetail, ThreadView, UserView } from "./views";
 
@@ -474,7 +475,10 @@ export const useSkills = () => useQuery({ queryKey: keys.skills, queryFn: () => 
 export const useDeliverableFiles = (id: Arg, version: Arg<number> = 0, enabled: Arg<boolean> = true) =>
   useKeyed(
     () => keys.deliverableFiles(val(id), toValue(version)),
-    () => unwrap(client.GET("/api/deliverables/{id}/files", { params: { path: { id: val(id) }, query: { version: toValue(version) || undefined } } })),
+    async () => {
+      const res = await unwrap(client.GET("/api/deliverables/{id}/files", { params: { path: { id: val(id) }, query: { version: toValue(version) || undefined } } }));
+      return { ...res, base_url: apiUrl(res.base_url), entry_url: apiUrl(res.entry_url) };
+    },
     { enabled: () => toValue(enabled) && Boolean(toValue(id)), staleTime: 30 * 60_000, refetchInterval: 60 * 60_000 },
   );
 

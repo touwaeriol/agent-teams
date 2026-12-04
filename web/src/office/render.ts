@@ -1,6 +1,7 @@
 // Canvas 2D renderer (office-layout.md §5): a static layer (floors, walls,
 // pod frames, furniture) drawn once per scene, and a dynamic layer per frame
 // (desk screens, rack LEDs, people). Pixel crisp: smoothing off.
+import { apiUrl, isNativeClient } from "@/lib/runtimeOrigin";
 import { colorOr, resolveColor, type ColorContext } from "./color";
 import { fadeMsOf, type DeskInstance, type PlacedSprite, type PodInstance, type Scene } from "./compile";
 import type { ActorView, DeskState } from "./director";
@@ -117,12 +118,14 @@ export function setImageLoadHandler(fn: (() => void) | undefined): void {
 }
 
 function image(src: string): HTMLImageElement | undefined {
-  let img = images.get(src);
+  const resolved = src.startsWith("/office/") ? apiUrl(src) : src;
+  let img = images.get(resolved);
   if (!img) {
     img = new Image();
+    if (isNativeClient() && /^https?:/i.test(resolved)) img.crossOrigin = "anonymous";
     img.onload = () => onImageLoad?.();
-    img.src = src;
-    images.set(src, img);
+    img.src = resolved;
+    images.set(resolved, img);
   }
   return img.complete && img.naturalWidth ? img : undefined;
 }

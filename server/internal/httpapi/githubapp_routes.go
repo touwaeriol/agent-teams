@@ -84,7 +84,8 @@ func (s *Server) loadApp(ctx context.Context) *github.App {
 }
 
 func (s *Server) appStatus(ctx context.Context, _ *struct{}) (*appStatusOutput, error) {
-	if _, err := requireUser(ctx); err != nil {
+	p, err := requireUser(ctx)
+	if err != nil {
 		return nil, err
 	}
 	out := &appStatusOutput{}
@@ -99,7 +100,11 @@ func (s *Server) appStatus(ctx context.Context, _ *struct{}) (*appStatusOutput, 
 	out.Body.Configured = true
 	out.Body.App = &AppPublic{Slug: app.Slug, Name: app.Name, Owner: app.Owner, HTMLURL: app.HTMLURL,
 		Permissions: perms, WebhookActive: app.WebhookSecret != ""}
-	out.Body.InstallURL = appBase + "/install"
+	if p.Bearer {
+		out.Body.InstallURL = app.InstallURL() + "?" + url.Values{"state": {s.states.Sign(auth.PurposeInstall, p.User.ID)}}.Encode()
+	} else {
+		out.Body.InstallURL = appBase + "/install"
+	}
 	return out, nil
 }
 

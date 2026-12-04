@@ -6,7 +6,8 @@ import { contextBridge, ipcRenderer } from "electron";
 
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? "";
 
-const isSite = location.protocol === "http:" || location.protocol === "https:";
+const isSite = location.protocol === "app:" || location.protocol === "http:" || location.protocol === "https:";
+const isHostPage = location.protocol === "app:" || location.protocol === "file:";
 
 // copyImage: the site's 复制图片 hands PNG bytes to main (clipboard.writeImage); main checks the sender's origin again.
 contextBridge.exposeInMainWorld(
@@ -18,11 +19,12 @@ contextBridge.exposeInMainWorld(
   }),
 );
 
-if (location.protocol === "file:") {
+if (isHostPage) {
   contextBridge.exposeInMainWorld(
     "agentTeamsHost",
     Object.freeze({
       getState: () => ipcRenderer.invoke("host:get-state"),
+      setAuth: (auth: unknown) => ipcRenderer.invoke("host:set-auth", auth),
       probe: (origin: string) => ipcRenderer.invoke("host:probe", origin),
       open: (origin: string) => ipcRenderer.invoke("host:open", origin),
       showConnect: () => ipcRenderer.invoke("host:show-connect"),

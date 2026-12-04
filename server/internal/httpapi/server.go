@@ -61,6 +61,7 @@ type Server struct {
 	limiter *kv.Limiter
 	box     *auth.SecretBox
 	states  *auth.StateSigner
+	media   *auth.StateSigner
 	gh      *github.Client
 	apps    *github.Apps
 	tokens  *github.Tokens
@@ -89,8 +90,13 @@ type Server struct {
 func New(d Deps) *Server {
 	d = withDefaults(d)
 	box := auth.NewSecretBox(d.Config.SecretKeys...)
+	mediaBox := box
+	if !mediaBox.Ready() {
+		ephemeral, _ := auth.NewToken()
+		mediaBox = auth.NewSecretBox(ephemeral)
+	}
 	s := &Server{cfg: d.Config, store: d.Store, kv: d.KV, limiter: kv.NewLimiter(d.KV), box: box,
-		states: auth.NewStateSigner(box), gh: d.GitHub, office: d.Office, nodes: d.Nodes, events: d.Events,
+		states: auth.NewStateSigner(box), media: auth.NewStateSigner(mediaBox), gh: d.GitHub, office: d.Office, nodes: d.Nodes, events: d.Events,
 		hooks: d.Hooks, memory: d.Memory, ssh: d.SSH, vault: mustVault(d.Config.SecretKeys), log: d.Log, expect: d.Version, repos: newRepoCache(), authz: mustAuthorizer(d.Store), relay: d.Relay}
 	if s.relay == nil {
 		s.relay = &gitrelay.Relay{}
@@ -104,7 +110,7 @@ func New(d Deps) *Server {
 		s.tokens = github.NewTokens(d.GitHub, s.apps, d.KV, box)
 	}
 	s.router = newEngine()
-	s.router.Use(realIP, requestID, securityHeaders(d.Config.SecureCookies()), s.logRequests, s.recoverer, artifactHostOnly(d.Config.ArtifactOrigin))
+	s.router.Use(realIP, requestID, securityHeaders(d.Config.SecureCookies()), cors, s.logRequests, s.recoverer, artifactHostOnly(d.Config.ArtifactOrigin))
 	routes := s.router.Group("", s.session, s.authorize)
 	s.api = humagin.NewWithGroup(s.router, routes, apiConfig())
 	s.register(s.api, routes)

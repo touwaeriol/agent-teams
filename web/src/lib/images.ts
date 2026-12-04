@@ -3,6 +3,7 @@
 // in parts (lib/upload.ts); without object storage the old base64 upload takes files up to 5 MB.
 // Images show as thumbnails, everything else as a file card; employees get every file on disk.
 import { $t } from "@/i18n";
+import { mediaUrl } from "@/lib/runtimeOrigin";
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 export const PDF_TYPE = "application/pdf";
@@ -98,9 +99,9 @@ export function pastedFiles(cd: ClipboardLike | null | undefined): File[] {
  */
 export const attachmentsField = (ids: string[] | null | undefined): { attachments?: string[] } => (ids?.length ? { attachments: ids } : {});
 
-export const attachmentUrl = (id: string) => `/api/attachments/${encodeURIComponent(id)}`;
+export const attachmentUrl = (id: string) => mediaUrl(`/api/attachments/${encodeURIComponent(id)}`);
 /** Always a download (never shown inline). */
-export const attachmentDownloadUrl = (id: string) => `${attachmentUrl(id)}?download=1`;
+export const attachmentDownloadUrl = (id: string) => mediaUrl(`/api/attachments/${encodeURIComponent(id)}?download=1`);
 
 export const isImageType = (contentType: string) => IMAGE_TYPES.includes(contentType.split(";")[0]!.trim().toLowerCase()) || contentType === "image/svg+xml";
 

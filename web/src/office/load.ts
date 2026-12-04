@@ -2,6 +2,7 @@
 // `extends`, validate against the shared JSON Schema (ajv) and the semantic
 // checks, and fall back to the built-in layout on an unknown format.
 import { $t } from "@/i18n";
+import { apiUrl, bearerToken, isNativeClient } from "@/lib/runtimeOrigin";
 import Ajv2020, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020";
 import schemaText from "./office-layout.schema.json?raw";
 import { validateSemantics } from "./validate";
@@ -114,13 +115,16 @@ const etagCache = new Map<string, CacheEntry>();
 
 /** GET with If-None-Match; reuses the cached body on 304. */
 export async function fetchJson(url: string, fetcher: typeof fetch = fetch): Promise<Json> {
-  const cached = etagCache.get(url);
-  const res = await fetcher(url, { headers: cached ? { "If-None-Match": cached.etag } : {}, credentials: "same-origin" });
+  const target = isNativeClient() ? apiUrl(url) : url;
+  const cached = etagCache.get(target);
+  const headers: Record<string, string> = cached ? { "If-None-Match": cached.etag } : {};
+  if (isNativeClient() && bearerToken()) headers.Authorization = `Bearer ${bearerToken()}`;
+  const res = await fetcher(target, { headers, credentials: isNativeClient() ? "omit" : "same-origin" });
   if (res.status === 304 && cached) return cached.doc;
   if (!res.ok) throw new LayoutError(`GET ${url} failed with ${res.status}`);
   const doc = (await res.json()) as Json;
   const etag = res.headers.get("ETag");
-  if (etag) etagCache.set(url, { etag, doc });
+  if (etag) etagCache.set(target, { etag, doc });
   return doc;
 }
 

@@ -7,6 +7,7 @@ import { ApiError } from "./api/client";
 import { endSessionOn401 } from "./api/session";
 import { startCache } from "./api/persistCache";
 import { DEFAULT_STALE_MS, trackFetches } from "./lib/liveCache";
+import { initClientRuntime } from "./lib/runtimeOrigin";
 import App from "./App.vue";
 import i18n from "./i18n";
 import { makeRouter } from "./router";
@@ -34,13 +35,15 @@ trackFetches(queryClient);
 // A 401 anywhere means the session ended (api/session.ts).
 endSessionOn401(queryClient);
 
-// The cache on disk first (a reload shows the lists at once, then refetches them), then the app;
-// startCache never fails, so the app always mounts.
-void startCache(queryClient, __BUILD_ID__).then(() =>
+// Load the client shell's server + Bearer credentials (if inside Electron/Capacitor) and the cache on
+// disk first, then mount the app; if no server is configured yet in the client shell, initClientRuntime
+// opens the server picker and returns false.
+void Promise.all([initClientRuntime(), startCache(queryClient, __BUILD_ID__)]).then(([ready]) => {
+  if (!ready) return;
   createApp(App)
     .use(i18n)
     .use(createPinia())
     .use(VueQueryPlugin, { queryClient })
     .use(makeRouter(queryClient))
-    .mount("#app"),
-);
+    .mount("#app");
+});

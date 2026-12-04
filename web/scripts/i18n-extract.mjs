@@ -108,7 +108,7 @@ const zhPath = path.join(dir, "zh-CN.json");
 const text = JSON.stringify(zh, null, 2) + "\n";
 let failed = false;
 if (check) {
-  if (fs.readFileSync(zhPath, "utf8") !== text) {
+  if (fs.readFileSync(zhPath, "utf8").replace(/\r\n/g, "\n") !== text) {
     console.error("zh-CN.json is stale: run npm run i18n:extract");
     failed = true;
   }

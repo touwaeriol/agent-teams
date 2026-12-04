@@ -22,6 +22,18 @@ export function parseHttpUrl(raw: string): URL | null {
   }
 }
 
+/** `raw` as either an http(s) URL or a bundled `app://bundle` URL, with its normalized origin string. */
+export function parseSiteOrigin(raw: string): { url: URL; origin: string } | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol === "http:" || url.protocol === "https:") return { url, origin: url.origin };
+    if (url.protocol === "app:" && url.host === "bundle") return { url, origin: "app://bundle" };
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** The User-Agent the site sees: Electron's own plus `AgentTeamsDesktop/<version>`. */
 export const desktopUserAgent = (base: string, version: string) => `${base} AgentTeamsDesktop/${version}`;
 

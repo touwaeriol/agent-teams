@@ -13176,6 +13176,8 @@ export interface operations {
             200: {
                 headers: {
                     "Set-Cookie"?: string;
+                    "X-Media-Ticket"?: string;
+                    "X-Session-Token"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13238,6 +13240,8 @@ export interface operations {
             201: {
                 headers: {
                     "Set-Cookie"?: string;
+                    "X-Media-Ticket"?: string;
+                    "X-Session-Token"?: string;
                     [name: string]: unknown;
                 };
                 content: {

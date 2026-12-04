@@ -24,7 +24,7 @@ describe("clientShell", () => {
     const c = clientShell(w)!;
     c.switchServer();
     c.openSettings();
-    expect(w.location.assign).toHaveBeenNthCalledWith(1, "https://localhost/index.html?switch=1");
+    expect(w.location.assign).toHaveBeenNthCalledWith(1, "https://localhost/connect.html?switch=1");
     expect(w.location.assign).toHaveBeenNthCalledWith(2, "https://localhost/settings.html");
   });
   it("is null in a browser and in the desktop client (its settings live in the app menu)", () => {

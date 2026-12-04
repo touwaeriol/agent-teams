@@ -38,17 +38,21 @@ func (s *Server) registerVoiceStream(r gin.IRoutes) {
 	r.GET(voiceStreamPath, s.voiceStream)
 }
 
-// voiceCSRF finds csrf.<token> among the offered subprotocols and checks it against the session.
-func voiceCSRF(r *http.Request, secret string) bool {
+func wsSubprotocolToken(r *http.Request, prefix string) string {
 	for _, h := range r.Header.Values("Sec-WebSocket-Protocol") {
 		for _, p := range strings.Split(h, ",") {
-			tok, ok := strings.CutPrefix(strings.TrimSpace(p), voiceCSRFPrefix)
-			if ok && secret != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(secret)) == 1 {
-				return true
+			if tok, ok := strings.CutPrefix(strings.TrimSpace(p), prefix); ok && tok != "" {
+				return tok
 			}
 		}
 	}
-	return false
+	return ""
+}
+
+// voiceCSRF finds csrf.<token> among the offered subprotocols and checks it against the session.
+func voiceCSRF(r *http.Request, secret string) bool {
+	tok := wsSubprotocolToken(r, voiceCSRFPrefix)
+	return secret != "" && tok != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(secret)) == 1
 }
 
 func (s *Server) voiceStream(c *gin.Context) {
@@ -71,7 +75,11 @@ func (s *Server) voiceStream(c *gin.Context) {
 	if lang == "" {
 		lang = "auto"
 	}
-	conn, err := websocket.Accept(c.Writer, r, &websocket.AcceptOptions{Subprotocols: []string{voiceStreamProtocol}})
+	accept := &websocket.AcceptOptions{Subprotocols: []string{voiceStreamProtocol}}
+	if p.Bearer {
+		accept.OriginPatterns = []string{"*"}
+	}
+	conn, err := websocket.Accept(c.Writer, r, accept)
 	if err != nil {
 		return // Accept answered (bad origin, not a WebSocket request)
 	}

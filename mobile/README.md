@@ -1,16 +1,16 @@
 # Agent Teams 手机端（iOS / 安卓）
 
-一个 Capacitor 壳，和桌面端（`../desktop`）一样不写死站点：第一次打开显示“连接到 Agent Teams”，填服务器地址（或“使用官方服务器”），确认是 Agent Teams 后整个 WebView 打开那个站点，在站点自己的登录页登录。同时只保存一个服务器，以后打开 App 直接进它；站点“我的”页和登录页的“更换服务器”、离线页的“更换服务器”打开更换页（只在 App 里显示，`web/src/lib/clientShell.ts`），新地址校验通过才替换，并清掉旧服务器的 cookie。
+一个 Capacitor 客户端，和桌面端（`../desktop`）一样将前端界面（`web/dist`）打包进安装包本地加载（iOS `capacitor://localhost`、安卓 `https://localhost`），不写死后端站点：第一次打开显示“连接到 Agent Teams”（`connect.html`），填服务器地址（或“使用官方服务器”），原生 `CapacitorHttp` 校验 `<地址>/healthz` 通过后打开本地内置 SPA，通过 `Authorization: Bearer` 调用所选服务器的远程接口。同时只保存一个服务器，以后打开 App 直接进入；“我的”页和登录页的“更换服务器”打开更换页（只在 App 里显示，`web/src/lib/clientShell.ts`），新地址校验通过才替换，并清掉旧服务器的令牌和本地缓存。
 
-网页由服务器自己提供（远程加载），页面和接口同源，cookie、CSRF、SSE、语音 WebSocket 都和手机浏览器里一样，web/ 和 server/ 不需要为手机端改接口。
+WebView 全程只加载包内本地页面，不开启 `allowNavigation: ["*"]`，远程页面无法接触 Capacitor 原生桥，外部链接自动交由系统浏览器打开。
 
 ## 目录
 
 ```
 mobile/
-  capacitor.config.json   appId ai.prophey.agentteams；UA 追加 AgentTeamsApp/<版本>；allowNavigation ["*"]（任意服务器留在 WebView 里）；errorPath offline.html
+  capacitor.config.json   appId ai.prophey.agentteams；UA 追加 AgentTeamsApp/<版本>；errorPath offline.html
   host.js                 window.agentTeamsHost 的手机实现（见 ../clients/connect/README.md）
-  scripts/build-www.mjs   ../clients/connect + host.js → www/（服务器页变成 index.html，build-info.js 记版本号），npm test 测它
+  scripts/build-www.mjs   ../../web/dist + ../clients/connect + host.js → www/（SPA 为 index.html，连接页为 connect.html），npm test 测它
   android/  ios/          Capacitor 生成的原生工程（已加麦克风、相机、相册权限说明，允许 http 服务器）
 ```
 

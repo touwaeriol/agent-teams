@@ -8,6 +8,7 @@
   "private": true,
   "main": "dist/main.js",
   "scripts": {
+    "build:web": "npm --prefix ../web run build",
     "build": "tsc -p tsconfig.build.json && node scripts/copy-static.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",

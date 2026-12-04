@@ -35,14 +35,21 @@ func principalOf(ctx context.Context) *principal {
 
 // requestInfo is what handlers may need from the raw request.
 type requestInfo struct {
-	IP        string
-	UserAgent string
-	Host      string
-	Origin    string // scheme://host of the request when the host is a plain host[:port], else ""
+	IP          string
+	UserAgent   string
+	Host        string
+	Origin      string // scheme://host of the request when the host is a plain host[:port], else ""
+	WantsBearer bool   // X-Client-Auth: bearer (bundled desktop/mobile shell)
 }
 
 func withRequest(ctx context.Context, r *http.Request) context.Context {
-	return context.WithValue(ctx, requestKey, requestInfo{IP: clientIP(r), UserAgent: r.UserAgent(), Host: r.Host, Origin: requestOrigin(r)})
+	return context.WithValue(ctx, requestKey, requestInfo{
+		IP:          clientIP(r),
+		UserAgent:   r.UserAgent(),
+		Host:        r.Host,
+		Origin:      requestOrigin(r),
+		WantsBearer: strings.EqualFold(strings.TrimSpace(r.Header.Get(ClientAuthHeader)), "bearer"),
+	})
 }
 
 func requestOf(ctx context.Context) requestInfo {

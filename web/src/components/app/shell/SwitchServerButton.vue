@@ -3,11 +3,11 @@
 // `text` (sign-in pages): the server's address with a link to change it.
 import { ArrowLeftRight } from "lucide-vue-next";
 import { $t } from "@/i18n";
-import { currentClient } from "@/lib/clientShell";
+import { currentClient, currentServerHost } from "@/lib/clientShell";
 
 defineProps<{ text?: boolean }>();
 const client = currentClient();
-const host = location.host;
+const host = currentServerHost();
 </script>
 
 <template>

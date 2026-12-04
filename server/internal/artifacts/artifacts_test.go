@@ -87,7 +87,7 @@ func TestPolicy(t *testing.T) {
 	s := NewServer(func() Store { return Store{} }, nil, "", "https://agent.example.com", nil)
 	p := s.policy()
 	if !strings.HasPrefix(p, "sandbox allow-scripts") || strings.Contains(p, "allow-same-origin") ||
-		!strings.Contains(p, "frame-ancestors 'self' https://agent.example.com") {
+		!strings.Contains(p, "frame-ancestors 'self' https://agent.example.com app: capacitor://localhost https://localhost") {
 		t.Fatalf("policy %s", p)
 	}
 	iso := NewServer(func() Store { return Store{} }, nil, "https://files.example.net", "", nil)

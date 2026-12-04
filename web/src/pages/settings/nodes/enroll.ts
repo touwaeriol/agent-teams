@@ -1,6 +1,7 @@
 // How a new node is started: host install script, docker run, or docker compose.
 import { $t } from "@/i18n";
 import type { Enrollment } from "@/api/views";
+import { apiOrigin } from "@/lib/runtimeOrigin";
 
 export type EnrollMode = "host" | "docker" | "compose";
 
@@ -30,7 +31,7 @@ export function saveEnrollMode(mode: EnrollMode) {
 }
 
 /** The public Docker guide, served by the console next to install-node.sh. */
-export function dockerGuideUrl(origin = window.location.origin): string {
+export function dockerGuideUrl(origin = apiOrigin() || window.location.origin): string {
   return `${origin}/node-docker.md`;
 }
 

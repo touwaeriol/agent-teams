@@ -61,7 +61,34 @@ func TestCSRFAndBearer(t *testing.T) {
 	c.must(201, "POST", "/api/projects", map[string]string{"name": "x"}, nil)
 	bearer := h.client()
 	bearer.bearer, bearer.noCSRF = c.cookie(SessionCookie), true
-	bearer.must(201, "POST", "/api/projects", map[string]string{"name": "y"}, nil)
+	r2 := bearer.must(201, "POST", "/api/projects", map[string]string{"name": "y"}, nil)
+	if r2.Header.Get(MediaTicketHeader) == "" {
+		t.Fatal("Bearer response lacks X-Media-Ticket")
+	}
+
+	// Bundled client login (X-Client-Auth: bearer) receives X-Session-Token and X-Media-Ticket;
+	// plain browser login receives neither.
+	plainResp := h.client().must(200, "POST", "/auth/login", Credentials{"a@example.com", "password123"}, nil)
+	if plainResp.Header.Get(SessionTokenHeader) != "" {
+		t.Fatal("browser login should not expose X-Session-Token")
+	}
+	native := h.client()
+	nativeResp := native.must(200, "POST", "/auth/login", Credentials{"a@example.com", "password123"}, nil, ClientAuthHeader, "bearer")
+	tok := nativeResp.Header.Get(SessionTokenHeader)
+	ticket := nativeResp.Header.Get(MediaTicketHeader)
+	if tok == "" || ticket == "" {
+		t.Fatalf("native login missing headers: tok=%q ticket=%q", tok, ticket)
+	}
+	nativeAPI := h.client()
+	nativeAPI.bearer, nativeAPI.noCSRF = tok, true
+	nativeAPI.must(200, "GET", "/api/me", nil, nil)
+	// Media ticket is honored only on media GET routes, never on JSON API routes.
+	if res := h.client().do("GET", "/api/me?ticket="+ticket, nil); res.Status != 401 {
+		t.Fatalf("/api/me with media ticket = %d, want 401", res.Status)
+	}
+	if res := h.client().do("GET", "/api/attachments/missing_id?ticket="+ticket, nil); res.Status != 404 {
+		t.Fatalf("/api/attachments with media ticket = %d, want 404 (authenticated)", res.Status)
+	}
 }
 
 func TestV1SessionKeepsWorkingAndGetsCSRF(t *testing.T) {

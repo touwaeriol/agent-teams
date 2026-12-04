@@ -20748,6 +20748,16 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-Media-Ticket": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Session-Token": {
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -20824,6 +20834,16 @@
             "description": "Created",
             "headers": {
               "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Media-Ticket": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Session-Token": {
                 "schema": {
                   "type": "string"
                 }

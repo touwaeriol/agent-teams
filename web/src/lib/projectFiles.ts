@@ -5,6 +5,7 @@ import { $t } from "@/i18n";
 import { ApiError, csrfToken, CSRF_HEADER, toApiError } from "@/api/client";
 import type { FileEntry, FilesUploaded, FsView } from "@/api/views";
 import { formatBytes } from "./bytes";
+import { apiUrl, bearerToken, isNativeClient, mediaUrl } from "./runtimeOrigin";
 import { sendXhr, UploadCancelled } from "./upload";
 
 /** The body limit of one upload request (server orchapi.maxFilesUpload, 1 GiB) minus room for the multipart framing. */
@@ -223,7 +224,7 @@ export function planUpload(picked: PickedFile[], entries: FileEntry[] | null | u
 
 /** The download link of a file (always served as an attachment). */
 export function downloadUrl(pid: string, path: string): string {
-  return `/api/projects/${encodeURIComponent(pid)}/files/download?path=${encodeURIComponent(path)}`;
+  return mediaUrl(`/api/projects/${encodeURIComponent(pid)}/files/download?path=${encodeURIComponent(path)}`);
 }
 
 /** Splits the files into batches of at most maxBytes (a file over it gets a batch of its own), in order. */
@@ -310,14 +311,15 @@ async function sendBatch(pid: string, dir: string, files: PickedFile[], onProgre
   form.append("dir", dir);
   for (const f of files) form.append("path", f.path);
   for (const f of files) form.append("file", f.file, f.file.name);
-  const token = csrfToken();
+  const native = isNativeClient();
+  const tok = native ? bearerToken() : csrfToken();
   const xhr = await sendXhr({
     method: "POST",
-    url: `/api/projects/${encodeURIComponent(pid)}/files`,
+    url: apiUrl(`/api/projects/${encodeURIComponent(pid)}/files`),
     body: form,
     signal,
-    withCredentials: true,
-    headers: token ? { [CSRF_HEADER]: token } : {},
+    withCredentials: !native,
+    headers: tok ? (native ? { Authorization: `Bearer ${tok}` } : { [CSRF_HEADER]: tok }) : {},
     onProgress: (loaded, total) => total > 0 && onProgress?.(loaded / total),
     networkError: () => new ApiError(0, $t("网络错误，上传没有完成")),
   });

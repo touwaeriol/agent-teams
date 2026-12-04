@@ -6,6 +6,7 @@
   "license": "SEE LICENSE IN ../LICENSE",
   "private": true,
   "scripts": {
+    "build:web": "npm --prefix ../web run build",
     "www": "node scripts/build-www.mjs",
     "sync": "npm run www && cap sync",
     "test": "node --test scripts/*.test.mjs",

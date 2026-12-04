@@ -131,6 +131,7 @@ func (s *Server) policy() string {
 	if s.appOrigin != "" {
 		ancestors += " " + s.appOrigin
 	}
+	ancestors += " app: capacitor://localhost https://localhost"
 	return strings.Join([]string{
 		sandbox,
 		"default-src 'self' data: blob: " + cdns,

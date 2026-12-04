@@ -3,10 +3,9 @@
   "appName": "Agent Teams",
   "webDir": "www",
   "appendUserAgent": "AgentTeamsApp/0.1.0",
-  "backgroundColor": "#ffffff",
+  "backgroundColor": "#fafaf8",
   "server": {
     "androidScheme": "https",
-    "allowNavigation": ["*"],
     "errorPath": "offline.html"
   },
   "android": {

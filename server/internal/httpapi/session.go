@@ -17,12 +17,16 @@ import (
 
 // Cookie and header names (same session cookie as v1, api.md §0).
 const (
-	SessionCookie   = "agent_teams_session"
-	CSRFCookie      = "agent_teams_csrf"
-	CSRFHeader      = "X-CSRF-Token"
-	sessionLifetime = 30 * 24 * time.Hour
-	renewBelow      = 7 * 24 * time.Hour
-	touchEvery      = 5 * time.Minute
+	SessionCookie      = "agent_teams_session"
+	CSRFCookie         = "agent_teams_csrf"
+	CSRFHeader         = "X-CSRF-Token"
+	ClientAuthHeader   = "X-Client-Auth"
+	SessionTokenHeader = "X-Session-Token"
+	MediaTicketHeader  = "X-Media-Ticket"
+	voiceBearerPrefix  = "bearer."
+	sessionLifetime    = 30 * 24 * time.Hour
+	renewBelow         = 7 * 24 * time.Hour
+	touchEvery         = 5 * time.Minute
 )
 
 // csrfExempt are writes that carry no session yet, or use their own signature.
@@ -47,11 +51,25 @@ func sessionToken(r *http.Request) (string, bool) {
 	if t := bearerToken(r); t != "" {
 		return t, true
 	}
+	if r.URL.Path == voiceStreamPath {
+		if t := wsSubprotocolToken(r, voiceBearerPrefix); t != "" {
+			return t, true
+		}
+	}
 	c, err := r.Cookie(SessionCookie)
 	if err != nil || c.Value == "" {
 		return "", false
 	}
 	return c.Value, false
+}
+
+func isMediaGet(r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	p := r.URL.Path
+	return strings.HasPrefix(p, "/api/attachments/") ||
+		(strings.HasPrefix(p, "/api/projects/") && strings.HasSuffix(p, "/files/download"))
 }
 
 // session resolves the caller, keeps the session fresh and enforces CSRF.
@@ -78,6 +96,14 @@ func (s *Server) session(c *gin.Context) {
 func (s *Server) authenticate(ctx context.Context, r *http.Request) (*principal, string, error) {
 	token, bearer := sessionToken(r)
 	if token == "" {
+		if s.store != nil && isMediaGet(r) {
+			if uid := s.media.Verify(auth.PurposeMedia, r.URL.Query().Get("ticket")); uid != "" {
+				user, err := s.store.UserByID(ctx, uid)
+				if err == nil && user.Active && !user.MustChangePassword {
+					return &principal{User: user, Role: s.authz.role(user.ID), Bearer: true}, "", nil
+				}
+			}
+		}
 		return nil, "", nil
 	}
 	sess, user, err := s.store.SessionUser(ctx, auth.HashToken(token))
@@ -112,6 +138,12 @@ func validCSRF(r *http.Request, secret string) bool {
 
 // keepFresh gives the session a CSRF secret, slides its expiry and records activity.
 func (s *Server) keepFresh(ctx context.Context, w http.ResponseWriter, r *http.Request, p *principal, token string) {
+	if p.Session.TokenHash == "" {
+		return
+	}
+	if p.Bearer {
+		w.Header().Set(MediaTicketHeader, s.media.Sign(auth.PurposeMedia, p.User.ID))
+	}
 	if p.Session.CSRFSecret == "" {
 		secret, _ := auth.NewToken()
 		if err := s.store.SetCSRFSecret(ctx, p.Session.TokenHash, secret); err == nil {
@@ -172,16 +204,16 @@ func (s *Server) clearCookies() []http.Cookie {
 	return out
 }
 
-// startSession creates a session and returns the cookies to set.
-func (s *Server) startSession(ctx context.Context, userID string) ([]http.Cookie, error) {
+// startSession creates a session and returns the cookies to set plus the raw session token.
+func (s *Server) startSession(ctx context.Context, userID string) ([]http.Cookie, string, error) {
 	token, hash := auth.NewToken()
 	secret, _ := auth.NewToken()
 	err := s.store.CreateSession(ctx, store.Session{TokenHash: hash, UserID: userID,
 		ExpiresAt: time.Now().Add(sessionLifetime), UserAgent: truncate(requestOf(ctx).UserAgent, 300), CSRFSecret: secret})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return []http.Cookie{*s.sessionCookie(token), *s.csrfCookie(secret)}, nil
+	return []http.Cookie{*s.sessionCookie(token), *s.csrfCookie(secret)}, token, nil
 }
 
 func forwardedFor(r *http.Request) string {

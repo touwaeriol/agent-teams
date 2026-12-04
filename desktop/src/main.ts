@@ -1,30 +1,52 @@
-// Agent Teams desktop: one window on the user's Agent Teams server. Anyone can run their own, so
-// the first start shows the server picker (clients/connect); after that the window opens the saved
-// server directly. The page stays same-origin with its API, so cookies, CSRF, SSE and the voice
-// WebSocket work as in a browser. Everything else (other sites, permissions, deep links) is decided
-// by the pure modules next to this file, always against the current server.
-import { BrowserWindow, ClipboardItem, Menu, app, clipboard, ipcMain, nativeImage, net, session, shell, type IpcMainInvokeEvent, type WebContents, type WebFrameMain } from "electron";
+// Agent Teams desktop: bundles the Vue SPA (`dist/web/`) under `app://bundle` and talks to the
+// user's chosen Agent Teams server over HTTPS/WSS with `Authorization: Bearer`. First start shows
+// the server picker (`clients/connect`); after that the window stays on `app://bundle` locally.
+import {
+  BrowserWindow,
+  ClipboardItem,
+  Menu,
+  app,
+  clipboard,
+  ipcMain,
+  nativeImage,
+  net,
+  protocol,
+  safeStorage,
+  session,
+  shell,
+  type IpcMainInvokeEvent,
+  type WebContents,
+  type WebFrameMain,
+} from "electron";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { BUNDLE_ORIGIN, BUNDLE_SCHEME, resolveBundleFile, toPublicUrl } from "./bundleProtocol";
 import { desktopUserAgent, devServerOverride } from "./config";
 import { contextMenuTemplate, validateContextTarget, type ContextTarget } from "./contextMenu";
 import { copyImageFromPage } from "./copyImage";
 import { PROTOCOL, deepLinkToUrl, findDeepLink } from "./deeplink";
-import { menuTemplate, isDevToolsShortcut } from "./menu";
+import { isDevToolsShortcut, menuTemplate } from "./menu";
 import { canOpenExternal, classifyLink, isSameOrigin, staysInWindow } from "./navigation";
 import { CONNECT_PAGE, OFFLINE_PAGE, SETTINGS_PAGE, isLocalPage, showsOfflinePage } from "./offline";
 import { allowPermission } from "./permissions";
-import { serverStore, settingsStore } from "./serverStore";
+import { authStore, serverStore, settingsStore } from "./serverStore";
 import { servers } from "./servers";
 import { checkForUpdatesNow, installNow, startAutoUpdate, updateMode, updatesEnabled } from "./updater";
 import { loadWindowState, trackWindowState } from "./windowStore";
 
+protocol.registerSchemesAsPrivileged([
+  { scheme: BUNDLE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+]);
+
 const APP_ID = "ai.prophey.agentteams";
 const devServer = devServerOverride(process.env, app.isPackaged);
-/** The server the window shows; null until the user picks one. */
+/** The remote Agent Teams server API origin; null until the user picks one. */
 let appOrigin: string | null = devServer ?? serverStore.load().server;
-const homeUrl = () => (appOrigin ? `${appOrigin}/` : null);
+/** Origin of the UI loaded inside the Electron window (`app://bundle`, or `AGENT_TEAMS_URL` in dev). */
+const uiOrigin = () => devServer ?? BUNDLE_ORIGIN;
+const homeUrl = () => (appOrigin ? `${uiOrigin()}/` : null);
 const pagesDir = pathToFileURL(join(__dirname, "connect") + "/").href;
+const webDir = join(__dirname, "web");
 const isMac = process.platform === "darwin";
 const devMode = !app.isPackaged;
 /** The site's page background (web --background, light theme), shown until its first paint. */
@@ -48,25 +70,45 @@ const webPreferences = (): Electron.WebPreferences => ({
   additionalArguments: [`--agent-teams-version=${app.getVersion()}`],
 });
 
-const origin = () => appOrigin ?? "";
+function sealToken(token: string): string {
+  if (safeStorage.isEncryptionAvailable()) {
+    return `enc:${safeStorage.encryptString(token).toString("base64")}`;
+  }
+  return `plain:${token}`;
+}
+
+function openToken(sealed: string | null): string | null {
+  if (!sealed) return null;
+  if (sealed.startsWith("plain:")) return sealed.slice(6) || null;
+  if (sealed.startsWith("enc:") && safeStorage.isEncryptionAvailable()) {
+    try {
+      return safeStorage.decryptString(Buffer.from(sealed.slice(4), "base64"));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 
 function openExternal(url: string) {
-  if (classifyLink(url, origin()) === "browser") void shell.openExternal(url);
+  const pub = toPublicUrl(url, appOrigin);
+  if (classifyLink(pub, uiOrigin()) === "browser") void shell.openExternal(pub);
 }
 
 function openInBrowser(url: string) {
-  if (canOpenExternal(url)) void shell.openExternal(url);
+  const pub = toPublicUrl(url, appOrigin);
+  if (canOpenExternal(pub)) void shell.openExternal(pub);
 }
 
 /** Navigation rules for every page the app opens (main window and same-origin popups). */
 function guardContents(contents: WebContents) {
   contents.on("will-navigate", (event, url) => {
-    if (staysInWindow(classifyLink(url, origin()))) return;
+    if (staysInWindow(classifyLink(url, uiOrigin()))) return;
     event.preventDefault();
     openExternal(url);
   });
   contents.setWindowOpenHandler(({ url }) => {
-    if (classifyLink(url, origin()) === "app") return { action: "allow", overrideBrowserWindowOptions: childWindowOptions() };
+    if (classifyLink(url, uiOrigin()) === "app") return { action: "allow", overrideBrowserWindowOptions: childWindowOptions() };
     openExternal(url);
     return { action: "deny" };
   });
@@ -89,7 +131,7 @@ function guardContents(contents: WebContents) {
       stored &&
       stored.frame === params.frame &&
       Date.now() - stored.at <= CONTEXT_TARGET_TTL_MS &&
-      isSameOrigin(params.frameURL || params.pageURL, origin())
+      isSameOrigin(params.frameURL || params.pageURL, uiOrigin())
         ? stored.target
         : null;
     const items = contextMenuTemplate(params, {
@@ -99,7 +141,7 @@ function guardContents(contents: WebContents) {
       inMainFrame: params.frame === contents.mainFrame,
       replaceMisspelling: (word) => contents.replaceMisspelling(word),
       addWordToDictionary: (word) => contents.session.addWordToSpellCheckerDictionary(word),
-      copyText: (text) => clipboard.writeText(text),
+      copyText: (text) => clipboard.writeText(toPublicUrl(text, appOrigin)),
       openExternal: openInBrowser,
       openInNewWindow: openChildWindow,
       copyImageAt: (x, y) => contents.copyImageAt(x, y),
@@ -118,7 +160,7 @@ const childWindowOptions = (): Electron.BrowserWindowConstructorOptions => ({
 });
 
 function openChildWindow(url: string) {
-  if (classifyLink(url, origin()) !== "app") return;
+  if (classifyLink(url, uiOrigin()) !== "app") return;
   const win = new BrowserWindow(childWindowOptions());
   void win.loadURL(url);
 }
@@ -136,8 +178,6 @@ function createMainWindow(url: string | null) {
   });
   if (state.maximized) win.maximize();
   trackWindowState(win);
-  // Shown at once, not on ready-to-show: on a slow network the first paint can take seconds, and a window
-  // that has not appeared yet looks like the app did not start. The site's background fills it meanwhile.
   win.show();
   // Mac keeps the page (reminders, notifications, the live session) running with the window hidden.
   win.on("close", (event) => {
@@ -178,26 +218,35 @@ function showApp(url?: string) {
 
 const openDeepLink = (link: string | undefined) => {
   if (!appOrigin) return showApp();
-  const url = link ? deepLinkToUrl(link, appOrigin) : null;
+  const url = link ? deepLinkToUrl(link, uiOrigin()) : null;
   if (url) showApp(url);
 };
+
+function setupBundleProtocol() {
+  protocol.handle(BUNDLE_SCHEME, (req) => {
+    const file = resolveBundleFile(req.url, webDir);
+    if (!file) return new Response("Not Found", { status: 404 });
+    return net.fetch(pathToFileURL(file).href);
+  });
+}
 
 function setupPermissions() {
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((_wc, permission, callback, details) => {
     const mediaTypes = "mediaTypes" in details ? details.mediaTypes : undefined;
-    callback(allowPermission({ permission, origin: details.requestingUrl, mediaTypes }, origin()));
+    callback(allowPermission({ permission, origin: details.requestingUrl, mediaTypes }, uiOrigin()));
   });
   ses.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) => {
     const mediaTypes = details.mediaType ? [details.mediaType] : undefined;
-    return allowPermission({ permission, origin: requestingOrigin, mediaTypes }, origin());
+    return allowPermission({ permission, origin: requestingOrigin, mediaTypes }, uiOrigin());
   });
 }
 
-/** The page the main window shows if it is on the site (not a local page), else the site's home. */
+/** Public server URL corresponding to the page currently open in the window. */
 function currentSiteUrl(): string | null {
+  if (!appOrigin) return null;
   const url = mainWindow?.webContents.getURL() ?? "";
-  return isSameOrigin(url, origin()) ? url : homeUrl();
+  return isSameOrigin(url, uiOrigin()) ? toPublicUrl(url, appOrigin) : `${appOrigin}/`;
 }
 
 /** GET <origin>/healthz for the server picker: from here, so the page's CORS rules do not apply. */
@@ -213,29 +262,44 @@ async function probe(input: unknown) {
 }
 
 /**
- * Saves `target` as the one server and opens it. Changing to another server signs out of the old
- * one: its cookies, storage and cache on this machine are cleared first.
+ * Saves `target` as the one server and opens the bundled UI. Changing to another server signs out
+ * of the old one: its stored Bearer token, IndexedDB cache and storage on this machine are cleared.
  */
 async function openServer(target: unknown) {
   const next = serverStore.save({ server: target }).server;
   if (!next) return;
   const previous = appOrigin;
   appOrigin = next;
-  if (previous && previous !== next) {
-    await session.defaultSession.clearStorageData({ origin: previous }).catch(() => undefined);
+  if (previous !== next) {
+    authStore.save({ server: null, sealedToken: null, ticket: null });
+    await session.defaultSession.clearStorageData({ origin: BUNDLE_ORIGIN }).catch(() => undefined);
+    if (previous) await session.defaultSession.clearStorageData({ origin: previous }).catch(() => undefined);
     await session.defaultSession.clearCache().catch(() => undefined);
   }
   showApp(homeUrl() ?? undefined);
 }
 
-/** IPC for agentTeamsHost (preload.ts), answered only for the shell's own local pages. */
+/** IPC for agentTeamsHost (preload.ts), answered only for the shell's own local pages and `app://bundle`. */
 function setupHost() {
+  const allowedSender = (url: string | undefined) => isLocalPage(url, pagesDir) || isSameOrigin(url ?? "", uiOrigin());
   const handle = (channel: string, fn: (arg: unknown) => unknown) =>
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, arg: unknown) => {
-      if (!isLocalPage(event.senderFrame?.url, pagesDir)) throw new Error("not allowed");
+      if (!allowedSender(event.senderFrame?.url)) throw new Error("not allowed");
       return fn(arg);
     });
-  handle("host:get-state", () => serverStore.load());
+  handle("host:get-state", () => {
+    const saved = authStore.load();
+    const token = appOrigin && saved.server === appOrigin ? openToken(saved.sealedToken) : null;
+    const ticket = token && saved.server === appOrigin ? saved.ticket : null;
+    return { server: appOrigin, token, ticket };
+  });
+  handle("host:set-auth", (raw) => {
+    const a = (raw as { token?: unknown; ticket?: unknown } | null) ?? {};
+    const tok = typeof a.token === "string" && a.token ? a.token : null;
+    const tkt = typeof a.ticket === "string" && a.ticket ? a.ticket : null;
+    if (!appOrigin || !tok) authStore.save({ server: null, sealedToken: null, ticket: null });
+    else authStore.save({ server: appOrigin, sealedToken: sealToken(tok), ticket: tkt });
+  });
   handle("host:probe", probe);
   handle("host:open", openServer);
   handle("host:show-connect", () => showConnect());
@@ -246,17 +310,17 @@ function setupHost() {
   handle("host:check-updates", () => checkForUpdatesNow());
   handle("host:install-update", () => installNow());
   handle("host:open-external", (url) => {
-    if (typeof url === "string" && url.startsWith("https://github.com/")) void shell.openExternal(url);
+    if (typeof url === "string") openInBrowser(url);
   });
-  // The site's 复制图片 (agentTeamsDesktop.copyImage): PNG bytes from a same-origin page.
+  // The site's 复制图片 (agentTeamsDesktop.copyImage): PNG bytes from the bundled UI.
   ipcMain.handle("host:copy-image", (event, raw: unknown) =>
-    copyImageFromPage(raw, event.senderFrame?.url ?? "", origin(), {
+    copyImageFromPage(raw, event.senderFrame?.url ?? "", uiOrigin(), {
       decode: (bytes) => nativeImage.createFromBuffer(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)),
       writePng: (png) => clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) })]),
     }),
   );
   ipcMain.on("host:context-target", (event, raw: unknown) => {
-    const target = validateContextTarget(raw, event.senderFrame?.url ?? "", origin());
+    const target = validateContextTarget(raw, event.senderFrame?.url ?? "", uiOrigin());
     if (!target) {
       contextTargets.delete(event.sender);
       return;
@@ -312,11 +376,12 @@ function main() {
 
   void app.whenReady().then(() => {
     if (!isMac) session.defaultSession.setSpellCheckerLanguages(["en-US"]);
+    setupBundleProtocol();
     setupPermissions();
     setupHost();
     setupMenu();
     const link = findDeepLink(process.argv);
-    const first = pendingUrl ?? (link && appOrigin ? deepLinkToUrl(link, appOrigin) : null);
+    const first = pendingUrl ?? (link && appOrigin ? deepLinkToUrl(link, uiOrigin()) : null);
     createMainWindow(first ?? homeUrl());
     if (updatesEnabled(process.env)) startAutoUpdate();
   });

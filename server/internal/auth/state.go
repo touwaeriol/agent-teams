@@ -14,6 +14,7 @@ import (
 const (
 	PurposeCreate  = "github-app-create"
 	PurposeInstall = "github-app-install"
+	PurposeMedia   = "media-ticket"
 	stateLifetime  = time.Hour
 )
 

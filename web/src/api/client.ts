@@ -2,6 +2,7 @@
 // paths plus the orchestration paths, same-origin cookies, CSRF header on
 // writes, and `{detail, code, fields}` errors turned into ApiError.
 import { $t, currentLocale, serverText, type ServerText } from "@/i18n";
+import { apiUrl, bearerToken, clearClientSession, isNativeClient, setClientSession, setMediaTicket } from "@/lib/runtimeOrigin";
 import createClient, { type Middleware } from "openapi-fetch";
 import type { OrchestrationPaths } from "./orchestration";
 import type { paths as CorePaths } from "./schema";
@@ -71,8 +72,42 @@ export function toApiError(status: number, body: unknown, statusText = ""): ApiE
   return new ApiError(status, typeof body === "string" && body ? body : statusText || $t("请求失败（{status}）", { status }));
 }
 
+async function dispatchFetch(input: Request): Promise<Response> {
+  if (!isNativeClient()) return globalThis.fetch(input);
+  const parsed = new URL(input.url);
+  const target = apiUrl(`${parsed.pathname}${parsed.search}`);
+  const headers = new Headers(input.headers);
+  headers.delete(CSRF_HEADER);
+  const tok = bearerToken();
+  if (tok) headers.set("Authorization", `Bearer ${tok}`);
+  if (parsed.pathname === "/auth/login" || parsed.pathname === "/auth/register") {
+    headers.set("X-Client-Auth", "bearer");
+  }
+  const hasBody = input.method !== "GET" && input.method !== "HEAD";
+  const rawBody = hasBody ? await input.arrayBuffer() : undefined;
+  const init: RequestInit = {
+    method: input.method,
+    headers,
+    body: rawBody && rawBody.byteLength > 0 ? rawBody : undefined,
+    credentials: "omit",
+  };
+  let req: Request;
+  try {
+    req = new Request(target, { ...init, signal: input.signal });
+  } catch {
+    req = new Request(target, init);
+  }
+  const res = await globalThis.fetch(req);
+  const nextToken = res.headers.get("X-Session-Token");
+  const nextTicket = res.headers.get("X-Media-Ticket");
+  if (nextToken) setClientSession(nextToken, nextTicket);
+  else if (nextTicket) setMediaTicket(nextTicket);
+  if (parsed.pathname === "/auth/logout" && res.ok) clearClientSession();
+  return res;
+}
+
 // fetch is looked up per request (not captured at import) so tests can stub it.
-export const client = createClient<Paths>({ baseUrl: "", credentials: "same-origin", fetch: (input: Request) => globalThis.fetch(input) });
+export const client = createClient<Paths>({ baseUrl: "", credentials: "same-origin", fetch: dispatchFetch });
 client.use(csrf);
 
 interface FetchResult<T> {

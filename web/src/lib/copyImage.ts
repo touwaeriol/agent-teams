@@ -5,6 +5,7 @@
 // are redrawn as PNG first. `src` is anything the page itself can fetch: a blob: preview, a data:
 // URL or a same-origin /api/attachments/… address (the session cookie goes along).
 import { $t } from "@/i18n";
+import { isNativeClient } from "@/lib/runtimeOrigin";
 import { toast } from "@/lib/toast";
 
 const PNG = "image/png";
@@ -28,7 +29,7 @@ export async function toPng(blob: Blob): Promise<Blob> {
 
 /** The image at `src` as PNG. */
 export async function imagePng(src: string): Promise<Blob> {
-  const res = await fetch(src, { credentials: "same-origin" });
+  const res = await fetch(src, { credentials: isNativeClient() ? "omit" : "same-origin" });
   if (!res.ok) throw new Error($t("图片读取失败（{status}）", { status: res.status }));
   const blob = await res.blob();
   return blob.type === PNG ? blob : toPng(blob);

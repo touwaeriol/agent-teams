@@ -25,8 +25,10 @@ type credentialsInput struct {
 }
 
 type userWithCookies struct {
-	SetCookie []http.Cookie `header:"Set-Cookie"`
-	Body      UserView
+	SetCookie    []http.Cookie `header:"Set-Cookie"`
+	SessionToken string        `header:"X-Session-Token"`
+	MediaTicket  string        `header:"X-Media-Ticket"`
+	Body         UserView
 }
 
 type cookiesOnly struct {
@@ -153,13 +155,18 @@ func (s *Server) newUserRole(ctx context.Context, email string) (string, error) 
 }
 
 func (s *Server) signedIn(ctx context.Context, user store.User, action string) (*userWithCookies, error) {
-	cookies, err := s.startSession(ctx, user.ID)
+	cookies, token, err := s.startSession(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}
 	_ = s.store.TouchLogin(ctx, user.ID)
 	s.audit(ctx, user.ID, action, "user", user.ID, nil)
-	return &userWithCookies{SetCookie: cookies, Body: userView(user, s.authz.role(user.ID))}, nil
+	out := &userWithCookies{SetCookie: cookies, Body: userView(user, s.authz.role(user.ID))}
+	if requestOf(ctx).WantsBearer {
+		out.SessionToken = token
+		out.MediaTicket = s.media.Sign(auth.PurposeMedia, user.ID)
+	}
+	return out, nil
 }
 
 func (s *Server) login(ctx context.Context, in *credentialsInput) (*userWithCookies, error) {

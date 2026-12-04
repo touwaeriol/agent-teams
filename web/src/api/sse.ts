@@ -7,8 +7,10 @@
 // `useEventStream` ties it to a component's lifetime and reactive URL.
 import { useQueryClient } from "@tanstack/vue-query";
 import { getCurrentScope, onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from "vue";
+import { createFetchEventSource } from "@/lib/fetchSse";
 import { frameBatched } from "@/lib/frameBatch";
 import { catchUp, holdStream, noteCursor, streamCursor, streamOpened } from "@/lib/liveCache";
+import { apiUrl, bearerToken, isNativeClient } from "@/lib/runtimeOrigin";
 import { toast } from "@/lib/toast";
 import { applyProjectEvent, applyUserEvent, PROJECT_EVENTS, USER_EVENTS } from "./events";
 
@@ -55,7 +57,7 @@ export interface StreamOptions {
  * and coming back online or to the tab checks at once instead of waiting for a throttled timer.
  */
 export function openEventStream(o: StreamOptions): () => void {
-  const create = o.create ?? ((u: string) => new EventSource(u));
+  const create = o.create ?? ((u: string) => (isNativeClient() ? createFetchEventSource(apiUrl(u), { token: bearerToken }) : new EventSource(u)));
   const now = o.now ?? Date.now;
   let lastId = o.startId ?? null;
   let source: EventSource | null = null;
@@ -171,7 +173,7 @@ export function useEventStream(o: UseStreamOptions): Ref<StreamState> {
   watch(
     () => [toValue(o.url), JSON.stringify(toValue(o.params) ?? {})] as const,
     ([url, paramKey], _old, onCleanup) => {
-      if (!url || typeof EventSource === "undefined") return;
+      if (!url || (!isNativeClient() && typeof EventSource === "undefined")) return;
       const close = openEventStream({
         url,
         events: o.events,
