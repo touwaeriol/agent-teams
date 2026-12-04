@@ -42,16 +42,25 @@ describe("detectShell", () => {
 
 describe("readEnv / applyPlatform", () => {
   it("reads the window and marks <html>", () => {
-    const win = Object.assign(Object.create(window), {
+    const win = ({
       navigator: { userAgent: `${UA.mac} AgentTeamsDesktop/0.2.0`, maxTouchPoints: 0, standalone: undefined },
       matchMedia: (q: string) => ({ matches: q === "(display-mode: standalone)" }),
       Capacitor: { getPlatform: () => "web" },
-    }) as Window;
+    }) as unknown as Window;
     const e = readEnv(win);
     expect(e).toMatchObject({ desktopClient: true, standalone: true, capacitor: "web", maxTouchPoints: 0 });
     const info = detect(e);
     expect(info).toEqual({ platform: "desktop", shell: "app" });
     applyPlatform(document.documentElement, info);
     expect(document.documentElement.dataset).toMatchObject({ platform: "desktop", shell: "app" });
+  });
+});
+
+describe("usePlatform", () => {
+  it("detects on first use when initPlatform has not run", async () => {
+    const { usePlatform, isTouchPlatform } = await import("./platform");
+    expect(usePlatform()).toEqual({ platform: "desktop", shell: "browser" }); // jsdom: no touch, plain UA
+    expect(isTouchPlatform()).toBe(false);
+    expect(isTouchPlatform({ platform: "ios", shell: "app" })).toBe(true);
   });
 });

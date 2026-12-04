@@ -34,3 +34,14 @@ describe("motion", () => {
     expect(readMotionChoice()).toBe("system");
   });
 });
+
+describe("useReducedMotion", () => {
+  it("is live and follows the user's choice", async () => {
+    const { useReducedMotion, useMotion } = await import("./motion");
+    const r = useReducedMotion();
+    useMotion().setChoice("full");
+    expect(r.value).toBe(false);
+    useMotion().setChoice("reduce");
+    expect(r.value).toBe(true);
+  });
+});

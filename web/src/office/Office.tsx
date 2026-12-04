@@ -3,6 +3,7 @@
 // Callbacks are props (onSelect, onFocusThread, onAction), so `@select="…"` binds them and the
 // overlay can tell whether anyone listens (click targets are only drawn then).
 import { $t } from "@/i18n";
+import { useReducedMotion } from "@/lib/motion";
 import {
   computed,
   defineComponent,
@@ -74,15 +75,6 @@ export function pickScale(available: number, sceneWidth: number): number {
 
 function signature<T>(list: T[], pick: (x: T) => unknown): string {
   return JSON.stringify(list.map(pick));
-}
-
-function useReducedMotion(): Ref<boolean> {
-  const query = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : undefined;
-  const reduced = ref(Boolean(query?.matches));
-  const on = () => (reduced.value = Boolean(query?.matches));
-  query?.addEventListener("change", on);
-  onBeforeUnmount(() => query?.removeEventListener("change", on));
-  return reduced;
 }
 
 function useWidth(el: Ref<HTMLElement | null>): Ref<number> {

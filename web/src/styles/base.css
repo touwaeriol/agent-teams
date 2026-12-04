@@ -68,11 +68,12 @@
   html { font-size: calc(100% * var(--fs)); }
   /* iOS Dynamic Type: the root size follows the system text size setting (17px by default). */
   @supports (font: -apple-system-body) {
-    html[data-platform="ios"] { font: -apple-system-body; font-family: var(--font-sans); }
+    /* The shorthand also resets line-height and weight: restore preflight's 1.5. */
+    html[data-platform="ios"] { font: -apple-system-body; font-family: var(--font-sans); line-height: 1.5; }
   }
   /* Reduced motion (the system setting or 外观, lib/motion.ts → <html data-motion="reduce">): no movement,
      scaling or smooth scrolling; transitions end at once. Finger-driven gestures are unaffected (they
-     are not transitions); progress marks keep their own gentle reduced animation (index.css). */
+     are not transitions); progress marks (index.css) and loading spinners (ours, Element's .is-loading and v-loading) keep turning. */
   html[data-motion="reduce"] { --motion-push: 0ms; scroll-behavior: auto; }
   html[data-motion="reduce"] *,
   html[data-motion="reduce"] *::before,
@@ -81,7 +82,7 @@
     transition-duration: 1ms !important;
     transition-delay: 0ms !important;
   }
-  html[data-motion="reduce"] :not(.at-spin, .at-halo, .animate-spin),
+  html[data-motion="reduce"] :not(.at-spin, .at-halo, .animate-spin, .is-loading, .el-loading-spinner .circular, .el-loading-spinner .path),
   html[data-motion="reduce"] ::before,
   html[data-motion="reduce"] ::after {
     animation-duration: 1ms !important;

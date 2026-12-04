@@ -16,7 +16,10 @@ describe("color-mix fallback (iOS 15)", () => {
     const want = colorMixFallbackCss(read("base.css"), read("element.css"));
     const file = resolve(__dirname, "color-mix-fallback.css");
     if (process.env.UPDATE_COLOR_FALLBACK) writeFileSync(file, want);
-    expect(want.match(/: #[0-9a-f]{6};/g)).toHaveLength(60); // 30 mixes × 2 themes
+    // Every color-mix() in element.css is one the generator understood (none silently skipped), × 2 themes.
+    const mixes = read("element.css").match(/color-mix\(/g) ?? [];
+    expect(want.match(/: #[0-9a-f]{6};/g)).toHaveLength(mixes.length * 2);
+    expect(mixes).toHaveLength(30);
     expect(read("color-mix-fallback.css")).toBe(want);
   });
 });

@@ -1,7 +1,9 @@
 // Reduced motion: follows the system's prefers-reduced-motion unless the user chose otherwise in
 // 外观 (remembered in this browser). The result is <html data-motion="reduce" | "full">, which the
-// global rules in styles/base.css and components read; JS animations check prefersReducedMotion().
-import { ref, watch } from "vue";
+// global rules in styles/base.css read (and the motion-on: / motion-off: Tailwind variants); JS reads
+// prefersReducedMotion() once or useReducedMotion() live. Never query prefers-reduced-motion directly:
+// that would miss the user's choice.
+import { computed, ref, watch, type Ref } from "vue";
 
 export type MotionChoice = "system" | "reduce" | "full";
 const KEY = "motion";
@@ -34,7 +36,15 @@ export function trackMotion(win: Window = window): void {
   watch([choice, systemReduces], ([c, s]) => (win.document.documentElement.dataset.motion = motionOf(c, s)), { immediate: true });
 }
 
-export const prefersReducedMotion = (): boolean => motionOf(choice.value, systemReduces.value) === "reduce";
+const reduced = computed(() => motionOf(choice.value, systemReduces.value) === "reduce");
+const ensure = () => started || typeof window === "undefined" || trackMotion(window);
+
+/** Live: true while motion is reduced (the system setting or the user's choice). */
+export function useReducedMotion(): Readonly<Ref<boolean>> {
+  ensure();
+  return reduced;
+}
+export const prefersReducedMotion = (): boolean => useReducedMotion().value;
 
 export function useMotion() {
   return {
