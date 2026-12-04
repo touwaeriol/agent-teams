@@ -2,6 +2,7 @@
 // the login page and the app (guard below + App.vue).
 import type { QueryClient } from "@tanstack/vue-query";
 import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteLocationRaw, type RouteRecordRaw, type RouteRecordRedirectOption, type RouterHistory } from "vue-router";
+import { defineAsyncComponent } from "vue";
 import { client, unwrap } from "@/api/client";
 import { currentUserId, keys } from "@/api/queries";
 import { rememberBoard } from "@/components/shell/lastBoard";
@@ -76,7 +77,8 @@ const moved = (path: string): RouteRecordRedirectOption => (to) => ({ path, quer
 
 export const routes: RouteRecordRaw[] = [
   { path: "/login", component: () => import("@/pages/Login.vue"), meta: { public: true } },
-  { path: "/", component: () => import("@/components/shell/ProjectShellRoute.vue"), children: projectRoutes },
+  // The shell's list column shows the project overview beside the rail; the page layer hands it in, so the shell does not import pages.
+  { path: "/", component: () => import("@/components/shell/ProjectShellRoute.vue"), props: { overview: defineAsyncComponent(() => import("@/pages/main/OverviewPane.vue")) }, children: projectRoutes },
   { path: "/", component: () => import("@/components/shell/SettingsShellRoute.vue"), children: settingsRoutes },
   { path: "/admin", component: () => import("@/components/shell/AdminShellRoute.vue"), meta: { admin: true }, children: adminRoutes },
   { path: "/settings/admin", redirect: moved("/admin") },

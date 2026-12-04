@@ -42,6 +42,10 @@ export const byProjectOrder = (a: Ordered, b: Ordered): number =>
 /** A sorted copy in the stable project order. */
 export const inProjectOrder = <T extends Ordered>(list: readonly T[]): T[] => [...list].sort(byProjectOrder);
 
+/** What the project switcher lists: the live projects matching `q` (the current one even when archived), in the stable order. */
+export const switchableProjects = <T extends Ordered & Pick<ProjectView, "name" | "description" | "repos" | "archived">>(list: readonly T[], currentId: string, q: string): T[] =>
+  inProjectOrder(list.filter((p) => (!p.archived || p.id === currentId) && matchesProject(p, q)));
+
 /** Gives `ids` the sort_order slots they already hold, in the new order (as PUT /api/projects/order does);
  * the other projects keep theirs. Applying the old id order undoes it. */
 export function applyProjectOrder<T extends Ordered>(list: readonly T[], ids: readonly string[]): T[] {

@@ -13,11 +13,13 @@ import OutlineButton from "@/components/app/outline/OutlineButton.vue";
 import { outlineOpen, setOutlineOpen } from "@/components/app/outline/state";
 import { useChatScroll } from "@/components/app/useChatScroll";
 import { provideActive } from "@/lib/active";
+import { initPlatform } from "@/lib/platform";
 import { onConversationJump, useJumpToMessage, type JumpTarget } from "@/lib/jump";
 import { draftKey, readLocal, readScroll, resetDraftMemory, writeScroll } from "@/lib/persist";
 import { resetScrollMemory, useScrollMemory } from "@/lib/scrollMemory";
 import Main from "@/pages/Main.vue";
 import MobileOverview from "@/pages/main/MobileOverview.vue";
+import OverviewPane from "@/pages/main/OverviewPane.vue";
 import PanelList from "@/pages/main/PanelList.vue";
 import ThreadPage from "@/pages/ThreadPage.vue";
 import ThreadRoute from "@/pages/ThreadRoute.vue";
@@ -121,14 +123,16 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       expect(counts).toEqual({ mainMount: 1, mainUnmount: 0, overviewMount: 1, overviewUnmount: 0, listMount: 1 });
 
       // Scroll the mobile list before entering a thread.
-      const scroller = w.get('section[aria-label="项目概览"] .overflow-y-auto').element as HTMLElement;
+      const listScroller = () => document.querySelector<HTMLElement>('section[aria-label="项目概览"] .overflow-y-auto')!;
+      const scroller = listScroller();
       scroller.scrollTop = 280;
       scroller.dispatchEvent(new Event("scroll"));
 
-      // Enter thread #12 -> Main & MobileOverview stay mounted (frozen sheet), ThreadPage renders #12.
+      // Enter thread #12 -> Main & MobileOverview stay mounted (frozen sheet, closed while hidden), ThreadPage renders #12.
       await router.push("/projects/p1/threads/12");
       for (let i = 0; i < 6; i++) await flushPromises();
       expect(counts).toEqual({ mainMount: 1, mainUnmount: 0, overviewMount: 1, overviewUnmount: 0, listMount: 1 });
+      await vi.waitFor(() => expect(document.querySelector('section[aria-label="项目概览"]')).toBeNull());
       expect(w.text()).toContain("#12 移动端保活");
 
       // While Main is hidden, Alt+ArrowDown must NOT fire PanelList's keydown handler to jump threads.
@@ -136,12 +140,13 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       await flushPromises();
       expect(router.currentRoute.value.fullPath).toBe("/projects/p1/threads/12");
 
-      // Return via router.back() -> Main & MobileOverview still mounted once, URL & scrollTop restored, ThreadPage kept alive without rendering "找不到".
+      // Return via router.back() -> Main & MobileOverview still mounted once, the sheet opens again with the list's
+      // scrollTop restored (scroll memory), ThreadPage kept alive without rendering "找不到".
       router.back();
       await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe("/projects/p1?sheet=threads"));
       for (let i = 0; i < 4; i++) await flushPromises();
-      expect(counts).toEqual({ mainMount: 1, mainUnmount: 0, overviewMount: 1, overviewUnmount: 0, listMount: 1 });
-      expect(scroller.scrollTop).toBe(280);
+      expect(counts).toEqual({ mainMount: 1, mainUnmount: 0, overviewMount: 1, overviewUnmount: 0, listMount: 2 });
+      await vi.waitFor(() => expect(listScroller().scrollTop).toBe(280));
       expect(w.text()).not.toContain("找不到讨论串");
 
       w.unmount();
@@ -152,7 +157,7 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
     }
   }, 20_000);
 
-  it("MobileOverview keeps visited tabs mounted with useMountOnce + v-show", async () => {
+  it("OverviewPane keeps visited tabs mounted with useMountOnce + v-show", async () => {
     stubApi();
     let listMounts = 0;
     const origListSetup = PanelList.setup!;
@@ -163,8 +168,8 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
     try {
       const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      const w = mount(MobileOverview, {
-        props: { pid: "p1", tab: "threads", threads: [t12], loading: false, userId: "u1" },
+      const w = mount(OverviewPane, {
+        props: { pid: "p1", tab: "threads", variant: "sheet" },
         global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] },
         attachTo: document.body,
       });
@@ -182,6 +187,31 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
       PanelList.setup = origListSetup;
     }
   });
+
+  it("a short landscape iPhone (874×402) opens the overview sheet from the wide header", async () => {
+    stubApi();
+    initPlatform({ navigator: { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", maxTouchPoints: 5 }, matchMedia: () => ({ matches: false }), document } as unknown as Window);
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 874 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 402 });
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("min-width") ? Number(/(\d+)px/.exec(q)?.[1]) <= 874 : Number(/(\d+)px/.exec(q)?.[1]) >= 874, addEventListener() {}, removeEventListener() {} }));
+    window.dispatchEvent(new Event("resize"));
+    try {
+      const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/projects/:pid", component: Main }, { path: "/:p(.*)*", component: { render: () => null } }] });
+      await router.push("/projects/p1");
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const w = mount(RouterView, { global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router, ElementPlus] as never[] }, attachTo: document.body });
+      for (let i = 0; i < 5; i++) await flushPromises();
+      await w.get('[data-desktop-header] button[aria-label="项目概览"]').trigger("click");
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe("/projects/p1?sheet=threads"));
+      await vi.waitFor(() => expect(document.querySelector('section[aria-label="项目概览"] [role=tablist]')).not.toBeNull());
+      w.unmount();
+    } finally {
+      initPlatform({ navigator: { userAgent: "jsdom", maxTouchPoints: 0 }, matchMedia: () => ({ matches: false }), document } as unknown as Window);
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 768 });
+      stubNarrowScreen(false);
+      window.dispatchEvent(new Event("resize"));
+    }
+  }, 20_000);
 
   it("opening MobileOverview pushes history, switching tabs replaces, and ✕ uses goBack", async () => {
     stubApi();
@@ -205,13 +235,13 @@ describe("mobile ThreadRoute keep-alive & overview sheet", () => {
     expect(window.history.length).toBe(lenBefore + 1);
 
     // Switch tab inside overview -> replace (+0)
-    const tabs = w.findAll('section[aria-label="项目概览"] [role="tab"]');
-    await tabs[1].trigger("click");
+    const tabs = [...document.querySelectorAll<HTMLElement>('section[aria-label="项目概览"] [role="tab"]')];
+    tabs[1].click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe("/projects/p1?sheet=library"));
     expect(window.history.length).toBe(lenBefore + 1);
 
     // Close overview via ✕ -> goBackIf pops back to /projects/p1
-    await w.get('section[aria-label="项目概览"] button[aria-label="关闭"]').trigger("click");
+    document.querySelector<HTMLElement>('section[aria-label="项目概览"] button[aria-label="关闭"]')!.click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe("/projects/p1"));
     expect(window.history.length).toBe(lenBefore + 1);
     w.unmount();
@@ -367,7 +397,7 @@ describe("ThreadPage KeepAlive safety, non-blocking Loading, and ‹ back stack"
 
     // 2. Now history.state.back is still /projects/p2 while viewing /projects/p1?sheet=threads: ✕ stays in /projects/p1 (coordinator chat), not p2!
     for (let i = 0; i < 4; i++) await flushPromises();
-    await w.get('section[aria-label="项目概览"] button[aria-label="关闭"]').trigger("click");
+    document.querySelector<HTMLElement>('section[aria-label="项目概览"] button[aria-label="关闭"]')!.click();
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe("/projects/p1"));
     expect(window.history.length).toBe(len1);
 
