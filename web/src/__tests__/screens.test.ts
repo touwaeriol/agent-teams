@@ -11,7 +11,7 @@ import { formatBytes } from "@/lib/bytes";
 import { deliverableHref } from "@/lib/library";
 import { approvalText, pickedVersion, versionLabel, viewerSubtitle } from "@/pages/design/viewer";
 import { threadPath } from "@/pages/main/logic";
-import { actionTarget, boardItems, hhmmss, lastHour, liveThreads, recentEvents, scopes, whoColor } from "@/pages/office/logic";
+import { actionTarget, boardItems, hhmmss, poolItem, lastHour, liveThreads, recentEvents, scopes, whoColor } from "@/pages/office/logic";
 import { cardLook, filterThreads, prText, reviewText, teamSummary, waitingFrom, waitingText } from "@/pages/overview/logic";
 import { isWorking, queueReason, stateLabel } from "@/lib/live";
 import { memberDoing } from "@/lib/present";
@@ -173,9 +173,16 @@ describe("library and viewer", () => {
 
 describe("office page", () => {
   it("board items in scope", () => {
-    const items = boardItems([thread(11, { status: "review" })], [question("q", { kind: "approval" })], 2, null);
+    const items = boardItems([thread(11, { status: "review" })], [question("q", { kind: "approval" })], { claimable: 2 }, null);
     expect(items.map((i) => i.state)).toEqual(["可领", "等你", "待验收"]);
-    expect(boardItems([thread(11, { status: "review" })], [question("q")], 2, 11).map((i) => i.state)).toEqual(["待验收"]);
+    expect(boardItems([thread(11, { status: "review" })], [question("q")], { claimable: 2 }, 11).map((i) => i.state)).toEqual(["待验收"]);
+  });
+  it("the board line counts only ready tasks as claimable and shows the waiting ones apart", () => {
+    expect(poolItem({ claimable: 2, waiting: 0 })?.text).toBe("任务板上 2 个小任务");
+    expect(poolItem({ claimable: 2, waiting: 3 })?.text).toBe("任务板上 2 个小任务，另有 3 个等依赖");
+    expect(poolItem({ claimable: 0, waiting: 3 })).toMatchObject({ state: "等依赖", text: "任务板上 3 个小任务在等依赖" });
+    expect(poolItem({ claimable: 0, waiting: 0 })).toBeNull();
+    expect(poolItem({ claimable: 0 })).toBeNull();
   });
   it("scopes, clicks and the event list", () => {
     const threads = liveThreads([thread(1), thread(2, { status: "done" }), thread(3, { status: "archived" })]);

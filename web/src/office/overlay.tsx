@@ -12,7 +12,7 @@ import { isMember } from "./people";
 import { blinkOn, dimFor, participantsByPod, rackPosition, stripPoint, stripSlots, visibleRacks } from "./render";
 import { fillTemplate } from "./template";
 import { sx } from "./sx";
-import type { BoardCards, OfficeLayout, OfficeQueueCard, OfficeWidgetData, PipelineSection, TextStyle, Widget } from "./types";
+import type { BoardCards, OfficeLayout, OfficePoolCounts, OfficeQueueCard, OfficeUpstream, OfficeWidgetData, PipelineSection, TextStyle, Widget } from "./types";
 
 export type OfficeAction =
   | { type: "openTaskPool" }
@@ -226,17 +226,44 @@ function clickTarget(onClick: (() => void) | undefined, label: string, rect: [nu
   );
 }
 
-/** Pending tasks on the board: the focused thread's, or the whole project's. */
-export function claimableCount(board: OfficeWidgetData["board"], focus: number | null): number {
-  if (focus !== null) return board?.by_thread?.[String(focus)]?.pending ?? 0;
-  return board?.claimable ?? 0;
+/** Pending tasks on the board, claimable now and waiting for a dependency: the focused thread's, or the whole project's (an older server without pool counts every pending task of the thread as claimable). */
+export function boardCounts(board: OfficeWidgetData["board"], focus: number | null): OfficePoolCounts {
+  if (focus === null) return { claimable: board?.claimable ?? 0, waiting: board?.waiting ?? 0 };
+  const key = String(focus);
+  return board?.pool ? (board.pool[key] ?? { claimable: 0, waiting: 0 }) : { claimable: board?.by_thread?.[key]?.pending ?? 0, waiting: 0 };
+}
+
+/** The board's caption: the layout template, then 等依赖 M when tasks wait and the template does not place {waiting}. */
+export function boardText(template: string, counts: OfficePoolCounts): string {
+  const text = fillTemplate(template, { ...counts });
+  return counts.waiting && !template.includes("{waiting}") ? `${text} · ${$t("等依赖 {waiting}", { waiting: counts.waiting })}` : text;
+}
+
+const UPSTREAM_STATES: Record<string, () => string> = {
+  pending: () => $t("待领取"),
+  running: () => $t("执行中"),
+  reviewing: () => $t("审查中"),
+  deciding: () => $t("决策中"),
+  awaiting_merge: () => $t("等合并"),
+  merging: () => $t("合并中"),
+  merge_failed: () => $t("合并失败"),
+  blocked: () => $t("受阻"),
+  failed: () => $t("失败"),
+  cancelled: () => $t("已取消"),
+  missing: () => $t("任务不存在"),
+};
+
+/** What a locked card waits for: 等 t3（审查中）、t4（执行中）, or plain 等依赖 from an older server. */
+export function upstreamLabel(upstream: OfficeUpstream[] | undefined): string {
+  if (!upstream?.length) return $t("等依赖");
+  const deps = upstream.map((u) => $t("{id}（{state}）", { id: u.id, state: UPSTREAM_STATES[u.state]?.() ?? u.state }));
+  return $t("等 {deps}", { deps: deps.join($t("、")) });
 }
 
 function TaskBoardText({ widget: w, scene, data, focus, onAction }: { widget: Widget } & OverlayProps) {
   const l = scene.layout;
   const sprite = w.sprite ? l.sprites[w.sprite] : undefined;
-  const claimable = claimableCount(data.board, focus);
-  const text = fillTemplate(w.text?.value ?? "{claimable}", { claimable });
+  const text = boardText(w.text?.value ?? "{claimable}", boardCounts(data.board, focus));
   const [tx, ty] = w.text?.at ?? [0, 0];
   return (
     <>
@@ -279,7 +306,7 @@ export function cardText(cards: BoardCards, c: OfficeQueueCard): string {
 }
 
 function cardLabel(c: OfficeQueueCard): string {
-  return [`#${c.thread_no} ${c.id}`, c.locked ? $t("等依赖") : "", c.reserved_for ? $t("预留给 {reserved_for}", { reserved_for: c.reserved_for }) : "", c.assignee ? $t("点名 {assignee}", { assignee: c.assignee }) : ""].filter(Boolean).join("，");
+  return [`#${c.thread_no} ${c.id}`, c.locked ? upstreamLabel(c.upstream) : "", c.reserved_for ? $t("预留给 {reserved_for}", { reserved_for: c.reserved_for }) : "", c.assignee ? $t("点名 {assignee}", { assignee: c.assignee }) : ""].filter(Boolean).join("，");
 }
 
 function QueueCards({ widget: w, cards, scene, queue }: { widget: Widget; cards: BoardCards; scene: Scene; queue: OfficeQueueCard[] }) {
