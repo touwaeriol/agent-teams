@@ -14,8 +14,8 @@ const view = computed(() => previewOf(props.items, expanded.value));
 
 <template>
   <div class="flex flex-col gap-0.5" data-deliverable-kind-list>
-    <!-- capture: the link navigates by itself, the list only closes its popover or sheet -->
-    <div class="flex flex-col gap-0.5" @click.capture="emit('pick')">
+    <!-- bubbling: the link handles the click first, then the list closes its popover or sheet -->
+    <div class="flex flex-col gap-0.5" @click="emit('pick')">
       <DeliverableChip v-for="d in view.shown" :key="d.id" :pid="pid" :item="d" plain />
     </div>
     <button v-if="view.hidden" type="button" class="h-8 rounded-lg px-2 text-left text-xs text-muted-foreground hover:bg-raised" data-show-all @click="expanded = true">

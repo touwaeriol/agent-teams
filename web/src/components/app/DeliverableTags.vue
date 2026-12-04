@@ -12,9 +12,10 @@ import BottomSheet from "@/components/common/BottomSheet.vue";
 import { useSingleColumn } from "@/components/shell/nav";
 import { groupByKind } from "@/lib/deliverableGroups";
 import { fileIcon } from "@/lib/library";
-import { deliverableKind, type ThreadPR } from "@/lib/present";
+import { deliverableKind, onePRLook, type ThreadPR } from "@/lib/present";
 import { safeHref } from "@/lib/safeurl";
 import { cn } from "@/lib/utils";
+import { CARD_BORDER } from "./chatcards/style";
 import DeliverableKindList from "./DeliverableKindList.vue";
 import { FILE_ICONS } from "./fileIcons";
 
@@ -28,9 +29,20 @@ const groups = computed(() =>
 );
 /** The kind whose list is open ("" = none); one at a time. */
 const openKind = ref("");
-const current = computed(() => groups.value.find((g) => g.kind === openKind.value));
-const sheetOpen = computed({ get: () => phone.value && !!current.value, set: (on: boolean) => !on && close() });
-const setOpen = (kind: string, on: boolean) => (openKind.value = on ? kind : openKind.value === kind ? "" : openKind.value);
+/** The kind shown last: kept after closing so the popover or sheet does not empty while it animates out. */
+const shownKind = ref("");
+/** Bumped on every open: a reopened list starts folded again. */
+const opens = ref(0);
+const shown = computed(() => groups.value.find((g) => g.kind === shownKind.value));
+const sheetOpen = computed({ get: () => phone.value && openKind.value !== "", set: (on: boolean) => !on && close() });
+function setOpen(kind: string, on: boolean) {
+  if (on) {
+    openKind.value = shownKind.value = kind;
+    opens.value++;
+    return;
+  }
+  if (openKind.value === kind) close();
+}
 const close = () => (openKind.value = "");
 /** A PR tag links to GitHub when its URL is safe, else it is plain text. */
 const prLink = (p: ThreadPR) => {
@@ -38,7 +50,7 @@ const prLink = (p: ThreadPR) => {
   return href ? { tag: "a", attrs: { href, target: "_blank", rel: "noreferrer" } } : { tag: "span", attrs: {} };
 };
 
-const TAG = "inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-[#E7E4DD] bg-panel px-3 text-xs text-foreground/80 transition-colors hover:bg-raised dark:border-border";
+const TAG = cn(CARD_BORDER, "inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-panel px-3 text-xs text-foreground/80 transition-colors hover:bg-raised");
 </script>
 
 <template>
@@ -64,7 +76,7 @@ const TAG = "inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border
       </template>
       <div class="px-2 pb-1 pt-0.5 text-xs text-muted-foreground">{{ g.text }}</div>
       <div class="max-h-[min(360px,60vh)] overflow-y-auto">
-        <DeliverableKindList v-if="openKind === g.kind" :pid="pid" :items="g.items" @pick="close" />
+        <DeliverableKindList v-if="shownKind === g.kind" :key="opens" :pid="pid" :items="g.items" @pick="close" />
       </div>
     </el-popover>
     <component
@@ -76,11 +88,11 @@ const TAG = "inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border
       :title="p.repo ? `${p.repo} #${p.number}` : `PR #${p.number}`"
       data-pr-tag
     >
-      <GitPullRequest aria-hidden="true" class="size-3.5 shrink-0 text-[#7C5CD6]" :stroke-width="1.8" />
+      <GitPullRequest aria-hidden="true" :style="{ color: onePRLook(p).tone }" class="size-3.5 shrink-0" :stroke-width="1.8" />
       <span class="tabular-nums">#{{ p.number }}</span>
     </component>
-    <BottomSheet v-if="phone" v-model:open="sheetOpen" fit :title="current?.text">
-      <DeliverableKindList v-if="current" :pid="pid" :items="current.items" @pick="close" />
+    <BottomSheet v-if="phone" v-model:open="sheetOpen" fit :title="shown?.text">
+      <DeliverableKindList v-if="shown" :key="opens" :pid="pid" :items="shown.items" @pick="close" />
     </BottomSheet>
   </div>
 </template>

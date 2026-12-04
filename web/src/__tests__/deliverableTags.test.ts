@@ -3,21 +3,27 @@
 // with 查看全部; messages citing more than two deliverables use the tags instead of cards.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { mount } from "@vue/test-utils";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { computed } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { DeliverableView } from "@/api/views";
 import DeliverableKindList from "@/components/app/DeliverableKindList.vue";
 import DeliverableTags from "@/components/app/DeliverableTags.vue";
+import ThreadDeliverables from "@/components/app/thread/ThreadDeliverables.vue";
+import BottomSheet from "@/components/common/BottomSheet.vue";
+import { thread } from "./fixtures";
 
 const byIds = vi.hoisted(() => ({ items: [] as unknown[] }));
 vi.mock("@/api/queries", async (orig) => ({
   ...(await orig<typeof import("@/api/queries")>()),
   useDeliverablesByIds: () => ({ data: { value: { items: byIds.items } } }),
+  useThreadDeliverables: () => ({ data: { value: { items: byIds.items } } }),
 }));
 
-// Phones: a tag opens a bottom sheet (Element's click popover does not run in jsdom).
-vi.mock("@/components/shell/nav", async (orig) => ({ ...(await orig<typeof import("@/components/shell/nav")>()), useSingleColumn: () => computed(() => true) }));
+// Phones by default: a tag opens a bottom sheet (Element's click popover does not run in jsdom).
+const nav = vi.hoisted(() => ({ phone: true }));
+vi.mock("@/components/shell/nav", async (orig) => ({ ...(await orig<typeof import("@/components/shell/nav")>()), useSingleColumn: () => computed(() => nav.phone) }));
+beforeEach(() => (nav.phone = true));
 
 const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { template: "<div/>" } }] });
 const global = { plugins: [router, [VueQueryPlugin, { queryClient: new QueryClient() }]] as never[] };
@@ -60,6 +66,38 @@ describe("DeliverableTags", () => {
     expect(tag.classes()).not.toContain("bg-raised");
     await tag.trigger("click");
     expect(tag.classes()).toContain("bg-raised");
+  });
+
+  it("uses popovers and no bottom sheet off phones", () => {
+    nav.phone = false;
+    const w = mount(DeliverableTags, { props: { pid: "p1", items: [...docs, dl("dl_d", "design")] }, global });
+    expect(w.findAllComponents({ name: "ElPopover" })).toHaveLength(2);
+    expect(w.findComponent(BottomSheet).exists()).toBe(false);
+  });
+
+  it("keeps the last list in the sheet while it closes", async () => {
+    const w = mount(DeliverableTags, { props: { pid: "p1", items: docs }, global });
+    await w.get("[data-kind-tag]").trigger("click");
+    const sheet = w.getComponent(BottomSheet);
+    sheet.vm.$emit("update:open", false);
+    await w.vm.$nextTick();
+    expect(sheet.props("open")).toBe(false);
+    expect(sheet.props("title")).toBe("8 个文档");
+  });
+});
+
+describe("ThreadDeliverables", () => {
+  const pr = { pr_number: 91, pr_url: "https://github.com/o/r/pull/91", pr_state: "merged" };
+  it.each([
+    ["review", false],
+    ["done", true],
+    ["failed", true],
+    ["archived", true],
+  ] as const)("in %s shows the PR tag: %s", (status, shown) => {
+    byIds.items = [dl("dl_1")];
+    const w = mount(ThreadDeliverables, { props: { pid: "p1", thread: thread(12, { status, ...pr }) }, global });
+    expect(w.find("[data-pr-tag]").exists()).toBe(shown);
+    expect(w.find("[data-kind-tag]").exists()).toBe(true);
   });
 });
 

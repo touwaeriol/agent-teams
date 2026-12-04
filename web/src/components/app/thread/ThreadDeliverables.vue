@@ -14,7 +14,8 @@ import DeliverableTags from "../DeliverableTags.vue";
 const props = defineProps<{ pid: string; thread: ThreadView }>();
 const list = useThreadDeliverables(() => props.pid, () => props.thread.no);
 const items = computed(() => (list.data.value?.items ?? []).filter((d) => d.kind !== "pr" && isLibraryDeliverable(d)));
-const prs = computed(() => threadPRs(props.thread));
+// In review the ReviewCard below already shows the PRs.
+const prs = computed(() => (props.thread.status === "review" ? [] : threadPRs(props.thread)));
 </script>
 
 <template>

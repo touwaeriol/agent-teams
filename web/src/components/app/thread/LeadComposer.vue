@@ -42,7 +42,7 @@ const onSend = useSendMessage(() => props.thread.id, {
 
 <template>
   <div :class="cn('shrink-0', props.class)">
-    <ClosedBar v-if="bar" :thread="thread" :bar="bar" :sub="archived && keptDraft ? $t('输入框里未发送的内容会保留，取消归档后还在。') : null" data-testid="closed-bar" />
+    <ClosedBar v-if="bar" :thread="thread" :bar="bar" :sub="archived && keptDraft ? $t('输入框里未发送的内容会保留，取消归档后还在。') : null" />
     <p v-if="hint" class="px-1 pb-1 text-xs text-muted-foreground" data-testid="reopen-hint">{{ hint }}</p>
     <Composer
       v-if="!archived"
