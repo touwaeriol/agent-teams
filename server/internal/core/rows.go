@@ -317,6 +317,15 @@ type TaskSync struct {
 	HeadSHA   string   `json:"head_sha,omitempty"`
 	Conflicts []string `json:"conflicts,omitempty"`
 	Error     string   `json:"error,omitempty"`
+	// Upstreams: what the sync did with each upstream commit it was asked to merge (soft dependencies).
+	Upstreams []UpstreamSync `json:"upstreams,omitempty"`
+}
+
+// UpstreamSync is one upstream commit's merge in a pre-task sync: merged, current, absent or conflict.
+type UpstreamSync struct {
+	SHA       string   `json:"sha"`
+	Action    string   `json:"action"`
+	Conflicts []string `json:"conflicts,omitempty"`
 }
 
 // TaskMerge is the range a task's merge added to the thread branch in one repository.

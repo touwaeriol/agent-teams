@@ -347,6 +347,15 @@ func OpenDependents(ctx context.Context, q DB, conversationID, id string) ([]str
 	return ids, err
 }
 
+// SoftDependents lists the tasks of the same thread in one of statuses that depend on task id and
+// wait only for it to be submitted (DepWaitSubmitted): started on it before it was merged. Read
+// without locks: the callers only tell people about them.
+func SoftDependents(ctx context.Context, q DB, conversationID, id string, statuses ...string) ([]Task, error) {
+	dep, _ := json.Marshal([]string{id})
+	return find[Task](tasks(ctx, q).Where("conversation_id = ? AND dep_wait = ? AND status IN ? AND depends_on @> ?::jsonb",
+		conversationID, DepWaitSubmitted, statuses, string(dep)).Order("created_at, substring(id from 2)::int"))
+}
+
 // OpenDownstream lists the unfinished tasks of the same thread that depend on task id, directly
 // or through other unfinished tasks, in creation order.
 func OpenDownstream(ctx context.Context, q DB, conversationID, id string) ([]Task, error) {
@@ -369,19 +378,6 @@ func SetTaskDeps(ctx context.Context, tx *Tx, t Task, deps []string) (Task, erro
 	}
 	tx.settleAfter(t.ConversationID) // downstream counts, a dependency done by a concurrent commit
 	return TaskByID(ctx, tx, t.ConversationID, t.ID)
-}
-
-// DepsSatisfied reports whether every dependency of the task reached what it waits for (DepMet).
-func DepsSatisfied(ctx context.Context, q DB, t Task) (bool, error) {
-	if len(t.DependsOn) == 0 {
-		return true, nil
-	}
-	var open int
-	err := store.QueryRow(ctx, q, `SELECT count(*) FROM unnest($2::text[]) d(id)
-		LEFT JOIN at_tasks t ON t.conversation_id = $1 AND t.id = d.id
-		WHERE t.status IS DISTINCT FROM 'done' AND NOT ($3 = 'submitted' AND t.status IN `+submittedSQL+`)`,
-		t.ConversationID, t.DependsOn, t.DepWait).Scan(&open)
-	return open == 0, err
 }
 
 // DepMet reports whether a dependency in status unlocks the task (as depsMet): done, or handed in

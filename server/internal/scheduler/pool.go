@@ -243,13 +243,7 @@ func (s *Scheduler) Cancel(ctx context.Context, tx *core.Tx, task core.Task, rea
 	if err != nil {
 		return task, err
 	}
-	m, err := core.EmployeeByName(ctx, tx, th.ProjectID, &th.ID, worker)
-	if err != nil {
-		return task, ignoreMissing(err)
-	}
-	text := fmt.Sprintf("[Task %s · cancelled] %s 请停止这个任务。", task.ID, reason)
-	_, err = s.orch.Deliver(ctx, tx, m, orchestrator.Delivery{Text: text, Kind: "system", Priority: "now"})
-	return task, err
+	return task, s.tellMember(ctx, tx, th, worker, fmt.Sprintf("[Task %s · cancelled] %s 请停止这个任务。", task.ID, reason), "now")
 }
 
 // Retry puts a failed or blocked task back into the pool.
