@@ -16,19 +16,19 @@ concurrency:
 jobs:
   server:
     name: server (Go, PostgreSQL, Valkey)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: useblacksmith/checkout@v1
       - run: make go-modcache
       - run: server/scripts/test.sh
 
   protocol:
     name: protocol
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: useblacksmith/checkout@v1
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -36,13 +36,13 @@ jobs:
 
   node:
     name: node daemon
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     defaults:
       run:
         working-directory: node
     steps:
-      - uses: actions/checkout@v6
+      - uses: useblacksmith/checkout@v1
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -55,13 +55,13 @@ jobs:
 
   web:
     name: web
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 20
     defaults:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v6
+      - uses: useblacksmith/checkout@v1
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
