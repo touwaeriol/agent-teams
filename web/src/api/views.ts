@@ -616,7 +616,13 @@ export interface OfficeSnapshot {
   layout_version: string;
   threads: ThreadView[];
   employees: OfficeEmployeeView[];
-  board: { claimable: number; by_thread?: Record<string, Record<string, number>>; queue?: QueueCardView[] };
+  board: {
+    claimable: number;
+    waiting?: number;
+    by_thread?: Record<string, Record<string, number>>;
+    pool?: Record<string, { claimable: number; waiting: number }>;
+    queue?: QueueCardView[];
+  };
   nodes: NodeBrief[];
   merge_queue: MergeEntryView[];
   ci: Record<string, CheckView[]>;
@@ -631,6 +637,7 @@ export interface QueueCardView {
   assignee: string;
   locked: boolean;
   reserved_for: string;
+  upstream?: { id: string; state: string }[];
 }
 
 export interface ReplayEvent {

@@ -2906,5 +2906,17 @@
   "，输入 /名字 让 {employee} 使用。": "; type /name for {employee} to use it.",
   "，默认 {five_hour_pct}%": ", default {five_hour_pct}%",
   "，默认 {weekly_pct}%": ", default {weekly_pct}%",
-  "；浏览器也会连这个地址": "; browsers connect to this address too"
+  "；浏览器也会连这个地址": "; browsers connect to this address too",
+  "允许员工修改 workflow": "Allow employees to edit workflows",
+  "允许成员改 .github/workflows 下的文件（默认不允许）。": "Allow members to change files under .github/workflows (not allowed by default).",
+  "{id}（{state}）": "{id} ({state})",
+  "任务不存在": "Task not found",
+  "任务板上 {waiting} 个小任务在等依赖": "{waiting} subtasks on the task board waiting on dependencies",
+  "决策中": "Deciding",
+  "审查中": "In review",
+  "执行中": "In progress",
+  "等 {deps}": "Waiting on {deps}",
+  "等依赖 {waiting}": "Waiting {waiting}",
+  "等合并": "Awaiting merge",
+  "，另有 {waiting} 个等依赖": ", {waiting} more waiting on dependencies"
 }
