@@ -17,13 +17,24 @@ export function detailViewOf(value: unknown): ThreadViewId | null {
  */
 export const typingLine = (thread: PhaseInput): { text: string; spin: boolean } | null => phaseLine(thread);
 
-/** What replaces the message box: only archived threads refuse messages (with 取消归档). */
-export function closedNote(t: Pick<ThreadView, "status">): { text: string; unarchive: boolean } | null {
-  if (t.status !== "archived") return null;
-  return { text: $t("讨论串已归档，取消归档后再继续"), unarchive: true };
+/** The bar above the message box of a closed thread: what happened and the lifecycle step that undoes it. */
+export interface ClosedBar {
+  kind: "done" | "archived";
+  title: string;
+  /** The second, smaller line. */
+  sub: string | null;
+  step: "reopen" | "unarchive";
+  action: string;
 }
 
-/** The quiet hint above the message box of a done or failed thread. */
+/** 已归档 (the box is hidden) or 已解决 (the box stays: a message reopens it); a session's done keeps its own hint. */
+export function closedBar(t: Pick<ThreadView, "status">, session = false): ClosedBar | null {
+  if (t.status === "archived") return { kind: "archived", title: $t("此讨论串已归档"), sub: null, step: "unarchive", action: $t("取消归档") };
+  if (t.status !== "done" || session) return null;
+  return { kind: "done", title: $t("此讨论串已解决。"), sub: $t("发送一条消息即可重新打开。"), step: "reopen", action: $t("重新打开") };
+}
+
+/** The quiet hint above the message box of a done or failed thread (where no closed bar says it). */
 export function reopenHint(t: Pick<ThreadView, "status">): string | null {
   return t.status === "done" || t.status === "failed" ? $t("发送消息会重新打开讨论串") : null;
 }
