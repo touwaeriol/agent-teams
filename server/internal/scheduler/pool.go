@@ -182,10 +182,15 @@ func checkDeps(ctx context.Context, tx *core.Tx, threadID string, deps []string)
 }
 
 // SetDeps replaces the dependencies of a pending task (set_task_deps): checked like assign_task's
-// and refused when one waits on the task itself; the task is claimable at once when they are all done.
+// and refused when one waits on the task itself; the task is claimable at once when they are all met.
+// A task already started (not finished) may only drop dependencies: the way to release a branch
+// that carried an upstream since cancelled, once its commits are reverted (delivery.ErrUpstreamOpen).
 func (s *Scheduler) SetDeps(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task, deps []string) (core.Task, error) {
-	if task.Status != "pending" {
-		return task, fmt.Errorf("%w：%s 是 %s，只能改 pending 任务的依赖", ErrTaskState, task.ID, task.Status)
+	if task.Finished() {
+		return task, fmt.Errorf("%w：%s 已经是 %s，不能再改依赖", ErrTaskState, task.ID, task.Status)
+	}
+	if task.Status != "pending" && slices.ContainsFunc(deps, func(d string) bool { return !slices.Contains(task.DependsOn, d) }) {
+		return task, fmt.Errorf("%w：%s 是 %s，已开工的任务只能删依赖、不能加", ErrTaskState, task.ID, task.Status)
 	}
 	if isGateTask(task) {
 		return task, fmt.Errorf("%w：%s 是平台开的%s关，依赖由平台维护", ErrTaskState, task.ID, gateName(task))

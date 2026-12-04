@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 740 {
+	if migrations.Latest() != 760 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2865,6 +2865,37 @@ func TestTaskDepWaitMigration(t *testing.T) {
 	}
 	if _, err := db.Exec(`SELECT dep_wait FROM at_tasks`); err == nil {
 		t.Fatal("at_tasks.dep_wait survived down")
+	}
+}
+
+// TestTaskReviewScopeMigration: 00760 gives every task an empty review_scope; Down drops it.
+func TestTaskReviewScopeMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 740); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x');
+		INSERT INTO at_conversations (id, user_id, title, kind) VALUES ('c1', 'u1', 'c', 'coordinator');
+		INSERT INTO at_tasks (conversation_id, id, assignee, instruction, depends_on, status) VALUES ('c1', 't1', 'dev', 'do', '[]', 'review')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 760); err != nil {
+		t.Fatal(err)
+	}
+	var scope string
+	if err := db.QueryRow(`SELECT review_scope::text FROM at_tasks WHERE id = 't1'`).Scan(&scope); err != nil || scope != "{}" {
+		t.Fatalf("review_scope %q %v", scope, err)
+	}
+	if _, err := p.DownTo(ctx, 740); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT review_scope FROM at_tasks`); err == nil {
+		t.Fatal("at_tasks.review_scope survived down")
 	}
 }
 

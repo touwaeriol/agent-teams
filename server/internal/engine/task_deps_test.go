@@ -7,8 +7,8 @@ import (
 )
 
 // TestSetTaskDeps: the lead replaces a pending task's dependencies without re-creating it. A
-// task that is not pending, an unknown, failed or cancelled dependency, a cycle (direct or through
-// another task) and a platform gate are refused as tool errors; dropping the open dependency makes
+// dependency added to a task already started, an unknown, failed or cancelled dependency, a
+// cycle (direct or through another task) and a platform gate are refused as tool errors; dropping the open dependency makes
 // the task claimable at once, adding one to a ready task takes it off the queue.
 func TestSetTaskDeps(t *testing.T) {
 	tm := sharedTeam(t)
@@ -23,7 +23,7 @@ func TestSetTaskDeps(t *testing.T) {
 		deps []string
 		want string
 	}{
-		{"t1", []string{}, "只能改 pending 任务的依赖"},
+		{"t1", []string{"t3"}, "只能删依赖"},
 		{"t2", []string{"t9"}, "依赖的任务不存在"},
 		{"t2", []string{"t2"}, "依赖成环"},
 		{"t2", []string{"t3"}, "依赖成环"},

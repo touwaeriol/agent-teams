@@ -3357,8 +3357,10 @@ func (j *EndMeetingInput) UnmarshalJSON(value []byte) error {
 
 // Put a member branch into the merge queue, one entry per repository the task
 // pushed (merged into the thread branch on GitHub, then CI). Give either member or
-// task_id. A task started on soft dependencies (dep_wait submitted) carries their
-// commits in its branch: merge those dependencies first.
+// task_id. A member branch that carries commits of upstream tasks not merged yet
+// (soft dependencies of that member's tasks) merges after them: upstreams handed
+// in with no open review are queued first by themselves; while one is still in
+// review, rework or cancelled the call is refused and says what to do.
 type EnqueueMergeInput struct {
 	// Base branch the thread uses in repo (only before the thread branch exists
 	// there; read the project context for stated bases).
@@ -11552,8 +11554,11 @@ func (j *SetStatusInput) UnmarshalJSON(value []byte) error {
 // and re-creating it: e.g. drop a dependency it does not really need so it starts
 // now, or make it wait for a new task. depends_on is the complete new list ([] =
 // no dependencies). The task becomes claimable at once when every new dependency
-// is met (handed in, or done when the task waits for done: its dep_wait stays).
-// Refused when the task is not pending, a dependency is unknown, failed or
+// is met (handed in, or done when the task waits for done: its dep_wait stays). A
+// task already started (claimed, running, in review, merging, blocked) may only
+// drop dependencies, never add one: after an upstream was cancelled and its
+// commits reverted on the branch, dropping it lets enqueue_merge take the branch
+// again. Refused when the task is finished, a dependency is unknown, failed or
 // cancelled, or the change would make a dependency cycle.
 type SetTaskDepsInput struct {
 	// DependsOn corresponds to the JSON schema field "depends_on".

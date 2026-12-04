@@ -210,6 +210,14 @@ func unmetDeps(ctx context.Context, q core.DB, task core.Task) []string {
 }
 
 func (s *Service) complete(ctx context.Context, tx *core.Tx, task core.Task, out scheduler.Outcome) (Result, error) {
+	if len(out.Pushed) > 0 {
+		// before the review gate's claim (the commit's kick comes after): its brief reads the scope
+		tx.AfterCommit(func(ctx context.Context) {
+			if err := s.deliv.RecordScope(ctx, task.ConversationID, task.ID); err != nil {
+				s.log.Warn("record review scope", "task", task.ID, "err", err)
+			}
+		})
+	}
 	task, err := s.sched.Complete(ctx, tx, task, out)
 	if err != nil {
 		return Result{}, err

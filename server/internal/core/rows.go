@@ -268,6 +268,9 @@ type Task struct {
 	HandoffAsked bool
 	// Merged is what the task's merge added to the thread branch, per repository.
 	Merged map[string]TaskMerge `gorm:"serializer:jsonb"`
+	// ReviewScope is, per repository, what the task added by itself (its sync head to its push),
+	// for the review of a branch that carries upstream tasks ('{}' until computed).
+	ReviewScope map[string]TaskMerge `gorm:"serializer:jsonb"`
 	// ReservedFor keeps rework for the member who did the task until ReservedUntil; ReadyAt is
 	// when the task's dependencies were met (shared-members.md §4).
 	ReservedFor   string

@@ -178,9 +178,14 @@ func (s *Scheduler) markClaimed(ctx context.Context, tx *core.Tx, t core.Thread,
 	if err != nil {
 		return task, m, err
 	}
-	task, err = core.UpdateTask(ctx, tx, task, core.WithAttemptReset(map[string]any{"status": st, "claimed_by": m.Name,
-		"claimed_at": time.Now().UTC(), "branch": orchestrator.MemberBranch(t.No, m.Name), "nudges": 0,
-		"sync": map[string]core.TaskSync{}, "sync_pending": 0, "sync_round": "", "compact_id": "", "wait_since": nil}))
+	branch := orchestrator.MemberBranch(t.No, m.Name)
+	set := core.WithAttemptReset(map[string]any{"status": st, "claimed_by": m.Name,
+		"claimed_at": time.Now().UTC(), "branch": branch, "nudges": 0,
+		"sync": map[string]core.TaskSync{}, "sync_pending": 0, "sync_round": "", "compact_id": "", "wait_since": nil})
+	if task.Branch != branch {
+		set["review_scope"] = map[string]core.TaskMerge{} // an earlier round's base is on another member's branch
+	}
+	task, err = core.UpdateTask(ctx, tx, task, set)
 	if err != nil {
 		return task, m, err
 	}
@@ -620,6 +625,9 @@ func (s *Scheduler) taskBrief(ctx context.Context, tx *core.Tx, t core.Thread, t
 	}
 	if ok {
 		reviewNote(&b, review, task)
+		if err := scopeNote(ctx, tx, &b, task); err != nil {
+			return "", err
+		}
 	} else if len(task.Sync) > 0 {
 		syncNote(&b, memberSync(t, task), task)
 	}
