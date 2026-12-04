@@ -18,7 +18,7 @@ import SchedulesDialog from "@/components/app/schedules/SchedulesDialog.vue";
 import { isSession } from "@/components/app/session/session";
 import ThreadMark from "@/components/app/ThreadMark.vue";
 import Logo from "@/components/common/Logo.vue";
-import { inboxCount } from "@/lib/inbox";
+import { useInboxCount } from "./nav";
 import { isRestored } from "@/lib/liveCache";
 import { matches } from "@/lib/media";
 import { readLocal, writeLocal } from "@/lib/persist";
@@ -98,7 +98,7 @@ const scopedList = computed(() => {
 const view = computed(() => sidebarGroups(scopedList.value, q.value));
 const sorter = useDragSort({ enabled: () => !hasQuery.value, onDrop: (_group, ids, before) => void saveProjectOrder(qc, before, ids) });
 const current = computed(() => (projects.data.value ?? []).find((p) => p.id === pid.value));
-const waitingCount = computed(() => inboxCount(projects.data.value ?? []));
+const waitingCount = useInboxCount();
 const targetPid = computed(() => targetProjectId(projects.data.value ?? [], pid.value, lastProject.value, visited.value));
 
 const recentItems = computed(() =>
