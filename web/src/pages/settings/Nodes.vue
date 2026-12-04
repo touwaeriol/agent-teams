@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // 节点: totals, then one card per machine. Adding a node or rotating its token shows the one-time
 // commands (host, docker run, compose).
+import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
 import { computed, ref } from "vue";
 import { useNodeGuide, useNodes } from "@/api/queries";
 import type { Enrollment } from "@/api/views";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import NavButton from "@/components/shell/NavButton.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import AddNode from "./nodes/AddNode.vue";
 import EnrollmentDialog from "./nodes/EnrollmentDialog.vue";
 import NodeCard from "./nodes/NodeCard.vue";
@@ -28,13 +29,13 @@ const shown = computed({ get: () => Boolean(enrollment.value), set: (v: boolean)
 </script>
 
 <template>
-  <main class="px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
+  <NavBar :title="$t('节点')" />
+  <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex flex-wrap items-end justify-between gap-3">
         <div class="flex items-start gap-1">
-          <NavButton />
           <div class="flex flex-col gap-1.5">
-            <h1 class="text-2xl font-semibold">{{ $t("节点") }}</h1>
+            <h1 class="text-2xl font-semibold single:hidden">{{ $t("节点") }}</h1>
             <p class="text-[13px] text-muted-foreground">{{ $t("每台机器跑一个守护进程主动连上来。统筹、组长和成员都运行在这里，用的是机器上 Claude Code / Codex / Antigravity 的登录。") }}</p>
           </div>
         </div>
@@ -43,11 +44,11 @@ const shown = computed({ get: () => Boolean(enrollment.value), set: (v: boolean)
           <el-button type="primary" class="h-[38px]" @click="adding = true">{{ $t("添加节点") }}</el-button>
         </div>
       </header>
-      <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div v-for="x in stats" :key="x.k" class="flex flex-col gap-1 rounded-xl border bg-panel px-4 py-3.5">
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3">
+        <Card v-for="x in stats" :key="x.k" as="div" class="gap-1 rounded-xl px-4 py-3.5">
           <span class="text-xs text-muted-foreground">{{ x.k }}</span>
           <span class="text-xl font-semibold">{{ x.v }}</span>
-        </div>
+        </Card>
       </div>
       <Scheduling />
       <Loading v-if="nodes.isLoading.value" />

@@ -410,3 +410,7 @@ html[data-platform="android"] { --el-component-size: var(--touch-min); }
 :where(html[data-platform="ios"], html[data-platform="android"]) .el-button:where(:not(.el-button--small, .el-button--large, .is-circle, .is-text, .is-link)) { height: var(--touch-min); }
 :where(html[data-platform="ios"], html[data-platform="android"]) .el-input:where(:not(.el-input--small)) { --el-input-height: var(--touch-min); }
 :where(html[data-platform="ios"], html[data-platform="android"]) .el-select__wrapper { min-height: var(--touch-min); }
+
+/* The checked segment of el-radio-group sits on --primary (near white in the dark theme): its text follows
+   (Element sets the variable on .el-radio-button itself, so it is overridden there). */
+.el-radio-button { --el-radio-button-checked-text-color: hsl(var(--primary-foreground)); }

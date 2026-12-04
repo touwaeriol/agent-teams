@@ -65,7 +65,9 @@
     --motion-push: 300ms;
     --ease-push: cubic-bezier(0.05, 0.7, 0.1, 1); /* M3 emphasized decelerate */
   }
-  html { font-size: calc(100% * var(--fs)); }
+  /* Root size = the system's text size × the user's choice in 外观 (--fs-user, lib/fontScale.ts; iOS gets the
+     product inline there, since Dynamic Type below cannot be multiplied in CSS). */
+  html { font-size: calc(100% * var(--fs) * var(--fs-user, 1)); }
   /* iOS Dynamic Type: the root size follows the system text size setting (17px by default). */
   @supports (font: -apple-system-body) {
     /* The shorthand also resets line-height and weight: restore preflight's 1.5. */

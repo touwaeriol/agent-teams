@@ -12,7 +12,7 @@ import type { McpServerView, SkillFile, SkillView } from "@/api/views";
 import FolderButton from "@/components/app/library/FolderButton.vue";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import Loading from "@/components/common/Loading.vue";
-import NavButton from "@/components/shell/NavButton.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { cn } from "@/lib/utils";
 import IconPicker from "./capabilities/IconPicker.vue";
 import ItemRow, { type RowCommand } from "./capabilities/ItemRow.vue";
@@ -74,12 +74,12 @@ function openMcp(m: McpServerView | null) {
 </script>
 
 <template>
-  <main class="px-4 pb-14 pt-4 sm:px-8 sm:pt-9">
+  <NavBar :title="$t('技能与 MCP')" />
+  <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-9">
     <div class="flex w-full flex-col gap-6">
       <header class="flex flex-wrap items-end gap-3">
-        <NavButton />
         <div class="flex min-w-0 flex-1 basis-72 flex-col gap-1">
-          <h1 class="text-2xl font-semibold">{{ $t("技能与 MCP") }}</h1>
+          <h1 class="text-2xl font-semibold single:hidden">{{ $t("技能与 MCP") }}</h1>
           <p class="text-[13px] text-muted-foreground">{{ $t("你的技能和 MCP 服务器。到 团队岗位 里勾上，岗位的员工开会话时就会带上。") }}</p>
         </div>
         <div class="flex flex-wrap gap-2">

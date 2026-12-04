@@ -13,7 +13,7 @@ import { formatBytes } from "@/lib/bytes";
 import Callout from "@/components/common/Callout.vue";
 import Loading from "@/components/common/Loading.vue";
 import Panel from "@/components/common/Panel.vue";
-import NavButton from "@/components/shell/NavButton.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 
 const STATE: Record<string, { label: string; type: "success" | "warning" | "danger" | "info" }> = {
   provisioning: { label: $t("开通中"), type: "warning" },
@@ -39,12 +39,12 @@ const retry = useAction(() => sharedFolder.enable(), { invalidate: [keys.sharedF
 </script>
 
 <template>
-  <main class="px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
+  <NavBar :title="$t('共享文件夹')" />
+  <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex items-start gap-1">
-        <NavButton />
         <div class="flex flex-col gap-1.5">
-          <h1 class="text-2xl font-semibold">{{ $t("共享文件夹") }}</h1>
+          <h1 class="text-2xl font-semibold single:hidden">{{ $t("共享文件夹") }}</h1>
           <p class="max-w-[680px] text-[13px] leading-[22px] text-muted-foreground">
             {{ $t("一个属于你的网络文件夹，默认开通，挂在你所有节点上，员工像本地目录一样读写，会话结束也不会丢。每个项目有自己的目录，另有一个所有项目都能用的公共目录；交付物也存在这里。代码仍放在各节点的 Git 工作区。它是对象存储挂成的目录：Git 仓库、SQLite 这类数据库和 node_modules 不要放进去（不支持文件锁和硬链接）；别的节点改过的文件，最多几秒后可见。") }}
           </p>

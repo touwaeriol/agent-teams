@@ -47,6 +47,7 @@ export function useReducedMotion(): Readonly<Ref<boolean>> {
 export const prefersReducedMotion = (): boolean => useReducedMotion().value;
 
 export function useMotion() {
+  ensure();
   return {
     choice,
     setChoice(c: MotionChoice) {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Card from "@/components/app/Card.vue";
 import { $t } from "@/i18n";
 import { computed, ref } from "vue";
 import { useAdminUsers, useMe } from "@/api/queries";
@@ -15,7 +16,7 @@ const shown = computed({ get: () => Boolean(temp.value), set: (v: boolean) => !v
 </script>
 
 <template>
-  <div class="overflow-x-auto rounded-[14px] border bg-panel">
+  <Card as="div" class="block overflow-x-auto p-0">
     <table class="w-full min-w-[820px] border-collapse text-[13px]">
       <thead>
         <tr class="bg-background text-left text-muted-foreground">
@@ -30,5 +31,5 @@ const shown = computed({ get: () => Boolean(temp.value), set: (v: boolean) => !v
     <InfoDialog v-model:open="shown" :title="$t('临时密码')" :description="$t('把它交给 {email}，登录后必须修改。只显示这一次。', { email: temp?.email })">
       <CopyBlock v-if="temp" :text="temp.password" />
     </InfoDialog>
-  </div>
+  </Card>
 </template>

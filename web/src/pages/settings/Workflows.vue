@@ -15,7 +15,7 @@ import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Field from "@/components/common/Field.vue";
 import Loading from "@/components/common/Loading.vue";
-import NavButton from "@/components/shell/NavButton.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { cn } from "@/lib/utils";
 import FlowEditor from "./workflows/FlowEditor.vue";
 import TemplateDialog from "./workflows/TemplateDialog.vue";
@@ -106,12 +106,12 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
 </script>
 
 <template>
-  <main class="px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
+  <NavBar :title="$t('工作流程')" />
+  <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex flex-wrap items-start gap-3">
-        <NavButton />
         <div class="flex min-w-0 flex-1 basis-80 flex-col gap-1.5">
-          <h1 class="text-2xl font-semibold">{{ $t("工作流程") }}</h1>
+          <h1 class="text-2xl font-semibold single:hidden">{{ $t("工作流程") }}</h1>
           <p class="text-sm text-muted-foreground">{{ $t("用流程图写下一件事怎么做：每一步做什么、先后顺序、哪些步骤并行、审查不通过退回到哪里。讨论串的组长拆任务时会参考项目的流程；打开“默认启用”的流程所有项目自动带上，其他的要在 项目设置 → 高级 里手动勾选。") }}</p>
         </div>
         <el-button type="primary" class="h-[38px]" @click="picking = true">{{ $t("新建流程") }}</el-button>

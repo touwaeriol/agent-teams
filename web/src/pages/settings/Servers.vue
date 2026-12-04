@@ -9,7 +9,7 @@ import type { ServerView } from "@/api/views";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
 import ApplyRoleServers from "@/components/app/servers/ApplyRoleServers.vue";
-import NavButton from "@/components/shell/NavButton.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import ServerCard from "./servers/ServerCard.vue";
 import ServerDialog from "./servers/ServerDialog.vue";
 
@@ -24,13 +24,13 @@ function openDialog(s: ServerView | null) {
 </script>
 
 <template>
-  <main class="px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
+  <NavBar :title="$t('服务器')" />
+  <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex flex-wrap items-end justify-between gap-3">
         <div class="flex items-start gap-1">
-          <NavButton />
           <div class="flex flex-col gap-1.5">
-            <h1 class="text-2xl font-semibold">{{ $t("服务器") }}</h1>
+            <h1 class="text-2xl font-semibold single:hidden">{{ $t("服务器") }}</h1>
             <p class="max-w-[640px] text-[13px] leading-[22px] text-muted-foreground">
               {{ $t("员工可以 ssh 上去部署、排查的远程机器。在这里配置一次并勾选能访问的岗位：新项目自动按岗位授权，已有项目点“更新所有项目的服务器权限”同步，也可以在项目设置 → 环境里单独调整。员工的会话经主节点登录，节点上拿不到密码或私钥；每次连接和命令都有访问记录。") }}
             </p>
