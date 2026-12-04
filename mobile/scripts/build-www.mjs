@@ -29,6 +29,19 @@ export function withSpaHost(html) {
   return html.replace(mod[0], `${tags}\n    ${mod[0]}`);
 }
 
+// The app never zooms, like a native app: WKWebView zooms in when an input under 16px gets focus and, with
+// Capacitor's pinch disabled, can never zoom back out, so the page stays panned past the safe-area padding
+// and the keyboard box (web/src/lib/visualViewport.ts) no longer matches the screen. Websites keep zoom.
+const NO_ZOOM = "maximum-scale=1, user-scalable=no";
+
+/** Locks the page's viewport meta at scale 1 (the app shell only). */
+export function withAppViewport(html) {
+  const meta = /(<meta name="viewport" content=")([^"]*)(")/.exec(html);
+  if (!meta) throw new Error("viewport meta not found");
+  if (meta[2].includes("maximum-scale")) return html;
+  return html.replace(meta[0], `${meta[1]}${meta[2]}, ${NO_ZOOM}${meta[3]}`);
+}
+
 /** window.AgentTeamsBuild for host.js. */
 export const buildInfo = (version) => `window.AgentTeamsBuild = ${JSON.stringify({ version })};\n`;
 
@@ -45,13 +58,13 @@ export function build(webDist = defaultWebDist) {
   writeFileSync(new URL("build-info.js", out), buildInfo(version));
 
   const spaHtml = readFileSync(new URL("index.html", webDist), "utf8");
-  writeFileSync(new URL("index.html", out), withSpaHost(spaHtml));
+  writeFileSync(new URL("index.html", out), withAppViewport(withSpaHost(spaHtml)));
 
   for (const page of readdirSync(connectSrc).filter((f) => f.endsWith(".html"))) {
     const html = readFileSync(new URL(page, connectSrc), "utf8");
     const script = /<script src="([\w-]+-page\.js)"><\/script>/.exec(html)?.[1];
     if (!script) throw new Error(`${page}: no page script`);
-    writeFileSync(new URL(page, out), withHost(html, script));
+    writeFileSync(new URL(page, out), withAppViewport(withHost(html, script)));
   }
 }
 
