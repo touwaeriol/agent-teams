@@ -1,7 +1,10 @@
 <script setup lang="ts">
-/** A modal form: title, fields, one submit button that shows progress. `v-model:open`. */
-import { ref } from "vue";
+/** A modal form: title, fields, one submit button that shows progress. `v-model:open`. A dialog on the desktop, a sheet on phones and tablets (AdaptiveSheet), where the button sits in the sheet's footer. */
+import { isTouchPlatform } from "@/lib/platform";
+import { DIALOG_CLASS, useSheetForm } from "@/lib/sheet";
 import { cn } from "@/lib/utils";
+import { ref, useId } from "vue";
+import AdaptiveSheet from "./AdaptiveSheet.vue";
 import Spinner from "./Spinner.vue";
 
 withDefaults(defineProps<{ title: string; description?: string; submitLabel: string; busy?: boolean; disabled?: boolean; class?: string; width?: string }>(), {
@@ -12,26 +15,29 @@ withDefaults(defineProps<{ title: string; description?: string; submitLabel: str
 const open = defineModel<boolean>("open", { required: true });
 const emit = defineEmits<{ submit: [] }>();
 const form = ref<HTMLFormElement | null>(null);
-/** Like Radix: the first field takes focus when the dialog opens. */
-const focusFirst = () => form.value?.querySelector<HTMLElement>("input, textarea, select")?.focus();
+const formId = useId();
+const dialog = useSheetForm();
+/** Like Radix: the first field takes focus when the dialog opens (not on touch screens: that would pop the keyboard up). */
+const focusFirst = () => isTouchPlatform() || form.value?.querySelector<HTMLElement>("input, textarea, select")?.focus();
 </script>
 
 <template>
-  <el-dialog align-center v-model="open" :show-close="true" :class="cn('at-dialog w-[calc(100%-2rem)] max-w-lg', $props.class)" :width="width" append-to-body destroy-on-close @opened="focusFirst">
-    <template #header>
-      <div class="flex flex-col gap-1.5 pr-6">
-        <h2 class="text-lg font-semibold">{{ title }}</h2>
-        <p v-if="description || $slots.description" class="text-[13px] leading-5 text-muted-foreground"><slot name="description">{{ description }}</slot></p>
-      </div>
-    </template>
-    <form ref="form" class="flex flex-col gap-4" @submit.prevent="emit('submit')">
+  <AdaptiveSheet v-model:open="open" :title="title" :description="description" :class="cn(DIALOG_CLASS, $props.class)" :width="width" destroy-on-close @opened="focusFirst">
+    <template v-if="$slots.description" #description><slot name="description" /></template>
+    <form :id="formId" ref="form" class="flex flex-col gap-4" @submit.prevent="emit('submit')">
       <slot />
-      <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <div v-if="dialog === 'dialog'" class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <el-button type="primary" native-type="submit" :disabled="disabled || busy">
           <Spinner v-if="busy" />
           {{ submitLabel }}
         </el-button>
       </div>
     </form>
-  </el-dialog>
+    <template v-if="dialog !== 'dialog'" #footer>
+      <el-button type="primary" native-type="submit" :form="formId" :disabled="disabled || busy">
+        <Spinner v-if="busy" />
+        {{ submitLabel }}
+      </el-button>
+    </template>
+  </AdaptiveSheet>
 </template>
