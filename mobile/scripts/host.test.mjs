@@ -96,9 +96,19 @@ test("display reports the keyboard from the Keyboard plugin and fires on every c
 
 test("on iOS (resize none) the keyboard covers the WebView instead of shrinking it", () => {
   const Keyboard = plugin();
-  const { display } = load({ Keyboard }, {}, { platform: "ios" });
+  const { display, style } = load({ Keyboard }, {}, { platform: "ios" });
   Keyboard.emit("keyboardDidShow", { keyboardHeight: 291 });
   assert.deepEqual(display(), { keyboard: { height: 291, overlays: true } });
+  assert.equal(style.get("--keyboard-inset"), "291px", "the connect page pads its content above the keyboard");
+  Keyboard.emit("keyboardWillHide");
+  assert.equal(style.get("--keyboard-inset"), "0px");
+});
+
+test("on Android the WebView shrinks above the keyboard: no extra inset", () => {
+  const Keyboard = plugin();
+  const { style } = load({ Keyboard });
+  Keyboard.emit("keyboardDidShow", { keyboardHeight: 300 });
+  assert.equal(style.get("--keyboard-inset"), "0px");
 });
 
 test("the connect / settings / offline pages set the status bar from the system appearance", () => {
