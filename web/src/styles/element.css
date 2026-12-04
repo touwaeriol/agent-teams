@@ -123,8 +123,10 @@ html.dark {
 /* Icon + label 8px apart (React Button gap-2): the label lives in an inner span. */
 .el-button > span { display: inline-flex; align-items: center; gap: 8px; }
 .el-button--small { height: 32px; padding: 0 12px; font-size: 13px; border-radius: var(--radius); }
-.el-button--large { height: 42px; padding: 0 20px; }
-.el-button.is-circle { width: 36px; padding: 0; }
+/* max(…, --touch-min): the desktop keeps its size (--touch-min is 0 there); touch platforms reach the minimum, and
+   large stays above the default button there. */
+.el-button--large { height: max(42px, calc(var(--touch-min) + 6px)); padding: 0 20px; }
+.el-button.is-circle { width: max(36px, var(--touch-min)); height: max(36px, var(--touch-min)); padding: 0; }
 .el-button svg { width: 16px; height: 16px; flex-shrink: 0; }
 .el-button--primary {
   --el-button-font-weight: 600;
@@ -328,13 +330,13 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
 .dark .at-input-white .el-textarea__inner { background: hsl(var(--well)); }
 
 /* TagInput: well background, raised monospace chips. */
-.at-tag-input.el-input-tag { min-height: 40px; padding: 6px 8px; background: hsl(var(--well)); box-shadow: 0 0 0 1px hsl(var(--input)) inset; }
+.at-tag-input.el-input-tag { min-height: max(40px, var(--touch-min)); padding: 6px 8px; background: hsl(var(--well)); box-shadow: 0 0 0 1px hsl(var(--input)) inset; }
 .at-tag-input.el-input-tag.is-focused { box-shadow: 0 0 0 1px hsl(var(--input)) inset, 0 0 0 2px hsl(var(--ring) / 0.6); }
 .at-tag-input .el-tag { height: 22px; padding: 0 8px; border: 0; border-radius: calc(var(--radius) - 4px); background: hsl(var(--raised)); color: hsl(var(--foreground)); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; }
 .at-tag-input .el-tag .el-tag__close { color: hsl(var(--muted-foreground)); }
 
 /* Combobox: the trigger is a text box (no caret rotation), rows show a hint on the right. */
-.at-combobox .el-select__wrapper { min-height: 40px; }
+.at-combobox .el-select__wrapper { min-height: max(40px, var(--touch-min)); }
 .at-combobox .el-select__caret { transform: none; width: 16px; height: 16px; color: hsl(var(--muted-foreground)); }
 .at-combobox--mono .el-select__input,
 .at-combobox--mono .el-select__placeholder { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 13px; }
