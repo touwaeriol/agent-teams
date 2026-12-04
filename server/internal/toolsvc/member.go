@@ -509,12 +509,9 @@ func (s *Service) getTask(ctx context.Context, tx *core.Tx, c *call) (Result, er
 		return Result{}, err
 	}
 	kind := protocol.TaskKind(task.Kind)
-	deps := make([]protocol.TaskID, len(task.DependsOn))
-	for i, d := range task.DependsOn {
-		deps[i] = protocol.TaskID(d)
-	}
+	wait := protocol.DepWait(task.DepWait)
 	out := protocol.GetTaskResult{TaskID: protocol.TaskID(task.ID), Status: protocol.TaskStatus(task.Status),
-		Instruction: task.Instruction, Kind: &kind, Assignee: &task.Assignee, DependsOn: deps, Summary: &task.Summary}
+		Instruction: task.Instruction, Kind: &kind, Assignee: &task.Assignee, DependsOn: taskIDs(task.DependsOn), DepWait: &wait, Summary: &task.Summary}
 	if task.ClaimedBy != "" {
 		out.ClaimedBy = &task.ClaimedBy
 	}

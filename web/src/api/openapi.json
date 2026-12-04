@@ -8921,6 +8921,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "dep_wait": {
+            "description": "When depends_on unlock the task: submitted (soft) or done (hard)",
+            "enum": [
+              "submitted",
+              "done"
+            ],
+            "type": "string"
+          },
           "depends_on": {
             "items": {
               "type": "string"
@@ -9002,6 +9010,7 @@
           "instruction",
           "status",
           "depends_on",
+          "dep_wait",
           "parent",
           "priority",
           "attempt",

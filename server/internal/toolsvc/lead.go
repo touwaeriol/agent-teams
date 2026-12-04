@@ -67,7 +67,7 @@ func (s *Service) assignTask(ctx context.Context, tx *core.Tx, c *call) (Result,
 		return Result{}, err
 	}
 	task, pooled, err := s.sched.Assign(ctx, tx, scheduler.Assignment{Thread: t, Assignee: in.Assignee, Instruction: instruction,
-		Main: in.Main, DependsOn: deps, DepWait: cmp.Or(string(in.WaitFor), core.DepWaitSubmitted), Kind: kind, CreatedBy: "lead", Attachments: files,
+		Main: in.Main, DependsOn: deps, DepWait: cmp.Or(string(in.DepWait), core.DepWaitSubmitted), Kind: kind, CreatedBy: "lead", Attachments: files,
 		Bind: core.TaskBinding{Agent: deref(in.Agent), Model: deref(in.Model)}, Group: derefAs(in.Group),
 		TargetBranch: derefAs(in.TargetBranch)})
 	if err != nil {
@@ -123,8 +123,8 @@ func (s *Service) listTasks(ctx context.Context, tx *core.Tx, c *call) (Result, 
 	var lines []string
 	for _, task := range tasks {
 		out.Tasks = append(out.Tasks, summaryOf(ctx, tx, task))
-		lines = append(lines, fmt.Sprintf("%s [%s] %s → %s: %s", task.ID, task.Status, task.Role, orDash(task.ClaimedBy),
-			clip(task.Instruction, 80)))
+		lines = append(lines, fmt.Sprintf("%s [%s] %s → %s%s: %s", task.ID, task.Status, task.Role, orDash(task.ClaimedBy),
+			depsText(task), clip(task.Instruction, 80)))
 	}
 	if len(lines) == 0 {
 		return okJSON("no tasks yet", out), nil
@@ -142,9 +142,30 @@ func summaryOf(ctx context.Context, q core.DB, t core.Task) protocol.TaskSummary
 	if title := mainTitle(ctx, q, t); title != "" {
 		sum.Main = &title
 	}
+	if len(t.DependsOn) > 0 {
+		wait := protocol.DepWait(t.DepWait)
+		sum.DependsOn, sum.DepWait = taskIDs(t.DependsOn), &wait
+	}
 	sum.Agent, sum.Model, sum.Group = optional(t.Agent), optional(t.Model), optional(t.Group)
 	sum.MeetingID, sum.TargetBranch = optional(t.MeetingID), optional(t.TargetBranch)
 	return sum
+}
+
+// depsText is " after t1, t2 (submitted)" for a task with dependencies (soft or hard), else "".
+func depsText(t core.Task) string {
+	if len(t.DependsOn) == 0 {
+		return ""
+	}
+	return " after " + strings.Join(t.DependsOn, ", ") + " (" + t.DepWait + ")"
+}
+
+// taskIDs is ids as protocol task ids.
+func taskIDs(ids []string) []protocol.TaskID {
+	out := make([]protocol.TaskID, len(ids))
+	for i, id := range ids {
+		out[i] = protocol.TaskID(id)
+	}
+	return out
 }
 
 // optional is v, or nil when it is empty (an absent field of a tool result).
