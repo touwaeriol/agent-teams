@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-teams.dev/schemas/tools/set_task_deps.json",
   "title": "SetTaskDepsInput",
-  "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its wait_for stays). Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
+  "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its dep_wait stays). Refused when the task is not pending, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
   "x-tool": {
     "tiers": [
       "lead"
