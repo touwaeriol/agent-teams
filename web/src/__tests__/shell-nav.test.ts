@@ -89,7 +89,7 @@ describe("ShellFrame by window", () => {
     const inbox = w.get('[data-tab="inbox"]').classes();
     expect(inbox).toEqual(expect.arrayContaining(["flex-row", "gap-3.5"]));
     expect(inbox).not.toContain("gap-0.5"); // a merged later gap used to cancel the room
-    expect(w.get('[data-tab="inbox"] [data-nav-badge]').exists()).toBe(true);
+    expect(w.find('[data-tab="inbox"] [data-nav-badge]').exists()).toBe(true);
     w.unmount();
   });
 
