@@ -16,3 +16,13 @@ describe("touch sizes in element.css", () => {
     [".el-button--large", "height: max(42px, calc(var(--touch-min) + 6px))"],
   ])("%s", (selector, decl) => expect(rule(selector)).toContain(decl));
 });
+
+describe("image viewer safe areas in element.css", () => {
+  it.each([
+    [".el-image-viewer__wrapper .el-image-viewer__close", "top: calc(40px + var(--safe-top)); right: calc(40px + var(--safe-right))"],
+    [".el-image-viewer__wrapper .el-image-viewer__btn.at-viewer-copy", "right: calc(96px + var(--safe-right))"],
+    [".el-image-viewer__wrapper .el-image-viewer__prev", "left: calc(40px + var(--safe-left))"],
+    [".el-image-viewer__wrapper .el-image-viewer__next", "right: calc(40px + var(--safe-right))"],
+    [".el-image-viewer__wrapper .el-image-viewer__actions", "bottom: calc(30px + var(--safe-bottom))"],
+  ])("%s", (selector, decl) => expect(rule(selector)).toContain(decl));
+});

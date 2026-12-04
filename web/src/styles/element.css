@@ -372,7 +372,7 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
    the wrapper: the Element Plus chunk's CSS can load after this file in the build. */
 .el-image-viewer__wrapper .el-image-viewer__mask { opacity: 0.8; }
 .el-image-viewer__wrapper .el-image-viewer__progress {
-  bottom: 88px;
+  bottom: calc(88px + var(--safe-bottom));
   padding: 2px 10px;
   border-radius: 999px;
   background: rgb(0 0 0 / 0.55);
@@ -381,7 +381,12 @@ html.dark .el-message--warning { --el-message-bg-color: hsl(64 100% 6%); --el-me
   opacity: 1;
 }
 /* 复制图片: the same round button as ×, one slot to its left. */
-.el-image-viewer__wrapper .el-image-viewer__btn.at-viewer-copy { right: 96px; }
+.el-image-viewer__wrapper .el-image-viewer__btn.at-viewer-copy { right: calc(96px + var(--safe-right)); }
+/* The full-screen viewer's buttons keep off the notch / Dynamic Island in landscape and the home indicator (--safe-*). */
+.el-image-viewer__wrapper .el-image-viewer__close { top: calc(40px + var(--safe-top)); right: calc(40px + var(--safe-right)); }
+.el-image-viewer__wrapper .el-image-viewer__prev { left: calc(40px + var(--safe-left)); }
+.el-image-viewer__wrapper .el-image-viewer__next { right: calc(40px + var(--safe-right)); }
+.el-image-viewer__wrapper .el-image-viewer__actions { bottom: calc(30px + var(--safe-bottom)); }
 /* A textarea drawn as part of its box (the new-session box): no well, no ring, no padding. */
 .at-bare-textarea .el-textarea__inner,
 .at-bare-textarea .el-textarea__inner:focus { background: transparent; box-shadow: none !important; padding: 4px 0; }
