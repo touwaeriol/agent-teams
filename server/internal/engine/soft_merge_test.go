@@ -1,0 +1,161 @@
+package engine_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+)
+
+// softTask puts a member's task straight into a thread: status, soft dependencies and the commit
+// it pushed to its member branch (the fake GitHub gets the branch).
+func (tm *team) softTask(t *testing.T, gh *fakeGitHub, th core.ThreadView, id, member, status, sha string, deps ...string) {
+	t.Helper()
+	branch := "thread/1/" + member
+	pushed := "{}"
+	if sha != "" {
+		pushed = fmt.Sprintf(`{"o/r": %q}`, sha)
+		gh.setRef(branch, sha)
+	}
+	if deps == nil {
+		deps = []string{}
+	}
+	tm.sql(t, `INSERT INTO at_tasks (conversation_id, id, thread_id, assignee, role, claimed_by, kind, instruction, depends_on, dep_wait,
+		status, branch, pushed, created_by) VALUES ($1, $2, $1, 'dev', 'dev', $3, 'work', $2, to_jsonb($4::text[]), $5, $6, $7, $8::jsonb, 'lead')`,
+		th.ID, id, member, deps, core.DepWaitSubmitted, status, branch, pushed)
+}
+
+// gate puts a platform review gate on task parent.
+func (tm *team) gate(t *testing.T, th core.ThreadView, id, parent, status string) {
+	t.Helper()
+	tm.sql(t, `INSERT INTO at_tasks (conversation_id, id, thread_id, assignee, role, kind, instruction, depends_on, status, parent, created_by)
+		VALUES ($1, $2, $1, 'reviewer', 'reviewer', 'review', 'review', '[]', $3, $4, 'platform')`, th.ID, id, status, parent)
+}
+
+// mergedBefore reports whether the fake GitHub merged branch a before branch b.
+func mergedBefore(gh *fakeGitHub, a, b string) bool {
+	log := gh.mergeLog()
+	at := func(branch string) int {
+		return slices.IndexFunc(log, func(m string) bool { return strings.HasPrefix(m, "o/r:"+branch+"→") })
+	}
+	i, j := at(a), at(b)
+	return i >= 0 && j >= 0 && i < j
+}
+
+// TestSoftUpstreamQueuedFirst: enqueue_merge of a task whose branch carries a handed-in upstream
+// with no open gate (here: no gate at all, a project without review) queues that upstream first
+// by itself, so the upstream merges before it.
+func TestSoftUpstreamQueuedFirst(t *testing.T) {
+	tm, gh, th, lead := reviewedTeam(t, "soft-first@example.com")
+	tm.softTask(t, gh, th, "t1", "dev-1", "review", "sha-up")
+	tm.softTask(t, gh, th, "t2", "dev-2", "review", "sha-down", "t1")
+
+	res := lead.mustCall("enqueue_merge", map[string]any{"task_id": "t2"})
+	if text := fmt.Sprint(res.Content); !strings.Contains(text, "merge queue") {
+		t.Fatalf("enqueue t2: %s", text)
+	}
+	if task := tm.taskRow(t, th.ID, "t1"); task.Status != "merging" && task.Status != "done" {
+		t.Fatalf("upstream t1 not queued with t2: %s", task.Status)
+	}
+	eventually(t, "both merged", func() bool {
+		return tm.taskRow(t, th.ID, "t1").Status == "done" && tm.taskRow(t, th.ID, "t2").Status == "done"
+	})
+	if !mergedBefore(gh, "thread/1/dev-1", "thread/1/dev-2") {
+		t.Fatalf("merge order %v", gh.mergeLog())
+	}
+}
+
+// TestSoftUpstreamRefusals: while an upstream's review gate is open, enqueue_merge refuses the
+// downstream and every later task of the same member (its branch carries the upstream too), and
+// queues nothing; a cancelled upstream refuses them with the way out (revert, then drop the
+// dependency): set_task_deps may drop it from a task already in review but adds nothing there,
+// and once dropped the branch is taken again.
+func TestSoftUpstreamRefusals(t *testing.T) {
+	tm, gh, th, lead := reviewedTeam(t, "soft-refuse@example.com")
+	tm.softTask(t, gh, th, "t1", "dev-1", "review", "sha-up")
+	tm.gate(t, th, "t2", "t1", "pending")
+	tm.softTask(t, gh, th, "t3", "dev-2", "review", "sha-down", "t1")
+	tm.softTask(t, gh, th, "t4", "dev-2", "review", "sha-later")
+
+	refused := func(task, want string) {
+		t.Helper()
+		res := lead.call("enqueue_merge", map[string]any{"task_id": task})
+		if text := fmt.Sprint(res.Content); res.Ok || !strings.Contains(text, want) {
+			t.Fatalf("enqueue %s: ok=%v %s", task, res.Ok, text)
+		}
+	}
+	refused("t3", "上游 t1（dev-1）的审查关还没结束")
+	refused("t4", "上游 t1（dev-1）的审查关还没结束")
+	if task := tm.taskRow(t, th.ID, "t1"); task.Status != "review" {
+		t.Fatalf("t1 queued by a refused call: %s", task.Status)
+	}
+
+	tm.sql(t, `UPDATE at_tasks SET status = 'cancelled' WHERE thread_id = $1 AND id IN ('t1', 't2')`, th.ID)
+	refused("t4", "请 dev-2 在分支上 revert t1 的提交，再用 set_task_deps 把 t1 从 t3 的依赖里删掉")
+	res := lead.call("set_task_deps", map[string]any{"task_id": "t4", "depends_on": []string{"t3"}})
+	if text := fmt.Sprint(res.Content); res.Ok || !strings.Contains(text, "只能删依赖") {
+		t.Fatalf("adding a dependency to a task in review: ok=%v %s", res.Ok, text)
+	}
+	lead.mustCall("set_task_deps", map[string]any{"task_id": "t3", "depends_on": []string{}})
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t4"})
+	if task := tm.taskRow(t, th.ID, "t4"); task.Status != "merging" && task.Status != "done" {
+		t.Fatalf("t4 after the dependency was dropped: %s", task.Status)
+	}
+}
+
+// TestMergeLoopReleasesDownstreamOfFailedUpstream: a downstream queued while its upstream was
+// merging is cancelled by the merge loop once the upstream's merge failed (no active entry ahead):
+// the task goes back to blocked, the lead is told, and the entries behind it still merge.
+func TestMergeLoopReleasesDownstreamOfFailedUpstream(t *testing.T) {
+	tm, gh, th, lead := reviewedTeam(t, "soft-loop@example.com")
+	tm.softTask(t, gh, th, "t1", "dev-1", "merging", "sha-up")
+	tm.sql(t, `INSERT INTO at_merge_queue (id, thread_id, task_id, employee, head_branch, repo, status)
+		VALUES ('mq-up', $1, 't1', 'dev-1', 'thread/1/dev-1', 'o/r', 'conflict')`, th.ID)
+	tm.softTask(t, gh, th, "t2", "dev-2", "review", "sha-down", "t1")
+	tm.softTask(t, gh, th, "t3", "dev-3", "review", "sha-other")
+
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t2"})
+	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t3"})
+	note := lead.expectSend("上游未合并")
+	if !strings.Contains(note.Text, "上游 t1（dev-1，merging）还没合并") {
+		t.Fatalf("lead note %s", note.Text)
+	}
+	eventually(t, "t2 blocked, t3 merged", func() bool {
+		return tm.taskRow(t, th.ID, "t2").Status == "blocked" && tm.taskRow(t, th.ID, "t3").Status == "done"
+	})
+	if slices.ContainsFunc(gh.mergeLog(), func(m string) bool { return strings.HasPrefix(m, "o/r:thread/1/dev-2→") }) {
+		t.Fatalf("t2 merged without its upstream: %v", gh.mergeLog())
+	}
+}
+
+// TestReviewScopeRecorded: after a task on a branch carrying an upstream is handed in, the
+// platform records per repository its own range (sync head to push) and the files compare lists;
+// a failed compare records nothing (the brief then names the range in words).
+func TestReviewScopeRecorded(t *testing.T) {
+	tm, gh, th, _ := reviewedTeam(t, "soft-scope@example.com")
+	tm.softTask(t, gh, th, "t1", "dev-1", "review", "sha-up")
+	tm.softTask(t, gh, th, "t2", "dev-2", "review", "sha-down", "t1")
+	tm.sql(t, `UPDATE at_tasks SET sync = '{"o/r": {"action": "merged", "head_sha": "sha-synced"}}' WHERE thread_id = $1 AND id = 't2'`, th.ID)
+
+	gh.mu.Lock()
+	gh.compareFail = true
+	gh.mu.Unlock()
+	if err := tm.w.e.Delivery.RecordScope(tm.w.ctx, th.ID, "t2"); err != nil {
+		t.Fatal(err)
+	}
+	if scope := tm.taskRow(t, th.ID, "t2").ReviewScope; len(scope) != 0 {
+		t.Fatalf("scope despite a failed compare: %+v", scope)
+	}
+	gh.mu.Lock()
+	gh.compareFail = false
+	gh.mu.Unlock()
+	if err := tm.w.e.Delivery.RecordScope(tm.w.ctx, th.ID, "t2"); err != nil {
+		t.Fatal(err)
+	}
+	got := tm.taskRow(t, th.ID, "t2").ReviewScope["o/r"]
+	if got.Base != "sha-synced" || got.Head != "sha-down" || !slices.Equal(got.Files, []string{"src/sha-synced...sha-down.go"}) {
+		t.Fatalf("scope %+v", got)
+	}
+}
