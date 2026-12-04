@@ -8,8 +8,8 @@ import (
 )
 
 // The project task queue (shared-members.md §4): pending tasks of a project's going threads
-// whose dependencies are done, claimed by idle members of the role. Readiness is kept by events
-// (ready_at, stamped when the last dependency is done) so a scheduling pass never walks the
+// whose dependencies are met (depsMet), claimed by idle members of the role. Readiness is kept by
+// events (ready_at, stamped when the last dependency is met) so a scheduling pass never walks the
 // dependencies itself.
 
 // liveThreads are a project's threads that are not over ($1 = project id): a claimed or running
@@ -199,7 +199,7 @@ const queuedCols = `t.conversation_id, t.id, t.thread_id, t.assignee, t.role, t.
 	t.task_group, t.target_branch`
 
 // ClaimableTasks lists the project's claimable tasks of the given roles (those of the idle
-// members): pending and ready (ready_at set: every dependency done), in a running, waiting or review
+// members): pending and ready (ready_at set: every dependency met), in a running, waiting or review
 // thread; the most urgent first (priority, critical path, readiness, creation), at most
 // QueueLimit per role (one busy role's backlog never hides another role's tasks).
 func ClaimableTasks(ctx context.Context, q DB, projectID string, roles []string) ([]QueuedTask, error) {

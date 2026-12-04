@@ -202,7 +202,7 @@ func unmetDeps(ctx context.Context, q core.DB, task core.Task) []string {
 	}
 	var out []string
 	for _, id := range task.DependsOn {
-		if d, err := core.TaskByID(ctx, q, task.ConversationID, id); err == nil && d.Status != "done" {
+		if d, err := core.TaskByID(ctx, q, task.ConversationID, id); err == nil && !task.DepMet(d.Status) {
 			out = append(out, fmt.Sprintf("%s[%s]", d.ID, d.Status))
 		}
 	}

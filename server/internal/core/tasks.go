@@ -344,16 +344,23 @@ func OpenDependents(ctx context.Context, q DB, conversationID, id string) ([]str
 	return ids, err
 }
 
-// DepsSatisfied reports whether every dependency of the task is done.
+// DepsSatisfied reports whether every dependency of the task reached what it waits for (DepMet).
 func DepsSatisfied(ctx context.Context, q DB, t Task) (bool, error) {
 	if len(t.DependsOn) == 0 {
 		return true, nil
 	}
 	var open int
 	err := store.QueryRow(ctx, q, `SELECT count(*) FROM unnest($2::text[]) d(id)
-		LEFT JOIN at_tasks t ON t.conversation_id = $1 AND t.id = d.id WHERE t.status IS DISTINCT FROM 'done'`,
-		t.ConversationID, t.DependsOn).Scan(&open)
+		LEFT JOIN at_tasks t ON t.conversation_id = $1 AND t.id = d.id
+		WHERE t.status IS DISTINCT FROM 'done' AND NOT ($3 = 'submitted' AND t.status IN `+submittedSQL+`)`,
+		t.ConversationID, t.DependsOn, t.DepWait).Scan(&open)
 	return open == 0, err
+}
+
+// DepMet reports whether a dependency in status unlocks the task (as depsMet): done, or handed in
+// when the task waits for submitted.
+func (t Task) DepMet(status string) bool {
+	return status == "done" || t.DepWait == DepWaitSubmitted && Submitted(status)
 }
 
 // MainTasks lists a thread's plan.
