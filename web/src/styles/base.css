@@ -42,6 +42,50 @@
     --safe-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
     --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
     --safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+
+    /* Platform (lib/platform.ts, <html data-platform>): the desktop keeps Inter and its sizes; phones
+       and tablets get the system font, touch-sized targets and native motion — by platform, not width. */
+    --font-sans: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    /* Text scale: the Android shell writes the system font scale here (iOS follows Dynamic Type below). */
+    --fs: 1;
+    /* Smallest touch target (iOS 44pt, Material 48dp); 0 on the desktop (.tap / .tap-area in index.css). */
+    --touch-min: 0px;
+    /* Motion: page push / pop, and the fade that replaces movement when motion is reduced. */
+    --motion-push: 400ms;
+    --ease-push: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --motion-fade: 180ms;
+  }
+  [data-platform="ios"] {
+    --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    --touch-min: 44px;
+  }
+  [data-platform="android"] {
+    --font-sans: Roboto, "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+    --touch-min: 48px;
+    --motion-push: 300ms;
+    --ease-push: cubic-bezier(0.05, 0.7, 0.1, 1); /* M3 emphasized decelerate */
+  }
+  html { font-size: calc(100% * var(--fs)); }
+  /* iOS Dynamic Type: the root size follows the system text size setting (17px by default). */
+  @supports (font: -apple-system-body) {
+    html[data-platform="ios"] { font: -apple-system-body; font-family: var(--font-sans); }
+  }
+  /* Reduced motion (the system setting or 外观, lib/motion.ts → <html data-motion="reduce">): no movement,
+     scaling or smooth scrolling; transitions end at once. Finger-driven gestures are unaffected (they
+     are not transitions); progress marks keep their own gentle reduced animation (index.css). */
+  html[data-motion="reduce"] { --motion-push: 0ms; scroll-behavior: auto; }
+  html[data-motion="reduce"] *,
+  html[data-motion="reduce"] *::before,
+  html[data-motion="reduce"] *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+  }
+  html[data-motion="reduce"] :not(.at-spin, .at-halo, .animate-spin),
+  html[data-motion="reduce"] ::before,
+  html[data-motion="reduce"] ::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
   }
   /* The on-screen keyboard covers the home indicator: no bottom inset while it is up (lib/visualViewport.ts). */
   html[data-keyboard] { --safe-bottom: 0px; }

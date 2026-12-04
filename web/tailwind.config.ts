@@ -13,7 +13,7 @@ export default {
       // md = the medium pane of lib/layout.ts (two columns from 700px); lg (1024) = expanded, the desktop layout.
       screens: { md: "700px" },
       fontFamily: {
-        sans: ["Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "sans-serif"],
+        sans: ["var(--font-sans)"], // per platform, styles/base.css
         mono: ["JetBrains Mono", "ui-monospace", "monospace"],
       },
       colors: {

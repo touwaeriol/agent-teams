@@ -9,7 +9,7 @@ defineOptions({ inheritAttrs: false });
 defineProps<{ label: string; active?: boolean; to?: string; class?: string }>();
 const subtreeActive = useSubtreeActive();
 const ICON =
-  "flex size-8 shrink-0 items-center justify-center rounded-lg text-[#4A4843] transition-colors hover:bg-raised dark:text-foreground/80 [&_svg]:size-[17px] aria-expanded:bg-raised";
+  "tap-area flex size-8 shrink-0 items-center justify-center rounded-lg text-[#4A4843] transition-colors hover:bg-raised dark:text-foreground/80 [&_svg]:size-[17px] aria-expanded:bg-raised";
 </script>
 
 <template>

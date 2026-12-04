@@ -22,7 +22,7 @@ watch(
   theme,
   (t) => {
     document.documentElement.classList.toggle("dark", t === "dark");
-    document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", THEME_COLOR[t]);
+    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => (m.content = THEME_COLOR[t]));
     try {
       localStorage.setItem("theme", t);
     } catch {
