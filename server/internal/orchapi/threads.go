@@ -98,6 +98,13 @@ type pageInput struct {
 	Limit  int    `query:"limit" minimum:"0" maximum:"200"`
 }
 
+type activityInput struct {
+	TID    string `path:"tid" maxLength:"64"`
+	Before string `query:"before"`
+	Limit  int    `query:"limit" minimum:"0" maximum:"200"`
+	Actor  string `query:"actor" maxLength:"64" doc:"Only this employee's or sub-agent's (handle) activity"`
+}
+
 // MailPage is a page of thread mail (newest first).
 type MailPage struct {
 	Items      []core.MailView `json:"items"`
@@ -506,13 +513,13 @@ func (a *API) listMail(ctx context.Context, in *pageInput) (*mailOutput, error) 
 	return &mailOutput{Body: page}, nil
 }
 
-func (a *API) listActivity(ctx context.Context, in *pageInput) (*activityOutput, error) {
+func (a *API) listActivity(ctx context.Context, in *activityInput) (*activityOutput, error) {
 	_, t, err := a.thread(ctx, in.TID)
 	if err != nil {
 		return nil, err
 	}
 	limit := pageLimit(in.Limit, 50)
-	acts, err := core.ThreadActivity(ctx, a.e.Core.Pool, t.ID, parseCursor(in.Before), limit)
+	acts, err := core.ActorActivity(ctx, a.e.Core.Pool, t.ID, in.Actor, parseCursor(in.Before), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -592,10 +599,11 @@ func (a *API) usage(ctx context.Context, in *tidInput) (*usageOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := store.Query(ctx, a.e.Core.Pool, `SELECT e.name, sum(u.cost_usd)::float8, COALESCE(sum(u.input_tokens),0)::bigint,
+	rows, err := store.Query(ctx, a.e.Core.Pool, `SELECT COALESCE(e.name, r.handle) AS name, sum(u.cost_usd)::float8, COALESCE(sum(u.input_tokens),0)::bigint,
 		COALESCE(sum(u.output_tokens),0)::bigint, COALESCE(sum(u.cache_read_tokens),0)::bigint, COALESCE(sum(u.cache_write_tokens),0)::bigint
-		FROM at_usage u JOIN at_agent_sessions s ON s.id = u.session_id JOIN at_employees e ON e.id = s.employee_id
-		WHERE u.thread_id = $1 GROUP BY e.name ORDER BY e.name`, t.ID)
+		FROM at_usage u JOIN at_agent_sessions s ON s.id = u.session_id LEFT JOIN at_employees e ON e.id = s.employee_id
+		LEFT JOIN at_agent_runs r ON r.id = s.run_id
+		WHERE u.thread_id = $1 GROUP BY 1 ORDER BY 1`, t.ID)
 	if err != nil {
 		return nil, err
 	}

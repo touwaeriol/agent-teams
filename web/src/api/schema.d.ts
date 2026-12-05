@@ -2282,6 +2282,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/threads/{tid}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The thread's sub-agent runs */
+        get: operations["list-agents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/threads/{tid}/agents/{handle}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get-agent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/threads/{tid}/agents/{handle}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a run (the lead gets its result event) */
+        post: operations["cancel-agent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/threads/{tid}/agents/{handle}/message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a message to a run as the user (the lead gets a copy) */
+        post: operations["message-agent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/threads/{tid}/archive": {
         parameters: {
             query?: never;
@@ -2976,6 +3043,126 @@ export interface components {
             role: "admin" | "user";
             /** Format: int64 */
             running_tasks: number;
+        };
+        AgentCancelInputBody: {
+            reason?: string;
+        };
+        AgentCheck: {
+            command: string;
+            ok: boolean;
+            summary?: string;
+        };
+        AgentMessageInputBody: {
+            /** @description Attachment ids of the thread's project */
+            attachments?: string[] | null;
+            content: string;
+        };
+        AgentResult: {
+            attachments?: string[] | null;
+            branch?: string;
+            checks?: components["schemas"]["AgentCheck"][] | null;
+            commits?: {
+                [key: string]: string;
+            };
+            data?: unknown;
+            deliverables?: string[] | null;
+            error_kind?: string;
+            files_changed?: string[] | null;
+            handle: string;
+            schema_error?: string;
+            status: string;
+            summary?: string;
+            usage?: components["schemas"]["AgentUsage"];
+        };
+        AgentRunDetail: {
+            /** Format: int64 */
+            attempts: number;
+            branch: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            def_kind: "employee" | "role";
+            def_name: string;
+            error_kind: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            group: string;
+            handle: string;
+            id: string;
+            inputs: components["schemas"]["RunInputs"];
+            instruction: string;
+            /** @description merge_branch merged the run's branch into the thread branch */
+            merged: boolean;
+            model: string;
+            node_id: string | null;
+            node_name: string;
+            output_tail: string;
+            progress: string;
+            queue_reason: string;
+            read_only: boolean;
+            repos: components["schemas"]["RunRepo"][] | null;
+            result: components["schemas"]["AgentResult"];
+            runtime: string;
+            /** @description Live output: GET /api/sessions/{sid}/stream */
+            session_id: string | null;
+            /** Format: date-time */
+            started_at: string | null;
+            /** @enum {string} */
+            status: "queued" | "starting" | "running" | "interrupted" | "completed" | "failed" | "cancelled" | "timed_out";
+            /** Format: date-time */
+            timeout_at: string | null;
+            /** Format: int64 */
+            timeout_min: number;
+            title: string;
+        };
+        AgentRunList: {
+            items: components["schemas"]["AgentRunView"][] | null;
+        };
+        AgentRunView: {
+            /** Format: int64 */
+            attempts: number;
+            branch: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            def_kind: "employee" | "role";
+            def_name: string;
+            error_kind: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            group: string;
+            handle: string;
+            id: string;
+            /** @description merge_branch merged the run's branch into the thread branch */
+            merged: boolean;
+            model: string;
+            node_id: string | null;
+            node_name: string;
+            progress: string;
+            queue_reason: string;
+            read_only: boolean;
+            runtime: string;
+            /** @description Live output: GET /api/sessions/{sid}/stream */
+            session_id: string | null;
+            /** Format: date-time */
+            started_at: string | null;
+            /** @enum {string} */
+            status: "queued" | "starting" | "running" | "interrupted" | "completed" | "failed" | "cancelled" | "timed_out";
+            /** Format: date-time */
+            timeout_at: string | null;
+            /** Format: int64 */
+            timeout_min: number;
+            title: string;
+        };
+        AgentUsage: {
+            /** Format: double */
+            cost_usd?: number;
+            /** Format: int64 */
+            duration_s?: number;
+            /** Format: int64 */
+            input_tokens?: number;
+            /** Format: int64 */
+            output_tokens?: number;
         };
         AnswerChoice: {
             /** @description Free text typed into 其他 */
@@ -4725,6 +4912,11 @@ export interface components {
             servers: components["schemas"]["ProjectServerView"][] | null;
         };
         ProjectUpdate: {
+            /**
+             * Format: int64
+             * @description Sub-agent runs per thread at once
+             */
+            agent_runs_per_thread?: number;
             archived?: boolean;
             auto_approve?: boolean;
             auto_resume?: boolean;
@@ -4770,6 +4962,11 @@ export interface components {
             turns: number;
         };
         ProjectView: {
+            /**
+             * Format: int64
+             * @description Sub-agent runs a thread may have running or queued for a slot at once (default 8)
+             */
+            agent_runs_per_thread: number;
             archived: boolean;
             auto_approve: boolean;
             /** @description Continue threads paused by a usage limit once it resets */
@@ -5132,6 +5329,16 @@ export interface components {
              */
             planned_at: string | null;
             schedule_id: string;
+        };
+        RunInputs: {
+            deliverables?: string[] | null;
+            files?: string[] | null;
+            from_agents?: string[] | null;
+        };
+        RunRepo: {
+            base: string;
+            base_sha?: string;
+            repo: string;
         };
         RuntimeInfo: {
             /**
@@ -12060,6 +12267,8 @@ export interface operations {
             query?: {
                 before?: string;
                 limit?: number;
+                /** @description Only this employee's or sub-agent's (handle) activity */
+                actor?: string;
             };
             header?: never;
             path: {
@@ -12076,6 +12285,145 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "list-agents": {
+        parameters: {
+            query?: {
+                /** @description Comma separated statuses */
+                status?: string;
+                group?: string;
+            };
+            header?: never;
+            path: {
+                tid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "get-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tid: string;
+                handle: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "cancel-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tid: string;
+                handle: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentCancelInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "message-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tid: string;
+                handle: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentMessageInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunView"];
                 };
             };
             /** @description Error */
