@@ -6,7 +6,7 @@ import type { Logger } from "../util/log.js";
 import { PathOutsideRoot, resolveInRoot } from "../util/paths.js";
 import { redact } from "../util/redact.js";
 import { gitEnv, run, type RunResult } from "./exec.js";
-import { LockTimeout, withLock } from "./lock.js";
+import { clearStaleGitLocks, LockTimeout, withLock } from "./lock.js";
 import type { PlatformFiles } from "./platform.js";
 import { untrustedRepoArgs } from "./safe.js";
 import { setAsidePlatformEntries } from "./takeover.js";
@@ -187,6 +187,8 @@ export class GitJobs {
   }
 
   private async worktreeLocked(b: GitPrepare, shared: string, cwd: string): Promise<Partial<GitResult>> {
+    // A job re-run after a restart: git locks the killed daemon's git left would fail it.
+    clearStaleGitLocks([shared, cwd, this.mirrorOf(b.repo)]);
     const cloned = await this.ensureClone(b.job_id, b.repo, shared);
     if (!cloned && b.fetch !== false) await this.fetch(b.job_id, b.repo, shared);
     await this.git(shared, ["config", "core.hooksPath", this.o.platform.hooksDir]);
