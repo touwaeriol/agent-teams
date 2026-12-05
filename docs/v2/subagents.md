@@ -201,8 +201,9 @@ func (o *Orchestrator) CloseRunSession(ctx, tx *core.Tx, run core.AgentRun, reas
 
 - `Orchestrator.OpenRunSession(ctx, tx, run, first Delivery)`：把 brief 记进讨论串（`meta.to` = handle、`meta.run_id`），选节点并开会话，再写 `at_agent_runs.node_id/session_id`（`core.SetAgentRunPlace`）。没有可用节点时返回 `*NoNodeError`。可用节点指：在线、runtime 已登录、有空位、额度没到 95%；写分支的 run 还要求节点带 `agent_runs` 特性。run 不像员工那样等离线节点。状态迁移（starting/queued）由块 2 写。
 - `DeliverToRun` = `Deliver(run.Subject(), d)`：串行投递。run 的会话 `in_turn` 时只落库，消息带 `meta.run_held`，不发；会话没了就 resume 上一个会话重开；会话 crashed 就原地 reopen。
-- `SendQueuedRun(ctx, tx, run) (sent bool, err)`：发出最早一条被扣住的消息。块 2 的 TurnEnded 要先调它：`sent = true` 表示 run 又开始干活，这次**不交付**。
+- `FlushRun(ctx, tx, run) (sent bool, err)`：发出最早一条被扣住的消息。块 2 的 TurnEnded 要先调它：`sent = true` 表示 run 又开始干活，这次**不交付**。
 - `CloseRunSession`：先 interrupt，再 session.close。
+- `Orchestrator.RunOpened func(ctx, tx, run)`：run 的会话 session.opened（非 resume 失败）后调用，块 2 接到 `Runs.Opened`（starting → running）。
 - `Orchestrator.RunLost func(ctx, tx, run, kind)`：由块 2 在 engine.go 里接到 `Runs.SessionLost`。kind 有两种：`node_lost`（重开或交接时没有可用节点）、`prepare_failed`（worktree 准备失败，平台已在讨论串里报错）。
 - 交接（resume_failed，或重开时找不到原节点）：首条消息是 `runRecap`（原指令 + "上次做到一半：先检查分支和工作区"），后面接在途消息。
 - `MoveOnLimit` 对 run 返回 false：额度问题交给块 2 的 SessionLost(quota)。

@@ -66,9 +66,9 @@ func (o *Orchestrator) CloseRunSession(ctx context.Context, tx *core.Tx, run cor
 	return o.closeSession(ctx, tx, s, reason)
 }
 
-// SendQueuedRun sends the oldest message held for the run while its turn ran (deliverRun): the
+// FlushRun sends the oldest message held for the run while its turn ran (deliverRun): the
 // run engine calls it at turn end and hands nothing in when it sent one (sent = true).
-func (o *Orchestrator) SendQueuedRun(ctx context.Context, tx *core.Tx, run core.AgentRun) (bool, error) {
+func (o *Orchestrator) FlushRun(ctx context.Context, tx *core.Tx, run core.AgentRun) (bool, error) {
 	s, err := core.LiveSession(ctx, tx, run.ID)
 	if errors.Is(err, core.ErrNotFound) {
 		return false, nil
@@ -92,7 +92,7 @@ func (o *Orchestrator) SendQueuedRun(ctx context.Context, tx *core.Tx, run core.
 
 // deliverRun is Deliver for a run: recorded in the thread (or the record's conversation) and sent
 // to the run's session. Deliveries are serial (agy ends a turn early on a second prompt, §4.1):
-// while a turn runs the message is only kept (held) until SendQueuedRun. No session: reopened
+// while a turn runs the message is only kept (held) until FlushRun. No session: reopened
 // (resume of its last session), a crashed one reopened in place.
 func (o *Orchestrator) deliverRun(ctx context.Context, tx *core.Tx, e core.Employee, d Delivery) (core.Message, error) {
 	if err := core.LockProject(ctx, tx, e.ProjectID); err != nil {
@@ -125,7 +125,7 @@ func (o *Orchestrator) deliverRun(ctx context.Context, tx *core.Tx, e core.Emplo
 }
 
 // heldRecord is the row of a delivery kept while the run's turn runs: the delivery's own record
-// (or the usual event / note) with meta.run_held carrying what SendQueuedRun sends later.
+// (or the usual event / note) with meta.run_held carrying what FlushRun sends later.
 func heldRecord(conv string, d Delivery, e core.Employee) *core.NewMessage {
 	rec := d.Record
 	if rec == nil {

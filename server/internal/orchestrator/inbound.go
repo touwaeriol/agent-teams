@@ -31,7 +31,10 @@ func (o *Orchestrator) HandleOpened(ctx context.Context, m *protocol.SessionOpen
 		if failed {
 			return o.handoff(ctx, tx, e, s, nil)
 		}
-		return o.checkOpened(ctx, tx, e, s, m)
+		if err := o.checkOpened(ctx, tx, e, s, m); err != nil || !e.IsRun() || o.RunOpened == nil {
+			return err
+		}
+		return o.RunOpened(ctx, tx, *e.Run)
 	})
 }
 

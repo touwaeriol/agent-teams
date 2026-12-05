@@ -109,7 +109,7 @@ func preparedBranch(t *testing.T, w *world, n *nodetest.Node, cwd string) protoc
 
 // TestTwoRunsOfOneDefinition: two runs of the dev role run side by side, each in its own session,
 // worktree and branch (thread/<no>/agent/a<n>), as a member with the run's tools only; a message
-// to one never reaches the other, one sent while a run's turn runs waits for SendQueuedRun; the
+// to one never reaches the other, one sent while a run's turn runs waits for FlushRun; the
 // run's session gets the project's git credentials for its repositories only.
 func TestTwoRunsOfOneDefinition(t *testing.T) {
 	rt := startRunTeam(t)
@@ -162,7 +162,7 @@ func TestTwoRunsOfOneDefinition(t *testing.T) {
 	var sent bool
 	if err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
 		var err error
-		sent, err = w.e.Orch.SendQueuedRun(w.ctx, tx, a2)
+		sent, err = w.e.Orch.FlushRun(w.ctx, tx, a2)
 		return err
 	}); err != nil || !sent {
 		t.Fatalf("send queued %v %v", sent, err)
