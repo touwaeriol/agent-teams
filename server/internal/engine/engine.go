@@ -137,18 +137,10 @@ func New(d Deps) (*Engine, error) {
 		_, err := e.Delivery.Push(ctx, tx, emp, t, map[string]any{"auto": true})
 		return err
 	}
-	e.Sched.PushTask = func(ctx context.Context, tx *core.Tx, emp core.Employee, t core.Thread, task core.Task) error {
-		_, err := e.Delivery.Push(ctx, tx, emp, t, map[string]any{"auto": true, "record_task": task.ID, "thread_id": t.ID})
-		return err
-	}
 	e.Sched.EnqueueFix = func(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task) error {
 		_, _, err := e.Delivery.Enqueue(ctx, tx, th, task, delivery.MergeRequest{})
 		return err
 	}
-	e.Sched.SettlePanels = func(ctx context.Context, threadID string) {
-		go e.Delivery.SettlePanels(context.WithoutCancel(ctx), threadID)
-	}
-	e.Tools.Panels = e.Tools.PanelSide()
 	e.Orch.ThreadEnded = e.Delivery.ThreadEnded
 	e.Orch.Rules = e.Approvals.Rules
 	e.Orch.Delivered = e.Sched.TaskDelivered

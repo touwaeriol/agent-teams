@@ -204,8 +204,7 @@ const BoundSQL = `(t.agent <> '' OR t.model <> '')`
 
 // queuedCols are the task columns a scheduling pass reads (alias t).
 const queuedCols = `t.conversation_id, t.id, t.thread_id, t.assignee, t.role, t.kind, t.status, t.depends_on, t.priority,
-	t.created_by, t.created_at, t.reserved_for, t.reserved_until, t.ready_at, t.downstream, t.agent, t.model,
-	t.task_group, t.target_branch`
+	t.created_by, t.created_at, t.reserved_for, t.reserved_until, t.ready_at, t.downstream, t.agent, t.model`
 
 // ClaimableTasks lists the project's claimable tasks of the given roles (those of the idle
 // members): pending and ready (ready_at set: every dependency met), in a running, waiting or review
@@ -229,8 +228,6 @@ func ClaimableTasks(ctx context.Context, q DB, projectID string, roles []string)
 			row_number() OVER (PARTITION BY t.role ORDER BY t.priority, t.downstream DESC, t.ready_at, t.created_at) AS rank
 		FROM at_tasks t JOIN at_threads th ON th.id = t.thread_id
 		WHERE th.project_id = $1 AND `+ClaimingThread+` AND t.status = 'pending' AND `+TaskReady+`
-			AND (t.target_branch = '' OR EXISTS (SELECT 1 FROM at_panels p WHERE p.conversation_id = t.conversation_id
-				AND p.branch = t.target_branch AND p.ready))
 			AND t.role = ANY($2::text[])) q
 		WHERE rank <= $3 ORDER BY priority, downstream DESC, ready, created_at`, projectID, store.TextArray(roles), QueueLimit)
 }

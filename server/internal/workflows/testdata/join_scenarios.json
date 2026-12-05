@@ -1035,27 +1035,5 @@
    },
    "joins": []
   }
- ],
- "group_names": [
-  {
-   "id": "impl",
-   "group": "impl"
-  },
-  {
-   "id": "m2",
-   "group": "g-m2"
-  },
-  {
-   "id": "M12",
-   "group": "g-M12"
-  },
-  {
-   "id": "m2a",
-   "group": "m2a"
-  },
-  {
-   "id": "meet",
-   "group": "meet"
-  }
  ]
 }

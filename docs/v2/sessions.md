@@ -45,7 +45,7 @@ team and no task pool.
 - The user's first message is recorded in the conversation as the user's own message and delivered
   as is. The thread is never reported to a coordinator and gets no stalled note.
 - Its own session branch is not a protected ref. The employee pushes and opens PRs itself; nothing
-  goes through the merge queue.
+  goes through merge_branch.
 - `PUT /api/sessions/{pid}/repos` changes the repositories while the session runs. Added ones are
   checked out at once on the employee's node (from the picked branch). Removed ones are cleaned up
   on that node (unpushed commits are kept). The employee gets a note either way.

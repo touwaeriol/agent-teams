@@ -72,9 +72,6 @@ func (s *Scheduler) ClaimForComplete(ctx context.Context, tx *core.Tx, t core.Th
 		if err != nil || !ok || !claimableOnComplete(t, m, task) {
 			return orNotClaimable(err)
 		}
-		if ready, err := panelReady(ctx, sub, task); err != nil || !ready {
-			return orNotClaimable(err)
-		}
 		claimed, _, err = s.markClaimed(ctx, sub, t, task, m, "running")
 		return err
 	})
@@ -270,9 +267,6 @@ func (s *Scheduler) heldWhy(ctx context.Context, tx *core.Tx, th core.Thread, ta
 }
 
 func (s *Scheduler) namedUnclaimedWhy(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task) string {
-	if why := s.groupUnclaimedWhy(ctx, tx, th, task); why != "" {
-		return why
-	}
 	m, err := core.EmployeeByName(ctx, tx, th.ProjectID, &th.ID, task.Assignee)
 	if err != nil || !m.Active || m.Tier != "member" {
 		_, busy := s.rolePeerSummary(ctx, tx, th, task.Role, "")
@@ -293,9 +287,6 @@ func (s *Scheduler) namedUnclaimedWhy(ctx context.Context, tx *core.Tx, th core.
 }
 
 func (s *Scheduler) poolUnclaimedWhy(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task) string {
-	if why := s.groupUnclaimedWhy(ctx, tx, th, task); why != "" {
-		return why + "。"
-	}
 	if !roleAllowed(th, task, task.Role) {
 		return fmt.Sprintf("岗位 %s 不在本讨论串限定的可用岗位（%s）内。", task.Role, strings.Join(th.OnlyRoles, "、"))
 	}

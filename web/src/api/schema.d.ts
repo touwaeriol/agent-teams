@@ -2464,23 +2464,6 @@ export interface paths {
         patch: operations["update-main-task"];
         trace?: never;
     };
-    "/api/threads/{tid}/meetings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Review meetings of a thread */
-        get: operations["list-meetings"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/threads/{tid}/members": {
         parameters: {
             query?: never;
@@ -3892,15 +3875,13 @@ export interface components {
             /** @description What the step does and how it is accepted */
             instructions?: string;
             /**
-             * @description work = does the step; review / decision = checks the previous step's result; approval = waits for the user's confirmation; meeting = the reviewers meet and merge the candidates
+             * @description work = does the step; review / decision = checks the previous step's result; approval = waits for the user's confirmation
              * @enum {string}
              */
-            kind?: "work" | "review" | "decision" | "approval" | "meeting";
-            /** @description meeting: who writes, hosts and lands the result */
-            meet?: components["schemas"]["StepMeet"];
+            kind?: "work" | "review" | "decision" | "approval";
             /** @description Model of the step's tasks; '' = the usual order */
             model?: string;
-            /** @description work / review: done independently by several members (one group) */
+            /** @description work / review: done independently by several subagents (one group label) */
             multi?: components["schemas"]["StepMulti"];
             name: string;
             /** @description 可选步骤，组长按需执行 */
@@ -4279,101 +4260,6 @@ export interface components {
             ready: boolean;
             servers: components["schemas"]["Server"][] | null;
         };
-        MeetingAdopt: {
-            from: string;
-            what: string;
-        };
-        MeetingAttendeeView: {
-            /** @description The member ('' until the meeting is ready) */
-            name: string;
-            /**
-             * Format: int64
-             * @description Messages it sent
-             */
-            said: number;
-            /** @description As given: a member name, or tX for whoever does task tX */
-            spec: string;
-            /** @enum {string} */
-            state: "waiting" | "present" | "left" | "absent" | "";
-            /** @description Its meeting task */
-            task_id: string;
-        };
-        MeetingCandidate: {
-            cons?: string;
-            label?: string;
-            pros?: string;
-            ref: string;
-            /** Format: double */
-            score?: number;
-        };
-        MeetingDrop: {
-            member?: string;
-            reason: string;
-            task?: string;
-        };
-        MeetingRef: {
-            branch?: string;
-            deliverable?: string;
-            sha?: string;
-            task?: string;
-        };
-        MeetingResult: {
-            adopt?: components["schemas"]["MeetingAdopt"][] | null;
-            base?: string;
-            candidates?: components["schemas"]["MeetingCandidate"][] | null;
-            conclusion?: string;
-            disputes?: string[] | null;
-            landing_task?: string;
-            panel_branch?: string;
-            reason?: string;
-            /** @enum {string} */
-            synth?: "merge" | "as_is" | "none" | "";
-        };
-        MeetingView: {
-            /** Format: date-time */
-            created_at: string;
-            created_by: string;
-            /**
-             * Format: date-time
-             * @description End of gathering while gathering, then end of the talk
-             */
-            deadline: string | null;
-            dropped: components["schemas"]["MeetingDrop"][] | null;
-            /** Format: int64 */
-            gather_min: number;
-            /** @description Member name, lead, or tX before the meeting is ready */
-            host: string;
-            id: string;
-            lander: string;
-            /** Format: date-time */
-            last_said_at: string | null;
-            main_task_id: string | null;
-            /** Format: int64 */
-            max_minutes: number;
-            /** Format: int64 */
-            max_turns: number;
-            /** Format: date-time */
-            opened_at: string | null;
-            /** @description The panel branch that lands or absorbs the meeting's candidates ('' when none) */
-            panel_branch: string;
-            /** @description State of panel_branch: open, merged or dropped ('' when none) */
-            panel_state: string;
-            participants: components["schemas"]["MeetingAttendeeView"][] | null;
-            /** @description The review record deliverable ('' until it ends) */
-            record_id: string;
-            refs: components["schemas"]["MeetingRef"][] | null;
-            result: components["schemas"]["MeetingResult"];
-            /** @description One attendee closes the meeting alone */
-            solo: boolean;
-            /** @enum {string} */
-            state: "waiting" | "gathering" | "open" | "closing" | "done" | "cancelled" | "timeout";
-            /** Format: int64 */
-            thread_no: number;
-            topic: string;
-            wait_for: string[] | null;
-            /** @description Member name, or tX before the meeting is ready */
-            writer: string;
-        };
         MemberMessageInputBody: {
             content: string;
         };
@@ -4461,9 +4347,9 @@ export interface components {
             created_at: string;
             /** Format: int64 */
             id: number;
-            /** @description chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay, meeting). */
+            /** @description chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay). */
             kind: string;
-            /** @description Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|meeting|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, meeting_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text. */
+            /** @description Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text. */
             meta: {
                 [key: string]: unknown;
             };
@@ -5805,15 +5691,6 @@ export interface components {
             valid: boolean;
             version: string;
         };
-        StepMeet: {
-            host?: string;
-            lander?: string;
-            /** Format: int64 */
-            max_minutes?: number;
-            /** Format: int64 */
-            max_turns?: number;
-            writer?: string;
-        };
         StepMulti: {
             agents?: string[] | null;
             /** Format: int64 */
@@ -5838,13 +5715,11 @@ export interface components {
             depends_on: string[] | null;
             /** Format: date-time */
             finished_at: string | null;
-            group: string;
             head_sha: string;
             id: string;
             instruction: string;
             kind: string;
             main_task_id: string | null;
-            meeting_id: string;
             model: string;
             parent: string;
             /** Format: int64 */
@@ -5852,10 +5727,8 @@ export interface components {
             role: string;
             status: string;
             summary: string;
-            target_branch: string;
             /** Format: int64 */
             thread_no: number;
-            verdict: string;
         };
         TempPasswordOutputBody: {
             /** @description Shown once; the user must change it after signing in */
@@ -12673,37 +12546,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MainTaskView"][] | null;
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "list-meetings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MeetingView"][] | null;
                 };
             };
             /** @description Error */

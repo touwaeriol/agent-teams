@@ -174,14 +174,9 @@ type TaskView struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	ClaimedAt   *time.Time `json:"claimed_at"`
 	FinishedAt  *time.Time `json:"finished_at"`
-	// Agent, Model: the binding of the task ('' = none); Group, MeetingID, TargetBranch, Verdict:
-	// its independent execution group, meeting, panel branch and group review verdict (#93).
-	Agent        string `json:"agent"`
-	Model        string `json:"model"`
-	Group        string `json:"group"`
-	MeetingID    string `json:"meeting_id"`
-	TargetBranch string `json:"target_branch"`
-	Verdict      string `json:"verdict"`
+	// Agent, Model: the binding of the task ('' = none, #93).
+	Agent string `json:"agent"`
+	Model string `json:"model"`
 }
 
 // TaskViewOf renders a task.
@@ -190,7 +185,7 @@ func TaskViewOf(t Task, threadNo int) TaskView {
 		ClaimedBy: t.ClaimedBy, Kind: t.Kind, Instruction: t.Instruction, Status: t.Status, DependsOn: t.DependsOn, DepWait: t.DepWait,
 		Parent: t.Parent, Priority: t.Priority, Attempt: t.Attempt, Summary: t.Summary, Branch: t.Branch,
 		HeadSHA: t.HeadSHA, CreatedAt: t.CreatedAt, ClaimedAt: t.ClaimedAt, FinishedAt: t.FinishedAt,
-		Agent: t.Agent, Model: t.Model, Group: t.Group, MeetingID: t.MeetingID, TargetBranch: t.TargetBranch, Verdict: t.Verdict}
+		Agent: t.Agent, Model: t.Model}
 }
 
 // QuestionView is a question or approval card.
@@ -225,9 +220,9 @@ type MessageView struct {
 	ID        int64          `json:"id"`
 	Role      string         `json:"role"`
 	Author    string         `json:"author"`
-	Kind      string         `json:"kind" doc:"chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay, meeting)."`
+	Kind      string         `json:"kind" doc:"chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay)."`
 	Content   string         `json:"content"`
-	Meta      map[string]any `json:"meta" doc:"Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|meeting|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, meeting_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text."`
+	Meta      map[string]any `json:"meta" doc:"Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text."`
 	CreatedAt time.Time      `json:"created_at"`
 }
 

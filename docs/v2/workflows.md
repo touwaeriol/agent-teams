@@ -6,7 +6,8 @@
 
 - `at_workflows`：用户级模板，`(user_id, name)` 唯一，最多 20 个流程，列表按名称排序。
   - `steps`：`[{id, name, role, kind, instructions, x, y, optional}]`，最多 30 个。`role` **可选**：成员岗位的 key（如 `dev`）或 `lead`（组长自己做），填了就是建议的岗位，空 = 组长决定谁来做；`kind` = `work` 做事 / `review` 审查 / `decision` 决策 / `approval` 等用户确认；`optional: true` = 可选步骤，组长按需执行（如部署、更新服务）。`x`、`y` 只是画布位置。`optional` 存在 `steps` 的 JSON 里，没有单独的列。
-  - #93 起步骤还可以有（同样只存在 `steps` 的 JSON 里，不需要迁移）：`agent`（runtime 或岗位方案 id）、`model`；`kind` 多了 `meeting` 会议合并；`multi: {count 2–6, agents[]}` 表示由多个成员各自独立做（work）或审（review），渲染成同一个 group 的多份任务，组名 = 步骤 id（`m<数字>` 形式的 id 渲染成 `g-<id>`，`GroupName`）；`meet: {writer, host, lander, max_minutes, max_turns}` 只用于 meeting 步骤，writer/host 是步骤 id（host 还可以是 `lead`），lander 是岗位或步骤 id。不是 work/review 的步骤保存时丢掉 `multi`，不是 meeting 的丢掉 `meet`。
+  - #93 起步骤还可以有（同样只存在 `steps` 的 JSON 里，不需要迁移）：`agent`（runtime 或岗位方案 id）、`model`；`multi: {count 2–6, agents[]}` 表示由多个成员各自独立做（work）或审（review），子代理的 group 标签 = 步骤 id。不是 work/review 的步骤保存时丢掉 `multi`。#119 起整份流程渲染成给组长的子代理建议：做事步骤起子代理（spawn_agent），并行步骤同一回合起；平台不审查，审查步骤需要时起只读子代理（read_only=true）；Multi 做事步骤是同一回合起 N 个候选子代理（同一 group 标签），Multi 审查是只读审查子代理，Multi 做事步骤之后的审查步骤再提示起 1 个合并子代理、最后 merge_branch。
+  - #119 删除了 #93 的 `meeting`（会议合并）步骤：之前保存的流程里 `kind=meeting` 的步骤读出时当作 `review`（`meet` 字段被忽略），编辑器不再提供会议步骤。
   - 组长看到的渲染里，每个有 ≥2 条入线的步骤带一行 `Join:`，由 `JoinScenarios` 按"所走分支下可达的入线"算出：纯并行（等全部）、纯条件（只等走到的那条）、按分支场景分别说明，场景超过 8 个时用通用文字；`reject` 回环不算入线。web 编辑器的 flow.ts 和服务端共用测试样例 `server/internal/workflows/testdata/join_scenarios.json`。
   - `edges`：`[{from, to, kind, label}]`，最多 60 条。`kind` = `next`（然后）、`branch`（条件分支，`label` 写条件，必填）或 `reject`（不通过退回）。同一对步骤同一种连线只能有一条，不能连回自己。
   - `enabled_by_default`（00620 由 `is_default` 改来，默认 TRUE）：默认启用的流程对所有没手动关掉它的项目生效；默认禁用的只对手动启用它的项目生效。
@@ -35,7 +36,7 @@
 
 - 步骤说明 = 设计稿“每一步”的说明 + 换行 + “做完的标准：…”；类型、可选标记、连线（然后 / 条件分支 / 不通过退回）照图转写，坐标按编辑器网格（列 × 240，行 × 130）。
 - 图上指向整个并行框的退回线，模型里没有“组”，转成给框里每个步骤各连一条同样文字的退回线：功能开发的“合并、开 PR、检查”连到开发 A、B、N；Bug 修复的“合并、开 PR、检查”连到修复和回归测试；调研排查的“核对证据、等用户确认结论”连到三个“查…”步骤。同理，Bug 修复的“修法明确”是同一条件的两条分支线，同时通向修复和回归测试。
-- **检查**（#104）：开发和修复步骤做完的标准是按改动范围跑过检查（语法、类型、lint、相关测试等）并通过，跑了什么、结果如何写进 `complete_task`；合并步骤在合并结果上再做检查，失败退回对应的步骤；部署前在要部署的提交上做一次全量检查。内置模板给所有项目用，只写通用的“检查”，不点名具体的 CI；某个项目要指定具体命令，在它自己的流程库里改。成员提示词（`orchestrator.memberGuide`）、审查员预设（`roles.Presets`）里有同样的要求；已有项目里用户自己写的岗位说明不会被改。
+- **检查**（#104）：开发和修复步骤做完的标准是按改动范围跑过检查（语法、类型、lint、相关测试等）并通过，跑了什么、结果如何写进 `report_result` 的 checks；合并步骤在合并结果上再做检查，失败退回对应的步骤；部署前在要部署的提交上做一次全量检查。内置模板给所有项目用，只写通用的“检查”，不点名具体的 CI；某个项目要指定具体命令，在它自己的流程库里改。子代理提示词（`orchestrator` 的 `runGuide`）、审查员预设（`roles.Presets`）里有同样的要求；已有项目里用户自己写的岗位说明不会被改。
 - 功能开发的“合并、开 PR、检查”只有一条“需要更新服务”分支通向可选的部署，不需要就到此结束。
 - 有 2 个“等用户确认”步骤图上没有退回线，照图不补：Bug 修复的“等用户授权部署”本身在“需要更新服务”分支上（不授权就是走另一条分支），安全审计的“等用户决定修哪些”出去是“修选中的”（→ 修复）和“都不修”（→ 审计报告）两条条件分支，二选一。
 - 接口：`GET /api/workflow-templates` → `{templates: [{key, name, description, enabled_by_default, steps, edges}]}`，顺序固定；`POST /api/workflows/batch`，body `{workflows: FlowDraft[]}`（1～20 个），在一个事务里逐个校验并创建，任何一个不合法、重名或超过每用户 20 个的上限就整体回滚，返回那个问题（422）；成功 201 → `{workflows: Flow[]}`（`workflows.CreateAll`）。

@@ -2933,11 +2933,11 @@ var eventCases = []eventCase{
 	{"system", "platform", "note", "[Task t5 · 设计 · work]\n做原型", `{"to":"dev-4","task_id":"t5"}`,
 		core.SystemEvent{Type: "brief", Title: "t5 · 设计 · work", Ref: &core.SystemEventRef{TaskID: "t5"}}, false},
 	{"system", "platform", "note", "[Meeting m1 · 开会] 到场：dev-1、dev-2", `{"to":"dev-1"}`,
-		core.SystemEvent{Type: "meeting", Title: "m1 · 开会", Ref: &core.SystemEventRef{MeetingID: "m1"}}, true},
+		core.SystemEvent{Type: "meeting", Title: "m1 · 开会", Ref: &core.SystemEventRef{MeetingID: "m1"}}, false}, // #119: meetings are gone, EventFromText no longer knows them
 	{"system", "platform", "note", "[Meeting m1 · dev-1]\n第一轮：我看好 A", `{"to":"dev-2"}`, core.SystemEvent{}, false},
 	{"system", "platform", "note", "[Meeting m1 · 目前的记录]\n- 12:00 dev-1：A", `{"to":"dev-3"}`, core.SystemEvent{}, false},
 	{"system", "platform", "note", "[Meeting m1 done] 以 dev-2 为底", `{"to":"lead-7","meeting_id":"m1"}`,
-		core.SystemEvent{Type: "meeting", Title: "m1 done", Ref: &core.SystemEventRef{MeetingID: "m1"}}, true},
+		core.SystemEvent{Type: "meeting", Title: "m1 done", Ref: &core.SystemEventRef{MeetingID: "m1"}}, false},
 	{"system", "platform", "note", "[Answer to q5] 今晚 22:00", `{}`,
 		core.SystemEvent{Type: "answer", Title: "q5", Quote: "今晚 22:00", Ref: &core.SystemEventRef{QuestionID: "q5"}}, true},
 	{"system", "platform", "note", "[Question q6 from dev-1 · t2]\n用哪个库？\n(answer with reply_to)", `{"to":"lead-7"}`,
