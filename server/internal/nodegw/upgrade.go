@@ -105,29 +105,78 @@ func (g *Gateway) RecordUpgrade(ctx context.Context, nodeID string, m *protocol.
 // control-plane restart). A failure only costs the view, so it is logged.
 func (g *Gateway) changeUpgrade(ctx context.Context, nodeID string, next func(*platform.NodeUpgradeState) *platform.NodeUpgradeState) {
 	err := g.core.InTx(ctx, func(tx *core.Tx) error {
-		prev, err := loadUpgrade(ctx, tx, nodeID, true)
+		prev, err := lockUpgrade(ctx, tx, nodeID)
 		if err != nil {
 			return err
 		}
-		raw, err := json.Marshal(next(prev))
+		st := next(prev)
+		raw, err := json.Marshal(st)
 		if err != nil {
 			return err
 		}
-		return nodeRow(ctx, tx, nodeID).Update("upgrade", raw).Error
+		if err := nodeRow(ctx, tx, nodeID).Update("upgrade", raw).Error; err != nil {
+			return err
+		}
+		tx.AfterCommit(func(context.Context) { g.cacheUpgrade(nodeID, st) })
+		return nil
 	})
 	if err != nil {
 		g.log.Warn("save node upgrade state", "node_id", nodeID, "err", err)
 	}
 }
 
-// loadUpgrade reads at_nodes.upgrade; nil when the node has none (or is gone).
-func loadUpgrade(ctx context.Context, q core.DB, nodeID string, lock bool) (*platform.NodeUpgradeState, error) {
-	var row struct{ Upgrade json.RawMessage }
-	db := nodeRow(ctx, q, nodeID).Select("upgrade")
-	if lock {
-		db = db.Clauses(clause.Locking{Strength: "UPDATE"})
+func (g *Gateway) cacheUpgrade(nodeID string, st *platform.NodeUpgradeState) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.upgrades[nodeID] = st
+}
+
+// cachedUpgrade is the node's update state from memory; the first call reads every node's
+// at_nodes.upgrade at once (a console restart), so Status costs no query per node.
+func (g *Gateway) cachedUpgrade(nodeID string) *platform.NodeUpgradeState {
+	g.mu.Lock()
+	loaded := g.upgradesLoaded
+	g.mu.Unlock()
+	if !loaded {
+		g.loadUpgrades()
 	}
-	err := core.MapErr(db.Take(&row).Error)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if st := g.upgrades[nodeID]; st != nil {
+		cp := *st
+		return &cp
+	}
+	return nil
+}
+
+// loadUpgrades fills the cache from at_nodes; a state saved meanwhile in memory wins. A failure
+// is retried on the next call.
+func (g *Gateway) loadUpgrades() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var rows []struct {
+		ID      string
+		Upgrade json.RawMessage
+	}
+	if err := g.core.Pool.Gorm(ctx).Table("at_nodes").Select("id, upgrade").Where("upgrade IS NOT NULL").Find(&rows).Error; err != nil {
+		g.log.Warn("load node upgrade states", "err", err)
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, r := range rows {
+		var st platform.NodeUpgradeState
+		if _, ok := g.upgrades[r.ID]; !ok && json.Unmarshal(r.Upgrade, &st) == nil {
+			g.upgrades[r.ID] = &st
+		}
+	}
+	g.upgradesLoaded = true
+}
+
+// lockUpgrade reads at_nodes.upgrade FOR UPDATE; nil when the node has none (or is gone).
+func lockUpgrade(ctx context.Context, q core.DB, nodeID string) (*platform.NodeUpgradeState, error) {
+	var row struct{ Upgrade json.RawMessage }
+	err := core.MapErr(nodeRow(ctx, q, nodeID).Select("upgrade").Clauses(clause.Locking{Strength: "UPDATE"}).Take(&row).Error)
 	if err != nil && err != core.ErrNotFound {
 		return nil, err
 	}
@@ -138,14 +187,9 @@ func loadUpgrade(ctx context.Context, q core.DB, nodeID string, lock bool) (*pla
 	return &st, json.Unmarshal(row.Upgrade, &st)
 }
 
-// upgradeView is the node's update state (at_nodes.upgrade) with the timeouts applied; nil when none.
+// upgradeView is the node's update state (cached at_nodes.upgrade) with the timeouts applied; nil when none.
 func (g *Gateway) upgradeView(nodeID, running string) *platform.NodeUpgradeState {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	st, err := loadUpgrade(ctx, g.core.Pool, nodeID, false)
-	if err != nil {
-		g.log.Warn("load node upgrade state", "node_id", nodeID, "err", err)
-	}
+	st := g.cachedUpgrade(nodeID)
 	if st == nil {
 		return nil
 	}

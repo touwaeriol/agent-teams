@@ -12,6 +12,7 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 type upgradeView struct {
@@ -114,8 +115,15 @@ func TestNodeSelfUpdate(t *testing.T) {
 	}
 	done := protocol.NodeUpgradeResultPhase("done")
 	restarted.RecordUpgrade(w.ctx, node.Node.ID, &protocol.NodeUpgradeResult{Ok: true, Phase: &done, Version: ptr("2.0.0+bbbbbbbb")})
-	if v := view(); v.Upgrade.Phase != "done" || v.Upgrade.Mode != "now" || v.Upgrade.Error != "" {
-		t.Fatalf("result recorded by the restarted console %+v", v.Upgrade)
+	if up := restarted.Status(node.Node.ID).Upgrade; up == nil || up.Phase != "done" || up.Mode != "now" || up.Error != "" {
+		t.Fatalf("result recorded by the restarted console %+v", up)
+	}
+	// read once per console, not once per Status (the node list calls it for every node)
+	if _, err := store.Exec(w.ctx, w.db.Pool, `UPDATE at_nodes SET upgrade = NULL WHERE id = $1`, node.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+	if up := restarted.Status(node.Node.ID).Upgrade; up == nil || up.Phase != "done" {
+		t.Fatalf("Status read the database again %+v", up)
 	}
 	report("failed", 0, "sha256 mismatch")
 	if v := view(); v.Upgrade.Phase != "failed" || v.Upgrade.Error != "sha256 mismatch" {
