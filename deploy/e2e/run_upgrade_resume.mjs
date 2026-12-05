@@ -100,9 +100,17 @@ function transcript(s) {
   const projects = join(claudeDir, "projects");
   for (const d of readdirSync(projects)) {
     const f = join(projects, d, `${s.sdk}.jsonl`);
-    if (existsSync(f)) return readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
+    if (!existsSync(f)) continue;
+    const lines = readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return { broken: l.slice(0, 120) }; } });
+    lines.broken = lines.filter((l) => l.broken !== undefined).map((l) => l.broken); // a line cut by a killed writer
+    return lines;
   }
   return [];
+}
+
+/** Every transcript line is whole JSON (no writer was killed halfway through a line). */
+function checkWhole(item, lines) {
+  note(item, (lines.broken ?? []).length === 0, `transcript lines all whole JSON (${lines.length} lines): ${JSON.stringify(lines.broken ?? [])}`);
 }
 
 /** How many times text reached the model as input: user lines (not tool results) and queued-command attachments. */
@@ -232,6 +240,7 @@ async function upgrade(c, st) {
   note("3-mcp", true, "the dev called complete_task after the restart (platform MCP rebound)");
   const devLines = transcript(session(t.id, "dev-1") ?? dev);
   checkMidTurn("2-midturn", done, devLines, mid, k);
+  checkWhole("2-transcript", devLines);
   const leadLines = transcript(session(t.id, "lead") ?? lead);
   const m = arrivals(leadLines, drain);
   note("2-drain", m === 1, `held message in the lead's transcript ${m} time(s)`);
@@ -295,6 +304,7 @@ async function sigkill(c, st, launcher) {
   note("3-git", Boolean(done.pushed), "git push after the restart works");
   const devLines = transcript(session(t.id, "dev-1") ?? dev);
   checkMidTurn("2-midturn-sigkill", done, devLines, mid, k);
+  checkWhole("2-transcript", devLines);
   const dups = duplicateUuids(devLines);
   note("1-orphans", dups.length === 0, `no uuid written twice to the dev's transcript (one CLI): ${JSON.stringify(dups)}`);
   const cut = cutResult(devLines, k);
