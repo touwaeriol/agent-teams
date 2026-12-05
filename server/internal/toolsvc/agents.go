@@ -28,6 +28,16 @@ type Runs interface {
 	Wait(ctx context.Context, tx *core.Tx, t core.Thread, in protocol.WaitAgentsInput) (protocol.WaitAgentsResult, error)
 	Report(ctx context.Context, tx *core.Tx, run core.AgentRun, in protocol.ReportResultInput) (protocol.ReportResultResult, error)
 	Progress(ctx context.Context, tx *core.Tx, run core.AgentRun, text string) error
+	Blocker(ctx context.Context, q core.DB, t core.Thread) (string, error)
+}
+
+// runsBlocker is why open runs (or a merge_branch in CI) keep the thread from ending; "" when none
+// do or no run engine is wired.
+func (s *Service) runsBlocker(ctx context.Context, tx *core.Tx, t core.Thread) (string, error) {
+	if s.Runs == nil {
+		return "", nil
+	}
+	return s.Runs.Blocker(ctx, tx, t)
 }
 
 // runErrors are agentrun's refusals: explanations for the model, not faults.

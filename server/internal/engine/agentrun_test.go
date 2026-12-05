@@ -348,12 +348,14 @@ func TestRunTimeout(t *testing.T) {
 }
 
 // TestRunsBlockFinishAndEndWithThread: finish does not end the thread while a run is open (queued
-// ones too) and says why; closing the thread cancels every open run without sending their results.
+// ones too) and says why, ahead of the plan still open; closing the thread cancels every open run
+// without sending their results.
 func TestRunsBlockFinishAndEndWithThread(t *testing.T) {
 	rt := startLifeTeam(t, 1, nil)
+	rt.lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "两个文件", "status": "doing"}}})
 	rt.spawn(t, "在跑")
 	rt.spawn(t, "排队")
-	if res := rt.lead.call("finish", map[string]any{"summary": "完成"}); !strings.Contains(text(res), "sub-agents are still running: a1, a2") {
+	if res := rt.lead.call("finish", map[string]any{"summary": "完成"}); !res.Ok || !strings.Contains(text(res), "cannot end yet: sub-agents are still running: a1, a2") {
 		t.Fatalf("finish with open runs: %+v", res)
 	}
 	rt.b.must(200, "POST", "/api/threads/"+rt.thread.ID+"/complete", map[string]any{}, nil)

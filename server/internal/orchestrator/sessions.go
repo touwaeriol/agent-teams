@@ -833,7 +833,7 @@ type prepareOpts struct {
 // thread branch when it exists in that repository, else from the thread's base there.
 func (o *Orchestrator) prepareRepo(ctx context.Context, tx *core.Tx, env sessionEnv, nodeID string, r ghops.Repo, opts prepareOpts) (string, error) {
 	p := PathsOf(env.emp, env.thread)
-	base := orDefault(runBaseOf(env.emp, r.Slug), o.startPoint(ctx, tx, *env.thread, r))
+	base := orDefault(runBaseOf(env.emp, *env.thread, r.Slug), o.startPoint(ctx, tx, *env.thread, r))
 	mode := protocol.GitPrepareMode(orDefault(env.project.WorkMode, "worktree"))
 	job := core.NewID("g")
 	cwd := o.CheckoutCwd(ctx, tx, env.emp, *env.thread, r.Slug, len(env.repos))

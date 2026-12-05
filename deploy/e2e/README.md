@@ -60,5 +60,10 @@ node --test deploy/e2e/localgh.test.mjs            # the emulator's own tests
 | `run_attachments.mjs` | #58 attachments without real AI: `attachments_daemon.mts` runs the real daemon (this repository's `node/`, or `--old-src` for an older one with its `node_modules`) under tsx with the test stand-in for the Agent SDK, which calls platform tools on `@@use <tool> <json>` lines and runs `@@sh <cmd>` lines in the session directory; prompts are logged to `prompts.jsonl`. Needs the control plane with `AGENT_TEAMS_S3_*` (e.g. the real RustFS) and `--sql <cmd>` when not on the compose stack. Phases: `main` (browser-style multipart upload of a 30 MB PDF and a 42 MB zip, coordinator `forward_to_thread`, lead `update_plan` + `assign_task` with both, the member's `.attachments/` copies match by sha256), `legacy` (an old daemon gets PNG + small PDF as images, the rest named, text inline, no schema rejection), `expire` (console with `AGENT_TEAMS_ATTACHMENT_TTL=1m`: a message queued while the node is away arrives after expiry with 附件已过期, 410s). Projects and nodes are deleted afterwards unless `--keep`. Results: `docs/v2/attachments-rollout.md` §8 |
 | `screenshots.cjs` | Main, thread panel, full thread page, Office, Team, Nodes at deviceScaleFactor 2 (signs in once: `/auth/login` is rate limited per account) |
 
+Without docker (a node container): run PostgreSQL, `localgh.mjs` and `atctl migrate up` / `atctl serve` natively (no
+`VALKEY_URL`, `NODE_DIST_DIR` = a directory with the `npm run pack` tarball and its `.sha256`), point `E2E_ENV_FILE` at an env
+file with `AGENT_TEAMS_PUBLIC_URL`, `E2E_GIT_ROOT` and `E2E_PSQL=<cmd> <database url>` (a command that takes the query last and
+prints rows like `psql -At`); `sql()` in `harness.mjs` then uses it instead of `compose exec psql`.
+
 With no CI on the test repository the merge queue waits `appear_timeout_s` (300 s) and then
 passes (`on_missing: pass`), so a full run takes about 7 minutes.
