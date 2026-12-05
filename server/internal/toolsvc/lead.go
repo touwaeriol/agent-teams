@@ -415,6 +415,14 @@ func (s *Service) finish(ctx context.Context, tx *core.Tx, c *call) (Result, err
 	if err := openSubthreadsRefusal(ctx, tx, t); err != nil {
 		return Result{}, err
 	}
+	// Open runs are said first: the plan is ticked off after their results, so "work is still open" would mislead.
+	blocker, err := s.runsBlocker(ctx, tx, t)
+	if err != nil {
+		return Result{}, err
+	}
+	if blocker != "" {
+		return okText("The thread cannot end yet: " + blocker + ". Their results wake you; call finish again once they are in."), nil
+	}
 	dropped, err := s.dropIdleTasks(ctx, tx, t)
 	if err != nil {
 		return Result{}, err
@@ -609,7 +617,7 @@ func openWork(ctx context.Context, tx *core.Tx, t core.Thread) error {
 		}
 	}
 	if len(open) > 0 {
-		return refuse("work is still open: %s. Finish it (or wrap it up with update_plan / cancel_task) before calling finish", strings.Join(open, ", "))
+		return refuse("work is still open: %s. Finish it (or wrap it up with update_plan) before calling finish", strings.Join(open, ", "))
 	}
 	return nil
 }
