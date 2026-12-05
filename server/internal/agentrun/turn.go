@@ -48,7 +48,7 @@ func (e *Engine) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionCont
 		return nil
 	}
 	run, err := core.LockAgentRun(ctx, tx, sc.Employee.Run.UserID, sc.Employee.Run.ID)
-	if err != nil || !working(run.Status) {
+	if err != nil || !working(run.Status) || halted(run) { // paused: Resume sends it on
 		return ignoreMissing(err)
 	}
 	if verdict == TurnFailed {
@@ -78,7 +78,7 @@ func (e *Engine) turnFailed(ctx context.Context, tx *core.Tx, run core.AgentRun)
 // of quota is handed off to another node with quota (leaveNode).
 func (e *Engine) SessionLost(ctx context.Context, tx *core.Tx, run core.AgentRun, kind string) error {
 	run, err := core.LockAgentRun(ctx, tx, run.UserID, run.ID)
-	if err != nil || !working(run.Status) {
+	if err != nil || !working(run.Status) || halted(run) { // paused: Resume reopens it
 		return ignoreMissing(err)
 	}
 	ek := lostKind(kind)
@@ -224,7 +224,7 @@ func (e *Engine) PushDone(ctx context.Context, tx *core.Tx, meta map[string]any,
 		}
 	}
 	run, err := core.LockAgentRun(ctx, tx, str(meta["user_id"]), str(meta["run_id"]))
-	if err != nil || !working(run.Status) {
+	if err != nil || !working(run.Status) || halted(run) { // paused: it hands in after Resume
 		return ignoreMissing(err)
 	}
 	if live, err := core.LiveSession(ctx, tx, run.ID); err == nil && live.InTurn {
