@@ -17,6 +17,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
+	"github.com/touwaeriol/agent-teams/server/internal/kv"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/office"
@@ -86,6 +87,8 @@ type Orchestrator struct {
 	// delivered, as for a session.delivered from the node (set by the engine: a task brief
 	// starts its task); nil = nothing.
 	Delivered func(ctx context.Context, tx *core.Tx, m core.Message, sessionID string) error
+	// KV keeps short-lived session marks (modeldown.go; set by the engine, in-process by default).
+	KV kv.KV
 	// BusyRetry is how long a session.open refused with busy waits before it is sent again
 	// (CommandRejected; DefaultBusyRetry).
 	BusyRetry time.Duration
@@ -95,6 +98,7 @@ type Orchestrator struct {
 func New(cs *core.Store, st *store.Store, gw *nodegw.Gateway, se *status.Engine, gh *ghops.GitHub, reg *office.Registry,
 	log *slog.Logger) *Orchestrator {
 	return &Orchestrator{core: cs, store: st, gw: gw, status: se, gh: gh, office: reg, log: log, BusyRetry: DefaultBusyRetry,
+		KV:          kv.NewMemory(),
 		Kick:        func(context.Context, string) {},
 		ThreadEnded: func(context.Context, string) {},
 		Rules:       func(context.Context, core.DB, string, *string, string) ([]string, error) { return nil, nil },

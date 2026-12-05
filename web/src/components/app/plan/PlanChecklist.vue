@@ -2,8 +2,8 @@
 import { $t } from "@/i18n";
 /**
  * A plan as a checklist card (like Claude's todo card): one line per step with its status
- * icon. Collapsed, it shows only the current step (first doing, else first todo; when nothing
- * is left, "全部完成" if every step is done, else "已结束") and the progress x/y.
+ * icon. Collapsed, it is one tappable line "x/y · 当前：<step>" (current step: first doing, else
+ * first todo; when nothing is left "x/y · 已完成" if every step is done, else "x/y · 已结束").
  *
  * Props: `steps` (status is a string: todo / doing / done / failed / skipped, anything else
  * renders as todo); `collapsible` (default true; false hides 收起 and always shows every step);
@@ -21,10 +21,11 @@ import { $t } from "@/i18n";
  * the list shows all too. Showing all is `showAll` with `update:showAll` (v-model:showAll,
  * `defaultShowAll` when unbound); new steps never reset it. Folded (current step only) is unchanged.
  */
-import { CircleSlash } from "lucide-vue-next";
+import { ChevronDown, CircleSlash } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { currentStep, stepsProgress } from "@/lib/threadList";
 import { cn } from "@/lib/utils";
+import { planSummary } from "./fold";
 import { CircleDone, stepLook } from "./steps";
 
 export interface PlanStep {
@@ -87,6 +88,7 @@ const hiddenCount = computed(() => (overLimit.value && !allShown.value ? props.s
 /** Nothing left and every step done; otherwise (some failed / skipped) the plan merely ended. */
 const allDone = computed(() => props.steps.every((s) => s.status === "done"));
 const progress = computed(() => stepsProgress(props.steps).label);
+const summary = computed(() => planSummary(props.steps));
 </script>
 
 <template>
@@ -117,21 +119,24 @@ const progress = computed(() => stepsProgress(props.steps).label);
         {{ allShown ? $t("收起（只显示 {limit} 条）", { limit }) : $t("查看更多（还有 {hiddenCount} 条）", { hiddenCount }) }}
       </button>
     </div>
-    <div v-if="!isOpen" class="flex items-start gap-2.5 px-4 pb-1 pt-3" data-current>
-      <template v-if="current">
-        <component :is="stepLook(current.status).icon" :size="16" :class="cn('mt-0.5 shrink-0', stepLook(current.status).iconClass)" :aria-label="stepLook(current.status).label" role="img" />
-        <span :class="cn('min-w-0 flex-1 truncate', stepLook(current.status).textClass)" :title="current.title">{{ current.title }}</span>
-      </template>
-      <template v-else>
-        <CircleDone v-if="allDone" :size="16" class="mt-0.5 shrink-0 text-muted-foreground" :aria-label="$t('已完成')" />
-        <CircleSlash v-else :size="16" class="mt-0.5 shrink-0 text-muted-foreground" :aria-label="$t('已结束')" role="img" />
-        <span class="min-w-0 flex-1 text-muted-foreground" :data-finished="allDone ? 'done' : 'ended'">{{ allDone ? $t("全部完成") : $t("已结束") }}</span>
-      </template>
-    </div>
-    <div v-if="collapsible" class="flex items-center justify-between px-4 pb-2 pt-0.5 text-[12px] text-muted-foreground">
+    <button
+      v-if="!isOpen"
+      type="button"
+      class="flex w-full items-center gap-2.5 rounded-2xl px-4 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      :aria-expanded="false"
+      data-current
+      @click="toggle"
+    >
+      <component :is="stepLook(current.status).icon" v-if="current" :size="16" :class="cn('shrink-0', stepLook(current.status).iconClass)" :aria-label="stepLook(current.status).label" role="img" />
+      <CircleDone v-else-if="allDone" :size="16" class="shrink-0 text-muted-foreground" :aria-label="$t('已完成')" />
+      <CircleSlash v-else :size="16" class="shrink-0 text-muted-foreground" :aria-label="$t('已结束')" role="img" />
+      <span :class="cn('min-w-0 flex-1 truncate', current ? 'text-foreground' : 'text-muted-foreground')" :title="summary" :data-finished="current ? undefined : allDone ? 'done' : 'ended'">{{ summary }}</span>
+      <ChevronDown :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
+    </button>
+    <div v-else-if="collapsible" class="flex items-center justify-between px-4 pb-2 pt-0.5 text-[12px] text-muted-foreground">
       <span class="tabular-nums" data-plan-progress>{{ progress }}</span>
-      <button type="button" class="rounded px-1 py-0.5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" :aria-expanded="isOpen" @click="toggle">
-        {{ isOpen ? $t("收起") : $t("展开") }}
+      <button type="button" class="rounded px-1 py-0.5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" :aria-expanded="true" @click="toggle">
+        {{ $t("收起") }}
       </button>
     </div>
   </section>
