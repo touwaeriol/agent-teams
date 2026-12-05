@@ -74,6 +74,7 @@ const CASES: [string, ThreadView, { phase: string; group: ListGroupId; label: st
   ["lead crashed", thread(1, { members: [person("lead-1", "broken")] }), { phase: "lead_down", group: "waiting", label: "等你处理" }],
   ["lead waiting on others", thread(1, { members: [person("lead-1", "waiting")], lead_last: replied }), { phase: "lead_waiting", group: "active", label: "进行中" }],
   ["lead asked the coordinator (no card for the user)", thread(1, { members: [person("lead-1", "raising_hand")], lead_last: replied }), { phase: "lead_waiting", group: "active", label: "进行中" }],
+  ["sub-agents still running after the lead's turn", thread(1, { members: [leadIdle], counts: counts({ runs_open: 2 }), lead_last: replied }), { phase: "runs", group: "active", label: "进行中" }],
   ["tasks claimed / in review / merging", thread(1, { members: [leadIdle, person("dev-1", "waiting")], counts: counts({ tasks_total: 3, tasks_open: 3 }), lead_last: replied }), { phase: "tasks", group: "active", label: "进行中" }],
   [
     "lead replied, nothing left (#20)",
@@ -170,6 +171,8 @@ describe("threadPhase", () => {
     expect(threadPhase(thread(1, { status: "review", merge_policy: "pr", counts: counts({ tasks_open: 1 }) })).note).toBe("等检查通过，还有 1 个小任务没结束");
     expect(threadPhase(thread(1, { status: "review", merge_policy: "pr", pr_state: "merged" })).note).toBe("已合并，等组长收尾");
     expect(threadPhase(thread(1, { counts: counts({ tasks_open: 1 }) })).note).toBe("等成员处理任务");
+    expect(threadPhase(thread(1, { status: "review", merge_policy: "pr", counts: counts({ tasks_open: 1, runs_open: 2 }) })).note).toBe("等检查通过，还有 1 个小任务、2 个子代理没结束");
+    expect(threadPhase(thread(1, { counts: counts({ runs_open: 2 }), lead_last: replied })).note).toBe("等子代理完成（2 个在跑）");
     expect(threadPhase(thread(1, { lead_last: { text: "好了", at: "" } })).note).toBe("组长已回复，等你回复");
     expect(threadPhase(thread(1)).note).toBe("组长正在阅读任务");
     expect(threadPhase(thread(1, { status: "queued", queue_position: 2 })).note).toBe("排队中，前面还有 2 个");

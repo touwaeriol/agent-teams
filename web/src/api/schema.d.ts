@@ -5734,6 +5734,11 @@ export interface components {
             main_total: number;
             /** Format: int64 */
             questions_open: number;
+            /**
+             * Format: int64
+             * @description Sub-agent runs not in a final state (queued, starting, running or interrupted)
+             */
+            runs_open: number;
             /** Format: int64 */
             tasks_done: number;
             /**
