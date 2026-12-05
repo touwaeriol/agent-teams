@@ -97,6 +97,17 @@ func leadReplies(t *testing.T, w *world, threadID string) []string {
 	return out
 }
 
+// finalReports are the leads' final reports (finish summaries, meta final_report) in w, oldest first.
+func finalReports(t *testing.T, w *world) []string {
+	t.Helper()
+	var out []string
+	if err := w.e.Core.Pool.Gorm(w.ctx).Table("at_messages").Where("role = 'leader' AND (meta->>'final_report')::boolean").
+		Order("id").Pluck("content", &out).Error; err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // stays fails when the thread leaves status within d (a few merge loop ticks).
 func (c *acceptCase) stays(t *testing.T, status string, d time.Duration) core.ThreadView {
 	t.Helper()
@@ -152,6 +163,9 @@ func finishInTurn(t *testing.T, lead *fakeAgent, summary, reply string, status f
 	res := lead.mustCall("finish", map[string]string{"summary": summary})
 	if !strings.Contains(text(res), "The end conditions hold") {
 		t.Fatalf("finish result %q", text(res))
+	}
+	if r := finalReports(t, lead.w); len(r) == 0 || r[len(r)-1] != strings.TrimSpace(summary) {
+		t.Fatalf("final report not recorded before the result: %q", r)
 	}
 	time.Sleep(400 * time.Millisecond)
 	if st := status(); st == "done" {
@@ -293,7 +307,7 @@ func TestFinishThenFinalReply(t *testing.T) {
 	planDone(tm.lead)
 	status := func() string { st, _ := threadStatus(tm); return st }
 	finishInTurn(t, tm.lead, "调研结论：方案 A\n细节", "最终汇报：方案 A 更好", status)
-	if r := leadReplies(t, tm.w, tm.thread.ID); len(r) == 0 || r[len(r)-1] != "最终汇报：方案 A 更好" {
+	if r := leadReplies(t, tm.w, tm.thread.ID); len(r) < 2 || r[len(r)-2] != "调研结论：方案 A\n细节" || r[len(r)-1] != "最终汇报：方案 A 更好" {
 		t.Fatalf("final reply not recorded: %q", r)
 	}
 	if note := doneNote(t, tm.w, tm.projectID); !strings.HasSuffix(note, "] 调研结论：方案 A") {
@@ -385,6 +399,9 @@ func TestFinishBeforeChecksPass(t *testing.T) {
 	if !strings.Contains(text(res), "cannot end yet: the PR checks have not passed yet") {
 		t.Fatalf("finish result %q", text(res))
 	}
+	if r := finalReports(t, c.w); len(r) != 0 {
+		t.Fatalf("blocked finish recorded a final report: %q", r)
+	}
 	finalReply(lead, "等 CI 结果")
 	c.stays(t, "review", 800*time.Millisecond)
 	c.checks("success")
@@ -416,6 +433,9 @@ func TestResubmitAfterReject(t *testing.T) {
 	if got := text(res); !strings.Contains(got, "waiting for the user's acceptance on the page") || strings.Contains(got, "可以收尾") ||
 		strings.Contains(got, "cannot end yet") {
 		t.Fatalf("finish result %q", text(res))
+	}
+	if r := leadReplies(t, c.w, c.thread.ID); len(r) == 0 || r[len(r)-1] != "又改好了" || len(finalReports(t, c.w)) != 1 {
+		t.Fatalf("waiting for acceptance: final report not recorded: %q", r)
 	}
 	c.accept(t)
 	v := c.waitFor(t, "merged", func(v core.ThreadView) bool { return v.Status == "done" })

@@ -142,23 +142,29 @@ func (s *Service) finish(ctx context.Context, tx *core.Tx, c *call) (Result, err
 	case finishDelivered:
 		note += "The changes are on the thread branch " + t.Branch + " of a standalone Git repository (no PRs there: pushing the thread branch delivers them); name the branch in the final report. "
 	case finishNeedsPR:
-		return Result{Later: func(ctx context.Context) Result { return s.finishAbsorbed(ctx, t.ID, note) }}, nil
+		return Result{Later: func(ctx context.Context) Result { return s.finishAbsorbed(ctx, c.emp(), t.ID, summary, note) }}, nil
 	}
 	if answer != "" {
 		note += answer + " "
 	}
 	// After the commit, in its own transaction: the end waits for this turn (the lead's final
 	// reply after finish is recorded first), so the tool result always goes out.
-	return Result{Later: func(ctx context.Context) Result { return s.requestEnd(ctx, t.ID, note) }}, nil
+	return Result{Later: func(ctx context.Context) Result { return s.requestEnd(ctx, c.emp(), t.ID, summary, note) }}, nil
 }
 
 // requestEnd asks the platform to end the thread now (FinishCalled) and says whether it ends
 // after this turn or what still blocks it. Nothing ends a thread by itself afterwards: the lead
-// is reminded once the conditions hold and calls finish again.
-func (s *Service) requestEnd(ctx context.Context, threadID, note string) Result {
+// is reminded once the conditions hold and calls finish again. Unless blocked, the summary goes
+// on the thread as the lead's final report before the result (so before the turn's end ends it).
+func (s *Service) requestEnd(ctx context.Context, lead core.Employee, threadID, summary, note string) Result {
 	blocker, err := s.deliv.FinishCalled(ctx, threadID)
 	if err != nil {
 		return failure(err)
+	}
+	if blocker == "" || delivery.WaitsForUser(blocker) {
+		if err := s.core.InTx(ctx, func(tx *core.Tx) error { return s.orch.RecordFinalReport(ctx, tx, lead, summary) }); err != nil {
+			return failure(err)
+		}
 	}
 	if blocker == "" {
 		res := okText(note + "The end conditions hold: write the final report to the user as the last reply of this turn; when this turn ends the thread ends (done) and your and the members' sessions close.")
@@ -179,7 +185,7 @@ func (s *Service) requestEnd(ctx context.Context, threadID, note string) Result 
 // in their base already (merged another way, such as a member branch's own PR) are forgotten, and
 // when none is left the end is requested as for a thread without changes; otherwise the lead
 // opens the PR.
-func (s *Service) finishAbsorbed(ctx context.Context, threadID, note string) Result {
+func (s *Service) finishAbsorbed(ctx context.Context, lead core.Employee, threadID, summary, note string) Result {
 	left, err := s.deliv.ForgetAbsorbed(ctx, threadID)
 	if err != nil {
 		return failure(err)
@@ -188,7 +194,7 @@ func (s *Service) finishAbsorbed(ctx context.Context, threadID, note string) Res
 		return okText(note + "The thread has code changes and no PR yet (" + strings.Join(left, ", ") +
 			"): call open_pr(title, body), wait for the checks (and the merge or acceptance, as the project is set up), and once you get the \"可以收尾\" reminder write the final report and call finish again.")
 	}
-	return s.requestEnd(ctx, threadID, note+"Everything on the thread branch is already in the base branch (merged another way), so no PR is needed. ")
+	return s.requestEnd(ctx, lead, threadID, summary, note+"Everything on the thread branch is already in the base branch (merged another way), so no PR is needed. ")
 }
 
 // What finish does besides recording the summary.
