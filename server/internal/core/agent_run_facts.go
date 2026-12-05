@@ -22,3 +22,19 @@ func AgentRunFactsOf(ctx context.Context, q DB, threadID string) (map[string]Age
 	}
 	return out, err
 }
+
+// OfficeRun is a run on the office's desks: which definition runs it, in which thread.
+type OfficeRun struct {
+	Handle   string `json:"handle"`
+	DefKind  string `json:"def_kind" enum:"employee,role"`
+	DefName  string `json:"def_name"`
+	ThreadNo int    `json:"thread_no"`
+	Status   string `json:"status"`
+}
+
+// OfficeRuns lists the project's runs not in a final state, oldest first.
+func OfficeRuns(ctx context.Context, q DB, projectID string) ([]OfficeRun, error) {
+	return find[OfficeRun](q.Gorm(ctx).Table("at_agent_runs r").Joins("JOIN at_threads t ON t.id = r.thread_id").
+		Select("r.handle, r.def_kind, r.def_name, t.no AS thread_no, r.status").
+		Where("r.project_id = ? AND r.status IN ?", projectID, RunOpen).Order("r.created_at, r.id"))
+}

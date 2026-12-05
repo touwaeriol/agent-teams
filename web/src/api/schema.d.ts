@@ -3102,7 +3102,7 @@ export interface components {
             read_only: boolean;
             repos: components["schemas"]["RunRepo"][] | null;
             /** @description Once final (or reported): summary, commits, checks */
-            result: components["schemas"]["AgentResult"];
+            result?: components["schemas"]["AgentResult"];
             runtime: string;
             /** @description Live output: GET /api/sessions/{sid}/stream */
             session_id: string | null;
@@ -3143,7 +3143,7 @@ export interface components {
             queue_reason: string;
             read_only: boolean;
             /** @description Once final (or reported): summary, commits, checks */
-            result: components["schemas"]["AgentResult"];
+            result?: components["schemas"]["AgentResult"];
             runtime: string;
             /** @description Live output: GET /api/sessions/{sid}/stream */
             session_id: string | null;
@@ -4770,6 +4770,15 @@ export interface components {
             usage_supported: boolean;
             version: string;
         };
+        OfficeRun: {
+            /** @enum {string} */
+            def_kind: "employee" | "role";
+            def_name: string;
+            handle: string;
+            status: string;
+            /** Format: int64 */
+            thread_no: number;
+        };
         OfficeSnapshot: {
             board: components["schemas"]["Board"];
             /** @description By thread number */
@@ -4783,6 +4792,8 @@ export interface components {
             layout_version: string;
             merge_queue: components["schemas"]["MergeEntryView"][] | null;
             nodes: components["schemas"]["NodeBrief"][] | null;
+            /** @description Sub-agent runs not in a final state (desk tags) */
+            runs: components["schemas"]["OfficeRun"][] | null;
             threads: components["schemas"]["ThreadView"][] | null;
         };
         OpenPRInputBody: {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 通用: name and icon, intro, models, auto-resume, archive, delete (项目指令 lives in 记忆).
+// 通用: name and icon, intro, models, auto-resume, sub-agents per thread, archive, delete (项目指令 lives in 记忆).
 import { $t } from "@/i18n";
 import { Archive, ArchiveRestore } from "lucide-vue-next";
 import type { ProjectView } from "@/api/views";
@@ -33,6 +33,16 @@ const update = useUpdate(() => props.project.id);
       :checked="project.auto_resume"
       @change="(v: boolean) => update.mutate({ auto_resume: v })"
     />
+    <Row :title="$t('单讨论串子代理上限')" :desc="$t('一个讨论串同时运行的子代理最多几个，多出来的排队（项目总数不超过编制合计）。')">
+      <el-input-number
+        :model-value="project.agent_runs_per_thread"
+        :min="1"
+        :max="50"
+        size="small"
+        :aria-label="$t('单讨论串子代理上限')"
+        @change="(v: number | undefined) => v && v !== project.agent_runs_per_thread && update.mutate({ agent_runs_per_thread: v })"
+      />
+    </Row>
     <Row :title="$t('归档项目')" :desc="project.archived ? $t('已归档：侧栏收在“已归档”里。') : $t('从侧栏收起，随时可以恢复。')">
       <el-button size="small" @click="update.mutate({ archived: !project.archived })">
         <ArchiveRestore v-if="project.archived" /><Archive v-else />

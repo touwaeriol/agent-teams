@@ -568,8 +568,7 @@
           "error_kind",
           "created_at",
           "started_at",
-          "finished_at",
-          "result"
+          "finished_at"
         ],
         "type": "object"
       },
@@ -732,8 +731,7 @@
           "error_kind",
           "created_at",
           "started_at",
-          "finished_at",
-          "result"
+          "finished_at"
         ],
         "type": "object"
       },
@@ -5890,6 +5888,39 @@
         ],
         "type": "object"
       },
+      "OfficeRun": {
+        "additionalProperties": false,
+        "properties": {
+          "def_kind": {
+            "enum": [
+              "employee",
+              "role"
+            ],
+            "type": "string"
+          },
+          "def_name": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "thread_no": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "handle",
+          "def_kind",
+          "def_name",
+          "thread_no",
+          "status"
+        ],
+        "type": "object"
+      },
       "OfficeSnapshot": {
         "additionalProperties": false,
         "properties": {
@@ -5946,6 +5977,16 @@
               "null"
             ]
           },
+          "runs": {
+            "description": "Sub-agent runs not in a final state (desk tags)",
+            "items": {
+              "$ref": "#/components/schemas/OfficeRun"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "threads": {
             "items": {
               "$ref": "#/components/schemas/ThreadView"
@@ -5965,6 +6006,7 @@
           "nodes",
           "merge_queue",
           "ci",
+          "runs",
           "last_event_id"
         ],
         "type": "object"

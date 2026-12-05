@@ -55,7 +55,7 @@ type AgentRunView struct {
 	CreatedAt   time.Time             `json:"created_at"`
 	StartedAt   *time.Time            `json:"started_at"`
 	FinishedAt  *time.Time            `json:"finished_at"`
-	Result      *protocol.AgentResult `json:"result" doc:"Once final (or reported): summary, commits, checks"`
+	Result      *protocol.AgentResult `json:"result,omitempty" doc:"Once final (or reported): summary, commits, checks"`
 }
 
 // AgentRunDetail is a run with its instruction, result and the tail of its output.

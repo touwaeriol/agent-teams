@@ -67,7 +67,7 @@ describe("ThreadMenu items", () => {
     const w = mountWith(ThreadMenu, { thread: thread(2, { status: "running" }), withViews: true, fullHref: "/projects/p1/threads/2/full", nav: { prev: "/a", next: null } });
     await openMenu(w);
     const text = menuText();
-    for (const label of ["上一个讨论串", "下一个讨论串", "在新窗口中打开", "全屏打开", "复制链接", "任务", "交付物", "成员", "重命名", "置顶", "添加提醒", "标记为已解决", "暂停", "归档", "发送反馈", "删除"])
+    for (const label of ["上一个讨论串", "下一个讨论串", "在新窗口中打开", "全屏打开", "复制链接", "子代理", "交付物", "成员", "重命名", "置顶", "添加提醒", "标记为已解决", "暂停", "归档", "发送反馈", "删除"])
       expect(text.some((t) => t.startsWith(label)), label).toBe(true);
     expect(text.some((t) => t.startsWith("重新打开") || t.startsWith("取消置顶") || t.startsWith("取消归档"))).toBe(false);
     const next = [...document.body.querySelectorAll(".el-dropdown-menu__item")].find((e) => e.textContent?.includes("下一个讨论串"))!;

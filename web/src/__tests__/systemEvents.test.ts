@@ -48,7 +48,7 @@ describe("eventOf", () => {
 describe("which events a page shows", () => {
   it("follows the display matrix", () => {
     expect([...PAGE_EVENTS.coordinator].sort()).toEqual(["check", "comment", "notice", "schedule", "thread_status", "wake"]);
-    expect([...PAGE_EVENTS.thread].sort()).toEqual(["check", "comment", "notice", "schedule", "thread_status", "wake"]);
+    expect([...PAGE_EVENTS.thread].sort()).toEqual(["agent", "check", "comment", "notice", "schedule", "thread_status", "wake"]);
     expect([...PAGE_EVENTS.session].sort()).toEqual(["notice", "schedule", "wake"]);
   });
   it("the project chat drops [Answer to qN] (the card shows it) and keeps everything else", () => {
