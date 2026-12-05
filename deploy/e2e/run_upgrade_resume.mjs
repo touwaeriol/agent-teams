@@ -8,17 +8,20 @@
 //            cut-turn note naming its last tool call, finishes and pushes; every message is in the
 //            transcripts once; Claude's resume answered the dangling tool_use as interrupted.
 //   sigkill  the same work and mid-turn message; the daemon process is killed with SIGKILL mid-step (the
-//            launcher restarts it); the dev resumes, gets the message once and finishes; the credential
-//            helper answers the new session secret and refuses the old one.
+//            launcher restarts it); its old CLI and tools are gone, the dev resumes, gets the message
+//            once and finishes. (The credential helper's new/old secret check of the first rounds read
+//            the CLI's environment and was dropped; cred.test.ts covers the stale-secret message.)
+//   card     (run on its own: it makes the dev ask) the dev waits on the user's approval card when the
+//            node updates (mode=now): the cancelled card's call gets the neutral maintenance denial.
 //   offline  the daemon is stopped, a message for the idle lead waits in the outbox past its expiry
 //            (expires_at moved back instead of waiting 10 minutes), the daemon comes back: the message
 //            is sent again under the same msg_id and reaches the lead once (G3).
 //   E2E_ENV_FILE=<scratch>/env NODE_PATH=<dir with pg> node deploy/e2e/run_upgrade_resume.mjs <scratch-dir> \
 //     --seed <unpacked release A with node_modules> --next <release B .tgz> [--model haiku] [--only upgrade,sigkill,offline]
 import { execFileSync, spawn } from "node:child_process";
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { daemonEnv, gitShow, login, nodeOnline, roleBody, sql } from "./harness.mjs";
+import { answerApprovals, ASK_ME, daemonEnv, gitShow, login, nodeOnline, roleBody, sql } from "./harness.mjs";
 import { check, readEnv, sleep, waitFor } from "./lib.mjs";
 
 const dir = process.argv[2];
@@ -174,6 +177,8 @@ function checkResume(item, t, after, k) {
   note(item, /节点维护|结果未知/.test(text ?? ""), "the note uses the new cut-turn wording");
   // input_digest keeps ~200 characters: the command's "cd <worktree> &&" prefix may push the file name out.
   note(item, /中断前最后一步：Bash（/.test(text ?? "") && /seq 120|step1-/.test(text), "the note names the last tool call (Bash … seq 120)");
+  const last = /中断前最后一步：(.*)/.exec(text ?? "")?.[1] ?? "";
+  note(item, !/"command":"cd \//.test(last), `the last step is not filled with a cd <worktree> prefix: ${last.slice(0, 200)}`);
 }
 
 /** The lead passes the dev a message while its long step runs; returns the code word once it is in the dev's runtime. */
@@ -201,6 +206,7 @@ async function upgrade(c, st) {
   // A message for the dev pushed into its running turn.
   const mid = await pushMidTurn(c, t, k);
   const lead = session(t.id, "lead");
+  const devPids = sessionPids(dev);
   const before = now();
   const from = release(st.nodeId);
   const served = join(env.NODE_DIST_DIR, basename(next));
@@ -217,6 +223,7 @@ async function upgrade(c, st) {
   note("2-drain", Boolean(held) && held.split("|")[1] === "", `message to the idle lead during the drain is held (delivered_at empty): ${held}`);
   await waitFor("the node runs release B", async () => release(st.nodeId) !== from && (await nodeOnline(c, st.nodeId)), { timeoutMs: 300_000, everyMs: 2000 });
   note("1-upgrade", true, `node updated ${from} → ${release(st.nodeId)} (on_deadline=now cut the dev's turn)`);
+  checkGone("1-upgrade-orphans", devPids, "the updated daemon");
   await waitFor("the held message arrives after the restart", async () => userMessage(t.id, drain).split("|")[1], { timeoutMs: 300_000 });
   await waitFor("the dev gets the resume note", async () => resumeNote(t.id, before), { timeoutMs: 300_000 });
   checkResume("1-upgrade", t, before, k);
@@ -234,23 +241,39 @@ async function upgrade(c, st) {
   note("4-interrupted", Boolean(cut?.is_error), `the cut call's result after the update: ${JSON.stringify(cut?.content ?? null).slice(0, 300)}`);
 }
 
-/** The cred helper environment of the claude process of a session (AT_CRED_*), from /proc. */
-function credEnv(sessionId) {
-  for (const pid of readdirSync("/proc").filter((p) => /^\d+$/.test(p))) {
-    let raw;
-    try { raw = readFileSync(`/proc/${pid}/environ`, "utf8"); } catch { continue; }
-    if (!raw.includes(`AT_CRED_SESSION=${sessionId}\0`)) continue;
-    const e = Object.fromEntries(raw.split("\0").filter(Boolean).map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]));
-    return { sock: e.AT_CRED_SOCK, session: e.AT_CRED_SESSION, secret: e.AT_CRED_SECRET };
-  }
-  return null;
+/** Every live process of a session: the CLI and the tools it runs work under the session's directory. */
+function sessionPids(s) {
+  const root = join(nodeDir, "root", s.cwd);
+  return readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((pid) => {
+    try {
+      return readlinkSync(`/proc/${pid}/cwd`).startsWith(root) && alive(pid);
+    } catch {
+      return false;
+    }
+  });
 }
 
-function askHelper(cred) {
-  const entry = join(nodeDir, "data", "agent-teams", "current", "node.mjs");
-  const r = execFileSync("bash", ["-c", `printf 'protocol=https\\nhost=github.com\\npath=local/hello.git\\n\\n' | "${process.execPath}" "${entry}" git-credential --socket "$1" --session "$2" --secret "$3" get 2>&1; echo "exit=$?"`,
-    "_", cred.sock, cred.session, cred.secret]).toString();
-  return r.replace(/password=.*/g, "password=<redacted>");
+/** Running, not a zombie. */
+function alive(pid) {
+  try {
+    return !/^\S+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+/** None of a session's processes from before the restart (the CLI and the tools it ran) is still alive. */
+function checkGone(item, pids, who) {
+  const left = pids.filter(alive);
+  const ps = left.length ? execFileSync("ps", ["-o", "pid,ppid,pgid,sid,lstart,args", "-p", left.join(",")]).toString() : "none left";
+  note(item, pids.length > 0 && left.length === 0, `${who} left none of the dev's ${pids.length} processes (CLI and its tools): ${ps}`);
+}
+
+/** uuids written more than once to a transcript (two CLIs on one session). */
+function duplicateUuids(lines) {
+  const seen = new Map();
+  for (const l of lines) if (l.uuid) seen.set(l.uuid, (seen.get(l.uuid) ?? 0) + 1);
+  return [...seen].filter(([, n]) => n > 1).map(([u]) => u);
 }
 
 async function sigkill(c, st, launcher) {
@@ -258,29 +281,61 @@ async function sigkill(c, st, launcher) {
   const t = await openThread(c, st, "sigkill mid-turn", k);
   const dev = await inLongStep(t, k);
   const mid = await pushMidTurn(c, t, k);
-  const old = credEnv(dev.id);
-  note("3-cred", Boolean(old), `old session secret found for ${dev.id}`);
+  const oldPids = sessionPids(dev);
   const before = now();
   const pid = daemonPid(launcher);
   process.kill(pid, "SIGKILL");
   note("1-sigkill", true, `daemon ${pid} killed with SIGKILL mid-step`);
   await waitFor("the launcher restarts the daemon", async () => { try { return daemonPid(launcher) !== pid && (await nodeOnline(c, st.nodeId)); } catch { return null; } }, { timeoutMs: 120_000 });
+  checkGone("1-orphans", oldPids, `the killed daemon (pgid ${pid})`);
   await waitFor("the dev gets the resume note", async () => resumeNote(t.id, before), { timeoutMs: 300_000 });
   checkResume("1-sigkill", t, before, k);
-  const fresh = await waitFor("the resumed dev's claude process", async () => { const e = credEnv(dev.id); return e && e.secret !== old?.secret && e; }, { timeoutMs: 300_000 });
-  const good = askHelper(fresh);
-  note("3-cred", good.includes("username=") && good.includes("exit=0"), `helper with the new secret: ${good.trim().replace(/\n/g, " ")}`);
-  if (old) {
-    const bad = askHelper({ ...old, sock: fresh.sock });
-    note("3-cred", !bad.includes("password="), `helper with the old secret: ${JSON.stringify(bad.trim())}`);
-  }
   const done = await finished(c, t, k);
   note("1-sigkill", Boolean(done.pushed), `the dev finished (${done.task.id} ${done.task.status}) and pushed step2 to ${done.branch}`);
   note("3-git", Boolean(done.pushed), "git push after the restart works");
   const devLines = transcript(session(t.id, "dev-1") ?? dev);
   checkMidTurn("2-midturn-sigkill", done, devLines, mid, k);
+  const dups = duplicateUuids(devLines);
+  note("1-orphans", dups.length === 0, `no uuid written twice to the dev's transcript (one CLI): ${JSON.stringify(dups)}`);
+  const cut = cutResult(devLines, k);
+  note("1-orphans", /interrupt/i.test(JSON.stringify(cut?.content ?? "")), `the cut command was not finished by the old CLI; its only result: ${JSON.stringify(cut?.content ?? null).slice(0, 160)}`);
   const synthetic = interrupted(devLines);
   note("4-interrupted", synthetic.length > 0, `SIGKILL: resume answered the dangling tool_use: ${JSON.stringify(synthetic.map((x) => x.content)).slice(0, 300)}`);
+}
+
+/**
+ * A dev that asks for its writes waits on the user's approval card when the node updates (mode=now):
+ * the daemon's shutdown cancels the card, and Claude gets the neutral maintenance denial, not
+ * "STOP … wait for the user". Then the card is answered and the dev finishes.
+ */
+async function card(c, st) {
+  await c.put("/api/roles", { roles: ROLES.map((r, i) => roleBody(r.role === "dev" ? { ...r, permission_mode: "ask" } : r, i, model)) });
+  await c.patch(`/api/projects/${st.projectId}`, { delivery: ASK_ME });
+  const k = `c${tag()}`;
+  const t = await c.post(`/api/projects/${st.projectId}/threads`, { title: "card at update",
+    brief: `Do these steps in order, one tool call per step, in your worktree:\n1. Write the file card-${k}.txt containing: card\n2. Call complete_task with a one-line summary.` });
+  const pending = await waitFor("the dev's write waits on a card", async () =>
+    ((await c.get(`/api/projects/${st.projectId}/waiting`)).questions ?? []).find((q) => q.kind === "approval" && JSON.stringify(q.detail ?? {}).includes(`card-${k}`)),
+  { timeoutMs: 600_000, everyMs: 2000 });
+  const dev = session(t.id, "dev-1");
+  const from = release(st.nodeId);
+  const served = join(env.NODE_DIST_DIR, basename(next));
+  copyFileSync(next, served);
+  utimesSync(served, new Date(), new Date());
+  await c.post(`/api/nodes/${st.nodeId}/upgrade`, { mode: arg("--card-mode", "wait_idle") }); // a turn that only waits on a card does not hold the drain
+  await waitFor("the node runs release B", async () => release(st.nodeId) !== from && (await nodeOnline(c, st.nodeId)), { timeoutMs: 300_000, everyMs: 2000 });
+  note("2-card", true, `node updated ${from} → ${release(st.nodeId)} while card ${pending.id} was open`);
+  const answered = new Map();
+  const task = await waitFor("the dev completes after the card is answered", async () => {
+    await answerApprovals(c, st.projectId, answered);
+    return ((await c.get(`/api/threads/${t.id}/tasks`)) ?? []).find((x) => x.claimed_by?.startsWith("dev") && ["review", "merging", "done"].includes(x.status));
+  }, { timeoutMs: 900_000, everyMs: 3000 });
+  note("2-card", true, `the dev finished (${task.id} ${task.status})`);
+  const results = transcript(session(t.id, "dev-1") ?? dev).flatMap((l) => (l.type === "user" && Array.isArray(l.message?.content) ? l.message.content : []))
+    .filter((x) => x.type === "tool_result" && x.is_error).map((x) => JSON.stringify(x.content));
+  note("2-card", results.some((r) => r.includes("节点维护，这次工具调用没有执行")), `the cancelled card's call got the neutral denial: ${results.join(" | ").slice(0, 400)}`);
+  const stop = results.filter((r) => r.includes("STOP what you are doing"));
+  note("2-card", stop.length === 0, `no "STOP … wait for the user" result (${stop.length})`);
 }
 
 async function offline(c, st, launcher) {
@@ -306,6 +361,8 @@ async function offline(c, st, launcher) {
 
 async function setup(c) {
   await c.put("/api/roles", { roles: ROLES.map((r, i) => roleBody(r, i, model)) });
+  const nodes = await c.get("/api/nodes"); // earlier runs' nodes count against the quota
+  for (const n of (nodes.nodes ?? nodes).filter((x) => x.name.startsWith("e2e-upgrade-"))) await c.call("DELETE", `/api/nodes/${n.id}`);
   const node = await c.post("/api/nodes", { name: `e2e-upgrade-${Date.now() % 100000}` });
   const conn = await c.post("/api/git/connections", { name: `local-${Date.now() % 100000}`, token: "ghp_e2eToken" });
   const project = await c.post("/api/projects", { name: `upgrade e2e ${Date.now() % 100000}`, repos: [{ repo: "local/hello", git_connection_id: conn.id }] });
@@ -330,7 +387,7 @@ async function main() {
   try {
     await waitFor("node online", () => nodeOnline(c, st.nodeId), { timeoutMs: 120_000 });
     check(true, `node online on release ${release(st.nodeId)} (agent SDK ${v.sdk}, ${v.cli})`);
-    const steps = { upgrade: () => upgrade(c, st), sigkill: () => sigkill(c, st, launcher), offline: async () => { launcher = await offline(c, st, launcher); } };
+    const steps = { upgrade: () => upgrade(c, st), sigkill: () => sigkill(c, st, launcher), card: () => card(c, st), offline: async () => { launcher = await offline(c, st, launcher); } };
     for (const name of only) {
       try {
         await steps[name]();
