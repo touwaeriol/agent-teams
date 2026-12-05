@@ -442,3 +442,12 @@ func FailInterruptedMerges(ctx context.Context, tx *Tx) ([]BranchMerge, error) {
 		updated_at = now() WHERE handle IS NOT NULL AND status = 'merging' RETURNING thread_id, handle`).Scan(&out).Error
 	return slices.Compact(out), err
 }
+
+// OpenBranchMerges lists the thread's merge_branch calls still merging or waiting for CI (their
+// handles, oldest first): the thread cannot finish under them.
+func OpenBranchMerges(ctx context.Context, q DB, threadID string) ([]string, error) {
+	var out []string
+	err := q.Gorm(ctx).Table("at_merge_queue").Where("thread_id = ? AND handle IS NOT NULL AND status IN ('merging', 'ci_running')", threadID).
+		Order("created_at").Pluck("handle", &out).Error
+	return out, err
+}
