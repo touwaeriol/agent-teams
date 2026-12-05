@@ -1378,6 +1378,22 @@
   },
   {
     "v": 2,
+    "type": "git.push",
+    "id": "c_01JD3V000000000000000000G",
+    "seq": 994,
+    "ts": "2026-11-14T12:03:02Z",
+    "body": {
+      "job_id": "g_04",
+      "project_id": "7a1c",
+      "repo": "owner/name",
+      "cwd": "projects/7a1c/threads/1/agent/a1/owner__name",
+      "refspec": "HEAD:refs/heads/thread/1/agent/a1",
+      "employee": "agent/a1",
+      "thread_no": 1
+    }
+  },
+  {
+    "v": 2,
     "type": "git.cleanup",
     "id": "c_01JD3V000000000000000000G",
     "seq": 994,

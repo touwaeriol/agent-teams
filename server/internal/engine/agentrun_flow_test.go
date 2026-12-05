@@ -95,20 +95,18 @@ func TestRunHandsInPushedCommits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var p struct {
-		JobID   string `json:"job_id"`
-		Refspec string
-		Repo    string
-	} // raw: the generated type's refspec pattern predates run branches
-	_ = json.Unmarshal(f.Body, &p)
+	var p protocol.GitPush
+	if err := f.Decode(&p); err != nil {
+		t.Fatalf("%v: %s", err, f.Body)
+	}
 	if p.Refspec != "HEAD:refs/heads/thread/1/agent/a1" || p.Repo != "o/r" {
-		t.Fatalf("push %s", f.Body)
+		t.Fatalf("push %+v", p)
 	}
 	if r := rt.runOf(t, "a1"); r.Status != core.RunRunning {
 		t.Fatalf("completed before its push reported: %s", r.Status)
 	}
 	sha := "c0ffee0123456789"
-	if _, err := rt.n.Send(ctx, protocol.TypeGitResult, protocol.GitResult{JobID: protocol.JobID(p.JobID), Ok: true, HeadSHA: &sha}); err != nil {
+	if _, err := rt.n.Send(ctx, protocol.TypeGitResult, protocol.GitResult{JobID: p.JobID, Ok: true, HeadSHA: &sha}); err != nil {
 		t.Fatal(err)
 	}
 	rt.lead.expectSend("[Agent a1 · completed] 改好了")
