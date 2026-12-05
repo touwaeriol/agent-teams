@@ -2,7 +2,7 @@
 
 状态：**第一期已实现**（2026-11-20，用户确认按 §12 的推荐做；节点怎么拿凭据后来改为 §5 的“直接交给员工的 git、隔离”）。实现与设计的出入见 §14；原型目录已删除，正式页面是设置 → “Git 仓库”（`web/src/pages/settings/GitRepos.vue`）。
 
-和 `remote-servers.md`（凭据只在主节点、信封加密、主机密钥固定）、`architecture.md` §8（分支、合并队列、CI、PR）和 §10.4（GitHub 凭证不落盘）一起读。
+和 `remote-servers.md`（凭据只在主节点、信封加密、主机密钥固定）、`architecture.md` §8（分支、merge_branch、CI、PR）和 §10.4（GitHub 凭证不落盘）一起读。
 
 ## 1. 一句话
 
@@ -137,8 +137,8 @@ credvault.GitCredAAD = "at-git-cred:v1 | <user_id> | <credential_id> | <kind> | 
 只有主节点上的三处代码会解开凭据，解开后只在内存里用完即弃：
 
 1. **测试连接**（§11.2）。
-2. 员工会话或节点作业按需领取（§5.2），以及主节点镜像同步上游、合并队列推送（§5.3）。
-3. **主节点 Git 引擎**做合并队列、建分支、合并讨论串（§8.2）。
+2. 员工会话或节点作业按需领取（§5.2），以及主节点镜像同步上游、merge_branch 推送（§5.3）。
+3. **主节点 Git 引擎**做 merge_branch、建分支、合并讨论串（§8.2）。
 
 都写审计（`at_audit_log`：`git_credential_create/update/delete`、`git_repo_create/update/delete/test`、`git_repo_host_key_pin/reset`）。
 
@@ -179,7 +179,7 @@ credvault.GitCredAAD = "at-git-cred:v1 | <user_id> | <credential_id> | <kind> | 
 
 ### 5.3 主节点自己的镜像
 
-合并队列、建/删讨论串分支在主节点上做（§8.2）：每个仓库一份裸镜像 `GIT_MIRROR_DIR/<repo_id>.git`，用保存的凭据和上游同步，合并后推回上游。镜像只是缓存，丢了从上游重建。
+merge_branch、建/删讨论串分支在主节点上做（§8.2）：每个仓库一份裸镜像 `GIT_MIRROR_DIR/<repo_id>.git`，用保存的凭据和上游同步，合并后推回上游。镜像只是缓存，丢了从上游重建。
 
 ## 6. 和现有 GitHub App 怎么共存
 
@@ -226,7 +226,7 @@ type Repo interface {
 
 - **新建项目 / 项目设置 → 仓库**：选仓库的下拉框分两组：“GitHub”（各连接的仓库，现状）和“单独添加的仓库”。下拉框底部有“+ 添加新的 Git 仓库…”，打开和设置页同一个对话框，加好后直接选中，不用离开当前页面。
 - 列表里每行仓库带来源图标和能力标签：GitHub 仓库不变；单独仓库显示“Git · 推送分支交付”（没有 PR），鼠标悬停说明 §8 的降级。
-- **讨论串**：`open_thread(repos=[{repo, base}])`、`assign_task(repo)`、`enqueue_merge(repo)`、`open_pr(repo)` 的 `repo` 参数写 slug（`gitlab.com/acme/web`）。员工提示词的“## 仓库”一节给每个仓库加一行能力说明，例如“gitlab.com/acme/web：没有 PR 和 CI，完成后平台把讨论串分支推送到上游，由用户在平台里验收”。
+- **讨论串**：`open_thread(repos=[{repo, base}])`、`spawn_agent(repos=[{repo, base}])`、`merge_branch(repos)`、`open_pr(repo)` 的 `repo` 参数写 slug（`gitlab.com/acme/web`）。员工提示词的“## 仓库”一节给每个仓库加一行能力说明，例如“gitlab.com/acme/web：没有 PR 和 CI，完成后平台把讨论串分支推送到上游，由用户在平台里验收”。
 - 一个项目可以混用 GitHub 仓库和单独仓库；PR、CI 按仓库各自判断（§8.2 的“全部仓库”规则照旧，只是每个仓库的“完成”条件不同）。
 - 删除单独仓库前必须先从所有项目里移除（§3.4）；从项目移除时，进行中的讨论串里该仓库的 worktree 照常清理，节点最晚 30 分钟后不再拿到凭据（§5.2）。
 
@@ -248,7 +248,7 @@ type Repo interface {
 
 ### 8.2 合并与交付
 
-合并队列（成员分支 → 讨论串分支）在通用仓库上由**主节点 Git 引擎**在主节点镜像里做，流程和 `architecture.md` §8.2 一一对应：
+merge_branch（run 分支 → 讨论串分支；#119 前是合并队列）在通用仓库上由**主节点 Git 引擎**在主节点镜像里做，流程和 `architecture.md` §8.2 一一对应：
 
 | 步骤 | GitHub（现状） | 单独仓库 |
 | --- | --- | --- |
@@ -272,7 +272,7 @@ type Repo interface {
 
 ### 8.3 CI
 
-单独仓库第一期没有 CI 结果：项目设置的 CI 区块对这些仓库显示“这个仓库是单独添加的 Git 仓库，平台读不到它的 CI，CI 关卡不生效”。合并队列不等 CI；`ci.on_missing = fail` 对这类仓库不适用（否则永远合并不了），按 `pass` 处理并在讨论串里标“无 CI”。
+单独仓库第一期没有 CI 结果：项目设置的 CI 区块对这些仓库显示“这个仓库是单独添加的 Git 仓库，平台读不到它的 CI，CI 关卡不生效”。merge_branch 不等 CI；`ci.on_missing = fail` 对这类仓库不适用（否则永远合并不了），按 `pass` 处理并在讨论串里标“无 CI”。
 
 ### 8.4 以后：托管平台 API 适配
 
@@ -302,7 +302,7 @@ type Repo interface {
 | 员工会话拿到凭据 | 用户选择的做法：员工的 git 能用上游令牌 / 私钥（§5.2），但只经会话密钥按需领取、不落盘、30 分钟后重新校验；令牌被员工主动打印出来就等于泄露，和 GitHub PAT 一样，请给令牌最小权限（只这个仓库、能推送即可） |
 | 节点被攻破 | 能拿到项目里独立仓库的上游凭据（守护进程内存里有）。凭据按主机共用，所以影响该凭据能访问的所有仓库；建议每个仓库或每个项目单独建令牌 / 部署密钥 |
 | 有人改数据库把 `host` 指向自己的机器 | AAD 含主机，凭据解不开；SSH 主机密钥带 MAC |
-| 用主节点扫内网 | 主节点只为测试连接和合并队列连上游，受地址限制（§3.5） |
+| 用主节点扫内网 | 主节点只为测试连接和 merge_branch 连上游，受地址限制（§3.5） |
 | 员工推到受保护分支 | 节点 pre-push 钩子拒绝（可被 `--no-verify` 绕过，需要时在上游设分支保护） |
 | 恶意仓库内容攻击主节点（钩子、过滤器、`fsmonitor`） | 镜像是裸仓库，主节点的 git 一律 `-c core.hooksPath=<平台钩子目录> -c core.fsmonitor= -c protocol.file.allow=never`，不跑仓库里的任何东西；合并用的临时 worktree 同样设置，且不做 checkout 以外的操作（`merge` 不执行仓库里的钩子） |
 | 主节点被攻破 | 所有凭据都暴露，和服务器凭据、GitHub App 私钥相同（`remote-servers.md` §14），不在本设计范围 |
@@ -370,7 +370,7 @@ type Repo interface {
 ## 14. 第一期实现说明
 
 - **节点直连上游**（§5，2026-11-20 用户改定，取代最初的中转）：`delivery/cred.go` 的 `upstreamCredential` 按会话 / 作业下发上游令牌或私钥（30 分钟有效）；节点 `cred/helper.ts`（HTTPS 主机的凭证助手）、`cred/gitssh.ts`（git-ssh 包装 + 一次性 agent）、`git/jobs.ts`（作业的 askpass / git-ssh）。SSH 仓库必须先在设置里测试连接、固定主机密钥，否则不下发私钥。
-- **主节点镜像**：`server/internal/gitrelay`，只给合并队列和讨论串分支用。`GIT_MIRROR_DIR`（compose 命名卷 `git-mirrors`，镜像里默认 `/var/lib/agent-teams/git-mirrors`）；没配置时独立仓库的合并会失败。合并用 `merge-tree --write-tree` + `commit-tree`，冲突照常回到组长。
+- **主节点镜像**：`server/internal/gitrelay`，只给 merge_branch 和讨论串分支用。`GIT_MIRROR_DIR`（compose 命名卷 `git-mirrors`，镜像里默认 `/var/lib/agent-teams/git-mirrors`）；没配置时独立仓库的合并会失败。合并用 `merge-tree --write-tree` + `commit-tree`，冲突照常回到组长。
 - **交付**：独立仓库没有 PR / CI / 验收合并。`open_pr` 告诉组长直接 `finish`；`finish` 把讨论串分支当前的提交记为 `delivered_sha`，讨论串结束在分支上，用户自己去托管平台合并。合并队列的 CI 一律按“没有 CI”处理。§8 的 `merge_policy` 三档降级和验收 diff 接口留到后面。
 - **节点要升级**：`git.prepare` / `git.push` 的 `remote_url`、`session.open` 的 `git_hosts`、`cred.response` 的 `ssh_key` 都是新字段，节点要升级到这个版本才能用独立仓库；GitHub 仓库不受影响。SSH 仓库要求节点装有 OpenSSH 客户端（节点镜像里有）。
 - **还没做**：PAT 连接转换、令牌到期提醒、镜像配额界面（第二期）；GitLab/Gitea 的 MR 与流水线（第三期）；独立仓库的“CI 配置 PR”。
@@ -380,7 +380,7 @@ type Repo interface {
 | 位置 | 用途 |
 | --- | --- |
 | `server/internal/ghops/ghops.go` | 现在的仓库操作（`Repo`、`Token`、`Credential`、`Merge`、`CreatePR`、`CheckRuns`…），改成 `forge.Repo` 的 GitHub 实现 |
-| `server/internal/delivery/{mergeq,pr,accept,ci,cred}.go` | 合并队列、PR、验收、CI、`cred.request` 处理，按 `Caps()` 分岔 |
+| `server/internal/delivery/{mergeq,pr,accept,ci,cred}.go` | merge_branch（#119 前的合并队列）、PR、验收、CI、`cred.request` 处理，按 `Caps()` 分岔 |
 | `server/internal/credvault` | 信封加密，加 `GitCredAAD` |
 | `server/internal/sshdial` | SSH 拨号与主机密钥固定，测试连接和主节点镜像同步上游时复用 |
 | `node/src/cred/helper.ts` 的 `gitCredentialEnv` | 凭证助手配置，加控制台 `/git/` 前缀 |
