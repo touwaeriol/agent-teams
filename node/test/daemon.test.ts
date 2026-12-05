@@ -644,6 +644,74 @@ describe("daemon with a fake console", () => {
     expect(h.log.prompts.slice(before)).toEqual(["text m_rs4", "text m_rs5"]);
   });
 
+  describe("a message pushed into a running turn", () => {
+    const ask = 'use ask_lead {"question":"which db?"}';
+    const record = (id: string) => join(h.opts.stateDir, "sessions", `${id}.json`);
+    /** A turn waiting on a (non-resumable) tool call takes m_<id>_steer: delivered, not consumed yet. */
+    async function pushIntoTurn(id: string) {
+      await openAndRelease(id);
+      h.console.command("session.send", { session_id: id, msg_id: `m_${id}`, text: ask });
+      const call = await h.console.waitType("tool.call", (b) => b.session_id === id);
+      h.console.command("session.send", { session_id: id, msg_id: `m_${id}_steer`, text: `steer ${id}` });
+      await h.console.waitType("session.delivered", (b) => b.msg_id === `m_${id}_steer`);
+      expect(h.log.prompts).not.toContain(`steer ${id}`);
+      expect((JSON.parse(readFileSync(record(id), "utf8")).held ?? []).map((m: { msg_id: string }) => m.msg_id)).toEqual([`m_${id}_steer`]);
+      return call;
+    }
+    const steers = (id: string) => h.log.prompts.filter((p) => p === `steer ${id}`).length;
+    async function restartKilled(id: string, edit?: () => void) {
+      const snapshot = readFileSync(record(id), "utf8"); // what a SIGKILL'd daemon leaves behind
+      await h.daemon.stop();
+      writeFileSync(record(id), snapshot);
+      edit?.();
+      const before = h.console.frames.length;
+      h.daemon = new Daemon(h.opts);
+      await h.daemon.start();
+      await reportAfter(before);
+    }
+
+    it("is delivered again after the turn is cut by a park and restart", async () => {
+      h = await startHarness();
+      await pushIntoTurn("s_PK");
+      await h.restart();
+      await h.console.waitFor(() => steers("s_PK") === 1, 5000, "steer re-delivered");
+      await new Promise((r) => setTimeout(r, 200));
+      expect(steers("s_PK")).toBe(1);
+      expect(JSON.parse(readFileSync(record("s_PK"), "utf8")).held).toBeUndefined();
+    });
+
+    it("is delivered again from the record a killed daemon left", async () => {
+      h = await startHarness();
+      await pushIntoTurn("s_PKILL");
+      await restartKilled("s_PKILL");
+      await h.console.waitFor(() => steers("s_PKILL") === 1, 5000, "steer re-delivered");
+    });
+
+    it("is not delivered again when the transcript shows it was absorbed (queued_command)", async () => {
+      h = await startHarness();
+      await pushIntoTurn("s_PQ");
+      await restartKilled("s_PQ", () => {
+        const tdir = join(h.opts.claudeConfigDir, "projects", "fake");
+        appendFileSync(join(tdir, readdirSync(tdir)[0]!), JSON.stringify({ type: "attachment", attachment: { type: "queued_command", source_uuid: msgUuid("m_s_PQ_steer") } }) + "\n");
+      });
+      h.console.command("session.send", { session_id: "s_PQ", msg_id: "m_s_PQ_after", text: "after" });
+      await h.console.waitFor(() => h.log.prompts.includes("after"), 5000, "later message");
+      expect(steers("s_PQ")).toBe(0);
+      expect(h.log.prompts.slice(-1)).toEqual(["after"]);
+    });
+
+    it("leaves the list once the turn ends normally", async () => {
+      h = await startHarness();
+      const call = await pushIntoTurn("s_PE");
+      h.console.command("tool.result", { session_id: "s_PE", call_id: call.body.call_id, ok: true, content: [{ type: "text", text: "pg" }] });
+      await h.console.waitFor(() => h.console.ofType("session.state").some((f) => f.body.session_id === "s_PE" && f.body.state === "active" && steers("s_PE") === 1), 5000, "turn end");
+      expect(JSON.parse(readFileSync(record("s_PE"), "utf8")).held).toBeUndefined();
+      await h.restart();
+      await new Promise((r) => setTimeout(r, 300));
+      expect(steers("s_PE")).toBe(1);
+    });
+  });
+
   it("turns orphaned approval requests into cancels after a daemon restart", async () => {
     h = await startHarness();
     await openAndRelease("s_J");
