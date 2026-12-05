@@ -103,7 +103,7 @@ export class ClaudeDriver implements Driver {
       ...(this.ctx.extraDirs ? { additionalDirectories: this.ctx.extraDirs } : {}),
       stderr,
     });
-    if (this.deps.confine && this.deps.confine !== unconfined) opts.spawnClaudeCodeProcess = confinedClaudeSpawn(this.deps.confine, stderr);
+    opts.spawnClaudeCodeProcess = confinedClaudeSpawn(this.deps.confine ?? unconfined, stderr);
     return opts;
   }
 

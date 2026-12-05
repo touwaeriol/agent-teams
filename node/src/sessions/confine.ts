@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import type { SpawnOptions as SdkSpawnOptions, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
 import { onPath } from "../isolation.js";
+import { trackRuntime } from "./leftovers.js";
 
 /**
  * Wraps an employee session's command (Claude Code, codex app-server, agy) so it cannot gain
@@ -34,11 +35,12 @@ export function probeConfine(env: NodeJS.ProcessEnv = process.env): Confine {
   return spawnSync(probe.cmd, probe.args, { stdio: "ignore" }).status === 0 ? setprivConfine("setpriv", root) : unconfined;
 }
 
-/** spawnClaudeCodeProcess for the Agent SDK: the SDK's command run under confine; stderr goes to onStderr. */
+/** spawnClaudeCodeProcess for the Agent SDK: the SDK's command run under confine (unconfined: as is) and recorded (leftovers.ts); stderr goes to onStderr. */
 export function confinedClaudeSpawn(confine: Confine, onStderr?: (d: string) => void): (o: SdkSpawnOptions) => SpawnedProcess {
   return (o) => {
     const c = confine(o.command, o.args);
     const child = spawn(c.cmd, c.args, { cwd: o.cwd, env: o.env, signal: o.signal, stdio: ["pipe", "pipe", "pipe"] });
+    trackRuntime(child);
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (d: string) => onStderr?.(d));
     return child as unknown as SpawnedProcess;
