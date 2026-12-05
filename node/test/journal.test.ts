@@ -6,7 +6,7 @@ import { Inbox } from "../src/link/inbox.js";
 import { Outbox } from "../src/link/outbox.js";
 import { Dispatcher } from "../src/link/dispatcher.js";
 import { silentLogger } from "../src/util/log.js";
-import type { Frame } from "../src/protocol.js";
+import { commandKey, type Frame } from "../src/protocol.js";
 
 let dir: string;
 beforeEach(() => (dir = mkdtempSync(join(tmpdir(), "at-journal-"))));
@@ -92,16 +92,18 @@ describe("dispatcher + inbox", () => {
     expect(again.repliesFor("session.send:m2")).toEqual([{ type: "session.delivered", body: { session_id: "s", msg_id: "m2" } }]);
   });
 
-  it("re-runs unfinished git jobs after a restart but forgets session commands", async () => {
+  it("re-runs unfinished git jobs and session.send after a restart but forgets other session commands", async () => {
     const inbox = new Inbox(dir);
     inbox.accept(frame("git.prepare", 5, { job_id: "g_1" }), "git.prepare:g_1");
     inbox.accept(frame("session.send", 6, { msg_id: "m_1" }), "session.send:m_1");
+    const close = frame("session.close", 7, { session_id: "s", open_gen: 1 });
+    inbox.accept(close, commandKey(close));
     const ran: string[] = [];
     const link = { send: () => undefined, ackCommand: () => undefined, sendError: () => undefined };
     const run = async (_b: Record<string, unknown>, f: Frame) => (ran.push(f.type), []);
-    const d = new Dispatcher(link, new Inbox(dir), { "git.prepare": { run }, "session.send": { run } }, silentLogger);
+    const d = new Dispatcher(link, new Inbox(dir), { "git.prepare": { run }, "session.send": { run }, "session.close": { run } }, silentLogger);
     d.resumeUnfinished();
     await vi.waitFor(() => expect(new Inbox(dir).unfinished()).toEqual([]), { timeout: 5000, interval: 5 });
-    expect(ran).toEqual(["git.prepare"]);
+    expect(ran.sort()).toEqual(["git.prepare", "session.send"]);
   });
 });

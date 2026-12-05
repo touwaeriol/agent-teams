@@ -5365,7 +5365,7 @@
           },
           "upgrade": {
             "$ref": "#/components/schemas/NodeUpgradeState",
-            "description": "Last update asked of the node since the console started"
+            "description": "Last update asked of the node and its progress (kept across console restarts)"
           },
           "usage": {
             "$ref": "#/components/schemas/NodeUsage",
@@ -10047,6 +10047,14 @@
               "wait_idle",
               "now",
               "cancel"
+            ],
+            "type": "string"
+          },
+          "on_deadline": {
+            "description": "wait_idle at the deadline: abandon (default) keeps the old release; now interrupts the remaining turns and switches",
+            "enum": [
+              "abandon",
+              "now"
             ],
             "type": "string"
           }

@@ -54,7 +54,7 @@ type NodeView struct {
 	RuntimeStatus bool `json:"runtime_status" doc:"hello.features has runtime_status (the last hello while offline): the daemon reports its CLIs and POST /api/nodes/{id}/recheck works"`
 	// CLIs are the runtime CLIs as the daemon last reported them (empty for an older daemon).
 	CLIs    []store.NodeRuntime        `json:"clis" doc:"Install and login state of each runtime CLI as last reported (node.runtimes), ordered by runtime; empty when the daemon never reported"`
-	Upgrade *platform.NodeUpgradeState `json:"upgrade,omitempty" doc:"Last update asked of the node since the console started"`
+	Upgrade *platform.NodeUpgradeState `json:"upgrade,omitempty" doc:"Last update asked of the node and its progress (kept across console restarts)"`
 	// SharedFolder: the daemon can use the user's shared folder (fs_s3_mount / fs_external) and how it last reported it.
 	SharedFolder *NodeFsView `json:"shared_folder,omitempty" doc:"Shared-folder support and mount state; absent when the daemon cannot use it"`
 }
@@ -180,8 +180,9 @@ type nodePatchInput struct {
 type upgradeInput struct {
 	ID   string `path:"id" maxLength:"64"`
 	Body *struct {
-		Mode      string `json:"mode,omitempty" enum:"wait_idle,now,cancel" doc:"wait_idle (default): switch once no turn runs; now: interrupt running turns; cancel: stop an update that has not switched"`
-		DeadlineS int    `json:"deadline_s,omitempty" minimum:"0" maximum:"86400" doc:"wait_idle: report drain_timeout after this many seconds (default 1800)"`
+		Mode       string `json:"mode,omitempty" enum:"wait_idle,now,cancel" doc:"wait_idle (default): switch once no turn runs; now: interrupt running turns; cancel: stop an update that has not switched"`
+		DeadlineS  int    `json:"deadline_s,omitempty" minimum:"0" maximum:"86400" doc:"wait_idle: report drain_timeout after this many seconds (default 1800)"`
+		OnDeadline string `json:"on_deadline,omitempty" enum:"abandon,now" doc:"wait_idle at the deadline: abandon (default) keeps the old release; now interrupts the remaining turns and switches"`
 	}
 }
 
@@ -393,12 +394,12 @@ func (s *Server) upgradeNode(ctx context.Context, in *upgradeInput) (*struct{}, 
 	}
 	var opts platform.UpgradeOptions
 	if in.Body != nil {
-		opts = platform.UpgradeOptions{Mode: in.Body.Mode, DeadlineS: in.Body.DeadlineS}
+		opts = platform.UpgradeOptions{Mode: in.Body.Mode, DeadlineS: in.Body.DeadlineS, OnDeadline: in.Body.OnDeadline}
 	}
 	if err := s.nodes.Upgrade(ctx, in.ID, release, opts); err != nil {
 		return nil, nodeCommandErr(err)
 	}
-	detail := map[string]any{"version": release.Version, "mode": opts.Mode}
+	detail := map[string]any{"version": release.Version, "mode": opts.Mode, "on_deadline": opts.OnDeadline}
 	if node.UserID != p.User.ID {
 		detail["admin"], detail["owner_user_id"] = true, node.UserID
 	}

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -36,7 +36,7 @@ function makeTgz(code: string, lock?: string): { id: string; tgz: Buffer; sha256
 }
 
 function fakeSessions(turns = 0) {
-  return { turns, drained: 0, undrained: 0, drain() { this.drained++; }, undrain() { this.undrained++; }, busyTurns() { return this.turns; } };
+  return { turns, drained: 0, undrained: 0, drain() { this.drained++; }, undrain() { this.undrained++; }, drainBlockers() { return this.turns; } };
 }
 
 function setup(opts: { turns?: number; tgz?: Buffer } = {}) {
@@ -117,7 +117,7 @@ describe("Updater", () => {
     await until(() => t.sent.some((s) => s.phase === "failed"), 3000);
     const failed = t.sent.find((s) => s.phase === "failed")!;
     expect(failed).toMatchObject({ ok: false, version: rel.id, active_turns: 1 });
-    expect(failed.error).toMatch(/^drain_timeout: 1 秒后仍有 1 个回合在跑/);
+    expect(failed.error).toMatch(/^drain_timeout: 1 秒后仍有 1 项工作在进行/);
     expect(t.sessions.undrained).toBe(1);
     expect(t.u.busy).toBe(false);
     await new Promise((r) => setTimeout(r, 30));
@@ -128,6 +128,17 @@ describe("Updater", () => {
     t.sessions.turns = 0;
     t.u.handle({ version: rel.id, sha256: rel.sha256 });
     await until(() => t.exits.length > 0);
+  });
+
+  it("switches anyway after deadline_s with on_deadline now (the running turns are cut and resume after the restart)", async () => {
+    const rel = makeTgz("new();");
+    const t = setup({ tgz: rel.tgz, turns: 1 });
+    t.u.handle({ version: rel.id, sha256: rel.sha256, deadline_s: 1, on_deadline: "now" });
+    await until(() => t.exits.length > 0, 3000);
+    expect(t.exits).toEqual([75]);
+    expect(t.layout.target("current")).toBe(rel.id);
+    expect(t.sessions.undrained).toBe(0);
+    expect(t.sent.map((s) => s.phase)).toEqual(["staging", "draining", "restarting"]);
   });
 
   it("cancel during the drain undrains and keeps the running release", async () => {
@@ -286,6 +297,32 @@ describe("launcher", () => {
     expect(sleeps).toEqual([1000]);
   });
 
+  it("kills what is left of a killed daemon's process group, and what runs below it in its own session, before it starts the daemon again", async () => {
+    const { layout } = layoutWith();
+    const pids = (name: string) => join(dir, `${name}.pid`);
+    const signals = new EventEmitter();
+    // The "daemon" starts a runtime that runs a shell command in its own session (setsid, as the
+    // Claude CLI does) and is SIGKILLed: runtime and command would run on, orphaned.
+    const runtime = `setsid sleep 300 & echo $! > ${pids("command")}; sleep 300`;
+    const daemon = `sh -c '${runtime}' & echo $! > ${pids("runtime")}; while [ ! -s ${pids("command")} ]; do sleep 0.05; done; kill -KILL $$`;
+    const spawnFn = (_cmd: string, _args: string[], env: NodeJS.ProcessEnv) => spawn("sh", ["-c", daemon], { stdio: "ignore", env, detached: true });
+    const left: Record<string, boolean> = {};
+    const sleep = async () => {
+      for (const name of ["runtime", "command"]) left[name] = await stillAlive(Number(readFileSync(pids(name), "utf8")));
+      signals.emit("SIGTERM");
+    };
+    const logs: string[] = [];
+    try {
+      const code = await launch({ data: layout.data, args: ["run"], spawnFn, sleep, log: (m) => void logs.push(m), checkEveryMs: 1000, signals });
+      expect(code).toBe(0);
+      expect(left).toEqual({ runtime: false, command: false });
+      const command = readFileSync(pids("command"), "utf8").trim();
+      expect(logs).toContain(`killed processes the exited daemon left outside its group: ${command} (sleep)`);
+    } finally {
+      for (const name of ["runtime", "command"]) killPid(Number(readFileSync(pids(name), "utf8")));
+    }
+  });
+
   it("exits with the daemon on exit 76 (external shared folder lost) so the container restarts", async () => {
     const { layout } = layoutWith();
     let starts = 0;
@@ -308,3 +345,26 @@ describe("launcher", () => {
     expect(await launch({ data, args: ["run"], log: () => {}, signals: new EventEmitter() })).toBe(1);
   });
 });
+
+/** Whether pid still runs (a zombie waiting for its reaper counts as gone), after up to 2 s. */
+async function stillAlive(pid: number): Promise<boolean> {
+  for (let i = 0; i < 40; i++) {
+    let state = "";
+    try {
+      state = readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /, "")[0] ?? "";
+    } catch {
+      return false;
+    }
+    if (state === "Z") return false;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return true;
+}
+
+function killPid(pid: number): void {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // gone
+  }
+}

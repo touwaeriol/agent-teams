@@ -2,10 +2,14 @@ package nodegw
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"time"
 
+	"gorm.io/gorm/clause"
+
 	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/platform"
 )
 
@@ -45,21 +49,23 @@ func (g *Gateway) Upgrade(ctx context.Context, nodeID string, r platform.NodeRel
 	if o.DeadlineS > 0 {
 		body.DeadlineS = ptr(o.DeadlineS)
 	}
+	if o.OnDeadline != "" {
+		body.OnDeadline = ptr(protocol.NodeUpgradeOnDeadline(o.OnDeadline))
+	}
 	if err := g.send(ctx, nodeID, Command{Type: protocol.TypeNodeUpgrade, Body: body}); err != nil {
 		return err
 	}
-	now := g.now()
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	prev := g.upgrades[nodeID]
 	if mode == string(protocol.NodeUpgradeModeCancel) {
 		return nil
 	}
-	if prev != nil && prev.Target == r.Version && !upgradeOver(prev.Phase) {
-		prev.Mode, prev.UpdatedAt = mode, now
-		return nil
-	}
-	g.upgrades[nodeID] = &platform.NodeUpgradeState{Target: r.Version, Phase: "requested", Mode: mode, StartedAt: now, UpdatedAt: now}
+	now := g.now()
+	g.changeUpgrade(ctx, nodeID, func(prev *platform.NodeUpgradeState) *platform.NodeUpgradeState {
+		if prev != nil && prev.Target == r.Version && !upgradeOver(prev.Phase) {
+			prev.Mode, prev.UpdatedAt = mode, now
+			return prev
+		}
+		return &platform.NodeUpgradeState{Target: r.Version, Phase: "requested", Mode: mode, StartedAt: now, UpdatedAt: now}
+	})
 	return nil
 }
 
@@ -68,7 +74,7 @@ func upgradeOver(phase string) bool {
 }
 
 // RecordUpgrade keeps a node.upgrade_result as the node's update state.
-func (g *Gateway) RecordUpgrade(nodeID string, m *protocol.NodeUpgradeResult) {
+func (g *Gateway) RecordUpgrade(ctx context.Context, nodeID string, m *protocol.NodeUpgradeResult) {
 	now := g.now()
 	phase := "failed"
 	if m.Phase != nil {
@@ -80,32 +86,114 @@ func (g *Gateway) RecordUpgrade(nodeID string, m *protocol.NodeUpgradeResult) {
 	if m.Version != nil {
 		target = *m.Version
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	st := g.upgrades[nodeID]
-	if st == nil || (target != "" && st.Target != target) {
-		st = &platform.NodeUpgradeState{Target: target, Mode: "wait_idle", StartedAt: now}
-		g.upgrades[nodeID] = st
-	}
-	st.Phase, st.UpdatedAt, st.Error, st.ActiveTurns = phase, now, "", 0
-	if m.Error != nil {
-		st.Error = truncate(*m.Error, 1000)
-	}
-	if m.ActiveTurns != nil {
-		st.ActiveTurns = *m.ActiveTurns
+	g.changeUpgrade(ctx, nodeID, func(st *platform.NodeUpgradeState) *platform.NodeUpgradeState {
+		if st == nil || (target != "" && st.Target != target) {
+			st = &platform.NodeUpgradeState{Target: target, Mode: "wait_idle", StartedAt: now}
+		}
+		st.Phase, st.UpdatedAt, st.Error, st.ActiveTurns = phase, now, "", 0
+		if m.Error != nil {
+			st.Error = truncate(*m.Error, 1000)
+		}
+		if m.ActiveTurns != nil {
+			st.ActiveTurns = *m.ActiveTurns
+		}
+		return st
+	})
+}
+
+// changeUpgrade rewrites at_nodes.upgrade under the row lock (#118 G6: the state outlives a
+// control-plane restart). A failure only costs the view, so it is logged.
+func (g *Gateway) changeUpgrade(ctx context.Context, nodeID string, next func(*platform.NodeUpgradeState) *platform.NodeUpgradeState) {
+	err := g.core.InTx(ctx, func(tx *core.Tx) error {
+		prev, err := lockUpgrade(ctx, tx, nodeID)
+		if err != nil {
+			return err
+		}
+		st := next(prev)
+		raw, err := json.Marshal(st)
+		if err != nil {
+			return err
+		}
+		if err := nodeRow(ctx, tx, nodeID).Update("upgrade", raw).Error; err != nil {
+			return err
+		}
+		tx.AfterCommit(func(context.Context) { g.cacheUpgrade(nodeID, st) })
+		return nil
+	})
+	if err != nil {
+		g.log.Warn("save node upgrade state", "node_id", nodeID, "err", err)
 	}
 }
 
-// upgradeView is the node's update state with the timeouts applied; nil when none.
-func (g *Gateway) upgradeView(nodeID, running string) *platform.NodeUpgradeState {
+func (g *Gateway) cacheUpgrade(nodeID string, st *platform.NodeUpgradeState) {
 	g.mu.Lock()
-	st := g.upgrades[nodeID]
+	defer g.mu.Unlock()
+	g.upgrades[nodeID] = st
+}
+
+// cachedUpgrade is the node's update state from memory; the first call reads every node's
+// at_nodes.upgrade at once (a console restart), so Status costs no query per node.
+func (g *Gateway) cachedUpgrade(nodeID string) *platform.NodeUpgradeState {
+	g.mu.Lock()
+	loaded := g.upgradesLoaded
+	g.mu.Unlock()
+	if !loaded {
+		g.loadUpgrades()
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if st := g.upgrades[nodeID]; st != nil {
+		cp := *st
+		return &cp
+	}
+	return nil
+}
+
+// loadUpgrades fills the cache from at_nodes; a state saved meanwhile in memory wins. A failure
+// is retried on the next call.
+func (g *Gateway) loadUpgrades() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var rows []struct {
+		ID      string
+		Upgrade json.RawMessage
+	}
+	if err := g.core.Pool.Gorm(ctx).Table("at_nodes").Select("id, upgrade").Where("upgrade IS NOT NULL").Find(&rows).Error; err != nil {
+		g.log.Warn("load node upgrade states", "err", err)
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, r := range rows {
+		var st platform.NodeUpgradeState
+		if _, ok := g.upgrades[r.ID]; !ok && json.Unmarshal(r.Upgrade, &st) == nil {
+			g.upgrades[r.ID] = &st
+		}
+	}
+	g.upgradesLoaded = true
+}
+
+// lockUpgrade reads at_nodes.upgrade FOR UPDATE; nil when the node has none (or is gone).
+func lockUpgrade(ctx context.Context, q core.DB, nodeID string) (*platform.NodeUpgradeState, error) {
+	var row struct{ Upgrade json.RawMessage }
+	err := core.MapErr(nodeRow(ctx, q, nodeID).Select("upgrade").Clauses(clause.Locking{Strength: "UPDATE"}).Take(&row).Error)
+	if err != nil && err != core.ErrNotFound {
+		return nil, err
+	}
+	if len(row.Upgrade) == 0 || string(row.Upgrade) == "null" {
+		return nil, nil
+	}
+	var st platform.NodeUpgradeState
+	return &st, json.Unmarshal(row.Upgrade, &st)
+}
+
+// upgradeView is the node's update state (cached at_nodes.upgrade) with the timeouts applied; nil when none.
+func (g *Gateway) upgradeView(nodeID, running string) *platform.NodeUpgradeState {
+	st := g.cachedUpgrade(nodeID)
 	if st == nil {
-		g.mu.Unlock()
 		return nil
 	}
 	cp := *st
-	g.mu.Unlock()
 	if cp.Phase == "restarting" && running == cp.Target && running != "" {
 		cp.Phase = "confirming" // up again on the new release, confirming itself
 	}

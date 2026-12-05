@@ -63,8 +63,9 @@ type NodeUpgradeState struct {
 
 // UpgradeOptions are the choices of POST /api/nodes/{id}/upgrade.
 type UpgradeOptions struct {
-	Mode      string // wait_idle | now | cancel
-	DeadlineS int
+	Mode       string // wait_idle | now | cancel
+	DeadlineS  int
+	OnDeadline string // abandon (default) | now: what a wait_idle drain does at its deadline
 }
 
 // NodeUsage is the latest node.usage report of a node (NodeView.usage).

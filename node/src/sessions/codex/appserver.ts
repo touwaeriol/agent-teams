@@ -1,4 +1,5 @@
 import { type Confine, unconfined } from "../confine.js";
+import { trackRuntime } from "../leftovers.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createRequire } from "node:module";
@@ -74,6 +75,7 @@ export class AppServer extends EventEmitter<AppServerEvents> {
     const [bin, ...pre] = this.opts.command ?? codexCommand();
     const { cmd, args } = (this.opts.confine ?? unconfined)(bin!, [...pre, "app-server"]);
     const child = spawn(cmd, args, { env: this.opts.env, cwd: this.opts.cwd, stdio: ["pipe", "pipe", "pipe"] });
+    trackRuntime(child);
     this.child = child;
     createInterface({ input: child.stdout! }).on("line", (line) => this.onLine(line));
     createInterface({ input: child.stderr! }).on("line", (line) => this.opts.log.debug({ codex: line.slice(0, 2000) }, "codex stderr"));

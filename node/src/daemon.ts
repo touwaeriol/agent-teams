@@ -1,4 +1,5 @@
 import { type Confine, probeConfine } from "./sessions/confine.js";
+import { killLeftovers } from "./sessions/leftovers.js";
 import { cpus, hostname, loadavg, totalmem } from "node:os";
 import { mkdirSync, statfsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -176,6 +177,7 @@ export class Daemon {
 
   constructor(private readonly o: DaemonOptions) {
     for (const d of [o.root, o.stateDir]) mkdirSync(d, { recursive: true, mode: 0o700 });
+    killLeftovers(o.stateDir, o.log); // before any session resumes: a killed predecessor's runtimes would run its cut turns on
     this.employeeHome = join(o.root, "agent-home");
     mkdirSync(this.employeeHome, { recursive: true, mode: 0o700 });
     this.agyHome = resolve(o.agyHome ?? join(dirname(o.platformDir), "agy-home"));
@@ -240,6 +242,7 @@ export class Daemon {
     this.sessions = new SessionManager({
       root: o.root, stateDir: o.stateDir, send, approvals: this.approvals, tools: this.tools, log: o.log, maxActive: o.maxActive,
       waitForJob: (id, ms) => this.git.waitFor(id, ms),
+      gitRunning: () => this.git.running(),
       importMove: (spec, absCwd) => this.mover.import(spec, absCwd),
       createDriver: (spec, cwd, sink) => this.createDriver(spec, cwd, sink),
       attachmentDir: (cwd) => this.sharedAttachments(cwd),
@@ -617,6 +620,7 @@ export class Daemon {
     return buildEnv({ base: process.env, home: this.employeeHome, passList: this.o.passEnv, fixed: { ...this.claudeFixed(), ...extra } });
   }
 
+  // No CLAUDE_CODE_RESUME_INTERRUPTED_TURN: the platform resumes a cut turn itself (cutTurnNote, naming the last tool call), the CLI would resume it blindly a second time.
   private claudeFixed(): Record<string, string> {
     return { MCP_TOOL_TIMEOUT: "86400000", CLAUDE_AGENT_SDK_CLIENT_APP: `agent-teams-node/${DAEMON_VERSION}`, CLAUDE_CONFIG_DIR: this.o.claudeConfigDir };
   }
