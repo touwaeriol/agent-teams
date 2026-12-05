@@ -127,7 +127,7 @@ func newWorldWith(t *testing.T, gh *httptest.Server, tune func(*engine.Engine)) 
 	dist := t.TempDir()
 	cfg := config.Config{PublicURL: "http://console.test", SecretKeys: []string{secret}, WebDir: t.TempDir(),
 		NodeDistDir: dist, OfficeDir: t.TempDir()}
-	api := orchapi.New(e, reg)
+	api := orchapi.New(e, reg).WithRuns(e.Runs)
 	h := httpapi.New(httpapi.Deps{Config: cfg, Store: db, KV: cache, GitHub: client, Tokens: tokens, Office: reg, Log: log,
 		Relay: e.GH.Relay, Nodes: e.Gateway, Events: e.Events, Hooks: e.Hooks(), SSH: e.SSHHooks(), Extensions: []func(api huma.API, r gin.IRoutes){api.Register}})
 	srv := httptest.NewServer(h.Handler())

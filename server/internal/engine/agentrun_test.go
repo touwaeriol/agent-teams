@@ -18,9 +18,9 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 )
 
-// fakeRuns stands in for the session layer of runs (block 1): it stores a session row per open
+// fakeRunSessions stands in for the session layer of runs (block 1): it stores a session row per open
 // and records what the engine asked for.
-type fakeRuns struct {
+type fakeRunSessions struct {
 	mu        sync.Mutex
 	nodeID    string
 	noNode    bool
@@ -29,7 +29,7 @@ type fakeRuns struct {
 	closed    []string // handle: reason
 }
 
-func (f *fakeRuns) OpenRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, first orchestrator.Delivery) (core.AgentSession, error) {
+func (f *fakeRunSessions) OpenRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, first orchestrator.Delivery) (core.AgentSession, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.noNode {
@@ -39,31 +39,31 @@ func (f *fakeRuns) OpenRunSession(ctx context.Context, tx *core.Tx, run core.Age
 	return core.InsertSession(ctx, tx, core.NewSession{RunID: &run.ID, ThreadID: &run.ThreadID, NodeID: f.nodeID, Runtime: "claude", Cwd: "/w"})
 }
 
-func (f *fakeRuns) DeliverToRun(_ context.Context, _ *core.Tx, run core.AgentRun, d orchestrator.Delivery) (core.Message, error) {
+func (f *fakeRunSessions) DeliverToRun(_ context.Context, _ *core.Tx, run core.AgentRun, d orchestrator.Delivery) (core.Message, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.delivered = append(f.delivered, run.Handle+": "+d.Text)
 	return core.Message{}, nil
 }
 
-func (f *fakeRuns) CloseRunSession(_ context.Context, _ *core.Tx, run core.AgentRun, reason string) error {
+func (f *fakeRunSessions) CloseRunSession(_ context.Context, _ *core.Tx, run core.AgentRun, reason string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.closed = append(f.closed, run.Handle+": "+reason)
 	return nil
 }
 
-func (f *fakeRuns) FlushRun(context.Context, *core.Tx, core.AgentRun) (bool, error) {
+func (f *fakeRunSessions) FlushRun(context.Context, *core.Tx, core.AgentRun) (bool, error) {
 	return false, nil
 }
 
-func (f *fakeRuns) setNoNode(v bool) {
+func (f *fakeRunSessions) setNoNode(v bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.noNode = v
 }
 
-func (f *fakeRuns) list(which *[]string) []string {
+func (f *fakeRunSessions) list(which *[]string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(*which)
@@ -73,13 +73,13 @@ func (f *fakeRuns) list(which *[]string) []string {
 // and fake run sessions.
 type lifeTeam struct {
 	*team
-	runs   *fakeRuns
+	runs   *fakeRunSessions
 	nodeID string
 }
 
 func startLifeTeam(t *testing.T, devs int, tune func(*engine.Engine)) *lifeTeam {
 	t.Helper()
-	runs := &fakeRuns{}
+	runs := &fakeRunSessions{}
 	w := newWorldWith(t, nil, func(e *engine.Engine) {
 		e.Runs.UseSessions(runs)
 		e.Runs.Batch = 300 * time.Millisecond
