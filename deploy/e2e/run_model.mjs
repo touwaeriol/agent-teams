@@ -22,7 +22,7 @@ const base = env.AGENT_TEAMS_PUBLIC_URL;
 const nodeDir = join(dir, "node-model");
 const WORD = `falcon${Date.now() % 1000}`;
 
-const LEAD_ONLY = "This is a cheap test. Never call assign_task, open_pr, publish_file or finish. Answer each user message yourself in one short line, then stop.";
+const LEAD_ONLY = "This is a cheap test. Never call spawn_agent, open_pr, publish_file or finish. Answer each user message yourself in one short line, then stop.";
 const ROLES = [
   { tier: "coordinator", role: "coordinator", title: "统筹", count: 1, instructions: "This is a test. Never open threads. Answer in one short line." },
   { tier: "lead", role: "lead", title: "组长", count: 1, instructions: LEAD_ONLY, hidden_commands: ["usage"],

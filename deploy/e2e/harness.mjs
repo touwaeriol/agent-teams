@@ -34,7 +34,7 @@ export function roleBody(r, i, model) {
 export const SPAWN_ONE = "Keep it minimal: call update_plan with one main task, then call spawn_agent exactly once with agent \"dev\" " +
   "and the brief copied verbatim as the instruction. When its result [Agent aN · completed] arrives, report in one sentence.";
 
-/** REPORT: how a run hands in (instead of the retired complete_task). */
+/** REPORT: how a run hands in (docs/v2/subagents.md §5). */
 export const REPORT = "call report_result with status completed and a one-line summary";
 
 /** threadRuns lists a thread's sub-agent runs (GET /api/threads/{tid}/agents). */
@@ -50,11 +50,6 @@ export function devRun(c, threadId, states, opts) {
 
 /** runMode is the permission mode the run's latest session opened in. */
 export const runMode = (runId) => sql(`SELECT permission_mode FROM at_agent_sessions WHERE run_id = '${runId}' ORDER BY opened_at DESC LIMIT 1`);
-
-/** runWorktree is where the daemon checks out a run's repository (threads/<no>/agent/<handle>/<owner>__<repo>). */
-export function runWorktree(nodeDir, projectId, threadNo, handle, slug) {
-  return join(nodeDir, "root", "projects", projectId, "threads", String(threadNo), "agent", handle, slug.replace("/", "__"));
-}
 
 export function installDaemon(base, nodeDir) {
   const pkg = join(nodeDir, "pkg");

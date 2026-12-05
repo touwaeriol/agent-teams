@@ -27,7 +27,7 @@ const ROLES = [
       "with thread_no and the message_ids taken from [message_id: N] of that message, then reply in one short line. " +
       "If the user says 只记录, reply 好 and call no tool. Never open threads yourself." },
   { tier: "lead", role: "lead", title: "组长", count: 1,
-    instructions: "This is a cheap test. Never call update_plan, assign_task, open_pr or finish and never read files. " +
+    instructions: "This is a cheap test. Never call update_plan, spawn_agent, open_pr or finish and never read files. " +
       "Answer each message from the user in one short line: when it has an image, name its main colour; always repeat any all-caps code word you were given." },
   { tier: "member", role: "dev", title: "开发", count: 1, instructions: "Reply in one line." },
 ];

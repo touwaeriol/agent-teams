@@ -22,7 +22,7 @@ const MARK = "【测】";
 const ROLES = [
   { tier: "coordinator", role: "coordinator", title: "统筹", count: 1, instructions: "This is a test. Never open threads. Keep replies to one short line." },
   { tier: "lead", role: "lead", title: "组长", count: 1,
-    instructions: "This is a cheap test. Do the work yourself; never call assign_task and never call open_pr. " +
+    instructions: "This is a cheap test. Do the work yourself; never call spawn_agent and never call open_pr. " +
       "Steps: update_plan with one step \"回答\" (status done), answer the brief, then call finish(summary) with the answer." },
   { tier: "member", role: "dev", title: "开发", count: 1, instructions: "Reply in one line." },
 ];
