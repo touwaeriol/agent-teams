@@ -24,7 +24,7 @@ export async function login(base) {
  */
 export function roleBody(r, i, model) {
   return { id: "", runtime: "claude", node_ids: [], description: r.title, model, effort: "", permission_mode: "ask",
-    can_delegate: false, allowed_tools: [], disallowed_tools: [], sandbox: "", max_turns: null, gate: "", task_kinds: [], skills: [], mcp_servers: [], servers: [],
+    can_delegate: false, allowed_tools: [], disallowed_tools: [], sandbox: "", max_turns: null, task_kinds: [], skills: [], mcp_servers: [], servers: [],
     context_limit: null, compact_between_pct: null, compact_in_task_pct: null, clear_after_tasks: null, compact_focus: "",
     look: { color: ["#7A4FD1", "#C8622A", "#4C7BD0", "#2E9E6B"][i % 4], outfit: ["hoodie", "suit", "tee", "hoodie"][i % 4], accessory: "none", hair: null },
     sort: i, ...r };
