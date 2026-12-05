@@ -13,6 +13,8 @@ export interface FakeQueryLog {
   models?: string[];
   /** applyFlagSettings calls. */
   flags?: Array<Record<string, unknown>>;
+  /** What canUseTool answered for Bash ("run …"). */
+  permissions?: unknown[];
   /** What PreCompact / SessionStart hooks returned (compaction tests). */
   hooks?: Array<{ event: string; output: unknown }>;
   /** getContextUsage calls by detail (context breakdown tests). */
@@ -224,6 +226,7 @@ class FakeQuery {
     if (denied) return `denied by hook: ${denied}`;
     const ctrl = new AbortController();
     const r = await this.options.canUseTool!("Bash", { command }, { signal: ctrl.signal, toolUseID: id, suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: command }], behavior: "allow", destination: "localSettings" }], requestId: "r1" } as never);
+    (this.log.permissions ??= []).push(r);
     const res = r as { behavior: string; updatedPermissions?: unknown[]; message?: string };
     return res.behavior === "allow" ? `allowed ${JSON.stringify(res.updatedPermissions ?? [])}` : `refused: ${res.message}`;
   }

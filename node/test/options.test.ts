@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildClaudeOptions, buildSettings } from "../src/sessions/claude/options.js";
-import { sessionScoped, toPermissionResult } from "../src/sessions/claude/permissions.js";
+import { cancelledResult, RESTART_DENY, sessionScoped, toPermissionResult } from "../src/sessions/claude/permissions.js";
+import { ApprovalCancelled } from "../src/approvals.js";
 import { buildEnv, DEFAULT_PASS_ENV, gitIdentity, pickPassEnv } from "../src/sessions/env.js";
 import { mapClaudeMessage, describeTool } from "../src/sessions/claude/mapper.js";
 import type { ClaudeSessionOptions } from "../src/protocol.js";
@@ -50,6 +51,12 @@ describe("Claude options", () => {
     const always = toPermissionResult({ approval_id: "a", decision: "allow_always", decided_by: "u", updated_input: { c: 2 } }, { c: 1 }, sugg);
     expect(always).toMatchObject({ behavior: "allow", updatedInput: { c: 2 }, updatedPermissions: [{ destination: "session" }] });
     expect(sessionScoped(sugg)[0]).toMatchObject({ destination: "session", type: "addRules" });
+  });
+
+  it("denies a card cancelled by a restart neutrally, without interrupting the turn", () => {
+    expect(cancelledResult(new ApprovalCancelled("process_restarted"))).toEqual({ behavior: "deny", message: RESTART_DENY, interrupt: false });
+    expect(cancelledResult(new ApprovalCancelled("interrupted"))).toEqual({ behavior: "deny", message: "The approval request was cancelled.", interrupt: false });
+    expect(RESTART_DENY).not.toMatch(/user|STOP/i);
   });
 });
 

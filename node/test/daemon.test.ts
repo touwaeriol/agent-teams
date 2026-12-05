@@ -5,6 +5,7 @@ import type { Query } from "@anthropic-ai/claude-agent-sdk";
 import { claudeOpen, startHarness, type Harness } from "./helpers/daemon.js";
 import { fakeQueryFactory, type FakeQueryLog } from "./helpers/fake-query.js";
 import { Daemon } from "../src/daemon.js";
+import { RESTART_DENY } from "../src/sessions/claude/permissions.js";
 import { msgUuid } from "../src/util/ids.js";
 
 let h: Harness;
@@ -734,10 +735,11 @@ describe("daemon with a fake console", () => {
     h.console.autoAck = false;
     h.console.command("session.send", { session_id: "s_J", msg_id: "m_8", text: "run make deploy" });
     const req = await h.console.waitType("approval.request");
+    const before = h.console.frames.length;
     await h.restart();
     const cancel = await h.console.waitType("approval.cancel", (b) => b.approval_id === req.body.approval_id);
     expect(cancel.body.reason).toBe("process_restarted");
-    const report = h.console.ofType("sessions.report").at(-1)!;
+    const report = await reportAfter(before);
     expect(report.body.sessions[0]).toMatchObject({ session_id: "s_J", state: "parked", pending_approvals: [] });
     const replayed = h.console.frames.filter((f) => f.type === "approval.request" && f.body.approval_id === req.body.approval_id);
     expect(replayed.length).toBe(1);
@@ -753,6 +755,7 @@ describe("daemon with a fake console", () => {
     expect(JSON.parse(readFileSync(record, "utf8")).cut).toEqual(cut);
     const before = h.console.frames.length;
     await h.restart();
+    expect(h.log.permissions).toEqual([{ behavior: "deny", message: RESTART_DENY, interrupt: false }]); // not "the user doesn't want…"
     await reportAfter(before);
     const parked = h.console.ofType("session.state").filter((f) => f.body.session_id === "s_CUT" && f.body.state === "parked");
     expect(parked.map((f) => f.body.cut)).toEqual([cut]); // the reload does not report it again
