@@ -19,7 +19,8 @@ const DefaultFinishEscalate = 30 * time.Minute
 // thread by itself (#103): only the lead's finish, the user's page and the coordinator's
 // close_thread do.
 const readyNudge = "（平台）[Thread #%d · 可以收尾] 讨论串的结束条件已经满足（%s，没有未完成的任务，合并队列已清空）。" +
-	"请写给用户的最终汇报（改了什么、测试结果、PR 链接、需要用户做的事），并调用 finish(summary)；" +
+	"请把给用户的最终汇报写进 finish(summary)（结论、做了什么、PR/合并/部署、测试结果、遗留问题、需要用户做的事），" +
+	"平台会把它作为组长的最终汇报显示在讨论串里；finish 之后本回合只需一句很短的结尾，不要重复汇报。" +
 	"讨论串在你这一回合结束后结束。平台不会自己结束讨论串。"
 
 // stalledFinish tells the coordinator (a subthread's parent lead) that a lead does not wrap up.
@@ -180,7 +181,8 @@ func (e *Engine) markPending(ctx context.Context, tx *core.Tx, t core.Thread) er
 	return tx.EmitThread(ctx, t.ID)
 }
 
-// leadInTurn reports whether the thread's lead is in the middle of a turn.
+// leadInTurn reports whether the thread's lead is in the middle of a turn: a node reports a
+// running turn as turn_running, an idle open session as active.
 func (e *Engine) leadInTurn(ctx context.Context, q core.DB, t core.Thread) (bool, error) {
 	lead, err := core.Lead(ctx, q, t.ID)
 	if errors.Is(err, core.ErrNotFound) {
@@ -193,7 +195,7 @@ func (e *Engine) leadInTurn(ctx context.Context, q core.DB, t core.Thread) (bool
 	if errors.Is(err, core.ErrNotFound) {
 		return false, nil
 	}
-	return err == nil && s.InTurn && s.State == "active", err
+	return err == nil && s.InTurn && (s.State == "active" || s.State == "turn_running"), err
 }
 
 func (e *Engine) finishEscalate() time.Duration {

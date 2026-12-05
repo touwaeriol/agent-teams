@@ -44,20 +44,29 @@ func (c *acceptCase) row(t *testing.T) core.Thread {
 	return th
 }
 
-// turnStarted starts a turn in the session (the lead is in the middle of it until turn_ended).
+// turnStarted starts a turn in the session (the lead is in the middle of it until turn_ended);
+// like a real node it reports the session turn_running meanwhile.
 func turnStarted(a *fakeAgent) {
 	a.event("turn_started", func(ev *protocol.SessionEvent) {
 		ev.TriggerMsgIds, ev.Tools = []protocol.MsgID{"m_x"}, []string{"Read"}
 	})
+	reportState(a, "turn_running")
 }
 
-// finalReply is the lead's last reply of a turn followed by turn_ended.
+// finalReply is the lead's last reply of a turn followed by turn_ended (the session active again).
 func finalReply(a *fakeAgent, reply string) {
 	a.event("text", func(e *protocol.SessionEvent) {
 		final := true
 		e.Text, e.Final = &reply, &final
 	})
 	turnEnded(a, 0, 1, 1)
+	reportState(a, "active")
+}
+
+// reportState sends the node's session.state for the session (no wait: frames apply in order).
+func reportState(a *fakeAgent, state protocol.SessionStateState) {
+	gen := protocol.OpenGen(a.gen)
+	a.send(protocol.TypeSessionState, protocol.SessionState{SessionID: protocol.SessionID(a.session), OpenGen: &gen, State: state})
 }
 
 // doneNote is the coordinator's "[Thread #n · title · done] …" note ("" while there is none).
@@ -82,6 +91,17 @@ func leadReplies(t *testing.T, w *world, threadID string) []string {
 	t.Helper()
 	var out []string
 	if err := w.e.Core.Pool.Gorm(w.ctx).Table("at_messages").Where("conversation_id = ? AND role = 'leader'", threadID).
+		Order("id").Pluck("content", &out).Error; err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// finalReports are the leads' final reports (finish summaries, meta final_report) in w, oldest first.
+func finalReports(t *testing.T, w *world) []string {
+	t.Helper()
+	var out []string
+	if err := w.e.Core.Pool.Gorm(w.ctx).Table("at_messages").Where("role = 'leader' AND (meta->>'final_report')::boolean").
 		Order("id").Pluck("content", &out).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +163,9 @@ func finishInTurn(t *testing.T, lead *fakeAgent, summary, reply string, status f
 	res := lead.mustCall("finish", map[string]string{"summary": summary})
 	if !strings.Contains(text(res), "The end conditions hold") {
 		t.Fatalf("finish result %q", text(res))
+	}
+	if r := finalReports(t, lead.w); len(r) == 0 || r[len(r)-1] != strings.TrimSpace(summary) {
+		t.Fatalf("final report not recorded before the result: %q", r)
 	}
 	time.Sleep(400 * time.Millisecond)
 	if st := status(); st == "done" {
@@ -284,7 +307,7 @@ func TestFinishThenFinalReply(t *testing.T) {
 	planDone(tm.lead)
 	status := func() string { st, _ := threadStatus(tm); return st }
 	finishInTurn(t, tm.lead, "调研结论：方案 A\n细节", "最终汇报：方案 A 更好", status)
-	if r := leadReplies(t, tm.w, tm.thread.ID); len(r) == 0 || r[len(r)-1] != "最终汇报：方案 A 更好" {
+	if r := leadReplies(t, tm.w, tm.thread.ID); len(r) < 2 || r[len(r)-2] != "调研结论：方案 A\n细节" || r[len(r)-1] != "最终汇报：方案 A 更好" {
 		t.Fatalf("final reply not recorded: %q", r)
 	}
 	if note := doneNote(t, tm.w, tm.projectID); !strings.HasSuffix(note, "] 调研结论：方案 A") {
@@ -376,6 +399,9 @@ func TestFinishBeforeChecksPass(t *testing.T) {
 	if !strings.Contains(text(res), "cannot end yet: the PR checks have not passed yet") {
 		t.Fatalf("finish result %q", text(res))
 	}
+	if r := finalReports(t, c.w); len(r) != 0 {
+		t.Fatalf("blocked finish recorded a final report: %q", r)
+	}
 	finalReply(lead, "等 CI 结果")
 	c.stays(t, "review", 800*time.Millisecond)
 	c.checks("success")
@@ -408,11 +434,28 @@ func TestResubmitAfterReject(t *testing.T) {
 		strings.Contains(got, "cannot end yet") {
 		t.Fatalf("finish result %q", text(res))
 	}
+	if r := leadReplies(t, c.w, c.thread.ID); len(r) == 0 || r[len(r)-1] != "又改好了" || len(finalReports(t, c.w)) != 1 {
+		t.Fatalf("waiting for acceptance: final report not recorded: %q", r)
+	}
 	c.accept(t)
 	v := c.waitFor(t, "merged", func(v core.ThreadView) bool { return v.Status == "done" })
 	if v.PRState != "merged" {
 		t.Fatalf("pr_state %q", v.PRState)
 	}
+}
+
+// TestAcceptWaitsForLeadTurn: the user's accepted merge lands while the lead is in a turn
+// (session turn_running); the thread ends at that turn's end, not in the middle of it.
+func TestAcceptWaitsForLeadTurn(t *testing.T) {
+	c := newAcceptCase(t, "manual", "review")
+	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
+	c.checks("success")
+	turnStarted(lead)
+	c.accept(t)
+	c.waitFor(t, "merged", func(v core.ThreadView) bool { return v.PRState == "merged" })
+	c.stays(t, "review", 400*time.Millisecond)
+	finalReply(lead, "最终汇报")
+	eventually(t, "done after the turn", func() bool { return c.row(t).Status == "done" })
 }
 
 // TestCIMissingStaysInReview: no check ever appears and on_missing = fail (block): the thread stays in
