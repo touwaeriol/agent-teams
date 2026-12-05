@@ -312,9 +312,19 @@ func versionPublisher(ctx context.Context, tx *core.Tx, d core.Deliverable, vers
 	return publisher{name: row.PublishedBy, id: row.PublisherID}, err
 }
 
-// commentRecipient is the publishing employee while active, else the lead of its (current) thread, else
-// (versions without an employee id) the employee of that name in the deliverable's thread or its lead.
+// commentRecipient is the lead of the publishing run's thread; the publishing employee while active,
+// else the lead of its (current) thread; else (versions without an employee id) the employee of that
+// name in the deliverable's thread or its lead.
 func commentRecipient(ctx context.Context, tx *core.Tx, d core.Deliverable, pub publisher) (core.Employee, error) {
+	if pub.id != "" && !core.IsEmployeeID(pub.id) {
+		th, err := artifacts.RunPublisherThread(ctx, tx, pub.id)
+		if err == nil {
+			return core.Lead(ctx, tx, th)
+		}
+		if !errors.Is(err, artifacts.ErrNotFound) {
+			return core.Employee{}, err
+		}
+	}
 	if pub.id != "" {
 		emp, err := core.EmployeeByID(ctx, tx, pub.id)
 		th := emp.WorkThreadID()
