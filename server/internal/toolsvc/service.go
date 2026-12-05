@@ -143,6 +143,7 @@ func (s *Service) table() map[string]handler {
 func (s *Service) HandleCall(ctx context.Context, m *protocol.ToolCall) error {
 	var later func(ctx context.Context) Result
 	sessionID, callID := string(m.SessionID), string(m.CallID)
+	s.warmFor(ctx, m)
 	err := s.core.InTx(ctx, func(tx *core.Tx) error {
 		res, run, err := s.start(ctx, tx, m)
 		if err != nil || !run {
@@ -156,6 +157,23 @@ func (s *Service) HandleCall(ctx context.Context, m *protocol.ToolCall) error {
 	}
 	go s.runLater(context.WithoutCancel(ctx), sessionID, callID, later)
 	return nil
+}
+
+// opensSession are the tools that may open a session, whose GitHub reads go first, outside the
+// call's transaction (orchestrator.WarmRepos).
+var opensSession = map[string]bool{"spawn_agent": true, "message_agent": true}
+
+func (s *Service) warmFor(ctx context.Context, m *protocol.ToolCall) {
+	if !opensSession[m.Tool] {
+		return
+	}
+	sess, err := core.SessionByID(ctx, s.core.Pool, string(m.SessionID))
+	if err != nil || sess.ThreadID == nil {
+		return
+	}
+	if th, err := core.ThreadByID(ctx, s.core.Pool, *sess.ThreadID); err == nil {
+		s.orch.WarmProject(ctx, th.ProjectID)
+	}
 }
 
 func (s *Service) runLater(ctx context.Context, sessionID, callID string, fn func(context.Context) Result) {

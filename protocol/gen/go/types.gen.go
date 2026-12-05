@@ -4669,8 +4669,8 @@ func (j *GitPush) UnmarshalJSON(value []byte) error {
 	if utf8.RuneCountInString(string(plain.ProjectID)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "project_id", 1)
 	}
-	if matched, _ := regexp.MatchString(`^[^+][^:]*:refs/heads/thread/[0-9]+/[^/]+$`, string(plain.Refspec)); !matched {
-		return fmt.Errorf("field %s pattern match: must match %s", "Refspec", `^[^+][^:]*:refs/heads/thread/[0-9]+/[^/]+$`)
+	if matched, _ := regexp.MatchString(`^[^+][^:]*:refs/heads/thread/[0-9]+/([^/]+|agent/a[0-9]+)$`, string(plain.Refspec)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Refspec", `^[^+][^:]*:refs/heads/thread/[0-9]+/([^/]+|agent/a[0-9]+)$`)
 	}
 	if plain.RemoteURL != nil {
 		if matched, _ := regexp.MatchString(`^(https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?/[^\s@]+|ssh://([A-Za-z0-9_.-]+@)?[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?/[^\s]+|[A-Za-z0-9_.-]+@[A-Za-z0-9][A-Za-z0-9.-]*:[^\s/-][^\s]*)$`, string(*plain.RemoteURL)); !matched {

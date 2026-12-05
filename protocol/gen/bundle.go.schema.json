@@ -1097,7 +1097,7 @@
         "refspec": {
           "description": "No leading +.",
           "type": "string",
-          "pattern": "^[^+][^:]*:refs/heads/thread/[0-9]+/[^/]+$"
+          "pattern": "^[^+][^:]*:refs/heads/thread/[0-9]+/([^/]+|agent/a[0-9]+)$"
         },
         "employee": {
           "type": "string",

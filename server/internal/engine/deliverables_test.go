@@ -76,7 +76,8 @@ func openSecondThread(t *testing.T, tm *team) (*fakeAgent, *fakeAgent, core.Thre
 // TestReviseDeliverableAcrossThreads: a designer run publishes a site in thread #1; a designer run of
 // thread #2 lists it, downloads it (chunked file.download frames with checksums, comments and
 // history in the result) and publishes v2 with the same id; the version history records who
-// published each version, and comments go to the lead of the version's thread (a run is one-off).
+// published each version, and comments go to the lead of the deliverable's thread (a run is
+// one-off).
 func TestReviseDeliverableAcrossThreads(t *testing.T) {
 	tm, _ := startDesignTeam(t)
 	big := "<!doctype html><title>Login</title><!--" + strings.Repeat("x", 1<<20+5000) + "-->"
@@ -102,7 +103,7 @@ func TestReviseDeliverableAcrossThreads(t *testing.T) {
 		t.Fatalf("stored run result %+v", r)
 	}
 
-	lead2, dev2, _ := openSecondThread(t, tm)
+	_, dev2, _ := openSecondThread(t, tm)
 	list := dev2.mustCall("list_deliverables", map[string]any{})
 	var summaries protocol.ListDeliverablesResult
 	_ = json.Unmarshal(*list.Structured, &summaries)
@@ -142,12 +143,12 @@ func TestReviseDeliverableAcrossThreads(t *testing.T) {
 		t.Fatalf("v2 content %q", v2["index.html"])
 	}
 
-	// A comment on v2 goes to the lead of v2's thread, with how to fetch and revise it.
+	// A comment on v2 goes to the lead of the deliverable's thread, with how to fetch and revise it.
 	tm.b.must(201, "POST", "/api/deliverables/"+id+"/comments", map[string]any{"text": "标题再短一点", "version": 2}, &c)
-	if c.SentTo != "lead-2" {
+	if c.SentTo != "lead-1" {
 		t.Fatalf("v2 comment %+v", c)
 	}
-	send := lead2.expectSend("标题再短一点")
+	send := tm.lead.expectSend("标题再短一点")
 	for _, part := range []string{"read_deliverable(deliverable_id=" + id, "publish_file(path="} {
 		if !strings.Contains(send.Text, part) {
 			t.Fatalf("lead comment lacks %q: %s", part, send.Text)
