@@ -10,7 +10,8 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import type { EventMeta, MessageView } from "@/api/views";
 import SystemEvent from "@/components/app/SystemEvent.vue";
 import SystemEventGroup from "@/components/app/SystemEventGroup.vue";
-import { chatBlocks, coordinatorShows, GROUP_MIN, platformCheck, sessionChat, threadChat } from "@/lib/chat";
+import ChatBlockView from "@/components/app/ChatBlockView.vue";
+import { chatBlocks, coordinatorShows, finalReport, GROUP_MIN, platformCheck, sessionChat, threadChat, TRIVIAL_REPLY } from "@/lib/chat";
 import { eventKind, eventLinks, eventOf, eventShown, eventStatus, eventType, EVENT_KINDS, groupIcons, PAGE_EVENTS } from "@/lib/events";
 import { releaseAnchor, seekAnchor, useJumpToMessage } from "@/lib/jump";
 import { message } from "./fixtures";
@@ -113,6 +114,29 @@ describe("platform check → wake-up → the lead's short reply", () => {
     expect(threadChat([message("1", { role: "user" }), check, reply]).map((m) => m.id)).toEqual(["1", "2"]);
     const wake = ev("3", { type: "wake" });
     expect(threadChat([message("1", { role: "user" }), check, wake, reply]).map((m) => m.id)).toEqual(["1", "2", "3", "4"]);
+  });
+});
+
+describe("the lead's final report → its short closing reply", () => {
+  const report = message("2", { content: "## 总结\n- 改了什么", meta: { final_report: true } });
+  const ids = (ms: MessageView[]) => threadChat(ms).map((m) => m.id);
+  it("the report shows as a lead turn tagged 最终汇报", () => {
+    expect(finalReport(report)).toBe(true);
+    expect(finalReport(message("x"))).toBe(false);
+    expect(ids([message("1", { role: "user" }), report])).toEqual(["1", "2"]);
+    const [block] = chatBlocks([report]);
+    expect(block.kind).toBe("speaker");
+    const w = mountWith(ChatBlockView, { block, threads: [], speakerColor: "#000", pid: "p1" });
+    expect(w.get("[data-final-report]").text()).toBe("最终汇报");
+    expect(mountWith(ChatBlockView, { block: chatBlocks([message("3")])[0], threads: [], speakerColor: "#000", pid: "p1" }).find("[data-final-report]").exists()).toBe(false);
+  });
+  it("hides the first short lead reply after it; a long one shows", () => {
+    expect(ids([report, message("3", { content: "已收尾。" })])).toEqual(["2"]);
+    expect(ids([report, message("3", { content: "x".repeat(TRIVIAL_REPLY + 1) })])).toEqual(["2", "3"]);
+    expect(ids([report, message("3", { content: "好" }), message("4", { content: "好" })])).toEqual(["2", "4"]);
+  });
+  it("a user message in between resets it", () => {
+    expect(ids([report, message("3", { role: "user" }), message("4", { content: "好的" })])).toEqual(["2", "3", "4"]);
   });
 });
 

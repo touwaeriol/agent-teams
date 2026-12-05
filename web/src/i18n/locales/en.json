@@ -1623,6 +1623,7 @@
   "最多可以添加 {n} 个节点": "You can add at most {n} nodes",
   "最多同时运行的会话": "Max concurrent sessions",
   "最多回合数": "Max turns",
+  "最终汇报": "Final report",
   "最近 {days} 天没有用量记录。": "No usage recorded in the last {days} days.",
   "最近 {d} 天": "Last {d} days",
   "最近活动 {ago}": "Last active {ago}",

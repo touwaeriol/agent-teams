@@ -83,14 +83,19 @@ export function platformCheck(m: Pick<MessageView, "meta">): boolean {
   return eventOf(m)?.type === "check" && Boolean(m.meta?.stalled);
 }
 
+/** The lead's final report: the platform's copy of finish(summary) (role leader, kind chat). */
+export function finalReport(m: Pick<MessageView, "meta">): boolean {
+  return Boolean(m.meta?.final_report);
+}
+
 /** Something that came in for the lead to act on: the user's words, or an event other than a check (a wake-up, a schedule). */
 const inbound = (m: MessageView): boolean => m.role === "user" || (m.kind === "event" && !platformCheck(m));
 
 /**
- * The thread chat: threadTalk, minus the lead's short direct reply to a platform check (its
- * first message after the check, with nothing inbound in between). The checks talk to the
- * lead, not to you; a substantial reply (a report, a summary) stays, and so does a reply to a
- * wake-up that came after the check.
+ * The thread chat: threadTalk, minus the lead's short direct reply to a platform check or to its
+ * own final report (its first message after it, with nothing inbound in between). The checks talk
+ * to the lead, not to you, and the report already said it all; a substantial reply (a report, a
+ * summary) stays, and so does a reply to a wake-up that came after the check.
  */
 export function threadChat(messages: MessageView[], page: ChatPage = "thread"): MessageView[] {
   const out: MessageView[] = [];
@@ -98,6 +103,7 @@ export function threadChat(messages: MessageView[], page: ChatPage = "thread"): 
   for (const m of messages) {
     if (platformCheck(m)) afterCheck = true;
     else if (inbound(m)) afterCheck = false;
+    else if (finalReport(m)) afterCheck = true;
     else if (m.role === "leader" && afterCheck) {
       afterCheck = false;
       if (m.kind === "chat" && m.content.trim().length <= TRIVIAL_REPLY) continue;
