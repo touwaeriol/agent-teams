@@ -222,7 +222,7 @@ Codex 对应：组长和 `read_only` 岗位 `sandbox: read-only, approvalPolicy:
 
 运行时只在两张注册表里登记，其余代码按能力判断，不比较 id：
 
-- 控制台 `server/internal/runtimes`：每种运行时一行（名称、YAML `type`、`list_team` 类型、内置默认模型、能力：`SlashCommands` 斜杠命令、`LiveModeSwitch` 运行中切权限模式、`NeedsIsolation` 只能派到隔离节点、`CanCoordinate` 能当统筹、`CanLead` 能当组长）。`orchestrator.runtimeOptions` 和 `threadModels` 按运行时填 `session.open` 的选项块和项目的讨论串模型，测试保证覆盖注册表里的每一种。
+- 控制台 `server/internal/runtimes`：每种运行时一行（名称、YAML `type`、`list_team` 类型、内置默认模型、能力：`SlashCommands` 斜杠命令、`LiveModeSwitch` 运行中切权限模式、`NeedsIsolation` 只能派到隔离节点）；每个层级（统筹、组长、成员）都可以选任何运行时，某个运行时只能尽量做到的层级限制（统筹只用平台工具、组长和只读成员只读）在网页岗位卡片和对话框里提示（`web/src/lib/runtimes.ts` 的 `coordinatorCaveat` / `readOnlyCaveat`），不禁止选择，也不自己写拦截：Codex 统筹用只读沙箱并关掉除 `update_plan` 外的功能开关（`node/src/agent/codex.ts`），Antigravity 统筹的权限请求除平台工具和记忆目录外一律拒绝（`deny_non_platform_tools`），读文件、搜索和网页搜索不发权限请求，拦不住。`orchestrator.runtimeOptions` 和 `threadModels` 按运行时填 `session.open` 的选项块和项目的讨论串模型，测试保证覆盖注册表里的每一种。
 - 守护进程 `node/src/sessions/registry.ts`：每种运行时一个 `RuntimeAdapter`（安装和登录检测 `detect()` 与要监听的凭证文件 `watchPaths()`、hello 上报、透传/固定环境变量、是否原生加载技能、`createDriver`）。会话管理器只认 `Driver` 接口（start / push / interrupt / setMode / compact / close）。
 - 网页 `web/src/lib/runtimes.ts`：同一张表的展示部分（名称、斜杠命令、内置模型、订阅登录类型）。
 

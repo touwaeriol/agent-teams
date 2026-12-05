@@ -11,7 +11,7 @@ import type { RoleView } from "@/api/views";
 import DropdownMenu from "@/components/common/DropdownMenu.vue";
 import type { OfficeLayout } from "@/office";
 import { noNativeSkills } from "@/lib/builtinTools";
-import { canHaveServers, canHaveSkills, countText, isReadOnly, LEVEL, readOnlyCaveat, roleName, ruleText } from "@/lib/roles";
+import { canHaveServers, canHaveSkills, countText, isReadOnly, LEVEL, runtimeCaveat, roleName, ruleText } from "@/lib/roles";
 import { endpoint } from "@/lib/servers";
 import type { RoleAgent } from "@/lib/agents";
 import AgentPlanList from "./AgentPlanList.vue";
@@ -71,7 +71,7 @@ function save(r: RoleView) {
     </div>
     <AgentPlanList :role="role" :roles="roles" :errors="agentErrors" @change="setAgents" />
     <span class="rounded-lg bg-background px-2.5 py-2 text-xs leading-[19px] text-[#4A4843]">{{ ruleText(role) }}</span>
-    <span v-if="readOnlyCaveat(role)" class="rounded-lg bg-[hsl(var(--warn)/0.12)] px-2.5 py-2 text-xs leading-[19px] text-[hsl(var(--warn))]" data-readonly-caveat>{{ readOnlyCaveat(role) }}</span>
+    <span v-if="runtimeCaveat(role)" class="rounded-lg bg-[hsl(var(--warn)/0.12)] px-2.5 py-2 text-xs leading-[19px] text-[hsl(var(--warn))]" data-readonly-caveat>{{ runtimeCaveat(role) }}</span>
     <LookEditor :role="role" :layout="layout" @change="(look) => emit('change', { look })" />
     <template v-if="canHaveSkills(role)">
       <CapsPicker :label="$t('技能')" :choices="skillChoices" :empty="$t('技能库是空的')" :model-value="role.skills ?? []" @update:model-value="(skills: string[]) => emit('change', { skills })" />

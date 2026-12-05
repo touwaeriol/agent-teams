@@ -15,26 +15,29 @@ export interface RuntimeSpec {
   subscriptionAuth: string;
   /** What to do on the nodes page when the runtime is not installed. */
   installHint: string;
-  /** May be the coordinator (server runtimes.CanCoordinate). */
-  canCoordinate: boolean;
-  /** May be a thread lead (server runtimes.CanLead; read-only as far as the runtime's rules go). */
-  canLead: boolean;
   /** Runs only on nodes that isolate it: agent_user or isolated (server runtimes.NeedsIsolation). */
   needsIsolation: boolean;
   /** The nodes page's text when the runtime is installed but not logged in. */
   loginHint: string;
-  /** Shown on a read-only role of this runtime when its read-only is not a sandbox. */
+  /**
+   * Every tier may pick every runtime; these say what the runtime holds a tier to only as far as it
+   * can ("" = fully, by its own means): a lead's or read-only member's read-only, the coordinator's
+   * platform tools only (no files, no commands).
+   */
   readOnlyCaveat: string;
+  coordinatorCaveat: string;
 }
 
 export const RUNTIME_SPECS: RuntimeSpec[] = [
-  { id: "claude", label: "Claude Code", slashCommands: true, builtinModel: "claude-opus-5-5", subscriptionAuth: "subscription", installHint: $t("安装后登录"), canCoordinate: true, canLead: true, needsIsolation: false, loginHint: $t("未登录"), readOnlyCaveat: "" },
-  { id: "codex", label: "Codex", slashCommands: false, builtinModel: "", subscriptionAuth: "chatgpt", installHint: $t("安装后登录或设置 CODEX_API_KEY"), canCoordinate: false, canLead: false, needsIsolation: true, loginHint: $t("未登录"), readOnlyCaveat: "" },
+  { id: "claude", label: "Claude Code", slashCommands: true, builtinModel: "claude-opus-5-5", subscriptionAuth: "subscription", installHint: $t("安装后登录"), needsIsolation: false, loginHint: $t("未登录"), readOnlyCaveat: "", coordinatorCaveat: "" },
+  { id: "codex", label: "Codex", slashCommands: false, builtinModel: "", subscriptionAuth: "chatgpt", installHint: $t("安装后登录或设置 CODEX_API_KEY"), needsIsolation: true, loginHint: $t("未登录"), readOnlyCaveat: "",
+    coordinatorCaveat: $t("Codex 当统筹时靠只读沙箱和关掉命令、网页搜索、子代理等功能开关，只剩平台工具；Codex 没有工具白名单，以后版本新增的内置工具关不掉") },
   // Google Antigravity CLI (agy, headless stream-json): a Google account login has a quota (agy -p /usage, node.usage).
   { id: "antigravity", label: "Antigravity", slashCommands: false, builtinModel: "", subscriptionAuth: "subscription", installHint: $t("安装 agy 后运行 agy acp --login 登录"),
     // The daemon re-checks agy's login when its token files change (a session that finds it logged out says so
     // at once; node.runtimes); 重新检测 checks at once. No restart needed.
-    canCoordinate: false, canLead: true, needsIsolation: true, loginHint: $t("未登录 · 用节点的 agy HOME 运行 agy acp --login，登录后点重新检测"), readOnlyCaveat: $t("Antigravity 用在只读岗位时只靠 agy 原生规则禁掉写文件工具和网页访问；命令不受限制，可以通过命令写文件") },
+    needsIsolation: true, loginHint: $t("未登录 · 用节点的 agy HOME 运行 agy acp --login，登录后点重新检测"), readOnlyCaveat: $t("Antigravity 用在只读岗位时只靠 agy 原生规则禁掉写文件工具和网页访问；命令不受限制，可以通过命令写文件"),
+    coordinatorCaveat: $t("Antigravity 当统筹时，执行命令、写文件、访问网页等要审批的操作一律拒绝；读文件、搜索和网页搜索不经过审批，拦不住") },
 ];
 
 /** The spec of a runtime id; "" or an unknown id is the default runtime (the first). */
@@ -63,15 +66,6 @@ export function roleRuntimes(r: RuntimesOf): Runtime[] {
   const list = r.runtimes ?? [];
   if (list.length === 0 || (list.length === 1 && list[0] !== r.runtime)) return [r.runtime];
   return list;
-}
-
-/** What a tier limited to some runtimes needs of them (members run on any). */
-const TIER_NEEDS: Record<string, (r: RuntimeSpec) => boolean> = { coordinator: (r) => r.canCoordinate, lead: (r) => r.canLead };
-
-/** The runtimes a role of this tier may pick (server roles.tierAllows): members any, the coordinator CanCoordinate, the lead CanLead. */
-export function runtimesFor(tier: string): RuntimeSpec[] {
-  const needs = TIER_NEEDS[tier];
-  return needs ? RUNTIME_SPECS.filter(needs) : RUNTIME_SPECS;
 }
 
 /** The first runtime of the role without slash commands (undefined: all have them). */
