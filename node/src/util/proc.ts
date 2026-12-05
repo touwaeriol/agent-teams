@@ -5,6 +5,21 @@ export function procStart(pid: number): string | undefined {
   return statFields(pid)?.[19];
 }
 
+/** The command name in /proc/<pid>/comm; undefined off Linux or when gone. */
+export function procComm(pid: number): string | undefined {
+  try {
+    return readFileSync(`/proc/${pid}/comm`, "utf8").trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Process group of pid (field 5 of /proc/<pid>/stat); undefined off Linux or when gone. */
+export function procGroup(pid: number): number | undefined {
+  const g = statFields(pid)?.[2];
+  return g === undefined ? undefined : Number(g);
+}
+
 /** pid and the processes below it (by /proc parent links), collected before any is killed. */
 export function procTree(pid: number): number[] {
   return treeOf([pid], scan());
