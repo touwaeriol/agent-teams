@@ -59,7 +59,7 @@ func TestBuildOpenPerTier(t *testing.T) {
 	for _, p := range dev.PlatformTools {
 		names = append(names, p.Name)
 	}
-	if !contains(names, "assign_subtask") || !contains(names, "complete_task") || contains(names, "open_thread") {
+	if !contains(names, "ask_lead") || contains(names, "complete_task") || contains(names, "open_thread") {
 		t.Fatalf("member tools %v", names)
 	}
 	plain, _ := buildOpen(open(t, emp("member", "dev", store.Role{}), store.Node{Isolation: "none"}))
