@@ -142,7 +142,6 @@ const (
 	ToolCloseSubthread     = "close_subthread"
 	ToolCloseThread        = "close_thread"
 	ToolCompleteTask       = "complete_task"
-	ToolDropGroup          = "drop_group"
 	ToolEnqueueMerge       = "enqueue_merge"
 	ToolFinish             = "finish"
 	ToolForwardToThread    = "forward_to_thread"
@@ -227,10 +226,6 @@ var Tools = map[string]ToolMeta{
 	ToolCompleteTask: {
 		Tiers: []Tier{TierMember}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(CompleteTaskInput) }, NewResult: func() any { return new(CompleteTaskResult) },
-	},
-	ToolDropGroup: {
-		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
-		NewInput: func() any { return new(DropGroupInput) }, NewResult: nil,
 	},
 	ToolEnqueueMerge: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",

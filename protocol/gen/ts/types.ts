@@ -411,34 +411,12 @@ export type DepWait = "submitted" | "done";
  */
 export type TaskKind = "work" | "fix" | "review" | "decision" | "test";
 /**
- * Independent execution group: tasks of one group go to different members who cannot see each other's work; they finish as done without a review gate or merge (several candidates of the same work, and their reviews).
- */
-export type GroupName = string;
-/**
- * Work on this panel branch (panel/<thread no>/<group>) instead of the thread branch: land the candidates of a group. Created when first used.
- */
-export type PanelBranch = string;
-/**
  * Thread number inside the project (#12).
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "ThreadNo".
  */
 export type ThreadNo = number;
-/**
- * Independent execution group: letters, digits, _ and -; not of the form m<digits>.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "GroupName".
- */
-export type GroupName1 = string;
-/**
- * Panel branch: panel/<thread no>/<group>.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "PanelBranch".
- */
-export type PanelBranch1 = string;
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "ThreadStatus".
@@ -3757,8 +3735,6 @@ export interface AssignTaskInput {
    * Model for this task's session only (overrides the member's /model while the task runs). When the role has members on several runtimes, give agent too.
    */
   model?: string;
-  group?: GroupName;
-  target_branch?: PanelBranch;
 }
 /**
  * Send a message to every member of the thread.
@@ -3851,14 +3827,6 @@ export interface TaskSummary {
    * Model the task's session uses; absent = the usual order.
    */
   model?: string;
-  /**
-   * Independent execution group.
-   */
-  group?: string;
-  /**
-   * Panel branch the task works on.
-   */
-  target_branch?: string;
 }
 /**
  * Final state of a task that was waited on.
@@ -3942,16 +3910,6 @@ export interface CompleteTaskInput {
    * Note for whoever builds on this task: what is left, pitfalls, interfaces agreed on. Asked for when other tasks depend on this one.
    */
   handoff?: string;
-}
-/**
- * Give up a group's candidates: cancels its unfinished tasks, then absorbs the candidate commits without changing the thread branch.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "DropGroupInput".
- */
-export interface DropGroupInput {
-  group: GroupName1;
-  reason?: string;
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema

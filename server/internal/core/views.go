@@ -174,13 +174,9 @@ type TaskView struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	ClaimedAt   *time.Time `json:"claimed_at"`
 	FinishedAt  *time.Time `json:"finished_at"`
-	// Agent, Model: the binding of the task ('' = none); Group, TargetBranch, Verdict:
-	// its independent execution group, panel branch and group review verdict (#93).
-	Agent        string `json:"agent"`
-	Model        string `json:"model"`
-	Group        string `json:"group"`
-	TargetBranch string `json:"target_branch"`
-	Verdict      string `json:"verdict"`
+	// Agent, Model: the binding of the task ('' = none, #93).
+	Agent string `json:"agent"`
+	Model string `json:"model"`
 }
 
 // TaskViewOf renders a task.
@@ -189,7 +185,7 @@ func TaskViewOf(t Task, threadNo int) TaskView {
 		ClaimedBy: t.ClaimedBy, Kind: t.Kind, Instruction: t.Instruction, Status: t.Status, DependsOn: t.DependsOn, DepWait: t.DepWait,
 		Parent: t.Parent, Priority: t.Priority, Attempt: t.Attempt, Summary: t.Summary, Branch: t.Branch,
 		HeadSHA: t.HeadSHA, CreatedAt: t.CreatedAt, ClaimedAt: t.ClaimedAt, FinishedAt: t.FinishedAt,
-		Agent: t.Agent, Model: t.Model, Group: t.Group, TargetBranch: t.TargetBranch, Verdict: t.Verdict}
+		Agent: t.Agent, Model: t.Model}
 }
 
 // QuestionView is a question or approval card.

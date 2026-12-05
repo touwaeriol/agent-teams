@@ -1076,11 +1076,6 @@ type AssignTaskInput struct {
 	// unlocks: see dep_wait.
 	DependsOn []TaskID `json:"depends_on,omitempty,omitzero"`
 
-	// Independent execution group: tasks of one group go to different members who
-	// cannot see each other's work; they finish as done without a review gate or
-	// merge (several candidates of the same work, and their reviews).
-	Group *GroupName `json:"group,omitempty,omitzero"`
-
 	// Instruction corresponds to the JSON schema field "instruction".
 	Instruction string `json:"instruction"`
 
@@ -1097,10 +1092,6 @@ type AssignTaskInput struct {
 	// Repository the task is about (owner/name); named in the task text. With base,
 	// records the thread's base branch in it.
 	Repo *string `json:"repo,omitempty,omitzero"`
-
-	// Work on this panel branch (panel/<thread no>/<group>) instead of the thread
-	// branch: land the candidates of a group. Created when first used.
-	TargetBranch *PanelBranch `json:"target_branch,omitempty,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -3096,37 +3087,6 @@ func (j *DownloadID) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Give up a group's candidates: cancels its unfinished tasks, then absorbs the
-// candidate commits without changing the thread branch.
-type DropGroupInput struct {
-	// Group corresponds to the JSON schema field "group".
-	Group GroupName `json:"group"`
-
-	// Reason corresponds to the JSON schema field "reason".
-	Reason *string `json:"reason,omitempty,omitzero"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *DropGroupInput) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["group"]; raw != nil && !ok {
-		return fmt.Errorf("field group in DropGroupInput: required")
-	}
-	type Plain DropGroupInput
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) > 2000 {
-		return fmt.Errorf("field %s length: must be <= %d", "reason", 2000)
-	}
-	*j = DropGroupInput(plain)
-	return nil
-}
-
 type EmployeeRef struct {
 	// Name corresponds to the JSON schema field "name".
 	Name string `json:"name"`
@@ -5000,24 +4960,6 @@ func (j *GitStatus) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = GitStatus(plain)
-	return nil
-}
-
-// Independent execution group: letters, digits, _ and -; not of the form
-// m<digits>.
-type GroupName string
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *GroupName) UnmarshalJSON(value []byte) error {
-	type Plain GroupName
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if matched, _ := regexp.MatchString(`^[A-Za-z0-9_-]{1,40}$`, string(plain)); !matched {
-		return fmt.Errorf("field %s pattern match: must match %s", "", `^[A-Za-z0-9_-]{1,40}$`)
-	}
-	*j = GroupName(plain)
 	return nil
 }
 
@@ -7044,23 +6986,6 @@ func (j *OpenThreadResult) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = OpenThreadResult(plain)
-	return nil
-}
-
-// Panel branch: panel/<thread no>/<group>.
-type PanelBranch string
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *PanelBranch) UnmarshalJSON(value []byte) error {
-	type Plain PanelBranch
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if matched, _ := regexp.MatchString(`^panel/[0-9]+/[A-Za-z0-9_-]{1,40}$`, string(plain)); !matched {
-		return fmt.Errorf("field %s pattern match: must match %s", "", `^panel/[0-9]+/[A-Za-z0-9_-]{1,40}$`)
-	}
-	*j = PanelBranch(plain)
 	return nil
 }
 
@@ -11695,9 +11620,6 @@ type TaskSummary struct {
 	// Tasks this one waits for; absent = none.
 	DependsOn []TaskID `json:"depends_on,omitempty,omitzero"`
 
-	// Independent execution group.
-	Group *string `json:"group,omitempty,omitzero"`
-
 	// Instruction corresponds to the JSON schema field "instruction".
 	Instruction string `json:"instruction"`
 
@@ -11712,9 +11634,6 @@ type TaskSummary struct {
 
 	// Status corresponds to the JSON schema field "status".
 	Status TaskStatus `json:"status"`
-
-	// Panel branch the task works on.
-	TargetBranch *string `json:"target_branch,omitempty,omitzero"`
 
 	// TaskID corresponds to the JSON schema field "task_id".
 	TaskID TaskID `json:"task_id"`

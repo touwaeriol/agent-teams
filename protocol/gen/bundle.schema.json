@@ -4795,14 +4795,6 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128
-        },
-        "group": {
-          "description": "Independent execution group: tasks of one group go to different members who cannot see each other's work; they finish as done without a review gate or merge (several candidates of the same work, and their reviews).",
-          "$ref": "#/$defs/GroupName"
-        },
-        "target_branch": {
-          "description": "Work on this panel branch (panel/<thread no>/<group>) instead of the thread branch: land the candidates of a group. Created when first used.",
-          "$ref": "#/$defs/PanelBranch"
         }
       }
     },
@@ -4899,18 +4891,6 @@
       "title": "TaskId",
       "type": "string",
       "pattern": "^t[0-9]+$"
-    },
-    "GroupName": {
-      "title": "GroupName",
-      "description": "Independent execution group: letters, digits, _ and -; not of the form m<digits>.",
-      "type": "string",
-      "pattern": "^[A-Za-z0-9_-]{1,40}$"
-    },
-    "PanelBranch": {
-      "title": "PanelBranch",
-      "description": "Panel branch: panel/<thread no>/<group>.",
-      "type": "string",
-      "pattern": "^panel/[0-9]+/[A-Za-z0-9_-]{1,40}$"
     },
     "QuestionId": {
       "title": "QuestionId",
@@ -5055,14 +5035,6 @@
         },
         "model": {
           "description": "Model the task's session uses; absent = the usual order.",
-          "type": "string"
-        },
-        "group": {
-          "description": "Independent execution group.",
-          "type": "string"
-        },
-        "target_branch": {
-          "description": "Panel branch the task works on.",
           "type": "string"
         }
       }
@@ -5320,24 +5292,6 @@
           "type": "string",
           "maxLength": 4000,
           "description": "Note for whoever builds on this task: what is left, pitfalls, interfaces agreed on. Asked for when other tasks depend on this one."
-        }
-      }
-    },
-    "DropGroupInput": {
-      "title": "DropGroupInput",
-      "description": "Give up a group's candidates: cancels its unfinished tasks, then absorbs the candidate commits without changing the thread branch.",
-      "type": "object",
-      "required": [
-        "group"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "group": {
-          "$ref": "#/$defs/GroupName"
-        },
-        "reason": {
-          "type": "string",
-          "maxLength": 2000
         }
       }
     },

@@ -1,7 +1,6 @@
 package scheduler
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -65,9 +64,6 @@ func (s *Scheduler) choose(ctx context.Context, tx *core.Tx, projectID string) (
 		return core.Employee{}, core.Task{}, false, err
 	}
 	seats, jobs, now := seatsOf(idle, repos), jobsOf(queue, repos), time.Now()
-	if err := s.withGroups(ctx, tx, projectID, queue, jobs); err != nil {
-		return core.Employee{}, core.Task{}, false, err
-	}
 	for len(seats) > 0 && len(jobs) > 0 {
 		si, ji, ok := pick(seats, jobs, now)
 		if !ok {
@@ -268,9 +264,9 @@ func (s *Scheduler) syncFor(ctx context.Context, tx *core.Tx, t core.Thread, tas
 	return syncTarget{Sync: memberSync(t, task), Ups: ups}, err
 }
 
-// memberSync is a member's sync to the thread branch (or the task's target branch).
+// memberSync is a member's sync to the thread branch.
 func memberSync(t core.Thread, task core.Task) protocol.GitPrepareSync {
-	return protocol.GitPrepareSync{Mode: protocol.GitPrepareSyncModeMember, Ref: cmp.Or(task.TargetBranch, t.Branch)}
+	return protocol.GitPrepareSync{Mode: protocol.GitPrepareSyncModeMember, Ref: t.Branch}
 }
 
 // reviewTarget is, for a review / decision of another member's task, the branch under review at

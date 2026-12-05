@@ -300,11 +300,6 @@ type Task struct {
 	// model for its session ('' = any / the usual order, #93).
 	Agent string
 	Model string
-	// Group is the independent execution group, TargetBranch the panel branch the task works on,
-	// Verdict a group review's verdict (#93).
-	Group        string `gorm:"column:task_group"`
-	TargetBranch string
-	Verdict      string
 }
 
 // Binding is the agent and model the task binds its session to.

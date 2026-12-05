@@ -57,8 +57,7 @@ type job struct {
 	Downstream    int      // unfinished tasks waiting on it, more first
 	Ready         time.Time
 	Created       time.Time
-	Agent, Model  string    // the agent and model the task binds ("" = any, #93)
-	G             groupSide // what the independent execution group rules look at (#93)
+	Agent, Model  string // the agent and model the task binds ("" = any, #93)
 }
 
 // pick returns the best (member, task) pair, or ok=false when no idle member can take any task.
@@ -164,8 +163,6 @@ func eligible(s seat, j job, now time.Time) bool {
 	case reserved(j, now) && j.ReservedFor != s.Name:
 		return false
 	case !bindingFits(s, j):
-		return false
-	case groupRefusal(s.Name, j) != "":
 		return false
 	}
 	return j.Gate || len(j.OnlyRoles) == 0 || slices.Contains(j.OnlyRoles, s.Role)

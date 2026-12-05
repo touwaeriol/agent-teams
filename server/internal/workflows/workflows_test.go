@@ -92,7 +92,7 @@ func TestRenderOpenRoleAndOptional(t *testing.T) {
 	for _, want := range []string{
 		"1. 调研 (work)\n", "2. 部署 (role 开发 (dev), work, optional, do it only when needed)", "3. 确认 (user approval)\n",
 		`s1["调研<br/>work"]`, `s2["部署<br/>开发 · work · optional"]`, `s3["确认<br/>user approval"]`,
-		"you decide who does each step", "when they do not approve, follow that step's \"reject\" arrow",
+		"you decide what each step needs", "when they do not approve, follow that step's \"reject\" arrow",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("render lacks %q:\n%s", want, text)
@@ -219,11 +219,11 @@ func TestLibrary(t *testing.T) {
 	if got, _ := ForProject(ctx, pool, "u1", []string{a.ID, b.ID, "wf_gone"}, nil); len(got) != 2 || got[0].ID != b.ID || got[1].ID != a.ID {
 		t.Fatalf("enabled flows keep list order and skip gone ones %+v", got)
 	}
-	section, err := LeadSection(ctx, pool, "u1", nil, nil, false)
+	section, err := LeadSection(ctx, pool, "u1", nil, nil)
 	if err != nil || !strings.Contains(section, "## Workflow: 开发流程") || !strings.Contains(section, "role 开发 (dev)") || !strings.Contains(section, "role qa, no longer on the team") {
 		t.Fatalf("lead section %v:\n%s", err, section)
 	}
-	both, err := LeadSection(ctx, pool, "u1", []string{b.ID}, nil, false)
+	both, err := LeadSection(ctx, pool, "u1", []string{b.ID}, nil)
 	if err != nil || !strings.Contains(both, "## Workflows (2)") || !strings.Contains(both, "pick the flow that best fits") ||
 		!strings.Contains(both, "### Flow: 开发流程") || !strings.Contains(both, "### Flow: 小改动") || strings.Count(both, "```mermaid") != 2 {
 		t.Fatalf("two flows %v:\n%s", err, both)

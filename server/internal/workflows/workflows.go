@@ -63,7 +63,7 @@ type FlowStep struct {
 	// Agent and Model bind the step's tasks (assign_task agent, model; #93).
 	Agent string     `json:"agent,omitempty" maxLength:"32" doc:"Runtime (claude / codex / antigravity) or role agent id the step's tasks run on; '' = any"`
 	Model string     `json:"model,omitempty" maxLength:"100" doc:"Model of the step's tasks; '' = the usual order"`
-	Multi *StepMulti `json:"multi,omitempty" doc:"work / review: done independently by several members (one group)"`
+	Multi *StepMulti `json:"multi,omitempty" doc:"work / review: done independently by several subagents (one group label)"`
 }
 
 // StepMulti marks a step done (or reviewed) independently by Count members, one task each in

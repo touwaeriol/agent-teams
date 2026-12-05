@@ -41,7 +41,6 @@ const EXPECTED_TOOLS = {
     "memory_list", "memory_read", "memory_write", "memory_edit", "memory_delete", "list_deliverables", "read_deliverable",
     "read_attachment",
     "open_subthread", "close_subthread", "list_threads", "thread_status", "message_thread", "message_coordinator",
-    "drop_group",
   ],
   member: [
     "complete_task", "push_branch", "report_progress", "ask_lead", "ask_user", "send_message", "read_messages",

@@ -8,7 +8,7 @@ import (
 )
 
 // The step detail lines of #93: the agent and model a step binds, its independent copies (Multi),
-// the cross review of copies (#119: subagents when the project has them, else group tasks) and
+// the cross review of copies (#119: subagents, a merge subagent and merge_branch) and
 // what it waits for when several arrows point into it (Join).
 
 // agentTag is the Mermaid note of a step's agents: "codex", "claude/codex ×3", "any/gemini ×2", "×2".
@@ -51,11 +51,7 @@ func agentLine(s FlowStep, team Team) string {
 	if s.Model != "" {
 		pass = append(pass, fmt.Sprintf("model=%q", s.Model))
 	}
-	tool := "assign_task"
-	if team.Subagents {
-		tool = "spawn_agent"
-	}
-	return head + " — pass " + strings.Join(pass, ", ") + " to " + tool + "." + unknownAgents(team, s.Agent)
+	return head + " — pass " + strings.Join(pass, ", ") + " to spawn_agent." + unknownAgents(team, s.Agent)
 }
 
 // unknownAgents marks the agents no member role has (nothing when the team's agents are unknown).
@@ -85,24 +81,16 @@ func multiLine(s FlowStep, team Team) string {
 		agents = ", agents " + strings.Join(list, ", ")
 	}
 	group, unknown := GroupName(s.ID), unknownAgents(team, m.Agents...)
-	review := s.Kind == reviewKind
-	switch {
-	case team.Subagents && review:
+	if s.Kind == reviewKind {
 		return fmt.Sprintf("Multi (review): %d read-only review subagents — in one turn, spawn_agent %d times with read_only=true and the same group label (group=%q)%s; each reviews every candidate and scores it.%s",
 			m.Count, m.Count, group, agents, unknown)
-	case team.Subagents:
-		return fmt.Sprintf("Multi: done independently by %d subagents — in one turn, spawn_agent %d times with the same group label (group=%q)%s; each copy is a candidate on its own branch and is not merged by itself.%s",
-			m.Count, m.Count, group, agents, unknown)
-	case review:
-		return fmt.Sprintf("Multi (review): reviewed independently by %d members — %d review tasks with the same group (group=%q)%s, each depending on every candidate.%s",
-			m.Count, m.Count, group, agents, unknown)
 	}
-	return fmt.Sprintf("Multi: done independently by %d members — create %d assign_task calls with the same group (group=%q)%s; each copy is a candidate and is not merged by itself.%s",
+	return fmt.Sprintf("Multi: done independently by %d subagents — in one turn, spawn_agent %d times with the same group label (group=%q)%s; each copy is a candidate on its own branch and is not merged by itself.%s",
 		m.Count, m.Count, group, agents, unknown)
 }
 
 // crossLine tells the lead how a review step settles the candidates of the Multi work steps that
-// lead into it (a #93 meeting step of an old flow is such a review).
+// lead into it (a #93 meeting step of an old flow loads as such a review).
 func crossLine(w Flow, s FlowStep, byID map[string]FlowStep, team Team) string {
 	if s.Kind != reviewKind {
 		return ""
@@ -116,21 +104,8 @@ func crossLine(w Flow, s FlowStep, byID map[string]FlowStep, team Team) string {
 	if len(multi) == 0 {
 		return ""
 	}
-	names, groups := quotedNames(multi, byID), groupList(multi)
-	if team.Subagents {
-		return "Cross review of the candidates of " + names + ": once they are back, spawn read-only review subagents (read_only=true; each reviews every candidate and scores it), " +
-			"then 1 merge subagent based on the thread branch (it takes the best-scored candidate and adopts the others' strengths), then merge_branch its branch."
-	}
-	return "Cross review of the candidates of " + names + ": create the review tasks (kind=review, a group of their own, depends_on the candidates), read the candidates and the reviews yourself, " +
-		"then assign the landing task with target_branch=\"panel/<thread no>/<group>\" (group " + groups + ") naming the candidate to take and what to adopt from the others, or give them up with drop_group."
-}
-
-func groupList(ids []string) string {
-	out := make([]string, len(ids))
-	for i, id := range ids {
-		out[i] = fmt.Sprintf("%q", GroupName(id))
-	}
-	return strings.Join(out, ", ")
+	return "Cross review of the candidates of " + quotedNames(multi, byID) + ": once they are back, spawn read-only review subagents (read_only=true; each reviews every candidate and scores it), " +
+		"then 1 merge subagent based on the thread branch (it takes the best-scored candidate and adopts the others' strengths), then merge_branch its branch."
 }
 
 // joinLine is what a step with several inputs waits for ("" for one input).

@@ -58,14 +58,10 @@ func (e *Engine) PurgeThread(ctx context.Context, tx *core.Tx, t core.Thread) er
 	if err != nil {
 		return err
 	}
-	panels, err := core.ThreadPanels(ctx, tx, t.ID)
-	if err != nil {
-		return err
-	}
 	if err := e.purgeThreadDirs(ctx, tx, t, emps); err != nil {
 		return err
 	}
-	tx.AfterCommit(func(ctx context.Context) { e.deleteBranches(context.WithoutCancel(ctx), t, emps, panels) })
+	tx.AfterCommit(func(ctx context.Context) { e.deleteBranches(context.WithoutCancel(ctx), t, emps) })
 	return nil
 }
 
@@ -158,20 +154,14 @@ func (e *Engine) deleteMemberBranches(ctx context.Context, t core.Thread) {
 	if err != nil {
 		return
 	}
-	panels, err := core.ThreadPanels(ctx, e.core.Pool, t.ID)
-	if err != nil {
-		return
-	}
 	e.deleteBranchesIn(ctx, t, emps, repos)
-	e.deletePanelBranches(ctx, t, panels, repos)
 }
 
-// deleteBranches deletes the members' and panel branches of a thread whose rows may already be gone.
-func (e *Engine) deleteBranches(ctx context.Context, t core.Thread, emps []core.Employee, panels []core.Panel) {
+// deleteBranches deletes the members' branches of a thread whose rows may already be gone.
+func (e *Engine) deleteBranches(ctx context.Context, t core.Thread, emps []core.Employee) {
 	_, repos, err := e.reposOf(ctx, t.ProjectID)
 	if err == nil {
 		e.deleteBranchesIn(ctx, t, emps, repos)
-		e.deletePanelBranches(ctx, t, panels, repos)
 	}
 }
 

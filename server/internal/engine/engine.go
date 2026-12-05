@@ -140,9 +140,6 @@ func New(d Deps) (*Engine, error) {
 		_, _, err := e.Delivery.Enqueue(ctx, tx, th, task, delivery.MergeRequest{})
 		return err
 	}
-	e.Sched.SettlePanels = func(ctx context.Context, threadID string) {
-		go e.Delivery.SettlePanels(context.WithoutCancel(ctx), threadID)
-	}
 	e.Orch.ThreadEnded = e.Delivery.ThreadEnded
 	e.Orch.Rules = e.Approvals.Rules
 	e.Orch.Delivered = e.Sched.TaskDelivered

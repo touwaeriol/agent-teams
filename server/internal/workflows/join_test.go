@@ -122,18 +122,19 @@ func panelFlow() Flow {
 	}}
 }
 
-// TestRenderMulti: the Agent, Multi, cross review and Join lines with group tasks, the Mermaid
-// tags, group names from step ids, and agents no member role has.
+// TestRenderMulti (#119): the Agent, Multi (subagents spawned in one turn), cross review (read-only
+// review subagents, a merge subagent, merge_branch) and Join lines, the Mermaid tags, group names
+// from step ids, and agents no member role has; no task advice is left.
 func TestRenderMulti(t *testing.T) {
 	w := panelFlow()
 	text := renderOne(w, Team{Titles: map[string]string{"dev": "开发"}, Agents: map[string]bool{"claude": true, "codex": true}})
 	for _, want := range []string{
-		`Agent: codex (model gpt-5.5) — pass agent="codex", model="gpt-5.5" to assign_task.`,
-		`Agent: antigravity — pass agent="antigravity" to assign_task. No member role has "antigravity": use another agent or ask the user.`,
-		`Multi: done independently by 3 members — create 3 assign_task calls with the same group (group="g-m2"), agents claude, codex, any; each copy is a candidate and is not merged by itself.`,
-		`Cross review of the candidates of "Docs": create the review tasks (kind=review, a group of their own, depends_on the candidates), read the candidates and the reviews yourself, then assign the landing task with target_branch="panel/<thread no>/<group>" (group "g-m2") naming the candidate to take and what to adopt from the others, or give them up with drop_group.`,
+		`Agent: codex (model gpt-5.5) — pass agent="codex", model="gpt-5.5" to spawn_agent.`,
+		`Agent: antigravity — pass agent="antigravity" to spawn_agent. No member role has "antigravity": use another agent or ask the user.`,
+		`Multi: done independently by 3 subagents — in one turn, spawn_agent 3 times with the same group label (group="g-m2"), agents claude, codex, any; each copy is a candidate on its own branch and is not merged by itself.`,
+		`Cross review of the candidates of "Docs": once they are back, spawn read-only review subagents (read_only=true; each reviews every candidate and scores it), then 1 merge subagent based on the thread branch (it takes the best-scored candidate and adopts the others' strengths), then merge_branch its branch.`,
 		`Join: waits for all of "Review A", "Review B" (parallel).`,
-		`Multi (review): reviewed independently by 2 members — 2 review tasks with the same group (group="cross"), agents any, gemini, each depending on every candidate. No member role has "gemini": use another agent or ask the user.`,
+		`Multi (review): 2 read-only review subagents — in one turn, spawn_agent 2 times with read_only=true and the same group label (group="cross"), agents any, gemini; each reviews every candidate and scores it. No member role has "gemini": use another agent or ask the user.`,
 		`s5["Merge review<br/>review"]`,
 		`["Docs<br/>work · claude/codex/any ×3"]`,
 		`["Cross review<br/>review · any/gemini ×2"]`,
@@ -143,29 +144,12 @@ func TestRenderMulti(t *testing.T) {
 			t.Errorf("render lacks %s\n%s", want, text)
 		}
 	}
-	golden(t, "panel.golden", text)
-}
-
-// TestRenderSubagents (#119): with the project's subagent switch on, Multi steps become subagents
-// spawned in one turn and the cross review read-only review subagents, a merge subagent and
-// merge_branch; no group task advice is left.
-func TestRenderSubagents(t *testing.T) {
-	text := renderOne(panelFlow(), Team{Titles: map[string]string{"dev": "开发"}, Subagents: true})
-	for _, want := range []string{
-		`Multi: done independently by 3 subagents — in one turn, spawn_agent 3 times with the same group label (group="g-m2"), agents claude, codex, any; each copy is a candidate on its own branch and is not merged by itself.`,
-		`Multi (review): 2 read-only review subagents — in one turn, spawn_agent 2 times with read_only=true and the same group label (group="cross"), agents any, gemini; each reviews every candidate and scores it.`,
-		`Cross review of the candidates of "Docs": once they are back, spawn read-only review subagents (read_only=true; each reviews every candidate and scores it), then 1 merge subagent based on the thread branch (it takes the best-scored candidate and adopts the others' strengths), then merge_branch its branch.`,
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("render lacks %s\n%s", want, text)
-		}
-	}
-	for _, not := range []string{"assign_task calls with the same group", "panel/<thread no>"} {
+	for _, not := range []string{"assign_task", "panel/<thread no>"} {
 		if strings.Contains(text, not) {
-			t.Errorf("render with subagents still says %q", not)
+			t.Errorf("render still says %q", not)
 		}
 	}
-	golden(t, "panel_subagents.golden", text)
+	golden(t, "panel.golden", text)
 }
 
 // TestValidateMulti: copies 2–6 with no more agents than copies, agent names and model ids by

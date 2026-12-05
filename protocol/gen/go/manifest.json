@@ -783,16 +783,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
-          },
-          "group": {
-            "description": "Independent execution group: tasks of one group go to different members who cannot see each other's work; they finish as done without a review gate or merge (several candidates of the same work, and their reviews).",
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,40}$"
-          },
-          "target_branch": {
-            "description": "Work on this panel branch (panel/<thread no>/<group>) instead of the thread branch: land the candidates of a group. Created when first used.",
-            "type": "string",
-            "pattern": "^panel/[0-9]+/[A-Za-z0-9_-]{1,40}$"
           }
         }
       }
@@ -991,36 +981,6 @@
             "type": "string",
             "maxLength": 4000,
             "description": "Note for whoever builds on this task: what is left, pitfalls, interfaces agreed on. Asked for when other tasks depend on this one."
-          }
-        }
-      }
-    },
-    {
-      "name": "drop_group",
-      "input": "DropGroupInput",
-      "result": null,
-      "tiers": [
-        "lead"
-      ],
-      "blocking": [],
-      "requires": null,
-      "description": "Give up a group's candidates: cancels its unfinished tasks, then absorbs the candidate commits without changing the thread branch.",
-      "input_schema": {
-        "description": "Give up a group's candidates: cancels its unfinished tasks, then absorbs the candidate commits without changing the thread branch.",
-        "type": "object",
-        "required": [
-          "group"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "group": {
-            "description": "Independent execution group: letters, digits, _ and -; not of the form m<digits>.",
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,40}$"
-          },
-          "reason": {
-            "type": "string",
-            "maxLength": 2000
           }
         }
       }

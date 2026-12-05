@@ -43,11 +43,8 @@ type Assignment struct {
 	ReservedFor string
 	// Attachments go with every brief of the task (assign_task attachments, checked by the caller).
 	Attachments []core.AttachmentRef
-	// Bind is the agent and model the task binds (checked against the role here); Group and
-	// TargetBranch are stored as given (#93).
-	Bind         core.TaskBinding
-	Group        string
-	TargetBranch string
+	// Bind is the agent and model the task binds (checked against the role here).
+	Bind core.TaskBinding
 }
 
 // Assign validates and stores a task, then asks for a scheduling pass.
@@ -57,9 +54,6 @@ func (s *Scheduler) Assign(ctx context.Context, tx *core.Tx, a Assignment) (core
 		return core.Task{}, false, err
 	}
 	if err := checkPoolBinding(ctx, tx, a.Thread, e, named, a.Bind); err != nil {
-		return core.Task{}, false, err
-	}
-	if err := s.checkGroup(ctx, tx, a, e, named); err != nil {
 		return core.Task{}, false, err
 	}
 	role := e.Role
@@ -72,7 +66,7 @@ func (s *Scheduler) Assign(ctx context.Context, tx *core.Tx, a Assignment) (core
 	}
 	task, err := core.InsertTask(ctx, tx, core.NewTask{Thread: a.Thread, MainTaskID: mainID, Assignee: a.Assignee, Role: role,
 		Kind: a.Kind, Instruction: a.Instruction, DependsOn: a.DependsOn, DepWait: a.DepWait, Parent: a.Parent,
-		Priority: a.Priority, CreatedBy: a.CreatedBy, Attachments: a.Attachments, Bind: a.Bind, Group: a.Group, TargetBranch: a.TargetBranch})
+		Priority: a.Priority, CreatedBy: a.CreatedBy, Attachments: a.Attachments, Bind: a.Bind})
 	if err != nil {
 		return task, false, err
 	}
@@ -236,8 +230,8 @@ func (s *Scheduler) Cancel(ctx context.Context, tx *core.Tx, task core.Task, rea
 	if err != nil {
 		return task, err
 	}
-	if err := s.cancelGroupWork(ctx, tx, task, worker); err != nil || worker == "" {
-		return task, err
+	if worker == "" {
+		return task, nil
 	}
 	th, err := core.ThreadByID(ctx, tx, task.ConversationID)
 	if err != nil {
@@ -250,12 +244,6 @@ func (s *Scheduler) Cancel(ctx context.Context, tx *core.Tx, task core.Task, rea
 func (s *Scheduler) Retry(ctx context.Context, tx *core.Tx, task core.Task) (core.Task, error) {
 	if !slices.Contains([]string{"failed", "blocked", "cancelled"}, task.Status) {
 		return task, ErrTaskState
-	}
-	if err := checkGroupRetry(task); err != nil {
-		return task, err
-	}
-	if err := panelRetry(ctx, tx, task); err != nil {
-		return task, err
 	}
 	if err := checkDeps(ctx, tx, task.ConversationID, task.DependsOn); err != nil {
 		return task, err
@@ -390,7 +378,7 @@ func (s *Scheduler) autoPush(ctx context.Context, tx *core.Tx, e core.Employee, 
 	if err != nil {
 		return err
 	}
-	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return s.pushWork(ctx, sub, e, t, task) }); err != nil {
+	if err := tx.Savepoint(ctx, func(sub *core.Tx) error { return s.PushWork(ctx, sub, e, t) }); err != nil {
 		s.log.Warn("auto push", "employee", e.Name, "err", err)
 	}
 	return nil
@@ -417,11 +405,7 @@ func (s *Scheduler) SessionLost(ctx context.Context, tx *core.Tx, sc core.Sessio
 }
 
 // release returns the task of a member whose session is gone to the pool with an attempt counted
-// (failOrRetry; failed after MaxAttempts), as it is now; a group candidate fails instead
-// (loseGroupWork; the zero task).
+// (failOrRetry; failed after MaxAttempts), as it is now.
 func (s *Scheduler) release(ctx context.Context, tx *core.Tx, task core.Task, who, reason string) (core.Task, error) {
-	if core.GroupWork(task) {
-		return core.Task{}, s.loseGroupWork(ctx, tx, task, who)
-	}
 	return s.failOrRetry(ctx, tx, task, reason)
 }
