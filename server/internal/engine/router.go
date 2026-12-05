@@ -388,13 +388,14 @@ func (r *router) turnEnded(ctx context.Context, tx *core.Tx, sc core.SessionCont
 	if err != nil || waiting {
 		return err
 	}
+	if sc.Employee.Tier != "member" {
+		return r.e.Sched.TurnEnded(ctx, tx, sc) // only members' turns fail (Sched.TurnFailed)
+	}
 	if verdict == turnFailed {
 		return r.turnFailed(ctx, tx, sc, ev)
 	}
-	if sc.Employee.Tier == "member" {
-		r.e.Sched.ClearTurnFailures(ctx, sc.Session.ID)
-		_ = r.e.Orch.KV.Del(ctx, turnTextKey(sc.Session.ID))
-	}
+	r.e.Sched.ClearTurnFailures(ctx, sc.Session.ID)
+	_ = r.e.Orch.KV.Del(ctx, turnTextKey(sc.Session.ID))
 	return r.e.Sched.TurnEnded(ctx, tx, sc)
 }
 
@@ -442,18 +443,18 @@ func (r *router) keepTurnText(ctx context.Context, sc core.SessionContext, text 
 	}
 }
 
-// turnFailed hands a failed turn to the scheduler with the error's text (else the subtype), the
-// session's node and the model it was configured with (not the runtime's synthetic one).
+// turnFailed hands a member's failed turn to the scheduler with the error's text (else the
+// subtype) and where the session runs (RuntimeOf: never the runtime's synthetic model).
 func (r *router) turnFailed(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
 	text := val(ev.ResultSubtype)
 	if t, ok, err := r.e.Orch.KV.Get(ctx, turnTextKey(sc.Session.ID)); err == nil && ok {
 		text = t
 	}
-	node, model, err := r.e.Orch.SessionRuntime(ctx, tx, sc)
+	rt, err := r.e.Orch.RuntimeOf(ctx, tx, sc)
 	if err != nil {
 		return err
 	}
-	return r.e.Sched.TurnFailed(ctx, tx, sc, scheduler.TurnFailure{Text: text, NodeID: node.ID, Node: node.Name, Model: model})
+	return r.e.Sched.TurnFailed(ctx, tx, sc, scheduler.TurnFailure{Text: text, SessionRuntime: rt})
 }
 
 // compacting: a finished compaction (on=false) during a member's running task is counted on the

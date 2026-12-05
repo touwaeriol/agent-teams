@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/kv"
 	"github.com/touwaeriol/agent-teams/server/internal/platform"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -305,5 +306,23 @@ func TestModelDown(t *testing.T) {
 	}
 	if o.modelDown(ctx, "n1", "claude-opus-5-5") || o.modelDown(ctx, "n2", "claude-fable-5-2") {
 		t.Fatal("the mark leaks to another model or node")
+	}
+}
+
+// TestPickModelKeysModelDown: a Codex member on the runtime's default model has no model name in
+// its configuration; the mark written under pickModel is the one nodeStates reads back.
+func TestPickModelKeysModelDown(t *testing.T) {
+	ctx := context.Background()
+	o := &Orchestrator{KV: kv.NewMemory()}
+	e := core.Employee{Tier: "member", Runtime: "codex", Spec: store.Role{Tier: "member", Runtime: "codex"}}
+	m := pickModel(e, store.Project{})
+	if m != "" {
+		t.Fatalf("pickModel %q, want the runtime's default \"\"", m)
+	}
+	if err := o.MarkModelDown(ctx, "n1", m); err != nil {
+		t.Fatal(err)
+	}
+	if !o.modelDown(ctx, "n1", pickModel(e, store.Project{})) {
+		t.Fatal("nodeStates would miss the mark")
 	}
 }

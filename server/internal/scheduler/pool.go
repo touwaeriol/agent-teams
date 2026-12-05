@@ -420,15 +420,16 @@ func (s *Scheduler) SessionLost(ctx context.Context, tx *core.Tx, sc core.Sessio
 	if err != nil {
 		return ignoreMissing(err)
 	}
-	return s.release(ctx, tx, task, sc.Employee.Name, sc.Employee.Name+" 的会话崩溃了")
+	_, err = s.release(ctx, tx, task, sc.Employee.Name, sc.Employee.Name+" 的会话崩溃了")
+	return err
 }
 
 // release returns the task of a member whose session is gone to the pool with an attempt counted
-// (failOrRetry; failed after MaxAttempts); a group candidate fails instead (loseGroupWork).
-func (s *Scheduler) release(ctx context.Context, tx *core.Tx, task core.Task, who, reason string) error {
+// (failOrRetry; failed after MaxAttempts), as it is now; a group candidate fails instead
+// (loseGroupWork; the zero task).
+func (s *Scheduler) release(ctx context.Context, tx *core.Tx, task core.Task, who, reason string) (core.Task, error) {
 	if core.GroupWork(task) {
-		return s.loseGroupWork(ctx, tx, task, who)
+		return core.Task{}, s.loseGroupWork(ctx, tx, task, who)
 	}
-	_, err := s.failOrRetry(ctx, tx, task, reason)
-	return err
+	return s.failOrRetry(ctx, tx, task, reason)
 }

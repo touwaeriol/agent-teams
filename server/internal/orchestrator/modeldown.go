@@ -1,7 +1,9 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -58,23 +60,31 @@ func (o *Orchestrator) TakeInterrupted(ctx context.Context, sessionID string) bo
 	return true
 }
 
-// SessionRuntime is the node a session runs on and the model it runs: the model its node last
-// reported, else the employee's configured one (core.Model), never a runtime's placeholder.
-func (o *Orchestrator) SessionRuntime(ctx context.Context, q core.DB, sc core.SessionContext) (store.Node, string, error) {
-	var node store.Node
-	if sc.Session.NodeID != nil {
-		n, err := o.store.On(q).NodeByID(ctx, *sc.Session.NodeID)
-		if err != nil {
-			return node, "", err
-		}
-		node = n
-	}
-	if m := sc.Session.Controls.Model; m != "" {
-		return node, m, nil
-	}
+// SessionRuntime is where a session runs and on which model.
+type SessionRuntime struct {
+	Node store.Node
+	// Model is shown to people: what the node resolved (Controls.Model), else PickModel.
+	Model string
+	// PickModel is nodepick's key for the model (pickModel; "" for a runtime's default): the one
+	// MarkModelDown must use.
+	PickModel string
+}
+
+// RuntimeOf is the SessionRuntime of a session (a node row gone leaves only Node.ID).
+func (o *Orchestrator) RuntimeOf(ctx context.Context, q core.DB, sc core.SessionContext) (SessionRuntime, error) {
+	var rt SessionRuntime
 	p, err := o.project(ctx, q, sc.Employee.ProjectID)
 	if err != nil {
-		return node, "", err
+		return rt, err
 	}
-	return node, core.Model(sc.Employee, p), nil
+	rt.PickModel = pickModel(sc.Employee, p)
+	rt.Model = cmp.Or(sc.Session.Controls.Model, rt.PickModel)
+	if sc.Session.NodeID == nil {
+		return rt, nil
+	}
+	rt.Node, err = o.store.On(q).NodeByID(ctx, *sc.Session.NodeID)
+	if errors.Is(err, store.ErrNotFound) {
+		rt.Node.ID, err = *sc.Session.NodeID, nil
+	}
+	return rt, err
 }

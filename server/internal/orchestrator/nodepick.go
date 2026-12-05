@@ -79,7 +79,7 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 	var states []nodeState
 	for _, a := range agents {
 		as := onAgent(e, a)
-		states = append(states, o.nodeStates(ctx, tx, core.NodeCandidates(as, nodes), a.ID, a.Runtime, core.Model(as, p), reports, limits)...)
+		states = append(states, o.nodeStates(ctx, tx, core.NodeCandidates(as, nodes), a.ID, a.Runtime, pickModel(as, p), reports, limits)...)
 	}
 	if current.id == "" && len(states) == 0 {
 		return nodePick{}, ErrNoNode
@@ -179,6 +179,15 @@ func held(got nodeState, states []nodeState) bool {
 
 // onAgent is the employee as it would run on agent a: its runtime and agent id, and no /model
 // pick when a runs another runtime (the picked id is one of the employee's current runtime).
+// pickModel is the model nodeStates weighs the employee's pairs by (quotas, MarkModelDown): the
+// configured model on its current agent (onAgent), "" when the runtime picks its own default.
+func pickModel(e core.Employee, p store.Project) string {
+	if a, ok := e.Agent(); ok {
+		e = onAgent(e, a)
+	}
+	return core.Model(e, p)
+}
+
 func onAgent(e core.Employee, a store.RoleAgent) core.Employee {
 	if a.Runtime != e.Runtime {
 		e.Model = ""

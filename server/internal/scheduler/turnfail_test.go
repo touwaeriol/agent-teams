@@ -13,7 +13,12 @@ const modelErr = "There's an issue with the selected model (claude-fable-5-2). I
 
 func (f *turnFixture) fail(t *testing.T, text string) {
 	t.Helper()
-	tf := TurnFailure{Text: text, NodeID: "n1", Node: "one", Model: "claude-fable-5-2"}
+	f.failOn(t, text, orchestrator.SessionRuntime{Node: store.Node{ID: "n1", Name: "one"}, Model: "claude-fable-5-2", PickModel: "claude-fable-5-2"})
+}
+
+func (f *turnFixture) failOn(t *testing.T, text string, rt orchestrator.SessionRuntime) {
+	t.Helper()
+	tf := TurnFailure{Text: text, SessionRuntime: rt}
 	if err := f.cs.InTx(f.ctx, func(tx *core.Tx) error { return f.sched.TurnFailed(f.ctx, tx, f.sc, tf) }); err != nil {
 		t.Fatal(err)
 	}
@@ -101,5 +106,63 @@ func TestTurnFailedStreakClears(t *testing.T) {
 	}
 	if got := f.reloadTask(t, f.task.ID); got.Status != "pending" {
 		t.Fatalf("two failures in a row: %s", got.Status)
+	}
+}
+
+// TestTurnFailedOutOfAttempts: a release that uses the task's last attempt fails it (failOrRetry
+// tells the lead): no "back in the queue" note contradicts that.
+func TestTurnFailedOutOfAttempts(t *testing.T) {
+	f := newTurnFixture(t)
+	if _, err := store.Exec(f.ctx, f.cs.Pool, `UPDATE at_tasks SET attempt = $1 WHERE id = $2 AND conversation_id = $3`,
+		MaxAttempts-1, f.task.ID, f.thread.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.fail(t, modelErr)
+	f.fail(t, modelErr)
+	if got := f.reloadTask(t, f.task.ID); got.Status != "failed" || got.Attempt != MaxAttempts {
+		t.Fatalf("status=%s attempt=%d", got.Status, got.Attempt)
+	}
+	if n := f.leadNotes(t, "· failed]"); n != 1 {
+		t.Fatalf("failed notes %d", n)
+	}
+	if n := f.leadNotes(t, "已退回队列"); n != 0 {
+		t.Fatalf("a failed task was reported back in the queue (%d)", n)
+	}
+}
+
+// TestTurnFailedMarksPickModel: the node resolved another name than the configured model; the lead
+// reads the resolved one, while the mark uses nodepick's key (the configured model, RuntimeOf).
+func TestTurnFailedMarksPickModel(t *testing.T) {
+	f := newTurnFixture(t)
+	if _, err := store.Exec(f.ctx, f.cs.Pool, `UPDATE at_agent_sessions SET controls = '{"model":"claude-fable-5-2[1m]"}' WHERE id = $1`,
+		f.sc.Session.ID); err != nil {
+		t.Fatal(err)
+	}
+	sc, err := core.SessionContextOf(f.ctx, f.cs.Pool, f.sc.Session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.sc = sc
+	rt, err := f.sched.orch.RuntimeOf(f.ctx, f.cs.Pool, sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.sched.orch.Project(f.ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.Node.Name != "one" || rt.Model != "claude-fable-5-2[1m]" || rt.PickModel != core.Model(sc.Employee, p) || rt.PickModel == rt.Model {
+		t.Fatalf("runtime %+v (configured %q)", rt, core.Model(sc.Employee, p))
+	}
+	f.failOn(t, modelErr, rt)
+	if note := f.latestNoteTo(t, f.lead.Name); !strings.Contains(note, "模型 claude-fable-5-2[1m]") {
+		t.Fatalf("lead note %q", note)
+	}
+	f.failOn(t, modelErr, rt)
+	if _, ok, _ := f.sched.orch.KV.Get(f.ctx, "modeldown:n1:"+rt.PickModel); !ok {
+		t.Fatal("not marked under nodepick's key")
+	}
+	if _, ok, _ := f.sched.orch.KV.Get(f.ctx, "modeldown:n1:"+rt.Model); ok {
+		t.Fatal("marked under the resolved name")
 	}
 }
