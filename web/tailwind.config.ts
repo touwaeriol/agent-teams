@@ -7,6 +7,9 @@ const token = (name: string) => `hsl(var(--${name}) / <alpha-value>)`;
 
 export default {
   darkMode: ["class"],
+  // hover: / group-hover: only where a real pointer can hover. iOS treats a tap that changes visibility through
+  // :hover as a hover and needs a second tap to click (#120); Tailwind v4 does this by default.
+  future: { hoverOnlyWhenSupported: true },
   content: ["./index.html", "./src/**/*.{ts,tsx,vue}"],
   theme: {
     container: { center: true, padding: "1.25rem", screens: { "2xl": "1360px" } },
@@ -53,6 +56,9 @@ export default {
       addVariant("motion-off", 'html[data-motion="reduce"] &');
       // Inside the shell's one-column layout (phones: ShellFrame sets data-single), where NavBar and the back button show.
       addVariant("single", "[data-single] &");
+      // Devices without a hovering fine pointer (phones, tablets): the complement of hoverOnlyWhenSupported's query,
+      // for controls that hover reveals on desktop and that must stay shown there.
+      addVariant("touch", "@media not all and (hover: hover) and (pointer: fine)");
       // The page column (ShellFrame's [data-main], a `page` container) at least 640 wide, whatever the window: beside a
       // rail and a list column a 1000px window leaves the page ~500. iOS 15 has no container queries: the window width.
       addVariant("page-sm", ["@container page (min-width: 640px)", "@supports not (container-type: inline-size) { @media (min-width: 640px) { & } }"]);

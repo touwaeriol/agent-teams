@@ -36,7 +36,7 @@ const rename = () => patch({ name: name.value.trim() }, () => (renaming.value = 
     <button
       type="button"
       :aria-label="$t('{name} 的菜单', { name: project.name })"
-      class="mr-1 hidden size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-background group-hover:flex aria-expanded:flex"
+      class="mr-1 hidden size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-background group-hover:flex aria-expanded:flex touch:flex"
     >
       <MoreHorizontal class="size-4" />
     </button>
