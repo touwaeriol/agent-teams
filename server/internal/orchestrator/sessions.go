@@ -700,6 +700,9 @@ func (o *Orchestrator) placeEmployee(ctx context.Context, tx *core.Tx, e core.Em
 // queueOpen enqueues git.prepare (when the employee works in the repository) and session.open.
 func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEnv, node store.Node, sess core.AgentSession,
 	first *protocol.FirstMessage, resume *protocol.ResumeRef, imp *protocol.SessionImport) error {
+	if err := turnStarts(ctx, tx, env.emp, sess.ID, first); err != nil {
+		return err
+	}
 	prepare, err := o.queuePrepare(ctx, tx, env, node.ID, false)
 	if err != nil {
 		return err
@@ -1039,14 +1042,14 @@ func switchAgent(ctx context.Context, tx *core.Tx, e core.Employee, agent, rt st
 	return e, err
 }
 
-// moveResume turns a resume into a recap when the session opens on another node than the one
+// moveResume turns a resume into a recap (recapOf) when the session opens on another node than the one
 // that holds the old conversation's transcript, or on another runtime.
 func (o *Orchestrator) moveResume(ctx context.Context, tx *core.Tx, e core.Employee, nodeID, runtime string,
 	first *protocol.FirstMessage, resume *protocol.ResumeRef) (*protocol.FirstMessage, *protocol.ResumeRef, error) {
 	if resume == nil || ((e.NodeID == nil || *e.NodeID == nodeID) && runtime == e.Runtime) {
 		return first, resume, nil
 	}
-	summary, err := o.handoffSummary(ctx, tx, e)
+	summary, err := o.recapOf(ctx, tx, e)
 	if err != nil {
 		return first, resume, err
 	}

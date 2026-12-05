@@ -50,8 +50,30 @@ func (o *Orchestrator) DeliverToRun(ctx context.Context, tx *core.Tx, run core.A
 	return o.Deliver(ctx, tx, run.Subject(), d)
 }
 
+// runStop is how a run's session stops for the run engine's reason: the session.interrupt and
+// session.close reasons the protocol has for it.
+type runStop struct {
+	interrupt protocol.SessionInterruptReason
+	close     protocol.SessionCloseReason
+}
+
+var runStops = map[string]runStop{
+	string(protocol.AgentErrorKindCancelledByLead): {protocol.SessionInterruptReasonUserStop, protocol.SessionCloseReasonEmployeeRemoved},
+	string(protocol.AgentErrorKindCancelledByUser): {protocol.SessionInterruptReasonUserStop, protocol.SessionCloseReasonEmployeeRemoved},
+	string(protocol.AgentErrorKindThreadEnded):     {protocol.SessionInterruptReasonSuperseded, protocol.SessionCloseReasonThreadDone},
+}
+
+// stopOf maps a run engine reason (an error kind: cancelled_by_*, thread_ended, timeout…).
+func stopOf(reason string) runStop {
+	if st, ok := runStops[reason]; ok {
+		return st
+	}
+	return runStop{protocol.SessionInterruptReasonSuperseded, protocol.SessionCloseReasonEmployeeRemoved}
+}
+
 // CloseRunSession interrupts the run's turn, then closes its session (cancel, timeout, thread
-// end): the daemon stops the runtime gracefully before it kills anything (§4.1).
+// end; reason is the run's error kind, mapped by stopOf): the daemon stops the runtime gracefully
+// before it kills anything (§4.1).
 func (o *Orchestrator) CloseRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, reason string) error {
 	s, err := core.LiveSession(ctx, tx, run.ID)
 	if errors.Is(err, core.ErrNotFound) {
@@ -60,10 +82,11 @@ func (o *Orchestrator) CloseRunSession(ctx context.Context, tx *core.Tx, run cor
 	if err != nil {
 		return err
 	}
-	if err := o.Interrupt(ctx, tx, run.Subject(), "user_cancel"); err != nil {
+	st := stopOf(reason)
+	if err := o.Interrupt(ctx, tx, run.Subject(), string(st.interrupt)); err != nil {
 		return err
 	}
-	return o.closeSession(ctx, tx, s, reason)
+	return o.closeSession(ctx, tx, s, string(st.close))
 }
 
 // FlushRun sends the oldest message held for the run while its turn ran (deliverRun): the
@@ -87,12 +110,32 @@ func (o *Orchestrator) FlushRun(ctx context.Context, tx *core.Tx, run core.Agent
 	if err := core.ReleaseHeldRunMessage(ctx, tx, m.ID); err != nil {
 		return false, err
 	}
-	return true, o.send(ctx, tx, s, run.ProjectID, m.MsgID, d)
+	return true, o.sendTurn(ctx, tx, s, run.ProjectID, m.MsgID, d)
+}
+
+// sendTurn sends d to a run's session and marks it in a turn at once (turnStarts): deliveries
+// that come before the node reports turn_started are held too.
+func (o *Orchestrator) sendTurn(ctx context.Context, tx *core.Tx, s core.AgentSession, projectID, msgID string, d Delivery) error {
+	if err := o.send(ctx, tx, s, projectID, msgID, d); err != nil {
+		return err
+	}
+	return core.SetInTurn(ctx, tx, s.ID, true)
+}
+
+// turnStarts marks a run's session in a turn when it opens with a first message: in_turn is set
+// with the open or send rather than at turn_started, so nothing slips in between (agy, §4.1);
+// turn_ended, a crash, park or close clear it (core.SetSessionState keeps it while opening).
+func turnStarts(ctx context.Context, tx *core.Tx, e core.Employee, sessionID string, first *protocol.FirstMessage) error {
+	if !e.IsRun() || first == nil {
+		return nil
+	}
+	return core.SetInTurn(ctx, tx, sessionID, true)
 }
 
 // deliverRun is Deliver for a run: recorded in the thread (or the record's conversation) and sent
 // to the run's session. Deliveries are serial (agy ends a turn early on a second prompt, §4.1):
-// while a turn runs the message is only kept (held) until FlushRun. No session: reopened
+// from the open or send that starts a turn until turn_ended (in_turn, set by turnStarts and
+// sendTurn), the message is only kept (held) until FlushRun. No session: reopened
 // (resume of its last session), a crashed one reopened in place.
 func (o *Orchestrator) deliverRun(ctx context.Context, tx *core.Tx, e core.Employee, d Delivery) (core.Message, error) {
 	if err := core.LockProject(ctx, tx, e.ProjectID); err != nil {
@@ -121,7 +164,7 @@ func (o *Orchestrator) deliverRun(ctx context.Context, tx *core.Tx, e core.Emplo
 	case sess.InTurn:
 		return m, nil
 	}
-	return m, o.send(ctx, tx, sess, e.ProjectID, msgID, d)
+	return m, o.sendTurn(ctx, tx, sess, e.ProjectID, msgID, d)
 }
 
 // heldRecord is the row of a delivery kept while the run's turn runs: the delivery's own record
@@ -151,7 +194,7 @@ func (o *Orchestrator) reopenRun(ctx context.Context, tx *core.Tx, e core.Employ
 	}
 	var resume *protocol.ResumeRef
 	if last, err := core.LatestSession(ctx, tx, e.ID); err == nil {
-		resume = resumeRef(last)
+		resume, env.emp.Runtime, env.emp.NodeID = resumeRef(last), last.Runtime, last.NodeID // where it ran (moveResume)
 	} else if !errors.Is(err, core.ErrNotFound) {
 		return err
 	}
@@ -160,7 +203,8 @@ func (o *Orchestrator) reopenRun(ctx context.Context, tx *core.Tx, e core.Employ
 }
 
 // openRun picks a node for the run and opens its session there; *NoNodeError when no usable node
-// fits (a run never waits on an offline node as an employee does).
+// fits (a run never waits on an offline node as an employee does). A resume on another node or
+// runtime is dropped for runRecap at once (moveResume) rather than after resume_failed.
 func (o *Orchestrator) openRun(ctx context.Context, tx *core.Tx, env sessionEnv, first *protocol.FirstMessage,
 	resume *protocol.ResumeRef) (core.AgentSession, error) {
 	pick, err := o.pickNode(ctx, tx, env.emp, env.project, resume != nil, pickOpen)
@@ -172,6 +216,9 @@ func (o *Orchestrator) openRun(ctx context.Context, tx *core.Tx, env sessionEnv,
 	}
 	if pick.hold != "" || !pick.usable {
 		return core.AgentSession{}, &NoNodeError{Reason: orDefault(pick.hold, noRunNode)}
+	}
+	if first, resume, err = o.moveResume(ctx, tx, env.emp, pick.node.ID, pick.rt, first, resume); err != nil {
+		return core.AgentSession{}, err
 	}
 	env.emp.Runtime = pick.rt
 	if pick.agent != "" {
@@ -232,7 +279,7 @@ func runBase(run core.AgentRun, slug string) string {
 // and worktree first (the transcript is gone, §4.1).
 func runRecap(run core.AgentRun) string {
 	return "（平台）你的会话记录无法恢复（节点重启或换了节点），平台按原指令重开了会话。上次做到一半：先检查分支 " +
-		orDefault(run.Branch, "（只读，无分支）") + " 和工作区的现状（git status / git log），已经完成的步骤不要重做，然后接着完成下面的原指令。" +
+		orDefault(run.Branch, "（只读，不推送）") + " 和工作区的现状（git status / git log），已经完成的步骤不要重做，然后接着完成下面的原指令。" +
 		"如果某条消息你已经处理过，请忽略。\n\n---\n" + run.Instruction
 }
 
