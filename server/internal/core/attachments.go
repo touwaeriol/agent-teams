@@ -35,7 +35,7 @@ const (
 	MaxTextBytes             = 1 << 20
 	MaxMessageImages         = 20
 	AttachmentURLPrefix      = "/api/attachments/"
-	// MaxToolAttachments is how many attachments one tool call (assign_task, send_message …),
+	// MaxToolAttachments is how many attachments one tool call (spawn_agent, send_message …),
 	// forward or delivery carries (protocol AttachmentIds and session.send attachments maxItems).
 	MaxToolAttachments = 20
 )

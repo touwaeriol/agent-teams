@@ -25,11 +25,23 @@ const (
 )
 
 // RunBusy lists the statuses that hold a concurrency slot (ActiveRunCounts, Kick): a queued run
-// waits for one and does not hold it.
-var RunBusy = []string{RunStarting, RunRunning, RunInterrupted}
+// waits for one and does not hold it. interrupted stays only while its thread is halted
+// (RunsHalted: a cut turn resumes in the same transaction), so it holds none either.
+var RunBusy = []string{RunStarting, RunRunning}
 
-// RunOpen lists the statuses not final: the busy ones plus queued (Blocker, ThreadEnded).
-var RunOpen = append([]string{RunQueued}, RunBusy...)
+// RunOpen lists the statuses not final: the busy ones plus queued and interrupted (Blocker, ThreadEnded).
+var RunOpen = append([]string{RunQueued, RunInterrupted}, RunBusy...)
+
+// RunsHalted reports a thread status in which its runs do not work (paused, or queued after a
+// resume): Pause interrupts them, Kick leaves their queued ones and deliveries to them are held.
+func RunsHalted(threadStatus string) bool { return slices.Contains(haltedStatuses, threadStatus) }
+
+var haltedStatuses = []string{"paused", "queued"}
+
+// haltedThreads is the ids of the halted threads (RunsHalted), for a NOT IN.
+func haltedThreads(ctx context.Context, q DB) *gorm.DB {
+	return threads(ctx, q).Select("id").Where("status IN ?", haltedStatuses)
+}
 
 // runMoves is the run state machine: the statuses each status may move to.
 var runMoves = map[string][]string{
@@ -299,10 +311,11 @@ func ProjectHeadcount(ctx context.Context, q DB, projectID string) (int, error) 
 	return count(employees(ctx, q).Where("project_id = ? AND thread_id IS NULL AND tier = 'member' AND active", projectID))
 }
 
-// QueuedRuns lists a project's queued runs, oldest first (the order they start in).
+// QueuedRuns lists a project's queued runs, oldest first (the order they start in); a halted
+// thread's wait for its Resume.
 func QueuedRuns(ctx context.Context, q DB, userID, projectID string) ([]AgentRun, error) {
 	return find[AgentRun](agentRuns(ctx, q).Where("project_id = ? AND user_id = ? AND status = ?", projectID, userID, RunQueued).
-		Order("created_at, id"))
+		Where("thread_id NOT IN (?)", haltedThreads(ctx, q)).Order("created_at, id"))
 }
 
 // QueuedRunProjects lists the projects with queued runs: the user's, or everyone's for userID "".

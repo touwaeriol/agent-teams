@@ -107,7 +107,7 @@ type Employee struct {
 // IsRun reports the subject of a sub-agent run rather than an employee.
 func (e Employee) IsRun() bool { return e.Run != nil }
 
-// TaskBinding is a task's agent and model (assign_task agent, model; ” = not bound).
+// TaskBinding is a bound agent and model (a run: spawn_agent agent, model; ” = not bound).
 type TaskBinding struct{ Agent, Model string }
 
 // Set reports whether the binding restricts anything.
@@ -269,7 +269,7 @@ type Task struct {
 	Sync        map[string]TaskSync `gorm:"serializer:jsonb"`
 	SyncPending int
 	SyncRound   string
-	// Handoff is complete_task's note for whoever builds on the task (HandoffAsked: asked once).
+	// Handoff is the member's note for whoever built on the task (retired task rows, read-only).
 	Handoff      string
 	HandoffAsked bool
 	// Merged is what the task's merge added to the thread branch, per repository.
@@ -299,8 +299,7 @@ type Task struct {
 	CtxStart    *int
 	CtxEnd      *int
 	SplitHinted bool
-	// Attachments the task carries (assign_task attachments): every brief of it, rework
-	// included, delivers them to the member (#58).
+	// Attachments the task carried (retired task rows, read-only; #58).
 	Attachments []AttachmentRef `gorm:"serializer:jsonb"`
 	// Agent and Model bind the task to one agent of its role (a role agent id or a runtime) and a
 	// model for its session ('' = any / the usual order, #93).

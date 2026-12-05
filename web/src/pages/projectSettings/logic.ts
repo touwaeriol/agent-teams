@@ -1,12 +1,7 @@
-// 项目设置 dialog helpers (pure): approval wording, lead timeouts, usage rows.
+// 项目设置 dialog helpers (pure): lead timeouts, usage rows.
 import { $t } from "@/i18n";
 import type { ProjectView, ProjectUsage } from "@/api/views";
 import type { RepoRef } from "@/components/app/repo/repo";
-
-export const APPROVAL_ROUTING_DESC: Record<string, string> = {
-  lead_first: $t("成员的权限请求先交给讨论串的组长：放行、拒绝，或拿不准时转给你。组长自己的请求总是问你。"),
-  user: $t("成员的每个权限请求都直接出卡片问你。"),
-};
 
 export const LEAD_TIMEOUTS = [60, 120, 300, 600];
 

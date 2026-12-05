@@ -64,7 +64,7 @@ export function permissionMode(r: Pick<RoleView, "permission_mode">): Permission
 const MODE_HINT: Record<Runtime, Record<PermissionMode, string>> = {
   claude: {
     bypass: $t("员工直接执行，不弹权限确认。"),
-    ask: $t("除了读文件，每个操作都先问（组长或你，看项目的审批方式）。"),
+    ask: $t("除了读文件，每个操作都先问组长，组长拿不准再问你。"),
   },
   codex: {
     bypass: $t("员工直接执行，不弹权限确认（沙箱完全放开）。"),
@@ -72,7 +72,7 @@ const MODE_HINT: Record<Runtime, Record<PermissionMode, string>> = {
   },
   antigravity: {
     bypass: $t("员工直接执行，Antigravity 的权限请求由节点自动放行。"),
-    ask: $t("Antigravity 每次申请权限都先问（组长或你，看项目的审批方式）。"),
+    ask: $t("Antigravity 每次申请权限都先问组长，组长拿不准再问你。"),
   },
 };
 

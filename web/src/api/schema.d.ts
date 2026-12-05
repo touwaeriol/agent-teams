@@ -3576,11 +3576,6 @@ export interface components {
             url: string;
         };
         Delivery: {
-            /**
-             * @description lead_first: the thread lead decides permission requests and asks the user when unsure; user: every request asks the user
-             * @enum {string}
-             */
-            approval_routing: "lead_first" | "user";
             /** Format: int64 */
             approval_timeout_s: number | null;
             ci: components["schemas"]["CISettings"];
@@ -3595,8 +3590,6 @@ export interface components {
             notify_on_ask: boolean;
         };
         DeliveryPatch: {
-            /** @enum {string} */
-            approval_routing?: "lead_first" | "user";
             /** Format: int64 */
             approval_timeout_s?: number;
             ci?: components["schemas"]["CIPatch"];

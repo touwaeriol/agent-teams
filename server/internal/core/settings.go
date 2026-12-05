@@ -19,11 +19,9 @@ type Delivery struct {
 		TimeoutS       int      `json:"timeout_s"`
 		OnMissing      string   `json:"on_missing"`
 	} `json:"ci"`
-	MergeMethod      string `json:"merge_method"`
-	ApprovalTimeoutS *int   `json:"approval_timeout_s"`
-	NotifyOnAsk      bool   `json:"notify_on_ask"`
-	// ApprovalRouting: lead_first (the thread lead decides, unsure → user) or user (every card asks the user).
-	ApprovalRouting    string `json:"approval_routing"`
+	MergeMethod        string `json:"merge_method"`
+	ApprovalTimeoutS   *int   `json:"approval_timeout_s"`
+	NotifyOnAsk        bool   `json:"notify_on_ask"`
 	LeadReviewTimeoutS int    `json:"lead_review_timeout_s"`
 }
 
@@ -38,12 +36,8 @@ const (
 // CIInBackground reports a project whose merges and pull requests do not wait for GitHub CI.
 func (d Delivery) CIInBackground() bool { return d.CI.Mode == CIModeBackground }
 
-// Approval routings and the lead's default time to decide.
-const (
-	RouteLeadFirst        = "lead_first"
-	RouteUser             = "user"
-	DefaultLeadReviewSecs = 120
-)
+// DefaultLeadReviewSecs is the lead's default time to decide a permission request.
+const DefaultLeadReviewSecs = 120
 
 // builtinDelivery mirrors the REST layer's defaults (httpapi.builtinDelivery).
 func builtinDelivery() Delivery {
@@ -51,7 +45,7 @@ func builtinDelivery() Delivery {
 	d.Gates.Review, d.Gates.MergeQueue = true, true
 	d.CI.Mode, d.CI.Required, d.CI.AppearTimeoutS, d.CI.TimeoutS, d.CI.OnMissing = CIModeChecks, []string{}, 300, 3600, "pass"
 	d.MergeMethod, d.NotifyOnAsk = "squash", true
-	d.ApprovalRouting, d.LeadReviewTimeoutS = RouteLeadFirst, DefaultLeadReviewSecs
+	d.LeadReviewTimeoutS = DefaultLeadReviewSecs
 	return d
 }
 

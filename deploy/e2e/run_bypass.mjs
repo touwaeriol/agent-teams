@@ -52,7 +52,7 @@ async function setup(c) {
   save();
   const conn = await c.post("/api/git/connections", { name: `local-${Date.now() % 100000}`, token: "ghp_e2eToken" });
   const project = await c.post("/api/projects", { name: `bypass e2e ${Date.now() % 100000}`,
-    delivery: { approval_routing: "lead_first" }, repos: [{ repo: "local/hello", git_connection_id: conn.id }] });
+    repos: [{ repo: "local/hello", git_connection_id: conn.id }] });
   state.projectId = project.id;
   save();
 }

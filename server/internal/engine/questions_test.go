@@ -454,13 +454,11 @@ func TestLeadReviewTimeout(t *testing.T) {
 	}
 }
 
-// TestApprovalRoutingAskUser: the lead's own requests always go to the user; a run asks its
-// lead first even with 全部问我.
-func TestApprovalRoutingAskUser(t *testing.T) {
+// TestLeadRequestAsksUser: the lead's own requests go to the user; a run asks its lead first.
+func TestLeadRequestAsksUser(t *testing.T) {
 	tm := startTeam(t)
 	askApproval(tm.lead, "ap_lead", "make lint")
 	eventually(t, "lead request asks the user", func() bool { return len(tm.userCards(t)) == 1 })
-	tm.b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"delivery": map[string]any{"approval_routing": "user"}}, nil)
 	askApproval(tm.dev, "ap_user", "npm publish")
 	leadRequest(t, tm.lead, "npm publish")
 	if cards := tm.userCards(t); len(cards) != 1 {

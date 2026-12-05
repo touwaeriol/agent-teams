@@ -316,18 +316,23 @@ func (o *Orchestrator) RecordReply(ctx context.Context, tx *core.Tx, e core.Empl
 	return nil
 }
 
-// Pause interrupts every turn of a thread and parks its pool (§7.1 paused). A project member
-// working in another thread now is left alone.
+// Pause interrupts every turn of a thread (§7.1 paused). Project members do not work in threads
+// any more (sub-agent runs do, docs/v2/subagents.md): they are left alone.
 func (o *Orchestrator) Pause(ctx context.Context, tx *core.Tx, t core.Thread, reason string) error {
 	emps, err := core.ThreadParticipants(ctx, tx, t.ID)
 	if err != nil {
 		return err
 	}
 	for _, e := range emps {
-		if e.ProjectMember() && (e.CurrentThreadID == nil || *e.CurrentThreadID != t.ID) {
+		if e.ProjectMember() {
 			continue
 		}
 		if err := o.Interrupt(ctx, tx, e, "thread_paused"); err != nil {
+			return err
+		}
+	}
+	if o.PauseRuns != nil {
+		if err := o.PauseRuns(ctx, tx, t); err != nil {
 			return err
 		}
 	}
@@ -523,11 +528,6 @@ func (o *Orchestrator) DeleteThread(ctx context.Context, tx *core.Tx, t core.Thr
 	}
 	tx.NotifyProjectWaiting(t.ProjectID) // its cards and its review go with it
 	if err := deleteThreadImages(ctx, tx, t); err != nil {
-		return err
-	}
-	// Runs go first: deleting the thread would both cascade a run's sessions (run_id) and set their
-	// thread_id to NULL in one statement, which PostgreSQL rejects as a run_id foreign-key violation.
-	if err := tx.Gorm(ctx).Exec(`DELETE FROM at_agent_runs WHERE thread_id = ?`, t.ID).Error; err != nil {
 		return err
 	}
 	if err := tx.Gorm(ctx).Where("id = ?", t.ID).Delete(&core.Conversation{}).Error; err != nil {

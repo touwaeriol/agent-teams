@@ -21,11 +21,11 @@ const ReopenBySchedule = "schedule"
 // Reopen puts a finished (done or failed) thread back to work. An archived thread is refused
 // (ErrArchived): it is unarchived first, which keeps it finished, then reopened. No session
 // starts here: the lead resumes its old conversation (SDK session id, recap when the node lost
-// it) with the next message, and members with the lead's next message to them.
+// it) with the next message; its sub-agent runs restart when it messages or spawns them.
 //
 // The status goes back to running (queued when the user's running-thread limit is reached),
-// the old summary moves into a note in the thread chat and is cleared, finished_at is cleared
-// and the stalled note is re-armed (afterStatus). Pull requests that are merged or closed are
+// the old summary moves into a note in the thread chat and is cleared and finished_at is cleared.
+// Pull requests that are merged or closed are
 // history: their rows lose the PR so open_pr opens a new one and finish works again. A
 // repository whose PR merged also forgets its thread branch, and that branch is deleted on the
 // host after the commit (its work is in the base): new work cuts the thread branch again from

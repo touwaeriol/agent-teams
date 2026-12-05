@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 850 {
+	if migrations.Latest() != 860 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3407,5 +3407,36 @@ func TestReadOnlyNotGateMigration(t *testing.T) {
 	if err := db.QueryRow(`SELECT string_agg((r->>'role') || '=' || COALESCE(r->>'read_only', '-'), ',' ORDER BY i)
 		FROM at_threads, jsonb_array_elements(roles_snapshot) WITH ORDINALITY AS e(r, i)`).Scan(&snap); err != nil || snap != "dev=-,reviewer=true" {
 		t.Fatalf("snapshot %q %v", snap, err)
+	}
+}
+
+// TestSessionThreadCascadeMigration: 00860 makes at_agent_sessions.thread_id ON DELETE CASCADE
+// (a deleted thread takes its sessions), and Down puts SET NULL back.
+func TestSessionThreadCascadeMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := func() string {
+		t.Helper()
+		var r string
+		if err := db.QueryRow(`SELECT confdeltype FROM pg_constraint WHERE conname = 'at_agent_sessions_thread_id_fkey'`).Scan(&r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if _, err := p.UpTo(ctx, 860); err != nil {
+		t.Fatal(err)
+	}
+	if r := rule(); r != "c" {
+		t.Fatalf("up: on delete %q", r)
+	}
+	if _, err := p.DownTo(ctx, 850); err != nil {
+		t.Fatal(err)
+	}
+	if r := rule(); r != "n" {
+		t.Fatalf("down: on delete %q", r)
 	}
 }

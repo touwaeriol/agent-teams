@@ -195,7 +195,7 @@ SELECT max(version_id) FROM goose_db_version WHERE is_applied;   -- 470
 2. **网页上传 200 MB**：在项目对话里附一个 200 MB 的文件（例如 zip），进度条走完、能发送；
    浏览器开发者工具里分片 PUT 的目标是 `rustfs.prophey.ai`，不是 `agent.prophey.ai`。
    200 MB 以上的文件在选择时就被拒绝。
-3. **节点下载**：把上面的消息发给统筹，或转发给一个讨论串、再让组长 `assign_task` 带上附件。
+3. **节点下载**：把上面的消息发给统筹，或转发给一个讨论串、再让组长 `spawn_agent` 带上附件（#119 前是 `assign_task`）。
    节点会话的工作目录下出现 `.attachments/<id>-<名字>`，大小一致；正文末尾的 `[附件]` 块列出本地路径。
    ```sql
    SELECT id, state, sha256 IS NOT NULL AS hashed, storage_key IS NOT NULL AS in_store, expires_at FROM at_attachments ORDER BY created_at DESC LIMIT 5;
@@ -306,7 +306,7 @@ $C run --rm migrate storage verify --table all              # 逐行核对对象
 | 步骤 | 结果 |
 | --- | --- |
 | 网页式分片上传 30 MB PDF + 42 MB zip | 通过，30 MB 约 0.1～0.4 秒；类型按文件头识别为 application/pdf、application/zip |
-| 发给统筹 → `forward_to_thread` → 组长 `update_plan` + `assign_task` 带附件 → 成员会话 | 通过；成员 `.attachments/` 下两个文件 sha256 和原文件一致；从派任务到成员拿到文件约 1.5 秒；30 MB PDF 只给路径（超过 15 MB 文档上限） |
+| 发给统筹 → `forward_to_thread` → 组长 `update_plan` + `assign_task`（#119 前，现为 `spawn_agent`）带附件 → 成员会话 | 通过；成员 `.attachments/` 下两个文件 sha256 和原文件一致；从派任务到成员拿到文件约 1.5 秒；30 MB PDF 只给路径（超过 15 MB 文档上限） |
 | 新节点 `write_shared_file` 25 MB（预签名 PUT）→ 另一会话 `read_shared_file` | 通过，`storage_key` 有值、`data` 为空，下载走预签名地址，sha256 一致 |
 | 200 MB 共享文件：节点写入 | 消息到工具返回 3.0 秒（含生成文件、算 sha256、PUT 和 finalize）；控制面 finalize（复制到新 key + 流式算 sha256 并比对）**0.64 秒** |
 | 200 MB 共享文件：节点下载 | 1.5 秒（约 133 MB/s），sha256 一致 |

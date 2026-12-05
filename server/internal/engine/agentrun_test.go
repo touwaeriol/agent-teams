@@ -538,3 +538,53 @@ func TestSpawnChecks(t *testing.T) {
 		t.Fatalf("spawn without staff: %v", err)
 	}
 }
+
+// TestPauseHaltsRuns: pausing the thread interrupts its working run (thread_paused), which then
+// holds no slot and hands nothing in; a queued run stays queued. Resume sends the run on with the
+// resume note and a fresh timeout; its result reaches the lead and the queued run starts.
+func TestPauseHaltsRuns(t *testing.T) {
+	rt := startLifeTeam(t, 1, nil)
+	rt.spawn(t, "在跑")
+	rt.spawn(t, "排队")
+	rt.inTx(t, func(tx *core.Tx, _ core.Thread) error { return rt.w.e.Runs.Opened(rt.w.ctx, tx, rt.run(t, "a1")) })
+	timeoutAt := *rt.run(t, "a1").TimeoutAt
+
+	rt.b.must(200, "PATCH", "/api/threads/"+rt.thread.ID, map[string]any{"status": "paused"}, nil)
+	a1 := rt.run(t, "a1")
+	if a1.Status != core.RunInterrupted {
+		t.Fatalf("a1 after pause: %s", a1.Status)
+	}
+	ctx, cancel := rt.w.waitCtx()
+	defer cancel()
+	if _, err := rt.n.Wait(ctx, protocol.TypeSessionInterrupt, func(f nodetest.Frame) bool {
+		return strings.Contains(string(f.Body), `"thread_paused"`)
+	}); err != nil {
+		t.Fatal("no thread_paused interrupt:", err)
+	}
+	if p, th, err := core.ActiveRunCounts(rt.w.ctx, rt.w.e.Core.Pool, a1.UserID, a1.ProjectID, a1.ThreadID); err != nil || p != 0 || th != 0 {
+		t.Fatalf("slots held while paused: %d %d %v", p, th, err)
+	}
+	rt.w.e.Runs.Kick(rt.w.ctx, rt.projectID)
+	if s := rt.run(t, "a2").Status; s != core.RunQueued {
+		t.Fatalf("a2 started in a paused thread: %s", s)
+	}
+	rt.handIn(t, "a1", "暂停中交付") // the cut turn's end: no hand-in
+	if r := rt.run(t, "a1"); r.Status != core.RunInterrupted || rt.resultNotes(t, r.ID) != 0 {
+		t.Fatalf("a1 handed in while paused: %s", r.Status)
+	}
+
+	rt.b.must(200, "PATCH", "/api/threads/"+rt.thread.ID, map[string]any{"status": "running"}, nil)
+	a1 = rt.run(t, "a1")
+	if a1.Status != core.RunRunning || a1.TimeoutAt == nil || !a1.TimeoutAt.After(timeoutAt) {
+		t.Fatalf("a1 after resume: %s timeout %v (was %v)", a1.Status, a1.TimeoutAt, timeoutAt)
+	}
+	if got := rt.runs.list(&rt.runs.delivered); len(got) != 1 || !strings.HasPrefix(got[0], "a1: （平台）你上一个回合被打断了") {
+		t.Fatalf("delivered %v", got)
+	}
+	if s := rt.run(t, "a2").Status; s != core.RunQueued {
+		t.Fatalf("a2 took a1's slot: %s", s)
+	}
+	rt.handIn(t, "a1", "做完了")
+	rt.lead.expectSend("[Agent a1 · completed] 做完了")
+	eventually(t, "a2 started on the freed slot", func() bool { return rt.run(t, "a2").Status == core.RunStarting })
+}

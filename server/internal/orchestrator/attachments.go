@@ -179,7 +179,7 @@ func (o *Orchestrator) legacyFit(ctx context.Context, tx *core.Tx, projectID, te
 	if m := trailingTag.FindStringIndex(text); m != nil {
 		body, tag = text[:m[0]], text[m[0]:]
 	}
-	out.text = body + inline.String() + "\n\n[附件]" + b.String() + "\n可以用 assign_task、send_message 等工具带 attachments=[id] 把附件转给别人。" + tag
+	out.text = body + inline.String() + "\n\n[附件]" + b.String() + "\n可以用 spawn_agent、send_message 等工具带 attachments=[id] 把附件转给别人。" + tag
 	return out, nil
 }
 

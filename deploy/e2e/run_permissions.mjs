@@ -52,8 +52,7 @@ async function setup(c) {
   save();
   const conn = await c.post("/api/git/connections", { name: `local-${Date.now() % 100000}`, token: "ghp_e2eToken" });
   const project = await c.post("/api/projects", { name: `permissions e2e ${Date.now() % 100000}`,
-    delivery: { approval_routing: "lead_first", lead_review_timeout_s: 900 }, repos: [{ repo: "local/hello", git_connection_id: conn.id }] });
-  check(project.delivery?.approval_routing === "lead_first", "project routes approvals to the lead first");
+    delivery: { lead_review_timeout_s: 900 }, repos: [{ repo: "local/hello", git_connection_id: conn.id }] });
   state.projectId = project.id;
   save();
 }

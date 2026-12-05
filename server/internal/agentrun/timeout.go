@@ -15,7 +15,7 @@ import (
 // A run's timeout is two one-shot River jobs, no polling: at timeout_at the lead is warned, and
 // timeout_min/4 later the run is cancelled as timed_out. Each job checks it still concerns the run
 // (still working, the same timeout_at): a run that went back to the queue, ended or started again
-// got a new job.
+// got a new job, a paused one gets a fresh timeout when its thread resumes.
 
 const (
 	stageWarn   = "warn"
@@ -75,7 +75,7 @@ func (e *Engine) grace(run core.AgentRun) time.Duration {
 
 func (e *Engine) timeout(ctx context.Context, tx *core.Tx, a timeoutArgs) error {
 	run, err := core.LockAgentRun(ctx, tx, a.UserID, a.RunID)
-	if err != nil || !working(run.Status) || run.TimeoutAt == nil || !run.TimeoutAt.Equal(a.Due) {
+	if err != nil || !working(run.Status) || halted(run) || run.TimeoutAt == nil || !run.TimeoutAt.Equal(a.Due) {
 		return ignoreMissing(err)
 	}
 	if a.Stage == stageCancel {

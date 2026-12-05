@@ -21,7 +21,7 @@ server/scripts/e2e-ssh/run.sh        # 需要 go、node（已 npm ci）、Postgr
 | 放行本机网段 | `e2e-ssh allow -cidr 127.0.0.1/32`（写 `at_settings.ssh_allowed_private_cidrs`；不放行时网关拒绝回环地址，记 `address_refused`） | — |
 | 服务器 pwbox（密码） | `e2e-ssh target`：x/crypto 写的 SSH 服务端，只收密码（含 keyboard-interactive），exec 用 `/bin/sh -c` **真执行**，sftp 子系统用 OpenSSH 的 `sftp-server`。非 root 的 OpenSSH sshd 校验不了密码，所以密码这台用它 | 真执行命令 |
 | 服务器 keybox（私钥 + 口令） | OpenSSH `sshd -f …`（端口 2232，只收公钥），客户端私钥用 `ssh-keygen -N <口令>` 生成 | 真 |
-| 守护进程 | `node/test/e2e-ssh.test.ts` 里 `new Daemon(...)` 连真控制台；`ssh-proxy` 经 CLI（tsx）由 ssh 拉起；Claude 用脚本化的假 query（组长会话依次调 `update_plan`、`assign_task` 给 dev 和 ops 派任务，成员会话不动） | 真守护进程，只有模型是假的 |
+| 守护进程 | `node/test/e2e-ssh.test.ts` 里 `new Daemon(...)` 连真控制台；`ssh-proxy` 经 CLI（tsx）由 ssh 拉起；Claude 用脚本化的假 query（组长会话依次调 `update_plan`、`assign_task`（#119 前的任务机制）给 dev 和 ops 派任务，成员会话不动） | 真守护进程，只有模型是假的 |
 | 会话里的命令 | 拿守护进程交给 SDK 的那份会话 env，直接 spawn 真的 `ssh`、`scp`、`rsync`、`env`、`ssh-add` | 真 |
 
 测试里的岗位：**A = `dev`**（被授权两台服务器），**B = `ops`**（成员岗位，没授权），组长 `lead`。报告写到 `$WORK/e2e-report.txt`（下文引用的输出都摘自 2026-11-20 那次完整运行，`Tests 1 passed`，约 28 秒）。

@@ -12,7 +12,7 @@
 //   node deploy/e2e/run_shared.mjs <scratch-dir> [--model haiku]
 import { createWriteStream, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answerApprovals, ASK_ME, gitShow, installDaemon, login, nodeOnline, record, roleBody, sql, startDaemon } from "./harness.mjs";
+import { answerApprovals, gitShow, installDaemon, login, nodeOnline, record, roleBody, sql, startDaemon } from "./harness.mjs";
 import { SSE, check, readEnv, sleep, waitFor } from "./lib.mjs";
 
 const dir = process.argv[2];
@@ -60,7 +60,7 @@ async function setup(c) {
   state.nodeId = node.node.id;
   state.nodeToken = node.token;
   const conn = await c.post("/api/git/connections", { name: `local-shared-${Date.now() % 100000}`, token: "ghp_e2eToken" });
-  const project = await c.post("/api/projects", { name: `shared e2e ${Date.now() % 100000}`, delivery: { ...ASK_ME, ci: { mode: "off" } },
+  const project = await c.post("/api/projects", { name: `shared e2e ${Date.now() % 100000}`, delivery: { ci: { mode: "off" } },
     merge_policy: "manual", repos: [{ repo: REPO, git_connection_id: conn.id }] });
   state.projectId = project.id;
   check(true, `project ${project.id}, node ${node.node.id}, model ${model}`);

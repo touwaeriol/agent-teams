@@ -17,8 +17,8 @@ import (
 
 // Lead review (architecture.md §9 ⑤): a card no policy settled goes first to the thread's
 // lead as "[Permission request qN …]"; the lead answers with review_permission. ask_user,
-// the lead's silence (lead_review_timeout_s), a request from the lead itself or the project
-// setting approval_routing = user turn it into the user's card.
+// the lead's silence (lead_review_timeout_s) or a request from the lead itself turn it into the
+// user's card.
 
 // Errors the lead's review_permission call is refused with.
 var (
@@ -55,10 +55,6 @@ func (e *Engine) route(ctx context.Context, tx *core.Tx, sc core.SessionContext,
 func reviewerOf(ctx context.Context, tx *core.Tx, emp core.Employee) (core.Employee, bool, error) {
 	if emp.WorkThreadID() == nil || emp.Tier != "member" {
 		return core.Employee{}, false, nil
-	}
-	d, err := core.DeliveryOf(ctx, tx, emp.ProjectID)
-	if err != nil || (d.ApprovalRouting == core.RouteUser && !emp.IsRun()) { // a run asks its lead first, always
-		return core.Employee{}, false, err
 	}
 	lead, err := core.Lead(ctx, tx, *emp.WorkThreadID())
 	if errors.Is(err, core.ErrNotFound) {
