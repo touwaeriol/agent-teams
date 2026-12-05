@@ -87,7 +87,7 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
         </span>
       </button>
       <span :class="cn('relative flex shrink-0 items-center justify-end gap-2 pr-2', compact ? 'h-8 min-w-12' : 'h-9 min-w-14')">
-        <span class="flex items-center gap-2 group-focus-within:invisible group-hover:invisible">
+        <span class="flex items-center gap-2 group-focus-within:invisible group-hover:invisible touch:group-focus-within:visible">
           <NodeStatus v-if="!compact" :thread="thread" :size="13" />
           <time :datetime="at" :title="new Date(at).toLocaleString('zh-CN')" class="text-xs text-muted-foreground">{{ ago }}</time>
         </span>

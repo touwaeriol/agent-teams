@@ -27,4 +27,12 @@ describe("hover variants (#120: iOS needs two taps when :hover changes visibilit
     const found = await rules("touch:opacity-100", (s) => s.includes("touch"));
     expect(found).toEqual([{ selector: ".touch\\:opacity-100", media: ["not all and (hover: hover) and (pointer: fine)"] }]);
   });
+
+  it("touch:group-focus-within:visible overrides group-focus-within:invisible (ThreadRow time beside the ⋯ menu)", async () => {
+    const found = await rules("group-focus-within:invisible touch:group-focus-within:visible", (s) => s.includes("focus-within"));
+    expect(found).toEqual([
+      { selector: ".group:focus-within .group-focus-within\\:invisible", media: [] },
+      { selector: ".group:focus-within .touch\\:group-focus-within\\:visible", media: ["not all and (hover: hover) and (pointer: fine)"] },
+    ]);
+  });
 });
