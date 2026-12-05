@@ -93,7 +93,7 @@ func (e *Engine) timeout(ctx context.Context, tx *core.Tx, a timeoutArgs) error 
 	}
 	text := fmt.Sprintf("[Agent %s · 超时提醒] 已运行 %d 分钟，%d 分钟后平台会自动取消（timed_out）。还在正常推进就不用管；不需要了就 cancel_agent(%q)。",
 		run.Handle, run.TimeoutMin, run.TimeoutMin/4, run.Handle)
-	if err := e.notifyLead(ctx, tx, t, run, text); err != nil {
+	if err := e.notifyLead(ctx, tx, t, run.ID, &core.SystemEventRef{Agent: run.Handle}, text); err != nil {
 		return err
 	}
 	return e.queueTimeout(ctx, tx, run, stageCancel, *run.TimeoutAt)
@@ -110,14 +110,19 @@ func (e *Engine) timedOut(ctx context.Context, tx *core.Tx, run core.AgentRun) e
 	return err
 }
 
-// notifyLead tells the thread's lead something about a run (a platform note, not a result).
-func (e *Engine) notifyLead(ctx context.Context, tx *core.Tx, t core.Thread, run core.AgentRun, text string) error {
+// notifyLead tells the thread's lead something about a run (runID; a platform note, not a result)
+// or about a merge (runID "").
+func (e *Engine) notifyLead(ctx context.Context, tx *core.Tx, t core.Thread, runID string, ref *core.SystemEventRef, text string) error {
 	lead, err := core.Lead(ctx, tx, t.ID)
 	if err != nil {
 		return ignoreMissing(err)
 	}
-	ev := core.SystemEvent{Type: core.EventAgent, Title: text, Status: run.Status, Ref: &core.SystemEventRef{Agent: run.Handle}}
+	meta := map[string]any{"to": lead.Name}
+	if runID != "" {
+		meta["run_id"] = runID
+	}
+	ev := core.SystemEvent{Type: core.EventAgent, Title: text, Ref: ref}
 	_, err = e.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later",
-		Record: core.EventRecord(t.ID, text, ev, map[string]any{"run_id": run.ID, "to": lead.Name})})
+		Record: core.EventRecord(t.ID, text, ev, meta)})
 	return err
 }

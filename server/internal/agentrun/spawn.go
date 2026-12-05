@@ -290,10 +290,13 @@ func (e *Engine) KickUser(ctx context.Context, userID string) {
 	}
 }
 
-// Recover runs once at control-plane start: queued runs get their chance and results whose
-// delivery job was lost go out.
+// Recover runs once at control-plane start: queued runs get their chance, merge_branch calls the
+// restart cut off are failed (the lead is told) and results whose delivery job was lost go out.
 func (e *Engine) Recover(ctx context.Context) {
 	e.KickUser(ctx, "")
+	if err := e.cs.InTx(ctx, func(tx *core.Tx) error { return e.failInterruptedMerges(ctx, tx) }); err != nil {
+		e.log.Warn("fail interrupted merges", "err", err)
+	}
 	threads, err := core.UndeliveredRunThreads(ctx, e.cs.Pool)
 	if err != nil {
 		e.log.Warn("undelivered sub-agent results", "err", err)
@@ -304,6 +307,27 @@ func (e *Engine) Recover(ctx context.Context) {
 			e.log.Warn("deliver sub-agent results", "thread_id", t.ThreadID, "err", err)
 		}
 	}
+}
+
+func (e *Engine) failInterruptedMerges(ctx context.Context, tx *core.Tx) error {
+	merges, err := core.FailInterruptedMerges(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for _, m := range merges {
+		t, err := core.ThreadByID(ctx, tx, m.ThreadID)
+		if err != nil || core.ThreadEnded(t.Status) {
+			if err = ignoreMissing(err); err != nil {
+				return err
+			}
+			continue
+		}
+		text := fmt.Sprintf("[Merge %s · failed] 控制面重启打断了这次合并：分支可能没合进去，多仓库时也可能只合了一部分。先看讨论串分支的现状，再按需重新 merge_branch。", m.Handle)
+		if err := e.notifyLead(ctx, tx, t, "", nil, text); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func deref[T any](p *T) T {

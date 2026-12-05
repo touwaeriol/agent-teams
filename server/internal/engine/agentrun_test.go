@@ -371,3 +371,18 @@ func TestRunReworkDeliversAgain(t *testing.T) {
 		t.Fatalf("%d result notes after the rework", n)
 	}
 }
+
+// TestInterruptedBranchMergeFails: a merge_branch row still merging when the control plane starts
+// was cut off with the old process: it fails (so it no longer holds the thread) and the lead is told.
+func TestInterruptedBranchMergeFails(t *testing.T) {
+	rt := startLifeTeam(t, 1, nil)
+	rt.sql(t, `INSERT INTO at_merge_queue (id, thread_id, employee, repo, head_branch, status, handle)
+		VALUES ('mq_a', $1, 'a1', 'o/r', 'thread/1/agent/a1', 'merging', 'mg1'), ('mq_b', $1, 'a1', 'o/s', 'thread/1/agent/a1', 'merging', 'mg1')`,
+		rt.thread.ID)
+	rt.w.e.Runs.Recover(rt.w.ctx)
+	rt.lead.expectSend("[Merge mg1 · failed] 控制面重启打断了这次合并")
+	rt.quietLead(t, "[Merge mg1")
+	if n := rt.count(t, `SELECT count(*) FROM at_merge_queue WHERE thread_id = ? AND status = 'failed' AND handle = 'mg1'`, rt.thread.ID); n != 2 {
+		t.Fatalf("%d failed mg1 rows", n)
+	}
+}

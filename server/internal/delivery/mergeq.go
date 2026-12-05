@@ -180,6 +180,7 @@ func (e *Engine) Tick(ctx context.Context) {
 			e.log.Warn("merge queue step", "thread_id", id, "err", err)
 		}
 	}
+	e.branchMergeTick(ctx)
 	e.prTick(ctx)
 	e.readyTick(ctx)
 	e.panelTick(ctx)
@@ -196,6 +197,7 @@ func (e *Engine) step(ctx context.Context, threadID string) error {
 	if err != nil {
 		return err
 	}
+	queue = slices.DeleteFunc(queue, func(m core.MergeEntry) bool { return m.Handle != nil }) // merge_branch's (branchMergeTick)
 	var errs []error
 	for _, entry := range headsByRepo(queue) {
 		errs = append(errs, e.stepEntry(ctx, t, entry))
@@ -269,24 +271,45 @@ func (e *Engine) startEntry(ctx context.Context, t core.Thread, repo ghops.Repo,
 	if !d.Gates.MergeQueue || d.CIInBackground() { // no trial when nothing waits for its CI
 		return e.directMerge(ctx, t, repo, entry)
 	}
-	head, err := e.gh.RefSHA(ctx, repo, t.Branch)
-	if ghops.Status(err) == 404 {
-		head, err = e.recreateThreadBranch(ctx, t, repo)
-	}
+	head, err := e.threadHead(ctx, t, repo)
 	if err != nil {
 		return e.stepFailed(ctx, t, repo, entry, "读取讨论串分支失败", err)
 	}
 	trial := fmt.Sprintf("mq/%d/%s", t.No, entry.ID)
-	_ = e.gh.DeleteRef(ctx, repo, trial)
-	if err := e.gh.CreateRef(ctx, repo, trial, head); err != nil {
-		return e.stepFailed(ctx, t, repo, entry, "创建试合并分支失败", err)
+	res, err := e.trialMerge(ctx, repo, trial, head, entry.HeadBranch, fmt.Sprintf("Merge %s into thread #%d (queue %s)", entry.HeadBranch, t.No, entry.ID))
+	var refErr trialRefError
+	if errors.As(err, &refErr) {
+		return e.stepFailed(ctx, t, repo, entry, "创建试合并分支失败", refErr.error)
 	}
-	res, err := e.gh.Merge(ctx, repo, trial, entry.HeadBranch, fmt.Sprintf("Merge %s into thread #%d (queue %s)", entry.HeadBranch, t.No, entry.ID))
 	if err != nil || res.Conflict {
-		_ = e.gh.DeleteRef(ctx, repo, trial)
 		return e.mergeProblem(ctx, t, repo, entry, res, err)
 	}
 	return e.toCI(ctx, t, repo, entry, trial, orDefault(res.SHA, head), head)
+}
+
+// threadHead reads the thread branch head; a branch GitHub lost is cut again first.
+func (e *Engine) threadHead(ctx context.Context, t core.Thread, repo ghops.Repo) (string, error) {
+	head, err := e.gh.RefSHA(ctx, repo, t.Branch)
+	if ghops.Status(err) == 404 {
+		head, err = e.recreateThreadBranch(ctx, t, repo)
+	}
+	return head, err
+}
+
+// trialRefError: the trial branch could not be created.
+type trialRefError struct{ error }
+
+// trialMerge cuts trial from head and merges branch into it; a conflict or failure deletes it.
+func (e *Engine) trialMerge(ctx context.Context, repo ghops.Repo, trial, head, branch, message string) (ghops.MergeResult, error) {
+	_ = e.gh.DeleteRef(ctx, repo, trial)
+	if err := e.gh.CreateRef(ctx, repo, trial, head); err != nil {
+		return ghops.MergeResult{}, trialRefError{err}
+	}
+	res, err := e.gh.Merge(ctx, repo, trial, branch, message)
+	if err != nil || res.Conflict {
+		_ = e.gh.DeleteRef(ctx, repo, trial)
+	}
+	return res, err
 }
 
 // recreateThreadBranch cuts the thread branch again from the thread's base when GitHub no longer
@@ -352,10 +375,7 @@ func (e *Engine) mergeProblem(ctx context.Context, t core.Thread, repo ghops.Rep
 // directMerge merges the member branch into the thread branch without a trial (merge_queue gate
 // off, or CI in the background).
 func (e *Engine) directMerge(ctx context.Context, t core.Thread, repo ghops.Repo, entry core.MergeEntry) error {
-	base, err := e.gh.RefSHA(ctx, repo, t.Branch) // the hand-over range; a missing branch is cut again first
-	if ghops.Status(err) == 404 {
-		base, err = e.recreateThreadBranch(ctx, t, repo)
-	}
+	base, err := e.threadHead(ctx, t, repo) // the hand-over range
 	if err != nil {
 		return e.stepFailed(ctx, t, repo, entry, "读取讨论串分支失败", err)
 	}
@@ -405,12 +425,7 @@ func (e *Engine) checkEntry(ctx context.Context, t core.Thread, repo ghops.Repo,
 	if entry.Error != "" && waited < e.retryBackoff(entry.Attempts) {
 		return nil
 	}
-	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
-	if err != nil {
-		return err
-	}
-	rules := e.effectiveCIRules(d)
-	verdict, failed, err := e.ciVerdictWith(ctx, t, repo, rules, entry.TrialSHA, &entry.ID, waited)
+	verdict, failed, rules, err := e.ciGate(ctx, t, repo, entry.TrialSHA, &entry.ID, waited)
 	if err != nil {
 		if isPermanentMergeErr(err) {
 			_ = e.gh.DeleteRef(ctx, repo, entry.TrialBranch)
@@ -434,6 +449,18 @@ func (e *Engine) checkEntry(ctx context.Context, t core.Thread, repo ghops.Repo,
 		return e.ciFailed(ctx, t, repo, entry, nil, "等待超时，仓库上没有出现任何 CI 检查（项目设置 on_missing=block）")
 	}
 	return nil
+}
+
+// ciGate is the CI verdict on a trial head under the project's effective rules (returned too:
+// the caller times out by them).
+func (e *Engine) ciGate(ctx context.Context, t core.Thread, repo ghops.Repo, sha string, queueID *string, waited time.Duration) (Verdict, []core.CheckView, CIRules, error) {
+	d, err := core.DeliveryOf(ctx, e.core.Pool, t.ProjectID)
+	if err != nil {
+		return CIPending, nil, CIRules{}, err
+	}
+	rules := e.effectiveCIRules(d)
+	v, failed, err := e.ciVerdictWith(ctx, t, repo, rules, sha, queueID, waited)
+	return v, failed, rules, err
 }
 
 // ciVerdict reads the checks of sha, records them and evaluates the project's CI rules.

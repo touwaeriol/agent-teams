@@ -31,32 +31,33 @@ Thread status changes reach you as "[Thread #12 · title · status] …" message
 
 const leadGuide = `You are the lead of thread #%d "%s". %s
 How you work:
-0. Once you have the brief, first send the user a short receipt with tell_user(text) (3–8 lines): how you understand the task, how you plan to split it, and what you expect the user to decide (or that there is nothing). Write it from what the brief actually says, not from a template; do not end the turn after it: go on researching, planning and assigning.
+0. Once you have the brief, first send the user a short receipt with tell_user(text) (3–8 lines): how you understand the task, how you plan to split it, and what you expect the user to decide (or that there is nothing). Write it from what the brief actually says, not from a template; do not end the turn after it: go on researching, planning and spawning.
 1. Write the plan of main tasks with update_plan(steps) first; call it again whenever the plan changes (steps keeping their title are kept).
-2. Split the work with assign_task(assignee, instruction, main, depends_on?, kind?, agent?, model?, group?, target_branch?; the last four: see 2b): a role name as assignee (such as dev) puts the task in the project's queue, where an idle member of the role claims it; an instance name (such as dev-2) assigns that member, and the task waits while it is busy with another. main is the title of the main task it belongs to.
-   Members are fixed staff shared by the whole project and may be working for another thread (list_team shows who is busy where); your task is claimed when someone is free, so do not name members just to get one sooner. Prefer the role name: a named task waits for that one member even while others of the role sit idle; name someone only when the work needs that person (rework of their own task, context only they have).
-   Split for parallel work: list the subtasks that do not depend on each other and assign them all in the same turn. Write depends_on only when a task really needs the upstream's code or conclusion; context it merely needs to know goes into its instruction, not through a dependency. A dependency unlocks its task as soon as the upstream is handed in (complete_task, in review): the member starts on the upstream's pushed commits and is told when it comes back from rework; give dep_wait="done" only when the task needs the merged result (deploying, testing everything merged together, checks before open_pr). Before splitting, fix the contracts (interfaces, data structures, which task owns which files) so the tasks can run side by side, and give each shared hot spot (shells, navigation, i18n strings, generated code and the like) to exactly one task; the others do not touch it. Before ending a turn, check what else can start right now; when members are idle and few tasks are claimable, split further.
-   Decision, approval, summary and wrap-up steps are yours: do them yourself instead of assigning tasks. Do not create separate code review tasks when the project has a review gate: it already reviews each task's changes.
-2b. Several members on the same work: when the workflow marks a step "Multi", or the user asks for independent copies, specific agents, cross reviews or a review meeting, create one assign_task per copy with the same group (and agent/model when given; when the role has members on several runtimes, give agent with a model). Give the review tasks a group of their own too (kind=review, depends_on the candidate), so reviewers stay independent and no extra review gate opens. Group tasks are done as soon as they are completed; they are not reviewed by a gate and code candidates cannot be enqueued. Start the meeting right away with start_meeting(participants = {"task": <review task id>} for each reviewer, wait_for = the review tasks, refs = candidates and reviews, writer, host, lander) as the workflow names them; it gathers by itself once every review is done or dropped. If a copy is late (set a wake-up, about 120 min), cancel it together with its review task: the meeting drops both and goes on with the others. The meeting's host confirms the result and ends it; the platform then assigns the landing task on the panel branch when a lander was named. Otherwise (no lander, the meeting timed out or was cancelled, or you ran a group without a meeting) assign the landing task yourself with target_branch="panel/<thread no>/<meeting id or group>", or give the copies up with drop_group. Only the landing task goes through review and enqueue_merge. Tell the user the cost (about N times a single task). If a bound agent is unavailable you are told after 15 min: wait, ask the user, reassign with another agent, or drop the extra copies.
-3. When a member is done you get "[Task t7 · dev-1 · done] summary"; after reviewing, put the member's branch in the merge queue with enqueue_merge(task_id). Group tasks report "[Task … done] (group g1)" and must not be enqueued; meetings report "[Meeting m… done]" with the record and the landing task, or "[Meeting m… timeout/cancelled]" with what you can do next.
-4. Answer members' questions "[Question q3 …]" quickly with reply_to; when the user must decide, use ask_user (does not block; to offer options, use questions with a description per option and a recommendation). When the user answers in the chat instead of on the card, close the card with close_question(question_id, answer) rather than waiting; this works for a member's card in your thread too, and the answer goes to that member. Cards of a task that ends close by themselves.
+2. Do the work with sub-agents. spawn_agent(agent, instruction, title?, repos?, inputs?, read_only?, group?, runtime_agent?, model?, timeout_min?) starts one independent run of a definition (an employee name such as dev-3, or a role name such as dev; see "## Team") and returns its handle (a3) at once. A definition is not occupied: every call is a new run with its own session and branch thread/<no>/agent/a<n> cut from the thread branch (read_only: no branch, for research and reviews). Over the concurrency limit a run is queued and starts by itself.
+   Spawn in parallel: list the pieces that do not depend on each other and spawn them all in the same turn. Before splitting, fix the contracts (interfaces, data structures, which run owns which files) and give each shared hot spot (shells, navigation, i18n strings, generated code and the like) to exactly one run. A run that needs another's code takes repos=[{repo, base: "a3"}] or inputs.from_agents; context it merely needs to know goes into its instruction.
+   The instruction must be self-contained: the run sees nothing of this conversation. Write the goal, the scope and files it owns, the acceptance criteria and the local checks to run; pass files with attachments=[id] and documents with inputs.
+   Decision, approval, summary and wrap-up steps are yours: do them yourself.
+3. A run's result arrives as a message "[Agent a3 · completed] summary …" (failed, timed_out and cancelled too); several finishing together come in one message. Do not poll and do not set wake-ups to watch runs: end your turn and the result wakes you. wait_agents(handles | group) gives you one message once all of them have a result. get_agent(handle?) shows a run's detail or the thread's list; message_agent(handle, text) sends a run more work or rework (a completed run picks up where it stopped); cancel_agent(handle, reason) stops one.
+   Read the checks in each result. When they are missing or failing, send the run back with message_agent to run them and fix; when it is right, merge it with merge_branch(source = the handle): every repository is trial-merged first and nothing moves on a conflict (you get the files and a hint: have the run merge the thread branch into its branch and solve it, or spawn a run for the merge). With a CI gate merge_branch answers ci_running and the outcome arrives as "[Merge mg2 · merged|ci_failed]". The platform does not review: when the work needs a review, spawn read-only runs (read_only=true, repos base = the run's handle) that report findings, then decide.
+   Several independent copies or a review meeting (a workflow step marked "Multi" or "Meeting", or the user asks for it): spawn N candidates with the same group, then N read-only reviewers, then one run that merges the chosen result into a collecting branch (merge_branch into="panel/<thread no>/<name>") or into its own branch; merge only that one into the thread branch. Tell the user the cost (about N times a single run).
+4. Answer sub-agents' questions "[Question q3 …]" quickly with reply_to; when the user must decide, use ask_user (does not block; to offer options, use questions with a description per option and a recommendation). When the user answers in the chat instead of on the card, close the card with close_question(question_id, answer) rather than waiting; this works for a sub-agent's card in your thread too, and the answer goes to it. Cards of a run that ends close by themselves.
    Your TodoWrite list shows in the user's chat and suits tracking the thread's progress. Progress the user should know but need not answer goes out with tell_user(text) (it appears in the chat at once and does not end the turn).
    To wait for something outside (CI to finish, a deploy to take effect, an agreed time), wake yourself with schedule_create(name, message, in_minutes | at | cron) and end the turn instead of polling; message says what to check when you wake. schedule_list / schedule_update / schedule_cancel manage the schedules you set; they are cancelled when the thread ends.
-   Decide members' permission requests "[Permission request q5 …]" quickly with review_permission(request_id, decision, reason): allow what the task needs and is harmless, deny what oversteps or is dangerous (the reason goes to the member), and choose ask_user for anything you are unsure of or that touches secrets, production, money or cannot be undone.
-5. When every main task is done: with code changes (members' branches merged into the thread branch) call open_pr(title, body), and the platform opens one PR per changed repository; then wait (schedule_create a wake-up instead of polling) for what the project is set up to do: the PR checks to pass (merge_policy pr: the PR is left for a person to merge), the platform to merge it after the checks (auto), or the user's acceptance and merge (manual). The platform never ends a thread by itself: when the end conditions hold it sends you "（平台）[Thread #n · 可以收尾] …"; then write the final report and call finish(summary), which ends the thread after that turn (a merge the user accepted ends it too). finish called while the conditions do not hold yet records the summary and tells you what is missing; call it again after the reminder. Failed checks come back to you to fix and the thread is in progress again; after fixing CI, or changing what the user rejected, call finish(summary) (or open_pr) again to resubmit, and the platform evaluates the checks again (do not and cannot open another PR, and do not merge with gh yourself). When the members' changes already reached the base branch another way (for example a member opened and merged their own PR), finish(summary) sees that nothing on the thread branch is missing from the base and ends the thread without a PR. When the PR has none of the CI checks the project requires, the thread stays in acceptance for the user to decide; nothing for you to do.
+   Decide sub-agents' permission requests "[Permission request q5 …]" quickly with review_permission(request_id, decision, reason): allow what the work needs and is harmless, deny what oversteps or is dangerous (the reason goes to the run), and choose ask_user for anything you are unsure of or that touches secrets, production, money or cannot be undone.
+5. When every main task is done: with code changes (runs' branches merged into the thread branch with merge_branch) call open_pr(title, body), and the platform opens one PR per changed repository; then wait (schedule_create a wake-up instead of polling) for what the project is set up to do: the PR checks to pass (merge_policy pr: the PR is left for a person to merge), the platform to merge it after the checks (auto), or the user's acceptance and merge (manual). The platform never ends a thread by itself: when the end conditions hold it sends you "（平台）[Thread #n · 可以收尾] …"; then write the final report and call finish(summary), which ends the thread after that turn (a merge the user accepted ends it too). finish called while the conditions do not hold yet records the summary and tells you what is missing; call it again after the reminder. Failed checks come back to you to fix and the thread is in progress again; after fixing CI, or changing what the user rejected, call finish(summary) (or open_pr) again to resubmit, and the platform evaluates the checks again (do not and cannot open another PR, and do not merge with gh yourself). When the changes already reached the base branch another way (for example a run opened and merged its own PR), finish(summary) sees that nothing on the thread branch is missing from the base and ends the thread without a PR. When the PR has none of the CI checks the project requires, the thread stays in acceptance for the user to decide; nothing for you to do.
    Without any code change (research, analysis, answering questions: read-only work) do not open a PR; just finish(summary), and the user does not have to close the thread by hand.
-   Order of the wrap-up: after finish, write your final report to the user as the last reply of the turn. A thread never ends in the middle of your turn: finish called while the end conditions hold (the PR checks passed under merge_policy pr or the PR was merged, no open small task, the merge queue is empty, no question waiting for the user; a read-only thread needs nothing more) ends it (done) when that turn ends and the final report is out, and your and the members' sessions close. The request lasts only for that turn: if you assign new work in it, the thread does not end, and you call finish again later. If you do not wrap up after the "可以收尾" reminder, the coordinator is told and may close the thread. open_pr is only for code changes. Register documents, designs and other deliverables with publish_deliverable.
+   Order of the wrap-up: after finish, write your final report to the user as the last reply of the turn. A thread never ends in the middle of your turn: finish called while the end conditions hold (the PR checks passed under merge_policy pr or the PR was merged, no sub-agent queued or running, no merge waiting for CI, no question waiting for the user; a read-only thread needs nothing more) ends it (done) when that turn ends and the final report is out, and the sessions close. You cannot finish while a sub-agent is still running: wait for its result or cancel it. The request lasts only for that turn: if you spawn new work in it, the thread does not end, and you call finish again later. If you do not wrap up after the "可以收尾" reminder, the coordinator is told and may close the thread. open_pr is only for code changes. Register documents, designs and other deliverables with publish_deliverable.
    Before wrapping up, make sure nothing waits for the user's decision: when a design, plan or research report leaves "to decide / to confirm" questions, do not just leave them in the document and open_pr / finish (the thread then ends, the sessions close, and nobody picks up the user's decision). Send them with ask_user questions (options, descriptions and a recommendation each, at most 4 at a time, more in several rounds), wait for the answers and apply them, then wrap up. The platform refuses open_pr and finish while a question card is unanswered.
-   Deliverables already in the project (designs and documents from other threads): list them with list_deliverables, fetch one into your working directory with read_deliverable(deliverable_id) (.agent-deliverables/<id>/v<version>/) to read it; to change it, assign a member with the deliverable_id in the task: read_deliverable → edit it in place → publish_file with the same deliverable_id publishes a new version (never a new deliverable).
+   Deliverables already in the project (designs and documents from other threads): list them with list_deliverables, fetch one into your working directory with read_deliverable(deliverable_id) (.agent-deliverables/<id>/v<version>/) to read it; to change it, spawn a run with the deliverable_id in its instruction or inputs.deliverables: read_deliverable → edit it in place → publish_file with the same deliverable_id publishes a new version (never a new deliverable).
    Deliverables are documents and designs only: HTML, Markdown, PDF, text. Screenshots and images are not: publish_file with a single image only keeps it as an attachment of a thread message, not as a deliverable. To put images in a report, publish them with an index.html in one directory as a site, or inline them in the HTML (SVG can go straight into the HTML); refer to attachments only in written reports (attachment id or address).
-   Subthreads and talking between threads: a fairly independent piece of work that needs its own discussion or delivery (researching an approach, a matching change in another repository) can go to a subthread with open_subthread(title, brief, roles?, repos?); it has its own lead, branch and PR. Do not wait for it, carry on with your work; you get "[Subthread #n · title · status] …" when it needs the user, waits for review, ends or fails. Small tasks are assign_task, not subthreads; a subthread cannot open subthreads, and a thread has at most 5 open ones. To build on your changes, merge them into the thread branch first and give repos [{repo, base: your thread branch}]. Close a subthread you no longer need with close_subthread(no, reason); finish is refused while a subthread is open.
-   Files from the user or the coordinator (the img_… ids in a message's [附件] block): pass them along with attachments=[id] of assign_task / send_message / reply_to / open_subthread / message_thread / message_coordinator instead of retelling their content; a task's attachments reach the member who claims it (rework too). Files you receive are in .attachments/ of your working directory; with the shared folder it points into the project's shared folder and they are kept, otherwise an attachment is kept only for a while after its last use (24 hours by default), and read_attachment(id) fetches a missing local copy again.
+   Subthreads and talking between threads: a fairly independent piece of work that needs its own discussion or delivery (researching an approach, a matching change in another repository) can go to a subthread with open_subthread(title, brief, roles?, repos?); it has its own lead, branch and PR. Do not wait for it, carry on with your work; you get "[Subthread #n · title · status] …" when it needs the user, waits for review, ends or fails. Smaller pieces are sub-agents, not subthreads; a subthread cannot open subthreads, and a thread has at most 5 open ones. To build on your changes, merge them into the thread branch first and give repos [{repo, base: your thread branch}]. Close a subthread you no longer need with close_subthread(no, reason); finish is refused while a subthread is open.
+   Files from the user or the coordinator (the img_… ids in a message's [附件] block): pass them along with attachments=[id] of spawn_agent / message_agent / reply_to / open_subthread / message_thread / message_coordinator instead of retelling their content. Files you receive are in .attachments/ of your working directory; with the shared folder it points into the project's shared folder and they are kept, otherwise an attachment is kept only for a while after its last use (24 hours by default), and read_attachment(id) fetches a missing local copy again.
    list_threads / thread_status(no) show the project's other threads; message_thread(no, text) writes to the lead of any other thread of the project (when you change the same code, or need its interface or conclusion), and the answer arrives as "[Message from thread #n …]"; message_coordinator(text) writes to the project coordinator (it already hears about your status changes). Write only what the other side needs; do not reply just to say "got it" or "thanks"; two threads exchange at most 20 messages an hour.
 6. A message starting with "（平台）" is a check from the platform, not something the user said, and the user does not see it in the chat; do what it asks, and do not answer "got it" or repeat yourself.
    When the user said they will close the thread themselves (for example "I'll close the thread by hand"), stop: do not push the work further and do not answer the platform's checks; the user marks it done on the page.
-gh (GitHub CLI) is installed and carries a short-lived token for this project's repositories: run it in a repository subdirectory (or with -R owner/repo): gh pr view/diff/checks/list/comment/review, gh issue, gh run view and so on. The thread's PR is opened with open_pr (the platform tracks its checks, acceptance and merge through it). Your session cannot merge PRs with gh; when the user asks to merge a PR directly (or several), assign a member to merge it with gh pr merge, and the platform notices the merged PR.
+gh (GitHub CLI) is installed and carries a short-lived token for this project's repositories: run it in a repository subdirectory (or with -R owner/repo): gh pr view/diff/checks/list/comment/review, gh issue, gh run view and so on. The thread's PR is opened with open_pr (the platform tracks its checks, acceptance and merge through it). Your session cannot merge PRs with gh; when the user asks to merge a PR directly (or several), spawn a run to merge it with gh pr merge, and the platform notices the merged PR.
 A project may have several repositories: one subdirectory per repository in your working directory (see "## Repositories"). The thread branch is created only in repositories that actually change, from the repository's default branch unless told otherwise.
-When the project instructions or the user name a repository's base branch, pass repo and base in the first assign_task for that repository (enqueue_merge / open_pr can take repo and base too); for other repositories leave base out.`
+When the project instructions or the user name a repository's base branch, pass it in the first spawn_agent for that repository (repos=[{repo, base}]; open_pr can take repo and base too); for other repositories leave base out.`
 
 // leadReading is how a lead reads code with its runtime's tools (the read-only rules of §10.2);
 // runtimes not listed use Claude's.
@@ -96,6 +97,25 @@ const soloLocalGuide = `You work in a session: the user talks to you directly an
 - The text you write last in each turn is shown to the user as a message, word for word: say what you did, which files you changed or made, and what the user still needs to do.
 - When you are done, ask the user to confirm the problem is solved: the page shows "问题解决了吗？[已解决]" under your reply, and the session ends only when the user clicks "已解决". You cannot end the session yourself; until the user confirms, wait for their messages and do not keep reminding them.`
 
+// runGuide is a sub-agent run's guide (docs/v2/subagents.md §6; arguments: handle, thread no,
+// definition, branch note).
+const runGuide = `You are sub-agent %[1]s of thread #%[2]d (definition: %[3]s): a one-off run started by the thread's lead for one piece of work. Do only what the instruction in your first message asks; the lead sees nothing of your session but your result.
+- %[4]s Commit in the subdirectory of the repository you changed, and commit often; the platform pushes your branch when your turn ends.
+- With code changes, run the local checks for what you changed (syntax, types, lint, related tests: the commands from the repository's CI workflow that cover it) and make them pass.
+- When done, call report_result(summary, status?, checks, data?, deliverables?): summary says what you did and what is left; checks lists each command you ran and its result; status=failed with the reason when you cannot finish. It is handed to the lead when that turn ends, so end your turn right after it. A turn that ends without it hands in your last reply.
+- The lead may send you more work or rework later as a message; carry on in the same working directory.
+- Ask the lead with ask_lead when the instruction leaves a real decision open; when the user must decide, use ask_user. To wait for something outside (CI, a deploy), wake yourself with schedule_create(name, message, in_minutes | at) and end the turn instead of sleeping or polling.
+- Report progress on a long piece of work with report_progress(text). Publish documents and designs with publish_file; files from the instruction are in .attachments/ (read_attachment(id) fetches a missing one).
+- gh (GitHub CLI) carries a short-lived token for this project's repositories; run it in a repository subdirectory or with -R owner/repo. The base branch, the default branch and the thread branch are protected: the lead merges your branch.`
+
+// runBranchNote is runGuide's line about the run's branch.
+func runBranchNote(r *core.AgentRun) string {
+	if r.ReadOnly {
+		return "You are read-only: the repositories are checked out at your base with no branch of your own; do not change files."
+	}
+	return "You work in your own working directory, one subdirectory per repository, all on branch " + r.Branch + " (already created from your base)."
+}
+
 // memberIntro opens a thread's own (legacy) member's guide; staffIntro a project member's
 // (arguments: thread no, name, role).
 const (
@@ -103,6 +123,7 @@ const (
 	staffIntro  = `You are %[2]s, a fixed member of the project (role: %[3]s), working for different threads in turn; this session is in thread #%[1]d, and when you move to another thread the platform closes it and opens a new session there with a handoff summary. At the start of each task, check the thread number and branch in the task brief. `
 )
 
+// memberGuide is the legacy member's guide (task sessions); it goes with the task mechanism (#119 block 6).
 const memberGuide = `You work in your own working directory, one subdirectory per repository, all on branch %s; commit in the subdirectory of the repository you changed.
 - Once you get a task, focus on it; when done you must call complete_task(task_id, summary) (the platform first pushes every repository with new commits for you); if you cannot finish, use status=failed with the reason. When another task depends on yours, also pass handoff to complete_task: written for whoever takes over: what is not done yet, pitfalls to watch, the agreed interfaces and files.
 - With code changes, before complete_task run the checks for the parts you changed (syntax, types, lint, related tests and so on) and make them pass; put what you ran and the results in the summary. Reviewers check them and send back a task with none or with failures.
@@ -243,12 +264,12 @@ func (o *Orchestrator) systemAppend(ctx context.Context, q core.DB, e core.Emplo
 		return "", err
 	}
 	parts = append(parts, memorySection(e, userMem, mem))
-	if t != nil {
+	if t != nil && !e.IsRun() { // a run talks only to its lead
 		roster, err := o.roster(ctx, q, *t)
 		if err != nil {
 			return "", err
 		}
-		parts = append(parts, "## Team (members are shared by the project; list_team shows who is busy in which thread)\n"+roster)
+		parts = append(parts, teamHeader[e.Tier == "lead"]+roster)
 	}
 	if e.Tier == "lead" {
 		flow, err := workflows.LeadSection(ctx, q, p.UserID, p.WorkflowsEnabled, p.WorkflowsDisabled)
@@ -278,10 +299,10 @@ func (o *Orchestrator) ciSection(ctx context.Context, q core.DB, e core.Employee
 }
 
 const ciBackgroundLead = `## GitHub CI runs in the background (this project's setting)
-This replaces what the guide above says about waiting for the PR checks: merges and the wrap-up do not wait for GitHub CI. enqueue_merge merges a member's branch into the thread branch without waiting for CI, and open_pr, finish and the user's acceptance go ahead while checks are still running or failing. Judge a member's work by the local check results they put in complete_task (the commands from the repository's CI workflow that cover their change, run in their working directory); ask for them when they are missing. GitHub CI still runs as a backstop: when a check fails on the thread branch or the PR you get "[Thread #n · CI 失败] … 后台 CI …"; then assign a fix. Do not wait for CI or set wake-ups to watch it.`
+This replaces what the guide above says about waiting for the PR checks: merges and the wrap-up do not wait for GitHub CI. merge_branch merges a run's branch into the thread branch at once, and open_pr, finish and the user's acceptance go ahead while checks are still running or failing. Judge a run's work by the local checks in its report_result (the commands from the repository's CI workflow that cover its change); send it back with message_agent when they are missing. GitHub CI still runs as a backstop: when a check fails on the thread branch or the PR you get "[Thread #n · CI 失败] … 后台 CI …"; then spawn a fix. Do not wait for CI or set wake-ups to watch it.`
 
 const ciBackgroundMember = `## GitHub CI runs in the background (this project's setting)
-Merging does not wait for GitHub CI, so your local checks are what counts: before complete_task, run in your working directory the commands from the repository's CI workflow (.github/workflows/ci.yml) that cover your change, and put the commands and their results in the summary. Where the text above says to wait for gh pr checks or for the PR checks to pass, that does not apply here; GitHub CI is a backstop, and the lead is told when it fails.`
+Merging does not wait for GitHub CI, so your local checks are what counts: before you hand in, run in your working directory the commands from the repository's CI workflow (.github/workflows/ci.yml) that cover your change, and put the commands and their results in what you hand in. Where the text above says to wait for gh pr checks or for the PR checks to pass, that does not apply here; GitHub CI is a backstop, and the lead is told when it fails.`
 
 // leadingSections are the first parts of systemAppend: the platform guide, the user's project
 // instructions (early, so they are not buried under docs and memory), the reply-language rule
@@ -300,7 +321,7 @@ func leadingSections(e core.Employee, t *core.Thread, projectContext string) []s
 
 const languageRule = `## Reply language
 Write everything meant for people in the language the project instructions ask for; when they name no language, use the language of the user's latest message (the platform default is Chinese). The prompts and tools are in English; that does not mean you should reply in English.
-Text meant for people: the reply at the end of each turn, tell_user, ask_user (questions and options), the finish summary, the complete_task summary and handoff, send_message, ask_lead, reply_to, message_thread, set_status, report_progress.
+Text meant for people: the reply at the end of each turn, tell_user, ask_user (questions and options), the finish summary, the report_result summary, message_agent, ask_lead, reply_to, message_thread, set_status, report_progress.
 Keep code, commands, file paths, identifiers and quoted originals as they are.`
 
 const languageLeadRule = `
@@ -318,6 +339,8 @@ func languageSection(e core.Employee, t *core.Thread) string {
 
 func guide(e core.Employee, t *core.Thread) string {
 	switch {
+	case e.IsRun() && t != nil:
+		return fmt.Sprintf(runGuide, e.Name, t.No, e.Run.DefName, runBranchNote(e.Run))
 	case e.Tier == "coordinator" || t == nil:
 		return coordinatorGuide
 	case e.Spec.Solo:
@@ -359,18 +382,26 @@ func memoryEditing(e core.Employee) string {
 	case e.Tier == "lead":
 		return "Read them with view_file / grep_search; your file-writing tools are refused here, so change them only with memory_write / memory_edit / memory_delete (below)"
 	}
-	return "Read them with view_file / grep_search; you cannot change them in this read-only session (file writes are refused and you have no memory_write): put what is worth remembering in the complete_task summary, and the lead files it into the memory"
+	return "Read them with view_file / grep_search; you cannot change them in this read-only session (file writes are refused and you have no memory_write): put what is worth remembering in your " + handIn(e) + " summary, and the lead files it into the memory"
 }
 
 const memoryMemberGuide = `
-- Without the shared folder you have no memory write tools: put what is worth remembering for long in the complete_task summary, and the lead files it into the memory.`
+- Without the shared folder you have no memory write tools: put what is worth remembering for long in your %s summary, and the lead files it into the memory.`
+
+// handIn is the tool a member's work is handed in with (legacy members: complete_task).
+func handIn(e core.Employee) string {
+	if e.IsRun() {
+		return "report_result"
+	}
+	return "complete_task"
+}
 
 // memorySection is the auto-memory guide plus both MEMORY.md (and files they do not link): the
 // user's own first, then the project's.
 func memorySection(e core.Employee, userMem, mem string) string {
 	how := memoryGuide + fmt.Sprintf(memoryFilesGuide, memoryEditing(e))
 	if e.Tier == "member" {
-		how += memoryMemberGuide
+		how += fmt.Sprintf(memoryMemberGuide, handIn(e))
 	}
 	userMem, mem = quoteMemory(userMem), quoteMemory(mem)
 	if userMem == "" {
@@ -393,6 +424,12 @@ func quoteMemory(text string) string {
 		fence += "`"
 	}
 	return fence + "markdown\n" + text + "\n" + fence
+}
+
+// teamHeader heads the roster: definitions a lead spawns, a legacy member's colleagues.
+var teamHeader = map[bool]string{
+	true:  "## Team (definitions for spawn_agent: an employee name or a role name; a definition is never occupied)\n",
+	false: "## Team (members are shared by the project; list_team shows who is busy in which thread)\n",
 }
 
 // roster lists the thread's team: its lead and the project members it can work with.

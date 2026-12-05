@@ -36,7 +36,7 @@ func (e *Engine) Message(ctx context.Context, tx *core.Tx, t core.Thread, handle
 	if by.Kind != "user" {
 		return run, nil
 	}
-	return run, e.notifyLead(ctx, tx, t, run, fmt.Sprintf("[用户 → %s] %s", run.Handle, text))
+	return run, e.notifyLead(ctx, tx, t, run.ID, &core.SystemEventRef{Agent: run.Handle}, fmt.Sprintf("[用户 → %s] %s", run.Handle, text))
 }
 
 func (e *Engine) message(ctx context.Context, tx *core.Tx, run core.AgentRun, text string, atts []core.AttachmentRef) (core.AgentRun, error) {

@@ -427,3 +427,16 @@ func SubjectOf(ctx context.Context, q DB, s AgentSession) (Employee, error) {
 // IsEmployeeID tells an employee id from a run id (ar_…) or none: engines keyed by employee
 // (status) skip the others.
 func IsEmployeeID(id string) bool { return id != "" && !strings.HasPrefix(id, "ar_") }
+
+// BranchMerge names a merge_branch (mg<n>) of a thread.
+type BranchMerge struct{ ThreadID, Handle string }
+
+// FailInterruptedMerges ends the merge_branch rows still merging at control-plane start: the
+// process that was merging them (after its tool call) is gone, and a merging row would hold the
+// thread's end for ever. The control plane runs as one instance.
+func FailInterruptedMerges(ctx context.Context, tx *Tx) ([]BranchMerge, error) {
+	var out []BranchMerge
+	err := tx.Gorm(ctx).Raw(`UPDATE at_merge_queue SET status = 'failed', error = 'interrupted by a control-plane restart',
+		updated_at = now() WHERE handle IS NOT NULL AND status = 'merging' RETURNING thread_id, handle`).Scan(&out).Error
+	return slices.Compact(out), err
+}

@@ -188,7 +188,7 @@ func (e *Engine) Start(ctx context.Context) {
 
 // wireRuns builds the sub-agent run engine and hooks it into the engines it serves: a run's push
 // results hand it in, a thread's end cancels its runs and the finish check waits for them. The
-// tools (block 3, e.Tools.Runs) and the REST layer (block 4, e.Runs) take it from here.
+// tools (e.Tools.Runs) and the REST layer (block 4, e.Runs) take it from here.
 func (e *Engine) wireRuns() {
 	e.Runs = agentrun.New(e.Core, e.Orch, e.Jobs, e.log)
 	e.Runs.Push = e.Delivery.Push
@@ -203,6 +203,7 @@ func (e *Engine) wireRuns() {
 	e.Orch.EndRuns = e.Runs.ThreadEnded
 	e.Orch.RunOpened = e.Runs.Opened
 	e.Orch.RunLost = e.Runs.SessionLost
+	e.Tools.Runs = e.Runs
 }
 
 // SSHHooks returns the platform.SSHHooks implementation: the remote server API's callbacks into
