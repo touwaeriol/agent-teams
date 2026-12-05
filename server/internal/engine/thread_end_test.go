@@ -424,6 +424,20 @@ func TestResubmitAfterReject(t *testing.T) {
 	}
 }
 
+// TestAcceptWaitsForLeadTurn: the user's accepted merge lands while the lead is in a turn
+// (session turn_running); the thread ends at that turn's end, not in the middle of it.
+func TestAcceptWaitsForLeadTurn(t *testing.T) {
+	c := newAcceptCase(t, "manual", "review")
+	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
+	c.checks("success")
+	turnStarted(lead)
+	c.accept(t)
+	c.waitFor(t, "merged", func(v core.ThreadView) bool { return v.PRState == "merged" })
+	c.stays(t, "review", 400*time.Millisecond)
+	finalReply(lead, "最终汇报")
+	eventually(t, "done after the turn", func() bool { return c.row(t).Status == "done" })
+}
+
 // TestCIMissingStaysInReview: no check ever appears and on_missing = fail (block): the thread stays in
 // review with merge_error for the user (waiting), the lead is not told to fix it.
 func TestCIMissingStaysInReview(t *testing.T) {
