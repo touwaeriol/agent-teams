@@ -124,15 +124,15 @@ func (s *Service) table() map[string]handler {
 	return map[string]handler{
 		protocol.ToolOpenThread: s.openThread, protocol.ToolListThreads: s.listThreads, protocol.ToolThreadStatus: s.threadStatus,
 		protocol.ToolCloseThread: s.closeThread, protocol.ToolMessageThread: s.messageThread, protocol.ToolForwardToThread: s.forwardToThread, protocol.ToolRemember: s.remember, protocol.ToolAskUser: s.askUser,
-		protocol.ToolSetStatus: s.setStatus, protocol.ToolUpdatePlan: s.updatePlan, protocol.ToolAssignTask: s.assignTask,
-		protocol.ToolListTasks: s.listTasks, protocol.ToolCancelTask: s.cancelTask, protocol.ToolSetTaskDeps: s.setTaskDeps,
+		protocol.ToolSetStatus: s.setStatus, protocol.ToolUpdatePlan: s.updatePlan,
+
 		protocol.ToolReplyTo:   s.replyTo,
-		protocol.ToolBroadcast: s.broadcast, protocol.ToolSendMessage: s.sendMessage, protocol.ToolEnqueueMerge: s.enqueueMerge,
+		protocol.ToolBroadcast: s.broadcast, protocol.ToolSendMessage: s.sendMessage,
 		protocol.ToolOpenPr: s.openPR, protocol.ToolFinish: s.finish, protocol.ToolPublishDeliverable: s.publish,
-		protocol.ToolCompleteTask: s.completeTask, protocol.ToolPushBranch: s.pushBranch,
-		protocol.ToolAskLead: s.askLead, protocol.ToolReadMessages: s.readMessages, protocol.ToolListTeam: s.listTeam,
-		protocol.ToolGetTask: s.getTask, protocol.ToolRequestReview: s.requestReview, protocol.ToolAssignSubtask: s.assignSubtask,
-		protocol.ToolWaitTask: s.waitTask, protocol.ToolPublishFile: s.publishFile, protocol.ToolReviewPermission: s.reviewPermission,
+		protocol.ToolPushBranch: s.pushBranch,
+		protocol.ToolAskLead:    s.askLead, protocol.ToolReadMessages: s.readMessages, protocol.ToolListTeam: s.listTeam,
+
+		protocol.ToolPublishFile: s.publishFile, protocol.ToolReviewPermission: s.reviewPermission,
 		protocol.ToolMemoryList: s.memoryList, protocol.ToolMemoryRead: s.memoryRead, protocol.ToolMemoryWrite: s.memoryWrite,
 		protocol.ToolMemoryDelete: s.memoryDelete, protocol.ToolMemoryEdit: s.memoryEdit, protocol.ToolListDeliverables: s.listDeliverables,
 		protocol.ToolReadDeliverable: s.readDeliverable, protocol.ToolTellUser: s.tellUser,

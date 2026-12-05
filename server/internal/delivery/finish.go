@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -28,8 +27,8 @@ const stalledFinish = "讨论串 #%d 的结束条件已满足，平台已提醒�
 	"是否结束由你决定：可以催组长（message_thread），或确认工作已完成后直接结束（close_thread；子讨论串由父讨论串组长用 close_subthread）。"
 
 // endBlocker says why the thread (locked) cannot end now as far as its work goes ("" when it can):
-// it must be going, with no sub-agent run still open, no question card waiting on the user, no
-// unfinished task and no active merge queue entry, and
+// it must be going, with no sub-agent run or merge_branch still open, no question card waiting on
+// the user, and
 //   - with pull requests: all of them merged, or (merge_policy pr) open in review with passing
 //     checks (ciPassed, or recorded earlier as finish_nudged_at);
 //   - with changes on a thread branch: a pull request opened for them;
@@ -40,12 +39,6 @@ func (e *Engine) endBlocker(ctx context.Context, tx *core.Tx, t core.Thread, ciP
 	}
 	if blocker, err := e.runBlocker(ctx, tx, t); err != nil || blocker != "" {
 		return blocker, err
-	}
-	if open, err := unfinishedTasks(ctx, tx, t.ID); err != nil || len(open) > 0 {
-		return "tasks are not finished: " + strings.Join(open, ", "), err
-	}
-	if active, err := core.MergeQueue(ctx, tx, t.ID, true); err != nil || len(active) > 0 {
-		return "branches are still in the merge queue", err
 	}
 	if n, err := core.ThreadQuestionsWaiting(ctx, tx, t.ID); err != nil || n > 0 {
 		return fmt.Sprintf("%d question card(s) still wait for the user", n), err
@@ -266,11 +259,7 @@ func (e *Engine) readyTick(ctx context.Context) {
 		return
 	}
 	for _, id := range ids {
-		err := e.checkReady(ctx, id, false)
-		if err == nil {
-			err = e.mergedHeld(ctx, id)
-		}
-		if err != nil {
+		if err := e.checkReady(ctx, id, false); err != nil {
 			e.log.Warn("ready step", "thread_id", id, "err", err)
 		}
 	}
@@ -305,7 +294,7 @@ func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread, ciPass
 		if err := tx.EmitThread(ctx, t.ID); err != nil {
 			return err
 		}
-		return e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf(readyNudge, t.No, readyWhy(t, e.ciInBackground(ctx, tx, t.ProjectID))))
+		return e.orch.NotifyLead(ctx, tx, t, fmt.Sprintf(readyNudge, t.No, readyWhy(t, e.ciInBackground(ctx, tx, t.ProjectID))))
 	case t.FinishEscalatedAt != nil || e.now().Sub(*t.FinishNudgedAt) < e.finishEscalate():
 		return nil
 	}
@@ -348,16 +337,6 @@ func (e *Engine) clearReady(ctx context.Context, tx *core.Tx, t core.Thread) err
 		return err
 	}
 	return tx.EmitThread(ctx, t.ID)
-}
-
-// mergedHeld tells the lead when a thread whose pull requests are merged is still held by
-// unfinished tasks (endHeld).
-func (e *Engine) mergedHeld(ctx context.Context, threadID string) error {
-	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
-	if err != nil || t.PRState != "merged" {
-		return ignoreMissing(err)
-	}
-	return e.endHeld(ctx, threadID, "PR 已合并")
 }
 
 // recordDelivered notes the thread branch head of every standalone repository the thread changed

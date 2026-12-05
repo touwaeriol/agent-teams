@@ -2,21 +2,15 @@ package delivery
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"strings"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 )
 
-// ErrTasksOpen refuses submitting a thread for review while small tasks are unfinished.
-var ErrTasksOpen = errors.New("还有没完成的小任务")
-
 // resubmitTx puts a thread that went back to running (failed checks, a reject) with its pull
 // requests still open into review again (threads.md "结束"): pr_state open, merge_error cleared,
 // the checks evaluated anew by the merge loop. Same preconditions as opening a pull request: an
-// empty merge queue, every main task done (force skips it, as for open_pr) and no unfinished small
-// task. It reports false when there is nothing to resubmit (not going, or no open pull request).
+// empty merge queue and every main task done (force skips it, as for open_pr). It reports false
+// when there is nothing to resubmit (not going, or no open pull request).
 // t must be locked.
 func (e *Engine) resubmitTx(ctx context.Context, tx *core.Tx, t core.Thread, force bool) (bool, error) {
 	if t.Status != "running" && t.Status != "waiting" {
@@ -26,7 +20,7 @@ func (e *Engine) resubmitTx(ctx context.Context, tx *core.Tx, t core.Thread, for
 	if err != nil || len(prs) == 0 {
 		return false, err
 	}
-	if err := e.submitReady(ctx, tx, t, force); err != nil {
+	if err := e.prReadyIn(ctx, tx, t, force); err != nil {
 		return false, err
 	}
 	if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"pr_state": "open", "merge_error": nil, "done_pending_at": nil}); err != nil {
@@ -40,31 +34,6 @@ func (e *Engine) resubmitTx(ctx context.Context, tx *core.Tx, t core.Thread, for
 	}
 	tx.AfterCommit(func(ctx context.Context) { e.Kick(ctx) })
 	return true, e.orch.SetStatus(ctx, tx, t, "review", "")
-}
-
-// submitReady refuses a submission while the merge queue is busy, a main task (unless force) or a
-// small task is unfinished, naming what is still open.
-func (e *Engine) submitReady(ctx context.Context, tx *core.Tx, t core.Thread, force bool) error {
-	if err := e.prReadyIn(ctx, tx, t, force); err != nil {
-		return err
-	}
-	if force {
-		return nil
-	}
-	tasks, err := core.ThreadTasks(ctx, tx, t.ID, core.TaskFilter{})
-	if err != nil {
-		return err
-	}
-	var open []string
-	for _, task := range tasks {
-		if !task.Finished() {
-			open = append(open, fmt.Sprintf("%s（%s）", task.ID, task.Status))
-		}
-	}
-	if len(open) > 0 {
-		return fmt.Errorf("%w：%s", ErrTasksOpen, strings.Join(open, "、"))
-	}
-	return nil
 }
 
 // resubmit is resubmitTx in a transaction of its own (open_pr on a thread whose PRs exist).

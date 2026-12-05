@@ -37,147 +37,12 @@ func (s *Service) updatePlan(ctx context.Context, tx *core.Tx, c *call) (Result,
 	return okText(fmt.Sprintf("plan updated (%d steps)", len(steps))), tx.EmitThread(ctx, t.ID)
 }
 
-// assignTask creates a task for a role (pool) or a named member.
-func (s *Service) assignTask(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
-	t, err := requireThread(c)
-	if err != nil {
-		return Result{}, err
-	}
-	var in protocol.AssignTaskInput
-	if err := c.decode(&in); err != nil {
-		return Result{}, err
-	}
-	deps := make([]string, len(in.DependsOn))
-	for i, d := range in.DependsOn {
-		deps[i] = string(d)
-	}
-	kind := "work"
-	if in.Kind != nil {
-		kind = string(*in.Kind)
-	}
-	instruction, err := s.repoInstruction(ctx, tx, t, in.Instruction, deref(in.Repo), deref(in.Base))
-	if err != nil {
-		return Result{}, err
-	}
-	files, err := s.useAttachments(ctx, tx, c, in.Attachments)
-	if err != nil {
-		return Result{}, err
-	}
-	task, pooled, err := s.sched.Assign(ctx, tx, scheduler.Assignment{Thread: t, Assignee: in.Assignee, Instruction: instruction,
-		Main: in.Main, DependsOn: deps, DepWait: cmp.Or(string(in.DepWait), core.DepWaitSubmitted), Kind: kind, CreatedBy: "lead", Attachments: files,
-		Bind: core.TaskBinding{Agent: deref(in.Agent), Model: deref(in.Model)}})
-	if err != nil {
-		return Result{}, err
-	}
-	out := protocol.AssignTaskResult{TaskID: protocol.TaskID(task.ID), Status: protocol.TaskStatus(task.Status), Pooled: pooled}
-	where := "is in the task pool; an idle " + task.Role + " will claim it"
-	if !pooled {
-		where = "is assigned to " + in.Assignee
-	}
-	return okJSON(fmt.Sprintf("task %s created and %s%s", task.ID, where, carried(files)), out), nil
-}
-
-// repoInstruction records an explicit base for the task's repository and names the repository
-// (and base) in front of the instruction.
-func (s *Service) repoInstruction(ctx context.Context, tx *core.Tx, t core.Thread, text, repo, base string) (string, error) {
-	if repo == "" {
-		if base != "" {
-			return "", refuse("base needs repo too")
-		}
-		return text, nil
-	}
-	slug, err := s.orch.SetBase(ctx, tx, t, repo, base)
-	if err != nil {
-		return "", refuse("%s", err.Error())
-	}
-	prefix := fmt.Sprintf("[仓库 %s] ", slug)
-	if base != "" {
-		prefix = fmt.Sprintf("[仓库 %s · 基准分支 %s] ", slug, base)
-	}
-	return prefix + text, nil
-}
-
-// listTasks lists the thread's tasks.
-func (s *Service) listTasks(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
-	t, err := requireThread(c)
-	if err != nil {
-		return Result{}, err
-	}
-	var in protocol.ListTasksInput
-	if err := c.decode(&in); err != nil {
-		return Result{}, err
-	}
-	f := core.TaskFilter{}
-	if in.Status != nil {
-		f.Status = []string{string(*in.Status)}
-	}
-	tasks, err := core.ThreadTasks(ctx, tx, t.ID, f)
-	if err != nil {
-		return Result{}, err
-	}
-	out := protocol.ListTasksResult{Tasks: []protocol.TaskSummary{}}
-	var lines []string
-	for _, task := range tasks {
-		out.Tasks = append(out.Tasks, summaryOf(ctx, tx, task))
-		lines = append(lines, fmt.Sprintf("%s [%s] %s → %s%s: %s", task.ID, task.Status, task.Role, orDash(task.ClaimedBy),
-			depsText(task), clip(task.Instruction, 80)))
-	}
-	if len(lines) == 0 {
-		return okJSON("no tasks yet", out), nil
-	}
-	return okJSON(strings.Join(lines, "\n"), out), nil
-}
-
-func summaryOf(ctx context.Context, q core.DB, t core.Task) protocol.TaskSummary {
-	kind := protocol.TaskKind(t.Kind)
-	sum := protocol.TaskSummary{TaskID: protocol.TaskID(t.ID), Status: protocol.TaskStatus(t.Status), Instruction: t.Instruction,
-		Kind: &kind, Assignee: &t.Assignee}
-	if t.ClaimedBy != "" {
-		sum.ClaimedBy = &t.ClaimedBy
-	}
-	if title := mainTitle(ctx, q, t); title != "" {
-		sum.Main = &title
-	}
-	if len(t.DependsOn) > 0 {
-		wait := protocol.DepWait(t.DepWait)
-		sum.DependsOn, sum.DepWait = taskIDs(t.DependsOn), &wait
-	}
-	sum.Agent, sum.Model = optional(t.Agent), optional(t.Model)
-	return sum
-}
-
-// depsText is " after t1, t2 (submitted)" for a task with dependencies (soft or hard), else "".
-func depsText(t core.Task) string {
-	if len(t.DependsOn) == 0 {
-		return ""
-	}
-	return " after " + strings.Join(t.DependsOn, ", ") + " (" + t.DepWait + ")"
-}
-
-// taskIDs is ids as protocol task ids.
-func taskIDs(ids []string) []protocol.TaskID {
-	out := make([]protocol.TaskID, len(ids))
-	for i, id := range ids {
-		out[i] = protocol.TaskID(id)
-	}
-	return out
-}
-
 // optional is v, or nil when it is empty (an absent field of a tool result).
 func optional(v string) *string {
 	if v == "" {
 		return nil
 	}
 	return &v
-}
-
-func mainTitle(ctx context.Context, q core.DB, t core.Task) string {
-	if t.MainTaskID == nil {
-		return ""
-	}
-	var m core.MainTask
-	_ = q.Gorm(ctx).Select("title").Where("id = ?", *t.MainTaskID).Take(&m).Error
-	return m.Title
 }
 
 func orDash(s string) string {
@@ -193,154 +58,6 @@ func clip(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
-}
-
-// cancelTask cancels a task.
-func (s *Service) cancelTask(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
-	t, err := requireThread(c)
-	if err != nil {
-		return Result{}, err
-	}
-	var in protocol.CancelTaskInput
-	if err := c.decode(&in); err != nil {
-		return Result{}, err
-	}
-	task, err := core.LockTask(ctx, tx, t.ID, string(in.TaskID))
-	if err != nil {
-		return Result{}, refuse("no task %s", in.TaskID)
-	}
-	reason := ""
-	if in.Reason != nil {
-		reason = *in.Reason
-	}
-	if _, err := s.sched.Cancel(ctx, tx, task, reason); err != nil {
-		return Result{}, err
-	}
-	return okText("cancelled " + task.ID), nil
-}
-
-// setTaskDeps replaces the dependencies of a pending task (only drops them on a started one).
-func (s *Service) setTaskDeps(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
-	t, err := requireThread(c)
-	if err != nil {
-		return Result{}, err
-	}
-	var in protocol.SetTaskDepsInput
-	if err := c.decode(&in); err != nil {
-		return Result{}, err
-	}
-	task, err := core.LockTask(ctx, tx, t.ID, string(in.TaskID))
-	if err != nil {
-		return Result{}, refuse("no task %s", in.TaskID)
-	}
-	deps := make([]string, len(in.DependsOn))
-	for i, d := range in.DependsOn {
-		deps[i] = string(d)
-	}
-	if task, err = s.sched.SetDeps(ctx, tx, t, task, deps); err != nil {
-		return Result{}, err
-	}
-	state := "waiting for its dependencies"
-	switch {
-	case task.Status != "pending":
-		state = "it is " + task.Status + " (its branch no longer counts the dropped ones as upstreams)"
-	case task.ReadyAt != nil:
-		state = "claimable now"
-	}
-	return okText(fmt.Sprintf("%s depends on [%s]: %s", task.ID, strings.Join(deps, ", "), state)), nil
-}
-
-// enqueueMerge puts a member's task into the merge queue.
-func (s *Service) enqueueMerge(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
-	t, err := requireThread(c)
-	if err != nil {
-		return Result{}, err
-	}
-	var in protocol.EnqueueMergeInput
-	if err := c.decode(&in); err != nil {
-		return Result{}, err
-	}
-	task, err := s.mergeTask(ctx, tx, t, in)
-	if err != nil {
-		return Result{}, err
-	}
-	if in.Base != nil && in.Repo == nil {
-		return Result{}, refuse("base needs repo too")
-	}
-	return s.enqueue(ctx, tx, t, task, in)
-}
-
-// enqueue queues the task's branch (enqueue_merge once its checks passed).
-func (s *Service) enqueue(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, in protocol.EnqueueMergeInput) (Result, error) {
-	entries, pos, err := s.deliv.Enqueue(ctx, tx, t, task, delivery.MergeRequest{Repo: deref(in.Repo), Base: deref(in.Base)})
-	if err != nil {
-		return Result{}, refuseMerge(err)
-	}
-	out := protocol.EnqueueMergeResult{EntryID: entries[0].ID, Position: pos, Entries: entryRefs(entries)}
-	if pos == 0 {
-		branched, err := delivery.HasThreadBranch(ctx, tx, t.ID)
-		if err != nil {
-			return Result{}, err
-		}
-		if !branched {
-			return okJSON(fmt.Sprintf("任务 %s（%s）本次没有新提交，未生成讨论串分支，已直接记为 done（不会再有后续合并通知；如本讨论串无其他代码改动，请直接调用 finish(summary) 收尾，不要调用 open_pr）",
-				task.ID, task.ClaimedBy), out), nil
-		}
-		return okJSON(fmt.Sprintf("任务 %s（%s）本次没有新提交，已直接记为 done（不会再有后续合并通知）",
-			task.ID, task.ClaimedBy), out), nil
-	}
-	return okJSON(fmt.Sprintf("%s's branch is in the merge queue (position %d%s)", task.ClaimedBy, pos, reposOf(entries)), out), nil
-}
-
-func entryRefs(entries []core.MergeEntry) []protocol.MergeEntryRef {
-	out := make([]protocol.MergeEntryRef, len(entries))
-	for i, e := range entries {
-		out[i] = protocol.MergeEntryRef{EntryID: e.ID, Repo: e.Repo}
-	}
-	return out
-}
-
-func reposOf(entries []core.MergeEntry) string {
-	var repos []string
-	for _, e := range entries {
-		if e.Repo != "" {
-			repos = append(repos, e.Repo)
-		}
-	}
-	if len(repos) == 0 {
-		return ""
-	}
-	return ", repositories " + strings.Join(repos, ", ")
-}
-
-// refuseMerge turns the merge request's own mistakes (unknown repository, nothing pushed there,
-// fixed base) into tool refusals the lead can act on.
-func refuseMerge(err error) error {
-	if errors.Is(err, orchestrator.ErrUnknownRepo) || errors.Is(err, core.ErrBaseFixed) || errors.Is(err, delivery.ErrTaskNotReady) ||
-		errors.Is(err, delivery.ErrNotPushed) || errors.Is(err, delivery.ErrUpstreamOpen) {
-		return refuse("%s", err.Error())
-	}
-	return err
-}
-
-func (s *Service) mergeTask(ctx context.Context, tx *core.Tx, t core.Thread, in protocol.EnqueueMergeInput) (core.Task, error) {
-	if in.TaskID != nil {
-		task, err := core.LockTask(ctx, tx, t.ID, string(*in.TaskID))
-		if err != nil {
-			return task, refuse("no task %s", *in.TaskID)
-		}
-		return task, nil
-	}
-	if in.Member == nil {
-		return core.Task{}, refuse("give task_id or member")
-	}
-	var task core.Task
-	err := tx.Gorm(ctx).Select("id").Where("thread_id = ? AND claimed_by = ? AND status IN ('review','decision','running','blocked')",
-		t.ID, *in.Member).Order("updated_at DESC").Take(&task).Error
-	if err != nil {
-		return core.Task{}, refuse("%s has no task to merge", *in.Member)
-	}
-	return core.LockTask(ctx, tx, t.ID, task.ID)
 }
 
 // openPR opens the pull request after the commit (GitHub call).
@@ -415,10 +132,6 @@ func (s *Service) finish(ctx context.Context, tx *core.Tx, c *call) (Result, err
 	if err := openSubthreadsRefusal(ctx, tx, t); err != nil {
 		return Result{}, err
 	}
-	dropped, err := s.dropIdleTasks(ctx, tx, t)
-	if err != nil {
-		return Result{}, err
-	}
 	end, err := finishMode(ctx, tx, t)
 	if err != nil {
 		return Result{}, err
@@ -441,11 +154,7 @@ func (s *Service) finish(ctx context.Context, tx *core.Tx, c *call) (Result, err
 	if err := tx.EmitThread(ctx, t.ID); err != nil {
 		return Result{}, err
 	}
-	note := ""
-	if len(dropped) > 0 {
-		note = "Cancelled the tasks nobody was working on: " + strings.Join(dropped, ", ") + ".\n"
-	}
-	note += "Summary recorded. "
+	note := "Summary recorded. "
 	switch end {
 	case finishNow:
 		note += "This thread has no code changes and needs no PR. "
@@ -499,32 +208,6 @@ func (s *Service) finishAbsorbed(ctx context.Context, threadID, note string) Res
 			"): call open_pr(title, body), wait for the checks (and the merge or acceptance, as the project is set up), and once you get the \"可以收尾\" reminder write the final report and call finish again.")
 	}
 	return s.requestEnd(ctx, threadID, note+"Everything on the thread branch is already in the base branch (merged another way), so no PR is needed. ")
-}
-
-// idleStatus are the unfinished task states nobody is working in: finish cancels them, since
-// the lead calling finish decides the thread is done and they would only hold its end. Claimed
-// and running tasks (a member is on them) and tasks in review or decision (work done, waiting
-// for its gate or the merge queue) are left alone.
-var idleStatus = map[string]bool{"pending": true, "blocked": true}
-
-// dropIdleTasks cancels the thread's idle tasks (idleStatus) and names them.
-func (s *Service) dropIdleTasks(ctx context.Context, tx *core.Tx, t core.Thread) ([]string, error) {
-	tasks, err := core.ThreadTasks(ctx, tx, t.ID, core.TaskFilter{Status: []string{"pending", "blocked"}})
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, task := range tasks {
-		task, err := core.LockTask(ctx, tx, t.ID, task.ID)
-		if err != nil || !idleStatus[task.Status] {
-			continue // gone, or cancelled with an earlier one (a gate of a cancelled task)
-		}
-		if _, err := s.sched.Cancel(ctx, tx, task, "组长已调用 finish 结束讨论串"); err != nil {
-			return nil, err
-		}
-		out = append(out, task.ID)
-	}
-	return out, nil
 }
 
 // What finish does besides recording the summary.
