@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"time"
 
+	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/agentrun"
 	"github.com/touwaeriol/agent-teams/server/internal/approvals"
 	"github.com/touwaeriol/agent-teams/server/internal/auth"
 	"github.com/touwaeriol/agent-teams/server/internal/blobstore"
@@ -68,15 +70,17 @@ type Deps struct {
 
 // Engine holds every orchestration component.
 type Engine struct {
-	Store     *store.Store
-	KV        kv.KV
-	Core      *core.Store
-	Fan       *fanout.Hub
-	Events    *events.Hub
-	Gateway   *nodegw.Gateway
-	Status    *status.Engine
-	Orch      *orchestrator.Orchestrator
-	Sched     *scheduler.Scheduler
+	Store   *store.Store
+	KV      kv.KV
+	Core    *core.Store
+	Fan     *fanout.Hub
+	Events  *events.Hub
+	Gateway *nodegw.Gateway
+	Status  *status.Engine
+	Orch    *orchestrator.Orchestrator
+	Sched   *scheduler.Scheduler
+	// Runs is the sub-agent run lifecycle (spawn_agent and the run sessions' turns).
+	Runs      *agentrun.Engine
 	Approvals *approvals.Engine
 	Delivery  *delivery.Engine
 	Tools     *toolsvc.Service
@@ -126,6 +130,7 @@ func New(d Deps) (*Engine, error) {
 		return nil, err
 	}
 	e.Timers = timers.New(cs, e.Orch, e.Jobs, d.Log)
+	e.wireRuns()
 	e.Tools.Schedules = e.Timers
 	e.Orch.Kick = e.Sched.Kick
 	e.Sched.PushWork = func(ctx context.Context, tx *core.Tx, emp core.Employee, t core.Thread) error {
@@ -169,7 +174,28 @@ func (e *Engine) Start(ctx context.Context) {
 		e.Tools.CleanEndedTaskCards(ctx)
 		e.Orch.WarmAll(ctx)
 		e.Orch.StartAllQueued(ctx)
+		e.Runs.Recover(ctx)
 	}()
+}
+
+// wireRuns builds the sub-agent run engine and hooks it into the engines it serves: a run's push
+// results hand it in, a thread's end cancels its runs and the finish check waits for them. The
+// tools (e.Tools.Runs) and the REST layer (block 4, e.Runs) take it from here.
+func (e *Engine) wireRuns() {
+	e.Runs = agentrun.New(e.Core, e.Orch, e.Jobs, e.log)
+	e.Runs.Push = e.Delivery.Push
+	pushDone := e.Delivery.PushDone
+	e.Delivery.PushDone = func(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error {
+		if agentrun.HandsIn(meta) {
+			return e.Runs.PushDone(ctx, tx, meta, r)
+		}
+		return pushDone(ctx, tx, meta, r)
+	}
+	e.Delivery.RunBlocker = e.Runs.Blocker
+	e.Orch.EndRuns = e.Runs.ThreadEnded
+	e.Orch.RunOpened = e.Runs.Opened
+	e.Orch.RunLost = e.Runs.SessionLost
+	e.Tools.Runs = e.Runs
 }
 
 // SSHHooks returns the platform.SSHHooks implementation: the remote server API's callbacks into

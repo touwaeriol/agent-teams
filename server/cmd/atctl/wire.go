@@ -49,7 +49,7 @@ func wire(d httpapi.Deps) (httpapi.Deps, func(context.Context), error) {
 		return d, nil, err
 	}
 	d.Nodes, d.Events, d.Hooks, d.SSH, d.Memory = e.Gateway, e.Events, e.Hooks(), e.SSHHooks(), e.Core.Memory
-	d.Extensions = append(d.Extensions, orchapi.New(e, d.Office).WithOrigins(d.Config.ArtifactOrigin, d.Config.PublicURL).Register)
+	d.Extensions = append(d.Extensions, orchapi.New(e, d.Office).WithRuns(e.Runs).WithOrigins(d.Config.ArtifactOrigin, d.Config.PublicURL).Register)
 	e.Jobs.Add(maintenanceJob(d.Store, e.Jobs))
 	return d, e.Start, nil
 }

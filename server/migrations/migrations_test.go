@@ -3203,3 +3203,48 @@ func TestMergeBranchMigration(t *testing.T) {
 		t.Fatal("handle survived Down")
 	}
 }
+
+// TestAgentRunWaitsMigration: 00810 gives runs their wait_agents set (default none) and schedules
+// an optional run that goes with it; Down drops both columns.
+func TestAgentRunWaitsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 810); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title) VALUES ('th1', 'p1', 'u1', 1, 't')`,
+		`INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, def_kind, def_name, instruction)
+			VALUES ('r1', 'th1', 'p1', 'u1', 'a1', 'role', 'dev', 'x')`,
+		`INSERT INTO at_schedules (id, project_id, name, cron, message, kind, run_at, target, thread_id, run_id, created_by)
+			VALUES ('sc1', 'p1', 'n', '', 'm', 'once', now(), 'lead', 'th1', 'r1', 'member')`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	var wait string
+	if err := db.QueryRow(`SELECT wait_id FROM at_agent_runs WHERE id = 'r1'`).Scan(&wait); err != nil || wait != "" {
+		t.Fatalf("wait_id %q %v", wait, err)
+	}
+	if _, err := db.Exec(`DELETE FROM at_agent_runs WHERE id = 'r1'`); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM at_schedules`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("schedules of a deleted run: %d %v", n, err)
+	}
+	if _, err := p.DownTo(ctx, 800); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`SELECT wait_id FROM at_agent_runs`, `SELECT run_id FROM at_schedules`} {
+		if _, err := db.Exec(q); err == nil {
+			t.Fatalf("survived down: %s", q)
+		}
+	}
+}

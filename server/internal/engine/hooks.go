@@ -101,8 +101,18 @@ func (h *Hooks) NodeDeleting(ctx context.Context, _ string, nodeID string) error
 }
 
 // RolesSaved brings the user's staffed projects in line with the saved role templates.
+// A larger headcount frees slots for queued sub-agent runs.
 func (h *Hooks) RolesSaved(ctx context.Context, userID string) error {
-	return h.e.Orch.RolesSaved(ctx, userID)
+	if err := h.e.Orch.RolesSaved(ctx, userID); err != nil {
+		return err
+	}
+	h.e.Runs.KickUser(ctx, userID)
+	return nil
+}
+
+// ProjectUpdated starts queued sub-agent runs a raised agent_runs_per_thread lets through.
+func (h *Hooks) ProjectUpdated(ctx context.Context, _ string, projectID string) {
+	h.e.Runs.Kick(ctx, projectID)
 }
 
 // GitHubEvent forwards verified webhooks to delivery.

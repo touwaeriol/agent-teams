@@ -1,0 +1,388 @@
+package engine_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/agentrun"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/engine"
+	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
+)
+
+// fakeRunSessions stands in for the session layer of runs (block 1): it stores a session row per open
+// and records what the engine asked for.
+type fakeRunSessions struct {
+	mu        sync.Mutex
+	nodeID    string
+	noNode    bool
+	opened    []string // handles
+	delivered []string // handle: text
+	closed    []string // handle: reason
+}
+
+func (f *fakeRunSessions) OpenRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, first orchestrator.Delivery) (core.AgentSession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noNode {
+		return core.AgentSession{}, &orchestrator.NoNodeError{Reason: "没有支持子代理的节点"}
+	}
+	f.opened = append(f.opened, run.Handle)
+	return core.InsertSession(ctx, tx, core.NewSession{RunID: &run.ID, ThreadID: &run.ThreadID, NodeID: f.nodeID, Runtime: "claude", Cwd: "/w"})
+}
+
+func (f *fakeRunSessions) DeliverToRun(_ context.Context, _ *core.Tx, run core.AgentRun, d orchestrator.Delivery) (core.Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.delivered = append(f.delivered, run.Handle+": "+d.Text)
+	return core.Message{}, nil
+}
+
+func (f *fakeRunSessions) CloseRunSession(_ context.Context, _ *core.Tx, run core.AgentRun, reason string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed = append(f.closed, run.Handle+": "+reason)
+	return nil
+}
+
+func (f *fakeRunSessions) FlushRun(context.Context, *core.Tx, core.AgentRun) (bool, error) {
+	return false, nil
+}
+
+func (f *fakeRunSessions) setNoNode(v bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.noNode = v
+}
+
+func (f *fakeRunSessions) list(which *[]string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(*which)
+}
+
+// lifeTeam is a thread whose lead runs on the fake node, with devs devs (the project's headcount)
+// and fake run sessions.
+type lifeTeam struct {
+	*team
+	runs   *fakeRunSessions
+	nodeID string
+}
+
+func startLifeTeam(t *testing.T, devs int, tune func(*engine.Engine)) *lifeTeam {
+	t.Helper()
+	runs := &fakeRunSessions{}
+	w := newWorldWith(t, nil, func(e *engine.Engine) {
+		e.Runs.UseSessions(runs)
+		e.Runs.Batch = 300 * time.Millisecond
+		if tune != nil {
+			tune(e)
+		}
+	})
+	tm := &team{w: w, b: w.signUp("runs@example.com")}
+	var node nodeCreated
+	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
+	tm.token, runs.nodeID = node.Token, node.Node.ID
+	tm.setRoleCount(t, "dev", devs)
+	var project struct{ ID string }
+	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "p"}, &project)
+	tm.projectID = project.ID
+	tm.n = w.connect(node.Token, nodetest.Options{})
+	tm.b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Work", "brief": "do it"}, &tm.thread)
+	tm.lead, _ = expectOpen(t, w, tm.n, "lead-1")
+	return &lifeTeam{team: tm, runs: runs, nodeID: node.Node.ID}
+}
+
+func (rt *lifeTeam) inTx(t *testing.T, fn func(tx *core.Tx, th core.Thread) error) {
+	t.Helper()
+	err := rt.w.e.Core.InTx(rt.w.ctx, func(tx *core.Tx) error {
+		th, err := core.ThreadByID(rt.w.ctx, tx, rt.thread.ID)
+		if err != nil {
+			return err
+		}
+		return fn(tx, th)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (rt *lifeTeam) spawn(t *testing.T, instruction string) protocol.SpawnAgentResult {
+	t.Helper()
+	var res protocol.SpawnAgentResult
+	rt.inTx(t, func(tx *core.Tx, th core.Thread) error {
+		lead, err := core.Lead(rt.w.ctx, tx, th.ID)
+		if err != nil {
+			return err
+		}
+		res, err = rt.w.e.Runs.Spawn(rt.w.ctx, tx, th, lead, protocol.SpawnAgentInput{Agent: "dev", Instruction: instruction, TimeoutMin: 8})
+		return err
+	})
+	return res
+}
+
+func (rt *lifeTeam) run(t *testing.T, handle string) core.AgentRun {
+	t.Helper()
+	th, err := core.ThreadByID(rt.w.ctx, rt.w.e.Core.Pool, rt.thread.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := core.AgentRunByHandle(rt.w.ctx, rt.w.e.Core.Pool, th.UserID, th.ID, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// handIn has the run report summary and end its turn.
+func (rt *lifeTeam) handIn(t *testing.T, handle, summary string) {
+	t.Helper()
+	r := rt.run(t, handle)
+	sess, err := core.LiveSession(rt.w.ctx, rt.w.e.Core.Pool, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.inTx(t, func(tx *core.Tx, _ core.Thread) error {
+		if _, err := rt.w.e.Runs.Report(rt.w.ctx, tx, r, protocol.ReportResultInput{Summary: summary,
+			Checks: []protocol.AgentCheck{{Command: "go test ./...", Ok: true}}}); err != nil {
+			return err
+		}
+		sc, err := core.SessionContextOf(rt.w.ctx, tx, sess.ID)
+		if err != nil {
+			return err
+		}
+		return rt.w.e.Runs.TurnEnded(rt.w.ctx, tx, sc, agentrun.TurnDone)
+	})
+}
+
+// resultNotes counts the result messages stored for a run.
+func (rt *lifeTeam) resultNotes(t *testing.T, runID string) int {
+	t.Helper()
+	return rt.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND (meta->>'run_id' = ? OR jsonb_exists(meta->'run_ids', ?))
+		AND content LIKE '[Agent %'`, rt.thread.ID, runID, runID)
+}
+
+// quietLead fails when the lead gets another message containing needle within a second.
+func (rt *lifeTeam) quietLead(t *testing.T, needle string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(rt.w.ctx, time.Second)
+	defer cancel()
+	if f, err := rt.n.Wait(ctx, protocol.TypeSessionSend, func(f nodetest.Frame) bool {
+		return rt.lead.mine(f) && strings.Contains(string(f.Body), needle)
+	}); err == nil {
+		t.Fatalf("lead got %q again: %s", needle, f.Body)
+	}
+}
+
+// TestRunResultReachesLeadOnce: a run's result reaches the lead exactly once whether the lead is
+// idle, in a turn, on a node that drained its session (the send is refused and the session
+// reopens with it) or on a node that is gone for a while (the message waits in at_messages).
+func TestRunResultReachesLeadOnce(t *testing.T) {
+	rt := startLifeTeam(t, 4, nil)
+	once := func(handle string) {
+		t.Helper()
+		r := rt.run(t, handle)
+		if n := rt.resultNotes(t, r.ID); n != 1 || r.DeliveredAt == nil || r.Status != core.RunCompleted {
+			t.Fatalf("%s: %d result notes, delivered %v, status %s", handle, n, r.DeliveredAt, r.Status)
+		}
+	}
+
+	// Idle lead.
+	if res := rt.spawn(t, "实现接口"); res.Handle != "a1" || res.Status != "starting" || res.QueueReason != nil {
+		t.Fatalf("spawn %+v", res)
+	}
+	rt.handIn(t, "a1", "接口已完成")
+	send := rt.lead.expectSend("[Agent a1 · completed] 接口已完成")
+	if !strings.Contains(send.Text, "检查 1/1 通过") || !strings.Contains(send.Text, `get_agent("a1")`) {
+		t.Fatalf("result text %q", send.Text)
+	}
+	rt.quietLead(t, "[Agent a1")
+	once("a1")
+
+	// Lead in a turn.
+	rt.turnRunning(t, rt.lead)
+	rt.spawn(t, "写测试")
+	rt.handIn(t, "a2", "测试已补")
+	rt.lead.expectSend("[Agent a2 · completed]")
+	rt.quietLead(t, "[Agent a2")
+	once("a2")
+
+	// The lead's node drained: the send is refused (unknown_session), the session reopens with it.
+	rt.spawn(t, "改文档")
+	rt.handIn(t, "a3", "文档已改")
+	_, f := waitSend(t, rt.n, "[Agent a3")
+	refuse(t, rt.n, f.ID, protocol.ProtocolErrorCodeUnknownSession)
+	open, _ := waitOpen(t, rt.n, "[Agent a3")
+	rt.lead.gen = int(open.OpenGen)
+	rt.lead.opened(open)
+	rt.quietLead(t, "[Agent a3")
+	once("a3")
+
+	// The lead's node is gone: the result waits in at_messages and arrives after the reconnect.
+	rt.n.Close()
+	rt.spawn(t, "修 bug")
+	rt.handIn(t, "a4", "bug 已修")
+	eventually(t, "a4 delivered while the node is away", func() bool { return rt.run(t, "a4").DeliveredAt != nil })
+	if n := rt.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND content LIKE '[Agent a4%'`, rt.thread.ID); n != 1 {
+		t.Fatalf("%d stored a4 results", n)
+	}
+	// The fake run sessions are not on any daemon: closed, so the restarted daemon's report
+	// concerns the lead only.
+	rt.sql(t, `UPDATE at_agent_sessions SET state = 'closed' WHERE run_id IS NOT NULL`)
+	n2 := rt.w.connect(rt.token, nodetest.Options{Epoch: fmt.Sprintf("e-restarted-%d", restarts.Add(1))})
+	rt.n, rt.lead.node = n2, n2
+	rt.lead.send(protocol.TypeSessionsReport, protocol.SessionsReport{Sessions: []protocol.SessionReportItem{}}) // the lead's session is gone
+	has := func(f nodetest.Frame) bool { return strings.Contains(string(f.Body), "[Agent a4") }
+	eventually(t, "a4 reaches the lead after the reconnect", func() bool {
+		ctx, cancel := context.WithTimeout(rt.w.ctx, 100*time.Millisecond)
+		defer cancel()
+		if _, err := n2.Wait(ctx, protocol.TypeSessionSend, has); err == nil {
+			return true
+		}
+		_, err := n2.Wait(ctx, protocol.TypeSessionOpen, has)
+		return err == nil
+	})
+	once("a4")
+}
+
+// TestRunResultsBatch: results that come in within the batch window reach the lead as one message.
+func TestRunResultsBatch(t *testing.T) {
+	rt := startLifeTeam(t, 4, func(e *engine.Engine) { e.Runs.Batch = 1500 * time.Millisecond })
+	rt.spawn(t, "候选一")
+	rt.spawn(t, "候选二")
+	rt.handIn(t, "a1", "方案一")
+	rt.handIn(t, "a2", "方案二")
+	send := rt.lead.expectSend("[Agent a1 · completed] 方案一")
+	if !strings.Contains(send.Text, "[Agent a2 · completed] 方案二") {
+		t.Fatalf("not batched: %q", send.Text)
+	}
+	rt.quietLead(t, "[Agent a2")
+	if n := rt.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND meta->'event'->>'type' = 'agent'`, rt.thread.ID); n != 1 {
+		t.Fatalf("%d result messages", n)
+	}
+}
+
+// TestRunQueueReleases: runs past the project's headcount queue with the reason and start when a
+// slot frees (a run cancelled); a run no node can take queues and starts once a node comes online.
+func TestRunQueueReleases(t *testing.T) {
+	rt := startLifeTeam(t, 1, nil)
+	rt.spawn(t, "第一个")
+	res := rt.spawn(t, "第二个")
+	if res.Status != "queued" || res.QueueReason == nil || *res.QueueReason != "项目并发已满 1/1" {
+		t.Fatalf("second spawn %+v", res)
+	}
+	rt.inTx(t, func(tx *core.Tx, th core.Thread) error {
+		_, err := rt.w.e.Runs.Cancel(rt.w.ctx, tx, th, "a1", agentrun.Actor{Kind: "lead", Name: "lead-1"}, "方向变了")
+		return err
+	})
+	eventually(t, "a2 started on the freed slot", func() bool { return rt.run(t, "a2").Status == core.RunStarting })
+	rt.lead.expectSend("[Agent a1 · cancelled] 组长取消：方向变了")
+	if got := rt.runs.list(&rt.runs.closed); len(got) != 1 || !strings.HasPrefix(got[0], "a1: ") {
+		t.Fatalf("closed sessions %v", got)
+	}
+
+	// No node for the run: queued with the reason, started by the node coming online.
+	rt.inTx(t, func(tx *core.Tx, th core.Thread) error {
+		_, err := rt.w.e.Runs.Cancel(rt.w.ctx, tx, th, "a2", agentrun.Actor{Kind: "user", Name: "u"}, "不要了")
+		return err
+	})
+	rt.runs.setNoNode(true)
+	if res := rt.spawn(t, "第三个"); res.Status != "queued" || res.QueueReason == nil || *res.QueueReason != "没有支持子代理的节点" {
+		t.Fatalf("spawn without a node %+v", res)
+	}
+	rt.runs.setNoNode(false)
+	rt.n.Close()
+	rt.w.connect(rt.token, nodetest.Options{Epoch: fmt.Sprintf("e-restarted-%d", restarts.Add(1))})
+	eventually(t, "a3 started when the node came online", func() bool { return rt.run(t, "a3").Status == core.RunStarting })
+}
+
+// TestRunTimeout: at timeout_at the lead is warned once; timeout_min/4 later the run is closed
+// and ends timed_out, which the lead learns like any result.
+func TestRunTimeout(t *testing.T) {
+	rt := startLifeTeam(t, 2, func(e *engine.Engine) { e.Runs.Minute = 100 * time.Millisecond })
+	rt.spawn(t, "慢任务") // timeout_min 8: warned after 0.8 s, cancelled 0.2 s later
+	rt.lead.expectSend("[Agent a1 · 超时提醒] 已运行 8 分钟")
+	rt.lead.expectSend("[Agent a1 · timed_out] 运行超过 10 分钟，已取消")
+	r := rt.run(t, "a1")
+	if r.Status != core.RunTimedOut || r.ErrorKind != "timeout" || r.WarnedAt == nil {
+		t.Fatalf("run %s %q warned %v", r.Status, r.ErrorKind, r.WarnedAt)
+	}
+	if got := rt.runs.list(&rt.runs.closed); len(got) != 1 || got[0] != "a1: timeout" {
+		t.Fatalf("closed %v", got)
+	}
+}
+
+// TestRunsBlockFinishAndEndWithThread: finish does not end the thread while a run is open (queued
+// ones too) and says why; closing the thread cancels every open run without sending their results.
+func TestRunsBlockFinishAndEndWithThread(t *testing.T) {
+	rt := startLifeTeam(t, 1, nil)
+	rt.spawn(t, "在跑")
+	rt.spawn(t, "排队")
+	if res := rt.lead.call("finish", map[string]any{"summary": "完成"}); !strings.Contains(text(res), "sub-agents are still running: a1, a2") {
+		t.Fatalf("finish with open runs: %+v", res)
+	}
+	rt.b.must(200, "POST", "/api/threads/"+rt.thread.ID+"/complete", map[string]any{}, nil)
+	for _, h := range []string{"a1", "a2"} {
+		r := rt.run(t, h)
+		var res protocol.AgentResult
+		_ = json.Unmarshal(r.Result, &res)
+		if r.Status != core.RunCancelled || r.ErrorKind != "thread_ended" || r.DeliveredAt == nil || res.Status != "cancelled" {
+			t.Fatalf("%s after the thread ended: %s %q delivered %v", h, r.Status, r.ErrorKind, r.DeliveredAt)
+		}
+	}
+	if got := rt.runs.list(&rt.runs.closed); len(got) != 1 || got[0] != "a1: thread_ended" {
+		t.Fatalf("closed %v", got)
+	}
+	rt.quietLead(t, "[Agent a")
+}
+
+// TestRunReworkDeliversAgain: a message to a completed run takes it back to running in the same
+// session with a fresh timeout; its next hand-in reaches the lead as a new result.
+func TestRunReworkDeliversAgain(t *testing.T) {
+	rt := startLifeTeam(t, 2, nil)
+	rt.spawn(t, "实现")
+	rt.handIn(t, "a1", "第一版")
+	rt.lead.expectSend("[Agent a1 · completed] 第一版")
+	before := rt.run(t, "a1")
+	time.Sleep(10 * time.Millisecond)
+	rt.inTx(t, func(tx *core.Tx, th core.Thread) error {
+		_, err := rt.w.e.Runs.Message(rt.w.ctx, tx, th, "a1", agentrun.Actor{Kind: "user", Name: "u"}, "边界情况没处理", nil)
+		return err
+	})
+	r := rt.run(t, "a1")
+	if r.Status != core.RunRunning || r.DeliveredAt != nil || !r.TimeoutAt.After(*before.TimeoutAt) {
+		t.Fatalf("after rework: %s delivered %v timeout %v (was %v)", r.Status, r.DeliveredAt, r.TimeoutAt, before.TimeoutAt)
+	}
+	if got := rt.runs.list(&rt.runs.delivered); len(got) != 1 || got[0] != "a1: 边界情况没处理" {
+		t.Fatalf("delivered to the run %v", got)
+	}
+	rt.lead.expectSend("[用户 → a1] 边界情况没处理")
+	rt.handIn(t, "a1", "第二版")
+	rt.lead.expectSend("[Agent a1 · completed] 第二版")
+	if n := rt.resultNotes(t, r.ID); n != 2 {
+		t.Fatalf("%d result notes after the rework", n)
+	}
+}
+
+// TestInterruptedBranchMergeFails: a merge_branch row still merging when the control plane starts
+// was cut off with the old process: it fails (so it no longer holds the thread) and the lead is told.
+func TestInterruptedBranchMergeFails(t *testing.T) {
+	rt := startLifeTeam(t, 1, nil)
+	rt.sql(t, `INSERT INTO at_merge_queue (id, thread_id, employee, repo, head_branch, status, handle)
+		VALUES ('mq_a', $1, 'a1', 'o/r', 'thread/1/agent/a1', 'merging', 'mg1'), ('mq_b', $1, 'a1', 'o/s', 'thread/1/agent/a1', 'merging', 'mg1')`,
+		rt.thread.ID)
+	rt.w.e.Runs.Recover(rt.w.ctx)
+	rt.lead.expectSend("[Merge mg1 · failed] 控制面重启打断了这次合并")
+	rt.quietLead(t, "[Merge mg1")
+	if n := rt.count(t, `SELECT count(*) FROM at_merge_queue WHERE thread_id = ? AND status = 'failed' AND handle = 'mg1'`, rt.thread.ID); n != 2 {
+		t.Fatalf("%d failed mg1 rows", n)
+	}
+}

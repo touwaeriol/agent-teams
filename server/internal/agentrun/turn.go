@@ -1,0 +1,241 @@
+package agentrun
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/delivery"
+	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
+)
+
+// maxRetries is how often the platform reopens or nudges a run on its own (§7: once).
+const maxRetries = 1
+
+// summaryLimit cuts a result's summary (characters).
+const summaryLimit = 4000
+
+// replyTTL keeps a run's last reply for its result.
+const replyTTL = 48 * time.Hour
+
+func replyKey(runID string) string { return "runreply:" + runID }
+
+// Reply keeps a run's latest final reply: the summary of a result without report_result.
+func (e *Engine) Reply(ctx context.Context, run core.AgentRun, text string) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	if err := e.orch.KV.Set(ctx, replyKey(run.ID), text, replyTTL); err != nil {
+		e.log.Warn("keep sub-agent reply", "run_id", run.ID, "err", err)
+	}
+}
+
+func (e *Engine) lastReply(ctx context.Context, runID string) string {
+	text, _, _ := e.orch.KV.Get(ctx, replyKey(runID))
+	return text
+}
+
+// TurnEnded runs in the transaction of a run session's turn_ended (engine router, instead of the
+// scheduler): with no held-back message, wake-up, blocking card or waiting call pending it hands
+// the run in: its branch is pushed first (PushDone completes it with the pushed commits), a
+// read-only run completes at once. A failed turn is nudged once, then the run fails.
+func (e *Engine) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext, verdict string) error {
+	if verdict == TurnCut || !sc.Employee.IsRun() {
+		return nil
+	}
+	run, err := core.LockAgentRun(ctx, tx, sc.Employee.Run.UserID, sc.Employee.Run.ID)
+	if err != nil || !working(run.Status) {
+		return ignoreMissing(err)
+	}
+	if verdict == TurnFailed {
+		return e.turnFailed(ctx, tx, run)
+	}
+	if sent, err := e.sessions.FlushRun(ctx, tx, run); err != nil || sent {
+		return err
+	}
+	if waiting, err := core.RunWaiting(ctx, tx, run, sc.Session.ID); err != nil || waiting {
+		return err
+	}
+	return e.handIn(ctx, tx, run)
+}
+
+// turnFailed: the runtime ended the turn with an error (API, quota): nudged with the resume note
+// once, then failed(agent_failed).
+func (e *Engine) turnFailed(ctx context.Context, tx *core.Tx, run core.AgentRun) error {
+	if run.Attempts >= maxRetries {
+		_, err := e.fail(ctx, tx, run, protocol.AgentErrorKindAgentFailed, e.lastReply(ctx, run.ID))
+		return err
+	}
+	run, err := e.set(ctx, tx, run, core.RunRunning, core.RunChange{Attempt: true})
+	if err != nil {
+		return err
+	}
+	_, err = e.sessions.DeliverToRun(ctx, tx, run, orchestrator.Delivery{Text: resumeNote, Kind: "system", Priority: "now"})
+	return err
+}
+
+// SessionLost moves a run whose session crashed, closed or lost its node to interrupted and
+// reopens it (resume, else handoff with the original instruction), at most once per §7.
+func (e *Engine) SessionLost(ctx context.Context, tx *core.Tx, run core.AgentRun, kind string) error {
+	run, err := core.LockAgentRun(ctx, tx, run.UserID, run.ID)
+	if err != nil || !working(run.Status) {
+		return ignoreMissing(err)
+	}
+	ek := lostKind(kind)
+	if run.Attempts >= maxRetries {
+		_, err := e.fail(ctx, tx, run, ek, e.lastReply(ctx, run.ID))
+		return err
+	}
+	if run, err = e.set(ctx, tx, run, core.RunInterrupted, core.RunChange{Attempt: true}); err != nil {
+		return err
+	}
+	return e.reopen(ctx, tx, run)
+}
+
+// reopen resumes an interrupted run with the resume note (the session layer reopens or resumes
+// it); with no node for it now the run is queued and starts again with the handoff brief.
+func (e *Engine) reopen(ctx context.Context, tx *core.Tx, run core.AgentRun) error {
+	err := tx.Savepoint(ctx, func(sub *core.Tx) error {
+		_, err := e.sessions.DeliverToRun(ctx, sub, run, orchestrator.Delivery{Text: resumeNote, Kind: "system", Priority: "now"})
+		return err
+	})
+	if err == nil {
+		_, err = e.restart(ctx, tx, run, core.RunRunning, core.RunChange{})
+		return err
+	}
+	if !noNode(err) {
+		return err
+	}
+	if run, err = e.set(ctx, tx, run, core.RunStarting, core.RunChange{}); err != nil {
+		return err
+	}
+	reason := "没有可用节点，等节点恢复后重开"
+	_, err = e.set(ctx, tx, run, core.RunQueued, core.RunChange{QueueReason: &reason})
+	return err
+}
+
+// lostKind maps SessionLost's kind to the error a failed run reports (subagents.md §4 point 10).
+func lostKind(kind string) protocol.AgentErrorKind {
+	switch kind {
+	case "quota":
+		return protocol.AgentErrorKindQuota
+	case "prepare_failed":
+		return protocol.AgentErrorKindAgentFailed
+	}
+	return protocol.AgentErrorKindNodeLost // crashed, node_lost
+}
+
+// pushThen marks a push whose results hand the run in (PushDone).
+const pushThen = "run_deliver"
+
+// handIn delivers a run whose turn ended for good: a run with a branch on a node pushes it first.
+func (e *Engine) handIn(ctx context.Context, tx *core.Tx, run core.AgentRun) error {
+	if run.Branch == "" || run.NodeID == nil || e.Push == nil || len(run.Repos) == 0 {
+		return e.complete(ctx, tx, run, nil)
+	}
+	t, err := core.ThreadByID(ctx, tx, run.ThreadID)
+	if err != nil {
+		return err
+	}
+	subject := run.Subject() // NodeID: where the run's worktree is
+	meta := map[string]any{"run_id": run.ID, "user_id": run.UserID, "then": pushThen}
+	if _, err := e.Push(ctx, tx, subject, t, meta); err != nil {
+		e.log.Warn("push sub-agent branch", "run_id", run.ID, "err", err)
+		return e.complete(ctx, tx, run, nil)
+	}
+	return nil
+}
+
+// HandsIn reports a push job queued by handIn (the engine routes its results to PushDone).
+func HandsIn(meta map[string]any) bool { return meta["then"] == pushThen && meta["run_id"] != nil }
+
+// PushDone runs in the transaction of a handIn push's git.result: once every repository reported,
+// the run completes with the pushed commits. A run that started another turn meanwhile (a message
+// came in) hands in again when that one ends.
+func (e *Engine) PushDone(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error {
+	outcomes, err := delivery.PushGroup(ctx, tx, str(meta["node_id"]), str(meta["push_group"]))
+	if err != nil {
+		return err
+	}
+	for _, o := range outcomes {
+		if !o.Done {
+			return nil
+		}
+	}
+	run, err := core.LockAgentRun(ctx, tx, str(meta["user_id"]), str(meta["run_id"]))
+	if err != nil || !working(run.Status) {
+		return ignoreMissing(err)
+	}
+	if live, err := core.LiveSession(ctx, tx, run.ID); err == nil && live.InTurn {
+		return nil
+	}
+	return e.complete(ctx, tx, run, outcomes)
+}
+
+// complete stores the run's result: report_result's (pending in run.Result) or its last reply,
+// with the commits the platform saw pushed.
+func (e *Engine) complete(ctx context.Context, tx *core.Tx, run core.AgentRun, pushed []delivery.PushOutcome) error {
+	res := pendingResult(run)
+	if deref(res.Summary) == "" {
+		res.Summary = optional(clip(e.lastReply(ctx, run.ID), summaryLimit))
+	}
+	res.Branch = optional(run.Branch)
+	var failed []string
+	for _, o := range pushed {
+		switch {
+		case !o.OK:
+			failed = append(failed, o.Repo+"（"+delivery.PushError(&o.Result)+"）")
+		case !o.Unchanged && o.SHA != "":
+			if res.Commits == nil {
+				res.Commits = protocol.AgentResultCommits{}
+			}
+			res.Commits[o.Repo] = o.SHA
+		}
+	}
+	if len(failed) > 0 {
+		res.Summary = optional(deref(res.Summary) + "\n\n（平台）推送失败：" + strings.Join(failed, "；"))
+	}
+	status := core.RunCompleted
+	if res.Status == protocol.AgentFinalStatusFailed {
+		status = core.RunFailed
+		res.ErrorKind = ptr(protocol.AgentErrorKindAgentFailed)
+	}
+	_, err := e.finish(ctx, tx, run, status, res)
+	return err
+}
+
+// pendingResult is what report_result stored on a running run (an empty result without one).
+func pendingResult(run core.AgentRun) protocol.AgentResult {
+	var res protocol.AgentResult
+	if len(run.Result) > 0 {
+		_ = json.Unmarshal(run.Result, &res)
+	}
+	res.Handle = protocol.AgentHandle(run.Handle)
+	return res
+}
+
+// fail ends a run as failed with why and the text it had (a failed turn's reply).
+func (e *Engine) fail(ctx context.Context, tx *core.Tx, run core.AgentRun, kind protocol.AgentErrorKind, text string) (core.AgentRun, error) {
+	res := pendingResult(run)
+	res.ErrorKind, res.Branch = &kind, optional(run.Branch)
+	if text != "" {
+		res.Summary = optional(clip(text, summaryLimit))
+	}
+	return e.finish(ctx, tx, run, core.RunFailed, res)
+}
+
+func noNode(err error) bool {
+	var nn *orchestrator.NoNodeError
+	return errors.As(err, &nn)
+}
+
+func str(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+func ptr[T any](v T) *T { return &v }

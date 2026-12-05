@@ -40,10 +40,10 @@ const (
 
 // FlowStep kinds and edge kinds.
 var (
-	StepKinds     = []string{"work", reviewKind, "decision", approvalKind}
-	EdgeKinds     = []string{nextEdge, branchEdge, rejectEdge}
-	stepID        = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
-	agentName     = regexp.MustCompile(`^[A-Za-z0-9._-]{1,32}$`)
+	StepKinds = []string{"work", reviewKind, "decision", approvalKind}
+	EdgeKinds = []string{nextEdge, branchEdge, rejectEdge}
+	stepID    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
+	agentName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,32}$`)
 )
 
 // ErrNotFound is returned for a flow that does not exist or is not the user's.
