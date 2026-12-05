@@ -9,7 +9,7 @@
 import { haptic } from "@/lib/haptics";
 import { useReducedMotion } from "@/lib/motion";
 import { usePlatform } from "@/lib/platform";
-import { PULL_HOLD, pullArmed, pullDistance } from "@/lib/pullRefresh";
+import { PULL_HOLD, pullArmed, pullDistance, pulling } from "@/lib/pullRefresh";
 import { $t } from "@/i18n";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
@@ -35,7 +35,7 @@ function onMove(e: TouchEvent) {
   // Disabled mid-pull (a long press turned into a row drag): let go without refreshing.
   if (props.disabled) return void ((y0 = null), (pull.value = 0));
   const dy = e.touches[0].clientY - y0;
-  if (dy <= 0 && !pull.value) return;
+  if (!pulling(dy, pull.value)) return;
   if (e.cancelable) e.preventDefault();
   const was = armed.value;
   pull.value = pullDistance(dy);
