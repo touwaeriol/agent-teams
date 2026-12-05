@@ -82,9 +82,10 @@ const release = (nodeId) => sql(`SELECT last_hello->>'version' FROM at_nodes WHE
 
 // ---- sessions, messages, transcripts ----
 
+/** The live session of an employee of the thread; name "lead" is the thread's lead (lead-1, lead-2 …). */
 function session(threadId, name) {
   const row = sql(`SELECT a.id || '|' || a.state || '|' || coalesce(a.sdk_session_id, '') || '|' || a.cwd FROM at_agent_sessions a
-    JOIN at_employees e ON e.id = a.employee_id WHERE a.thread_id = '${threadId}' AND e.name = '${name}' AND a.state <> 'closed'
+    JOIN at_employees e ON e.id = a.employee_id WHERE a.thread_id = '${threadId}' AND (e.name = '${name}' OR ('${name}' = 'lead' AND e.tier = 'lead')) AND a.state <> 'closed'
     ORDER BY a.opened_at DESC LIMIT 1`);
   if (!row) return null;
   const [id, state, sdk, cwd] = row.split("|");
@@ -185,7 +186,7 @@ async function upgrade(c, st) {
   await waitFor("the mid-turn message reaches the dev's runtime", async () =>
     sql(`SELECT 1 FROM at_messages WHERE conversation_id = '${t.id}' AND content LIKE '%${mid}%' AND role <> 'user' AND delivered_at IS NOT NULL LIMIT 1`),
   { timeoutMs: 300_000 });
-  const lead = session(t.id, "lead-1");
+  const lead = session(t.id, "lead");
   const before = now();
   const from = release(st.nodeId);
   const served = join(env.NODE_DIST_DIR, basename(next));
@@ -213,7 +214,7 @@ async function upgrade(c, st) {
   const devLines = transcript(session(t.id, "dev-1") ?? dev);
   const n = arrivals(devLines, mid);
   note("2-midturn", n === 1, `mid-turn message in the dev's transcript ${n} time(s)`);
-  const leadLines = transcript(session(t.id, "lead-1") ?? lead);
+  const leadLines = transcript(session(t.id, "lead") ?? lead);
   const m = arrivals(leadLines, drain);
   note("2-drain", m === 1, `held message in the lead's transcript ${m} time(s)`);
   // A drained daemon stops the CLI gracefully: it records the killed command's own result (exit 137), so
@@ -269,9 +270,8 @@ async function sigkill(c, st, launcher) {
 }
 
 async function offline(c, st, launcher) {
-  const t = (await c.get(`/api/projects/${st.projectId}/threads`)).find((x) => x.status === "running") ??
-    await openThread(c, st, "offline", `o${tag()}`);
-  await waitFor("the lead is idle", async () => ["active", "parked"].includes(session(t.id, "lead-1")?.state), { timeoutMs: 600_000, everyMs: 3000 });
+  const t = (await c.get(`/api/projects/${st.projectId}/threads`))[0] ?? await openThread(c, st, "offline", `o${tag()}`);
+  await waitFor("the lead is idle", async () => ["active", "parked"].includes(session(t.id, "lead")?.state), { timeoutMs: 600_000, everyMs: 3000 });
   await stopLauncher(launcher);
   await waitFor("node offline", async () => !(await nodeOnline(c, st.nodeId)), { timeoutMs: 120_000 });
   const word = `OFFLINE-${tag()}`;
@@ -285,7 +285,7 @@ async function offline(c, st, launcher) {
   const cmd = sql(`SELECT status || '|' || seq FROM at_node_commands WHERE idem_key = 'session.send:${msgId}'`);
   note("5-g3", true, `expired send queued again under the same msg_id ${msgId} (command now ${cmd})`);
   await sleep(15_000);
-  const n = arrivals(transcript(session(t.id, "lead-1")), word);
+  const n = arrivals(transcript(session(t.id, "lead")), word);
   note("5-g3", n === 1, `the message reached the lead ${n} time(s)`);
   return relaunched;
 }
