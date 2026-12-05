@@ -525,6 +525,11 @@ func (o *Orchestrator) DeleteThread(ctx context.Context, tx *core.Tx, t core.Thr
 	if err := deleteThreadImages(ctx, tx, t); err != nil {
 		return err
 	}
+	// Runs go first: deleting the thread would both cascade a run's sessions (run_id) and set their
+	// thread_id to NULL in one statement, which PostgreSQL rejects as a run_id foreign-key violation.
+	if err := tx.Gorm(ctx).Exec(`DELETE FROM at_agent_runs WHERE thread_id = ?`, t.ID).Error; err != nil {
+		return err
+	}
 	if err := tx.Gorm(ctx).Where("id = ?", t.ID).Delete(&core.Conversation{}).Error; err != nil {
 		return err
 	}

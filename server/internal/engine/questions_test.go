@@ -237,7 +237,7 @@ func TestThreadLimitAndPause(t *testing.T) {
 	tm.b.must(200, "PATCH", "/api/threads/"+tm.thread.ID, map[string]any{"status": "paused"}, nil)
 	ctx, cancel := tm.w.waitCtx()
 	defer cancel()
-	if _, err := tm.n.Wait(ctx, protocol.TypeSessionInterrupt, tm.dev.mine); err != nil {
+	if _, err := tm.n.Wait(ctx, protocol.TypeSessionInterrupt, tm.lead.mine); err != nil {
 		t.Fatal(err)
 	}
 	expectOpen(t, tm.w, tm.n, "lead-2")
