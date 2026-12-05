@@ -646,7 +646,6 @@ export interface OfficeReplay {
 }
 
 export interface EmployeeCard extends EmployeeBrief {
-  current_task: TaskView | null;
   recent_activity: ActivityView[];
   session: { state: string; node: string | null } | null;
 }

@@ -132,7 +132,6 @@ type SessionBrief struct {
 // EmployeeCard is the office popup of one employee.
 type EmployeeCard struct {
 	core.EmployeeBrief
-	CurrentTask    *core.TaskView  `json:"current_task"`
 	RecentActivity []core.Activity `json:"recent_activity"`
 	Session        *SessionBrief   `json:"session"`
 }

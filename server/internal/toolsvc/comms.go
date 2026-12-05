@@ -483,15 +483,6 @@ func (s *Service) setStatus(ctx context.Context, tx *core.Tx, c *call) (Result, 
 	return okText("ok"), nil
 }
 
-// reportProgress records an activity line.
-func (s *Service) reportProgress(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
-	var in protocol.ReportProgressInput
-	if err := c.decode(&in); err != nil {
-		return Result{}, err
-	}
-	return okText("ok"), tx.EmitActivity(ctx, c.emp().ProjectID, c.emp().WorkThreadID(), c.emp().Name, msg.Text{Key: in.Text})
-}
-
 // publish registers a deliverable link.
 func (s *Service) publish(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
 	var in protocol.PublishDeliverableInput
