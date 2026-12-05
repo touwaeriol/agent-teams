@@ -350,7 +350,10 @@ func (e *Engine) branchMergeStep(ctx context.Context, m branchMerge) error {
 		return ignoreMissing(err)
 	}
 	var rows []core.MergeEntry
-	if err := e.core.Pool.Gorm(ctx).Where("thread_id = ? AND handle = ?", m.ThreadID, m.Handle).Order("position").Find(&rows).Error; err != nil {
+	// Only the rows still waiting: the repositories already fast-forwarded (before a retrial) stay as they are.
+	err = e.core.Pool.Gorm(ctx).Where("thread_id = ? AND handle = ? AND status = 'ci_running'", m.ThreadID, m.Handle).
+		Order("position").Find(&rows).Error
+	if err != nil || len(rows) == 0 {
 		return err
 	}
 	parts := make([]*mergeRepo, 0, len(rows))
@@ -408,9 +411,6 @@ func (e *Engine) branchMergeStep(ctx context.Context, m branchMerge) error {
 func (e *Engine) branchVerdict(ctx context.Context, t core.Thread, rows []core.MergeEntry, parts []*mergeRepo) (string, bool, error) {
 	pending := false
 	for i, r := range rows {
-		if r.Status != "ci_running" {
-			continue
-		}
 		repo := parts[i].repo
 		waited := e.now().Sub(r.UpdatedAt)
 		v, failed, rules, err := e.ciGate(ctx, t, repo, r.TrialSHA, &r.ID, waited)

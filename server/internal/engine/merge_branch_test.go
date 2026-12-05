@@ -163,30 +163,45 @@ func TestMergeBranchTargetMoved(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		delivery map[string]any
+		repo     string // the repository whose thread branch another merge moves
 	}{
-		{"at once", map[string]any{"ci": map[string]any{"mode": "off"}}},
-		{"ci gate", map[string]any{"ci": map[string]any{"mode": "checks"}}},
+		{"at once", map[string]any{"ci": map[string]any{"mode": "off"}}, "o/r"},
+		{"at once, second repo", map[string]any{"ci": map[string]any{"mode": "off"}}, "o/web"},
+		{"ci gate", map[string]any{"ci": map[string]any{"mode": "checks"}}, "o/r"},
+		// o/r is fast-forwarded before o/web races: only o/web is trial-merged and waits again.
+		{"ci gate, second repo", map[string]any{"ci": map[string]any{"mode": "checks"}}, "o/web"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newBranchMergeCase(t, tc.delivery)
 			c.gh.mu.Lock()
-			c.gh.raceOnUpdate = map[string]string{"o/r:" + c.thread.Branch: "sha-other"}
-			c.gh.parents["sha-other"] = []string{"sha-main"}
+			c.gh.raceOnUpdate = map[string]string{tc.repo + ":" + c.thread.Branch: "sha-other"}
+			c.gh.parents["sha-other"] = []string{map[string]string{"o/r": "sha-main", "o/web": "sha-web-main"}[tc.repo]}
 			c.gh.mu.Unlock()
 			out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/x"}))
 			if tc.delivery["ci"].(map[string]any)["mode"] == "checks" {
 				if out.Status != protocol.MergeBranchResultStatusCiRunning {
 					t.Fatalf("gated result %+v", out)
 				}
-				c.w.e.Delivery.Tick(c.w.ctx) // o/r races: trial-merged again, back to CI
+				c.w.e.Delivery.Tick(c.w.ctx) // the target races: trial-merged again, back to CI
+				if tc.repo == "o/web" {
+					// o/r is merged already; a later merge moves it on, which this one must leave alone.
+					r, _ := c.gh.refIn("o/r", c.thread.Branch)
+					c.gh.mu.Lock()
+					c.gh.parents["sha-r-later"] = []string{r}
+					c.gh.mu.Unlock()
+					c.gh.setRefIn("o/r", c.thread.Branch, "sha-r-later")
+				}
 				c.w.e.Delivery.Tick(c.w.ctx)
 				c.lead.expectSend("[Merge mg1 · merged]")
+				if r, _ := c.gh.refIn("o/r", c.thread.Branch); tc.repo == "o/web" && r != "sha-r-later" {
+					t.Fatalf("o/r thread branch %q: the merged repository was moved again", r)
+				}
 			} else if out.Status != protocol.MergeBranchResultStatusMerged {
 				t.Fatalf("result %+v", out)
 			}
-			sha, _ := c.gh.refIn("o/r", c.thread.Branch)
+			sha, _ := c.gh.refIn(tc.repo, c.thread.Branch)
 			if sha == "sha-other" || !c.gh.isAncestor("sha-other", sha) {
-				t.Fatalf("o/r thread branch %q does not build on the other merge", sha)
+				t.Fatalf("%s thread branch %q does not build on the other merge", tc.repo, sha)
 			}
 			if rows := c.mergeRows(t, "mg1"); rows["o/r"] != "merged" || rows["o/web"] != "merged" {
 				t.Fatalf("rows %v", rows)
