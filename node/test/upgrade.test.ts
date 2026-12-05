@@ -297,21 +297,27 @@ describe("launcher", () => {
     expect(sleeps).toEqual([1000]);
   });
 
-  it("kills what is left of a killed daemon's process group before it starts the daemon again", async () => {
+  it("kills what is left of a killed daemon's process group, and what runs below it in its own session, before it starts the daemon again", async () => {
     const { layout } = layoutWith();
-    const pidFile = join(dir, "orphan.pid");
+    const pids = (name: string) => join(dir, `${name}.pid`);
     const signals = new EventEmitter();
-    // The "daemon" starts a runtime (sleep) and is SIGKILLed: the runtime would run on, orphaned.
-    const spawnFn = (_cmd: string, _args: string[], env: NodeJS.ProcessEnv) =>
-      spawn("sh", ["-c", `sleep 300 & echo $! > ${pidFile}; kill -KILL $$`], { stdio: "ignore", env, detached: true });
-    let orphanAlive: boolean | undefined;
+    // The "daemon" starts a runtime that runs a shell command in its own session (setsid, as the
+    // Claude CLI does) and is SIGKILLed: runtime and command would run on, orphaned.
+    const runtime = `setsid sleep 300 & echo $! > ${pids("command")}; sleep 300`;
+    const daemon = `sh -c '${runtime}' & echo $! > ${pids("runtime")}; while [ ! -s ${pids("command")} ]; do sleep 0.05; done; kill -KILL $$`;
+    const spawnFn = (_cmd: string, _args: string[], env: NodeJS.ProcessEnv) => spawn("sh", ["-c", daemon], { stdio: "ignore", env, detached: true });
+    const left: Record<string, boolean> = {};
     const sleep = async () => {
-      orphanAlive = await stillAlive(Number(readFileSync(pidFile, "utf8")));
+      for (const name of ["runtime", "command"]) left[name] = await stillAlive(Number(readFileSync(pids(name), "utf8")));
       signals.emit("SIGTERM");
     };
-    const code = await launch({ data: layout.data, args: ["run"], spawnFn, sleep, log: () => {}, checkEveryMs: 1000, signals });
-    expect(code).toBe(0);
-    expect(orphanAlive).toBe(false);
+    try {
+      const code = await launch({ data: layout.data, args: ["run"], spawnFn, sleep, log: () => {}, checkEveryMs: 1000, signals });
+      expect(code).toBe(0);
+      expect(left).toEqual({ runtime: false, command: false });
+    } finally {
+      for (const name of ["runtime", "command"]) killPid(Number(readFileSync(pids(name), "utf8")));
+    }
   });
 
   it("exits with the daemon on exit 76 (external shared folder lost) so the container restarts", async () => {
@@ -350,4 +356,12 @@ async function stillAlive(pid: number): Promise<boolean> {
     await new Promise((r) => setTimeout(r, 50));
   }
   return true;
+}
+
+function killPid(pid: number): void {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // gone
+  }
 }

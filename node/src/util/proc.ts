@@ -7,13 +7,45 @@ export function procStart(pid: number): string | undefined {
 
 /** pid and the processes below it (by /proc parent links), collected before any is killed. */
 export function procTree(pid: number): number[] {
-  const children = new Map<number, number[]>();
+  return treeOf([pid], scan());
+}
+
+/**
+ * The processes of process group pgid and everything below them, by parent links: a child that
+ * left the group (setsid, like the Claude CLI's shell commands) is still below its parent.
+ */
+export function procGroupTree(pgid: number): number[] {
+  const rows = scan();
+  return treeOf(rows.filter((r) => r.pgrp === pgid).map((r) => r.pid), rows);
+}
+
+interface Row {
+  pid: number;
+  ppid: number;
+  pgrp: number;
+}
+
+function scan(): Row[] {
+  const rows: Row[] = [];
   for (const name of readdirSync("/proc").filter((n) => /^\d+$/.test(n))) {
-    const ppid = Number(statFields(Number(name))?.[1]);
-    if (ppid) children.set(ppid, [...(children.get(ppid) ?? []), Number(name)]);
+    const f = statFields(Number(name));
+    if (f) rows.push({ pid: Number(name), ppid: Number(f[1]), pgrp: Number(f[2]) });
   }
-  const tree = [pid];
-  for (let i = 0; i < tree.length; i++) tree.push(...(children.get(tree[i]!) ?? []));
+  return rows;
+}
+
+function treeOf(roots: number[], rows: Row[]): number[] {
+  const children = new Map<number, number[]>();
+  for (const r of rows) children.set(r.ppid, [...(children.get(r.ppid) ?? []), r.pid]);
+  const tree = [...new Set(roots)];
+  const seen = new Set(tree);
+  for (let i = 0; i < tree.length; i++) {
+    for (const c of children.get(tree[i]!) ?? []) {
+      if (seen.has(c)) continue;
+      seen.add(c);
+      tree.push(c);
+    }
+  }
   return tree;
 }
 
