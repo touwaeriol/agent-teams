@@ -305,9 +305,8 @@ const (
 // TurnEnded nudges twice (adding a schedule_create hint on the second), then on the
 // BlockAfterNudges-th ended turn marks the task blocked and tells the lead. While an active
 // one-off wake-up is bound to the task or the member has an open blocking card on it, no nudge
-// is counted or sent, nor while the task is a meeting task of a meeting that gathers or talks.
-// A project member's ended turn may free it for a task of another thread
-// (shared-members.md §4.1): a pass follows.
+// is counted or sent, nor while the task is a meeting task of a meeting that gathers or talks
+// (waitingOnPurpose). A turn the runtime ended with an error goes to TurnFailed instead.
 func (s *Scheduler) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext) error {
 	e := sc.Employee
 	task, ok, err := s.runningTask(ctx, tx, sc)
