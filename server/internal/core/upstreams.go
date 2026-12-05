@@ -15,13 +15,13 @@ type BranchUpstream struct {
 // from the dependency records: the soft dependencies (dep_wait submitted) of the member's tasks
 // there (claimed, reserved for rework, and task itself), and theirs in turn, since the pre-task
 // sync merges exactly those into the branch while they are not done. Only those not done and with
-// pushed commits count; panel tasks (target_branch) work on other branches and are left out.
+// pushed commits count.
 // The deepest come first: merged in this order, each one's own upstreams precede it.
 func BranchUpstreams(ctx context.Context, q DB, conversationID, member, taskID string) ([]BranchUpstream, error) {
 	var out []BranchUpstream
 	err := q.Gorm(ctx).Raw(`WITH RECURSIVE walk(id, via, depth) AS (
 			SELECT dep.id, t.id, 1 FROM at_tasks t, jsonb_array_elements_text(t.depends_on) dep(id)
-			WHERE t.conversation_id = $1 AND t.target_branch = '' AND t.dep_wait = 'submitted'
+			WHERE t.conversation_id = $1 AND t.dep_wait = 'submitted'
 				AND (t.claimed_by = $2 OR t.reserved_for = $2 OR t.id = $3)
 			UNION
 			SELECT dep.id, u.id, w.depth + 1 FROM walk w

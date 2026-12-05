@@ -39,7 +39,7 @@ function insert() {
 <template>
   <AdaptiveSheet v-model:open="open" :align-center="false" plain-title :title="$t('插入多人会审')" class="" width="min(480px, calc(100vw - 2rem))">
     <div class="flex flex-col gap-4">
-      <p class="text-xs leading-5 text-muted-foreground">{{ after ? $t("接在“{step}”后面：几个人各自独立做，再审核，最后开会合并。", { step: after }) : $t("几个人各自独立做，再审核，最后开会合并。插入后可以再改。") }}</p>
+      <p class="text-xs leading-5 text-muted-foreground">{{ after ? $t("接在“{step}”后面：几个人各自独立做，再审核，最后由一个合并步骤合成一份。", { step: after }) : $t("几个人各自独立做，再审核，最后由一个合并步骤合成一份。插入后可以再改。") }}</p>
       <div class="grid grid-cols-2 gap-3">
         <Field v-slot="{ id }" :label="$t('份数')">
           <el-input-number :id="id" :model-value="o.count" :min="MIN_COPIES" :max="MAX_COPIES" size="small" @update:model-value="(v: number | undefined) => setCount(v ?? MIN_COPIES)" />

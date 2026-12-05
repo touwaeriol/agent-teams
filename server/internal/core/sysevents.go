@@ -26,7 +26,6 @@ const (
 	EventThreadStatus = "thread_status" // [Thread #N · title · status]
 	EventAnswer       = "answer"        // [Answer to qN]
 	EventTask         = "task"          // [Task tN …]
-	EventMeeting      = "meeting"       // [Meeting mN …]
 	EventCheck        = "check"         // the platform pushing the lead on (stalled, wrap-up, refused…)
 	EventComment      = "comment"       // a deliverable comment (the user's words in Quote)
 	EventBrief        = "brief"         // a thread or task brief
@@ -51,7 +50,7 @@ type SystemEventRef struct {
 	ThreadNo      int    `json:"thread_no,omitempty"`
 	ScheduleID    string `json:"schedule_id,omitempty"`
 	TaskID        string `json:"task_id,omitempty"`
-	MeetingID     string `json:"meeting_id,omitempty"`
+	MeetingID     string `json:"meeting_id,omitempty"` // only on events before #119 removed the meetings
 	QuestionID    string `json:"question_id,omitempty"`
 	DeliverableID string `json:"deliverable_id,omitempty"`
 	Agent         string `json:"agent,omitempty"` // a sub-agent run's handle (a<n>)
@@ -90,7 +89,6 @@ var (
 	scheduleHead = regexp.MustCompile(`^【定时任务：([^】]*)】`)
 	threadHead   = regexp.MustCompile(`^(（平台）)?\[Thread #(\d+) · ([^\]\n]*)\]`)
 	taskHead     = regexp.MustCompile(`^\[Task (t\d+)([^\]\n]*)\]`)
-	meetingHead  = regexp.MustCompile(`^\[Meeting (m\d+)([^\]\n]*)\]`)
 	answerHead   = regexp.MustCompile(`^\[Answer to (q\d+)\]`)
 	questionHead = regexp.MustCompile(`^\[Question (q\d+) from ([^\]\n]*)\]`)
 	permHead     = regexp.MustCompile(`^\[Permission request (q\d+) from ([^\]\n]*)\]`)
@@ -122,9 +120,6 @@ var textRules = []textRule{
 	{scheduleHead, func(_ string, m []string) SystemEvent { return SystemEvent{Type: EventSchedule, Title: m[1]} }},
 	{threadHead, threadEvent},
 	{taskHead, func(_ string, m []string) SystemEvent { return TaskEvent(m[1], m[2]) }},
-	{meetingHead, func(_ string, m []string) SystemEvent {
-		return SystemEvent{Type: EventMeeting, Title: m[1] + m[2], Ref: &SystemEventRef{MeetingID: m[1]}}
-	}},
 	{answerHead, func(text string, m []string) SystemEvent {
 		return SystemEvent{Type: EventAnswer, Title: m[1], Quote: strings.TrimSpace(text[len(m[0]):]), Ref: &SystemEventRef{QuestionID: m[1]}}
 	}},

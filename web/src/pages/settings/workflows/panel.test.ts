@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FlowDraft, RoleView } from "@/api/views";
 import { joinScenarios } from "./join";
-import { agentChoices, agentTag, attendees, crossAgents, estimate, insertPanel, joinBadge, kindPatch, landerChoices, meetChoices, panelDefaults } from "./panel";
+import { agentChoices, agentTag, crossAgents, estimate, insertPanel, joinBadge, kindPatch, panelDefaults } from "./panel";
 
 const base: FlowDraft = { name: "f", steps: [{ id: "s1", name: "需求", kind: "work" }], edges: [] };
 const edgesOf = (d: FlowDraft) => (d.edges ?? []).map((e) => `${e.from}>${e.to}`);
@@ -16,13 +16,13 @@ describe("插入多人会审", () => {
       ["s3", "work", "codex"],
       ["s4", "review", "codex"],
       ["s5", "review", "claude"],
-      ["s6", "meeting", undefined],
+      ["s6", "work", undefined],
     ]);
     expect(edgesOf(d)).toEqual(["s1>s2", "s1>s3", "s2>s4", "s3>s5", "s4>s6", "s5>s6"]);
-    expect(steps[5]?.meet).toEqual({ lander: "dev" });
+    expect(steps[5]).toMatchObject({ name: "合并", role: "dev" });
     expect(steps[1]?.role).toBe("dev");
     expect(steps[3]?.role).toBe("qa");
-    expect(new Set(steps.map((s) => s.x)).size).toBe(4); // laid out again: s1, copies, reviews, meeting
+    expect(new Set(steps.map((s) => s.x)).size).toBe(4); // laid out again: s1, copies, reviews, merge
     expect(joinScenarios(d).map((j) => [j.step, j.kind])).toEqual([["s6", "parallel"]]);
   });
 
@@ -30,7 +30,6 @@ describe("插入多人会审", () => {
     const d = insertPanel(base, { ...panelDefaults(3), mode: "all", reviewers: 2, reviewAgents: ["antigravity", ""] }, "TB");
     expect((d.steps ?? []).filter((s) => s.kind === "review").map((s) => s.agent)).toEqual(["antigravity", undefined]);
     expect(edgesOf(d)).toEqual(["s2>s5", "s3>s5", "s4>s5", "s2>s6", "s3>s6", "s4>s6", "s5>s7", "s6>s7"]);
-    expect(attendees(d, "s7").map((a) => a.step.id)).toEqual(["s5", "s6"]);
   });
 
   it("cross reviewers run on the next copy's agent", () => {
@@ -40,27 +39,10 @@ describe("插入多人会审", () => {
 });
 
 describe("cost hint (§8)", () => {
-  it("counts the user's example: 2 copies, 2 reviews, 2 attendees, landing and its gate = 8, about 4×", () => {
-    const d = insertPanel(base, panelDefaults(2), "LR", "s1");
-    expect(estimate(d, "s6")).toEqual({ tasks: 8, times: 4 });
-    expect(estimate(d, "s2")).toBeUndefined(); // counted by the meeting
-    expect(estimate(d, "s1")).toBeUndefined();
-  });
-
-  it("counts a Multi review of a Multi step and a Multi step alone", () => {
-    const d: FlowDraft = {
-      name: "f",
-      steps: [
-        { id: "w", name: "W", kind: "work", multi: { count: 3 } },
-        { id: "r", name: "R", kind: "review", multi: { count: 2 } },
-        { id: "m", name: "M", kind: "meeting" },
-        { id: "x", name: "X", kind: "work", multi: { count: 4 } },
-      ],
-      edges: [{ from: "w", to: "r" }, { from: "r", to: "m" }],
-    };
-    expect(estimate(d, "m")).toEqual({ tasks: 3 + 2 + 2 + 2, times: 5 });
-    expect(estimate(d, "w")).toBeUndefined();
+  it("counts a Multi step's copies, nothing on other steps", () => {
+    const d: FlowDraft = { name: "f", steps: [{ id: "x", name: "X", kind: "work", multi: { count: 4 } }, { id: "y", name: "Y", kind: "work" }], edges: [] };
     expect(estimate(d, "x")).toEqual({ tasks: 4, times: 4 });
+    expect(estimate(d, "y")).toBeUndefined();
   });
 });
 
@@ -78,21 +60,13 @@ describe("step fields", () => {
     expect(agentTag({}, agentChoices(roles))).toBe("");
   });
 
-  it("keeps Multi on work and review only, Meet on meetings only", () => {
+  it("keeps Multi on work and review only", () => {
     const s = { id: "a", name: "A", kind: "work" as const, role: "dev", agent: "codex", multi: { count: 2 } };
-    expect(kindPatch(s, "review")).toMatchObject({ multi: { count: 2 }, meet: undefined });
+    expect(kindPatch(s, "review")).toMatchObject({ multi: { count: 2 } });
     expect(kindPatch(s, "decision")).toMatchObject({ multi: undefined });
-    expect(kindPatch(s, "meeting")).toMatchObject({ role: "", agent: undefined, multi: undefined, meet: {} });
     expect(kindPatch(s, "approval")).toMatchObject({ role: "", agent: undefined });
   });
 
-  it("offers the attendees as writer and host, the lead as host, roles and work steps as lander", () => {
-    const d = insertPanel(base, panelDefaults(2), "LR", "s1");
-    const c = meetChoices(d, "s6");
-    expect(c.writers.map((w) => w.value)).toEqual(["s4", "s5"]);
-    expect(c.hosts.map((w) => w.value)).toEqual(["s4", "s5", "lead"]);
-    expect(landerChoices(d, [{ value: "dev", label: "开发" }, { value: "lead", label: "组长" }]).map((x) => x.value)).toEqual(["", "dev", "s1", "s2", "s3"]);
-  });
 });
 
 describe("join badge", () => {

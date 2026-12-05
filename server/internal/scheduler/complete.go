@@ -35,16 +35,10 @@ func (s *Scheduler) Complete(ctx context.Context, tx *core.Tx, task core.Task, o
 	switch {
 	case isGateTask(task):
 		return s.gateResult(ctx, tx, task, out)
-	case task.Group != "":
-		return s.completeGroup(ctx, tx, task, out)
 	case !out.OK:
 		return s.failOrRetry(ctx, tx, task, out.Summary)
 	case isSubtask(task):
 		return s.finish(ctx, tx, task, "done")
-	case task.TargetBranch != "":
-		if task, err = s.landOnPanel(ctx, tx, task, out); err != nil {
-			return task, err
-		}
 	}
 	return s.completeWork(ctx, tx, task, before)
 }
@@ -372,9 +366,6 @@ func (s *Scheduler) finish(ctx context.Context, tx *core.Tx, task core.Task, fin
 		return task, err
 	}
 	if err := s.TaskFinished(ctx, tx, task); err != nil {
-		return task, err
-	}
-	if err := s.panelTaskEnded(ctx, tx, task); err != nil {
 		return task, err
 	}
 	if final == "failed" || final == "cancelled" {

@@ -16,7 +16,6 @@ const binding = computed(() => [props.task.agent, props.task.model].filter(Boole
   <span class="flex min-h-[26px] items-center gap-2 text-[13px]">
     <StateMark :look="look" :size="6" />
     <span :class="cn('min-w-0 flex-1 truncate', task.status === 'done' && 'text-[#8A877F] line-through')" :title="task.instruction">{{ taskTitle(task) }}</span>
-    <span v-if="task.target_branch" class="max-w-[30%] truncate font-mono text-[11px] text-[#8A877F]" :title="task.target_branch">→ {{ task.target_branch }}</span>
     <span v-if="binding" class="max-w-[30%] truncate rounded bg-foreground/[0.06] px-1 font-mono text-[11px] text-[#8A877F]" :title="binding">{{ binding }}</span>
     <span class="font-mono text-[11px] text-[#8A877F]">{{ task.claimed_by || $t("待领取") }}</span>
     <span class="min-w-10 text-right text-[11px]" :style="{ color: look.tone }">{{ look.label }}</span>

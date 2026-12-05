@@ -54,7 +54,6 @@ export const keys = {
   /** The id of a project's thread by number, for a thread opened before the list has it. */
   threadNo: (pid: string, no: number) => ["p", pid, "thread-no", no] as const,
   tasks: (tid: string) => ["t", tid, "tasks"] as const,
-  meetings: (tid: string) => ["t", tid, "meetings"] as const,
   /** A thread's sub-agent runs (#119), and one run's detail; agent_run events refetch them. */
   agents: (tid: string) => ["t", tid, "agents"] as const,
   agent: (tid: string, handle: string) => ["t", tid, "agents", handle] as const,
@@ -223,10 +222,6 @@ export const useOverview = (pid: Arg) =>
 
 export const useTasks = (tid: Arg<string | undefined>) =>
   useKeyed(() => keys.tasks(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/tasks", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });
-
-/** A thread's meetings (#93); the meeting frame keeps them current. */
-export const useMeetings = (tid: Arg<string | undefined>) =>
-  useKeyed(() => keys.meetings(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/meetings", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });
 
 export const useAgents = (tid: Arg<string | undefined>) =>
   useKeyed(() => keys.agents(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/agents", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });

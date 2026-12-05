@@ -15,7 +15,7 @@ import (
 const NamedBusyAfter = 5 * time.Minute
 
 // poolBusyNamed moves to the role's pool every plain named task (the lead's or a member's; not a
-// meeting, group, bound, reserved or platform task: those name their member on purpose) ready for
+// bound, reserved or platform task: those name their member on purpose) ready for
 // NamedBusyAfter whose member is busy while a peer of the role is free, and tells the lead. It
 // returns the tasks it moved ("thread/id"): the unclaimed sweep leaves them to the next pass.
 func (s *Scheduler) poolBusyNamed(ctx context.Context) map[string]bool {
@@ -23,7 +23,7 @@ func (s *Scheduler) poolBusyNamed(ctx context.Context) map[string]bool {
 	err := store.Raw(ctx, s.core.Pool, `SELECT t.conversation_id, t.id, th.project_id
 		FROM at_tasks t JOIN at_threads th ON th.id = t.thread_id
 		WHERE t.status = 'pending' AND `+core.TaskReady+` AND t.ready_at <= $1 AND `+core.ClaimingThread+`
-		AND t.assignee <> '' AND t.assignee <> t.role AND t.kind <> 'meeting' AND t.task_group = ''
+		AND t.assignee <> '' AND t.assignee <> t.role
 		AND t.reserved_for = '' AND t.created_by <> 'platform' AND NOT `+core.BoundSQL+` AND `+core.NamedActive+`
 		ORDER BY t.ready_at, t.created_at`, time.Now().Add(-NamedBusyAfter)).Scan(&rows).Error
 	if err != nil {
