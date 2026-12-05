@@ -8,10 +8,11 @@
 //   4. runs the daemon in its own process group and kills what is left of that group once it exits:
 //      a killed daemon (SIGKILL, OOM) would leave its runtimes (Claude CLI, codex app-server, agy) running
 //      the cut turn on beside the resumed ones.
-// Only node: builtins: it runs without node_modules.
+// Only node: builtins (and our own modules that use only those): it runs without node_modules.
 import { spawn, type ChildProcess } from "node:child_process";
 import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { procGroupTree } from "./util/proc.js";
 import { buildOf, CONFIRM_DEADLINE_MS, defaultDataDir, EXIT_FS_LOST, MAX_UNCONFIRMED_BOOTS, ReleaseLayout, releaseId } from "./release.js";
 
 export const EXIT_UPGRADE = 75;
@@ -165,13 +166,21 @@ export async function launch(o: LauncherOptions): Promise<number> {
   }
 }
 
-/** SIGKILLs the process group led by the exited daemon (its runtimes and their tools; a process that started its own session, like geesefs, is not in it). */
+/**
+ * SIGKILLs what is left of the exited daemon's process group (its runtimes) and everything below
+ * those processes: the Claude CLI runs shell commands in their own session (setsid), out of the
+ * group but still its children. Collected first: once the CLI dies, init adopts its shells. A
+ * process that left the group with no parent there any more, like geesefs, is not touched.
+ */
 export function killGroup(pid: number | undefined): void {
   if (!pid || process.platform === "win32") return;
-  try {
-    process.kill(-pid, "SIGKILL");
-  } catch {
-    // ESRCH: nothing was left
+  const below = process.platform === "linux" ? procGroupTree(pid) : [];
+  for (const target of [-pid, ...below]) {
+    try {
+      process.kill(target, "SIGKILL");
+    } catch {
+      // ESRCH: gone already
+    }
   }
 }
 
