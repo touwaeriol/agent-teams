@@ -198,3 +198,50 @@ func TestRunCrashKeepsHeldMessage(t *testing.T) {
 		t.Fatalf("handed in with a held message pending: %s", r.Status)
 	}
 }
+
+// TestRunMovesNodeOnQuota: a run whose node ran out of quota reopens on another node; the run row
+// follows it there, and its hand-in pushes from the new node with the sha that node reported.
+func TestRunMovesNodeOnQuota(t *testing.T) {
+	rt := startRunTeam(t)
+	w := rt.w
+	run, a1, _ := rt.engineSpawn(t, protocol.SpawnAgentInput{Instruction: "改代码"})
+	if run.NodeID == nil || *run.NodeID != rt.nodeID {
+		t.Fatalf("spawned on %v", run.NodeID)
+	}
+	var other nodeCreated
+	rt.b.must(201, "POST", "/api/nodes", map[string]string{"name": "other"}, &other)
+	n2 := w.connect(other.Token, nodetest.Options{Features: runFeatures})
+	rateLimited(a1, 3*time.Hour)
+
+	moved, open := expectOpen(t, w, n2, "a1")
+	preparedBranch(t, w, n2, "threads/1/agent/a1")
+	if open.FirstMessage == nil || !strings.Contains(open.FirstMessage.Text, "上次做到一半") {
+		t.Fatalf("moved with %+v", open.FirstMessage)
+	}
+	r := rt.runOf(t, "a1")
+	if r.NodeID == nil || *r.NodeID != other.Node.ID || r.SessionID == nil || *r.SessionID != moved.session || r.Status != core.RunRunning {
+		t.Fatalf("run row after the move: node %v session %v status %s", r.NodeID, r.SessionID, r.Status)
+	}
+
+	moved.mustCall("report_result", map[string]any{"summary": "在新节点改好了"})
+	runTurn(t, moved, open, open.FirstMessage.MsgID)
+	ctx, cancel := w.waitCtx()
+	defer cancel()
+	f, err := n2.Wait(ctx, protocol.TypeGitPush, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p protocol.GitPush
+	if err := f.Decode(&p); err != nil {
+		t.Fatal(err)
+	}
+	sha := "beef000123456789"
+	if _, err := n2.Send(ctx, protocol.TypeGitResult, protocol.GitResult{JobID: p.JobID, Ok: true, HeadSHA: &sha}); err != nil {
+		t.Fatal(err)
+	}
+	rt.lead.expectSend("[Agent a1 · completed] 在新节点改好了")
+	var res protocol.AgentResult
+	if err := json.Unmarshal(rt.runOf(t, "a1").Result, &res); err != nil || res.Commits["o/r"] != sha {
+		t.Fatalf("commits %v %v", res.Commits, err)
+	}
+}

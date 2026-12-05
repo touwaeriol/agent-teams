@@ -1,7 +1,10 @@
 package agentrun
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -123,6 +126,20 @@ func TestSchemaError(t *testing.T) {
 	} {
 		if got := schemaError(c.schema, c.data); (got != "") != c.bad {
 			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+}
+
+func TestUnstartable(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{fmt.Errorf("%w: from_agents a9", ErrUnknownAgent), true}, {ErrNoAgent, true}, {fmt.Errorf("thread: %w", core.ErrNotFound), true},
+		{errors.New("connection reset"), false}, {context.Canceled, false},
+	} {
+		if got := unstartable(c.err); got != c.want {
+			t.Errorf("unstartable(%v) = %v", c.err, got)
 		}
 	}
 }
