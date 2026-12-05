@@ -278,10 +278,11 @@ func ProjectOwner(ctx context.Context, q DB, projectID string) (string, error) {
 	return p.UserID, err
 }
 
-// liveSessionsJoined selects live sessions through their employee (alias e).
+// liveSessionsJoined selects live sessions through their subject: the employee (alias e) or the
+// sub-agent run (alias r).
 func liveSessionsJoined(ctx context.Context, q DB) *gorm.DB {
-	return q.Gorm(ctx).Table("at_agent_sessions a").Select("a.*").Joins("JOIN at_employees e ON e.id = a.employee_id").
-		Where("a.state <> 'closed'")
+	return q.Gorm(ctx).Table("at_agent_sessions a").Select("a.*").Joins("LEFT JOIN at_employees e ON e.id = a.employee_id").
+		Joins("LEFT JOIN at_agent_runs r ON r.id = a.run_id").Where("a.state <> 'closed'")
 }
 
 // ThreadLiveSessions lists the live sessions of a thread's employees and the sessions project
@@ -292,12 +293,12 @@ func ThreadLiveSessions(ctx context.Context, q DB, threadID string) ([]AgentSess
 
 // ProjectLiveSessions lists the live sessions of a project.
 func ProjectLiveSessions(ctx context.Context, q DB, projectID string) ([]AgentSession, error) {
-	return find[AgentSession](liveSessionsJoined(ctx, q).Where("e.project_id = ?", projectID))
+	return find[AgentSession](liveSessionsJoined(ctx, q).Where("COALESCE(e.project_id, r.project_id) = ?", projectID))
 }
 
 // UserLiveSessions lists the live sessions of all of a user's projects.
 func UserLiveSessions(ctx context.Context, q DB, userID string) ([]AgentSession, error) {
-	return find[AgentSession](liveSessionsJoined(ctx, q).Joins("JOIN at_projects p ON p.id = e.project_id").
+	return find[AgentSession](liveSessionsJoined(ctx, q).Joins("JOIN at_projects p ON p.id = COALESCE(e.project_id, r.project_id)").
 		Where("p.user_id = ?", userID))
 }
 
