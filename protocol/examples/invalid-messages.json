@@ -9,6 +9,7 @@
 {"why":"absolute cwd","frame":{"v":2,"type":"git.status","id":"c_1","seq":1,"ts":"2026-11-14T12:00:00Z","body":{"job_id":"g_1","cwd":"/etc"}}},
 {"why":"force push refspec","frame":{"v":2,"type":"git.push","id":"c_1","seq":1,"ts":"2026-11-14T12:00:00Z","body":{"job_id":"g_1","project_id":"p","repo":"o/r","cwd":"projects/p/t","refspec":"+HEAD:refs/heads/thread/1/dev-1","employee":"dev-1","thread_no":1}}},
 {"why":"push to the thread branch","frame":{"v":2,"type":"git.push","id":"c_1","seq":1,"ts":"2026-11-14T12:00:00Z","body":{"job_id":"g_1","project_id":"p","repo":"o/r","cwd":"projects/p/t","refspec":"HEAD:refs/heads/main","employee":"dev-1","thread_no":1}}},
+{"why":"push below a run branch","frame":{"v":2,"type":"git.push","id":"c_1","seq":1,"ts":"2026-11-14T12:00:00Z","body":{"job_id":"g_1","project_id":"p","repo":"o/r","cwd":"projects/p/t","refspec":"HEAD:refs/heads/thread/1/agent/x/y","employee":"agent/x/y","thread_no":1}}},
 {"why":"text event without text","frame":{"v":2,"type":"session.event","id":"n_1","seq":1,"ts":"2026-11-14T12:00:00Z","body":{"session_id":"s_1","event_no":1,"kind":"text","at":"2026-11-14T12:00:00Z"}}},
 {"why":"cred.request for both session and job","frame":{"v":2,"type":"cred.request","id":"n_1","ts":"2026-11-14T12:00:00Z","body":{"req_id":"r","session_id":"s_1","job_id":"g_1","host":"github.com","path":"o/r.git","purpose":"read"}}},
 {"why":"ok cred.response without password","frame":{"v":2,"type":"cred.response","id":"c_1","ts":"2026-11-14T12:00:00Z","body":{"req_id":"r","ok":true,"username":"x"}}},

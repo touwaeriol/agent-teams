@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -27,6 +28,7 @@ var (
 	ErrUnknownAgent = errors.New("no employee or role of that name")         // 404 / tool error
 	ErrNoAgent      = errors.New("the definition has no such runtime agent") // tool error
 	ErrFinal        = errors.New("the run has ended")                        // 409: message/cancel a final run
+	ErrNoHeadcount  = errors.New("the project has no active members: set the roles' headcount (设置 → 岗位) before spawning sub-agents")
 )
 
 // Actor is who acts on a run: the lead (tools) or the user (REST).
@@ -117,13 +119,21 @@ func (e *Engine) Opened(ctx context.Context, tx *core.Tx, run core.AgentRun) err
 	return err
 }
 
-// Blocker is the finish check: "" when no run is active, else why the thread cannot end.
+// Blocker is the finish check: "" when no run is open and no merge_branch merging or in CI, else
+// why the thread cannot end.
 func (e *Engine) Blocker(ctx context.Context, q core.DB, t core.Thread) (string, error) {
 	runs, err := core.ListAgentRuns(ctx, q, t.UserID, t.ID, core.RunFilter{Status: core.RunOpen})
-	if err != nil || len(runs) == 0 {
+	if err != nil {
 		return "", err
 	}
-	return "sub-agents are still running: " + handles(runs) + " (wait for their results, or cancel_agent the ones you no longer need)", nil
+	if len(runs) > 0 {
+		return "sub-agents are still running: " + handles(runs) + " (wait for their results, or cancel_agent the ones you no longer need)", nil
+	}
+	merges, err := core.OpenBranchMerges(ctx, q, t.ID)
+	if err != nil || len(merges) == 0 {
+		return "", err
+	}
+	return "merge_branch is still merging or waiting for CI: " + strings.Join(merges, ", ") + " (wait for its result)", nil
 }
 
 func ignoreMissing(err error) error {

@@ -182,6 +182,7 @@ func (e *Engine) wireRuns() {
 	e.Orch.RunOpened = e.Runs.Opened
 	e.Orch.RunLost = e.Runs.SessionLost
 	e.Tools.Runs = e.Runs
+	e.Timers.WakeRun = e.Runs.Wake
 }
 
 // SSHHooks returns the platform.SSHHooks implementation: the remote server API's callbacks into

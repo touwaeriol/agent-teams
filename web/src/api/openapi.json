@@ -7867,7 +7867,7 @@
             "type": "string"
           },
           "employee": {
-            "description": "Member schedules: the member's name",
+            "description": "Member schedules: the member's name (a sub-agent's handle)",
             "type": [
               "string",
               "null"
@@ -7954,6 +7954,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "run_id": {
+            "description": "A sub-agent's own wake-up: the run woken (instead of employee and task)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
             "enum": [
               "active",
@@ -8021,6 +8028,7 @@
           "thread_title",
           "employee_id",
           "employee",
+          "run_id",
           "task_id",
           "created_by",
           "ends_at",

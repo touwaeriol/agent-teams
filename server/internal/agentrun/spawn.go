@@ -24,6 +24,9 @@ func (e *Engine) Spawn(ctx context.Context, tx *core.Tx, t core.Thread, lead cor
 	if err := core.LockProject(ctx, tx, t.ProjectID); err != nil { // slot counts stay true until commit
 		return protocol.SpawnAgentResult{}, err
 	}
+	if err := e.staffed(ctx, tx, t.ProjectID); err != nil {
+		return protocol.SpawnAgentResult{}, err
+	}
 	kind, spec, err := e.definition(ctx, tx, t.ProjectID, in)
 	if err != nil {
 		return protocol.SpawnAgentResult{}, err
@@ -112,10 +115,22 @@ func (e *Engine) newRun(ctx context.Context, tx *core.Tx, t core.Thread, lead co
 	if in.Inputs != nil {
 		n.Inputs = core.RunInputs{Files: in.Inputs.Files, Deliverables: in.Inputs.Deliverables}
 		for _, h := range in.Inputs.FromAgents {
+			if _, err := core.AgentRunByHandle(ctx, tx, t.UserID, t.ID, string(h)); err != nil {
+				return n, fmt.Errorf("%w: from_agents %s", ErrUnknownAgent, h)
+			}
 			n.Inputs.FromAgents = append(n.Inputs.FromAgents, string(h))
 		}
 	}
 	return n, nil
+}
+
+// staffed refuses a spawn in a project without staff (ErrNoHeadcount): every run would queue at 0/0.
+func (e *Engine) staffed(ctx context.Context, q core.DB, projectID string) error {
+	head, err := core.ProjectHeadcount(ctx, q, projectID)
+	if err == nil && head == 0 {
+		return ErrNoHeadcount
+	}
+	return err
 }
 
 var handleRe = regexp.MustCompile(`^a[0-9]+$`)
@@ -272,11 +287,26 @@ func (e *Engine) startQueued(ctx context.Context, tx *core.Tx, projectID string)
 		return err
 	}
 	for _, run := range queued {
-		if _, err := e.tryStart(ctx, tx, p, run); err != nil {
+		if err := e.startOne(ctx, tx, p, run); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// startOne tries one queued run in a savepoint: a run that cannot start for another reason than
+// a missing node fails (agent_failed, the lead gets why) instead of blocking the queue behind it.
+func (e *Engine) startOne(ctx context.Context, tx *core.Tx, p store.Project, run core.AgentRun) error {
+	err := tx.Savepoint(ctx, func(sub *core.Tx) error {
+		_, err := e.tryStart(ctx, sub, p, run)
+		return err
+	})
+	if err == nil {
+		return nil
+	}
+	e.log.Warn("start queued sub-agent", "run_id", run.ID, "err", err)
+	_, err = e.fail(ctx, tx, run, protocol.AgentErrorKindAgentFailed, "（平台）启动失败："+err.Error())
+	return err
 }
 
 // KickUser starts queued runs of the user's projects (a node of theirs came online).

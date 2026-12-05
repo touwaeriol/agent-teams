@@ -293,6 +293,9 @@ func (r *Runner) deliverLead(ctx context.Context, tx *core.Tx, s Schedule, text,
 // TurnEnded-blocked task is returned to running (and its shared member moved back to the task's
 // thread) before Delivery runs so the session keeps its task anchor and targets the right thread.
 func (r *Runner) deliverMember(ctx context.Context, tx *core.Tx, s Schedule, text string, ev core.SystemEvent) (posted, error) {
+	if s.RunID != nil {
+		return r.deliverRun(ctx, tx, s, text, ev)
+	}
 	e, err := core.EmployeeByID(ctx, tx, *s.EmployeeID)
 	if err != nil {
 		return posted{}, err
@@ -325,6 +328,18 @@ func (r *Runner) deliverMember(ctx context.Context, tx *core.Tx, s Schedule, tex
 		e.CurrentThreadID = &task.ConversationID
 	}
 	m, err := r.orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later", Event: &ev})
+	return postedMsg(m), err
+}
+
+// deliverRun wakes a sub-agent with its own wake-up (WakeRun); a run that ended takes it with it.
+func (r *Runner) deliverRun(ctx context.Context, tx *core.Tx, s Schedule, text string, ev core.SystemEvent) (posted, error) {
+	if r.WakeRun == nil {
+		return posted{ended: true}, skipped("子代理唤醒未接线")
+	}
+	m, gone, err := r.WakeRun(ctx, tx, s.ProjectID, *s.RunID, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later", Event: &ev})
+	if gone {
+		return posted{ended: true}, skipped("子代理已结束，唤醒取消")
+	}
 	return postedMsg(m), err
 }
 

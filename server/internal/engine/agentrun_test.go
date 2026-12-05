@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -23,10 +24,14 @@ import (
 type fakeRunSessions struct {
 	mu        sync.Mutex
 	nodeID    string
-	noNode    bool
-	opened    []string // handles
-	delivered []string // handle: text
-	closed    []string // handle: reason
+	noNode    bool             // no node opens a session
+	sendNone  bool             // no node reopens a lost session (DeliverToRun)
+	openErr   map[string]error // handle → OpenRunSession error
+	avoided   []string         // handle: AvoidNode of each DeliverToRun that had one
+	briefs    []string         // first message of each open
+	opened    []string         // handles
+	delivered []string         // handle: text
+	closed    []string         // handle: reason
 }
 
 func (f *fakeRunSessions) OpenRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, first orchestrator.Delivery) (core.AgentSession, error) {
@@ -35,22 +40,38 @@ func (f *fakeRunSessions) OpenRunSession(ctx context.Context, tx *core.Tx, run c
 	if f.noNode {
 		return core.AgentSession{}, &orchestrator.NoNodeError{Reason: "没有支持子代理的节点"}
 	}
-	f.opened = append(f.opened, run.Handle)
+	if err := f.openErr[run.Handle]; err != nil {
+		return core.AgentSession{}, err
+	}
+	f.opened, f.briefs = append(f.opened, run.Handle), append(f.briefs, first.Text)
 	return core.InsertSession(ctx, tx, core.NewSession{RunID: &run.ID, ThreadID: &run.ThreadID, NodeID: f.nodeID, Runtime: "claude", Cwd: "/w"})
 }
 
 func (f *fakeRunSessions) DeliverToRun(_ context.Context, _ *core.Tx, run core.AgentRun, d orchestrator.Delivery) (core.Message, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if run.AvoidNode != "" {
+		f.avoided = append(f.avoided, run.Handle+": "+run.AvoidNode)
+	}
+	if f.sendNone {
+		return core.Message{}, &orchestrator.NoNodeError{Reason: "没有可用的节点"}
+	}
 	f.delivered = append(f.delivered, run.Handle+": "+d.Text)
 	return core.Message{}, nil
 }
 
-func (f *fakeRunSessions) CloseRunSession(_ context.Context, _ *core.Tx, run core.AgentRun, reason string) error {
+func (f *fakeRunSessions) CloseRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, reason string) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.closed = append(f.closed, run.Handle+": "+reason)
-	return nil
+	f.mu.Unlock()
+	s, err := core.LiveSession(ctx, tx, run.ID)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return core.CloseSession(ctx, tx, s.ID, reason)
 }
 
 func (f *fakeRunSessions) FlushRun(context.Context, *core.Tx, core.AgentRun) (bool, error) {
@@ -61,6 +82,12 @@ func (f *fakeRunSessions) setNoNode(v bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.noNode = v
+}
+
+func (f *fakeRunSessions) setSendNone(v bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sendNone = v
 }
 
 func (f *fakeRunSessions) list(which *[]string) []string {
@@ -384,5 +411,125 @@ func TestInterruptedBranchMergeFails(t *testing.T) {
 	rt.quietLead(t, "[Merge mg1")
 	if n := rt.count(t, `SELECT count(*) FROM at_merge_queue WHERE thread_id = ? AND status = 'failed' AND handle = 'mg1'`, rt.thread.ID); n != 2 {
 		t.Fatalf("%d failed mg1 rows", n)
+	}
+}
+
+// TestRunWithoutNodeQueues: a rework or a reopen that finds no node for the run puts it back in the
+// queue (the message kept in its instruction) instead of failing the call; a node starts it again
+// with the handoff brief.
+func TestRunWithoutNodeQueues(t *testing.T) {
+	rt := startLifeTeam(t, 2, nil)
+	rt.spawn(t, "实现")
+	rt.handIn(t, "a1", "第一版")
+	rt.lead.expectSend("[Agent a1 · completed] 第一版")
+	rt.spawn(t, "另一件事")
+	rt.runs.setSendNone(true)
+	rt.inTx(t, func(tx *core.Tx, th core.Thread) error {
+		_, err := rt.w.e.Runs.Message(rt.w.ctx, tx, th, "a1", agentrun.Actor{Kind: "lead", Name: "lead-1"}, "补上边界情况", nil)
+		return err
+	})
+	rt.inTx(t, func(tx *core.Tx, _ core.Thread) error {
+		return rt.w.e.Runs.SessionLost(rt.w.ctx, tx, rt.run(t, "a2"), "crashed")
+	})
+	for _, h := range []string{"a1", "a2"} {
+		if r := rt.run(t, h); r.Status != core.RunQueued || r.QueueReason != "没有可用节点，等节点恢复后重开" || r.TimeoutAt != nil {
+			t.Fatalf("%s: %s %q timeout %v", h, r.Status, r.QueueReason, r.TimeoutAt)
+		}
+	}
+	if r := rt.run(t, "a1"); !strings.Contains(r.Instruction, "补上边界情况") || r.DeliveredAt != nil || string(r.Result) != "null" {
+		t.Fatalf("a1 requeued: %q delivered %v result %s", r.Instruction, r.DeliveredAt, r.Result)
+	}
+	rt.runs.setSendNone(false)
+	rt.w.e.Runs.Kick(rt.w.ctx, rt.projectID)
+	eventually(t, "both start again", func() bool {
+		return rt.run(t, "a1").Status == core.RunStarting && rt.run(t, "a2").Status == core.RunStarting
+	})
+	briefs := rt.runs.list(&rt.runs.briefs)
+	if b := briefs[len(briefs)-2]; !strings.Contains(b, "这是一次重开") || !strings.Contains(b, "补上边界情况") {
+		t.Fatalf("a1 reopened with %q", b)
+	}
+}
+
+// TestRunQuotaMovesOrFails: a run out of quota is handed off to another node (its session closed,
+// the old node avoided); with no other node it fails(quota).
+func TestRunQuotaMovesOrFails(t *testing.T) {
+	rt := startLifeTeam(t, 2, nil)
+	rt.spawn(t, "a1 的事")
+	rt.inTx(t, func(tx *core.Tx, _ core.Thread) error {
+		return rt.w.e.Runs.SessionLost(rt.w.ctx, tx, rt.run(t, "a1"), "quota")
+	})
+	if r := rt.run(t, "a1"); r.Status != core.RunRunning || r.Attempts != 1 {
+		t.Fatalf("a1 after quota: %s attempts %d", r.Status, r.Attempts)
+	}
+	if got := rt.runs.list(&rt.runs.avoided); len(got) != 1 || got[0] != "a1: "+rt.nodeID {
+		t.Fatalf("avoided %v", got)
+	}
+	if got := rt.runs.list(&rt.runs.closed); len(got) != 1 || got[0] != "a1: quota" {
+		t.Fatalf("closed %v", got)
+	}
+	rt.spawn(t, "a2 的事")
+	rt.runs.setSendNone(true)
+	rt.inTx(t, func(tx *core.Tx, _ core.Thread) error {
+		return rt.w.e.Runs.SessionLost(rt.w.ctx, tx, rt.run(t, "a2"), "quota")
+	})
+	if r := rt.run(t, "a2"); r.Status != core.RunFailed || r.ErrorKind != "quota" {
+		t.Fatalf("a2 without another node: %s %q", r.Status, r.ErrorKind)
+	}
+	rt.lead.expectSend("[Agent a2 · failed] quota：")
+}
+
+// TestQueueSkipsBrokenRun: a queued run that cannot start for another reason than a missing node
+// fails (the lead learns why) and the run behind it still starts.
+func TestQueueSkipsBrokenRun(t *testing.T) {
+	rt := startLifeTeam(t, 1, nil)
+	rt.runs.openErr = map[string]error{"a2": errors.New("worktree spec broken")}
+	rt.spawn(t, "第一个")
+	rt.spawn(t, "坏的")
+	rt.spawn(t, "第三个")
+	rt.inTx(t, func(tx *core.Tx, th core.Thread) error {
+		_, err := rt.w.e.Runs.Cancel(rt.w.ctx, tx, th, "a1", agentrun.Actor{Kind: "lead", Name: "lead-1"}, "换个做法")
+		return err
+	})
+	eventually(t, "a3 started past the broken a2", func() bool { return rt.run(t, "a3").Status == core.RunStarting })
+	if r := rt.run(t, "a2"); r.Status != core.RunFailed || r.ErrorKind != "agent_failed" {
+		t.Fatalf("a2: %s %q", r.Status, r.ErrorKind)
+	}
+	rt.lead.expectSend("启动失败：worktree spec broken")
+}
+
+// TestSpawnChecks: a spawn in a project without staff is refused (every run would queue at 0/0),
+// so is one whose from_agents names no run; a merge_branch still in CI holds finish like a run.
+func TestSpawnChecks(t *testing.T) {
+	rt := startLifeTeam(t, 1, nil)
+	spawn := func(in protocol.SpawnAgentInput) error {
+		return rt.w.e.Core.InTx(rt.w.ctx, func(tx *core.Tx) error {
+			th, err := core.ThreadByID(rt.w.ctx, tx, rt.thread.ID)
+			if err != nil {
+				return err
+			}
+			lead, err := core.Lead(rt.w.ctx, tx, th.ID)
+			if err != nil {
+				return err
+			}
+			_, err = rt.w.e.Runs.Spawn(rt.w.ctx, tx, th, lead, in)
+			return err
+		})
+	}
+	err := spawn(protocol.SpawnAgentInput{Agent: "dev", Instruction: "x", Inputs: &protocol.SpawnAgentInputInputs{FromAgents: []protocol.AgentHandle{"a9"}}})
+	if !errors.Is(err, agentrun.ErrUnknownAgent) {
+		t.Fatalf("from_agents a9: %v", err)
+	}
+	rt.sql(t, `INSERT INTO at_merge_queue (id, thread_id, employee, repo, head_branch, status, handle)
+		VALUES ('mq_ci', $1, 'a1', 'o/r', 'thread/1/agent/a1', 'ci_running', 'mg1')`, rt.thread.ID)
+	th, err := core.ThreadByID(rt.w.ctx, rt.w.e.Core.Pool, rt.thread.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if why, err := rt.w.e.Runs.Blocker(rt.w.ctx, rt.w.e.Core.Pool, th); err != nil || why != "merge_branch is still merging or waiting for CI: mg1 (wait for its result)" {
+		t.Fatalf("blocker under a merge in CI: %q %v", why, err)
+	}
+	rt.sql(t, `UPDATE at_employees SET active = false WHERE project_id = $1 AND tier = 'member'`, rt.projectID)
+	if err := spawn(protocol.SpawnAgentInput{Agent: "dev", Instruction: "x"}); !errors.Is(err, agentrun.ErrNoHeadcount) {
+		t.Fatalf("spawn without staff: %v", err)
 	}
 }

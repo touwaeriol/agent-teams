@@ -5329,7 +5329,7 @@ export interface components {
             created_by: "user" | "coordinator" | "lead" | "member";
             /** @description Recurring schedules: five fields or a descriptor (@daily); empty for once */
             cron: string;
-            /** @description Member schedules: the member's name */
+            /** @description Member schedules: the member's name (a sub-agent's handle) */
             employee: string | null;
             /** @description Member schedules: the member woken */
             employee_id: string | null;
@@ -5364,6 +5364,8 @@ export interface components {
             run_at: string | null;
             /** Format: int64 */
             run_count: number;
+            /** @description A sub-agent's own wake-up: the run woken (instead of employee and task) */
+            run_id: string | null;
             /** @enum {string} */
             status: "active" | "done" | "cancelled" | "missed";
             /**

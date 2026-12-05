@@ -1,0 +1,200 @@
+package engine_test
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/agentrun"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
+)
+
+// The run engine end to end with the real session layer (runTeam: a project with repository o/r
+// and a node that runs sub-agents).
+
+// engineSpawn spawns a run of the dev role through the run engine (the lead's spawn_agent) and
+// waits for its session.
+func (rt *runTeam) engineSpawn(t *testing.T, in protocol.SpawnAgentInput) (core.AgentRun, *fakeAgent, protocol.SessionOpen) {
+	t.Helper()
+	w := rt.w
+	in.Agent, in.TimeoutMin = "dev", 60
+	var res protocol.SpawnAgentResult
+	err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+		th, err := core.ThreadByID(w.ctx, tx, rt.thread.ID)
+		if err != nil {
+			return err
+		}
+		lead, err := core.Lead(w.ctx, tx, th.ID)
+		if err != nil {
+			return err
+		}
+		res, err = w.e.Runs.Spawn(w.ctx, tx, th, lead, in)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, open := expectOpen(t, w, rt.n, string(res.Handle))
+	agent.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: open.SessionID, MsgID: open.FirstMessage.MsgID})
+	preparedBranch(t, w, rt.n, "threads/1/agent/"+string(res.Handle))
+	return rt.runOf(t, string(res.Handle)), agent, open
+}
+
+func (rt *runTeam) runOf(t *testing.T, handle string) core.AgentRun {
+	t.Helper()
+	r, err := core.AgentRunByHandle(rt.w.ctx, rt.w.e.Core.Pool, rt.userID, rt.thread.ID, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// TestRunWakesItselfBeforeHandIn: a run that sets a wake-up and ends its turn is waiting, not done;
+// the wake-up reaches its session on time and the turn after it hands the run in.
+func TestRunWakesItselfBeforeHandIn(t *testing.T) {
+	rt := startRunTeam(t)
+	w := rt.w
+	run, a1, open := rt.engineSpawn(t, protocol.SpawnAgentInput{Instruction: "等 CI 结果再交付", ReadOnly: true})
+	a1.mustCall("schedule_create", map[string]any{"name": "看 CI", "message": "看看 CI 结果", "in_minutes": 5})
+	runTurn(t, a1, open, open.FirstMessage.MsgID)
+	if r := rt.runOf(t, "a1"); r.Status != core.RunRunning || len(r.Result) > 0 && string(r.Result) != "null" {
+		t.Fatalf("a run waiting for its wake-up: %s result %s", r.Status, r.Result)
+	}
+	var sc struct{ Target, CreatedBy string }
+	if err := w.e.Core.Pool.Gorm(w.ctx).Raw(`SELECT target, created_by FROM at_schedules WHERE run_id = ? AND status = 'active' AND employee_id IS NULL`,
+		run.ID).Scan(&sc).Error; err != nil || sc.Target != "member" || sc.CreatedBy != "member" {
+		t.Fatalf("the run's wake-up %+v %v", sc, err)
+	}
+
+	w.e.Timers.Now = func() time.Time { return time.Now().Add(6 * time.Minute) }
+	if err := w.e.Timers.FireDue(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	wake := a1.expectSend("【定时唤醒：看 CI】")
+	a1.mustCall("report_result", map[string]any{"summary": "CI 绿了"})
+	runTurn(t, a1, open, wake.MsgID)
+	rt.lead.expectSend("[Agent a1 · completed] CI 绿了")
+}
+
+// TestRunHandsInPushedCommits: a run's hand-in pushes its branch first; its result carries the
+// head sha the push reported, not anything the run said.
+func TestRunHandsInPushedCommits(t *testing.T) {
+	rt := startRunTeam(t)
+	w := rt.w
+	run, a1, open := rt.engineSpawn(t, protocol.SpawnAgentInput{Instruction: "改代码"})
+	a1.mustCall("report_result", map[string]any{"summary": "改好了"})
+	runTurn(t, a1, open, open.FirstMessage.MsgID)
+	ctx, cancel := w.waitCtx()
+	defer cancel()
+	f, err := rt.n.Wait(ctx, protocol.TypeGitPush, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p protocol.GitPush
+	if err := f.Decode(&p); err != nil {
+		t.Fatalf("%v: %s", err, f.Body)
+	}
+	if p.Refspec != "HEAD:refs/heads/thread/1/agent/a1" || p.Repo != "o/r" {
+		t.Fatalf("push %+v", p)
+	}
+	if r := rt.runOf(t, "a1"); r.Status != core.RunRunning {
+		t.Fatalf("completed before its push reported: %s", r.Status)
+	}
+	sha := "c0ffee0123456789"
+	if _, err := rt.n.Send(ctx, protocol.TypeGitResult, protocol.GitResult{JobID: p.JobID, Ok: true, HeadSHA: &sha}); err != nil {
+		t.Fatal(err)
+	}
+	rt.lead.expectSend("[Agent a1 · completed] 改好了")
+	var res protocol.AgentResult
+	if err := json.Unmarshal(rt.runOf(t, run.Handle).Result, &res); err != nil || res.Commits["o/r"] != sha {
+		t.Fatalf("result commits %v %v", res.Commits, err)
+	}
+}
+
+// TestRunWithoutNodeGoesBackToQueue: when no node can reopen a run's session, DeliverToRun says so
+// (*NoNodeError) instead of calling RunLost, so the engine queues the run (a rework here) and the
+// node coming back starts it with the handoff brief and the message.
+func TestRunWithoutNodeGoesBackToQueue(t *testing.T) {
+	rt := startRunTeam(t)
+	w := rt.w
+	run, a1, open := rt.engineSpawn(t, protocol.SpawnAgentInput{Instruction: "只读调研", ReadOnly: true})
+	a1.mustCall("report_result", map[string]any{"summary": "调研完了"})
+	runTurn(t, a1, open, open.FirstMessage.MsgID)
+	rt.lead.expectSend("[Agent a1 · completed] 调研完了")
+	if err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error { return core.CloseSession(w.ctx, tx, a1.session, "node_closed") }); err != nil {
+		t.Fatal(err)
+	}
+	rt.n.Close()
+	eventually(t, "node offline", func() bool { return !w.e.Gateway.Online(rt.nodeID) })
+
+	run = rt.runOf(t, "a1")
+	err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+		_, err := w.e.Orch.DeliverToRun(w.ctx, tx, run, orchestrator.Delivery{Text: "直接投"})
+		var none *orchestrator.NoNodeError
+		if !errors.As(err, &none) {
+			t.Errorf("DeliverToRun without a node: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := rt.runOf(t, "a1"); r.Status != core.RunCompleted {
+		t.Fatalf("RunLost ran under DeliverToRun: %s", r.Status)
+	}
+
+	err = w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+		th, err := core.ThreadByID(w.ctx, tx, rt.thread.ID)
+		if err != nil {
+			return err
+		}
+		_, err = w.e.Runs.Message(w.ctx, tx, th, "a1", agentrun.Actor{Kind: "lead", Name: "lead-1"}, "再查一下竞品", nil)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("rework without a node: %v", err)
+	}
+	if r := rt.runOf(t, "a1"); r.Status != core.RunQueued {
+		t.Fatalf("rework without a node: %s", r.Status)
+	}
+	n2 := w.connect(rt.token, nodetest.Options{Epoch: "e-back", Features: runFeatures})
+	reopened, _ := waitOpen(t, n2, `"name":"a1"`)
+	if reopened.FirstMessage == nil || !strings.Contains(reopened.FirstMessage.Text, "这是一次重开") ||
+		!strings.Contains(reopened.FirstMessage.Text, "再查一下竞品") {
+		t.Fatalf("reopened with %+v", reopened.FirstMessage)
+	}
+}
+
+// TestRunCrashKeepsHeldMessage: a message held while the run's turn ran survives a crash of its
+// session: the session reopens with the resume note, and the end of that turn sends the held
+// message instead of handing the run in.
+func TestRunCrashKeepsHeldMessage(t *testing.T) {
+	rt := startRunTeam(t)
+	run, a1, open := rt.engineSpawn(t, protocol.SpawnAgentInput{Instruction: "长任务", ReadOnly: true})
+	rt.deliver(t, run, "中途补充的要求")
+	expectHeld(t, rt.n, "中途补充的要求")
+	gen := protocol.OpenGen(a1.gen)
+	a1.send(protocol.TypeSessionState, protocol.SessionState{SessionID: open.SessionID, OpenGen: &gen, State: "crashed"})
+	reopen, _ := waitOpen(t, rt.n, `"session_id":"`+a1.session+`"`)
+	if reopen.FirstMessage == nil || !strings.Contains(reopen.FirstMessage.Text, "你上一个回合被打断了") {
+		t.Fatalf("reopened with %+v", reopen.FirstMessage)
+	}
+	if r := rt.runOf(t, "a1"); r.Status != core.RunRunning || r.Attempts != 1 {
+		t.Fatalf("after the crash: %s attempts %d", r.Status, r.Attempts)
+	}
+	a1.gen = int(reopen.OpenGen)
+	a1.opened(reopen)
+	a1.event("turn_started", func(ev *protocol.SessionEvent) {
+		ev.TriggerMsgIds, ev.Tools = []protocol.MsgID{reopen.FirstMessage.MsgID}, openTools(reopen)
+	})
+	a1.turnEnded(1000, 200000) // its end sends the held message, which starts the next turn
+	a1.expectSend("中途补充的要求")
+	if r := rt.runOf(t, "a1"); r.Status != core.RunRunning {
+		t.Fatalf("handed in with a held message pending: %s", r.Status)
+	}
+}

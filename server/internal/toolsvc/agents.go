@@ -31,7 +31,7 @@ type Runs interface {
 }
 
 // runErrors are agentrun's refusals: explanations for the model, not faults.
-var runErrors = []error{agentrun.ErrUnknownAgent, agentrun.ErrNoAgent, agentrun.ErrFinal}
+var runErrors = []error{agentrun.ErrUnknownAgent, agentrun.ErrNoAgent, agentrun.ErrFinal, agentrun.ErrNoHeadcount}
 
 func (s *Service) agentTools() map[string]handler {
 	return map[string]handler{

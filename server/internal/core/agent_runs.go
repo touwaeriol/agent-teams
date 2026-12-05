@@ -104,10 +104,12 @@ type AgentRun struct {
 	Progress     string
 	Usage        json.RawMessage
 	WaitID       string // the wait_agents set holding its result back (00810); '' = none
-	CreatedAt    time.Time
-	StartedAt    *time.Time
-	FinishedAt   *time.Time
-	UpdatedAt    time.Time
+	// AvoidNode is never stored: a node the session layer must not (re)open the run on (out of quota).
+	AvoidNode  string `gorm:"-"`
+	CreatedAt  time.Time
+	StartedAt  *time.Time
+	FinishedAt *time.Time
+	UpdatedAt  time.Time
 }
 
 // Run definition kinds (spawn_agent agent = an employee name or a role name).
@@ -439,4 +441,18 @@ func FailInterruptedMerges(ctx context.Context, tx *Tx) ([]BranchMerge, error) {
 	err := tx.Gorm(ctx).Raw(`UPDATE at_merge_queue SET status = 'failed', error = 'interrupted by a control-plane restart',
 		updated_at = now() WHERE handle IS NOT NULL AND status = 'merging' RETURNING thread_id, handle`).Scan(&out).Error
 	return slices.Compact(out), err
+}
+
+// OpenBranchMerges lists the thread's merge_branch calls still merging or waiting for CI (their
+// handles, oldest first): the thread cannot finish under them.
+func OpenBranchMerges(ctx context.Context, q DB, threadID string) ([]string, error) {
+	var out []string
+	err := q.Gorm(ctx).Table("at_merge_queue").Where("thread_id = ? AND handle IS NOT NULL AND status IN ('merging', 'ci_running')", threadID).
+		Order("created_at").Pluck("handle", &out).Error
+	return out, err
+}
+
+// EndRunSchedules cancels the wake-ups a run set for itself (it ended).
+func EndRunSchedules(ctx context.Context, tx *Tx, runID string) error {
+	return endSchedules(ctx, tx, `run_id = ?`, runID)
 }
