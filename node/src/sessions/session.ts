@@ -1,10 +1,17 @@
 import type { ApprovalCancel, ContextDetail, SessionInit, SessionOpen, SessionSend, SessionState } from "../protocol.js";
+import { summarize } from "../util/redact.js";
 import type { ApprovalBroker } from "../approvals.js";
 import type { ToolBroker } from "../toolhost/broker.js";
 import type { ApprovalAsk, Driver, EventFields, SessionSink } from "./types.js";
 
 export type State = SessionState["state"];
+export type Cut = NonNullable<SessionState["cut"]>;
 export type SendFn = (type: string, body: object) => void;
+
+/** A tool call as session.state cut names it: the tool and a redacted one-line digest of its input (~200 chars). */
+export function cutOf(tool: string, input: unknown): Cut {
+  return { tool, input_digest: summarize(typeof input === "string" ? input : JSON.stringify(input ?? {})) };
+}
 
 export interface SessionRecord {
   session_id: string;
@@ -23,6 +30,8 @@ export interface SessionRecord {
   pdf_budget?: { sdk_session_id: string; used: number };
   /** Opened while the node was draining: not started yet (manager.defer), with the messages held for it. */
   deferred?: { held: SessionSend[] };
+  /** The last tool call of a turn that was running and whose cut was not reported yet (a SIGKILL'd daemon reports it on load). */
+  cut?: Cut;
 }
 
 export interface SessionHost {
@@ -35,6 +44,8 @@ export interface SessionHost {
   contextDetailOn?(): boolean;
   /** The runtime compacted the conversation (auto or session.compact). */
   onCompacted?(s: Session): void;
+  /** Writes the session record (the cut of a running turn survives a killed daemon). */
+  persist?(s: Session): void;
 }
 
 /** One logical session: protocol state, event numbering and the SessionSink for its driver. */
@@ -67,6 +78,8 @@ export class Session implements SessionSink {
   readonly downloads = new AbortController();
   /** Claude: PDF base64 already given to the SDK conversation sdk_session_id (persisted). */
   pdfBudget: { sdk_session_id: string; used: number } | null = null;
+  /** The last tool call of the running turn (cleared when the turn ends). */
+  cut: Cut | null = null;
   private lastEventNo = 0;
 
   constructor(public spec: SessionOpen, private readonly host: SessionHost) {}
@@ -84,10 +97,17 @@ export class Session implements SessionSink {
     return this.state !== "starting" && !this.driver?.busy && this.host.approvals.pendingFor(this.id).length === 0 && this.host.tools.pendingFor(this.id).length === 0;
   }
 
-  setState(state: State, detail?: string): void {
+  setState(state: State, detail?: string, cut?: Cut | null): void {
     if (this.state === state && !detail) return;
     this.state = state;
-    this.host.send("session.state", { session_id: this.id, open_gen: this.gen, state, ...(detail ? { detail } : {}) });
+    this.host.send("session.state", { session_id: this.id, open_gen: this.gen, state, ...(detail ? { detail } : {}), ...(cut ? { cut } : {}) });
+  }
+
+  /** Leaves the running turn's state: state goes out with the turn's last tool call when the turn was running (cut off). */
+  leaveTurn(state: State, detail?: string): void {
+    const cut = this.state === "turn_running" ? this.cut : null;
+    this.cut = null;
+    this.setState(state, detail, cut);
   }
 
   cancelPending(approvalReason: ApprovalCancel["reason"], toolReason: "interrupted" | "session_closed" | "process_restarted"): void {
@@ -103,6 +123,7 @@ export class Session implements SessionSink {
       ...(this.compacts.size ? { compacting: [...this.compacts] } : {}),
       ...(this.pdfBudget ? { pdf_budget: this.pdfBudget } : {}),
       ...(this.deferred ? { deferred: { held: this.held } } : {}),
+      ...(this.cut ? { cut: this.cut } : {}),
     };
   }
 
@@ -121,7 +142,18 @@ export class Session implements SessionSink {
   turn(running: boolean): void {
     this.running = running;
     this.lastActivity = Date.now();
+    if (!running && this.cut && this.driver) this.forgetCut();
     this.host.onTurn(this, running);
+  }
+
+  toolUsed(tool: string, input: unknown): void {
+    this.cut = cutOf(tool, input);
+    this.host.persist?.(this);
+  }
+
+  private forgetCut(): void {
+    this.cut = null;
+    this.host.persist?.(this);
   }
 
   requestApproval(ask: ApprovalAsk) {

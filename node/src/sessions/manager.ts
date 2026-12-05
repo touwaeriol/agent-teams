@@ -10,7 +10,7 @@ import type { Logger } from "../util/log.js";
 import { isInside, resolveInRoot } from "../util/paths.js";
 import { loadImages, removeImages, type ImageFetcher, type LoadedImage } from "./images.js";
 import { ATTACH_DIR, AttachmentExpired, DEFAULT_ATTACHMENT_OPTIONS, downloadAttachment, planDelivery, sweepAttachments, type AttachmentOptions, type AttachmentOutcome, type AttachmentRuntime, type ConsoleHttp } from "./attachments.js";
-import { Session, type SendFn, type SessionHost, type SessionRecord } from "./session.js";
+import { Session, type Cut, type SendFn, type SessionHost, type SessionRecord } from "./session.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type ModeApplied, type ModeChange, type ModelOption } from "./types.js";
 import { codexMode } from "./codex/mode.js";
 
@@ -726,7 +726,7 @@ export class SessionManager implements SessionHost {
 
   private async park(s: Session): Promise<void> {
     await this.stop(s, "process_restarted");
-    s.setState("parked");
+    s.leaveTurn("parked");
     this.persist(s);
   }
 
@@ -763,7 +763,7 @@ export class SessionManager implements SessionHost {
     while (s.crashes < delays.length && this.sessions.get(s.id) === s) {
       await sleep(delays[s.crashes++]!);
       if (this.sessions.get(s.id) !== s || s.driver) return;
-      s.setState("starting", "restarting after crash");
+      s.leaveTurn("starting", "restarting after crash");
       const failure = await this.run(s).then(() => null, (e: Error) => e);
       if (!failure) return;
       if (failure instanceof ResumeFailed) {
@@ -789,7 +789,7 @@ export class SessionManager implements SessionHost {
     return join(this.dir, `${id.replace(/[^A-Za-z0-9_-]/g, "_")}.json`);
   }
 
-  private persist(s: Session): void {
+  persist(s: Session): void {
     writeFileAtomic(this.recordPath(s.id), JSON.stringify(s.record()));
   }
 
@@ -808,7 +808,16 @@ export class SessionManager implements SessionHost {
       s.absCwd = resolveInRoot(this.d.root, rec.spec.cwd);
       this.sessions.set(s.id, s);
       this.failCompactions(s, rec.compacting ?? []);
+      if (rec.cut) this.reportKilledTurn(s, rec.cut);
     }
+  }
+
+  /** The daemon died during a turn (SIGKILL, crash): the parked state goes out with the turn's last tool call, ahead of sessions.report. */
+  private reportKilledTurn(s: Session, cut: Cut): void {
+    s.state = "turn_running";
+    s.cut = cut;
+    s.leaveTurn("parked");
+    this.persist(s);
   }
 
   /** A session.compact that was running when the daemon stopped: the console hears it failed. */

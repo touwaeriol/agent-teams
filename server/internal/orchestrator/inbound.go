@@ -124,7 +124,7 @@ func (o *Orchestrator) HandleState(ctx context.Context, m *protocol.SessionState
 			return o.crashed(ctx, tx, s, m)
 		}
 		if cutTurn(s.State, state) && (m.OpenGen == nil || int(*m.OpenGen) == s.OpenGen) {
-			return o.resumeCutTurn(ctx, tx, s)
+			return o.resumeCut(ctx, tx, s, m.Cut)
 		}
 		return nil
 	})
