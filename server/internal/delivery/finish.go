@@ -180,7 +180,8 @@ func (e *Engine) markPending(ctx context.Context, tx *core.Tx, t core.Thread) er
 	return tx.EmitThread(ctx, t.ID)
 }
 
-// leadInTurn reports whether the thread's lead is in the middle of a turn.
+// leadInTurn reports whether the thread's lead is in the middle of a turn: a node reports a
+// running turn as turn_running, an idle open session as active.
 func (e *Engine) leadInTurn(ctx context.Context, q core.DB, t core.Thread) (bool, error) {
 	lead, err := core.Lead(ctx, q, t.ID)
 	if errors.Is(err, core.ErrNotFound) {
@@ -193,7 +194,7 @@ func (e *Engine) leadInTurn(ctx context.Context, q core.DB, t core.Thread) (bool
 	if errors.Is(err, core.ErrNotFound) {
 		return false, nil
 	}
-	return err == nil && s.InTurn && s.State == "active", err
+	return err == nil && s.InTurn && (s.State == "active" || s.State == "turn_running"), err
 }
 
 func (e *Engine) finishEscalate() time.Duration {

@@ -44,20 +44,29 @@ func (c *acceptCase) row(t *testing.T) core.Thread {
 	return th
 }
 
-// turnStarted starts a turn in the session (the lead is in the middle of it until turn_ended).
+// turnStarted starts a turn in the session (the lead is in the middle of it until turn_ended);
+// like a real node it reports the session turn_running meanwhile.
 func turnStarted(a *fakeAgent) {
 	a.event("turn_started", func(ev *protocol.SessionEvent) {
 		ev.TriggerMsgIds, ev.Tools = []protocol.MsgID{"m_x"}, []string{"Read"}
 	})
+	reportState(a, "turn_running")
 }
 
-// finalReply is the lead's last reply of a turn followed by turn_ended.
+// finalReply is the lead's last reply of a turn followed by turn_ended (the session active again).
 func finalReply(a *fakeAgent, reply string) {
 	a.event("text", func(e *protocol.SessionEvent) {
 		final := true
 		e.Text, e.Final = &reply, &final
 	})
 	turnEnded(a, 0, 1, 1)
+	reportState(a, "active")
+}
+
+// reportState sends the node's session.state for the session (no wait: frames apply in order).
+func reportState(a *fakeAgent, state protocol.SessionStateState) {
+	gen := protocol.OpenGen(a.gen)
+	a.send(protocol.TypeSessionState, protocol.SessionState{SessionID: protocol.SessionID(a.session), OpenGen: &gen, State: state})
 }
 
 // doneNote is the coordinator's "[Thread #n · title · done] …" note ("" while there is none).
