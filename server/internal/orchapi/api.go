@@ -58,7 +58,6 @@ func (a *API) Register(api huma.API, r gin.IRoutes) {
 	a.registerConversations(api)
 	a.registerThreads(api)
 	a.registerTasks(api)
-	a.registerMeetings(api)
 	a.registerProjectViews(api)
 	a.registerDeliverables(api)
 	a.registerFiles(api, r)

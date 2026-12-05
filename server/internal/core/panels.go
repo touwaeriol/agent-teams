@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"slices"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// Panel branches (#93 §4.2, §4.3): panel/<thread no>/<meeting or group> gathers the result of a
+// Panel branches (#93 §4.2, §4.3): panel/<thread no>/<group> gathers the result of a
 // group's candidates and absorbs them (at_panels).
 
 // Panel states and absorb progress.
@@ -28,7 +29,6 @@ const (
 type Panel struct {
 	ConversationID string
 	Branch         string
-	MeetingID      string
 	Groups         []string `gorm:"serializer:jsonb"`
 	State          string
 	Ready          bool
@@ -50,7 +50,7 @@ func (p Panel) Pending() bool { return !p.Ended() && !p.Ready || p.Absorb == Abs
 func panels(ctx context.Context, q DB) *gorm.DB { return q.Gorm(ctx).Model(&Panel{}) }
 
 // LockPanels serializes every writer of a thread's panel branches (ensurePanel, drop_group,
-// end_meeting, the merge hook) for the rest of the transaction: a row lock cannot cover a row
+// the merge hook) for the rest of the transaction: a row lock cannot cover a row
 // that does not exist yet.
 func LockPanels(ctx context.Context, tx *Tx, conversationID string) error {
 	_, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "at_panels:"+conversationID)
@@ -101,67 +101,18 @@ func PanelsWith(ctx context.Context, q DB, conversationID string, groups []strin
 // InsertPanel adds a panel branch (open, not ready).
 func InsertPanel(ctx context.Context, tx *Tx, p Panel) (Panel, error) {
 	p.State, p.Ready = PanelOpen, false
-	err := tx.Gorm(ctx).Exec(`INSERT INTO at_panels (conversation_id, branch, meeting_id, groups) VALUES (?, ?, ?, ?)`,
-		p.ConversationID, p.Branch, p.MeetingID, mustJSON(p.Groups)).Error
+	groups, _ := json.Marshal(p.Groups)
+	err := tx.Gorm(ctx).Exec(`INSERT INTO at_panels (conversation_id, branch, groups) VALUES (?, ?, ?)`,
+		p.ConversationID, p.Branch, string(groups)).Error
 	if err != nil {
 		return p, err
 	}
-	if p, err = PanelByBranch(ctx, tx, p.ConversationID, p.Branch); err != nil {
-		return p, err
-	}
-	return p, tx.panelMeetingsChanged(ctx, p)
+	return PanelByBranch(ctx, tx, p.ConversationID, p.Branch)
 }
 
-// UpdatePanel changes columns of a panel branch; a new state shows on the meetings it belongs to.
+// UpdatePanel changes columns of a panel branch.
 func UpdatePanel(ctx context.Context, tx *Tx, p Panel, set map[string]any) error {
-	if err := panels(ctx, tx).Where("conversation_id = ? AND branch = ?", p.ConversationID, p.Branch).Updates(set).Error; err != nil {
-		return err
-	}
-	if _, ok := set["state"]; !ok {
-		return nil
-	}
-	return tx.panelMeetingsChanged(ctx, p)
-}
-
-// MeetingPanel is the panel branch of a meeting: the one named after it, else the latest that
-// absorbs a group of the candidates it refers to (or left out).
-func MeetingPanel(ctx context.Context, q DB, m Meeting) (Panel, bool, error) {
-	ids := []string{}
-	for _, r := range m.Refs {
-		ids = append(ids, r.Task)
-	}
-	for _, d := range m.Dropped {
-		ids = append(ids, d.Task)
-	}
-	ps, err := find[Panel](panels(ctx, q).Where(`conversation_id = ? AND (meeting_id = ? OR EXISTS (SELECT 1 FROM at_tasks t
-		WHERE t.conversation_id = at_panels.conversation_id AND t.id = ANY(?) AND t.task_group <> '' AND jsonb_exists(at_panels.groups, t.task_group)))`,
-		m.ConversationID, m.ID, store.TextArray(ids)).Order(gorm.Expr("meeting_id = ? DESC, created_at DESC", m.ID)).Limit(1))
-	if err != nil || len(ps) == 0 {
-		return Panel{}, false, err
-	}
-	return ps[0], true, nil
-}
-
-// panelMeetingsChanged re-emits the meetings (and their cards) whose panel branch is p.
-func (tx *Tx) panelMeetingsChanged(ctx context.Context, p Panel) error {
-	th, err := ThreadByID(ctx, tx, p.ConversationID)
-	if err != nil {
-		return err
-	}
-	all, err := ThreadMeetings(ctx, tx, p.ConversationID)
-	if err != nil {
-		return err
-	}
-	for _, m := range all {
-		mp, ok, err := MeetingPanel(ctx, tx, m)
-		if err == nil && ok && mp.Branch == p.Branch {
-			_, _, err = tx.MeetingChanged(ctx, th, m)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	return panels(ctx, tx).Where("conversation_id = ? AND branch = ?", p.ConversationID, p.Branch).Updates(set).Error
 }
 
 // PendingPanels lists the panel branches with remote work left (thread "" = all live threads).
@@ -175,7 +126,7 @@ func PendingPanels(ctx context.Context, q DB, threadID string) ([]Panel, error) 
 func GroupWorkers(ctx context.Context, q DB, conversationID string, groups []string) ([]string, error) {
 	var out []string
 	err := q.Gorm(ctx).Raw(`SELECT DISTINCT claimed_by FROM at_tasks WHERE conversation_id = ? AND task_group = ANY(?)
-		AND kind NOT IN ('review','decision','meeting') AND claimed_by <> '' ORDER BY claimed_by`,
+		AND kind NOT IN ('review','decision') AND claimed_by <> '' ORDER BY claimed_by`,
 		conversationID, store.TextArray(groups)).Scan(&out).Error
 	return out, err
 }
@@ -185,7 +136,7 @@ func GroupWorkers(ctx context.Context, q DB, conversationID string, groups []str
 func GroupPushed(ctx context.Context, q DB, conversationID string, groups []string) (bool, error) {
 	var ok bool
 	err := q.Gorm(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM at_tasks WHERE conversation_id = ? AND task_group = ANY(?)
-		AND kind NOT IN ('review','decision','meeting') AND pushed <> '{}'::jsonb)`, conversationID, store.TextArray(groups)).Scan(&ok).Error
+		AND kind NOT IN ('review','decision') AND pushed <> '{}'::jsonb)`, conversationID, store.TextArray(groups)).Scan(&ok).Error
 	return ok, err
 }
 

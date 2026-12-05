@@ -219,7 +219,6 @@ p, user, /api/threads/:tid/mail, GET
 p, user, /api/threads/:tid/main-tasks, GET
 p, user, /api/threads/:tid/main-tasks/:mid, PATCH
 p, user, /api/threads/:tid/members, GET
-p, user, /api/threads/:tid/meetings, GET
 p, user, /api/threads/:tid/members/:name/interrupt, POST
 p, user, /api/threads/:tid/members/:name/message, POST
 p, user, /api/threads/:tid/merge-queue, GET

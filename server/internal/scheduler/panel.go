@@ -12,16 +12,15 @@ import (
 )
 
 // Panel branches (#93 §4.2, §4.3): the database side. A task with target_branch works on
-// panel/<n>/<meeting or group>; the row is inserted (not ready) in the transaction that assigns
+// panel/<n>/<group>; the row is inserted (not ready) in the transaction that assigns
 // the first such task, and the delivery engine creates the branch after the commit
 // (SettlePanels), so the task is claimable only once the branch exists.
 
 // ErrPanel refuses a target_branch or a drop the panel rules forbid (an ErrGroupRule).
 var ErrPanel = fmt.Errorf("%w：汇总分支", ErrGroupRule)
 
-// EnsurePanel returns the panel branch a task works on (assign_task target_branch, a meeting's
-// landing), inserting its row when it is new: the
-// branch names a meeting of the thread that ended, or one of its groups, with a code candidate;
+// EnsurePanel returns the panel branch a task works on (assign_task target_branch), inserting its
+// row when it is new: the branch names one of the thread's groups with a code candidate;
 // its groups belong to no other unfinished panel branch; a merged or dropped branch takes no more
 // tasks.
 func (s *Scheduler) EnsurePanel(ctx context.Context, tx *core.Tx, th core.Thread, branch string) (core.Panel, error) {
@@ -41,7 +40,7 @@ func (s *Scheduler) EnsurePanel(ctx context.Context, tx *core.Tx, th core.Thread
 	case !errors.Is(err, core.ErrNotFound):
 		return p, err
 	}
-	meetingID, groups, err := s.panelGroups(ctx, tx, th, name)
+	groups, err := s.panelGroups(ctx, tx, th, name)
 	if err != nil {
 		return p, err
 	}
@@ -58,7 +57,7 @@ func (s *Scheduler) EnsurePanel(ctx context.Context, tx *core.Tx, th core.Thread
 	if err := unfinishedWork(ctx, tx, th, groups); err != nil {
 		return p, err
 	}
-	p, err = core.InsertPanel(ctx, tx, core.Panel{ConversationID: th.ID, Branch: branch, MeetingID: meetingID, Groups: groups})
+	p, err = core.InsertPanel(ctx, tx, core.Panel{ConversationID: th.ID, Branch: branch, Groups: groups})
 	if err == nil {
 		s.settleAfter(tx, th.ID)
 	}
@@ -125,11 +124,11 @@ func endedPanel(p core.Panel, what string) error {
 	return fmt.Errorf("%w：%s 已随 %s %s，组名不能再用", ErrPanel, what, p.Branch, word)
 }
 
-// panelName is the meeting id or group name of a panel branch of the thread.
+// panelName is the group name of a panel branch of the thread.
 func panelName(th core.Thread, branch string) (string, error) {
 	name, ok := strings.CutPrefix(branch, "panel/"+strconv.Itoa(th.No)+"/")
 	if !ok || name == "" {
-		return "", fmt.Errorf("%w：%s 不是本讨论串的汇总分支（应为 panel/%d/<会议号或组名>）", ErrPanel, branch, th.No)
+		return "", fmt.Errorf("%w：%s 不是本讨论串的汇总分支（应为 panel/%d/<组名>）", ErrPanel, branch, th.No)
 	}
 	return name, nil
 }
@@ -137,29 +136,15 @@ func panelName(th core.Thread, branch string) (string, error) {
 // errNoCode refuses a panel branch for groups without a code candidate (no candidate pushed).
 var errNoCode = fmt.Errorf("%w：没有代码候选；非代码结果用 publish_file 落地", ErrPanel)
 
-// panelGroups are the groups a panel branch of a meeting (the groups of its candidates) or of a
-// group absorbs, checked to hold a code candidate: a project with repositories and a candidate
-// that pushed.
-func (s *Scheduler) panelGroups(ctx context.Context, tx *core.Tx, th core.Thread, name string) (string, []string, error) {
-	meetingID, groups := "", []string{name}
-	if meetingName.MatchString(name) {
-		m, err := core.MeetingByID(ctx, tx, th.ID, name)
-		if err != nil {
-			return "", nil, fmt.Errorf("%w：本讨论串没有会议 %s", ErrPanel, name)
-		}
-		if m.Live() {
-			return "", nil, fmt.Errorf("%w：会议 %s 还没结束（%s）", ErrPanel, name, m.State)
-		}
-		if groups, err = RefGroups(ctx, tx, m); err != nil {
-			return "", nil, err
-		}
-		meetingID = m.ID
-	}
+// panelGroups are the groups a panel branch of a group absorbs, checked to hold a code candidate:
+// a project with repositories and a candidate that pushed.
+func (s *Scheduler) panelGroups(ctx context.Context, tx *core.Tx, th core.Thread, name string) ([]string, error) {
+	groups := []string{name}
 	code, err := s.hasCode(ctx, tx, th, groups)
 	if err == nil && !code {
 		err = fmt.Errorf("%w（%s）", errNoCode, name)
 	}
-	return meetingID, groups, err
+	return groups, err
 }
 
 // hasCode: the groups' candidates delivered code to a repository of the project.
@@ -170,44 +155,7 @@ func (s *Scheduler) hasCode(ctx context.Context, q core.DB, th core.Thread, grou
 	return core.GroupPushed(ctx, q, th.ID, groups)
 }
 
-// RefGroups are the groups of the candidates a meeting refers to, and of those it left out when it
-// became ready.
-func RefGroups(ctx context.Context, q core.DB, m core.Meeting) ([]string, error) {
-	ids := make([]string, 0, len(m.Refs)+len(m.Dropped))
-	for _, r := range m.Refs {
-		ids = append(ids, r.Task)
-	}
-	for _, d := range m.Dropped {
-		ids = append(ids, d.Task)
-	}
-	var out []string
-	for _, id := range ids {
-		if id == "" {
-			continue
-		}
-		t, err := core.TaskByID(ctx, q, m.ConversationID, id)
-		if err != nil {
-			return nil, ignoreMissing(err)
-		}
-		if core.GroupWork(t) && !slices.Contains(out, t.Group) {
-			out = append(out, t.Group)
-		}
-	}
-	return out, nil
-}
-
-// LandingPanel is the panel branch a meeting's landing lands on, recorded before the landing task
-// is assigned (its group rules see the branch); "" when the meeting has no code candidate.
-func (s *Scheduler) LandingPanel(ctx context.Context, tx *core.Tx, th core.Thread, m core.Meeting) (string, error) {
-	branch := fmt.Sprintf("panel/%d/%s", th.No, m.ID)
-	_, err := s.EnsurePanel(ctx, tx, th, branch)
-	if errors.Is(err, errNoCode) {
-		return "", nil
-	}
-	return branch, err
-}
-
-// DropPanel records the empty absorb of groups (drop_group, end_meeting synth=none), groups whose
+// DropPanel records the empty absorb of groups (drop_group), groups whose
 // panel branch merged aside: their one unfinished panel branch, which must absorb exactly these
 // groups, else a new one named name, becomes dropped with its absorb pending. Nothing to absorb
 // (no code candidate, no push on its way) needs no branch (false).
@@ -238,11 +186,7 @@ func (s *Scheduler) DropPanel(ctx context.Context, tx *core.Tx, th core.Thread, 
 	if ok, err := s.toAbsorb(ctx, tx, th, groups); err != nil || !ok {
 		return false, err
 	}
-	meetingID := ""
-	if meetingName.MatchString(name) {
-		meetingID = name
-	}
-	p, err := core.InsertPanel(ctx, tx, core.Panel{ConversationID: th.ID, Branch: fmt.Sprintf("panel/%d/%s", th.No, name), MeetingID: meetingID, Groups: groups})
+	p, err := core.InsertPanel(ctx, tx, core.Panel{ConversationID: th.ID, Branch: fmt.Sprintf("panel/%d/%s", th.No, name), Groups: groups})
 	if err != nil {
 		return false, err
 	}
@@ -417,9 +361,6 @@ func (s *Scheduler) panelTaskEnded(ctx context.Context, tx *core.Tx, task core.T
 		return nil
 	}
 	drop := "drop_group(group=" + strings.Join(p.Groups, ",") + ")"
-	if p.MeetingID != "" {
-		drop = "drop_group(meeting_id=" + p.MeetingID + ")"
-	}
 	return s.notifyLead(ctx, tx, th, fmt.Sprintf("[Task %s · %s] 落地任务%s，%s 的候选还没吸收：重新 assign_task(target_branch=%s)，或 %s。",
 		task.ID, task.Status, finalWord[task.Status], p.Branch, p.Branch, drop))
 }

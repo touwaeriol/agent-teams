@@ -143,7 +143,6 @@ func New(d Deps) (*Engine, error) {
 	e.Sched.SettlePanels = func(ctx context.Context, threadID string) {
 		go e.Delivery.SettlePanels(context.WithoutCancel(ctx), threadID)
 	}
-	e.Tools.Panels = e.Tools.PanelSide()
 	e.Orch.ThreadEnded = e.Delivery.ThreadEnded
 	e.Orch.Rules = e.Approvals.Rules
 	e.Orch.Delivered = e.Sched.TaskDelivered

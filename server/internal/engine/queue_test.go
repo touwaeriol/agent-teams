@@ -252,7 +252,7 @@ func TestSoftDependencyStartsOnSubmit(t *testing.T) {
 	if task := tm.taskRow(t, th.ID, "t3"); task.DepWait != core.DepWaitSubmitted || task.ReadyAt == nil {
 		t.Fatalf("t3 on t1 in review: dep_wait %q ready %v", task.DepWait, task.ReadyAt)
 	}
-	// The old field name is gone (start_meeting's wait_for means something else).
+	// The old field name is gone.
 	mustRefuse(t, lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "旧字段", "main": "页面",
 		"depends_on": []string{"t1"}, "wait_for": "done"}), "wait_for")
 	list := text(lead.mustCall("list_tasks", map[string]any{}))

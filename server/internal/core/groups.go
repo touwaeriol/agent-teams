@@ -8,9 +8,9 @@ import (
 // Independent execution groups (#93 §3, §4.4): the facts the claim rules and enqueue_merge look at,
 // read for the live threads of a project that use groups (other threads pay nothing).
 
-// GroupWork reports a group task that produces a candidate (not a review, a decision or a meeting).
+// GroupWork reports a group task that produces a candidate (not a review or a decision).
 func GroupWork(t Task) bool {
-	return t.Group != "" && !slices.Contains([]string{"review", "decision", "meeting"}, t.Kind)
+	return t.Group != "" && !slices.Contains([]string{"review", "decision"}, t.Kind)
 }
 
 // GroupRef is a task of a member's: one it took (or is named for) in a group, or one that keeps
@@ -44,7 +44,7 @@ const groupThreads = `SELECT th.id FROM at_threads th WHERE th.project_id = $1 A
 // branch that is not merged absorbs its group; with no panel branch yet, it has commits (it pushed
 // some, or it may still push: not finished). Every push of a candidate records pushed (complete,
 // autoPush, push_branch, cancel).
-const unabsorbed = `x.task_group <> '' AND x.kind NOT IN ('review','decision','meeting') AND x.claimed_by <> ''
+const unabsorbed = `x.task_group <> '' AND x.kind NOT IN ('review','decision') AND x.claimed_by <> ''
 	AND (EXISTS (SELECT 1 FROM at_panels p WHERE p.conversation_id = x.conversation_id AND p.state <> 'merged'
 			AND jsonb_exists(p.groups, x.task_group))
 		OR (NOT EXISTS (SELECT 1 FROM at_panels p WHERE p.conversation_id = x.conversation_id AND jsonb_exists(p.groups, x.task_group))

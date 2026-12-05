@@ -33,9 +33,6 @@ func (s *Service) completeTask(ctx context.Context, tx *core.Tx, c *call) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	if task.Kind == "meeting" {
-		return Result{}, refuse("%s is your seat in meeting %s: the platform completes it when the meeting ends (the host calls end_meeting)", task.ID, task.MeetingID)
-	}
 	if in.Status == protocol.CompleteTaskInputStatusPlatformError {
 		return s.platformError(ctx, tx, task, in.Summary)
 	}
