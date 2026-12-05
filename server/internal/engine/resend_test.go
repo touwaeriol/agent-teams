@@ -78,3 +78,44 @@ func TestReportResendsLostSend(t *testing.T) {
 		t.Fatalf("delivered send's command: %s", got)
 	}
 }
+
+// TestReportResendsTimedOutSend (G3): the daemon keeps its epoch (a dropped link, or a daemon
+// offline past the send's expiry): the unacked send is not expired by an epoch change but by
+// time. A report of the session as turn_running leaves it alone (the turn may still take it);
+// the next report as parked queues it again under the same msg_id.
+func TestReportResendsTimedOutSend(t *testing.T) {
+	tm := startTeam(t)
+	pool, ctx := tm.w.e.Core.Pool, tm.w.ctx
+	reconnect := func(noAck bool) {
+		t.Helper()
+		old := tm.n
+		old.Close()
+		n := tm.w.connect(tm.token, nodetest.Options{NoAck: noAck, AckedCmdSeq: old.AckedCmd(), LastSeq: old.LastSeq()})
+		tm.dev.node, tm.lead.node, tm.n = n, n, n
+	}
+	reconnect(true)
+	tm.lead.mustCall("send_message", map[string]any{"to": "dev-1", "text": "离线期间的消息"})
+	lost, _ := waitSend(t, tm.n, "离线期间的消息")
+	key := "session.send:" + string(lost.MsgID)
+	// Offline past the expiry, compressed: the send waited ten minutes unacked.
+	if _, err := store.Exec(ctx, pool, `UPDATE at_node_commands SET expires_at = now() - interval '1 second' WHERE idem_key = $1`, key); err != nil {
+		t.Fatal(err)
+	}
+	reconnect(false) // same epoch: nothing is expired for an epoch change, nothing replayed past its expiry
+	reportDev := func(state protocol.SessionReportItemState) {
+		t.Helper()
+		tm.dev.send(protocol.TypeSessionsReport, protocol.SessionsReport{Sessions: []protocol.SessionReportItem{
+			{SessionID: protocol.SessionID(tm.dev.session), OpenGen: protocol.OpenGen(tm.dev.gen), State: state, Kind: "claude"}}})
+	}
+	reportDev("turn_running")
+	wctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if f, err := tm.n.Wait(wctx, protocol.TypeSessionSend, tm.dev.mine); err == nil {
+		t.Fatalf("send queued again for a running turn: %s", f.Body)
+	}
+	reportDev("parked")
+	s, _ := waitSend(t, tm.n, "离线期间的消息")
+	if s.MsgID != lost.MsgID {
+		t.Fatalf("resent msg_id %s, want %s", s.MsgID, lost.MsgID)
+	}
+}
