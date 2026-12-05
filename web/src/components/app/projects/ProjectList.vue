@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The 项目 tab in the one-column layout (#107 design §2, §5): a search field, 最近讨论串 (the sidebar's list, t6), then
-// 已置顶 / 会话 / 其他项目 as grouped lists in the stable project order (#88). Pull to refresh; swipe a row to pin or archive it (with 撤销); long press
+// The 项目 tab in the one-column layout (#107 design §2, §5): a search field, 已置顶 / 会话 / 其他项目 as grouped lists
+// in the stable project order (#88), then 最近讨论串 (the sidebar's list, t6), three rows until 查看全部 (#116). Pull to refresh; swipe a row to pin or archive it (with 撤销); long press
 // for its menu (ActionSheet), or long press and move to reorder within its group (not while searching). 新建: the
 // NavBar's + on iOS (ProjectsIndex), a Material FAB here on Android; both open NewMenu (新项目 / 新建会话).
 import { useQueryClient } from "@tanstack/vue-query";
@@ -33,7 +33,7 @@ import { useDragSort } from "@/lib/dragSort";
 import { usePlatform } from "@/lib/platform";
 import { toast } from "@/lib/toast";
 import { cn, timeAgo } from "@/lib/utils";
-import { projectGroups } from "@/pages/projects";
+import { projectGroups, recentPreview } from "@/pages/projects";
 
 const props = defineProps<{ projects: ProjectView[] }>();
 const qc = useQueryClient();
@@ -48,6 +48,8 @@ const recent = computed(() => {
   const user = currentUserId(qc);
   return sidebarThreads({ projects: props.projects, q: q.value, recents: recentThreads(user), visited: visitedAt(user), threadsOf: (pid) => qc.getQueryData<ThreadView[]>(keys.threads(pid)) });
 });
+const recentExpanded = ref(false);
+const recentShown = computed(() => recentPreview(recent.value, recentExpanded.value, q.value));
 const refresh = () => qc.refetchQueries({ queryKey: keys.projects });
 
 // Pin / archive / rename / delete: the sidebar menu's actions. Swipes and the menu's pin / archive can be undone.
@@ -116,13 +118,6 @@ const dragging = computed(() => sorter.dragging.value !== null);
       <Search class="size-[1.1em] shrink-0" />
       <input v-model="q" type="search" enterkeyhint="search" :placeholder="$t('搜索项目')" class="min-w-0 flex-1 bg-transparent text-base text-foreground outline-none" />
     </label>
-    <GroupedList v-if="recent.length > 0" :header="$t('最近讨论串')" data-testid="recent-threads">
-      <ListRow v-for="item in recent" :key="`${item.pid}:${item.no}`" :to="`/projects/${item.pid}/threads/${item.no}`" :title="item.thread?.title ? `#${item.no} ${item.thread.title}` : `#${item.no}`" :subtitle="item.projectName || undefined" :inset="44">
-        <template #leading>
-          <span class="flex w-4 shrink-0 justify-center"><ThreadMark v-if="item.thread" :thread="item.thread" :mark="threadMark(item.thread)" class="!mt-0" /></span>
-        </template>
-      </ListRow>
-    </GroupedList>
     <EmptyState v-if="projects.length === 0" class="mx-4" :title="$t('还没有项目')" :description="emptyHint" data-testid="projects-empty">
       <template #icon><FolderPlus /></template>
     </EmptyState>
@@ -152,6 +147,14 @@ const dragging = computed(() => sorter.dragging.value !== null);
           </ListRow>
         </SwipeRow>
       </div>
+    </GroupedList>
+    <GroupedList v-if="recent.length > 0" :header="$t('最近讨论串')" data-testid="recent-threads">
+      <ListRow v-for="item in recentShown.shown" :key="`${item.pid}:${item.no}`" :to="`/projects/${item.pid}/threads/${item.no}`" :title="item.thread?.title ? `#${item.no} ${item.thread.title}` : `#${item.no}`" :subtitle="item.projectName || undefined" :inset="44">
+        <template #leading>
+          <span class="flex w-4 shrink-0 justify-center"><ThreadMark v-if="item.thread" :thread="item.thread" :mark="threadMark(item.thread)" class="!mt-0" /></span>
+        </template>
+      </ListRow>
+      <ListRow v-if="recentShown.hidden > 0" :title="$t('查看全部')" :chevron="false" :inset="44" class="!text-brand" data-testid="recent-threads-more" @click="recentExpanded = true" />
     </GroupedList>
     <div v-if="android" class="pointer-events-none sticky bottom-4 z-10 mt-auto flex justify-end pr-4">
       <NewMenu button-class="at-fab" placement="bottom-end" />
