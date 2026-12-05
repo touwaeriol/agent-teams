@@ -73,6 +73,8 @@ export class Session implements SessionSink {
   crashes = 0;
   init: SessionInit | null = null;
   driver: Driver | null = null;
+  /** The runtime start in progress (manager.run), shared by everyone who needs the runtime meanwhile. */
+  starting: Promise<void> | null = null;
   absCwd = "";
   /**
    * Set for sessions loaded from disk: sends check the transcript for duplicates until one is not

@@ -702,7 +702,12 @@ export class SessionManager implements SessionHost {
 
   // ---- lifecycle ----
 
-  private async run(s: Session): Promise<void> {
+  /** One runtime start per session at a time: a delivery and restartAfterCrash share it (never two drivers). */
+  private run(s: Session): Promise<void> {
+    return (s.starting ??= this.startDriver(s).finally(() => { s.starting = null; }));
+  }
+
+  private async startDriver(s: Session): Promise<void> {
     await this.acquireSlot(s);
     const { driver } = this.d.createDriver(s.spec, s.absCwd, s);
     s.driver = driver;
@@ -721,6 +726,7 @@ export class SessionManager implements SessionHost {
   }
 
   private async ensureRunning(s: Session): Promise<void> {
+    if (s.starting) return s.starting;
     if (s.driver) return;
     if (s.state === "closed") throw new CommandError("unknown_session", `session ${s.id} is closed`);
     s.setState("starting");
