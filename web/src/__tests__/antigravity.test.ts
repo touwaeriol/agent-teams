@@ -28,13 +28,13 @@ describe("antigravity runtime", () => {
   });
 
   it("warns that a read-only Antigravity member has no sandbox", () => {
-    const r: RoleView = { ...newRole([], "#000"), gate: "review", runtime: "claude", runtimes: ["claude", "antigravity"] };
+    const r: RoleView = { ...newRole([], "#000"), read_only: true, runtime: "claude", runtimes: ["claude", "antigravity"] };
     expect(readOnlyCaveat(r)).toBe(CAVEAT);
     expect(readOnlyCaveat({ ...r, read_only: false })).toBe("");
     expect(readOnlyCaveat({ ...r, runtimes: ["claude"] })).toBe("");
-    expect(readOnlyCaveat({ ...r, gate: "" })).toBe("");
-    expect(readOnlyCaveat({ ...r, gate: "", read_only: true, runtime: "antigravity", runtimes: ["antigravity"] })).toBe(CAVEAT);
-    expect(readOnlyCaveat({ ...r, tier: "lead", gate: "", read_only: false, runtime: "antigravity", runtimes: ["antigravity"] })).toBe(CAVEAT);
+    expect(readOnlyCaveat({ ...r, read_only: null })).toBe("");
+    expect(readOnlyCaveat({ ...r, read_only: true, runtime: "antigravity", runtimes: ["antigravity"] })).toBe(CAVEAT);
+    expect(readOnlyCaveat({ ...r, tier: "lead", read_only: false, runtime: "antigravity", runtimes: ["antigravity"] })).toBe(CAVEAT);
     expect(readOnlyCaveat({ ...r, tier: "lead", runtime: "claude", runtimes: ["claude"] })).toBe("");
     expect(readOnlyCaveat({ ...r, tier: "coordinator", runtime: "antigravity", runtimes: ["antigravity"] })).toBe("");
     const plans = (enabled: boolean) => [{ runtime: "claude" as const, enabled: true }, { runtime: "antigravity" as const, enabled }];

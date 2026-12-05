@@ -171,9 +171,9 @@ func TestProjectServers(t *testing.T) {
 	ctx := context.Background()
 	c, me := h.signUp("a@example.com")
 	other, otherUser := h.signUp("b@example.com")
-	execSQL(t, h, `INSERT INTO at_roles (id, user_id, tier, role, read_only, gate) VALUES
-		('ro_t3a', $1, 'member', 'sx-dev', false, ''), ('ro_t3b', $1, 'member', 'sx-ops', false, ''),
-		('ro_t3c', $1, 'member', 'sx-review', false, 'review'), ('ro_t3d', $1, 'member', 'sx-ro', true, '')`, me.ID)
+	execSQL(t, h, `INSERT INTO at_roles (id, user_id, tier, role, read_only) VALUES
+		('ro_t3a', $1, 'member', 'sx-dev', false), ('ro_t3b', $1, 'member', 'sx-ops', false),
+		('ro_t3c', $1, 'member', 'sx-review', true), ('ro_t3d', $1, 'member', 'sx-ro', true)`, me.ID)
 	var prj ProjectView
 	c.must(201, "POST", "/api/projects", map[string]any{"name": "P"}, &prj)
 	var prod, staging, foreign ServerView
@@ -438,8 +438,8 @@ func TestServerRoles(t *testing.T) {
 	other, _ := h.signUp("b@example.com")
 	var body RolesBody
 	c.must(200, "GET", "/api/roles", nil, &body) // seeds the default templates
-	execSQL(t, h, `INSERT INTO at_roles (id, user_id, tier, role, read_only, gate) VALUES
-		('ro_t4a', $1, 'member', 'sx-dev', false, ''), ('ro_t4b', $1, 'member', 'sx-review', false, 'review')`, me.ID)
+	execSQL(t, h, `INSERT INTO at_roles (id, user_id, tier, role, read_only) VALUES
+		('ro_t4a', $1, 'member', 'sx-dev', false), ('ro_t4b', $1, 'member', 'sx-review', true)`, me.ID)
 	var prj ProjectView
 	c.must(201, "POST", "/api/projects", map[string]any{"name": "P"}, &prj)
 	var prod, staging ServerView

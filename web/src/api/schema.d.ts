@@ -5090,7 +5090,6 @@ export interface components {
             description: string;
             disallowed_tools: string[] | null;
             effort: string;
-            gate: string;
             /** @description Platform commands (model, status…) the role's chats do not offer */
             hidden_commands?: string[] | null;
             id: string;
@@ -5113,7 +5112,7 @@ export interface components {
              * @enum {string}
              */
             permission_mode?: "bypass" | "ask";
-            /** @description Omitted: defaults to true for gate review/decision */
+            /** @description Read-only role (reviewers): never writes, never pushes. Omitted: false */
             read_only?: boolean | null;
             role: string;
             /**

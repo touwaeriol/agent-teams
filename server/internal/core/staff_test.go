@@ -122,7 +122,8 @@ func TestEnsureStaff(t *testing.T) {
 	coder := member("coder", 1)
 	coder.Runtime = "codex"
 	reviewer := member("reviewer", 1)
-	reviewer.Gate = "review"
+	ro := true
+	reviewer.ReadOnly = &ro
 	w.ensure(lead(), member("dev", 3), reviewer, coder)
 	want := "coder-1:true:n2 dev-1:true:n1 dev-2:true:n3 dev-3:true:n2 reviewer-1:true:n1"
 	if got := w.staff(); got != want {
@@ -356,7 +357,7 @@ func TestEnsureStaffGrowReviewersAndHelpers(t *testing.T) {
 	ro := true
 	reviewer := func(n int) store.Role {
 		r := member("reviewer", n)
-		r.Gate, r.ReadOnly = "review", &ro
+		r.ReadOnly = &ro
 		return r
 	}
 	w.ensure(lead(), member("dev", 1), reviewer(1), member("helper", 1))
@@ -370,7 +371,7 @@ func TestEnsureStaffGrowReviewersAndHelpers(t *testing.T) {
 			if err != nil || !e.Active || e.InstanceNo != n || e.Look.Hair == nil || *e.Look.Hair != fmt.Sprintf("hair-%d", n-1) || e.NodeID == nil {
 				t.Fatalf("%s %+v %v", name, e, err)
 			}
-			if role == "reviewer" && (e.Spec.Gate != "review" || e.Spec.ReadOnly == nil || !*e.Spec.ReadOnly) {
+			if role == "reviewer" && (e.Spec.ReadOnly == nil || !*e.Spec.ReadOnly) {
 				t.Fatalf("%s lost the reviewer template: %+v", name, e.Spec)
 			}
 			nodes[*e.NodeID] = true
