@@ -178,8 +178,8 @@
       "codex": null,
       "platform_tools": [
         {
-          "name": "complete_task",
-          "description": "Finish your current task.",
+          "name": "report_result",
+          "description": "Report your result.",
           "input_schema": {
             "type": "object"
           },
@@ -345,7 +345,7 @@
         "model": "claude-opus-5-5",
         "tools": [
           "Read",
-          "mcp__platform__complete_task"
+          "mcp__platform__report_result"
         ],
         "permission_mode": "default",
         "claude_code_version": "2.1.325",
