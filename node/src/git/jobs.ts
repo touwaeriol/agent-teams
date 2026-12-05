@@ -103,6 +103,8 @@ export class GitJobs {
   private readonly waiters = new Map<string, Deferred<GitResult>>();
   /** remote_url of repositories not at gitBaseUrl (standalone repositories, git/<id>), from their jobs. */
   private readonly remotes = new Map<string, string>();
+  /** Jobs running now (a drain waits for them: a clone killed halfway leaves locks behind). */
+  private active = 0;
 
   constructor(private readonly o: GitJobsOptions) {}
 
@@ -158,8 +160,13 @@ export class GitJobs {
     return withTimeout(w.promise, timeoutMs, () => new Error(`git job ${jobId} did not finish in time`));
   }
 
+  running(): number {
+    return this.active;
+  }
+
   private async job(jobId: string, fn: () => Promise<Partial<GitResult>>): Promise<GitResult> {
-    const result = await this.capture(jobId, fn);
+    this.active++;
+    const result = await this.capture(jobId, fn).finally(() => this.active--);
     this.results.set(jobId, result);
     this.waiters.get(jobId)?.resolve(result);
     this.waiters.delete(jobId);
