@@ -700,6 +700,22 @@ describe("daemon with a fake console", () => {
       expect(h.log.prompts.slice(-1)).toEqual(["after"]);
     });
 
+    it("is delivered once by a single new runtime when the runtime exits, even while the slots are full", async () => {
+      h = await startHarness({ maxActive: 1, crashDelaysMs: [50, 50, 50] });
+      await pushIntoTurn("s_PX");
+      h.console.command("session.open", claudeOpen("s_PX2")); // waits for the only slot
+      await h.console.waitType("session.state", (b) => b.session_id === "s_PX2" && b.state === "queued");
+      const mgr = (h.daemon as unknown as { sessions: { sessions: Map<string, unknown>; onExit(s: unknown, err: Error): void } }).sessions;
+      mgr.onExit(mgr.sessions.get("s_PX"), new Error("claude process ended"));
+      await h.console.waitType("session.opened", (b) => b.session_id === "s_PX2");
+      await new Promise((r) => setTimeout(r, 300)); // both restart paths now wait for the slot s_PX2 holds
+      h.console.command("session.close", { session_id: "s_PX2", open_gen: 1 });
+      await h.console.waitFor(() => steers("s_PX") === 1, 5000, "steer re-delivered");
+      await new Promise((r) => setTimeout(r, 300));
+      expect(steers("s_PX")).toBe(1);
+      expect(h.log.options.filter((o) => o.cwd!.endsWith("/s_PX")).length).toBe(2); // the first runtime and one restart
+    });
+
     it("leaves the list once the turn ends normally", async () => {
       h = await startHarness();
       const call = await pushIntoTurn("s_PE");
