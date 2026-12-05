@@ -294,14 +294,21 @@ func (e *Engine) branchMergeStep(ctx context.Context, m branchMerge) error {
 		return err
 	}
 	parts := make([]*mergeRepo, 0, len(rows))
+	failed := ""
 	for _, r := range rows {
-		parts = append(parts, &mergeRepo{repo: ghops.Repo{Slug: r.Repo}, row: r.ID, head: r.BaseSHA, trial: r.TrialBranch, sha: r.TrialSHA})
+		repo, err := e.repoIn(ctx, t.ProjectID, r.Repo)
+		if err != nil {
+			repo, failed = ghops.Repo{Slug: r.Repo}, "项目没有可用的仓库 "+r.Repo
+		}
+		parts = append(parts, &mergeRepo{repo: repo, row: r.ID, head: r.BaseSHA, trial: r.TrialBranch, sha: r.TrialSHA})
 	}
 	src := MergeSource{Branch: rows[0].HeadBranch, Label: rows[0].Employee}
 	into := cmp.Or(rows[0].Target, t.Branch)
-	failed, pending, err := e.branchVerdict(ctx, t, rows, parts)
-	if err != nil || pending {
-		return err
+	if failed == "" {
+		var pending bool
+		if failed, pending, err = e.branchVerdict(ctx, t, rows, parts); err != nil || pending {
+			return err
+		}
 	}
 	if failed != "" {
 		e.dropTrials(ctx, parts)
@@ -326,11 +333,7 @@ func (e *Engine) branchVerdict(ctx context.Context, t core.Thread, rows []core.M
 		if r.Status != "ci_running" {
 			continue
 		}
-		repo, err := e.repoIn(ctx, t.ProjectID, r.Repo)
-		if err != nil {
-			return "项目没有可用的仓库 " + r.Repo, false, nil
-		}
-		parts[i].repo = repo
+		repo := parts[i].repo
 		waited := e.now().Sub(r.UpdatedAt)
 		v, failed, rules, err := e.ciGate(ctx, t, repo, r.TrialSHA, &r.ID, waited)
 		switch {
