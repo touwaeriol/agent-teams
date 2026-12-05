@@ -100,7 +100,13 @@ type Employee struct {
 	// Bound is the agent and model its current task binds it to (#93): loaded with the task
 	// (BindTask) where sessions are opened and models applied, never stored on the row.
 	Bound TaskBinding `gorm:"-"`
+	// Run is set on the in-memory subject of a sub-agent run (AgentRun.Subject): no at_employees
+	// row stands behind it, ID is the run id (docs/v2/subagents.md §3).
+	Run *AgentRun `gorm:"-"`
 }
+
+// IsRun reports the subject of a sub-agent run rather than an employee.
+func (e Employee) IsRun() bool { return e.Run != nil }
 
 // TaskBinding is a task's agent and model (assign_task agent, model; ” = not bound).
 type TaskBinding struct{ Agent, Model string }
@@ -172,7 +178,8 @@ const employeeCols = `id, project_id, thread_id, name, tier, role, role_id, runt
 // AgentSession is a row of at_agent_sessions (one logical session).
 type AgentSession struct {
 	ID             string
-	EmployeeID     string
+	EmployeeID     string  // '' for a run's session
+	RunID          *string // the sub-agent run that owns the session (nil: an employee's)
 	NodeID         *string
 	Runtime        string
 	SDKSessionID   *string `gorm:"column:sdk_session_id"`

@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/tools/spawn_agent.json",
+  "title": "SpawnAgentInput",
+  "description": "Start a sub-agent on some node and return its handle at once. agent is the definition: an employee name (dev-3) or a role name (dev); it is not occupied, every call opens a new independent run with its own session and branch (thread/<no>/agent/a<n>, none when read_only). The result arrives later as a message [Agent aN · status] summary: do not wait or poll. Over the concurrency limit the run is queued (status queued, queue_reason). Spawn every independent piece of work in the same turn; the instruction must be self-contained (goal, scope, acceptance, the checks to run).",
+  "x-tool": {
+    "tiers": [
+      "lead"
+    ],
+    "blocking": []
+  },
+  "type": "object",
+  "required": [
+    "agent",
+    "instruction"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "agent": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "An employee name (dev-3) or a role name (dev): its spec (runtime, model, node, prompt) is copied into the run."
+    },
+    "runtime_agent": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "One agent of the definition's role (a role agent id like codex-2, or a runtime: claude, codex, antigravity); default: the definition's."
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Model of this run; default: the definition's."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "Short title shown on the run's card."
+    },
+    "instruction": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50000,
+      "description": "Self-contained: goal, scope, acceptance criteria, the local checks to run."
+    },
+    "attachments": {
+      "$ref": "common.json#/$defs/AttachmentIds"
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Structured input, added to the first message.",
+      "properties": {
+        "files": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "deliverables": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "pattern": "^dl_"
+          }
+        },
+        "from_agents": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "agents.json#/$defs/AgentHandle"
+          },
+          "description": "Runs whose result summary and branch are handed over."
+        }
+      }
+    },
+    "repos": {
+      "type": "array",
+      "maxItems": 20,
+      "description": "Repositories to check out and their base; default: every repository of the thread on the thread branch.",
+      "items": {
+        "type": "object",
+        "required": [
+          "repo"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "base": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "The thread branch (default), another run's handle or branch (a soft dependency) or a sha."
+          }
+        }
+      }
+    },
+    "read_only": {
+      "type": "boolean",
+      "default": false,
+      "description": "No branch, the base is checked out read-only (research, a second look at another run's work)."
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "JSON Schema that report_result data must match."
+    },
+    "timeout_min": {
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 1440,
+      "default": 120,
+      "description": "After this you are told; a quarter of it later the run is cancelled as timed_out."
+    },
+    "group": {
+      "$ref": "agents.json#/$defs/AgentGroup"
+    }
+  },
+  "$defs": {
+    "SpawnAgentResult": {
+      "title": "SpawnAgentResult",
+      "type": "object",
+      "required": [
+        "handle",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "$ref": "agents.json#/$defs/AgentHandle"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "starting",
+            "queued"
+          ]
+        },
+        "branch": {
+          "type": "string"
+        },
+        "node": {
+          "type": "string"
+        },
+        "queue_reason": {
+          "type": "string",
+          "description": "Why it waits, e.g. 项目并发已满 6/6."
+        }
+      }
+    }
+  }
+}

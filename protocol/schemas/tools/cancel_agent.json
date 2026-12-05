@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/tools/cancel_agent.json",
+  "title": "CancelAgentInput",
+  "description": "Cancel a run: its turn is interrupted, its session closed, status cancelled. Its branch stays until the thread is cleaned up.",
+  "x-tool": {
+    "tiers": [
+      "lead"
+    ],
+    "blocking": []
+  },
+  "type": "object",
+  "required": [
+    "handle",
+    "reason"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "handle": {
+      "$ref": "agents.json#/$defs/AgentHandle"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    }
+  },
+  "$defs": {
+    "CancelAgentResult": {
+      "title": "CancelAgentResult",
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "$ref": "agents.json#/$defs/AgentRunStatus"
+        }
+      }
+    }
+  }
+}

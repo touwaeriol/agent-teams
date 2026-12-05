@@ -32,6 +32,7 @@ const (
 	EventQuestion     = "question"      // [Question qN from X]
 	EventPermission   = "permission"    // [Permission request qN from X]
 	EventNotice       = "notice"        // any other platform note (（平台）…, [Merge · …] …)
+	EventAgent        = "agent"         // [Agent aN · status] a sub-agent run's result (docs/v2/subagents.md §6)
 )
 
 // SystemEvent is meta.event: what the compact line shows. Title is one line written where the
@@ -52,6 +53,7 @@ type SystemEventRef struct {
 	MeetingID     string `json:"meeting_id,omitempty"` // only on events before #119 removed the meetings
 	QuestionID    string `json:"question_id,omitempty"`
 	DeliverableID string `json:"deliverable_id,omitempty"`
+	Agent         string `json:"agent,omitempty"` // a sub-agent run's handle (a<n>)
 }
 
 // EventTitleMax is the most runes a title keeps.
