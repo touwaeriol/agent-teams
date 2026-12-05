@@ -49,7 +49,7 @@ type Project struct {
 	Kind string
 	// TitleSource is where the name came from (TitleManual …); see 00650_project_title.sql.
 	TitleSource string
-	// AgentRunsPerThread caps a thread's sub-agent runs not in a final state (#119, default 8).
+	// AgentRunsPerThread caps a thread's sub-agent runs holding a slot (#119, default 8); more queue.
 	AgentRunsPerThread int
 	Waiting            int `gorm:"->"`
 	ThreadsActive      int `gorm:"->"`
