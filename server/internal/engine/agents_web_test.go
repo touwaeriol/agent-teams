@@ -53,6 +53,7 @@ func TestAgentRunRoutes(t *testing.T) {
 	fake := &fakeRuns{userID: userID}
 	base := "/api/threads/" + tm.thread.ID + "/agents"
 	// Without the engine wired the actions are unavailable, reads still work.
+	tm.w.api.WithRuns(nil)
 	tm.b.must(200, "GET", base, nil, nil)
 
 	var a1 core.AgentRun
