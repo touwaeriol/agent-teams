@@ -83,3 +83,30 @@ func TestAgentRuns(t *testing.T) {
 		t.Fatalf("thread list %+v", list)
 	}
 }
+
+// TestRunSessionLookup: LiveSession and LatestSession take a run id as they take an employee id.
+func TestRunSessionLookup(t *testing.T) {
+	w := newStaffWorld(t)
+	w.ensure(lead(), member("dev", 1))
+	th := w.thread("A")
+	var r AgentRun
+	var s AgentSession
+	w.tx(func(tx *Tx) error {
+		var err error
+		if r, err = InsertAgentRun(w.ctx, tx, NewAgentRun{ThreadID: th.ID, ProjectID: "p1", UserID: "u1", DefKind: RunDefRole,
+			DefName: "dev", Instruction: "x"}); err != nil {
+			return err
+		}
+		s, err = InsertSession(w.ctx, tx, NewSession{RunID: &r.ID, NodeID: "n1", Runtime: "claude", Cwd: "c", ThreadID: &th.ID})
+		return err
+	})
+	if s.EmployeeID != "" || s.RunID == nil || *s.RunID != r.ID {
+		t.Fatalf("run session %+v", s)
+	}
+	if live, err := LiveSession(w.ctx, w.s.Pool, r.Subject().ID); err != nil || live.ID != s.ID {
+		t.Fatalf("live %+v %v", live, err)
+	}
+	if last, err := LatestSession(w.ctx, w.s.Pool, r.ID); err != nil || last.ID != s.ID {
+		t.Fatalf("latest %+v %v", last, err)
+	}
+}

@@ -22,14 +22,15 @@ func LockSession(ctx context.Context, tx *Tx, id string) (AgentSession, error) {
 	return take[AgentSession](sessions(ctx, tx).Clauses(ForUpdate).Where("id = ?", id))
 }
 
-// LiveSession returns the employee's session that is not closed.
-func LiveSession(ctx context.Context, q DB, employeeID string) (AgentSession, error) {
-	return take[AgentSession](sessions(ctx, q).Where("employee_id = ? AND state <> 'closed'", employeeID))
+// LiveSession returns the subject's session that is not closed. subjectID is an employee id
+// (em_…) or a run id (ar_…, a run's Subject): the two never collide.
+func LiveSession(ctx context.Context, q DB, subjectID string) (AgentSession, error) {
+	return take[AgentSession](sessions(ctx, q).Where("(employee_id = ? OR run_id = ?) AND state <> 'closed'", subjectID, subjectID))
 }
 
-// LatestSession returns the employee's most recent session (closed or not).
-func LatestSession(ctx context.Context, q DB, employeeID string) (AgentSession, error) {
-	return take[AgentSession](sessions(ctx, q).Where("employee_id = ?", employeeID).Order("opened_at DESC"))
+// LatestSession returns the subject's most recent session (closed or not), as LiveSession.
+func LatestSession(ctx context.Context, q DB, subjectID string) (AgentSession, error) {
+	return take[AgentSession](sessions(ctx, q).Where("employee_id = ? OR run_id = ?", subjectID, subjectID).Order("opened_at DESC"))
 }
 
 // NodeLiveSessions lists the sessions that are not closed on a node.
