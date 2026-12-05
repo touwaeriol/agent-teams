@@ -23,8 +23,12 @@ const (
 	RunTimedOut    = "timed_out"
 )
 
-// RunActive lists the statuses that hold a concurrency slot.
-var RunActive = []string{RunQueued, RunStarting, RunRunning, RunInterrupted}
+// RunBusy lists the statuses that hold a concurrency slot (ActiveRunCounts, Kick): a queued run
+// waits for one and does not hold it.
+var RunBusy = []string{RunStarting, RunRunning, RunInterrupted}
+
+// RunOpen lists the statuses not final: the busy ones plus queued (Blocker, ThreadEnded).
+var RunOpen = append([]string{RunQueued}, RunBusy...)
 
 // runMoves is the run state machine: the statuses each status may move to.
 var runMoves = map[string][]string{
@@ -36,7 +40,7 @@ var runMoves = map[string][]string{
 }
 
 // RunFinal reports a final status (completed, failed, cancelled, timed_out).
-func RunFinal(status string) bool { return status != "" && !slices.Contains(RunActive, status) }
+func RunFinal(status string) bool { return status != "" && !slices.Contains(RunOpen, status) }
 
 // RunCanMove reports whether a run in status from may move to status to.
 func RunCanMove(from, to string) bool { return slices.Contains(runMoves[from], to) }
@@ -201,12 +205,12 @@ func ListAgentRuns(ctx context.Context, q DB, userID, threadID string, f RunFilt
 	if f.Group != "" {
 		g = g.Where("group_tag = ?", f.Group)
 	}
-	return find[AgentRun](g.Order("created_at, id"))
+	return find[AgentRun](g.Order("substring(handle from 2)::int"))
 }
 
-// ActiveRunCounts counts the runs holding a slot in the project and in one of its threads.
+// ActiveRunCounts counts the runs holding a slot (RunBusy) in the project and in one of its threads.
 func ActiveRunCounts(ctx context.Context, q DB, userID, projectID, threadID string) (project, thread int, err error) {
-	err = agentRuns(ctx, q).Where("project_id = ? AND user_id = ? AND status IN ?", projectID, userID, RunActive).
+	err = agentRuns(ctx, q).Where("project_id = ? AND user_id = ? AND status IN ?", projectID, userID, RunBusy).
 		Select("count(*), count(*) FILTER (WHERE thread_id = ?)", threadID).Row().Scan(&project, &thread)
 	return project, thread, err
 }
@@ -224,9 +228,10 @@ type RunChange struct {
 }
 
 // SetAgentRunStatus moves a run along the state machine and writes ch: started_at on the first
-// start, finished_at on a final status; leaving completed (rework) clears finished_at and
-// delivered_at so the next result is delivered again. ErrConflict when the move is not allowed or
-// the run changed status meanwhile.
+// start, finished_at on a final status, timeout_at cleared back in queued (the caller sets it with
+// ch.TimeoutAt on starting, so queueing time never counts); leaving completed (rework) clears
+// finished_at and delivered_at so the next result is delivered again. ErrConflict when the move is
+// not allowed or the run changed status meanwhile.
 func SetAgentRunStatus(ctx context.Context, tx *Tx, r AgentRun, to string, ch RunChange) (AgentRun, error) {
 	if r.Status != to && !RunCanMove(r.Status, to) {
 		return r, ErrConflict
@@ -248,6 +253,8 @@ func SetAgentRunStatus(ctx context.Context, tx *Tx, r AgentRun, to string, ch Ru
 		set["attempts"] = gorm.Expr("attempts + 1")
 	}
 	switch {
+	case to == RunQueued:
+		set["timeout_at"] = nil // the timeout runs from the start: a queued run cannot time out
 	case to == RunStarting || to == RunRunning:
 		set["started_at"] = gorm.Expr("COALESCE(started_at, now())")
 		if RunFinal(r.Status) {
