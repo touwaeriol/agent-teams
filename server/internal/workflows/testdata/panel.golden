@@ -36,7 +36,7 @@ Each step in detail (in flow order):
    Join: waits for all of "Review A", "Review B" (parallel).
    then → Docs
 6. Docs (work)
-   Multi: done independently by 3 subagents — in one turn, spawn_agent 3 times with the same group label (group="g-m2"), agents claude, codex, any; each copy is a candidate on its own branch and is not merged by itself.
+   Multi: done independently by 3 subagents — in one turn, spawn_agent 3 times with the same group label (group="m2"), agents claude, codex, any; each copy is a candidate on its own branch and is not merged by itself.
    then → Cross review
 7. Cross review (review)
    Multi (review): 2 read-only review subagents — in one turn, spawn_agent 2 times with read_only=true and the same group label (group="cross"), agents any, gemini; each reviews every candidate and scores it. No member role has "gemini": use another agent or ask the user.

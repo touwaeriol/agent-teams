@@ -80,7 +80,7 @@ func multiLine(s FlowStep, team Team) string {
 	if list := copyAgents(m); list != nil {
 		agents = ", agents " + strings.Join(list, ", ")
 	}
-	group, unknown := GroupName(s.ID), unknownAgents(team, m.Agents...)
+	group, unknown := s.ID, unknownAgents(team, m.Agents...)
 	if s.Kind == reviewKind {
 		return fmt.Sprintf("Multi (review): %d read-only review subagents — in one turn, spawn_agent %d times with read_only=true and the same group label (group=%q)%s; each reviews every candidate and scores it.%s",
 			m.Count, m.Count, group, agents, unknown)

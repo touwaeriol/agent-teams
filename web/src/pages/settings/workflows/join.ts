@@ -165,5 +165,3 @@ function commonChoices(forks: Fork[], combos: Term[]): Choice[] {
   });
 }
 
-/** The group of a Multi step's tasks: its id, or g-<id> for an id of the reserved form m<digits>. */
-export const groupName = (stepId: string) => (/^[mM][0-9]+$/.test(stepId) ? `g-${stepId}` : stepId);

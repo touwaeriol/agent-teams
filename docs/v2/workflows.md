@@ -6,7 +6,7 @@
 
 - `at_workflows`：用户级模板，`(user_id, name)` 唯一，最多 20 个流程，列表按名称排序。
   - `steps`：`[{id, name, role, kind, instructions, x, y, optional}]`，最多 30 个。`role` **可选**：成员岗位的 key（如 `dev`）或 `lead`（组长自己做），填了就是建议的岗位，空 = 组长决定谁来做；`kind` = `work` 做事 / `review` 审查 / `decision` 决策 / `approval` 等用户确认；`optional: true` = 可选步骤，组长按需执行（如部署、更新服务）。`x`、`y` 只是画布位置。`optional` 存在 `steps` 的 JSON 里，没有单独的列。
-  - #93 起步骤还可以有（同样只存在 `steps` 的 JSON 里，不需要迁移）：`agent`（runtime 或岗位方案 id）、`model`；`multi: {count 2–6, agents[]}` 表示由多个成员各自独立做（work）或审（review），组名 = 步骤 id（`m<数字>` 形式的 id 渲染成 `g-<id>`，`GroupName`）。不是 work/review 的步骤保存时丢掉 `multi`。#119 起整份流程渲染成给组长的子代理建议：做事步骤起子代理（spawn_agent），并行步骤同一回合起；平台不审查，审查步骤需要时起只读子代理（read_only=true）；Multi 做事步骤是同一回合起 N 个候选子代理（同一 group 标签），Multi 审查是只读审查子代理，Multi 做事步骤之后的审查步骤再提示起 1 个合并子代理、最后 merge_branch。
+  - #93 起步骤还可以有（同样只存在 `steps` 的 JSON 里，不需要迁移）：`agent`（runtime 或岗位方案 id）、`model`；`multi: {count 2–6, agents[]}` 表示由多个成员各自独立做（work）或审（review），子代理的 group 标签 = 步骤 id。不是 work/review 的步骤保存时丢掉 `multi`。#119 起整份流程渲染成给组长的子代理建议：做事步骤起子代理（spawn_agent），并行步骤同一回合起；平台不审查，审查步骤需要时起只读子代理（read_only=true）；Multi 做事步骤是同一回合起 N 个候选子代理（同一 group 标签），Multi 审查是只读审查子代理，Multi 做事步骤之后的审查步骤再提示起 1 个合并子代理、最后 merge_branch。
   - #119 删除了 #93 的 `meeting`（会议合并）步骤：之前保存的流程里 `kind=meeting` 的步骤读出时当作 `review`（`meet` 字段被忽略），编辑器不再提供会议步骤。
   - 组长看到的渲染里，每个有 ≥2 条入线的步骤带一行 `Join:`，由 `JoinScenarios` 按"所走分支下可达的入线"算出：纯并行（等全部）、纯条件（只等走到的那条）、按分支场景分别说明，场景超过 8 个时用通用文字；`reject` 回环不算入线。web 编辑器的 flow.ts 和服务端共用测试样例 `server/internal/workflows/testdata/join_scenarios.json`。
   - `edges`：`[{from, to, kind, label}]`，最多 60 条。`kind` = `next`（然后）、`branch`（条件分支，`label` 写条件，必填）或 `reject`（不通过退回）。同一对步骤同一种连线只能有一条，不能连回自己。

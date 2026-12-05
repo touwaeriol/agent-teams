@@ -44,7 +44,6 @@ var (
 	EdgeKinds     = []string{nextEdge, branchEdge, rejectEdge}
 	stepID        = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 	agentName     = regexp.MustCompile(`^[A-Za-z0-9._-]{1,32}$`)
-	reservedGroup = regexp.MustCompile(`^[mM][0-9]+$`)
 )
 
 // ErrNotFound is returned for a flow that does not exist or is not the user's.
@@ -71,15 +70,6 @@ type FlowStep struct {
 type StepMulti struct {
 	Count  int      `json:"count" minimum:"2" maximum:"6"`
 	Agents []string `json:"agents,omitempty" maxItems:"6"`
-}
-
-// GroupName is the independent execution group of a step's copies: its id, except that an id
-// of the form m<digits> (refused as a group name) becomes g-<id>.
-func GroupName(stepID string) string {
-	if reservedGroup.MatchString(stepID) {
-		return "g-" + stepID
-	}
-	return stepID
 }
 
 // FlowEdge is one arrow of the flow.
@@ -222,7 +212,7 @@ func checkStep(i int, s FlowStep, ids map[string]bool) error {
 	case utf8.RuneCountInString(s.Instructions) > MaxInstrRunes:
 		return problem("{step} 的说明最多 {n} 个字", "step", label, "n", MaxInstrRunes)
 	case !slices.Contains(StepKinds, s.Kind):
-		return problem("{step} 的类型只能是做事、审查、决策、等用户确认或会议合并", "step", label)
+		return problem("{step} 的类型只能是做事、审查、决策或等用户确认", "step", label)
 	case !inCanvas(s.X) || !inCanvas(s.Y):
 		return problem("{step} 的位置超出画布", "step", label)
 	case s.Agent != "" && !agentName.MatchString(s.Agent):

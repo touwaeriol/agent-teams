@@ -12,14 +12,13 @@ import (
 var updateGolden = flag.Bool("update", false, "rewrite the golden renders of testdata")
 
 // joinCases is testdata/join_scenarios.json, shared with the web editor's flow.ts: flows with the
-// joins JoinScenarios gives them, and GroupName examples.
+// joins JoinScenarios gives them.
 type joinCases struct {
 	Joins []struct {
 		Name  string `json:"name"`
 		Flow  Flow   `json:"flow"`
 		Joins []Join `json:"joins"`
 	} `json:"joins"`
-	GroupNames []struct{ ID, Group string } `json:"group_names"`
 }
 
 func loadJoinCases(t *testing.T) joinCases {
@@ -52,14 +51,6 @@ func nilIfEmpty(j []Join) []Join {
 		return nil
 	}
 	return j
-}
-
-func TestGroupName(t *testing.T) {
-	for _, c := range loadJoinCases(t).GroupNames {
-		if got := GroupName(c.ID); got != c.Group {
-			t.Errorf("GroupName(%q) = %q, want %q", c.ID, got, c.Group)
-		}
-	}
 }
 
 // TestTemplateJoins: the joins of the built-in templates are parallel or conditional, as the
@@ -131,7 +122,7 @@ func TestRenderMulti(t *testing.T) {
 	for _, want := range []string{
 		`Agent: codex (model gpt-5.5) — pass agent="codex", model="gpt-5.5" to spawn_agent.`,
 		`Agent: antigravity — pass agent="antigravity" to spawn_agent. No member role has "antigravity": use another agent or ask the user.`,
-		`Multi: done independently by 3 subagents — in one turn, spawn_agent 3 times with the same group label (group="g-m2"), agents claude, codex, any; each copy is a candidate on its own branch and is not merged by itself.`,
+		`Multi: done independently by 3 subagents — in one turn, spawn_agent 3 times with the same group label (group="m2"), agents claude, codex, any; each copy is a candidate on its own branch and is not merged by itself.`,
 		`Cross review of the candidates of "Docs": once they are back, spawn read-only review subagents (read_only=true; each reviews every candidate and scores it), then 1 merge subagent based on the thread branch (it takes the best-scored candidate and adopts the others' strengths), then merge_branch its branch.`,
 		`Join: waits for all of "Review A", "Review B" (parallel).`,
 		`Multi (review): 2 read-only review subagents — in one turn, spawn_agent 2 times with read_only=true and the same group label (group="cross"), agents any, gemini; each reviews every candidate and scores it. No member role has "gemini": use another agent or ask the user.`,
