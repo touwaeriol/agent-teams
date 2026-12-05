@@ -167,7 +167,7 @@ func (s *Service) requestEnd(ctx context.Context, lead core.Employee, threadID, 
 		}
 	}
 	if blocker == "" {
-		res := okText(note + "The end conditions hold: write the final report to the user as the last reply of this turn; when this turn ends the thread ends (done) and your and the members' sessions close.")
+		res := okText(note + "The end conditions hold. " + reported + " When this turn ends the thread ends (done) and your and the members' sessions close.")
 		res.Then = func(ctx context.Context) {
 			if err := s.deliv.EndIfIdle(ctx, threadID); err != nil {
 				s.log.Warn("finish", "thread_id", threadID, "err", err)
@@ -176,10 +176,16 @@ func (s *Service) requestEnd(ctx context.Context, lead core.Employee, threadID, 
 		return res
 	}
 	if delivery.WaitsForUser(blocker) {
-		return okText(note + "Write the final report to the user as the last reply of this turn.")
+		return okText(note + reported)
 	}
-	return okText(note + "The thread cannot end yet: " + blocker + ". The platform never ends it by itself: once the conditions hold it reminds you (\"可以收尾\"); then write the final report and call finish again.")
+	return okText(note + "The thread cannot end yet: " + blocker + ". The platform never ends it by itself: once the conditions hold it reminds you (\"可以收尾\"); then " + finishAgain + ".")
 }
+
+// What a finish result tells the lead about its final report (the summary).
+const (
+	reported    = "Your summary is on the thread as your final report: end this turn with one short closing line, do not repeat the report."
+	finishAgain = "call finish again with your final report as the summary (the conclusion, what was done, PRs / merges / deploys, test results, open issues, what the user needs to do)"
+)
 
 // finishAbsorbed runs after finish found thread branches without a PR: those whose changes are all
 // in their base already (merged another way, such as a member branch's own PR) are forgotten, and
@@ -192,7 +198,7 @@ func (s *Service) finishAbsorbed(ctx context.Context, lead core.Employee, thread
 	}
 	if len(left) > 0 {
 		return okText(note + "The thread has code changes and no PR yet (" + strings.Join(left, ", ") +
-			"): call open_pr(title, body), wait for the checks (and the merge or acceptance, as the project is set up), and once you get the \"可以收尾\" reminder write the final report and call finish again.")
+			"): call open_pr(title, body), wait for the checks (and the merge or acceptance, as the project is set up), and once you get the \"可以收尾\" reminder " + finishAgain + ".")
 	}
 	return s.requestEnd(ctx, lead, threadID, summary, note+"Everything on the thread branch is already in the base branch (merged another way), so no PR is needed. ")
 }

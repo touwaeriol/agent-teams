@@ -60,11 +60,11 @@ func (e *Engine) reviewWait(ctx context.Context, t core.Thread) string {
 	}
 	switch e.policy(ctx, t) {
 	case "auto":
-		return when + " the platform merges it automatically; then you get a \"可以收尾\" reminder: write the final report and call finish"
+		return when + " the platform merges it automatically; then you get a \"可以收尾\" reminder: call finish with your final report as the summary"
 	case "manual":
 		return "waiting for the user's acceptance on the page (after acceptance the platform merges " + after + ", and that merge ends the thread)"
 	}
-	return when + " you get a \"可以收尾\" reminder: write the final report and call finish (the PR is left for a person to merge on GitHub)"
+	return when + " you get a \"可以收尾\" reminder: call finish with your final report as the summary (the PR is left for a person to merge on GitHub)"
 }
 
 // ciInBackground reports a project whose CI runs in the background (false when unreadable).

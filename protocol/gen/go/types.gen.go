@@ -3472,13 +3472,16 @@ func (j *FileDownload) UnmarshalJSON(value []byte) error {
 }
 
 // Write the thread summary (also added to the project memory) and end the thread:
-// when its end conditions hold it ends (done) when this turn ends, after your
-// final reply; otherwise the result says what is missing and nothing ends it by
-// itself. With code changes, call it after open_pr once the platform reminds you
-// ("可以收尾": checks passed or PR merged). A thread that changed no repository
-// (research, review, Q&A) needs no PR.
+// when its end conditions hold it ends (done) when this turn ends; otherwise the
+// result says what is missing and nothing ends it by itself. With code changes,
+// call it after open_pr once the platform reminds you ("可以收尾": checks passed or PR
+// merged). A thread that changed no repository (research, review, Q&A) needs no
+// PR.
 type FinishInput struct {
-	// Summary corresponds to the JSON schema field "summary".
+	// Your final report to the user: the conclusion, what was done, PRs / merges /
+	// deploys, test results, open issues and what the user needs to do. The platform
+	// shows it on the thread as your final report; after finish end the turn with one
+	// short closing line, do not repeat it.
 	Summary string `json:"summary"`
 }
 
