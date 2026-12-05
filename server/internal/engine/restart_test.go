@@ -12,7 +12,6 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
-	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // turnRunning reports the dev's turn as running and waits until the console saw it.
@@ -217,85 +216,4 @@ func TestRestartLeadMidTurn(t *testing.T) {
 	tm.restart(t)
 	tm.report(t)
 	tm.lead.expectSend("守护进程重启")
-}
-
-// TestStalledThreadWakesLead: after a reconnect, a running thread with every employee idle,
-// no open card and nothing on its way gets one note to its lead. The note is sent once per
-// stall: the lead's reply does not re-arm it, nor do reconnect bursts or time alone; a user
-// message to the thread (after the debounce) does.
-func TestStalledThreadWakesLead(t *testing.T) {
-	tm := startTeam(t)
-	pool, ctx := tm.w.e.Core.Pool, tm.w.ctx
-	exec := func(q string, args ...any) {
-		t.Helper()
-		if _, err := store.Exec(ctx, pool, q, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, q := range []string{
-		`UPDATE at_messages SET delivered_at = now() WHERE delivered_at IS NULL`,
-		`UPDATE at_agent_sessions SET state = 'active' WHERE state <> 'closed'`,
-		`UPDATE at_threads SET status = 'running' WHERE id = '` + tm.thread.ID + `'`,
-	} {
-		exec(q)
-	}
-	tm.restart(t)
-	tm.report(t)
-	tm.lead.expectSend("没有成员在工作")
-	settle := func() {
-		t.Helper()
-		exec(`UPDATE at_messages SET delivered_at = now() WHERE delivered_at IS NULL`)
-		exec(`UPDATE at_agent_sessions SET state = 'active' WHERE state <> 'closed'`)
-	}
-	// The lead answers the note (its reply becomes the thread's latest message).
-	exec(`INSERT INTO at_messages (conversation_id, role, author, content, delivered_at) VALUES ($1, 'leader', 'lead', '请在页面上关掉它', now())`, tm.thread.ID)
-	reconnect := func() {
-		t.Helper()
-		settle()
-		tm.restart(t)
-		tm.report(t)
-	}
-	quiet := func(why string) {
-		t.Helper()
-		wctx, cancel := context.WithTimeout(ctx, time.Second)
-		defer cancel()
-		if f, err := tm.n.Wait(wctx, protocol.TypeSessionSend, tm.lead.mine); err == nil {
-			t.Fatalf("lead nudged again (%s): %s", why, f.Body)
-		}
-	}
-	for i := 0; i < 3; i++ { // a burst of reconnects
-		reconnect()
-	}
-	quiet("reconnect burst")
-	// Long after, still nothing happened: no new note. (The setup's task events go, so that
-	// the note can be moved an hour back without them counting as news.)
-	exec(`DELETE FROM at_events WHERE thread_id = $1`, tm.thread.ID)
-	exec(`UPDATE at_threads SET stalled_note_at = now() - interval '1 hour' WHERE id = $1`, tm.thread.ID)
-	reconnect()
-	quiet("nothing happened")
-	var notes int
-	if err := store.QueryRow(ctx, pool, `SELECT count(*) FROM at_messages WHERE conversation_id = $1 AND (meta->>'stalled')::boolean`, tm.thread.ID).Scan(&notes); err != nil || notes != 1 {
-		t.Fatalf("stalled notes = %d (%v)", notes, err)
-	}
-	newestEvent(t, tm.w, tm.thread.ID, "（平台）节点守护进程重启后检查", core.EventCheck)
-	// Another platform note is no news either; a scheduled wake-up (a system event now) is.
-	exec(`INSERT INTO at_messages (conversation_id, role, author, kind, content, meta, delivered_at)
-		VALUES ($1, 'system', 'platform', 'event', '[Task t9 · 待领取提醒]', '{"event":{"type":"task","title":"t9"}}', now())`, tm.thread.ID)
-	reconnect()
-	quiet("a task notice")
-	exec(`INSERT INTO at_messages (conversation_id, role, author, kind, content, meta, delivered_at)
-		VALUES ($1, 'system', 'platform', 'event', '【定时唤醒：巡检】', '{"event":{"type":"wake","title":"巡检"}}', now())`, tm.thread.ID)
-	reconnect()
-	tm.lead.expectSend("没有成员在工作")
-	exec(`DELETE FROM at_messages WHERE conversation_id = $1 AND kind = 'event' AND NOT jsonb_exists(meta, 'msg_id')`, tm.thread.ID)
-	exec(`UPDATE at_threads SET stalled_note_at = now() - interval '1 hour' WHERE id = $1`, tm.thread.ID)
-
-	// The user writes to the thread: the next stall gets a note again.
-	exec(`INSERT INTO at_messages (conversation_id, role, author, content, delivered_at) VALUES ($1, 'user', 'user', '还有一点', now())`, tm.thread.ID)
-	reconnect()
-	tm.lead.expectSend("没有成员在工作")
-	// Within the debounce, even a new user message does not send another.
-	exec(`INSERT INTO at_messages (conversation_id, role, author, content, delivered_at) VALUES ($1, 'user', 'user', '再补充', now())`, tm.thread.ID)
-	reconnect()
-	quiet("debounce")
 }

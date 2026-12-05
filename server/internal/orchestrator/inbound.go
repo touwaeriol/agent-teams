@@ -188,10 +188,7 @@ func (o *Orchestrator) Reconcile(ctx context.Context, node store.Node, r *protoc
 				return err
 			}
 		}
-		if err := o.closeEnded(ctx, tx, node.ID); err != nil {
-			return err
-		}
-		return o.wakeStalledThreads(ctx, tx, node)
+		return o.closeEnded(ctx, tx, node.ID)
 	})
 }
 
