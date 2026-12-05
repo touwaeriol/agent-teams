@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-teams.dev/schemas/tools/send_message.json",
   "title": "SendMessageInput",
-  "description": "Leave a message for a teammate (instance name), for the lead (\"lead\"), or for your open meeting (\"meeting\": every other attendee gets it at once). Busy recipients get it after their current turn.",
+  "description": "Leave a message for a teammate (instance name) or for the lead (\"lead\"). Busy recipients get it after their current turn.",
   "x-tool": {
     "tiers": [
       "lead",
@@ -20,7 +20,7 @@
     "to": {
       "type": "string",
       "minLength": 1,
-      "description": "Instance name, lead, or meeting (the meeting you attend)."
+      "description": "Instance name or lead."
     },
     "text": {
       "type": "string",

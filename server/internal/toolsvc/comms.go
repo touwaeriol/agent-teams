@@ -235,7 +235,7 @@ func (s *Service) answer(ctx context.Context, tx *core.Tx, q core.Question, answ
 	if err := s.refreshThread(ctx, tx, closed.ThreadID); err != nil {
 		return err
 	}
-	asker, err := core.EmployeeByName(ctx, tx, deref(closed.ProjectID), closed.ThreadID, closed.Asker)
+	asker, err := askerOf(ctx, tx, closed)
 	if err != nil {
 		return ignoreMissing(err)
 	}
@@ -259,6 +259,17 @@ func (s *Service) answer(ctx context.Context, tx *core.Tx, q core.Question, answ
 	_, err = s.orch.Deliver(ctx, tx, asker, orchestrator.Delivery{Text: deliver, Kind: "answer", Priority: "next",
 		Record: rec, Attachments: files, Event: &ev})
 	return err
+}
+
+// askerOf is who asked q: the subject of the session that asked it (an employee or a sub-agent
+// run), else the employee of that name (a card asked outside a session).
+func askerOf(ctx context.Context, tx *core.Tx, q core.Question) (core.Employee, error) {
+	if q.SessionID != nil {
+		if sess, err := core.SessionByID(ctx, tx, *q.SessionID); err == nil {
+			return core.SubjectOf(ctx, tx, sess)
+		}
+	}
+	return core.EmployeeByName(ctx, tx, deref(q.ProjectID), q.ThreadID, q.Asker)
 }
 
 // answerRecord keeps a project member's answer in the question's thread, wherever the member
@@ -311,17 +322,8 @@ func (s *Service) sendMessage(ctx context.Context, tx *core.Tx, c *call) (Result
 	if err := c.decode(&in); err != nil {
 		return Result{}, err
 	}
-	if id, ok := meetingTarget(in.To); ok {
-		if len(in.Attachments) > 0 {
-			return Result{}, refuse("meeting messages carry no attachments: publish the file and name its id")
-		}
-		return s.say(ctx, tx, c, t, id, in.Text)
-	}
 	to, err := s.recipient(ctx, tx, t, c.emp(), in.To)
 	if err != nil {
-		return Result{}, err
-	}
-	if err := s.groupWall(ctx, tx, t, c.emp(), to.Name); err != nil {
 		return Result{}, err
 	}
 	files, err := s.useAttachments(ctx, tx, c, in.Attachments)
@@ -337,31 +339,20 @@ func (s *Service) sendMessage(ctx context.Context, tx *core.Tx, c *call) (Result
 	} else if deliver != "" {
 		text = deliver // the recipient's prompt command, expanded
 	}
-	head, err := mailHeader(ctx, tx, t, to, c.emp().Name, "Message", "留言")
-	if err != nil {
-		return Result{}, err
-	}
+	head := mailHeader(t, to, c.emp().Name, "Message", "留言")
 	if text, err = s.orch.DeliveryText(ctx, tx, t.ProjectID, text, files); err != nil {
 		return Result{}, err
 	}
-	return okText("sent" + carried(files)), s.pushMail(ctx, tx, to, head+"\n"+text, files, "later", true)
+	return okText("sent" + carried(files)), s.pushMail(ctx, tx, to, head+"\n"+text, files)
 }
 
-// mailHeader opens mail pushed to a teammate. A project member working in another thread (or in
-// none) gets it where it is, without switching threads, told which thread it comes from: the mail
-// stays in the sender's thread (shared-members.md §6).
-func mailHeader(ctx context.Context, tx *core.Tx, t core.Thread, to core.Employee, from, kind, kindZh string) (string, error) {
-	if !to.ProjectMember() {
-		return fmt.Sprintf("[%s from %s]", kind, from), nil
+// mailHeader opens mail pushed to a teammate; a project member (it works in no thread) is told
+// which thread it comes from.
+func mailHeader(t core.Thread, to core.Employee, from, kind, kindZh string) string {
+	if to.ProjectMember() {
+		return fmt.Sprintf("[#%d · 来自 %s 的%s]", t.No, from, kindZh)
 	}
-	th, err := core.WorkThreadOf(ctx, tx, to)
-	if err != nil {
-		return "", err
-	}
-	if th != nil && *th == t.ID {
-		return fmt.Sprintf("[%s from %s]", kind, from), nil
-	}
-	return fmt.Sprintf("[#%d · 来自 %s 的%s]", t.No, from, kindZh), nil
+	return fmt.Sprintf("[%s from %s]", kind, from)
 }
 
 func (s *Service) recipient(ctx context.Context, tx *core.Tx, t core.Thread, from core.Employee, to string) (core.Employee, error) {
@@ -387,19 +378,15 @@ func (s *Service) mail(ctx context.Context, tx *core.Tx, t core.Thread, from, to
 }
 
 // pushMail sends mail to a recipient that has had a session (the lead always gets it): a
-// parked or closed session wakes up for it. Members that never started read it in their
-// first task brief or with read_messages. priority is later for mail (after the recipient's
-// turn), next for a meeting's messages (at once when idle; no runtime aborts a turn for it).
-// words: the text is someone's words (a message, a broadcast, meeting talk), stored as a plain
-// note; else it is the platform's (a meeting opening) and stored as a system event.
-func (s *Service) pushMail(ctx context.Context, tx *core.Tx, to core.Employee, text string, files []core.AttachmentRef, priority string,
-	words bool) error {
+// parked or closed session wakes up for it after its turn. Members that never started read it in
+// their first task brief or with read_messages. The text is someone's words, stored as a plain note.
+func (s *Service) pushMail(ctx context.Context, tx *core.Tx, to core.Employee, text string, files []core.AttachmentRef) error {
 	if to.Tier != "lead" {
 		if _, err := core.LatestSession(ctx, tx, to.ID); err != nil {
 			return ignoreMissing(err)
 		}
 	}
-	_, err := s.orch.Deliver(ctx, tx, to, orchestrator.Delivery{Text: text, Kind: "mail", Priority: priority, Attachments: files, Words: words})
+	_, err := s.orch.Deliver(ctx, tx, to, orchestrator.Delivery{Text: text, Kind: "mail", Priority: "later", Attachments: files, Words: true})
 	return err
 }
 
@@ -424,11 +411,8 @@ func (s *Service) broadcast(ctx context.Context, tx *core.Tx, c *call) (Result, 
 		if e.Tier != "member" {
 			continue
 		}
-		head, err := mailHeader(ctx, tx, t, e, c.emp().Name, "Broadcast", "广播")
-		if err != nil {
-			return Result{}, err
-		}
-		if err := s.pushMail(ctx, tx, e, head+"\n"+in.Text, nil, "later", true); err != nil {
+		head := mailHeader(t, e, c.emp().Name, "Broadcast", "广播")
+		if err := s.pushMail(ctx, tx, e, head+"\n"+in.Text, nil); err != nil {
 			return Result{}, err
 		}
 	}
@@ -497,19 +481,6 @@ func (s *Service) setStatus(ctx context.Context, tx *core.Tx, c *call) (Result, 
 		s.status.Observe(ctx, id, status.Observation{Kind: status.SetStatus, Cause: "set_status", Text: in.Text, BubbleKd: kind})
 	})
 	return okText("ok"), nil
-}
-
-// reportProgress records an activity line and, for a member, the progress of its current task
-// (the task anchor carries it, shared-members.md §5.2).
-func (s *Service) reportProgress(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
-	var in protocol.ReportProgressInput
-	if err := c.decode(&in); err != nil {
-		return Result{}, err
-	}
-	if err := core.SetTaskProgress(ctx, tx, c.emp(), in.Text); err != nil {
-		return Result{}, err
-	}
-	return okText("ok"), tx.EmitActivity(ctx, c.emp().ProjectID, c.emp().WorkThreadID(), c.emp().Name, msg.Text{Key: in.Text})
 }
 
 // publish registers a deliverable link.

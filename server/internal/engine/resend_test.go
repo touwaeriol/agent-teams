@@ -10,7 +10,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// TestReportResendsLostSend (G3): the lead's message to the dev reached a daemon that never
+// TestReportResendsLostSend (G3): the user's message to the lead reached a daemon that never
 // acked it before restarting (new epoch: the console marks it expired). When the restarted
 // daemon reports the session parked, the console queues the send again under the same msg_id,
 // only once however often the session is reported, and never a message already delivered.
@@ -22,7 +22,7 @@ func TestReportResendsLostSend(t *testing.T) {
 	n := tm.w.connect(tm.token, nodetest.Options{NoAck: true, AckedCmdSeq: tm.n.AckedCmd(), LastSeq: tm.n.LastSeq()})
 	tm.dev.node, tm.lead.node, tm.n = n, n, n
 
-	tm.lead.mustCall("send_message", map[string]any{"to": "dev-1", "text": "看一下日志"})
+	tm.say("看一下日志")
 	lost, _ := waitSend(t, n, "看一下日志")
 	status := func(msgID protocol.MsgID) string {
 		t.Helper()
@@ -39,7 +39,7 @@ func TestReportResendsLostSend(t *testing.T) {
 	resent := func() protocol.SessionSend {
 		t.Helper()
 		s, _ := waitSend(t, tm.n, "看一下日志")
-		if s.MsgID != lost.MsgID || s.SessionID != protocol.SessionID(tm.dev.session) {
+		if s.MsgID != lost.MsgID || s.SessionID != protocol.SessionID(tm.lead.session) {
 			t.Fatalf("resent %+v, want msg_id %s", s, lost.MsgID)
 		}
 		return s
@@ -48,7 +48,7 @@ func TestReportResendsLostSend(t *testing.T) {
 		t.Helper()
 		wctx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
-		if f, err := tm.n.Wait(wctx, protocol.TypeSessionSend, tm.dev.mine); err == nil {
+		if f, err := tm.n.Wait(wctx, protocol.TypeSessionSend, tm.lead.mine); err == nil {
 			t.Fatalf("send queued again (%s): %s", why, f.Body)
 		}
 	}
@@ -65,7 +65,7 @@ func TestReportResendsLostSend(t *testing.T) {
 	}
 	tm.report(t)
 	s := resent()
-	tm.dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: s.SessionID, MsgID: s.MsgID})
+	tm.lead.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: s.SessionID, MsgID: s.MsgID})
 
 	// Delivered: an expired command of it is left alone.
 	if _, err := store.Exec(ctx, pool, `UPDATE at_node_commands SET status = 'expired' WHERE idem_key = $1`,
@@ -94,7 +94,7 @@ func TestReportResendsTimedOutSend(t *testing.T) {
 		tm.dev.node, tm.lead.node, tm.n = n, n, n
 	}
 	reconnect(true)
-	tm.lead.mustCall("send_message", map[string]any{"to": "dev-1", "text": "离线期间的消息"})
+	tm.say("离线期间的消息")
 	lost, _ := waitSend(t, tm.n, "离线期间的消息")
 	key := "session.send:" + string(lost.MsgID)
 	// Offline past the expiry, compressed: the send waited ten minutes unacked.
@@ -102,18 +102,18 @@ func TestReportResendsTimedOutSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconnect(false) // same epoch: nothing is expired for an epoch change, nothing replayed past its expiry
-	reportDev := func(state protocol.SessionReportItemState) {
+	reportLead := func(state protocol.SessionReportItemState) {
 		t.Helper()
-		tm.dev.send(protocol.TypeSessionsReport, protocol.SessionsReport{Sessions: []protocol.SessionReportItem{
-			{SessionID: protocol.SessionID(tm.dev.session), OpenGen: protocol.OpenGen(tm.dev.gen), State: state, Kind: "claude"}}})
+		tm.lead.send(protocol.TypeSessionsReport, protocol.SessionsReport{Sessions: []protocol.SessionReportItem{
+			{SessionID: protocol.SessionID(tm.lead.session), OpenGen: protocol.OpenGen(tm.lead.gen), State: state, Kind: "claude"}}})
 	}
-	reportDev("turn_running")
+	reportLead("turn_running")
 	wctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	if f, err := tm.n.Wait(wctx, protocol.TypeSessionSend, tm.dev.mine); err == nil {
+	if f, err := tm.n.Wait(wctx, protocol.TypeSessionSend, tm.lead.mine); err == nil {
 		t.Fatalf("send queued again for a running turn: %s", f.Body)
 	}
-	reportDev("parked")
+	reportLead("parked")
 	s, _ := waitSend(t, tm.n, "离线期间的消息")
 	if s.MsgID != lost.MsgID {
 		t.Fatalf("resent msg_id %s, want %s", s.MsgID, lost.MsgID)

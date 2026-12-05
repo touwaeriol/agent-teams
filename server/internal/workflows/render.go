@@ -11,12 +11,11 @@ var kindText = map[string]string{
 	"review":     "review",
 	"decision":   "decision",
 	approvalKind: "user approval",
-	meetingKind:  "review meeting",
 }
 
-const renderGuide = `The flow chart is a reference for splitting tasks: you decide who does each step (a step that names a role suggests that role; steps whose role is the lead, decision steps with no role or the lead's, and summary or wrap-up steps are yours to do, not tasks) and express real dependencies with depends_on. A "then" arrow is an order, not a dependency: write depends_on only when the next step needs the previous one's output (its code or conclusion). A review step that only reviews the code of the work steps before it is covered by the platform's review gate when the project has one (each member task with commits is reviewed before it is reported to you): create no separate task for it. A review step that is work of its own (an audit, a test, a verification, checks on the merged result) is still a task or yours to do, and so are Multi and Meeting reviews. When a step has several "then" arrows, those steps run in parallel (each depends only on the step before; do not chain them); when several arrows point into a step, read the step's Join line: it says which of them to wait for (list those in depends_on). When a step has several "branch" arrows, take only one: choose by the condition on the line, create no tasks for the steps of the branches not taken, and at the join depend only on the branch actually taken. When a review or decision step fails, follow its "reject" arrow: open a rework task for the step it points to, then run the later steps again (a rejection by the review gate already sends the task back for rework by itself; this is for review tasks you created and for decision steps). For a "user approval" step, ask the user with ask_user and continue only after they approve; when they do not approve, follow that step's "reject" arrow the same way (redo the step it points to, then ask the user again). Optional steps are done only when the task needs them. Independent subproblems of one thread may each follow a flow of their own and start at the same time. You may adjust the flow or add tasks for cases it does not cover, but say why in your reply. Steps may name an agent and model (pass them to assign_task), be marked "Multi" (several members do the same work independently: same group, one task per copy; candidates are not merged by themselves), or be a "Meeting" (gather the reviewers with start_meeting, wait_for the review tasks, and the writer, host and lander the step names; the host ends it, and the landing task works on the panel branch). The chart is a reference: you may run a Multi step with one member when the agents are unavailable or the user does not want the cost, and say so.`
+const renderGuide = `The flow chart is a reference for running the work with subagents: you decide what each step needs (a step that names a role suggests the role for its subagent; steps whose role is the lead, decision steps with no role or the lead's, and summary or wrap-up steps are yours to do). Spawn a subagent (spawn_agent) for each work step; when a step has several "then" arrows, those steps run in parallel: spawn them in the same turn. A "then" arrow is an order, not always a dependency: wait for a step's result before spawning only the steps that need its output (its code or conclusion). The platform does not review the work: for a review step, spawn a read-only subagent (read_only=true) to check what the steps before it produced, or check it yourself when that is quicker. When several arrows point into a step, read the step's Join line: it says which of them to wait for. When a step has several "branch" arrows, take only one: choose by the condition on the line, spawn nothing for the steps of the branches not taken, and at the join wait only for the branch actually taken. When a review or decision step fails, follow its "reject" arrow: have the step it points to redone (message_agent its subagent when it is still running, else spawn a new one with the findings), then run the later steps again. For a "user approval" step, ask the user with ask_user and continue only after they approve; when they do not approve, follow that step's "reject" arrow the same way (redo the step it points to, then ask the user again). Optional steps are done only when the task needs them. Independent subproblems of one thread may each follow a flow of their own and start at the same time. You may adjust the flow or add subagents for cases it does not cover, but say why in your reply. Steps may name an agent and model (pass them to spawn_agent), or be marked "Multi" (several copies of the same work done independently by subagents; candidates are not merged by themselves: the step's Multi line and the review after it say how). The chart is a reference: you may run a Multi step with one subagent when the agents are unavailable or the user does not want the cost, and say so.`
 
-const multiGuide = `This project has %d workflows, each for a different kind of work. Before splitting each task, pick the flow that best fits it (combine several if needed), say in your reply which flow you are following, then split the task by it. Rules inside every flow:`
+const multiGuide = `This project has %d workflows, each for a different kind of work. Before starting each piece of work, pick the flow that best fits it (combine several if needed), say in your reply which flow you are following, then run the work by it. Rules inside every flow:`
 
 // Team is what rendering knows of the user's team: Titles maps member role keys to their titles
 // (a key missing there is a role no longer in the team); Agents are the enabled agent ids and
@@ -76,7 +75,7 @@ func writeFlow(b *strings.Builder, w Flow, team Team) {
 	}
 	for i, s := range Ordered(w) {
 		fmt.Fprintf(b, "%d. %s (%s)\n", i+1, s.Name, strings.Join(nonEmpty(roleText(s, titles), kindText[s.Kind], optionalText(s, "optional, do it only when needed")), ", "))
-		lines := nonEmpty(instructionsLine(s), agentLine(s, team), multiLine(s, team), meetingLine(w, s, byID),
+		lines := nonEmpty(instructionsLine(s), agentLine(s, team), multiLine(s, team), crossLine(w, s, byID, team),
 			joinLine(joins, s.ID, byID), outgoing(w, s.ID, byID))
 		for _, l := range lines {
 			b.WriteString("   " + l + "\n")
@@ -99,11 +98,7 @@ func Mermaid(w Flow, titles map[string]string) string {
 	for i, s := range Ordered(w) {
 		ids[s.ID] = fmt.Sprintf("s%d", i+1)
 		meta := strings.Join(nonEmpty(mermaidText(shortRole(s, titles)), kindText[s.Kind], mermaidText(agentTag(s)), optionalText(s, "optional")), " · ")
-		open, end := "[", "]"
-		if s.Kind == meetingKind {
-			open, end = "(", ")" // rounded: a meeting
-		}
-		fmt.Fprintf(&b, "  %s%s\"%s<br/>%s\"%s\n", ids[s.ID], open, mermaidText(s.Name), meta, end)
+		fmt.Fprintf(&b, "  %s[\"%s<br/>%s\"]\n", ids[s.ID], mermaidText(s.Name), meta)
 	}
 	for _, e := range w.Edges {
 		from, to := ids[e.From], ids[e.To]

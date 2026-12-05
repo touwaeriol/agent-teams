@@ -9,7 +9,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 )
 
-// BubbleTTL is how long a set_status bubble stays (or until the next one / task change).
+// BubbleTTL is how long a set_status bubble stays (or until the next one).
 const BubbleTTL = 10 * time.Minute
 
 // Kind of an observed fact.
@@ -17,13 +17,12 @@ type Kind int
 
 // Observation kinds.
 const (
-	Touch Kind = iota // something persisted changed (approval, question, task, session state, node)
+	Touch Kind = iota // something persisted changed (approval, question, session state, node)
 	TurnStarted
 	TurnEnded
 	ToolStarted
 	ToolEnded
 	SetStatus
-	Claimed
 	Woken // a message is on its way to the employee (its session may be parked or closed)
 )
 
@@ -39,8 +38,6 @@ type Observation struct {
 	Summary  string
 	Text     string // SetStatus bubble
 	BubbleKd string
-	TaskID   string
-	TaskKind string
 }
 
 // activity is what only lives in memory: the running turn and tool, the set_status bubble.
@@ -52,8 +49,6 @@ type activity struct {
 	bubble      string
 	bubbleKind  string
 	bubbleUntil time.Time
-	claimTask   string
-	claimKind   string
 	cause       string
 	wakeUntil   time.Time
 }
@@ -77,16 +72,20 @@ func New(cs *core.Store, online func(string) bool, log *slog.Logger) *Engine {
 }
 
 // Observe applies a fact and (re)computes the employee's state.
+// A sub-agent run (or a session without an employee) has no employee state: its run row is it.
 func (e *Engine) Observe(ctx context.Context, employeeID string, o Observation) {
-	claim := e.apply(employeeID, o)
-	if claim || e.Debounce <= 0 {
+	if !core.IsEmployeeID(employeeID) {
+		return
+	}
+	e.apply(employeeID, o)
+	if e.Debounce <= 0 {
 		e.flush(context.WithoutCancel(ctx), employeeID)
 		return
 	}
 	e.schedule(employeeID)
 }
 
-func (e *Engine) apply(employeeID string, o Observation) bool {
+func (e *Engine) apply(employeeID string, o Observation) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	a := e.act[employeeID]
@@ -110,12 +109,7 @@ func (e *Engine) apply(employeeID string, o Observation) bool {
 		a.toolCat, a.toolSub = "", ""
 	case SetStatus:
 		a.bubble, a.bubbleKind, a.bubbleUntil = o.Text, o.BubbleKd, time.Now().Add(BubbleTTL)
-	case Claimed:
-		a.claimTask, a.claimKind = o.TaskID, o.TaskKind
-		a.bubble = ""
-		return true
 	}
-	return false
 }
 
 func (e *Engine) schedule(employeeID string) {
@@ -147,9 +141,7 @@ func (e *Engine) snapshot(employeeID string) activity {
 	if a == nil {
 		return activity{}
 	}
-	out := *a
-	a.claimTask, a.claimKind = "", "" // claiming is a one-shot state
-	return out
+	return *a
 }
 
 func (e *Engine) flush(ctx context.Context, employeeID string) {
@@ -161,6 +153,9 @@ func (e *Engine) flush(ctx context.Context, employeeID string) {
 
 // Refresh recomputes and writes inside an existing transaction (no debounce).
 func (e *Engine) Refresh(ctx context.Context, tx *core.Tx, employeeID string) error {
+	if !core.IsEmployeeID(employeeID) {
+		return nil
+	}
 	return e.write(ctx, tx, employeeID)
 }
 
@@ -170,12 +165,11 @@ func (e *Engine) write(ctx context.Context, tx *core.Tx, employeeID string) erro
 		return err
 	}
 	a := e.snapshot(employeeID)
-	f, task, err := e.facts(ctx, tx, emp, a)
+	f, err := e.facts(ctx, tx, emp, a)
 	if err != nil {
 		return err
 	}
-	d := Decide(f)
-	row := e.row(emp, d, a, task)
+	row := e.row(emp, Decide(f), a)
 	same, err := unchanged(ctx, tx, row)
 	if err != nil || same {
 		return err
@@ -184,13 +178,10 @@ func (e *Engine) write(ctx context.Context, tx *core.Tx, employeeID string) erro
 	return err
 }
 
-func (e *Engine) row(emp core.Employee, d Decision, a activity, task core.Task) core.StatusRow {
+func (e *Engine) row(emp core.Employee, d Decision, a activity) core.StatusRow {
 	row := core.StatusRow{ProjectID: emp.ProjectID, ThreadID: emp.WorkThreadID(), EmployeeID: emp.ID, Tier: emp.Tier,
-		Role: emp.Role, State: d.State, Substate: d.Substate, TaskID: task.ID, TaskKind: task.Kind, Cause: a.cause}
-	if a.claimTask != "" {
-		row.TaskID, row.TaskKind = a.claimTask, a.claimKind
-	}
-	row.Bubble, row.BubbleKind = defaultBubble(d, a.summary, row.TaskID)
+		Role: emp.Role, State: d.State, Substate: d.Substate, Cause: a.cause}
+	row.Bubble, row.BubbleKind = defaultBubble(d, a.summary)
 	if a.bubble != "" && time.Now().Before(a.bubbleUntil) && d.State != "raising_hand" && d.Substate != SubstateNoRuntime {
 		until := a.bubbleUntil
 		row.Bubble, row.BubbleKind, row.BubbleUntil = a.bubble, first(a.bubbleKind, "plain"), &until

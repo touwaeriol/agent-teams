@@ -37,7 +37,7 @@ function setCopyAgent(i: number, v: string) {
   <div v-if="multiOk" class="flex flex-col gap-2">
     <div class="flex flex-col">
       <el-checkbox :model-value="!!step.multi" @update:model-value="(v: boolean | string | number) => setMulti(!!v)">{{ $t("多人独立") }}</el-checkbox>
-      <span class="text-xs leading-5 text-muted-foreground">{{ $t("几个人各自独立做同一件事，互相看不到；之后由审核和会议合并。") }}</span>
+      <span class="text-xs leading-5 text-muted-foreground">{{ $t("几个人各自独立做同一件事，互相看不到；之后审核，再合并。") }}</span>
     </div>
     <template v-if="step.multi">
       <Field v-slot="{ id }" :label="$t('份数')">

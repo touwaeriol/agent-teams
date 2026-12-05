@@ -54,10 +54,14 @@ export const keys = {
   /** The id of a project's thread by number, for a thread opened before the list has it. */
   threadNo: (pid: string, no: number) => ["p", pid, "thread-no", no] as const,
   tasks: (tid: string) => ["t", tid, "tasks"] as const,
-  meetings: (tid: string) => ["t", tid, "meetings"] as const,
+  /** A thread's sub-agent runs (#119), and one run's detail; agent_run events refetch them. */
+  agents: (tid: string) => ["t", tid, "agents"] as const,
+  agent: (tid: string, handle: string) => ["t", tid, "agents", handle] as const,
   members: (tid: string) => ["t", tid, "members"] as const,
   mail: (tid: string) => ["t", tid, "mail"] as const,
   activity: (tid: string) => ["t", tid, "activity"] as const,
+  /** One actor's activity in a thread (a sub-agent's handle); activity events append to it too. */
+  actorActivity: (tid: string, actor: string) => ["t", tid, "activity-of", actor] as const,
   mergeQueue: (tid: string) => ["t", tid, "merge-queue"] as const,
   checks: (tid: string) => ["t", tid, "checks"] as const,
   employee: (id: string) => ["employee", id] as const,
@@ -219,9 +223,15 @@ export const useOverview = (pid: Arg) =>
 export const useTasks = (tid: Arg<string | undefined>) =>
   useKeyed(() => keys.tasks(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/tasks", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });
 
-/** A thread's meetings (#93); the meeting frame keeps them current. */
-export const useMeetings = (tid: Arg<string | undefined>) =>
-  useKeyed(() => keys.meetings(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/meetings", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });
+export const useAgents = (tid: Arg<string | undefined>) =>
+  useKeyed(() => keys.agents(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/agents", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });
+
+export const useAgent = (tid: Arg<string | undefined>, handle: Arg<string | null>) =>
+  useKeyed(
+    () => keys.agent(val(tid), toValue(handle) ?? ""),
+    () => unwrap(client.GET("/api/threads/{tid}/agents/{handle}", path({ tid: val(tid), handle: toValue(handle) ?? "" }))),
+    { enabled: () => Boolean(toValue(tid) && toValue(handle)), staleTime: liveStaleTime },
+  );
 
 export const useMembers = (tid: Arg<string | undefined>) =>
   useKeyed(() => keys.members(val(tid)), () => unwrap(client.GET("/api/threads/{tid}/members", path({ tid: val(tid) }))), { enabled: has(tid), staleTime: liveStaleTime });
@@ -231,6 +241,13 @@ export const useActivity = (tid: Arg<string | undefined>, enabled: Arg<boolean> 
     () => keys.activity(val(tid)),
     () => unwrap(client.GET("/api/threads/{tid}/activity", { params: { path: { tid: val(tid) }, query: { limit: 50 } } })),
     { enabled: () => Boolean(toValue(tid)) && toValue(enabled), staleTime: liveStaleTime },
+  );
+
+export const useActorActivity = (tid: Arg<string | undefined>, actor: Arg<string>) =>
+  useKeyed(
+    () => keys.actorActivity(val(tid), toValue(actor)),
+    () => unwrap(client.GET("/api/threads/{tid}/activity", { params: { path: { tid: val(tid) }, query: { limit: 20, actor: toValue(actor) } } })),
+    { enabled: has(tid), staleTime: liveStaleTime },
   );
 
 export const useMail = (tid: Arg<string | undefined>) =>

@@ -89,18 +89,39 @@ func save(ctx context.Context, q store.DB, deliverableID string, version int, by
 	return q.Gorm(ctx).Create(&rows).Error
 }
 
-// Versions lists a deliverable's versions, newest first, with the publisher's thread number: its
-// own thread, or for a project member the thread of the session it published from.
+// Versions lists a deliverable's versions, newest first, with the publisher's thread number: a
+// run's thread (runPublishers), an employee's own thread, or for a project member the thread of
+// the session it published from.
 func Versions(ctx context.Context, q store.DB, deliverableID string) ([]ArtifactVersion, error) {
 	out := []ArtifactVersion{}
 	err := q.Gorm(ctx).Raw(`SELECT v.*, t.no AS publisher_thread_no FROM (SELECT version, count(*) AS files, sum(size) AS size,
 		min(published_by) AS published_by, min(publisher_id) AS publisher_id, min(created_at) AS created_at
 		FROM at_deliverable_files WHERE deliverable_id = ? GROUP BY version) v
+		LEFT JOIN (?) r ON r.publisher_id = v.publisher_id
 		LEFT JOIN at_employees e ON e.id = v.publisher_id
-		LEFT JOIN at_threads t ON t.id = COALESCE(e.thread_id, (SELECT a.thread_id FROM at_agent_sessions a
+		LEFT JOIN at_threads t ON t.id = COALESCE(r.thread_id, e.thread_id, (SELECT a.thread_id FROM at_agent_sessions a
 			WHERE a.employee_id = e.id AND a.opened_at <= v.created_at ORDER BY a.opened_at DESC LIMIT 1))
-		ORDER BY v.version DESC`, deliverableID).Scan(&out).Error
+		ORDER BY v.version DESC`, deliverableID, runPublishers(ctx, q)).Scan(&out).Error
 	return out, err
+}
+
+// runPublishers maps a sub-agent run that published (publisher_id ar_…) to its thread.
+func runPublishers(ctx context.Context, q store.DB) *gorm.DB {
+	return q.Gorm(ctx).Table("at_agent_runs").Select("id AS publisher_id, thread_id")
+}
+
+// RunPublisherThread is the thread of a version published by a sub-agent run; ErrNotFound when the
+// publisher id is not a run's.
+func RunPublisherThread(ctx context.Context, q store.DB, publisherID string) (string, error) {
+	var ids []string
+	err := q.Gorm(ctx).Table("(?) r", runPublishers(ctx, q)).Where("publisher_id = ?", publisherID).Pluck("thread_id", &ids).Error
+	if err == nil && len(ids) == 0 {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return ids[0], nil
 }
 
 // LoadVersion reads the rows of one version, by path (data only for files kept in the database).

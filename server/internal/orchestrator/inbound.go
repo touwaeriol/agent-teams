@@ -20,7 +20,7 @@ func (o *Orchestrator) HandleOpened(ctx context.Context, m *protocol.SessionOpen
 		if err != nil || s.State == "closed" || int(m.OpenGen) != s.OpenGen {
 			return ignoreMissing(err)
 		}
-		e, err := core.EmployeeByID(ctx, tx, s.EmployeeID)
+		e, err := core.SubjectOf(ctx, tx, s)
 		if err != nil {
 			return err
 		}
@@ -31,7 +31,10 @@ func (o *Orchestrator) HandleOpened(ctx context.Context, m *protocol.SessionOpen
 		if failed {
 			return o.handoff(ctx, tx, e, s, nil)
 		}
-		return o.checkOpened(ctx, tx, e, s, m)
+		if err := o.checkOpened(ctx, tx, e, s, m); err != nil || !e.IsRun() || o.RunOpened == nil {
+			return err
+		}
+		return o.RunOpened(ctx, tx, *e.Run)
 	})
 }
 
@@ -131,7 +134,7 @@ func (o *Orchestrator) HandleState(ctx context.Context, m *protocol.SessionState
 }
 
 func (o *Orchestrator) crashed(ctx context.Context, tx *core.Tx, s core.AgentSession, m *protocol.SessionState) error {
-	e, err := core.EmployeeByID(ctx, tx, s.EmployeeID)
+	e, err := core.SubjectOf(ctx, tx, s)
 	if err != nil {
 		return err
 	}
@@ -185,10 +188,7 @@ func (o *Orchestrator) Reconcile(ctx context.Context, node store.Node, r *protoc
 				return err
 			}
 		}
-		if err := o.closeEnded(ctx, tx, node.ID); err != nil {
-			return err
-		}
-		return o.wakeStalledThreads(ctx, tx, node)
+		return o.closeEnded(ctx, tx, node.ID)
 	})
 }
 
@@ -217,7 +217,7 @@ func (o *Orchestrator) closeStale(ctx context.Context, tx *core.Tx, node store.N
 // resumed, their node slots are freed and the employees stay idle until unarchived.
 func (o *Orchestrator) closeEnded(ctx context.Context, tx *core.Tx, nodeID string) error {
 	var stale []core.AgentSession
-	err := tx.Gorm(ctx).Table("at_agent_sessions a").Select("a.*").Joins("JOIN at_employees e ON e.id = a.employee_id").
+	err := tx.Gorm(ctx).Table("at_agent_sessions a").Select("a.*").Joins("LEFT JOIN at_employees e ON e.id = a.employee_id").
 		Joins("JOIN at_threads t ON t.id = COALESCE(e.thread_id, a.thread_id)").
 		Where("a.node_id = ? AND a.state <> 'closed' AND t.status IN ('done','failed','archived')", nodeID).Find(&stale).Error
 	if err != nil {
@@ -229,7 +229,7 @@ func (o *Orchestrator) closeEnded(ctx context.Context, tx *core.Tx, nodeID strin
 // reconcileOne brings one session in line with the report; a turn that the daemon's
 // restart cut off is resumed. Sessions of finished threads are left to closeEnded.
 func (o *Orchestrator) reconcileOne(ctx context.Context, tx *core.Tx, s core.AgentSession, reported map[string]protocol.SessionReportItem) error {
-	e, err := core.EmployeeByID(ctx, tx, s.EmployeeID)
+	e, err := core.SubjectOf(ctx, tx, s)
 	if err != nil {
 		return err
 	}
@@ -259,6 +259,9 @@ func (o *Orchestrator) reconcileOne(ctx context.Context, tx *core.Tx, s core.Age
 	if err := o.reopenInFlight(ctx, tx, e, s); err != nil {
 		return err
 	}
+	if err := o.flushCutRun(ctx, tx, e); err != nil {
+		return err
+	}
 	if s.State == "turn_running" {
 		return o.resumeCutTurn(ctx, tx, s)
 	}
@@ -273,7 +276,8 @@ const resendAfter = "1 minute"
 // whose message is undelivered but whose command the node lost: expired (offline past expiry,
 // or the epoch changed) or acked over resendAfter ago. Only for an idle session (parked or
 // active): a running turn may still hold its messages. A resend is acked again, so repeated
-// reports do not queue it twice within resendAfter.
+// reports do not queue it twice within resendAfter. A run's session takes one at a time and is
+// marked in a turn, as deliverRun does: later deliveries are held until its turn ends.
 func (o *Orchestrator) resendLost(ctx context.Context, tx *core.Tx, s core.AgentSession, state string) error {
 	if state == "turn_running" || s.NodeID == nil {
 		return nil
@@ -287,12 +291,32 @@ func (o *Orchestrator) resendLost(ctx context.Context, tx *core.Tx, s core.Agent
 	if err != nil {
 		return err
 	}
+	if s.RunID != nil && len(seqs) > 1 {
+		seqs = seqs[:1] // the rest go out at the next idle report
+	}
 	for _, seq := range seqs {
 		if _, err := o.gw.Resend(ctx, tx, *s.NodeID, seq); err != nil {
 			return err
 		}
 	}
-	return nil
+	if s.RunID == nil || len(seqs) == 0 {
+		return nil
+	}
+	return core.SetInTurn(ctx, tx, s.ID, true)
+}
+
+// flushCutRun: a run's turn cut by the restart never reports turn_ended, so what was held for it
+// (the restart note among them) goes once the reopened session is out of a turn.
+func (o *Orchestrator) flushCutRun(ctx context.Context, tx *core.Tx, e core.Employee) error {
+	if !e.IsRun() {
+		return nil
+	}
+	live, err := core.LiveSession(ctx, tx, e.Run.ID)
+	if err != nil || live.InTurn {
+		return ignoreMissing(err)
+	}
+	_, err = o.FlushRun(ctx, tx, *e.Run)
+	return err
 }
 
 func hasPendingOpen(ctx context.Context, tx *core.Tx, s core.AgentSession) bool {

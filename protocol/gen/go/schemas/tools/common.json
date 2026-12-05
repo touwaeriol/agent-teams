@@ -4,31 +4,6 @@
   "title": "ToolCommon",
   "description": "Shared definitions for platform tool inputs and results.",
   "$defs": {
-    "TaskId": {
-      "title": "TaskId",
-      "type": "string",
-      "pattern": "^t[0-9]+$"
-    },
-    "MeetingId": {
-      "title": "MeetingId",
-      "type": "string",
-      "pattern": "^m[0-9]+$"
-    },
-    "GroupName": {
-      "title": "GroupName",
-      "description": "Independent execution group: letters, digits, _ and -; m<digits> is reserved for meeting ids.",
-      "type": "string",
-      "pattern": "^[A-Za-z0-9_-]{1,40}$",
-      "not": {
-        "pattern": "^[mM][0-9]+$"
-      }
-    },
-    "PanelBranch": {
-      "title": "PanelBranch",
-      "description": "Panel branch: panel/<thread no>/<meeting id or group>.",
-      "type": "string",
-      "pattern": "^panel/[0-9]+/[A-Za-z0-9_-]{1,40}$"
-    },
     "QuestionId": {
       "title": "QuestionId",
       "type": "string",
@@ -52,43 +27,6 @@
         "failed",
         "paused",
         "archived"
-      ]
-    },
-    "TaskStatus": {
-      "title": "TaskStatus",
-      "type": "string",
-      "enum": [
-        "pending",
-        "claimed",
-        "running",
-        "review",
-        "decision",
-        "merging",
-        "done",
-        "failed",
-        "cancelled",
-        "blocked"
-      ]
-    },
-    "DepWait": {
-      "title": "DepWait",
-      "description": "When a task's depends_on unlock it: submitted (a soft dependency, as soon as each is handed in) or done (a hard one, once each is reviewed and merged).",
-      "type": "string",
-      "enum": [
-        "submitted",
-        "done"
-      ]
-    },
-    "TaskKind": {
-      "title": "TaskKind",
-      "type": "string",
-      "enum": [
-        "work",
-        "fix",
-        "review",
-        "decision",
-        "test",
-        "meeting"
       ]
     },
     "PlanStepStatus": {
@@ -126,89 +64,6 @@
         "error",
         "done"
       ]
-    },
-    "TaskSummary": {
-      "title": "TaskSummary",
-      "type": "object",
-      "required": [
-        "task_id",
-        "status",
-        "instruction"
-      ],
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        },
-        "assignee": {
-          "type": "string"
-        },
-        "claimed_by": {
-          "type": "string"
-        },
-        "main": {
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/TaskKind"
-        },
-        "status": {
-          "$ref": "#/$defs/TaskStatus"
-        },
-        "instruction": {
-          "type": "string"
-        },
-        "depends_on": {
-          "description": "Tasks this one waits for; absent = none.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/TaskId"
-          }
-        },
-        "dep_wait": {
-          "$ref": "#/$defs/DepWait"
-        },
-        "agent": {
-          "description": "Agent the task is bound to (role agent id or runtime); absent = any.",
-          "type": "string"
-        },
-        "model": {
-          "description": "Model the task's session uses; absent = the usual order.",
-          "type": "string"
-        },
-        "group": {
-          "description": "Independent execution group.",
-          "type": "string"
-        },
-        "meeting_id": {
-          "description": "Meeting this attendance task belongs to.",
-          "type": "string"
-        },
-        "target_branch": {
-          "description": "Panel branch the task works on.",
-          "type": "string"
-        }
-      }
-    },
-    "TaskOutcome": {
-      "title": "TaskOutcome",
-      "description": "Final state of a task that was waited on.",
-      "type": "object",
-      "required": [
-        "task_id",
-        "status",
-        "result"
-      ],
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        },
-        "status": {
-          "$ref": "#/$defs/TaskStatus"
-        },
-        "result": {
-          "type": "string"
-        }
-      }
     },
     "QuestionAnswer": {
       "title": "QuestionAnswer",

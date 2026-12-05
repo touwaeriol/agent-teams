@@ -2282,6 +2282,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/threads/{tid}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The thread's sub-agent runs */
+        get: operations["list-agents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/threads/{tid}/agents/{handle}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get-agent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/threads/{tid}/agents/{handle}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a run (the lead gets its result event) */
+        post: operations["cancel-agent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/threads/{tid}/agents/{handle}/message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a message to a run as the user (the lead gets a copy) */
+        post: operations["message-agent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/threads/{tid}/archive": {
         parameters: {
             query?: never;
@@ -2395,23 +2462,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["update-main-task"];
-        trace?: never;
-    };
-    "/api/threads/{tid}/meetings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Review meetings of a thread */
-        get: operations["list-meetings"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/threads/{tid}/members": {
@@ -2552,43 +2602,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Task pool board */
+        /** The tasks of a thread from before sub-agents (read only) */
         get: operations["list-tasks"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/threads/{tid}/tasks/{task}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["cancel-task"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/threads/{tid}/tasks/{task}/retry": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Put a failed, blocked or cancelled task back into the pool */
-        post: operations["retry-task"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2976,6 +2993,129 @@ export interface components {
             role: "admin" | "user";
             /** Format: int64 */
             running_tasks: number;
+        };
+        AgentCancelInputBody: {
+            reason?: string;
+        };
+        AgentCheck: {
+            command: string;
+            ok: boolean;
+            summary?: string;
+        };
+        AgentMessageInputBody: {
+            /** @description Attachment ids of the thread's project */
+            attachments?: string[] | null;
+            content: string;
+        };
+        AgentResult: {
+            attachments?: string[] | null;
+            branch?: string;
+            checks?: components["schemas"]["AgentCheck"][] | null;
+            commits?: {
+                [key: string]: string;
+            };
+            data?: unknown;
+            deliverables?: string[] | null;
+            error_kind?: string;
+            files_changed?: string[] | null;
+            handle: string;
+            schema_error?: string;
+            status: string;
+            summary?: string;
+            usage?: components["schemas"]["AgentUsage"];
+        };
+        AgentRunDetail: {
+            /** Format: int64 */
+            attempts: number;
+            branch: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            def_kind: "employee" | "role";
+            def_name: string;
+            error_kind: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            group: string;
+            handle: string;
+            id: string;
+            inputs: components["schemas"]["RunInputs"];
+            instruction: string;
+            /** @description merge_branch merged the run's branch into the thread branch */
+            merged: boolean;
+            model: string;
+            node_id: string | null;
+            node_name: string;
+            output_tail: string;
+            progress: string;
+            queue_reason: string;
+            read_only: boolean;
+            repos: components["schemas"]["RunRepo"][] | null;
+            /** @description Once final (or reported): summary, commits, checks */
+            result?: components["schemas"]["AgentResult"];
+            runtime: string;
+            /** @description Live output: GET /api/sessions/{sid}/stream */
+            session_id: string | null;
+            /** Format: date-time */
+            started_at: string | null;
+            /** @enum {string} */
+            status: "queued" | "starting" | "running" | "interrupted" | "completed" | "failed" | "cancelled" | "timed_out";
+            /** Format: date-time */
+            timeout_at: string | null;
+            /** Format: int64 */
+            timeout_min: number;
+            title: string;
+        };
+        AgentRunList: {
+            items: components["schemas"]["AgentRunView"][] | null;
+        };
+        AgentRunView: {
+            /** Format: int64 */
+            attempts: number;
+            branch: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            def_kind: "employee" | "role";
+            def_name: string;
+            error_kind: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            group: string;
+            handle: string;
+            id: string;
+            /** @description merge_branch merged the run's branch into the thread branch */
+            merged: boolean;
+            model: string;
+            node_id: string | null;
+            node_name: string;
+            progress: string;
+            queue_reason: string;
+            read_only: boolean;
+            /** @description Once final (or reported): summary, commits, checks */
+            result?: components["schemas"]["AgentResult"];
+            runtime: string;
+            /** @description Live output: GET /api/sessions/{sid}/stream */
+            session_id: string | null;
+            /** Format: date-time */
+            started_at: string | null;
+            /** @enum {string} */
+            status: "queued" | "starting" | "running" | "interrupted" | "completed" | "failed" | "cancelled" | "timed_out";
+            /** Format: date-time */
+            timeout_at: string | null;
+            /** Format: int64 */
+            timeout_min: number;
+            title: string;
+        };
+        AgentUsage: {
+            /** Format: double */
+            cost_usd?: number;
+            /** Format: int64 */
+            duration_s?: number;
+            /** Format: int64 */
+            input_tokens?: number;
+            /** Format: int64 */
+            output_tokens?: number;
         };
         AnswerChoice: {
             /** @description Free text typed into 其他 */
@@ -3436,11 +3576,6 @@ export interface components {
             url: string;
         };
         Delivery: {
-            /**
-             * @description lead_first: the thread lead decides permission requests and asks the user when unsure; user: every request asks the user
-             * @enum {string}
-             */
-            approval_routing: "lead_first" | "user";
             /** Format: int64 */
             approval_timeout_s: number | null;
             ci: components["schemas"]["CISettings"];
@@ -3455,8 +3590,6 @@ export interface components {
             notify_on_ask: boolean;
         };
         DeliveryPatch: {
-            /** @enum {string} */
-            approval_routing?: "lead_first" | "user";
             /** Format: int64 */
             approval_timeout_s?: number;
             ci?: components["schemas"]["CIPatch"];
@@ -3548,7 +3681,6 @@ export interface components {
             agent_id: string;
             /** @description In a thread's member list: the member's claimed or running task is in another thread (thread_no names it); false elsewhere */
             busy_elsewhere: boolean;
-            current_task: components["schemas"]["TaskView"];
             id: string;
             /**
              * Format: int64
@@ -3702,15 +3834,13 @@ export interface components {
             /** @description What the step does and how it is accepted */
             instructions?: string;
             /**
-             * @description work = does the step; review / decision = checks the previous step's result; approval = waits for the user's confirmation; meeting = the reviewers meet and merge the candidates
+             * @description work = does the step; review / decision = checks the previous step's result; approval = waits for the user's confirmation
              * @enum {string}
              */
-            kind?: "work" | "review" | "decision" | "approval" | "meeting";
-            /** @description meeting: who writes, hosts and lands the result */
-            meet?: components["schemas"]["StepMeet"];
+            kind?: "work" | "review" | "decision" | "approval";
             /** @description Model of the step's tasks; '' = the usual order */
             model?: string;
-            /** @description work / review: done independently by several members (one group) */
+            /** @description work / review: done independently by several subagents (one group label) */
             multi?: components["schemas"]["StepMulti"];
             name: string;
             /** @description 可选步骤，组长按需执行 */
@@ -4089,101 +4219,6 @@ export interface components {
             ready: boolean;
             servers: components["schemas"]["Server"][] | null;
         };
-        MeetingAdopt: {
-            from: string;
-            what: string;
-        };
-        MeetingAttendeeView: {
-            /** @description The member ('' until the meeting is ready) */
-            name: string;
-            /**
-             * Format: int64
-             * @description Messages it sent
-             */
-            said: number;
-            /** @description As given: a member name, or tX for whoever does task tX */
-            spec: string;
-            /** @enum {string} */
-            state: "waiting" | "present" | "left" | "absent" | "";
-            /** @description Its meeting task */
-            task_id: string;
-        };
-        MeetingCandidate: {
-            cons?: string;
-            label?: string;
-            pros?: string;
-            ref: string;
-            /** Format: double */
-            score?: number;
-        };
-        MeetingDrop: {
-            member?: string;
-            reason: string;
-            task?: string;
-        };
-        MeetingRef: {
-            branch?: string;
-            deliverable?: string;
-            sha?: string;
-            task?: string;
-        };
-        MeetingResult: {
-            adopt?: components["schemas"]["MeetingAdopt"][] | null;
-            base?: string;
-            candidates?: components["schemas"]["MeetingCandidate"][] | null;
-            conclusion?: string;
-            disputes?: string[] | null;
-            landing_task?: string;
-            panel_branch?: string;
-            reason?: string;
-            /** @enum {string} */
-            synth?: "merge" | "as_is" | "none" | "";
-        };
-        MeetingView: {
-            /** Format: date-time */
-            created_at: string;
-            created_by: string;
-            /**
-             * Format: date-time
-             * @description End of gathering while gathering, then end of the talk
-             */
-            deadline: string | null;
-            dropped: components["schemas"]["MeetingDrop"][] | null;
-            /** Format: int64 */
-            gather_min: number;
-            /** @description Member name, lead, or tX before the meeting is ready */
-            host: string;
-            id: string;
-            lander: string;
-            /** Format: date-time */
-            last_said_at: string | null;
-            main_task_id: string | null;
-            /** Format: int64 */
-            max_minutes: number;
-            /** Format: int64 */
-            max_turns: number;
-            /** Format: date-time */
-            opened_at: string | null;
-            /** @description The panel branch that lands or absorbs the meeting's candidates ('' when none) */
-            panel_branch: string;
-            /** @description State of panel_branch: open, merged or dropped ('' when none) */
-            panel_state: string;
-            participants: components["schemas"]["MeetingAttendeeView"][] | null;
-            /** @description The review record deliverable ('' until it ends) */
-            record_id: string;
-            refs: components["schemas"]["MeetingRef"][] | null;
-            result: components["schemas"]["MeetingResult"];
-            /** @description One attendee closes the meeting alone */
-            solo: boolean;
-            /** @enum {string} */
-            state: "waiting" | "gathering" | "open" | "closing" | "done" | "cancelled" | "timeout";
-            /** Format: int64 */
-            thread_no: number;
-            topic: string;
-            wait_for: string[] | null;
-            /** @description Member name, or tX before the meeting is ready */
-            writer: string;
-        };
         MemberMessageInputBody: {
             content: string;
         };
@@ -4271,9 +4306,9 @@ export interface components {
             created_at: string;
             /** Format: int64 */
             id: number;
-            /** @description chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay, meeting). */
+            /** @description chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay). */
             kind: string;
-            /** @description Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|meeting|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, meeting_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text. */
+            /** @description Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text. */
             meta: {
                 [key: string]: unknown;
             };
@@ -4580,6 +4615,15 @@ export interface components {
             usage_supported: boolean;
             version: string;
         };
+        OfficeRun: {
+            /** @enum {string} */
+            def_kind: "employee" | "role";
+            def_name: string;
+            handle: string;
+            status: string;
+            /** Format: int64 */
+            thread_no: number;
+        };
         OfficeSnapshot: {
             board: components["schemas"]["Board"];
             /** @description By thread number */
@@ -4593,6 +4637,8 @@ export interface components {
             layout_version: string;
             merge_queue: components["schemas"]["MergeEntryView"][] | null;
             nodes: components["schemas"]["NodeBrief"][] | null;
+            /** @description Sub-agent runs not in a final state (desk tags) */
+            runs: components["schemas"]["OfficeRun"][] | null;
             threads: components["schemas"]["ThreadView"][] | null;
         };
         OpenPRInputBody: {
@@ -4725,6 +4771,11 @@ export interface components {
             servers: components["schemas"]["ProjectServerView"][] | null;
         };
         ProjectUpdate: {
+            /**
+             * Format: int64
+             * @description Sub-agent runs per thread at once
+             */
+            agent_runs_per_thread?: number;
             archived?: boolean;
             auto_approve?: boolean;
             auto_resume?: boolean;
@@ -4770,6 +4821,11 @@ export interface components {
             turns: number;
         };
         ProjectView: {
+            /**
+             * Format: int64
+             * @description Sub-agent runs a thread may have running at once; more queue (default 8)
+             */
+            agent_runs_per_thread: number;
             archived: boolean;
             auto_approve: boolean;
             /** @description Continue threads paused by a usage limit once it resets */
@@ -5027,7 +5083,6 @@ export interface components {
             description: string;
             disallowed_tools: string[] | null;
             effort: string;
-            gate: string;
             /** @description Platform commands (model, status…) the role's chats do not offer */
             hidden_commands?: string[] | null;
             id: string;
@@ -5050,7 +5105,7 @@ export interface components {
              * @enum {string}
              */
             permission_mode?: "bypass" | "ask";
-            /** @description Omitted: defaults to true for gate review/decision */
+            /** @description Read-only role (reviewers): never writes, never pushes. Omitted: false */
             read_only?: boolean | null;
             role: string;
             /**
@@ -5132,6 +5187,16 @@ export interface components {
              */
             planned_at: string | null;
             schedule_id: string;
+        };
+        RunInputs: {
+            deliverables?: string[] | null;
+            files?: string[] | null;
+            from_agents?: string[] | null;
+        };
+        RunRepo: {
+            base: string;
+            base_sha?: string;
+            repo: string;
         };
         RuntimeInfo: {
             /**
@@ -5222,7 +5287,7 @@ export interface components {
             created_by: "user" | "coordinator" | "lead" | "member";
             /** @description Recurring schedules: five fields or a descriptor (@daily); empty for once */
             cron: string;
-            /** @description Member schedules: the member's name */
+            /** @description Member schedules: the member's name (a sub-agent's handle) */
             employee: string | null;
             /** @description Member schedules: the member woken */
             employee_id: string | null;
@@ -5257,14 +5322,16 @@ export interface components {
             run_at: string | null;
             /** Format: int64 */
             run_count: number;
+            /** @description A sub-agent's own wake-up: the run woken (instead of employee and task) */
+            run_id: string | null;
             /** @enum {string} */
             status: "active" | "done" | "cancelled" | "missed";
             /**
-             * @description Who is woken: the project coordinator, a thread's lead or a member (bound to its task)
+             * @description Who is woken: the project coordinator, a thread's lead or a sub-agent (its own wake-up)
              * @enum {string}
              */
             target: "coordinator" | "lead" | "member";
-            /** @description Member schedules: the task it is bound to (it ends with the task) */
+            /** @description Member schedules from before sub-agents: the task it was bound to */
             task_id: string | null;
             thread_id: string | null;
             /** Format: int64 */
@@ -5582,15 +5649,6 @@ export interface components {
             valid: boolean;
             version: string;
         };
-        StepMeet: {
-            host?: string;
-            lander?: string;
-            /** Format: int64 */
-            max_minutes?: number;
-            /** Format: int64 */
-            max_turns?: number;
-            writer?: string;
-        };
         StepMulti: {
             agents?: string[] | null;
             /** Format: int64 */
@@ -5615,13 +5673,11 @@ export interface components {
             depends_on: string[] | null;
             /** Format: date-time */
             finished_at: string | null;
-            group: string;
             head_sha: string;
             id: string;
             instruction: string;
             kind: string;
             main_task_id: string | null;
-            meeting_id: string;
             model: string;
             parent: string;
             /** Format: int64 */
@@ -5629,10 +5685,8 @@ export interface components {
             role: string;
             status: string;
             summary: string;
-            target_branch: string;
             /** Format: int64 */
             thread_no: number;
-            verdict: string;
         };
         TempPasswordOutputBody: {
             /** @description Shown once; the user must change it after signing in */
@@ -12065,6 +12119,8 @@ export interface operations {
             query?: {
                 before?: string;
                 limit?: number;
+                /** @description Only this employee's or sub-agent's (handle) activity */
+                actor?: string;
             };
             header?: never;
             path: {
@@ -12081,6 +12137,145 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "list-agents": {
+        parameters: {
+            query?: {
+                /** @description Comma separated statuses */
+                status?: string;
+                group?: string;
+            };
+            header?: never;
+            path: {
+                tid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "get-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tid: string;
+                handle: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "cancel-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tid: string;
+                handle: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentCancelInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "message-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tid: string;
+                handle: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentMessageInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunView"];
                 };
             };
             /** @description Error */
@@ -12314,37 +12509,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MainTaskView"][] | null;
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "list-meetings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MeetingView"][] | null;
                 };
             };
             /** @description Error */
@@ -12676,70 +12840,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskView"][] | null;
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "cancel-task": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tid: string;
-                task: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskView"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "retry-task": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tid: string;
-                task: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskView"];
                 };
             };
             /** @description Error */

@@ -5,9 +5,10 @@ import { phaseLine, type PhaseInput } from "@/lib/phase";
 import { neighbours } from "@/lib/threadList";
 import { THREAD_VIEWS, type ThreadViewId } from "../threadMenu";
 
-/** The view a URL segment names (/threads/:no/:tab), or none (just the chat). */
+/** The view a URL segment names (/threads/:no/:tab), or none (just the chat); old 任务 links open 子代理. */
 export function detailViewOf(value: unknown): ThreadViewId | null {
-  return THREAD_VIEWS.find(([id]) => id === value)?.[0] ?? null;
+  const id = value === "tasks" ? "agents" : value;
+  return THREAD_VIEWS.find(([v]) => v === id)?.[0] ?? null;
 }
 
 /**

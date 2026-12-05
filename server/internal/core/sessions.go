@@ -2,8 +2,8 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
-	"errors"
 
 	"gorm.io/gorm"
 
@@ -22,14 +22,22 @@ func LockSession(ctx context.Context, tx *Tx, id string) (AgentSession, error) {
 	return take[AgentSession](sessions(ctx, tx).Clauses(ForUpdate).Where("id = ?", id))
 }
 
-// LiveSession returns the employee's session that is not closed.
-func LiveSession(ctx context.Context, q DB, employeeID string) (AgentSession, error) {
-	return take[AgentSession](sessions(ctx, q).Where("employee_id = ? AND state <> 'closed'", employeeID))
+// LiveSession returns the subject's session that is not closed. subjectID is an employee id
+// (em_…) or a run id (ar_…, a run's Subject): the two never collide.
+func LiveSession(ctx context.Context, q DB, subjectID string) (AgentSession, error) {
+	return take[AgentSession](sessions(ctx, q).Where("(employee_id = ? OR run_id = ?) AND state <> 'closed'", subjectID, subjectID))
 }
 
-// LatestSession returns the employee's most recent session (closed or not).
-func LatestSession(ctx context.Context, q DB, employeeID string) (AgentSession, error) {
-	return take[AgentSession](sessions(ctx, q).Where("employee_id = ?", employeeID).Order("opened_at DESC"))
+// LatestSession returns the subject's most recent session (closed or not), as LiveSession.
+func LatestSession(ctx context.Context, q DB, subjectID string) (AgentSession, error) {
+	return take[AgentSession](sessions(ctx, q).Where("employee_id = ? OR run_id = ?", subjectID, subjectID).Order("opened_at DESC"))
+}
+
+// LiveMemberSessions lists the members' employee sessions that are not closed: the task
+// mechanism's resident members, which nothing feeds any more since it was retired (#119).
+func LiveMemberSessions(ctx context.Context, q DB) ([]AgentSession, error) {
+	return find[AgentSession](sessions(ctx, q).Where(`state <> 'closed' AND run_id IS NULL
+		AND employee_id IN (SELECT id FROM at_employees WHERE tier = 'member')`))
 }
 
 // NodeLiveSessions lists the sessions that are not closed on a node.
@@ -44,7 +52,8 @@ func ActiveSessionCount(ctx context.Context, q DB, nodeID string) (int, error) {
 
 // NewSession is what InsertSession stores.
 type NewSession struct {
-	EmployeeID     string
+	EmployeeID     string  // '' when RunID is set
+	RunID          *string // a sub-agent run's session
 	NodeID         string
 	Runtime        string
 	Cwd            string
@@ -56,7 +65,7 @@ type NewSession struct {
 // InsertSession creates a logical session at open_gen 1.
 func InsertSession(ctx context.Context, tx *Tx, n NewSession) (AgentSession, error) {
 	id := NewID("s")
-	err := tx.Gorm(ctx).Table("at_agent_sessions").Create(map[string]any{"id": id, "employee_id": n.EmployeeID,
+	err := tx.Gorm(ctx).Table("at_agent_sessions").Create(map[string]any{"id": id, "employee_id": nilIfEmpty(n.EmployeeID), "run_id": n.RunID,
 		"node_id": n.NodeID, "runtime": n.Runtime, "cwd": n.Cwd, "branch": n.Branch, "state": "opening", "open_gen": 1,
 		"permission_mode": n.PermissionMode, "thread_id": n.ThreadID}).Error
 	if err != nil {
@@ -101,10 +110,16 @@ func openSession(ctx context.Context, tx *Tx, id string) *gorm.DB {
 }
 
 // SetSessionState records the node-reported session state; a session that is not active runs
-// no turn.
+// no turn. A run's session is marked in a turn with its open (orchestrator turnStarts): opening
+// and the slot wait (queued) keep the mark while the session is still opening, a turn_running
+// keeps it too.
 func SetSessionState(ctx context.Context, tx *Tx, id, state string) error {
 	set := map[string]any{"state": state, "last_active_at": gorm.Expr("now()")}
-	if state != "active" {
+	switch state {
+	case "active", "turn_running":
+	case "opening", "queued":
+		set["in_turn"] = gorm.Expr("in_turn AND state IN ('opening','queued')")
+	default:
 		set["in_turn"] = false
 	}
 	if err := Changed(openSession(ctx, tx, id).Updates(set)); err != nil {
@@ -164,7 +179,8 @@ func TouchSessionEvent(ctx context.Context, tx *Tx, id string, eventNo int64) (b
 	return res.RowsAffected > 0, res.Error
 }
 
-// SessionContext is a session with its employee and the project owner.
+// SessionContext is a session with its employee (a run's Subject for a run's session) and the
+// project owner.
 type SessionContext struct {
 	Session  AgentSession
 	Employee Employee
@@ -178,90 +194,20 @@ func SessionContextOf(ctx context.Context, q DB, sessionID string) (SessionConte
 	if sc.Session, err = SessionByID(ctx, q, sessionID); err != nil {
 		return sc, err
 	}
+	if sc.Session.RunID != nil { // a sub-agent run's session runs as the run's Subject
+		run, err := take[AgentRun](agentRuns(ctx, q).Where("id = ?", *sc.Session.RunID))
+		sc.Employee, sc.OwnerID = run.Subject(), run.UserID
+		return sc, err
+	}
 	if sc.Employee, err = EmployeeByID(ctx, q, sc.Session.EmployeeID); err != nil {
 		return sc, err
 	}
 	if sc.Employee.ProjectMember() && sc.Session.ThreadID != nil {
-		// A project member's session acts in the thread it was opened in, even after the member
-		// moved on (the tail of a closed session): conversation, usage and activity stay there.
+		// A project member's (pre-#119) session acts in the thread it was opened in.
 		sc.Employee.CurrentThreadID = sc.Session.ThreadID
 	}
 	sc.OwnerID, err = ProjectOwner(ctx, q, sc.Employee.ProjectID)
 	return sc, err
-}
-
-// SessionTask is the employee's current task when it belongs to the session: a project member's
-// session of another thread (closed when it moved) has nothing to do with the task it has now.
-func SessionTask(ctx context.Context, q DB, sc SessionContext) (Task, error) {
-	task, err := CurrentTaskOf(ctx, q, sc.Employee)
-	if err != nil {
-		return task, err
-	}
-	if sc.Employee.ProjectMember() && sc.Session.ThreadID != nil && *sc.Session.ThreadID != task.ConversationID {
-		return task, ErrNotFound
-	}
-	return task, nil
-}
-
-// HasBlockedTask reports whether member e has a TurnEnded-blocked task (status = 'blocked' and
-// nudges > 0) in live threadID (matching taskID when non-empty) and holds no claimed or running
-// task now.
-func HasBlockedTask(ctx context.Context, q DB, e Employee, threadID, taskID string) (bool, error) {
-	g, ok, err := blockedTask(ctx, q, e, threadID, taskID)
-	if err != nil || !ok {
-		return false, err
-	}
-	n, err := count(g)
-	return n > 0, err
-}
-
-// LockBlockedTask locks FOR UPDATE member e's TurnEnded-blocked task in live threadID (matching
-// taskID when non-empty, else the newest claimed one); ErrNotFound when there is none or e holds a
-// claimed/running task. Lock the project row first when emitting events on the task.
-func LockBlockedTask(ctx context.Context, tx *Tx, e Employee, threadID, taskID string) (Task, error) {
-	g, ok, err := blockedTask(ctx, tx, e, threadID, taskID)
-	if err != nil {
-		return Task{}, err
-	}
-	if !ok {
-		return Task{}, ErrNotFound
-	}
-	return take[Task](g.Clauses(ForUpdate).Order("claimed_at DESC"))
-}
-
-func blockedTask(ctx context.Context, q DB, e Employee, threadID, taskID string) (*gorm.DB, bool, error) {
-	if e.Tier != "member" || threadID == "" {
-		return nil, false, nil
-	}
-	if _, err := CurrentTaskOf(ctx, q, e); err == nil {
-		return nil, false, nil
-	} else if !errors.Is(err, ErrNotFound) {
-		return nil, false, err
-	}
-	g := tasks(ctx, q).
-		Where("thread_id = ? AND claimed_by = ? AND status = 'blocked' AND nudges > 0", threadID, e.Name).
-		Where("thread_id IN (SELECT id FROM at_threads WHERE id = ? AND status NOT IN ('done','failed','archived'))", threadID)
-	if taskID != "" {
-		g = g.Where("id = ?", taskID)
-	}
-	if e.ProjectMember() {
-		g = g.Where("NOT EXISTS (SELECT 1 FROM at_employees l WHERE l.thread_id = at_tasks.thread_id AND l.name = at_tasks.claimed_by)")
-	}
-	return g, true, nil
-}
-
-// SessionThread returns the thread a live member session acts in (nil when closed or not a member).
-func SessionThread(sc SessionContext) *string {
-	if sc.Employee.Tier != "member" || sc.Session.State == "closed" {
-		return nil
-	}
-	if !sc.Employee.ProjectMember() {
-		return sc.Employee.WorkThreadID()
-	}
-	if sc.Session.ThreadID != nil {
-		return sc.Session.ThreadID
-	}
-	return sc.Employee.CurrentThreadID
 }
 
 // ProjectOwner returns the id of the user who owns a project.
@@ -270,10 +216,11 @@ func ProjectOwner(ctx context.Context, q DB, projectID string) (string, error) {
 	return p.UserID, err
 }
 
-// liveSessionsJoined selects live sessions through their employee (alias e).
+// liveSessionsJoined selects live sessions through their subject: the employee (alias e) or the
+// sub-agent run (alias r).
 func liveSessionsJoined(ctx context.Context, q DB) *gorm.DB {
-	return q.Gorm(ctx).Table("at_agent_sessions a").Select("a.*").Joins("JOIN at_employees e ON e.id = a.employee_id").
-		Where("a.state <> 'closed'")
+	return q.Gorm(ctx).Table("at_agent_sessions a").Select("a.*").Joins("LEFT JOIN at_employees e ON e.id = a.employee_id").
+		Joins("LEFT JOIN at_agent_runs r ON r.id = a.run_id").Where("a.state <> 'closed'")
 }
 
 // ThreadLiveSessions lists the live sessions of a thread's employees and the sessions project
@@ -284,12 +231,12 @@ func ThreadLiveSessions(ctx context.Context, q DB, threadID string) ([]AgentSess
 
 // ProjectLiveSessions lists the live sessions of a project.
 func ProjectLiveSessions(ctx context.Context, q DB, projectID string) ([]AgentSession, error) {
-	return find[AgentSession](liveSessionsJoined(ctx, q).Where("e.project_id = ?", projectID))
+	return find[AgentSession](liveSessionsJoined(ctx, q).Where("COALESCE(e.project_id, r.project_id) = ?", projectID))
 }
 
 // UserLiveSessions lists the live sessions of all of a user's projects.
 func UserLiveSessions(ctx context.Context, q DB, userID string) ([]AgentSession, error) {
-	return find[AgentSession](liveSessionsJoined(ctx, q).Joins("JOIN at_projects p ON p.id = e.project_id").
+	return find[AgentSession](liveSessionsJoined(ctx, q).Joins("JOIN at_projects p ON p.id = COALESCE(e.project_id, r.project_id)").
 		Where("p.user_id = ?", userID))
 }
 
@@ -306,16 +253,11 @@ func RecordContext(ctx context.Context, tx *Tx, id string, used, max int) error 
 	return openSession(ctx, tx, id).Updates(map[string]any{"context_used": used, "context_max": max}).Error
 }
 
-// CountTaskBrief counts a task brief that reached the session (clear_after_tasks).
-func CountTaskBrief(ctx context.Context, tx *Tx, id string) error {
-	return openSession(ctx, tx, id).Update("tasks_done", gorm.Expr("tasks_done + 1")).Error
-}
-
 // LastContextWindow is the context window the employee's latest session of this runtime reported
 // (tokens; nil when none did): session.open's window_tokens (shared-members.md §5.1).
 func LastContextWindow(ctx context.Context, q DB, employeeID, runtime string) (*int, error) {
 	var max []int
-	err := q.Gorm(ctx).Table("at_agent_sessions").Where("employee_id = ? AND runtime = ? AND context_max > 0", employeeID, runtime).
+	err := q.Gorm(ctx).Table("at_agent_sessions").Where("(employee_id = ? OR run_id = ?) AND runtime = ? AND context_max > 0", employeeID, employeeID, runtime).
 		Order("opened_at DESC").Limit(1).Pluck("context_max", &max).Error
 	if err != nil || len(max) == 0 {
 		return nil, err
@@ -334,9 +276,9 @@ func SetSessionDigest(ctx context.Context, q DB, sessionID, digest string) error
 func LatestSessionDigest(ctx context.Context, q DB, employeeID string) (string, error) {
 	var digests []string
 	err := q.Gorm(ctx).Raw(`SELECT s.digest FROM at_agent_sessions s
-		WHERE s.employee_id = ? AND s.digest <> ''
-		AND s.cwd = (SELECT l.cwd FROM at_agent_sessions l WHERE l.employee_id = s.employee_id ORDER BY l.opened_at DESC LIMIT 1)
-		ORDER BY s.opened_at DESC LIMIT 1`, employeeID).Scan(&digests).Error
+		WHERE (s.employee_id = @id OR s.run_id = @id) AND s.digest <> ''
+		AND s.cwd = (SELECT l.cwd FROM at_agent_sessions l WHERE l.employee_id = @id OR l.run_id = @id ORDER BY l.opened_at DESC LIMIT 1)
+		ORDER BY s.opened_at DESC LIMIT 1`, sql.Named("id", employeeID)).Scan(&digests).Error
 	if err != nil || len(digests) == 0 {
 		return "", err
 	}

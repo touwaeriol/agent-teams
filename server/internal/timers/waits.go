@@ -53,13 +53,6 @@ func RecordLimit(ctx context.Context, tx *core.Tx, orch *orchestrator.Orchestrat
 	return orch.Pause(ctx, tx, t, PauseReason)
 }
 
-// Waiting reports whether the employee is waiting for a usage limit to reset (no nudges then).
-func Waiting(ctx context.Context, q core.DB, employeeID string) (bool, error) {
-	var n int64
-	err := q.Gorm(ctx).Table("at_rate_limit_waits").Where("employee_id = ?", employeeID).Count(&n).Error
-	return n > 0, err
-}
-
 // LimitResetAt is the latest reset time among a thread's waiting employees (nil = none).
 func LimitResetAt(ctx context.Context, q core.DB, threadID string) (*time.Time, error) {
 	var at *time.Time

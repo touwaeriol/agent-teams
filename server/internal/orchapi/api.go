@@ -17,6 +17,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/gin-gonic/gin"
 
+	"github.com/touwaeriol/agent-teams/server/internal/agentrun"
 	"github.com/touwaeriol/agent-teams/server/internal/approvals"
 	"github.com/touwaeriol/agent-teams/server/internal/artifacts"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -26,7 +27,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/httpapi"
 	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
-	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/toolsvc"
 )
@@ -41,6 +41,8 @@ type API struct {
 	publicURL      string
 	// running session-move uploads (moves.go)
 	moveUploads *moveUploads
+	// the sub-agent run engine (agents.go)
+	runs RunOps
 }
 
 // New returns the API for an engine.
@@ -58,7 +60,7 @@ func (a *API) Register(api huma.API, r gin.IRoutes) {
 	a.registerConversations(api)
 	a.registerThreads(api)
 	a.registerTasks(api)
-	a.registerMeetings(api)
+	a.registerAgents(api)
 	a.registerProjectViews(api)
 	a.registerDeliverables(api)
 	a.registerFiles(api, r)
@@ -121,6 +123,9 @@ var errorMap = []struct {
 	code   string
 }{
 	{core.ErrNotFound, 404, "not_found"},
+	{agentrun.ErrUnknownAgent, 404, "not_found"},
+	{agentrun.ErrFinal, 409, "agent_final"},
+	{core.ErrConflict, 409, "conflict"},
 	{blobstore.ErrNotConfigured, 503, "storage_unavailable"},
 	{core.ErrAttachmentExpired, 410, "attachment_expired"},
 	{store.ErrNotFound, 404, "not_found"},
@@ -163,8 +168,6 @@ var errorMap = []struct {
 	{toolsvc.ErrAnswered, 409, "already_answered"},
 	{toolsvc.ErrNotForUser, 409, "not_for_user"},
 	{toolsvc.ErrBadAnswer, 422, "validation"},
-	{scheduler.ErrTaskState, 409, "task_state"},
-	{scheduler.ErrDepEnded, 409, "dependency_ended"},
 	{core.ErrTaskDone, 409, "task_state"},
 	{orchestrator.ErrFixedModel, 409, "model_fixed"},
 	{orchestrator.ErrNotSession, 409, "not_session"},

@@ -96,8 +96,8 @@ func TestStructuredAskUser(t *testing.T) {
 }
 
 // TestChatCards: the lead's TodoWrite list is one card updated in place until it is all done,
-// then a new list starts a new card; members' lists stay out of the chat; ExitPlanMode plans
-// and published deliverables become cards too.
+// then a new list starts a new card; a run's list and plan stay out of the chat; the lead's
+// ExitPlanMode plan and published deliverables become cards too.
 func TestChatCards(t *testing.T) {
 	tm := startTeam(t)
 	todos := func(a *fakeAgent, states ...string) {
@@ -119,13 +119,14 @@ func TestChatCards(t *testing.T) {
 	todos(tm.lead, "pending")
 	eventually(t, "new list after a finished one", func() bool { return len(ofKind(tm.threadMessages(t), "todos")) == 2 })
 	todos(tm.dev, "in_progress")
-	tm.dev.event("plan", func(ev *protocol.SessionEvent) { p := "# 计划\n\n1. 先写测试"; ev.Plan = &p })
+	tm.dev.event("plan", func(ev *protocol.SessionEvent) { p := "# 运行计划"; ev.Plan = &p })
+	tm.lead.event("plan", func(ev *protocol.SessionEvent) { p := "# 计划\n\n1. 先写测试"; ev.Plan = &p })
 	eventually(t, "plan card", func() bool { return len(ofKind(tm.threadMessages(t), "plan")) == 1 })
 	if cards := ofKind(tm.threadMessages(t), "todos"); len(cards) != 2 {
-		t.Fatalf("member todos must stay out of the chat: %+v", cards)
+		t.Fatalf("a run's todos must stay out of the chat: %+v", cards)
 	}
 	plan := ofKind(tm.threadMessages(t), "plan")[0]
-	if plan.Author != "dev-1" || plan.Role != "system" || !strings.Contains(plan.Content, "先写测试") {
+	if plan.Author != "lead-1" || plan.Role != "system" || !strings.Contains(plan.Content, "先写测试") {
 		t.Fatalf("plan %+v", plan)
 	}
 	tm.lead.mustCall("publish_deliverable", map[string]string{"kind": "doc", "title": "设计说明", "url": "https://example.com/doc"})
@@ -139,7 +140,7 @@ func TestChatCards(t *testing.T) {
 
 // TestResumeFailedHandsOff: the lead's parked session cannot be resumed (transcript gone):
 // the daemon answers session.opened{resume_failed}; the console closes it and opens a fresh
-// session whose first message is the recap (task state, memory, recent talk) followed by the
+// session whose first message is the recap (plan, memory, recent talk) followed by the
 // message that was on its way, and the chat gets a "会话已恢复" note.
 func TestResumeFailedHandsOff(t *testing.T) {
 	tm := startTeam(t)
@@ -179,7 +180,7 @@ func TestResumeFailedHandsOff(t *testing.T) {
 		t.Fatalf("fresh session %+v", open)
 	}
 	first := open.FirstMessage.Text
-	for _, want := range []string{"[会话恢复]", "主任务", "do t1", "用户：暗号是 heron-42", "你：记住了：heron-42", "---\n暗号是什么？",
+	for _, want := range []string{"[会话恢复]", "主任务", "用户：暗号是 heron-42", "你：记住了：heron-42", "---\n暗号是什么？",
 		"- 平台：【定时唤醒：巡检】（你用 schedule_create 设置的，id sc_1）\n看一下 CI", "- 平台：（平台）节点守护进程重启后检查：没有成员在工作",
 		"- 平台：[Answer to q9] 用蓝色", "- 平台：[交付物批注] 对「稿」的批注：标题短一点"} {
 		if !strings.Contains(first, want) {

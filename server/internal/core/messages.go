@@ -148,12 +148,6 @@ func UnreadMail(ctx context.Context, tx *Tx, threadID, name string) ([]Mail, err
 		AND NOT jsonb_exists(read_by, $2) RETURNING `+mailCols, threadID, name)
 }
 
-// PeekUnread returns unread mail without marking it.
-func PeekUnread(ctx context.Context, q DB, threadID, name string) ([]Mail, error) {
-	return find[Mail](q.Gorm(ctx).Where(`conversation_id = ? AND (recipient = ? OR (recipient = '*' AND sender <> ?))
-		AND NOT jsonb_exists(read_by, ?)`, threadID, name, name, name).Order("id"))
-}
-
 // ThreadCount is a count per thread number.
 type ThreadCount struct {
 	No int
@@ -209,8 +203,16 @@ type Activity struct {
 
 // ThreadActivity pages a thread's activity newest first before the seq cursor.
 func ThreadActivity(ctx context.Context, q DB, threadID string, before int64, limit int) ([]Activity, error) {
+	return ActorActivity(ctx, q, threadID, "", before, limit)
+}
+
+// ActorActivity is ThreadActivity of one actor (an employee name or a run handle; ” = everyone).
+func ActorActivity(ctx context.Context, q DB, threadID, actor string, before int64, limit int) ([]Activity, error) {
 	g := q.Gorm(ctx).Table("at_events").Select(`seq AS id, COALESCE(payload->>'employee', actor) AS employee,
 		COALESCE(payload->>'text', '') AS text, payload->'msg' AS msg, created_at AS at`).Where("thread_id = ? AND type = 'activity'", threadID)
+	if actor != "" {
+		g = g.Where("COALESCE(payload->>'employee', actor) = ?", actor)
+	}
 	if before != 0 {
 		g = g.Where("seq < ?", before)
 	}

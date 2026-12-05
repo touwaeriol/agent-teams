@@ -38,6 +38,369 @@ func (j *Ack) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// One local check the sub-agent ran.
+type AgentCheck struct {
+	// Command corresponds to the JSON schema field "command".
+	Command string `json:"command"`
+
+	// Ok corresponds to the JSON schema field "ok".
+	Ok bool `json:"ok"`
+
+	// Summary corresponds to the JSON schema field "summary".
+	Summary *string `json:"summary,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentCheck) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["command"]; raw != nil && !ok {
+		return fmt.Errorf("field command in AgentCheck: required")
+	}
+	if _, ok := raw["ok"]; raw != nil && !ok {
+		return fmt.Errorf("field ok in AgentCheck: required")
+	}
+	type Plain AgentCheck
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Command)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "command", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Command)) > 500 {
+		return fmt.Errorf("field %s length: must be <= %d", "command", 500)
+	}
+	if plain.Summary != nil && utf8.RuneCountInString(string(*plain.Summary)) > 2000 {
+		return fmt.Errorf("field %s length: must be <= %d", "summary", 2000)
+	}
+	*j = AgentCheck(plain)
+	return nil
+}
+
+type AgentErrorKind string
+
+const AgentErrorKindAgentFailed AgentErrorKind = "agent_failed"
+const AgentErrorKindCancelledByLead AgentErrorKind = "cancelled_by_lead"
+const AgentErrorKindCancelledByUser AgentErrorKind = "cancelled_by_user"
+const AgentErrorKindNodeLost AgentErrorKind = "node_lost"
+const AgentErrorKindQuota AgentErrorKind = "quota"
+const AgentErrorKindResumeFailed AgentErrorKind = "resume_failed"
+const AgentErrorKindThreadEnded AgentErrorKind = "thread_ended"
+const AgentErrorKindTimeout AgentErrorKind = "timeout"
+
+var enumValues_AgentErrorKind = []interface{}{
+	"agent_failed",
+	"node_lost",
+	"resume_failed",
+	"quota",
+	"timeout",
+	"cancelled_by_lead",
+	"cancelled_by_user",
+	"thread_ended",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentErrorKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_AgentErrorKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_AgentErrorKind, v)
+	}
+	*j = AgentErrorKind(v)
+	return nil
+}
+
+type AgentFinalStatus string
+
+const AgentFinalStatusCancelled AgentFinalStatus = "cancelled"
+const AgentFinalStatusCompleted AgentFinalStatus = "completed"
+const AgentFinalStatusFailed AgentFinalStatus = "failed"
+const AgentFinalStatusTimedOut AgentFinalStatus = "timed_out"
+
+var enumValues_AgentFinalStatus = []interface{}{
+	"completed",
+	"failed",
+	"cancelled",
+	"timed_out",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentFinalStatus) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_AgentFinalStatus {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_AgentFinalStatus, v)
+	}
+	*j = AgentFinalStatus(v)
+	return nil
+}
+
+// A label of runs spawned together (candidates, reviews): letters, digits, _ and
+// -.
+type AgentGroup string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentGroup) UnmarshalJSON(value []byte) error {
+	type Plain AgentGroup
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^[A-Za-z0-9_-]{1,40}$`, string(plain)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "", `^[A-Za-z0-9_-]{1,40}$`)
+	}
+	*j = AgentGroup(plain)
+	return nil
+}
+
+// A sub-agent run of this thread (a<n>).
+type AgentHandle string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentHandle) UnmarshalJSON(value []byte) error {
+	type Plain AgentHandle
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^a[0-9]+$`, string(plain)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "", `^a[0-9]+$`)
+	}
+	*j = AgentHandle(plain)
+	return nil
+}
+
+type AgentListItem struct {
+	// Branch corresponds to the JSON schema field "branch".
+	Branch *string `json:"branch,omitempty,omitzero"`
+
+	// What agent named: an employee or a role.
+	DefKind AgentListItemDefKind `json:"def_kind"`
+
+	// The employee or role name the run was spawned from.
+	DefName string `json:"def_name"`
+
+	// FinishedAt corresponds to the JSON schema field "finished_at".
+	FinishedAt *time.Time `json:"finished_at,omitempty,omitzero"`
+
+	// Group corresponds to the JSON schema field "group".
+	Group *string `json:"group,omitempty,omitzero"`
+
+	// Handle corresponds to the JSON schema field "handle".
+	Handle AgentHandle `json:"handle"`
+
+	// Node name; empty while queued.
+	Node *string `json:"node,omitempty,omitzero"`
+
+	// The run's latest report_progress.
+	Progress *string `json:"progress,omitempty,omitzero"`
+
+	// QueueReason corresponds to the JSON schema field "queue_reason".
+	QueueReason *string `json:"queue_reason,omitempty,omitzero"`
+
+	// ReadOnly corresponds to the JSON schema field "read_only".
+	ReadOnly *bool `json:"read_only,omitempty,omitzero"`
+
+	// Runtime corresponds to the JSON schema field "runtime".
+	Runtime *string `json:"runtime,omitempty,omitzero"`
+
+	// StartedAt corresponds to the JSON schema field "started_at".
+	StartedAt *time.Time `json:"started_at,omitempty,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status AgentRunStatus `json:"status"`
+
+	// Title corresponds to the JSON schema field "title".
+	Title *string `json:"title,omitempty,omitzero"`
+}
+
+type AgentListItemDefKind string
+
+const AgentListItemDefKindEmployee AgentListItemDefKind = "employee"
+const AgentListItemDefKindRole AgentListItemDefKind = "role"
+
+var enumValues_AgentListItemDefKind = []interface{}{
+	"employee",
+	"role",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentListItemDefKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_AgentListItemDefKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_AgentListItemDefKind, v)
+	}
+	*j = AgentListItemDefKind(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentListItem) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["def_kind"]; raw != nil && !ok {
+		return fmt.Errorf("field def_kind in AgentListItem: required")
+	}
+	if _, ok := raw["def_name"]; raw != nil && !ok {
+		return fmt.Errorf("field def_name in AgentListItem: required")
+	}
+	if _, ok := raw["handle"]; raw != nil && !ok {
+		return fmt.Errorf("field handle in AgentListItem: required")
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in AgentListItem: required")
+	}
+	type Plain AgentListItem
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = AgentListItem(plain)
+	return nil
+}
+
+// The stored result of a finished run (at_agent_runs.result): what the lead gets
+// back.
+type AgentResult struct {
+	// Attachments corresponds to the JSON schema field "attachments".
+	Attachments []string `json:"attachments,omitempty,omitzero"`
+
+	// The run's branch; empty for a read-only run.
+	Branch *string `json:"branch,omitempty,omitzero"`
+
+	// Checks corresponds to the JSON schema field "checks".
+	Checks []AgentCheck `json:"checks,omitempty,omitzero"`
+
+	// Repository → head sha the platform saw pushed (never the agent's own claim).
+	Commits AgentResultCommits `json:"commits,omitempty,omitzero"`
+
+	// report_result data, checked against the spawn's output_schema.
+	Data interface{} `json:"data,omitempty,omitzero"`
+
+	// Deliverables corresponds to the JSON schema field "deliverables".
+	Deliverables []string `json:"deliverables,omitempty,omitzero"`
+
+	// ErrorKind corresponds to the JSON schema field "error_kind".
+	ErrorKind *AgentErrorKind `json:"error_kind,omitempty,omitzero"`
+
+	// FilesChanged corresponds to the JSON schema field "files_changed".
+	FilesChanged []string `json:"files_changed,omitempty,omitzero"`
+
+	// Handle corresponds to the JSON schema field "handle".
+	Handle AgentHandle `json:"handle"`
+
+	// Why data does not match output_schema (status stays completed).
+	SchemaError *string `json:"schema_error,omitempty,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status AgentFinalStatus `json:"status"`
+
+	// report_result summary, else the last reply (cut to 4k characters).
+	Summary *string `json:"summary,omitempty,omitzero"`
+
+	// Usage corresponds to the JSON schema field "usage".
+	Usage *AgentUsage `json:"usage,omitempty,omitzero"`
+}
+
+// Repository → head sha the platform saw pushed (never the agent's own claim).
+type AgentResultCommits map[string]string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["handle"]; raw != nil && !ok {
+		return fmt.Errorf("field handle in AgentResult: required")
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in AgentResult: required")
+	}
+	type Plain AgentResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = AgentResult(plain)
+	return nil
+}
+
+type AgentRunStatus string
+
+const AgentRunStatusCancelled AgentRunStatus = "cancelled"
+const AgentRunStatusCompleted AgentRunStatus = "completed"
+const AgentRunStatusFailed AgentRunStatus = "failed"
+const AgentRunStatusInterrupted AgentRunStatus = "interrupted"
+const AgentRunStatusQueued AgentRunStatus = "queued"
+const AgentRunStatusRunning AgentRunStatus = "running"
+const AgentRunStatusStarting AgentRunStatus = "starting"
+const AgentRunStatusTimedOut AgentRunStatus = "timed_out"
+
+var enumValues_AgentRunStatus = []interface{}{
+	"queued",
+	"starting",
+	"running",
+	"interrupted",
+	"completed",
+	"failed",
+	"cancelled",
+	"timed_out",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentRunStatus) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_AgentRunStatus {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_AgentRunStatus, v)
+	}
+	*j = AgentRunStatus(v)
+	return nil
+}
+
 // Runtime-neutral agent definition (#96): what the role and the session ask for,
 // never a runtime's own option names. Values are already resolved for the
 // session's runtime (e.g. effort is left out where the runtime takes none).
@@ -275,6 +638,43 @@ func (j *AgentSpec) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "max_turns", 1)
 	}
 	*j = AgentSpec(plain)
+	return nil
+}
+
+type AgentUsage struct {
+	// CostUSD corresponds to the JSON schema field "cost_usd".
+	CostUSD *float64 `json:"cost_usd,omitempty,omitzero"`
+
+	// DurationS corresponds to the JSON schema field "duration_s".
+	DurationS *int `json:"duration_s,omitempty,omitzero"`
+
+	// InputTokens corresponds to the JSON schema field "input_tokens".
+	InputTokens *int `json:"input_tokens,omitempty,omitzero"`
+
+	// OutputTokens corresponds to the JSON schema field "output_tokens".
+	OutputTokens *int `json:"output_tokens,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentUsage) UnmarshalJSON(value []byte) error {
+	type Plain AgentUsage
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.CostUSD != nil && 0 > *plain.CostUSD {
+		return fmt.Errorf("field %s: must be >= %v", "cost_usd", 0)
+	}
+	if plain.DurationS != nil && 0 > *plain.DurationS {
+		return fmt.Errorf("field %s: must be >= %v", "duration_s", 0)
+	}
+	if plain.InputTokens != nil && 0 > *plain.InputTokens {
+		return fmt.Errorf("field %s: must be >= %v", "input_tokens", 0)
+	}
+	if plain.OutputTokens != nil && 0 > *plain.OutputTokens {
+		return fmt.Errorf("field %s: must be >= %v", "output_tokens", 0)
+	}
+	*j = AgentUsage(plain)
 	return nil
 }
 
@@ -977,229 +1377,6 @@ func (j *AskUserResult) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Create a subtask of your current task for a teammate (instance or role name);
-// returns the task id at once. Only for roles with can_delegate.
-type AssignSubtaskInput struct {
-	// Assignee corresponds to the JSON schema field "assignee".
-	Assignee string `json:"assignee"`
-
-	// Attachments corresponds to the JSON schema field "attachments".
-	Attachments AttachmentIds `json:"attachments,omitempty,omitzero"`
-
-	// Instruction corresponds to the JSON schema field "instruction".
-	Instruction string `json:"instruction"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *AssignSubtaskInput) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["assignee"]; raw != nil && !ok {
-		return fmt.Errorf("field assignee in AssignSubtaskInput: required")
-	}
-	if _, ok := raw["instruction"]; raw != nil && !ok {
-		return fmt.Errorf("field instruction in AssignSubtaskInput: required")
-	}
-	type Plain AssignSubtaskInput
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if utf8.RuneCountInString(string(plain.Assignee)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "assignee", 1)
-	}
-	if utf8.RuneCountInString(string(plain.Instruction)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "instruction", 1)
-	}
-	*j = AssignSubtaskInput(plain)
-	return nil
-}
-
-type AssignSubtaskResult struct {
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID TaskID `json:"task_id"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *AssignSubtaskResult) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["task_id"]; raw != nil && !ok {
-		return fmt.Errorf("field task_id in AssignSubtaskResult: required")
-	}
-	type Plain AssignSubtaskResult
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = AssignSubtaskResult(plain)
-	return nil
-}
-
-// Create a task under a main task. assignee is a role name (dev) to put it in the
-// project's task queue, where an idle member of that role claims it (members are
-// shared by every thread of the project and may be busy in another one), or an
-// instance name (dev-2) to assign it directly (it waits while that member is busy;
-// once ready for 5 minutes with that member still busy and another member of its
-// role idle, it moves to the role's queue and you are told).
-type AssignTaskInput struct {
-	// Bind the task to one agent of the role: a role agent id (codex-2) or a runtime
-	// (claude, codex, antigravity). Only members whose role has it take the task;
-	// refused when the role has none. The platform never switches it: you get a note
-	// when nobody can start it.
-	Agent *string `json:"agent,omitempty,omitzero"`
-
-	// Assignee corresponds to the JSON schema field "assignee".
-	Assignee string `json:"assignee"`
-
-	// Attachments corresponds to the JSON schema field "attachments".
-	Attachments AttachmentIds `json:"attachments,omitempty,omitzero"`
-
-	// Base branch the thread uses in repo (only before the thread branch exists
-	// there; read the project context for stated bases).
-	Base *string `json:"base,omitempty,omitzero"`
-
-	// When depends_on unlock this task. submitted (default, a soft dependency): as
-	// soon as each dependency is handed in (complete_task, in review); the member
-	// starts on the dependencies' pushed commits, and is told when one comes back
-	// from rework. done: only after each is reviewed and merged into the thread
-	// branch: for work that needs the merged result (deploying, testing everything
-	// merged together, checks before open_pr).
-	DepWait DepWait `json:"dep_wait,omitempty,omitzero"`
-
-	// Tasks this one waits for. Write one only when this task needs that task's
-	// output (its code or conclusion); context fits in the instruction. Each
-	// dependency still costs waiting, so leave out what can run in parallel. When it
-	// unlocks: see dep_wait.
-	DependsOn []TaskID `json:"depends_on,omitempty,omitzero"`
-
-	// Independent execution group: tasks of one group go to different members who
-	// cannot see each other's work; they finish as done without a review gate or
-	// merge (candidates and reviews for a meeting).
-	Group *GroupName `json:"group,omitempty,omitzero"`
-
-	// Instruction corresponds to the JSON schema field "instruction".
-	Instruction string `json:"instruction"`
-
-	// Kind corresponds to the JSON schema field "kind".
-	Kind *TaskKind `json:"kind,omitempty,omitzero"`
-
-	// Title of the main task (plan step) this belongs to.
-	Main string `json:"main"`
-
-	// Model for this task's session only (overrides the member's /model while the
-	// task runs). When the role has members on several runtimes, give agent too.
-	Model *string `json:"model,omitempty,omitzero"`
-
-	// Repository the task is about (owner/name); named in the task text. With base,
-	// records the thread's base branch in it.
-	Repo *string `json:"repo,omitempty,omitzero"`
-
-	// Work on this panel branch (panel/<thread no>/<meeting id or group>) instead of
-	// the thread branch: land the candidates of an ended meeting or a group. Created
-	// when first used.
-	TargetBranch *PanelBranch `json:"target_branch,omitempty,omitzero"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *AssignTaskInput) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["assignee"]; raw != nil && !ok {
-		return fmt.Errorf("field assignee in AssignTaskInput: required")
-	}
-	if _, ok := raw["instruction"]; raw != nil && !ok {
-		return fmt.Errorf("field instruction in AssignTaskInput: required")
-	}
-	if _, ok := raw["main"]; raw != nil && !ok {
-		return fmt.Errorf("field main in AssignTaskInput: required")
-	}
-	type Plain AssignTaskInput
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if plain.Agent != nil && utf8.RuneCountInString(string(*plain.Agent)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "agent", 1)
-	}
-	if plain.Agent != nil && utf8.RuneCountInString(string(*plain.Agent)) > 64 {
-		return fmt.Errorf("field %s length: must be <= %d", "agent", 64)
-	}
-	if utf8.RuneCountInString(string(plain.Assignee)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "assignee", 1)
-	}
-	if plain.Base != nil && utf8.RuneCountInString(string(*plain.Base)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "base", 1)
-	}
-	if plain.Base != nil && utf8.RuneCountInString(string(*plain.Base)) > 255 {
-		return fmt.Errorf("field %s length: must be <= %d", "base", 255)
-	}
-	if v, ok := raw["dep_wait"]; !ok || v == nil {
-		plain.DepWait = "submitted"
-	}
-	if utf8.RuneCountInString(string(plain.Instruction)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "instruction", 1)
-	}
-	if utf8.RuneCountInString(string(plain.Main)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "main", 1)
-	}
-	if plain.Model != nil && utf8.RuneCountInString(string(*plain.Model)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "model", 1)
-	}
-	if plain.Model != nil && utf8.RuneCountInString(string(*plain.Model)) > 128 {
-		return fmt.Errorf("field %s length: must be <= %d", "model", 128)
-	}
-	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
-	}
-	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) > 300 {
-		return fmt.Errorf("field %s length: must be <= %d", "repo", 300)
-	}
-	*j = AssignTaskInput(plain)
-	return nil
-}
-
-type AssignTaskResult struct {
-	// true when assigned to a role (task pool).
-	Pooled bool `json:"pooled"`
-
-	// Status corresponds to the JSON schema field "status".
-	Status TaskStatus `json:"status"`
-
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID TaskID `json:"task_id"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *AssignTaskResult) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["pooled"]; raw != nil && !ok {
-		return fmt.Errorf("field pooled in AssignTaskResult: required")
-	}
-	if _, ok := raw["status"]; raw != nil && !ok {
-		return fmt.Errorf("field status in AssignTaskResult: required")
-	}
-	if _, ok := raw["task_id"]; raw != nil && !ok {
-		return fmt.Errorf("field task_id in AssignTaskResult: required")
-	}
-	type Plain AssignTaskResult
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = AssignTaskResult(plain)
-	return nil
-}
-
 // Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.
 type AttachmentID string
 
@@ -1509,30 +1686,63 @@ func (j *CallID) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Cancel a task that has not finished.
-type CancelTaskInput struct {
-	// Reason corresponds to the JSON schema field "reason".
-	Reason *string `json:"reason,omitempty,omitzero"`
+// Cancel a run: its turn is interrupted, its session closed, status cancelled. Its
+// branch stays until the thread is cleaned up.
+type CancelAgentInput struct {
+	// Handle corresponds to the JSON schema field "handle".
+	Handle AgentHandle `json:"handle"`
 
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID TaskID `json:"task_id"`
+	// Reason corresponds to the JSON schema field "reason".
+	Reason string `json:"reason"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *CancelTaskInput) UnmarshalJSON(value []byte) error {
+func (j *CancelAgentInput) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["task_id"]; raw != nil && !ok {
-		return fmt.Errorf("field task_id in CancelTaskInput: required")
+	if _, ok := raw["handle"]; raw != nil && !ok {
+		return fmt.Errorf("field handle in CancelAgentInput: required")
 	}
-	type Plain CancelTaskInput
+	if _, ok := raw["reason"]; raw != nil && !ok {
+		return fmt.Errorf("field reason in CancelAgentInput: required")
+	}
+	type Plain CancelAgentInput
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	*j = CancelTaskInput(plain)
+	if utf8.RuneCountInString(string(plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Reason)) > 2000 {
+		return fmt.Errorf("field %s length: must be <= %d", "reason", 2000)
+	}
+	*j = CancelAgentInput(plain)
+	return nil
+}
+
+type CancelAgentResult struct {
+	// Status corresponds to the JSON schema field "status".
+	Status AgentRunStatus `json:"status"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *CancelAgentResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in CancelAgentResult: required")
+	}
+	type Plain CancelAgentResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = CancelAgentResult(plain)
 	return nil
 }
 
@@ -2000,126 +2210,6 @@ func (j *CodexSessionOptions) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be <= %d", "effort", 32)
 	}
 	*j = CodexSessionOptions(plain)
-	return nil
-}
-
-// Finish your current task explicitly; the platform pushes your branch first. Use
-// status failed when you cannot finish it. With code changes, put the local checks
-// you ran (commands and results) in summary.
-type CompleteTaskInput struct {
-	// Paths, commit SHAs or URLs produced by the task.
-	Artifacts []string `json:"artifacts,omitempty,omitzero"`
-
-	// Note for whoever builds on this task: what is left, pitfalls, interfaces agreed
-	// on. Asked for when other tasks depend on this one.
-	Handoff *string `json:"handoff,omitempty,omitzero"`
-
-	// platform_error: review/decision tasks only, when the platform did not prepare
-	// what you were asked to check (for example the worktree HEAD is not the commit
-	// under review). It is not a verdict: the platform prepares the review again.
-	Status CompleteTaskInputStatus `json:"status,omitempty,omitzero"`
-
-	// Summary corresponds to the JSON schema field "summary".
-	Summary string `json:"summary"`
-
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID TaskID `json:"task_id"`
-}
-
-type CompleteTaskInputStatus string
-
-const CompleteTaskInputStatusDone CompleteTaskInputStatus = "done"
-const CompleteTaskInputStatusFailed CompleteTaskInputStatus = "failed"
-const CompleteTaskInputStatusPlatformError CompleteTaskInputStatus = "platform_error"
-
-var enumValues_CompleteTaskInputStatus = []interface{}{
-	"done",
-	"failed",
-	"platform_error",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *CompleteTaskInputStatus) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_CompleteTaskInputStatus {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_CompleteTaskInputStatus, v)
-	}
-	*j = CompleteTaskInputStatus(v)
-	return nil
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *CompleteTaskInput) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["summary"]; raw != nil && !ok {
-		return fmt.Errorf("field summary in CompleteTaskInput: required")
-	}
-	if _, ok := raw["task_id"]; raw != nil && !ok {
-		return fmt.Errorf("field task_id in CompleteTaskInput: required")
-	}
-	type Plain CompleteTaskInput
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if plain.Handoff != nil && utf8.RuneCountInString(string(*plain.Handoff)) > 4000 {
-		return fmt.Errorf("field %s length: must be <= %d", "handoff", 4000)
-	}
-	if v, ok := raw["status"]; !ok || v == nil {
-		plain.Status = "done"
-	}
-	if utf8.RuneCountInString(string(plain.Summary)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "summary", 1)
-	}
-	*j = CompleteTaskInput(plain)
-	return nil
-}
-
-type CompleteTaskResult struct {
-	// HeadSHA corresponds to the JSON schema field "head_sha".
-	HeadSHA *string `json:"head_sha,omitempty,omitzero"`
-
-	// Repositories pushed for this task.
-	Pushed []PushedRepo `json:"pushed,omitempty,omitzero"`
-
-	// Status corresponds to the JSON schema field "status".
-	Status TaskStatus `json:"status"`
-
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID TaskID `json:"task_id"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *CompleteTaskResult) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["status"]; raw != nil && !ok {
-		return fmt.Errorf("field status in CompleteTaskResult: required")
-	}
-	if _, ok := raw["task_id"]; raw != nil && !ok {
-		return fmt.Errorf("field task_id in CompleteTaskResult: required")
-	}
-	type Plain CompleteTaskResult
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = CompleteTaskResult(plain)
 	return nil
 }
 
@@ -3004,36 +3094,6 @@ func (j *DeliverableVersionInfo) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-type DepWait string
-
-const DepWaitDone DepWait = "done"
-const DepWaitSubmitted DepWait = "submitted"
-
-var enumValues_DepWait = []interface{}{
-	"submitted",
-	"done",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *DepWait) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_DepWait {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_DepWait, v)
-	}
-	*j = DepWait(v)
-	return nil
-}
-
 type DownloadFile struct {
 	// Path inside the deliverable version (index.html, assets/logo.svg …).
 	Path string `json:"path"`
@@ -3095,34 +3155,6 @@ func (j *DownloadID) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s pattern match: must match %s", "", `^dn_[0-9A-Za-z_]{10,60}$`)
 	}
 	*j = DownloadID(plain)
-	return nil
-}
-
-// Give up a group's candidates: cancels its unfinished tasks and the meetings
-// waiting on them, then absorbs the candidate commits without changing the thread
-// branch. Give group or meeting_id (every group of the meeting's refs).
-type DropGroupInput struct {
-	// Group corresponds to the JSON schema field "group".
-	Group *GroupName `json:"group,omitempty,omitzero"`
-
-	// MeetingID corresponds to the JSON schema field "meeting_id".
-	MeetingID *MeetingID `json:"meeting_id,omitempty,omitzero"`
-
-	// Reason corresponds to the JSON schema field "reason".
-	Reason *string `json:"reason,omitempty,omitzero"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *DropGroupInput) UnmarshalJSON(value []byte) error {
-	type Plain DropGroupInput
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) > 2000 {
-		return fmt.Errorf("field %s length: must be <= %d", "reason", 2000)
-	}
-	*j = DropGroupInput(plain)
 	return nil
 }
 
@@ -3210,231 +3242,6 @@ func (j *EmployeeRef) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "thread_no", 1)
 	}
 	*j = EmployeeRef(plain)
-	return nil
-}
-
-// End a meeting. The host submits the result the writer gave in the meeting (only
-// the host may): conclusion, synth and disputes are required. The lead may cancel
-// instead (cancel=true, any state; no result fields).
-type EndMeetingInput struct {
-	// What is taken from the other candidates.
-	Adopt []EndMeetingInputAdoptElem `json:"adopt,omitempty,omitzero"`
-
-	// The candidate taken as the base (task id).
-	Base *string `json:"base,omitempty,omitzero"`
-
-	// Lead only: cancel the meeting.
-	Cancel *bool `json:"cancel,omitempty,omitzero"`
-
-	// Candidates corresponds to the JSON schema field "candidates".
-	Candidates []MeetingCandidate `json:"candidates,omitempty,omitzero"`
-
-	// The merge plan or final verdict.
-	Conclusion *string `json:"conclusion,omitempty,omitzero"`
-
-	// Disagreements and how they were settled ([] when none).
-	Disputes []string `json:"disputes,omitempty,omitzero"`
-
-	// MeetingID corresponds to the JSON schema field "meeting_id".
-	MeetingID MeetingID `json:"meeting_id"`
-
-	// Reason corresponds to the JSON schema field "reason".
-	Reason *string `json:"reason,omitempty,omitzero"`
-
-	// merge: land a merged result; as_is: land the base as it is; none: keep nothing
-	// (the candidates are absorbed without changes).
-	Synth *EndMeetingInputSynth `json:"synth,omitempty,omitzero"`
-}
-
-type EndMeetingInputAdoptElem struct {
-	// From corresponds to the JSON schema field "from".
-	From string `json:"from"`
-
-	// What corresponds to the JSON schema field "what".
-	What string `json:"what"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *EndMeetingInputAdoptElem) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["from"]; raw != nil && !ok {
-		return fmt.Errorf("field from in EndMeetingInputAdoptElem: required")
-	}
-	if _, ok := raw["what"]; raw != nil && !ok {
-		return fmt.Errorf("field what in EndMeetingInputAdoptElem: required")
-	}
-	type Plain EndMeetingInputAdoptElem
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if utf8.RuneCountInString(string(plain.From)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "from", 1)
-	}
-	if utf8.RuneCountInString(string(plain.From)) > 64 {
-		return fmt.Errorf("field %s length: must be <= %d", "from", 64)
-	}
-	if utf8.RuneCountInString(string(plain.What)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "what", 1)
-	}
-	*j = EndMeetingInputAdoptElem(plain)
-	return nil
-}
-
-type EndMeetingInputSynth string
-
-const EndMeetingInputSynthAsIs EndMeetingInputSynth = "as_is"
-const EndMeetingInputSynthMerge EndMeetingInputSynth = "merge"
-const EndMeetingInputSynthNone EndMeetingInputSynth = "none"
-
-var enumValues_EndMeetingInputSynth = []interface{}{
-	"merge",
-	"as_is",
-	"none",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *EndMeetingInputSynth) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_EndMeetingInputSynth {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_EndMeetingInputSynth, v)
-	}
-	*j = EndMeetingInputSynth(v)
-	return nil
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *EndMeetingInput) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["meeting_id"]; raw != nil && !ok {
-		return fmt.Errorf("field meeting_id in EndMeetingInput: required")
-	}
-	type Plain EndMeetingInput
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if len(plain.Adopt) > 50 {
-		return fmt.Errorf("field %s length: must be <= %d", "adopt", 50)
-	}
-	if plain.Base != nil && utf8.RuneCountInString(string(*plain.Base)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "base", 1)
-	}
-	if plain.Base != nil && utf8.RuneCountInString(string(*plain.Base)) > 64 {
-		return fmt.Errorf("field %s length: must be <= %d", "base", 64)
-	}
-	if len(plain.Candidates) > 20 {
-		return fmt.Errorf("field %s length: must be <= %d", "candidates", 20)
-	}
-	if plain.Conclusion != nil && utf8.RuneCountInString(string(*plain.Conclusion)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "conclusion", 1)
-	}
-	if len(plain.Disputes) > 50 {
-		return fmt.Errorf("field %s length: must be <= %d", "disputes", 50)
-	}
-	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) > 2000 {
-		return fmt.Errorf("field %s length: must be <= %d", "reason", 2000)
-	}
-	*j = EndMeetingInput(plain)
-	return nil
-}
-
-// Put a member branch into the merge queue, one entry per repository the task
-// pushed (merged into the thread branch on GitHub, then CI). Give either member or
-// task_id. A member branch that carries commits of upstream tasks not merged yet
-// (soft dependencies of that member's tasks) merges after them: upstreams handed
-// in with no open review are queued first by themselves; while one is still in
-// review, rework or cancelled the call is refused and says what to do.
-type EnqueueMergeInput struct {
-	// Base branch the thread uses in repo (only before the thread branch exists
-	// there; read the project context for stated bases).
-	Base *string `json:"base,omitempty,omitzero"`
-
-	// Member corresponds to the JSON schema field "member".
-	Member *string `json:"member,omitempty,omitzero"`
-
-	// Merge only this repository of the task (default: every repository the task
-	// pushed).
-	Repo *string `json:"repo,omitempty,omitzero"`
-
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID *TaskID `json:"task_id,omitempty,omitzero"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *EnqueueMergeInput) UnmarshalJSON(value []byte) error {
-	type Plain EnqueueMergeInput
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if plain.Base != nil && utf8.RuneCountInString(string(*plain.Base)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "base", 1)
-	}
-	if plain.Base != nil && utf8.RuneCountInString(string(*plain.Base)) > 255 {
-		return fmt.Errorf("field %s length: must be <= %d", "base", 255)
-	}
-	if plain.Member != nil && utf8.RuneCountInString(string(*plain.Member)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "member", 1)
-	}
-	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
-	}
-	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) > 300 {
-		return fmt.Errorf("field %s length: must be <= %d", "repo", 300)
-	}
-	*j = EnqueueMergeInput(plain)
-	return nil
-}
-
-type EnqueueMergeResult struct {
-	// One entry per repository.
-	Entries []MergeEntryRef `json:"entries,omitempty,omitzero"`
-
-	// EntryID corresponds to the JSON schema field "entry_id".
-	EntryID string `json:"entry_id"`
-
-	// Position corresponds to the JSON schema field "position".
-	Position int `json:"position"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *EnqueueMergeResult) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["entry_id"]; raw != nil && !ok {
-		return fmt.Errorf("field entry_id in EnqueueMergeResult: required")
-	}
-	if _, ok := raw["position"]; raw != nil && !ok {
-		return fmt.Errorf("field position in EnqueueMergeResult: required")
-	}
-	type Plain EnqueueMergeResult
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if 0 > plain.Position {
-		return fmt.Errorf("field %s: must be >= %v", "position", 0)
-	}
-	*j = EnqueueMergeResult(plain)
 	return nil
 }
 
@@ -4234,84 +4041,45 @@ func (j *FsUnmount) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Show a task: instruction, status, dependencies and result.
-type GetTaskInput struct {
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID TaskID `json:"task_id"`
-}
+// With handle: one run's stored result, latest progress and the tail of its
+// output. Without: the thread's runs, filtered by status or group.
+type GetAgentInput struct {
+	// Group corresponds to the JSON schema field "group".
+	Group *AgentGroup `json:"group,omitempty,omitzero"`
 
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *GetTaskInput) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["task_id"]; raw != nil && !ok {
-		return fmt.Errorf("field task_id in GetTaskInput: required")
-	}
-	type Plain GetTaskInput
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = GetTaskInput(plain)
-	return nil
-}
-
-type GetTaskResult struct {
-	// Assignee corresponds to the JSON schema field "assignee".
-	Assignee *string `json:"assignee,omitempty,omitzero"`
-
-	// ClaimedBy corresponds to the JSON schema field "claimed_by".
-	ClaimedBy *string `json:"claimed_by,omitempty,omitzero"`
-
-	// DepWait corresponds to the JSON schema field "dep_wait".
-	DepWait *DepWait `json:"dep_wait,omitempty,omitzero"`
-
-	// DependsOn corresponds to the JSON schema field "depends_on".
-	DependsOn []TaskID `json:"depends_on,omitempty,omitzero"`
-
-	// Instruction corresponds to the JSON schema field "instruction".
-	Instruction string `json:"instruction"`
-
-	// Kind corresponds to the JSON schema field "kind".
-	Kind *TaskKind `json:"kind,omitempty,omitzero"`
-
-	// Main corresponds to the JSON schema field "main".
-	Main *string `json:"main,omitempty,omitzero"`
+	// Handle corresponds to the JSON schema field "handle".
+	Handle *AgentHandle `json:"handle,omitempty,omitzero"`
 
 	// Status corresponds to the JSON schema field "status".
-	Status TaskStatus `json:"status"`
-
-	// Summary corresponds to the JSON schema field "summary".
-	Summary *string `json:"summary,omitempty,omitzero"`
-
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID TaskID `json:"task_id"`
+	Status []AgentRunStatus `json:"status,omitempty,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *GetTaskResult) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["instruction"]; raw != nil && !ok {
-		return fmt.Errorf("field instruction in GetTaskResult: required")
-	}
-	if _, ok := raw["status"]; raw != nil && !ok {
-		return fmt.Errorf("field status in GetTaskResult: required")
-	}
-	if _, ok := raw["task_id"]; raw != nil && !ok {
-		return fmt.Errorf("field task_id in GetTaskResult: required")
-	}
-	type Plain GetTaskResult
+func (j *GetAgentInput) UnmarshalJSON(value []byte) error {
+	type Plain GetAgentInput
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	*j = GetTaskResult(plain)
+	if plain.Status != nil && len(plain.Status) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "status", 1)
+	}
+	*j = GetAgentInput(plain)
 	return nil
+}
+
+type GetAgentResult struct {
+	// Agent corresponds to the JSON schema field "agent".
+	Agent *AgentListItem `json:"agent,omitempty,omitzero"`
+
+	// Agents corresponds to the JSON schema field "agents".
+	Agents []AgentListItem `json:"agents,omitempty,omitzero"`
+
+	// The last ~2k characters of the run's output.
+	OutputTail *string `json:"output_tail,omitempty,omitzero"`
+
+	// Result corresponds to the JSON schema field "result".
+	Result *AgentResult `json:"result,omitempty,omitzero"`
 }
 
 type GitCheckoutStatus struct {
@@ -4817,8 +4585,9 @@ func (j *GitPurge) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Push an employee branch of one repository with a one-job write token; refspec
-// target must be refs/heads/thread/<thread_no>/<employee>.
+// Push an employee branch (or a sub-agent run's, employee = agent/a<n>) of one
+// repository with a one-job write token; refspec target must be
+// refs/heads/thread/<thread_no>/<employee>.
 type GitPush struct {
 	// Cwd corresponds to the JSON schema field "cwd".
 	Cwd RelPath `json:"cwd"`
@@ -4900,8 +4669,8 @@ func (j *GitPush) UnmarshalJSON(value []byte) error {
 	if utf8.RuneCountInString(string(plain.ProjectID)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "project_id", 1)
 	}
-	if matched, _ := regexp.MatchString(`^[^+][^:]*:refs/heads/thread/[0-9]+/[^/]+$`, string(plain.Refspec)); !matched {
-		return fmt.Errorf("field %s pattern match: must match %s", "Refspec", `^[^+][^:]*:refs/heads/thread/[0-9]+/[^/]+$`)
+	if matched, _ := regexp.MatchString(`^[^+][^:]*:refs/heads/thread/[0-9]+/([^/]+|agent/a[0-9]+)$`, string(plain.Refspec)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Refspec", `^[^+][^:]*:refs/heads/thread/[0-9]+/([^/]+|agent/a[0-9]+)$`)
 	}
 	if plain.RemoteURL != nil {
 		if matched, _ := regexp.MatchString(`^(https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?/[^\s@]+|ssh://([A-Za-z0-9_.-]+@)?[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?/[^\s]+|[A-Za-z0-9_.-]+@[A-Za-z0-9][A-Za-z0-9.-]*:[^\s/-][^\s]*)$`, string(*plain.RemoteURL)); !matched {
@@ -5141,24 +4910,6 @@ func (j *GitStatus) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = GitStatus(plain)
-	return nil
-}
-
-// Independent execution group: letters, digits, _ and -; m<digits> is reserved for
-// meeting ids.
-type GroupName string
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *GroupName) UnmarshalJSON(value []byte) error {
-	type Plain GroupName
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if matched, _ := regexp.MatchString(`^[A-Za-z0-9_-]{1,40}$`, string(plain)); !matched {
-		return fmt.Errorf("field %s pattern match: must match %s", "", `^[A-Za-z0-9_-]{1,40}$`)
-	}
-	*j = GroupName(plain)
 	return nil
 }
 
@@ -5480,35 +5231,6 @@ func (j *ListDeliverablesResult) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// List the thread's tasks with assignee, main task, kind and status.
-type ListTasksInput struct {
-	// Status corresponds to the JSON schema field "status".
-	Status *TaskStatus `json:"status,omitempty,omitzero"`
-}
-
-type ListTasksResult struct {
-	// Tasks corresponds to the JSON schema field "tasks".
-	Tasks []TaskSummary `json:"tasks"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *ListTasksResult) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["tasks"]; raw != nil && !ok {
-		return fmt.Errorf("field tasks in ListTasksResult: required")
-	}
-	type Plain ListTasksResult
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = ListTasksResult(plain)
-	return nil
-}
-
 // List the thread team: name, role, type, node and current task of each member.
 type ListTeamInput map[string]interface{}
 
@@ -5786,249 +5508,6 @@ func (j *McpServer) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = McpServer(plain)
-	return nil
-}
-
-type MeetingCandidate struct {
-	// Cons corresponds to the JSON schema field "cons".
-	Cons *string `json:"cons,omitempty,omitzero"`
-
-	// Label corresponds to the JSON schema field "label".
-	Label *string `json:"label,omitempty,omitzero"`
-
-	// Pros corresponds to the JSON schema field "pros".
-	Pros *string `json:"pros,omitempty,omitzero"`
-
-	// Ref corresponds to the JSON schema field "ref".
-	Ref string `json:"ref"`
-
-	// Score corresponds to the JSON schema field "score".
-	Score *float64 `json:"score,omitempty,omitzero"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *MeetingCandidate) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["ref"]; raw != nil && !ok {
-		return fmt.Errorf("field ref in MeetingCandidate: required")
-	}
-	type Plain MeetingCandidate
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if plain.Label != nil && utf8.RuneCountInString(string(*plain.Label)) > 40 {
-		return fmt.Errorf("field %s length: must be <= %d", "label", 40)
-	}
-	if utf8.RuneCountInString(string(plain.Ref)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "ref", 1)
-	}
-	if utf8.RuneCountInString(string(plain.Ref)) > 64 {
-		return fmt.Errorf("field %s length: must be <= %d", "ref", 64)
-	}
-	if plain.Score != nil && 10 < *plain.Score {
-		return fmt.Errorf("field %s: must be <= %v", "score", 10)
-	}
-	if plain.Score != nil && 0 > *plain.Score {
-		return fmt.Errorf("field %s: must be >= %v", "score", 0)
-	}
-	*j = MeetingCandidate(plain)
-	return nil
-}
-
-type MeetingID string
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *MeetingID) UnmarshalJSON(value []byte) error {
-	type Plain MeetingID
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if matched, _ := regexp.MatchString(`^m[0-9]+$`, string(plain)); !matched {
-		return fmt.Errorf("field %s pattern match: must match %s", "", `^m[0-9]+$`)
-	}
-	*j = MeetingID(plain)
-	return nil
-}
-
-// A member name, or {"task":"tX"}: whoever does that task (resolved when the
-// meeting is ready; tX must be in wait_for).
-type MeetingPerson interface{}
-
-// A result under review: a task, a deliverable or a branch at a commit.
-type MeetingRef struct {
-	// Branch corresponds to the JSON schema field "branch".
-	Branch *string `json:"branch,omitempty,omitzero"`
-
-	// Deliverable corresponds to the JSON schema field "deliverable".
-	Deliverable *string `json:"deliverable,omitempty,omitzero"`
-
-	// SHA corresponds to the JSON schema field "sha".
-	SHA *string `json:"sha,omitempty,omitzero"`
-
-	// Task corresponds to the JSON schema field "task".
-	Task *TaskID `json:"task,omitempty,omitzero"`
-}
-
-type MeetingRef_0 struct {
-	// Task corresponds to the JSON schema field "task".
-	Task TaskID `json:"task"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *MeetingRef_0) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["task"]; raw != nil && !ok {
-		return fmt.Errorf("field task in MeetingRef_0: required")
-	}
-	type Plain MeetingRef_0
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = MeetingRef_0(plain)
-	return nil
-}
-
-type MeetingRef_1 struct {
-	// Deliverable corresponds to the JSON schema field "deliverable".
-	Deliverable string `json:"deliverable"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *MeetingRef_1) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["deliverable"]; raw != nil && !ok {
-		return fmt.Errorf("field deliverable in MeetingRef_1: required")
-	}
-	type Plain MeetingRef_1
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if matched, _ := regexp.MatchString(`^dl_[A-Za-z0-9]+$`, string(plain.Deliverable)); !matched {
-		return fmt.Errorf("field %s pattern match: must match %s", "Deliverable", `^dl_[A-Za-z0-9]+$`)
-	}
-	*j = MeetingRef_1(plain)
-	return nil
-}
-
-type MeetingRef_2 struct {
-	// Branch corresponds to the JSON schema field "branch".
-	Branch string `json:"branch"`
-
-	// SHA corresponds to the JSON schema field "sha".
-	SHA string `json:"sha"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *MeetingRef_2) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["branch"]; raw != nil && !ok {
-		return fmt.Errorf("field branch in MeetingRef_2: required")
-	}
-	if _, ok := raw["sha"]; raw != nil && !ok {
-		return fmt.Errorf("field sha in MeetingRef_2: required")
-	}
-	type Plain MeetingRef_2
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if utf8.RuneCountInString(string(plain.Branch)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "branch", 1)
-	}
-	if utf8.RuneCountInString(string(plain.Branch)) > 255 {
-		return fmt.Errorf("field %s length: must be <= %d", "branch", 255)
-	}
-	if matched, _ := regexp.MatchString(`^[0-9a-f]{7,64}$`, string(plain.SHA)); !matched {
-		return fmt.Errorf("field %s pattern match: must match %s", "SHA", `^[0-9a-f]{7,64}$`)
-	}
-	*j = MeetingRef_2(plain)
-	return nil
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *MeetingRef) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	var meetingRef_0 MeetingRef_0
-	var meetingRef_1 MeetingRef_1
-	var meetingRef_2 MeetingRef_2
-	var errs []error
-	if err := meetingRef_0.UnmarshalJSON(value); err != nil {
-		errs = append(errs, err)
-	}
-	if err := meetingRef_1.UnmarshalJSON(value); err != nil {
-		errs = append(errs, err)
-	}
-	if err := meetingRef_2.UnmarshalJSON(value); err != nil {
-		errs = append(errs, err)
-	}
-	if len(errs) == 3 {
-		return fmt.Errorf("all validators failed: %s", errors.Join(errs...))
-	}
-	type Plain MeetingRef
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = MeetingRef(plain)
-	return nil
-}
-
-type MeetingState string
-
-const MeetingStateCancelled MeetingState = "cancelled"
-const MeetingStateClosing MeetingState = "closing"
-const MeetingStateDone MeetingState = "done"
-const MeetingStateGathering MeetingState = "gathering"
-const MeetingStateOpen MeetingState = "open"
-const MeetingStateTimeout MeetingState = "timeout"
-const MeetingStateWaiting MeetingState = "waiting"
-
-var enumValues_MeetingState = []interface{}{
-	"waiting",
-	"gathering",
-	"open",
-	"closing",
-	"done",
-	"cancelled",
-	"timeout",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *MeetingState) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_MeetingState {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_MeetingState, v)
-	}
-	*j = MeetingState(v)
 	return nil
 }
 
@@ -6461,32 +5940,195 @@ func (j *MemoryWriteResult) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-type MergeEntryRef struct {
-	// EntryID corresponds to the JSON schema field "entry_id".
-	EntryID string `json:"entry_id"`
+// Merge a run's branch (or a branch) into the thread branch, or into another
+// branch. A conflict or failure comes back at once and nothing is moved; for a
+// multi-repository run every repository is merged or none.
+type MergeBranchInput struct {
+	// Default: the thread branch; or a collecting branch.
+	Into *string `json:"into,omitempty,omitzero"`
 
-	// Repo corresponds to the JSON schema field "repo".
-	Repo string `json:"repo"`
+	// Only this repository; default: every repository the source pushed.
+	Repo *string `json:"repo,omitempty,omitzero"`
+
+	// A run handle (a17) or a branch name.
+	Source string `json:"source"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *MergeEntryRef) UnmarshalJSON(value []byte) error {
+func (j *MergeBranchInput) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["entry_id"]; raw != nil && !ok {
-		return fmt.Errorf("field entry_id in MergeEntryRef: required")
+	if _, ok := raw["source"]; raw != nil && !ok {
+		return fmt.Errorf("field source in MergeBranchInput: required")
 	}
-	if _, ok := raw["repo"]; raw != nil && !ok {
-		return fmt.Errorf("field repo in MergeEntryRef: required")
-	}
-	type Plain MergeEntryRef
+	type Plain MergeBranchInput
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	*j = MergeEntryRef(plain)
+	if plain.Into != nil && utf8.RuneCountInString(string(*plain.Into)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "into", 1)
+	}
+	if plain.Into != nil && utf8.RuneCountInString(string(*plain.Into)) > 255 {
+		return fmt.Errorf("field %s length: must be <= %d", "into", 255)
+	}
+	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) > 300 {
+		return fmt.Errorf("field %s length: must be <= %d", "repo", 300)
+	}
+	if utf8.RuneCountInString(string(plain.Source)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "source", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Source)) > 255 {
+		return fmt.Errorf("field %s length: must be <= %d", "source", 255)
+	}
+	*j = MergeBranchInput(plain)
+	return nil
+}
+
+type MergeBranchResult struct {
+	// Error corresponds to the JSON schema field "error".
+	Error *string `json:"error,omitempty,omitzero"`
+
+	// Conflicting files.
+	Files []string `json:"files,omitempty,omitzero"`
+
+	// Hint corresponds to the JSON schema field "hint".
+	Hint *string `json:"hint,omitempty,omitzero"`
+
+	// CI-gated projects: the result arrives as [Merge <id> · merged|ci_failed].
+	MergeID *string `json:"merge_id,omitempty,omitzero"`
+
+	// The repository that conflicted or failed.
+	Repo *string `json:"repo,omitempty,omitzero"`
+
+	// Repository → the target's new head sha (merged).
+	Repos MergeBranchResultRepos `json:"repos,omitempty,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status MergeBranchResultStatus `json:"status"`
+}
+
+// Repository → the target's new head sha (merged).
+type MergeBranchResultRepos map[string]string
+
+type MergeBranchResultStatus string
+
+const MergeBranchResultStatusCiRunning MergeBranchResultStatus = "ci_running"
+const MergeBranchResultStatusConflict MergeBranchResultStatus = "conflict"
+const MergeBranchResultStatusFailed MergeBranchResultStatus = "failed"
+const MergeBranchResultStatusMerged MergeBranchResultStatus = "merged"
+
+var enumValues_MergeBranchResultStatus = []interface{}{
+	"merged",
+	"conflict",
+	"ci_running",
+	"failed",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MergeBranchResultStatus) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_MergeBranchResultStatus {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_MergeBranchResultStatus, v)
+	}
+	*j = MergeBranchResultStatus(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MergeBranchResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in MergeBranchResult: required")
+	}
+	type Plain MergeBranchResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = MergeBranchResult(plain)
+	return nil
+}
+
+// Send a message to a run: an idle run starts a new turn (rework, a follow-up), a
+// busy one gets it queued. A completed run goes back to running in the same
+// context and reports again.
+type MessageAgentInput struct {
+	// Attachments corresponds to the JSON schema field "attachments".
+	Attachments AttachmentIds `json:"attachments,omitempty,omitzero"`
+
+	// Handle corresponds to the JSON schema field "handle".
+	Handle AgentHandle `json:"handle"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text string `json:"text"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MessageAgentInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["handle"]; raw != nil && !ok {
+		return fmt.Errorf("field handle in MessageAgentInput: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in MessageAgentInput: required")
+	}
+	type Plain MessageAgentInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Text)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "text", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Text)) > 50000 {
+		return fmt.Errorf("field %s length: must be <= %d", "text", 50000)
+	}
+	*j = MessageAgentInput(plain)
+	return nil
+}
+
+type MessageAgentResult struct {
+	// Status corresponds to the JSON schema field "status".
+	Status AgentRunStatus `json:"status"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MessageAgentResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in MessageAgentResult: required")
+	}
+	type Plain MessageAgentResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = MessageAgentResult(plain)
 	return nil
 }
 
@@ -7464,23 +7106,6 @@ func (j *OpenThreadResult) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = OpenThreadResult(plain)
-	return nil
-}
-
-// Panel branch: panel/<thread no>/<meeting id or group>.
-type PanelBranch string
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *PanelBranch) UnmarshalJSON(value []byte) error {
-	type Plain PanelBranch
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if matched, _ := regexp.MatchString(`^panel/[0-9]+/[A-Za-z0-9_-]{1,40}$`, string(plain)); !matched {
-		return fmt.Errorf("field %s pattern match: must match %s", "", `^panel/[0-9]+/[A-Za-z0-9_-]{1,40}$`)
-	}
-	*j = PanelBranch(plain)
 	return nil
 }
 
@@ -8675,76 +8300,112 @@ func (j *ReportProgressInput) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Ask a teammate to review your work (creates a review task under your current
-// task) and wait for the result. You cannot ask yourself.
-type RequestReviewInput struct {
-	// Instance or role name.
-	Reviewer string `json:"reviewer"`
+// Hand in your result: once this turn ends it is delivered to the lead (a run
+// whose turn ends without it hands in its last reply). Run the relevant local
+// checks first and list them in checks.
+type ReportResultInput struct {
+	// Checks corresponds to the JSON schema field "checks".
+	Checks []AgentCheck `json:"checks,omitempty,omitzero"`
 
-	// What to review.
+	// Structured result; must match the output_schema of the spawn when it gave one.
+	Data interface{} `json:"data,omitempty,omitzero"`
+
+	// Deliverables corresponds to the JSON schema field "deliverables".
+	Deliverables []string `json:"deliverables,omitempty,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status ReportResultInputStatus `json:"status,omitempty,omitzero"`
+
+	// Summary corresponds to the JSON schema field "summary".
 	Summary string `json:"summary"`
 }
 
+type ReportResultInputStatus string
+
+const ReportResultInputStatusCompleted ReportResultInputStatus = "completed"
+const ReportResultInputStatusFailed ReportResultInputStatus = "failed"
+
+var enumValues_ReportResultInputStatus = []interface{}{
+	"completed",
+	"failed",
+}
+
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *RequestReviewInput) UnmarshalJSON(value []byte) error {
+func (j *ReportResultInputStatus) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ReportResultInputStatus {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ReportResultInputStatus, v)
+	}
+	*j = ReportResultInputStatus(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ReportResultInput) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["reviewer"]; raw != nil && !ok {
-		return fmt.Errorf("field reviewer in RequestReviewInput: required")
-	}
 	if _, ok := raw["summary"]; raw != nil && !ok {
-		return fmt.Errorf("field summary in RequestReviewInput: required")
+		return fmt.Errorf("field summary in ReportResultInput: required")
 	}
-	type Plain RequestReviewInput
+	type Plain ReportResultInput
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	if utf8.RuneCountInString(string(plain.Reviewer)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "reviewer", 1)
+	if len(plain.Checks) > 50 {
+		return fmt.Errorf("field %s length: must be <= %d", "checks", 50)
+	}
+	if len(plain.Deliverables) > 20 {
+		return fmt.Errorf("field %s length: must be <= %d", "deliverables", 20)
+	}
+	if v, ok := raw["status"]; !ok || v == nil {
+		plain.Status = "completed"
 	}
 	if utf8.RuneCountInString(string(plain.Summary)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "summary", 1)
 	}
-	*j = RequestReviewInput(plain)
+	if utf8.RuneCountInString(string(plain.Summary)) > 4000 {
+		return fmt.Errorf("field %s length: must be <= %d", "summary", 4000)
+	}
+	*j = ReportResultInput(plain)
 	return nil
 }
 
-// Final state of a task that was waited on.
-type RequestReviewResult struct {
-	// Result corresponds to the JSON schema field "result".
-	Result string `json:"result"`
+type ReportResultResult struct {
+	// Ok corresponds to the JSON schema field "ok".
+	Ok bool `json:"ok"`
 
-	// Status corresponds to the JSON schema field "status".
-	Status TaskStatus `json:"status"`
-
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID TaskID `json:"task_id"`
+	// data does not match output_schema: fix it and report again.
+	SchemaError *string `json:"schema_error,omitempty,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *RequestReviewResult) UnmarshalJSON(value []byte) error {
+func (j *ReportResultResult) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["result"]; raw != nil && !ok {
-		return fmt.Errorf("field result in RequestReviewResult: required")
+	if _, ok := raw["ok"]; raw != nil && !ok {
+		return fmt.Errorf("field ok in ReportResultResult: required")
 	}
-	if _, ok := raw["status"]; raw != nil && !ok {
-		return fmt.Errorf("field status in RequestReviewResult: required")
-	}
-	if _, ok := raw["task_id"]; raw != nil && !ok {
-		return fmt.Errorf("field task_id in RequestReviewResult: required")
-	}
-	type Plain RequestReviewResult
+	type Plain ReportResultResult
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	*j = RequestReviewResult(plain)
+	*j = ReportResultResult(plain)
 	return nil
 }
 
@@ -9421,8 +9082,7 @@ func (j *ScheduleUpdateInput) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Leave a message for a teammate (instance name), for the lead ("lead"), or for
-// your open meeting ("meeting": every other attendee gets it at once). Busy
+// Leave a message for a teammate (instance name) or for the lead ("lead"). Busy
 // recipients get it after their current turn.
 type SendMessageInput struct {
 	// Attachments corresponds to the JSON schema field "attachments".
@@ -9431,7 +9091,7 @@ type SendMessageInput struct {
 	// Text corresponds to the JSON schema field "text".
 	Text string `json:"text"`
 
-	// Instance name, lead, or meeting (the meeting you attend).
+	// Instance name or lead.
 	To string `json:"to"`
 }
 
@@ -11630,45 +11290,6 @@ func (j *SetStatusInput) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Replace the depends_on of a pending task of this thread, instead of cancelling
-// and re-creating it: e.g. drop a dependency it does not really need so it starts
-// now, or make it wait for a new task. depends_on is the complete new list ([] =
-// no dependencies). The task becomes claimable at once when every new dependency
-// is met (handed in, or done when the task waits for done: its dep_wait stays). A
-// task already started (claimed, running, in review, merging, blocked) may only
-// drop dependencies, never add one: after an upstream was cancelled and its
-// commits reverted on the branch, dropping it lets enqueue_merge take the branch
-// again. Refused when the task is finished, a dependency is unknown, failed or
-// cancelled, or the change would make a dependency cycle.
-type SetTaskDepsInput struct {
-	// DependsOn corresponds to the JSON schema field "depends_on".
-	DependsOn []TaskID `json:"depends_on"`
-
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID TaskID `json:"task_id"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *SetTaskDepsInput) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["depends_on"]; raw != nil && !ok {
-		return fmt.Errorf("field depends_on in SetTaskDepsInput: required")
-	}
-	if _, ok := raw["task_id"]; raw != nil && !ok {
-		return fmt.Errorf("field task_id in SetTaskDepsInput: required")
-	}
-	type Plain SetTaskDepsInput
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = SetTaskDepsInput(plain)
-	return nil
-}
-
 type SkillBundle struct {
 	// Text files of the skill; SKILL.md is required.
 	Files []SkillFile `json:"files"`
@@ -11780,6 +11401,262 @@ func (j *SlashCommand) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be <= %d", "name", 200)
 	}
 	*j = SlashCommand(plain)
+	return nil
+}
+
+// Start a sub-agent on some node and return its handle at once. agent is the
+// definition: an employee name (dev-3) or a role name (dev); it is not occupied,
+// every call opens a new independent run with its own session and branch
+// (thread/<no>/agent/a<n>, none when read_only). The result arrives later as a
+// message [Agent aN · status] summary: do not wait or poll. Over the concurrency
+// limit the run is queued (status queued, queue_reason). Spawn every independent
+// piece of work in the same turn; the instruction must be self-contained (goal,
+// scope, acceptance, the checks to run).
+type SpawnAgentInput struct {
+	// An employee name (dev-3) or a role name (dev): its spec (runtime, model, node,
+	// prompt) is copied into the run.
+	Agent string `json:"agent"`
+
+	// Attachments corresponds to the JSON schema field "attachments".
+	Attachments AttachmentIds `json:"attachments,omitempty,omitzero"`
+
+	// Group corresponds to the JSON schema field "group".
+	Group *AgentGroup `json:"group,omitempty,omitzero"`
+
+	// Structured input, added to the first message.
+	Inputs *SpawnAgentInputInputs `json:"inputs,omitempty,omitzero"`
+
+	// Self-contained: goal, scope, acceptance criteria, the local checks to run.
+	Instruction string `json:"instruction"`
+
+	// Model of this run; default: the definition's.
+	Model *string `json:"model,omitempty,omitzero"`
+
+	// JSON Schema that report_result data must match.
+	OutputSchema *json.RawMessage `json:"output_schema,omitempty,omitzero"`
+
+	// No branch, the base is checked out read-only (research, a second look at
+	// another run's work).
+	ReadOnly bool `json:"read_only,omitempty,omitzero"`
+
+	// Repositories to check out and their base; default: every repository of the
+	// thread on the thread branch.
+	Repos []SpawnAgentInputReposElem `json:"repos,omitempty,omitzero"`
+
+	// One agent of the definition's role (a role agent id like codex-2, or a runtime:
+	// claude, codex, antigravity); default: the definition's.
+	RuntimeAgent *string `json:"runtime_agent,omitempty,omitzero"`
+
+	// After this you are told; a quarter of it later the run is cancelled as
+	// timed_out.
+	TimeoutMin int `json:"timeout_min,omitempty,omitzero"`
+
+	// Short title shown on the run's card.
+	Title *string `json:"title,omitempty,omitzero"`
+}
+
+// Structured input, added to the first message.
+type SpawnAgentInputInputs struct {
+	// Deliverables corresponds to the JSON schema field "deliverables".
+	Deliverables []string `json:"deliverables,omitempty,omitzero"`
+
+	// Files corresponds to the JSON schema field "files".
+	Files []string `json:"files,omitempty,omitzero"`
+
+	// Runs whose result summary and branch are handed over.
+	FromAgents []AgentHandle `json:"from_agents,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SpawnAgentInputInputs) UnmarshalJSON(value []byte) error {
+	type Plain SpawnAgentInputInputs
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if len(plain.Deliverables) > 20 {
+		return fmt.Errorf("field %s length: must be <= %d", "deliverables", 20)
+	}
+	if len(plain.Files) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "files", 100)
+	}
+	if len(plain.FromAgents) > 20 {
+		return fmt.Errorf("field %s length: must be <= %d", "from_agents", 20)
+	}
+	*j = SpawnAgentInputInputs(plain)
+	return nil
+}
+
+type SpawnAgentInputReposElem struct {
+	// The thread branch (default), another run's handle or branch (a soft dependency)
+	// or a sha.
+	Base *string `json:"base,omitempty,omitzero"`
+
+	// Repo corresponds to the JSON schema field "repo".
+	Repo string `json:"repo"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SpawnAgentInputReposElem) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in SpawnAgentInputReposElem: required")
+	}
+	type Plain SpawnAgentInputReposElem
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Base != nil && utf8.RuneCountInString(string(*plain.Base)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "base", 1)
+	}
+	if plain.Base != nil && utf8.RuneCountInString(string(*plain.Base)) > 255 {
+		return fmt.Errorf("field %s length: must be <= %d", "base", 255)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) > 300 {
+		return fmt.Errorf("field %s length: must be <= %d", "repo", 300)
+	}
+	*j = SpawnAgentInputReposElem(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SpawnAgentInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["agent"]; raw != nil && !ok {
+		return fmt.Errorf("field agent in SpawnAgentInput: required")
+	}
+	if _, ok := raw["instruction"]; raw != nil && !ok {
+		return fmt.Errorf("field instruction in SpawnAgentInput: required")
+	}
+	type Plain SpawnAgentInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Agent)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "agent", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Agent)) > 64 {
+		return fmt.Errorf("field %s length: must be <= %d", "agent", 64)
+	}
+	if utf8.RuneCountInString(string(plain.Instruction)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "instruction", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Instruction)) > 50000 {
+		return fmt.Errorf("field %s length: must be <= %d", "instruction", 50000)
+	}
+	if plain.Model != nil && utf8.RuneCountInString(string(*plain.Model)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "model", 1)
+	}
+	if plain.Model != nil && utf8.RuneCountInString(string(*plain.Model)) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "model", 100)
+	}
+	if v, ok := raw["read_only"]; !ok || v == nil {
+		plain.ReadOnly = false
+	}
+	if len(plain.Repos) > 20 {
+		return fmt.Errorf("field %s length: must be <= %d", "repos", 20)
+	}
+	if plain.RuntimeAgent != nil && utf8.RuneCountInString(string(*plain.RuntimeAgent)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "runtime_agent", 1)
+	}
+	if plain.RuntimeAgent != nil && utf8.RuneCountInString(string(*plain.RuntimeAgent)) > 64 {
+		return fmt.Errorf("field %s length: must be <= %d", "runtime_agent", 64)
+	}
+	if v, ok := raw["timeout_min"]; !ok || v == nil {
+		plain.TimeoutMin = 120
+	}
+	if 1440 < plain.TimeoutMin {
+		return fmt.Errorf("field %s: must be <= %v", "timeout_min", 1440)
+	}
+	if 5 > plain.TimeoutMin {
+		return fmt.Errorf("field %s: must be >= %v", "timeout_min", 5)
+	}
+	if plain.Title != nil && utf8.RuneCountInString(string(*plain.Title)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "title", 1)
+	}
+	if plain.Title != nil && utf8.RuneCountInString(string(*plain.Title)) > 80 {
+		return fmt.Errorf("field %s length: must be <= %d", "title", 80)
+	}
+	*j = SpawnAgentInput(plain)
+	return nil
+}
+
+type SpawnAgentResult struct {
+	// Branch corresponds to the JSON schema field "branch".
+	Branch *string `json:"branch,omitempty,omitzero"`
+
+	// Handle corresponds to the JSON schema field "handle".
+	Handle AgentHandle `json:"handle"`
+
+	// Node corresponds to the JSON schema field "node".
+	Node *string `json:"node,omitempty,omitzero"`
+
+	// Why it waits, e.g. 项目并发已满 6/6.
+	QueueReason *string `json:"queue_reason,omitempty,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status SpawnAgentResultStatus `json:"status"`
+}
+
+type SpawnAgentResultStatus string
+
+const SpawnAgentResultStatusQueued SpawnAgentResultStatus = "queued"
+const SpawnAgentResultStatusStarting SpawnAgentResultStatus = "starting"
+
+var enumValues_SpawnAgentResultStatus = []interface{}{
+	"starting",
+	"queued",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SpawnAgentResultStatus) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_SpawnAgentResultStatus {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_SpawnAgentResultStatus, v)
+	}
+	*j = SpawnAgentResultStatus(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SpawnAgentResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["handle"]; raw != nil && !ok {
+		return fmt.Errorf("field handle in SpawnAgentResult: required")
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in SpawnAgentResult: required")
+	}
+	type Plain SpawnAgentResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = SpawnAgentResult(plain)
 	return nil
 }
 
@@ -11977,155 +11854,6 @@ func (j *SshServersUpdate) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Call a live review meeting in the office meeting room. It waits until every
-// wait_for task has ended (dropped ones are left out of refs and attendees), then
-// gives each attendee a meeting task; they talk with send_message(to="meeting").
-// The writer posts the result in the meeting and the host submits it with
-// end_meeting.
-type StartMeetingInput struct {
-	// Minutes to wait for absent attendees before opening.
-	GatherMin int `json:"gather_min,omitempty,omitzero"`
-
-	// Who confirms the result and calls end_meeting: an attendee or "lead" (default:
-	// the writer).
-	Host MeetingPerson `json:"host,omitempty,omitzero"`
-
-	// Member or role the landing task goes to when the meeting ends (default: you
-	// assign it).
-	Lander *string `json:"lander,omitempty,omitzero"`
-
-	// Title of the main task (plan step) this belongs to.
-	Main string `json:"main"`
-
-	// MaxMinutes corresponds to the JSON schema field "max_minutes".
-	MaxMinutes int `json:"max_minutes,omitempty,omitzero"`
-
-	// Messages each attendee may send.
-	MaxTurns int `json:"max_turns,omitempty,omitzero"`
-
-	// 2 to 6 attendees.
-	Participants []MeetingPerson `json:"participants"`
-
-	// Results under review.
-	Refs []MeetingRef `json:"refs,omitempty,omitzero"`
-
-	// Topic corresponds to the JSON schema field "topic".
-	Topic string `json:"topic"`
-
-	// Tasks that must end before the meeting gathers (default: gather now).
-	WaitFor []TaskID `json:"wait_for,omitempty,omitzero"`
-
-	// Who writes the result in the meeting (default: the first attendee).
-	Writer MeetingPerson `json:"writer,omitempty,omitzero"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *StartMeetingInput) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["main"]; raw != nil && !ok {
-		return fmt.Errorf("field main in StartMeetingInput: required")
-	}
-	if _, ok := raw["participants"]; raw != nil && !ok {
-		return fmt.Errorf("field participants in StartMeetingInput: required")
-	}
-	if _, ok := raw["topic"]; raw != nil && !ok {
-		return fmt.Errorf("field topic in StartMeetingInput: required")
-	}
-	type Plain StartMeetingInput
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if v, ok := raw["gather_min"]; !ok || v == nil {
-		plain.GatherMin = 15
-	}
-	if 60 < plain.GatherMin {
-		return fmt.Errorf("field %s: must be <= %v", "gather_min", 60)
-	}
-	if 1 > plain.GatherMin {
-		return fmt.Errorf("field %s: must be >= %v", "gather_min", 1)
-	}
-	if plain.Lander != nil && utf8.RuneCountInString(string(*plain.Lander)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "lander", 1)
-	}
-	if plain.Lander != nil && utf8.RuneCountInString(string(*plain.Lander)) > 64 {
-		return fmt.Errorf("field %s length: must be <= %d", "lander", 64)
-	}
-	if utf8.RuneCountInString(string(plain.Main)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "main", 1)
-	}
-	if v, ok := raw["max_minutes"]; !ok || v == nil {
-		plain.MaxMinutes = 30
-	}
-	if 60 < plain.MaxMinutes {
-		return fmt.Errorf("field %s: must be <= %v", "max_minutes", 60)
-	}
-	if 5 > plain.MaxMinutes {
-		return fmt.Errorf("field %s: must be >= %v", "max_minutes", 5)
-	}
-	if v, ok := raw["max_turns"]; !ok || v == nil {
-		plain.MaxTurns = 4
-	}
-	if 8 < plain.MaxTurns {
-		return fmt.Errorf("field %s: must be <= %v", "max_turns", 8)
-	}
-	if 1 > plain.MaxTurns {
-		return fmt.Errorf("field %s: must be >= %v", "max_turns", 1)
-	}
-	if plain.Participants != nil && len(plain.Participants) < 2 {
-		return fmt.Errorf("field %s length: must be >= %d", "participants", 2)
-	}
-	if len(plain.Participants) > 6 {
-		return fmt.Errorf("field %s length: must be <= %d", "participants", 6)
-	}
-	if len(plain.Refs) > 50 {
-		return fmt.Errorf("field %s length: must be <= %d", "refs", 50)
-	}
-	if utf8.RuneCountInString(string(plain.Topic)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "topic", 1)
-	}
-	if utf8.RuneCountInString(string(plain.Topic)) > 300 {
-		return fmt.Errorf("field %s length: must be <= %d", "topic", 300)
-	}
-	if len(plain.WaitFor) > 50 {
-		return fmt.Errorf("field %s length: must be <= %d", "wait_for", 50)
-	}
-	*j = StartMeetingInput(plain)
-	return nil
-}
-
-type StartMeetingResult struct {
-	// MeetingID corresponds to the JSON schema field "meeting_id".
-	MeetingID MeetingID `json:"meeting_id"`
-
-	// State corresponds to the JSON schema field "state".
-	State MeetingState `json:"state"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *StartMeetingResult) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["meeting_id"]; raw != nil && !ok {
-		return fmt.Errorf("field meeting_id in StartMeetingResult: required")
-	}
-	if _, ok := raw["state"]; raw != nil && !ok {
-		return fmt.Errorf("field state in StartMeetingResult: required")
-	}
-	type Plain StartMeetingResult
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = StartMeetingResult(plain)
-	return nil
-}
-
 // Unreliable token stream, only while session.watch is on; not stored.
 type StreamDelta struct {
 	// SessionID corresponds to the JSON schema field "session_id".
@@ -12156,210 +11884,6 @@ func (j *StreamDelta) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = StreamDelta(plain)
-	return nil
-}
-
-type TaskID string
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *TaskID) UnmarshalJSON(value []byte) error {
-	type Plain TaskID
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	if matched, _ := regexp.MatchString(`^t[0-9]+$`, string(plain)); !matched {
-		return fmt.Errorf("field %s pattern match: must match %s", "", `^t[0-9]+$`)
-	}
-	*j = TaskID(plain)
-	return nil
-}
-
-type TaskKind string
-
-const TaskKindDecision TaskKind = "decision"
-const TaskKindFix TaskKind = "fix"
-const TaskKindMeeting TaskKind = "meeting"
-const TaskKindReview TaskKind = "review"
-const TaskKindTest TaskKind = "test"
-const TaskKindWork TaskKind = "work"
-
-var enumValues_TaskKind = []interface{}{
-	"work",
-	"fix",
-	"review",
-	"decision",
-	"test",
-	"meeting",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *TaskKind) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_TaskKind {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_TaskKind, v)
-	}
-	*j = TaskKind(v)
-	return nil
-}
-
-// Final state of a task that was waited on.
-type TaskOutcome struct {
-	// Result corresponds to the JSON schema field "result".
-	Result string `json:"result"`
-
-	// Status corresponds to the JSON schema field "status".
-	Status TaskStatus `json:"status"`
-
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID TaskID `json:"task_id"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *TaskOutcome) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["result"]; raw != nil && !ok {
-		return fmt.Errorf("field result in TaskOutcome: required")
-	}
-	if _, ok := raw["status"]; raw != nil && !ok {
-		return fmt.Errorf("field status in TaskOutcome: required")
-	}
-	if _, ok := raw["task_id"]; raw != nil && !ok {
-		return fmt.Errorf("field task_id in TaskOutcome: required")
-	}
-	type Plain TaskOutcome
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = TaskOutcome(plain)
-	return nil
-}
-
-type TaskStatus string
-
-const TaskStatusBlocked TaskStatus = "blocked"
-const TaskStatusCancelled TaskStatus = "cancelled"
-const TaskStatusClaimed TaskStatus = "claimed"
-const TaskStatusDecision TaskStatus = "decision"
-const TaskStatusDone TaskStatus = "done"
-const TaskStatusFailed TaskStatus = "failed"
-const TaskStatusMerging TaskStatus = "merging"
-const TaskStatusPending TaskStatus = "pending"
-const TaskStatusReview TaskStatus = "review"
-const TaskStatusRunning TaskStatus = "running"
-
-var enumValues_TaskStatus = []interface{}{
-	"pending",
-	"claimed",
-	"running",
-	"review",
-	"decision",
-	"merging",
-	"done",
-	"failed",
-	"cancelled",
-	"blocked",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *TaskStatus) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_TaskStatus {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_TaskStatus, v)
-	}
-	*j = TaskStatus(v)
-	return nil
-}
-
-type TaskSummary struct {
-	// Agent the task is bound to (role agent id or runtime); absent = any.
-	Agent *string `json:"agent,omitempty,omitzero"`
-
-	// Assignee corresponds to the JSON schema field "assignee".
-	Assignee *string `json:"assignee,omitempty,omitzero"`
-
-	// ClaimedBy corresponds to the JSON schema field "claimed_by".
-	ClaimedBy *string `json:"claimed_by,omitempty,omitzero"`
-
-	// DepWait corresponds to the JSON schema field "dep_wait".
-	DepWait *DepWait `json:"dep_wait,omitempty,omitzero"`
-
-	// Tasks this one waits for; absent = none.
-	DependsOn []TaskID `json:"depends_on,omitempty,omitzero"`
-
-	// Independent execution group.
-	Group *string `json:"group,omitempty,omitzero"`
-
-	// Instruction corresponds to the JSON schema field "instruction".
-	Instruction string `json:"instruction"`
-
-	// Kind corresponds to the JSON schema field "kind".
-	Kind *TaskKind `json:"kind,omitempty,omitzero"`
-
-	// Main corresponds to the JSON schema field "main".
-	Main *string `json:"main,omitempty,omitzero"`
-
-	// Meeting this attendance task belongs to.
-	MeetingID *string `json:"meeting_id,omitempty,omitzero"`
-
-	// Model the task's session uses; absent = the usual order.
-	Model *string `json:"model,omitempty,omitzero"`
-
-	// Status corresponds to the JSON schema field "status".
-	Status TaskStatus `json:"status"`
-
-	// Panel branch the task works on.
-	TargetBranch *string `json:"target_branch,omitempty,omitzero"`
-
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID TaskID `json:"task_id"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *TaskSummary) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["instruction"]; raw != nil && !ok {
-		return fmt.Errorf("field instruction in TaskSummary: required")
-	}
-	if _, ok := raw["status"]; raw != nil && !ok {
-		return fmt.Errorf("field status in TaskSummary: required")
-	}
-	if _, ok := raw["task_id"]; raw != nil && !ok {
-		return fmt.Errorf("field task_id in TaskSummary: required")
-	}
-	type Plain TaskSummary
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = TaskSummary(plain)
 	return nil
 }
 
@@ -13278,64 +12802,95 @@ func (j *UsageWindow) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Wait until one of your subtasks finishes and return its result. Only for roles
-// with can_delegate.
-type WaitTaskInput struct {
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID TaskID `json:"task_id"`
+// Returns at once: once every listed run (or every run of the group) has a result
+// you get one combined message instead of one per run. Does not hold your turn.
+type WaitAgentsInput struct {
+	// Group corresponds to the JSON schema field "group".
+	Group *AgentGroup `json:"group,omitempty,omitzero"`
+
+	// Handles corresponds to the JSON schema field "handles".
+	Handles []AgentHandle `json:"handles,omitempty,omitzero"`
 }
 
+type WaitAgentsInput_0 map[string]interface{}
+
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *WaitTaskInput) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["task_id"]; raw != nil && !ok {
-		return fmt.Errorf("field task_id in WaitTaskInput: required")
-	}
-	type Plain WaitTaskInput
+func (j *WaitAgentsInput_0) UnmarshalJSON(value []byte) error {
+	type Plain WaitAgentsInput_0
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	*j = WaitTaskInput(plain)
+	*j = WaitAgentsInput_0(plain)
 	return nil
 }
 
-// Final state of a task that was waited on.
-type WaitTaskResult struct {
-	// Result corresponds to the JSON schema field "result".
-	Result string `json:"result"`
-
-	// Status corresponds to the JSON schema field "status".
-	Status TaskStatus `json:"status"`
-
-	// TaskID corresponds to the JSON schema field "task_id".
-	TaskID TaskID `json:"task_id"`
-}
+type WaitAgentsInput_1 map[string]interface{}
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *WaitTaskResult) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["result"]; raw != nil && !ok {
-		return fmt.Errorf("field result in WaitTaskResult: required")
-	}
-	if _, ok := raw["status"]; raw != nil && !ok {
-		return fmt.Errorf("field status in WaitTaskResult: required")
-	}
-	if _, ok := raw["task_id"]; raw != nil && !ok {
-		return fmt.Errorf("field task_id in WaitTaskResult: required")
-	}
-	type Plain WaitTaskResult
+func (j *WaitAgentsInput_1) UnmarshalJSON(value []byte) error {
+	type Plain WaitAgentsInput_1
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	*j = WaitTaskResult(plain)
+	*j = WaitAgentsInput_1(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *WaitAgentsInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	var waitAgentsInput_0 WaitAgentsInput_0
+	var waitAgentsInput_1 WaitAgentsInput_1
+	var errs []error
+	if err := waitAgentsInput_0.UnmarshalJSON(value); err != nil {
+		errs = append(errs, err)
+	}
+	if err := waitAgentsInput_1.UnmarshalJSON(value); err != nil {
+		errs = append(errs, err)
+	}
+	if len(errs) == 2 {
+		return fmt.Errorf("all validators failed: %s", errors.Join(errs...))
+	}
+	type Plain WaitAgentsInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = WaitAgentsInput(plain)
+	return nil
+}
+
+type WaitAgentsResult struct {
+	// Already final: their results are in the combined message too.
+	Done []AgentHandle `json:"done"`
+
+	// Waiting corresponds to the JSON schema field "waiting".
+	Waiting []AgentHandle `json:"waiting"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *WaitAgentsResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["done"]; raw != nil && !ok {
+		return fmt.Errorf("field done in WaitAgentsResult: required")
+	}
+	if _, ok := raw["waiting"]; raw != nil && !ok {
+		return fmt.Errorf("field waiting in WaitAgentsResult: required")
+	}
+	type Plain WaitAgentsResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = WaitAgentsResult(plain)
 	return nil
 }
 

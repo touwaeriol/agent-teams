@@ -16,11 +16,11 @@ import {
   ArrowUp,
   BellOff,
   BellPlus,
+  Bot,
   ChevronRight,
   CircleCheck,
   ExternalLink,
   Link,
-  ListChecks,
   Maximize2,
   MessageSquareWarning,
   MoreHorizontal,
@@ -100,7 +100,7 @@ const items = computed(() => menuItems(props.thread));
 /** The submenu's times, from when it was last opened. */
 const now = ref(new Date());
 const presets = computed(() => reminderPresets(now.value));
-const VIEW_ICON = { tasks: ListChecks, deliverables: Package, members: Users } as const;
+const VIEW_ICON = { agents: Bot, deliverables: Package, members: Users } as const;
 const KEYS = { prev: keyLabel("Alt+↑"), next: keyLabel("Alt+↓"), resolve: keyLabel("Ctrl+Alt+Enter") };
 
 async function copyLink() {

@@ -25,7 +25,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
-	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -41,7 +40,6 @@ var (
 	ErrPlanOpen        = msg.Err("还有主任务没有完成")
 	ErrNoPR            = msg.Err("这个讨论串还没有 PR")
 	ErrNotInReview     = msg.Err("这个讨论串现在不在等待验收（PR 可能已经合并或关闭，或者讨论串已经回到进行中），请刷新后再看")
-	ErrTaskNotReady    = errors.New("任务还不能进合并队列（需要成员先 complete_task）")
 	ErrNotPushed       = errors.New("这个仓库没有可合并的改动")
 	ErrBadURL          = msg.Err("交付物链接必须是 http:// 或 https:// 开头的网址")
 	ErrPRKind          = msg.Err("PR 由平台在讨论串上自动跟踪，不是交付物，不能用 kind=pr 发布")
@@ -52,22 +50,15 @@ const mergeChannel = "merge:all"
 
 // Engine is the delivery engine.
 type Engine struct {
-	core  *core.Store
-	orch  *orchestrator.Orchestrator
-	sched *scheduler.Scheduler
-	gh    *ghops.GitHub
-	gw    *nodegw.Gateway
-	hub   *fanout.Hub
-	log   *slog.Logger
+	core *core.Store
+	orch *orchestrator.Orchestrator
+	gh   *ghops.GitHub
+	gw   *nodegw.Gateway
+	hub  *fanout.Hub
+	log  *slog.Logger
 
 	// PollInterval is how often waiting CI is polled (§8.3: 15 s).
 	PollInterval time.Duration
-	// MergeLease bounds how long an entry stays in "merging" before a scan retries it (DefaultMergeLease).
-	MergeLease time.Duration
-	// RetryBackoff is the base delay (scaled by attempts) before retrying a transient failure (DefaultMergeRetryBackoff).
-	RetryBackoff time.Duration
-	// MaxMergeAttempts caps retries of a merge entry before alerting the lead (DefaultMergeMaxAttempts).
-	MaxMergeAttempts int
 	// CITimeout bounds ci_running when a project's ci.timeout_s <= 0 (DefaultCITimeout).
 	CITimeout time.Duration
 	// PushTimeout bounds waiting on a node's git.push job when no git.result arrives (DefaultPushTimeout).
@@ -81,22 +72,18 @@ type Engine struct {
 	FinishEscalate time.Duration
 	// accepting holds the threads Accept is merging in the background (merge_policy pr or auto).
 	accepting sync.Map
-	// held is the unfinished tasks the lead was last told hold each thread's end (endHeld).
-	held sync.Map
-
-	// panels remembers the panel branches' backoff between passes (#93).
-	panels panels
 
 	// PushDone runs inside the transaction that recorded a push job's git.result.
 	PushDone func(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error
+	// RunBlocker says why the thread's sub-agent runs hold its end ("" when none does; agentrun).
+	RunBlocker func(ctx context.Context, q core.DB, t core.Thread) (string, error)
 }
 
 // New builds the engine.
-func New(cs *core.Store, orch *orchestrator.Orchestrator, sched *scheduler.Scheduler, gh *ghops.GitHub, gw *nodegw.Gateway,
+func New(cs *core.Store, orch *orchestrator.Orchestrator, gh *ghops.GitHub, gw *nodegw.Gateway,
 	hub *fanout.Hub, log *slog.Logger) *Engine {
-	return &Engine{core: cs, orch: orch, sched: sched, gh: gh, gw: gw, hub: hub, log: log,
-		PollInterval: 15 * time.Second, MergeLease: DefaultMergeLease, RetryBackoff: DefaultMergeRetryBackoff,
-		MaxMergeAttempts: DefaultMergeMaxAttempts, CITimeout: DefaultCITimeout, PushTimeout: DefaultPushTimeout,
+	return &Engine{core: cs, orch: orch, gh: gh, gw: gw, hub: hub, log: log,
+		PollInterval: 15 * time.Second, CITimeout: DefaultCITimeout, PushTimeout: DefaultPushTimeout,
 		AcceptTimeout: defaultAcceptTimeout, FinishEscalate: DefaultFinishEscalate,
 		PushDone: func(context.Context, *core.Tx, map[string]any, *protocol.GitResult) error { return nil }}
 }
@@ -152,7 +139,7 @@ func (e *Engine) Push(ctx context.Context, tx *core.Tx, emp core.Employee, t cor
 
 func withGroup(meta map[string]any, emp core.Employee, group, repo string) map[string]any {
 	m := maps.Clone(meta)
-	m["purpose"], m["employee_id"], m["push_group"], m["repo"], m["node_id"] = "push", emp.ID, group, repo, *emp.NodeID
+	m["purpose"], m[orchestrator.SubjectKey(emp)], m["push_group"], m["repo"], m["node_id"] = "push", emp.ID, group, repo, *emp.NodeID
 	return m
 }
 
@@ -161,7 +148,7 @@ func (e *Engine) pushRepo(ctx context.Context, tx *core.Tx, p store.Project, emp
 	paths := orchestrator.PathsOf(emp, &t)
 	cwd := e.orch.CheckoutCwd(ctx, tx, emp, t, r.Slug, nRepos)
 	body := protocol.GitPush{JobID: protocol.JobID(core.NewID("g")), ProjectID: p.ID, Repo: protocol.Repo(r.NodeRepo()), RemoteURL: e.gh.NodeRemote(r),
-		Cwd: protocol.RelPath(cwd), Refspec: "HEAD:refs/heads/" + paths.Branch, Employee: emp.Name, ThreadNo: t.No,
+		Cwd: protocol.RelPath(cwd), Refspec: "HEAD:refs/heads/" + paths.Branch, Employee: orchestrator.PushOwner(emp), ThreadNo: t.No,
 		UnchangedAgainst: e.unchangedRefs(ctx, tx, t, r)}
 	_, err := e.gw.Enqueue(ctx, tx, *emp.NodeID, nodegw.Command{Type: protocol.TypeGitPush, Body: body, Meta: meta})
 	return err
@@ -254,14 +241,14 @@ func (e *Engine) continueJob(ctx context.Context, tx *core.Tx, node store.Node, 
 	return nil
 }
 
-// prepared hands a pre-task sync result to the scheduler (the brief waits for it) and reports a
-// failed worktree preparation in the employee's conversation.
+// prepared reports a failed worktree preparation (a run: to the run engine; an employee: in its
+// conversation).
 func (e *Engine) prepared(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error {
-	if str(meta["purpose"]) == "sync" {
-		return e.sched.SyncDone(ctx, tx, meta, r)
-	}
 	if r.Ok {
 		return nil
+	}
+	if run := str(meta["run_id"]); run != "" {
+		return e.orch.RunPrepareFailed(ctx, tx, run, func(name string) msg.Text { return prepareError(name, meta, r) })
 	}
 	emp, err := core.EmployeeByID(ctx, tx, str(meta["employee_id"]))
 	if err != nil {

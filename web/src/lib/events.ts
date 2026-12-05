@@ -1,11 +1,12 @@
 // System events (#105): messages the platform put in a conversation — a schedule or wake-up
-// firing, a thread's status, a task or meeting result, a platform check, a deliverable comment —
+// firing, a thread's status, a task result, a platform check, a deliverable comment —
 // stored as role=system, kind=event with a structured meta.event. The chat draws them as one
 // compact foldable line (SystemEvent.vue); this file is the single table behind that line and
 // the per-page lists of which events a chat shows. Pure, unit-tested.
 import type { Component } from "vue";
 import {
   AlarmClock,
+  Bot,
   CalendarClock,
   CircleHelp,
   FileText,
@@ -16,7 +17,6 @@ import {
   MessageSquareQuote,
   ShieldAlert,
   SquareCheck,
-  Users,
 } from "lucide-vue-next";
 import { $t } from "@/i18n";
 import type { EventMeta, EventType, MessageView } from "@/api/views";
@@ -35,7 +35,7 @@ export const EVENT_KINDS: Record<EventType, EventKind> = {
   thread_status: { icon: GitCommitHorizontal, label: $t("讨论串") },
   answer: { icon: MessageCircleReply, label: $t("卡片回答") },
   task: { icon: SquareCheck, label: $t("任务") },
-  meeting: { icon: Users, label: $t("会议") },
+  agent: { icon: Bot, label: $t("子代理") },
   check: { icon: ShieldAlert, label: $t("平台检查"), tone: "text-warn" },
   comment: { icon: MessageSquareQuote, label: $t("批注") },
   brief: { icon: FileText, label: $t("任务简报") },
@@ -54,6 +54,7 @@ export const eventKind = (type: string): EventKind => EVENT_KINDS[eventType(type
 const TAG = { ok: "text-ok bg-ok/10", run: "text-info bg-info/10", warn: "text-warn bg-warn/10", bad: "text-bad bg-bad/10", none: "text-muted-foreground bg-raised" };
 const STATUSES: Record<string, { label: string; cls: string }> = {
   done: { label: $t("已完成"), cls: TAG.ok },
+  completed: { label: $t("已完成"), cls: TAG.ok },
   merged: { label: $t("已合并"), cls: TAG.ok },
   running: { label: $t("运行中"), cls: TAG.run },
   queued: { label: $t("排队中"), cls: TAG.run },
@@ -62,6 +63,7 @@ const STATUSES: Record<string, { label: string; cls: string }> = {
   blocked: { label: $t("受阻"), cls: TAG.warn },
   late: { label: $t("延迟"), cls: TAG.warn },
   timeout: { label: $t("超时"), cls: TAG.warn },
+  timed_out: { label: $t("已超时"), cls: TAG.bad },
   failed: { label: $t("失败"), cls: TAG.bad },
   rejected: { label: $t("已拒绝"), cls: TAG.bad },
   cancelled: { label: $t("已取消"), cls: TAG.none },
@@ -97,11 +99,11 @@ export type ChatPage = "coordinator" | "thread" | "session";
 
 /**
  * The display matrix: the events each chat shows. The rest are already on a card or panel there
- * (questions, tasks, meetings, answers) or talk to agents only (briefs, permission requests).
+ * (questions, tasks, answers) or talk to agents only (briefs, permission requests).
  */
 export const PAGE_EVENTS: Record<ChatPage, ReadonlySet<EventType>> = {
   coordinator: new Set(["wake", "schedule", "thread_status", "check", "comment", "notice"]),
-  thread: new Set(["wake", "schedule", "thread_status", "check", "comment", "notice"]),
+  thread: new Set(["wake", "schedule", "thread_status", "agent", "check", "comment", "notice"]),
   session: new Set(["wake", "schedule", "notice"]),
 };
 

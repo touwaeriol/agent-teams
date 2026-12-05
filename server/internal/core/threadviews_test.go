@@ -273,3 +273,5 @@ func TestThreadNosOf(t *testing.T) {
 		t.Fatalf("numbers %v", got)
 	}
 }
+
+func ptr[T any](v T) *T { return &v }

@@ -210,6 +210,10 @@ p, user, /api/threads/:tid, GET
 p, user, /api/threads/:tid, PATCH
 p, user, /api/threads/:tid/accept, POST
 p, user, /api/threads/:tid/activity, GET
+p, user, /api/threads/:tid/agents, GET
+p, user, /api/threads/:tid/agents/:handle, GET
+p, user, /api/threads/:tid/agents/:handle/message, POST
+p, user, /api/threads/:tid/agents/:handle/cancel, POST
 p, user, /api/threads/:tid/archive, POST
 p, user, /api/threads/:tid/checks, GET
 p, user, /api/threads/:tid/complete, POST
@@ -219,7 +223,6 @@ p, user, /api/threads/:tid/mail, GET
 p, user, /api/threads/:tid/main-tasks, GET
 p, user, /api/threads/:tid/main-tasks/:mid, PATCH
 p, user, /api/threads/:tid/members, GET
-p, user, /api/threads/:tid/meetings, GET
 p, user, /api/threads/:tid/members/:name/interrupt, POST
 p, user, /api/threads/:tid/members/:name/message, POST
 p, user, /api/threads/:tid/merge-queue, GET
@@ -228,8 +231,6 @@ p, user, /api/threads/:tid/reject, POST
 p, user, /api/threads/:tid/reminder, DELETE
 p, user, /api/threads/:tid/reminder, PUT
 p, user, /api/threads/:tid/tasks, GET
-p, user, /api/threads/:tid/tasks/:task/cancel, POST
-p, user, /api/threads/:tid/tasks/:task/retry, POST
 p, user, /api/threads/:tid/unarchive, POST
 p, user, /api/threads/:tid/usage, GET
 p, user, /api/uploads, POST

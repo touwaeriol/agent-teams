@@ -17,7 +17,7 @@ func TestMemorySection(t *testing.T) {
 		t.Fatalf("lead section %q", lead)
 	}
 	member := memorySection(core.Employee{Tier: "member"}, "", "")
-	if !strings.Contains(member, "change them with Edit") || !strings.Contains(member, "complete_task") || !strings.Contains(member, "(no user memory yet)") ||
+	if !strings.Contains(member, "change them with Edit") || !strings.Contains(member, "report_result") || !strings.Contains(member, "(no user memory yet)") ||
 		!strings.HasSuffix(member, "(no project memory yet)") {
 		t.Fatalf("member section %q", member)
 	}

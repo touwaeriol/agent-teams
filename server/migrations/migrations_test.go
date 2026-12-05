@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 770 {
+	if migrations.Latest() != 860 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -2933,11 +2933,11 @@ var eventCases = []eventCase{
 	{"system", "platform", "note", "[Task t5 · 设计 · work]\n做原型", `{"to":"dev-4","task_id":"t5"}`,
 		core.SystemEvent{Type: "brief", Title: "t5 · 设计 · work", Ref: &core.SystemEventRef{TaskID: "t5"}}, false},
 	{"system", "platform", "note", "[Meeting m1 · 开会] 到场：dev-1、dev-2", `{"to":"dev-1"}`,
-		core.SystemEvent{Type: "meeting", Title: "m1 · 开会", Ref: &core.SystemEventRef{MeetingID: "m1"}}, true},
+		core.SystemEvent{Type: "meeting", Title: "m1 · 开会", Ref: &core.SystemEventRef{MeetingID: "m1"}}, false}, // #119: meetings are gone, EventFromText no longer knows them
 	{"system", "platform", "note", "[Meeting m1 · dev-1]\n第一轮：我看好 A", `{"to":"dev-2"}`, core.SystemEvent{}, false},
 	{"system", "platform", "note", "[Meeting m1 · 目前的记录]\n- 12:00 dev-1：A", `{"to":"dev-3"}`, core.SystemEvent{}, false},
 	{"system", "platform", "note", "[Meeting m1 done] 以 dev-2 为底", `{"to":"lead-7","meeting_id":"m1"}`,
-		core.SystemEvent{Type: "meeting", Title: "m1 done", Ref: &core.SystemEventRef{MeetingID: "m1"}}, true},
+		core.SystemEvent{Type: "meeting", Title: "m1 done", Ref: &core.SystemEventRef{MeetingID: "m1"}}, false},
 	{"system", "platform", "note", "[Answer to q5] 今晚 22:00", `{}`,
 		core.SystemEvent{Type: "answer", Title: "q5", Quote: "今晚 22:00", Ref: &core.SystemEventRef{QuestionID: "q5"}}, true},
 	{"system", "platform", "note", "[Question q6 from dev-1 · t2]\n用哪个库？\n(answer with reply_to)", `{"to":"lead-7"}`,
@@ -3132,5 +3132,311 @@ func TestNodeUpgradeMigration(t *testing.T) {
 	}
 	if _, err := db.Exec(`SELECT upgrade FROM at_nodes`); err == nil {
 		t.Fatal("at_nodes.upgrade survived down")
+	}
+}
+
+// TestAgentRunsMigration: 00800 adds at_agent_runs (thread-local handle), lets a session belong to
+// a run instead of an employee (exactly one of the two) and the per-thread cap (default 8);
+// Down drops the run sessions, the column, the table and the cap.
+func TestAgentRunsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 760); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(qs ...string) {
+		t.Helper()
+		for _, q := range qs {
+			if _, err := db.Exec(q); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+	}
+	exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title) VALUES ('th1', 'p1', 'u1', 1, 't')`,
+		`INSERT INTO at_employees (id, project_id, name, tier, role, runtime, spec) VALUES ('e1', 'p1', 'dev-1', 'member', 'dev', 'claude', '{}')`,
+		`INSERT INTO at_agent_sessions (id, employee_id, runtime, cwd) VALUES ('s1', 'e1', 'claude', '/w')`)
+	if _, err := p.UpTo(ctx, 800); err != nil {
+		t.Fatal(err)
+	}
+	var perThread int
+	if err := db.QueryRow(`SELECT agent_runs_per_thread FROM at_projects WHERE id = 'p1'`).Scan(&perThread); err != nil || perThread != 8 {
+		t.Fatalf("per-thread cap %d %v", perThread, err)
+	}
+	exec(`INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, def_kind, def_name, instruction)
+		VALUES ('r1', 'th1', 'p1', 'u1', 'a1', 'role', 'dev', 'x')`,
+		`INSERT INTO at_agent_sessions (id, run_id, runtime, cwd) VALUES ('s2', 'r1', 'claude', '/w')`)
+	for _, q := range []string{
+		`INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, def_kind, def_name, instruction)
+			VALUES ('r2', 'th1', 'p1', 'u1', 'a1', 'role', 'dev', 'x')`,
+		`INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, def_kind, def_name, instruction, status)
+			VALUES ('r3', 'th1', 'p1', 'u1', 'a3', 'role', 'dev', 'x', 'blocked')`,
+		`INSERT INTO at_agent_sessions (id, runtime, cwd) VALUES ('s3', 'claude', '/w')`,
+		`INSERT INTO at_agent_sessions (id, employee_id, run_id, runtime, cwd) VALUES ('s4', 'e1', 'r1', 'claude', '/w')`,
+		`INSERT INTO at_agent_sessions (id, run_id, runtime, cwd) VALUES ('s5', 'r1', 'claude', '/w')`,
+	} {
+		if _, err := db.Exec(q); err == nil {
+			t.Fatalf("accepted: %s", q)
+		}
+	}
+	if _, err := p.DownTo(ctx, 760); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM at_agent_sessions`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("sessions after down %d %v", n, err)
+	}
+	for _, q := range []string{`SELECT 1 FROM at_agent_runs`, `SELECT run_id FROM at_agent_sessions`, `SELECT agent_runs_per_thread FROM at_projects`} {
+		if _, err := db.Exec(q); err == nil {
+			t.Fatalf("survived down: %s", q)
+		}
+	}
+}
+
+// TestMergeBranchMigration: 00820 adds at_merge_queue.handle (merge_branch's mg<n>), nullable so
+// the task queue's rows stay as they are, and Down drops it again.
+func TestMergeBranchMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 800); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title) VALUES ('th1', 'p1', 'u1', 1, 't')`,
+		`INSERT INTO at_merge_queue (id, thread_id, employee, head_branch) VALUES ('mq1', 'th1', 'dev-1', 'thread/1/dev-1')`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := p.UpTo(ctx, 820); err != nil {
+		t.Fatal(err)
+	}
+	var handle *string
+	if err := db.QueryRow(`SELECT handle FROM at_merge_queue WHERE id = 'mq1'`).Scan(&handle); err != nil || handle != nil {
+		t.Fatalf("old row handle %v %v", handle, err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_merge_queue (id, thread_id, employee, head_branch, handle, status)
+		VALUES ('mq2', 'th1', 'lead-1', 'thread/1/agent/a1', 'mg1', 'merged')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, 800); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT handle FROM at_merge_queue`); err == nil {
+		t.Fatal("handle survived Down")
+	}
+}
+
+// TestRetireTasksMigration: 00830 cancels the open tasks of open threads (meetings and group
+// candidates too), their schedules and the task queue's unfinished entries, leaves finished tasks,
+// ended threads and merge_branch rows alone, and lists per thread what its lead is told.
+func TestRetireTasksMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 820); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(qs ...string) {
+		t.Helper()
+		for _, q := range qs {
+			if _, err := db.Exec(q); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+	}
+	exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread'), ('th2', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title, status) VALUES ('th1', 'p1', 'u1', 1, 't', 'running'), ('th2', 'p1', 'u1', 2, 't', 'done')`,
+		`INSERT INTO at_tasks (conversation_id, id, thread_id, assignee, instruction, depends_on, status, claimed_by, kind, task_group, target_branch) VALUES
+			('th1', 't10', 'th1', 'dev', 'x', '[]', 'running', 'dev-1', 'work', '', ''),
+			('th1', 't2', 'th1', 'dev', 'x', '[]', 'review', 'dev-2', 'work', 'g1', ''),
+			('th1', 't3', 'th1', 'dev', 'x', '[]', 'pending', '', 'meeting', '', ''),
+			('th1', 't4', 'th1', 'dev', 'x', '[]', 'blocked', 'dev-1', 'work', '', 'panel/x'),
+			('th1', 't5', 'th1', 'dev', 'x', '[]', 'done', 'dev-3', 'work', '', ''),
+			('th2', 't1', 'th2', 'dev', 'x', '[]', 'running', 'dev-1', 'work', '', '')`,
+		`INSERT INTO at_schedules (id, project_id, thread_id, task_id, name, cron, message, kind, run_at) VALUES
+			('sc1', 'p1', 'th1', 't10', 'w', '', 'y', 'once', now() + interval '1 hour')`,
+		`INSERT INTO at_merge_queue (id, thread_id, employee, head_branch, status, handle) VALUES
+			('mq1', 'th1', 'dev-1', 'thread/1/dev-1', 'queued', NULL),
+			('mq2', 'th1', 'dev-2', 'thread/1/dev-2', 'conflict', NULL),
+			('mq3', 'th1', 'lead-1', 'thread/1/agent/a1', 'queued', 'mg1'),
+			('mq4', 'th1', 'dev-3', 'thread/1/dev-3', 'merged', NULL),
+			('mq5', 'th2', 'dev-1', 'thread/2/dev-1', 'queued', NULL)`)
+	if _, err := p.UpTo(ctx, 830); err != nil {
+		t.Fatal(err)
+	}
+	var tasks, queue, sched string
+	if err := db.QueryRow(`SELECT string_agg(conversation_id || '/' || id || '=' || status, ' ' ORDER BY conversation_id, id) FROM at_tasks`).Scan(&tasks); err != nil {
+		t.Fatal(err)
+	}
+	if want := "th1/t10=cancelled th1/t2=cancelled th1/t3=cancelled th1/t4=cancelled th1/t5=done th2/t1=running"; tasks != want {
+		t.Fatalf("tasks %s", tasks)
+	}
+	if err := db.QueryRow(`SELECT string_agg(id || '=' || status, ' ' ORDER BY id) FROM at_merge_queue`).Scan(&queue); err != nil {
+		t.Fatal(err)
+	}
+	if want := "mq1=cancelled mq2=cancelled mq3=queued mq4=merged mq5=queued"; queue != want {
+		t.Fatalf("queue %s", queue)
+	}
+	if err := db.QueryRow(`SELECT status FROM at_schedules WHERE id = 'sc1'`).Scan(&sched); err != nil || sched != "cancelled" {
+		t.Fatalf("schedule %s %v", sched, err)
+	}
+	var thread, ids, members string
+	if err := db.QueryRow(`SELECT thread_id, task_ids::text, members::text FROM at_task_retirements`).Scan(&thread, &ids, &members); err != nil {
+		t.Fatal(err)
+	}
+	if thread != "th1" || ids != `["t2", "t3", "t4", "t10"]` || members != `["dev-1", "dev-2"]` {
+		t.Fatalf("retirement %s %s %s", thread, ids, members)
+	}
+	if _, err := p.DownTo(ctx, 820); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT status FROM at_tasks WHERE id = 't10'`).Scan(&sched); err != nil || sched != "cancelled" {
+		t.Fatalf("down restored %s %v", sched, err)
+	}
+	if _, err := db.Exec(`SELECT 1 FROM at_task_retirements`); err == nil {
+		t.Fatal("at_task_retirements survived Down")
+	}
+}
+
+// TestAgentRunWaitsMigration: 00810 gives runs their wait_agents set (default none) and schedules
+// an optional run that goes with it (a run's own wake-up: target member with the run instead of an
+// employee and task); Down drops both columns.
+func TestAgentRunWaitsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 810); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title) VALUES ('th1', 'p1', 'u1', 1, 't')`,
+		`INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, def_kind, def_name, instruction)
+			VALUES ('r1', 'th1', 'p1', 'u1', 'a1', 'role', 'dev', 'x')`,
+		`INSERT INTO at_schedules (id, project_id, name, cron, message, kind, run_at, target, thread_id, run_id, created_by)
+			VALUES ('sc1', 'p1', 'n', '', 'm', 'once', now(), 'member', 'th1', 'r1', 'member')`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO at_schedules (id, project_id, name, cron, message, kind, run_at, target, thread_id, created_by)
+		VALUES ('sc2', 'p1', 'n', '', 'm', 'once', now(), 'member', 'th1', 'member')`); err == nil {
+		t.Fatal("a member wake-up without employee nor run")
+	}
+	var wait string
+	if err := db.QueryRow(`SELECT wait_id FROM at_agent_runs WHERE id = 'r1'`).Scan(&wait); err != nil || wait != "" {
+		t.Fatalf("wait_id %q %v", wait, err)
+	}
+	if _, err := db.Exec(`DELETE FROM at_agent_runs WHERE id = 'r1'`); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM at_schedules`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("schedules of a deleted run: %d %v", n, err)
+	}
+	if _, err := p.DownTo(ctx, 800); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`SELECT wait_id FROM at_agent_runs`, `SELECT run_id FROM at_schedules`} {
+		if _, err := db.Exec(q); err == nil {
+			t.Fatalf("survived down: %s", q)
+		}
+	}
+}
+
+// TestReadOnlyNotGateMigration: 00850 makes roles with gate review / decision read_only explicitly
+// (templates, employees' copies, thread snapshots) and leaves the others alone.
+func TestReadOnlyNotGateMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 830); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_roles (id, user_id, tier, role, gate, read_only) VALUES ('r1', 'u1', 'member', 'reviewer', 'review', false),
+			('r2', 'u1', 'member', 'dev', '', false), ('r3', 'u1', 'member', 'judge', 'decision', false)`,
+		`INSERT INTO at_employees (id, project_id, name, tier, role, runtime, spec) VALUES
+			('e1', 'p1', 'reviewer-1', 'member', 'reviewer', 'claude', '{"role":"reviewer","gate":"review"}'),
+			('e2', 'p1', 'dev-1', 'member', 'dev', 'claude', '{"role":"dev","gate":"","read_only":false}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title, roles_snapshot) VALUES ('th1', 'p1', 'u1', 1, 't',
+			'[{"role":"dev","gate":""},{"role":"reviewer","gate":"review","read_only":false}]')`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := p.UpTo(ctx, 850); err != nil {
+		t.Fatal(err)
+	}
+	var roles, emps, snap string
+	if err := db.QueryRow(`SELECT string_agg(role || '=' || read_only::text, ',' ORDER BY role) FROM at_roles`).Scan(&roles); err != nil ||
+		roles != "dev=false,judge=true,reviewer=true" {
+		t.Fatalf("roles %q %v", roles, err)
+	}
+	if err := db.QueryRow(`SELECT string_agg(name || '=' || COALESCE(spec->>'read_only', '-'), ',' ORDER BY name) FROM at_employees`).Scan(&emps); err != nil ||
+		emps != "dev-1=false,reviewer-1=true" {
+		t.Fatalf("employees %q %v", emps, err)
+	}
+	if err := db.QueryRow(`SELECT string_agg((r->>'role') || '=' || COALESCE(r->>'read_only', '-'), ',' ORDER BY i)
+		FROM at_threads, jsonb_array_elements(roles_snapshot) WITH ORDINALITY AS e(r, i)`).Scan(&snap); err != nil || snap != "dev=-,reviewer=true" {
+		t.Fatalf("snapshot %q %v", snap, err)
+	}
+}
+
+// TestSessionThreadCascadeMigration: 00860 makes at_agent_sessions.thread_id ON DELETE CASCADE
+// (a deleted thread takes its sessions), and Down puts SET NULL back.
+func TestSessionThreadCascadeMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := func() string {
+		t.Helper()
+		var r string
+		if err := db.QueryRow(`SELECT confdeltype FROM pg_constraint WHERE conname = 'at_agent_sessions_thread_id_fkey'`).Scan(&r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if _, err := p.UpTo(ctx, 860); err != nil {
+		t.Fatal(err)
+	}
+	if r := rule(); r != "c" {
+		t.Fatalf("up: on delete %q", r)
+	}
+	if _, err := p.DownTo(ctx, 850); err != nil {
+		t.Fatal(err)
+	}
+	if r := rule(); r != "n" {
+		t.Fatalf("down: on delete %q", r)
 	}
 }

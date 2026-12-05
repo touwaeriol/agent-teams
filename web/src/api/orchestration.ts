@@ -90,8 +90,6 @@ export interface OrchestrationPaths {
   "/api/threads/{tid}/main-tasks": { get: Op<Ok<MainTaskView[]>, Tid> };
   "/api/threads/{tid}/main-tasks/{mid}": { patch: Op<Ok<MainTaskView>, Tid & { mid: string }, never, { status: MainTaskStatus }> };
   "/api/threads/{tid}/tasks": { get: Op<Ok<TaskView[]>, Tid, { status?: string; main?: string }> };
-  "/api/threads/{tid}/tasks/{task}/cancel": { post: Op<Ok<TaskView>, Tid & { task: string }> };
-  "/api/threads/{tid}/tasks/{task}/retry": { post: Op<Ok<TaskView>, Tid & { task: string }> };
   "/api/threads/{tid}/members": { get: Op<Ok<EmployeeBrief[]>, Tid> };
   "/api/threads/{tid}/members/{name}/interrupt": { post: Op<Empty<202>, Tid & { name: string }> };
   "/api/threads/{tid}/members/{name}/message": { post: Op<Ok<MessageView, 202>, Tid & { name: string }, never, { content: string }> };

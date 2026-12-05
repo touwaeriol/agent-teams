@@ -22,7 +22,7 @@ const ROLES = [
   { tier: "coordinator", role: "coordinator", title: "统筹", count: 1,
     instructions: "This is a test. Never open threads and never call remember. Reply in one short line." },
   { tier: "lead", role: "lead", title: "组长", count: 1,
-    instructions: "This is a cheap test. Do the work yourself with Read; never call assign_task and never call open_pr. " +
+    instructions: "This is a cheap test. Do the work yourself with Read; never call spawn_agent and never call open_pr. " +
       "Steps: update_plan with one step \"读 README\" (status done), read README.md, then call finish(summary) with its first line. Nothing else." },
   { tier: "member", role: "dev", title: "开发", count: 1, instructions: "Reply in one line." },
 ];

@@ -182,9 +182,9 @@ describe("Servers page", () => {
 describe("Servers page: role templates", () => {
   const roles = { roles: [
     { role: "coordinator", title: "统筹", tier: "coordinator" },
-    { role: "dev", title: "开发", tier: "member", gate: "" },
-    { role: "qa", title: "测试", tier: "member", gate: "" },
-    { role: "review", title: "审查", tier: "member", gate: "review" },
+    { role: "dev", title: "开发", tier: "member", read_only: false },
+    { role: "qa", title: "测试", tier: "member", read_only: false },
+    { role: "review", title: "审查", tier: "member", read_only: true },
   ], warnings: [] };
   it("ticks role templates on a server card", async () => {
     const spy = api([["GET", /\/api\/servers$/, [prod]], ["GET", /\/api\/roles$/, roles], ["PUT", /\/api\/servers\/srv_1\/roles$/, { ...prod, roles: ["dev", "qa"] }]]);

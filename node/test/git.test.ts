@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { startHarness, type Harness, claudeOpen } from "./helpers/daemon.js";
 import { driverOf, disableFilters } from "../src/git/safe.js";
 import { gitEnv } from "../src/git/exec.js";
-import { GitJobs, isSafeBranch, isSafeRemoteUrl, waitIdle } from "../src/git/jobs.js";
+import { GitJobs, isPushOwner, isSafeBranch, isSafeRemoteUrl, waitIdle } from "../src/git/jobs.js";
 import { silentLogger } from "../src/util/log.js";
 
 let h: Harness;
@@ -82,6 +82,10 @@ describe("git jobs", () => {
     const pushed = await h.console.waitType("git.result", (b) => b.job_id === "g_5");
     expect(pushed.body).toMatchObject({ ok: true });
     expect(execFileSync("git", ["--git-dir", bare, "rev-parse", "thread/12/dev-2"], { encoding: "utf8" }).trim()).toBe(pushed.body.head_sha);
+    // A sub-agent run's branch (employee agent/a<n>) passes the schema and the owner check too.
+    h.console.command("git.push", { job_id: "g_5r", project_id: "p1", repo: "acme/app", cwd: "projects/p1/threads/12/dev-2", refspec: "HEAD:refs/heads/thread/12/agent/a1", employee: "agent/a1", thread_no: 12 });
+    expect((await h.console.waitType("git.result", (b) => b.job_id === "g_5r")).body).toMatchObject({ ok: true });
+    expect(execFileSync("git", ["--git-dir", bare, "rev-parse", "thread/12/agent/a1"], { encoding: "utf8" }).trim()).toBe(pushed.body.head_sha);
 
     writeFileSync(join(wt, "dirty.txt"), "x\n");
     h.console.command("git.cleanup", { job_id: "g_6", shared: "projects/p1/repo", paths: ["projects/p1/threads/12/dev-2"], keep_unpushed: true, delete_local_branches: true });
@@ -561,6 +565,11 @@ describe("git argument checks (F10)", () => {
     for (const bad of ["", "-b", "--orphan", "a..b", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[", "a\\b", "/a", "a/", "a.lock", "a.", ".a", "a/.b", "a//b", "a@{1}", "@", "a\u0001"]) {
       expect(isSafeBranch(bad), JSON.stringify(bad)).toBe(false);
     }
+  });
+
+  it("pushes an employee's branch or a sub-agent run's agent/a<n>, nothing else with a slash", () => {
+    for (const ok of ["dev-1", "agent/a1", "agent/a12"]) expect(isPushOwner(ok), ok).toBe(true);
+    for (const bad of ["a/b", "agent/a", "agent/b1", "agent/a1/x", "../x", "agent/../a1"]) expect(isPushOwner(bad), bad).toBe(false);
   });
 });
 

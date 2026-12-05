@@ -2,6 +2,7 @@
 
 办公室（设计稿 `Office` 画板）完全由一个 JSON 文件描述：房间、地板、墙、家具、数据驱动的小部件（任务板、机柜、合并队列 / CI 面板）、讨论串工作台的模板与排布、成员的工位区、走路的路网、员工状态到位置的规则、人物像素图和岗位形象。**改 JSON 就能重画办公室**，不改代码、不重新部署。
 
+- **#119（2026-12-05）起**：任务机制和合并队列已删除，任务板（`taskBoard`）和流水线面板的合并队列一节不再有新数据，“领任务”动画和等依赖的等候凳不再触发；工位显示未结束的子代理 run（快照的 `runs`，工位标签 `dev · a17`，[subagents.md](subagents.md) §7）。布局 JSON 的格式不变，下文按旧数据描述的绑定只对历史回放有效。
 - Schema：`office-layout.schema.json`（JSON Schema draft 2020-12，`/protocol/schemas/office/` 是它的正式位置，本目录这份与之相同）。
 - 示例：`office.example.json`（= `/office/default.json`），共享成员（`shared-members.md` §9）的办公室：开发区上方一排讨论串工作台（每张只坐组长）、下方成员工位区（按岗位分排）、任务板（项目队列卡片）、决策室、项目统筹办公室、休息区、等候凳、机房的机柜 / 合并队列 / CI。场景尺寸 1180 × 892；其余家具和房间的坐标取自设计稿。
 - 共享成员之前的布局（成员坐在讨论串工作组里，没有 `staffArea`）照样能用：成员按旧规则坐进讨论串的 pod，见 §4.4。
@@ -174,7 +175,7 @@ staffArea
 
 ### 4.9 状态规则（states）
 
-员工状态由控制台的状态机产生（`architecture.md` §11.3，事件 `status`），取值：`typing reading running thinking walking_to_board claiming returning raising_hand idle waiting queued offline broken`，另有 `substate`（running 的 test / git_commit / git_push / ci / install）、`bubble`、`bubble_kind`、`task_id`、`task_kind`（规则里写作 `taskKind`）、`tier`、`role`。这些字段都在每条状态事件和 `EmployeeStatusView` 里（`at_status_events.task_kind/tier/role`），实时和回放都不需要回查任务表。
+员工状态由控制台的状态机产生（`architecture.md` §11.3，事件 `status`），取值：`typing reading running thinking walking_to_board claiming returning raising_hand idle waiting queued offline broken`（`walking_to_board` `claiming` `returning` `waiting` 和 `task_id` / `task_kind` 只出现在 #119 之前的事件里，留在枚举里兼容回放和旧布局），另有 `substate`（running 的 test / git_commit / git_push / ci / install）、`bubble`、`bubble_kind`、`task_id`、`task_kind`（规则里写作 `taskKind`）、`tier`、`role`。这些字段都在每条状态事件和 `EmployeeStatusView` 里（`at_status_events.task_kind/tier/role`），实时和回放都不需要回查任务表。
 
 `states.rules` 按顺序匹配，**第一条成立的规则生效**；最后一条应是兜底的 `{"match": {}}`。
 
@@ -191,7 +192,7 @@ staffArea
 
 **优先级**：位置和动作只由状态规则决定；气泡文字优先级 `set_status`（未过期）> 平台生成（“跑 pytest”“请求权限：pnpm add”）> 规则里的默认 `bubble`。`bubble_kind` 由控制台给（审批/提问 = `ask`，出错 = `error`），规则里的 `bubbleKind` 只在控制台没给时生效。
 
-**动画序列**（`states.sequences`）：一次状态变化触发一段固定的小剧情。示例 `claim`：收到 `claiming` 且 `cause` 以 `task.claimed` 开头时，人物走到 `anchor:boardClaim` → 停 1.5 s（气泡“领取 t8 计划与子任务展示”，`{taskId}` `{taskTitle}` 由前端从任务缓存填入）→ 走回座位；序列结束后再应用该员工**当前最新**的状态（序列播放期间到达的状态先排队，只保留最后一个）。
+**动画序列**（`states.sequences`）：一次状态变化触发一段固定的小剧情。示例 `claim`（旧布局；默认布局从 #119 起不再带它）：收到 `claiming` 且 `cause` 以 `task.claimed` 开头时，人物走到 `anchor:boardClaim` → 停 1.5 s（气泡“领取 t8 计划与子任务展示”，`{taskId}` `{taskTitle}` 由前端从任务缓存填入）→ 走回座位；序列结束后再应用该员工**当前最新**的状态（序列播放期间到达的状态先排队，只保留最后一个）。
 
 场景事件也能触发序列：`trigger.event = "threadOpened"`（新工作台出现，默认由统筹播放）或 `"threadEnded"`（讨论串结束，默认由它的组长播放），`trigger.tier` 可改播放者。步骤里 `goto: "pod"` 走到那张工作台的访客位，`hide: true` 之后这个人不再画出：`threadEnded` 序列里是组长走出办公室，直到他的工作台回来（讨论串恢复）才再画出；状态触发的序列里只藏到这段序列结束（被新状态打断、回放跳转也会让他重新出现），不会把人永久藏掉，气泡模板多了 `{threadNo} {threadTitle}`。示例：
 
@@ -280,7 +281,7 @@ replay.ts     回放：GET …/office/replay 的快照 + 事件，按时间轴�
 | #12 / #13 两个虚线工作组、门牌“#12 员工通信与审批 · 7/13” | `threadPods.templates.full`（`plate.value = "#{no} {title} · {mainDone}/{mainTotal}"`），两个讨论串时用 full 模板 |
 | 每组 4 张桌（显示器屏幕变色、计时器） | `templates.full.desks` d1–d4，`sprites.desk` 的 `@screen`，规则里的 `screen`/`timer` |
 | 任务板“任务板 可领 3” | `widgets[id=board]` |
-| 决策室（会议桌，6 个座位；决策任务和会审会议的参会者 `taskKind=meeting` 去这里） | `rooms[id=decision]`、`furniture[id=decisionTable]`、`anchors.decisionSeats` |
+| 决策室（会议桌，6 个座位；决策任务去这里；`taskKind=meeting` 的规则留着兼容旧布局，#119 起不再有这类任务） | `rooms[id=decision]`、`furniture[id=decisionTable]`、`anchors.decisionSeats` |
 | 项目统筹办公室（桌子、盆栽） | `rooms[id=coordinator]`、`coordDesk`、`coordPlant`、`anchors.coordinatorDesk` |
 | 休息区（沙发、茶几、盆栽） | `rooms[id=lounge]`、`sofa`、`coffee`、`loungePlant`、`anchors.lounge` |
 | 等候凳“等候凳 · 等任务放出”（虚线框） | `rooms[id=bench]`（`wall.style = dashed`）、`waitBench`、`anchors.bench` |

@@ -26,14 +26,14 @@
 | `message` | `{conversation_id, thread_no?, message: MessageView}` | 用户、统筹、组长、平台说话 |
 | `thread` | `{thread: ThreadView}`，删除时 `{deleted: {id, no}}` | 讨论串新建 / 状态 / PR / 计数变化 / 删除 |
 | `main_task` | `{thread_no, main_tasks: MainTaskView[]}` | 计划变化、自动打勾 |
-| `task` | `{thread_no, task: TaskView, counts: ThreadCounts}` | 小任务新建、领取、状态变化；`counts` 是变化后讨论串的计数（含 `tasks_open`），网页据此更新列表里的讨论串，不用等 `thread` 事件 |
+| `agent_run` | `{thread_id, handle, status, run_id}` | 子代理 run 状态变化（#119，[subagents.md](subagents.md) §5）：网页据此失效 run 列表和详情查询；结果消息本身走 `message` |
+| `task` | `{thread_no, task: TaskView, counts: ThreadCounts}` | 历史：#119 删除任务机制前的小任务变化（不再发出）；`counts` 是变化后讨论串的计数（含 `tasks_open`），网页据此更新列表里的讨论串，不用等 `thread` 事件 |
 | `question` | `{thread_no?, question: QuestionView}` | 提问 / 审批新建、答复、取消 |
-| `mail` | `{thread_no, mail: MailView}` | 员工间留言（会议发言的 `recipient` 是 `meeting:<会议号>`） |
-| `meeting` | `{thread_no, meeting: MeetingView}` | 会审会议新建、就绪、到场、发言、开会、截止、结束（#93）；讨论串对话里另有一张 `kind=meeting` 的卡片（`meta.meeting` 同为 `MeetingView`），随之原地更新 |
+| `mail` | `{thread_no, mail: MailView}` | 员工间留言 |
 | `activity` | `{thread_no?, employee, text, at}` | 员工活动摘要（工具开始/结束、进度；**落库**，可回看） |
 | `status` | `{employee: EmployeeRef, status: EmployeeStatusView}` | 员工状态变化（办公室、讨论串“进度”页；来自 `at_status_events`，**不在 `at_events` 里**，与其他事件同一序号） |
 | `deliverable` | `{deliverable: DeliverableView}`；删除时是 `{deliverable: {id}, op: "delete"}` | 交付物登记 / 更新 / 删除（网页据此直接改缓存里的交付物列表，删除时把这个 id 移出各列表） |
-| `merge` | `{thread_no, entry: MergeEntryView}` | 合并队列变化 |
+| `merge` | `{thread_no, entry: MergeEntryView}` | merge_branch 的合并记录变化（`at_merge_queue`） |
 | `ci` | `{thread_no, sha, checks: CheckView[]}` | CI 结果变化 |
 | `memory` | `{op: "write"|"delete", name}` | 记忆文件变了（网页重新拉列表和打开的文件） |
 | `server` | `{server, server_id, employee, session_id, conn_id, duration_ms, commands, bytes_in, bytes_out, reason, last_command?, exit_code?, summary}` | 员工一条到远程服务器的 SSH 连接结束（architecture.md §10.6）；`last_command` 已脱敏、最多 200 字；`summary` 是给讨论串动态的一句话 |
@@ -61,6 +61,7 @@ RepoRef         = {repo: "owner/name", git_connection_id: string|null}
                    /* ProjectView 其余字段： */
                    pinned, archived, work_mode: "worktree"|"clone", auto_approve,
                    sort_order: number,      // 用户手动排的顺序（升序，排在 pinned 之后）：新建的排最前，只有 PUT /api/projects/order 会改，活动不改（#88）
+                   agent_runs_per_thread: number,  // 一个讨论串同时运行的子代理上限（1–50，默认 8，超出排队；#119）
                    merge_policy,            // pr（默认）：PR 的必需 check 通过即完成，PR 留给人合并；auto：check 通过后平台按 merge_method 自动合并；manual：用户验收后平台合并（architecture.md §8.4）
                    delivery: DeliverySettings, office_layout: string, waiting: number, threads_active: number,
                    icon: string,            // '' = 名字首字母配稳定底色；一个表情；或 "color:#RRGGBB" = 首字母配该颜色
@@ -77,10 +78,10 @@ RepoRef         = {repo: "owner/name", git_connection_id: string|null}
                                             //   attention = 员工的节点离线、会话出错或没有节点能跑它（等你处理）；queued = 等节点空位；
                                             //   其余是讨论串状态（queued/waiting/review/paused/failed）。待处理卡片算在 waiting 数字里
                    created_at, updated_at}
-DeliverySettings = {gates: {review, decision, merge_queue}, ci: {mode, required, appear_timeout_s, timeout_s, on_missing},
+DeliverySettings = {gates: {review, decision, merge_queue},   // #119 起不再生效（平台不审查、没有合并队列），只为兼容旧客户端保留
+                   ci: {mode, required, appear_timeout_s, timeout_s, on_missing},
                    merge_method: "squash"|"merge"|"rebase", approval_timeout_s: number|null,
                    notify_on_ask: boolean,          // “成员提问时通知我”：员工 ask_user / 审批卡片出现时发浏览器通知 + 用户事件流 notice（默认 true）
-                   approval_routing: "lead_first"|"user",  // 审批方式：组长先判断，拿不准再问我（默认）/ 全部问我（architecture.md §9.2）
                    lead_review_timeout_s: number}   // 组长判断时限，10–3600，默认 120；到期转给用户
 ThreadView      = {id, project_id, no, title, brief, status, queue_position: number|null, pause_reason: string, branch, base_branch /*旧字段*/, pr_number, pr_url, pr_state, summary,
                    merge_error: string|null,  // 验收后没能合并的原因（检查未通过/还在跑、冲突、没有权限…，中文可读）；accept、reject 和合并成功时清空
@@ -157,14 +158,14 @@ RoleView        = {id, tier, role, title, agents: RoleAgent[], runtime, count, n
                    // runtime / runtimes / models / model / node_ids 由启用的方案派生（只读意义；旧客户端仍可写：PUT 里 agents 和已保存的相同、
                    // 旧字段不同时，按旧字段重建方案；PUT 不带 agents 也按旧字段生成）
                    permission_mode: "bypass"|"ask",  // 省略 = bypass（直接执行，任何节点）；旧值 auto 读作 bypass；非成员岗位总是 bypass（architecture.md §9.1）
-                   can_delegate, read_only, allowed_tools, disallowed_tools, builtin_tools, sandbox, max_turns, gate, task_kinds, look, sort,
+                   can_delegate, read_only, allowed_tools, disallowed_tools, builtin_tools, sandbox, max_turns, task_kinds, look, sort,
                    context_limit, compact_between_pct, compact_in_task_pct, clear_after_tasks, compact_focus}
                   // 会话管理（shared-members.md §5.1）：百分比相对 context_limit（token，null = 模型窗口）；新岗位四项都没给时按类型填默认值
                   // （写代码的成员 60/80/8、审查 / 决策 null/80/1、组长和统筹 null/70/null），组长和统筹的 compact_between_pct、clear_after_tasks 总是 null
 RoleAgent       = {id?, runtime: "claude"|"codex"|"antigravity", model?, node_ids?: string[], enabled: boolean}
                   // id：岗位内唯一，不带或重复时服务端补（runtime、runtime-2…），之后保持不变；model 空 = 项目指定（Claude: thread_model，Codex: thread_codex_model，
                   // Antigravity 无）再内置默认；node_ids 空 = 任意节点（列出的节点都删了也按任意节点）
-                  // read_only：只读岗位（组长同款策略，Codex = sandbox read-only）；gate 为 review|decision 时默认 true。
+                  // read_only：只读岗位（组长同款策略，Codex = sandbox read-only）；省略 = false（gate 已随审查关在 #119 删除，00850 把原 review/decision 岗位改成 read_only = true）。
                   // builtin_tools（#96）：{mode: "all"|"allow"|"deny", tools: string[]}，省略 = all（真正全开）；allow + 空列表 = 只有平台必需工具；列表混放各 runtime 的名字，每个 runtime 只认自己的：allow 的列表非空但没有当前 runtime 认识的名字时这个 runtime 按 all，deny 只处理认识的名字；tools 去首尾空格后去重；写代码会话用，统筹和只读会话仍是固定工具集。
                   // 工具名用 runtime 自己的（Claude 工具名、Codex 的 feature 开关如 shell_tool/view_image/web_search/agents），各 runtime 支持度见 RuntimeInfo.builtin_tools
                   // Team 页规则行显示“只读：git diff/log/show、gh pr view，不改代码”
@@ -228,32 +229,29 @@ RepoItem        = {full_name, private, default_branch, used_by_projects: [{id, n
 | GET | `/api/conversations/{cid}/questions?status=open\|all` | → `QuestionView[]`（v1 路径） |
 | GET | `/api/projects/{pid}/search?q=&no_events=` | 搜索消息、讨论串标题、任务、交付物（PG `tsvector` + `pg_trgm`，中文用 trigram）→ `{threads, messages, tasks, deliverables}`；`no_events=true` 时消息结果不含平台写的系统事件（`kind=event`） |
 
-讨论串详情面板（右侧展开）用 3.3 的接口。面板顶部是面包屑“讨论串 > #12 标题”（点“讨论串”回列表），下面四个页签：**进度**（为什么在等、每个员工此刻在做什么——工具和命令来自 `status` 事件的 bubble，等审批的员工下面直接是放行 / 拒绝卡片——以及实时“动态”，默认只显示最后几条，可展开）、**任务**、**交付物**（本讨论串的设计稿、文档、文件卡片，点开进查看器）、**成员**。面板宽度可拖动（默认 440 px，最窄 340 px，最宽给统筹对话留 80 px 窄条），列表和打开的讨论串共用同一个宽度，进出讨论串时面板边缘不动；宽度按用户记在浏览器 localStorage，双击拖动条恢复默认。统筹对话被挤到不足 360 px 时显示成可点击的窄条，点它关掉讨论串并把面板收窄到统筹对话够用的宽度。中间统筹对话里讨论串卡片下面显示一行实时状态（谁在跑什么 / 等你审批几条）。
+讨论串详情面板（右侧展开）用 3.3 的接口。面板顶部是面包屑“讨论串 > #12 标题”（点“讨论串”回列表），下面四个页签（#119 起“任务”页换成“子代理”页，见 3.3a）：**进度**（为什么在等、每个员工此刻在做什么——工具和命令来自 `status` 事件的 bubble，等审批的员工下面直接是放行 / 拒绝卡片——以及实时“动态”，默认只显示最后几条，可展开）、**任务**、**交付物**（本讨论串的设计稿、文档、文件卡片，点开进查看器）、**成员**。面板宽度可拖动（默认 440 px，最窄 340 px，最宽给统筹对话留 80 px 窄条），列表和打开的讨论串共用同一个宽度，进出讨论串时面板边缘不动；宽度按用户记在浏览器 localStorage，双击拖动条恢复默认。统筹对话被挤到不足 360 px 时显示成可点击的窄条，点它关掉讨论串并把面板收窄到统筹对话够用的宽度。中间统筹对话里讨论串卡片下面显示一行实时状态（谁在跑什么 / 等你审批几条）。
 
-### 3.3 Thread（讨论串详情：两级任务与任务池）与 MobileThread
+### 3.3 Thread（讨论串详情：计划与子代理）与 MobileThread
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/projects/{pid}/threads` | `{title, brief, roles?: [{role, count}]}` → 201 `ThreadView`（用户直接开串，跳过统筹）。**`roles` 的含义变了**：以前是按岗位覆盖这个讨论串的人数，现在成员按项目编制共用，`roles` 只取岗位名，**限定**组长只能往这些岗位派任务（`only_roles`；平台建的审查 / 决策 / 修复任务不受限），`count` 忽略；不传 = 所有岗位。传了模板里没有的岗位 → 422 |
+| POST | `/api/projects/{pid}/threads` | `{title, brief, roles?: [{role, count}]}` → 201 `ThreadView`（用户直接开串，跳过统筹）。**`roles` 的含义变了**：以前是按岗位覆盖这个讨论串的人数，现在成员按项目编制共用，`roles` 只取岗位名，**限定**组长只能用这些岗位的定义 spawn 子代理（`only_roles`），`count` 忽略；不传 = 所有岗位。传了模板里没有的岗位 → 422 |
 | GET | `/api/threads/{tid}` | → `ThreadView`（完整，不截断） |
 | PATCH | `/api/threads/{tid}` | `{title?, status?: "paused"|"running"|"archived", auto_approve?}` → `ThreadView`。`auto_approve` = “本讨论串内全部放行”（只影响 `ask` 岗位，任何节点都能开；打开时一并放行当前所有待审批，并审计） |
 | POST | `/api/threads/{tid}/archive` | → `ThreadView`。归档：讨论串结束（会话关闭、节点上的检出按 `git.cleanup keep_unpushed` 清理），从主列表移到“已归档”，记下归档前的状态（`at_threads.archived_from`）。已结束的讨论串（done / failed）常用它在“解决后归档” |
-| POST | `/api/threads/{tid}/complete` | body `{summary?}` → `ThreadView`。用户把讨论串标记为完成（组长做完了但没自己收尾）：状态改成 `done`（和 finish 同一条路径：会话关闭、未答卡片取消、检出清理），协调员收到 `[Thread #n · 标题 · done] 用户在页面上把讨论串标记为完成。`。已是 done → 原样返回；failed / archived → 409 `thread_not_active`；PR 等待接受/拒绝（review）或正在合并 → 409 `pr_awaiting`；合并队列还有条目 → 409 `merge_in_progress` |
-| POST | `/api/threads/{tid}/reopen` | → `ThreadView`。重新打开 done / failed 的讨论串：状态回到 `running`（运行中的讨论串已达上限时为 `queued`），`finished_at` 清空，旧总结写进讨论串里一条 `note`（`meta.reopened = true`、`meta.previous_summary`）后清空，停滞检查重新计数，协调员收到 `[Thread #n · 标题 · running] 用户重新打开了讨论串 #n。`。不立即开会话：下一条消息唤醒组长（按 SDK 会话 id 恢复旧对话，节点丢了记录时用回顾），组长给成员发消息时成员同样恢复；恢复后的第一条消息带“[平台] 讨论串已重新打开，接着之前的对话继续。”。已合并 / 已关闭的 PR 成为历史：对应仓库行和讨论串的 `pr_number`/`pr_url`/`pr_state` 清空，`open_pr` 可以为新改动再开 PR、`finish` 重新按“有无改动”判断；PR 已合并的仓库同时忘掉讨论串分支（`branch_created = false`），提交后在 GitHub 上删除旧分支，新的工作从更新后的基准分支重新切出；已关闭未合并的 PR 保留分支和提交。还在进行中 → 原样返回；archived → 409 `thread_archived`（先 `unarchive`，done/failed 归档的会回到原状态，再重新打开） |
+| POST | `/api/threads/{tid}/complete` | body `{summary?}` → `ThreadView`。用户把讨论串标记为完成（组长做完了但没自己收尾）：状态改成 `done`（和 finish 同一条路径：会话关闭、未答卡片取消、检出清理），协调员收到 `[Thread #n · 标题 · done] 用户在页面上把讨论串标记为完成。`。已是 done → 原样返回；failed / archived → 409 `thread_not_active`；PR 等待接受/拒绝（review）或正在合并 → 409 `pr_awaiting`；还有 merge_branch 在等 CI → 409 `merge_in_progress` |
+| POST | `/api/threads/{tid}/reopen` | → `ThreadView`。重新打开 done / failed 的讨论串：状态回到 `running`（运行中的讨论串已达上限时为 `queued`），`finished_at` 清空，旧总结写进讨论串里一条 `note`（`meta.reopened = true`、`meta.previous_summary`）后清空，停滞检查重新计数，协调员收到 `[Thread #n · 标题 · running] 用户重新打开了讨论串 #n。`。不立即开会话：下一条消息唤醒组长（按 SDK 会话 id 恢复旧对话，节点丢了记录时用回顾），恢复后的第一条消息带“[平台] 讨论串已重新打开，接着之前的对话继续。”。已合并 / 已关闭的 PR 成为历史：对应仓库行和讨论串的 `pr_number`/`pr_url`/`pr_state` 清空，`open_pr` 可以为新改动再开 PR、`finish` 重新按“有无改动”判断；PR 已合并的仓库同时忘掉讨论串分支（`branch_created = false`），提交后在 GitHub 上删除旧分支，新的工作从更新后的基准分支重新切出；已关闭未合并的 PR 保留分支和提交。还在进行中 → 原样返回；archived → 409 `thread_archived`（先 `unarchive`，done/failed 归档的会回到原状态，再重新打开） |
 | POST | `/api/threads/{tid}/unarchive` | → `ThreadView`。done / failed 归档的回到原状态；进行中归档的回到 `paused`（`pause_reason = "user"`），点“继续”接着做。没归档 → 409 `not_archived` |
-| DELETE | `/api/threads/{tid}` | → 204。关闭全部会话，向用过的节点发 `git.cleanup`（`keep_unpushed: false`，未推送的改动也删）和 `git.purge projects/<pid>/threads/<no>`，删除成员分支；讨论串、员工、任务、对话、审批记录一并删除（级联），交付物留在资料库（`thread_no` 变成 null）。SSE 发 `thread {deleted}`。网页上先弹确认框 |
+| DELETE | `/api/threads/{tid}` | → 204。关闭全部会话，向用过的节点发 `git.cleanup`（`keep_unpushed: false`，未推送的改动也删）和 `git.purge projects/<pid>/threads/<no>`，删除成员和子代理分支（`thread/<no>/agent/*`）；讨论串、员工、run、任务、对话、审批记录一并删除（级联），交付物留在资料库（`thread_no` 变成 null）。SSE 发 `thread {deleted}`。网页上先弹确认框 |
 | GET | `/api/threads/{tid}/main-tasks` | → `MainTaskView[]` |
 | PATCH | `/api/threads/{tid}/main-tasks/{mid}` | `{status}`（用户手动打勾/取消） |
-| GET | `/api/threads/{tid}/tasks?status=&main=` | → `TaskView[]`（任务池看板：可领 / 进行中 / 待审查 / 待决策 / 合并中 / 完成） |
-| POST | `/api/threads/{tid}/tasks/{task}/cancel` | 取消小任务 |
-| POST | `/api/threads/{tid}/tasks/{task}/retry` | 失败任务重新入池（failed / blocked / cancelled；依赖里有 failed / cancelled 的任务时 409 `dependency_ended`） |
+| GET | `/api/threads/{tid}/tasks?status=&main=` | → `TaskView[]`，只读：历史讨论串（有 `at_tasks` 记录的）的旧任务列表。#119 起任务的取消、重试接口已删除 |
 | GET | `/api/threads/{tid}/members` | → `EmployeeBrief[]`（含实时状态） |
 | POST | `/api/threads/{tid}/members/{name}/interrupt` | 打断某个成员的当前回合 |
 | POST | `/api/threads/{tid}/members/{name}/message` | `{content}` → 直接给成员发话（以“用户”身份，进该成员会话，同时记到讨论串对话里）。讨论串已结束（done / failed）时先自动重新打开；已归档 → 409 `thread_archived` |
 | GET | `/api/threads/{tid}/mail?before=` | → 分页 `MailView` |
-| GET | `/api/threads/{tid}/meetings` | → `MeetingView[]`（会审会议，按会议号排序；之后的变化由 SSE `meeting` 推送） |
-| GET | `/api/threads/{tid}/activity?before=` | → 分页 activity（来自 `at_events`，v1 不落库）。“进度”页的动态列表先拉这里，之后由 SSE `activity` 追加 |
-| GET | `/api/threads/{tid}/merge-queue` | → `MergeEntryView[]` |
+| GET | `/api/threads/{tid}/activity?before=&actor=` | → 分页 activity（来自 `at_events`，v1 不落库；`actor` 只看一个员工或 run，run 的 actor = handle）。“进度”页的动态列表先拉这里，之后由 SSE `activity` 追加 |
+| GET | `/api/threads/{tid}/merge-queue` | → `MergeEntryView[]`（merge_branch 的合并记录和历史讨论串的合并队列条目） |
 | GET | `/api/threads/{tid}/checks` | → 最近一次合并的 `CheckView[]` |
 | POST | `/api/threads/{tid}/open-pr` | `{title?, body?, force?: bool}` → `ThreadView`（Thread 页“开 PR”按钮；每个已有讨论串分支、还没有 PR 的仓库各开一个，base 为本讨论串在该仓库的基准分支，409 `nothing_to_pr` = 还没有合并进任何仓库的改动；前提同组长 `open_pr`：无 `merging` 条目、主任务全部 done（`force` 可跳过这一条）；标题/正文缺省时平台由讨论串标题、主任务和小任务总结生成；409 `pr_exists`、409 `merge_in_progress`） |
 | POST | `/api/threads/{tid}/accept` | → 200 `ThreadView`，立即返回，不在请求里调 GitHub：讨论串必须是自己的、在 `review`、有未合并的 PR（没有 PR → 409 `no_pr`；不在 review 或 PR 已合并/关闭 → 409 `not_in_review`），然后 `pr_state` 置为 `accepting`、清空 `merge_error`（推 `thread` 事件）。已经是 `accepting` 时原样返回，不会重复合并（同一进程内去重；跨副本靠讨论串行锁，合并前在锁里再确认一次 `pr_state`，已被别处合并的 PR 算成功）。`merge_policy = manual`：合并循环等 PR 必需 check 通过后按 `merge_method` 合并 → `pr_state = merged`、讨论串 done；GitHub 4xx（无权限、405 不可合并、409 冲突等）→ `pr_state` 回到 `open` 并写 `merge_error`；限流和 5xx / 网络错误下一轮自动重试。`pr` / `auto`：accept = “不等了，现在合并”，平台在后台（最长 3 分钟）检查并合并：check 还在跑或没通过、GitHub 4xx、5xx 或网络错误、超时 → `pr_state` 回到 `open`、原因写进 `merge_error`，由用户再点 accept 重试；GitHub 限流（429，或正文含 rate limit 的 403）不算失败，讨论串保持 `accepting`，交给合并循环下一轮接着重试。合并前若用户已 reject，合并停止，失败也不会覆盖 reject 的结果。check 失败时组长也会收到通知、讨论串回到 running（组长修好后用 finish / open_pr 重新提交到 review）；PR 上没有出现要求的 check（on_missing=fail）时讨论串留在 review，只写 merge_error、不通知组长 |
@@ -263,6 +261,19 @@ RepoItem        = {full_name, private, default_branch, used_by_projects: [{id, n
 讨论串里的员工碰到 Claude **使用限额**（`session.event` 的 `rate_limited` 带 `retry_at`，且离现在至少 2 分钟；几秒的 API 重试不算）时，平台记下等待（`at_rate_limit_waits`），把讨论串暂停成 `status = "paused"`、`pause_reason = "rate_limit"`，等待期间该员工回合结束不再催（不发“任务还没完成”的提醒）。到 `retry_at` 后：项目开了 `auto_resume` 就恢复讨论串，并给碰到限额的员工发一条系统消息让它从中断处继续；没开则只清掉等待，讨论串保持暂停，由用户手动继续。统筹碰到限额同理（没有讨论串可暂停，到点只发消息）。
 
 和组长的对话就是该讨论串的 `conversation_id`（= `tid`），复用 3.2 的消息接口。
+
+### 3.3a 子代理（#119）
+
+讨论串详情里的子代理面板（取代任务面板）和移动端底部抽屉用这组接口。契约、`AgentRunView` / `AgentRunDetail` 字段见 [subagents.md](subagents.md) §7；handler 只解析、授权、映射错误，规则在 `agentrun`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/threads/{tid}/agents?status=&group=` | → `{items: AgentRunView[]}`，按 handle 顺序；`status` 可多值 |
+| GET | `/api/threads/{tid}/agents/{handle}` | → `AgentRunDetail`（`AgentRunView` + 指令、仓库和 base sha、inputs、`output_tail`）；会话流用现有 `GET /api/sessions/{sid}/stream` |
+| POST | `/api/threads/{tid}/agents/{handle}/message` | `{content (1–50000 字), attachments?: string[]}` → 202 `AgentRunView`。以用户身份给 run 发消息，同时抄送组长（“[用户 → a17] …”）；已完成的 run 会重开会话接着做 |
+| POST | `/api/threads/{tid}/agents/{handle}/cancel` | `{reason?}` → `AgentRunView`。取消 run（网页 ConfirmAction），通知组长，`error_kind = cancelled_by_user` |
+
+错误：run 已终态 409（`agentrun.ErrFinal`）；没有这个 handle 404；引擎没接线时 message / cancel 返回 503。`GET /api/projects/{pid}/office` 的快照另有 `runs: OfficeRun[]`（未结束的 run：handle、def_kind、def_name、thread_no、status）。
 
 ### 3.4 Overview（项目首页：讨论串一览）
 
@@ -359,9 +370,9 @@ PR 不在资料库里：它的状态在 `ThreadView.repos[].pr_*` 上，由平�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/roles` | → `{roles: RoleView[], warnings: [{role, message}], max_count}`（`max_count` 是平台的 `max_role_count`，0 = 不限，前端据此校验人数）（按方案报，例如“Claude Code（opus）的候选节点已删除”“Codex 没有 agent_user 或 isolated 节点”） |
-| PUT | `/api/roles` | `{roles: RoleView[]}` 整体保存（按 `id` 匹配，缺失的删除）→ 同 GET。校验：恰好一个 coordinator 和一个 lead（coordinator 的方案只能用能当统筹的 runtime（Claude），lead 的方案只能用能当组长的 runtime（Claude、Antigravity；Antigravity 当组长或只读岗位时只靠 agy 原生 deny 规则禁掉写文件工具和联网，命令不受限制，可以通过命令写文件）：`roles.tierAllows`）；方案（`agents`）至少启用一个、最多 12 个，错误路径写到 `roles[i].agents[j].runtime|model|node_ids`；每个方案的 `model`（以及派生的 `model`）对所有岗位（含 coordinator 和 lead）都是手填的模型 ID（去掉首尾空格后保存），空 = 跟随项目指定再落到内置默认，非空只校验格式（`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`，没有模型列表）；保存后，统筹和组长模板的 `model` 会同步到已有的统筹和未结束讨论串的组长，有活会话的从下一轮起生效；`role` 键唯一且符合 `^[a-z][a-z0-9-]{0,23}$`；`count` 至少 1，且不超过平台设置 `max_role_count`（默认 8，0 = 不限）；节点属于本人；`look.outfit`/`look.accessory` 是当前全局布局里存在的键；`permission_mode` 是 `bypass`/`ask`（`auto` 和空值按 `bypass` 保存），任何节点都生效，只读岗位的模式不生效；需要隔离的 runtime（Codex、Antigravity）的方案的候选节点不能是 `sandbox`/`none` 级别（`architecture.md` §10.3；没有任何启用方案能放上节点时报错，否则只在 warnings 里按方案提示）；`read_only` 省略时按 `gate` 取默认值；`skills` 每项须是内置或自己上传的技能，最多 16 个，统筹不能有技能；`plugins` 每项是 `name` 或 `name@N`，须是自己的或内置的插件（钉住的版本须存在），最多 8 个、不重复，统筹不能有插件；`hidden_commands` 每项须是平台命令名；`context_limit` ≥ 100000，`compact_between_pct` / `compact_in_task_pct` 1–100，`clear_after_tasks` ≥ 0，`compact_focus` 最多 2000 字（YAML 视图里是岗位的 `context: {limit, compact_between_pct, compact_in_task_pct, clear_after_tasks, focus}`，没有这一段按岗位类型取默认值；导出时没有设置的岗位写 `context: {}`，导回去仍然没有设置）；`commands` 最多 30 个，名字 `^[a-z][a-z0-9_-]{0,31}(:[a-z0-9][a-z0-9_-]{0,31})?$`、岗位内不重复、不能是平台命令名，`mode` 是 `prompt`（`prompt` 必填，最多 8000 字，不能以 `/` 开头；`{{args}}` 换成命令后面的文字，原样一次替换，没有 `{{args}}` 时附在后面）或 `passthrough`（原样发给 Claude Code；Codex 岗位和成员不能用）。命令按员工的岗位模板现值生效（改了不用重开讨论串）；成员的命令在组长 `send_message` 和用户直接发给成员的消息以 `/名字` 开头时展开 |
+| PUT | `/api/roles` | `{roles: RoleView[]}` 整体保存（按 `id` 匹配，缺失的删除）→ 同 GET。校验：恰好一个 coordinator 和一个 lead（coordinator 的方案只能用能当统筹的 runtime（Claude），lead 的方案只能用能当组长的 runtime（Claude、Antigravity；Antigravity 当组长或只读岗位时只靠 agy 原生 deny 规则禁掉写文件工具和联网，命令不受限制，可以通过命令写文件）：`roles.tierAllows`）；方案（`agents`）至少启用一个、最多 12 个，错误路径写到 `roles[i].agents[j].runtime|model|node_ids`；每个方案的 `model`（以及派生的 `model`）对所有岗位（含 coordinator 和 lead）都是手填的模型 ID（去掉首尾空格后保存），空 = 跟随项目指定再落到内置默认，非空只校验格式（`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`，没有模型列表）；保存后，统筹和组长模板的 `model` 会同步到已有的统筹和未结束讨论串的组长，有活会话的从下一轮起生效；`role` 键唯一且符合 `^[a-z][a-z0-9-]{0,23}$`；`count` 至少 1，且不超过平台设置 `max_role_count`（默认 8，0 = 不限）；节点属于本人；`look.outfit`/`look.accessory` 是当前全局布局里存在的键；`permission_mode` 是 `bypass`/`ask`（`auto` 和空值按 `bypass` 保存），任何节点都生效，只读岗位的模式不生效；需要隔离的 runtime（Codex、Antigravity）的方案的候选节点不能是 `sandbox`/`none` 级别（`architecture.md` §10.3；没有任何启用方案能放上节点时报错，否则只在 warnings 里按方案提示）；`read_only` 省略时为 false（YAML 里旧导出的 `gate: review|decision` 读成 `read_only: true`）；`skills` 每项须是内置或自己上传的技能，最多 16 个，统筹不能有技能；`plugins` 每项是 `name` 或 `name@N`，须是自己的或内置的插件（钉住的版本须存在），最多 8 个、不重复，统筹不能有插件；`hidden_commands` 每项须是平台命令名；`context_limit` ≥ 100000，`compact_between_pct` / `compact_in_task_pct` 1–100，`clear_after_tasks` ≥ 0，`compact_focus` 最多 2000 字（YAML 视图里是岗位的 `context: {limit, compact_between_pct, compact_in_task_pct, clear_after_tasks, focus}`，没有这一段按岗位类型取默认值；导出时没有设置的岗位写 `context: {}`，导回去仍然没有设置）；`commands` 最多 30 个，名字 `^[a-z][a-z0-9_-]{0,31}(:[a-z0-9][a-z0-9_-]{0,31})?$`、岗位内不重复、不能是平台命令名，`mode` 是 `prompt`（`prompt` 必填，最多 8000 字，不能以 `/` 开头；`{{args}}` 换成命令后面的文字，原样一次替换，没有 `{{args}}` 时附在后面）或 `passthrough`（原样发给 Claude Code；Codex 岗位和成员不能用）。命令按员工的岗位模板现值生效（改了不用重开讨论串）；成员的命令在组长 `send_message` 和用户直接发给成员的消息以 `/名字` 开头时展开 |
 | GET | `/api/commands` | → `{commands: CustomCommand[], platform: [平台命令名]}`：平台内置的自定义命令 |
-| GET | `/api/roles/presets` | → `{roles: RoleView[]}`：Team 页“从预设添加”的现成岗位（“设计师” = `design` + `docs` 技能；“审查员” = review 门禁、只读、编制 3；“助手” = 编制 3） |
+| GET | `/api/roles/presets` | → `{roles: RoleView[]}`：Team 页“从预设添加”的现成岗位（“设计师” = `design` + `docs` 技能；“审查员” = 只读岗位、编制 3；“助手” = 编制 3） |
 | GET | `/api/workflows` | → `{workflows: Flow[]}`：自己的工作流程，按名称排序；第一次读时先把 4 套内置模板补建进来，只补一次（`Flow = {id, name, description, steps, edges, enabled_by_default, created_at, updated_at}`，见 `workflows.md`） |
 | POST | `/api/workflows` | `FlowDraft = {name, description?, steps, edges?, enabled_by_default?}`（`enabled_by_default` 不传为 true）→ 201 `Flow`；校验失败、重名、超过每用户 20 个 → 422 |
 | POST | `/api/workflows/batch` | `{workflows: FlowDraft[]}`（1～20 个）→ 201 `{workflows: Flow[]}`：一个事务里逐个校验并创建，任何一个不合法、重名或超过每用户 20 个就整体回滚并返回那个问题（422）；“一次添加全部”内置模板用 |
@@ -476,7 +487,7 @@ ProjectServersView = {
   roles: [{role: "dev", title: "工程师", tier: "member", grantable: true},
           {role: "lead", title: "组长", tier: "lead", grantable: false, reason: "lead"},
           {role: "reviewer", title: "审查员", tier: "member", grantable: false, reason: "read_only"}]
-          // reason：coordinator | lead | read_only（read_only 或 gate 为 review/decision）
+          // reason：coordinator | lead | read_only（read_only 岗位）
 }
 ```
 
@@ -529,7 +540,7 @@ SshAuditView = {id, created_at, project_id, thread_id, session_id, employee_id, 
 | GET | `/api/office/layouts/{id}` | → 布局 JSON（`ETag` = 内容 hash；`If-None-Match` 304）。`id` 省略规则：项目设置 → 全局默认 → `default` |
 | GET | `/api/projects/{pid}/office` | → 首屏快照 `{layout_id, layout_version, threads: ThreadView[] (活跃的), employees: [EmployeeBrief + {thread_no, status}], board: {claimable, waiting, by_thread: {...}, pool: {thread_no: {claimable, waiting}}, queue: [{thread_no, id, role, assignee, locked, reserved_for, upstream?}]}, nodes: [NodeView 简版 + slots], merge_queue: MergeEntryView[], ci: {thread_no: CheckView[]}, last_event_id}`。`last_event_id` = 快照读取时（同一个 `REPEATABLE READ` 事务内）的 `at_projects.event_seq`，快照里的一切都反映到这个序号为止。之后用 `GET /api/projects/{pid}/events?topics=status,thread,task,merge,ci,node,layout` 并带 `Last-Event-ID: <last_event_id>` 增量更新。`board.queue` 只列成员领取中的讨论串（运行中 / 等待中 / 待验收）里 `pending` 的任务（排队、暂停的讨论串只在 `by_thread` 里计数）；其中 `board.claimable` 只算已就绪（`ready_at` 非空）的，`board.waiting` 是还在等依赖的，`pool` 按讨论串分开给这两个数。`board.queue` 按讨论串号、再按领取顺序（`priority` 小的先，同优先级下游多的先：`downstream`，再等得久的先：`ready_at`，没有时用创建时间）排，每个讨论串最多 12 个、总共最多 120 个，后面的讨论串不会被前面的长队列挤掉：`locked` = 还不能领（`ready_at` 为空，即还有依赖没 `done`，和领取用同一个判断），`upstream` = 带锁卡片没完成的依赖 `[{id, state}]`（按 `depends_on` 顺序；`state`：pending / running / reviewing 审查中 / deciding 决策中 / awaiting_merge 审查已过待入合并队列 / merging / merge_failed 合并冲突或 CI 失败而 blocked / blocked / failed / cancelled / missing），`reserved_for` = 返工预留给谁（预留过期后为空），`assignee` = 点名的在职成员（岗位池、或点名的实例已撤编时为空）；网页在 `task` 事件后重新取快照（同一项目节流约 750 ms） |
 | GET | `/api/projects/{pid}/office/replay?from=&to=&thread=` | → `{snapshot: (同上，取 from 时刻), events: [{id, at, type, data}]}`；单次最多 6 h，超出 422 |
-| GET | `/api/employees/{id}` | → `EmployeeBrief + {current_task: TaskView|null, recent_activity: [...], session: {state, node}}`（点人物弹出的卡片） |
+| GET | `/api/employees/{id}` | → `EmployeeBrief + {recent_activity: [...], session: {state, node}}`（点人物弹出的卡片） |
 
 ### 3.12 Mobile
 
@@ -549,7 +560,7 @@ v1 的旧对话只读页和它的接口（`GET /api/conversations`、`…/{cid}/
 | `/projects/:pid` | Main（统筹对话 + 讨论串面板；`?panel=library` 右侧换成资料库，`?panel=none` 收起右侧；`?msg=<id>` 滚动到统筹对话里的这条消息并短暂高亮，讨论串里转发消息下的“已从项目对话转发 N 条消息”就链到这里）。统筹对话里自己的消息悬停出现“转发到讨论串”，点了进入多选（再点别的消息加选，输入框换成“已选 N 条 · 转发到讨论串 · 取消”，Esc 取消），“转发到讨论串”打开选择框（搜索、按讨论串列表分组、已归档的不能选、最上面“新建讨论串”带标题）。顶栏：项目图标和名字（切换项目）、资料库、讨论串面板开关、办公室、“…”菜单（项目首页 / 定时任务 / 设置） |
 | `/projects/:pid/overview` | Overview |
 | `/projects/:pid/threads/:no` · `/projects/:pid/threads/:no/:tab` | 宽屏（≥1024 px）：Main，右侧面板打开这个讨论串，`tab` = `progress`（默认，可省）· `tasks` · `deliverables` · `members`；窄屏：Thread / MobileThread。旧链接 `/projects/:pid?thread=N` 跳到这里 |
-| `/projects/:pid/threads/:no/full` | Thread（全屏，主要任务 / 任务池 / 和组长的对话 / 交付） |
+| `/projects/:pid/threads/:no/full` | Thread（全屏，主要任务 / 子代理 / 和组长的对话 / 交付） |
 | `/projects/:pid/deliverables` | Deliverables |
 | `/projects/:pid/files` | ProjectFiles（侧栏“共享文件”，旧地址 `/shared-files` 跳转过来）：浏览项目文件（§3.5.1），面包屑进出文件夹（`?dir=`）；上传文件或文件夹到当前目录（保留子目录，`.DS_Store`、`.git` 等系统文件跳过），同名替换先确认一次；新建文件夹、下载、删除（文件夹连同内容）；共享文件夹没开时提示并链接到 设置 → 共享文件夹 |
 | `/projects/:pid/office` | Office |

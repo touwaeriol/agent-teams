@@ -9,7 +9,6 @@ package orchestrator
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
@@ -67,6 +66,11 @@ type Orchestrator struct {
 	Kick func(ctx context.Context, projectID string)
 	// ThreadEnded runs (after commit) when a thread reaches done/failed/archived: cleanup.
 	ThreadEnded func(ctx context.Context, threadID string)
+	// EndRuns cancels a thread's sub-agent runs in the transaction that ends it (agentrun; nil = none).
+	EndRuns func(ctx context.Context, tx *core.Tx, t core.Thread) error
+	// PauseRuns interrupts a thread's working runs when it pauses, ResumeRuns sends them on when it
+	// runs again (agentrun; nil = none).
+	PauseRuns, ResumeRuns func(ctx context.Context, tx *core.Tx, t core.Thread) error
 	// Approvals is consulted for allowed_tools expansion of remembered rules.
 	Rules func(ctx context.Context, q core.DB, projectID string, threadID *string, employee string) ([]string, error)
 	// RefContext resolves @ reference chips (meta.refs) again into the context block a
@@ -83,10 +87,12 @@ type Orchestrator struct {
 	// SharedFolder is session.open fs for a session of the user's project on a node (nil or a nil
 	// result: no shared folder; set by the engine when the console has AGENT_TEAMS_FS_*).
 	SharedFolder func(ctx context.Context, q core.DB, userID, nodeID, projectID string) (*protocol.SessionOpenFs, error)
-	// Delivered runs for a message folded into another one's first message once it is stamped
-	// delivered, as for a session.delivered from the node (set by the engine: a task brief
-	// starts its task); nil = nothing.
-	Delivered func(ctx context.Context, tx *core.Tx, m core.Message, sessionID string) error
+	// RunLost hands a sub-agent run whose session cannot be (re)opened or prepared to the run
+	// engine (kind RunLostNoNode / RunLostPrepare; set by the engine, nil = nothing).
+	RunLost func(ctx context.Context, tx *core.Tx, run core.AgentRun, kind string) error
+	// RunOpened tells the run engine a run's session opened (session.opened without a failed
+	// resume; set by the engine, nil = nothing).
+	RunOpened func(ctx context.Context, tx *core.Tx, run core.AgentRun) error
 	// KV keeps short-lived session marks (modeldown.go; set by the engine, in-process by default).
 	KV kv.KV
 	// BusyRetry is how long a session.open refused with busy waits before it is sent again
@@ -139,50 +145,6 @@ func (o *Orchestrator) touch(tx *core.Tx, employeeID, cause string) {
 
 // Touch exposes touch to the other engines.
 func (o *Orchestrator) Touch(tx *core.Tx, employeeID, cause string) { o.touch(tx, employeeID, cause) }
-
-// ErrBusyElsewhere reports that a shared member is running a turn in another thread, so moving
-// it back right now would close that live session mid-turn.
-var ErrBusyElsewhere = errors.New("orchestrator: member in turn in another thread")
-
-// ResumeBlockedTask returns a member's TurnEnded-blocked task (status = 'blocked' and nudges > 0)
-// in threadID (matching taskID when non-empty, else the newest one) back to running with nudges
-// cleared, moving a shared member back to threadID when it wandered elsewhere while idle.
-// When the member is currently running a turn in another thread, it returns ErrBusyElsewhere
-// without closing that session or changing the task.
-func (o *Orchestrator) ResumeBlockedTask(ctx context.Context, tx *core.Tx, e core.Employee, threadID, taskID string) (bool, error) {
-	has, err := core.HasBlockedTask(ctx, tx, e, threadID, taskID)
-	if err != nil || !has {
-		return false, err
-	}
-	if err := core.LockProject(ctx, tx, e.ProjectID); err != nil {
-		return false, err
-	}
-	task, err := core.LockBlockedTask(ctx, tx, e, threadID, taskID)
-	if errors.Is(err, core.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	busy, err := inTurnElsewhere(ctx, tx, e, task.ConversationID)
-	if err != nil {
-		return false, err
-	}
-	if busy {
-		return false, ErrBusyElsewhere
-	}
-	if e, err = o.MoveToThread(ctx, tx, e, task.ConversationID); err != nil {
-		return false, err
-	}
-	if task, err = core.UpdateTask(ctx, tx, task, map[string]any{"nudges": 0}); err != nil {
-		return false, err
-	}
-	if task, err = core.SetTaskStatus(ctx, tx, task, "running"); err != nil {
-		return false, err
-	}
-	o.Touch(tx, e.ID, "task:"+task.ID)
-	return true, tx.EmitTask(ctx, task)
-}
 
 // HasRepo reports whether a project works in a GitHub repository.
 func (o *Orchestrator) HasRepo(ctx context.Context, projectID string) bool {

@@ -152,9 +152,9 @@ type nodeCreated struct {
 	Token string              `json:"token"`
 }
 
-// TestThreadEndToEnd runs: user message → coordinator open_thread → lead plans and assigns →
-// member claims, asks for approval (answered through the API) and completes → lead is told →
-// everything visible on the project SSE stream.
+// TestThreadEndToEnd runs: user message → coordinator open_thread → lead plans and spawns a run →
+// the run asks for approval (answered through the API) and hands in → lead is told → everything
+// visible on the project SSE stream.
 func TestThreadEndToEnd(t *testing.T) {
 	w := newWorld(t, nil)
 	b := w.signUp("boss@example.com")
@@ -164,9 +164,7 @@ func TestThreadEndToEnd(t *testing.T) {
 	askMembers(t, w)
 	var project struct{ ID string }
 	b.must(201, "POST", "/api/projects", map[string]any{"name": "demo", "context": "a demo project"}, &project)
-	// approvalFlow drives the user's card; lead review has its own tests (questions_test.go).
-	b.must(200, "PATCH", "/api/projects/"+project.ID, map[string]any{"delivery": map[string]any{"approval_routing": "user"}}, nil)
-	n := w.connect(node.Token, nodetest.Options{})
+	n := w.connect(node.Token, nodetest.Options{Features: runFeatures})
 	if n.Welcome.NodeID != node.Node.ID || n.Welcome.Protocol != 2 {
 		t.Fatalf("welcome %+v", n.Welcome)
 	}
@@ -202,42 +200,27 @@ func TestThreadEndToEnd(t *testing.T) {
 	}
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "页面", "status": "todo"}}})
 	events.wait(t, "main_task", `"title":"页面"`)
-	res = lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "写登录表单", "main": "页面"})
-	if !strings.Contains(string(*res.Structured), `"pooled":true`) {
-		t.Fatalf("assign_task %s", *res.Structured)
+	if handle := spawned(t, lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "写登录表单"})); handle != "a1" {
+		t.Fatalf("spawned %s", handle)
 	}
 
-	dev, devOpen := expectOpen(t, w, n, "dev-1")
-	if devOpen.FirstMessage == nil || !strings.Contains(devOpen.FirstMessage.Text, "[Task t1") {
-		t.Fatalf("task brief %+v", devOpen.FirstMessage)
+	dev, devOpen := expectOpen(t, w, n, "a1")
+	if devOpen.FirstMessage == nil || !strings.Contains(devOpen.FirstMessage.Text, "写登录表单") {
+		t.Fatalf("run brief %+v", devOpen.FirstMessage)
 	}
 	dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(dev.session), MsgID: devOpen.FirstMessage.MsgID})
-	// Task frames carry the thread's counts after the change (the web list moves on them).
-	events.wait(t, "task", `"id":"t1"`, `"status":"claimed"`, `"claimed_by":"dev-1"`, `"tasks_open":1`)
-	events.wait(t, "task", `"id":"t1"`, `"status":"running"`)
-	events.wait(t, "status", `"name":"dev-1"`, `"state":"claiming"`)
+	events.wait(t, "agent_run", `"handle":"a1"`, `"status":"running"`)
 
-	dev.event("tool_started", func(e *protocol.SessionEvent) {
-		tool, cat, sum, use := "Edit", "edit", "改 Login.tsx", "toolu_1"
-		e.Tool, e.Category, e.Summary, e.ToolUseID = &tool, &cat, &sum, &use
-	})
-	events.wait(t, "status", `"name":"dev-1"`, `"state":"typing"`)
-	events.wait(t, "activity", "改 Login.tsx")
-
-	approvalFlow(t, w, b, dev, opened.ThreadID, events)
+	approvalFlow(t, w, b, lead, dev, opened.ThreadID, events)
 	// Approval cards alone are not reported to the coordinator (it would spend a turn on each).
 	_, coordMsgs := b.do("GET", "/api/conversations/"+coord.ConversationID+"/messages", nil)
 	if strings.Contains(string(coordMsgs), "· waiting]") {
 		t.Fatalf("coordinator got an approval-only waiting report: %s", coordMsgs)
 	}
 
-	res = dev.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "表单写好了"})
-	if !strings.Contains(string(*res.Structured), `"status":"done"`) {
-		t.Fatalf("complete_task %s", *res.Structured)
-	}
-	events.wait(t, "task", `"id":"t1"`, `"status":"done"`, `"tasks_open":0`, `"tasks_done":1`)
-	events.wait(t, "main_task", `"status":"done"`, `"auto_done":true`)
-	lead.expectSend("[Task t1 · dev-1 · done] 表单写好了")
+	handIn(dev, "表单写好了")
+	events.wait(t, "agent_run", `"handle":"a1"`, `"status":"completed"`)
+	lead.expectSend("[Agent a1 · completed] 表单写好了")
 
 	lead.event("text", func(e *protocol.SessionEvent) {
 		final, msg := true, "登录页做完了，准备开 PR"
@@ -248,7 +231,7 @@ func TestThreadEndToEnd(t *testing.T) {
 
 	var thread core.ThreadView
 	b.must(200, "GET", "/api/threads/"+opened.ThreadID, nil, &thread)
-	if thread.Counts.TasksDone != 1 || thread.Counts.MainDone != 1 || thread.LeadLast == nil || len(thread.Members) != 2 {
+	if thread.Counts.TasksDone != 0 || thread.LeadLast == nil || len(thread.Members) != 1 {
 		t.Fatalf("thread view %+v", thread)
 	}
 	if errs := n.Errors(); len(errs) > 0 {
@@ -294,9 +277,10 @@ func contains(list []string, v string) bool {
 	return false
 }
 
-// approvalFlow: the member asks for Bash, the card is answered "allow_always" through the API,
+// approvalFlow: the run asks for Bash, its lead hands the card to the user (a run asks its lead
+// first), the card is answered "allow_always" through the API,
 // the daemon gets approval.resolve, and the same request later is allowed by the remembered rule.
-func approvalFlow(t *testing.T, w *world, b *browser, dev *fakeAgent, threadID string, events *sse) {
+func approvalFlow(t *testing.T, w *world, b *browser, lead, dev *fakeAgent, threadID string, events *sse) {
 	t.Helper()
 	input := json.RawMessage(`{"command":"npm install"}`)
 	gen := protocol.OpenGen(dev.gen)
@@ -304,8 +288,9 @@ func approvalFlow(t *testing.T, w *world, b *browser, dev *fakeAgent, threadID s
 		OpenGen: &gen, Source: "claude_can_use_tool", ToolName: "Bash", Input: input,
 		Available:   []protocol.ApprovalDecision{"allow", "allow_always", "deny"},
 		Suggestions: []json.RawMessage{json.RawMessage(`{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm install"}],"behavior":"allow","destination":"localSettings"}`)}})
-	events.wait(t, "question", `"kind":"approval"`, `"status":"open"`)
-	events.wait(t, "status", `"name":"dev-1"`, `"state":"raising_hand"`)
+	qid := leadRequest(t, lead, "npm install")
+	lead.mustCall("review_permission", map[string]string{"request_id": qid, "decision": "ask_user", "reason": "装依赖要你点头"})
+	events.wait(t, "question", `"kind":"approval"`, `"status":"open"`, `"audience":"user"`)
 	events.wait(t, "thread", `"status":"waiting"`)
 
 	var cards []core.QuestionView

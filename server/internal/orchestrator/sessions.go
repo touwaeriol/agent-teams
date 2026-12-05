@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -37,21 +36,20 @@ type Delivery struct {
 	// Words: the text is someone's words (mail between employees), not a platform event: without
 	// a Record it is stored as a plain note.
 	Words bool
-	// Anchor is the task anchor the daemon keeps and re-injects after the runtime compacts
-	// (task briefs; shared-members.md §5.2); "" clears it. nil: decided by the member's task
-	// (sendAnchor, withOpenAnchor).
-	Anchor *string
 }
 
 // firstMessage is a delivery that opens (or reopens) a session.
 func firstMessage(msgID, text string, d Delivery) *protocol.FirstMessage {
-	return &protocol.FirstMessage{MsgID: protocol.MsgID(msgID), Text: text, Attachments: attachmentRefs(dedupeRefs(d.Attachments)), Anchor: d.Anchor}
+	return &protocol.FirstMessage{MsgID: protocol.MsgID(msgID), Text: text, Attachments: attachmentRefs(dedupeRefs(d.Attachments))}
 }
 
 // Deliver records the message and sends it to the employee's session, opening one when needed.
 // It takes the project row lock first (core.LockProject): moving a member and opening its
 // session update member rows after the message's event, in the order every claim pass uses.
 func (o *Orchestrator) Deliver(ctx context.Context, tx *core.Tx, e core.Employee, d Delivery) (core.Message, error) {
+	if e.IsRun() {
+		return o.deliverRun(ctx, tx, e, d)
+	}
 	if err := core.LockProject(ctx, tx, e.ProjectID); err != nil {
 		return core.Message{}, err
 	}
@@ -88,154 +86,42 @@ func (o *Orchestrator) Deliver(ctx context.Context, tx *core.Tx, e core.Employee
 	case sess.State == "crashed":
 		return m, o.reopen(ctx, tx, e, sess, firstMessage(msgID, d.Text, d))
 	}
-	if d.Anchor, err = sendAnchor(ctx, tx, e, d); err != nil {
-		return m, err
-	}
 	return m, o.send(ctx, tx, sess, e.ProjectID, msgID, d)
 }
 
 // target is where a delivery goes.
 type target struct {
-	emp  core.Employee // the employee as it works now (a project member pinned to its work thread)
-	d    Delivery      // the delivery, its text headed when the member works in another thread
-	conv string        // the conversation its row goes to ("" = none)
-	wake bool          // the employee's session gets it
+	emp  core.Employee
+	d    Delivery
+	conv string // the conversation its row goes to ("" = none)
+	wake bool   // the employee's session gets it
 }
 
-// deliveryTarget decides where a delivery is recorded and whether the session gets it
-// (shared-members.md §6). With a record, the record's conversation (recordTarget). Without one,
-// the employee's own conversation; a project member without a thread gets nothing: the mail,
-// answer or note is kept where it was made (never in the coordinator conversation), and its
-// next task brings it.
+// deliveryTarget decides where a delivery is recorded and whether the session gets it: the
+// record's conversation, else the employee's own. A project member only defines a role since
+// sub-agents (#119): nothing wakes it, and a delivery without a record is not kept.
 func (o *Orchestrator) deliveryTarget(ctx context.Context, tx *core.Tx, e core.Employee, d Delivery) (target, error) {
-	e, err := atWork(ctx, tx, e)
-	if err != nil {
-		return target{}, err
-	}
-	if d.Record != nil {
-		return o.recordTarget(ctx, tx, e, d)
-	}
 	tg := target{emp: e, d: d}
-	if e.ProjectMember() && e.CurrentThreadID == nil {
+	if d.Record != nil {
+		tg.conv = d.Record.ConversationID
+	}
+	if e.ProjectMember() {
 		return tg, nil
 	}
-	if tg.conv, err = o.conversationOf(ctx, tx, e); err != nil {
-		return tg, err
+	var err error
+	if tg.conv == "" {
+		if tg.conv, err = o.conversationOf(ctx, tx, e); err != nil {
+			return tg, err
+		}
 	}
 	tg.wake, err = o.awake(ctx, tx, e)
 	return tg, err
 }
 
-// recordTarget: the message is recorded in its record's conversation. A project member that does
-// not work in that thread now moves there when it has no task; while its task is in another
-// thread it gets the message in its current session, headed "[#N · 来自 X 的留言]", without
-// switching.
-func (o *Orchestrator) recordTarget(ctx context.Context, tx *core.Tx, e core.Employee, d Delivery) (target, error) {
-	tg := target{emp: e, d: d, conv: d.Record.ConversationID}
-	t, other, err := otherThread(ctx, tx, e, tg.conv)
-	if err != nil {
-		return tg, err
-	}
-	if other {
-		if tg, err = o.reachElsewhere(ctx, tx, tg, t); err != nil {
-			return tg, err
-		}
-	}
-	tg.wake, err = o.awake(ctx, tx, tg.emp)
-	return tg, err
-}
-
-// reachElsewhere brings a message of thread t to a project member working elsewhere (or nowhere).
-func (o *Orchestrator) reachElsewhere(ctx context.Context, tx *core.Tx, tg target, t core.Thread) (target, error) {
-	stay, err := staysPut(ctx, tx, tg.emp)
-	if err != nil {
-		return tg, err
-	}
-	if !stay {
-		tg.emp, err = o.MoveToThread(ctx, tx, tg.emp, t.ID)
-		return tg, err
-	}
-	tg.d.Text = elsewhereHeader(t.No, tg.d) + "\n" + tg.d.Text
-	return tg, nil
-}
-
-// staysPut: a project member with a task, or in the middle of a turn in a going thread, is not
-// moved to another thread (moving closes its session).
-func staysPut(ctx context.Context, q core.DB, e core.Employee) (bool, error) {
-	_, err := core.CurrentTaskOf(ctx, q, e)
-	if !errors.Is(err, core.ErrNotFound) {
-		return err == nil, err
-	}
-	s, err := core.LiveSession(ctx, q, e.ID)
-	if errors.Is(err, core.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil || !s.InTurn || s.State != "active" {
-		return false, err
-	}
-	if s.ThreadID != nil {
-		t, terr := core.ThreadByID(ctx, q, *s.ThreadID)
-		if terr != nil || threadOver(t.Status) {
-			return false, ignoreMissing(terr)
-		}
-	}
-	return true, nil
-}
-
-// inTurnElsewhere reports whether a project member is currently running a turn in another thread.
-func inTurnElsewhere(ctx context.Context, q core.DB, e core.Employee, threadID string) (bool, error) {
-	if !e.ProjectMember() {
-		return false, nil
-	}
-	s, err := core.LiveSession(ctx, q, e.ID)
-	if errors.Is(err, core.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return s.State == "active" && s.InTurn && !sameThread(s.ThreadID, &threadID), nil
-}
-
-// otherThread returns the thread conv is when it is a thread of a project member's project that
-// the member does not work in now (other=false otherwise).
-func otherThread(ctx context.Context, q core.DB, e core.Employee, conv string) (core.Thread, bool, error) {
-	if !e.ProjectMember() || sameThread(e.CurrentThreadID, &conv) {
-		return core.Thread{}, false, nil
-	}
-	t, err := core.ThreadByID(ctx, q, conv)
-	if errors.Is(err, core.ErrNotFound) {
-		return t, false, nil
-	}
-	return t, err == nil && t.ProjectID == e.ProjectID, err
-}
-
-// elsewhereKind names what a delivery is in the header of a message from another thread.
-var elsewhereKind = map[string]string{"answer": "回答", "task": "任务", "system": "通知"}
-
-// elsewhereHeader heads a message of thread no for a member working in another thread.
-func elsewhereHeader(no int, d Delivery) string {
-	kind, ok := elsewhereKind[d.Kind]
-	if !ok {
-		kind = "留言"
-	}
-	return fmt.Sprintf("[#%d · 来自 %s 的%s]", no, authorName(d.Record.Author), kind)
-}
-
-func authorName(author string) string {
-	switch author {
-	case "user":
-		return "用户"
-	case "platform", "":
-		return "平台"
-	}
-	return author
-}
-
 // awake reports whether the employee's session gets a delivery: not when it works in a thread
-// that ended, nor when it is a project member without a thread (no worktree to wake in).
+// that ended, nor when it is a project member (no worktree to wake in).
 func (o *Orchestrator) awake(ctx context.Context, tx *core.Tx, e core.Employee) (bool, error) {
-	if e.ProjectMember() && e.CurrentThreadID == nil {
+	if e.ProjectMember() {
 		return false, nil
 	}
 	ended, err := o.threadEnded(ctx, tx, e)
@@ -293,15 +179,6 @@ func (o *Orchestrator) continuation(ctx context.Context, tx *core.Tx, e core.Emp
 		}
 		return summary + "\n\n---\n" + text, nil, o.resumedNote(ctx, tx, e)
 	}
-	if fresh := freshReason(e, last); fresh != "" {
-		// A project member's session belongs to one thread's worktree (moved), or was cleared
-		// after its tasks (context_clear): a fresh one, with a digest of the thread.
-		digest, err := o.switchDigest(ctx, tx, e, *e.WorkThreadID(), fresh)
-		if err != nil {
-			return "", nil, err
-		}
-		return digest + "\n---\n" + text, nil, nil
-	}
 	if slices.Contains(resumableClose, last.CloseReason) {
 		if last.CloseReason == "thread_done" && e.WorkThreadID() != nil {
 			text = reopenedPrefix + text
@@ -309,67 +186,6 @@ func (o *Orchestrator) continuation(ctx context.Context, tx *core.Tx, e core.Emp
 		return text, resumeRef(last), nil
 	}
 	return text, nil, nil
-}
-
-// CloseContextClear closes a member's session after clear_after_tasks tasks or a context too full
-// to compact (shared-members.md §5): the next task starts a fresh session with a thread digest.
-const CloseContextClear = "context_clear"
-
-// freshReason is why the employee's next session starts fresh with a thread digest:
-// switch_thread (a project member moved threads) or context_clear; "" otherwise.
-func freshReason(e core.Employee, last core.AgentSession) string {
-	if movedThread(e, last) {
-		return "switch_thread"
-	}
-	if last.CloseReason == CloseContextClear && e.WorkThreadID() != nil {
-		return CloseContextClear
-	}
-	return ""
-}
-
-// movedThread reports whether a project member's last session was in another thread than the
-// one it works in now; a session whose thread was deleted (thread_id NULL) counts as another
-// thread: its conversation belongs to a worktree that is gone, never resumed across cwd.
-func movedThread(e core.Employee, last core.AgentSession) bool {
-	return e.ProjectMember() && e.CurrentThreadID != nil && !sameThread(last.ThreadID, e.CurrentThreadID)
-}
-
-// MoveToThread makes a project member work in a thread (it claimed a task there): its current
-// thread is recorded and a live or parked session it has in another thread's worktree is closed
-// (switch_thread), so the next message opens a fresh session in this thread's worktree whose
-// first message carries a digest of the thread (continuation). Others are returned unchanged.
-func (o *Orchestrator) MoveToThread(ctx context.Context, tx *core.Tx, e core.Employee, threadID string) (core.Employee, error) {
-	if !e.ProjectMember() {
-		return e, nil
-	}
-	if err := core.SetCurrentThread(ctx, tx, e.ID, &threadID); err != nil {
-		return e, err
-	}
-	e.CurrentThreadID = &threadID
-	if err := o.dropOtherThreadHold(ctx, tx, e, threadID); err != nil {
-		return e, err
-	}
-	s, err := core.LiveSession(ctx, tx, e.ID)
-	if errors.Is(err, core.ErrNotFound) || (err == nil && sameThread(s.ThreadID, &threadID)) {
-		return e, nil
-	}
-	if err != nil {
-		return e, err
-	}
-	return e, o.closeAll(ctx, tx, []core.AgentSession{s}, "switch_thread")
-}
-
-// atWork pins a project member to the thread it works in now (its current task's, else its
-// current thread; shared-members.md §3), so paths, conversation and session follow that thread,
-// with the agent and model its current task binds (core.BindTask, #93).
-func atWork(ctx context.Context, q core.DB, e core.Employee) (core.Employee, error) {
-	e, err := core.BindTask(ctx, q, e)
-	if err != nil || !e.ProjectMember() {
-		return e, err
-	}
-	th, err := core.WorkThreadOf(ctx, q, e)
-	e.CurrentThreadID = th
-	return e, err
 }
 
 // NodeRemoved closes the sessions of a node that is being deleted; the next message to
@@ -402,6 +218,9 @@ func (o *Orchestrator) recordDelivery(ctx context.Context, tx *core.Tx, e core.E
 		rec.Meta = map[string]any{}
 	}
 	rec.Meta["msg_id"] = msgID
+	if e.IsRun() {
+		rec.Meta["run_id"] = e.ID
+	}
 	return o.insertEmit(ctx, tx, e, rec)
 }
 
@@ -421,7 +240,7 @@ func (o *Orchestrator) insertEmit(ctx context.Context, tx *core.Tx, e core.Emplo
 // RecordEvent stores a platform text the employee got some other way (folded into a first
 // message) as a system event in its conversation, addressed to it; nothing is sent.
 func (o *Orchestrator) RecordEvent(ctx context.Context, tx *core.Tx, e core.Employee, text string, ev core.SystemEvent) error {
-	if e.ProjectMember() && e.CurrentThreadID == nil {
+	if e.ProjectMember() {
 		return nil // no conversation of its own (deliveryTarget)
 	}
 	conv, err := o.conversationOf(ctx, tx, e)
@@ -483,7 +302,7 @@ func (o *Orchestrator) send(ctx context.Context, tx *core.Tx, s core.AgentSessio
 	kind := protocol.SessionSendKind(orDefault(d.Kind, "system"))
 	body := protocol.SessionSend{SessionID: protocol.SessionID(s.ID), MsgID: protocol.MsgID(msgID), Text: f.text,
 		Priority: protocol.SessionSendPriority(prio), Kind: &kind, InterruptFirst: d.Interrupt, Images: f.images,
-		Attachments: f.atts, Anchor: d.Anchor}
+		Attachments: f.atts}
 	_, err = o.gw.Enqueue(ctx, tx, *s.NodeID, nodegw.Command{Type: protocol.TypeSessionSend, Body: body,
 		SessionID: s.ID, OpenGen: s.OpenGen, Meta: f.meta()})
 	return err
@@ -504,10 +323,11 @@ func (o *Orchestrator) openSession(ctx context.Context, tx *core.Tx, e core.Empl
 	if err != nil {
 		return core.AgentSession{}, err
 	}
-	e = env.emp
-	if err := o.pinThread(ctx, tx, e); err != nil {
-		return core.AgentSession{}, err
+	if e.IsRun() {
+		s, err := o.openRun(ctx, tx, env, first, resume)
+		return s, o.runLost(ctx, tx, *e.Run, err)
 	}
+	e = env.emp
 	worked, err := o.workedHere(ctx, tx, e)
 	if err != nil {
 		return core.AgentSession{}, err
@@ -539,10 +359,15 @@ func (o *Orchestrator) openOn(ctx context.Context, tx *core.Tx, env sessionEnv, 
 	resume *protocol.ResumeRef, imp *protocol.SessionImport) (core.AgentSession, error) {
 	e := env.emp
 	paths := PathsOf(e, env.thread)
-	sess, err := core.InsertSession(ctx, tx, core.NewSession{EmployeeID: e.ID, NodeID: node.ID, Runtime: e.Runtime,
-		Cwd: paths.Cwd, Branch: paths.Branch, PermissionMode: "default", ThreadID: env.threadID()})
+	sess, err := core.InsertSession(ctx, tx, subjectSession(e, core.NewSession{NodeID: node.ID, Runtime: e.Runtime,
+		Cwd: paths.Cwd, Branch: paths.Branch, PermissionMode: "default", ThreadID: env.threadID()}))
 	if err != nil {
 		return sess, err
+	}
+	if e.IsRun() {
+		if err := core.SetAgentRunPlace(ctx, tx, e.ID, node.ID, sess.ID); err != nil {
+			return sess, err
+		}
 	}
 	if err := o.placeEmployee(ctx, tx, e, node.ID, o.checkoutPaths(ctx, tx, paths, env)); err != nil {
 		return sess, err
@@ -559,14 +384,6 @@ func pinLocal(ctx context.Context, tx *core.Tx, e core.Employee, nodeID string) 
 	}
 	e.Spec.NodeIDs = []string{nodeID}
 	return e, core.SetSpecNodes(ctx, tx, e.ID, e.Spec.NodeIDs)
-}
-
-// pinThread records the thread a project member opens a session in as its current thread.
-func (o *Orchestrator) pinThread(ctx context.Context, tx *core.Tx, e core.Employee) error {
-	if !e.ProjectMember() || e.CurrentThreadID == nil {
-		return nil
-	}
-	return core.SetCurrentThread(ctx, tx, e.ID, e.CurrentThreadID)
 }
 
 // sessionEnv is what opening a session needs to know besides the employee.
@@ -632,12 +449,24 @@ func (o *Orchestrator) checkoutPaths(ctx context.Context, q core.DB, p Paths, en
 	return out
 }
 
+// subjectSession sets who a new session belongs to: the employee, or the run of a run's Subject.
+func subjectSession(e core.Employee, n core.NewSession) core.NewSession {
+	if e.IsRun() {
+		n.RunID = &e.ID
+	} else {
+		n.EmployeeID = e.ID
+	}
+	return n
+}
+
 func (o *Orchestrator) loadEnv(ctx context.Context, tx *core.Tx, e core.Employee) (sessionEnv, error) {
-	e, err := atWork(ctx, tx, e)
-	if err != nil {
-		return sessionEnv{emp: e}, err
+	if e.IsRun() {
+		env, err := o.loadRunEnv(ctx, tx, *e.Run)
+		env.emp = e // keeps the runtime and agent the session was opened with
+		return env, err
 	}
 	env := sessionEnv{emp: e}
+	var err error
 	if env.project, err = o.project(ctx, tx, e.ProjectID); err != nil {
 		return env, err
 	}
@@ -653,7 +482,7 @@ func (o *Orchestrator) loadEnv(ctx context.Context, tx *core.Tx, e core.Employee
 }
 
 func (o *Orchestrator) placeEmployee(ctx context.Context, tx *core.Tx, e core.Employee, nodeID string, paths []string) error {
-	if err := core.SetEmployeeNode(ctx, tx, e.ID, &nodeID); err != nil {
+	if err := setSubjectNode(ctx, tx, e, &nodeID); err != nil {
 		return err
 	}
 	th := e.WorkThreadID()
@@ -670,6 +499,9 @@ func (o *Orchestrator) placeEmployee(ctx context.Context, tx *core.Tx, e core.Em
 // queueOpen enqueues git.prepare (when the employee works in the repository) and session.open.
 func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEnv, node store.Node, sess core.AgentSession,
 	first *protocol.FirstMessage, resume *protocol.ResumeRef, imp *protocol.SessionImport) error {
+	if err := turnStarts(ctx, tx, env.emp, sess.ID, first); err != nil {
+		return err
+	}
 	prepare, err := o.queuePrepare(ctx, tx, env, node.ID, false)
 	if err != nil {
 		return err
@@ -705,9 +537,6 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 		repos: env.slugs(), protRefs: o.protectedRefs(ctx, tx, env), gitHosts: env.gitHosts(),
 		window: window, controls: controls, agentSpec: agent})
 	if err != nil {
-		return err
-	}
-	if open.Anchor, err = openAnchor(ctx, tx, env.emp, first); err != nil {
 		return err
 	}
 	open.Import = imp
@@ -800,7 +629,7 @@ type prepareOpts struct {
 // thread branch when it exists in that repository, else from the thread's base there.
 func (o *Orchestrator) prepareRepo(ctx context.Context, tx *core.Tx, env sessionEnv, nodeID string, r ghops.Repo, opts prepareOpts) (string, error) {
 	p := PathsOf(env.emp, env.thread)
-	base := o.startPoint(ctx, tx, *env.thread, r)
+	base := orDefault(runBaseOf(env.emp, *env.thread, r.Slug), o.startPoint(ctx, tx, *env.thread, r))
 	mode := protocol.GitPrepareMode(orDefault(env.project.WorkMode, "worktree"))
 	job := core.NewID("g")
 	cwd := o.CheckoutCwd(ctx, tx, env.emp, *env.thread, r.Slug, len(env.repos))
@@ -810,7 +639,7 @@ func (o *Orchestrator) prepareRepo(ctx context.Context, tx *core.Tx, env session
 		shared := protocol.RelPath(sharedFor(env.project.ID, r.Slug, cwd == p.Cwd))
 		body.Shared = &shared
 	}
-	meta := map[string]any{"purpose": "prepare", "employee_id": env.emp.ID, "fetch_only": opts.fetchOnly, "repo": r.Slug, "base": base}
+	meta := map[string]any{"purpose": "prepare", SubjectKey(env.emp): env.emp.ID, "fetch_only": opts.fetchOnly, "repo": r.Slug, "base": base}
 	maps.Copy(meta, opts.meta)
 	_, err := o.gw.Enqueue(ctx, tx, nodeID, nodegw.Command{Type: protocol.TypeGitPrepare, Body: body, Meta: meta})
 	return job, err
@@ -1009,14 +838,14 @@ func switchAgent(ctx context.Context, tx *core.Tx, e core.Employee, agent, rt st
 	return e, err
 }
 
-// moveResume turns a resume into a recap when the session opens on another node than the one
+// moveResume turns a resume into a recap (recapOf) when the session opens on another node than the one
 // that holds the old conversation's transcript, or on another runtime.
 func (o *Orchestrator) moveResume(ctx context.Context, tx *core.Tx, e core.Employee, nodeID, runtime string,
 	first *protocol.FirstMessage, resume *protocol.ResumeRef) (*protocol.FirstMessage, *protocol.ResumeRef, error) {
 	if resume == nil || ((e.NodeID == nil || *e.NodeID == nodeID) && runtime == e.Runtime) {
 		return first, resume, nil
 	}
-	summary, err := o.handoffSummary(ctx, tx, e)
+	summary, err := o.recapOf(ctx, tx, e)
 	if err != nil {
 		return first, resume, err
 	}
@@ -1071,7 +900,7 @@ func (o *Orchestrator) handoff(ctx context.Context, tx *core.Tx, e core.Employee
 	if err := o.closeSession(ctx, tx, s, "employee_removed"); err != nil {
 		return err
 	}
-	summary, err := o.handoffSummary(ctx, tx, e)
+	summary, err := o.recapOf(ctx, tx, e)
 	if err != nil {
 		return err
 	}
@@ -1083,7 +912,7 @@ func (o *Orchestrator) handoff(ctx context.Context, tx *core.Tx, e core.Employee
 	if err != nil {
 		return err
 	}
-	if err := core.SetEmployeeNode(ctx, tx, e.ID, nil); err != nil {
+	if err := setSubjectNode(ctx, tx, e, nil); err != nil {
 		return err
 	}
 	e.NodeID = nil
@@ -1135,18 +964,11 @@ func (o *Orchestrator) inFlight(ctx context.Context, tx *core.Tx, s core.AgentSe
 	return out, rows.Err()
 }
 
-// markForwarded stamps messages folded into a first message as delivered (it carries them),
-// and hands each newly stamped one to Delivered as if the node had reported it for sessionID.
+// markForwarded stamps messages folded into a first message as delivered (it carries them).
 func (o *Orchestrator) markForwarded(ctx context.Context, tx *core.Tx, sessionID string, msgs []protocol.FirstMessage) error {
 	for _, m := range msgs {
-		msg, fresh, err := core.MarkDelivered(ctx, tx, string(m.MsgID))
-		if err != nil {
+		if _, _, err := core.MarkDelivered(ctx, tx, string(m.MsgID)); err != nil {
 			return err
-		}
-		if fresh && o.Delivered != nil {
-			if err := o.Delivered(ctx, tx, msg, sessionID); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
@@ -1173,11 +995,13 @@ func (o *Orchestrator) closeSession(ctx context.Context, tx *core.Tx, s core.Age
 	if s.NodeID == nil {
 		return nil
 	}
-	r := protocol.SessionCloseReason(wireCloseReason(ctx, tx, *s.NodeID, reason))
+	r := protocol.SessionCloseReason(wireCloseReason(reason))
 	gen := protocol.OpenGen(s.OpenGen)
 	_, err := o.gw.Enqueue(ctx, tx, *s.NodeID, nodegw.Command{Type: protocol.TypeSessionClose,
 		Body: protocol.SessionClose{SessionID: protocol.SessionID(s.ID), OpenGen: &gen, Reason: &r}, SessionID: s.ID, OpenGen: s.OpenGen})
-	tx.AfterCommit(func(context.Context) { o.status.Forget(s.EmployeeID) })
+	if s.RunID == nil {
+		tx.AfterCommit(func(context.Context) { o.status.Forget(s.EmployeeID) })
+	}
 	return err
 }
 

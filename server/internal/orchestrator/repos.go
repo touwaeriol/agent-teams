@@ -12,7 +12,7 @@ import (
 )
 
 // RepoFocus is a repository a thread should work in, with an optional explicit base branch
-// (open_thread repos, assign_task repo/base).
+// (open_thread repos, spawn_agent repos).
 type RepoFocus struct {
 	Repo string
 	Base string
@@ -90,15 +90,6 @@ func (o *Orchestrator) EnsureThreadBranch(ctx context.Context, t core.Thread, r 
 		return fmt.Errorf("在 %s 上从 %s 创建讨论串分支 %s 失败：%w", r.Slug, base, t.Branch, err)
 	}
 	return core.MarkThreadBranch(ctx, o.core.Pool, t.ID, r.Slug, base)
-}
-
-// SetBase records an explicit base branch for a thread in one of the project's repositories.
-func (o *Orchestrator) SetBase(ctx context.Context, q core.DB, t core.Thread, repo, base string) (string, error) {
-	slug, err := o.ProjectRepo(ctx, t.ProjectID, repo)
-	if err != nil {
-		return "", err
-	}
-	return slug, core.SetThreadBase(ctx, q, t.ID, slug, base)
 }
 
 // ProjectRepo resolves a repository name given by a tool to the project's spelling of it.

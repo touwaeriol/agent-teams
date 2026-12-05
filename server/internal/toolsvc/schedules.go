@@ -62,13 +62,9 @@ func scheduleErr(err error) error {
 func scheduleOwner(ctx context.Context, tx *core.Tx, c *call) (timers.Owner, error) {
 	e := c.emp()
 	switch {
-	case e.Tier == "member":
-		task, err := core.CurrentTaskOf(ctx, tx, e)
-		if err != nil {
-			return timers.Owner{}, refuse("you have no task; a member's wake-up is bound to the current task and cancelled when it ends")
-		}
-		return timers.Owner{ProjectID: e.ProjectID, Target: timers.TargetMember, ThreadID: &task.ConversationID, EmployeeID: &e.ID,
-			TaskID: &task.ID, CreatedBy: timers.ByMember}, nil
+	case e.IsRun(): // a sub-agent wakes itself; the wake-up ends with the run
+		return timers.Owner{ProjectID: e.ProjectID, Target: timers.TargetMember, ThreadID: &e.Run.ThreadID, RunID: &e.Run.ID,
+			CreatedBy: timers.ByMember}, nil
 	case e.Tier == "coordinator":
 		return timers.Owner{ProjectID: e.ProjectID, Target: timers.TargetCoordinator, CreatedBy: timers.ByCoordinator}, nil
 	case e.Tier == "lead" && c.thread != nil:
@@ -89,7 +85,7 @@ func mine(c *call, s timers.Schedule) bool {
 	case "coordinator":
 		return true
 	case "member":
-		return s.CreatedBy == timers.ByMember && s.EmployeeID != nil && *s.EmployeeID == e.ID
+		return s.CreatedBy == timers.ByMember && s.RunID != nil && *s.RunID == e.ID
 	}
 	return s.CreatedBy == timers.ByLead && c.thread != nil && s.ThreadID != nil && *s.ThreadID == c.thread.ID
 }
@@ -254,6 +250,8 @@ func when(sc timers.Schedule) msg.Text {
 
 func wakes(sc timers.Schedule) msg.Text {
 	switch {
+	case sc.RunID != nil && sc.Employee != nil:
+		return msg.T("唤醒子代理 {name}（子代理结束即取消）", "name", *sc.Employee)
 	case sc.Target == timers.TargetMember && sc.Employee != nil && sc.TaskID != nil:
 		return msg.T("唤醒 {name}（任务 {task}，任务结束即取消）", "name", *sc.Employee, "task", *sc.TaskID)
 	case sc.Target == timers.TargetLead && sc.ThreadNo != nil:
@@ -273,6 +271,8 @@ func whenEn(sc timers.Schedule) string {
 
 func wakesEn(sc timers.Schedule) string {
 	switch {
+	case sc.RunID != nil && sc.Employee != nil:
+		return fmt.Sprintf("wakes sub-agent %s (cancelled when it ends)", *sc.Employee)
 	case sc.Target == timers.TargetMember && sc.Employee != nil && sc.TaskID != nil:
 		return fmt.Sprintf("wakes %s (task %s, cancelled when it ends)", *sc.Employee, *sc.TaskID)
 	case sc.Target == timers.TargetLead && sc.ThreadNo != nil:

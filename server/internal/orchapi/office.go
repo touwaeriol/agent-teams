@@ -90,6 +90,7 @@ type OfficeSnapshot struct {
 	Nodes         []NodeBrief                 `json:"nodes"`
 	MergeQueue    []core.MergeEntryView       `json:"merge_queue"`
 	CI            map[string][]core.CheckView `json:"ci" doc:"By thread number"`
+	Runs          []core.OfficeRun            `json:"runs" doc:"Sub-agent runs not in a final state (desk tags)"`
 	LastEventID   int64                       `json:"last_event_id"`
 }
 
@@ -131,7 +132,6 @@ type SessionBrief struct {
 // EmployeeCard is the office popup of one employee.
 type EmployeeCard struct {
 	core.EmployeeBrief
-	CurrentTask    *core.TaskView  `json:"current_task"`
 	RecentActivity []core.Activity `json:"recent_activity"`
 	Session        *SessionBrief   `json:"session"`
 }
@@ -181,6 +181,9 @@ func (a *API) snapshot(ctx context.Context, q core.DB, p store.Project) (OfficeS
 		return s, err
 	}
 	if err := a.queuesAndChecks(ctx, q, threads, &s); err != nil {
+		return s, err
+	}
+	if s.Runs, err = core.OfficeRuns(ctx, q, p.ID); err != nil {
 		return s, err
 	}
 	s.Nodes, err = a.nodeBriefs(ctx, p.UserID)
@@ -414,14 +417,6 @@ func (a *API) card(ctx context.Context, emp core.Employee) (EmployeeCard, error)
 		return EmployeeCard{}, err
 	}
 	c := EmployeeCard{EmployeeBrief: brief, RecentActivity: []core.Activity{}}
-	if task, err := core.CurrentTaskOf(ctx, a.e.Core.Pool, emp); err == nil {
-		no := 0
-		if brief.ThreadNo != nil {
-			no = *brief.ThreadNo
-		}
-		v := core.TaskViewOf(task, no)
-		c.CurrentTask = &v
-	}
 	if s, err := core.LiveSession(ctx, a.e.Core.Pool, emp.ID); err == nil {
 		c.Session = &SessionBrief{State: s.State, Node: brief.Node}
 	}

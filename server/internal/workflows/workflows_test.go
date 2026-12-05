@@ -92,7 +92,7 @@ func TestRenderOpenRoleAndOptional(t *testing.T) {
 	for _, want := range []string{
 		"1. 调研 (work)\n", "2. 部署 (role 开发 (dev), work, optional, do it only when needed)", "3. 确认 (user approval)\n",
 		`s1["调研<br/>work"]`, `s2["部署<br/>开发 · work · optional"]`, `s3["确认<br/>user approval"]`,
-		"you decide who does each step", "when they do not approve, follow that step's \"reject\" arrow",
+		"you decide what each step needs", "when they do not approve, follow that step's \"reject\" arrow",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("render lacks %q:\n%s", want, text)
@@ -227,6 +227,14 @@ func TestLibrary(t *testing.T) {
 	if err != nil || !strings.Contains(both, "## Workflows (2)") || !strings.Contains(both, "pick the flow that best fits") ||
 		!strings.Contains(both, "### Flow: 开发流程") || !strings.Contains(both, "### Flow: 小改动") || strings.Count(both, "```mermaid") != 2 {
 		t.Fatalf("two flows %v:\n%s", err, both)
+	}
+	// A #93 meeting step saved before #119 loads as a review step (its meet is dropped).
+	if _, err := store.Exec(ctx, pool, `UPDATE at_workflows SET steps = jsonb_set(steps, '{4}',
+		'{"id":"meet","name":"会审","kind":"meeting","meet":{"writer":"rev"}}') WHERE id = $1`, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Get(ctx, pool, "u1", a.ID); err != nil || got.Steps[4].Kind != "review" {
+		t.Fatalf("legacy meeting step %+v %v", got.Steps, err)
 	}
 	renamed := first
 	renamed.Name = "开发流程 v2"

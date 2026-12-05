@@ -58,7 +58,7 @@ func (o *Orchestrator) RecordTodos(ctx context.Context, tx *core.Tx, e core.Empl
 // RecordPlan stores an ExitPlanMode plan as a card.
 func (o *Orchestrator) RecordPlan(ctx context.Context, tx *core.Tx, e core.Employee, plan string) error {
 	plan = strings.TrimSpace(plan)
-	if plan == "" {
+	if plan == "" || e.IsRun() { // a run's plan stays in its own session
 		return nil
 	}
 	conv, err := o.conversationOf(ctx, tx, e)

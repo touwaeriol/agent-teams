@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Attachments end to end (#58): the browser's multipart upload straight to the object store, the
-// files passed coordinator → lead → member with the bytes checked on the node, an old daemon (no
+// files passed coordinator → lead → sub-agent run (spawn_agent) with the bytes checked on the node, an old daemon (no
 // attachments_v2) getting the downgraded message and an expired attachment.
 //
 // Real: control plane, PostgreSQL, the object store (RustFS when AGENT_TEAMS_S3_* point at it),
@@ -164,7 +164,7 @@ async function newNode(c, name) {
 const online = (c, id) => waitFor(`node ${id} online`, async () => ((await c.get("/api/nodes")).nodes ?? (await c.get("/api/nodes"))).find((x) => x.id === id)?.online, { timeoutMs: 60_000 });
 const offline = (c, id) => waitFor(`node ${id} offline`, async () => !((await c.get("/api/nodes")).nodes ?? (await c.get("/api/nodes"))).find((x) => x.id === id)?.online, { timeoutMs: 120_000 });
 
-// ── main: web upload → coordinator → forward_to_thread → lead → assign_task → member ───────────
+// ── main: web upload → coordinator → forward_to_thread → lead → spawn_agent → run ──────────────
 async function mainPhase(c, ctx) {
   const dir = join(scratch, "node-new");
   const node = await newNode(c, "e2e-att-new");
@@ -199,7 +199,7 @@ async function mainPhase(c, ctx) {
   }, { timeoutMs: 600_000, everyMs: 2000 });
   check(true, `the daemon downloaded both for the coordinator and the lead (${coordGot.flat().length} copies)`);
 
-  // 2. the lead plans and assigns a task with both attachments (the AI's calls, made on cue).
+  // 2. the lead plans and spawns a dev run with both attachments (the AI's calls, made on cue).
   const p0 = Number((await messages(c, t.id)).at(-1)?.id ?? 0);
   await c.post(`/api/conversations/${t.id}/messages`, { content: `@@use update_plan {"steps":[{"title":"处理日志","status":"doing"}]}\n先定计划。` });
   const planned = await reply(c, t.id, p0, /tool (ok|error)/, "lead's update_plan answered");
@@ -207,23 +207,23 @@ async function mainPhase(c, ctx) {
   const before = Number((await messages(c, t.id)).at(-1)?.id ?? 0);
   const t0 = Date.now();
   await c.post(`/api/conversations/${t.id}/messages`, {
-    content: `@@use assign_task {"assignee":"dev","instruction":"按需求说明处理日志","main":"处理日志","attachments":["${aPdf.id}","${aZip.id}"]}\n派给开发。` });
-  const assigned = await reply(c, t.id, before, /tool (ok|error)/, "lead's assign_task answered");
-  check(/tool ok/.test(assigned.content), `assign_task: ${assigned.content.slice(0, 160)}`);
-  const brief = await waitFor("the member's brief with the files", async () =>
-    prompts(dir).find((p) => p.text.includes("[Task t1") && p.text.includes(aPdf.id) && p.text.includes(aZip.id)), { timeoutMs: 600_000, everyMs: 2000 });
-  timings.memberDelivery = Date.now() - t0;
-  check(/\[附件\]/.test(brief.text) && brief.text.includes(".attachments/"), "the member's brief lists the files with their local paths");
+    content: `@@use spawn_agent {"agent":"dev","instruction":"按需求说明处理日志","attachments":["${aPdf.id}","${aZip.id}"]}\n派给开发。` });
+  const spawned = await reply(c, t.id, before, /tool (ok|error)/, "lead's spawn_agent answered");
+  check(/tool ok/.test(spawned.content), `spawn_agent: ${spawned.content.slice(0, 160)}`);
+  const brief = await waitFor("the run's brief with the files", async () =>
+    prompts(dir).find((p) => p.text.includes("你是子代理") && p.text.includes(aPdf.id) && p.text.includes(aZip.id)), { timeoutMs: 600_000, everyMs: 2000 });
+  timings.runDelivery = Date.now() - t0;
+  check(/\[附件\]/.test(brief.text) && brief.text.includes(".attachments/"), "the run's brief lists the files with their local paths");
   for (const [a, f] of [[aPdf, pdf], [aZip, zip]]) {
     const local = findAttachment(brief.cwd, a.id);
-    check(local.length === 1, `member has ${a.name} under .attachments/`, local);
+    check(local.length === 1, `the run has ${a.name} under .attachments/`, local);
     const got = await shaFile(local[0]);
-    check(got === f.sha256 && statSync(local[0]).size === f.size, `member's copy of ${a.name}: sha256 ${got.slice(0, 12)}… matches the original`);
+    check(got === f.sha256 && statSync(local[0]).size === f.size, `the run's copy of ${a.name}: sha256 ${got.slice(0, 12)}… matches the original`);
   }
   check(!brief.blocks.some((b) => b.type === "document"), "a 30 MB PDF is given by path, not as a document block (over 15 MB)");
-  const task = sql(`SELECT attachments::text FROM at_tasks WHERE thread_id = '${t.id}' ORDER BY created_at DESC LIMIT 1`);
-  check(task.includes(aPdf.id) && task.includes(aZip.id), "the task keeps its attachments (get_task, rework)");
-  console.log(`     assign_task → member has both files on disk: ${secs(timings.memberDelivery)}`);
+  const run = sql(`SELECT attachments::text FROM at_agent_runs WHERE thread_id = '${t.id}' ORDER BY created_at DESC LIMIT 1`);
+  check(run.includes(aPdf.id) && run.includes(aZip.id), "the run keeps its attachments (get_agent, a reopened session)");
+  console.log(`     spawn_agent → the run has both files on disk: ${secs(timings.runDelivery)}`);
 
   return { t, aPdf, aZip };
 }

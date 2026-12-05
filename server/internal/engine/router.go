@@ -8,11 +8,11 @@ import (
 	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/agentrun"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
-	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/status"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/timers"
@@ -38,7 +38,7 @@ func (r *router) Handle(ctx context.Context, node store.Node, typ string, body a
 	case *protocol.SessionModeSet:
 		return e.Orch.HandleModeSet(ctx, node.ID, m)
 	case *protocol.SessionCompacted:
-		return e.Sched.Compacted(ctx, node.ID, m)
+		return r.compacted(ctx, node.ID, m)
 	case *protocol.SessionExported:
 		return e.Orch.HandleExported(ctx, node, m)
 	case *protocol.SessionDigest:
@@ -101,19 +101,7 @@ func (r *router) NodeOnline(ctx context.Context, node store.Node) {
 	}
 	r.e.Orch.ReleaseHolds(ctx, node.UserID)
 	r.e.pushFSNode(ctx, node.ID, node.UserID)
-	r.kickProjects(ctx, node)
-}
-
-// kickProjects gives the owner's projects with queued work a scheduling pass.
-func (r *router) kickProjects(ctx context.Context, node store.Node) {
-	ids, err := core.UserProjectsWithWork(ctx, r.e.Core.Pool, node.UserID)
-	if err != nil {
-		r.e.log.Warn("projects with work", "node_id", node.ID, "err", err)
-		return
-	}
-	for _, id := range ids {
-		r.e.Sched.Kick(ctx, id)
-	}
+	r.e.Runs.KickUser(ctx, node.UserID)
 }
 
 // RuntimesChanged implements nodegw.RuntimesHandler: the node's runtime CLIs changed (installed,
@@ -127,7 +115,7 @@ func (r *router) RuntimesChanged(ctx context.Context, node store.Node, ready []s
 	go func() {
 		r.e.Orch.ReleaseHolds(ctx, node.UserID)
 		if len(ready) > 0 {
-			r.kickProjects(ctx, node)
+			r.e.Runs.KickUser(ctx, node.UserID)
 		}
 	}()
 }
@@ -181,7 +169,10 @@ func (r *router) sessionState(ctx context.Context, m *protocol.SessionState) err
 		if err != nil {
 			return ignoreMissing(err)
 		}
-		return r.e.Sched.SessionLost(ctx, tx, sc)
+		if !sc.Employee.IsRun() {
+			return nil
+		}
+		return r.e.Runs.SessionLost(ctx, tx, *sc.Employee.Run, "crashed")
 	})
 }
 
@@ -192,14 +183,11 @@ func ignoreMissing(err error) error {
 	return err
 }
 
-// delivered stamps the message and starts the task it carried.
+// delivered stamps the message.
 func (r *router) delivered(ctx context.Context, m *protocol.SessionDelivered) error {
 	return r.e.Core.InTx(ctx, func(tx *core.Tx) error {
-		msg, fresh, err := core.MarkDelivered(ctx, tx, string(m.MsgID))
-		if err != nil || !fresh {
-			return err
-		}
-		return r.e.Sched.TaskDelivered(ctx, tx, msg, string(m.SessionID))
+		_, _, err := core.MarkDelivered(ctx, tx, string(m.MsgID))
+		return err
 	})
 }
 
@@ -274,15 +262,12 @@ func (r *router) applyEvent(ctx context.Context, tx *core.Tx, sc core.SessionCon
 		if err := core.SetInTurn(ctx, tx, sc.Session.ID, true); err != nil {
 			return nil, err
 		}
-		closed, err := r.checkTools(ctx, tx, sc, ev.Tools)
-		if err != nil || closed {
-			return []status.Observation{{Kind: status.TurnStarted, Cause: cause}}, err
-		}
-		return []status.Observation{{Kind: status.TurnStarted, Cause: cause}}, r.e.Sched.ResumeBlocked(ctx, tx, sc)
+		_, err := r.checkTools(ctx, tx, sc, ev.Tools)
+		return []status.Observation{{Kind: status.TurnStarted, Cause: cause}}, err
 	case "tool_started":
 		return r.toolStarted(ctx, tx, sc, ev)
 	case "thinking":
-		return []status.Observation{{Kind: status.Touch, Cause: cause}}, r.e.Sched.ResumeBlocked(ctx, tx, sc)
+		return []status.Observation{{Kind: status.Touch, Cause: cause}}, nil
 	case "tool_ended":
 		return []status.Observation{{Kind: status.ToolEnded, Cause: cause}}, nil
 	case "turn_ended":
@@ -293,8 +278,6 @@ func (r *router) applyEvent(ctx context.Context, tx *core.Tx, sc core.SessionCon
 		return nil, r.rateLimited(ctx, tx, sc, ev)
 	case "error":
 		return []status.Observation{{Kind: status.Touch, Cause: "error"}}, r.sessionError(ctx, tx, sc, ev)
-	case "compacting":
-		return []status.Observation{{Kind: status.Touch, Cause: cause}}, r.compacting(ctx, tx, sc, ev)
 	case "todos":
 		return []status.Observation{{Kind: status.Touch, Cause: cause}}, r.e.Orch.RecordTodos(ctx, tx, sc.Employee, ev.Todos)
 	case "plan":
@@ -331,9 +314,6 @@ func (r *router) checkTools(ctx context.Context, tx *core.Tx, sc core.SessionCon
 }
 
 func (r *router) toolStarted(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) ([]status.Observation, error) {
-	if err := r.e.Sched.ResumeBlocked(ctx, tx, sc); err != nil {
-		return nil, err
-	}
 	tool := val(ev.Tool)
 	cat := val(ev.Category)
 	if cat == "" {
@@ -351,8 +331,8 @@ func (r *router) toolStarted(ctx context.Context, tx *core.Tx, sc core.SessionCo
 	return []status.Observation{o}, tx.EmitActivity(ctx, sc.Employee.ProjectID, sc.Employee.WorkThreadID(), sc.Employee.Name, msg.Text{Key: text})
 }
 
-// turnEnded records usage and nudges a member whose task is still running.
-// An employee waiting for its usage limit to reset is not nudged: its thread is paused.
+// turnEnded records usage and the context; a run's turn goes to the run engine, a lead's may end
+// a thread whose end waited for it.
 func (r *router) turnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
 	if err := core.SetInTurn(ctx, tx, sc.Session.ID, false); err != nil {
 		return err
@@ -360,52 +340,44 @@ func (r *router) turnEnded(ctx context.Context, tx *core.Tx, sc core.SessionCont
 	if err := recordUsage(ctx, tx, sc, ev); err != nil {
 		return err
 	}
+	if sc.Employee.IsRun() {
+		return r.runTurnEnded(ctx, tx, sc, ev)
+	}
 	if sc.Employee.Tier == "lead" && sc.Employee.WorkThreadID() != nil {
 		// The final reply came in before turn_ended: a thread whose end waited for this turn ends now.
 		if err := r.e.Delivery.LeadTurnEnded(ctx, tx, *sc.Employee.WorkThreadID()); err != nil {
 			return err
 		}
-		if err := r.e.Sched.LeadTurnEnded(ctx, tx, *sc.Employee.WorkThreadID()); err != nil {
-			return err
-		}
 	}
 	if ev.Context != nil {
-		if err := r.e.Sched.ContextReported(ctx, tx, sc, *ev.Context); err != nil {
+		if err := contextReported(ctx, tx, sc, *ev.Context); err != nil {
 			return err
 		}
 	}
+	return r.e.Approvals.ExpireDetached(ctx, tx, sc.Employee)
+}
+
+// runTurnEnded hands a run session's ended turn to the run engine.
+func (r *router) runTurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
 	if err := r.e.Approvals.ExpireDetached(ctx, tx, sc.Employee); err != nil {
 		return err
 	}
 	verdict := judgeTurn(ev)
 	if verdict == turnFailed && r.e.Orch.TakeInterrupted(ctx, sc.Session.ID) {
-		verdict = turnCut // the platform cut it (Claude: error_during_execution)
+		verdict = turnCut
 	}
-	if verdict == turnCut {
-		return nil
-	}
-	waiting, err := timers.Waiting(ctx, tx, sc.Employee.ID)
-	if err != nil || waiting {
-		return err
-	}
-	if sc.Employee.Tier != "member" {
-		return r.e.Sched.TurnEnded(ctx, tx, sc) // only members' turns fail (Sched.TurnFailed)
-	}
-	if verdict == turnFailed {
-		return r.turnFailed(ctx, tx, sc, ev)
-	}
-	r.e.Sched.ClearTurnFailures(ctx, sc.Session.ID)
-	_ = r.e.Orch.KV.Del(ctx, turnTextKey(sc.Session.ID))
-	return r.e.Sched.TurnEnded(ctx, tx, sc)
+	return r.e.Runs.TurnEnded(ctx, tx, sc, runVerdicts[verdict])
 }
 
-// turnVerdict is what an ended turn means for the task its member works on.
+var runVerdicts = map[turnVerdict]string{turnDone: agentrun.TurnDone, turnCut: agentrun.TurnCut, turnFailed: agentrun.TurnFailed}
+
+// turnVerdict is what an ended turn means for its run.
 type turnVerdict int
 
 const (
-	turnDone   turnVerdict = iota // ended normally: Sched.TurnEnded
+	turnDone   turnVerdict = iota // ended normally: delivered
 	turnCut                       // cancelled or interrupted: nothing is counted
-	turnFailed                    // the runtime ended it with an error: Sched.TurnFailed
+	turnFailed                    // the runtime ended it with an error
 )
 
 // syntheticModel is the model Claude Code reports for a reply it made up itself (an API, model or
@@ -426,47 +398,6 @@ func judgeTurn(ev *protocol.SessionEvent) turnVerdict {
 	return turnDone
 }
 
-// turnTextKey holds a member session's latest final text or non-fatal error message: the text of
-// a turn that fails (keepTurnText).
-func turnTextKey(sessionID string) string { return "turntext:" + sessionID }
-
-// turnTextTTL bounds keepTurnText.
-const turnTextTTL = 10 * time.Minute
-
-// keepTurnText remembers a member's text for a failing turn's report (only members' turns fail).
-func (r *router) keepTurnText(ctx context.Context, sc core.SessionContext, text string) {
-	if sc.Employee.Tier != "member" || strings.TrimSpace(text) == "" {
-		return
-	}
-	if err := r.e.Orch.KV.Set(ctx, turnTextKey(sc.Session.ID), text, turnTextTTL); err != nil {
-		r.e.log.Warn("keep turn text", "session_id", sc.Session.ID, "err", err)
-	}
-}
-
-// turnFailed hands a member's failed turn to the scheduler with the error's text (else the
-// subtype) and where the session runs (RuntimeOf: never the runtime's synthetic model).
-func (r *router) turnFailed(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
-	text := val(ev.ResultSubtype)
-	if t, ok, err := r.e.Orch.KV.Get(ctx, turnTextKey(sc.Session.ID)); err == nil && ok {
-		text = t
-	}
-	rt, err := r.e.Orch.RuntimeOf(ctx, tx, sc)
-	if err != nil {
-		return err
-	}
-	return r.e.Sched.TurnFailed(ctx, tx, sc, scheduler.TurnFailure{Text: text, SessionRuntime: rt})
-}
-
-// compacting: a finished compaction (on=false) during a member's running task is counted on the
-// task (shared-members.md §5.2); the console's own compaction between tasks never is (the task
-// waits in claimed then).
-func (r *router) compacting(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
-	if ev.On == nil || *ev.On {
-		return nil
-	}
-	return r.e.Sched.CompactedInTask(ctx, tx, sc)
-}
-
 // rateLimited logs the limit as activity; a usage limit (reset minutes or hours away)
 // also pauses the employee's thread until then (data-model.md §2.10).
 func (r *router) rateLimited(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
@@ -476,6 +407,9 @@ func (r *router) rateLimited(ctx context.Context, tx *core.Tx, sc core.SessionCo
 	}
 	if !timers.IsUsageLimit(ev.RetryAt, time.Now()) {
 		return nil
+	}
+	if e.IsRun() { // a run moves or fails by itself (§7), it never waits for a reset
+		return r.e.Runs.SessionLost(ctx, tx, *e.Run, "quota")
 	}
 	// Another node with quota takes the session over (move.go); otherwise wait for the reset.
 	if moved, err := r.e.Orch.MoveOnLimit(ctx, tx, sc, *ev.RetryAt); err != nil || moved {
@@ -519,13 +453,14 @@ func (r *router) text(ctx context.Context, tx *core.Tx, sc core.SessionContext, 
 	if e.Tier == "coordinator" || e.Tier == "lead" {
 		return r.e.Orch.RecordReply(ctx, tx, e, *ev.Text)
 	}
-	r.keepTurnText(ctx, sc, *ev.Text)
+	if e.IsRun() {
+		r.e.Runs.Reply(ctx, *e.Run, *ev.Text)
+	}
 	return tx.EmitActivity(ctx, e.ProjectID, e.WorkThreadID(), e.Name, msg.Text{Key: clip(*ev.Text, 300)})
 }
 
 func (r *router) sessionError(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
 	if ev.Fatal == nil || !*ev.Fatal {
-		r.keepTurnText(ctx, sc, val(ev.Message))
 		return nil
 	}
 	code := ""
@@ -549,4 +484,31 @@ var _ nodegw.Rejecter = (*router)(nil)
 // CommandRejected implements nodegw.Rejecter: refused session commands go to the orchestrator.
 func (r *router) CommandRejected(ctx context.Context, node store.Node, rej nodegw.Rejection) error {
 	return r.e.Orch.CommandRejected(ctx, node, rej)
+}
+
+// compacted records the context a compaction left; a report about a session the node does not
+// run (any more) is ignored.
+func (r *router) compacted(ctx context.Context, nodeID string, m *protocol.SessionCompacted) error {
+	if m.Context == nil {
+		return nil
+	}
+	return r.e.Core.InTx(ctx, func(tx *core.Tx) error {
+		sess, err := core.SessionByID(ctx, tx, string(m.SessionID))
+		if err != nil || sess.NodeID == nil || *sess.NodeID != nodeID {
+			return ignoreMissing(err)
+		}
+		return core.RecordContext(ctx, tx, sess.ID, m.Context.UsedTokens, m.Context.MaxTokens)
+	})
+}
+
+// contextReported records a turn's context use on the session; a solo session's page shows it
+// (ThreadView.session).
+func contextReported(ctx context.Context, tx *core.Tx, sc core.SessionContext, c protocol.ContextUsage) error {
+	if err := core.RecordContext(ctx, tx, sc.Session.ID, c.UsedTokens, c.MaxTokens); err != nil {
+		return err
+	}
+	if sc.Employee.Spec.Solo && sc.Session.ThreadID != nil {
+		return tx.EmitThread(ctx, *sc.Session.ThreadID)
+	}
+	return nil
 }

@@ -68,7 +68,8 @@ func TestSaveRolesValidationAndYAML(t *testing.T) {
 	devID := body.Roles[2].ID
 	next := append([]store.Role{}, body.Roles...)
 	next[2].Role, next[2].Title = "backend", "后端"
-	next = append(next, store.Role{Tier: "member", Role: "review", Runtime: "claude", Gate: "review", Title: "审查"})
+	yes := true
+	next = append(next, store.Role{Tier: "member", Role: "review", Runtime: "claude", ReadOnly: &yes, Title: "审查"})
 	c.must(200, "PUT", "/api/roles", map[string]any{"roles": next}, &body)
 	if len(body.Roles) != 4 || body.Roles[2].ID != devID || body.Roles[2].Role != "backend" {
 		t.Fatalf("saved %+v", body.Roles)
@@ -81,7 +82,7 @@ func TestSaveRolesValidationAndYAML(t *testing.T) {
 		YAML string `json:"yaml"`
 	}
 	c.must(200, "GET", "/api/roles/yaml", nil, &y)
-	if !strings.Contains(y.YAML, "role: backend") || !strings.Contains(y.YAML, "gate: review") {
+	if !strings.Contains(y.YAML, "role: backend") || !strings.Contains(y.YAML, "read_only: true") {
 		t.Fatalf("yaml:\n%s", y.YAML)
 	}
 	edited := strings.Replace(y.YAML, "title: 后端", "title: 服务端", 1)

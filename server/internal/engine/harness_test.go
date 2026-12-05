@@ -49,6 +49,7 @@ type world struct {
 	e   *engine.Engine
 	db  *store.Store
 	h   *httpapi.Server
+	api *orchapi.API
 	// dist is NODE_DIST_DIR (daemon release tarballs).
 	dist string
 }
@@ -126,8 +127,9 @@ func newWorldWith(t *testing.T, gh *httptest.Server, tune func(*engine.Engine)) 
 	dist := t.TempDir()
 	cfg := config.Config{PublicURL: "http://console.test", SecretKeys: []string{secret}, WebDir: t.TempDir(),
 		NodeDistDir: dist, OfficeDir: t.TempDir()}
+	api := orchapi.New(e, reg).WithRuns(e.Runs)
 	h := httpapi.New(httpapi.Deps{Config: cfg, Store: db, KV: cache, GitHub: client, Tokens: tokens, Office: reg, Log: log,
-		Relay: e.GH.Relay, Nodes: e.Gateway, Events: e.Events, Hooks: e.Hooks(), SSH: e.SSHHooks(), Extensions: []func(api huma.API, r gin.IRoutes){orchapi.New(e, reg).Register}})
+		Relay: e.GH.Relay, Nodes: e.Gateway, Events: e.Events, Hooks: e.Hooks(), SSH: e.SSHHooks(), Extensions: []func(api huma.API, r gin.IRoutes){api.Register}})
 	srv := httptest.NewServer(h.Handler())
 	t.Cleanup(func() {
 		cancel()
@@ -136,7 +138,7 @@ func newWorldWith(t *testing.T, gh *httptest.Server, tune func(*engine.Engine)) 
 		srv.Close()
 	})
 	e.Start(ctx)
-	return &world{t: t, ctx: ctx, srv: srv, e: e, db: db, h: h, dist: dist}
+	return &world{t: t, ctx: ctx, srv: srv, e: e, db: db, h: h, api: api, dist: dist}
 }
 
 // testVault opens remote server credentials and the SSH gateway keys with the harness secret.

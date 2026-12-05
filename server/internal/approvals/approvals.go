@@ -114,12 +114,8 @@ func (e *Engine) insertCard(ctx context.Context, tx *core.Tx, sc core.SessionCon
 		text = *m.Title
 	}
 	pid, aid, sid := sc.Employee.ProjectID, string(m.ApprovalID), sc.Session.ID
-	var taskID *string
-	if t, err := core.SessionTask(ctx, tx, sc); err == nil {
-		taskID = &t.ID
-	}
 	return core.InsertQuestion(ctx, tx, core.NewQuestion{ConversationID: conv, ProjectID: pid, ThreadID: sc.Employee.WorkThreadID(),
-		Asker: sc.Employee.Name, TaskID: taskID, Audience: "user", Kind: "approval", Text: text,
+		Asker: sc.Employee.Name, Audience: "user", Kind: "approval", Text: text,
 		Options: availableOf(m), Detail: detail, SessionID: &sid, ApprovalID: &aid})
 }
 
@@ -501,11 +497,6 @@ func (e *Engine) cancelCard(ctx context.Context, tx *core.Tx, q core.Question, b
 		e.orch.Touch(tx, emp.ID, "approval.cancelled")
 	}
 	return e.refreshThread(ctx, tx, closed)
-}
-
-// TaskEnded denies an open card of a task that has ended, so a turn waiting on it goes on.
-func (e *Engine) TaskEnded(ctx context.Context, tx *core.Tx, q core.Question, note string) error {
-	return e.resolve(ctx, tx, q, "deny", DecidedTaskEnded, note)
 }
 
 // SessionGone cancels the session's open cards that are not in keep (crash, close).

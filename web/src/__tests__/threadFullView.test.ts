@@ -11,7 +11,6 @@ import { keys, useThreadByNo } from "@/api/queries";
 import type { MainTaskView, ThreadView } from "@/api/views";
 import { useAnswer } from "@/components/app/cards/useAnswer";
 import OpenAsk from "@/components/app/chatcards/OpenAsk.vue";
-import MainTaskLine from "@/components/app/threadviews/MainTaskLine.vue";
 import { question, thread } from "./fixtures";
 
 const t12 = thread(12, { id: "th12" });
@@ -43,16 +42,6 @@ const row = JSON.stringify(keys.threads("p1"));
 afterEach(() => vi.restoreAllMocks());
 
 describe("actions on a thread invalidate its full view", () => {
-  it("checking off a plan step", async () => {
-    stubFetch();
-    const qc = client();
-    const keysOf = invalidated(qc);
-    const w = mountIn(qc, MainTaskLine, { thread: t12, id: "m1", title: "x", status: "doing" });
-    await w.get("button").trigger("click");
-    await flushPromises();
-    expect(keysOf()).toEqual(expect.arrayContaining([row, full]));
-  });
-
   it("answering an approval", async () => {
     stubFetch();
     const qc = client();

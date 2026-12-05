@@ -21,11 +21,13 @@ at_users ─┬─ at_sessions
           ├─ at_ssh_audit（SSH 网关审计，§2.14）
           ├─ at_roles（岗位模板；替代 at_teams）
           └─ at_projects ─┬─ at_conversations（kind: coordinator | thread）   ─┬─ at_messages
-                          │                                                        ├─ at_tasks（小任务）
+                          │                                                        ├─ at_tasks（小任务，只读历史）
                           │                                                        ├─ at_questions（提问 + 审批）
                           │                                                        └─ at_mail
                           ├─ at_threads ─┬─ at_main_tasks
-                          │              ├─ at_merge_queue ── at_ci_runs
+                          │              ├─ at_agent_runs（子代理 run，§2.16） ── at_agent_sessions.run_id
+                          │              ├─ at_merge_queue ── at_ci_runs（merge_branch 审计；旧条目只读历史）
+                          │              ├─ at_meetings / at_panels（#93 会议，只读历史）
                           │              └─ at_thread_nodes（用过哪些节点，清理用）
                           ├─ at_employees ── at_agent_sessions ── at_tool_calls, at_usage
                           ├─ at_employee_status / at_status_events（办公室）
@@ -197,13 +199,13 @@ CREATE TABLE at_roles (
                                                         -- at_employees.spec 的副本同样改写）；只对可写的 member 生效，只读岗位可以是 bypass（不生效）
   can_delegate     BOOLEAN NOT NULL DEFAULT FALSE,
   read_only        BOOLEAN NOT NULL DEFAULT FALSE,      -- 只读岗位：组长同款策略（disallowed Edit/Write/NotebookEdit + argv Bash 白名单 + 沙箱无可写路径 + init 核对；
-                                                        -- Codex = sandbox read-only）。API 保存时 gate IN ('review','decision') 且未显式给值 → true
+                                                        -- Codex = sandbox read-only）。只读只看这一列（00850 把 gate review/decision 的岗位改成 true）
   allowed_tools    TEXT[] NOT NULL DEFAULT '{}',
   disallowed_tools TEXT[] NOT NULL DEFAULT '{}',
   builtin_tools JSONB NOT NULL DEFAULT '{"mode":"all","tools":[]}',  -- 00700（#96）：写代码会话的内置工具 all/allow/deny
   sandbox          TEXT NOT NULL DEFAULT '',            -- codex: read-only | workspace-write | danger-full-access
   max_turns        INT,
-  gate             TEXT NOT NULL DEFAULT '',            -- '' | review | decision：此岗位负责的交付关卡
+  gate             TEXT NOT NULL DEFAULT '',            -- 历史：审查关已在 #119 删除，代码不再读写（列保留）
   task_kinds       TEXT[] NOT NULL DEFAULT '{}',        -- 偏好领取的任务类别（dev、test、fix…），空 = 按岗位名匹配
   look             JSONB NOT NULL DEFAULT '{}',         -- {"color":"#4C7BD0","outfit":"tee","accessory":"none","hair":null}；outfit/accessory 为字符串
   skills           TEXT[] NOT NULL DEFAULT '{}',        -- 技能名（内置 design/docs 或 at_skills.name），统筹必须为空（00060）
@@ -247,7 +249,6 @@ ALTER TABLE at_projects
     --  "ci":{"mode":"checks","required":[],"appear_timeout_s":300,"timeout_s":3600,"on_missing":"pass"},
     --  "merge_method":"squash","approval_timeout_s":null,
     --  "notify_on_ask":true,            -- “成员提问时通知我”
-    --  "approval_routing":"lead_first", -- 审批方式：lead_first | user（architecture.md §9.2）
     --  "lead_review_timeout_s":120}     -- 组长判断时限
     -- 讨论串开出 PR 后怎么收尾看 merge_policy（00250，architecture.md §8.4）：
     --   pr（默认）PR 的 check 通过即 done，PR 留给人合并；auto check 通过后按 merge_method 自动合并；manual 等用户验收
@@ -369,6 +370,7 @@ ALTER TABLE at_messages
 --   00730 按 meta.system_post/schedule_id 和固定前缀回填旧行（原 role/kind/author 存 meta.event.legacy_*，Down 还原）。
 CREATE INDEX at_messages_msg_id ON at_messages ((meta->>'msg_id')) WHERE meta->>'msg_id' IS NOT NULL;  -- 按 session.send 的 msg_id 找消息（MessageByMsgID、MarkDelivered、节点网关查归属、补发未送达）。00040 建的是 WHERE meta ? 'msg_id'，查询条件 meta->>'msg_id' = … 推不出它，从没被用上；00630 重建成 IS NOT NULL
 
+-- 只读历史（#119 起）：任务机制已删除，at_tasks 不再写入（00830 把未完成的置 cancelled），只给历史讨论串的只读任务列表用。
 -- v1 at_tasks: PK(conversation_id, id 't<n>'), assignee, instruction, depends_on JSONB, status, output, updated_at, parent
 ALTER TABLE at_tasks
   ADD COLUMN IF NOT EXISTS thread_id TEXT REFERENCES at_threads(id) ON DELETE CASCADE,
@@ -411,7 +413,7 @@ ALTER TABLE at_tasks
   ADD COLUMN agent TEXT NOT NULL DEFAULT '',          -- assign_task(agent)：岗位方案 id 或 runtime；'' = 不限。只有岗位里有匹配启用方案的成员能领，会话只开在这些方案上
   ADD COLUMN model TEXT NOT NULL DEFAULT '',          -- assign_task(model)：只在这个任务期间覆盖成员的模型（core.Model 最高一层），不写 at_employees.model
   ADD COLUMN task_group TEXT NOT NULL DEFAULT '',     -- assign_task(group)：独立执行组
-  ADD COLUMN meeting_id TEXT NOT NULL DEFAULT '',     -- 参会任务所属的会议（at_meetings.id）
+  ADD COLUMN meeting_id TEXT NOT NULL DEFAULT '',     -- 参会任务所属的会议（at_meetings.id）；#119 起本条 00680 的列都不再读写
   ADD COLUMN target_branch TEXT NOT NULL DEFAULT '',  -- assign_task(target_branch)：在汇总分支 panel/<n>/<会议号或组名> 上工作
   ADD COLUMN verdict TEXT NOT NULL DEFAULT '';        -- 组内 kind=review 的结论：pass | reject | failed | unmarked
 CREATE INDEX at_tasks_group ON at_tasks (conversation_id, task_group) WHERE task_group <> '';
@@ -463,7 +465,7 @@ CREATE TABLE at_employees (
   id          TEXT PRIMARY KEY,                    -- em_…
   project_id  TEXT NOT NULL REFERENCES at_projects(id) ON DELETE CASCADE,
   thread_id   TEXT REFERENCES at_threads(id) ON DELETE CASCADE,   -- NULL = 项目统筹和项目成员（所有讨论串共用，00270 起）；非空 = 组长和迁移前随讨论串建的旧成员
-  current_thread_id TEXT REFERENCES at_threads(id) ON DELETE SET NULL, -- 00270：项目成员当前在哪个讨论串干活（领任务时写，会话所在讨论串；讨论串结束时清空）。粘性和办公室显示用，不用于权限
+  current_thread_id TEXT REFERENCES at_threads(id) ON DELETE SET NULL, -- #119 起不再读写（列保留）；00270：项目成员当前在哪个讨论串干活（领任务时写，会话所在讨论串；讨论串结束时清空）。粘性和办公室显示用，不用于权限
   name        TEXT NOT NULL,                       -- coordinator | lead-12 | dev-1（项目成员 <岗位>-<n>，项目内唯一）
   tier        TEXT NOT NULL,
   role        TEXT NOT NULL,
@@ -483,7 +485,8 @@ CREATE INDEX at_employees_thread ON at_employees (thread_id) WHERE thread_id IS 
 
 CREATE TABLE at_agent_sessions (
   id              TEXT PRIMARY KEY,                -- s_…
-  employee_id     TEXT NOT NULL REFERENCES at_employees(id) ON DELETE CASCADE,
+  employee_id     TEXT REFERENCES at_employees(id) ON DELETE CASCADE,   -- 00800 起可空：子代理 run 的会话写 run_id
+  run_id          TEXT REFERENCES at_agent_runs(id) ON DELETE CASCADE,  -- 00800；CHECK (employee_id IS NULL) <> (run_id IS NULL)，一个 run 同时只有一个未关闭会话
   node_id         TEXT REFERENCES at_nodes(id) ON DELETE SET NULL,
   runtime         TEXT NOT NULL,
   sdk_session_id  TEXT,                            -- Claude
@@ -577,6 +580,7 @@ CREATE INDEX at_session_holds_thread ON at_session_holds (thread_id);
 ### 2.8 交付
 
 ```sql
+-- #119 起合并队列循环已删除：新行只由 merge_branch 写（handle = mg<n>，00820），作审计和 CI 关卡回填；没有 handle 的旧条目只读历史。
 CREATE TABLE at_merge_queue (
   id          TEXT PRIMARY KEY,                    -- mq_…
   thread_id   TEXT NOT NULL REFERENCES at_threads(id) ON DELETE CASCADE,
@@ -979,7 +983,7 @@ CREATE TABLE at_ssh_audit (                 -- 网关审计，一行一个事件
 
 - **凭证**（`server/internal/credvault`，remote-servers.md §11.1 方案 B）：每条凭证一把随机 32 字节 DEK，AES-256-GCM 加密明文；DEK 再用 KEK 以 AES-256-GCM 包裹。KEK = `HKDF-SHA256(AGENT_TEAMS_SECRET_KEYS 的每一把, info="agent-teams/remote-cred-kek/v1")`，第一把加密、全部可解。AAD = `credvault.ServerAAD(user_id, id, auth_kind, host, port, username)`（各字段带长度前缀），所以密文挪到别的行、或这几项被改过（哪怕直接改库）就解不开；改这几项必须同时重新录入凭证（`store.UpdateRemoteServer` 不带新凭证时返回 `ErrCredentialRequired`），改 host 或 port 还会清掉已确认的 host key。没有接口能读回明文，只能替换。`atctl admin reseal` 只重新包裹 DEK（`credvault.Vault.Rewrap`，密文不动），并用新 KEK 重算 host key MAC。
 - **网关自己的密钥**：`at_settings.ssh_session_ca`（会话 CA，给会话签用户证书）和 `at_settings.ssh_gateway_host_key`（网关 host key），值是 `credvault.SealedKey = {id, public_key, fingerprint, sealed, created_at}`，私钥（OpenSSH PEM）按同一方案密封，AAD = `credvault.SettingAAD(键名)`。第一次用到时 `credvault.EnsureKey` 自动生成（Ed25519，`INSERT … ON CONFLICT DO NOTHING`，多副本并发也只留一把），reseal 一并重新包裹。
-- **授权**：统筹、组长、只读岗位（`read_only` 或 gate 为 review/decision）不能被授权——`store.GrantableRoles` 按项目的岗位副本（没有就用模板）拒绝写入；查授权时（`store.SessionServers`、`store.SessionServerGrant`）再按会话员工自己的 tier 和 `spec.read_only` 判断一次，关闭的会话一律没有。授权按岗位名，换了名字的岗位要重新授权。
+- **授权**：统筹、组长、只读岗位（`read_only`）不能被授权——`store.GrantableRoles` 按项目的岗位副本（没有就用模板）拒绝写入；查授权时（`store.SessionServers`、`store.SessionServerGrant`）再按会话员工自己的 tier 和 `spec.read_only` 判断一次，关闭的会话一律没有。授权按岗位名，换了名字的岗位要重新授权。
 - **吊销**：服务器删除或改名、从项目移除、岗位授权取消时，store 在同一事务里把相关证书标 `revoked_at` 并返回序列号（网关据此断开连接）；会话关闭、`open_gen` 前进由会话生命周期调 `RevokeSessionCerts` / `RevokeOldGenCerts`。
 - **清理**：每日清理（`atctl serve` 的 `maintain` → `store.PruneSSH`）删 365 天前的审计行和过期超过 30 天的证书。审计不分区（量小）；删除用户时级联删除。
 
@@ -1011,7 +1015,7 @@ CREATE TABLE at_shared_uploads (            -- 进行中的共享文件上传（
     uploader_id TEXT REFERENCES at_employees(id) ON DELETE SET NULL,
     uploader_thread_id TEXT REFERENCES at_threads(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now());
-ALTER TABLE at_tasks ADD COLUMN attachments JSONB NOT NULL DEFAULT '[]';   -- assign_task 带的附件
+ALTER TABLE at_tasks ADD COLUMN attachments JSONB NOT NULL DEFAULT '[]';   -- assign_task 带的附件（只读历史，#119 起 run 的附件在 at_agent_runs.attachments）
 CREATE TABLE at_blob_deletions (            -- 待删对象：删行的事务提交后由 blobgc 删，失败退避重试
     key TEXT PRIMARY KEY, prefix BOOLEAN NOT NULL DEFAULT false,            -- prefix = 删整个前缀（删项目）
     attempts INT NOT NULL DEFAULT 0, last_error TEXT,
@@ -1031,6 +1035,35 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 - **存量迁移**：`atctl storage migrate | verify | purge-data | restore`（`server/internal/blobmigrate`），见 `attachments-rollout.md` §6。
   存量附件在迁移时 `expires_at` = 部署时刻 + 24h（用户确认一视同仁），没被再次使用的会过期删除。
 - **Down**：00470 删掉还没归属项目的附件；00460 先删 `expired` 的附件行和没传完的上传，还有 `data` 为空的行就报错（先 `atctl storage restore`）。
+
+### 2.16 子代理 run（00800、00810，#119）
+
+组长每次 `spawn_agent` 建一行，契约和字段含义见 [subagents.md](subagents.md) §2。
+
+```sql
+CREATE TABLE at_agent_runs (
+  id            TEXT PRIMARY KEY,                -- ar_…
+  thread_id / project_id / user_id,              -- 每个读函数都带 user_id
+  handle        TEXT NOT NULL,                   -- 讨论串内 a<n>，UNIQUE (thread_id, handle)
+  parent_kind   TEXT NOT NULL DEFAULT 'lead',  parent_id TEXT,   -- 组长员工 id
+  def_kind      TEXT NOT NULL,                   -- employee | role
+  def_name      TEXT NOT NULL,                   -- 定义名（只引用，不占用）
+  spec          JSONB NOT NULL,                  -- RunSpec：岗位快照 + runtime / agent_id / model / node_id，spawn 时冻结
+  node_id, session_id,                           -- 当前所在节点和会话（续接、迁移后更新）
+  title, instruction, inputs JSONB, attachments JSONB, repos JSONB,   -- 原始指令（handoff 重开用）
+  read_only     BOOLEAN NOT NULL DEFAULT FALSE,
+  branch        TEXT NOT NULL DEFAULT '',        -- thread/<no>/agent/a<n>；只读 run 为空
+  status        TEXT NOT NULL DEFAULT 'queued',  -- queued | starting | running | interrupted | completed | failed | cancelled | timed_out
+  queue_reason, progress, error_kind,            -- 排队原因、report_progress、失败原因
+  result        JSONB,                           -- AgentResult：summary、status、commits、checks…
+  delivered_at  TIMESTAMPTZ,                     -- 结果已作为消息落库给组长
+  output_schema JSONB, group_tag TEXT, wait_id TEXT,
+  timeout_min   INT NOT NULL DEFAULT 120, timeout_at, warned_at, attempts INT,
+  usage JSONB, created_at, started_at, finished_at, updated_at
+);
+-- at_agent_runs_active：未结束的 run（名额计数、排队顺序、finish 检查）
+-- at_agent_runs_undelivered：已终态但结果还没投递的 run（补投）
+```
 
 ## 3. 从 v1 表的映射（历史）
 
@@ -1108,10 +1141,20 @@ ALTER TABLE at_deliverable_comments ADD COLUMN attachments JSONB NOT NULL DEFAUL
 
 `00670_project_sort_order.sql`（#88）：项目列表改成固定顺序，只有用户拖动才变：加 `at_projects.sort_order BIGINT NOT NULL DEFAULT 0`，回填为每个用户内按 `created_at DESC, id` 依次 0、1、2…（最新创建的在最前）。列表排序 `pinned DESC, sort_order, created_at DESC, id`，不再用 `updated_at`。Down 删列。
 
+#119 删除了实时会议和独立执行组/汇总分支：`at_meetings`、`at_panels` 表，`at_tasks` 的 `meeting_id`、`task_group`、`target_branch`、`verdict` 列和 `kind=meeting` 的历史任务行都保留，代码不再读写；删表删列等用户另外点头。
+
 `00680_task_agents_meetings.sql`（#93）：`at_tasks` 加 `agent`、`model`、`task_group`、`meeting_id`、`target_branch`、`verdict`（见上）；新表 `at_meetings`（会议：议题、主任务、`refs`/`dropped`/`wait_for`、参会者/执笔人/主持人/落地人、`state` waiting→gathering→open→closing→done/cancelled/timeout、时长/发言次数/开会前等待上限、`opened_at`/`deadline`/`last_said_at`、`result`、会审记录交付物 `record_id`，主键 `(conversation_id, id m<n>)`）和 `at_panels`（汇总分支：`branch`、`meeting_id`、吸收的 `groups`、`state` open/merged/dropped、远端分支建好的 `ready`、空吸收进度 `absorb` ''/pending/queued、`remote_err`、`attempts`，主键 `(conversation_id, branch)`）。设计见交付物 dl_01m8se9k7c6wp4q45kyr10yyjd（§2.1、§4.5、§5.2）。Down 删两张表和六列。
 
-`at_meetings` 的取值约定（S3）：`participants` 一律存成 `[{spec, name, task_id, state, said}]`，`spec` 是发起时的写法（成员名或 `{"task":"tX"}`），就绪前 `name`、`task_id` 为空；`writer`/`host` 就绪前是原写法，就绪后是成员名（主持人也可以是 `"lead"`）。`deadline` 在 `gathering` 时是开会前等人的截止，开会后是会议截止。`result` 是 `MeetingResult`（结论、候选、底稿、采纳、合成方式、分歧，取消或超时的 `reason`，以及自动派出的 `landing_task`、`panel_branch`）。会议的提醒只发一次，靠 `at_messages.meta.meeting_note`（`<会议号>:gather|warn|closing|idle:<秒>`）去重。
+`at_meetings` / `at_panels` #119 起只读历史（会议机制已删除）。`at_meetings` 的取值约定（S3）：`participants` 一律存成 `[{spec, name, task_id, state, said}]`，`spec` 是发起时的写法（成员名或 `{"task":"tX"}`），就绪前 `name`、`task_id` 为空；`writer`/`host` 就绪前是原写法，就绪后是成员名（主持人也可以是 `"lead"`）。`deadline` 在 `gathering` 时是开会前等人的截止，开会后是会议截止。`result` 是 `MeetingResult`（结论、候选、底稿、采纳、合成方式、分歧，取消或超时的 `reason`，以及自动派出的 `landing_task`、`panel_branch`）。会议的提醒只发一次，靠 `at_messages.meta.meeting_note`（`<会议号>:gather|warn|closing|idle:<秒>`）去重。
 
 `00700_role_builtin_tools.sql`（#96）：`at_roles.builtin_tools JSONB NOT NULL DEFAULT '{"mode":"all","tools":[]}'`，岗位写代码会话能用哪些 runtime 内置工具：`all` 全部（默认，真正全开）、`allow` 只开 `tools`、`deny` 除 `tools` 外全开；统筹和只读会话仍用固定工具集。随 `session.open.agent`（AgentSpec）下发给节点，节点按 runtime 翻译。已有行都是 all。Down 删列。
+
+`00800_agent_runs.sql`（#119）：子代理 run 表 `at_agent_runs`（§2.16）；`at_agent_sessions.employee_id` 改可空、加 `run_id`，CHECK 保证两者恰好一个非空，`run_id` 上有未关闭唯一索引；`at_projects.agent_runs_per_thread INT DEFAULT 8`。
+
+`00810_agent_run_waits.sql`（#119）：`at_agent_runs.wait_id`（所属的 wait_agents 集合）；`at_schedules.run_id`（run 自己设的定时唤醒，生效中时回合结束算等待、不交付）。
+
+`00820_merge_branch.sql`（#119）：`at_merge_queue.handle`（讨论串内 `mg<n>`，merge_branch 一次合并的各仓库行共用）和 `target_branch`（'' = 讨论串分支）。
+
+`00830`（#119，删除旧任务机制）：部署时把未完成的旧任务一律置 `cancelled`，给每个受影响讨论串的组长写一条平台消息（任务机制已下线、请改用 spawn_agent）和待投标记，控制面启动后的一次性任务叫醒组长（[subagents.md](subagents.md) §10 块 6）。
 
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。

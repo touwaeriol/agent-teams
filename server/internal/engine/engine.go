@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"time"
 
+	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/agentrun"
 	"github.com/touwaeriol/agent-teams/server/internal/approvals"
 	"github.com/touwaeriol/agent-teams/server/internal/auth"
 	"github.com/touwaeriol/agent-teams/server/internal/blobstore"
@@ -27,7 +29,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
-	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/servergit"
 	"github.com/touwaeriol/agent-teams/server/internal/sshgw"
 	"github.com/touwaeriol/agent-teams/server/internal/status"
@@ -68,15 +69,16 @@ type Deps struct {
 
 // Engine holds every orchestration component.
 type Engine struct {
-	Store     *store.Store
-	KV        kv.KV
-	Core      *core.Store
-	Fan       *fanout.Hub
-	Events    *events.Hub
-	Gateway   *nodegw.Gateway
-	Status    *status.Engine
-	Orch      *orchestrator.Orchestrator
-	Sched     *scheduler.Scheduler
+	Store   *store.Store
+	KV      kv.KV
+	Core    *core.Store
+	Fan     *fanout.Hub
+	Events  *events.Hub
+	Gateway *nodegw.Gateway
+	Status  *status.Engine
+	Orch    *orchestrator.Orchestrator
+	// Runs is the sub-agent run lifecycle (spawn_agent and the run sessions' turns).
+	Runs      *agentrun.Engine
 	Approvals *approvals.Engine
 	Delivery  *delivery.Engine
 	Tools     *toolsvc.Service
@@ -119,34 +121,17 @@ func New(d Deps) (*Engine, error) {
 	}
 	e.Jobs = jobs.New(cs.Pool, d.Log)
 	e.Jobs.FetchPoll = d.JobsPoll
-	e.Sched = scheduler.New(cs, e.Orch, e.Status, fan, d.Log)
 	e.Approvals = approvals.New(cs, e.Orch, gw, d.Log)
-	e.Delivery = delivery.New(cs, e.Orch, e.Sched, gh, gw, fan, d.Log)
-	if e.Tools, err = toolsvc.New(cs, d.Store, e.Orch, e.Sched, e.Delivery, e.Status, gw, d.Log); err != nil {
+	e.Delivery = delivery.New(cs, e.Orch, gh, gw, fan, d.Log)
+	if e.Tools, err = toolsvc.New(cs, d.Store, e.Orch, e.Delivery, e.Status, gw, d.Log); err != nil {
 		return nil, err
 	}
 	e.Timers = timers.New(cs, e.Orch, e.Jobs, d.Log)
+	e.wireRuns()
+	e.Orch.Kick = e.Runs.Kick
 	e.Tools.Schedules = e.Timers
-	e.Orch.Kick = e.Sched.Kick
-	e.Sched.PushWork = func(ctx context.Context, tx *core.Tx, emp core.Employee, t core.Thread) error {
-		_, err := e.Delivery.Push(ctx, tx, emp, t, map[string]any{"auto": true})
-		return err
-	}
-	e.Sched.PushTask = func(ctx context.Context, tx *core.Tx, emp core.Employee, t core.Thread, task core.Task) error {
-		_, err := e.Delivery.Push(ctx, tx, emp, t, map[string]any{"auto": true, "record_task": task.ID, "thread_id": t.ID})
-		return err
-	}
-	e.Sched.EnqueueFix = func(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task) error {
-		_, _, err := e.Delivery.Enqueue(ctx, tx, th, task, delivery.MergeRequest{})
-		return err
-	}
-	e.Sched.SettlePanels = func(ctx context.Context, threadID string) {
-		go e.Delivery.SettlePanels(context.WithoutCancel(ctx), threadID)
-	}
-	e.Tools.Panels = e.Tools.PanelSide()
 	e.Orch.ThreadEnded = e.Delivery.ThreadEnded
 	e.Orch.Rules = e.Approvals.Rules
-	e.Orch.Delivered = e.Sched.TaskDelivered
 	e.Orch.ChatAnswers = e.Tools.NoteChatReply
 	e.Orch.SessionTitle = titles.Namer{Store: d.Store, Events: e.Events, Log: d.Log}.FromReply
 	e.Tools.Reviews = e.Approvals
@@ -166,7 +151,6 @@ func (e *Engine) Start(ctx context.Context) {
 		e.memory.Start(ctx)
 	}
 	go e.Fan.Run(ctx)
-	go e.Sched.ListenHints(ctx)
 	go e.SSH.Run(ctx)
 	e.registerJobs(ctx)
 	if err := e.Jobs.Start(ctx); err != nil {
@@ -174,10 +158,32 @@ func (e *Engine) Start(ctx context.Context) {
 	}
 	go func() {
 		e.Orch.CleanEndedThreads(ctx)
-		e.Tools.CleanEndedTaskCards(ctx)
 		e.Orch.WarmAll(ctx)
 		e.Orch.StartAllQueued(ctx)
+		e.Runs.Recover(ctx)
 	}()
+}
+
+// wireRuns builds the sub-agent run engine and hooks it into the engines it serves: a run's push
+// results hand it in, a thread's end cancels its runs and the finish check waits for them. The
+// tools (e.Tools.Runs) and the REST layer (block 4, e.Runs) take it from here.
+func (e *Engine) wireRuns() {
+	e.Runs = agentrun.New(e.Core, e.Orch, e.Jobs, e.log)
+	e.Runs.Push = e.Delivery.Push
+	pushDone := e.Delivery.PushDone
+	e.Delivery.PushDone = func(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error {
+		if agentrun.HandsIn(meta) {
+			return e.Runs.PushDone(ctx, tx, meta, r)
+		}
+		return pushDone(ctx, tx, meta, r)
+	}
+	e.Delivery.RunBlocker = e.Runs.Blocker
+	e.Orch.EndRuns = e.Runs.ThreadEnded
+	e.Orch.PauseRuns, e.Orch.ResumeRuns = e.Runs.Pause, e.Runs.Resume
+	e.Orch.RunOpened = e.Runs.Opened
+	e.Orch.RunLost = e.Runs.SessionLost
+	e.Tools.Runs = e.Runs
+	e.Timers.WakeRun = e.Runs.Wake
 }
 
 // SSHHooks returns the platform.SSHHooks implementation: the remote server API's callbacks into

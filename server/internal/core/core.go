@@ -18,7 +18,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strconv"
 	"strings"
 
@@ -77,8 +76,6 @@ type Tx struct {
 	store *Store
 	after []func(context.Context)
 	hints map[string]string
-	// settled are the thread conversations whose tasks settle after the commit (settleAfter).
-	settled map[string]bool
 	// waiting are the projects whose owner is told after the commit (NotifyProjectWaiting).
 	waiting map[string]bool
 }
@@ -121,24 +118,6 @@ func (tx *Tx) flush(ctx context.Context) {
 
 // AfterCommit schedules fn to run once the transaction has committed.
 func (tx *Tx) AfterCommit(fn func(context.Context)) { tx.after = append(tx.after, fn) }
-
-// settleAfter runs Store.SettleTasks for a thread conversation once the transaction has
-// committed (once per conversation). A failure is logged: the scheduler sweep repairs what it missed.
-func (tx *Tx) settleAfter(conversationID string) {
-	if tx.settled[conversationID] {
-		return
-	}
-	if tx.settled == nil {
-		tx.settled = map[string]bool{}
-	}
-	tx.settled[conversationID] = true
-	s := tx.store
-	tx.AfterCommit(func(ctx context.Context) {
-		if err := s.SettleTasks(context.WithoutCancel(ctx), conversationID); err != nil {
-			slog.WarnContext(ctx, "settle tasks", "thread", conversationID, "err", err)
-		}
-	})
-}
 
 // SQLTx is the database/sql transaction under the GORM handle, for libraries that write in the
 // same transaction (River's InsertTx).
@@ -199,16 +178,21 @@ func collect[T any](rows *store.Rows, err error, scan func(Scanner) (T, error)) 
 // nextLocalID allocates t<n>/q<n> inside a conversation (v1 id rule); concurrent
 // allocations serialise on an advisory lock.
 func nextLocalID(ctx context.Context, tx *Tx, table, prefix, conversationID string) (string, error) {
+	return nextLocalIDIn(ctx, tx, table, "conversation_id", "id", prefix, conversationID)
+}
+
+// nextLocalIDIn is nextLocalID over any scope column and id column (at_agent_runs: thread_id, handle).
+func nextLocalIDIn(ctx context.Context, tx *Tx, table, scopeCol, idCol, prefix, scopeID string) (string, error) {
 	// A transaction-scoped advisory lock serializes allocators of one conversation without
 	// locking its row: transactions that emitted an event (project row) and then write a message
 	// (conversation row) would otherwise deadlock with an allocator about to emit one.
-	if _, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext($1))`, table+":"+conversationID); err != nil {
+	if _, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext($1))`, table+":"+scopeID); err != nil {
 		return "", err
 	}
 	var n int
-	q := fmt.Sprintf(`SELECT COALESCE(max(substring(id from 2)::int), 0) + 1 FROM %s
-		WHERE conversation_id = $1 AND id ~ '^%s[0-9]+$'`, table, prefix)
-	if err := store.QueryRow(ctx, tx, q, conversationID).Scan(&n); err != nil {
+	q := fmt.Sprintf(`SELECT COALESCE(max(substring(%[3]s from %[5]d)::int), 0) + 1 FROM %[1]s
+		WHERE %[2]s = $1 AND %[3]s ~ '^%[4]s[0-9]+$'`, table, scopeCol, idCol, prefix, len(prefix)+1)
+	if err := store.QueryRow(ctx, tx, q, scopeID).Scan(&n); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s%d", prefix, n), nil

@@ -95,7 +95,7 @@ export function serverRoutes(state, { json, fail, body, roles, projects }) {
       .filter((x) => x.server).sort((a, b) => a.server.name.localeCompare(b.server.name)),
     available: S.servers.map(view).sort((a, b) => a.name.localeCompare(b.name)),
     roles: roles().map((r) => {
-      const reason = r.tier === "coordinator" ? "coordinator" : r.tier === "lead" ? "lead" : r.read_only || ["review", "decision"].includes(r.gate) ? "read_only" : "";
+      const reason = r.tier === "coordinator" ? "coordinator" : r.tier === "lead" ? "lead" : r.read_only ? "read_only" : "";
       return { role: r.role, title: r.title, tier: r.tier, grantable: !reason, ...(reason ? { reason } : {}) };
     }),
   });

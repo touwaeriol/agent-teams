@@ -41,7 +41,7 @@ function eventLabel(e: SessionEvent): string {
   return e.kind === "tool_started" ? `${e.tool ?? ""}: ${e.summary ?? ""}` : e.kind;
 }
 
-const input: ToolInputs["assign_task"] = { assignee: "dev", instruction: "x", main: "API", kind: "fix" };
+const input: ToolInputs["spawn_agent"] = { agent: "dev", instruction: "x", read_only: true };
 const types: MessageType[] = Object.keys(MESSAGE_META) as MessageType[];
 declare const layout: OfficeLayout;
 
