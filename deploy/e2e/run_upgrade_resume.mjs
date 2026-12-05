@@ -112,6 +112,14 @@ function arrivals(lines, text) {
   }).length;
 }
 
+/** The result the first call of the long step got (the call the restart cut). */
+function cutResult(lines, k) {
+  const call = lines.flatMap((l) => (l.type === "assistant" && Array.isArray(l.message?.content) ? l.message.content : []))
+    .find((x) => x.type === "tool_use" && String(x.input?.command).includes(`step1-${k}`));
+  return lines.flatMap((l) => (l.type === "user" && Array.isArray(l.message?.content) ? l.message.content : []))
+    .find((x) => x.type === "tool_result" && x.tool_use_id === call?.id);
+}
+
 /** The tool results Claude's resume wrote for tool calls the restart cut off. */
 function interrupted(lines) {
   return lines.flatMap((l) => (l.type === "user" && Array.isArray(l.message?.content) ? l.message.content : []))
@@ -208,8 +216,10 @@ async function upgrade(c, st) {
   const leadLines = transcript(session(t.id, "lead-1") ?? lead);
   const m = arrivals(leadLines, drain);
   note("2-drain", m === 1, `held message in the lead's transcript ${m} time(s)`);
-  const cut = interrupted(devLines);
-  note("4-interrupted", cut.length > 0, `resume answered the dangling tool_use: ${JSON.stringify(cut.map((x) => x.content)).slice(0, 300)}`);
+  // A drained daemon stops the CLI gracefully: it records the killed command's own result (exit 137), so
+  // here the resume has nothing to fill in; the SIGKILL case checks the synthetic result.
+  const cut = cutResult(devLines, k);
+  note("4-interrupted", Boolean(cut?.is_error), `the cut call's result after the update: ${JSON.stringify(cut?.content ?? null).slice(0, 300)}`);
 }
 
 /** The cred helper environment of the claude process of a session (AT_CRED_*), from /proc. */
@@ -254,7 +264,8 @@ async function sigkill(c, st, launcher) {
   const done = await finished(c, t, k);
   note("1-sigkill", Boolean(done.pushed), `the dev finished (${done.task.id} ${done.task.status}) and pushed step2 to ${done.branch}`);
   note("3-git", Boolean(done.pushed), "git push after the restart works");
-  note("4-interrupted", interrupted(transcript(session(t.id, "dev-1") ?? dev)).length > 0, "SIGKILL: resume answered the dangling tool_use as interrupted");
+  const synthetic = interrupted(transcript(session(t.id, "dev-1") ?? dev));
+  note("4-interrupted", synthetic.length > 0, `SIGKILL: resume answered the dangling tool_use: ${JSON.stringify(synthetic.map((x) => x.content)).slice(0, 300)}`);
 }
 
 async function offline(c, st, launcher) {
