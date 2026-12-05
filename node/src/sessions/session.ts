@@ -8,9 +8,21 @@ export type State = SessionState["state"];
 export type Cut = NonNullable<SessionState["cut"]>;
 export type SendFn = (type: string, body: object) => void;
 
-/** A tool call as session.state cut names it: the tool and a redacted one-line digest of its input (~200 chars). */
-export function cutOf(tool: string, input: unknown): Cut {
-  return { tool, input_digest: summarize(typeof input === "string" ? input : JSON.stringify(input ?? {})) };
+/** A leading "cd <dir> &&" of a shell command: it would fill the digest with the path. */
+const CD_PREFIX = /^\s*cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*&&\s*/;
+
+/**
+ * A tool call as session.state cut names it: the tool and a redacted one-line digest of its input
+ * (~200 chars), without a leading "cd <dir> &&" and with the session's cwd written relative.
+ */
+export function cutOf(tool: string, input: unknown, cwd = ""): Cut {
+  const text = typeof input === "string" ? input.replace(CD_PREFIX, "") : JSON.stringify(withoutCd(input) ?? {});
+  return { tool, input_digest: summarize(cwd ? text.replaceAll(`${cwd}/`, "").replaceAll(cwd, ".") : text) };
+}
+
+function withoutCd(input: unknown): unknown {
+  const command = (input as { command?: unknown } | null)?.command;
+  return typeof command === "string" ? { ...(input as object), command: command.replace(CD_PREFIX, "") } : input;
 }
 
 export interface SessionRecord {
@@ -164,7 +176,7 @@ export class Session implements SessionSink {
   }
 
   toolUsed(tool: string, input: unknown): void {
-    this.cut = cutOf(tool, input);
+    this.cut = cutOf(tool, input, this.absCwd);
     this.host.persist?.(this);
   }
 

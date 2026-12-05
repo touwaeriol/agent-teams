@@ -789,7 +789,9 @@ export class SessionManager implements SessionHost {
   private async stop(s: Session, reason: "process_restarted" | "session_closed"): Promise<void> {
     const driver = s.driver;
     s.driver = null;
+    const cards = this.approvals.pendingFor(s.id).length;
     s.cancelPending(reason, reason === "session_closed" ? "session_closed" : "process_restarted");
+    if (cards) await new Promise(setImmediate); // the denials reach the runtime before it closes (else the CLI answers "STOP … wait for the user")
     if (driver) await driver.close().catch(() => undefined);
     this.d.onDriverGone?.(s.id);
     this.freeSlot(s);

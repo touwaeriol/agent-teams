@@ -12,7 +12,7 @@ import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type
 import { buildClaudeOptions } from "./options.js";
 import type { MaterializedPlugin } from "../plugins.js";
 import { describeTool, mapClaudeMessage } from "./mapper.js";
-import { toPermissionResult } from "./permissions.js";
+import { cancelledResult, toPermissionResult } from "./permissions.js";
 import { ToolUseCorrelator } from "./correlate.js";
 import { claudeContent } from "../images.js";
 import { findTranscript, transcriptUserUuids } from "./transcript.js";
@@ -332,8 +332,8 @@ export class ClaudeDriver implements Driver {
         suggestions: (opts.suggestions ?? []) as unknown as Record<string, unknown>[], available: ["allow", "allow_always", "deny"],
       });
       return toPermissionResult(res, input, opts.suggestions);
-    } catch {
-      return { behavior: "deny" as const, message: "The approval request was cancelled." };
+    } catch (err) {
+      return cancelledResult(err);
     } finally {
       opts.signal.removeEventListener("abort", onAbort);
     }
