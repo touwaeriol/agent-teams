@@ -291,10 +291,7 @@ func (s *Service) prepare(ctx context.Context, tx *core.Tx, m *protocol.ToolCall
 	if err := s.validator.ValidateToolInput(m.Tool, m.Args); err != nil {
 		return nil, failText("invalid arguments: %v", err)
 	}
-	th, err := callThread(ctx, tx, sc)
-	if err != nil {
-		return nil, failText("%s", err.Error())
-	}
+	th := callThread(sc)
 	c := &call{sc: sc, callID: string(m.CallID), tool: m.Tool, args: m.Args, upload: m.Upload}
 	if th != nil {
 		t, err := core.ThreadByID(ctx, tx, *th)
@@ -309,19 +306,14 @@ func (s *Service) prepare(ctx context.Context, tx *core.Tx, m *protocol.ToolCall
 	return c, Result{}
 }
 
-// callThread is the thread a call acts in (shared-members.md §3): a lead's or legacy member's
-// own thread; for a project member the thread its session was opened in (a closed session's
-// late calls stay in their thread and see no task of the member's new one), else the thread of
-// its current task or its current thread; nil for the coordinator.
-func callThread(ctx context.Context, q core.DB, sc core.SessionContext) (*string, error) {
-	e := sc.Employee
-	if !e.ProjectMember() {
-		return e.WorkThreadID(), nil
+// callThread is the thread a call acts in: a lead's, legacy member's or run's own thread; for a
+// project member (a session from before sub-agents) the thread its session was opened in; nil
+// for the coordinator.
+func callThread(sc core.SessionContext) *string {
+	if !sc.Employee.ProjectMember() {
+		return sc.Employee.WorkThreadID()
 	}
-	if sc.Session.ThreadID != nil {
-		return sc.Session.ThreadID, nil
-	}
-	return core.WorkThreadOf(ctx, q, e)
+	return sc.Session.ThreadID
 }
 
 func (s *Service) unavailable(e core.Employee, tool string) string {

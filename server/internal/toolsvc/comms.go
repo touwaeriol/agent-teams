@@ -339,31 +339,20 @@ func (s *Service) sendMessage(ctx context.Context, tx *core.Tx, c *call) (Result
 	} else if deliver != "" {
 		text = deliver // the recipient's prompt command, expanded
 	}
-	head, err := mailHeader(ctx, tx, t, to, c.emp().Name, "Message", "留言")
-	if err != nil {
-		return Result{}, err
-	}
+	head := mailHeader(t, to, c.emp().Name, "Message", "留言")
 	if text, err = s.orch.DeliveryText(ctx, tx, t.ProjectID, text, files); err != nil {
 		return Result{}, err
 	}
 	return okText("sent" + carried(files)), s.pushMail(ctx, tx, to, head+"\n"+text, files)
 }
 
-// mailHeader opens mail pushed to a teammate. A project member working in another thread (or in
-// none) gets it where it is, without switching threads, told which thread it comes from: the mail
-// stays in the sender's thread (shared-members.md §6).
-func mailHeader(ctx context.Context, tx *core.Tx, t core.Thread, to core.Employee, from, kind, kindZh string) (string, error) {
-	if !to.ProjectMember() {
-		return fmt.Sprintf("[%s from %s]", kind, from), nil
+// mailHeader opens mail pushed to a teammate; a project member (it works in no thread) is told
+// which thread it comes from.
+func mailHeader(t core.Thread, to core.Employee, from, kind, kindZh string) string {
+	if to.ProjectMember() {
+		return fmt.Sprintf("[#%d · 来自 %s 的%s]", t.No, from, kindZh)
 	}
-	th, err := core.WorkThreadOf(ctx, tx, to)
-	if err != nil {
-		return "", err
-	}
-	if th != nil && *th == t.ID {
-		return fmt.Sprintf("[%s from %s]", kind, from), nil
-	}
-	return fmt.Sprintf("[#%d · 来自 %s 的%s]", t.No, from, kindZh), nil
+	return fmt.Sprintf("[%s from %s]", kind, from)
 }
 
 func (s *Service) recipient(ctx context.Context, tx *core.Tx, t core.Thread, from core.Employee, to string) (core.Employee, error) {
@@ -422,10 +411,7 @@ func (s *Service) broadcast(ctx context.Context, tx *core.Tx, c *call) (Result, 
 		if e.Tier != "member" {
 			continue
 		}
-		head, err := mailHeader(ctx, tx, t, e, c.emp().Name, "Broadcast", "广播")
-		if err != nil {
-			return Result{}, err
-		}
+		head := mailHeader(t, e, c.emp().Name, "Broadcast", "广播")
 		if err := s.pushMail(ctx, tx, e, head+"\n"+in.Text, nil); err != nil {
 			return Result{}, err
 		}
@@ -497,14 +483,10 @@ func (s *Service) setStatus(ctx context.Context, tx *core.Tx, c *call) (Result, 
 	return okText("ok"), nil
 }
 
-// reportProgress records an activity line and, for a member, the progress of its current task
-// (the task anchor carries it, shared-members.md §5.2).
+// reportProgress records an activity line.
 func (s *Service) reportProgress(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
 	var in protocol.ReportProgressInput
 	if err := c.decode(&in); err != nil {
-		return Result{}, err
-	}
-	if err := core.SetTaskProgress(ctx, tx, c.emp(), in.Text); err != nil {
 		return Result{}, err
 	}
 	return okText("ok"), tx.EmitActivity(ctx, c.emp().ProjectID, c.emp().WorkThreadID(), c.emp().Name, msg.Text{Key: in.Text})

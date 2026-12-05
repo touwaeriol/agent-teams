@@ -444,12 +444,6 @@ func EndLeadSchedules(ctx context.Context, tx *Tx, threadID string) error {
 	return endSchedules(ctx, tx, `thread_id = ? AND created_by IN ('lead', 'member')`, threadID)
 }
 
-// EndTaskSchedules cancels a member's wake-ups bound to a task when the task ends or goes back to
-// the queue.
-func EndTaskSchedules(ctx context.Context, tx *Tx, t Task) error {
-	return endSchedules(ctx, tx, `thread_id = ? AND task_id = ?`, t.ConversationID, t.ID)
-}
-
 // endSchedules cancels the active schedules matching where and tells the pages about each.
 func endSchedules(ctx context.Context, tx *Tx, where string, args ...any) error {
 	var list []struct {

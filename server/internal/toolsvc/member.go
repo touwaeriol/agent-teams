@@ -14,9 +14,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// workable states a member may complete a task from.
-var workable = map[string]bool{"claimed": true, "running": true, "blocked": true}
-
 // pushBranch pushes the member's worktree HEAD to its member branch (a run: its run branch;
 // never a read-only run's).
 func (s *Service) pushBranch(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
@@ -220,16 +217,8 @@ func (s *Service) member(ctx context.Context, tx *core.Tx, t core.Thread, e core
 	if a, ok := e.Agent(); ok {
 		m.Agent = &a.ID
 	}
-	if task, err := core.CurrentTaskOf(ctx, tx, e); err == nil && task.ConversationID != t.ID {
-		busy := "busy in another thread"
-		m.Status = &busy
-	} else if err == nil {
-		st := "working on " + task.ID
-		m.TaskID, m.Status = &task.ID, &st
-	} else {
-		idle := "idle"
-		m.Status = &idle
-	}
+	idle := "idle"
+	m.Status = &idle
 	if e.NodeID != nil {
 		var n store.Node
 		if tx.Gorm(ctx).Select("name").Where("id = ?", *e.NodeID).Take(&n).Error == nil {

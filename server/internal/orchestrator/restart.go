@@ -208,10 +208,6 @@ const stalledStirred = `(EXISTS (SELECT 1 FROM at_messages m WHERE m.conversatio
 // happened since.
 const stalledArmed = `(t.stalled_note_at IS NULL OR (t.stalled_note_at < now() - interval '` + stalledDebounce + `' AND ` + stalledStirred + `))`
 
-// turnArmed is stalledArmed at a lead's turn end: no debounce, a turn end is no reconnect burst
-// and nothing else would look again before the next one.
-const turnArmed = `(t.stalled_note_at IS NULL OR ` + stalledStirred + `)`
-
 // claimStalled marks the thread's stalled note sent when armed holds, under the row lock, so
 // concurrent checks send it once; it reports whether this call claimed it.
 func claimStalled(ctx context.Context, tx *core.Tx, threadID, armed string) (bool, error) {

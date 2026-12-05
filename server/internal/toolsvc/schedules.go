@@ -65,13 +65,6 @@ func scheduleOwner(ctx context.Context, tx *core.Tx, c *call) (timers.Owner, err
 	case e.IsRun(): // a sub-agent wakes itself; the wake-up ends with the run
 		return timers.Owner{ProjectID: e.ProjectID, Target: timers.TargetMember, ThreadID: &e.Run.ThreadID, RunID: &e.Run.ID,
 			CreatedBy: timers.ByMember}, nil
-	case e.Tier == "member":
-		task, err := core.CurrentTaskOf(ctx, tx, e)
-		if err != nil {
-			return timers.Owner{}, refuse("you have no task; a member's wake-up is bound to the current task and cancelled when it ends")
-		}
-		return timers.Owner{ProjectID: e.ProjectID, Target: timers.TargetMember, ThreadID: &task.ConversationID, EmployeeID: &e.ID,
-			TaskID: &task.ID, CreatedBy: timers.ByMember}, nil
 	case e.Tier == "coordinator":
 		return timers.Owner{ProjectID: e.ProjectID, Target: timers.TargetCoordinator, CreatedBy: timers.ByCoordinator}, nil
 	case e.Tier == "lead" && c.thread != nil:
@@ -92,11 +85,7 @@ func mine(c *call, s timers.Schedule) bool {
 	case "coordinator":
 		return true
 	case "member":
-		own := s.EmployeeID
-		if e.IsRun() {
-			own = s.RunID
-		}
-		return s.CreatedBy == timers.ByMember && own != nil && *own == e.ID
+		return s.CreatedBy == timers.ByMember && s.RunID != nil && *s.RunID == e.ID
 	}
 	return s.CreatedBy == timers.ByLead && c.thread != nil && s.ThreadID != nil && *s.ThreadID == c.thread.ID
 }

@@ -139,12 +139,6 @@ func CancelActiveMerges(ctx context.Context, tx *Tx, threadID, reason string) ([
 		WHERE thread_id = $1 AND `+activeMerge+` RETURNING `+mergeCols, threadID, reason)
 }
 
-// QueuePosition is how many active entries are ahead of the entry (1 = next).
-func QueuePosition(ctx context.Context, q DB, m MergeEntry) (int, error) {
-	return count(q.Gorm(ctx).Model(&MergeEntry{}).Where("thread_id = ? AND position <= ?", m.ThreadID, m.Position).
-		Where(activeMerge))
-}
-
 // EmitMerge emits a merge event.
 func (tx *Tx) EmitMerge(ctx context.Context, t Thread, m MergeEntry) error {
 	_, err := tx.Emit(ctx, t.ProjectID, &t.ID, EvMerge, "", map[string]any{"thread_no": t.No, "entry": MergeViewOf(m, t.No)})

@@ -2,8 +2,6 @@ package core
 
 import (
 	"context"
-	"errors"
-	"fmt"
 
 	"gorm.io/gorm"
 
@@ -15,27 +13,6 @@ import (
 var ErrTaskDone = msg.Err("任务已完成，done 是终态，不能再改状态")
 
 func tasks(ctx context.Context, q DB) *gorm.DB { return q.Gorm(ctx).Model(&Task{}) }
-
-// TaskByID loads a task of a thread conversation.
-func TaskByID(ctx context.Context, q DB, conversationID, id string) (Task, error) {
-	return take[Task](tasks(ctx, q).Where("conversation_id = ? AND id = ?", conversationID, id))
-}
-
-// SetTaskProgress keeps the latest report_progress of the employee's current task (if any) and
-// resets its turn-end nudges.
-func SetTaskProgress(ctx context.Context, tx *Tx, e Employee, text string) error {
-	task, err := CurrentTaskOf(ctx, tx, e)
-	if errors.Is(err, ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if r := []rune(text); len(r) > 2000 {
-		text = string(r[:2000])
-	}
-	return taskRow(ctx, tx, task).Updates(map[string]any{"progress": text, "nudges": 0}).Error
-}
 
 // TaskFilter narrows ThreadTasks.
 type TaskFilter struct {
@@ -62,26 +39,6 @@ func CurrentTask(ctx context.Context, q DB, threadID, employee string) (Task, er
 		threadID, employee).Order("claimed_at DESC"))
 }
 
-// CancelOpenTasks cancels every unfinished task of an ended or archived thread through
-// SetTaskStatus (residual fields cleared, schedules ended) and returns the cancelled rows, with
-// claimed_by kept for cleanup and history.
-func CancelOpenTasks(ctx context.Context, tx *Tx, threadID string) ([]Task, error) {
-	open, err := find[Task](tasks(ctx, tx).Where("thread_id = ? AND status NOT IN ('done','failed','cancelled')", threadID).
-		Order("substring(id from 2)::int"))
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Task, 0, len(open))
-	for _, t := range open {
-		t, err := SetTaskStatus(ctx, tx, t, "cancelled")
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, nil
-}
-
 // NewTask is what InsertTask stores (a new task is always pending).
 type NewTask struct {
 	Thread      Thread
@@ -101,100 +58,6 @@ type NewTask struct {
 	Attachments []AttachmentRef
 	// Bind is the agent and model the task binds (#93).
 	Bind TaskBinding
-}
-
-// lockStatus locks a task row and returns its current status; moving a done task to another
-// status is refused (ErrTaskDone): done is final, which keeps a ready task's dependencies done.
-func lockStatus(ctx context.Context, tx *Tx, t Task, to string) (string, error) {
-	var status string
-	err := store.QueryRow(ctx, tx, `SELECT status FROM at_tasks WHERE conversation_id = $1 AND id = $2 FOR UPDATE`,
-		t.ConversationID, t.ID).Scan(&status)
-	if err != nil {
-		return status, MapErr(err)
-	}
-	if status == "done" && to != "done" {
-		return status, fmt.Errorf("%w：%s → %s", ErrTaskDone, t.ID, to)
-	}
-	return status, nil
-}
-
-// statusMoved keeps what depends on a task's status (shared-members.md §4.1). A task handed in
-// (Submitted) or done stamps ready_at on those of its direct dependents whose dependencies it
-// completed (MarkReady filters by their dep_wait); one sent back from submitted clears it on
-// the unclaimed soft ones (UnmarkReady); a task that entered or left a final state changes the
-// downstream counts of its ancestors. They run without waiting for other task rows inside the
-// status transaction (skipping rows another transaction holds), so a status change never waits
-// on a related task's lock: the settling after the commit (settleAfter) fixes what was skipped or
-// not visible yet and recounts downstream.
-func statusMoved(ctx context.Context, tx *Tx, t Task, from, to string) error {
-	if finalStatus(from) != finalStatus(to) || Submitted(from) != Submitted(to) {
-		tx.settleAfter(t.ConversationID)
-	}
-	switch {
-	case to == "done" && from != "done", Submitted(to) && !Submitted(from):
-		return MarkReady(ctx, tx, t.ConversationID, t.ID)
-	case Submitted(from) && !Submitted(to):
-		return UnmarkReady(ctx, tx, t.ConversationID, t.ID)
-	}
-	return nil
-}
-
-func nonNilStrings(v []string) []string {
-	if v == nil {
-		return []string{}
-	}
-	return v
-}
-
-// taskRow selects one task for a write.
-func taskRow(ctx context.Context, tx *Tx, t Task) *gorm.DB {
-	return tx.Gorm(ctx).Table("at_tasks").Where("conversation_id = ? AND id = ?", t.ConversationID, t.ID)
-}
-
-// SetTaskStatus updates status and stamps finished_at for final states; dependents' readiness
-// and the downstream counts follow (statusMoved). A done task is final (ErrTaskDone).
-func SetTaskStatus(ctx context.Context, tx *Tx, t Task, status string) (Task, error) {
-	old, err := lockStatus(ctx, tx, t, status)
-	if err != nil {
-		return t, err
-	}
-	set := map[string]any{"status": status, "updated_at": gorm.Expr("now()"), "finished_at": gorm.Expr("NULL")}
-	if status != "running" && !(status == "blocked" && old == "running") {
-		set["nudges"] = 0
-	}
-	if finalStatus(status) {
-		set["finished_at"] = gorm.Expr("now()")
-		set["handoff_asked"] = false
-		set["sync_pending"] = 0
-		set["sync_round"] = ""
-		set["compact_id"] = ""
-		set["wait_since"] = nil
-		set["reserved_for"] = ""
-		set["reserved_until"] = nil
-	}
-	err = taskRow(ctx, tx, t).Updates(set).Error
-	if err != nil {
-		return t, err
-	}
-	if err := statusMoved(ctx, tx, t, old, status); err != nil {
-		return t, err
-	}
-	if finalStatus(status) {
-		if err := EndTaskSchedules(ctx, tx, t); err != nil {
-			return t, err
-		}
-	}
-	return TaskByID(ctx, tx, t.ConversationID, t.ID)
-}
-
-// UpdateTask applies column changes to a task. A status change goes through SetTaskStatus or
-// RequeueTask (they keep readiness and downstream counts); claiming (pending → claimed) is the
-// one status write here, and it changes neither.
-func UpdateTask(ctx context.Context, tx *Tx, t Task, set map[string]any) (Task, error) {
-	if err := taskRow(ctx, tx, t).Updates(stamped(set)).Error; err != nil {
-		return t, err
-	}
-	return TaskByID(ctx, tx, t.ConversationID, t.ID)
 }
 
 // EmitTask emits a task event with the thread's counts after the change (tasks_open / tasks_done
