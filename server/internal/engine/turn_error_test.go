@@ -63,7 +63,9 @@ func TestTurnErrorRequeuesWithoutNudges(t *testing.T) {
 
 	failMemberTurn(tm.dev)
 	note := tm.lead.expectSend("[Task t1 · dev-1 · 运行环境错误]")
-	for _, want := range []string{"fake", "claude-fable-5-2", "There's an issue with the selected model"} {
+	// The fake node reports no resolved model (Controls.Model), so the note names the configured one.
+	model := "claude-opus-5-5"
+	for _, want := range []string{"节点 fake · 模型 " + model, modelErr} {
 		if !strings.Contains(note.Text, want) {
 			t.Fatalf("lead notice lacks %q: %q", want, note.Text)
 		}
@@ -84,11 +86,12 @@ func TestTurnErrorRequeuesWithoutNudges(t *testing.T) {
 		t.Fatalf("session not closed after 2nd error turn: %v", err)
 	}
 	failMemberTurn(tm.dev)
-	// The 3rd turn lands on the closed session and is dropped; assert once the first two are
-	// recorded and the 800 ms of noSend below gave any follow-up time to show up.
-	eventually(t, "error turns recorded", func() bool {
-		return tm.count(t, `SELECT count(*) FROM at_usage WHERE session_id = ?`, tm.dev.session) >= 2
-	})
+	// Events are acked after their transaction commits, so the rows are final here: the 3rd turn
+	// lands on the closed session and is dropped (no at_usage row). Only the lead's messages are
+	// sent asynchronously; the 800 ms of noSend gives them time to show up before asserting.
+	if n := tm.count(t, `SELECT count(*) FROM at_usage WHERE session_id = ?`, tm.dev.session); n != 2 {
+		t.Fatalf("at_usage rows of the failing session = %d, want 2 (3rd turn dropped)", n)
+	}
 	noSend(t, tm, tm.lead, "· 运行环境错误]")
 	noSend(t, tm, tm.lead, "需要关注")
 
@@ -112,7 +115,6 @@ func TestTurnErrorRequeuesWithoutNudges(t *testing.T) {
 		t.Fatalf("runtime-error notices recorded = %d, want 1", n)
 	}
 
-	model := "claude-opus-5-5"
 	if _, ok, err := tm.w.e.KV.Get(tm.w.ctx, "modeldown:"+*sess.NodeID+":"+model); err != nil || !ok {
 		t.Fatalf("modeldown:%s:%s not set (ok=%v err=%v)", *sess.NodeID, model, ok, err)
 	}
