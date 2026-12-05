@@ -25,7 +25,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/delivery"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
-	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/status"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -80,7 +79,6 @@ type Service struct {
 	core      *core.Store
 	store     *store.Store
 	orch      *orchestrator.Orchestrator
-	sched     *scheduler.Scheduler
 	deliv     *delivery.Engine
 	status    *status.Engine
 	gw        *nodegw.Gateway
@@ -100,22 +98,18 @@ type Service struct {
 // Reviewer is the approvals engine as review_permission needs it.
 type Reviewer interface {
 	LeadReview(ctx context.Context, tx *core.Tx, lead core.Employee, threadID, requestID, decision, reason string) (string, error)
-	// TaskEnded settles an open permission card of a task that has ended.
-	TaskEnded(ctx context.Context, tx *core.Tx, q core.Question, note string) error
 }
 
-// New builds the service and hooks its continuations into the scheduler and delivery engines.
-func New(cs *core.Store, st *store.Store, orch *orchestrator.Orchestrator, sched *scheduler.Scheduler, deliv *delivery.Engine,
+// New builds the service and hooks its push continuation into the delivery engine.
+func New(cs *core.Store, st *store.Store, orch *orchestrator.Orchestrator, deliv *delivery.Engine,
 	se *status.Engine, gw *nodegw.Gateway, log *slog.Logger) (*Service, error) {
 	v, err := protocol.NewValidator()
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{core: cs, store: st, orch: orch, sched: sched, deliv: deliv, status: se, gw: gw, validator: v, log: log}
+	s := &Service{core: cs, store: st, orch: orch, deliv: deliv, status: se, gw: gw, validator: v, log: log}
 	s.handlers = s.table()
 	maps.Copy(s.handlers, s.agentTools())
-	sched.TaskFinished = s.taskFinished
-	sched.AfterFinish = deliv.ResumeFixed
 	deliv.PushDone = s.pushDone
 	return s, nil
 }
@@ -190,9 +184,6 @@ func (s *Service) start(ctx context.Context, tx *core.Tx, m *protocol.ToolCall) 
 	c, res := s.prepare(ctx, tx, m)
 	if c == nil {
 		return res, true, nil
-	}
-	if err := s.sched.ResumeBlocked(ctx, tx, c.sc); err != nil {
-		return Result{}, false, err
 	}
 	err = tx.Savepoint(ctx, func(sub *core.Tx) error {
 		var herr error
@@ -343,10 +334,9 @@ func (e userError) Error() string { return e.msg }
 func refuse(format string, a ...any) error { return userError{fmt.Sprintf(format, a...)} }
 
 // knownErrors are engine errors that are explanations for the model, not faults.
-var knownErrors = []error{core.ErrNotFound, scheduler.ErrUnknownAssignee, scheduler.ErrRoleExcluded, scheduler.ErrUnknownMain, scheduler.ErrUnknownDep,
-	scheduler.ErrDepEnded, scheduler.ErrDepCycle, scheduler.ErrTaskState, scheduler.ErrBadBinding, delivery.ErrPRExists, delivery.ErrMergeInProgress, delivery.ErrPlanOpen, delivery.ErrNoRepo,
+var knownErrors = []error{core.ErrNotFound, delivery.ErrPRExists, delivery.ErrMergeInProgress, delivery.ErrPlanOpen, delivery.ErrNoRepo,
 	delivery.ErrTaskNotReady, delivery.ErrBadURL, delivery.ErrPRKind, orchestrator.ErrNoNode, orchestrator.ErrRoleNotFound, orchestrator.ErrNoEmployee,
-	delivery.ErrNothingToPR, delivery.ErrStandaloneNoPR, delivery.ErrBaseNeedsRepo, delivery.ErrTasksOpen, delivery.ErrNotPushed, orchestrator.ErrUnknownRepo, core.ErrBaseFixed}
+	delivery.ErrNothingToPR, delivery.ErrStandaloneNoPR, delivery.ErrBaseNeedsRepo, delivery.ErrNotPushed, orchestrator.ErrUnknownRepo, core.ErrBaseFixed}
 
 func (s *Service) ignoreUserErrors(err error) error {
 	var ue userError

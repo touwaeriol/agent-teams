@@ -10,9 +10,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/composer"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/delivery"
-	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
-	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -39,7 +37,7 @@ func (s *Service) pushBranch(ctx context.Context, tx *core.Tx, c *call) (Result,
 	return Result{Wait: true}, nil
 }
 
-// pushDone continues complete_task / push_branch once every repository's push job of the call
+// pushDone continues push_branch once every repository's push job of the call
 // reported back (jobs of one call share a push group; the tool call row serializes them).
 func (s *Service) pushDone(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error {
 	sessionID, callID := str(meta["session_id"]), str(meta["call_id"])
@@ -56,9 +54,6 @@ func (s *Service) pushDone(ctx context.Context, tx *core.Tx, meta map[string]any
 	}
 	if f, ok := firstFailure(outcomes); ok {
 		return s.Complete(ctx, tx, sessionID, callID, failText("%s", pushFailText(f, len(outcomes))))
-	}
-	if str(meta["then"]) == "complete" {
-		return s.completeAfterPush(ctx, tx, meta, outcomes)
 	}
 	return s.pushBranchDone(ctx, tx, meta, outcomes)
 }

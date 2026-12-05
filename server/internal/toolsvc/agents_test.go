@@ -16,7 +16,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/fanout"
 	"github.com/touwaeriol/agent-teams/server/internal/kv"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
-	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/status"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/testdb"
@@ -98,9 +97,8 @@ func newAgentsCase(t *testing.T) *agentsCase {
 	se := status.New(cs, func(string) bool { return false }, log)
 	hub := fanout.New(kv.NewMemory(), log)
 	orch := orchestrator.New(cs, st, nil, se, nil, nil, log)
-	sched := scheduler.New(cs, orch, se, hub, log)
-	deliv := delivery.New(cs, orch, sched, nil, nil, hub, log)
-	svc, err := New(cs, st, orch, sched, deliv, se, nil, log)
+	deliv := delivery.New(cs, orch, nil, nil, hub, log)
+	svc, err := New(cs, st, orch, deliv, se, nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,8 +246,8 @@ func TestRunTools(t *testing.T) {
 	if st, _ := c.call(t, c.run, "report_progress", map[string]any{"text": "一半"}); st != "done" || c.runs.calls[1] != "progress a1 一半" {
 		t.Fatalf("progress %s %q", st, c.runs.calls)
 	}
-	for _, tool := range []string{"complete_task", "send_message", "list_team", "get_task"} {
-		if st, res := c.call(t, c.run, tool, map[string]any{"task_id": "t1", "to": "dev-1", "text": "x", "summary": "x"}); st != "failed" ||
+	for _, tool := range []string{"send_message", "list_team"} {
+		if st, res := c.call(t, c.run, tool, map[string]any{"to": "dev-1", "text": "x"}); st != "failed" ||
 			!strings.Contains(res.Text, "a sub-agent cannot use") {
 			t.Fatalf("run %s: %s %+v", tool, st, res)
 		}

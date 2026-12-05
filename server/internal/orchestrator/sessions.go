@@ -1168,18 +1168,11 @@ func (o *Orchestrator) inFlight(ctx context.Context, tx *core.Tx, s core.AgentSe
 	return out, rows.Err()
 }
 
-// markForwarded stamps messages folded into a first message as delivered (it carries them),
-// and hands each newly stamped one to Delivered as if the node had reported it for sessionID.
+// markForwarded stamps messages folded into a first message as delivered (it carries them).
 func (o *Orchestrator) markForwarded(ctx context.Context, tx *core.Tx, sessionID string, msgs []protocol.FirstMessage) error {
 	for _, m := range msgs {
-		msg, fresh, err := core.MarkDelivered(ctx, tx, string(m.MsgID))
-		if err != nil {
+		if _, _, err := core.MarkDelivered(ctx, tx, string(m.MsgID)); err != nil {
 			return err
-		}
-		if fresh && o.Delivered != nil {
-			if err := o.Delivered(ctx, tx, msg, sessionID); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
