@@ -86,11 +86,11 @@ type ScheduleInput struct {
 
 // Owner says who creates a schedule and whom it wakes.
 type Owner struct {
-	ProjectID  string
-	Target     string  // TargetCoordinator | TargetLead | TargetMember
-	ThreadID   *string // the lead's or the run's thread
-	RunID      *string // a sub-agent waking itself
-	CreatedBy  string  // ByUser | ByCoordinator | ByLead | ByMember
+	ProjectID string
+	Target    string  // TargetCoordinator | TargetLead | TargetMember
+	ThreadID  *string // the lead's or the run's thread
+	RunID     *string // a sub-agent waking itself
+	CreatedBy string  // ByUser | ByCoordinator | ByLead | ByMember
 }
 
 // ErrInvalid is a schedule the user (or agent) has to fix; its message is shown as is.

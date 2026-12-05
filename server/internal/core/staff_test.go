@@ -51,16 +51,12 @@ func (w *staffWorld) tx(fn func(tx *Tx) error) {
 	}
 }
 
-func (w *staffWorld) ensure(roles ...store.Role) []Task {
+func (w *staffWorld) ensure(roles ...store.Role) {
 	w.t.Helper()
 	hair := func(i int) *string { h := fmt.Sprintf("hair-%d", i); return &h }
-	var released []Task
 	w.tx(func(tx *Tx) error {
-		var err error
-		released, err = EnsureStaff(w.ctx, tx, "p1", Staffing{Roles: roles, Nodes: w.nodes, Hair: hair})
-		return err
+		return EnsureStaff(w.ctx, tx, "p1", Staffing{Roles: roles, Nodes: w.nodes, Hair: hair})
 	})
-	return released
 }
 
 // rowVersions renders the project members' row versions (xmin): unchanged rows keep theirs.
@@ -103,19 +99,11 @@ func (w *staffWorld) thread(title string) Thread {
 	return t
 }
 
-func (w *staffWorld) task(t Thread, who, status string) Task {
+// task records a task from before sub-agents (history the views still read).
+func (w *staffWorld) task(t Thread, who, status string) {
 	w.t.Helper()
-	var task Task
-	w.tx(func(tx *Tx) error {
-		var err error
-		task, err = InsertTask(w.ctx, tx, NewTask{Thread: t, Assignee: "dev", Role: "dev", ClaimedBy: who})
-		if err != nil || status == "pending" {
-			return err
-		}
-		task, err = SetTaskStatus(w.ctx, tx, task, status)
-		return err
-	})
-	return task
+	w.exec(`INSERT INTO at_tasks (conversation_id, id, thread_id, assignee, role, instruction, status, claimed_by)
+		VALUES ($1, 't' || (SELECT count(*) + 1 FROM at_tasks WHERE conversation_id = $1), $1, 'dev', 'dev', 'x', $2, $3)`, t.ID, status, who)
 }
 
 func member(role string, count int) store.Role {
@@ -165,74 +153,6 @@ func TestEnsureStaffNoIsolatedNode(t *testing.T) {
 	coder.Runtime = "codex"
 	w.ensure(coder, member("dev", 1))
 	if got := w.staff(); got != "coder-1:true: dev-1:true:n1" {
-		t.Fatalf("staff %s", got)
-	}
-}
-
-// TestEnsureStaffShrinkKeepsBusy: lowering a count or dropping a role deactivates the surplus,
-// except a member with a running task, which goes on the next call after its task; raising
-// the count again re-activates the same row with the template's new snapshot.
-func TestEnsureStaffShrinkKeepsBusy(t *testing.T) {
-	w := newStaffWorld(t)
-	reviewer := member("reviewer", 1)
-	w.ensure(member("dev", 3), reviewer)
-	before, _ := ProjectMemberByName(w.ctx, w.s.Pool, "p1", "dev-3")
-	th := w.thread("x")
-	task := w.task(th, "dev-3", "running")
-	w.ensure(member("dev", 1))
-	if got := w.staff(); got != "dev-1:true:n1 dev-2:false:n2 dev-3:true:n3 reviewer-1:false:n1" {
-		t.Fatalf("after shrink %s", got)
-	}
-	w.tx(func(tx *Tx) error { _, err := SetTaskStatus(w.ctx, tx, task, "done"); return err })
-	w.ensure(member("dev", 1))
-	if got := w.staff(); got != "dev-1:true:n1 dev-2:false:n2 dev-3:false:n3 reviewer-1:false:n1" {
-		t.Fatalf("after task done %s", got)
-	}
-	grown := member("dev", 3)
-	grown.Instructions = "new"
-	w.ensure(grown)
-	after, err := ProjectMemberByName(w.ctx, w.s.Pool, "p1", "dev-3")
-	if err != nil || after.ID != before.ID || !after.Active || after.Spec.Instructions != "new" {
-		t.Fatalf("dev-3 again %+v %v", after, err)
-	}
-}
-
-// TestEnsureStaffReleasesNamedTasks: retiring a member turns its pending named tasks into tasks
-// of its role (not a legacy member's of that name, not a finished thread's) and returns them.
-func TestEnsureStaffReleasesNamedTasks(t *testing.T) {
-	w := newStaffWorld(t)
-	w.ensure(member("dev", 2))
-	a, b := w.thread("a"), w.thread("b")
-	var named, legacyNamed Task
-	w.tx(func(tx *Tx) error {
-		var err error
-		if named, err = InsertTask(w.ctx, tx, NewTask{Thread: a, Assignee: "dev-2", Role: "dev"}); err != nil {
-			return err
-		}
-		legacyNamed, err = InsertTask(w.ctx, tx, NewTask{Thread: b, Assignee: "dev-2", Role: "dev"})
-		return err
-	})
-	w.legacy(b, "dev-2")
-	released := w.ensure(member("dev", 1))
-	if len(released) != 1 || released[0].ID != named.ID || released[0].ConversationID != a.ID || released[0].Assignee != "dev" {
-		t.Fatalf("released %+v", released)
-	}
-	got, _ := TaskByID(w.ctx, w.s.Pool, b.ID, legacyNamed.ID)
-	if got.Assignee != "dev-2" {
-		t.Fatalf("the legacy member's task changed: %+v", got)
-	}
-}
-
-// TestEnsureStaffLegacyTaskNotBusy: a running task of a legacy member named dev-2 does not keep
-// the project's dev-2.
-func TestEnsureStaffLegacyTaskNotBusy(t *testing.T) {
-	w := newStaffWorld(t)
-	w.ensure(member("dev", 2))
-	th := w.thread("x")
-	w.legacy(th, "dev-2")
-	w.task(th, "dev-2", "running")
-	w.ensure(member("dev", 1))
-	if got := w.staff(); got != "dev-1:true:n1 dev-2:false:n2" {
 		t.Fatalf("staff %s", got)
 	}
 }
@@ -305,25 +225,21 @@ func TestEmployeeByNamePrefersThreadOwn(t *testing.T) {
 }
 
 // TestThreadParticipants: the lead, legacy members and the project members that had a task
-// there, work there now or opened a session there; a project member hidden by a legacy member
+// there or opened a session there; a project member hidden by a legacy member
 // of its name is not one of them.
 func TestThreadParticipants(t *testing.T) {
 	w := newStaffWorld(t)
 	w.ensure(member("dev", 4), member("reviewer", 1))
 	a, b := w.thread("a"), w.thread("b")
 	w.task(b, "dev-1", "done")
-	dev2, _ := ProjectMemberByName(w.ctx, w.s.Pool, "p1", "dev-2")
 	rev, _ := ProjectMemberByName(w.ctx, w.s.Pool, "p1", "reviewer-1")
 	w.tx(func(tx *Tx) error {
-		if err := SetCurrentThread(w.ctx, tx, dev2.ID, &b.ID); err != nil {
-			return err
-		}
 		_, err := InsertSession(w.ctx, tx, NewSession{EmployeeID: rev.ID, NodeID: "n1", Runtime: "claude", Cwd: "x", ThreadID: &b.ID})
 		return err
 	})
 	w.legacy(a, "dev-3")
 	w.task(a, "dev-3", "running")
-	if got := names(t, w, b.ID); got != "lead-2 dev-1 dev-2 reviewer-1" {
+	if got := names(t, w, b.ID); got != "lead-2 dev-1 reviewer-1" {
 		t.Fatalf("participants of b: %s", got)
 	}
 	if got := names(t, w, a.ID); got != "lead-1 dev-3" {
@@ -332,10 +248,6 @@ func TestThreadParticipants(t *testing.T) {
 	team, err := ThreadTeam(w.ctx, w.s.Pool, Thread{ID: a.ID, ProjectID: "p1", OnlyRoles: []string{"dev"}})
 	if err != nil || len(team) != 5 { // lead-1, legacy dev-3, project dev-1, dev-2, dev-4
 		t.Fatalf("team of a: %v %v", team, err)
-	}
-	w.tx(func(tx *Tx) error { return LeaveThread(w.ctx, tx, b.ID) })
-	if e, _ := EmployeeByID(w.ctx, w.s.Pool, dev2.ID); e.CurrentThreadID != nil {
-		t.Fatalf("current thread after leave: %v", *e.CurrentThreadID)
 	}
 }
 
@@ -438,7 +350,7 @@ func TestEnsureStaffSeveralRuntimes(t *testing.T) {
 // counts of an already staffed project from 1 to 3 adds <role>-2 and <role>-3 next to the
 // untouched <role>-1, each with its own instance number and palette hair, the template's gate and
 // read-only flag, and the role's members on different nodes; lowering them back to 1 retires
-// <role>-2 and <role>-3 (a busy one after its task) and keeps <role>-1.
+// <role>-2 and <role>-3 and keeps <role>-1.
 func TestEnsureStaffGrowReviewersAndHelpers(t *testing.T) {
 	w := newStaffWorld(t)
 	ro := true
@@ -470,8 +382,6 @@ func TestEnsureStaffGrowReviewersAndHelpers(t *testing.T) {
 	if again, _ := ProjectMemberByName(w.ctx, w.s.Pool, "p1", "reviewer-1"); again.ID != rev1.ID || deref(again.NodeID) != deref(rev1.NodeID) {
 		t.Fatalf("reviewer-1 was replaced or moved: %+v → %+v", rev1, again)
 	}
-	th := w.thread("x")
-	busy := w.task(th, "reviewer-3", "running")
 	w.ensure(lead(), member("dev", 1), reviewer(1), member("helper", 1))
 	active := func() string {
 		var names []string
@@ -481,13 +391,8 @@ func TestEnsureStaffGrowReviewersAndHelpers(t *testing.T) {
 		}
 		return strings.Join(names, " ")
 	}
-	if got := active(); got != "dev-1 helper-1 reviewer-1 reviewer-3" {
-		t.Fatalf("after shrink: %s", got)
-	}
-	w.tx(func(tx *Tx) error { _, err := SetTaskStatus(w.ctx, tx, busy, "done"); return err })
-	w.ensure(lead(), member("dev", 1), reviewer(1), member("helper", 1))
 	if got := active(); got != "dev-1 helper-1 reviewer-1" {
-		t.Fatalf("after the busy reviewer's task: %s", got)
+		t.Fatalf("after shrink: %s", got)
 	}
 }
 

@@ -112,7 +112,7 @@ INSERT INTO at_nodes (id, user_id, name, token_hash) VALUES ('n1', 'u1', 'one', 
 	leadRole := store.Role{Tier: "lead", Role: "lead", Title: "组长", Runtime: "claude", Count: 1}
 	roles := []store.Role{leadRole, {Tier: "member", Role: "dev", Title: "dev", Runtime: "claude", Count: 1}}
 	err = cs.InTx(ctx, func(tx *core.Tx) error {
-		if _, err := core.EnsureStaff(ctx, tx, "p1", core.Staffing{Roles: roles, Nodes: []store.Node{{ID: "n1"}}, Hair: func(int) *string { return nil }}); err != nil {
+		if err := core.EnsureStaff(ctx, tx, "p1", core.Staffing{Roles: roles, Nodes: []store.Node{{ID: "n1"}}, Hair: func(int) *string { return nil }}); err != nil {
 			return err
 		}
 		var err error
