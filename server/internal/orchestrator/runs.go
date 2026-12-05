@@ -39,3 +39,9 @@ func (o *Orchestrator) DeliverToRun(ctx context.Context, tx *core.Tx, run core.A
 func (o *Orchestrator) CloseRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, reason string) error {
 	return errRunsNotImplemented
 }
+
+// FlushRun sends the oldest message recorded for the run while it was in a turn (DeliverToRun
+// queued it) as its next turn; false when none waits (agentrun.TurnEnded calls it first).
+func (o *Orchestrator) FlushRun(ctx context.Context, tx *core.Tx, run core.AgentRun) (bool, error) {
+	return false, nil
+}

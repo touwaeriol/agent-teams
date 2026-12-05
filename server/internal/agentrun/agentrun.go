@@ -117,7 +117,7 @@ func (e *Engine) Opened(ctx context.Context, tx *core.Tx, run core.AgentRun) err
 
 // Blocker is the finish check: "" when no run is active, else why the thread cannot end.
 func (e *Engine) Blocker(ctx context.Context, q core.DB, t core.Thread) (string, error) {
-	runs, err := core.ListAgentRuns(ctx, q, t.UserID, t.ID, core.RunFilter{Status: core.RunActive})
+	runs, err := core.ListAgentRuns(ctx, q, t.UserID, t.ID, core.RunFilter{Status: core.RunOpen})
 	if err != nil || len(runs) == 0 {
 		return "", err
 	}

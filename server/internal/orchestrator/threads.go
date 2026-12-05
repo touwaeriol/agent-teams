@@ -430,6 +430,11 @@ func (o *Orchestrator) afterStatus(ctx context.Context, tx *core.Tx, t core.Thre
 	}
 	switch next {
 	case "done", "failed", "archived":
+		if o.EndRuns != nil { // before the thread's sessions close, so each run ends cancelled
+			if err := o.EndRuns(ctx, tx, t); err != nil {
+				return err
+			}
+		}
 		if err := o.EndThreadWork(ctx, tx, t.ID); err != nil {
 			return err
 		}

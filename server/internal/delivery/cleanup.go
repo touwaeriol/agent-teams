@@ -65,7 +65,19 @@ func (e *Engine) PurgeThread(ctx context.Context, tx *core.Tx, t core.Thread) er
 	if err := e.purgeThreadDirs(ctx, tx, t, emps); err != nil {
 		return err
 	}
-	tx.AfterCommit(func(ctx context.Context) { e.deleteBranches(context.WithoutCancel(ctx), t, emps, panels) })
+	runs, err := core.ListAgentRuns(ctx, tx, t.UserID, t.ID, core.RunFilter{}) // gone with the thread after the commit
+	if err != nil {
+		return err
+	}
+	tx.AfterCommit(func(ctx context.Context) {
+		ctx = context.WithoutCancel(ctx)
+		e.deleteBranches(ctx, t, emps, panels)
+		for _, r := range runs {
+			if r.Branch != "" {
+				e.DeleteBranch(ctx, t, r.Branch)
+			}
+		}
+	})
 	return nil
 }
 
@@ -164,6 +176,37 @@ func (e *Engine) deleteMemberBranches(ctx context.Context, t core.Thread) {
 	}
 	e.deleteBranchesIn(ctx, t, emps, repos)
 	e.deletePanelBranches(ctx, t, panels, repos)
+	e.deleteRunBranches(ctx, t, repos)
+}
+
+// deleteRunBranches deletes the one-off branches thread/<no>/agent/a<n> of the thread's runs.
+func (e *Engine) deleteRunBranches(ctx context.Context, t core.Thread, repos []ghops.Repo) {
+	runs, err := core.ListAgentRuns(ctx, e.core.Pool, t.UserID, t.ID, core.RunFilter{})
+	if err != nil {
+		e.log.Warn("list sub-agent runs", "thread_id", t.ID, "err", err)
+		return
+	}
+	for _, r := range runs {
+		if r.Branch != "" {
+			e.deleteBranch(ctx, t, r.Branch, repos)
+		}
+	}
+}
+
+// DeleteBranch deletes a branch in every repository of the thread's project (a merged run's
+// branch: merge_branch).
+func (e *Engine) DeleteBranch(ctx context.Context, t core.Thread, branch string) {
+	if _, repos, err := e.reposOf(ctx, t.ProjectID); err == nil {
+		e.deleteBranch(ctx, t, branch, repos)
+	}
+}
+
+func (e *Engine) deleteBranch(ctx context.Context, t core.Thread, branch string, repos []ghops.Repo) {
+	for _, repo := range repos {
+		if err := e.gh.DeleteRef(ctx, repo, branch); err != nil {
+			e.log.Warn("delete branch", "thread_id", t.ID, "repo", repo.Slug, "branch", branch, "err", err)
+		}
+	}
 }
 
 // deleteBranches deletes the members' and panel branches of a thread whose rows may already be gone.

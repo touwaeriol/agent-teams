@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -35,9 +36,6 @@ func (e *Engine) Spawn(ctx context.Context, tx *core.Tx, t core.Thread, lead cor
 	n.DefKind, n.Spec = kind, spec
 	run, err := core.InsertAgentRun(ctx, tx, n)
 	if err != nil {
-		return protocol.SpawnAgentResult{}, err
-	}
-	if run, err = e.armTimeout(ctx, tx, run); err != nil {
 		return protocol.SpawnAgentResult{}, err
 	}
 	p, err := e.orch.Project(ctx, t.ProjectID)
@@ -164,7 +162,11 @@ func (e *Engine) attachments(ctx context.Context, q core.DB, projectID string, i
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	list, err := core.UseAttachments(ctx, q, projectID, ids, e.cs.AttachmentTTL)
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = string(id)
+	}
+	list, err := core.UseAttachments(ctx, q, projectID, names, e.cs.AttachmentTTL)
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +193,7 @@ func (e *Engine) spawnResult(ctx context.Context, q core.DB, run core.AgentRun) 
 // slotReason says why a run of the thread cannot take a slot now ("" when it can): the project's
 // runs are capped at its headcount, a thread's at agent_runs_per_thread.
 func (e *Engine) slotReason(ctx context.Context, q core.DB, p store.Project, threadID string) (string, error) {
-	project, thread, err := core.RunSlotCounts(ctx, q, p.UserID, p.ID, threadID)
+	project, thread, err := core.ActiveRunCounts(ctx, q, p.UserID, p.ID, threadID)
 	if err != nil {
 		return "", err
 	}
@@ -228,8 +230,12 @@ func (e *Engine) tryStart(ctx context.Context, tx *core.Tx, p store.Project, run
 // queue with the reason. from is the status a start leaves (queued, or interrupted for a reopen).
 func (e *Engine) start(ctx context.Context, tx *core.Tx, run core.AgentRun, from string) (core.AgentRun, error) {
 	none := ""
-	run, err := e.set(ctx, tx, run, core.RunStarting, core.RunChange{QueueReason: &none})
+	due := e.Now().Add(time.Duration(run.TimeoutMin) * time.Minute) // the timeout runs from the start
+	run, err := e.set(ctx, tx, run, core.RunStarting, core.RunChange{QueueReason: &none, TimeoutAt: &due})
 	if err != nil {
+		return run, err
+	}
+	if err := e.queueTimeout(ctx, tx, run, stageWarn, due); err != nil {
 		return run, err
 	}
 	brief, err := e.brief(ctx, tx, run)

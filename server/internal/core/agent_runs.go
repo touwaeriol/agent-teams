@@ -291,16 +291,6 @@ func (r AgentRun) Subject() Employee {
 		Model: r.Spec.Model, Active: true, CurrentThreadID: &thread, Run: &r}
 }
 
-// RunSlots lists the statuses that hold a concurrency slot: a queued run waits for one.
-var RunSlots = []string{RunStarting, RunRunning, RunInterrupted}
-
-// RunSlotCounts counts the runs holding a slot in the project and in one of its threads.
-func RunSlotCounts(ctx context.Context, q DB, userID, projectID, threadID string) (project, thread int, err error) {
-	err = agentRuns(ctx, q).Where("project_id = ? AND user_id = ? AND status IN ?", projectID, userID, RunSlots).
-		Select("count(*), count(*) FILTER (WHERE thread_id = ?)", threadID).Row().Scan(&project, &thread)
-	return project, thread, err
-}
-
 // ProjectHeadcount is the project's staff (its active members): the cap on its runs holding a slot.
 func ProjectHeadcount(ctx context.Context, q DB, projectID string) (int, error) {
 	return count(employees(ctx, q).Where("project_id = ? AND thread_id IS NULL AND tier = 'member' AND active", projectID))
@@ -326,7 +316,7 @@ func QueuedRunProjects(ctx context.Context, q DB, userID string) ([]string, erro
 // finishing order; rows another transaction holds are skipped (it delivers them).
 func UndeliveredRuns(ctx context.Context, tx *Tx, userID, threadID string) ([]AgentRun, error) {
 	return find[AgentRun](agentRuns(ctx, tx).Clauses(SkipLocked).
-		Where("thread_id = ? AND user_id = ? AND delivered_at IS NULL AND status NOT IN ?", threadID, userID, RunActive).
+		Where("thread_id = ? AND user_id = ? AND delivered_at IS NULL AND status NOT IN ?", threadID, userID, RunOpen).
 		Order("finished_at, id"))
 }
 
@@ -337,7 +327,7 @@ type RunThread struct{ UserID, ThreadID string }
 func UndeliveredRunThreads(ctx context.Context, q DB) ([]RunThread, error) {
 	var out []RunThread
 	err := agentRuns(ctx, q).Select("DISTINCT user_id, thread_id").
-		Where("delivered_at IS NULL AND status NOT IN ?", RunActive).Scan(&out).Error
+		Where("delivered_at IS NULL AND status NOT IN ?", RunOpen).Scan(&out).Error
 	return out, err
 }
 
@@ -360,6 +350,17 @@ func SetRunWait(ctx context.Context, tx *Tx, userID, threadID, waitID string, ha
 
 // WaitOpen reports a wait set with a run still active.
 func WaitOpen(ctx context.Context, q DB, threadID, waitID string) (bool, error) {
-	n, err := count(agentRuns(ctx, q).Where("thread_id = ? AND wait_id = ? AND status IN ?", threadID, waitID, RunActive))
+	n, err := count(agentRuns(ctx, q).Where("thread_id = ? AND wait_id = ? AND status IN ?", threadID, waitID, RunOpen))
 	return n > 0, err
+}
+
+// MarkRunWarned stamps warned_at: the lead was told the run passed its timeout.
+func MarkRunWarned(ctx context.Context, tx *Tx, r AgentRun) error {
+	return agentRuns(ctx, tx).Where("id = ? AND user_id = ?", r.ID, r.UserID).Update("warned_at", gorm.Expr("now()")).Error
+}
+
+// AppendRunInstruction adds text to a queued run's instruction (a message before it started).
+func AppendRunInstruction(ctx context.Context, tx *Tx, r AgentRun, text string) error {
+	return agentRuns(ctx, tx).Where("id = ? AND user_id = ?", r.ID, r.UserID).
+		Update("instruction", gorm.Expr("instruction || ?", text)).Error
 }

@@ -70,8 +70,7 @@ func (e *Engine) turnFailed(ctx context.Context, tx *core.Tx, run core.AgentRun)
 		_, err := e.fail(ctx, tx, run, protocol.AgentErrorKindAgentFailed, e.lastReply(ctx, run.ID))
 		return err
 	}
-	kind := string(protocol.AgentErrorKindAgentFailed)
-	run, err := e.set(ctx, tx, run, core.RunRunning, core.RunChange{Attempt: true, ErrorKind: &kind})
+	run, err := e.set(ctx, tx, run, core.RunRunning, core.RunChange{Attempt: true})
 	if err != nil {
 		return err
 	}
@@ -91,8 +90,7 @@ func (e *Engine) SessionLost(ctx context.Context, tx *core.Tx, run core.AgentRun
 		_, err := e.fail(ctx, tx, run, ek, e.lastReply(ctx, run.ID))
 		return err
 	}
-	k := string(ek)
-	if run, err = e.set(ctx, tx, run, core.RunInterrupted, core.RunChange{Attempt: true, ErrorKind: &k}); err != nil {
+	if run, err = e.set(ctx, tx, run, core.RunInterrupted, core.RunChange{Attempt: true}); err != nil {
 		return err
 	}
 	return e.reopen(ctx, tx, run)
@@ -120,14 +118,15 @@ func (e *Engine) reopen(ctx context.Context, tx *core.Tx, run core.AgentRun) err
 	return err
 }
 
+// lostKind maps SessionLost's kind to the error a failed run reports (subagents.md §4 point 10).
 func lostKind(kind string) protocol.AgentErrorKind {
 	switch kind {
 	case "quota":
 		return protocol.AgentErrorKindQuota
-	case "node_lost":
-		return protocol.AgentErrorKindNodeLost
+	case "prepare_failed":
+		return protocol.AgentErrorKindAgentFailed
 	}
-	return protocol.AgentErrorKindResumeFailed
+	return protocol.AgentErrorKindNodeLost // crashed, node_lost
 }
 
 // pushThen marks a push whose results hand the run in (PushDone).
