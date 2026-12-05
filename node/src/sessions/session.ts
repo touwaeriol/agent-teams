@@ -53,7 +53,10 @@ export class Session implements SessionSink {
   init: SessionInit | null = null;
   driver: Driver | null = null;
   absCwd = "";
-  /** Set for sessions loaded from disk: the first send checks the transcript for duplicates. */
+  /**
+   * Set for sessions loaded from disk: sends check the transcript for duplicates until one is not
+   * there (deliveries run in order, so the messages after it never reached the runtime either).
+   */
   checkTranscript = false;
   /** The current task anchor (session.send anchor), re-injected after the runtime compacts. */
   taskAnchor = "";

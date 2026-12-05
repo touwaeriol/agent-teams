@@ -1,9 +1,11 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Query } from "@anthropic-ai/claude-agent-sdk";
 import { claudeOpen, startHarness, type Harness } from "./helpers/daemon.js";
 import { fakeQueryFactory, type FakeQueryLog } from "./helpers/fake-query.js";
+import { Daemon } from "../src/daemon.js";
+import { msgUuid } from "../src/util/ids.js";
 
 let h: Harness;
 afterEach(async () => {
@@ -551,6 +553,33 @@ describe("daemon with a fake console", () => {
       await openAndRelease("s_AFTER");
       expect(h.console.ofType("error")).toEqual([]);
     });
+  });
+
+  it("re-runs sends accepted before a restart, skipping each one the transcript already has", async () => {
+    h = await startHarness();
+    await openAndRelease("s_RS");
+    h.console.command("session.send", { session_id: "s_RS", msg_id: "m_rs0", text: "start" });
+    await h.console.waitType("session.event", (b) => b.session_id === "s_RS" && b.kind === "turn_ended");
+    await h.daemon.stop();
+    // Killed mid-delivery: m_rs1 between turns, m_rs2 / m_rs3 absorbed mid-turn, m_rs4 never pushed.
+    const tdir = join(h.opts.claudeConfigDir, "projects", "fake");
+    const transcript = join(tdir, readdirSync(tdir)[0]!);
+    const recs = [
+      { type: "user", uuid: msgUuid("m_rs1") },
+      { type: "attachment", attachment: { type: "queued_command", source_uuid: msgUuid("m_rs2") } },
+      { type: "queue-operation", operation: "remove", reason: "absorbed_mid_turn", commandUuid: msgUuid("m_rs3") },
+    ];
+    appendFileSync(transcript, recs.map((r) => JSON.stringify(r) + "\n").join(""));
+    const received = ["m_rs1", "m_rs2", "m_rs3", "m_rs4"].map((id, i) => ({
+      seq: 900 + i, key: `session.send:${id}`, frame: { v: 2, type: "session.send", id: `c_${id}`, seq: 900 + i, ts: new Date().toISOString(), body: { session_id: "s_RS", open_gen: 1, msg_id: id, text: `text ${id}` } },
+    }));
+    appendFileSync(join(h.opts.stateDir, "received.jsonl"), received.map((r) => JSON.stringify(r) + "\n").join(""));
+    const before = h.log.prompts.length;
+    h.daemon = new Daemon(h.opts);
+    await h.daemon.start();
+    await h.console.waitType("session.delivered", (b) => b.msg_id === "m_rs4");
+    expect(h.console.ofType("session.delivered").map((f) => f.body.msg_id)).toEqual(["m_rs0", "m_rs1", "m_rs2", "m_rs3", "m_rs4"]);
+    expect(h.log.prompts.slice(before)).toEqual(["text m_rs4"]);
   });
 
   it("turns orphaned approval requests into cancels after a daemon restart", async () => {
