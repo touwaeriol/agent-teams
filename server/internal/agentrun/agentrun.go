@@ -3,27 +3,32 @@
 // at its limit, starts it through the orchestrator, stores its result and wakes the lead with it.
 // The run, not an employee, owns its session, branch and credentials.
 //
-// This file is the contract (block 2 of #119 fills it in): signatures are final, bodies are not.
+// Everything is event driven (no polling loop): a run starts at spawn, when a slot frees (a run
+// ends), when a node comes online and once at control-plane start (Kick); its result is stored
+// with a River job that hands it to the lead 2 s later together with the thread's other fresh
+// results; its timeout is a River job at timeout_at.
 package agentrun
 
 import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
+	"time"
 
-	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/riverqueue/river"
+
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/jobs"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 )
-
-// ErrNotImplemented marks the contract stubs.
-var ErrNotImplemented = errors.New("agentrun: not implemented")
 
 // Errors the tools and REST map to an isError result / an HTTP status.
 var (
 	ErrUnknownAgent = errors.New("no employee or role of that name")         // 404 / tool error
 	ErrNoAgent      = errors.New("the definition has no such runtime agent") // tool error
 	ErrFinal        = errors.New("the run has ended")                        // 409: message/cancel a final run
+	ErrNoHeadcount  = errors.New("the project has no active members: set the roles' headcount (设置 → 岗位) before spawning sub-agents")
 )
 
 // Actor is who acts on a run: the lead (tools) or the user (REST).
@@ -32,58 +37,47 @@ type Actor struct {
 	Name string // the lead's employee name, or the user's display name
 }
 
+// Sessions is the session layer a run's lifecycle drives (orchestrator/runs.go; fakes in tests).
+type Sessions interface {
+	OpenRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, first orchestrator.Delivery) (core.AgentSession, error)
+	DeliverToRun(ctx context.Context, tx *core.Tx, run core.AgentRun, d orchestrator.Delivery) (core.Message, error)
+	CloseRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, reason string) error
+	// FlushRun sends the oldest message DeliverToRun held back while the run was in a turn;
+	// false when none waits.
+	FlushRun(ctx context.Context, tx *core.Tx, run core.AgentRun) (bool, error)
+}
+
+// PushFunc queues the push of a run's branch (delivery.Engine.Push with the run's subject) and
+// returns the push group; its results come back through Engine.PushDone.
+type PushFunc func(ctx context.Context, tx *core.Tx, emp core.Employee, t core.Thread, meta map[string]any) (string, error)
+
 // Engine is the run lifecycle.
 type Engine struct {
-	cs   *core.Store
-	orch *orchestrator.Orchestrator
-	log  *slog.Logger
+	cs       *core.Store
+	orch     *orchestrator.Orchestrator
+	jobs     *jobs.Registry
+	log      *slog.Logger
+	sessions Sessions
+	// Push pushes a run's branch when its turn hands in (nil: results carry no commits).
+	Push PushFunc
+	// Batch is how long a result waits for the thread's other results before it goes out.
+	Batch time.Duration
+	// Minute is the unit of timeout_min (tests shorten it).
+	Minute time.Duration
+	Now    func() time.Time
 }
 
-// New builds the engine (wired in engine.New next to the scheduler).
-func New(cs *core.Store, orch *orchestrator.Orchestrator, log *slog.Logger) *Engine {
-	return &Engine{cs: cs, orch: orch, log: log}
+// New builds the engine (engine.New, next to the scheduler); its River workers join reg (before
+// reg.Build).
+func New(cs *core.Store, orch *orchestrator.Orchestrator, reg *jobs.Registry, log *slog.Logger) *Engine {
+	e := &Engine{cs: cs, orch: orch, jobs: reg, log: log, sessions: orch, Batch: 2 * time.Second, Minute: time.Minute, Now: time.Now}
+	river.AddWorker(reg.Workers(), &deliverWorker{e: e})
+	river.AddWorker(reg.Workers(), &timeoutWorker{e: e})
+	return e
 }
 
-// Spawn validates the definition (employee name, else role name, of the thread's project),
-// snapshots its spec, inserts the run (core.InsertAgentRun, branch RunBranch) and starts it when
-// the project and thread have a free slot, else leaves it queued with the reason. Runs inside the
-// tool's transaction; node work goes through the outbox.
-func (e *Engine) Spawn(ctx context.Context, tx *core.Tx, t core.Thread, lead core.Employee, in protocol.SpawnAgentInput) (protocol.SpawnAgentResult, error) {
-	return protocol.SpawnAgentResult{}, ErrNotImplemented
-}
-
-// Get returns one run (handle set: its result, progress and output tail) or the thread's list.
-func (e *Engine) Get(ctx context.Context, q core.DB, t core.Thread, in protocol.GetAgentInput) (protocol.GetAgentResult, error) {
-	return protocol.GetAgentResult{}, ErrNotImplemented
-}
-
-// Message delivers text to a run (orchestrator.DeliverToRun): rework of a completed run moves it
-// back to running. A user's message is copied to the lead ("[用户 → aN] …").
-func (e *Engine) Message(ctx context.Context, tx *core.Tx, t core.Thread, handle string, by Actor, text string, atts []core.AttachmentRef) (core.AgentRun, error) {
-	return core.AgentRun{}, ErrNotImplemented
-}
-
-// Cancel interrupts and closes the run's session and marks it cancelled (error_kind
-// cancelled_by_lead / cancelled_by_user); the lead gets the result event like any other.
-func (e *Engine) Cancel(ctx context.Context, tx *core.Tx, t core.Thread, handle string, by Actor, reason string) (core.AgentRun, error) {
-	return core.AgentRun{}, ErrNotImplemented
-}
-
-// Wait records a wait set: the lead gets one combined message once all of them are final.
-func (e *Engine) Wait(ctx context.Context, tx *core.Tx, t core.Thread, in protocol.WaitAgentsInput) (protocol.WaitAgentsResult, error) {
-	return protocol.WaitAgentsResult{}, ErrNotImplemented
-}
-
-// Report stores report_result as the run's pending result (validated against output_schema);
-// the turn's end hands it in.
-func (e *Engine) Report(ctx context.Context, tx *core.Tx, run core.AgentRun, in protocol.ReportResultInput) (protocol.ReportResultResult, error) {
-	return protocol.ReportResultResult{}, ErrNotImplemented
-}
-
-// Progress stores a run's report_progress (shown on its card and in get_agent).
-func (e *Engine) Progress(ctx context.Context, tx *core.Tx, run core.AgentRun, text string) error {
-	return ErrNotImplemented
-}
+// UseSessions replaces the session layer (tests).
+func (e *Engine) UseSessions(s Sessions) { e.sessions = s }
 
 // Turn verdicts for TurnEnded (the router's judgeTurn).
 const (
@@ -92,30 +86,59 @@ const (
 	TurnCut    = "cut"    // interrupted by the platform: nothing happens
 )
 
-// TurnEnded runs in the transaction of a run session's turn_ended (engine router, instead of the
-// scheduler): with no wake-up, blocking card or resumable call pending it completes the run with
-// its reported (or last-reply) result, pushes nothing itself (the push job's result fills
-// commits), stores the result and queues the lead's result event.
-func (e *Engine) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext, verdict string) error {
-	return ErrNotImplemented
+// set moves a run (core.SetAgentRunStatus) and tells the pages (agent_run event).
+func (e *Engine) set(ctx context.Context, tx *core.Tx, run core.AgentRun, to string, ch core.RunChange) (core.AgentRun, error) {
+	if run.Status == core.RunStarting && to == core.RunCompleted {
+		// starting has no direct way to completed: the turn that hands in ran, so it was running.
+		var err error
+		if run, err = core.SetAgentRunStatus(ctx, tx, run, core.RunRunning, core.RunChange{}); err != nil {
+			return run, err
+		}
+	}
+	run, err := core.SetAgentRunStatus(ctx, tx, run, to, ch)
+	if err != nil {
+		return run, err
+	}
+	_, err = tx.Emit(ctx, run.ProjectID, &run.ThreadID, core.EvAgentRun, "",
+		map[string]any{"thread_id": run.ThreadID, "handle": run.Handle, "status": run.Status, "run_id": run.ID})
+	return run, err
 }
 
-// SessionLost moves a run whose session crashed, closed or lost its node to interrupted and
-// reopens it (resume, else handoff with the original instruction), at most once per §7.
-func (e *Engine) SessionLost(ctx context.Context, tx *core.Tx, run core.AgentRun, kind string) error {
-	return ErrNotImplemented
+// working reports a run whose session works (a turn's end concerns it).
+func working(status string) bool {
+	return status == core.RunStarting || status == core.RunRunning || status == core.RunInterrupted
 }
 
-// ThreadEnded cancels the thread's active runs (error_kind thread_ended).
-func (e *Engine) ThreadEnded(ctx context.Context, tx *core.Tx, t core.Thread) error {
-	return ErrNotImplemented
+// Opened moves a starting run to running once its session is up (block 1's HandleOpened).
+func (e *Engine) Opened(ctx context.Context, tx *core.Tx, run core.AgentRun) error {
+	run, err := core.LockAgentRun(ctx, tx, run.UserID, run.ID)
+	if err != nil || run.Status != core.RunStarting {
+		return ignoreMissing(err)
+	}
+	_, err = e.set(ctx, tx, run, core.RunRunning, core.RunChange{})
+	return err
 }
 
-// Blocker is the finish check: "" when no run is active, else why the thread cannot end.
+// Blocker is the finish check: "" when no run is open and no merge_branch merging or in CI, else
+// why the thread cannot end.
 func (e *Engine) Blocker(ctx context.Context, q core.DB, t core.Thread) (string, error) {
-	return "", nil
+	runs, err := core.ListAgentRuns(ctx, q, t.UserID, t.ID, core.RunFilter{Status: core.RunOpen})
+	if err != nil {
+		return "", err
+	}
+	if len(runs) > 0 {
+		return "sub-agents are still running: " + handles(runs) + " (wait for their results, or cancel_agent the ones you no longer need)", nil
+	}
+	merges, err := core.OpenBranchMerges(ctx, q, t.ID)
+	if err != nil || len(merges) == 0 {
+		return "", err
+	}
+	return "merge_branch is still merging or waiting for CI: " + strings.Join(merges, ", ") + " (wait for its result)", nil
 }
 
-// Kick starts queued runs of the project while slots are free (after a commit: a run ended, a
-// node came online, the switch or limits changed, control-plane start).
-func (e *Engine) Kick(ctx context.Context, projectID string) {}
+func ignoreMissing(err error) error {
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	}
+	return err
+}

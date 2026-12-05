@@ -8,6 +8,7 @@ import (
 	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/agentrun"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
@@ -102,6 +103,7 @@ func (r *router) NodeOnline(ctx context.Context, node store.Node) {
 	r.e.Orch.ReleaseHolds(ctx, node.UserID)
 	r.e.pushFSNode(ctx, node.ID, node.UserID)
 	r.kickProjects(ctx, node)
+	r.e.Runs.KickUser(ctx, node.UserID)
 }
 
 // kickProjects gives the owner's projects with queued work a scheduling pass.
@@ -180,6 +182,9 @@ func (r *router) sessionState(ctx context.Context, m *protocol.SessionState) err
 		sc, err := core.SessionContextOf(ctx, tx, string(m.SessionID))
 		if err != nil {
 			return ignoreMissing(err)
+		}
+		if sc.Employee.IsRun() {
+			return r.e.Runs.SessionLost(ctx, tx, *sc.Employee.Run, "crashed")
 		}
 		return r.e.Sched.SessionLost(ctx, tx, sc)
 	})
@@ -360,6 +365,9 @@ func (r *router) turnEnded(ctx context.Context, tx *core.Tx, sc core.SessionCont
 	if err := recordUsage(ctx, tx, sc, ev); err != nil {
 		return err
 	}
+	if sc.Employee.IsRun() {
+		return r.runTurnEnded(ctx, tx, sc, ev)
+	}
 	if sc.Employee.Tier == "lead" && sc.Employee.WorkThreadID() != nil {
 		// The final reply came in before turn_ended: a thread whose end waited for this turn ends now.
 		if err := r.e.Delivery.LeadTurnEnded(ctx, tx, *sc.Employee.WorkThreadID()); err != nil {
@@ -398,6 +406,20 @@ func (r *router) turnEnded(ctx context.Context, tx *core.Tx, sc core.SessionCont
 	_ = r.e.Orch.KV.Del(ctx, turnTextKey(sc.Session.ID))
 	return r.e.Sched.TurnEnded(ctx, tx, sc)
 }
+
+// runTurnEnded hands a run session's ended turn to the run engine (never the scheduler).
+func (r *router) runTurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
+	if err := r.e.Approvals.ExpireDetached(ctx, tx, sc.Employee); err != nil {
+		return err
+	}
+	verdict := judgeTurn(ev)
+	if verdict == turnFailed && r.e.Orch.TakeInterrupted(ctx, sc.Session.ID) {
+		verdict = turnCut
+	}
+	return r.e.Runs.TurnEnded(ctx, tx, sc, runVerdicts[verdict])
+}
+
+var runVerdicts = map[turnVerdict]string{turnDone: agentrun.TurnDone, turnCut: agentrun.TurnCut, turnFailed: agentrun.TurnFailed}
 
 // turnVerdict is what an ended turn means for the task its member works on.
 type turnVerdict int
@@ -477,6 +499,9 @@ func (r *router) rateLimited(ctx context.Context, tx *core.Tx, sc core.SessionCo
 	if !timers.IsUsageLimit(ev.RetryAt, time.Now()) {
 		return nil
 	}
+	if e.IsRun() { // a run moves or fails by itself (§7), it never waits for a reset
+		return r.e.Runs.SessionLost(ctx, tx, *e.Run, "quota")
+	}
 	// Another node with quota takes the session over (move.go); otherwise wait for the reset.
 	if moved, err := r.e.Orch.MoveOnLimit(ctx, tx, sc, *ev.RetryAt); err != nil || moved {
 		return err
@@ -518,6 +543,9 @@ func (r *router) text(ctx context.Context, tx *core.Tx, sc core.SessionContext, 
 	e := sc.Employee
 	if e.Tier == "coordinator" || e.Tier == "lead" {
 		return r.e.Orch.RecordReply(ctx, tx, e, *ev.Text)
+	}
+	if e.IsRun() {
+		r.e.Runs.Reply(ctx, *e.Run, *ev.Text)
 	}
 	r.keepTurnText(ctx, sc, *ev.Text)
 	return tx.EmitActivity(ctx, e.ProjectID, e.WorkThreadID(), e.Name, msg.Text{Key: clip(*ev.Text, 300)})

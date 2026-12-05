@@ -67,6 +67,8 @@ type Orchestrator struct {
 	Kick func(ctx context.Context, projectID string)
 	// ThreadEnded runs (after commit) when a thread reaches done/failed/archived: cleanup.
 	ThreadEnded func(ctx context.Context, threadID string)
+	// EndRuns cancels a thread's sub-agent runs in the transaction that ends it (agentrun; nil = none).
+	EndRuns func(ctx context.Context, tx *core.Tx, t core.Thread) error
 	// Approvals is consulted for allowed_tools expansion of remembered rules.
 	Rules func(ctx context.Context, q core.DB, projectID string, threadID *string, employee string) ([]string, error)
 	// RefContext resolves @ reference chips (meta.refs) again into the context block a

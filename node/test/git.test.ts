@@ -82,6 +82,10 @@ describe("git jobs", () => {
     const pushed = await h.console.waitType("git.result", (b) => b.job_id === "g_5");
     expect(pushed.body).toMatchObject({ ok: true });
     expect(execFileSync("git", ["--git-dir", bare, "rev-parse", "thread/12/dev-2"], { encoding: "utf8" }).trim()).toBe(pushed.body.head_sha);
+    // A sub-agent run's branch (employee agent/a<n>) passes the schema and the owner check too.
+    h.console.command("git.push", { job_id: "g_5r", project_id: "p1", repo: "acme/app", cwd: "projects/p1/threads/12/dev-2", refspec: "HEAD:refs/heads/thread/12/agent/a1", employee: "agent/a1", thread_no: 12 });
+    expect((await h.console.waitType("git.result", (b) => b.job_id === "g_5r")).body).toMatchObject({ ok: true });
+    expect(execFileSync("git", ["--git-dir", bare, "rev-parse", "thread/12/agent/a1"], { encoding: "utf8" }).trim()).toBe(pushed.body.head_sha);
 
     writeFileSync(join(wt, "dirty.txt"), "x\n");
     h.console.command("git.cleanup", { job_id: "g_6", shared: "projects/p1/repo", paths: ["projects/p1/threads/12/dev-2"], keep_unpushed: true, delete_local_branches: true });

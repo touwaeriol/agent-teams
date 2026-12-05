@@ -103,10 +103,13 @@ type AgentRun struct {
 	ErrorKind    string
 	Progress     string
 	Usage        json.RawMessage
-	CreatedAt    time.Time
-	StartedAt    *time.Time
-	FinishedAt   *time.Time
-	UpdatedAt    time.Time
+	WaitID       string // the wait_agents set holding its result back (00810); '' = none
+	// AvoidNode is never stored: a node the session layer must not (re)open the run on (out of quota).
+	AvoidNode  string `gorm:"-"`
+	CreatedAt  time.Time
+	StartedAt  *time.Time
+	FinishedAt *time.Time
+	UpdatedAt  time.Time
 }
 
 // Run definition kinds (spawn_agent agent = an employee name or a role name).
@@ -291,6 +294,80 @@ func (r AgentRun) Subject() Employee {
 		Bound: TaskBinding{Agent: r.Spec.AgentID, Model: r.Spec.Model}} // node choice stays among the spawn's agent and model
 }
 
+// ProjectHeadcount is the project's staff (its active members): the cap on its runs holding a slot.
+func ProjectHeadcount(ctx context.Context, q DB, projectID string) (int, error) {
+	return count(employees(ctx, q).Where("project_id = ? AND thread_id IS NULL AND tier = 'member' AND active", projectID))
+}
+
+// QueuedRuns lists a project's queued runs, oldest first (the order they start in).
+func QueuedRuns(ctx context.Context, q DB, userID, projectID string) ([]AgentRun, error) {
+	return find[AgentRun](agentRuns(ctx, q).Where("project_id = ? AND user_id = ? AND status = ?", projectID, userID, RunQueued).
+		Order("created_at, id"))
+}
+
+// QueuedRunProjects lists the projects with queued runs: the user's, or everyone's for userID "".
+func QueuedRunProjects(ctx context.Context, q DB, userID string) ([]string, error) {
+	g := agentRuns(ctx, q).Where("status = ?", RunQueued)
+	if userID != "" {
+		g = g.Where("user_id = ?", userID)
+	}
+	var ids []string
+	return ids, g.Distinct().Pluck("project_id", &ids).Error
+}
+
+// UndeliveredRuns locks a thread's final runs whose result has not reached the lead yet, in
+// finishing order; rows another transaction holds are skipped (it delivers them).
+func UndeliveredRuns(ctx context.Context, tx *Tx, userID, threadID string) ([]AgentRun, error) {
+	return find[AgentRun](agentRuns(ctx, tx).Clauses(SkipLocked).
+		Where("thread_id = ? AND user_id = ? AND delivered_at IS NULL AND status NOT IN ?", threadID, userID, RunOpen).
+		Order("finished_at, id"))
+}
+
+// RunThread names a thread by its owner.
+type RunThread struct{ UserID, ThreadID string }
+
+// UndeliveredRunThreads lists every thread with a final run whose result is undelivered (start-up).
+func UndeliveredRunThreads(ctx context.Context, q DB) ([]RunThread, error) {
+	var out []RunThread
+	err := agentRuns(ctx, q).Select("DISTINCT user_id, thread_id").
+		Where("delivered_at IS NULL AND status NOT IN ?", RunOpen).Scan(&out).Error
+	return out, err
+}
+
+// RunWaiting reports that a run's ended turn is a wait, not its delivery: a wake-up it scheduled,
+// a blocking card it asked or a tool call of its session (sessionID) still waiting for its result.
+func RunWaiting(ctx context.Context, q DB, r AgentRun, sessionID string) (bool, error) {
+	var ok bool
+	err := store.QueryRow(ctx, q, `SELECT EXISTS (SELECT 1 FROM at_schedules WHERE run_id = $1 AND status = 'active' AND enabled)
+		OR EXISTS (SELECT 1 FROM at_questions WHERE conversation_id = $2 AND asker = $3 AND blocking AND status = 'open')
+		OR EXISTS (SELECT 1 FROM at_tool_calls WHERE session_id = $4 AND status IN ('running', 'waiting'))`,
+		r.ID, r.ThreadID, r.Handle, sessionID).Scan(&ok)
+	return ok, err
+}
+
+// SetRunWait puts the thread's runs with these handles in the wait set waitID.
+func SetRunWait(ctx context.Context, tx *Tx, userID, threadID, waitID string, handles []string) error {
+	return agentRuns(ctx, tx).Where("thread_id = ? AND user_id = ? AND handle IN ?", threadID, userID, handles).
+		Update("wait_id", waitID).Error
+}
+
+// WaitOpen reports a wait set with a run still active.
+func WaitOpen(ctx context.Context, q DB, threadID, waitID string) (bool, error) {
+	n, err := count(agentRuns(ctx, q).Where("thread_id = ? AND wait_id = ? AND status IN ?", threadID, waitID, RunOpen))
+	return n > 0, err
+}
+
+// MarkRunWarned stamps warned_at: the lead was told the run passed its timeout.
+func MarkRunWarned(ctx context.Context, tx *Tx, r AgentRun) error {
+	return agentRuns(ctx, tx).Where("id = ? AND user_id = ?", r.ID, r.UserID).Update("warned_at", gorm.Expr("now()")).Error
+}
+
+// AppendRunInstruction adds text to a queued run's instruction (a message before it started).
+func AppendRunInstruction(ctx context.Context, tx *Tx, r AgentRun, text string) error {
+	return agentRuns(ctx, tx).Where("id = ? AND user_id = ?", r.ID, r.UserID).
+		Update("instruction", gorm.Expr("instruction || ?", text)).Error
+}
+
 // SetAgentRunPlace records the node and session a run's session (re)opened on.
 func SetAgentRunPlace(ctx context.Context, tx *Tx, runID, nodeID, sessionID string) error {
 	return agentRuns(ctx, tx).Where("id = ?", runID).
@@ -352,3 +429,30 @@ func SubjectOf(ctx context.Context, q DB, s AgentSession) (Employee, error) {
 // IsEmployeeID tells an employee id from a run id (ar_…) or none: engines keyed by employee
 // (status) skip the others.
 func IsEmployeeID(id string) bool { return id != "" && !strings.HasPrefix(id, "ar_") }
+
+// BranchMerge names a merge_branch (mg<n>) of a thread.
+type BranchMerge struct{ ThreadID, Handle string }
+
+// FailInterruptedMerges ends the merge_branch rows still merging at control-plane start: the
+// process that was merging them (after its tool call) is gone, and a merging row would hold the
+// thread's end for ever. The control plane runs as one instance.
+func FailInterruptedMerges(ctx context.Context, tx *Tx) ([]BranchMerge, error) {
+	var out []BranchMerge
+	err := tx.Gorm(ctx).Raw(`UPDATE at_merge_queue SET status = 'failed', error = 'interrupted by a control-plane restart',
+		updated_at = now() WHERE handle IS NOT NULL AND status = 'merging' RETURNING thread_id, handle`).Scan(&out).Error
+	return slices.Compact(out), err
+}
+
+// OpenBranchMerges lists the thread's merge_branch calls still merging or waiting for CI (their
+// handles, oldest first): the thread cannot finish under them.
+func OpenBranchMerges(ctx context.Context, q DB, threadID string) ([]string, error) {
+	var out []string
+	err := q.Gorm(ctx).Table("at_merge_queue").Where("thread_id = ? AND handle IS NOT NULL AND status IN ('merging', 'ci_running')", threadID).
+		Order("created_at").Pluck("handle", &out).Error
+	return out, err
+}
+
+// EndRunSchedules cancels the wake-ups a run set for itself (it ended).
+func EndRunSchedules(ctx context.Context, tx *Tx, runID string) error {
+	return endSchedules(ctx, tx, `run_id = ?`, runID)
+}

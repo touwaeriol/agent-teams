@@ -1,0 +1,401 @@
+package agentrun
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+
+	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
+)
+
+// defaultPerThread is the per-thread cap when the project has none.
+const defaultPerThread = 8
+
+// Spawn validates the definition (employee name, else role name, of the thread's project),
+// snapshots its spec, inserts the run (core.InsertAgentRun, branch RunBranch) and starts it when
+// the project and thread have a free slot, else leaves it queued with the reason. Runs inside the
+// tool's transaction; node work goes through the outbox.
+func (e *Engine) Spawn(ctx context.Context, tx *core.Tx, t core.Thread, lead core.Employee, in protocol.SpawnAgentInput) (protocol.SpawnAgentResult, error) {
+	if err := core.LockProject(ctx, tx, t.ProjectID); err != nil { // slot counts stay true until commit
+		return protocol.SpawnAgentResult{}, err
+	}
+	if err := e.staffed(ctx, tx, t.ProjectID); err != nil {
+		return protocol.SpawnAgentResult{}, err
+	}
+	kind, spec, err := e.definition(ctx, tx, t.ProjectID, in)
+	if err != nil {
+		return protocol.SpawnAgentResult{}, err
+	}
+	n, err := e.newRun(ctx, tx, t, lead, in)
+	if err != nil {
+		return protocol.SpawnAgentResult{}, err
+	}
+	n.DefKind, n.Spec = kind, spec
+	run, err := core.InsertAgentRun(ctx, tx, n)
+	if err != nil {
+		return protocol.SpawnAgentResult{}, err
+	}
+	p, err := e.orch.Project(ctx, t.ProjectID)
+	if err != nil {
+		return protocol.SpawnAgentResult{}, err
+	}
+	if run, err = e.tryStart(ctx, tx, p, run); err != nil {
+		return protocol.SpawnAgentResult{}, err
+	}
+	return e.spawnResult(ctx, tx, run)
+}
+
+// definition resolves spawn_agent's agent: a project member's name (its spec and agent),
+// else a role one of the members has; runtime_agent / model narrow the role's enabled agents.
+func (e *Engine) definition(ctx context.Context, q core.DB, projectID string, in protocol.SpawnAgentInput) (string, core.RunSpec, error) {
+	kind, emp, err := e.defEmployee(ctx, q, projectID, in.Agent)
+	if err != nil {
+		return "", core.RunSpec{}, err
+	}
+	model := deref(in.Model)
+	agents := store.MatchAgents(emp.Spec.EnabledAgents(), deref(in.RuntimeAgent), model)
+	if len(agents) == 0 {
+		return "", core.RunSpec{}, ErrNoAgent
+	}
+	spec := core.RunSpec{Role: emp.Spec, Runtime: agents[0].Runtime, Model: model}
+	if in.RuntimeAgent != nil {
+		spec.AgentID = agents[0].ID // pinned; otherwise the node choice weighs every enabled agent
+	} else if emp.Runtime != "" && kind == core.RunDefEmployee {
+		spec.Runtime, spec.AgentID = emp.Runtime, emp.AgentID
+	}
+	return kind, spec, nil
+}
+
+// defEmployee finds the member behind a definition name: the member itself, or the first member
+// of the role.
+func (e *Engine) defEmployee(ctx context.Context, q core.DB, projectID, name string) (string, core.Employee, error) {
+	emp, err := core.ProjectMemberByName(ctx, q, projectID, name)
+	if err == nil && emp.Active {
+		return core.RunDefEmployee, emp, nil
+	}
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		return "", emp, err
+	}
+	members, err := core.ProjectMembers(ctx, q, projectID)
+	if err != nil {
+		return "", emp, err
+	}
+	for _, m := range members {
+		if m.Role == name && m.Active {
+			return core.RunDefRole, m, nil
+		}
+	}
+	return "", emp, ErrUnknownAgent
+}
+
+// newRun builds the run row of a spawn (the definition is filled in by the caller).
+func (e *Engine) newRun(ctx context.Context, tx *core.Tx, t core.Thread, lead core.Employee, in protocol.SpawnAgentInput) (core.NewAgentRun, error) {
+	repos, err := e.runRepos(ctx, tx, t, in.Repos)
+	if err != nil {
+		return core.NewAgentRun{}, err
+	}
+	atts, err := e.attachments(ctx, tx, t.ProjectID, in.Attachments)
+	if err != nil {
+		return core.NewAgentRun{}, err
+	}
+	n := core.NewAgentRun{ThreadID: t.ID, ProjectID: t.ProjectID, UserID: t.UserID, ParentID: lead.ID, DefName: in.Agent,
+		Title: deref(in.Title), Instruction: in.Instruction, Attachments: atts, Repos: repos, ReadOnly: in.ReadOnly,
+		TimeoutMin: in.TimeoutMin, BranchPrefix: orchestrator.RunBranch(t.No, "")}
+	if in.Group != nil {
+		n.GroupTag = string(*in.Group)
+	}
+	if in.OutputSchema != nil {
+		n.OutputSchema = *in.OutputSchema
+	}
+	if in.Inputs != nil {
+		n.Inputs = core.RunInputs{Files: in.Inputs.Files, Deliverables: in.Inputs.Deliverables}
+		for _, h := range in.Inputs.FromAgents {
+			if _, err := core.AgentRunByHandle(ctx, tx, t.UserID, t.ID, string(h)); err != nil {
+				return n, fmt.Errorf("%w: from_agents %s", ErrUnknownAgent, h)
+			}
+			n.Inputs.FromAgents = append(n.Inputs.FromAgents, string(h))
+		}
+	}
+	return n, nil
+}
+
+// staffed refuses a spawn in a project without staff (ErrNoHeadcount): every run would queue at 0/0.
+func (e *Engine) staffed(ctx context.Context, q core.DB, projectID string) error {
+	head, err := core.ProjectHeadcount(ctx, q, projectID)
+	if err == nil && head == 0 {
+		return ErrNoHeadcount
+	}
+	return err
+}
+
+var handleRe = regexp.MustCompile(`^a[0-9]+$`)
+
+// runRepos are the repositories a run checks out: the ones asked for, else every repository of
+// the project, based on the thread branch unless a base is given; a base naming a run (a17)
+// becomes that run's branch.
+func (e *Engine) runRepos(ctx context.Context, q core.DB, t core.Thread, asked []protocol.SpawnAgentInputReposElem) ([]core.RunRepo, error) {
+	if len(asked) == 0 {
+		p, err := e.orch.Project(ctx, t.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range p.Repos {
+			asked = append(asked, protocol.SpawnAgentInputReposElem{Repo: r.Repo})
+		}
+	}
+	out := make([]core.RunRepo, 0, len(asked))
+	for _, r := range asked {
+		base := deref(r.Base)
+		switch {
+		case base == "":
+			base = t.Branch
+		case handleRe.MatchString(base):
+			src, err := core.AgentRunByHandle(ctx, q, t.UserID, t.ID, base)
+			if err != nil {
+				return nil, fmt.Errorf("%w: base %s", ErrUnknownAgent, base)
+			}
+			if src.Branch == "" {
+				return nil, fmt.Errorf("base %s is a read-only run without a branch", base)
+			}
+			base = src.Branch
+		}
+		out = append(out, core.RunRepo{Repo: r.Repo, Base: base})
+	}
+	return out, nil
+}
+
+func (e *Engine) attachments(ctx context.Context, q core.DB, projectID string, ids protocol.AttachmentIds) ([]core.AttachmentRef, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = string(id)
+	}
+	list, err := core.UseAttachments(ctx, q, projectID, names, e.cs.AttachmentTTL)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]core.AttachmentRef, len(list))
+	for i, a := range list {
+		out[i] = a.Ref()
+	}
+	return out, nil
+}
+
+func (e *Engine) spawnResult(ctx context.Context, q core.DB, run core.AgentRun) (protocol.SpawnAgentResult, error) {
+	res := protocol.SpawnAgentResult{Handle: protocol.AgentHandle(run.Handle), Status: protocol.SpawnAgentResultStatus(run.Status),
+		Branch: optional(run.Branch), QueueReason: optional(run.QueueReason)}
+	if run.NodeID != nil {
+		names, err := nodeNames(ctx, q, []string{*run.NodeID})
+		if err != nil {
+			return res, err
+		}
+		res.Node = optional(names[*run.NodeID])
+	}
+	return res, nil
+}
+
+// slotReason says why a run of the thread cannot take a slot now ("" when it can): the project's
+// runs are capped at its headcount, a thread's at agent_runs_per_thread.
+func (e *Engine) slotReason(ctx context.Context, q core.DB, p store.Project, threadID string) (string, error) {
+	project, thread, err := core.ActiveRunCounts(ctx, q, p.UserID, p.ID, threadID)
+	if err != nil {
+		return "", err
+	}
+	head, err := core.ProjectHeadcount(ctx, q, p.ID)
+	if err != nil {
+		return "", err
+	}
+	perThread := p.AgentRunsPerThread
+	if perThread <= 0 {
+		perThread = defaultPerThread
+	}
+	switch {
+	case project >= head:
+		return fmt.Sprintf("项目并发已满 %d/%d", project, head), nil
+	case thread >= perThread:
+		return fmt.Sprintf("讨论串并发已满 %d/%d", thread, perThread), nil
+	}
+	return "", nil
+}
+
+// tryStart starts a queued run when a slot is free, else records why it waits.
+func (e *Engine) tryStart(ctx context.Context, tx *core.Tx, p store.Project, run core.AgentRun) (core.AgentRun, error) {
+	reason, err := e.slotReason(ctx, tx, p, run.ThreadID)
+	if err != nil || reason != "" {
+		if err == nil && reason != run.QueueReason {
+			run, err = e.set(ctx, tx, run, core.RunQueued, core.RunChange{QueueReason: &reason})
+		}
+		return run, err
+	}
+	return e.start(ctx, tx, run, core.RunQueued)
+}
+
+// start opens the run's session with its brief; with no node for it the run goes (back) to the
+// queue with the reason. from is the status a start leaves (queued, or interrupted for a reopen).
+func (e *Engine) start(ctx context.Context, tx *core.Tx, run core.AgentRun, from string) (core.AgentRun, error) {
+	none := ""
+	run, err := e.restart(ctx, tx, run, core.RunStarting, core.RunChange{QueueReason: &none})
+	if err != nil {
+		return run, err
+	}
+	brief, err := e.brief(ctx, tx, run)
+	if err != nil {
+		return run, err
+	}
+	var sess core.AgentSession
+	err = tx.Savepoint(ctx, func(sub *core.Tx) error {
+		sess, err = e.sessions.OpenRunSession(ctx, sub, run, brief)
+		return err
+	})
+	var noNode *orchestrator.NoNodeError
+	if errors.As(err, &noNode) {
+		return e.set(ctx, tx, run, core.RunQueued, core.RunChange{QueueReason: &noNode.Reason})
+	}
+	if err != nil {
+		return run, err
+	}
+	return e.set(ctx, tx, run, core.RunStarting, core.RunChange{NodeID: sess.NodeID, SessionID: &sess.ID})
+}
+
+// Kick starts queued runs of the project while slots are free (after a commit: a run ended, a
+// node came online, the limits changed, control-plane start).
+func (e *Engine) Kick(ctx context.Context, projectID string) {
+	ctx = context.WithoutCancel(ctx)
+	err := e.cs.InTx(ctx, func(tx *core.Tx) error { return e.startQueued(ctx, tx, projectID) })
+	if err != nil {
+		e.log.Warn("start queued sub-agents", "project_id", projectID, "err", err)
+	}
+}
+
+func (e *Engine) startQueued(ctx context.Context, tx *core.Tx, projectID string) error {
+	if err := core.LockProject(ctx, tx, projectID); err != nil {
+		return err
+	}
+	p, err := e.orch.Project(ctx, projectID)
+	if err != nil {
+		return ignoreMissing(err)
+	}
+	queued, err := core.QueuedRuns(ctx, tx, p.UserID, projectID)
+	if err != nil {
+		return err
+	}
+	for _, run := range queued {
+		if err := e.startOne(ctx, tx, p, run); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// startOne tries one queued run in a savepoint: a run that can never start (its definition or an
+// input is gone) fails (agent_failed, the lead gets why) instead of blocking the queue behind it;
+// any other error leaves it queued for the next Kick.
+func (e *Engine) startOne(ctx context.Context, tx *core.Tx, p store.Project, run core.AgentRun) error {
+	err := tx.Savepoint(ctx, func(sub *core.Tx) error {
+		_, err := e.tryStart(ctx, sub, p, run)
+		return err
+	})
+	if err == nil {
+		return nil
+	}
+	e.log.Warn("start queued sub-agent", "run_id", run.ID, "err", err)
+	if !unstartable(err) {
+		return nil
+	}
+	_, err = e.fail(ctx, tx, run, protocol.AgentErrorKindAgentFailed, "（平台）启动失败："+err.Error())
+	return err
+}
+
+// unstartable: errors no retry fixes (a definition, input or record the run needs is gone).
+func unstartable(err error) bool {
+	return errors.Is(err, ErrUnknownAgent) || errors.Is(err, ErrNoAgent) || errors.Is(err, core.ErrNotFound)
+}
+
+// KickUser starts queued runs of the user's projects (a node of theirs came online).
+func (e *Engine) KickUser(ctx context.Context, userID string) {
+	ids, err := core.QueuedRunProjects(ctx, e.cs.Pool, userID)
+	if err != nil {
+		e.log.Warn("projects with queued sub-agents", "user_id", userID, "err", err)
+	}
+	for _, id := range ids {
+		e.Kick(ctx, id)
+	}
+}
+
+// Recover runs once at control-plane start: queued runs get their chance, merge_branch calls the
+// restart cut off are failed (the lead is told) and results whose delivery job was lost go out.
+func (e *Engine) Recover(ctx context.Context) {
+	e.KickUser(ctx, "")
+	if err := e.cs.InTx(ctx, func(tx *core.Tx) error { return e.failInterruptedMerges(ctx, tx) }); err != nil {
+		e.log.Warn("fail interrupted merges", "err", err)
+	}
+	threads, err := core.UndeliveredRunThreads(ctx, e.cs.Pool)
+	if err != nil {
+		e.log.Warn("undelivered sub-agent results", "err", err)
+		return
+	}
+	for _, t := range threads {
+		if err := e.cs.InTx(ctx, func(tx *core.Tx) error { return e.deliver(ctx, tx, t.UserID, t.ThreadID) }); err != nil {
+			e.log.Warn("deliver sub-agent results", "thread_id", t.ThreadID, "err", err)
+		}
+	}
+}
+
+func (e *Engine) failInterruptedMerges(ctx context.Context, tx *core.Tx) error {
+	merges, err := core.FailInterruptedMerges(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for _, m := range merges {
+		t, err := core.ThreadByID(ctx, tx, m.ThreadID)
+		if err != nil || core.ThreadEnded(t.Status) {
+			if err = ignoreMissing(err); err != nil {
+				return err
+			}
+			continue
+		}
+		text := fmt.Sprintf("[Merge %s · failed] 控制面重启打断了这次合并：分支可能没合进去，多仓库时也可能只合了一部分。先看讨论串分支的现状，再按需重新 merge_branch。", m.Handle)
+		if err := e.notifyLead(ctx, tx, t, "", nil, text); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func deref[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
+	}
+	return *p
+}
+
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// nodeNames maps node ids to names.
+func nodeNames(ctx context.Context, q core.DB, ids []string) (map[string]string, error) {
+	var rows []struct{ ID, Name string }
+	err := q.Gorm(ctx).Table("at_nodes").Select("id, name").Where("id IN ?", ids).Scan(&rows).Error
+	out := make(map[string]string, len(rows))
+	for _, r := range rows {
+		out[r.ID] = r.Name
+	}
+	return out, err
+}
+
+func asJSON(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
+}

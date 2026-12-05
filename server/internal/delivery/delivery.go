@@ -86,6 +86,8 @@ type Engine struct {
 
 	// PushDone runs inside the transaction that recorded a push job's git.result.
 	PushDone func(ctx context.Context, tx *core.Tx, meta map[string]any, r *protocol.GitResult) error
+	// RunBlocker says why the thread's sub-agent runs hold its end ("" when none does; agentrun).
+	RunBlocker func(ctx context.Context, q core.DB, t core.Thread) (string, error)
 }
 
 // New builds the engine.
