@@ -182,7 +182,7 @@
                                                    // model 可为 ""（交给 agy 自己选），否则用 session/set_config_option 设模型（`agy models` 式带档位的 id 拆成 model + thought_level）；approval：ask = agy 的 session/request_permission 转成 approval.request，auto = 守护进程就地放行（bypass 岗位）；
                                                    // read_only = true（只读岗位，如审查员）：按 ACP ToolCall.kind 拒绝 edit/delete/move，execute/read/search/fetch/think 放行（命令不受限制，可以通过命令写文件）；
                                                    // system_append 放进 session/new（恢复时 session/resume、session/load 也带，后传的覆盖先前的）的 `_meta.antigravity.systemPrompt.append`。Antigravity 不能当统筹，可以当组长（组长和只读岗位下发 `read_only: true` 和 `approval: "auto"`）。
-  "platform_tools": [ {"name": "report_result", "description": "…", "input_schema": {…}, "blocking": false}, … ],
+  "platform_tools": [ {"name": "report_result", "description": "…", "input_schema": {…}, "blocking": false}, … ],   // 等平台结果的阻塞工具（ask_user、ask_lead…）另带 "resumable": true：守护进程重启时结果改由控制台当消息补上
   "env": {"LANG": "C.UTF-8"},                      // 额外的非秘密环境；守护进程自己加 PATH/HOME/MCP_TOOL_TIMEOUT/git 凭证变量
   "git_credentials": true,                         // 是否装 credential helper 与 gh 包装
   "ssh_servers": [{"name": "prod"}],               // 岗位被授权的远程服务器（§8.1，双方都有 ssh_gateway 时才带）
@@ -305,7 +305,7 @@
 
 ### 4.9 `session.state`（守护进程 → 控制台，可靠）
 
-`{"session_id", "state": "starting|active|turn_running|parked|queued|closed|crashed", "detail"?}`。崩溃（子进程意外退出）时守护进程自动以 `resume` 重开最多 3 次（间隔 5/15/45 s），仍失败则 `crashed` + `session.event{kind:error, fatal:true}`，由控制台决定（员工 → `broken`）。
+`{"session_id", "state": "starting|active|turn_running|parked|queued|closed|crashed", "detail"?, "cut"?}`。回合被切断后停放（排空、升级重启）时 `parked` 可带 `cut {tool, input_digest}`：中断前最后一次工具调用的名字和参数摘要（人类可读、截断到约 200 字符，不是哈希），供控制台拼续接提示；老守护进程不带。崩溃（子进程意外退出）时守护进程自动以 `resume` 重开最多 3 次（间隔 5/15/45 s），仍失败则 `crashed` + `session.event{kind:error, fatal:true}`，由控制台决定（员工 → `broken`）。
 
 ### 4.10 上下文管理（`hello.features` 含 `context_usage`、`session_compact`）
 
@@ -562,7 +562,7 @@ Antigravity（`source: "antigravity_permission"`）：`tool_name` 按 ACP ToolCa
 | 消息 | 方向 | 字段 | 说明 |
 | --- | --- | --- | --- |
 | `node.config` | 控制台 → | `max_active_sessions`, `park_after_s`, `log_level`, `isolated` | 节点页修改后即时下发 |
-| `node.upgrade` | 控制台 → | `version`, `sha256`, `signature?`, `mode?`, `deadline_s?`, `min_node?` | 只发给 `features` 含 `self_update` 的守护进程（在更新启动器下运行，architecture.md §14.3）。下载地址**不由消息指定**：固定为本链路所连控制台的 `<console>/node/dist/agent-teams-node-<version>.tgz`，`version` 是版本 id `<x.y.z>+<build>`。守护进程校验 sha256（有 `~/.config/agent-teams/release.pub` 时再验 Ed25519 签名），装到 `releases/<id>/`，按 `mode` 排空（`wait_idle` 等正在跑的回合结束，超过 deadline_s 秒放弃这次更新、解除排空，回 `phase: failed`、error 以 `drain_timeout:` 开头；`now` 不等；`cancel` 取消尚未切换的更新），切换 `current` 软链后 `exit 75` 由启动器重启；新版本连上 60 秒后自我确认，未确认的由启动器回滚。每个阶段回 `node.upgrade_result` |
+| `node.upgrade` | 控制台 → | `version`, `sha256`, `signature?`, `mode?`, `deadline_s?`, `on_deadline?`, `min_node?` | 只发给 `features` 含 `self_update` 的守护进程（在更新启动器下运行，architecture.md §14.3）。下载地址**不由消息指定**：固定为本链路所连控制台的 `<console>/node/dist/agent-teams-node-<version>.tgz`，`version` 是版本 id `<x.y.z>+<build>`。守护进程校验 sha256（有 `~/.config/agent-teams/release.pub` 时再验 Ed25519 签名），装到 `releases/<id>/`，按 `mode` 排空（`wait_idle` 等正在跑的回合结束，超过 deadline_s 秒放弃这次更新、解除排空，回 `phase: failed`、error 以 `drain_timeout:` 开头；`on_deadline: "now"` 时到 deadline 不放弃而是直接切换，切断的回合重启后续接，默认 `abandon`，老守护进程忽略；`now` 不等；`cancel` 取消尚未切换的更新），切换 `current` 软链后 `exit 75` 由启动器重启；新版本连上 60 秒后自我确认，未确认的由启动器回滚。每个阶段回 `node.upgrade_result` |
 | `node.drain` | 控制台 → | `deadline_s` | 空闲会话停放，新会话不再启动：排空期间的 `session.open` 登记为待启动（`session.state` 为 `queued`，消息扣住），排空结束或重启后再启动并回 `session.opened`（重启后的 `sessions.report` 里它是同代的 `parked`，控制台不重开）；用于节点维护 |
 | `node.stats` | 守护进程 → | `active_sessions`, `parked_sessions`, `queued`, `mem_mb`, `load1`, `disk_free_mb` | 每 30 s，不可靠；机房机柜灯数据 |
 | `node.usage` | 守护进程 → | `runtimes` | 不可靠；hello 后和之后定期上报 Claude Code / Codex / Antigravity 的订阅余量：`runtimes.claude`/`runtimes.codex`/`runtimes.antigravity` 各为 `{auth, status, plan?, plan_tier?, email?, windows?: [{key, label?, used_percent, window_minutes?, resets_at?}], error?, fetched_at?}`（`key`：`five_hour`/`weekly`/`weekly_opus`/`weekly_sonnet`/`weekly_model`，Codex 为 `primary`/`secondary`，Antigravity 为 `five_hour_model`/`weekly_model`（`label` 是模型组）；`label` 是服务方给的显示名，如 `weekly_model` 窗口的模型名，最多保留 40 字符；`plan_tier` 只有 Claude 有，是 `claude auth status` 的 planTier：`pro`/`max_5x`/`max_20x`/`max_other`/`other`；`email` 是订阅登录的账号邮箱，API Key 登录不带，控制台只返回给节点所有者）。不带凭证；控制台只保存每个节点最近一次上报（内存），校验后通过 `NodeView.usage` 返回；收到 `node.usage_refresh` 后立即采集并回一条 |

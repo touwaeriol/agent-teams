@@ -4648,7 +4648,7 @@ export interface components {
             /** Format: date-time */
             since: string | null;
             update_available: boolean;
-            /** @description Last update asked of the node since the console started */
+            /** @description Last update asked of the node and its progress (kept across console restarts) */
             upgrade?: components["schemas"]["NodeUpgradeState"];
             /** @description Latest Claude Code / Codex subscription quota reported by the node; null when none */
             usage: components["schemas"]["NodeUsage"];
@@ -6090,6 +6090,11 @@ export interface components {
              * @enum {string}
              */
             mode?: "wait_idle" | "now" | "cancel";
+            /**
+             * @description wait_idle at the deadline: abandon (default) keeps the old release; now interrupts the remaining turns and switches
+             * @enum {string}
+             */
+            on_deadline?: "abandon" | "now";
         };
         UploadBody: {
             /** @description Base64 of the file, at most 5 MB */

@@ -196,6 +196,11 @@ export class ToolBroker {
   pendingFor(sessionId: string): string[] {
     return [...this.pending].filter(([, p]) => p.sessionId === sessionId).map(([id]) => id);
   }
+
+  /** Names of the tools the session's calls wait on (drain: a turn waiting only on resumable tools can be cut). */
+  pendingTools(sessionId: string): string[] {
+    return [...this.pending.values()].filter((p) => p.sessionId === sessionId).map((p) => p.tool);
+  }
 }
 
 function toMcp(r: ToolResult): McpToolResult {

@@ -5,7 +5,7 @@ import { approvalId, newId } from "../../util/ids.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type EventFields, type ModeApplied, type ModeChange, type ModelOption, type OutgoingMessage, type StartResult } from "../types.js";
 import type { AppServer } from "./appserver.js";
 import type { CodexHub, ThreadListener } from "./hub.js";
-import { errorNotification, itemCompleted, itemStarted, turnCompleted } from "./mapper.js";
+import { errorNotification, itemCompleted, itemStarted, itemTool, turnCompleted } from "./mapper.js";
 import { codexFileNote, codexImages } from "../images.js";
 import { askForApproval, codexMode, modeTurnParams } from "./mode.js";
 
@@ -285,6 +285,8 @@ export class CodexDriver implements Driver, ThreadListener {
     this.itemStarts.set(item.id, Date.now());
     if (item.type === "fileChange") this.diffs.set(item.id, ((item.changes ?? []) as Array<{ diff?: string }>).map((c) => c.diff ?? "").join("\n"));
     for (const ev of itemStarted(item)) this.emit(ev);
+    const used = itemTool(item);
+    if (used) this.ctx.sink.toolUsed?.(used.tool, used.input);
   }
 
   /** turn_ended carries the model the turn ran with and the latest context use. */

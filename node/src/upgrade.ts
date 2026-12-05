@@ -12,8 +12,8 @@ export class UpgradeError extends Error {}
 export interface DrainTarget {
   drain(): void;
   undrain(): void;
-  /** Turns running right now. */
-  busyTurns(): number;
+  /** What the drain still waits for (running turns, deliveries, git jobs). */
+  drainBlockers(): number;
 }
 
 export interface UpdaterOptions {
@@ -85,10 +85,11 @@ export class Updater {
     this.o.sessions.drain();
     const deadlineS = msg.deadline_s ?? DEFAULT_DEADLINE_S;
     const deadline = this.now() + deadlineS * 1000;
-    this.o.send({ ok: true, phase: "draining", version: msg.version, active_turns: this.o.sessions.busyTurns() });
-    while (!job.now && this.o.sessions.busyTurns() > 0) {
+    this.o.send({ ok: true, phase: "draining", version: msg.version, active_turns: this.o.sessions.drainBlockers() });
+    while (!job.now && this.o.sessions.drainBlockers() > 0) {
       if (job.cancelled) return this.cancelled(job);
-      if (this.now() > deadline) return this.timedOut(job, deadlineS);
+      if (this.now() > deadline && msg.on_deadline !== "now") return this.timedOut(job, deadlineS);
+      if (this.now() > deadline) break; // on_deadline=now: the running turns are cut and resume after the restart
       await new Promise((r) => setTimeout(r, this.o.pollMs ?? 2000));
     }
     if (job.cancelled) return this.cancelled(job);
@@ -111,11 +112,11 @@ export class Updater {
    * mode=now is the operator's call.
    */
   private timedOut(job: { version: string }, deadlineS: number): void {
-    const turns = this.o.sessions.busyTurns();
+    const turns = this.o.sessions.drainBlockers();
     this.o.sessions.undrain();
     this.job = null;
     this.o.log.warn({ version: job.version, active_turns: turns }, "drain timed out; update abandoned");
-    this.o.send({ ok: false, phase: "failed", version: job.version, active_turns: turns, error: `drain_timeout: ${deadlineS} 秒后仍有 ${turns} 个回合在跑，已放弃本次更新，节点照常接收会话；可稍后重试，或用 mode=now 立即更新（会中断这些回合）` });
+    this.o.send({ ok: false, phase: "failed", version: job.version, active_turns: turns, error: `drain_timeout: ${deadlineS} 秒后仍有 ${turns} 项工作在进行（回合、消息投递或 git 任务），已放弃本次更新，节点照常接收会话；可稍后重试，或用 mode=now 立即更新（会中断这些回合）` });
   }
 
   private now(): number {

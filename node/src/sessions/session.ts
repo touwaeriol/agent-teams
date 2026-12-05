@@ -1,10 +1,29 @@
 import type { ApprovalCancel, ContextDetail, SessionInit, SessionOpen, SessionSend, SessionState } from "../protocol.js";
+import { summarize } from "../util/redact.js";
 import type { ApprovalBroker } from "../approvals.js";
 import type { ToolBroker } from "../toolhost/broker.js";
 import type { ApprovalAsk, Driver, EventFields, SessionSink } from "./types.js";
 
 export type State = SessionState["state"];
+export type Cut = NonNullable<SessionState["cut"]>;
 export type SendFn = (type: string, body: object) => void;
+
+/** A leading "cd <dir> &&" of a shell command: it would fill the digest with the path. */
+const CD_PREFIX = /^\s*cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*&&\s*/;
+
+/**
+ * A tool call as session.state cut names it: the tool and a redacted one-line digest of its input
+ * (~200 chars), without a leading "cd <dir> &&" and with the session's cwd written relative.
+ */
+export function cutOf(tool: string, input: unknown, cwd = ""): Cut {
+  const text = typeof input === "string" ? input.replace(CD_PREFIX, "") : JSON.stringify(withoutCd(input) ?? {});
+  return { tool, input_digest: summarize(cwd ? text.replaceAll(`${cwd}/`, "").replaceAll(cwd, ".") : text) };
+}
+
+function withoutCd(input: unknown): unknown {
+  const command = (input as { command?: unknown } | null)?.command;
+  return typeof command === "string" ? { ...(input as object), command: command.replace(CD_PREFIX, "") } : input;
+}
 
 export interface SessionRecord {
   session_id: string;
@@ -23,6 +42,13 @@ export interface SessionRecord {
   pdf_budget?: { sdk_session_id: string; used: number };
   /** Opened while the node was draining: not started yet (manager.defer), with the messages held for it. */
   deferred?: { held: SessionSend[] };
+  /**
+   * Messages held for a released session while the node drained (manager.deliver), delivered after the
+   * drain or restart; first the ones pushed into a running turn and not yet consumed (Session.pushed).
+   */
+  held?: SessionSend[];
+  /** The last tool call of a turn that was running and whose cut was not reported yet (a SIGKILL'd daemon reports it on load). */
+  cut?: Cut;
 }
 
 export interface SessionHost {
@@ -35,6 +61,8 @@ export interface SessionHost {
   contextDetailOn?(): boolean;
   /** The runtime compacted the conversation (auto or session.compact). */
   onCompacted?(s: Session): void;
+  /** Writes the session record (the cut of a running turn survives a killed daemon). */
+  persist?(s: Session): void;
 }
 
 /** One logical session: protocol state, event numbering and the SessionSink for its driver. */
@@ -42,6 +70,11 @@ export class Session implements SessionSink {
   state: State = "closed";
   released = false;
   held: SessionSend[] = [];
+  /**
+   * Messages pushed into a running turn that the turn may not have consumed yet (a cut or killed turn
+   * drops them): back into held when the session parks or the daemon restarts, cleared when the turn ends.
+   */
+  pushed: SessionSend[] = [];
   /** Opened while the node drained: the runtime starts (and session.opened goes out) when the drain ends or after the restart. */
   deferred = false;
   watching = false;
@@ -52,13 +85,20 @@ export class Session implements SessionSink {
   crashes = 0;
   init: SessionInit | null = null;
   driver: Driver | null = null;
+  /** The runtime start in progress (manager.run), shared by everyone who needs the runtime meanwhile. */
+  starting: Promise<void> | null = null;
   absCwd = "";
-  /** Set for sessions loaded from disk: the first send checks the transcript for duplicates. */
+  /**
+   * Set for sessions loaded from disk: sends check the transcript for duplicates until one is not
+   * there (deliveries run in order, so the messages after it never reached the runtime either).
+   */
   checkTranscript = false;
   /** The current task anchor (session.send anchor), re-injected after the runtime compacts. */
   taskAnchor = "";
   /** Messages delivered so far (a session.compact waiting for idle gives up when one arrives). */
   sends = 0;
+  /** Deliveries past the drain check and not yet handed to the runtime (downloads, waiting for a slot): a drain waits for them. */
+  delivering = 0;
   /** session.compact runs in progress (compact_id). */
   readonly compacts = new Set<string>();
   /** Tail of this session's deliveries (manager.send_ runs them in order). */
@@ -67,6 +107,8 @@ export class Session implements SessionSink {
   readonly downloads = new AbortController();
   /** Claude: PDF base64 already given to the SDK conversation sdk_session_id (persisted). */
   pdfBudget: { sdk_session_id: string; used: number } | null = null;
+  /** The last tool call of the running turn (cleared when the turn ends). */
+  cut: Cut | null = null;
   private lastEventNo = 0;
 
   constructor(public spec: SessionOpen, private readonly host: SessionHost) {}
@@ -84,10 +126,17 @@ export class Session implements SessionSink {
     return this.state !== "starting" && !this.driver?.busy && this.host.approvals.pendingFor(this.id).length === 0 && this.host.tools.pendingFor(this.id).length === 0;
   }
 
-  setState(state: State, detail?: string): void {
+  setState(state: State, detail?: string, cut?: Cut | null): void {
     if (this.state === state && !detail) return;
     this.state = state;
-    this.host.send("session.state", { session_id: this.id, open_gen: this.gen, state, ...(detail ? { detail } : {}) });
+    this.host.send("session.state", { session_id: this.id, open_gen: this.gen, state, ...(detail ? { detail } : {}), ...(cut ? { cut } : {}) });
+  }
+
+  /** Leaves the running turn's state: state goes out with the turn's last tool call when the turn was running (cut off). */
+  leaveTurn(state: State, detail?: string): void {
+    const cut = this.state === "turn_running" ? this.cut : null;
+    this.cut = null;
+    this.setState(state, detail, cut);
   }
 
   cancelPending(approvalReason: ApprovalCancel["reason"], toolReason: "interrupted" | "session_closed" | "process_restarted"): void {
@@ -102,7 +151,8 @@ export class Session implements SessionSink {
       ...(this.taskAnchor ? { anchor: this.taskAnchor } : {}),
       ...(this.compacts.size ? { compacting: [...this.compacts] } : {}),
       ...(this.pdfBudget ? { pdf_budget: this.pdfBudget } : {}),
-      ...(this.deferred ? { deferred: { held: this.held } } : {}),
+      ...(this.deferred ? { deferred: { held: this.held } } : this.held.length || this.pushed.length ? { held: [...this.pushed, ...this.held] } : {}),
+      ...(this.cut ? { cut: this.cut } : {}),
     };
   }
 
@@ -121,7 +171,18 @@ export class Session implements SessionSink {
   turn(running: boolean): void {
     this.running = running;
     this.lastActivity = Date.now();
+    if (!running && this.cut && this.driver) this.forgetCut();
     this.host.onTurn(this, running);
+  }
+
+  toolUsed(tool: string, input: unknown): void {
+    this.cut = cutOf(tool, input, this.absCwd);
+    this.host.persist?.(this);
+  }
+
+  private forgetCut(): void {
+    this.cut = null;
+    this.host.persist?.(this);
   }
 
   requestApproval(ask: ApprovalAsk) {

@@ -12,6 +12,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // The run engine end to end with the real session layer (runTeam: a project with repository o/r
@@ -244,4 +245,35 @@ func TestRunMovesNodeOnQuota(t *testing.T) {
 	if err := json.Unmarshal(rt.runOf(t, "a1").Result, &res); err != nil || res.Commits["o/r"] != sha {
 		t.Fatalf("commits %v %v", res.Commits, err)
 	}
+}
+
+// TestRunResendKeepsTurnsSerial: a send to a run that the restarted daemon lost (acked, never
+// delivered) is queued again at the session's idle report and marks the session in a turn, so a
+// delivery meanwhile is held instead of going out alongside it.
+func TestRunResendKeepsTurnsSerial(t *testing.T) {
+	rt := startRunTeam(t)
+	ctx, pool := rt.w.ctx, rt.w.e.Core.Pool
+	run, a1, open := rt.engineSpawn(t, protocol.SpawnAgentInput{Instruction: "长任务", ReadOnly: true})
+	rt.deliver(t, run, "补充一")
+	expectHeld(t, rt.n, "补充一")
+	a1.event("turn_started", func(ev *protocol.SessionEvent) {
+		ev.TriggerMsgIds, ev.Tools = []protocol.MsgID{open.FirstMessage.MsgID}, openTools(open)
+	})
+	a1.turnEnded(1000, 200000) // sends the held message; the daemon restarts before delivering it
+	lost, _ := waitSend(t, rt.n, "补充一")
+	if _, err := store.Exec(ctx, pool, `UPDATE at_node_commands SET status = 'acked', acked_at = now() - interval '2 minutes'
+		WHERE idem_key = $1`, "session.send:"+string(lost.MsgID)); err != nil {
+		t.Fatal(err)
+	}
+	a1.send(protocol.TypeSessionsReport, protocol.SessionsReport{Sessions: []protocol.SessionReportItem{
+		{SessionID: open.SessionID, OpenGen: protocol.OpenGen(a1.gen), State: "parked", Kind: "claude"}}})
+	if s, _ := waitSend(t, rt.n, "补充一"); s.MsgID != lost.MsgID {
+		t.Fatalf("resent %s, want %s", s.MsgID, lost.MsgID)
+	}
+	var inTurn bool
+	if err := store.QueryRow(ctx, pool, `SELECT in_turn FROM at_agent_sessions WHERE id = $1`, string(open.SessionID)).Scan(&inTurn); err != nil || !inTurn {
+		t.Fatalf("in_turn after the resend: %v %v", inTurn, err)
+	}
+	rt.deliver(t, run, "补充二")
+	expectHeld(t, rt.n, "补充二")
 }

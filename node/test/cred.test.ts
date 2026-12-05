@@ -45,7 +45,9 @@ describe("credentials", () => {
       expect(sent).toEqual([expect.objectContaining({ type: "cred.request", session_id: "s_1", open_gen: 3, host: "github.com", path: "acme/app.git", purpose: "read" })]);
       await gitCredentialMain({ socket: server.socketPath, session: "s_1", secret }, "get", "protocol=https\nhost=github.com\npath=acme/app.git\n");
       expect(sent.length).toBe(1);
-      expect((await gitCredentialMain({ socket: server.socketPath, session: "s_1", secret: "wrong" }, "get", "protocol=https\nhost=github.com\n")).out).toBe("quit=1\n");
+      const stale = await gitCredentialMain({ socket: server.socketPath, session: "s_1", secret: "wrong" }, "get", "protocol=https\nhost=github.com\n");
+      expect(stale.out).toBe("quit=1\n");
+      expect(stale.err).toContain("会话凭证已失效");
       expect((await gitCredentialMain({ socket: server.socketPath, session: "s_1", secret }, "store", "")).out).toBe("");
     } finally {
       await server.stop();

@@ -16,8 +16,11 @@ export interface CommandHandler {
   onArrival?: (body: Record<string, unknown>) => void;
 }
 
-/** Types whose unfinished commands are re-run after a daemon restart (git jobs are idempotent). */
-const RERUN_AFTER_RESTART = /^git\./;
+/**
+ * Types whose unfinished commands are re-run after a daemon restart: git jobs are idempotent, a
+ * session.send skips what the runtime's transcript already has (SessionManager.alreadyDelivered).
+ */
+const RERUN_AFTER_RESTART = /^(git\.|session\.send$)/;
 
 /**
  * Applies console commands exactly as protocol.md §2.2 describes: duplicate keys re-send

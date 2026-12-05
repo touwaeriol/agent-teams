@@ -8,6 +8,7 @@ import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { Logger } from "../../util/log.js";
 import type { Confine } from "../confine.js";
+import { trackRuntime } from "../leftovers.js";
 
 export { acp };
 
@@ -67,6 +68,7 @@ export class AgyAcp {
     const [bin, ...pre] = o.command;
     const c = (o.confine ?? ((cmd, args) => ({ cmd, args })))(bin!, [...pre, ...AGY_ACP_ARGS]);
     const child = spawn(c.cmd, c.args, { env: o.env, cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"] });
+    trackRuntime(child);
     const spawned = new Promise<void>((resolve, reject) => {
       child.once("spawn", resolve);
       child.once("error", reject);

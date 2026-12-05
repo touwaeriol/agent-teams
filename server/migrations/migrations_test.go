@@ -3100,6 +3100,41 @@ func TestParallelNoteMigration(t *testing.T) {
 	}
 }
 
+// TestNodeUpgradeMigration: 00770 adds at_nodes.upgrade (the last update's progress, #118 G6),
+// NULL on existing nodes; Down drops it.
+func TestNodeUpgradeMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 760); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_nodes (id, user_id, name, token_hash) VALUES ('n1', 'u1', 'n', 'h')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.UpTo(ctx, 770); err != nil {
+		t.Fatal(err)
+	}
+	var up sql.NullString
+	if err := db.QueryRow(`SELECT upgrade FROM at_nodes WHERE id = 'n1'`).Scan(&up); err != nil || up.Valid {
+		t.Fatalf("existing node %v %v", up, err)
+	}
+	if _, err := p.DownTo(ctx, 760); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT upgrade FROM at_nodes`); err == nil {
+		t.Fatal("at_nodes.upgrade survived down")
+	}
+}
+
 // TestAgentRunsMigration: 00800 adds at_agent_runs (thread-local handle), lets a session belong to
 // a run instead of an employee (exactly one of the two) and the per-thread cap (default 8);
 // Down drops the run sessions, the column, the table and the cap.
