@@ -84,6 +84,25 @@ func (rt *runTeam) spawnRun(t *testing.T, brief string, readOnly bool) (core.Age
 	return run, agent, open
 }
 
+// markRunning moves a run spawn left queued to running, as the run engine's start does: a queued
+// run would be started again (with its brief) by the next Kick, e.g. a node coming online.
+func (rt *runTeam) markRunning(t *testing.T, run core.AgentRun) core.AgentRun {
+	t.Helper()
+	err := rt.w.e.Core.InTx(rt.w.ctx, func(tx *core.Tx) error {
+		var err error
+		for _, to := range []string{core.RunStarting, core.RunRunning} {
+			if run, err = core.SetAgentRunStatus(rt.w.ctx, tx, run, to, core.RunChange{}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run
+}
+
 func (rt *runTeam) deliver(t *testing.T, run core.AgentRun, text string) {
 	t.Helper()
 	err := rt.w.e.Core.InTx(rt.w.ctx, func(tx *core.Tx) error {
@@ -285,6 +304,7 @@ func TestRunSessionMovesWithRecap(t *testing.T) {
 	run, s1, open1 := rt.spawn(t, "做 a1 的事")
 	preparedBranch(t, w, rt.n, "threads/1/agent/a1")
 	runTurn(t, s1, open1, open1.FirstMessage.MsgID)
+	rt.markRunning(t, run) // n2 coming online kicks the queue: a queued run would restart with its brief
 	s1.send(protocol.TypeSessionOpened, protocol.SessionOpened{SessionID: open1.SessionID, OpenGen: open1.OpenGen,
 		SDKSessionID: ptr("sdk-a1")})
 	eventually(t, "sdk session recorded", func() bool { return sessionOf(t, w, s1.session).SDKSessionID != nil })
@@ -364,18 +384,7 @@ func TestRunStartsFromThreadBaseUntilBranchExists(t *testing.T) {
 func TestPausedRunHoldsMessages(t *testing.T) {
 	rt := startRunTeam(t)
 	run, agent, open := rt.spawn(t, "改 README")
-	err := rt.w.e.Core.InTx(rt.w.ctx, func(tx *core.Tx) error {
-		var err error
-		for _, to := range []string{core.RunStarting, core.RunRunning} {
-			if run, err = core.SetAgentRunStatus(rt.w.ctx, tx, run, to, core.RunChange{}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	run = rt.markRunning(t, run)
 	rt.b.must(200, "PATCH", "/api/threads/"+rt.thread.ID, map[string]any{"status": "paused"}, nil)
 	ctx, cancel := rt.w.waitCtx()
 	defer cancel()
