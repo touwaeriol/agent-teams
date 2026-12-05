@@ -5,7 +5,7 @@
 -- without a merge_branch handle) are cancelled. Data only: the tables stay, read-only.
 -- at_task_retirements remembers, per thread, what was cancelled until the job retired-tasks has
 -- told its lead (notified_at).
-CREATE TABLE at_task_retirements (
+CREATE TABLE IF NOT EXISTS at_task_retirements (
     thread_id   TEXT PRIMARY KEY REFERENCES at_threads(id) ON DELETE CASCADE,
     task_ids    JSONB NOT NULL DEFAULT '[]',
     members     JSONB NOT NULL DEFAULT '[]',
