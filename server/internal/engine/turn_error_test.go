@@ -84,6 +84,13 @@ func TestTurnErrorRequeuesWithoutNudges(t *testing.T) {
 		t.Fatalf("session not closed after 2nd error turn: %v", err)
 	}
 	failMemberTurn(tm.dev)
+	// The 3rd turn lands on the closed session and is dropped; assert once the first two are
+	// recorded and the 800 ms of noSend below gave any follow-up time to show up.
+	eventually(t, "error turns recorded", func() bool {
+		return tm.count(t, `SELECT count(*) FROM at_usage WHERE session_id = ?`, tm.dev.session) >= 2
+	})
+	noSend(t, tm, tm.lead, "· 运行环境错误]")
+	noSend(t, tm, tm.lead, "需要关注")
 
 	got := taskT1(t, tm)
 	if got.Nudges != 0 || got.Status == "blocked" {
@@ -92,8 +99,15 @@ func TestTurnErrorRequeuesWithoutNudges(t *testing.T) {
 	if got.Attempt != before.Attempt+1 {
 		t.Fatalf("attempt %d → %d, want +1", before.Attempt, got.Attempt)
 	}
-	noSend(t, tm, tm.lead, "· 运行环境错误]")
-	noSend(t, tm, tm.lead, "需要关注")
+	if s := sessionOf(t, tm.w, tm.dev.session); s.State == "active" {
+		t.Fatalf("failing session still active: %+v", s)
+	}
+	// Off the failing session: unclaimed, or reclaimed by someone who works on a fresh session.
+	eventually(t, "t1 off the failing session", func() bool {
+		cur := taskT1(t, tm)
+		return cur.ClaimedBy == "" || tm.count(t, `SELECT count(*) FROM at_agent_sessions s JOIN at_employees e
+			ON e.id = s.employee_id WHERE e.name = ? AND s.id <> ? AND s.state <> 'closed'`, cur.ClaimedBy, tm.dev.session) > 0
+	})
 	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND content LIKE '%· 运行环境错误]%'`, tm.thread.ID); n > 1 {
 		t.Fatalf("runtime-error notices recorded = %d, want 1", n)
 	}
