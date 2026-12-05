@@ -82,8 +82,6 @@ func (g *Gateway) check(ctx context.Context, node store.Node, typ string, r refs
 		switch typ {
 		case protocol.TypeSessionDelivered:
 			return g.checkDelivered(ctx, node, s, deref(r.MsgID))
-		case protocol.TypeSessionCompacted:
-			return g.checkCompacted(ctx, s, deref(r.CompactID))
 		}
 		return allowed, "", nil
 	}
@@ -192,28 +190,6 @@ func (g *Gateway) checkDelivered(ctx context.Context, node store.Node, s session
 		return allowed, "", nil
 	}
 	return rejected, "unknown_session", nil
-}
-
-// checkCompacted: the task waiting for compact_id must be claimed by the session's employee in
-// its project. No such task is fine (the context is still recorded; the handler skips the task).
-func (g *Gateway) checkCompacted(ctx context.Context, s sessionInfo, compactID string) (verdict, string, error) {
-	var t struct {
-		ClaimedBy string
-		ProjectID *string
-	}
-	err := core.MapErr(g.core.Pool.Gorm(ctx).Table("at_tasks t").Select("t.claimed_by, c.project_id").
-		Joins("JOIN at_conversations c ON c.id = t.conversation_id").
-		Where("t.compact_id = ? AND t.status = 'claimed'", compactID).Take(&t).Error)
-	if err == core.ErrNotFound {
-		return allowed, "", nil
-	}
-	if err != nil {
-		return rejected, "", err
-	}
-	if t.ClaimedBy != s.Employee || t.ProjectID == nil || *t.ProjectID != s.ProjectID {
-		return rejected, "unknown_session", nil
-	}
-	return allowed, "", nil
 }
 
 // checkExport: session.exported answers a session.export the console sent this node for that session.

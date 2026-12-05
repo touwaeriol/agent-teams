@@ -11,11 +11,12 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // v2Features are the hello features of a daemon with attachments_v2 (#58).
-var v2Features = []string{"sessions", "git_worktree", "cred_helper", "file_download", "attachments_v2"}
+var v2Features = []string{"sessions", "git_worktree", "cred_helper", "file_download", "attachments_v2", orchestrator.FeatureAgentRuns}
 
 // attTeam is a project with a thread whose lead is up; the node has attachments_v2 when v2.
 func attTeam(t *testing.T, v2 bool) *team {
@@ -30,7 +31,7 @@ func attTeam(t *testing.T, v2 bool) *team {
 	var project struct{ ID string }
 	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "p"}, &project)
 	tm.projectID = project.ID
-	o := nodetest.Options{}
+	o := nodetest.Options{Features: runFeatures}
 	if v2 {
 		o.Features = v2Features
 	}
@@ -87,22 +88,19 @@ func (tm *team) expiresIn(t *testing.T, id string) time.Duration {
 	return time.Until(at)
 }
 
-// TestAssignTaskAttachmentsV2: assign_task carries attachments of any type; the member's first
-// message brings them all as attachments (no legacy images), small text files inlined, the task
-// keeps them, and the retention restarts. Messages (send_message) carry them too.
-func TestAssignTaskAttachmentsV2(t *testing.T) {
+// TestSpawnAttachmentsV2: spawn_agent carries attachments of any type; the run's first message
+// brings them all as attachments (no legacy images), small text files inlined, the run keeps
+// them, and the retention restarts. Messages (send_message) carry them too.
+func TestSpawnAttachmentsV2(t *testing.T) {
 	tm := attTeam(t, true)
 	png := uploadPNG(t, tm)
 	small := putAttachment(t, tm, tm.projectID, "notes.md", core.TextType, []byte("# 需求\n按钮改成蓝色"))
 	zip := putAttachment(t, tm, tm.projectID, "data.zip", "application/zip", []byte("PK\x03\x04 not really"))
 	tm.sql(t, `UPDATE at_attachments SET expires_at = now() + interval '1 hour' WHERE id = $1`, zip.ID)
 
-	res := tm.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "按附件改", "main": "做",
+	tm.lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "按附件改",
 		"attachments": []string{png, small.ID, zip.ID, png}})
-	if !strings.Contains(text(res), "with 3 attachments") {
-		t.Fatalf("assign_task result %q", text(res))
-	}
-	dev, open := expectOpen(t, tm.w, tm.n, "dev-1")
+	dev, open := expectOpen(t, tm.w, tm.n, "a1")
 	fm := open.FirstMessage
 	if fm == nil || len(fm.Images) != 0 || !sameIDs(refIDs(fm.Attachments), png, small.ID, zip.ID) {
 		t.Fatalf("first message images %+v attachments %+v", fm.Images, fm.Attachments)
@@ -117,14 +115,14 @@ func TestAssignTaskAttachmentsV2(t *testing.T) {
 		t.Fatalf("zip retention not restarted: %v", d)
 	}
 	var raw []byte
-	if err := store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT attachments FROM at_tasks WHERE conversation_id = $1 AND id = 't1'`,
+	if err := store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT attachments FROM at_agent_runs WHERE thread_id = $1 AND handle = 'a1'`,
 		tm.thread.ID).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	var stored []core.AttachmentRef
 	_ = json.Unmarshal(raw, &stored)
 	if len(stored) != 3 || stored[0].ID != png {
-		t.Fatalf("at_tasks.attachments %s", raw)
+		t.Fatalf("at_agent_runs.attachments %s", raw)
 	}
 	dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: open.SessionID, MsgID: fm.MsgID})
 
@@ -138,35 +136,25 @@ func TestAssignTaskAttachmentsV2(t *testing.T) {
 		t.Fatalf("lead send images %+v attachments %+v", send.Images, send.Attachments)
 	}
 	var mail string
-	if err := store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT body FROM at_mail WHERE sender = 'dev-1' ORDER BY id DESC LIMIT 1`).Scan(&mail); err != nil {
+	if err := store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT body FROM at_mail WHERE sender = 'a1' ORDER BY id DESC LIMIT 1`).Scan(&mail); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(mail, zip.ID) || !strings.Contains(mail, "read_attachment") {
 		t.Fatalf("stored mail %q", mail)
 	}
-
-	// Rework: the task goes back to the queue reserved for dev-1 (as a rejected review does);
-	// its new brief brings the attachments again.
-	tm.sql(t, `UPDATE at_tasks SET status = 'pending', claimed_by = '', claimed_at = NULL, reserved_for = 'dev-1',
-		reserved_until = now() + interval '1 hour' WHERE conversation_id = $1 AND id = 't1'`, tm.thread.ID)
-	tm.kick()
-	again := dev.expectSend("[Task t1")
-	if !sameIDs(refIDs(again.Attachments), png, small.ID, zip.ID) || !strings.Contains(again.Text, "按钮改成蓝色") {
-		t.Fatalf("rework brief attachments %+v", again.Attachments)
-	}
 }
 
-// TestAssignTaskAttachmentsLegacy: a daemon without attachments_v2 only gets images and PDFs up
+// TestSpawnAttachmentsLegacy: a daemon without attachments_v2 only gets images and PDFs up
 // to 5 MB as images (strictly within the old enum), a cut inline copy of a big text file and a
 // line asking to upgrade for the rest; no attachments field.
-func TestAssignTaskAttachmentsLegacy(t *testing.T) {
+func TestSpawnAttachmentsLegacy(t *testing.T) {
 	tm := attTeam(t, false)
 	png := uploadPNG(t, tm)
 	zip := putAttachment(t, tm, tm.projectID, "data.zip", "application/zip", []byte("PK\x03\x04"))
 	big := putAttachment(t, tm, tm.projectID, "log.txt", core.TextType, []byte(strings.Repeat("日志行\n", 12000)))
-	tm.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "看日志", "main": "做",
+	tm.lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "看日志",
 		"attachments": []string{png, zip.ID, big.ID}})
-	_, open := expectOpen(t, tm.w, tm.n, "dev-1")
+	_, open := expectOpen(t, tm.w, tm.n, "a1")
 	fm := open.FirstMessage
 	if fm == nil || len(fm.Attachments) != 0 || len(fm.Images) != 1 || fm.Images[0].ID != png || fm.Images[0].MediaType != "image/png" {
 		t.Fatalf("legacy first message images %+v attachments %+v", fm.Images, fm.Attachments)
@@ -243,13 +231,13 @@ func TestAttachmentToolRefusals(t *testing.T) {
 	var other struct{ ID string }
 	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "other"}, &other)
 	foreign := putAttachment(t, tm, other.ID, "x.zip", "application/zip", []byte("PK"))
-	r := tm.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "做", "attachments": []string{foreign.ID}})
+	r := tm.lead.call("spawn_agent", map[string]any{"agent": "dev", "instruction": "x", "attachments": []string{foreign.ID}})
 	if r.Ok || !strings.Contains(text(r), foreign.ID) || !strings.Contains(text(r), "is not in this project") {
 		t.Fatalf("foreign attachment: ok=%v %q", r.Ok, text(r))
 	}
 	mine := putAttachment(t, tm, tm.projectID, "y.zip", "application/zip", []byte("PK"))
 	tm.sql(t, `UPDATE at_attachments SET state = 'expired' WHERE id = $1`, mine.ID)
-	r = tm.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "y", "main": "做", "attachments": []string{mine.ID}})
+	r = tm.lead.call("spawn_agent", map[string]any{"agent": "dev", "instruction": "y", "attachments": []string{mine.ID}})
 	if r.Ok || !strings.Contains(text(r), "附件已过期") {
 		t.Fatalf("expired attachment: ok=%v %q", r.Ok, text(r))
 	}
@@ -258,9 +246,9 @@ func TestAttachmentToolRefusals(t *testing.T) {
 		t.Fatalf("read expired: ok=%v %q", r.Ok, text(r))
 	}
 	var n int
-	_ = store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT count(*) FROM at_tasks WHERE conversation_id = $1`, tm.thread.ID).Scan(&n)
+	_ = store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT count(*) FROM at_agent_runs WHERE thread_id = $1`, tm.thread.ID).Scan(&n)
 	if n != 0 {
-		t.Fatalf("refused assign_task created %d tasks", n)
+		t.Fatalf("refused spawn_agent created %d runs", n)
 	}
 }
 
@@ -402,13 +390,13 @@ func TestForwardRestartsRetention(t *testing.T) {
 // for read_attachment.
 func TestReplyToAttachments(t *testing.T) {
 	tm := attTeam(t, true)
-	tm.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "做", "main": "做"})
-	dev, open := expectOpen(t, tm.w, tm.n, "dev-1")
+	tm.lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "做"})
+	dev, open := expectOpen(t, tm.w, tm.n, "a1")
 	dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: open.SessionID, MsgID: open.FirstMessage.MsgID})
 	pdf := putAttachment(t, tm, tm.projectID, "spec.pdf", core.PDFType, []byte("%PDF-1.4"))
 	call := dev.startCall("ask_lead", `{"question":"规格书在哪？"}`)
 	q := tm.lead.expectSend("规格书在哪")
-	qid := strings.Fields(q.Text)[1] // "[Question q1 from dev-1 …]"
+	qid := strings.Fields(q.Text)[1] // "[Question q1 from a1 …]"
 	if r := newestEvent(t, tm.w, tm.thread.ID, "[Question "+qid, core.EventQuestion); r.ref().QuestionID != qid {
 		t.Fatalf("stored question %+v", r)
 	}

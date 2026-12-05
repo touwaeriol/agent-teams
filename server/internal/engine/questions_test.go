@@ -3,7 +3,6 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -16,7 +15,8 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// team is a running thread with a lead and dev-1 working on t1 (project without a repository).
+// team is a running thread with a lead and a sub-agent a1 of the dev role at work (project
+// without a repository).
 type team struct {
 	w         *world
 	b         *browser
@@ -44,14 +44,14 @@ func teamIn(t *testing.T, w *world) *team {
 	var project struct{ ID string }
 	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "p"}, &project)
 	tm.projectID = project.ID
-	tm.n = w.connect(node.Token, nodetest.Options{})
+	tm.n = w.connect(node.Token, nodetest.Options{Features: runFeatures})
 	tm.b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Work", "brief": "do it"}, &tm.thread)
 	var leadOpen protocol.SessionOpen
 	tm.lead, leadOpen = expectOpen(t, w, tm.n, "lead-1")
 	tm.lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "todo"}}})
-	tm.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "do t1", "main": "做"})
+	tm.lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "do t1"})
 	var open protocol.SessionOpen
-	tm.dev, open = expectOpen(t, w, tm.n, "dev-1")
+	tm.dev, open = expectOpen(t, w, tm.n, "a1")
 	for _, o := range []protocol.SessionOpen{leadOpen, open} {
 		if o.Claude == nil || o.Claude.SystemAppend == nil || !strings.Contains(*o.Claude.SystemAppend, "## Reply language") {
 			t.Fatal("session prompt lacks the reply-language rule")
@@ -80,7 +80,7 @@ func (a *fakeAgent) noResult(callID string) {
 
 // TestBlockingQuestions: a member's ask_user blocks until the user answers through the API;
 // ask_lead blocks until the lead's reply_to; the lead's ask_user does not block and the answer
-// comes back as "[Answer to qN]"; wait_task returns when the subtask finishes.
+// comes back as "[Answer to qN]".
 func TestBlockingQuestions(t *testing.T) {
 	tm := startTeam(t)
 	ask := tm.dev.startCall("ask_user", `{"question":"用哪个 UI 库？","options":["A","B"]}`)
@@ -89,7 +89,7 @@ func TestBlockingQuestions(t *testing.T) {
 	tm.b.must(200, "GET", "/api/projects/"+tm.projectID+"/waiting", nil, &struct {
 		Questions *[]core.QuestionView `json:"questions"`
 	}{&cards})
-	if len(cards) != 1 || !cards[0].Blocking || cards[0].Asker != "dev-1" {
+	if len(cards) != 1 || !cards[0].Blocking || cards[0].Asker != "a1" {
 		t.Fatalf("waiting %+v", cards)
 	}
 	var coord struct {
@@ -219,45 +219,6 @@ func TestReplayFromLastEventID(t *testing.T) {
 	}
 	old := tm.b.stream("/api/projects/"+tm.projectID+"/events?topics=thread", "0")
 	old.wait(t, "thread", `"no":1`)
-}
-
-// TestNudgeThenBlocked: a turn that ends with the task still running gets a reminder; the
-// second adds a schedule_create hint; the third marks the task blocked and tells the lead (§7.3).
-func TestNudgeThenBlocked(t *testing.T) {
-	tm := startTeam(t)
-	ended := func(e *protocol.SessionEvent) {
-		sub, isErr, turns, ms := "success", false, 1, 10
-		usage := json.RawMessage(`{"input_tokens":10,"output_tokens":5}`)
-		cost := 0.01
-		e.ResultSubtype, e.IsError, e.NumTurns, e.DurationMS, e.Usage, e.CostUSD = &sub, &isErr, &turns, &ms, &usage, &cost
-	}
-	tm.dev.event("turn_ended", ended)
-	first := tm.dev.expectSend("[平台提醒] 任务 t1 还没有完成")
-	if strings.Contains(first.Text, "schedule_create") {
-		t.Fatalf("first nudge already hints schedule_create: %q", first.Text)
-	}
-	tm.dev.event("turn_ended", ended)
-	second := tm.dev.expectSend("[平台提醒] 任务 t1 还没有完成")
-	if !strings.Contains(second.Text, "schedule_create") {
-		t.Fatalf("second nudge misses schedule_create hint: %q", second.Text)
-	}
-	tm.dev.event("turn_ended", ended)
-	tm.lead.expectSend("[Task t1 · dev-1 · 需要关注]")
-	var tasks []core.TaskView
-	tm.b.must(200, "GET", "/api/threads/"+tm.thread.ID+"/tasks", nil, &tasks)
-	if len(tasks) != 1 || tasks[0].Status != "blocked" {
-		t.Fatalf("tasks %+v", tasks)
-	}
-	var usage struct {
-		CostUSDEst *float64              `json:"cost_usd_est"`
-		Tokens     struct{ Input int64 } `json:"tokens"`
-	}
-	tm.b.must(200, "GET", "/api/threads/"+tm.thread.ID+"/usage", nil, &usage)
-	if usage.CostUSDEst == nil || *usage.CostUSDEst < 0.029 || usage.Tokens.Input != 30 {
-		t.Fatalf("usage %+v", usage)
-	}
-	tm.b.must(200, "POST", "/api/threads/"+tm.thread.ID+"/tasks/t1/retry", nil, nil)
-	tm.dev.expectSend("[Task t1")
 }
 
 // TestThreadLimitAndPause: threads beyond max_running_threads wait in the queue and start
@@ -532,47 +493,5 @@ func TestLeadReviewGuards(t *testing.T) {
 	}
 	if c := tm.card(t, qid); c.Status != "open" {
 		t.Fatalf("card closed by a refused call: %+v", c)
-	}
-}
-
-// TestDependentsBlockedWhenDepEnds: tasks waiting on a task that is cancelled (or fails) could
-// never start; they and the tasks waiting on them become blocked and the lead is told, instead
-// of sitting in the pool unseen. Tasks with other dependencies are left alone. For the same
-// reason a new task depending on the cancelled one is refused (the text names it and its
-// status), and so is retrying a blocked task while that dependency is still cancelled.
-func TestDependentsBlockedWhenDepEnds(t *testing.T) {
-	tm := startTeam(t)
-	tm.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "do t2 after t1", "main": "做", "depends_on": []string{"t1"}})
-	tm.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "do t3 after t2", "main": "做", "depends_on": []string{"t2"}})
-	tm.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "do t4", "main": "做"})
-	tm.lead.mustCall("cancel_task", map[string]any{"task_id": "t1", "reason": "不做了"})
-	tm.lead.expectSend("依赖它的 t2、t3 已标为 blocked")
-	status := func(id string) string {
-		task, err := core.TaskByID(tm.w.ctx, tm.w.e.Core.Pool, tm.thread.ID, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return task.Status
-	}
-	if got := status("t2") + " " + status("t3"); got != "blocked blocked" {
-		t.Fatalf("dependents after cancelling t1: %s", got)
-	}
-	if got := status("t4"); got == "blocked" {
-		t.Fatalf("t4 has no dependency but is %s", got)
-	}
-
-	r := tm.lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "on a cancelled one", "main": "做", "depends_on": []string{"t4", "t1"}})
-	if r.Ok || !strings.Contains(text(r), "t1（cancelled）") || !strings.Contains(text(r), "已失败或已取消") {
-		t.Fatalf("assign_task on a cancelled dependency = %v %q", r.Ok, text(r))
-	}
-	if code, raw := tm.b.do("POST", "/api/threads/"+tm.thread.ID+"/tasks/t2/retry", nil); code != 409 || !strings.Contains(string(raw), "t1（cancelled）") {
-		t.Fatalf("retrying t2 while t1 is cancelled = %d %s", code, raw)
-	}
-	tm.b.must(200, "POST", "/api/threads/"+tm.thread.ID+"/tasks/t3/retry", nil, nil) // its dependency t2 is blocked, not ended
-	if got := status("t2") + " " + status("t3"); got != "blocked pending" {
-		t.Fatalf("after the refusals: %s", got)
-	}
-	if _, err := core.TaskByID(tm.w.ctx, tm.w.e.Core.Pool, tm.thread.ID, "t5"); !errors.Is(err, core.ErrNotFound) {
-		t.Fatalf("refused task stored: %v", err)
 	}
 }
