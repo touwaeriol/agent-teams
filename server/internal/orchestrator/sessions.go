@@ -477,6 +477,9 @@ func (o *Orchestrator) send(ctx context.Context, tx *core.Tx, s core.AgentSessio
 	if prio == "" {
 		prio = "next"
 	}
+	if d.Interrupt || prio == "now" {
+		o.markInterrupted(ctx, s.ID)
+	}
 	kind := protocol.SessionSendKind(orDefault(d.Kind, "system"))
 	body := protocol.SessionSend{SessionID: protocol.SessionID(s.ID), MsgID: protocol.MsgID(msgID), Text: f.text,
 		Priority: protocol.SessionSendPriority(prio), Kind: &kind, InterruptFirst: d.Interrupt, Images: f.images,
@@ -1192,6 +1195,7 @@ func (o *Orchestrator) Interrupt(ctx context.Context, tx *core.Tx, e core.Employ
 	if err != nil {
 		return err
 	}
+	o.markInterrupted(ctx, s.ID)
 	r := protocol.SessionInterruptReason(reason)
 	_, err = o.gw.Enqueue(ctx, tx, *s.NodeID, nodegw.Command{Type: protocol.TypeSessionInterrupt,
 		Body: protocol.SessionInterrupt{SessionID: protocol.SessionID(s.ID), Reason: &r}, SessionID: s.ID, OpenGen: s.OpenGen})

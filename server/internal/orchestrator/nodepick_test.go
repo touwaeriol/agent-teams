@@ -1,10 +1,12 @@
 package orchestrator
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/touwaeriol/agent-teams/server/internal/kv"
 	"github.com/touwaeriol/agent-teams/server/internal/platform"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -252,6 +254,8 @@ func TestChooseNodeTight(t *testing.T) {
 		{"5 h 86% loses to 5 h 10%", []nodeState{tight("a", 86, "five_hour 86% ≥ 85%"), roomy("b", 10)}, "b"},
 		{"tight loses even to a busier node", []nodeState{tight("a", 86, "five_hour"), func() nodeState { s := roomy("b", 60); s.active = 5; return s }()}, "b"},
 		{"all tight: the lowest load score", []nodeState{tight("a", 97, "weekly"), tight("b", 88, "five_hour")}, "b"},
+		{"a node down for the model loses to a busier one", []nodeState{tight("a", 0, tightModelDown), roomy("b", 70)}, "b"},
+		{"down for the model and nothing else usable: still picked", []nodeState{tight("a", 0, tightModelDown), {id: "b", free: 1 << 20}}, "a"},
 	}
 	for _, c := range cases {
 		if got := chooseNode(nodeState{}, c.cands, false).id; got != c.want {
@@ -280,10 +284,26 @@ func TestStayHonorsThresholds(t *testing.T) {
 		{"the same without stay: the idle node", []nodeState{at("a", 88, "five_hour 88% ≥ 85%"), roomy("b", 0)}, false, "b"},
 		{"96% (hard full): stay moves", []nodeState{at("a", 96, "five_hour 96% ≥ 85%"), roomy("b", 0)}, true, "b"},
 		{"no free slot: stay moves", []nodeState{{id: "a", usable: true, free: 0, used: 10}, roomy("b", 50)}, true, "b"},
+		{"down for the model: stay moves", []nodeState{at("a", 10, tightModelDown), roomy("b", 50)}, true, "b"},
 	}
 	for _, c := range cases {
 		if got := chooseNode(nodeState{id: "a"}, c.cands, c.stay).id; got != c.want {
 			t.Errorf("%s: got %s, want %s", c.name, got, c.want)
 		}
+	}
+}
+
+// TestModelDown: MarkModelDown marks the node for that model only, until ModelDownTTL.
+func TestModelDown(t *testing.T) {
+	ctx := context.Background()
+	o := &Orchestrator{KV: kv.NewMemory()}
+	if err := o.MarkModelDown(ctx, "n1", "claude-fable-5-2"); err != nil {
+		t.Fatal(err)
+	}
+	if !o.modelDown(ctx, "n1", "claude-fable-5-2") {
+		t.Fatal("not down after MarkModelDown")
+	}
+	if o.modelDown(ctx, "n1", "claude-opus-5-5") || o.modelDown(ctx, "n2", "claude-fable-5-2") {
+		t.Fatal("the mark leaks to another model or node")
 	}
 }

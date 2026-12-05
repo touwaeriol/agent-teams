@@ -310,27 +310,15 @@ const (
 // (shared-members.md §4.1): a pass follows.
 func (s *Scheduler) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext) error {
 	e := sc.Employee
-	if e.Tier != "member" {
-		return nil
-	}
-	if e.ProjectMember() {
-		s.kickAfter(tx, e.ProjectID)
-	}
-	task, err := core.SessionTask(ctx, tx, sc)
-	if err != nil || task.Status != "running" {
-		return ignoreMissing(err)
+	task, ok, err := s.runningTask(ctx, tx, sc)
+	if err != nil || !ok {
+		return err
 	}
 	if err := s.autoPush(ctx, tx, e, task); err != nil {
 		return err
 	}
-	if woken, err := core.HasTaskWakeup(ctx, tx, e.ID, task); err != nil || woken {
+	if waiting, err := waitingOnPurpose(ctx, tx, e, task); err != nil || waiting {
 		return err
-	}
-	if waiting, err := core.HasTaskBlockingCard(ctx, tx, e.Name, task); err != nil || waiting {
-		return err
-	}
-	if meeting, err := core.InLiveMeeting(ctx, tx, task); err != nil || meeting {
-		return err // waiting for the other attendees (#93 §5.5)
 	}
 	task, err = core.UpdateTask(ctx, tx, task, map[string]any{"nudges": task.Nudges + 1})
 	if err != nil {
@@ -354,6 +342,36 @@ func (s *Scheduler) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionC
 	}
 	return s.notifyLead(ctx, tx, th, fmt.Sprintf("[Task %s · %s · 需要关注] 累计 %d 次回合结束都没有调用 complete_task，任务已标为 blocked。",
 		task.ID, e.Name, task.Nudges))
+}
+
+// runningTask is the member's running task an ended turn of sc concerns (ok false: not a member,
+// or no running task). A project member's ended turn may free it for a task of another thread
+// (shared-members.md §4.1): a pass follows.
+func (s *Scheduler) runningTask(ctx context.Context, tx *core.Tx, sc core.SessionContext) (core.Task, bool, error) {
+	e := sc.Employee
+	if e.Tier != "member" {
+		return core.Task{}, false, nil
+	}
+	if e.ProjectMember() {
+		s.kickAfter(tx, e.ProjectID)
+	}
+	task, err := core.SessionTask(ctx, tx, sc)
+	if err != nil || task.Status != "running" {
+		return task, false, ignoreMissing(err)
+	}
+	return task, true, nil
+}
+
+// waitingOnPurpose: an active wake-up bound to the task, an open blocking card on it, or a meeting
+// that gathers or talks (#93 §5.5) explains the member's ended turn: nothing is counted.
+func waitingOnPurpose(ctx context.Context, tx *core.Tx, e core.Employee, task core.Task) (bool, error) {
+	if woken, err := core.HasTaskWakeup(ctx, tx, e.ID, task); err != nil || woken {
+		return woken, err
+	}
+	if waiting, err := core.HasTaskBlockingCard(ctx, tx, e.Name, task); err != nil || waiting {
+		return waiting, err
+	}
+	return core.InLiveMeeting(ctx, tx, task)
 }
 
 // ResumeBlocked returns a member's TurnEnded-blocked task to running and resets nudges when the
@@ -403,9 +421,15 @@ func (s *Scheduler) SessionLost(ctx context.Context, tx *core.Tx, sc core.Sessio
 	if err != nil {
 		return ignoreMissing(err)
 	}
+	return s.release(ctx, tx, task, sc.Employee.Name, sc.Employee.Name+" 的会话崩溃了")
+}
+
+// release returns the task of a member whose session is gone to the pool with an attempt counted
+// (failOrRetry; failed after MaxAttempts); a group candidate fails instead (loseGroupWork).
+func (s *Scheduler) release(ctx context.Context, tx *core.Tx, task core.Task, who, reason string) error {
 	if core.GroupWork(task) {
-		return s.loseGroupWork(ctx, tx, task, sc.Employee.Name)
+		return s.loseGroupWork(ctx, tx, task, who)
 	}
-	_, err = s.failOrRetry(ctx, tx, task, sc.Employee.Name+" 的会话崩溃了")
+	_, err := s.failOrRetry(ctx, tx, task, reason)
 	return err
 }

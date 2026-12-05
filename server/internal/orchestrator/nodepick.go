@@ -254,6 +254,9 @@ func (o *Orchestrator) nodeStates(ctx context.Context, tx *core.Tx, cands []stor
 			st.active = active
 			st.used = quotaUsed(ru, model, now)
 			st.tight = quotaTight(ru, model, now, limits)
+			if o.modelDown(ctx, n.ID, model) {
+				st.tight = tightModelDown
+			}
 		}
 		out = append(out, st)
 	}

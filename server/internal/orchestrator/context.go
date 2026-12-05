@@ -45,6 +45,9 @@ func (o *Orchestrator) ClearSession(ctx context.Context, tx *core.Tx, s core.Age
 // wireCloseReason is the session.close reason the node is sent: daemons older than
 // context_clear (no session_compact) get switch_thread, which they treat the same way.
 func wireCloseReason(ctx context.Context, q core.DB, nodeID, reason string) string {
+	if reason == CloseRuntimeError {
+		return string(protocol.SessionCloseReasonNodeMove) // the protocol has no runtime_error
+	}
 	if reason != CloseContextClear {
 		return reason
 	}
