@@ -149,7 +149,10 @@
   "{label}{n}{n2}": "{label}{n}{n2}",
   "{label}「{title}」{n}通过，按这个做。": "{label} \"{title}\" {n}approved; go ahead.",
   "{last_started_at}，用时 {durationText}": "{last_started_at}, took {durationText}",
-  "{line}，还有 {open} 个小任务没结束": "{line}; {open} subtasks still open",
+  "{line}，还有 {work}没结束": "{line}; {work} still open",
+  "{n} 个小任务": "{n} subtasks",
+  "{n} 个子代理": "{n} sub-agents",
+  "等子代理完成（{n} 个在跑）": "Waiting for sub-agents ({n} running)",
   "{list} 不支持原生加载技能": "{list} cannot load skills natively",
   "{memory_files} 个（需要时按名字读取）": "{memory_files} (read by name when needed)",
   "{memory_index_chars} 字": "{memory_index_chars} chars",
@@ -950,7 +953,7 @@
   "唤醒 {name}（任务 {task}，任务结束即取消）": "wakes {name} (task {task}, cancelled when it ends)",
   "唤醒 {s}": "Wakes {s}",
   "唤醒中": "Waking up",
-  "唤醒子代理 {name}（子代理结束即取消）": "wakes sub-agent {name} (cancelled when the sub-agent ends)",
+  "唤醒子代理 {name}（子代理结束即取消）": "Wakes sub-agent {name} (cancelled when the sub-agent ends)",
   "唤醒统筹": "wakes the coordinator",
   "四": "Thu",
   "回到底部": "Back to bottom",
@@ -2859,7 +2862,6 @@
   "以评分最高的候选为底，吸收其他候选的长处，合进讨论串分支": "Take the best-scored candidate as the base, adopt the others' strengths and merge it into the thread branch",
   "任务机制下线时（迁移 00830）取消了未完成的任务：关掉旧的常驻成员会话，给每个受影响讨论串的组长发一条通知，每个讨论串只发一次": "When the task mechanism was retired (migration 00830), unfinished tasks were cancelled: closes the old resident member sessions and tells the lead of each affected thread once",
   "任务机制已下线，成员的唤醒取消": "The task mechanism was retired: the member wake-up is cancelled",
-  "唤醒子代理 {name}（子代理结束即取消）": "Wakes sub-agent {name} (cancelled when the sub-agent ends)",
   "推进 merge_branch 的 CI 关卡、PR 和 CI 状态；有合并提示时立即运行": "Advances merge_branch CI gates, pull requests and CI status; runs at once on a merge hint",
   "讨论串还没有生成讨论串分支：还没有用 merge_branch 合并子代理的改动；如果不需要代码改动，请直接调用 finish(summary) 收尾": "The thread has no thread branch yet: no sub-agent change was merged with merge_branch; if no code change is needed, call finish(summary) to wrap up"
 }

@@ -1,6 +1,9 @@
 package core
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // ThreadPhase is a thread's state as the page shows it (web/src/lib/phase.ts threadPhase, the one
 // place the panel, the open thread and the coordinator cards read): the coordinator's
@@ -31,7 +34,7 @@ var pauseNotes = map[string]string{"user": "用户暂停了", "rate_limit": "Cla
 // PhaseOf works out a thread's phase in threadPhase's order. A session's thread (Solo) is
 // resolved (已解决) when done and finished (已完成) instead of reading / replied. mergesActive is the number of active
 // merge queue entries (not in the view): a thread whose PRs are merged but that waits for its
-// tasks or its merge queue says so, which the page shows only as 等成员处理任务.
+// tasks, sub-agent runs or its merge queue says so, which the page shows only as 等成员处理任务.
 func PhaseOf(v ThreadView, mergesActive int) ThreadPhase {
 	ph := func(id, label, note string) ThreadPhase { return ThreadPhase{ID: id, Label: label, Note: note} }
 	switch v.Status {
@@ -87,17 +90,18 @@ func PhaseOf(v ThreadView, mergesActive int) ThreadPhase {
 		if v.PRState == "merged" {
 			note = "PR 已合并，等收尾"
 		}
-		if v.Counts.TasksOpen > 0 {
-			note += fmt.Sprintf("；还有 %d 个小任务没结束，结束后才会收尾", v.Counts.TasksOpen)
+		if w := openWork(v.Counts); w != "" {
+			note += "；还有 " + w + "没结束，结束后才会收尾"
 		}
 		return ph("checks", "进行中", note)
 	}
 	if v.PRState == "merged" {
+		w := openWork(v.Counts)
 		switch {
-		case v.Counts.TasksOpen > 0 && mergesActive > 0:
-			return ph("merged_waiting", "进行中", fmt.Sprintf("PR 已合并，等 %d 个未完成的小任务和合并队列清空后收尾", v.Counts.TasksOpen))
-		case v.Counts.TasksOpen > 0:
-			return ph("merged_waiting", "进行中", fmt.Sprintf("PR 已合并，等 %d 个未完成的小任务结束后收尾", v.Counts.TasksOpen))
+		case w != "" && mergesActive > 0:
+			return ph("merged_waiting", "进行中", "PR 已合并，等 "+w+"结束、合并队列清空后收尾")
+		case w != "":
+			return ph("merged_waiting", "进行中", "PR 已合并，等 "+w+"结束后收尾")
 		case mergesActive > 0:
 			return ph("merged_waiting", "进行中", "PR 已合并，等合并队列清空后收尾")
 		}
@@ -111,6 +115,9 @@ func PhaseOf(v ThreadView, mergesActive int) ThreadPhase {
 	lead := leadOf(v)
 	if v.Counts.TasksOpen > 0 {
 		return ph("tasks", "进行中", fmt.Sprintf("等成员处理任务（%d 个未完成）", v.Counts.TasksOpen))
+	}
+	if v.Counts.RunsOpen > 0 {
+		return ph("runs", "进行中", fmt.Sprintf("等子代理完成（%d 个在跑）", v.Counts.RunsOpen))
 	}
 	if note := leadDownNote(lead); note != "" {
 		return ph("lead_down", "等你处理", note)
@@ -133,6 +140,19 @@ func PhaseOf(v ThreadView, mergesActive int) ThreadPhase {
 		return ph("reading", "进行中", "组长正在阅读任务")
 	}
 	return ph("replied", "等你处理", "组长已回复，等用户回复")
+}
+
+// openWork names the work still open that holds the thread's end, small tasks and sub-agent runs
+// ("" when none; web phase.ts openWork).
+func openWork(c ThreadCounts) string {
+	var parts []string
+	if c.TasksOpen > 0 {
+		parts = append(parts, fmt.Sprintf("%d 个小任务", c.TasksOpen))
+	}
+	if c.RunsOpen > 0 {
+		parts = append(parts, fmt.Sprintf("%d 个子代理", c.RunsOpen))
+	}
+	return strings.Join(parts, "、")
 }
 
 // Active reports a thread that is going (running, waiting or review).

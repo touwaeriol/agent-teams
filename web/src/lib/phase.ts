@@ -56,6 +56,8 @@ export type PhaseId =
   | "working"
   /** Running, nobody working here, but small tasks are still open (to be claimed, claimed, in review or merging; or the member is busy elsewhere). */
   | "tasks"
+  /** Running, nobody working here, but sub-agent runs the lead spawned are still going (queued, starting, running or interrupted). */
+  | "runs"
   /** Running, nothing else going, and the lead has not said anything yet: it is reading the brief. */
   | "reading"
   /** Running, nothing else going, the lead's session waits for a free slot on its node. */
@@ -90,15 +92,26 @@ export const awaitsAcceptance = (t: Pick<ThreadView, "status" | "merge_policy" |
 
 export const REVIEW_LINE: Record<ThreadView["merge_policy"], string> = { pr: $t("等检查通过"), auto: $t("检查通过后自动合并"), manual: $t("等你验收") };
 
-/** The review line, plus the small tasks that still hold the thread's end (they keep it in review after the checks pass). */
+/** The review line, plus the small tasks and sub-agent runs that still hold the thread's end (they keep it in review after the checks pass). */
 export function reviewLine(t: Pick<ThreadView, "merge_policy" | "counts"> & { pr_state?: string | null }): string {
   const line = t.pr_state === "merged" ? $t("已合并，等组长收尾") : (REVIEW_LINE[t.merge_policy] ?? REVIEW_LINE.pr);
-  const open = openTasks(t);
-  return open > 0 ? $t("{line}，还有 {open} 个小任务没结束", { line, open }) : line;
+  const work = openWork(t);
+  return work ? $t("{line}，还有 {work}没结束", { line, work }) : line;
+}
+
+/** The small tasks and sub-agent runs still open, named ("" when none; server core/phase.go openWork). */
+export function openWork(t: Pick<ThreadView, "counts">): string {
+  const tasks = openTasks(t);
+  const runs = openRuns(t);
+  const parts = [tasks > 0 ? $t("{n} 个小任务", { n: tasks }) : "", runs > 0 ? $t("{n} 个子代理", { n: runs }) : ""];
+  return parts.filter(Boolean).join($t("、"));
 }
 
 /** Small tasks not finished yet (older servers without tasks_open: everything not done). */
 export const openTasks = (t: Pick<ThreadView, "counts">): number => t.counts.tasks_open ?? Math.max(0, t.counts.tasks_total - t.counts.tasks_done);
+
+/** Sub-agent runs not in a final state (older servers without runs_open: none). */
+export const openRuns = (t: Pick<ThreadView, "counts">): number => t.counts.runs_open ?? 0;
 
 const PAUSE_REASONS: Record<string, string> = { user: $t("已暂停"), rate_limit: $t("Claude 使用限额用完，已暂停") };
 
@@ -139,7 +152,8 @@ const phase = (id: PhaseId, group: ListGroupId, mark: RowMark, note: string, lab
  * reminded to finish (finish_ready_at, not sessions; 进行中: only the lead, the user or the
  * coordinator end a thread — unless the lead is down, then 等你处理); status waiting; queued;
  * paused; review under pr / auto (进行中, waiting on checks); running with someone working here
- * (进行中); running with small tasks still open (进行中, members handle them); then, with nothing
+ * (进行中); running with small tasks still open (进行中, members handle them); running with
+ * sub-agent runs still going (进行中: the lead's turn ended after spawn_agent); then, with nothing
  * else going, by the lead's own state: offline or crashed (等你处理: nothing moves until the user
  * looks at the node), queued for a slot (进行中: it comes up by itself), waiting on someone else
  * (进行中); it has not spoken yet (进行中: reading the brief); else it replied and stopped (等你处理).
@@ -163,6 +177,7 @@ export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>):
   if (t.status === "review") return phase("checks", "active", "working", reviewLine(t));
   if (t.members.some(workingHere)) return phase("working", "active", "working", liveLine(t) || $t("进行中"));
   if (openTasks(t) > 0) return phase("tasks", "active", "working", $t("等成员处理任务"));
+  if (openRuns(t) > 0) return phase("runs", "active", "working", $t("等子代理完成（{n} 个在跑）", { n: openRuns(t) }));
   if (down) return phase("lead_down", "waiting", "wait", down);
   switch (lead?.status?.state) {
     case "queued":
@@ -197,6 +212,7 @@ export function phaseLine(t: PhaseInput): { text: string; spin: boolean } | null
     case "working":
       return leadLine() ?? { text: $t("成员正在干活…"), spin: true };
     case "tasks":
+    case "runs":
     case "lead_waiting":
       return { text: p.note, spin: true };
     case "reading":

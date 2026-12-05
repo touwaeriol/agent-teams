@@ -150,6 +150,8 @@ export interface ThreadCounts {
   tasks_done: number;
   /** Small tasks not finished yet (not done, failed or cancelled); older servers leave it out. */
   tasks_open?: number;
+  /** Sub-agent runs not in a final state (queued, starting, running or interrupted); older servers leave it out. */
+  runs_open?: number;
   main_total: number;
   main_done: number;
   /** Deliverables the thread published (older servers leave it out). */
