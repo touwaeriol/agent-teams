@@ -30,7 +30,10 @@ export interface SessionRecord {
   pdf_budget?: { sdk_session_id: string; used: number };
   /** Opened while the node was draining: not started yet (manager.defer), with the messages held for it. */
   deferred?: { held: SessionSend[] };
-  /** Messages held for a released session while the node drained (manager.deliver), delivered after the drain or restart. */
+  /**
+   * Messages held for a released session while the node drained (manager.deliver), delivered after the
+   * drain or restart; first the ones pushed into a running turn and not yet consumed (Session.pushed).
+   */
   held?: SessionSend[];
   /** The last tool call of a turn that was running and whose cut was not reported yet (a SIGKILL'd daemon reports it on load). */
   cut?: Cut;
@@ -55,6 +58,11 @@ export class Session implements SessionSink {
   state: State = "closed";
   released = false;
   held: SessionSend[] = [];
+  /**
+   * Messages pushed into a running turn that the turn may not have consumed yet (a cut or killed turn
+   * drops them): back into held when the session parks or the daemon restarts, cleared when the turn ends.
+   */
+  pushed: SessionSend[] = [];
   /** Opened while the node drained: the runtime starts (and session.opened goes out) when the drain ends or after the restart. */
   deferred = false;
   watching = false;
@@ -129,7 +137,7 @@ export class Session implements SessionSink {
       ...(this.taskAnchor ? { anchor: this.taskAnchor } : {}),
       ...(this.compacts.size ? { compacting: [...this.compacts] } : {}),
       ...(this.pdfBudget ? { pdf_budget: this.pdfBudget } : {}),
-      ...(this.deferred ? { deferred: { held: this.held } } : this.held.length ? { held: this.held } : {}),
+      ...(this.deferred ? { deferred: { held: this.held } } : this.held.length || this.pushed.length ? { held: [...this.pushed, ...this.held] } : {}),
       ...(this.cut ? { cut: this.cut } : {}),
     };
   }

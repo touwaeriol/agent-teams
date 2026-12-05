@@ -407,8 +407,10 @@ export class SessionManager implements SessionHost {
         if (attempt < 2) continue;
         throw new Error("the session stopped before the message could be delivered");
       }
+      const into = driver.busy;
       const r = await driver.push({ msg_id: body.msg_id, text, priority: body.priority ?? "next", ...(images.length ? { images } : {}) });
-      if (trial.used !== budget.used) {
+      if (into) s.pushed.push(body);
+      if (into || trial.used !== budget.used) {
         budget.used = trial.used;
         this.persist(s);
       }
@@ -773,6 +775,7 @@ export class SessionManager implements SessionHost {
 
   private async park(s: Session): Promise<void> {
     await this.stop(s, "process_restarted");
+    this.reclaimPushed(s);
     s.leaveTurn("parked");
     this.persist(s);
   }
@@ -786,8 +789,22 @@ export class SessionManager implements SessionHost {
     this.freeSlot(s);
   }
 
+  /**
+   * Messages pushed into a turn that stopped before it consumed them go back to the front of held; the
+   * transcript check skips those the runtime did absorb (a queued_command attachment, a user line).
+   */
+  private reclaimPushed(s: Session): void {
+    if (!s.pushed.length) return;
+    s.held.unshift(...s.pushed.splice(0));
+    s.checkTranscript = true;
+  }
+
   onTurn(s: Session, running: boolean): void {
     if (!s.driver) return;
+    if (!running && s.pushed.length) {
+      s.pushed = []; // the turn ended normally: it consumed them
+      this.persist(s);
+    }
     if (!running) s.crashes = 0;
     s.setState(running ? "turn_running" : "active");
     if (!running) this.d.onTurnEnd?.(s);
@@ -802,6 +819,8 @@ export class SessionManager implements SessionHost {
     this.d.onDriverGone?.(s.id);
     s.cancelPending("process_restarted", "process_restarted");
     this.freeSlot(s);
+    this.reclaimPushed(s);
+    if (s.released && s.held.length) this.releaseHeld(s); // the delivery starts the runtime again (or holds them while draining)
     void this.restartAfterCrash(s, err);
   }
 
