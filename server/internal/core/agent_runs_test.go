@@ -3,13 +3,15 @@ package core
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // TestAgentRuns: handles count per thread, read-only runs get no branch, reads are scoped by user,
 // the state machine refuses illegal moves and a stale status, final statuses stamp finished_at and
-// rework (completed → running) clears it and delivered_at; slots count the active runs.
+// rework (completed → running) clears it and delivered_at; slots count only the busy runs (not the
+// queued ones), and going back to the queue clears the timeout.
 func TestAgentRuns(t *testing.T) {
 	w := newStaffWorld(t)
 	w.ensure(lead(), member("dev", 1))
@@ -55,14 +57,20 @@ func TestAgentRuns(t *testing.T) {
 		t.Fatalf("queued → completed: %v", err)
 	}
 	node := "n1"
-	started, err := move(a1, RunStarting, RunChange{NodeID: &node})
-	if err != nil || started.StartedAt == nil || started.NodeID == nil || *started.NodeID != "n1" {
+	deadline := time.Now().Add(time.Hour)
+	started, err := move(a1, RunStarting, RunChange{NodeID: &node, TimeoutAt: &deadline})
+	if err != nil || started.StartedAt == nil || started.NodeID == nil || *started.NodeID != "n1" || started.TimeoutAt == nil {
 		t.Fatalf("start %+v %v", started, err)
+	}
+	if requeued, err := move(started, RunQueued, RunChange{}); err != nil || requeued.TimeoutAt != nil {
+		t.Fatalf("back to the queue keeps its deadline %+v %v", requeued, err)
+	} else if started, err = move(requeued, RunStarting, RunChange{TimeoutAt: &deadline}); err != nil {
+		t.Fatalf("restart %v", err)
 	}
 	if _, err := move(a1, RunRunning, RunChange{}); err != ErrConflict {
 		t.Fatalf("stale status accepted: %v", err)
 	}
-	if p, th, err := ActiveRunCounts(w.ctx, w.s.Pool, "u1", "p1", a.ID); err != nil || p != 3 || th != 2 {
+	if p, th, err := ActiveRunCounts(w.ctx, w.s.Pool, "u1", "p1", a.ID); err != nil || p != 1 || th != 1 {
 		t.Fatalf("slots %d %d %v", p, th, err)
 	}
 	running, _ := move(started, RunRunning, RunChange{})
@@ -81,6 +89,12 @@ func TestAgentRuns(t *testing.T) {
 	}
 	if list, _ := ListAgentRuns(w.ctx, w.s.Pool, "u1", a.ID, RunFilter{}); len(list) != 2 || list[0].Handle != "a1" {
 		t.Fatalf("thread list %+v", list)
+	}
+	for range 9 {
+		spawn(b, true)
+	}
+	if list, _ := ListAgentRuns(w.ctx, w.s.Pool, "u1", b.ID, RunFilter{}); len(list) != 10 || list[1].Handle != "a2" || list[9].Handle != "a10" {
+		t.Fatalf("handle order %+v", list)
 	}
 }
 
