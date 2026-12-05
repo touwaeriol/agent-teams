@@ -294,27 +294,30 @@ schema 已提交（`protocol/schemas/tools/*.json`，生成类型 `protocol.Spaw
 |---|---|---|---|
 | GET `/api/threads/{tid}/agents` | 讨论串的 run 列表（handle 顺序） | query `status`（可多值）、`group` | `{items: AgentRunView[]}` |
 | GET `/api/threads/{tid}/agents/{handle}` | run 详情 | — | `AgentRunDetail` |
-| POST `/api/threads/{tid}/agents/{handle}/message` | 用户给 run 发消息，作者是用户，同时抄送组长（"[用户 → a17] …"） | `{content: string(1..50000), attachments?: string[]}` | 202 `MessageView` |
+| POST `/api/threads/{tid}/agents/{handle}/message` | 用户给 run 发消息，作者是用户，同时抄送组长（"[用户 → a17] …"） | `{content: string(1..50000), attachments?: string[]}` | 202 `AgentRunView`（引擎的 Message 只返回 run） |
 | POST `/api/threads/{tid}/agents/{handle}/cancel` | 取消（ConfirmAction），通知组长 | `{reason?: string}` | 200 `AgentRunView` |
-| PATCH `/api/projects/{pid}` | 项目设置：在现有 `ProjectUpdate` 上加 `agent_runs_per_thread *int(1..50)`；`ProjectView` 加同名字段 | 现有 | 现有 |
+| PATCH `/api/projects/{pid}` | 项目设置：在现有 `ProjectUpdate` 上加 `agent_runs_per_thread *int(1..50)`（一个讨论串同时运行的上限，超出排队）；`ProjectView` 加同名字段 | 现有 | 现有 |
+| GET `/api/projects/{pid}/office` | 办公室快照加 `runs: OfficeRun[]`（未结束的 run：handle、def_kind、def_name、thread_no、status），工位标签 `dev · a17` | 现有 | 现有 |
 
 ```ts
 AgentRunView {
   id, handle, title, def_kind: "employee"|"role", def_name, runtime, model, node_id, node_name,
-  status: AgentRunStatus, queue_reason, group, branch, read_only, progress,
+  status: AgentRunStatus, queue_reason, group, branch, merged, read_only, progress,
   session_id,               // 会话流用：GET /api/sessions/{sid}/stream（现有，SessionContextOf 已认 run）
   timeout_min, timeout_at, attempts, error_kind,
-  created_at, started_at, finished_at
+  created_at, started_at, finished_at,
+  result?: AgentResult      // 有结果（定稿或 report_result 写入）时才有：卡片显示 sha、checks 通过数
 }
-AgentRunDetail = AgentRunView & { instruction, repos: {repo, base, base_sha}[], inputs, result: AgentResult | null, output_tail: string }
+// node_name：节点名；merged：merge_branch 已把 run 分支合进讨论串分支（at_merge_queue 里 head_branch = run 分支、status = merged）
+AgentRunDetail = AgentRunView & { instruction, repos: {repo, base, base_sha}[], inputs, output_tail: string }
 ```
 
 - 会话流：复用现有 `GET /api/sessions/{sid}/stream`（实时增量）+ `GET /api/threads/{tid}/activity`（加可选 query `actor`，run 的活动 actor = handle）+ 详情里的 `output_tail`。不新建会话视图接口。
 - 实时更新：项目 SSE 的 `agent_run` 事件（payload `{thread_id, handle, status, run_id}`）→ 失效列表和详情查询；结果消息走现有 `message`。
-- 错误：`agentrun.ErrFinal` 409、`ErrUnknownAgent` 404、`core.ErrNotFound` 404。handler 只解析、授权、映射错误，规则在 agentrun。
-- 网页：新目录 `web/src/components/app/agents/`（`AgentsView.vue` 面板、`AgentCard.vue`、`agents.ts` 纯逻辑 + vitest：状态分组、时长、排序、徽标计数）。子代理面板直接**取代**讨论串详情里的任务面板（沿用 #116 的折叠位置）；历史讨论串（有 `at_tasks` 记录的）另显示只读的旧任务列表（现有 `GET /api/threads/{tid}/tasks` 保留只读，TasksView 去掉所有操作按钮）。卡片：状态点、handle、标题、定义 · runtime · 模型、节点、时长、进度、操作（查看输出 → 侧滑会话流；发消息 → 侧滑底部输入框；取消 → ConfirmAction）。移动端：底部抽屉，长按菜单放操作。系统事件 `type: "agent"` 在 `SystemEvent.vue` 里显示成可折叠的一行（点 handle 打开对应卡片）。
+- 错误：`agentrun.ErrFinal` 409、`ErrUnknownAgent` 404、`core.ErrNotFound` 404、`core.ErrConflict` 409。引擎通过 `orchapi.RunOps`（Get/Message/Cancel）注入：`orchapi.New(...).WithRuns(e.Runs)`（wire.go 和 engine 测试 harness），没注入时 message/cancel 返回 503。handler 只解析、授权、映射错误，规则在 agentrun。
+- 网页：新目录 `web/src/components/app/agents/`（`AgentsView.vue` 面板、`AgentCard.vue`、`agents.ts` 纯逻辑 + vitest：状态分组、时长、排序、徽标计数）。子代理面板直接**取代**讨论串详情里的任务面板（⋯ 菜单和视图弹窗的"子代理"页；有 run 在跑或排队时，头部有一个子代理胶囊，手机上在输入框上方和定时器胶囊并排，不占高度）；历史讨论串（有 `at_tasks` 记录的）另显示只读的旧任务列表（现有 `GET /api/threads/{tid}/tasks` 保留只读，TasksView 去掉所有操作按钮）。卡片：状态点、handle、标题、定义 · runtime · 模型、节点、时长、进度、操作（查看输出 → 侧滑会话流；发消息 → 侧滑底部输入框；取消 → ConfirmAction）。移动端：底部抽屉，卡片只显示状态点、标题、时长、节点，长按菜单放操作。已结束（失败、取消、超时）的 run 不显示"发消息"。系统事件 `type: "agent"` 在 `SystemEvent.vue` 里显示成可折叠的一行，展开后"查看 a17"打开对应 run 的输出面板。
 - 设置：项目设置页加"单讨论串子代理上限"数字框（默认 8）。
-- 文案都走 i18n（中英文）。
+- 文案都走 i18n（中、英、韩、日）。
 
 ## 8. 分支和工作区
 

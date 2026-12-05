@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The thread's side views, opened from the ⋯ menu over the chat: 任务 (main tasks with their
-// small tasks), 交付物 (PRs, merge queue, CI and published deliverables) and 成员 (who is in
+// The thread's side views, opened from the ⋯ menu over the chat: 子代理 (the sub-agent runs; an
+// old thread's tasks, read only), 交付物 (PRs, merge queue, CI and published deliverables) and 成员 (who is in
 // the thread, where they run, stop buttons). The chat itself stays conversation only.
 import AdaptiveSheet from "@/components/common/AdaptiveSheet.vue";
 import { $t } from "@/i18n";
@@ -12,10 +12,11 @@ import { cn } from "@/lib/utils";
 import { THREAD_VIEWS, type ThreadViewId } from "../threadMenu";
 import DeliverablesView from "./DeliverablesView.vue";
 import MembersView from "./MembersView.vue";
-import TasksView from "./TasksView.vue";
+import AgentsView from "../agents/AgentsView.vue";
 
-const props = defineProps<{ pid: string; thread: ThreadView; view: ThreadViewId | null }>();
-const emit = defineEmits<{ view: [view: ThreadViewId | null] }>();
+/** focusAgent: a run to open in the 子代理 view (an agent event's handle); `focused` once it is open. */
+const props = defineProps<{ pid: string; thread: ThreadView; view: ThreadViewId | null; focusAgent?: string | null }>();
+const emit = defineEmits<{ view: [view: ThreadViewId | null]; focused: [] }>();
 const form = useSheetForm();
 const dialog = computed(() => form.value === "dialog");
 const open = computed({ get: () => props.view !== null, set: (o: boolean) => !o && emit("view", null) });
@@ -41,7 +42,7 @@ const tab = (id: ThreadViewId) => cn("h-9 border-b-2 px-2 text-[13px]", props.vi
         </nav>
       </div>
       <div class="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-        <TasksView v-if="view === 'tasks'" :thread="thread" />
+        <AgentsView v-if="view === 'agents'" :thread="thread" :focus="focusAgent" @focused="emit('focused')" />
         <DeliverablesView v-else-if="view === 'deliverables'" :pid="pid" :thread="thread" />
         <MembersView v-else-if="view === 'members'" :thread="thread" />
       </div>

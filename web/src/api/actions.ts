@@ -3,7 +3,7 @@
 import { client, unwrap } from "./client";
 import { attachmentsField } from "@/lib/images";
 import type { components } from "./schema";
-import type { AskChoice, GitCredentialView, GitRepoView, GitTestResult, MainTaskStatus, NodeRecheck, ProjectServersView, ServerView, UsageRefresh } from "./views";
+import type { AskChoice, GitCredentialView, GitRepoView, GitTestResult, NodeRecheck, ProjectServersView, ServerView, UsageRefresh } from "./views";
 
 type S = components["schemas"];
 
@@ -106,10 +106,9 @@ export const threads = {
   complete: (tid: string, summary?: string) =>
     unwrap(client.POST("/api/threads/{tid}/complete", { params: { path: { tid } }, body: summary ? { summary } : {} })),
   remove: (tid: string) => unwrap(client.DELETE("/api/threads/{tid}", { params: { path: { tid } } })),
-  setMainTask: (tid: string, mid: string, status: MainTaskStatus) =>
-    unwrap(client.PATCH("/api/threads/{tid}/main-tasks/{mid}", { params: { path: { tid, mid } }, body: { status } })),
-  cancelTask: (tid: string, task: string) => unwrap(client.POST("/api/threads/{tid}/tasks/{task}/cancel", { params: { path: { tid, task } } })),
-  retryTask: (tid: string, task: string) => unwrap(client.POST("/api/threads/{tid}/tasks/{task}/retry", { params: { path: { tid, task } } })),
+  messageAgent: (tid: string, handle: string, content: string) =>
+    unwrap(client.POST("/api/threads/{tid}/agents/{handle}/message", { params: { path: { tid, handle } }, body: { content } })),
+  cancelAgent: (tid: string, handle: string) => unwrap(client.POST("/api/threads/{tid}/agents/{handle}/cancel", { params: { path: { tid, handle } }, body: {} })),
   interruptMember: (tid: string, name: string) =>
     unwrap(client.POST("/api/threads/{tid}/members/{name}/interrupt", { params: { path: { tid, name } } })),
   messageMember: (tid: string, name: string, content: string) =>

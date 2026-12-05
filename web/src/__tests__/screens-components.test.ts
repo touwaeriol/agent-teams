@@ -111,11 +111,11 @@ describe("ThreadDetail", () => {
 
 describe("ThreadViewDialog", () => {
   it("switches views with the tabs and closes to the chat", async () => {
-    stubApi({ "/tasks": [], "/merge-queue": [], "/checks": [], "/deliverables": { items: [], storage_bytes: 0 }, "/roles": { roles: [] }, "/questions": [] });
-    const w = mountWith(ThreadViewDialog, { pid: "p1", thread: thread(12), view: "tasks" });
+    stubApi({ "/agents": { items: [] }, "/tasks": [], "/merge-queue": [], "/checks": [], "/deliverables": { items: [], storage_bytes: 0 }, "/roles": { roles: [] }, "/questions": [] });
+    const w = mountWith(ThreadViewDialog, { pid: "p1", thread: thread(12), view: "agents" });
     await flushPromises();
     const tabs = Array.from(document.body.querySelectorAll<HTMLButtonElement>("nav[aria-label=讨论串视图] button"));
-    expect(tabs.map((b) => b.textContent?.trim())).toEqual(["任务", "交付物", "成员"]);
+    expect(tabs.map((b) => b.textContent?.trim())).toEqual(["子代理", "交付物", "成员"]);
     expect(tabs[0].getAttribute("aria-pressed")).toBe("true");
     tabs[2].click();
     expect(w.emitted("view")?.[0]).toEqual(["members"]);

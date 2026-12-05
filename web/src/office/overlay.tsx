@@ -167,7 +167,7 @@ function StripMore({ scene, actors, focus }: OverlayProps) {
   return <>{out}</>;
 }
 
-/** `#18 · t5` on a member's own desk while it works on a task (wherever it is right now). */
+/** `dev · a17` on a member's own desk while runs of it work (wherever it is right now). */
 function DeskTags({ scene, actors, focus }: OverlayProps) {
   const l = scene.layout;
   const byId = new Map(actors.map((a) => [a.id, a]));
@@ -180,7 +180,7 @@ function DeskTags({ scene, actors, focus }: OverlayProps) {
       <span
         key={d.key}
         style={sx({
-          position: "absolute", left: d.tag[0], top: d.tag[1], transform: "translateX(-50%)", padding: "0 3px", whiteSpace: "nowrap", background: scene.threadColors.get(a.thread!) ?? token(l, "labelDark"),
+          position: "absolute", left: d.tag[0], top: d.tag[1], transform: "translateX(-50%)", padding: "0 3px", whiteSpace: "nowrap", background: scene.threadColors.get(a.employee.runs?.[0]?.thread_no ?? a.thread!) ?? token(l, "labelDark"),
           color: token(l, "labelText"), fontFamily: font(l, "label"), fontSize: 8, lineHeight: "11px", opacity: dimFor(l, focus, a.thread),
         })}
       >
@@ -466,7 +466,7 @@ function ActorTag({ actor: a, scene, looks, focus, selected, registerActor, onSe
   const ax = ch.anchor?.x ?? (ch.width * ch.pixel) / 2;
   const tagBg = colorOr(tag?.bg ?? "@tag", { ...ctxOf(l), slots: look.slots }, look.look.color);
   const work = workTag(a);
-  // Seated, the desk (its own `#18 · t5` tag, or the thread's table) says what it works for; away, the name tag does.
+  // Seated, the desk (its own `dev · a17` tag, or the thread's table) says what it works for; away, the name tag does.
   const away = Boolean(work) && !a.atDesk;
   const label = $t("{name}，{n}{n2}{n3}", { name: a.employee.name, n: work ? $t("在 {work} ", { work }) : "", n2: STATE_LABELS[a.status.state] ?? a.status.state, n3: a.bubble ? `：${a.bubble.text}` : "" });
   const isSel = selected === a.id;
@@ -518,10 +518,11 @@ function ActorTag({ actor: a, scene, looks, focus, selected, registerActor, onSe
   );
 }
 
-/** `#18 · t5`: the thread and task a member works on now (none for the coordinator and leads). */
-export function workTag(a: Pick<ActorView, "employee" | "status" | "thread">): string | undefined {
-  if (!isMember(a.employee) || a.thread === null || !a.status.task_id) return undefined;
-  return `#${a.thread} · ${a.status.task_id}`;
+/** `dev · a17`: the sub-agent runs of a member's definition now (#119; none for the coordinator and leads). */
+export function workTag(a: Pick<ActorView, "employee">): string | undefined {
+  const runs = a.employee.runs;
+  if (!isMember(a.employee) || !runs?.length) return undefined;
+  return runs.map((r) => r.label).join(" ");
 }
 
 export interface BubbleFit {

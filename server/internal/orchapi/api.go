@@ -17,6 +17,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/gin-gonic/gin"
 
+	"github.com/touwaeriol/agent-teams/server/internal/agentrun"
 	"github.com/touwaeriol/agent-teams/server/internal/approvals"
 	"github.com/touwaeriol/agent-teams/server/internal/artifacts"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -41,6 +42,8 @@ type API struct {
 	publicURL      string
 	// running session-move uploads (moves.go)
 	moveUploads *moveUploads
+	// the sub-agent run engine (agents.go)
+	runs RunOps
 }
 
 // New returns the API for an engine.
@@ -58,6 +61,7 @@ func (a *API) Register(api huma.API, r gin.IRoutes) {
 	a.registerConversations(api)
 	a.registerThreads(api)
 	a.registerTasks(api)
+	a.registerAgents(api)
 	a.registerMeetings(api)
 	a.registerProjectViews(api)
 	a.registerDeliverables(api)
@@ -121,6 +125,9 @@ var errorMap = []struct {
 	code   string
 }{
 	{core.ErrNotFound, 404, "not_found"},
+	{agentrun.ErrUnknownAgent, 404, "not_found"},
+	{agentrun.ErrFinal, 409, "agent_final"},
+	{core.ErrConflict, 409, "conflict"},
 	{blobstore.ErrNotConfigured, 503, "storage_unavailable"},
 	{core.ErrAttachmentExpired, 410, "attachment_expired"},
 	{store.ErrNotFound, 404, "not_found"},
