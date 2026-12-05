@@ -57,6 +57,7 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 	if err != nil {
 		return nodePick{}, err
 	}
+	nodes = runCapable(e, nodes)
 	current := nodeState{rt: e.Runtime}
 	if a, ok := e.Agent(); ok {
 		current.agent = a.ID
@@ -86,7 +87,7 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 	}
 	got := chooseNode(current, states, stay)
 	i := slices.IndexFunc(nodes, func(n store.Node) bool { return n.ID == got.id })
-	pick := nodePick{node: nodes[i], rt: got.rt, agent: got.agent}
+	pick := nodePick{node: nodes[i], rt: got.rt, agent: got.agent, usable: got.usable && !got.hardFull()}
 	if held(got, states) {
 		pick.hold = holdReason(agentRuntimes(agents), states)
 	}
@@ -153,10 +154,11 @@ func (o *Orchestrator) logPick(e core.Employee, p store.Project, stay bool, purp
 // nodePick is pickNode's answer: the node, the role agent and its runtime, or why the session must
 // wait (hold).
 type nodePick struct {
-	node  store.Node
-	rt    string
-	agent string
-	hold  string
+	node   store.Node
+	rt     string
+	agent  string
+	hold   string
+	usable bool // the pair can take a session now (a run opens only on such a pair)
 }
 
 func nodeIDs(nodes []store.Node) []string {

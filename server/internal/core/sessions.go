@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 
@@ -103,10 +104,16 @@ func openSession(ctx context.Context, tx *Tx, id string) *gorm.DB {
 }
 
 // SetSessionState records the node-reported session state; a session that is not active runs
-// no turn.
+// no turn. A run's session is marked in a turn with its open (orchestrator turnStarts): opening
+// and the slot wait (queued) keep the mark while the session is still opening, a turn_running
+// keeps it too.
 func SetSessionState(ctx context.Context, tx *Tx, id, state string) error {
 	set := map[string]any{"state": state, "last_active_at": gorm.Expr("now()")}
-	if state != "active" {
+	switch state {
+	case "active", "turn_running":
+	case "opening", "queued":
+		set["in_turn"] = gorm.Expr("in_turn AND state IN ('opening','queued')")
+	default:
 		set["in_turn"] = false
 	}
 	if err := Changed(openSession(ctx, tx, id).Updates(set)); err != nil {
@@ -278,10 +285,11 @@ func ProjectOwner(ctx context.Context, q DB, projectID string) (string, error) {
 	return p.UserID, err
 }
 
-// liveSessionsJoined selects live sessions through their employee (alias e).
+// liveSessionsJoined selects live sessions through their subject: the employee (alias e) or the
+// sub-agent run (alias r).
 func liveSessionsJoined(ctx context.Context, q DB) *gorm.DB {
-	return q.Gorm(ctx).Table("at_agent_sessions a").Select("a.*").Joins("JOIN at_employees e ON e.id = a.employee_id").
-		Where("a.state <> 'closed'")
+	return q.Gorm(ctx).Table("at_agent_sessions a").Select("a.*").Joins("LEFT JOIN at_employees e ON e.id = a.employee_id").
+		Joins("LEFT JOIN at_agent_runs r ON r.id = a.run_id").Where("a.state <> 'closed'")
 }
 
 // ThreadLiveSessions lists the live sessions of a thread's employees and the sessions project
@@ -292,12 +300,12 @@ func ThreadLiveSessions(ctx context.Context, q DB, threadID string) ([]AgentSess
 
 // ProjectLiveSessions lists the live sessions of a project.
 func ProjectLiveSessions(ctx context.Context, q DB, projectID string) ([]AgentSession, error) {
-	return find[AgentSession](liveSessionsJoined(ctx, q).Where("e.project_id = ?", projectID))
+	return find[AgentSession](liveSessionsJoined(ctx, q).Where("COALESCE(e.project_id, r.project_id) = ?", projectID))
 }
 
 // UserLiveSessions lists the live sessions of all of a user's projects.
 func UserLiveSessions(ctx context.Context, q DB, userID string) ([]AgentSession, error) {
-	return find[AgentSession](liveSessionsJoined(ctx, q).Joins("JOIN at_projects p ON p.id = e.project_id").
+	return find[AgentSession](liveSessionsJoined(ctx, q).Joins("JOIN at_projects p ON p.id = COALESCE(e.project_id, r.project_id)").
 		Where("p.user_id = ?", userID))
 }
 
@@ -323,7 +331,7 @@ func CountTaskBrief(ctx context.Context, tx *Tx, id string) error {
 // (tokens; nil when none did): session.open's window_tokens (shared-members.md §5.1).
 func LastContextWindow(ctx context.Context, q DB, employeeID, runtime string) (*int, error) {
 	var max []int
-	err := q.Gorm(ctx).Table("at_agent_sessions").Where("employee_id = ? AND runtime = ? AND context_max > 0", employeeID, runtime).
+	err := q.Gorm(ctx).Table("at_agent_sessions").Where("(employee_id = ? OR run_id = ?) AND runtime = ? AND context_max > 0", employeeID, employeeID, runtime).
 		Order("opened_at DESC").Limit(1).Pluck("context_max", &max).Error
 	if err != nil || len(max) == 0 {
 		return nil, err
@@ -342,9 +350,9 @@ func SetSessionDigest(ctx context.Context, q DB, sessionID, digest string) error
 func LatestSessionDigest(ctx context.Context, q DB, employeeID string) (string, error) {
 	var digests []string
 	err := q.Gorm(ctx).Raw(`SELECT s.digest FROM at_agent_sessions s
-		WHERE s.employee_id = ? AND s.digest <> ''
-		AND s.cwd = (SELECT l.cwd FROM at_agent_sessions l WHERE l.employee_id = s.employee_id ORDER BY l.opened_at DESC LIMIT 1)
-		ORDER BY s.opened_at DESC LIMIT 1`, employeeID).Scan(&digests).Error
+		WHERE (s.employee_id = @id OR s.run_id = @id) AND s.digest <> ''
+		AND s.cwd = (SELECT l.cwd FROM at_agent_sessions l WHERE l.employee_id = @id OR l.run_id = @id ORDER BY l.opened_at DESC LIMIT 1)
+		ORDER BY s.opened_at DESC LIMIT 1`, sql.Named("id", employeeID)).Scan(&digests).Error
 	if err != nil || len(digests) == 0 {
 		return "", err
 	}

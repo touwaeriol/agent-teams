@@ -97,7 +97,7 @@ func (g *Gateway) check(ctx context.Context, node store.Node, typ string, r refs
 type sessionInfo struct {
 	ID        string
 	ProjectID string
-	Employee  string // the employee's name (tasks are claimed by name)
+	Employee  string // the employee's name (tasks are claimed by name); a run's handle
 }
 
 func (g *Gateway) checkSession(ctx context.Context, node store.Node, typ, sessionID string, gen *int) (verdict, string, error) {
@@ -115,8 +115,9 @@ func (g *Gateway) checkSessionRow(ctx context.Context, node store.Node, typ, ses
 		Name      string
 	}
 	err := core.MapErr(g.core.Pool.Gorm(ctx).Table("at_agent_sessions a").
-		Select("a.node_id, a.state, a.open_gen, p.user_id, p.id AS project_id, e.name").
-		Joins("JOIN at_employees e ON e.id = a.employee_id").Joins("JOIN at_projects p ON p.id = e.project_id").
+		Select("a.node_id, a.state, a.open_gen, p.user_id, p.id AS project_id, COALESCE(e.name, r.handle) AS name").
+		Joins("LEFT JOIN at_employees e ON e.id = a.employee_id").Joins("LEFT JOIN at_agent_runs r ON r.id = a.run_id").
+		Joins("JOIN at_projects p ON p.id = COALESCE(e.project_id, r.project_id)").
 		Where("a.id = ?", sessionID).Take(&s).Error)
 	info := sessionInfo{ID: sessionID, ProjectID: s.ProjectID, Employee: s.Name}
 	nodeID, state, openGen, owner := s.NodeID, s.State, s.OpenGen, s.UserID
