@@ -110,12 +110,6 @@ func Bypass(e core.Employee) bool {
 var soloTools = []string{"ask_user", "close_question", "tell_user", "set_status", "publish_file", "publish_deliverable",
 	"read_deliverable", "list_deliverables"}
 
-// RunTools are the platform tools of a sub-agent run: hand in its result, report and push, ask,
-// publish, read memory and attachments, wake itself up. No task, team or mail tools.
-var RunTools = []string{"report_result", "report_progress", "push_branch", "ask_lead", "ask_user", "publish_file",
-	"publish_deliverable", "read_deliverable", "list_deliverables", "read_attachment", "memory_list", "memory_read",
-	"schedule_create", "schedule_list", "schedule_update", "schedule_cancel", "server_git_access"}
-
 // platformTools are the platform tools an employee's (or a run's) session gets.
 func platformTools(e core.Employee) ([]protocol.PlatformToolSpec, error) {
 	flags := []string{}
