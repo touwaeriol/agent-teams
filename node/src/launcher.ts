@@ -5,10 +5,14 @@
 //      MAX_UNCONFIRMED_BOOTS starts or CONFIRM_DEADLINE_MS,
 //   3. runs <data>/current/node.mjs and restarts it: at once on exit 75 (update), with backoff otherwise;
 //      exit 76 (external shared folder lost) ends the launcher too, so the container restart policy remounts it.
-// Only node: builtins: it runs without node_modules.
+//   4. runs the daemon in its own process group and kills what is left of that group once it exits:
+//      a killed daemon (SIGKILL, OOM) would leave its runtimes (Claude CLI, codex app-server, agy) running
+//      the cut turn on beside the resumed ones.
+// Only node: builtins (and our own modules that use only those): it runs without node_modules.
 import { spawn, type ChildProcess } from "node:child_process";
 import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { procComm, procGroup, procGroupTree } from "./util/proc.js";
 import { buildOf, CONFIRM_DEADLINE_MS, defaultDataDir, EXIT_FS_LOST, MAX_UNCONFIRMED_BOOTS, ReleaseLayout, releaseId } from "./release.js";
 
 export const EXIT_UPGRADE = 75;
@@ -94,7 +98,7 @@ export async function launch(o: LauncherOptions): Promise<number> {
   const now = o.now ?? Date.now;
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const layout = new ReleaseLayout(o.data);
-  const spawnFn = o.spawnFn ?? ((cmd, args, env) => spawn(cmd, args, { stdio: "inherit", env }));
+  const spawnFn = o.spawnFn ?? ((cmd, args, env) => spawn(cmd, args, { stdio: "inherit", env, detached: true }));
   let child: ChildProcess | null = null;
   let stopping = false;
   let stopCode = 0;
@@ -138,6 +142,7 @@ export async function launch(o: LauncherOptions): Promise<number> {
       child!.on("exit", (c, sig) => resolve(c ?? (sig ? 128 : 1)));
     });
     clearInterval(watch);
+    killGroup(child.pid, log);
     child = null;
     if (stopping) {
       stopCode = code === 143 || code === 128 ? 0 : code;
@@ -159,6 +164,32 @@ export async function launch(o: LauncherOptions): Promise<number> {
   }
   return stopCode;
   }
+}
+
+/**
+ * SIGKILLs what is left of the exited daemon's process group (its runtimes) and everything below
+ * those processes: the Claude CLI runs shell commands in their own session (setsid), out of the
+ * group but still its children. Collected first: once the CLI dies, init adopts its shells. A
+ * process that left the group with no parent there any more, like geesefs, is not touched.
+ */
+export function killGroup(pid: number | undefined, log = log0): void {
+  if (!pid || process.platform === "win32") return;
+  const below = process.platform === "linux" ? procGroupTree(pid) : [];
+  const outside = below.filter((p) => procGroup(p) !== pid).map(named);
+  for (const target of [-pid, ...below]) {
+    try {
+      process.kill(target, "SIGKILL");
+    } catch {
+      // ESRCH: gone already
+    }
+  }
+  if (outside.length) log(`killed processes the exited daemon left outside its group: ${outside.join(", ")}`);
+}
+
+/** "pid (comm)", or the bare pid when /proc has no name for it. */
+function named(pid: number): string {
+  const comm = procComm(pid);
+  return comm ? `${pid} (${comm})` : `${pid}`;
 }
 
 /* c8 ignore start */

@@ -144,10 +144,11 @@ func TestPlatformToolsPerTier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	delegating, _ := PlatformTools(TierMember, "can_delegate")
-	if len(delegating) != len(member)+2 {
-		t.Fatalf("can_delegate adds assign_subtask and wait_task: %d vs %d", len(delegating), len(member))
+	run, _ := PlatformTools(TierMember, "agent_run")
+	if len(run) != len(member)+1 {
+		t.Fatalf("agent_run adds report_result: %d vs %d", len(run), len(member))
 	}
+	assertBlocking(t, run, "report_result", false)
 	assertBlocking(t, member, "ask_user", true)
 	lead, _ := PlatformTools(TierLead)
 	assertBlocking(t, lead, "ask_user", false)

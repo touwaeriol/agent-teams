@@ -15,7 +15,7 @@ import type { DriverContext, EventFields } from "../src/sessions/types.js";
 import { LoopbackToolHost } from "../src/toolhost/http-server.js";
 import { shellQuote } from "../src/git/platform.js";
 import { silentLogger } from "../src/util/log.js";
-import { startHarness, type Harness } from "./helpers/daemon.js";
+import { sessionRecord, startHarness, type Harness } from "./helpers/daemon.js";
 
 const FAKE = join(import.meta.dirname, "helpers", "fake-agy.mjs");
 const AGY = [process.execPath, FAKE];
@@ -158,10 +158,13 @@ describe("antigravity sessions over agy acp", () => {
     await say("s_A3", "m_1", "use the tool");
     const call = await h!.console.waitType("tool.call");
     expect(call.body).toMatchObject({ session_id: "s_A3", tool: "complete_task", args: { task_id: "t3", summary: "agy done" } });
+    expect(sessionRecord(h!, "s_A3").cut).toMatchObject({ tool: "mcp__platform__complete_task" });
     h!.console.command("tool.result", { session_id: "s_A3", call_id: call.body.call_id, ok: true, content: [{ type: "text", text: "recorded" }] });
     expect((await finalText("s_A3")).body.text).toBe("tool: recorded");
     expect(events("s_A3").find((e) => e.kind === "tool_started")).toMatchObject({ tool: "mcp__platform__complete_task", category: "platform", tool_use_id: "call_1" });
     expect(events("s_A3").find((e) => e.kind === "tool_ended")).toMatchObject({ tool_use_id: "call_1", ok: true });
+    await h!.console.waitType("session.event", (b) => b.session_id === "s_A3" && b.kind === "turn_ended");
+    expect(sessionRecord(h!, "s_A3").cut).toBeUndefined();
     expect(of(calls(), "__permission")[0]!.answer).toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
     expect(h!.console.ofType("approval.request")).toEqual([]);
   });

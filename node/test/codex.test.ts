@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { startHarness, type Harness } from "./helpers/daemon.js";
+import { sessionRecord, startHarness, type Harness } from "./helpers/daemon.js";
 
 let h: Harness | undefined;
 let logFile = "";
@@ -140,6 +140,7 @@ describe("codex sessions over app-server", () => {
     h!.console.command("session.send", { session_id: "s_X2", msg_id: "m_c2", text: "please approve" });
     const req = await h!.console.waitType("approval.request");
     expect(req.body).toMatchObject({ source: "codex_command", tool_name: "shell", input: { command: "rm -rf build" }, tool_use_id: "item_1" });
+    expect(sessionRecord(h!, "s_X2").cut).toEqual({ tool: "shell", input_digest: "rm -rf build" });
     h!.console.command("approval.resolve", { approval_id: req.body.approval_id, decision: "allow_always", decided_by: "user:1" });
     expect((await h!.console.waitType("session.event", (b) => b.kind === "text" && b.final)).body.text).toBe("decision: acceptForSession");
     await h!.console.waitType("session.event", (b) => b.kind === "turn_ended");

@@ -819,6 +819,10 @@
         },
         "blocking": {
           "type": "boolean"
+        },
+        "resumable": {
+          "description": "Blocking tool that waits for a platform result (ask_user, ask_lead…): if the daemon restarts before the result arrives, the console delivers the result as a message instead, so the turn can resume from it. Omitted means false.",
+          "type": "boolean"
         }
       }
     },

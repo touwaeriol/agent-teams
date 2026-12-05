@@ -24,8 +24,8 @@ export async function login(base) {
  */
 export function roleBody(r, i, model) {
   return { id: "", runtime: "claude", node_ids: [], description: r.title, model, effort: "", permission_mode: "ask",
-    can_delegate: false, allowed_tools: [], disallowed_tools: [], sandbox: "", max_turns: null, gate: "", task_kinds: [], skills: [],
-    mcp_servers: [], servers: [], context_limit: null, compact_between_pct: null, compact_in_task_pct: null, clear_after_tasks: null, compact_focus: "",
+    can_delegate: false, allowed_tools: [], disallowed_tools: [], sandbox: "", max_turns: null, gate: "", task_kinds: [], skills: [], mcp_servers: [], servers: [],
+    context_limit: null, compact_between_pct: null, compact_in_task_pct: null, clear_after_tasks: null, compact_focus: "",
     look: { color: ["#7A4FD1", "#C8622A", "#4C7BD0", "#2E9E6B"][i % 4], outfit: ["hoodie", "suit", "tee", "hoodie"][i % 4], accessory: "none", hair: null },
     sort: i, ...r };
 }
@@ -48,7 +48,7 @@ export function installDaemon(base, nodeDir) {
   return pkg;
 }
 
-function daemonEnv(nodeDir) {
+export function daemonEnv(nodeDir) {
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("AGENT_TEAMS_")));
   return { ...clean, XDG_CONFIG_HOME: join(nodeDir, "config"), XDG_DATA_HOME: join(nodeDir, "data"),
     XDG_STATE_HOME: join(nodeDir, "state"), XDG_RUNTIME_DIR: join(nodeDir, "run"), AGENT_TEAMS_ENV_FILE: join(nodeDir, "no-node.env") };
@@ -118,8 +118,21 @@ export function gitIsAncestor(gitRoot, slug, a, b) {
  * rows like `psql -At` (e.g. a pgx one-liner and the database URL).
  */
 export function sql(query) {
+  const url = readEnv().E2E_DATABASE_URL; // up_local.sh: no compose, query with the pg package (NODE_PATH)
+  if (url) return execFileSync(process.execPath, ["-e", PG_QUERY, url, query]).toString().trim();
   const psql = readEnv().E2E_PSQL?.split(" ");
   if (psql) return execFileSync(psql[0], [...psql.slice(1), "-c", query]).toString().trim();
   return execFileSync(join(repoRoot, "deploy/compose.sh"), ["exec", "-T", "postgres", "psql", "-U", "agent_teams", "-d", "agent_teams", "-At", "-c", query],
     { env: { ...process.env, ENV_FILE: envFile } }).toString().trim();
 }
+
+// PG_QUERY prints rows like psql -At: columns joined by |, NULL as "".
+const PG_QUERY = `const { Client } = require("pg");
+(async () => {
+  const c = new Client(process.argv[1]);
+  await c.connect();
+  const r = await c.query({ text: process.argv[2], rowMode: "array" });
+  const cell = (v) => (v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+  console.log(r.rows.map((row) => row.map(cell).join("|")).join("\\n"));
+  await c.end();
+})().catch((e) => { console.error(e.message); process.exit(1); });`;

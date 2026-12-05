@@ -1352,6 +1352,10 @@ export interface NodeUpgrade {
    */
   deadline_s?: number;
   /**
+   * wait_idle: what to do when deadline_s runs out with turns still running. abandon (default): give the update up as described under deadline_s; now: switch anyway, cutting the running turns (they resume after the restart). Older daemons ignore it and abandon.
+   */
+  on_deadline?: "abandon" | "now";
+  /**
    * Lowest Node.js major version the release runs on.
    */
   min_node?: number;
@@ -2189,6 +2193,10 @@ export interface PlatformToolSpec {
     [k: string]: unknown;
   };
   blocking: boolean;
+  /**
+   * Blocking tool that waits for a platform result (ask_user, ask_lead…): if the daemon restarts before the result arrives, the console delivers the result as a message instead, so the turn can resume from it. Omitted means false.
+   */
+  resumable?: boolean;
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -3228,6 +3236,19 @@ export interface SessionState {
   open_gen?: OpenGen;
   state: "starting" | "active" | "turn_running" | "parked" | "queued" | "closed" | "crashed";
   detail?: string;
+  /**
+   * parked after a cut turn (drain, restart): the last tool call the turn made before it was cut, so the resume prompt can name it.
+   */
+  cut?: {
+    /**
+     * Tool name.
+     */
+    tool: string;
+    /**
+     * Human-readable summary of the tool input, truncated to about 200 characters (not a hash).
+     */
+    input_digest: string;
+  };
 }
 /**
  * Turn stream.delta on/off while someone watches live output.

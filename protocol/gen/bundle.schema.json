@@ -1769,6 +1769,14 @@
           "type": "integer",
           "minimum": 1
         },
+        "on_deadline": {
+          "description": "wait_idle: what to do when deadline_s runs out with turns still running. abandon (default): give the update up as described under deadline_s; now: switch anyway, cutting the running turns (they resume after the restart). Older daemons ignore it and abandon.",
+          "type": "string",
+          "enum": [
+            "abandon",
+            "now"
+          ]
+        },
         "min_node": {
           "description": "Lowest Node.js major version the release runs on.",
           "type": "integer",
@@ -3233,6 +3241,10 @@
         },
         "blocking": {
           "type": "boolean"
+        },
+        "resumable": {
+          "description": "Blocking tool that waits for a platform result (ask_user, ask_lead…): if the daemon restarts before the result arrives, the console delivers the result as a message instead, so the turn can resume from it. Omitted means false.",
+          "type": "boolean"
         }
       }
     },
@@ -4088,6 +4100,25 @@
         },
         "detail": {
           "type": "string"
+        },
+        "cut": {
+          "description": "parked after a cut turn (drain, restart): the last tool call the turn made before it was cut, so the resume prompt can name it.",
+          "type": "object",
+          "required": [
+            "tool",
+            "input_digest"
+          ],
+          "properties": {
+            "tool": {
+              "description": "Tool name.",
+              "type": "string"
+            },
+            "input_digest": {
+              "description": "Human-readable summary of the tool input, truncated to about 200 characters (not a hash).",
+              "type": "string",
+              "maxLength": 400
+            }
+          }
         }
       }
     },

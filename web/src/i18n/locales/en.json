@@ -949,6 +949,7 @@
   "唤醒 {name}（任务 {task}，任务结束即取消）": "wakes {name} (task {task}, cancelled when it ends)",
   "唤醒 {s}": "Wakes {s}",
   "唤醒中": "Waking up",
+  "唤醒子代理 {name}（子代理结束即取消）": "wakes sub-agent {name} (cancelled when the sub-agent ends)",
   "唤醒统筹": "wakes the coordinator",
   "四": "Thu",
   "回到底部": "Back to bottom",

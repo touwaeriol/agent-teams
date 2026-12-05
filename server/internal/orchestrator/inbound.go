@@ -127,7 +127,7 @@ func (o *Orchestrator) HandleState(ctx context.Context, m *protocol.SessionState
 			return o.crashed(ctx, tx, s, m)
 		}
 		if cutTurn(s.State, state) && (m.OpenGen == nil || int(*m.OpenGen) == s.OpenGen) {
-			return o.resumeCutTurn(ctx, tx, s)
+			return o.resumeCut(ctx, tx, s, m.Cut)
 		}
 		return nil
 	})
@@ -245,6 +245,9 @@ func (o *Orchestrator) reconcileOne(ctx context.Context, tx *core.Tx, s core.Age
 		if err := core.SetSessionState(ctx, tx, s.ID, state); err != nil {
 			return err
 		}
+		if err := o.resendLost(ctx, tx, s, state); err != nil {
+			return err
+		}
 		if cutTurn(s.State, state) {
 			return o.resumeCutTurn(ctx, tx, s)
 		}
@@ -263,6 +266,43 @@ func (o *Orchestrator) reconcileOne(ctx context.Context, tx *core.Tx, s core.Age
 		return o.resumeCutTurn(ctx, tx, s)
 	}
 	return nil
+}
+
+// resendAfter: a session.send a daemon acked this long ago without delivering it to a session
+// now idle was lost with the daemon's memory (a restart).
+const resendAfter = "1 minute"
+
+// resendLost queues again, under the same msg_id, the session.send commands of s's generation
+// whose message is undelivered but whose command the node lost: expired (offline past expiry,
+// or the epoch changed) or acked over resendAfter ago. Only for an idle session (parked or
+// active): a running turn may still hold its messages. A resend is acked again, so repeated
+// reports do not queue it twice within resendAfter. A run's session takes one at a time and is
+// marked in a turn, as deliverRun does: later deliveries are held until its turn ends.
+func (o *Orchestrator) resendLost(ctx context.Context, tx *core.Tx, s core.AgentSession, state string) error {
+	if state == "turn_running" || s.NodeID == nil {
+		return nil
+	}
+	var seqs []int64
+	err := tx.Gorm(ctx).Table("at_node_commands c").Where(`c.node_id = ? AND c.session_id = ? AND c.open_gen = ?
+		AND c.type = 'session.send' AND (c.status = 'expired' OR (c.status IN ('pending','sent') AND c.expires_at <= now())
+			OR (c.status = 'acked' AND c.acked_at <= now() - ?::interval))
+		AND EXISTS (SELECT 1 FROM at_messages m WHERE m.meta->>'msg_id' = c.body->>'msg_id' AND m.delivered_at IS NULL)`,
+		*s.NodeID, s.ID, s.OpenGen, resendAfter).Order("c.seq").Pluck("c.seq", &seqs).Error
+	if err != nil {
+		return err
+	}
+	if s.RunID != nil && len(seqs) > 1 {
+		seqs = seqs[:1] // the rest go out at the next idle report
+	}
+	for _, seq := range seqs {
+		if _, err := o.gw.Resend(ctx, tx, *s.NodeID, seq); err != nil {
+			return err
+		}
+	}
+	if s.RunID == nil || len(seqs) == 0 {
+		return nil
+	}
+	return core.SetInTurn(ctx, tx, s.ID, true)
 }
 
 // flushCutRun: a run's turn cut by the restart never reports turn_ended, so what was held for it

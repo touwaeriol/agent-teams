@@ -184,6 +184,15 @@
             "type": "object"
           },
           "blocking": false
+        },
+        {
+          "name": "ask_user",
+          "description": "Ask the user a question.",
+          "input_schema": {
+            "type": "object"
+          },
+          "blocking": true,
+          "resumable": true
         }
       ],
       "env": {
@@ -1007,6 +1016,23 @@
   },
   {
     "v": 2,
+    "type": "session.state",
+    "id": "n_01JD3V00000000000000000QS",
+    "seq": 1868,
+    "ts": "2026-11-14T12:00:15Z",
+    "body": {
+      "session_id": "s_01JD",
+      "open_gen": 2,
+      "state": "parked",
+      "detail": "cut: daemon upgrade",
+      "cut": {
+        "tool": "Bash",
+        "input_digest": "npm test -- --run src/session.test.ts"
+      }
+    }
+  },
+  {
+    "v": 2,
     "type": "stream.delta",
     "id": "n_01JD3V000000000000000000N",
     "ts": "2026-11-14T12:00:15Z",
@@ -1648,7 +1674,8 @@
       "version": "2.0.4+1babdc2e",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "mode": "wait_idle",
-      "deadline_s": 1800
+      "deadline_s": 1800,
+      "on_deadline": "now"
     }
   },
   {

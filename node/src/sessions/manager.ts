@@ -10,7 +10,7 @@ import type { Logger } from "../util/log.js";
 import { isInside, resolveInRoot } from "../util/paths.js";
 import { loadImages, removeImages, type ImageFetcher, type LoadedImage } from "./images.js";
 import { ATTACH_DIR, AttachmentExpired, DEFAULT_ATTACHMENT_OPTIONS, downloadAttachment, planDelivery, sweepAttachments, type AttachmentOptions, type AttachmentOutcome, type AttachmentRuntime, type ConsoleHttp } from "./attachments.js";
-import { Session, type SendFn, type SessionHost, type SessionRecord } from "./session.js";
+import { Session, type Cut, type SendFn, type SessionHost, type SessionRecord } from "./session.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type ModeApplied, type ModeChange, type ModelOption } from "./types.js";
 import { codexMode } from "./codex/mode.js";
 
@@ -47,6 +47,8 @@ export interface ManagerDeps {
   onTurnEnd?: (s: { id: string; gen: number; spec: SessionOpen; absCwd: string }) => void;
   /** The console takes session.context (welcome.features has context_detail). */
   contextDetail?: () => boolean;
+  /** Git jobs running now (a drain waits for them). */
+  gitRunning?: () => number;
   /** Called whenever a session's driver stops (closed, parked, crashed): per-driver secrets such as the SSH key are dropped. */
   onDriverGone?: (sessionId: string) => void;
   log: Logger;
@@ -199,9 +201,20 @@ export class SessionManager implements SessionHost {
     return [];
   }
 
-  /** Opens the sessions deferred by a drain (after undrain, or loaded after a restart); the replies go out as messages. */
+  /**
+   * After a drain (undrain, or loaded after the update's restart): opens the deferred sessions (the
+   * replies go out as messages), then delivers the messages held for released ones, in order.
+   */
   openDeferred(): void {
-    for (const s of [...this.sessions.values()]) if (s.deferred) void this.openOne(s);
+    const all = [...this.sessions.values()];
+    for (const s of all) if (s.deferred) void this.openOne(s);
+    for (const s of all) if (s.released && s.held.length) this.releaseHeld(s);
+  }
+
+  private releaseHeld(s: Session): void {
+    const queue = s.held.splice(0);
+    this.persist(s);
+    void this.deliverQueued(s, queue);
   }
 
   private async openOne(s: Session): Promise<void> {
@@ -341,11 +354,31 @@ export class SessionManager implements SessionHost {
 
   private async deliver(s: Session, body: SessionSend): Promise<Reply[]> {
     this.checkCurrent(s);
-    if (!s.released) {
+    if (this.holds(s)) {
       s.held.push(body);
-      if (s.deferred) this.persist(s); // a deferred session's held messages survive the update's restart
+      if (s.deferred || s.released) this.persist(s); // held for a drain: survives the update's restart
       return [];
     }
+    s.delivering++;
+    try {
+      return await this.hand(s, body);
+    } finally {
+      s.delivering--;
+    }
+  }
+
+  /**
+   * Messages wait in held until release, and while the node drains unless the session's turn holds
+   * the drain up (it takes the message, after any held before it). An idle session would start a
+   * turn; a turn the drain may cut (waiting on an approval or a resumable tool) would lose it.
+   */
+  private holds(s: Session): boolean {
+    if (!s.released) return true;
+    return this.draining && (s.held.length > 0 || !this.turnBlocksDrain(s));
+  }
+
+  /** Downloads the message's files and hands it to the runtime (started or resumed for it). */
+  private async hand(s: Session, body: SessionSend): Promise<Reply[]> {
     s.sends++;
     if (body.anchor !== undefined) this.setAnchor(s, body.anchor);
     if (await this.alreadyDelivered(s, body.msg_id)) return [delivered(s, body.msg_id)];
@@ -374,8 +407,10 @@ export class SessionManager implements SessionHost {
         if (attempt < 2) continue;
         throw new Error("the session stopped before the message could be delivered");
       }
+      const into = driver.busy;
       const r = await driver.push({ msg_id: body.msg_id, text, priority: body.priority ?? "next", ...(images.length ? { images } : {}) });
-      if (trial.used !== budget.used) {
+      if (into) s.pushed.push(body);
+      if (into || trial.used !== budget.used) {
         budget.used = trial.used;
         this.persist(s);
       }
@@ -454,13 +489,14 @@ export class SessionManager implements SessionHost {
 
   private async alreadyDelivered(s: Session, msgId: string): Promise<boolean> {
     if (!s.checkTranscript) return false;
-    s.checkTranscript = false;
     const scratch = !s.driver;
     const driver = s.driver ?? this.d.createDriver(s.spec, s.absCwd, s).driver;
     const found = await driver.deliveredMsgIds?.([msgId]).catch(() => new Set<string>());
     // A driver built only to read the transcript never starts: drop what it set up (SSH agent).
     if (scratch && !s.driver) this.d.onDriverGone?.(s.id);
-    return found?.has(msgId) ?? false;
+    const seen = found?.has(msgId) ?? false;
+    if (!seen) s.checkTranscript = false;
+    return seen;
   }
 
   private setAnchor(s: Session, anchor: string): void {
@@ -635,9 +671,22 @@ export class SessionManager implements SessionHost {
     this.openDeferred();
   }
 
-  /** Turns running now; a turn waiting on the user (approval or question card) does not count (it survives a restart). */
-  busyTurns(): number {
-    return [...this.sessions.values()].filter((s) => s.driver?.busy && this.approvals.pendingFor(s.id).length === 0).length;
+  /**
+   * What an update's drain waits for: running git jobs, messages being delivered (downloads, waiting
+   * for a slot) and running turns. A turn waiting only on an approval or on resumable platform tools
+   * does not count: it survives a restart (the console hands the answer over as a message).
+   */
+  drainBlockers(): number {
+    let n = this.d.gitRunning?.() ?? 0;
+    for (const s of this.sessions.values()) if (s.delivering > 0 || this.turnBlocksDrain(s)) n++;
+    return n;
+  }
+
+  private turnBlocksDrain(s: Session): boolean {
+    if (!s.driver?.busy || this.approvals.pendingFor(s.id).length > 0) return false;
+    const tools = this.tools.pendingTools(s.id);
+    const resumable = new Set(s.spec.platform_tools.filter((t) => t.resumable).map((t) => t.name));
+    return tools.length === 0 || !tools.every((t) => resumable.has(t));
   }
 
   report(): { sessions: SessionReportItem[] } {
@@ -653,7 +702,12 @@ export class SessionManager implements SessionHost {
 
   // ---- lifecycle ----
 
-  private async run(s: Session): Promise<void> {
+  /** One runtime start per session at a time: a delivery and restartAfterCrash share it (never two drivers). */
+  private run(s: Session): Promise<void> {
+    return (s.starting ??= this.startDriver(s).finally(() => { s.starting = null; }));
+  }
+
+  private async startDriver(s: Session): Promise<void> {
     await this.acquireSlot(s);
     const { driver } = this.d.createDriver(s.spec, s.absCwd, s);
     s.driver = driver;
@@ -672,6 +726,7 @@ export class SessionManager implements SessionHost {
   }
 
   private async ensureRunning(s: Session): Promise<void> {
+    if (s.starting) return s.starting;
     if (s.driver) return;
     if (s.state === "closed") throw new CommandError("unknown_session", `session ${s.id} is closed`);
     s.setState("starting");
@@ -726,21 +781,38 @@ export class SessionManager implements SessionHost {
 
   private async park(s: Session): Promise<void> {
     await this.stop(s, "process_restarted");
-    s.setState("parked");
+    this.reclaimPushed(s);
+    s.leaveTurn("parked");
     this.persist(s);
   }
 
   private async stop(s: Session, reason: "process_restarted" | "session_closed"): Promise<void> {
     const driver = s.driver;
     s.driver = null;
+    const cards = this.approvals.pendingFor(s.id).length;
     s.cancelPending(reason, reason === "session_closed" ? "session_closed" : "process_restarted");
+    if (cards) await new Promise(setImmediate); // the denials reach the runtime before it closes (else the CLI answers "STOP … wait for the user")
     if (driver) await driver.close().catch(() => undefined);
     this.d.onDriverGone?.(s.id);
     this.freeSlot(s);
   }
 
+  /**
+   * Messages pushed into a turn that stopped before it consumed them go back to the front of held; the
+   * transcript check skips those the runtime did absorb (a queued_command attachment, a user line).
+   */
+  private reclaimPushed(s: Session): void {
+    if (!s.pushed.length) return;
+    s.held.unshift(...s.pushed.splice(0));
+    s.checkTranscript = true;
+  }
+
   onTurn(s: Session, running: boolean): void {
     if (!s.driver) return;
+    if (!running && s.pushed.length) {
+      s.pushed = []; // the turn ended normally: it consumed them
+      this.persist(s);
+    }
     if (!running) s.crashes = 0;
     s.setState(running ? "turn_running" : "active");
     if (!running) this.d.onTurnEnd?.(s);
@@ -755,6 +827,8 @@ export class SessionManager implements SessionHost {
     this.d.onDriverGone?.(s.id);
     s.cancelPending("process_restarted", "process_restarted");
     this.freeSlot(s);
+    this.reclaimPushed(s);
+    if (s.released && s.held.length) this.releaseHeld(s); // the delivery starts the runtime again (or holds them while draining)
     void this.restartAfterCrash(s, err);
   }
 
@@ -763,7 +837,7 @@ export class SessionManager implements SessionHost {
     while (s.crashes < delays.length && this.sessions.get(s.id) === s) {
       await sleep(delays[s.crashes++]!);
       if (this.sessions.get(s.id) !== s || s.driver) return;
-      s.setState("starting", "restarting after crash");
+      s.leaveTurn("starting", "restarting after crash");
       const failure = await this.run(s).then(() => null, (e: Error) => e);
       if (!failure) return;
       if (failure instanceof ResumeFailed) {
@@ -789,7 +863,7 @@ export class SessionManager implements SessionHost {
     return join(this.dir, `${id.replace(/[^A-Za-z0-9_-]/g, "_")}.json`);
   }
 
-  private persist(s: Session): void {
+  persist(s: Session): void {
     writeFileAtomic(this.recordPath(s.id), JSON.stringify(s.record()));
   }
 
@@ -804,11 +878,20 @@ export class SessionManager implements SessionHost {
       s.taskAnchor = rec.anchor ?? "";
       s.pdfBudget = rec.pdf_budget ?? null;
       s.deferred = !!rec.deferred;
-      s.held = rec.deferred?.held ?? [];
+      s.held = rec.deferred?.held ?? rec.held ?? [];
       s.absCwd = resolveInRoot(this.d.root, rec.spec.cwd);
       this.sessions.set(s.id, s);
       this.failCompactions(s, rec.compacting ?? []);
+      if (rec.cut) this.reportKilledTurn(s, rec.cut);
     }
+  }
+
+  /** The daemon died during a turn (SIGKILL, crash): the parked state goes out with the turn's last tool call, ahead of sessions.report. */
+  private reportKilledTurn(s: Session, cut: Cut): void {
+    s.state = "turn_running";
+    s.cut = cut;
+    s.leaveTurn("parked");
+    this.persist(s);
   }
 
   /** A session.compact that was running when the daemon stopped: the console hears it failed. */
