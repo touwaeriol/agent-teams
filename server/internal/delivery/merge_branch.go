@@ -3,6 +3,7 @@ package delivery
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -217,7 +218,7 @@ func (e *Engine) promote(ctx context.Context, t core.Thread, src MergeSource, in
 			if err != nil {
 				e.dropTrials(ctx, parts[i:])
 				msg := fmt.Sprintf("快进 %s 的 %s 失败：%v", p.repo.Slug, into, err)
-				return heads, e.settleRows(ctx, parts[i:], "failed", msg)
+				return heads, errors.Join(errors.New(msg), e.settleRows(ctx, parts[i:], "failed", msg))
 			}
 		}
 		if err := e.mergedRow(ctx, t, p, into, sha); err != nil {
