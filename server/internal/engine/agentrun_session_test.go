@@ -316,3 +316,45 @@ func openTools(open protocol.SessionOpen) []string {
 	}
 	return tools
 }
+
+// TestRunStartsFromThreadBaseUntilBranchExists: a run based on the thread branch (spawn's default)
+// starts from the thread's base while that branch is not created yet (it is created lazily, by
+// the first merge_branch), and from the thread branch once it exists.
+func TestRunStartsFromThreadBaseUntilBranchExists(t *testing.T) {
+	rt := startRunTeam(t)
+	w := rt.w
+	th, err := core.ThreadByID(w.ctx, w.e.Core.Pool, rt.thread.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := core.ProjectMemberByName(w.ctx, w.e.Core.Pool, rt.projectID, "dev-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func() core.AgentRun {
+		var run core.AgentRun
+		if err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+			if run, err = core.InsertAgentRun(w.ctx, tx, core.NewAgentRun{ThreadID: th.ID, ProjectID: rt.projectID, UserID: rt.userID,
+				DefKind: core.RunDefRole, DefName: "dev", Spec: core.RunSpec{Role: dev.Spec, Runtime: dev.Runtime}, Instruction: "做",
+				Repos: []core.RunRepo{{Repo: "o/r", Base: th.Branch}}, BranchPrefix: "thread/1/agent/"}); err != nil {
+				return err
+			}
+			_, err := w.e.Orch.OpenRunSession(w.ctx, tx, run, orchestrator.Delivery{Text: "做"})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	a1 := open()
+	if p := preparedBranch(t, w, rt.n, "threads/1/agent/"+a1.Handle); p.Base == nil || *p.Base != "main" {
+		t.Fatalf("a1 started from %v before the thread branch exists, want main", p.Base)
+	}
+	if err := core.MarkThreadBranch(w.ctx, w.e.Core.Pool, th.ID, "o/r", "main"); err != nil {
+		t.Fatal(err)
+	}
+	a2 := open()
+	if p := preparedBranch(t, w, rt.n, "threads/1/agent/"+a2.Handle); p.Base == nil || *p.Base != th.Branch {
+		t.Fatalf("a2 started from %v once the thread branch exists, want %s", p.Base, th.Branch)
+	}
+}
