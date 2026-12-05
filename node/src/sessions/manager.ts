@@ -368,12 +368,13 @@ export class SessionManager implements SessionHost {
   }
 
   /**
-   * Messages wait in held until release, and while the node drains unless the session is in a turn
-   * (a new turn would hold the drain up; a running one takes the message, after any held before it).
+   * Messages wait in held until release, and while the node drains unless the session's turn holds
+   * the drain up (it takes the message, after any held before it). An idle session would start a
+   * turn; a turn the drain may cut (waiting on an approval or a resumable tool) would lose it.
    */
   private holds(s: Session): boolean {
     if (!s.released) return true;
-    return this.draining && (s.held.length > 0 || !s.driver?.busy);
+    return this.draining && (s.held.length > 0 || !this.turnBlocksDrain(s));
   }
 
   /** Downloads the message's files and hands it to the runtime (started or resumed for it). */

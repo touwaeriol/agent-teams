@@ -587,6 +587,12 @@ describe("daemon with a fake console", () => {
       for (const id of ["s_RT", "s_NR"]) h.console.command("session.send", { session_id: id, msg_id: `m_${id}`, text: 'use ask_lead {"question":"which db?"}' });
       await h.console.waitFor(() => h.console.ofType("tool.call").length === 2, 5000, "tool calls");
       expect(sessions().drainBlockers()).toBe(1);
+      // The drain may cut the waiting turn: a message for it is held, not handed to the runtime.
+      h.console.command("node.drain", { deadline_s: 600 });
+      h.console.command("session.send", { session_id: "s_RT", msg_id: "m_s_RT_held", text: "while waiting" });
+      await new Promise((r) => setTimeout(r, 200));
+      expect(h.console.ofType("session.delivered").map((f) => f.body.msg_id)).not.toContain("m_s_RT_held");
+      expect(h.log.prompts).not.toContain("while waiting");
       const rt = h.console.ofType("tool.call").find((f) => f.body.session_id === "s_NR")!;
       h.console.command("tool.result", { session_id: "s_NR", call_id: rt.body.call_id, ok: true, content: [{ type: "text", text: "pg" }] });
       await h.console.waitType("session.event", (b) => b.kind === "turn_ended" && b.session_id === "s_NR");
