@@ -95,7 +95,7 @@ func golden(t *testing.T, name, got string) {
 	}
 }
 
-// panelFlow is the design's example: A on Claude and B on Codex, each reviewed on another agent,
+// then a merge review; plus a Multi step, cross reviewed.
 // then a merge review; plus a Multi step whose id looks like a meeting id, cross reviewed.
 func panelFlow() Flow {
 	return Flow{Name: "Panel", Steps: []FlowStep{

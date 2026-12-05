@@ -420,7 +420,6 @@ export interface EventRef {
   thread_no?: number;
   schedule_id?: string;
   task_id?: string;
-  meeting_id?: string;
   question_id?: string;
   deliverable_id?: string;
   /** agent: the run's handle (a17). */

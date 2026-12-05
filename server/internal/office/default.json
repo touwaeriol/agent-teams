@@ -375,19 +375,14 @@
 
       { "match": { "state": ["offline"] }, "place": "seat", "anim": "sit", "opacity": 0.35, "grayscale": true, "screen": "$screenOff", "bubble": "离线" },
       { "match": { "state": ["broken"] }, "place": "seat", "anim": "sit", "overlay": "smoke", "screen": "$screenBroken", "bubbleKind": "error", "bubble": "出错了" },
-      { "match": { "taskKind": ["meeting"] }, "place": "anchor:decisionSeats", "anim": "sit", "bubble": "会议中" },
       { "match": { "state": ["raising_hand"] }, "place": "current", "anim": "keep", "overlay": "raiseHand", "bubbleKind": "ask" },
       { "match": { "substate": ["rate_limited"] }, "place": "anchor:lounge", "anim": "stand", "bubble": "额度用完，稍后继续", "bubbleKind": "error" },
-      { "match": { "state": ["waiting"], "substate": ["merge", "ci"] }, "place": "anchor:machineWatch", "anim": "stand", "bubble": "等合并" },
-      { "match": { "state": ["typing", "reading", "running", "thinking"], "taskKind": ["decision"] }, "place": "anchor:decisionSeats", "anim": "stand" },
       { "match": { "state": ["running"], "substate": ["ci"] }, "place": "anchor:machineWatch", "anim": "stand", "bubble": "看 CI" },
-      { "match": { "state": ["typing", "reading", "running", "thinking"], "taskKind": ["review"] }, "place": "seat", "anim": "reading", "screen": "$screenReading", "timer": true, "bubble": "审查中" },
       { "match": { "state": ["running"], "substate": ["git_commit", "git_push"] }, "place": "seat", "anim": "typing", "screen": "$screenRunning", "timer": true, "bubble": "提交代码" },
       { "match": { "state": ["typing"] }, "place": "seat", "anim": "typing", "screen": "$screenTyping", "timer": true },
       { "match": { "state": ["reading"] }, "place": "seat", "anim": "reading", "screen": "$screenReading", "timer": true },
       { "match": { "state": ["running"] }, "place": "seat", "anim": "sit", "screen": "$screenRunning", "timer": true },
       { "match": { "state": ["thinking"] }, "place": "seat", "anim": "thinking", "screen": "$screenThinking", "timer": true },
-      { "match": { "state": ["walking_to_board", "claiming"] }, "place": "anchor:boardClaim", "anim": "stand" },
       { "match": { "state": ["returning"] }, "place": "seat", "anim": "sit" },
       { "match": { "tier": "lead", "state": ["idle", "waiting"] }, "place": "seat", "anim": "sit", "screen": "$screenOff" },
       { "match": { "state": ["waiting", "queued"] }, "place": "anchor:bench", "anim": "sit", "bubble": "等任务放出" },
@@ -408,14 +403,6 @@
           { "wait": 800, "anim": "stand", "bubble": "#{threadNo} 收工" },
           { "goto": "anchor:exit", "anim": "walk" },
           { "hide": true }
-        ]
-      },
-      "claim": {
-        "trigger": { "state": "claiming", "cause": "task.claimed" },
-        "steps": [
-          { "goto": "anchor:boardClaim", "anim": "walk", "bubble": "去任务板" },
-          { "wait": 1500, "anim": "stand", "bubble": "领取 {taskId} {taskTitle}" },
-          { "goto": "seat", "anim": "walk", "bubble": "回工位" }
         ]
       }
     },
