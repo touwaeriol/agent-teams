@@ -45,7 +45,8 @@ const ROLES = [
 
 const brief = (k) => [
   "Do these steps in order, one tool call per step, in your worktree:",
-  `1. Run with Bash (timeout 600000 ms): sleep 120 && echo one > step1-${k}.txt`,
+  // A loop, not "sleep 120 && …": Claude Code blocks a foreground sleep chained with a command.
+  `1. Run with Bash in the foreground (timeout 600000 ms, not in the background): for i in $(seq 120); do sleep 1; done; echo one > step1-${k}.txt`,
   `2. Write the file step2-${k}.txt containing: two`,
   `3. Run with Bash: git add -A && git commit -qm "e2e ${k}" && git push origin HEAD`,
   "4. Call complete_task with a one-line summary.",
@@ -162,7 +163,8 @@ function checkResume(item, t, after, k) {
   const text = resumeNote(t.id, after);
   note(item, Boolean(text), `resume note sent to the dev: ${JSON.stringify((text ?? "").slice(0, 400))}`);
   note(item, /节点维护|结果未知/.test(text ?? ""), "the note uses the new cut-turn wording");
-  note(item, /Bash/.test(text ?? "") && text.includes(`step1-${k}`), "the note names the last tool call (Bash … sleep)");
+  // input_digest keeps ~200 characters: the command's "cd <worktree> &&" prefix may push the file name out.
+  note(item, /中断前最后一步：Bash（/.test(text ?? "") && /seq 120|step1-/.test(text), "the note names the last tool call (Bash … seq 120)");
 }
 
 async function upgrade(c, st) {
