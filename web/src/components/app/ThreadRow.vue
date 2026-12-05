@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // One row of the panel list. Rich (等你处理 / 进行中): mark, "#N 标题" (PR icon when it opened
-// one), the node icon and last activity on the right (⋯ menu on hover), a grey one-line
+// one), the node icon and last activity on the right (⋯ menu on hover, beside it on touch screens), a grey one-line
 // progress, then small tags: plan "2/7" and "N 个交付物" (opens the thread's deliverables), and
 // the step being worked on (one line); with cards waiting on the user, 「去处理 · N」 leads to the
 // newest of them (?card=), a link of its own beside the tags, not inside the row's button. The "2/7" tag is a button that unfolds the whole plan
@@ -87,14 +87,14 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
         </span>
       </button>
       <span :class="cn('relative flex shrink-0 items-center justify-end gap-2 pr-2', compact ? 'h-8 min-w-12' : 'h-9 min-w-14')">
-        <span class="flex items-center gap-2 group-focus-within:invisible group-hover:invisible">
+        <span class="flex items-center gap-2 group-focus-within:invisible group-hover:invisible touch:group-focus-within:visible">
           <NodeStatus v-if="!compact" :thread="thread" :size="13" />
           <time :datetime="at" :title="new Date(at).toLocaleString('zh-CN')" class="text-xs text-muted-foreground">{{ ago }}</time>
         </span>
         <ThreadMenu
           v-if="menu"
           :thread="thread"
-          :class="cn('absolute right-0.5 opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 has-[[aria-expanded=true]]:opacity-100', compact ? 'top-0' : 'top-0.5')"
+          :class="cn('absolute right-0.5 opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 has-[[aria-expanded=true]]:opacity-100 touch:static touch:opacity-100', compact ? 'top-0' : 'top-0.5')"
           @rename="renaming = true"
         />
       </span>

@@ -235,7 +235,7 @@ function openSchedules() {
             to="/projects/new"
             :aria-label="$t('新建项目')"
             :title="$t('新建项目')"
-            class="absolute right-1.5 top-1/2 hidden -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:flex group-hover:flex"
+            class="absolute right-1.5 top-1/2 hidden -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:flex group-hover:flex touch:flex"
             @click="nav"
           >
             <Plus class="size-4" />
