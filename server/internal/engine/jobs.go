@@ -58,6 +58,9 @@ func (e *Engine) registerJobs(ctx context.Context) {
 	add(jobs.Job{Name: "git-relink", Title: msg.K("仓库重新关联"), Every: 5 * time.Minute,
 		Description: msg.K("断开 GitHub 连接后再重新授权时，把失去连接的项目仓库接回能访问它们的连接"),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.GH.RelinkAll(ctx) }})
+	add(jobs.Job{Name: "retired-tasks", Title: msg.K("旧任务下线通知"), Every: time.Hour,
+		Description: msg.K("任务机制下线时（迁移 00830）取消了未完成的任务：给每个受影响讨论串的组长发一条通知，每个讨论串只发一次"),
+		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.noticeRetiredTasks(ctx) }})
 	if !e.FS.Enabled() {
 		return
 	}
