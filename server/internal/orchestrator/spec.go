@@ -54,8 +54,9 @@ func PathsOf(e core.Employee, t *core.Thread) Paths {
 		return Paths{Cwd: path.Join(root, "coordinator")}
 	case e.Tier == "lead":
 		return Paths{Cwd: path.Join(root, "threads", fmt.Sprint(t.No), "lead"), Branch: t.Branch}
-	case e.IsRun(): // a sub-agent run: its own worktree; no branch when read-only
-		return Paths{Cwd: path.Join(root, "threads", fmt.Sprint(t.No), "agent", e.Run.Handle), Branch: e.Run.Branch}
+	case e.IsRun(): // a sub-agent run: its own worktree and branch
+		// a read-only run checks its base out on a local branch of the same name it never pushes
+		return Paths{Cwd: path.Join(root, "threads", fmt.Sprint(t.No), "agent", e.Run.Handle), Branch: RunBranch(t.No, e.Run.Handle)}
 	}
 	return Paths{Cwd: path.Join(root, "threads", fmt.Sprint(t.No), e.Name), Branch: MemberBranch(t.No, e.Name)}
 }

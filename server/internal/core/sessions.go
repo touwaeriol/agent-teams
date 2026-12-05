@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 
@@ -324,7 +325,7 @@ func CountTaskBrief(ctx context.Context, tx *Tx, id string) error {
 // (tokens; nil when none did): session.open's window_tokens (shared-members.md §5.1).
 func LastContextWindow(ctx context.Context, q DB, employeeID, runtime string) (*int, error) {
 	var max []int
-	err := q.Gorm(ctx).Table("at_agent_sessions").Where("employee_id = ? AND runtime = ? AND context_max > 0", employeeID, runtime).
+	err := q.Gorm(ctx).Table("at_agent_sessions").Where("(employee_id = ? OR run_id = ?) AND runtime = ? AND context_max > 0", employeeID, employeeID, runtime).
 		Order("opened_at DESC").Limit(1).Pluck("context_max", &max).Error
 	if err != nil || len(max) == 0 {
 		return nil, err
@@ -343,9 +344,9 @@ func SetSessionDigest(ctx context.Context, q DB, sessionID, digest string) error
 func LatestSessionDigest(ctx context.Context, q DB, employeeID string) (string, error) {
 	var digests []string
 	err := q.Gorm(ctx).Raw(`SELECT s.digest FROM at_agent_sessions s
-		WHERE s.employee_id = ? AND s.digest <> ''
-		AND s.cwd = (SELECT l.cwd FROM at_agent_sessions l WHERE l.employee_id = s.employee_id ORDER BY l.opened_at DESC LIMIT 1)
-		ORDER BY s.opened_at DESC LIMIT 1`, employeeID).Scan(&digests).Error
+		WHERE (s.employee_id = @id OR s.run_id = @id) AND s.digest <> ''
+		AND s.cwd = (SELECT l.cwd FROM at_agent_sessions l WHERE l.employee_id = @id OR l.run_id = @id ORDER BY l.opened_at DESC LIMIT 1)
+		ORDER BY s.opened_at DESC LIMIT 1`, sql.Named("id", employeeID)).Scan(&digests).Error
 	if err != nil || len(digests) == 0 {
 		return "", err
 	}

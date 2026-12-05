@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -26,6 +27,12 @@ type Node struct {
 
 // TableName maps Node to at_nodes.
 func (Node) TableName() string { return "at_nodes" }
+
+// HasFeature reports whether the node's last hello listed the feature.
+func (n Node) HasFeature(feature string) bool {
+	var h struct{ Features []string }
+	return json.Unmarshal(n.LastHello, &h) == nil && slices.Contains(h.Features, feature)
+}
 
 const nodeCols = `id, user_id, name, created_at, max_active_sessions, park_after_s, isolated, isolation, labels,
 	last_hello, last_seen_at, fs_status`

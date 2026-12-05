@@ -87,6 +87,9 @@ type Orchestrator struct {
 	// delivered, as for a session.delivered from the node (set by the engine: a task brief
 	// starts its task); nil = nothing.
 	Delivered func(ctx context.Context, tx *core.Tx, m core.Message, sessionID string) error
+	// RunLost hands a sub-agent run whose session cannot be (re)opened or prepared to the run
+	// engine (kind RunLostNoNode / RunLostPrepare; set by the engine, nil = nothing).
+	RunLost func(ctx context.Context, tx *core.Tx, run core.AgentRun, kind string) error
 	// KV keeps short-lived session marks (modeldown.go; set by the engine, in-process by default).
 	KV kv.KV
 	// BusyRetry is how long a session.open refused with busy waits before it is sent again

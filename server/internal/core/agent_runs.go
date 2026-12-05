@@ -280,5 +280,55 @@ func (r AgentRun) Subject() Employee {
 	thread := r.ThreadID
 	return Employee{ID: r.ID, ProjectID: r.ProjectID, ThreadID: &thread, Name: r.Handle, Tier: "member",
 		Role: spec.Role, Runtime: r.Spec.Runtime, AgentID: r.Spec.AgentID, NodeID: r.Spec.NodeID, Spec: spec,
-		Model: r.Spec.Model, Active: true, CurrentThreadID: &thread, Run: &r}
+		Model: r.Spec.Model, Active: true, CurrentThreadID: &thread, Run: &r,
+		Bound: TaskBinding{Agent: r.Spec.AgentID, Model: r.Spec.Model}} // node choice stays among the spawn's agent and model
+}
+
+// SetAgentRunPlace records the node and session a run's session (re)opened on.
+func SetAgentRunPlace(ctx context.Context, tx *Tx, runID, nodeID, sessionID string) error {
+	return agentRuns(ctx, tx).Where("id = ?", runID).
+		Updates(map[string]any{"node_id": nodeID, "session_id": sessionID, "updated_at": gorm.Expr("now()")}).Error
+}
+
+// RunHeldMeta is the message meta key of a delivery kept for a run while its turn runs: what is
+// sent once the turn ends (deliveries to a run are serial, docs/v2/subagents.md §4.1).
+const RunHeldMeta = "run_held"
+
+// RunHeld is the delivery a held message carries.
+type RunHeld struct {
+	Text        string          `json:"text"`
+	Kind        string          `json:"kind,omitempty"`
+	Attachments []AttachmentRef `json:"attachments,omitempty"`
+}
+
+// HeldRunMessage is the oldest held delivery of a run.
+type HeldRunMessage struct {
+	ID    int64
+	MsgID string
+	Held  RunHeld
+}
+
+// NextHeldRunMessage is the run's oldest held delivery in its thread; ErrNotFound when none.
+func NextHeldRunMessage(ctx context.Context, q DB, threadID, runID string) (HeldRunMessage, error) {
+	var rows []struct {
+		ID    int64
+		MsgID string
+		Held  []byte
+	}
+	err := q.Gorm(ctx).Raw(`SELECT id, meta->>'msg_id' AS msg_id, meta->'`+RunHeldMeta+`' AS held FROM at_messages
+		WHERE conversation_id = ? AND meta->>'run_id' = ? AND meta->'`+RunHeldMeta+`' IS NOT NULL ORDER BY id LIMIT 1`,
+		threadID, runID).Scan(&rows).Error
+	if err != nil {
+		return HeldRunMessage{}, err
+	}
+	if len(rows) == 0 {
+		return HeldRunMessage{}, ErrNotFound
+	}
+	m := HeldRunMessage{ID: rows[0].ID, MsgID: rows[0].MsgID}
+	return m, json.Unmarshal(rows[0].Held, &m.Held)
+}
+
+// ReleaseHeldRunMessage marks a held delivery as sent.
+func ReleaseHeldRunMessage(ctx context.Context, tx *Tx, id int64) error {
+	return tx.Gorm(ctx).Exec(`UPDATE at_messages SET meta = meta - '`+RunHeldMeta+`' WHERE id = ?`, id).Error
 }

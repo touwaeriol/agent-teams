@@ -3,13 +3,18 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 
+	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/ghops"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // Sub-agent runs' sessions (docs/v2/subagents.md §3). A run's session runs as run.Subject(), an
-// in-memory core.Employee whose ID is the run id: LiveSession, PathsOf and the session.open
-// builders take it like an employee. Block 1 of #119 fills these in.
+// in-memory core.Employee whose ID is the run id: LiveSession, PathsOf, pickNode and the
+// session.open builders take it like an employee; what touches employee rows checks IsRun.
 
 // FeatureAgentRuns is the hello feature of daemons that push a run's branch thread/<no>/agent/a<n>;
 // only they are picked for a run that writes.
@@ -20,22 +25,255 @@ type NoNodeError struct{ Reason string }
 
 func (e *NoNodeError) Error() string { return "no node for the run: " + e.Reason }
 
-var errRunsNotImplemented = errors.New("orchestrator: run sessions not implemented")
+// noRunNode is the reason when no online node fits the run (offline, quota, not logged in, old daemon).
+const noRunNode = "没有可用的节点（离线、额度已满、未登录或守护进程版本过旧）"
 
 // OpenRunSession picks a node for the run's spec and opens its session with first as the first
-// message (the brief), preparing its worktree (RunBranch from each repo's base; read-only: the
-// base checked out detached). *NoNodeError when no node fits.
+// message (the brief, recorded in the thread addressed to the handle), preparing its worktree
+// (RunBranch from each repository's base). *NoNodeError when no node fits.
 func (o *Orchestrator) OpenRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, first Delivery) (core.AgentSession, error) {
-	return core.AgentSession{}, errRunsNotImplemented
+	env, err := o.loadRunEnv(ctx, tx, run)
+	if err != nil {
+		return core.AgentSession{}, err
+	}
+	msgID := core.NewID("m")
+	if _, err := o.recordDelivery(ctx, tx, env.emp, first, run.ThreadID, msgID); err != nil {
+		return core.AgentSession{}, err
+	}
+	return o.openRun(ctx, tx, env, firstMessage(msgID, first.Text, first), nil)
 }
 
-// DeliverToRun records d in the thread conversation (meta.to = the handle, meta.run_id) and
-// sends it to the run's session: queued in a turn, a new turn when idle, reopened when crashed.
+// DeliverToRun records d in the thread (meta.to = the handle, meta.run_id) and sends it to the
+// run's session; see deliverRun.
 func (o *Orchestrator) DeliverToRun(ctx context.Context, tx *core.Tx, run core.AgentRun, d Delivery) (core.Message, error) {
-	return core.Message{}, errRunsNotImplemented
+	return o.Deliver(ctx, tx, run.Subject(), d)
 }
 
-// CloseRunSession interrupts the run's turn and closes its session (cancel, timeout, thread end).
+// CloseRunSession interrupts the run's turn, then closes its session (cancel, timeout, thread
+// end): the daemon stops the runtime gracefully before it kills anything (§4.1).
 func (o *Orchestrator) CloseRunSession(ctx context.Context, tx *core.Tx, run core.AgentRun, reason string) error {
-	return errRunsNotImplemented
+	s, err := core.LiveSession(ctx, tx, run.ID)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := o.Interrupt(ctx, tx, run.Subject(), "user_cancel"); err != nil {
+		return err
+	}
+	return o.closeSession(ctx, tx, s, reason)
+}
+
+// SendQueuedRun sends the oldest message held for the run while its turn ran (deliverRun): the
+// run engine calls it at turn end and hands nothing in when it sent one (sent = true).
+func (o *Orchestrator) SendQueuedRun(ctx context.Context, tx *core.Tx, run core.AgentRun) (bool, error) {
+	s, err := core.LiveSession(ctx, tx, run.ID)
+	if errors.Is(err, core.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	m, err := core.NextHeldRunMessage(ctx, tx, run.ThreadID, run.ID)
+	if errors.Is(err, core.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	d := Delivery{Text: m.Held.Text, Kind: m.Held.Kind, Attachments: m.Held.Attachments}
+	if err := core.ReleaseHeldRunMessage(ctx, tx, m.ID); err != nil {
+		return false, err
+	}
+	return true, o.send(ctx, tx, s, run.ProjectID, m.MsgID, d)
+}
+
+// deliverRun is Deliver for a run: recorded in the thread (or the record's conversation) and sent
+// to the run's session. Deliveries are serial (agy ends a turn early on a second prompt, §4.1):
+// while a turn runs the message is only kept (held) until SendQueuedRun. No session: reopened
+// (resume of its last session), a crashed one reopened in place.
+func (o *Orchestrator) deliverRun(ctx context.Context, tx *core.Tx, e core.Employee, d Delivery) (core.Message, error) {
+	if err := core.LockProject(ctx, tx, e.ProjectID); err != nil {
+		return core.Message{}, err
+	}
+	conv := e.Run.ThreadID
+	if d.Record != nil {
+		conv = d.Record.ConversationID
+	}
+	msgID := core.NewID("m")
+	sess, err := core.LiveSession(ctx, tx, e.ID)
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		return core.Message{}, err
+	}
+	if err == nil && sess.InTurn {
+		d.Record = heldRecord(conv, d, e)
+	}
+	m, rerr := o.recordDelivery(ctx, tx, e, d, conv, msgID)
+	switch {
+	case rerr != nil:
+		return m, rerr
+	case errors.Is(err, core.ErrNotFound):
+		return m, o.reopenRun(ctx, tx, e, firstMessage(msgID, d.Text, d))
+	case sess.State == "crashed":
+		return m, o.reopen(ctx, tx, e, sess, firstMessage(msgID, d.Text, d))
+	case sess.InTurn:
+		return m, nil
+	}
+	return m, o.send(ctx, tx, sess, e.ProjectID, msgID, d)
+}
+
+// heldRecord is the row of a delivery kept while the run's turn runs: the delivery's own record
+// (or the usual event / note) with meta.run_held carrying what SendQueuedRun sends later.
+func heldRecord(conv string, d Delivery, e core.Employee) *core.NewMessage {
+	rec := d.Record
+	if rec == nil {
+		meta := map[string]any{"to": e.Name}
+		if len(d.Attachments) > 0 {
+			meta["attachments"] = d.Attachments
+		}
+		rec = deliveryRecord(conv, d, meta)
+	}
+	if rec.Meta == nil {
+		rec.Meta = map[string]any{}
+	}
+	rec.Meta[core.RunHeldMeta] = core.RunHeld{Text: d.Text, Kind: d.Kind, Attachments: d.Attachments}
+	return rec
+}
+
+// reopenRun opens a new session for a run whose last one closed: resume of that conversation
+// when the runtime has it, else fresh with the first message alone.
+func (o *Orchestrator) reopenRun(ctx context.Context, tx *core.Tx, e core.Employee, first *protocol.FirstMessage) error {
+	env, err := o.loadRunEnv(ctx, tx, *e.Run)
+	if err != nil {
+		return err
+	}
+	var resume *protocol.ResumeRef
+	if last, err := core.LatestSession(ctx, tx, e.ID); err == nil {
+		resume = resumeRef(last)
+	} else if !errors.Is(err, core.ErrNotFound) {
+		return err
+	}
+	_, err = o.openRun(ctx, tx, env, first, resume)
+	return o.runLost(ctx, tx, *e.Run, err)
+}
+
+// openRun picks a node for the run and opens its session there; *NoNodeError when no usable node
+// fits (a run never waits on an offline node as an employee does).
+func (o *Orchestrator) openRun(ctx context.Context, tx *core.Tx, env sessionEnv, first *protocol.FirstMessage,
+	resume *protocol.ResumeRef) (core.AgentSession, error) {
+	pick, err := o.pickNode(ctx, tx, env.emp, env.project, resume != nil, pickOpen)
+	if errors.Is(err, ErrNoNode) {
+		return core.AgentSession{}, &NoNodeError{Reason: noRunNode}
+	}
+	if err != nil {
+		return core.AgentSession{}, err
+	}
+	if pick.hold != "" || !pick.usable {
+		return core.AgentSession{}, &NoNodeError{Reason: orDefault(pick.hold, noRunNode)}
+	}
+	env.emp.Runtime = pick.rt
+	if pick.agent != "" {
+		env.emp.AgentID = pick.agent
+	}
+	return o.openOn(ctx, tx, env, pick.node, first, resume, nil)
+}
+
+// runLost hands a run whose session could not be (re)opened on any node to the run engine
+// (RunLost), which queues it again; other errors pass through.
+func (o *Orchestrator) runLost(ctx context.Context, tx *core.Tx, run core.AgentRun, err error) error {
+	var none *NoNodeError
+	if !errors.As(err, &none) || o.RunLost == nil {
+		return err
+	}
+	return o.RunLost(ctx, tx, run, RunLostNoNode)
+}
+
+// Kinds RunLost is called with.
+const (
+	RunLostNoNode  = "no_node"        // no node can (re)open its session
+	RunLostPrepare = "prepare_failed" // its worktree could not be prepared
+)
+
+// loadRunEnv is loadEnv for a run: its thread, and the repositories it checks out (all of the
+// project's unless the spawn named some).
+func (o *Orchestrator) loadRunEnv(ctx context.Context, tx *core.Tx, run core.AgentRun) (sessionEnv, error) {
+	env := sessionEnv{emp: run.Subject()}
+	var err error
+	if env.project, err = o.project(ctx, tx, run.ProjectID); err != nil {
+		return env, err
+	}
+	t, err := core.ThreadByID(ctx, tx, run.ThreadID)
+	if err != nil {
+		return env, err
+	}
+	env.thread = &t
+	env.repos = o.ReposIn(ctx, tx, env.project)
+	if len(run.Repos) > 0 {
+		env.repos = slices.DeleteFunc(env.repos, func(r ghops.Repo) bool {
+			return !slices.ContainsFunc(run.Repos, func(rr core.RunRepo) bool { return strings.EqualFold(rr.Repo, r.Slug) })
+		})
+	}
+	return env, nil
+}
+
+// runBase is where a run's branch starts in a repository: the spawn's base there, else the
+// thread's usual start point (startPoint).
+func runBase(run core.AgentRun, slug string) string {
+	i := slices.IndexFunc(run.Repos, func(r core.RunRepo) bool { return strings.EqualFold(r.Repo, slug) })
+	if i < 0 {
+		return ""
+	}
+	return run.Repos[i].Base
+}
+
+// runRecap is a run's hand-off first message: its original instruction, told to check the branch
+// and worktree first (the transcript is gone, §4.1).
+func runRecap(run core.AgentRun) string {
+	return "（平台）你的会话记录无法恢复（节点重启或换了节点），平台按原指令重开了会话。上次做到一半：先检查分支 " +
+		orDefault(run.Branch, "（只读，无分支）") + " 和工作区的现状（git status / git log），已经完成的步骤不要重做，然后接着完成下面的原指令。" +
+		"如果某条消息你已经处理过，请忽略。\n\n---\n" + run.Instruction
+}
+
+// runCapable keeps the nodes a run may open on: a run that writes needs a daemon that pushes its
+// branch (FeatureAgentRuns); every node takes an employee or a read-only run.
+func runCapable(e core.Employee, nodes []store.Node) []store.Node {
+	if !e.IsRun() || e.Run.ReadOnly {
+		return nodes
+	}
+	return slices.DeleteFunc(slices.Clone(nodes), func(n store.Node) bool { return !n.HasFeature(FeatureAgentRuns) })
+}
+
+// runBaseOf is a run's spawn base in a repository ("" for an employee or no base given).
+func runBaseOf(e core.Employee, slug string) string {
+	if !e.IsRun() {
+		return ""
+	}
+	return runBase(*e.Run, slug)
+}
+
+// subjectKey names the subject in job meta: run_id for a run, employee_id for an employee.
+func subjectKey(e core.Employee) string {
+	if e.IsRun() {
+		return "run_id"
+	}
+	return "employee_id"
+}
+
+// setSubjectNode records the node an employee's session runs on; a run keeps its node on the run
+// row (the run engine writes it), never on an employee.
+func setSubjectNode(ctx context.Context, tx *core.Tx, e core.Employee, nodeID *string) error {
+	if e.IsRun() {
+		return nil
+	}
+	return core.SetEmployeeNode(ctx, tx, e.ID, nodeID)
+}
+
+// recapOf is a hand-off's first message: the platform's recap of an employee's work, or a run's
+// original instruction (runRecap).
+func (o *Orchestrator) recapOf(ctx context.Context, tx *core.Tx, e core.Employee) (string, error) {
+	if e.IsRun() {
+		return runRecap(*e.Run), nil
+	}
+	return o.handoffSummary(ctx, tx, e)
 }

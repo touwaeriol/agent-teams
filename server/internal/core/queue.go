@@ -42,6 +42,9 @@ func CurrentTaskOf(ctx context.Context, q DB, e Employee) (Task, error) {
 // BindTask loads into e.Bound the agent and model its current task binds (#93); a member without a
 // claimed or running task is unbound.
 func BindTask(ctx context.Context, q DB, e Employee) (Employee, error) {
+	if e.IsRun() {
+		return e, nil // a run is bound by its spawn (Subject), it holds no task
+	}
 	e.Bound = TaskBinding{}
 	if e.Tier != "member" {
 		return e, nil
