@@ -177,7 +177,7 @@ export class Daemon {
 
   constructor(private readonly o: DaemonOptions) {
     for (const d of [o.root, o.stateDir]) mkdirSync(d, { recursive: true, mode: 0o700 });
-    killLeftovers(o.stateDir); // before any session resumes: a killed predecessor's runtimes would run its cut turns on
+    killLeftovers(o.stateDir, o.log); // before any session resumes: a killed predecessor's runtimes would run its cut turns on
     this.employeeHome = join(o.root, "agent-home");
     mkdirSync(this.employeeHome, { recursive: true, mode: 0o700 });
     this.agyHome = resolve(o.agyHome ?? join(dirname(o.platformDir), "agy-home"));

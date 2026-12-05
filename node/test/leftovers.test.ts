@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { killLeftovers, trackRuntime } from "../src/sessions/leftovers.js";
+import { silentLogger } from "../src/util/log.js";
 import { procStart } from "../src/util/proc.js";
 
 let dir: string;
@@ -29,22 +30,24 @@ describe.skipIf(process.platform !== "linux")("leftover runtimes of a killed dae
     const rt = start("sleep 300 & echo $!; wait");
     const tool = Number(await firstLine(rt));
     record([{ pid: rt.pid!, start: procStart(rt.pid!)! }]);
-    killLeftovers(dir);
+    const killed: unknown[] = [];
+    killLeftovers(dir, { info: (o: unknown) => void killed.push(o) } as unknown as typeof silentLogger);
     expect(await gone(rt.pid!)).toBe(true);
     expect(await gone(tool)).toBe(true);
     expect(ledger()).toEqual([]);
+    expect(killed).toEqual([{ pid: rt.pid, comm: "sh" }, { pid: tool, comm: "sleep" }]);
   });
 
   it("leaves a process alone whose pid was reused (another start time)", async () => {
     const other = start("sleep 300");
     await new Promise((r) => other.once("spawn", r));
     record([{ pid: other.pid!, start: "1" }]);
-    killLeftovers(dir);
+    killLeftovers(dir, silentLogger);
     expect(await gone(other.pid!, 300)).toBe(false);
   });
 
   it("records a runtime until it exits", async () => {
-    killLeftovers(dir);
+    killLeftovers(dir, silentLogger);
     const rt = start("sleep 300");
     await new Promise((r) => rt.once("spawn", r));
     trackRuntime(rt);

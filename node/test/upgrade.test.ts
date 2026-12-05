@@ -311,10 +311,13 @@ describe("launcher", () => {
       for (const name of ["runtime", "command"]) left[name] = await stillAlive(Number(readFileSync(pids(name), "utf8")));
       signals.emit("SIGTERM");
     };
+    const logs: string[] = [];
     try {
-      const code = await launch({ data: layout.data, args: ["run"], spawnFn, sleep, log: () => {}, checkEveryMs: 1000, signals });
+      const code = await launch({ data: layout.data, args: ["run"], spawnFn, sleep, log: (m) => void logs.push(m), checkEveryMs: 1000, signals });
       expect(code).toBe(0);
       expect(left).toEqual({ runtime: false, command: false });
+      const command = readFileSync(pids("command"), "utf8").trim();
+      expect(logs).toContain(`killed processes the exited daemon left outside its group: ${command} (sleep)`);
     } finally {
       for (const name of ["runtime", "command"]) killPid(Number(readFileSync(pids(name), "utf8")));
     }

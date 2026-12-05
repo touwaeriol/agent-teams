@@ -1,7 +1,8 @@
 import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { readJsonFile, writeFileAtomic } from "../util/jsonl.js";
-import { procStart, procTree } from "../util/proc.js";
+import type { Logger } from "../util/log.js";
+import { procComm, procStart, procTree } from "../util/proc.js";
 
 /**
  * The runtime processes (Claude CLI, codex app-server, agy) this daemon started, by pid and start
@@ -16,12 +17,15 @@ let file: string | null = null;
 const live = new Map<number, string>();
 
 /** At daemon start: kills the runtimes an earlier daemon of this state dir left, then records this daemon's. */
-export function killLeftovers(stateDir: string): void {
+export function killLeftovers(stateDir: string, log: Logger): void {
   file = join(stateDir, "runtimes.json");
   live.clear();
   for (const e of readJsonFile<Entry[]>(file, [])) {
     if (procStart(e.pid) !== e.start) continue; // gone, or the pid now belongs to another process
-    for (const pid of procTree(e.pid)) kill(pid);
+    for (const pid of procTree(e.pid)) {
+      const comm = procComm(pid);
+      if (kill(pid)) log.info({ pid, ...(comm ? { comm } : {}) }, "leftover runtime process killed");
+    }
   }
   save();
 }
@@ -42,10 +46,11 @@ function save(): void {
   if (file) writeFileAtomic(file, JSON.stringify([...live].map(([pid, start]) => ({ pid, start }))));
 }
 
-function kill(pid: number): void {
+function kill(pid: number): boolean {
   try {
     process.kill(pid, "SIGKILL");
+    return true;
   } catch {
-    // gone meanwhile
+    return false; // gone meanwhile
   }
 }

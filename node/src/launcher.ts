@@ -12,7 +12,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { procGroupTree } from "./util/proc.js";
+import { procComm, procGroup, procGroupTree } from "./util/proc.js";
 import { buildOf, CONFIRM_DEADLINE_MS, defaultDataDir, EXIT_FS_LOST, MAX_UNCONFIRMED_BOOTS, ReleaseLayout, releaseId } from "./release.js";
 
 export const EXIT_UPGRADE = 75;
@@ -142,7 +142,7 @@ export async function launch(o: LauncherOptions): Promise<number> {
       child!.on("exit", (c, sig) => resolve(c ?? (sig ? 128 : 1)));
     });
     clearInterval(watch);
-    killGroup(child.pid);
+    killGroup(child.pid, log);
     child = null;
     if (stopping) {
       stopCode = code === 143 || code === 128 ? 0 : code;
@@ -172,9 +172,10 @@ export async function launch(o: LauncherOptions): Promise<number> {
  * group but still its children. Collected first: once the CLI dies, init adopts its shells. A
  * process that left the group with no parent there any more, like geesefs, is not touched.
  */
-export function killGroup(pid: number | undefined): void {
+export function killGroup(pid: number | undefined, log = log0): void {
   if (!pid || process.platform === "win32") return;
   const below = process.platform === "linux" ? procGroupTree(pid) : [];
+  const outside = below.filter((p) => procGroup(p) !== pid).map(named);
   for (const target of [-pid, ...below]) {
     try {
       process.kill(target, "SIGKILL");
@@ -182,6 +183,13 @@ export function killGroup(pid: number | undefined): void {
       // ESRCH: gone already
     }
   }
+  if (outside.length) log(`killed processes the exited daemon left outside its group: ${outside.join(", ")}`);
+}
+
+/** "pid (comm)", or the bare pid when /proc has no name for it. */
+function named(pid: number): string {
+  const comm = procComm(pid);
+  return comm ? `${pid} (${comm})` : `${pid}`;
 }
 
 /* c8 ignore start */
