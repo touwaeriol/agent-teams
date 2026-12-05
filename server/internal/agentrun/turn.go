@@ -237,17 +237,9 @@ func (e *Engine) complete(ctx context.Context, tx *core.Tx, run core.AgentRun, p
 		res.Summary = optional(clip(e.lastReply(ctx, run.ID), summaryLimit))
 	}
 	res.Branch = optional(run.Branch)
-	var failed []string
-	for _, o := range pushed {
-		switch {
-		case !o.OK:
-			failed = append(failed, o.Repo+"（"+delivery.PushError(&o.Result)+"）")
-		case !o.Unchanged && o.SHA != "":
-			if res.Commits == nil {
-				res.Commits = protocol.AgentResultCommits{}
-			}
-			res.Commits[o.Repo] = o.SHA
-		}
+	commits, failed := pushedCommits(pushed)
+	if commits != nil {
+		res.Commits = commits // the platform's record, never the run's own
 	}
 	if len(failed) > 0 {
 		res.Summary = optional(deref(res.Summary) + "\n\n（平台）推送失败：" + strings.Join(failed, "；"))
@@ -259,6 +251,25 @@ func (e *Engine) complete(ctx context.Context, tx *core.Tx, run core.AgentRun, p
 	}
 	_, err := e.finish(ctx, tx, run, status, res)
 	return err
+}
+
+// pushedCommits folds a hand-in push's outcomes: the head sha each changed repository was pushed
+// at, and the repositories whose push failed (with why).
+func pushedCommits(pushed []delivery.PushOutcome) (protocol.AgentResultCommits, []string) {
+	var commits protocol.AgentResultCommits
+	var failed []string
+	for _, o := range pushed {
+		switch {
+		case !o.OK:
+			failed = append(failed, o.Repo+"（"+delivery.PushError(&o.Result)+"）")
+		case !o.Unchanged && o.SHA != "":
+			if commits == nil {
+				commits = protocol.AgentResultCommits{}
+			}
+			commits[o.Repo] = o.SHA
+		}
+	}
+	return commits, failed
 }
 
 // pendingResult is what report_result stored on a running run (an empty result without one).
