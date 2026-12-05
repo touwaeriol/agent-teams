@@ -179,6 +179,7 @@ func (e *Engine) wireRuns() {
 	}
 	e.Delivery.RunBlocker = e.Runs.Blocker
 	e.Orch.EndRuns = e.Runs.ThreadEnded
+	e.Orch.PauseRuns, e.Orch.ResumeRuns = e.Runs.Pause, e.Runs.Resume
 	e.Orch.RunOpened = e.Runs.Opened
 	e.Orch.RunLost = e.Runs.SessionLost
 	e.Tools.Runs = e.Runs

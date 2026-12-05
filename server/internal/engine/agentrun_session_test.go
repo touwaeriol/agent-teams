@@ -358,3 +358,43 @@ func TestRunStartsFromThreadBaseUntilBranchExists(t *testing.T) {
 		t.Fatalf("a2 started from %v once the thread branch exists, want %s", p.Base, th.Branch)
 	}
 }
+
+// TestPausedRunHoldsMessages: a message to a run of a paused thread waits even when its turn has
+// ended; Resume sends the resume note first and the held message goes out when that turn ends.
+func TestPausedRunHoldsMessages(t *testing.T) {
+	rt := startRunTeam(t)
+	run, agent, open := rt.spawn(t, "改 README")
+	err := rt.w.e.Core.InTx(rt.w.ctx, func(tx *core.Tx) error {
+		var err error
+		for _, to := range []string{core.RunStarting, core.RunRunning} {
+			if run, err = core.SetAgentRunStatus(rt.w.ctx, tx, run, to, core.RunChange{}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.b.must(200, "PATCH", "/api/threads/"+rt.thread.ID, map[string]any{"status": "paused"}, nil)
+	ctx, cancel := rt.w.waitCtx()
+	defer cancel()
+	if _, err := rt.n.Wait(ctx, protocol.TypeSessionInterrupt, func(f nodetest.Frame) bool {
+		return agent.mine(f) && strings.Contains(string(f.Body), `"thread_paused"`)
+	}); err != nil {
+		t.Fatal("no thread_paused interrupt:", err)
+	}
+	runTurn(t, agent, open, open.FirstMessage.MsgID) // the cut turn ends
+
+	rt.deliver(t, run, "暂停中的消息")
+	expectHeld(t, rt.n, "暂停中的消息")
+
+	rt.b.must(200, "PATCH", "/api/threads/"+rt.thread.ID, map[string]any{"status": "running"}, nil)
+	resume := agent.expectSend("你上一个回合被打断了")
+	expectHeld(t, rt.n, "暂停中的消息")
+	agent.event("turn_started", func(ev *protocol.SessionEvent) {
+		ev.TriggerMsgIds, ev.Tools = []protocol.MsgID{resume.MsgID}, openTools(open)
+	})
+	agent.turnEnded(1000, 200000) // FlushRun sends the held message as the next turn
+	agent.expectSend("暂停中的消息")
+}

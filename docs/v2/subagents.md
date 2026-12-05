@@ -53,8 +53,10 @@
 
 两组状态（别混用）：
 
-- **占名额** `core.RunBusy` = starting / running / interrupted：`ActiveRunCounts` 和 Kick 判断并发只数它们，queued 不占名额。
-- **未结束** `core.RunOpen` = 占名额 + queued：Blocker、ThreadEnded、`RunFinal` 用它。
+- **占名额** `core.RunBusy` = starting / running：`ActiveRunCounts` 和 Kick 判断并发只数它们，queued 不占名额。interrupted 只在讨论串暂停期间留着（回合被打断的续接在同一事务里回到 running / queued），也不占名额。
+- **未结束** `core.RunOpen` = 占名额 + queued + interrupted：Blocker、ThreadEnded、`RunFinal` 用它。
+
+**讨论串暂停**（`agentrun/pause.go`，`orchestrator.PauseRuns / ResumeRuns`）：`core.RunsHalted`（讨论串 paused，或恢复时没名额排成 queued）期间，Pause 打断 starting / running 的 run（session.interrupt `thread_paused`，会话保留）并置 interrupted：不占名额，回合结束不交付，SessionLost、超时、推送回调都跳过；排队的 run 不启动（`QueuedRuns` 跳过停住的讨论串）；发给 run 的消息（组长、用户、定时唤醒）照 in_turn 的规则扣住（`runHolds`）。讨论串回到 running 时，每个 interrupted 的 run 补发续接提示（`resumeNote`，会话没了就 resume 重开，没节点就排队），超时从这时重新计时，再 Kick 排队的；扣住的消息在续接回合结束时由 FlushRun 发出。恢复的 run 不再检查名额（暂停前已占过）。
 
 索引：`at_agent_runs_active (project_id, thread_id, created_at) WHERE status 未结束`（计数和排队顺序），`at_agent_runs_undelivered (thread_id) WHERE delivered_at IS NULL AND 终态`（补投）。
 

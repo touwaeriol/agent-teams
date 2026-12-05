@@ -154,21 +154,34 @@ func (o *Orchestrator) deliverRun(ctx context.Context, tx *core.Tx, e core.Emplo
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return core.Message{}, err
 	}
-	if err == nil && sess.InTurn {
+	live := err == nil
+	hold, err := runHolds(ctx, tx, e, live && sess.InTurn)
+	if err != nil {
+		return core.Message{}, err
+	}
+	if hold {
 		d.Record = heldRecord(conv, d, e)
 	}
-	m, rerr := o.recordDelivery(ctx, tx, e, d, conv, msgID)
+	m, err := o.recordDelivery(ctx, tx, e, d, conv, msgID)
 	switch {
-	case rerr != nil:
-		return m, rerr
-	case errors.Is(err, core.ErrNotFound):
+	case err != nil || hold:
+		return m, err
+	case !live:
 		return m, o.reopenRun(ctx, tx, e, firstMessage(msgID, d.Text, d))
 	case sess.State == "crashed":
 		return m, o.reopen(ctx, tx, e, sess, firstMessage(msgID, d.Text, d))
-	case sess.InTurn:
-		return m, nil
 	}
 	return m, o.sendTurn(ctx, tx, sess, e.ProjectID, msgID, d)
+}
+
+// runHolds: a delivery to a run waits for FlushRun while its turn runs (inTurn) or its thread is
+// halted (paused: Resume sends the run on, and its turn's end flushes).
+func runHolds(ctx context.Context, tx *core.Tx, e core.Employee, inTurn bool) (bool, error) {
+	if inTurn {
+		return true, nil
+	}
+	t, err := core.ThreadByID(ctx, tx, e.Run.ThreadID)
+	return err == nil && core.RunsHalted(t.Status), err
 }
 
 // heldRecord is the row of a delivery kept while the run's turn runs: the delivery's own record

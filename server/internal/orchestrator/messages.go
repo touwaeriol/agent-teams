@@ -331,6 +331,11 @@ func (o *Orchestrator) Pause(ctx context.Context, tx *core.Tx, t core.Thread, re
 			return err
 		}
 	}
+	if o.PauseRuns != nil {
+		if err := o.PauseRuns(ctx, tx, t); err != nil {
+			return err
+		}
+	}
 	return o.setStatus(ctx, tx, t, "paused", reason)
 }
 

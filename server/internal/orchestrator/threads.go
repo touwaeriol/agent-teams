@@ -443,6 +443,11 @@ func (o *Orchestrator) afterStatus(ctx context.Context, tx *core.Tx, t core.Thre
 		}
 		tx.AfterCommit(func(ctx context.Context) { o.ThreadEnded(ctx, t.ID) })
 	case "running":
+		if o.ResumeRuns != nil {
+			if err := o.ResumeRuns(ctx, tx, t); err != nil {
+				return err
+			}
+		}
 		tx.AfterCommit(func(ctx context.Context) { o.Kick(ctx, t.ProjectID) })
 	}
 	return nil
