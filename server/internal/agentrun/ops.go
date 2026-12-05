@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -46,7 +47,7 @@ func (e *Engine) message(ctx context.Context, tx *core.Tx, run core.AgentRun, te
 	case core.RunFinal(run.Status) && run.Status != core.RunCompleted:
 		return run, ErrFinal
 	}
-	err := e.send(ctx, tx, run, orchestrator.Delivery{Text: text, Kind: "mail", Priority: "next", Attachments: atts})
+	_, err := e.send(ctx, tx, run, orchestrator.Delivery{Text: text, Kind: "mail", Priority: "next", Attachments: atts})
 	rework := core.RunChange{}
 	if run.Status == core.RunCompleted {
 		rework.Result = json.RawMessage("null")
@@ -60,6 +61,30 @@ func (e *Engine) message(ctx context.Context, tx *core.Tx, run core.AgentRun, te
 		return e.restart(ctx, tx, run, core.RunRunning, rework)
 	}
 	return run, nil
+}
+
+// Wake delivers a wake-up the run set for itself (timers, schedule_create): a working run takes it
+// as its next turn (DeliverToRun reopens a lost session; with no node the run queues with it in its
+// instruction), a queued run gets it with its brief. gone: the run has ended.
+func (e *Engine) Wake(ctx context.Context, tx *core.Tx, projectID, runID string, d orchestrator.Delivery) (core.Message, bool, error) {
+	userID, err := core.ProjectOwner(ctx, tx, projectID)
+	if err != nil {
+		return core.Message{}, false, err
+	}
+	run, err := core.LockAgentRun(ctx, tx, userID, runID)
+	switch {
+	case errors.Is(err, core.ErrNotFound) || (err == nil && core.RunFinal(run.Status)):
+		return core.Message{}, true, nil
+	case err != nil:
+		return core.Message{}, false, err
+	case run.Status == core.RunQueued:
+		return core.Message{}, false, core.AppendRunInstruction(ctx, tx, run, beforeStart+d.Text)
+	}
+	m, err := e.send(ctx, tx, run, d)
+	if noNode(err) {
+		_, err = e.requeue(ctx, tx, run, core.RunChange{}, beforeStart+d.Text)
+	}
+	return m, false, err
 }
 
 // beforeStart heads a message a queued run gets with its brief.

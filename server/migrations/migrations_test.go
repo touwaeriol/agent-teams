@@ -3205,7 +3205,8 @@ func TestMergeBranchMigration(t *testing.T) {
 }
 
 // TestAgentRunWaitsMigration: 00810 gives runs their wait_agents set (default none) and schedules
-// an optional run that goes with it; Down drops both columns.
+// an optional run that goes with it (a run's own wake-up: target member with the run instead of an
+// employee and task); Down drops both columns.
 func TestAgentRunWaitsMigration(t *testing.T) {
 	db := open(t, testdb.URL(t))
 	ctx := context.Background()
@@ -3223,10 +3224,14 @@ func TestAgentRunWaitsMigration(t *testing.T) {
 		`INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, def_kind, def_name, instruction)
 			VALUES ('r1', 'th1', 'p1', 'u1', 'a1', 'role', 'dev', 'x')`,
 		`INSERT INTO at_schedules (id, project_id, name, cron, message, kind, run_at, target, thread_id, run_id, created_by)
-			VALUES ('sc1', 'p1', 'n', '', 'm', 'once', now(), 'lead', 'th1', 'r1', 'member')`} {
+			VALUES ('sc1', 'p1', 'n', '', 'm', 'once', now(), 'member', 'th1', 'r1', 'member')`} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
+	}
+	if _, err := db.Exec(`INSERT INTO at_schedules (id, project_id, name, cron, message, kind, run_at, target, thread_id, created_by)
+		VALUES ('sc2', 'p1', 'n', '', 'm', 'once', now(), 'member', 'th1', 'member')`); err == nil {
+		t.Fatal("a member wake-up without employee nor run")
 	}
 	var wait string
 	if err := db.QueryRow(`SELECT wait_id FROM at_agent_runs WHERE id = 'r1'`).Scan(&wait); err != nil || wait != "" {

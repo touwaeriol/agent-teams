@@ -50,7 +50,8 @@ type Schedule struct {
 	ThreadNo    *int       `json:"thread_no" gorm:"->"`
 	ThreadTitle *string    `json:"thread_title" gorm:"->"`
 	EmployeeID  *string    `json:"employee_id" doc:"Member schedules: the member woken"`
-	Employee    *string    `json:"employee" gorm:"->" doc:"Member schedules: the member's name"`
+	Employee    *string    `json:"employee" gorm:"->" doc:"Member schedules: the member's name (a sub-agent's handle)"`
+	RunID       *string    `json:"run_id" doc:"A sub-agent's own wake-up: the run woken (instead of employee and task)"`
 	TaskID      *string    `json:"task_id" doc:"Member schedules: the task it is bound to (it ends with the task)"`
 	CreatedBy   string     `json:"created_by" enum:"user,coordinator,lead,member" doc:"Who made it: the user on the page or an agent with schedule_create"`
 	EndsAt      *time.Time `json:"ends_at" doc:"Recurring schedules end after this time"`
@@ -90,6 +91,7 @@ type Owner struct {
 	ThreadID   *string // the lead's thread, the member's task's thread
 	EmployeeID *string // the member
 	TaskID     *string // the member's task
+	RunID      *string // a sub-agent waking itself (no employee, no task)
 	CreatedBy  string  // ByUser | ByCoordinator | ByLead | ByMember
 }
 
@@ -131,8 +133,9 @@ const (
 
 // withThread selects schedules with their thread's number and title.
 func withThread(ctx context.Context, q core.DB) *gorm.DB {
-	return q.Gorm(ctx).Table("at_schedules s").Select("s.*, t.no AS thread_no, t.title AS thread_title, e.name AS employee").
-		Joins("LEFT JOIN at_threads t ON t.id = s.thread_id").Joins("LEFT JOIN at_employees e ON e.id = s.employee_id")
+	return q.Gorm(ctx).Table("at_schedules s").Select("s.*, t.no AS thread_no, t.title AS thread_title, COALESCE(e.name, r.handle) AS employee").
+		Joins("LEFT JOIN at_threads t ON t.id = s.thread_id").Joins("LEFT JOIN at_employees e ON e.id = s.employee_id").
+		Joins("LEFT JOIN at_agent_runs r ON r.id = s.run_id")
 }
 
 func takeSchedule(g *gorm.DB) (Schedule, error) {
@@ -315,7 +318,7 @@ func nonZeroTime(t time.Time) *time.Time {
 func createSchedule(ctx context.Context, tx *core.Tx, o Owner, in ScheduleInput, now time.Time) (Schedule, error) {
 	byAgent := o.CreatedBy != ByUser
 	s, err := Normalize(apply(Schedule{ProjectID: o.ProjectID, Target: o.Target, ThreadID: o.ThreadID, EmployeeID: o.EmployeeID,
-		TaskID: o.TaskID, CreatedBy: o.CreatedBy, Enabled: true, Status: StatusActive}, in), now, byAgent, true)
+		TaskID: o.TaskID, RunID: o.RunID, CreatedBy: o.CreatedBy, Enabled: true, Status: StatusActive}, in), now, byAgent, true)
 	if err != nil {
 		return s, err
 	}
@@ -357,11 +360,15 @@ func checkLimit(ctx context.Context, tx *core.Tx, projectID, kind string) error 
 // checkMemberLimit refuses a member's wake-up past MaxPerMember pending ones (checkLimit holds
 // the project lock).
 func checkMemberLimit(ctx context.Context, tx *core.Tx, o Owner) error {
-	if o.EmployeeID == nil {
+	col, id := "employee_id", o.EmployeeID
+	if o.RunID != nil {
+		col, id = "run_id", o.RunID
+	}
+	if id == nil {
 		return nil
 	}
 	var n int64
-	err := tx.Gorm(ctx).Model(&Schedule{}).Where("employee_id = ? AND status = ?", *o.EmployeeID, StatusActive).Count(&n).Error
+	err := tx.Gorm(ctx).Model(&Schedule{}).Where(col+" = ? AND status = ?", *id, StatusActive).Count(&n).Error
 	if err == nil && n >= MaxPerMember {
 		return invalid("name", "每个员工最多 {n} 个待触发的唤醒", "n", MaxPerMember)
 	}

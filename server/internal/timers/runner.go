@@ -22,6 +22,8 @@ type Runner struct {
 	log      *slog.Logger
 	Interval time.Duration
 	Now      func() time.Time
+	// WakeRun delivers a sub-agent's own wake-up (the run engine; gone: the run has ended).
+	WakeRun func(ctx context.Context, tx *core.Tx, projectID, runID string, d orchestrator.Delivery) (m core.Message, gone bool, err error)
 }
 
 // New returns a runner whose Tick runs every 20 seconds; its schedule_fire worker joins the

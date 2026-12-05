@@ -44,7 +44,7 @@ func (e *Engine) lastReply(ctx context.Context, runID string) string {
 // the run in: its branch is pushed first (PushDone completes it with the pushed commits), a
 // read-only run completes at once. A failed turn is nudged once, then the run fails.
 func (e *Engine) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext, verdict string) error {
-	if verdict == TurnCut || !sc.Employee.IsRun() {
+	if !sc.Employee.IsRun() {
 		return nil
 	}
 	run, err := core.LockAgentRun(ctx, tx, sc.Employee.Run.UserID, sc.Employee.Run.ID)
@@ -54,8 +54,8 @@ func (e *Engine) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionCont
 	if verdict == TurnFailed {
 		return e.turnFailed(ctx, tx, run)
 	}
-	if sent, err := e.sessions.FlushRun(ctx, tx, run); err != nil || sent {
-		return err
+	if sent, err := e.sessions.FlushRun(ctx, tx, run); err != nil || sent || verdict == TurnCut {
+		return err // a cut turn (the platform interrupted it) is no hand-in, but what it held goes out
 	}
 	if waiting, err := core.RunWaiting(ctx, tx, run, sc.Session.ID); err != nil || waiting {
 		return err
@@ -98,7 +98,7 @@ func (e *Engine) SessionLost(ctx context.Context, tx *core.Tx, run core.AgentRun
 // resume sends the resume note (the session layer reopens a lost session) and restarts the run's
 // timeout; with no node for it now the run is queued and starts again with the handoff brief.
 func (e *Engine) resume(ctx context.Context, tx *core.Tx, run core.AgentRun, ch core.RunChange) error {
-	err := e.send(ctx, tx, run, orchestrator.Delivery{Text: resumeNote, Kind: "system", Priority: "now"})
+	_, err := e.send(ctx, tx, run, orchestrator.Delivery{Text: resumeNote, Kind: "system", Priority: "now"})
 	if noNode(err) {
 		_, err = e.requeue(ctx, tx, run, ch, "")
 		return err
@@ -116,7 +116,7 @@ func (e *Engine) leaveNode(ctx context.Context, tx *core.Tx, run core.AgentRun) 
 		return err
 	}
 	run.AvoidNode = deref(run.NodeID)
-	err := e.send(ctx, tx, run, orchestrator.Delivery{Text: resumeNote, Kind: "system", Priority: "now"})
+	_, err := e.send(ctx, tx, run, orchestrator.Delivery{Text: resumeNote, Kind: "system", Priority: "now"})
 	if noNode(err) {
 		_, err = e.fail(ctx, tx, run, protocol.AgentErrorKindQuota, e.lastReply(ctx, run.ID))
 		return err
@@ -129,11 +129,14 @@ func (e *Engine) leaveNode(ctx context.Context, tx *core.Tx, run core.AgentRun) 
 
 // send delivers d to the run in a savepoint: the session layer reopens a session the run lost
 // (resume, else handoff); *NoNodeError, rolled back, when no node can take it now.
-func (e *Engine) send(ctx context.Context, tx *core.Tx, run core.AgentRun, d orchestrator.Delivery) error {
-	return tx.Savepoint(ctx, func(sub *core.Tx) error {
-		_, err := e.sessions.DeliverToRun(ctx, sub, run, d)
+func (e *Engine) send(ctx context.Context, tx *core.Tx, run core.AgentRun, d orchestrator.Delivery) (core.Message, error) {
+	var m core.Message
+	err := tx.Savepoint(ctx, func(sub *core.Tx) error {
+		var err error
+		m, err = e.sessions.DeliverToRun(ctx, sub, run, d)
 		return err
 	})
+	return m, err
 }
 
 // toQueue is the way back to queued from each status a run is resent in (the state machine has

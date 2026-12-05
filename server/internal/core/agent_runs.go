@@ -451,3 +451,8 @@ func OpenBranchMerges(ctx context.Context, q DB, threadID string) ([]string, err
 		Order("created_at").Pluck("handle", &out).Error
 	return out, err
 }
+
+// EndRunSchedules cancels the wake-ups a run set for itself (it ended).
+func EndRunSchedules(ctx context.Context, tx *Tx, runID string) error {
+	return endSchedules(ctx, tx, `run_id = ?`, runID)
+}

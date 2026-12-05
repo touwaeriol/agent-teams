@@ -42,6 +42,9 @@ func (e *Engine) finish(ctx context.Context, tx *core.Tx, run core.AgentRun, sta
 	if err := e.queueDelivery(ctx, tx, run); err != nil {
 		return run, err
 	}
+	if err := core.EndRunSchedules(ctx, tx, run.ID); err != nil {
+		return run, err
+	}
 	project := run.ProjectID
 	tx.AfterCommit(func(ctx context.Context) { e.Kick(ctx, project) })
 	return run, nil
