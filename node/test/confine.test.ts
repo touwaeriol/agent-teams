@@ -51,8 +51,8 @@ describe("session confinement", () => {
     expect(lines.join("")).toMatch(/NoNewPrivs:\s+1/);
   });
 
-  it("gives Claude sessions the confined spawn, and none when unconfined", async () => {
-    for (const [confine, wrapped] of [[setprivConfine("setpriv", false), true], [unconfined, false]] as const) {
+  it("gives Claude sessions the spawn that records the CLI (confined or not)", async () => {
+    for (const [confine, wrapped] of [[setprivConfine("setpriv", false), true], [unconfined, true]] as const) {
       const h = await startHarness({ confine });
       try {
         h.console.command("session.open", claudeOpen("s_C", 1));

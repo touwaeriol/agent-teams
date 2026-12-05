@@ -1,6 +1,7 @@
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { sleep } from "../util/async.js";
+import { procStart } from "../util/proc.js";
 
 export class LockTimeout extends Error {
   readonly code = "locked_timeout";
@@ -95,16 +96,6 @@ function alive(h: Holder): boolean {
     if ((err as NodeJS.ErrnoException).code !== "EPERM") return false;
   }
   return h.start === undefined || procStart(h.pid) === h.start;
-}
-
-/** Field 22 of /proc/<pid>/stat (start time); the command name in field 2 may hold spaces, so count after its ")". */
-function procStart(pid: number): string | undefined {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
-  } catch {
-    return undefined;
-  }
 }
 
 /** When this daemon process started: git locks older than that were left by an earlier instance. */
