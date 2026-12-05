@@ -102,8 +102,8 @@ func (w *staffWorld) thread(title string) Thread {
 // task records a task from before sub-agents (history the views still read).
 func (w *staffWorld) task(t Thread, who, status string) {
 	w.t.Helper()
-	w.exec(`INSERT INTO at_tasks (conversation_id, id, thread_id, assignee, role, instruction, status, claimed_by)
-		VALUES ($1, 't' || (SELECT count(*) + 1 FROM at_tasks WHERE conversation_id = $1), $1, 'dev', 'dev', 'x', $2, $3)`, t.ID, status, who)
+	w.exec(`INSERT INTO at_tasks (conversation_id, id, thread_id, assignee, role, instruction, depends_on, status, claimed_by)
+		VALUES ($1, 't' || (SELECT count(*) + 1 FROM at_tasks WHERE conversation_id = $1), $1, 'dev', 'dev', 'x', '[]', $2, $3)`, t.ID, status, who)
 }
 
 func member(role string, count int) store.Role {
