@@ -177,11 +177,11 @@ func TestValidateMulti(t *testing.T) {
 		t.Fatalf("panel flow: %v", err)
 	}
 	bad := map[string]func(d *FlowDraft){
-		"one copy":           func(d *FlowDraft) { d.Steps[5].Multi = &StepMulti{Count: 1} },
-		"seven copies":       func(d *FlowDraft) { d.Steps[5].Multi = &StepMulti{Count: 7} },
-		"more agents":        func(d *FlowDraft) { d.Steps[5].Multi = &StepMulti{Count: 2, Agents: []string{"a", "b", "c"}} },
-		"bad agent":          func(d *FlowDraft) { d.Steps[0].Agent = "co dex" },
-		"bad model":          func(d *FlowDraft) { d.Steps[0].Model = "gpt 5" },
+		"one copy":     func(d *FlowDraft) { d.Steps[5].Multi = &StepMulti{Count: 1} },
+		"seven copies": func(d *FlowDraft) { d.Steps[5].Multi = &StepMulti{Count: 7} },
+		"more agents":  func(d *FlowDraft) { d.Steps[5].Multi = &StepMulti{Count: 2, Agents: []string{"a", "b", "c"}} },
+		"bad agent":    func(d *FlowDraft) { d.Steps[0].Agent = "co dex" },
+		"bad model":    func(d *FlowDraft) { d.Steps[0].Model = "gpt 5" },
 	}
 	for name, change := range bad {
 		d := FlowDraft{Name: "P", Steps: panelFlow().Steps, Edges: panelFlow().Edges}
