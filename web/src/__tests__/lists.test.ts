@@ -16,6 +16,8 @@ import ListRow from "@/components/common/ListRow.vue";
 import PullToRefresh from "@/components/common/PullToRefresh.vue";
 import SwipeRow from "@/components/common/SwipeRow.vue";
 import { useDragSort } from "@/lib/dragSort";
+import { PHONE_RECENT_THREADS, recentPreview } from "@/pages/projects";
+import { thread } from "./fixtures";
 
 // The platform each test runs as (usePlatform is read once per component).
 const platform = vi.hoisted(() => ({ value: "ios" as "ios" | "android" | "desktop" }));
@@ -238,6 +240,30 @@ describe("ProjectList", () => {
     expect(rows[3].classes()).toContain("is-dim");
     await w.get("input[type=search]").setValue("ap");
     expect(w.findAll("[data-testid=project-row]").map((r) => r.get(".at-row-title").text())).toEqual(["api"]);
+  });
+
+  it("puts the projects first, then three recent threads and 查看全部, which shows the rest in place (#116)", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["p", "web", "threads"], [1, 2, 3, 4, 5].map((no) => thread(no, { project_id: "web", updated_at: `2026-11-1${no}T00:00:00Z` })));
+    const w = mount({ render: () => h(ProjectList, { projects: [p("web")] }) }, { global: { plugins: [router, ElementPlus, [VueQueryPlugin, { queryClient: qc }] as never] }, attachTo: document.body });
+    await flushPromises();
+    expect(w.findAll(".at-glist-head").map((x) => x.text())).toEqual(["其他项目", "最近讨论串"]);
+    const titles = () => w.findAll("[data-testid=recent-threads] a .at-row-title").map((x) => x.text());
+    expect(titles()).toEqual(["#5 T5", "#4 T4", "#3 T3"]);
+    await w.get("[data-testid=recent-threads-more]").trigger("click");
+    expect(titles()).toHaveLength(5);
+    expect(w.find("[data-testid=recent-threads-more]").exists()).toBe(false);
+  });
+});
+
+describe("recentPreview", () => {
+  const items = [1, 2, 3, 4, 5];
+  it("shows the first three and counts the rest", () => expect(recentPreview(items, false)).toEqual({ shown: [1, 2, 3], hidden: 2 }));
+  it("shows everything when expanded, when searching, or when there are few", () => {
+    expect(recentPreview(items, true)).toEqual({ shown: items, hidden: 0 });
+    expect(recentPreview(items, false, " 3 ")).toEqual({ shown: items, hidden: 0 });
+    expect(recentPreview(items, false, "  ").hidden).toBe(2);
+    expect(recentPreview(items.slice(0, PHONE_RECENT_THREADS), false).hidden).toBe(0);
   });
 });
 
