@@ -9,7 +9,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("transcriptUserUuids", () => {
   // Line shapes as Claude Code writes them (#117 t9, 05-resume-experiment.md §1.7).
-  it("finds messages pushed between turns and ones absorbed mid-turn", () => {
+  it("finds messages pushed between turns and ones absorbed mid-turn, not ones only removed from the queue", () => {
     dir = mkdtempSync(join(tmpdir(), "at-transcript-"));
     const path = join(dir, "s.jsonl");
     const lines = [
@@ -23,6 +23,6 @@ describe("transcriptUserUuids", () => {
       { type: "attachment", uuid: "att-3", attachment: { type: "file", source_uuid: "not-a-message" } },
     ];
     writeFileSync(path, lines.map((l) => JSON.stringify(l)).join("\n") + "\n{broken \"user\"\n");
-    expect([...transcriptUserUuids(path)].sort()).toEqual(["u-between", "u-midturn", "u-only-att", "u-only-op"]);
+    expect([...transcriptUserUuids(path)].sort()).toEqual(["u-between", "u-midturn", "u-only-att"]);
   });
 });
