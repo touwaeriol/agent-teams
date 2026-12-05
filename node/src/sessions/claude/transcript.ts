@@ -14,8 +14,9 @@ export function findTranscript(configDir: string, sdkSessionId: string): string 
 
 /**
  * uuids of the user messages a transcript recorded: a message pushed between turns is a "user" line
- * with that uuid; one absorbed mid-turn only shows up as a queued_command attachment (source_uuid)
- * and a queue-operation remove (commandUuid).
+ * with that uuid; one absorbed mid-turn only shows up as a queued_command attachment (source_uuid).
+ * A queue-operation remove (commandUuid) is not proof: it also drops queued messages on an interrupt,
+ * so a kill between the remove and the attachment re-delivers once instead of losing the message.
  */
 export function transcriptUserUuids(path: string): Set<string> {
   const out = new Set<string>();
@@ -29,11 +30,10 @@ export function transcriptUserUuids(path: string): Set<string> {
 interface TranscriptLine {
   type?: string;
   uuid?: string;
-  commandUuid?: string;
   attachment?: { type?: string; source_uuid?: string };
 }
 
-const MARKERS = ['"user"', '"commandUuid"', '"queued_command"'];
+const MARKERS = ['"user"', '"queued_command"'];
 
 function userUuid(line: string): string | null {
   if (!MARKERS.some((m) => line.includes(m))) return null;
@@ -47,6 +47,5 @@ function userUuid(line: string): string | null {
 
 function uuidOf(rec: TranscriptLine): unknown {
   if (rec.type === "user") return rec.uuid;
-  if (rec.type === "queue-operation") return rec.commandUuid;
   return rec.attachment?.type === "queued_command" ? rec.attachment.source_uuid : undefined;
 }
