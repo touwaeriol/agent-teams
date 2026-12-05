@@ -206,6 +206,7 @@ async function upgrade(c, st) {
   // A message for the dev pushed into its running turn.
   const mid = await pushMidTurn(c, t, k);
   const lead = session(t.id, "lead");
+  const devPids = sessionPids(dev);
   const before = now();
   const from = release(st.nodeId);
   const served = join(env.NODE_DIST_DIR, basename(next));
@@ -222,6 +223,7 @@ async function upgrade(c, st) {
   note("2-drain", Boolean(held) && held.split("|")[1] === "", `message to the idle lead during the drain is held (delivered_at empty): ${held}`);
   await waitFor("the node runs release B", async () => release(st.nodeId) !== from && (await nodeOnline(c, st.nodeId)), { timeoutMs: 300_000, everyMs: 2000 });
   note("1-upgrade", true, `node updated ${from} → ${release(st.nodeId)} (on_deadline=now cut the dev's turn)`);
+  checkGone("1-upgrade-orphans", devPids, "the updated daemon");
   await waitFor("the held message arrives after the restart", async () => userMessage(t.id, drain).split("|")[1], { timeoutMs: 300_000 });
   await waitFor("the dev gets the resume note", async () => resumeNote(t.id, before), { timeoutMs: 300_000 });
   checkResume("1-upgrade", t, before, k);
@@ -260,6 +262,13 @@ function alive(pid) {
   }
 }
 
+/** None of a session's processes from before the restart (the CLI and the tools it ran) is still alive. */
+function checkGone(item, pids, who) {
+  const left = pids.filter(alive);
+  const ps = left.length ? execFileSync("ps", ["-o", "pid,ppid,pgid,sid,lstart,args", "-p", left.join(",")]).toString() : "none left";
+  note(item, pids.length > 0 && left.length === 0, `${who} left none of the dev's ${pids.length} processes (CLI and its tools): ${ps}`);
+}
+
 /** uuids written more than once to a transcript (two CLIs on one session). */
 function duplicateUuids(lines) {
   const seen = new Map();
@@ -278,9 +287,7 @@ async function sigkill(c, st, launcher) {
   process.kill(pid, "SIGKILL");
   note("1-sigkill", true, `daemon ${pid} killed with SIGKILL mid-step`);
   await waitFor("the launcher restarts the daemon", async () => { try { return daemonPid(launcher) !== pid && (await nodeOnline(c, st.nodeId)); } catch { return null; } }, { timeoutMs: 120_000 });
-  const left = oldPids.filter(alive);
-  const ps = left.length ? execFileSync("ps", ["-o", "pid,ppid,pgid,sid,lstart,args", "-p", left.join(",")]).toString() : "none left";
-  note("1-orphans", oldPids.length > 0 && left.length === 0, `the killed daemon (pgid ${pid}) left none of its ${oldPids.length} session processes (CLI and its tools): ${ps}`);
+  checkGone("1-orphans", oldPids, `the killed daemon (pgid ${pid})`);
   await waitFor("the dev gets the resume note", async () => resumeNote(t.id, before), { timeoutMs: 300_000 });
   checkResume("1-sigkill", t, before, k);
   const done = await finished(c, t, k);
@@ -354,6 +361,8 @@ async function offline(c, st, launcher) {
 
 async function setup(c) {
   await c.put("/api/roles", { roles: ROLES.map((r, i) => roleBody(r, i, model)) });
+  const nodes = await c.get("/api/nodes"); // earlier runs' nodes count against the quota
+  for (const n of (nodes.nodes ?? nodes).filter((x) => x.name.startsWith("e2e-upgrade-"))) await c.call("DELETE", `/api/nodes/${n.id}`);
   const node = await c.post("/api/nodes", { name: `e2e-upgrade-${Date.now() % 100000}` });
   const conn = await c.post("/api/git/connections", { name: `local-${Date.now() % 100000}`, token: "ghp_e2eToken" });
   const project = await c.post("/api/projects", { name: `upgrade e2e ${Date.now() % 100000}`, repos: [{ repo: "local/hello", git_connection_id: conn.id }] });
