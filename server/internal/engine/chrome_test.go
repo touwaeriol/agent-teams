@@ -91,7 +91,7 @@ func TestLibraryUploadAndUsage(t *testing.T) {
 		return usage.Turns == 2
 	})
 	if usage.Tokens.Input != 150 || usage.Tokens.Output != 50 || len(usage.ByThread) != 1 || usage.ByThread[0].ThreadNo == nil ||
-		*usage.ByThread[0].ThreadNo != 1 || len(usage.ByEmployee) != 2 || usage.ByEmployee[0].Employee != "dev-1" {
+		*usage.ByThread[0].ThreadNo != 1 || len(usage.ByEmployee) != 2 || usage.ByEmployee[0].Employee != "a1" {
 		t.Fatalf("usage %+v", usage)
 	}
 }
@@ -133,26 +133,27 @@ func expireWaits(t *testing.T, tm *team) {
 }
 
 // TestUsageLimitPausesAndResumes: a usage limit pauses the thread without nudging; with
-// auto_resume the thread runs again after the reset and the member is told to continue.
+// auto_resume the thread runs again after the reset and the lead is told to continue (a run
+// never waits for a reset: it moves or fails, agentrun).
 func TestUsageLimitPausesAndResumes(t *testing.T) {
 	tm := startTeam(t)
-	rateLimited(tm.dev, 5*time.Second) // an API retry: nothing to wait for
+	rateLimited(tm.lead, 5*time.Second) // an API retry: nothing to wait for
 	if st, _ := threadStatus(tm); st != "running" {
 		t.Fatalf("short retry paused the thread: %s", st)
 	}
-	rateLimited(tm.dev, time.Hour)
+	rateLimited(tm.lead, time.Hour)
 	eventually(t, "thread paused", func() bool { st, why := threadStatus(tm); return st == "paused" && why == timers.PauseReason })
-	turnEnded(tm.dev, 0, 1, 1)
+	turnEnded(tm.lead, 0, 1, 1)
 	ctx, cancel := context.WithTimeout(tm.w.ctx, 800*time.Millisecond)
 	defer cancel()
 	if f, err := tm.n.Wait(ctx, protocol.TypeSessionSend, func(f nodetest.Frame) bool {
-		return tm.dev.mine(f) && strings.Contains(string(f.Body), "平台提醒")
+		return tm.lead.mine(f) && strings.Contains(string(f.Body), "平台提醒")
 	}); err == nil {
-		t.Fatalf("waiting member nudged: %s", f.Body)
+		t.Fatalf("waiting lead nudged: %s", f.Body)
 	}
 	tm.b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"auto_resume": true}, nil)
 	expireWaits(t, tm)
-	tm.dev.expectSend("使用限额已重置")
+	tm.lead.expectSend("使用限额已重置")
 	if st, _ := threadStatus(tm); st != "running" {
 		t.Fatalf("thread not resumed: %s", st)
 	}
@@ -161,7 +162,7 @@ func TestUsageLimitPausesAndResumes(t *testing.T) {
 // TestUsageLimitWithoutAutoResume: the wait ends at the reset but the thread stays paused.
 func TestUsageLimitWithoutAutoResume(t *testing.T) {
 	tm := startTeam(t)
-	rateLimited(tm.dev, time.Hour)
+	rateLimited(tm.lead, time.Hour)
 	eventually(t, "thread paused", func() bool { st, _ := threadStatus(tm); return st == "paused" })
 	expireWaits(t, tm)
 	var n int
@@ -208,35 +209,6 @@ func TestSchedulesFireOnce(t *testing.T) {
 		t.Fatalf("disabled %+v", s)
 	}
 	tm.b.must(204, "DELETE", "/api/schedules/"+s.ID, nil, nil)
-}
-
-// TestUsageLimitWaitsForEveryone: two employees of a thread hit limits that reset at
-// different times; the thread resumes only after the later reset, and both are told.
-func TestUsageLimitWaitsForEveryone(t *testing.T) {
-	tm := startTeam(t)
-	tm.b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"auto_resume": true}, nil)
-	rateLimited(tm.lead, time.Hour)
-	rateLimited(tm.dev, 2*time.Hour)
-	countWaits := func() int {
-		var n int
-		_ = store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT count(*) FROM at_rate_limit_waits`).Scan(&n)
-		return n
-	}
-	eventually(t, "both waiting", func() bool { return countWaits() == 2 })
-	if _, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_rate_limit_waits SET reset_at = now() - interval '1 second'
-		WHERE employee_id = (SELECT id FROM at_employees WHERE name = 'lead-1')`); err != nil {
-		t.Fatal(err)
-	}
-	tm.w.e.Timers.Tick(tm.w.ctx)
-	if st, _ := threadStatus(tm); st != "paused" || countWaits() != 2 {
-		t.Fatalf("resumed before the later reset: %s, %d waits", st, countWaits())
-	}
-	expireWaits(t, tm)
-	tm.lead.expectSend("使用限额已重置")
-	tm.dev.expectSend("使用限额已重置")
-	if st, _ := threadStatus(tm); st != "running" || countWaits() != 0 {
-		t.Fatalf("after both resets: %s, %d waits", st, countWaits())
-	}
 }
 
 // TestProjectModels: the project's model overrides (coordinator_model, thread_model: Claude

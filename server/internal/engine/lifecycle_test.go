@@ -226,7 +226,7 @@ func TestCompleteThread(t *testing.T) {
 // TestReopenThread: the user reopens a done thread from the menu (owner only): it is running
 // again with its old summary kept as a note, the coordinator is told, and no session starts until
 // a message: the lead then resumes its old conversation. A message to a done thread reopens it
-// on its own (to the lead or straight to a member); an archived thread still refuses both
+// on its own (in the chat or through the lead's member route); an archived thread still refuses both
 // until it is unarchived; a failed thread reopens too.
 func TestReopenThread(t *testing.T) {
 	tm := startTeam(t)
@@ -275,13 +275,13 @@ func TestReopenThread(t *testing.T) {
 	}
 	tm.b.must(200, "POST", "/api/threads/"+tid+"/reopen", nil, &got) // running already: nothing changes
 
-	// A message straight to a member of a done thread reopens it and resumes the member.
+	// A message straight to the lead (member route) of a done thread reopens it and resumes the lead.
 	complete()
-	tm.b.must(202, "POST", "/api/threads/"+tid+"/members/dev-1/message", map[string]string{"content": "方案 B 的细节再补一下"}, nil)
-	_, devOpen := expectOpen(t, tm.w, tm.n, "dev-1")
-	if devOpen.Resume == nil || devOpen.Resume.SDKSessionID == nil || *devOpen.Resume.SDKSessionID != "sdk-"+tm.dev.session ||
+	tm.b.must(202, "POST", "/api/threads/"+tid+"/members/lead-1/message", map[string]string{"content": "方案 B 的细节再补一下"}, nil)
+	lead2, devOpen := expectOpen(t, tm.w, tm.n, "lead-1")
+	if devOpen.Resume == nil || devOpen.Resume.SDKSessionID == nil || *devOpen.Resume.SDKSessionID != "sdk-"+tm.lead.session ||
 		!strings.Contains(devOpen.FirstMessage.Text, "重新打开") {
-		t.Fatalf("member must resume its old conversation: %+v %q", devOpen.Resume, devOpen.FirstMessage.Text)
+		t.Fatalf("lead must resume its old conversation: %+v %q", devOpen.Resume, devOpen.FirstMessage.Text)
 	}
 	tm.b.must(200, "GET", "/api/threads/"+tid, nil, &got)
 	if got.Status != "running" {
@@ -292,7 +292,7 @@ func TestReopenThread(t *testing.T) {
 	complete()
 	tm.b.must(202, "POST", "/api/conversations/"+tid+"/messages", map[string]any{"content": "刚才说的方案是哪个？"}, nil)
 	_, leadOpen := expectOpen(t, tm.w, tm.n, "lead-1")
-	if leadOpen.Resume == nil || leadOpen.Resume.SDKSessionID == nil || *leadOpen.Resume.SDKSessionID != "sdk-"+tm.lead.session ||
+	if leadOpen.Resume == nil || leadOpen.Resume.SDKSessionID == nil || *leadOpen.Resume.SDKSessionID != "sdk-"+lead2.session ||
 		!strings.Contains(leadOpen.FirstMessage.Text, "刚才说的方案是哪个？") {
 		t.Fatalf("lead must resume its old conversation: %+v %q", leadOpen.Resume, leadOpen.FirstMessage.Text)
 	}

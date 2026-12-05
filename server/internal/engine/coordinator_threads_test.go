@@ -8,18 +8,17 @@ import (
 )
 
 // TestCoordinatorThreadStatusPhase: thread_status keeps the raw status and adds the state line the
-// page shows (core.PhaseOf): a running thread whose task waits on an idle member reads 等成员处理任务.
+// page shows (core.PhaseOf): a running thread whose idle lead replied reads 组长已回复.
 func TestCoordinatorThreadStatusPhase(t *testing.T) {
 	tm := startTeam(t)
 	_, coord := projectChat(t, tm, tm.coordinatorConv(t), map[string]any{"content": "#1 怎么样了"})
-	for _, a := range []*fakeAgent{tm.lead, tm.dev} { // both idle: the task waits on the member
-		turnStarted(a)
-		turnEnded(a, 0, 1, 1)
-	}
+	tm.lead.mustCall("cancel_agent", map[string]any{"handle": "a1", "reason": "不需要了"}) // core.PhaseOf does not look at runs
+	turnStarted(tm.lead)
+	finalReply(tm.lead, "做完一半了")
 	var got string
 	eventually(t, "phase line", func() bool {
 		got = text(coord.mustCall("thread_status", map[string]any{"no": 1}))
-		return strings.Contains(got, "Status note (as on the page): 进行中：等成员处理任务（1 个未完成）")
+		return strings.Contains(got, "Status note (as on the page): 等你处理：组长已回复，等用户回复")
 	})
 	if !strings.Contains(got, "#1 Work [running]") {
 		t.Fatalf("raw status lost: %q", got)
