@@ -52,6 +52,7 @@ func (e *Engine) MergeBranch(ctx context.Context, t core.Thread, src MergeSource
 		return protocol.MergeBranchResult{}, err
 	}
 	if res, ok := e.trialAll(ctx, t, src, into, handle, parts); !ok {
+		res = e.withMerged(ctx, t, handle, res)
 		return res, e.settleRows(ctx, parts, string(res.Status), deref(res.Error))
 	}
 	if d.Gates.MergeQueue && d.CI.Mode == core.CIModeChecks {
@@ -173,7 +174,7 @@ func (e *Engine) conflictResult(ctx context.Context, src MergeSource, into strin
 	if err1 == nil && err2 == nil {
 		files = slices.DeleteFunc(theirs, func(f string) bool { return !slices.Contains(ours, f) })
 	}
-	hint := fmt.Sprintf("什么都没有合并。让 %s 把 %s 合并进自己的分支并解决冲突后再调用 merge_branch（message_agent），"+
+	hint := fmt.Sprintf("让 %s 把 %s 合并进自己的分支并解决冲突后再调用 merge_branch（message_agent），"+
 		"或起一个子代理专门做这次合并。", src.Label, into)
 	res := mergeFailed(p.repo.Slug, fmt.Sprintf("%s 和 %s 在 %s 上冲突", src.Branch, into, p.repo.Slug), hint)
 	res.Status, res.Files = protocol.MergeBranchResultStatusConflict, files
@@ -230,6 +231,7 @@ func (e *Engine) promoteAll(ctx context.Context, t core.Thread, src MergeSource,
 		}
 		rest = rest[nf.at:]
 		if res, ok := e.retrial(ctx, t, src, into, handle, rest); !ok {
+			res = e.withMerged(ctx, t, handle, res)
 			res.Repos = heads
 			return res, e.settleRows(ctx, rest, string(res.Status), deref(res.Error))
 		}
@@ -329,6 +331,14 @@ func (e *Engine) mergedSoFar(ctx context.Context, t core.Thread, handle string) 
 	return "什么都没有合并。"
 }
 
+// withMerged leads the hint of a merge that stopped with what of it is in already (the callers
+// know that, not the conflict or failure that stopped it).
+func (e *Engine) withMerged(ctx context.Context, t core.Thread, handle string, res protocol.MergeBranchResult) protocol.MergeBranchResult {
+	hint := e.mergedSoFar(ctx, t, handle) + deref(res.Hint)
+	res.Hint = &hint
+	return res
+}
+
 func (e *Engine) mergedRow(ctx context.Context, t core.Thread, p *mergeRepo, into, sha string) error {
 	return e.core.InTx(ctx, func(tx *core.Tx) error {
 		err := tx.Gorm(ctx).Table("at_merge_queue").Where("id = ?", p.row).Updates(map[string]any{"status": "merged",
@@ -425,11 +435,12 @@ func (e *Engine) branchMergeStep(ctx context.Context, m branchMerge) error {
 		// Another merge moved the target since this trial: trial-merge again and wait for CI anew.
 		rest := parts[nf.at:]
 		if res, ok := e.retrial(ctx, t, src, into, m.Handle, rest); !ok {
+			res = e.withMerged(ctx, t, m.Handle, res)
 			if err := e.settleRows(ctx, rest, string(res.Status), deref(res.Error)); err != nil {
 				return err
 			}
-			return e.mergeNote(ctx, t, m.Handle, string(res.Status), fmt.Sprintf("[Merge %s · %s] %s 合并进 %s 没有完成：%s %s%s",
-				m.Handle, res.Status, src.Branch, into, deref(res.Error), e.mergedSoFar(ctx, t, m.Handle), deref(res.Hint)))
+			return e.mergeNote(ctx, t, m.Handle, string(res.Status), fmt.Sprintf("[Merge %s · %s] %s 合并进 %s 没有完成：%s %s",
+				m.Handle, res.Status, src.Branch, into, deref(res.Error), deref(res.Hint)))
 		}
 		if _, err := e.awaitCI(ctx, m.Handle, rest); err != nil {
 			return err

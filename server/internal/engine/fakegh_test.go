@@ -54,6 +54,9 @@ type fakeGitHub struct {
 	raceOnUpdate map[string]string
 	// upToDate: merging a head the base holds already answers 204 (nothing to merge), as GitHub does.
 	upToDate bool
+	// conflictOnRace: "repo:head" that conflicts from the moment raceOnUpdate fires (the other
+	// merge touched the same lines).
+	conflictOnRace string
 }
 
 func newFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
@@ -170,6 +173,9 @@ func (f *fakeGitHub) updateRef(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	moved, race := f.raceOnUpdate[key(repoOf(r), ref)]
 	delete(f.raceOnUpdate, key(repoOf(r), ref))
+	if race && f.conflictOnRace != "" {
+		f.conflicts[f.conflictOnRace] = true
+	}
 	f.mu.Unlock()
 	if race {
 		f.setRefIn(repoOf(r), ref, moved)
