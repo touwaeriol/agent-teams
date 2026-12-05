@@ -494,6 +494,7 @@
   "任务中自动压缩（%）": "Auto-compact during a task (%)",
   "任务已完成，done 是终态，不能再改状态": "The task is done; done is final and its status can't be changed",
   "任务当前状态不允许这个操作": "The task's current status doesn't allow this",
+  "任务机制下线时（迁移 00830）取消了未完成的任务：给每个受影响讨论串的组长发一条通知，每个讨论串只发一次": "When the task mechanism was retired (migration 00830) the unfinished tasks were cancelled: tells the lead of each affected thread once",
   "任务板上 {claimable} 个小任务": "{claimable} subtasks on the task board",
   "任务派发": "Task dispatch",
   "任务简报": "Task brief",
@@ -1584,6 +1585,7 @@
   "无法连接": "Can't connect",
   "日": "Sun",
   "旧令牌立即失效，节点会断开。宿主机用新命令重新安装；容器改 AGENT_TEAMS_NODE_TOKEN 后重建，卷不用动。": "The old token stops working at once and the node disconnects. Reinstall hosts with the new command; for containers change AGENT_TEAMS_NODE_TOKEN and recreate, the volume stays.",
+  "旧任务下线通知": "Retired task notices",
   "旧平台的 leader/employees 格式已不再支持，请改用 coordinator/lead/members": "The old leader/employees format is no longer supported; use coordinator/lead/members",
   "时区": "Time zone",
   "时区，例如 Asia/Shanghai": "Time zone, e.g. Asia/Shanghai",
@@ -2850,8 +2852,6 @@
   "等依赖 {waiting}": "Waiting {waiting}",
   "等合并": "Awaiting merge",
   "，另有 {waiting} 个等依赖": ", {waiting} more waiting on dependencies",
-  "合并": "Merge",
-  "以评分最高的候选为底，吸收其他候选的长处，合进讨论串分支": "Take the best-scored candidate as the base, adopt the others' strengths and merge it into the thread branch",
   "发消息": "Message",
   "发给 {name}": "To {name}",
   "发给 {name}（组长会收到抄送）": "To {name} (the lead gets a copy)",
@@ -2882,5 +2882,7 @@
   "节点掉线": "Node went offline",
   "讨论串已结束": "Thread ended",
   "运行超时": "Ran out of time",
-  "额度用完": "Usage limit reached"
+  "额度用完": "Usage limit reached",
+  "合并": "Merge",
+  "以评分最高的候选为底，吸收其他候选的长处，合进讨论串分支": "Take the best-scored candidate as the base, adopt the others' strengths and merge it into the thread branch"
 }
