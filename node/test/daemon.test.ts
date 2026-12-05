@@ -1,9 +1,11 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Query } from "@anthropic-ai/claude-agent-sdk";
 import { claudeOpen, startHarness, type Harness } from "./helpers/daemon.js";
 import { fakeQueryFactory, type FakeQueryLog } from "./helpers/fake-query.js";
+import { Daemon } from "../src/daemon.js";
+import { msgUuid } from "../src/util/ids.js";
 
 let h: Harness;
 afterEach(async () => {
@@ -543,6 +545,60 @@ describe("daemon with a fake console", () => {
       await releaseAndExpectDelivered("s_DRR");
     });
 
+    const sessions = () => (h.daemon as unknown as { sessions: { drainBlockers(): number } }).sessions;
+    async function holdWhileDraining(id: string) {
+      await openAndRelease(id);
+      h.console.command("session.send", { session_id: id, msg_id: `m_${id}_0`, text: "before" });
+      await h.console.waitType("session.delivered", (b) => b.msg_id === `m_${id}_0`);
+      await h.console.waitType("session.event", (b) => b.kind === "turn_ended" && b.session_id === id);
+      h.console.command("node.drain", { deadline_s: 600 });
+      for (const n of [1, 2]) h.console.command("session.send", { session_id: id, msg_id: `m_${id}_${n}`, text: `held ${n}` });
+      await new Promise((r) => setTimeout(r, 200));
+      expect(h.console.ofType("error")).toEqual([]);
+      expect(h.console.ofType("session.delivered").map((f) => f.body.msg_id)).toEqual([`m_${id}_0`]);
+      expect(h.log.prompts).toEqual(["before"]);
+    }
+    async function expectHeldDelivered(id: string) {
+      await h.console.waitType("session.delivered", (b) => b.msg_id === `m_${id}_2`);
+      expect(h.console.ofType("session.delivered").map((f) => f.body.msg_id)).toEqual([`m_${id}_0`, `m_${id}_1`, `m_${id}_2`]);
+      expect(h.log.prompts.slice(-2)).toEqual(["held 1", "held 2"]);
+    }
+
+    it("holds messages for an idle session instead of starting a turn; an abandoned update delivers them in order", async () => {
+      h = await startHarness();
+      await holdWhileDraining("s_HI");
+      expect(sessions().drainBlockers()).toBe(0);
+      undrain();
+      await expectHeldDelivered("s_HI");
+    });
+
+    it("keeps messages held for an idle session across the update's restart and delivers them in order", async () => {
+      h = await startHarness();
+      await holdWhileDraining("s_HR");
+      await h.restart();
+      await expectHeldDelivered("s_HR");
+    });
+
+    it("a turn waiting only on a resumable platform tool does not hold the drain up; other tools do", async () => {
+      h = await startHarness();
+      const tools = (resumable: boolean) => claudeOpen("x").platform_tools.map((t) => (t.name === "ask_lead" ? { ...t, resumable } : t));
+      await openAndRelease("s_RT", { platform_tools: tools(true) });
+      await openAndRelease("s_NR", { platform_tools: tools(false) });
+      for (const id of ["s_RT", "s_NR"]) h.console.command("session.send", { session_id: id, msg_id: `m_${id}`, text: 'use ask_lead {"question":"which db?"}' });
+      await h.console.waitFor(() => h.console.ofType("tool.call").length === 2, 5000, "tool calls");
+      expect(sessions().drainBlockers()).toBe(1);
+      // The drain may cut the waiting turn: a message for it is held, not handed to the runtime.
+      h.console.command("node.drain", { deadline_s: 600 });
+      h.console.command("session.send", { session_id: "s_RT", msg_id: "m_s_RT_held", text: "while waiting" });
+      await new Promise((r) => setTimeout(r, 200));
+      expect(h.console.ofType("session.delivered").map((f) => f.body.msg_id)).not.toContain("m_s_RT_held");
+      expect(h.log.prompts).not.toContain("while waiting");
+      const rt = h.console.ofType("tool.call").find((f) => f.body.session_id === "s_NR")!;
+      h.console.command("tool.result", { session_id: "s_NR", call_id: rt.body.call_id, ok: true, content: [{ type: "text", text: "pg" }] });
+      await h.console.waitType("session.event", (b) => b.kind === "turn_ended" && b.session_id === "s_NR");
+      expect(sessions().drainBlockers()).toBe(0);
+    });
+
     it("opens normally again after undrain", async () => {
       h = await startHarness();
       h.console.command("node.drain", { deadline_s: 600 });
@@ -551,6 +607,36 @@ describe("daemon with a fake console", () => {
       await openAndRelease("s_AFTER");
       expect(h.console.ofType("error")).toEqual([]);
     });
+  });
+
+  it("re-runs sends accepted before a restart, skipping each one the transcript already has", async () => {
+    h = await startHarness();
+    await openAndRelease("s_RS");
+    h.console.command("session.send", { session_id: "s_RS", msg_id: "m_rs0", text: "start" });
+    await h.console.waitType("session.event", (b) => b.session_id === "s_RS" && b.kind === "turn_ended");
+    await h.daemon.stop();
+    // Killed mid-delivery: m_rs1 between turns, m_rs2 / m_rs3 absorbed mid-turn, m_rs4 removed from the
+    // queue without its attachment (re-delivered rather than lost), m_rs5 never pushed.
+    const tdir = join(h.opts.claudeConfigDir, "projects", "fake");
+    const transcript = join(tdir, readdirSync(tdir)[0]!);
+    const recs = [
+      { type: "user", uuid: msgUuid("m_rs1") },
+      { type: "attachment", attachment: { type: "queued_command", source_uuid: msgUuid("m_rs2") } },
+      { type: "attachment", attachment: { type: "queued_command", source_uuid: msgUuid("m_rs3") } },
+      { type: "queue-operation", operation: "remove", reason: "absorbed_mid_turn", commandUuid: msgUuid("m_rs3") },
+      { type: "queue-operation", operation: "remove", commandUuid: msgUuid("m_rs4") },
+    ];
+    appendFileSync(transcript, recs.map((r) => JSON.stringify(r) + "\n").join(""));
+    const received = ["m_rs1", "m_rs2", "m_rs3", "m_rs4", "m_rs5"].map((id, i) => ({
+      seq: 900 + i, key: `session.send:${id}`, frame: { v: 2, type: "session.send", id: `c_${id}`, seq: 900 + i, ts: new Date().toISOString(), body: { session_id: "s_RS", open_gen: 1, msg_id: id, text: `text ${id}` } },
+    }));
+    appendFileSync(join(h.opts.stateDir, "received.jsonl"), received.map((r) => JSON.stringify(r) + "\n").join(""));
+    const before = h.log.prompts.length;
+    h.daemon = new Daemon(h.opts);
+    await h.daemon.start();
+    await h.console.waitType("session.delivered", (b) => b.msg_id === "m_rs5");
+    expect(h.console.ofType("session.delivered").map((f) => f.body.msg_id)).toEqual(["m_rs0", "m_rs1", "m_rs2", "m_rs3", "m_rs4", "m_rs5"]);
+    expect(h.log.prompts.slice(before)).toEqual(["text m_rs4", "text m_rs5"]);
   });
 
   it("turns orphaned approval requests into cancels after a daemon restart", async () => {

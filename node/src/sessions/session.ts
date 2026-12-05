@@ -23,6 +23,8 @@ export interface SessionRecord {
   pdf_budget?: { sdk_session_id: string; used: number };
   /** Opened while the node was draining: not started yet (manager.defer), with the messages held for it. */
   deferred?: { held: SessionSend[] };
+  /** Messages held for a released session while the node drained (manager.deliver), delivered after the drain or restart. */
+  held?: SessionSend[];
 }
 
 export interface SessionHost {
@@ -53,12 +55,17 @@ export class Session implements SessionSink {
   init: SessionInit | null = null;
   driver: Driver | null = null;
   absCwd = "";
-  /** Set for sessions loaded from disk: the first send checks the transcript for duplicates. */
+  /**
+   * Set for sessions loaded from disk: sends check the transcript for duplicates until one is not
+   * there (deliveries run in order, so the messages after it never reached the runtime either).
+   */
   checkTranscript = false;
   /** The current task anchor (session.send anchor), re-injected after the runtime compacts. */
   taskAnchor = "";
   /** Messages delivered so far (a session.compact waiting for idle gives up when one arrives). */
   sends = 0;
+  /** Deliveries past the drain check and not yet handed to the runtime (downloads, waiting for a slot): a drain waits for them. */
+  delivering = 0;
   /** session.compact runs in progress (compact_id). */
   readonly compacts = new Set<string>();
   /** Tail of this session's deliveries (manager.send_ runs them in order). */
@@ -102,7 +109,7 @@ export class Session implements SessionSink {
       ...(this.taskAnchor ? { anchor: this.taskAnchor } : {}),
       ...(this.compacts.size ? { compacting: [...this.compacts] } : {}),
       ...(this.pdfBudget ? { pdf_budget: this.pdfBudget } : {}),
-      ...(this.deferred ? { deferred: { held: this.held } } : {}),
+      ...(this.deferred ? { deferred: { held: this.held } } : this.held.length ? { held: this.held } : {}),
     };
   }
 
