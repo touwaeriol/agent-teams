@@ -233,7 +233,7 @@
 
 ```json
 {"session_id": "s_…", "open_gen": 3, "sdk_session_id": "8d2f…", "codex_thread_id": null,
- "init": {"model": "claude-opus-5-5", "tools": ["Read", "…", "mcp__platform__complete_task"], "permission_mode": "default",
+ "init": {"model": "claude-opus-5-5", "tools": ["Read", "…", "mcp__platform__report_result"], "permission_mode": "default",
           "claude_code_version": "2.1.325", "mcp_servers": [{"name": "platform", "status": "connected"}],
           "commands": [{"name": "agent-teams-skills:design", "description": "(agent-teams-skills) Make HTML prototypes…"}]}}
 ```
@@ -254,7 +254,7 @@
 - 会话还没收到本 `open_gen` 的 `session.release`：消息在守护进程排队，release 后按顺序投递（park 后自动 resume 的同一 gen 不需要再 release，但 init 工具若与上次不同则当作违规上报 `session.event{kind:error, code:'protocol'}`）。
 - Claude：向 prompt 队列推 `SDKUserMessage {priority}`。Codex：空闲 `turn/start`，回合中 `turn/steer {expectedTurnId}`（`later` 则排到 `turn/completed` 之后）。
 - `interrupt_first: true`：先 `interrupt()` / `turn/interrupt`，再投递。
-- `anchor`（可选，≤ 8000 字；`session.open.first_message` 也可以带）：任务锚点（任务 id、原始说明、分支、交接说明、最近进度），随任务简报下发。守护进程保存最新的一条（空串清掉），会话在任务中被运行时自己压缩后补给模型（§4.10）。控制台在成员手上没有任务时给它的消息带 `anchor: ""`；`complete_task` 的 `tool.result` 也带 `anchor: ""`。会话（重新）打开而首条消息不带锚点时（崩溃重开、守护进程重启后重开），`session.open.anchor` 带成员手上任务的锚点，新进程从它开始。
+- `anchor`（可选，≤ 8000 字；`session.open.first_message` 也可以带；#119 起控制台不再发，字段留给旧控制台）：任务锚点（任务 id、原始说明、分支、交接说明、最近进度），随任务简报下发。守护进程保存最新的一条（空串清掉），会话在任务中被运行时自己压缩后补给模型（§4.10）。控制台在成员手上没有任务时给它的消息带 `anchor: ""`；`complete_task` 的 `tool.result` 也带 `anchor: ""`。会话（重新）打开而首条消息不带锚点时（崩溃重开、守护进程重启后重开），`session.open.anchor` 带成员手上任务的锚点，新进程从它开始。
 - 回 `session.delivered {session_id, msg_id, turn_id?}`（可靠）。
 
 ### 4.4 `session.interrupt`（键：`id`）

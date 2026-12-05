@@ -466,7 +466,7 @@ CREATE TABLE at_employees (
   id          TEXT PRIMARY KEY,                    -- em_…
   project_id  TEXT NOT NULL REFERENCES at_projects(id) ON DELETE CASCADE,
   thread_id   TEXT REFERENCES at_threads(id) ON DELETE CASCADE,   -- NULL = 项目统筹和项目成员（所有讨论串共用，00270 起）；非空 = 组长和迁移前随讨论串建的旧成员
-  current_thread_id TEXT REFERENCES at_threads(id) ON DELETE SET NULL, -- 00270：项目成员当前在哪个讨论串干活（领任务时写，会话所在讨论串；讨论串结束时清空）。粘性和办公室显示用，不用于权限
+  current_thread_id TEXT REFERENCES at_threads(id) ON DELETE SET NULL, -- #119 起不再读写（列保留）；00270：项目成员当前在哪个讨论串干活（领任务时写，会话所在讨论串；讨论串结束时清空）。粘性和办公室显示用，不用于权限
   name        TEXT NOT NULL,                       -- coordinator | lead-12 | dev-1（项目成员 <岗位>-<n>，项目内唯一）
   tier        TEXT NOT NULL,
   role        TEXT NOT NULL,

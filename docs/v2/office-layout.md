@@ -175,7 +175,7 @@ staffArea
 
 ### 4.9 状态规则（states）
 
-员工状态由控制台的状态机产生（`architecture.md` §11.3，事件 `status`），取值：`typing reading running thinking walking_to_board claiming returning raising_hand idle waiting queued offline broken`，另有 `substate`（running 的 test / git_commit / git_push / ci / install）、`bubble`、`bubble_kind`、`task_id`、`task_kind`（规则里写作 `taskKind`）、`tier`、`role`。这些字段都在每条状态事件和 `EmployeeStatusView` 里（`at_status_events.task_kind/tier/role`），实时和回放都不需要回查任务表。
+员工状态由控制台的状态机产生（`architecture.md` §11.3，事件 `status`），取值：`typing reading running thinking walking_to_board claiming returning raising_hand idle waiting queued offline broken`（`walking_to_board` `claiming` `returning` `waiting` 和 `task_id` / `task_kind` 只出现在 #119 之前的事件里，留在枚举里兼容回放和旧布局），另有 `substate`（running 的 test / git_commit / git_push / ci / install）、`bubble`、`bubble_kind`、`task_id`、`task_kind`（规则里写作 `taskKind`）、`tier`、`role`。这些字段都在每条状态事件和 `EmployeeStatusView` 里（`at_status_events.task_kind/tier/role`），实时和回放都不需要回查任务表。
 
 `states.rules` 按顺序匹配，**第一条成立的规则生效**；最后一条应是兜底的 `{"match": {}}`。
 
@@ -192,7 +192,7 @@ staffArea
 
 **优先级**：位置和动作只由状态规则决定；气泡文字优先级 `set_status`（未过期）> 平台生成（“跑 pytest”“请求权限：pnpm add”）> 规则里的默认 `bubble`。`bubble_kind` 由控制台给（审批/提问 = `ask`，出错 = `error`），规则里的 `bubbleKind` 只在控制台没给时生效。
 
-**动画序列**（`states.sequences`）：一次状态变化触发一段固定的小剧情。示例 `claim`：收到 `claiming` 且 `cause` 以 `task.claimed` 开头时，人物走到 `anchor:boardClaim` → 停 1.5 s（气泡“领取 t8 计划与子任务展示”，`{taskId}` `{taskTitle}` 由前端从任务缓存填入）→ 走回座位；序列结束后再应用该员工**当前最新**的状态（序列播放期间到达的状态先排队，只保留最后一个）。
+**动画序列**（`states.sequences`）：一次状态变化触发一段固定的小剧情。示例 `claim`（旧布局；默认布局从 #119 起不再带它）：收到 `claiming` 且 `cause` 以 `task.claimed` 开头时，人物走到 `anchor:boardClaim` → 停 1.5 s（气泡“领取 t8 计划与子任务展示”，`{taskId}` `{taskTitle}` 由前端从任务缓存填入）→ 走回座位；序列结束后再应用该员工**当前最新**的状态（序列播放期间到达的状态先排队，只保留最后一个）。
 
 场景事件也能触发序列：`trigger.event = "threadOpened"`（新工作台出现，默认由统筹播放）或 `"threadEnded"`（讨论串结束，默认由它的组长播放），`trigger.tier` 可改播放者。步骤里 `goto: "pod"` 走到那张工作台的访客位，`hide: true` 之后这个人不再画出：`threadEnded` 序列里是组长走出办公室，直到他的工作台回来（讨论串恢复）才再画出；状态触发的序列里只藏到这段序列结束（被新状态打断、回放跳转也会让他重新出现），不会把人永久藏掉，气泡模板多了 `{threadNo} {threadTitle}`。示例：
 
