@@ -12,6 +12,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
+	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/status"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/timers"
@@ -376,11 +377,84 @@ func (r *router) turnEnded(ctx context.Context, tx *core.Tx, sc core.SessionCont
 	if err := r.e.Approvals.ExpireDetached(ctx, tx, sc.Employee); err != nil {
 		return err
 	}
+	verdict := judgeTurn(ev)
+	if verdict == turnFailed && r.e.Orch.TakeInterrupted(ctx, sc.Session.ID) {
+		verdict = turnCut // the platform cut it (Claude: error_during_execution)
+	}
+	if verdict == turnCut {
+		return nil
+	}
 	waiting, err := timers.Waiting(ctx, tx, sc.Employee.ID)
 	if err != nil || waiting {
 		return err
 	}
+	if sc.Employee.Tier != "member" {
+		return r.e.Sched.TurnEnded(ctx, tx, sc) // only members' turns fail (Sched.TurnFailed)
+	}
+	if verdict == turnFailed {
+		return r.turnFailed(ctx, tx, sc, ev)
+	}
+	r.e.Sched.ClearTurnFailures(ctx, sc.Session.ID)
+	_ = r.e.Orch.KV.Del(ctx, turnTextKey(sc.Session.ID))
 	return r.e.Sched.TurnEnded(ctx, tx, sc)
+}
+
+// turnVerdict is what an ended turn means for the task its member works on.
+type turnVerdict int
+
+const (
+	turnDone   turnVerdict = iota // ended normally: Sched.TurnEnded
+	turnCut                       // cancelled or interrupted: nothing is counted
+	turnFailed                    // the runtime ended it with an error: Sched.TurnFailed
+)
+
+// syntheticModel is the model Claude Code reports for a reply it made up itself (an API, model or
+// account error instead of a model's answer).
+const syntheticModel = "<synthetic>"
+
+// judgeTurn sorts a turn_ended: cancelled (Antigravity) or interrupted (Codex) turns are cut; an
+// error flag, any other subtype than success, or a synthetic reply is a failure. An event without
+// a subtype (older daemons) ended normally.
+func judgeTurn(ev *protocol.SessionEvent) turnVerdict {
+	sub := val(ev.ResultSubtype)
+	switch {
+	case sub == "cancelled" || sub == "interrupted":
+		return turnCut
+	case ev.IsError != nil && *ev.IsError, sub != "" && sub != "success", val(ev.Model) == syntheticModel:
+		return turnFailed
+	}
+	return turnDone
+}
+
+// turnTextKey holds a member session's latest final text or non-fatal error message: the text of
+// a turn that fails (keepTurnText).
+func turnTextKey(sessionID string) string { return "turntext:" + sessionID }
+
+// turnTextTTL bounds keepTurnText.
+const turnTextTTL = 10 * time.Minute
+
+// keepTurnText remembers a member's text for a failing turn's report (only members' turns fail).
+func (r *router) keepTurnText(ctx context.Context, sc core.SessionContext, text string) {
+	if sc.Employee.Tier != "member" || strings.TrimSpace(text) == "" {
+		return
+	}
+	if err := r.e.Orch.KV.Set(ctx, turnTextKey(sc.Session.ID), text, turnTextTTL); err != nil {
+		r.e.log.Warn("keep turn text", "session_id", sc.Session.ID, "err", err)
+	}
+}
+
+// turnFailed hands a member's failed turn to the scheduler with the error's text (else the
+// subtype) and where the session runs (RuntimeOf: never the runtime's synthetic model).
+func (r *router) turnFailed(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
+	text := val(ev.ResultSubtype)
+	if t, ok, err := r.e.Orch.KV.Get(ctx, turnTextKey(sc.Session.ID)); err == nil && ok {
+		text = t
+	}
+	rt, err := r.e.Orch.RuntimeOf(ctx, tx, sc)
+	if err != nil {
+		return err
+	}
+	return r.e.Sched.TurnFailed(ctx, tx, sc, scheduler.TurnFailure{Text: text, SessionRuntime: rt})
 }
 
 // compacting: a finished compaction (on=false) during a member's running task is counted on the
@@ -445,11 +519,13 @@ func (r *router) text(ctx context.Context, tx *core.Tx, sc core.SessionContext, 
 	if e.Tier == "coordinator" || e.Tier == "lead" {
 		return r.e.Orch.RecordReply(ctx, tx, e, *ev.Text)
 	}
+	r.keepTurnText(ctx, sc, *ev.Text)
 	return tx.EmitActivity(ctx, e.ProjectID, e.WorkThreadID(), e.Name, msg.Text{Key: clip(*ev.Text, 300)})
 }
 
 func (r *router) sessionError(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) error {
 	if ev.Fatal == nil || !*ev.Fatal {
+		r.keepTurnText(ctx, sc, val(ev.Message))
 		return nil
 	}
 	code := ""
