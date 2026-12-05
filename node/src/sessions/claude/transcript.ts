@@ -12,7 +12,12 @@ export function findTranscript(configDir: string, sdkSessionId: string): string 
   return null;
 }
 
-/** uuids of user messages recorded in a transcript. */
+/**
+ * uuids of the user messages a transcript recorded: a message pushed between turns is a "user" line
+ * with that uuid; one absorbed mid-turn only shows up as a queued_command attachment (source_uuid).
+ * A queue-operation remove (commandUuid) is not proof: it also drops queued messages on an interrupt,
+ * so a kill between the remove and the attachment re-delivers once instead of losing the message.
+ */
 export function transcriptUserUuids(path: string): Set<string> {
   const out = new Set<string>();
   for (const line of readFileSync(path, "utf8").split("\n")) {
@@ -22,12 +27,25 @@ export function transcriptUserUuids(path: string): Set<string> {
   return out;
 }
 
+interface TranscriptLine {
+  type?: string;
+  uuid?: string;
+  attachment?: { type?: string; source_uuid?: string };
+}
+
+const MARKERS = ['"user"', '"queued_command"'];
+
 function userUuid(line: string): string | null {
-  if (!line.includes('"user"')) return null;
+  if (!MARKERS.some((m) => line.includes(m))) return null;
   try {
-    const rec = JSON.parse(line) as { type?: string; uuid?: string };
-    return rec.type === "user" && typeof rec.uuid === "string" ? rec.uuid : null;
+    const uuid = uuidOf(JSON.parse(line) as TranscriptLine);
+    return typeof uuid === "string" ? uuid : null;
   } catch {
     return null;
   }
+}
+
+function uuidOf(rec: TranscriptLine): unknown {
+  if (rec.type === "user") return rec.uuid;
+  return rec.attachment?.type === "queued_command" ? rec.attachment.source_uuid : undefined;
 }

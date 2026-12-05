@@ -6,7 +6,7 @@ import type { Logger } from "../util/log.js";
 import { PathOutsideRoot, resolveInRoot } from "../util/paths.js";
 import { redact } from "../util/redact.js";
 import { gitEnv, run, type RunResult } from "./exec.js";
-import { LockTimeout, withLock } from "./lock.js";
+import { clearStaleGitLocks, LockTimeout, withLock } from "./lock.js";
 import type { PlatformFiles } from "./platform.js";
 import { untrustedRepoArgs } from "./safe.js";
 import { setAsidePlatformEntries } from "./takeover.js";
@@ -103,6 +103,8 @@ export class GitJobs {
   private readonly waiters = new Map<string, Deferred<GitResult>>();
   /** remote_url of repositories not at gitBaseUrl (standalone repositories, git/<id>), from their jobs. */
   private readonly remotes = new Map<string, string>();
+  /** Jobs running now (a drain waits for them: a clone killed halfway leaves locks behind). */
+  private active = 0;
 
   constructor(private readonly o: GitJobsOptions) {}
 
@@ -158,8 +160,13 @@ export class GitJobs {
     return withTimeout(w.promise, timeoutMs, () => new Error(`git job ${jobId} did not finish in time`));
   }
 
+  running(): number {
+    return this.active;
+  }
+
   private async job(jobId: string, fn: () => Promise<Partial<GitResult>>): Promise<GitResult> {
-    const result = await this.capture(jobId, fn);
+    this.active++;
+    const result = await this.capture(jobId, fn).finally(() => this.active--);
     this.results.set(jobId, result);
     this.waiters.get(jobId)?.resolve(result);
     this.waiters.delete(jobId);
@@ -187,6 +194,8 @@ export class GitJobs {
   }
 
   private async worktreeLocked(b: GitPrepare, shared: string, cwd: string): Promise<Partial<GitResult>> {
+    // A job re-run after a restart: git locks the killed daemon's git left would fail it.
+    clearStaleGitLocks([shared, cwd, this.mirrorOf(b.repo)]);
     const cloned = await this.ensureClone(b.job_id, b.repo, shared);
     if (!cloned && b.fetch !== false) await this.fetch(b.job_id, b.repo, shared);
     await this.git(shared, ["config", "core.hooksPath", this.o.platform.hooksDir]);

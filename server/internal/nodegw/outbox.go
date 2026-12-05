@@ -114,6 +114,32 @@ func (g *Gateway) Enqueue(ctx context.Context, tx *core.Tx, nodeID string, cmd C
 	return Queued{Seq: seq, EnvID: envID, Status: "pending", Fresh: true}, nil
 }
 
+// Resend queues command seq of the node again with the same body, meta and idempotency key
+// (Enqueue): for a command the node lost, expired unsent or acked by a daemon that restarted
+// before acting on it. The daemon drops a key it already holds, so a resend is harmless.
+func (g *Gateway) Resend(ctx context.Context, tx *core.Tx, nodeID string, seq int64) (Queued, error) {
+	var c nodeCommand
+	row := func() *gorm.DB { return commands(ctx, tx, nodeID).Where("seq = ?", seq) }
+	if err := row().Take(&c).Error; err != nil {
+		return Queued{}, core.MapErr(err)
+	}
+	if err := row().Update("status", "expired").Error; err != nil {
+		return Queued{}, err
+	}
+	var meta map[string]any
+	if err := json.Unmarshal(c.Meta, &meta); err != nil {
+		return Queued{}, err
+	}
+	cmd := Command{Type: c.Type, Body: c.Body, Meta: meta}
+	if c.SessionID != nil {
+		cmd.SessionID = *c.SessionID
+	}
+	if c.OpenGen != nil {
+		cmd.OpenGen = *c.OpenGen
+	}
+	return g.Enqueue(ctx, tx, nodeID, cmd)
+}
+
 func retired(status string) bool {
 	return status == "expired" || status == "superseded" || status == "failed"
 }
