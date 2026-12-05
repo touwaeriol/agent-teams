@@ -49,6 +49,9 @@ type fakeGitHub struct {
 	mergeCalls  int            // PUT .../merge requests seen
 	requests    int            // requests seen (counted on arrival)
 	compareFail bool           // compare answers 500
+	// raceOnUpdate: "repo:ref" → sha another merge moves the ref to just before the next update,
+	// which then answers 422 (not a fast forward); used once.
+	raceOnUpdate map[string]string
 }
 
 func newFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
@@ -162,6 +165,15 @@ func (f *fakeGitHub) updateRef(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	ref := r.PathValue("ref")
+	f.mu.Lock()
+	moved, race := f.raceOnUpdate[key(repoOf(r), ref)]
+	delete(f.raceOnUpdate, key(repoOf(r), ref))
+	f.mu.Unlock()
+	if race {
+		f.setRefIn(repoOf(r), ref, moved)
+		write(w, 422, map[string]string{"message": "Update is not a fast forward"})
+		return
+	}
 	if old, ok := f.refIn(repoOf(r), ref); ok && strings.HasPrefix(ref, "panel/") && !body.Force && !f.isAncestor(old, body.SHA) {
 		write(w, 422, map[string]string{"message": "Update is not a fast forward"})
 		return

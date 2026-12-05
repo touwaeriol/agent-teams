@@ -154,3 +154,43 @@ func TestMergeBranchCIGate(t *testing.T) {
 		}
 	})
 }
+
+// TestMergeBranchTargetMoved: another merge fast-forwards the thread branch between this one's
+// trial merge and its promotion (GitHub answers 422); merge_branch trial-merges again on the new
+// head and merges, without the lead calling it again; with the CI gate the new trial waits for
+// CI anew first.
+func TestMergeBranchTargetMoved(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		delivery map[string]any
+	}{
+		{"at once", map[string]any{"ci": map[string]any{"mode": "off"}}},
+		{"ci gate", map[string]any{"ci": map[string]any{"mode": "checks"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newBranchMergeCase(t, tc.delivery)
+			c.gh.mu.Lock()
+			c.gh.raceOnUpdate = map[string]string{"o/r:" + c.thread.Branch: "sha-other"}
+			c.gh.parents["sha-other"] = []string{"sha-main"}
+			c.gh.mu.Unlock()
+			out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/x"}))
+			if tc.delivery["ci"].(map[string]any)["mode"] == "checks" {
+				if out.Status != protocol.MergeBranchResultStatusCiRunning {
+					t.Fatalf("gated result %+v", out)
+				}
+				c.w.e.Delivery.Tick(c.w.ctx) // o/r races: trial-merged again, back to CI
+				c.w.e.Delivery.Tick(c.w.ctx)
+				c.lead.expectSend("[Merge mg1 · merged]")
+			} else if out.Status != protocol.MergeBranchResultStatusMerged {
+				t.Fatalf("result %+v", out)
+			}
+			sha, _ := c.gh.refIn("o/r", c.thread.Branch)
+			if sha == "sha-other" || !c.gh.isAncestor("sha-other", sha) {
+				t.Fatalf("o/r thread branch %q does not build on the other merge", sha)
+			}
+			if rows := c.mergeRows(t, "mg1"); rows["o/r"] != "merged" || rows["o/web"] != "merged" {
+				t.Fatalf("rows %v", rows)
+			}
+		})
+	}
+}
