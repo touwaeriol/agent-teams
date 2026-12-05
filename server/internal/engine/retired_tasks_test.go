@@ -52,6 +52,10 @@ func TestRetiredTasksNoticeLeads(t *testing.T) {
 	exec(task, th2.ID, "t1", "review", "dev-3", "work", "g1")
 	exec(task, th3.ID, "t1", "running", "dev-1", "work", "")
 	exec(`UPDATE at_threads SET status = 'done' WHERE id = $1`, th3.ID)
+	// A resident member session left from the task mechanism: the job closes it, and only it.
+	exec(`INSERT INTO at_agent_sessions (id, employee_id, node_id, runtime, cwd, state, open_gen)
+		SELECT 's_member', e.id, s.node_id, 'claude', 'x', 'idle', 1 FROM at_employees e, at_agent_sessions s
+		WHERE e.name = 'dev-2' AND e.tier = 'member' AND s.id = $1`, lead1.session)
 	retireTasks(t, w)
 
 	statusOf := func(th core.ThreadView, id string) string {
@@ -78,7 +82,24 @@ func TestRetiredTasksNoticeLeads(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	openSessions := func() int {
+		var n int
+		if err := store.QueryRow(w.ctx, w.e.Core.Pool, `SELECT count(*) FROM at_agent_sessions WHERE state <> 'closed'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := openSessions()
 	run()
+	ctx, cancel := w.waitCtx()
+	f, err := tm.n.Wait(ctx, protocol.TypeSessionClose, nil)
+	cancel()
+	if err != nil || !strings.Contains(string(f.Body), `"s_member"`) || !strings.Contains(string(f.Body), "employee_removed") {
+		t.Fatalf("member session close %s %v", f.Body, err)
+	}
+	if after := openSessions(); after != before-1 {
+		t.Fatalf("coordinator, leads and the run must stay open: %d of %d", after, before)
+	}
 	got1 := lead1.expectSend("任务机制已下线")
 	if !strings.Contains(got1.Text, "t1、t3 已取消") || !strings.Contains(got1.Text, fmt.Sprintf("thread/%d/dev-1", th1.No)) || strings.Contains(got1.Text, "t2") {
 		t.Fatalf("lead-1 notice %s", got1.Text)
@@ -91,4 +112,5 @@ func TestRetiredTasksNoticeLeads(t *testing.T) {
 		return (lead1.mine(f) || lead2.mine(f)) && strings.Contains(string(f.Body), "任务机制已下线")
 	}
 	expectNone(t, tm.n, protocol.TypeSessionSend, 700*time.Millisecond, notice)
+	expectNone(t, tm.n, protocol.TypeSessionClose, 300*time.Millisecond, nil)
 }

@@ -6,13 +6,44 @@ import (
 	"fmt"
 	"strings"
 
+	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 )
+
+// retireTasks finishes the task mechanism's retirement after migration 00830: the resident member
+// sessions are closed, and each affected lead is told. Every round may run again harmlessly.
+func (e *Engine) retireTasks(ctx context.Context) (string, error) {
+	closed, err := e.closeMemberSessions(ctx)
+	if err != nil {
+		return "", err
+	}
+	told, err := e.noticeRetiredTasks(ctx)
+	return retiredSummary(closed, told), err
+}
+
+// closeMemberSessions closes the members' sessions still open: no task will reach them again.
+func (e *Engine) closeMemberSessions(ctx context.Context) (int, error) {
+	n := 0
+	err := e.Core.InTx(ctx, func(tx *core.Tx) error {
+		list, err := core.LiveMemberSessions(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, s := range list {
+			if err := e.Orch.CloseSession(ctx, tx, s, string(protocol.SessionCloseReasonEmployeeRemoved)); err != nil {
+				return err
+			}
+		}
+		n = len(list)
+		return nil
+	})
+	return n, err
+}
 
 // noticeRetiredTasks tells the lead of each thread whose open tasks migration 00830 cancelled,
 // once per thread (at_task_retirements.notified_at): one thread per transaction, so a failing
 // delivery leaves the others told and is retried by the next round.
-func (e *Engine) noticeRetiredTasks(ctx context.Context) (string, error) {
+func (e *Engine) noticeRetiredTasks(ctx context.Context) (int, error) {
 	told := 0
 	for {
 		done := false
@@ -31,24 +62,28 @@ func (e *Engine) noticeRetiredTasks(ctx context.Context) (string, error) {
 			return core.TaskRetirementNotified(ctx, tx, r.ThreadID)
 		})
 		if err != nil || done {
-			return toldSummary(told), err
+			return told, err
 		}
 		told++
 	}
 }
 
-func toldSummary(told int) string {
-	if told == 0 {
-		return ""
+func retiredSummary(closed, told int) string {
+	var parts []string
+	if closed > 0 {
+		parts = append(parts, fmt.Sprintf("closed %d member sessions", closed))
 	}
-	return fmt.Sprintf("told %d leads", told)
+	if told > 0 {
+		parts = append(parts, fmt.Sprintf("told %d leads", told))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // tellRetired posts the notice to the thread's lead; a thread that ended meanwhile, or has no
 // lead, is not told.
 func (e *Engine) tellRetired(ctx context.Context, tx *core.Tx, r core.TaskRetirement) error {
 	t, err := core.ThreadByID(ctx, tx, r.ThreadID)
-	if err != nil || t.Status == "done" || t.Status == "failed" || t.Status == "archived" {
+	if err != nil || core.ThreadEnded(t.Status) {
 		return ignoreMissing(err)
 	}
 	ev := core.SystemEvent{Type: core.EventNotice, Title: "任务机制已下线"}

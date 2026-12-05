@@ -34,6 +34,13 @@ func LatestSession(ctx context.Context, q DB, subjectID string) (AgentSession, e
 	return take[AgentSession](sessions(ctx, q).Where("employee_id = ? OR run_id = ?", subjectID, subjectID).Order("opened_at DESC"))
 }
 
+// LiveMemberSessions lists the members' employee sessions that are not closed: the task
+// mechanism's resident members, which nothing feeds any more since it was retired (#119).
+func LiveMemberSessions(ctx context.Context, q DB) ([]AgentSession, error) {
+	return find[AgentSession](sessions(ctx, q).Where(`state <> 'closed' AND run_id IS NULL
+		AND employee_id IN (SELECT id FROM at_employees WHERE tier = 'member')`))
+}
+
 // NodeLiveSessions lists the sessions that are not closed on a node.
 func NodeLiveSessions(ctx context.Context, q DB, nodeID string) ([]AgentSession, error) {
 	return find[AgentSession](sessions(ctx, q).Where("node_id = ? AND state <> 'closed'", nodeID))
