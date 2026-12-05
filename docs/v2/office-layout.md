@@ -2,6 +2,7 @@
 
 办公室（设计稿 `Office` 画板）完全由一个 JSON 文件描述：房间、地板、墙、家具、数据驱动的小部件（任务板、机柜、合并队列 / CI 面板）、讨论串工作台的模板与排布、成员的工位区、走路的路网、员工状态到位置的规则、人物像素图和岗位形象。**改 JSON 就能重画办公室**，不改代码、不重新部署。
 
+- **#119（2026-12-05）起**：任务机制和合并队列已删除，任务板（`taskBoard`）和流水线面板的合并队列一节不再有新数据，“领任务”动画和等依赖的等候凳不再触发；工位显示未结束的子代理 run（快照的 `runs`，工位标签 `dev · a17`，[subagents.md](subagents.md) §7）。布局 JSON 的格式不变，下文按旧数据描述的绑定只对历史回放有效。
 - Schema：`office-layout.schema.json`（JSON Schema draft 2020-12，`/protocol/schemas/office/` 是它的正式位置，本目录这份与之相同）。
 - 示例：`office.example.json`（= `/office/default.json`），共享成员（`shared-members.md` §9）的办公室：开发区上方一排讨论串工作台（每张只坐组长）、下方成员工位区（按岗位分排）、任务板（项目队列卡片）、决策室、项目统筹办公室、休息区、等候凳、机房的机柜 / 合并队列 / CI。场景尺寸 1180 × 892；其余家具和房间的坐标取自设计稿。
 - 共享成员之前的布局（成员坐在讨论串工作组里，没有 `staffArea`）照样能用：成员按旧规则坐进讨论串的 pod，见 §4.4。
@@ -280,7 +281,7 @@ replay.ts     回放：GET …/office/replay 的快照 + 事件，按时间轴�
 | #12 / #13 两个虚线工作组、门牌“#12 员工通信与审批 · 7/13” | `threadPods.templates.full`（`plate.value = "#{no} {title} · {mainDone}/{mainTotal}"`），两个讨论串时用 full 模板 |
 | 每组 4 张桌（显示器屏幕变色、计时器） | `templates.full.desks` d1–d4，`sprites.desk` 的 `@screen`，规则里的 `screen`/`timer` |
 | 任务板“任务板 可领 3” | `widgets[id=board]` |
-| 决策室（会议桌，6 个座位；决策任务和会审会议的参会者 `taskKind=meeting` 去这里） | `rooms[id=decision]`、`furniture[id=decisionTable]`、`anchors.decisionSeats` |
+| 决策室（会议桌，6 个座位；决策任务去这里；`taskKind=meeting` 的规则留着兼容旧布局，#119 起不再有这类任务） | `rooms[id=decision]`、`furniture[id=decisionTable]`、`anchors.decisionSeats` |
 | 项目统筹办公室（桌子、盆栽） | `rooms[id=coordinator]`、`coordDesk`、`coordPlant`、`anchors.coordinatorDesk` |
 | 休息区（沙发、茶几、盆栽） | `rooms[id=lounge]`、`sofa`、`coffee`、`loungePlant`、`anchors.lounge` |
 | 等候凳“等候凳 · 等任务放出”（虚线框） | `rooms[id=bench]`（`wall.style = dashed`）、`waitBench`、`anchors.bench` |

@@ -1,5 +1,5 @@
 // System events (#105): messages the platform put in a conversation — a schedule or wake-up
-// firing, a thread's status, a task or meeting result, a platform check, a deliverable comment —
+// firing, a thread's status, a task result, a platform check, a deliverable comment —
 // stored as role=system, kind=event with a structured meta.event. The chat draws them as one
 // compact foldable line (SystemEvent.vue); this file is the single table behind that line and
 // the per-page lists of which events a chat shows. Pure, unit-tested.
@@ -17,7 +17,6 @@ import {
   MessageSquareQuote,
   ShieldAlert,
   SquareCheck,
-  Users,
 } from "lucide-vue-next";
 import { $t } from "@/i18n";
 import type { EventMeta, EventType, MessageView } from "@/api/views";
@@ -36,7 +35,6 @@ export const EVENT_KINDS: Record<EventType, EventKind> = {
   thread_status: { icon: GitCommitHorizontal, label: $t("讨论串") },
   answer: { icon: MessageCircleReply, label: $t("卡片回答") },
   task: { icon: SquareCheck, label: $t("任务") },
-  meeting: { icon: Users, label: $t("会议") },
   agent: { icon: Bot, label: $t("子代理") },
   check: { icon: ShieldAlert, label: $t("平台检查"), tone: "text-warn" },
   comment: { icon: MessageSquareQuote, label: $t("批注") },
@@ -101,7 +99,7 @@ export type ChatPage = "coordinator" | "thread" | "session";
 
 /**
  * The display matrix: the events each chat shows. The rest are already on a card or panel there
- * (questions, tasks, meetings, answers) or talk to agents only (briefs, permission requests).
+ * (questions, tasks, answers) or talk to agents only (briefs, permission requests).
  */
 export const PAGE_EVENTS: Record<ChatPage, ReadonlySet<EventType>> = {
   coordinator: new Set(["wake", "schedule", "thread_status", "check", "comment", "notice"]),

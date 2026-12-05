@@ -98,6 +98,11 @@ func scan(r scanner) (Flow, error) {
 	if err := json.Unmarshal(steps, &w.Steps); err != nil {
 		return w, err
 	}
+	for i := range w.Steps {
+		if w.Steps[i].Kind == legacyMeeting {
+			w.Steps[i].Kind = reviewKind
+		}
+	}
 	return w, json.Unmarshal(edges, &w.Edges)
 }
 

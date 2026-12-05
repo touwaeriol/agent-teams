@@ -238,24 +238,3 @@ func TestBoundTasks(t *testing.T) {
 		}
 	}
 }
-
-// TestMeetingTaskFirst (#93 §5.3): a meeting task named to a member comes before anything else it
-// could take, also a named task of higher priority and a starving one of its own thread.
-func TestMeetingTaskFirst(t *testing.T) {
-	named := work("th1")
-	named.Named, named.Priority = "dev-1", 1
-	starving := work("th1")
-	starving.Ready = ago(time.Hour)
-	meeting := work("th2")
-	meeting.Named, meeting.Meeting, meeting.Priority = "dev-1", true, 1
-	meeting.Gate = true
-	seats := []seat{dev("dev-1", "th1")}
-	if _, j, ok := pick(seats, []job{named, starving, meeting}, t0); !ok || j != 2 {
-		t.Fatalf("picked job %d ok=%v, want the meeting task", j, ok)
-	}
-	// Named to another member: not a meeting task for dev-1.
-	meeting.Named = "dev-2"
-	if _, j, ok := pick(seats, []job{named, starving, meeting}, t0); !ok || j == 2 {
-		t.Fatalf("dev-1 took another member's meeting task (%d)", j)
-	}
-}

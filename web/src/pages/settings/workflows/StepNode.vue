@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // One box of the flow chart: step name, who does it (if named), the kind, and a dashed frame when optional. Handles on the left (in) and
 // right (out), or top and bottom when the chart reads top to bottom; drag from the out dot of one step to another to connect them.
-// #93: the agent and model it runs on, ×N stacked like cards when several members do it, a meeting drawn round, the join badge
-// (what it waits for, hover for each case) by its in dot and the cost hint of a Multi or meeting area under it.
+// #93: the agent and model it runs on, ×N stacked like cards when several members do it, the join badge
+// (what it waits for, hover for each case) by its in dot and the cost hint of a Multi step under it.
 import { $t } from "@/i18n";
 import { Handle, Position } from "@vue-flow/core";
 import { computed } from "vue";
@@ -19,7 +19,6 @@ export interface StepNodeData {
   dir: FlowDirection;
   agent?: string;
   copies?: number;
-  meeting?: boolean;
   join?: { label: string; tip: string[] };
   cost?: string;
 }
@@ -27,7 +26,7 @@ export interface StepNodeData {
 const props = defineProps<{ data: StepNodeData; selected?: boolean }>();
 const vertical = computed(() => props.data.dir === "TB");
 const stacked = computed(() => (props.data.copies ?? 1) > 1);
-const frame = computed(() => cn("rounded-xl border bg-panel", props.data.meeting && "rounded-[22px]"));
+const frame = "rounded-xl border bg-panel";
 </script>
 
 <template>

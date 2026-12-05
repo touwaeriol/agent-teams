@@ -105,27 +105,7 @@ func (e *Engine) mergeRepos(ctx context.Context, tx *core.Tx, t core.Thread, tas
 	if !slices.ContainsFunc(pushed, func(r string) bool { return strings.EqualFold(r, slug) }) {
 		return nil, fmt.Errorf("%w：任务 %s 没有在 %s 里推送改动", ErrNotPushed, task.ID, slug)
 	}
-	return []string{slug}, wholePanel(ctx, tx, t, task, pushed, slug)
-}
-
-// wholePanel: a panel branch merges in every repository it changed at once (its merge ends the
-// branch); a repository given alone is refused while another one it changed has not merged.
-func wholePanel(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, pushed []string, slug string) error {
-	if task.TargetBranch == "" {
-		return nil
-	}
-	merged, err := core.BranchMergedRepos(ctx, tx, t.ID, task.TargetBranch)
-	if err != nil {
-		return err
-	}
-	rest := slices.DeleteFunc(slices.Clone(pushed), func(r string) bool { // slug is typed (as above); merged and pushed are recorded: exact, as BranchMerged
-		return strings.EqualFold(r, slug) || slices.Contains(merged, r)
-	})
-	if len(rest) > 0 {
-		return fmt.Errorf("%w：汇总分支 %s 还在 %s 有改动，要一起合并：enqueue_merge 不带 repo（基准分支可以在 assign_task 里用 repo+base 定）",
-			ErrNotPushed, task.TargetBranch, strings.Join(rest, "、"))
-	}
-	return nil
+	return []string{slug}, nil
 }
 
 func pushedRepos(task core.Task) []string {
@@ -183,7 +163,6 @@ func (e *Engine) Tick(ctx context.Context) {
 	e.branchMergeTick(ctx)
 	e.prTick(ctx)
 	e.readyTick(ctx)
-	e.panelTick(ctx)
 	e.ciWatchTick(ctx)
 }
 
@@ -712,7 +691,7 @@ func (e *Engine) problem(ctx context.Context, t core.Thread, entry core.MergeEnt
 // task's last merge fix finished without commits (idle names it), the failure came back unfixed:
 // no fix is queued again, the lead takes over (no fix → resume → fail loop).
 func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry core.MergeEntry, instruction string) (fix, idle string, err error) {
-	var mainID, parent, target string
+	var mainID, parent string
 	if entry.TaskID != nil {
 		task, err := core.LockTask(ctx, tx, t.ID, *entry.TaskID)
 		if err != nil {
@@ -724,7 +703,7 @@ func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry 
 		if idle, err := idleFix(ctx, tx, task); err != nil || idle != "" {
 			return "", idle, err
 		}
-		parent, target = task.ID, task.TargetBranch
+		parent = task.ID
 		if task.MainTaskID != nil {
 			mainID = *task.MainTaskID
 		}
@@ -734,7 +713,7 @@ func (e *Engine) fixTask(ctx context.Context, tx *core.Tx, t core.Thread, entry 
 		assignee = m.Role
 	}
 	task, _, err := e.sched.Assign(ctx, tx, scheduler.Assignment{Thread: t, Assignee: assignee, Instruction: instruction,
-		Main: mainID, Kind: "fix", Parent: parent, CreatedBy: "platform", Priority: 50, ReservedFor: entry.Employee, TargetBranch: target})
+		Main: mainID, Kind: "fix", Parent: parent, CreatedBy: "platform", Priority: 50, ReservedFor: entry.Employee})
 	return task.ID, "", err
 }
 

@@ -93,8 +93,6 @@ type Service struct {
 	Schedules ScheduleRunner
 	// ServerGit installs repository tokens on remote servers (server_git_access).
 	ServerGit ServerGit
-	// Panels is the panel-branch side of a meeting's end (#93 S4; nil until it is wired).
-	Panels Panels
 	// Runs is the sub-agent run engine (spawn_agent and the other run tools; agentrun).
 	Runs Runs
 }
@@ -117,8 +115,7 @@ func New(cs *core.Store, st *store.Store, orch *orchestrator.Orchestrator, sched
 	s.handlers = s.table()
 	maps.Copy(s.handlers, s.agentTools())
 	sched.TaskFinished = s.taskFinished
-	sched.AfterFinish = s.afterFinish
-	sched.TaskStarted = s.taskStarted
+	sched.AfterFinish = deliv.ResumeFixed
 	deliv.PushDone = s.pushDone
 	return s, nil
 }
@@ -145,7 +142,6 @@ func (s *Service) table() map[string]handler {
 		protocol.ToolScheduleCreate:     s.scheduleCreate, protocol.ToolScheduleList: s.scheduleList,
 		protocol.ToolScheduleUpdate: s.scheduleUpdate, protocol.ToolScheduleCancel: s.scheduleCancel,
 		protocol.ToolReadAttachment: s.readAttachment, protocol.ToolServerGitAccess: s.serverGitAccess,
-		protocol.ToolStartMeeting: s.startMeeting, protocol.ToolEndMeeting: s.endMeeting, protocol.ToolDropGroup: s.dropGroup,
 	}
 }
 

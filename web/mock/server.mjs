@@ -742,7 +742,6 @@ const routes = [
     json(res, 200, m);
   }],
   ["GET", /^\/api\/threads\/([^/]+)\/tasks$/, (req, res, [tid]) => json(res, 200, state.tasks[tid] ?? [])],
-  ["GET", /^\/api\/threads\/([^/]+)\/meetings$/, (req, res, [tid]) => json(res, 200, state.meetings?.[tid] ?? [])],
   ["POST", /^\/api\/threads\/([^/]+)\/tasks\/([^/]+)\/(cancel|retry)$/, (req, res, [tid, id, op]) => {
     const task = (state.tasks[tid] ?? []).find((t) => t.id === id);
     task.status = op === "cancel" ? "cancelled" : "pending";

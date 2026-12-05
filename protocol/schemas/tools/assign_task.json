@@ -71,14 +71,6 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 128
-    },
-    "group": {
-      "description": "Independent execution group: tasks of one group go to different members who cannot see each other's work; they finish as done without a review gate or merge (candidates and reviews for a meeting).",
-      "$ref": "common.json#/$defs/GroupName"
-    },
-    "target_branch": {
-      "description": "Work on this panel branch (panel/<thread no>/<meeting id or group>) instead of the thread branch: land the candidates of an ended meeting or a group. Created when first used.",
-      "$ref": "common.json#/$defs/PanelBranch"
     }
   },
   "$defs": {
