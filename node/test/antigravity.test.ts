@@ -1,5 +1,5 @@
 import type { SessionOpen } from "../src/protocol.js";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync, chmodSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync, chmodSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -593,6 +593,17 @@ describe("antigravity permissions (session/request_permission)", () => {
     expect(decidePermission(ctx({ approval: "auto" }), call("search", { rawInput: { SearchPath: "/secret" } })).action).toBe("deny");
     expect(decidePermission(ctx({ approval: "auto" }), run(["gh", "auth", "token"].join(" "))).action).toBe("deny");
     expect(decidePermission(ctx(), call("read", { locations: [{ path: "/secret/agy/mcp/probe/x.json" }] }))).toEqual({ action: "allow" });
+  });
+
+  it("refuses a coordinator's every non-platform request in auto mode (deny_non_platform_tools), but its memory directories", () => {
+    const memory = scratch();
+    const coord = ctx({ approval: "auto", policy: policy({ denyNonPlatform: true, memoryDirs: [realpathSync(memory)] }) });
+    for (const c of [write, run("ls"), call("fetch", { name: "read_url_content" }), call("delete", { locations: [{ path: "/w/a" }] }),
+      call("read", { locations: [{ path: "/w/a" }] }), call("other", { name: "browser_subagent" }), call("other", { name: "mcp_docs_search" })]) {
+      expect(decidePermission(coord, c).action).toBe("deny");
+    }
+    expect(decidePermission(coord, call("other", { name: "mcp_platform_send_message" }))).toEqual({ action: "allow" });
+    expect(decidePermission(coord, call("edit", { name: "write_file", locations: [{ path: join(memory, "note.md") }] }))).toEqual({ action: "allow" });
   });
 
   it("keeps agy's MCP cache exception to real paths: no way out by .. or a symlink", () => {

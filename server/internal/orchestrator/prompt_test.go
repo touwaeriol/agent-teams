@@ -103,6 +103,38 @@ func TestAntigravityLeadPrompt(t *testing.T) {
 	}
 }
 
+// TestRuntimeCoordinatorAndCodexLeadPrompt: a Codex or Antigravity coordinator keeps its checklist with
+// update_plan (no TodoWrite); a Codex coordinator changes the memory only with the memory_* tools,
+// an Antigravity one with its file tools. A Codex lead reads with read-only commands in its
+// read-only sandbox and changes the memory only with the memory_* tools.
+func TestRuntimeCoordinatorAndCodexLeadPrompt(t *testing.T) {
+	for rt, todo := range map[string]bool{runtimes.Claude: true, runtimes.Codex: false, runtimes.Antigravity: false} {
+		g := guide(core.Employee{Tier: "coordinator", Runtime: rt}, nil)
+		if strings.Contains(g, "no TodoWrite: where this guide mentions it, track progress with update_plan") == todo {
+			t.Fatalf("%s coordinator guide: TodoWrite note %v", rt, !todo)
+		}
+	}
+	if m := memorySection(core.Employee{Tier: "coordinator", Runtime: runtimes.Codex}, "", ""); !strings.Contains(m, "change them only with memory_write") || strings.Contains(m, "change them with Edit") {
+		t.Fatalf("codex coordinator memory %q", m)
+	}
+	if m := memorySection(core.Employee{Tier: "coordinator", Runtime: runtimes.Antigravity}, "", ""); !strings.Contains(m, "your file-writing tools") {
+		t.Fatalf("antigravity coordinator memory %q", m)
+	}
+	codex := core.Employee{Tier: "lead", Runtime: runtimes.Codex}
+	g := guide(codex, &core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"})
+	for _, want := range []string{"read-only sandbox", "git -C", "memory_write", "no TodoWrite"} {
+		if !strings.Contains(g, want) {
+			t.Fatalf("codex lead guide lacks %q", want)
+		}
+	}
+	if strings.Contains(g, "Read/Glob/Grep") {
+		t.Fatal("codex lead guide names Claude's tools")
+	}
+	if m := memorySection(codex, "", ""); !strings.Contains(m, "read-only commands") || !strings.Contains(m, "change them only with memory_write") {
+		t.Fatalf("codex lead memory %q", m)
+	}
+}
+
 // TestLeadParallelPrompt: the lead's guide works with sub-agents (docs/v2/subagents.md §6): spawn
 // independent runs in one turn, contracts and hot-spot owners first, self-contained instructions,
 // results arrive as messages (no polling), checks before merge_branch, rework with message_agent,

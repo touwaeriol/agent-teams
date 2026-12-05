@@ -345,7 +345,7 @@ func codexOptions(in sessionInput) protocol.CodexSessionOptions {
 	dev := in.system
 	c := protocol.CodexSessionOptions{Model: core.Model(e, in.project), DeveloperInstructions: &dev, Sandbox: "read-only", ApprovalPolicy: "never"}
 	switch {
-	case readOnly(e):
+	case readOnly(e) || e.Tier == "coordinator": // the coordinator writes no files either
 	case Bypass(e):
 		c.Sandbox = "danger-full-access"
 	default:
@@ -381,7 +381,7 @@ func antigravityOptions(in sessionInput) protocol.AntigravitySessionOptions {
 	case readOnly(e):
 		// Only agy's own deny rules (read_only: no file writes, no web); no command filter, no cards.
 		a.ReadOnly, a.Approval = true, protocol.AntigravitySessionOptionsApprovalAuto
-	case Bypass(e):
+	case Bypass(e) || e.Tier == "coordinator": // the daemon refuses a coordinator's every non-platform tool, so no cards
 		a.Approval = protocol.AntigravitySessionOptionsApprovalAuto
 	}
 	if e.Spec.Solo && !readOnly(e) && in.controls {

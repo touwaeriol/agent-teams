@@ -36,6 +36,9 @@ except for these intended changes:
    every profile. A model id that already ends with a thought level (`gemini-4-neon-high`, ids from
    `agy models`) keeps it: the translator then leaves `effort` out, since the driver would let it
    win over the suffix.
+4. **The Codex coordinator.** `legacy.codex` is the read-only sandbox only; the translator also
+   switches off every Codex feature but the checklist (`update_plan`) in thread/start config, so the
+   coordinator has no shell, web search, image or sub-agent tools left, only the platform's.
 
 Everything else the translator derives must match: `mcp__platform__*` and the profile's tools in
 Claude's allowed_tools, the Skill tool when `top.skills` is set, `mcp__<name>__*` for the

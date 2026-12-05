@@ -4,7 +4,7 @@ import { MODEL_FORMAT_HINT, validModel } from "./models";
 import { unfit } from "./commands";
 import type { RoleView } from "@/api/views";
 import { roleAgents } from "./agents";
-import { roleRuntimes, runtimeLabel, runtimesFor, runtimeSpec, type Runtime } from "./runtimes";
+import { roleRuntimes, runtimeLabel, runtimeSpec, type Runtime } from "./runtimes";
 
 export const LEVEL: Record<RoleView["tier"], { label: string; bg: string; fg: string }> = {
   coordinator: { label: $t("项目级"), bg: "#F4E3D7", fg: "#8A3D14" },
@@ -43,10 +43,18 @@ export function ruleText(r: Pick<RoleView, "tier" | "runtime" | "sandbox" | "rea
   return $t("可以给其他成员发消息、问组长、问你；不能直接推送基准分支。");
 }
 
-/** The caveat of a lead or read-only member whose runtime's read-only is no sandbox (Antigravity), "" otherwise. */
-export function readOnlyCaveat(r: Pick<RoleView, "tier" | "runtime" | "read_only"> & Partial<Pick<RoleView, "runtimes" | "agents">>): string {
-  if (r.tier !== "lead" && (r.tier !== "member" || !isReadOnly(r))) return "";
-  return roleRuntimes(r).map((rt) => runtimeSpec(rt).readOnlyCaveat).filter(Boolean).join("；");
+type CaveatOf = Pick<RoleView, "tier" | "runtime" | "read_only"> & Partial<Pick<RoleView, "runtimes" | "agents">>;
+
+/** The limits of the role's tier its runtimes hold only as far as they can (RuntimeSpec caveats), "" when all hold them fully. */
+export function runtimeCaveat(r: CaveatOf): string {
+  const kind = caveatKind(r);
+  return kind ? roleRuntimes(r).map((rt) => runtimeSpec(rt)[kind]).filter(Boolean).join("；") : "";
+}
+
+/** The coordinator is platform-only; a lead and a read-only member are read-only; other members have no such limit. */
+function caveatKind(r: CaveatOf): "coordinatorCaveat" | "readOnlyCaveat" | null {
+  if (r.tier === "coordinator") return "coordinatorCaveat";
+  return r.tier === "lead" || (r.tier === "member" && isReadOnly(r)) ? "readOnlyCaveat" : null;
 }
 
 export type PermissionMode = "bypass" | "ask";
@@ -258,8 +266,6 @@ export function roleProblems(list: RoleView[], maxCount = DEFAULT_MAX_COUNT): st
   list.filter((r) => r.tier === "member" && countOutOfRange(r.count, maxCount)).forEach((r) => problems.push(countProblem(r)));
   list.filter((r) => !canHaveSkills(r) && (r.skills ?? []).length > 0).forEach((r) => problems.push($t("{r} 不能加载技能", { r: roleName(r) })));
   list.filter((r) => !canHaveServers(r) && (r.servers ?? []).length > 0).forEach((r) => problems.push($t("{r} 不能访问服务器", { r: roleName(r) })));
-  list.forEach((r) =>
-    roleRuntimes(r).filter((rt) => !runtimesFor(r.tier).some((s) => s.id === rt)).forEach((rt) => problems.push($t("{r} 不能用 {rt}", { r: roleName(r), rt: runtimeLabel(rt) }))));
   list.filter((r) => unfit(r).length > 0).forEach((r) => problems.push($t("{r} 只能用提示词模板命令", { r: roleName(r) })));
   list.forEach((r) => problems.push(...contextProblems(r)));
   list.filter((r) => roleAgents(r).some((a) => !validModel(a.model ?? ""))).forEach((r) => problems.push($t("{r} 的{MODEL_FORMAT_HINT}", { r: roleName(r), MODEL_FORMAT_HINT })));

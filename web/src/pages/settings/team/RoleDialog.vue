@@ -8,7 +8,7 @@ import type { RoleView } from "@/api/views";
 import Field from "@/components/common/Field.vue";
 import FormDialog from "@/components/common/FormDialog.vue";
 import TagInput from "@/components/common/TagInput.vue";
-import { DEFAULT_MAX_COUNT, isReadOnly, readOnlyCaveat, roleName } from "@/lib/roles";
+import { DEFAULT_MAX_COUNT, isReadOnly, runtimeCaveat, roleName } from "@/lib/roles";
 import { roleRuntimes } from "@/lib/runtimes";
 import BuiltinToolsField from "./BuiltinToolsField.vue";
 import ContextFields from "./ContextFields.vue";
@@ -71,7 +71,7 @@ const maxCount = computed(() => roles.data.value?.max_count ?? DEFAULT_MAX_COUNT
         {{ $t("可以给别人派活") }}
         <el-switch v-model="d.can_delegate" />
       </label>
-      <p v-if="readOnlyCaveat(d)" class="text-xs leading-[19px] text-[hsl(var(--warn))] sm:col-span-2" data-readonly-caveat>{{ readOnlyCaveat(d) }}</p>
+      <p v-if="runtimeCaveat(d)" class="text-xs leading-[19px] text-[hsl(var(--warn))] sm:col-span-2" data-readonly-caveat>{{ runtimeCaveat(d) }}</p>
     </div>
   </FormDialog>
 </template>

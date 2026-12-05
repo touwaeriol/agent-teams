@@ -1,0 +1,45 @@
+{
+  "agent": {
+    "allowed_tools": [
+      "Bash(pnpm add:*)"
+    ],
+    "builtin_tools": {
+      "mode": "all",
+      "tools": []
+    },
+    "deny_non_platform_tools": true,
+    "disallowed_tools": [],
+    "instructions": "sys",
+    "memory_files": true,
+    "mode": "default",
+    "model": "",
+    "network": true,
+    "permission": "ask",
+    "profile": "coordinator",
+    "writable_roots": [
+      "projects/p1/repos/o__api/.git",
+      "projects/p1/repos/o__web/.git"
+    ]
+  },
+  "legacy": {
+    "antigravity": {
+      "approval": "auto",
+      "model": "",
+      "read_only": false,
+      "system_append": "sys"
+    }
+  },
+  "top": {
+    "runtime": "antigravity",
+    "employee": {
+      "name": "coordinator-1",
+      "project_id": "p1",
+      "role": "coordinator",
+      "scope": "project",
+      "tier": "coordinator"
+    },
+    "env": {
+      "LANG": "C.UTF-8"
+    }
+  }
+}

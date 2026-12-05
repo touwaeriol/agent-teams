@@ -67,6 +67,18 @@ The repositories are subdirectories of your working directory, and Bash cannot c
 	runtimes.Antigravity: `You can only read code (view_file, list_dir, find_by_name, grep_search, and read-only git commands with run_command) and do not change files: agy refuses its file-writing tools here, and you do not change files with commands either. Change the memory only with memory_write / memory_edit / memory_delete (see "## Memory").
 The repositories are subdirectories of your working directory: write git commands as git -C <repository subdirectory> log/diff/show/status/fetch … (only paths inside the working directory; git fetch works for the configured remotes, to see the latest remote branches). List directories with list_dir, find files with find_by_name, search with grep_search, read with view_file.
 Run gh with -R owner/repo. You have no TodoWrite: where this guide mentions it, track progress with update_plan and tell_user instead.`,
+	runtimes.Codex: `You can only read code (read-only commands such as git log/diff/show, ls, cat, rg) and do not change files: your commands run in Codex's read-only sandbox, which refuses every write. Change the memory only with memory_write / memory_edit / memory_delete (see "## Memory").
+The repositories are subdirectories of your working directory: write git commands as git -C <repository subdirectory> log/diff/show/status/fetch …. The sandbox may have no network: when git fetch or gh fails there, use the platform tools instead (thread_status, the PR checks the platform reports).
+Run gh with -R owner/repo. You have no TodoWrite: where this guide mentions it, track progress with update_plan and tell_user instead.`,
+}
+
+// noTodoWrite tells a coordinator whose runtime has no TodoWrite (Codex, Antigravity) to keep
+// the chat's checklist with update_plan.
+func noTodoWrite(rt string) string {
+	if slices.Contains(runtimes.Of(rt).ToolNames, "TodoWrite") {
+		return ""
+	}
+	return "\nYou have no TodoWrite: where this guide mentions it, track progress with update_plan instead."
 }
 
 func leadReadingOf(rt string) string {
@@ -320,7 +332,7 @@ func guide(e core.Employee, t *core.Thread) string {
 	case e.IsRun() && t != nil:
 		return fmt.Sprintf(runGuide, e.Name, t.No, e.Run.DefName, runBranchNote(e.Run))
 	case e.Tier == "coordinator" || t == nil:
-		return coordinatorGuide
+		return coordinatorGuide + noTodoWrite(e.Runtime)
 	case e.Spec.Solo:
 		return fmt.Sprintf(soloGuide, t.Branch)
 	case e.Tier == "lead":
@@ -344,20 +356,28 @@ const memoryFilesGuide = `
 - Preferences or habits across projects ("from now on always …", "I usually …", "reply in Chinese") go in the user memory; what concerns only this project goes in the project memory.`
 
 // memoryEditing says how a session edits the memory files: Claude's file tools, Antigravity's
-// file tools for writers. agy refuses every write of a read-only session (the memory directories
-// included): its lead changes the memory with the memory_* tools, a read-only member (which has no
-// memory_write) hands what to remember to the lead.
+// file tools for writers and the coordinator (the daemon lets them into the memory directories).
+// agy and Codex's read-only sandbox refuse every write of a read-only session (the memory
+// directories included): its lead changes the memory with the memory_* tools, a read-only member
+// (which has no memory_write) hands what to remember to the lead. A Codex coordinator has no file
+// or shell tools at all.
 func memoryEditing(e core.Employee) string {
+	read, readOnlyRuntime := memoryReading[e.Runtime]
 	switch {
-	case e.Runtime != runtimes.Antigravity:
+	case e.Runtime == runtimes.Codex && e.Tier == "coordinator":
+		return "Read them with memory_read; you have no file tools here, so change them only with memory_write / memory_edit / memory_delete (below)"
+	case !readOnlyRuntime || (!readOnly(e) && e.Runtime == runtimes.Codex):
 		return "Search them with Read/Grep, change them with Edit, create them with Write"
 	case !readOnly(e):
 		return "Search them with grep_search, read them with view_file, change and create them with your file-writing tools"
 	case e.Tier == "lead":
-		return "Read them with view_file / grep_search; your file-writing tools are refused here, so change them only with memory_write / memory_edit / memory_delete (below)"
+		return "Read them with " + read + "; writes are refused here, so change them only with memory_write / memory_edit / memory_delete (below)"
 	}
-	return "Read them with view_file / grep_search; you cannot change them in this read-only session (file writes are refused and you have no memory_write): put what is worth remembering in your report_result summary, and the lead files it into the memory"
+	return "Read them with " + read + "; you cannot change them in this read-only session (file writes are refused and you have no memory_write): put what is worth remembering in your report_result summary, and the lead files it into the memory"
 }
+
+// memoryReading: how a read-only session of a runtime without Claude's file tools reads the memory files.
+var memoryReading = map[string]string{runtimes.Antigravity: "view_file / grep_search", runtimes.Codex: "read-only commands"}
 
 const memoryMemberGuide = `
 - Without the shared folder you have no memory write tools: put what is worth remembering for long in your report_result summary, and the lead files it into the memory.`

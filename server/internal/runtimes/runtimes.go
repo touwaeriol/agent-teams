@@ -53,11 +53,6 @@ type Runtime struct {
 	// NeedsIsolation: may only run on nodes that isolate it (agent_user or isolated,
 	// architecture.md §10.3), because the runtime cannot be held to the platform's tool policy.
 	NeedsIsolation bool
-	// CanCoordinate: may be the coordinator (only platform tools, no files or commands).
-	CanCoordinate bool
-	// CanLead: may be a thread lead (read-only by the runtime's own means: Claude's tool rules and
-	// sandbox; Antigravity only agy's deny rules, its commands are not restricted).
-	CanLead bool
 	// NeedsHelloReady: may only run on nodes whose hello reports the runtime installed and logged
 	// in (it has no node.usage report to tell whether it is logged in).
 	NeedsHelloReady bool
@@ -98,7 +93,7 @@ const (
 // order is the registry's display order; the first entry is the default runtime.
 var order = []Runtime{
 	{ID: Claude, Title: "Claude Code", YAMLType: "claude_code", TeamType: "claude_code", DefaultModel: ClaudeDefaultModel,
-		SlashCommands: true, LiveModeSwitch: true, ModeSwitchNow: true, CanCoordinate: true, CanLead: true, Efforts: true, RoleEffort: true,
+		SlashCommands: true, LiveModeSwitch: true, ModeSwitchNow: true, Efforts: true, RoleEffort: true,
 		Modes:        []string{"auto", "default", "acceptEdits", "plan", "bypassPermissions"},
 		BuiltinTools: BuiltinFull, NativeSkills: true,
 		ForeignModels: []string{"gpt-", "o1", "o3", "o4", "codex", "gemini"},
@@ -115,11 +110,12 @@ var order = []Runtime{
 		ForeignModels: []string{"claude", "opus", "sonnet", "haiku", "fable", "gemini"},
 		ToolNames:     []string{"shell_tool", "unified_exec", "view_image", "web_search", "agents", "update_plan", "image_generation", "js_repl"}},
 	// Google Antigravity CLI (agy acp); agy picks the model when none is set, and it has no usage
-	// API. It may lead a thread (read-only by agy's own rules, not a sandbox) but not coordinate.
+	// API. Every tier may pick it, as every runtime: what a runtime cannot hold a coordinator or a
+	// lead to natively is only shown as a caveat on the role (web lib/runtimes.ts), never emulated.
 	// Its effort is ACP's thought_level config option (the levels session.opened reports per model,
 	// else DefaultEfforts); only daemons with agent_spec get it (session.open antigravity.effort).
 	{ID: Antigravity, Title: "Antigravity", YAMLType: "antigravity", TeamType: "antigravity", NeedsIsolation: true,
-		NeedsHelloReady: true, CanLead: true, LiveModeSwitch: true, Modes: []string{"default", "bypassPermissions"},
+		NeedsHelloReady: true, LiveModeSwitch: true, Modes: []string{"default", "bypassPermissions"},
 		Efforts: true, RoleEffort: true, DefaultEfforts: []string{"low", "medium", "high", "xhigh"},
 		EffortFeature: "agent_spec",
 		// agy has no built-in tool list for its main agent (its deny rules are per action).
@@ -167,18 +163,6 @@ func IDs() []string {
 		out[i] = r.ID
 	}
 	return out
-}
-
-// Titles names the runtimes with a capability, in display order, for messages
-// (Titles(func(r Runtime) bool { return r.CanLead })).
-func Titles(has func(Runtime) bool) string {
-	var out []string
-	for _, r := range order {
-		if has(r) {
-			out = append(out, r.Title)
-		}
-	}
-	return strings.Join(out, "、")
 }
 
 // FromYAMLType maps a team-YAML `type:` to a runtime id: "" and unknown types are the default

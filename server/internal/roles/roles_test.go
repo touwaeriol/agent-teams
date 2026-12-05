@@ -90,11 +90,12 @@ func TestValidateRules(t *testing.T) {
 	}
 }
 
+// TestTierCountsAndCoordinatorRuntime: a Codex coordinator is no problem, a missing lead is.
 func TestTierCountsAndCoordinatorRuntime(t *testing.T) {
 	roles := []store.Role{{Tier: Coordinator, Role: "coordinator", Runtime: Codex}}
 	Normalize(roles, looks)
 	got := Validate(roles, Context{Nodes: nodes(), Looks: looks})
-	if !strings.Contains(problemPaths(got), "roles[0].agents[0].runtime") || len(got) < 2 {
+	if problemPaths(got) != "roles" {
 		t.Fatalf("problems %v", got)
 	}
 }
@@ -240,15 +241,17 @@ func TestDesignerPreset(t *testing.T) {
 	}
 }
 
-// TestTierRuntimes: a lead may run on Claude or Antigravity (only agy's own deny rules), the
-// coordinator only on Claude; a client that only sends runtime is checked the same way.
+// TestTierRuntimes: the coordinator and the lead may run on every runtime (what one only holds
+// them to as far as it can is a caveat in the web); a client that only sends runtime is checked the same way.
 func TestTierRuntimes(t *testing.T) {
 	cases := []struct {
 		name, tier, runtime, want string
 	}{
-		{"lead codex", Lead, Codex, "roles[1].agents[0].runtime 组长只能用 Claude Code、Antigravity"},
+		{"lead codex", Lead, Codex, ""},
 		{"lead antigravity", Lead, runtimes.Antigravity, ""},
-		{"coordinator antigravity", Coordinator, runtimes.Antigravity, "roles[0].agents[0].runtime 统筹只能用 Claude Code"},
+		{"coordinator antigravity", Coordinator, runtimes.Antigravity, ""},
+		{"coordinator codex", Coordinator, Codex, ""},
+		{"lead unknown", Lead, "gpt", "roles[1].agents[0].runtime runtime 只能是 claude / codex / antigravity"},
 	}
 	for _, c := range cases {
 		roles := Defaults(looks)
@@ -315,7 +318,7 @@ func TestModelValidation(t *testing.T) {
 // TestSeveralRuntimes: runtimes is the list (runtime its first entry), models keeps the further
 // runtimes' models; a role may name Codex next to Claude even where no node isolates Codex (it
 // then only runs Claude: a warning, not a problem); passthrough commands need every runtime to
-// have slash commands; leads stay on runtimes that can lead.
+// have slash commands; a lead may add Codex as any role.
 func TestSeveralRuntimes(t *testing.T) {
 	roles := Defaults(looks)
 	roles[2].Runtimes = []string{Claude, Codex, Claude}
@@ -332,7 +335,7 @@ func TestSeveralRuntimes(t *testing.T) {
 		t.Fatalf("ModelFor %q %q", dev.ModelFor("", Codex), dev.ModelFor("", Claude))
 	}
 	got := Validate(roles, Context{Nodes: nodes(), Looks: looks})
-	if problemPaths(got) != "roles[1].agents[1].runtime" {
+	if len(got) != 0 { // the lead's Codex is fine too
 		t.Fatalf("problems %v", got)
 	}
 	if w := Warnings([]store.Role{dev}, nodes()); len(w) != 1 || !strings.Contains(w[0].Message, "只会用其他 agent") {

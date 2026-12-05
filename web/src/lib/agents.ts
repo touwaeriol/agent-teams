@@ -5,7 +5,7 @@
 import { $t } from "@/i18n";
 import type { RoleAgent, RoleView } from "@/api/views";
 import { nodeAgentProblem } from "@/components/app/session/session";
-import { modelOf, roleRuntimes, runsOn, runtimeLabel, runtimesFor, type Runtime } from "./runtimes";
+import { modelOf, roleRuntimes, runsOn, runtimeLabel, RUNTIME_SPECS, type Runtime } from "./runtimes";
 
 export type { RoleAgent };
 
@@ -33,10 +33,10 @@ export function roleAgents(r: AgentsOf): RoleAgent[] {
 
 export const enabledAgents = (r: AgentsOf) => roleAgents(r).filter((a) => a.enabled);
 
-/** A new agent row for a role of tier: no id (the server gives one), the tier's first runtime, any node. */
-export function newAgent(tier: string, runtime?: Runtime): RoleAgent {
+/** A new agent row: no id (the server gives one), the default runtime (every tier may pick any), any node. */
+export function newAgent(): RoleAgent {
   return {
-    runtime: runtime ?? runtimesFor(tier)[0]!.id,
+    runtime: RUNTIME_SPECS[0]!.id,
     model: "",
     node_ids: [],
     enabled: true,
