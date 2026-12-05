@@ -78,7 +78,7 @@ const q = (s) => s.replaceAll("'", "''");
 
 /** leadCalls lists the thread lead's platform tool calls in order (tool, status, result text). */
 function leadCalls(tid) {
-  const rows = sql(`SELECT tc.tool, tc.status, coalesce(tc.result->>'text', '') FROM at_tool_calls tc
+  const rows = sql(`SELECT tc.tool, tc.status, replace(coalesce(tc.result->>'text', ''), E'\\n', ' ') FROM at_tool_calls tc
     JOIN at_agent_sessions s ON s.id = tc.session_id JOIN at_employees e ON e.id = s.employee_id
     WHERE e.tier = 'lead' AND e.thread_id = '${q(tid)}' ORDER BY tc.created_at`);
   return rows ? rows.split("\n").map((l) => { const [tool, status, ...text] = l.split("|"); return { tool, status, text: text.join("|") }; }) : [];
@@ -99,6 +99,9 @@ function remoteBranch(branch) {
     return false;
   }
 }
+
+/** settled: a tool call has its final result (Later tools such as finish, merge_branch and open_pr pass through waiting). */
+const settled = (x) => x.status === "done" || x.status === "failed";
 
 const runs = async (c, tid) => (await c.get(`/api/threads/${tid}/agents`)).items ?? [];
 const byTitle = (list) => Object.fromEntries(list.map((r) => [r.title, r]));
@@ -146,12 +149,15 @@ async function drive(c) {
   const early = await waitFor("the lead's early finish", async () => {
     const calls = leadCalls(tid);
     const i = calls.findIndex((x) => x.tool === "finish");
-    return i >= 0 && calls[i].status !== "running" && { calls, i };
+    return i >= 0 && settled(calls[i]) && { calls, i };
   }, { timeoutMs: 300_000, everyMs: 3000 });
   const spawnsBefore = early.calls.slice(0, early.i).filter((x) => x.tool === "spawn_agent");
   check(spawnsBefore.length === 3 && spawnsBefore.every((x) => x.status === "done"), "three spawn_agent calls succeeded before the first finish");
-  check(early.calls[early.i].status === "failed" && /still running/.test(early.calls[early.i].text),
-    `finish refused while runs are open: ${early.calls[early.i].text.slice(0, 160)}`);
+  // A refused finish is an ordinary answer (okText "The thread cannot end yet: <blocker>"), not an isError.
+  const refusal = early.calls[early.i].text;
+  check(/cannot end yet/.test(refusal) && /still running/.test(refusal), `finish refused while runs are open: ${refusal.slice(0, 160)}`);
+  const still = await c.get(`/api/threads/${tid}`);
+  check(!["review", "done"].includes(still.status), `the thread did not end (${still.status})`);
 
   // b. alpha and beta run and hand in once each; both merged, the PR opened.
   const done = byTitle(await waitFor("alpha and beta completed", async () => {
@@ -169,7 +175,7 @@ async function drive(c) {
   }
   await waitFor("alpha and beta merged, PR opened", async () => {
     const m = byTitle(await runs(c, tid));
-    const pr = leadCalls(tid).find((x) => x.tool === "open_pr" && x.status !== "running");
+    const pr = leadCalls(tid).find((x) => x.tool === "open_pr" && settled(x));
     return m.alpha?.merged && m.beta?.merged && pr;
   }, { timeoutMs: 600_000, everyMs: 5000 });
   const thread = await c.get(`/api/threads/${tid}`);
