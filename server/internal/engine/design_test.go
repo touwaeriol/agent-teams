@@ -47,13 +47,13 @@ func startDesignTeamWith(t *testing.T, prep func(tm *team, designer *store.Role)
 	var project struct{ ID string }
 	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "p"}, &project)
 	tm.projectID = project.ID
-	tm.n = w.connect(node.Token, nodetest.Options{})
+	tm.n = w.connect(node.Token, nodetest.Options{Features: runFeatures})
 	tm.b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Design", "brief": "login page"}, &tm.thread)
 	tm.lead, _ = expectOpen(t, w, tm.n, "lead-1")
 	tm.lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "稿", "status": "todo"}}})
-	tm.lead.mustCall("assign_task", map[string]any{"assignee": "designer", "instruction": "draw the login page", "main": "稿"})
+	tm.lead.mustCall("spawn_agent", map[string]any{"agent": "designer", "instruction": "draw the login page"})
 	var open protocol.SessionOpen
-	tm.dev, open = expectOpen(t, w, tm.n, "designer-1")
+	tm.dev, open = expectOpen(t, w, tm.n, "a1")
 	tm.dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(tm.dev.session), MsgID: open.FirstMessage.MsgID})
 	return tm, open
 }
@@ -144,7 +144,7 @@ func TestDesignerSkillsAndPublishFile(t *testing.T) {
 
 	var list struct{ Items []core.DeliverableView }
 	tm.b.must(200, "GET", "/api/projects/"+tm.projectID+"/deliverables", nil, &list)
-	if len(list.Items) != 1 || list.Items[0].Detail["hosted"] != true || list.Items[0].URL != "" || list.Items[0].PublishedBy != "designer-1" {
+	if len(list.Items) != 1 || list.Items[0].Detail["hosted"] != true || list.Items[0].URL != "" || list.Items[0].PublishedBy != "a1" {
 		t.Fatalf("deliverables %+v", list.Items)
 	}
 
@@ -164,13 +164,13 @@ func TestDesignerSkillsAndPublishFile(t *testing.T) {
 		t.Fatalf("version 1 %+v", files)
 	}
 
-	// Comments are stored and delivered to the publisher.
+	// Comments are stored and delivered to the lead of the publisher's thread (a run is one-off).
 	var c orchapi.CommentView
 	tm.b.must(201, "POST", "/api/deliverables/"+out.DeliverableID+"/comments", map[string]any{"text": "按钮再大一点", "version": 2}, &c)
-	if c.SentTo != "designer-1" {
+	if c.SentTo != "lead-1" {
 		t.Fatalf("comment %+v", c)
 	}
-	send := tm.dev.expectSend("按钮再大一点")
+	send := tm.lead.expectSend("按钮再大一点")
 	if !strings.Contains(send.Text, "deliverable_id="+out.DeliverableID) || !strings.Contains(send.Text, "第 2 版") {
 		t.Fatalf("comment message %q", send.Text)
 	}

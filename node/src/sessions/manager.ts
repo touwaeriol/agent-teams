@@ -504,7 +504,7 @@ export class SessionManager implements SessionHost {
     this.persist(s);
   }
 
-  /** tool.result anchor: the call ended the session's task (complete_task). */
+  /** tool.result anchor: the call ended the session's task (an older control plane's complete_task). */
   setTaskAnchor(sessionId: string, anchor: string): void {
     const s = this.sessions.get(sessionId);
     if (s && s.taskAnchor !== anchor) this.setAnchor(s, anchor);

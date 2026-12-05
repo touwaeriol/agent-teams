@@ -14,10 +14,10 @@ afterEach(() => {
 });
 
 describe("context defaults", () => {
-  it("fills writing members 60/80/8, gates —/80/1, lead and coordinator —/70/—", () => {
-    expect(contextDefaults({ tier: "member", gate: "" })).toEqual({ context_limit: null, compact_between_pct: 60, compact_in_task_pct: 80, clear_after_tasks: 8, compact_focus: DEV_FOCUS });
-    expect(contextDefaults({ tier: "member", gate: "review" })).toMatchObject({ compact_between_pct: null, compact_in_task_pct: 80, clear_after_tasks: 1 });
-    expect(contextDefaults({ tier: "lead", gate: "" })).toMatchObject({ compact_between_pct: null, compact_in_task_pct: 70, clear_after_tasks: null });
+  it("fills writing members 60/80/8, read-only members —/80/1, lead and coordinator —/70/—", () => {
+    expect(contextDefaults({ tier: "member", read_only: false })).toEqual({ context_limit: null, compact_between_pct: 60, compact_in_task_pct: 80, clear_after_tasks: 8, compact_focus: DEV_FOCUS });
+    expect(contextDefaults({ tier: "member", read_only: true })).toMatchObject({ compact_between_pct: null, compact_in_task_pct: 80, clear_after_tasks: 1 });
+    expect(contextDefaults({ tier: "lead", read_only: false })).toMatchObject({ compact_between_pct: null, compact_in_task_pct: 70, clear_after_tasks: null });
     expect(newRole([], "#000")).toMatchObject({ compact_between_pct: 60, compact_in_task_pct: 80, clear_after_tasks: 8 });
   });
 
@@ -50,9 +50,9 @@ describe("context defaults", () => {
 
   it("tells unedited settings from edited ones", () => {
     const dev = newRole([], "#000");
-    expect(hasContextDefaults(dev, { tier: "member", gate: "" })).toBe(true);
-    expect(hasContextDefaults({ ...dev, compact_in_task_pct: 85 }, { tier: "member", gate: "" })).toBe(false);
-    expect(hasContextDefaults(dev, { tier: "member", gate: "review" })).toBe(false);
+    expect(hasContextDefaults(dev, { tier: "member", read_only: null })).toBe(true);
+    expect(hasContextDefaults({ ...dev, compact_in_task_pct: 85 }, { tier: "member", read_only: null })).toBe(false);
+    expect(hasContextDefaults(dev, { tier: "member", read_only: true })).toBe(false);
   });
 });
 
@@ -86,13 +86,13 @@ describe("ContextFields", () => {
     expect(w.find("[role=alert]").text()).toContain("要填整数");
   });
 
-  it("takes the new kind's defaults when the gate changes, unless the settings were edited", async () => {
+  it("takes the new kind's defaults when read-only changes, unless the settings were edited", async () => {
     const { value } = mountFields(newRole([], "#000"));
-    value.value.gate = "review";
+    value.value.read_only = true;
     await nextTick();
     expect(value.value).toMatchObject({ compact_between_pct: null, compact_in_task_pct: 80, clear_after_tasks: 1, compact_focus: "" });
     value.value.compact_in_task_pct = 90;
-    value.value.gate = "";
+    value.value.read_only = false;
     await nextTick();
     expect(value.value).toMatchObject({ compact_in_task_pct: 90, clear_after_tasks: 1 });
   });

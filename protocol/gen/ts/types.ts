@@ -188,10 +188,35 @@ export type AgentErrorKind =
  */
 export type QuestionId = string;
 /**
+ * Thread number inside the project (#12).
+ *
  * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "TaskId".
+ * via the `definition` "ThreadNo".
  */
-export type TaskId = string;
+export type ThreadNo = number;
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "ThreadStatus".
+ */
+export type ThreadStatus =
+  "queued" | "running" | "waiting" | "review" | "done" | "failed" | "paused" | "archived";
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "PlanStepStatus".
+ */
+export type PlanStepStatus = "todo" | "doing" | "done";
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "BubbleKind".
+ */
+export type BubbleKind = "plain" | "ask" | "error" | "done";
+/**
+ * Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "AttachmentId".
+ */
+export type AttachmentId = string;
 /**
  * Attachments to hand over with this message or task (ids from a message's attachment block, at most 20; duplicates are dropped). They must belong to this project. The recipient's daemon downloads them into its .attachments/ folder.
  *
@@ -417,67 +442,6 @@ export type AttachmentIds =
       AttachmentId,
       AttachmentId
     ];
-/**
- * Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "AttachmentId".
- */
-export type AttachmentId = string;
-/**
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "TaskStatus".
- */
-export type TaskStatus =
-  | "pending"
-  | "claimed"
-  | "running"
-  | "review"
-  | "decision"
-  | "merging"
-  | "done"
-  | "failed"
-  | "cancelled"
-  | "blocked";
-/**
- * When depends_on unlock this task. submitted (default, a soft dependency): as soon as each dependency is handed in (complete_task, in review); the member starts on the dependencies' pushed commits, and is told when one comes back from rework. done: only after each is reviewed and merged into the thread branch: for work that needs the merged result (deploying, testing everything merged together, checks before open_pr).
- */
-export type DepWait = "submitted" | "done";
-/**
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "TaskKind".
- */
-export type TaskKind = "work" | "fix" | "review" | "decision" | "test";
-/**
- * Thread number inside the project (#12).
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "ThreadNo".
- */
-export type ThreadNo = number;
-/**
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "ThreadStatus".
- */
-export type ThreadStatus =
-  "queued" | "running" | "waiting" | "review" | "done" | "failed" | "paused" | "archived";
-/**
- * When a task's depends_on unlock it: submitted (a soft dependency, as soon as each is handed in) or done (a hard one, once each is reviewed and merged).
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "DepWait".
- */
-export type DepWait1 = "submitted" | "done";
-/**
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "PlanStepStatus".
- */
-export type PlanStepStatus = "todo" | "doing" | "done";
-/**
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "BubbleKind".
- */
-export type BubbleKind = "plain" | "ask" | "error" | "done";
 /**
  * project (default): this project's memory; user: the user's own memory, read by every project of the user.
  *
@@ -3831,73 +3795,6 @@ export interface AskOption {
   preview?: string;
 }
 /**
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "AssignSubtaskResult".
- */
-export interface AssignSubtaskResult {
-  task_id: TaskId;
-}
-/**
- * Create a subtask of your current task for a teammate (instance or role name); returns the task id at once. Only for roles with can_delegate.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "AssignSubtaskInput".
- */
-export interface AssignSubtaskInput {
-  assignee: string;
-  instruction: string;
-  attachments?: AttachmentIds;
-}
-/**
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "AssignTaskResult".
- */
-export interface AssignTaskResult {
-  task_id: TaskId;
-  status: TaskStatus;
-  /**
-   * true when assigned to a role (task pool).
-   */
-  pooled: boolean;
-}
-/**
- * Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy; once ready for 5 minutes with that member still busy and another member of its role idle, it moves to the role's queue and you are told).
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "AssignTaskInput".
- */
-export interface AssignTaskInput {
-  assignee: string;
-  instruction: string;
-  /**
-   * Title of the main task (plan step) this belongs to.
-   */
-  main: string;
-  /**
-   * Tasks this one waits for. Write one only when this task needs that task's output (its code or conclusion); context fits in the instruction. Each dependency still costs waiting, so leave out what can run in parallel. When it unlocks: see dep_wait.
-   */
-  depends_on?: TaskId[];
-  dep_wait?: DepWait;
-  kind?: TaskKind;
-  /**
-   * Repository the task is about (owner/name); named in the task text. With base, records the thread's base branch in it.
-   */
-  repo?: string;
-  /**
-   * Base branch the thread uses in repo (only before the thread branch exists there; read the project context for stated bases).
-   */
-  base?: string;
-  attachments?: AttachmentIds;
-  /**
-   * Bind the task to one agent of the role: a role agent id (codex-2) or a runtime (claude, codex, antigravity). Only members whose role has it take the task; refused when the role has none. The platform never switches it: you get a note when nobody can start it.
-   */
-  agent?: string;
-  /**
-   * Model for this task's session only (overrides the member's /model while the task runs). When the role has members on several runtimes, give agent too.
-   */
-  model?: string;
-}
-/**
  * Send a message to every member of the thread.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -3922,16 +3819,6 @@ export interface CancelAgentResult {
 export interface CancelAgentInput {
   handle: AgentHandle;
   reason: string;
-}
-/**
- * Cancel a task that has not finished.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "CancelTaskInput".
- */
-export interface CancelTaskInput {
-  task_id: TaskId;
-  reason?: string;
 }
 /**
  * Close one of your open question cards for the user (ask_user / AskUserQuestion) because the user already answered it in the chat instead of on the card. A lead can also close the question cards that members of its thread asked the user; the answer then goes to that member. Use it only when the user's message really answers the question; otherwise leave the card open and wait.
@@ -3982,43 +3869,6 @@ export interface PlanStep {
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "TaskSummary".
- */
-export interface TaskSummary {
-  task_id: TaskId;
-  assignee?: string;
-  claimed_by?: string;
-  main?: string;
-  kind?: TaskKind;
-  status: TaskStatus;
-  instruction: string;
-  /**
-   * Tasks this one waits for; absent = none.
-   */
-  depends_on?: TaskId[];
-  dep_wait?: DepWait1;
-  /**
-   * Agent the task is bound to (role agent id or runtime); absent = any.
-   */
-  agent?: string;
-  /**
-   * Model the task's session uses; absent = the usual order.
-   */
-  model?: string;
-}
-/**
- * Final state of a task that was waited on.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "TaskOutcome".
- */
-export interface TaskOutcome {
-  task_id: TaskId;
-  status: TaskStatus;
-  result: string;
-}
-/**
- * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "QuestionAnswer".
  */
 export interface QuestionAnswer {
@@ -4045,87 +3895,6 @@ export interface Mail {
   recipient: string;
   body: string;
   created_at: string;
-}
-/**
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "CompleteTaskResult".
- */
-export interface CompleteTaskResult {
-  task_id: TaskId;
-  status: TaskStatus;
-  head_sha?: string;
-  /**
-   * Repositories pushed for this task.
-   */
-  pushed?: PushedRepo[];
-}
-/**
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "PushedRepo".
- */
-export interface PushedRepo {
-  repo: string;
-  head_sha: string;
-}
-/**
- * Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it. With code changes, put the local checks you ran (commands and results) in summary.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "CompleteTaskInput".
- */
-export interface CompleteTaskInput {
-  task_id: TaskId;
-  summary: string;
-  /**
-   * platform_error: review/decision tasks only, when the platform did not prepare what you were asked to check (for example the worktree HEAD is not the commit under review). It is not a verdict: the platform prepares the review again.
-   */
-  status?: "done" | "failed" | "platform_error";
-  /**
-   * Paths, commit SHAs or URLs produced by the task.
-   */
-  artifacts?: string[];
-  /**
-   * Note for whoever builds on this task: what is left, pitfalls, interfaces agreed on. Asked for when other tasks depend on this one.
-   */
-  handoff?: string;
-}
-/**
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "EnqueueMergeResult".
- */
-export interface EnqueueMergeResult {
-  entry_id: string;
-  position: number;
-  /**
-   * One entry per repository.
-   */
-  entries?: MergeEntryRef[];
-}
-/**
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "MergeEntryRef".
- */
-export interface MergeEntryRef {
-  entry_id: string;
-  repo: string;
-}
-/**
- * Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id. A member branch that carries commits of upstream tasks not merged yet (soft dependencies of that member's tasks) merges after them: upstreams handed in with no open review are queued first by themselves; while one is still in review, rework or cancelled the call is refused and says what to do.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "EnqueueMergeInput".
- */
-export interface EnqueueMergeInput {
-  member?: string;
-  task_id?: TaskId;
-  /**
-   * Merge only this repository of the task (default: every repository the task pushed).
-   */
-  repo?: string;
-  /**
-   * Base branch the thread uses in repo (only before the thread branch exists there; read the project context for stated bases).
-   */
-  base?: string;
 }
 /**
  * Write the thread summary (also added to the project memory) and end the thread: when its end conditions hold it ends (done) when this turn ends, after your final reply; otherwise the result says what is missing and nothing ends it by itself. With code changes, call it after open_pr once the platform reminds you ("可以收尾": checks passed or PR merged). A thread that changed no repository (research, review, Q&A) needs no PR.
@@ -4351,31 +4120,6 @@ export interface GetAgentInput {
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "GetTaskResult".
- */
-export interface GetTaskResult {
-  task_id: TaskId;
-  instruction: string;
-  status: TaskStatus;
-  assignee?: string;
-  claimed_by?: string;
-  main?: string;
-  kind?: TaskKind;
-  depends_on?: TaskId[];
-  dep_wait?: DepWait1;
-  summary?: string;
-}
-/**
- * Show a task: instruction, status, dependencies and result.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "GetTaskInput".
- */
-export interface GetTaskInput {
-  task_id: TaskId;
-}
-/**
- * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "ListDeliverablesResult".
  */
 export interface ListDeliverablesResult {
@@ -4424,22 +4168,6 @@ export interface ListDeliverablesInput {
    * Only this kind (design, doc, slides, dashboard, board, data).
    */
   kind?: string;
-}
-/**
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "ListTasksResult".
- */
-export interface ListTasksResult {
-  tasks: TaskSummary[];
-}
-/**
- * List the thread's tasks with assignee, main task, kind and status.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "ListTasksInput".
- */
-export interface ListTasksInput {
-  status?: TaskStatus;
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -5276,6 +5004,14 @@ export interface PushBranchResult {
   pushed?: PushedRepo[];
 }
 /**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "PushedRepo".
+ */
+export interface PushedRepo {
+  repo: string;
+  head_sha: string;
+}
+/**
  * Push the HEAD of each of your repository checkouts that has new commits to your member branch (thread/<no>/<name>). You have no write token yourself; commit first, then call this.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -5604,33 +5340,6 @@ export interface ReportResultInput {
       ];
 }
 /**
- * Final state of a task that was waited on.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "RequestReviewResult".
- */
-export interface RequestReviewResult {
-  task_id: TaskId;
-  status: TaskStatus;
-  result: string;
-}
-/**
- * Ask a teammate to review your work (creates a review task under your current task) and wait for the result. You cannot ask yourself.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "RequestReviewInput".
- */
-export interface RequestReviewInput {
-  /**
-   * Instance or role name.
-   */
-  reviewer: string;
-  /**
-   * What to review.
-   */
-  summary: string;
-}
-/**
  * Decide a member's permission request ("[Permission request q5 from dev-1 ...]"). allow lets the member run it once, deny refuses it (the reason goes to the member), ask_user hands it to the user. Choose ask_user when unsure, or when it touches secrets, production, money, other people or anything irreversible. Decide quickly: the member waits.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -5806,16 +5515,6 @@ export interface ServerGitAccessInput {
 export interface SetStatusInput {
   text: string;
   kind?: BubbleKind;
-}
-/**
- * Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its dep_wait stays). A task already started (claimed, running, in review, merging, blocked) may only drop dependencies, never add one: after an upstream was cancelled and its commits reverted on the branch, dropping it lets enqueue_merge take the branch again. Refused when the task is finished, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "SetTaskDepsInput".
- */
-export interface SetTaskDepsInput {
-  task_id: TaskId;
-  depends_on: TaskId[];
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -7843,24 +7542,4 @@ export interface WaitAgentsResult {
    * Already final: their results are in the combined message too.
    */
   done: AgentHandle[];
-}
-/**
- * Final state of a task that was waited on.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "WaitTaskResult".
- */
-export interface WaitTaskResult {
-  task_id: TaskId;
-  status: TaskStatus;
-  result: string;
-}
-/**
- * Wait until one of your subtasks finishes and return its result. Only for roles with can_delegate.
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "WaitTaskInput".
- */
-export interface WaitTaskInput {
-  task_id: TaskId;
 }

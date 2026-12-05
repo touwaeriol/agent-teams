@@ -443,38 +443,30 @@ func (o *Orchestrator) afterStatus(ctx context.Context, tx *core.Tx, t core.Thre
 		}
 		tx.AfterCommit(func(ctx context.Context) { o.ThreadEnded(ctx, t.ID) })
 	case "running":
-		// A resumed (or answered) thread starts a new stall episode: re-arm the stalled note.
-		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"stalled_note_at": nil}); err != nil {
-			return err
-		}
 		tx.AfterCommit(func(ctx context.Context) { o.Kick(ctx, t.ProjectID) })
 	}
 	return nil
 }
 
 // EndThreadWork stops everything a finished (done, failed, archived) or deleted thread still
-// has going: unfinished tasks are cancelled and their members released, every session of its
-// employees is closed on its node (parked ones too, which frees their slots), the tool calls they
-// were in are cancelled, the thread's open cards and questions are cancelled and its usage-limit
-// waits are dropped.
+// has going: its merge_branch merges are cancelled, every session of its employees and runs is
+// closed on its node (parked ones too, which frees their slots), the tool calls they were in are
+// cancelled, the thread's open cards and questions are cancelled and its usage-limit waits are dropped.
 func (o *Orchestrator) EndThreadWork(ctx context.Context, tx *core.Tx, threadID string) error {
 	return o.endThreadWork(ctx, tx, threadID, false)
 }
 
 func (o *Orchestrator) endThreadWork(ctx context.Context, tx *core.Tx, threadID string, deleting bool) error {
 	t, tErr := core.ThreadByID(ctx, tx, threadID)
-	var attached []core.Employee
-	_ = tx.Gorm(ctx).Where("current_thread_id = ?", threadID).Find(&attached).Error
-	cancelled, err := core.CancelOpenTasks(ctx, tx, threadID)
-	if err != nil {
-		return err
-	}
 	merges, err := core.CancelActiveMerges(ctx, tx, threadID, "thread ended")
 	if err != nil {
 		return err
 	}
-	if !deleting && tErr == nil {
-		if err := emitEnded(ctx, tx, t, cancelled, merges); err != nil {
+	for _, m := range merges {
+		if deleting || tErr != nil {
+			break
+		}
+		if err := tx.EmitMerge(ctx, t, m); err != nil {
 			return err
 		}
 	}
@@ -492,77 +484,18 @@ func (o *Orchestrator) endThreadWork(ctx context.Context, tx *core.Tx, threadID 
 	for _, id := range held {
 		o.touch(tx, id, "session.hold_dropped")
 	}
-	if err := core.LeaveThread(ctx, tx, threadID); err != nil {
-		return err
-	}
 	if err := o.cancelOpenCards(ctx, tx, tx.Gorm(ctx).Where("thread_id = ?", threadID), "system:thread_ended"); err != nil {
 		return err
 	}
-	if err := tx.Gorm(ctx).Exec(`DELETE FROM at_rate_limit_waits WHERE thread_id = ?`, threadID).Error; err != nil {
-		return err
-	}
-	if tErr == nil {
-		o.releaseThreadMembers(ctx, tx, t, attached, sessions, cancelled)
-	}
-	return nil
+	return tx.Gorm(ctx).Exec(`DELETE FROM at_rate_limit_waits WHERE thread_id = ?`, threadID).Error
 }
 
-// emitEnded emits the tasks and merge entries a thread's end cancelled.
-func emitEnded(ctx context.Context, tx *core.Tx, t core.Thread, tasks []core.Task, merges []core.MergeEntry) error {
-	for _, task := range tasks {
-		if err := tx.EmitTask(ctx, task); err != nil {
-			return err
-		}
-	}
-	for _, m := range merges {
-		if err := tx.EmitMerge(ctx, t, m); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (o *Orchestrator) releaseThreadMembers(ctx context.Context, tx *core.Tx, t core.Thread, attached []core.Employee, sessions []core.AgentSession, cancelled []core.Task) {
-	seen := map[string]core.Employee{}
-	for _, e := range attached {
-		seen[e.ID] = e
-	}
-	for _, s := range sessions {
-		if _, ok := seen[s.EmployeeID]; !ok {
-			if e, err := core.EmployeeByID(ctx, tx, s.EmployeeID); err == nil && e.Tier == "member" {
-				seen[e.ID] = e
-			}
-		}
-	}
-	for _, task := range cancelled {
-		if task.ClaimedBy == "" {
-			continue
-		}
-		if e, err := core.EmployeeByName(ctx, tx, t.ProjectID, &t.ID, task.ClaimedBy); err == nil && e.Tier == "member" {
-			seen[e.ID] = e
-		}
-	}
-	for _, emp := range seen {
-		o.touch(tx, emp.ID, "thread_ended:"+t.ID)
-		if emp.ProjectMember() {
-			e := emp
-			tx.AfterCommit(func(ctx context.Context) { o.Released(ctx, e) })
-		}
-	}
-	if len(cancelled) > 0 || len(seen) > 0 {
-		tx.AfterCommit(func(ctx context.Context) { o.Kick(ctx, t.ProjectID) })
-	}
-}
-
-// CleanEndedThreads cancels unfinished tasks and releases member state left behind in threads
-// that already ended or were archived before EndThreadWork cancelled open tasks.
+// CleanEndedThreads ends the work left behind in threads that already ended or were archived.
 func (o *Orchestrator) CleanEndedThreads(ctx context.Context) {
 	var rows []struct{ ID, ProjectID string }
 	err := store.Raw(ctx, o.core.Pool, `SELECT th.id, th.project_id FROM at_threads th
 		WHERE th.status IN ('done','failed','archived')
-		AND (EXISTS (SELECT 1 FROM at_tasks x WHERE x.thread_id = th.id AND x.status NOT IN ('done','failed','cancelled'))
-			OR EXISTS (SELECT 1 FROM at_employees e WHERE e.current_thread_id = th.id)
-			OR EXISTS (SELECT 1 FROM at_merge_queue q WHERE q.thread_id = th.id AND q.status IN ('queued','merging','ci_running'))
+		AND (EXISTS (SELECT 1 FROM at_merge_queue q WHERE q.thread_id = th.id AND q.status IN ('queued','merging','ci_running'))
 			OR EXISTS (SELECT 1 FROM at_agent_sessions s LEFT JOIN at_employees e ON e.id = s.employee_id
 				WHERE s.state <> 'closed' AND (s.thread_id = th.id OR e.thread_id = th.id)))`).
 		Scan(&rows).Error
@@ -968,73 +901,6 @@ func (o *Orchestrator) threadDigest(ctx context.Context, tx *core.Tx, b *strings
 		if err := tasksDigest(ctx, tx, b, *e.WorkThreadID()); err != nil {
 			return err
 		}
-	}
-	if task, err := core.CurrentTaskOf(ctx, tx, e); err == nil {
-		fmt.Fprintf(b, "你当前的任务 %s：%s\n", task.ID, task.Instruction)
-	}
-	if t, err := core.ThreadByID(ctx, tx, *e.WorkThreadID()); err == nil && e.Tier == "member" {
-		fmt.Fprintf(b, "你的分支：%s\n", MemberBranch(t.No, e.Name))
-	}
-	return nil
-}
-
-// freshHeaders head the first message of a fresh session in a thread, by why it is fresh.
-var freshHeaders = map[string]string{
-	"switch_thread": "[换讨论串] 你是项目的固定成员 %s，现在给讨论串 #%d「%s」干活%s。这是新会话：工作目录和分支都是这个讨论串的，" +
-		"之前讨论串的上下文不再适用。\n",
-	CloseContextClear: "[新会话] 你是项目的固定成员 %s，继续给讨论串 #%d「%s」干活%s。上一个会话已经连续做了不少任务（或上下文太满），" +
-		"平台换了新会话：之前的对话不在上下文里，需要的细节看下面的摘要、任务交接说明和 git log。\n",
-}
-
-// switchDigest opens the fresh session of a project member in a thread (it moved there, or its
-// session was cleared): who leads, the plan, the member's own tasks there and its branch.
-func (o *Orchestrator) switchDigest(ctx context.Context, tx *core.Tx, e core.Employee, threadID, reason string) (string, error) {
-	t, err := core.ThreadByID(ctx, tx, threadID)
-	if err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, freshHeaders[reason], e.Name, t.No, t.Title, leadOf(ctx, tx, t.ID))
-	plan, err := core.MainTasks(ctx, tx, t.ID)
-	if err != nil {
-		return "", err
-	}
-	if len(plan) > 0 {
-		b.WriteString("主任务：\n")
-		for _, m := range plan {
-			fmt.Fprintf(&b, "- [%s] %s\n", m.Status, m.Title)
-		}
-	}
-	if err := ownTasksDigest(ctx, tx, &b, t.ID, e.Name); err != nil {
-		return "", err
-	}
-	fmt.Fprintf(&b, "你的分支：%s\n", MemberBranch(t.No, e.Name))
-	return b.String(), nil
-}
-
-func leadOf(ctx context.Context, q core.DB, threadID string) string {
-	if lead, err := core.Lead(ctx, q, threadID); err == nil {
-		return "（组长 " + lead.Name + "）"
-	}
-	return ""
-}
-
-// ownTasksDigest lists what a member did in a thread before (its finished or handed-on tasks).
-func ownTasksDigest(ctx context.Context, tx *core.Tx, b *strings.Builder, threadID, name string) error {
-	var tasks []struct{ ID, Status, Instruction, Summary string }
-	err := tx.Gorm(ctx).Table("at_tasks").Select("id, status, instruction, summary").
-		Where("thread_id = ? AND claimed_by = ? AND status NOT IN ('claimed','running')", threadID, name).
-		Order("created_at, id").Find(&tasks).Error
-	if err != nil || len(tasks) == 0 {
-		return err
-	}
-	b.WriteString("你以前在这个讨论串做过的任务：\n")
-	for _, t := range tasks {
-		fmt.Fprintf(b, "- %s [%s] %s", t.ID, t.Status, clip(t.Instruction, 200))
-		if t.Summary != "" {
-			fmt.Fprintf(b, " → %s", clip(t.Summary, 400))
-		}
-		b.WriteString("\n")
 	}
 	return nil
 }

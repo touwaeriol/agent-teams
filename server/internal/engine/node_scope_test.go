@@ -60,16 +60,14 @@ func TestGatewayRevokedBeforeHello(t *testing.T) {
 }
 
 // TestNodeSecondaryIDsScoped (#55 N3): a node of another user, through a session of its own,
-// cannot cancel a card, mark a message delivered or move a compaction on by naming the other
-// user's approval_id / msg_id / compact_id: each is rejected (error + audit) and nothing changes.
+// cannot cancel a card or mark a message delivered by naming the other user's approval_id /
+// msg_id: each is rejected (error + audit) and nothing changes.
 // The owner's own daemon still cancels its card without a session_id.
 func TestNodeSecondaryIDsScoped(t *testing.T) {
-	tm := contextTeam(t, contextFeatures, 8, nil)
-	dev, lead, th := firstTask(t, tm, 70000)
-	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "add rate limits", "main": "做"})
-	c := expectCompact(t, tm, dev)
-	if _, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_employees SET spec = jsonb_set(spec, '{permission_mode}', '"ask"')
-		WHERE project_id = $1 AND name = 'dev-1'`, tm.projectID); err != nil {
+	tm := startTeam(t)
+	dev, th := tm.dev, tm.thread
+	if _, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_agent_runs SET spec = jsonb_set(spec, '{role,permission_mode}', '"ask"')
+		WHERE project_id = $1`, tm.projectID); err != nil {
 		t.Fatal(err)
 	}
 	gen := protocol.OpenGen(dev.gen)
@@ -78,8 +76,7 @@ func TestNodeSecondaryIDsScoped(t *testing.T) {
 		Available: []protocol.ApprovalDecision{"allow", "deny"}})
 	w, ctx, pool := tm.w, tm.w.ctx, tm.w.e.Core.Pool
 	eventually(t, "victim card", func() bool { _, err := core.QuestionByApproval(ctx, pool, "ap_victim"); return err == nil })
-	// A message of the victim's not delivered yet: the brief of t2 waits for the compaction, so
-	// mint one by hand in the victim's thread.
+	// A message of the victim's not delivered yet, minted by hand in the victim's thread.
 	victimMsg := "m_victim_" + time.Now().Format("150405.000")
 	if _, err := store.Exec(ctx, pool, `INSERT INTO at_messages (conversation_id, role, content, author, kind, meta)
 		VALUES ($1, 'system', 'x', 'platform', 'note', jsonb_build_object('msg_id', $2::text))`, th.ID, victimMsg); err != nil {
@@ -93,11 +90,10 @@ func TestNodeSecondaryIDsScoped(t *testing.T) {
 	ab.must(200, "GET", "/api/roles", nil, nil)
 	var ap struct{ ID string }
 	ab.must(201, "POST", "/api/projects", map[string]any{"name": "evil"}, &ap)
-	evil := w.connect(an.Token, nodetest.Options{Features: contextFeatures})
+	evil := w.connect(an.Token, nodetest.Options{Features: runFeatures})
 	ab.must(201, "POST", "/api/projects/"+ap.ID+"/threads", map[string]any{"title": "x", "brief": "x"}, nil)
 	own, _ := expectOpen(t, w, evil, "lead-1")
 	ownSID := protocol.SessionID(own.session)
-	ownGen := protocol.OpenGen(own.gen)
 
 	rejected := func(what, code string, typ string, body any) {
 		t.Helper()
@@ -120,8 +116,6 @@ func TestNodeSecondaryIDsScoped(t *testing.T) {
 		protocol.ApprovalAck{ApprovalID: "ap_victim", SessionID: &ownSID})
 	rejected("session.delivered of a foreign message", "unknown_session", protocol.TypeSessionDelivered,
 		protocol.SessionDelivered{SessionID: ownSID, MsgID: protocol.MsgID(victimMsg)})
-	rejected("session.compacted of a foreign task", "unknown_session", protocol.TypeSessionCompacted,
-		protocol.SessionCompacted{SessionID: ownSID, OpenGen: ownGen, CompactID: c.CompactID, Ok: true})
 
 	if q, _ := core.QuestionByApproval(ctx, pool, "ap_victim"); q.Status != "open" {
 		t.Fatalf("victim card %s", q.Status)
@@ -129,17 +123,13 @@ func TestNodeSecondaryIDsScoped(t *testing.T) {
 	if m, err := core.MessageByMsgID(ctx, pool, victimMsg); err != nil || m.DeliveredAt != nil {
 		t.Fatalf("victim message delivered %v %v", m.DeliveredAt, err)
 	}
-	if task := tm.taskRow(t, th.ID, "t2"); task.Status != "claimed" || task.CompactID != c.CompactID {
-		t.Fatalf("victim t2 moved on: %s %q", task.Status, task.CompactID)
-	}
-	eventually(t, "5 audit rows", func() bool {
+	eventually(t, "4 audit rows", func() bool {
 		var audits int64
 		return pool.Gorm(ctx).Table("at_audit_log").Where("actor = ? AND action = 'node_message_rejected'", "node:"+an.Node.ID).
-			Count(&audits).Error == nil && audits >= 5
+			Count(&audits).Error == nil && audits >= 4
 	})
 
-	// The victim's own daemon: approval.cancel without session_id still cancels its card, and
-	// its compaction goes on.
+	// The victim's own daemon: approval.cancel without session_id still cancels its card.
 	if _, err := tm.n.Send(context.Background(), protocol.TypeApprovalCancel, protocol.ApprovalCancel{ApprovalID: "ap_victim", Reason: "interrupted"}); err != nil {
 		t.Fatal(err)
 	}
@@ -147,8 +137,6 @@ func TestNodeSecondaryIDsScoped(t *testing.T) {
 		q, _ := core.QuestionByApproval(ctx, pool, "ap_victim")
 		return q.Status == "cancelled"
 	})
-	dev.send(protocol.TypeSessionCompacted, protocol.SessionCompacted{SessionID: c.SessionID, OpenGen: c.OpenGen, CompactID: c.CompactID, Ok: true})
-	dev.expectSend("[Task t2")
 	for _, e := range tm.n.Errors() {
 		if strings.HasPrefix(string(e.Code), "unknown_") {
 			t.Fatalf("owner's daemon got %+v", e)

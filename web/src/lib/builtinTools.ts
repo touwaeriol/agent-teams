@@ -57,7 +57,7 @@ export function hiddenTools(r: Parameters<typeof toolGroups>[0], caps: RuntimeIn
 }
 
 /** Read-only members, the lead and the coordinator keep their fixed tool limits whatever is checked. */
-export const fixedToolLimits = (r: Pick<RoleView, "tier" | "read_only" | "gate">) => r.tier !== "member" || isReadOnly(r);
+export const fixedToolLimits = (r: Pick<RoleView, "tier" | "read_only">) => r.tier !== "member" || isReadOnly(r);
 
 /** What the mode does, one line. */
 export const MODE_HINT: Record<BuiltinMode, string> = {

@@ -231,8 +231,6 @@ p, user, /api/threads/:tid/reject, POST
 p, user, /api/threads/:tid/reminder, DELETE
 p, user, /api/threads/:tid/reminder, PUT
 p, user, /api/threads/:tid/tasks, GET
-p, user, /api/threads/:tid/tasks/:task/cancel, POST
-p, user, /api/threads/:tid/tasks/:task/retry, POST
 p, user, /api/threads/:tid/unarchive, POST
 p, user, /api/threads/:tid/usage, GET
 p, user, /api/uploads, POST

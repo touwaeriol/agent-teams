@@ -35,24 +35,24 @@ const EXPECTED_TOOLS = {
     "schedule_create", "schedule_list", "schedule_update", "schedule_cancel",
     "memory_list", "memory_read", "memory_write", "memory_edit", "memory_delete", "list_deliverables", "read_attachment"],
   lead: [
-    "update_plan", "assign_task", "list_tasks", "cancel_task", "set_task_deps", "reply_to", "review_permission", "broadcast", "send_message", "ask_user", "close_question",
+    "update_plan", "reply_to", "review_permission", "broadcast", "send_message", "ask_user", "close_question",
     "schedule_create", "schedule_list", "schedule_update", "schedule_cancel",
-    "enqueue_merge", "open_pr", "finish", "publish_deliverable", "publish_file", "set_status", "tell_user",
+    "open_pr", "finish", "publish_deliverable", "publish_file", "set_status", "tell_user",
     "memory_list", "memory_read", "memory_write", "memory_edit", "memory_delete", "list_deliverables", "read_deliverable",
     "read_attachment",
     "open_subthread", "close_subthread", "list_threads", "thread_status", "message_thread", "message_coordinator",
     "spawn_agent", "get_agent", "message_agent", "cancel_agent", "wait_agents", "merge_branch",
   ],
   member: [
-    "complete_task", "push_branch", "report_progress", "ask_lead", "ask_user", "send_message", "read_messages",
-    "list_team", "get_task", "request_review", "publish_deliverable", "publish_file", "set_status", "assign_subtask", "wait_task",
+    "push_branch", "report_progress", "ask_lead", "ask_user", "send_message", "read_messages",
+    "list_team", "publish_deliverable", "publish_file", "set_status",
     "memory_list", "memory_read", "list_deliverables", "read_deliverable",
     "read_attachment", "server_git_access",
     "schedule_create", "schedule_list", "schedule_update", "schedule_cancel",
     "report_result",
   ],
 };
-const BLOCKING = { member: ["ask_lead", "ask_user", "request_review", "wait_task"], lead: [], coordinator: [] };
+const BLOCKING = { member: ["ask_lead", "ask_user"], lead: [], coordinator: [] };
 
 function sorted(list) {
   return [...list].sort();

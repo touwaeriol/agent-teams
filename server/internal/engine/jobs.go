@@ -22,14 +22,8 @@ const (
 // registerJobs adds the engine's background jobs to e.Jobs (Start, before the registry starts).
 func (e *Engine) registerJobs(ctx context.Context) {
 	add := e.Jobs.Add
-	add(jobs.Job{Name: "scheduler", Title: msg.K("任务派发"), Every: e.Sched.Interval,
-		Description: msg.K("把项目任务池里能领的任务派给空闲成员；有新任务时立即运行，此外按间隔整体检查一遍"),
-		Wake:        e.Sched.Signal(),
-		Run: func(ctx context.Context, t jobs.Trigger) (string, error) {
-			return e.Sched.Round(ctx, t == jobs.Woken), nil
-		}})
 	add(jobs.Job{Name: "merge-queue", Title: msg.K("合并队列"), Every: e.Delivery.PollInterval,
-		Description: msg.K("推进合并队列、PR 和 CI 状态；有合并提示时立即运行"),
+		Description: msg.K("推进 merge_branch 的 CI 关卡、PR 和 CI 状态；有合并提示时立即运行"),
 		Wake:        e.Delivery.Hints(ctx),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { e.Delivery.Tick(ctx); return "", nil }})
 	add(jobs.Job{Name: "timers", Title: msg.K("定时与恢复"), Every: e.Timers.Interval,
@@ -54,8 +48,8 @@ func (e *Engine) registerJobs(ctx context.Context) {
 		Description: msg.K("断开 GitHub 连接后再重新授权时，把失去连接的项目仓库接回能访问它们的连接"),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.GH.RelinkAll(ctx) }})
 	add(jobs.Job{Name: "retired-tasks", Title: msg.K("旧任务下线通知"), Every: time.Hour,
-		Description: msg.K("任务机制下线时（迁移 00830）取消了未完成的任务：给每个受影响讨论串的组长发一条通知，每个讨论串只发一次"),
-		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.noticeRetiredTasks(ctx) }})
+		Description: msg.K("任务机制下线时（迁移 00830）取消了未完成的任务：关掉旧的常驻成员会话，给每个受影响讨论串的组长发一条通知，每个讨论串只发一次"),
+		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return e.retireTasks(ctx) }})
 	if !e.FS.Enabled() {
 		return
 	}

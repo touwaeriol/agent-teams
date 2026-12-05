@@ -43,16 +43,6 @@ func (o *Orchestrator) appendHeld(ctx context.Context, tx *core.Tx, e core.Emplo
 	return true, o.hold(ctx, tx, e, first, nil, h.Reason)
 }
 
-// dropOtherThreadHold drops an employee's hold made in another thread than threadID (it moved).
-func (o *Orchestrator) dropOtherThreadHold(ctx context.Context, tx *core.Tx, e core.Employee, threadID string) error {
-	h, err := core.LockHold(ctx, tx, e.ID)
-	if err != nil || h.InThread(&threadID) {
-		return ignoreMissing(err)
-	}
-	o.touch(tx, e.ID, "session.hold_dropped")
-	return core.DropHold(ctx, tx, e.ID)
-}
-
 // releaseMu serializes ReleaseHolds runs of this replica (node reports arrive per link).
 var releaseMu sync.Mutex
 
@@ -129,10 +119,6 @@ func (o *Orchestrator) keepHold(ctx context.Context, tx *core.Tx, old core.Sessi
 // releaseElsewhere handles a hold whose employee no longer needs a new session: its thread ended
 // (the messages stay in the conversation) or it got a live session meanwhile (they go to it).
 func (o *Orchestrator) releaseElsewhere(ctx context.Context, tx *core.Tx, e core.Employee, h core.SessionHold) (bool, error) {
-	e, err := atWork(ctx, tx, e)
-	if err != nil {
-		return true, err
-	}
 	if !h.InThread(e.WorkThreadID()) {
 		return true, nil // the employee works in another thread now: the old messages stay in theirs
 	}
@@ -147,7 +133,7 @@ func (o *Orchestrator) releaseElsewhere(ctx context.Context, tx *core.Tx, e core
 	if err != nil {
 		return true, err
 	}
-	d := Delivery{Text: h.First.Text, Attachments: mergeRefs(h.First.Images, h.First.Attachments), Anchor: h.First.Anchor, Kind: "system"}
+	d := Delivery{Text: h.First.Text, Attachments: mergeRefs(h.First.Images, h.First.Attachments), Kind: "system"}
 	if err := o.send(ctx, tx, sess, e.ProjectID, string(h.First.MsgID), d); err != nil {
 		return true, err
 	}

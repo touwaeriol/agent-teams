@@ -3,7 +3,6 @@ package engine_test
 import (
 	"fmt"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 
@@ -15,28 +14,21 @@ import (
 func TestRESTSurface(t *testing.T) {
 	tm := startTeam(t)
 	b, pid, tid := tm.b, tm.projectID, tm.thread.ID
-	tm.dev.mustCall("send_message", map[string]string{"to": "lead", "text": "表单字段确认了"})
-	tm.lead.expectSend("[Message from dev-1]")
-	// Mail is someone's words: stored as a plain note, never a system event (#105).
-	if n := tm.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND starts_with(content, '[Message from dev-1]')
-		AND role = 'system' AND kind = 'note' AND NOT jsonb_exists(meta, 'event')`, tid); n != 1 {
-		t.Fatalf("mail rows stored as notes: %d", n)
-	}
-	tm.dev.mustCall("report_progress", map[string]string{"text": "写到一半"})
+	tm.lead.mustCall("send_message", map[string]string{"to": "dev-1", "text": "表单字段确认了"})
 
 	var mail struct{ Items []core.MailView }
 	b.must(200, "GET", "/api/threads/"+tid+"/mail", nil, &mail)
-	if len(mail.Items) != 1 || mail.Items[0].Recipient != "lead-1" {
+	if len(mail.Items) != 1 || mail.Items[0].Recipient != "dev-1" {
 		t.Fatalf("mail %+v", mail)
 	}
 	var acts struct{ Items []core.Activity }
 	b.must(200, "GET", "/api/threads/"+tid+"/activity", nil, &acts)
-	if len(acts.Items) == 0 || !strings.Contains(fmt.Sprint(acts.Items), "写到一半") {
+	if acts.Items == nil {
 		t.Fatalf("activity %+v", acts)
 	}
 	var members []core.EmployeeBrief
 	b.must(200, "GET", "/api/threads/"+tid+"/members", nil, &members)
-	if len(members) != 2 || members[0].Name != "lead-1" || members[0].Node == nil || !members[0].Node.Online {
+	if len(members) != 1 || members[0].Name != "lead-1" || members[0].Node == nil || !members[0].Node.Online {
 		t.Fatalf("members %+v", members)
 	}
 	var mains []core.MainTaskView
@@ -47,10 +39,10 @@ func TestRESTSurface(t *testing.T) {
 	}
 	b.must(200, "GET", "/api/threads/"+tid+"/merge-queue", nil, nil)
 	b.must(200, "GET", "/api/threads/"+tid+"/checks", nil, nil)
-	b.must(202, "POST", "/api/threads/"+tid+"/members/dev-1/interrupt", nil, nil)
-	tm.waitFrame(protocol.TypeSessionInterrupt, tm.dev)
-	b.must(202, "POST", "/api/threads/"+tid+"/members/dev-1/message", map[string]string{"content": "先做校验"}, nil)
-	tm.dev.expectSend("[用户直接对你说] 先做校验")
+	b.must(202, "POST", "/api/threads/"+tid+"/members/lead-1/interrupt", nil, nil)
+	tm.waitFrame(protocol.TypeSessionInterrupt, tm.lead)
+	b.must(202, "POST", "/api/threads/"+tid+"/members/lead-1/message", map[string]string{"content": "先做校验"}, nil)
+	tm.lead.expectSend("[用户直接对你说] 先做校验")
 	if code, _ := b.do("POST", "/api/threads/"+tid+"/members/nobody/message", map[string]string{"content": "x"}); code != 404 {
 		t.Fatalf("unknown member = %d", code)
 	}
@@ -64,7 +56,7 @@ func TestRESTSurface(t *testing.T) {
 		Tasks    []core.TaskView   `json:"tasks"`
 	}
 	b.must(200, "GET", "/api/projects/"+pid+"/search?q="+url.QueryEscape("do"), nil, &search)
-	if len(search.Threads) != 1 || len(search.Tasks) != 1 {
+	if len(search.Threads) != 1 || len(search.Tasks) != 0 {
 		t.Fatalf("search %+v", search)
 	}
 	var overview struct {
@@ -114,7 +106,7 @@ func deliverables(t *testing.T, tm *team) {
 	}
 	var page struct{ Items []core.DeliverableView }
 	b.must(200, "GET", "/api/projects/"+pid+"/deliverables?q="+url.QueryEscape("文档"), nil, &page)
-	if len(page.Items) != 1 || page.Items[0].PublishedBy != "dev-1" {
+	if len(page.Items) != 1 || page.Items[0].PublishedBy != "a1" {
 		t.Fatalf("search deliverables %+v", page)
 	}
 	b.must(200, "PATCH", "/api/deliverables/"+d.ID, map[string]string{"title": "首页稿 v2"}, &d)
@@ -138,7 +130,7 @@ func officeViews(t *testing.T, tm *team) {
 		LastEventID int64 `json:"last_event_id"`
 	}
 	b.must(200, "GET", "/api/projects/"+pid+"/office", nil, &snap)
-	if snap.LayoutID != "default" || len(snap.Employees) < 3 || snap.LastEventID == 0 || snap.Board.ByThread["1"]["running"] != 1 {
+	if snap.LayoutID != "default" || len(snap.Employees) < 3 || snap.LastEventID == 0 || len(snap.Board.ByThread) != 0 {
 		t.Fatalf("office %+v", snap)
 	}
 	from := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
@@ -154,9 +146,8 @@ func officeViews(t *testing.T, tm *team) {
 		t.Fatalf("replay over 6h = %d", code)
 	}
 	var card struct {
-		Name        string         `json:"name"`
-		CurrentTask *core.TaskView `json:"current_task"`
-		Session     *struct{ State string }
+		Name    string `json:"name"`
+		Session *struct{ State string }
 	}
 	devID := ""
 	for _, e := range snap.Employees {
@@ -165,7 +156,7 @@ func officeViews(t *testing.T, tm *team) {
 		}
 	}
 	b.must(200, "GET", "/api/employees/"+devID, nil, &card)
-	if card.CurrentTask == nil || card.CurrentTask.ID != "t1" || card.Session == nil {
+	if card.Name != "dev-1" || card.Session != nil {
 		t.Fatalf("card %+v", card)
 	}
 }

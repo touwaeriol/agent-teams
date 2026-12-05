@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 
 	"gorm.io/gorm"
 
@@ -32,6 +31,13 @@ func LiveSession(ctx context.Context, q DB, subjectID string) (AgentSession, err
 // LatestSession returns the subject's most recent session (closed or not), as LiveSession.
 func LatestSession(ctx context.Context, q DB, subjectID string) (AgentSession, error) {
 	return take[AgentSession](sessions(ctx, q).Where("employee_id = ? OR run_id = ?", subjectID, subjectID).Order("opened_at DESC"))
+}
+
+// LiveMemberSessions lists the members' employee sessions that are not closed: the task
+// mechanism's resident members, which nothing feeds any more since it was retired (#119).
+func LiveMemberSessions(ctx context.Context, q DB) ([]AgentSession, error) {
+	return find[AgentSession](sessions(ctx, q).Where(`state <> 'closed' AND run_id IS NULL
+		AND employee_id IN (SELECT id FROM at_employees WHERE tier = 'member')`))
 }
 
 // NodeLiveSessions lists the sessions that are not closed on a node.
@@ -197,86 +203,11 @@ func SessionContextOf(ctx context.Context, q DB, sessionID string) (SessionConte
 		return sc, err
 	}
 	if sc.Employee.ProjectMember() && sc.Session.ThreadID != nil {
-		// A project member's session acts in the thread it was opened in, even after the member
-		// moved on (the tail of a closed session): conversation, usage and activity stay there.
+		// A project member's (pre-#119) session acts in the thread it was opened in.
 		sc.Employee.CurrentThreadID = sc.Session.ThreadID
 	}
 	sc.OwnerID, err = ProjectOwner(ctx, q, sc.Employee.ProjectID)
 	return sc, err
-}
-
-// SessionTask is the employee's current task when it belongs to the session: a project member's
-// session of another thread (closed when it moved) has nothing to do with the task it has now.
-func SessionTask(ctx context.Context, q DB, sc SessionContext) (Task, error) {
-	task, err := CurrentTaskOf(ctx, q, sc.Employee)
-	if err != nil {
-		return task, err
-	}
-	if sc.Employee.ProjectMember() && sc.Session.ThreadID != nil && *sc.Session.ThreadID != task.ConversationID {
-		return task, ErrNotFound
-	}
-	return task, nil
-}
-
-// HasBlockedTask reports whether member e has a TurnEnded-blocked task (status = 'blocked' and
-// nudges > 0) in live threadID (matching taskID when non-empty) and holds no claimed or running
-// task now.
-func HasBlockedTask(ctx context.Context, q DB, e Employee, threadID, taskID string) (bool, error) {
-	g, ok, err := blockedTask(ctx, q, e, threadID, taskID)
-	if err != nil || !ok {
-		return false, err
-	}
-	n, err := count(g)
-	return n > 0, err
-}
-
-// LockBlockedTask locks FOR UPDATE member e's TurnEnded-blocked task in live threadID (matching
-// taskID when non-empty, else the newest claimed one); ErrNotFound when there is none or e holds a
-// claimed/running task. Lock the project row first when emitting events on the task.
-func LockBlockedTask(ctx context.Context, tx *Tx, e Employee, threadID, taskID string) (Task, error) {
-	g, ok, err := blockedTask(ctx, tx, e, threadID, taskID)
-	if err != nil {
-		return Task{}, err
-	}
-	if !ok {
-		return Task{}, ErrNotFound
-	}
-	return take[Task](g.Clauses(ForUpdate).Order("claimed_at DESC"))
-}
-
-func blockedTask(ctx context.Context, q DB, e Employee, threadID, taskID string) (*gorm.DB, bool, error) {
-	if e.Tier != "member" || threadID == "" {
-		return nil, false, nil
-	}
-	if _, err := CurrentTaskOf(ctx, q, e); err == nil {
-		return nil, false, nil
-	} else if !errors.Is(err, ErrNotFound) {
-		return nil, false, err
-	}
-	g := tasks(ctx, q).
-		Where("thread_id = ? AND claimed_by = ? AND status = 'blocked' AND nudges > 0", threadID, e.Name).
-		Where("thread_id IN (SELECT id FROM at_threads WHERE id = ? AND status NOT IN ('done','failed','archived'))", threadID)
-	if taskID != "" {
-		g = g.Where("id = ?", taskID)
-	}
-	if e.ProjectMember() {
-		g = g.Where("NOT EXISTS (SELECT 1 FROM at_employees l WHERE l.thread_id = at_tasks.thread_id AND l.name = at_tasks.claimed_by)")
-	}
-	return g, true, nil
-}
-
-// SessionThread returns the thread a live member session acts in (nil when closed or not a member).
-func SessionThread(sc SessionContext) *string {
-	if sc.Employee.Tier != "member" || sc.Session.State == "closed" {
-		return nil
-	}
-	if !sc.Employee.ProjectMember() {
-		return sc.Employee.WorkThreadID()
-	}
-	if sc.Session.ThreadID != nil {
-		return sc.Session.ThreadID
-	}
-	return sc.Employee.CurrentThreadID
 }
 
 // ProjectOwner returns the id of the user who owns a project.
@@ -320,11 +251,6 @@ func NodeHasFeature(ctx context.Context, q DB, nodeID, feature string) (bool, er
 // measured against (shared-members.md §5.3).
 func RecordContext(ctx context.Context, tx *Tx, id string, used, max int) error {
 	return openSession(ctx, tx, id).Updates(map[string]any{"context_used": used, "context_max": max}).Error
-}
-
-// CountTaskBrief counts a task brief that reached the session (clear_after_tasks).
-func CountTaskBrief(ctx context.Context, tx *Tx, id string) error {
-	return openSession(ctx, tx, id).Update("tasks_done", gorm.Expr("tasks_done + 1")).Error
 }
 
 // LastContextWindow is the context window the employee's latest session of this runtime reported

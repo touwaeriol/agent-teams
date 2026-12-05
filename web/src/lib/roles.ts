@@ -24,18 +24,18 @@ export function roleName(r: Pick<RoleView, "tier" | "title" | "role">): string {
   return r.title || r.role;
 }
 
-export function countText(r: Pick<RoleView, "tier" | "count" | "gate">): string {
+export function countText(r: Pick<RoleView, "tier" | "count">): string {
   if (r.tier === "coordinator") return $t("每个项目 1 个");
   if (r.tier === "lead") return $t("每个讨论串 1 个");
-  return $t("项目编制 {count} 个{n}", { count: r.count, n: r.gate ? $t("（可选）") : "" });
+  return $t("项目编制 {count} 个", { count: r.count });
 }
 
-/** read_only defaults by gate (api.md §2 RoleView). */
-export function isReadOnly(r: Pick<RoleView, "read_only" | "gate">): boolean {
-  return r.read_only ?? (r.gate === "review" || r.gate === "decision");
+/** Read-only role (reviewers): read_only alone, omitted = false (api.md §2 RoleView). */
+export function isReadOnly(r: Pick<RoleView, "read_only">): boolean {
+  return r.read_only ?? false;
 }
 
-export function ruleText(r: Pick<RoleView, "tier" | "runtime" | "sandbox" | "read_only" | "gate"> & Partial<Pick<RoleView, "runtimes" | "agents">>): string {
+export function ruleText(r: Pick<RoleView, "tier" | "runtime" | "sandbox" | "read_only"> & Partial<Pick<RoleView, "runtimes" | "agents">>): string {
   if (r.tier === "coordinator") return $t("只能用：开讨论串、看讨论串、给讨论串发话、问你。没有仓库、不能读写文件或执行命令（平台强制）。");
   if (r.tier === "lead") return $t("可以只读查看代码来拆任务，不能修改文件；合并成员分支、开 PR 由平台代为执行。");
   if (isReadOnly(r)) return $t("只读：git diff / log / show、gh pr view，不改代码。");
@@ -44,7 +44,7 @@ export function ruleText(r: Pick<RoleView, "tier" | "runtime" | "sandbox" | "rea
 }
 
 /** The caveat of a lead or read-only member whose runtime's read-only is no sandbox (Antigravity), "" otherwise. */
-export function readOnlyCaveat(r: Pick<RoleView, "tier" | "runtime" | "read_only" | "gate"> & Partial<Pick<RoleView, "runtimes" | "agents">>): string {
+export function readOnlyCaveat(r: Pick<RoleView, "tier" | "runtime" | "read_only"> & Partial<Pick<RoleView, "runtimes" | "agents">>): string {
   if (r.tier !== "lead" && (r.tier !== "member" || !isReadOnly(r))) return "";
   return roleRuntimes(r).map((rt) => runtimeSpec(rt).readOnlyCaveat).filter(Boolean).join("；");
 }
@@ -84,7 +84,7 @@ export function permissionHint(r: Pick<RoleView, "permission_mode" | "runtime"> 
 }
 
 /** Whether any writing member role asks for permission (only then approval routing matters). */
-export function usesAsk(list: Pick<RoleView, "tier" | "permission_mode" | "read_only" | "gate">[]): boolean {
+export function usesAsk(list: Pick<RoleView, "tier" | "permission_mode" | "read_only">[]): boolean {
   return list.some((r) => r.tier === "member" && !isReadOnly(r) && permissionMode(r) === "ask");
 }
 
@@ -111,10 +111,10 @@ export const DEV_FOCUS = $t("保留当前任务 id、分支、改过的文件、
 export type ContextFields = Pick<RoleView, "context_limit" | "compact_between_pct" | "compact_in_task_pct" | "clear_after_tasks" | "compact_focus">;
 
 /** Session-management defaults by kind of role (shared-members.md §5.1; server roles.ContextDefaults). */
-export function contextDefaults(r: Pick<RoleView, "tier" | "gate">): ContextFields {
+export function contextDefaults(r: Pick<RoleView, "tier" | "read_only">): ContextFields {
   const none = { context_limit: null, compact_between_pct: null, clear_after_tasks: null, compact_focus: "" };
   if (r.tier !== "member") return { ...none, compact_in_task_pct: 70 };
-  if (r.gate === "review" || r.gate === "decision") return { ...none, compact_in_task_pct: 80, clear_after_tasks: 1 };
+  if (isReadOnly(r)) return { ...none, compact_in_task_pct: 80, clear_after_tasks: 1 };
   return { context_limit: null, compact_between_pct: 60, compact_in_task_pct: 80, clear_after_tasks: 8, compact_focus: DEV_FOCUS };
 }
 
@@ -163,7 +163,7 @@ export function thresholdText(t: Threshold | null): string {
 const CONTEXT_KEYS = ["context_limit", "compact_between_pct", "compact_in_task_pct", "clear_after_tasks", "compact_focus"] as const;
 
 /** Whether the role's context settings are its kind's defaults (not edited). */
-export function hasContextDefaults(r: ContextFields, kind: Pick<RoleView, "tier" | "gate">): boolean {
+export function hasContextDefaults(r: ContextFields, kind: Pick<RoleView, "tier" | "read_only">): boolean {
   const d = contextDefaults(kind);
   return CONTEXT_KEYS.every((k) => (r[k] ?? null) === (d[k] ?? null));
 }
@@ -182,7 +182,7 @@ export function contextProblems(r: RoleView): string[] {
 
 export function newRole(list: RoleView[], color: string): RoleView {
   return {
-    ...contextDefaults({ tier: "member", gate: "" }),
+    ...contextDefaults({ tier: "member", read_only: null }),
     id: "",
     tier: "member",
     role: nextRoleKey(list),
@@ -203,7 +203,6 @@ export function newRole(list: RoleView[], color: string): RoleView {
     disallowed_tools: [],
     sandbox: "",
     max_turns: null,
-    gate: "",
     task_kinds: [],
     skills: [],
     mcp_servers: [],
@@ -220,9 +219,9 @@ export function canHaveSkills(r: Pick<RoleView, "tier">): boolean {
   return r.tier !== "coordinator";
 }
 
-/** Only members that are not read-only (gate review / decision count as read-only) reach remote servers; the server refuses the others. */
-export function canHaveServers(r: Pick<RoleView, "tier" | "read_only" | "gate">): boolean {
-  return r.tier === "member" && !isReadOnly(r) && r.gate !== "review" && r.gate !== "decision";
+/** Only members that are not read-only reach remote servers; the server refuses the others. */
+export function canHaveServers(r: Pick<RoleView, "tier" | "read_only">): boolean {
+  return r.tier === "member" && !isReadOnly(r);
 }
 
 export function toggleSkill(skills: string[] | null | undefined, name: string): string[] {

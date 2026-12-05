@@ -92,15 +92,6 @@ func (o *Orchestrator) EnsureThreadBranch(ctx context.Context, t core.Thread, r 
 	return core.MarkThreadBranch(ctx, o.core.Pool, t.ID, r.Slug, base)
 }
 
-// SetBase records an explicit base branch for a thread in one of the project's repositories.
-func (o *Orchestrator) SetBase(ctx context.Context, q core.DB, t core.Thread, repo, base string) (string, error) {
-	slug, err := o.ProjectRepo(ctx, t.ProjectID, repo)
-	if err != nil {
-		return "", err
-	}
-	return slug, core.SetThreadBase(ctx, q, t.ID, slug, base)
-}
-
 // ProjectRepo resolves a repository name given by a tool to the project's spelling of it.
 func (o *Orchestrator) ProjectRepo(ctx context.Context, projectID, repo string) (string, error) {
 	p, err := o.Project(ctx, projectID)

@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 830 {
+	if migrations.Latest() != 850 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3363,5 +3363,49 @@ func TestAgentRunWaitsMigration(t *testing.T) {
 		if _, err := db.Exec(q); err == nil {
 			t.Fatalf("survived down: %s", q)
 		}
+	}
+}
+
+// TestReadOnlyNotGateMigration: 00850 makes roles with gate review / decision read_only explicitly
+// (templates, employees' copies, thread snapshots) and leaves the others alone.
+func TestReadOnlyNotGateMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 830); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_roles (id, user_id, tier, role, gate, read_only) VALUES ('r1', 'u1', 'member', 'reviewer', 'review', false),
+			('r2', 'u1', 'member', 'dev', '', false), ('r3', 'u1', 'member', 'judge', 'decision', false)`,
+		`INSERT INTO at_employees (id, project_id, name, tier, role, runtime, spec) VALUES
+			('e1', 'p1', 'reviewer-1', 'member', 'reviewer', 'claude', '{"role":"reviewer","gate":"review"}'),
+			('e2', 'p1', 'dev-1', 'member', 'dev', 'claude', '{"role":"dev","gate":"","read_only":false}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title, roles_snapshot) VALUES ('th1', 'p1', 'u1', 1, 't',
+			'[{"role":"dev","gate":""},{"role":"reviewer","gate":"review","read_only":false}]')`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := p.UpTo(ctx, 850); err != nil {
+		t.Fatal(err)
+	}
+	var roles, emps, snap string
+	if err := db.QueryRow(`SELECT string_agg(role || '=' || read_only::text, ',' ORDER BY role) FROM at_roles`).Scan(&roles); err != nil ||
+		roles != "dev=false,judge=true,reviewer=true" {
+		t.Fatalf("roles %q %v", roles, err)
+	}
+	if err := db.QueryRow(`SELECT string_agg(name || '=' || COALESCE(spec->>'read_only', '-'), ',' ORDER BY name) FROM at_employees`).Scan(&emps); err != nil ||
+		emps != "dev-1=false,reviewer-1=true" {
+		t.Fatalf("employees %q %v", emps, err)
+	}
+	if err := db.QueryRow(`SELECT string_agg((r->>'role') || '=' || COALESCE(r->>'read_only', '-'), ',' ORDER BY i)
+		FROM at_threads, jsonb_array_elements(roles_snapshot) WITH ORDINALITY AS e(r, i)`).Scan(&snap); err != nil || snap != "dev=-,reviewer=true" {
+		t.Fatalf("snapshot %q %v", snap, err)
 	}
 }

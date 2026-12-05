@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 
@@ -20,8 +21,8 @@ import (
 
 // TestStandaloneRepoEndToEnd: a project on a standalone Git repository (no GitHub). Nodes clone
 // the upstream itself and get its credential for the employee's git (sessions and git jobs of
-// the project only, by host and path; the session lists the host in git_hosts); the merge queue
-// merges the member's branch into the thread branch on the real upstream through the console's
+// the project only, by host and path; the session lists the host in git_hosts); merge_branch
+// merges the run's branch into the thread branch on the real upstream through the console's
 // mirror; CI degrades to off; open_pr says there are no PRs and finish ends the thread on its
 // branch (delivered_sha).
 func TestStandaloneRepoEndToEnd(t *testing.T) {
@@ -31,7 +32,8 @@ func TestStandaloneRepoEndToEnd(t *testing.T) {
 	}
 	bare := gittest.Bare(t, filepath.Join(root, "acme"), "web")
 	up := gittest.HTTPS(t, root, "oauth2", "upstream-secret")
-	relay := &gitrelay.Relay{Git: up.Runner, Dir: filepath.Join(t.TempDir(), "mirrors")}
+	// Fresh: the simulated push below goes straight to the upstream, past the mirror's cache.
+	relay := &gitrelay.Relay{Git: up.Runner, Dir: filepath.Join(t.TempDir(), "mirrors"), Fresh: time.Nanosecond}
 	w := newWorldWith(t, nil, func(e *engine.Engine) {
 		relay.Store, relay.Vault = e.Store, testVault(t)
 		e.GH.Relay = relay
@@ -51,8 +53,8 @@ func TestStandaloneRepoEndToEnd(t *testing.T) {
 	var project struct{ ID string }
 	b.must(201, "POST", "/api/projects", map[string]any{"name": "web", "merge_policy": "manual",
 		"repos": []map[string]any{{"repo": repo.Slug, "git_repo_id": repo.ID}}}, &project)
-	n := w.connect(node.Token, nodetest.Options{})
-	events := b.stream("/api/projects/"+project.ID+"/events?topics=merge,thread,task", "")
+	n := w.connect(node.Token, nodetest.Options{Features: runFeatures})
+	events := b.stream("/api/projects/"+project.ID+"/events?topics=thread", "")
 
 	var thread core.ThreadView
 	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Login", "brief": "登录页"}, &thread)
@@ -67,13 +69,13 @@ func TestStandaloneRepoEndToEnd(t *testing.T) {
 		t.Fatalf("prepare names the upstream: repo %s remote %v", prep.Repo, prep.RemoteURL)
 	}
 	answerPrepares(t, w, n)
-	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "页面", "status": "doing"}}})
-	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "写表单", "main": "页面"})
-	dev, devOpen := expectOpen(t, w, n, "dev-1")
+	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "页面", "status": "done"}}})
+	lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "写表单"})
+	dev, devOpen := expectOpen(t, w, n, "a1")
 	answerPrepares(t, w, n)
 	dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(dev.session), MsgID: devOpen.FirstMessage.MsgID})
 
-	// The member's session gets the upstream credential for this repository only.
+	// The run's session gets the upstream credential for this repository only.
 	sid := protocol.SessionID(dev.session)
 	sess := credential(t, w, n, protocol.CredRequest{ReqID: "r1", SessionID: &sid, Host: host, Path: "acme/web.git", Purpose: "read"})
 	if !sess.Ok || strOf(sess.Password) != "upstream-secret" || strOf(sess.Username) != "oauth2" || sess.ExpiresAt == nil {
@@ -86,11 +88,8 @@ func TestStandaloneRepoEndToEnd(t *testing.T) {
 		t.Fatalf("credential for another repository %+v", other)
 	}
 
-	// complete_task → git.push: the node's push is simulated by pushing to the upstream directly.
-	callID := "tc_complete_1"
-	gen := protocol.OpenGen(dev.gen)
-	dev.send(protocol.TypeToolCall, protocol.ToolCall{CallID: protocol.CallID(callID), SessionID: sid, OpenGen: &gen,
-		Tool: "complete_task", Args: []byte(`{"task_id":"t1","summary":"表单写好了"}`)})
+	// The run's delivery → git.push: the node's push is simulated by pushing to the upstream directly.
+	handIn(dev, "表单写好了")
 	pushed := takePush(t, w, n)
 	if string(pushed.Repo) != "git/"+repo.ID || pushed.RemoteURL == nil || *pushed.RemoteURL != upstreamURL {
 		t.Fatalf("push names the upstream: %+v", pushed)
@@ -99,19 +98,18 @@ func TestStandaloneRepoEndToEnd(t *testing.T) {
 	if jobCred := credential(t, w, n, protocol.CredRequest{ReqID: "r3", JobID: &job, Host: host, Path: "acme/web.git", Purpose: "push"}); strOf(jobCred.Password) != "upstream-secret" {
 		t.Fatalf("push job credential %+v", jobCred)
 	}
-	sha := memberCommit(t, bare, "thread/1/dev-1")
+	sha := memberCommit(t, bare, "thread/1/agent/a1")
 	ctxW, cancel := w.waitCtx()
 	if _, err := n.Send(ctxW, protocol.TypeGitResult, protocol.GitResult{JobID: pushed.JobID, Ok: true, HeadSHA: &sha}); err != nil {
 		t.Fatal(err)
 	}
 	cancel()
-	if res := dev.result(callID); !res.Ok {
-		t.Fatalf("complete_task: %+v", res)
-	}
-	lead.expectSend("[Task t1 · dev-1 · done]")
+	lead.expectSend("[Agent a1 · completed] 表单写好了")
 
-	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t1"})
-	events.wait(t, "merge", `"status":"merged"`)
+	if out := mergeResult(t, lead.mustCall("merge_branch", map[string]any{"source": "a1"})); out.Status != protocol.MergeBranchResultStatusCiRunning {
+		t.Fatalf("merge_branch %+v", out)
+	}
+	lead.expectSend("[Merge mg1 · merged]") // CI is off on a standalone repository: the gate passes
 	head := gittest.Git(t, bare, "rev-parse", "refs/heads/"+thread.Branch)
 	if parents := gittest.Git(t, bare, "rev-list", "--parents", "-n1", head); !strings.Contains(parents, sha) {
 		t.Fatalf("thread branch %s does not merge %s: %s", thread.Branch, sha, parents)

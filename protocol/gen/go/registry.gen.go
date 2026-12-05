@@ -134,22 +134,15 @@ var Messages = map[string]MessageMeta{
 const (
 	ToolAskLead            = "ask_lead"
 	ToolAskUser            = "ask_user"
-	ToolAssignSubtask      = "assign_subtask"
-	ToolAssignTask         = "assign_task"
 	ToolBroadcast          = "broadcast"
 	ToolCancelAgent        = "cancel_agent"
-	ToolCancelTask         = "cancel_task"
 	ToolCloseQuestion      = "close_question"
 	ToolCloseSubthread     = "close_subthread"
 	ToolCloseThread        = "close_thread"
-	ToolCompleteTask       = "complete_task"
-	ToolEnqueueMerge       = "enqueue_merge"
 	ToolFinish             = "finish"
 	ToolForwardToThread    = "forward_to_thread"
 	ToolGetAgent           = "get_agent"
-	ToolGetTask            = "get_task"
 	ToolListDeliverables   = "list_deliverables"
-	ToolListTasks          = "list_tasks"
 	ToolListTeam           = "list_team"
 	ToolListThreads        = "list_threads"
 	ToolMemoryDelete       = "memory_delete"
@@ -174,7 +167,6 @@ const (
 	ToolReplyTo            = "reply_to"
 	ToolReportProgress     = "report_progress"
 	ToolReportResult       = "report_result"
-	ToolRequestReview      = "request_review"
 	ToolReviewPermission   = "review_permission"
 	ToolScheduleCancel     = "schedule_cancel"
 	ToolScheduleCreate     = "schedule_create"
@@ -183,13 +175,11 @@ const (
 	ToolSendMessage        = "send_message"
 	ToolServerGitAccess    = "server_git_access"
 	ToolSetStatus          = "set_status"
-	ToolSetTaskDeps        = "set_task_deps"
 	ToolSpawnAgent         = "spawn_agent"
 	ToolTellUser           = "tell_user"
 	ToolThreadStatus       = "thread_status"
 	ToolUpdatePlan         = "update_plan"
 	ToolWaitAgents         = "wait_agents"
-	ToolWaitTask           = "wait_task"
 )
 
 // Tools describes every platform tool.
@@ -202,14 +192,6 @@ var Tools = map[string]ToolMeta{
 		Tiers: []Tier{TierCoordinator, TierLead, TierMember}, Blocking: []Tier{TierMember}, Requires: "",
 		NewInput: func() any { return new(AskUserInput) }, NewResult: func() any { return new(AskUserResult) },
 	},
-	ToolAssignSubtask: {
-		Tiers: []Tier{TierMember}, Blocking: nil, Requires: "can_delegate",
-		NewInput: func() any { return new(AssignSubtaskInput) }, NewResult: func() any { return new(AssignSubtaskResult) },
-	},
-	ToolAssignTask: {
-		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
-		NewInput: func() any { return new(AssignTaskInput) }, NewResult: func() any { return new(AssignTaskResult) },
-	},
 	ToolBroadcast: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(BroadcastInput) }, NewResult: nil,
@@ -217,10 +199,6 @@ var Tools = map[string]ToolMeta{
 	ToolCancelAgent: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(CancelAgentInput) }, NewResult: func() any { return new(CancelAgentResult) },
-	},
-	ToolCancelTask: {
-		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
-		NewInput: func() any { return new(CancelTaskInput) }, NewResult: nil,
 	},
 	ToolCloseQuestion: {
 		Tiers: []Tier{TierCoordinator, TierLead}, Blocking: nil, Requires: "",
@@ -234,14 +212,6 @@ var Tools = map[string]ToolMeta{
 		Tiers: []Tier{TierCoordinator}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(CloseThreadInput) }, NewResult: nil,
 	},
-	ToolCompleteTask: {
-		Tiers: []Tier{TierMember}, Blocking: nil, Requires: "",
-		NewInput: func() any { return new(CompleteTaskInput) }, NewResult: func() any { return new(CompleteTaskResult) },
-	},
-	ToolEnqueueMerge: {
-		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
-		NewInput: func() any { return new(EnqueueMergeInput) }, NewResult: func() any { return new(EnqueueMergeResult) },
-	},
 	ToolFinish: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(FinishInput) }, NewResult: nil,
@@ -254,17 +224,9 @@ var Tools = map[string]ToolMeta{
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(GetAgentInput) }, NewResult: func() any { return new(GetAgentResult) },
 	},
-	ToolGetTask: {
-		Tiers: []Tier{TierMember}, Blocking: nil, Requires: "",
-		NewInput: func() any { return new(GetTaskInput) }, NewResult: func() any { return new(GetTaskResult) },
-	},
 	ToolListDeliverables: {
 		Tiers: []Tier{TierCoordinator, TierLead, TierMember}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(ListDeliverablesInput) }, NewResult: func() any { return new(ListDeliverablesResult) },
-	},
-	ToolListTasks: {
-		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
-		NewInput: func() any { return new(ListTasksInput) }, NewResult: func() any { return new(ListTasksResult) },
 	},
 	ToolListTeam: {
 		Tiers: []Tier{TierMember}, Blocking: nil, Requires: "",
@@ -362,10 +324,6 @@ var Tools = map[string]ToolMeta{
 		Tiers: []Tier{TierMember}, Blocking: nil, Requires: "agent_run",
 		NewInput: func() any { return new(ReportResultInput) }, NewResult: func() any { return new(ReportResultResult) },
 	},
-	ToolRequestReview: {
-		Tiers: []Tier{TierMember}, Blocking: []Tier{TierMember}, Requires: "",
-		NewInput: func() any { return new(RequestReviewInput) }, NewResult: func() any { return new(RequestReviewResult) },
-	},
 	ToolReviewPermission: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(ReviewPermissionInput) }, NewResult: nil,
@@ -398,10 +356,6 @@ var Tools = map[string]ToolMeta{
 		Tiers: []Tier{TierCoordinator, TierLead, TierMember}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(SetStatusInput) }, NewResult: nil,
 	},
-	ToolSetTaskDeps: {
-		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
-		NewInput: func() any { return new(SetTaskDepsInput) }, NewResult: nil,
-	},
 	ToolSpawnAgent: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(SpawnAgentInput) }, NewResult: func() any { return new(SpawnAgentResult) },
@@ -421,9 +375,5 @@ var Tools = map[string]ToolMeta{
 	ToolWaitAgents: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(WaitAgentsInput) }, NewResult: func() any { return new(WaitAgentsResult) },
-	},
-	ToolWaitTask: {
-		Tiers: []Tier{TierMember}, Blocking: []Tier{TierMember}, Requires: "can_delegate",
-		NewInput: func() any { return new(WaitTaskInput) }, NewResult: func() any { return new(WaitTaskResult) },
 	},
 }

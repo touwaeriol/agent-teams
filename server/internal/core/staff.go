@@ -22,17 +22,16 @@ type Staffing struct {
 
 // EnsureStaff makes the project's members (thread_id NULL, shared by every thread) match the
 // member templates' counts (shared-members.md §2): <role>-<n> rows are created or re-activated
-// with the template's current snapshot, members beyond the counts are deactivated unless they
-// hold a claimed or running task (a later call stops them), and members without a node get a
-// home node. Idempotent; it locks the project row so concurrent calls run one after another. It
-// returns the pending tasks that named a member it retired, now tasks of the member's role.
-func EnsureStaff(ctx context.Context, tx *Tx, projectID string, s Staffing) ([]Task, error) {
+// with the template's current snapshot, members beyond the counts are deactivated, and members
+// without a node get a home node. Idempotent; it locks the project row so concurrent calls run
+// one after another.
+func EnsureStaff(ctx context.Context, tx *Tx, projectID string, s Staffing) error {
 	if err := LockProject(ctx, tx, projectID); err != nil {
-		return nil, err
+		return err
 	}
 	staff, err := staffByName(ctx, tx, projectID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	want := map[string]bool{}
 	for _, r := range s.Roles {
@@ -40,15 +39,14 @@ func EnsureStaff(ctx context.Context, tx *Tx, projectID string, s Staffing) ([]T
 			name := fmt.Sprintf("%s-%d", r.Role, n)
 			want[name] = true
 			if err := keepMember(ctx, tx, projectID, staff[name], r, n, s.Hair); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
-	released, err := retireSurplus(ctx, tx, projectID, staff, want)
-	if err != nil {
-		return nil, err
+	if err := retireSurplus(ctx, tx, staff, want); err != nil {
+		return err
 	}
-	return released, placeHomeless(ctx, tx, projectID, s.Nodes)
+	return placeHomeless(ctx, tx, projectID, s.Nodes)
 }
 
 // LockProject takes the project row lock. Every event emit updates that row (the event seq), so
@@ -68,17 +66,6 @@ func StaffedProjects(ctx context.Context, q DB, userID string) ([]string, error)
 
 func staffCount(r store.Role) int {
 	return max(r.Count, 1)
-}
-
-// Surplus reports whether a project member is beyond what the role templates count (its role
-// is gone or its instance number exceeds the role's count): EnsureStaff would retire it.
-func Surplus(e Employee, roles []store.Role) bool {
-	for _, r := range roles {
-		if r.Tier == "member" && r.Role == e.Role {
-			return e.InstanceNo > staffCount(r)
-		}
-	}
-	return true
 }
 
 // staffByName loads every project member, active or not.
@@ -117,10 +104,8 @@ func upToDate(e Employee, r store.Role) bool {
 	return e.Active && slices.Contains(r.RuntimeList(), e.Runtime) && deref(e.RoleID) == r.ID && bytes.Equal(jsonOf(e.Spec), jsonOf(r))
 }
 
-// retireSurplus deactivates active members the templates no longer count, except busy ones
-// (their rows are locked first, so no claim slips in between), and turns their pending named
-// tasks into tasks of their role.
-func retireSurplus(ctx context.Context, tx *Tx, projectID string, staff map[string]Employee, want map[string]bool) ([]Task, error) {
+// retireSurplus deactivates the active members the templates no longer count.
+func retireSurplus(ctx context.Context, tx *Tx, staff map[string]Employee, want map[string]bool) error {
 	var surplus []string
 	for name, e := range staff {
 		if e.Active && !want[name] {
@@ -128,47 +113,9 @@ func retireSurplus(ctx context.Context, tx *Tx, projectID string, staff map[stri
 		}
 	}
 	if len(surplus) == 0 {
-		return nil, nil
+		return nil
 	}
-	if err := tx.Gorm(ctx).Exec(`SELECT 1 FROM at_employees WHERE id IN ? FOR UPDATE`, surplus).Error; err != nil {
-		return nil, err
-	}
-	busy, err := BusyMembers(ctx, tx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	var ids, names []string
-	for _, id := range surplus {
-		if e := staffByID(staff, id); !busy[e.Name] {
-			ids, names = append(ids, id), append(names, e.Name)
-		}
-	}
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	if err := tx.Gorm(ctx).Table("at_employees").Where("id IN ?", ids).Update("active", false).Error; err != nil {
-		return nil, err
-	}
-	return releaseNamed(ctx, tx, projectID, names)
-}
-
-func staffByID(staff map[string]Employee, id string) Employee {
-	for _, e := range staff {
-		if e.ID == id {
-			return e
-		}
-	}
-	return Employee{}
-}
-
-// releaseNamed turns the pending tasks named to the given (retired) project members into tasks
-// of their role, so another member of the role claims them.
-func releaseNamed(ctx context.Context, tx *Tx, projectID string, names []string) ([]Task, error) {
-	return rawAll[Task](ctx, tx, `UPDATE at_tasks x SET assignee = x.role FROM at_threads th
-		WHERE th.id = x.thread_id AND th.project_id = $1 AND th.status NOT IN ('done','failed','archived')
-		AND x.status = 'pending' AND x.assignee = ANY($2::text[]) AND x.assignee <> x.role
-		AND NOT EXISTS (SELECT 1 FROM at_employees l WHERE l.thread_id = x.thread_id AND l.name = x.assignee)
-		RETURNING x.*`, projectID, store.TextArray(names))
+	return tx.Gorm(ctx).Table("at_employees").Where("id IN ?", surplus).Update("active", false).Error
 }
 
 // placeHomeless gives every active member without a node a home node, spreading members over

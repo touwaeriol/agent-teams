@@ -7,7 +7,6 @@ import (
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
-	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // A daemon restart (or a session process restart) cuts the turns that were running: the
@@ -56,17 +55,18 @@ func (o *Orchestrator) resumeCut(ctx context.Context, tx *core.Tx, s core.AgentS
 	if err != nil {
 		return err
 	}
-	if pending > 0 {
-		return nil
+	if pending == 0 {
+		text, err := cutTurnText(ctx, tx, e, cut)
+		if err != nil {
+			return err
+		}
+		rec := core.EventRecord(conv, text, core.SystemEvent{Type: core.EventNotice, Title: "会话中断，继续未完成的工作"},
+			map[string]any{"to": e.Name, "resume_cut": true})
+		if _, err := o.Deliver(ctx, tx, e, Delivery{Text: text, Kind: "system", Priority: "next", Record: rec}); err != nil {
+			return err
+		}
 	}
-	text, err := cutTurnText(ctx, tx, e, cut)
-	if err != nil {
-		return err
-	}
-	rec := core.EventRecord(conv, text, core.SystemEvent{Type: core.EventNotice, Title: "会话中断，继续未完成的工作"},
-		map[string]any{"to": e.Name, "resume_cut": true})
-	_, err = o.Deliver(ctx, tx, e, Delivery{Text: text, Kind: "system", Priority: "next", Record: rec})
-	return err
+	return o.flushCutRun(ctx, tx, e)
 }
 
 // cutTurnText explains what the interruption did to the employee's open requests.
@@ -140,96 +140,4 @@ func clipRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
-}
-
-// stalledNote wakes a lead whose running thread has nobody working after a restart. It is a
-// platform → lead note (the chat hides it), sent once per stall.
-const stalledNote = "（平台）节点守护进程重启后检查：这个线程仍是运行中，但现在没有成员在工作，也没有待处理的卡片或消息。" +
-	"请确认进度：所有工作都已完成，就调用 finish(summary) 收尾（没有代码改动时不需要 PR，线程直接结束）；" +
-	"在等用户决定或回复，就用 ask_user 问一次，然后等待；还有工作就继续推进（分派、催促成员）。" +
-	"用户说过会自己关闭这个线程的话，什么都不用做，也不要回复这条检查。这条检查同一次停滞只发一次。"
-
-// stalledDebounce: never two stalled notes within this time (reconnect bursts).
-const stalledDebounce = "10 minutes"
-
-// wakeStalledThreads: after a reconnect (sessions.report), a running thread of the node whose
-// employees are all idle, with no open card or question and no message on its way, would sit
-// in "running" forever; its lead gets a note, once per stall: at_threads.stalled_note_at
-// remembers the last one, and another goes out only after something meaningful happened in the
-// thread since (a user message or answer, a task, plan, merge or CI change, a PR update; a
-// resume clears the mark) and never within stalledDebounce of the last one.
-func (o *Orchestrator) wakeStalledThreads(ctx context.Context, tx *core.Tx, node store.Node) error {
-	rows, err := store.Query(ctx, tx, `SELECT DISTINCT t.id FROM at_threads t JOIN at_agent_sessions a ON a.thread_id = t.id
-		AND a.state <> 'closed'
-		WHERE a.node_id = $1 AND t.status = 'running'
-		AND NOT EXISTS (SELECT 1 FROM at_agent_sessions a2 WHERE a2.thread_id = t.id
-			AND a2.state IN ('turn_running','opening','queued'))
-		AND NOT EXISTS (SELECT 1 FROM at_questions q WHERE q.thread_id = t.id AND q.status = 'open')
-		AND NOT EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.id AND m.delivered_at IS NULL
-			AND jsonb_exists(m.meta, 'msg_id') AND m.created_at > now() - interval '1 day')
-		AND `+stalledArmed, node.ID)
-	if err != nil {
-		return err
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if rows.Scan(&id) == nil {
-			ids = append(ids, id)
-		}
-	}
-	rows.Close()
-	for _, id := range ids {
-		if t, err := core.ThreadByID(ctx, tx, id); err != nil || t.Solo() {
-			continue // a session's employee idles while it waits for the user: not a stall
-		}
-		lead, err := core.Lead(ctx, tx, id)
-		if err != nil {
-			continue
-		}
-		if claimed, err := claimStalled(ctx, tx, id, stalledArmed); err != nil || !claimed {
-			if err != nil {
-				return err
-			}
-			continue
-		}
-		rec := core.EventRecord(id, stalledNote, core.SystemEvent{Type: core.EventCheck, Title: "守护进程重启后检查：没有成员在工作"},
-			map[string]any{"to": lead.Name, "stalled": true})
-		if _, err := o.Deliver(ctx, tx, lead, Delivery{Text: stalledNote, Kind: "system", Priority: "later", Record: rec}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// stalledStirred (on thread t) holds when something meaningful happened in the thread since its
-// last stalled note: a user message or answer, a wake-up or comment, a task, plan, merge or CI
-// change, a PR update.
-const stalledStirred = `(EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = t.id AND m.created_at > t.stalled_note_at
-		AND (m.role = 'user' OR (m.kind = 'event' AND m.meta->'event'->>'type' IN ('schedule','wake','comment'))))
-	OR EXISTS (SELECT 1 FROM at_questions q WHERE q.thread_id = t.id AND q.answered_at > t.stalled_note_at)
-	OR EXISTS (SELECT 1 FROM at_events ev WHERE ev.thread_id = t.id AND ev.created_at > t.stalled_note_at
-		AND ev.type IN ('task','main_task','merge','ci'))
-	OR EXISTS (SELECT 1 FROM at_thread_repos r WHERE r.thread_id = t.id AND r.updated_at > t.stalled_note_at))`
-
-// stalledArmed (on thread t) holds when the thread may get a stalled note after a reconnect: none
-// was sent yet in this stall, or the last one is older than stalledDebounce and something
-// happened since.
-const stalledArmed = `(t.stalled_note_at IS NULL OR (t.stalled_note_at < now() - interval '` + stalledDebounce + `' AND ` + stalledStirred + `))`
-
-// turnArmed is stalledArmed at a lead's turn end: no debounce, a turn end is no reconnect burst
-// and nothing else would look again before the next one.
-const turnArmed = `(t.stalled_note_at IS NULL OR ` + stalledStirred + `)`
-
-// claimStalled marks the thread's stalled note sent when armed holds, under the row lock, so
-// concurrent checks send it once; it reports whether this call claimed it.
-func claimStalled(ctx context.Context, tx *core.Tx, threadID, armed string) (bool, error) {
-	res := tx.Gorm(ctx).Exec(`UPDATE at_threads t SET stalled_note_at = now() WHERE t.id = ? AND `+armed, threadID)
-	return res.RowsAffected > 0, res.Error
-}
-
-// ClaimTurnStall claims the one stalled note of the current stall at a lead's turn end
-// (turnArmed): the note goes out only when it reports true.
-func ClaimTurnStall(ctx context.Context, tx *core.Tx, threadID string) (bool, error) {
-	return claimStalled(ctx, tx, threadID, turnArmed)
 }

@@ -199,13 +199,13 @@ CREATE TABLE at_roles (
                                                         -- at_employees.spec 的副本同样改写）；只对可写的 member 生效，只读岗位可以是 bypass（不生效）
   can_delegate     BOOLEAN NOT NULL DEFAULT FALSE,
   read_only        BOOLEAN NOT NULL DEFAULT FALSE,      -- 只读岗位：组长同款策略（disallowed Edit/Write/NotebookEdit + argv Bash 白名单 + 沙箱无可写路径 + init 核对；
-                                                        -- Codex = sandbox read-only）。API 保存时 gate IN ('review','decision') 且未显式给值 → true
+                                                        -- Codex = sandbox read-only）。只读只看这一列（00850 把 gate review/decision 的岗位改成 true）
   allowed_tools    TEXT[] NOT NULL DEFAULT '{}',
   disallowed_tools TEXT[] NOT NULL DEFAULT '{}',
   builtin_tools JSONB NOT NULL DEFAULT '{"mode":"all","tools":[]}',  -- 00700（#96）：写代码会话的内置工具 all/allow/deny
   sandbox          TEXT NOT NULL DEFAULT '',            -- codex: read-only | workspace-write | danger-full-access
   max_turns        INT,
-  gate             TEXT NOT NULL DEFAULT '',            -- '' | review | decision：此岗位负责的交付关卡
+  gate             TEXT NOT NULL DEFAULT '',            -- 历史：审查关已在 #119 删除，代码不再读写（列保留）
   task_kinds       TEXT[] NOT NULL DEFAULT '{}',        -- 偏好领取的任务类别（dev、test、fix…），空 = 按岗位名匹配
   look             JSONB NOT NULL DEFAULT '{}',         -- {"color":"#4C7BD0","outfit":"tee","accessory":"none","hair":null}；outfit/accessory 为字符串
   skills           TEXT[] NOT NULL DEFAULT '{}',        -- 技能名（内置 design/docs 或 at_skills.name），统筹必须为空（00060）
@@ -466,7 +466,7 @@ CREATE TABLE at_employees (
   id          TEXT PRIMARY KEY,                    -- em_…
   project_id  TEXT NOT NULL REFERENCES at_projects(id) ON DELETE CASCADE,
   thread_id   TEXT REFERENCES at_threads(id) ON DELETE CASCADE,   -- NULL = 项目统筹和项目成员（所有讨论串共用，00270 起）；非空 = 组长和迁移前随讨论串建的旧成员
-  current_thread_id TEXT REFERENCES at_threads(id) ON DELETE SET NULL, -- 00270：项目成员当前在哪个讨论串干活（领任务时写，会话所在讨论串；讨论串结束时清空）。粘性和办公室显示用，不用于权限
+  current_thread_id TEXT REFERENCES at_threads(id) ON DELETE SET NULL, -- #119 起不再读写（列保留）；00270：项目成员当前在哪个讨论串干活（领任务时写，会话所在讨论串；讨论串结束时清空）。粘性和办公室显示用，不用于权限
   name        TEXT NOT NULL,                       -- coordinator | lead-12 | dev-1（项目成员 <岗位>-<n>，项目内唯一）
   tier        TEXT NOT NULL,
   role        TEXT NOT NULL,
@@ -984,7 +984,7 @@ CREATE TABLE at_ssh_audit (                 -- 网关审计，一行一个事件
 
 - **凭证**（`server/internal/credvault`，remote-servers.md §11.1 方案 B）：每条凭证一把随机 32 字节 DEK，AES-256-GCM 加密明文；DEK 再用 KEK 以 AES-256-GCM 包裹。KEK = `HKDF-SHA256(AGENT_TEAMS_SECRET_KEYS 的每一把, info="agent-teams/remote-cred-kek/v1")`，第一把加密、全部可解。AAD = `credvault.ServerAAD(user_id, id, auth_kind, host, port, username)`（各字段带长度前缀），所以密文挪到别的行、或这几项被改过（哪怕直接改库）就解不开；改这几项必须同时重新录入凭证（`store.UpdateRemoteServer` 不带新凭证时返回 `ErrCredentialRequired`），改 host 或 port 还会清掉已确认的 host key。没有接口能读回明文，只能替换。`atctl admin reseal` 只重新包裹 DEK（`credvault.Vault.Rewrap`，密文不动），并用新 KEK 重算 host key MAC。
 - **网关自己的密钥**：`at_settings.ssh_session_ca`（会话 CA，给会话签用户证书）和 `at_settings.ssh_gateway_host_key`（网关 host key），值是 `credvault.SealedKey = {id, public_key, fingerprint, sealed, created_at}`，私钥（OpenSSH PEM）按同一方案密封，AAD = `credvault.SettingAAD(键名)`。第一次用到时 `credvault.EnsureKey` 自动生成（Ed25519，`INSERT … ON CONFLICT DO NOTHING`，多副本并发也只留一把），reseal 一并重新包裹。
-- **授权**：统筹、组长、只读岗位（`read_only` 或 gate 为 review/decision）不能被授权——`store.GrantableRoles` 按项目的岗位副本（没有就用模板）拒绝写入；查授权时（`store.SessionServers`、`store.SessionServerGrant`）再按会话员工自己的 tier 和 `spec.read_only` 判断一次，关闭的会话一律没有。授权按岗位名，换了名字的岗位要重新授权。
+- **授权**：统筹、组长、只读岗位（`read_only`）不能被授权——`store.GrantableRoles` 按项目的岗位副本（没有就用模板）拒绝写入；查授权时（`store.SessionServers`、`store.SessionServerGrant`）再按会话员工自己的 tier 和 `spec.read_only` 判断一次，关闭的会话一律没有。授权按岗位名，换了名字的岗位要重新授权。
 - **吊销**：服务器删除或改名、从项目移除、岗位授权取消时，store 在同一事务里把相关证书标 `revoked_at` 并返回序列号（网关据此断开连接）；会话关闭、`open_gen` 前进由会话生命周期调 `RevokeSessionCerts` / `RevokeOldGenCerts`。
 - **清理**：每日清理（`atctl serve` 的 `maintain` → `store.PruneSSH`）删 365 天前的审计行和过期超过 30 天的证书。审计不分区（量小）；删除用户时级联删除。
 

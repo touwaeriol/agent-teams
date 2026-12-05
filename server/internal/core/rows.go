@@ -94,11 +94,10 @@ type Employee struct {
 	SessionEffort string
 	Active        bool
 	CreatedAt     time.Time
-	// CurrentThreadID is where a project member works: its current task's thread, or the thread
-	// of its latest session (shared-members.md §2). Nil for the coordinator, leads, legacy members.
-	CurrentThreadID *string
-	// Bound is the agent and model its current task binds it to (#93): loaded with the task
-	// (BindTask) where sessions are opened and models applied, never stored on the row.
+	// CurrentThreadID is the thread a run works in (Subject), or the thread a tool call acts in;
+	// never stored (at_employees.current_thread_id is left from shared members' task days).
+	CurrentThreadID *string `gorm:"-"`
+	// Bound is the agent and model a run's spawn binds it to (Subject), never stored.
 	Bound TaskBinding `gorm:"-"`
 	// Run is set on the in-memory subject of a sub-agent run (AgentRun.Subject): no at_employees
 	// row stands behind it, ID is the run id (docs/v2/subagents.md §3).
@@ -160,8 +159,8 @@ func (e Employee) spec() store.Role {
 // ProjectMember reports whether the employee is project staff (a member shared by every thread).
 func (e Employee) ProjectMember() bool { return e.ThreadID == nil && e.Tier == "member" }
 
-// WorkThreadID is the thread the employee works in: its own thread (lead, legacy member) or,
-// for a project member, its current thread; nil for the coordinator and an unassigned member.
+// WorkThreadID is the thread the employee works in: its own thread (lead, legacy member, run) or
+// the thread a tool call acts in; nil for the coordinator and a project member.
 func (e Employee) WorkThreadID() *string {
 	if e.ThreadID != nil {
 		return e.ThreadID
@@ -173,7 +172,7 @@ func (e Employee) WorkThreadID() *string {
 func (Employee) TableName() string { return "at_employees" }
 
 const employeeCols = `id, project_id, thread_id, name, tier, role, role_id, runtime, agent_id, node_id, instance_no, look, spec,
-	model, session_mode, session_effort, active, created_at, current_thread_id`
+	model, session_mode, session_effort, active, created_at`
 
 // AgentSession is a row of at_agent_sessions (one logical session).
 type AgentSession struct {
@@ -346,10 +345,6 @@ const taskCols = `conversation_id, id, thread_id, main_task_id, assignee, role, 
 
 // Finished reports whether the task reached a final state.
 func (t Task) Finished() bool { return finalStatus(t.Status) }
-
-// BlockedByTurns reports whether TurnEnded marked the task blocked (nudges > 0, as opposed to
-// dependency, review-sync or merge-queue blocks where nudges is 0).
-func (t Task) BlockedByTurns() bool { return t.Status == "blocked" && t.Nudges > 0 }
 
 // MergeFix reports a fix task the merge queue created for a task whose merge failed (its parent).
 func (t Task) MergeFix() bool { return t.Kind == "fix" && t.CreatedBy == "platform" && t.Parent != "" }

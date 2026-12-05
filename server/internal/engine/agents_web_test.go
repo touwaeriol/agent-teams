@@ -44,7 +44,7 @@ func (f *fakeRuns) Cancel(ctx context.Context, tx *core.Tx, t core.Thread, handl
 // state, a detail carries the result and output tail, the user's message and cancel go to the
 // run engine as the user, a final run cannot be cancelled and a stranger sees nothing.
 func TestAgentRunRoutes(t *testing.T) {
-	tm := startTeam(t)
+	tm := attTeam(t, false) // a lead and no run yet: the test makes its own
 	ctx := tm.w.ctx
 	var userID string
 	if err := store.QueryRow(ctx, tm.w.e.Core.Pool, `SELECT user_id FROM at_projects WHERE id = $1`, tm.projectID).Scan(&userID); err != nil {

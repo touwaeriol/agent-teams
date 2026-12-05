@@ -4922,130 +4922,6 @@
         }
       }
     },
-    "AssignSubtaskResult": {
-      "title": "AssignSubtaskResult",
-      "type": "object",
-      "required": [
-        "task_id"
-      ],
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        }
-      }
-    },
-    "AssignSubtaskInput": {
-      "title": "AssignSubtaskInput",
-      "description": "Create a subtask of your current task for a teammate (instance or role name); returns the task id at once. Only for roles with can_delegate.",
-      "type": "object",
-      "required": [
-        "assignee",
-        "instruction"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "assignee": {
-          "type": "string",
-          "minLength": 1
-        },
-        "instruction": {
-          "type": "string",
-          "minLength": 1
-        },
-        "attachments": {
-          "$ref": "#/$defs/AttachmentIds"
-        }
-      }
-    },
-    "AssignTaskResult": {
-      "title": "AssignTaskResult",
-      "type": "object",
-      "required": [
-        "task_id",
-        "status",
-        "pooled"
-      ],
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        },
-        "status": {
-          "$ref": "#/$defs/TaskStatus"
-        },
-        "pooled": {
-          "description": "true when assigned to a role (task pool).",
-          "type": "boolean"
-        }
-      }
-    },
-    "AssignTaskInput": {
-      "title": "AssignTaskInput",
-      "description": "Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy; once ready for 5 minutes with that member still busy and another member of its role idle, it moves to the role's queue and you are told).",
-      "type": "object",
-      "required": [
-        "assignee",
-        "instruction",
-        "main"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "assignee": {
-          "type": "string",
-          "minLength": 1
-        },
-        "instruction": {
-          "type": "string",
-          "minLength": 1
-        },
-        "main": {
-          "description": "Title of the main task (plan step) this belongs to.",
-          "type": "string",
-          "minLength": 1
-        },
-        "depends_on": {
-          "description": "Tasks this one waits for. Write one only when this task needs that task's output (its code or conclusion); context fits in the instruction. Each dependency still costs waiting, so leave out what can run in parallel. When it unlocks: see dep_wait.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/TaskId"
-          }
-        },
-        "dep_wait": {
-          "description": "When depends_on unlock this task. submitted (default, a soft dependency): as soon as each dependency is handed in (complete_task, in review); the member starts on the dependencies' pushed commits, and is told when one comes back from rework. done: only after each is reviewed and merged into the thread branch: for work that needs the merged result (deploying, testing everything merged together, checks before open_pr).",
-          "$ref": "#/$defs/DepWait",
-          "default": "submitted"
-        },
-        "kind": {
-          "$ref": "#/$defs/TaskKind"
-        },
-        "repo": {
-          "description": "Repository the task is about (owner/name); named in the task text. With base, records the thread's base branch in it.",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 300
-        },
-        "base": {
-          "description": "Base branch the thread uses in repo (only before the thread branch exists there; read the project context for stated bases).",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 255
-        },
-        "attachments": {
-          "$ref": "#/$defs/AttachmentIds"
-        },
-        "agent": {
-          "description": "Bind the task to one agent of the role: a role agent id (codex-2) or a runtime (claude, codex, antigravity). Only members whose role has it take the task; refused when the role has none. The platform never switches it: you get a note when nobody can start it.",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "model": {
-          "description": "Model for this task's session only (overrides the member's /model while the task runs). When the role has members on several runtimes, give agent too.",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        }
-      }
-    },
     "BroadcastInput": {
       "title": "BroadcastInput",
       "description": "Send a message to every member of the thread.",
@@ -5091,23 +4967,6 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 2000
-        }
-      }
-    },
-    "CancelTaskInput": {
-      "title": "CancelTaskInput",
-      "description": "Cancel a task that has not finished.",
-      "type": "object",
-      "required": [
-        "task_id"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        },
-        "reason": {
-          "type": "string"
         }
       }
     },
@@ -5168,11 +5027,6 @@
         }
       }
     },
-    "TaskId": {
-      "title": "TaskId",
-      "type": "string",
-      "pattern": "^t[0-9]+$"
-    },
     "QuestionId": {
       "title": "QuestionId",
       "type": "string",
@@ -5196,42 +5050,6 @@
         "failed",
         "paused",
         "archived"
-      ]
-    },
-    "TaskStatus": {
-      "title": "TaskStatus",
-      "type": "string",
-      "enum": [
-        "pending",
-        "claimed",
-        "running",
-        "review",
-        "decision",
-        "merging",
-        "done",
-        "failed",
-        "cancelled",
-        "blocked"
-      ]
-    },
-    "DepWait": {
-      "title": "DepWait",
-      "description": "When a task's depends_on unlock it: submitted (a soft dependency, as soon as each is handed in) or done (a hard one, once each is reviewed and merged).",
-      "type": "string",
-      "enum": [
-        "submitted",
-        "done"
-      ]
-    },
-    "TaskKind": {
-      "title": "TaskKind",
-      "type": "string",
-      "enum": [
-        "work",
-        "fix",
-        "review",
-        "decision",
-        "test"
       ]
     },
     "PlanStepStatus": {
@@ -5269,77 +5087,6 @@
         "error",
         "done"
       ]
-    },
-    "TaskSummary": {
-      "title": "TaskSummary",
-      "type": "object",
-      "required": [
-        "task_id",
-        "status",
-        "instruction"
-      ],
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        },
-        "assignee": {
-          "type": "string"
-        },
-        "claimed_by": {
-          "type": "string"
-        },
-        "main": {
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/TaskKind"
-        },
-        "status": {
-          "$ref": "#/$defs/TaskStatus"
-        },
-        "instruction": {
-          "type": "string"
-        },
-        "depends_on": {
-          "description": "Tasks this one waits for; absent = none.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/TaskId"
-          }
-        },
-        "dep_wait": {
-          "$ref": "#/$defs/DepWait"
-        },
-        "agent": {
-          "description": "Agent the task is bound to (role agent id or runtime); absent = any.",
-          "type": "string"
-        },
-        "model": {
-          "description": "Model the task's session uses; absent = the usual order.",
-          "type": "string"
-        }
-      }
-    },
-    "TaskOutcome": {
-      "title": "TaskOutcome",
-      "description": "Final state of a task that was waited on.",
-      "type": "object",
-      "required": [
-        "task_id",
-        "status",
-        "result"
-      ],
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        },
-        "status": {
-          "$ref": "#/$defs/TaskStatus"
-        },
-        "result": {
-          "type": "string"
-        }
-      }
     },
     "QuestionAnswer": {
       "title": "QuestionAnswer",
@@ -5509,140 +5256,6 @@
       ],
       "default": "project"
     },
-    "CompleteTaskResult": {
-      "title": "CompleteTaskResult",
-      "type": "object",
-      "required": [
-        "task_id",
-        "status"
-      ],
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        },
-        "status": {
-          "$ref": "#/$defs/TaskStatus"
-        },
-        "head_sha": {
-          "type": "string"
-        },
-        "pushed": {
-          "description": "Repositories pushed for this task.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PushedRepo"
-          }
-        }
-      }
-    },
-    "CompleteTaskInput": {
-      "title": "CompleteTaskInput",
-      "description": "Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it. With code changes, put the local checks you ran (commands and results) in summary.",
-      "type": "object",
-      "required": [
-        "task_id",
-        "summary"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        },
-        "summary": {
-          "type": "string",
-          "minLength": 1
-        },
-        "status": {
-          "type": "string",
-          "enum": [
-            "done",
-            "failed",
-            "platform_error"
-          ],
-          "default": "done",
-          "description": "platform_error: review/decision tasks only, when the platform did not prepare what you were asked to check (for example the worktree HEAD is not the commit under review). It is not a verdict: the platform prepares the review again."
-        },
-        "artifacts": {
-          "description": "Paths, commit SHAs or URLs produced by the task.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "handoff": {
-          "type": "string",
-          "maxLength": 4000,
-          "description": "Note for whoever builds on this task: what is left, pitfalls, interfaces agreed on. Asked for when other tasks depend on this one."
-        }
-      }
-    },
-    "EnqueueMergeResult": {
-      "title": "EnqueueMergeResult",
-      "type": "object",
-      "required": [
-        "entry_id",
-        "position"
-      ],
-      "properties": {
-        "entry_id": {
-          "type": "string"
-        },
-        "position": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "entries": {
-          "description": "One entry per repository.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/MergeEntryRef"
-          }
-        }
-      }
-    },
-    "MergeEntryRef": {
-      "title": "MergeEntryRef",
-      "type": "object",
-      "required": [
-        "entry_id",
-        "repo"
-      ],
-      "properties": {
-        "entry_id": {
-          "type": "string"
-        },
-        "repo": {
-          "type": "string"
-        }
-      }
-    },
-    "EnqueueMergeInput": {
-      "title": "EnqueueMergeInput",
-      "description": "Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id. A member branch that carries commits of upstream tasks not merged yet (soft dependencies of that member's tasks) merges after them: upstreams handed in with no open review are queued first by themselves; while one is still in review, rework or cancelled the call is refused and says what to do.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "member": {
-          "type": "string",
-          "minLength": 1
-        },
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        },
-        "repo": {
-          "description": "Merge only this repository of the task (default: every repository the task pushed).",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 300
-        },
-        "base": {
-          "description": "Base branch the thread uses in repo (only before the thread branch exists there; read the project context for stated bases).",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 255
-        }
-      }
-    },
     "FinishInput": {
       "title": "FinishInput",
       "description": "Write the thread summary (also added to the project memory) and end the thread: when its end conditions hold it ends (done) when this turn ends, after your final reply; otherwise the result says what is missing and nothing ends it by itself. With code changes, call it after open_pr once the platform reminds you (\"可以收尾\": checks passed or PR merged). A thread that changed no repository (research, review, Q&A) needs no PR.",
@@ -5770,64 +5383,6 @@
         }
       }
     },
-    "GetTaskResult": {
-      "title": "GetTaskResult",
-      "type": "object",
-      "required": [
-        "task_id",
-        "instruction",
-        "status"
-      ],
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        },
-        "instruction": {
-          "type": "string"
-        },
-        "status": {
-          "$ref": "#/$defs/TaskStatus"
-        },
-        "assignee": {
-          "type": "string"
-        },
-        "claimed_by": {
-          "type": "string"
-        },
-        "main": {
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/TaskKind"
-        },
-        "depends_on": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/TaskId"
-          }
-        },
-        "dep_wait": {
-          "$ref": "#/$defs/DepWait"
-        },
-        "summary": {
-          "type": "string"
-        }
-      }
-    },
-    "GetTaskInput": {
-      "title": "GetTaskInput",
-      "description": "Show a task: instruction, status, dependencies and result.",
-      "type": "object",
-      "required": [
-        "task_id"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        }
-      }
-    },
     "ListDeliverablesResult": {
       "title": "ListDeliverablesResult",
       "type": "object",
@@ -5912,32 +5467,6 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 32
-        }
-      }
-    },
-    "ListTasksResult": {
-      "title": "ListTasksResult",
-      "type": "object",
-      "required": [
-        "tasks"
-      ],
-      "properties": {
-        "tasks": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/TaskSummary"
-          }
-        }
-      }
-    },
-    "ListTasksInput": {
-      "title": "ListTasksInput",
-      "description": "List the thread's tasks with assignee, main task, kind and status.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "status": {
-          "$ref": "#/$defs/TaskStatus"
         }
       }
     },
@@ -7153,49 +6682,6 @@
         }
       }
     },
-    "RequestReviewResult": {
-      "title": "RequestReviewResult",
-      "description": "Final state of a task that was waited on.",
-      "type": "object",
-      "required": [
-        "task_id",
-        "status",
-        "result"
-      ],
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        },
-        "status": {
-          "$ref": "#/$defs/TaskStatus"
-        },
-        "result": {
-          "type": "string"
-        }
-      }
-    },
-    "RequestReviewInput": {
-      "title": "RequestReviewInput",
-      "description": "Ask a teammate to review your work (creates a review task under your current task) and wait for the result. You cannot ask yourself.",
-      "type": "object",
-      "required": [
-        "reviewer",
-        "summary"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "reviewer": {
-          "description": "Instance or role name.",
-          "type": "string",
-          "minLength": 1
-        },
-        "summary": {
-          "description": "What to review.",
-          "type": "string",
-          "minLength": 1
-        }
-      }
-    },
     "ReviewPermissionInput": {
       "title": "ReviewPermissionInput",
       "description": "Decide a member's permission request (\"[Permission request q5 from dev-1 ...]\"). allow lets the member run it once, deny refuses it (the reason goes to the member), ask_user hands it to the user. Choose ask_user when unsure, or when it touches secrets, production, money, other people or anything irreversible. Decide quickly: the member waits.",
@@ -7480,27 +6966,6 @@
         },
         "kind": {
           "$ref": "#/$defs/BubbleKind"
-        }
-      }
-    },
-    "SetTaskDepsInput": {
-      "title": "SetTaskDepsInput",
-      "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its dep_wait stays). A task already started (claimed, running, in review, merging, blocked) may only drop dependencies, never add one: after an upstream was cancelled and its commits reverted on the branch, dropping it lets enqueue_merge take the branch again. Refused when the task is finished, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
-      "type": "object",
-      "required": [
-        "task_id",
-        "depends_on"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        },
-        "depends_on": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/TaskId"
-          }
         }
       }
     },
@@ -7813,41 +7278,6 @@
           ]
         }
       ]
-    },
-    "WaitTaskResult": {
-      "title": "WaitTaskResult",
-      "description": "Final state of a task that was waited on.",
-      "type": "object",
-      "required": [
-        "task_id",
-        "status",
-        "result"
-      ],
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        },
-        "status": {
-          "$ref": "#/$defs/TaskStatus"
-        },
-        "result": {
-          "type": "string"
-        }
-      }
-    },
-    "WaitTaskInput": {
-      "title": "WaitTaskInput",
-      "description": "Wait until one of your subtasks finishes and return its result. Only for roles with can_delegate.",
-      "type": "object",
-      "required": [
-        "task_id"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/TaskId"
-        }
-      }
     }
   }
 }

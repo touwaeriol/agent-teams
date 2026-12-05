@@ -52,6 +52,11 @@ type fakeGitHub struct {
 	// raceOnUpdate: "repo:ref" → sha another merge moves the ref to just before the next update,
 	// which then answers 422 (not a fast forward); used once.
 	raceOnUpdate map[string]string
+	// upToDate: merging a head the base holds already answers 204 (nothing to merge), as GitHub does.
+	upToDate bool
+	// conflictOnRace: "repo:head" that conflicts from the moment raceOnUpdate fires (the other
+	// merge touched the same lines).
+	conflictOnRace string
 }
 
 func newFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
@@ -168,6 +173,9 @@ func (f *fakeGitHub) updateRef(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	moved, race := f.raceOnUpdate[key(repoOf(r), ref)]
 	delete(f.raceOnUpdate, key(repoOf(r), ref))
+	if race && f.conflictOnRace != "" {
+		f.conflicts[f.conflictOnRace] = true
+	}
 	f.mu.Unlock()
 	if race {
 		f.setRefIn(repoOf(r), ref, moved)
@@ -198,6 +206,10 @@ func (f *fakeGitHub) merge(w http.ResponseWriter, r *http.Request) {
 	if f.conflicts[key(repo, body.Head)] {
 		w.WriteHeader(409)
 		_, _ = w.Write([]byte(`{"message":"Merge conflict"}`))
+		return
+	}
+	if head, ok := f.refs[key(repo, body.Head)]; ok && f.upToDate && f.ancestorLocked(head, f.refs[key(repo, body.Base)]) {
+		w.WriteHeader(204) // the base holds head already: nothing to merge
 		return
 	}
 	f.n++
@@ -420,6 +432,10 @@ func (f *fakeGitHub) commit(sha string, parents ...string) {
 func (f *fakeGitHub) isAncestor(a, b string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.ancestorLocked(a, b)
+}
+
+func (f *fakeGitHub) ancestorLocked(a, b string) bool {
 	seen := map[string]bool{}
 	for todo := []string{b}; len(todo) > 0; {
 		c := todo[0]
