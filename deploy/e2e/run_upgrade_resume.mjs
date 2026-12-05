@@ -315,7 +315,7 @@ async function card(c, st) {
   const served = join(env.NODE_DIST_DIR, basename(next));
   copyFileSync(next, served);
   utimesSync(served, new Date(), new Date());
-  await c.post(`/api/nodes/${st.nodeId}/upgrade`, { mode: "now" });
+  await c.post(`/api/nodes/${st.nodeId}/upgrade`, { mode: arg("--card-mode", "wait_idle") }); // a turn that only waits on a card does not hold the drain
   await waitFor("the node runs release B", async () => release(st.nodeId) !== from && (await nodeOnline(c, st.nodeId)), { timeoutMs: 300_000, everyMs: 2000 });
   note("2-card", true, `node updated ${from} → ${release(st.nodeId)} while card ${pending.id} was open`);
   const answered = new Map();
