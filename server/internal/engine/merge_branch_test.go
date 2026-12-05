@@ -41,6 +41,19 @@ func newBranchMergeCase(t *testing.T, delivery map[string]any) *branchMergeCase 
 	return c
 }
 
+// runBranch is a run's branch, pushed to both repositories by runBranch().
+const runBranch = "thread/1/agent/a1"
+
+func (c *branchMergeCase) runBranch() {
+	c.gh.setRefIn("o/r", runBranch, "sha-x-r")
+	c.gh.setRefIn("o/web", runBranch, "sha-x-web")
+}
+
+func sendText(s protocol.SessionSend) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
 func mergeResult(t *testing.T, res protocol.ToolResult) protocol.MergeBranchResult {
 	t.Helper()
 	var out protocol.MergeBranchResult
@@ -158,7 +171,8 @@ func TestMergeBranchCIGate(t *testing.T) {
 // TestMergeBranchTargetMoved: another merge fast-forwards the thread branch between this one's
 // trial merge and its promotion (GitHub answers 422); merge_branch trial-merges again on the new
 // head and merges, without the lead calling it again; with the CI gate the new trial waits for
-// CI anew first.
+// CI anew first. The lead hears every repository merged and the run's branch goes in all of them,
+// also in those fast-forwarded before the retrial.
 func TestMergeBranchTargetMoved(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -173,11 +187,12 @@ func TestMergeBranchTargetMoved(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newBranchMergeCase(t, tc.delivery)
+			c.runBranch()
 			c.gh.mu.Lock()
 			c.gh.raceOnUpdate = map[string]string{tc.repo + ":" + c.thread.Branch: "sha-other"}
 			c.gh.parents["sha-other"] = []string{map[string]string{"o/r": "sha-main", "o/web": "sha-web-main"}[tc.repo]}
 			c.gh.mu.Unlock()
-			out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/x"}))
+			out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": runBranch}))
 			if tc.delivery["ci"].(map[string]any)["mode"] == "checks" {
 				if out.Status != protocol.MergeBranchResultStatusCiRunning {
 					t.Fatalf("gated result %+v", out)
@@ -192,12 +207,20 @@ func TestMergeBranchTargetMoved(t *testing.T) {
 					c.gh.setRefIn("o/r", c.thread.Branch, "sha-r-later")
 				}
 				c.w.e.Delivery.Tick(c.w.ctx)
-				c.lead.expectSend("[Merge mg1 · merged]")
+				note := sendText(c.lead.expectSend("[Merge mg1 · merged]"))
+				if !strings.Contains(note, "o/r ") || !strings.Contains(note, "o/web ") {
+					t.Fatalf("merged note does not name both repositories: %s", note)
+				}
 				if r, _ := c.gh.refIn("o/r", c.thread.Branch); tc.repo == "o/web" && r != "sha-r-later" {
 					t.Fatalf("o/r thread branch %q: the merged repository was moved again", r)
 				}
-			} else if out.Status != protocol.MergeBranchResultStatusMerged {
+			} else if out.Status != protocol.MergeBranchResultStatusMerged || len(out.Repos) != 2 {
 				t.Fatalf("result %+v", out)
+			}
+			for _, repo := range []string{"o/r", "o/web"} {
+				if sha, ok := c.gh.refIn(repo, runBranch); ok {
+					t.Fatalf("run branch left in %s: %s", repo, sha)
+				}
 			}
 			sha, _ := c.gh.refIn(tc.repo, c.thread.Branch)
 			if sha == "sha-other" || !c.gh.isAncestor("sha-other", sha) {
@@ -208,4 +231,55 @@ func TestMergeBranchTargetMoved(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestMergeBranchRetryOutcome: with the CI gate o/r is fast-forwarded and o/web, whose target moved,
+// is trial-merged again. A red check on the new trial reports o/r as merged and o/web as not; a
+// target that holds feature/x already leaves nothing to wait for, and the lead still hears
+// "[Merge mg1 · merged]", once.
+func TestMergeBranchRetryOutcome(t *testing.T) {
+	race := func(c *branchMergeCase, parent string) {
+		c.gh.mu.Lock()
+		c.gh.raceOnUpdate = map[string]string{"o/web:" + c.thread.Branch: "sha-other"}
+		c.gh.parents["sha-other"] = []string{parent}
+		c.gh.upToDate = true
+		c.gh.mu.Unlock()
+		out := mergeResult(c.w.t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/x"}))
+		if out.Status != protocol.MergeBranchResultStatusCiRunning {
+			c.w.t.Fatalf("gated result %+v", out)
+		}
+	}
+	t.Run("red after retrial", func(t *testing.T) {
+		c := newBranchMergeCase(t, map[string]any{"ci": map[string]any{"mode": "checks"}})
+		race(c, "sha-web-main")
+		c.w.e.Delivery.Tick(c.w.ctx) // o/r merged, o/web trial-merged again
+		c.gh.mu.Lock()
+		c.gh.anyChecks = []map[string]any{{"name": "verify", "status": "completed", "conclusion": "failure", "html_url": "https://ci/3"}}
+		c.gh.mu.Unlock()
+		c.w.e.Delivery.Tick(c.w.ctx)
+		note := sendText(c.lead.expectSend("[Merge mg1 · ci_failed]"))
+		if !strings.Contains(note, "已经合并的仓库保留：o/r ") || strings.Contains(note, "什么都没有合并") {
+			t.Fatalf("ci_failed note: %s", note)
+		}
+		if rows := c.mergeRows(t, "mg1"); rows["o/r"] != "merged" || rows["o/web"] != "ci_failed" {
+			t.Fatalf("rows %v", rows)
+		}
+	})
+	t.Run("nothing left", func(t *testing.T) {
+		c := newBranchMergeCase(t, map[string]any{"ci": map[string]any{"mode": "checks"}})
+		race(c, "sha-x-web") // the other merge brought feature/x into o/web already
+		c.w.e.Delivery.Tick(c.w.ctx)
+		note := sendText(c.lead.expectSend("[Merge mg1 · merged]"))
+		if !strings.Contains(note, "o/r ") || !strings.Contains(note, "o/web sha-oth") {
+			t.Fatalf("merged note: %s", note)
+		}
+		if rows := c.mergeRows(t, "mg1"); rows["o/r"] != "merged" || rows["o/web"] != "merged" {
+			t.Fatalf("rows %v", rows)
+		}
+		c.w.e.Delivery.Tick(c.w.ctx)
+		var notes int
+		if err := c.w.e.Core.Pool.Gorm(c.w.ctx).Raw(`SELECT count(*) FROM at_messages WHERE meta->>'merge_id' = 'mg1'`).Scan(&notes).Error; err != nil || notes != 1 {
+			t.Fatalf("merge notes %d (%v)", notes, err)
+		}
+	})
 }
