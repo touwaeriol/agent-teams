@@ -57,7 +57,8 @@ const BRIEF = [
   "Step 2 — still in that same turn, right after the three spawns, call finish with summary \"early\". It is expected to be refused " +
     "because sub-agents are running; then end your turn without anything else.",
   "Step 3 — each time a result [Agent aN · completed] arrives for alpha or beta, call merge_branch with source set to that handle.",
-  "Step 4 — once alpha and beta are both merged, call open_pr with a one-line title and end your turn. Wait for the user.",
+  "Step 4 — once alpha and beta are both merged, mark every step of your plan done with update_plan (open_pr refuses while a main task is open), " +
+    "then call open_pr with a one-line title and end your turn. Wait for the user.",
 ].join("\n");
 
 async function setup(c) {
@@ -179,7 +180,7 @@ async function drive(c) {
   }
   await waitFor("alpha and beta merged, PR opened", async () => {
     const m = byTitle(await runs(c, tid));
-    const pr = leadCalls(tid).find((x) => x.tool === "open_pr" && settled(x));
+    const pr = leadCalls(tid).find((x) => x.tool === "open_pr" && x.status === "done");
     return m.alpha?.merged && m.beta?.merged && pr;
   }, { timeoutMs: 600_000, everyMs: 5000 });
   const thread = await c.get(`/api/threads/${tid}`);
