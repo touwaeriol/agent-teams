@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -428,5 +429,28 @@ func TestAntigravityOptions(t *testing.T) {
 	e.Spec.Model = ""
 	if got := core.Model(e, store.Project{ThreadModel: "claude-x", ThreadCodexModel: "gpt-x"}); got != "" {
 		t.Fatalf("antigravity built-in model %q", got)
+	}
+}
+
+// TestNoTaskTools: the task mechanism's tools are gone from the protocol and from what every tier
+// is offered (#119).
+func TestNoTaskTools(t *testing.T) {
+	retired := []string{"assign_task", "cancel_task", "set_task_deps", "list_tasks", "enqueue_merge", "start_meeting", "end_meeting",
+		"drop_group", "complete_task", "get_task", "request_review", "assign_subtask", "wait_task"}
+	for _, name := range retired {
+		if _, ok := protocol.Tools[name]; ok {
+			t.Errorf("protocol still has %s", name)
+		}
+	}
+	for _, tier := range []string{"coordinator", "lead", "member"} {
+		o, err := buildOpen(open(t, emp(tier, tier, store.Role{CanDelegate: true}), store.Node{Isolation: "sandbox"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range o.PlatformTools {
+			if contains(retired, p.Name) {
+				t.Errorf("%s is offered %s", tier, p.Name)
+			}
+		}
 	}
 }
