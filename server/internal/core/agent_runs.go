@@ -99,6 +99,7 @@ type AgentRun struct {
 	ErrorKind    string
 	Progress     string
 	Usage        json.RawMessage
+	WaitID       string // the wait_agents set holding its result back (00810); '' = none
 	CreatedAt    time.Time
 	StartedAt    *time.Time
 	FinishedAt   *time.Time
@@ -281,4 +282,77 @@ func (r AgentRun) Subject() Employee {
 	return Employee{ID: r.ID, ProjectID: r.ProjectID, ThreadID: &thread, Name: r.Handle, Tier: "member",
 		Role: spec.Role, Runtime: r.Spec.Runtime, AgentID: r.Spec.AgentID, NodeID: r.Spec.NodeID, Spec: spec,
 		Model: r.Spec.Model, Active: true, CurrentThreadID: &thread, Run: &r}
+}
+
+// RunSlots lists the statuses that hold a concurrency slot: a queued run waits for one.
+var RunSlots = []string{RunStarting, RunRunning, RunInterrupted}
+
+// RunSlotCounts counts the runs holding a slot in the project and in one of its threads.
+func RunSlotCounts(ctx context.Context, q DB, userID, projectID, threadID string) (project, thread int, err error) {
+	err = agentRuns(ctx, q).Where("project_id = ? AND user_id = ? AND status IN ?", projectID, userID, RunSlots).
+		Select("count(*), count(*) FILTER (WHERE thread_id = ?)", threadID).Row().Scan(&project, &thread)
+	return project, thread, err
+}
+
+// ProjectHeadcount is the project's staff (its active members): the cap on its runs holding a slot.
+func ProjectHeadcount(ctx context.Context, q DB, projectID string) (int, error) {
+	return count(employees(ctx, q).Where("project_id = ? AND thread_id IS NULL AND tier = 'member' AND active", projectID))
+}
+
+// QueuedRuns lists a project's queued runs, oldest first (the order they start in).
+func QueuedRuns(ctx context.Context, q DB, userID, projectID string) ([]AgentRun, error) {
+	return find[AgentRun](agentRuns(ctx, q).Where("project_id = ? AND user_id = ? AND status = ?", projectID, userID, RunQueued).
+		Order("created_at, id"))
+}
+
+// QueuedRunProjects lists the projects with queued runs: the user's, or everyone's for userID "".
+func QueuedRunProjects(ctx context.Context, q DB, userID string) ([]string, error) {
+	g := agentRuns(ctx, q).Where("status = ?", RunQueued)
+	if userID != "" {
+		g = g.Where("user_id = ?", userID)
+	}
+	var ids []string
+	return ids, g.Distinct().Pluck("project_id", &ids).Error
+}
+
+// UndeliveredRuns locks a thread's final runs whose result has not reached the lead yet, in
+// finishing order; rows another transaction holds are skipped (it delivers them).
+func UndeliveredRuns(ctx context.Context, tx *Tx, userID, threadID string) ([]AgentRun, error) {
+	return find[AgentRun](agentRuns(ctx, tx).Clauses(SkipLocked).
+		Where("thread_id = ? AND user_id = ? AND delivered_at IS NULL AND status NOT IN ?", threadID, userID, RunActive).
+		Order("finished_at, id"))
+}
+
+// RunThread names a thread by its owner.
+type RunThread struct{ UserID, ThreadID string }
+
+// UndeliveredRunThreads lists every thread with a final run whose result is undelivered (start-up).
+func UndeliveredRunThreads(ctx context.Context, q DB) ([]RunThread, error) {
+	var out []RunThread
+	err := agentRuns(ctx, q).Select("DISTINCT user_id, thread_id").
+		Where("delivered_at IS NULL AND status NOT IN ?", RunActive).Scan(&out).Error
+	return out, err
+}
+
+// RunWaiting reports that a run's ended turn is a wait, not its delivery: a wake-up it scheduled,
+// a blocking card it asked or a tool call of its session (sessionID) still waiting for its result.
+func RunWaiting(ctx context.Context, q DB, r AgentRun, sessionID string) (bool, error) {
+	var ok bool
+	err := store.QueryRow(ctx, q, `SELECT EXISTS (SELECT 1 FROM at_schedules WHERE run_id = $1 AND status = 'active' AND enabled)
+		OR EXISTS (SELECT 1 FROM at_questions WHERE conversation_id = $2 AND asker = $3 AND blocking AND status = 'open')
+		OR EXISTS (SELECT 1 FROM at_tool_calls WHERE session_id = $4 AND status IN ('running', 'waiting'))`,
+		r.ID, r.ThreadID, r.Handle, sessionID).Scan(&ok)
+	return ok, err
+}
+
+// SetRunWait puts the thread's runs with these handles in the wait set waitID.
+func SetRunWait(ctx context.Context, tx *Tx, userID, threadID, waitID string, handles []string) error {
+	return agentRuns(ctx, tx).Where("thread_id = ? AND user_id = ? AND handle IN ?", threadID, userID, handles).
+		Update("wait_id", waitID).Error
+}
+
+// WaitOpen reports a wait set with a run still active.
+func WaitOpen(ctx context.Context, q DB, threadID, waitID string) (bool, error) {
+	n, err := count(agentRuns(ctx, q).Where("thread_id = ? AND wait_id = ? AND status IN ?", threadID, waitID, RunActive))
+	return n > 0, err
 }
