@@ -79,6 +79,6 @@ describe("sequenceFor", () => {
   });
 
   it("the default layout has no task sequence any more (#119)", () => {
-    expect(Object.keys(seqs)).toEqual(["openThread", "leaveThread"]);
+    expect(Object.keys(seqs ?? {})).toEqual(["openThread", "leaveThread"]);
   });
 });
