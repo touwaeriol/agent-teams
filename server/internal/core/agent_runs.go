@@ -45,10 +45,10 @@ func RunCanMove(from, to string) bool { return slices.Contains(runMoves[from], t
 // RunSpec is the definition a run was spawned from, frozen at spawn: later edits of the employee
 // or role do not reach a running run.
 type RunSpec struct {
-	Role    store.Role `json:"role"`              // the role's spec (prompt, tools, models, agents)
-	Runtime string     `json:"runtime"`           // claude | codex | antigravity
-	AgentID string     `json:"agent_id"`          // the role agent (#70); '' = first enabled of Runtime
-	Model   string     `json:"model,omitempty"`   // spawn_agent model, else the definition's
+	Role    store.Role `json:"role"`            // the role's spec (prompt, tools, models, agents)
+	Runtime string     `json:"runtime"`         // claude | codex | antigravity
+	AgentID string     `json:"agent_id"`        // the role agent (#70); '' = first enabled of Runtime
+	Model   string     `json:"model,omitempty"` // spawn_agent model, else the definition's
 }
 
 // RunRepo is one repository a run checks out: base is a branch or sha, BaseSHA what it resolved to.
