@@ -34,7 +34,6 @@ var (
 	keyPattern   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
 	agentPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 	colorPattern = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
-	gates        = []string{"", "review", "decision"}
 	permModes    = []string{store.PermBypass, store.PermAsk}
 	sandboxes    = []string{"", "read-only", "workspace-write", "danger-full-access"}
 )
@@ -83,7 +82,7 @@ func (c Context) countCheck(count int) check {
 	return check{"count", count < 1, msg.T("人数至少为 1")}
 }
 
-// Normalize fills defaults in place: fixed counts, read_only from gate, look from the layout.
+// Normalize fills defaults in place: fixed counts, read_only false when omitted, look from the layout.
 func Normalize(roles []store.Role, looks office.Looks) {
 	for i := range roles {
 		normalizeOne(&roles[i], looks)
@@ -103,8 +102,7 @@ func normalizeOne(r *store.Role, looks office.Looks) {
 		r.PermissionMode = store.PermBypass
 	}
 	if r.ReadOnly == nil {
-		ro := r.Gate == "review" || r.Gate == "decision"
-		r.ReadOnly = &ro
+		r.ReadOnly = new(bool)
 	}
 	r.Look = fillLook(r.Look, defaultLook(looks, r.Role, r.Tier))
 	r.Skills = dedupe(r.Skills)
@@ -306,7 +304,6 @@ func validateOne(path string, r *store.Role, c Context) []Problem {
 		{"tier", !slices.Contains([]string{Coordinator, Lead, Member}, r.Tier), msg.T("tier 只能是 coordinator、lead 或 member")},
 		{"role", !keyPattern.MatchString(r.Role), msg.T("岗位键只能用小写字母开头的小写字母、数字和 -，最多 24 个字符")},
 		c.countCheck(r.Count),
-		{"gate", !slices.Contains(gates, r.Gate), msg.T("gate 只能是空、review 或 decision")},
 		{"sandbox", !slices.Contains(sandboxes, r.Sandbox), msg.T("sandbox 只能是 read-only、workspace-write 或 danger-full-access")},
 		{"max_turns", r.MaxTurns != nil && *r.MaxTurns < 1, msg.T("max_turns 至少为 1")},
 		{"permission_mode", !slices.Contains(permModes, r.PermissionMode), msg.T("权限模式只能是 bypass 或 ask")},
@@ -510,7 +507,7 @@ func serverProblems(path string, r *store.Role, known map[string]bool) []Problem
 	if len(r.Servers) == 0 {
 		return nil
 	}
-	if store.ServerGrantReason(r.Tier, r.ReadOnly != nil && *r.ReadOnly, r.Gate) != "" {
+	if store.ServerGrantReason(r.Tier, r.ReadOnly != nil && *r.ReadOnly) != "" {
 		return []Problem{prob(field, "只有非只读的成员岗位能访问服务器")}
 	}
 	for _, name := range r.Servers {
@@ -610,7 +607,7 @@ func Presets(looks office.Looks) []store.Role {
 				"做完用 publish_file 发布，收到批注后改稿并用同一个 deliverable_id 发布新版本；改已有的稿（包括别人做的）先 read_deliverable 取回文件，在原处修改后再发布。不要改产品代码，除非任务明确要求。",
 			TaskKinds: []string{"design", "doc"}, Skills: []string{"design", "docs"},
 			Look: store.Look{Accessory: "glasses"}},
-		{Tier: Member, Role: "reviewer", Title: "审查员", Runtime: Claude, Count: 3, Gate: "review",
+		{Tier: Member, Role: "reviewer", Title: "审查员", Runtime: Claude, Count: 3, ReadOnly: ptr(true),
 			Description: "只读审查每个开发任务的改动，不改代码",
 			Instructions: "你是只读审查子代理，不要改代码。按组长的说明审查被审分支的改动（diff）：核对是否满足原任务和验收方式，有没有补上相应的测试，" +
 				"有没有明显的 bug、遗漏或越界改动；有代码改动时核对作者交付里写的检查结果（跑了什么、结果如何），没写或没通过就驳回。" +

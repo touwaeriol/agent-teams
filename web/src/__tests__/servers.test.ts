@@ -119,11 +119,11 @@ describe("role template servers", () => {
   const coord = { ...newRole([], "#000"), tier: "coordinator" as const, role: "coordinator", title: "统筹" };
   const lead = { ...newRole([], "#000"), tier: "lead" as const, role: "lead", title: "组长" };
   const dev = { ...newRole([], "#000"), role: "dev", title: "开发" };
-  const review = { ...dev, role: "review", title: "审查", gate: "review" };
+  const review = { ...dev, role: "review", title: "审查", read_only: true };
   const flagged = { ...dev, role: "ro", title: "只读", read_only: true };
 
   it("lets only members that are not read-only reach servers", () => {
-    expect([coord, lead, dev, review, flagged, { ...review, read_only: false }].map(canHaveServers)).toEqual([false, false, true, false, false, false]);
+    expect([coord, lead, dev, review, flagged, { ...review, read_only: false }].map(canHaveServers)).toEqual([false, false, true, false, false, true]);
     expect(roleProblems([coord, lead, { ...dev, servers: ["prod"] }])).toEqual([]);
     expect(roleProblems([coord, lead, { ...review, servers: ["prod"] }])).toContain("审查 不能访问服务器");
   });

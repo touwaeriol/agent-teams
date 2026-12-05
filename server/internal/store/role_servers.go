@@ -63,7 +63,7 @@ func templatesGrantable(templates []Role, roles []string) error {
 		if !ok {
 			return roleNotGrantable(role, "")
 		}
-		if reason := ServerGrantReason(r.Tier, r.ReadOnly != nil && *r.ReadOnly, r.Gate); reason != "" {
+		if reason := ServerGrantReason(r.Tier, r.ReadOnly != nil && *r.ReadOnly); reason != "" {
 			return roleNotGrantable(role, reason)
 		}
 	}

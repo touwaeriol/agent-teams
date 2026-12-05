@@ -345,10 +345,6 @@ const taskCols = `conversation_id, id, thread_id, main_task_id, assignee, role, 
 // Finished reports whether the task reached a final state.
 func (t Task) Finished() bool { return finalStatus(t.Status) }
 
-// BlockedByTurns reports whether TurnEnded marked the task blocked (nudges > 0, as opposed to
-// dependency, review-sync or merge-queue blocks where nudges is 0).
-func (t Task) BlockedByTurns() bool { return t.Status == "blocked" && t.Nudges > 0 }
-
 // MergeFix reports a fix task the merge queue created for a task whose merge failed (its parent).
 func (t Task) MergeFix() bool { return t.Kind == "fix" && t.CreatedBy == "platform" && t.Parent != "" }
 

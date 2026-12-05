@@ -7152,9 +7152,6 @@
           "effort": {
             "type": "string"
           },
-          "gate": {
-            "type": "string"
-          },
           "hidden_commands": {
             "description": "Platform commands (model, status…) the role's chats do not offer",
             "items": {
@@ -7224,7 +7221,7 @@
             "type": "string"
           },
           "read_only": {
-            "description": "Omitted: defaults to true for gate review/decision",
+            "description": "Read-only role (reviewers): never writes, never pushes. Omitted: false",
             "type": [
               "boolean",
               "null"
@@ -7323,7 +7320,6 @@
           "disallowed_tools",
           "sandbox",
           "max_turns",
-          "gate",
           "task_kinds",
           "look",
           "skills",

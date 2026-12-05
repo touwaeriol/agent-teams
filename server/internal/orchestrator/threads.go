@@ -443,10 +443,6 @@ func (o *Orchestrator) afterStatus(ctx context.Context, tx *core.Tx, t core.Thre
 		}
 		tx.AfterCommit(func(ctx context.Context) { o.ThreadEnded(ctx, t.ID) })
 	case "running":
-		// A resumed (or answered) thread starts a new stall episode: re-arm the stalled note.
-		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"stalled_note_at": nil}); err != nil {
-			return err
-		}
 		tx.AfterCommit(func(ctx context.Context) { o.Kick(ctx, t.ProjectID) })
 	}
 	return nil

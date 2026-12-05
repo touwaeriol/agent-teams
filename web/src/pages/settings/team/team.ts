@@ -2,12 +2,6 @@
 import { $t } from "@/i18n";
 import type { NodeView, RoleView } from "@/api/views";
 
-export const GATES = [
-  { value: "none", label: $t("普通岗位") },
-  { value: "review", label: $t("审查关（合并前审查）") },
-  { value: "decision", label: $t("决策关（方案取舍）") },
-];
-
 export const patchAt = (list: RoleView[], i: number, patch: Partial<RoleView>): RoleView[] => list.map((r, j) => (j === i ? { ...r, ...patch } : r));
 
 export const removeAt = (list: RoleView[], i: number): RoleView[] => list.filter((_, j) => j !== i);

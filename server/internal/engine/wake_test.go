@@ -133,15 +133,15 @@ func TestWakeOnMessage(t *testing.T) {
 	tm.b.must(200, "POST", "/api/conversations/"+tm.thread.ID+"/questions/"+string(asked.QuestionID)+"/answer", map[string]string{"answer": "要"}, nil)
 	tm.lead.expectSend("[Answer to " + string(asked.QuestionID) + "] 要")
 
-	// user → member directly.
+	// lead → run whose session is parked: woken with the message.
 	tm.dev.setState(t, "parked")
-	tm.b.must(202, "POST", "/api/threads/"+tm.thread.ID+"/members/dev-1/message", map[string]string{"content": "先做校验"}, nil)
-	tm.dev.expectSend("[用户直接对你说] 先做校验")
+	tm.lead.mustCall("message_agent", map[string]string{"handle": "a1", "text": "先做校验"})
+	tm.dev.expectSend("先做校验")
 
-	// lead → member mail after the member's session closed: resumed with the mail.
+	// lead → run after its session closed: resumed with the message.
 	tm.dev.setState(t, "closed")
-	tm.lead.mustCall("send_message", map[string]string{"to": "dev-1", "text": "顺便看一下日志"})
-	reopened(t, tm, "dev-1", tm.dev.session, "顺便看一下日志")
+	tm.lead.mustCall("message_agent", map[string]string{"handle": "a1", "text": "顺便看一下日志"})
+	reopened(t, tm, "a1", tm.dev.session, "顺便看一下日志")
 }
 
 // TestArchiveStopsSessions: archiving closes every session of the thread (parked ones too),

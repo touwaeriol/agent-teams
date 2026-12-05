@@ -38,9 +38,9 @@ var (
 	globSafe = []string{"ls", "cat", "head", "wc", "grep"}
 )
 
-// readOnlyRole reports whether the employee is a read_only or reviewer role (or the lead).
+// readOnlyRole reports whether the employee is a read_only role (or the lead).
 func readOnlyRole(e core.Employee) bool {
-	return e.Tier == "lead" || readOnly(e) || e.Spec.Gate == "review" || e.Spec.Gate == "decision"
+	return e.Tier == "lead" || readOnly(e)
 }
 
 // ReadOnlyCommand reports whether a shell tool call only reads files inside the worktree.

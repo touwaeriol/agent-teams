@@ -51,7 +51,6 @@ describe("roleAgents", () => {
   it("feeds the rule line and the read-only caveat from the enabled agents, not the stale legacy fields", () => {
     const base = {
       ...newRole([], "#111"),
-      gate: "review" as const,
       read_only: true,
     };
     expect(readOnlyCaveat({ ...base, agents: [a("agy", "antigravity")] })).toContain("Antigravity");
