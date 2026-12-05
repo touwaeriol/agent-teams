@@ -197,6 +197,20 @@ func (o *Orchestrator) CloseRunSession(ctx, tx *core.Tx, run core.AgentRun, reas
 - `employee.name` = handle 只用于 skills 目录（`<project>/<thread_no>/a<n>`）和 git 身份，可以直接用。
 - 只需改 `git/jobs.ts` doPush 的分支校验（§3.1）和 hello 的 `agent_runs` 特性，各带 vitest。
 
+### 3.6 块 1 已实现的接口（块 2/3 直接用）
+
+- `Orchestrator.OpenRunSession(ctx, tx, run, first Delivery)`：把 brief 记进讨论串（`meta.to` = handle、`meta.run_id`），选节点并开会话，再写 `at_agent_runs.node_id/session_id`（`core.SetAgentRunPlace`）。没有可用节点时返回 `*NoNodeError`。可用节点指：在线、runtime 已登录、有空位、额度没到 95%；写分支的 run 还要求节点带 `agent_runs` 特性。run 不像员工那样等离线节点。状态迁移（starting/queued）由块 2 写。
+- `DeliverToRun` = `Deliver(run.Subject(), d)`：串行投递。run 的会话 `in_turn` 时只落库，消息带 `meta.run_held`，不发；会话没了就 resume 上一个会话重开；会话 crashed 就原地 reopen。
+- `SendQueuedRun(ctx, tx, run) (sent bool, err)`：发出最早一条被扣住的消息。块 2 的 TurnEnded 要先调它：`sent = true` 表示 run 又开始干活，这次**不交付**。
+- `CloseRunSession`：先 interrupt，再 session.close。
+- `Orchestrator.RunLost func(ctx, tx, run, kind)`：由块 2 在 engine.go 里接到 `Runs.SessionLost`。kind 有两种：`node_lost`（重开或交接时没有可用节点）、`prepare_failed`（worktree 准备失败，平台已在讨论串里报错）。
+- 交接（resume_failed，或重开时找不到原节点）：首条消息是 `runRecap`（原指令 + "上次做到一半：先检查分支和工作区"），后面接在途消息。
+- `MoveOnLimit` 对 run 返回 false：额度问题交给块 2 的 SessionLost(quota)。
+- `orchestrator.RunTools` 是 run 的工具白名单；`PushOwner(e)` 给 run 返回 `agent/a<n>`；推送/准备的 job meta 里用 `run_id`（`SubjectKey`）。
+- `core.SubjectOf(ctx, q, session)`、`core.IsEmployeeID`（status 引擎跳过 run）；`CurrentTaskOf` 对 run 一律返回 ErrNotFound。
+- `run.Subject().NodeID` = run 当前所在节点（`at_agent_runs.node_id`），pickNode 用它判断就地续接；`RunSpec` 没有节点字段。`Subject().Bound` = spawn 指定的 agent 和模型。
+- 只读 run 也会在 worktree 里检出本地分支 `thread/<no>/agent/a<n>`（git.prepare 要求有分支名），但从不推送。`repos[].base` 必须是远端分支名（讨论串分支或另一个 run 的分支），**暂不支持 sha**（节点的 git.prepare 只能从 `origin/<base>` 建分支）。
+
 ## 4. agentrun 引擎（块 2）
 
 包 `server/internal/agentrun`，桩在 `agentrun.go`，签名不改，块 2 填实现。接线：`engine/engine.go` 里 `e.Runs = agentrun.New(cs, e.Orch, log)`（块 2 加，可以按需要扩参数），并赋给 `e.Tools.Runs`（块 3 在 toolsvc.Service 上加 `Runs *agentrun.Engine` 字段）和 orchapi（块 4 用 `a.e.Runs`）。
