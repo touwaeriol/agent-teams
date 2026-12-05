@@ -169,3 +169,32 @@ func TestRunWithoutNodeGoesBackToQueue(t *testing.T) {
 		t.Fatalf("reopened with %+v", reopened.FirstMessage)
 	}
 }
+
+// TestRunCrashKeepsHeldMessage: a message held while the run's turn ran survives a crash of its
+// session: the session reopens with the resume note, and the end of that turn sends the held
+// message instead of handing the run in.
+func TestRunCrashKeepsHeldMessage(t *testing.T) {
+	rt := startRunTeam(t)
+	run, a1, open := rt.engineSpawn(t, protocol.SpawnAgentInput{Instruction: "长任务", ReadOnly: true})
+	rt.deliver(t, run, "中途补充的要求")
+	expectHeld(t, rt.n, "中途补充的要求")
+	gen := protocol.OpenGen(a1.gen)
+	a1.send(protocol.TypeSessionState, protocol.SessionState{SessionID: open.SessionID, OpenGen: &gen, State: "crashed"})
+	reopen, _ := waitOpen(t, rt.n, `"session_id":"`+a1.session+`"`)
+	if reopen.FirstMessage == nil || !strings.Contains(reopen.FirstMessage.Text, "你上一个回合被打断了") {
+		t.Fatalf("reopened with %+v", reopen.FirstMessage)
+	}
+	if r := rt.runOf(t, "a1"); r.Status != core.RunRunning || r.Attempts != 1 {
+		t.Fatalf("after the crash: %s attempts %d", r.Status, r.Attempts)
+	}
+	a1.gen = int(reopen.OpenGen)
+	a1.opened(reopen)
+	a1.event("turn_started", func(ev *protocol.SessionEvent) {
+		ev.TriggerMsgIds, ev.Tools = []protocol.MsgID{reopen.FirstMessage.MsgID}, openTools(reopen)
+	})
+	a1.turnEnded(1000, 200000) // its end sends the held message, which starts the next turn
+	a1.expectSend("中途补充的要求")
+	if r := rt.runOf(t, "a1"); r.Status != core.RunRunning {
+		t.Fatalf("handed in with a held message pending: %s", r.Status)
+	}
+}
