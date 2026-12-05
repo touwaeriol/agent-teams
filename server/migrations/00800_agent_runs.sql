@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS at_agent_runs (
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (thread_id, handle)
 );
--- Concurrency counts and the queue: the runs not in a final state, per project and per thread.
+-- The runs not in a final state (queued + the slot holders), per project and per thread: slot
+-- counts, the queue order and the finish blocker.
 CREATE INDEX IF NOT EXISTS at_agent_runs_active ON at_agent_runs (project_id, thread_id, created_at)
     WHERE status IN ('queued','starting','running','interrupted');
 -- Results still to deliver to the lead (delivered_at NULL after a final state).
@@ -58,7 +59,7 @@ ALTER TABLE at_agent_sessions ADD CONSTRAINT at_agent_sessions_subject
 CREATE UNIQUE INDEX IF NOT EXISTS at_agent_sessions_run_live
     ON at_agent_sessions (run_id) WHERE run_id IS NOT NULL AND state <> 'closed';
 
--- The per-thread cap on runs not in a final state (a project setting).
+-- The per-thread cap on runs holding a slot (starting/running/interrupted); more spawns queue.
 ALTER TABLE at_projects ADD COLUMN IF NOT EXISTS agent_runs_per_thread INT NOT NULL DEFAULT 8;
 
 -- +goose Down
