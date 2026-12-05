@@ -298,8 +298,9 @@ func (e *Engine) startQueued(ctx context.Context, tx *core.Tx, projectID string)
 	return nil
 }
 
-// startOne tries one queued run in a savepoint: a run that cannot start for another reason than
-// a missing node fails (agent_failed, the lead gets why) instead of blocking the queue behind it.
+// startOne tries one queued run in a savepoint: a run that can never start (its definition or an
+// input is gone) fails (agent_failed, the lead gets why) instead of blocking the queue behind it;
+// any other error leaves it queued for the next Kick.
 func (e *Engine) startOne(ctx context.Context, tx *core.Tx, p store.Project, run core.AgentRun) error {
 	err := tx.Savepoint(ctx, func(sub *core.Tx) error {
 		_, err := e.tryStart(ctx, sub, p, run)
@@ -309,8 +310,16 @@ func (e *Engine) startOne(ctx context.Context, tx *core.Tx, p store.Project, run
 		return nil
 	}
 	e.log.Warn("start queued sub-agent", "run_id", run.ID, "err", err)
+	if !unstartable(err) {
+		return nil
+	}
 	_, err = e.fail(ctx, tx, run, protocol.AgentErrorKindAgentFailed, "（平台）启动失败："+err.Error())
 	return err
+}
+
+// unstartable: errors no retry fixes (a definition, input or record the run needs is gone).
+func unstartable(err error) bool {
+	return errors.Is(err, ErrUnknownAgent) || errors.Is(err, ErrNoAgent) || errors.Is(err, core.ErrNotFound)
 }
 
 // KickUser starts queued runs of the user's projects (a node of theirs came online).

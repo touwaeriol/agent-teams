@@ -299,12 +299,16 @@ func runCapable(e core.Employee, nodes []store.Node) []store.Node {
 	})
 }
 
-// runBaseOf is a run's spawn base in a repository ("" for an employee or no base given).
-func runBaseOf(e core.Employee, slug string) string {
+// runBaseOf is a run's spawn base in a repository ("" for an employee, no base given, or the
+// thread branch: that one is created lazily, so startPoint picks the thread's base until it exists).
+func runBaseOf(e core.Employee, t core.Thread, slug string) string {
 	if !e.IsRun() {
 		return ""
 	}
-	return runBase(*e.Run, slug)
+	if b := runBase(*e.Run, slug); b != t.Branch {
+		return b
+	}
+	return ""
 }
 
 // SubjectKey names the subject in job meta: run_id for a run, employee_id for an employee.

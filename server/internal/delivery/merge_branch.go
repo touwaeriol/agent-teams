@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
+	"gorm.io/gorm"
 )
 
 // merge_branch (docs/v2/subagents.md §6): the lead merges a run's branch (or any branch) into the
@@ -52,10 +54,31 @@ func (e *Engine) MergeBranch(ctx context.Context, t core.Thread, src MergeSource
 	if res, ok := e.trialAll(ctx, t, src, into, handle, parts); !ok {
 		return res, e.settleRows(ctx, parts, string(res.Status), deref(res.Error))
 	}
-	if d.Gates.MergeQueue && !d.CIInBackground() {
+	if d.Gates.MergeQueue && d.CI.Mode == core.CIModeChecks {
 		return e.awaitCI(ctx, handle, parts)
 	}
-	return e.promoteAll(ctx, t, src, into, parts)
+	return e.promoteAll(ctx, t, src, into, handle, parts)
+}
+
+// mergeRetries is how often a merge is trial-merged again on a target that moved meanwhile
+// (another merge_branch fast-forwarded it first), as the merge queue did.
+const mergeRetries = 3
+
+// notFastForward is a promote stopped at parts[at:] by a target that moved since its trial merge.
+type notFastForward struct{ at int }
+
+func (notFastForward) Error() string { return "target moved" }
+
+// retrial trial-merges parts again on their targets' current heads; ok=false is the answer.
+func (e *Engine) retrial(ctx context.Context, t core.Thread, src MergeSource, into, handle string, parts []*mergeRepo) (protocol.MergeBranchResult, bool) {
+	for _, p := range parts {
+		p.trial, p.sha = "", ""
+		if res, ok := e.trialOne(ctx, t, src, into, handle, p); !ok {
+			e.dropTrials(ctx, parts)
+			return res, false
+		}
+	}
+	return protocol.MergeBranchResult{}, true
 }
 
 // startBranchMerge allocates mg<n> and records one merging row per repository.
@@ -195,15 +218,42 @@ func (e *Engine) awaitCI(ctx context.Context, handle string, parts []*mergeRepo)
 	return protocol.MergeBranchResult{Status: protocol.MergeBranchResultStatusCiRunning, MergeID: &handle}, err
 }
 
-// promoteAll fast-forwards every target to its trial head.
-func (e *Engine) promoteAll(ctx context.Context, t core.Thread, src MergeSource, into string, parts []*mergeRepo) (protocol.MergeBranchResult, error) {
-	heads, err := e.promote(ctx, t, src, into, parts)
-	if err != nil {
+// promoteAll fast-forwards every target to its trial head, trial-merging again on a target that
+// moved meanwhile.
+func (e *Engine) promoteAll(ctx context.Context, t core.Thread, src MergeSource, into, handle string, parts []*mergeRepo) (protocol.MergeBranchResult, error) {
+	rest := parts
+	heads, err := e.promote(ctx, t, src, into, rest)
+	for try := 1; try <= mergeRetries; try++ {
+		var nf notFastForward
+		if !errors.As(err, &nf) {
+			break
+		}
+		rest = rest[nf.at:]
+		if res, ok := e.retrial(ctx, t, src, into, handle, rest); !ok {
+			res.Repos = heads
+			return res, e.settleRows(ctx, rest, string(res.Status), deref(res.Error))
+		}
+		more, err2 := e.promote(ctx, t, src, into, rest)
+		maps.Copy(heads, more)
+		err = err2
+	}
+	if err = e.settleNotFF(ctx, rest, into, err); err != nil {
 		res := mergeFailed("", err.Error(), "目标分支在合并过程中变化了，已合并的仓库保留；再调用一次 merge_branch 会只合并剩下的。")
 		res.Repos = heads
 		return res, nil
 	}
 	return protocol.MergeBranchResult{Status: protocol.MergeBranchResultStatusMerged, Repos: heads}, nil
+}
+
+// settleNotFF turns a promote still stopped by a moved target into a failure of the rows left.
+func (e *Engine) settleNotFF(ctx context.Context, parts []*mergeRepo, into string, err error) error {
+	var nf notFastForward
+	if !errors.As(err, &nf) {
+		return err
+	}
+	p := parts[nf.at]
+	msg := fmt.Sprintf("快进 %s 的 %s 失败：目标分支一直在变（重试了 %d 次）", p.repo.Slug, into, mergeRetries)
+	return errors.Join(errors.New(msg), e.settleRows(ctx, parts[nf.at:], "failed", msg))
 }
 
 // promote moves each target to its trial head, records the rows merged and deletes a run's
@@ -215,6 +265,11 @@ func (e *Engine) promote(ctx context.Context, t core.Thread, src MergeSource, in
 		if p.trial != "" {
 			err := e.gh.UpdateRef(ctx, p.repo, into, p.sha, false)
 			_ = e.gh.DeleteRef(ctx, p.repo, p.trial)
+			if err != nil && ghops.Status(err) == 422 {
+				p.trial = ""
+				e.dropTrials(ctx, parts[i:])
+				return heads, notFastForward{at: i}
+			}
 			if err != nil {
 				e.dropTrials(ctx, parts[i:])
 				msg := fmt.Sprintf("快进 %s 的 %s 失败：%v", p.repo.Slug, into, err)
@@ -247,13 +302,17 @@ func (e *Engine) mergedRow(ctx context.Context, t core.Thread, p *mergeRepo, int
 	})
 }
 
-// settleRows ends rows that did not merge (conflict, failed, ci_failed) with their reason.
-func (e *Engine) settleRows(ctx context.Context, parts []*mergeRepo, status, reason string) error {
+func rowIDs(parts []*mergeRepo) []string {
 	ids := make([]string, len(parts))
 	for i, p := range parts {
 		ids[i] = p.row
 	}
-	return e.core.Pool.Gorm(ctx).Table("at_merge_queue").Where("id IN ? AND status IN ('merging','ci_running')", ids).
+	return ids
+}
+
+// settleRows ends rows that did not merge (conflict, failed, ci_failed) with their reason.
+func (e *Engine) settleRows(ctx context.Context, parts []*mergeRepo, status, reason string) error {
+	return e.core.Pool.Gorm(ctx).Table("at_merge_queue").Where("id IN ? AND status IN ('merging','ci_running')", rowIDs(parts)).
 		Updates(map[string]any{"status": status, "error": clip(reason, 500), "updated_at": e.now().UTC()}).Error
 }
 
@@ -291,7 +350,10 @@ func (e *Engine) branchMergeStep(ctx context.Context, m branchMerge) error {
 		return ignoreMissing(err)
 	}
 	var rows []core.MergeEntry
-	if err := e.core.Pool.Gorm(ctx).Where("thread_id = ? AND handle = ?", m.ThreadID, m.Handle).Order("position").Find(&rows).Error; err != nil {
+	// Only the rows still waiting: the repositories already fast-forwarded (before a retrial) stay as they are.
+	err = e.core.Pool.Gorm(ctx).Where("thread_id = ? AND handle = ? AND status = 'ci_running'", m.ThreadID, m.Handle).
+		Order("position").Find(&rows).Error
+	if err != nil || len(rows) == 0 {
 		return err
 	}
 	parts := make([]*mergeRepo, 0, len(rows))
@@ -320,7 +382,25 @@ func (e *Engine) branchMergeStep(ctx context.Context, m branchMerge) error {
 			"让 %s 修好后再调用 merge_branch（message_agent）。", m.Handle, src.Branch, into, failed, src.Label))
 	}
 	heads, err := e.promote(ctx, t, src, into, parts)
-	if err != nil {
+	var nf notFastForward
+	if errors.As(err, &nf) && rows[nf.at].Attempts < mergeRetries {
+		// Another merge moved the target since this trial: trial-merge again and wait for CI anew.
+		rest := parts[nf.at:]
+		if res, ok := e.retrial(ctx, t, src, into, m.Handle, rest); !ok {
+			if err := e.settleRows(ctx, rest, string(res.Status), deref(res.Error)); err != nil {
+				return err
+			}
+			return e.mergeNote(ctx, t, m.Handle, string(res.Status), fmt.Sprintf("[Merge %s · %s] %s 合并进 %s 没有完成：%s %s",
+				m.Handle, res.Status, src.Branch, into, deref(res.Error), deref(res.Hint)))
+		}
+		_, err := e.awaitCI(ctx, m.Handle, rest)
+		if err == nil {
+			err = e.core.Pool.Gorm(ctx).Table("at_merge_queue").Where("id IN ?", rowIDs(rest)).
+				Update("attempts", gorm.Expr("attempts + 1")).Error
+		}
+		return err
+	}
+	if err = e.settleNotFF(ctx, parts, into, err); err != nil {
 		return e.mergeNote(ctx, t, m.Handle, "failed", fmt.Sprintf("[Merge %s · failed] %s 合并进 %s 没有完成：%v。再调用一次 merge_branch。",
 			m.Handle, src.Branch, into, err))
 	}
@@ -331,9 +411,6 @@ func (e *Engine) branchMergeStep(ctx context.Context, m branchMerge) error {
 func (e *Engine) branchVerdict(ctx context.Context, t core.Thread, rows []core.MergeEntry, parts []*mergeRepo) (string, bool, error) {
 	pending := false
 	for i, r := range rows {
-		if r.Status != "ci_running" {
-			continue
-		}
 		repo := parts[i].repo
 		waited := e.now().Sub(r.UpdatedAt)
 		v, failed, rules, err := e.ciGate(ctx, t, repo, r.TrialSHA, &r.ID, waited)

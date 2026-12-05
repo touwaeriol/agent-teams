@@ -348,12 +348,14 @@ func TestRunTimeout(t *testing.T) {
 }
 
 // TestRunsBlockFinishAndEndWithThread: finish does not end the thread while a run is open (queued
-// ones too) and says why; closing the thread cancels every open run without sending their results.
+// ones too) and says why, ahead of the plan still open; closing the thread cancels every open run
+// without sending their results.
 func TestRunsBlockFinishAndEndWithThread(t *testing.T) {
 	rt := startLifeTeam(t, 1, nil)
+	rt.lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "两个文件", "status": "doing"}}})
 	rt.spawn(t, "在跑")
 	rt.spawn(t, "排队")
-	if res := rt.lead.call("finish", map[string]any{"summary": "完成"}); !strings.Contains(text(res), "sub-agents are still running: a1, a2") {
+	if res := rt.lead.call("finish", map[string]any{"summary": "完成"}); !res.Ok || !strings.Contains(text(res), "cannot end yet: sub-agents are still running: a1, a2") {
 		t.Fatalf("finish with open runs: %+v", res)
 	}
 	rt.b.must(200, "POST", "/api/threads/"+rt.thread.ID+"/complete", map[string]any{}, nil)
@@ -478,23 +480,26 @@ func TestRunQuotaMovesOrFails(t *testing.T) {
 	rt.lead.expectSend("[Agent a2 · failed] quota：")
 }
 
-// TestQueueSkipsBrokenRun: a queued run that cannot start for another reason than a missing node
-// fails (the lead learns why) and the run behind it still starts.
+// TestQueueSkipsBrokenRun: a queued run that can never start (its definition is gone) fails, the
+// lead learns why; one that hit a passing error stays queued; the run behind both still starts.
 func TestQueueSkipsBrokenRun(t *testing.T) {
 	rt := startLifeTeam(t, 1, nil)
-	rt.runs.openErr = map[string]error{"a2": errors.New("worktree spec broken")}
-	rt.spawn(t, "第一个")
-	rt.spawn(t, "坏的")
-	rt.spawn(t, "第三个")
+	rt.runs.openErr = map[string]error{"a2": fmt.Errorf("%w: dev-9", agentrun.ErrUnknownAgent), "a3": errors.New("connection reset")}
+	for _, in := range []string{"第一个", "坏的", "暂时不行", "第四个"} {
+		rt.spawn(t, in)
+	}
 	rt.inTx(t, func(tx *core.Tx, th core.Thread) error {
 		_, err := rt.w.e.Runs.Cancel(rt.w.ctx, tx, th, "a1", agentrun.Actor{Kind: "lead", Name: "lead-1"}, "换个做法")
 		return err
 	})
-	eventually(t, "a3 started past the broken a2", func() bool { return rt.run(t, "a3").Status == core.RunStarting })
+	eventually(t, "a4 started past a2 and a3", func() bool { return rt.run(t, "a4").Status == core.RunStarting })
 	if r := rt.run(t, "a2"); r.Status != core.RunFailed || r.ErrorKind != "agent_failed" {
 		t.Fatalf("a2: %s %q", r.Status, r.ErrorKind)
 	}
-	rt.lead.expectSend("启动失败：worktree spec broken")
+	if r := rt.run(t, "a3"); r.Status != core.RunQueued {
+		t.Fatalf("a3 after a passing error: %s", r.Status)
+	}
+	rt.lead.expectSend("启动失败：no employee or role of that name: dev-9")
 }
 
 // TestSpawnChecks: a spawn in a project without staff is refused (every run would queue at 0/0),

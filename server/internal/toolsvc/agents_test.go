@@ -61,6 +61,8 @@ func (f *fakeRuns) Wait(_ context.Context, _ *core.Tx, _ core.Thread, in protoco
 	return protocol.WaitAgentsResult{Done: []protocol.AgentHandle{}, Waiting: in.Handles}, nil
 }
 
+func (f *fakeRuns) Blocker(context.Context, core.DB, core.Thread) (string, error) { return "", nil }
+
 func (f *fakeRuns) Report(_ context.Context, _ *core.Tx, run core.AgentRun, in protocol.ReportResultInput) (protocol.ReportResultResult, error) {
 	f.note("report %s", run.Handle)
 	f.report = in
