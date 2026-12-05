@@ -47,7 +47,7 @@ func (e *Engine) message(ctx context.Context, tx *core.Tx, run core.AgentRun, te
 		return run, ErrFinal
 	case run.Status == core.RunCompleted:
 		var err error
-		if run, err = e.set(ctx, tx, run, core.RunRunning, core.RunChange{Result: json.RawMessage("null")}); err != nil {
+		if run, err = e.restart(ctx, tx, run, core.RunRunning, core.RunChange{Result: json.RawMessage("null")}); err != nil {
 			return run, err
 		}
 	}

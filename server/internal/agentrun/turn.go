@@ -104,7 +104,7 @@ func (e *Engine) reopen(ctx context.Context, tx *core.Tx, run core.AgentRun) err
 		return err
 	})
 	if err == nil {
-		_, err = e.set(ctx, tx, run, core.RunRunning, core.RunChange{})
+		_, err = e.restart(ctx, tx, run, core.RunRunning, core.RunChange{})
 		return err
 	}
 	if !noNode(err) {

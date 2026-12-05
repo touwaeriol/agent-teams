@@ -156,6 +156,8 @@ type Hooks interface {
 	NodeDeleting(ctx context.Context, userID, nodeID string) error
 	// RolesSaved runs after the user's role templates were saved (re-staff the projects).
 	RolesSaved(ctx context.Context, userID string) error
+	// ProjectUpdated runs after PATCH /api/projects/{pid} (its limits may have changed).
+	ProjectUpdated(ctx context.Context, userID, projectID string)
 	// GitHubEvent receives verified webhook deliveries (check_run, pull_request, …).
 	GitHubEvent(ctx context.Context, event string, payload json.RawMessage) error
 	// SessionCreated runs after POST /api/sessions stored the session (a project of kind
@@ -290,6 +292,9 @@ func (NoHooks) NodeDeleting(context.Context, string, string) error { return nil 
 
 // RolesSaved implements Hooks.
 func (NoHooks) RolesSaved(context.Context, string) error { return nil }
+
+// ProjectUpdated implements Hooks.
+func (NoHooks) ProjectUpdated(context.Context, string, string) {}
 
 // GitHubEvent implements Hooks.
 func (NoHooks) GitHubEvent(context.Context, string, json.RawMessage) error { return nil }

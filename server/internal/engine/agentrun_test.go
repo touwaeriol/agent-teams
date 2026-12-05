@@ -167,7 +167,7 @@ func (rt *runTeam) handIn(t *testing.T, handle, summary string) {
 func (rt *runTeam) resultNotes(t *testing.T, runID string) int {
 	t.Helper()
 	return rt.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND (meta->>'run_id' = ? OR jsonb_exists(meta->'run_ids', ?))
-		AND meta->'event'->>'type' = 'agent'`, rt.thread.ID, runID, runID)
+		AND content LIKE '[Agent %'`, rt.thread.ID, runID, runID)
 }
 
 // quietLead fails when the lead gets another message containing needle within a second.
@@ -342,4 +342,32 @@ func TestRunsBlockFinishAndEndWithThread(t *testing.T) {
 		t.Fatalf("closed %v", got)
 	}
 	rt.quietLead(t, "[Agent a")
+}
+
+// TestRunReworkDeliversAgain: a message to a completed run takes it back to running in the same
+// session with a fresh timeout; its next hand-in reaches the lead as a new result.
+func TestRunReworkDeliversAgain(t *testing.T) {
+	rt := startRunTeam(t, 2, nil)
+	rt.spawn(t, "实现")
+	rt.handIn(t, "a1", "第一版")
+	rt.lead.expectSend("[Agent a1 · completed] 第一版")
+	before := rt.run(t, "a1")
+	time.Sleep(10 * time.Millisecond)
+	rt.inTx(t, func(tx *core.Tx, th core.Thread) error {
+		_, err := rt.w.e.Runs.Message(rt.w.ctx, tx, th, "a1", agentrun.Actor{Kind: "user", Name: "u"}, "边界情况没处理", nil)
+		return err
+	})
+	r := rt.run(t, "a1")
+	if r.Status != core.RunRunning || r.DeliveredAt != nil || !r.TimeoutAt.After(*before.TimeoutAt) {
+		t.Fatalf("after rework: %s delivered %v timeout %v (was %v)", r.Status, r.DeliveredAt, r.TimeoutAt, before.TimeoutAt)
+	}
+	if got := rt.runs.list(&rt.runs.delivered); len(got) != 1 || got[0] != "a1: 边界情况没处理" {
+		t.Fatalf("delivered to the run %v", got)
+	}
+	rt.lead.expectSend("[用户 → a1] 边界情况没处理")
+	rt.handIn(t, "a1", "第二版")
+	rt.lead.expectSend("[Agent a1 · completed] 第二版")
+	if n := rt.resultNotes(t, r.ID); n != 2 {
+		t.Fatalf("%d result notes after the rework", n)
+	}
 }

@@ -42,6 +42,18 @@ func (w *timeoutWorker) Work(ctx context.Context, job *river.Job[timeoutArgs]) e
 	return w.e.cs.InTx(ctx, func(tx *core.Tx) error { return w.e.timeout(ctx, tx, job.Args) })
 }
 
+// restart moves a run (back) to work with a fresh timeout: a start, a reopen, a rework. The
+// timeout runs from there; microseconds, as stored, so the job recognizes its start.
+func (e *Engine) restart(ctx context.Context, tx *core.Tx, run core.AgentRun, to string, ch core.RunChange) (core.AgentRun, error) {
+	due := e.Now().Add(time.Duration(run.TimeoutMin) * e.Minute).Truncate(time.Microsecond)
+	ch.TimeoutAt = &due
+	run, err := e.set(ctx, tx, run, to, ch)
+	if err != nil {
+		return run, err
+	}
+	return run, e.queueTimeout(ctx, tx, run, stageWarn, due)
+}
+
 // queueTimeout inserts the stage's job for the start whose timeout_at is due.
 func (e *Engine) queueTimeout(ctx context.Context, tx *core.Tx, run core.AgentRun, stage string, due time.Time) error {
 	sqlTx, err := tx.SQLTx()
@@ -69,8 +81,8 @@ func (e *Engine) timeout(ctx context.Context, tx *core.Tx, a timeoutArgs) error 
 	if a.Stage == stageCancel {
 		return e.timedOut(ctx, tx, run)
 	}
-	if run.WarnedAt != nil {
-		return nil
+	if run.WarnedAt != nil && !run.WarnedAt.Before(a.Due) {
+		return nil // warned for this start already
 	}
 	if err := core.MarkRunWarned(ctx, tx, run); err != nil {
 		return err
