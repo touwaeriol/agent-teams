@@ -154,7 +154,9 @@ const dragging = computed(() => sorter.dragging.value !== null);
           <span class="flex w-4 shrink-0 justify-center"><ThreadMark v-if="item.thread" :thread="item.thread" :mark="threadMark(item.thread)" class="!mt-0" /></span>
         </template>
       </ListRow>
-      <ListRow v-if="recentShown.hidden > 0" :title="$t('查看全部')" :chevron="false" :inset="44" class="!text-brand" data-testid="recent-threads-more" @click="recentExpanded = true" />
+      <ListRow v-if="recentShown.hidden > 0" :title="$t('查看全部')" :chevron="false" :inset="44" class="!text-brand" data-testid="recent-threads-more" @click="recentExpanded = true">
+        <template #leading><span class="w-4 shrink-0" /></template>
+      </ListRow>
     </GroupedList>
     <div v-if="android" class="pointer-events-none sticky bottom-4 z-10 mt-auto flex justify-end pr-4">
       <NewMenu button-class="at-fab" placement="bottom-end" />
