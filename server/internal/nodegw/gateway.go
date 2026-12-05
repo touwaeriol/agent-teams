@@ -79,14 +79,15 @@ type Gateway struct {
 	log       *slog.Logger
 	cfg       Config
 
-	mu            sync.Mutex
-	links         map[string]*link
-	usage         map[string]*platform.NodeUsage        // latest node.usage per node (memory only)
-	usageWaits    map[string]*usageWait                 // in-flight node.usage_refresh per node
-	runtimesWaits map[string]*runtimesWait              // in-flight node.runtimes_refresh by command id
-	upgrades      map[string]*platform.NodeUpgradeState // last node.upgrade per node (memory only)
-	takeovers     map[string]*takeoverState             // displacements by another daemon instance (takeover.go)
-	authFails     *authLimiter                          // rejected tokens per client address
+	mu             sync.Mutex
+	links          map[string]*link
+	usage          map[string]*platform.NodeUsage        // latest node.usage per node (memory only)
+	usageWaits     map[string]*usageWait                 // in-flight node.usage_refresh per node
+	runtimesWaits  map[string]*runtimesWait              // in-flight node.runtimes_refresh by command id
+	upgrades       map[string]*platform.NodeUpgradeState // at_nodes.upgrade per node, written through (upgrade.go)
+	upgradesLoaded bool                                  // upgrades holds every node's saved state
+	takeovers      map[string]*takeoverState             // displacements by another daemon instance (takeover.go)
+	authFails      *authLimiter                          // rejected tokens per client address
 
 	// Now is the clock shared by the usage cache and the takeover alert window (tests); nil = time.Now.
 	Now func() time.Time

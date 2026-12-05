@@ -21,6 +21,11 @@ async function openAndRelease(id: string, extra: Record<string, unknown> = {}) {
   return opened;
 }
 
+/** The sessions.report of the connection made after frame index before (a restart). */
+function reportAfter(before: number) {
+  return h.console.waitFor((f) => f.type === "sessions.report" && h.console.frames.indexOf(f) >= before);
+}
+
 describe("daemon with a fake console", () => {
   it("says hello with protocol 2 and reports sessions after welcome", async () => {
     h = await startHarness();
@@ -639,6 +644,90 @@ describe("daemon with a fake console", () => {
     expect(h.log.prompts.slice(before)).toEqual(["text m_rs4", "text m_rs5"]);
   });
 
+  describe("a message pushed into a running turn", () => {
+    const ask = 'use ask_lead {"question":"which db?"}';
+    const record = (id: string) => join(h.opts.stateDir, "sessions", `${id}.json`);
+    /** A turn waiting on a (non-resumable) tool call takes m_<id>_steer: delivered, not consumed yet. */
+    async function pushIntoTurn(id: string) {
+      await openAndRelease(id);
+      h.console.command("session.send", { session_id: id, msg_id: `m_${id}`, text: ask });
+      const call = await h.console.waitType("tool.call", (b) => b.session_id === id);
+      h.console.command("session.send", { session_id: id, msg_id: `m_${id}_steer`, text: `steer ${id}` });
+      await h.console.waitType("session.delivered", (b) => b.msg_id === `m_${id}_steer`);
+      expect(h.log.prompts).not.toContain(`steer ${id}`);
+      expect((JSON.parse(readFileSync(record(id), "utf8")).held ?? []).map((m: { msg_id: string }) => m.msg_id)).toEqual([`m_${id}_steer`]);
+      return call;
+    }
+    const steers = (id: string) => h.log.prompts.filter((p) => p === `steer ${id}`).length;
+    async function restartKilled(id: string, edit?: () => void) {
+      const snapshot = readFileSync(record(id), "utf8"); // what a SIGKILL'd daemon leaves behind
+      await h.daemon.stop();
+      writeFileSync(record(id), snapshot);
+      edit?.();
+      const before = h.console.frames.length;
+      h.daemon = new Daemon(h.opts);
+      await h.daemon.start();
+      await reportAfter(before);
+    }
+
+    it("is delivered again after the turn is cut by a park and restart", async () => {
+      h = await startHarness();
+      await pushIntoTurn("s_PK");
+      await h.restart();
+      await h.console.waitFor(() => steers("s_PK") === 1, 5000, "steer re-delivered");
+      await new Promise((r) => setTimeout(r, 200));
+      expect(steers("s_PK")).toBe(1);
+      expect(JSON.parse(readFileSync(record("s_PK"), "utf8")).held).toBeUndefined();
+    });
+
+    it("is delivered again from the record a killed daemon left", async () => {
+      h = await startHarness();
+      await pushIntoTurn("s_PKILL");
+      await restartKilled("s_PKILL");
+      await h.console.waitFor(() => steers("s_PKILL") === 1, 5000, "steer re-delivered");
+    });
+
+    it("is not delivered again when the transcript shows it was absorbed (queued_command)", async () => {
+      h = await startHarness();
+      await pushIntoTurn("s_PQ");
+      await restartKilled("s_PQ", () => {
+        const tdir = join(h.opts.claudeConfigDir, "projects", "fake");
+        appendFileSync(join(tdir, readdirSync(tdir)[0]!), JSON.stringify({ type: "attachment", attachment: { type: "queued_command", source_uuid: msgUuid("m_s_PQ_steer") } }) + "\n");
+      });
+      h.console.command("session.send", { session_id: "s_PQ", msg_id: "m_s_PQ_after", text: "after" });
+      await h.console.waitFor(() => h.log.prompts.includes("after"), 5000, "later message");
+      expect(steers("s_PQ")).toBe(0);
+      expect(h.log.prompts.slice(-1)).toEqual(["after"]);
+    });
+
+    it("is delivered once by a single new runtime when the runtime exits, even while the slots are full", async () => {
+      h = await startHarness({ maxActive: 1, crashDelaysMs: [50, 50, 50] });
+      await pushIntoTurn("s_PX");
+      h.console.command("session.open", claudeOpen("s_PX2")); // waits for the only slot
+      await h.console.waitType("session.state", (b) => b.session_id === "s_PX2" && b.state === "queued");
+      const mgr = (h.daemon as unknown as { sessions: { sessions: Map<string, unknown>; onExit(s: unknown, err: Error): void } }).sessions;
+      mgr.onExit(mgr.sessions.get("s_PX"), new Error("claude process ended"));
+      await h.console.waitType("session.opened", (b) => b.session_id === "s_PX2");
+      await new Promise((r) => setTimeout(r, 300)); // both restart paths now wait for the slot s_PX2 holds
+      h.console.command("session.close", { session_id: "s_PX2", open_gen: 1 });
+      await h.console.waitFor(() => steers("s_PX") === 1, 5000, "steer re-delivered");
+      await new Promise((r) => setTimeout(r, 300));
+      expect(steers("s_PX")).toBe(1);
+      expect(h.log.options.filter((o) => o.cwd!.endsWith("/s_PX")).length).toBe(2); // the first runtime and one restart
+    });
+
+    it("leaves the list once the turn ends normally", async () => {
+      h = await startHarness();
+      const call = await pushIntoTurn("s_PE");
+      h.console.command("tool.result", { session_id: "s_PE", call_id: call.body.call_id, ok: true, content: [{ type: "text", text: "pg" }] });
+      await h.console.waitFor(() => h.console.ofType("session.state").some((f) => f.body.session_id === "s_PE" && f.body.state === "active" && steers("s_PE") === 1), 5000, "turn end");
+      expect(JSON.parse(readFileSync(record("s_PE"), "utf8")).held).toBeUndefined();
+      await h.restart();
+      await new Promise((r) => setTimeout(r, 300));
+      expect(steers("s_PE")).toBe(1);
+    });
+  });
+
   it("turns orphaned approval requests into cancels after a daemon restart", async () => {
     h = await startHarness();
     await openAndRelease("s_J");
@@ -652,6 +741,54 @@ describe("daemon with a fake console", () => {
     expect(report.body.sessions[0]).toMatchObject({ session_id: "s_J", state: "parked", pending_approvals: [] });
     const replayed = h.console.frames.filter((f) => f.type === "approval.request" && f.body.approval_id === req.body.approval_id);
     expect(replayed.length).toBe(1);
+  });
+
+  it("parks a cut turn with its last tool call, persisted while the turn runs", async () => {
+    h = await startHarness();
+    await openAndRelease("s_CUT");
+    h.console.command("session.send", { session_id: "s_CUT", msg_id: "m_cut", text: "run make deploy" });
+    await h.console.waitType("approval.request");
+    const cut = { tool: "Bash", input_digest: '{"command":"make deploy"}' };
+    const record = join(h.opts.stateDir, "sessions", "s_CUT.json");
+    expect(JSON.parse(readFileSync(record, "utf8")).cut).toEqual(cut);
+    const before = h.console.frames.length;
+    await h.restart();
+    await reportAfter(before);
+    const parked = h.console.ofType("session.state").filter((f) => f.body.session_id === "s_CUT" && f.body.state === "parked");
+    expect(parked.map((f) => f.body.cut)).toEqual([cut]); // the reload does not report it again
+    expect(JSON.parse(readFileSync(record, "utf8")).cut).toBeUndefined();
+  });
+
+  it("reports the cut of a turn a killed daemon left in its record, ahead of sessions.report", async () => {
+    h = await startHarness();
+    await openAndRelease("s_KILL");
+    await h.daemon.stop();
+    const record = join(h.opts.stateDir, "sessions", "s_KILL.json");
+    const cut = { tool: "mcp__platform__send_message", input_digest: '{"to":"lead","text":"done"}' };
+    writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), cut }));
+    const before = h.console.frames.length;
+    h.daemon = new Daemon(h.opts);
+    await h.daemon.start();
+    await reportAfter(before);
+    const after = h.console.frames.slice(before);
+    const parked = after.findIndex((f) => f.type === "session.state" && f.body.session_id === "s_KILL" && f.body.cut);
+    expect(after[parked]!.body.cut).toEqual(cut);
+    expect(parked).toBeLessThan(after.findIndex((f) => f.type === "sessions.report"));
+    expect(JSON.parse(readFileSync(record, "utf8")).cut).toBeUndefined();
+  });
+
+  it("clears the last tool call when the turn ends normally", async () => {
+    h = await startHarness();
+    await openAndRelease("s_NOCUT");
+    h.console.command("session.send", { session_id: "s_NOCUT", msg_id: "m_nc", text: "run ls" });
+    const req = await h.console.waitType("approval.request");
+    h.console.command("approval.resolve", { approval_id: req.body.approval_id, decision: "allow", decided_by: "user:1" });
+    await h.console.waitType("session.event", (b) => b.session_id === "s_NOCUT" && b.kind === "turn_ended");
+    expect(JSON.parse(readFileSync(join(h.opts.stateDir, "sessions", "s_NOCUT.json"), "utf8")).cut).toBeUndefined();
+    const before = h.console.frames.length;
+    await h.restart();
+    await reportAfter(before);
+    expect(h.console.ofType("session.state").some((f) => f.body.session_id === "s_NOCUT" && f.body.cut)).toBe(false);
   });
 
   it("routes Claude's AskUserQuestion to a blocking ask_user and hands the answers back as the tool input", async () => {

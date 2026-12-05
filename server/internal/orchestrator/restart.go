@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -14,8 +15,8 @@ import (
 // blocking tool such as ask_user. Nothing on the node continues such a turn, so the console
 // resumes it with a system note (the session reopens by its SDK session id).
 
-// cutTurnNote starts the note; the open requests are appended.
-const cutTurnNote = "（平台）节点守护进程重启（或会话进程中断），打断了你上一个回合。请从中断的地方继续未完成的工作。"
+// cutTurnNote starts the note; the last tool call and the open requests are appended.
+const cutTurnNote = "（平台）你上一个回合被节点维护（守护进程重启）打断了，会话已经恢复。请先检查中断前最后一步的结果：标注了'结果未知 / interrupted'的工具调用可能已经部分或全部生效，涉及推送、提交、建 PR、发消息、改共享文件的操作，要先核实现状（git status / git log / 查询目标）再决定要不要重做。已完成的步骤不要重做，然后从中断处继续原来的任务。"
 
 // cutTurn reports whether a state change means the running turn was cut off: a running
 // session only parks when the daemon shuts down and only restarts when its process died.
@@ -28,9 +29,14 @@ func (o *Orchestrator) ResumeCutTurn(ctx context.Context, tx *core.Tx, s core.Ag
 	return o.resumeCutTurn(ctx, tx, s)
 }
 
-// resumeCutTurn sends the employee of s the restart note, once per interruption (the shutdown's
-// parked state, the report and the lost cards may all notice the same restart).
 func (o *Orchestrator) resumeCutTurn(ctx context.Context, tx *core.Tx, s core.AgentSession) error {
+	return o.resumeCut(ctx, tx, s, nil)
+}
+
+// resumeCut sends the employee of s the restart note naming the turn's last tool call (cut,
+// when the node reported one), once per interruption (the shutdown's parked state, the report
+// and the lost cards may all notice the same restart).
+func (o *Orchestrator) resumeCut(ctx context.Context, tx *core.Tx, s core.AgentSession, cut *protocol.SessionStateCut) error {
 	sc, err := core.SessionContextOf(ctx, tx, s.ID)
 	if err != nil {
 		return ignoreMissing(err)
@@ -53,7 +59,7 @@ func (o *Orchestrator) resumeCutTurn(ctx context.Context, tx *core.Tx, s core.Ag
 	if pending > 0 {
 		return nil
 	}
-	text, err := cutTurnText(ctx, tx, e)
+	text, err := cutTurnText(ctx, tx, e, cut)
 	if err != nil {
 		return err
 	}
@@ -64,7 +70,7 @@ func (o *Orchestrator) resumeCutTurn(ctx context.Context, tx *core.Tx, s core.Ag
 }
 
 // cutTurnText explains what the interruption did to the employee's open requests.
-func cutTurnText(ctx context.Context, q core.DB, e core.Employee) (string, error) {
+func cutTurnText(ctx context.Context, q core.DB, e core.Employee, cut *protocol.SessionStateCut) (string, error) {
 	cards, err := openRequests(ctx, q, e, `kind = 'approval' AND jsonb_exists(detail, 'detached_at') AND status IN ('open','answered')`)
 	if err != nil {
 		return "", err
@@ -83,6 +89,9 @@ func cutTurnText(ctx context.Context, q core.DB, e core.Employee) (string, error
 	}
 	if len(asked) > 0 {
 		fmt.Fprintf(&b, "\n\n你之前提出的问题仍在等待回答：%s。回答会以消息送达，不要重复提问。", strings.Join(asked, "；"))
+	}
+	if cut != nil {
+		fmt.Fprintf(&b, "\n\n中断前最后一步：%s（%s）", cut.Tool, cut.InputDigest)
 	}
 	return b.String(), nil
 }

@@ -379,6 +379,7 @@ export class ClaudeDriver implements Driver {
     if (i.tool_name.startsWith(PLATFORM_PREFIX)) this.correlator.remember(i.tool_name.slice(PLATFORM_PREFIX.length), input, i.tool_use_id);
     this.toolStarts.set(i.tool_use_id, Date.now());
     this.emit({ kind: "tool_started", tool: i.tool_name, tool_use_id: i.tool_use_id, ...describeTool(i.tool_name, input) });
+    this.ctx.sink.toolUsed?.(i.tool_name, input);
     if (i.tool_name === "TodoWrite") this.emitIf(todosEvent(input));
   }
 

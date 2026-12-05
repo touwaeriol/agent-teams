@@ -10,7 +10,7 @@ import type { Logger } from "../util/log.js";
 import { isInside, resolveInRoot } from "../util/paths.js";
 import { loadImages, removeImages, type ImageFetcher, type LoadedImage } from "./images.js";
 import { ATTACH_DIR, AttachmentExpired, DEFAULT_ATTACHMENT_OPTIONS, downloadAttachment, planDelivery, sweepAttachments, type AttachmentOptions, type AttachmentOutcome, type AttachmentRuntime, type ConsoleHttp } from "./attachments.js";
-import { Session, type SendFn, type SessionHost, type SessionRecord } from "./session.js";
+import { Session, type Cut, type SendFn, type SessionHost, type SessionRecord } from "./session.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type ModeApplied, type ModeChange, type ModelOption } from "./types.js";
 import { codexMode } from "./codex/mode.js";
 
@@ -407,8 +407,10 @@ export class SessionManager implements SessionHost {
         if (attempt < 2) continue;
         throw new Error("the session stopped before the message could be delivered");
       }
+      const into = driver.busy;
       const r = await driver.push({ msg_id: body.msg_id, text, priority: body.priority ?? "next", ...(images.length ? { images } : {}) });
-      if (trial.used !== budget.used) {
+      if (into) s.pushed.push(body);
+      if (into || trial.used !== budget.used) {
         budget.used = trial.used;
         this.persist(s);
       }
@@ -700,7 +702,12 @@ export class SessionManager implements SessionHost {
 
   // ---- lifecycle ----
 
-  private async run(s: Session): Promise<void> {
+  /** One runtime start per session at a time: a delivery and restartAfterCrash share it (never two drivers). */
+  private run(s: Session): Promise<void> {
+    return (s.starting ??= this.startDriver(s).finally(() => { s.starting = null; }));
+  }
+
+  private async startDriver(s: Session): Promise<void> {
     await this.acquireSlot(s);
     const { driver } = this.d.createDriver(s.spec, s.absCwd, s);
     s.driver = driver;
@@ -719,6 +726,7 @@ export class SessionManager implements SessionHost {
   }
 
   private async ensureRunning(s: Session): Promise<void> {
+    if (s.starting) return s.starting;
     if (s.driver) return;
     if (s.state === "closed") throw new CommandError("unknown_session", `session ${s.id} is closed`);
     s.setState("starting");
@@ -773,7 +781,8 @@ export class SessionManager implements SessionHost {
 
   private async park(s: Session): Promise<void> {
     await this.stop(s, "process_restarted");
-    s.setState("parked");
+    this.reclaimPushed(s);
+    s.leaveTurn("parked");
     this.persist(s);
   }
 
@@ -786,8 +795,22 @@ export class SessionManager implements SessionHost {
     this.freeSlot(s);
   }
 
+  /**
+   * Messages pushed into a turn that stopped before it consumed them go back to the front of held; the
+   * transcript check skips those the runtime did absorb (a queued_command attachment, a user line).
+   */
+  private reclaimPushed(s: Session): void {
+    if (!s.pushed.length) return;
+    s.held.unshift(...s.pushed.splice(0));
+    s.checkTranscript = true;
+  }
+
   onTurn(s: Session, running: boolean): void {
     if (!s.driver) return;
+    if (!running && s.pushed.length) {
+      s.pushed = []; // the turn ended normally: it consumed them
+      this.persist(s);
+    }
     if (!running) s.crashes = 0;
     s.setState(running ? "turn_running" : "active");
     if (!running) this.d.onTurnEnd?.(s);
@@ -802,6 +825,8 @@ export class SessionManager implements SessionHost {
     this.d.onDriverGone?.(s.id);
     s.cancelPending("process_restarted", "process_restarted");
     this.freeSlot(s);
+    this.reclaimPushed(s);
+    if (s.released && s.held.length) this.releaseHeld(s); // the delivery starts the runtime again (or holds them while draining)
     void this.restartAfterCrash(s, err);
   }
 
@@ -810,7 +835,7 @@ export class SessionManager implements SessionHost {
     while (s.crashes < delays.length && this.sessions.get(s.id) === s) {
       await sleep(delays[s.crashes++]!);
       if (this.sessions.get(s.id) !== s || s.driver) return;
-      s.setState("starting", "restarting after crash");
+      s.leaveTurn("starting", "restarting after crash");
       const failure = await this.run(s).then(() => null, (e: Error) => e);
       if (!failure) return;
       if (failure instanceof ResumeFailed) {
@@ -836,7 +861,7 @@ export class SessionManager implements SessionHost {
     return join(this.dir, `${id.replace(/[^A-Za-z0-9_-]/g, "_")}.json`);
   }
 
-  private persist(s: Session): void {
+  persist(s: Session): void {
     writeFileAtomic(this.recordPath(s.id), JSON.stringify(s.record()));
   }
 
@@ -855,7 +880,16 @@ export class SessionManager implements SessionHost {
       s.absCwd = resolveInRoot(this.d.root, rec.spec.cwd);
       this.sessions.set(s.id, s);
       this.failCompactions(s, rec.compacting ?? []);
+      if (rec.cut) this.reportKilledTurn(s, rec.cut);
     }
+  }
+
+  /** The daemon died during a turn (SIGKILL, crash): the parked state goes out with the turn's last tool call, ahead of sessions.report. */
+  private reportKilledTurn(s: Session, cut: Cut): void {
+    s.state = "turn_running";
+    s.cut = cut;
+    s.leaveTurn("parked");
+    this.persist(s);
   }
 
   /** A session.compact that was running when the daemon stopped: the console hears it failed. */

@@ -22,6 +22,12 @@ export function itemStarted(item: Item): EventFields[] {
   return [{ kind: "tool_started", tool: t.tool(item), category, tool_use_id: item.id, summary: summarize(t.summary(item)) }];
 }
 
+/** The tool call an item/started begins (tool name and input), null for other items. */
+export function itemTool(item: Item): { tool: string; input: unknown } | null {
+  const t = TOOL_ITEMS[item.type];
+  return t ? { tool: t.tool(item), input: item.arguments ?? t.summary(item) } : null;
+}
+
 /** item/completed → event fields. */
 export function itemCompleted(item: Item, startedAt: number | undefined): EventFields[] {
   if (item.type === "agentMessage") return typeof item.text === "string" && item.text ? [textEvent(item.text, false)] : [];

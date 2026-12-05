@@ -1,5 +1,5 @@
 import { unconfined } from "../../src/sessions/confine.js";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Daemon, type DaemonOptions } from "../../src/daemon.js";
@@ -47,6 +47,11 @@ export async function startHarness(overrides: Partial<DaemonOptions> = {}): Prom
   await h.daemon.start();
   await fc.waitType("sessions.report");
   return h;
+}
+
+/** The session record the daemon persisted for sessionId. */
+export function sessionRecord(h: Harness, sessionId: string): Record<string, unknown> {
+  return JSON.parse(readFileSync(join(h.opts.stateDir, "sessions", `${sessionId}.json`), "utf8"));
 }
 
 export function claudeOpen(sessionId: string, gen = 1, extra: Record<string, unknown> = {}) {

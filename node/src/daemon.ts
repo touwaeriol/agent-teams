@@ -618,6 +618,7 @@ export class Daemon {
     return buildEnv({ base: process.env, home: this.employeeHome, passList: this.o.passEnv, fixed: { ...this.claudeFixed(), ...extra } });
   }
 
+  // No CLAUDE_CODE_RESUME_INTERRUPTED_TURN: the platform resumes a cut turn itself (cutTurnNote, naming the last tool call), the CLI would resume it blindly a second time.
   private claudeFixed(): Record<string, string> {
     return { MCP_TOOL_TIMEOUT: "86400000", CLAUDE_AGENT_SDK_CLIENT_APP: `agent-teams-node/${DAEMON_VERSION}`, CLAUDE_CONFIG_DIR: this.o.claudeConfigDir };
   }
