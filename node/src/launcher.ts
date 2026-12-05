@@ -5,6 +5,9 @@
 //      MAX_UNCONFIRMED_BOOTS starts or CONFIRM_DEADLINE_MS,
 //   3. runs <data>/current/node.mjs and restarts it: at once on exit 75 (update), with backoff otherwise;
 //      exit 76 (external shared folder lost) ends the launcher too, so the container restart policy remounts it.
+//   4. runs the daemon in its own process group and kills what is left of that group once it exits:
+//      a killed daemon (SIGKILL, OOM) would leave its runtimes (Claude CLI, codex app-server, agy) running
+//      the cut turn on beside the resumed ones.
 // Only node: builtins: it runs without node_modules.
 import { spawn, type ChildProcess } from "node:child_process";
 import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -94,7 +97,7 @@ export async function launch(o: LauncherOptions): Promise<number> {
   const now = o.now ?? Date.now;
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const layout = new ReleaseLayout(o.data);
-  const spawnFn = o.spawnFn ?? ((cmd, args, env) => spawn(cmd, args, { stdio: "inherit", env }));
+  const spawnFn = o.spawnFn ?? ((cmd, args, env) => spawn(cmd, args, { stdio: "inherit", env, detached: true }));
   let child: ChildProcess | null = null;
   let stopping = false;
   let stopCode = 0;
@@ -138,6 +141,7 @@ export async function launch(o: LauncherOptions): Promise<number> {
       child!.on("exit", (c, sig) => resolve(c ?? (sig ? 128 : 1)));
     });
     clearInterval(watch);
+    killGroup(child.pid);
     child = null;
     if (stopping) {
       stopCode = code === 143 || code === 128 ? 0 : code;
@@ -158,6 +162,16 @@ export async function launch(o: LauncherOptions): Promise<number> {
     backoff = Math.min(backoff * 2, 60_000);
   }
   return stopCode;
+  }
+}
+
+/** SIGKILLs the process group led by the exited daemon (its runtimes and their tools; a process that started its own session, like geesefs, is not in it). */
+export function killGroup(pid: number | undefined): void {
+  if (!pid || process.platform === "win32") return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // ESRCH: nothing was left
   }
 }
 

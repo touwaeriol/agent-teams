@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -297,6 +297,23 @@ describe("launcher", () => {
     expect(sleeps).toEqual([1000]);
   });
 
+  it("kills what is left of a killed daemon's process group before it starts the daemon again", async () => {
+    const { layout } = layoutWith();
+    const pidFile = join(dir, "orphan.pid");
+    const signals = new EventEmitter();
+    // The "daemon" starts a runtime (sleep) and is SIGKILLed: the runtime would run on, orphaned.
+    const spawnFn = (_cmd: string, _args: string[], env: NodeJS.ProcessEnv) =>
+      spawn("sh", ["-c", `sleep 300 & echo $! > ${pidFile}; kill -KILL $$`], { stdio: "ignore", env, detached: true });
+    let orphanAlive: boolean | undefined;
+    const sleep = async () => {
+      orphanAlive = await stillAlive(Number(readFileSync(pidFile, "utf8")));
+      signals.emit("SIGTERM");
+    };
+    const code = await launch({ data: layout.data, args: ["run"], spawnFn, sleep, log: () => {}, checkEveryMs: 1000, signals });
+    expect(code).toBe(0);
+    expect(orphanAlive).toBe(false);
+  });
+
   it("exits with the daemon on exit 76 (external shared folder lost) so the container restarts", async () => {
     const { layout } = layoutWith();
     let starts = 0;
@@ -319,3 +336,18 @@ describe("launcher", () => {
     expect(await launch({ data, args: ["run"], log: () => {}, signals: new EventEmitter() })).toBe(1);
   });
 });
+
+/** Whether pid still runs (a zombie waiting for its reaper counts as gone), after up to 2 s. */
+async function stillAlive(pid: number): Promise<boolean> {
+  for (let i = 0; i < 40; i++) {
+    let state = "";
+    try {
+      state = readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /, "")[0] ?? "";
+    } catch {
+      return false;
+    }
+    if (state === "Z") return false;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return true;
+}
