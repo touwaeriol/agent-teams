@@ -218,6 +218,7 @@ function onMail(qc: QueryClient, pid: string, d: { thread_no: number; mail: Mail
 function onActivity(qc: QueryClient, pid: string, d: ActivityView) {
   const t = threadOf(qc, pid, d.thread_no);
   if (t) liveWrite<Page<ActivityView>>(qc, keys.activity(t.id), (p) => appendPaged(p, d));
+  if (t) liveWrite<Page<ActivityView>>(qc, keys.actorActivity(t.id, d.employee), (p) => appendPaged(p, d));
 }
 
 function employeeId(frame: StatusFrame): string {

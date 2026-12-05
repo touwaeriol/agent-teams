@@ -4978,7 +4978,7 @@ export interface components {
         ProjectView: {
             /**
              * Format: int64
-             * @description Sub-agent runs a thread may have running or queued for a slot at once (default 8)
+             * @description Sub-agent runs a thread may have running at once; more queue (default 8)
              */
             agent_runs_per_thread: number;
             archived: boolean;

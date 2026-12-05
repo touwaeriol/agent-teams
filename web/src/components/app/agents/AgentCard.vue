@@ -7,7 +7,7 @@ import { GitBranch, GitMerge } from "lucide-vue-next";
 import { computed, onBeforeUnmount } from "vue";
 import { cn } from "@/lib/utils";
 import LiveDot from "../LiveDot.vue";
-import { defLine, runActive, runBusy, runDuration, runLook, type AgentRun, resultFacts } from "./agents";
+import { defLine, errorKindLabel, runActive, runBusy, runDuration, runLook, runMessageable, type AgentRun, resultFacts } from "./agents";
 
 const props = defineProps<{ run: AgentRun; now: number; compact?: boolean }>();
 const emit = defineEmits<{ output: []; message: []; cancel: []; menu: [] }>();
@@ -73,7 +73,7 @@ onBeforeUnmount(release);
     </span>
     <span v-if="run.status === 'queued' && run.queue_reason" class="text-xs text-[hsl(var(--warn))]" data-queue-reason>{{ run.queue_reason }}</span>
     <span v-else-if="run.progress && runActive(run)" class="at-wrap text-xs text-[#4A4843]" data-progress-line>{{ run.progress }}</span>
-    <span v-if="run.error_kind" class="text-xs text-destructive">{{ run.error_kind }}</span>
+    <span v-if="run.error_kind" class="text-xs text-destructive" data-error-kind>{{ errorKindLabel(run.error_kind) }}</span>
     <span v-if="run.branch" class="flex flex-wrap items-center gap-x-2 font-mono text-[11px] text-[#8A877F]">
       <span class="flex min-w-0 items-center gap-1 truncate"><GitBranch class="size-3 shrink-0" />{{ run.branch }}</span>
       <span v-for="s in facts?.shas ?? []" :key="s">{{ s }}</span>
@@ -82,7 +82,7 @@ onBeforeUnmount(release);
     </span>
     <span class="flex justify-end gap-1.5 pt-0.5">
       <button type="button" class="h-7 rounded-md border px-2 text-xs hover:bg-raised" @click="emit('output')">{{ $t("查看输出") }}</button>
-      <button type="button" class="h-7 rounded-md border px-2 text-xs hover:bg-raised" @click="emit('message')">{{ $t("发消息") }}</button>
+      <button v-if="runMessageable(run)" type="button" class="h-7 rounded-md border px-2 text-xs hover:bg-raised" @click="emit('message')">{{ $t("发消息") }}</button>
       <button v-if="runActive(run)" type="button" class="h-7 rounded-md border px-2 text-xs text-destructive hover:bg-raised" @click="emit('cancel')">{{ $t("取消") }}</button>
     </span>
   </div>

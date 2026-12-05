@@ -1,5 +1,6 @@
 // Sub-agent runs on a thread's panel (docs/v2/subagents.md §7), pure: status looks, counts,
 // order, duration, the definition line and the result line of a card.
+import type { InjectionKey } from "vue";
 import { $t } from "@/i18n";
 import type { components } from "@/api/schema";
 import { elapsed } from "@/lib/live";
@@ -34,6 +35,23 @@ export const runLook = (status: AgentRunStatus): Look => LOOKS[status];
 
 /** Whether the run still can be cancelled (not final). */
 export const runActive = (r: Pick<AgentRun, "status">) => LOOKS[r.status].bucket !== "done";
+
+/** Whether a message can reach the run: still going, or completed (rework in the same context). */
+export const runMessageable = (r: Pick<AgentRun, "status">) => runActive(r) || r.status === "completed";
+
+const ERROR_KINDS: Record<string, string> = {
+  agent_failed: $t("子代理报告失败"),
+  node_lost: $t("节点掉线"),
+  resume_failed: $t("会话恢复失败"),
+  quota: $t("额度用完"),
+  timeout: $t("运行超时"),
+  cancelled_by_lead: $t("组长取消"),
+  cancelled_by_user: $t("用户取消"),
+  thread_ended: $t("讨论串已结束"),
+};
+
+/** Why a run ended, in words (an unknown kind from a newer server shows as it is). */
+export const errorKindLabel = (kind: string) => ERROR_KINDS[kind] ?? kind;
 
 /** Whether the run is busy right now (the dot spins). */
 export const runBusy = (r: Pick<AgentRun, "status">) => r.status === "starting" || r.status === "running";
@@ -104,3 +122,6 @@ export function appendTail(text: string, delta: string, max = 20000): string {
   const next = text + delta;
   return next.length > max ? next.slice(next.length - max) : next;
 }
+
+/** Opens a run (by handle) in the thread's 子代理 view: provided by the thread, used by its chat's agent events. */
+export const OPEN_AGENT: InjectionKey<(handle: string) => void> = Symbol("open-agent");

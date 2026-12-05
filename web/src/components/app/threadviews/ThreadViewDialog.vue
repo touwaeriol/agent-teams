@@ -14,8 +14,9 @@ import DeliverablesView from "./DeliverablesView.vue";
 import MembersView from "./MembersView.vue";
 import AgentsView from "../agents/AgentsView.vue";
 
-const props = defineProps<{ pid: string; thread: ThreadView; view: ThreadViewId | null }>();
-const emit = defineEmits<{ view: [view: ThreadViewId | null] }>();
+/** focusAgent: a run to open in the 子代理 view (an agent event's handle); `focused` once it is open. */
+const props = defineProps<{ pid: string; thread: ThreadView; view: ThreadViewId | null; focusAgent?: string | null }>();
+const emit = defineEmits<{ view: [view: ThreadViewId | null]; focused: [] }>();
 const form = useSheetForm();
 const dialog = computed(() => form.value === "dialog");
 const open = computed({ get: () => props.view !== null, set: (o: boolean) => !o && emit("view", null) });
@@ -41,7 +42,7 @@ const tab = (id: ThreadViewId) => cn("h-9 border-b-2 px-2 text-[13px]", props.vi
         </nav>
       </div>
       <div class="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-        <AgentsView v-if="view === 'agents'" :thread="thread" />
+        <AgentsView v-if="view === 'agents'" :thread="thread" :focus="focusAgent" @focused="emit('focused')" />
         <DeliverablesView v-else-if="view === 'deliverables'" :pid="pid" :thread="thread" />
         <MembersView v-else-if="view === 'members'" :thread="thread" />
       </div>

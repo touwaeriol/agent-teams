@@ -6693,7 +6693,7 @@
         "additionalProperties": false,
         "properties": {
           "agent_runs_per_thread": {
-            "description": "Sub-agent runs a thread may have running or queued for a slot at once (default 8)",
+            "description": "Sub-agent runs a thread may have running at once; more queue (default 8)",
             "format": "int64",
             "type": "integer"
           },

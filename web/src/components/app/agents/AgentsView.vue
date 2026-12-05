@@ -3,7 +3,7 @@
 // the run's output panel, 取消 asks first. Phones get compact cards with a long-press menu. A
 // thread from before sub-agents (tasks, no runs) shows its old task list, read only.
 import { $t } from "@/i18n";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys, useAgents, useTasks } from "@/api/queries";
@@ -16,9 +16,11 @@ import { useNow } from "@/lib/useNow";
 import TasksView from "../threadviews/TasksView.vue";
 import AgentCard from "./AgentCard.vue";
 import AgentOutput from "./AgentOutput.vue";
-import { countsLine, runActive, runBusy, runCounts, sortRuns, type AgentRun } from "./agents";
+import { countsLine, runActive, runBusy, runCounts, runMessageable, sortRuns, type AgentRun } from "./agents";
 
-const props = defineProps<{ thread: ThreadView }>();
+/** focus: a handle to open once the runs are loaded (an agent event's link). */
+const props = defineProps<{ thread: ThreadView; focus?: string | null }>();
+const emit = defineEmits<{ focused: [] }>();
 const agents = useAgents(() => props.thread.id);
 const runs = computed(() => sortRuns(agents.data.value?.items ?? []));
 const counts = computed(() => runCounts(runs.value));
@@ -30,6 +32,16 @@ const compact = computed(() => form.value !== "dialog");
 
 const shown = ref<{ handle: string; title: string; message: boolean } | null>(null);
 const show = (r: AgentRun, message = false) => (shown.value = { handle: r.handle, title: r.title, message });
+watch(
+  [() => props.focus, runs] as const,
+  ([h, list]) => {
+    const r = h ? list.find((x) => x.handle === h) : undefined;
+    if (!r) return;
+    show(r);
+    emit("focused");
+  },
+  { immediate: true },
+);
 
 const cancelling = ref<AgentRun | null>(null);
 const cancelOpen = computed({ get: () => cancelling.value !== null, set: (v: boolean) => v || (cancelling.value = null) });
@@ -43,11 +55,10 @@ const menuOpen = computed({ get: () => menuFor.value !== null, set: (v: boolean)
 const menuActions = computed<SheetAction[]>(() => {
   const r = menuFor.value;
   if (!r) return [];
-  const base: SheetAction[] = [
-    { key: "output", label: $t("查看输出") },
-    { key: "message", label: $t("发消息") },
-  ];
-  return runActive(r) ? [...base, { key: "cancel", label: $t("取消子代理"), danger: true }] : base;
+  const out: SheetAction[] = [{ key: "output", label: $t("查看输出") }];
+  if (runMessageable(r)) out.push({ key: "message", label: $t("发消息") });
+  if (runActive(r)) out.push({ key: "cancel", label: $t("取消子代理"), danger: true });
+  return out;
 });
 const MENU: Record<string, (r: AgentRun) => void> = {
   output: (r) => show(r),

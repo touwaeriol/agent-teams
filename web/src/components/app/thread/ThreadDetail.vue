@@ -2,8 +2,8 @@
 // One thread, chat only (like Claude Code's thread panel): the capsule header, the
 // conversation between you and the lead — question cards (answered ones collapsed to your
 // choice), the lead's checklist, plans, published files and the acceptance card sit where they
-// happened — and the message box (the wake-ups waiting to fire are the header's timer pill). 子代理 / 交付物 / 成员 open in a dialog over the chat; a line above the message box counts the running sub-agents.
-import { computed, ref, watch } from "vue";
+// happened — and the message box (the wake-ups waiting to fire are the header's timer pill). 子代理 / 交付物 / 成员 open in a dialog over the chat; the sub-agents pill (header, or above the message box on phones) counts the running runs.
+import { computed, provide, ref, watch } from "vue";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys } from "@/api/queries";
@@ -13,7 +13,7 @@ import { usePane } from "@/lib/layout";
 import { readLocal, writeLocal } from "@/lib/persist";
 import { leadOf } from "@/lib/present";
 import { cn } from "@/lib/utils";
-import AgentsDock from "../agents/AgentsDock.vue";
+import { OPEN_AGENT } from "../agents/agents";
 import ChatViewport from "../outline/ChatViewport.vue";
 import ComposerTop from "../outline/ComposerTop.vue";
 import { planOpenKey, planOpenOf, planOpenValue } from "../plan/fold";
@@ -48,6 +48,13 @@ const props = withDefaults(
 const emit = defineEmits<{ view: [view: ThreadViewId | null]; back: []; close: [] }>();
 /** The timer pill above the message box on phones (the header has it from md up). */
 const wakeups = computed(() => ({ pid: props.pid, no: props.thread.no, onTask: () => emit("view", "agents") }));
+const agents = computed(() => ({ tid: props.thread.id, onOpen: () => emit("view", "agents") }));
+// An agent event's handle opens that run in the 子代理 view.
+const focusAgent = ref<string | null>(null);
+provide(OPEN_AGENT, (handle: string) => {
+  focusAgent.value = handle;
+  emit("view", "agents");
+});
 
 // A reminder that fired is seen once the thread is open: clear it (it leaves 等你处理).
 const active = useSubtreeActive();
@@ -95,10 +102,7 @@ function setPlanOpen(open: boolean) {
   <div v-if="thread.main_tasks.length" :class="cn('hide-on-short-keyboard at-reading shrink-0 pb-2', layout === 'page' ? 'px-3 page-sm:px-6' : 'px-4')" data-plan-dock>
     <PlanChecklist :steps="thread.main_tasks" :open="planOpen" :show-all="planAll" list-class="max-h-[min(40vh,280px)]" @update:open="setPlanOpen" @update:show-all="setPlanAll" />
   </div>
-  <div :class="cn('hide-on-short-keyboard at-reading shrink-0 empty:hidden', layout === 'page' ? 'px-3 page-sm:px-6' : 'px-4')">
-    <AgentsDock :tid="thread.id" class="mb-2" @open="emit('view', 'agents')" />
-  </div>
-  <ComposerTop :cid="thread.id" :wakeups="wakeups" :class="cn('at-reading', layout === 'page' ? 'px-3 page-sm:px-6' : 'px-4')" />
+  <ComposerTop :cid="thread.id" :wakeups="wakeups" :agents="agents" :class="cn('at-reading', layout === 'page' ? 'px-3 page-sm:px-6' : 'px-4')" />
   <LeadComposer :pid="pid" :thread="thread" :class="cn('at-reading', layout === 'page' ? 'px-3 pb-3 page-sm:px-6 page-sm:pb-5' : 'px-4 pb-4')" />
-  <ThreadViewDialog :pid="pid" :thread="thread" :view="view" @view="(v) => emit('view', v)" />
+  <ThreadViewDialog :pid="pid" :thread="thread" :view="view" :focus-agent="focusAgent" @view="(v) => emit('view', v)" @focused="focusAgent = null" />
 </template>

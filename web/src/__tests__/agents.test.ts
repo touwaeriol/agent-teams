@@ -1,127 +1,165 @@
-// @vitest-environment jsdom
-import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
-import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { createMemoryHistory, createRouter } from "vue-router";
-import AgentsView from "@/components/app/agents/AgentsView.vue";
-import { appendTail, countsLine, defLine, resultFacts, runCounts, runDuration, sortRuns, type AgentRun } from "@/components/app/agents/agents";
-import { runTags } from "@/lib/office";
-import { thread } from "./fixtures";
+// Role agent configurations (#70): the legacy fallback, row edits that keep one agent enabled,
+// node readiness, the server's per-row problems and the agent an employee runs on.
+import { describe, expect, it } from "vitest";
+import {
+  agentFieldErrors,
+  agentReadiness,
+  enabledAgents,
+  moveAgent,
+  newAgent,
+  readinessText,
+  removeAgent,
+  roleAgents,
+  setAgentRuntime,
+  toggleAgent,
+  withModel,
+  type RoleAgent,
+} from "@/lib/agents";
+import { newRole, readOnlyCaveat, ruleText } from "@/lib/roles";
+import { roleRuntimes } from "@/lib/runtimes";
+import type { RoleView } from "@/api/views";
 
-const run = (handle: string, status: AgentRun["status"], extra: Partial<AgentRun> = {}): AgentRun => ({
-  id: `ar_${handle}`,
-  handle,
-  title: `T ${handle}`,
-  def_kind: "role",
-  def_name: "dev",
-  runtime: "claude",
-  model: "claude-opus-5-5",
-  node_id: null,
-  node_name: "",
-  status,
-  queue_reason: "",
-  group: "",
-  branch: `thread/1/agent/${handle}`,
-  merged: false,
-  read_only: false,
-  progress: "",
-  session_id: null,
-  timeout_min: 120,
-  timeout_at: null,
-  attempts: 0,
-  error_kind: "",
-  created_at: "2026-12-05T10:00:00Z",
-  started_at: null,
-  finished_at: null,
-  result: undefined,
+const a = (id: string, runtime: RoleAgent["runtime"], extra: Partial<RoleAgent> = {}): RoleAgent => ({
+  id,
+  runtime,
+  model: "",
+  node_ids: [],
+  enabled: true,
   ...extra,
 });
 
-describe("agents logic", () => {
-  it("counts, orders and summarises runs", () => {
-    const runs = [run("a1", "completed"), run("a10", "running"), run("a2", "queued"), run("a3", "interrupted"), run("a4", "failed")];
-    expect(runCounts(runs)).toEqual({ running: 2, queued: 1, done: 2 });
-    expect(countsLine(runCounts(runs))).toBe("运行中 2 · 排队 1 · 已结束 2");
-    expect(countsLine({ running: 0, queued: 3, done: 0 })).toBe("排队 3");
-    expect(sortRuns(runs).map((r) => r.handle)).toEqual(["a3", "a10", "a2", "a4", "a1"]);
+describe("roleAgents", () => {
+  it("derives one agent per runtime from the legacy fields of a role without agents", () => {
+    const r = {
+      runtime: "claude" as const,
+      runtimes: ["claude", "codex"] as RoleView["runtimes"],
+      model: "opus",
+      models: { codex: "gpt-x" },
+      node_ids: ["n1"],
+    };
+    expect(roleAgents(r)).toEqual([a("claude", "claude", { model: "opus", node_ids: ["n1"] }), a("codex", "codex", { model: "gpt-x", node_ids: ["n1"] })]);
   });
-
-  it("measures the duration from start to end or now", () => {
-    const now = Date.parse("2026-12-05T10:05:00Z");
-    expect(runDuration(run("a1", "queued"), now)).toBe("");
-    expect(runDuration(run("a1", "running", { started_at: "2026-12-05T10:00:00Z" }), now)).toBe("5 分");
-    expect(runDuration(run("a1", "completed", { started_at: "2026-12-05T10:00:00Z", finished_at: "2026-12-05T10:00:30Z" }), now)).toBe("30 秒");
+  it("uses agents when present; runtimes follow the enabled ones", () => {
+    const r = {
+      runtime: "claude" as const,
+      runtimes: ["claude"] as RoleView["runtimes"],
+      agents: [a("claude", "claude"), a("fast", "claude"), a("codex", "codex", { enabled: false }), a("agy", "antigravity")],
+    };
+    expect(enabledAgents(r).map((x) => x.id)).toEqual(["claude", "fast", "agy"]);
+    expect(roleRuntimes(r)).toEqual(["claude", "antigravity"]);
   });
-
-  it("names the definition and the result facts", () => {
-    expect(defLine(run("a1", "running"))).toBe("dev · Claude Code · claude-opus-5-5");
-    expect(resultFacts(null)).toBeNull();
-    const f = resultFacts({ handle: "a1", status: "completed", commits: { "o/agent-teams": "abcdef1234" }, checks: [{ command: "go test", ok: true }, { command: "npm test", ok: false }] });
-    expect(f).toEqual({ shas: ["agent-teams abcdef1"], checks: "检查 1/2 通过", checksOk: false });
+  it("feeds the rule line and the read-only caveat from the enabled agents, not the stale legacy fields", () => {
+    const base = {
+      ...newRole([], "#111"),
+      gate: "review" as const,
+      read_only: true,
+    };
+    expect(readOnlyCaveat({ ...base, agents: [a("agy", "antigravity")] })).toContain("Antigravity");
+    expect(
+      readOnlyCaveat({
+        ...base,
+        agents: [a("claude", "claude"), a("agy", "antigravity", { enabled: false })],
+      }),
+    ).toBe("");
+    expect(ruleText({ ...newRole([], "#111"), agents: [a("codex", "codex")] })).toContain("沙箱");
   });
+});
 
-  it("keeps the tail of the live output", () => {
-    expect(appendTail("abc", "def", 4)).toBe("cdef");
-    expect(appendTail("", "x")).toBe("x");
+describe("row edits", () => {
+  const list = [a("claude", "claude"), a("fast", "claude", { enabled: false }), a("codex", "codex")];
+  it("adds a row without id on the tier's first runtime", () => {
+    expect(newAgent("lead")).toEqual({
+      runtime: "claude",
+      model: "",
+      node_ids: [],
+      enabled: true,
+    });
   });
+  it("moves rows within the list", () => {
+    expect(moveAgent(list, 0, 1).map((x) => x.id)).toEqual(["fast", "claude", "codex"]);
+    expect(moveAgent(list, 0, -1)).toBe(list);
+    expect(moveAgent(list, 2, 1)).toBe(list);
+  });
+  it("never leaves no enabled agent", () => {
+    const one = [a("claude", "claude"), a("codex", "codex", { enabled: false })];
+    expect(toggleAgent(one, 0, false)).toBeNull();
+    expect(removeAgent(one, 0)).toBeNull();
+    expect(removeAgent(one, 1)!.map((x) => x.id)).toEqual(["claude"]);
+    expect(
+      toggleAgent(list, 0, false)!
+        .filter((x) => x.enabled)
+        .map((x) => x.id),
+    ).toEqual(["codex"]);
+  });
+});
 
-  it("puts run tags on desks: an employee's own, a role's spread over its members", () => {
-    const emps = [
-      { id: "e1", name: "dev-2", role: "dev", tier: "member" },
-      { id: "e2", name: "dev-1", role: "dev", tier: "member" },
-      { id: "e3", name: "lead", role: "lead", tier: "lead" },
+describe("agentReadiness", () => {
+  const cli = (runtime: string, ready = true) => ({
+    runtime,
+    installed: true,
+    auth: "subscription",
+    ready,
+  });
+  const nodes = [
+    { id: "n1", online: true, clis: [cli("claude")] },
+    { id: "n2", online: true, clis: [cli("claude", false)] },
+    { id: "n3", online: false, clis: [cli("claude")] },
+    { id: "n4", online: true, clis: [] }, // never reported: counted as ready, as the server does
+  ];
+  it("counts the candidate nodes that can run the runtime", () => {
+    expect(agentReadiness(a("x", "claude"), nodes)).toEqual({
+      ready: 2,
+      total: 4,
+    });
+    expect(agentReadiness(a("x", "claude", { node_ids: ["n2", "n3"] }), nodes)).toEqual({ ready: 0, total: 2 });
+    expect(agentReadiness(a("x", "codex", { node_ids: ["n1"] }), nodes)).toEqual({ ready: 0, total: 1 });
+    expect(agentReadiness(a("x", "claude", { node_ids: ["gone"] }), nodes)).toEqual({ ready: 2, total: 4 });
+    expect(readinessText({ ready: 2, total: 3 })).toBe("2/3 个节点就绪");
+  });
+  it("counts a runtime that needs isolation only on agent_user or isolated nodes", () => {
+    const iso = [
+      { id: "s", online: true, isolation: "sandbox", clis: [cli("codex"), cli("claude")] },
+      { id: "u", online: true, isolation: "agent_user", clis: [cli("codex")] },
+      { id: "i", online: true, isolated: true, isolation: "none", clis: [cli("codex")] },
+      { id: "n", online: true, isolation: "none", clis: [] },
     ];
-    const office = (handle: string, def_kind: "employee" | "role", def_name: string) => ({ handle, def_kind, def_name, thread_no: 7, status: "running" });
-    const tags = runTags(emps, [office("a1", "role", "dev"), office("a2", "role", "dev"), office("a3", "employee", "dev-2"), office("a4", "role", "qa")]);
-    expect(tags.get("e2")).toEqual([{ thread_no: 7, label: "dev · a1" }]);
-    expect(tags.get("e1")).toEqual([
-      { thread_no: 7, label: "dev · a2" },
-      { thread_no: 7, label: "dev-2 · a3" },
+    expect(agentReadiness(a("x", "codex"), iso)).toEqual({ ready: 2, total: 4 });
+    expect(agentReadiness(a("x", "antigravity", { node_ids: ["s", "n"] }), iso)).toEqual({ ready: 0, total: 2 });
+    expect(agentReadiness(a("x", "claude", { node_ids: ["s", "n"] }), iso)).toEqual({ ready: 2, total: 2 });
+  });
+});
+
+describe("agentFieldErrors", () => {
+  it("groups the server's problems of role i by agent row (-1: the list)", () => {
+    const fields = [
+      { path: "roles[1].agents[0].model", message: "格式" },
+      { path: "roles[1].agents[2].node_ids", message: "节点" },
+      { path: "roles[1].agents", message: "至少一个" },
+      { path: "roles[10].agents[0].model", message: "别的岗位" },
+      { path: "roles[1].count", message: "人数" },
+    ];
+    expect([...agentFieldErrors(fields, 1)]).toEqual([
+      [0, ["格式"]],
+      [2, ["节点"]],
+      [-1, ["至少一个"]],
     ]);
-    expect(tags.has("e3")).toBe(false);
   });
 });
 
-const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-
-function mountView(routes: Record<string, unknown>) {
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const url = input instanceof Request ? input.url : String(input);
-    const hit = Object.keys(routes).find((k) => url.includes(k));
-    return json(hit ? routes[hit] : {});
+describe("withModel", () => {
+  it("appends the model the employee runs, when there is one", () => {
+    expect(withModel("Claude Code · b", "sonnet")).toBe("Claude Code · b · sonnet");
+    expect(withModel("Codex · a", "")).toBe("Codex · a");
+    expect(withModel("Codex · a")).toBe("Codex · a");
   });
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return mount(AgentsView, { props: { thread: thread(12) }, global: { plugins: [[VueQueryPlugin, { queryClient: qc }], router] as never[] }, attachTo: document.body });
-}
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  document.body.innerHTML = "";
 });
 
-describe("AgentsView", () => {
-  it("lists the runs with their counts, queue reason and result; cancel only on active runs", async () => {
-    const done = run("a1", "completed", { merged: true, result: { handle: "a1", status: "completed", checks: [{ command: "go test", ok: true }] } });
-    const queued = run("a2", "queued", { queue_reason: "项目并发已满 6/6" });
-    const w = mountView({ "/agents": { items: [done, queued] } });
-    await flushPromises();
-    expect(w.get("[data-agent-counts]").text()).toBe("排队 1 · 已结束 1");
-    const cards = w.findAll("[data-agent]");
-    expect(cards.map((c) => c.attributes("data-agent"))).toEqual(["a2", "a1"]);
-    expect(cards[0].get("[data-queue-reason]").text()).toBe("项目并发已满 6/6");
-    expect(cards[1].text()).toContain("检查 1/1 通过");
-    expect(cards[1].text()).toContain("已合并");
-    expect(cards[0].findAll("button").map((b) => b.text())).toEqual(["查看输出", "发消息", "取消"]);
-    expect(cards[1].findAll("button").map((b) => b.text())).toEqual(["查看输出", "发消息"]);
+describe("setAgentRuntime", () => {
+  const list: RoleAgent[] = [{ id: "claude", runtime: "claude", model: "claude-opus-5-5", node_ids: ["n1"], enabled: true }];
+  it("clears the model when the runtime changes and keeps the rest", () => {
+    expect(setAgentRuntime(list, 0, "codex")).toEqual([{ id: "claude", runtime: "codex", model: "", node_ids: ["n1"], enabled: true }]);
   });
-
-  it("shows an old thread's tasks read only when it has no runs", async () => {
-    const task = { id: "t1", thread_no: 12, main_task_id: null, assignee: "", role: "dev", claimed_by: "dev-1", kind: "work", instruction: "Old work", status: "failed", depends_on: [] };
-    const w = mountView({ "/agents": { items: [] }, "/tasks": [task] });
-    await flushPromises();
-    expect(w.text()).toContain("Old work");
-    expect(w.findAll("button").filter((b) => b.text().includes("重试"))).toHaveLength(0);
-    expect(w.find("[data-agent]").exists()).toBe(false);
+  it("keeps the row as it is for the same runtime", () => {
+    expect(setAgentRuntime(list, 0, "claude")).toBe(list);
   });
 });

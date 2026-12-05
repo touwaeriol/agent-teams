@@ -2934,5 +2934,14 @@
   "组长还没有派出子代理": "The lead has not sent out any sub-agents yet",
   "还没有输出": "No output yet",
   "单讨论串子代理上限": "Sub-agents per thread",
-  "一个讨论串同时运行的子代理最多几个，多出来的排队（项目总数不超过编制合计）。": "How many sub-agents one thread runs at once; more wait in the queue (the project total never exceeds its headcount)."
+  "一个讨论串同时运行的子代理最多几个，多出来的排队（项目总数不超过编制合计）。": "How many sub-agents one thread runs at once; more wait in the queue (the project total never exceeds its headcount).",
+  "会话恢复失败": "Session resume failed",
+  "子代理报告失败": "The sub-agent reported failure",
+  "子代理：{line}": "Sub-agents: {line}",
+  "用户取消": "Cancelled by you",
+  "组长取消": "Cancelled by the lead",
+  "节点掉线": "Node went offline",
+  "讨论串已结束": "Thread ended",
+  "运行超时": "Ran out of time",
+  "额度用完": "Usage limit reached"
 }

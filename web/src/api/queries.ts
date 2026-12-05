@@ -61,6 +61,8 @@ export const keys = {
   members: (tid: string) => ["t", tid, "members"] as const,
   mail: (tid: string) => ["t", tid, "mail"] as const,
   activity: (tid: string) => ["t", tid, "activity"] as const,
+  /** One actor's activity in a thread (a sub-agent's handle); activity events append to it too. */
+  actorActivity: (tid: string, actor: string) => ["t", tid, "activity-of", actor] as const,
   mergeQueue: (tid: string) => ["t", tid, "merge-queue"] as const,
   checks: (tid: string) => ["t", tid, "checks"] as const,
   employee: (id: string) => ["employee", id] as const,
@@ -244,6 +246,13 @@ export const useActivity = (tid: Arg<string | undefined>, enabled: Arg<boolean> 
     () => keys.activity(val(tid)),
     () => unwrap(client.GET("/api/threads/{tid}/activity", { params: { path: { tid: val(tid) }, query: { limit: 50 } } })),
     { enabled: () => Boolean(toValue(tid)) && toValue(enabled), staleTime: liveStaleTime },
+  );
+
+export const useActorActivity = (tid: Arg<string | undefined>, actor: Arg<string>) =>
+  useKeyed(
+    () => keys.actorActivity(val(tid), toValue(actor)),
+    () => unwrap(client.GET("/api/threads/{tid}/activity", { params: { path: { tid: val(tid) }, query: { limit: 20, actor: toValue(actor) } } })),
+    { enabled: has(tid), staleTime: liveStaleTime },
   );
 
 export const useMail = (tid: Arg<string | undefined>) =>

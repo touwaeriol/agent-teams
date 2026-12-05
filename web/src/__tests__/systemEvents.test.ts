@@ -4,7 +4,8 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, type Component } from "vue";
+import { defineComponent, h, provide, type Component } from "vue";
+import { OPEN_AGENT } from "@/components/app/agents/agents";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { EventMeta, MessageView } from "@/api/views";
 import SystemEvent from "@/components/app/SystemEvent.vue";
@@ -130,6 +131,20 @@ describe("SystemEvent", () => {
     expect(row.attributes("aria-expanded")).toBe("true");
     expect(w.text()).toContain("完整原文 7");
     expect(w.get("a").attributes("href")).toBe("/projects/p1/threads/104");
+  });
+  it("a sub-agent result: unfolding offers 查看 aN, which opens the run where the thread provides it", async () => {
+    const opened: string[] = [];
+    const m = ev("10", { type: "agent", title: "[Agent a17 · completed] 后端接口", status: "completed", ref: { agent: "a17" } });
+    const Host = defineComponent({ setup: () => (provide(OPEN_AGENT, (h: string) => opened.push(h)), () => h(SystemEvent, { message: m, pid: "p1" })) });
+    const w = mountWith(Host, {});
+    expect(w.text()).toContain("子代理");
+    expect(w.text()).toContain("已完成");
+    await w.get("button").trigger("click");
+    await w.get("[data-event-agent]").trigger("click");
+    expect(opened).toEqual(["a17"]);
+    const bare = mountWith(SystemEvent, { message: m, pid: "p1" });
+    await bare.get("button").trigger("click");
+    expect(bare.find("[data-event-agent]").exists()).toBe(false);
   });
   it("an unknown status (a label like 等组长收尾) shows as it is, in the neutral tag", () => {
     expect(eventStatus("等组长收尾")).toEqual({ label: "等组长收尾", cls: "text-muted-foreground bg-raised" });

@@ -34,7 +34,7 @@ type ProjectView struct {
 	ThreadCodexModel   string    `json:"thread_codex_model" doc:"Codex model of Codex leads and members; '' = each role's model"`
 	ThreadEffort       string    `json:"thread_effort" doc:"'' = each role's effort; low | medium | high | xhigh | max"`
 	AutoResume         bool      `json:"auto_resume" doc:"Continue threads paused by a usage limit once it resets"`
-	AgentRunsPerThread int       `json:"agent_runs_per_thread" doc:"Sub-agent runs a thread may have running or queued for a slot at once (default 8)"`
+	AgentRunsPerThread int       `json:"agent_runs_per_thread" doc:"Sub-agent runs a thread may have running at once; more queue (default 8)"`
 	WorkflowsEnabled   []string  `json:"workflows_enabled" doc:"Workflows (流程图) off by default that its thread leads follow anyway (ids)"`
 	WorkflowsDisabled  []string  `json:"workflows_disabled" doc:"Workflows on by default that its thread leads do not follow (ids); the rest of the on-by-default ones apply (the lead picks the one that fits each task)"`
 	Kind               string    `json:"kind" enum:"project,session" doc:"project, or session (多仓库会话: one employee the user talks to directly in thread 1; no coordinator)"`

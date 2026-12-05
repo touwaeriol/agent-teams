@@ -6,18 +6,18 @@ import { $t } from "@/i18n";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { threads as threadActions } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { keys, useActivity, useAgent } from "@/api/queries";
+import { keys, useActorActivity, useAgent } from "@/api/queries";
 import { openEventStream } from "@/api/sse";
 import Disclosure from "@/components/common/Disclosure.vue";
 import Loading from "@/components/common/Loading.vue";
-import { appendTail, defLine, runBusy, runLook, sessionStreamPath } from "./agents";
+import { appendTail, defLine, runBusy, runLook, runMessageable, sessionStreamPath } from "./agents";
 
 const props = defineProps<{ tid: string; handle: string; focusMessage?: boolean }>();
 const detail = useAgent(() => props.tid, () => props.handle);
 const run = computed(() => detail.data.value);
 const look = computed(() => (run.value ? runLook(run.value.status) : null));
-const activity = useActivity(() => props.tid);
-const lines = computed(() => (activity.data.value?.items ?? []).filter((a) => a.employee === props.handle).slice(0, 20));
+const activity = useActorActivity(() => props.tid, () => props.handle);
+const lines = computed(() => activity.data.value?.items ?? []);
 
 // The live tail: the stored tail, then the session's deltas while the run is busy.
 const live = ref("");
@@ -85,7 +85,7 @@ const submit = () => text.value.trim() && !send.isPending.value && send.mutate(t
       <span class="text-xs text-muted-foreground">{{ $t("最近动态") }}</span>
       <span v-for="(a, i) in lines" :key="i" class="at-wrap text-xs text-[#4A4843]">{{ a.text }}</span>
     </section>
-    <form class="mt-auto flex items-end gap-2 border-t pt-3" @submit.prevent="submit">
+    <form v-if="runMessageable(run)" class="mt-auto flex items-end gap-2 border-t pt-3" @submit.prevent="submit">
       <textarea
         ref="box"
         v-model="text"
