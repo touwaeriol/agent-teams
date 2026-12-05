@@ -12,7 +12,7 @@ import IconButton from "@/components/common/IconButton.vue";
 import StatusBadge from "@/components/common/StatusBadge.vue";
 import { agentReadiness, MAX_AGENTS, moveAgent, newAgent, patchAgent, readinessText, removeAgent, roleAgents, setAgentRuntime, toggleAgent, type RoleAgent } from "@/lib/agents";
 import { SUPPORT } from "@/lib/builtinTools";
-import { runtimesFor, type Runtime } from "@/lib/runtimes";
+import { RUNTIME_SPECS, type Runtime } from "@/lib/runtimes";
 import { toast } from "@/lib/toast";
 import NodePicker from "./NodePicker.vue";
 import RoleModelSelect from "./RoleModelSelect.vue";
@@ -24,7 +24,6 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ change: [agents: RoleAgent[]] }>();
 const list = computed(() => roleAgents(props.role));
-const choices = computed(() => runtimesFor(props.role.tier));
 const nodes = useNodes();
 const nodeList = computed(() => (Array.isArray(nodes.data.value) ? nodes.data.value : []));
 const readiness = (a: RoleAgent) => agentReadiness(a, nodeList.value);
@@ -39,7 +38,7 @@ const keepOne = () => toast.info($t("至少要启用一个 agent 方案"));
 
 const set = (next: RoleAgent[] | null) => (next ? emit("change", next) : keepOne());
 const patch = (i: number, p: Partial<RoleAgent>) => set(patchAgent(list.value, i, p));
-const add = () => set([...list.value, newAgent(props.role.tier)]);
+const add = () => set([...list.value, newAgent()]);
 </script>
 
 <template>
@@ -53,7 +52,7 @@ const add = () => set([...list.value, newAgent(props.role.tier)]);
           :aria-label="$t('方案 {n} 的 agent', { n: i + 1 })"
           @update:model-value="(runtime: Runtime) => set(setAgentRuntime(list, i, runtime))"
         >
-          <el-option v-for="r in choices" :key="r.id" :value="r.id" :label="r.label" />
+          <el-option v-for="r in RUNTIME_SPECS" :key="r.id" :value="r.id" :label="r.label" />
         </el-select>
         <RoleModelSelect :runtime="a.runtime" :roles="roles" :model-value="a.model ?? ''" @update:model-value="(model: string) => patch(i, { model })" />
       </div>

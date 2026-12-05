@@ -15,7 +15,7 @@ import {
   withModel,
   type RoleAgent,
 } from "@/lib/agents";
-import { newRole, readOnlyCaveat, ruleText } from "@/lib/roles";
+import { newRole, runtimeCaveat, ruleText } from "@/lib/roles";
 import { roleRuntimes } from "@/lib/runtimes";
 import type { RoleView } from "@/api/views";
 
@@ -53,9 +53,9 @@ describe("roleAgents", () => {
       ...newRole([], "#111"),
       read_only: true,
     };
-    expect(readOnlyCaveat({ ...base, agents: [a("agy", "antigravity")] })).toContain("Antigravity");
+    expect(runtimeCaveat({ ...base, agents: [a("agy", "antigravity")] })).toContain("Antigravity");
     expect(
-      readOnlyCaveat({
+      runtimeCaveat({
         ...base,
         agents: [a("claude", "claude"), a("agy", "antigravity", { enabled: false })],
       }),
@@ -66,8 +66,8 @@ describe("roleAgents", () => {
 
 describe("row edits", () => {
   const list = [a("claude", "claude"), a("fast", "claude", { enabled: false }), a("codex", "codex")];
-  it("adds a row without id on the tier's first runtime", () => {
-    expect(newAgent("lead")).toEqual({
+  it("adds a row without id on the default runtime", () => {
+    expect(newAgent()).toEqual({
       runtime: "claude",
       model: "",
       node_ids: [],
