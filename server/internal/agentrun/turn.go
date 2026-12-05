@@ -70,16 +70,12 @@ func (e *Engine) turnFailed(ctx context.Context, tx *core.Tx, run core.AgentRun)
 		_, err := e.fail(ctx, tx, run, protocol.AgentErrorKindAgentFailed, e.lastReply(ctx, run.ID))
 		return err
 	}
-	run, err := e.set(ctx, tx, run, core.RunRunning, core.RunChange{Attempt: true})
-	if err != nil {
-		return err
-	}
-	_, err = e.sessions.DeliverToRun(ctx, tx, run, orchestrator.Delivery{Text: resumeNote, Kind: "system", Priority: "now"})
-	return err
+	return e.resume(ctx, tx, run, core.RunChange{Attempt: true})
 }
 
 // SessionLost moves a run whose session crashed, closed or lost its node to interrupted and
-// reopens it (resume, else handoff with the original instruction), at most once per §7.
+// reopens it (resume, else handoff with the original instruction), at most once per §7. A run out
+// of quota is handed off to another node with quota (leaveNode).
 func (e *Engine) SessionLost(ctx context.Context, tx *core.Tx, run core.AgentRun, kind string) error {
 	run, err := core.LockAgentRun(ctx, tx, run.UserID, run.ID)
 	if err != nil || !working(run.Status) {
@@ -93,29 +89,83 @@ func (e *Engine) SessionLost(ctx context.Context, tx *core.Tx, run core.AgentRun
 	if run, err = e.set(ctx, tx, run, core.RunInterrupted, core.RunChange{Attempt: true}); err != nil {
 		return err
 	}
-	return e.reopen(ctx, tx, run)
+	if ek == protocol.AgentErrorKindQuota {
+		return e.leaveNode(ctx, tx, run)
+	}
+	return e.resume(ctx, tx, run, core.RunChange{})
 }
 
-// reopen resumes an interrupted run with the resume note (the session layer reopens or resumes
-// it); with no node for it now the run is queued and starts again with the handoff brief.
-func (e *Engine) reopen(ctx context.Context, tx *core.Tx, run core.AgentRun) error {
-	err := tx.Savepoint(ctx, func(sub *core.Tx) error {
-		_, err := e.sessions.DeliverToRun(ctx, sub, run, orchestrator.Delivery{Text: resumeNote, Kind: "system", Priority: "now"})
+// resume sends the resume note (the session layer reopens a lost session) and restarts the run's
+// timeout; with no node for it now the run is queued and starts again with the handoff brief.
+func (e *Engine) resume(ctx context.Context, tx *core.Tx, run core.AgentRun, ch core.RunChange) error {
+	err := e.send(ctx, tx, run, orchestrator.Delivery{Text: resumeNote, Kind: "system", Priority: "now"})
+	if noNode(err) {
+		_, err = e.requeue(ctx, tx, run, ch, "")
 		return err
-	})
+	}
+	if err == nil {
+		_, err = e.restart(ctx, tx, run, core.RunRunning, ch)
+	}
+	return err
+}
+
+// leaveNode hands a run whose node ran out of quota off to another node (a fresh session with the
+// original instruction: its last one stays where it ran); with none it fails(quota) (§7).
+func (e *Engine) leaveNode(ctx context.Context, tx *core.Tx, run core.AgentRun) error {
+	if err := e.sessions.CloseRunSession(ctx, tx, run, string(protocol.AgentErrorKindQuota)); err != nil {
+		return err
+	}
+	run.AvoidNode = deref(run.NodeID)
+	err := e.send(ctx, tx, run, orchestrator.Delivery{Text: resumeNote, Kind: "system", Priority: "now"})
+	if noNode(err) {
+		_, err = e.fail(ctx, tx, run, protocol.AgentErrorKindQuota, e.lastReply(ctx, run.ID))
+		return err
+	}
 	if err == nil {
 		_, err = e.restart(ctx, tx, run, core.RunRunning, core.RunChange{})
-		return err
 	}
-	if !noNode(err) {
+	return err
+}
+
+// send delivers d to the run in a savepoint: the session layer reopens a session the run lost
+// (resume, else handoff); *NoNodeError, rolled back, when no node can take it now.
+func (e *Engine) send(ctx context.Context, tx *core.Tx, run core.AgentRun, d orchestrator.Delivery) error {
+	return tx.Savepoint(ctx, func(sub *core.Tx) error {
+		_, err := e.sessions.DeliverToRun(ctx, sub, run, d)
 		return err
-	}
-	if run, err = e.set(ctx, tx, run, core.RunStarting, core.RunChange{}); err != nil {
-		return err
+	})
+}
+
+// toQueue is the way back to queued from each status a run is resent in (the state machine has
+// queued only after starting).
+var toQueue = map[string][]string{
+	core.RunRunning:     {core.RunInterrupted, core.RunStarting, core.RunQueued},
+	core.RunInterrupted: {core.RunStarting, core.RunQueued},
+	core.RunCompleted:   {core.RunStarting, core.RunQueued},
+	core.RunStarting:    {core.RunQueued},
+}
+
+// requeue puts a run no node can take now back in the queue (ch on its way out, note appended to
+// its instruction: a message it would have lost); Kick starts it again with the handoff brief.
+func (e *Engine) requeue(ctx context.Context, tx *core.Tx, run core.AgentRun, ch core.RunChange, note string) (core.AgentRun, error) {
+	if note != "" {
+		if err := core.AppendRunInstruction(ctx, tx, run, note); err != nil {
+			return run, err
+		}
 	}
 	reason := "没有可用节点，等节点恢复后重开"
-	_, err = e.set(ctx, tx, run, core.RunQueued, core.RunChange{QueueReason: &reason})
-	return err
+	var err error
+	for _, to := range toQueue[run.Status] {
+		next := ch
+		if to == core.RunQueued {
+			next = core.RunChange{QueueReason: &reason}
+		}
+		if run, err = e.set(ctx, tx, run, to, next); err != nil {
+			return run, err
+		}
+		ch = core.RunChange{}
+	}
+	return run, nil
 }
 
 // lostKind maps SessionLost's kind to the error a failed run reports (subagents.md §4 point 10).

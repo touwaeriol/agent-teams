@@ -45,10 +45,14 @@ func (o *Orchestrator) OpenRunSession(ctx context.Context, tx *core.Tx, run core
 }
 
 // DeliverToRun records d in the thread (meta.to = the handle, meta.run_id) and sends it to the
-// run's session; see deliverRun.
+// run's session; see deliverRun. The caller is the run engine: a session that must be reopened
+// with no node for it is *NoNodeError (the engine queues the run), RunLost is not called.
 func (o *Orchestrator) DeliverToRun(ctx context.Context, tx *core.Tx, run core.AgentRun, d Delivery) (core.Message, error) {
-	return o.Deliver(ctx, tx, run.Subject(), d)
+	return o.Deliver(context.WithValue(ctx, runEngineCall{}, true), tx, run.Subject(), d)
 }
+
+// runEngineCall marks a context of DeliverToRun: runLost passes *NoNodeError back to the engine.
+type runEngineCall struct{}
 
 // runStop is how a run's session stops for the run engine's reason: the session.interrupt and
 // session.close reasons the protocol has for it.
@@ -228,10 +232,10 @@ func (o *Orchestrator) openRun(ctx context.Context, tx *core.Tx, env sessionEnv,
 }
 
 // runLost hands a run whose session could not be (re)opened on any node to the run engine
-// (RunLost), which queues it again; other errors pass through.
+// (RunLost), which queues it again; other errors, and every error of a DeliverToRun call, pass through.
 func (o *Orchestrator) runLost(ctx context.Context, tx *core.Tx, run core.AgentRun, err error) error {
 	var none *NoNodeError
-	if !errors.As(err, &none) || o.RunLost == nil {
+	if !errors.As(err, &none) || o.RunLost == nil || ctx.Value(runEngineCall{}) != nil {
 		return err
 	}
 	return o.RunLost(ctx, tx, run, RunLostNoNode)
@@ -284,12 +288,15 @@ func runRecap(run core.AgentRun) string {
 }
 
 // runCapable keeps the nodes a run may open on: a run that writes needs a daemon that pushes its
-// branch (FeatureAgentRuns); every node takes an employee or a read-only run.
+// branch (FeatureAgentRuns), and never the node it must leave (AvoidNode, out of quota); every
+// node takes an employee or a read-only run.
 func runCapable(e core.Employee, nodes []store.Node) []store.Node {
-	if !e.IsRun() || e.Run.ReadOnly {
+	if !e.IsRun() {
 		return nodes
 	}
-	return slices.DeleteFunc(slices.Clone(nodes), func(n store.Node) bool { return !n.HasFeature(FeatureAgentRuns) })
+	return slices.DeleteFunc(slices.Clone(nodes), func(n store.Node) bool {
+		return n.ID == e.Run.AvoidNode || (!e.Run.ReadOnly && !n.HasFeature(FeatureAgentRuns))
+	})
 }
 
 // runBaseOf is a run's spawn base in a repository ("" for an employee or no base given).

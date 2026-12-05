@@ -42,18 +42,28 @@ func (e *Engine) Message(ctx context.Context, tx *core.Tx, t core.Thread, handle
 func (e *Engine) message(ctx context.Context, tx *core.Tx, run core.AgentRun, text string, atts []core.AttachmentRef) (core.AgentRun, error) {
 	switch {
 	case run.Status == core.RunQueued:
-		return run, core.AppendRunInstruction(ctx, tx, run, "\n\n（启动前的补充消息）"+text)
+		return run, core.AppendRunInstruction(ctx, tx, run, beforeStart+text)
 	case core.RunFinal(run.Status) && run.Status != core.RunCompleted:
 		return run, ErrFinal
-	case run.Status == core.RunCompleted:
-		var err error
-		if run, err = e.restart(ctx, tx, run, core.RunRunning, core.RunChange{Result: json.RawMessage("null")}); err != nil {
-			return run, err
-		}
 	}
-	_, err := e.sessions.DeliverToRun(ctx, tx, run, orchestrator.Delivery{Text: text, Kind: "mail", Priority: "next", Attachments: atts})
-	return run, err
+	err := e.send(ctx, tx, run, orchestrator.Delivery{Text: text, Kind: "mail", Priority: "next", Attachments: atts})
+	rework := core.RunChange{}
+	if run.Status == core.RunCompleted {
+		rework.Result = json.RawMessage("null")
+	}
+	switch {
+	case noNode(err):
+		return e.requeue(ctx, tx, run, rework, beforeStart+text)
+	case err != nil:
+		return run, err
+	case run.Status == core.RunCompleted:
+		return e.restart(ctx, tx, run, core.RunRunning, rework)
+	}
+	return run, nil
 }
+
+// beforeStart heads a message a queued run gets with its brief.
+const beforeStart = "\n\n（启动前的补充消息）"
 
 // Cancel interrupts and closes the run's session and marks it cancelled (error_kind
 // cancelled_by_lead / cancelled_by_user); the lead gets the result event like any other.
@@ -94,8 +104,11 @@ func (e *Engine) ThreadEnded(ctx context.Context, tx *core.Tx, t core.Thread) er
 	}
 	kind := string(protocol.AgentErrorKindThreadEnded)
 	for _, r := range runs {
-		if r, err = core.LockAgentRun(ctx, tx, r.UserID, r.ID); err != nil || core.RunFinal(r.Status) {
+		if r, err = core.LockAgentRun(ctx, tx, r.UserID, r.ID); err != nil {
 			return err
+		}
+		if core.RunFinal(r.Status) { // ended between the list and the lock
+			continue
 		}
 		if err := e.close(ctx, tx, r, kind); err != nil {
 			return err

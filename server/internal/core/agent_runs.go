@@ -104,10 +104,12 @@ type AgentRun struct {
 	Progress     string
 	Usage        json.RawMessage
 	WaitID       string // the wait_agents set holding its result back (00810); '' = none
-	CreatedAt    time.Time
-	StartedAt    *time.Time
-	FinishedAt   *time.Time
-	UpdatedAt    time.Time
+	// AvoidNode is never stored: a node the session layer must not (re)open the run on (out of quota).
+	AvoidNode  string `gorm:"-"`
+	CreatedAt  time.Time
+	StartedAt  *time.Time
+	FinishedAt *time.Time
+	UpdatedAt  time.Time
 }
 
 // Run definition kinds (spawn_agent agent = an employee name or a role name).

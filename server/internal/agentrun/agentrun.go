@@ -27,6 +27,7 @@ var (
 	ErrUnknownAgent = errors.New("no employee or role of that name")         // 404 / tool error
 	ErrNoAgent      = errors.New("the definition has no such runtime agent") // tool error
 	ErrFinal        = errors.New("the run has ended")                        // 409: message/cancel a final run
+	ErrNoHeadcount  = errors.New("the project has no active members: set the roles' headcount (设置 → 岗位) before spawning sub-agents")
 )
 
 // Actor is who acts on a run: the lead (tools) or the user (REST).
