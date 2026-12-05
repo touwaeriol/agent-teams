@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // One row of the panel list. Rich (等你处理 / 进行中): mark, "#N 标题" (PR icon when it opened
-// one), the node icon and last activity on the right (⋯ menu on hover), a grey one-line
+// one), the node icon and last activity on the right (⋯ menu on hover, beside it on touch screens), a grey one-line
 // progress, then small tags: plan "2/7" and "N 个交付物" (opens the thread's deliverables), and
 // the step being worked on (one line); with cards waiting on the user, 「去处理 · N」 leads to the
 // newest of them (?card=), a link of its own beside the tags, not inside the row's button. The "2/7" tag is a button that unfolds the whole plan
@@ -94,7 +94,7 @@ const TAG = "inline-flex h-5 items-center gap-1 rounded-md border bg-panel px-1.
         <ThreadMenu
           v-if="menu"
           :thread="thread"
-          :class="cn('absolute right-0.5 opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 has-[[aria-expanded=true]]:opacity-100', compact ? 'top-0' : 'top-0.5')"
+          :class="cn('absolute right-0.5 opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 has-[[aria-expanded=true]]:opacity-100 touch:static touch:opacity-100', compact ? 'top-0' : 'top-0.5')"
           @rename="renaming = true"
         />
       </span>

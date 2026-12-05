@@ -30,7 +30,7 @@ function run(command: string) {
     <button
       type="button"
       :aria-label="$t('{title} 的菜单', { title: item.title })"
-      class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 hover:bg-background focus:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 max-md:opacity-100"
+      class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 hover:bg-background focus:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 touch:opacity-100"
     >
       <MoreHorizontal class="size-4" />
     </button>
