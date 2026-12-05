@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // Short real-Claude run for the thread panel work (deploy/e2e/up.sh first):
 //   1. an image sent in the coordinator chat reaches the model (it names the colour of a solid PNG)
-//   2. a thread runs: status events are written and streamed, members carry live states, an
-//      approval card waits (pause "approval" for screenshots), then is answered
+//   2. a thread runs: status events are written and streamed, the lead's dev run (spawn_agent)
+//      raises an approval card that the lead hands to the user (pause "approval" for
+//      screenshots), then it is answered and the run hands in
 //   3. the thread is archived (pause "archived"), unarchived, archived again and deleted:
-//      404 afterwards, rows gone, its directory purged on the node, its images gone
+//      404 afterwards, rows gone (runs too), its directory purged on the node, its images gone
 // Pauses wait for <scratch>/go-<name> (created by whoever takes the screenshots), at most 15 min.
 //   node deploy/e2e/run_lifecycle.mjs <scratch-dir> [--model haiku]
 import { createWriteStream, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answerApprovals, installDaemon, login, nodeOnline, record, roleBody, sql, startDaemon } from "./harness.mjs";
+import { REPORT, SPAWN_ONE, answerApprovals, devRun, installDaemon, login, nodeOnline, record, roleBody, sql, startDaemon, threadRuns } from "./harness.mjs";
 import { SSE, check, readEnv, sleep, solidPNG, waitFor } from "./lib.mjs";
 
 const dir = process.argv[2];
@@ -25,10 +26,10 @@ const log = createWriteStream(join(dir, "lifecycle-events.jsonl"), { flags: "a" 
 const ROLES = [
   { tier: "coordinator", role: "coordinator", title: "统筹", count: 1,
     instructions: "Keep replies to one sentence. When asked about an attached image, answer directly. For any change to the repository, call open_thread with a one-line brief; never do the work yourself." },
-  { tier: "lead", role: "lead", title: "组长", count: 1, can_delegate: true,
-    instructions: "Keep it minimal: call update_plan with one main task, then assign_task exactly one task to role dev with the full instruction. When the dev reports the task done, report in one sentence." },
+  { tier: "lead", role: "lead", title: "组长", count: 1, instructions: `${SPAWN_ONE} When you receive a [Permission request qN …] message, ` +
+    "call review_permission right away with decision ask_user and reason \"请用户确认\"." },
   { tier: "member", role: "dev", title: "开发", count: 1,
-    instructions: "Do exactly the assigned task with the Write tool, then call complete_task with a one-line summary. No extra files, no tests, no exploration." },
+    instructions: `Do exactly the instruction with the Write tool, git add and git commit it, then ${REPORT}. No extra files, no tests, no exploration.` },
 ];
 
 // ---- steps ----
@@ -96,12 +97,12 @@ async function liveThread(c, coord, sse) {
   state.threadNo = t.no;
   save();
   check(true, `coordinator opened thread #${t.no}: ${t.title}`);
-  const card = await waitFor("an approval card from the dev", async () => (await openCards(c)).find((q) => q.asker?.startsWith("dev")),
+  const run = await devRun(c, t.id, ["running"], { timeoutMs: 600_000, everyMs: 3000 });
+  const card = await waitFor("an approval card from the run", async () => (await openCards(c)).find((q) => q.asker === run.handle),
     { timeoutMs: 600_000, everyMs: 3000 });
-  check(true, `approval card waits: ${String(card.text).slice(0, 100)}`);
-  const view = await c.get(`/api/threads/${t.id}`);
-  const dev = view.members.find((m) => m.name.startsWith("dev"));
-  check(dev?.status?.state === "raising_hand", `the thread view shows the dev raising a hand (${view.members.map((m) => `${m.name}=${m.status?.state}`).join(" ")})`);
+  check(true, `approval card of ${run.handle} waits: ${String(card.text).slice(0, 100)}`);
+  const runs = await threadRuns(c, t.id);
+  check(runs.find((r) => r.id === run.id)?.status === "running", `the thread's agents list shows ${run.handle} running while its card waits (${runs.map((r) => `${r.handle}=${r.status}`).join(" ")})`);
   const statusRows = Number(sql(`SELECT count(*) FROM at_status_events WHERE project_id = '${state.projectId}'`));
   check(statusRows > 0, `${statusRows} rows in at_status_events for the project`);
   const streamed = sse.events.filter((e) => e.event === "status");
@@ -112,14 +113,13 @@ async function liveThread(c, coord, sse) {
   return t;
 }
 
-async function finishTask(c, t) {
+async function finishRun(c, t) {
   const answered = new Map();
-  await waitFor("dev completes the task", async () => {
+  const done = await waitFor("the dev run hands in", async () => {
     await answerApprovals(c, state.projectId, answered);
-    const tasks = (await c.get(`/api/threads/${t.id}/tasks`)) ?? [];
-    return tasks.find((x) => x.claimed_by?.startsWith("dev") && ["review", "merging", "done"].includes(x.status));
+    return (await threadRuns(c, t.id)).find((r) => r.def_name === "dev" && r.status === "completed");
   }, { timeoutMs: 600_000, everyMs: 4000 });
-  check(answered.size > 0, `answered ${answered.size} approval card(s); the dev completed its task`);
+  check(answered.size > 0, `answered ${answered.size} approval card(s); the run ${done.handle} handed in`);
 }
 
 async function archiveAndDelete(c, t) {
@@ -128,7 +128,8 @@ async function archiveAndDelete(c, t) {
   let v = await c.post(`/api/threads/${t.id}/archive`);
   check(v.status === "archived", "archive → archived");
   await waitFor("the thread's sessions close", async () =>
-    sql(`SELECT count(*) FROM at_agent_sessions s JOIN at_employees e ON e.id = s.employee_id WHERE s.thread_id = '${t.id}' AND s.state <> 'closed'`) === "0",
+    sql(`SELECT count(*) FROM at_agent_sessions s LEFT JOIN at_agent_runs r ON r.id = s.run_id
+      WHERE (s.thread_id = '${t.id}' OR r.thread_id = '${t.id}') AND s.state <> 'closed'`) === "0",
   { timeoutMs: 60_000 });
   check(true, "archiving closed every session of the thread");
   const listed = await c.get(`/api/projects/${state.projectId}/threads`);
@@ -141,8 +142,8 @@ async function archiveAndDelete(c, t) {
   const r = await c.raw("DELETE", `/api/threads/${t.id}`);
   check(r.status === 204, "DELETE /api/threads/{tid} → 204");
   check((await c.raw("GET", `/api/threads/${t.id}`)).status === 404, "the thread is gone (404)");
-  check(sql(`SELECT count(*) FROM at_threads WHERE id = '${t.id}'`) === "0" && sql(`SELECT count(*) FROM at_employees WHERE thread_id = '${t.id}'`) === "0",
-    "thread and employee rows removed");
+  check(sql(`SELECT count(*) FROM at_threads WHERE id = '${t.id}'`) === "0" && sql(`SELECT count(*) FROM at_employees WHERE thread_id = '${t.id}'`) === "0" &&
+    sql(`SELECT count(*) FROM at_agent_runs WHERE thread_id = '${t.id}'`) === "0", "thread, employee and run rows removed");
   await waitFor("the node purges the thread directory", async () => !existsSync(threadDir), { timeoutMs: 120_000 });
   check(true, "the node removed the thread directory");
 }
@@ -162,7 +163,7 @@ async function main() {
     save();
     await imageToCoordinator(c, coord);
     const t = await liveThread(c, coord, sse);
-    await finishTask(c, t);
+    await finishRun(c, t);
     await archiveAndDelete(c, t);
     await sleep(1000);
   } finally {

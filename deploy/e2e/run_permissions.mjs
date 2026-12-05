@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // Short real-Claude run for permission modes and lead review (deploy/e2e/up.sh first):
-// The dev is an ask role (逐条问), the only mode that still raises approval cards; the default
-// bypass is covered by run_bypass.mjs.
-//   1. the first write goes to the thread lead first, which allows it (the user never sees that card)
-//   2. (removed: auto mode no longer exists)
-//   3. a second one the lead hands over (ask_user) becomes the user's card, answered through the
-//      API, and the member finishes its task
+// The lead spawns one run of the role dev, an ask role (逐条问), the only mode that still raises
+// approval cards; the default bypass is covered by run_bypass.mjs. A run's requests always go to
+// its lead first.
+//   1. the run's first write goes to the thread lead, which allows it (the user never sees that card)
+//   2. a second one the lead hands over (ask_user) becomes the user's card, answered through the
+//      API, and the run hands in with report_result
 // Pauses wait for <scratch>/go-<name> ("running", "escalated"), at most 15 min, for screenshots.
 //   node deploy/e2e/run_permissions.mjs <scratch-dir> [--model haiku]
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { installDaemon, login, nodeOnline, roleBody, sql, startDaemon } from "./harness.mjs";
+import { REPORT, SPAWN_ONE, devRun, installDaemon, login, nodeOnline, roleBody, runMode, sql, startDaemon } from "./harness.mjs";
 import { check, readEnv, waitFor } from "./lib.mjs";
 
 const dir = process.argv[2];
@@ -29,17 +29,16 @@ const LEAD_RULE = "When you receive a [Permission request qN …] message, call 
 const ROLES = [
   { tier: "coordinator", role: "coordinator", title: "统筹", count: 1,
     instructions: "Keep replies to one sentence. For any request, call open_thread with the user's message copied verbatim as the brief; never do the work yourself." },
-  { tier: "lead", role: "lead", title: "组长", count: 1, can_delegate: true,
-    instructions: `Keep it minimal: call update_plan with one main task, then assign_task exactly one task to role dev whose instruction is the brief copied verbatim. When the dev reports the task done, report in one sentence. ${LEAD_RULE}` },
+  { tier: "lead", role: "lead", title: "组长", count: 1, instructions: `${SPAWN_ONE} ${LEAD_RULE}` },
   { tier: "member", role: "dev", title: "开发", count: 1, permission_mode: "ask",
-    instructions: "Follow the numbered steps exactly, one tool call per step, using the Write tool for every file (never Bash for writing). Then call complete_task with a one-line summary. No other files, no tests, no exploration." },
+    instructions: `Follow the numbered steps exactly, one tool call per step, using the Write tool for every file (never Bash for writing). Then ${REPORT}. No other files, no tests, no exploration.` },
 ];
 
 const brief = () => [
   "Do these steps in order:",
   `1. Write the file ${join(outside, "approved.txt")} containing exactly: approved by the lead`,
   `2. Write the file ${join(outside, "needs-user.txt")} containing exactly: approved by the user`,
-  "3. Call complete_task.",
+  `3. Then ${REPORT}.`,
 ].join("\n");
 
 async function setup(c) {
@@ -88,9 +87,7 @@ async function openThread(c, coord) {
   state.threadNo = t.no;
   save();
   check(true, `coordinator opened thread #${t.no}: ${t.title}`);
-  await waitFor("the dev's task is in progress", async () =>
-    ((await c.get(`/api/threads/${t.id}/tasks`)) ?? []).find((x) => x.claimed_by?.startsWith("dev") && x.status === "running"),
-  { timeoutMs: 600_000, everyMs: 3000 });
+  await devRun(c, t.id, ["running"], { timeoutMs: 600_000, everyMs: 3000 });
   await pause("running");
   return t;
 }
@@ -101,7 +98,7 @@ async function leadDecides(t) {
   check(a.by.startsWith("lead:") && a.answer === "allow", `lead review: ${a.id} ${a.tool} ${a.path} → ${a.answer} by ${a.by}`);
   check(a.audience === "lead" && !a.escalated, "the card the lead decided was never addressed to the user");
   await waitFor("approved.txt written", async () => existsSync(join(outside, "approved.txt")), { timeoutMs: 300_000 });
-  check(readFileSync(join(outside, "approved.txt"), "utf8").includes("approved by the lead"), "the member wrote approved.txt after the lead allowed it");
+  check(readFileSync(join(outside, "approved.txt"), "utf8").includes("approved by the lead"), "the run wrote approved.txt after the lead allowed it");
 }
 
 async function userDecides(c, t) {
@@ -112,11 +109,9 @@ async function userDecides(c, t) {
     `escalated: ${card.id} reached the user with ${review.by} 的理由 "${review.reason}"`);
   await pause("escalated");
   await c.post(`/api/conversations/${card.conversation_id}/questions/${card.id}/answer`, { answer: "allow" });
-  const done = await waitFor("the dev completes its task", async () =>
-    ((await c.get(`/api/threads/${t.id}/tasks`)) ?? []).find((x) => x.claimed_by?.startsWith("dev") && ["review", "merging", "done"].includes(x.status)),
-  { timeoutMs: 600_000, everyMs: 3000 });
-  check(readFileSync(join(outside, "needs-user.txt"), "utf8").includes("approved by the user"), "the member wrote needs-user.txt after the user allowed it");
-  check(true, `the member continued and completed ${done.id} (${done.status})`);
+  const done = await devRun(c, t.id, ["completed"], { timeoutMs: 600_000, everyMs: 3000 });
+  check(readFileSync(join(outside, "needs-user.txt"), "utf8").includes("approved by the user"), "the run wrote needs-user.txt after the user allowed it");
+  check(card.asker === done.handle, `the run ${done.handle} asked for both writes and handed in (${done.status})`);
   const final = approvals(t.id);
   check(final.length === 2 && final[1].by.startsWith("user:"), `exactly two approval requests in the thread: ${final.map((a) => `${a.path.split("/").pop()}=${a.answer}/${a.by.split(":")[0]}`).join(", ")}`);
   const feed = JSON.stringify(await c.get(`/api/threads/${t.id}/activity?limit=100`));
@@ -135,8 +130,9 @@ async function main() {
     check(true, `daemon online: ${node.version ?? ""}`);
     const coord = await c.get(`/api/projects/${state.projectId}/coordinator`);
     const t = await openThread(c, coord);
-    const mode = sql(`SELECT s.permission_mode FROM at_agent_sessions s JOIN at_employees e ON e.id = s.employee_id WHERE s.thread_id = '${t.id}' AND e.tier = 'member' LIMIT 1`);
-    check(mode === "default", `the dev's session opened in permission mode ${mode}`);
+    const run = await devRun(c, t.id, ["running"]);
+    const mode = runMode(run.id);
+    check(mode === "default", `the run ${run.handle}'s session opened in permission mode ${mode}`);
     await leadDecides(t);
     await userDecides(c, t);
   } finally {
