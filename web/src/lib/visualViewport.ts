@@ -8,6 +8,7 @@
 // (Keyboard plugin, resize "none") it covers the WebView and nothing shrinks; on Android the whole
 // WebView shrinks (innerHeight with it), so neither shows a gap between innerHeight and the visual viewport.
 import { HOST_DISPLAY_EVENT, hostDisplay, type HostKeyboard } from "./host";
+import { SLOP_PX } from "./edgeBack";
 import { SHORT_HEIGHT } from "./layout";
 
 /** The visible box while the keyboard is up, or null when the layout needs nothing. */
@@ -79,5 +80,60 @@ export function trackVisualViewport(win: Window = window): () => void {
     clearTimeout(settle);
     delete root.dataset.keyboardMoving;
     applyViewportBox(root, null);
+  };
+}
+
+// ---- Putting the keyboard away (iMessage, Telegram): a tap on the chat outside anything interactive, or a drag down
+// over it (iOS keyboardDismissMode onDrag; only downward, so reading on upward needs no care). Touch only, and only
+// while the keyboard is up, so the desktop and a hardware keyboard never notice. Pure: visualViewport.test.ts.
+
+/** A finger moving down this far over the chat (and more down than sideways) puts the keyboard away. */
+export const DISMISS_DRAG_PX = 32;
+/** Taps on these keep the keyboard: they do something of their own. */
+const INTERACTIVE =
+  "a[href], button, input, textarea, select, label, summary, video, audio, [contenteditable]:not([contenteditable='false']), [role=button], [role=link], [role=checkbox], [role=switch], [role=tab], [role=menuitem], [data-keep-keyboard]";
+
+export const keyboardUp = (doc: Document = document) => doc.documentElement.hasAttribute("data-keyboard");
+
+/** A tap (moved under the slop) on `target` puts the keyboard away; `selecting`: a text selection is open (the tap clears it). */
+export const tapDismissesKeyboard = (dx: number, dy: number, target: Element | null, selecting: boolean) =>
+  Math.abs(dx) < SLOP_PX && Math.abs(dy) < SLOP_PX && !selecting && !target?.closest(INTERACTIVE);
+
+export const dragDismissesKeyboard = (dx: number, dy: number) => dy >= DISMISS_DRAG_PX && dy > Math.abs(dx);
+
+/** Wires both gestures to `el` (a chat's scrolling box); returns the cleanup. */
+export function installKeyboardDismiss(el: HTMLElement, win: Window = window): () => void {
+  const doc = win.document;
+  let start: { x: number; y: number } | null = null;
+  const dismiss = () => {
+    start = null;
+    (doc.activeElement as HTMLElement | null)?.blur?.();
+  };
+  const onStart = (e: TouchEvent) => {
+    const t = e.touches[0];
+    start = e.touches.length === 1 && keyboardUp(doc) ? { x: t.clientX, y: t.clientY } : null;
+  };
+  const onMove = (e: TouchEvent) => {
+    const t = e.touches[0];
+    if (start && dragDismissesKeyboard(t.clientX - start.x, t.clientY - start.y)) dismiss();
+  };
+  const onEnd = (e: TouchEvent) => {
+    const t = e.changedTouches[0];
+    const from = start;
+    start = null;
+    if (!from || !t) return;
+    const selecting = win.getSelection()?.isCollapsed === false;
+    if (tapDismissesKeyboard(t.clientX - from.x, t.clientY - from.y, e.target as Element | null, selecting)) dismiss();
+  };
+  const cancel = () => (start = null);
+  el.addEventListener("touchstart", onStart, { passive: true });
+  el.addEventListener("touchmove", onMove, { passive: true });
+  el.addEventListener("touchend", onEnd);
+  el.addEventListener("touchcancel", cancel);
+  return () => {
+    el.removeEventListener("touchstart", onStart);
+    el.removeEventListener("touchmove", onMove);
+    el.removeEventListener("touchend", onEnd);
+    el.removeEventListener("touchcancel", cancel);
   };
 }
