@@ -7,9 +7,9 @@
 //            user message, which is held and arrives once after the restart. The dev resumes with the
 //            cut-turn note naming its last tool call, finishes and pushes; every message is in the
 //            transcripts once; Claude's resume answered the dangling tool_use as interrupted.
-//   sigkill  the same work, the daemon process is killed with SIGKILL mid-step (the launcher restarts
-//            it); the dev resumes and finishes; the credential helper answers the new session secret
-//            and refuses the old one.
+//   sigkill  the same work and mid-turn message; the daemon process is killed with SIGKILL mid-step (the
+//            launcher restarts it); the dev resumes, gets the message once and finishes; the credential
+//            helper answers the new session secret and refuses the old one.
 //   offline  the daemon is stopped, a message for the idle lead waits in the outbox past its expiry
 //            (expires_at moved back instead of waiting 10 minutes), the daemon comes back: the message
 //            is sent again under the same msg_id and reaches the lead once (G3).
@@ -176,16 +176,30 @@ function checkResume(item, t, after, k) {
   note(item, /中断前最后一步：Bash（/.test(text ?? "") && /seq 120|step1-/.test(text), "the note names the last tool call (Bash … seq 120)");
 }
 
-async function upgrade(c, st) {
-  const k = `u${tag()}`;
-  const t = await openThread(c, st, "upgrade mid-turn", k);
-  const dev = await inLongStep(t, k);
-  // A message for the dev pushed into its running turn.
+/** The lead passes the dev a message while its long step runs; returns the code word once it is in the dev's runtime. */
+async function pushMidTurn(c, t, k) {
   const mid = `MIDTURN-${tag()}`;
   await c.post(`/api/conversations/${t.id}/messages`, { content: `Pass this message to dev-1 with send_message, exactly: "${mid}: before step 3 also write midturn-${k}.txt containing ${mid}."` });
   await waitFor("the mid-turn message reaches the dev's runtime", async () =>
     sql(`SELECT 1 FROM at_messages WHERE conversation_id = '${t.id}' AND content LIKE '%${mid}%' AND role <> 'user' AND delivered_at IS NOT NULL LIMIT 1`),
   { timeoutMs: 300_000 });
+  return mid;
+}
+
+/** The mid-turn message survived the restart: acted on (its file pushed) and in the transcript once. */
+function checkMidTurn(item, done, devLines, mid, k) {
+  const file = gitShow(env.E2E_GIT_ROOT, "local/hello", done.branch, `midturn-${k}.txt`);
+  note(item, Boolean(file?.includes(mid)), `the mid-turn message was acted on (midturn-${k}.txt pushed)`);
+  const n = arrivals(devLines, mid);
+  note(item, n === 1, `mid-turn message in the dev's transcript ${n} time(s)`);
+}
+
+async function upgrade(c, st) {
+  const k = `u${tag()}`;
+  const t = await openThread(c, st, "upgrade mid-turn", k);
+  const dev = await inLongStep(t, k);
+  // A message for the dev pushed into its running turn.
+  const mid = await pushMidTurn(c, t, k);
   const lead = session(t.id, "lead");
   const before = now();
   const from = release(st.nodeId);
@@ -209,11 +223,8 @@ async function upgrade(c, st) {
   const done = await finished(c, t, k);
   note("1-upgrade", Boolean(done.pushed), `the dev finished (${done.task.id} ${done.task.status}) and pushed step2 to ${done.branch}`);
   note("3-mcp", true, "the dev called complete_task after the restart (platform MCP rebound)");
-  const midFile = gitShow(env.E2E_GIT_ROOT, "local/hello", done.branch, `midturn-${k}.txt`);
-  note("2-midturn", Boolean(midFile?.includes(mid)), `the mid-turn message was acted on (midturn-${k}.txt pushed)`);
   const devLines = transcript(session(t.id, "dev-1") ?? dev);
-  const n = arrivals(devLines, mid);
-  note("2-midturn", n === 1, `mid-turn message in the dev's transcript ${n} time(s)`);
+  checkMidTurn("2-midturn", done, devLines, mid, k);
   const leadLines = transcript(session(t.id, "lead") ?? lead);
   const m = arrivals(leadLines, drain);
   note("2-drain", m === 1, `held message in the lead's transcript ${m} time(s)`);
@@ -246,6 +257,7 @@ async function sigkill(c, st, launcher) {
   const k = `k${tag()}`;
   const t = await openThread(c, st, "sigkill mid-turn", k);
   const dev = await inLongStep(t, k);
+  const mid = await pushMidTurn(c, t, k);
   const old = credEnv(dev.id);
   note("3-cred", Boolean(old), `old session secret found for ${dev.id}`);
   const before = now();
@@ -265,7 +277,9 @@ async function sigkill(c, st, launcher) {
   const done = await finished(c, t, k);
   note("1-sigkill", Boolean(done.pushed), `the dev finished (${done.task.id} ${done.task.status}) and pushed step2 to ${done.branch}`);
   note("3-git", Boolean(done.pushed), "git push after the restart works");
-  const synthetic = interrupted(transcript(session(t.id, "dev-1") ?? dev));
+  const devLines = transcript(session(t.id, "dev-1") ?? dev);
+  checkMidTurn("2-midturn-sigkill", done, devLines, mid, k);
+  const synthetic = interrupted(devLines);
   note("4-interrupted", synthetic.length > 0, `SIGKILL: resume answered the dangling tool_use: ${JSON.stringify(synthetic.map((x) => x.content)).slice(0, 300)}`);
 }
 
