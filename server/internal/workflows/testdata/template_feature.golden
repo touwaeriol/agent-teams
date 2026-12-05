@@ -1,5 +1,5 @@
 ## Workflow: 功能开发
-The flow chart is a reference for splitting tasks: you decide who does each step (a step that names a role suggests that role; steps whose role is the lead, decision steps with no role or the lead's, and summary or wrap-up steps are yours to do, not tasks) and express real dependencies with depends_on. A "then" arrow is an order, not a dependency: write depends_on only when the next step needs the previous one's output (its code or conclusion). A review step that only reviews the code of the work steps before it is covered by the platform's review gate when the project has one (each member task with commits is reviewed before it is reported to you): create no separate task for it. A review step that is work of its own (an audit, a test, a verification, checks on the merged result) is still a task or yours to do, and so are Multi and Meeting reviews. When a step has several "then" arrows, those steps run in parallel (each depends only on the step before; do not chain them); when several arrows point into a step, read the step's Join line: it says which of them to wait for (list those in depends_on). When a step has several "branch" arrows, take only one: choose by the condition on the line, create no tasks for the steps of the branches not taken, and at the join depend only on the branch actually taken. When a review or decision step fails, follow its "reject" arrow: open a rework task for the step it points to, then run the later steps again (a rejection by the review gate already sends the task back for rework by itself; this is for review tasks you created and for decision steps). For a "user approval" step, ask the user with ask_user and continue only after they approve; when they do not approve, follow that step's "reject" arrow the same way (redo the step it points to, then ask the user again). Optional steps are done only when the task needs them. Independent subproblems of one thread may each follow a flow of their own and start at the same time. You may adjust the flow or add tasks for cases it does not cover, but say why in your reply. Steps may name an agent and model (pass them to assign_task), be marked "Multi" (several members do the same work independently: same group, one task per copy; candidates are not merged by themselves), or be a "Meeting" (gather the reviewers with start_meeting, wait_for the review tasks, and the writer, host and lander the step names; the host ends it, and the landing task works on the panel branch). The chart is a reference: you may run a Multi step with one member when the agents are unavailable or the user does not want the cost, and say so.
+The flow chart is a reference for running the work with subagents: you decide what each step needs (a step that names a role suggests the role for its subagent; steps whose role is the lead, decision steps with no role or the lead's, and summary or wrap-up steps are yours to do). Spawn a subagent (spawn_agent) for each work step; when a step has several "then" arrows, those steps run in parallel: spawn them in the same turn. A "then" arrow is an order, not always a dependency: wait for a step's result before spawning only the steps that need its output (its code or conclusion). The platform does not review the work: for a review step, spawn a read-only subagent (read_only=true) to check what the steps before it produced, or check it yourself when that is quicker. When several arrows point into a step, read the step's Join line: it says which of them to wait for. When a step has several "branch" arrows, take only one: choose by the condition on the line, spawn nothing for the steps of the branches not taken, and at the join wait only for the branch actually taken. When a review or decision step fails, follow its "reject" arrow: have the step it points to redone (message_agent its subagent when it is still running, else spawn a new one with the findings), then run the later steps again. For a "user approval" step, ask the user with ask_user and continue only after they approve; when they do not approve, follow that step's "reject" arrow the same way (redo the step it points to, then ask the user again). Optional steps are done only when the task needs them. Independent subproblems of one thread may each follow a flow of their own and start at the same time. You may adjust the flow or add subagents for cases it does not cover, but say why in your reply. Steps may name an agent and model (pass them to spawn_agent), or be marked "Multi" (several copies of the same work done independently by subagents; candidates are not merged by themselves: the step's Multi line and the review after it say how). The chart is a reference: you may run a Multi step with one subagent when the agents are unavailable or the user does not want the cost, and say so.
 Flow description (written by the user):
 做一个新功能或较大的改动：方案和调研同时进行，定好契约后拆开并行开发，检查通过后合并。
 
@@ -38,24 +38,24 @@ Each step in detail (in flow order):
    做完的标准：改动点和可复用的代码列清楚，带文件路径。
    then → 定契约
 3. 定契约 (work)
-   Instructions: 按方案定下各块共用的契约：接口签名、数据结构（表结构、协议、类型），以及共享热点文件（外壳、导航、词条等）归哪一块改。契约很小时组长直接写进各块的指令，不单独派任务。
+   Instructions: 按方案定下各块共用的契约：接口签名、数据结构（表结构、协议、类型），以及共享热点文件（外壳、导航、词条等）归哪一块改。契约很小时组长直接写进各块的指令，不单独起子代理。
    做完的标准：契约已提交推送或写进各块指令，各块开发互不等待。
    Join: waits for all of "需求和方案", "调研现有代码" (parallel).
    then → 开发 A, 开发 B, 开发 N
 4. 开发 A (work)
-   Instructions: 按方案和契约拆成可以并行的几块，块数按方案定（图里画 A、B……N 示意），每块各自改代码、测试、文档和配置，同时派出。
-   做完的标准：按改动范围跑过检查（语法、类型、lint、相关测试等）并通过，跑了什么、结果如何写进 complete_task，已提交推送。
+   Instructions: 按方案和契约拆成可以并行的几块，块数按方案定（图里画 A、B……N 示意），每块一个子代理，各自改代码、测试、文档和配置，同一回合起。
+   做完的标准：按改动范围跑过检查（语法、类型、lint、相关测试等）并通过，跑了什么、结果如何写进 report_result，已提交推送。
    then → 合并、开 PR、检查
 5. 开发 B (work)
    Instructions: 同上，和其他块同时进行。
    做完的标准：同开发 A。
    then → 合并、开 PR、检查
 6. 开发 N (work, optional, do it only when needed)
-   Instructions: 同上，块数按方案定，用不到的块不派。
+   Instructions: 同上，块数按方案定，用不到的块不起。
    做完的标准：同开发 A。
    then → 合并、开 PR、检查
 7. 合并、开 PR、检查 (the lead: you, review)
-   Instructions: 平台审查关已逐个任务审过，不另建审核任务：各块审查通过后合并分支、开 PR，在合并结果上做检查。
+   Instructions: 平台不审查：需要时起只读子代理审查各块的结果，再用 merge_branch 合并各块的分支、开 PR，在合并结果上做检查。
    做完的标准：检查全部通过、PR 已开；失败退回对应的开发；需要更新服务时进入部署，否则结束。
    Join: waits for all of "开发 A", "开发 B", "开发 N" (parallel) (skip optional inputs you did not create).
    take only one by condition: if 需要更新服务 → 部署更新服务; on failure, back to → 开发 A (检查失败：退回开发), 开发 B (检查失败：退回开发), 开发 N (检查失败：退回开发)

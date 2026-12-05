@@ -1,9 +1,9 @@
-// Several members on one step (#93 design §7, §8): the agent choices, a meeting's attendees, the
-// join badge, the cost hint and the 插入多人会审 template. Pure, unit-tested in panel.test.ts.
+// Several members on one step (#93 design §7, §8): the agent choices, the join badge, the cost
+// hint and the 插入多人会审 template. Pure, unit-tested in panel.test.ts.
 import { $t } from "@/i18n";
 import type { FlowDraft, FlowEdge, FlowStep, RoleView } from "@/api/views";
 import { RUNTIME_SPECS, runtimeLabel } from "@/lib/runtimes";
-import { LEAD, layout, newStepId, type FlowDirection } from "./flow";
+import { layout, newStepId, type FlowDirection } from "./flow";
 import type { Join } from "./join";
 
 export const MIN_COPIES = 2;
@@ -35,16 +35,7 @@ export function agentTag(s: Pick<FlowStep, "agent" | "model">, choices: AgentCho
 /** How many members do a step: its Multi count, else one. */
 export const copies = (s: FlowStep | undefined) => s?.multi?.count ?? 1;
 
-const into = (f: Flow, id: string) => (f.edges ?? []).filter((e) => e.to === id && (e.kind ?? "next") !== "reject").map((e) => e.from);
 const stepOf = (f: Flow, id: string) => (f.steps ?? []).find((s) => s.id === id);
-
-/** A meeting's attendees: the review steps arrowing into it, each with how many members do it. */
-export function attendees(f: Flow, meeting: string): { step: FlowStep; count: number }[] {
-  return into(f, meeting)
-    .map((id) => stepOf(f, id))
-    .filter((s): s is FlowStep => s?.kind === "review")
-    .map((step) => ({ step, count: copies(step) }));
-}
 
 /** The badge on a join and what each case waits for (hover). */
 export function joinBadge(j: Join, name: (id: string) => string): { label: string; tip: string[] } {
@@ -74,31 +65,11 @@ export interface Estimate {
   times: number;
 }
 
-/**
- * A meeting's area: the copies of the work its reviews check, the reviews, one meeting task per
- * attendee and the landing task with its gate, against doing it alone (one task and its review). A
- * Multi step outside a meeting: its copies, against one. Other steps: none.
- */
+/** A Multi step's cost: its copies, against one; other steps: none. */
 export function estimate(f: Flow, id: string): Estimate | undefined {
   const s = stepOf(f, id);
-  if (s?.kind === "meeting") {
-    const reviews = attendees(f, id);
-    const work = new Set(reviews.flatMap((r) => into(f, r.step.id)).filter((w) => stepOf(f, w)?.kind === "work"));
-    const exec = [...work].reduce((n, w) => n + copies(stepOf(f, w)), 0);
-    const rev = reviews.reduce((n, r) => n + r.count, 0);
-    const tasks = exec + rev * 2 + 2;
-    return { tasks, times: Math.round(tasks / 2) };
-  }
-  return s?.multi && !inMeetingArea(f, id) ? { tasks: s.multi.count, times: s.multi.count } : undefined;
+  return s?.multi ? { tasks: s.multi.count, times: s.multi.count } : undefined;
 }
-
-const outOf = (f: Flow, id: string) => (f.edges ?? []).filter((e) => e.from === id && (e.kind ?? "next") !== "reject").map((e) => stepOf(f, e.to));
-
-const toMeeting = (f: Flow, id: string) => outOf(f, id).some((t) => t?.kind === "meeting");
-
-/** A step a meeting's hint already counts: a review into a meeting, or work such a review checks. */
-const inMeetingArea = (f: Flow, id: string) =>
-  toMeeting(f, id) || (stepOf(f, id)?.kind === "work" && outOf(f, id).some((t) => t?.kind === "review" && toMeeting(f, t.id)));
 
 /** 插入多人会审: how many copies on which agents, cross reviews or everyone reviews all. */
 export interface PanelOptions {
@@ -124,7 +95,8 @@ const letter = (i: number) => String.fromCharCode(65 + i);
 
 /**
  * The template spread into plain steps (§7.3): one work step per copy, its reviews (cross: one
- * per copy; all: each reviewer checks every copy), a meeting that merges them, laid out again.
+ * per copy; all: each reviewer checks every copy), a merge step that lands the best candidate with
+ * the others' strengths, laid out again.
  * from: the step the copies start after (its arrows lead to each copy).
  */
 export function insertPanel(d: FlowDraft, o: PanelOptions, dir: FlowDirection, from?: string): FlowDraft {
@@ -142,31 +114,16 @@ export function insertPanel(d: FlowDraft, o: PanelOptions, dir: FlowDirection, f
   const reviewers = o.mode === "cross" ? o.count : o.reviewers;
   const reviews = Array.from({ length: reviewers }, (_, i) => add({ name: $t("审核 {x}", { x: letter(i) }), kind: "review", role: o.reviewRole, instructions: "", ...pick(o.reviewAgents[i]) }));
   reviews.forEach((r, i) => (o.mode === "cross" ? [work[i]!] : work).forEach((w) => link(w, r)));
-  const meeting = add({ name: $t("会议合并"), kind: "meeting", role: "", instructions: "", meet: o.role ? { lander: o.role } : {} });
-  reviews.forEach((r) => link(r, meeting));
+  const merge = add({ name: $t("合并"), kind: "work", role: o.role, instructions: $t("以评分最高的候选为底，吸收其他候选的长处，合进讨论串分支") });
+  reviews.forEach((r) => link(r, merge));
   return { ...d, steps: layout(steps, edges, dir), edges };
 }
 
-/** The writer and host choices of a meeting: its attendee steps; the host may also be the lead. */
-export function meetChoices(f: Flow, meeting: string): { writers: AgentChoice[]; hosts: AgentChoice[] } {
-  const writers = attendees(f, meeting).map((a) => ({ value: a.step.id, label: a.step.name }));
-  return { writers, hosts: [...writers, { value: LEAD, label: $t("组长") }] };
-}
-
-/** The lander choices: the lead decides, a role, or whoever did a work step of the flow. */
-export function landerChoices(f: Flow, roles: { value: string; label: string }[]): AgentChoice[] {
-  const members = roles.filter((r) => r.value !== LEAD);
-  const work = (f.steps ?? []).filter((s) => s.kind === "work" || !s.kind).map((s) => ({ value: s.id, label: $t("“{step}”的执行人", { step: s.name }) }));
-  return [{ value: "", label: $t("组长决定") }, ...members, ...work];
-}
-
-/** The kind's own fields kept when a step changes kind: Multi on work and review, Meet on meetings. */
+/** The kind's own fields kept when a step changes kind: Multi on work and review. */
 export function kindPatch(s: FlowStep, kind: NonNullable<FlowStep["kind"]>): Partial<FlowStep> {
-  const noOne = kind === "approval" || kind === "meeting"; // the lead asks the user / the reviewers meet
   return {
     kind,
-    ...(noOne ? { role: "", agent: undefined, model: undefined } : {}),
+    ...(kind === "approval" ? { role: "", agent: undefined, model: undefined } : {}), // the lead asks the user
     multi: kind === "work" || kind === "review" ? s.multi : undefined,
-    meet: kind === "meeting" ? (s.meet ?? {}) : undefined,
   };
 }

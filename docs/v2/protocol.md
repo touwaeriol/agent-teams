@@ -100,6 +100,8 @@
 
 `features` 含 `usage` 表示守护进程会发 `node.usage`，也能处理 `node.usage_refresh`（§9.1）。
 
+`features` 含 `agent_runs` 表示守护进程接受子代理 run 的分支 `refs/heads/thread/<no>/agent/a<n>`（§7.3 `git.push`）；写分支的 run 只调度到带这个特性的节点（[subagents.md](subagents.md) §3.1）。
+
 `features` 含 `runtime_status` 表示守护进程会持续检测各 CLI 的安装和登录状态并发 `node.runtimes`，也能处理 `node.runtimes_refresh`（§9.2）；控制台以 `node.runtimes` 为准，`hello.runtimes` 只作为没有这个特性的旧守护进程的兜底。
 
 `features` 含 `ssh_gateway` 表示守护进程能接远程服务器（§8.1）：认得 `session.open` 的 `ssh_servers`，会发 `ssh.cert_request`，能处理 `ssh.servers_update`。这样的守护进程还可以带 `"ssh_client": {"version": "OpenSSH_9.6p1"}`（`ssh -V` 的结果，找不到 ssh 就不带）。
@@ -180,7 +182,7 @@
                                                    // model 可为 ""（交给 agy 自己选），否则用 session/set_config_option 设模型（`agy models` 式带档位的 id 拆成 model + thought_level）；approval：ask = agy 的 session/request_permission 转成 approval.request，auto = 守护进程就地放行（bypass 岗位）；
                                                    // read_only = true（只读岗位，如审查员）：按 ACP ToolCall.kind 拒绝 edit/delete/move，execute/read/search/fetch/think 放行（命令不受限制，可以通过命令写文件）；
                                                    // system_append 放进 session/new（恢复时 session/resume、session/load 也带，后传的覆盖先前的）的 `_meta.antigravity.systemPrompt.append`。Antigravity 不能当统筹，可以当组长（组长和只读岗位下发 `read_only: true` 和 `approval: "auto"`）。
-  "platform_tools": [ {"name": "complete_task", "description": "…", "input_schema": {…}, "blocking": false}, … ],
+  "platform_tools": [ {"name": "report_result", "description": "…", "input_schema": {…}, "blocking": false}, … ],
   "env": {"LANG": "C.UTF-8"},                      // 额外的非秘密环境；守护进程自己加 PATH/HOME/MCP_TOOL_TIMEOUT/git 凭证变量
   "git_credentials": true,                         // 是否装 credential helper 与 gh 包装
   "ssh_servers": [{"name": "prod"}],               // 岗位被授权的远程服务器（§8.1，双方都有 ssh_gateway 时才带）
@@ -483,7 +485,7 @@ Antigravity（`source: "antigravity_permission"`）：`tool_name` 按 ACP ToolCa
 
 每个仓库一个作业。带 `unchanged_against` 时守护进程先同步镜像，HEAD 在这些分支（不存在的忽略）之外没有提交就不推送，回 `git.result {job_id, ok: true, unchanged: true, head_sha}`：员工没改这个仓库。
 
-平台替员工推送成员分支走这个作业（`push_branch`、`complete_task`，architecture.md §8.1；员工也可以用自己的令牌直接 `git push` 非保护分支）。守护进程校验 `refspec` 的目标必须是 `refs/heads/thread/<thread_no>/<employee>`、不带 `+`（不强推，除非 body 里 `force_with_lease: "<sha>"`，只用于冲突修复后的成员分支）；用 `cred.request {job_id, purpose:"push"}` 取只对这一次作业有效的写令牌，经 `GIT_ASKPASS` 只传给这一个 `git push --no-verify` 子进程。结果 `git.result {job_id, ok, head_sha, error_code?}`，`error_code`：`rejected_non_ff|workflow_permission|auth_failed|refspec_not_allowed`。
+平台替员工推送分支走这个作业（`push_branch`、run 交付结果前的自动推送，architecture.md §8.1；员工也可以用自己的令牌直接 `git push` 非保护分支）。守护进程校验 `refspec` 的目标必须是 `refs/heads/thread/<thread_no>/<employee>`（`employee` 可以是 `agent/a<n>`，子代理 run 的分支）、不带 `+`（不强推，除非 body 里 `force_with_lease: "<sha>"`，只用于冲突修复后的成员分支）；用 `cred.request {job_id, purpose:"push"}` 取只对这一次作业有效的写令牌，经 `GIT_ASKPASS` 只传给这一个 `git push --no-verify` 子进程。结果 `git.result {job_id, ok, head_sha, error_code?}`，`error_code`：`rejected_non_ff|workflow_permission|auth_failed|refspec_not_allowed`。
 
 ### 7.4 `git.cleanup`（键：`job_id`）
 
@@ -615,7 +617,7 @@ v1 的协议 1（扁平的 `start`/`output`/`exit`/`cancel` 帧）和迁移期�
 
 ## 12. 时序示例
 
-### 12.1 领任务并干活
+### 12.1 领任务并干活（历史：#119 前的任务机制；子代理 run 的流程见 [subagents.md](subagents.md) §4）
 
 ```
 控制台                                         守护进程(cvp)

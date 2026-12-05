@@ -21,9 +21,6 @@ var ErrUpstreamOpen = errors.New("分支里带着还没合并的上游任务的�
 // seen holds the tasks this call queues: it breaks the recursion when two members' branches carry
 // each other, and an upstream in it is already on its way.
 func (e *Engine) upstreamsFirst(ctx context.Context, tx *core.Tx, t core.Thread, task core.Task, seen map[string]bool) error {
-	if task.TargetBranch != "" {
-		return nil // a panel branch carries no member branch
-	}
 	ups, err := core.BranchUpstreams(ctx, tx, t.ID, task.ClaimedBy, task.ID)
 	if err != nil {
 		return err
@@ -156,7 +153,7 @@ func (e *Engine) upstreamHold(ctx context.Context, t core.Thread, entry core.Mer
 		return "", false, nil
 	}
 	task, err := core.TaskByID(ctx, e.core.Pool, entry.ThreadID, *entry.TaskID)
-	if err != nil || task.TargetBranch != "" {
+	if err != nil {
 		return "", false, ignoreMissing(err)
 	}
 	ups, err := core.BranchUpstreams(ctx, e.core.Pool, t.ID, orDefault(task.ClaimedBy, entry.Employee), task.ID)
