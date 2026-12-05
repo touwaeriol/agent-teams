@@ -36,7 +36,7 @@ function makeTgz(code: string, lock?: string): { id: string; tgz: Buffer; sha256
 }
 
 function fakeSessions(turns = 0) {
-  return { turns, drained: 0, undrained: 0, drain() { this.drained++; }, undrain() { this.undrained++; }, busyTurns() { return this.turns; } };
+  return { turns, drained: 0, undrained: 0, drain() { this.drained++; }, undrain() { this.undrained++; }, drainBlockers() { return this.turns; } };
 }
 
 function setup(opts: { turns?: number; tgz?: Buffer } = {}) {
@@ -117,7 +117,7 @@ describe("Updater", () => {
     await until(() => t.sent.some((s) => s.phase === "failed"), 3000);
     const failed = t.sent.find((s) => s.phase === "failed")!;
     expect(failed).toMatchObject({ ok: false, version: rel.id, active_turns: 1 });
-    expect(failed.error).toMatch(/^drain_timeout: 1 秒后仍有 1 个回合在跑/);
+    expect(failed.error).toMatch(/^drain_timeout: 1 秒后仍有 1 项工作在进行/);
     expect(t.sessions.undrained).toBe(1);
     expect(t.u.busy).toBe(false);
     await new Promise((r) => setTimeout(r, 30));
@@ -128,6 +128,17 @@ describe("Updater", () => {
     t.sessions.turns = 0;
     t.u.handle({ version: rel.id, sha256: rel.sha256 });
     await until(() => t.exits.length > 0);
+  });
+
+  it("switches anyway after deadline_s with on_deadline now (the running turns are cut and resume after the restart)", async () => {
+    const rel = makeTgz("new();");
+    const t = setup({ tgz: rel.tgz, turns: 1 });
+    t.u.handle({ version: rel.id, sha256: rel.sha256, deadline_s: 1, on_deadline: "now" });
+    await until(() => t.exits.length > 0, 3000);
+    expect(t.exits).toEqual([75]);
+    expect(t.layout.target("current")).toBe(rel.id);
+    expect(t.sessions.undrained).toBe(0);
+    expect(t.sent.map((s) => s.phase)).toEqual(["staging", "draining", "restarting"]);
   });
 
   it("cancel during the drain undrains and keeps the running release", async () => {

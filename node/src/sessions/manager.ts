@@ -47,6 +47,8 @@ export interface ManagerDeps {
   onTurnEnd?: (s: { id: string; gen: number; spec: SessionOpen; absCwd: string }) => void;
   /** The console takes session.context (welcome.features has context_detail). */
   contextDetail?: () => boolean;
+  /** Git jobs running now (a drain waits for them). */
+  gitRunning?: () => number;
   /** Called whenever a session's driver stops (closed, parked, crashed): per-driver secrets such as the SSH key are dropped. */
   onDriverGone?: (sessionId: string) => void;
   log: Logger;
@@ -199,9 +201,20 @@ export class SessionManager implements SessionHost {
     return [];
   }
 
-  /** Opens the sessions deferred by a drain (after undrain, or loaded after a restart); the replies go out as messages. */
+  /**
+   * After a drain (undrain, or loaded after the update's restart): opens the deferred sessions (the
+   * replies go out as messages), then delivers the messages held for released ones, in order.
+   */
   openDeferred(): void {
-    for (const s of [...this.sessions.values()]) if (s.deferred) void this.openOne(s);
+    const all = [...this.sessions.values()];
+    for (const s of all) if (s.deferred) void this.openOne(s);
+    for (const s of all) if (s.released && s.held.length) this.releaseHeld(s);
+  }
+
+  private releaseHeld(s: Session): void {
+    const queue = s.held.splice(0);
+    this.persist(s);
+    void this.deliverQueued(s, queue);
   }
 
   private async openOne(s: Session): Promise<void> {
@@ -341,11 +354,31 @@ export class SessionManager implements SessionHost {
 
   private async deliver(s: Session, body: SessionSend): Promise<Reply[]> {
     this.checkCurrent(s);
-    if (!s.released) {
+    if (this.holds(s)) {
       s.held.push(body);
-      if (s.deferred) this.persist(s); // a deferred session's held messages survive the update's restart
+      if (s.deferred || s.released) this.persist(s); // held for a drain: survives the update's restart
       return [];
     }
+    s.delivering++;
+    try {
+      return await this.hand(s, body);
+    } finally {
+      s.delivering--;
+    }
+  }
+
+  /**
+   * Messages wait in held until release, and while the node drains unless the session's turn holds
+   * the drain up (it takes the message, after any held before it). An idle session would start a
+   * turn; a turn the drain may cut (waiting on an approval or a resumable tool) would lose it.
+   */
+  private holds(s: Session): boolean {
+    if (!s.released) return true;
+    return this.draining && (s.held.length > 0 || !this.turnBlocksDrain(s));
+  }
+
+  /** Downloads the message's files and hands it to the runtime (started or resumed for it). */
+  private async hand(s: Session, body: SessionSend): Promise<Reply[]> {
     s.sends++;
     if (body.anchor !== undefined) this.setAnchor(s, body.anchor);
     if (await this.alreadyDelivered(s, body.msg_id)) return [delivered(s, body.msg_id)];
@@ -636,9 +669,22 @@ export class SessionManager implements SessionHost {
     this.openDeferred();
   }
 
-  /** Turns running now; a turn waiting on the user (approval or question card) does not count (it survives a restart). */
-  busyTurns(): number {
-    return [...this.sessions.values()].filter((s) => s.driver?.busy && this.approvals.pendingFor(s.id).length === 0).length;
+  /**
+   * What an update's drain waits for: running git jobs, messages being delivered (downloads, waiting
+   * for a slot) and running turns. A turn waiting only on an approval or on resumable platform tools
+   * does not count: it survives a restart (the console hands the answer over as a message).
+   */
+  drainBlockers(): number {
+    let n = this.d.gitRunning?.() ?? 0;
+    for (const s of this.sessions.values()) if (s.delivering > 0 || this.turnBlocksDrain(s)) n++;
+    return n;
+  }
+
+  private turnBlocksDrain(s: Session): boolean {
+    if (!s.driver?.busy || this.approvals.pendingFor(s.id).length > 0) return false;
+    const tools = this.tools.pendingTools(s.id);
+    const resumable = new Set(s.spec.platform_tools.filter((t) => t.resumable).map((t) => t.name));
+    return tools.length === 0 || !tools.every((t) => resumable.has(t));
   }
 
   report(): { sessions: SessionReportItem[] } {
@@ -805,7 +851,7 @@ export class SessionManager implements SessionHost {
       s.taskAnchor = rec.anchor ?? "";
       s.pdfBudget = rec.pdf_budget ?? null;
       s.deferred = !!rec.deferred;
-      s.held = rec.deferred?.held ?? [];
+      s.held = rec.deferred?.held ?? rec.held ?? [];
       s.absCwd = resolveInRoot(this.d.root, rec.spec.cwd);
       this.sessions.set(s.id, s);
       this.failCompactions(s, rec.compacting ?? []);

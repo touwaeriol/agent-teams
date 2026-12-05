@@ -545,6 +545,60 @@ describe("daemon with a fake console", () => {
       await releaseAndExpectDelivered("s_DRR");
     });
 
+    const sessions = () => (h.daemon as unknown as { sessions: { drainBlockers(): number } }).sessions;
+    async function holdWhileDraining(id: string) {
+      await openAndRelease(id);
+      h.console.command("session.send", { session_id: id, msg_id: `m_${id}_0`, text: "before" });
+      await h.console.waitType("session.delivered", (b) => b.msg_id === `m_${id}_0`);
+      await h.console.waitType("session.event", (b) => b.kind === "turn_ended" && b.session_id === id);
+      h.console.command("node.drain", { deadline_s: 600 });
+      for (const n of [1, 2]) h.console.command("session.send", { session_id: id, msg_id: `m_${id}_${n}`, text: `held ${n}` });
+      await new Promise((r) => setTimeout(r, 200));
+      expect(h.console.ofType("error")).toEqual([]);
+      expect(h.console.ofType("session.delivered").map((f) => f.body.msg_id)).toEqual([`m_${id}_0`]);
+      expect(h.log.prompts).toEqual(["before"]);
+    }
+    async function expectHeldDelivered(id: string) {
+      await h.console.waitType("session.delivered", (b) => b.msg_id === `m_${id}_2`);
+      expect(h.console.ofType("session.delivered").map((f) => f.body.msg_id)).toEqual([`m_${id}_0`, `m_${id}_1`, `m_${id}_2`]);
+      expect(h.log.prompts.slice(-2)).toEqual(["held 1", "held 2"]);
+    }
+
+    it("holds messages for an idle session instead of starting a turn; an abandoned update delivers them in order", async () => {
+      h = await startHarness();
+      await holdWhileDraining("s_HI");
+      expect(sessions().drainBlockers()).toBe(0);
+      undrain();
+      await expectHeldDelivered("s_HI");
+    });
+
+    it("keeps messages held for an idle session across the update's restart and delivers them in order", async () => {
+      h = await startHarness();
+      await holdWhileDraining("s_HR");
+      await h.restart();
+      await expectHeldDelivered("s_HR");
+    });
+
+    it("a turn waiting only on a resumable platform tool does not hold the drain up; other tools do", async () => {
+      h = await startHarness();
+      const tools = (resumable: boolean) => claudeOpen("x").platform_tools.map((t) => (t.name === "ask_lead" ? { ...t, resumable } : t));
+      await openAndRelease("s_RT", { platform_tools: tools(true) });
+      await openAndRelease("s_NR", { platform_tools: tools(false) });
+      for (const id of ["s_RT", "s_NR"]) h.console.command("session.send", { session_id: id, msg_id: `m_${id}`, text: 'use ask_lead {"question":"which db?"}' });
+      await h.console.waitFor(() => h.console.ofType("tool.call").length === 2, 5000, "tool calls");
+      expect(sessions().drainBlockers()).toBe(1);
+      // The drain may cut the waiting turn: a message for it is held, not handed to the runtime.
+      h.console.command("node.drain", { deadline_s: 600 });
+      h.console.command("session.send", { session_id: "s_RT", msg_id: "m_s_RT_held", text: "while waiting" });
+      await new Promise((r) => setTimeout(r, 200));
+      expect(h.console.ofType("session.delivered").map((f) => f.body.msg_id)).not.toContain("m_s_RT_held");
+      expect(h.log.prompts).not.toContain("while waiting");
+      const rt = h.console.ofType("tool.call").find((f) => f.body.session_id === "s_NR")!;
+      h.console.command("tool.result", { session_id: "s_NR", call_id: rt.body.call_id, ok: true, content: [{ type: "text", text: "pg" }] });
+      await h.console.waitType("session.event", (b) => b.kind === "turn_ended" && b.session_id === "s_NR");
+      expect(sessions().drainBlockers()).toBe(0);
+    });
+
     it("opens normally again after undrain", async () => {
       h = await startHarness();
       h.console.command("node.drain", { deadline_s: 600 });
