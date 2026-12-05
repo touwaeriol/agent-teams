@@ -4,12 +4,14 @@
 // (ChatFab; while cards wait, the chat's end keeps the buttons' height clear, also for scrolling to
 // the end). It also tracks which user turns are on screen, for the rail's and the outline's "you
 // are here", pausing while its page is hidden or deactivated. `lead` / `speaker` name the askers.
+// A tap or a drag down on it puts the on-screen keyboard away (installKeyboardDismiss).
 import { computed, ref, watch } from "vue";
 import { useQuestions } from "@/api/queries";
 import { useSubtreeActive } from "@/lib/active";
 import { useSingleColumn } from "@/components/shell/nav";
 import { pendingCards } from "@/lib/pending";
 import { cn } from "@/lib/utils";
+import { installKeyboardDismiss } from "@/lib/visualViewport";
 import ChatFab from "./ChatFab.vue";
 import ChatRail from "./ChatRail.vue";
 import { setVisibleTurns, turnsOnScreen } from "./state";
@@ -44,7 +46,9 @@ watch(
       if (el.firstElementChild) grow.observe(el.firstElementChild);
     }
     track();
+    const stopDismiss = installKeyboardDismiss(el);
     onCleanup(() => {
+      stopDismiss();
       el.removeEventListener("scroll", track);
       grow?.disconnect();
       cancelAnimationFrame(frame);

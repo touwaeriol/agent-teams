@@ -1,7 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HOST_DISPLAY_EVENT } from "./host";
-import { applyViewportBox, keyboardBox, KEYBOARD_MIN_PX, KEYBOARD_MOVE_MS, trackVisualViewport } from "./visualViewport";
+import {
+  applyViewportBox,
+  DISMISS_DRAG_PX,
+  dragDismissesKeyboard,
+  installKeyboardDismiss,
+  keyboardBox,
+  KEYBOARD_MIN_PX,
+  KEYBOARD_MOVE_MS,
+  tapDismissesKeyboard,
+  trackVisualViewport,
+} from "./visualViewport";
 
 const vv = (height: number, offsetTop = 0, scale = 1) => ({ height, offsetTop, scale });
 
@@ -161,5 +171,87 @@ describe("trackVisualViewport", () => {
     const stop = trackVisualViewport(Object.assign(new EventTarget(), { innerHeight: 800, visualViewport: null, document }) as unknown as Window);
     stop();
     expect(root.dataset.keyboard).toBeUndefined();
+  });
+});
+
+describe("putting the keyboard away", () => {
+  const html = (markup: string) => {
+    const host = document.createElement("div");
+    host.innerHTML = markup;
+    return host;
+  };
+
+  it("a tap on plain chat content dismisses, a tap on something interactive or a moved finger does not", () => {
+    const chat = html(`<p id="text">hi <a id="link" href="#">x</a></p><button><span id="inner">ok</span></button><div role="button" id="role">r</div><pre id="code">c</pre>`);
+    const at = (id: string) => chat.querySelector(`#${id}`);
+    expect(tapDismissesKeyboard(0, 0, at("text"), false)).toBe(true);
+    expect(tapDismissesKeyboard(3, -4, at("code"), false)).toBe(true);
+    expect(tapDismissesKeyboard(0, 0, chat, false)).toBe(true);
+    for (const id of ["link", "inner", "role"]) expect(tapDismissesKeyboard(0, 0, at(id), false)).toBe(false);
+    expect(tapDismissesKeyboard(0, 0, at("text"), true)).toBe(false);
+    expect(tapDismissesKeyboard(0, 20, at("text"), false)).toBe(false);
+  });
+
+  it("only a drag down past the threshold dismisses; reading on upward or swiping sideways does not", () => {
+    expect(dragDismissesKeyboard(0, DISMISS_DRAG_PX)).toBe(true);
+    expect(dragDismissesKeyboard(10, DISMISS_DRAG_PX + 20)).toBe(true);
+    expect(dragDismissesKeyboard(0, DISMISS_DRAG_PX - 1)).toBe(false);
+    expect(dragDismissesKeyboard(0, -200)).toBe(false);
+    expect(dragDismissesKeyboard(80, 40)).toBe(false);
+  });
+
+  describe("installKeyboardDismiss", () => {
+    const touch = (el: Element, type: string, x: number, y: number) => {
+      const point = { clientX: x, clientY: y, target: el };
+      const e = new Event(type, { bubbles: true }) as Event & { touches: unknown[]; changedTouches: unknown[] };
+      e.touches = type === "touchend" ? [] : [point];
+      e.changedTouches = [point];
+      el.dispatchEvent(e);
+    };
+    let stop = () => {};
+    afterEach(() => {
+      stop();
+      document.body.innerHTML = "";
+      delete document.documentElement.dataset.keyboard;
+    });
+    const setup = (keyboard: boolean) => {
+      document.body.innerHTML = `<div id="chat"><p id="msg">hello</p><button id="btn">b</button></div><textarea id="box"></textarea>`;
+      if (keyboard) document.documentElement.dataset.keyboard = "";
+      else delete document.documentElement.dataset.keyboard;
+      const box = document.getElementById("box") as HTMLTextAreaElement;
+      box.focus();
+      const chat = document.getElementById("chat") as HTMLElement;
+      stop = installKeyboardDismiss(chat);
+      return { box, chat, msg: document.getElementById("msg")!, btn: document.getElementById("btn")! };
+    };
+
+    it("blurs the message box on a tap on a message", () => {
+      const { box, msg } = setup(true);
+      touch(msg, "touchstart", 50, 50);
+      touch(msg, "touchend", 51, 50);
+      expect(document.activeElement).not.toBe(box);
+    });
+    it("blurs it once the finger has dragged down far enough", () => {
+      const { box, msg } = setup(true);
+      touch(msg, "touchstart", 50, 50);
+      touch(msg, "touchmove", 50, 60);
+      expect(document.activeElement).toBe(box);
+      touch(msg, "touchmove", 52, 50 + DISMISS_DRAG_PX);
+      expect(document.activeElement).not.toBe(box);
+    });
+    it("keeps it on a button tap, an upward scroll, and whenever the keyboard is not up", () => {
+      const { box, msg, btn } = setup(true);
+      touch(btn, "touchstart", 50, 50);
+      touch(btn, "touchend", 50, 50);
+      touch(msg, "touchstart", 50, 300);
+      touch(msg, "touchmove", 50, 100);
+      touch(msg, "touchend", 50, 100);
+      expect(document.activeElement).toBe(box);
+      stop();
+      const again = setup(false);
+      touch(again.msg, "touchstart", 50, 50);
+      touch(again.msg, "touchend", 50, 50);
+      expect(document.activeElement).toBe(again.box);
+    });
   });
 });
