@@ -346,7 +346,7 @@ func boundHoldReason(b core.TaskBinding) string {
 	if what == "" {
 		what = "模型 " + b.Model
 	}
-	return "任务绑定的 " + what + " 不是这个岗位启用的方案（组长可以 cancel_task 后换 agent 重派）"
+	return "任务绑定的 " + what + " 不是这个岗位启用的方案（组长可以 cancel_agent 后用别的 agent 重新 spawn_agent）"
 }
 
 // chooseNode is pickNode's rule over the candidate pairs' states; current is the employee's node

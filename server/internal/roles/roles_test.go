@@ -389,7 +389,7 @@ func TestReviewerHelperPresets(t *testing.T) {
 	}
 	rev, help := byRole["reviewer"], byRole["helper"]
 	if rev.Title != "审查员" || rev.Tier != Member || rev.Count != 3 || rev.Gate != "review" || rev.ReadOnly == nil || !*rev.ReadOnly ||
-		rev.Look.Accessory != "headset" || !strings.Contains(rev.Instructions, "platform_error") {
+		rev.Look.Accessory != "headset" || !strings.Contains(rev.Instructions, "report_result") || strings.Contains(rev.Instructions, "complete_task") {
 		t.Fatalf("reviewer preset %+v", rev)
 	}
 	if help.Title != "助手" || help.Tier != Member || help.Count != 3 || help.Gate != "" || help.ReadOnly == nil || *help.ReadOnly ||

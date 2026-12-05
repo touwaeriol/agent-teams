@@ -40,7 +40,6 @@ var (
 	ErrPlanOpen        = msg.Err("还有主任务没有完成")
 	ErrNoPR            = msg.Err("这个讨论串还没有 PR")
 	ErrNotInReview     = msg.Err("这个讨论串现在不在等待验收（PR 可能已经合并或关闭，或者讨论串已经回到进行中），请刷新后再看")
-	ErrTaskNotReady    = errors.New("任务还不能进合并队列（需要成员先 complete_task）")
 	ErrNotPushed       = errors.New("这个仓库没有可合并的改动")
 	ErrBadURL          = msg.Err("交付物链接必须是 http:// 或 https:// 开头的网址")
 	ErrPRKind          = msg.Err("PR 由平台在讨论串上自动跟踪，不是交付物，不能用 kind=pr 发布")
