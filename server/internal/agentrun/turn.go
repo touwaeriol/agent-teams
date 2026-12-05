@@ -149,12 +149,16 @@ var toQueue = map[string][]string{
 }
 
 // requeue puts a run no node can take now back in the queue (ch on its way out, note appended to
-// its instruction: a message it would have lost); Kick starts it again with the handoff brief.
+// its instruction: a message it would have lost), closing what is left of its session; Kick
+// starts it again with the handoff brief.
 func (e *Engine) requeue(ctx context.Context, tx *core.Tx, run core.AgentRun, ch core.RunChange, note string) (core.AgentRun, error) {
 	if note != "" {
 		if err := core.AppendRunInstruction(ctx, tx, run, note); err != nil {
 			return run, err
 		}
+	}
+	if err := e.sessions.CloseRunSession(ctx, tx, run, string(protocol.AgentErrorKindNodeLost)); err != nil {
+		return run, err
 	}
 	reason := "没有可用节点，等节点恢复后重开"
 	var err error
