@@ -82,7 +82,6 @@ DeliverySettings = {gates: {review, decision, merge_queue},   // #119 起不再�
                    ci: {mode, required, appear_timeout_s, timeout_s, on_missing},
                    merge_method: "squash"|"merge"|"rebase", approval_timeout_s: number|null,
                    notify_on_ask: boolean,          // “成员提问时通知我”：员工 ask_user / 审批卡片出现时发浏览器通知 + 用户事件流 notice（默认 true）
-                   approval_routing: "lead_first"|"user",  // 审批方式：组长先判断，拿不准再问我（默认）/ 全部问我（architecture.md §9.2）
                    lead_review_timeout_s: number}   // 组长判断时限，10–3600，默认 120；到期转给用户
 ThreadView      = {id, project_id, no, title, brief, status, queue_position: number|null, pause_reason: string, branch, base_branch /*旧字段*/, pr_number, pr_url, pr_state, summary,
                    merge_error: string|null,  // 验收后没能合并的原因（检查未通过/还在跑、冲突、没有权限…，中文可读）；accept、reject 和合并成功时清空

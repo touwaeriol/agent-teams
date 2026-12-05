@@ -530,7 +530,7 @@ describe("Project settings · 通用", () => {
   it("saves switches at once and the intro on blur", async () => {
     const project = {
       id: "p1", name: "Agent", icon: "", description: "旧简介", context: "", auto_resume: false, archived: false, coordinator_model: "", thread_model: "", thread_codex_model: "", thread_effort: "",
-      delivery: { approval_routing: "lead_first", lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash" },
+      delivery: { lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash" },
     };
     const spy = api([["PATCH", /\/api\/projects\/p1$/, project]]);
     const w = mountWith(GeneralSection, { project });
@@ -548,7 +548,7 @@ describe("Project settings · 通用", () => {
 const settingsProject = {
   id: "p1", name: "Agent", icon: "", description: "", context: "旧指令", auto_resume: false, archived: false, coordinator_model: "", thread_model: "", thread_codex_model: "", thread_effort: "",
   work_mode: "worktree", repos: [{ repo: "o/api", git_connection_id: "g1" }],
-  delivery: { approval_routing: "lead_first", lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash" },
+  delivery: { lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash" },
 };
 const brief = (name: string, description = "", by = "user") => ({ name, description, size: 3, updated_by: by, updated_at: new Date(Date.now() - 2 * 3600_000).toISOString() });
 

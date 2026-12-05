@@ -461,9 +461,9 @@ Claude 子进程                守护进程                      控制台     
 
 ### 9.2 审批路由：组长先判断
 
-只对 `ask` 岗位有意义（`bypass` 岗位不产生权限请求）；网页上只有用户的岗位里有 `ask` 成员时才显示这一项和“新讨论串默认全部放行”。项目设置“审批方式”（`delivery.approval_routing`）：`lead_first`（默认，“组长先判断，拿不准再问我”）或 `user`（“全部问我”）。
+只对 `ask` 岗位有意义（`bypass` 岗位不产生权限请求）；网页上只有用户的岗位里有 `ask` 成员时才显示这一项和“新讨论串默认全部放行”。子代理 run 的权限请求一律先交给组长，组长拿不准用 `review_permission(ask_user)` 转给用户；组长自己的请求直接问用户。原来的项目设置“审批方式”（`delivery.approval_routing`，可选“全部问我”）随常驻成员在 #119 退役，旧值保留在 JSON 里但不再读。
 
-- 策略 ⓪–④ 都没定下来的卡片，在 `lead_first` 下 `audience = 'lead'`，组长收到一条消息 `[Permission request q5 from dev-1 · t3]`，内容只有用户卡片上显示的东西（工具名、标题、说明、原因、命令或参数，参数截断到 2000 字），再无其他会话信息。用户的“等你处理”列表、讨论串的 `waiting` 状态都不算这些卡片。
+- 策略 ⓪–④ 都没定下来的卡片 `audience = 'lead'`，组长收到一条消息 `[Permission request q5 from dev-1 · t3]`，内容只有用户卡片上显示的东西（工具名、标题、说明、原因、命令或参数，参数截断到 2000 字），再无其他会话信息。用户的“等你处理”列表、讨论串的 `waiting` 状态都不算这些卡片。
 - 组长调用 `review_permission(request_id, decision, reason)`：`allow` / `deny` 直接 `approval.resolve`（`deny` 的理由发给成员）；`ask_user` 把卡片转给用户（`audience = 'user'`，卡片上写“组长 lead-1 拿不准：理由”）。
 - 谁能判断：卡片记下组长的员工 id（`detail.reviewer_id`），`review_permission` 只接受这个组长在本讨论串里调用（请求 id 按讨论串查找，成员没有这个工具，提出请求的人不能判断自己的请求）；`reply_to` 不能关闭权限请求。组长的判断、用户的回答和超时转交都先锁住卡片再检查 `status = 'open'` 和 `audience`，同一张卡片只会被定一次。
 - 直接给用户的情况：项目设置 `user`；请求来自组长自己（或没有讨论串的会话）；组长在 `lead_review_timeout_s`（默认 120 秒，可选 1/2/5/10 分钟）内没有判断（控制台每 15 秒扫一次）。

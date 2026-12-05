@@ -9,7 +9,7 @@
 //   node deploy/e2e/run_restart.mjs <scratch-dir> [--model haiku]
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { ASK_ME, installDaemon, login, nodeOnline, roleBody, sql, startDaemon } from "./harness.mjs";
+import { installDaemon, login, nodeOnline, roleBody, sql, startDaemon } from "./harness.mjs";
 import { check, readEnv, waitFor } from "./lib.mjs";
 
 const dir = process.argv[2];
@@ -39,7 +39,7 @@ async function setup(c) {
   await c.put("/api/roles", { roles: ROLES.map((r, i) => roleBody(r, i, model)) });
   const node = await c.post("/api/nodes", { name: `rc-e2e-restart-${Date.now() % 100000}` });
   const conn = await c.post("/api/git/connections", { name: `local-${Date.now() % 100000}`, token: "ghp_e2eToken" });
-  const project = await c.post("/api/projects", { name: `restart e2e ${Date.now() % 100000}`, delivery: ASK_ME,
+  const project = await c.post("/api/projects", { name: `restart e2e ${Date.now() % 100000}`,
     repos: [{ repo: "local/hello", git_connection_id: conn.id }] });
   check(true, `project ${project.id}, node ${node.node.id}, model ${model}`);
   return { projectId: project.id, nodeId: node.node.id, token: node.token };
