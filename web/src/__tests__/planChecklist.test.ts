@@ -6,6 +6,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import PlanChecklist from "@/components/app/plan/PlanChecklist.vue";
+import { planOpenOf, planOpenValue, planSummary } from "@/components/app/plan/fold";
 import { CircleDone, stepLook } from "@/components/app/plan/steps";
 import ThreadDetail from "@/components/app/thread/ThreadDetail.vue";
 import type { MainTaskView } from "@/api/views";
@@ -30,6 +31,22 @@ describe("currentStep", () => {
   });
   it("treats unknown statuses as todo", () => {
     expect(currentStep([step(1, "done"), step(2, "blocked")])?.id).toBe("m2");
+  });
+});
+
+describe("plan card folding (fold.ts)", () => {
+  it("the stored choice wins; without one compact folds and wider opens; old \"0\" folds", () => {
+    expect(planOpenOf(null, true)).toBe(false);
+    expect(planOpenOf(null, false)).toBe(true);
+    expect(planOpenOf("1", true)).toBe(true);
+    expect(planOpenOf("0", false)).toBe(false);
+    expect(planOpenOf("junk", true)).toBe(false);
+    expect([planOpenValue(true), planOpenValue(false)]).toEqual(["1", "0"]);
+  });
+  it("summarises progress with the current step, or 已完成 / 已结束", () => {
+    expect(planSummary([step(1, "done"), step(2, "done"), step(3, "doing", "部署"), step(4, "todo")])).toBe("2/4 · 当前：部署");
+    expect(planSummary([step(1, "done"), step(2, "done")])).toBe("2/2 · 已完成");
+    expect(planSummary([step(1, "done"), step(2, "failed")])).toBe("1/2 · 已结束");
   });
 });
 
@@ -74,37 +91,37 @@ describe("PlanChecklist", () => {
     expect(stepLook("nope").status).toBe("todo");
   });
 
-  it("folds to the current step with x/y and opens again", async () => {
+  it("folds to one line x/y · 当前：<step> and opens again", async () => {
     const w = mount(PlanChecklist, { props: { steps: plan } });
     expect(w.get("[data-plan-progress]").text()).toBe("1/6");
     await w.get("button").trigger("click");
     expect(w.emitted("update:open")).toEqual([[false]]);
     expect(rows(w)).toHaveLength(0);
-    expect(w.get("[data-current]").text()).toBe("第 2 步");
+    expect(w.get("[data-current]").text()).toBe("1/6 · 当前：第 2 步");
     expect(w.get("[data-current] svg").classes()).toContain("lucide-circle-ellipsis");
-    expect(w.get("[data-plan-progress]").text()).toBe("1/6");
-    expect(w.get("button").text()).toBe("展开");
+    expect(w.findAll("button")).toHaveLength(1);
+    expect(w.get("button").attributes("aria-expanded")).toBe("false");
     await w.get("button").trigger("click");
     expect(rows(w)).toHaveLength(6);
     expect(w.get("button").text()).toBe("收起");
   });
 
-  it("folded: first todo when nothing is doing; 全部完成 only when every step is done, else 已结束", async () => {
+  it("folded: one line x/y · 当前：<step>; 已完成 only when every step is done, else 已结束; tapping it opens", async () => {
     const w = mount(PlanChecklist, { props: { steps: [step(1, "done"), step(2, "todo"), step(3, "todo")], defaultOpen: false } });
-    expect(w.get("[data-current]").text()).toBe("第 2 步");
+    expect(w.get("[data-current]").text()).toBe("1/3 · 当前：第 2 步");
     expect(w.get("[data-current] svg").attributes("role")).toBe("img");
-    expect(w.get("[data-plan-progress]").text()).toBe("1/3");
+    expect(w.find("[data-plan-progress]").exists()).toBe(false);
     await w.setProps({ steps: [step(1, "done"), step(2, "done"), step(3, "skipped")] });
-    expect(w.get("[data-current]").text()).toBe("已结束");
+    expect(w.get("[data-current]").text()).toBe("2/3 · 已结束");
     expect(w.get("[data-current] svg").attributes()).toMatchObject({ role: "img", "aria-label": "已结束" });
-    expect(w.get("[data-plan-progress]").text()).toBe("2/3");
-    await w.setProps({ steps: [step(1, "done"), step(2, "failed")] });
-    expect(w.get("[data-current]").text()).toBe("已结束");
     await w.setProps({ steps: [step(1, "done"), step(2, "done")] });
-    expect(w.get("[data-current]").text()).toBe("全部完成");
+    expect(w.get("[data-current]").text()).toBe("2/2 · 已完成");
     const done = w.get("[data-current] svg");
     expect(done.attributes()).toMatchObject({ role: "img", "aria-label": "已完成" });
     expect(done.attributes("aria-hidden")).toBeUndefined();
+    await w.get("[data-current]").trigger("click");
+    expect(w.emitted("update:open")).toEqual([[true]]);
+    expect(rows(w)).toHaveLength(2);
     expect(w.get("[data-plan-progress]").text()).toBe("2/2");
   });
 
@@ -200,7 +217,7 @@ describe("PlanChecklist step limit", () => {
     await w.findAll("button").at(-1)!.trigger("click"); // fold the card
     await w.setProps({ steps: planOf(12, 3) });
     expect(rows(w)).toHaveLength(0);
-    expect(w.get("[data-current]").text()).toBe("第 4 步");
+    expect(w.get("[data-current]").text()).toBe("3/12 · 当前：第 4 步");
     expect(w.find("[data-plan-more]").exists()).toBe(false);
   });
 
@@ -249,13 +266,31 @@ describe("ThreadDetail plan card", { timeout: 15_000 }, () => {
     await flushPromises();
     await w.get("[data-plan-dock] button").trigger("click");
     expect(window.localStorage.getItem("at:plan-open:th_a")).toBe("0");
-    expect(w.get("[data-plan-dock] [data-current]").text()).toBe("第 1 步");
+    expect(w.get("[data-plan-dock] [data-current]").text()).toBe("0/2 · 当前：第 1 步");
     await w.setProps({ thread: thread(13, { id: "th_b", main_tasks: [step(1, "doing")] }) });
     expect(w.get("[data-plan-dock]").findAll("li")).toHaveLength(1);
     await w.setProps({ thread: thread(12, { id: "th_a", main_tasks: [step(1, "doing"), step(2, "todo")] }) });
     expect(w.find("[data-plan-dock] li").exists()).toBe(false);
     await w.get("[data-plan-dock] button").trigger("click");
-    expect(window.localStorage.getItem("at:plan-open:th_a")).toBeNull();
+    expect(window.localStorage.getItem("at:plan-open:th_a")).toBe("1");
+  });
+
+  it("starts folded on phones unless the thread was opened; old \"0\" still folds", async () => {
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    window.dispatchEvent(new Event("resize"));
+    try {
+      window.localStorage.setItem("at:plan-open:th_b", "1");
+      const w = mountDetail(thread(12, { id: "th_a", main_tasks: [step(1, "doing"), step(2, "todo")] }));
+      await flushPromises();
+      expect(w.find("[data-plan-dock] li").exists()).toBe(false);
+      expect(w.get("[data-plan-dock] [data-current]").text()).toBe("0/2 · 当前：第 1 步");
+      await w.setProps({ thread: thread(13, { id: "th_b", main_tasks: [step(1, "doing")] }) });
+      expect(w.get("[data-plan-dock]").findAll("li")).toHaveLength(1);
+    } finally {
+      window.innerWidth = width;
+      window.dispatchEvent(new Event("resize"));
+    }
   });
 
   it("remembers show-all per thread, and keeps it when the plan updates", async () => {

@@ -9,11 +9,13 @@ import { useAction } from "@/api/mutations";
 import { keys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import { useSubtreeActive } from "@/lib/active";
+import { usePane } from "@/lib/layout";
 import { readLocal, writeLocal } from "@/lib/persist";
 import { leadOf } from "@/lib/present";
 import { cn } from "@/lib/utils";
 import ChatViewport from "../outline/ChatViewport.vue";
 import ComposerTop from "../outline/ComposerTop.vue";
+import { planOpenKey, planOpenOf, planOpenValue } from "../plan/fold";
 import PlanChecklist from "../plan/PlanChecklist.vue";
 import type { ThreadViewId } from "../threadMenu";
 import ThreadViewDialog from "../threadviews/ThreadViewDialog.vue";
@@ -55,16 +57,18 @@ watch(
   { immediate: true },
 );
 
-// The plan card above the message box: folded or not is remembered per thread (open by default).
-const planKey = (tid: string) => `at:plan-open:${tid}`;
-const planOpen = ref(true);
+// The plan card above the message box: folded or not is remembered per thread; without a choice
+// phones start folded and wider windows open (fold.ts).
+const pane = usePane();
+const planStored = ref<string | null>(null);
+const planOpen = computed(() => planOpenOf(planStored.value, pane.value.pane === "compact"));
 // Long plans show 7 steps; 查看更多 (show all) is remembered per thread too (off by default).
 const planAllKey = (tid: string) => `at:plan-all:${tid}`;
 const planAll = ref(false);
 watch(
   () => props.thread.id,
   (tid) => {
-    planOpen.value = readLocal(planKey(tid)) !== "0";
+    planStored.value = readLocal(planOpenKey(tid));
     planAll.value = readLocal(planAllKey(tid)) === "1";
   },
   { immediate: true },
@@ -74,8 +78,8 @@ function setPlanAll(all: boolean) {
   writeLocal(planAllKey(props.thread.id), all ? "1" : null);
 }
 function setPlanOpen(open: boolean) {
-  planOpen.value = open;
-  writeLocal(planKey(props.thread.id), open ? null : "0");
+  planStored.value = planOpenValue(open);
+  writeLocal(planOpenKey(props.thread.id), planStored.value);
 }
 </script>
 
