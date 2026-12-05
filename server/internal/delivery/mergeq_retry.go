@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
@@ -41,42 +40,6 @@ func (e *Engine) effectiveCIRules(d core.Delivery) CIRules {
 		r.Timeout = e.ciTimeout()
 	}
 	return r
-}
-
-// projectRepoSlugs lists the repositories bound to a project, in project order.
-func (e *Engine) projectRepoSlugs(ctx context.Context, projectID string) []string {
-	p, err := e.orch.Project(ctx, projectID)
-	if err != nil {
-		return nil
-	}
-	out := make([]string, 0, len(p.Repos))
-	for _, r := range p.Repos {
-		if r.Repo != "" {
-			out = append(out, r.Repo)
-		}
-	}
-	return out
-}
-
-func (e *Engine) updateMerge(ctx context.Context, tx *core.Tx, id string, set map[string]any) (core.MergeEntry, error) {
-	out := make(map[string]any, len(set)+1)
-	for col, val := range set {
-		out[col] = store.Param(val)
-	}
-	out["updated_at"] = e.now().UTC()
-	if err := core.Changed(tx.Gorm(ctx).Table("at_merge_queue").Where("id = ?", id).Updates(out)); err != nil {
-		return core.MergeEntry{}, err
-	}
-	return core.MergeByID(ctx, tx, id)
-}
-
-// HasThreadBranch reports whether any repository of the thread already has its thread branch cut.
-func HasThreadBranch(ctx context.Context, q core.DB, threadID string) (bool, error) {
-	rows, err := core.ThreadRepos(ctx, q, threadID)
-	if err != nil {
-		return false, err
-	}
-	return slices.ContainsFunc(rows, func(r core.ThreadRepo) bool { return r.BranchCreated }), nil
 }
 
 // sweepStalePushes fails git.push commands that expired or never reported git.result within

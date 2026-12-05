@@ -272,20 +272,6 @@ func blockedTask(ctx context.Context, q DB, e Employee, threadID, taskID string)
 	return g, true, nil
 }
 
-// SessionThread returns the thread a live member session acts in (nil when closed or not a member).
-func SessionThread(sc SessionContext) *string {
-	if sc.Employee.Tier != "member" || sc.Session.State == "closed" {
-		return nil
-	}
-	if !sc.Employee.ProjectMember() {
-		return sc.Employee.WorkThreadID()
-	}
-	if sc.Session.ThreadID != nil {
-		return sc.Session.ThreadID
-	}
-	return sc.Employee.CurrentThreadID
-}
-
 // ProjectOwner returns the id of the user who owns a project.
 func ProjectOwner(ctx context.Context, q DB, projectID string) (string, error) {
 	p, err := take[struct{ UserID string }](q.Gorm(ctx).Table("at_projects").Select("user_id").Where("id = ?", projectID))
@@ -327,11 +313,6 @@ func NodeHasFeature(ctx context.Context, q DB, nodeID, feature string) (bool, er
 // measured against (shared-members.md §5.3).
 func RecordContext(ctx context.Context, tx *Tx, id string, used, max int) error {
 	return openSession(ctx, tx, id).Updates(map[string]any{"context_used": used, "context_max": max}).Error
-}
-
-// CountTaskBrief counts a task brief that reached the session (clear_after_tasks).
-func CountTaskBrief(ctx context.Context, tx *Tx, id string) error {
-	return openSession(ctx, tx, id).Update("tasks_done", gorm.Expr("tasks_done + 1")).Error
 }
 
 // LastContextWindow is the context window the employee's latest session of this runtime reported

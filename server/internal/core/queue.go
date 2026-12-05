@@ -63,16 +63,6 @@ func BindTask(ctx context.Context, q DB, e Employee) (Employee, error) {
 	return e, err
 }
 
-// PrevTaskModel is the model bound by the member's latest task before t (” none): a task
-// without a model after one with a model switches its session back (#93).
-func PrevTaskModel(ctx context.Context, q DB, e Employee, t Task) (string, error) {
-	var model string
-	err := q.Gorm(ctx).Raw(`SELECT x.model FROM at_tasks x JOIN at_threads th ON th.id = x.thread_id
-		WHERE th.project_id = ? AND x.claimed_by = ? AND NOT (x.conversation_id = ? AND x.id = ?) AND x.claimed_at IS NOT NULL
-		ORDER BY x.claimed_at DESC LIMIT 1`, e.ProjectID, e.Name, t.ConversationID, t.ID).Scan(&model).Error
-	return model, err
-}
-
 // WorkThreadOf is the thread an employee works in now: a lead's or legacy member's own thread;
 // for a project member the thread of its current task, else its current thread while that thread
 // has not ended or been archived (nil: none).
@@ -129,23 +119,6 @@ type IdleMember struct {
 // heldTask holds for a claimed or running task (alias x) of employee e: a legacy member's in its
 // own thread, a project member's in any going thread of the project.
 const heldTask = `x.claimed_by = e.name AND ` + busyTask + ` AND (x.thread_id = e.thread_id OR (e.thread_id IS NULL AND ` + staffOwned + `))`
-
-// IdleMembers lists a project's active members with no claimed or running task: project
-// members first, then the legacy members of active (running, waiting or review) threads, by role and instance.
-// Sessions or current_thread_id pointing at ended or archived threads are ignored.
-func IdleMembers(ctx context.Context, q DB, projectID string) ([]IdleMember, error) {
-	return rawAll[IdleMember](ctx, q, `SELECT e.*, COALESCE(e.thread_id, ct.id, st.id, '') AS thread,
-			CASE WHEN s.in_turn AND s.state = 'active' AND st.id IS NOT NULL THEN st.id ELSE '' END AS turn_thread
-		FROM at_employees e
-		LEFT JOIN LATERAL (SELECT a.thread_id, a.state, a.in_turn FROM at_agent_sessions a
-			WHERE a.employee_id = e.id AND a.state <> 'closed' LIMIT 1) s ON true
-		LEFT JOIN at_threads ct ON ct.id = e.current_thread_id AND ct.status NOT IN ('done','failed','archived')
-		LEFT JOIN at_threads st ON st.id = s.thread_id AND st.status NOT IN ('done','failed','archived')
-		WHERE e.project_id = $1 AND e.active AND e.tier = 'member'
-		AND (e.thread_id IS NULL OR e.thread_id IN (SELECT id FROM at_threads WHERE project_id = $1 AND status IN ('running','waiting','review')))
-		AND NOT EXISTS (SELECT 1 FROM at_tasks x WHERE `+heldTask+`)
-		ORDER BY e.thread_id NULLS FIRST, e.role, e.instance_no`, projectID)
-}
 
 // QueuedTask is a claimable task with what scoring it needs (shared-members.md §4.1). Task
 // holds the scheduling columns only (queuedCols): the claim loads the chosen row whole.
@@ -205,32 +178,6 @@ const BoundSQL = `(t.agent <> '' OR t.model <> '')`
 // queuedCols are the task columns a scheduling pass reads (alias t).
 const queuedCols = `t.conversation_id, t.id, t.thread_id, t.assignee, t.role, t.kind, t.status, t.depends_on, t.priority,
 	t.created_by, t.created_at, t.reserved_for, t.reserved_until, t.ready_at, t.downstream, t.agent, t.model`
-
-// ClaimableTasks lists the project's claimable tasks of the given roles (those of the idle
-// members): pending and ready (ready_at set: every dependency met), in a running, waiting or review
-// thread; the most urgent first (priority, critical path, readiness, creation), at most
-// QueueLimit per role (one busy role's backlog never hides another role's tasks).
-func ClaimableTasks(ctx context.Context, q DB, projectID string, roles []string) ([]QueuedTask, error) {
-	return rawAll[QueuedTask](ctx, q, `SELECT * FROM (SELECT `+queuedCols+`, th.only_roles,
-			(SELECT COALESCE(jsonb_agg(d.claimed_by), '[]'::jsonb) FROM jsonb_array_elements_text(t.depends_on) dep(id)
-				JOIN at_tasks d ON d.conversation_id = t.conversation_id AND d.id = dep.id) AS dep_workers,
-			(SELECT COALESCE(jsonb_agg(l.name), '[]'::jsonb) FROM at_employees l
-				WHERE l.project_id = th.project_id AND l.thread_id = t.thread_id) AS legacy,
-			CASE WHEN t.assignee = t.role THEN false ELSE `+NamedActive+` END AS named_active,
-			t.ready_at AS ready,
-			CASE WHEN t.created_by = 'platform' AND t.kind IN ('review','decision') THEN COALESCE((SELECT p.claimed_by
-				FROM at_tasks p WHERE p.conversation_id = t.conversation_id AND p.id = t.parent AND p.claimed_by <> ''
-				AND EXISTS (SELECT 1 FROM at_employees o WHERE o.project_id = th.project_id AND o.active AND o.tier = 'member'
-					AND o.role = t.role AND o.name <> p.claimed_by AND o.node_id IS NOT NULL
-					AND (o.thread_id = t.thread_id OR (o.thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM at_employees l
-						WHERE l.project_id = th.project_id AND l.thread_id = t.thread_id AND l.name = o.name))))), '')
-				ELSE '' END AS not_by,
-			row_number() OVER (PARTITION BY t.role ORDER BY t.priority, t.downstream DESC, t.ready_at, t.created_at) AS rank
-		FROM at_tasks t JOIN at_threads th ON th.id = t.thread_id
-		WHERE th.project_id = $1 AND `+ClaimingThread+` AND t.status = 'pending' AND `+TaskReady+`
-			AND t.role = ANY($2::text[])) q
-		WHERE rank <= $3 ORDER BY priority, downstream DESC, ready, created_at`, projectID, store.TextArray(roles), QueueLimit)
-}
 
 // MarkReady stamps ready_at on the pending tasks of a thread that waited on task id and now
 // have their dependencies met (id was just handed in or done): only its direct dependents are
@@ -308,65 +255,10 @@ func RecountDownstream(ctx context.Context, q DB, conversationIDs []string) erro
 	return err
 }
 
-// LiveTaskThreads lists the threads that are not over and have an unfinished task: what the
-// sweep recounts (RecountDownstream) as the safety net of the settling after commits.
-func LiveTaskThreads(ctx context.Context, q DB) ([]string, error) {
-	var ids []string
-	err := store.Raw(ctx, q, `SELECT th.id FROM at_threads th WHERE th.status NOT IN ('done','failed','archived')
-		AND EXISTS (SELECT 1 FROM at_tasks t WHERE t.thread_id = th.id AND t.status NOT IN ('done','failed','cancelled'))`).
-		Scan(&ids).Error
-	return ids, err
-}
-
 // wrongReady holds for a pending task (alias t) whose ready_at disagrees with its dependencies.
 const wrongReady = `(t.ready_at IS NULL) = (` + depsMet + `)`
-
-// RepairReady is the safety net of the ready_at events: it stamps the pending tasks whose
-// dependencies are met but that stayed unstamped and untouched for olderThan (an event path that
-// missed the stamp; normally the dependency's move or the settling after its commit stamps it),
-// clears at once the ones stamped while their dependencies are not met (a missed UnmarkReady),
-// and returns both as "conversation/task" (a cleared one with " (cleared)").
-func RepairReady(ctx context.Context, q DB, olderThan time.Duration) ([]string, error) {
-	var ids []string
-	err := store.Raw(ctx, q, `UPDATE at_tasks t SET ready_at = CASE WHEN t.ready_at IS NULL THEN now() END
-		WHERE t.status = 'pending' AND `+wrongReady+` AND (t.ready_at IS NOT NULL OR t.updated_at < now() - make_interval(secs => $1))
-		RETURNING t.conversation_id || '/' || t.id || CASE WHEN t.ready_at IS NULL THEN ' (cleared)' ELSE '' END`, olderThan.Seconds()).Scan(&ids).Error
-	return ids, err
-}
-
-// ThreadRepoSets maps each thread of a project to the repositories it works in (at_thread_repos).
-func ThreadRepoSets(ctx context.Context, q DB, projectID string) (map[string][]string, error) {
-	var rows []struct{ ThreadID, Repo string }
-	err := store.Raw(ctx, q, `SELECT r.thread_id, r.repo FROM at_thread_repos r JOIN at_threads t ON t.id = r.thread_id
-		WHERE t.project_id = $1 ORDER BY r.thread_id, r.repo`, projectID).Scan(&rows).Error
-	out := map[string][]string{}
-	for _, r := range rows {
-		out[r.ThreadID] = append(out[r.ThreadID], r.Repo)
-	}
-	return out, err
-}
 
 // projectsWithWork selects the projects that have claimable tasks (pending and ready) in running
 // or waiting threads.
 const projectsWithWork = `SELECT DISTINCT th.project_id FROM at_tasks t JOIN at_threads th ON th.id = t.thread_id
 	WHERE t.status = 'pending' AND ` + TaskReady + ` AND ` + ClaimingThread
-
-// ProjectsWithWork lists the projects that have claimable tasks in running or waiting threads.
-func ProjectsWithWork(ctx context.Context, q DB) ([]string, error) {
-	var ids []string
-	err := store.Raw(ctx, q, projectsWithWork).Scan(&ids).Error
-	return ids, err
-}
-
-// UserProjectsWithWork is ProjectsWithWork for one user's projects.
-func UserProjectsWithWork(ctx context.Context, q DB, userID string) ([]string, error) {
-	var ids []string
-	err := store.Raw(ctx, q, projectsWithWork+` AND th.user_id = $1`, userID).Scan(&ids).Error
-	return ids, err
-}
-
-// HasStaff reports whether the project has project members (active or not).
-func HasStaff(ctx context.Context, q DB, projectID string) (bool, error) {
-	n, err := count(employees(ctx, q).Where("project_id = ? AND thread_id IS NULL AND tier = 'member'", projectID))
-	return n > 0, err
-}

@@ -218,9 +218,3 @@ func claimStalled(ctx context.Context, tx *core.Tx, threadID, armed string) (boo
 	res := tx.Gorm(ctx).Exec(`UPDATE at_threads t SET stalled_note_at = now() WHERE t.id = ? AND `+armed, threadID)
 	return res.RowsAffected > 0, res.Error
 }
-
-// ClaimTurnStall claims the one stalled note of the current stall at a lead's turn end
-// (turnArmed): the note goes out only when it reports true.
-func ClaimTurnStall(ctx context.Context, tx *core.Tx, threadID string) (bool, error) {
-	return claimStalled(ctx, tx, threadID, turnArmed)
-}

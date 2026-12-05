@@ -30,11 +30,6 @@ func TaskAnchor(ctx context.Context, q core.DB, t core.Thread, task core.Task) (
 	return taskNote(ctx, q, t, task, anchorHead)
 }
 
-// NextTaskNote is the same note about the task a compaction between tasks makes room for.
-func NextTaskNote(ctx context.Context, q core.DB, t core.Thread, task core.Task) (string, error) {
-	return taskNote(ctx, q, t, task, nextHead)
-}
-
 func taskNote(ctx context.Context, q core.DB, t core.Thread, task core.Task, head string) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, head, t.No, task.ID, task.Kind)

@@ -21,12 +21,6 @@ func EmployeeByID(ctx context.Context, q DB, id string) (Employee, error) {
 	return take[Employee](employees(ctx, q).Where("id = ?", id))
 }
 
-// TryLockEmployee loads an employee FOR UPDATE SKIP LOCKED (ErrNotFound when another
-// transaction holds it).
-func TryLockEmployee(ctx context.Context, tx *Tx, id string) (Employee, error) {
-	return take[Employee](employees(ctx, tx).Clauses(SkipLocked).Where("id = ?", id))
-}
-
 // EmployeeByName finds an employee of a thread (threadID nil = the project coordinator scope).
 // Inside a thread the thread's own employees (lead, legacy members) come first, then the
 // project member of that name (shared-members.md §3).
@@ -53,12 +47,6 @@ func Coordinator(ctx context.Context, q DB, projectID string) (Employee, error) 
 // Lead returns a thread's lead.
 func Lead(ctx context.Context, q DB, threadID string) (Employee, error) {
 	return take[Employee](employees(ctx, q).Where("thread_id = ? AND tier = 'lead'", threadID))
-}
-
-// ThreadEmployees lists the employees whose rows belong to a thread: its lead and the members
-// created with it before members became project staff.
-func ThreadEmployees(ctx context.Context, q DB, threadID string) ([]Employee, error) {
-	return find[Employee](employees(ctx, q).Where("thread_id = ? AND active", threadID).Order(participantOrder))
 }
 
 const participantOrder = "CASE tier WHEN 'lead' THEN 0 ELSE 1 END, role, instance_no"

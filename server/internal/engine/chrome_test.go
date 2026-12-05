@@ -164,10 +164,6 @@ func TestUsageLimitWithoutAutoResume(t *testing.T) {
 	rateLimited(tm.dev, time.Hour)
 	eventually(t, "thread paused", func() bool { st, _ := threadStatus(tm); return st == "paused" })
 	expireWaits(t, tm)
-	waiting, err := timers.Waiting(tm.w.ctx, tm.w.e.Core.Pool, "")
-	if err != nil || waiting {
-		t.Fatal(err)
-	}
 	var n int
 	_ = store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT count(*) FROM at_rate_limit_waits`).Scan(&n)
 	if st, why := threadStatus(tm); n != 0 || st != "paused" || why != timers.PauseReason {

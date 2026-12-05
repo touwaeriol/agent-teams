@@ -450,16 +450,6 @@ func EndTaskSchedules(ctx context.Context, tx *Tx, t Task) error {
 	return endSchedules(ctx, tx, `thread_id = ? AND task_id = ?`, t.ConversationID, t.ID)
 }
 
-// HasTaskWakeup reports whether the employee has an active, enabled one-off schedule bound to t.
-func HasTaskWakeup(ctx context.Context, q DB, employeeID string, t Task) (bool, error) {
-	var ok bool
-	err := store.QueryRow(ctx, q, `SELECT EXISTS (SELECT 1 FROM at_schedules
-		WHERE thread_id = $1 AND task_id = $2 AND task_id IS NOT NULL AND employee_id = $3
-		  AND kind = 'once' AND status = 'active' AND enabled)`,
-		t.ConversationID, t.ID, employeeID).Scan(&ok)
-	return ok, err
-}
-
 // endSchedules cancels the active schedules matching where and tells the pages about each.
 func endSchedules(ctx context.Context, tx *Tx, where string, args ...any) error {
 	var list []struct {

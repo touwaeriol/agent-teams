@@ -33,29 +33,6 @@ func (s *Service) updatePlan(ctx context.Context, tx *core.Tx, c *call) (Result,
 	return okText(fmt.Sprintf("plan updated (%d steps)", len(steps))), tx.EmitThread(ctx, t.ID)
 }
 
-// optional is v, or nil when it is empty (an absent field of a tool result).
-func optional(v string) *string {
-	if v == "" {
-		return nil
-	}
-	return &v
-}
-
-func orDash(s string) string {
-	if s == "" {
-		return "-"
-	}
-	return s
-}
-
-func clip(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "…"
-}
-
 // openPR opens the pull request after the commit (GitHub call).
 func (s *Service) openPR(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
 	t, err := requireThread(c)
@@ -310,12 +287,4 @@ func (s *Service) tellUser(ctx context.Context, tx *core.Tx, c *call) (Result, e
 		return Result{}, err
 	}
 	return okText("sent to the user"), nil
-}
-
-// derefAs is the string a typed optional tool field holds ("" when absent).
-func derefAs[T ~string](p *T) string {
-	if p == nil {
-		return ""
-	}
-	return string(*p)
 }

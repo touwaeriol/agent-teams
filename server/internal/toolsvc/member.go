@@ -175,17 +175,6 @@ func pushedText(pushed map[string]string) string {
 	return " (" + strings.Join(repos, ", ") + ")"
 }
 
-// okOutcomes keeps the repositories whose push went through.
-func okOutcomes(outcomes []delivery.PushOutcome) []delivery.PushOutcome {
-	var out []delivery.PushOutcome
-	for _, o := range outcomes {
-		if o.OK {
-			out = append(out, o)
-		}
-	}
-	return out
-}
-
 func str(v any) string {
 	s, _ := v.(string)
 	return s
