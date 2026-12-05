@@ -3,12 +3,14 @@ package engine_test
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 )
 
@@ -57,7 +59,7 @@ func TestNodeSelfUpdate(t *testing.T) {
 	if v.Version != "2.0.0+aaaaaaaa" || v.LatestVersion != "2.0.0+bbbbbbbb" || !v.UpdateAvailable || !v.SelfUpdate || v.Upgrade != nil {
 		t.Fatalf("before update %+v", v)
 	}
-	b.must(202, "POST", "/api/nodes/"+node.Node.ID+"/upgrade", map[string]any{"deadline_s": 600}, nil)
+	b.must(202, "POST", "/api/nodes/"+node.Node.ID+"/upgrade", map[string]any{"deadline_s": 600, "on_deadline": "now"}, nil)
 	f, err := n.Wait(w.ctx, protocol.TypeNodeUpgrade, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +69,8 @@ func TestNodeSelfUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cmd.Version != "2.0.0+bbbbbbbb" || cmd.SHA256 != hex.EncodeToString(sum[:]) || cmd.Mode == nil || *cmd.Mode != "wait_idle" ||
-		cmd.DeadlineS == nil || *cmd.DeadlineS != 600 || cmd.Signature != nil {
+		cmd.DeadlineS == nil || *cmd.DeadlineS != 600 || cmd.Signature != nil ||
+		cmd.OnDeadline == nil || *cmd.OnDeadline != protocol.NodeUpgradeOnDeadlineNow {
 		t.Fatalf("node.upgrade %+v", cmd)
 	}
 	if v := view(); v.Upgrade == nil || v.Upgrade.Phase != "requested" || v.Upgrade.Target != "2.0.0+bbbbbbbb" {
@@ -98,6 +101,21 @@ func TestNodeSelfUpdate(t *testing.T) {
 	b.must(202, "POST", "/api/nodes/"+node.Node.ID+"/upgrade", map[string]any{"mode": "now"}, nil)
 	if v := view(); v.Upgrade.Phase != "draining" || v.Upgrade.Mode != "now" {
 		t.Fatalf("now during the drain %+v", v.Upgrade)
+	}
+	report("rolled_back", 0, "new release did not confirm")
+	// #118 G6: the state is in at_nodes, so a restarted console (a new gateway) still shows it
+	restarted, err := nodegw.New(w.e.Store, w.e.Core, w.e.Fan, slog.New(slog.DiscardHandler), nodegw.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if up := restarted.Status(node.Node.ID).Upgrade; up == nil || up.Phase != "rolled_back" || up.Mode != "now" ||
+		up.Target != "2.0.0+bbbbbbbb" || up.Error != "new release did not confirm" {
+		t.Fatalf("after a console restart %+v", up)
+	}
+	done := protocol.NodeUpgradeResultPhase("done")
+	restarted.RecordUpgrade(w.ctx, node.Node.ID, &protocol.NodeUpgradeResult{Ok: true, Phase: &done, Version: ptr("2.0.0+bbbbbbbb")})
+	if v := view(); v.Upgrade.Phase != "done" || v.Upgrade.Mode != "now" || v.Upgrade.Error != "" {
+		t.Fatalf("result recorded by the restarted console %+v", v.Upgrade)
 	}
 	report("failed", 0, "sha256 mismatch")
 	if v := view(); v.Upgrade.Phase != "failed" || v.Upgrade.Error != "sha256 mismatch" {

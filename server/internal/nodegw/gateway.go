@@ -81,12 +81,11 @@ type Gateway struct {
 
 	mu            sync.Mutex
 	links         map[string]*link
-	usage         map[string]*platform.NodeUsage        // latest node.usage per node (memory only)
-	usageWaits    map[string]*usageWait                 // in-flight node.usage_refresh per node
-	runtimesWaits map[string]*runtimesWait              // in-flight node.runtimes_refresh by command id
-	upgrades      map[string]*platform.NodeUpgradeState // last node.upgrade per node (memory only)
-	takeovers     map[string]*takeoverState             // displacements by another daemon instance (takeover.go)
-	authFails     *authLimiter                          // rejected tokens per client address
+	usage         map[string]*platform.NodeUsage // latest node.usage per node (memory only)
+	usageWaits    map[string]*usageWait          // in-flight node.usage_refresh per node
+	runtimesWaits map[string]*runtimesWait       // in-flight node.runtimes_refresh by command id
+	takeovers     map[string]*takeoverState      // displacements by another daemon instance (takeover.go)
+	authFails     *authLimiter                   // rejected tokens per client address
 
 	// Now is the clock shared by the usage cache and the takeover alert window (tests); nil = time.Now.
 	Now func() time.Time
@@ -126,7 +125,7 @@ func New(st *store.Store, cs *core.Store, hub *fanout.Hub, log *slog.Logger, cfg
 	return &Gateway{authFails: newAuthLimiter(cfg.AuthFailLimit, cfg.AuthFailWindow, nil), store: st, core: cs, hub: hub, validator: v, log: log, cfg: cfg, links: map[string]*link{},
 		usage: map[string]*platform.NodeUsage{}, usageWaits: map[string]*usageWait{},
 		runtimesWaits: map[string]*runtimesWait{},
-		upgrades:      map[string]*platform.NodeUpgradeState{}, takeovers: map[string]*takeoverState{}}, nil
+		takeovers:     map[string]*takeoverState{}}, nil
 }
 
 // SetHandler installs the message handler.
