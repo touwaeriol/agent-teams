@@ -39,8 +39,8 @@
 | node_id / session_id | 当前所在节点和会话（续接、迁移后更新） |
 | title / instruction / inputs / attachments | 原始指令（handoff 重开时用） |
 | repos | `[]core.RunRepo{repo, base, base_sha}` |
-| read_only | 只读：不建分支 |
-| branch | `thread/<no>/agent/a<n>`（`orchestrator.RunBranch`），只读时为空 |
+| read_only | 只读：worktree 检出同名本地分支，从不推送（`push_branch` 拒绝） |
+| branch | `thread/<no>/agent/a<n>`（`orchestrator.RunBranch`），要合并的分支；只读时为空（本地检出的分支同名，但从不推送） |
 | status | 8 个状态，见下 |
 | queue_reason | queued 的原因（"项目并发已满 6/6"、"额度"、"没有支持子代理的节点"…） |
 | result | `protocol.AgentResult`；运行中被 report_result 写入的是"待交付结果"，回合结束时定稿 |
@@ -130,7 +130,7 @@ func (o *Orchestrator) DeliverToRun(ctx, tx *core.Tx, run core.AgentRun, d Deliv
 func (o *Orchestrator) CloseRunSession(ctx, tx *core.Tx, run core.AgentRun, reason string) error
 ```
 
-- `OpenRunSession`：`e := run.Subject()`；`loadRunEnv`（项目、讨论串、run.Repos 对应的仓库）→ `pickNode(e, project, …)`（Subject 直接能用；Bound = `{Agent: run.Spec.AgentID, Model: run.Spec.Model}`）→ 过滤 `agent_runs` 特性 → `openOn`（`PathsOf(e, thread)` 已支持 run：cwd `projects/<pid>/threads/<no>/agent/a<n>`，branch = run.Branch）→ `InsertSession{RunID: &run.ID, ThreadID: &thread.ID}` → `queuePrepare`：每个仓库 `git.prepare{cwd, branch: run.Branch, base: 该仓库的 base}`；只读 run 的 branch 为空，按 base 检出（复用审查员只读 worktree 的做法）。prepare 的 meta 写 `run_id`（`delivery.go:259` prepared 失败时按 run_id 通知组长，而不是 `EmployeeByID`）。
+- `OpenRunSession`：`e := run.Subject()`；`loadRunEnv`（项目、讨论串、run.Repos 对应的仓库）→ `pickNode(e, project, …)`（Subject 直接能用；Bound = `{Agent: run.Spec.AgentID, Model: run.Spec.Model}`）→ 过滤 `agent_runs` 特性 → `openOn`（`PathsOf(e, thread)` 已支持 run：cwd `projects/<pid>/threads/<no>/agent/a<n>`，branch = `RunBranch(no, handle)`，只读 run 也一样）→ `InsertSession{RunID: &run.ID, ThreadID: &thread.ID}` → `queuePrepare`：每个仓库 `git.prepare{cwd, branch: RunBranch(no, handle), base: 该仓库的 base}`；只读 run 同样从 base 检出这个本地分支，但从不推送（run.branch 为空，toolsvc 的 `push_branch` 对只读 run 返回 isError）。prepare 的 meta 写 `run_id`（`delivery.go:259` prepared 失败时按 run_id 通知组长，而不是 `EmployeeByID`）。
 - `DeliverToRun`：建议实现为 `Deliver(ctx, tx, run.Subject(), d)`，并在 `Deliver` 开头加分支 `if e.IsRun() { return o.deliverRun(...) }`：跳过 `deliveryTarget`（MoveToThread、elsewhere 头）、`appendHeld`、`continuation` 里的交接摘要，直接 `recordDelivery`（conv = 讨论串，`meta.to = handle`，`meta.run_id`）→ `LiveSession(run.ID)` → 空闲送达 / 崩溃 reopen / 已关闭 OpenRunSession(resume = 上一个会话的 sdk_session_id)。这样 `restart.go` 的 `resumeCutTurn` 调 `Deliver(sc.Employee, …)` 时无需改（阶段 0 在改那个文件，块 1 不要动它的逻辑）。
 - `CloseRunSession`：`Interrupt(run.Subject())` + `closeSession`。
 
@@ -319,7 +319,7 @@ AgentRunDetail = AgentRunView & { instruction, repos: {repo, base, base_sha}[], 
 ## 8. 分支和工作区
 
 - 写分支的 run：`thread/<no>/agent/a<n>`，从 `repos[].base`（默认讨论串分支）建出；worktree `projects/<pid>/threads/<no>/agent/a<n>/<owner__name>`。
-- 只读 run：不建分支，按 base 检出（detached），只读规格（Spec.ReadOnly = true → profile read_only）。
+- 只读 run：从 base 检出同名本地分支 `thread/<no>/agent/a<n>`，从不推送（run.branch 为空，`push_branch` 返回 isError），只读规格（Spec.ReadOnly = true → profile read_only）。
 - 回合结束交付时平台推送 run 分支（`delivery.Push(run.Subject(), thread)`）；merge_branch 合并后删远端分支；讨论串结束 cleanup 删 `thread/<no>/agent/*` 和 `threads/<no>/agent/`。
 - 节点：见 §3.5，只改 doPush 校验和 hello 特性。
 

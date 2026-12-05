@@ -1,7 +1,6 @@
 package engine_test
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +16,8 @@ import (
 // thread whose lead is open: what sub-agent runs need.
 type runTeam struct {
 	w         *world
+	b         *browser
+	nodeID    string
 	n         *nodetest.Node
 	token     string
 	projectID string
@@ -32,10 +33,10 @@ func startRunTeam(t *testing.T) *runTeam {
 	_, ghSrv := newFakeGitHub(t)
 	w := newWorld(t, ghSrv)
 	b := w.signUp("runs@example.com")
-	rt := &runTeam{w: w}
+	rt := &runTeam{w: w, b: b}
 	var node nodeCreated
 	b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
-	rt.token = node.Token
+	rt.token, rt.nodeID = node.Token, node.Node.ID
 	b.must(200, "GET", "/api/roles", nil, nil)
 	var conn struct{ ID string }
 	b.must(201, "POST", "/api/git/connections", map[string]string{"name": "gh", "token": "ghp_good"}, &conn)
@@ -55,6 +56,11 @@ func startRunTeam(t *testing.T) *runTeam {
 // spawn inserts a run of the dev role and opens its session with the brief, as the run engine does.
 func (rt *runTeam) spawn(t *testing.T, brief string) (core.AgentRun, *fakeAgent, protocol.SessionOpen) {
 	t.Helper()
+	return rt.spawnRun(t, brief, false)
+}
+
+func (rt *runTeam) spawnRun(t *testing.T, brief string, readOnly bool) (core.AgentRun, *fakeAgent, protocol.SessionOpen) {
+	t.Helper()
 	w := rt.w
 	dev, err := core.ProjectMemberByName(w.ctx, w.e.Core.Pool, rt.projectID, "dev-1")
 	if err != nil {
@@ -64,7 +70,7 @@ func (rt *runTeam) spawn(t *testing.T, brief string) (core.AgentRun, *fakeAgent,
 	err = w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
 		if run, err = core.InsertAgentRun(w.ctx, tx, core.NewAgentRun{ThreadID: rt.thread.ID, ProjectID: rt.projectID, UserID: rt.userID,
 			DefKind: core.RunDefRole, DefName: "dev", Spec: core.RunSpec{Role: dev.Spec, Runtime: dev.Runtime}, Instruction: brief,
-			BranchPrefix: "thread/1/agent/"}); err != nil {
+			ReadOnly: readOnly, BranchPrefix: "thread/1/agent/"}); err != nil {
 			return err
 		}
 		_, err := w.e.Orch.OpenRunSession(w.ctx, tx, run, orchestrator.Delivery{Text: brief})
@@ -87,6 +93,37 @@ func (rt *runTeam) deliver(t *testing.T, run core.AgentRun, text string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// flush is the run engine's FlushRun at a turn end.
+func (rt *runTeam) flush(t *testing.T, run core.AgentRun) bool {
+	t.Helper()
+	var sent bool
+	if err := rt.w.e.Core.InTx(rt.w.ctx, func(tx *core.Tx) error {
+		var err error
+		sent, err = rt.w.e.Orch.FlushRun(rt.w.ctx, tx, run)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return sent
+}
+
+// runTurn reports a whole turn of the run's session (started by msgID) and waits until the
+// console saw it end.
+func runTurn(t *testing.T, a *fakeAgent, open protocol.SessionOpen, msgID protocol.MsgID) {
+	t.Helper()
+	a.event("turn_started", func(ev *protocol.SessionEvent) {
+		ev.TriggerMsgIds, ev.Tools = []protocol.MsgID{msgID}, openTools(open)
+	})
+	a.turnEnded(1000, 200000)
+	eventually(t, a.session+" turn ended", func() bool { return !sessionOf(t, a.w, a.session).InTurn })
+}
+
+// expectHeld fails when a session.send carrying needle goes out soon.
+func expectHeld(t *testing.T, n *nodetest.Node, needle string) {
+	t.Helper()
+	expectNone(t, n, protocol.TypeSessionSend, 700*time.Millisecond, func(f nodetest.Frame) bool { return strings.Contains(string(f.Body), needle) })
 }
 
 // preparedBranch waits for the git.prepare of a worktree and answers it.
@@ -141,11 +178,20 @@ func TestTwoRunsOfOneDefinition(t *testing.T) {
 		}
 	}
 
+	// Serial deliveries: the brief's turn has not even started, the message waits for its end;
+	// the one FlushRun sends starts a turn, so the next waits too.
 	rt.deliver(t, a1, "给 a1 的消息")
+	expectHeld(t, rt.n, "给 a1 的消息")
+	runTurn(t, s1, open1, open1.FirstMessage.MsgID)
+	if !rt.flush(t, a1) {
+		t.Fatal("nothing held for a1")
+	}
 	send := s1.expectSend("给 a1 的消息")
 	if string(send.SessionID) != s1.session {
 		t.Fatalf("a1's message went to %s", send.SessionID)
 	}
+	rt.deliver(t, a1, "紧接着给 a1")
+	expectHeld(t, rt.n, "紧接着给 a1")
 	s2.event("turn_started", func(ev *protocol.SessionEvent) {
 		ev.TriggerMsgIds, ev.Tools = []protocol.MsgID{open2.FirstMessage.MsgID}, openTools(open2)
 	})
@@ -154,18 +200,9 @@ func TestTwoRunsOfOneDefinition(t *testing.T) {
 		return err == nil && s.InTurn
 	})
 	rt.deliver(t, a2, "排队给 a2")
-	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
-	if f, err := rt.n.Wait(ctx, protocol.TypeSessionSend, func(f nodetest.Frame) bool { return strings.Contains(string(f.Body), "排队给 a2") }); err == nil {
-		t.Fatalf("sent while the run's turn runs: %s", f.Body)
-	}
-	cancel()
-	var sent bool
-	if err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
-		var err error
-		sent, err = w.e.Orch.FlushRun(w.ctx, tx, a2)
-		return err
-	}); err != nil || !sent {
-		t.Fatalf("send queued %v %v", sent, err)
+	expectHeld(t, rt.n, "排队给 a2")
+	if !rt.flush(t, a2) {
+		t.Fatal("nothing held for a2")
 	}
 	if got := s2.expectSend("排队给 a2"); string(got.SessionID) != s2.session {
 		t.Fatalf("queued message went to %s", got.SessionID)
@@ -179,6 +216,15 @@ func TestTwoRunsOfOneDefinition(t *testing.T) {
 	if foreign := credential(t, w, rt.n, protocol.CredRequest{ReqID: "rc2", SessionID: &sid, Host: "github.com", Path: "evil/repo.git", Purpose: "push"}); foreign.Ok {
 		t.Fatal("run session got a token for a foreign repository")
 	}
+
+	// A read-only run checks out its own local branch but never pushes it.
+	a3, s3, _ := rt.spawnRun(t, "只读看看", true)
+	if p3 := preparedBranch(t, w, rt.n, "threads/1/agent/a3"); p3.Branch != "thread/1/agent/a3" || a3.Branch != "" {
+		t.Fatalf("read-only worktree %s run branch %q", p3.Branch, a3.Branch)
+	}
+	if res := s3.call("push_branch", map[string]any{}); res.Ok || !strings.Contains(text(res), "read-only") {
+		t.Fatalf("read-only push %+v", res)
+	}
 }
 
 // TestRunSessionResumesAfterRestart: a daemon restart that lost a run's session (not in its
@@ -187,12 +233,13 @@ func TestTwoRunsOfOneDefinition(t *testing.T) {
 func TestRunSessionResumesAfterRestart(t *testing.T) {
 	rt := startRunTeam(t)
 	w := rt.w
-	_, s1, _ := rt.spawn(t, "做 a1 的事")
+	_, s1, open1 := rt.spawn(t, "做 a1 的事")
 	preparedBranch(t, w, rt.n, "threads/1/agent/a1")
 	run, err := core.AgentRunByHandle(w.ctx, w.e.Core.Pool, rt.userID, rt.thread.ID, "a1")
 	if err != nil {
 		t.Fatal(err)
 	}
+	runTurn(t, s1, open1, open1.FirstMessage.MsgID)
 	rt.deliver(t, run, "重启前的消息")
 	send, _ := waitSend(t, rt.n, "重启前的消息") // acknowledged by the transport, never reported delivered
 	eventually(t, "send acked", func() bool {
@@ -226,6 +273,35 @@ func TestRunSessionResumesAfterRestart(t *testing.T) {
 	}
 	if got, _ := core.AgentRunByID(w.ctx, w.e.Core.Pool, rt.userID, run.ID); got.SessionID == nil || *got.SessionID != string(fresh.SessionID) {
 		t.Fatalf("run not on its new session: %+v", got.SessionID)
+	}
+}
+
+// TestRunSessionMovesWithRecap: a run whose closed session's node is gone reopens on another
+// node at once with its instruction recap and the new message, not with a resume that could
+// only fail there.
+func TestRunSessionMovesWithRecap(t *testing.T) {
+	rt := startRunTeam(t)
+	w := rt.w
+	run, s1, open1 := rt.spawn(t, "做 a1 的事")
+	preparedBranch(t, w, rt.n, "threads/1/agent/a1")
+	runTurn(t, s1, open1, open1.FirstMessage.MsgID)
+	s1.send(protocol.TypeSessionOpened, protocol.SessionOpened{SessionID: open1.SessionID, OpenGen: open1.OpenGen,
+		SDKSessionID: ptr("sdk-a1")})
+	eventually(t, "sdk session recorded", func() bool { return sessionOf(t, w, s1.session).SDKSessionID != nil })
+	if err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error { return core.CloseSession(w.ctx, tx, s1.session, "node_closed") }); err != nil {
+		t.Fatal(err)
+	}
+	var other nodeCreated
+	rt.b.must(201, "POST", "/api/nodes", map[string]string{"name": "other"}, &other)
+	n2 := w.connect(other.Token, nodetest.Options{Features: runFeatures})
+	rt.n.Close()
+	eventually(t, "first node offline", func() bool { return !w.e.Gateway.Online(rt.nodeID) })
+	run, _ = core.AgentRunByID(w.ctx, w.e.Core.Pool, rt.userID, run.ID)
+	rt.deliver(t, run, "换节点后的消息")
+	open, _ := waitOpen(t, n2, `"name":"a1"`)
+	if open.Resume != nil || open.FirstMessage == nil || !strings.Contains(open.FirstMessage.Text, "上次做到一半") ||
+		!strings.Contains(open.FirstMessage.Text, "做 a1 的事") || !strings.Contains(open.FirstMessage.Text, "换节点后的消息") {
+		t.Fatalf("moved open resume %+v first %+v", open.Resume, open.FirstMessage)
 	}
 }
 

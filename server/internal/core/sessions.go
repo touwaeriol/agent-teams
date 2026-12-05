@@ -104,10 +104,16 @@ func openSession(ctx context.Context, tx *Tx, id string) *gorm.DB {
 }
 
 // SetSessionState records the node-reported session state; a session that is not active runs
-// no turn.
+// no turn. A run's session is marked in a turn with its open (orchestrator turnStarts): opening
+// and the slot wait (queued) keep the mark while the session is still opening, a turn_running
+// keeps it too.
 func SetSessionState(ctx context.Context, tx *Tx, id, state string) error {
 	set := map[string]any{"state": state, "last_active_at": gorm.Expr("now()")}
-	if state != "active" {
+	switch state {
+	case "active", "turn_running":
+	case "opening", "queued":
+		set["in_turn"] = gorm.Expr("in_turn AND state IN ('opening','queued')")
+	default:
 		set["in_turn"] = false
 	}
 	if err := Changed(openSession(ctx, tx, id).Updates(set)); err != nil {
