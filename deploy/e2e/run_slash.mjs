@@ -24,7 +24,7 @@ const README_LINE = "A tiny repository for the agent-teams v2 end-to-end test.";
 const ROLES = [
   { tier: "coordinator", role: "coordinator", title: "统筹", count: 1, instructions: "This is a test. Never open threads. Answer the user directly in one or two short lines." },
   { tier: "lead", role: "lead", title: "组长", count: 1, skills: ["design"],
-    instructions: "This is a cheap test. Never call assign_task, open_pr, publish_file or finish. Answer each user message yourself in one or two short lines, then stop." },
+    instructions: "This is a cheap test. Never call spawn_agent, open_pr, publish_file or finish. Answer each user message yourself in one or two short lines, then stop." },
   { tier: "member", role: "dev", title: "开发", count: 1, instructions: "Reply in one line." },
 ];
 

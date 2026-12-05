@@ -1,10 +1,10 @@
-// Pieces shared by the real-Claude runs (run.mjs, run_multi.mjs): login, the daemon installed
-// from the tarball the control plane serves (or E2E_DAEMON), approval answering and
-// read-only SQL against the compose PostgreSQL.
+// Pieces shared by the real-Claude runs (run.mjs, run_multi.mjs…): login, the daemon installed
+// from the tarball the control plane serves (or E2E_DAEMON), approval answering, the thread's
+// sub-agent runs and read-only SQL against the compose PostgreSQL.
 import { spawn, execFileSync } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { Client, check, envFile, readEnv, repoRoot } from "./lib.mjs";
+import { Client, check, envFile, readEnv, repoRoot, waitFor } from "./lib.mjs";
 
 export const E2E_USER = { email: "e2e@example.com", password: "e2e-password-123456" };
 
@@ -24,11 +24,32 @@ export async function login(base) {
  */
 export function roleBody(r, i, model) {
   return { id: "", runtime: "claude", node_ids: [], description: r.title, model, effort: "", permission_mode: "ask",
-    can_delegate: false, allowed_tools: [], disallowed_tools: [], sandbox: "", max_turns: null, gate: "", task_kinds: [], skills: [], mcp_servers: [], servers: [],
+    can_delegate: false, allowed_tools: [], disallowed_tools: [], sandbox: "", max_turns: null, task_kinds: [], skills: [], mcp_servers: [], servers: [],
     context_limit: null, compact_between_pct: null, compact_in_task_pct: null, clear_after_tasks: null, compact_focus: "",
     look: { color: ["#7A4FD1", "#C8622A", "#4C7BD0", "#2E9E6B"][i % 4], outfit: ["hoodie", "suit", "tee", "hoodie"][i % 4], accessory: "none", hair: null },
     sort: i, ...r };
 }
+
+/** SPAWN_ONE: the lead of the short runs starts one run of the role dev on the brief (docs/v2/subagents.md). */
+export const SPAWN_ONE = "Keep it minimal: call update_plan with one main task, then call spawn_agent exactly once with agent \"dev\" " +
+  "and the brief copied verbatim as the instruction. When its result [Agent aN · completed] arrives, report in one sentence.";
+
+/** REPORT: how a run hands in (docs/v2/subagents.md §5). */
+export const REPORT = "call report_result with status completed and a one-line summary";
+
+/** threadRuns lists a thread's sub-agent runs (GET /api/threads/{tid}/agents). */
+export async function threadRuns(c, threadId) {
+  return (await c.get(`/api/threads/${threadId}/agents`)).items ?? [];
+}
+
+/** devRun waits for the thread's run of the role dev to reach one of the states. */
+export function devRun(c, threadId, states, opts) {
+  return waitFor(`the dev run ${states.join("/")}`, async () =>
+    (await threadRuns(c, threadId)).find((r) => r.def_name === "dev" && states.includes(r.status)), opts);
+}
+
+/** runMode is the permission mode the run's latest session opened in. */
+export const runMode = (runId) => sql(`SELECT permission_mode FROM at_agent_sessions WHERE run_id = '${runId}' ORDER BY opened_at DESC LIMIT 1`);
 
 export function installDaemon(base, nodeDir) {
   const pkg = join(nodeDir, "pkg");
