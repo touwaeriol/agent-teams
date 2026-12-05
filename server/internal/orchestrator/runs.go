@@ -9,6 +9,7 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -252,8 +253,8 @@ func runBaseOf(e core.Employee, slug string) string {
 	return runBase(*e.Run, slug)
 }
 
-// subjectKey names the subject in job meta: run_id for a run, employee_id for an employee.
-func subjectKey(e core.Employee) string {
+// SubjectKey names the subject in job meta: run_id for a run, employee_id for an employee.
+func SubjectKey(e core.Employee) string {
 	if e.IsRun() {
 		return "run_id"
 	}
@@ -276,4 +277,32 @@ func (o *Orchestrator) recapOf(ctx context.Context, tx *core.Tx, e core.Employee
 		return runRecap(*e.Run), nil
 	}
 	return o.handoffSummary(ctx, tx, e)
+}
+
+// PushOwner is git.push's employee: the name, or agent/a<n> for a run (its branch
+// thread/<no>/agent/a<n>, which daemons with FeatureAgentRuns accept).
+func PushOwner(e core.Employee) string {
+	if e.IsRun() {
+		return "agent/" + e.Name
+	}
+	return e.Name
+}
+
+// RunPrepareFailed reports a run whose worktree could not be prepared: in its thread, and to the
+// run engine (RunLostPrepare), which decides about the run.
+func (o *Orchestrator) RunPrepareFailed(ctx context.Context, tx *core.Tx, runID string, text func(name string) msg.Text) error {
+	r, err := core.SubjectOf(ctx, tx, core.AgentSession{RunID: &runID})
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := o.postError(ctx, tx, r, text(r.Name)); err != nil {
+		return err
+	}
+	if o.RunLost == nil {
+		return nil
+	}
+	return o.RunLost(ctx, tx, *r.Run, RunLostPrepare)
 }

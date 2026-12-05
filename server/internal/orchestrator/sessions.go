@@ -840,7 +840,7 @@ func (o *Orchestrator) prepareRepo(ctx context.Context, tx *core.Tx, env session
 		shared := protocol.RelPath(sharedFor(env.project.ID, r.Slug, cwd == p.Cwd))
 		body.Shared = &shared
 	}
-	meta := map[string]any{"purpose": "prepare", subjectKey(env.emp): env.emp.ID, "fetch_only": opts.fetchOnly, "repo": r.Slug, "base": base}
+	meta := map[string]any{"purpose": "prepare", SubjectKey(env.emp): env.emp.ID, "fetch_only": opts.fetchOnly, "repo": r.Slug, "base": base}
 	maps.Copy(meta, opts.meta)
 	_, err := o.gw.Enqueue(ctx, tx, nodeID, nodegw.Command{Type: protocol.TypeGitPrepare, Body: body, Meta: meta})
 	return job, err

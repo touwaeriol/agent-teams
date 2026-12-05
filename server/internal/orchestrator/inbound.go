@@ -20,7 +20,7 @@ func (o *Orchestrator) HandleOpened(ctx context.Context, m *protocol.SessionOpen
 		if err != nil || s.State == "closed" || int(m.OpenGen) != s.OpenGen {
 			return ignoreMissing(err)
 		}
-		e, err := core.EmployeeByID(ctx, tx, s.EmployeeID)
+		e, err := core.SubjectOf(ctx, tx, s)
 		if err != nil {
 			return err
 		}
@@ -131,7 +131,7 @@ func (o *Orchestrator) HandleState(ctx context.Context, m *protocol.SessionState
 }
 
 func (o *Orchestrator) crashed(ctx context.Context, tx *core.Tx, s core.AgentSession, m *protocol.SessionState) error {
-	e, err := core.EmployeeByID(ctx, tx, s.EmployeeID)
+	e, err := core.SubjectOf(ctx, tx, s)
 	if err != nil {
 		return err
 	}
@@ -229,7 +229,7 @@ func (o *Orchestrator) closeEnded(ctx context.Context, tx *core.Tx, nodeID strin
 // reconcileOne brings one session in line with the report; a turn that the daemon's
 // restart cut off is resumed. Sessions of finished threads are left to closeEnded.
 func (o *Orchestrator) reconcileOne(ctx context.Context, tx *core.Tx, s core.AgentSession, reported map[string]protocol.SessionReportItem) error {
-	e, err := core.EmployeeByID(ctx, tx, s.EmployeeID)
+	e, err := core.SubjectOf(ctx, tx, s)
 	if err != nil {
 		return err
 	}

@@ -152,7 +152,7 @@ func (e *Engine) Push(ctx context.Context, tx *core.Tx, emp core.Employee, t cor
 
 func withGroup(meta map[string]any, emp core.Employee, group, repo string) map[string]any {
 	m := maps.Clone(meta)
-	m["purpose"], m["employee_id"], m["push_group"], m["repo"], m["node_id"] = "push", emp.ID, group, repo, *emp.NodeID
+	m["purpose"], m[orchestrator.SubjectKey(emp)], m["push_group"], m["repo"], m["node_id"] = "push", emp.ID, group, repo, *emp.NodeID
 	return m
 }
 
@@ -161,7 +161,7 @@ func (e *Engine) pushRepo(ctx context.Context, tx *core.Tx, p store.Project, emp
 	paths := orchestrator.PathsOf(emp, &t)
 	cwd := e.orch.CheckoutCwd(ctx, tx, emp, t, r.Slug, nRepos)
 	body := protocol.GitPush{JobID: protocol.JobID(core.NewID("g")), ProjectID: p.ID, Repo: protocol.Repo(r.NodeRepo()), RemoteURL: e.gh.NodeRemote(r),
-		Cwd: protocol.RelPath(cwd), Refspec: "HEAD:refs/heads/" + paths.Branch, Employee: emp.Name, ThreadNo: t.No,
+		Cwd: protocol.RelPath(cwd), Refspec: "HEAD:refs/heads/" + paths.Branch, Employee: orchestrator.PushOwner(emp), ThreadNo: t.No,
 		UnchangedAgainst: e.unchangedRefs(ctx, tx, t, r)}
 	_, err := e.gw.Enqueue(ctx, tx, *emp.NodeID, nodegw.Command{Type: protocol.TypeGitPush, Body: body, Meta: meta})
 	return err
@@ -262,6 +262,9 @@ func (e *Engine) prepared(ctx context.Context, tx *core.Tx, meta map[string]any,
 	}
 	if r.Ok {
 		return nil
+	}
+	if run := str(meta["run_id"]); run != "" {
+		return e.orch.RunPrepareFailed(ctx, tx, run, func(name string) msg.Text { return prepareError(name, meta, r) })
 	}
 	emp, err := core.EmployeeByID(ctx, tx, str(meta["employee_id"]))
 	if err != nil {

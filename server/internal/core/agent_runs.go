@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -48,7 +49,6 @@ type RunSpec struct {
 	Runtime string     `json:"runtime"`           // claude | codex | antigravity
 	AgentID string     `json:"agent_id"`          // the role agent (#70); '' = first enabled of Runtime
 	Model   string     `json:"model,omitempty"`   // spawn_agent model, else the definition's
-	NodeID  *string    `json:"node_id,omitempty"` // the employee's node when the definition is an employee
 }
 
 // RunRepo is one repository a run checks out: base is a branch or sha, BaseSHA what it resolved to.
@@ -279,7 +279,7 @@ func (r AgentRun) Subject() Employee {
 	spec.ReadOnly = &r.ReadOnly
 	thread := r.ThreadID
 	return Employee{ID: r.ID, ProjectID: r.ProjectID, ThreadID: &thread, Name: r.Handle, Tier: "member",
-		Role: spec.Role, Runtime: r.Spec.Runtime, AgentID: r.Spec.AgentID, NodeID: r.Spec.NodeID, Spec: spec,
+		Role: spec.Role, Runtime: r.Spec.Runtime, AgentID: r.Spec.AgentID, NodeID: r.NodeID, Spec: spec,
 		Model: r.Spec.Model, Active: true, CurrentThreadID: &thread, Run: &r,
 		Bound: TaskBinding{Agent: r.Spec.AgentID, Model: r.Spec.Model}} // node choice stays among the spawn's agent and model
 }
@@ -332,3 +332,16 @@ func NextHeldRunMessage(ctx context.Context, q DB, threadID, runID string) (Held
 func ReleaseHeldRunMessage(ctx context.Context, tx *Tx, id int64) error {
 	return tx.Gorm(ctx).Exec(`UPDATE at_messages SET meta = meta - '`+RunHeldMeta+`' WHERE id = ?`, id).Error
 }
+
+// SubjectOf is who a session belongs to: its employee, or its run's Subject.
+func SubjectOf(ctx context.Context, q DB, s AgentSession) (Employee, error) {
+	if s.RunID == nil {
+		return EmployeeByID(ctx, q, s.EmployeeID)
+	}
+	r, err := take[AgentRun](agentRuns(ctx, q).Where("id = ?", *s.RunID))
+	return r.Subject(), err
+}
+
+// IsEmployeeID tells an employee id from a run id (ar_…) or none: engines keyed by employee
+// (status) skip the others.
+func IsEmployeeID(id string) bool { return id != "" && !strings.HasPrefix(id, "ar_") }
