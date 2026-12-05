@@ -4,7 +4,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { Client, check, envFile, repoRoot } from "./lib.mjs";
+import { Client, check, envFile, readEnv, repoRoot } from "./lib.mjs";
 
 export const E2E_USER = { email: "e2e@example.com", password: "e2e-password-123456" };
 
@@ -50,7 +50,7 @@ export function installDaemon(base, nodeDir) {
   return pkg;
 }
 
-function daemonEnv(nodeDir) {
+export function daemonEnv(nodeDir) {
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("AGENT_TEAMS_")));
   return { ...clean, XDG_CONFIG_HOME: join(nodeDir, "config"), XDG_DATA_HOME: join(nodeDir, "data"),
     XDG_STATE_HOME: join(nodeDir, "state"), XDG_RUNTIME_DIR: join(nodeDir, "run"), AGENT_TEAMS_ENV_FILE: join(nodeDir, "no-node.env") };
@@ -116,6 +116,19 @@ export function gitIsAncestor(gitRoot, slug, a, b) {
 
 /** sql runs a read-only query in the compose PostgreSQL (facts the REST API does not expose). */
 export function sql(query) {
+  const url = readEnv().E2E_DATABASE_URL; // up_local.sh: no compose, query with the pg package (NODE_PATH)
+  if (url) return execFileSync(process.execPath, ["-e", PG_QUERY, url, query]).toString().trim();
   return execFileSync(join(repoRoot, "deploy/compose.sh"), ["exec", "-T", "postgres", "psql", "-U", "agent_teams", "-d", "agent_teams", "-At", "-c", query],
     { env: { ...process.env, ENV_FILE: envFile } }).toString().trim();
 }
+
+// PG_QUERY prints rows like psql -At: columns joined by |, NULL as "".
+const PG_QUERY = `const { Client } = require("pg");
+(async () => {
+  const c = new Client(process.argv[1]);
+  await c.connect();
+  const r = await c.query({ text: process.argv[2], rowMode: "array" });
+  const cell = (v) => (v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+  console.log(r.rows.map((row) => row.map(cell).join("|")).join("\\n"));
+  await c.end();
+})().catch((e) => { console.error(e.message); process.exit(1); });`;
