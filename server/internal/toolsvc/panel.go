@@ -65,7 +65,7 @@ func (s *Service) dropGroup(ctx context.Context, tx *core.Tx, c *call) (Result, 
 
 // dropTarget is the panel name and the groups drop_group gives up.
 func (s *Service) dropTarget(ctx context.Context, tx *core.Tx, t core.Thread, in protocol.DropGroupInput) (string, []string, error) {
-	g := string(*in.Group)
+	g := string(in.Group)
 	if ts, err := core.GroupTasks(ctx, tx, t.ID, []string{g}); err != nil || len(ts) == 0 {
 		return "", nil, cmp.Or(err, refuse("thread #%d has no group %s", t.No, g))
 	}

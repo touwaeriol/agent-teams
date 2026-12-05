@@ -147,7 +147,7 @@ func summaryOf(ctx context.Context, q core.DB, t core.Task) protocol.TaskSummary
 		sum.DependsOn, sum.DepWait = taskIDs(t.DependsOn), &wait
 	}
 	sum.Agent, sum.Model, sum.Group = optional(t.Agent), optional(t.Model), optional(t.Group)
-	sum.MeetingID, sum.TargetBranch = optional(t.MeetingID), optional(t.TargetBranch)
+	sum.TargetBranch = optional(t.TargetBranch)
 	return sum
 }
 

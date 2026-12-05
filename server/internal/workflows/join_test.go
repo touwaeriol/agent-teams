@@ -105,15 +105,14 @@ func golden(t *testing.T, name, got string) {
 }
 
 // panelFlow is the design's example: A on Claude and B on Codex, each reviewed on another agent,
-// a meeting written by B's reviewer and hosted by A's, landed by whoever did B; plus a Multi step
-// whose id looks like a meeting id.
+// then a merge review; plus a Multi step whose id looks like a meeting id, cross reviewed.
 func panelFlow() Flow {
 	return Flow{Name: "Panel", Steps: []FlowStep{
 		{ID: "impl_a", Name: "Impl A", Kind: "work", Role: "dev", Agent: "claude"},
 		{ID: "impl_b", Name: "Impl B", Kind: "work", Role: "dev", Agent: "codex", Model: "gpt-5.5"},
 		{ID: "rev_a", Name: "Review A", Kind: "review", Agent: "antigravity"},
 		{ID: "rev_b", Name: "Review B", Kind: "review", Agent: "claude"},
-		{ID: "meet", Name: "Merge meeting", Kind: "meeting", Meet: &StepMeet{Writer: "rev_b", Host: "rev_a", Lander: "impl_b", MaxMinutes: 30}},
+		{ID: "meet", Name: "Merge review", Kind: "review"},
 		{ID: "m2", Name: "Docs", Kind: "work", Multi: &StepMulti{Count: 3, Agents: []string{"claude", "codex"}}},
 		{ID: "cross", Name: "Cross review", Kind: "review", Multi: &StepMulti{Count: 2, Agents: []string{"", "gemini"}}},
 	}, Edges: []FlowEdge{
@@ -123,19 +122,19 @@ func panelFlow() Flow {
 	}}
 }
 
-// TestRenderMultiAndMeeting: the Agent, Multi, Meeting and Join lines, the Mermaid tags (a rounded
-// meeting box), group names from step ids, and agents no member role has.
-func TestRenderMultiAndMeeting(t *testing.T) {
+// TestRenderMulti: the Agent, Multi, cross review and Join lines with group tasks, the Mermaid
+// tags, group names from step ids, and agents no member role has.
+func TestRenderMulti(t *testing.T) {
 	w := panelFlow()
 	text := renderOne(w, Team{Titles: map[string]string{"dev": "开发"}, Agents: map[string]bool{"claude": true, "codex": true}})
 	for _, want := range []string{
 		`Agent: codex (model gpt-5.5) — pass agent="codex", model="gpt-5.5" to assign_task.`,
 		`Agent: antigravity — pass agent="antigravity" to assign_task. No member role has "antigravity": use another agent or ask the user.`,
 		`Multi: done independently by 3 members — create 3 assign_task calls with the same group (group="g-m2"), agents claude, codex, any; each copy is a candidate and is not merged by itself.`,
-		`Meeting: call start_meeting with participants = {"task": <id>} of each review task of "Review A", "Review B", wait_for = those review tasks, refs = the candidates and the reviews, writer = {"task": <id of "Review B">}, host = {"task": <id of "Review A">}, lander = the member name of whoever did "Impl B" (not claimed yet: leave lander out and assign the landing task yourself with target_branch after the meeting), max_minutes = 30.`,
+		`Cross review of the candidates of "Docs": create the review tasks (kind=review, a group of their own, depends_on the candidates), read the candidates and the reviews yourself, then assign the landing task with target_branch="panel/<thread no>/<group>" (group "g-m2") naming the candidate to take and what to adopt from the others, or give them up with drop_group.`,
 		`Join: waits for all of "Review A", "Review B" (parallel).`,
 		`Multi (review): reviewed independently by 2 members — 2 review tasks with the same group (group="cross"), agents any, gemini, each depending on every candidate. No member role has "gemini": use another agent or ask the user.`,
-		`s5("Merge meeting<br/>review meeting")`,
+		`s5["Merge review<br/>review"]`,
 		`["Docs<br/>work · claude/codex/any ×3"]`,
 		`["Cross review<br/>review · any/gemini ×2"]`,
 		`["Impl B<br/>开发 · work · codex"]`,
@@ -147,10 +146,31 @@ func TestRenderMultiAndMeeting(t *testing.T) {
 	golden(t, "panel.golden", text)
 }
 
-// TestValidateMultiAndMeeting: copies 2–6 with no more agents than copies, agent names and model
-// ids by format, a meeting's writer and host naming steps (or the lead), its limits; Multi and
-// Meet on other kinds are dropped by Normalize.
-func TestValidateMultiAndMeeting(t *testing.T) {
+// TestRenderSubagents (#119): with the project's subagent switch on, Multi steps become subagents
+// spawned in one turn and the cross review read-only review subagents, a merge subagent and
+// merge_branch; no group task advice is left.
+func TestRenderSubagents(t *testing.T) {
+	text := renderOne(panelFlow(), Team{Titles: map[string]string{"dev": "开发"}, Subagents: true})
+	for _, want := range []string{
+		`Multi: done independently by 3 subagents — in one turn, spawn_agent 3 times with the same group label (group="g-m2"), agents claude, codex, any; each copy is a candidate on its own branch and is not merged by itself.`,
+		`Multi (review): 2 read-only review subagents — in one turn, spawn_agent 2 times with read_only=true and the same group label (group="cross"), agents any, gemini; each reviews every candidate and scores it.`,
+		`Cross review of the candidates of "Docs": once they are back, spawn read-only review subagents (read_only=true; each reviews every candidate and scores it), then 1 merge subagent based on the thread branch (it takes the best-scored candidate and adopts the others' strengths), then merge_branch its branch.`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("render lacks %s\n%s", want, text)
+		}
+	}
+	for _, not := range []string{"assign_task calls with the same group", "panel/<thread no>"} {
+		if strings.Contains(text, not) {
+			t.Errorf("render with subagents still says %q", not)
+		}
+	}
+	golden(t, "panel_subagents.golden", text)
+}
+
+// TestValidateMulti: copies 2–6 with no more agents than copies, agent names and model ids by
+// format; Multi on other kinds is dropped by Normalize.
+func TestValidateMulti(t *testing.T) {
 	ok := FlowDraft{Name: "P", Steps: panelFlow().Steps, Edges: panelFlow().Edges}
 	Normalize(&ok)
 	if err := Validate(ok); err != nil {
@@ -162,10 +182,6 @@ func TestValidateMultiAndMeeting(t *testing.T) {
 		"more agents":        func(d *FlowDraft) { d.Steps[5].Multi = &StepMulti{Count: 2, Agents: []string{"a", "b", "c"}} },
 		"bad agent":          func(d *FlowDraft) { d.Steps[0].Agent = "co dex" },
 		"bad model":          func(d *FlowDraft) { d.Steps[0].Model = "gpt 5" },
-		"writer not a step":  func(d *FlowDraft) { d.Steps[4].Meet.Writer = "gone" },
-		"host not a step":    func(d *FlowDraft) { d.Steps[4].Meet.Host = "gone" },
-		"too long a meeting": func(d *FlowDraft) { d.Steps[4].Meet.MaxMinutes = 90 },
-		"too many turns":     func(d *FlowDraft) { d.Steps[4].Meet.MaxTurns = 9 },
 	}
 	for name, change := range bad {
 		d := FlowDraft{Name: "P", Steps: panelFlow().Steps, Edges: panelFlow().Edges}
@@ -176,11 +192,10 @@ func TestValidateMultiAndMeeting(t *testing.T) {
 		}
 	}
 	d := FlowDraft{Name: "P", Steps: panelFlow().Steps, Edges: panelFlow().Edges}
-	d.Steps[4].Meet.Host = "lead"
-	d.Steps[0].Meet = &StepMeet{Writer: "gone"}
-	d.Steps[4].Multi = &StepMulti{Count: 1}
+	d.Steps[2].Kind = "decision"
+	d.Steps[2].Multi = &StepMulti{Count: 1}
 	Normalize(&d)
-	if err := Validate(d); err != nil || d.Steps[0].Meet != nil || d.Steps[4].Multi != nil {
-		t.Fatalf("host lead, Meet on work and Multi on a meeting dropped: %v", err)
+	if err := Validate(d); err != nil || d.Steps[2].Multi != nil {
+		t.Fatalf("Multi on a decision dropped: %v", err)
 	}
 }

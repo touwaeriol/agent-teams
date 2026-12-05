@@ -747,8 +747,7 @@
               "fix",
               "review",
               "decision",
-              "test",
-              "meeting"
+              "test"
             ]
           },
           "repo": {
@@ -786,12 +785,12 @@
             "maxLength": 128
           },
           "group": {
-            "description": "Independent execution group: tasks of one group go to different members who cannot see each other's work; they finish as done without a review gate or merge (candidates and reviews for a meeting).",
+            "description": "Independent execution group: tasks of one group go to different members who cannot see each other's work; they finish as done without a review gate or merge (several candidates of the same work, and their reviews).",
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,40}$"
           },
           "target_branch": {
-            "description": "Work on this panel branch (panel/<thread no>/<meeting id or group>) instead of the thread branch: land the candidates of an ended meeting or a group. Created when first used.",
+            "description": "Work on this panel branch (panel/<thread no>/<group>) instead of the thread branch: land the candidates of a group. Created when first used.",
             "type": "string",
             "pattern": "^panel/[0-9]+/[A-Za-z0-9_-]{1,40}$"
           }
@@ -1005,140 +1004,19 @@
       ],
       "blocking": [],
       "requires": null,
-      "description": "Give up a group's candidates: cancels its unfinished tasks and the meetings waiting on them, then absorbs the candidate commits without changing the thread branch. Give group or meeting_id (every group of the meeting's refs).",
+      "description": "Give up a group's candidates: cancels its unfinished tasks, then absorbs the candidate commits without changing the thread branch.",
       "input_schema": {
-        "description": "Give up a group's candidates: cancels its unfinished tasks and the meetings waiting on them, then absorbs the candidate commits without changing the thread branch. Give group or meeting_id (every group of the meeting's refs).",
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "group": {
-            "description": "Independent execution group: letters, digits, _ and -; m<digits> is reserved for meeting ids.",
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,40}$"
-          },
-          "meeting_id": {
-            "type": "string",
-            "pattern": "^m[0-9]+$"
-          },
-          "reason": {
-            "type": "string",
-            "maxLength": 2000
-          }
-        }
-      }
-    },
-    {
-      "name": "end_meeting",
-      "input": "EndMeetingInput",
-      "result": null,
-      "tiers": [
-        "lead",
-        "member"
-      ],
-      "blocking": [],
-      "requires": null,
-      "description": "End a meeting. The host submits the result the writer gave in the meeting (only the host may): conclusion, synth and disputes are required. The lead may cancel instead (cancel=true, any state; no result fields).",
-      "input_schema": {
-        "description": "End a meeting. The host submits the result the writer gave in the meeting (only the host may): conclusion, synth and disputes are required. The lead may cancel instead (cancel=true, any state; no result fields).",
+        "description": "Give up a group's candidates: cancels its unfinished tasks, then absorbs the candidate commits without changing the thread branch.",
         "type": "object",
         "required": [
-          "meeting_id"
+          "group"
         ],
         "additionalProperties": false,
         "properties": {
-          "meeting_id": {
+          "group": {
+            "description": "Independent execution group: letters, digits, _ and -; not of the form m<digits>.",
             "type": "string",
-            "pattern": "^m[0-9]+$"
-          },
-          "conclusion": {
-            "description": "The merge plan or final verdict.",
-            "type": "string",
-            "minLength": 1
-          },
-          "candidates": {
-            "type": "array",
-            "maxItems": 20,
-            "items": {
-              "type": "object",
-              "required": [
-                "ref"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "ref": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64
-                },
-                "label": {
-                  "type": "string",
-                  "maxLength": 40
-                },
-                "pros": {
-                  "type": "string"
-                },
-                "cons": {
-                  "type": "string"
-                },
-                "score": {
-                  "type": "number",
-                  "minimum": 0,
-                  "maximum": 10
-                }
-              }
-            }
-          },
-          "base": {
-            "description": "The candidate taken as the base (task id).",
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "adopt": {
-            "description": "What is taken from the other candidates.",
-            "type": "array",
-            "maxItems": 50,
-            "items": {
-              "type": "object",
-              "required": [
-                "from",
-                "what"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "from": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64
-                },
-                "what": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              }
-            }
-          },
-          "synth": {
-            "description": "merge: land a merged result; as_is: land the base as it is; none: keep nothing (the candidates are absorbed without changes).",
-            "type": "string",
-            "enum": [
-              "merge",
-              "as_is",
-              "none"
-            ]
-          },
-          "disputes": {
-            "description": "Disagreements and how they were settled ([] when none).",
-            "type": "array",
-            "maxItems": 50,
-            "items": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "cancel": {
-            "description": "Lead only: cancel the meeting.",
-            "type": "boolean"
+            "pattern": "^[A-Za-z0-9_-]{1,40}$"
           },
           "reason": {
             "type": "string",
@@ -2453,9 +2331,9 @@
       ],
       "blocking": [],
       "requires": null,
-      "description": "Leave a message for a teammate (instance name), for the lead (\"lead\"), or for your open meeting (\"meeting\": every other attendee gets it at once). Busy recipients get it after their current turn.",
+      "description": "Leave a message for a teammate (instance name) or for the lead (\"lead\"). Busy recipients get it after their current turn.",
       "input_schema": {
-        "description": "Leave a message for a teammate (instance name), for the lead (\"lead\"), or for your open meeting (\"meeting\": every other attendee gets it at once). Busy recipients get it after their current turn.",
+        "description": "Leave a message for a teammate (instance name) or for the lead (\"lead\"). Busy recipients get it after their current turn.",
         "type": "object",
         "required": [
           "to",
@@ -2466,7 +2344,7 @@
           "to": {
             "type": "string",
             "minLength": 1,
-            "description": "Instance name, lead, or meeting (the meeting you attend)."
+            "description": "Instance name or lead."
           },
           "text": {
             "type": "string",
@@ -2593,204 +2471,6 @@
               "type": "string",
               "pattern": "^t[0-9]+$"
             }
-          }
-        }
-      }
-    },
-    {
-      "name": "start_meeting",
-      "input": "StartMeetingInput",
-      "result": "StartMeetingResult",
-      "tiers": [
-        "lead"
-      ],
-      "blocking": [],
-      "requires": null,
-      "description": "Call a live review meeting in the office meeting room. It waits until every wait_for task has ended (dropped ones are left out of refs and attendees), then gives each attendee a meeting task; they talk with send_message(to=\"meeting\"). The writer posts the result in the meeting and the host submits it with end_meeting.",
-      "input_schema": {
-        "description": "Call a live review meeting in the office meeting room. It waits until every wait_for task has ended (dropped ones are left out of refs and attendees), then gives each attendee a meeting task; they talk with send_message(to=\"meeting\"). The writer posts the result in the meeting and the host submits it with end_meeting.",
-        "type": "object",
-        "required": [
-          "topic",
-          "main",
-          "participants"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "topic": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300
-          },
-          "main": {
-            "description": "Title of the main task (plan step) this belongs to.",
-            "type": "string",
-            "minLength": 1
-          },
-          "participants": {
-            "description": "2 to 6 attendees.",
-            "type": "array",
-            "minItems": 2,
-            "maxItems": 6,
-            "items": {
-              "description": "A member name, or {\"task\":\"tX\"}: whoever does that task (resolved when the meeting is ready; tX must be in wait_for).",
-              "anyOf": [
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64
-                },
-                {
-                  "type": "object",
-                  "required": [
-                    "task"
-                  ],
-                  "additionalProperties": false,
-                  "properties": {
-                    "task": {
-                      "type": "string",
-                      "pattern": "^t[0-9]+$"
-                    }
-                  }
-                }
-              ]
-            }
-          },
-          "writer": {
-            "description": "Who writes the result in the meeting (default: the first attendee).",
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 64
-              },
-              {
-                "type": "object",
-                "required": [
-                  "task"
-                ],
-                "additionalProperties": false,
-                "properties": {
-                  "task": {
-                    "type": "string",
-                    "pattern": "^t[0-9]+$"
-                  }
-                }
-              }
-            ]
-          },
-          "host": {
-            "description": "Who confirms the result and calls end_meeting: an attendee or \"lead\" (default: the writer).",
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 64
-              },
-              {
-                "type": "object",
-                "required": [
-                  "task"
-                ],
-                "additionalProperties": false,
-                "properties": {
-                  "task": {
-                    "type": "string",
-                    "pattern": "^t[0-9]+$"
-                  }
-                }
-              }
-            ]
-          },
-          "lander": {
-            "description": "Member or role the landing task goes to when the meeting ends (default: you assign it).",
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "wait_for": {
-            "description": "Tasks that must end before the meeting gathers (default: gather now).",
-            "type": "array",
-            "maxItems": 50,
-            "items": {
-              "type": "string",
-              "pattern": "^t[0-9]+$"
-            }
-          },
-          "refs": {
-            "description": "Results under review.",
-            "type": "array",
-            "maxItems": 50,
-            "items": {
-              "description": "A result under review: a task, a deliverable or a branch at a commit.",
-              "anyOf": [
-                {
-                  "type": "object",
-                  "required": [
-                    "task"
-                  ],
-                  "additionalProperties": false,
-                  "properties": {
-                    "task": {
-                      "type": "string",
-                      "pattern": "^t[0-9]+$"
-                    }
-                  }
-                },
-                {
-                  "type": "object",
-                  "required": [
-                    "deliverable"
-                  ],
-                  "additionalProperties": false,
-                  "properties": {
-                    "deliverable": {
-                      "type": "string",
-                      "pattern": "^dl_[A-Za-z0-9]+$"
-                    }
-                  }
-                },
-                {
-                  "type": "object",
-                  "required": [
-                    "branch",
-                    "sha"
-                  ],
-                  "additionalProperties": false,
-                  "properties": {
-                    "branch": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 255
-                    },
-                    "sha": {
-                      "type": "string",
-                      "pattern": "^[0-9a-f]{7,64}$"
-                    }
-                  }
-                }
-              ]
-            }
-          },
-          "max_minutes": {
-            "type": "integer",
-            "minimum": 5,
-            "maximum": 60,
-            "default": 30
-          },
-          "max_turns": {
-            "description": "Messages each attendee may send.",
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 8,
-            "default": 4
-          },
-          "gather_min": {
-            "description": "Minutes to wait for absent attendees before opening.",
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 60,
-            "default": 15
           }
         }
       }

@@ -143,7 +143,6 @@ const (
 	ToolCloseThread        = "close_thread"
 	ToolCompleteTask       = "complete_task"
 	ToolDropGroup          = "drop_group"
-	ToolEndMeeting         = "end_meeting"
 	ToolEnqueueMerge       = "enqueue_merge"
 	ToolFinish             = "finish"
 	ToolForwardToThread    = "forward_to_thread"
@@ -181,7 +180,6 @@ const (
 	ToolServerGitAccess    = "server_git_access"
 	ToolSetStatus          = "set_status"
 	ToolSetTaskDeps        = "set_task_deps"
-	ToolStartMeeting       = "start_meeting"
 	ToolTellUser           = "tell_user"
 	ToolThreadStatus       = "thread_status"
 	ToolUpdatePlan         = "update_plan"
@@ -233,10 +231,6 @@ var Tools = map[string]ToolMeta{
 	ToolDropGroup: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(DropGroupInput) }, NewResult: nil,
-	},
-	ToolEndMeeting: {
-		Tiers: []Tier{TierLead, TierMember}, Blocking: nil, Requires: "",
-		NewInput: func() any { return new(EndMeetingInput) }, NewResult: nil,
 	},
 	ToolEnqueueMerge: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
@@ -385,10 +379,6 @@ var Tools = map[string]ToolMeta{
 	ToolSetTaskDeps: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(SetTaskDepsInput) }, NewResult: nil,
-	},
-	ToolStartMeeting: {
-		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
-		NewInput: func() any { return new(StartMeetingInput) }, NewResult: func() any { return new(StartMeetingResult) },
 	},
 	ToolTellUser: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",

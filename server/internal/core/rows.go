@@ -300,10 +300,9 @@ type Task struct {
 	// model for its session ('' = any / the usual order, #93).
 	Agent string
 	Model string
-	// Group is the independent execution group, MeetingID the meeting of an attendance task,
-	// TargetBranch the panel branch the task works on, Verdict a group review's verdict (#93).
+	// Group is the independent execution group, TargetBranch the panel branch the task works on,
+	// Verdict a group review's verdict (#93).
 	Group        string `gorm:"column:task_group"`
-	MeetingID    string
 	TargetBranch string
 	Verdict      string
 }

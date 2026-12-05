@@ -98,6 +98,11 @@ func scan(r scanner) (Flow, error) {
 	if err := json.Unmarshal(steps, &w.Steps); err != nil {
 		return w, err
 	}
+	for i := range w.Steps {
+		if w.Steps[i].Kind == legacyMeeting {
+			w.Steps[i].Kind = reviewKind
+		}
+	}
 	return w, json.Unmarshal(edges, &w.Edges)
 }
 
@@ -208,8 +213,9 @@ func Effective(flows []Flow, enabled, disabled []string) []Flow {
 	})
 }
 
-// LeadSection is the flow section of a thread lead's system prompt ("" without a flow).
-func LeadSection(ctx context.Context, db store.DB, userID string, enabled, disabled []string) (string, error) {
+// LeadSection is the flow section of a thread lead's system prompt ("" without a flow); subagents
+// is the project's subagent switch (parallel steps map to subagents instead of group tasks).
+func LeadSection(ctx context.Context, db store.DB, userID string, enabled, disabled []string, subagents bool) (string, error) {
 	flows, err := ForProject(ctx, db, userID, enabled, disabled)
 	if err != nil || len(flows) == 0 {
 		return "", err
@@ -218,6 +224,7 @@ func LeadSection(ctx context.Context, db store.DB, userID string, enabled, disab
 	if err != nil {
 		return "", err
 	}
+	team.Subagents = subagents
 	return RenderTeam(flows, team), nil
 }
 

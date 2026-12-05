@@ -8,7 +8,8 @@ import (
 )
 
 // The step detail lines of #93: the agent and model a step binds, its independent copies (Multi),
-// its meeting and what it waits for when several arrows point into it (Join).
+// the cross review of copies (#119: subagents when the project has them, else group tasks) and
+// what it waits for when several arrows point into it (Join).
 
 // agentTag is the Mermaid note of a step's agents: "codex", "claude/codex ×3", "any/gemini ×2", "×2".
 func agentTag(s FlowStep) string {
@@ -50,7 +51,11 @@ func agentLine(s FlowStep, team Team) string {
 	if s.Model != "" {
 		pass = append(pass, fmt.Sprintf("model=%q", s.Model))
 	}
-	return head + " — pass " + strings.Join(pass, ", ") + " to assign_task." + unknownAgents(team, s.Agent)
+	tool := "assign_task"
+	if team.Subagents {
+		tool = "spawn_agent"
+	}
+	return head + " — pass " + strings.Join(pass, ", ") + " to " + tool + "." + unknownAgents(team, s.Agent)
 }
 
 // unknownAgents marks the agents no member role has (nothing when the team's agents are unknown).
@@ -80,7 +85,15 @@ func multiLine(s FlowStep, team Team) string {
 		agents = ", agents " + strings.Join(list, ", ")
 	}
 	group, unknown := GroupName(s.ID), unknownAgents(team, m.Agents...)
-	if s.Kind == reviewKind {
+	review := s.Kind == reviewKind
+	switch {
+	case team.Subagents && review:
+		return fmt.Sprintf("Multi (review): %d read-only review subagents — in one turn, spawn_agent %d times with read_only=true and the same group label (group=%q)%s; each reviews every candidate and scores it.%s",
+			m.Count, m.Count, group, agents, unknown)
+	case team.Subagents:
+		return fmt.Sprintf("Multi: done independently by %d subagents — in one turn, spawn_agent %d times with the same group label (group=%q)%s; each copy is a candidate on its own branch and is not merged by itself.%s",
+			m.Count, m.Count, group, agents, unknown)
+	case review:
 		return fmt.Sprintf("Multi (review): reviewed independently by %d members — %d review tasks with the same group (group=%q)%s, each depending on every candidate.%s",
 			m.Count, m.Count, group, agents, unknown)
 	}
@@ -88,60 +101,36 @@ func multiLine(s FlowStep, team Team) string {
 		m.Count, m.Count, group, agents, unknown)
 }
 
-// meetingLine tells the lead how to call start_meeting for a meeting step: the attendees are the
-// review steps with an arrow into it.
-func meetingLine(w Flow, s FlowStep, byID map[string]FlowStep) string {
-	if s.Kind != meetingKind {
+// crossLine tells the lead how a review step settles the candidates of the Multi work steps that
+// lead into it (a #93 meeting step of an old flow is such a review).
+func crossLine(w Flow, s FlowStep, byID map[string]FlowStep, team Team) string {
+	if s.Kind != reviewKind {
 		return ""
 	}
-	var reviews []string
+	var multi []string
 	for _, id := range inputSteps(w, s.ID) {
-		if byID[id].Kind == reviewKind {
-			reviews = append(reviews, id)
+		if in := byID[id]; in.Kind == "work" && in.Multi != nil {
+			multi = append(multi, id)
 		}
 	}
-	m := s.Meet
-	if m == nil {
-		m = &StepMeet{}
+	if len(multi) == 0 {
+		return ""
 	}
-	parts := []string{"participants = the reviewers (no review step leads here)", "wait_for = their review tasks"}
-	if len(reviews) > 0 {
-		parts = []string{"participants = {\"task\": <id>} of each review task of " + quotedNames(reviews, byID), "wait_for = those review tasks"}
+	names, groups := quotedNames(multi, byID), groupList(multi)
+	if team.Subagents {
+		return "Cross review of the candidates of " + names + ": once they are back, spawn read-only review subagents (read_only=true; each reviews every candidate and scores it), " +
+			"then 1 merge subagent based on the thread branch (it takes the best-scored candidate and adopts the others' strengths), then merge_branch its branch."
 	}
-	parts = append(parts, "refs = the candidates and the reviews")
-	writer := firstNonEmpty(m.Writer, first(reviews))
-	if writer != "" {
-		parts = append(parts, fmt.Sprintf("writer = {\"task\": <id of %q>}", byID[writer].Name))
-	}
-	parts = append(parts, hostText(m.Host, byID), landerText(m.Lander, byID))
-	if m.MaxMinutes > 0 {
-		parts = append(parts, "max_minutes = "+strconv.Itoa(m.MaxMinutes))
-	}
-	if m.MaxTurns > 0 {
-		parts = append(parts, "max_turns = "+strconv.Itoa(m.MaxTurns))
-	}
-	return "Meeting: call start_meeting with " + strings.Join(parts, ", ") +
-		". The writer gives the result in the meeting, the host confirms it and ends the meeting; the landing task then works on the panel branch."
+	return "Cross review of the candidates of " + names + ": create the review tasks (kind=review, a group of their own, depends_on the candidates), read the candidates and the reviews yourself, " +
+		"then assign the landing task with target_branch=\"panel/<thread no>/<group>\" (group " + groups + ") naming the candidate to take and what to adopt from the others, or give them up with drop_group."
 }
 
-func hostText(host string, byID map[string]FlowStep) string {
-	switch host {
-	case "":
-		return "host = the writer"
-	case leadRole:
-		return `host = "lead"`
+func groupList(ids []string) string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = fmt.Sprintf("%q", GroupName(id))
 	}
-	return fmt.Sprintf("host = {\"task\": <id of %q>}", byID[host].Name)
-}
-
-func landerText(lander string, byID map[string]FlowStep) string {
-	if lander == "" {
-		return "no lander (assign the landing task yourself with target_branch)"
-	}
-	if s, ok := byID[lander]; ok {
-		return fmt.Sprintf("lander = the member name of whoever did %q (not claimed yet: leave lander out and assign the landing task yourself with target_branch after the meeting)", s.Name)
-	}
-	return fmt.Sprintf("lander = %q", lander)
+	return strings.Join(out, ", ")
 }
 
 // joinLine is what a step with several inputs waits for ("" for one input).
@@ -210,11 +199,4 @@ func andNames(ids []string, byID map[string]FlowStep) string {
 		return q[0]
 	}
 	return strings.Join(q[:len(q)-1], ", ") + " and " + q[len(q)-1]
-}
-
-func first(list []string) string {
-	if len(list) == 0 {
-		return ""
-	}
-	return list[0]
 }

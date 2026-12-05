@@ -56,7 +56,6 @@ func TestEventFromText(t *testing.T) {
 		{"（平台）[Thread #7 · 可以收尾] 写报告", SystemEvent{Type: EventCheck, Title: "#7 可以收尾", Ref: &SystemEventRef{ThreadNo: 7}}},
 		{"[Task t3 · dev-2 · failed] 测试挂了", SystemEvent{Type: EventTask, Title: "t3 · dev-2", Status: "failed", Ref: &SystemEventRef{TaskID: "t3"}}},
 		{"[Task t3 · cancelled] (group g) 收尾", SystemEvent{Type: EventTask, Title: "t3", Status: "cancelled", Ref: &SystemEventRef{TaskID: "t3"}}},
-		{"[Meeting m2 · 开会] 到场：a、b", SystemEvent{Type: EventMeeting, Title: "m2 · 开会", Ref: &SystemEventRef{MeetingID: "m2"}}},
 		{"[Answer to q5] 今晚\n22:00", SystemEvent{Type: EventAnswer, Title: "q5", Quote: "今晚\n22:00", Ref: &SystemEventRef{QuestionID: "q5"}}},
 		{"[Question q6 from dev-1 · t2]\n用哪个？", SystemEvent{Type: EventQuestion, Title: "q6 · dev-1 · t2", Ref: &SystemEventRef{QuestionID: "q6"}}},
 		{"[Permission request q7 from dev-1]\n工具：Bash", SystemEvent{Type: EventPermission, Title: "q7 · dev-1", Ref: &SystemEventRef{QuestionID: "q7"}}},
