@@ -411,13 +411,13 @@ export interface MessageView {
 }
 
 /** meta.event of a system event (server core.SystemEvent). */
-export type EventType = "schedule" | "wake" | "thread_status" | "answer" | "task" | "meeting" | "check" | "comment" | "brief" | "question" | "permission" | "notice";
+export type EventType = "schedule" | "wake" | "thread_status" | "answer" | "task" | "meeting" | "agent" | "check" | "comment" | "brief" | "question" | "permission" | "notice";
 
 export interface EventMeta {
   type: EventType;
   /** One line written where the message was made (never parsed from content). */
   title: string;
-  /** thread_status: running / review / done / failed …; task: done / failed / cancelled / blocked / rejected; meeting: its state; schedule / wake: late. */
+  /** thread_status: running / review / done / failed …; task: done / failed / cancelled / blocked / rejected; agent: completed / failed / cancelled / timed_out; meeting: its state; schedule / wake: late. */
   status?: string;
   /** The user's words: a deliverable comment, a card answer. */
   quote?: string;
@@ -436,6 +436,8 @@ export interface EventRef {
   meeting_id?: string;
   question_id?: string;
   deliverable_id?: string;
+  /** agent: the run's handle (a17). */
+  agent?: string;
 }
 
 /** One @ reference of a sent message (meta.refs). */
@@ -626,8 +628,13 @@ export interface OfficeSnapshot {
   nodes: NodeBrief[];
   merge_queue: MergeEntryView[];
   ci: Record<string, CheckView[]>;
+  /** Sub-agent runs not in a final state (#119): desk tags. */
+  runs?: OfficeRunView[];
   last_event_id: number;
 }
+
+/** A sub-agent run on the office desks (server core.OfficeRun). */
+export type OfficeRunView = S["OfficeRun"];
 
 /** One pending task of the project queue (office task board). */
 export interface QueueCardView {

@@ -65,11 +65,13 @@ describe("desks and tags", () => {
     expect(deskSlots(scene, scene.staff.get("qa-1")!, undefined)).toEqual({ screen: "$screenOff", thread: "$monitorEdge" });
   });
 
-  it("tags a member with its thread and task while it has one", () => {
+  it("tags a member with the sub-agent runs of its definition (#119)", () => {
     const { d } = actors();
-    expect(workTag(d.actor("dev-1")!)).toBe("#12 · t5");
-    expect(workTag(d.actor("qa-1")!)).toBeUndefined();
-    expect(workTag(d.actor("lead-12")!)).toBeUndefined();
+    const dev = d.actor("dev-1")!;
+    expect(workTag(dev)).toBeUndefined();
+    const runs = [{ thread_no: 12, label: "dev · a3" }, { thread_no: 12, label: "dev-1 · a4" }];
+    expect(workTag({ employee: { ...dev.employee, runs } })).toBe("dev · a3 dev-1 · a4");
+    expect(workTag({ employee: { ...d.actor("lead-12")!.employee, runs } })).toBeUndefined();
   });
 
   it("fades an ended thread's table out over fadeMs", () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { $t } from "@/i18n";
-/** 任务: small-task progress and each main task (click to toggle done) with its small tasks. */
+/** The tasks of a thread from before sub-agents (#119), read only: progress and each main task with its small tasks. */
 import { computed } from "vue";
 import { useTasks } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
@@ -29,7 +29,7 @@ const loose = computed(() => all.value.filter((t) => !t.main_task_id && t.status
     </span>
     <p v-if="mains.length === 0" class="text-[13px] text-muted-foreground">{{ $t("组长还在列主要任务…") }}</p>
     <section v-for="m in mains" :key="m.id" class="flex flex-col gap-1">
-      <MainTaskLine :thread="thread" :id="m.id" :title="m.title" :status="m.status" />
+      <MainTaskLine :title="m.title" :status="m.status" />
       <TaskRows :thread="thread" :tasks="all.filter((t) => t.main_task_id === m.id)" :all="all" />
     </section>
     <section v-if="loose.length > 0" class="flex flex-col gap-1">

@@ -15,34 +15,35 @@ import (
 
 // ProjectView is api.md §2 ProjectView.
 type ProjectView struct {
-	ID                string    `json:"id"`
-	Name              string    `json:"name"`
-	Description       string    `json:"description"`
-	Context           string    `json:"context" doc:"项目指令: the owner's instructions (like CLAUDE.md), read by every session"`
-	Repos             []RepoRef `json:"repos" doc:"Bound repositories in project order; base branches belong in context (the project instructions)"`
-	Pinned            bool      `json:"pinned"`
-	Archived          bool      `json:"archived"`
-	SortOrder         int64     `json:"sort_order" doc:"The user's manual order (ascending, after pinned DESC): new projects come first, only PUT /api/projects/order changes it, activity never does"`
-	WorkMode          string    `json:"work_mode" enum:"worktree,clone"`
-	AutoApprove       bool      `json:"auto_approve"`
-	MergePolicy       string    `json:"merge_policy" enum:"pr,auto,manual" doc:"How a thread with PRs ends: pr = done once the checks pass, the PRs stay open for a person to merge; auto = merged into the base once the checks pass; manual = the user accepts"`
-	Delivery          Delivery  `json:"delivery"`
-	OfficeLayout      string    `json:"office_layout"`
-	Icon              string    `json:"icon" doc:"'' = initial on the default color; an emoji; or color:#RRGGBB"`
-	CoordinatorModel  string    `json:"coordinator_model" doc:"Model of the coordinator; '' = the coordinator role's model"`
-	ThreadModel       string    `json:"thread_model" doc:"Claude model of Claude leads and members; '' = each role's model"`
-	ThreadCodexModel  string    `json:"thread_codex_model" doc:"Codex model of Codex leads and members; '' = each role's model"`
-	ThreadEffort      string    `json:"thread_effort" doc:"'' = each role's effort; low | medium | high | xhigh | max"`
-	AutoResume        bool      `json:"auto_resume" doc:"Continue threads paused by a usage limit once it resets"`
-	WorkflowsEnabled  []string  `json:"workflows_enabled" doc:"Workflows (流程图) off by default that its thread leads follow anyway (ids)"`
-	WorkflowsDisabled []string  `json:"workflows_disabled" doc:"Workflows on by default that its thread leads do not follow (ids); the rest of the on-by-default ones apply (the lead picks the one that fits each task)"`
-	Kind              string    `json:"kind" enum:"project,session" doc:"project, or session (多仓库会话: one employee the user talks to directly in thread 1; no coordinator)"`
-	TitleSource       string    `json:"title_source" enum:"manual,generated,truncated,fallback" doc:"Where name came from: manual (typed by the user; never replaced), generated (the first # heading of the employee's reply, taken while the title still is truncated or fallback), truncated (the first line of a session's first message), fallback (a session started with attachments only)"`
-	Waiting           int       `json:"waiting"`
-	ThreadsActive     int       `json:"threads_active"`
-	SessionStatus     string    `json:"session_status" doc:"A session's state for the sidebar ('' for a project), the same rule as the session page: working (in a turn, waking or using a tool), finished (not in a turn and nothing to answer: 已完成), resolved (the user confirmed: 已解决), attention (node offline, session crashed or no node can run it: 等你处理), queued (waiting for a slot), or the thread's status (queued, waiting, review, paused, failed). Open cards are in waiting"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	ID                 string    `json:"id"`
+	Name               string    `json:"name"`
+	Description        string    `json:"description"`
+	Context            string    `json:"context" doc:"项目指令: the owner's instructions (like CLAUDE.md), read by every session"`
+	Repos              []RepoRef `json:"repos" doc:"Bound repositories in project order; base branches belong in context (the project instructions)"`
+	Pinned             bool      `json:"pinned"`
+	Archived           bool      `json:"archived"`
+	SortOrder          int64     `json:"sort_order" doc:"The user's manual order (ascending, after pinned DESC): new projects come first, only PUT /api/projects/order changes it, activity never does"`
+	WorkMode           string    `json:"work_mode" enum:"worktree,clone"`
+	AutoApprove        bool      `json:"auto_approve"`
+	MergePolicy        string    `json:"merge_policy" enum:"pr,auto,manual" doc:"How a thread with PRs ends: pr = done once the checks pass, the PRs stay open for a person to merge; auto = merged into the base once the checks pass; manual = the user accepts"`
+	Delivery           Delivery  `json:"delivery"`
+	OfficeLayout       string    `json:"office_layout"`
+	Icon               string    `json:"icon" doc:"'' = initial on the default color; an emoji; or color:#RRGGBB"`
+	CoordinatorModel   string    `json:"coordinator_model" doc:"Model of the coordinator; '' = the coordinator role's model"`
+	ThreadModel        string    `json:"thread_model" doc:"Claude model of Claude leads and members; '' = each role's model"`
+	ThreadCodexModel   string    `json:"thread_codex_model" doc:"Codex model of Codex leads and members; '' = each role's model"`
+	ThreadEffort       string    `json:"thread_effort" doc:"'' = each role's effort; low | medium | high | xhigh | max"`
+	AutoResume         bool      `json:"auto_resume" doc:"Continue threads paused by a usage limit once it resets"`
+	AgentRunsPerThread int       `json:"agent_runs_per_thread" doc:"Sub-agent runs a thread may have running at once; more queue (default 8)"`
+	WorkflowsEnabled   []string  `json:"workflows_enabled" doc:"Workflows (流程图) off by default that its thread leads follow anyway (ids)"`
+	WorkflowsDisabled  []string  `json:"workflows_disabled" doc:"Workflows on by default that its thread leads do not follow (ids); the rest of the on-by-default ones apply (the lead picks the one that fits each task)"`
+	Kind               string    `json:"kind" enum:"project,session" doc:"project, or session (多仓库会话: one employee the user talks to directly in thread 1; no coordinator)"`
+	TitleSource        string    `json:"title_source" enum:"manual,generated,truncated,fallback" doc:"Where name came from: manual (typed by the user; never replaced), generated (the first # heading of the employee's reply, taken while the title still is truncated or fallback), truncated (the first line of a session's first message), fallback (a session started with attachments only)"`
+	Waiting            int       `json:"waiting"`
+	ThreadsActive      int       `json:"threads_active"`
+	SessionStatus      string    `json:"session_status" doc:"A session's state for the sidebar ('' for a project), the same rule as the session page: working (in a turn, waking or using a tool), finished (not in a turn and nothing to answer: 已完成), resolved (the user confirmed: 已解决), attention (node offline, session crashed or no node can run it: 等你处理), queued (waiting for a slot), or the thread's status (queued, waiting, review, paused, failed). Open cards are in waiting"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 func (s *Server) projectView(p store.Project, defaults Delivery) ProjectView {
@@ -55,7 +56,7 @@ func ProjectViewOf(p store.Project, d Delivery) ProjectView {
 		Pinned: p.Pinned, Archived: p.Archived, SortOrder: p.SortOrder,
 		WorkMode: p.WorkMode, AutoApprove: p.AutoApprove, MergePolicy: p.MergePolicy,
 		Delivery: d, OfficeLayout: p.OfficeLayout, Icon: p.Icon, CoordinatorModel: p.CoordinatorModel,
-		ThreadModel: p.ThreadModel, ThreadCodexModel: p.ThreadCodexModel, ThreadEffort: p.ThreadEffort, AutoResume: p.AutoResume, WorkflowsEnabled: nonNilStrings(p.WorkflowsEnabled), WorkflowsDisabled: nonNilStrings(p.WorkflowsDisabled), Kind: p.Kind, TitleSource: p.TitleSource, Waiting: p.Waiting,
+		ThreadModel: p.ThreadModel, ThreadCodexModel: p.ThreadCodexModel, ThreadEffort: p.ThreadEffort, AutoResume: p.AutoResume, AgentRunsPerThread: p.AgentRunsPerThread, WorkflowsEnabled: nonNilStrings(p.WorkflowsEnabled), WorkflowsDisabled: nonNilStrings(p.WorkflowsDisabled), Kind: p.Kind, TitleSource: p.TitleSource, Waiting: p.Waiting,
 		ThreadsActive: p.ThreadsActive, SessionStatus: p.SessionStatus, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 }
 
@@ -77,25 +78,26 @@ type ProjectInput struct {
 
 // ProjectUpdate is PATCH /api/projects/{pid}.
 type ProjectUpdate struct {
-	Name              *string        `json:"name,omitempty" maxLength:"200"`
-	Description       *string        `json:"description,omitempty" maxLength:"2000"`
-	Context           *string        `json:"context,omitempty" maxLength:"16000" doc:"项目指令"`
-	Repos             *[]RepoRef     `json:"repos,omitempty" maxItems:"20" doc:"Replaces the bound repositories (order kept); [] unbinds all"`
-	Pinned            *bool          `json:"pinned,omitempty"`
-	Archived          *bool          `json:"archived,omitempty"`
-	WorkMode          *string        `json:"work_mode,omitempty" enum:"worktree,clone"`
-	AutoApprove       *bool          `json:"auto_approve,omitempty"`
-	MergePolicy       *string        `json:"merge_policy,omitempty" enum:"pr,auto,manual"`
-	Delivery          *DeliveryPatch `json:"delivery,omitempty"`
-	OfficeLayout      *string        `json:"office_layout,omitempty" doc:"'' = global default"`
-	Icon              *string        `json:"icon,omitempty" maxLength:"32" doc:"'' = initial; an emoji; or color:#RRGGBB"`
-	CoordinatorModel  *string        `json:"coordinator_model,omitempty" maxLength:"100" doc:"Model of the coordinator; '' = the coordinator role's model"`
-	ThreadModel       *string        `json:"thread_model,omitempty" maxLength:"100" doc:"Claude model of Claude leads and members; '' = each role's model"`
-	ThreadCodexModel  *string        `json:"thread_codex_model,omitempty" maxLength:"100" doc:"Codex model of Codex leads and members; '' = each role's model"`
-	ThreadEffort      *string        `json:"thread_effort,omitempty" maxLength:"16" doc:"'' | low | medium | high | xhigh | max"`
-	AutoResume        *bool          `json:"auto_resume,omitempty"`
-	WorkflowsEnabled  *[]string      `json:"workflows_enabled,omitempty" maxItems:"20" doc:"Replaces the workflows off by default turned on for this project (ids)"`
-	WorkflowsDisabled *[]string      `json:"workflows_disabled,omitempty" maxItems:"20" doc:"Replaces the workflows on by default turned off for this project (ids)"`
+	Name               *string        `json:"name,omitempty" maxLength:"200"`
+	Description        *string        `json:"description,omitempty" maxLength:"2000"`
+	Context            *string        `json:"context,omitempty" maxLength:"16000" doc:"项目指令"`
+	Repos              *[]RepoRef     `json:"repos,omitempty" maxItems:"20" doc:"Replaces the bound repositories (order kept); [] unbinds all"`
+	Pinned             *bool          `json:"pinned,omitempty"`
+	Archived           *bool          `json:"archived,omitempty"`
+	WorkMode           *string        `json:"work_mode,omitempty" enum:"worktree,clone"`
+	AutoApprove        *bool          `json:"auto_approve,omitempty"`
+	MergePolicy        *string        `json:"merge_policy,omitempty" enum:"pr,auto,manual"`
+	Delivery           *DeliveryPatch `json:"delivery,omitempty"`
+	OfficeLayout       *string        `json:"office_layout,omitempty" doc:"'' = global default"`
+	Icon               *string        `json:"icon,omitempty" maxLength:"32" doc:"'' = initial; an emoji; or color:#RRGGBB"`
+	CoordinatorModel   *string        `json:"coordinator_model,omitempty" maxLength:"100" doc:"Model of the coordinator; '' = the coordinator role's model"`
+	ThreadModel        *string        `json:"thread_model,omitempty" maxLength:"100" doc:"Claude model of Claude leads and members; '' = each role's model"`
+	ThreadCodexModel   *string        `json:"thread_codex_model,omitempty" maxLength:"100" doc:"Codex model of Codex leads and members; '' = each role's model"`
+	ThreadEffort       *string        `json:"thread_effort,omitempty" maxLength:"16" doc:"'' | low | medium | high | xhigh | max"`
+	AutoResume         *bool          `json:"auto_resume,omitempty"`
+	AgentRunsPerThread *int           `json:"agent_runs_per_thread,omitempty" minimum:"1" maximum:"50" doc:"Sub-agent runs per thread at once"`
+	WorkflowsEnabled   *[]string      `json:"workflows_enabled,omitempty" maxItems:"20" doc:"Replaces the workflows off by default turned on for this project (ids)"`
+	WorkflowsDisabled  *[]string      `json:"workflows_disabled,omitempty" maxItems:"20" doc:"Replaces the workflows on by default turned off for this project (ids)"`
 }
 
 // ProjectOrder is PUT /api/projects/order.
@@ -285,6 +287,7 @@ func (s *Server) projectChanges(ctx context.Context, userID string, cur store.Pr
 	add(b.WorkMode != nil, "work_mode", deref(b.WorkMode))
 	add(b.MergePolicy != nil, "merge_policy", deref(b.MergePolicy))
 	add(b.AutoResume != nil, "auto_resume", deref(b.AutoResume))
+	add(b.AgentRunsPerThread != nil, "agent_runs_per_thread", deref(b.AgentRunsPerThread))
 	chromeCh, err := chromeChanges(b)
 	if err != nil {
 		return nil, err

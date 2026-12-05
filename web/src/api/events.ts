@@ -31,6 +31,7 @@ export const PROJECT_EVENTS = [
   "main_task",
   "task",
   "meeting",
+  "agent_run",
   "question",
   "mail",
   "activity",
@@ -195,6 +196,12 @@ function onMeeting(qc: QueryClient, pid: string, d: { thread_no: number; meeting
   if (t) liveWrite<MeetingView[]>(qc, keys.meetings(t.id), (list) => (list ? upsert(list, d.meeting) : list));
 }
 
+/** A sub-agent run changed status (#119): refetch the thread's panel and that run. */
+function onAgentRun(qc: QueryClient, pid: string, d: { thread_id: string; handle: string }) {
+  void qc.invalidateQueries({ queryKey: keys.agents(d.thread_id) });
+  refreshOffice(qc, pid);
+}
+
 function onQuestion(qc: QueryClient, pid: string, d: { thread_no?: number | null; question: QuestionView }) {
   const cid = conversationOf(qc, pid, d.thread_no ?? d.question.thread_no);
   if (cid) liveWrite<QuestionView[]>(qc, keys.questions(cid), (list) => (list ? upsert(list, d.question) : list));
@@ -211,6 +218,7 @@ function onMail(qc: QueryClient, pid: string, d: { thread_no: number; mail: Mail
 function onActivity(qc: QueryClient, pid: string, d: ActivityView) {
   const t = threadOf(qc, pid, d.thread_no);
   if (t) liveWrite<Page<ActivityView>>(qc, keys.activity(t.id), (p) => appendPaged(p, d));
+  if (t) liveWrite<Page<ActivityView>>(qc, keys.actorActivity(t.id, d.employee), (p) => appendPaged(p, d));
 }
 
 function employeeId(frame: StatusFrame): string {
@@ -380,6 +388,7 @@ const HANDLERS: Partial<Record<ProjectEventType, Handler>> = {
   main_task: onMainTask,
   task: onTask,
   meeting: onMeeting,
+  agent_run: onAgentRun,
   question: onQuestion,
   mail: onMail,
   activity: onActivity,

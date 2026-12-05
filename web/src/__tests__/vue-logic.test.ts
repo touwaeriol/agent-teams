@@ -213,7 +213,7 @@ describe("shell and main helpers", () => {
   it("panel, paths, waiting", () => {
     expect(sidePanelOf("library")).toBe("library");
     expect(sidePanelOf(["x"])).toBe("threads");
-    expect(threadPath("p", 3, "tasks")).toBe("/projects/p/threads/3/tasks");
+    expect(threadPath("p", 3, "agents")).toBe("/projects/p/threads/3/agents");
     const qs = [question("a", { thread_no: 2 }), question("b", { thread_no: 2 }), question("c", { thread_no: null })];
     expect([...waitingIndex(qs).entries()].map(([no, q]) => [no, q.id])).toEqual([[2, "a"]]);
     const s = waitingSummary([thread(1), thread(2, { status: "review" }), thread(3, { counts: { ...thread(3).counts, waiting: 2 } })]);

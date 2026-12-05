@@ -210,6 +210,10 @@ p, user, /api/threads/:tid, GET
 p, user, /api/threads/:tid, PATCH
 p, user, /api/threads/:tid/accept, POST
 p, user, /api/threads/:tid/activity, GET
+p, user, /api/threads/:tid/agents, GET
+p, user, /api/threads/:tid/agents/:handle, GET
+p, user, /api/threads/:tid/agents/:handle/message, POST
+p, user, /api/threads/:tid/agents/:handle/cancel, POST
 p, user, /api/threads/:tid/archive, POST
 p, user, /api/threads/:tid/checks, GET
 p, user, /api/threads/:tid/complete, POST

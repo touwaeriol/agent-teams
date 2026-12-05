@@ -277,6 +277,486 @@
         ],
         "type": "object"
       },
+      "AgentCancelInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AgentCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "ok"
+        ],
+        "type": "object"
+      },
+      "AgentMessageInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "attachments": {
+            "description": "Attachment ids of the thread's project",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "content": {
+            "maxLength": 50000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "type": "object"
+      },
+      "AgentResult": {
+        "additionalProperties": false,
+        "properties": {
+          "attachments": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "branch": {
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/AgentCheck"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "commits": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "data": {},
+          "deliverables": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "error_kind": {
+            "type": "string"
+          },
+          "files_changed": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "handle": {
+            "type": "string"
+          },
+          "schema_error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/AgentUsage"
+          }
+        },
+        "required": [
+          "handle",
+          "status"
+        ],
+        "type": "object"
+      },
+      "AgentRunDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "def_kind": {
+            "enum": [
+              "employee",
+              "role"
+            ],
+            "type": "string"
+          },
+          "def_name": {
+            "type": "string"
+          },
+          "error_kind": {
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "group": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/RunInputs"
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "merged": {
+            "description": "merge_branch merged the run's branch into the thread branch",
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "node_name": {
+            "type": "string"
+          },
+          "output_tail": {
+            "type": "string"
+          },
+          "progress": {
+            "type": "string"
+          },
+          "queue_reason": {
+            "type": "string"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/RunRepo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/AgentResult",
+            "description": "Once final (or reported): summary, commits, checks"
+          },
+          "runtime": {
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Live output: GET /api/sessions/{sid}/stream",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "starting",
+              "running",
+              "interrupted",
+              "completed",
+              "failed",
+              "cancelled",
+              "timed_out"
+            ],
+            "type": "string"
+          },
+          "timeout_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timeout_min": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "instruction",
+          "repos",
+          "inputs",
+          "output_tail",
+          "id",
+          "handle",
+          "title",
+          "def_kind",
+          "def_name",
+          "runtime",
+          "model",
+          "node_id",
+          "node_name",
+          "status",
+          "queue_reason",
+          "group",
+          "branch",
+          "merged",
+          "read_only",
+          "progress",
+          "session_id",
+          "timeout_min",
+          "timeout_at",
+          "attempts",
+          "error_kind",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "type": "object"
+      },
+      "AgentRunList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRunView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "AgentRunView": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "def_kind": {
+            "enum": [
+              "employee",
+              "role"
+            ],
+            "type": "string"
+          },
+          "def_name": {
+            "type": "string"
+          },
+          "error_kind": {
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "group": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "merged": {
+            "description": "merge_branch merged the run's branch into the thread branch",
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "node_name": {
+            "type": "string"
+          },
+          "progress": {
+            "type": "string"
+          },
+          "queue_reason": {
+            "type": "string"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "result": {
+            "$ref": "#/components/schemas/AgentResult",
+            "description": "Once final (or reported): summary, commits, checks"
+          },
+          "runtime": {
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Live output: GET /api/sessions/{sid}/stream",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "starting",
+              "running",
+              "interrupted",
+              "completed",
+              "failed",
+              "cancelled",
+              "timed_out"
+            ],
+            "type": "string"
+          },
+          "timeout_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timeout_min": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "handle",
+          "title",
+          "def_kind",
+          "def_name",
+          "runtime",
+          "model",
+          "node_id",
+          "node_name",
+          "status",
+          "queue_reason",
+          "group",
+          "branch",
+          "merged",
+          "read_only",
+          "progress",
+          "session_id",
+          "timeout_min",
+          "timeout_at",
+          "attempts",
+          "error_kind",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "type": "object"
+      },
+      "AgentUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_usd": {
+            "format": "double",
+            "type": "number"
+          },
+          "duration_s": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "AnswerChoice": {
         "additionalProperties": false,
         "properties": {
@@ -5408,6 +5888,39 @@
         ],
         "type": "object"
       },
+      "OfficeRun": {
+        "additionalProperties": false,
+        "properties": {
+          "def_kind": {
+            "enum": [
+              "employee",
+              "role"
+            ],
+            "type": "string"
+          },
+          "def_name": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "thread_no": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "handle",
+          "def_kind",
+          "def_name",
+          "thread_no",
+          "status"
+        ],
+        "type": "object"
+      },
       "OfficeSnapshot": {
         "additionalProperties": false,
         "properties": {
@@ -5464,6 +5977,16 @@
               "null"
             ]
           },
+          "runs": {
+            "description": "Sub-agent runs not in a final state (desk tags)",
+            "items": {
+              "$ref": "#/components/schemas/OfficeRun"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "threads": {
             "items": {
               "$ref": "#/components/schemas/ThreadView"
@@ -5483,6 +6006,7 @@
           "nodes",
           "merge_queue",
           "ci",
+          "runs",
           "last_event_id"
         ],
         "type": "object"
@@ -6002,6 +6526,13 @@
       "ProjectUpdate": {
         "additionalProperties": false,
         "properties": {
+          "agent_runs_per_thread": {
+            "description": "Sub-agent runs per thread at once",
+            "format": "int64",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
           "archived": {
             "type": "boolean"
           },
@@ -6161,6 +6692,11 @@
       "ProjectView": {
         "additionalProperties": false,
         "properties": {
+          "agent_runs_per_thread": {
+            "description": "Sub-agent runs a thread may have running at once; more queue (default 8)",
+            "format": "int64",
+            "type": "integer"
+          },
           "archived": {
             "type": "boolean"
           },
@@ -6323,6 +6859,7 @@
           "thread_codex_model",
           "thread_effort",
           "auto_resume",
+          "agent_runs_per_thread",
           "workflows_enabled",
           "workflows_disabled",
           "kind",
@@ -7358,6 +7895,58 @@
           "outcome",
           "message_id",
           "error"
+        ],
+        "type": "object"
+      },
+      "RunInputs": {
+        "additionalProperties": false,
+        "properties": {
+          "deliverables": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "from_agents": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "RunRepo": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "base_sha": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "base"
         ],
         "type": "object"
       },
@@ -19198,6 +19787,17 @@
               "minimum": 0,
               "type": "integer"
             }
+          },
+          {
+            "description": "Only this employee's or sub-agent's (handle) activity",
+            "explode": false,
+            "in": "query",
+            "name": "actor",
+            "schema": {
+              "description": "Only this employee's or sub-agent's (handle) activity",
+              "maxLength": 64,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -19224,6 +19824,239 @@
         },
         "tags": [
           "threads"
+        ]
+      }
+    },
+    "/api/threads/{tid}/agents": {
+      "get": {
+        "operationId": "list-agents",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma separated statuses",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Comma separated statuses",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "group",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The thread's sub-agent runs",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/threads/{tid}/agents/{handle}": {
+      "get": {
+        "operationId": "get-agent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "handle",
+            "required": true,
+            "schema": {
+              "maxLength": 16,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/threads/{tid}/agents/{handle}/cancel": {
+      "post": {
+        "operationId": "cancel-agent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "handle",
+            "required": true,
+            "schema": {
+              "maxLength": 16,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentCancelInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Cancel a run (the lead gets its result event)",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/threads/{tid}/agents/{handle}/message": {
+      "post": {
+        "operationId": "message-agent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "handle",
+            "required": true,
+            "schema": {
+              "maxLength": 16,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentMessageInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunView"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send a message to a run as the user (the lead gets a copy)",
+        "tags": [
+          "agents"
         ]
       }
     },
