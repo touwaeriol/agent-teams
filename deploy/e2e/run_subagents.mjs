@@ -49,10 +49,10 @@ const fileRun = (name) => `Create ${name}.txt at the repository root containing 
   "and a one-line summary. No other files.";
 
 const BRIEF = [
-  "Step 1 — in ONE turn, call spawn_agent three times, all with agent \"dev\":",
-  `  (a) title "alpha", instruction: ${fileRun("alpha")}`,
-  `  (b) title "beta", instruction: ${fileRun("beta")}`,
-  "  (c) title \"waiter\", read_only true, instruction: Run `git rev-parse --abbrev-ref HEAD` once. Then call schedule_create with " +
+  "Step 1 — in ONE turn, call spawn_agent three times. The agent argument is ALWAYS the role \"dev\" (alpha, beta and waiter are titles, never agents):",
+  `  (a) agent "dev", title "alpha", instruction: ${fileRun("alpha")}`,
+  `  (b) agent "dev", title "beta", instruction: ${fileRun("beta")}`,
+  "  (c) agent \"dev\", title \"waiter\", read_only true, instruction: Run `git rev-parse --abbrev-ref HEAD` once. Then call schedule_create with " +
     "name \"wait\", in_minutes 60 and message \"keep waiting\", and end your turn. Never call report_result. Do nothing else.",
   "Step 2 — still in that same turn, right after the three spawns, call finish with summary \"early\". It is expected to be refused " +
     "because sub-agents are running; then end your turn without anything else.",
@@ -151,11 +151,15 @@ async function drive(c) {
     const i = calls.findIndex((x) => x.tool === "finish");
     return i >= 0 && settled(calls[i]) && { calls, i };
   }, { timeoutMs: 300_000, everyMs: 3000 });
-  const spawnsBefore = early.calls.slice(0, early.i).filter((x) => x.tool === "spawn_agent");
-  check(spawnsBefore.length === 3 && spawnsBefore.every((x) => x.status === "done"), "three spawn_agent calls succeeded before the first finish");
+  // Haiku now and then gets one spawn's arguments wrong and redoes it after the finish; what is
+  // checked is that runs were open at the finish and the refusal names them.
+  const spawnsBefore = early.calls.slice(0, early.i).filter((x) => x.tool === "spawn_agent" && x.status === "done");
+  const openAtFinish = spawnsBefore.map((x) => /^(a\d+) /.exec(x.text)?.[1]).filter(Boolean);
+  check(openAtFinish.length >= 2, `spawn_agent succeeded before the first finish (${openAtFinish.join(", ")}; ${early.calls.slice(0, early.i).filter((x) => x.tool === "spawn_agent").length} calls)`);
   // A refused finish is an ordinary answer (okText "The thread cannot end yet: <blocker>"), not an isError.
   const refusal = early.calls[early.i].text;
-  check(/cannot end yet/.test(refusal) && /still running/.test(refusal), `finish refused while runs are open: ${refusal.slice(0, 160)}`);
+  check(early.calls[early.i].status === "done" && /cannot end yet/.test(refusal) && /still running/.test(refusal) && openAtFinish.every((h) => refusal.includes(h)),
+    `finish refused while runs are open: ${refusal.slice(0, 160)}`);
   const still = await c.get(`/api/threads/${tid}`);
   check(!["review", "done"].includes(still.status), `the thread did not end (${still.status})`);
 
