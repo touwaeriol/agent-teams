@@ -279,8 +279,8 @@ async function sigkill(c, st, launcher) {
   note("1-sigkill", true, `daemon ${pid} killed with SIGKILL mid-step`);
   await waitFor("the launcher restarts the daemon", async () => { try { return daemonPid(launcher) !== pid && (await nodeOnline(c, st.nodeId)); } catch { return null; } }, { timeoutMs: 120_000 });
   const left = oldPids.filter(alive);
-  const ps = left.length ? execFileSync("ps", ["-o", "pid,args", "-p", left.join(",")]).toString() : "none left";
-  note("1-orphans", oldPids.length > 0 && left.length === 0, `the killed daemon's ${oldPids.length} session processes (CLI and its tools) are gone: ${ps}`);
+  const ps = left.length ? execFileSync("ps", ["-o", "pid,ppid,pgid,sid,lstart,args", "-p", left.join(",")]).toString() : "none left";
+  note("1-orphans", oldPids.length > 0 && left.length === 0, `the killed daemon (pgid ${pid}) left none of its ${oldPids.length} session processes (CLI and its tools): ${ps}`);
   await waitFor("the dev gets the resume note", async () => resumeNote(t.id, before), { timeoutMs: 300_000 });
   checkResume("1-sigkill", t, before, k);
   const done = await finished(c, t, k);
