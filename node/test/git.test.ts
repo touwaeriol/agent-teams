@@ -536,6 +536,16 @@ describe("git argument checks (F10)", () => {
     }
   });
 
+  it("counts the jobs running now (a drain waits for them)", async () => {
+    h = await startHarness();
+    let busy = true;
+    const job = h.daemon.git.purge({ job_id: "j1", path: "projects/p1" } as never, () => busy);
+    expect(h.daemon.git.running()).toBe(1);
+    busy = false;
+    expect(await job).toMatchObject({ ok: true });
+    expect(h.daemon.git.running()).toBe(0);
+  });
+
   it("accepts only https://, ssh:// and user@host:path remote URLs", () => {
     for (const ok of ["https://git.example.com/acme/web.git", "https://host:8443/a/b.git", "ssh://git@host:2222/a/b.git", "git@github.com:acme/web.git", "deploy_1@gitlab.example.com:group/sub/repo.git"]) {
       expect(isSafeRemoteUrl(ok), ok).toBe(true);

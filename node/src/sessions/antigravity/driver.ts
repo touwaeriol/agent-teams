@@ -397,6 +397,16 @@ export class AntigravityDriver implements Driver {
     this.turn = null;
   }
 
+  /**
+   * None can be told: agy keeps no client message id (session/prompt takes none, ACP's
+   * idempotencyKey is an unadvertised draft, session/load replays only its own ids and the text),
+   * and a marker in the text would sit in the model's context. A re-run send may arrive twice;
+   * better than lost.
+   */
+  async deliveredMsgIds(): Promise<Set<string>> {
+    return new Set();
+  }
+
   /** agy went away on its own: the manager handles the crash. */
   private onExit(agy: AgyAcp, err: Error): void {
     if (this.agy !== agy || this.closed) return;
