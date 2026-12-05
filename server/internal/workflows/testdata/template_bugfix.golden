@@ -56,16 +56,16 @@ Each step in detail (in flow order):
    then → 修复, 回归测试; on failure, back to → 复现了吗？选修法 (不同意：重出方案)
 5. 修复 (work)
    Instructions: 按选定的修法改代码，和回归测试同时进行。
-   做完的标准：复现用例修后通过；按改动范围跑过检查（语法、类型、lint、相关测试等）并通过，跑了什么、结果如何写进 complete_task，已提交推送。
+   做完的标准：复现用例修后通过；按改动范围跑过检查（语法、类型、lint、相关测试等）并通过，跑了什么、结果如何写进 report_result，已提交推送。
    Join: waits only for the branch actually taken among "复现了吗？选修法", "等用户确认修法" (conditional).
    then → 合并、开 PR、检查
 6. 回归测试 (work)
    Instructions: 基于复现用例补回归测试，覆盖根因和相关的边界情况，和修复同时进行。
-   做完的标准：测试在修复前失败、在修复后的代码上通过（修复还没合并时在修复分支上验证）；跑了什么、结果如何写进 complete_task，已提交推送。
+   做完的标准：测试在修复前失败、在修复后的代码上通过（修复还没合并时在修复分支上验证）；跑了什么、结果如何写进 report_result，已提交推送。
    Join: waits only for the branch actually taken among "复现了吗？选修法", "等用户确认修法" (conditional).
    then → 合并、开 PR、检查
 7. 合并、开 PR、检查 (the lead: you, review)
-   Instructions: 平台审查关已逐个任务审过，不另建审核任务：合并分支，在合并后的提交上做检查，通过就开 PR。
+   Instructions: 平台不审查：需要时起只读子代理审查修复和回归测试，再用 merge_branch 合并分支，在合并后的提交上做检查，通过就开 PR。
    做完的标准：检查全部通过、PR 已开；失败退回修复或回归测试。
    Join: waits for all of "修复", "回归测试" (parallel).
    take only one by condition: if 需要更新服务 → 等用户授权部署; if 不需要更新服务 → 验证关闭; on failure, back to → 修复 (检查失败), 回归测试 (检查失败)

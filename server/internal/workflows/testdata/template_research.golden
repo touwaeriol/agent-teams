@@ -28,7 +28,7 @@ flowchart LR
 
 Each step in detail (in flow order):
 1. 明确问题、拆分方向 (the lead: you, work)
-   Instructions: 写清要回答什么问题、查到什么程度为止，按代码、日志数据、外部资料等方向拆开，同时派出。
+   Instructions: 写清要回答什么问题、查到什么程度为止，按代码、日志数据、外部资料等方向拆开，每个方向一个子代理，同一回合起。
    做完的标准：问题和范围写清楚（不清楚先问用户），每个方向有明确要查的点。
    then → 查代码, 查日志和数据, 查外部资料
 2. 查代码 (work)
