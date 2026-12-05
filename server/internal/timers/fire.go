@@ -233,7 +233,7 @@ func errText(err error) string {
 }
 
 // posted is what a delivery did: the message it posted, ended when the target is gone for good
-// (the thread of a lead's own schedule finished, a member's task ended), or deferBy when the
+// (the thread of a lead's own schedule finished, a run ended), or deferBy when the
 // run should be postponed without counting it.
 type posted struct {
 	msgID   *int64
@@ -289,46 +289,13 @@ func (r *Runner) deliverLead(ctx context.Context, tx *core.Tx, s Schedule, text,
 	return postedMsg(m), err
 }
 
-// deliverMember wakes a member while it still holds the task the wake-up is bound to; a
-// TurnEnded-blocked task is returned to running (and its shared member moved back to the task's
-// thread) before Delivery runs so the session keeps its task anchor and targets the right thread.
+// deliverMember wakes a sub-agent run; a member's wake-up bound to a task went with the task
+// mechanism (#119): it ends.
 func (r *Runner) deliverMember(ctx context.Context, tx *core.Tx, s Schedule, text string, ev core.SystemEvent) (posted, error) {
-	if s.RunID != nil {
-		return r.deliverRun(ctx, tx, s, text, ev)
+	if s.RunID == nil {
+		return posted{ended: true}, skipped(msg.K("任务机制已下线，成员的唤醒取消"))
 	}
-	e, err := core.EmployeeByID(ctx, tx, *s.EmployeeID)
-	if err != nil {
-		return posted{}, err
-	}
-	task, err := core.TaskByID(ctx, tx, *s.ThreadID, *s.TaskID)
-	if errors.Is(err, core.ErrNotFound) {
-		return posted{ended: true}, skipped(fmt.Sprintf("任务 %s 已不在 %s 手上，唤醒取消", *s.TaskID, e.Name))
-	}
-	if err != nil {
-		return posted{}, err
-	}
-	held, err := holds(ctx, tx, task, e)
-	if err != nil {
-		return posted{}, err
-	}
-	if !held {
-		return posted{ended: true}, skipped(fmt.Sprintf("任务 %s 已不在 %s 手上，唤醒取消", *s.TaskID, e.Name))
-	}
-	if task.BlockedByTurns() {
-		resumed, err := r.orch.ResumeBlockedTask(ctx, tx, e, task.ConversationID, task.ID)
-		if errors.Is(err, orchestrator.ErrBusyElsewhere) {
-			return posted{deferBy: DeferInTurn}, nil
-		}
-		if err != nil {
-			return posted{}, err
-		}
-		if !resumed {
-			return posted{ended: true}, skipped(fmt.Sprintf("任务 %s 已不在 %s 手上，唤醒取消", *s.TaskID, e.Name))
-		}
-		e.CurrentThreadID = &task.ConversationID
-	}
-	m, err := r.orch.Deliver(ctx, tx, e, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later", Event: &ev})
-	return postedMsg(m), err
+	return r.deliverRun(ctx, tx, s, text, ev)
 }
 
 // deliverRun wakes a sub-agent with its own wake-up (WakeRun); a run that ended takes it with it.
@@ -343,13 +310,6 @@ func (r *Runner) deliverRun(ctx context.Context, tx *core.Tx, s Schedule, text s
 	return postedMsg(m), err
 }
 
-func holds(ctx context.Context, q core.DB, t core.Task, e core.Employee) (bool, error) {
-	if t.ClaimedBy == e.Name && (t.Status == "claimed" || t.Status == "running") {
-		return true, nil
-	}
-	return core.HasBlockedTask(ctx, q, e, t.ConversationID, t.ID)
-}
-
 // ScheduledText is the message the target receives: the user's schedules read as before
 // (【定时任务：name】), an agent's own wake-up says it set it, and how late a late run is.
 func ScheduledText(s Schedule, now, planned time.Time, scheduled bool) string {
@@ -359,9 +319,6 @@ func ScheduledText(s Schedule, now, planned time.Time, scheduled bool) string {
 		head += "（统筹设置的定时任务）"
 	case isWake(s):
 		head = "【定时唤醒：" + s.Name + "】（你用 schedule_create 设置的，id " + s.ID + "）"
-	}
-	if s.Target == TargetMember && s.TaskID != nil {
-		head += "（任务 " + *s.TaskID + "）"
 	}
 	if late := now.Sub(planned); scheduled && late >= 2*time.Minute {
 		head += fmt.Sprintf("（原定 %s，晚了 %d 分钟）", planned.In(zone(s.Timezone)).Format("01-02 15:04"), int(late/time.Minute))

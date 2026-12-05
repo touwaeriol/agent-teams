@@ -74,7 +74,7 @@ func TestValidateRules(t *testing.T) {
 		store.Role{Tier: Member, Role: "Bad Key", Count: 9},
 		store.Role{Tier: Member, Role: "qa", Runtime: Codex, NodeIDs: []string{"n1"}},
 		store.Role{Tier: Member, Role: "ops", PermissionMode: "always", NodeIDs: []string{"n1", "n2"}},
-		store.Role{Tier: Member, Role: "rev", Gate: "review", PermissionMode: store.PermBypass, NodeIDs: []string{"n2"}},
+		store.Role{Tier: Member, Role: "rev", ReadOnly: &ro, PermissionMode: store.PermBypass, NodeIDs: []string{"n2"}},
 		store.Role{Tier: Member, Role: "x", ReadOnly: &ro, NodeIDs: []string{"ghost"}, Look: store.Look{Outfit: "kimono"}},
 	)
 	Normalize(roles, looks)
@@ -86,7 +86,7 @@ func TestValidateRules(t *testing.T) {
 		}
 	}
 	if roles[6].ReadOnly == nil || !*roles[6].ReadOnly {
-		t.Fatal("gate review should default read_only")
+		t.Fatal("read_only lost")
 	}
 }
 
@@ -193,7 +193,7 @@ func TestSkillsValidation(t *testing.T) {
 }
 
 func TestServersValidation(t *testing.T) {
-	roles := append(Defaults(looks), store.Role{Tier: Member, Role: "qa", Title: "测试", Gate: "review"})
+	roles := append(Defaults(looks), store.Role{Tier: Member, Role: "qa", Title: "测试", ReadOnly: ptr(true)})
 	roles[1].Servers = []string{"web"}
 	roles[2].Servers = []string{"web", "web", "ghost"}
 	roles[3].Servers = []string{"web"}
@@ -388,11 +388,11 @@ func TestReviewerHelperPresets(t *testing.T) {
 		t.Fatalf("preset order %v", order)
 	}
 	rev, help := byRole["reviewer"], byRole["helper"]
-	if rev.Title != "审查员" || rev.Tier != Member || rev.Count != 3 || rev.Gate != "review" || rev.ReadOnly == nil || !*rev.ReadOnly ||
-		rev.Look.Accessory != "headset" || !strings.Contains(rev.Instructions, "platform_error") {
+	if rev.Title != "审查员" || rev.Tier != Member || rev.Count != 3 || rev.ReadOnly == nil || !*rev.ReadOnly ||
+		rev.Look.Accessory != "headset" || !strings.Contains(rev.Instructions, "report_result") || strings.Contains(rev.Instructions, "complete_task") {
 		t.Fatalf("reviewer preset %+v", rev)
 	}
-	if help.Title != "助手" || help.Tier != Member || help.Count != 3 || help.Gate != "" || help.ReadOnly == nil || *help.ReadOnly ||
+	if help.Title != "助手" || help.Tier != Member || help.Count != 3 || help.ReadOnly == nil || *help.ReadOnly ||
 		help.Look.Accessory != "cap" || help.Count > DefaultMaxCount {
 		t.Fatalf("helper preset %+v", help)
 	}
@@ -411,7 +411,7 @@ func TestReviewerHelperPresets(t *testing.T) {
 		t.Fatal(err)
 	}
 	parsed, err := FromYAML(text, nil)
-	if err != nil || len(parsed.Roles) != 6 || parsed.Roles[4].Count != 3 || parsed.Roles[4].Gate != "review" || parsed.Roles[5].Count != 3 {
+	if err != nil || len(parsed.Roles) != 6 || parsed.Roles[4].Count != 3 || parsed.Roles[4].ReadOnly == nil || !*parsed.Roles[4].ReadOnly || parsed.Roles[5].Count != 3 {
 		t.Fatalf("yaml round trip %+v %v", parsed.Roles, err)
 	}
 }
@@ -434,5 +434,24 @@ func TestBuiltinTools(t *testing.T) {
 	}
 	if p := builtinProblems("r", store.BuiltinTools{Mode: "some", Tools: []string{}}); len(p) != 1 || p[0].Path != "r.mode" {
 		t.Fatalf("bad mode %+v", p)
+	}
+}
+
+// TestYAMLLegacyGate: an older export's gate review / decision reads as read_only (the gate is
+// gone, #119); ToYAML writes read_only and never a gate.
+func TestYAMLLegacyGate(t *testing.T) {
+	parsed, err := FromYAML("members:\n  - role: rev\n    gate: review\n  - role: pick\n    gate: decision\n    read_only: false\n  - role: dev\n", nil)
+	if err != nil || len(parsed.Roles) != 3 {
+		t.Fatalf("parse %+v %v", parsed.Roles, err)
+	}
+	Normalize(parsed.Roles, looks)
+	for i, want := range []bool{true, true, false} {
+		if r := parsed.Roles[i]; r.ReadOnly == nil || *r.ReadOnly != want {
+			t.Fatalf("%s read_only %v, want %v", r.Role, r.ReadOnly, want)
+		}
+	}
+	text, err := ToYAML(parsed.Roles, nil)
+	if err != nil || strings.Contains(text, "gate") || strings.Count(text, "read_only: true") != 2 {
+		t.Fatalf("yaml %v\n%s", err, text)
 	}
 }

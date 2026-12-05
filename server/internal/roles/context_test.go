@@ -19,12 +19,12 @@ func policyText(r store.Role) string {
 }
 
 // TestContextDefaults: a new role without settings gets its kind's defaults (dev 60/80/8 with a
-// focus, gates —/80/1, lead and coordinator —/70/—); a saved role keeps what it has, and the lead
+// focus, read-only members —/80/1, lead and coordinator —/70/—); a saved role keeps what it has, and the lead
 // and coordinator never keep between-task or clear settings.
 func TestContextDefaults(t *testing.T) {
 	list := []store.Role{
 		{Tier: Coordinator, Role: "coordinator"}, {Tier: Lead, Role: "lead"},
-		{Tier: Member, Role: "dev"}, {Tier: Member, Role: "review", Gate: "review"}, {Tier: Member, Role: "pick", Gate: "decision"},
+		{Tier: Member, Role: "dev"}, {Tier: Member, Role: "review", ReadOnly: ptr(true)}, {Tier: Member, Role: "pick", ReadOnly: ptr(true)},
 		{ID: "ro_1", Tier: Member, Role: "old"},
 		{Tier: Lead, Role: "lead2", CompactBetweenPct: ptr(50), ClearAfterTasks: ptr(3), CompactInTaskPct: ptr(90)},
 	}

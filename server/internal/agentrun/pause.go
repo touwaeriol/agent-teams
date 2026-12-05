@@ -41,7 +41,7 @@ func (e *Engine) Pause(ctx context.Context, tx *core.Tx, t core.Thread) error {
 }
 
 // Resume sends the thread's paused runs on (the thread runs again, in its transaction): the
-// resume note reopens a lost session, a run no node takes now queues; then the queue is kicked.
+// resume note reopens a lost session, a run no node takes now queues.
 func (e *Engine) Resume(ctx context.Context, tx *core.Tx, t core.Thread) error {
 	runs, err := core.ListAgentRuns(ctx, tx, t.UserID, t.ID, core.RunFilter{Status: []string{core.RunInterrupted}})
 	if err != nil {
@@ -58,6 +58,5 @@ func (e *Engine) Resume(ctx context.Context, tx *core.Tx, t core.Thread) error {
 			return err
 		}
 	}
-	tx.AfterCommit(func(ctx context.Context) { e.Kick(ctx, t.ProjectID) })
-	return nil
+	return nil // the queue is kicked by the thread's move to running (orchestrator.Kick)
 }

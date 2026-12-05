@@ -72,7 +72,6 @@ func TestReadOnlyRole(t *testing.T) {
 		want bool
 	}{
 		"read_only member": {core.Employee{Tier: "member", Spec: store.Role{ReadOnly: &yes}}, true},
-		"reviewer":         {core.Employee{Tier: "member", Spec: store.Role{Gate: "review", ReadOnly: &no}}, true},
 		"lead":             {core.Employee{Tier: "lead"}, true},
 		"writer member":    {core.Employee{Tier: "member", Spec: store.Role{ReadOnly: &no}}, false},
 	}

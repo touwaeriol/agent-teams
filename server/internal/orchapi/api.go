@@ -27,7 +27,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/httpapi"
 	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
-	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/toolsvc"
 )
@@ -169,8 +168,6 @@ var errorMap = []struct {
 	{toolsvc.ErrAnswered, 409, "already_answered"},
 	{toolsvc.ErrNotForUser, 409, "not_for_user"},
 	{toolsvc.ErrBadAnswer, 422, "validation"},
-	{scheduler.ErrTaskState, 409, "task_state"},
-	{scheduler.ErrDepEnded, 409, "dependency_ended"},
 	{core.ErrTaskDone, 409, "task_state"},
 	{orchestrator.ErrFixedModel, 409, "model_fixed"},
 	{orchestrator.ErrNotSession, 409, "not_session"},

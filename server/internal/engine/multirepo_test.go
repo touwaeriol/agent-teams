@@ -74,19 +74,16 @@ func pushRepos(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, shas ma
 	return out
 }
 
-func completeTask(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, dev *fakeAgent, task string, shas map[string]string, before ...func(protocol.GitPush)) (protocol.ToolResult, map[string]protocol.GitPush) {
+// handInRepos has a run hand in and answers its push jobs (shas as in pushRepos).
+func handInRepos(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, run *fakeAgent, summary string, shas map[string]string, before ...func(protocol.GitPush)) map[string]protocol.GitPush {
 	t.Helper()
-	callID := "tc_complete_" + task
-	gen := protocol.OpenGen(dev.gen)
-	dev.send(protocol.TypeToolCall, protocol.ToolCall{CallID: protocol.CallID(callID), SessionID: protocol.SessionID(dev.session), OpenGen: &gen,
-		Tool: "complete_task", Args: []byte(`{"task_id":"` + task + `","summary":"done ` + task + `"}`)})
-	pushes := pushRepos(t, w, gh, n, shas, before...)
-	return dev.result(callID), pushes
+	handIn(run, summary)
+	return pushRepos(t, w, gh, n, shas, before...)
 }
 
-// TestDeliveryTwoRepos: a project with two repositories. Checkouts per repository, a base branch
-// given by the lead for one of them, thread branches created only where something merges, a merge
-// queue entry per changed repository, one PR per repository (each to its own base), acceptance
+// TestDeliveryTwoRepos: a project with two repositories. Checkouts per repository, thread
+// branches created only where something merges, a merge_branch entry per changed repository, one
+// PR per repository, acceptance
 // merging both, credentials scoped to the job's repository and cleanup per shared clone. A PR that
 // merges while the other is still open emits a thread event (repos[].pr_state), both when the
 // platform merges it on acceptance and when a pull_request webhook reports it.
@@ -113,8 +110,8 @@ func deliveryTwoRepos(t *testing.T, webhook bool) {
 	if len(project.Repos) != 2 || project.Repos[1].Repo != "o/web" {
 		t.Fatalf("project repos %+v", project.Repos)
 	}
-	n := w.connect(node.Token, nodetest.Options{})
-	events := b.stream("/api/projects/"+project.ID+"/events?topics=merge,thread,task,deliverable", "")
+	n := w.connect(node.Token, nodetest.Options{Features: runFeatures})
+	events := b.stream("/api/projects/"+project.ID+"/events?topics=merge,thread,deliverable", "")
 
 	var thread core.ThreadView
 	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Cart", "brief": "购物车"}, &thread)
@@ -125,58 +122,47 @@ func deliveryTwoRepos(t *testing.T, webhook bool) {
 		t.Fatalf("lead prompt lacks the repositories / project context:\n%s", *leadOpen.Claude.SystemAppend)
 	}
 
-	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "前端", "status": "doing"}}})
-	if res := lead.call("assign_task", map[string]any{"assignee": "dev", "instruction": "x", "main": "前端", "repo": "o/nope"}); res.Ok {
-		t.Fatal("assign_task accepted a repository the project does not bind")
+	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "前端", "status": "done"}}})
+	if res := lead.call("spawn_agent", map[string]any{"agent": "dev", "instruction": "x", "repos": []map[string]string{{"repo": "o/nope"}}}); res.Ok {
+		t.Fatal("spawn_agent accepted a repository the project does not bind")
 	}
-	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "改购物车页面", "main": "前端", "repo": "o/web", "base": "dev"})
-	dev, devOpen := expectOpen(t, w, n, "dev-1")
+	lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "改购物车页面"})
+	dev, devOpen := expectOpen(t, w, n, "a1")
 	devPreps := prepares(t, w, n, 2)
-	if *devPreps["o/web"].Base != "dev" || *devPreps["o/r"].Base != "main" || devPreps["o/web"].Branch != "thread/1/dev-1" ||
-		string(*devPreps["o/web"].Shared) != "projects/"+project.ID+"/repos/o__web" {
-		t.Fatalf("member checkouts start from each repository's base: %+v", devPreps)
-	}
-	if !strings.Contains(devOpen.FirstMessage.Text, "[仓库 o/web · 基准分支 dev]") {
-		t.Fatalf("task text names the repository: %s", devOpen.FirstMessage.Text)
+	if devPreps["o/web"].Branch != "thread/1/agent/a1" || string(*devPreps["o/web"].Shared) != "projects/"+project.ID+"/repos/o__web" {
+		t.Fatalf("run checkouts: %+v", devPreps)
 	}
 	dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(dev.session), MsgID: devOpen.FirstMessage.MsgID})
 
-	res, pushes := completeTask(t, w, gh, n, dev, "t1", map[string]string{"o/r": "", "o/web": "sha-web-1"}, func(p protocol.GitPush) {
+	pushes := handInRepos(t, w, gh, n, dev, "页面改好了", map[string]string{"o/r": "", "o/web": "sha-web-1"}, func(p protocol.GitPush) {
 		if p.Repo == "o/web" {
 			assertJobCredentials(t, w, n, p) // while the job runs: a finished job gets nothing (#55 N8)
 		}
 	})
-	if !res.Ok || !strings.Contains(string(*res.Structured), `"pushed":[{"repo":"o/web","head_sha":"sha-web-1"}]`) {
-		t.Fatalf("complete_task pushed only the changed repository: %+v %s", res, deref(res.Structured))
+	if pushes["o/web"].UnchangedAgainst[0] == "" || pushes["o/r"].UnchangedAgainst[0] == "" {
+		t.Fatalf("push jobs compare with the run's start: %+v", pushes)
 	}
-	if pushes["o/web"].UnchangedAgainst[1] != "dev" || pushes["o/r"].UnchangedAgainst[1] != "main" {
-		t.Fatalf("push jobs compare with each repository's base: %+v", pushes)
-	}
-	lead.expectSend("改动的仓库：o/web")
+	lead.expectSend("[Agent a1 · completed] 页面改好了")
 
-	out := lead.mustCall("enqueue_merge", map[string]any{"task_id": "t1"})
-	if !strings.Contains(string(*out.Structured), `"repo":"o/web"`) || strings.Contains(string(*out.Structured), `"repo":"o/r"`) {
-		t.Fatalf("one queue entry for the changed repository: %s", *out.Structured)
+	if out := mergeResult(t, lead.mustCall("merge_branch", map[string]any{"source": "a1"})); out.Status != protocol.MergeBranchResultStatusCiRunning {
+		t.Fatalf("merge_branch %+v", out)
 	}
-	events.wait(t, "task", `"id":"t1"`, `"status":"done"`)
+	lead.expectSend("[Merge mg1 · merged]")
 	if sha, ok := gh.refIn("o/web", "thread/1-cart"); !ok || !strings.HasPrefix(sha, "sha-merge-") {
 		t.Fatalf("thread branch in o/web: %q %v", sha, ok)
 	}
-	if !strings.Contains(strings.Join(gh.mergeLog(), ","), "o/web:thread/1/dev-1→mq/1/") {
+	if !strings.Contains(strings.Join(gh.mergeLog(), ","), "o/web:thread/1/agent/a1→mq/1/") {
 		t.Fatalf("trial merge in o/web: %v", gh.mergeLog())
 	}
 	if _, ok := gh.refIn("o/r", "thread/1-cart"); ok {
 		t.Fatal("no thread branch in a repository the thread did not change")
 	}
 
-	bothRepos(t, w, gh, n, lead, dev, events)
+	bothRepos(t, w, gh, n, lead)
 
 	pr := lead.call("open_pr", map[string]any{"title": "购物车", "body": "完成"})
 	if !pr.Ok || !strings.Contains(string(*pr.Structured), "o/web/pull/") || !strings.Contains(string(*pr.Structured), "o/r/pull/") {
 		t.Fatalf("open_pr opens one PR per changed repository: %+v %s", pr, deref(pr.Structured))
-	}
-	if web, _ := gh.prOf("o/web", "thread/1-cart"); web.base != "dev" {
-		t.Fatalf("o/web PR base %q", web.base)
 	}
 	if api, _ := gh.prOf("o/r", "thread/1-cart"); api.base != "main" {
 		t.Fatalf("o/r PR base %q", api.base)
@@ -252,24 +238,22 @@ func assertLeadCheckouts(t *testing.T, open protocol.SessionOpen, preps map[stri
 	}
 }
 
-// bothRepos: a task that changes both repositories gets a queue entry in each and is done only
-// when both merged; o/r's thread branch is cut from its default branch.
-func bothRepos(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, lead, dev *fakeAgent, events *sse) {
+// bothRepos: a run that changes both repositories merges in each; o/r's thread branch is cut
+// from its default branch.
+func bothRepos(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, lead *fakeAgent) {
 	t.Helper()
-	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "接口和页面一起改", "main": "前端"})
-	dev.expectSend("[Task t2")
-	if res, _ := completeTask(t, w, gh, n, dev, "t2", map[string]string{"o/r": "sha-r-2", "o/web": "sha-web-2"}); !res.Ok {
-		t.Fatalf("complete t2 %+v", res)
-	}
-	out := lead.mustCall("enqueue_merge", map[string]any{"member": "dev-1"})
-	if !strings.Contains(string(*out.Structured), `"repo":"o/web"`) || !strings.Contains(string(*out.Structured), `"repo":"o/r"`) {
-		t.Fatalf("entries for both repositories: %s", *out.Structured)
-	}
-	events.wait(t, "task", `"id":"t2"`, `"status":"done"`)
+	lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "接口和页面一起改"})
+	run, open := expectOpen(t, w, n, "a2")
+	prepares(t, w, n, 2)
+	run.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: open.SessionID, MsgID: open.FirstMessage.MsgID})
+	handInRepos(t, w, gh, n, run, "都改好了", map[string]string{"o/r": "sha-r-2", "o/web": "sha-web-2"})
+	lead.expectSend("[Agent a2 · completed]")
+	lead.mustCall("merge_branch", map[string]any{"source": "a2"})
+	lead.expectSend("[Merge mg2 · merged]")
 	if _, ok := gh.refIn("o/r", "thread/1-cart"); !ok {
 		t.Fatal("thread branch in o/r after its first merge")
 	}
-	if !strings.Contains(strings.Join(gh.mergeLog(), ","), "o/r:thread/1/dev-1→mq/1/") {
+	if !strings.Contains(strings.Join(gh.mergeLog(), ","), "o/r:thread/1/agent/a2→mq/1/") {
 		t.Fatalf("trial merge in o/r: %v", gh.mergeLog())
 	}
 }

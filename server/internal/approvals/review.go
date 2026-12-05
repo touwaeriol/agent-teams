@@ -34,13 +34,6 @@ const DecidedLeadPrefix = "lead:"
 // only accept the protocol's user:/policy: values.
 const wireLeadReview = "policy:rule:lead-review"
 
-// DecidedTaskEnded is decided_by on a card closed because its task ended; on the wire it is
-// wireTaskEnded (the daemon's decided_by pattern has no such source).
-const (
-	DecidedTaskEnded = "task:ended"
-	wireTaskEnded    = "policy:rule:task-ended"
-)
-
 const inputPreviewLimit = 2000
 
 // cardFields are the text fields of a card that the lead sees too.
@@ -261,9 +254,6 @@ func (e *Engine) leadTimedOut(ctx context.Context, conv, id string) {
 func wireDecidedBy(decidedBy string) string {
 	if strings.HasPrefix(decidedBy, DecidedLeadPrefix) {
 		return wireLeadReview
-	}
-	if decidedBy == DecidedTaskEnded {
-		return wireTaskEnded
 	}
 	return decidedBy
 }

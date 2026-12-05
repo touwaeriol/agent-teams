@@ -2597,9 +2597,6 @@
             "description": "In a thread's member list: the member's claimed or running task is in another thread (thread_no names it); false elsewhere",
             "type": "boolean"
           },
-          "current_task": {
-            "$ref": "#/components/schemas/TaskView"
-          },
           "id": {
             "type": "string"
           },
@@ -2667,7 +2664,6 @@
           }
         },
         "required": [
-          "current_task",
           "recent_activity",
           "session",
           "id",
@@ -7156,9 +7152,6 @@
           "effort": {
             "type": "string"
           },
-          "gate": {
-            "type": "string"
-          },
           "hidden_commands": {
             "description": "Platform commands (model, status…) the role's chats do not offer",
             "items": {
@@ -7228,7 +7221,7 @@
             "type": "string"
           },
           "read_only": {
-            "description": "Omitted: defaults to true for gate review/decision",
+            "description": "Read-only role (reviewers): never writes, never pushes. Omitted: false",
             "type": [
               "boolean",
               "null"
@@ -7327,7 +7320,6 @@
           "disallowed_tools",
           "sandbox",
           "max_turns",
-          "gate",
           "task_kinds",
           "look",
           "skills",
@@ -7971,7 +7963,7 @@
             "type": "string"
           },
           "target": {
-            "description": "Who is woken: the project coordinator, a thread's lead or a member (bound to its task)",
+            "description": "Who is woken: the project coordinator, a thread's lead or a sub-agent (its own wake-up)",
             "enum": [
               "coordinator",
               "lead",
@@ -7980,7 +7972,7 @@
             "type": "string"
           },
           "task_id": {
-            "description": "Member schedules: the task it is bound to (it ends with the task)",
+            "description": "Member schedules from before sub-agents: the task it was bound to",
             "type": [
               "string",
               "null"
@@ -20535,108 +20527,7 @@
             "description": "Error"
           }
         },
-        "summary": "Task pool board",
-        "tags": [
-          "tasks"
-        ]
-      }
-    },
-    "/api/threads/{tid}/tasks/{task}/cancel": {
-      "post": {
-        "operationId": "cancel-task",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "tid",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "task",
-            "required": true,
-            "schema": {
-              "maxLength": 16,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TaskView"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "tags": [
-          "tasks"
-        ]
-      }
-    },
-    "/api/threads/{tid}/tasks/{task}/retry": {
-      "post": {
-        "operationId": "retry-task",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "tid",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "task",
-            "required": true,
-            "schema": {
-              "maxLength": 16,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TaskView"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Put a failed, blocked or cancelled task back into the pool",
+        "summary": "The tasks of a thread from before sub-agents (read only)",
         "tags": [
           "tasks"
         ]

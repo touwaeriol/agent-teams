@@ -491,14 +491,14 @@ type ServerRole struct {
 }
 
 // ServerGrantReason is why a role cannot be granted servers ("" = it can): the coordinator holds no
-// credentials, and the lead and read-only roles (gate review / decision) cannot run ssh.
-func ServerGrantReason(tier string, readOnly bool, gate string) string {
+// credentials, and the lead and read-only roles cannot run ssh.
+func ServerGrantReason(tier string, readOnly bool) string {
 	switch {
 	case tier == "coordinator":
 		return "coordinator"
 	case tier != "member":
 		return "lead"
-	case readOnly || gate == "review" || gate == "decision":
+	case readOnly:
 		return "read_only"
 	}
 	return ""
@@ -513,10 +513,9 @@ func (s *Store) ProjectServerRoles(ctx context.Context, userID, projectID string
 		Title    string
 		Tier     string
 		ReadOnly bool
-		Gate     string
 	}
-	err := Raw(ctx, s.db, `SELECT role, title, tier, read_only, gate FROM (
-		SELECT DISTINCT ON (role) role, title, tier, COALESCE(read_only, false) AS read_only, gate, sort, created_at FROM at_roles
+	err := Raw(ctx, s.db, `SELECT role, title, tier, read_only FROM (
+		SELECT DISTINCT ON (role) role, title, tier, COALESCE(read_only, false) AS read_only, sort, created_at FROM at_roles
 		 WHERE user_id = $1 AND (project_id = $2 OR project_id IS NULL)
 		 ORDER BY role, project_id NULLS LAST) r
 		ORDER BY CASE tier WHEN 'coordinator' THEN 0 WHEN 'lead' THEN 1 ELSE 2 END, sort, created_at`, userID, projectID).Scan(&rows).Error
@@ -525,7 +524,7 @@ func (s *Store) ProjectServerRoles(ctx context.Context, userID, projectID string
 	}
 	out := make([]ServerRole, len(rows))
 	for i, r := range rows {
-		out[i] = ServerRole{Role: r.Role, Title: r.Title, Tier: r.Tier, Reason: ServerGrantReason(r.Tier, r.ReadOnly, r.Gate)}
+		out[i] = ServerRole{Role: r.Role, Title: r.Title, Tier: r.Tier, Reason: ServerGrantReason(r.Tier, r.ReadOnly)}
 	}
 	return out, nil
 }
@@ -650,13 +649,11 @@ func (x SSHSession) MayUseSSH() bool {
 
 // sshSessionSelect reads the session's subject, an employee or a sub-agent run (a member of its
 // definition's role, read-only when spawned so), and its read-only flag from the spec (store.Role
-// JSON; a run's snapshot): read-only when read_only is true or the gate is review/decision,
-// whatever read_only says (the same rule as GrantableRoles: a review or decision role never gets
-// a server, #38).
+// JSON; a run's snapshot): read-only when read_only is true (the same rule as GrantableRoles, #38).
 const sshSessionSelect = `SELECT a.id, a.state, a.open_gen, COALESCE(a.node_id, ''), COALESCE(e.id, ar.id),
 	COALESCE(e.name, ar.handle), COALESCE(e.tier, 'member'), COALESCE(e.role, ar.spec->'role'->>'role', ''),
 	(CASE WHEN jsonb_typeof(sp.spec->'read_only') = 'boolean' THEN (sp.spec->>'read_only')::boolean ELSE false END
-	 OR COALESCE(sp.spec->>'gate', '') IN ('review', 'decision') OR COALESCE(ar.read_only, false)),
+	 OR COALESCE(ar.read_only, false)),
 	p.id, COALESCE(a.thread_id, e.thread_id, ''), p.user_id
 	FROM at_agent_sessions a LEFT JOIN at_employees e ON e.id = a.employee_id
 	LEFT JOIN at_agent_runs ar ON ar.id = a.run_id

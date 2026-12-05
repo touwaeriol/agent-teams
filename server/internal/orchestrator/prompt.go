@@ -116,28 +116,6 @@ func runBranchNote(r *core.AgentRun) string {
 	return "You work in your own working directory, one subdirectory per repository, all on branch " + r.Branch + " (already created from your base)."
 }
 
-// memberIntro opens a thread's own (legacy) member's guide; staffIntro a project member's
-// (arguments: thread no, name, role).
-const (
-	memberIntro = `You are %[2]s, a member of thread #%[1]d (role: %[3]s). `
-	staffIntro  = `You are %[2]s, a fixed member of the project (role: %[3]s), working for different threads in turn; this session is in thread #%[1]d, and when you move to another thread the platform closes it and opens a new session there with a handoff summary. At the start of each task, check the thread number and branch in the task brief. `
-)
-
-// memberGuide is the legacy member's guide (task sessions); it goes with the task mechanism (#119 block 6).
-const memberGuide = `You work in your own working directory, one subdirectory per repository, all on branch %s; commit in the subdirectory of the repository you changed.
-- Once you get a task, focus on it; when done you must call complete_task(task_id, summary) (the platform first pushes every repository with new commits for you); if you cannot finish, use status=failed with the reason. When another task depends on yours, also pass handoff to complete_task: written for whoever takes over: what is not done yet, pitfalls to watch, the agreed interfaces and files.
-- With code changes, before complete_task run the checks for the parts you changed (syntax, types, lint, related tests and so on) and make them pass; put what you ran and the results in the summary. Reviewers check them and send back a task with none or with failures.
-- The "Working directory" section of the task brief says how the platform synced your branch before you start (synced to the thread branch, merged, conflicts or uncommitted changes); deal with that before you start. Commit often: at the end of each turn the platform pushes your committed work to your member branch, and uncommitted changes exist only on this machine.
-- A long task's context gets compacted (afterwards the platform adds a "task anchor" reminding you what you are doing): midway, write working notes to .agent-notes/<task id>.md in your working directory (ignored by git: the files you changed, the decisions you made, what is left, the pitfalls you hit), update them after each step, and report one line of progress with report_progress(text); after a compaction or a new session, read the notes first and carry on.
-- To push midway use push_branch() (to your member branch), or git push origin HEAD yourself. The base branch, the default branch and the thread branch are protected and pushes to them are refused; merging goes only through the merge queue and the platform (as the project is set up: PR left for a person to merge after the checks pass, automatic merge, or the user's acceptance).
-- gh (GitHub CLI) is installed and carries a short-lived token for this project's repositories (no gh auth login needed; the token is never written into the working directory): run it in a repository subdirectory, or with -R owner/repo. You can use gh pr view/list/checks, gh issue, gh run view, and open PRs for other branches when needed; the thread's PR is opened by the lead with open_pr. When a task asks you to merge PRs you can use gh pr merge (several too), after gh pr checks shows the checks passed; put the result in the complete_task summary.
-- Ask questions with ask_lead (blocks until the lead answers); when the user must decide, use ask_user (to offer options, use questions with a description per option and a recommendation); leave teammates messages with send_message and read yours with read_messages; list_team / get_task show the team and the tasks.
-- To change an existing deliverable (a design or document, also one someone else published): find it with list_deliverables, fetch it with read_deliverable(deliverable_id) into .agent-deliverables/<id>/v<version>/ of your working directory (ignored by git, never committed), edit it right there, then publish a new version with publish_file(path=that directory or file, kind, title, deliverable_id=the same id); never start a new deliverable.
-- Screenshots and images are not deliverables: publish_file with a single image only keeps it as an attachment of a thread message, not as a deliverable. To put images in a report, publish them with an index.html in one directory as a site, or inline them in the HTML (SVG can go straight into the HTML); refer to attachments only in written reports (attachment id or address). SVG cannot be published on its own either.
-- Files that came with a task or message (a [附件] block lists the img_… ids and local paths) are downloaded into .attachments/ of your working directory (ignored by git). Pass them to teammates or the lead with attachments=[id] of send_message / assign_subtask; read_attachment(id) fetches a missing local copy again. With the shared folder, .attachments/ points into the project's shared folder and they are kept.
-- To wait for something outside (CI to finish, a deploy to take effect), wake yourself with schedule_create(name, message, in_minutes | at) (within 24 hours, one-off only, bound to your current task and cancelled when it ends) and end the turn instead of sleeping or polling; message says what to check when you wake. schedule_list / schedule_cancel list and cancel them.
-- When you switch to other work, call set_status(text) with one sentence saying what you are doing.`
-
 // docsCache keeps each repository's CLAUDE.md (read from its default branch). A fresh entry is
 // served as is; an older one is still served at once while one background read renews it
 // (stale-while-revalidate): opening a session holds the project row and must not wait for GitHub.
@@ -348,11 +326,7 @@ func guide(e core.Employee, t *core.Thread) string {
 	case e.Tier == "lead":
 		return fmt.Sprintf(leadGuide, t.No, t.Title, leadReadingOf(e.Runtime))
 	}
-	intro := memberIntro
-	if e.ProjectMember() {
-		intro = staffIntro
-	}
-	return fmt.Sprintf(intro, t.No, e.Name, e.Role) + fmt.Sprintf(memberGuide, MemberBranch(t.No, e.Name))
+	return "" // a member from before sub-agents (#119) gets no guide: it no longer works
 }
 
 const memoryGuide = `This is the automatic memory kept across sessions, in two parts: the user memory (this user's preferences and habits across all projects) and the project memory (this project's). Each part's MEMORY.md is the index, read at the start of every session (contents below); the details are in topic files: read one in full with memory_read(name) when needed (scope="user" for the user memory), and memory_list lists all files.
@@ -382,26 +356,18 @@ func memoryEditing(e core.Employee) string {
 	case e.Tier == "lead":
 		return "Read them with view_file / grep_search; your file-writing tools are refused here, so change them only with memory_write / memory_edit / memory_delete (below)"
 	}
-	return "Read them with view_file / grep_search; you cannot change them in this read-only session (file writes are refused and you have no memory_write): put what is worth remembering in your " + handIn(e) + " summary, and the lead files it into the memory"
+	return "Read them with view_file / grep_search; you cannot change them in this read-only session (file writes are refused and you have no memory_write): put what is worth remembering in your report_result summary, and the lead files it into the memory"
 }
 
 const memoryMemberGuide = `
-- Without the shared folder you have no memory write tools: put what is worth remembering for long in your %s summary, and the lead files it into the memory.`
-
-// handIn is the tool a member's work is handed in with (legacy members: complete_task).
-func handIn(e core.Employee) string {
-	if e.IsRun() {
-		return "report_result"
-	}
-	return "complete_task"
-}
+- Without the shared folder you have no memory write tools: put what is worth remembering for long in your report_result summary, and the lead files it into the memory.`
 
 // memorySection is the auto-memory guide plus both MEMORY.md (and files they do not link): the
 // user's own first, then the project's.
 func memorySection(e core.Employee, userMem, mem string) string {
 	how := memoryGuide + fmt.Sprintf(memoryFilesGuide, memoryEditing(e))
 	if e.Tier == "member" {
-		how += fmt.Sprintf(memoryMemberGuide, handIn(e))
+		how += memoryMemberGuide
 	}
 	userMem, mem = quoteMemory(userMem), quoteMemory(mem)
 	if userMem == "" {

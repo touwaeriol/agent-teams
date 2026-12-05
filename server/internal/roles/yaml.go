@@ -37,7 +37,7 @@ type yamlRole struct {
 	BuiltinTools    *yamlBuiltin      `yaml:"builtin_tools,omitempty"` // omitted: all
 	Sandbox         string            `yaml:"sandbox,omitempty"`
 	MaxTurns        *int              `yaml:"max_turns,omitempty"`
-	Gate            string            `yaml:"gate,omitempty"`
+	Gate            string            `yaml:"gate,omitempty"` // legacy: review or decision reads as read_only: true
 	TaskKinds       []string          `yaml:"task_kinds,omitempty"`
 	Skills          []string          `yaml:"skills,omitempty"`
 	McpServers      []string          `yaml:"mcp_servers,omitempty"`
@@ -213,16 +213,24 @@ func yamlMode(y yamlRole) string {
 	return y.PermissionMode
 }
 
+// yamlReadOnly reads read_only; an older export's reviewer (gate review / decision) stays read-only.
+func yamlReadOnly(y yamlRole) *bool {
+	if y.Gate == "review" || y.Gate == "decision" {
+		return ptr(true)
+	}
+	return y.ReadOnly
+}
+
 func fromYAMLRole(y yamlRole, tier, key string, nodeIDs map[string]string, report *[]string) store.Role {
 	r := store.Role{Tier: tier, Role: first(y.Role, key), Title: y.Title, Runtime: runtimeOf(y.Type), Count: y.Count,
 		Runtimes: runtimesOf(y.Types), Models: modelsFromYAML(y.Models),
 		Description: y.Description, Instructions: y.Instructions, Model: y.Model, Effort: y.Effort,
-		PermissionMode: yamlMode(y), CanDelegate: y.CanDelegate, ReadOnly: y.ReadOnly,
+		PermissionMode: yamlMode(y), CanDelegate: y.CanDelegate, ReadOnly: yamlReadOnly(y),
 		AllowedTools: y.AllowedTools, DisallowedTools: y.DisallowedTools, BuiltinTools: builtinFromYAML(y.BuiltinTools),
 		Sandbox: y.Sandbox, MaxTurns: y.MaxTurns,
-		Gate: y.Gate, TaskKinds: y.TaskKinds, Skills: y.Skills, McpServers: y.McpServers, Servers: y.Servers,
+		TaskKinds: y.TaskKinds, Skills: y.Skills, McpServers: y.McpServers, Servers: y.Servers,
 		HiddenCommands: y.HiddenCommands, Commands: commandsFromYAML(y.Commands)}
-	contextFromYAML(y.Context, tier, y.Gate).apply(&r)
+	contextFromYAML(y.Context, tier, r.ReadOnly != nil && *r.ReadOnly).apply(&r)
 	r.NodeIDs = resolveNodes(append(nonEmpty(y.Node), y.Nodes...), nodeIDs, r.Role, report)
 	r.Agents = agentsFromYAML(y.Agents, nodeIDs, r.Role, report)
 	if y.Look != nil {
@@ -305,7 +313,7 @@ func toYAMLRole(r store.Role, nodeNames map[string]string) yamlRole {
 	y := yamlRole{Role: r.Role, Title: r.Title, Type: runtimes.Of(r.Runtime).YAMLType, Count: r.Count, Description: r.Description,
 		Instructions: r.Instructions, Model: r.Model, Effort: r.Effort, PermissionMode: yamlModeOf(r),
 		CanDelegate: r.CanDelegate, AllowedTools: r.AllowedTools, DisallowedTools: r.DisallowedTools, BuiltinTools: builtinToYAML(r.BuiltinTools),
-		Sandbox: r.Sandbox, MaxTurns: r.MaxTurns, Gate: r.Gate, TaskKinds: r.TaskKinds, Skills: r.Skills, McpServers: r.McpServers,
+		Sandbox: r.Sandbox, MaxTurns: r.MaxTurns, TaskKinds: r.TaskKinds, Skills: r.Skills, McpServers: r.McpServers,
 		Servers: r.Servers, HiddenCommands: r.HiddenCommands, Commands: commandsToYAML(r.Commands),
 		Look:    &yamlLook{Color: r.Look.Color, Outfit: r.Look.Outfit, Accessory: r.Look.Accessory, Hair: r.Look.Hair},
 		Context: contextToYAML(r)}
@@ -321,7 +329,7 @@ func toYAMLRole(r store.Role, nodeNames map[string]string) yamlRole {
 			y.Models[runtimes.Of(rt).YAMLType] = m
 		}
 	}
-	if r.ReadOnly != nil && *r.ReadOnly != (r.Gate == "review" || r.Gate == "decision") {
+	if r.ReadOnly != nil && *r.ReadOnly {
 		y.ReadOnly = r.ReadOnly
 	}
 	y.Nodes = nodeNamesOf(r.NodeIDs, nodeNames)

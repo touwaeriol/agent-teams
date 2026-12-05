@@ -14,7 +14,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 )
 
-// Attachments in tools (#58 design §6.3, §7): assign_task, send_message and the other messaging
+// Attachments in tools (#58 design §6.3, §7): spawn_agent, send_message and the other messaging
 // tools take attachments=[img_…] and deliver them with the message; read_attachment downloads one
 // into the session's .attachments/ (with the shared folder, a link to the project's attachments/).
 

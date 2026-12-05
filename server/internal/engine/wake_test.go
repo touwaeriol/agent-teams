@@ -133,15 +133,15 @@ func TestWakeOnMessage(t *testing.T) {
 	tm.b.must(200, "POST", "/api/conversations/"+tm.thread.ID+"/questions/"+string(asked.QuestionID)+"/answer", map[string]string{"answer": "要"}, nil)
 	tm.lead.expectSend("[Answer to " + string(asked.QuestionID) + "] 要")
 
-	// user → member directly.
+	// lead → run whose session is parked: woken with the message.
 	tm.dev.setState(t, "parked")
-	tm.b.must(202, "POST", "/api/threads/"+tm.thread.ID+"/members/dev-1/message", map[string]string{"content": "先做校验"}, nil)
-	tm.dev.expectSend("[用户直接对你说] 先做校验")
+	tm.lead.mustCall("message_agent", map[string]string{"handle": "a1", "text": "先做校验"})
+	tm.dev.expectSend("先做校验")
 
-	// lead → member mail after the member's session closed: resumed with the mail.
+	// lead → run after its session closed: resumed with the message.
 	tm.dev.setState(t, "closed")
-	tm.lead.mustCall("send_message", map[string]string{"to": "dev-1", "text": "顺便看一下日志"})
-	reopened(t, tm, "dev-1", tm.dev.session, "顺便看一下日志")
+	tm.lead.mustCall("message_agent", map[string]string{"handle": "a1", "text": "顺便看一下日志"})
+	reopened(t, tm, "a1", tm.dev.session, "顺便看一下日志")
 }
 
 // TestArchiveStopsSessions: archiving closes every session of the thread (parked ones too),
@@ -262,8 +262,9 @@ func TestReconcileClosesEndedThreadSessions(t *testing.T) {
 // once the user answered, finish ends it.
 func TestFinishWaitsForUserQuestions(t *testing.T) {
 	tm := startTeam(t)
-	tm.dev.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "设计稿写完了"})
-	tm.lead.expectSend("[Task t1 · dev-1 · done]")
+	handIn(tm.dev, "设计稿写完了")
+	tm.lead.expectSend("[Agent a1 · completed]")
+	planDone(tm.lead)
 	tm.lead.mustCall("ask_user", map[string]any{"question": "Q1：证书有效期取 10 分钟吗？", "options": []string{"10 分钟", "5 分钟"}})
 	args := map[string]map[string]string{"finish": {"summary": "设计稿"}, "open_pr": {"title": "设计稿", "body": "设计稿"}}
 	for _, tool := range []string{"finish", "open_pr"} {
@@ -290,15 +291,16 @@ func TestFinishWaitsForUserQuestions(t *testing.T) {
 }
 
 // TestReadOnlyFinish: a thread that changed no repository ends with finish alone: done, summary
-// in the thread and project memory, coordinator told, sessions closed. Open work is refused.
+// in the thread and project memory, coordinator told, sessions closed. An open run holds it.
 func TestReadOnlyFinish(t *testing.T) {
 	tm := startTeam(t)
+	planDone(tm.lead)
 	res := tm.lead.call("finish", map[string]string{"summary": "调研结论"})
-	if res.Ok || !strings.Contains(text(res), "work is still open") {
-		t.Fatalf("finish with open work: %+v", res)
+	if !res.Ok || !strings.Contains(text(res), "cannot end yet: sub-agents are still running: a1") {
+		t.Fatalf("finish with a run open: %+v", res)
 	}
-	tm.dev.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "查完了"})
-	tm.lead.expectSend("[Task t1 · dev-1 · done]")
+	handIn(tm.dev, "查完了")
+	tm.lead.expectSend("[Agent a1 · completed]")
 	res = tm.lead.mustCall("finish", map[string]string{"summary": "调研结论：方案 A 更好"})
 	if !strings.Contains(text(res), "no code changes") || strings.Contains(text(res), "open_pr(") {
 		t.Fatalf("finish result %q", text(res))

@@ -9,14 +9,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-func TestHeadsByRepo(t *testing.T) {
-	q := []core.MergeEntry{{ID: "1", Repo: "o/a"}, {ID: "2", Repo: "o/a"}, {ID: "3", Repo: "o/b"}, {ID: "4", Repo: "o/b"}}
-	heads := headsByRepo(q)
-	if len(heads) != 2 || heads[0].ID != "1" || heads[1].ID != "3" {
-		t.Fatalf("heads %+v", heads)
-	}
-}
-
 func TestWorseVerdict(t *testing.T) {
 	cases := []struct{ a, b, want Verdict }{
 		{CIPass, CIPass, CIPass}, {CIPass, CIPending, CIPending}, {CIPending, CIFail, CIFail},
@@ -70,11 +62,4 @@ func TestOutcomeOf(t *testing.T) {
 		t.Fatalf("failed outcome %+v", fail)
 	}
 	_ = protocol.GitResult{}
-}
-
-func TestPushedRepos(t *testing.T) {
-	task := core.Task{Pushed: map[string]string{"o/web": "b", "o/api": "a"}}
-	if got := pushedRepos(task); len(got) != 2 || got[0] != "o/api" {
-		t.Fatalf("pushed %v", got)
-	}
 }

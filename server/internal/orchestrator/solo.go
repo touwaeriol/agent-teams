@@ -48,7 +48,7 @@ type SessionRequest struct {
 // quota still apply, as for every live session.
 func SessionRole(r store.Role, runtime, model, nodeID string) store.Role {
 	r.ID, r.Tier, r.Solo, r.Count = "", "lead", true, 1
-	r.ReadOnly, r.Gate, r.TaskKinds, r.CanDelegate = nil, "", nil, false
+	r.ReadOnly, r.TaskKinds, r.CanDelegate = nil, nil, false
 	r.CompactBetweenPct, r.ClearAfterTasks = nil, nil
 	model = strings.TrimSpace(model)
 	switch {

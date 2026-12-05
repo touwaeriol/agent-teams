@@ -123,11 +123,6 @@ func deliverables(ctx context.Context, q DB) *gorm.DB {
 	return q.Gorm(ctx).Table("at_deliverables d").Select("d.*")
 }
 
-// MergeByID loads a merge queue entry.
-func MergeByID(ctx context.Context, q DB, id string) (MergeEntry, error) {
-	return take[MergeEntry](q.Gorm(ctx).Where("id = ?", id))
-}
-
 // MergeQueue lists a thread's queue (activeOnly = queued/merging/ci_running).
 func MergeQueue(ctx context.Context, q DB, threadID string, activeOnly bool) ([]MergeEntry, error) {
 	g := q.Gorm(ctx).Where("thread_id = ?", threadID)
@@ -137,62 +132,11 @@ func MergeQueue(ctx context.Context, q DB, threadID string, activeOnly bool) ([]
 	return find[MergeEntry](g.Order("position"))
 }
 
-// ThreadsWithActiveMerges lists threads that have entries to process.
-func ThreadsWithActiveMerges(ctx context.Context, q DB) ([]string, error) {
-	out := []string{}
-	err := q.Gorm(ctx).Model(&MergeEntry{}).Where(activeMerge).Distinct().Pluck("thread_id", &out).Error
-	return out, err
-}
-
 // CancelActiveMerges cancels a thread's queued or in-flight merge entries (the thread ended: its
 // tasks are cancelled, so the queue must not merge them or open fixes for them later).
 func CancelActiveMerges(ctx context.Context, tx *Tx, threadID, reason string) ([]MergeEntry, error) {
 	return rawAll[MergeEntry](ctx, tx, `UPDATE at_merge_queue SET status = 'cancelled', error = $2, updated_at = now()
 		WHERE thread_id = $1 AND `+activeMerge+` RETURNING `+mergeCols, threadID, reason)
-}
-
-// CancelBranchMerges cancels the queued or in-flight merge entries of a branch of the thread (a
-// dropped panel branch).
-func CancelBranchMerges(ctx context.Context, tx *Tx, threadID, branch, reason string) ([]MergeEntry, error) {
-	return rawAll[MergeEntry](ctx, tx, `UPDATE at_merge_queue SET status = 'cancelled', error = $3, updated_at = now()
-		WHERE thread_id = $1 AND head_branch = $2 AND `+activeMerge+` RETURNING `+mergeCols, threadID, branch, reason)
-}
-
-// CancelledTrials lists the cancelled entries of a branch of the thread that left a trial branch.
-func CancelledTrials(ctx context.Context, q DB, threadID, branch string) ([]MergeEntry, error) {
-	return rawAll[MergeEntry](ctx, q, `SELECT `+mergeCols+` FROM at_merge_queue WHERE thread_id = $1 AND head_branch = $2
-		AND status = 'cancelled' AND trial_branch <> ''`, threadID, branch)
-}
-
-// InsertMerge enqueues an entry for one repository.
-func InsertMerge(ctx context.Context, tx *Tx, threadID string, taskID *string, employee, repo, headBranch string) (MergeEntry, error) {
-	return rawOne[MergeEntry](ctx, tx, `INSERT INTO at_merge_queue (id, thread_id, task_id, employee, repo, head_branch)
-		VALUES ($1,$2,$3,$4,$5,$6) RETURNING `+mergeCols, NewID("mq"), threadID, taskID, employee, repo, headBranch)
-}
-
-// TaskMergesOpen counts the other repositories (not exceptRepo) the task was queued for and that
-// have no merged entry of the task yet (cancelled entries do not count).
-func TaskMergesOpen(ctx context.Context, q DB, threadID, taskID, exceptRepo string) (int, error) {
-	var n int
-	err := store.QueryRow(ctx, q, `SELECT count(DISTINCT q.repo) FROM at_merge_queue q WHERE q.thread_id = $1 AND q.task_id = $2
-		AND q.repo <> $3 AND q.status <> 'cancelled' AND NOT EXISTS (SELECT 1 FROM at_merge_queue m
-		WHERE m.thread_id = q.thread_id AND m.task_id = q.task_id AND m.repo = q.repo AND m.status = 'merged')`,
-		threadID, taskID, exceptRepo).Scan(&n)
-	return n, err
-}
-
-// UpdateMerge applies column changes and returns the entry.
-func UpdateMerge(ctx context.Context, tx *Tx, id string, set map[string]any) (MergeEntry, error) {
-	if err := Changed(tx.Gorm(ctx).Table("at_merge_queue").Where("id = ?", id).Updates(stamped(set))); err != nil {
-		return MergeEntry{}, err
-	}
-	return MergeByID(ctx, tx, id)
-}
-
-// QueuePosition is how many active entries are ahead of the entry (1 = next).
-func QueuePosition(ctx context.Context, q DB, m MergeEntry) (int, error) {
-	return count(q.Gorm(ctx).Model(&MergeEntry{}).Where("thread_id = ? AND position <= ?", m.ThreadID, m.Position).
-		Where(activeMerge))
 }
 
 // EmitMerge emits a merge event.

@@ -29,7 +29,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
-	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/servergit"
 	"github.com/touwaeriol/agent-teams/server/internal/sshgw"
 	"github.com/touwaeriol/agent-teams/server/internal/status"
@@ -78,7 +77,6 @@ type Engine struct {
 	Gateway *nodegw.Gateway
 	Status  *status.Engine
 	Orch    *orchestrator.Orchestrator
-	Sched   *scheduler.Scheduler
 	// Runs is the sub-agent run lifecycle (spawn_agent and the run sessions' turns).
 	Runs      *agentrun.Engine
 	Approvals *approvals.Engine
@@ -123,27 +121,17 @@ func New(d Deps) (*Engine, error) {
 	}
 	e.Jobs = jobs.New(cs.Pool, d.Log)
 	e.Jobs.FetchPoll = d.JobsPoll
-	e.Sched = scheduler.New(cs, e.Orch, e.Status, fan, d.Log)
 	e.Approvals = approvals.New(cs, e.Orch, gw, d.Log)
-	e.Delivery = delivery.New(cs, e.Orch, e.Sched, gh, gw, fan, d.Log)
-	if e.Tools, err = toolsvc.New(cs, d.Store, e.Orch, e.Sched, e.Delivery, e.Status, gw, d.Log); err != nil {
+	e.Delivery = delivery.New(cs, e.Orch, gh, gw, fan, d.Log)
+	if e.Tools, err = toolsvc.New(cs, d.Store, e.Orch, e.Delivery, e.Status, gw, d.Log); err != nil {
 		return nil, err
 	}
 	e.Timers = timers.New(cs, e.Orch, e.Jobs, d.Log)
 	e.wireRuns()
+	e.Orch.Kick = e.Runs.Kick
 	e.Tools.Schedules = e.Timers
-	e.Orch.Kick = e.Sched.Kick
-	e.Sched.PushWork = func(ctx context.Context, tx *core.Tx, emp core.Employee, t core.Thread) error {
-		_, err := e.Delivery.Push(ctx, tx, emp, t, map[string]any{"auto": true})
-		return err
-	}
-	e.Sched.EnqueueFix = func(ctx context.Context, tx *core.Tx, th core.Thread, task core.Task) error {
-		_, _, err := e.Delivery.Enqueue(ctx, tx, th, task, delivery.MergeRequest{})
-		return err
-	}
 	e.Orch.ThreadEnded = e.Delivery.ThreadEnded
 	e.Orch.Rules = e.Approvals.Rules
-	e.Orch.Delivered = e.Sched.TaskDelivered
 	e.Orch.ChatAnswers = e.Tools.NoteChatReply
 	e.Orch.SessionTitle = titles.Namer{Store: d.Store, Events: e.Events, Log: d.Log}.FromReply
 	e.Tools.Reviews = e.Approvals
@@ -163,7 +151,6 @@ func (e *Engine) Start(ctx context.Context) {
 		e.memory.Start(ctx)
 	}
 	go e.Fan.Run(ctx)
-	go e.Sched.ListenHints(ctx)
 	go e.SSH.Run(ctx)
 	e.registerJobs(ctx)
 	if err := e.Jobs.Start(ctx); err != nil {
@@ -171,7 +158,6 @@ func (e *Engine) Start(ctx context.Context) {
 	}
 	go func() {
 		e.Orch.CleanEndedThreads(ctx)
-		e.Tools.CleanEndedTaskCards(ctx)
 		e.Orch.WarmAll(ctx)
 		e.Orch.StartAllQueued(ctx)
 		e.Runs.Recover(ctx)

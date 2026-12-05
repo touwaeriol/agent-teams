@@ -40,7 +40,8 @@ func takeNow(n *nodetest.Node, typ string) (nodetest.Frame, bool) {
 	return f, err == nil
 }
 
-// push answers the git.push of a member: the fake GitHub gets the branch, the console gets git.result.
+// push answers a git.push (a run's branch at its delivery): the fake GitHub gets the branch, the
+// console gets git.result.
 // before runs while the job is still out (before git.result).
 func push(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, branch, sha string, before ...func(protocol.GitPush)) protocol.GitPush {
 	t.Helper()
@@ -51,9 +52,10 @@ func push(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, branch, sha 
 		t.Fatal(err)
 	}
 	var p protocol.GitPush
-	_ = f.Decode(&p)
-	if p.Refspec != "HEAD:refs/heads/"+branch || p.Repo != "o/r" || !strings.HasSuffix(string(p.Cwd), "/o__r") ||
-		len(p.UnchangedAgainst) != 2 || p.UnchangedAgainst[1] != "main" {
+	if err := f.Decode(&p); err != nil {
+		t.Fatalf("push %s: %v", f.Body, err)
+	}
+	if p.Refspec != "HEAD:refs/heads/"+branch || p.Repo != "o/r" || !strings.HasSuffix(string(p.Cwd), "/o__r") {
 		t.Fatalf("push %+v", p)
 	}
 	gh.setRef(branch, sha)
@@ -82,8 +84,9 @@ func credential(t *testing.T, w *world, n *nodetest.Node, req protocol.CredReque
 	return r
 }
 
-// TestDeliveryEndToEnd: push jobs, the merge queue with trial branches and CI, a conflict that
-// becomes a fix task, the pull request, acceptance with automatic merge, and cleanup.
+// TestDeliveryEndToEnd: a run's delivery pushes its branch, merge_branch merges it through a trial
+// branch and the CI gate, a conflict moves nothing until it is solved, then the pull request,
+// acceptance with automatic merge, cleanup and a reopened thread's second pull request.
 func TestDeliveryEndToEnd(t *testing.T) {
 	gh, ghSrv := newFakeGitHub(t)
 	w := newWorld(t, ghSrv)
@@ -95,8 +98,8 @@ func TestDeliveryEndToEnd(t *testing.T) {
 	b.must(201, "POST", "/api/git/connections", map[string]string{"name": "gh", "token": "ghp_good"}, &conn)
 	var project struct{ ID string }
 	b.must(201, "POST", "/api/projects", map[string]any{"name": "web", "merge_policy": "manual", "repos": []map[string]any{{"repo": "o/r", "git_connection_id": conn.ID}}}, &project)
-	n := w.connect(node.Token, nodetest.Options{})
-	events := b.stream("/api/projects/"+project.ID+"/events?topics=merge,thread,task,deliverable,ci", "")
+	n := w.connect(node.Token, nodetest.Options{Features: runFeatures})
+	events := b.stream("/api/projects/"+project.ID+"/events?topics=thread,deliverable,ci", "")
 
 	var thread core.ThreadView
 	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Login", "brief": "登录页"}, &thread)
@@ -112,40 +115,26 @@ func TestDeliveryEndToEnd(t *testing.T) {
 	}
 	answerPrepares(t, w, n)
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "页面", "status": "doing"}}})
-	lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "写表单", "main": "页面"})
-	dev, devOpen := expectOpen(t, w, n, "dev-1")
-	answerPrepares(t, w, n)
-	dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(dev.session), MsgID: devOpen.FirstMessage.MsgID})
 
-	callID := "tc_complete_1"
-	gen := protocol.OpenGen(dev.gen)
-	dev.send(protocol.TypeToolCall, protocol.ToolCall{CallID: protocol.CallID(callID), SessionID: protocol.SessionID(dev.session), OpenGen: &gen,
-		Tool: "complete_task", Args: []byte(`{"task_id":"t1","summary":"表单写好了"}`)})
-	pushed := push(t, w, gh, n, "thread/1/dev-1", "sha-dev-1", func(p protocol.GitPush) { assertJobCredential(t, w, n, p) })
-	if res := dev.result(callID); !res.Ok || !strings.Contains(string(*res.Structured), `"status":"review"`) {
-		t.Fatalf("complete_task after push: %+v", res)
-	}
+	dev, pushed := deliverRun(t, w, gh, n, lead, "a1", "写表单", func(p protocol.GitPush) { assertJobCredential(t, w, n, p) })
 	assertCredentials(t, w, n, dev, pushed)
-	lead.expectSend("[Task t1 · dev-1 · done]")
-
-	res := lead.mustCall("enqueue_merge", map[string]any{"task_id": "t1"})
-	if !strings.Contains(string(*res.Structured), `"position":1`) {
-		t.Fatalf("enqueue %s", *res.Structured)
+	if out := mergeResult(t, lead.mustCall("merge_branch", map[string]any{"source": "a1"})); out.Status != protocol.MergeBranchResultStatusCiRunning {
+		t.Fatalf("gated merge %+v", out)
 	}
-	events.wait(t, "merge", `"status":"merged"`)
-	events.wait(t, "task", `"id":"t1"`, `"status":"done"`)
-	if head, _ := gh.ref("thread/1-login"); !strings.HasPrefix(head, "sha-merge-") || !strings.Contains(strings.Join(gh.mergeLog(), ","), "thread/1/dev-1→mq/1/") {
+	lead.expectSend("[Merge mg1 · merged]")
+	if head, _ := gh.ref("thread/1-login"); !strings.HasPrefix(head, "sha-merge-") || !strings.Contains(strings.Join(gh.mergeLog(), ","), "thread/1/agent/a1→mq/1/mg1") {
 		t.Fatalf("trial merge not fast-forwarded: head %s log %v", head, gh.mergeLog())
 	}
-	lead.expectSend("[Merge · t1 · dev-1 · merged]")
+	eventually(t, "merged run branch deleted", func() bool { _, ok := gh.ref("thread/1/agent/a1"); return !ok })
 
-	conflictAndFix(t, w, gh, n, lead, dev, events)
+	conflictThenMerge(t, w, gh, n, lead)
+	planDone(lead)
 
 	// An employee already opened the thread PR with gh: open_pr adopts it instead of failing.
 	if n := gh.openPRByHand("o/r", "thread/1-login", "main"); n != 7 {
 		t.Fatalf("hand-made PR #%d", n)
 	}
-	res = lead.call("open_pr", map[string]any{"title": "登录页", "body": "完成"})
+	res := lead.call("open_pr", map[string]any{"title": "登录页", "body": "完成"})
 	if !res.Ok || !strings.Contains(string(*res.Structured), "pull/7") {
 		t.Fatalf("open_pr %+v", res)
 	}
@@ -173,21 +162,32 @@ func TestDeliveryEndToEnd(t *testing.T) {
 	if _, err := n.Wait(ctx, protocol.TypeGitCleanup, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.Wait(ctx, protocol.TypeSessionClose, dev.mine); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "member branch deleted", func() bool { _, ok := gh.ref("thread/1/dev-1"); return !ok })
-	reopenAfterMerge(t, w, gh, n, b, thread.ID, lead, dev, events)
+	reopenAfterMerge(t, w, gh, n, b, thread.ID, lead, events)
 	if errs := n.Errors(); len(errs) > 0 {
 		t.Fatalf("protocol errors: %+v", errs)
 	}
+}
+
+// deliverRun has the lead spawn a dev run, the run hand in, and answers the push of its branch
+// (before runs while the push job is out); the lead gets the result.
+func deliverRun(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, lead *fakeAgent, handle, instruction string,
+	before ...func(protocol.GitPush)) (*fakeAgent, protocol.GitPush) {
+	t.Helper()
+	lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": instruction})
+	dev, open := expectOpen(t, w, n, handle)
+	answerPrepares(t, w, n)
+	dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: open.SessionID, MsgID: open.FirstMessage.MsgID})
+	handIn(dev, instruction+"做好了")
+	pushed := push(t, w, gh, n, "thread/1/agent/"+handle, "sha-"+handle, before...)
+	lead.expectSend("[Agent " + handle + " · completed] " + instruction + "做好了")
+	return dev, pushed
 }
 
 // reopenAfterMerge: a thread whose PR merged is reopened. The merged PR becomes history (the
 // thread has no PR, the merged thread branch is deleted on the host), the lead resumes its old
 // conversation with the user's next message, new work cuts the thread branch again from the
 // base and open_pr opens a second pull request.
-func reopenAfterMerge(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, b *browser, tid string, lead, dev *fakeAgent, events *sse) {
+func reopenAfterMerge(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, b *browser, tid string, lead *fakeAgent, events *sse) {
 	t.Helper()
 	var got core.ThreadView
 	b.must(200, "POST", "/api/threads/"+tid+"/reopen", nil, &got)
@@ -207,17 +207,11 @@ func reopenAfterMerge(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, 
 	}
 	answerPrepares(t, w, n)
 	lead2.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(lead2.session), MsgID: open.FirstMessage.MsgID})
-	lead2.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "忘记密码链接", "main": "页面"})
-	dev2, devOpen := expectOpen(t, w, n, "dev-1")
-	if devOpen.Resume == nil || devOpen.Resume.SDKSessionID == nil || *devOpen.Resume.SDKSessionID != "sdk-"+dev.session {
-		t.Fatalf("member resume %+v", devOpen.Resume)
+	deliverRun(t, w, gh, n, lead2, "a3", "忘记密码链接")
+	if out := mergeResult(t, lead2.mustCall("merge_branch", map[string]any{"source": "a3"})); out.Status != protocol.MergeBranchResultStatusCiRunning {
+		t.Fatalf("merge after reopening %+v", out)
 	}
-	answerPrepares(t, w, n)
-	dev2.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(dev2.session), MsgID: devOpen.FirstMessage.MsgID})
-	completeWithPush(t, w, gh, n, dev2, "t4", "sha-dev-4")
-	lead2.expectSend("[Task t4 · dev-1 · done]")
-	lead2.mustCall("enqueue_merge", map[string]any{"task_id": "t4"})
-	events.wait(t, "task", `"id":"t4"`, `"status":"done"`)
+	lead2.expectSend("merged]")
 	if _, ok := gh.ref("thread/1-login"); !ok {
 		t.Fatal("thread branch not cut again")
 	}
@@ -298,37 +292,23 @@ func assertReconnectCredential(t *testing.T, w *world, n *nodetest.Node, sid pro
 	}
 }
 
-// conflictAndFix: a conflicting merge makes a fix task for the member; once fixed it merges
-// and completes the original task too.
-func conflictAndFix(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, lead, dev *fakeAgent, events *sse) {
+// conflictThenMerge: a conflicting merge_branch moves nothing and names the repository; once the
+// conflict is solved the run's branch merges.
+func conflictThenMerge(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, lead *fakeAgent) {
 	t.Helper()
-	gh.setConflict("o/r", "thread/1/dev-1", true)
-	lead.mustCall("assign_task", map[string]any{"assignee": "dev-1", "instruction": "加记住我", "main": "页面"})
-	dev.expectSend("[Task t2")
-	completeWithPush(t, w, gh, n, dev, "t2", "sha-dev-2")
-	lead.expectSend("[Task t2 · dev-1 · done]")
-	lead.mustCall("enqueue_merge", map[string]any{"member": "dev-1"})
-	events.wait(t, "merge", `"status":"conflict"`)
-	events.wait(t, "task", `"id":"t3"`, `"kind":"fix"`)
-	dev.expectSend("[Task t3")
-	lead.expectSend("合并冲突")
-
-	gh.setConflict("o/r", "thread/1/dev-1", false)
-	completeWithPush(t, w, gh, n, dev, "t3", "sha-dev-3")
-	lead.expectSend("[Task t3 · dev-1 · done]")
-	lead.mustCall("enqueue_merge", map[string]any{"task_id": "t3"})
-	events.wait(t, "task", `"id":"t3"`, `"status":"done"`)
-	events.wait(t, "task", `"id":"t2"`, `"status":"done"`)
-}
-
-func completeWithPush(t *testing.T, w *world, gh *fakeGitHub, n *nodetest.Node, dev *fakeAgent, task, sha string) {
-	t.Helper()
-	callID := "tc_complete_" + task
-	gen := protocol.OpenGen(dev.gen)
-	dev.send(protocol.TypeToolCall, protocol.ToolCall{CallID: protocol.CallID(callID), SessionID: protocol.SessionID(dev.session), OpenGen: &gen,
-		Tool: "complete_task", Args: []byte(`{"task_id":"` + task + `","summary":"done ` + task + `"}`)})
-	push(t, w, gh, n, "thread/1/dev-1", sha)
-	if res := dev.result(callID); !res.Ok {
-		t.Fatalf("complete %s: %+v", task, res)
+	deliverRun(t, w, gh, n, lead, "a2", "加记住我")
+	gh.setConflict("o/r", "thread/1/agent/a2", true)
+	before, _ := gh.ref("thread/1-login")
+	res := lead.call("merge_branch", map[string]any{"source": "a2"})
+	if out := mergeResult(t, res); res.Ok || out.Status != protocol.MergeBranchResultStatusConflict || out.Hint == nil {
+		t.Fatalf("conflict %+v", out)
 	}
+	if head, _ := gh.ref("thread/1-login"); head != before {
+		t.Fatalf("thread branch moved on a conflict: %s → %s", before, head)
+	}
+	gh.setConflict("o/r", "thread/1/agent/a2", false)
+	if out := mergeResult(t, lead.mustCall("merge_branch", map[string]any{"source": "a2"})); out.Status != protocol.MergeBranchResultStatusCiRunning {
+		t.Fatalf("merge after the fix %+v", out)
+	}
+	lead.expectSend("[Merge mg3 · merged]")
 }

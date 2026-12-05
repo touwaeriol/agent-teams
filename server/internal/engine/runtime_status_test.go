@@ -10,7 +10,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
-	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 )
 
 // statusFeatures is a daemon that reports its runtime CLIs (hello.features runtime_status).
@@ -313,10 +312,8 @@ func TestNodeRecheck(t *testing.T) {
 	}
 }
 
-// TestHoldFollowsThread: a hold belongs to the thread the employee worked in. A project member
-// that moves to another thread drops it (MoveToThread); a message for a member whose current
-// thread differs from its hold's starts a new hold with only that message; an ended thread drops
-// the holds made in it.
+// TestHoldFollowsThread: a hold belongs to the thread the employee worked in: an ended thread
+// drops the holds made in it.
 func TestHoldFollowsThread(t *testing.T) {
 	w := newWorld(t, nil)
 	b := w.signUp("move@example.com")
@@ -332,59 +329,10 @@ func TestHoldFollowsThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "report stored", func() bool { return len(b.nodeCLIs(t, node.Node.ID).CLIs) == 1 })
-	var ta, tb core.ThreadView
+	var ta core.ThreadView
 	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "A", "brief": "task of A"}, &ta)
-	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "B", "brief": "task of B"}, &tb)
 	leadA := employeeID(t, w, project.ID, "lead-1")
 	eventually(t, "lead of A held", func() bool { _, err := holdOf(w, leadA); return err == nil })
-	dev := employeeID(t, w, project.ID, "dev-1")
-	pool := w.e.Core.Pool
-	inTx := func(f func(tx *core.Tx) error) {
-		t.Helper()
-		if err := w.e.Core.InTx(w.ctx, f); err != nil {
-			t.Fatal(err)
-		}
-	}
-	holdDevIn := func(threadID, text string) {
-		inTx(func(tx *core.Tx) error {
-			if err := core.SetCurrentThread(w.ctx, tx, dev, &threadID); err != nil {
-				return err
-			}
-			e, err := core.EmployeeByID(w.ctx, tx, dev)
-			if err != nil {
-				return err
-			}
-			_, err = w.e.Orch.Deliver(w.ctx, tx, e, orchestrator.Delivery{Text: text, Kind: "system"})
-			return err
-		})
-	}
-
-	// Held in A, then a message while its current thread is B: a new hold in B with only that message.
-	holdDevIn(ta.ID, "brief from A")
-	h, err := holdOf(w, dev)
-	if err != nil || h.ThreadID == nil || *h.ThreadID != ta.ID || !strings.Contains(h.First.Text, "brief from A") {
-		t.Fatalf("hold in A: %+v %v", h, err)
-	}
-	holdDevIn(tb.ID, "brief from B")
-	h, err = holdOf(w, dev)
-	if err != nil || h.ThreadID == nil || *h.ThreadID != tb.ID || strings.Contains(h.First.Text, "brief from A") ||
-		!strings.Contains(h.First.Text, "brief from B") || len(h.More) != 0 {
-		t.Fatalf("hold after the thread changed: %+v %v", h, err)
-	}
-
-	// Moving to A drops the hold made in B.
-	inTx(func(tx *core.Tx) error {
-		e, err := core.EmployeeByID(w.ctx, tx, dev)
-		if err != nil {
-			return err
-		}
-		_, err = w.e.Orch.MoveToThread(w.ctx, tx, e, ta.ID)
-		return err
-	})
-	if _, err := core.HoldOf(w.ctx, pool, dev); err != core.ErrNotFound {
-		t.Fatalf("hold after MoveToThread: %v", err)
-	}
-
 	// Archiving A drops its lead's hold.
 	b.must(200, "POST", "/api/threads/"+ta.ID+"/archive", nil, nil)
 	eventually(t, "lead of A's hold dropped", func() bool { _, err := holdOf(w, leadA); return err == core.ErrNotFound })

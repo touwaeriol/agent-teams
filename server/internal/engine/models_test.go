@@ -46,8 +46,7 @@ func TestModelListGone(t *testing.T) {
 	}
 }
 
-// TestModelFallback: a member's model falls back from the employee (/model) to the project, the
-// role and finally Opus 5.5; the lead from the project's thread_model to its role and Opus 5.5;
+// TestModelFallback: the lead's model falls back from the project's thread_model to its role and Opus 5.5;
 // the coordinator from the project's coordinator_model to its role and Opus 5.5.
 func TestModelFallback(t *testing.T) {
 	tm := startTeam(t)
@@ -73,17 +72,6 @@ func TestModelFallback(t *testing.T) {
 		t.Fatalf("coordinator built in: %+v", cc)
 	}
 
-	memberModel := func(cm orchapi.ConversationModel) orchapi.MemberModel {
-		t.Helper()
-		for _, m := range cm.Members {
-			if m.Tier == "member" {
-				return m
-			}
-		}
-		t.Fatalf("no member in %+v", cm.Members)
-		return orchapi.MemberModel{}
-	}
-
 	// The role's model (the employees' copy of their role).
 	if _, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_employees SET spec = jsonb_set(spec - 'agents', '{model}', to_jsonb(tier || '-role-m'))
 		WHERE project_id = $1`, tm.projectID); err != nil {
@@ -91,30 +79,23 @@ func TestModelFallback(t *testing.T) {
 	}
 	b.must(200, "GET", conv, nil, &cm)
 	b.must(200, "GET", coordConv, nil, &cc)
-	if m := memberModel(cm); cm.Model != "lead-role-m" || m.Model != "member-role-m" || cc.Model != "coordinator-role-m" {
+	if cm.Model != "lead-role-m" || cc.Model != "coordinator-role-m" {
 		t.Fatalf("roles ahead of the built-in default: %+v %+v", cm, cc)
 	}
 
 	b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"thread_model": "claude-project-z", "coordinator_model": "claude-coord-z"}, nil)
 	b.must(200, "GET", conv, nil, &cm)
 	b.must(200, "GET", coordConv, nil, &cc)
-	if m := memberModel(cm); cm.Model != "claude-project-z" || m.Model != "claude-project-z" || cc.Model != "claude-coord-z" || cc.Inherited != "claude-coord-z" {
+	if cm.Model != "claude-project-z" || cc.Model != "claude-coord-z" || cc.Inherited != "claude-coord-z" {
 		t.Fatalf("project ahead of the roles: %+v %+v", cm, cc)
 	}
-	b.must(200, "PUT", conv, map[string]any{"model": "claude-picked", "scope": "thread"}, nil)
-	b.must(200, "GET", conv, nil, &cm)
-	if m := memberModel(cm); cm.Model != "claude-project-z" || cm.Override != "" || m.Model != "claude-picked" || m.Override != "claude-picked" {
-		t.Fatalf("/model ahead of the project for members only: %+v", cm)
-	}
-
-	b.must(200, "PUT", conv, map[string]any{"model": "", "scope": "thread"}, nil)
 	b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"thread_model": "", "coordinator_model": ""}, nil)
 	if _, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_employees SET spec = jsonb_set(spec - 'agents', '{model}', '""') WHERE project_id = $1`, tm.projectID); err != nil {
 		t.Fatal(err)
 	}
 	b.must(200, "GET", conv, nil, &cm)
 	b.must(200, "GET", coordConv, nil, &cc)
-	if m := memberModel(cm); cm.Model != "claude-opus-5-5" || m.Model != "claude-opus-5-5" || cc.Model != "claude-opus-5-5" {
+	if cm.Model != "claude-opus-5-5" || cc.Model != "claude-opus-5-5" {
 		t.Fatalf("nothing set falls back to Opus 5.5: %+v %+v", cm, cc)
 	}
 }
@@ -179,9 +160,9 @@ func TestRoleModelReachesFixed(t *testing.T) {
 	}
 }
 
-// TestModelCommand: /model in a thread (scope thread) changes every member of the thread with the
-// lead's runtime and sends their running sessions session.set_mode; the lead keeps its model and
-// is listed as skipped. The lead scope and the coordinator chat are refused (409 model_fixed):
+// TestModelCommand: /model in a thread (scope thread) changes the thread's members with the
+// lead's runtime (none since sub-agents: a run's model is fixed by its spawn); the lead keeps its
+// model and is listed as skipped. The lead scope and the coordinator chat are refused (409 model_fixed):
 // their models are set in the role or the project settings. A turn_ended model shows as the session's model.
 func TestModelCommand(t *testing.T) {
 	tm := startTeam(t)
@@ -199,28 +180,19 @@ func TestModelCommand(t *testing.T) {
 
 	var res orchestrator.ModelResult
 	b.must(200, "PUT", conv, map[string]any{"model": "claude-haiku-y", "scope": "thread"}, &res)
-	// dev-1 is the project member working here (dev-2 never did); the lead is left alone.
-	if len(res.Applied) != 1 || res.Applied[0].Employee != "dev-1" || !res.Applied[0].Live || res.Applied[0].Model != "claude-haiku-y" ||
-		len(res.Skipped) != 1 || res.Skipped[0] != "lead-1" {
+	// The run a1 is no thread member; the lead is left alone.
+	if len(res.Applied) != 0 || len(res.Skipped) != 1 || res.Skipped[0] != "lead-1" {
 		t.Fatalf("members only: %+v", res)
-	}
-	if tm.dev.expectSetMode() != "claude-haiku-y" {
-		t.Fatal("member set_mode")
 	}
 	var cm orchapi.ConversationModel
 	b.must(200, "GET", conv, nil, &cm)
-	if cm.Scope != "thread" || cm.Model != "claude-opus-5-5" || cm.Override != "" || cm.Inherited != "claude-opus-5-5" || !cm.Live || len(cm.Members) != 2 {
+	if cm.Scope != "thread" || cm.Model != "claude-opus-5-5" || cm.Override != "" || cm.Inherited != "claude-opus-5-5" || !cm.Live || len(cm.Members) != 1 ||
+		cm.Members[0].Name != "lead-1" || cm.Members[0].Model != "claude-opus-5-5" || cm.Members[0].Override != "" {
 		t.Fatalf("thread model: %+v", cm)
-	}
-	for _, m := range cm.Members {
-		if (m.Name == "lead-1" && (m.Model != "claude-opus-5-5" || m.Override != "")) ||
-			(m.Name == "dev-1" && (m.Model != "claude-haiku-y" || m.Override != "claude-haiku-y")) {
-			t.Fatalf("members: %+v", cm.Members)
-		}
 	}
 	b.must(422, "PUT", conv, map[string]any{"model": "bad model", "scope": "thread"}, nil)
 	b.must(200, "PUT", conv, map[string]any{"model": "", "scope": "thread"}, &res)
-	if len(res.Applied) != 1 || res.Applied[0].Model != "claude-opus-5-5" || tm.dev.expectSetMode() != "claude-opus-5-5" {
+	if len(res.Applied) != 0 {
 		t.Fatalf("cleared: %+v", res)
 	}
 
@@ -253,7 +225,7 @@ func TestModelCommand(t *testing.T) {
 }
 
 // TestCustomCommands: a role's prompt command is expanded on the server (arguments inserted
-// literally) while the stored message keeps the typed text; passthrough commands go as typed;
+// literally) while the stored message keeps the typed text (shown here on the lead); passthrough commands go as typed;
 // platform built-ins reach every role; names of platform commands, duplicates and passthrough
 // for Codex roles are refused; the "/" list carries the hidden platform commands and the customs.
 func TestCustomCommands(t *testing.T) {
@@ -328,18 +300,7 @@ func TestCustomCommands(t *testing.T) {
 	if s := tm.lead.expectSend("/compact"); s.Text != "/compact 留下结论" {
 		t.Fatalf("passthrough: %q", s.Text)
 	}
-	team := text(tm.dev.mustCall("list_team", map[string]any{}))
-	if !strings.Contains(team, "dev-1") || !strings.Contains(team, "/check /tests") {
-		t.Fatalf("list_team: %s", team)
-	}
-	tm.lead.mustCall("send_message", map[string]any{"to": "dev-1", "text": "/check 登录页"})
-	if s := tm.dev.expectSend("检查 登录页"); s.Text != "[Message from lead-1]\n检查 登录页，只读不改" {
-		t.Fatalf("lead → member: %q", s.Text)
-	}
-	b.must(202, "POST", "/api/threads/"+tm.thread.ID+"/members/dev-1/message", map[string]any{"content": "/check 表单"}, nil)
-	if s := tm.dev.expectSend("检查 表单"); s.Text != "[用户直接对你说] 检查 表单，只读不改" {
-		t.Fatalf("user → member: %q", s.Text)
-	}
+	// A member role's prompt commands no longer reach anyone: runs get message_agent text as is.
 	var builtin httpapi.CommandsBody
 	other := tm.w.signUp("cmds-user@example.com")
 	other.must(200, "GET", "/api/commands", nil, &builtin)

@@ -18,7 +18,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strconv"
 	"strings"
 
@@ -77,8 +76,6 @@ type Tx struct {
 	store *Store
 	after []func(context.Context)
 	hints map[string]string
-	// settled are the thread conversations whose tasks settle after the commit (settleAfter).
-	settled map[string]bool
 	// waiting are the projects whose owner is told after the commit (NotifyProjectWaiting).
 	waiting map[string]bool
 }
@@ -121,24 +118,6 @@ func (tx *Tx) flush(ctx context.Context) {
 
 // AfterCommit schedules fn to run once the transaction has committed.
 func (tx *Tx) AfterCommit(fn func(context.Context)) { tx.after = append(tx.after, fn) }
-
-// settleAfter runs Store.SettleTasks for a thread conversation once the transaction has
-// committed (once per conversation). A failure is logged: the scheduler sweep repairs what it missed.
-func (tx *Tx) settleAfter(conversationID string) {
-	if tx.settled[conversationID] {
-		return
-	}
-	if tx.settled == nil {
-		tx.settled = map[string]bool{}
-	}
-	tx.settled[conversationID] = true
-	s := tx.store
-	tx.AfterCommit(func(ctx context.Context) {
-		if err := s.SettleTasks(context.WithoutCancel(ctx), conversationID); err != nil {
-			slog.WarnContext(ctx, "settle tasks", "thread", conversationID, "err", err)
-		}
-	})
-}
 
 // SQLTx is the database/sql transaction under the GORM handle, for libraries that write in the
 // same transaction (River's InsertTx).

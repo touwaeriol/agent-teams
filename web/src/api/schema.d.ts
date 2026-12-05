@@ -2602,43 +2602,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Task pool board */
+        /** The tasks of a thread from before sub-agents (read only) */
         get: operations["list-tasks"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/threads/{tid}/tasks/{task}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["cancel-task"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/threads/{tid}/tasks/{task}/retry": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Put a failed, blocked or cancelled task back into the pool */
-        post: operations["retry-task"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3721,7 +3688,6 @@ export interface components {
             agent_id: string;
             /** @description In a thread's member list: the member's claimed or running task is in another thread (thread_no names it); false elsewhere */
             busy_elsewhere: boolean;
-            current_task: components["schemas"]["TaskView"];
             id: string;
             /**
              * Format: int64
@@ -5124,7 +5090,6 @@ export interface components {
             description: string;
             disallowed_tools: string[] | null;
             effort: string;
-            gate: string;
             /** @description Platform commands (model, status…) the role's chats do not offer */
             hidden_commands?: string[] | null;
             id: string;
@@ -5147,7 +5112,7 @@ export interface components {
              * @enum {string}
              */
             permission_mode?: "bypass" | "ask";
-            /** @description Omitted: defaults to true for gate review/decision */
+            /** @description Read-only role (reviewers): never writes, never pushes. Omitted: false */
             read_only?: boolean | null;
             role: string;
             /**
@@ -5369,11 +5334,11 @@ export interface components {
             /** @enum {string} */
             status: "active" | "done" | "cancelled" | "missed";
             /**
-             * @description Who is woken: the project coordinator, a thread's lead or a member (bound to its task)
+             * @description Who is woken: the project coordinator, a thread's lead or a sub-agent (its own wake-up)
              * @enum {string}
              */
             target: "coordinator" | "lead" | "member";
-            /** @description Member schedules: the task it is bound to (it ends with the task) */
+            /** @description Member schedules from before sub-agents: the task it was bound to */
             task_id: string | null;
             thread_id: string | null;
             /** Format: int64 */
@@ -12877,70 +12842,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskView"][] | null;
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "cancel-task": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tid: string;
-                task: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskView"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "retry-task": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tid: string;
-                task: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskView"];
                 };
             };
             /** @description Error */
