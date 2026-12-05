@@ -58,7 +58,7 @@ const submit = () => text.value.trim() && !send.isPending.value && send.mutate(t
 <template>
   <Loading v-if="!run" class="py-6" />
   <div v-else class="flex min-h-full flex-col gap-3 text-[13px]" data-agent-output>
-    <span class="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+    <span class="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
       <span :style="{ color: look?.tone }">{{ look?.label }}</span>
       <span>· {{ defLine(run) }}</span>
       <span v-if="run.node_name">· {{ run.node_name }}</span>

@@ -47,7 +47,7 @@ const menuActions = computed<SheetAction[]>(() => {
     { key: "output", label: $t("查看输出") },
     { key: "message", label: $t("发消息") },
   ];
-  return runActive(r) ? [...base, { key: "cancel", label: $t("取消"), danger: true }] : base;
+  return runActive(r) ? [...base, { key: "cancel", label: $t("取消子代理"), danger: true }] : base;
 });
 const MENU: Record<string, (r: AgentRun) => void> = {
   output: (r) => show(r),

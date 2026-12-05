@@ -65,7 +65,7 @@ onBeforeUnmount(release);
       <span class="min-w-0 flex-1 truncate" :title="run.title">{{ run.title }}</span>
       <span class="shrink-0 text-[11px]" :style="{ color: look.tone }">{{ look.label }}</span>
     </span>
-    <span class="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+    <span class="flex flex-wrap gap-x-1 text-xs text-muted-foreground">
       <span class="truncate">{{ defLine(run) }}</span>
       <span v-if="run.node_name">· {{ run.node_name }}</span>
       <span v-if="duration">· {{ duration }}</span>
