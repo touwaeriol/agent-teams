@@ -374,7 +374,7 @@ func (s *Service) pushBranchDone(ctx context.Context, tx *core.Tx, meta map[stri
 	if err != nil {
 		return ignoreMissing(err)
 	}
-	branch := orchestrator.MemberBranch(t.No, sc.Employee.Name)
+	branch := workBranch(sc.Employee, t)
 	pushed, sha := pushedRepos(outcomes)
 	res := protocol.PushBranchResult{Branch: branch, HeadSHA: sha, Pushed: pushedList(pushed)}
 	if sha == "" {

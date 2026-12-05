@@ -237,3 +237,8 @@ func LatestChecks(ctx context.Context, q DB, threadID string) (string, []CheckVi
 		Where("thread_id = ? AND sha = ?", threadID, latest.Sha).Order("check_name"))
 	return latest.Sha, checks, err
 }
+
+// NextMergeHandle allocates merge_branch's thread-local mg<n> (shared by the rows of one merge).
+func NextMergeHandle(ctx context.Context, tx *Tx, threadID string) (string, error) {
+	return nextLocalIDIn(ctx, tx, "at_merge_queue", "thread_id", "handle", "mg", threadID)
+}

@@ -74,7 +74,7 @@ func TestReplyLanguagePrompt(t *testing.T) {
 		if strings.Contains(without, "## Project instructions") || !strings.Contains(without, "## Reply language") || !strings.Contains(without, "default is Chinese") {
 			t.Fatalf("%s: no default language rule:\n%s", c.name, without)
 		}
-		for _, want := range []string{"end of each turn", "tell_user", "complete_task", "send_message", "ask_lead", "does not mean you should reply in English"} {
+		for _, want := range []string{"end of each turn", "tell_user", "report_result", "message_agent", "ask_lead", "does not mean you should reply in English"} {
 			if !strings.Contains(without, want) {
 				t.Fatalf("%s: language rule lacks %q", c.name, want)
 			}
@@ -113,25 +113,59 @@ func TestAntigravityLeadPrompt(t *testing.T) {
 	ro := true
 	reviewer := core.Employee{Tier: "member", Runtime: runtimes.Antigravity}
 	reviewer.Spec.ReadOnly = &ro
-	if m := memorySection(reviewer, "", ""); !strings.Contains(m, "put what is worth remembering in the complete_task summary") || strings.Contains(m, "change them only with memory_write") {
+	if m := memorySection(reviewer, "", ""); !strings.Contains(m, "put what is worth remembering in your complete_task summary") || strings.Contains(m, "change them only with memory_write") {
 		t.Fatalf("antigravity read-only member memory %q", m)
 	}
 }
 
-// TestLeadParallelPrompt: the lead's guide asks for parallel splitting (one turn, depends_on only
-// for real needs and unlocked on hand-in unless dep_wait done, contracts and hot-spot owners first), keeps decision and wrap-up steps with the
-// lead, rules out separate code review tasks and explains why naming a member makes a task wait.
+// TestLeadParallelPrompt: the lead's guide works with sub-agents (docs/v2/subagents.md §6): spawn
+// independent runs in one turn, contracts and hot-spot owners first, self-contained instructions,
+// results arrive as messages (no polling), checks before merge_branch, rework with message_agent,
+// own read-only reviewers (no platform review), the panel recipe, merge before open_pr and no
+// finish while runs are active; the task mechanism is gone from it.
 func TestLeadParallelPrompt(t *testing.T) {
 	g := guide(core.Employee{Tier: "lead"}, &core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"})
 	for _, want := range []string{
-		"assign them all in the same turn", "Write depends_on only when a task really needs the upstream's code or conclusion",
-		"goes into its instruction", "fix the contracts", "exactly one task", "check what else can start right now",
-		"split further", "do them yourself instead of assigning tasks", "Do not create separate code review tasks when the project has a review gate",
-		"a named task waits for that one member",
-		"as soon as the upstream is handed in", `dep_wait="done" only when the task needs the merged result`,
+		"spawn them all in the same turn", "fix the contracts", "exactly one run", "self-contained", "[Agent a3 · completed]",
+		"Do not poll", "wait_agents", "message_agent", "Read the checks", "merge_branch", "The platform does not review",
+		"read_only=true", "N candidates", "panel/<thread no>/<name>", "call open_pr", "cannot finish while a sub-agent is still running",
+		"do them yourself",
 	} {
 		if !strings.Contains(g, want) {
 			t.Fatalf("lead guide lacks %q", want)
 		}
+	}
+	for _, gone := range []string{"assign_task", "enqueue_merge", "start_meeting", "depends_on", "review gate", "complete_task", "list_team"} {
+		if strings.Contains(g, gone) {
+			t.Fatalf("lead guide still has %q", gone)
+		}
+	}
+}
+
+// TestRunGuide: a run's guide is the one-off sub-agent's (its handle, branch or read-only
+// checkout, local checks, report_result and ending the turn), with no task, anchor or team words.
+func TestRunGuide(t *testing.T) {
+	th := core.Thread{No: 7, Title: "登录", Branch: "thread/7-x"}
+	run := core.AgentRun{ID: "ar_1", ThreadID: "th", Handle: "a4", DefName: "dev", Branch: "thread/7/agent/a4"}
+	g := guide(run.Subject(), &th)
+	for _, want := range []string{"sub-agent a4 of thread #7", "definition: dev", "thread/7/agent/a4", "local checks", "report_result(", "end your turn"} {
+		if !strings.Contains(g, want) {
+			t.Fatalf("run guide lacks %q:\n%s", want, g)
+		}
+	}
+	for _, gone := range []string{"complete_task", "task anchor", "send_message", "list_team", "%!"} {
+		if strings.Contains(g, gone) {
+			t.Fatalf("run guide has %q", gone)
+		}
+	}
+	run.ReadOnly, run.Branch = true, ""
+	if g := guide(run.Subject(), &th); !strings.Contains(g, "You are read-only") {
+		t.Fatalf("read-only run guide:\n%s", g)
+	}
+	if m := memorySection(run.Subject(), "", ""); !strings.Contains(m, "your report_result summary") || strings.Contains(m, "complete_task") {
+		t.Fatalf("run memory guide:\n%s", m)
+	}
+	if !strings.Contains(languageSection(run.Subject(), &th), "report_result summary") {
+		t.Fatal("language rule lacks report_result")
 	}
 }
