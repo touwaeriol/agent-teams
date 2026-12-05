@@ -150,6 +150,8 @@ export interface ThreadCounts {
   tasks_done: number;
   /** Small tasks not finished yet (not done, failed or cancelled); older servers leave it out. */
   tasks_open?: number;
+  /** Sub-agent runs not in a final state (queued, starting, running or interrupted); older servers leave it out. */
+  runs_open?: number;
   main_total: number;
   main_done: number;
   /** Deliverables the thread published (older servers leave it out). */
@@ -363,6 +365,8 @@ export interface MessageView {
     request_kind?: string;
     /** A platform note to a thread's lead: the thread looked stalled after a node daemon restart. */
     stalled?: boolean;
+    /** The lead's finish(summary), written by the platform as a lead chat message when the thread finishes. */
+    final_report?: boolean;
     attachments?: AttachmentRef[];
     /** @ references the user put in the message (resolved into context for the employee). */
     refs?: MessageRefChip[];

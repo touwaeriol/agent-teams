@@ -155,11 +155,11 @@ export const subthreadsOf = (threads: ThreadView[], no: number): ThreadView[] =>
 const firstLine = (s: string) => s.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
 
 /** Phases whose row line is threadPhase's note. */
-const NOTE_PHASES = new Set<PhaseId>(["tasks", "reading", "lead_queued", "lead_waiting", "lead_down", "finishing"]);
+const NOTE_PHASES = new Set<PhaseId>(["tasks", "runs", "reading", "lead_queued", "lead_waiting", "lead_down", "finishing"]);
 
 /**
  * The grey line under a title: what waits on the user; "组长已回复：…" when the lead replied and stopped;
- * threadPhase's note while small tasks are open, the lead reads / queues / waits / is down or has to finish the done work; else the lead's latest message (first line), the summary, the brief.
+ * threadPhase's note while small tasks or sub-agent runs are open, the lead reads / queues / waits / is down or has to finish the done work; else the lead's latest message (first line), the summary, the brief.
  */
 export function rowLine(t: ThreadView, open?: QuestionView): string {
   if (!open && t.counts.waiting > 0 && t.status !== "review") return liveLine(t) || firstLine(threadLine(t));

@@ -47,6 +47,9 @@ func (e *Engine) Spawn(ctx context.Context, tx *core.Tx, t core.Thread, lead cor
 	if run, err = e.tryStart(ctx, tx, p, run); err != nil {
 		return protocol.SpawnAgentResult{}, err
 	}
+	if err := tx.EmitThread(ctx, t.ID); err != nil { // counts.runs_open: one more
+		return protocol.SpawnAgentResult{}, err
+	}
 	return e.spawnResult(ctx, tx, run)
 }
 

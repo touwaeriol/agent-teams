@@ -9339,6 +9339,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "runs_open": {
+            "description": "Sub-agent runs not in a final state (queued, starting, running or interrupted)",
+            "format": "int64",
+            "type": "integer"
+          },
           "tasks_done": {
             "format": "int64",
             "type": "integer"
@@ -9364,6 +9369,7 @@
           "tasks_total",
           "tasks_done",
           "tasks_open",
+          "runs_open",
           "main_total",
           "main_done",
           "deliverables"

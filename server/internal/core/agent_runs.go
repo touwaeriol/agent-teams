@@ -52,6 +52,10 @@ var runMoves = map[string][]string{
 	RunCompleted:   {RunRunning, RunStarting}, // message_agent reworks in the same context
 }
 
+// runOpenSQL is RunOpen as an SQL list literal, so a count matches the partial index
+// at_agent_runs_active (a bound array would not prove its predicate).
+var runOpenSQL = "('" + strings.Join(RunOpen, "','") + "')"
+
 // RunFinal reports a final status (completed, failed, cancelled, timed_out).
 func RunFinal(status string) bool { return status != "" && !slices.Contains(RunOpen, status) }
 

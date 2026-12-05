@@ -86,8 +86,10 @@ const (
 	TurnCut    = "cut"    // interrupted by the platform: nothing happens
 )
 
-// set moves a run (core.SetAgentRunStatus) and tells the pages (agent_run event).
+// set moves a run (core.SetAgentRunStatus) and tells the pages (agent_run event; the thread view
+// too when the run opens or ends, its counts.runs_open moved).
 func (e *Engine) set(ctx context.Context, tx *core.Tx, run core.AgentRun, to string, ch core.RunChange) (core.AgentRun, error) {
+	wasFinal := core.RunFinal(run.Status)
 	if run.Status == core.RunStarting && to == core.RunCompleted {
 		// starting has no direct way to completed: the turn that hands in ran, so it was running.
 		var err error
@@ -101,7 +103,10 @@ func (e *Engine) set(ctx context.Context, tx *core.Tx, run core.AgentRun, to str
 	}
 	_, err = tx.Emit(ctx, run.ProjectID, &run.ThreadID, core.EvAgentRun, "",
 		map[string]any{"thread_id": run.ThreadID, "handle": run.Handle, "status": run.Status, "run_id": run.ID})
-	return run, err
+	if err != nil || wasFinal == core.RunFinal(run.Status) {
+		return run, err
+	}
+	return run, tx.EmitThread(ctx, run.ThreadID)
 }
 
 // working reports a run whose session works (a turn's end concerns it).

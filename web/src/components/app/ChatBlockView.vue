@@ -14,7 +14,7 @@ import { RouterLink, useRoute } from "vue-router";
 import { dropPending, retryMessage } from "@/api/pending";
 import type { ThreadView } from "@/api/views";
 import Markdown from "@/components/Markdown.vue";
-import { messageText, type ChatBlock } from "@/lib/chat";
+import { finalReport, messageText, type ChatBlock } from "@/lib/chat";
 import { CTX_BODY_ATTR, ctxMessage } from "@/lib/contextAttrs";
 import { backLink, forwardLine, messageAnchor } from "@/lib/forward";
 import { clock, cn } from "@/lib/utils";
@@ -131,6 +131,7 @@ const remove = () => local.value && dropPending(local.value.key);
       <Dot :color="speakerColor" :size="8" />
       {{ speakerName || block.message.author || "leader" }} · {{ clock(block.message.created_at) }}
       <span v-if="block.message.kind === 'interrupt'" class="text-[#B4530B]">{{ $t("· 插话") }}</span>
+      <span v-if="finalReport(block.message)" class="rounded-[5px] bg-ok/10 px-1.5 text-[11.5px] leading-[18px] text-ok" data-final-report>{{ $t("最终汇报") }}</span>
     </span>
     <Markdown :source="block.message.content" v-bind="CTX_BODY_ATTR" :class="compact ? 'text-sm leading-[26px]' : 'text-[15px] leading-7'" />
     <MessageDeliverables :pid="pid" :source="block.message.content" />

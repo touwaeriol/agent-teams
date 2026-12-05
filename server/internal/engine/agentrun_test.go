@@ -588,3 +588,23 @@ func TestPauseHaltsRuns(t *testing.T) {
 	rt.lead.expectSend("[Agent a1 · completed] 做完了")
 	eventually(t, "a2 started on the freed slot", func() bool { return rt.run(t, "a2").Status == core.RunStarting })
 }
+
+// TestThreadViewFollowsRuns (#123): spawning a run and its end both emit the thread view, whose
+// counts.runs_open the page reads to show 进行中「等子代理完成」 instead of 等你处理.
+func TestThreadViewFollowsRuns(t *testing.T) {
+	rt := startLifeTeam(t, 1, nil)
+	views := func(open int) int {
+		t.Helper()
+		return rt.count(t, `SELECT count(*) FROM at_events WHERE type = 'thread' AND thread_id = ?
+			AND (payload->'thread'->'counts'->>'runs_open')::int = ?`, rt.thread.ID, open)
+	}
+	rt.spawn(t, "实现")
+	if views(1) == 0 {
+		t.Fatal("no thread view with runs_open 1 after spawn")
+	}
+	before := views(0)
+	rt.handIn(t, "a1", "做完了")
+	if n := views(0); n <= before {
+		t.Fatal("no thread view with runs_open 0 after the run completed")
+	}
+}

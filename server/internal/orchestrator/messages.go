@@ -292,6 +292,16 @@ func (o *Orchestrator) InterruptMember(ctx context.Context, t core.Thread, name 
 
 // RecordReply stores a coordinator/lead final text as a conversation message.
 func (o *Orchestrator) RecordReply(ctx context.Context, tx *core.Tx, e core.Employee, text string) error {
+	return o.recordReply(ctx, tx, e, text, nil)
+}
+
+// RecordFinalReport stores the lead's finish summary as its final report on the thread (a reply
+// with meta final_report, which the page shows as such).
+func (o *Orchestrator) RecordFinalReport(ctx context.Context, tx *core.Tx, e core.Employee, summary string) error {
+	return o.recordReply(ctx, tx, e, summary, map[string]any{"final_report": true})
+}
+
+func (o *Orchestrator) recordReply(ctx context.Context, tx *core.Tx, e core.Employee, text string, meta map[string]any) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil
@@ -300,7 +310,7 @@ func (o *Orchestrator) RecordReply(ctx context.Context, tx *core.Tx, e core.Empl
 	if err != nil {
 		return err
 	}
-	m, err := core.InsertMessage(ctx, tx, core.NewMessage{ConversationID: conv, Role: "leader", Author: e.Name, Content: text})
+	m, err := core.InsertMessage(ctx, tx, core.NewMessage{ConversationID: conv, Role: "leader", Author: e.Name, Content: text, Meta: meta})
 	if err != nil {
 		return err
 	}
