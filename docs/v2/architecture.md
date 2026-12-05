@@ -338,7 +338,7 @@ queued ──开工──► running ◄──► waiting（有等你处理的�
 ### 7.2 计划和子代理
 
 - **主任务**（`at_main_tasks`）= 组长 `update_plan` 的步骤，带稳定 id，组长改计划时按标题匹配保留 id；组长自己打勾。
-- **子代理 run**（`at_agent_runs`，[subagents.md](subagents.md) §2）状态：`queued`（排队，不占名额）→ `starting` → `running` ⇄ `waiting`（等卡片、定时唤醒）→ `completed` / `failed` / `timed_out` / `cancelled`；会话中断时 `interrupted`，平台续接（三种 runtime 都由平台补发“继续”）或按原指令重开，自动重试最多 1 次。
+- **子代理 run**（`at_agent_runs`，[subagents.md](subagents.md) §2）状态：`queued`（排队，不占名额）→ `starting` → `running`（回合结束但在等卡片、定时唤醒时仍是 running）→ `completed` / `failed` / `timed_out` / `cancelled`；会话中断时 `interrupted`，平台续接（三种 runtime 都由平台补发“继续”）或按原指令重开，自动重试最多 1 次。
 - 历史讨论串的小任务（`at_tasks`）、会议（`at_meetings` / `at_panels`）和合并队列（`at_merge_queue` 的旧条目）只读保留，讨论串详情里显示只读的旧任务列表。
 
 ### 7.3 子代理的调度
