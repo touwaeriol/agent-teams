@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 820 {
+	if migrations.Latest() != 830 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3201,6 +3201,83 @@ func TestMergeBranchMigration(t *testing.T) {
 	}
 	if _, err := db.Exec(`SELECT handle FROM at_merge_queue`); err == nil {
 		t.Fatal("handle survived Down")
+	}
+}
+
+// TestRetireTasksMigration: 00830 cancels the open tasks of open threads (meetings and group
+// candidates too), their schedules and the task queue's unfinished entries, leaves finished tasks,
+// ended threads and merge_branch rows alone, and lists per thread what its lead is told.
+func TestRetireTasksMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 820); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(qs ...string) {
+		t.Helper()
+		for _, q := range qs {
+			if _, err := db.Exec(q); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+	}
+	exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread'), ('th2', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title, status) VALUES ('th1', 'p1', 'u1', 1, 't', 'running'), ('th2', 'p1', 'u1', 2, 't', 'done')`,
+		`INSERT INTO at_tasks (conversation_id, id, thread_id, assignee, instruction, depends_on, status, claimed_by, kind, task_group, target_branch) VALUES
+			('th1', 't10', 'th1', 'dev', 'x', '[]', 'running', 'dev-1', 'work', '', ''),
+			('th1', 't2', 'th1', 'dev', 'x', '[]', 'review', 'dev-2', 'work', 'g1', ''),
+			('th1', 't3', 'th1', 'dev', 'x', '[]', 'pending', '', 'meeting', '', ''),
+			('th1', 't4', 'th1', 'dev', 'x', '[]', 'blocked', 'dev-1', 'work', '', 'panel/x'),
+			('th1', 't5', 'th1', 'dev', 'x', '[]', 'done', 'dev-3', 'work', '', ''),
+			('th2', 't1', 'th2', 'dev', 'x', '[]', 'running', 'dev-1', 'work', '', '')`,
+		`INSERT INTO at_schedules (id, project_id, thread_id, task_id, name, cron, message, kind, run_at) VALUES
+			('sc1', 'p1', 'th1', 't10', 'w', '', 'y', 'once', now() + interval '1 hour')`,
+		`INSERT INTO at_merge_queue (id, thread_id, employee, head_branch, status, handle) VALUES
+			('mq1', 'th1', 'dev-1', 'thread/1/dev-1', 'queued', NULL),
+			('mq2', 'th1', 'dev-2', 'thread/1/dev-2', 'conflict', NULL),
+			('mq3', 'th1', 'lead-1', 'thread/1/agent/a1', 'queued', 'mg1'),
+			('mq4', 'th1', 'dev-3', 'thread/1/dev-3', 'merged', NULL),
+			('mq5', 'th2', 'dev-1', 'thread/2/dev-1', 'queued', NULL)`)
+	if _, err := p.UpTo(ctx, 830); err != nil {
+		t.Fatal(err)
+	}
+	var tasks, queue, sched string
+	if err := db.QueryRow(`SELECT string_agg(conversation_id || '/' || id || '=' || status, ' ' ORDER BY conversation_id, id) FROM at_tasks`).Scan(&tasks); err != nil {
+		t.Fatal(err)
+	}
+	if want := "th1/t10=cancelled th1/t2=cancelled th1/t3=cancelled th1/t4=cancelled th1/t5=done th2/t1=running"; tasks != want {
+		t.Fatalf("tasks %s", tasks)
+	}
+	if err := db.QueryRow(`SELECT string_agg(id || '=' || status, ' ' ORDER BY id) FROM at_merge_queue`).Scan(&queue); err != nil {
+		t.Fatal(err)
+	}
+	if want := "mq1=cancelled mq2=cancelled mq3=queued mq4=merged mq5=queued"; queue != want {
+		t.Fatalf("queue %s", queue)
+	}
+	if err := db.QueryRow(`SELECT status FROM at_schedules WHERE id = 'sc1'`).Scan(&sched); err != nil || sched != "cancelled" {
+		t.Fatalf("schedule %s %v", sched, err)
+	}
+	var thread, ids, members string
+	if err := db.QueryRow(`SELECT thread_id, task_ids::text, members::text FROM at_task_retirements`).Scan(&thread, &ids, &members); err != nil {
+		t.Fatal(err)
+	}
+	if thread != "th1" || ids != `["t2", "t3", "t4", "t10"]` || members != `["dev-1", "dev-2"]` {
+		t.Fatalf("retirement %s %s %s", thread, ids, members)
+	}
+	if _, err := p.DownTo(ctx, 820); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT status FROM at_tasks WHERE id = 't10'`).Scan(&sched); err != nil || sched != "cancelled" {
+		t.Fatalf("down restored %s %v", sched, err)
+	}
+	if _, err := db.Exec(`SELECT 1 FROM at_task_retirements`); err == nil {
+		t.Fatal("at_task_retirements survived Down")
 	}
 }
 
