@@ -6894,6 +6894,12 @@ type NodeUpgrade struct {
 	// turns; cancel: stop an update that has not switched yet.
 	Mode *NodeUpgradeMode `json:"mode,omitempty,omitzero"`
 
+	// wait_idle: what to do when deadline_s runs out with turns still running.
+	// abandon (default): give the update up as described under deadline_s; now:
+	// switch anyway, cutting the running turns (they resume after the restart). Older
+	// daemons ignore it and abandon.
+	OnDeadline *NodeUpgradeOnDeadline `json:"on_deadline,omitempty,omitzero"`
+
 	// SHA256 corresponds to the JSON schema field "sha256".
 	SHA256 string `json:"sha256"`
 
@@ -6934,6 +6940,36 @@ func (j *NodeUpgradeMode) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_NodeUpgradeMode, v)
 	}
 	*j = NodeUpgradeMode(v)
+	return nil
+}
+
+type NodeUpgradeOnDeadline string
+
+const NodeUpgradeOnDeadlineAbandon NodeUpgradeOnDeadline = "abandon"
+const NodeUpgradeOnDeadlineNow NodeUpgradeOnDeadline = "now"
+
+var enumValues_NodeUpgradeOnDeadline = []interface{}{
+	"abandon",
+	"now",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *NodeUpgradeOnDeadline) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_NodeUpgradeOnDeadline {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_NodeUpgradeOnDeadline, v)
+	}
+	*j = NodeUpgradeOnDeadline(v)
 	return nil
 }
 
@@ -7563,6 +7599,11 @@ type PlatformToolSpec struct {
 
 	// Name corresponds to the JSON schema field "name".
 	Name string `json:"name"`
+
+	// Blocking tool that waits for a platform result (ask_user, ask_lead…): if the
+	// daemon restarts before the result arrives, the console delivers the result as a
+	// message instead, so the turn can resume from it. Omitted means false.
+	Resumable *bool `json:"resumable,omitempty,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -11387,6 +11428,10 @@ func (j *SessionSetMode) UnmarshalJSON(value []byte) error {
 
 // Session lifecycle state.
 type SessionState struct {
+	// parked after a cut turn (drain, restart): the last tool call the turn made
+	// before it was cut, so the resume prompt can name it.
+	Cut *SessionStateCut `json:"cut,omitempty,omitzero"`
+
 	// Detail corresponds to the JSON schema field "detail".
 	Detail *string `json:"detail,omitempty,omitzero"`
 
@@ -11398,6 +11443,41 @@ type SessionState struct {
 
 	// State corresponds to the JSON schema field "state".
 	State SessionStateState `json:"state"`
+}
+
+// parked after a cut turn (drain, restart): the last tool call the turn made
+// before it was cut, so the resume prompt can name it.
+type SessionStateCut struct {
+	// Human-readable summary of the tool input, truncated to about 200 characters
+	// (not a hash).
+	InputDigest string `json:"input_digest"`
+
+	// Tool name.
+	Tool string `json:"tool"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SessionStateCut) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["input_digest"]; raw != nil && !ok {
+		return fmt.Errorf("field input_digest in SessionStateCut: required")
+	}
+	if _, ok := raw["tool"]; raw != nil && !ok {
+		return fmt.Errorf("field tool in SessionStateCut: required")
+	}
+	type Plain SessionStateCut
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.InputDigest)) > 400 {
+		return fmt.Errorf("field %s length: must be <= %d", "input_digest", 400)
+	}
+	*j = SessionStateCut(plain)
+	return nil
 }
 
 type SessionStateState string
