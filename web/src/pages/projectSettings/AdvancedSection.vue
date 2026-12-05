@@ -77,7 +77,7 @@ const MERGE = [
     </div>
     <span v-else class="pb-3 text-[13px] text-muted-foreground">{{ $t("还没有流程，去“编辑流程”新建一个。") }}</span>
     <span class="pb-1 text-[13px] text-muted-foreground">{{ $t("审批与交付") }}</span>
-    <span v-if="!ask" class="pb-2 text-xs leading-[18px] text-muted-foreground">{{ $t("成员都是“直接执行”，不会弹权限确认。有岗位改成“逐条问”时，这里才有审批方式可设。") }}</span>
+    <span v-if="!ask" class="pb-2 text-xs leading-[18px] text-muted-foreground">{{ $t("成员都是“直接执行”，不会弹权限确认。有岗位改成“逐条问”时，这里才有组长判断时限等审批设置。") }}</span>
     <ApprovalRows v-else :project="project" />
     <SwitchRow
       :title="$t('成员提问时通知我')"
