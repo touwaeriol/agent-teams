@@ -602,12 +602,11 @@ SSE event: status → 网页办公室
 | `queued` | 有消息或任务要处理，但节点活跃会话数已满，守护进程把它排在队里（`session.state queued`，办公室显示“排队等工位”）；子状态 `no_runtime`：没有候选节点装好并登录了它的运行时（CLI），会话暂存在控制台，气泡写原因，节点登录后自动开出（data-model.md §2.7） |
 | `typing` / `reading` / `running` | 最近一个 `tool_started` 的类别为 edit / read / shell（`running` 带子类：测试、提交、看 CI） |
 | `thinking` | 回合进行中、没有工具在跑 |
-| `waiting` | 在等卡片答复、定时唤醒或用量恢复 |
 | `idle` | 无回合 |
 
 子代理 run 不写员工状态表（run 的 id 直接忽略），办公室按 `runs`（未结束的 run）显示工位，标签 `dev · a17`（[subagents.md](subagents.md) §7）。旧的任务子状态（`walking_to_board` / `claiming` / `returning`、等依赖、等合并队列）随任务机制删除。
 
-`set_status(text, kind?)` 只改气泡文字（保留 10 分钟或到下一次 set_status / 任务变化），不改状态和位置。员工提示里要求“切换工作内容时调用 set_status，用一句中文描述在干什么”。没有 set_status 时气泡由平台生成（“改 PlanList.tsx”“跑 pytest”）。
+`set_status(text, kind?)` 只改气泡文字（保留 10 分钟或到下一次 set_status），不改状态和位置。员工提示里要求“切换工作内容时调用 set_status，用一句中文描述在干什么”。没有 set_status 时气泡由平台生成（“改 PlanList.tsx”“跑 pytest”）。
 
 ### 11.4 实时扇出与回放
 

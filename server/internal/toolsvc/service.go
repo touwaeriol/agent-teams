@@ -25,7 +25,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/delivery"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
-	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 	"github.com/touwaeriol/agent-teams/server/internal/status"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -80,7 +79,6 @@ type Service struct {
 	core      *core.Store
 	store     *store.Store
 	orch      *orchestrator.Orchestrator
-	sched     *scheduler.Scheduler
 	deliv     *delivery.Engine
 	status    *status.Engine
 	gw        *nodegw.Gateway
@@ -100,22 +98,18 @@ type Service struct {
 // Reviewer is the approvals engine as review_permission needs it.
 type Reviewer interface {
 	LeadReview(ctx context.Context, tx *core.Tx, lead core.Employee, threadID, requestID, decision, reason string) (string, error)
-	// TaskEnded settles an open permission card of a task that has ended.
-	TaskEnded(ctx context.Context, tx *core.Tx, q core.Question, note string) error
 }
 
-// New builds the service and hooks its continuations into the scheduler and delivery engines.
-func New(cs *core.Store, st *store.Store, orch *orchestrator.Orchestrator, sched *scheduler.Scheduler, deliv *delivery.Engine,
+// New builds the service and hooks its push continuation into the delivery engine.
+func New(cs *core.Store, st *store.Store, orch *orchestrator.Orchestrator, deliv *delivery.Engine,
 	se *status.Engine, gw *nodegw.Gateway, log *slog.Logger) (*Service, error) {
 	v, err := protocol.NewValidator()
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{core: cs, store: st, orch: orch, sched: sched, deliv: deliv, status: se, gw: gw, validator: v, log: log}
+	s := &Service{core: cs, store: st, orch: orch, deliv: deliv, status: se, gw: gw, validator: v, log: log}
 	s.handlers = s.table()
 	maps.Copy(s.handlers, s.agentTools())
-	sched.TaskFinished = s.taskFinished
-	sched.AfterFinish = deliv.ResumeFixed
 	deliv.PushDone = s.pushDone
 	return s, nil
 }
@@ -124,15 +118,15 @@ func (s *Service) table() map[string]handler {
 	return map[string]handler{
 		protocol.ToolOpenThread: s.openThread, protocol.ToolListThreads: s.listThreads, protocol.ToolThreadStatus: s.threadStatus,
 		protocol.ToolCloseThread: s.closeThread, protocol.ToolMessageThread: s.messageThread, protocol.ToolForwardToThread: s.forwardToThread, protocol.ToolRemember: s.remember, protocol.ToolAskUser: s.askUser,
-		protocol.ToolSetStatus: s.setStatus, protocol.ToolUpdatePlan: s.updatePlan, protocol.ToolAssignTask: s.assignTask,
-		protocol.ToolListTasks: s.listTasks, protocol.ToolCancelTask: s.cancelTask, protocol.ToolSetTaskDeps: s.setTaskDeps,
+		protocol.ToolSetStatus: s.setStatus, protocol.ToolUpdatePlan: s.updatePlan,
+
 		protocol.ToolReplyTo:   s.replyTo,
-		protocol.ToolBroadcast: s.broadcast, protocol.ToolSendMessage: s.sendMessage, protocol.ToolEnqueueMerge: s.enqueueMerge,
+		protocol.ToolBroadcast: s.broadcast, protocol.ToolSendMessage: s.sendMessage,
 		protocol.ToolOpenPr: s.openPR, protocol.ToolFinish: s.finish, protocol.ToolPublishDeliverable: s.publish,
-		protocol.ToolCompleteTask: s.completeTask, protocol.ToolPushBranch: s.pushBranch,
-		protocol.ToolAskLead: s.askLead, protocol.ToolReadMessages: s.readMessages, protocol.ToolListTeam: s.listTeam,
-		protocol.ToolGetTask: s.getTask, protocol.ToolRequestReview: s.requestReview, protocol.ToolAssignSubtask: s.assignSubtask,
-		protocol.ToolWaitTask: s.waitTask, protocol.ToolPublishFile: s.publishFile, protocol.ToolReviewPermission: s.reviewPermission,
+		protocol.ToolPushBranch: s.pushBranch,
+		protocol.ToolAskLead:    s.askLead, protocol.ToolReadMessages: s.readMessages, protocol.ToolListTeam: s.listTeam,
+
+		protocol.ToolPublishFile: s.publishFile, protocol.ToolReviewPermission: s.reviewPermission,
 		protocol.ToolMemoryList: s.memoryList, protocol.ToolMemoryRead: s.memoryRead, protocol.ToolMemoryWrite: s.memoryWrite,
 		protocol.ToolMemoryDelete: s.memoryDelete, protocol.ToolMemoryEdit: s.memoryEdit, protocol.ToolListDeliverables: s.listDeliverables,
 		protocol.ToolReadDeliverable: s.readDeliverable, protocol.ToolTellUser: s.tellUser,
@@ -149,6 +143,7 @@ func (s *Service) table() map[string]handler {
 func (s *Service) HandleCall(ctx context.Context, m *protocol.ToolCall) error {
 	var later func(ctx context.Context) Result
 	sessionID, callID := string(m.SessionID), string(m.CallID)
+	s.warmFor(ctx, m)
 	err := s.core.InTx(ctx, func(tx *core.Tx) error {
 		res, run, err := s.start(ctx, tx, m)
 		if err != nil || !run {
@@ -162,6 +157,23 @@ func (s *Service) HandleCall(ctx context.Context, m *protocol.ToolCall) error {
 	}
 	go s.runLater(context.WithoutCancel(ctx), sessionID, callID, later)
 	return nil
+}
+
+// opensSession are the tools that may open a session, whose GitHub reads go first, outside the
+// call's transaction (orchestrator.WarmRepos).
+var opensSession = map[string]bool{"spawn_agent": true, "message_agent": true}
+
+func (s *Service) warmFor(ctx context.Context, m *protocol.ToolCall) {
+	if !opensSession[m.Tool] {
+		return
+	}
+	sess, err := core.SessionByID(ctx, s.core.Pool, string(m.SessionID))
+	if err != nil || sess.ThreadID == nil {
+		return
+	}
+	if th, err := core.ThreadByID(ctx, s.core.Pool, *sess.ThreadID); err == nil {
+		s.orch.WarmProject(ctx, th.ProjectID)
+	}
 }
 
 func (s *Service) runLater(ctx context.Context, sessionID, callID string, fn func(context.Context) Result) {
@@ -190,9 +202,6 @@ func (s *Service) start(ctx context.Context, tx *core.Tx, m *protocol.ToolCall) 
 	c, res := s.prepare(ctx, tx, m)
 	if c == nil {
 		return res, true, nil
-	}
-	if err := s.sched.ResumeBlocked(ctx, tx, c.sc); err != nil {
-		return Result{}, false, err
 	}
 	err = tx.Savepoint(ctx, func(sub *core.Tx) error {
 		var herr error
@@ -282,10 +291,7 @@ func (s *Service) prepare(ctx context.Context, tx *core.Tx, m *protocol.ToolCall
 	if err := s.validator.ValidateToolInput(m.Tool, m.Args); err != nil {
 		return nil, failText("invalid arguments: %v", err)
 	}
-	th, err := callThread(ctx, tx, sc)
-	if err != nil {
-		return nil, failText("%s", err.Error())
-	}
+	th := callThread(sc)
 	c := &call{sc: sc, callID: string(m.CallID), tool: m.Tool, args: m.Args, upload: m.Upload}
 	if th != nil {
 		t, err := core.ThreadByID(ctx, tx, *th)
@@ -300,19 +306,14 @@ func (s *Service) prepare(ctx context.Context, tx *core.Tx, m *protocol.ToolCall
 	return c, Result{}
 }
 
-// callThread is the thread a call acts in (shared-members.md §3): a lead's or legacy member's
-// own thread; for a project member the thread its session was opened in (a closed session's
-// late calls stay in their thread and see no task of the member's new one), else the thread of
-// its current task or its current thread; nil for the coordinator.
-func callThread(ctx context.Context, q core.DB, sc core.SessionContext) (*string, error) {
-	e := sc.Employee
-	if !e.ProjectMember() {
-		return e.WorkThreadID(), nil
+// callThread is the thread a call acts in: a lead's, legacy member's or run's own thread; for a
+// project member (a session from before sub-agents) the thread its session was opened in; nil
+// for the coordinator.
+func callThread(sc core.SessionContext) *string {
+	if !sc.Employee.ProjectMember() {
+		return sc.Employee.WorkThreadID()
 	}
-	if sc.Session.ThreadID != nil {
-		return sc.Session.ThreadID, nil
-	}
-	return core.WorkThreadOf(ctx, q, e)
+	return sc.Session.ThreadID
 }
 
 func (s *Service) unavailable(e core.Employee, tool string) string {
@@ -343,10 +344,9 @@ func (e userError) Error() string { return e.msg }
 func refuse(format string, a ...any) error { return userError{fmt.Sprintf(format, a...)} }
 
 // knownErrors are engine errors that are explanations for the model, not faults.
-var knownErrors = []error{core.ErrNotFound, scheduler.ErrUnknownAssignee, scheduler.ErrRoleExcluded, scheduler.ErrUnknownMain, scheduler.ErrUnknownDep,
-	scheduler.ErrDepEnded, scheduler.ErrDepCycle, scheduler.ErrTaskState, scheduler.ErrBadBinding, delivery.ErrPRExists, delivery.ErrMergeInProgress, delivery.ErrPlanOpen, delivery.ErrNoRepo,
+var knownErrors = []error{core.ErrNotFound, core.ErrAttachmentExpired, delivery.ErrPRExists, delivery.ErrMergeInProgress, delivery.ErrPlanOpen, delivery.ErrNoRepo,
 	delivery.ErrTaskNotReady, delivery.ErrBadURL, delivery.ErrPRKind, orchestrator.ErrNoNode, orchestrator.ErrRoleNotFound, orchestrator.ErrNoEmployee,
-	delivery.ErrNothingToPR, delivery.ErrStandaloneNoPR, delivery.ErrBaseNeedsRepo, delivery.ErrTasksOpen, delivery.ErrNotPushed, orchestrator.ErrUnknownRepo, core.ErrBaseFixed}
+	delivery.ErrNothingToPR, delivery.ErrStandaloneNoPR, delivery.ErrBaseNeedsRepo, delivery.ErrNotPushed, orchestrator.ErrUnknownRepo, core.ErrBaseFixed}
 
 func (s *Service) ignoreUserErrors(err error) error {
 	var ue userError

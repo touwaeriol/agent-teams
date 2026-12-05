@@ -33,21 +33,6 @@ func TestLeadReceiptPrompt(t *testing.T) {
 	}
 }
 
-// TestMemberNotesPrompt: members are asked to keep working notes of long tasks in .agent-notes/
-// and to report progress (shared-members.md §5.2); the lead is not.
-func TestMemberNotesPrompt(t *testing.T) {
-	th := core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"}
-	g := guide(core.Employee{Tier: "member", Name: "dev-1", Role: "dev"}, &th)
-	for _, want := range []string{".agent-notes/<task id>.md", "report_progress", "task anchor"} {
-		if !strings.Contains(g, want) {
-			t.Fatalf("member guide lacks %q", want)
-		}
-	}
-	if strings.Contains(guide(core.Employee{Tier: "lead"}, &th), ".agent-notes") {
-		t.Fatal("lead guide asks for notes")
-	}
-}
-
 // TestReplyLanguagePrompt: every tier gets the platform's reply-language rule; the project
 // instructions come right after the guide (before the role spec), the rule right after them,
 // and without instructions the rule still sets the default language. Leads and coordinators are
@@ -113,7 +98,7 @@ func TestAntigravityLeadPrompt(t *testing.T) {
 	ro := true
 	reviewer := core.Employee{Tier: "member", Runtime: runtimes.Antigravity}
 	reviewer.Spec.ReadOnly = &ro
-	if m := memorySection(reviewer, "", ""); !strings.Contains(m, "put what is worth remembering in your complete_task summary") || strings.Contains(m, "change them only with memory_write") {
+	if m := memorySection(reviewer, "", ""); !strings.Contains(m, "put what is worth remembering in your report_result summary") || strings.Contains(m, "change them only with memory_write") {
 		t.Fatalf("antigravity read-only member memory %q", m)
 	}
 }

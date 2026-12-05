@@ -50,17 +50,18 @@ func (o *Orchestrator) resumeCutTurn(ctx context.Context, tx *core.Tx, s core.Ag
 	if err != nil {
 		return err
 	}
-	if pending > 0 {
-		return nil
+	if pending == 0 {
+		text, err := cutTurnText(ctx, tx, e)
+		if err != nil {
+			return err
+		}
+		rec := core.EventRecord(conv, text, core.SystemEvent{Type: core.EventNotice, Title: "会话中断，继续未完成的工作"},
+			map[string]any{"to": e.Name, "resume_cut": true})
+		if _, err := o.Deliver(ctx, tx, e, Delivery{Text: text, Kind: "system", Priority: "next", Record: rec}); err != nil {
+			return err
+		}
 	}
-	text, err := cutTurnText(ctx, tx, e)
-	if err != nil {
-		return err
-	}
-	rec := core.EventRecord(conv, text, core.SystemEvent{Type: core.EventNotice, Title: "会话中断，继续未完成的工作"},
-		map[string]any{"to": e.Name, "resume_cut": true})
-	_, err = o.Deliver(ctx, tx, e, Delivery{Text: text, Kind: "system", Priority: "next", Record: rec})
-	return err
+	return o.flushCutRun(ctx, tx, e)
 }
 
 // cutTurnText explains what the interruption did to the employee's open requests.
@@ -208,19 +209,9 @@ const stalledStirred = `(EXISTS (SELECT 1 FROM at_messages m WHERE m.conversatio
 // happened since.
 const stalledArmed = `(t.stalled_note_at IS NULL OR (t.stalled_note_at < now() - interval '` + stalledDebounce + `' AND ` + stalledStirred + `))`
 
-// turnArmed is stalledArmed at a lead's turn end: no debounce, a turn end is no reconnect burst
-// and nothing else would look again before the next one.
-const turnArmed = `(t.stalled_note_at IS NULL OR ` + stalledStirred + `)`
-
 // claimStalled marks the thread's stalled note sent when armed holds, under the row lock, so
 // concurrent checks send it once; it reports whether this call claimed it.
 func claimStalled(ctx context.Context, tx *core.Tx, threadID, armed string) (bool, error) {
 	res := tx.Gorm(ctx).Exec(`UPDATE at_threads t SET stalled_note_at = now() WHERE t.id = ? AND `+armed, threadID)
 	return res.RowsAffected > 0, res.Error
-}
-
-// ClaimTurnStall claims the one stalled note of the current stall at a lead's turn end
-// (turnArmed): the note goes out only when it reports true.
-func ClaimTurnStall(ctx context.Context, tx *core.Tx, threadID string) (bool, error) {
-	return claimStalled(ctx, tx, threadID, turnArmed)
 }

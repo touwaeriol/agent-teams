@@ -366,9 +366,6 @@ func (o *Orchestrator) openMoved(ctx context.Context, tx *core.Tx, e core.Employ
 	if err := core.DropHold(ctx, tx, e.ID); err != nil {
 		return false, err
 	}
-	if err := o.pinThread(ctx, tx, e); err != nil {
-		return false, err
-	}
 	sess, err := o.openOn(ctx, tx, env, node, &h.First, h.Resume, imp)
 	if err != nil {
 		return false, err

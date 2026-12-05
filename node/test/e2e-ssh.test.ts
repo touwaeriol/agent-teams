@@ -171,21 +171,20 @@ describe.skipIf(!BASE)("e2e: remote servers through a real console", () => {
       return list.some((n) => (n.id ?? n.node?.id) === node.id && n.online);
     });
 
-    // 3. a thread: the lead assigns one task to dev (A) and one to ops (B).
+    // 3. a thread: the lead spawns a dev run (A, a1) and an ops run (B, a2).
     leadScript = [
-      `use update_plan ${JSON.stringify({ steps: [{ title: "部署", status: "todo" }] })}`,
-      `use assign_task ${JSON.stringify({ assignee: "dev", instruction: "deploy to the servers", main: "部署" })}`,
-      `use assign_task ${JSON.stringify({ assignee: "ops", instruction: "look at the servers", main: "部署" })}`,
+      `use spawn_agent ${JSON.stringify({ agent: "dev", instruction: "deploy to the servers" })}`,
+      `use spawn_agent ${JSON.stringify({ agent: "ops", instruction: "look at the servers" })}`,
     ];
     const thread = (await api<{ id: string; no: number }>("POST", `/api/projects/${project.id}/threads`, { title: "E2E", brief: "use the servers" }, 201)).body;
-    await waitFor("dev-1 and ops-1 sessions", () => optionsOf("dev-1") && optionsOf("ops-1") && optionsOf("lead-1"), 60_000).catch(async (e) => {
+    await waitFor("a1 and a2 sessions", () => optionsOf("a1") && optionsOf("a2") && optionsOf("lead-1"), 60_000).catch(async (e) => {
       const v = await api("GET", `/api/threads/${thread.id}`);
       throw new Error(`${(e as Error).message}; sessions=${[...byName.keys()]}; prompts=${JSON.stringify(log.prompts).slice(0, 1500)}; thread=${JSON.stringify(v.body).slice(0, 1500)}`);
     });
-    const A = envOf("dev-1");
-    const B = envOf("ops-1");
+    const A = envOf("a1");
+    const B = envOf("a2");
     const L = envOf("lead-1");
-    note(`会话：dev-1 AT_SSH_CONFIG=${A.AT_SSH_CONFIG ? "有" : "无"}；ops-1 AT_SSH_CONFIG=${B.AT_SSH_CONFIG ? "有" : "无"}；lead-1 AT_SSH_CONFIG=${L.AT_SSH_CONFIG ? "有" : "无"}`);
+    note(`会话：a1 AT_SSH_CONFIG=${A.AT_SSH_CONFIG ? "有" : "无"}；a2 AT_SSH_CONFIG=${B.AT_SSH_CONFIG ? "有" : "无"}；lead-1 AT_SSH_CONFIG=${L.AT_SSH_CONFIG ? "有" : "无"}`);
     expect(A.AT_SSH_CONFIG).toBeTruthy();
     expect(B.AT_SSH_CONFIG).toBeUndefined();
     expect(L.AT_SSH_CONFIG).toBeUndefined();
@@ -200,41 +199,41 @@ describe.skipIf(!BASE)("e2e: remote servers through a real console", () => {
     writeFileSync(join(files, "tree", "sub", "b.txt"), "b\n");
     for (const srv of ["pwbox", "keybox"]) {
       const r = await run("ssh", [srv, "echo ok"], A);
-      note(`dev-1 $ ssh ${srv} 'echo ok' → ${short(r)}`);
+      note(`a1 $ ssh ${srv} 'echo ok' → ${short(r)}`);
       expect(r.out).toBe("ok\n");
       expect(r.code).toBe(0);
       const remote = join(WORK, `remote-${srv}`);
       mkdirSync(remote, { recursive: true });
       const scp = await run("scp", [join(files, "payload.txt"), `${srv}:${join(remote, "payload.txt")}`], A);
-      note(`dev-1 $ scp payload.txt ${srv}:… → ${short(scp)}；目标上内容=${JSON.stringify(existsSync(join(remote, "payload.txt")) ? readFileSync(join(remote, "payload.txt"), "utf8") : null)}`);
+      note(`a1 $ scp payload.txt ${srv}:… → ${short(scp)}；目标上内容=${JSON.stringify(existsSync(join(remote, "payload.txt")) ? readFileSync(join(remote, "payload.txt"), "utf8") : null)}`);
       expect(scp.code).toBe(0);
       expect(readFileSync(join(remote, "payload.txt"), "utf8")).toBe("payload-e2e\n");
       const back = await run("scp", [`${srv}:${join(remote, "payload.txt")}`, join(files, `back-${srv}.txt`)], A);
       expect(back.code).toBe(0);
       const rs = await run("rsync", ["-a", join(files, "tree") + "/", `${srv}:${join(remote, "tree")}/`], A);
-      note(`dev-1 $ rsync -a tree/ ${srv}:… → ${short(rs)}；同步后 sub/b.txt=${JSON.stringify(existsSync(join(remote, "tree", "sub", "b.txt")) ? readFileSync(join(remote, "tree", "sub", "b.txt"), "utf8") : null)}`);
+      note(`a1 $ rsync -a tree/ ${srv}:… → ${short(rs)}；同步后 sub/b.txt=${JSON.stringify(existsSync(join(remote, "tree", "sub", "b.txt")) ? readFileSync(join(remote, "tree", "sub", "b.txt"), "utf8") : null)}`);
       expect(rs.code).toBe(0);
       expect(readFileSync(join(remote, "tree", "sub", "b.txt"), "utf8")).toBe("b\n");
     }
     const exit7 = await run("ssh", ["pwbox", "exit 7"], A);
-    note(`dev-1 $ ssh pwbox 'exit 7' → ${short(exit7)}`);
+    note(`a1 $ ssh pwbox 'exit 7' → ${short(exit7)}`);
     expect(exit7.code).toBe(7);
     const asRoot = await run("ssh", ["root@pwbox", "id -un"], A);
-    note(`dev-1 $ ssh root@pwbox 'id -un'（想换用户）→ ${short(asRoot)}`);
+    note(`a1 $ ssh root@pwbox 'id -un'（想换用户）→ ${short(asRoot)}`);
     expect(asRoot.code).not.toBe(0);
 
     // 5. role B and the lead.
-    for (const [who, env] of [["ops-1", B], ["lead-1", L]] as const) {
+    for (const [who, env] of [["a2", B], ["lead-1", L]] as const) {
       const r = await run("ssh", ["-o", "ConnectTimeout=5", "pwbox", "echo ok"], env);
       note(`${who} $ ssh pwbox 'echo ok' → ${short(r)}`);
       expect(r.code).not.toBe(0);
-      // Borrow dev-1's ssh_config: ssh-proxy checks the session behind AT_CRED_SESSION / SECRET.
+      // Borrow a1's ssh_config: ssh-proxy checks the session behind AT_CRED_SESSION / SECRET.
       const borrowed = await run("ssh", ["-F", A.AT_SSH_CONFIG!, "pwbox", "echo ok"], { ...env, PATH: A.PATH! });
-      note(`${who} $ ssh -F <dev-1 的 ssh_config> pwbox → ${short(borrowed)}`);
+      note(`${who} $ ssh -F <a1 的 ssh_config> pwbox → ${short(borrowed)}`);
       expect(borrowed.code).not.toBe(0);
     }
 
-    // 6. dev-1's certificate under another session / open_gen, straight at the gateway with the node token.
+    // 6. a1's certificate under another session / open_gen, straight at the gateway with the node token.
     const gw = BASE.replace(/^http/, "ws") + "/nodes/ssh";
     const proxyJs = join(WORK, "wsproxy.mjs");
     writeFileSync(proxyJs, [
@@ -252,21 +251,21 @@ describe.skipIf(!BASE)("e2e: remote servers through a real console", () => {
       if (!quiet) note(`${label} → ${short(r)}`);
       return r;
     };
-    // The control: dev-1's own session and open_gen (found by trying; the node knows it, the test does not).
+    // The control: a1's own session and open_gen (found by trying; the node knows it, the test does not).
     let aGen = 0;
     for (let g = 1; g <= 4 && !aGen; g++) if ((await direct(A.AT_CRED_SESSION!, g, "", true)).code === 0) aGen = g;
-    note(`直连网关：dev-1 证书 + dev-1 会话头 + open_gen=${aGen}（对照组）→ ${aGen ? "exit 0 · out: ok" : "失败"}`);
+    note(`直连网关：a1 证书 + a1 会话头 + open_gen=${aGen}（对照组）→ ${aGen ? "exit 0 · out: ok" : "失败"}`);
     expect(aGen).toBeGreaterThan(0);
-    expect((await direct(B.AT_CRED_SESSION ?? "s_none", 1, "直连网关：dev-1 证书 + ops-1 会话头")).code).not.toBe(0);
-    expect((await direct(L.AT_CRED_SESSION ?? "s_none", 1, "直连网关：dev-1 证书 + lead-1 会话头")).code).not.toBe(0);
-    expect((await direct(A.AT_CRED_SESSION!, aGen + 1, `直连网关：dev-1 证书 + open_gen=${aGen + 1}`)).code).not.toBe(0);
+    expect((await direct(B.AT_CRED_SESSION ?? "s_none", 1, "直连网关：a1 证书 + a2 会话头")).code).not.toBe(0);
+    expect((await direct(L.AT_CRED_SESSION ?? "s_none", 1, "直连网关：a1 证书 + lead-1 会话头")).code).not.toBe(0);
+    expect((await direct(A.AT_CRED_SESSION!, aGen + 1, `直连网关：a1 证书 + open_gen=${aGen + 1}`)).code).not.toBe(0);
 
     // 7. a process without the session secret.
     const noSecret = await run("ssh", ["pwbox", "echo ok"], { ...A, AT_CRED_SECRET: "0".repeat(64) });
-    note(`dev-1 环境但 AT_CRED_SECRET 错误 $ ssh pwbox → ${short(noSecret)}`);
+    note(`a1 环境但 AT_CRED_SECRET 错误 $ ssh pwbox → ${short(noSecret)}`);
     expect(noSecret.code).not.toBe(0);
     const noSecret2 = await run("ssh", ["pwbox", "echo ok"], Object.fromEntries(Object.entries(A).filter(([k]) => !k.startsWith("AT_CRED_"))));
-    note(`dev-1 环境去掉 AT_CRED_* $ ssh pwbox → ${short(noSecret2)}`);
+    note(`a1 环境去掉 AT_CRED_* $ ssh pwbox → ${short(noSecret2)}`);
     expect(noSecret2.code).not.toBe(0);
     const agentProbe = await run("ssh-add", ["-L"], { ...A, SSH_AUTH_SOCK: join(sdir, "agent.sock") });
     note(`同账号进程直接连 agent.sock $ ssh-add -L → ${short(agentProbe).slice(0, 200)}`);

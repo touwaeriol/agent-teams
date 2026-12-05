@@ -259,10 +259,27 @@ func (o *Orchestrator) reconcileOne(ctx context.Context, tx *core.Tx, s core.Age
 	if err := o.reopenInFlight(ctx, tx, e, s); err != nil {
 		return err
 	}
+	if err := o.flushCutRun(ctx, tx, e); err != nil {
+		return err
+	}
 	if s.State == "turn_running" {
 		return o.resumeCutTurn(ctx, tx, s)
 	}
 	return nil
+}
+
+// flushCutRun: a run's turn cut by the restart never reports turn_ended, so what was held for it
+// (the restart note among them) goes once the reopened session is out of a turn.
+func (o *Orchestrator) flushCutRun(ctx context.Context, tx *core.Tx, e core.Employee) error {
+	if !e.IsRun() {
+		return nil
+	}
+	live, err := core.LiveSession(ctx, tx, e.Run.ID)
+	if err != nil || live.InTurn {
+		return ignoreMissing(err)
+	}
+	_, err = o.FlushRun(ctx, tx, *e.Run)
+	return err
 }
 
 func hasPendingOpen(ctx context.Context, tx *core.Tx, s core.AgentSession) bool {

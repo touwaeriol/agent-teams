@@ -651,143 +651,6 @@
       }
     },
     {
-      "name": "assign_subtask",
-      "input": "AssignSubtaskInput",
-      "result": "AssignSubtaskResult",
-      "tiers": [
-        "member"
-      ],
-      "blocking": [],
-      "requires": "can_delegate",
-      "description": "Create a subtask of your current task for a teammate (instance or role name); returns the task id at once. Only for roles with can_delegate.",
-      "input_schema": {
-        "description": "Create a subtask of your current task for a teammate (instance or role name); returns the task id at once. Only for roles with can_delegate.",
-        "type": "object",
-        "required": [
-          "assignee",
-          "instruction"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "assignee": {
-            "type": "string",
-            "minLength": 1
-          },
-          "instruction": {
-            "type": "string",
-            "minLength": 1
-          },
-          "attachments": {
-            "description": "Attachments to hand over with this message or task (ids from a message's attachment block, at most 20; duplicates are dropped). They must belong to this project. The recipient's daemon downloads them into its .attachments/ folder.",
-            "type": "array",
-            "maxItems": 20,
-            "items": {
-              "description": "Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.",
-              "type": "string",
-              "pattern": "^img_[0-9A-Za-z]{1,60}$"
-            }
-          }
-        }
-      }
-    },
-    {
-      "name": "assign_task",
-      "input": "AssignTaskInput",
-      "result": "AssignTaskResult",
-      "tiers": [
-        "lead"
-      ],
-      "blocking": [],
-      "requires": null,
-      "description": "Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy; once ready for 5 minutes with that member still busy and another member of its role idle, it moves to the role's queue and you are told).",
-      "input_schema": {
-        "description": "Create a task under a main task. assignee is a role name (dev) to put it in the project's task queue, where an idle member of that role claims it (members are shared by every thread of the project and may be busy in another one), or an instance name (dev-2) to assign it directly (it waits while that member is busy; once ready for 5 minutes with that member still busy and another member of its role idle, it moves to the role's queue and you are told).",
-        "type": "object",
-        "required": [
-          "assignee",
-          "instruction",
-          "main"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "assignee": {
-            "type": "string",
-            "minLength": 1
-          },
-          "instruction": {
-            "type": "string",
-            "minLength": 1
-          },
-          "main": {
-            "description": "Title of the main task (plan step) this belongs to.",
-            "type": "string",
-            "minLength": 1
-          },
-          "depends_on": {
-            "description": "Tasks this one waits for. Write one only when this task needs that task's output (its code or conclusion); context fits in the instruction. Each dependency still costs waiting, so leave out what can run in parallel. When it unlocks: see dep_wait.",
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^t[0-9]+$"
-            }
-          },
-          "dep_wait": {
-            "description": "When depends_on unlock this task. submitted (default, a soft dependency): as soon as each dependency is handed in (complete_task, in review); the member starts on the dependencies' pushed commits, and is told when one comes back from rework. done: only after each is reviewed and merged into the thread branch: for work that needs the merged result (deploying, testing everything merged together, checks before open_pr).",
-            "type": "string",
-            "enum": [
-              "submitted",
-              "done"
-            ],
-            "default": "submitted"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "work",
-              "fix",
-              "review",
-              "decision",
-              "test"
-            ]
-          },
-          "repo": {
-            "description": "Repository the task is about (owner/name); named in the task text. With base, records the thread's base branch in it.",
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300
-          },
-          "base": {
-            "description": "Base branch the thread uses in repo (only before the thread branch exists there; read the project context for stated bases).",
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
-          },
-          "attachments": {
-            "description": "Attachments to hand over with this message or task (ids from a message's attachment block, at most 20; duplicates are dropped). They must belong to this project. The recipient's daemon downloads them into its .attachments/ folder.",
-            "type": "array",
-            "maxItems": 20,
-            "items": {
-              "description": "Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.",
-              "type": "string",
-              "pattern": "^img_[0-9A-Za-z]{1,60}$"
-            }
-          },
-          "agent": {
-            "description": "Bind the task to one agent of the role: a role agent id (codex-2) or a runtime (claude, codex, antigravity). Only members whose role has it take the task; refused when the role has none. The platform never switches it: you get a note when nobody can start it.",
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "model": {
-            "description": "Model for this task's session only (overrides the member's /model while the task runs). When the role has members on several runtimes, give agent too.",
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          }
-        }
-      }
-    },
-    {
       "name": "broadcast",
       "input": "BroadcastInput",
       "result": null,
@@ -840,34 +703,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000
-          }
-        }
-      }
-    },
-    {
-      "name": "cancel_task",
-      "input": "CancelTaskInput",
-      "result": null,
-      "tiers": [
-        "lead"
-      ],
-      "blocking": [],
-      "requires": null,
-      "description": "Cancel a task that has not finished.",
-      "input_schema": {
-        "description": "Cancel a task that has not finished.",
-        "type": "object",
-        "required": [
-          "task_id"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "task_id": {
-            "type": "string",
-            "pattern": "^t[0-9]+$"
-          },
-          "reason": {
-            "type": "string"
           }
         }
       }
@@ -961,96 +796,6 @@
             "description": "Why it is closed (the user asked, the work was merged another way...).",
             "type": "string",
             "maxLength": 2000
-          }
-        }
-      }
-    },
-    {
-      "name": "complete_task",
-      "input": "CompleteTaskInput",
-      "result": "CompleteTaskResult",
-      "tiers": [
-        "member"
-      ],
-      "blocking": [],
-      "requires": null,
-      "description": "Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it. With code changes, put the local checks you ran (commands and results) in summary.",
-      "input_schema": {
-        "description": "Finish your current task explicitly; the platform pushes your branch first. Use status failed when you cannot finish it. With code changes, put the local checks you ran (commands and results) in summary.",
-        "type": "object",
-        "required": [
-          "task_id",
-          "summary"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "task_id": {
-            "type": "string",
-            "pattern": "^t[0-9]+$"
-          },
-          "summary": {
-            "type": "string",
-            "minLength": 1
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "done",
-              "failed",
-              "platform_error"
-            ],
-            "default": "done",
-            "description": "platform_error: review/decision tasks only, when the platform did not prepare what you were asked to check (for example the worktree HEAD is not the commit under review). It is not a verdict: the platform prepares the review again."
-          },
-          "artifacts": {
-            "description": "Paths, commit SHAs or URLs produced by the task.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "handoff": {
-            "type": "string",
-            "maxLength": 4000,
-            "description": "Note for whoever builds on this task: what is left, pitfalls, interfaces agreed on. Asked for when other tasks depend on this one."
-          }
-        }
-      }
-    },
-    {
-      "name": "enqueue_merge",
-      "input": "EnqueueMergeInput",
-      "result": "EnqueueMergeResult",
-      "tiers": [
-        "lead"
-      ],
-      "blocking": [],
-      "requires": null,
-      "description": "Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id. A member branch that carries commits of upstream tasks not merged yet (soft dependencies of that member's tasks) merges after them: upstreams handed in with no open review are queued first by themselves; while one is still in review, rework or cancelled the call is refused and says what to do.",
-      "input_schema": {
-        "description": "Put a member branch into the merge queue, one entry per repository the task pushed (merged into the thread branch on GitHub, then CI). Give either member or task_id. A member branch that carries commits of upstream tasks not merged yet (soft dependencies of that member's tasks) merges after them: upstreams handed in with no open review are queued first by themselves; while one is still in review, rework or cancelled the call is refused and says what to do.",
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "member": {
-            "type": "string",
-            "minLength": 1
-          },
-          "task_id": {
-            "type": "string",
-            "pattern": "^t[0-9]+$"
-          },
-          "repo": {
-            "description": "Merge only this repository of the task (default: every repository the task pushed).",
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300
-          },
-          "base": {
-            "description": "Base branch the thread uses in repo (only before the thread branch exists there; read the project context for stated bases).",
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
           }
         }
       }
@@ -1182,31 +927,6 @@
       }
     },
     {
-      "name": "get_task",
-      "input": "GetTaskInput",
-      "result": "GetTaskResult",
-      "tiers": [
-        "member"
-      ],
-      "blocking": [],
-      "requires": null,
-      "description": "Show a task: instruction, status, dependencies and result.",
-      "input_schema": {
-        "description": "Show a task: instruction, status, dependencies and result.",
-        "type": "object",
-        "required": [
-          "task_id"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "task_id": {
-            "type": "string",
-            "pattern": "^t[0-9]+$"
-          }
-        }
-      }
-    },
-    {
       "name": "list_deliverables",
       "input": "ListDeliverablesInput",
       "result": "ListDeliverablesResult",
@@ -1233,39 +953,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 32
-          }
-        }
-      }
-    },
-    {
-      "name": "list_tasks",
-      "input": "ListTasksInput",
-      "result": "ListTasksResult",
-      "tiers": [
-        "lead"
-      ],
-      "blocking": [],
-      "requires": null,
-      "description": "List the thread's tasks with assignee, main task, kind and status.",
-      "input_schema": {
-        "description": "List the thread's tasks with assignee, main task, kind and status.",
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "claimed",
-              "running",
-              "review",
-              "decision",
-              "merging",
-              "done",
-              "failed",
-              "cancelled",
-              "blocked"
-            ]
           }
         }
       }
@@ -2236,40 +1923,6 @@
       }
     },
     {
-      "name": "request_review",
-      "input": "RequestReviewInput",
-      "result": "RequestReviewResult",
-      "tiers": [
-        "member"
-      ],
-      "blocking": [
-        "member"
-      ],
-      "requires": null,
-      "description": "Ask a teammate to review your work (creates a review task under your current task) and wait for the result. You cannot ask yourself.",
-      "input_schema": {
-        "description": "Ask a teammate to review your work (creates a review task under your current task) and wait for the result. You cannot ask yourself.",
-        "type": "object",
-        "required": [
-          "reviewer",
-          "summary"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "reviewer": {
-            "description": "Instance or role name.",
-            "type": "string",
-            "minLength": 1
-          },
-          "summary": {
-            "description": "What to review.",
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      }
-    },
-    {
       "name": "review_permission",
       "input": "ReviewPermissionInput",
       "result": null,
@@ -2633,39 +2286,6 @@
       }
     },
     {
-      "name": "set_task_deps",
-      "input": "SetTaskDepsInput",
-      "result": null,
-      "tiers": [
-        "lead"
-      ],
-      "blocking": [],
-      "requires": null,
-      "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its dep_wait stays). A task already started (claimed, running, in review, merging, blocked) may only drop dependencies, never add one: after an upstream was cancelled and its commits reverted on the branch, dropping it lets enqueue_merge take the branch again. Refused when the task is finished, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
-      "input_schema": {
-        "description": "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its dep_wait stays). A task already started (claimed, running, in review, merging, blocked) may only drop dependencies, never add one: after an upstream was cancelled and its commits reverted on the branch, dropping it lets enqueue_merge take the branch again. Refused when the task is finished, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
-        "type": "object",
-        "required": [
-          "task_id",
-          "depends_on"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "task_id": {
-            "type": "string",
-            "pattern": "^t[0-9]+$"
-          },
-          "depends_on": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^t[0-9]+$"
-            }
-          }
-        }
-      }
-    },
-    {
       "name": "spawn_agent",
       "input": "SpawnAgentInput",
       "result": "SpawnAgentResult",
@@ -2948,33 +2568,6 @@
             ]
           }
         ]
-      }
-    },
-    {
-      "name": "wait_task",
-      "input": "WaitTaskInput",
-      "result": "WaitTaskResult",
-      "tiers": [
-        "member"
-      ],
-      "blocking": [
-        "member"
-      ],
-      "requires": "can_delegate",
-      "description": "Wait until one of your subtasks finishes and return its result. Only for roles with can_delegate.",
-      "input_schema": {
-        "description": "Wait until one of your subtasks finishes and return its result. Only for roles with can_delegate.",
-        "type": "object",
-        "required": [
-          "task_id"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "task_id": {
-            "type": "string",
-            "pattern": "^t[0-9]+$"
-          }
-        }
       }
     }
   ]

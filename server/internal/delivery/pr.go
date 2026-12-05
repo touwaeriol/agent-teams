@@ -10,7 +10,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
-	"github.com/touwaeriol/agent-teams/server/internal/scheduler"
 )
 
 // PRRequest opens a thread's pull requests (open_pr tool, "开 PR" button).
@@ -136,69 +135,10 @@ func branchedWithoutPR(rows []core.ThreadRepo, only string, standalone map[strin
 	return pending, withPR, delivered
 }
 
-// nothingToPRError explains why no thread branch is ready for a PR: tasks are merging, awaiting
-// enqueue_merge, blocked without push records, still running/in review, or done without commits.
-func (e *Engine) nothingToPRError(ctx context.Context, t core.Thread) error {
-	tasks, err := core.ThreadTasks(ctx, e.core.Pool, t.ID, core.TaskFilter{})
-	if err != nil {
-		return ErrNothingToPR
-	}
-	return explainNothingToPR(tasks)
-}
-
-func explainNothingToPR(tasks []core.Task) error {
-	openGate := map[string]bool{}
-	for _, task := range tasks {
-		if scheduler.IsGateTask(task) && !task.Finished() && task.Parent != "" {
-			openGate[task.Parent] = true
-		}
-	}
-	var merging, readyToMerge, blockedUnpushed, inFlight, doneNoCommits []string
-	for _, task := range tasks {
-		if scheduler.IsGateTask(task) {
-			continue
-		}
-		switch {
-		case task.Status == "merging":
-			merging = append(merging, task.ID)
-		case !task.Finished() && readyForEnqueueMerge(task, openGate[task.ID]):
-			readyToMerge = append(readyToMerge, task.ID)
-		case task.Status == "blocked":
-			blockedUnpushed = append(blockedUnpushed, task.ID)
-		case !task.Finished():
-			inFlight = append(inFlight, task.ID)
-		case task.Status == "done" && len(task.Merged) == 0:
-			doneNoCommits = append(doneNoCommits, task.ID)
-		}
-	}
-	if len(merging) > 0 {
-		return msg.Wrap(ErrNothingToPR, "讨论串还没有生成讨论串分支：任务 {tasks} 正在合并队列中，请等合并完成后再 open_pr",
-			"tasks", strings.Join(merging, "、"))
-	}
-	if len(readyToMerge) > 0 {
-		return msg.Wrap(ErrNothingToPR, "讨论串还没有生成讨论串分支：任务 {tasks} 已提交但还没有调用 enqueue_merge 合并进讨论串分支，请先调用 enqueue_merge 再 open_pr",
-			"tasks", strings.Join(readyToMerge, "、"))
-	}
-	if len(blockedUnpushed) > 0 {
-		return msg.Wrap(ErrNothingToPR, "讨论串还没有生成讨论串分支：任务 {tasks} 处于 blocked 且没有推送记录，可直接 enqueue_merge 或重派",
-			"tasks", strings.Join(blockedUnpushed, "、"))
-	}
-	if len(inFlight) > 0 {
-		return msg.Wrap(ErrNothingToPR, "讨论串还没有生成讨论串分支：任务 {tasks} 还在进行或审查中，请等完成并调用 enqueue_merge 后再 open_pr",
-			"tasks", strings.Join(inFlight, "、"))
-	}
-	if len(doneNoCommits) > 0 {
-		return msg.Wrap(ErrNothingToPR, "讨论串没有生成讨论串分支：已完成的任务（{tasks}）都没有代码提交；如无需代码改动请直接调用 finish(summary) 收尾",
-			"tasks", strings.Join(doneNoCommits, "、"))
-	}
-	return msg.Wrap(ErrNothingToPR, "讨论串还没有生成讨论串分支：还没有任务通过 enqueue_merge 合并代码改动")
-}
-
-func readyForEnqueueMerge(task core.Task, gateOpen bool) bool {
-	if (task.Status == "review" || task.Status == "decision") && !gateOpen {
-		return true
-	}
-	return task.Status == "blocked" && (len(task.Pushed) > 0 || task.HeadSHA != "")
+// nothingToPRError says how to get a thread branch: merge a run's work with merge_branch, or
+// finish without a PR when nothing needs changing.
+func (e *Engine) nothingToPRError(_ context.Context, _ core.Thread) error {
+	return msg.Wrap(ErrNothingToPR, "讨论串还没有生成讨论串分支：还没有用 merge_branch 合并子代理的改动；如果不需要代码改动，请直接调用 finish(summary) 收尾")
 }
 
 // openOne opens a repository's pull request; false when GitHub finds nothing to merge there.
@@ -260,7 +200,7 @@ func (e *Engine) prReadyIn(ctx context.Context, q core.DB, t core.Thread, force 
 	return nil
 }
 
-// prText fills a missing title/body from the thread title, plan and task summaries.
+// prText fills a missing title/body from the thread title, plan and completed sub-agent runs.
 func (e *Engine) prText(ctx context.Context, t core.Thread, req PRRequest) (string, string, error) {
 	title := orDefault(strings.TrimSpace(req.Title), fmt.Sprintf("#%d %s", t.No, t.Title))
 	if strings.TrimSpace(req.Body) != "" {
@@ -270,7 +210,7 @@ func (e *Engine) prText(ctx context.Context, t core.Thread, req PRRequest) (stri
 	if err != nil {
 		return "", "", err
 	}
-	tasks, err := core.ThreadTasks(ctx, e.core.Pool, t.ID, core.TaskFilter{Status: []string{"done"}})
+	runs, err := core.ListAgentRuns(ctx, e.core.Pool, t.UserID, t.ID, core.RunFilter{Status: []string{core.RunCompleted}})
 	if err != nil {
 		return "", "", err
 	}
@@ -279,9 +219,9 @@ func (e *Engine) prText(ctx context.Context, t core.Thread, req PRRequest) (stri
 	for _, m := range plan {
 		fmt.Fprintf(&b, "- [%s] %s\n", map[bool]string{true: "x", false: " "}[m.Status == "done"], m.Title)
 	}
-	b.WriteString("\n## 小任务\n")
-	for _, task := range tasks {
-		fmt.Fprintf(&b, "- %s（%s）：%s\n", task.ID, task.ClaimedBy, clip(task.Summary, 300))
+	b.WriteString("\n## 子代理\n")
+	for _, r := range runs {
+		fmt.Fprintf(&b, "- %s（%s）：%s\n", r.Handle, r.DefName, clip(r.Title, 300))
 	}
 	b.WriteString("\n— 由 Agent Teams 讨论串生成")
 	return title, b.String(), nil
@@ -370,7 +310,7 @@ func (e *Engine) Reject(ctx context.Context, userID, threadID, reason string) (c
 				return err
 			}
 		}
-		if err := e.sched.NotifyLead(ctx, tx, t, fmt.Sprintf("[Thread #%d · 验收未通过] %s", t.No, reason)); err != nil {
+		if err := e.orch.NotifyLead(ctx, tx, t, fmt.Sprintf("[Thread #%d · 验收未通过] %s", t.No, reason)); err != nil {
 			return err
 		}
 		return e.orch.SetStatus(ctx, tx, t, "running", "")
@@ -537,16 +477,9 @@ func (e *Engine) policy(ctx context.Context, t core.Thread) string {
 
 // checksPassed reminds the lead of a thread whose pull requests passed their checks under
 // merge_policy pr that it can wrap up (the PRs stay open for a person to merge; Merged records it
-// later), or tells it which tasks hold that (endHeld). It ends nothing.
+// later). It ends nothing.
 func (e *Engine) checksPassed(ctx context.Context, threadID string) error {
-	if err := e.checkReady(ctx, threadID, true); err != nil {
-		return err
-	}
-	t, err := core.ThreadByID(ctx, e.core.Pool, threadID)
-	if err != nil {
-		return ignoreMissing(err)
-	}
-	return e.endHeld(ctx, threadID, checksWhy(e.ciInBackground(ctx, e.core.Pool, t.ProjectID)))
+	return e.checkReady(ctx, threadID, true)
 }
 
 // checksNoLongerPass drops the reminder that relied on passing checks (new commits made them run
@@ -694,7 +627,7 @@ func (e *Engine) prFailed(ctx context.Context, t core.Thread, v Verdict, failed 
 		if err := core.SetThreadPRStates(ctx, tx, t.ID, "open"); err != nil {
 			return err
 		}
-		if err := e.sched.NotifyLead(ctx, tx, t, ciFailedText(t, "PR 的检查没有通过，请安排修复", failed)); err != nil {
+		if err := e.orch.NotifyLead(ctx, tx, t, ciFailedText(t, "PR 的检查没有通过，请安排修复", failed)); err != nil {
 			return err
 		}
 		return e.orch.SetStatus(ctx, tx, t, "running", "")

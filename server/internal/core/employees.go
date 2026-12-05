@@ -21,12 +21,6 @@ func EmployeeByID(ctx context.Context, q DB, id string) (Employee, error) {
 	return take[Employee](employees(ctx, q).Where("id = ?", id))
 }
 
-// TryLockEmployee loads an employee FOR UPDATE SKIP LOCKED (ErrNotFound when another
-// transaction holds it).
-func TryLockEmployee(ctx context.Context, tx *Tx, id string) (Employee, error) {
-	return take[Employee](employees(ctx, tx).Clauses(SkipLocked).Where("id = ?", id))
-}
-
 // EmployeeByName finds an employee of a thread (threadID nil = the project coordinator scope).
 // Inside a thread the thread's own employees (lead, legacy members) come first, then the
 // project member of that name (shared-members.md §3).
@@ -55,16 +49,10 @@ func Lead(ctx context.Context, q DB, threadID string) (Employee, error) {
 	return take[Employee](employees(ctx, q).Where("thread_id = ? AND tier = 'lead'", threadID))
 }
 
-// ThreadEmployees lists the employees whose rows belong to a thread: its lead and the members
-// created with it before members became project staff.
-func ThreadEmployees(ctx context.Context, q DB, threadID string) ([]Employee, error) {
-	return find[Employee](employees(ctx, q).Where("thread_id = ? AND active", threadID).Order(participantOrder))
-}
-
 const participantOrder = "CASE tier WHEN 'lead' THEN 0 ELSE 1 END, role, instance_no"
 
 // ThreadParticipants are the people of a thread: its own employees (lead, legacy members) and
-// the project members that have or had a task there, work there now or opened a session there.
+// the project members that had a task there or opened a session there.
 // A project member whose name a legacy member of the thread holds is that legacy member there.
 func ThreadParticipants(ctx context.Context, q DB, threadID string) ([]Employee, error) {
 	return find[Employee](employees(ctx, q).Where(participantOf("@t"), sql.Named("t", threadID)).Order(participantOrder))
@@ -75,20 +63,18 @@ func participantOf(t string) string {
 	return `at_employees.active AND (at_employees.thread_id = ` + t + ` OR (at_employees.thread_id IS NULL
 		AND at_employees.tier = 'member' AND at_employees.project_id = (SELECT project_id FROM at_threads WHERE id = ` + t + `)
 		AND NOT EXISTS (SELECT 1 FROM at_employees l WHERE l.thread_id = ` + t + ` AND l.name = at_employees.name)
-		AND (at_employees.current_thread_id = ` + t + `
-			OR EXISTS (SELECT 1 FROM at_tasks x WHERE x.thread_id = ` + t + ` AND x.claimed_by = at_employees.name)
+		AND (EXISTS (SELECT 1 FROM at_tasks x WHERE x.thread_id = ` + t + ` AND x.claimed_by = at_employees.name)
 			OR EXISTS (SELECT 1 FROM at_agent_sessions a WHERE a.employee_id = at_employees.id AND a.thread_id = ` + t + `))))`
 }
 
 // ThreadWorkers are the members that worked in a thread, active or not (cleanup removes their
 // branches and checkouts there): the thread's own legacy members and the project members that
-// claimed a task there, opened a session there or work there now. A task claimed under a name a
+// claimed a task there or opened a session there. A task claimed under a name a
 // legacy member of the thread holds is that legacy member's.
 func ThreadWorkers(ctx context.Context, q DB, threadID string) ([]Employee, error) {
 	return find[Employee](employees(ctx, q).Where(`tier = 'member' AND (thread_id = @t OR (thread_id IS NULL
 		AND project_id = (SELECT project_id FROM at_threads WHERE id = @t)
-		AND (current_thread_id = @t
-			OR EXISTS (SELECT 1 FROM at_agent_sessions a WHERE a.employee_id = at_employees.id AND a.thread_id = @t)
+		AND (EXISTS (SELECT 1 FROM at_agent_sessions a WHERE a.employee_id = at_employees.id AND a.thread_id = @t)
 			OR (name IN (SELECT DISTINCT x.claimed_by FROM at_tasks x WHERE x.thread_id = @t)
 				AND NOT EXISTS (SELECT 1 FROM at_employees l WHERE l.thread_id = @t AND l.name = at_employees.name)))))`,
 		sql.Named("t", threadID)).Order(participantOrder))
@@ -213,19 +199,9 @@ func SetEmployeeNode(ctx context.Context, tx *Tx, employeeID string, nodeID *str
 	return Changed(tx.Gorm(ctx).Table("at_employees").Where("id = ?", employeeID).Update("node_id", nodeID))
 }
 
-// SetCurrentThread records the thread a project member works in now (nil: none).
-func SetCurrentThread(ctx context.Context, tx *Tx, employeeID string, threadID *string) error {
-	return tx.Gorm(ctx).Table("at_employees").Where("id = ?", employeeID).Update("current_thread_id", threadID).Error
-}
-
-// LeaveThread clears the current thread of the project members working in a thread that ended.
-func LeaveThread(ctx context.Context, tx *Tx, threadID string) error {
-	return tx.Gorm(ctx).Table("at_employees").Where("current_thread_id = ?", threadID).Update("current_thread_id", nil).Error
-}
-
 // briefCols renders employees (alias e, joined by briefJoins) as EmployeeBrief rows. thread_no
 // is the employee's own thread (lead, legacy member) or, for a project member, the thread of its
-// claimed / running task, else its current thread; busy_elsewhere compares that task's thread
+// claimed / running task (from before sub-agents); busy_elsewhere compares that task's thread
 // with thread (SQL: the thread the list is for; NULL: never). Of the role copy it reads only what
 // the agent and model need (briefModel).
 func briefCols(thread string) string {
@@ -243,7 +219,7 @@ const briefJoins = ` JOIN at_projects pj ON pj.id = e.project_id LEFT JOIN at_th
 		WHERE e.thread_id IS NULL AND e.tier = 'member' AND xt.project_id = e.project_id AND x.claimed_by = e.name
 		AND x.status IN ('claimed','running') AND xt.status NOT IN ('done','failed','archived') AND ` + staffOwned + `
 		ORDER BY x.claimed_at DESC LIMIT 1) cur ON true
-	LEFT JOIN at_threads t ON t.id = COALESCE(e.thread_id, cur.thread_id, e.current_thread_id)
+	LEFT JOIN at_threads t ON t.id = COALESCE(e.thread_id, cur.thread_id)
 		AND (e.thread_id IS NOT NULL OR t.status NOT IN ('done','failed','archived'))
 	LEFT JOIN at_nodes n ON n.id = e.node_id LEFT JOIN at_employee_status st ON st.employee_id = e.id`
 

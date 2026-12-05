@@ -420,7 +420,6 @@ export interface EventRef {
   thread_no?: number;
   schedule_id?: string;
   task_id?: string;
-  meeting_id?: string;
   question_id?: string;
   deliverable_id?: string;
   /** agent: the run's handle (a17). */
@@ -647,7 +646,6 @@ export interface OfficeReplay {
 }
 
 export interface EmployeeCard extends EmployeeBrief {
-  current_task: TaskView | null;
   recent_activity: ActivityView[];
   session: { state: string; node: string | null } | null;
 }

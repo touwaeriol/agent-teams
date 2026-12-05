@@ -13,14 +13,12 @@ func TestDecidePriority(t *testing.T) {
 		{"broken", Facts{Broken: true, RaisedHand: true}, Decision{State: "broken"}},
 		{"raising hand over tool", Facts{RaisedHand: true, ToolCat: "shell"}, Decision{State: "raising_hand"}},
 		{"queued", Facts{Queued: true, Turn: true}, Decision{State: "queued"}},
-		{"claiming", Facts{Claiming: true, ToolCat: "read"}, Decision{State: "claiming"}},
 		{"typing", Facts{ToolCat: "edit", Turn: true}, Decision{State: "typing"}},
 		{"reading", Facts{ToolCat: "read"}, Decision{State: "reading"}},
 		{"web fetch reads", Facts{ToolCat: "web", Turn: true}, Decision{State: "reading"}},
 		{"running test", Facts{ToolCat: "shell", ToolSub: "test"}, Decision{State: "running", Substate: "test"}},
-		{"thinking", Facts{Turn: true, Waiting: true}, Decision{State: "thinking"}},
-		{"waiting", Facts{Waiting: true}, Decision{State: "waiting"}},
-		{"waking over waiting", Facts{Waking: true, Waiting: true}, Decision{State: "thinking", Substate: "waking"}},
+		{"thinking", Facts{Turn: true}, Decision{State: "thinking"}},
+		{"waking", Facts{Waking: true}, Decision{State: "thinking", Substate: "waking"}},
 		{"turn beats waking", Facts{Waking: true, Turn: true}, Decision{State: "thinking"}},
 		{"offline beats waking", Facts{Waking: true, NodeOffline: true}, Decision{State: "offline"}},
 		{"platform tool = thinking", Facts{ToolCat: "platform", Turn: true}, Decision{State: "thinking"}},
@@ -42,14 +40,11 @@ func TestCategory(t *testing.T) {
 }
 
 func TestDefaultBubble(t *testing.T) {
-	if b, k := defaultBubble(Decision{State: "claiming"}, "", "t8"); b != "领取 t8" || k != "plain" {
-		t.Fatal(b, k)
-	}
-	if b, k := defaultBubble(Decision{State: "raising_hand"}, "", ""); b != "等你处理" || k != "ask" {
+	if b, k := defaultBubble(Decision{State: "raising_hand"}, ""); b != "等你处理" || k != "ask" {
 		t.Fatal(b, k)
 	}
 	long := "pytest -q tests/test_comms.py tests/test_tasks.py tests/test_more.py tests/test_even_more.py"
-	if b, _ := defaultBubble(Decision{State: "running"}, long, ""); len([]rune(b)) != 61 {
+	if b, _ := defaultBubble(Decision{State: "running"}, long); len([]rune(b)) != 61 {
 		t.Fatalf("not clipped: %q", b)
 	}
 }

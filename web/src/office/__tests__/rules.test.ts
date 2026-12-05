@@ -24,22 +24,12 @@ describe("matchRule", () => {
     expect(pick({ state: "raising_hand" })).toMatchObject({ place: "current", anim: "keep", overlay: "raiseHand", bubbleKind: "ask" });
   });
 
-  it("decision tasks go to the decision room, CI watchers to the machine room", () => {
-    expect(pick({ state: "thinking", task_kind: "decision" }).place).toBe("anchor:decisionSeats");
+  it("CI watchers go to the machine room", () => {
     expect(pick({ state: "running", substate: "ci" }).place).toBe("anchor:machineWatch");
   });
 
-  it("meeting attendees sit at the decision table whatever they are doing, but stay grey when offline (#93)", () => {
-    for (const state of ["typing", "thinking", "waiting", "idle", "reading"] as const) expect(pick({ state, task_kind: "meeting" })).toMatchObject({ place: "anchor:decisionSeats", anim: "sit", bubble: "会议中" });
-    expect(pick({ state: "offline", task_kind: "meeting" }).place).toBe("seat");
-    expect(pick({ state: "broken", task_kind: "meeting" }).overlay).toBe("smoke");
-    expect(defaultLayout().anchors.decisionSeats?.points).toHaveLength(6);
-  });
-
-  it("covers reviewing, committing, merging and rate limits", () => {
-    expect(pick({ state: "reading", task_kind: "review" })).toMatchObject({ bubble: "审查中" });
+  it("covers committing and rate limits", () => {
     expect(pick({ state: "running", substate: "git_push" })).toMatchObject({ bubble: "提交代码" });
-    expect(pick({ state: "waiting", substate: "merge" })).toMatchObject({ place: "anchor:machineWatch" });
     expect(pick({ state: "thinking", substate: "rate_limited" })).toMatchObject({ place: "anchor:lounge", bubbleKind: "error" });
   });
 
@@ -81,9 +71,14 @@ describe("bubbleFor", () => {
 
 describe("sequenceFor", () => {
   const seqs = defaultLayout().states.sequences;
-  it("triggers claim only for claiming caused by task.claimed", () => {
-    expect(sequenceFor(seqs, { state: "claiming", cause: "task.claimed:t8" })).toBeDefined();
-    expect(sequenceFor(seqs, { state: "claiming", cause: "set_status" })).toBeUndefined();
-    expect(sequenceFor(seqs, { state: "typing", cause: "task.claimed:t8" })).toBeUndefined();
+  it("matches a state trigger by state and cause prefix", () => {
+    const claim = { claim: { trigger: { state: "claiming" as const, cause: "task.claimed" }, steps: [] } };
+    expect(sequenceFor(claim, { state: "claiming", cause: "task.claimed:t8" })).toBeDefined();
+    expect(sequenceFor(claim, { state: "claiming", cause: "set_status" })).toBeUndefined();
+    expect(sequenceFor(claim, { state: "typing", cause: "task.claimed:t8" })).toBeUndefined();
+  });
+
+  it("the default layout has no task sequence any more (#119)", () => {
+    expect(Object.keys(seqs ?? {})).toEqual(["openThread", "leaveThread"]);
   });
 });

@@ -1,5 +1,5 @@
 // Package status is the employee state machine (architecture.md §11.3): facts
-// from session events, the task board, approvals and node links become one
+// from session events, approvals and node links become one
 // state per employee, written to at_status_events / at_employee_status with
 // the project's event seq and pushed as SSE "status" events.
 package status
@@ -17,12 +17,10 @@ type Facts struct {
 	RaisedHand  bool
 	Queued      bool
 	Held        string // why the employee's session waits for a node (no candidate has its runtime ready)
-	Claiming    bool
 	ToolCat     string // edit | read | web | shell | platform | other | "" (no tool running)
 	ToolSub     string // shell: test | git_commit | git_push | ci | install
 	Turn        bool
 	Waking      bool // a message is on its way, or the session is (re)opening
-	Waiting     bool
 }
 
 // Decision is the derived state.
@@ -49,8 +47,6 @@ func Decide(f Facts) Decision {
 		return Decision{State: "queued", Substate: SubstateNoRuntime, Note: f.Held}
 	case f.Queued:
 		return Decision{State: "queued"}
-	case f.Claiming:
-		return Decision{State: "claiming"}
 	}
 	if d, ok := toolState(f); ok {
 		return d
@@ -60,8 +56,6 @@ func Decide(f Facts) Decision {
 		return Decision{State: "thinking"}
 	case f.Waking:
 		return Decision{State: "thinking", Substate: "waking"}
-	case f.Waiting:
-		return Decision{State: "waiting"}
 	}
 	return Decision{State: "idle"}
 }
@@ -94,7 +88,7 @@ func Category(tool string) string {
 }
 
 // defaultBubble is the platform-generated bubble when the employee did not set one.
-func defaultBubble(d Decision, summary, taskID string) (string, string) {
+func defaultBubble(d Decision, summary string) (string, string) {
 	switch d.State {
 	case "raising_hand":
 		return msg.K("等你处理"), "ask"
@@ -105,8 +99,6 @@ func defaultBubble(d Decision, summary, taskID string) (string, string) {
 			return d.Note, "ask"
 		}
 		return msg.K("排队等工位"), "plain"
-	case "claiming":
-		return "领取 " + taskID, "plain"
 	case "typing", "reading", "running":
 		return clip(summary, 60), "plain"
 	}

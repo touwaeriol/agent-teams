@@ -167,10 +167,10 @@ func (s *Service) reportResult(ctx context.Context, tx *core.Tx, c *call) (Resul
 	return okJSON("recorded; it is handed in when this turn ends — end your turn now", res), nil
 }
 
-// progress is report_progress: a run's goes on its card, a member's on its task.
+// progress is report_progress: a run's goes on its card.
 func (s *Service) progress(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
 	if !c.emp().IsRun() {
-		return s.reportProgress(ctx, tx, c)
+		return Result{}, refuse("only a sub-agent reports progress")
 	}
 	var in protocol.ReportProgressInput
 	if err := c.decode(&in); err != nil {

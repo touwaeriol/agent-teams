@@ -135,9 +135,9 @@ func (e *Engine) staffed(ctx context.Context, q core.DB, projectID string) error
 
 var handleRe = regexp.MustCompile(`^a[0-9]+$`)
 
-// runRepos are the repositories a run checks out: the ones asked for, else every repository of
-// the project, based on the thread branch unless a base is given; a base naming a run (a17)
-// becomes that run's branch.
+// runRepos are the repositories a run checks out: the ones asked for (in the project's spelling;
+// one the project does not bind is refused), else every repository of the project, based on the
+// thread branch unless a base is given; a base naming a run (a17) becomes that run's branch.
 func (e *Engine) runRepos(ctx context.Context, q core.DB, t core.Thread, asked []protocol.SpawnAgentInputReposElem) ([]core.RunRepo, error) {
 	if len(asked) == 0 {
 		p, err := e.orch.Project(ctx, t.ProjectID)
@@ -150,6 +150,10 @@ func (e *Engine) runRepos(ctx context.Context, q core.DB, t core.Thread, asked [
 	}
 	out := make([]core.RunRepo, 0, len(asked))
 	for _, r := range asked {
+		slug, err := e.orch.ProjectRepo(ctx, t.ProjectID, r.Repo)
+		if err != nil {
+			return nil, err
+		}
 		base := deref(r.Base)
 		switch {
 		case base == "":
@@ -164,7 +168,7 @@ func (e *Engine) runRepos(ctx context.Context, q core.DB, t core.Thread, asked [
 			}
 			base = src.Branch
 		}
-		out = append(out, core.RunRepo{Repo: r.Repo, Base: base})
+		out = append(out, core.RunRepo{Repo: slug, Base: base})
 	}
 	return out, nil
 }

@@ -134,3 +134,10 @@ func appendAttachments(list, more []protocol.AttachmentRef) []protocol.Attachmen
 	}
 	return list
 }
+
+func nonNilStrings(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
+}

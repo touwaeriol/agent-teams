@@ -20,7 +20,8 @@ import (
 
 var moveFeatures = []string{"sessions", "git_worktree", "cred_helper", "file_download", "session_move"}
 
-// moveTeam is startTeam on a node "a" with session_move, plus an idle second node "b".
+// moveTeam is a thread on a node "a" with session_move, plus an idle second node "b". The lead
+// is the session that moves (tm.dev too: a run never moves, it waits for its node).
 func moveTeam(t *testing.T) (*team, *nodetest.Node, string) {
 	t.Helper()
 	w := newWorld(t, nil)
@@ -35,12 +36,10 @@ func moveTeam(t *testing.T) (*team, *nodetest.Node, string) {
 	tm.projectID = project.ID
 	tm.n = w.connect(a.Token, nodetest.Options{Features: moveFeatures})
 	tm.b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Work", "brief": "do it"}, &tm.thread)
-	tm.lead, _ = expectOpen(t, w, tm.n, "lead-1")
-	tm.lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "todo"}}})
-	tm.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "do t1", "main": "做"})
 	var open protocol.SessionOpen
-	tm.dev, open = expectOpen(t, w, tm.n, "dev-1")
-	tm.dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(tm.dev.session), MsgID: open.FirstMessage.MsgID})
+	tm.lead, open = expectOpen(t, w, tm.n, "lead-1")
+	tm.lead.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(tm.lead.session), MsgID: open.FirstMessage.MsgID})
+	tm.dev = tm.lead
 	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "b"}, &b)
 	nb := w.connect(b.Token, nodetest.Options{Features: moveFeatures})
 	return tm, nb, b.Token
@@ -88,7 +87,7 @@ func moveRequest(t *testing.T, tm *team, method, id, token string, body []byte) 
 	return res.StatusCode, raw
 }
 
-// TestSessionMovesOnUsageLimit: a usage limit on node a with node b free moves dev-1 there: the
+// TestSessionMovesOnUsageLimit: a usage limit on node a with node b free moves the lead there: the
 // session closes on a (node_move), a exports and uploads the archive, messages sent meanwhile are
 // held, and the session opens on b resuming the same conversation with session.open.import (only
 // b can download the archive). The thread is never paused; the archive is dropped once b answered.
@@ -103,7 +102,7 @@ func TestSessionMovesOnUsageLimit(t *testing.T) {
 	if st, _ := threadStatus(tm); st != "running" {
 		t.Fatalf("thread %s while moving", st)
 	}
-	tm.lead.mustCall("send_message", map[string]any{"to": "dev-1", "text": "别忘了写测试"})
+	tm.say("别忘了写测试")
 
 	archive := []byte("pretend archive")
 	if code, _ := moveRequest(t, tm, "PUT", string(exp.ExportID), tokenB, archive); code != 404 {
@@ -118,7 +117,7 @@ func TestSessionMovesOnUsageLimit(t *testing.T) {
 
 	ctx, cancel := tm.w.waitCtx()
 	defer cancel()
-	f, err := nb.Wait(ctx, protocol.TypeSessionOpen, func(f nodetest.Frame) bool { return strings.Contains(string(f.Body), `"name":"dev-1"`) })
+	f, err := nb.Wait(ctx, protocol.TypeSessionOpen, func(f nodetest.Frame) bool { return strings.Contains(string(f.Body), `"name":"lead-1"`) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,12 +152,12 @@ func TestSessionMovesOnUsageLimit(t *testing.T) {
 		t.Fatalf("thread %s, waits %d", st, waits)
 	}
 	var node string
-	_ = store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT n.name FROM at_employees e JOIN at_nodes n ON n.id = e.node_id WHERE e.name = 'dev-1'`).Scan(&node)
+	_ = store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT n.name FROM at_employees e JOIN at_nodes n ON n.id = e.node_id WHERE e.name = 'lead-1'`).Scan(&node)
 	if node != "b" {
-		t.Fatalf("dev-1 on %q", node)
+		t.Fatalf("lead-1 on %q", node)
 	}
 	// The note only went inside the first message; the chat keeps it as a notice.
-	if r := newestEvent(t, tm.w, tm.thread.ID, "（平台）原节点的", core.EventNotice); r.To != "dev-1" || !strings.Contains(r.Event.Title, "b") {
+	if r := newestEvent(t, tm.w, tm.thread.ID, "（平台）原节点的", core.EventNotice); r.To != "lead-1" || !strings.Contains(r.Event.Title, "b") {
 		t.Fatalf("stored move note %+v", r)
 	}
 }
@@ -173,7 +172,7 @@ func TestSessionMoveFallsBack(t *testing.T) {
 	exp := expectExport(t, tm, old)
 	why := "transcript not found on this node"
 	tm.dev.send(protocol.TypeSessionExported, protocol.SessionExported{ExportID: exp.ExportID, SessionID: exp.SessionID, Error: &why})
-	agent, open := expectOpen(t, tm.w, tm.n, "dev-1")
+	agent, open := expectOpen(t, tm.w, tm.n, "lead-1")
 	if open.Import != nil || open.Resume == nil || open.FirstMessage == nil || !strings.Contains(open.FirstMessage.Text, "请从中断的地方继续") ||
 		strings.Contains(open.FirstMessage.Text, "迁移") {
 		t.Fatalf("fallback open %+v %+v", open.Import, open.FirstMessage)
@@ -210,7 +209,7 @@ func TestSessionMoveImportFails(t *testing.T) {
 	tm.dev.send(protocol.TypeSessionExported, protocol.SessionExported{ExportID: exp.ExportID, SessionID: exp.SessionID, Ok: true, Size: &size, SHA256: &digest})
 	ctx, cancel := tm.w.waitCtx()
 	defer cancel()
-	f, err := nb.Wait(ctx, protocol.TypeSessionOpen, func(f nodetest.Frame) bool { return strings.Contains(string(f.Body), `"name":"dev-1"`) })
+	f, err := nb.Wait(ctx, protocol.TypeSessionOpen, func(f nodetest.Frame) bool { return strings.Contains(string(f.Body), `"name":"lead-1"`) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +226,7 @@ func TestSessionMoveImportFails(t *testing.T) {
 	if !strings.Contains(errText, "bundle verify") {
 		t.Fatalf("error %q", errText)
 	}
-	recap, err := waitOpenAnywhere(tm, []*nodetest.Node{tm.n, nb}, "dev-1", string(open.SessionID))
+	recap, err := waitOpenAnywhere(tm, []*nodetest.Node{tm.n, nb}, "lead-1", string(open.SessionID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +246,7 @@ func TestSessionMoveExportTimesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	tm.w.e.Timers.Tick(tm.w.ctx)
-	_, open := expectOpen(t, tm.w, tm.n, "dev-1")
+	_, open := expectOpen(t, tm.w, tm.n, "lead-1")
 	if open.Import != nil || open.Resume == nil || open.FirstMessage == nil || !strings.Contains(open.FirstMessage.Text, "请从中断的地方继续") {
 		t.Fatalf("reopen %+v", open.FirstMessage)
 	}

@@ -40,7 +40,7 @@ func TestPublishFileScreenshotIsAttachment(t *testing.T) {
 		t.Fatalf("screenshot became %d deliverables", n)
 	}
 	cards := ofKind(tm.threadMessages(t), "image")
-	if len(cards) != 1 || cards[0].Author != "designer-1" || cards[0].Content != "designer-1 上传了截图：登录页截图" {
+	if len(cards) != 1 || cards[0].Author != "a1" || cards[0].Content != "a1 上传了截图：登录页截图" {
 		t.Fatalf("image cards %+v", cards)
 	}
 	raw, _ := json.Marshal(cards[0].Meta["attachments"])

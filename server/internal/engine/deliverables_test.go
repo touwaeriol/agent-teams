@@ -60,24 +60,24 @@ func (a *fakeAgent) readCall(args map[string]any) (protocol.ToolResult, map[stri
 	return res, files
 }
 
-// openSecondThread opens thread #2 and returns its lead and designer-1 (the project's only designer,
-// moved over from thread #1).
+// openSecondThread opens thread #2 and returns its lead and its designer run a1.
 func openSecondThread(t *testing.T, tm *team) (*fakeAgent, *fakeAgent, core.ThreadView) {
 	t.Helper()
 	var th core.ThreadView
 	tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/threads", map[string]any{"title": "Polish", "brief": "change the title"}, &th)
 	lead, _ := expectOpen(t, tm.w, tm.n, "lead-2")
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "改", "status": "todo"}}})
-	lead.mustCall("assign_task", map[string]any{"assignee": "designer", "instruction": "change the page title", "main": "改"})
-	dev, open := expectOpen(t, tm.w, tm.n, "designer-1")
+	lead.mustCall("spawn_agent", map[string]any{"agent": "designer", "instruction": "change the page title"})
+	dev, open := expectOpen(t, tm.w, tm.n, "a1")
 	dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: protocol.SessionID(dev.session), MsgID: open.FirstMessage.MsgID})
 	return lead, dev, th
 }
 
-// TestReviseDeliverableAcrossThreads: designer-1 publishes a site in thread #1, then works in thread #2:
-// there it lists it, downloads it (chunked file.download frames with checksums, comments and history in the
-// result), publishes v2 with the same id; the version history records who published each version
-// and comments go to that version's publisher, or to the lead of its thread once it is gone.
+// TestReviseDeliverableAcrossThreads: a designer run publishes a site in thread #1; a designer run of
+// thread #2 lists it, downloads it (chunked file.download frames with checksums, comments and
+// history in the result) and publishes v2 with the same id; the version history records who
+// published each version, and comments go to the lead of the deliverable's thread (a run is
+// one-off).
 func TestReviseDeliverableAcrossThreads(t *testing.T) {
 	tm, _ := startDesignTeam(t)
 	big := "<!doctype html><title>Login</title><!--" + strings.Repeat("x", 1<<20+5000) + "-->"
@@ -88,26 +88,27 @@ func TestReviseDeliverableAcrossThreads(t *testing.T) {
 	id := pub.DeliverableID
 	var c orchapi.CommentView
 	tm.b.must(201, "POST", "/api/deliverables/"+id+"/comments", map[string]any{"text": "主色换成蓝色", "version": 1}, &c)
-	if c.SentTo != "designer-1" {
+	if c.SentTo != "lead-1" {
 		t.Fatalf("v1 comment %+v", c)
 	}
-	tm.dev.expectSend("主色换成蓝色")
+	tm.lead.expectSend("主色换成蓝色")
 	// The comment is stored as a comment event quoting only the user's words.
 	if r := newestEvent(t, tm.w, tm.thread.ID, "[交付物批注]", core.EventComment); r.Author != "user" || r.Event.Quote != "主色换成蓝色" ||
 		r.ref().DeliverableID != id || r.Event.Title == "" {
 		t.Fatalf("stored comment %+v", r)
 	}
-	tm.dev.mustCall("complete_task", map[string]any{"task_id": "t1", "summary": "v1 published"})
-	if r := newestEvent(t, tm.w, tm.thread.ID, "[Task t1 ", core.EventTask); r.Event.Status != "done" || r.ref().TaskID != "t1" {
-		t.Fatalf("stored task result %+v", r)
+	handIn(tm.dev, "v1 published")
+	tm.lead.expectSend("[Agent a1 · completed] v1 published")
+	if r := newestEvent(t, tm.w, tm.thread.ID, "[Agent a1 ", core.EventAgent); r.Event.Status != "completed" || r.ref().Agent != "a1" {
+		t.Fatalf("stored run result %+v", r)
 	}
 
-	lead2, dev2, _ := openSecondThread(t, tm)
+	_, dev2, _ := openSecondThread(t, tm)
 	list := dev2.mustCall("list_deliverables", map[string]any{})
 	var summaries protocol.ListDeliverablesResult
 	_ = json.Unmarshal(*list.Structured, &summaries)
 	if len(summaries.Deliverables) != 1 || summaries.Deliverables[0].ID != id || summaries.Deliverables[0].Versions != 1 ||
-		*summaries.Deliverables[0].Thread != 1 || summaries.Deliverables[0].PublishedBy != "designer-1" || !strings.Contains(text(list), "read_deliverable") {
+		*summaries.Deliverables[0].Thread != 1 || summaries.Deliverables[0].PublishedBy != "a1" || !strings.Contains(text(list), "read_deliverable") {
 		t.Fatalf("list %+v %s", summaries, text(list))
 	}
 	if r := dev2.mustCall("list_deliverables", map[string]any{"thread": 2}); !strings.Contains(text(r), "no deliverables yet") {
@@ -121,7 +122,7 @@ func TestReviseDeliverableAcrossThreads(t *testing.T) {
 	var read protocol.ReadDeliverableResult
 	_ = json.Unmarshal(*got.Structured, &read)
 	if read.Dir != ".agent-deliverables/"+id+"/v1" || read.Entry != "index.html" || len(read.Versions) != 1 ||
-		read.Versions[0].PublishedBy != "designer-1" || len(read.Comments) != 1 || read.Comments[0].Text != "主色换成蓝色" ||
+		read.Versions[0].PublishedBy != "a1" || len(read.Comments) != 1 || read.Comments[0].Text != "主色换成蓝色" ||
 		!strings.Contains(text(got), "publish_file(path=\".agent-deliverables/"+id+"/v1\"") {
 		t.Fatalf("read result %+v\n%s", read, text(got))
 	}
@@ -134,8 +135,7 @@ func TestReviseDeliverableAcrossThreads(t *testing.T) {
 	}
 	var vf orchapi.DeliverableFiles
 	tm.b.must(200, "GET", "/api/deliverables/"+id+"/files", nil, &vf)
-	if len(vf.Versions) != 2 || vf.Versions[0].PublishedBy != "designer-1" || vf.Versions[0].PublisherThreadNo == nil || *vf.Versions[0].PublisherThreadNo != 2 ||
-		vf.Versions[1].PublishedBy != "designer-1" || *vf.Versions[1].PublisherThreadNo != 1 {
+	if len(vf.Versions) != 2 || vf.Versions[0].PublishedBy != "a1" || vf.Versions[1].PublishedBy != "a1" {
 		t.Fatalf("versions %+v", vf.Versions)
 	}
 	_, v2 := dev2.readCall(map[string]any{"deliverable_id": id, "version": 2})
@@ -143,24 +143,13 @@ func TestReviseDeliverableAcrossThreads(t *testing.T) {
 		t.Fatalf("v2 content %q", v2["index.html"])
 	}
 
-	// Comments follow the version's publisher (by employee id, not name): v2 → designer-1, now in thread #2.
+	// A comment on v2 goes to the lead of the deliverable's thread, with how to fetch and revise it.
 	tm.b.must(201, "POST", "/api/deliverables/"+id+"/comments", map[string]any{"text": "标题再短一点", "version": 2}, &c)
-	if c.SentTo != "designer-1" {
+	if c.SentTo != "lead-1" {
 		t.Fatalf("v2 comment %+v", c)
 	}
-	if send := dev2.expectSend("标题再短一点"); !strings.Contains(send.Text, "read_deliverable(deliverable_id="+id) {
-		t.Fatalf("comment text %q", send.Text)
-	}
-	// The publisher is gone: the lead of its thread gets the comment with how to fetch and revise.
-	if _, err := store.Exec(tm.w.ctx, tm.w.e.Core.Pool, `UPDATE at_employees SET active = false WHERE project_id = $1 AND name = 'designer-1'`, tm.projectID); err != nil {
-		t.Fatal(err)
-	}
-	tm.b.must(201, "POST", "/api/deliverables/"+id+"/comments", map[string]any{"text": "按钮圆角"}, &c)
-	if c.SentTo != "lead-2" {
-		t.Fatalf("fallback comment %+v", c)
-	}
-	send := lead2.expectSend("按钮圆角")
-	for _, part := range []string{"designer-1 已不在", "read_deliverable(deliverable_id=" + id, "publish_file(path="} {
+	send := tm.lead.expectSend("标题再短一点")
+	for _, part := range []string{"read_deliverable(deliverable_id=" + id, "publish_file(path="} {
 		if !strings.Contains(send.Text, part) {
 			t.Fatalf("lead comment lacks %q: %s", part, send.Text)
 		}

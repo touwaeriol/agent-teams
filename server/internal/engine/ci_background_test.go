@@ -40,20 +40,21 @@ func openWatches(t *testing.T, w *world) int64 {
 	return n
 }
 
-// TestBackgroundMergeSkipsCI: with CI still running everywhere the member branch goes straight
-// into the thread branch (no trial branch); a later failure on the merged head reaches the lead
-// once, and after the thread ended a failure reaches the coordinator once.
-func TestBackgroundMergeSkipsCI(t *testing.T) {
-	c := newMergeCaseWith(t, backgroundCI, func(gh *fakeGitHub) { gh.anyChecks = running })
-	if strings.Contains(strings.Join(c.gh.mergeLog(), ","), "mq/") {
-		t.Fatalf("a trial branch in background mode: %v", c.gh.mergeLog())
+// TestBackgroundMergeWatchesCI: with CI still running everywhere merge_branch merges at once; a
+// later failure on the merged head reaches the lead once, and after the thread ended a failure
+// reaches the coordinator once.
+func TestBackgroundMergeWatchesCI(t *testing.T) {
+	c := newBranchMergeCase(t, backgroundCI)
+	c.gh.mu.Lock()
+	c.gh.anyChecks = running
+	c.gh.mu.Unlock()
+	if !hasBackgroundSection(c.leadOpen) {
+		t.Fatal("the lead's prompt lacks the background CI section")
 	}
-	for _, o := range []protocol.SessionOpen{c.leadOpen, c.devOpen} {
-		if !hasBackgroundSection(o) {
-			t.Fatalf("%s prompt lacks the background CI section", o.SessionID)
-		}
+	if out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/x"})); out.Status != protocol.MergeBranchResultStatusMerged {
+		t.Fatalf("background merge %+v", out)
 	}
-	head, _ := c.gh.ref("thread/1-login")
+	head, _ := c.gh.refIn("o/r", c.thread.Branch)
 	c.gh.mu.Lock()
 	c.gh.checks[head] = red
 	c.gh.mu.Unlock()
@@ -61,12 +62,14 @@ func TestBackgroundMergeSkipsCI(t *testing.T) {
 	if !strings.Contains(note.Text, "后台 CI") || !strings.Contains(note.Text, "https://ci/9") {
 		t.Fatalf("lead note %q", note.Text)
 	}
-	eventually(t, "watch settled", func() bool { return openWatches(t, c.w) == 0 })
+	eventually(t, "o/r watch settled", func() bool { return openWatches(t, c.w) == 1 }) // o/web still runs
 
 	// A second merge, then the thread ends before its CI concludes: the coordinator is told, once.
-	c.task(t, "加记住我")
-	c.events.wait(t, "task", `"id":"t2"`, `"status":"done"`)
-	head2, _ := c.gh.ref("thread/1-login")
+	c.gh.setRefIn("o/r", "feature/y", "sha-y-r")
+	if out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/y"})); out.Status != protocol.MergeBranchResultStatusMerged {
+		t.Fatalf("second merge %+v", out)
+	}
+	head2, _ := c.gh.refIn("o/r", c.thread.Branch)
 	if head2 == head {
 		t.Fatal("thread branch did not move")
 	}
@@ -85,19 +88,14 @@ func hasBackgroundSection(o protocol.SessionOpen) bool {
 	return o.Claude != nil && o.Claude.SystemAppend != nil && strings.Contains(*o.Claude.SystemAppend, "## GitHub CI runs in the background")
 }
 
-// TestBlockingModesKeepTrialMerge: checks and off (with the merge_queue gate on) still merge
-// through an mq/ trial branch, and their prompts have no background CI section.
-func TestBlockingModesKeepTrialMerge(t *testing.T) {
+// TestBlockingModesHaveNoBackgroundSection: under checks and off the lead's prompt has no
+// background CI section.
+func TestBlockingModesHaveNoBackgroundSection(t *testing.T) {
 	for _, mode := range []string{"checks", "off"} {
 		t.Run(mode, func(t *testing.T) {
-			c := newMergeCase(t, map[string]any{"ci": map[string]any{"mode": mode}})
-			if !strings.Contains(strings.Join(c.gh.mergeLog(), ","), "mq/") {
-				t.Fatalf("no trial branch in %s mode: %v", mode, c.gh.mergeLog())
-			}
-			for _, o := range []protocol.SessionOpen{c.leadOpen, c.devOpen} {
-				if hasBackgroundSection(o) {
-					t.Fatalf("%s prompt has the background CI section in %s mode", o.SessionID, mode)
-				}
+			c := newBranchMergeCase(t, map[string]any{"ci": map[string]any{"mode": mode}})
+			if hasBackgroundSection(c.leadOpen) {
+				t.Fatalf("the lead's prompt has the background CI section in %s mode", mode)
 			}
 		})
 	}

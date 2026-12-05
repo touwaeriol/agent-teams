@@ -12,10 +12,12 @@ import (
 
 // branchMergeCase is a thread over o/r and o/web whose lead merges feature/x (pushed to both).
 type branchMergeCase struct {
-	w      *world
-	gh     *fakeGitHub
-	lead   *fakeAgent
-	thread core.ThreadView
+	w        *world
+	gh       *fakeGitHub
+	b        *browser
+	lead     *fakeAgent
+	leadOpen protocol.SessionOpen
+	thread   core.ThreadView
 }
 
 func newBranchMergeCase(t *testing.T, delivery map[string]any) *branchMergeCase {
@@ -32,9 +34,9 @@ func newBranchMergeCase(t *testing.T, delivery map[string]any) *branchMergeCase 
 	b.must(201, "POST", "/api/projects", map[string]any{"name": "shop", "delivery": delivery,
 		"repos": []map[string]any{{"repo": "o/r", "git_connection_id": conn.ID}, {"repo": "o/web", "git_connection_id": conn.ID}}}, &project)
 	n := w.connect(node.Token, nodetest.Options{})
-	c := &branchMergeCase{w: w, gh: gh}
+	c := &branchMergeCase{w: w, gh: gh, b: b}
 	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Cart", "brief": "购物车"}, &c.thread)
-	c.lead, _ = expectOpen(t, w, n, "lead-1")
+	c.lead, c.leadOpen = expectOpen(t, w, n, "lead-1")
 	prepares(t, w, n, 2)
 	gh.setRefIn("o/r", "feature/x", "sha-x-r")
 	gh.setRefIn("o/web", "feature/x", "sha-x-web")

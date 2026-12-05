@@ -21,7 +21,6 @@ const e = computed(() => card.data.value);
         <span :style="{ color: DARK.soft }">{{ e.title || e.role }}{{ e.node ? ` · ${e.node.name}` : "" }}</span>
       </span>
       <span class="text-[#8FD3A2]">{{ memberDoing(e) }}</span>
-      <span v-if="e.current_task" :style="{ color: DARK.text }">{{ $t("在做：{n}", { n: e.current_task.instruction.split("\n")[0] }) }}</span>
       <span v-for="(a, i) in e.recent_activity.slice(0, 3)" :key="i" class="text-[#7E8190]">{{ hhmmss(a.at) }} {{ serverText(a.msg, a.text) }}</span>
     </template>
   </div>

@@ -29,7 +29,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   branch=\${remote_ref#refs/heads/}
   [ "$branch" != "$remote_ref" ] || refuse "$remote_ref" "only branches can be pushed."
   for p in $protected; do
-    [ "$branch" != "$p" ] || refuse "$branch" "it is a protected branch (base, default or thread branch). Push your own branch; merging goes through the merge queue (enqueue_merge / open_pr) and user acceptance."
+    [ "$branch" != "$p" ] || refuse "$branch" "it is a protected branch (base, default or thread branch). Push your own branch; merging goes through the lead (merge_branch / open_pr) and user acceptance."
   done
   case "$branch" in
     thread/*) [ "$branch" = "$own" ] || refuse "$branch" "thread/* branches belong to the platform and other employees; push your own branch ($own) or use push_branch." ;;
