@@ -145,6 +145,7 @@ export interface ToolInputs {
   assign_subtask: T.AssignSubtaskInput;
   assign_task: T.AssignTaskInput;
   broadcast: T.BroadcastInput;
+  cancel_agent: T.CancelAgentInput;
   cancel_task: T.CancelTaskInput;
   close_question: T.CloseQuestionInput;
   close_subthread: T.CloseSubthreadInput;
@@ -155,6 +156,7 @@ export interface ToolInputs {
   enqueue_merge: T.EnqueueMergeInput;
   finish: T.FinishInput;
   forward_to_thread: T.ForwardToThreadInput;
+  get_agent: T.GetAgentInput;
   get_task: T.GetTaskInput;
   list_deliverables: T.ListDeliverablesInput;
   list_tasks: T.ListTasksInput;
@@ -165,6 +167,8 @@ export interface ToolInputs {
   memory_list: T.MemoryListInput;
   memory_read: T.MemoryReadInput;
   memory_write: T.MemoryWriteInput;
+  merge_branch: T.MergeBranchInput;
+  message_agent: T.MessageAgentInput;
   message_coordinator: T.MessageCoordinatorInput;
   message_thread: T.MessageThreadInput;
   open_pr: T.OpenPrInput;
@@ -179,6 +183,7 @@ export interface ToolInputs {
   remember: T.RememberInput;
   reply_to: T.ReplyToInput;
   report_progress: T.ReportProgressInput;
+  report_result: T.ReportResultInput;
   request_review: T.RequestReviewInput;
   review_permission: T.ReviewPermissionInput;
   schedule_cancel: T.ScheduleCancelInput;
@@ -189,10 +194,12 @@ export interface ToolInputs {
   server_git_access: T.ServerGitAccessInput;
   set_status: T.SetStatusInput;
   set_task_deps: T.SetTaskDepsInput;
+  spawn_agent: T.SpawnAgentInput;
   start_meeting: T.StartMeetingInput;
   tell_user: T.TellUserInput;
   thread_status: T.ThreadStatusInput;
   update_plan: T.UpdatePlanInput;
+  wait_agents: T.WaitAgentsInput;
   wait_task: T.WaitTaskInput;
 }
 
@@ -203,6 +210,7 @@ export interface ToolResults {
   assign_subtask: T.AssignSubtaskResult;
   assign_task: T.AssignTaskResult;
   broadcast: unknown;
+  cancel_agent: T.CancelAgentResult;
   cancel_task: unknown;
   close_question: unknown;
   close_subthread: unknown;
@@ -213,6 +221,7 @@ export interface ToolResults {
   enqueue_merge: T.EnqueueMergeResult;
   finish: unknown;
   forward_to_thread: T.ForwardToThreadResult;
+  get_agent: T.GetAgentResult;
   get_task: T.GetTaskResult;
   list_deliverables: T.ListDeliverablesResult;
   list_tasks: T.ListTasksResult;
@@ -223,6 +232,8 @@ export interface ToolResults {
   memory_list: T.MemoryListResult;
   memory_read: T.MemoryReadResult;
   memory_write: T.MemoryWriteResult;
+  merge_branch: T.MergeBranchResult;
+  message_agent: T.MessageAgentResult;
   message_coordinator: unknown;
   message_thread: unknown;
   open_pr: T.OpenPrResult;
@@ -237,6 +248,7 @@ export interface ToolResults {
   remember: unknown;
   reply_to: unknown;
   report_progress: unknown;
+  report_result: T.ReportResultResult;
   request_review: T.RequestReviewResult;
   review_permission: unknown;
   schedule_cancel: unknown;
@@ -247,10 +259,12 @@ export interface ToolResults {
   server_git_access: T.ServerGitAccessResult;
   set_status: unknown;
   set_task_deps: unknown;
+  spawn_agent: T.SpawnAgentResult;
   start_meeting: T.StartMeetingResult;
   tell_user: unknown;
   thread_status: T.ThreadStatusResult;
   update_plan: unknown;
+  wait_agents: T.WaitAgentsResult;
   wait_task: T.WaitTaskResult;
 }
 
@@ -299,6 +313,13 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     requires: null,
     description: "Send a message to every member of the thread.",
     input_schema: {"description":"Send a message to every member of the thread.","type":"object","required":["text"],"additionalProperties":false,"properties":{"text":{"type":"string","minLength":1}}},
+  },
+  cancel_agent: {
+    tiers: ["lead"],
+    blocking: [],
+    requires: null,
+    description: "Cancel a run: its turn is interrupted, its session closed, status cancelled. Its branch stays until the thread is cleaned up.",
+    input_schema: {"description":"Cancel a run: its turn is interrupted, its session closed, status cancelled. Its branch stays until the thread is cleaned up.","type":"object","required":["handle","reason"],"additionalProperties":false,"properties":{"handle":{"description":"A sub-agent run of this thread (a<n>).","type":"string","pattern":"^a[0-9]+$"},"reason":{"type":"string","minLength":1,"maxLength":2000}}},
   },
   cancel_task: {
     tiers: ["lead"],
@@ -370,6 +391,13 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     description: "Forward the user's own project-chat messages, word for word with their images, files and @ references, to a thread's lead (thread_no; a finished thread is reopened, an archived one refuses) or into a new thread (new_thread, the messages become its brief). The lead receives them as the user's words; use this instead of paraphrasing when the request belongs to a thread. Each user message ends with [message_id: N]; without message_ids the user's latest messages are forwarded.",
     input_schema: {"description":"Forward the user's own project-chat messages, word for word with their images, files and @ references, to a thread's lead (thread_no; a finished thread is reopened, an archived one refuses) or into a new thread (new_thread, the messages become its brief). The lead receives them as the user's words; use this instead of paraphrasing when the request belongs to a thread. Each user message ends with [message_id: N]; without message_ids the user's latest messages are forwarded.","type":"object","additionalProperties":false,"properties":{"thread_no":{"description":"Thread number inside the project (#12).","type":"integer","minimum":1},"new_thread":{"description":"Open a new thread for the messages instead of thread_no.","type":"object","additionalProperties":false,"properties":{"title":{"type":"string","minLength":1,"maxLength":200}}},"message_ids":{"description":"The user's messages to forward ([message_id: N] at the end of each), any order.","type":"array","minItems":1,"maxItems":20,"items":{"type":"integer","minimum":1}},"latest":{"description":"Without message_ids: forward the user's latest N messages (default 1).","type":"integer","minimum":1,"maximum":20},"note":{"description":"Optional short note of yours sent along (context the lead needs; never a rewrite of the user's words).","type":"string","maxLength":2000}}},
   },
+  get_agent: {
+    tiers: ["lead"],
+    blocking: [],
+    requires: null,
+    description: "With handle: one run's stored result, latest progress and the tail of its output. Without: the thread's runs, filtered by status or group.",
+    input_schema: {"description":"With handle: one run's stored result, latest progress and the tail of its output. Without: the thread's runs, filtered by status or group.","type":"object","additionalProperties":false,"properties":{"handle":{"description":"A sub-agent run of this thread (a<n>).","type":"string","pattern":"^a[0-9]+$"},"status":{"type":"array","items":{"type":"string","enum":["queued","starting","running","interrupted","completed","failed","cancelled","timed_out"]},"minItems":1},"group":{"description":"A label of runs spawned together (candidates, reviews): letters, digits, _ and -.","type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"}}},
+  },
   get_task: {
     tiers: ["member"],
     blocking: [],
@@ -439,6 +467,20 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     requires: null,
     description: "Create or replace a memory file (the project's, or with scope user the user's own). A topic file (e.g. testing.md) needs a one-line description; the platform keeps its line in MEMORY.md. name MEMORY.md rewrites the index itself. To change part of a file use memory_edit.",
     input_schema: {"description":"Create or replace a memory file (the project's, or with scope user the user's own). A topic file (e.g. testing.md) needs a one-line description; the platform keeps its line in MEMORY.md. name MEMORY.md rewrites the index itself. To change part of a file use memory_edit.","type":"object","required":["name","content"],"additionalProperties":false,"properties":{"name":{"type":"string","minLength":1,"maxLength":100},"description":{"type":"string","maxLength":300},"content":{"type":"string","maxLength":32000},"scope":{"description":"project (default): this project's memory; user: the user's own memory, read by every project of the user.","type":"string","enum":["project","user"],"default":"project"},"type":{"description":"Optional kind of a topic file, written into its frontmatter (what the note is about, not where it is stored: that is scope).","type":"string","enum":["project","feedback","reference","user"]}}},
+  },
+  merge_branch: {
+    tiers: ["lead"],
+    blocking: [],
+    requires: null,
+    description: "Merge a run's branch (or a branch) into the thread branch, or into another branch. A conflict or failure comes back at once and nothing is moved; for a multi-repository run every repository is merged or none.",
+    input_schema: {"description":"Merge a run's branch (or a branch) into the thread branch, or into another branch. A conflict or failure comes back at once and nothing is moved; for a multi-repository run every repository is merged or none.","type":"object","required":["source"],"additionalProperties":false,"properties":{"source":{"type":"string","minLength":1,"maxLength":255,"description":"A run handle (a17) or a branch name."},"repo":{"type":"string","minLength":1,"maxLength":300,"description":"Only this repository; default: every repository the source pushed."},"into":{"type":"string","minLength":1,"maxLength":255,"description":"Default: the thread branch; or a collecting branch."}}},
+  },
+  message_agent: {
+    tiers: ["lead"],
+    blocking: [],
+    requires: null,
+    description: "Send a message to a run: an idle run starts a new turn (rework, a follow-up), a busy one gets it queued. A completed run goes back to running in the same context and reports again.",
+    input_schema: {"description":"Send a message to a run: an idle run starts a new turn (rework, a follow-up), a busy one gets it queued. A completed run goes back to running in the same context and reports again.","type":"object","required":["handle","text"],"additionalProperties":false,"properties":{"handle":{"description":"A sub-agent run of this thread (a<n>).","type":"string","pattern":"^a[0-9]+$"},"text":{"type":"string","minLength":1,"maxLength":50000},"attachments":{"description":"Attachments to hand over with this message or task (ids from a message's attachment block, at most 20; duplicates are dropped). They must belong to this project. The recipient's daemon downloads them into its .attachments/ folder.","type":"array","maxItems":20,"items":{"description":"Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.","type":"string","pattern":"^img_[0-9A-Za-z]{1,60}$"}}}},
   },
   message_coordinator: {
     tiers: ["lead"],
@@ -538,6 +580,13 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     description: "Report progress on your task (shown in the thread activity).",
     input_schema: {"description":"Report progress on your task (shown in the thread activity).","type":"object","required":["text"],"additionalProperties":false,"properties":{"text":{"type":"string","minLength":1}}},
   },
+  report_result: {
+    tiers: ["member"],
+    blocking: [],
+    requires: "agent_run",
+    description: "Hand in your result: once this turn ends it is delivered to the lead (a run whose turn ends without it hands in its last reply). Run the relevant local checks first and list them in checks.",
+    input_schema: {"description":"Hand in your result: once this turn ends it is delivered to the lead (a run whose turn ends without it hands in its last reply). Run the relevant local checks first and list them in checks.","type":"object","required":["summary"],"additionalProperties":false,"properties":{"summary":{"type":"string","minLength":1,"maxLength":4000},"status":{"type":"string","enum":["completed","failed"],"default":"completed"},"data":{"description":"Structured result; must match the output_schema of the spawn when it gave one."},"checks":{"type":"array","maxItems":50,"items":{"description":"One local check the sub-agent ran.","type":"object","required":["command","ok"],"additionalProperties":false,"properties":{"command":{"type":"string","minLength":1,"maxLength":500},"ok":{"type":"boolean"},"summary":{"type":"string","maxLength":2000}}}},"deliverables":{"type":"array","maxItems":20,"items":{"type":"string","pattern":"^dl_"}}}},
+  },
   request_review: {
     tiers: ["member"],
     blocking: ["member"],
@@ -608,6 +657,13 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     description: "Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its dep_wait stays). A task already started (claimed, running, in review, merging, blocked) may only drop dependencies, never add one: after an upstream was cancelled and its commits reverted on the branch, dropping it lets enqueue_merge take the branch again. Refused when the task is finished, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.",
     input_schema: {"description":"Replace the depends_on of a pending task of this thread, instead of cancelling and re-creating it: e.g. drop a dependency it does not really need so it starts now, or make it wait for a new task. depends_on is the complete new list ([] = no dependencies). The task becomes claimable at once when every new dependency is met (handed in, or done when the task waits for done: its dep_wait stays). A task already started (claimed, running, in review, merging, blocked) may only drop dependencies, never add one: after an upstream was cancelled and its commits reverted on the branch, dropping it lets enqueue_merge take the branch again. Refused when the task is finished, a dependency is unknown, failed or cancelled, or the change would make a dependency cycle.","type":"object","required":["task_id","depends_on"],"additionalProperties":false,"properties":{"task_id":{"type":"string","pattern":"^t[0-9]+$"},"depends_on":{"type":"array","items":{"type":"string","pattern":"^t[0-9]+$"}}}},
   },
+  spawn_agent: {
+    tiers: ["lead"],
+    blocking: [],
+    requires: null,
+    description: "Start a sub-agent on some node and return its handle at once. agent is the definition: an employee name (dev-3) or a role name (dev); it is not occupied, every call opens a new independent run with its own session and branch (thread/<no>/agent/a<n>, none when read_only). The result arrives later as a message [Agent aN · status] summary: do not wait or poll. Over the concurrency limit the run is queued (status queued, queue_reason). Spawn every independent piece of work in the same turn; the instruction must be self-contained (goal, scope, acceptance, the checks to run).",
+    input_schema: {"description":"Start a sub-agent on some node and return its handle at once. agent is the definition: an employee name (dev-3) or a role name (dev); it is not occupied, every call opens a new independent run with its own session and branch (thread/<no>/agent/a<n>, none when read_only). The result arrives later as a message [Agent aN · status] summary: do not wait or poll. Over the concurrency limit the run is queued (status queued, queue_reason). Spawn every independent piece of work in the same turn; the instruction must be self-contained (goal, scope, acceptance, the checks to run).","type":"object","required":["agent","instruction"],"additionalProperties":false,"properties":{"agent":{"type":"string","minLength":1,"maxLength":64,"description":"An employee name (dev-3) or a role name (dev): its spec (runtime, model, node, prompt) is copied into the run."},"runtime_agent":{"type":"string","minLength":1,"maxLength":64,"description":"One agent of the definition's role (a role agent id like codex-2, or a runtime: claude, codex, antigravity); default: the definition's."},"model":{"type":"string","minLength":1,"maxLength":100,"description":"Model of this run; default: the definition's."},"title":{"type":"string","minLength":1,"maxLength":80,"description":"Short title shown on the run's card."},"instruction":{"type":"string","minLength":1,"maxLength":50000,"description":"Self-contained: goal, scope, acceptance criteria, the local checks to run."},"attachments":{"description":"Attachments to hand over with this message or task (ids from a message's attachment block, at most 20; duplicates are dropped). They must belong to this project. The recipient's daemon downloads them into its .attachments/ folder.","type":"array","maxItems":20,"items":{"description":"Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.","type":"string","pattern":"^img_[0-9A-Za-z]{1,60}$"}},"inputs":{"type":"object","additionalProperties":false,"description":"Structured input, added to the first message.","properties":{"files":{"type":"array","maxItems":100,"items":{"type":"string","minLength":1}},"deliverables":{"type":"array","maxItems":20,"items":{"type":"string","pattern":"^dl_"}},"from_agents":{"type":"array","maxItems":20,"items":{"description":"A sub-agent run of this thread (a<n>).","type":"string","pattern":"^a[0-9]+$"},"description":"Runs whose result summary and branch are handed over."}}},"repos":{"type":"array","maxItems":20,"description":"Repositories to check out and their base; default: every repository of the thread on the thread branch.","items":{"type":"object","required":["repo"],"additionalProperties":false,"properties":{"repo":{"type":"string","minLength":1,"maxLength":300},"base":{"type":"string","minLength":1,"maxLength":255,"description":"The thread branch (default), another run's handle or branch (a soft dependency) or a sha."}}}},"read_only":{"type":"boolean","default":false,"description":"No branch, the base is checked out read-only (research, a second look at another run's work)."},"output_schema":{"type":"object","description":"JSON Schema that report_result data must match.","additionalProperties":true},"timeout_min":{"type":"integer","minimum":5,"maximum":1440,"default":120,"description":"After this you are told; a quarter of it later the run is cancelled as timed_out."},"group":{"description":"A label of runs spawned together (candidates, reviews): letters, digits, _ and -.","type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"}}},
+  },
   start_meeting: {
     tiers: ["lead"],
     blocking: [],
@@ -635,6 +691,13 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     requires: null,
     description: "Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.",
     input_schema: {"description":"Replace the thread plan (main tasks). Steps are matched by title so existing main tasks keep their ids. Several main tasks may be doing at once: start every one that does not wait for another.","type":"object","required":["steps"],"additionalProperties":false,"properties":{"steps":{"type":"array","items":{"type":"object","required":["title","status"],"properties":{"title":{"type":"string","minLength":1},"status":{"type":"string","enum":["todo","doing","done"]}}}}}},
+  },
+  wait_agents: {
+    tiers: ["lead"],
+    blocking: [],
+    requires: null,
+    description: "Returns at once: once every listed run (or every run of the group) has a result you get one combined message instead of one per run. Does not hold your turn.",
+    input_schema: {"description":"Returns at once: once every listed run (or every run of the group) has a result you get one combined message instead of one per run. Does not hold your turn.","type":"object","additionalProperties":false,"properties":{"handles":{"type":"array","minItems":1,"maxItems":50,"items":{"description":"A sub-agent run of this thread (a<n>).","type":"string","pattern":"^a[0-9]+$"}},"group":{"description":"A label of runs spawned together (candidates, reviews): letters, digits, _ and -.","type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"}},"anyOf":[{"required":["handles"]},{"required":["group"]}]},
   },
   wait_task: {
     tiers: ["member"],

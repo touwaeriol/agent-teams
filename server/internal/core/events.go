@@ -28,9 +28,10 @@ const (
 	EvSession     = "session"
 	// EvSessionControls: a session's permission mode, model or effort changed or a switch failed (#53).
 	EvSessionControls = "session_controls"
-	EvServer          = "server"   // an SSH connection to a remote server ended (remote-servers.md §9.4)
-	EvContext         = "context"  // a session's context breakdown changed or a refresh failed (protocol.md §4.10)
-	EvSchedule        = "schedule" // a schedule was created, changed, ended or deleted (the page refetches its list)
+	EvServer          = "server"    // an SSH connection to a remote server ended (remote-servers.md §9.4)
+	EvContext         = "context"   // a session's context breakdown changed or a refresh failed (protocol.md §4.10)
+	EvSchedule        = "schedule"  // a schedule was created, changed, ended or deleted (the page refetches its list)
+	EvAgentRun        = "agent_run" // a sub-agent run was spawned or changed status ({thread_id, handle, status})
 )
 
 // EmitSchedule tells the project's pages that a schedule changed, in tx: an agent's schedule_*

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/tools/report_result.json",
+  "title": "ReportResultInput",
+  "description": "Hand in your result: once this turn ends it is delivered to the lead (a run whose turn ends without it hands in its last reply). Run the relevant local checks first and list them in checks.",
+  "x-tool": {
+    "tiers": [
+      "member"
+    ],
+    "blocking": [],
+    "requires": "agent_run"
+  },
+  "type": "object",
+  "required": [
+    "summary"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "completed",
+        "failed"
+      ],
+      "default": "completed"
+    },
+    "data": {
+      "description": "Structured result; must match the output_schema of the spawn when it gave one."
+    },
+    "checks": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "$ref": "agents.json#/$defs/AgentCheck"
+      }
+    },
+    "deliverables": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "pattern": "^dl_"
+      }
+    }
+  },
+  "$defs": {
+    "ReportResultResult": {
+      "title": "ReportResultResult",
+      "type": "object",
+      "required": [
+        "ok"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "schema_error": {
+          "type": "string",
+          "description": "data does not match output_schema: fix it and report again."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,241 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/tools/agents.json",
+  "title": "AgentCommon",
+  "description": "Shared definitions of the sub-agent tools (docs/v2/subagents.md).",
+  "$defs": {
+    "AgentHandle": {
+      "title": "AgentHandle",
+      "description": "A sub-agent run of this thread (a<n>).",
+      "type": "string",
+      "pattern": "^a[0-9]+$"
+    },
+    "AgentRunStatus": {
+      "title": "AgentRunStatus",
+      "type": "string",
+      "enum": [
+        "queued",
+        "starting",
+        "running",
+        "interrupted",
+        "completed",
+        "failed",
+        "cancelled",
+        "timed_out"
+      ]
+    },
+    "AgentFinalStatus": {
+      "title": "AgentFinalStatus",
+      "type": "string",
+      "enum": [
+        "completed",
+        "failed",
+        "cancelled",
+        "timed_out"
+      ]
+    },
+    "AgentGroup": {
+      "title": "AgentGroup",
+      "description": "A label of runs spawned together (candidates, reviews): letters, digits, _ and -.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,40}$"
+    },
+    "AgentCheck": {
+      "title": "AgentCheck",
+      "description": "One local check the sub-agent ran.",
+      "type": "object",
+      "required": [
+        "command",
+        "ok"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
+    },
+    "AgentErrorKind": {
+      "title": "AgentErrorKind",
+      "type": "string",
+      "enum": [
+        "agent_failed",
+        "node_lost",
+        "resume_failed",
+        "quota",
+        "timeout",
+        "cancelled_by_lead",
+        "cancelled_by_user",
+        "thread_ended"
+      ]
+    },
+    "AgentUsage": {
+      "title": "AgentUsage",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "input_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "duration_s": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "AgentResult": {
+      "title": "AgentResult",
+      "description": "The stored result of a finished run (at_agent_runs.result): what the lead gets back.",
+      "type": "object",
+      "required": [
+        "handle",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "$ref": "#/$defs/AgentHandle"
+        },
+        "status": {
+          "$ref": "#/$defs/AgentFinalStatus"
+        },
+        "summary": {
+          "type": "string",
+          "description": "report_result summary, else the last reply (cut to 4k characters)."
+        },
+        "data": {
+          "description": "report_result data, checked against the spawn's output_schema."
+        },
+        "schema_error": {
+          "type": "string",
+          "description": "Why data does not match output_schema (status stays completed)."
+        },
+        "branch": {
+          "type": "string",
+          "description": "The run's branch; empty for a read-only run."
+        },
+        "commits": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Repository → head sha the platform saw pushed (never the agent's own claim)."
+        },
+        "files_changed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentCheck"
+          }
+        },
+        "deliverables": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^dl_"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "error_kind": {
+          "$ref": "#/$defs/AgentErrorKind"
+        },
+        "usage": {
+          "$ref": "#/$defs/AgentUsage"
+        }
+      }
+    },
+    "AgentListItem": {
+      "title": "AgentListItem",
+      "type": "object",
+      "required": [
+        "handle",
+        "status",
+        "def_kind",
+        "def_name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "$ref": "#/$defs/AgentHandle"
+        },
+        "title": {
+          "type": "string"
+        },
+        "def_kind": {
+          "type": "string",
+          "enum": [
+            "employee",
+            "role"
+          ],
+          "description": "What agent named: an employee or a role."
+        },
+        "def_name": {
+          "type": "string",
+          "description": "The employee or role name the run was spawned from."
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "node": {
+          "type": "string",
+          "description": "Node name; empty while queued."
+        },
+        "status": {
+          "$ref": "#/$defs/AgentRunStatus"
+        },
+        "queue_reason": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "read_only": {
+          "type": "boolean"
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "finished_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "progress": {
+          "type": "string",
+          "description": "The run's latest report_progress."
+        }
+      }
+    }
+  }
+}

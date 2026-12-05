@@ -38,6 +38,369 @@ func (j *Ack) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// One local check the sub-agent ran.
+type AgentCheck struct {
+	// Command corresponds to the JSON schema field "command".
+	Command string `json:"command"`
+
+	// Ok corresponds to the JSON schema field "ok".
+	Ok bool `json:"ok"`
+
+	// Summary corresponds to the JSON schema field "summary".
+	Summary *string `json:"summary,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentCheck) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["command"]; raw != nil && !ok {
+		return fmt.Errorf("field command in AgentCheck: required")
+	}
+	if _, ok := raw["ok"]; raw != nil && !ok {
+		return fmt.Errorf("field ok in AgentCheck: required")
+	}
+	type Plain AgentCheck
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Command)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "command", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Command)) > 500 {
+		return fmt.Errorf("field %s length: must be <= %d", "command", 500)
+	}
+	if plain.Summary != nil && utf8.RuneCountInString(string(*plain.Summary)) > 2000 {
+		return fmt.Errorf("field %s length: must be <= %d", "summary", 2000)
+	}
+	*j = AgentCheck(plain)
+	return nil
+}
+
+type AgentErrorKind string
+
+const AgentErrorKindAgentFailed AgentErrorKind = "agent_failed"
+const AgentErrorKindCancelledByLead AgentErrorKind = "cancelled_by_lead"
+const AgentErrorKindCancelledByUser AgentErrorKind = "cancelled_by_user"
+const AgentErrorKindNodeLost AgentErrorKind = "node_lost"
+const AgentErrorKindQuota AgentErrorKind = "quota"
+const AgentErrorKindResumeFailed AgentErrorKind = "resume_failed"
+const AgentErrorKindThreadEnded AgentErrorKind = "thread_ended"
+const AgentErrorKindTimeout AgentErrorKind = "timeout"
+
+var enumValues_AgentErrorKind = []interface{}{
+	"agent_failed",
+	"node_lost",
+	"resume_failed",
+	"quota",
+	"timeout",
+	"cancelled_by_lead",
+	"cancelled_by_user",
+	"thread_ended",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentErrorKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_AgentErrorKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_AgentErrorKind, v)
+	}
+	*j = AgentErrorKind(v)
+	return nil
+}
+
+type AgentFinalStatus string
+
+const AgentFinalStatusCancelled AgentFinalStatus = "cancelled"
+const AgentFinalStatusCompleted AgentFinalStatus = "completed"
+const AgentFinalStatusFailed AgentFinalStatus = "failed"
+const AgentFinalStatusTimedOut AgentFinalStatus = "timed_out"
+
+var enumValues_AgentFinalStatus = []interface{}{
+	"completed",
+	"failed",
+	"cancelled",
+	"timed_out",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentFinalStatus) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_AgentFinalStatus {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_AgentFinalStatus, v)
+	}
+	*j = AgentFinalStatus(v)
+	return nil
+}
+
+// A label of runs spawned together (candidates, reviews): letters, digits, _ and
+// -.
+type AgentGroup string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentGroup) UnmarshalJSON(value []byte) error {
+	type Plain AgentGroup
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^[A-Za-z0-9_-]{1,40}$`, string(plain)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "", `^[A-Za-z0-9_-]{1,40}$`)
+	}
+	*j = AgentGroup(plain)
+	return nil
+}
+
+// A sub-agent run of this thread (a<n>).
+type AgentHandle string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentHandle) UnmarshalJSON(value []byte) error {
+	type Plain AgentHandle
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^a[0-9]+$`, string(plain)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "", `^a[0-9]+$`)
+	}
+	*j = AgentHandle(plain)
+	return nil
+}
+
+type AgentListItem struct {
+	// Branch corresponds to the JSON schema field "branch".
+	Branch *string `json:"branch,omitempty,omitzero"`
+
+	// What agent named: an employee or a role.
+	DefKind AgentListItemDefKind `json:"def_kind"`
+
+	// The employee or role name the run was spawned from.
+	DefName string `json:"def_name"`
+
+	// FinishedAt corresponds to the JSON schema field "finished_at".
+	FinishedAt *time.Time `json:"finished_at,omitempty,omitzero"`
+
+	// Group corresponds to the JSON schema field "group".
+	Group *string `json:"group,omitempty,omitzero"`
+
+	// Handle corresponds to the JSON schema field "handle".
+	Handle AgentHandle `json:"handle"`
+
+	// Node name; empty while queued.
+	Node *string `json:"node,omitempty,omitzero"`
+
+	// The run's latest report_progress.
+	Progress *string `json:"progress,omitempty,omitzero"`
+
+	// QueueReason corresponds to the JSON schema field "queue_reason".
+	QueueReason *string `json:"queue_reason,omitempty,omitzero"`
+
+	// ReadOnly corresponds to the JSON schema field "read_only".
+	ReadOnly *bool `json:"read_only,omitempty,omitzero"`
+
+	// Runtime corresponds to the JSON schema field "runtime".
+	Runtime *string `json:"runtime,omitempty,omitzero"`
+
+	// StartedAt corresponds to the JSON schema field "started_at".
+	StartedAt *time.Time `json:"started_at,omitempty,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status AgentRunStatus `json:"status"`
+
+	// Title corresponds to the JSON schema field "title".
+	Title *string `json:"title,omitempty,omitzero"`
+}
+
+type AgentListItemDefKind string
+
+const AgentListItemDefKindEmployee AgentListItemDefKind = "employee"
+const AgentListItemDefKindRole AgentListItemDefKind = "role"
+
+var enumValues_AgentListItemDefKind = []interface{}{
+	"employee",
+	"role",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentListItemDefKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_AgentListItemDefKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_AgentListItemDefKind, v)
+	}
+	*j = AgentListItemDefKind(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentListItem) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["def_kind"]; raw != nil && !ok {
+		return fmt.Errorf("field def_kind in AgentListItem: required")
+	}
+	if _, ok := raw["def_name"]; raw != nil && !ok {
+		return fmt.Errorf("field def_name in AgentListItem: required")
+	}
+	if _, ok := raw["handle"]; raw != nil && !ok {
+		return fmt.Errorf("field handle in AgentListItem: required")
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in AgentListItem: required")
+	}
+	type Plain AgentListItem
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = AgentListItem(plain)
+	return nil
+}
+
+// The stored result of a finished run (at_agent_runs.result): what the lead gets
+// back.
+type AgentResult struct {
+	// Attachments corresponds to the JSON schema field "attachments".
+	Attachments []string `json:"attachments,omitempty,omitzero"`
+
+	// The run's branch; empty for a read-only run.
+	Branch *string `json:"branch,omitempty,omitzero"`
+
+	// Checks corresponds to the JSON schema field "checks".
+	Checks []AgentCheck `json:"checks,omitempty,omitzero"`
+
+	// Repository → head sha the platform saw pushed (never the agent's own claim).
+	Commits AgentResultCommits `json:"commits,omitempty,omitzero"`
+
+	// report_result data, checked against the spawn's output_schema.
+	Data interface{} `json:"data,omitempty,omitzero"`
+
+	// Deliverables corresponds to the JSON schema field "deliverables".
+	Deliverables []string `json:"deliverables,omitempty,omitzero"`
+
+	// ErrorKind corresponds to the JSON schema field "error_kind".
+	ErrorKind *AgentErrorKind `json:"error_kind,omitempty,omitzero"`
+
+	// FilesChanged corresponds to the JSON schema field "files_changed".
+	FilesChanged []string `json:"files_changed,omitempty,omitzero"`
+
+	// Handle corresponds to the JSON schema field "handle".
+	Handle AgentHandle `json:"handle"`
+
+	// Why data does not match output_schema (status stays completed).
+	SchemaError *string `json:"schema_error,omitempty,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status AgentFinalStatus `json:"status"`
+
+	// report_result summary, else the last reply (cut to 4k characters).
+	Summary *string `json:"summary,omitempty,omitzero"`
+
+	// Usage corresponds to the JSON schema field "usage".
+	Usage *AgentUsage `json:"usage,omitempty,omitzero"`
+}
+
+// Repository → head sha the platform saw pushed (never the agent's own claim).
+type AgentResultCommits map[string]string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["handle"]; raw != nil && !ok {
+		return fmt.Errorf("field handle in AgentResult: required")
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in AgentResult: required")
+	}
+	type Plain AgentResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = AgentResult(plain)
+	return nil
+}
+
+type AgentRunStatus string
+
+const AgentRunStatusCancelled AgentRunStatus = "cancelled"
+const AgentRunStatusCompleted AgentRunStatus = "completed"
+const AgentRunStatusFailed AgentRunStatus = "failed"
+const AgentRunStatusInterrupted AgentRunStatus = "interrupted"
+const AgentRunStatusQueued AgentRunStatus = "queued"
+const AgentRunStatusRunning AgentRunStatus = "running"
+const AgentRunStatusStarting AgentRunStatus = "starting"
+const AgentRunStatusTimedOut AgentRunStatus = "timed_out"
+
+var enumValues_AgentRunStatus = []interface{}{
+	"queued",
+	"starting",
+	"running",
+	"interrupted",
+	"completed",
+	"failed",
+	"cancelled",
+	"timed_out",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentRunStatus) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_AgentRunStatus {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_AgentRunStatus, v)
+	}
+	*j = AgentRunStatus(v)
+	return nil
+}
+
 // Runtime-neutral agent definition (#96): what the role and the session ask for,
 // never a runtime's own option names. Values are already resolved for the
 // session's runtime (e.g. effort is left out where the runtime takes none).
@@ -275,6 +638,43 @@ func (j *AgentSpec) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "max_turns", 1)
 	}
 	*j = AgentSpec(plain)
+	return nil
+}
+
+type AgentUsage struct {
+	// CostUSD corresponds to the JSON schema field "cost_usd".
+	CostUSD *float64 `json:"cost_usd,omitempty,omitzero"`
+
+	// DurationS corresponds to the JSON schema field "duration_s".
+	DurationS *int `json:"duration_s,omitempty,omitzero"`
+
+	// InputTokens corresponds to the JSON schema field "input_tokens".
+	InputTokens *int `json:"input_tokens,omitempty,omitzero"`
+
+	// OutputTokens corresponds to the JSON schema field "output_tokens".
+	OutputTokens *int `json:"output_tokens,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AgentUsage) UnmarshalJSON(value []byte) error {
+	type Plain AgentUsage
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.CostUSD != nil && 0 > *plain.CostUSD {
+		return fmt.Errorf("field %s: must be >= %v", "cost_usd", 0)
+	}
+	if plain.DurationS != nil && 0 > *plain.DurationS {
+		return fmt.Errorf("field %s: must be >= %v", "duration_s", 0)
+	}
+	if plain.InputTokens != nil && 0 > *plain.InputTokens {
+		return fmt.Errorf("field %s: must be >= %v", "input_tokens", 0)
+	}
+	if plain.OutputTokens != nil && 0 > *plain.OutputTokens {
+		return fmt.Errorf("field %s: must be >= %v", "output_tokens", 0)
+	}
+	*j = AgentUsage(plain)
 	return nil
 }
 
@@ -1506,6 +1906,66 @@ func (j *CallID) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s pattern match: must match %s", "", `^tc_`)
 	}
 	*j = CallID(plain)
+	return nil
+}
+
+// Cancel a run: its turn is interrupted, its session closed, status cancelled. Its
+// branch stays until the thread is cleaned up.
+type CancelAgentInput struct {
+	// Handle corresponds to the JSON schema field "handle".
+	Handle AgentHandle `json:"handle"`
+
+	// Reason corresponds to the JSON schema field "reason".
+	Reason string `json:"reason"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *CancelAgentInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["handle"]; raw != nil && !ok {
+		return fmt.Errorf("field handle in CancelAgentInput: required")
+	}
+	if _, ok := raw["reason"]; raw != nil && !ok {
+		return fmt.Errorf("field reason in CancelAgentInput: required")
+	}
+	type Plain CancelAgentInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Reason)) > 2000 {
+		return fmt.Errorf("field %s length: must be <= %d", "reason", 2000)
+	}
+	*j = CancelAgentInput(plain)
+	return nil
+}
+
+type CancelAgentResult struct {
+	// Status corresponds to the JSON schema field "status".
+	Status AgentRunStatus `json:"status"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *CancelAgentResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in CancelAgentResult: required")
+	}
+	type Plain CancelAgentResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = CancelAgentResult(plain)
 	return nil
 }
 
@@ -4234,6 +4694,47 @@ func (j *FsUnmount) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// With handle: one run's stored result, latest progress and the tail of its
+// output. Without: the thread's runs, filtered by status or group.
+type GetAgentInput struct {
+	// Group corresponds to the JSON schema field "group".
+	Group *AgentGroup `json:"group,omitempty,omitzero"`
+
+	// Handle corresponds to the JSON schema field "handle".
+	Handle *AgentHandle `json:"handle,omitempty,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status []AgentRunStatus `json:"status,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GetAgentInput) UnmarshalJSON(value []byte) error {
+	type Plain GetAgentInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Status != nil && len(plain.Status) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "status", 1)
+	}
+	*j = GetAgentInput(plain)
+	return nil
+}
+
+type GetAgentResult struct {
+	// Agent corresponds to the JSON schema field "agent".
+	Agent *AgentListItem `json:"agent,omitempty,omitzero"`
+
+	// Agents corresponds to the JSON schema field "agents".
+	Agents []AgentListItem `json:"agents,omitempty,omitzero"`
+
+	// The last ~2k characters of the run's output.
+	OutputTail *string `json:"output_tail,omitempty,omitzero"`
+
+	// Result corresponds to the JSON schema field "result".
+	Result *AgentResult `json:"result,omitempty,omitzero"`
+}
+
 // Show a task: instruction, status, dependencies and result.
 type GetTaskInput struct {
 	// TaskID corresponds to the JSON schema field "task_id".
@@ -6461,6 +6962,134 @@ func (j *MemoryWriteResult) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Merge a run's branch (or a branch) into the thread branch, or into another
+// branch. A conflict or failure comes back at once and nothing is moved; for a
+// multi-repository run every repository is merged or none.
+type MergeBranchInput struct {
+	// Default: the thread branch; or a collecting branch.
+	Into *string `json:"into,omitempty,omitzero"`
+
+	// Only this repository; default: every repository the source pushed.
+	Repo *string `json:"repo,omitempty,omitzero"`
+
+	// A run handle (a17) or a branch name.
+	Source string `json:"source"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MergeBranchInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["source"]; raw != nil && !ok {
+		return fmt.Errorf("field source in MergeBranchInput: required")
+	}
+	type Plain MergeBranchInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Into != nil && utf8.RuneCountInString(string(*plain.Into)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "into", 1)
+	}
+	if plain.Into != nil && utf8.RuneCountInString(string(*plain.Into)) > 255 {
+		return fmt.Errorf("field %s length: must be <= %d", "into", 255)
+	}
+	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	if plain.Repo != nil && utf8.RuneCountInString(string(*plain.Repo)) > 300 {
+		return fmt.Errorf("field %s length: must be <= %d", "repo", 300)
+	}
+	if utf8.RuneCountInString(string(plain.Source)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "source", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Source)) > 255 {
+		return fmt.Errorf("field %s length: must be <= %d", "source", 255)
+	}
+	*j = MergeBranchInput(plain)
+	return nil
+}
+
+type MergeBranchResult struct {
+	// Error corresponds to the JSON schema field "error".
+	Error *string `json:"error,omitempty,omitzero"`
+
+	// Conflicting files.
+	Files []string `json:"files,omitempty,omitzero"`
+
+	// Hint corresponds to the JSON schema field "hint".
+	Hint *string `json:"hint,omitempty,omitzero"`
+
+	// CI-gated projects: the result arrives as [Merge <id> · merged|ci_failed].
+	MergeID *string `json:"merge_id,omitempty,omitzero"`
+
+	// The repository that conflicted or failed.
+	Repo *string `json:"repo,omitempty,omitzero"`
+
+	// Repository → the target's new head sha (merged).
+	Repos MergeBranchResultRepos `json:"repos,omitempty,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status MergeBranchResultStatus `json:"status"`
+}
+
+// Repository → the target's new head sha (merged).
+type MergeBranchResultRepos map[string]string
+
+type MergeBranchResultStatus string
+
+const MergeBranchResultStatusCiRunning MergeBranchResultStatus = "ci_running"
+const MergeBranchResultStatusConflict MergeBranchResultStatus = "conflict"
+const MergeBranchResultStatusFailed MergeBranchResultStatus = "failed"
+const MergeBranchResultStatusMerged MergeBranchResultStatus = "merged"
+
+var enumValues_MergeBranchResultStatus = []interface{}{
+	"merged",
+	"conflict",
+	"ci_running",
+	"failed",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MergeBranchResultStatus) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_MergeBranchResultStatus {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_MergeBranchResultStatus, v)
+	}
+	*j = MergeBranchResultStatus(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MergeBranchResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in MergeBranchResult: required")
+	}
+	type Plain MergeBranchResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = MergeBranchResult(plain)
+	return nil
+}
+
 type MergeEntryRef struct {
 	// EntryID corresponds to the JSON schema field "entry_id".
 	EntryID string `json:"entry_id"`
@@ -6487,6 +7116,70 @@ func (j *MergeEntryRef) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = MergeEntryRef(plain)
+	return nil
+}
+
+// Send a message to a run: an idle run starts a new turn (rework, a follow-up), a
+// busy one gets it queued. A completed run goes back to running in the same
+// context and reports again.
+type MessageAgentInput struct {
+	// Attachments corresponds to the JSON schema field "attachments".
+	Attachments AttachmentIds `json:"attachments,omitempty,omitzero"`
+
+	// Handle corresponds to the JSON schema field "handle".
+	Handle AgentHandle `json:"handle"`
+
+	// Text corresponds to the JSON schema field "text".
+	Text string `json:"text"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MessageAgentInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["handle"]; raw != nil && !ok {
+		return fmt.Errorf("field handle in MessageAgentInput: required")
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in MessageAgentInput: required")
+	}
+	type Plain MessageAgentInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Text)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "text", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Text)) > 50000 {
+		return fmt.Errorf("field %s length: must be <= %d", "text", 50000)
+	}
+	*j = MessageAgentInput(plain)
+	return nil
+}
+
+type MessageAgentResult struct {
+	// Status corresponds to the JSON schema field "status".
+	Status AgentRunStatus `json:"status"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MessageAgentResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in MessageAgentResult: required")
+	}
+	type Plain MessageAgentResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = MessageAgentResult(plain)
 	return nil
 }
 
@@ -8631,6 +9324,115 @@ func (j *ReportProgressInput) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be >= %d", "text", 1)
 	}
 	*j = ReportProgressInput(plain)
+	return nil
+}
+
+// Hand in your result: once this turn ends it is delivered to the lead (a run
+// whose turn ends without it hands in its last reply). Run the relevant local
+// checks first and list them in checks.
+type ReportResultInput struct {
+	// Checks corresponds to the JSON schema field "checks".
+	Checks []AgentCheck `json:"checks,omitempty,omitzero"`
+
+	// Structured result; must match the output_schema of the spawn when it gave one.
+	Data interface{} `json:"data,omitempty,omitzero"`
+
+	// Deliverables corresponds to the JSON schema field "deliverables".
+	Deliverables []string `json:"deliverables,omitempty,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status ReportResultInputStatus `json:"status,omitempty,omitzero"`
+
+	// Summary corresponds to the JSON schema field "summary".
+	Summary string `json:"summary"`
+}
+
+type ReportResultInputStatus string
+
+const ReportResultInputStatusCompleted ReportResultInputStatus = "completed"
+const ReportResultInputStatusFailed ReportResultInputStatus = "failed"
+
+var enumValues_ReportResultInputStatus = []interface{}{
+	"completed",
+	"failed",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ReportResultInputStatus) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ReportResultInputStatus {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ReportResultInputStatus, v)
+	}
+	*j = ReportResultInputStatus(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ReportResultInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["summary"]; raw != nil && !ok {
+		return fmt.Errorf("field summary in ReportResultInput: required")
+	}
+	type Plain ReportResultInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if len(plain.Checks) > 50 {
+		return fmt.Errorf("field %s length: must be <= %d", "checks", 50)
+	}
+	if len(plain.Deliverables) > 20 {
+		return fmt.Errorf("field %s length: must be <= %d", "deliverables", 20)
+	}
+	if v, ok := raw["status"]; !ok || v == nil {
+		plain.Status = "completed"
+	}
+	if utf8.RuneCountInString(string(plain.Summary)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "summary", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Summary)) > 4000 {
+		return fmt.Errorf("field %s length: must be <= %d", "summary", 4000)
+	}
+	*j = ReportResultInput(plain)
+	return nil
+}
+
+type ReportResultResult struct {
+	// Ok corresponds to the JSON schema field "ok".
+	Ok bool `json:"ok"`
+
+	// data does not match output_schema: fix it and report again.
+	SchemaError *string `json:"schema_error,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ReportResultResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["ok"]; raw != nil && !ok {
+		return fmt.Errorf("field ok in ReportResultResult: required")
+	}
+	type Plain ReportResultResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ReportResultResult(plain)
 	return nil
 }
 
@@ -11703,6 +12505,262 @@ func (j *SlashCommand) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Start a sub-agent on some node and return its handle at once. agent is the
+// definition: an employee name (dev-3) or a role name (dev); it is not occupied,
+// every call opens a new independent run with its own session and branch
+// (thread/<no>/agent/a<n>, none when read_only). The result arrives later as a
+// message [Agent aN · status] summary: do not wait or poll. Over the concurrency
+// limit the run is queued (status queued, queue_reason). Spawn every independent
+// piece of work in the same turn; the instruction must be self-contained (goal,
+// scope, acceptance, the checks to run).
+type SpawnAgentInput struct {
+	// An employee name (dev-3) or a role name (dev): its spec (runtime, model, node,
+	// prompt) is copied into the run.
+	Agent string `json:"agent"`
+
+	// Attachments corresponds to the JSON schema field "attachments".
+	Attachments AttachmentIds `json:"attachments,omitempty,omitzero"`
+
+	// Group corresponds to the JSON schema field "group".
+	Group *AgentGroup `json:"group,omitempty,omitzero"`
+
+	// Structured input, added to the first message.
+	Inputs *SpawnAgentInputInputs `json:"inputs,omitempty,omitzero"`
+
+	// Self-contained: goal, scope, acceptance criteria, the local checks to run.
+	Instruction string `json:"instruction"`
+
+	// Model of this run; default: the definition's.
+	Model *string `json:"model,omitempty,omitzero"`
+
+	// JSON Schema that report_result data must match.
+	OutputSchema *json.RawMessage `json:"output_schema,omitempty,omitzero"`
+
+	// No branch, the base is checked out read-only (research, a second look at
+	// another run's work).
+	ReadOnly bool `json:"read_only,omitempty,omitzero"`
+
+	// Repositories to check out and their base; default: every repository of the
+	// thread on the thread branch.
+	Repos []SpawnAgentInputReposElem `json:"repos,omitempty,omitzero"`
+
+	// One agent of the definition's role (a role agent id like codex-2, or a runtime:
+	// claude, codex, antigravity); default: the definition's.
+	RuntimeAgent *string `json:"runtime_agent,omitempty,omitzero"`
+
+	// After this you are told; a quarter of it later the run is cancelled as
+	// timed_out.
+	TimeoutMin int `json:"timeout_min,omitempty,omitzero"`
+
+	// Short title shown on the run's card.
+	Title *string `json:"title,omitempty,omitzero"`
+}
+
+// Structured input, added to the first message.
+type SpawnAgentInputInputs struct {
+	// Deliverables corresponds to the JSON schema field "deliverables".
+	Deliverables []string `json:"deliverables,omitempty,omitzero"`
+
+	// Files corresponds to the JSON schema field "files".
+	Files []string `json:"files,omitempty,omitzero"`
+
+	// Runs whose result summary and branch are handed over.
+	FromAgents []AgentHandle `json:"from_agents,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SpawnAgentInputInputs) UnmarshalJSON(value []byte) error {
+	type Plain SpawnAgentInputInputs
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if len(plain.Deliverables) > 20 {
+		return fmt.Errorf("field %s length: must be <= %d", "deliverables", 20)
+	}
+	if len(plain.Files) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "files", 100)
+	}
+	if len(plain.FromAgents) > 20 {
+		return fmt.Errorf("field %s length: must be <= %d", "from_agents", 20)
+	}
+	*j = SpawnAgentInputInputs(plain)
+	return nil
+}
+
+type SpawnAgentInputReposElem struct {
+	// The thread branch (default), another run's handle or branch (a soft dependency)
+	// or a sha.
+	Base *string `json:"base,omitempty,omitzero"`
+
+	// Repo corresponds to the JSON schema field "repo".
+	Repo string `json:"repo"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SpawnAgentInputReposElem) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["repo"]; raw != nil && !ok {
+		return fmt.Errorf("field repo in SpawnAgentInputReposElem: required")
+	}
+	type Plain SpawnAgentInputReposElem
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Base != nil && utf8.RuneCountInString(string(*plain.Base)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "base", 1)
+	}
+	if plain.Base != nil && utf8.RuneCountInString(string(*plain.Base)) > 255 {
+		return fmt.Errorf("field %s length: must be <= %d", "base", 255)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "repo", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Repo)) > 300 {
+		return fmt.Errorf("field %s length: must be <= %d", "repo", 300)
+	}
+	*j = SpawnAgentInputReposElem(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SpawnAgentInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["agent"]; raw != nil && !ok {
+		return fmt.Errorf("field agent in SpawnAgentInput: required")
+	}
+	if _, ok := raw["instruction"]; raw != nil && !ok {
+		return fmt.Errorf("field instruction in SpawnAgentInput: required")
+	}
+	type Plain SpawnAgentInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Agent)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "agent", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Agent)) > 64 {
+		return fmt.Errorf("field %s length: must be <= %d", "agent", 64)
+	}
+	if utf8.RuneCountInString(string(plain.Instruction)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "instruction", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Instruction)) > 50000 {
+		return fmt.Errorf("field %s length: must be <= %d", "instruction", 50000)
+	}
+	if plain.Model != nil && utf8.RuneCountInString(string(*plain.Model)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "model", 1)
+	}
+	if plain.Model != nil && utf8.RuneCountInString(string(*plain.Model)) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "model", 100)
+	}
+	if v, ok := raw["read_only"]; !ok || v == nil {
+		plain.ReadOnly = false
+	}
+	if len(plain.Repos) > 20 {
+		return fmt.Errorf("field %s length: must be <= %d", "repos", 20)
+	}
+	if plain.RuntimeAgent != nil && utf8.RuneCountInString(string(*plain.RuntimeAgent)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "runtime_agent", 1)
+	}
+	if plain.RuntimeAgent != nil && utf8.RuneCountInString(string(*plain.RuntimeAgent)) > 64 {
+		return fmt.Errorf("field %s length: must be <= %d", "runtime_agent", 64)
+	}
+	if v, ok := raw["timeout_min"]; !ok || v == nil {
+		plain.TimeoutMin = 120
+	}
+	if 1440 < plain.TimeoutMin {
+		return fmt.Errorf("field %s: must be <= %v", "timeout_min", 1440)
+	}
+	if 5 > plain.TimeoutMin {
+		return fmt.Errorf("field %s: must be >= %v", "timeout_min", 5)
+	}
+	if plain.Title != nil && utf8.RuneCountInString(string(*plain.Title)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "title", 1)
+	}
+	if plain.Title != nil && utf8.RuneCountInString(string(*plain.Title)) > 80 {
+		return fmt.Errorf("field %s length: must be <= %d", "title", 80)
+	}
+	*j = SpawnAgentInput(plain)
+	return nil
+}
+
+type SpawnAgentResult struct {
+	// Branch corresponds to the JSON schema field "branch".
+	Branch *string `json:"branch,omitempty,omitzero"`
+
+	// Handle corresponds to the JSON schema field "handle".
+	Handle AgentHandle `json:"handle"`
+
+	// Node corresponds to the JSON schema field "node".
+	Node *string `json:"node,omitempty,omitzero"`
+
+	// Why it waits, e.g. 项目并发已满 6/6.
+	QueueReason *string `json:"queue_reason,omitempty,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status SpawnAgentResultStatus `json:"status"`
+}
+
+type SpawnAgentResultStatus string
+
+const SpawnAgentResultStatusQueued SpawnAgentResultStatus = "queued"
+const SpawnAgentResultStatusStarting SpawnAgentResultStatus = "starting"
+
+var enumValues_SpawnAgentResultStatus = []interface{}{
+	"starting",
+	"queued",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SpawnAgentResultStatus) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_SpawnAgentResultStatus {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_SpawnAgentResultStatus, v)
+	}
+	*j = SpawnAgentResultStatus(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SpawnAgentResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["handle"]; raw != nil && !ok {
+		return fmt.Errorf("field handle in SpawnAgentResult: required")
+	}
+	if _, ok := raw["status"]; raw != nil && !ok {
+		return fmt.Errorf("field status in SpawnAgentResult: required")
+	}
+	type Plain SpawnAgentResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = SpawnAgentResult(plain)
+	return nil
+}
+
 // The session's ssh-agent needs a certificate for its in-memory key
 // (remote-servers.md §4.2–4.5). Unreliable, req_id; the console checks the session
 // belongs to this node with this open_gen (§2.3) and answers ssh.cert_response.
@@ -13195,6 +14253,98 @@ func (j *UsageWindow) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "window_minutes", 0)
 	}
 	*j = UsageWindow(plain)
+	return nil
+}
+
+// Returns at once: once every listed run (or every run of the group) has a result
+// you get one combined message instead of one per run. Does not hold your turn.
+type WaitAgentsInput struct {
+	// Group corresponds to the JSON schema field "group".
+	Group *AgentGroup `json:"group,omitempty,omitzero"`
+
+	// Handles corresponds to the JSON schema field "handles".
+	Handles []AgentHandle `json:"handles,omitempty,omitzero"`
+}
+
+type WaitAgentsInput_0 map[string]interface{}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *WaitAgentsInput_0) UnmarshalJSON(value []byte) error {
+	type Plain WaitAgentsInput_0
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = WaitAgentsInput_0(plain)
+	return nil
+}
+
+type WaitAgentsInput_1 map[string]interface{}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *WaitAgentsInput_1) UnmarshalJSON(value []byte) error {
+	type Plain WaitAgentsInput_1
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = WaitAgentsInput_1(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *WaitAgentsInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	var waitAgentsInput_0 WaitAgentsInput_0
+	var waitAgentsInput_1 WaitAgentsInput_1
+	var errs []error
+	if err := waitAgentsInput_0.UnmarshalJSON(value); err != nil {
+		errs = append(errs, err)
+	}
+	if err := waitAgentsInput_1.UnmarshalJSON(value); err != nil {
+		errs = append(errs, err)
+	}
+	if len(errs) == 2 {
+		return fmt.Errorf("all validators failed: %s", errors.Join(errs...))
+	}
+	type Plain WaitAgentsInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = WaitAgentsInput(plain)
+	return nil
+}
+
+type WaitAgentsResult struct {
+	// Already final: their results are in the combined message too.
+	Done []AgentHandle `json:"done"`
+
+	// Waiting corresponds to the JSON schema field "waiting".
+	Waiting []AgentHandle `json:"waiting"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *WaitAgentsResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["done"]; raw != nil && !ok {
+		return fmt.Errorf("field done in WaitAgentsResult: required")
+	}
+	if _, ok := raw["waiting"]; raw != nil && !ok {
+		return fmt.Errorf("field waiting in WaitAgentsResult: required")
+	}
+	type Plain WaitAgentsResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = WaitAgentsResult(plain)
 	return nil
 }
 

@@ -54,6 +54,8 @@ func PathsOf(e core.Employee, t *core.Thread) Paths {
 		return Paths{Cwd: path.Join(root, "coordinator")}
 	case e.Tier == "lead":
 		return Paths{Cwd: path.Join(root, "threads", fmt.Sprint(t.No), "lead"), Branch: t.Branch}
+	case e.IsRun(): // a sub-agent run: its own worktree; no branch when read-only
+		return Paths{Cwd: path.Join(root, "threads", fmt.Sprint(t.No), "agent", e.Run.Handle), Branch: e.Run.Branch}
 	}
 	return Paths{Cwd: path.Join(root, "threads", fmt.Sprint(t.No), e.Name), Branch: MemberBranch(t.No, e.Name)}
 }
@@ -77,6 +79,9 @@ func sharedGitDirs(projectID string, repos []string) []string {
 	}
 	return out
 }
+
+// RunBranch is a sub-agent run's one-off branch thread/<no>/agent/a<n>.
+func RunBranch(threadNo int, handle string) string { return MemberBranch(threadNo, "agent/"+handle) }
 
 // MemberBranch is a member's branch thread/<no>/<name>.
 func MemberBranch(threadNo int, name string) string {

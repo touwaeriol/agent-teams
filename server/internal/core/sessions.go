@@ -22,14 +22,15 @@ func LockSession(ctx context.Context, tx *Tx, id string) (AgentSession, error) {
 	return take[AgentSession](sessions(ctx, tx).Clauses(ForUpdate).Where("id = ?", id))
 }
 
-// LiveSession returns the employee's session that is not closed.
-func LiveSession(ctx context.Context, q DB, employeeID string) (AgentSession, error) {
-	return take[AgentSession](sessions(ctx, q).Where("employee_id = ? AND state <> 'closed'", employeeID))
+// LiveSession returns the subject's session that is not closed. subjectID is an employee id
+// (em_…) or a run id (ar_…, a run's Subject): the two never collide.
+func LiveSession(ctx context.Context, q DB, subjectID string) (AgentSession, error) {
+	return take[AgentSession](sessions(ctx, q).Where("(employee_id = ? OR run_id = ?) AND state <> 'closed'", subjectID, subjectID))
 }
 
-// LatestSession returns the employee's most recent session (closed or not).
-func LatestSession(ctx context.Context, q DB, employeeID string) (AgentSession, error) {
-	return take[AgentSession](sessions(ctx, q).Where("employee_id = ?", employeeID).Order("opened_at DESC"))
+// LatestSession returns the subject's most recent session (closed or not), as LiveSession.
+func LatestSession(ctx context.Context, q DB, subjectID string) (AgentSession, error) {
+	return take[AgentSession](sessions(ctx, q).Where("employee_id = ? OR run_id = ?", subjectID, subjectID).Order("opened_at DESC"))
 }
 
 // NodeLiveSessions lists the sessions that are not closed on a node.
@@ -44,7 +45,8 @@ func ActiveSessionCount(ctx context.Context, q DB, nodeID string) (int, error) {
 
 // NewSession is what InsertSession stores.
 type NewSession struct {
-	EmployeeID     string
+	EmployeeID     string  // '' when RunID is set
+	RunID          *string // a sub-agent run's session
 	NodeID         string
 	Runtime        string
 	Cwd            string
@@ -56,7 +58,7 @@ type NewSession struct {
 // InsertSession creates a logical session at open_gen 1.
 func InsertSession(ctx context.Context, tx *Tx, n NewSession) (AgentSession, error) {
 	id := NewID("s")
-	err := tx.Gorm(ctx).Table("at_agent_sessions").Create(map[string]any{"id": id, "employee_id": n.EmployeeID,
+	err := tx.Gorm(ctx).Table("at_agent_sessions").Create(map[string]any{"id": id, "employee_id": nilIfEmpty(n.EmployeeID), "run_id": n.RunID,
 		"node_id": n.NodeID, "runtime": n.Runtime, "cwd": n.Cwd, "branch": n.Branch, "state": "opening", "open_gen": 1,
 		"permission_mode": n.PermissionMode, "thread_id": n.ThreadID}).Error
 	if err != nil {
@@ -164,7 +166,8 @@ func TouchSessionEvent(ctx context.Context, tx *Tx, id string, eventNo int64) (b
 	return res.RowsAffected > 0, res.Error
 }
 
-// SessionContext is a session with its employee and the project owner.
+// SessionContext is a session with its employee (a run's Subject for a run's session) and the
+// project owner.
 type SessionContext struct {
 	Session  AgentSession
 	Employee Employee
@@ -176,6 +179,11 @@ func SessionContextOf(ctx context.Context, q DB, sessionID string) (SessionConte
 	var sc SessionContext
 	var err error
 	if sc.Session, err = SessionByID(ctx, q, sessionID); err != nil {
+		return sc, err
+	}
+	if sc.Session.RunID != nil { // a sub-agent run's session runs as the run's Subject
+		run, err := take[AgentRun](agentRuns(ctx, q).Where("id = ?", *sc.Session.RunID))
+		sc.Employee, sc.OwnerID = run.Subject(), run.UserID
 		return sc, err
 	}
 	if sc.Employee, err = EmployeeByID(ctx, q, sc.Session.EmployeeID); err != nil {
