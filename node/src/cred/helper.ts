@@ -82,7 +82,7 @@ export function parseCredentialInput(text: string): Record<string, string> {
  * cached token for this session and repository, so the next get asks the console again;
  * store is ignored (nothing is ever written).
  */
-export async function gitCredentialMain(args: Record<string, string>, op: string, stdin: string): Promise<{ out: string; code: number }> {
+export async function gitCredentialMain(args: Record<string, string>, op: string, stdin: string): Promise<{ out: string; code: number; err?: string }> {
   if (op !== "get" && op !== "erase") return { out: "", code: 0 };
   const input = parseCredentialInput(stdin);
   // git asks only for the URL prefixes gitCredentialEnv configured (github.com, standalone repositories' HTTPS hosts).
@@ -92,8 +92,14 @@ export async function gitCredentialMain(args: Record<string, string>, op: string
     return { out: "", code: 0 };
   }
   const reply = await askSocket(args.socket!, { session: args.session!, secret: args.secret!, host: input.host, path: input.path ?? "" }, 40_000);
-  if (!reply.ok) return { out: "quit=1\n", code: 0 };
+  if (!reply.ok) return { out: "quit=1\n", code: 0, err: credentialError(input.host, reply.error) };
   return { out: `username=${reply.username}\npassword=${reply.password}\n`, code: 0 };
+}
+
+/** Why git got no credential, for its stderr (git itself only says it could not read a username). */
+function credentialError(host: string, error = ""): string {
+  const why = error === "unknown session" ? "这个 shell 的会话凭证已失效（守护进程重启或会话重开过），在新的命令里重试即可" : error;
+  return `agent-teams: 拿不到 ${host} 的凭证：${why}\n`;
 }
 
 export interface SocketReply {

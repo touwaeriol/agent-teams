@@ -72,6 +72,7 @@ async function gitCredential(argv: string[]): Promise<number> {
   const stdin = op === "get" ? readFileSync(0, "utf8") : "";
   const r = await gitCredentialMain(args, op, stdin);
   process.stdout.write(r.out);
+  if (r.err) process.stderr.write(r.err);
   return r.code;
 }
 
