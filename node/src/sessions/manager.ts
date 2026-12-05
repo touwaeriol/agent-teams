@@ -454,13 +454,14 @@ export class SessionManager implements SessionHost {
 
   private async alreadyDelivered(s: Session, msgId: string): Promise<boolean> {
     if (!s.checkTranscript) return false;
-    s.checkTranscript = false;
     const scratch = !s.driver;
     const driver = s.driver ?? this.d.createDriver(s.spec, s.absCwd, s).driver;
     const found = await driver.deliveredMsgIds?.([msgId]).catch(() => new Set<string>());
     // A driver built only to read the transcript never starts: drop what it set up (SSH agent).
     if (scratch && !s.driver) this.d.onDriverGone?.(s.id);
-    return found?.has(msgId) ?? false;
+    const seen = found?.has(msgId) ?? false;
+    if (!seen) s.checkTranscript = false;
+    return seen;
   }
 
   private setAnchor(s: Session, anchor: string): void {
