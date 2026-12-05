@@ -216,7 +216,7 @@ describe("Settings · 工作流程 · 从模板新建", () => {
 describe("Project settings · 高级 · 工作流程", () => {
   const project = (enabled: string[], disabled: string[]) => ({
     id: "p1", name: "Agent", merge_policy: "pr", workflows_enabled: enabled, workflows_disabled: disabled,
-    delivery: { approval_routing: "lead_first", lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash", ci: { mode: "checks", required: [], appear_timeout_s: 300, timeout_s: 3600, on_missing: "pass" } },
+    delivery: { lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash", ci: { mode: "checks", required: [], appear_timeout_s: 300, timeout_s: 3600, on_missing: "pass" } },
   });
 
   it("ticks flows on by default, marks the others 需手动启用 and stores only the adjustments", async () => {

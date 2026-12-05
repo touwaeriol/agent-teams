@@ -2257,14 +2257,6 @@
       "Delivery": {
         "additionalProperties": false,
         "properties": {
-          "approval_routing": {
-            "description": "lead_first: the thread lead decides permission requests and asks the user when unsure; user: every request asks the user",
-            "enum": [
-              "lead_first",
-              "user"
-            ],
-            "type": "string"
-          },
           "approval_timeout_s": {
             "format": "int64",
             "type": [
@@ -2303,7 +2295,6 @@
           "merge_method",
           "approval_timeout_s",
           "notify_on_ask",
-          "approval_routing",
           "lead_review_timeout_s"
         ],
         "type": "object"
@@ -2311,13 +2302,6 @@
       "DeliveryPatch": {
         "additionalProperties": false,
         "properties": {
-          "approval_routing": {
-            "enum": [
-              "lead_first",
-              "user"
-            ],
-            "type": "string"
-          },
           "approval_timeout_s": {
             "format": "int64",
             "minimum": 0,

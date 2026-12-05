@@ -249,7 +249,6 @@ ALTER TABLE at_projects
     --  "ci":{"mode":"checks","required":[],"appear_timeout_s":300,"timeout_s":3600,"on_missing":"pass"},
     --  "merge_method":"squash","approval_timeout_s":null,
     --  "notify_on_ask":true,            -- “成员提问时通知我”
-    --  "approval_routing":"lead_first", -- 审批方式：lead_first | user（architecture.md §9.2）
     --  "lead_review_timeout_s":120}     -- 组长判断时限
     -- 讨论串开出 PR 后怎么收尾看 merge_policy（00250，architecture.md §8.4）：
     --   pr（默认）PR 的 check 通过即 done，PR 留给人合并；auto check 通过后按 merge_method 自动合并；manual 等用户验收
@@ -1016,7 +1015,7 @@ CREATE TABLE at_shared_uploads (            -- 进行中的共享文件上传（
     uploader_id TEXT REFERENCES at_employees(id) ON DELETE SET NULL,
     uploader_thread_id TEXT REFERENCES at_threads(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now());
-ALTER TABLE at_tasks ADD COLUMN attachments JSONB NOT NULL DEFAULT '[]';   -- assign_task 带的附件
+ALTER TABLE at_tasks ADD COLUMN attachments JSONB NOT NULL DEFAULT '[]';   -- assign_task 带的附件（只读历史，#119 起 run 的附件在 at_agent_runs.attachments）
 CREATE TABLE at_blob_deletions (            -- 待删对象：删行的事务提交后由 blobgc 删，失败退避重试
     key TEXT PRIMARY KEY, prefix BOOLEAN NOT NULL DEFAULT false,            -- prefix = 删整个前缀（删项目）
     attempts INT NOT NULL DEFAULT 0, last_error TEXT,

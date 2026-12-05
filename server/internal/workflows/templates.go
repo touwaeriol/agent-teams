@@ -5,8 +5,8 @@ import "github.com/touwaeriol/agent-teams/server/internal/msg"
 // Template is a built-in flow a user can add as is or start from (docs/v2/workflows.md 内置模板).
 // Its texts are message keys (Chinese); the web app translates them into the user's language
 // before saving. Steps name no member role (the lead decides who does each one); the lead's own
-// steps (decisions, merging, wrapping up) are role lead. No step duplicates the platform's review
-// gate, which reviews every task.
+// steps (decisions, merging, wrapping up) are role lead. The platform does not review: the lead's
+// merge step spawns read-only sub-agents to review when it needs to.
 type Template struct {
 	Key              string     `json:"key" doc:"feature / bugfix / research / security"`
 	Name             string     `json:"name"`

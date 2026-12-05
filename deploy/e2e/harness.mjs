@@ -30,9 +30,6 @@ export function roleBody(r, i, model) {
     sort: i, ...r };
 }
 
-/** The runs answer approval cards themselves, so they go straight to the user (not the lead first). */
-export const ASK_ME = { approval_routing: "user" };
-
 export function installDaemon(base, nodeDir) {
   const pkg = join(nodeDir, "pkg");
   if (existsSync(join(pkg, "node_modules"))) return pkg;

@@ -10,7 +10,7 @@ export const me = {
 const delivery = {
   gates: { review: true, decision: true, merge_queue: true },
   ci: { mode: "checks", required: [], appear_timeout_s: 300, timeout_s: 3600, on_missing: "pass" },
-  merge_method: "squash", approval_timeout_s: null, notify_on_ask: true, allow_workflow_edits: false, approval_routing: "lead_first", lead_review_timeout_s: 120,
+  merge_method: "squash", approval_timeout_s: null, notify_on_ask: true, allow_workflow_edits: false, lead_review_timeout_s: 120,
 };
 
 const project = (id, name, extra = {}) => ({
