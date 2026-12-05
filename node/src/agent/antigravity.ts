@@ -7,8 +7,9 @@ import { unsupported } from "./unsupported.js";
 
 export function translateAntigravity(a: AgentSpec): RuntimeTranslation<AntigravitySessionOptions> {
   const readOnly = a.profile === "read_only";
-  // read_only sessions are held by agy's own deny rules; their permission requests are allowed, as a bypass writer's.
-  const auto = readOnly || a.mode === "bypassPermissions";
+  // read_only sessions are held by agy's own deny rules, and the coordinator's every non-platform tool
+  // is refused by the daemon (deny_non_platform_tools); their permission requests are allowed, as a bypass writer's.
+  const auto = readOnly || a.profile === "coordinator" || a.mode === "bypassPermissions";
   const effort = effortOf(a);
   const options: AntigravitySessionOptions = { model: a.model, system_append: a.instructions, read_only: readOnly, approval: auto ? "auto" : "ask", ...(effort ? { effort } : {}) };
   return { options, unsupported: unsupported(a, ["builtin_tools", "allowed_tools", "disallowed_tools", "max_turns"]) };

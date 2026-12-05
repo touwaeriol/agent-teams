@@ -40,6 +40,8 @@ function expected(fx: Fixture): Record<string, unknown> {
     const config = { ...(legacy.config as object), ...switchesOff(fx.agent) };
     if (Object.keys(config).length) legacy.config = config;
   }
+  // 4. The Codex coordinator: every feature but the checklist switched off (only the platform's tools left).
+  if (rt === "codex" && fx.agent.profile === "coordinator") legacy.config = { ...(legacy.config as object), ...switchesOff({ ...fx.agent, builtin_tools: { mode: "allow", tools: [] } }) };
   // 3. Effort (Antigravity): the legacy block has none; the translator sets the session's thought level.
   if (rt === "antigravity" && fx.agent.effort) legacy.effort = fx.agent.effort;
   // 2. Skills (Codex, Antigravity): no skill text in the instructions.
@@ -98,6 +100,15 @@ describe("intended differences are explicit", () => {
       expect(c.tools).toEqual(fx.legacy.claude!.tools);
       expect(c.all_tools).toBeUndefined();
     }
+  });
+
+  it("the Codex coordinator runs in the read-only sandbox with no shell, web search or sub-agents; agy's asks no cards", () => {
+    const c = translate(openOf(get("codex-coordinator.json"))).codex!;
+    expect([c.sandbox, c.approval_policy]).toEqual(["read-only", "never"]);
+    expect(c.config).toEqual({ "features.shell_tool": false, "features.unified_exec": false, "features.view_image": false, web_search: "disabled",
+      "agents.enabled": false, "features.image_generation": false, "features.js_repl": false });
+    const a = translate(openOf(get("antigravity-coordinator-memory.json"))).antigravity!;
+    expect([a.approval, a.read_only]).toEqual(["auto", false]);
   });
 
   it("Codex builtin_tools deny switches the named features off", () => {

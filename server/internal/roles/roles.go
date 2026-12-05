@@ -328,7 +328,7 @@ func validateOne(path string, r *store.Role, c Context) []Problem {
 }
 
 // agentProblems checks the role's agent configurations: how many, at least one enabled, each
-// one's runtime (tierAllows), model and nodes, and that some enabled one can be placed on a
+// one's runtime, model and nodes, and that some enabled one can be placed on a
 // node (isolation). Paths are like roles[2].agents[1].node_ids.
 func agentProblems(path string, r *store.Role, nodes map[string]store.Node) []Problem {
 	switch {
@@ -339,7 +339,7 @@ func agentProblems(path string, r *store.Role, nodes map[string]store.Node) []Pr
 	}
 	var out []Problem
 	for j, a := range r.Agents {
-		out = append(out, agentOneProblems(fmt.Sprintf("%s[%d]", path, j), r.Tier, a, nodes)...)
+		out = append(out, agentOneProblems(fmt.Sprintf("%s[%d]", path, j), a, nodes)...)
 	}
 	if len(out) > 0 {
 		return out
@@ -347,14 +347,12 @@ func agentProblems(path string, r *store.Role, nodes map[string]store.Node) []Pr
 	return placeProblems(path, r, nodes)
 }
 
-func agentOneProblems(path, tier string, a store.RoleAgent, nodes map[string]store.Node) []Problem {
+func agentOneProblems(path string, a store.RoleAgent, nodes map[string]store.Node) []Problem {
 	var out []Problem
-	switch {
-	case !runtimes.Valid(a.Runtime):
+	// Every tier may pick every runtime: what a runtime only holds a coordinator or a lead to as far
+	// as it can is a caveat on the role (web lib/runtimes.ts), not a refusal.
+	if !runtimes.Valid(a.Runtime) {
 		out = append(out, prob(path+".runtime", "runtime 只能是 {runtimes}", "runtimes", strings.Join(runtimes.IDs(), " / ")))
-	case !tierAllows(tier, a.Runtime):
-		rule := tierRuntimes[tier]
-		out = append(out, prob(path+".runtime", rule.problem, "runtimes", runtimes.Titles(rule.can)))
 	}
 	// Typed by hand for every tier: '' follows the project setting and then the built-in default
 	// (orchestrator.Model); otherwise only the id's format is checked, there is no list.
@@ -365,22 +363,6 @@ func agentOneProblems(path, tier string, a store.RoleAgent, nodes map[string]sto
 		out = append(out, prob(path+".node_ids", "候选节点不存在或不属于你：{id}", "id", a.NodeIDs[i]))
 	}
 	return out
-}
-
-// tierRuntimes: the tiers limited to some runtimes, by capability (members run on any).
-var tierRuntimes = map[string]struct {
-	can     func(runtimes.Runtime) bool
-	problem string
-}{
-	Coordinator: {func(r runtimes.Runtime) bool { return r.CanCoordinate }, msg.K("统筹只能用 {runtimes}")},
-	Lead:        {func(r runtimes.Runtime) bool { return r.CanLead }, msg.K("组长只能用 {runtimes}")},
-}
-
-// tierAllows reports whether a role of tier may run on rt: the coordinator only on CanCoordinate
-// runtimes, thread leads on CanLead ones, members on any. The one place the tier rule lives.
-func tierAllows(tier, rt string) bool {
-	rule, limited := tierRuntimes[tier]
-	return !limited || rule.can(runtimes.Of(rt))
 }
 
 // placeProblems: when no enabled agent can be placed (its runtime needs isolation and its

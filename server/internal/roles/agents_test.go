@@ -93,8 +93,8 @@ func TestLegacyEdit(t *testing.T) {
 	}
 }
 
-// TestAgentValidation: problems name the agent (roles[i].agents[j].field); tiers keep to their runtimes (tierAllows)
-// runtimes; at least one enabled agent; isolation only refuses when no enabled agent is placeable.
+// TestAgentValidation: problems name the agent (roles[i].agents[j].field); every tier may pick every
+// runtime (the lead's Codex agent passes); at least one enabled agent; isolation only refuses when no enabled agent is placeable.
 func TestAgentValidation(t *testing.T) {
 	roles := Defaults(looks)
 	roles[1].Agents = append(roles[1].Agents, store.RoleAgent{Runtime: Codex, Enabled: false})
@@ -107,7 +107,7 @@ func TestAgentValidation(t *testing.T) {
 	)
 	Normalize(roles, looks)
 	got := problemPaths(Validate(roles, Context{Nodes: nodes(), Looks: looks}))
-	want := "roles[1].agents[1].runtime roles[3].agents[0].model roles[3].agents[1].runtime roles[3].agents[1].node_ids roles[4].agents roles[5].agents[0].node_ids"
+	want := "roles[3].agents[0].model roles[3].agents[1].runtime roles[3].agents[1].node_ids roles[4].agents roles[5].agents[0].node_ids"
 	if got != want {
 		t.Fatalf("problems\n got %s\nwant %s", got, want)
 	}
