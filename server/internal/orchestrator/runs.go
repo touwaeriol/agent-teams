@@ -192,7 +192,7 @@ func (o *Orchestrator) runLost(ctx context.Context, tx *core.Tx, run core.AgentR
 
 // Kinds RunLost is called with.
 const (
-	RunLostNoNode  = "no_node"        // no node can (re)open its session
+	RunLostNoNode  = "node_lost"      // no node can (re)open its session
 	RunLostPrepare = "prepare_failed" // its worktree could not be prepared
 )
 
