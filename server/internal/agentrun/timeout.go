@@ -50,14 +50,16 @@ func (e *Engine) queueTimeout(ctx context.Context, tx *core.Tx, run core.AgentRu
 	}
 	at := due
 	if stage == stageCancel {
-		at = e.Now().Add(grace(run))
+		at = e.Now().Add(e.grace(run))
 	}
 	return e.jobs.InsertTx(ctx, sqlTx, timeoutArgs{UserID: run.UserID, RunID: run.ID, Stage: stage, Due: due.UTC()},
 		&river.InsertOpts{ScheduledAt: at, MaxAttempts: 5, UniqueOpts: river.UniqueOpts{ByArgs: true}})
 }
 
 // grace is how long after the warning a run is cancelled.
-func grace(run core.AgentRun) time.Duration { return time.Duration(run.TimeoutMin) * time.Minute / 4 }
+func (e *Engine) grace(run core.AgentRun) time.Duration {
+	return time.Duration(run.TimeoutMin) * e.Minute / 4
+}
 
 func (e *Engine) timeout(ctx context.Context, tx *core.Tx, a timeoutArgs) error {
 	run, err := core.LockAgentRun(ctx, tx, a.UserID, a.RunID)
@@ -78,7 +80,7 @@ func (e *Engine) timeout(ctx context.Context, tx *core.Tx, a timeoutArgs) error 
 		return err
 	}
 	text := fmt.Sprintf("[Agent %s · 超时提醒] 已运行 %d 分钟，%d 分钟后平台会自动取消（timed_out）。还在正常推进就不用管；不需要了就 cancel_agent(%q)。",
-		run.Handle, run.TimeoutMin, int(grace(run).Minutes()), run.Handle)
+		run.Handle, run.TimeoutMin, run.TimeoutMin/4, run.Handle)
 	if err := e.notifyLead(ctx, tx, t, run, text); err != nil {
 		return err
 	}

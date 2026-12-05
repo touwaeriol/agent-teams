@@ -230,7 +230,8 @@ func (e *Engine) tryStart(ctx context.Context, tx *core.Tx, p store.Project, run
 // queue with the reason. from is the status a start leaves (queued, or interrupted for a reopen).
 func (e *Engine) start(ctx context.Context, tx *core.Tx, run core.AgentRun, from string) (core.AgentRun, error) {
 	none := ""
-	due := e.Now().Add(time.Duration(run.TimeoutMin) * time.Minute) // the timeout runs from the start
+	// The timeout runs from the start; microseconds, as stored, so the job recognizes its start.
+	due := e.Now().Add(time.Duration(run.TimeoutMin) * e.Minute).Truncate(time.Microsecond)
 	run, err := e.set(ctx, tx, run, core.RunStarting, core.RunChange{QueueReason: &none, TimeoutAt: &due})
 	if err != nil {
 		return run, err
