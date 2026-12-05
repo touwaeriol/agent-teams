@@ -49,9 +49,14 @@
 | attempts / error_kind / progress / usage | 平台重试次数、失败原因、最近 report_progress、用量汇总 |
 | created_at / started_at / finished_at / updated_at | |
 
-索引：`at_agent_runs_active (project_id, thread_id, created_at) WHERE status 活跃`（并发计数和排队顺序），`at_agent_runs_undelivered (thread_id) WHERE delivered_at IS NULL AND 终态`（补投）。
+两组状态（别混用）：
 
-项目设置（`at_projects`，和 pinned、merge_policy 一样是普通列）：`agent_runs_per_thread INT DEFAULT 8`（单讨论串上限），`store.Project.AgentRunsPerThread` 已读出。没有子代理开关。**项目上限 = 项目编制合计**（`at_roles` 里各成员岗位 count 之和），不存列，由 agentrun 计算。
+- **占名额** `core.RunBusy` = starting / running / interrupted：`ActiveRunCounts` 和 Kick 判断并发只数它们，queued 不占名额。
+- **未结束** `core.RunOpen` = 占名额 + queued：Blocker、ThreadEnded、`RunFinal` 用它。
+
+索引：`at_agent_runs_active (project_id, thread_id, created_at) WHERE status 未结束`（计数和排队顺序），`at_agent_runs_undelivered (thread_id) WHERE delivered_at IS NULL AND 终态`（补投）。
+
+项目设置（`at_projects`，和 pinned、merge_policy 一样是普通列）：`agent_runs_per_thread INT DEFAULT 8`（单讨论串同时占名额的 run 上限，超出的排队），`store.Project.AgentRunsPerThread` 已读出。没有子代理开关。**项目上限 = 项目编制合计**（`at_roles` 里各成员岗位 count 之和），不存列，由 agentrun 计算。
 
 状态机（`core.runMoves`，`SetAgentRunStatus` 校验，非法迁移或状态已变返回 `core.ErrConflict`）：
 
@@ -64,7 +69,7 @@ completed   → running | starting(会话已关，message_agent 重开)
 终态：completed failed cancelled timed_out（completed 可以被 message_agent 拉回）
 ```
 
-`SetAgentRunStatus` 顺带：进入 starting/running 时 `started_at = COALESCE(started_at, now())`；进入终态写 `finished_at`；从终态回到活跃时清空 `finished_at`、`delivered_at`。可选写入 `RunChange{NodeID, SessionID, QueueReason, Result, ErrorKind, Progress, TimeoutAt, Attempt}`。
+`SetAgentRunStatus` 顺带：进入 starting/running 时 `started_at = COALESCE(started_at, now())`；进入终态写 `finished_at`；回到 queued 时清空 `timeout_at`（超时从进入 starting 起算，排队时间不算，所以 queued 不会超时、状态机里也没有 queued → timed_out）；从终态回到活跃时清空 `finished_at`、`delivered_at`。可选写入 `RunChange{NodeID, SessionID, QueueReason, Result, ErrorKind, Progress, TimeoutAt, Attempt}`。
 
 core 读写函数（都已实现并有测试）：
 
@@ -73,8 +78,8 @@ func InsertAgentRun(ctx, tx *Tx, n NewAgentRun) (AgentRun, error)            // 
 func AgentRunByID(ctx, q DB, userID, id string) (AgentRun, error)
 func AgentRunByHandle(ctx, q DB, userID, threadID, handle string) (AgentRun, error)
 func LockAgentRun(ctx, tx *Tx, userID, id string) (AgentRun, error)          // FOR UPDATE
-func ListAgentRuns(ctx, q DB, userID, threadID string, f RunFilter) ([]AgentRun, error)
-func ActiveRunCounts(ctx, q DB, userID, projectID, threadID string) (project, thread int, err error)
+func ListAgentRuns(ctx, q DB, userID, threadID string, f RunFilter) ([]AgentRun, error)   // 按 handle 数字序 a1, a2, … a10
+func ActiveRunCounts(ctx, q DB, userID, projectID, threadID string) (project, thread int, err error)   // 只数 RunBusy（不含 queued）
 func SetAgentRunStatus(ctx, tx *Tx, r AgentRun, to string, ch RunChange) (AgentRun, error)
 func MarkAgentRunDelivered(ctx, tx *Tx, r AgentRun) error
 func RunFinal(status string) bool; func RunCanMove(from, to string) bool
@@ -208,7 +213,7 @@ func (e *Engine) Wait(ctx, tx, t core.Thread, in protocol.WaitAgentsInput) (prot
 func (e *Engine) Report(ctx, tx, run core.AgentRun, in protocol.ReportResultInput) (protocol.ReportResultResult, error)
 func (e *Engine) Progress(ctx, tx, run core.AgentRun, text string) error
 func (e *Engine) TurnEnded(ctx, tx, sc core.SessionContext, verdict string) error   // TurnDone | TurnFailed | TurnCut
-func (e *Engine) SessionLost(ctx, tx, run core.AgentRun, kind string) error         // crashed | node_lost | quota | prepare_failed
+func (e *Engine) SessionLost(ctx, tx, run core.AgentRun, kind string) error         // crashed | node_lost | quota | prepare_failed（见第 10 点映射）
 func (e *Engine) ThreadEnded(ctx, tx, t core.Thread) error
 func (e *Engine) Blocker(ctx, q core.DB, t core.Thread) (string, error)
 func (e *Engine) Kick(ctx context.Context, projectID string)
@@ -216,15 +221,16 @@ func (e *Engine) Kick(ctx context.Context, projectID string)
 
 要点：
 
-1. **Spawn**：`agent` 先按项目员工名找，再按岗位名找，都没有 → `ErrUnknownAgent`；`runtime_agent` 不在岗位 agents 里 → `ErrNoAgent`。快照 `RunSpec`；`repos` 默认讨论串全部仓库、base = 讨论串分支；base 写成 handle（`a17`）时换成那个 run 的分支。插入后：项目活跃数 < 编制合计 且 讨论串活跃数 < `AgentRunsPerThread` → `starting` + `orch.OpenRunSession`；`*NoNodeError` → 退回 `queued` 带原因（不报错）；否则 `queued` + 原因。同步返回 `SpawnAgentResult`。设置 `timeout_at = now + timeout_min` 并插入一个 River 定时任务（`InsertTx` + `ScheduledAt`，到点触发一次，不轮询）。
+1. **Spawn**：`agent` 先按项目员工名找，再按岗位名找，都没有 → `ErrUnknownAgent`；`runtime_agent` 不在岗位 agents 里 → `ErrNoAgent`。快照 `RunSpec`；`repos` 默认讨论串全部仓库、base = 讨论串分支；base 写成 handle（`a17`）时换成那个 run 的分支。插入（queued，不占名额）后：`ActiveRunCounts` 得到的项目占名额数 < 编制合计 且 讨论串占名额数 < `AgentRunsPerThread` → `starting` + `orch.OpenRunSession`；`*NoNodeError` → 退回 `queued` 带原因（不报错）；否则留在 `queued` + 原因。同步返回 `SpawnAgentResult`。**进入 starting 时**（Spawn 直接起或 Kick 放出）才在同一个 `SetAgentRunStatus` 里写 `RunChange.TimeoutAt = now + timeout_min`，并插入一个 River 定时任务（`InsertTx` + `ScheduledAt`，到点触发一次，不轮询）；退回 queued 时 timeout_at 被清空，到点的任务看到 run 不在占名额状态或 timeout_at 已变就直接返回。
 2. **首条消息**（brief）：`instruction` + `inputs`（files、deliverables、from_agents 的结果摘要和分支）+ 平台说明（你的分支、完成后 report_result、跑本地检查）。附件走 `Delivery.Attachments`。
 3. **TurnEnded**：`TurnCut` 什么也不做；`TurnFailed` → `interrupted`，按 §7 重试一次（`attempts`），仍失败 → `failed(agent_failed)`；`TurnDone` 时如果 `timers.Waiting(run.ID)`、有阻塞卡片（ask_lead/ask_user 未答）或 resumable 工具调用 → 算等待中，不交付；否则定稿结果：summary 取 report_result，没调就取 KV 里的最后一段回复（截 4k）；`branch`；`commits` 取平台看到的推送 sha（回合结束先调 `delivery.Push`，推送完成回调里补 commits 再交付；没有改动 = unchanged）→ `completed` 或 report_result 的 `failed`。
 4. **结果投递**（生命线，§5）：同一事务里 `SetAgentRunStatus(终态, Result)` + 插入给组长的消息 + `MarkAgentRunDelivered`；2 秒合批用 KV 记"待合批的 run id"，2 秒后的 River 任务（或 AfterCommit 延时）把同讨论串所有 `delivered_at IS NULL` 的终态 run 合成一条，经 `orch.Deliver(lead, …)` 送达；`Kick(projectID)` 放出排队的 run。
-5. **Cancel / 超时 / 讨论串结束**：`orch.CloseRunSession` + 终态（cancelled / timed_out / cancelled+thread_ended），也走结果投递（讨论串结束时不投）。超时：到 `timeout_at` 先给组长发"a17 已运行 120 分钟"（写 `warned_at`），再排一个 `timeout_min/4` 后的任务，到点 `timed_out`。
-6. **Blocker**：讨论串有活跃 run → `"sub-agents are still running: a1, a3"`。`delivery/finish.go` 的 endBlocker 归块 2：把"tasks are not finished"和"merge queue"两条换成 `Runs.Blocker`（CI 关卡模式下还在 ci_running 的 merge_branch 也算未完成，由 Blocker 一并检查）；`unfinishedTasks` 等变成没人用的函数和 `endheld.go` 由块 6 删。finish 强制关闭（用户关闭讨论串）时调 `ThreadEnded`：块 2 在 `orchestrator/threads.go` 讨论串结束的那一处加调用（只加调用）。
-7. **Kick**：控制面启动时、run 进入终态后、节点上线时（`engine/router.go:97` NodeOnline 里和现有的调度踢一下并列，块 2 加这一行）各调一次，不周期轮询。
+5. **Cancel / 超时 / 讨论串结束**（queued 的 run 只会被取消或讨论串结束，不会超时）：`orch.CloseRunSession` + 终态（cancelled / timed_out / cancelled+thread_ended），也走结果投递（讨论串结束时不投）。超时：到 `timeout_at` 先给组长发"a17 已运行 120 分钟"（写 `warned_at`），再排一个 `timeout_min/4` 后的任务，到点 `timed_out`。
+6. **Blocker**：讨论串有未结束（`RunOpen`，含 queued）的 run → `"sub-agents are still running: a1, a3"`。`delivery/finish.go` 的 endBlocker 归块 2：把"tasks are not finished"和"merge queue"两条换成 `Runs.Blocker`（CI 关卡模式下还在 ci_running 的 merge_branch 也算未完成，由 Blocker 一并检查）；`unfinishedTasks` 等变成没人用的函数和 `endheld.go` 由块 6 删。finish 强制关闭（用户关闭讨论串）时调 `ThreadEnded`：块 2 在 `orchestrator/threads.go` 讨论串结束的那一处加调用（只加调用）。
+7. **Kick**：按 created_at 依次取 queued 的 run，只要项目和讨论串的占名额数（`RunBusy`）都没满就放到 starting。控制面启动时、run 进入终态后、节点上线时（`engine/router.go:97` NodeOnline 里和现有的调度踢一下并列，块 2 加这一行）各调一次，不周期轮询。
 8. River：超时和合批任务的 worker 通过 `jobs.Registry.Workers()` 注册；`engine/jobs.go` 只在需要列进 /admin/jobs 时在**末尾**加行（块 5 同时删 meetings 那一行，不冲突）。
 9. 需要新表或新列（例如 wait_agents 的等待集合）用迁移 00810 之后的号：块 2 = 00810，块 3 = 00820（at_merge_queue.handle），块 6 = 00830，块 5 = 00840（如需要）。
+10. **SessionLost 的 kind → `AgentErrorKind`**（`agents.json` 的枚举不加值）：`crashed` → `node_lost`，`prepare_failed` → `agent_failed`，`node_lost` → `node_lost`，`quota` → `quota`。只有恢复失败、最终落 `failed` 时才写 error_kind；能续接的先进 interrupted 按 §4.1 处理。
 
 ### 4.1 run 的中断恢复（续接实测结论）
 
@@ -262,7 +268,7 @@ schema 已提交（`protocol/schemas/tools/*.json`，生成类型 `protocol.Spaw
 
 - 暴露：6 个组长工具对所有组长开放（没有 requires）；`report_result` 是 member 工具、`requires = "agent_run"`，只给 run 的会话（`platformTools` 对 run 加 `agent_run` 标志，块 1）。删除的 13 个任务工具由块 5/块 6 删 schema 和 handler（§10）。
 - toolsvc 新文件 `toolsvc/agents.go`：每个工具一个 handler，调 `s.Runs.*`；`agentrun` 的错误映射成 `failText`（isError）。`toolsvc/service.go`（身份识别 prepare/callThread、unavailable、handler 表）整个归块 3：加 `Runs` 字段、`agent_run` 判断、run 不在 runTools 白名单的工具拒绝，并从 `table()` 里去掉 13 个删除工具的条目（handler 方法本身由块 5/6 删）。`report_result` / run 的 `report_progress` 调 `Runs.Report` / `Runs.Progress`。
-- `merge_branch`：`Result.Later` 里执行（网络 IO 不进事务）。把 `delivery/mergeq.go:354` `directMerge(ctx, t, repo, entry core.MergeEntry)` 和它用到的 checkEntry、fastForward 拆出不依赖 `core.MergeEntry` 的版本 `delivery.MergeBranch(ctx, t core.Thread, src MergeSource) (protocol.MergeBranchResult, error)`，`MergeSource{Branch string; Repos []string; Into string}`；原队列路径改为调用拆出的函数，行为不变。多仓库：先全部试合并，任何一个冲突整体不动。合并后删除 run 分支（远端），记一条 `at_merge_queue`（状态 merged/conflict）作审计。CI 关卡模式：试合并分支 + checkEntry + fastForward 的拆出版本，同步返回 `{status: "ci_running", merge_id: "mgN"}`，CI 结束后异步回填，以消息 `[Merge mgN · merged]` / `[Merge mgN · ci_failed] …` 送达组长（和结果事件同一通道：先落库 at_merge_queue 行再 Deliver）；`mgN` 用 `nextLocalIDIn` 在讨论串内分配（at_merge_queue 加 `handle` 列，迁移 00810 归块 3）。CI 轮询复用现有 ciwatch，不新增周期任务。
+- `merge_branch`：`Result.Later` 里执行（网络 IO 不进事务）。把 `delivery/mergeq.go:354` `directMerge(ctx, t, repo, entry core.MergeEntry)` 和它用到的 checkEntry、fastForward 拆出不依赖 `core.MergeEntry` 的版本 `delivery.MergeBranch(ctx, t core.Thread, src MergeSource) (protocol.MergeBranchResult, error)`，`MergeSource{Branch string; Repos []string; Into string}`；原队列路径改为调用拆出的函数，行为不变。多仓库：先全部试合并，任何一个冲突整体不动。合并后删除 run 分支（远端），记一条 `at_merge_queue`（状态 merged/conflict）作审计。CI 关卡模式：试合并分支 + checkEntry + fastForward 的拆出版本，同步返回 `{status: "ci_running", merge_id: "mgN"}`，CI 结束后异步回填，以消息 `[Merge mgN · merged]` / `[Merge mgN · ci_failed] …` 送达组长（和结果事件同一通道：先落库 at_merge_queue 行再 Deliver）；`mgN` 用 `nextLocalIDIn` 在讨论串内分配（at_merge_queue 加 `handle` 列，迁移 00820 归块 3）。CI 轮询复用现有 ciwatch，不新增周期任务。
 - 提示词：`orchestrator/prompt.go` 整个归块 3：组长指南改写成子代理版（删掉拆任务、依赖、会审 2b、enqueue_merge 等旧段落，含会议段）：同一回合起所有互不依赖的工作、指令自包含、结果以 `[Agent aN · status]` 到达不要轮询、看 checks 再 merge_branch、返工用 message_agent、复杂合并起合并子代理、有 run 在跑时不能 finish。run 的系统提示词 `runGuide`（约 1k 字）：你是一次性子代理、只做指令里的事、分支已建好、完成前跑相关本地检查、用 report_result 交付（含 checks）、需要等待时用 schedule_create 而不是空等。`systemAppend` 对 `e.IsRun()` 走 runGuide。
 
 ## 7. REST 和界面（块 4）
@@ -329,7 +335,7 @@ AgentRunDetail = AgentRunView & { instruction, repos: {repo, base, base_sha}[], 
 | 块 3 组长工具和提示词 | `toolsvc/agents.go`（新）、`toolsvc/service.go`（整个）、`toolsvc/member.go` 里 push_branch 的 run 分支、`delivery/mergeq.go`（拆 directMerge / 试合并 + CI）、`delivery/merge_branch.go`（新）、`orchestrator/prompt.go`（整个）、`protocol/schemas/tools/` 里 7 个新工具和 `agents.json`、迁移 00820 |
 | 块 4 界面 | `orchapi/agents.go`（新）、`orchapi/threads.go`（路由注册、activity 的 actor 参数、:595 讨论串用量 SQL 的 LEFT JOIN）、`httpapi/projects.go`（agent_runs_per_thread）、`httpapi/authz/policy.csv`、`web/src/api/openapi.json` + `schema.d.ts`（最后统一生成）、`web/**`（子代理面板、历史讨论串只读任务列表）、`mobile/**`、i18n 文案 |
 | 块 5 删除 #93 会议（dev-8 t4，进行中） | `toolsvc/meeting*.go`、`toolsvc/group.go`、`toolsvc/panel.go`、`scheduler/group*.go`、`scheduler/panel*.go`、`core/meetings.go`、`core/panels.go`、`core/groups.go`、`delivery/panel.go`、`engine/jobs.go` 的 meetings 行、web 会议界面、`workflows/render*.go`（并行步骤渲染成"建议的 spawn 顺序"文字）、`protocol/schemas/tools/{start_meeting,end_meeting,drop_group}.json` 及 `common.json` 里的 MeetingId/GroupName/PanelBranch、`test/schemas.test.mjs` 与 `examples/tools.json` 里这三个工具的行 |
-| 块 6 删除其余旧任务机制（块 1/2/3 合入后开始） | `scheduler/` 其余全部（claim、pool、score、named、unclaimed、parallel、progress 的停滞/并行度/待领提醒、softdeps、turnfail、results、complete、session），`delivery/mergeq.go` 的 Tick 循环/租约/退避/requeue/修复任务（`mergeq_retry.go`、`resume.go`、`resubmit.go`、`endheld.go`、`absorbed.go`），审查关和 decision 关，blocked 判定，`MoveToThread`，`status/facts.go`，10 个任务工具（assign_task、cancel_task、set_task_deps、list_tasks、enqueue_merge、complete_task、get_task、request_review、assign_subtask、wait_task）的 schema、handler、测试行，对应 engine 测试；迁移 00830：部署时把未完成的旧任务（非 done/failed/cancelled）一律置 cancelled，并给每个受影响讨论串的组长发一条平台消息"（平台）任务机制已下线，未完成的任务 tN… 已取消，请改用 spawn_agent 重新派出"（迁移只写 at_messages 行和一个待投标记，控制面启动后的一次性 River 任务按标记 `orch.Deliver` 叫醒组长） |
+| 块 6 删除其余旧任务机制（t14，块 1/2/3 合入后开始） | `scheduler/` 其余全部（claim、pool、score、named、unclaimed、parallel、progress 的停滞/并行度/待领提醒、softdeps、turnfail、results、complete、session），`delivery/mergeq.go` 的 Tick 循环/租约/退避/requeue/修复任务（`mergeq_retry.go`、`resume.go`、`resubmit.go`、`endheld.go`、`absorbed.go`），审查关和 decision 关，blocked 判定，`MoveToThread`，`status/facts.go`，10 个任务工具（assign_task、cancel_task、set_task_deps、list_tasks、enqueue_merge、complete_task、get_task、request_review、assign_subtask、wait_task）的 schema、handler、测试行，对应 engine 测试；迁移 00830：部署时把未完成的旧任务（非 done/failed/cancelled）一律置 cancelled，并给每个受影响讨论串的组长发一条平台消息"（平台）任务机制已下线，未完成的任务 tN… 已取消，请改用 spawn_agent 重新派出"（迁移只写 at_messages 行和一个待投标记，控制面启动后的一次性 River 任务按标记 `orch.Deliver` 叫醒组长） |
 
 共享热点的归属：`engine/engine.go`、`engine/jobs.go` → 块 2（块 5 只删 meetings 那行，块 6 等块 2 合入）；`policy.csv`、`openapi.json`、i18n → 块 4；`orchestrator/prompt.go`、`toolsvc/service.go` → 块 3；`orchestrator/spec.go`、`orchestrator/sessions.go` → 块 1。接线在 `engine/engine.go`，`cmd/atctl/wire.go` 不用改。
 
