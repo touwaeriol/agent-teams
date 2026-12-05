@@ -73,6 +73,11 @@ export function isSafeBranch(name: string): boolean {
   return name.split("/").every((part) => part !== "" && !part.startsWith("."));
 }
 
+/** Whose branch a push may write: an employee name (no "/" or "..") or a sub-agent run (agent/a<n>). */
+export function isPushOwner(employee: string): boolean {
+  return /^agent\/a[0-9]+$/.test(employee) || (!employee.includes("..") && !employee.includes("/"));
+}
+
 function checkBranch(name: string): void {
   if (!isSafeBranch(name)) throw new JobError("refspec_not_allowed", `bad branch name ${JSON.stringify(name)}`);
 }
@@ -449,7 +454,7 @@ export class GitJobs {
   private async doPush(b: GitPush): Promise<Partial<GitResult>> {
     const cwd = this.repoDir(b.cwd);
     const target = `refs/heads/thread/${b.thread_no}/${b.employee}`;
-    if (b.refspec !== `HEAD:${target}` || b.employee.includes("..") || b.employee.includes("/")) throw new JobError("refspec_not_allowed", `refspec must be HEAD:${target}`);
+    if (b.refspec !== `HEAD:${target}` || !isPushOwner(b.employee)) throw new JobError("refspec_not_allowed", `refspec must be HEAD:${target}`);
     const mirror = this.mirrorOf(b.repo);
     if (!existsSync(join(mirror, "HEAD"))) await this.syncMirror(b.job_id, b.repo);
     const local = `refs/at-push/${b.thread_no}/${b.employee}`;
