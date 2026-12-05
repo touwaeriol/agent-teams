@@ -109,4 +109,8 @@ func TestRunSessionLookup(t *testing.T) {
 	if last, err := LatestSession(w.ctx, w.s.Pool, r.ID); err != nil || last.ID != s.ID {
 		t.Fatalf("latest %+v %v", last, err)
 	}
+	sc, err := SessionContextOf(w.ctx, w.s.Pool, s.ID)
+	if err != nil || !sc.Employee.IsRun() || sc.Employee.ID != r.ID || sc.OwnerID != "u1" || deref(sc.Employee.WorkThreadID()) != th.ID {
+		t.Fatalf("session context %+v %v", sc, err)
+	}
 }

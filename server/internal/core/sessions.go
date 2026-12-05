@@ -166,7 +166,8 @@ func TouchSessionEvent(ctx context.Context, tx *Tx, id string, eventNo int64) (b
 	return res.RowsAffected > 0, res.Error
 }
 
-// SessionContext is a session with its employee and the project owner.
+// SessionContext is a session with its employee (a run's Subject for a run's session) and the
+// project owner.
 type SessionContext struct {
 	Session  AgentSession
 	Employee Employee
@@ -178,6 +179,11 @@ func SessionContextOf(ctx context.Context, q DB, sessionID string) (SessionConte
 	var sc SessionContext
 	var err error
 	if sc.Session, err = SessionByID(ctx, q, sessionID); err != nil {
+		return sc, err
+	}
+	if sc.Session.RunID != nil { // a sub-agent run's session runs as the run's Subject
+		run, err := take[AgentRun](agentRuns(ctx, q).Where("id = ?", *sc.Session.RunID))
+		sc.Employee, sc.OwnerID = run.Subject(), run.UserID
 		return sc, err
 	}
 	if sc.Employee, err = EmployeeByID(ctx, q, sc.Session.EmployeeID); err != nil {
