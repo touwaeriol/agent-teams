@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"time"
 
@@ -92,6 +93,8 @@ type Service struct {
 	Schedules ScheduleRunner
 	// ServerGit installs repository tokens on remote servers (server_git_access).
 	ServerGit ServerGit
+	// Runs is the sub-agent run engine (spawn_agent and the other run tools; agentrun).
+	Runs Runs
 }
 
 // Reviewer is the approvals engine as review_permission needs it.
@@ -110,6 +113,7 @@ func New(cs *core.Store, st *store.Store, orch *orchestrator.Orchestrator, sched
 	}
 	s := &Service{core: cs, store: st, orch: orch, sched: sched, deliv: deliv, status: se, gw: gw, validator: v, log: log}
 	s.handlers = s.table()
+	maps.Copy(s.handlers, s.agentTools())
 	sched.TaskFinished = s.taskFinished
 	sched.AfterFinish = deliv.ResumeFixed
 	deliv.PushDone = s.pushDone
@@ -125,7 +129,7 @@ func (s *Service) table() map[string]handler {
 		protocol.ToolReplyTo:   s.replyTo,
 		protocol.ToolBroadcast: s.broadcast, protocol.ToolSendMessage: s.sendMessage, protocol.ToolEnqueueMerge: s.enqueueMerge,
 		protocol.ToolOpenPr: s.openPR, protocol.ToolFinish: s.finish, protocol.ToolPublishDeliverable: s.publish,
-		protocol.ToolCompleteTask: s.completeTask, protocol.ToolPushBranch: s.pushBranch, protocol.ToolReportProgress: s.reportProgress,
+		protocol.ToolCompleteTask: s.completeTask, protocol.ToolPushBranch: s.pushBranch,
 		protocol.ToolAskLead: s.askLead, protocol.ToolReadMessages: s.readMessages, protocol.ToolListTeam: s.listTeam,
 		protocol.ToolGetTask: s.getTask, protocol.ToolRequestReview: s.requestReview, protocol.ToolAssignSubtask: s.assignSubtask,
 		protocol.ToolWaitTask: s.waitTask, protocol.ToolPublishFile: s.publishFile, protocol.ToolReviewPermission: s.reviewPermission,
@@ -322,6 +326,12 @@ func (s *Service) unavailable(e core.Employee, tool string) string {
 	if meta.Requires == "can_delegate" && !e.Spec.CanDelegate {
 		return "this role may not assign subtasks"
 	}
+	if meta.Requires == "agent_run" && !e.IsRun() {
+		return "only a sub-agent run can use " + tool
+	}
+	if e.IsRun() && !slices.Contains(orchestrator.RunTools, tool) {
+		return "a sub-agent cannot use " + tool + "; hand in with report_result"
+	}
 	return ""
 }
 
@@ -343,7 +353,7 @@ func (s *Service) ignoreUserErrors(err error) error {
 	if errors.As(err, &ue) {
 		return nil
 	}
-	for _, k := range knownErrors {
+	for _, k := range slices.Concat(knownErrors, runErrors) {
 		if errors.Is(err, k) {
 			return nil
 		}

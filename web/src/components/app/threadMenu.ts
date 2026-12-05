@@ -2,10 +2,10 @@ import { $t } from "@/i18n";
 import type { ThreadView } from "@/api/views";
 
 /** Views of a thread that open over the chat from the ⋯ menu. */
-export type ThreadViewId = "tasks" | "deliverables" | "members";
+export type ThreadViewId = "agents" | "deliverables" | "members";
 
 export const THREAD_VIEWS: [ThreadViewId, string][] = [
-  ["tasks", $t("任务")],
+  ["agents", $t("子代理")],
   ["deliverables", $t("交付物")],
   ["members", $t("成员")],
 ];

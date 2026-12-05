@@ -209,8 +209,16 @@ type Activity struct {
 
 // ThreadActivity pages a thread's activity newest first before the seq cursor.
 func ThreadActivity(ctx context.Context, q DB, threadID string, before int64, limit int) ([]Activity, error) {
+	return ActorActivity(ctx, q, threadID, "", before, limit)
+}
+
+// ActorActivity is ThreadActivity of one actor (an employee name or a run handle; ” = everyone).
+func ActorActivity(ctx context.Context, q DB, threadID, actor string, before int64, limit int) ([]Activity, error) {
 	g := q.Gorm(ctx).Table("at_events").Select(`seq AS id, COALESCE(payload->>'employee', actor) AS employee,
 		COALESCE(payload->>'text', '') AS text, payload->'msg' AS msg, created_at AS at`).Where("thread_id = ? AND type = 'activity'", threadID)
+	if actor != "" {
+		g = g.Where("COALESCE(payload->>'employee', actor) = ?", actor)
+	}
 	if before != 0 {
 		g = g.Where("seq < ?", before)
 	}

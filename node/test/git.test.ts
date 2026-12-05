@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { startHarness, type Harness, claudeOpen } from "./helpers/daemon.js";
 import { driverOf, disableFilters } from "../src/git/safe.js";
 import { gitEnv } from "../src/git/exec.js";
-import { GitJobs, isSafeBranch, isSafeRemoteUrl, waitIdle } from "../src/git/jobs.js";
+import { GitJobs, isPushOwner, isSafeBranch, isSafeRemoteUrl, waitIdle } from "../src/git/jobs.js";
 import { silentLogger } from "../src/util/log.js";
 
 let h: Harness;
@@ -551,6 +551,11 @@ describe("git argument checks (F10)", () => {
     for (const bad of ["", "-b", "--orphan", "a..b", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[", "a\\b", "/a", "a/", "a.lock", "a.", ".a", "a/.b", "a//b", "a@{1}", "@", "a\u0001"]) {
       expect(isSafeBranch(bad), JSON.stringify(bad)).toBe(false);
     }
+  });
+
+  it("pushes an employee's branch or a sub-agent run's agent/a<n>, nothing else with a slash", () => {
+    for (const ok of ["dev-1", "agent/a1", "agent/a12"]) expect(isPushOwner(ok), ok).toBe(true);
+    for (const bad of ["a/b", "agent/a", "agent/b1", "agent/a1/x", "../x", "agent/../a1"]) expect(isPushOwner(bad), bad).toBe(false);
   });
 });
 

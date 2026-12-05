@@ -2,10 +2,11 @@
 // <Office/> renderer's props (web/src/office). Pure, unit-tested.
 import { $t } from "@/i18n";
 import type { StatusFrame } from "@/api/events";
-import type { CheckView, NodeBrief, OfficeSnapshot, ReplayEvent, ThreadView } from "@/api/views";
+import type { CheckView, NodeBrief, OfficeRunView, OfficeSnapshot, ReplayEvent, ThreadView } from "@/api/views";
 import type { EmployeeStatus, OfficeEmployee, OfficeStatusEvent, OfficeThread, OfficeWidgetData } from "@/office";
 
-export function toOfficeEmployees(s: Pick<OfficeSnapshot, "employees">): OfficeEmployee[] {
+export function toOfficeEmployees(s: Pick<OfficeSnapshot, "employees" | "runs">): OfficeEmployee[] {
+  const runs = runTags(s.employees, s.runs ?? []);
   return s.employees.map((e) => ({
     id: e.id,
     name: e.name,
@@ -18,7 +19,28 @@ export function toOfficeEmployees(s: Pick<OfficeSnapshot, "employees">): OfficeE
     ...(e.sort === undefined ? {} : { sort: e.sort }),
     ...(e.instance ? { instance: e.instance } : {}),
     ...(e.staff !== undefined ? { staff: e.staff } : {}),
+    ...(runs.has(e.id) ? { runs: runs.get(e.id) } : {}),
   }));
+}
+
+/**
+ * Desk tags of the sub-agent runs (#119), by employee id: a run of an employee at that employee's
+ * desk, a run of a role spread over that role's members in turn (by name), so `dev · a17` and
+ * `dev · a18` sit at two dev desks. Runs of a role with no member stay off the desks.
+ */
+export function runTags(employees: Pick<OfficeEmployee, "id" | "name" | "role" | "tier">[], runs: OfficeRunView[]): Map<string, { thread_no: number; label: string }[]> {
+  const out = new Map<string, { thread_no: number; label: string }[]>();
+  const members = employees.filter((e) => e.tier === "member").sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const turn = new Map<string, number>();
+  for (const r of runs) {
+    const pool = r.def_kind === "employee" ? members.filter((e) => e.name === r.def_name) : members.filter((e) => e.role === r.def_name);
+    if (!pool.length) continue;
+    const i = turn.get(r.def_name) ?? 0;
+    turn.set(r.def_name, i + 1);
+    const at = pool[i % pool.length];
+    out.set(at.id, [...(out.get(at.id) ?? []), { thread_no: r.thread_no, label: `${r.def_name} · ${r.handle}` }]);
+  }
+  return out;
 }
 
 /**

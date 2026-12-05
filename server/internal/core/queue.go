@@ -27,8 +27,12 @@ const busyTask = `x.status IN ('claimed','running') AND x.thread_id IN (` + live
 const staffTask = `x.claimed_by = $2 AND ` + busyTask + ` AND ` + staffOwned
 
 // CurrentTaskOf is the employee's claimed or running task: for a project member anywhere in the
-// project, for a lead or legacy member in its own thread (ErrNotFound when it has none).
+// project, for a lead or legacy member in its own thread (ErrNotFound when it has none, and
+// always for a sub-agent run).
 func CurrentTaskOf(ctx context.Context, q DB, e Employee) (Task, error) {
+	if e.IsRun() {
+		return Task{}, ErrNotFound
+	}
 	if e.ThreadID != nil {
 		return CurrentTask(ctx, q, *e.ThreadID, e.Name)
 	}
@@ -42,6 +46,9 @@ func CurrentTaskOf(ctx context.Context, q DB, e Employee) (Task, error) {
 // BindTask loads into e.Bound the agent and model its current task binds (#93); a member without a
 // claimed or running task is unbound.
 func BindTask(ctx context.Context, q DB, e Employee) (Employee, error) {
+	if e.IsRun() {
+		return e, nil // a run is bound by its spawn (Subject), it holds no task
+	}
 	e.Bound = TaskBinding{}
 	if e.Tier != "member" {
 		return e, nil

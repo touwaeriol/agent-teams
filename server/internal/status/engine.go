@@ -77,7 +77,11 @@ func New(cs *core.Store, online func(string) bool, log *slog.Logger) *Engine {
 }
 
 // Observe applies a fact and (re)computes the employee's state.
+// A sub-agent run (or a session without an employee) has no employee state: its run row is it.
 func (e *Engine) Observe(ctx context.Context, employeeID string, o Observation) {
+	if !core.IsEmployeeID(employeeID) {
+		return
+	}
 	claim := e.apply(employeeID, o)
 	if claim || e.Debounce <= 0 {
 		e.flush(context.WithoutCancel(ctx), employeeID)
@@ -161,6 +165,9 @@ func (e *Engine) flush(ctx context.Context, employeeID string) {
 
 // Refresh recomputes and writes inside an existing transaction (no debounce).
 func (e *Engine) Refresh(ctx context.Context, tx *core.Tx, employeeID string) error {
+	if !core.IsEmployeeID(employeeID) {
+		return nil
+	}
 	return e.write(ctx, tx, employeeID)
 }
 

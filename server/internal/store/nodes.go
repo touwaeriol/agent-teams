@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -26,6 +27,12 @@ type Node struct {
 
 // TableName maps Node to at_nodes.
 func (Node) TableName() string { return "at_nodes" }
+
+// HasFeature reports whether the node's last hello listed the feature.
+func (n Node) HasFeature(feature string) bool {
+	var h struct{ Features []string }
+	return json.Unmarshal(n.LastHello, &h) == nil && slices.Contains(h.Features, feature)
+}
 
 const nodeCols = `id, user_id, name, created_at, max_active_sessions, park_after_s, isolated, isolation, labels,
 	last_hello, last_seen_at, fs_status`
@@ -113,8 +120,9 @@ type NodeSession struct {
 func (s *Store) NodeSessions(ctx context.Context, nodeID string) ([]NodeSession, error) {
 	out := []NodeSession{}
 	err := s.g(ctx).Table("at_agent_sessions a").
-		Select("a.id AS session_id, e.name AS employee, p.name AS project, t.no AS thread_no, a.state, a.last_active_at").
-		Joins("JOIN at_employees e ON e.id = a.employee_id").Joins("JOIN at_projects p ON p.id = e.project_id").
+		Select("a.id AS session_id, COALESCE(e.name, r.handle) AS employee, p.name AS project, t.no AS thread_no, a.state, a.last_active_at").
+		Joins("LEFT JOIN at_employees e ON e.id = a.employee_id").Joins("LEFT JOIN at_agent_runs r ON r.id = a.run_id").
+		Joins("JOIN at_projects p ON p.id = COALESCE(e.project_id, r.project_id)").
 		Joins("LEFT JOIN at_threads t ON t.id = COALESCE(e.thread_id, a.thread_id)").
 		Where("a.node_id = ? AND a.state <> 'closed'", nodeID).Order("a.opened_at").Find(&out).Error
 	return out, err

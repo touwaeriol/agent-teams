@@ -231,7 +231,8 @@ func (s *Service) complete(ctx context.Context, tx *core.Tx, task core.Task, out
 	return done, nil
 }
 
-// pushBranch pushes the member's worktree HEAD to its member branch.
+// pushBranch pushes the member's worktree HEAD to its member branch (a run: its run branch;
+// never a read-only run's).
 func (s *Service) pushBranch(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
 	t, err := requireThread(c)
 	if err != nil {
@@ -239,6 +240,9 @@ func (s *Service) pushBranch(ctx context.Context, tx *core.Tx, c *call) (Result,
 	}
 	if !s.orch.HasRepo(ctx, t.ProjectID) {
 		return Result{}, refuse("the project has no GitHub repository; nothing to push")
+	}
+	if e := c.emp(); e.IsRun() && e.Run.ReadOnly {
+		return Result{}, refuse("you are a read-only agent: your local branch is never pushed; report what you found with report_result")
 	}
 	meta := map[string]any{"then": "push_branch", "session_id": c.sc.Session.ID, "call_id": c.callID, "thread_id": t.ID}
 	if _, err := s.deliv.Push(ctx, tx, c.emp(), t, meta); err != nil {
@@ -367,7 +371,7 @@ func (s *Service) pushBranchDone(ctx context.Context, tx *core.Tx, meta map[stri
 	if err != nil {
 		return ignoreMissing(err)
 	}
-	branch := orchestrator.MemberBranch(t.No, sc.Employee.Name)
+	branch := workBranch(sc.Employee, t)
 	pushed, sha := pushedRepos(outcomes)
 	res := protocol.PushBranchResult{Branch: branch, HeadSHA: sha, Pushed: pushedList(pushed)}
 	if sha == "" {

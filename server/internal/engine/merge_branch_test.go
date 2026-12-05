@@ -1,0 +1,156 @@
+package engine_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+)
+
+// branchMergeCase is a thread over o/r and o/web whose lead merges feature/x (pushed to both).
+type branchMergeCase struct {
+	w      *world
+	gh     *fakeGitHub
+	lead   *fakeAgent
+	thread core.ThreadView
+}
+
+func newBranchMergeCase(t *testing.T, delivery map[string]any) *branchMergeCase {
+	t.Helper()
+	gh, ghSrv := newFakeGitHub(t)
+	w := newWorld(t, ghSrv)
+	b := w.signUp("merge-branch@example.com")
+	var node nodeCreated
+	b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
+	b.must(200, "GET", "/api/roles", nil, nil)
+	var conn struct{ ID string }
+	b.must(201, "POST", "/api/git/connections", map[string]string{"name": "gh", "token": "ghp_good"}, &conn)
+	var project struct{ ID string }
+	b.must(201, "POST", "/api/projects", map[string]any{"name": "shop", "delivery": delivery,
+		"repos": []map[string]any{{"repo": "o/r", "git_connection_id": conn.ID}, {"repo": "o/web", "git_connection_id": conn.ID}}}, &project)
+	n := w.connect(node.Token, nodetest.Options{})
+	c := &branchMergeCase{w: w, gh: gh}
+	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Cart", "brief": "购物车"}, &c.thread)
+	c.lead, _ = expectOpen(t, w, n, "lead-1")
+	prepares(t, w, n, 2)
+	gh.setRefIn("o/r", "feature/x", "sha-x-r")
+	gh.setRefIn("o/web", "feature/x", "sha-x-web")
+	return c
+}
+
+func mergeResult(t *testing.T, res protocol.ToolResult) protocol.MergeBranchResult {
+	t.Helper()
+	var out protocol.MergeBranchResult
+	if res.Structured == nil || json.Unmarshal(*res.Structured, &out) != nil {
+		t.Fatalf("merge_branch result %+v", res)
+	}
+	return out
+}
+
+// mergeRows reads merge_branch's at_merge_queue rows of a handle: repo → status.
+func (c *branchMergeCase) mergeRows(t *testing.T, handle string) map[string]string {
+	t.Helper()
+	var rows []struct{ Repo, Status string }
+	if err := c.w.e.Core.Pool.Gorm(c.w.ctx).Table("at_merge_queue").Select("repo, status").
+		Where("thread_id = ? AND handle = ?", c.thread.ID, handle).Scan(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, r := range rows {
+		out[r.Repo] = r.Status
+	}
+	return out
+}
+
+func (c *branchMergeCase) noTrials(t *testing.T) {
+	t.Helper()
+	for _, repo := range []string{"o/r", "o/web"} {
+		if sha, ok := c.gh.refIn(repo, "mq/1/mg1"); ok {
+			t.Fatalf("trial branch left in %s: %s", repo, sha)
+		}
+	}
+}
+
+// TestMergeBranchConflictMovesNothing: without a blocking CI gate merge_branch merges at once; a
+// conflict in one repository leaves every target where it was (the other repository's trial
+// merge is not promoted) and names the repository and a hint; once it is solved both merge.
+func TestMergeBranchConflictMovesNothing(t *testing.T) {
+	c := newBranchMergeCase(t, map[string]any{"gates": map[string]any{"merge_queue": false}})
+	c.gh.setConflict("o/web", "feature/x", true)
+	res := c.lead.call("merge_branch", map[string]any{"source": "feature/x"})
+	out := mergeResult(t, res)
+	if res.Ok || out.Status != protocol.MergeBranchResultStatusConflict || out.Repo == nil || *out.Repo != "o/web" || out.Hint == nil {
+		t.Fatalf("conflict result ok=%v %+v", res.Ok, out)
+	}
+	if sha, _ := c.gh.refIn("o/r", c.thread.Branch); sha != "sha-main" {
+		t.Fatalf("o/r thread branch moved on a conflict in o/web: %q", sha)
+	}
+	c.noTrials(t)
+	if rows := c.mergeRows(t, "mg1"); rows["o/r"] != "conflict" || rows["o/web"] != "conflict" {
+		t.Fatalf("mg1 rows %v", rows)
+	}
+
+	c.gh.setConflict("o/web", "feature/x", false)
+	res = c.lead.call("merge_branch", map[string]any{"source": "feature/x"})
+	out = mergeResult(t, res)
+	if !res.Ok || out.Status != protocol.MergeBranchResultStatusMerged || len(out.Repos) != 2 {
+		t.Fatalf("merge result ok=%v %+v", res.Ok, out)
+	}
+	for repo, base := range map[string]string{"o/r": "sha-main", "o/web": "sha-web-main"} {
+		if sha, _ := c.gh.refIn(repo, c.thread.Branch); sha == base || sha != out.Repos[repo] {
+			t.Fatalf("%s thread branch %q, result %v", repo, sha, out.Repos)
+		}
+	}
+	if rows := c.mergeRows(t, "mg2"); rows["o/r"] != "merged" || rows["o/web"] != "merged" {
+		t.Fatalf("mg2 rows %v", rows)
+	}
+	if res := c.lead.call("merge_branch", map[string]any{"source": "feature/x", "into": "main"}); res.Ok {
+		t.Fatal("merge_branch merged into the base branch")
+	}
+}
+
+// TestMergeBranchCIGate: with the CI gate merge_branch answers ci_running at once; the merge loop
+// fast-forwards every repository once all trial heads are green and tells the lead
+// "[Merge mg1 · merged]"; a red check leaves the targets alone and reports ci_failed.
+func TestMergeBranchCIGate(t *testing.T) {
+	t.Run("green", func(t *testing.T) {
+		c := newBranchMergeCase(t, map[string]any{"ci": map[string]any{"mode": "checks"}})
+		out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/x"}))
+		if out.Status != protocol.MergeBranchResultStatusCiRunning || out.MergeID == nil || *out.MergeID != "mg1" {
+			t.Fatalf("gated result %+v", out)
+		}
+		c.w.e.Delivery.Tick(c.w.ctx)
+		c.lead.expectSend("[Merge mg1 · merged]")
+		for repo, base := range map[string]string{"o/r": "sha-main", "o/web": "sha-web-main"} {
+			if sha, _ := c.gh.refIn(repo, c.thread.Branch); sha == base || !strings.HasPrefix(sha, "sha-merge-") {
+				t.Fatalf("%s thread branch %q after green CI", repo, sha)
+			}
+		}
+		c.noTrials(t)
+		if rows := c.mergeRows(t, "mg1"); rows["o/r"] != "merged" || rows["o/web"] != "merged" {
+			t.Fatalf("rows %v", rows)
+		}
+	})
+	t.Run("red", func(t *testing.T) {
+		c := newBranchMergeCase(t, map[string]any{"ci": map[string]any{"mode": "checks"}})
+		c.gh.mu.Lock()
+		c.gh.anyChecks = []map[string]any{{"name": "verify", "status": "completed", "conclusion": "failure", "html_url": "https://ci/2"}}
+		c.gh.mu.Unlock()
+		out := mergeResult(t, c.lead.mustCall("merge_branch", map[string]any{"source": "feature/x"}))
+		if out.Status != protocol.MergeBranchResultStatusCiRunning {
+			t.Fatalf("gated result %+v", out)
+		}
+		c.w.e.Delivery.Tick(c.w.ctx)
+		c.lead.expectSend("[Merge mg1 · ci_failed]")
+		if sha, _ := c.gh.refIn("o/r", c.thread.Branch); sha != "sha-main" {
+			t.Fatalf("o/r thread branch moved after red CI: %q", sha)
+		}
+		c.noTrials(t)
+		if rows := c.mergeRows(t, "mg1"); rows["o/r"] != "ci_failed" || rows["o/web"] != "ci_failed" {
+			t.Fatalf("rows %v", rows)
+		}
+	})
+}

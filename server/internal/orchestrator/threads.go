@@ -558,7 +558,7 @@ func (o *Orchestrator) CleanEndedThreads(ctx context.Context) {
 		AND (EXISTS (SELECT 1 FROM at_tasks x WHERE x.thread_id = th.id AND x.status NOT IN ('done','failed','cancelled'))
 			OR EXISTS (SELECT 1 FROM at_employees e WHERE e.current_thread_id = th.id)
 			OR EXISTS (SELECT 1 FROM at_merge_queue q WHERE q.thread_id = th.id AND q.status IN ('queued','merging','ci_running'))
-			OR EXISTS (SELECT 1 FROM at_agent_sessions s JOIN at_employees e ON e.id = s.employee_id
+			OR EXISTS (SELECT 1 FROM at_agent_sessions s LEFT JOIN at_employees e ON e.id = s.employee_id
 				WHERE s.state <> 'closed' AND (s.thread_id = th.id OR e.thread_id = th.id)))`).
 		Scan(&rows).Error
 	o.logErr("list ended threads with leaked work", err)

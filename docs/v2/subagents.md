@@ -39,8 +39,8 @@
 | node_id / session_id | 当前所在节点和会话（续接、迁移后更新） |
 | title / instruction / inputs / attachments | 原始指令（handoff 重开时用） |
 | repos | `[]core.RunRepo{repo, base, base_sha}` |
-| read_only | 只读：不建分支 |
-| branch | `thread/<no>/agent/a<n>`（`orchestrator.RunBranch`），只读时为空 |
+| read_only | 只读：worktree 检出同名本地分支，从不推送（`push_branch` 拒绝） |
+| branch | `thread/<no>/agent/a<n>`（`orchestrator.RunBranch`），要合并的分支；只读时为空（本地检出的分支同名，但从不推送） |
 | status | 8 个状态，见下 |
 | queue_reason | queued 的原因（"项目并发已满 6/6"、"额度"、"没有支持子代理的节点"…） |
 | result | `protocol.AgentResult`；运行中被 report_result 写入的是"待交付结果"，回合结束时定稿 |
@@ -130,7 +130,7 @@ func (o *Orchestrator) DeliverToRun(ctx, tx *core.Tx, run core.AgentRun, d Deliv
 func (o *Orchestrator) CloseRunSession(ctx, tx *core.Tx, run core.AgentRun, reason string) error
 ```
 
-- `OpenRunSession`：`e := run.Subject()`；`loadRunEnv`（项目、讨论串、run.Repos 对应的仓库）→ `pickNode(e, project, …)`（Subject 直接能用；Bound = `{Agent: run.Spec.AgentID, Model: run.Spec.Model}`）→ 过滤 `agent_runs` 特性 → `openOn`（`PathsOf(e, thread)` 已支持 run：cwd `projects/<pid>/threads/<no>/agent/a<n>`，branch = run.Branch）→ `InsertSession{RunID: &run.ID, ThreadID: &thread.ID}` → `queuePrepare`：每个仓库 `git.prepare{cwd, branch: run.Branch, base: 该仓库的 base}`；只读 run 的 branch 为空，按 base 检出（复用审查员只读 worktree 的做法）。prepare 的 meta 写 `run_id`（`delivery.go:259` prepared 失败时按 run_id 通知组长，而不是 `EmployeeByID`）。
+- `OpenRunSession`：`e := run.Subject()`；`loadRunEnv`（项目、讨论串、run.Repos 对应的仓库）→ `pickNode(e, project, …)`（Subject 直接能用；Bound = `{Agent: run.Spec.AgentID, Model: run.Spec.Model}`）→ 过滤 `agent_runs` 特性 → `openOn`（`PathsOf(e, thread)` 已支持 run：cwd `projects/<pid>/threads/<no>/agent/a<n>`，branch = `RunBranch(no, handle)`，只读 run 也一样）→ `InsertSession{RunID: &run.ID, ThreadID: &thread.ID}` → `queuePrepare`：每个仓库 `git.prepare{cwd, branch: RunBranch(no, handle), base: 该仓库的 base}`；只读 run 同样从 base 检出这个本地分支，但从不推送（run.branch 为空，toolsvc 的 `push_branch` 对只读 run 返回 isError）。prepare 的 meta 写 `run_id`（`delivery.go:259` prepared 失败时按 run_id 通知组长，而不是 `EmployeeByID`）。
 - `DeliverToRun`：建议实现为 `Deliver(ctx, tx, run.Subject(), d)`，并在 `Deliver` 开头加分支 `if e.IsRun() { return o.deliverRun(...) }`：跳过 `deliveryTarget`（MoveToThread、elsewhere 头）、`appendHeld`、`continuation` 里的交接摘要，直接 `recordDelivery`（conv = 讨论串，`meta.to = handle`，`meta.run_id`）→ `LiveSession(run.ID)` → 空闲送达 / 崩溃 reopen / 已关闭 OpenRunSession(resume = 上一个会话的 sdk_session_id)。这样 `restart.go` 的 `resumeCutTurn` 调 `Deliver(sc.Employee, …)` 时无需改（阶段 0 在改那个文件，块 1 不要动它的逻辑）。
 - `CloseRunSession`：`Interrupt(run.Subject())` + `closeSession`。
 
@@ -196,6 +196,21 @@ func (o *Orchestrator) CloseRunSession(ctx, tx *core.Tx, run core.AgentRun, reas
 - session.open 已带服务端算好的 `cwd`；分支和 worktree 由 `git.prepare{cwd, branch, base}` 下发，节点不按员工名算路径，**不需要改**。
 - `employee.name` = handle 只用于 skills 目录（`<project>/<thread_no>/a<n>`）和 git 身份，可以直接用。
 - 只需改 `git/jobs.ts` doPush 的分支校验（§3.1）和 hello 的 `agent_runs` 特性，各带 vitest。
+
+### 3.6 块 1 已实现的接口（块 2/3 直接用）
+
+- `Orchestrator.OpenRunSession(ctx, tx, run, first Delivery)`：把 brief 记进讨论串（`meta.to` = handle、`meta.run_id`），选节点并开会话，再写 `at_agent_runs.node_id/session_id`（`core.SetAgentRunPlace`）。没有可用节点时返回 `*NoNodeError`。可用节点指：在线、runtime 已登录、有空位、额度没到 95%；写分支的 run 还要求节点带 `agent_runs` 特性。run 不像员工那样等离线节点。状态迁移（starting/queued）由块 2 写。
+- `DeliverToRun` = `Deliver(run.Subject(), d)`：串行投递。run 的会话 `in_turn` 时只落库，消息带 `meta.run_held`，不发；会话没了就 resume 上一个会话重开；会话 crashed 就原地 reopen。`in_turn` 是**乐观置位**的：带首条消息开会话（queueOpen）、DeliverToRun / FlushRun 发出一条时同一事务里就置真，不等节点报 turn_started；turn_ended、崩溃、park、关闭时清掉（`core.SetSessionState` 在会话仍在 opening/queued 时保留它，turn_running 也保留）。
+- `FlushRun(ctx, tx, run) (sent bool, err)`：发出最早一条被扣住的消息。块 2 的 TurnEnded 要先调它：`sent = true` 表示 run 又开始干活，这次**不交付**。
+- `CloseRunSession(ctx, tx, run, reason)`：先 interrupt，再 session.close。reason 传 run 的 error kind，按表映射成协议原因：`cancelled_by_lead/user` → interrupt `user_stop` + close `employee_removed`；`thread_ended` → `superseded` + `thread_done`；其他（`timeout` 等）→ `superseded` + `employee_removed`。
+- `Orchestrator.RunOpened func(ctx, tx, run)`：run 的会话 session.opened（非 resume 失败）后调用，块 2 接到 `Runs.Opened`（starting → running）。
+- `Orchestrator.RunLost func(ctx, tx, run, kind)`：由块 2 在 engine.go 里接到 `Runs.SessionLost`。kind 有两种：`node_lost`（重开或交接时没有可用节点）、`prepare_failed`（worktree 准备失败，平台已在讨论串里报错）。
+- 交接（resume_failed，或重开时找不到原节点）：首条消息是 `runRecap`（原指令 + "上次做到一半：先检查分支和工作区"），后面接在途消息。重开时选到的节点或 runtime 和上一个会话不同，直接不带 resume，首条消息换成 `runRecap` + 新消息（`moveResume`，和员工同一条路），不等 resume_failed。
+- `MoveOnLimit` 对 run 返回 false：额度问题交给块 2 的 SessionLost(quota)。
+- `orchestrator.RunTools` 是 run 的工具白名单；`PushOwner(e)` 给 run 返回 `agent/a<n>`；推送/准备的 job meta 里用 `run_id`（`SubjectKey`）。
+- `core.SubjectOf(ctx, q, session)`、`core.IsEmployeeID`（status 引擎跳过 run）；`CurrentTaskOf` 对 run 一律返回 ErrNotFound。
+- `run.Subject().NodeID` = run 当前所在节点（`at_agent_runs.node_id`），pickNode 用它判断就地续接；`RunSpec` 没有节点字段，员工定义不再"优先回到该员工的节点"，节点约束只看 `Spec.NodeIDs`（组长已确认）。`Subject().Bound` = spawn 指定的 agent 和模型。
+- 只读 run 也会在 worktree 里检出本地分支 `thread/<no>/agent/a<n>`（git.prepare 要求有分支名），但从不推送：run.branch 为空，toolsvc 的 `push_branch` 对只读 run 返回 isError。`repos[].base` 必须是远端分支名（讨论串分支或另一个 run 的分支），**暂不支持 sha**（节点的 git.prepare 只能从 `origin/<base>` 建分支）。
 
 ## 4. agentrun 引擎（块 2）
 
@@ -279,32 +294,35 @@ schema 已提交（`protocol/schemas/tools/*.json`，生成类型 `protocol.Spaw
 |---|---|---|---|
 | GET `/api/threads/{tid}/agents` | 讨论串的 run 列表（handle 顺序） | query `status`（可多值）、`group` | `{items: AgentRunView[]}` |
 | GET `/api/threads/{tid}/agents/{handle}` | run 详情 | — | `AgentRunDetail` |
-| POST `/api/threads/{tid}/agents/{handle}/message` | 用户给 run 发消息，作者是用户，同时抄送组长（"[用户 → a17] …"） | `{content: string(1..50000), attachments?: string[]}` | 202 `MessageView` |
+| POST `/api/threads/{tid}/agents/{handle}/message` | 用户给 run 发消息，作者是用户，同时抄送组长（"[用户 → a17] …"） | `{content: string(1..50000), attachments?: string[]}` | 202 `AgentRunView`（引擎的 Message 只返回 run） |
 | POST `/api/threads/{tid}/agents/{handle}/cancel` | 取消（ConfirmAction），通知组长 | `{reason?: string}` | 200 `AgentRunView` |
-| PATCH `/api/projects/{pid}` | 项目设置：在现有 `ProjectUpdate` 上加 `agent_runs_per_thread *int(1..50)`；`ProjectView` 加同名字段 | 现有 | 现有 |
+| PATCH `/api/projects/{pid}` | 项目设置：在现有 `ProjectUpdate` 上加 `agent_runs_per_thread *int(1..50)`（一个讨论串同时运行的上限，超出排队）；`ProjectView` 加同名字段 | 现有 | 现有 |
+| GET `/api/projects/{pid}/office` | 办公室快照加 `runs: OfficeRun[]`（未结束的 run：handle、def_kind、def_name、thread_no、status），工位标签 `dev · a17` | 现有 | 现有 |
 
 ```ts
 AgentRunView {
   id, handle, title, def_kind: "employee"|"role", def_name, runtime, model, node_id, node_name,
-  status: AgentRunStatus, queue_reason, group, branch, read_only, progress,
+  status: AgentRunStatus, queue_reason, group, branch, merged, read_only, progress,
   session_id,               // 会话流用：GET /api/sessions/{sid}/stream（现有，SessionContextOf 已认 run）
   timeout_min, timeout_at, attempts, error_kind,
-  created_at, started_at, finished_at
+  created_at, started_at, finished_at,
+  result?: AgentResult      // 有结果（定稿或 report_result 写入）时才有：卡片显示 sha、checks 通过数
 }
-AgentRunDetail = AgentRunView & { instruction, repos: {repo, base, base_sha}[], inputs, result: AgentResult | null, output_tail: string }
+// node_name：节点名；merged：merge_branch 已把 run 分支合进讨论串分支（at_merge_queue 里 head_branch = run 分支、status = merged）
+AgentRunDetail = AgentRunView & { instruction, repos: {repo, base, base_sha}[], inputs, output_tail: string }
 ```
 
 - 会话流：复用现有 `GET /api/sessions/{sid}/stream`（实时增量）+ `GET /api/threads/{tid}/activity`（加可选 query `actor`，run 的活动 actor = handle）+ 详情里的 `output_tail`。不新建会话视图接口。
 - 实时更新：项目 SSE 的 `agent_run` 事件（payload `{thread_id, handle, status, run_id}`）→ 失效列表和详情查询；结果消息走现有 `message`。
-- 错误：`agentrun.ErrFinal` 409、`ErrUnknownAgent` 404、`core.ErrNotFound` 404。handler 只解析、授权、映射错误，规则在 agentrun。
-- 网页：新目录 `web/src/components/app/agents/`（`AgentsView.vue` 面板、`AgentCard.vue`、`agents.ts` 纯逻辑 + vitest：状态分组、时长、排序、徽标计数）。子代理面板直接**取代**讨论串详情里的任务面板（沿用 #116 的折叠位置）；历史讨论串（有 `at_tasks` 记录的）另显示只读的旧任务列表（现有 `GET /api/threads/{tid}/tasks` 保留只读，TasksView 去掉所有操作按钮）。卡片：状态点、handle、标题、定义 · runtime · 模型、节点、时长、进度、操作（查看输出 → 侧滑会话流；发消息 → 侧滑底部输入框；取消 → ConfirmAction）。移动端：底部抽屉，长按菜单放操作。系统事件 `type: "agent"` 在 `SystemEvent.vue` 里显示成可折叠的一行（点 handle 打开对应卡片）。
+- 错误：`agentrun.ErrFinal` 409、`ErrUnknownAgent` 404、`core.ErrNotFound` 404、`core.ErrConflict` 409。引擎通过 `orchapi.RunOps`（Get/Message/Cancel）注入：`orchapi.New(...).WithRuns(e.Runs)`（wire.go 和 engine 测试 harness），没注入时 message/cancel 返回 503。handler 只解析、授权、映射错误，规则在 agentrun。
+- 网页：新目录 `web/src/components/app/agents/`（`AgentsView.vue` 面板、`AgentCard.vue`、`agents.ts` 纯逻辑 + vitest：状态分组、时长、排序、徽标计数）。子代理面板直接**取代**讨论串详情里的任务面板（⋯ 菜单和视图弹窗的"子代理"页；有 run 在跑或排队时，头部有一个子代理胶囊，手机上在输入框上方和定时器胶囊并排，不占高度）；历史讨论串（有 `at_tasks` 记录的）另显示只读的旧任务列表（现有 `GET /api/threads/{tid}/tasks` 保留只读，TasksView 去掉所有操作按钮）。卡片：状态点、handle、标题、定义 · runtime · 模型、节点、时长、进度、操作（查看输出 → 侧滑会话流；发消息 → 侧滑底部输入框；取消 → ConfirmAction）。移动端：底部抽屉，卡片只显示状态点、标题、时长、节点，长按菜单放操作。已结束（失败、取消、超时）的 run 不显示"发消息"。系统事件 `type: "agent"` 在 `SystemEvent.vue` 里显示成可折叠的一行，展开后"查看 a17"打开对应 run 的输出面板。
 - 设置：项目设置页加"单讨论串子代理上限"数字框（默认 8）。
-- 文案都走 i18n（中英文）。
+- 文案都走 i18n（中、英、韩、日）。
 
 ## 8. 分支和工作区
 
 - 写分支的 run：`thread/<no>/agent/a<n>`，从 `repos[].base`（默认讨论串分支）建出；worktree `projects/<pid>/threads/<no>/agent/a<n>/<owner__name>`。
-- 只读 run：不建分支，按 base 检出（detached），只读规格（Spec.ReadOnly = true → profile read_only）。
+- 只读 run：从 base 检出同名本地分支 `thread/<no>/agent/a<n>`，从不推送（run.branch 为空，`push_branch` 返回 isError），只读规格（Spec.ReadOnly = true → profile read_only）。
 - 回合结束交付时平台推送 run 分支（`delivery.Push(run.Subject(), thread)`）；merge_branch 合并后删远端分支；讨论串结束 cleanup 删 `thread/<no>/agent/*` 和 `threads/<no>/agent/`。
 - 节点：见 §3.5，只改 doPush 校验和 hello 特性。
 

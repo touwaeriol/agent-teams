@@ -211,8 +211,8 @@ func nextLocalIDIn(ctx context.Context, tx *Tx, table, scopeCol, idCol, prefix, 
 		return "", err
 	}
 	var n int
-	q := fmt.Sprintf(`SELECT COALESCE(max(substring(%[3]s from 2)::int), 0) + 1 FROM %[1]s
-		WHERE %[2]s = $1 AND %[3]s ~ '^%[4]s[0-9]+$'`, table, scopeCol, idCol, prefix)
+	q := fmt.Sprintf(`SELECT COALESCE(max(substring(%[3]s from %[5]d)::int), 0) + 1 FROM %[1]s
+		WHERE %[2]s = $1 AND %[3]s ~ '^%[4]s[0-9]+$'`, table, scopeCol, idCol, prefix, len(prefix)+1)
 	if err := store.QueryRow(ctx, tx, q, scopeID).Scan(&n); err != nil {
 		return "", err
 	}

@@ -375,6 +375,8 @@ export interface OfficeEmployee {
   title?: string;
   /** Counts towards the project's headcount (a project-level member). Absent (older data): every member counts. */
   staff?: boolean;
+  /** The sub-agent runs of this definition now (#119), as desk tags (`dev · a17`) with their thread. */
+  runs?: { thread_no: number; label: string }[];
 }
 
 /** ThreadView subset. */

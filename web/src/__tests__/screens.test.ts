@@ -28,6 +28,7 @@ describe("thread panel", () => {
   it("deep links threads and the views over the chat", () => {
     expect(threadPath("p1", 12, "deliverables")).toBe("/projects/p1/threads/12/deliverables");
     expect(detailViewOf("members")).toBe("members");
+    expect(detailViewOf("tasks")).toBe("agents");
     expect(detailViewOf("progress")).toBeNull();
     expect(detailViewOf("full")).toBeNull();
     expect(detailViewOf(undefined)).toBeNull();

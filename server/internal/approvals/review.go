@@ -64,7 +64,7 @@ func reviewerOf(ctx context.Context, tx *core.Tx, emp core.Employee) (core.Emplo
 		return core.Employee{}, false, nil
 	}
 	d, err := core.DeliveryOf(ctx, tx, emp.ProjectID)
-	if err != nil || d.ApprovalRouting == core.RouteUser {
+	if err != nil || (d.ApprovalRouting == core.RouteUser && !emp.IsRun()) { // a run asks its lead first, always
 		return core.Employee{}, false, err
 	}
 	lead, err := core.Lead(ctx, tx, *emp.WorkThreadID())

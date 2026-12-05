@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 800 {
+	if migrations.Latest() != 820 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3161,5 +3161,45 @@ func TestAgentRunsMigration(t *testing.T) {
 		if _, err := db.Exec(q); err == nil {
 			t.Fatalf("survived down: %s", q)
 		}
+	}
+}
+
+// TestMergeBranchMigration: 00820 adds at_merge_queue.handle (merge_branch's mg<n>), nullable so
+// the task queue's rows stay as they are, and Down drops it again.
+func TestMergeBranchMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 800); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title) VALUES ('th1', 'p1', 'u1', 1, 't')`,
+		`INSERT INTO at_merge_queue (id, thread_id, employee, head_branch) VALUES ('mq1', 'th1', 'dev-1', 'thread/1/dev-1')`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := p.UpTo(ctx, 820); err != nil {
+		t.Fatal(err)
+	}
+	var handle *string
+	if err := db.QueryRow(`SELECT handle FROM at_merge_queue WHERE id = 'mq1'`).Scan(&handle); err != nil || handle != nil {
+		t.Fatalf("old row handle %v %v", handle, err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_merge_queue (id, thread_id, employee, head_branch, handle, status)
+		VALUES ('mq2', 'th1', 'lead-1', 'thread/1/agent/a1', 'mg1', 'merged')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, 800); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT handle FROM at_merge_queue`); err == nil {
+		t.Fatal("handle survived Down")
 	}
 }

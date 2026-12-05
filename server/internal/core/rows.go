@@ -479,6 +479,8 @@ type MergeEntry struct {
 	ThreadID    string
 	TaskID      *string
 	Employee    string
+	Handle      *string // merge_branch's mg<n> (nil: a task queue entry)
+	Target      string  `gorm:"column:target_branch"` // merge_branch: the branch it merges into
 	Repo        string
 	HeadBranch  string
 	HeadSHA     string `gorm:"column:head_sha"`

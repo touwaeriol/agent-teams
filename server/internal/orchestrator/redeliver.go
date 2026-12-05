@@ -63,7 +63,7 @@ func (o *Orchestrator) ReopenInFlight(ctx context.Context, sessionID string, gen
 		if err != nil {
 			return err
 		}
-		e, err := core.EmployeeByID(ctx, tx, s.EmployeeID)
+		e, err := core.SubjectOf(ctx, tx, s)
 		if err != nil {
 			return err
 		}

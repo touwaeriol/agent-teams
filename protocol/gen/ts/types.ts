@@ -982,7 +982,7 @@ export interface GitPurge {
   path: string;
 }
 /**
- * Push an employee branch of one repository with a one-job write token; refspec target must be refs/heads/thread/<thread_no>/<employee>.
+ * Push an employee branch (or a sub-agent run's, employee = agent/a<n>) of one repository with a one-job write token; refspec target must be refs/heads/thread/<thread_no>/<employee>.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "GitPush".
