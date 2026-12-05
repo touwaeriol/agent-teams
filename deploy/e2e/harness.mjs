@@ -4,7 +4,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { Client, check, envFile, repoRoot } from "./lib.mjs";
+import { Client, check, envFile, readEnv, repoRoot } from "./lib.mjs";
 
 export const E2E_USER = { email: "e2e@example.com", password: "e2e-password-123456" };
 
@@ -24,7 +24,8 @@ export async function login(base) {
  */
 export function roleBody(r, i, model) {
   return { id: "", runtime: "claude", node_ids: [], description: r.title, model, effort: "", permission_mode: "ask",
-    can_delegate: false, allowed_tools: [], disallowed_tools: [], sandbox: "", max_turns: null, gate: "", task_kinds: [], skills: [], plugins: [],
+    can_delegate: false, allowed_tools: [], disallowed_tools: [], sandbox: "", max_turns: null, gate: "", task_kinds: [], skills: [],
+    mcp_servers: [], servers: [], context_limit: null, compact_between_pct: null, compact_in_task_pct: null, clear_after_tasks: null, compact_focus: "",
     look: { color: ["#7A4FD1", "#C8622A", "#4C7BD0", "#2E9E6B"][i % 4], outfit: ["hoodie", "suit", "tee", "hoodie"][i % 4], accessory: "none", hair: null },
     sort: i, ...r };
 }
@@ -114,8 +115,14 @@ export function gitIsAncestor(gitRoot, slug, a, b) {
   }
 }
 
-/** sql runs a read-only query in the compose PostgreSQL (facts the REST API does not expose). */
+/**
+ * sql runs a read-only query in the compose PostgreSQL (facts the REST API does not expose).
+ * Without docker, E2E_PSQL in the env file names a command that takes the query last and prints
+ * rows like `psql -At` (e.g. a pgx one-liner and the database URL).
+ */
 export function sql(query) {
+  const psql = readEnv().E2E_PSQL?.split(" ");
+  if (psql) return execFileSync(psql[0], [...psql.slice(1), "-c", query]).toString().trim();
   return execFileSync(join(repoRoot, "deploy/compose.sh"), ["exec", "-T", "postgres", "psql", "-U", "agent_teams", "-d", "agent_teams", "-At", "-c", query],
     { env: { ...process.env, ENV_FILE: envFile } }).toString().trim();
 }
