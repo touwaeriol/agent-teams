@@ -130,9 +130,6 @@ func (s *Service) waitAgents(ctx context.Context, tx *core.Tx, c *call) (Result,
 	if err != nil {
 		return Result{}, err
 	}
-	if len(in.Handles) == 0 && in.Group == nil {
-		return Result{}, refuse("give handles or group")
-	}
 	res, err := s.Runs.Wait(ctx, tx, t, in)
 	if err != nil {
 		return Result{}, err
