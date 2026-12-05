@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 760 {
+	if migrations.Latest() != 800 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3097,5 +3097,70 @@ func TestParallelNoteMigration(t *testing.T) {
 	}
 	if _, err := db.Exec(`SELECT parallel_note_key FROM at_threads`); err == nil {
 		t.Fatal("at_threads.parallel_note_key survived down")
+	}
+}
+
+// TestAgentRunsMigration: 00800 adds at_agent_runs (thread-local handle), lets a session belong to
+// a run instead of an employee (exactly one of the two) and the project switch, off by default;
+// Down drops the run sessions, the column, the table and the switch.
+func TestAgentRunsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 760); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(qs ...string) {
+		t.Helper()
+		for _, q := range qs {
+			if _, err := db.Exec(q); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+	}
+	exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title) VALUES ('th1', 'p1', 'u1', 1, 't')`,
+		`INSERT INTO at_employees (id, project_id, name, tier, role, runtime, spec) VALUES ('e1', 'p1', 'dev-1', 'member', 'dev', 'claude', '{}')`,
+		`INSERT INTO at_agent_sessions (id, employee_id, runtime, cwd) VALUES ('s1', 'e1', 'claude', '/w')`)
+	if _, err := p.UpTo(ctx, 800); err != nil {
+		t.Fatal(err)
+	}
+	var on bool
+	var perThread int
+	if err := db.QueryRow(`SELECT subagents, agent_runs_per_thread FROM at_projects WHERE id = 'p1'`).Scan(&on, &perThread); err != nil || on || perThread != 8 {
+		t.Fatalf("project switch %v %d %v", on, perThread, err)
+	}
+	exec(`INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, def_kind, def_name, instruction)
+		VALUES ('r1', 'th1', 'p1', 'u1', 'a1', 'role', 'dev', 'x')`,
+		`INSERT INTO at_agent_sessions (id, run_id, runtime, cwd) VALUES ('s2', 'r1', 'claude', '/w')`)
+	for _, q := range []string{
+		`INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, def_kind, def_name, instruction)
+			VALUES ('r2', 'th1', 'p1', 'u1', 'a1', 'role', 'dev', 'x')`,
+		`INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, def_kind, def_name, instruction, status)
+			VALUES ('r3', 'th1', 'p1', 'u1', 'a3', 'role', 'dev', 'x', 'blocked')`,
+		`INSERT INTO at_agent_sessions (id, runtime, cwd) VALUES ('s3', 'claude', '/w')`,
+		`INSERT INTO at_agent_sessions (id, employee_id, run_id, runtime, cwd) VALUES ('s4', 'e1', 'r1', 'claude', '/w')`,
+		`INSERT INTO at_agent_sessions (id, run_id, runtime, cwd) VALUES ('s5', 'r1', 'claude', '/w')`,
+	} {
+		if _, err := db.Exec(q); err == nil {
+			t.Fatalf("accepted: %s", q)
+		}
+	}
+	if _, err := p.DownTo(ctx, 760); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM at_agent_sessions`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("sessions after down %d %v", n, err)
+	}
+	for _, q := range []string{`SELECT 1 FROM at_agent_runs`, `SELECT run_id FROM at_agent_sessions`, `SELECT subagents FROM at_projects`} {
+		if _, err := db.Exec(q); err == nil {
+			t.Fatalf("survived down: %s", q)
+		}
 	}
 }
