@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** A folded set of task rows (#93: an independent group, or a meeting's attendees): one header line, click to unfold. */
+/** A folded set of task rows (#93: an independent group): one header line, click to unfold. */
 import { ChevronDown, ChevronRight } from "lucide-vue-next";
 import { ref } from "vue";
 import type { TaskView, ThreadView } from "@/api/views";

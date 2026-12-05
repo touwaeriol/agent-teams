@@ -52,9 +52,7 @@ export type FlowView = S["Flow"];
 export type FlowStep = S["FlowStep"];
 export type FlowEdge = S["FlowEdge"];
 export type FlowDraft = S["FlowDraft"];
-export type StepMeet = S["StepMeet"];
 export type StepMulti = S["StepMulti"];
-export type MeetingView = S["MeetingView"];
 export type FlowTemplate = S["Template"];
 export type RolesBody = S["RolesBody"];
 export type Look = S["Look"];
@@ -262,8 +260,6 @@ export interface TaskView {
   model?: string;
   /** #93: the independent group of a copy or a review ('' = none). */
   group?: string;
-  /** #93: an attendee's task of this meeting. */
-  meeting_id?: string;
   /** #93: a landing task's panel branch. */
   target_branch?: string;
   /** #93: a group review's conclusion (pass / reject / failed). */
@@ -362,7 +358,7 @@ export interface MessageView {
   role: "user" | "leader" | "employee" | "system" | "error";
   author: string;
   /** chat / note / interrupt / event (a system event, meta.event), or a chat card: todos, plan, artifact, resumed, image (screenshots an employee uploaded), relay (a message between threads or with the coordinator). */
-  kind: "chat" | "note" | "interrupt" | "event" | "todos" | "plan" | "artifact" | "resumed" | "image" | "relay" | "meeting";
+  kind: "chat" | "note" | "interrupt" | "event" | "todos" | "plan" | "artifact" | "resumed" | "image" | "relay";
   content: string;
   meta: {
     thread_no?: number;
@@ -393,9 +389,6 @@ export interface MessageView {
     schedule_undo?: boolean;
     /** A platform line's message (key + params, web i18n); content is its Chinese. */
     text?: ServerText;
-    /** #93: a meeting's card (kind=meeting), updated in place as the meeting goes on. */
-    meeting_id?: string;
-    meeting?: MeetingView;
     /** #105: a system event (kind=event): what the platform wrote into the conversation, drawn as one compact line. */
     event?: EventMeta;
     /** A platform post on the user's behalf (scheduled task); kept on system events and on rows from before them. */
@@ -411,13 +404,13 @@ export interface MessageView {
 }
 
 /** meta.event of a system event (server core.SystemEvent). */
-export type EventType = "schedule" | "wake" | "thread_status" | "answer" | "task" | "meeting" | "check" | "comment" | "brief" | "question" | "permission" | "notice";
+export type EventType = "schedule" | "wake" | "thread_status" | "answer" | "task" | "check" | "comment" | "brief" | "question" | "permission" | "notice";
 
 export interface EventMeta {
   type: EventType;
   /** One line written where the message was made (never parsed from content). */
   title: string;
-  /** thread_status: running / review / done / failed …; task: done / failed / cancelled / blocked / rejected; meeting: its state; schedule / wake: late. */
+  /** thread_status: running / review / done / failed …; task: done / failed / cancelled / blocked / rejected; schedule / wake: late. */
   status?: string;
   /** The user's words: a deliverable comment, a card answer. */
   quote?: string;

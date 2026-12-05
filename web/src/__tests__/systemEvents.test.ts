@@ -64,7 +64,7 @@ describe("which events a page shows", () => {
     expect(sessionChat([m])).toEqual([m]);
   });
   it("the thread chat hides what a card or panel already shows; a session shows only its notices and wake-ups", () => {
-    const all = (["wake", "schedule", "thread_status", "answer", "task", "meeting", "check", "comment", "brief", "question", "permission", "notice"] as const).map((type, i) => ev(String(i), { type }));
+    const all = (["wake", "schedule", "thread_status", "answer", "task", "check", "comment", "brief", "question", "permission", "notice"] as const).map((type, i) => ev(String(i), { type }));
     const types = (ms: MessageView[]) => ms.map((m) => eventOf(m)!.type);
     expect(types(threadChat(all))).toEqual(["wake", "schedule", "thread_status", "check", "comment", "notice"]);
     expect(types(sessionChat(all))).toEqual(["wake", "schedule", "notice"]);

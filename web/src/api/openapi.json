@@ -2645,19 +2645,14 @@
             "type": "string"
           },
           "kind": {
-            "description": "work = does the step; review / decision = checks the previous step's result; approval = waits for the user's confirmation; meeting = the reviewers meet and merge the candidates",
+            "description": "work = does the step; review / decision = checks the previous step's result; approval = waits for the user's confirmation",
             "enum": [
               "work",
               "review",
               "decision",
-              "approval",
-              "meeting"
+              "approval"
             ],
             "type": "string"
-          },
-          "meet": {
-            "$ref": "#/components/schemas/StepMeet",
-            "description": "meeting: who writes, hosts and lands the result"
           },
           "model": {
             "description": "Model of the step's tasks; '' = the usual order",
@@ -3828,348 +3823,6 @@
         ],
         "type": "object"
       },
-      "MeetingAdopt": {
-        "additionalProperties": false,
-        "properties": {
-          "from": {
-            "type": "string"
-          },
-          "what": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "from",
-          "what"
-        ],
-        "type": "object"
-      },
-      "MeetingAttendeeView": {
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "description": "The member ('' until the meeting is ready)",
-            "type": "string"
-          },
-          "said": {
-            "description": "Messages it sent",
-            "format": "int64",
-            "type": "integer"
-          },
-          "spec": {
-            "description": "As given: a member name, or tX for whoever does task tX",
-            "type": "string"
-          },
-          "state": {
-            "enum": [
-              "waiting",
-              "present",
-              "left",
-              "absent",
-              ""
-            ],
-            "type": "string"
-          },
-          "task_id": {
-            "description": "Its meeting task",
-            "type": "string"
-          }
-        },
-        "required": [
-          "spec",
-          "name",
-          "task_id",
-          "state",
-          "said"
-        ],
-        "type": "object"
-      },
-      "MeetingCandidate": {
-        "additionalProperties": false,
-        "properties": {
-          "cons": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "pros": {
-            "type": "string"
-          },
-          "ref": {
-            "type": "string"
-          },
-          "score": {
-            "format": "double",
-            "type": "number"
-          }
-        },
-        "required": [
-          "ref"
-        ],
-        "type": "object"
-      },
-      "MeetingDrop": {
-        "additionalProperties": false,
-        "properties": {
-          "member": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "task": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason"
-        ],
-        "type": "object"
-      },
-      "MeetingRef": {
-        "additionalProperties": false,
-        "properties": {
-          "branch": {
-            "type": "string"
-          },
-          "deliverable": {
-            "type": "string"
-          },
-          "sha": {
-            "type": "string"
-          },
-          "task": {
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "MeetingResult": {
-        "additionalProperties": false,
-        "properties": {
-          "adopt": {
-            "items": {
-              "$ref": "#/components/schemas/MeetingAdopt"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "base": {
-            "type": "string"
-          },
-          "candidates": {
-            "items": {
-              "$ref": "#/components/schemas/MeetingCandidate"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "conclusion": {
-            "type": "string"
-          },
-          "disputes": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "landing_task": {
-            "type": "string"
-          },
-          "panel_branch": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "synth": {
-            "enum": [
-              "merge",
-              "as_is",
-              "none",
-              ""
-            ],
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "MeetingView": {
-        "additionalProperties": false,
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "created_by": {
-            "type": "string"
-          },
-          "deadline": {
-            "description": "End of gathering while gathering, then end of the talk",
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "dropped": {
-            "items": {
-              "$ref": "#/components/schemas/MeetingDrop"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "gather_min": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "host": {
-            "description": "Member name, lead, or tX before the meeting is ready",
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "lander": {
-            "type": "string"
-          },
-          "last_said_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "main_task_id": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "max_minutes": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "max_turns": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "opened_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "panel_branch": {
-            "description": "The panel branch that lands or absorbs the meeting's candidates ('' when none)",
-            "type": "string"
-          },
-          "panel_state": {
-            "description": "State of panel_branch: open, merged or dropped ('' when none)",
-            "type": "string"
-          },
-          "participants": {
-            "items": {
-              "$ref": "#/components/schemas/MeetingAttendeeView"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "record_id": {
-            "description": "The review record deliverable ('' until it ends)",
-            "type": "string"
-          },
-          "refs": {
-            "items": {
-              "$ref": "#/components/schemas/MeetingRef"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "result": {
-            "$ref": "#/components/schemas/MeetingResult"
-          },
-          "solo": {
-            "description": "One attendee closes the meeting alone",
-            "type": "boolean"
-          },
-          "state": {
-            "enum": [
-              "waiting",
-              "gathering",
-              "open",
-              "closing",
-              "done",
-              "cancelled",
-              "timeout"
-            ],
-            "type": "string"
-          },
-          "thread_no": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "topic": {
-            "type": "string"
-          },
-          "wait_for": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "writer": {
-            "description": "Member name, or tX before the meeting is ready",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "thread_no",
-          "topic",
-          "main_task_id",
-          "state",
-          "solo",
-          "wait_for",
-          "refs",
-          "dropped",
-          "participants",
-          "writer",
-          "host",
-          "lander",
-          "max_minutes",
-          "max_turns",
-          "gather_min",
-          "opened_at",
-          "deadline",
-          "last_said_at",
-          "result",
-          "record_id",
-          "panel_branch",
-          "panel_state",
-          "created_by",
-          "created_at"
-        ],
-        "type": "object"
-      },
       "MemberMessageInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -4463,12 +4116,12 @@
             "type": "integer"
           },
           "kind": {
-            "description": "chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay, meeting).",
+            "description": "chat | note | interrupt | event (a system event, #105) | a chat card (todos, plan, artifact, resumed, image, relay).",
             "type": "string"
           },
           "meta": {
             "additionalProperties": {},
-            "description": "Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|meeting|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, meeting_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text.",
+            "description": "Free-form. A system event (kind event) has meta.event = {type: schedule|wake|thread_status|answer|task|check|comment|brief|question|permission|notice, title, status?, quote?, ref?: {thread_no, schedule_id, task_id, question_id, deliverable_id}} (core.SystemEvent); content keeps the full text.",
             "type": "object"
           },
           "role": {
@@ -8836,36 +8489,6 @@
         ],
         "type": "object"
       },
-      "StepMeet": {
-        "additionalProperties": false,
-        "properties": {
-          "host": {
-            "maxLength": 32,
-            "type": "string"
-          },
-          "lander": {
-            "maxLength": 32,
-            "type": "string"
-          },
-          "max_minutes": {
-            "format": "int64",
-            "maximum": 60,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "max_turns": {
-            "format": "int64",
-            "maximum": 8,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "writer": {
-            "maxLength": 32,
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "StepMulti": {
         "additionalProperties": false,
         "properties": {
@@ -8966,9 +8589,6 @@
               "null"
             ]
           },
-          "meeting_id": {
-            "type": "string"
-          },
           "model": {
             "type": "string"
           },
@@ -9023,7 +8643,6 @@
           "agent",
           "model",
           "group",
-          "meeting_id",
           "target_branch",
           "verdict"
         ],
@@ -19589,54 +19208,6 @@
         },
         "tags": [
           "threads"
-        ]
-      }
-    },
-    "/api/threads/{tid}/meetings": {
-      "get": {
-        "operationId": "list-meetings",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "tid",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MeetingView"
-                  },
-                  "type": [
-                    "array",
-                    "null"
-                  ]
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Review meetings of a thread",
-        "tags": [
-          "tasks"
         ]
       }
     },

@@ -3,7 +3,7 @@
 // out dot to another box to connect them (然后); click a box or an arrow to edit it in the panel
 // floating over the canvas. Several arrows out of one step run in parallel; a step several arrows lead into shows
 // a join badge saying what it waits for (JoinScenarios). #93: a step may name an agent and model, be done by several
-// members (多人独立), or be a meeting that merges the reviews; 插入多人会审 spreads that pattern into plain steps.
+// members (多人独立); 插入多人会审 spreads copies, their reviews and a merge step into plain steps.
 // The canvas takes the whole width and fits the chart into view on open, after 自动排列 and on 适配视图.
 import { $t } from "@/i18n";
 import "@vue-flow/core/dist/style.css";
@@ -34,7 +34,6 @@ import {
   type StepKind,
 } from "./flow";
 import { joinScenarios } from "./join";
-import MeetFields from "./MeetFields.vue";
 import { agentChoices, agentTag, copies, estimate, insertPanel, joinBadge, kindPatch, type PanelOptions } from "./panel";
 import PanelDialog from "./PanelDialog.vue";
 import StepAgentFields from "./StepAgentFields.vue";
@@ -61,7 +60,6 @@ const TONE: Record<string, string> = {
   review: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
   decision: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
   approval: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  meeting: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
 };
 
 const known = computed(() => new Set(props.roles.map((r) => r.value)));
@@ -81,7 +79,6 @@ const nodeData = (s: FlowStep): StepNodeData => ({
   dir: dir.value,
   agent: agentTag(s, allAgents.value),
   copies: copies(s),
-  meeting: s.kind === "meeting",
   join: joins.value.get(s.id),
   cost: cost(s.id),
 });
@@ -144,7 +141,7 @@ function addStep() {
 }
 
 function deleteSelected() {
-  if (selected.value?.kind === "step") put(removeStep(props.modelValue, selected.value.id, known.value));
+  if (selected.value?.kind === "step") put(removeStep(props.modelValue, selected.value.id));
   if (selected.value?.kind === "edge") put(removeEdge(props.modelValue, selected.value.key));
   selected.value = null;
 }
@@ -246,14 +243,13 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
           </el-radio-group>
           <template #hint>{{ STEP_KINDS.find((k) => k.value === (step!.kind ?? "work"))?.hint }}</template>
         </Field>
-        <Field v-if="step.kind !== 'approval' && step.kind !== 'meeting'" v-slot="{ id }" :label="$t('谁来做')" :hint="$t('不指定时由组长决定谁来做；选了岗位是建议。')">
+        <Field v-if="step.kind !== 'approval'" v-slot="{ id }" :label="$t('谁来做')" :hint="$t('不指定时由组长决定谁来做；选了岗位是建议。')">
           <el-select :id="id" :model-value="step.role ?? ''" :placeholder="$t('不指定')" @update:model-value="(v: string) => patchStep(step!.id, { role: v })">
             <el-option value="" :label="$t('不指定')" />
             <el-option v-for="r in roles" :key="r.value" :value="r.value" :label="r.label" />
           </el-select>
         </Field>
-        <StepAgentFields v-if="step.kind !== 'approval' && step.kind !== 'meeting'" :step="step" :agents="agentChoices(team, step.role)" @patch="(p) => patchStep(step!.id, p)" />
-        <MeetFields v-if="step.kind === 'meeting'" :step="step" :flow="modelValue" :roles="roles" @patch="(p) => patchStep(step!.id, p)" />
+        <StepAgentFields v-if="step.kind !== 'approval'" :step="step" :agents="agentChoices(team, step.role)" @patch="(p) => patchStep(step!.id, p)" />
         <div class="flex flex-col">
           <el-checkbox :model-value="!!step.optional" @update:model-value="(v: boolean | string | number) => patchStep(step!.id, { optional: !!v })">{{ $t("可选步骤") }}</el-checkbox>
           <span class="text-xs leading-5 text-muted-foreground">{{ $t("组长按需执行，用不上可以跳过。") }}</span>
