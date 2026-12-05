@@ -63,7 +63,9 @@ func TestTurnErrorRequeuesWithoutNudges(t *testing.T) {
 
 	failMemberTurn(tm.dev)
 	note := tm.lead.expectSend("[Task t1 · dev-1 · 运行环境错误]")
-	for _, want := range []string{"fake", "claude-fable-5-2", "There's an issue with the selected model"} {
+	// The fake node reports no resolved model (Controls.Model), so the note names the configured one.
+	model := "claude-opus-5-5"
+	for _, want := range []string{"节点 fake · 模型 " + model, modelErr} {
 		if !strings.Contains(note.Text, want) {
 			t.Fatalf("lead notice lacks %q: %q", want, note.Text)
 		}
@@ -112,7 +114,6 @@ func TestTurnErrorRequeuesWithoutNudges(t *testing.T) {
 		t.Fatalf("runtime-error notices recorded = %d, want 1", n)
 	}
 
-	model := "claude-opus-5-5"
 	if _, ok, err := tm.w.e.KV.Get(tm.w.ctx, "modeldown:"+*sess.NodeID+":"+model); err != nil || !ok {
 		t.Fatalf("modeldown:%s:%s not set (ok=%v err=%v)", *sess.NodeID, model, ok, err)
 	}

@@ -177,8 +177,6 @@ func held(got nodeState, states []nodeState) bool {
 	return i >= 0 && states[i].online && states[i].gated
 }
 
-// onAgent is the employee as it would run on agent a: its runtime and agent id, and no /model
-// pick when a runs another runtime (the picked id is one of the employee's current runtime).
 // pickModel is the model nodeStates weighs the employee's pairs by (quotas, MarkModelDown): the
 // configured model on its current agent (onAgent), "" when the runtime picks its own default.
 func pickModel(e core.Employee, p store.Project) string {
@@ -188,6 +186,8 @@ func pickModel(e core.Employee, p store.Project) string {
 	return core.Model(e, p)
 }
 
+// onAgent is the employee as it would run on agent a: its runtime and agent id, and no /model
+// pick when a runs another runtime (the picked id is one of the employee's current runtime).
 func onAgent(e core.Employee, a store.RoleAgent) core.Employee {
 	if a.Runtime != e.Runtime {
 		e.Model = ""
