@@ -199,16 +199,21 @@ func collect[T any](rows *store.Rows, err error, scan func(Scanner) (T, error)) 
 // nextLocalID allocates t<n>/q<n> inside a conversation (v1 id rule); concurrent
 // allocations serialise on an advisory lock.
 func nextLocalID(ctx context.Context, tx *Tx, table, prefix, conversationID string) (string, error) {
+	return nextLocalIDIn(ctx, tx, table, "conversation_id", "id", prefix, conversationID)
+}
+
+// nextLocalIDIn is nextLocalID over any scope column and id column (at_agent_runs: thread_id, handle).
+func nextLocalIDIn(ctx context.Context, tx *Tx, table, scopeCol, idCol, prefix, scopeID string) (string, error) {
 	// A transaction-scoped advisory lock serializes allocators of one conversation without
 	// locking its row: transactions that emitted an event (project row) and then write a message
 	// (conversation row) would otherwise deadlock with an allocator about to emit one.
-	if _, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext($1))`, table+":"+conversationID); err != nil {
+	if _, err := store.Exec(ctx, tx, `SELECT pg_advisory_xact_lock(hashtext($1))`, table+":"+scopeID); err != nil {
 		return "", err
 	}
 	var n int
-	q := fmt.Sprintf(`SELECT COALESCE(max(substring(id from 2)::int), 0) + 1 FROM %s
-		WHERE conversation_id = $1 AND id ~ '^%s[0-9]+$'`, table, prefix)
-	if err := store.QueryRow(ctx, tx, q, conversationID).Scan(&n); err != nil {
+	q := fmt.Sprintf(`SELECT COALESCE(max(substring(%[3]s from 2)::int), 0) + 1 FROM %[1]s
+		WHERE %[2]s = $1 AND %[3]s ~ '^%[4]s[0-9]+$'`, table, scopeCol, idCol, prefix)
+	if err := store.QueryRow(ctx, tx, q, scopeID).Scan(&n); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s%d", prefix, n), nil

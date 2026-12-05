@@ -44,7 +44,8 @@ func ActiveSessionCount(ctx context.Context, q DB, nodeID string) (int, error) {
 
 // NewSession is what InsertSession stores.
 type NewSession struct {
-	EmployeeID     string
+	EmployeeID     string  // '' when RunID is set
+	RunID          *string // a sub-agent run's session
 	NodeID         string
 	Runtime        string
 	Cwd            string
@@ -56,7 +57,7 @@ type NewSession struct {
 // InsertSession creates a logical session at open_gen 1.
 func InsertSession(ctx context.Context, tx *Tx, n NewSession) (AgentSession, error) {
 	id := NewID("s")
-	err := tx.Gorm(ctx).Table("at_agent_sessions").Create(map[string]any{"id": id, "employee_id": n.EmployeeID,
+	err := tx.Gorm(ctx).Table("at_agent_sessions").Create(map[string]any{"id": id, "employee_id": nilIfEmpty(n.EmployeeID), "run_id": n.RunID,
 		"node_id": n.NodeID, "runtime": n.Runtime, "cwd": n.Cwd, "branch": n.Branch, "state": "opening", "open_gen": 1,
 		"permission_mode": n.PermissionMode, "thread_id": n.ThreadID}).Error
 	if err != nil {
