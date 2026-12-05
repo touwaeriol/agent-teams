@@ -26,12 +26,12 @@ type contextPolicy struct {
 }
 
 // contextDefaults are the settings a role of this kind starts with: writing members 60 / 80 / 8,
-// review and decision gates — / 80 / 1 (every task in a fresh session), lead and coordinator — / 70 / —.
-func contextDefaults(tier, gate string) contextPolicy {
+// read-only members — / 80 / 1 (every task in a fresh session), lead and coordinator — / 70 / —.
+func contextDefaults(tier string, readOnly bool) contextPolicy {
 	switch {
 	case tier != Member:
 		return contextPolicy{InTaskPct: ptr(70)}
-	case gate == "review" || gate == "decision":
+	case readOnly:
 		return contextPolicy{InTaskPct: ptr(80), ClearAfter: ptr(1)}
 	}
 	return contextPolicy{BetweenPct: ptr(60), InTaskPct: ptr(80), ClearAfter: ptr(8), Focus: DevFocus}
@@ -56,7 +56,7 @@ func (p contextPolicy) unset() bool {
 // coordinator never claim queued tasks, so they have no between-task compaction or clear count.
 func normalizeContext(r *store.Role) {
 	if r.ID == "" && policyOf(*r).unset() {
-		contextDefaults(r.Tier, r.Gate).apply(r)
+		contextDefaults(r.Tier, r.ReadOnly != nil && *r.ReadOnly).apply(r)
 	}
 	if r.Tier != Member {
 		r.CompactBetweenPct, r.ClearAfterTasks = nil, nil
@@ -75,7 +75,7 @@ func contextChecks(r *store.Role) []check {
 
 func badPct(p *int) bool { return p != nil && (*p < 1 || *p > 100) }
 
-func ptr(n int) *int { return &n }
+func ptr[T any](v T) *T { return &v }
 
 // yamlContext is a role's context: block in the YAML view.
 type yamlContext struct {
@@ -87,9 +87,9 @@ type yamlContext struct {
 }
 
 // contextFromYAML: a role without a context: block gets its kind's defaults.
-func contextFromYAML(y *yamlContext, tier, gate string) contextPolicy {
+func contextFromYAML(y *yamlContext, tier string, readOnly bool) contextPolicy {
 	if y == nil {
-		return contextDefaults(tier, gate)
+		return contextDefaults(tier, readOnly)
 	}
 	return contextPolicy{Limit: y.Limit, BetweenPct: y.CompactBetweenPct, InTaskPct: y.CompactInTaskPct,
 		ClearAfter: y.ClearAfterTasks, Focus: y.Focus}

@@ -8,11 +8,10 @@ import type { RoleView } from "@/api/views";
 import Field from "@/components/common/Field.vue";
 import FormDialog from "@/components/common/FormDialog.vue";
 import TagInput from "@/components/common/TagInput.vue";
-import { DEFAULT_MAX_COUNT, readOnlyCaveat, roleName } from "@/lib/roles";
+import { DEFAULT_MAX_COUNT, isReadOnly, readOnlyCaveat, roleName } from "@/lib/roles";
 import { roleRuntimes } from "@/lib/runtimes";
 import BuiltinToolsField from "./BuiltinToolsField.vue";
 import ContextFields from "./ContextFields.vue";
-import { GATES } from "./team";
 
 const props = defineProps<{ role: RoleView }>();
 const open = defineModel<boolean>("open", { required: true });
@@ -21,7 +20,7 @@ const copy = () => JSON.parse(JSON.stringify(props.role)) as RoleView;
 const d = ref<RoleView>(copy());
 watch(open, (o) => o && (d.value = copy()));
 const member = computed(() => d.value.tier === "member");
-const readOnly = computed(() => d.value.read_only ?? (d.value.gate === "review" || d.value.gate === "decision"));
+const readOnly = computed(() => isReadOnly(d.value));
 const num = (v: string) => (v === "" ? null : Number(v));
 // The platform's headcount limit from the page's GET /api/roles (cached, no extra request); 0 = no limit.
 const roles = useRoles();
@@ -50,11 +49,6 @@ const maxCount = computed(() => roles.data.value?.max_count ?? DEFAULT_MAX_COUNT
     <ContextFields v-model="d" />
     <BuiltinToolsField v-model="d" />
     <div v-if="member" class="grid gap-3 sm:grid-cols-2">
-      <Field v-slot="{ id }" :label="$t('把关')">
-        <el-select :id="id" :model-value="d.gate || 'none'" @update:model-value="(v: string) => (d.gate = v === 'none' ? '' : v)">
-          <el-option v-for="g in GATES" :key="g.value" :value="g.value" :label="g.label" />
-        </el-select>
-      </Field>
       <Field v-if="roleRuntimes(d).includes('codex')" v-slot="{ id }" :label="$t('Codex 沙箱')">
         <el-select :id="id" :model-value="d.sandbox || 'workspace-write'" @update:model-value="(v: string) => (d.sandbox = v)">
           <el-option v-for="s in ['read-only', 'workspace-write', 'danger-full-access']" :key="s" :value="s" :label="s" />

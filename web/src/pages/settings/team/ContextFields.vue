@@ -18,11 +18,11 @@ const between = computed(() => {
 const inTask = computed(() => thresholdText(inTaskThreshold(d.value)));
 const problems = computed(() => contextProblems(d.value));
 const reset = () => Object.assign(d.value, contextDefaults(d.value));
-// Another kind of role (e.g. dev → review gate) takes that kind's defaults unless the settings were edited.
+// Another kind of role (e.g. dev → read-only) takes that kind's defaults unless the settings were edited.
 watch(
-  () => [d.value, d.value.tier, d.value.gate] as const,
-  ([role, tier, gate], [oldRole, oldTier, oldGate]) => {
-    if (role === oldRole && hasContextDefaults(role, { tier: oldTier, gate: oldGate })) Object.assign(role, contextDefaults({ tier, gate }));
+  () => [d.value, d.value.tier, d.value.read_only] as const,
+  ([role, tier, readOnly], [oldRole, oldTier, oldReadOnly]) => {
+    if (role === oldRole && hasContextDefaults(role, { tier: oldTier, read_only: oldReadOnly })) Object.assign(role, contextDefaults({ tier, read_only: readOnly }));
   },
 );
 </script>

@@ -167,11 +167,10 @@ func TestGatewayRefusesUngrantedSessions(t *testing.T) {
 	f := newFixture(t)
 	ops := f.session("ops-1", "member", "ops", `{}`)
 	lead := f.session("lead-1", "lead", "dev", `{}`)
-	review := f.session("rev-1", "member", "dev", `{"gate": "review", "read_only": false}`)
 	ro := f.session("ro-1", "member", "dev", `{"read_only": true}`)
 	dev := f.session("dev-1", "member", "dev", `{}`)
 	_, pub := sessionKey(t)
-	for sid, want := range map[string]string{ops: "no_servers", lead: "not_granted", review: "not_granted", ro: "not_granted"} {
+	for sid, want := range map[string]string{ops: "no_servers", lead: "not_granted", ro: "not_granted"} {
 		if resp := f.certify(sid, 1, pub); resp.Ok || *resp.Error != want {
 			t.Errorf("%s certificate: %+v, want %s", sid, resp, want)
 		}

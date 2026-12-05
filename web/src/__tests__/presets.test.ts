@@ -10,17 +10,16 @@ describe("reviewer and helper presets", () => {
   ];
   // As GET /api/roles/presets returns them (mock/fixtures.mjs rolePresets).
   const presets: Partial<RoleView>[] = [
-    { role: "reviewer", title: "审查员", count: 3, gate: "review", read_only: true },
-    { role: "helper", title: "助手", count: 3, gate: "", read_only: false },
+    { role: "reviewer", title: "审查员", count: 3, read_only: true },
+    { role: "helper", title: "助手", count: 3, read_only: false },
   ];
   const preset = (key: string): RoleView => ({ ...newRole([], "#333"), ...presets.find((r) => r.role === key)! });
 
   it("keeps count 3 when added and shows 项目编制 3 个", () => {
     const reviewer = fromPreset(base(), preset("reviewer"));
     expect(reviewer.count).toBe(3);
-    expect(reviewer.gate).toBe("review");
     expect(isReadOnly(reviewer)).toBe(true);
-    expect(countText(reviewer)).toBe("项目编制 3 个（可选）");
+    expect(countText(reviewer)).toBe("项目编制 3 个");
     const helper = fromPreset(base(), preset("helper"));
     expect(helper.count).toBe(3);
     expect(isReadOnly(helper)).toBe(false);

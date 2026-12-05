@@ -159,14 +159,14 @@ RoleView        = {id, tier, role, title, agents: RoleAgent[], runtime, count, n
                    // runtime / runtimes / models / model / node_ids 由启用的方案派生（只读意义；旧客户端仍可写：PUT 里 agents 和已保存的相同、
                    // 旧字段不同时，按旧字段重建方案；PUT 不带 agents 也按旧字段生成）
                    permission_mode: "bypass"|"ask",  // 省略 = bypass（直接执行，任何节点）；旧值 auto 读作 bypass；非成员岗位总是 bypass（architecture.md §9.1）
-                   can_delegate, read_only, allowed_tools, disallowed_tools, builtin_tools, sandbox, max_turns, gate, task_kinds, look, sort,
+                   can_delegate, read_only, allowed_tools, disallowed_tools, builtin_tools, sandbox, max_turns, task_kinds, look, sort,
                    context_limit, compact_between_pct, compact_in_task_pct, clear_after_tasks, compact_focus}
                   // 会话管理（shared-members.md §5.1）：百分比相对 context_limit（token，null = 模型窗口）；新岗位四项都没给时按类型填默认值
                   // （写代码的成员 60/80/8、审查 / 决策 null/80/1、组长和统筹 null/70/null），组长和统筹的 compact_between_pct、clear_after_tasks 总是 null
 RoleAgent       = {id?, runtime: "claude"|"codex"|"antigravity", model?, node_ids?: string[], enabled: boolean}
                   // id：岗位内唯一，不带或重复时服务端补（runtime、runtime-2…），之后保持不变；model 空 = 项目指定（Claude: thread_model，Codex: thread_codex_model，
                   // Antigravity 无）再内置默认；node_ids 空 = 任意节点（列出的节点都删了也按任意节点）
-                  // read_only：只读岗位（组长同款策略，Codex = sandbox read-only）；gate 为 review|decision 时默认 true。
+                  // read_only：只读岗位（组长同款策略，Codex = sandbox read-only）；省略 = false（gate 已随审查关在 #119 删除，00850 把原 review/decision 岗位改成 read_only = true）。
                   // builtin_tools（#96）：{mode: "all"|"allow"|"deny", tools: string[]}，省略 = all（真正全开）；allow + 空列表 = 只有平台必需工具；列表混放各 runtime 的名字，每个 runtime 只认自己的：allow 的列表非空但没有当前 runtime 认识的名字时这个 runtime 按 all，deny 只处理认识的名字；tools 去首尾空格后去重；写代码会话用，统筹和只读会话仍是固定工具集。
                   // 工具名用 runtime 自己的（Claude 工具名、Codex 的 feature 开关如 shell_tool/view_image/web_search/agents），各 runtime 支持度见 RuntimeInfo.builtin_tools
                   // Team 页规则行显示“只读：git diff/log/show、gh pr view，不改代码”
@@ -371,7 +371,7 @@ PR 不在资料库里：它的状态在 `ThreadView.repos[].pr_*` 上，由平�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/roles` | → `{roles: RoleView[], warnings: [{role, message}], max_count}`（`max_count` 是平台的 `max_role_count`，0 = 不限，前端据此校验人数）（按方案报，例如“Claude Code（opus）的候选节点已删除”“Codex 没有 agent_user 或 isolated 节点”） |
-| PUT | `/api/roles` | `{roles: RoleView[]}` 整体保存（按 `id` 匹配，缺失的删除）→ 同 GET。校验：恰好一个 coordinator 和一个 lead（coordinator 的方案只能用能当统筹的 runtime（Claude），lead 的方案只能用能当组长的 runtime（Claude、Antigravity；Antigravity 当组长或只读岗位时只靠 agy 原生 deny 规则禁掉写文件工具和联网，命令不受限制，可以通过命令写文件）：`roles.tierAllows`）；方案（`agents`）至少启用一个、最多 12 个，错误路径写到 `roles[i].agents[j].runtime|model|node_ids`；每个方案的 `model`（以及派生的 `model`）对所有岗位（含 coordinator 和 lead）都是手填的模型 ID（去掉首尾空格后保存），空 = 跟随项目指定再落到内置默认，非空只校验格式（`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`，没有模型列表）；保存后，统筹和组长模板的 `model` 会同步到已有的统筹和未结束讨论串的组长，有活会话的从下一轮起生效；`role` 键唯一且符合 `^[a-z][a-z0-9-]{0,23}$`；`count` 至少 1，且不超过平台设置 `max_role_count`（默认 8，0 = 不限）；节点属于本人；`look.outfit`/`look.accessory` 是当前全局布局里存在的键；`permission_mode` 是 `bypass`/`ask`（`auto` 和空值按 `bypass` 保存），任何节点都生效，只读岗位的模式不生效；需要隔离的 runtime（Codex、Antigravity）的方案的候选节点不能是 `sandbox`/`none` 级别（`architecture.md` §10.3；没有任何启用方案能放上节点时报错，否则只在 warnings 里按方案提示）；`read_only` 省略时按 `gate` 取默认值；`skills` 每项须是内置或自己上传的技能，最多 16 个，统筹不能有技能；`plugins` 每项是 `name` 或 `name@N`，须是自己的或内置的插件（钉住的版本须存在），最多 8 个、不重复，统筹不能有插件；`hidden_commands` 每项须是平台命令名；`context_limit` ≥ 100000，`compact_between_pct` / `compact_in_task_pct` 1–100，`clear_after_tasks` ≥ 0，`compact_focus` 最多 2000 字（YAML 视图里是岗位的 `context: {limit, compact_between_pct, compact_in_task_pct, clear_after_tasks, focus}`，没有这一段按岗位类型取默认值；导出时没有设置的岗位写 `context: {}`，导回去仍然没有设置）；`commands` 最多 30 个，名字 `^[a-z][a-z0-9_-]{0,31}(:[a-z0-9][a-z0-9_-]{0,31})?$`、岗位内不重复、不能是平台命令名，`mode` 是 `prompt`（`prompt` 必填，最多 8000 字，不能以 `/` 开头；`{{args}}` 换成命令后面的文字，原样一次替换，没有 `{{args}}` 时附在后面）或 `passthrough`（原样发给 Claude Code；Codex 岗位和成员不能用）。命令按员工的岗位模板现值生效（改了不用重开讨论串）；成员的命令在组长 `send_message` 和用户直接发给成员的消息以 `/名字` 开头时展开 |
+| PUT | `/api/roles` | `{roles: RoleView[]}` 整体保存（按 `id` 匹配，缺失的删除）→ 同 GET。校验：恰好一个 coordinator 和一个 lead（coordinator 的方案只能用能当统筹的 runtime（Claude），lead 的方案只能用能当组长的 runtime（Claude、Antigravity；Antigravity 当组长或只读岗位时只靠 agy 原生 deny 规则禁掉写文件工具和联网，命令不受限制，可以通过命令写文件）：`roles.tierAllows`）；方案（`agents`）至少启用一个、最多 12 个，错误路径写到 `roles[i].agents[j].runtime|model|node_ids`；每个方案的 `model`（以及派生的 `model`）对所有岗位（含 coordinator 和 lead）都是手填的模型 ID（去掉首尾空格后保存），空 = 跟随项目指定再落到内置默认，非空只校验格式（`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`，没有模型列表）；保存后，统筹和组长模板的 `model` 会同步到已有的统筹和未结束讨论串的组长，有活会话的从下一轮起生效；`role` 键唯一且符合 `^[a-z][a-z0-9-]{0,23}$`；`count` 至少 1，且不超过平台设置 `max_role_count`（默认 8，0 = 不限）；节点属于本人；`look.outfit`/`look.accessory` 是当前全局布局里存在的键；`permission_mode` 是 `bypass`/`ask`（`auto` 和空值按 `bypass` 保存），任何节点都生效，只读岗位的模式不生效；需要隔离的 runtime（Codex、Antigravity）的方案的候选节点不能是 `sandbox`/`none` 级别（`architecture.md` §10.3；没有任何启用方案能放上节点时报错，否则只在 warnings 里按方案提示）；`read_only` 省略时为 false（YAML 里旧导出的 `gate: review|decision` 读成 `read_only: true`）；`skills` 每项须是内置或自己上传的技能，最多 16 个，统筹不能有技能；`plugins` 每项是 `name` 或 `name@N`，须是自己的或内置的插件（钉住的版本须存在），最多 8 个、不重复，统筹不能有插件；`hidden_commands` 每项须是平台命令名；`context_limit` ≥ 100000，`compact_between_pct` / `compact_in_task_pct` 1–100，`clear_after_tasks` ≥ 0，`compact_focus` 最多 2000 字（YAML 视图里是岗位的 `context: {limit, compact_between_pct, compact_in_task_pct, clear_after_tasks, focus}`，没有这一段按岗位类型取默认值；导出时没有设置的岗位写 `context: {}`，导回去仍然没有设置）；`commands` 最多 30 个，名字 `^[a-z][a-z0-9_-]{0,31}(:[a-z0-9][a-z0-9_-]{0,31})?$`、岗位内不重复、不能是平台命令名，`mode` 是 `prompt`（`prompt` 必填，最多 8000 字，不能以 `/` 开头；`{{args}}` 换成命令后面的文字，原样一次替换，没有 `{{args}}` 时附在后面）或 `passthrough`（原样发给 Claude Code；Codex 岗位和成员不能用）。命令按员工的岗位模板现值生效（改了不用重开讨论串）；成员的命令在组长 `send_message` 和用户直接发给成员的消息以 `/名字` 开头时展开 |
 | GET | `/api/commands` | → `{commands: CustomCommand[], platform: [平台命令名]}`：平台内置的自定义命令 |
 | GET | `/api/roles/presets` | → `{roles: RoleView[]}`：Team 页“从预设添加”的现成岗位（“设计师” = `design` + `docs` 技能；“审查员” = review 门禁、只读、编制 3；“助手” = 编制 3） |
 | GET | `/api/workflows` | → `{workflows: Flow[]}`：自己的工作流程，按名称排序；第一次读时先把 4 套内置模板补建进来，只补一次（`Flow = {id, name, description, steps, edges, enabled_by_default, created_at, updated_at}`，见 `workflows.md`） |
@@ -488,7 +488,7 @@ ProjectServersView = {
   roles: [{role: "dev", title: "工程师", tier: "member", grantable: true},
           {role: "lead", title: "组长", tier: "lead", grantable: false, reason: "lead"},
           {role: "reviewer", title: "审查员", tier: "member", grantable: false, reason: "read_only"}]
-          // reason：coordinator | lead | read_only（read_only 或 gate 为 review/decision）
+          // reason：coordinator | lead | read_only（read_only 岗位）
 }
 ```
 
