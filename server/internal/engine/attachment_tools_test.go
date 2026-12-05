@@ -90,7 +90,7 @@ func (tm *team) expiresIn(t *testing.T, id string) time.Duration {
 
 // TestSpawnAttachmentsV2: spawn_agent carries attachments of any type; the run's first message
 // brings them all as attachments (no legacy images), the run keeps them, and the retention
-// restarts. Messages (send_message) carry them too.
+// restarts. Messages (message_agent) carry them too.
 func TestSpawnAttachmentsV2(t *testing.T) {
 	tm := attTeam(t, true)
 	png := uploadPNG(t, tm)
@@ -121,26 +121,21 @@ func TestSpawnAttachmentsV2(t *testing.T) {
 	}
 	var stored []core.AttachmentRef
 	_ = json.Unmarshal(raw, &stored)
-	if len(stored) != 3 || stored[0].ID != png {
+	// The spawn keeps the attachments as given (png twice); the first message lists each once.
+	if len(stored) != 4 || stored[0].ID != png {
 		t.Fatalf("at_agent_runs.attachments %s", raw)
 	}
 	dev.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: open.SessionID, MsgID: fm.MsgID})
 
-	// send_message: member → lead, with an attachment.
-	r := dev.mustCall("send_message", map[string]any{"to": "lead", "text": "结果见附件", "attachments": []string{zip.ID}})
-	if !strings.Contains(text(r), "with 1 attachment") {
-		t.Fatalf("send_message %q", text(r))
+	// message_agent: lead → run, with an attachment.
+	r := tm.lead.mustCall("message_agent", map[string]any{"handle": "a1", "text": "再看这个", "attachments": []string{zip.ID}})
+	if !strings.Contains(text(r), "a1") {
+		t.Fatalf("message_agent %q", text(r))
 	}
-	send := tm.lead.expectSend("结果见附件")
+	dev.turnEnded(0, 1) // held while the run's turn runs, sent when it ends
+	send := dev.expectSend("再看这个")
 	if len(send.Images) != 0 || !sameIDs(refIDs(send.Attachments), zip.ID) {
-		t.Fatalf("lead send images %+v attachments %+v", send.Images, send.Attachments)
-	}
-	var mail string
-	if err := store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT body FROM at_mail WHERE sender = 'a1' ORDER BY id DESC LIMIT 1`).Scan(&mail); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(mail, zip.ID) || !strings.Contains(mail, "read_attachment") {
-		t.Fatalf("stored mail %q", mail)
+		t.Fatalf("run send images %+v attachments %+v", send.Images, send.Attachments)
 	}
 }
 
