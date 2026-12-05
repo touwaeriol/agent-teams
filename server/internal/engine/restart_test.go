@@ -210,13 +210,35 @@ func TestRestartResumesBlockedAskUser(t *testing.T) {
 	tm.dev.expectSend("PostgreSQL")
 }
 
-// TestRestartLeadMidTurn: the lead's own turn was cut too; it gets the note as well.
+// TestRestartLeadMidTurn: the lead's own turn was cut too; it gets the note as well (no cut
+// reported: the note names no last step).
 func TestRestartLeadMidTurn(t *testing.T) {
 	tm := startTeam(t)
 	tm.turnRunning(t, tm.lead)
 	tm.restart(t)
 	tm.report(t)
-	tm.lead.expectSend("守护进程重启")
+	note := tm.lead.expectSend("守护进程重启")
+	if !strings.HasPrefix(note.Text, "（平台）你上一个回合被节点维护（守护进程重启）打断了，会话已经恢复。") ||
+		!strings.Contains(note.Text, "git status / git log") || strings.Contains(note.Text, "中断前最后一步：") {
+		t.Fatalf("resume note %q", note.Text)
+	}
+}
+
+// TestRestartNoteNamesCutToolCall: the parked state of a cut turn names its last tool call;
+// the resume note tells the employee to check it before going on.
+func TestRestartNoteNamesCutToolCall(t *testing.T) {
+	tm := startTeam(t)
+	tm.turnRunning(t, tm.dev)
+	tm.restart(t)
+	sid := protocol.SessionID(tm.dev.session)
+	gen := protocol.OpenGen(tm.dev.gen)
+	cut := &protocol.SessionStateCut{Tool: "Bash", InputDigest: `{"command":"git push origin HEAD"}`}
+	tm.dev.send(protocol.TypeSessionState, protocol.SessionState{SessionID: sid, OpenGen: &gen, State: "parked", Cut: cut})
+	tm.report(t)
+	note := tm.dev.expectSend("守护进程重启")
+	if !strings.Contains(note.Text, "要先核实现状") || !strings.HasSuffix(note.Text, "\n\n中断前最后一步：Bash（{\"command\":\"git push origin HEAD\"}）") {
+		t.Fatalf("resume note %q", note.Text)
+	}
 }
 
 // TestStalledThreadWakesLead: after a reconnect, a running thread with every employee idle,

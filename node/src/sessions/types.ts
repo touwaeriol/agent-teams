@@ -23,6 +23,8 @@ export interface SessionSink {
   context?(detail: ContextDetail): void;
   /** The runtime compacted the conversation (Claude compact_boundary, auto or manual). */
   compacted?(): void;
+  /** A tool call started: the last one of a running turn is named when the turn is cut off (session.state cut). */
+  toolUsed?(tool: string, input: unknown): void;
 }
 
 export interface DriverContext {

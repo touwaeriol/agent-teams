@@ -21,6 +21,11 @@ async function openAndRelease(id: string, extra: Record<string, unknown> = {}) {
   return opened;
 }
 
+/** The sessions.report of the connection made after frame index before (a restart). */
+function reportAfter(before: number) {
+  return h.console.waitFor((f) => f.type === "sessions.report" && h.console.frames.indexOf(f) >= before);
+}
+
 describe("daemon with a fake console", () => {
   it("says hello with protocol 2 and reports sessions after welcome", async () => {
     h = await startHarness();
@@ -652,6 +657,54 @@ describe("daemon with a fake console", () => {
     expect(report.body.sessions[0]).toMatchObject({ session_id: "s_J", state: "parked", pending_approvals: [] });
     const replayed = h.console.frames.filter((f) => f.type === "approval.request" && f.body.approval_id === req.body.approval_id);
     expect(replayed.length).toBe(1);
+  });
+
+  it("parks a cut turn with its last tool call, persisted while the turn runs", async () => {
+    h = await startHarness();
+    await openAndRelease("s_CUT");
+    h.console.command("session.send", { session_id: "s_CUT", msg_id: "m_cut", text: "run make deploy" });
+    await h.console.waitType("approval.request");
+    const cut = { tool: "Bash", input_digest: '{"command":"make deploy"}' };
+    const record = join(h.opts.stateDir, "sessions", "s_CUT.json");
+    expect(JSON.parse(readFileSync(record, "utf8")).cut).toEqual(cut);
+    const before = h.console.frames.length;
+    await h.restart();
+    await reportAfter(before);
+    const parked = h.console.ofType("session.state").filter((f) => f.body.session_id === "s_CUT" && f.body.state === "parked");
+    expect(parked.map((f) => f.body.cut)).toEqual([cut]); // the reload does not report it again
+    expect(JSON.parse(readFileSync(record, "utf8")).cut).toBeUndefined();
+  });
+
+  it("reports the cut of a turn a killed daemon left in its record, ahead of sessions.report", async () => {
+    h = await startHarness();
+    await openAndRelease("s_KILL");
+    await h.daemon.stop();
+    const record = join(h.opts.stateDir, "sessions", "s_KILL.json");
+    const cut = { tool: "mcp__platform__send_message", input_digest: '{"to":"lead","text":"done"}' };
+    writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), cut }));
+    const before = h.console.frames.length;
+    h.daemon = new Daemon(h.opts);
+    await h.daemon.start();
+    await reportAfter(before);
+    const after = h.console.frames.slice(before);
+    const parked = after.findIndex((f) => f.type === "session.state" && f.body.session_id === "s_KILL" && f.body.cut);
+    expect(after[parked]!.body.cut).toEqual(cut);
+    expect(parked).toBeLessThan(after.findIndex((f) => f.type === "sessions.report"));
+    expect(JSON.parse(readFileSync(record, "utf8")).cut).toBeUndefined();
+  });
+
+  it("clears the last tool call when the turn ends normally", async () => {
+    h = await startHarness();
+    await openAndRelease("s_NOCUT");
+    h.console.command("session.send", { session_id: "s_NOCUT", msg_id: "m_nc", text: "run ls" });
+    const req = await h.console.waitType("approval.request");
+    h.console.command("approval.resolve", { approval_id: req.body.approval_id, decision: "allow", decided_by: "user:1" });
+    await h.console.waitType("session.event", (b) => b.session_id === "s_NOCUT" && b.kind === "turn_ended");
+    expect(JSON.parse(readFileSync(join(h.opts.stateDir, "sessions", "s_NOCUT.json"), "utf8")).cut).toBeUndefined();
+    const before = h.console.frames.length;
+    await h.restart();
+    await reportAfter(before);
+    expect(h.console.ofType("session.state").some((f) => f.body.session_id === "s_NOCUT" && f.body.cut)).toBe(false);
   });
 
   it("routes Claude's AskUserQuestion to a blocking ask_user and hands the answers back as the tool input", async () => {

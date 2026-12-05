@@ -10,7 +10,7 @@ import type { Confine } from "../confine.js";
 import type { AgyMcpServers } from "../plugins.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type EventFields, type ModeApplied, type ModeChange, type ModelOption, type OutgoingMessage, type StartResult } from "../types.js";
 import { acp, AgyAcp, AUTH_REQUIRED, errorCode } from "./acp.js";
-import { approvalInput, approvalToolName, configChanges, contextOf, currentValue, deniedNotice, describeCall, mergeCall, modelOptions, nameOf, PLATFORM_SERVER, promptBlocks, resultError, stopError, toolEnded, toolStarted, turnEnded, type AgyToolCall } from "./mapper.js";
+import { approvalInput, approvalToolName, configChanges, contextOf, currentValue, deniedNotice, describeCall, mergeCall, modelOptions, nameOf, PLATFORM_SERVER, promptBlocks, resultError, stopError, toolEnded, toolName, toolStarted, turnEnded, type AgyToolCall } from "./mapper.js";
 import { decidePermission, permissionOutcome } from "./permissions.js";
 import { isAuthError } from "../../agy-sdk/index.js";
 import { join } from "node:path";
@@ -283,6 +283,7 @@ export class AntigravityDriver implements Driver {
       s.started = true;
       this.flushText(turn);
       this.emit(toolStarted(s.call, this.platformNames));
+      this.ctx.sink.toolUsed?.(toolName(s.call, this.platformNames), approvalInput(s.call));
     }
     if (!s.ended && (u.status === "completed" || u.status === "failed")) {
       s.ended = true;
