@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/tools/message_agent.json",
+  "title": "MessageAgentInput",
+  "description": "Send a message to a run: an idle run starts a new turn (rework, a follow-up), a busy one gets it queued. A completed run goes back to running in the same context and reports again.",
+  "x-tool": {
+    "tiers": [
+      "lead"
+    ],
+    "blocking": [],
+    "requires": "subagents"
+  },
+  "type": "object",
+  "required": [
+    "handle",
+    "text"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "handle": {
+      "$ref": "agents.json#/$defs/AgentHandle"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50000
+    },
+    "attachments": {
+      "$ref": "common.json#/$defs/AttachmentIds"
+    }
+  },
+  "$defs": {
+    "MessageAgentResult": {
+      "title": "MessageAgentResult",
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "$ref": "agents.json#/$defs/AgentRunStatus"
+        }
+      }
+    }
+  }
+}

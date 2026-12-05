@@ -4561,6 +4561,239 @@
         }
       }
     },
+    "AgentHandle": {
+      "title": "AgentHandle",
+      "description": "A sub-agent run of this thread (a<n>).",
+      "type": "string",
+      "pattern": "^a[0-9]+$"
+    },
+    "AgentRunStatus": {
+      "title": "AgentRunStatus",
+      "type": "string",
+      "enum": [
+        "queued",
+        "starting",
+        "running",
+        "interrupted",
+        "completed",
+        "failed",
+        "cancelled",
+        "timed_out"
+      ]
+    },
+    "AgentFinalStatus": {
+      "title": "AgentFinalStatus",
+      "type": "string",
+      "enum": [
+        "completed",
+        "failed",
+        "cancelled",
+        "timed_out"
+      ]
+    },
+    "AgentGroup": {
+      "title": "AgentGroup",
+      "description": "A label of runs spawned together (candidates, reviews): letters, digits, _ and -.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,40}$"
+    },
+    "AgentCheck": {
+      "title": "AgentCheck",
+      "description": "One local check the sub-agent ran.",
+      "type": "object",
+      "required": [
+        "command",
+        "ok"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
+    },
+    "AgentErrorKind": {
+      "title": "AgentErrorKind",
+      "type": "string",
+      "enum": [
+        "agent_failed",
+        "node_lost",
+        "resume_failed",
+        "quota",
+        "timeout",
+        "cancelled_by_lead",
+        "cancelled_by_user",
+        "thread_ended"
+      ]
+    },
+    "AgentUsage": {
+      "title": "AgentUsage",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "input_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "duration_s": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "AgentResult": {
+      "title": "AgentResult",
+      "description": "The stored result of a finished run (at_agent_runs.result): what the lead gets back.",
+      "type": "object",
+      "required": [
+        "handle",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "$ref": "#/$defs/AgentHandle"
+        },
+        "status": {
+          "$ref": "#/$defs/AgentFinalStatus"
+        },
+        "summary": {
+          "type": "string",
+          "description": "report_result summary, else the last reply (cut to 4k characters)."
+        },
+        "data": {
+          "description": "report_result data, checked against the spawn's output_schema."
+        },
+        "schema_error": {
+          "type": "string",
+          "description": "Why data does not match output_schema (status stays completed)."
+        },
+        "branch": {
+          "type": "string",
+          "description": "The run's branch; empty for a read-only run."
+        },
+        "commits": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Repository → head sha the platform saw pushed (never the agent's own claim)."
+        },
+        "files_changed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentCheck"
+          }
+        },
+        "deliverables": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^dl_"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "error_kind": {
+          "$ref": "#/$defs/AgentErrorKind"
+        },
+        "usage": {
+          "$ref": "#/$defs/AgentUsage"
+        }
+      }
+    },
+    "AgentListItem": {
+      "title": "AgentListItem",
+      "type": "object",
+      "required": [
+        "handle",
+        "status",
+        "def_kind",
+        "def_name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "$ref": "#/$defs/AgentHandle"
+        },
+        "title": {
+          "type": "string"
+        },
+        "def_kind": {
+          "type": "string",
+          "enum": [
+            "employee",
+            "role"
+          ],
+          "description": "What agent named: an employee or a role."
+        },
+        "def_name": {
+          "type": "string",
+          "description": "The employee or role name the run was spawned from."
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "node": {
+          "type": "string",
+          "description": "Node name; empty while queued."
+        },
+        "status": {
+          "$ref": "#/$defs/AgentRunStatus"
+        },
+        "queue_reason": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "read_only": {
+          "type": "boolean"
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "finished_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "progress": {
+          "type": "string",
+          "description": "The run's latest report_progress."
+        }
+      }
+    },
     "AskLeadResult": {
       "title": "AskLeadResult",
       "type": "object",
@@ -4802,6 +5035,39 @@
         "text": {
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "CancelAgentResult": {
+      "title": "CancelAgentResult",
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/AgentRunStatus"
+        }
+      }
+    },
+    "CancelAgentInput": {
+      "title": "CancelAgentInput",
+      "description": "Cancel a run: its turn is interrupted, its session closed, status cancelled. Its branch stays until the thread is cleaned up.",
+      "type": "object",
+      "required": [
+        "handle",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "$ref": "#/$defs/AgentHandle"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
         }
       }
     },
@@ -5597,6 +5863,50 @@
         }
       }
     },
+    "GetAgentResult": {
+      "title": "GetAgentResult",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/AgentListItem"
+        },
+        "result": {
+          "$ref": "#/$defs/AgentResult"
+        },
+        "output_tail": {
+          "type": "string",
+          "description": "The last ~2k characters of the run's output."
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentListItem"
+          }
+        }
+      }
+    },
+    "GetAgentInput": {
+      "title": "GetAgentInput",
+      "description": "With handle: one run's stored result, latest progress and the tail of its output. Without: the thread's runs, filtered by status or group.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "$ref": "#/$defs/AgentHandle"
+        },
+        "status": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentRunStatus"
+          },
+          "minItems": 1
+        },
+        "group": {
+          "$ref": "#/$defs/AgentGroup"
+        }
+      }
+    },
     "GetTaskResult": {
       "title": "GetTaskResult",
       "type": "object",
@@ -6117,6 +6427,118 @@
             "reference",
             "user"
           ]
+        }
+      }
+    },
+    "MergeBranchResult": {
+      "title": "MergeBranchResult",
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "merged",
+            "conflict",
+            "ci_running",
+            "failed"
+          ]
+        },
+        "repos": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Repository → the target's new head sha (merged)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "The repository that conflicted or failed."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Conflicting files."
+        },
+        "error": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        },
+        "merge_id": {
+          "type": "string",
+          "description": "CI-gated projects: the result arrives as [Merge <id> · merged|ci_failed]."
+        }
+      }
+    },
+    "MergeBranchInput": {
+      "title": "MergeBranchInput",
+      "description": "Merge a run's branch (or a branch) into the thread branch, or into another branch. A conflict or failure comes back at once and nothing is moved; for a multi-repository run every repository is merged or none.",
+      "type": "object",
+      "required": [
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "A run handle (a17) or a branch name."
+        },
+        "repo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Only this repository; default: every repository the source pushed."
+        },
+        "into": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Default: the thread branch; or a collecting branch."
+        }
+      }
+    },
+    "MessageAgentResult": {
+      "title": "MessageAgentResult",
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/AgentRunStatus"
+        }
+      }
+    },
+    "MessageAgentInput": {
+      "title": "MessageAgentInput",
+      "description": "Send a message to a run: an idle run starts a new turn (rework, a follow-up), a busy one gets it queued. A completed run goes back to running in the same context and reports again.",
+      "type": "object",
+      "required": [
+        "handle",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "$ref": "#/$defs/AgentHandle"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000
+        },
+        "attachments": {
+          "$ref": "#/$defs/AttachmentIds"
         }
       }
     },
@@ -6809,6 +7231,65 @@
         }
       }
     },
+    "ReportResultResult": {
+      "title": "ReportResultResult",
+      "type": "object",
+      "required": [
+        "ok"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "schema_error": {
+          "type": "string",
+          "description": "data does not match output_schema: fix it and report again."
+        }
+      }
+    },
+    "ReportResultInput": {
+      "title": "ReportResultInput",
+      "description": "Hand in your result: once this turn ends it is delivered to the lead (a run whose turn ends without it hands in its last reply). Run the relevant local checks first and list them in checks.",
+      "type": "object",
+      "required": [
+        "summary"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "failed"
+          ],
+          "default": "completed"
+        },
+        "data": {
+          "description": "Structured result; must match the output_schema of the spawn when it gave one."
+        },
+        "checks": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/AgentCheck"
+          }
+        },
+        "deliverables": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "pattern": "^dl_"
+          }
+        }
+      }
+    },
     "RequestReviewResult": {
       "title": "RequestReviewResult",
       "description": "Final state of a task that was waited on.",
@@ -7160,6 +7641,164 @@
         }
       }
     },
+    "SpawnAgentResult": {
+      "title": "SpawnAgentResult",
+      "type": "object",
+      "required": [
+        "handle",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "$ref": "#/$defs/AgentHandle"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "starting",
+            "queued"
+          ]
+        },
+        "branch": {
+          "type": "string"
+        },
+        "node": {
+          "type": "string"
+        },
+        "queue_reason": {
+          "type": "string",
+          "description": "Why it waits, e.g. 项目并发已满 6/6."
+        }
+      }
+    },
+    "SpawnAgentInput": {
+      "title": "SpawnAgentInput",
+      "description": "Start a sub-agent on some node and return its handle at once. agent is the definition: an employee name (dev-3) or a role name (dev); it is not occupied, every call opens a new independent run with its own session and branch (thread/<no>/agent/a<n>, none when read_only). The result arrives later as a message [Agent aN · status] summary: do not wait or poll. Over the concurrency limit the run is queued (status queued, queue_reason). Spawn every independent piece of work in the same turn; the instruction must be self-contained (goal, scope, acceptance, the checks to run).",
+      "type": "object",
+      "required": [
+        "agent",
+        "instruction"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "An employee name (dev-3) or a role name (dev): its spec (runtime, model, node, prompt) is copied into the run."
+        },
+        "runtime_agent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "One agent of the definition's role (a role agent id like codex-2, or a runtime: claude, codex, antigravity); default: the definition's."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Model of this run; default: the definition's."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Short title shown on the run's card."
+        },
+        "instruction": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000,
+          "description": "Self-contained: goal, scope, acceptance criteria, the local checks to run."
+        },
+        "attachments": {
+          "$ref": "#/$defs/AttachmentIds"
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Structured input, added to the first message.",
+          "properties": {
+            "files": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "deliverables": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "string",
+                "pattern": "^dl_"
+              }
+            },
+            "from_agents": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "$ref": "#/$defs/AgentHandle"
+              },
+              "description": "Runs whose result summary and branch are handed over."
+            }
+          }
+        },
+        "repos": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "Repositories to check out and their base; default: every repository of the thread on the thread branch.",
+          "items": {
+            "type": "object",
+            "required": [
+              "repo"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "repo": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "base": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "The thread branch (default), another run's handle or branch (a soft dependency) or a sha."
+              }
+            }
+          }
+        },
+        "read_only": {
+          "type": "boolean",
+          "default": false,
+          "description": "No branch, the base is checked out read-only (research, a second look at another run's work)."
+        },
+        "output_schema": {
+          "type": "object",
+          "description": "JSON Schema that report_result data must match.",
+          "additionalProperties": true,
+          "goJSONSchema": {
+            "type": "json.RawMessage",
+            "imports": [
+              "encoding/json"
+            ]
+          }
+        },
+        "timeout_min": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 1440,
+          "default": 120,
+          "description": "After this you are told; a quarter of it later the run is cancelled as timed_out."
+        },
+        "group": {
+          "$ref": "#/$defs/AgentGroup"
+        }
+      }
+    },
     "MeetingPerson": {
       "title": "MeetingPerson",
       "description": "A member name, or {\"task\":\"tX\"}: whoever does that task (resolved when the meeting is ready; tX must be in wait_for).",
@@ -7440,6 +8079,61 @@
           }
         }
       }
+    },
+    "WaitAgentsResult": {
+      "title": "WaitAgentsResult",
+      "type": "object",
+      "required": [
+        "waiting",
+        "done"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "waiting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentHandle"
+          }
+        },
+        "done": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentHandle"
+          },
+          "description": "Already final: their results are in the combined message too."
+        }
+      }
+    },
+    "WaitAgentsInput": {
+      "title": "WaitAgentsInput",
+      "description": "Returns at once: once every listed run (or every run of the group) has a result you get one combined message instead of one per run. Does not hold your turn.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "handles": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/AgentHandle"
+          }
+        },
+        "group": {
+          "$ref": "#/$defs/AgentGroup"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "handles"
+          ]
+        },
+        {
+          "required": [
+            "group"
+          ]
+        }
+      ]
     },
     "WaitTaskResult": {
       "title": "WaitTaskResult",

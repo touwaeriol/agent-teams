@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/tools/wait_agents.json",
+  "title": "WaitAgentsInput",
+  "description": "Returns at once: once every listed run (or every run of the group) has a result you get one combined message instead of one per run. Does not hold your turn.",
+  "x-tool": {
+    "tiers": [
+      "lead"
+    ],
+    "blocking": [],
+    "requires": "subagents"
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "handles": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "$ref": "agents.json#/$defs/AgentHandle"
+      }
+    },
+    "group": {
+      "$ref": "agents.json#/$defs/AgentGroup"
+    }
+  },
+  "anyOf": [
+    {
+      "required": [
+        "handles"
+      ]
+    },
+    {
+      "required": [
+        "group"
+      ]
+    }
+  ],
+  "$defs": {
+    "WaitAgentsResult": {
+      "title": "WaitAgentsResult",
+      "type": "object",
+      "required": [
+        "waiting",
+        "done"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "waiting": {
+          "type": "array",
+          "items": {
+            "$ref": "agents.json#/$defs/AgentHandle"
+          }
+        },
+        "done": {
+          "type": "array",
+          "items": {
+            "$ref": "agents.json#/$defs/AgentHandle"
+          },
+          "description": "Already final: their results are in the combined message too."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/tools/get_agent.json",
+  "title": "GetAgentInput",
+  "description": "With handle: one run's stored result, latest progress and the tail of its output. Without: the thread's runs, filtered by status or group.",
+  "x-tool": {
+    "tiers": [
+      "lead"
+    ],
+    "blocking": [],
+    "requires": "subagents"
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "handle": {
+      "$ref": "agents.json#/$defs/AgentHandle"
+    },
+    "status": {
+      "type": "array",
+      "items": {
+        "$ref": "agents.json#/$defs/AgentRunStatus"
+      },
+      "minItems": 1
+    },
+    "group": {
+      "$ref": "agents.json#/$defs/AgentGroup"
+    }
+  },
+  "$defs": {
+    "GetAgentResult": {
+      "title": "GetAgentResult",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "$ref": "agents.json#/$defs/AgentListItem"
+        },
+        "result": {
+          "$ref": "agents.json#/$defs/AgentResult"
+        },
+        "output_tail": {
+          "type": "string",
+          "description": "The last ~2k characters of the run's output."
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "$ref": "agents.json#/$defs/AgentListItem"
+          }
+        }
+      }
+    }
+  }
+}

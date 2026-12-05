@@ -145,6 +145,44 @@ export type Timestamp1 = string;
  */
 export type Timestamp2 = string;
 /**
+ * A sub-agent run of this thread (a<n>).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "AgentHandle".
+ */
+export type AgentHandle = string;
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "AgentRunStatus".
+ */
+export type AgentRunStatus =
+  "queued" | "starting" | "running" | "interrupted" | "completed" | "failed" | "cancelled" | "timed_out";
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "AgentFinalStatus".
+ */
+export type AgentFinalStatus = "completed" | "failed" | "cancelled" | "timed_out";
+/**
+ * A label of runs spawned together (candidates, reviews): letters, digits, _ and -.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "AgentGroup".
+ */
+export type AgentGroup = string;
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "AgentErrorKind".
+ */
+export type AgentErrorKind =
+  | "agent_failed"
+  | "node_lost"
+  | "resume_failed"
+  | "quota"
+  | "timeout"
+  | "cancelled_by_lead"
+  | "cancelled_by_user"
+  | "thread_ended";
+/**
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "QuestionId".
  */
@@ -531,6 +569,15 @@ export type MeetingPerson2 =
  * Thread number inside the project (#12).
  */
 export type ThreadNo2 = number;
+/**
+ * Returns at once: once every listed run (or every run of the group) has a result you get one combined message instead of one per run. Does not hold your turn.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "WaitAgentsInput".
+ */
+export type WaitAgentsInput = {
+  [k: string]: unknown;
+};
 
 /**
  * Every frame is one JSON object with this envelope. Receivers ignore unknown fields.
@@ -3612,6 +3659,99 @@ export interface Welcome {
   features?: string[];
 }
 /**
+ * One local check the sub-agent ran.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "AgentCheck".
+ */
+export interface AgentCheck {
+  command: string;
+  ok: boolean;
+  summary?: string;
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "AgentUsage".
+ */
+export interface AgentUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cost_usd?: number;
+  duration_s?: number;
+}
+/**
+ * The stored result of a finished run (at_agent_runs.result): what the lead gets back.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "AgentResult".
+ */
+export interface AgentResult {
+  handle: AgentHandle;
+  status: AgentFinalStatus;
+  /**
+   * report_result summary, else the last reply (cut to 4k characters).
+   */
+  summary?: string;
+  /**
+   * report_result data, checked against the spawn's output_schema.
+   */
+  data?: {
+    [k: string]: unknown;
+  };
+  /**
+   * Why data does not match output_schema (status stays completed).
+   */
+  schema_error?: string;
+  /**
+   * The run's branch; empty for a read-only run.
+   */
+  branch?: string;
+  /**
+   * Repository → head sha the platform saw pushed (never the agent's own claim).
+   */
+  commits?: {
+    [k: string]: string;
+  };
+  files_changed?: string[];
+  checks?: AgentCheck[];
+  deliverables?: string[];
+  attachments?: string[];
+  error_kind?: AgentErrorKind;
+  usage?: AgentUsage;
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "AgentListItem".
+ */
+export interface AgentListItem {
+  handle: AgentHandle;
+  title?: string;
+  /**
+   * What agent named: an employee or a role.
+   */
+  def_kind: "employee" | "role";
+  /**
+   * The employee or role name the run was spawned from.
+   */
+  def_name: string;
+  runtime?: string;
+  /**
+   * Node name; empty while queued.
+   */
+  node?: string;
+  status: AgentRunStatus;
+  queue_reason?: string;
+  group?: string;
+  branch?: string;
+  read_only?: boolean;
+  started_at?: string;
+  finished_at?: string;
+  /**
+   * The run's latest report_progress.
+   */
+  progress?: string;
+}
+/**
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "AskLeadResult".
  */
@@ -3822,6 +3962,23 @@ export interface AssignTaskInput {
  */
 export interface BroadcastInput {
   text: string;
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "CancelAgentResult".
+ */
+export interface CancelAgentResult {
+  status: AgentRunStatus;
+}
+/**
+ * Cancel a run: its turn is interrupted, its session closed, status cancelled. Its branch stays until the thread is cleaned up.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "CancelAgentInput".
+ */
+export interface CancelAgentInput {
+  handle: AgentHandle;
+  reason: string;
 }
 /**
  * Cancel a task that has not finished.
@@ -4534,6 +4691,33 @@ export interface ForwardToThreadInput {
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "GetAgentResult".
+ */
+export interface GetAgentResult {
+  agent?: AgentListItem;
+  result?: AgentResult;
+  /**
+   * The last ~2k characters of the run's output.
+   */
+  output_tail?: string;
+  agents?: AgentListItem[];
+}
+/**
+ * With handle: one run's stored result, latest progress and the tail of its output. Without: the thread's runs, filtered by status or group.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "GetAgentInput".
+ */
+export interface GetAgentInput {
+  handle?: AgentHandle;
+  /**
+   * @minItems 1
+   */
+  status?: [AgentRunStatus, ...AgentRunStatus[]];
+  group?: AgentGroup;
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "GetTaskResult".
  */
 export interface GetTaskResult {
@@ -4789,6 +4973,71 @@ export interface MemoryWriteInput {
    * Optional kind of a topic file, written into its frontmatter (what the note is about, not where it is stored: that is scope).
    */
   type?: "project" | "feedback" | "reference" | "user";
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MergeBranchResult".
+ */
+export interface MergeBranchResult {
+  status: "merged" | "conflict" | "ci_running" | "failed";
+  /**
+   * Repository → the target's new head sha (merged).
+   */
+  repos?: {
+    [k: string]: string;
+  };
+  /**
+   * The repository that conflicted or failed.
+   */
+  repo?: string;
+  /**
+   * Conflicting files.
+   */
+  files?: string[];
+  error?: string;
+  hint?: string;
+  /**
+   * CI-gated projects: the result arrives as [Merge <id> · merged|ci_failed].
+   */
+  merge_id?: string;
+}
+/**
+ * Merge a run's branch (or a branch) into the thread branch, or into another branch. A conflict or failure comes back at once and nothing is moved; for a multi-repository run every repository is merged or none.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MergeBranchInput".
+ */
+export interface MergeBranchInput {
+  /**
+   * A run handle (a17) or a branch name.
+   */
+  source: string;
+  /**
+   * Only this repository; default: every repository the source pushed.
+   */
+  repo?: string;
+  /**
+   * Default: the thread branch; or a collecting branch.
+   */
+  into?: string;
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MessageAgentResult".
+ */
+export interface MessageAgentResult {
+  status: AgentRunStatus;
+}
+/**
+ * Send a message to a run: an idle run starts a new turn (rework, a follow-up), a busy one gets it queued. A completed run goes back to running in the same context and reports again.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "MessageAgentInput".
+ */
+export interface MessageAgentInput {
+  handle: AgentHandle;
+  text: string;
+  attachments?: AttachmentIds;
 }
 /**
  * Send a message to the project coordinator (e.g. something another thread or the user's other work should know, or a question about scope). Status changes of your thread already reach it automatically: do not send those, and do not reply just to acknowledge. At most 20 messages an hour.
@@ -5540,6 +5789,188 @@ export interface ReportProgressInput {
   text: string;
 }
 /**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "ReportResultResult".
+ */
+export interface ReportResultResult {
+  ok: boolean;
+  /**
+   * data does not match output_schema: fix it and report again.
+   */
+  schema_error?: string;
+}
+/**
+ * Hand in your result: once this turn ends it is delivered to the lead (a run whose turn ends without it hands in its last reply). Run the relevant local checks first and list them in checks.
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "ReportResultInput".
+ */
+export interface ReportResultInput {
+  summary: string;
+  status?: "completed" | "failed";
+  /**
+   * Structured result; must match the output_schema of the spawn when it gave one.
+   */
+  data?: {
+    [k: string]: unknown;
+  };
+  /**
+   * @maxItems 50
+   */
+  checks?: AgentCheck[];
+  /**
+   * @maxItems 20
+   */
+  deliverables?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ];
+}
+/**
  * Final state of a task that was waited on.
  *
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -5755,6 +6186,1977 @@ export interface SetTaskDepsInput {
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "SpawnAgentResult".
+ */
+export interface SpawnAgentResult {
+  handle: AgentHandle;
+  status: "starting" | "queued";
+  branch?: string;
+  node?: string;
+  /**
+   * Why it waits, e.g. 项目并发已满 6/6.
+   */
+  queue_reason?: string;
+}
+/**
+ * Start a sub-agent on some node and return its handle at once. agent is the definition: an employee name (dev-3) or a role name (dev); it is not occupied, every call opens a new independent run with its own session and branch (thread/<no>/agent/a<n>, none when read_only). The result arrives later as a message [Agent aN · status] summary: do not wait or poll. Over the concurrency limit the run is queued (status queued, queue_reason). Spawn every independent piece of work in the same turn; the instruction must be self-contained (goal, scope, acceptance, the checks to run).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "SpawnAgentInput".
+ */
+export interface SpawnAgentInput {
+  /**
+   * An employee name (dev-3) or a role name (dev): its spec (runtime, model, node, prompt) is copied into the run.
+   */
+  agent: string;
+  /**
+   * One agent of the definition's role (a role agent id like codex-2, or a runtime: claude, codex, antigravity); default: the definition's.
+   */
+  runtime_agent?: string;
+  /**
+   * Model of this run; default: the definition's.
+   */
+  model?: string;
+  /**
+   * Short title shown on the run's card.
+   */
+  title?: string;
+  /**
+   * Self-contained: goal, scope, acceptance criteria, the local checks to run.
+   */
+  instruction: string;
+  attachments?: AttachmentIds;
+  /**
+   * Structured input, added to the first message.
+   */
+  inputs?: {
+    /**
+     * @maxItems 100
+     */
+    files?: string[];
+    /**
+     * @maxItems 20
+     */
+    deliverables?:
+      | []
+      | [string]
+      | [string, string]
+      | [string, string, string]
+      | [string, string, string, string]
+      | [string, string, string, string, string]
+      | [string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string, string, string]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ];
+    /**
+     * Runs whose result summary and branch are handed over.
+     *
+     * @maxItems 20
+     */
+    from_agents?:
+      | []
+      | [AgentHandle]
+      | [AgentHandle, AgentHandle]
+      | [AgentHandle, AgentHandle, AgentHandle]
+      | [AgentHandle, AgentHandle, AgentHandle, AgentHandle]
+      | [AgentHandle, AgentHandle, AgentHandle, AgentHandle, AgentHandle]
+      | [AgentHandle, AgentHandle, AgentHandle, AgentHandle, AgentHandle, AgentHandle]
+      | [AgentHandle, AgentHandle, AgentHandle, AgentHandle, AgentHandle, AgentHandle, AgentHandle]
+      | [
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle
+        ]
+      | [
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle
+        ]
+      | [
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle
+        ]
+      | [
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle
+        ]
+      | [
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle
+        ]
+      | [
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle
+        ]
+      | [
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle
+        ]
+      | [
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle
+        ]
+      | [
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle
+        ]
+      | [
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle
+        ]
+      | [
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle
+        ]
+      | [
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle
+        ]
+      | [
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle,
+          AgentHandle
+        ];
+  };
+  /**
+   * Repositories to check out and their base; default: every repository of the thread on the thread branch.
+   *
+   * @maxItems 20
+   */
+  repos?:
+    | []
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ]
+    | [
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        },
+        {
+          repo: string;
+          /**
+           * The thread branch (default), another run's handle or branch (a soft dependency) or a sha.
+           */
+          base?: string;
+        }
+      ];
+  /**
+   * No branch, the base is checked out read-only (research, a second look at another run's work).
+   */
+  read_only?: boolean;
+  /**
+   * JSON Schema that report_result data must match.
+   */
+  output_schema?: {
+    [k: string]: unknown;
+  };
+  /**
+   * After this you are told; a quarter of it later the run is cancelled as timed_out.
+   */
+  timeout_min?: number;
+  group?: AgentGroup;
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "StartMeetingResult".
  */
 export interface StartMeetingResult {
@@ -5857,6 +8259,17 @@ export interface ThreadStatusInput {
  */
 export interface UpdatePlanInput {
   steps: PlanStep[];
+}
+/**
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "WaitAgentsResult".
+ */
+export interface WaitAgentsResult {
+  waiting: AgentHandle[];
+  /**
+   * Already final: their results are in the combined message too.
+   */
+  done: AgentHandle[];
 }
 /**
  * Final state of a task that was waited on.

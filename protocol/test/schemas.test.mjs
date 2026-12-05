@@ -42,6 +42,7 @@ const EXPECTED_TOOLS = {
     "read_attachment",
     "open_subthread", "close_subthread", "list_threads", "thread_status", "message_thread", "message_coordinator",
     "start_meeting", "end_meeting", "drop_group",
+    "spawn_agent", "get_agent", "message_agent", "cancel_agent", "wait_agents", "merge_branch",
   ],
   member: [
     "complete_task", "push_branch", "report_progress", "ask_lead", "ask_user", "send_message", "read_messages",
@@ -50,6 +51,7 @@ const EXPECTED_TOOLS = {
     "read_attachment", "server_git_access",
     "schedule_create", "schedule_list", "schedule_update", "schedule_cancel",
     "end_meeting",
+    "report_result",
   ],
 };
 const BLOCKING = { member: ["ask_lead", "ask_user", "request_review", "wait_task"], lead: [], coordinator: [] };

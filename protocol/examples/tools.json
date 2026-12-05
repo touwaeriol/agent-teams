@@ -1,5 +1,12 @@
 {
 "valid": {
+"spawn_agent":[{"agent":"dev","instruction":"Add the endpoint; run go test ./internal/x/..."},{"agent":"reviewer","title":"审查 a1","instruction":"Review a1.","read_only":true,"repos":[{"repo":"o/r","base":"a1"}],"inputs":{"from_agents":["a1"]},"output_schema":{"type":"object"},"timeout_min":30,"group":"g1","runtime_agent":"codex","model":"gpt-5.5"}],
+"get_agent":[{},{"handle":"a3"},{"status":["running","queued"],"group":"g1"}],
+"message_agent":[{"handle":"a3","text":"Also cover the error path."}],
+"cancel_agent":[{"handle":"a3","reason":"superseded"}],
+"wait_agents":[{"handles":["a1","a2"]},{"group":"g1"}],
+"merge_branch":[{"source":"a3"},{"source":"thread/9/agent/a3","repo":"o/r","into":"thread/9"}],
+"report_result":[{"summary":"Done.","checks":[{"command":"go test ./...","ok":true}]},{"summary":"Blocked by X.","status":"failed","data":{"verdict":"no"}}],
 "open_thread":[{"title":"Employee comms","brief":"Implement mail and questions.","roles":["dev","qa"]},{"title":"Login fix","brief":"Fix the login redirect.","message_id":42}],
 "list_threads":[{},{"status":"running"}],
 "thread_status":[{"no":12}],
@@ -56,6 +63,10 @@
 "server_git_access":[{"server":"web"},{"server":"web","repo":"acme/app","write":true,"minutes":30}]
 },
 "invalid": {
+"spawn_agent":[{"agent":"dev"},{"agent":"dev","instruction":"x","timeout_min":1},{"agent":"dev","instruction":"x","inputs":{"from_agents":["t1"]}}],
+"get_agent":[{"handle":"t1"}],
+"wait_agents":[{}],
+"report_result":[{"summary":"x","status":"cancelled"}],
 "open_thread":[{"title":"x"}],
 "thread_status":[{"no":0}],
 "close_thread":[{"no":12,"why":"x"}],

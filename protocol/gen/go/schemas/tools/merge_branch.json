@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/tools/merge_branch.json",
+  "title": "MergeBranchInput",
+  "description": "Merge a run's branch (or a branch) into the thread branch, or into another branch. A conflict or failure comes back at once and nothing is moved; for a multi-repository run every repository is merged or none.",
+  "x-tool": {
+    "tiers": [
+      "lead"
+    ],
+    "blocking": [],
+    "requires": "subagents"
+  },
+  "type": "object",
+  "required": [
+    "source"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "A run handle (a17) or a branch name."
+    },
+    "repo": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "Only this repository; default: every repository the source pushed."
+    },
+    "into": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "Default: the thread branch; or a collecting branch."
+    }
+  },
+  "$defs": {
+    "MergeBranchResult": {
+      "title": "MergeBranchResult",
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "merged",
+            "conflict",
+            "ci_running",
+            "failed"
+          ]
+        },
+        "repos": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Repository → the target's new head sha (merged)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "The repository that conflicted or failed."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Conflicting files."
+        },
+        "error": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        },
+        "merge_id": {
+          "type": "string",
+          "description": "CI-gated projects: the result arrives as [Merge <id> · merged|ci_failed]."
+        }
+      }
+    }
+  }
+}
