@@ -31,6 +31,25 @@
     },
     "detail": {
       "type": "string"
+    },
+    "cut": {
+      "description": "parked after a cut turn (drain, restart): the last tool call the turn made before it was cut, so the resume prompt can name it.",
+      "type": "object",
+      "required": [
+        "tool",
+        "input_digest"
+      ],
+      "properties": {
+        "tool": {
+          "description": "Tool name.",
+          "type": "string"
+        },
+        "input_digest": {
+          "description": "Human-readable summary of the tool input, truncated to about 200 characters (not a hash).",
+          "type": "string",
+          "maxLength": 400
+        }
+      }
     }
   }
 }
