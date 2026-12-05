@@ -141,8 +141,7 @@ func (e *Engine) handIn(ctx context.Context, tx *core.Tx, run core.AgentRun) err
 	if err != nil {
 		return err
 	}
-	subject := run.Subject()
-	subject.NodeID = run.NodeID // the push goes where the run's worktree is
+	subject := run.Subject() // NodeID: where the run's worktree is
 	meta := map[string]any{"run_id": run.ID, "user_id": run.UserID, "then": pushThen}
 	if _, err := e.Push(ctx, tx, subject, t, meta); err != nil {
 		e.log.Warn("push sub-agent branch", "run_id", run.ID, "err", err)

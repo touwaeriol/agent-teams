@@ -47,7 +47,7 @@ func (e *Engine) Spawn(ctx context.Context, tx *core.Tx, t core.Thread, lead cor
 	return e.spawnResult(ctx, tx, run)
 }
 
-// definition resolves spawn_agent's agent: a project member's name (its spec and home node),
+// definition resolves spawn_agent's agent: a project member's name (its spec and agent),
 // else a role one of the members has; runtime_agent / model narrow the role's enabled agents.
 func (e *Engine) definition(ctx context.Context, q core.DB, projectID string, in protocol.SpawnAgentInput) (string, core.RunSpec, error) {
 	kind, emp, err := e.defEmployee(ctx, q, projectID, in.Agent)
@@ -64,9 +64,6 @@ func (e *Engine) definition(ctx context.Context, q core.DB, projectID string, in
 		spec.AgentID = agents[0].ID // pinned; otherwise the node choice weighs every enabled agent
 	} else if emp.Runtime != "" && kind == core.RunDefEmployee {
 		spec.Runtime, spec.AgentID = emp.Runtime, emp.AgentID
-	}
-	if kind == core.RunDefEmployee {
-		spec.NodeID = emp.NodeID
 	}
 	return kind, spec, nil
 }

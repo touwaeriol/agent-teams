@@ -201,6 +201,8 @@ func (e *Engine) wireRuns() {
 	}
 	e.Delivery.RunBlocker = e.Runs.Blocker
 	e.Orch.EndRuns = e.Runs.ThreadEnded
+	e.Orch.RunOpened = e.Runs.Opened
+	e.Orch.RunLost = e.Runs.SessionLost
 }
 
 // SSHHooks returns the platform.SSHHooks implementation: the remote server API's callbacks into

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -48,11 +49,10 @@ func RunCanMove(from, to string) bool { return slices.Contains(runMoves[from], t
 // RunSpec is the definition a run was spawned from, frozen at spawn: later edits of the employee
 // or role do not reach a running run.
 type RunSpec struct {
-	Role    store.Role `json:"role"`              // the role's spec (prompt, tools, models, agents)
-	Runtime string     `json:"runtime"`           // claude | codex | antigravity
-	AgentID string     `json:"agent_id"`          // the role agent (#70); '' = first enabled of Runtime
-	Model   string     `json:"model,omitempty"`   // spawn_agent model, else the definition's
-	NodeID  *string    `json:"node_id,omitempty"` // the employee's node when the definition is an employee
+	Role    store.Role `json:"role"`            // the role's spec (prompt, tools, models, agents)
+	Runtime string     `json:"runtime"`         // claude | codex | antigravity
+	AgentID string     `json:"agent_id"`        // the role agent (#70); '' = first enabled of Runtime
+	Model   string     `json:"model,omitempty"` // spawn_agent model, else the definition's
 }
 
 // RunRepo is one repository a run checks out: base is a branch or sha, BaseSHA what it resolved to.
@@ -287,8 +287,9 @@ func (r AgentRun) Subject() Employee {
 	spec.ReadOnly = &r.ReadOnly
 	thread := r.ThreadID
 	return Employee{ID: r.ID, ProjectID: r.ProjectID, ThreadID: &thread, Name: r.Handle, Tier: "member",
-		Role: spec.Role, Runtime: r.Spec.Runtime, AgentID: r.Spec.AgentID, NodeID: r.Spec.NodeID, Spec: spec,
-		Model: r.Spec.Model, Active: true, CurrentThreadID: &thread, Run: &r}
+		Role: spec.Role, Runtime: r.Spec.Runtime, AgentID: r.Spec.AgentID, NodeID: r.NodeID, Spec: spec,
+		Model: r.Spec.Model, Active: true, CurrentThreadID: &thread, Run: &r,
+		Bound: TaskBinding{Agent: r.Spec.AgentID, Model: r.Spec.Model}} // node choice stays among the spawn's agent and model
 }
 
 // ProjectHeadcount is the project's staff (its active members): the cap on its runs holding a slot.
@@ -364,3 +365,65 @@ func AppendRunInstruction(ctx context.Context, tx *Tx, r AgentRun, text string) 
 	return agentRuns(ctx, tx).Where("id = ? AND user_id = ?", r.ID, r.UserID).
 		Update("instruction", gorm.Expr("instruction || ?", text)).Error
 }
+
+// SetAgentRunPlace records the node and session a run's session (re)opened on.
+func SetAgentRunPlace(ctx context.Context, tx *Tx, runID, nodeID, sessionID string) error {
+	return agentRuns(ctx, tx).Where("id = ?", runID).
+		Updates(map[string]any{"node_id": nodeID, "session_id": sessionID, "updated_at": gorm.Expr("now()")}).Error
+}
+
+// RunHeldMeta is the message meta key of a delivery kept for a run while its turn runs: what is
+// sent once the turn ends (deliveries to a run are serial, docs/v2/subagents.md §4.1).
+const RunHeldMeta = "run_held"
+
+// RunHeld is the delivery a held message carries.
+type RunHeld struct {
+	Text        string          `json:"text"`
+	Kind        string          `json:"kind,omitempty"`
+	Attachments []AttachmentRef `json:"attachments,omitempty"`
+}
+
+// HeldRunMessage is the oldest held delivery of a run.
+type HeldRunMessage struct {
+	ID    int64
+	MsgID string
+	Held  RunHeld
+}
+
+// NextHeldRunMessage is the run's oldest held delivery in its thread; ErrNotFound when none.
+func NextHeldRunMessage(ctx context.Context, q DB, threadID, runID string) (HeldRunMessage, error) {
+	var rows []struct {
+		ID    int64
+		MsgID string
+		Held  []byte
+	}
+	err := q.Gorm(ctx).Raw(`SELECT id, meta->>'msg_id' AS msg_id, meta->'`+RunHeldMeta+`' AS held FROM at_messages
+		WHERE conversation_id = ? AND meta->>'run_id' = ? AND meta->'`+RunHeldMeta+`' IS NOT NULL ORDER BY id LIMIT 1`,
+		threadID, runID).Scan(&rows).Error
+	if err != nil {
+		return HeldRunMessage{}, err
+	}
+	if len(rows) == 0 {
+		return HeldRunMessage{}, ErrNotFound
+	}
+	m := HeldRunMessage{ID: rows[0].ID, MsgID: rows[0].MsgID}
+	return m, json.Unmarshal(rows[0].Held, &m.Held)
+}
+
+// ReleaseHeldRunMessage marks a held delivery as sent.
+func ReleaseHeldRunMessage(ctx context.Context, tx *Tx, id int64) error {
+	return tx.Gorm(ctx).Exec(`UPDATE at_messages SET meta = meta - '`+RunHeldMeta+`' WHERE id = ?`, id).Error
+}
+
+// SubjectOf is who a session belongs to: its employee, or its run's Subject.
+func SubjectOf(ctx context.Context, q DB, s AgentSession) (Employee, error) {
+	if s.RunID == nil {
+		return EmployeeByID(ctx, q, s.EmployeeID)
+	}
+	r, err := take[AgentRun](agentRuns(ctx, q).Where("id = ?", *s.RunID))
+	return r.Subject(), err
+}
+
+// IsEmployeeID tells an employee id from a run id (ar_…) or none: engines keyed by employee
+// (status) skip the others.
+func IsEmployeeID(id string) bool { return id != "" && !strings.HasPrefix(id, "ar_") }

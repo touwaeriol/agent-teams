@@ -52,6 +52,9 @@ func firstMessage(msgID, text string, d Delivery) *protocol.FirstMessage {
 // It takes the project row lock first (core.LockProject): moving a member and opening its
 // session update member rows after the message's event, in the order every claim pass uses.
 func (o *Orchestrator) Deliver(ctx context.Context, tx *core.Tx, e core.Employee, d Delivery) (core.Message, error) {
+	if e.IsRun() {
+		return o.deliverRun(ctx, tx, e, d)
+	}
 	if err := core.LockProject(ctx, tx, e.ProjectID); err != nil {
 		return core.Message{}, err
 	}
@@ -402,6 +405,9 @@ func (o *Orchestrator) recordDelivery(ctx context.Context, tx *core.Tx, e core.E
 		rec.Meta = map[string]any{}
 	}
 	rec.Meta["msg_id"] = msgID
+	if e.IsRun() {
+		rec.Meta["run_id"] = e.ID
+	}
 	return o.insertEmit(ctx, tx, e, rec)
 }
 
@@ -504,6 +510,10 @@ func (o *Orchestrator) openSession(ctx context.Context, tx *core.Tx, e core.Empl
 	if err != nil {
 		return core.AgentSession{}, err
 	}
+	if e.IsRun() {
+		s, err := o.openRun(ctx, tx, env, first, resume)
+		return s, o.runLost(ctx, tx, *e.Run, err)
+	}
 	e = env.emp
 	if err := o.pinThread(ctx, tx, e); err != nil {
 		return core.AgentSession{}, err
@@ -539,10 +549,15 @@ func (o *Orchestrator) openOn(ctx context.Context, tx *core.Tx, env sessionEnv, 
 	resume *protocol.ResumeRef, imp *protocol.SessionImport) (core.AgentSession, error) {
 	e := env.emp
 	paths := PathsOf(e, env.thread)
-	sess, err := core.InsertSession(ctx, tx, core.NewSession{EmployeeID: e.ID, NodeID: node.ID, Runtime: e.Runtime,
-		Cwd: paths.Cwd, Branch: paths.Branch, PermissionMode: "default", ThreadID: env.threadID()})
+	sess, err := core.InsertSession(ctx, tx, subjectSession(e, core.NewSession{NodeID: node.ID, Runtime: e.Runtime,
+		Cwd: paths.Cwd, Branch: paths.Branch, PermissionMode: "default", ThreadID: env.threadID()}))
 	if err != nil {
 		return sess, err
+	}
+	if e.IsRun() {
+		if err := core.SetAgentRunPlace(ctx, tx, e.ID, node.ID, sess.ID); err != nil {
+			return sess, err
+		}
 	}
 	if err := o.placeEmployee(ctx, tx, e, node.ID, o.checkoutPaths(ctx, tx, paths, env)); err != nil {
 		return sess, err
@@ -632,7 +647,22 @@ func (o *Orchestrator) checkoutPaths(ctx context.Context, q core.DB, p Paths, en
 	return out
 }
 
+// subjectSession sets who a new session belongs to: the employee, or the run of a run's Subject.
+func subjectSession(e core.Employee, n core.NewSession) core.NewSession {
+	if e.IsRun() {
+		n.RunID = &e.ID
+	} else {
+		n.EmployeeID = e.ID
+	}
+	return n
+}
+
 func (o *Orchestrator) loadEnv(ctx context.Context, tx *core.Tx, e core.Employee) (sessionEnv, error) {
+	if e.IsRun() {
+		env, err := o.loadRunEnv(ctx, tx, *e.Run)
+		env.emp = e // keeps the runtime and agent the session was opened with
+		return env, err
+	}
 	e, err := atWork(ctx, tx, e)
 	if err != nil {
 		return sessionEnv{emp: e}, err
@@ -653,7 +683,7 @@ func (o *Orchestrator) loadEnv(ctx context.Context, tx *core.Tx, e core.Employee
 }
 
 func (o *Orchestrator) placeEmployee(ctx context.Context, tx *core.Tx, e core.Employee, nodeID string, paths []string) error {
-	if err := core.SetEmployeeNode(ctx, tx, e.ID, &nodeID); err != nil {
+	if err := setSubjectNode(ctx, tx, e, &nodeID); err != nil {
 		return err
 	}
 	th := e.WorkThreadID()
@@ -800,7 +830,7 @@ type prepareOpts struct {
 // thread branch when it exists in that repository, else from the thread's base there.
 func (o *Orchestrator) prepareRepo(ctx context.Context, tx *core.Tx, env sessionEnv, nodeID string, r ghops.Repo, opts prepareOpts) (string, error) {
 	p := PathsOf(env.emp, env.thread)
-	base := o.startPoint(ctx, tx, *env.thread, r)
+	base := orDefault(runBaseOf(env.emp, r.Slug), o.startPoint(ctx, tx, *env.thread, r))
 	mode := protocol.GitPrepareMode(orDefault(env.project.WorkMode, "worktree"))
 	job := core.NewID("g")
 	cwd := o.CheckoutCwd(ctx, tx, env.emp, *env.thread, r.Slug, len(env.repos))
@@ -810,7 +840,7 @@ func (o *Orchestrator) prepareRepo(ctx context.Context, tx *core.Tx, env session
 		shared := protocol.RelPath(sharedFor(env.project.ID, r.Slug, cwd == p.Cwd))
 		body.Shared = &shared
 	}
-	meta := map[string]any{"purpose": "prepare", "employee_id": env.emp.ID, "fetch_only": opts.fetchOnly, "repo": r.Slug, "base": base}
+	meta := map[string]any{"purpose": "prepare", SubjectKey(env.emp): env.emp.ID, "fetch_only": opts.fetchOnly, "repo": r.Slug, "base": base}
 	maps.Copy(meta, opts.meta)
 	_, err := o.gw.Enqueue(ctx, tx, nodeID, nodegw.Command{Type: protocol.TypeGitPrepare, Body: body, Meta: meta})
 	return job, err
@@ -1071,7 +1101,7 @@ func (o *Orchestrator) handoff(ctx context.Context, tx *core.Tx, e core.Employee
 	if err := o.closeSession(ctx, tx, s, "employee_removed"); err != nil {
 		return err
 	}
-	summary, err := o.handoffSummary(ctx, tx, e)
+	summary, err := o.recapOf(ctx, tx, e)
 	if err != nil {
 		return err
 	}
@@ -1083,7 +1113,7 @@ func (o *Orchestrator) handoff(ctx context.Context, tx *core.Tx, e core.Employee
 	if err != nil {
 		return err
 	}
-	if err := core.SetEmployeeNode(ctx, tx, e.ID, nil); err != nil {
+	if err := setSubjectNode(ctx, tx, e, nil); err != nil {
 		return err
 	}
 	e.NodeID = nil
@@ -1177,7 +1207,9 @@ func (o *Orchestrator) closeSession(ctx context.Context, tx *core.Tx, s core.Age
 	gen := protocol.OpenGen(s.OpenGen)
 	_, err := o.gw.Enqueue(ctx, tx, *s.NodeID, nodegw.Command{Type: protocol.TypeSessionClose,
 		Body: protocol.SessionClose{SessionID: protocol.SessionID(s.ID), OpenGen: &gen, Reason: &r}, SessionID: s.ID, OpenGen: s.OpenGen})
-	tx.AfterCommit(func(context.Context) { o.status.Forget(s.EmployeeID) })
+	if s.RunID == nil {
+		tx.AfterCommit(func(context.Context) { o.status.Forget(s.EmployeeID) })
+	}
 	return err
 }
 

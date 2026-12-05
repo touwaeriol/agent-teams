@@ -69,15 +69,15 @@ func (f *fakeRuns) list(which *[]string) []string {
 	return slices.Clone(*which)
 }
 
-// runTeam is a thread whose lead runs on the fake node, with devs devs (the project's headcount)
+// lifeTeam is a thread whose lead runs on the fake node, with devs devs (the project's headcount)
 // and fake run sessions.
-type runTeam struct {
+type lifeTeam struct {
 	*team
 	runs   *fakeRuns
 	nodeID string
 }
 
-func startRunTeam(t *testing.T, devs int, tune func(*engine.Engine)) *runTeam {
+func startLifeTeam(t *testing.T, devs int, tune func(*engine.Engine)) *lifeTeam {
 	t.Helper()
 	runs := &fakeRuns{}
 	w := newWorldWith(t, nil, func(e *engine.Engine) {
@@ -98,10 +98,10 @@ func startRunTeam(t *testing.T, devs int, tune func(*engine.Engine)) *runTeam {
 	tm.n = w.connect(node.Token, nodetest.Options{})
 	tm.b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Work", "brief": "do it"}, &tm.thread)
 	tm.lead, _ = expectOpen(t, w, tm.n, "lead-1")
-	return &runTeam{team: tm, runs: runs, nodeID: node.Node.ID}
+	return &lifeTeam{team: tm, runs: runs, nodeID: node.Node.ID}
 }
 
-func (rt *runTeam) inTx(t *testing.T, fn func(tx *core.Tx, th core.Thread) error) {
+func (rt *lifeTeam) inTx(t *testing.T, fn func(tx *core.Tx, th core.Thread) error) {
 	t.Helper()
 	err := rt.w.e.Core.InTx(rt.w.ctx, func(tx *core.Tx) error {
 		th, err := core.ThreadByID(rt.w.ctx, tx, rt.thread.ID)
@@ -115,7 +115,7 @@ func (rt *runTeam) inTx(t *testing.T, fn func(tx *core.Tx, th core.Thread) error
 	}
 }
 
-func (rt *runTeam) spawn(t *testing.T, instruction string) protocol.SpawnAgentResult {
+func (rt *lifeTeam) spawn(t *testing.T, instruction string) protocol.SpawnAgentResult {
 	t.Helper()
 	var res protocol.SpawnAgentResult
 	rt.inTx(t, func(tx *core.Tx, th core.Thread) error {
@@ -129,7 +129,7 @@ func (rt *runTeam) spawn(t *testing.T, instruction string) protocol.SpawnAgentRe
 	return res
 }
 
-func (rt *runTeam) run(t *testing.T, handle string) core.AgentRun {
+func (rt *lifeTeam) run(t *testing.T, handle string) core.AgentRun {
 	t.Helper()
 	th, err := core.ThreadByID(rt.w.ctx, rt.w.e.Core.Pool, rt.thread.ID)
 	if err != nil {
@@ -143,7 +143,7 @@ func (rt *runTeam) run(t *testing.T, handle string) core.AgentRun {
 }
 
 // handIn has the run report summary and end its turn.
-func (rt *runTeam) handIn(t *testing.T, handle, summary string) {
+func (rt *lifeTeam) handIn(t *testing.T, handle, summary string) {
 	t.Helper()
 	r := rt.run(t, handle)
 	sess, err := core.LiveSession(rt.w.ctx, rt.w.e.Core.Pool, r.ID)
@@ -164,14 +164,14 @@ func (rt *runTeam) handIn(t *testing.T, handle, summary string) {
 }
 
 // resultNotes counts the result messages stored for a run.
-func (rt *runTeam) resultNotes(t *testing.T, runID string) int {
+func (rt *lifeTeam) resultNotes(t *testing.T, runID string) int {
 	t.Helper()
 	return rt.count(t, `SELECT count(*) FROM at_messages WHERE conversation_id = ? AND (meta->>'run_id' = ? OR jsonb_exists(meta->'run_ids', ?))
 		AND content LIKE '[Agent %'`, rt.thread.ID, runID, runID)
 }
 
 // quietLead fails when the lead gets another message containing needle within a second.
-func (rt *runTeam) quietLead(t *testing.T, needle string) {
+func (rt *lifeTeam) quietLead(t *testing.T, needle string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(rt.w.ctx, time.Second)
 	defer cancel()
@@ -186,7 +186,7 @@ func (rt *runTeam) quietLead(t *testing.T, needle string) {
 // idle, in a turn, on a node that drained its session (the send is refused and the session
 // reopens with it) or on a node that is gone for a while (the message waits in at_messages).
 func TestRunResultReachesLeadOnce(t *testing.T) {
-	rt := startRunTeam(t, 4, nil)
+	rt := startLifeTeam(t, 4, nil)
 	once := func(handle string) {
 		t.Helper()
 		r := rt.run(t, handle)
@@ -255,7 +255,7 @@ func TestRunResultReachesLeadOnce(t *testing.T) {
 
 // TestRunResultsBatch: results that come in within the batch window reach the lead as one message.
 func TestRunResultsBatch(t *testing.T) {
-	rt := startRunTeam(t, 4, func(e *engine.Engine) { e.Runs.Batch = 1500 * time.Millisecond })
+	rt := startLifeTeam(t, 4, func(e *engine.Engine) { e.Runs.Batch = 1500 * time.Millisecond })
 	rt.spawn(t, "候选一")
 	rt.spawn(t, "候选二")
 	rt.handIn(t, "a1", "方案一")
@@ -273,7 +273,7 @@ func TestRunResultsBatch(t *testing.T) {
 // TestRunQueueReleases: runs past the project's headcount queue with the reason and start when a
 // slot frees (a run cancelled); a run no node can take queues and starts once a node comes online.
 func TestRunQueueReleases(t *testing.T) {
-	rt := startRunTeam(t, 1, nil)
+	rt := startLifeTeam(t, 1, nil)
 	rt.spawn(t, "第一个")
 	res := rt.spawn(t, "第二个")
 	if res.Status != "queued" || res.QueueReason == nil || *res.QueueReason != "项目并发已满 1/1" {
@@ -307,7 +307,7 @@ func TestRunQueueReleases(t *testing.T) {
 // TestRunTimeout: at timeout_at the lead is warned once; timeout_min/4 later the run is closed
 // and ends timed_out, which the lead learns like any result.
 func TestRunTimeout(t *testing.T) {
-	rt := startRunTeam(t, 2, func(e *engine.Engine) { e.Runs.Minute = 100 * time.Millisecond })
+	rt := startLifeTeam(t, 2, func(e *engine.Engine) { e.Runs.Minute = 100 * time.Millisecond })
 	rt.spawn(t, "慢任务") // timeout_min 8: warned after 0.8 s, cancelled 0.2 s later
 	rt.lead.expectSend("[Agent a1 · 超时提醒] 已运行 8 分钟")
 	rt.lead.expectSend("[Agent a1 · timed_out] 运行超过 10 分钟，已取消")
@@ -323,7 +323,7 @@ func TestRunTimeout(t *testing.T) {
 // TestRunsBlockFinishAndEndWithThread: finish does not end the thread while a run is open (queued
 // ones too) and says why; closing the thread cancels every open run without sending their results.
 func TestRunsBlockFinishAndEndWithThread(t *testing.T) {
-	rt := startRunTeam(t, 1, nil)
+	rt := startLifeTeam(t, 1, nil)
 	rt.spawn(t, "在跑")
 	rt.spawn(t, "排队")
 	if res := rt.lead.call("finish", map[string]any{"summary": "完成"}); !strings.Contains(text(res), "sub-agents are still running: a1, a2") {
@@ -347,7 +347,7 @@ func TestRunsBlockFinishAndEndWithThread(t *testing.T) {
 // TestRunReworkDeliversAgain: a message to a completed run takes it back to running in the same
 // session with a fresh timeout; its next hand-in reaches the lead as a new result.
 func TestRunReworkDeliversAgain(t *testing.T) {
-	rt := startRunTeam(t, 2, nil)
+	rt := startLifeTeam(t, 2, nil)
 	rt.spawn(t, "实现")
 	rt.handIn(t, "a1", "第一版")
 	rt.lead.expectSend("[Agent a1 · completed] 第一版")

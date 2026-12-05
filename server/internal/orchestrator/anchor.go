@@ -58,7 +58,7 @@ func taskNote(ctx context.Context, q core.DB, t core.Thread, task core.Task, hea
 
 // heldTask is the task a member holds (claimed or running); ok=false when it holds none.
 func heldTask(ctx context.Context, q core.DB, e core.Employee) (core.Task, bool, error) {
-	if e.Tier != "member" {
+	if e.Tier != "member" || e.IsRun() {
 		return core.Task{}, false, nil
 	}
 	task, err := core.CurrentTaskOf(ctx, q, e)
@@ -72,7 +72,7 @@ func heldTask(ctx context.Context, q core.DB, e core.Employee) (core.Task, bool,
 // task brief); else "" when the member holds no task, so a finished task's anchor never comes
 // back after a compaction; else none (the daemon keeps the brief's).
 func sendAnchor(ctx context.Context, q core.DB, e core.Employee, d Delivery) (*string, error) {
-	if d.Anchor != nil || e.Tier != "member" {
+	if d.Anchor != nil || e.Tier != "member" || e.IsRun() {
 		return d.Anchor, nil
 	}
 	_, holds, err := heldTask(ctx, q, e)

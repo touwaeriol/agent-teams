@@ -54,8 +54,9 @@ func PathsOf(e core.Employee, t *core.Thread) Paths {
 		return Paths{Cwd: path.Join(root, "coordinator")}
 	case e.Tier == "lead":
 		return Paths{Cwd: path.Join(root, "threads", fmt.Sprint(t.No), "lead"), Branch: t.Branch}
-	case e.IsRun(): // a sub-agent run: its own worktree; no branch when read-only
-		return Paths{Cwd: path.Join(root, "threads", fmt.Sprint(t.No), "agent", e.Run.Handle), Branch: e.Run.Branch}
+	case e.IsRun(): // a sub-agent run: its own worktree and branch
+		// a read-only run checks its base out on a local branch of the same name it never pushes
+		return Paths{Cwd: path.Join(root, "threads", fmt.Sprint(t.No), "agent", e.Run.Handle), Branch: RunBranch(t.No, e.Run.Handle)}
 	}
 	return Paths{Cwd: path.Join(root, "threads", fmt.Sprint(t.No), e.Name), Branch: MemberBranch(t.No, e.Name)}
 }
@@ -109,17 +110,24 @@ func Bypass(e core.Employee) bool {
 var soloTools = []string{"ask_user", "close_question", "tell_user", "set_status", "publish_file", "publish_deliverable",
 	"read_deliverable", "list_deliverables"}
 
-// platformTools are the platform tools an employee's session gets.
+// platformTools are the platform tools an employee's (or a run's) session gets.
 func platformTools(e core.Employee) ([]protocol.PlatformToolSpec, error) {
 	flags := []string{}
-	if e.Spec.CanDelegate {
+	if e.Spec.CanDelegate && !e.IsRun() {
 		flags = append(flags, "can_delegate")
 	}
+	if e.IsRun() {
+		flags = append(flags, "agent_run")
+	}
 	tools, err := protocol.PlatformTools(protocol.Tier(e.Tier), flags...)
-	if err != nil || !e.Spec.Solo {
+	only := map[bool][]string{true: soloTools}[e.Spec.Solo]
+	if e.IsRun() {
+		only = RunTools
+	}
+	if err != nil || only == nil {
 		return tools, err
 	}
-	return slices.DeleteFunc(tools, func(t protocol.PlatformToolSpec) bool { return !slices.Contains(soloTools, t.Name) }), nil
+	return slices.DeleteFunc(tools, func(t protocol.PlatformToolSpec) bool { return !slices.Contains(only, t.Name) }), nil
 }
 
 // ClaudeMode is the Claude permission mode a writing member opens in: bypassPermissions,

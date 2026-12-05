@@ -53,8 +53,8 @@ func SessionPlaceOf(ctx context.Context, q DB, sessionID string) (SessionPlace, 
 		ProjectID string
 		ThreadID  *string
 	}
-	err := q.Gorm(ctx).Table("at_agent_sessions s").Select("e.project_id, s.thread_id").
-		Joins("JOIN at_employees e ON e.id = s.employee_id").Where("s.id = ?", sessionID).Scan(&rows).Error
+	err := q.Gorm(ctx).Table("at_agent_sessions s").Select("COALESCE(e.project_id, r.project_id) AS project_id, s.thread_id").
+		Joins("LEFT JOIN at_employees e ON e.id = s.employee_id").Joins("LEFT JOIN at_agent_runs r ON r.id = s.run_id").Where("s.id = ?", sessionID).Scan(&rows).Error
 	if err != nil {
 		return SessionPlace{}, err
 	}
