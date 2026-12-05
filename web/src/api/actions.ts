@@ -110,6 +110,9 @@ export const threads = {
     unwrap(client.PATCH("/api/threads/{tid}/main-tasks/{mid}", { params: { path: { tid, mid } }, body: { status } })),
   cancelTask: (tid: string, task: string) => unwrap(client.POST("/api/threads/{tid}/tasks/{task}/cancel", { params: { path: { tid, task } } })),
   retryTask: (tid: string, task: string) => unwrap(client.POST("/api/threads/{tid}/tasks/{task}/retry", { params: { path: { tid, task } } })),
+  messageAgent: (tid: string, handle: string, content: string) =>
+    unwrap(client.POST("/api/threads/{tid}/agents/{handle}/message", { params: { path: { tid, handle } }, body: { content } })),
+  cancelAgent: (tid: string, handle: string) => unwrap(client.POST("/api/threads/{tid}/agents/{handle}/cancel", { params: { path: { tid, handle } }, body: {} })),
   interruptMember: (tid: string, name: string) =>
     unwrap(client.POST("/api/threads/{tid}/members/{name}/interrupt", { params: { path: { tid, name } } })),
   messageMember: (tid: string, name: string, content: string) =>

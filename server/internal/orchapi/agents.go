@@ -31,40 +31,40 @@ func (a *API) WithRuns(r RunOps) *API {
 
 // AgentRunView is one sub-agent run on the thread's panel (docs/v2/subagents.md §7).
 type AgentRunView struct {
-	ID          string     `json:"id"`
-	Handle      string     `json:"handle"`
-	Title       string     `json:"title"`
-	DefKind     string     `json:"def_kind" enum:"employee,role"`
-	DefName     string     `json:"def_name"`
-	Runtime     string     `json:"runtime"`
-	Model       string     `json:"model"`
-	NodeID      *string    `json:"node_id"`
-	NodeName    string     `json:"node_name"`
-	Status      string     `json:"status" enum:"queued,starting,running,interrupted,completed,failed,cancelled,timed_out"`
-	QueueReason string     `json:"queue_reason"`
-	Group       string     `json:"group"`
-	Branch      string     `json:"branch"`
-	Merged      bool       `json:"merged" doc:"merge_branch merged the run's branch into the thread branch"`
-	ReadOnly    bool       `json:"read_only"`
-	Progress    string     `json:"progress"`
-	SessionID   *string    `json:"session_id" doc:"Live output: GET /api/sessions/{sid}/stream"`
-	TimeoutMin  int        `json:"timeout_min"`
-	TimeoutAt   *time.Time `json:"timeout_at"`
-	Attempts    int        `json:"attempts"`
-	ErrorKind   string     `json:"error_kind"`
-	CreatedAt   time.Time  `json:"created_at"`
-	StartedAt   *time.Time `json:"started_at"`
-	FinishedAt  *time.Time `json:"finished_at"`
+	ID          string                `json:"id"`
+	Handle      string                `json:"handle"`
+	Title       string                `json:"title"`
+	DefKind     string                `json:"def_kind" enum:"employee,role"`
+	DefName     string                `json:"def_name"`
+	Runtime     string                `json:"runtime"`
+	Model       string                `json:"model"`
+	NodeID      *string               `json:"node_id"`
+	NodeName    string                `json:"node_name"`
+	Status      string                `json:"status" enum:"queued,starting,running,interrupted,completed,failed,cancelled,timed_out"`
+	QueueReason string                `json:"queue_reason"`
+	Group       string                `json:"group"`
+	Branch      string                `json:"branch"`
+	Merged      bool                  `json:"merged" doc:"merge_branch merged the run's branch into the thread branch"`
+	ReadOnly    bool                  `json:"read_only"`
+	Progress    string                `json:"progress"`
+	SessionID   *string               `json:"session_id" doc:"Live output: GET /api/sessions/{sid}/stream"`
+	TimeoutMin  int                   `json:"timeout_min"`
+	TimeoutAt   *time.Time            `json:"timeout_at"`
+	Attempts    int                   `json:"attempts"`
+	ErrorKind   string                `json:"error_kind"`
+	CreatedAt   time.Time             `json:"created_at"`
+	StartedAt   *time.Time            `json:"started_at"`
+	FinishedAt  *time.Time            `json:"finished_at"`
+	Result      *protocol.AgentResult `json:"result" doc:"Once final (or reported): summary, commits, checks"`
 }
 
 // AgentRunDetail is a run with its instruction, result and the tail of its output.
 type AgentRunDetail struct {
 	AgentRunView
-	Instruction string                `json:"instruction"`
-	Repos       []core.RunRepo        `json:"repos"`
-	Inputs      core.RunInputs        `json:"inputs"`
-	Result      *protocol.AgentResult `json:"result"`
-	OutputTail  string                `json:"output_tail"`
+	Instruction string         `json:"instruction"`
+	Repos       []core.RunRepo `json:"repos"`
+	Inputs      core.RunInputs `json:"inputs"`
+	OutputTail  string         `json:"output_tail"`
 }
 
 // AgentRunList is GET /api/threads/{tid}/agents.
@@ -73,11 +73,18 @@ type AgentRunList struct {
 }
 
 func agentRunView(r core.AgentRun, f core.AgentRunFacts) AgentRunView {
-	return AgentRunView{ID: r.ID, Handle: r.Handle, Title: r.Title, DefKind: r.DefKind, DefName: r.DefName,
+	v := AgentRunView{ID: r.ID, Handle: r.Handle, Title: r.Title, DefKind: r.DefKind, DefName: r.DefName,
 		Runtime: r.Spec.Runtime, Model: r.Spec.Model, NodeID: r.NodeID, NodeName: f.NodeName, Status: r.Status,
 		QueueReason: r.QueueReason, Group: r.GroupTag, Branch: r.Branch, Merged: f.Merged, ReadOnly: r.ReadOnly,
 		Progress: r.Progress, SessionID: r.SessionID, TimeoutMin: r.TimeoutMin, TimeoutAt: r.TimeoutAt,
 		Attempts: r.Attempts, ErrorKind: r.ErrorKind, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt}
+	if len(r.Result) > 0 {
+		var res protocol.AgentResult
+		if json.Unmarshal(r.Result, &res) == nil { // a malformed result shows as none
+			v.Result = &res
+		}
+	}
+	return v
 }
 
 type agentsInput struct {
@@ -159,12 +166,6 @@ func (a *API) getAgent(ctx context.Context, in *agentInput) (*agentDetailOutput,
 		return nil, err
 	}
 	d := AgentRunDetail{AgentRunView: agentRunView(r, facts[r.ID]), Instruction: r.Instruction, Repos: r.Repos, Inputs: r.Inputs}
-	if len(r.Result) > 0 {
-		d.Result = &protocol.AgentResult{}
-		if err := json.Unmarshal(r.Result, d.Result); err != nil {
-			return nil, err
-		}
-	}
 	if a.runs != nil {
 		handle := protocol.AgentHandle(r.Handle)
 		g, err := a.runs.Get(ctx, a.e.Core.Pool, t, protocol.GetAgentInput{Handle: &handle})

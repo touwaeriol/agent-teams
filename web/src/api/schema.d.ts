@@ -3101,6 +3101,7 @@ export interface components {
             queue_reason: string;
             read_only: boolean;
             repos: components["schemas"]["RunRepo"][] | null;
+            /** @description Once final (or reported): summary, commits, checks */
             result: components["schemas"]["AgentResult"];
             runtime: string;
             /** @description Live output: GET /api/sessions/{sid}/stream */
@@ -3141,6 +3142,8 @@ export interface components {
             progress: string;
             queue_reason: string;
             read_only: boolean;
+            /** @description Once final (or reported): summary, commits, checks */
+            result: components["schemas"]["AgentResult"];
             runtime: string;
             /** @description Live output: GET /api/sessions/{sid}/stream */
             session_id: string | null;

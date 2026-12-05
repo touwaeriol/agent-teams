@@ -492,7 +492,8 @@
             ]
           },
           "result": {
-            "$ref": "#/components/schemas/AgentResult"
+            "$ref": "#/components/schemas/AgentResult",
+            "description": "Once final (or reported): summary, commits, checks"
           },
           "runtime": {
             "type": "string"
@@ -543,7 +544,6 @@
           "instruction",
           "repos",
           "inputs",
-          "result",
           "output_tail",
           "id",
           "handle",
@@ -568,7 +568,8 @@
           "error_kind",
           "created_at",
           "started_at",
-          "finished_at"
+          "finished_at",
+          "result"
         ],
         "type": "object"
       },
@@ -658,6 +659,10 @@
           "read_only": {
             "type": "boolean"
           },
+          "result": {
+            "$ref": "#/components/schemas/AgentResult",
+            "description": "Once final (or reported): summary, commits, checks"
+          },
           "runtime": {
             "type": "string"
           },
@@ -727,7 +732,8 @@
           "error_kind",
           "created_at",
           "started_at",
-          "finished_at"
+          "finished_at",
+          "result"
         ],
         "type": "object"
       },
