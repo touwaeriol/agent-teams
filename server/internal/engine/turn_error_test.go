@@ -86,11 +86,12 @@ func TestTurnErrorRequeuesWithoutNudges(t *testing.T) {
 		t.Fatalf("session not closed after 2nd error turn: %v", err)
 	}
 	failMemberTurn(tm.dev)
-	// The 3rd turn lands on the closed session and is dropped; assert once the first two are
-	// recorded and the 800 ms of noSend below gave any follow-up time to show up.
-	eventually(t, "error turns recorded", func() bool {
-		return tm.count(t, `SELECT count(*) FROM at_usage WHERE session_id = ?`, tm.dev.session) >= 2
-	})
+	// Events are acked after their transaction commits, so the rows are final here: the 3rd turn
+	// lands on the closed session and is dropped (no at_usage row). Only the lead's messages are
+	// sent asynchronously; the 800 ms of noSend gives them time to show up before asserting.
+	if n := tm.count(t, `SELECT count(*) FROM at_usage WHERE session_id = ?`, tm.dev.session); n != 2 {
+		t.Fatalf("at_usage rows of the failing session = %d, want 2 (3rd turn dropped)", n)
+	}
 	noSend(t, tm, tm.lead, "· 运行环境错误]")
 	noSend(t, tm, tm.lead, "需要关注")
 
