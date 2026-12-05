@@ -3101,8 +3101,8 @@ func TestParallelNoteMigration(t *testing.T) {
 }
 
 // TestAgentRunsMigration: 00800 adds at_agent_runs (thread-local handle), lets a session belong to
-// a run instead of an employee (exactly one of the two) and the project switch, off by default;
-// Down drops the run sessions, the column, the table and the switch.
+// a run instead of an employee (exactly one of the two) and the per-thread cap (default 8);
+// Down drops the run sessions, the column, the table and the cap.
 func TestAgentRunsMigration(t *testing.T) {
 	db := open(t, testdb.URL(t))
 	ctx := context.Background()
@@ -3130,10 +3130,9 @@ func TestAgentRunsMigration(t *testing.T) {
 	if _, err := p.UpTo(ctx, 800); err != nil {
 		t.Fatal(err)
 	}
-	var on bool
 	var perThread int
-	if err := db.QueryRow(`SELECT subagents, agent_runs_per_thread FROM at_projects WHERE id = 'p1'`).Scan(&on, &perThread); err != nil || on || perThread != 8 {
-		t.Fatalf("project switch %v %d %v", on, perThread, err)
+	if err := db.QueryRow(`SELECT agent_runs_per_thread FROM at_projects WHERE id = 'p1'`).Scan(&perThread); err != nil || perThread != 8 {
+		t.Fatalf("per-thread cap %d %v", perThread, err)
 	}
 	exec(`INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, def_kind, def_name, instruction)
 		VALUES ('r1', 'th1', 'p1', 'u1', 'a1', 'role', 'dev', 'x')`,
@@ -3158,7 +3157,7 @@ func TestAgentRunsMigration(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM at_agent_sessions`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("sessions after down %d %v", n, err)
 	}
-	for _, q := range []string{`SELECT 1 FROM at_agent_runs`, `SELECT run_id FROM at_agent_sessions`, `SELECT subagents FROM at_projects`} {
+	for _, q := range []string{`SELECT 1 FROM at_agent_runs`, `SELECT run_id FROM at_agent_sessions`, `SELECT agent_runs_per_thread FROM at_projects`} {
 		if _, err := db.Exec(q); err == nil {
 			t.Fatalf("survived down: %s", q)
 		}

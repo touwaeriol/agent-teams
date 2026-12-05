@@ -21,7 +21,6 @@ var ErrNotImplemented = errors.New("agentrun: not implemented")
 
 // Errors the tools and REST map to an isError result / an HTTP status.
 var (
-	ErrDisabled     = errors.New("sub-agents are off for this project")      // 409
 	ErrUnknownAgent = errors.New("no employee or role of that name")         // 404 / tool error
 	ErrNoAgent      = errors.New("the definition has no such runtime agent") // tool error
 	ErrFinal        = errors.New("the run has ended")                        // 409: message/cancel a final run

@@ -317,7 +317,7 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
   cancel_agent: {
     tiers: ["lead"],
     blocking: [],
-    requires: "subagents",
+    requires: null,
     description: "Cancel a run: its turn is interrupted, its session closed, status cancelled. Its branch stays until the thread is cleaned up.",
     input_schema: {"description":"Cancel a run: its turn is interrupted, its session closed, status cancelled. Its branch stays until the thread is cleaned up.","type":"object","required":["handle","reason"],"additionalProperties":false,"properties":{"handle":{"description":"A sub-agent run of this thread (a<n>).","type":"string","pattern":"^a[0-9]+$"},"reason":{"type":"string","minLength":1,"maxLength":2000}}},
   },
@@ -394,7 +394,7 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
   get_agent: {
     tiers: ["lead"],
     blocking: [],
-    requires: "subagents",
+    requires: null,
     description: "With handle: one run's stored result, latest progress and the tail of its output. Without: the thread's runs, filtered by status or group.",
     input_schema: {"description":"With handle: one run's stored result, latest progress and the tail of its output. Without: the thread's runs, filtered by status or group.","type":"object","additionalProperties":false,"properties":{"handle":{"description":"A sub-agent run of this thread (a<n>).","type":"string","pattern":"^a[0-9]+$"},"status":{"type":"array","items":{"type":"string","enum":["queued","starting","running","interrupted","completed","failed","cancelled","timed_out"]},"minItems":1},"group":{"description":"A label of runs spawned together (candidates, reviews): letters, digits, _ and -.","type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"}}},
   },
@@ -471,14 +471,14 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
   merge_branch: {
     tiers: ["lead"],
     blocking: [],
-    requires: "subagents",
+    requires: null,
     description: "Merge a run's branch (or a branch) into the thread branch, or into another branch. A conflict or failure comes back at once and nothing is moved; for a multi-repository run every repository is merged or none.",
     input_schema: {"description":"Merge a run's branch (or a branch) into the thread branch, or into another branch. A conflict or failure comes back at once and nothing is moved; for a multi-repository run every repository is merged or none.","type":"object","required":["source"],"additionalProperties":false,"properties":{"source":{"type":"string","minLength":1,"maxLength":255,"description":"A run handle (a17) or a branch name."},"repo":{"type":"string","minLength":1,"maxLength":300,"description":"Only this repository; default: every repository the source pushed."},"into":{"type":"string","minLength":1,"maxLength":255,"description":"Default: the thread branch; or a collecting branch."}}},
   },
   message_agent: {
     tiers: ["lead"],
     blocking: [],
-    requires: "subagents",
+    requires: null,
     description: "Send a message to a run: an idle run starts a new turn (rework, a follow-up), a busy one gets it queued. A completed run goes back to running in the same context and reports again.",
     input_schema: {"description":"Send a message to a run: an idle run starts a new turn (rework, a follow-up), a busy one gets it queued. A completed run goes back to running in the same context and reports again.","type":"object","required":["handle","text"],"additionalProperties":false,"properties":{"handle":{"description":"A sub-agent run of this thread (a<n>).","type":"string","pattern":"^a[0-9]+$"},"text":{"type":"string","minLength":1,"maxLength":50000},"attachments":{"description":"Attachments to hand over with this message or task (ids from a message's attachment block, at most 20; duplicates are dropped). They must belong to this project. The recipient's daemon downloads them into its .attachments/ folder.","type":"array","maxItems":20,"items":{"description":"Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.","type":"string","pattern":"^img_[0-9A-Za-z]{1,60}$"}}}},
   },
@@ -660,7 +660,7 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
   spawn_agent: {
     tiers: ["lead"],
     blocking: [],
-    requires: "subagents",
+    requires: null,
     description: "Start a sub-agent on some node and return its handle at once. agent is the definition: an employee name (dev-3) or a role name (dev); it is not occupied, every call opens a new independent run with its own session and branch (thread/<no>/agent/a<n>, none when read_only). The result arrives later as a message [Agent aN · status] summary: do not wait or poll. Over the concurrency limit the run is queued (status queued, queue_reason). Spawn every independent piece of work in the same turn; the instruction must be self-contained (goal, scope, acceptance, the checks to run).",
     input_schema: {"description":"Start a sub-agent on some node and return its handle at once. agent is the definition: an employee name (dev-3) or a role name (dev); it is not occupied, every call opens a new independent run with its own session and branch (thread/<no>/agent/a<n>, none when read_only). The result arrives later as a message [Agent aN · status] summary: do not wait or poll. Over the concurrency limit the run is queued (status queued, queue_reason). Spawn every independent piece of work in the same turn; the instruction must be self-contained (goal, scope, acceptance, the checks to run).","type":"object","required":["agent","instruction"],"additionalProperties":false,"properties":{"agent":{"type":"string","minLength":1,"maxLength":64,"description":"An employee name (dev-3) or a role name (dev): its spec (runtime, model, node, prompt) is copied into the run."},"runtime_agent":{"type":"string","minLength":1,"maxLength":64,"description":"One agent of the definition's role (a role agent id like codex-2, or a runtime: claude, codex, antigravity); default: the definition's."},"model":{"type":"string","minLength":1,"maxLength":100,"description":"Model of this run; default: the definition's."},"title":{"type":"string","minLength":1,"maxLength":80,"description":"Short title shown on the run's card."},"instruction":{"type":"string","minLength":1,"maxLength":50000,"description":"Self-contained: goal, scope, acceptance criteria, the local checks to run."},"attachments":{"description":"Attachments to hand over with this message or task (ids from a message's attachment block, at most 20; duplicates are dropped). They must belong to this project. The recipient's daemon downloads them into its .attachments/ folder.","type":"array","maxItems":20,"items":{"description":"Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.","type":"string","pattern":"^img_[0-9A-Za-z]{1,60}$"}},"inputs":{"type":"object","additionalProperties":false,"description":"Structured input, added to the first message.","properties":{"files":{"type":"array","maxItems":100,"items":{"type":"string","minLength":1}},"deliverables":{"type":"array","maxItems":20,"items":{"type":"string","pattern":"^dl_"}},"from_agents":{"type":"array","maxItems":20,"items":{"description":"A sub-agent run of this thread (a<n>).","type":"string","pattern":"^a[0-9]+$"},"description":"Runs whose result summary and branch are handed over."}}},"repos":{"type":"array","maxItems":20,"description":"Repositories to check out and their base; default: every repository of the thread on the thread branch.","items":{"type":"object","required":["repo"],"additionalProperties":false,"properties":{"repo":{"type":"string","minLength":1,"maxLength":300},"base":{"type":"string","minLength":1,"maxLength":255,"description":"The thread branch (default), another run's handle or branch (a soft dependency) or a sha."}}}},"read_only":{"type":"boolean","default":false,"description":"No branch, the base is checked out read-only (research, a second look at another run's work)."},"output_schema":{"type":"object","description":"JSON Schema that report_result data must match.","additionalProperties":true},"timeout_min":{"type":"integer","minimum":5,"maximum":1440,"default":120,"description":"After this you are told; a quarter of it later the run is cancelled as timed_out."},"group":{"description":"A label of runs spawned together (candidates, reviews): letters, digits, _ and -.","type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"}}},
   },
@@ -695,7 +695,7 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
   wait_agents: {
     tiers: ["lead"],
     blocking: [],
-    requires: "subagents",
+    requires: null,
     description: "Returns at once: once every listed run (or every run of the group) has a result you get one combined message instead of one per run. Does not hold your turn.",
     input_schema: {"description":"Returns at once: once every listed run (or every run of the group) has a result you get one combined message instead of one per run. Does not hold your turn.","type":"object","additionalProperties":false,"properties":{"handles":{"type":"array","minItems":1,"maxItems":50,"items":{"description":"A sub-agent run of this thread (a<n>).","type":"string","pattern":"^a[0-9]+$"}},"group":{"description":"A label of runs spawned together (candidates, reviews): letters, digits, _ and -.","type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"}},"anyOf":[{"required":["handles"]},{"required":["group"]}]},
   },

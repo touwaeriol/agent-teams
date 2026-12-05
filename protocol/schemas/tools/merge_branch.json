@@ -7,8 +7,7 @@
     "tiers": [
       "lead"
     ],
-    "blocking": [],
-    "requires": "subagents"
+    "blocking": []
   },
   "type": "object",
   "required": [

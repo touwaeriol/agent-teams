@@ -1,6 +1,7 @@
 -- +goose Up
--- Sub-agent runs (#119, docs/v2/subagents.md): every spawn_agent opens one independent run of an
--- employee or role definition; the run, not an employee, owns its session, branch and credentials.
+-- Sub-agent runs (#119, docs/v2/subagents.md): leads delegate only through them. Every
+-- spawn_agent opens one independent run of an employee or role definition; the run, not an
+-- employee, owns its session, branch and credentials.
 -- handle is the thread-local a<n>; spec is the AgentSpec snapshot taken at spawn.
 CREATE TABLE IF NOT EXISTS at_agent_runs (
     id            TEXT PRIMARY KEY,
@@ -57,13 +58,11 @@ ALTER TABLE at_agent_sessions ADD CONSTRAINT at_agent_sessions_subject
 CREATE UNIQUE INDEX IF NOT EXISTS at_agent_sessions_run_live
     ON at_agent_sessions (run_id) WHERE run_id IS NOT NULL AND state <> 'closed';
 
--- Per-project switch (off by default) and the per-thread cap on runs not in a final state.
-ALTER TABLE at_projects ADD COLUMN IF NOT EXISTS subagents BOOLEAN NOT NULL DEFAULT FALSE;
+-- The per-thread cap on runs not in a final state (a project setting).
 ALTER TABLE at_projects ADD COLUMN IF NOT EXISTS agent_runs_per_thread INT NOT NULL DEFAULT 8;
 
 -- +goose Down
 ALTER TABLE at_projects DROP COLUMN IF EXISTS agent_runs_per_thread;
-ALTER TABLE at_projects DROP COLUMN IF EXISTS subagents;
 DELETE FROM at_agent_sessions WHERE run_id IS NOT NULL;
 DROP INDEX IF EXISTS at_agent_sessions_run_live;
 ALTER TABLE at_agent_sessions DROP CONSTRAINT IF EXISTS at_agent_sessions_subject;

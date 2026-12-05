@@ -218,7 +218,7 @@ var Tools = map[string]ToolMeta{
 		NewInput: func() any { return new(BroadcastInput) }, NewResult: nil,
 	},
 	ToolCancelAgent: {
-		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "subagents",
+		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(CancelAgentInput) }, NewResult: func() any { return new(CancelAgentResult) },
 	},
 	ToolCancelTask: {
@@ -262,7 +262,7 @@ var Tools = map[string]ToolMeta{
 		NewInput: func() any { return new(ForwardToThreadInput) }, NewResult: func() any { return new(ForwardToThreadResult) },
 	},
 	ToolGetAgent: {
-		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "subagents",
+		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(GetAgentInput) }, NewResult: func() any { return new(GetAgentResult) },
 	},
 	ToolGetTask: {
@@ -306,11 +306,11 @@ var Tools = map[string]ToolMeta{
 		NewInput: func() any { return new(MemoryWriteInput) }, NewResult: func() any { return new(MemoryWriteResult) },
 	},
 	ToolMergeBranch: {
-		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "subagents",
+		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(MergeBranchInput) }, NewResult: func() any { return new(MergeBranchResult) },
 	},
 	ToolMessageAgent: {
-		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "subagents",
+		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(MessageAgentInput) }, NewResult: func() any { return new(MessageAgentResult) },
 	},
 	ToolMessageCoordinator: {
@@ -414,7 +414,7 @@ var Tools = map[string]ToolMeta{
 		NewInput: func() any { return new(SetTaskDepsInput) }, NewResult: nil,
 	},
 	ToolSpawnAgent: {
-		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "subagents",
+		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(SpawnAgentInput) }, NewResult: func() any { return new(SpawnAgentResult) },
 	},
 	ToolStartMeeting: {
@@ -434,7 +434,7 @@ var Tools = map[string]ToolMeta{
 		NewInput: func() any { return new(UpdatePlanInput) }, NewResult: nil,
 	},
 	ToolWaitAgents: {
-		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "subagents",
+		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(WaitAgentsInput) }, NewResult: func() any { return new(WaitAgentsResult) },
 	},
 	ToolWaitTask: {
