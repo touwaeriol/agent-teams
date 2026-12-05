@@ -2,9 +2,8 @@
 // (architecture.md §6.3): the daemon forwards an MCP call as tool.call, the
 // console runs it here and answers with tool.result. Calls are idempotent by
 // (session_id, call_id) in at_tool_calls; blocking tools (ask_lead, member
-// ask_user, request_review, wait_task, and the push before complete_task)
-// stay "waiting" and are answered when the answer arrives — also after
-// console or daemon restarts.
+// ask_user, push_branch, server_git_access) stay "waiting" and are answered
+// when the answer arrives — also after console or daemon restarts.
 package toolsvc
 
 import (
@@ -47,9 +46,6 @@ type Result struct {
 	Download *protocol.ToolDownload
 	// AttachmentDownload is read_attachment's file for the daemon to download (#58).
 	AttachmentDownload *protocol.ToolAttachmentDownload
-	// EndsTask: the call ended the caller's task (complete_task); the daemon drops its task anchor
-	// so a compaction later in the turn does not bring the finished task back (shared-members.md §5.2).
-	EndsTask bool
 }
 
 func okText(text string) Result        { return Result{OK: true, Text: text} }
@@ -345,7 +341,7 @@ func refuse(format string, a ...any) error { return userError{fmt.Sprintf(format
 
 // knownErrors are engine errors that are explanations for the model, not faults.
 var knownErrors = []error{core.ErrNotFound, core.ErrAttachmentExpired, delivery.ErrPRExists, delivery.ErrMergeInProgress, delivery.ErrPlanOpen, delivery.ErrNoRepo,
-	delivery.ErrTaskNotReady, delivery.ErrBadURL, delivery.ErrPRKind, orchestrator.ErrNoNode, orchestrator.ErrRoleNotFound, orchestrator.ErrNoEmployee,
+	delivery.ErrBadURL, delivery.ErrPRKind, orchestrator.ErrNoNode, orchestrator.ErrRoleNotFound, orchestrator.ErrNoEmployee,
 	delivery.ErrNothingToPR, delivery.ErrStandaloneNoPR, delivery.ErrBaseNeedsRepo, delivery.ErrNotPushed, orchestrator.ErrUnknownRepo, core.ErrBaseFixed}
 
 func (s *Service) ignoreUserErrors(err error) error {
@@ -432,10 +428,6 @@ func (s *Service) sendResult(ctx context.Context, tx *core.Tx, sessionID, callID
 	body := protocol.ToolResult{SessionID: protocol.SessionID(sessionID), CallID: protocol.CallID(callID), Ok: res.OK,
 		Content: []protocol.ContentBlock{{Type: "text", Text: text}}, Download: res.Download,
 		AttachmentDownload: res.AttachmentDownload}
-	if res.EndsTask {
-		none := ""
-		body.Anchor = &none
-	}
 	if res.Structured != nil {
 		raw, _ := json.Marshal(res.Structured)
 		msg := json.RawMessage(raw)

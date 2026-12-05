@@ -43,7 +43,7 @@ func (e *Engine) effectiveCIRules(d core.Delivery) CIRules {
 }
 
 // sweepStalePushes fails git.push commands that expired or never reported git.result within
-// PushTimeout, releasing any waiting complete_task / push_branch call.
+// PushTimeout, releasing any waiting push_branch call.
 func (e *Engine) sweepStalePushes(ctx context.Context) {
 	cutoff := e.now().Add(-e.pushTimeout()).UTC()
 	rows, err := store.Query(ctx, e.core.Pool, `SELECT node_id, COALESCE(body->>'job_id', ''), meta FROM at_node_commands

@@ -87,7 +87,7 @@ publish_file(path="design/checkout.html", kind="design", title="Checkout flow")
   instead of a new deliverable.
 - Use `kind="doc"` for a written design document (see the docs skill) and `kind="design"` for
   prototypes, mockups and diagrams.
-- In your task report (`complete_task` / message to the lead) include the deliverable id and a
+- In your task report (`report_result` / message to the lead) include the deliverable id and a
   two-line summary of what the design shows and what is still open.
 - Design files do not belong in the product's source tree unless the task says so: keep them
   in a `design/` folder and do not commit them unless asked.

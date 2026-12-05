@@ -59,7 +59,7 @@ type FlowStep struct {
 	X            float64 `json:"x" required:"false" doc:"Position on the canvas"`
 	Y            float64 `json:"y" required:"false"`
 	Optional     bool    `json:"optional,omitempty" doc:"可选步骤，组长按需执行"`
-	// Agent and Model bind the step's tasks (assign_task agent, model; #93).
+	// Agent and Model bind the step's sub-agents (spawn_agent agent, model; #93).
 	Agent string     `json:"agent,omitempty" maxLength:"32" doc:"Runtime (claude / codex / antigravity) or role agent id the step's tasks run on; '' = any"`
 	Model string     `json:"model,omitempty" maxLength:"100" doc:"Model of the step's tasks; '' = the usual order"`
 	Multi *StepMulti `json:"multi,omitempty" doc:"work / review: done independently by several subagents (one group label)"`

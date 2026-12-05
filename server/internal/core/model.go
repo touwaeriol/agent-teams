@@ -37,7 +37,7 @@ func modelSteps(e Employee, p store.Project) []string {
 		}
 	}
 	return []string{
-		taskModel(e),            // 1. the model its current task binds (assign_task model), only while that task runs
+		taskModel(e),            // 1. the model its binding names (a run: spawn_agent model)
 		e.Model,                 // 2. picked with /model, or in the session (at_employees.model)
 		projectModel(e, p),      // 3. the project override for the employee's runtime
 		e.AgentModel(),          // 4. the model of the employee's role agent (its spec)

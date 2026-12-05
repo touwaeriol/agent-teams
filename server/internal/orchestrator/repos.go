@@ -12,7 +12,7 @@ import (
 )
 
 // RepoFocus is a repository a thread should work in, with an optional explicit base branch
-// (open_thread repos, assign_task repo/base).
+// (open_thread repos, spawn_agent repos).
 type RepoFocus struct {
 	Repo string
 	Base string
