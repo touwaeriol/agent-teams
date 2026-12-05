@@ -11,6 +11,7 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
+	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -55,7 +56,7 @@ func TestSSHServersWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tm.n = w.connect(node.Token, nodetest.Options{Features: []string{"sessions", "git_worktree", "cred_helper", "file_download", "ssh_gateway"}})
+	tm.n = w.connect(node.Token, nodetest.Options{Features: []string{"sessions", "git_worktree", "cred_helper", "file_download", "ssh_gateway", orchestrator.FeatureAgentRuns}})
 	var th struct{ No int }
 	tm.b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Deploy", "brief": "deploy it"}, &th)
 	lead, leadOpen := expectOpen(t, w, tm.n, "lead-1")
@@ -63,8 +64,8 @@ func TestSSHServersWiring(t *testing.T) {
 		t.Fatalf("the lead got servers: %+v", leadOpen.SshServers)
 	}
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "todo"}}})
-	lead.mustCall("assign_task", map[string]any{"assignee": dev.Role, "instruction": "deploy to prod", "main": "做"})
-	member, open := startTask(t, tm, "dev-1", "deploy to prod")
+	lead.mustCall("spawn_agent", map[string]any{"agent": dev.Role, "instruction": "deploy to prod"})
+	member, open := startTask(t, tm, "a1", "deploy to prod")
 	if len(open.SshServers) != 1 || open.SshServers[0].Name != "prod" {
 		t.Fatalf("member session.open ssh_servers %+v", open.SshServers)
 	}

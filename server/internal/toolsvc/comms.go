@@ -235,7 +235,7 @@ func (s *Service) answer(ctx context.Context, tx *core.Tx, q core.Question, answ
 	if err := s.refreshThread(ctx, tx, closed.ThreadID); err != nil {
 		return err
 	}
-	asker, err := core.EmployeeByName(ctx, tx, deref(closed.ProjectID), closed.ThreadID, closed.Asker)
+	asker, err := askerOf(ctx, tx, closed)
 	if err != nil {
 		return ignoreMissing(err)
 	}
@@ -259,6 +259,17 @@ func (s *Service) answer(ctx context.Context, tx *core.Tx, q core.Question, answ
 	_, err = s.orch.Deliver(ctx, tx, asker, orchestrator.Delivery{Text: deliver, Kind: "answer", Priority: "next",
 		Record: rec, Attachments: files, Event: &ev})
 	return err
+}
+
+// askerOf is who asked q: the subject of the session that asked it (an employee or a sub-agent
+// run), else the employee of that name (a card asked outside a session).
+func askerOf(ctx context.Context, tx *core.Tx, q core.Question) (core.Employee, error) {
+	if q.SessionID != nil {
+		if sess, err := core.SessionByID(ctx, tx, *q.SessionID); err == nil {
+			return core.SubjectOf(ctx, tx, sess)
+		}
+	}
+	return core.EmployeeByName(ctx, tx, deref(q.ProjectID), q.ThreadID, q.Asker)
 }
 
 // answerRecord keeps a project member's answer in the question's thread, wherever the member

@@ -74,3 +74,8 @@ func spawned(t *testing.T, res protocol.ToolResult) string {
 	}
 	return string(out.Handle)
 }
+
+// planDone has the lead mark startTeam's plan step done (nothing ticks it by itself).
+func planDone(lead *fakeAgent) {
+	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}})
+}

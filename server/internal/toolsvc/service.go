@@ -334,7 +334,7 @@ func (e userError) Error() string { return e.msg }
 func refuse(format string, a ...any) error { return userError{fmt.Sprintf(format, a...)} }
 
 // knownErrors are engine errors that are explanations for the model, not faults.
-var knownErrors = []error{core.ErrNotFound, delivery.ErrPRExists, delivery.ErrMergeInProgress, delivery.ErrPlanOpen, delivery.ErrNoRepo,
+var knownErrors = []error{core.ErrNotFound, core.ErrAttachmentExpired, delivery.ErrPRExists, delivery.ErrMergeInProgress, delivery.ErrPlanOpen, delivery.ErrNoRepo,
 	delivery.ErrTaskNotReady, delivery.ErrBadURL, delivery.ErrPRKind, orchestrator.ErrNoNode, orchestrator.ErrRoleNotFound, orchestrator.ErrNoEmployee,
 	delivery.ErrNothingToPR, delivery.ErrStandaloneNoPR, delivery.ErrBaseNeedsRepo, delivery.ErrNotPushed, orchestrator.ErrUnknownRepo, core.ErrBaseFixed}
 

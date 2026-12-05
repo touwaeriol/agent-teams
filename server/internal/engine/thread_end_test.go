@@ -281,6 +281,7 @@ func TestFinishThenFinalReply(t *testing.T) {
 	tm := startTeam(t)
 	handIn(tm.dev, "查完了")
 	tm.lead.expectSend("[Agent a1 · completed]")
+	planDone(tm.lead)
 	status := func() string { st, _ := threadStatus(tm); return st }
 	finishInTurn(t, tm.lead, "调研结论：方案 A\n细节", "最终汇报：方案 A 更好", status)
 	if r := leadReplies(t, tm.w, tm.thread.ID); len(r) == 0 || r[len(r)-1] != "最终汇报：方案 A 更好" {
@@ -496,6 +497,7 @@ func TestReadOnlyFinishThenRework(t *testing.T) {
 	tm := startTeam(t)
 	handIn(tm.dev, "查完了")
 	tm.lead.expectSend("[Agent a1 · completed]")
+	planDone(tm.lead)
 	turnStarted(tm.lead)
 	tm.lead.mustCall("finish", map[string]string{"summary": "调研结论"})
 	tm.lead.mustCall("message_agent", map[string]any{"handle": "a1", "text": "再核对一个数据"})
@@ -525,6 +527,7 @@ func TestReadOnlyFinishThenReworkEscalates(t *testing.T) {
 	tm.w.e.Delivery.FinishEscalate = time.Second
 	handIn(tm.dev, "查完了")
 	tm.lead.expectSend("[Agent a1 · completed]")
+	planDone(tm.lead)
 	turnStarted(tm.lead)
 	tm.lead.mustCall("finish", map[string]string{"summary": "调研结论"})
 	tm.lead.mustCall("message_agent", map[string]any{"handle": "a1", "text": "再核对一个数据"})

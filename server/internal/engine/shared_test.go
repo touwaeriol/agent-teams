@@ -74,6 +74,7 @@ func TestRolesSavedRestaffs(t *testing.T) {
 	qa := roles.Roles[2]
 	qa.ID, qa.Role, qa.Title, qa.Count = "", "qa", "测试", 1
 	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": append(roles.Roles, qa)}, &roles)
+	tm.openThread(t, "Only", nil) // a thread staffs the project
 	roles.Roles[2].Count = 3
 	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": roles.Roles}, nil)
 	var staff string

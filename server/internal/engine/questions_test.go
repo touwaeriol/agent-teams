@@ -201,19 +201,19 @@ func TestRestartMidTurnResumes(t *testing.T) {
 // with skip frames keeping its position.
 func TestReplayFromLastEventID(t *testing.T) {
 	tm := startTeam(t)
-	live := tm.b.stream("/api/projects/"+tm.projectID+"/events?topics=task", "")
-	tm.lead.mustCall("assign_task", map[string]any{"assignee": "dev", "instruction": "second", "main": "做"})
-	first := live.wait(t, "task", `"id":"t2"`)
-	tm.lead.mustCall("cancel_task", map[string]any{"task_id": "t2"})
-	live.wait(t, "task", `"id":"t2"`, `"status":"cancelled"`)
+	live := tm.b.stream("/api/projects/"+tm.projectID+"/events?topics=agent_run", "")
+	tm.lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "second"})
+	first := live.wait(t, "agent_run", `"handle":"a2"`)
+	tm.lead.mustCall("cancel_agent", map[string]any{"handle": "a2", "reason": "不做了"})
+	live.wait(t, "agent_run", `"handle":"a2"`, `"status":"cancelled"`)
 
-	resumed := tm.b.stream("/api/projects/"+tm.projectID+"/events?topics=task", first.ID)
-	got := resumed.wait(t, "task", `"id":"t2"`, `"status":"cancelled"`)
+	resumed := tm.b.stream("/api/projects/"+tm.projectID+"/events?topics=agent_run", first.ID)
+	got := resumed.wait(t, "agent_run", `"handle":"a2"`, `"status":"cancelled"`)
 	if got.ID <= first.ID && len(got.ID) <= len(first.ID) {
 		t.Fatalf("replayed id %s not after %s", got.ID, first.ID)
 	}
 	for _, typ := range resumed.types() {
-		if typ != "task" && typ != "ping" {
+		if typ != "agent_run" && typ != "ping" {
 			t.Fatalf("filtered stream sent %s", typ)
 		}
 	}
@@ -287,8 +287,8 @@ func askMembers(t *testing.T, w *world) {
 func TestBypassRoleApprovalsPass(t *testing.T) {
 	tm := startTeam(t)
 	pool, ctx := tm.w.e.Core.Pool, tm.w.ctx
-	if _, err := store.Exec(ctx, pool, `UPDATE at_employees SET spec = jsonb_set(spec, '{permission_mode}', '"bypass"')
-		WHERE project_id = $1 AND name = 'dev-1'`, tm.projectID); err != nil {
+	if _, err := store.Exec(ctx, pool, `UPDATE at_agent_runs SET spec = jsonb_set(spec, '{role,permission_mode}', '"bypass"')
+		WHERE project_id = $1 AND handle = 'a1'`, tm.projectID); err != nil {
 		t.Fatal(err)
 	}
 	gen := protocol.OpenGen(tm.dev.gen)
@@ -305,13 +305,12 @@ func TestBypassRoleApprovalsPass(t *testing.T) {
 	}
 }
 
-// TestReadOnlyRoleAutoAllowsReads: a read_only member's read-only shell commands pass
+// TestReadOnlyRoleAutoAllowsReads: a read_only role's run: its read-only shell commands pass
 // without a card; anything that writes still asks the user.
 func TestReadOnlyRoleAutoAllowsReads(t *testing.T) {
 	tm := startTeam(t)
 	pool, ctx := tm.w.e.Core.Pool, tm.w.ctx
-	if _, err := store.Exec(ctx, pool, `UPDATE at_employees SET spec = jsonb_set(spec, '{read_only}', 'true')
-		WHERE project_id = $1 AND name = 'dev-1'`, tm.projectID); err != nil {
+	if _, err := store.Exec(ctx, pool, `UPDATE at_agent_runs SET read_only = true WHERE project_id = $1 AND handle = 'a1'`, tm.projectID); err != nil {
 		t.Fatal(err)
 	}
 	gen := protocol.OpenGen(tm.dev.gen)

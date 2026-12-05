@@ -40,6 +40,9 @@ func (e *Engine) endBlocker(ctx context.Context, tx *core.Tx, t core.Thread, ciP
 	if blocker, err := e.runBlocker(ctx, tx, t); err != nil || blocker != "" {
 		return blocker, err
 	}
+	if active, err := core.MergeQueue(ctx, tx, t.ID, true); err != nil || len(active) > 0 {
+		return "a merge_branch is still waiting for its CI", err
+	}
 	if n, err := core.ThreadQuestionsWaiting(ctx, tx, t.ID); err != nil || n > 0 {
 		return fmt.Sprintf("%d question card(s) still wait for the user", n), err
 	}
