@@ -521,7 +521,7 @@ sequenceDiagram
 - 服务器属于用户，在“设置 → 服务器”里增删改（§11.4）。
 - 项目在“项目设置 → 环境 → 服务器”里勾选用哪些服务器，再对每台勾选**哪些岗位**的员工能用（`at_project_servers`、`at_project_server_grants`，`PUT /api/projects/{pid}/servers` 在一个事务里整体替换）。没勾的岗位用不了；选用了但一个岗位都没勾的服务器谁都用不了。
 - **岗位模板带服务器**（迁移 00590，`at_roles.servers`，按服务器名）：“员工”页每个岗位卡片、或“服务器”页每台服务器的“能访问的岗位”（`PUT /api/servers/{id}/roles`）勾选模板里哪些岗位能用。新建服务器默认谁都不授权；新建项目按模板自动授权（`store.ApplyRoleServers`，在建项目的事务里）；两个页面上的“更新所有项目的服务器权限”（`POST /api/servers/apply-roles`）把用户的**每个项目**的服务器和岗位授权**覆盖**成模板的样子（项目里单独改过的会被替换，撤销的证书立即作废，并给在线会话推 `ssh.servers_update`）。之后仍可在项目设置里单独调整。服务器改名、删除时模板里的名字随之改名、移除。迁移时每个模板从它在各项目已有的授权合并而来。
-- **不能授权的岗位**（网页上置灰并说明原因，接口回 422 `role_not_grantable`）：统筹（`coordinator`：统筹不拿凭证，与统筹拿不到 GitHub 令牌一致）、组长（`lead`：只读会话）、只读岗位（`read_only`：`read_only: true` 或 `gate` 为 `review` / `decision` 的岗位）。判断按项目里的岗位副本优先、否则用模板（`store.ProjectServerRoles`，网页显示和保存校验用同一个函数）。只读会话现在也执行不了 `ssh`：只读会话的 Bash 走 argv 白名单（`server/internal/approvals/readonly.go`），`ssh` 不在里面。
+- **不能授权的岗位**（网页上置灰并说明原因，接口回 422 `role_not_grantable`）：统筹（`coordinator`：统筹不拿凭证，与统筹拿不到 GitHub 令牌一致）、组长（`lead`：只读会话）、只读岗位（`read_only: true` 的岗位）。判断按项目里的岗位副本优先、否则用模板（`store.ProjectServerRoles`，网页显示和保存校验用同一个函数）。只读会话现在也执行不了 `ssh`：只读会话的 Bash 走 argv 白名单（`server/internal/approvals/readonly.go`），`ssh` 不在里面。
 - 会话能用哪些服务器：`session.open.ssh_servers` 和证书 principals 都按“会话的项目 × 岗位”现查（`store.SessionServers`）；网关每个 channel 再查一次（`store.SessionServerGrant`），授权撤销后已有连接最多 30 秒内（通常立即，靠吊销广播）断开。
 - 以后可能加的：“只读服务器访问”（只允许匹配前缀的 exec，例如 `docker logs`，给审查员看日志用）。
 

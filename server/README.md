@@ -261,31 +261,33 @@ POST /api/conversations/{coordinator}/messages
   → orchestrator.Deliver: message + session.open(first_message) on the least loaded node
   ← session.opened → tool check (§10.2) → session.release
   ← tool.call open_thread → thread (queued) + employees from the role snapshot → running
-  → lead: git.prepare + session.open(brief)            ← tool.call update_plan / assign_task
-  → scheduler claims t1 for an idle dev → session.open/send([Task t1 …]) ← session.delivered → running
-  ← approval.request → approvals policy → card (SSE question) → POST …/answer → approval.resolve
-  ← tool.call complete_task → git.push job ← git.result → task review → lead "[Task t1 · dev-1 · done]"
-  ← tool.call enqueue_merge → merge queue: mq/<no>/<id> trial merge → CI → fast-forward → done
+  → lead: git.prepare + session.open(brief)            ← tool.call update_plan / spawn_agent
+  → agentrun: run a1 (queued → starting) → git.prepare thread/<no>/agent/a1 + session.open(brief) → running
+  ← approval.request → approvals policy → lead "[Permission request …]" → review_permission (or ask_user → card)
+  ← tool.call report_result (run) → turn ends → git.push job ← git.result → completed
+    → result event to the lead "[Agent a1 · completed] …"
+  ← tool.call merge_branch a1 → trial merge (+ CI) → fast-forward the thread branch → run branch deleted
   ← tool.call open_pr → PR + deliverable → review → accept → merge → done → cleanup
 ```
 
 Tests: `go test ./internal/engine` runs the control plane against PostgreSQL/Valkey with the
 fake daemon (`nodegw/nodetest`) and a fake GitHub: `TestThreadEndToEnd` (user message →
-coordinator `open_thread` → lead plan/assign → member claims, approval card answered through
-the API, `complete_task` → events on SSE), `TestDeliveryEndToEnd` (push jobs, merge queue,
-conflict → fix task, PR, acceptance, cleanup, credentials), gateway rules (4401/4426/4409,
-outbox replay, epoch change, inbound dedup, ownership), blocking questions, reconcile after a
-daemon restart, SSE replay, nudges, thread limit and pause, and the REST surface.
+coordinator `open_thread` → lead `spawn_agent` → the run's approval handed to the user by the
+lead, `report_result` → result event → events on SSE), `TestDeliveryEndToEnd` (push jobs,
+`merge_branch`, PR, acceptance, cleanup, credentials), gateway rules (4401/4426/4409, outbox
+replay, epoch change, inbound dedup, ownership), blocking questions, reconcile after a daemon
+restart, SSE replay, thread limit and pause, and the REST surface. Sub-agents: docs/v2/subagents.md.
 
 Deviations and limits of the orchestration side:
 
 - `decided_by` for the built-in policies is `policy:rule:builtin-deny-list` and
   `policy:rule:builtin-skip-permissions`: the protocol schema only allows
   `user:… | policy:thread_auto | policy:rule:… | policy:timeout`.
-- Task flow with a repository: `complete_task` → `review` (a reviewer role with `gate: review`
-  gets a review task; else the lead is told) → `enqueue_merge` → `merging` → `done`. Without a
-  repository `complete_task` finishes the task. Merge conflicts and red CI create a `fix` task for
-  the member and block the original task; merging the fix finishes both.
+- Sub-agent flow (docs/v2/subagents.md): `spawn_agent` opens one run on its own branch
+  `thread/<no>/agent/a<n>`; the run hands in with `report_result`, the result wakes the lead as
+  `[Agent aN · status]`, and the lead merges with `merge_branch` (conflict → nothing changes, the
+  lead sends the run back with `message_agent`). The platform does not review: reviews are runs
+  the lead spawns. The task tables (`at_tasks`, `at_merge_queue` task rows) stay read-only history.
 - Extra migration `00040_orchestration.sql`: `at_node_commands.env_id/meta`, `at_tasks.nudges/
   created_by`, `at_user_events` (user stream replay), two indexes.
 - Session live output (`stream.delta`) is relayed only inside the replica holding the node link.

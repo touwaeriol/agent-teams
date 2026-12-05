@@ -1015,7 +1015,7 @@ CREATE TABLE at_shared_uploads (            -- 进行中的共享文件上传（
     uploader_id TEXT REFERENCES at_employees(id) ON DELETE SET NULL,
     uploader_thread_id TEXT REFERENCES at_threads(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now());
-ALTER TABLE at_tasks ADD COLUMN attachments JSONB NOT NULL DEFAULT '[]';   -- assign_task 带的附件
+ALTER TABLE at_tasks ADD COLUMN attachments JSONB NOT NULL DEFAULT '[]';   -- assign_task 带的附件（只读历史，#119 起 run 的附件在 at_agent_runs.attachments）
 CREATE TABLE at_blob_deletions (            -- 待删对象：删行的事务提交后由 blobgc 删，失败退避重试
     key TEXT PRIMARY KEY, prefix BOOLEAN NOT NULL DEFAULT false,            -- prefix = 删整个前缀（删项目）
     attempts INT NOT NULL DEFAULT 0, last_error TEXT,
