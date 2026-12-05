@@ -90,7 +90,7 @@ func (o *Orchestrator) CloseRunSession(ctx context.Context, tx *core.Tx, run cor
 	if err := o.Interrupt(ctx, tx, run.Subject(), string(st.interrupt)); err != nil {
 		return err
 	}
-	return o.closeSession(ctx, tx, s, string(st.close))
+	return o.closeAll(ctx, tx, []core.AgentSession{s}, string(st.close))
 }
 
 // FlushRun sends the oldest message held for the run while its turn ran (deliverRun): the

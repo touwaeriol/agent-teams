@@ -57,9 +57,11 @@ func askBash(a *fakeAgent, id string, input map[string]string) {
 		Available: []protocol.ApprovalDecision{"allow", "allow_always", "deny"}})
 }
 
-func (tm *team) askUserFirst(t *testing.T) {
+// toUser: the lead hands the dev's request for cmd to the user (a run always asks its lead first).
+func (tm *team) toUser(t *testing.T, cmd string) {
 	t.Helper()
-	tm.b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"delivery": map[string]any{"approval_routing": "user"}}, nil)
+	qid := leadRequest(t, tm.lead, cmd)
+	tm.lead.mustCall("review_permission", map[string]string{"request_id": qid, "decision": "ask_user", "reason": "你来定"})
 }
 
 func (tm *team) approvalCards(t *testing.T) []core.QuestionView {
@@ -81,9 +83,9 @@ func (tm *team) approvalCards(t *testing.T) []core.QuestionView {
 // reaches it.
 func TestShutdownKeepsUserCard(t *testing.T) {
 	tm := startTeam(t)
-	tm.askUserFirst(t)
 	tm.turnRunning(t, tm.dev)
 	askBash(tm.dev, "ap_before", map[string]string{"command": "make test", "description": "Run the tests"})
+	tm.toUser(t, "make test")
 	eventually(t, "user card", func() bool { return len(tm.userCards(t)) == 1 })
 	qid := tm.userCards(t)[0].ID
 
@@ -158,9 +160,9 @@ func TestKilledDaemonLeadCard(t *testing.T) {
 // turn ends; the thread stops waiting.
 func TestDetachedCardExpires(t *testing.T) {
 	tm := startTeam(t)
-	tm.askUserFirst(t)
 	tm.turnRunning(t, tm.dev)
 	askBash(tm.dev, "ap_gone", map[string]string{"command": "make deploy"})
+	tm.toUser(t, "make deploy")
 	eventually(t, "user card", func() bool { return len(tm.userCards(t)) == 1 })
 	tm.restart(t)
 	tm.report(t)

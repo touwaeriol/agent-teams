@@ -50,17 +50,18 @@ func (o *Orchestrator) resumeCutTurn(ctx context.Context, tx *core.Tx, s core.Ag
 	if err != nil {
 		return err
 	}
-	if pending > 0 {
-		return nil
+	if pending == 0 {
+		text, err := cutTurnText(ctx, tx, e)
+		if err != nil {
+			return err
+		}
+		rec := core.EventRecord(conv, text, core.SystemEvent{Type: core.EventNotice, Title: "会话中断，继续未完成的工作"},
+			map[string]any{"to": e.Name, "resume_cut": true})
+		if _, err := o.Deliver(ctx, tx, e, Delivery{Text: text, Kind: "system", Priority: "next", Record: rec}); err != nil {
+			return err
+		}
 	}
-	text, err := cutTurnText(ctx, tx, e)
-	if err != nil {
-		return err
-	}
-	rec := core.EventRecord(conv, text, core.SystemEvent{Type: core.EventNotice, Title: "会话中断，继续未完成的工作"},
-		map[string]any{"to": e.Name, "resume_cut": true})
-	_, err = o.Deliver(ctx, tx, e, Delivery{Text: text, Kind: "system", Priority: "next", Record: rec})
-	return err
+	return o.flushCutRun(ctx, tx, e)
 }
 
 // cutTurnText explains what the interruption did to the employee's open requests.
