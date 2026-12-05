@@ -3691,7 +3691,7 @@ export interface components {
             kind?: "work" | "review" | "decision" | "approval";
             /** @description Model of the step's tasks; '' = the usual order */
             model?: string;
-            /** @description work / review: done independently by several members (one group) */
+            /** @description work / review: done independently by several subagents (one group label) */
             multi?: components["schemas"]["StepMulti"];
             name: string;
             /** @description 可选步骤，组长按需执行 */
@@ -5492,7 +5492,6 @@ export interface components {
             depends_on: string[] | null;
             /** Format: date-time */
             finished_at: string | null;
-            group: string;
             head_sha: string;
             id: string;
             instruction: string;
@@ -5505,10 +5504,8 @@ export interface components {
             role: string;
             status: string;
             summary: string;
-            target_branch: string;
             /** Format: int64 */
             thread_no: number;
-            verdict: string;
         };
         TempPasswordOutputBody: {
             /** @description Shown once; the user must change it after signing in */

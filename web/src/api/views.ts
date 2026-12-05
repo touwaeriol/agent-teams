@@ -258,12 +258,6 @@ export interface TaskView {
   /** #93: the agent and model the task is bound to ('' = any). */
   agent?: string;
   model?: string;
-  /** #93: the independent group of a copy or a review ('' = none). */
-  group?: string;
-  /** #93: a landing task's panel branch. */
-  target_branch?: string;
-  /** #93: a group review's conclusion (pass / reject / failed). */
-  verdict?: string;
 }
 
 export interface QuestionDetail {

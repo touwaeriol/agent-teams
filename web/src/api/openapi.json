@@ -2661,7 +2661,7 @@
           },
           "multi": {
             "$ref": "#/components/schemas/StepMulti",
-            "description": "work / review: done independently by several members (one group)"
+            "description": "work / review: done independently by several subagents (one group label)"
           },
           "name": {
             "maxLength": 40,
@@ -8568,9 +8568,6 @@
               "null"
             ]
           },
-          "group": {
-            "type": "string"
-          },
           "head_sha": {
             "type": "string"
           },
@@ -8608,15 +8605,9 @@
           "summary": {
             "type": "string"
           },
-          "target_branch": {
-            "type": "string"
-          },
           "thread_no": {
             "format": "int64",
             "type": "integer"
-          },
-          "verdict": {
-            "type": "string"
           }
         },
         "required": [
@@ -8641,10 +8632,7 @@
           "claimed_at",
           "finished_at",
           "agent",
-          "model",
-          "group",
-          "target_branch",
-          "verdict"
+          "model"
         ],
         "type": "object"
       },
