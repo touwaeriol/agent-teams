@@ -161,8 +161,8 @@ func ioReadFull(r interface{ Read([]byte) (int, error) }, buf []byte) (int, erro
 	return n, nil
 }
 
-// TestGatewayRefusesUngrantedSessions: other roles, the lead, read-only roles, other nodes and
-// stale generations get no certificate and no WebSocket.
+// TestGatewayRefusesUngrantedSessions: other roles, other nodes and stale generations get no
+// certificate and no WebSocket; the lead and read-only roles get their role's grants like anyone (#125).
 func TestGatewayRefusesUngrantedSessions(t *testing.T) {
 	f := newFixture(t)
 	ops := f.session("ops-1", "member", "ops", `{}`)
@@ -170,12 +170,15 @@ func TestGatewayRefusesUngrantedSessions(t *testing.T) {
 	ro := f.session("ro-1", "member", "dev", `{"read_only": true}`)
 	dev := f.session("dev-1", "member", "dev", `{}`)
 	_, pub := sessionKey(t)
-	for sid, want := range map[string]string{ops: "no_servers", lead: "not_granted", ro: "not_granted"} {
-		if resp := f.certify(sid, 1, pub); resp.Ok || *resp.Error != want {
-			t.Errorf("%s certificate: %+v, want %s", sid, resp, want)
-		}
-		if _, status, _ := f.dialWS(sid, 1, "prod", f.token); status != http.StatusForbidden {
-			t.Errorf("%s websocket status %d", sid, status)
+	if resp := f.certify(ops, 1, pub); resp.Ok || *resp.Error != "no_servers" {
+		t.Errorf("ops certificate: %+v", resp)
+	}
+	if _, status, _ := f.dialWS(ops, 1, "prod", f.token); status != http.StatusForbidden {
+		t.Errorf("ops websocket status %d", status)
+	}
+	for _, sid := range []string{lead, ro} {
+		if resp := f.certify(sid, 1, pub); !resp.Ok || len(resp.Servers) != 1 {
+			t.Errorf("%s certificate: %+v", sid, resp)
 		}
 	}
 	// crashed is terminal: no certificate, no WebSocket.
@@ -334,7 +337,7 @@ func TestGatewayRevocation(t *testing.T) {
 	f.waitAudit(store.SSHAuditDisconnect, "吊销")
 
 	// New channels are checked against the grant, not the certificate: re-grant, connect, then
-	// withdraw without revoking anything (as if the role became read-only).
+	// withdraw without revoking anything.
 	if _, err := f.s.SetProjectServerGrants(f.ctx, f.user, f.project, f.server.ID, []string{"dev"}); err != nil {
 		t.Fatal(err)
 	}
@@ -343,12 +346,12 @@ func TestGatewayRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.exec(`UPDATE at_employees SET spec = '{"read_only": true}' WHERE id = (SELECT employee_id FROM at_agent_sessions WHERE id = $1)`, dev)
+	f.exec(`DELETE FROM at_project_server_grants WHERE project_id = $1 AND role = 'dev'`, f.project)
 	if _, err := client.NewSession(); err == nil {
-		t.Fatal("new channel opened after the role became read-only")
+		t.Fatal("new channel opened after the grant was withdrawn")
 	}
 	f.waitAudit(store.SSHAuditDenied, "无权使用 prod")
-	f.exec(`UPDATE at_employees SET spec = '{}' WHERE id = (SELECT employee_id FROM at_agent_sessions WHERE id = $1)`, dev)
+	f.exec(`INSERT INTO at_project_server_grants (project_id, server_id, role) VALUES ($1, $2, 'dev')`, f.project, f.server.ID)
 
 	// Session closed: its certificates are revoked in the same transaction, the connection is cut
 	// and the old certificate no longer opens anything.

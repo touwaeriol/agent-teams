@@ -21,12 +21,12 @@ describe("antigravity runtime", () => {
   });
 
   it("warns what a non-Claude coordinator is held to only as far as its runtime can", () => {
-    const coord: RoleView = { ...newRole([], "#000"), tier: "coordinator", runtime: "antigravity", runtimes: ["antigravity"] };
+    const coord: RoleView = { ...newRole([], "#000"), tier: "coordinator", platform_only: true, runtime: "antigravity", runtimes: ["antigravity"] };
     expect(runtimeCaveat(coord)).toBe(COORD_AGY);
     expect(runtimeCaveat({ ...coord, runtime: "codex", runtimes: ["codex"] })).toBe(COORD_CODEX);
     expect(runtimeCaveat({ ...coord, runtime: "claude", runtimes: ["claude"] })).toBe("");
     expect(runtimeCaveat({ ...coord, agents: [{ runtime: "claude", enabled: true }, { runtime: "codex", enabled: true }, { runtime: "antigravity", enabled: false }] })).toBe(COORD_CODEX);
-    expect(runtimeCaveat({ ...coord, tier: "lead", runtime: "codex", runtimes: ["codex"] })).toBe(""); // Codex's read-only is its sandbox
+    expect(runtimeCaveat({ ...coord, tier: "lead", platform_only: false, read_only: true, runtime: "codex", runtimes: ["codex"] })).toBe(""); // Codex's read-only is its sandbox
   });
 
   it("warns that a read-only Antigravity member has no sandbox", () => {
@@ -36,9 +36,9 @@ describe("antigravity runtime", () => {
     expect(runtimeCaveat({ ...r, runtimes: ["claude"] })).toBe("");
     expect(runtimeCaveat({ ...r, read_only: null })).toBe("");
     expect(runtimeCaveat({ ...r, read_only: true, runtime: "antigravity", runtimes: ["antigravity"] })).toBe(CAVEAT);
-    expect(runtimeCaveat({ ...r, tier: "lead", read_only: false, runtime: "antigravity", runtimes: ["antigravity"] })).toBe(CAVEAT);
+    expect(runtimeCaveat({ ...r, tier: "lead", read_only: false, runtime: "antigravity", runtimes: ["antigravity"] })).toBe("");
     expect(runtimeCaveat({ ...r, tier: "lead", runtime: "claude", runtimes: ["claude"] })).toBe("");
-    expect(runtimeCaveat({ ...r, tier: "coordinator", runtime: "antigravity", runtimes: ["antigravity"] })).toBe(COORD_AGY);
+    expect(runtimeCaveat({ ...r, tier: "coordinator", platform_only: true, runtime: "antigravity", runtimes: ["antigravity"] })).toBe(COORD_AGY);
     const plans = (enabled: boolean) => [{ runtime: "claude" as const, enabled: true }, { runtime: "antigravity" as const, enabled }];
     expect(runtimeCaveat({ ...r, tier: "lead", agents: plans(true) })).toBe(CAVEAT);
     expect(runtimeCaveat({ ...r, tier: "lead", agents: plans(false) })).toBe("");

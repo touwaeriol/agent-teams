@@ -5,7 +5,7 @@
 import { $t } from "@/i18n";
 import type { RoleView, RuntimeInfo } from "@/api/views";
 import type { Tone } from "@/components/common/tone";
-import { isReadOnly } from "./roles";
+import { canWrite, type PlatformOnlyOf } from "./roles";
 import { roleRuntimes } from "./runtimes";
 
 export type BuiltinMode = "all" | "allow" | "deny";
@@ -56,8 +56,8 @@ export function hiddenTools(r: Parameters<typeof toolGroups>[0], caps: RuntimeIn
   return builtinTools(r).tools.filter((t) => !shown.has(t));
 }
 
-/** Read-only members, the lead and the coordinator keep their fixed tool limits whatever is checked. */
-export const fixedToolLimits = (r: Pick<RoleView, "tier" | "read_only">) => r.tier !== "member" || isReadOnly(r);
+/** A read-only or platform-only role keeps those limits whatever is checked. */
+export const fixedToolLimits = (r: Pick<RoleView, "read_only"> & PlatformOnlyOf) => !canWrite(r);
 
 /** What the mode does, one line. */
 export const MODE_HINT: Record<BuiltinMode, string> = {

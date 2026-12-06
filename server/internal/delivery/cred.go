@@ -226,15 +226,16 @@ func (e *Engine) credScope(ctx context.Context, node store.Node, r *protocol.Cre
 // and open pull requests and issues (architecture.md §10.4; the user asked for gh and git push in
 // every employee session). The purpose is ignored: git's credential helper cannot tell a fetch
 // from a push. Protected branches are refused by the platform pre-push hook; merging stays with
-// the merge queue and user acceptance. The coordinator gets nothing. Read-only roles get the same
+// the merge queue and user acceptance. A platform_only role (the coordinator's default) gets
+// nothing. Read-only roles get the same
 // token (the user's call, 2026-11-17: reviewers comment and review with gh); see #55 F9.
 func (e *Engine) sessionScope(ctx context.Context, sessionID string, _ protocol.CredRequestPurpose) (string, ghops.Scope, error) {
 	sc, err := core.SessionContextOf(ctx, e.core.Pool, sessionID)
 	if err != nil {
 		return "", 0, errors.New("unknown_session")
 	}
-	if sc.Employee.Tier == "coordinator" {
-		return "", 0, errors.New("coordinator_has_no_credentials")
+	if p := sc.Employee.Spec.PlatformOnly; p != nil && *p {
+		return "", 0, errors.New("platform_only_has_no_credentials")
 	}
 	return sc.Employee.ProjectID, ghops.ScopeEmployee, nil
 }

@@ -56,13 +56,16 @@ func newSSHFixture(t *testing.T) *sshFixture {
 		}
 		*p.dst = prj.ID
 	}
-	// Role templates of the user, plus a project copy of sx-qa that is read-only in p1 only.
+	// Role templates of the user (with the coordinator and the lead), plus a project copy of sx-qa
+	// that is read-only in p1 only.
 	exec(t, s, `INSERT INTO at_roles (id, user_id, project_id, tier, role, read_only, gate) VALUES
 		('ro_sx1', $1, NULL, 'member', 'sx-dev', false, ''),
 		('ro_sx2', $1, NULL, 'member', 'sx-ops', false, ''),
 		('ro_sx3', $1, NULL, 'member', 'sx-review', true, 'review'),
 		('ro_sx4', $1, NULL, 'member', 'sx-qa', false, ''),
-		('ro_sx5', $1, $2, 'member', 'sx-qa', true, '')`, u.ID, f.project)
+		('ro_sx5', $1, $2, 'member', 'sx-qa', true, ''),
+		('ro_sx6', $1, NULL, 'coordinator', 'coordinator', false, ''),
+		('ro_sx7', $1, NULL, 'lead', 'lead', true, '')`, u.ID, f.project)
 	return f
 }
 
@@ -240,14 +243,12 @@ func TestProjectServerGrants(t *testing.T) {
 	if _, err := f.s.SetProjectServerGrants(ctx, f.user, f.project2, prod.ID, []string{"sx-dev"}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("grant in a project without the server: %v", err)
 	}
-	for _, bad := range []string{"sx-review", "sx-qa", "lead", "coordinator", "nobody"} {
-		if _, err := f.s.SetProjectServerGrants(ctx, f.user, f.project, prod.ID, []string{"sx-dev", bad}); !errors.Is(err, store.ErrRoleNotGrantable) {
-			t.Errorf("grant %s: %v", bad, err)
-		}
+	if _, err := f.s.SetProjectServerGrants(ctx, f.user, f.project, prod.ID, []string{"sx-dev", "nobody"}); !errors.Is(err, store.ErrRoleNotGrantable) {
+		t.Errorf("grant nobody: %v", err)
 	}
-	// sx-qa is read-only only in p1's copy; the template is grantable in p2.
-	if err := f.s.GrantableRoles(ctx, f.user, f.project2, []string{"sx-qa"}); err != nil {
-		t.Fatalf("template sx-qa: %v", err)
+	// Any role of the user may be granted (#125): read-only ones, the lead and the coordinator too.
+	if err := f.s.GrantableRoles(ctx, f.user, f.project, []string{"sx-review", "sx-qa", "lead", "coordinator"}); err != nil {
+		t.Fatalf("tier roles: %v", err)
 	}
 	if _, err := f.s.SetProjectServerGrants(ctx, f.user, f.project, prod.ID, []string{"sx-ops", "sx-dev", "sx-dev"}); err != nil {
 		t.Fatal(err)
@@ -269,7 +270,7 @@ func TestProjectServerGrants(t *testing.T) {
 
 	dev := f.session(t, f.project, "dev-1", "member", "sx-dev", `{"read_only": false}`)
 	ops := f.session(t, f.project, "ops-1", "member", "sx-ops", `{}`)
-	lead := f.session(t, f.project, "lead-1", "lead", "sx-dev", `{}`) // a lead never, whatever its role name
+	lead := f.session(t, f.project, "lead-1", "lead", "sx-dev", `{"read_only": true}`) // its role's grants, like anyone
 	ro := f.session(t, f.project, "dev-ro", "member", "sx-dev", `{"read_only": true}`)
 	other := f.session(t, f.project2, "dev-2", "member", "sx-dev", `{}`)
 
@@ -281,7 +282,12 @@ func TestProjectServerGrants(t *testing.T) {
 	if _, list, _ := f.s.SessionServers(ctx, ops); !slices.Equal(names(list), []string{"prod"}) {
 		t.Fatalf("ops servers %v", names(list))
 	}
-	for _, sid := range []string{lead, ro, other} {
+	for _, sid := range []string{lead, ro} {
+		if _, list, err := f.s.SessionServers(ctx, sid); err != nil || !slices.Equal(names(list), []string{"prod", "staging"}) {
+			t.Errorf("session %s servers %v %v", sid, names(list), err)
+		}
+	}
+	for _, sid := range []string{other} {
 		if _, list, err := f.s.SessionServers(ctx, sid); err != nil || len(list) != 0 {
 			t.Errorf("session %s servers %v %v", sid, names(list), err)
 		}
@@ -299,7 +305,7 @@ func TestProjectServerGrants(t *testing.T) {
 		t.Fatalf("unknown session: %v", err)
 	}
 	live, err := f.s.LiveSSHSessions(ctx, f.project)
-	if err != nil || len(live) != 2 {
+	if err != nil || len(live) != 4 {
 		t.Fatalf("live %d %v", len(live), err)
 	}
 
@@ -363,45 +369,33 @@ func TestProjectServerGrants(t *testing.T) {
 }
 
 // The settings page (ProjectServerRoles) and the save check (GrantableRoles) read roles the same
-// way: the project's copy first, else the template.
+// way: the project's copy first, else the template; every listed role may be granted.
 func TestProjectServerRoles(t *testing.T) {
 	ctx := context.Background()
 	f := newSSHFixture(t)
-	reasons := func(project string) map[string]string {
-		t.Helper()
+	for _, project := range []string{f.project, f.project2} {
 		roles, err := f.s.ProjectServerRoles(ctx, f.user, project)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := map[string]string{}
+		seen := map[string]bool{}
 		for _, r := range roles {
-			if _, dup := out[r.Role]; dup {
+			if seen[r.Role] {
 				t.Fatalf("role %s listed twice", r.Role)
 			}
-			out[r.Role] = r.Reason
+			seen[r.Role] = true
+			if err := f.s.GrantableRoles(ctx, f.user, project, []string{r.Role}); err != nil {
+				t.Errorf("%s %s: %v", project, r.Role, err)
+			}
 		}
-		return out
-	}
-	p1, p2 := reasons(f.project), reasons(f.project2)
-	for role, want := range map[string]string{"sx-dev": "", "sx-ops": "", "sx-review": "read_only", "sx-qa": "read_only"} {
-		if p1[role] != want {
-			t.Errorf("p1 %s: reason %q, want %q", role, p1[role], want)
+		for _, role := range []string{"coordinator", "lead", "sx-dev", "sx-ops", "sx-review", "sx-qa"} {
+			if !seen[role] {
+				t.Errorf("%s: %s missing from %+v", project, role, roles)
+			}
 		}
-	}
-	if r, ok := p2["sx-qa"]; !ok || r != "" {
-		t.Errorf("p2 sx-qa (template): %q %v", r, ok)
 	}
 	if roles, _ := f.s.ProjectServerRoles(ctx, f.other, f.project); len(roles) != 0 {
 		t.Errorf("other user sees roles %+v", roles)
-	}
-	// Whatever the page offers is accepted, whatever it greys out is refused.
-	for _, project := range []string{f.project, f.project2} {
-		for role, reason := range reasons(project) {
-			err := f.s.GrantableRoles(ctx, f.user, project, []string{role})
-			if (reason == "") != (err == nil) {
-				t.Errorf("%s %s: reason %q but GrantableRoles %v", project, role, reason, err)
-			}
-		}
 	}
 }
 

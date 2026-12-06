@@ -4063,9 +4063,10 @@ export interface components {
             text?: components["schemas"]["Text"];
         };
         GrantableRoleView: {
+            /** @description Always true (kept for older clients: every role may be granted servers) */
             grantable: boolean;
             /**
-             * @description Why it cannot be granted
+             * @description Never set (kept for older clients)
              * @enum {string}
              */
             reason?: "coordinator" | "lead" | "read_only";
@@ -5090,7 +5091,7 @@ export interface components {
             look: components["schemas"]["Look"];
             /** Format: int64 */
             max_turns: number | null;
-            /** @description Names of the user's MCP servers (/api/mcp-servers) the role's sessions bring; leads and read-only roles only reading ones */
+            /** @description Names of the user's MCP servers (/api/mcp-servers) the role's sessions bring (any tier) */
             mcp_servers: string[] | null;
             /** @description Derived: the first enabled agent's model (legacy input: the model of runtime) */
             model: string;
@@ -5101,10 +5102,12 @@ export interface components {
             /** @description Derived: the union of the enabled agents' nodes ([] when one of them may run on any node). Legacy input: the candidate nodes of every runtime */
             node_ids: string[] | null;
             /**
-             * @description bypass (default): members run without permission prompts on any node; ask: every non-read tool asks (lead or user, per the project's approval routing). Ignored for the coordinator, the lead and read-only roles
+             * @description bypass (default): the role's sessions run without permission prompts on any node; ask: every non-read tool asks (lead or user, per the project's approval routing). Any tier
              * @enum {string}
              */
             permission_mode?: "bypass" | "ask";
+            /** @description Platform tools only: no built-in file or command tools, no repository credentials (the coordinator's default). Omitted: false */
+            platform_only?: boolean | null;
             /** @description Read-only role (reviewers): never writes, never pushes. Omitted: false */
             read_only?: boolean | null;
             role: string;
@@ -5116,7 +5119,7 @@ export interface components {
             /** @description Derived: the enabled agents' runtimes, each once, in order (legacy input: every runtime the role may run on; empty = [runtime]) */
             runtimes?: ("claude" | "codex" | "antigravity")[] | null;
             sandbox: string;
-            /** @description Names of the user's remote servers (/api/servers) the role's employees may reach; member roles that are not read-only only. Projects take them at creation and on POST /api/servers/apply-roles */
+            /** @description Names of the user's remote servers (/api/servers) the role's employees may reach (any tier). Projects take them at creation and on POST /api/servers/apply-roles */
             servers: string[] | null;
             /** @description Skill names (built-in or uploaded) the role's sessions load */
             skills: string[] | null;
@@ -5608,7 +5611,7 @@ export interface components {
             servers: components["schemas"]["Item"][] | null;
         };
         SetServerRolesInputBody: {
-            /** @description Role template keys; member roles that are not read-only only */
+            /** @description Role template keys (any role) */
             roles: string[] | null;
         };
         SetupPROutputBody: {

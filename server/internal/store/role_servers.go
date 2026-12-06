@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"slices"
 )
 
 // Role templates tick the servers their employees may reach (at_roles.servers, by name). A project
@@ -25,8 +24,7 @@ func (s *Store) ServerTemplateRoles(ctx context.Context, userID string) (map[str
 }
 
 // SetServerTemplateRoles makes roles exactly the templates that tick one of the user's servers.
-// Each must be a template that may reach servers (ServerGrantReason): ErrRoleNotGrantable
-// otherwise. Projects are not changed.
+// Each must be one of the user's templates: ErrRoleNotGrantable otherwise. Projects are not changed.
 func (s *Store) SetServerTemplateRoles(ctx context.Context, userID, serverID string, roles []string) error {
 	roles = uniqueSorted(roles)
 	return s.Tx(ctx, func(tx *Store) error {
@@ -38,7 +36,11 @@ func (s *Store) SetServerTemplateRoles(ctx context.Context, userID, serverID str
 		if err != nil {
 			return err
 		}
-		if err := templatesGrantable(templates, roles); err != nil {
+		known := map[string]bool{}
+		for _, r := range templates {
+			known[r.Role] = true
+		}
+		if err := rolesExist(known, roles); err != nil {
 			return err
 		}
 		if _, err := Exec(ctx, tx.db, `UPDATE at_roles SET servers = array_remove(servers, $2), updated_at = now()
@@ -53,38 +55,12 @@ func (s *Store) SetServerTemplateRoles(ctx context.Context, userID, serverID str
 	})
 }
 
-func templatesGrantable(templates []Role, roles []string) error {
-	byRole := map[string]Role{}
-	for _, r := range templates {
-		byRole[r.Role] = r
-	}
-	for _, role := range roles {
-		r, ok := byRole[role]
-		if !ok {
-			return roleNotGrantable(role, "")
-		}
-		if reason := ServerGrantReason(r.Tier, r.ReadOnly != nil && *r.ReadOnly); reason != "" {
-			return roleNotGrantable(role, reason)
-		}
-	}
-	return nil
-}
-
-// ApplyRoleServers makes the project's servers and grants exactly what the role templates tick, for
-// the project's roles that may be granted servers (ProjectServerRoles). Revoked certificates are
-// returned.
+// ApplyRoleServers makes the project's servers and grants exactly what the role templates tick.
+// Revoked certificates are returned.
 func (s *Store) ApplyRoleServers(ctx context.Context, userID, projectID string) ([]int64, error) {
 	ticked, err := s.ServerTemplateRoles(ctx, userID)
 	if err != nil {
 		return nil, err
-	}
-	projectRoles, err := s.ProjectServerRoles(ctx, userID, projectID)
-	if err != nil {
-		return nil, err
-	}
-	grantable := map[string]bool{}
-	for _, r := range projectRoles {
-		grantable[r.Role] = r.Reason == ""
 	}
 	servers, err := s.RemoteServers(ctx, userID)
 	if err != nil {
@@ -92,8 +68,7 @@ func (s *Store) ApplyRoleServers(ctx context.Context, userID, projectID string) 
 	}
 	list := []ProjectServerSetting{}
 	for _, srv := range servers {
-		roles := slices.DeleteFunc(slices.Clone(ticked[srv.Name]), func(r string) bool { return !grantable[r] })
-		if len(roles) > 0 {
+		if roles := ticked[srv.Name]; len(roles) > 0 {
 			list = append(list, ProjectServerSetting{ServerID: srv.ID, Roles: roles})
 		}
 	}
