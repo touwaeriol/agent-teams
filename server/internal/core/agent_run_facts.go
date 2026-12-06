@@ -193,7 +193,7 @@ func ProjectAgentRunStats(ctx context.Context, q DB, userID, projectID string, f
 		From: from, To: to,
 		ByStatus: map[string]int{}, ByDef: []DefRunStats{}, ByThread: []ThreadRunStats{},
 	}
-	cte := windowRunsCTE + runOpenSQL + `)`
+	cte := windowRunsCTE + runOpenSQL + `))`
 
 	statusRows, err := store.Query(ctx, q, cte+` SELECT status, COUNT(*)::int FROM win_runs GROUP BY status`,
 		userID, projectID, from, to)
