@@ -188,3 +188,55 @@ describe("NodeCard 重新检测", () => {
     expect(button(w).attributes("disabled")).toBeUndefined();
   });
 });
+
+describe("NodeCard sessions summary and expand", () => {
+  it("shows没有会话 without toggle when a node has no sessions", async () => {
+    api(() => ({ status: 200, body: [] }));
+    const { w } = mountCard(node());
+    await flushPromises();
+    expect(w.get("[data-node-sessions]").text()).toContain("没有会话");
+    expect(w.find("[data-sessions-toggle]").exists()).toBe(false);
+  });
+
+  it("summarizes active sessions by runtime (missing runtime → 其他), collapsed by default, and expands on click", async () => {
+    const sessions = [
+      { session_id: "s1", employee: "leader", project: "agent team", thread_no: null, state: "active", runtime: "claude", last_active_at: ago(1) },
+      { session_id: "s2", employee: "lead-12", project: "员工通信", thread_no: 12, state: "turn_running", runtime: "claude", last_active_at: ago(0) },
+      { session_id: "s3", employee: "a3", project: "员工通信", thread_no: 12, state: "active", runtime: "codex", last_active_at: ago(0) },
+      { session_id: "s4", employee: "old-1", project: "旧项目", thread_no: 5, state: "active", last_active_at: ago(2) },
+      { session_id: "s5", employee: "idle-1", project: "agent team", thread_no: 8, state: "parked", runtime: "antigravity", last_active_at: ago(30) },
+    ];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = new URL((input as Request).url).pathname;
+      const body = path.endsWith("/sessions") ? sessions : [];
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const { w } = mountCard(
+      node({
+        clis: [
+          cli("claude", "subscription", "2.1.322"),
+          cli("codex", "chatgpt", "0.169.0"),
+          cli("antigravity", "subscription", "1.5.14"),
+        ] as never,
+      }),
+    );
+    await flushPromises();
+    const toggle = w.get("button[data-sessions-toggle]");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(w.get("[data-sessions-summary]").text()).toBe("Claude Code 2 · Codex 1 · Antigravity 0 · 其他 1");
+    expect(w.find("[data-sessions-list]").exists()).toBe(false);
+
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    const rows = w.findAll("[data-session-row]");
+    expect(rows).toHaveLength(5);
+    expect(rows[0]!.text()).toContain("leader");
+    expect(rows[0]!.text()).toContain("agent team");
+    expect(rows[1]!.text()).toContain("#12 · 员工通信");
+    expect(rows[1]!.text()).toContain("turn_running");
+
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(w.find("[data-sessions-list]").exists()).toBe(false);
+  });
+});

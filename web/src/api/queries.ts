@@ -7,7 +7,7 @@ import { batchById } from "@/lib/batch";
 import { LIVE_MAX_MS, liveStaleTime, type AnyQuery } from "@/lib/liveCache";
 import { apiUrl } from "@/lib/runtimeOrigin";
 import { client, list, unwrap } from "./client";
-import type { GitCredentialView, GitRepoView, MessageView, Page, ProjectServersView, ServerView, SshAuditPage, ThreadDetail, ThreadView, UserView } from "./views";
+import type { AdminSettings, GitCredentialView, GitRepoView, MessageView, NodeSession, Page, ProjectServersView, RolesBody, RoleView, ServerView, SshAuditPage, ThreadDetail, ThreadView, UserView } from "./views";
 
 type Arg<T = string> = MaybeRefOrGetter<T>;
 
@@ -437,9 +437,9 @@ export const useNodeGuide = () =>
 export const useScheduling = () => useQuery({ queryKey: keys.scheduling, queryFn: () => unwrap(client.GET("/api/me/scheduling")) });
 
 export const useNodeSessions = (id: Arg) =>
-  useKeyed(() => keys.nodeSessions(val(id)), () => list(client.GET("/api/nodes/{id}/sessions", path({ id: val(id) }))));
+  useKeyed(() => keys.nodeSessions(val(id)), () => list(client.GET("/api/nodes/{id}/sessions", path({ id: val(id) }))) as Promise<NodeSession[]>);
 
-export const useRoles = () => useQuery({ queryKey: keys.roles, queryFn: () => unwrap(client.GET("/api/roles")) });
+export const useRoles = () => useQuery({ queryKey: keys.roles, queryFn: () => unwrap(client.GET("/api/roles")) as Promise<RolesBody> });
 /** What each runtime supports (builtin tools, native skills): the capability table that comes with the roles. */
 export const useRuntimeCaps = () => {
   const roles = useRoles();
@@ -475,7 +475,7 @@ export const useContextDetail = (cid: Arg, enabled: () => boolean = () => true) 
     enabled: () => has(cid)() && enabled(),
     retry: false,
   });
-export const useRolePresets = () => useQuery({ queryKey: keys.rolePresets, queryFn: () => unwrap(client.GET("/api/roles/presets")), staleTime: 300_000 });
+export const useRolePresets = () => useQuery({ queryKey: keys.rolePresets, queryFn: () => unwrap(client.GET("/api/roles/presets")) as Promise<{ roles: RoleView[] | null }>, staleTime: 300_000 });
 
 export const useMcpServers = () => useQuery({ queryKey: keys.mcpServers, queryFn: () => unwrap(client.GET("/api/mcp-servers")) });
 export const useSkillFiles = (name: MaybeRefOrGetter<string>) =>
@@ -599,7 +599,7 @@ export const useGitHubApp = () => useQuery({ queryKey: keys.githubApp, queryFn: 
 
 export const useAdminUsers = () => useQuery({ queryKey: keys.adminUsers, queryFn: () => list(client.GET("/api/admin/users")) });
 
-export const useAdminSettings = () => useQuery({ queryKey: keys.adminSettings, queryFn: () => unwrap(client.GET("/api/admin/settings")) });
+export const useAdminSettings = () => useQuery({ queryKey: keys.adminSettings, queryFn: () => unwrap(client.GET("/api/admin/settings")) as Promise<AdminSettings> });
 
 export const useAudit = () =>
   useQuery({ queryKey: keys.audit, queryFn: () => unwrap(client.GET("/api/admin/audit", { params: { query: { limit: 50 } } })) });

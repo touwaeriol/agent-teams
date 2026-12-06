@@ -78,7 +78,7 @@ const item = "flex w-full min-w-[220px] items-start gap-2 py-0.5";
       </button>
       <template #dropdown>
         <el-dropdown-menu>
-          <li class="max-w-[260px] px-4 pb-1.5 pt-1 text-xs leading-5 text-muted-foreground">{{ $t("岗位只当模板（提示词、CLI、模型、权限），不占岗位编制和节点上的岗位名额") }}</li>
+          <li class="max-w-[260px] px-4 pb-1.5 pt-1 text-xs leading-5 text-muted-foreground">{{ $t("岗位只当模板（提示词、CLI、模型、权限），会话开始后独立运行") }}</li>
           <el-dropdown-item v-for="r in roles" :key="r.role" :command="r.role">
             <span :class="item">
               <span class="flex min-w-0 flex-1 flex-col leading-5">

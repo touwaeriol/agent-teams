@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 870 {
+	if migrations.Latest() != 880 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3498,5 +3498,65 @@ func TestRolePlatformOnlyMigration(t *testing.T) {
 	}
 	if err := db.QueryRow(`SELECT count(*) FROM at_employees WHERE spec ? 'platform_only'`).Scan(&cols); err != nil || cols != 0 {
 		t.Fatalf("down: employees with platform_only %d %v", cols, err)
+	}
+}
+
+// TestRetireProjectStaffMigration: 00880 deactivates the project-level members (not a session's
+// employee nor a thread's own rows), closes their open sessions and cancels those sessions' running
+// tool calls; other sessions stay open. Down changes nothing.
+func TestRetireProjectStaffMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 870); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title) VALUES ('th1', 'p1', 'u1', 1, 't')`,
+		`INSERT INTO at_employees (id, project_id, thread_id, name, tier, role, runtime, spec, active) VALUES
+			('e1', 'p1', NULL, 'dev-1', 'member', 'dev', 'claude', '{"role":"dev"}', true),
+			('e2', 'p1', NULL, 'dev-2', 'member', 'dev', 'claude', '{"role":"dev"}', false),
+			('e3', 'p1', 'th1', 'dev-3', 'member', 'dev', 'claude', '{"role":"dev"}', true),
+			('e4', 'p1', NULL, 'solo-1', 'member', 'solo', 'claude', '{"role":"solo","solo":true}', true),
+			('e5', 'p1', 'th1', 'lead-1', 'lead', 'lead', 'claude', '{"role":"lead"}', true)`,
+		`INSERT INTO at_agent_sessions (id, employee_id, runtime, cwd, state) VALUES
+			('s1', 'e1', 'claude', 'x', 'idle'), ('s5', 'e5', 'claude', 'x', 'idle')`,
+		`INSERT INTO at_tool_calls (session_id, call_id, tool, args, status) VALUES
+			('s1', 'c1', 'report_progress', '{}', 'running'), ('s5', 'c5', 'report_progress', '{}', 'running')`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	state := func() string {
+		t.Helper()
+		var emps, sessions, calls string
+		if err := db.QueryRow(`SELECT string_agg(name || '=' || active::text, ',' ORDER BY name) FROM at_employees`).Scan(&emps); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(`SELECT string_agg(id || '=' || state || '/' || close_reason, ',' ORDER BY id) FROM at_agent_sessions`).Scan(&sessions); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(`SELECT string_agg(call_id || '=' || status, ',' ORDER BY call_id) FROM at_tool_calls`).Scan(&calls); err != nil {
+			t.Fatal(err)
+		}
+		return emps + " " + sessions + " " + calls
+	}
+	if _, err := p.UpTo(ctx, 880); err != nil {
+		t.Fatal(err)
+	}
+	want := "dev-1=false,dev-2=false,dev-3=true,lead-1=true,solo-1=true s1=closed/employee_removed,s5=idle/ c1=cancelled,c5=running"
+	if got := state(); got != want {
+		t.Fatalf("up:\n%s\nwant\n%s", got, want)
+	}
+	if _, err := p.DownTo(ctx, 870); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(); got != want {
+		t.Fatalf("down changed %s", got)
 	}
 }

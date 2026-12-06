@@ -31,7 +31,6 @@ func TestRoleAgentsSchedule(t *testing.T) {
 		case r.Tier != "member":
 			r.NodeIDs = []string{A} // an older client's edit: the agents follow node_ids
 		case r.Role == "dev":
-			r.Count = 2
 			r.Agents = []store.RoleAgent{
 				{ID: "claude", Runtime: "claude", Model: "claude-a", NodeIDs: []string{A}, Enabled: true},
 				{ID: "fast", Runtime: "claude", Model: "claude-b", NodeIDs: []string{B}, Enabled: true},

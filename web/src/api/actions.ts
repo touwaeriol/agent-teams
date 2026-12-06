@@ -3,7 +3,7 @@
 import { client, unwrap } from "./client";
 import { attachmentsField } from "@/lib/images";
 import type { components } from "./schema";
-import type { AskChoice, GitCredentialView, GitRepoView, GitTestResult, NodeRecheck, ProjectServersView, ServerView, UsageRefresh } from "./views";
+import type { AdminSettings, AskChoice, GitCredentialView, GitRepoView, GitTestResult, NodeRecheck, ProjectServersView, RolesBody, RoleView, ServerView, UsageRefresh } from "./views";
 
 type S = components["schemas"];
 
@@ -159,8 +159,8 @@ export const sharedFolder = {
 };
 
 export const roles = {
-  save: (list: S["Role"][]) => unwrap(client.PUT("/api/roles", { body: { roles: list } })),
-  saveYaml: (yaml: string) => unwrap(client.PUT("/api/roles/yaml", { body: { yaml } })),
+  save: (list: RoleView[]): Promise<RolesBody> => unwrap(client.PUT("/api/roles", { body: { roles: list as S["Role"][] } })),
+  saveYaml: (yaml: string): Promise<RolesBody> => unwrap(client.PUT("/api/roles/yaml", { body: { yaml } })),
   randomLook: (role: string) => unwrap(client.POST("/api/roles/look/random", { body: { role } })),
 };
 
@@ -216,7 +216,7 @@ export const admin = {
   updateUser: (id: string, body: S["UserPatchInputBody"]) => unwrap(client.PATCH("/api/admin/users/{id}", { params: { path: { id } }, body })),
   removeUser: (id: string) => unwrap(client.DELETE("/api/admin/users/{id}", { params: { path: { id } } })),
   resetPassword: (id: string) => unwrap(client.POST("/api/admin/users/{id}/password-reset", { params: { path: { id } } })),
-  saveSettings: (body: S["AdminSettings"]) => unwrap(client.PUT("/api/admin/settings", { body })),
+  saveSettings: (body: AdminSettings): Promise<AdminSettings> => unwrap(client.PUT("/api/admin/settings", { body: body as S["AdminSettings"] })),
   saveCommands: (list: S["CustomCommand"][]) => unwrap(client.PUT("/api/admin/commands", { body: { commands: list } })),
   createSkill: (body: S["NewSkillInputBody"]) => unwrap(client.POST("/api/admin/skills", { body })),
   removeSkill: (id: string) => unwrap(client.DELETE("/api/admin/skills/{id}", { params: { path: { id } } })),

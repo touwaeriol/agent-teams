@@ -14,7 +14,7 @@ import (
 // queued ones), and going back to the queue clears the timeout.
 func TestAgentRuns(t *testing.T) {
 	w := newStaffWorld(t)
-	w.ensure(lead(), member("dev", 1))
+	w.hire(member("dev"), 1)
 	a, b := w.thread("A"), w.thread("B")
 	spawn := func(th Thread, readOnly bool) AgentRun {
 		var r AgentRun
@@ -101,7 +101,7 @@ func TestAgentRuns(t *testing.T) {
 // TestRunSessionLookup: LiveSession and LatestSession take a run id as they take an employee id.
 func TestRunSessionLookup(t *testing.T) {
 	w := newStaffWorld(t)
-	w.ensure(lead(), member("dev", 1))
+	w.hire(member("dev"), 1)
 	th := w.thread("A")
 	var r AgentRun
 	var s AgentSession

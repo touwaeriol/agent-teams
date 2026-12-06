@@ -33,7 +33,13 @@ const support = (a: RoleAgent) => {
   const level = caps.value.find((c) => c.id === a.runtime)?.builtin_tools;
   return level && SUPPORT[level];
 };
-const spread = computed(() => list.value.filter((a) => a.enabled).length > 1);
+const enabledCount = computed(() => list.value.filter((a) => a.enabled).length);
+const spread = computed(() => enabledCount.value > 1);
+const countLabel = computed(() =>
+  enabledCount.value === list.value.length
+    ? $t("共 {n} 个方案", { n: list.value.length })
+    : $t("已启用 {on}/{n} 个方案", { on: enabledCount.value, n: list.value.length }),
+);
 const keepOne = () => toast.info($t("至少要启用一个 agent 方案"));
 
 const set = (next: RoleAgent[] | null) => (next ? emit("change", next) : keepOne());
@@ -43,7 +49,10 @@ const add = () => set([...list.value, newAgent()]);
 
 <template>
   <div class="flex flex-col gap-2 text-[13px]" data-agent-plans>
-    <span class="text-xs text-muted-foreground">{{ $t("agent 方案") }}</span>
+    <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      <span>{{ $t("agent 方案") }}</span>
+      <span v-if="list.length > 1" data-agent-count>{{ countLabel }}</span>
+    </div>
     <div v-for="(a, i) in list" :key="a.id || `new-${i}`" :class="['flex flex-col gap-1.5 rounded-lg border px-2.5 py-2', a.enabled ? '' : 'opacity-60']" data-agent-row>
       <div class="grid grid-cols-1 items-center gap-2 min-[480px]:grid-cols-[8rem_minmax(0,1fr)]">
         <el-select

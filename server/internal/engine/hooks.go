@@ -100,8 +100,14 @@ func (h *Hooks) NodeDeleting(ctx context.Context, _ string, nodeID string) error
 	return h.e.Core.InTx(ctx, func(tx *core.Tx) error { return h.e.Orch.NodeRemoved(ctx, tx, nodeID) })
 }
 
-// RolesSaved brings the user's staffed projects in line with the saved role templates.
-// A larger headcount frees slots for queued sub-agent runs.
+// NodeUpdated retries held sessions and queued sub-agent runs after a node's capacity or isolation changed.
+func (h *Hooks) NodeUpdated(ctx context.Context, userID, _ string) {
+	h.e.Orch.ReleaseHolds(ctx, userID)
+	h.e.Runs.KickUser(ctx, userID)
+}
+
+// RolesSaved syncs the coordinator and lead models with the saved role templates and retries
+// queued sub-agent runs (a role may have gained an agent that fits a node).
 func (h *Hooks) RolesSaved(ctx context.Context, userID string) error {
 	if err := h.e.Orch.RolesSaved(ctx, userID); err != nil {
 		return err

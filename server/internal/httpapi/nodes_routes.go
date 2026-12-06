@@ -330,6 +330,7 @@ func (s *Server) updateNode(ctx context.Context, in *nodePatchInput) (*nodeOutpu
 		s.audit(ctx, p.User.ID, "node_isolated", "node", node.ID, map[string]bool{"isolated": *in.Body.Isolated})
 	}
 	s.nodes.Configure(ctx, node)
+	s.hooks.NodeUpdated(ctx, p.User.ID, node.ID)
 	return s.nodeOutput(ctx, node)
 }
 

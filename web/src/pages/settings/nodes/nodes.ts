@@ -1,7 +1,7 @@
 // Nodes page helpers (pure): runtime chips, the card's meta line, the slot bar, totals and the
 // settings patch.
 import { $t, intlLocale } from "@/i18n";
-import type { NodeRuntime, NodeUsage, NodeView, RuntimeUsage, UsageWindow } from "@/api/views";
+import type { NodeRuntime, NodeSession, NodeUsage, NodeView, RuntimeUsage, UsageWindow } from "@/api/views";
 import { formatDateTime } from "@/lib/library";
 import { summarizeNodes, nodeSlots } from "@/components/shell/nodes";
 import { RUNTIME_SPECS, runtimeSpec } from "@/lib/runtimes";
@@ -376,4 +376,51 @@ export function sharedFolderLine(n: Pick<NodeView, "shared_folder" | "online">):
   };
   const s = STATES[f.state] ?? { text: $t("未开通或未上报"), tone: "muted" as const };
   return { text: $t("共享文件夹{how}：{text}", { how, text: s.text }), tone: s.tone, ...(f.state === "error" && f.error ? { error: f.error } : {}) };
+}
+
+export interface SessionCount {
+  key: string;
+  label: string;
+  count: number;
+}
+
+/** Whether a node session row counts as active (not parked or closed). */
+export const isActiveSession = (s: Pick<NodeSession, "state">): boolean => s.state !== "parked" && s.state !== "closed";
+
+/**
+ * Active session counts grouped by runtime (in the order of `runtimes`, defaulting to RUNTIMES,
+ * plus any extra runtime present in `sessions`). Rows without `runtime` (older backend) go into
+ * "其他" when there is at least one.
+ */
+export function sessionCounts(sessions: Pick<NodeSession, "state" | "runtime">[], runtimes: string[] = RUNTIMES.map(([k]) => k)): SessionCount[] {
+  const base = runtimes.length ? runtimes : RUNTIMES.map(([k]) => k);
+  const order: string[] = [];
+  const seen = new Set<string>();
+  const addKey = (k: string) => {
+    if (!seen.has(k)) {
+      seen.add(k);
+      order.push(k);
+    }
+  };
+  base.forEach(addKey);
+  const byKey = new Map<string, number>();
+  let other = 0;
+  for (const s of sessions) {
+    if (!isActiveSession(s)) continue;
+    const rt = s.runtime?.trim();
+    if (!rt) {
+      other++;
+      continue;
+    }
+    addKey(rt);
+    byKey.set(rt, (byKey.get(rt) ?? 0) + 1);
+  }
+  const out: SessionCount[] = order.map((key) => ({ key, label: cliLabel(key), count: byKey.get(key) ?? 0 }));
+  if (other > 0) out.push({ key: "other", label: $t("其他"), count: other });
+  return out;
+}
+
+/** "Claude Code 3 · Codex 1 · Antigravity 0" */
+export function sessionSummaryText(counts: SessionCount[]): string {
+  return counts.map((c) => `${c.label} ${c.count}`).join(" · ");
 }

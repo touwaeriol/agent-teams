@@ -148,7 +148,8 @@ func (e *Engine) ThreadEnded(ctx context.Context, tx *core.Tx, t core.Thread) er
 		}
 	}
 	if len(runs) > 0 {
-		tx.AfterCommit(func(ctx context.Context) { e.Kick(ctx, t.ProjectID) })
+		user := t.UserID
+		tx.AfterCommit(func(ctx context.Context) { e.KickUser(ctx, user) })
 	}
 	return nil
 }

@@ -149,6 +149,7 @@ func TestWakeOnMessage(t *testing.T) {
 // a hint and does not start anything on unarchive. Ended threads' employees are not woken.
 func TestArchiveStopsSessions(t *testing.T) {
 	tm := startTeam(t)
+	tm.legacyStaff(t, "dev", 1)
 	tm.lead.mustCall("ask_user", map[string]any{"question": "要不要暗色模式？"})
 	ask := tm.dev.startCall("ask_user", `{"question":"用哪个 UI 库？","options":["A","B"]}`)
 	tm.dev.noResult(ask)

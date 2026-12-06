@@ -42,7 +42,7 @@ type Role struct {
 	Runtime         string            `json:"runtime" enum:"claude,codex,antigravity" doc:"Derived: the first enabled agent's runtime"`
 	Runtimes        []string          `json:"runtimes,omitempty" enum:"claude,codex,antigravity" gorm:"serializer:pgtext" doc:"Derived: the enabled agents' runtimes, each once, in order (legacy input: every runtime the role may run on; empty = [runtime])"`
 	Models          map[string]string `json:"models,omitempty" nullable:"true" gorm:"serializer:jsonb" doc:"Derived: the model of each further runtime (runtimes[1:]) by runtime id, from its first enabled agent; model is the first runtime's"`
-	Count           int               `json:"count"`
+	RetiredCount    int               `json:"count,omitempty" hidden:"true" gorm:"-"` // older clients still send the retired headcount: accepted, never read or written
 	NodeIDs         []string          `json:"node_ids" gorm:"column:node_ids;serializer:pgtext" doc:"Derived: the union of the enabled agents' nodes ([] when one of them may run on any node). Legacy input: the candidate nodes of every runtime"`
 	Description     string            `json:"description"`
 	Instructions    string            `json:"instructions"`
@@ -172,7 +172,7 @@ func (s *Store) ReplaceRoles(ctx context.Context, userID string, roles []Role) e
 }
 
 func roleColumns(r *Role) map[string]any {
-	return map[string]any{"tier": r.Tier, "role": r.Role, "title": r.Title, "agents": agentsJSON(r.Agents), "runtime": r.Runtime, "runtimes": TextArray(r.Runtimes), "models": modelsJSON(r.Models), "count": r.Count,
+	return map[string]any{"tier": r.Tier, "role": r.Role, "title": r.Title, "agents": agentsJSON(r.Agents), "runtime": r.Runtime, "runtimes": TextArray(r.Runtimes), "models": modelsJSON(r.Models),
 		"node_ids": TextArray(r.NodeIDs), "description": r.Description, "instructions": r.Instructions,
 		"model": r.Model, "effort": r.Effort, "permission_mode": r.PermissionMode, "can_delegate": r.CanDelegate,
 		"read_only": r.ReadOnly != nil && *r.ReadOnly, "platform_only": r.PlatformOnly != nil && *r.PlatformOnly, "allowed_tools": TextArray(r.AllowedTools),

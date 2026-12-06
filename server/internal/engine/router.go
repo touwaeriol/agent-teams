@@ -18,7 +18,10 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/timers"
 )
 
-var _ nodegw.RuntimesHandler = (*router)(nil)
+var (
+	_ nodegw.RuntimesHandler = (*router)(nil)
+	_ nodegw.UsageHandler    = (*router)(nil)
+)
 
 // router dispatches daemon messages to the engines (nodegw.Handler).
 type router struct{ e *Engine }
@@ -30,11 +33,15 @@ func (r *router) Handle(ctx context.Context, node store.Node, typ string, body a
 	case *protocol.SessionOpened:
 		return e.Orch.HandleOpened(ctx, m)
 	case *protocol.SessionState:
-		return r.sessionState(ctx, m)
+		return r.sessionState(ctx, node, m)
 	case *protocol.SessionDelivered:
 		return r.delivered(ctx, m)
 	case *protocol.SessionClosed:
-		return e.Orch.HandleClosed(ctx, m)
+		if err := e.Orch.HandleClosed(ctx, m); err != nil {
+			return err
+		}
+		e.Runs.KickUser(ctx, node.UserID)
+		return nil
 	case *protocol.SessionModeSet:
 		return e.Orch.HandleModeSet(ctx, node.ID, m)
 	case *protocol.SessionCompacted:
@@ -120,6 +127,16 @@ func (r *router) RuntimesChanged(ctx context.Context, node store.Node, ready []s
 	}()
 }
 
+// UsageReported implements nodegw.UsageHandler: fresh quota (a reset window, an account logged in)
+// may make the node fit queued sub-agent runs again. Runs off the link's reader.
+func (r *router) UsageReported(ctx context.Context, node store.Node) {
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		r.e.Orch.ReleaseHolds(ctx, node.UserID)
+		r.e.Runs.KickUser(ctx, node.UserID)
+	}()
+}
+
 // NodeOffline implements nodegw.Handler.
 func (r *router) NodeOffline(ctx context.Context, node store.Node) { r.nodeChanged(ctx, node, false) }
 
@@ -140,8 +157,9 @@ func (r *router) nodeChanged(ctx context.Context, node store.Node, online bool) 
 	}
 }
 
-// sessionState records the state; crashed/parked/closed sessions lose their pending cards (§3, §5.3).
-func (r *router) sessionState(ctx context.Context, m *protocol.SessionState) error {
+// sessionState records the state; crashed/parked/closed sessions lose their pending cards (§3, §5.3)
+// and free a node slot for queued sub-agent runs.
+func (r *router) sessionState(ctx context.Context, node store.Node, m *protocol.SessionState) error {
 	st := string(m.State)
 	if st == "parked" {
 		// A session parks with pending requests only when the daemon shuts down: its cards
@@ -155,10 +173,14 @@ func (r *router) sessionState(ctx context.Context, m *protocol.SessionState) err
 	if err := r.e.Orch.HandleState(ctx, m); err != nil {
 		return err
 	}
+	if st == "parked" {
+		r.e.Runs.KickUser(ctx, node.UserID)
+		return nil
+	}
 	if st != "crashed" && st != "closed" {
 		return nil
 	}
-	return r.e.Core.InTx(ctx, func(tx *core.Tx) error {
+	err := r.e.Core.InTx(ctx, func(tx *core.Tx) error {
 		if err := r.e.Approvals.SessionGone(ctx, tx, string(m.SessionID), nil); err != nil {
 			return err
 		}
@@ -174,6 +196,10 @@ func (r *router) sessionState(ctx context.Context, m *protocol.SessionState) err
 		}
 		return r.e.Runs.SessionLost(ctx, tx, *sc.Employee.Run, "crashed")
 	})
+	if err == nil {
+		r.e.Runs.KickUser(ctx, node.UserID)
+	}
+	return err
 }
 
 func ignoreMissing(err error) error {
@@ -214,7 +240,11 @@ func (r *router) report(ctx context.Context, node store.Node, m *protocol.Sessio
 	if err != nil {
 		return err
 	}
-	return r.e.Orch.Reconcile(ctx, node, m)
+	if err := r.e.Orch.Reconcile(ctx, node, m); err != nil {
+		return err
+	}
+	r.e.Runs.KickUser(ctx, node.UserID)
+	return nil
 }
 
 func (r *router) reconcileItem(ctx context.Context, tx *core.Tx, sessionID string, it protocol.SessionReportItem) error {

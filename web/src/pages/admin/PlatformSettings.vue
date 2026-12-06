@@ -9,7 +9,6 @@ import { useAction } from "@/api/mutations";
 import { keys, useAdminSettings } from "@/api/queries";
 import type { AdminSettings } from "@/api/views";
 import Loading from "@/components/common/Loading.vue";
-import { DEFAULT_MAX_COUNT } from "@/lib/roles";
 import NumberSetting from "./NumberSetting.vue";
 
 const settings = useAdminSettings();
@@ -33,7 +32,6 @@ function saveNodeURL() {
     </label>
     <NumberSetting :label="$t('每人最多节点')" :value="settings.data.value.default_max_nodes" @save="(n: number) => put({ default_max_nodes: n })" />
     <NumberSetting :label="$t('每人最多同时运行的讨论串（0 不限）')" :value="settings.data.value.max_running_threads" @save="(n: number) => put({ max_running_threads: n })" />
-    <NumberSetting :label="$t('每个岗位最多几人（0 不限）')" :value="settings.data.value.max_role_count ?? DEFAULT_MAX_COUNT" @save="(n: number) => put({ max_role_count: n })" />
     <div class="flex w-full flex-col gap-1.5" data-node-url="">
       <label class="flex flex-wrap items-center gap-2.5">
         {{ $t("节点注册地址") }}

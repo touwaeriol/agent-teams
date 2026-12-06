@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,14 +63,15 @@ func (rt *runTeam) spawn(t *testing.T, brief string) (core.AgentRun, *fakeAgent,
 func (rt *runTeam) spawnRun(t *testing.T, brief string, readOnly bool) (core.AgentRun, *fakeAgent, protocol.SessionOpen) {
 	t.Helper()
 	w := rt.w
-	dev, err := core.ProjectMemberByName(w.ctx, w.e.Core.Pool, rt.projectID, "dev-1")
+	roles, err := w.e.Orch.MemberRoles(w.ctx, w.e.Core.Pool, core.Thread{ProjectID: rt.projectID})
 	if err != nil {
 		t.Fatal(err)
 	}
+	dev := roles[slices.IndexFunc(roles, func(r store.Role) bool { return r.Role == "dev" })]
 	var run core.AgentRun
 	err = w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
 		if run, err = core.InsertAgentRun(w.ctx, tx, core.NewAgentRun{ThreadID: rt.thread.ID, ProjectID: rt.projectID, UserID: rt.userID,
-			DefKind: core.RunDefRole, DefName: "dev", Spec: core.RunSpec{Role: dev.Spec, Runtime: dev.Runtime}, Instruction: brief,
+			DefKind: core.RunDefRole, DefName: "dev", Spec: core.RunSpec{Role: dev, Runtime: dev.Runtime}, Instruction: brief,
 			ReadOnly: readOnly, BranchPrefix: "thread/1/agent/"}); err != nil {
 			return err
 		}
@@ -347,15 +349,16 @@ func TestRunStartsFromThreadBaseUntilBranchExists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev, err := core.ProjectMemberByName(w.ctx, w.e.Core.Pool, rt.projectID, "dev-1")
+	roles, err := w.e.Orch.MemberRoles(w.ctx, w.e.Core.Pool, core.Thread{ProjectID: rt.projectID})
 	if err != nil {
 		t.Fatal(err)
 	}
+	dev := roles[slices.IndexFunc(roles, func(r store.Role) bool { return r.Role == "dev" })]
 	open := func() core.AgentRun {
 		var run core.AgentRun
 		if err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
 			if run, err = core.InsertAgentRun(w.ctx, tx, core.NewAgentRun{ThreadID: th.ID, ProjectID: rt.projectID, UserID: rt.userID,
-				DefKind: core.RunDefRole, DefName: "dev", Spec: core.RunSpec{Role: dev.Spec, Runtime: dev.Runtime}, Instruction: "做",
+				DefKind: core.RunDefRole, DefName: "dev", Spec: core.RunSpec{Role: dev, Runtime: dev.Runtime}, Instruction: "做",
 				Repos: []core.RunRepo{{Repo: "o/r", Base: th.Branch}}, BranchPrefix: "thread/1/agent/"}); err != nil {
 				return err
 			}

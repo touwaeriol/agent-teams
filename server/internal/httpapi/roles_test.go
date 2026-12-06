@@ -32,15 +32,17 @@ func TestRolesSeededWithDefaults(t *testing.T) {
 	}
 }
 
-type failingRestaff struct{ platform.NoHooks }
+type failingRolesSaved struct{ platform.NoHooks }
 
-func (failingRestaff) RolesSaved(context.Context, string) error { return errors.New("re-staff failed") }
+func (failingRolesSaved) RolesSaved(context.Context, string) error {
+	return errors.New("model sync failed")
+}
 
-// TestSaveRolesRestaffFailure: the roles are saved when re-staffing the projects fails
+// TestSaveRolesHookFailure: the roles are saved when the after-save hook (model sync) fails
 // afterwards; the save reports success.
-func TestSaveRolesRestaffFailure(t *testing.T) {
+func TestSaveRolesHookFailure(t *testing.T) {
 	h := newHarness(t)
-	h.server.hooks = failingRestaff{}
+	h.server.hooks = failingRolesSaved{}
 	c, _ := h.signUp("a@example.com")
 	var body RolesBody
 	c.must(200, "GET", "/api/roles", nil, &body)
@@ -60,10 +62,10 @@ func TestSaveRolesValidationAndYAML(t *testing.T) {
 		t.Fatalf("defaults %+v", body)
 	}
 	bad := append([]store.Role{}, body.Roles...)
-	bad = append(bad, store.Role{Tier: "member", Role: "QA!", Runtime: "claude", Count: 12, Look: store.Look{Outfit: "kimono"}})
+	bad = append(bad, store.Role{Tier: "member", Role: "QA!", Runtime: "claude", Look: store.Look{Outfit: "kimono"}})
 	r := c.do("PUT", "/api/roles", map[string]any{"roles": bad})
 	e := r.apiError(t)
-	if r.Status != 422 || len(e.Fields) < 3 {
+	if r.Status != 422 || len(e.Fields) < 2 {
 		t.Fatalf("invalid roles = %d %s", r.Status, r.Body)
 	}
 	devID := body.Roles[2].ID
@@ -220,56 +222,40 @@ func TestSaveRolesKeepsFixedModels(t *testing.T) {
 	}
 }
 
-// TestRoleCountLimitSetting: the platform max_role_count (default 8, 0 = no limit) bounds a
-// role's count on save and is reported by GET /api/roles; a settings PUT without it keeps it.
-func TestRoleCountLimitSetting(t *testing.T) {
+// TestRetiredHeadcountIgnored: roles and platform settings no longer carry a headcount; an older
+// client's count and max_role_count are accepted and dropped.
+func TestRetiredHeadcountIgnored(t *testing.T) {
 	h := newHarness(t)
 	admin, _ := h.signUp("a@example.com")
 	var s map[string]any
 	admin.must(200, "GET", "/api/admin/settings", nil, &s)
-	if s["max_role_count"] != float64(8) {
-		t.Fatalf("default max_role_count %v", s["max_role_count"])
+	if _, ok := s["max_role_count"]; ok {
+		t.Fatalf("settings still report max_role_count: %v", s)
 	}
-	setLimit := func(v any) {
-		t.Helper()
-		if v == nil {
-			delete(s, "max_role_count")
-		} else {
-			s["max_role_count"] = v
+	s["max_role_count"] = 3
+	var saved map[string]any
+	admin.must(200, "PUT", "/api/admin/settings", s, &saved)
+	if _, ok := saved["max_role_count"]; ok {
+		t.Fatalf("max_role_count kept: %v", saved)
+	}
+	var raw map[string]any
+	admin.must(200, "GET", "/api/roles", nil, &raw)
+	if _, ok := raw["max_count"]; ok {
+		t.Fatal("roles still report max_count")
+	}
+	list := raw["roles"].([]any)
+	for _, r := range list {
+		if _, ok := r.(map[string]any)["count"]; ok {
+			t.Fatalf("role still has count: %v", r)
 		}
-		admin.must(200, "PUT", "/api/admin/settings", s, &s)
+		r.(map[string]any)["count"] = 50
 	}
-	saveDev := func(count, want int) RolesBody {
-		t.Helper()
-		var body RolesBody
-		admin.must(200, "GET", "/api/roles", nil, &body)
-		body.Roles[2].Count = count
-		r := admin.do("PUT", "/api/roles", map[string]any{"roles": body.Roles})
-		if r.Status != want {
-			t.Fatalf("dev count %d = %d %s", count, r.Status, r.Body)
+	var after map[string]any
+	admin.must(200, "PUT", "/api/roles", map[string]any{"roles": list}, &after)
+	for _, r := range after["roles"].([]any) {
+		if _, ok := r.(map[string]any)["count"]; ok {
+			t.Fatalf("saved role has count: %v", r)
 		}
-		return body
-	}
-	if body := saveDev(9, 422); body.MaxCount != 8 {
-		t.Fatalf("roles max_count %d", body.MaxCount)
-	}
-	setLimit(12)
-	if body := saveDev(10, 200); body.MaxCount != 12 {
-		t.Fatalf("roles max_count %d", body.MaxCount)
-	}
-	setLimit(nil) // omitted: kept
-	if s["max_role_count"] != float64(12) {
-		t.Fatalf("omitted max_role_count changed to %v", s["max_role_count"])
-	}
-	saveDev(13, 422)
-	setLimit(0)
-	if body := saveDev(50, 200); body.MaxCount != 0 {
-		t.Fatalf("roles max_count %d", body.MaxCount)
-	}
-	saveDev(-1, 422) // 0 is filled with the default 1 by Normalize
-	s["max_role_count"] = -1
-	if r := admin.do("PUT", "/api/admin/settings", s); r.Status != 422 {
-		t.Fatalf("negative max_role_count = %d", r.Status)
 	}
 }
 

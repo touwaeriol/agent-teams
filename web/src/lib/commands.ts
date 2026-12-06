@@ -6,7 +6,7 @@ import { PLATFORM_COMMANDS, platformCommands, type Scope } from "@/components/ap
 import { allSlash, promptRuntime, runtimeSpec, type Runtime } from "@/lib/runtimes";
 
 export type CustomCommand = components["schemas"]["CustomCommand"];
-type RoleLike = { tier: "coordinator" | "lead" | "member"; runtime: Runtime; runtimes?: Runtime[] | null };
+type RoleLike = { tier: "coordinator" | "lead" | "member"; runtime: Runtime; runtimes?: Runtime[] | null; agents?: { runtime: Runtime; enabled: boolean }[] | null };
 
 /** Names custom commands may not take: the platform commands, plus "model" (the server keeps it reserved; there is no /model any more). */
 const RESERVED = ["model", ...PLATFORM_COMMANDS.map((p) => p.name)];
