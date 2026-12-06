@@ -4,7 +4,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, RouterView } from "vue-router";
-import type { AgentRunDetailView, AgentRunView, NodeBrief, OfficeEmployeeView } from "@/api/views";
+import type { AgentRunDetailView, AgentRunView, NodeBrief, OfficeEmployeeView, RoleView } from "@/api/views";
 import AgentsView from "@/components/app/agents/AgentsView.vue";
 import Office from "@/pages/Office.vue";
 import {
@@ -18,14 +18,16 @@ import {
   timeoutGraceText,
 } from "@/components/app/agents/agents";
 import {
+  activeOfficeThreadNos,
   buildAttentionItems,
   buildNodeRacks,
-  buildPixelWorkspaces,
+  buildPixelOffice,
   computeOfficeHeadline,
   defaultPixelExpanded,
   filterRecentDoneRuns,
-  groupActiveRunsByThread,
+  listActiveOfficeRuns,
   questionForRun,
+  roleTitleMap,
 } from "@/pages/office/logic";
 import { question, thread } from "./fixtures";
 
@@ -131,19 +133,26 @@ describe("run duration, timeout warning, timeline folding and transcript", () =>
   });
 });
 
-describe("office grouping, attention merging and lightweight pixel workspace", () => {
+describe("unified office seating, flat run sorting and headline active thread count", () => {
   const now = Date.parse("2026-12-06T10:55:00Z");
+  // #129 is status=running on the thread record, but its lead is idle and it has 0 open runs -> omitted!
+  const t129 = thread(129, { id: "th_129", title: "空闲讨论串", status: "running" });
   const t128 = thread(128, { id: "th_128", title: "办公室重设计", status: "running", branch: "thread/128-work" });
   const t127 = thread(127, { id: "th_127", title: "去掉项目编制", status: "running", pr_number: 170 });
+  // #125 is in review (待验收) yet still has a lingering active run -> counted & drawn!
+  const t125 = thread(125, { id: "th_125", title: "待验收仍有子代理", status: "review", pr_number: 169 });
+  // #124 is in review with no active lead and no active run -> not drawn in office or counted as active!
   const t124 = thread(124, { id: "th_124", title: "容器升级文档", status: "review", pr_number: 166 });
   const t120 = thread(120, { id: "th_120", title: "已归档历史", status: "done" });
 
   const runs: AgentRunView[] = [
-    makeRun("a1", "running", { thread_no: 128, progress: "编写组件" }),
-    makeRun("a3", "queued", { thread_no: 128, queue_reason: "等待槽位" }),
-    makeRun("a4", "running", { thread_no: 127, def_name: "dev" }),
-    makeRun("a5", "running", { thread_no: 127, timeout_at: "2026-12-06T10:50:00Z", timeout_min: 120 }),
-    makeRun("a2", "interrupted", { thread_no: 127 }),
+    makeRun("a1", "running", { thread_no: 128, started_at: "2026-12-06T10:20:00Z", progress: "编写组件" }),
+    makeRun("a3", "queued", { thread_no: 128, created_at: "2026-12-06T10:35:00Z", queue_reason: "等待槽位" }),
+    makeRun("a6", "queued", { thread_no: 127, created_at: "2026-12-06T10:45:00Z", queue_reason: "等待槽位" }),
+    makeRun("a4", "running", { thread_no: 127, def_name: "dev", started_at: "2026-12-06T10:15:00Z" }),
+    makeRun("a5", "running", { thread_no: 127, started_at: "2026-12-06T10:05:00Z", timeout_at: "2026-12-06T10:50:00Z", timeout_min: 120 }),
+    makeRun("a2", "interrupted", { thread_no: 127, started_at: "2026-12-06T10:12:00Z" }),
+    makeRun("a1", "running", { thread_no: 125, def_name: "qa", started_at: "2026-12-06T10:42:00Z", thread_title: "待验收仍有子代理" }),
     makeRun("a9", "completed", { thread_no: 128, merged: true, finished_at: "2026-12-06T10:40:00Z" }),
     makeRun("a8", "failed", { thread_no: 127, error_kind: "node_lost", finished_at: "2026-12-06T10:30:00Z" }),
   ];
@@ -155,67 +164,115 @@ describe("office grouping, attention merging and lightweight pixel workspace", (
 
   const employees: OfficeEmployeeView[] = [
     { id: "c1", name: "leader", tier: "coordinator", role: "coordinator", title: "统筹", runtime: "claude", node: null, look: { color: "#7A4FD1", outfit: "hoodie", accessory: "headset", hair: null }, status: null },
+    { id: "l129", name: "lead-129", tier: "lead", role: "lead", title: "组长", runtime: "claude", node: { id: "n1", name: "ovh-node-1", online: true }, look: { color: "#C8622A", outfit: "suit", accessory: "none", hair: null }, status: { state: "idle", bubble: "", since: "" }, thread_no: 129 },
     { id: "l128", name: "lead-128", tier: "lead", role: "lead", title: "组长", runtime: "claude", node: { id: "n1", name: "ovh-node-1", online: true }, look: { color: "#C8622A", outfit: "suit", accessory: "none", hair: null }, status: { state: "waiting", bubble: "等子代理完成", since: "" }, thread_no: 128 },
+    { id: "l127", name: "lead-127", tier: "lead", role: "lead", title: "组长", runtime: "claude", node: { id: "n1", name: "ovh-node-1", online: true }, look: { color: "#C8622A", outfit: "suit", accessory: "none", hair: null }, status: { state: "idle", bubble: "", since: "" }, thread_no: 127 },
+    { id: "l125", name: "lead-125", tier: "lead", role: "lead", title: "组长", runtime: "claude", node: { id: "n1", name: "ovh-node-1", online: true }, look: { color: "#C8622A", outfit: "suit", accessory: "none", hair: null }, status: { state: "idle", bubble: "", since: "" }, thread_no: 125 },
   ];
 
-  it("merges questions, approvals, review threads, timeout warnings, interrupted and queued runs", () => {
+  const roles: Pick<RoleView, "tier" | "role" | "title" | "look">[] = [
+    { tier: "lead", role: "lead", title: "组长", look: { color: "#C8622A", outfit: "suit", accessory: "none", hair: null } },
+    { tier: "member", role: "dev", title: "开发", look: { color: "#2F6FDB", outfit: "tee", accessory: "none", hair: null } },
+    { tier: "member", role: "qa", title: "测试", look: { color: "#6E56CF", outfit: "coat", accessory: "glasses", hair: null } },
+  ];
+
+  const allThreads = [t129, t128, t127, t125, t124, t120];
+
+  it("merges attention items and counts active threads consistently with drawn office seats (including review threads with runs)", () => {
     expect(questionForRun(questions, 127, "a4")?.id).toBe("q18");
     expect(questionForRun(questions, 128, "a1")).toBeUndefined();
 
-    const attn = buildAttentionItems({ threads: [t128, t127, t124, t120], runs, questions, focusThread: null, now });
-    expect(attn.map((x) => x.kind)).toEqual(["question", "question", "review", "timeout_warn", "interrupted", "queued"]);
+    const attn = buildAttentionItems({ threads: allThreads, runs, questions, focusThread: null, now });
+    expect(attn.map((x) => x.kind)).toEqual(["question", "question", "review", "review", "timeout_warn", "interrupted", "queued", "queued"]);
     expect(attn[0].kind === "question" && attn[0].run?.handle).toBe("a4");
 
-    const scoped = buildAttentionItems({ threads: [t128, t127, t124], runs, questions, focusThread: 128, now });
+    const scoped = buildAttentionItems({ threads: allThreads, runs, questions, focusThread: 128, now });
     expect(scoped.map((x) => x.kind)).toEqual(["question", "queued"]);
 
-    expect(computeOfficeHeadline({ threads: [t128, t127, t124, t120], runs, questions, now })).toEqual({
-      running: 4,
-      queued: 1,
-      attention: 6,
+    // Active threads: #128 (active lead + runs), #127 (active runs), #125 (review with active run).
+    // Excludes #129 (idle lead + 0 runs), #124 (review + 0 runs), #120 (done).
+    expect(activeOfficeThreadNos({ threads: allThreads, runs, employees, questions })).toEqual([128, 127, 125]);
+    expect(computeOfficeHeadline({ threads: allThreads, runs, employees, questions, now })).toEqual({
+      running: 5,
+      queued: 2,
+      attention: 8,
       openQuestions: 2,
-      activeThreads: 2,
+      activeThreads: 3,
     });
   });
 
-  it("groups active runs by thread and filters recent 24h finished runs", () => {
-    const groups = groupActiveRunsByThread({
-      threads: [t128, t127, t124, t120],
+  it("sorts flat active runs by status priority (attention -> running -> queued) and timestamp, and filters recent done runs", () => {
+    const flat = listActiveOfficeRuns({
       runs,
-      employees,
-      ci: { "128": [{ name: "web", status: "completed", conclusion: "success", url: "", summary: "" }] },
-      focusThread: null,
-      query: "",
+      questions,
+      now,
+      roleTitles: roleTitleMap(roles),
     });
-    expect(groups.map((g) => g.threadNo)).toEqual([128, 127]);
-    expect(groups[0].runs.map((r) => r.handle)).toEqual(["a1", "a3"]);
-    expect(groups[0].ci.tone).toBe("ok");
+    // Expected order:
+    // 1. Needs attention: 127/a4 (open approval) -> 127/a5 (timeout warn) -> 127/a2 (interrupted)
+    // 2. Running (newest started_at first): 125/a1 (10:42) -> 128/a1 (10:20)
+    // 3. Queued (newest created_at first): 127/a6 (10:45) -> 128/a3 (10:35)
+    expect(flat.map((r) => `${r.thread_no}/${r.handle}`)).toEqual([
+      "127/a4",
+      "127/a5",
+      "127/a2",
+      "125/a1",
+      "128/a1",
+      "127/a6",
+      "128/a3",
+    ]);
+
+    // Thread filter chip narrows the flat list while keeping priority order
+    expect(listActiveOfficeRuns({ runs, questions, now, focusThread: 128 }).map((r) => r.handle)).toEqual(["a1", "a3"]);
+    // Search matches role title or thread tag
+    expect(listActiveOfficeRuns({ runs, questions, now, query: "测试", roleTitles: roleTitleMap(roles) }).map((r) => `${r.thread_no}/${r.handle}`)).toEqual(["125/a1"]);
 
     expect(filterRecentDoneRuns(runs, "all").map((r) => r.handle)).toEqual(["a9", "a8"]);
     expect(filterRecentDoneRuns(runs, "bad").map((r) => r.handle)).toEqual(["a8"]);
     expect(filterRecentDoneRuns(runs, "merged").map((r) => r.handle)).toEqual(["a9"]);
   });
 
-  it("seats only active workspaces (lead + active/queued runs) with single-line non-overlapping nametags", () => {
+  it("seats all active leads and runs in one unified office with single-line non-overlapping nametags and omits idle members", () => {
     expect(defaultPixelExpanded(1440)).toBe(true);
     expect(defaultPixelExpanded(700)).toBe(true);
     expect(defaultPixelExpanded(699)).toBe(false);
     expect(defaultPixelExpanded(390)).toBe(false);
 
-    const stage = buildPixelWorkspaces({
-      threads: [t128, t127, t124, t120],
+    const stage = buildPixelOffice({
+      threads: allThreads,
       runs,
       employees,
+      roles: roles as RoleView[],
       questions,
       now,
     });
-    // Only running threads #128 and #127 get rooms; review (#124) and done (#120) do not draw empty rooms.
-    expect(stage.rooms.map((r) => r.threadNo)).toEqual([128, 127]);
-    expect(stage.rooms[0].seats.map((s) => s.nametag)).toEqual(["组长 · lead", "dev · a1", "dev · a3"]);
-    expect(stage.rooms[0].seats[2].queued).toBe(true);
-    expect(stage.rooms[1].seats.map((s) => s.nametag)).toEqual(["组长 · lead", "dev · a2", "dev · a4", "dev · a5"]);
-    // a4 has an open approval question -> raises hand & warn bubble
-    const a4Seat = stage.rooms[1].seats.find((s) => s.handle === "a4")!;
+
+    // Headline activeThreadNos matches the distinct thread numbers present in the unified office seats
+    const drawnThreadNos = [...new Set(stage.seats.map((s) => s.threadNo))];
+    expect(drawnThreadNos).toEqual([128, 127, 125]);
+    expect(stage.activeThreadNos).toEqual(drawnThreadNos);
+    expect(stage.coordinator.statusText).toBe("3 个活跃讨论串推进中");
+
+    // Same-thread members sit adjacent; idle leads (#129, #127, #125) are not drawn; nametags match `#N · 组长` and `#N · 岗位 · aN`
+    expect(stage.seats.map((s) => s.nametag)).toEqual([
+      "#128 · 组长",
+      "#128 · 开发 · a1",
+      "#128 · 开发 · a3",
+      "#127 · 开发 · a2",
+      "#127 · 开发 · a4",
+      "#127 · 开发 · a5",
+      "#127 · 开发 · a6",
+      "#125 · 测试 · a1",
+    ]);
+
+    // Every seat has a unique key and a single-line nametag (no line breaks, distinct even when handles collide across threads)
+    const keys = stage.seats.map((s) => s.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const s of stage.seats) {
+      expect(s.nametag).not.toMatch(/[\r\n]/);
+    }
+
+    const a4Seat = stage.seats.find((s) => s.threadNo === 127 && s.handle === "a4")!;
     expect(a4Seat.warn).toBe(true);
     expect(a4Seat.bubble).toContain("等你审批");
     expect(a4Seat.pixels.length).toBeGreaterThan(20);
@@ -237,11 +294,12 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("Office.vue and shared Run Detail Drawer", () => {
-  it("renders the three office tabs, collapses empty attention bar, and shares the 4-tab drawer with AgentsView", async () => {
+describe("Office.vue unified workspace, flat cards with thread links, and shared Run Detail Drawer", () => {
+  it("renders unified pixel office, flat run cards with clickable thread badges, and shares the 4-tab drawer with AgentsView", async () => {
     const r1 = makeRun("a1", "running", {
       thread_id: "th_128",
       thread_no: 128,
+      thread_title: "办公室重设计",
       title: "重写办公室页面",
       progress: "正在运行单元测试",
       usage: { input_tokens: 12000, output_tokens: 1500, cache_read_tokens: 36000, cache_write_tokens: 2000, cost_usd: 0.42, turns: 4 },
@@ -249,6 +307,7 @@ describe("Office.vue and shared Run Detail Drawer", () => {
     const rDone = makeRun("a2", "completed", {
       thread_id: "th_128",
       thread_no: 128,
+      thread_title: "办公室重设计",
       title: "完成设计交付物",
       merged: true,
       finished_at: "2026-12-06T10:20:00Z",
@@ -275,7 +334,9 @@ describe("Office.vue and shared Run Detail Drawer", () => {
       else if (p === "/api/projects/p1/office") {
         body = {
           threads: [thread(128, { id: "th_128", title: "办公室重设计", status: "running" })],
-          employees: [],
+          employees: [
+            { id: "l128", name: "lead-128", tier: "lead", role: "lead", title: "组长", runtime: "claude", node: { id: "n1", name: "ovh-node-1", online: true }, look: { color: "#C8622A", outfit: "suit", accessory: "none", hair: null }, status: { state: "thinking", bubble: "审查改动", since: "" }, thread_no: 128 },
+          ],
           nodes: [{ id: "n1", name: "ovh-node-1", online: true, active_sessions: 2, parked_sessions: 0, queued: 0, slots: 4 }],
           ci: {},
           runs: [r1, rDone],
@@ -308,6 +369,7 @@ describe("Office.vue and shared Run Detail Drawer", () => {
       history: createMemoryHistory(),
       routes: [
         { path: "/projects/:pid/office", component: Office },
+        { path: "/projects/:pid/threads/:no", component: { template: "<div>Thread Page</div>" } },
         { path: "/:rest(.*)*", component: { render: () => null } },
       ],
     });
@@ -316,13 +378,24 @@ describe("Office.vue and shared Run Detail Drawer", () => {
     const w = mount(RouterView, { global: { plugins: [router, [VueQueryPlugin, { queryClient: qc }], ElementPlus] as never[] }, attachTo: document.body });
     await flushPromises();
 
-    // Never paints body dark, never shows "编制", collapses 0-item attention bar above pixel workspace
+    // Never shows "编制" or old grouped view / room doorplates; renders one unified [data-pixel-office]
     expect(w.text()).not.toContain("编制");
-    expect(w.find("[data-attention-empty]").exists()).toBe(true);
+    expect(w.text()).not.toContain("按讨论串分组");
+    expect(w.find("[data-thread-group]").exists()).toBe(false);
+    expect(w.findAll("[data-pixel-office]")).toHaveLength(1);
+    expect(w.text()).toContain("#128 · 组长");
+    expect(w.text()).toContain("#128 · 工程师 · a1");
+
     const attNode = w.get("[data-attention-empty]").element;
-    const pixelNode = w.get("[data-pixel-room='128']").element;
+    const pixelNode = w.get("[data-pixel-office]").element;
     expect(Boolean(attNode.compareDocumentPosition(pixelNode) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
-    expect(w.find("[data-thread-group='128']").exists()).toBe(true);
+
+    // Every flat card (active and done) displays clickable #N + title badge without opening the drawer
+    const threadBadges = w.findAll("[data-thread-link]");
+    expect(threadBadges.length).toBeGreaterThanOrEqual(2);
+    expect(threadBadges[0].text()).toContain("#128");
+    expect(threadBadges[0].text()).toContain("办公室重设计");
+    expect(threadBadges[0].attributes("href")).toBe("/projects/p1/threads/128");
 
     // Click run card to open the shared 4-tab drawer
     await w.get("[data-agent='a1']").trigger("click");
@@ -352,6 +425,13 @@ describe("Office.vue and shared Run Detail Drawer", () => {
     await flushPromises();
     expect(w.text()).toContain("91%");
     expect(w.text()).toContain("ovh-node-1");
+
+    // Clicking the thread badge navigates to /projects/p1/threads/128
+    await mainTabs[0].trigger("click");
+    await flushPromises();
+    await w.get("[data-agent='a1'] [data-thread-link]").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/projects/p1/threads/128");
     w.unmount();
 
     // Thread panel AgentsView opens the exact same 4-tab drawer
