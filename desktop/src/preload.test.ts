@@ -1,10 +1,16 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { MAX_CONTEXT_TEXT } from "./contextMenu";
 
-const { send, invoke, exposed } = vi.hoisted(() => ({ send: vi.fn(), invoke: vi.fn(), exposed: {} as Record<string, Record<string, unknown>> }));
+const { send, invoke, on, removeListener, exposed } = vi.hoisted(() => ({
+  send: vi.fn(),
+  invoke: vi.fn(),
+  on: vi.fn(),
+  removeListener: vi.fn(),
+  exposed: {} as Record<string, Record<string, unknown>>,
+}));
 vi.mock("electron", () => ({
   contextBridge: { exposeInMainWorld: (name: string, api: Record<string, unknown>) => (exposed[name] = api) },
-  ipcRenderer: { send, invoke },
+  ipcRenderer: { send, invoke, on, removeListener },
 }));
 
 class FakeElement {
@@ -84,5 +90,35 @@ describe("preload agentTeamsDesktop.copyImage", () => {
     await expect(copyImage!(png)).resolves.toBe(true);
     expect(invoke).toHaveBeenCalledWith("host:copy-image", png);
     expect(exposed.agentTeamsHost).toBeUndefined();
+  });
+});
+
+describe("preload agentTeamsDesktop notifications", () => {
+  const api = () => exposed.agentTeamsDesktop as Record<string, (...args: unknown[]) => unknown>;
+
+  it.each([
+    ["deviceId", [], "host:desktop-device-id", []],
+    ["showNotification", [{ tag: "t", title: "a", body: "b", url: "/x" }], "host:notify-show", [{ tag: "t", title: "a", body: "b", url: "/x" }]],
+    ["dismissNotification", ["t"], "host:notify-dismiss", ["t"]],
+    ["setBadgeCount", [3], "host:notify-badge", [3]],
+  ])("%s invokes its channel", async (name, args, channel, sent) => {
+    invoke.mockClear();
+    invoke.mockResolvedValueOnce("r");
+    await expect(api()[name]!(...args)).resolves.toBe("r");
+    expect(invoke).toHaveBeenCalledWith(channel, ...sent);
+  });
+
+  it("onNavigate passes only string urls and unsubscribes the same listener", () => {
+    on.mockClear();
+    const fn = vi.fn();
+    const off = api().onNavigate!(fn) as () => void;
+    expect(on).toHaveBeenCalledWith("host:navigate", expect.any(Function));
+    const listener = on.mock.calls[0]![1] as (e: unknown, url: unknown) => void;
+    listener({}, "/projects/p1?msg=42");
+    listener({}, 42);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn).toHaveBeenCalledWith("/projects/p1?msg=42");
+    off();
+    expect(removeListener).toHaveBeenCalledWith("host:navigate", listener);
   });
 });
