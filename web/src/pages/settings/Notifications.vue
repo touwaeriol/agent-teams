@@ -31,10 +31,12 @@ const types = TYPE_ROWS();
 const platformLabel = PLATFORM_LABEL();
 onMounted(() => void refreshPermission(kind));
 
+/** A plain copy (reactive proxies cannot be structuredClone'd). */
+const copy = (s: NotificationSettings): NotificationSettings => JSON.parse(JSON.stringify(s));
 const form = ref<NotificationSettings | null>(null);
 watch(
   () => mine.data.value?.settings,
-  (s) => s && (form.value = structuredClone(s)),
+  (s) => s && (form.value = copy(s)),
   { immediate: true },
 );
 const zones = computed(() => zoneOptions(form.value?.dnd.timezone ?? ""));
@@ -43,7 +45,7 @@ const ownProjects = computed(() => (projects.data.value ?? []).filter((p) => p.k
 const save = useAction((body: NotificationSettings) => notifications.save(body), {
   onSuccess: (view: MyNotificationsView) => qc.setQueryData(notificationKeys.mine, view),
 });
-const persist = () => form.value && save.mutate(structuredClone(form.value));
+const persist = () => form.value && save.mutate(copy(form.value));
 function mute(pid: string, muted: boolean) {
   if (!form.value) return;
   form.value.muted_projects = toggleMuted(form.value.muted_projects, pid, muted);
