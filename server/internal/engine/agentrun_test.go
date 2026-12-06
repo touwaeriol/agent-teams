@@ -608,3 +608,86 @@ func TestThreadViewFollowsRuns(t *testing.T) {
 		t.Fatal("no thread view with runs_open 0 after the run completed")
 	}
 }
+
+// endTurn ends the run's turn without report_result.
+func (rt *lifeTeam) endTurn(t *testing.T, handle string) {
+	t.Helper()
+	sess, err := core.LiveSession(rt.w.ctx, rt.w.e.Core.Pool, rt.run(t, handle).ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.inTx(t, func(tx *core.Tx, _ core.Thread) error {
+		sc, err := core.SessionContextOf(rt.w.ctx, tx, sess.ID)
+		if err != nil {
+			return err
+		}
+		return rt.w.e.Runs.TurnEnded(rt.w.ctx, tx, sc, agentrun.TurnDone)
+	})
+}
+
+// reminders counts the "no report_result" notes the run got.
+func (rt *lifeTeam) reminders(handle string) int {
+	n := 0
+	for _, d := range rt.runs.list(&rt.runs.delivered) {
+		if strings.HasPrefix(d, handle+": ") && strings.Contains(d, "还没调用 report_result") {
+			n++
+		}
+	}
+	return n
+}
+
+// expectRunning fails unless the run still works (the fake sessions leave a new run starting)
+// with the reminders it should have got.
+func (rt *lifeTeam) expectRunning(t *testing.T, handle string, reminders int) {
+	t.Helper()
+	if r := rt.run(t, handle); core.RunFinal(r.Status) || r.DeliveredAt != nil {
+		t.Fatalf("%s: %s, delivered %v", handle, r.Status, r.DeliveredAt)
+	}
+	if n := rt.reminders(handle); n != reminders {
+		t.Fatalf("%s: %d reminders, want %d", handle, n, reminders)
+	}
+}
+
+// TestRunTurnEndWithoutReportKeepsRunning: a turn that ends without report_result is no hand-in:
+// the run keeps running and is reminded twice in a row, then the lead is told once and the run
+// waits for its timeout; message_agent starts the count again, report_result ends it.
+func TestRunTurnEndWithoutReportKeepsRunning(t *testing.T) {
+	rt := startLifeTeam(t, 2, nil)
+	rt.spawn(t, "实现")
+	for i := 1; i <= 2; i++ {
+		rt.endTurn(t, "a1")
+		rt.expectRunning(t, "a1", i)
+	}
+	rt.endTurn(t, "a1")
+	rt.expectRunning(t, "a1", 2)
+	rt.lead.expectSend("a1 回合结束但没有调用 report_result，已提醒 2 次仍未汇报")
+	rt.endTurn(t, "a1")
+	rt.expectRunning(t, "a1", 2)
+	rt.quietLead(t, "没有调用 report_result")
+
+	rt.inTx(t, func(tx *core.Tx, th core.Thread) error {
+		_, err := rt.w.e.Runs.Message(rt.w.ctx, tx, th, "a1", agentrun.Actor{Kind: "lead", Name: "lead-1"}, "继续", nil)
+		return err
+	})
+	rt.endTurn(t, "a1")
+	rt.expectRunning(t, "a1", 3)
+	rt.handIn(t, "a1", "做完了")
+	rt.lead.expectSend("[Agent a1 · completed] 做完了")
+}
+
+// TestRunReworkNeedsNewReport: a completed run taken back by message_agent keeps its old result
+// out of the next turn's end: only a new report_result hands it in again.
+func TestRunReworkNeedsNewReport(t *testing.T) {
+	rt := startLifeTeam(t, 2, nil)
+	rt.spawn(t, "实现")
+	rt.handIn(t, "a1", "第一版")
+	rt.lead.expectSend("[Agent a1 · completed] 第一版")
+	rt.inTx(t, func(tx *core.Tx, th core.Thread) error {
+		_, err := rt.w.e.Runs.Message(rt.w.ctx, tx, th, "a1", agentrun.Actor{Kind: "lead", Name: "lead-1"}, "边界情况没处理", nil)
+		return err
+	})
+	rt.endTurn(t, "a1")
+	rt.expectRunning(t, "a1", 1)
+	rt.handIn(t, "a1", "第二版")
+	rt.lead.expectSend("[Agent a1 · completed] 第二版")
+}

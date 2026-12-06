@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,9 +42,10 @@ func (e *Engine) lastReply(ctx context.Context, runID string) string {
 }
 
 // TurnEnded runs in the transaction of a run session's turn_ended (engine router, instead of the
-// scheduler): with no held-back message, wake-up, blocking card or waiting call pending it hands
-// the run in: its branch is pushed first (PushDone completes it with the pushed commits), a
-// read-only run completes at once. A failed turn is nudged once, then the run fails.
+// scheduler): with no held-back message, wake-up, blocking card or waiting call pending, a run
+// that called report_result is handed in: its branch is pushed first (PushDone completes it with
+// the pushed commits), a read-only run completes at once. One that did not keeps running and is
+// reminded (remind). A failed turn is nudged once, then the run fails.
 func (e *Engine) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionContext, verdict string) error {
 	if !sc.Employee.IsRun() {
 		return nil
@@ -60,7 +63,73 @@ func (e *Engine) TurnEnded(ctx context.Context, tx *core.Tx, sc core.SessionCont
 	if waiting, err := core.RunWaiting(ctx, tx, run, sc.Session.ID); err != nil || waiting {
 		return err
 	}
+	if !reported(run) {
+		return e.remind(ctx, tx, run)
+	}
 	return e.handIn(ctx, tx, run)
+}
+
+// maxReminders is how often in a row a run whose turn ended without report_result is reminded
+// before the lead is told; its timeout ends it after that.
+const maxReminders = 2
+
+const reminderNote = "（平台）你的回合结束了，但还没调用 report_result，run 不会因此结束。没做完就继续做；" +
+	"做完了先 git commit + push，再调用 report_result 交付。需要等待就先 schedule_create 设唤醒再结束回合。"
+
+// The count lives in the KV (like the last reply: short-lived, no column for it), written after
+// commit so a retried transaction counts once; report_result and a message reset it.
+func reminderKey(runID string) string { return "runremind:" + runID }
+
+// remind answers a turn that ended without report_result: the run keeps running and gets the
+// reminder maxReminders times in a row, then the lead is told once.
+func (e *Engine) remind(ctx context.Context, tx *core.Tx, run core.AgentRun) error {
+	raw, _, _ := e.orch.KV.Get(ctx, reminderKey(run.ID))
+	n, _ := strconv.Atoi(raw)
+	var err error
+	switch {
+	case n > maxReminders:
+		return nil
+	case n == maxReminders:
+		err = e.leadUnreported(ctx, tx, run)
+	default:
+		_, err = e.send(ctx, tx, run, orchestrator.Delivery{Text: reminderNote, Kind: "system", Priority: "now"})
+		if noNode(err) {
+			_, err = e.requeue(ctx, tx, run, core.RunChange{}, beforeStart+reminderNote)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	tx.AfterCommit(func(ctx context.Context) {
+		if err := e.orch.KV.Set(ctx, reminderKey(run.ID), strconv.Itoa(n+1), replyTTL); err != nil {
+			e.log.Warn("count sub-agent reminder", "run_id", run.ID, "err", err)
+		}
+	})
+	return nil
+}
+
+func (e *Engine) leadUnreported(ctx context.Context, tx *core.Tx, run core.AgentRun) error {
+	t, err := core.ThreadByID(ctx, tx, run.ThreadID)
+	if err != nil {
+		return err
+	}
+	text := fmt.Sprintf("%s 回合结束但没有调用 report_result，已提醒 %d 次仍未汇报；可以 message_agent 让它继续，或 cancel_agent(%q)。",
+		run.Handle, maxReminders, run.Handle)
+	return e.notifyLead(ctx, tx, t, run.ID, &core.SystemEventRef{Agent: run.Handle}, text)
+}
+
+// resetReminders starts a run's reminder count again once tx commits.
+func (e *Engine) resetReminders(tx *core.Tx, runID string) {
+	tx.AfterCommit(func(ctx context.Context) {
+		if err := e.orch.KV.Del(ctx, reminderKey(runID)); err != nil {
+			e.log.Warn("reset sub-agent reminders", "run_id", runID, "err", err)
+		}
+	})
+}
+
+// reported says whether the run holds a result: report_result's while it works, its final one after.
+func reported(run core.AgentRun) bool {
+	return len(run.Result) > 0 && string(run.Result) != "null"
 }
 
 // turnFailed: the runtime ended the turn with an error (API, quota): nudged with the resume note
