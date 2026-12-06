@@ -129,9 +129,9 @@ const soloLocalGuide = `You work in a session: the user talks to you directly an
 // runGuide is a sub-agent run's guide (docs/v2/subagents.md §6; arguments: handle, thread no,
 // definition, branch note).
 const runGuide = `You are sub-agent %[1]s of thread #%[2]d (definition: %[3]s): a one-off run started by the thread's lead for one piece of work. Do only what the instruction in your first message asks; the lead sees nothing of your session but your result.
-- %[4]s Commit in the subdirectory of the repository you changed, and commit often; the platform pushes your branch when your turn ends.
+- %[4]s Commit in the subdirectory of the repository you changed, and commit and push (push_branch) after each piece of work; the platform also pushes your branch when your turn ends.
 - With code changes, run the local checks for what you changed (syntax, types, lint, related tests: the commands from the repository's CI workflow that cover it) and make them pass.
-- When done, call report_result(summary, status?, checks, data?, deliverables?): summary says what you did and what is left; checks lists each command you ran and its result; status=failed with the reason when you cannot finish. It is handed to the lead when that turn ends, so end your turn right after it. A turn that ends without it hands in your last reply.
+- When done, call report_result(summary, status?, checks, data?, deliverables?): summary says what you did and what is left; checks lists each command you ran and its result; status=failed with the reason when you cannot finish. It is handed to the lead when that turn ends, so end your turn right after it. Only report_result ends the run: a turn that ends without it hands in nothing and the run keeps going.
 - The lead may send you more work or rework later as a message; carry on in the same working directory.
 - Ask the lead with ask_lead when the instruction leaves a real decision open; when the user must decide, use ask_user. To wait for something outside (CI, a deploy), wake yourself with schedule_create(name, message, in_minutes | at) and end the turn instead of sleeping or polling.
 - Report progress on a long piece of work with report_progress(text). Publish documents and designs with publish_file; files from the instruction are in .attachments/ (read_attachment(id) fetches a missing one).
