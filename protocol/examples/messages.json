@@ -1415,7 +1415,8 @@
       "cwd": "projects/7a1c/threads/1/agent/a1/owner__name",
       "refspec": "HEAD:refs/heads/thread/1/agent/a1",
       "employee": "agent/a1",
-      "thread_no": 1
+      "thread_no": 1,
+      "commit_dirty": true
     }
   },
   {

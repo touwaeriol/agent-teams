@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { startHarness, type Harness, claudeOpen } from "./helpers/daemon.js";
 import { driverOf, disableFilters } from "../src/git/safe.js";
 import { gitEnv } from "../src/git/exec.js";
-import { GitJobs, isPushOwner, isSafeBranch, isSafeRemoteUrl, waitIdle } from "../src/git/jobs.js";
+import { AUTOSAVE_MESSAGE, GitJobs, isPushOwner, isSafeBranch, isSafeRemoteUrl, waitIdle } from "../src/git/jobs.js";
 import { silentLogger } from "../src/util/log.js";
 
 let h: Harness;
@@ -443,6 +443,39 @@ describe("git jobs", () => {
     expect(pushed.body.ok).toBe(true);
     expect(pushed.body.unchanged).toBeUndefined();
     expect(execFileSync("git", ["--git-dir", web, "rev-parse", "thread/12/dev-4"], { encoding: "utf8" }).trim()).toBe(pushed.body.head_sha);
+  });
+
+  it("commit_dirty commits what a run left uncommitted (untracked too, ignored files and notes not) before pushing; a clean tree gets no commit", async () => {
+    h = await startHarness();
+    const bare = makeRemote(h.dir);
+    h.console.command("git.prepare", prepare("g_d1", "agent/a7"));
+    expect((await h.console.waitType("git.result", (b) => b.job_id === "g_d1")).body).toMatchObject({ ok: true });
+    const wt = join(h.opts.root, "projects/p1/threads/12/agent/a7");
+    writeFileSync(join(wt, ".gitignore"), "build/\n");
+    writeFileSync(join(wt, "README.md"), "changed\n");
+    writeFileSync(join(wt, "new.txt"), "new\n");
+    mkdirSync(join(wt, "build"));
+    writeFileSync(join(wt, "build", "out.bin"), "ignored\n");
+    mkdirSync(join(wt, ".agent-notes"));
+    writeFileSync(join(wt, ".agent-notes", "n.md"), "notes\n");
+    const push = (job: string) => ({ job_id: job, project_id: "p1", repo: "acme/app", cwd: "projects/p1/threads/12/agent/a7",
+      refspec: "HEAD:refs/heads/thread/12/agent/a7", employee: "agent/a7", thread_no: 12, unchanged_against: ["thread/12-comms", "main"], commit_dirty: true });
+
+    h.console.command("git.push", push("g_d2"));
+    const saved = await h.console.waitType("git.result", (b) => b.job_id === "g_d2");
+    expect(saved.body).toMatchObject({ ok: true, autosaved: 3 });
+    expect(saved.body.unchanged).toBeUndefined();
+    const remote = (...args: string[]) => execFileSync("git", ["--git-dir", bare, ...args], { encoding: "utf8" }).trim();
+    expect(remote("rev-parse", "thread/12/agent/a7")).toBe(saved.body.head_sha);
+    expect(remote("log", "-1", "--format=%s", "thread/12/agent/a7")).toBe(AUTOSAVE_MESSAGE);
+    expect(remote("ls-tree", "-r", "--name-only", "thread/12/agent/a7").split("\n").sort()).toEqual([".gitignore", "README.md", "new.txt"]);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+
+    h.console.command("git.push", push("g_d3"));
+    const clean = await h.console.waitType("git.result", (b) => b.job_id === "g_d3");
+    expect(clean.body).toMatchObject({ ok: true, head_sha: saved.body.head_sha });
+    expect(clean.body.autosaved).toBeUndefined();
+    expect(git(wt, "rev-list", "--count", "HEAD")).toBe("2");
   });
 
   it("refuses paths outside the root and purges a project directory", async () => {

@@ -55,6 +55,10 @@
       "type": "string",
       "pattern": "^[0-9a-f]{7,64}$"
     },
+    "commit_dirty": {
+      "description": "Sub-agent run branches: before pushing, everything uncommitted in the checkout (tracked changes and untracked files, .gitignore honoured) becomes one platform commit on the current branch (the checkout's configured identity, else the employee's); nothing when the tree is clean. git.result autosaved counts the files.",
+      "type": "boolean"
+    },
     "unchanged_against": {
       "description": "Branches (thread branch, base) whose commits are not the employee's work: when HEAD has no commit outside them the push is skipped and the result says unchanged.",
       "type": "array",

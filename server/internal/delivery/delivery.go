@@ -150,6 +150,9 @@ func (e *Engine) pushRepo(ctx context.Context, tx *core.Tx, p store.Project, emp
 	body := protocol.GitPush{JobID: protocol.JobID(core.NewID("g")), ProjectID: p.ID, Repo: protocol.Repo(r.NodeRepo()), RemoteURL: e.gh.NodeRemote(r),
 		Cwd: protocol.RelPath(cwd), Refspec: "HEAD:refs/heads/" + paths.Branch, Employee: orchestrator.PushOwner(emp), ThreadNo: t.No,
 		UnchangedAgainst: e.unchangedRefs(ctx, tx, t, r)}
+	if emp.IsRun() { // a run's branch is all it leaves: what it did not commit goes too
+		body.CommitDirty = new(true)
+	}
 	_, err := e.gw.Enqueue(ctx, tx, *emp.NodeID, nodegw.Command{Type: protocol.TypeGitPush, Body: body, Meta: meta})
 	return err
 }
@@ -170,6 +173,7 @@ type PushOutcome struct {
 	OK        bool
 	Unchanged bool // no commits to deliver in this repository
 	SHA       string
+	Autosaved int // uncommitted files the node committed before pushing (commit_dirty)
 	Result    protocol.GitResult
 }
 
@@ -203,6 +207,9 @@ func outcomeOf(o PushOutcome, status string, raw []byte) PushOutcome {
 	o.Unchanged = o.Result.Unchanged != nil && *o.Result.Unchanged
 	if o.Result.HeadSHA != nil {
 		o.SHA = *o.Result.HeadSHA
+	}
+	if o.Result.Autosaved != nil {
+		o.Autosaved = *o.Result.Autosaved
 	}
 	return o
 }
