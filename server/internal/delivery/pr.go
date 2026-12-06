@@ -373,14 +373,19 @@ func (e *Engine) prCheckOne(ctx context.Context, t core.Thread, repo ghops.Repo,
 }
 
 // recordMerged records a pull request found merged on GitHub (a person merged it; the webhook
-// may be missing or late): the poll alone must be enough to record it.
+// may be missing or late): the poll alone must be enough to record it, and the thread once none is
+// left open (Merged), so a finish reading the checks first is not blocked by a stale pr_state.
 func (e *Engine) recordMerged(ctx context.Context, threadID, repo string) error {
-	return e.core.InTx(ctx, func(tx *core.Tx) error {
+	err := e.core.InTx(ctx, func(tx *core.Tx) error {
 		if err := core.SetThreadRepoPRState(ctx, tx, threadID, repo, "merged"); err != nil {
 			return err
 		}
 		return tx.EmitThread(ctx, threadID)
 	})
+	if err != nil {
+		return err
+	}
+	return e.Merged(ctx, threadID)
 }
 
 // mergePRs merges every open pull request with the project's merge method, then records it

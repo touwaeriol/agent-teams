@@ -335,9 +335,19 @@ func QueuedRunProjects(ctx context.Context, q DB, userID string) ([]string, erro
 // UndeliveredRuns locks a thread's final runs whose result has not reached the lead yet, in
 // finishing order; rows another transaction holds are skipped (it delivers them).
 func UndeliveredRuns(ctx context.Context, tx *Tx, userID, threadID string) ([]AgentRun, error) {
-	return find[AgentRun](agentRuns(ctx, tx).Clauses(SkipLocked).
-		Where("thread_id = ? AND user_id = ? AND delivered_at IS NULL AND status NOT IN ?", threadID, userID, RunOpen).
-		Order("finished_at, id"))
+	return find[AgentRun](undelivered(agentRuns(ctx, tx).Clauses(SkipLocked)).
+		Where("thread_id = ? AND user_id = ?", threadID, userID).Order("finished_at, id"))
+}
+
+// RunsUndelivered reports a thread with a final run whose result has not reached the lead yet.
+func RunsUndelivered(ctx context.Context, q DB, userID, threadID string) (bool, error) {
+	n, err := count(undelivered(agentRuns(ctx, q)).Where("thread_id = ? AND user_id = ?", threadID, userID))
+	return n > 0, err
+}
+
+// undelivered narrows runs to the final ones whose result has not reached the lead yet.
+func undelivered(g *gorm.DB) *gorm.DB {
+	return g.Where("delivered_at IS NULL AND status NOT IN ?", RunOpen)
 }
 
 // RunThread names a thread by its owner.
@@ -346,8 +356,7 @@ type RunThread struct{ UserID, ThreadID string }
 // UndeliveredRunThreads lists every thread with a final run whose result is undelivered (start-up).
 func UndeliveredRunThreads(ctx context.Context, q DB) ([]RunThread, error) {
 	var out []RunThread
-	err := agentRuns(ctx, q).Select("DISTINCT user_id, thread_id").
-		Where("delivered_at IS NULL AND status NOT IN ?", RunOpen).Scan(&out).Error
+	err := undelivered(agentRuns(ctx, q)).Select("DISTINCT user_id, thread_id").Scan(&out).Error
 	return out, err
 }
 
