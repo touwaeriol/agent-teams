@@ -99,7 +99,7 @@ func TestAgentRunRoutes(t *testing.T) {
 		t.Fatalf("filtered %+v", list.Items)
 	}
 	tm.b.must(503, "POST", base+"/a2/cancel", map[string]any{}, nil)
-	if runs := tm.office(t).Runs; len(runs) != 1 || runs[0].Handle != "a2" || runs[0].DefName != "dev" || runs[0].ThreadNo != tm.thread.No {
+	if runs := tm.office(t).Runs; len(runs) != 2 || runs[0].Handle != "a2" || runs[1].Handle != "a1" || runs[0].DefName != "dev" || runs[0].ThreadNo != tm.thread.No {
 		t.Fatalf("office runs %+v", runs)
 	}
 

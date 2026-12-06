@@ -17,8 +17,6 @@ import type {
   MainTaskView,
   MergeEntryView,
   MessageView,
-  OfficeReplay,
-  OfficeSnapshot,
   OverviewView,
   Page,
   QuestionView,
@@ -69,8 +67,6 @@ export interface OrchestrationPaths {
     get: Op<Ok<{ items: DeliverableComment[] }>, { id: string }>;
     post: Op<Ok<DeliverableComment, 201>, { id: string }, never, { text: string; version?: number; attachments?: string[] }>;
   };
-  "/api/projects/{pid}/office": { get: Op<Ok<OfficeSnapshot>, Pid> };
-  "/api/projects/{pid}/office/replay": { get: Op<Ok<OfficeReplay>, Pid, { from: string; to: string; thread?: number }> };
   "/api/employees/{id}": { get: Op<Ok<EmployeeCard>, { id: string }> };
 
   "/api/conversations/{cid}/messages": {

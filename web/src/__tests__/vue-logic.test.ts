@@ -5,7 +5,6 @@ import { openEventStream, type StreamState } from "@/api/sse";
 import { sidebarGroups } from "@/components/shell/projects";
 import { defaultUrlTransform, markdownTree } from "@/lib/markdown";
 import { coordinatorBusy, coordinatorState, sidePanelOf, threadPath, waitingIndex, waitingSummary } from "@/pages/main/logic";
-import { sx } from "@/office/sx";
 import { guard, safeFrom } from "@/router";
 import { question, thread } from "./fixtures";
 
@@ -227,8 +226,5 @@ describe("shell and main helpers", () => {
     expect(coordinatorState(c({ online: true })).tone).toBe("#2E7D4F");
     expect(coordinatorBusy(c({ online: true }, "typing"))).toBe(true);
     expect(coordinatorBusy(c({ online: true }, "offline"))).toBe(false);
-  });
-  it("office styles get px like React", () => {
-    expect(sx({ left: 4, opacity: 0.5, lineHeight: "13px", fontWeight: 600, padding: "1px 2px", top: undefined })).toEqual({ left: "4px", opacity: 0.5, lineHeight: "13px", fontWeight: 600, padding: "1px 2px" });
   });
 });

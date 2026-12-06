@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"net/url"
 	"testing"
-	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/orchapi"
 )
 
 // TestRESTSurface walks the read endpoints and the smaller writes of api.md §3.2–§3.5, §3.11, §3.13.
@@ -122,29 +122,10 @@ func deliverables(t *testing.T, tm *team) {
 
 func officeViews(t *testing.T, tm *team) {
 	b, pid := tm.b, tm.projectID
-	var snap struct {
-		LayoutID  string               `json:"layout_id"`
-		Employees []core.EmployeeBrief `json:"employees"`
-		Board     struct {
-			ByThread map[string]map[string]int `json:"by_thread"`
-		} `json:"board"`
-		LastEventID int64 `json:"last_event_id"`
-	}
+	var snap orchapi.OfficeSnapshot
 	b.must(200, "GET", "/api/projects/"+pid+"/office", nil, &snap)
-	if snap.LayoutID != "default" || len(snap.Employees) < 3 || snap.LastEventID == 0 || len(snap.Board.ByThread) != 0 {
+	if len(snap.Employees) < 3 || snap.LastEventID == 0 || snap.Runs == nil {
 		t.Fatalf("office %+v", snap)
-	}
-	from := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
-	to := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
-	var replay struct {
-		Events []struct{ Type string } `json:"events"`
-	}
-	b.must(200, "GET", "/api/projects/"+pid+"/office/replay?from="+from+"&to="+to, nil, &replay)
-	if len(replay.Events) == 0 {
-		t.Fatal("empty replay")
-	}
-	if code, _ := b.do("GET", "/api/projects/"+pid+"/office/replay?from="+from+"&to="+time.Now().Add(7*time.Hour).UTC().Format(time.RFC3339), nil); code != 422 {
-		t.Fatalf("replay over 6h = %d", code)
 	}
 	var card struct {
 		Name    string `json:"name"`

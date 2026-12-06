@@ -7,16 +7,15 @@ import (
 	"testing"
 
 	"github.com/touwaeriol/agent-teams/server/internal/composer"
-	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-var looks = office.Looks{
+var looks = Looks{
 	Outfits:     []string{"coat", "hoodie", "suit", "tee"},
 	Accessories: []string{"cap", "glasses", "headset", "none"},
 	Colors:      []string{"#4C7BD0", "#3F8F6B"},
-	Defaults: map[string]office.LookDefault{
+	Defaults: map[string]LookDefault{
 		"coordinator": {Color: "#7A4FD1", Outfit: "hoodie", Accessory: "headset"},
 		"*":           {Color: "#4C7BD0", Outfit: "tee", Accessory: "none"},
 	},

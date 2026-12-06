@@ -5,15 +5,10 @@
 // Not shipped: the production build only contains src/.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
 import * as F from "./fixtures.mjs";
 import { serverRoutes } from "./servers.mjs";
 
 const PORT = Number(process.env.MOCK_PORT ?? 3001);
-const here = path.dirname(fileURLToPath(import.meta.url));
-const layoutPath = path.resolve(here, "../../office/default.json");
 const { ago, ...data } = F;
 const state = structuredClone(data);
 // Projects keep a manual order (sort_order); new ones go first, like the server.
@@ -214,52 +209,66 @@ function completeUpload(res, uid, b) {
   json(res, 200, { kind: "attachment", attachment: { ...ref, sha256: "", created_at: now(), url: `/api/attachments/${uid}` } });
 }
 
-// Project members are shared by every thread (shared-members.md): each name once, at the
-// thread of its current task; every live thread has its own lead.
-const ROLE_SORT = { lead: 1, dev: 2, qa: 3, designer: 4 };
-const MEMBER_TASK = { e12d2: "t6", e12q: "t4", e14d: "t2" };
+// Coordinator + thread leads; work is tracked by agent runs (#127/#128).
 function officeRoster() {
   const live = state.threads.filter((t) => ["running", "waiting", "review", "queued"].includes(t.status)).sort((a, b) => a.no - b.no);
   const leads = live.flatMap((t) => t.members.filter((m) => m.tier === "lead").map((m) => ({ ...m, thread_no: t.no, sort: 1, instance: 1 })));
-  const staff = new Map();
-  for (const t of live)
-    for (const m of t.members)
-      if (m.tier === "member" && !staff.has(m.name))
-        staff.set(m.name, { ...m, thread_no: t.no, sort: ROLE_SORT[m.role] ?? 9, instance: Number(m.name.split("-").pop()) || 1, status: { ...m.status, task_id: MEMBER_TASK[m.id] ?? "" } });
-  return [{ ...state.coordinator, thread_no: null, sort: 0, instance: 1 }, ...leads, ...staff.values()];
+  return [{ ...state.coordinator, thread_no: null, sort: 0, instance: 1 }, ...leads];
+}
+
+function toRunView(r) {
+  const { instruction: _i, inputs: _in, output_tail: _o, result: _res, timeline: _tl, files: _f, ...view } = r;
+  return view;
 }
 
 function officeSnapshot() {
   return {
-    layout_id: "default",
-    layout_version: "1",
-    threads: state.threads.filter((t) => t.status !== "done"),
+    threads: state.threads.filter((t) => !["done", "archived"].includes(t.status)),
     employees: officeRoster(),
-    board: {
-      claimable: 5,
-      by_thread: { 12: { pending: 2 }, 13: { pending: 1 }, 14: { pending: 2 } },
-      queue: [
-        { thread_no: 12, id: "t7", role: "dev", assignee: "", locked: false, reserved_for: "dev-1" },
-        { thread_no: 12, id: "t8", role: "qa", assignee: "", locked: true, reserved_for: "" },
-        { thread_no: 13, id: "t3", role: "dev", assignee: "", locked: false, reserved_for: "" },
-        { thread_no: 14, id: "t3", role: "designer", assignee: "", locked: false, reserved_for: "" },
-        { thread_no: 14, id: "t4", role: "dev", assignee: "", locked: true, reserved_for: "" },
-      ],
-    },
+    runs: (state.agentRuns ?? []).map(toRunView),
     nodes: state.nodes.map((n) => ({ id: n.id, name: n.name, online: n.online, isolation: n.isolation, slots: n.max_active_sessions, active_sessions: n.active_sessions, parked_sessions: n.parked_sessions, queued: n.queued })),
-    merge_queue: state.mergeQueue.t12,
     ci: { 12: state.checks.t12 },
     last_event_id: seq,
   };
 }
 
-function replay() {
-  const start = Date.now() - 3600_000;
-  const events = Array.from({ length: 120 }, (_, i) => {
-    const [id, , status] = SCRIPT[i % SCRIPT.length];
-    return { id: i + 1, at: new Date(start + i * 30_000).toISOString(), type: "status", data: { employee: id, status: { substate: "", bubble_kind: "", ...status } } };
-  });
-  return { snapshot: { ...officeSnapshot(), last_event_id: 0 }, events };
+function agentStats(days = 7) {
+  const runs = state.agentRuns ?? [];
+  const scale = days === 1 ? 1 : 3;
+  const byStatus = {};
+  for (const r of runs) byStatus[r.status] = (byStatus[r.status] ?? 0) + scale;
+  const completed = byStatus.completed ?? 0;
+  const finished = completed + (byStatus.failed ?? 0) + (byStatus.timed_out ?? 0) + (byStatus.cancelled ?? 0);
+  const defMap = new Map();
+  for (const r of runs) {
+    const cur = defMap.get(r.def_name) ?? { def_kind: r.def_kind, def_name: r.def_name, total: 0, completed: 0, failed: 0, avg_duration_s: 680, cost_usd: 0, input_tokens: 0, output_tokens: 0 };
+    cur.total += scale;
+    if (r.status === "completed") cur.completed += scale;
+    if (r.status === "failed" || r.status === "timed_out") cur.failed += scale;
+    cur.cost_usd = Number((cur.cost_usd + (r.usage?.cost_usd ?? 0) * scale).toFixed(2));
+    cur.input_tokens += (r.usage?.input_tokens ?? 0) * scale;
+    cur.output_tokens += (r.usage?.output_tokens ?? 0) * scale;
+    defMap.set(r.def_name, cur);
+  }
+  const threadMap = new Map();
+  for (const r of runs) {
+    const cur = threadMap.get(r.thread_no) ?? { thread_no: r.thread_no, thread_title: r.thread_title, total: 0, active: 0, completed: 0, failed: 0 };
+    cur.total += scale;
+    if (["queued", "running", "interrupted"].includes(r.status)) cur.active += 1;
+    if (r.status === "completed") cur.completed += scale;
+    if (r.status === "failed" || r.status === "timed_out") cur.failed += scale;
+    threadMap.set(r.thread_no, cur);
+  }
+  return {
+    from: ago(days * 24 * 60),
+    to: now(),
+    total: runs.length * scale,
+    by_status: byStatus,
+    completion_rate: finished > 0 ? completed / finished : 1,
+    peak_concurrency: days === 1 ? 5 : 8,
+    by_def: [...defMap.values()],
+    by_thread: [...threadMap.values()].sort((a, b) => b.thread_no - a.thread_no),
+  };
 }
 
 function page(items) {
@@ -554,11 +563,46 @@ const routes = [
     json(res, 204);
   }],
   ["GET", /^\/api\/projects\/([^/]+)\/office$/, (req, res) => json(res, 200, officeSnapshot())],
-  ["GET", /^\/api\/projects\/([^/]+)\/office\/replay$/, (req, res) => json(res, 200, replay())],
-  ["GET", /^\/api\/office\/layouts\/([^/]+)$/, (req, res) => {
-    res.writeHead(200, { "Content-Type": "application/json", ETag: '"mock-1"' });
-    res.end(readFileSync(layoutPath));
+  ["GET", /^\/api\/projects\/([^/]+)\/agents$/, (req, res, _m, url) => {
+    const defName = url.searchParams.get("def_name") ?? "";
+    const threadNo = Number(url.searchParams.get("thread_no") ?? 0);
+    const statuses = (url.searchParams.get("status") ?? "").split(",").filter(Boolean);
+    const limit = Number(url.searchParams.get("limit") ?? 30);
+    const filtered = (state.agentRuns ?? []).filter((r) => (!defName || r.def_name === defName) && (!threadNo || r.thread_no === threadNo) && (!statuses.length || statuses.includes(r.status)));
+    json(res, 200, { runs: filtered.slice(0, limit).map(toRunView), next_before: null });
   }],
+  ["GET", /^\/api\/projects\/([^/]+)\/agents\/stats$/, (req, res, _m, url) => {
+    json(res, 200, agentStats(Number(url.searchParams.get("days") ?? 7)));
+  }],
+  ["GET", /^\/api\/threads\/([^/]+)\/agents$/, (req, res, [tid]) => {
+    json(res, 200, { items: (state.agentRuns ?? []).filter((r) => r.thread_id === tid).map(toRunView) });
+  }],
+  ["GET", /^\/api\/threads\/([^/]+)\/agents\/([^/]+)\/files$/, (req, res, [tid, handle]) => {
+    const r = (state.agentRuns ?? []).find((x) => x.thread_id === tid && x.handle === handle);
+    if (!r) return fail(res, 404, "没有这个子代理", "not_found");
+    json(res, 200, r.files ?? { base: "", head: r.branch ?? "", files: [], truncated: false });
+  }],
+  ["GET", /^\/api\/threads\/([^/]+)\/agents\/([^/]+)$/, (req, res, [tid, handle]) => {
+    const r = (state.agentRuns ?? []).find((x) => x.thread_id === tid && x.handle === handle);
+    if (!r) return fail(res, 404, "没有这个子代理", "not_found");
+    const { files: _f, ...detail } = r;
+    json(res, 200, detail);
+  }],
+  ["POST", /^\/api\/threads\/([^/]+)\/agents\/([^/]+)\/message$/, async (req, res, [tid, handle]) => {
+    const r = (state.agentRuns ?? []).find((x) => x.thread_id === tid && x.handle === handle);
+    if (!r) return fail(res, 404, "没有这个子代理", "not_found");
+    const b = await body(req);
+    (r.timeline ??= []).push({ at: now(), kind: "message", text: b.content ?? "", actor: "liu" });
+    json(res, 202, { ok: true });
+  }],
+  ["POST", /^\/api\/threads\/([^/]+)\/agents\/([^/]+)\/cancel$/, (req, res, [tid, handle]) => {
+    const r = (state.agentRuns ?? []).find((x) => x.thread_id === tid && x.handle === handle);
+    if (!r) return fail(res, 404, "没有这个子代理", "not_found");
+    Object.assign(r, { status: "cancelled", finished_at: now() });
+    emit("agent_run", { thread_no: r.thread_no, run: toRunView(r) });
+    json(res, 200, toRunView(r));
+  }],
+  ["GET", /^\/api\/sessions\/([^/]+)\/stream$/, (req, res) => openStream(req, res, "session")],
   ["GET", /^\/api\/employees\/([^/]+)$/, (req, res, [id]) => {
     const e = [state.coordinator, ...state.threads.flatMap((t) => t.members)].find((x) => x.id === id);
     if (!e) return fail(res, 404, "找不到员工");

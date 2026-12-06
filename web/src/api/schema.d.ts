@@ -171,39 +171,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/office/layouts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["admin-list-office-layouts"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/office/layouts/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Validate and store a database layout (overrides the file of the same id) */
-        put: operations["admin-put-office-layout"];
-        post?: never;
-        delete: operations["admin-delete-office-layout"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/admin/settings": {
         parameters: {
             query?: never;
@@ -1247,40 +1214,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/office/layout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The layout in effect: project setting, then global default, then default */
-        get: operations["get-current-office-layout"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/office/layouts/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** A layout's JSON (ETag = content hash) */
-        get: operations["get-office-layout"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -1330,6 +1263,40 @@ export interface paths {
         head?: never;
         /** Rename, pin, archive, change repository and settings */
         patch: operations["update-project"];
+        trace?: never;
+    };
+    "/api/projects/{pid}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sub-agent runs across the project */
+        get: operations["list-project-agents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{pid}/agents/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project sub-agent throughput, concurrency peak and stats */
+        get: operations["project-agent-stats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/projects/{pid}/attachments": {
@@ -1563,22 +1530,6 @@ export interface paths {
         };
         /** First paint of the office; continue with the event stream from last_event_id */
         get: operations["project-office"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/projects/{pid}/office/replay": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["project-office-replay"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2332,6 +2283,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/threads/{tid}/agents/{handle}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Files changed on the run's branch relative to the thread branch */
+        get: operations["get-agent-files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/threads/{tid}/agents/{handle}/message": {
         parameters: {
             query?: never;
@@ -2997,6 +2965,25 @@ export interface components {
             ok: boolean;
             summary?: string;
         };
+        AgentDefStats: {
+            /** Format: double */
+            avg_duration_s: number;
+            /** Format: int64 */
+            completed: number;
+            /** Format: double */
+            cost_usd: number;
+            /** @enum {string} */
+            def_kind: "employee" | "role";
+            def_name: string;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            input_tokens: number;
+            /** Format: int64 */
+            output_tokens: number;
+            /** Format: int64 */
+            total: number;
+        };
         AgentMessageInputBody: {
             /** @description Attachment ids of the thread's project */
             attachments?: string[] | null;
@@ -3055,14 +3042,58 @@ export interface components {
             started_at: string | null;
             /** @enum {string} */
             status: "queued" | "starting" | "running" | "interrupted" | "completed" | "failed" | "cancelled" | "timed_out";
+            thread_id: string;
+            /** Format: int64 */
+            thread_no: number;
+            thread_title: string;
+            timeline: components["schemas"]["AgentRunTimelineItem"][] | null;
             /** Format: date-time */
             timeout_at: string | null;
             /** Format: int64 */
             timeout_min: number;
             title: string;
+            usage: components["schemas"]["AgentRunUsage"];
+            /** Format: date-time */
+            warned_at: string | null;
+        };
+        AgentRunDiffFile: {
+            /** Format: int64 */
+            additions: number;
+            /** Format: int64 */
+            deletions: number;
+            filename: string;
+            status: string;
+        };
+        AgentRunFiles: {
+            base: string;
+            files: components["schemas"]["AgentRunDiffFile"][] | null;
+            head: string;
+            truncated: boolean;
         };
         AgentRunList: {
             items: components["schemas"]["AgentRunView"][] | null;
+        };
+        AgentRunTimelineItem: {
+            actor: string;
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            kind: "spawned" | "queued" | "started" | "progress" | "tool" | "message" | "question" | "deliverable" | "warned" | "interrupted" | "finished" | "merged";
+            text: string;
+        };
+        AgentRunUsage: {
+            /** Format: int64 */
+            cache_read_tokens: number;
+            /** Format: int64 */
+            cache_write_tokens: number;
+            /** Format: double */
+            cost_usd: number;
+            /** Format: int64 */
+            input_tokens: number;
+            /** Format: int64 */
+            output_tokens: number;
+            /** Format: int64 */
+            turns: number;
         };
         AgentRunView: {
             /** Format: int64 */
@@ -3096,11 +3127,31 @@ export interface components {
             started_at: string | null;
             /** @enum {string} */
             status: "queued" | "starting" | "running" | "interrupted" | "completed" | "failed" | "cancelled" | "timed_out";
+            thread_id: string;
+            /** Format: int64 */
+            thread_no: number;
+            thread_title: string;
             /** Format: date-time */
             timeout_at: string | null;
             /** Format: int64 */
             timeout_min: number;
             title: string;
+            usage: components["schemas"]["AgentRunUsage"];
+            /** Format: date-time */
+            warned_at: string | null;
+        };
+        AgentThreadStats: {
+            /** Format: int64 */
+            active: number;
+            /** Format: int64 */
+            completed: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            thread_no: number;
+            thread_title: string;
+            /** Format: int64 */
+            total: number;
         };
         AgentUsage: {
             /** Format: double */
@@ -3214,30 +3265,6 @@ export interface components {
         AuditOutputBody: {
             items: components["schemas"]["AuditEntry"][] | null;
             next_cursor: string | null;
-        };
-        Board: {
-            /** @description By thread number */
-            by_thread: {
-                [key: string]: {
-                    [key: string]: number;
-                };
-            };
-            /**
-             * Format: int64
-             * @description Pending tasks members can claim now: dependencies done, in running, waiting and review threads
-             */
-            claimable: number;
-            /** @description By thread number, threads members claim from only */
-            pool: {
-                [key: string]: components["schemas"]["PoolCounts"];
-            };
-            /** @description The project queue: pending tasks of running, waiting and review threads, by thread, then in claim order (priority, then readiness); at most 12 per thread and 120 in all */
-            queue: components["schemas"]["QueueCard"][] | null;
-            /**
-             * Format: int64
-             * @description Pending tasks of those threads still waiting for a dependency
-             */
-            waiting: number;
         };
         BuiltinTools: {
             /**
@@ -4613,17 +4640,7 @@ export interface components {
             usage_supported: boolean;
             version: string;
         };
-        OfficeRun: {
-            /** @enum {string} */
-            def_kind: "employee" | "role";
-            def_name: string;
-            handle: string;
-            status: string;
-            /** Format: int64 */
-            thread_no: number;
-        };
         OfficeSnapshot: {
-            board: components["schemas"]["Board"];
             /** @description By thread number */
             ci: {
                 [key: string]: components["schemas"]["CheckView"][] | null;
@@ -4631,12 +4648,9 @@ export interface components {
             employees: components["schemas"]["EmployeeBrief"][] | null;
             /** Format: int64 */
             last_event_id: number;
-            layout_id: string;
-            layout_version: string;
-            merge_queue: components["schemas"]["MergeEntryView"][] | null;
             nodes: components["schemas"]["NodeBrief"][] | null;
-            /** @description Sub-agent runs not in a final state (desk tags) */
-            runs: components["schemas"]["OfficeRun"][] | null;
+            /** @description Open sub-agent runs and runs finished in the last 24h (newest first, up to 200) */
+            runs: components["schemas"]["AgentRunView"][] | null;
             threads: components["schemas"]["ThreadView"][] | null;
         };
         OpenPRInputBody: {
@@ -4685,12 +4699,6 @@ export interface components {
             status?: "paused" | "running" | "archived";
             title?: string;
         };
-        PoolCounts: {
-            /** Format: int64 */
-            claimable: number;
-            /** Format: int64 */
-            waiting: number;
-        };
         PostMessageInputBody: {
             /** @description Attachment ids (any type) from POST /api/projects/{pid}/uploads or /attachments, in order (at most 20) */
             attachments?: string[] | null;
@@ -4704,9 +4712,27 @@ export interface components {
         PresetsOutputBody: {
             roles: components["schemas"]["Role"][] | null;
         };
-        Problem: {
-            message: string;
-            path: string;
+        ProjectAgentRunList: {
+            /** Format: date-time */
+            next_before: string | null;
+            runs: components["schemas"]["AgentRunView"][] | null;
+        };
+        ProjectAgentStats: {
+            by_def: components["schemas"]["AgentDefStats"][] | null;
+            by_status: {
+                [key: string]: number;
+            };
+            by_thread: components["schemas"]["AgentThreadStats"][] | null;
+            /** Format: double */
+            completion_rate: number;
+            /** Format: date-time */
+            from: string;
+            /** Format: int64 */
+            peak_concurrency: number;
+            /** Format: date-time */
+            to: string;
+            /** Format: int64 */
+            total: number;
         };
         ProjectEmployeeUsage: {
             /** Format: double */
@@ -4885,10 +4911,6 @@ export interface components {
             /** @description Workflows (流程图) off by default that its thread leads follow anyway (ids) */
             workflows_enabled: string[] | null;
         };
-        PutLayoutInputBody: {
-            /** @description Layout document (office-layout.schema.json) */
-            doc: unknown;
-        };
         QuestionView: {
             answer: string | null;
             /** Format: date-time */
@@ -4913,20 +4935,6 @@ export interface components {
             text: string;
             /** Format: int64 */
             thread_no: number | null;
-        };
-        QueueCard: {
-            /** @description Named active member, or empty when anyone of the role may claim it (a role name or a retired member) */
-            assignee: string;
-            id: string;
-            /** @description Some dependency is not done yet */
-            locked: boolean;
-            /** @description Rework kept for this member until the reservation runs out (empty: none or expired) */
-            reserved_for: string;
-            role: string;
-            /** Format: int64 */
-            thread_no: number;
-            /** @description A locked card's unfinished dependencies, in depends_on order */
-            upstream?: components["schemas"]["Upstream"][] | null;
         };
         QuotaLimits: {
             /**
@@ -4989,18 +4997,6 @@ export interface components {
              * @description When to remind (in the future, within a year)
              */
             at: string;
-        };
-        Replay: {
-            events: components["schemas"]["ReplayEvent"][] | null;
-            snapshot: components["schemas"]["OfficeSnapshot"];
-        };
-        ReplayEvent: {
-            /** Format: date-time */
-            at: string;
-            data: unknown;
-            /** Format: int64 */
-            id: number;
-            type: string;
         };
         RepoItem: {
             default_branch: string;
@@ -5633,15 +5629,6 @@ export interface components {
             items: components["schemas"]["SSHAudit"][] | null;
             next_cursor: string | null;
         };
-        Status: {
-            errors?: components["schemas"]["Problem"][] | null;
-            id: string;
-            source: string;
-            /** Format: date-time */
-            updated_at: string | null;
-            valid: boolean;
-            version: string;
-        };
         StepMulti: {
             agents?: string[] | null;
             /** Format: int64 */
@@ -6117,14 +6104,6 @@ export interface components {
             parts: number;
             /** @description img_…, also the attachment's id */
             upload_id: string;
-        };
-        Upstream: {
-            id: string;
-            /**
-             * @description reviewing / deciding: a gate is open; awaiting_merge: gates passed, not queued for merging yet; merge_failed: blocked by a merge conflict or failed CI; missing: no such task
-             * @enum {string}
-             */
-            state: "pending" | "running" | "reviewing" | "deciding" | "awaiting_merge" | "merging" | "merge_failed" | "blocked" | "failed" | "cancelled" | "missing";
         };
         Usage: {
             by_employee: components["schemas"]["EmployeeUsage"][] | null;
@@ -6639,99 +6618,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["JobRunView"][] | null;
                 };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "admin-list-office-layouts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Status"][] | null;
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "admin-put-office-layout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PutLayoutInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Status"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "admin-delete-office-layout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Error */
             default: {
@@ -9397,81 +9283,6 @@ export interface operations {
             };
         };
     };
-    "get-current-office-layout": {
-        parameters: {
-            query?: {
-                /** @description Use this project's layout setting */
-                project?: string;
-            };
-            header?: {
-                "If-None-Match"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    "Cache-Control"?: string;
-                    "Content-Type"?: string;
-                    ETag?: string;
-                    "X-Layout-Id"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string;
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "get-office-layout": {
-        parameters: {
-            query?: never;
-            header?: {
-                "If-None-Match"?: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    "Cache-Control"?: string;
-                    "Content-Type"?: string;
-                    ETag?: string;
-                    "X-Layout-Id"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string;
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
     "list-projects": {
         parameters: {
             query?: {
@@ -9649,6 +9460,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "list-project-agents": {
+        parameters: {
+            query?: {
+                def_name?: string;
+                thread_no?: number;
+                /** @description Comma separated statuses */
+                status?: string;
+                /** @description RFC3339 cursor (created_at) */
+                before?: string;
+                /** @description Default 50, max 200 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAgentRunList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "project-agent-stats": {
+        parameters: {
+            query?: {
+                /** @description Window in days (default 7) */
+                days?: number;
+            };
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAgentStats"];
                 };
             };
             /** @description Error */
@@ -10308,41 +10193,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OfficeSnapshot"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    "project-office-replay": {
-        parameters: {
-            query: {
-                from: string;
-                to: string;
-                thread?: number;
-            };
-            header?: never;
-            path: {
-                pid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Replay"];
                 };
             };
             /** @description Error */
@@ -12238,6 +12088,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentRunView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "get-agent-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tid: string;
+                handle: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunFiles"];
                 };
             };
             /** @description Error */

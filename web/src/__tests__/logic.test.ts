@@ -3,7 +3,7 @@
 import { QueryClient } from "@tanstack/vue-query";
 import { describe, expect, it, vi } from "vitest";
 import { isWrite, readCookie, toApiError } from "@/api/client";
-import { appendMessage, applyProjectEvent, applyUserEvent, layoutTickKey, OFFICE_REFRESH_MS, statusLogKey, upsert, type StatusFrame } from "@/api/events";
+import { appendMessage, applyProjectEvent, applyUserEvent, OFFICE_REFRESH_MS, statusLogKey, upsert, type StatusFrame } from "@/api/events";
 import { flattenMessages, keys, type MessagePages } from "@/api/queries";
 import { backoff, streamUrl } from "@/api/sse";
 import type { OfficeSnapshot, QuestionView, TaskView, ThreadView } from "@/api/views";
@@ -89,12 +89,11 @@ describe("events → cache", () => {
     applyProjectEvent(qc, "p1", "memory", { op: "write", name: "MEMORY.md" });
     expect(qc.getQueryState(keys.memory("p1"))?.isInvalidated).toBe(true);
     expect(qc.getQueryState(keys.memoryFile("p1", "MEMORY.md"))?.isInvalidated).toBe(true);
-    qc.setQueryData<Partial<OfficeSnapshot>>(keys.office("p1"), { threads: [], merge_queue: [], ci: {} });
+    qc.setQueryData<Partial<OfficeSnapshot>>(keys.office("p1"), { threads: [], ci: {} });
     applyProjectEvent(qc, "p1", "ci", { thread_no: 12, checks: [{ name: "verify" }] });
     applyProjectEvent(qc, "p1", "merge", { thread_no: 12, entry: { id: "mq" } });
     const office = qc.getQueryData<OfficeSnapshot>(keys.office("p1"))!;
     expect(office.ci["12"]).toHaveLength(1);
-    expect(office.merge_queue).toHaveLength(1);
     expect(qc.getQueryData(keys.checks("t12"))).toHaveLength(1);
   });
   it("task events refetch the office once per window, per project", () => {
@@ -116,7 +115,7 @@ describe("events → cache", () => {
       vi.useRealTimers();
     }
   });
-  it("status frames update members and the office log; layout bumps the tick", () => {
+  it("status frames update members and the status log", () => {
     const qc = seeded();
     const frame: StatusFrame = { seq: 5, at: "", employee: { id: "e1" }, status: { state: "typing" } };
     applyProjectEvent(qc, "p1", "status", frame);
@@ -129,9 +128,6 @@ describe("events → cache", () => {
     expect(member()).toMatchObject({ thread_no: 3, busy_elsewhere: false });
     applyProjectEvent(qc, "p1", "status", { ...frame, seq: 8, employee: { id: "e1", thread_no: 12 }, status: { state: "typing", task_id: "t2" } });
     expect(member().busy_elsewhere).toBe(false);
-    applyProjectEvent(qc, "p1", "layout", {});
-    applyProjectEvent(qc, "p1", "layout", {});
-    expect(qc.getQueryData(layoutTickKey("p1"))).toBe(2);
     applyProjectEvent(qc, "p1", "unknown", {});
   });
   it("live frames move a thread between list groups without a refetch (list item and open thread alike)", () => {

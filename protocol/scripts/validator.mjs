@@ -4,14 +4,12 @@ import addFormats from "ajv-formats";
 import { schemaFiles, loadSchema, schemaId, toolSchemas } from "./lib.mjs";
 
 const VOCABULARY = ["x-direction", "x-reliable", "x-key", "x-tool"];
-const OFFICE = "office/office-layout.schema.json";
 
 export function createAjv({ formats = true } = {}) {
   const ajv = new Ajv2020({ strict: true, strictRequired: false, allErrors: true, discriminator: true, validateFormats: formats });
   addFormats(ajv);
   ajv.addVocabulary(VOCABULARY);
   for (const rel of [...schemaFiles("node"), ...schemaFiles("tools")]) ajv.addSchema(loadSchema(rel));
-  ajv.addSchema(loadSchema(OFFICE));
   return ajv;
 }
 
@@ -25,10 +23,6 @@ export function bodyValidator(ajv, type) {
 
 export function toolValidator(ajv, name) {
   return ajv.getSchema(schemaId(`tools/${name}.json`));
-}
-
-export function officeValidator(ajv) {
-  return ajv.getSchema(loadSchema(OFFICE).$id);
 }
 
 export function toolNames() {

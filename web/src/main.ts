@@ -1,4 +1,3 @@
-import { createApp } from "vue";
 import { initLocale } from "./i18n";
 import { currentPath, isChunkLoadError, reloadTo } from "./lib/staleChunk";
 import "./lib/theme";
@@ -23,15 +22,8 @@ trackMotion();
 trackFontScale();
 trackVisualViewport();
 
-// Dev-only office renderer demo (no backend, no login): /dev/office under `npm run dev`.
-const officeDemo = import.meta.env.DEV && window.location.pathname.startsWith("/dev/office");
-
-if (officeDemo) {
-  void import("./office/demo/OfficeDemo.vue").then((m) => createApp(m.default).mount("#app"));
-} else {
-  // The language first, then the app (bootstrap.ts), so every string loads in that language. A language pack this page
-  // cannot load (a deploy since index.html was fetched) reloads the page once; otherwise the app starts in Chinese.
-  void initLocale()
-    .then(() => false, (e: unknown) => isChunkLoadError(e) && reloadTo(currentPath()))
-    .then((reloading) => reloading || import("./bootstrap"));
-}
+// The language first, then the app (bootstrap.ts), so every string loads in that language. A language pack this page
+// cannot load (a deploy since index.html was fetched) reloads the page once; otherwise the app starts in Chinese.
+void initLocale()
+  .then(() => false, (e: unknown) => isChunkLoadError(e) && reloadTo(currentPath()))
+  .then((reloading) => reloading || import("./bootstrap"));

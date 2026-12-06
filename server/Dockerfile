@@ -4,8 +4,6 @@
 
 FROM node:22-bookworm-slim AS web
 WORKDIR /src/web
-# The /dev/office demo imports the default layout.
-COPY office/default.json /src/office/default.json
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
@@ -39,10 +37,8 @@ RUN apt-get update \
 COPY --from=go /out/atctl /atctl
 COPY --from=web /out/web /srv/web
 COPY --from=node /out/node-dist /srv/node-dist
-COPY office/ /srv/office/
 ENV PORT=3001 \
     WEB_DIR=/srv/web \
-    OFFICE_DIR=/srv/office \
     NODE_DIST_DIR=/srv/node-dist \
     GIT_MIRROR_DIR=/var/lib/agent-teams/git-mirrors
 USER atctl
