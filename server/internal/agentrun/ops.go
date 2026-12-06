@@ -109,6 +109,7 @@ func (e *Engine) Cancel(ctx context.Context, tx *core.Tx, t core.Thread, handle 
 	}
 	res := pendingResult(run)
 	res.ErrorKind, res.Branch, res.Summary = &kind, optional(run.Branch), optional(who+"："+reason)
+	e.salvage(ctx, tx, run, &res)
 	return e.finish(ctx, tx, run, core.RunCancelled, res)
 }
 
