@@ -9,7 +9,12 @@
     "errorPath": "offline.html"
   },
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "includePlugins": [
+      "@capacitor/app",
+      "@capacitor/haptics",
+      "@capacitor/keyboard"
+    ]
   },
   "ios": {
     "contentInset": "never",

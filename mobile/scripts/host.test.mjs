@@ -34,7 +34,7 @@ function load(plugins, store = {}, { platform = "android", pathname = "/index.ht
     innerWidth: 840,
     innerHeight: 900,
     Capacitor: { Plugins: plugins, getPlatform: () => platform },
-    AgentTeamsServers: { normalizeState: () => ({ server: null }) },
+    AgentTeamsServers: { normalizeState: (s) => ({ server: (s && s.server) || null }) },
     AgentTeamsBuild: { version: "1.2.3" },
   });
   const events = [];
@@ -46,6 +46,8 @@ function load(plugins, store = {}, { platform = "android", pathname = "/index.ht
     location: { pathname, search: "", replace() {} },
     URLSearchParams,
     Event,
+    setTimeout,
+    clearTimeout,
   };
   if (dark) win.matchMedia = () => dark;
   vm.runInNewContext(source, context);
@@ -174,4 +176,206 @@ test("onBackButton subscribes to @capacitor/app's backButton until removed; exit
   const bare = load({}).host;
   assert.doesNotThrow(() => bare.onBackButton(() => {})());
   assert.doesNotThrow(() => bare.exitApp());
+});
+
+test("pushStatus reports support, normalized permission, and apnsEnv", async () => {
+  assert.deepEqual(plain(await load({}).host.pushStatus()), { supported: false, permission: "denied" });
+
+  const PushNotifications = plugin({ checkPermissions: { receive: "prompt-with-rationale" } });
+  const AgentTeamsPush = plugin({ getEnvironment: { apnsEnv: "sandbox" } });
+  const { host } = load({ PushNotifications, AgentTeamsPush }, {}, { platform: "ios" });
+  assert.deepEqual(plain(await host.pushStatus()), {
+    supported: true,
+    permission: "prompt",
+    apnsEnv: "sandbox",
+  });
+
+  const granted = plugin({ checkPermissions: { receive: "granted" }, register: undefined });
+  assert.deepEqual(plain(await load({ PushNotifications: granted }).host.pushStatus()), {
+    supported: true,
+    permission: "granted",
+    apnsEnv: "production",
+  });
+
+  const denied = plugin({ checkPermissions: { receive: "denied" } });
+  assert.deepEqual(plain(await load({ PushNotifications: denied }).host.pushStatus()), {
+    supported: true,
+    permission: "denied",
+    apnsEnv: "production",
+  });
+});
+
+test("requestPushPermission prompts when needed, registers APNs, and handles denial or error", async () => {
+  const PushNotifications = plugin({
+    checkPermissions: { receive: "prompt" },
+    requestPermissions: { receive: "granted" },
+  });
+  PushNotifications.register = () => {
+    PushNotifications.calls.push(["register"]);
+    setTimeout(() => PushNotifications.emit("registration", { value: "APNS_HEX_TOKEN" }), 5);
+    return Promise.resolve();
+  };
+  const AgentTeamsPush = plugin({ getEnvironment: { apnsEnv: "sandbox" } });
+  const { host } = load({ PushNotifications, AgentTeamsPush }, {}, { platform: "ios" });
+  await tick();
+  PushNotifications.calls.length = 0;
+
+  assert.deepEqual(plain(await host.requestPushPermission()), {
+    permission: "granted",
+    token: "APNS_HEX_TOKEN",
+    apnsEnv: "sandbox",
+  });
+  assert.deepEqual(PushNotifications.calls, [["checkPermissions"], ["requestPermissions"], ["register"]]);
+
+  // Denied permission does not register.
+  const denied = plugin({
+    checkPermissions: { receive: "prompt-with-rationale" },
+    requestPermissions: { receive: "denied" },
+    register: undefined,
+  });
+  const deniedHost = load({ PushNotifications: denied }).host;
+  await tick();
+  denied.calls.length = 0;
+  assert.deepEqual(plain(await deniedHost.requestPushPermission()), {
+    permission: "denied",
+  });
+  assert.deepEqual(denied.calls, [["checkPermissions"], ["requestPermissions"]]);
+
+  // Registration failure resolves with permission granted and error string.
+  const failing = plugin({ checkPermissions: { receive: "granted" } });
+  failing.register = () => {
+    failing.calls.push(["register"]);
+    failing.emit("registrationError", { error: "aps-environment missing" });
+    return Promise.resolve();
+  };
+  const failHost = load({ PushNotifications: failing }).host;
+  await tick();
+  assert.deepEqual(plain(await failHost.requestPushPermission()), {
+    permission: "granted",
+    error: "aps-environment missing",
+  });
+});
+
+test("onPushToken refreshes quietly on startup when granted and replays cached token asynchronously", async () => {
+  const PushNotifications = plugin({ checkPermissions: { receive: "granted" } });
+  PushNotifications.register = () => {
+    PushNotifications.calls.push(["register"]);
+    PushNotifications.emit("registration", { value: "TOKEN_INITIAL" });
+    return Promise.resolve();
+  };
+  const AgentTeamsPush = plugin({ getEnvironment: { apnsEnv: "production" } });
+  const { host } = load({ PushNotifications, AgentTeamsPush }, {}, { platform: "ios" });
+
+  await tick();
+  assert.deepEqual(PushNotifications.calls, [["checkPermissions"], ["register"]], "auto-registers on startup without prompting");
+
+  const received = [];
+  const stop = host.onPushToken((info) => received.push(plain(info)));
+  assert.deepEqual(received, [], "cached token delivery is asynchronous");
+  await tick();
+  assert.deepEqual(received, [{ token: "TOKEN_INITIAL", apnsEnv: "production" }]);
+
+  PushNotifications.emit("registration", { value: "TOKEN_REFRESHED" });
+  await tick();
+  assert.deepEqual(received, [
+    { token: "TOKEN_INITIAL", apnsEnv: "production" },
+    { token: "TOKEN_REFRESHED", apnsEnv: "production" },
+  ]);
+
+  stop();
+  PushNotifications.emit("registration", { value: "TOKEN_AFTER_STOP" });
+  await tick();
+  assert.equal(received.length, 2);
+});
+
+test("onNotificationOpen buffers cold-start taps, routes live taps, and rejects unsafe external URLs", () => {
+  const PushNotifications = plugin({ checkPermissions: { receive: "prompt" } });
+  const { host } = load({ PushNotifications }, {}, { platform: "ios" });
+
+  // Unsafe URLs before subscribe must be ignored.
+  for (const bad of ["//evil.com/pwn", "/\\evil.com", "https://evil.com/pwn", "javascript:alert(1)", "", null]) {
+    PushNotifications.emit("pushNotificationActionPerformed", { actionId: "tap", notification: { data: { url: bad } } });
+  }
+  // Cold-start tap before the Vue SPA mounts.
+  PushNotifications.emit("pushNotificationActionPerformed", {
+    actionId: "tap",
+    notification: { data: { url: "/projects/7/threads/135" } },
+  });
+
+  const opened = [];
+  const stop = host.onNotificationOpen((url) => opened.push(url));
+  assert.deepEqual(opened, ["/projects/7/threads/135"], "flushes buffered cold-start URL immediately");
+
+  // Second subscriber does not replay the consumed cold-start URL.
+  const second = [];
+  const stopSecond = host.onNotificationOpen((url) => second.push(url));
+  assert.deepEqual(second, []);
+
+  // Live taps route to active subscribers; unsafe URLs and dismiss actions are ignored.
+  PushNotifications.emit("pushNotificationActionPerformed", { actionId: "dismiss", notification: { data: { url: "/ignored" } } });
+  PushNotifications.emit("pushNotificationActionPerformed", { actionId: "tap", notification: { data: { url: "//evil.com" } } });
+  PushNotifications.emit("pushNotificationActionPerformed", { actionId: "tap", notification: { data: { url: "/inbox" } } });
+  assert.deepEqual(opened, ["/projects/7/threads/135", "/inbox"]);
+  assert.deepEqual(second, ["/inbox"]);
+
+  stop();
+  stopSecond();
+  PushNotifications.emit("pushNotificationActionPerformed", { actionId: "tap", notification: { data: { url: "/after-stop" } } });
+  assert.deepEqual(opened, ["/projects/7/threads/135", "/inbox"]);
+});
+
+test("syncNotifications filters by data.tag, clears all on badge 0, and resets on sign-out or server switch", async () => {
+  const delivered = [
+    { id: "n1", data: { tag: "card:42", url: "/threads/1" } },
+    { id: "n2", data: { tag: "card:99", url: "/threads/2" } },
+  ];
+  const PushNotifications = plugin({
+    checkPermissions: { receive: "prompt" },
+    getDeliveredNotifications: { notifications: delivered },
+    removeDeliveredNotifications: undefined,
+    removeAllDeliveredNotifications: undefined,
+  });
+  const AgentTeamsPush = plugin({ setBadge: undefined });
+  const store = {
+    "agentTeams.server": JSON.stringify({ server: "https://a.example" }),
+    "agentTeams.auth": JSON.stringify({ server: "https://a.example", token: "tok-1", ticket: "" }),
+  };
+  const { host } = load({ PushNotifications, AgentTeamsPush }, store, { platform: "ios" });
+  await tick();
+  PushNotifications.calls.length = 0;
+
+  // Dismiss a specific card tag and update badge count.
+  await host.syncNotifications({ dismissTag: "card:42", badge: 3.8 });
+  assert.deepEqual(PushNotifications.calls, [
+    ["getDeliveredNotifications"],
+    ["removeDeliveredNotifications", { notifications: [{ id: "n1", data: { tag: "card:42", url: "/threads/1" } }] }],
+  ]);
+  assert.deepEqual(AgentTeamsPush.calls, [["setBadge", { count: 3 }]]);
+
+  // badge === 0 clears all delivered notifications and sets badge to 0.
+  PushNotifications.calls.length = 0;
+  AgentTeamsPush.calls.length = 0;
+  await host.syncNotifications({ badge: 0 });
+  assert.deepEqual(PushNotifications.calls, [["removeAllDeliveredNotifications"]]);
+  assert.deepEqual(AgentTeamsPush.calls, [["setBadge", { count: 0 }]]);
+
+  // Sign-out via setAuth(null) clears badge and delivered notifications; setting a valid token does not.
+  PushNotifications.calls.length = 0;
+  AgentTeamsPush.calls.length = 0;
+  await host.setAuth({ token: "tok-2" });
+  assert.deepEqual(PushNotifications.calls, []);
+  assert.deepEqual(AgentTeamsPush.calls, []);
+  await host.setAuth(null);
+  assert.deepEqual(PushNotifications.calls, [["removeAllDeliveredNotifications"]]);
+  assert.deepEqual(AgentTeamsPush.calls, [["setBadge", { count: 0 }]]);
+
+  // Re-opening the same server keeps notifications; switching to a new server clears them.
+  PushNotifications.calls.length = 0;
+  AgentTeamsPush.calls.length = 0;
+  await host.open("https://a.example");
+  assert.deepEqual(PushNotifications.calls, []);
+  assert.deepEqual(AgentTeamsPush.calls, []);
+  await host.open("https://b.example");
+  assert.deepEqual(PushNotifications.calls, [["removeAllDeliveredNotifications"]]);
+  assert.deepEqual(AgentTeamsPush.calls, [["setBadge", { count: 0 }]]);
 });
