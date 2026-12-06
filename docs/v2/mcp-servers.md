@@ -33,8 +33,8 @@ description. Which roles bring an item is shown only in the role dialog, never h
   Names are lower-case (`^[a-z0-9][a-z0-9_-]{0,47}$`), never `platform` or `plugin_*` (the daemon's
   own names); 50 per user. `env` / `headers` keep only the keys; **every value** is in `sealed`, a
   credvault envelope of `{"env", "headers"}` with AAD `credvault.McpAAD(user, id)`, never returned.
-  `read_only` marks a server that only reads; read-only sessions (leads, review roles) get only those.
-- `at_roles.mcp_servers TEXT[]`: at most 16; the coordinator ticks none. Renaming a server rewrites the
+  `read_only` marks a server that only reads; read-only sessions (`read_only` roles: the default lead, review roles) get only those.
+- `at_roles.mcp_servers TEXT[]`: at most 16; any tier may tick them, the coordinator too (#125). Renaming a server rewrites the
   roles that tick it; deleting it removes it from them.
 
 ## Routes
@@ -54,9 +54,12 @@ description. Which roles bring an item is shown only in the role dialog, never h
 
 - The sealed values are opened into `env` / `headers`. A server whose values do not open is left out
   and logged.
-- A read-only session gets only `read_only` servers; a solo lead writes, so it gets them all.
+- A read-only session gets only `read_only` servers; a solo lead writes, so it gets them all; a
+  platform-only session (the default coordinator) gets them all too.
 - The servers go in `session.open.mcp_servers` (`map[name]McpServer`, McpServer = PluginMcpServer +
-  `read_only`). Claude's `allowed_tools` gets `mcp__<name>__*` for each reading server.
+  `read_only`). Claude's `allowed_tools` gets `mcp__<name>__*` for each reading server, and for every
+  server in a platform-only or read-only session (`dontAsk`: no permission cards). The daemon's
+  platform-only hook lets these tools through (daemons before #125 refuse them).
 
 The daemon (`node/src/sessions/plugins.ts`, `standaloneServers`) turns them into a pseudo plugin with
 no directory, so every runtime reuses the daemon's plugin MCP wiring (kept for this): Claude

@@ -42,11 +42,13 @@ except for these intended changes:
 
 Everything else the translator derives must match: `mcp__platform__*` and the profile's tools in
 Claude's allowed_tools, the Skill tool when `top.skills` is set, `mcp__<name>__*` for the
-`read_only` servers of `top.mcp_servers`, the memory file tools with `memory_files`, Codex's
+`read_only` servers of `top.mcp_servers` (for all of them in the coordinator and read_only profiles), the memory file tools with `memory_files`, Codex's
 sandbox / approval_policy / approvals_reviewer / config from `profile`, `mode`, `solo`,
 `writable_roots` and `network`, Antigravity's `read_only` and `approval`.
 
 Cases (name = runtime-tier-variant): coordinator / lead / member / solo (a session's employee
-on a daemon with session controls) × read-only / writer × bypass / ask, with skills, MCP
+on a daemon with session controls) × read-only / writer × bypass / ask; the coordinator and the lead
+take their default role (platform_only, read_only) unless the case configures it (`-writer`,
+`member-platform-only`), with skills, MCP
 servers, the memory files grant, a sandbox node, a tuned role (effort, max_turns, rules) and
 builtin_tools allow / deny.
