@@ -2,9 +2,13 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
+	"github.com/touwaeriol/agent-teams/server/internal/jobs"
+	"github.com/touwaeriol/agent-teams/server/internal/notify"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/testdb"
 )
@@ -134,5 +138,39 @@ func TestResealGit(t *testing.T) {
 	r, _ := db.GitRepo(ctx, u.ID, repo.ID)
 	if ok, current := newOnly.VerifyMAC(credvault.GitHostKeyMACData(repo.ID, "gitlab.com", hostKey), r.HostKeyMAC); !ok || !current {
 		t.Fatal("host key MAC after reseal")
+	}
+}
+
+// TestResealCommandPush: atctl admin reseal re-wraps the push keys (VAPID) and devices too.
+func TestResealCommandPush(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, testdb.Migrated(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	old, _ := credvault.New("old")
+	u, err := db.CreateUser(ctx, "reseal-push@example.com", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := notify.New(core.New(db.Pool, nil), db, jobs.New(db.Pool, slog.Default()), old, slog.Default())
+	pub := n.VAPIDPublicKey(ctx)
+	if _, err := n.RegisterDevice(ctx, u.ID, "", notify.DeviceInput{Platform: notify.PlatformDesktop, DesktopID: "mac-1"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DATABASE_URL", "postgres://unused")
+	t.Setenv("AGENT_TEAMS_PUBLIC_URL", "https://console.test")
+	t.Setenv("AGENT_TEAMS_SECRET_KEYS", "new,old")
+	if err := reseal(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	newOnly, _ := credvault.New("new")
+	if n, err := notify.ResealKeys(ctx, db, newOnly); err != nil || n != 0 {
+		t.Fatalf("left for a second reseal: %d %v", n, err)
+	}
+	fresh := notify.New(core.New(db.Pool, nil), db, jobs.New(db.Pool, slog.Default()), newOnly, slog.Default())
+	if fresh.VAPIDPublicKey(ctx) != pub {
+		t.Fatal("VAPID key does not open with the new key")
 	}
 }
