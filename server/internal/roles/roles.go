@@ -560,7 +560,10 @@ func Defaults(looks Looks) []store.Role {
 		withTierDefaults(store.Role{Tier: Lead, Role: "lead", Title: "组长", Runtime: Claude,
 			Description: "拆任务、审查、合并、开 PR", CanDelegate: true}),
 		{Tier: Member, Role: "dev", Title: "开发", Runtime: Claude,
-			Description: "改代码、跑测试", Sort: 1},
+			Description: "改代码、跑测试"},
+	}
+	for i := range roles {
+		roles[i].Sort = i // as PUT /api/roles numbers them, so saving the defaults back changes nothing
 	}
 	Normalize(roles, looks)
 	return roles

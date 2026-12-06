@@ -204,6 +204,36 @@ export function contextProblems(r: RoleView): string[] {
   return out;
 }
 
+/** Problems of max_turns (server roles.validateOne: an integer, at least 1; empty = the runtime's default). */
+export function maxTurnsProblems(r: RoleView): string[] {
+  const v = r.max_turns;
+  return v == null || (Number.isInteger(v) && v >= 1) ? [] : [$t("{r} 的最多回合数要是至少 1 的整数", { r: roleName(r) })];
+}
+
+/** What the edit dialog checks before 确定 hands the role back (the page checks the list as a whole). */
+export const dialogProblems = (r: RoleView): string[] => [...maxTurnsProblems(r), ...contextProblems(r)];
+
+/** A number field's text as a value: empty = null, anything else Number (NaN when not a number, which the problems flag). */
+export const numberOf = (v: string): number | null => (v.trim() === "" ? null : Number(v));
+
+export interface RoleErrors {
+  /** By role index: the server's problems with the role's own fields (its agents' show on their rows, agentFieldErrors). */
+  roles: Map<number, string[]>;
+  /** Problems no role owns (the list itself, e.g. two coordinators). */
+  other: string[];
+}
+
+/** The server's field problems of PUT /api/roles (paths like roles[2].context_limit) grouped by role. */
+export function roleErrors(fields: { path?: string; message: string }[]): RoleErrors {
+  const out: RoleErrors = { roles: new Map(), other: [] };
+  for (const f of fields) {
+    const m = /^roles\[(\d+)\](.*)$/.exec(f.path ?? "");
+    if (!m) out.other.push(f.message);
+    else if (!m[2]!.startsWith(".agents")) out.roles.set(Number(m[1]), [...(out.roles.get(Number(m[1])) ?? []), f.message]);
+  }
+  return out;
+}
+
 export function newRole(list: RoleView[], color: string): RoleView {
   return {
     ...contextDefaults({ tier: "member", read_only: null }),
@@ -262,7 +292,7 @@ export function roleProblems(list: RoleView[]): string[] {
     if (keys.indexOf(k) !== i) problems.push($t("岗位键“{k}”重复了", { k }));
   });
   list.filter((r) => unfit(r).length > 0).forEach((r) => problems.push($t("{r} 只能用提示词模板命令", { r: roleName(r) })));
-  list.forEach((r) => problems.push(...contextProblems(r)));
+  list.forEach((r) => problems.push(...dialogProblems(r)));
   list.filter((r) => roleAgents(r).some((a) => !validModel(a.model ?? ""))).forEach((r) => problems.push($t("{r} 的{MODEL_FORMAT_HINT}", { r: roleName(r), MODEL_FORMAT_HINT })));
   return problems;
 }

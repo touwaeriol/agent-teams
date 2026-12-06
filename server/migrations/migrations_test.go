@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 880 {
+	if migrations.Latest() != 890 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3558,5 +3558,47 @@ func TestRetireProjectStaffMigration(t *testing.T) {
 	}
 	if got := state(); got != want {
 		t.Fatalf("down changed %s", got)
+	}
+}
+
+// TestCoordinatorAnyRuntimeMigration: 00890 drops 00010's CHECK that kept the coordinator on Claude
+// (and only it); Down puts such a coordinator back on Claude and restores the CHECK.
+func TestCoordinatorAnyRuntimeMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 880); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	coordinator := `INSERT INTO at_roles (id, user_id, tier, role, runtime) VALUES ('r1', 'u1', 'coordinator', 'coordinator', 'codex')`
+	if _, err := db.Exec(coordinator); err == nil {
+		t.Fatal("880 accepted a Codex coordinator")
+	}
+	if _, err := p.UpTo(ctx, 890); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(coordinator); err != nil {
+		t.Fatalf("Codex coordinator: %v", err)
+	}
+	var checks int
+	if err := db.QueryRow(`SELECT count(*) FROM pg_constraint WHERE conrelid = 'at_roles'::regclass AND contype = 'c'
+		AND conname IN ('at_roles_tier_check', 'at_roles_runtime_check', 'at_roles_permission_mode')`).Scan(&checks); err != nil || checks != 3 {
+		t.Fatalf("other checks %d %v", checks, err)
+	}
+	if _, err := p.DownTo(ctx, 880); err != nil {
+		t.Fatal(err)
+	}
+	var runtime string
+	if err := db.QueryRow(`SELECT runtime FROM at_roles WHERE id = 'r1'`).Scan(&runtime); err != nil || runtime != "claude" {
+		t.Fatalf("down runtime %q %v", runtime, err)
+	}
+	if _, err := db.Exec(`UPDATE at_roles SET runtime = 'codex' WHERE id = 'r1'`); err == nil {
+		t.Fatal("down did not restore the check")
 	}
 }

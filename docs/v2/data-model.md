@@ -226,7 +226,7 @@ CREATE TABLE at_roles (
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (tier IN ('coordinator','lead','member')),
   CHECK (runtime IN ('claude','codex','antigravity')),   -- 00370 加 antigravity（约束名 at_roles_runtime_check）
-  CHECK (NOT (tier = 'coordinator' AND runtime <> 'claude')),
+  -- 00890 删掉了 CHECK (NOT (tier = 'coordinator' AND runtime <> 'claude'))：统筹也可用任意 runtime
   CHECK (permission_mode IN ('bypass','ask'))
 );
 CREATE UNIQUE INDEX at_roles_key ON at_roles (user_id, COALESCE(project_id, ''), role);

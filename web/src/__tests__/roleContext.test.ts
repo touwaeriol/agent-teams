@@ -66,7 +66,7 @@ describe("ContextFields", () => {
 
   // Number inputs in order: limit, in-task %, between-task %, clear count (Field ids are not stable outside an app).
   const FIELDS = ["上下文上限（token）", "任务中自动压缩（%）", "领任务时压缩（%）", "连续几个任务后换新会话"];
-  const input = (w: ReturnType<typeof mount>, label: string) => w.findAll("input[type=number]")[FIELDS.indexOf(label)]!;
+  const input = (w: ReturnType<typeof mount>, label: string) => w.findAll("input[inputmode=numeric]")[FIELDS.indexOf(label)]!;
 
   it("shows member fields with the tokens the percentages come to and saves edits", async () => {
     const { w, value } = mountFields({ ...newRole([], "#000"), context_limit: 600000 });
