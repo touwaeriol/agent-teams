@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -287,4 +288,60 @@ func TestNotificationDeviceGoesWithSession(t *testing.T) {
 	if count() != 0 {
 		t.Fatalf("devices after sign-out %d", n)
 	}
+}
+
+// TestNotifyUserWithdrawn (#135): the coordinator's notify_user links to its message on the project
+// page and the user's reply there withdraws it; a lead's open request goes away as soon as its thread
+// ends, on every device, without waiting for a reply.
+func TestNotifyUserWithdrawn(t *testing.T) {
+	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Notify.CoalesceWindow = 50 * time.Millisecond })
+	tm := teamIn(t, w)
+	sink := newWebPushSink(t)
+	w.e.Notify.HTTP = sink.srv.Client()
+	tm.b.must(200, "POST", "/api/me/push-devices", map[string]any{"platform": "web", "web_push": sink.subscription()}, nil)
+
+	var coord struct {
+		ConversationID string `json:"conversation_id"`
+	}
+	tm.b.must(200, "GET", "/api/projects/"+tm.projectID+"/coordinator", nil, &coord)
+	tm.b.must(202, "POST", "/api/conversations/"+coord.ConversationID+"/messages", map[string]any{"content": "接下来做什么？"}, nil)
+	coordinator, _ := expectOpen(t, w, tm.n, "coordinator")
+	coordinator.mustCall("notify_user", map[string]any{"text": "先做登录还是先做支付？", "summary": "定优先级"})
+	n := tm.nextNote(t, 0, notify.OpSend)
+	if n.Kind != notify.KindAIRequest || n.Tag != "conv:"+coord.ConversationID || n.ThreadNo != nil ||
+		!strings.HasPrefix(n.URL, "/projects/"+tm.projectID+"?msg=") {
+		t.Fatalf("coordinator notify_user %+v", n)
+	}
+	seen := len(tm.notes(t))
+	tm.b.must(202, "POST", "/api/conversations/"+coord.ConversationID+"/messages", map[string]any{"content": "先做登录"}, nil)
+	if d := tm.nextNote(t, seen, notify.OpDismiss); d.Tag != n.Tag {
+		t.Fatalf("coordinator reply dismiss %+v", d)
+	}
+
+	seen = len(tm.notes(t))
+	tm.lead.mustCall("notify_user", map[string]any{"text": "要不要顺手升级依赖？", "summary": "升级依赖"})
+	n = tm.nextNote(t, seen, notify.OpSend)
+	if n.Tag != "conv:"+tm.thread.ID || !strings.Contains(n.URL, "/threads/"+itoa(tm.thread.No)+"?msg=") {
+		t.Fatalf("lead notify_user %+v", n)
+	}
+	seen = len(tm.notes(t))
+	tm.inTx(t, func(tx *core.Tx) error {
+		th, err := core.ThreadByID(tm.w.ctx, tx, tm.thread.ID)
+		if err != nil {
+			return err
+		}
+		return w.e.Orch.SetStatus(tm.w.ctx, tx, th, "done", "")
+	})
+	if d := tm.nextNote(t, seen, notify.OpDismiss); d.Tag != n.Tag || d.UnreadTotal != 0 {
+		t.Fatalf("thread done dismiss %+v", d)
+	}
+	if s := tm.itemStatuses(t); strings.Contains(s, "ai_request=sent") {
+		t.Fatalf("items after the thread ended: %s", s)
+	}
+	// Pushes go out concurrently, so only the count of each op is fixed.
+	eventually(t, "push withdrawn on every device", func() bool {
+		ops := sink.ops()
+		slices.Sort(ops)
+		return strings.Join(ops, ",") == "dismiss,dismiss,send,send"
+	})
 }

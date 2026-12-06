@@ -420,10 +420,16 @@ func (o *Orchestrator) SetStatus(ctx context.Context, tx *core.Tx, t core.Thread
 	return o.setStatus(ctx, tx, t, next, reason)
 }
 
+// stopsAsking are the statuses in which a thread's lead no longer waits for the user's reply.
+var stopsAsking = []string{"done", "failed", "archived", "paused"}
+
 func (o *Orchestrator) afterStatus(ctx context.Context, tx *core.Tx, t core.Thread, next string) error {
 	freesSlot := (t.Status == "running" || t.Status == "waiting") && next != "running" && next != "waiting"
 	if freesSlot {
 		tx.AfterCommit(func(ctx context.Context) { go o.StartQueued(context.WithoutCancel(ctx), t.UserID) })
+	}
+	if slices.Contains(stopsAsking, next) {
+		tx.NotifyProjectWaiting(t.ProjectID) // its notify_user requests are withdrawn (notify reconcile)
 	}
 	switch next {
 	case "done", "failed", "archived":

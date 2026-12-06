@@ -137,7 +137,8 @@ func (e *Engine) open(ctx context.Context, tx *core.Tx, userID, projectID string
 }
 
 // resolve closes the project's items that no longer wait on the user: cards and acceptances not in
-// open, notify_user requests the user answered in the chat (or whose conversation or thread ended).
+// open, notify_user requests the user answered in the chat (or whose conversation went away or thread
+// stopped: orchestrator stopsAsking).
 func (e *Engine) resolve(ctx context.Context, tx *core.Tx, userID, projectID string, open []item) error {
 	sources := make([]string, len(open))
 	for i, it := range open {
@@ -153,7 +154,7 @@ func (e *Engine) resolve(ctx context.Context, tx *core.Tx, userID, projectID str
 			NOT EXISTS (SELECT 1 FROM at_conversations c WHERE c.id = i.conversation_id)
 			OR EXISTS (SELECT 1 FROM at_messages m WHERE m.conversation_id = i.conversation_id AND m.role = 'user'
 				AND m.id > substr(i.source_id, 5)::bigint)
-			OR EXISTS (SELECT 1 FROM at_threads t WHERE t.id = i.thread_id AND t.status IN ('done', 'failed', 'archived'))
+			OR EXISTS (SELECT 1 FROM at_threads t WHERE t.id = i.thread_id AND t.status IN ('done', 'failed', 'archived', 'paused'))
 		ELSE NOT (i.source_id = ANY($2)) END
 		RETURNING i.collapse_key, old.status AS old`, projectID, sources).Scan(&gone).Error
 	if err != nil {
