@@ -21,6 +21,8 @@ const { text, error } = useText(raw);
 const { copy } = useCopy();
 
 const components = { pre: CodeBlock };
+// The outline is a sidebar on wide screens and folded above the text on narrow ones.
+const wide = window.matchMedia?.("(min-width: 1024px)").matches ?? true;
 // Title and outline; the rendered copy gets the same ids from decorateDoc.
 const doc = computed(() => (text.value === undefined ? undefined : anchorHeadings(markdownTree(text.value))));
 
@@ -41,7 +43,7 @@ watch(doc, async (d) => {
     <Loading v-else-if="!doc" class="h-full" />
     <div v-else class="mx-auto flex max-w-[1100px] flex-col gap-6 lg:flex-row-reverse lg:items-start">
       <nav v-if="doc.outline.length" :aria-label="$t('目录')" class="text-[13px] lg:sticky lg:top-6 lg:w-56 lg:shrink-0">
-        <details class="group rounded-lg border bg-panel p-3 lg:border-0 lg:bg-transparent lg:p-0" open>
+        <details class="group rounded-lg border bg-panel p-3 lg:border-0 lg:bg-transparent lg:p-0" :open="wide">
           <summary class="cursor-pointer font-medium text-muted-foreground lg:pointer-events-none lg:list-none">{{ $t("目录") }}</summary>
           <ol class="mt-2 flex flex-col gap-1">
             <li v-for="item in doc.outline" :key="item.id" :class="item.depth === 3 ? 'pl-3' : ''">
