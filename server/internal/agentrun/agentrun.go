@@ -25,9 +25,9 @@ import (
 
 // Errors the tools and REST map to an isError result / an HTTP status.
 var (
-	ErrUnknownAgent = errors.New("no role of that name")                       // 404 / tool error
-	ErrNoAgent      = errors.New("the definition has no such runtime agent")   // tool error
-	ErrFinal        = errors.New("the run has ended")                          // 409: message/cancel a final run
+	ErrUnknownAgent = errors.New("no role of that name")                     // 404 / tool error
+	ErrNoAgent      = errors.New("the definition has no such runtime agent") // tool error
+	ErrFinal        = errors.New("the run has ended")                        // 409: message/cancel a final run
 )
 
 // Actor is who acts on a run: the lead (tools) or the user (REST).

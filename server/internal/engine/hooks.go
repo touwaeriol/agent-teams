@@ -106,8 +106,8 @@ func (h *Hooks) NodeUpdated(ctx context.Context, userID, _ string) {
 	h.e.Runs.KickUser(ctx, userID)
 }
 
-// RolesSaved brings the user's staffed projects in line with the saved role templates.
-// A larger headcount frees slots for queued sub-agent runs.
+// RolesSaved syncs the coordinator and lead models with the saved role templates and retries
+// queued sub-agent runs (a role may have gained an agent that fits a node).
 func (h *Hooks) RolesSaved(ctx context.Context, userID string) error {
 	if err := h.e.Orch.RolesSaved(ctx, userID); err != nil {
 		return err

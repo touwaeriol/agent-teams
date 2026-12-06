@@ -51,37 +51,18 @@ func (w *staffWorld) tx(fn func(tx *Tx) error) {
 	}
 }
 
-func (w *staffWorld) ensure(roles ...store.Role) {
+// hire inserts project members <role>-1..<count> (thread_id NULL), as project staff was kept
+// before members became definitions; the rows stay as history the views still read.
+func (w *staffWorld) hire(r store.Role, count int) {
 	w.t.Helper()
-	hair := func(i int) *string { h := fmt.Sprintf("hair-%d", i); return &h }
 	w.tx(func(tx *Tx) error {
-		return EnsureStaff(w.ctx, tx, "p1", Staffing{Roles: roles, Nodes: w.nodes, Hair: hair})
+		for n := 1; n <= count; n++ {
+			if _, err := InsertEmployee(w.ctx, tx, NewEmployee{ProjectID: "p1", Name: fmt.Sprintf("%s-%d", r.Role, n), Role: r, InstanceNo: n}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
-}
-
-// rowVersions renders the project members' row versions (xmin): unchanged rows keep theirs.
-func (w *staffWorld) rowVersions() string {
-	w.t.Helper()
-	var v string
-	if err := w.s.Pool.Gorm(w.ctx).Raw(`SELECT string_agg(name || '@' || xmin::text, ' ' ORDER BY name) FROM at_employees
-		WHERE project_id = 'p1' AND thread_id IS NULL`).Scan(&v).Error; err != nil {
-		w.t.Fatal(err)
-	}
-	return v
-}
-
-// staff renders the project members as "name:active:node" sorted by name.
-func (w *staffWorld) staff() string {
-	w.t.Helper()
-	list, err := find[Employee](employees(w.ctx, w.s.Pool).Where("project_id = 'p1' AND thread_id IS NULL AND tier = 'member'").Order("name"))
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	out := make([]string, len(list))
-	for i, e := range list {
-		out[i] = fmt.Sprintf("%s:%v:%s", e.Name, e.Active, deref(e.NodeID))
-	}
-	return strings.Join(out, " ")
 }
 
 func (w *staffWorld) thread(title string) Thread {
@@ -106,56 +87,12 @@ func (w *staffWorld) task(t Thread, who, status string) {
 		VALUES ($1, 't' || (SELECT count(*) + 1 FROM at_tasks WHERE conversation_id = $1), $1, 'dev', 'dev', 'x', '[]', $2, $3)`, t.ID, status, who)
 }
 
-func member(role string, count int) store.Role {
-	return store.Role{Tier: "member", Role: role, Title: role, Runtime: "claude", Count: count}
+func member(role string) store.Role {
+	return store.Role{Tier: "member", Role: role, Title: role, Runtime: "claude"}
 }
 
 func lead() store.Role {
-	return store.Role{Tier: "lead", Role: "lead", Title: "组长", Runtime: "claude", Count: 1}
-}
-
-// TestEnsureStaff: members follow the template counts with a snapshot and palette hair, are
-// spread over the nodes (a role's members on different nodes, Codex only on isolated nodes),
-// and a second call changes nothing.
-func TestEnsureStaff(t *testing.T) {
-	w := newStaffWorld(t)
-	coder := member("coder", 1)
-	coder.Runtime = "codex"
-	reviewer := member("reviewer", 1)
-	ro := true
-	reviewer.ReadOnly = &ro
-	w.ensure(lead(), member("dev", 3), reviewer, coder)
-	want := "coder-1:true:n2 dev-1:true:n1 dev-2:true:n3 dev-3:true:n2 reviewer-1:true:n1"
-	if got := w.staff(); got != want {
-		t.Fatalf("staff\n got %s\nwant %s", got, want)
-	}
-	versions := w.rowVersions()
-	w.ensure(lead(), member("dev", 3), reviewer, coder)
-	if got := w.staff(); got != want {
-		t.Fatalf("second call changed staff: %s", got)
-	}
-	if got := w.rowVersions(); got != versions {
-		t.Fatalf("second call rewrote unchanged members:\n got %s\nwant %s", got, versions)
-	}
-	e, err := ProjectMemberByName(w.ctx, w.s.Pool, "p1", "dev-2")
-	if err != nil || e.InstanceNo != 2 || e.Spec.Role != "dev" || e.Look.Hair == nil || *e.Look.Hair != "hair-1" || e.ThreadID != nil {
-		t.Fatalf("dev-2 %+v %v", e, err)
-	}
-	if n, err := count(employees(w.ctx, w.s.Pool).Where("tier = 'lead'")); err != nil || n != 0 {
-		t.Fatalf("leads %d %v", n, err)
-	}
-}
-
-// TestEnsureStaffNoIsolatedNode: a Codex member without an isolated node stays without a node.
-func TestEnsureStaffNoIsolatedNode(t *testing.T) {
-	w := newStaffWorld(t)
-	w.nodes = w.nodes[:1]
-	coder := member("coder", 1)
-	coder.Runtime = "codex"
-	w.ensure(coder, member("dev", 1))
-	if got := w.staff(); got != "coder-1:true: dev-1:true:n1" {
-		t.Fatalf("staff %s", got)
-	}
+	return store.Role{Tier: "lead", Role: "lead", Title: "组长", Runtime: "claude"}
 }
 
 func (w *staffWorld) legacy(th Thread, name string) Employee {
@@ -163,7 +100,7 @@ func (w *staffWorld) legacy(th Thread, name string) Employee {
 	var e Employee
 	w.tx(func(tx *Tx) error {
 		var err error
-		e, err = InsertEmployee(w.ctx, tx, NewEmployee{ProjectID: "p1", ThreadID: &th.ID, Name: name, Role: member("dev", 1), InstanceNo: 2})
+		e, err = InsertEmployee(w.ctx, tx, NewEmployee{ProjectID: "p1", ThreadID: &th.ID, Name: name, Role: member("dev"), InstanceNo: 2})
 		return err
 	})
 	return e
@@ -175,7 +112,7 @@ func TestInstantiateThreadLeadOnly(t *testing.T) {
 	var made []Employee
 	w.tx(func(tx *Tx) error {
 		th, err := CreateThread(w.ctx, tx, NewThread{ProjectID: "p1", UserID: "u1", Title: "x",
-			Roles: []store.Role{lead(), member("dev", 2)}, OnlyRoles: []string{"dev"}})
+			Roles: []store.Role{lead(), member("dev")}, OnlyRoles: []string{"dev"}})
 		if err != nil {
 			return err
 		}
@@ -203,7 +140,7 @@ func TestInstantiateThreadLeadOnly(t *testing.T) {
 // member; in another thread (or a thread without one) it means the project's dev-1.
 func TestEmployeeByNamePrefersThreadOwn(t *testing.T) {
 	w := newStaffWorld(t)
-	w.ensure(member("dev", 1))
+	w.hire(member("dev"), 1)
 	a, b := w.thread("a"), w.thread("b")
 	old := w.legacy(a, "dev-1")
 	got, err := EmployeeByName(w.ctx, w.s.Pool, "p1", &a.ID, "dev-1")
@@ -230,7 +167,8 @@ func TestEmployeeByNamePrefersThreadOwn(t *testing.T) {
 // of its name is not one of them.
 func TestThreadParticipants(t *testing.T) {
 	w := newStaffWorld(t)
-	w.ensure(member("dev", 4), member("reviewer", 1))
+	w.hire(member("dev"), 4)
+	w.hire(member("reviewer"), 1)
 	a, b := w.thread("a"), w.thread("b")
 	w.task(b, "dev-1", "done")
 	rev, _ := ProjectMemberByName(w.ctx, w.s.Pool, "p1", "reviewer-1")
@@ -257,7 +195,7 @@ func TestThreadParticipants(t *testing.T) {
 // project member hidden by a legacy member of its name.
 func TestThreadWorkers(t *testing.T) {
 	w := newStaffWorld(t)
-	w.ensure(member("dev", 4))
+	w.hire(member("dev"), 4)
 	a, b := w.thread("a"), w.thread("b")
 	w.task(a, "dev-1", "done")
 	w.task(b, "dev-2", "running")
@@ -268,7 +206,7 @@ func TestThreadWorkers(t *testing.T) {
 	})
 	w.legacy(a, "dev-3")
 	w.task(a, "dev-3", "done")
-	w.ensure(member("dev", 1)) // dev-4 retires; it still worked in a
+	w.exec(`UPDATE at_employees SET active = false WHERE name = 'dev-4'`) // dev-4 retired; it still worked in a
 	list, err := ThreadWorkers(w.ctx, w.s.Pool, a.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -301,7 +239,7 @@ func names(t *testing.T, w *staffWorld, threadID string) string {
 // lead and legacy per-thread members) and marks only project members as staff (headcount).
 func TestEmployeeBriefsProjectWide(t *testing.T) {
 	w := newStaffWorld(t)
-	w.ensure(member("dev", 2))
+	w.hire(member("dev"), 2)
 	a, b := w.thread("a"), w.thread("b")
 	w.legacy(a, "dev-1")
 	w.legacy(b, "dev-1")
@@ -321,90 +259,14 @@ func TestEmployeeBriefsProjectWide(t *testing.T) {
 	}
 }
 
-// TestEnsureStaffSeveralRuntimes: a member on one of its role's runtimes keeps it (and its node
-// and /model pick) when the role gains another; dropping the member's runtime from the role moves
-// it to the role's first runtime without a node or /model pick.
-func TestEnsureStaffSeveralRuntimes(t *testing.T) {
-	w := newStaffWorld(t)
-	dev := member("dev", 1)
-	dev.Runtime, dev.Runtimes = "codex", []string{"codex"}
-	w.ensure(dev)
-	if err := w.s.Pool.Gorm(w.ctx).Exec(`UPDATE at_employees SET model = 'gpt-x' WHERE name = 'dev-1'`).Error; err != nil {
-		t.Fatal(err)
-	}
-	dev.Runtimes = []string{"claude", "codex"}
-	dev.Runtime = "claude"
-	w.ensure(dev)
-	e, err := ProjectMemberByName(w.ctx, w.s.Pool, "p1", "dev-1")
-	if err != nil || e.Runtime != "codex" || e.NodeID == nil || e.Model != "gpt-x" || len(e.Spec.Runtimes) != 2 {
-		t.Fatalf("kept runtime: %+v %v", e, err)
-	}
-	dev.Runtimes = []string{"claude"}
-	w.ensure(dev)
-	e, err = ProjectMemberByName(w.ctx, w.s.Pool, "p1", "dev-1")
-	if err != nil || e.Runtime != "claude" || e.Model != "" {
-		t.Fatalf("dropped runtime: %+v %v", e, err)
-	}
-}
-
-// TestEnsureStaffGrowReviewersAndHelpers: raising the reviewer (review gate, read-only) and helper
-// counts of an already staffed project from 1 to 3 adds <role>-2 and <role>-3 next to the
-// untouched <role>-1, each with its own instance number and palette hair, the template's gate and
-// read-only flag, and the role's members on different nodes; lowering them back to 1 retires
-// <role>-2 and <role>-3 and keeps <role>-1.
-func TestEnsureStaffGrowReviewersAndHelpers(t *testing.T) {
-	w := newStaffWorld(t)
-	ro := true
-	reviewer := func(n int) store.Role {
-		r := member("reviewer", n)
-		r.ReadOnly = &ro
-		return r
-	}
-	w.ensure(lead(), member("dev", 1), reviewer(1), member("helper", 1))
-	rev1, _ := ProjectMemberByName(w.ctx, w.s.Pool, "p1", "reviewer-1")
-	w.ensure(lead(), member("dev", 1), reviewer(3), member("helper", 3))
-	for _, role := range []string{"reviewer", "helper"} {
-		nodes := map[string]bool{}
-		for n := 1; n <= 3; n++ {
-			name := fmt.Sprintf("%s-%d", role, n)
-			e, err := ProjectMemberByName(w.ctx, w.s.Pool, "p1", name)
-			if err != nil || !e.Active || e.InstanceNo != n || e.Look.Hair == nil || *e.Look.Hair != fmt.Sprintf("hair-%d", n-1) || e.NodeID == nil {
-				t.Fatalf("%s %+v %v", name, e, err)
-			}
-			if role == "reviewer" && (e.Spec.ReadOnly == nil || !*e.Spec.ReadOnly) {
-				t.Fatalf("%s lost the reviewer template: %+v", name, e.Spec)
-			}
-			nodes[*e.NodeID] = true
-		}
-		if len(nodes) != 3 {
-			t.Fatalf("%s members share nodes: %v (%s)", role, nodes, w.staff())
-		}
-	}
-	if again, _ := ProjectMemberByName(w.ctx, w.s.Pool, "p1", "reviewer-1"); again.ID != rev1.ID || deref(again.NodeID) != deref(rev1.NodeID) {
-		t.Fatalf("reviewer-1 was replaced or moved: %+v → %+v", rev1, again)
-	}
-	w.ensure(lead(), member("dev", 1), reviewer(1), member("helper", 1))
-	active := func() string {
-		var names []string
-		if err := w.s.Pool.Gorm(w.ctx).Raw(`SELECT name FROM at_employees WHERE project_id = 'p1' AND thread_id IS NULL
-			AND tier = 'member' AND active ORDER BY name`).Scan(&names).Error; err != nil {
-			t.Fatal(err)
-		}
-		return strings.Join(names, " ")
-	}
-	if got := active(); got != "dev-1 helper-1 reviewer-1" {
-		t.Fatalf("after shrink: %s", got)
-	}
-}
-
 // TestEmployeeBriefModel: a brief names the agent and model the employee runs (Model): its
 // agent's model, under the project setting, under /model; a copy from before roles had several
 // runtimes runs the employee's runtime.
 func TestEmployeeBriefModel(t *testing.T) {
 	w := newStaffWorld(t)
-	dev := member("dev", 1)
+	dev := member("dev")
 	dev.Agents = []store.RoleAgent{{ID: "claude", Runtime: "claude", Model: "opus", Enabled: true}, {ID: "fast", Runtime: "claude", Model: "sonnet", Enabled: true}}
-	w.ensure(dev)
+	w.hire(dev, 1)
 	brief := func() string {
 		t.Helper()
 		e, err := ProjectMemberByName(w.ctx, w.s.Pool, "p1", "dev-1")

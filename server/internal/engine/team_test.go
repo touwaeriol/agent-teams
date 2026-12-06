@@ -10,19 +10,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// setRoleCount changes how many members a role template counts (the project's staff).
-func (tm *team) setRoleCount(t *testing.T, role string, n int) {
-	t.Helper()
-	var roles struct{ Roles []store.Role }
-	tm.b.must(200, "GET", "/api/roles", nil, &roles)
-	for i := range roles.Roles {
-		if roles.Roles[i].Role == role {
-			roles.Roles[i].Count = n
-		}
-	}
-	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": roles.Roles}, nil)
-}
-
 // sql runs a statement on the test database.
 func (tm *team) sql(t *testing.T, stmt string, args ...any) {
 	t.Helper()

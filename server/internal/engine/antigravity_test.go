@@ -31,7 +31,7 @@ func TestAntigravityNeedsAReadyNode(t *testing.T) {
 		case r.Tier != "member":
 			r.NodeIDs = []string{bare.Node.ID}
 		case r.Role == "dev":
-			r.Count, r.Runtime, r.Runtimes, r.Model = 1, "antigravity", []string{"antigravity"}, ""
+			r.Runtime, r.Runtimes, r.Model = "antigravity", []string{"antigravity"}, ""
 		}
 	}
 	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": roles.Roles}, nil)
@@ -74,7 +74,7 @@ func TestAntigravityRuntimeStatus(t *testing.T) {
 	tm.b.must(200, "GET", "/api/roles", nil, &roles)
 	for i := range roles.Roles {
 		if r := &roles.Roles[i]; r.Tier == "member" && r.Role == "dev" {
-			r.Count, r.Runtime, r.Runtimes, r.Model = 1, "antigravity", []string{"antigravity"}, ""
+			r.Runtime, r.Runtimes, r.Model = "antigravity", []string{"antigravity"}, ""
 		}
 	}
 	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": roles.Roles}, nil)

@@ -21,7 +21,7 @@ type yamlRole struct {
 	Agents          []yamlAgent       `yaml:"agents,omitempty"` // agent configurations; replace type/types/models/model/nodes
 	Types           []string          `yaml:"types,omitempty"`  // several runtimes (claude_code, codex…); replaces type
 	Models          map[string]string `yaml:"models,omitempty"` // the model of each further type, by type
-	Count           int               `yaml:"count,omitempty"`
+	Count           int               `yaml:"count,omitempty"`  // retired headcount: read (older YAML) and ignored
 	Node            string            `yaml:"node,omitempty"`
 	Nodes           []string          `yaml:"nodes,omitempty"`
 	Description     string            `yaml:"description,omitempty"`
@@ -240,7 +240,7 @@ func unlessDefault(v *bool, def bool) *bool {
 }
 
 func fromYAMLRole(y yamlRole, tier, key string, nodeIDs map[string]string, report *[]string) store.Role {
-	r := store.Role{Tier: tier, Role: first(y.Role, key), Title: y.Title, Runtime: runtimeOf(y.Type), Count: y.Count,
+	r := store.Role{Tier: tier, Role: first(y.Role, key), Title: y.Title, Runtime: runtimeOf(y.Type),
 		Runtimes: runtimesOf(y.Types), Models: modelsFromYAML(y.Models),
 		Description: y.Description, Instructions: y.Instructions, Model: y.Model, Effort: y.Effort,
 		PermissionMode: yamlMode(y), CanDelegate: y.CanDelegate, ReadOnly: yamlReadOnly(y, tier),
@@ -302,10 +302,10 @@ func ToYAML(roles []store.Role, nodeNames map[string]string) (string, error) {
 		y := toYAMLRole(r, nodeNames)
 		switch r.Tier {
 		case Coordinator:
-			y.Role, y.Count = "", 0
+			y.Role = ""
 			team.Coordinator = &y
 		case Lead:
-			y.Role, y.Count = "", 0
+			y.Role = ""
 			team.Lead = &y
 		default:
 			team.Members = append(team.Members, y)
@@ -329,7 +329,7 @@ func yamlModeOf(r store.Role) string {
 }
 
 func toYAMLRole(r store.Role, nodeNames map[string]string) yamlRole {
-	y := yamlRole{Role: r.Role, Title: r.Title, Type: runtimes.Of(r.Runtime).YAMLType, Count: r.Count, Description: r.Description,
+	y := yamlRole{Role: r.Role, Title: r.Title, Type: runtimes.Of(r.Runtime).YAMLType, Description: r.Description,
 		Instructions: r.Instructions, Model: r.Model, Effort: r.Effort, PermissionMode: yamlModeOf(r),
 		CanDelegate: r.CanDelegate, AllowedTools: r.AllowedTools, DisallowedTools: r.DisallowedTools, BuiltinTools: builtinToYAML(r.BuiltinTools),
 		Sandbox: r.Sandbox, MaxTurns: r.MaxTurns, TaskKinds: r.TaskKinds, Skills: r.Skills, McpServers: r.McpServers,

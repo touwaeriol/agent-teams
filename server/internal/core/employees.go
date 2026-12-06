@@ -93,12 +93,6 @@ func ThreadTeam(ctx context.Context, q DB, t Thread) ([]Employee, error) {
 	return find[Employee](g.Order(participantOrder))
 }
 
-// ProjectMembers lists a project's active members (staff shared by every thread).
-func ProjectMembers(ctx context.Context, q DB, projectID string) ([]Employee, error) {
-	return find[Employee](employees(ctx, q).Where("project_id = ? AND thread_id IS NULL AND tier = 'member' AND active", projectID).
-		Order("role, instance_no"))
-}
-
 // ProjectEmployees lists every active employee of a project.
 func ProjectEmployees(ctx context.Context, q DB, projectID string) ([]Employee, error) {
 	return find[Employee](employees(ctx, q).Where("project_id = ? AND active", projectID).Order("created_at"))
@@ -153,7 +147,7 @@ func agentOf(r store.Role) string {
 }
 
 // InstantiateThread creates the thread's lead (lead-<no>) from the roles snapshot; members are
-// project staff (EnsureStaff), not created per thread.
+// only definitions (spawn_agent starts a run of a role), not employees.
 func InstantiateThread(ctx context.Context, tx *Tx, t Thread, hair func(i int) *string) ([]Employee, error) {
 	for _, r := range t.RolesSnapshot {
 		if r.Tier != "lead" {
