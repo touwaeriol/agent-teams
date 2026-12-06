@@ -175,7 +175,7 @@ const upgrade = useAction((mode: "wait_idle" | "now" | "cancel") => nodeActions.
         <span v-else-if="usage[row.key]?.kind === 'pending'" class="text-[11px] text-muted-foreground">{{ $t("余量获取中…") }}</span>
       </div>
     </div>
-    <NodeSessions v-if="node.online" :node-id="node.id" />
+    <NodeSessions v-if="node.online" :node-id="node.id" :runtimes="rows.map((r) => r.key)" />
     <NodeSettings v-model:open="configuring" :node="node" />
   </Card>
 </template>

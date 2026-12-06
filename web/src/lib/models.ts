@@ -59,6 +59,7 @@ interface ScopedRole {
   runtimes?: string[] | null;
   models?: Record<string, string> | null;
   model?: string;
+  agents?: { runtime: string; model?: string; enabled: boolean }[] | null;
   title?: string;
   role?: string;
 }
@@ -92,10 +93,12 @@ export function scopeRoles<R extends ScopedRole>(roles: R[], field: ProjectField
 export function roleModelNames(roles: ScopedRole[], field: ProjectField): string[] {
   const out: string[] = [];
   for (const r of scopeRoles(roles, field)) {
-    const runtime = field === "coordinator" ? (r.runtime as Runtime) || "claude" : field;
-    const m = scopedModel(r, runtime);
-    const name = m ? modelName(m) : builtinName(runtime);
-    if (!out.includes(name)) out.push(name);
+    const rts = field === "coordinator" ? (runtimesOf(r) as Runtime[]) : [field];
+    for (const runtime of rts) {
+      const m = scopedModel(r, runtime);
+      const name = m ? modelName(m) : builtinName(runtime);
+      if (!out.includes(name)) out.push(name);
+    }
   }
   return out;
 }
@@ -103,6 +106,10 @@ export function roleModelNames(roles: ScopedRole[], field: ProjectField): string
 /** A role's runtimes (the old single runtime when it has no list). */
 /** Every runtime (agent) a role may run on, its first runtime first (server Role.RuntimeList). */
 export function runtimesOf(r: ScopedRole): string[] {
+  if (r.agents?.length) {
+    const on = r.agents.filter((a) => a.enabled);
+    return [...new Set((on.length ? on : r.agents).map((a) => a.runtime))];
+  }
   const one = r.runtime || "claude";
   const list = r.runtimes ?? [];
   return list.length === 0 || (list.length === 1 && list[0] !== one) ? [one] : list;
@@ -110,6 +117,11 @@ export function runtimesOf(r: ScopedRole): string[] {
 
 /** A role's model for one of its runtimes: model for the first, models[rt] for the others. */
 export function scopedModel(r: ScopedRole, runtime: string): string | undefined {
+  if (r.agents?.length) {
+    const on = r.agents.filter((a) => a.enabled && a.runtime === runtime);
+    const hit = on[0] ?? r.agents.find((a) => a.runtime === runtime);
+    return hit?.model ?? undefined;
+  }
   return runtime === runtimesOf(r)[0] ? r.model : (r.models?.[runtime] ?? undefined);
 }
 

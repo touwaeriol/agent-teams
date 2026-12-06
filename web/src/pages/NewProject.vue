@@ -97,11 +97,10 @@ const chips = computed(() => teamChips(roles.data.value?.roles ?? []));
           {{ $t("项目团队") }}
           <template #action><RouterLink to="/settings/team" class="text-[13px] underline-offset-2 hover:underline">{{ $t("编辑岗位模板") }}</RouterLink></template>
         </CardTitle>
-        <p class="text-[13px] text-muted-foreground">{{ $t("项目按这里的岗位编制配成员，所有讨论串共用；每个讨论串只多一个组长。") }}</p>
+        <p class="text-[13px] text-muted-foreground">{{ $t("每个讨论串配一个组长，组长按需从下面的岗位定义启动子代理。") }}</p>
         <div class="flex flex-wrap gap-2">
           <span v-for="r in chips" :key="r.name" class="flex h-[34px] items-center gap-2 rounded-lg border bg-background px-3 text-[13px]">
             {{ r.name }}
-            <span class="text-muted-foreground">× {{ r.n }}</span>
             <span class="text-[11px] text-muted-foreground">{{ r.kind }}</span>
           </span>
         </div>

@@ -63,7 +63,6 @@ export function officeRoster(s: Pick<OfficeSnapshot, "employees" | "last_event_i
 }
 
 export interface StaffSummary {
-  headcount: number;
   working: number;
   idle: number;
   threads: number;
@@ -72,21 +71,19 @@ export interface StaffSummary {
 const RUNNING_THREAD = new Set(["running", "waiting", "review", "paused"]);
 
 /**
- * The office top bar (shared-members.md §9): headcount = the project's members (the coordinator
- * and the leads are management, not counted); working = members holding a task; threads = threads
- * under way (queued ones not yet).
+ * The office top bar: working = project-level members holding a task; idle = the rest;
+ * threads = threads under way (queued ones not yet).
  */
-/** Headcount member: a project-level member (older snapshots without `staff`: any member). */
 export const isStaff = (e: Pick<OfficeEmployee, "tier" | "staff">): boolean => e.tier === "member" && e.staff !== false;
 
 export function staffSummary(employees: OfficeEmployee[], statuses: Map<string, EmployeeStatus>, threads: { status: string }[]): StaffSummary {
   const members = employees.filter(isStaff);
   const working = members.filter((e) => Boolean((statuses.get(e.id) ?? e.status)?.task_id)).length;
-  return { headcount: members.length, working, idle: members.length - working, threads: threads.filter((t) => RUNNING_THREAD.has(t.status)).length };
+  return { working, idle: members.length - working, threads: threads.filter((t) => RUNNING_THREAD.has(t.status)).length };
 }
 
 export function staffSummaryText(s: StaffSummary): string {
-  return $t("编制 {headcount} 人 · 干活 {working} · 空闲 {idle} · 讨论串 {threads} 个进行中", { headcount: s.headcount, working: s.working, idle: s.idle, threads: s.threads });
+  return $t("干活 {working} · 空闲 {idle} · 讨论串 {threads} 个进行中", { working: s.working, idle: s.idle, threads: s.threads });
 }
 
 export function toOfficeThreads(threads: ThreadView[]): OfficeThread[] {
