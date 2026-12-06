@@ -122,9 +122,9 @@ func TestRelayOps(t *testing.T) {
 	if err != nil || again.SHA != "" {
 		t.Fatalf("second merge: %+v %v", again, err)
 	}
-	files, err := r.Compare(ctx, f.repo, "main", "thread/1-x", 10)
-	if err != nil || len(files) != 1 || files[0] != "b.txt" {
-		t.Fatalf("compare: %v %v", files, err)
+	files, truncated, err := r.Compare(ctx, f.repo, "main", "thread/1-x", 10)
+	if err != nil || truncated || len(files) != 1 || files[0].Filename != "b.txt" || files[0].Status != "added" || files[0].Additions != 1 {
+		t.Fatalf("compare: %+v %v %v", files, truncated, err)
 	}
 	// Conflict: two branches edit a.txt differently.
 	gittest.Git(t, work, "checkout", "-qb", "x", "main")

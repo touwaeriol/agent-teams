@@ -417,26 +417,27 @@ func (g *GitHub) RefSHA(ctx context.Context, r Repo, branch string) (string, err
 // MaxCompareFiles caps the file list Compare returns.
 const MaxCompareFiles = 200
 
+// CompareFile is one changed file returned by Compare.
+type CompareFile = gitrelay.CompareFile
+
 // Compare lists the files changed between two commits (GitHub compare, base...head), at most
-// MaxCompareFiles of them.
-func (g *GitHub) Compare(ctx context.Context, r Repo, base, head string) ([]string, error) {
+// MaxCompareFiles of them, and reports whether the list was truncated.
+func (g *GitHub) Compare(ctx context.Context, r Repo, base, head string) ([]CompareFile, bool, error) {
 	if r.git != nil {
-		files, err := g.relay().Compare(ctx, *r.git, base, head, MaxCompareFiles)
-		return files, relayErr(err)
+		files, truncated, err := g.relay().Compare(ctx, *r.git, base, head, MaxCompareFiles)
+		return files, truncated, relayErr(err)
 	}
 	var out struct {
-		Files []struct {
-			Filename string `json:"filename"`
-		} `json:"files"`
+		Files []CompareFile `json:"files"`
 	}
 	if _, err := g.call(ctx, r, http.MethodGet, "/compare/"+url.PathEscape(base)+"..."+url.PathEscape(head), nil, &out); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	files := make([]string, 0, min(len(out.Files), MaxCompareFiles))
-	for _, f := range out.Files[:min(len(out.Files), MaxCompareFiles)] {
-		files = append(files, f.Filename)
-	}
-	return files, nil
+	truncated := len(out.Files) > MaxCompareFiles
+	n := min(len(out.Files), MaxCompareFiles)
+	files := make([]CompareFile, n)
+	copy(files, out.Files[:n])
+	return files, truncated, nil
 }
 
 // Ahead counts how many commits head has beyond base (GitHub compare ahead_by, or git rev-list).
