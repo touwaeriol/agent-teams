@@ -57,7 +57,7 @@ export function hiddenTools(r: Parameters<typeof toolGroups>[0], caps: RuntimeIn
 }
 
 /** A read-only or platform-only role keeps those limits whatever is checked. */
-export const fixedToolLimits = (r: Pick<RoleView, "tier" | "read_only"> & PlatformOnlyOf) => !canWrite(r);
+export const fixedToolLimits = (r: Pick<RoleView, "read_only"> & PlatformOnlyOf) => !canWrite(r);
 
 /** What the mode does, one line. */
 export const MODE_HINT: Record<BuiltinMode, string> = {

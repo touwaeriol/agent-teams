@@ -33,16 +33,17 @@ export function countText(r: Pick<RoleView, "tier" | "count">): string {
 /** The built-in roles (coordinator, lead): every project needs exactly one of each, so they cannot be deleted. */
 export const isBuiltinRole = (r: Pick<RoleView, "tier">): boolean => r.tier !== "member";
 
-/** Read-only role: read_only, omitted = the tier's default (the lead read-only, others not; api.md §2 RoleView). */
-export function isReadOnly(r: Pick<RoleView, "tier" | "read_only">): boolean {
-  return r.read_only ?? r.tier === "lead";
+/** Read-only role, omitted = false (api.md §2 RoleView); the lead's template has it on by default. */
+export function isReadOnly(r: Pick<RoleView, "read_only">): boolean {
+  return r.read_only ?? false;
 }
 
-/** platform_only: only the platform's tools, no built-in file / command tools, no repo credentials; omitted = the coordinator only. */
-export type PlatformOnlyOf = Pick<RoleView, "tier"> & { platform_only?: boolean | null };
+/** platform_only: only the platform's tools, no built-in file / command tools, no repo credentials;
+ * omitted = false; the coordinator's template has it on by default. */
+export type PlatformOnlyOf = { platform_only?: boolean | null };
 
 export function isPlatformOnly(r: PlatformOnlyOf): boolean {
-  return r.platform_only ?? r.tier === "coordinator";
+  return r.platform_only ?? false;
 }
 
 type RuleOf = Pick<RoleView, "tier" | "runtime" | "sandbox" | "read_only"> & PlatformOnlyOf & Partial<Pick<RoleView, "runtimes" | "agents">>;
@@ -104,10 +105,10 @@ export function permissionHint(r: Pick<RoleView, "permission_mode" | "runtime"> 
 }
 
 /** The role has built-in file / command tools that can write (neither platform-only nor read-only): only then its permission mode matters. */
-export const canWrite = (r: Pick<RoleView, "tier" | "read_only"> & PlatformOnlyOf): boolean => !isPlatformOnly(r) && !isReadOnly(r);
+export const canWrite = (r: Pick<RoleView, "read_only"> & PlatformOnlyOf): boolean => !isPlatformOnly(r) && !isReadOnly(r);
 
 /** Whether any writing role asks for permission (only then approval routing matters). */
-export function usesAsk(list: (Pick<RoleView, "tier" | "permission_mode" | "read_only"> & PlatformOnlyOf)[]): boolean {
+export function usesAsk(list: (Pick<RoleView, "permission_mode" | "read_only"> & PlatformOnlyOf)[]): boolean {
   return list.some((r) => canWrite(r) && permissionMode(r) === "ask");
 }
 

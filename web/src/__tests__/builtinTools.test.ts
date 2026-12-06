@@ -154,7 +154,7 @@ describe("BuiltinToolsField", () => {
       const { w } = await mountModel(BuiltinToolsField, role(over));
       expect(w.find("[data-fixed-limits]").exists()).toBe(false);
     }
-    for (const over of [{ read_only: true }, { tier: "lead" as const }, { tier: "coordinator" as const }, { platform_only: true }]) {
+    for (const over of [{ read_only: true }, { tier: "lead" as const, read_only: true }, { tier: "coordinator" as const, platform_only: true }, { platform_only: true }]) {
       const { w } = await mountModel(BuiltinToolsField, role(over));
       expect(w.get("[data-fixed-limits]").text()).toContain("只读或只用平台工具的限制优先，勾选写工具无效");
     }

@@ -181,7 +181,7 @@ describe("Servers page", () => {
 
 describe("Servers page: role templates", () => {
   const roles = { roles: [
-    { role: "coordinator", title: "统筹", tier: "coordinator" },
+    { role: "coordinator", title: "统筹", tier: "coordinator", platform_only: true },
     { role: "dev", title: "开发", tier: "member", read_only: false },
     { role: "qa", title: "测试", tier: "member", read_only: false },
     { role: "review", title: "审查", tier: "member", read_only: true },
@@ -250,13 +250,13 @@ describe("ServersSection", () => {
     expect(await bodyOf(calls(spy, "PUT", /servers$/)[1])).toEqual({ servers: [{ server_id: "srv_1", roles: ["dev"] }, { server_id: "srv_2", roles: [] }] });
   });
 
-  it("notes a ticked lead by its role template: read-only by default, able to log in once that is off", async () => {
+  it("notes a ticked lead by its role template: read-only, able to log in once that is off", async () => {
     const granted = { ...view, servers: [{ server: prod, roles: ["lead"] }] };
     const routes = (lead: Record<string, unknown>): Route[] => [
       ["GET", /\/api\/projects\/p1\/servers$/, granted], ["GET", /server-audit$/, { items: [], next_cursor: null }], ["GET", /threads$/, []],
       ["GET", /\/api\/roles$/, { roles: [{ role: "lead", title: "组长", tier: "lead", ...lead }], warnings: [] }],
     ];
-    api(routes({}));
+    api(routes({ read_only: true }));
     let w = mountWith(ServersSection, { projectId: "p1" });
     await flushPromises();
     expect(w.get("[data-grant-note]").text()).toBe("组长：只读或只用平台工具的岗位执行不了 ssh，要用服务器请先关掉。");

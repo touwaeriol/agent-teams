@@ -14,8 +14,8 @@ import RoleCard from "@/pages/settings/team/RoleCard.vue";
 import RoleDialog from "@/pages/settings/team/RoleDialog.vue";
 
 const base = newRole([], "#111");
-const coord: RoleView = { ...base, tier: "coordinator", role: "coordinator", title: "统筹" };
-const lead: RoleView = { ...base, tier: "lead", role: "lead", title: "组长" };
+const coord: RoleView = { ...base, tier: "coordinator", role: "coordinator", title: "统筹", platform_only: true };
+const lead: RoleView = { ...base, tier: "lead", role: "lead", title: "组长", read_only: true };
 const dev: RoleView = { ...base, role: "dev", title: "开发" };
 const review: RoleView = { ...base, role: "review", title: "审查员", read_only: true };
 

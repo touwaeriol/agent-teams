@@ -114,8 +114,8 @@ describe("access log", () => {
 });
 
 describe("role template servers", () => {
-  const coord = { ...newRole([], "#000"), tier: "coordinator" as const, role: "coordinator", title: "统筹" };
-  const lead = { ...newRole([], "#000"), tier: "lead" as const, role: "lead", title: "组长" };
+  const coord = { ...newRole([], "#000"), tier: "coordinator" as const, role: "coordinator", title: "统筹", platform_only: true };
+  const lead = { ...newRole([], "#000"), tier: "lead" as const, role: "lead", title: "组长", read_only: true };
   const dev = { ...newRole([], "#000"), role: "dev", title: "开发" };
   const review = { ...dev, role: "review", title: "审查", read_only: true };
   const flagged = { ...dev, role: "ro", title: "只读", read_only: true };
@@ -127,8 +127,8 @@ describe("role template servers", () => {
   it("notes a built-in role that can reach servers and a role that cannot run ssh", () => {
     expect(serverNote(dev)).toBe("");
     expect(serverNote(review)).toContain("执行不了 ssh");
-    expect(serverNote(coord)).toContain("执行不了 ssh"); // platform-only by default
-    expect(serverNote(lead)).toContain("执行不了 ssh"); // read-only by default
+    expect(serverNote(coord)).toContain("执行不了 ssh"); // its default template
+    expect(serverNote(lead)).toContain("执行不了 ssh"); // its default template
     expect(serverNote({ ...coord, platform_only: false })).toContain("能直接登录服务器");
     expect(serverNote({ ...lead, read_only: false })).toContain("能直接登录服务器");
     expect(serverNote({ ...dev, platform_only: true })).toContain("执行不了 ssh");
