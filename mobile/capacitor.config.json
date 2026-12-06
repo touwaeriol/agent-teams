@@ -13,6 +13,7 @@
   },
   "ios": {
     "contentInset": "never",
+    "scrollEnabled": false,
     "limitsNavigationsToAppBoundDomains": false
   },
   "plugins": {
