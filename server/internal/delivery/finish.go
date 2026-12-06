@@ -206,13 +206,20 @@ func (e *Engine) finishEscalate() time.Duration {
 }
 
 // LeadTurnEnded runs in the transaction of a lead's turn_ended (after its final reply was
-// recorded): an end requested in this turn (done_pending_at) is settled (settleEnd).
+// recorded): an end requested in this turn (done_pending_at) is settled (settleEnd); a reminder
+// held back during the turn (nudgeEarly) is looked at again once it commits (Kick).
 func (e *Engine) LeadTurnEnded(ctx context.Context, tx *core.Tx, threadID string) error {
 	t, err := core.LockThread(ctx, tx, threadID)
-	if err != nil || t.DonePendingAt == nil {
+	if err != nil {
 		return ignoreMissing(err)
 	}
-	return e.settleEnd(ctx, tx, t)
+	if t.DonePendingAt != nil {
+		return e.settleEnd(ctx, tx, t)
+	}
+	if t.Active() && watched(t) && t.FinishNudgedAt == nil {
+		tx.AfterCommit(e.Kick)
+	}
+	return nil
 }
 
 // FinishCalled requests the end after the lead called finish (in its own transaction, after the
@@ -293,6 +300,9 @@ func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread, ciPass
 	case blocker != "" || !watched(t):
 		return e.clearReady(ctx, tx, t)
 	case t.FinishNudgedAt == nil:
+		if early, err := e.nudgeEarly(ctx, tx, t); err != nil || early {
+			return err // LeadTurnEnded looks again once the turn is over
+		}
 		if err := core.UpdateThread(ctx, tx, t.ID, map[string]any{"finish_nudged_at": gorm.Expr("now()")}); err != nil {
 			return err
 		}
@@ -311,6 +321,16 @@ func (e *Engine) readyTx(ctx context.Context, tx *core.Tx, t core.Thread, ciPass
 	}
 	mins := max(int(e.finishEscalate()/time.Minute), 1)
 	return e.orch.ReportUp(ctx, tx, t, "等组长收尾", fmt.Sprintf(stalledFinish, t.No, mins))
+}
+
+// nudgeEarly reports a reminder that would come too early: the lead is in a turn (it may still
+// start work, and a message queued behind the turn reads stale), or a run's result has not reached
+// it yet (its delivery wakes the lead).
+func (e *Engine) nudgeEarly(ctx context.Context, tx *core.Tx, t core.Thread) (bool, error) {
+	if inTurn, err := e.leadInTurn(ctx, tx, t); err != nil || inTurn {
+		return inTurn, err
+	}
+	return core.RunsUndelivered(ctx, tx, t.UserID, t.ID)
 }
 
 // watched reports a thread whose wrap-up the platform follows (reminders, escalation): one with

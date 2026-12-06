@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 )
 
@@ -27,8 +28,14 @@ type acceptCase struct {
 // review by itself, as in production: the tests below run Accept's background merge next to it.
 func newAcceptCase(t *testing.T, policy, status string) *acceptCase {
 	t.Helper()
+	return newAcceptCaseWith(t, policy, status, nil)
+}
+
+// newAcceptCaseWith is newAcceptCase on an engine tune adjusts before it starts.
+func newAcceptCaseWith(t *testing.T, policy, status string, tune func(*engine.Engine)) *acceptCase {
+	t.Helper()
 	gh, ghSrv := newFakeGitHub(t)
-	w := newWorld(t, ghSrv)
+	w := newWorldWith(t, ghSrv, tune)
 	w.signUp("admin-placeholder@example.com")
 	b := w.signUp("accept@example.com")
 	var node nodeCreated

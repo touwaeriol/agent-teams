@@ -9,6 +9,7 @@ import (
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -517,17 +518,19 @@ func TestMergedThenRunDoesNotEnd(t *testing.T) {
 	if err := c.w.e.Delivery.GitHubEvent(c.w.ctx, "pull_request", payload); err != nil {
 		t.Fatal(err)
 	}
-	if th := c.row(t); th.Status == "done" || th.DonePendingAt != nil || th.PRState != "merged" || th.FinishNudgedAt == nil {
+	if th := c.row(t); th.Status == "done" || th.DonePendingAt != nil || th.PRState != "merged" || th.FinishNudgedAt != nil {
 		t.Fatalf("merged in the lead's turn: %s pending %v %q ready %v", th.Status, th.DonePendingAt, th.PRState, th.FinishNudgedAt)
 	}
 	run := spawned(t, lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "补文档"}))
 	finalReply(lead, "PR 合并了，补派了文档任务")
-	eventually(t, "ready mark dropped", func() bool { return c.row(t).FinishNudgedAt == nil })
 	c.stays(t, "running", 800*time.Millisecond)
+	if n := countMessages(t, c.w, c.thread.ID, readyLike); n != 0 {
+		t.Fatalf("reminded with a run open: %d", n)
+	}
 	turnStarted(lead)
 	lead.mustCall("cancel_agent", map[string]any{"handle": run, "reason": "文档写好了"})
 	finalReply(lead, "文档写好了")
-	c.reminded(t, 2)
+	c.reminded(t, 1)
 	c.stays(t, "running", time.Second)
 	finishInTurn(t, lead, "总结", "最终汇报：都合并了", c.status(t))
 }
@@ -659,4 +662,86 @@ func TestEndNoteSurvivesDeadlock(t *testing.T) {
 	c.waitFor(t, "done", func(v core.ThreadView) bool { return v.Status == "done" })
 	eventually(t, "coordinator note after the deadlock", func() bool { return strings.HasSuffix(doneNote(t, c.w, c.thread.ProjectID), "] 购物车做完了") })
 	<-replied
+}
+
+// newQuietEndCase is newEndCase whose merge loop runs only when kicked (open_pr, a turn's end):
+// no periodic pass hides what a kick does or does not do.
+func newQuietEndCase(t *testing.T) (*acceptCase, *fakeAgent) {
+	t.Helper()
+	c := newAcceptCaseWith(t, "pr", "running", func(e *engine.Engine) { e.Delivery.PollInterval = time.Hour })
+	lead, _ := expectOpen(t, c.w, c.n, "lead-1")
+	c.update(t, map[string]any{"summary": "总结"})
+	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}})
+	return c, lead
+}
+
+// noReminder fails when the lead got a "可以收尾" reminder while the thread stays in status.
+func (c *acceptCase) noReminder(t *testing.T, status, why string) {
+	t.Helper()
+	c.stays(t, status, 800*time.Millisecond)
+	if n := countMessages(t, c.w, c.thread.ID, readyLike); n != 0 {
+		t.Fatalf("reminded %s: %d", why, n)
+	}
+}
+
+// TestNoReminderInOpenPRTurn (#123): open_pr passing its checks in the lead's turn does not
+// remind it then (it spawns a run in that turn), nor when that turn ends with the run open, nor
+// while the run's result is on its way and in the turn it wakes; the end of that turn does.
+func TestNoReminderInOpenPRTurn(t *testing.T) {
+	c, lead := newQuietEndCase(t)
+	turnStarted(lead)
+	c.update(t, map[string]any{"status": "review"})
+	c.w.e.Delivery.Kick(c.w.ctx) // what open_pr does
+	c.noReminder(t, "review", "in the open_pr turn")
+	run := spawned(t, lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "合并、部署"}))
+	finalReply(lead, "a1 在做合并和部署")
+	c.noReminder(t, "review", "with a run open")
+	turnStarted(lead)
+	lead.mustCall("cancel_agent", map[string]any{"handle": run, "reason": "做完了"})
+	finalReply(lead, "等 a1 的结果")
+	c.noReminder(t, "review", "before the run's result reached the lead")
+	lead.expectSend("[Agent a1")
+	turnStarted(lead)
+	c.w.e.Delivery.Kick(c.w.ctx) // a merge loop pass in the woken turn
+	c.noReminder(t, "review", "in the turn the result woke")
+	finalReply(lead, "收到结果")
+	c.reminded(t, 1)
+}
+
+// TestFinishInResultTurnNotReminded (#123): a run's result wakes the lead after its PR was
+// merged; no reminder comes in that turn, the lead finishes in it and the thread ends after it.
+func TestFinishInResultTurnNotReminded(t *testing.T) {
+	c, lead := newQuietEndCase(t)
+	run := spawned(t, lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "合并 PR"}))
+	c.update(t, map[string]any{"status": "review"})
+	c.set(func(gh *fakeGitHub) { gh.pulls["o/r#"+itoa(c.pr)].merged = true })
+	payload, _ := json.Marshal(map[string]any{"action": "closed", "pull_request": map[string]any{"html_url": prURL("o/r", c.pr), "merged": true}})
+	if err := c.w.e.Delivery.GitHubEvent(c.w.ctx, "pull_request", payload); err != nil {
+		t.Fatal(err)
+	}
+	lead.mustCall("cancel_agent", map[string]any{"handle": run, "reason": "合并了"})
+	c.w.e.Delivery.Kick(c.w.ctx)
+	c.noReminder(t, "review", "before the run's result reached the lead")
+	lead.expectSend("[Agent a1")
+	turnStarted(lead)
+	c.w.e.Delivery.Kick(c.w.ctx)
+	c.noReminder(t, "review", "in the turn the result woke")
+	finishInTurn(t, lead, "总结", "最终汇报：合并了", c.status(t))
+	if n := countMessages(t, c.w, c.thread.ID, readyLike); n != 0 {
+		t.Fatalf("reminded: %d", n)
+	}
+}
+
+// TestFinishRecordsMergeItReads: a PR merged on GitHub that the merge loop has not seen yet is
+// recorded by finish reading the checks (pr_state merged on the thread too), so it ends the thread.
+func TestFinishRecordsMergeItReads(t *testing.T) {
+	c, lead := newQuietEndCase(t)
+	c.update(t, map[string]any{"status": "review"})
+	c.w.e.Delivery.Kick(c.w.ctx)
+	c.reminded(t, 1)
+	c.set(func(gh *fakeGitHub) { gh.pulls["o/r#"+itoa(c.pr)].merged = true })
+	finishInTurn(t, lead, "总结", "最终汇报：合并了", c.status(t))
+	if v := c.view(t); v.PRState != "merged" || v.Repos[0].PRState != "merged" {
+		t.Fatalf("merge not recorded: %q %+v", v.PRState, v.Repos)
+	}
 }
