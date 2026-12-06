@@ -1,19 +1,13 @@
 <script setup lang="ts">
-import { $t } from "@/i18n";
 /** Read-only text to copy (commands, tokens). */
+import { $t } from "@/i18n";
 import { Check, Copy } from "lucide-vue-next";
-import { ref } from "vue";
+import { useCopy } from "@/lib/copy";
 import { cn } from "@/lib/utils";
-import { toast } from "@/lib/toast";
 
 const props = defineProps<{ text: string; class?: string }>();
-const copied = ref(false);
-async function copy() {
-  await navigator.clipboard.writeText(props.text);
-  copied.value = true;
-  toast.success($t("已复制"));
-  setTimeout(() => (copied.value = false), 1500);
-}
+const { copied, copy: copyText } = useCopy();
+const copy = () => copyText(props.text);
 </script>
 
 <template>
