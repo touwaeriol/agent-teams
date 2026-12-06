@@ -34,6 +34,7 @@ func retireTasks(t *testing.T, w *world) {
 // affected lead once, naming the tasks and the member branches that may hold pushed commits.
 func TestRetiredTasksNoticeLeads(t *testing.T) {
 	tm := startTeam(t)
+	tm.legacyStaff(t, "dev", 3)
 	w := tm.w
 	th1, lead1 := tm.openThread(t, "One", nil)
 	th2, lead2 := tm.openThread(t, "Two", nil)

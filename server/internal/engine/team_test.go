@@ -2,10 +2,13 @@ package engine_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
 	"testing"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/orchapi"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -65,4 +68,31 @@ func spawned(t *testing.T, res protocol.ToolResult) string {
 // planDone has the lead mark startTeam's plan step done (nothing ticks it by itself).
 func planDone(lead *fakeAgent) {
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "done"}}})
+}
+
+// legacyStaff inserts the project members <role>-1..<n> on the team's node, as project staff was
+// kept before members became definitions: history the views, mail and retired-tasks job still read.
+func (tm *team) legacyStaff(t *testing.T, role string, n int) {
+	t.Helper()
+	ctx, pool := tm.w.ctx, tm.w.e.Core.Pool
+	roles, err := tm.w.e.Orch.MemberRoles(ctx, pool, core.Thread{ProjectID: tm.projectID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(roles, func(r store.Role) bool { return r.Role == role })
+	if i < 0 {
+		t.Fatalf("no role %s", role)
+	}
+	err = tm.w.e.Core.InTx(ctx, func(tx *core.Tx) error {
+		for no := 1; no <= n; no++ {
+			if _, err := core.InsertEmployee(ctx, tx, core.NewEmployee{ProjectID: tm.projectID, Name: fmt.Sprintf("%s-%d", role, no), Role: roles[i], InstanceNo: no}); err != nil {
+				return err
+			}
+		}
+		return tx.Gorm(ctx).Exec(`UPDATE at_employees SET node_id = (SELECT n.id FROM at_nodes n JOIN at_projects p ON p.user_id = n.user_id WHERE p.id = ? LIMIT 1)
+			WHERE project_id = ? AND thread_id IS NULL AND tier = 'member'`, tm.projectID, tm.projectID).Error
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
