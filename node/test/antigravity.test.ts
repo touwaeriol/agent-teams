@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AGENTS_MD_MAX, AGY_NOT_INSTALLED, AntigravityDriver, cutBytes } from "../src/sessions/antigravity/driver.js";
+import { AGY_NOT_INSTALLED, AntigravityDriver } from "../src/sessions/antigravity/driver.js";
 import { AGY_MIN_VERSION, agyOutdated, agySettingsFile, detectInstalled, detectLogin, detectVersion, listModels, parseModels, probeAntigravity, probeUsage, writeAgySettings } from "../src/sessions/antigravity/detect.js";
 import { addUsage, configChanges, contextOf, deniedNotice, mergeCall, modelOptions, platformToolOf, promptBlocks, resultError, splitModel, stopError, toolName, toolStarted, turnEnded, usageOf, type AgyToolCall } from "../src/sessions/antigravity/mapper.js";
 import { decidePermission, permissionOutcome, readOnlyVerdict, type PermissionContext } from "../src/sessions/antigravity/permissions.js";
@@ -284,6 +284,16 @@ describe("antigravity sessions over agy acp", () => {
     const r = of(calls(), "session/resume")[0]!.params;
     expect(r).toMatchObject({ sessionId: "agy-conv-9", _meta: { antigravity: { systemPrompt: { append: "be careful" } } }, mcpServers: [expect.objectContaining({ name: "platform" })] });
     expect(of(calls(), "session/new")).toEqual([]);
+  });
+
+  it("sends a system prompt above the old 24,000-byte rule-file limit whole, on new and on resume", async () => {
+    const calls = await startAgy();
+    const long = `${"平台指南 € ".repeat(3_000)}END-MARKER`;
+    expect(Buffer.byteLength(long)).toBeGreaterThan(40_000);
+    await openAndRelease("s_L1", { system_append: long });
+    await openAndRelease("s_L2", { system_append: long }, { resume: { sdk_session_id: "agy-conv-9" } });
+    expect(of(calls(), "session/new")[0]!.params._meta.antigravity.systemPrompt.append).toBe(long);
+    expect(of(calls(), "session/resume")[0]!.params._meta.antigravity.systemPrompt.append).toBe(long);
   });
 
   it("falls back to session/load when resume fails, without showing the replayed history", async () => {
@@ -783,12 +793,6 @@ describe("antigravity mapping", () => {
       servers: [{ name: "plugin_p_a", command: "node", args: ["s.mjs"], env: [{ name: "K", value: "v" }] }, { type: "http", name: "plugin_p_b", url: "http://x/mcp", headers: [{ name: "Authorization", value: "Bearer t" }] }],
       readOnly: ["plugin_p_b"],
     });
-  });
-
-  it("cuts the appended system prompt at the old rule-file limit on a character boundary", () => {
-    expect(cutBytes("abc", 10)).toBe("abc");
-    expect(cutBytes("aé", 2)).toBe("a");
-    expect(Buffer.byteLength(cutBytes("€".repeat(AGENTS_MD_MAX), AGENTS_MD_MAX))).toBeLessThanOrEqual(AGENTS_MD_MAX);
   });
 });
 
