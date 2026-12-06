@@ -819,8 +819,17 @@ const routes = [
   ["GET", /^\/api\/roles$/, (req, res) => json(res, 200, { roles: state.roles, warnings: [], runtimes: F.runtimeCaps })],
   ["PUT", /^\/api\/roles$/, async (req, res) => {
     const b = await body(req);
-    // Every tier keeps its typed model (trimmed), as the server does.
-    state.roles = b.roles.map((r, i) => ({ ...r, model: (r.model ?? "").trim(), id: r.id || `r${Date.now()}${i}` }));
+    // Every tier keeps its typed model and agents, deriving runtime/runtimes like the server.
+    state.roles = b.roles.map((r, i) => {
+      const agents = r.agents?.length ? r.agents.map((a, j) => ({ ...a, id: a.id || `a${j + 1}`, model: (a.model ?? "").trim() })) : undefined;
+      const on = agents?.filter((a) => a.enabled);
+      const first = on?.[0] ?? agents?.[0];
+      return {
+        ...r,
+        ...(agents ? { agents, runtime: first.runtime, runtimes: [...new Set((on?.length ? on : agents).map((a) => a.runtime))], model: first.model ?? "" } : { model: (r.model ?? "").trim() }),
+        id: r.id || `r${Date.now()}${i}`,
+      };
+    });
     json(res, 200, { roles: state.roles, warnings: [], runtimes: F.runtimeCaps });
   }],
   ["POST", /^\/api\/roles\/look\/random$/, (req, res) => {

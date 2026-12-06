@@ -1,19 +1,21 @@
 <script setup lang="ts">
-// 编辑详情: the role template's other fields (type, model and nodes are on the card). Edits a copy taken when the dialog opens; 确定 hands
-// the copy back (the page saves all roles together). Every role has the same switches; only the key and the task kinds are a member's.
+// 编辑详情: the role template's fields and agent plans (every tier can configure multiple agents and per-agent nodes).
+// Edits a copy taken when the dialog opens; 确定 hands the copy back (the page saves all roles together).
 import { $t } from "@/i18n";
 import { computed, ref, watch } from "vue";
 import type { RoleView } from "@/api/views";
 import Field from "@/components/common/Field.vue";
 import FormDialog from "@/components/common/FormDialog.vue";
 import TagInput from "@/components/common/TagInput.vue";
+import type { RoleAgent } from "@/lib/agents";
 import { isPlatformOnly, isReadOnly, runtimeCaveat, roleName } from "@/lib/roles";
 import { toolsRisk } from "@/lib/roleRisk";
 import { roleRuntimes } from "@/lib/runtimes";
+import AgentPlanList from "./AgentPlanList.vue";
 import BuiltinToolsField from "./BuiltinToolsField.vue";
 import ContextFields from "./ContextFields.vue";
 
-const props = defineProps<{ role: RoleView }>();
+const props = defineProps<{ role: RoleView; roles?: RoleView[] }>();
 const open = defineModel<boolean>("open", { required: true });
 const emit = defineEmits<{ save: [role: RoleView] }>();
 const copy = () => JSON.parse(JSON.stringify(props.role)) as RoleView;
@@ -40,6 +42,7 @@ const num = (v: string) => (v === "" ? null : Number(v));
         <el-input :id="id" type="number" :min="1" :model-value="d.max_turns == null ? '' : String(d.max_turns)" @update:model-value="(v: string) => (d.max_turns = num(v))" />
       </Field>
     </div>
+    <AgentPlanList :role="d" :roles="roles" @change="(agents: RoleAgent[]) => (d.agents = agents)" />
     <Field v-slot="{ id }" :label="$t('职责说明')"><el-input :id="id" v-model="d.description" type="textarea" :rows="2" /></Field>
     <Field v-slot="{ id }" :label="$t('指令')" :hint="$t('开工时写进系统提示')"><el-input :id="id" v-model="d.instructions" type="textarea" :rows="4" /></Field>
     <ContextFields v-model="d" />

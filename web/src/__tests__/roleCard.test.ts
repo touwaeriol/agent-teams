@@ -22,7 +22,14 @@ const review: RoleView = { ...base, role: "review", title: "审查员", read_onl
 function stub() {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const path = new URL((input as Request).url).pathname;
-    const body = path.endsWith("/servers") ? [{ id: "s1", name: "do", host: "h", port: 22, username: "root" }] : {};
+    const body = path.endsWith("/servers")
+      ? [{ id: "s1", name: "do", host: "h", port: 22, username: "root" }]
+      : path.endsWith("/nodes")
+        ? [
+            { id: "n1", name: "rc-erio", online: true, isolation: "agent_user", clis: [] },
+            { id: "n2", name: "cvp", online: true, isolation: "agent_user", clis: [] },
+          ]
+        : {};
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   });
 }
@@ -108,5 +115,74 @@ describe("RoleDialog", () => {
     await flushPromises();
     expect(saved[0]?.read_only).toBe(false);
     w.unmount();
+  });
+
+  it("lets coordinator and lead add Claude Code + Codex + Antigravity plans with per-plan nodes on both card and RoleDialog", async () => {
+    stub();
+    // 1. Coordinator card: add plans and show count + node names
+    const coordPatches: Partial<RoleView>[] = [];
+    const cw = mount(RoleCard, {
+      props: {
+        role: {
+          ...coord,
+          agents: [
+            { id: "a1", runtime: "claude", model: "claude-fable-5-2", node_ids: ["n1"], enabled: true },
+            { id: "a2", runtime: "codex", model: "", node_ids: ["n2"], enabled: true },
+          ],
+        },
+        layout: BUILTIN_LAYOUT,
+        onChange: (p: Partial<RoleView>) => coordPatches.push(p),
+      },
+      global: { plugins: plugins() },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    expect(cw.get("[data-agent-count]").text()).toBe("共 2 个方案");
+    expect(cw.findAll("[data-agent-row]")).toHaveLength(2);
+    expect(cw.findAll("[data-agent-row]")[0]!.text()).toContain("rc-erio");
+    expect(cw.findAll("[data-agent-row]")[1]!.text()).toContain("cvp");
+    await cw.findAll("button").find((b) => b.text().includes("添加方案"))!.trigger("click");
+    expect(coordPatches.at(-1)?.agents).toHaveLength(3);
+    cw.unmount();
+    document.body.innerHTML = "";
+
+    // 2. Lead RoleDialog: configure Claude Code + Codex + Antigravity and save
+    const saved: RoleView[] = [];
+    const dw = mount(RoleDialog, {
+      props: {
+        role: {
+          ...lead,
+          agents: [
+            { id: "a1", runtime: "claude", model: "claude-opus-5-5", node_ids: ["n1"], enabled: true },
+            { id: "a2", runtime: "codex", model: "gpt-5.5-codex", node_ids: ["n2"], enabled: true },
+          ],
+        },
+        open: true,
+        onSave: (r: RoleView) => saved.push(r),
+      },
+      global: { plugins: plugins() },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    const dialog = document.body.querySelector(".el-dialog")!;
+    expect(dialog.querySelector("[data-agent-count]")?.textContent).toBe("共 2 个方案");
+    const addBtn = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("添加方案"))!;
+    addBtn.click();
+    await flushPromises();
+    expect(dialog.querySelectorAll("[data-agent-row]")).toHaveLength(3);
+    expect(dialog.querySelector("[data-agent-count]")?.textContent).toBe("共 3 个方案");
+    const agentInput3 = dialog.querySelector<HTMLInputElement>("input[aria-label='方案 3 的 agent']")!;
+    const listbox = document.getElementById(agentInput3.getAttribute("aria-controls")!)!;
+    [...listbox.querySelectorAll<HTMLElement>(".el-select-dropdown__item")].find((o) => o.textContent?.includes("Antigravity"))!.click();
+    await flushPromises();
+    expect(dialog.textContent).toContain("Codex 沙箱");
+    dialog.querySelector<HTMLFormElement>("form")!.dispatchEvent(new Event("submit"));
+    await flushPromises();
+    expect(saved[0]?.agents?.map((a) => [a.runtime, a.node_ids])).toEqual([
+      ["claude", ["n1"]],
+      ["codex", ["n2"]],
+      ["antigravity", []],
+    ]);
+    dw.unmount();
   });
 });

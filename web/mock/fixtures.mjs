@@ -340,8 +340,26 @@ const role = (id, tier, roleKey, title, runtime, node_ids, description, lk, extr
 });
 
 export const roles = [
-  role("r0", "coordinator", "coordinator", "项目统筹", "claude", ["n1"], "和你对话，判断要做什么，开讨论串、跟进状态、向你汇报。", look("#7A4FD1", "hoodie", "headset", "#3B2A20"), { model: "claude-fable-5-2", platform_only: true }),
-  role("r1", "lead", "lead", "组长", "claude", ["n1", "n2"], "列主要任务、拆小任务、审查成员提交并合并，完成后向统筹交总结。", look("#C8622A", "suit", "none", "#3B2A20"), { model: "claude-opus-5-5", read_only: true }),
+  role("r0", "coordinator", "coordinator", "项目统筹", "claude", ["n1", "n2"], "和你对话，判断要做什么，开讨论串、跟进状态、向你汇报。", look("#7A4FD1", "hoodie", "headset", "#3B2A20"), {
+    model: "claude-fable-5-2",
+    runtimes: ["claude", "codex"],
+    agents: [
+      { id: "claude", runtime: "claude", model: "claude-fable-5-2", node_ids: ["n1"], enabled: true },
+      { id: "codex", runtime: "codex", model: "", node_ids: ["n2"], enabled: true },
+    ],
+    platform_only: true,
+  }),
+  role("r1", "lead", "lead", "组长", "claude", ["n1", "n2"], "列主要任务、拆小任务、审查成员提交并合并，完成后向统筹交总结。", look("#C8622A", "suit", "none", "#3B2A20"), {
+    model: "claude-opus-5-5",
+    runtimes: ["claude", "codex", "antigravity"],
+    models: { codex: "gpt-5.5-codex", antigravity: "gemini-4-neon-high" },
+    agents: [
+      { id: "claude", runtime: "claude", model: "claude-opus-5-5", node_ids: ["n1"], enabled: true },
+      { id: "codex", runtime: "codex", model: "gpt-5.5-codex", node_ids: ["n2"], enabled: true },
+      { id: "antigravity", runtime: "antigravity", model: "gemini-4-neon-high", node_ids: ["n2"], enabled: true },
+    ],
+    read_only: true,
+  }),
   role("r2", "member", "dev", "开发", "claude", ["n1", "n2"], "从任务池领开发类小任务，在自己的 worktree 里改代码、跑测试、提交。", look("#4C7BD0", "tee", "none", "#8A5A36"), { model: "claude-sonnet-5-5", runtimes: ["claude", "codex", "antigravity"], models: { codex: "gpt-5.5-codex", antigravity: "gemini-4-neon-high" }, sort: 1, task_kinds: ["dev"], skills: ["docs"], plugins: ["release-notes@2", "pr-review"] }),
   role("r3", "member", "qa", "测试", "codex", ["n2"], "领测试类小任务：补用例、跑全量测试、复现问题并报告。", look("#3F8F6B", "coat", "glasses", "#6B4A2E"), { sort: 2, permission_mode: "ask", sandbox: "workspace-write", task_kinds: ["test"], plugins: ["playwright-kit"] }),
   role("r4", "member", "review", "审查", "claude", ["n1"], "审查合并前的改动，指出问题，不改代码。", look("#4A4843", "suit", "glasses", "#1F1E1C"), { sort: 3, read_only: true, model: "opus" }),

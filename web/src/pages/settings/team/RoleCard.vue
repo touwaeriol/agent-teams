@@ -95,6 +95,6 @@ function save(r: RoleView) {
     <span v-if="(role.servers ?? []).length && serverNote(role)" class="text-xs text-warn" data-server-note>{{ serverNote(role) }}</span>
     <PermissionField v-if="canWrite(role)" :role="role" @change="(p) => emit('change', p)" />
     <CommandEditor :role="role" @change="(p) => emit('change', p)" />
-    <RoleDialog v-model:open="editing" :role="role" @save="save" />
+    <RoleDialog v-model:open="editing" :role="role" :roles="roles" @save="save" />
   </Card>
 </template>
