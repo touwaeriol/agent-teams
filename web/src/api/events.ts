@@ -46,7 +46,7 @@ export const PROJECT_EVENTS = [
 ] as const;
 export type ProjectEventType = (typeof PROJECT_EVENTS)[number];
 
-export const USER_EVENTS = ["project", "node", "memory", "notice", "reset"] as const;
+export const USER_EVENTS = ["project", "node", "memory", "notice", "notification", "reset"] as const;
 
 export interface StatusFrame {
   seq: number;

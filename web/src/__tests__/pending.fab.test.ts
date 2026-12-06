@@ -355,6 +355,54 @@ describe("?card= links", () => {
   });
 });
 
+describe("?card=review links (a 待验收 notification)", () => {
+  let info: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+    info = vi.spyOn(toast, "info").mockImplementation(() => undefined as never);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+  });
+
+  async function arrive(drawn: boolean, review = true): Promise<{ r: Router; el: () => HTMLElement | null }> {
+    serve({ questions: [], messages: [message("1")] });
+    const r = router();
+    await r.push("/projects/p1/threads/12?card=review");
+    const Host = defineComponent({
+      setup() {
+        useJumpQuery(() => "c1", { review });
+        return () => h("div", drawn ? [h("section", { id: "q-review" })] : []);
+      },
+    });
+    mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }], r] as never[] }, attachTo: document.body });
+    await flushPromises();
+    await flushPromises();
+    return { r, el: () => document.getElementById("q-review") };
+  }
+
+  it("scrolls to the acceptance card, flashes it and drops the query", async () => {
+    const { r, el } = await arrive(true);
+    expect(r.currentRoute.value.query.card).toBeUndefined();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
+    expect(el()!.classList.contains("at-flash")).toBe(true);
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it("says nothing waits for acceptance when the thread left review", async () => {
+    const { r } = await arrive(false);
+    expect(r.currentRoute.value.query.card).toBeUndefined();
+    expect(info.mock.calls.map((c) => c[0])).toEqual(["当前没有待验收项"]);
+  });
+
+  it("is left to the thread's chat (the coordinator beside it keeps the address)", async () => {
+    const { r } = await arrive(true, false);
+    expect(r.currentRoute.value.query.card).toBe("review");
+    expect(info).not.toHaveBeenCalled();
+  });
+});
+
 describe("credential confirmations in the chat", () => {
   it("draws one as a card with 允许 / 拒绝", () => {
     const w = mount(WaitingCard, { props: { cid: "c1", pid: "p1", question: serverGit("g", "1") }, global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] as never[] } });

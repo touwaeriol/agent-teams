@@ -16,6 +16,7 @@ import { errorText, useAction } from "@/api/mutations";
 import { keys, waitingKeys } from "@/api/queries";
 import type { ThreadView } from "@/api/views";
 import Spinner from "@/components/common/Spinner.vue";
+import { questionAnchor, REVIEW_CARD } from "@/lib/jump";
 import { INK, threadBases, threadPRs } from "@/lib/present";
 import { safeHref } from "@/lib/safeurl";
 import { toast } from "@/lib/toast";
@@ -97,7 +98,7 @@ const label = computed(() => (merging.value ? $t("合并中") : mergeError.value
 </script>
 
 <template>
-  <CardFrame :variant="variant" :code="code" :label="label">
+  <CardFrame :id="questionAnchor(REVIEW_CARD)" :variant="variant" :code="code" :label="label">
     <template #head>
       <span v-if="merging" class="inline-flex items-center gap-1.5">
         {{ subject }} <span class="inline-flex items-center gap-1" :style="{ color: INK.merge }"><Spinner class="size-3" decorative />{{ $t("合并中…") }}</span>

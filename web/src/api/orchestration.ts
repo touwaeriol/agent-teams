@@ -17,8 +17,15 @@ import type {
   MainTaskView,
   MergeEntryView,
   MessageView,
+  MyNotificationsView,
+  NotificationSettings,
+  NotificationTestResult,
   OverviewView,
   Page,
+  PushAdminInput,
+  PushAdminView,
+  PushDeviceInput,
+  PushDeviceView,
   QuestionView,
   SearchResult,
   TaskView,
@@ -97,4 +104,18 @@ export interface OrchestrationPaths {
   "/api/threads/{tid}/accept": { post: Op<Ok<ThreadView>, Tid> };
   "/api/threads/{tid}/reject": { post: Op<Ok<ThreadView>, Tid, never, { reason: string }> };
 
+  "/api/me/notifications": {
+    get: Op<Ok<MyNotificationsView>>;
+    put: Op<Ok<MyNotificationsView>, never, never, NotificationSettings>;
+  };
+  "/api/me/notifications/test": { post: Op<Ok<NotificationTestResult>, never, never, { device_id?: string }> };
+  "/api/me/push-devices": {
+    get: Op<Ok<{ items: PushDeviceView[] }>>;
+    post: Op<Ok<PushDeviceView>, never, never, PushDeviceInput>;
+  };
+  "/api/me/push-devices/{id}": { delete: Op<Empty, { id: string }> };
+  "/api/admin/push": {
+    get: Op<Ok<PushAdminView>>;
+    put: Op<Ok<PushAdminView>, never, never, PushAdminInput>;
+  };
 }

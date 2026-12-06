@@ -11,10 +11,12 @@
 // and style containment only, not layout or paint, so it is not a containing block: position: fixed overlays inside the
 // page (the library panel, Element poppers) stay relative to the viewport (checked in Chromium and WebKit screenshots).
 // Back without a button (iOS edge swipe, Android back button) is wired here, on the page column.
+// System notifications (NotificationRuntime) live here too: every signed-in shell has this frame.
 // The safe-area insets (notch, home indicator, landscape corners) are padded here, once per column, so the
 // column's own background fills behind the status bar and no page pads for them itself.
 import { computed, ref } from "vue";
 import { RouterView, useRoute } from "vue-router";
+import NotificationRuntime from "@/components/app/notifications/NotificationRuntime.vue";
 import { foldBoxes, usePane } from "@/lib/layout";
 import { useMainScroller } from "@/lib/mainScroll";
 import { cn } from "@/lib/utils";
@@ -57,5 +59,6 @@ useBackGestures(page);
       <div ref="content" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto" data-scroller><RouterView /></div>
       <TabBar v-if="tabs" />
     </div>
+    <NotificationRuntime />
   </div>
 </template>

@@ -33,6 +33,8 @@ export default tseslint.config(
   },
   // The office renderer and tests define small render-function components next to each other.
   { files: ["src/office/**/*.tsx", "src/**/*.test.ts"], rules: { "vue/one-component-per-file": "off" } },
+  // The Web Push service worker (served as /sw.js).
+  { files: ["public/sw.js"], languageOptions: { globals: globals.serviceworker } },
   // Node scripts (i18n codemod / extraction).
   { files: ["scripts/**/*.mjs"], languageOptions: { globals: globals.node } },
 );
