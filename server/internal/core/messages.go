@@ -191,6 +191,19 @@ func (tx *Tx) EmitActivity(ctx context.Context, projectID string, threadID *stri
 	return err
 }
 
+// EmitRunProgress records a sub-agent's report_progress as a tagged activity event so its progress history stays in timeline.
+func (tx *Tx) EmitRunProgress(ctx context.Context, run AgentRun, text string) error {
+	tid := run.ThreadID
+	no, err := threadNoOf(ctx, tx, &tid)
+	if err != nil {
+		return err
+	}
+	m := msg.Text{Key: text}
+	_, err = tx.Emit(ctx, run.ProjectID, &tid, EvActivity, run.Handle,
+		map[string]any{"thread_no": no, "employee": run.Handle, "kind": "progress", "text": text, "msg": m, "at": time.Now().UTC()})
+	return err
+}
+
 // Activity is one activity line of a thread.
 type Activity struct {
 	ID       int64  `json:"id"`

@@ -12,6 +12,8 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/agentrun"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/ghops"
+	"github.com/touwaeriol/agent-teams/server/internal/gitrelay"
 	"github.com/touwaeriol/agent-teams/server/internal/httpapi"
 )
 
@@ -263,34 +265,177 @@ func (a *API) registerAgents(api huma.API) {
 		summary("Project sub-agent throughput, concurrency peak and stats")), a.projectAgentStats)
 }
 
+func splitCSV(s string) []string {
+	if s == "" {
+		return nil
+	}
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func (a *API) listProjectAgents(ctx context.Context, in *projectAgentsInput) (*projectAgentsOutput, error) {
-	if _, _, err := a.project(ctx, in.PID); err != nil {
+	u, p, err := a.project(ctx, in.PID)
+	if err != nil {
 		return nil, err
 	}
-	return &projectAgentsOutput{Body: ProjectAgentRunList{Runs: []AgentRunView{}}}, nil
+	runs, next, err := core.ListProjectAgentRuns(ctx, a.e.Core.Pool, u.ID, p.ID, core.ProjectRunFilter{
+		DefName:  strings.TrimSpace(in.DefName),
+		ThreadNo: in.ThreadNo,
+		Status:   splitCSV(in.Status),
+		Before:   in.Before,
+		Limit:    pageLimit(in.Limit, 50),
+	})
+	if err != nil {
+		return nil, err
+	}
+	views, err := agentRunViews(ctx, a.e.Core.Pool, runs)
+	if err != nil {
+		return nil, err
+	}
+	return &projectAgentsOutput{Body: ProjectAgentRunList{Runs: views, NextBefore: next}}, nil
 }
 
 func (a *API) projectAgentStats(ctx context.Context, in *projectAgentStatsInput) (*projectAgentStatsOutput, error) {
-	if _, _, err := a.project(ctx, in.PID); err != nil {
+	u, p, err := a.project(ctx, in.PID)
+	if err != nil {
 		return nil, err
 	}
-	now := time.Now().UTC()
-	days := usageDays(in.Days)
-	return &projectAgentStatsOutput{Body: ProjectAgentStats{
-		From: now.Add(-time.Duration(days) * 24 * time.Hour), To: now,
-		ByStatus: map[string]int{}, ByDef: []AgentDefStats{}, ByThread: []AgentThreadStats{},
-	}}, nil
+	to := time.Now().UTC()
+	from := to.Add(-time.Duration(usageDays(in.Days)) * 24 * time.Hour)
+	st, err := core.ProjectAgentRunStats(ctx, a.e.Core.Pool, u.ID, p.ID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := ProjectAgentStats{
+		From: st.From, To: st.To, Total: st.Total, ByStatus: st.ByStatus,
+		CompletionRate: st.CompletionRate, PeakConcurrency: st.PeakConcurrency,
+		ByDef: make([]AgentDefStats, len(st.ByDef)), ByThread: make([]AgentThreadStats, len(st.ByThread)),
+	}
+	for i, d := range st.ByDef {
+		out.ByDef[i] = AgentDefStats{
+			DefKind: d.DefKind, DefName: d.DefName, Total: d.Total, Completed: d.Completed, Failed: d.Failed,
+			AvgDurationS: d.AvgDurationS, CostUSD: d.CostUSD, InputTokens: d.InputTokens, OutputTokens: d.OutputTokens,
+		}
+	}
+	for i, t := range st.ByThread {
+		out.ByThread[i] = AgentThreadStats{
+			ThreadNo: t.ThreadNo, ThreadTitle: t.ThreadTitle,
+			Total: t.Total, Active: t.Active, Completed: t.Completed, Failed: t.Failed,
+		}
+	}
+	return &projectAgentStatsOutput{Body: out}, nil
 }
+
+const agentFilesCacheTTL = 30 * time.Second
 
 func (a *API) getAgentFiles(ctx context.Context, in *agentInput) (*agentFilesOutput, error) {
 	u, t, err := a.thread(ctx, in.TID)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := core.AgentRunByHandle(ctx, a.e.Core.Pool, u.ID, t.ID, in.Handle); err != nil {
+	r, err := core.AgentRunByHandle(ctx, a.e.Core.Pool, u.ID, t.ID, in.Handle)
+	if err != nil {
 		return nil, fail(err, "没有这个子代理")
 	}
-	return &agentFilesOutput{Body: AgentRunFiles{Files: []AgentRunDiffFile{}}}, nil
+	out := AgentRunFiles{Base: t.Branch, Head: r.Branch, Files: []AgentRunDiffFile{}}
+	if r.ReadOnly || r.Branch == "" || a.e.GH == nil {
+		out.Head = ""
+		return &agentFilesOutput{Body: out}, nil
+	}
+	cacheKey := "agentfiles:" + r.ID + ":" + out.Base + ":" + out.Head
+	if a.e.KV != nil {
+		if raw, ok, err := a.e.KV.Get(ctx, cacheKey); err == nil && ok {
+			var cached AgentRunFiles
+			if json.Unmarshal([]byte(raw), &cached) == nil {
+				return &agentFilesOutput{Body: cached}, nil
+			}
+		}
+	}
+	p, err := a.e.Store.ProjectOf(ctx, u.ID, t.ProjectID)
+	if err != nil {
+		return nil, fail(err, "没有这个项目")
+	}
+	repos, err := a.e.GH.ReposOf(ctx, p)
+	if err != nil {
+		return &agentFilesOutput{Body: out}, nil // no repository configured: empty list
+	}
+	targets := resolveRunRepos(repos, r.Repos, t.Branch)
+	multi := len(targets) > 1
+	for _, tgt := range targets {
+		diff, trunc, err := a.compareRunRepo(ctx, tgt, r.Branch)
+		if err != nil {
+			return nil, fail(err, "读取分支改动失败")
+		}
+		if trunc {
+			out.Truncated = true
+		}
+		for _, f := range diff {
+			if len(out.Files) >= ghops.MaxCompareFiles {
+				out.Truncated = true
+				break
+			}
+			name := f.Filename
+			if multi {
+				name = tgt.repo.Slug + ":" + name
+			}
+			out.Files = append(out.Files, AgentRunDiffFile{
+				Filename: name, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions,
+			})
+		}
+	}
+	if a.e.KV != nil {
+		if raw, err := json.Marshal(out); err == nil {
+			_ = a.e.KV.Set(ctx, cacheKey, string(raw), agentFilesCacheTTL)
+		}
+	}
+	return &agentFilesOutput{Body: out}, nil
+}
+
+type runRepoTarget struct {
+	repo     ghops.Repo
+	base     string
+	fallback string
+}
+
+func resolveRunRepos(repos []ghops.Repo, runRepos []core.RunRepo, threadBranch string) []runRepoTarget {
+	if len(runRepos) == 0 {
+		out := make([]runRepoTarget, len(repos))
+		for i, rp := range repos {
+			out[i] = runRepoTarget{repo: rp, base: threadBranch}
+		}
+		return out
+	}
+	var out []runRepoTarget
+	for _, rr := range runRepos {
+		if rp, ok := ghops.Find(repos, rr.Repo); ok {
+			base := threadBranch
+			if base == "" {
+				base = rr.Base
+			}
+			out = append(out, runRepoTarget{repo: rp, base: base, fallback: rr.Base})
+		}
+	}
+	return out
+}
+
+func (a *API) compareRunRepo(ctx context.Context, tgt runRepoTarget, head string) ([]ghops.CompareFile, bool, error) {
+	files, trunc, err := a.e.GH.Compare(ctx, tgt.repo, tgt.base, head)
+	if isMissingRef(err) && tgt.fallback != "" && tgt.fallback != tgt.base {
+		files, trunc, err = a.e.GH.Compare(ctx, tgt.repo, tgt.fallback, head)
+	}
+	if isMissingRef(err) {
+		return nil, false, nil
+	}
+	return files, trunc, err
+}
+
+func isMissingRef(err error) bool {
+	return err != nil && (ghops.Status(err) == http.StatusNotFound || gitrelay.IsNoRef(err))
 }
 
 func (a *API) listAgents(ctx context.Context, in *agentsInput) (*agentsOutput, error) {
@@ -298,10 +443,7 @@ func (a *API) listAgents(ctx context.Context, in *agentsInput) (*agentsOutput, e
 	if err != nil {
 		return nil, err
 	}
-	f := core.RunFilter{Group: in.Group}
-	if in.Status != "" {
-		f.Status = strings.Split(in.Status, ",")
-	}
+	f := core.RunFilter{Group: in.Group, Status: splitCSV(in.Status)}
 	runs, err := core.ListAgentRuns(ctx, a.e.Core.Pool, u.ID, t.ID, f)
 	if err != nil {
 		return nil, err
@@ -327,9 +469,17 @@ func (a *API) getAgent(ctx context.Context, in *agentInput) (*agentDetailOutput,
 	if err != nil {
 		return nil, err
 	}
+	tl, err := core.AgentRunTimeline(ctx, a.e.Core.Pool, r)
+	if err != nil {
+		return nil, err
+	}
+	timeline := make([]AgentRunTimelineItem, len(tl))
+	for i, x := range tl {
+		timeline[i] = AgentRunTimelineItem{At: x.At, Kind: x.Kind, Text: x.Text, Actor: x.Actor}
+	}
 	d := AgentRunDetail{
 		AgentRunView: agentRunView(r, facts[r.ID]), Instruction: r.Instruction, Repos: r.Repos, Inputs: r.Inputs,
-		Timeline: []AgentRunTimelineItem{},
+		Timeline: timeline,
 	}
 	if a.runs != nil {
 		handle := protocol.AgentHandle(r.Handle)

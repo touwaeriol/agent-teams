@@ -253,15 +253,17 @@ func schemaError(schema json.RawMessage, data any) string {
 	return ""
 }
 
-// Progress stores a run's report_progress (shown on its card and in get_agent).
+// Progress stores a run's report_progress (shown on its card and in get_agent) and records an activity entry.
 func (e *Engine) Progress(ctx context.Context, tx *core.Tx, run core.AgentRun, text string) error {
 	run, err := core.LockAgentRun(ctx, tx, run.UserID, run.ID)
 	if err != nil || core.RunFinal(run.Status) {
 		return err
 	}
 	text = clip(text, 500)
-	_, err = e.set(ctx, tx, run, run.Status, core.RunChange{Progress: &text})
-	return err
+	if _, err = e.set(ctx, tx, run, run.Status, core.RunChange{Progress: &text}); err != nil {
+		return err
+	}
+	return tx.EmitRunProgress(ctx, run, text)
 }
 
 // outputTail is how much of a run's last reply get_agent shows.
