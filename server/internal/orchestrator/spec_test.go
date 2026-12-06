@@ -491,3 +491,13 @@ func TestProfileFromRole(t *testing.T) {
 		t.Fatal("a writing lead follows its role's permission mode")
 	}
 }
+
+// TestBuiltInRoleDefaults: the fallback coordinator keeps to platform tools (no repository
+// credentials), the fallback lead reads.
+func TestBuiltInRoleDefaults(t *testing.T) {
+	c := core.Employee{Tier: "coordinator", Spec: defaultCoordinator()}
+	l := core.Employee{Tier: "lead", Spec: defaultLead()}
+	if profileOf(c) != protocol.AgentSpecProfileCoordinator || profileOf(l) != protocol.AgentSpecProfileReadOnly {
+		t.Fatalf("defaults %s %s", profileOf(c), profileOf(l))
+	}
+}
