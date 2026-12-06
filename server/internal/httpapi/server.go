@@ -119,9 +119,6 @@ func New(d Deps) *Server {
 	}
 	s.mountPublic(s.router)
 	s.handler = compressing(s.router)
-	if s.office != nil {
-		s.office.OnChange = s.layoutChanged
-	}
 	return s
 }
 
@@ -199,7 +196,6 @@ func (s *Server) register(api huma.API, r gin.IRoutes) {
 	s.registerNodes(api)
 	s.registerRoles(api)
 	s.registerCommands(api)
-	s.registerOffice(api)
 	s.registerHealth(api)
 	s.registerVoice(api)
 	s.registerVoiceStream(r)
