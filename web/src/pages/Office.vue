@@ -47,7 +47,6 @@ const runs = computed(() => snapshot.data.value?.runs ?? []);
 const threads = computed(() => snapshot.data.value?.threads ?? []);
 const employees = computed(() => snapshot.data.value?.employees ?? []);
 const nodes = computed(() => snapshot.data.value?.nodes ?? []);
-const ci = computed(() => snapshot.data.value?.ci ?? {});
 const questions = computed(() => waiting.data.value?.questions ?? []);
 const roles = computed(() => rolesQuery.data.value?.roles ?? []);
 
@@ -57,6 +56,7 @@ const headline = computed(() =>
   computeOfficeHeadline({
     threads: threads.value,
     runs: runs.value,
+    employees: employees.value,
     questions: questions.value,
     now: now.value,
   }),
@@ -159,7 +159,6 @@ function jumpToRole(defName: string) {
           :runs="runs"
           :employees="employees"
           :nodes="nodes"
-          :ci="ci"
           :roles="roles"
           :questions="questions"
           :selected-run-id="selectedRunId"

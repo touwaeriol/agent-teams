@@ -1,17 +1,15 @@
 <script setup lang="ts">
 // Office Tab 1: 总览 (Live Overview)
 // - Thread scope filter chips + search input
-// - Lightweight Pixel Workspace (collapsible)
 // - Top "等你处理" attention queue
-// - Middle "正在运行与排队" grouped by active thread (lead status + run cards) or flat
-// - Bottom "最近结束" (last 24h runs)
+// - Unified Pixel Office (collapsible)
+// - Middle "正在运行与排队" flat list sorted by attention -> running -> queued and timestamp
+// - Bottom "最近结束" flat list (last 24h runs)
 import { $t } from "@/i18n";
-import { ArrowRight, GitBranch, Search } from "lucide-vue-next";
+import { Search } from "lucide-vue-next";
 import { computed, ref } from "vue";
-import { RouterLink } from "vue-router";
 import type {
   AgentRunView,
-  CheckView,
   NodeBrief,
   OfficeEmployeeView,
   QuestionView,
@@ -19,21 +17,19 @@ import type {
   ThreadView,
 } from "@/api/views";
 import AgentCard from "@/components/app/agents/AgentCard.vue";
-import { runActive, sortRuns } from "@/components/app/agents/agents";
-import LiveDot from "@/components/app/LiveDot.vue";
+import { runActive } from "@/components/app/agents/agents";
 import { cn } from "@/lib/utils";
 import AttentionSection from "./AttentionSection.vue";
 import PixelWorkspace from "./PixelWorkspace.vue";
 import {
   buildAttentionItems,
   filterRecentDoneRuns,
-  groupActiveRunsByThread,
   isScopeThread,
-  matchesRunFilter,
+  listActiveOfficeRuns,
   questionForRun,
   roleColorOf,
   roleTitleMap,
-  type ActiveLayoutMode,
+  threadTitleMap,
   type DoneRunFilter,
 } from "./logic";
 
@@ -43,7 +39,6 @@ const props = defineProps<{
   runs: AgentRunView[];
   employees: OfficeEmployeeView[];
   nodes: NodeBrief[];
-  ci: Record<string, CheckView[] | null>;
   roles?: RoleView[];
   questions: QuestionView[];
   focusThread: number | null;
@@ -59,10 +54,10 @@ const emit = defineEmits<{
 }>();
 
 const searchQuery = ref("");
-const layoutMode = ref<ActiveLayoutMode>("grouped");
 const doneFilter = ref<DoneRunFilter>("all");
 
 const roleTitles = computed(() => roleTitleMap(props.roles ?? []));
+const threadTitles = computed(() => threadTitleMap(props.threads));
 const scopeThreads = computed(() => props.threads.filter(isScopeThread).sort((a, b) => b.no - a.no));
 
 function activeCountOfThread(no: number): number {
@@ -79,23 +74,15 @@ const attentionItems = computed(() =>
   }),
 );
 
-const activeRunsFiltered = computed(() =>
-  sortRuns(
-    props.runs.filter(
-      (r) => runActive(r) && matchesRunFilter(r, { focusThread: props.focusThread, query: searchQuery.value, roleTitles: roleTitles.value }),
-    ),
-  ),
-);
-
-const threadGroups = computed(() =>
-  groupActiveRunsByThread({
-    threads: props.threads,
+const activeRuns = computed(() =>
+  listActiveOfficeRuns({
     runs: props.runs,
-    employees: props.employees,
-    ci: props.ci,
+    questions: props.questions,
+    now: props.now,
     focusThread: props.focusThread,
     query: searchQuery.value,
     roleTitles: roleTitles.value,
+    threadTitles: threadTitles.value,
   }),
 );
 
@@ -104,6 +91,7 @@ const doneRuns = computed(() =>
     focusThread: props.focusThread,
     query: searchQuery.value,
     roleTitles: roleTitles.value,
+    threadTitles: threadTitles.value,
   }),
 );
 </script>
@@ -164,7 +152,7 @@ const doneRuns = computed(() =>
       @cancel-run="(r) => emit('cancelRun', r)"
     />
 
-    <!-- Lightweight Pixel Workspace -->
+    <!-- Unified Lightweight Pixel Office -->
     <PixelWorkspace
       :pid="pid"
       :threads="threads"
@@ -181,128 +169,37 @@ const doneRuns = computed(() =>
       @open-lead="(no) => emit('openLead', no)"
     />
 
-    <!-- Middle: Active & Queued Runs grouped by thread -->
+    <!-- Middle: Flat Active & Queued Runs -->
     <section class="flex flex-col gap-2.5" :aria-label="$t('正在运行与排队')">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="m-0 text-[15px] font-semibold">{{ $t("正在运行与排队 ({n})", { n: activeRunsFiltered.length }) }}</h2>
-          <span class="text-xs text-muted-foreground">{{ $t("点击子代理卡片查看时间线、改动文件、用量或直接发消息") }}</span>
-        </div>
-        <div class="inline-flex rounded-lg border bg-raised p-0.5 text-xs">
-          <button
-            type="button"
-            :class="cn('rounded-md px-2.5 py-1 transition-colors', layoutMode === 'grouped' ? 'bg-panel font-semibold text-foreground shadow-sm' : 'text-muted-foreground')"
-            @click="layoutMode = 'grouped'"
-          >
-            {{ $t("按讨论串分组") }}
-          </button>
-          <button
-            type="button"
-            :class="cn('rounded-md px-2.5 py-1 transition-colors', layoutMode === 'flat' ? 'bg-panel font-semibold text-foreground shadow-sm' : 'text-muted-foreground')"
-            @click="layoutMode = 'flat'"
-          >
-            {{ $t("平铺列表") }}
-          </button>
-        </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="m-0 text-[15px] font-semibold">{{ $t("正在运行与排队 ({n})", { n: activeRuns.length }) }}</h2>
+        <span class="text-xs text-muted-foreground">{{ $t("点击子代理卡片查看时间线、改动文件、用量或直接发消息") }}</span>
       </div>
 
-      <template v-if="layoutMode === 'grouped'">
-        <div v-if="threadGroups.length === 0" class="rounded-xl border border-dashed bg-panel px-4 py-8 text-center text-[13px] text-muted-foreground">
-          {{ $t("当前筛选条件下没有活跃的讨论串或运行中的子代理") }}
-        </div>
-        <div
-          v-for="g in threadGroups"
-          :key="g.threadNo"
-          class="overflow-hidden rounded-xl border bg-panel"
-          :data-thread-group="g.threadNo"
-        >
-          <header class="flex flex-wrap items-center justify-between gap-2 border-b bg-sidebar px-4 py-2.5">
-            <div class="flex min-w-0 flex-wrap items-center gap-2">
-              <span class="font-mono text-sm font-bold text-brand">#{{ g.threadNo }}</span>
-              <span class="truncate text-sm font-semibold">{{ g.title }}</span>
-              <button
-                type="button"
-                class="inline-flex items-center gap-1.5 rounded-md border bg-panel px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-brand hover:text-foreground"
-                @click="emit('openLead', g.threadNo)"
-              >
-                <LiveDot color="#C8622A" :on="g.lead.state === 'typing' || g.lead.state === 'running' || g.lead.state === 'thinking'" :size="6" />
-                <span class="max-w-[280px] truncate">
-                  {{ g.lead.nodeName ? $t("组长 ({node})：{doing}", { node: g.lead.nodeName, doing: g.lead.doing }) : $t("组长：{doing}", { doing: g.lead.doing }) }}
-                </span>
-              </button>
-            </div>
-
-            <div class="flex items-center gap-2">
-              <span
-                v-if="g.prNumber"
-                :class="
-                  cn(
-                    'rounded-full px-2 py-0.5 font-mono text-[11px] font-medium',
-                    g.ci.tone === 'bad'
-                      ? 'bg-destructive/12 text-destructive'
-                      : 'bg-[#2E7D4F]/12 text-[#2E7D4F] dark:text-[#5FD08A]',
-                  )
-                "
-              >
-                PR #{{ g.prNumber }}<template v-if="g.ci.label"> · {{ g.ci.label }}</template>
-              </span>
-              <span v-else-if="g.branch" class="hidden items-center gap-1 font-mono text-[11px] text-muted-foreground sm:inline-flex">
-                <GitBranch class="size-3" />{{ g.branch }}
-              </span>
-              <RouterLink
-                :to="`/projects/${pid}/threads/${g.threadNo}`"
-                class="inline-flex h-7 items-center gap-1 rounded-md border bg-panel px-2.5 text-xs font-medium hover:bg-raised"
-              >
-                {{ $t("进入讨论串") }} <ArrowRight class="size-3" />
-              </RouterLink>
-            </div>
-          </header>
-
-          <div v-if="g.runs.length" class="flex flex-col gap-2 p-3">
-            <AgentCard
-              v-for="r in g.runs"
-              :key="r.id"
-              :run="r"
-              :now="now"
-              :selected="selectedRunId === r.id"
-              :role-title="roleTitles.get(r.def_name)"
-              :role-color="roleColorOf(r.def_name, roles)"
-              :waiting-question="questionForRun(questions, g.threadNo, r.handle)"
-              @output="emit('openRun', r)"
-              @message="emit('openRun', r, true)"
-              @cancel="emit('cancelRun', r)"
-            />
-          </div>
-          <p v-else class="m-0 px-4 py-4 text-xs text-muted-foreground">
-            {{ $t("组长正在阅读上下文或规划拆解，暂未在跑子代理") }}
-          </p>
-        </div>
-      </template>
-
-      <template v-else>
-        <div v-if="activeRunsFiltered.length === 0" class="rounded-xl border border-dashed bg-panel px-4 py-8 text-center text-[13px] text-muted-foreground">
-          {{ $t("当前筛选条件下没有运行中或排队的子代理") }}
-        </div>
-        <div v-else class="flex flex-col gap-2">
-          <AgentCard
-            v-for="r in activeRunsFiltered"
-            :key="r.id"
-            :run="r"
-            :now="now"
-            show-thread
-            :selected="selectedRunId === r.id"
-            :role-title="roleTitles.get(r.def_name)"
-            :role-color="roleColorOf(r.def_name, roles)"
-            :waiting-question="questionForRun(questions, r.thread_no, r.handle)"
-            @output="emit('openRun', r)"
-            @message="emit('openRun', r, true)"
-            @cancel="emit('cancelRun', r)"
-          />
-        </div>
-      </template>
+      <div v-if="activeRuns.length === 0" class="rounded-xl border border-dashed bg-panel px-4 py-8 text-center text-[13px] text-muted-foreground">
+        {{ $t("当前筛选条件下没有运行中或排队的子代理") }}
+      </div>
+      <div v-else class="flex flex-col gap-2">
+        <AgentCard
+          v-for="r in activeRuns"
+          :key="r.id"
+          :run="r"
+          :now="now"
+          :pid="pid"
+          show-thread
+          :thread-title="threadTitles.get(r.thread_no)"
+          :selected="selectedRunId === r.id"
+          :role-title="roleTitles.get(r.def_name)"
+          :role-color="roleColorOf(r.def_name, roles)"
+          :waiting-question="questionForRun(questions, r.thread_no, r.handle)"
+          @output="emit('openRun', r)"
+          @message="emit('openRun', r, true)"
+          @cancel="emit('cancelRun', r)"
+        />
+      </div>
     </section>
 
-    <!-- Bottom: Recent 24h Finished Runs -->
+    <!-- Bottom: Recent 24h Finished Runs (Flat) -->
     <section class="flex flex-col gap-2.5 pt-1" :aria-label="$t('最近结束')">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
@@ -340,7 +237,9 @@ const doneRuns = computed(() =>
           :key="r.id"
           :run="r"
           :now="now"
+          :pid="pid"
           show-thread
+          :thread-title="threadTitles.get(r.thread_no)"
           :selected="selectedRunId === r.id"
           :role-title="roleTitles.get(r.def_name)"
           :role-color="roleColorOf(r.def_name, roles)"
