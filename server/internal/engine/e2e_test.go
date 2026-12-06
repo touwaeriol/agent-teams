@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"runtime/pprof"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,12 @@ func (a *fakeAgent) opened(open protocol.SessionOpen) {
 	}
 	if open.Claude != nil {
 		tools = append(tools, open.Claude.Tools...)
+	}
+	if len(open.Skills) > 0 && !slices.Contains(tools, "Skill") {
+		tools = append(tools, "Skill")
+	}
+	for name := range open.McpServers {
+		tools = append(tools, "mcp__"+name+"__query")
 	}
 	sdk := "sdk-" + a.session
 	gen := protocol.OpenGen(a.gen)

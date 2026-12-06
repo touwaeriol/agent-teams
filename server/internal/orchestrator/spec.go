@@ -436,7 +436,7 @@ func ToolsAllowed(e core.Employee, tools []string, memoryFiles bool) (bool, stri
 		if memoryFiles && slices.Contains(memoryFileTools, t) {
 			continue
 		}
-		if platformOnly(e) && !strings.HasPrefix(t, "mcp__platform__") && !slices.Contains(chatTools, t) {
+		if platformOnly(e) && !strings.HasPrefix(t, "mcp__platform__") && !slices.Contains(chatTools, t) && !roleTool(e, t) {
 			return false, t
 		}
 		if readOnly(e) && slices.Contains(writeTools, t) {
@@ -444,6 +444,15 @@ func ToolsAllowed(e core.Employee, tools []string, memoryFiles bool) (bool, stri
 		}
 	}
 	return true, ""
+}
+
+// roleTool reports whether a tool is the role's own, which a platform-only session keeps (as the
+// daemon's hook does): the Skill tool with skills, and the tools of its MCP servers (mcp__<name>__…).
+func roleTool(e core.Employee, t string) bool {
+	if t == skillTool {
+		return len(e.Spec.Skills) > 0
+	}
+	return slices.ContainsFunc(e.Spec.McpServers, func(name string) bool { return strings.HasPrefix(t, "mcp__"+name+"__") })
 }
 
 // MemoryFilesOn reports whether a session reporting tools may have the memory file tools among
