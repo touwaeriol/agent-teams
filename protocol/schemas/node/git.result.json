@@ -31,6 +31,11 @@
       "description": "git.push: nothing to push (no commits outside unchanged_against); head_sha is the checkout's HEAD.",
       "type": "boolean"
     },
+    "autosaved": {
+      "description": "git.push with commit_dirty: how many uncommitted files the platform committed before pushing (absent or 0: none).",
+      "type": "integer",
+      "minimum": 0
+    },
     "log_tail": {
       "type": "string"
     },

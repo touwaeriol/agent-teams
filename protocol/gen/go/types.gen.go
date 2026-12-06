@@ -4592,6 +4592,13 @@ func (j *GitPurge) UnmarshalJSON(value []byte) error {
 // repository with a one-job write token; refspec target must be
 // refs/heads/thread/<thread_no>/<employee>.
 type GitPush struct {
+	// Sub-agent run branches: before pushing, everything uncommitted in the checkout
+	// (tracked changes and untracked files, .gitignore honoured) becomes one platform
+	// commit on the current branch (the checkout's configured identity, else the
+	// employee's); nothing when the tree is clean. git.result autosaved counts the
+	// files.
+	CommitDirty *bool `json:"commit_dirty,omitempty,omitzero"`
+
 	// Cwd corresponds to the JSON schema field "cwd".
 	Cwd RelPath `json:"cwd"`
 
@@ -4689,6 +4696,10 @@ func (j *GitPush) UnmarshalJSON(value []byte) error {
 
 // Result of any git.* job.
 type GitResult struct {
+	// git.push with commit_dirty: how many uncommitted files the platform committed
+	// before pushing (absent or 0: none).
+	Autosaved *int `json:"autosaved,omitempty,omitzero"`
+
 	// git.prepare: the worktree/clone was created by this job.
 	Created *bool `json:"created,omitempty,omitzero"`
 
@@ -4881,6 +4892,9 @@ func (j *GitResult) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.Autosaved != nil && 0 > *plain.Autosaved {
+		return fmt.Errorf("field %s: must be >= %v", "autosaved", 0)
 	}
 	*j = GitResult(plain)
 	return nil

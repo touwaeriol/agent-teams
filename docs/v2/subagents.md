@@ -45,7 +45,7 @@
 | branch | `thread/<no>/agent/a<n>`（`orchestrator.RunBranch`），要合并的分支；只读时为空（本地检出的分支同名，但从不推送） |
 | status | 8 个状态，见下 |
 | queue_reason | queued 的原因（"项目并发已满 6/6"、"额度"、"没有支持子代理的节点"…） |
-| result | `protocol.AgentResult`；运行中被 report_result 写入的是"待交付结果"，回合结束时定稿 |
+| result | `protocol.AgentResult`；运行中被 report_result 写入的是"待交付结果"，回合结束时定稿（没有待交付结果的回合结束不交付）；message_agent 续做时清空 |
 | delivered_at | 结果消息写进组长会话的时间；终态且为空 = 还要投递 |
 | output_schema / group_tag / timeout_min / timeout_at / warned_at | 见工具 |
 | attempts / error_kind / progress / usage | 平台重试次数、失败原因、最近 report_progress、用量汇总 |
@@ -242,7 +242,7 @@ func (e *Engine) Kick(ctx context.Context, projectID string)
 
 1. **Spawn**：`agent` 是项目所有者的成员岗位名（受讨论串 `only_roles` 限制）；旧员工名（已有成员行的名字或 `<岗位>-<n>`）映射到它的岗位；都没有 → `ErrUnknownAgent`；`runtime_agent` 不在岗位 agents 里 → `ErrNoAgent`。快照 `RunSpec`；`repos` 默认讨论串全部仓库、base = 讨论串分支；base 写成 handle（`a17`）时换成那个 run 的分支。插入（queued，不占名额）后：`ActiveRunCounts` 得到的讨论串占名额数 < `AgentRunsPerThread` → `starting` + `orch.OpenRunSession`；`*NoNodeError` → 退回 `queued` 带原因（不报错）；否则留在 `queued` + 原因。同步返回 `SpawnAgentResult`。**进入 starting 时**（Spawn 直接起或 Kick 放出）才在同一个 `SetAgentRunStatus` 里写 `RunChange.TimeoutAt = now + timeout_min`，并插入一个 River 定时任务（`InsertTx` + `ScheduledAt`，到点触发一次，不轮询）；退回 queued 时 timeout_at 被清空，到点的任务看到 run 不在占名额状态或 timeout_at 已变就直接返回。
 2. **首条消息**（brief）：`instruction` + `inputs`（files、deliverables、from_agents 的结果摘要和分支）+ 平台说明（你的分支、完成后 report_result、跑本地检查）。附件走 `Delivery.Attachments`。
-3. **TurnEnded**：`TurnCut` 什么也不做；`TurnFailed` → `interrupted`，按 §7 重试一次（`attempts`），仍失败 → `failed(agent_failed)`；`TurnDone` 时如果 `timers.Waiting(run.ID)`、有阻塞卡片（ask_lead/ask_user 未答）或 resumable 工具调用 → 算等待中，不交付；否则定稿结果：summary 取 report_result，没调就取 KV 里的最后一段回复（截 4k）；`branch`；`commits` 取平台看到的推送 sha（回合结束先调 `delivery.Push`，推送完成回调里补 commits 再交付；没有改动 = unchanged）→ `completed` 或 report_result 的 `failed`。
+3. **TurnEnded**：`TurnCut` 什么也不做；`TurnFailed` → `interrupted`，按 §7 重试一次（`attempts`），仍失败 → `failed(agent_failed)`；`TurnDone` 时如果 `timers.Waiting(run.ID)`、有阻塞卡片（ask_lead/ask_user 未答）或 resumable 工具调用 → 算等待中，不交付；否则只有调过 report_result（`run.Result` 里有待交付结果）才定稿交付（只读 run 也一样）；没调的不交付、保持 running，平台发系统提醒（`reminderNote`），连续 2 次后不再提醒、通知组长一次，之后由超时兜底；提醒计数存在 KV（`runremind:<run>`，提交后写），report_result 和 message_agent 清零，message_agent 同时清掉待交付结果（续做和新 run 一样要重新 report_result）。run 只会因 report_result、cancel、出错（TurnFailed / SessionLost 重试用尽）、超时结束。定稿：summary 取 report_result；`branch`；`commits` 取平台看到的推送 sha（回合结束先调 `delivery.Push`，推送完成回调里补 commits 再交付；没有改动 = unchanged）→ `completed` 或 report_result 的 `failed`。
 4. **结果投递**（生命线，§5）：同一事务里 `SetAgentRunStatus(终态, Result)` + 插入给组长的消息 + `MarkAgentRunDelivered`；2 秒合批用 KV 记"待合批的 run id"，2 秒后的 River 任务（或 AfterCommit 延时）把同讨论串所有 `delivered_at IS NULL` 的终态 run 合成一条，经 `orch.Deliver(lead, …)` 送达；`Kick(projectID)` 放出排队的 run。
 5. **Cancel / 超时 / 讨论串结束**（queued 的 run 只会被取消或讨论串结束，不会超时）：`orch.CloseRunSession` + 终态（cancelled / timed_out / cancelled+thread_ended），也走结果投递（讨论串结束时不投）。超时：到 `timeout_at` 先给组长发"a17 已运行 120 分钟"（写 `warned_at`），再排一个 `timeout_min/4` 后的任务，到点 `timed_out`。
 6. **Blocker**：讨论串有未结束（`RunOpen`，含 queued）的 run → `"sub-agents are still running: a1, a3"`。`delivery/finish.go` 的 endBlocker 归块 2：把"tasks are not finished"和"merge queue"两条换成 `Runs.Blocker`（CI 关卡模式下还在 ci_running 的 merge_branch 也算未完成，由 Blocker 一并检查）；`unfinishedTasks` 等变成没人用的函数和 `endheld.go` 由块 6 删。finish 强制关闭（用户关闭讨论串）时调 `ThreadEnded`：块 2 在 `orchestrator/threads.go` 讨论串结束的那一处加调用（只加调用）。
@@ -327,7 +327,7 @@ AgentRunDetail = AgentRunView & { instruction, repos: {repo, base, base_sha}[], 
 
 - 写分支的 run：`thread/<no>/agent/a<n>`，从 `repos[].base`（默认讨论串分支）建出；worktree `projects/<pid>/threads/<no>/agent/a<n>/<owner__name>`。
 - 只读 run：从 base 检出同名本地分支 `thread/<no>/agent/a<n>`，从不推送（run.branch 为空，`push_branch` 返回 isError），只读规格（Spec.ReadOnly = true → profile read_only）。
-- 回合结束交付时平台推送 run 分支（`delivery.Push(run.Subject(), thread)`）；merge_branch 合并后删远端分支；讨论串结束 cleanup 删 `thread/<no>/agent/*` 和 `threads/<no>/agent/`。
+- 回合结束交付时平台推送 run 分支（`delivery.Push(run.Subject(), thread)`，run 的推送一律带 `commit_dirty`：没提交的改动先自动提交，结果 summary 末尾注明文件数）；run 被取消、超时或失败结束时再发一次同样的保底推送（不等结果，summary 注明已尝试；讨论串结束取消的 run 不推，分支会被删），worktree 只在讨论串结束的 cleanup 里删，有未提交/未推送的改动时保留；merge_branch 合并后删远端分支；讨论串结束 cleanup 删 `thread/<no>/agent/*` 和 `threads/<no>/agent/`。
 - 节点：见 §3.5，只改 doPush 校验和 hello 特性。
 
 ## 9. 删除旧机制后的收尾条件、状态和身份

@@ -971,6 +971,10 @@ export interface GitPush {
    */
   force_with_lease?: string;
   /**
+   * Sub-agent run branches: before pushing, everything uncommitted in the checkout (tracked changes and untracked files, .gitignore honoured) becomes one platform commit on the current branch (the checkout's configured identity, else the employee's); nothing when the tree is clean. git.result autosaved counts the files.
+   */
+  commit_dirty?: boolean;
+  /**
    * Branches (thread branch, base) whose commits are not the employee's work: when HEAD has no commit outside them the push is skipped and the result says unchanged.
    */
   unchanged_against?: string[];
@@ -1028,6 +1032,10 @@ export interface GitResult {
    * git.push: nothing to push (no commits outside unchanged_against); head_sha is the checkout's HEAD.
    */
   unchanged?: boolean;
+  /**
+   * git.push with commit_dirty: how many uncommitted files the platform committed before pushing (absent or 0: none).
+   */
+  autosaved?: number;
   log_tail?: string;
   truncated?: boolean;
   error_code?:

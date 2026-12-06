@@ -100,20 +100,69 @@ func TestRunHandsInPushedCommits(t *testing.T) {
 	if err := f.Decode(&p); err != nil {
 		t.Fatalf("%v: %s", err, f.Body)
 	}
-	if p.Refspec != "HEAD:refs/heads/thread/1/agent/a1" || p.Repo != "o/r" {
+	if p.Refspec != "HEAD:refs/heads/thread/1/agent/a1" || p.Repo != "o/r" || p.CommitDirty == nil || !*p.CommitDirty {
 		t.Fatalf("push %+v", p)
 	}
 	if r := rt.runOf(t, "a1"); r.Status != core.RunRunning {
 		t.Fatalf("completed before its push reported: %s", r.Status)
 	}
 	sha := "c0ffee0123456789"
-	if _, err := rt.n.Send(ctx, protocol.TypeGitResult, protocol.GitResult{JobID: p.JobID, Ok: true, HeadSHA: &sha}); err != nil {
+	if _, err := rt.n.Send(ctx, protocol.TypeGitResult, protocol.GitResult{JobID: p.JobID, Ok: true, HeadSHA: &sha, Autosaved: new(3)}); err != nil {
 		t.Fatal(err)
 	}
-	rt.lead.expectSend("[Agent a1 · completed] 改好了")
+	rt.lead.expectSend(`[Agent a1 · completed] 改好了\n\n（平台）已把 3 个未提交的文件自动提交到 run 分支 thread/1/agent/a1`)
 	var res protocol.AgentResult
 	if err := json.Unmarshal(rt.runOf(t, run.Handle).Result, &res); err != nil || res.Commits["o/r"] != sha {
 		t.Fatalf("result commits %v %v", res.Commits, err)
+	}
+}
+
+// salvagePush waits for the last push a run that ended without handing in leaves on its node:
+// its own branch, uncommitted changes included.
+func (rt *runTeam) salvagePush(t *testing.T, handle string) {
+	t.Helper()
+	ctx, cancel := rt.w.waitCtx()
+	defer cancel()
+	f, err := rt.n.Wait(ctx, protocol.TypeGitPush, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p protocol.GitPush
+	if err := f.Decode(&p); err != nil || p.Refspec != "HEAD:refs/heads/thread/1/agent/"+handle || p.CommitDirty == nil || !*p.CommitDirty {
+		t.Fatalf("salvage push %+v %v", p, err)
+	}
+}
+
+// TestCancelledRunSalvagesItsBranch: a cancelled run's branch is pushed once more with what it
+// left uncommitted, and its result says so; nothing waits for that push.
+func TestCancelledRunSalvagesItsBranch(t *testing.T) {
+	rt := startRunTeam(t)
+	w := rt.w
+	run, _, _ := rt.engineSpawn(t, protocol.SpawnAgentInput{Instruction: "改代码"})
+	err := w.e.Core.InTx(w.ctx, func(tx *core.Tx) error {
+		th, err := core.ThreadByID(w.ctx, tx, rt.thread.ID)
+		if err == nil {
+			_, err = w.e.Runs.Cancel(w.ctx, tx, th, run.Handle, agentrun.Actor{Kind: "lead", Name: "lead-1"}, "方向变了")
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.salvagePush(t, run.Handle)
+	rt.lead.expectSend(`[Agent a1 · cancelled] 组长取消：方向变了\n\n（平台）已尝试把 run 分支 thread/1/agent/a1 保底推送`)
+}
+
+// TestTimedOutRunSalvagesItsBranch: so does a run the platform cancels at its timeout.
+func TestTimedOutRunSalvagesItsBranch(t *testing.T) {
+	rt := startRunTeam(t)
+	rt.w.e.Runs.Minute = 10 * time.Millisecond // timeout_min 60: warned after 0.6 s, cancelled 0.15 s later
+	run, _, _ := rt.engineSpawn(t, protocol.SpawnAgentInput{Instruction: "慢任务"})
+	rt.salvagePush(t, run.Handle)
+	eventually(t, "timed out", func() bool { return rt.runOf(t, run.Handle).Status == core.RunTimedOut })
+	var res protocol.AgentResult
+	if err := json.Unmarshal(rt.runOf(t, run.Handle).Result, &res); err != nil || res.Summary == nil || !strings.Contains(*res.Summary, "保底推送") {
+		t.Fatalf("timed-out result %+v %v", res, err)
 	}
 }
 

@@ -137,6 +137,16 @@ func countMessages(t *testing.T, w *world, conversation, like string) int {
 	return int(n)
 }
 
+// runDelivered reports that the run (by handle) had its result sent to the lead.
+func runDelivered(t *testing.T, w *world, handle string) bool {
+	t.Helper()
+	var n int64
+	if err := w.e.Core.Pool.Gorm(w.ctx).Table("at_agent_runs").Where("handle = ? AND delivered_at IS NOT NULL", handle).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return n > 0
+}
+
 const readyLike = "（平台）[Thread #1 · 可以收尾]%"
 
 // reminded waits for the n-th "可以收尾" reminder to the lead.
@@ -251,6 +261,7 @@ func TestMergedWaitsForRuns(t *testing.T) {
 		t.Fatalf("merged not recorded: %q %+v", v.PRState, v.Repos)
 	}
 	lead.mustCall("cancel_agent", map[string]any{"handle": run, "reason": "不需要了"})
+	lead.expectSend("[Agent a1") // the result reaches the lead before the reminder
 	c.reminded(t, 1)
 	c.stays(t, "review", time.Second)
 	finishInTurn(t, lead, "总结", "最终汇报", c.status(t))
@@ -499,6 +510,7 @@ func TestFinishThenNewRunDoesNotEnd(t *testing.T) {
 	turnStarted(lead)
 	lead.mustCall("cancel_agent", map[string]any{"handle": run, "reason": "审完了"})
 	finalReply(lead, "审完了")
+	lead.expectSend("[Agent a1")
 	c.reminded(t, 2) // ready again: reminded again
 	c.stays(t, "review", time.Second)
 	finishInTurn(t, lead, "总结", "最终汇报：审查通过", c.status(t))
@@ -530,6 +542,7 @@ func TestMergedThenRunDoesNotEnd(t *testing.T) {
 	turnStarted(lead)
 	lead.mustCall("cancel_agent", map[string]any{"handle": run, "reason": "文档写好了"})
 	finalReply(lead, "文档写好了")
+	lead.expectSend("[Agent a1") // the result reaches the lead before the reminder
 	c.reminded(t, 1)
 	c.stays(t, "running", time.Second)
 	finishInTurn(t, lead, "总结", "最终汇报：都合并了", c.status(t))
@@ -580,6 +593,7 @@ func TestReadOnlyFinishThenReworkEscalates(t *testing.T) {
 	finalReply(tm.lead, "补派了核对")
 	tm.dev.expectSend("再核对一个数据")
 	handIn(tm.dev, "核对过了")
+	tm.lead.expectSend("[Agent a1")
 	tm.lead.expectSend("（平台）[Thread #1 · 可以收尾]")
 	escalated := func() int { return countMessages(t, tm.w, "", "[Thread #1 · % · 等组长收尾]%") }
 	eventually(t, "coordinator told", func() bool { return escalated() > 0 })
@@ -610,6 +624,7 @@ func TestMergedWithoutWebhook(t *testing.T) {
 		t.Fatalf("reminded with a run open: %d", n)
 	}
 	lead.mustCall("cancel_agent", map[string]any{"handle": run, "reason": "不需要了"})
+	lead.expectSend("[Agent a1") // the result reaches the lead before the reminder
 	c.reminded(t, 1)
 	c.stays(t, "review", 800*time.Millisecond)
 }
@@ -722,6 +737,10 @@ func TestFinishInResultTurnNotReminded(t *testing.T) {
 	lead.mustCall("cancel_agent", map[string]any{"handle": run, "reason": "合并了"})
 	c.w.e.Delivery.Kick(c.w.ctx)
 	c.noReminder(t, "review", "before the run's result reached the lead")
+	// The result is sent and the lead not in its turn yet: a merge loop pass then must not remind.
+	eventually(t, "result sent", func() bool { return runDelivered(t, c.w, run) })
+	c.w.e.Delivery.Kick(c.w.ctx)
+	c.noReminder(t, "review", "with the result on its way to the lead")
 	lead.expectSend("[Agent a1")
 	turnStarted(lead)
 	c.w.e.Delivery.Kick(c.w.ctx)
