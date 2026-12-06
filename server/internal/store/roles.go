@@ -30,11 +30,10 @@ const (
 
 // Role is a role template (at_roles, user level). JSON tags are the RoleView of api.md.
 type Role struct {
-	_     struct{} `json:"-" additionalProperties:"true"` // older clients still send the retired count: ignored
-	ID    string   `json:"id"`
-	Tier  string   `json:"tier" enum:"coordinator,lead,member"`
-	Role  string   `json:"role"`
-	Title string   `json:"title"`
+	ID    string `json:"id"`
+	Tier  string `json:"tier" enum:"coordinator,lead,member"`
+	Role  string `json:"role"`
+	Title string `json:"title"`
 	// Agents is the role's list of agent configurations (#70); the fields below it (runtime,
 	// runtimes, models, model, node_ids) are derived from its enabled entries for older clients
 	// and snapshots (roles.Normalize), and a client that sends no agents gets them built from
@@ -43,6 +42,7 @@ type Role struct {
 	Runtime         string            `json:"runtime" enum:"claude,codex,antigravity" doc:"Derived: the first enabled agent's runtime"`
 	Runtimes        []string          `json:"runtimes,omitempty" enum:"claude,codex,antigravity" gorm:"serializer:pgtext" doc:"Derived: the enabled agents' runtimes, each once, in order (legacy input: every runtime the role may run on; empty = [runtime])"`
 	Models          map[string]string `json:"models,omitempty" nullable:"true" gorm:"serializer:jsonb" doc:"Derived: the model of each further runtime (runtimes[1:]) by runtime id, from its first enabled agent; model is the first runtime's"`
+	RetiredCount    int               `json:"count,omitempty" hidden:"true" gorm:"-"` // older clients still send the retired headcount: accepted, never read or written
 	NodeIDs         []string          `json:"node_ids" gorm:"column:node_ids;serializer:pgtext" doc:"Derived: the union of the enabled agents' nodes ([] when one of them may run on any node). Legacy input: the candidate nodes of every runtime"`
 	Description     string            `json:"description"`
 	Instructions    string            `json:"instructions"`

@@ -61,11 +61,11 @@ type tempPasswordOutput struct {
 
 // AdminSettings is GET/PUT /api/admin/settings.
 type AdminSettings struct {
-	_                 struct{}              `json:"-" additionalProperties:"true"` // older clients still send the retired max_role_count: ignored
 	RegistrationOpen  bool                  `json:"registration_open"`
 	DefaultMaxNodes   int                   `json:"default_max_nodes" minimum:"0"`
 	MaxRunningThreads int                   `json:"max_running_threads" minimum:"0" doc:"0 = no limit"`
 	DeliveryDefault   Delivery              `json:"delivery_default"`
+	RetiredRoleCount  *int                  `json:"max_role_count,omitempty" hidden:"true"` // older clients still send it: accepted and ignored
 	OfficeDefault     string                `json:"office_default" doc:"Default office layout id"`
 	NodeRelease       *platform.NodeRelease `json:"node_release,omitempty" doc:"Omit to clear"`
 	NodeURL           string                `json:"node_url" maxLength:"200" doc:"Address nodes register and connect with (an origin such as https://agent-backend.example.com, not a CDN in front of it); empty = node_url_default"`
