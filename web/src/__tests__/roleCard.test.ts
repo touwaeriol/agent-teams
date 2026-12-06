@@ -57,6 +57,8 @@ describe("RoleCard", () => {
     expect(w.text()).toContain("技能");
     expect(w.text()).toContain("MCP");
     expect(w.text()).toContain("服务器");
+    expect(w.text()).not.toContain("编制");
+    if (role.tier === "member") expect(w.text()).toContain("按需启动");
   });
 
   it("disables 删除岗位 for the coordinator and the lead, and lets any member (the reviewer too) be deleted", async () => {
@@ -94,6 +96,7 @@ describe("RoleDialog", () => {
     const saved: RoleView[] = [];
     const w = mount(RoleDialog, { props: { role: lead, open: true, onSave: (r: RoleView) => saved.push(r) }, global: { plugins: plugins() }, attachTo: document.body });
     await flushPromises();
+    expect(document.body.textContent).not.toContain("项目编制");
     const sw = (k: string) => document.body.querySelector<HTMLElement>(`[data-switch='${k}'] .el-switch`)!;
     expect(sw("read_only").classList.contains("is-checked")).toBe(true);
     expect(sw("platform_only").classList.contains("is-checked")).toBe(false);

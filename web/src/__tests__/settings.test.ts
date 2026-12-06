@@ -107,7 +107,7 @@ describe("team", () => {
     expect(removeAt(list, 0).map((r) => r.role)).toEqual(["b"]);
     expect(ordered([...list].reverse()).map((r) => [r.role, r.sort])).toEqual([["b", 0], ["a", 1]]);
     expect(isDirty(list, [...list])).toBe(false);
-    expect(isDirty(patchAt(list, 0, { count: 2 }), list)).toBe(true);
+    expect(isDirty(patchAt(list, 0, { title: "X" }), list)).toBe(true);
   });
   it("summarizes the node picker and toggles ids", () => {
     const nodes = [{ id: "n1", name: "rc" }, { id: "n2", name: "ovh" }];

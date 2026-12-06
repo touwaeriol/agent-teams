@@ -816,20 +816,20 @@ const routes = [
   }],
   ["POST", /^\/api\/nodes\/([^/]+)\/upgrade$/, (req, res) => json(res, 202)],
   ["GET", /^\/api\/nodes\/([^/]+)\/sessions$/, (req, res, [id]) => json(res, 200, state.nodeSessions[id] ?? [])],
-  ["GET", /^\/api\/roles$/, (req, res) => json(res, 200, { roles: state.roles, warnings: [], max_count: state.adminSettings?.max_role_count ?? 8, runtimes: F.runtimeCaps })],
+  ["GET", /^\/api\/roles$/, (req, res) => json(res, 200, { roles: state.roles, warnings: [], runtimes: F.runtimeCaps })],
   ["PUT", /^\/api\/roles$/, async (req, res) => {
     const b = await body(req);
     // Every tier keeps its typed model (trimmed), as the server does.
     state.roles = b.roles.map((r, i) => ({ ...r, model: (r.model ?? "").trim(), id: r.id || `r${Date.now()}${i}` }));
-    json(res, 200, { roles: state.roles, warnings: [], max_count: state.adminSettings?.max_role_count ?? 8, runtimes: F.runtimeCaps });
+    json(res, 200, { roles: state.roles, warnings: [], runtimes: F.runtimeCaps });
   }],
   ["POST", /^\/api\/roles\/look\/random$/, (req, res) => {
     const colors = ["#4C7BD0", "#3F8F6B", "#C8622A", "#7A4FD1", "#B7413E", "#2F8F9D", "#C79A1E", "#4A4843"];
     const pick = (a) => a[Math.floor(Math.random() * a.length)];
     json(res, 200, { color: pick(colors), outfit: pick(["tee", "hoodie", "suit", "coat"]), accessory: pick(["none", "glasses", "headset", "cap"]), hair: null });
   }],
-  ["GET", /^\/api\/roles\/yaml$/, (req, res) => json(res, 200, { yaml: state.roles.map((r) => `- role: ${r.role}\n  tier: ${r.tier}\n  title: ${r.title}\n  runtime: ${r.runtime}\n  count: ${r.count}`).join("\n") + "\n" })],
-  ["PUT", /^\/api\/roles\/yaml$/, (req, res) => json(res, 200, { roles: state.roles, warnings: [], max_count: state.adminSettings?.max_role_count ?? 8, runtimes: F.runtimeCaps })],
+  ["GET", /^\/api\/roles\/yaml$/, (req, res) => json(res, 200, { yaml: state.roles.map((r) => `- role: ${r.role}\n  tier: ${r.tier}\n  title: ${r.title}\n  runtime: ${r.runtime}`).join("\n") + "\n" })],
+  ["PUT", /^\/api\/roles\/yaml$/, (req, res) => json(res, 200, { roles: state.roles, warnings: [], runtimes: F.runtimeCaps })],
   ["GET", /^\/api\/git\/connections$/, (req, res) => json(res, 200, state.connections)],
   ["POST", /^\/api\/git\/connections$/, async (req, res) => json(res, 201, { ...state.connections[0], id: `g${Date.now()}`, kind: "token", installation_settings_url: null })],
   ["DELETE", /^\/api\/git\/connections\/([^/]+)$/, (req, res) => json(res, 204)],

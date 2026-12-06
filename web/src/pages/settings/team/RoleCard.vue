@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// One role template: name and tier, count, menu (编辑详情 / 删除岗位), the agent configurations
+// One role template: name and tier, menu (编辑详情 / 删除岗位), the agent configurations
 // (AgentPlanList: runtime, model typed by hand, candidate nodes, on/off), the rule line,
 // look, skills, MCP servers and remote servers, and (roles that can write) permission mode. Every role can be
 // configured alike; the built-in coordinator and lead cannot be deleted. Emits patches; the page keeps the draft.
@@ -12,7 +12,7 @@ import type { RoleView } from "@/api/views";
 import DropdownMenu from "@/components/common/DropdownMenu.vue";
 import type { OfficeLayout } from "@/office";
 import { noNativeSkills } from "@/lib/builtinTools";
-import { canWrite, countText, isBuiltinRole, isReadOnly, LEVEL, runtimeCaveat, roleName, ruleText } from "@/lib/roles";
+import { canWrite, isBuiltinRole, isReadOnly, LEVEL, runtimeCaveat, roleName, ruleText, tierScope } from "@/lib/roles";
 import { serverNote, toolsRisk } from "@/lib/roleRisk";
 import { endpoint } from "@/lib/servers";
 import type { RoleAgent } from "@/lib/agents";
@@ -58,7 +58,7 @@ function save(r: RoleView) {
         <span class="text-[13px] leading-[21px] text-[#4A4843]">{{ role.description || $t("还没有职责说明。") }}</span>
       </div>
       <span class="flex items-center gap-1">
-        <span class="whitespace-nowrap text-xs text-muted-foreground">{{ countText(role) }}</span>
+        <span class="whitespace-nowrap text-xs text-muted-foreground">{{ tierScope(role) }}</span>
         <DropdownMenu placement="bottom-end" @command="(c: string) => COMMANDS[c]?.()">
           <button type="button" :aria-label="$t('{role} 的菜单', { role: roleName(role) })" class="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-raised">
             <MoreHorizontal class="size-4" />
