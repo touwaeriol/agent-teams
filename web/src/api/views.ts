@@ -643,3 +643,93 @@ export interface SearchResult {
   tasks: TaskView[];
   deliverables: DeliverableView[];
 }
+
+// System notifications (thread #135): the user's settings, their push devices and the admin's APNs config.
+export type NotificationKind = "question" | "approval" | "acceptance" | "ai_request";
+export type NotificationTypes = Record<NotificationKind, boolean>;
+
+export interface NotificationDND {
+  enabled: boolean;
+  /** "HH:MM" */
+  start: string;
+  end: string;
+  /** IANA zone, e.g. Asia/Shanghai */
+  timezone: string;
+}
+
+export interface NotificationSettings {
+  enabled: boolean;
+  types: NotificationTypes;
+  dnd: NotificationDND;
+  muted_projects: string[];
+}
+
+export interface MyNotificationsView {
+  settings: NotificationSettings;
+  push: { vapid_public_key: string; apns_configured: boolean };
+  unread_total: number;
+}
+
+export type PushPlatform = "ios" | "web" | "desktop" | "android";
+
+export interface PushDeviceView {
+  id: string;
+  platform: PushPlatform;
+  device_name: string;
+  apns_env?: string;
+  current_session: boolean;
+  last_active_at: string;
+  created_at: string;
+}
+
+export interface PushDeviceInput {
+  platform: PushPlatform;
+  device_name?: string;
+  apns_token?: string;
+  apns_env?: string;
+  web_push?: { endpoint: string; p256dh: string; auth: string };
+  desktop_id?: string;
+  fcm_token?: string;
+}
+
+export interface NotificationTestResult {
+  sent: number;
+  sse: boolean;
+  errors?: string[];
+}
+
+export interface PushAdminView {
+  apns_enabled: boolean;
+  team_id: string;
+  key_id: string;
+  bundle_id: string;
+  default_env: string;
+  key_set: boolean;
+  usable: boolean;
+  vapid_public_key: string;
+  updated_at: string;
+}
+
+export interface PushAdminInput {
+  apns_enabled: boolean;
+  team_id?: string;
+  key_id?: string;
+  bundle_id?: string;
+  default_env?: string;
+  private_key_p8?: string;
+  clear_key?: boolean;
+}
+
+/** The user stream's `notification` frame: show, take back, or only move the unread badge. */
+export interface NotificationEventFrame {
+  op: "send" | "dismiss" | "badge";
+  id?: string;
+  tag?: string;
+  kind?: NotificationKind | "test";
+  title?: string;
+  body?: string;
+  url?: string;
+  project_id?: string;
+  thread_no?: number | null;
+  unread_total?: number;
+}

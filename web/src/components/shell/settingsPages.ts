@@ -1,5 +1,6 @@
 // The settings and admin pages, one definition for the settings sidebar (SettingsNav) and the phone 我的 list (Me.vue).
 import {
+  Bell,
   Brain,
   CalendarClock,
   Cpu,
@@ -101,6 +102,13 @@ const settings = (): SettingsPage[] => [
     hint: $t("主题和界面语言"),
     tile: "#5856D6",
   },
+  {
+    to: "/settings/notifications",
+    icon: Bell,
+    label: $t("通知"),
+    hint: $t("待处理提醒、免打扰和推送设备"),
+    tile: "#E67E22",
+  },
 ];
 const adminPages = (): SettingsPage[] => [
   {
@@ -113,7 +121,7 @@ const adminPages = (): SettingsPage[] => [
     to: "/admin/platform",
     icon: SlidersHorizontal,
     label: $t("平台设置"),
-    hint: $t("注册、限额和语音输入"),
+    hint: $t("注册、限额、语音输入和推送通知"),
   },
   {
     to: "/admin/library",

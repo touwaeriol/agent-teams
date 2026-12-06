@@ -57,6 +57,7 @@ export const settingsRoutes: RouteRecordRaw[] = [
   { path: "/settings/storage", component: () => import("@/pages/settings/SharedFolder.vue") },
   { path: "/settings/memory", component: () => import("@/pages/settings/Memory.vue") },
   { path: "/settings/appearance", component: () => import("@/pages/settings/Appearance.vue") },
+  { path: "/settings/notifications", component: () => import("@/pages/settings/Notifications.vue") },
 ];
 
 /** 设置 → 管理 (/admin/*), in the settings shell. Admin-only: the guard shows non-admins the 404 page instead. */

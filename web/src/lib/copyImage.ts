@@ -8,16 +8,12 @@
 // own media ticket, no credentials are sent), and it may redirect to the object store's presigned
 // URL, after which the request's origin is `null` — so the store's CORS has to allow any origin.
 import { $t } from "@/i18n";
+import { desktopBridge } from "@/lib/desktop";
 import { isNativeClient } from "@/lib/runtimeOrigin";
 import { toast } from "@/lib/toast";
 
 const PNG = "image/png";
 
-interface DesktopBridge {
-  copyImage?: (png: Uint8Array) => Promise<boolean>;
-}
-
-const desktop = (): DesktopBridge | undefined => (window as { agentTeamsDesktop?: DesktopBridge }).agentTeamsDesktop;
 
 /** Redraws any image the browser can decode as PNG. */
 export async function toPng(blob: Blob): Promise<Blob> {
@@ -40,7 +36,7 @@ export async function imagePng(src: string): Promise<Blob> {
 
 /** Puts the image at `src` on the clipboard as PNG; rejects when it could not. */
 export async function copyImage(src: string): Promise<void> {
-  const shell = desktop()?.copyImage;
+  const shell = desktopBridge()?.copyImage;
   if (shell) {
     const png = await imagePng(src);
     if (!(await shell(new Uint8Array(await png.arrayBuffer())))) throw new Error($t("桌面客户端没能写入剪贴板"));

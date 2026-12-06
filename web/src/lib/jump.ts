@@ -18,6 +18,9 @@ export type JumpTarget = { message: number | string } | { question: string; at?:
 /** The DOM id of a card drawn in the chat column. */
 export const questionAnchor = (id: string) => `q-${id}`;
 
+/** ?card=review (a 待验收 notification): the thread's acceptance card (ReviewCard), not a question. */
+export const REVIEW_CARD = "review";
+
 export const anchorOf = (t: JumpTarget) => ("message" in t ? messageAnchor(t.message) : questionAnchor(t.question));
 
 /** Most pages one jump loads (50 messages each) before it gives up. */
@@ -192,8 +195,9 @@ export function cardArrival(q: QuestionView): CardArrival {
  * cards are loaded, scroll to the target and drop the query. A card link is handled only by the chat
  * holding the card (a thread page shows the coordinator and the thread side by side under one
  * address); answered says so (and still finds a question, which stays drawn), cancelled is not found.
+ * ?card=review is for the chat drawing the acceptance card (`review`: the thread's own chat).
  */
-export function useJumpQuery(cid: MaybeRefOrGetter<string | undefined>, { messages: withMessages = false } = {}) {
+export function useJumpQuery(cid: MaybeRefOrGetter<string | undefined>, { messages: withMessages = false, review = false } = {}) {
   const route = useRoute();
   const router = useRouter();
   const active = useSubtreeActive();
@@ -214,6 +218,14 @@ export function useJumpQuery(cid: MaybeRefOrGetter<string | undefined>, { messag
     if (arrival === "open" || q.kind === "question") await jump({ question: q.id, at: q.created_at }, { quiet: arrival === "answered" });
   }
 
+  async function toReview() {
+    drop("card");
+    await nextTick();
+    const el = document.getElementById(questionAnchor(REVIEW_CARD));
+    if (el) reveal(el);
+    else toast.info($t("当前没有待验收项"));
+  }
+
   watch(
     () => [route.query.msg, route.query.card, toValue(cid), messages.isLoading.value, questions.data.value, active.value] as const,
     ([msg, card, c, loading, list, on]) => {
@@ -223,6 +235,7 @@ export function useJumpQuery(cid: MaybeRefOrGetter<string | undefined>, { messag
         void jump({ message: msg });
         return;
       }
+      if (review && card === REVIEW_CARD) return void toReview();
       const q = typeof card === "string" ? list?.find((x) => x.id === card) : undefined;
       if (q) void toCard(q);
     },

@@ -12,7 +12,9 @@ import { frameBatched } from "@/lib/frameBatch";
 import { catchUp, holdStream, noteCursor, streamCursor, streamOpened } from "@/lib/liveCache";
 import { apiUrl, bearerToken, isNativeClient } from "@/lib/runtimeOrigin";
 import { toast } from "@/lib/toast";
+import { emitNotification } from "@/lib/notifications";
 import { applyProjectEvent, applyUserEvent, PROJECT_EVENTS, USER_EVENTS } from "./events";
+import type { NotificationEventFrame } from "./views";
 
 export type StreamState = "connecting" | "live" | "down";
 
@@ -222,13 +224,14 @@ export function useProjectEvents(pid: MaybeRefOrGetter<string | undefined>): Ref
   });
 }
 
-/** The user stream (sidebar counts, nodes, notices). */
+/** The user stream (sidebar counts, nodes, notices, system notifications: lib/notifications.ts). */
 export function useUserEvents(enabled: MaybeRefOrGetter<boolean>): Ref<StreamState> {
   const qc = useQueryClient();
   return useEventStream({
     url: () => (toValue(enabled) ? "/api/events" : null),
     events: USER_EVENTS,
     onEvent: (type, data) => {
+      if (type === "notification") return emitNotification(data as NotificationEventFrame);
       const notice = applyUserEvent(qc, type, data);
       if (notice) toast(notice);
     },

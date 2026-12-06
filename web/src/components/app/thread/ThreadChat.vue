@@ -27,8 +27,8 @@ const who = computed(() => (props.session ? $t("员工") : $t("组长")));
 /** A session's employee is named by its role (工程师), not its internal handle (lead-1). */
 const speaker = computed(() => (props.session ? leadOf(props.thread)?.title || $t("员工") : undefined));
 const questions = useQuestions(() => props.thread.id);
-// ?card=<id>: scroll to the card once the chat is loaded (only when this chat holds it).
-useJumpQuery(() => props.thread.id);
+// ?card=<id>: scroll to the card once the chat is loaded (only when this chat holds it); ?card=review: the ReviewCard.
+useJumpQuery(() => props.thread.id, { review: true });
 const lead = computed(() => leadOf(props.thread)?.name);
 const inserts = computed(() => chatQuestions(questions.data.value).map((q: QuestionView) => ({ key: q.id, at: q.created_at, question: q })));
 // Same query as the chat's (shared cache): has the lead said anything yet?
