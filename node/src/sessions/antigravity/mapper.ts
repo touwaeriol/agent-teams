@@ -132,6 +132,16 @@ export function usageOf(u: acp.Usage | null | undefined): Record<string, number>
   return Object.fromEntries(pick.filter(([, v]) => typeof v === "number")) as Record<string, number>;
 }
 
+const OPTIONAL_USAGE = ["thoughtTokens", "cachedReadTokens", "cachedWriteTokens"] as const;
+
+/** The usage of two prompts of one turn (a refusal follow-up is a prompt of its own), summed. */
+export function addUsage(a: acp.Usage | null | undefined, b: acp.Usage | null | undefined): acp.Usage | null {
+  if (!a || !b) return a ?? b ?? null;
+  const sum: acp.Usage = { inputTokens: a.inputTokens + b.inputTokens, outputTokens: a.outputTokens + b.outputTokens, totalTokens: a.totalTokens + b.totalTokens };
+  for (const k of OPTIONAL_USAGE) if (typeof a[k] === "number" || typeof b[k] === "number") sum[k] = (a[k] ?? 0) + (b[k] ?? 0);
+  return sum;
+}
+
 /** usage_update (tokens in the context, the window) as turn_ended's context. */
 export function contextOf(u: Pick<acp.UsageUpdate, "used" | "size">): ContextUsage {
   return { used_tokens: Math.max(0, u.used), max_tokens: Math.max(0, u.size) };

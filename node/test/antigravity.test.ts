@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { AGENTS_MD_MAX, AGY_NOT_INSTALLED, AntigravityDriver, cutBytes } from "../src/sessions/antigravity/driver.js";
 import { AGY_MIN_VERSION, agyOutdated, agySettingsFile, detectInstalled, detectLogin, detectVersion, listModels, parseModels, probeAntigravity, probeUsage, writeAgySettings } from "../src/sessions/antigravity/detect.js";
-import { configChanges, contextOf, deniedNotice, mergeCall, modelOptions, platformToolOf, promptBlocks, resultError, splitModel, stopError, toolName, toolStarted, turnEnded, usageOf, type AgyToolCall } from "../src/sessions/antigravity/mapper.js";
+import { addUsage, configChanges, contextOf, deniedNotice, mergeCall, modelOptions, platformToolOf, promptBlocks, resultError, splitModel, stopError, toolName, toolStarted, turnEnded, usageOf, type AgyToolCall } from "../src/sessions/antigravity/mapper.js";
 import { decidePermission, permissionOutcome, readOnlyVerdict, type PermissionContext } from "../src/sessions/antigravity/permissions.js";
 import type { acp } from "../src/sessions/antigravity/acp.js";
 import { agyMcpServers } from "../src/sessions/plugins.js";
@@ -449,6 +449,8 @@ describe("antigravity driver: refused tools", () => {
     expect(t.evs.find((e) => e.kind === "text" && e.final)).toMatchObject({ text: `echo: ${follow}` });
     expect(t.evs.some((e) => e.kind === "error")).toBe(false);
     expect(t.turns).toEqual([true, false]);
+    // both prompts' tokens are counted (fake agy: 100 in, 5 out, 2 thinking, 107 total each)
+    expect(ended!.usage).toEqual({ input_tokens: 200, output_tokens: 10, thinking_tokens: 4, cache_read_tokens: 0, cache_write_tokens: 0, total_tokens: 214 });
     await t.close();
   });
 
@@ -456,9 +458,10 @@ describe("antigravity driver: refused tools", () => {
     const t = await driver("s_R2", { FAKE_AGY_STUBBORN: "run cat /secret/token" }, { opts: { approval: "auto" } });
     await t.d.start();
     await t.d.push({ msg_id: "m1", text: "run cat /secret/token", priority: "next" });
-    await t.ended(1);
+    const [ended] = await t.ended(1);
     await new Promise((r) => setTimeout(r, 50));
     expect(prompts(t)).toHaveLength(4);
+    expect(ended!.usage).toMatchObject({ input_tokens: 400, total_tokens: 428 });
     expect(t.evs.filter((e) => e.kind === "turn_started" || e.kind === "turn_ended").map((e) => e.kind)).toEqual(["turn_started", "turn_ended"]);
     expect(t.evs.find((e) => e.kind === "error")).toMatchObject({ message: "agy stopped the turn: it was not allowed to use run_command" });
     await t.close();
@@ -724,6 +727,10 @@ describe("antigravity mapping", () => {
     expect(usageOf(usage)).toEqual({ input_tokens: 3, output_tokens: 1, total_tokens: 4 });
     expect(turnEnded({ stopReason: "end_turn", usage, durationMs: 5, context: contextOf({ used: 9, size: 100 }), model: "m" })).toEqual({ kind: "turn_ended", result_subtype: "success", is_error: false, num_turns: 1, duration_ms: 5, usage: { input_tokens: 3, output_tokens: 1, total_tokens: 4 }, model: "m", context: { used_tokens: 9, max_tokens: 100 } });
     expect(turnEnded({ stopReason: "cancelled", durationMs: 1 })).toMatchObject({ result_subtype: "cancelled", is_error: false, usage: {} });
+    expect(addUsage(null, undefined)).toBeNull();
+    expect(addUsage({ inputTokens: 1, outputTokens: 2, totalTokens: 3 }, null)).toEqual({ inputTokens: 1, outputTokens: 2, totalTokens: 3 });
+    expect(addUsage({ inputTokens: 1, outputTokens: 2, totalTokens: 3, thoughtTokens: 4 }, { inputTokens: 10, outputTokens: 20, totalTokens: 30, cachedReadTokens: 5 }))
+      .toEqual({ inputTokens: 11, outputTokens: 22, totalTokens: 33, thoughtTokens: 4, cachedReadTokens: 5 });
     expect(turnEnded({ stopReason: "max_tokens", durationMs: 1 })).toMatchObject({ result_subtype: "error", is_error: true });
     expect(turnEnded({ stopReason: null, durationMs: 1 })).toMatchObject({ result_subtype: "error", is_error: true });
     expect(stopError("end_turn")).toBeNull();

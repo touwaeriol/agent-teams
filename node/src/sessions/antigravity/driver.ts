@@ -10,7 +10,7 @@ import type { Confine } from "../confine.js";
 import type { AgyMcpServers } from "../plugins.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type EventFields, type ModeApplied, type ModeChange, type ModelOption, type OutgoingMessage, type StartResult } from "../types.js";
 import { acp, AgyAcp, AUTH_REQUIRED, errorCode } from "./acp.js";
-import { approvalInput, approvalToolName, configChanges, contextOf, currentValue, deniedNotice, describeCall, mergeCall, modelOptions, nameOf, PLATFORM_SERVER, promptBlocks, refusedPrompt, resultError, stopError, toolEnded, toolName, toolStarted, turnEnded, type AgyToolCall, type Refusal } from "./mapper.js";
+import { addUsage, approvalInput, approvalToolName, configChanges, contextOf, currentValue, deniedNotice, describeCall, mergeCall, modelOptions, nameOf, PLATFORM_SERVER, promptBlocks, refusedPrompt, resultError, stopError, toolEnded, toolName, toolStarted, turnEnded, type AgyToolCall, type Refusal } from "./mapper.js";
 import { decidePermission, permissionOutcome } from "./permissions.js";
 import { isAuthError } from "../../agy-sdk/index.js";
 import { join, resolve } from "node:path";
@@ -58,6 +58,8 @@ interface Turn {
   denied: Refusal[];
   /** Follow-up prompts sent after refusals. */
   followUps: number;
+  /** The usage of the prompts before the follow-ups, added to the last one's at turn_ended. */
+  usage?: acp.Usage | null;
   /** The platform interrupted it: a refusal is not followed up. */
   interrupted?: boolean;
   /** A /compact: its output is not shown, its end settles compact(). */
@@ -327,7 +329,7 @@ export class AntigravityDriver implements Driver {
     if (loggedOut) this.noteLoggedOut();
     else if (error ?? (r && stopError(r.stopReason))) this.emit(resultError(error ?? stopError(r!.stopReason)!));
     const model = currentValue(this.config, "model") ?? this.model;
-    this.emit(turnEnded({ stopReason: r?.stopReason ?? null, usage: r?.usage, durationMs: Date.now() - turn.startedAt, ...(this.context ? { context: this.context } : {}), ...(model ? { model } : {}) }));
+    this.emit(turnEnded({ stopReason: r?.stopReason ?? null, usage: addUsage(turn.usage, r?.usage), durationMs: Date.now() - turn.startedAt, ...(this.context ? { context: this.context } : {}), ...(model ? { model } : {}) }));
     this.turn = null;
     this.ctx.sink.turn(false);
     this.next();
@@ -341,6 +343,7 @@ export class AntigravityDriver implements Driver {
     const stop = r?.stopReason;
     if (!turn.denied.length || turn.interrupted || turn.followUps >= MAX_REFUSAL_FOLLOW_UPS || (stop !== "end_turn" && stop !== "cancelled")) return false;
     turn.followUps++;
+    turn.usage = addUsage(turn.usage, r!.usage);
     this.flushText(turn);
     const text = refusedPrompt(turn.denied);
     turn.denied = [];
@@ -459,8 +462,9 @@ export class AntigravityDriver implements Driver {
   }
 
   /**
-   * agy keeps the session's long outputs, plans and scratch files in brain/<ACP session id> (the
-   * session id is agy's cascade id): the session's own, not a node secret like the rest of .gemini.
+   * agy keeps the session's long outputs, plans and scratch files in brain/<ACP session id>: the
+   * session's own, not a node secret like the rest of .gemini. The ACP session id is agy's cascade id
+   * and the brain directory's name (checked in production, #129: sdk_session_id = cascade_id = brain/<id>).
    */
   private brainDirs(): string[] {
     return this.sessionId && SAFE_ID.test(this.sessionId) ? [resolve(this.deps.home, ".gemini", "antigravity-cli", "brain", this.sessionId)] : [];
