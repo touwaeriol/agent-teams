@@ -11,6 +11,7 @@ import type { PlatformFiles } from "./platform.js";
 import { untrustedRepoArgs } from "./safe.js";
 import { setAsidePlatformEntries } from "./takeover.js";
 import { upstreamOf, type GitSshKey } from "../cred/gitssh.js";
+import { gitIdentity } from "../sessions/env.js";
 
 /** A job's credential for host and path: a token, or a standalone SSH repository's key. */
 export type JobCredential = (jobId: string, repo: string, purpose: "read" | "push", host: string, path: string) => Promise<{ username: string; password: string; sshKey?: GitSshKey } | null>;
@@ -101,6 +102,9 @@ const MERGEABLE = new Set<GitSyncResult["action"]>(["current", "reset", "merged"
 
 /** The merge commit a sync makes is the platform's, not the employee's. */
 const SYNC_IDENTITY = ["-c", "user.name=Agent Teams", "-c", "user.email=platform@agent-teams.local"];
+
+/** The commit git.push commit_dirty makes of what a run left uncommitted. */
+export const AUTOSAVE_MESSAGE = "（平台）自动保存未提交的改动";
 
 /** Local git work for the console (protocol.md §7, architecture.md §8.1). Every job is idempotent. */
 export class GitJobs {
@@ -464,19 +468,45 @@ export class GitJobs {
     const cwd = this.repoDir(b.cwd);
     const target = `refs/heads/thread/${b.thread_no}/${b.employee}`;
     if (b.refspec !== `HEAD:${target}` || !isPushOwner(b.employee)) throw new JobError("refspec_not_allowed", `refspec must be HEAD:${target}`);
+    const saved = b.commit_dirty ? await this.autosave(cwd, b.employee).catch((err) => this.autosaveFailed(b, err)) : 0;
+    const autosaved = saved > 0 ? { autosaved: saved } : {};
     const mirror = this.mirrorOf(b.repo);
     if (!existsSync(join(mirror, "HEAD"))) await this.syncMirror(b.job_id, b.repo);
     const local = `refs/at-push/${b.thread_no}/${b.employee}`;
     const copy = await run("git", ["-C", mirror, "fetch", "--no-tags", "--no-write-fetch-head", "--", cwd, `+HEAD:${local}`], { env: gitEnv(), timeoutMs: 15 * 60_000 });
     if (copy.code !== 0) throw new JobError("not_a_repo", "cannot read the worktree's commits", copy.stderr);
     const sha = (await run("git", ["-C", mirror, "rev-parse", "--verify", `${local}^{commit}`], { env: gitEnv() })).stdout.trim();
-    if (b.unchanged_against?.length && (await this.nothingNew(b, mirror, local))) return { head_sha: sha, unchanged: true };
+    if (b.unchanged_against?.length && (await this.nothingNew(b, mirror, local))) return { head_sha: sha, unchanged: true, ...autosaved };
     const env = await this.credEnv(b.job_id, b.repo, "push");
     const lease = b.force_with_lease ? [`--force-with-lease=${target}:${b.force_with_lease}`] : [];
     const r = await run("git", ["-C", mirror, "push", "--no-verify", "--porcelain", ...lease, "--", this.url(b.repo), `${sha}:${target}`], { env, timeoutMs: 15 * 60_000 });
     if (r.code !== 0) throw new JobError(pushErrorCode(r), "git push failed", r.stderr + r.stdout);
     await this.git(cwd, ["update-ref", `refs/remotes/origin/thread/${b.thread_no}/${b.employee}`, sha]);
-    return { head_sha: sha, log_tail: tail(r.stdout + r.stderr) };
+    return { head_sha: sha, log_tail: tail(r.stdout + r.stderr), ...autosaved };
+  }
+
+  /**
+   * commit_dirty: everything uncommitted (untracked files too, .gitignore honoured) becomes one
+   * platform commit on the current branch, as the checkout's configured identity, else the
+   * employee's (gitIdentity). Returns how many files it committed (0: the tree was clean).
+   */
+  private async autosave(cwd: string, employee: string): Promise<number> {
+    const add = await this.git(cwd, ["add", "-A"]);
+    if (add.code !== 0) throw new JobError("dirty_conflict", "git add -A failed", add.stderr);
+    const files = (await this.git(cwd, ["diff", "--cached", "--name-only", "-z"])).stdout.split("\0").filter(Boolean).length;
+    if (files === 0) return 0;
+    const configured = (await this.git(cwd, ["config", "user.email"])).stdout.trim() !== "";
+    const env = configured ? {} : gitIdentity(employee);
+    const c = await this.git(cwd, ["commit", "--no-verify", "-q", "-m", AUTOSAVE_MESSAGE], 10 * 60_000, env);
+    if (c.code !== 0) throw new JobError("dirty_conflict", "cannot commit the uncommitted changes", c.stderr + c.stdout);
+    return files;
+  }
+
+  /** A failed autosave does not stop the push of what was committed. */
+  private autosaveFailed(b: GitPush, err: unknown): number {
+    const why = err instanceof JobError ? `${err.message}: ${lastLine(err.log)}` : String(err);
+    this.o.log.warn({ job_id: b.job_id, cwd: b.cwd, err: why }, "autosave before push failed");
+    return 0;
   }
 
   /**
@@ -551,9 +581,9 @@ export class GitJobs {
   }
 
   /** git inside a shared clone or worktree: untrusted config is neutralised, no token in the env. */
-  private async git(cwd: string, args: string[], timeoutMs = 10 * 60_000): Promise<RunResult> {
+  private async git(cwd: string, args: string[], timeoutMs = 10 * 60_000, env: Record<string, string> = {}): Promise<RunResult> {
     const safe = await untrustedRepoArgs(cwd, this.o.platform.hooksDir);
-    return run("git", [...safe, "-C", cwd, ...args], { env: gitEnv(), timeoutMs });
+    return run("git", [...safe, "-C", cwd, ...args], { env: gitEnv(env), timeoutMs });
   }
 
   private url(repo: string): string {
