@@ -154,6 +154,7 @@ const (
 	ToolMessageAgent       = "message_agent"
 	ToolMessageCoordinator = "message_coordinator"
 	ToolMessageThread      = "message_thread"
+	ToolNotifyUser         = "notify_user"
 	ToolOpenPr             = "open_pr"
 	ToolOpenSubthread      = "open_subthread"
 	ToolOpenThread         = "open_thread"
@@ -271,6 +272,10 @@ var Tools = map[string]ToolMeta{
 	ToolMessageThread: {
 		Tiers: []Tier{TierCoordinator, TierLead}, Blocking: nil, Requires: "",
 		NewInput: func() any { return new(MessageThreadInput) }, NewResult: nil,
+	},
+	ToolNotifyUser: {
+		Tiers: []Tier{TierCoordinator, TierLead}, Blocking: nil, Requires: "",
+		NewInput: func() any { return new(NotifyUserInput) }, NewResult: nil,
 	},
 	ToolOpenPr: {
 		Tiers: []Tier{TierLead}, Blocking: nil, Requires: "",

@@ -13,6 +13,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/credvault"
 	"github.com/touwaeriol/agent-teams/server/internal/github"
 	"github.com/touwaeriol/agent-teams/server/internal/httpapi"
+	"github.com/touwaeriol/agent-teams/server/internal/notify"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/migrations"
 )
@@ -192,6 +193,11 @@ func reseal(ctx context.Context, db *store.Store) error {
 		}
 		creds, hostKeys, err := resealGit(ctx, tx, vault)
 		fmt.Printf("rewrapped %d git credentials, %d git host key MACs\n", creds, hostKeys)
+		if err != nil || !vault.Ready() {
+			return err
+		}
+		push, err := notify.ResealKeys(ctx, tx, vault)
+		fmt.Printf("rewrapped %d push keys and devices\n", push)
 		return err
 	})
 }

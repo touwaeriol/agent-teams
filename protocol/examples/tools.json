@@ -33,6 +33,7 @@
 "schedule_update":[{"schedule_id":"sc_01JD3V","enabled":false},{"schedule_id":"sc_01JD3V","cron":"30 9 * * *"}],
 "schedule_cancel":[{"schedule_id":"sc_01JD3V"}],
 "close_question":[{"question_id":"q3","answer":"先别发布，用 develop"},{"question_id":"q4"}],
+"notify_user":[{"text":"部署方案有两种做法，你更倾向哪种？请在对话里回复。"},{"text":"需要你确认生产库备份的保留期。","summary":"确认备份保留期"}],
 "tell_user":[{"text":"收到：我理解要做的是……，打算拆成 server 和 web 两块，需要你决定……"}],
 "list_deliverables":[{},{"thread":1,"kind":"design"}],
 "read_deliverable":[{"deliverable_id":"dl_01JD3V"},{"deliverable_id":"dl_01JD3V","version":2}],

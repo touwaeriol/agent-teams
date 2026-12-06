@@ -101,6 +101,9 @@ func (o *Orchestrator) PostUserMessageWith(ctx context.Context, in UserMessage) 
 		if err != nil {
 			return err
 		}
+		if err := core.UserRepliedIn(ctx, tx, c); err != nil {
+			return err
+		}
 		m, err = o.Deliver(ctx, tx, emp, Delivery{Text: text + in.Context + answered + tag, Kind: "user", Priority: prio, Interrupt: interrupt, Record: rec, Attachments: files})
 		return err
 	})
@@ -292,38 +295,46 @@ func (o *Orchestrator) InterruptMember(ctx context.Context, t core.Thread, name 
 
 // RecordReply stores a coordinator/lead final text as a conversation message.
 func (o *Orchestrator) RecordReply(ctx context.Context, tx *core.Tx, e core.Employee, text string) error {
+	_, err := o.recordReply(ctx, tx, e, text, nil)
+	return err
+}
+
+// PostReply is RecordReply returning the stored message (zero ID for an empty text): notify_user
+// points its system notification at it.
+func (o *Orchestrator) PostReply(ctx context.Context, tx *core.Tx, e core.Employee, text string) (core.Message, error) {
 	return o.recordReply(ctx, tx, e, text, nil)
 }
 
 // RecordFinalReport stores the lead's finish summary as its final report on the thread (a reply
 // with meta final_report, which the page shows as such).
 func (o *Orchestrator) RecordFinalReport(ctx context.Context, tx *core.Tx, e core.Employee, summary string) error {
-	return o.recordReply(ctx, tx, e, summary, map[string]any{"final_report": true})
+	_, err := o.recordReply(ctx, tx, e, summary, map[string]any{"final_report": true})
+	return err
 }
 
-func (o *Orchestrator) recordReply(ctx context.Context, tx *core.Tx, e core.Employee, text string, meta map[string]any) error {
+func (o *Orchestrator) recordReply(ctx context.Context, tx *core.Tx, e core.Employee, text string, meta map[string]any) (core.Message, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return nil
+		return core.Message{}, nil
 	}
 	conv, err := o.conversationOf(ctx, tx, e)
 	if err != nil {
-		return err
+		return core.Message{}, err
 	}
 	m, err := core.InsertMessage(ctx, tx, core.NewMessage{ConversationID: conv, Role: "leader", Author: e.Name, Content: text, Meta: meta})
 	if err != nil {
-		return err
+		return m, err
 	}
 	if err := tx.EmitMessage(ctx, e.ProjectID, e.WorkThreadID(), m); err != nil {
-		return err
+		return m, err
 	}
 	if e.Spec.Solo && o.SessionTitle != nil {
 		tx.AfterCommit(func(ctx context.Context) { o.SessionTitle(ctx, e.ProjectID, text) })
 	}
 	if e.WorkThreadID() != nil {
-		return tx.EmitThread(ctx, *e.WorkThreadID())
+		return m, tx.EmitThread(ctx, *e.WorkThreadID())
 	}
-	return nil
+	return m, nil
 }
 
 // Pause interrupts every turn of a thread (§7.1 paused). Project members do not work in threads

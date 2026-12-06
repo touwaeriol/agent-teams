@@ -6825,6 +6825,47 @@ func (j *NodeUsage) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Send a message in the conversation and trigger a system notification (iOS push,
+// desktop OS notification, web notification) asking the user to reply to an open
+// question or decision when a structured ask_user card is not suitable. Do NOT use
+// for routine progress updates (use tell_user instead).
+type NotifyUserInput struct {
+	// Short one-line summary for the system notification body; defaults to a
+	// truncated single-line excerpt of text.
+	Summary *string `json:"summary,omitempty,omitzero"`
+
+	// Message posted to the user in the conversation right away (shown as the
+	// caller's message, just like tell_user).
+	Text string `json:"text"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *NotifyUserInput) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["text"]; raw != nil && !ok {
+		return fmt.Errorf("field text in NotifyUserInput: required")
+	}
+	type Plain NotifyUserInput
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Summary != nil && utf8.RuneCountInString(string(*plain.Summary)) > 200 {
+		return fmt.Errorf("field %s length: must be <= %d", "summary", 200)
+	}
+	if utf8.RuneCountInString(string(plain.Text)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "text", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Text)) > 4000 {
+		return fmt.Errorf("field %s length: must be <= %d", "text", 4000)
+	}
+	*j = NotifyUserInput(plain)
+	return nil
+}
+
 // How many times the session has been opened; +1 on every resume.
 type OpenGen int
 

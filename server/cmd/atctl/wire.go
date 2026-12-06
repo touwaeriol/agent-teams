@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 
@@ -49,6 +50,9 @@ func wire(d httpapi.Deps) (httpapi.Deps, func(context.Context), error) {
 		return d, nil, err
 	}
 	d.Nodes, d.Events, d.Hooks, d.SSH, d.Memory = e.Gateway, e.Events, e.Hooks(), e.SSHHooks(), e.Core.Memory
+	if u, err := url.Parse(d.Config.PublicURL); err == nil && u.Hostname() != "" {
+		e.Notify.Subject = "mailto:noreply@" + u.Hostname()
+	}
 	d.Extensions = append(d.Extensions, orchapi.New(e).WithRuns(e.Runs).WithOrigins(d.Config.ArtifactOrigin, d.Config.PublicURL).Register)
 	e.Jobs.Add(maintenanceJob(d.Store, e.Jobs))
 	return d, e.Start, nil

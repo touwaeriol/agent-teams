@@ -300,3 +300,9 @@ func UserFsAAD(userID, volume string, generation int) []byte {
 // McpAAD is the AAD of an MCP server's sealed env and header values (at_mcp_servers.sealed): the
 // user and the server's id, so the values never open for another user or server.
 func McpAAD(userID, serverID string) []byte { return fields("at-mcp:v1", userID, serverID) }
+
+// PushDeviceAAD is the AAD of a push device's address (at_push_devices.sealed): the user, the
+// platform and the hash of the address, so a row's token never opens for another user or device.
+func PushDeviceAAD(userID, platform, tokenHash string) []byte {
+	return fields("at-push-device:v1", userID, platform, tokenHash)
+}

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -17,6 +18,14 @@ func CurrentUser(ctx context.Context) (store.User, bool) {
 		return store.User{}, false
 	}
 	return p.User, true
+}
+
+// CurrentSessionHash is the token hash of the request's login session ("" = none).
+func CurrentSessionHash(ctx context.Context) string {
+	if p := principalOf(ctx); p != nil {
+		return p.Session.TokenHash
+	}
+	return ""
 }
 
 // RequireUser returns the signed-in user or the standard 401 error.
@@ -58,3 +67,8 @@ func Invalidf(field, key string, kv ...any) error { return invalidField(field, m
 
 // InvalidMsg is a 422 on one field with a message from a lower layer (msg.Of(err), msg.T).
 func InvalidMsg(field string, m msg.Text) error { return invalidField(field, m) }
+
+// Audit records an action of the request's user in at_audit_log; failures are logged.
+func Audit(ctx context.Context, st *store.Store, log *slog.Logger, userID, action, targetType, targetID string, detail any) {
+	audit(ctx, st, log, userID, action, targetType, targetID, detail)
+}
