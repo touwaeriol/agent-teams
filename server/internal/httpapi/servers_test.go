@@ -171,6 +171,7 @@ func TestProjectServers(t *testing.T) {
 	ctx := context.Background()
 	c, me := h.signUp("a@example.com")
 	other, otherUser := h.signUp("b@example.com")
+	c.must(200, "GET", "/api/roles", nil, nil) // seeds the default templates
 	execSQL(t, h, `INSERT INTO at_roles (id, user_id, tier, role, read_only) VALUES
 		('ro_t3a', $1, 'member', 'sx-dev', false), ('ro_t3b', $1, 'member', 'sx-ops', false),
 		('ro_t3c', $1, 'member', 'sx-review', true), ('ro_t3d', $1, 'member', 'sx-ro', true)`, me.ID)
@@ -186,18 +187,16 @@ func TestProjectServers(t *testing.T) {
 	if len(v.Servers) != 0 || len(v.Available) != 2 {
 		t.Fatalf("empty view %+v", v)
 	}
-	reasons := map[string]string{}
+	// Every role may be granted servers (#125): grantable is always true, reason never set.
+	tiers := map[string]bool{}
 	for _, r := range v.Roles {
-		reasons[r.Role] = r.Reason
-		if r.Grantable != (r.Reason == "") {
+		tiers[r.Tier] = true
+		if !r.Grantable || r.Reason != "" {
 			t.Errorf("role %+v", r)
 		}
-		if (r.Tier == "lead" && r.Reason != "lead") || (r.Tier == "coordinator" && r.Reason != "coordinator") {
-			t.Errorf("tier role %+v", r)
-		}
 	}
-	if reasons["sx-dev"] != "" || reasons["sx-review"] != "read_only" || reasons["sx-ro"] != "read_only" {
-		t.Fatalf("reasons %v", reasons)
+	if !tiers["coordinator"] || !tiers["lead"] || !tiers["member"] {
+		t.Fatalf("roles %+v", v.Roles)
 	}
 	put := func(cl *client, status int, servers ...map[string]any) response {
 		return cl.must(status, "PUT", "/api/projects/"+prj.ID+"/servers", map[string]any{"servers": servers}, nil)
@@ -205,20 +204,8 @@ func TestProjectServers(t *testing.T) {
 	grant := func(id string, roles ...string) map[string]any {
 		return map[string]any{"server_id": id, "roles": roles}
 	}
-	for _, bad := range []string{"sx-review", "sx-ro", "nobody"} {
-		if r := put(c, 422, grant(prod.ID, "sx-dev", bad)); r.apiError(t).Code != "role_not_grantable" {
-			t.Errorf("grant %s: %s", bad, r.Body)
-		}
-	}
-	// The lead and coordinator role templates every user has.
-	roles, err := h.db.Roles(ctx, me.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range roles {
-		if r.Tier != "member" {
-			put(c, 422, grant(prod.ID, r.Role))
-		}
+	if r := put(c, 422, grant(prod.ID, "sx-dev", "nobody")); r.apiError(t).Code != "role_not_grantable" {
+		t.Errorf("grant nobody: %s", r.Body)
 	}
 	put(c, 404, grant(foreign.ID, "sx-dev"))
 	put(other, 404, grant(prod.ID, "sx-dev"))
@@ -226,6 +213,13 @@ func TestProjectServers(t *testing.T) {
 	if _, changed := h.ssh.take(); len(changed) != 0 {
 		t.Fatalf("failed puts notified %v", changed)
 	}
+	// The coordinator, the lead and read-only roles are granted like any other.
+	put(c, 200, grant(prod.ID, "coordinator", "lead", "sx-review", "sx-ro"))
+	c.must(200, "GET", "/api/projects/"+prj.ID+"/servers", nil, &v)
+	if len(v.Servers) != 1 || !slices.Equal(v.Servers[0].Roles, []string{"coordinator", "lead", "sx-review", "sx-ro"}) {
+		t.Fatalf("tier grants %+v", v.Servers)
+	}
+	h.ssh.take()
 	put(c, 200, grant(prod.ID, "sx-ops", "sx-dev"), grant(staging.ID))
 	c.must(200, "GET", "/api/projects/"+prj.ID+"/servers", nil, &v)
 	if len(v.Servers) != 2 || v.Servers[0].Server.Name != "prod" || !slices.Equal(v.Servers[0].Roles, []string{"sx-dev", "sx-ops"}) ||
@@ -460,9 +454,12 @@ func TestServerRoles(t *testing.T) {
 		}
 		return v
 	}
-	for _, bad := range []string{"sx-review", "lead", "nobody"} {
-		setRoles(c, 422, prod.ID, bad)
+	setRoles(c, 422, prod.ID, "nobody")
+	// Any role may tick a server (#125): the lead and a read-only role too.
+	if v := setRoles(c, 200, staging.ID, "lead", "sx-review"); !slices.Equal(v.Roles, []string{"lead", "sx-review"}) {
+		t.Fatalf("tier roles view %+v", v)
 	}
+	setRoles(c, 200, staging.ID)
 	setRoles(other, 404, prod.ID, "sx-dev")
 	if v := setRoles(c, 200, prod.ID, "sx-dev"); !slices.Equal(v.Roles, []string{"sx-dev"}) {
 		t.Fatalf("set roles view %+v", v)

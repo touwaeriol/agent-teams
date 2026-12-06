@@ -3795,10 +3795,11 @@
         "additionalProperties": false,
         "properties": {
           "grantable": {
+            "description": "Always true (kept for older clients: every role may be granted servers)",
             "type": "boolean"
           },
           "reason": {
-            "description": "Why it cannot be granted",
+            "description": "Never set (kept for older clients)",
             "enum": [
               "coordinator",
               "lead",
@@ -7163,7 +7164,7 @@
             ]
           },
           "mcp_servers": {
-            "description": "Names of the user's MCP servers (/api/mcp-servers) the role's sessions bring; leads and read-only roles only reading ones",
+            "description": "Names of the user's MCP servers (/api/mcp-servers) the role's sessions bring (any tier)",
             "items": {
               "type": "string"
             },
@@ -7197,7 +7198,7 @@
             ]
           },
           "permission_mode": {
-            "description": "bypass (default): members run without permission prompts on any node; ask: every non-read tool asks (lead or user, per the project's approval routing). Ignored for the coordinator, the lead and read-only roles",
+            "description": "bypass (default): the role's sessions run without permission prompts on any node; ask: every non-read tool asks (lead or user, per the project's approval routing). Any tier",
             "enum": [
               "bypass",
               "ask"
@@ -7249,7 +7250,7 @@
             "type": "string"
           },
           "servers": {
-            "description": "Names of the user's remote servers (/api/servers) the role's employees may reach; member roles that are not read-only only. Projects take them at creation and on POST /api/servers/apply-roles",
+            "description": "Names of the user's remote servers (/api/servers) the role's employees may reach (any tier). Projects take them at creation and on POST /api/servers/apply-roles",
             "items": {
               "type": "string"
             },
@@ -8886,7 +8887,7 @@
         "additionalProperties": false,
         "properties": {
           "roles": {
-            "description": "Role template keys; member roles that are not read-only only",
+            "description": "Role template keys (any role)",
             "items": {
               "type": "string"
             },

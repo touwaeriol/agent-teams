@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -269,5 +270,42 @@ func TestRoleCountLimitSetting(t *testing.T) {
 	s["max_role_count"] = -1
 	if r := admin.do("PUT", "/api/admin/settings", s); r.Status != 422 {
 		t.Fatalf("negative max_role_count = %d", r.Status)
+	}
+}
+
+// TestAnyTierConfigures (#125): every tier saves skills, MCP servers, servers, built-in tools,
+// ask, read_only and platform_only; a set without the coordinator or the lead is 422.
+func TestAnyTierConfigures(t *testing.T) {
+	h := newHarness(t)
+	c, _ := h.signUp("a@example.com")
+	c.must(201, "POST", "/api/mcp-servers", map[string]any{"name": "fs", "transport": "http", "url": "https://mcp.example.com"}, nil)
+	c.must(201, "POST", "/api/servers", passwordServer("web", "203.0.113.10", 22, "x"), nil)
+	var body RolesBody
+	c.must(200, "GET", "/api/roles", nil, &body)
+	if !*body.Roles[0].PlatformOnly || *body.Roles[0].ReadOnly || !*body.Roles[1].ReadOnly || *body.Roles[1].PlatformOnly {
+		t.Fatalf("default profiles %+v", body.Roles[:2])
+	}
+	yes := true
+	roles := append(body.Roles, store.Role{Tier: "member", Role: "rev", Title: "审查", Runtime: "claude", ReadOnly: &yes})
+	for i := range roles {
+		r := &roles[i]
+		r.Skills, r.McpServers, r.Servers = []string{"docs"}, []string{"fs"}, []string{"web"}
+		r.BuiltinTools = store.BuiltinTools{Mode: store.BuiltinDeny, Tools: []string{"WebFetch"}}
+		r.PermissionMode = store.PermAsk
+		r.ReadOnly, r.PlatformOnly = new(i != 1), new(i == 1)
+	}
+	c.must(200, "PUT", "/api/roles", map[string]any{"roles": roles}, &body)
+	c.must(200, "GET", "/api/roles", nil, &body)
+	for i, r := range body.Roles {
+		if len(r.Skills) != 1 || len(r.McpServers) != 1 || len(r.Servers) != 1 || r.BuiltinTools.Mode != store.BuiltinDeny ||
+			r.PermissionMode != store.PermAsk || *r.ReadOnly != (i != 1) || *r.PlatformOnly != (i == 1) {
+			t.Errorf("%s saved %+v", r.Role, r)
+		}
+	}
+	for _, tier := range []string{"coordinator", "lead"} {
+		rest := slices.DeleteFunc(slices.Clone(body.Roles), func(r store.Role) bool { return r.Tier == tier })
+		if r := c.do("PUT", "/api/roles", map[string]any{"roles": rest}); r.Status != 422 {
+			t.Errorf("without %s = %d %s", tier, r.Status, r.Body)
+		}
 	}
 }

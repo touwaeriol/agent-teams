@@ -31,7 +31,8 @@ type yamlRole struct {
 	PermissionMode  string            `yaml:"permission_mode,omitempty"`
 	SkipPermissions bool              `yaml:"skip_permissions,omitempty"` // legacy: true reads as permission_mode: bypass
 	CanDelegate     bool              `yaml:"can_delegate,omitempty"`
-	ReadOnly        *bool             `yaml:"read_only,omitempty"`
+	ReadOnly        *bool             `yaml:"read_only,omitempty"`     // omitted: the tier's default (TierDefaults)
+	PlatformOnly    *bool             `yaml:"platform_only,omitempty"` // omitted: the tier's default (TierDefaults)
 	AllowedTools    []string          `yaml:"allowed_tools,omitempty"`
 	DisallowedTools []string          `yaml:"disallowed_tools,omitempty"`
 	BuiltinTools    *yamlBuiltin      `yaml:"builtin_tools,omitempty"` // omitted: all
@@ -213,19 +214,37 @@ func yamlMode(y yamlRole) string {
 	return y.PermissionMode
 }
 
-// yamlReadOnly reads read_only; an older export's reviewer (gate review / decision) stays read-only.
-func yamlReadOnly(y yamlRole) *bool {
+// yamlReadOnly reads read_only, else the tier's default; an older export's reviewer (gate review /
+// decision) stays read-only.
+func yamlReadOnly(y yamlRole, tier string) *bool {
 	if y.Gate == "review" || y.Gate == "decision" {
 		return ptr(true)
 	}
-	return y.ReadOnly
+	return orDefault(y.ReadOnly, TierDefaults(tier).ReadOnly)
+}
+
+// orDefault is v, or def when omitted.
+func orDefault(v *bool, def bool) *bool {
+	if v == nil {
+		return ptr(def)
+	}
+	return v
+}
+
+// unlessDefault is v for the YAML, nil when it is def.
+func unlessDefault(v *bool, def bool) *bool {
+	if (v != nil && *v) == def {
+		return nil
+	}
+	return ptr(!def)
 }
 
 func fromYAMLRole(y yamlRole, tier, key string, nodeIDs map[string]string, report *[]string) store.Role {
 	r := store.Role{Tier: tier, Role: first(y.Role, key), Title: y.Title, Runtime: runtimeOf(y.Type), Count: y.Count,
 		Runtimes: runtimesOf(y.Types), Models: modelsFromYAML(y.Models),
 		Description: y.Description, Instructions: y.Instructions, Model: y.Model, Effort: y.Effort,
-		PermissionMode: yamlMode(y), CanDelegate: y.CanDelegate, ReadOnly: yamlReadOnly(y),
+		PermissionMode: yamlMode(y), CanDelegate: y.CanDelegate, ReadOnly: yamlReadOnly(y, tier),
+		PlatformOnly: orDefault(y.PlatformOnly, TierDefaults(tier).PlatformOnly),
 		AllowedTools: y.AllowedTools, DisallowedTools: y.DisallowedTools, BuiltinTools: builtinFromYAML(y.BuiltinTools),
 		Sandbox: y.Sandbox, MaxTurns: y.MaxTurns,
 		TaskKinds: y.TaskKinds, Skills: y.Skills, McpServers: y.McpServers, Servers: y.Servers,
@@ -329,9 +348,8 @@ func toYAMLRole(r store.Role, nodeNames map[string]string) yamlRole {
 			y.Models[runtimes.Of(rt).YAMLType] = m
 		}
 	}
-	if r.ReadOnly != nil && *r.ReadOnly {
-		y.ReadOnly = r.ReadOnly
-	}
+	def := TierDefaults(r.Tier)
+	y.ReadOnly, y.PlatformOnly = unlessDefault(r.ReadOnly, def.ReadOnly), unlessDefault(r.PlatformOnly, def.PlatformOnly)
 	y.Nodes = nodeNamesOf(r.NodeIDs, nodeNames)
 	if y.Agents = agentsToYAML(r, nodeNames); y.Agents != nil {
 		y.Type, y.Types, y.Model, y.Models, y.Nodes = "", nil, "", nil, nil
