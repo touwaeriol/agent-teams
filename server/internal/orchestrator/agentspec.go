@@ -65,7 +65,7 @@ func writableSpec(a *protocol.AgentSpec, in sessionInput) {
 
 func profileOf(e core.Employee) protocol.AgentSpecProfile {
 	switch {
-	case e.Tier == "coordinator":
+	case platformOnly(e):
 		return protocol.AgentSpecProfileCoordinator
 	case readOnly(e):
 		return protocol.AgentSpecProfileReadOnly
@@ -112,7 +112,7 @@ func ptr[T any](v T) *T { return &v }
 
 // agentMemoryFiles is allowMemoryFiles for the AgentSpec: the daemon adds the file tools.
 func agentMemoryFiles(e core.Employee, a *protocol.AgentSpec) {
-	if a == nil || (e.Tier != "coordinator" && !readOnly(e)) {
+	if a == nil || Writer(e) {
 		return
 	}
 	a.MemoryFiles = ptr(true)

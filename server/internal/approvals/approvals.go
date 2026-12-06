@@ -548,7 +548,7 @@ func (e *Engine) setModes(ctx context.Context, tx *core.Tx, t core.Thread, on bo
 	}
 	for _, s := range sessions {
 		emp, err := core.EmployeeByID(ctx, tx, s.EmployeeID)
-		if err != nil || emp.Tier != "member" || readOnly(emp) {
+		if err != nil || !orchestrator.Writer(emp) || emp.Spec.Solo { // a session keeps the mode picked in it
 			continue
 		}
 		if err := e.orch.SetMode(ctx, tx, s, threadMode(emp, on)); err != nil {

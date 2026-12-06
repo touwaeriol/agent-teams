@@ -1,0 +1,43 @@
+{
+  "agent": {
+    "allowed_tools": [
+      "Bash(pnpm add:*)"
+    ],
+    "builtin_tools": {
+      "mode": "all",
+      "tools": []
+    },
+    "disallowed_tools": [],
+    "instructions": "sys",
+    "mode": "bypassPermissions",
+    "model": "",
+    "network": true,
+    "permission": "bypass",
+    "profile": "writer",
+    "writable_roots": [
+      "projects/p1/repos/o__api/.git",
+      "projects/p1/repos/o__web/.git"
+    ]
+  },
+  "legacy": {
+    "codex": {
+      "approval_policy": "never",
+      "developer_instructions": "sys",
+      "model": "",
+      "sandbox": "danger-full-access"
+    }
+  },
+  "top": {
+    "runtime": "codex",
+    "employee": {
+      "name": "coordinator-1",
+      "project_id": "p1",
+      "role": "coordinator",
+      "scope": "project",
+      "tier": "coordinator"
+    },
+    "env": {
+      "LANG": "C.UTF-8"
+    }
+  }
+}

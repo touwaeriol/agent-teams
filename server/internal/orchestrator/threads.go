@@ -193,11 +193,11 @@ func contains(list []string, v string) bool {
 }
 
 func defaultLead() store.Role {
-	return store.Role{Tier: "lead", Role: "lead", Title: "组长", Runtime: runtimes.Claude, Count: 1, NodeIDs: []string{}}
+	return store.Role{Tier: "lead", Role: "lead", Title: "组长", Runtime: runtimes.Claude, Count: 1, NodeIDs: []string{}, ReadOnly: ptr(true)}
 }
 
 func defaultCoordinator() store.Role {
-	return store.Role{Tier: "coordinator", Role: "coordinator", Title: "项目统筹", Runtime: runtimes.Claude, Count: 1, NodeIDs: []string{}}
+	return store.Role{Tier: "coordinator", Role: "coordinator", Title: "项目统筹", Runtime: runtimes.Claude, Count: 1, NodeIDs: []string{}, PlatformOnly: ptr(true)}
 }
 
 func (o *Orchestrator) hairFor(i int) *string {

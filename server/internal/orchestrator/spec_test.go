@@ -13,7 +13,7 @@ import (
 
 func emp(tier, role string, spec store.Role) core.Employee {
 	tid := "th1"
-	e := core.Employee{ID: "em_1", ProjectID: "p1", Name: role + "-1", Tier: tier, Role: role, Runtime: "claude", Spec: spec}
+	e := core.Employee{ID: "em_1", ProjectID: "p1", Name: role + "-1", Tier: tier, Role: role, Runtime: "claude", Spec: withTierDefaults(spec, tier)}
 	if tier != "coordinator" {
 		e.ThreadID = &tid
 	}

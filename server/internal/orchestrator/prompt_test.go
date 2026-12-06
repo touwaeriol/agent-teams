@@ -14,13 +14,13 @@ import (
 // the user's own words when the thread has a source message.
 func TestLeadReceiptPrompt(t *testing.T) {
 	th := core.Thread{No: 3, Title: "登录", Brief: "修登录", Branch: "thread/3-x"}
-	g := guide(core.Employee{Tier: "lead"}, &th)
+	g := guide(staff("lead", ""), &th)
 	for _, want := range []string{"tell_user", "receipt", "3–8 lines", "how you understand", "how you plan to split", "the user to decide", "do not end the turn"} {
 		if !strings.Contains(g, want) {
 			t.Fatalf("lead guide lacks %q", want)
 		}
 	}
-	if strings.Contains(guide(core.Employee{Tier: "member"}, &th), "tell_user") || strings.Contains(guide(core.Employee{Tier: "coordinator"}, nil), "tell_user") {
+	if strings.Contains(guide(core.Employee{Tier: "member"}, &th), "tell_user") || strings.Contains(guide(staff("coordinator", ""), nil), "tell_user") {
 		t.Fatal("tell_user offered outside the lead")
 	}
 	b := briefText(th, store.Project{}, nil)
@@ -45,8 +45,8 @@ func TestReplyLanguagePrompt(t *testing.T) {
 		e    core.Employee
 		t    *core.Thread
 	}{
-		{"coordinator", core.Employee{Tier: "coordinator", Spec: spec}, nil},
-		{"lead", core.Employee{Tier: "lead", Spec: spec}, &th},
+		{"coordinator", core.Employee{Tier: "coordinator", Spec: withTierDefaults(spec, "coordinator")}, nil},
+		{"lead", core.Employee{Tier: "lead", Spec: withTierDefaults(spec, "lead")}, &th},
 		{"member", core.Employee{Tier: "member", Name: "dev-1", Role: "dev", Spec: spec}, &th},
 	}
 	for _, c := range cases {
@@ -76,7 +76,7 @@ func TestReplyLanguagePrompt(t *testing.T) {
 // memory_write) leaves them to the lead.
 func TestAntigravityLeadPrompt(t *testing.T) {
 	th := core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"}
-	agy := core.Employee{Tier: "lead", Runtime: runtimes.Antigravity}
+	agy := staff("lead", runtimes.Antigravity)
 	g := guide(agy, &th)
 	for _, want := range []string{"view_file", "grep_search", "run_command", "git -C", "memory_write", "gh with -R owner/repo", "no TodoWrite"} {
 		if !strings.Contains(g, want) {
@@ -86,7 +86,7 @@ func TestAntigravityLeadPrompt(t *testing.T) {
 	if strings.Contains(g, "Read/Glob/Grep") || strings.Contains(g, "%!") {
 		t.Fatalf("antigravity lead guide %q", g)
 	}
-	if c := guide(core.Employee{Tier: "lead", Runtime: runtimes.Claude}, &th); !strings.Contains(c, "Read/Glob/Grep") || c != guide(core.Employee{Tier: "lead"}, &th) {
+	if c := guide(staff("lead", runtimes.Claude), &th); !strings.Contains(c, "Read/Glob/Grep") || c != guide(staff("lead", ""), &th) {
 		t.Fatal("claude lead guide changed")
 	}
 	if m := memorySection(agy, "", ""); !strings.Contains(m, "change them only with memory_write") || strings.Contains(m, "change them with Edit") {
@@ -109,18 +109,18 @@ func TestAntigravityLeadPrompt(t *testing.T) {
 // read-only sandbox and changes the memory only with the memory_* tools.
 func TestRuntimeCoordinatorAndCodexLeadPrompt(t *testing.T) {
 	for rt, todo := range map[string]bool{runtimes.Claude: true, runtimes.Codex: false, runtimes.Antigravity: false} {
-		g := guide(core.Employee{Tier: "coordinator", Runtime: rt}, nil)
+		g := guide(staff("coordinator", rt), nil)
 		if strings.Contains(g, "no TodoWrite: where this guide mentions it, track progress with update_plan") == todo {
 			t.Fatalf("%s coordinator guide: TodoWrite note %v", rt, !todo)
 		}
 	}
-	if m := memorySection(core.Employee{Tier: "coordinator", Runtime: runtimes.Codex}, "", ""); !strings.Contains(m, "change them only with memory_write") || strings.Contains(m, "change them with Edit") {
+	if m := memorySection(staff("coordinator", runtimes.Codex), "", ""); !strings.Contains(m, "change them only with memory_write") || strings.Contains(m, "change them with Edit") {
 		t.Fatalf("codex coordinator memory %q", m)
 	}
-	if m := memorySection(core.Employee{Tier: "coordinator", Runtime: runtimes.Antigravity}, "", ""); !strings.Contains(m, "your file-writing tools") {
+	if m := memorySection(staff("coordinator", runtimes.Antigravity), "", ""); !strings.Contains(m, "your file-writing tools") {
 		t.Fatalf("antigravity coordinator memory %q", m)
 	}
-	codex := core.Employee{Tier: "lead", Runtime: runtimes.Codex}
+	codex := staff("lead", runtimes.Codex)
 	g := guide(codex, &core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"})
 	for _, want := range []string{"read-only sandbox", "git -C", "memory_write", "no TodoWrite"} {
 		if !strings.Contains(g, want) {
@@ -141,7 +141,7 @@ func TestRuntimeCoordinatorAndCodexLeadPrompt(t *testing.T) {
 // own read-only reviewers (no platform review), the panel recipe, merge before open_pr and no
 // finish while runs are active; the task mechanism is gone from it.
 func TestLeadParallelPrompt(t *testing.T) {
-	g := guide(core.Employee{Tier: "lead"}, &core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"})
+	g := guide(staff("lead", ""), &core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"})
 	for _, want := range []string{
 		"spawn them all in the same turn", "fix the contracts", "exactly one run", "self-contained", "[Agent a3 · completed]",
 		"Do not poll", "wait_agents", "message_agent", "Read the checks", "merge_branch", "The platform does not review",
@@ -185,4 +185,9 @@ func TestRunGuide(t *testing.T) {
 	if !strings.Contains(languageSection(run.Subject(), &th), "report_result summary") {
 		t.Fatal("language rule lacks report_result")
 	}
+}
+
+// staff is a coordinator or lead with its tier's default role (platform_only, read_only).
+func staff(tier, runtime string) core.Employee {
+	return core.Employee{Tier: tier, Runtime: runtime, Spec: withTierDefaults(store.Role{}, tier)}
 }
