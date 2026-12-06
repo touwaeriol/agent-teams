@@ -135,7 +135,6 @@ func TestYAMLAgents(t *testing.T) {
 		store.RoleAgent{ID: "fast", Runtime: Claude, Model: "sonnet", NodeIDs: []string{"n2"}, Enabled: true},
 		store.RoleAgent{Runtime: Codex, Enabled: false},
 	))
-	roles[3].Count = 1
 	Normalize(roles, looks)
 	names := map[string]string{"n1": "rc-erio", "n2": "cvp"}
 	text, err := ToYAML(roles, names)

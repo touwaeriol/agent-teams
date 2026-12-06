@@ -24,10 +24,10 @@ export function roleName(r: Pick<RoleView, "tier" | "title" | "role">): string {
   return r.title || r.role;
 }
 
-export function countText(r: Pick<RoleView, "tier" | "count">): string {
+export function tierScope(r: Pick<RoleView, "tier">): string {
   if (r.tier === "coordinator") return $t("每个项目 1 个");
   if (r.tier === "lead") return $t("每个讨论串 1 个");
-  return $t("项目编制 {count} 个", { count: r.count });
+  return $t("按需启动");
 }
 
 /** The built-in roles (coordinator, lead): every project needs exactly one of each, so they cannot be deleted. */
@@ -214,7 +214,6 @@ export function newRole(list: RoleView[], color: string): RoleView {
     runtime: "claude",
     runtimes: ["claude"],
     models: {},
-    count: 1,
     node_ids: [],
     description: "",
     instructions: "",
@@ -252,14 +251,8 @@ export function fromPreset(list: RoleView[], preset: RoleView): RoleView {
     hidden_commands: [...(preset.hidden_commands ?? [])], commands: [...(preset.commands ?? [])] };
 }
 
-/** The platform's max_role_count when the server did not say (GET /api/roles max_count; 0 = no limit). */
-export const DEFAULT_MAX_COUNT = 8;
-
-/** A member role's count is out of range: below 1, or above maxCount when there is a limit. */
-export const countOutOfRange = (count: number, maxCount: number): boolean => count < 1 || (maxCount > 0 && count > maxCount);
-
-/** Local validation mirroring PUT /api/roles (the server is the authority); maxCount 0 = no limit. */
-export function roleProblems(list: RoleView[], maxCount = DEFAULT_MAX_COUNT): string[] {
+/** Local validation mirroring PUT /api/roles (the server is the authority). */
+export function roleProblems(list: RoleView[]): string[] {
   const problems: string[] = [];
   if (list.filter((r) => r.tier === "coordinator").length !== 1) problems.push($t("需要恰好一个项目统筹"));
   if (list.filter((r) => r.tier === "lead").length !== 1) problems.push($t("需要恰好一个组长"));
@@ -268,8 +261,6 @@ export function roleProblems(list: RoleView[], maxCount = DEFAULT_MAX_COUNT): st
     if (!ROLE_KEY.test(k)) problems.push($t("岗位键“{k}”只能用小写字母、数字和 -，以字母开头", { k }));
     if (keys.indexOf(k) !== i) problems.push($t("岗位键“{k}”重复了", { k }));
   });
-  const countProblem = (r: RoleView) => (maxCount > 0 ? $t("{r} 的数量要在 1–{n} 之间", { r: roleName(r), n: maxCount }) : $t("{r} 的数量至少为 1", { r: roleName(r) }));
-  list.filter((r) => r.tier === "member" && countOutOfRange(r.count, maxCount)).forEach((r) => problems.push(countProblem(r)));
   list.filter((r) => unfit(r).length > 0).forEach((r) => problems.push($t("{r} 只能用提示词模板命令", { r: roleName(r) })));
   list.forEach((r) => problems.push(...contextProblems(r)));
   list.filter((r) => roleAgents(r).some((a) => !validModel(a.model ?? ""))).forEach((r) => problems.push($t("{r} 的{MODEL_FORMAT_HINT}", { r: roleName(r), MODEL_FORMAT_HINT })));

@@ -242,6 +242,9 @@ func (l *link) handleUnreliable(ctx context.Context, env *protocol.Envelope, bod
 		return nil
 	case *protocol.NodeUsage:
 		l.g.recordUsage(l.node.ID, b, l.g.now())
+		if h, ok := l.g.handler.(UsageHandler); ok {
+			h.UsageReported(ctx, l.node)
+		}
 		return nil
 	case *protocol.NodeRuntimes:
 		if !hasFeature(l.hello.Features, FeatureRuntimeStatus) {

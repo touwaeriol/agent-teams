@@ -35,7 +35,7 @@ func TestThreadCountsTasksOpen(t *testing.T) {
 // turn ended, the thread is still working (PhaseOf runs), not waiting on the user.
 func TestThreadCountsRunsOpen(t *testing.T) {
 	w := newStaffWorld(t)
-	w.ensure(lead(), member("dev", 1))
+	w.hire(member("dev"), 1)
 	th, other := w.thread("runs"), w.thread("other")
 	statuses := []string{RunQueued, RunStarting, RunRunning, RunInterrupted, RunCompleted, RunFailed, RunCancelled, RunTimedOut}
 	for _, s := range statuses {

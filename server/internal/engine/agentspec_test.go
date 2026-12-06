@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"strings"
 	"testing"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
@@ -64,5 +65,19 @@ func TestAgentSpecOpen(t *testing.T) {
 	var mode string
 	if err := store.QueryRow(w.ctx, w.db.Pool, `SELECT permission_mode FROM at_agent_sessions WHERE id = $1`, string(open.SessionID)).Scan(&mode); err != nil || mode != "dontAsk" {
 		t.Fatalf("recorded mode %q %v", mode, err)
+	}
+}
+
+// TestLeadRosterListsRoles: a lead's "## Team" lists the member roles it may spawn (role, title,
+// enabled runtimes, description), not employees.
+func TestLeadRosterListsRoles(t *testing.T) {
+	tm := sharedTeam(t)
+	var th core.ThreadView
+	tm.b.must(201, "POST", "/api/projects/"+tm.projectID+"/threads", map[string]any{"title": "Roster", "brief": "go"}, &th)
+	_, open := expectOpen(t, tm.w, tm.n, "lead-1")
+	sys := *open.Claude.SystemAppend
+	if !strings.Contains(sys, "## Team (definitions for spawn_agent: a role name; a definition is never occupied)\n- dev (开发, claude) ") ||
+		strings.Contains(sys, "dev-1") || strings.Contains(sys, "an employee name") {
+		t.Fatalf("roster:\n%s", sys)
 	}
 }

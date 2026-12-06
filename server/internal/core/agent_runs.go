@@ -310,11 +310,6 @@ func (r AgentRun) Subject() Employee {
 		Bound: TaskBinding{Agent: r.Spec.AgentID, Model: r.Spec.Model}} // node choice stays among the spawn's agent and model
 }
 
-// ProjectHeadcount is the project's staff (its active members): the cap on its runs holding a slot.
-func ProjectHeadcount(ctx context.Context, q DB, projectID string) (int, error) {
-	return count(employees(ctx, q).Where("project_id = ? AND thread_id IS NULL AND tier = 'member' AND active", projectID))
-}
-
 // QueuedRuns lists a project's queued runs, oldest first (the order they start in); a halted
 // thread's wait for its Resume.
 func QueuedRuns(ctx context.Context, q DB, userID, projectID string) ([]AgentRun, error) {
@@ -339,9 +334,14 @@ func UndeliveredRuns(ctx context.Context, tx *Tx, userID, threadID string) ([]Ag
 		Where("thread_id = ? AND user_id = ?", threadID, userID).Order("finished_at, id"))
 }
 
-// RunsUndelivered reports a thread with a final run whose result has not reached the lead yet.
+// RunsUndelivered reports a thread with a final run whose result has not reached the lead yet:
+// not sent, or its message not taken by the lead's session (session.delivered) yet.
 func RunsUndelivered(ctx context.Context, q DB, userID, threadID string) (bool, error) {
 	n, err := count(undelivered(agentRuns(ctx, q)).Where("thread_id = ? AND user_id = ?", threadID, userID))
+	if err != nil || n > 0 {
+		return n > 0, err
+	}
+	n, err = count(q.Gorm(ctx).Table("at_messages").Where("conversation_id = ? AND delivered_at IS NULL AND meta->'run_ids' IS NOT NULL", threadID))
 	return n > 0, err
 }
 
