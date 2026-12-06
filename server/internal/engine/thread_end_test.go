@@ -137,7 +137,17 @@ func countMessages(t *testing.T, w *world, conversation, like string) int {
 	return int(n)
 }
 
-const readyLike = "（平台）[Thread #1 · 可以收尾]%"
+// runDelivered reports that the run (by handle) had its result sent to the lead.
+func runDelivered(t *testing.T, w *world, handle string) bool {
+	t.Helper()
+	var n int64
+	if err := w.e.Core.Pool.Gorm(w.ctx).Table("at_agent_runs").Where("handle = ? AND delivered_at IS NOT NULL", handle).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return n > 0
+}
+
+const readyLike ="（平台）[Thread #1 · 可以收尾]%"
 
 // reminded waits for the n-th "可以收尾" reminder to the lead.
 func (c *acceptCase) reminded(t *testing.T, n int) {
@@ -722,6 +732,10 @@ func TestFinishInResultTurnNotReminded(t *testing.T) {
 	lead.mustCall("cancel_agent", map[string]any{"handle": run, "reason": "合并了"})
 	c.w.e.Delivery.Kick(c.w.ctx)
 	c.noReminder(t, "review", "before the run's result reached the lead")
+	// The result is sent and the lead not in its turn yet: a merge loop pass then must not remind.
+	eventually(t, "result sent", func() bool { return runDelivered(t, c.w, run) })
+	c.w.e.Delivery.Kick(c.w.ctx)
+	c.noReminder(t, "review", "with the result on its way to the lead")
 	lead.expectSend("[Agent a1")
 	turnStarted(lead)
 	c.w.e.Delivery.Kick(c.w.ctx)
