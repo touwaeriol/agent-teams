@@ -50,7 +50,7 @@ function load(plugins, store = {}, { platform = "android", pathname = "/index.ht
   if (dark) win.matchMedia = () => dark;
   vm.runInNewContext(source, context);
   const host = win.agentTeamsHost;
-  return { host, display: () => plain(host.display()), events, style, store };
+  return { host, win, display: () => plain(host.display()), events, style, store };
 }
 
 const tick = () => new Promise((r) => setTimeout(r));
@@ -102,6 +102,25 @@ test("on iOS (resize none) the keyboard covers the WebView instead of shrinking 
   assert.equal(style.get("--keyboard-inset"), "291px", "the connect page pads its content above the keyboard");
   Keyboard.emit("keyboardWillHide");
   assert.equal(style.get("--keyboard-inset"), "0px");
+});
+
+test("hiding the keyboard resets any stray window scroll offset to (0, 0)", () => {
+  const Keyboard = plugin();
+  const scrolls = [];
+  const { win } = load({ Keyboard }, {}, { platform: "ios" });
+  win.scrollX = 0;
+  win.scrollY = 48;
+  win.scrollTo = (x, y) => {
+    scrolls.push([x, y]);
+    win.scrollX = x;
+    win.scrollY = y;
+  };
+  Keyboard.emit("keyboardDidShow", { keyboardHeight: 291 });
+  assert.deepEqual(scrolls, [], "while the keyboard is up, scroll position is left alone");
+  Keyboard.emit("keyboardDidHide", { keyboardHeight: 0 });
+  assert.deepEqual(scrolls, [[0, 0]]);
+  Keyboard.emit("keyboardDidHide", { keyboardHeight: 0 });
+  assert.deepEqual(scrolls, [[0, 0]], "already at (0, 0): no redundant scrollTo");
 });
 
 test("on Android the WebView shrinks above the keyboard: no extra inset", () => {

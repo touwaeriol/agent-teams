@@ -51,7 +51,7 @@ const ROW = "flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left text-[1
         <Search class="size-4" :stroke-width="1.8" />
         <input v-model="q" type="search" :placeholder="$t('搜索项目')" class="min-w-0 flex-1 bg-transparent text-[15px] text-foreground outline-none" />
       </label>
-      <div class="scroll-thin min-h-0 flex-1 overflow-y-auto pb-2" data-project-switch-list>
+      <div class="scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain pb-2" data-project-switch-list>
         <button type="button" :class="ROW" @click="go('home')">
           <Home class="size-5 text-muted-foreground" :stroke-width="1.8" />
           <span class="min-w-0 flex-1 truncate">{{ $t("{name} 项目首页", { name: project.name }) }}</span>

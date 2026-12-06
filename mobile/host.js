@@ -159,6 +159,9 @@
     keyboard = Math.max(0, Math.round((info && info.keyboardHeight) || 0));
     // The connect / settings pages keep their content above an overlaying keyboard (page.css); the SPA reads display().
     document.documentElement.style.setProperty("--keyboard-inset", (KEYBOARD_OVERLAYS ? keyboard : 0) + "px");
+    if (keyboard === 0 && (window.scrollX || window.scrollY)) {
+      if (typeof window.scrollTo === "function") window.scrollTo(0, 0);
+    }
     changed();
   }
 

@@ -98,7 +98,7 @@ function key(e: KeyboardEvent) {
       </button>
       <label class="ml-auto flex items-center gap-1 text-muted-foreground"><input v-model="replies" type="checkbox" />{{ $t("显示回复首句") }}</label>
     </div>
-    <div ref="list" class="scroll-thin relative min-h-0 flex-1 overflow-y-auto px-1.5 pb-2" role="listbox" :aria-label="$t('会话大纲')">
+    <div ref="list" class="scroll-thin relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-1.5 pb-2" role="listbox" :aria-label="$t('会话大纲')">
       <button
         v-for="(r, k) in rows"
         :key="r.turn.id"

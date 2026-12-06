@@ -12,7 +12,7 @@ import { keys, useSessions } from "@/api/queries";
 import Card from "@/components/app/Card.vue";
 import CardTitle from "@/components/app/CardTitle.vue";
 import Field from "@/components/common/Field.vue";
-import NavBar from "@/components/shell/NavBar.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { $t, storedChoice } from "@/i18n";
 import { languageOptions, useSaveLanguage } from "@/components/app/language/language";
 import { FONT_SCALES, useFontScale, type FontScale } from "@/lib/fontScale";
@@ -56,7 +56,7 @@ const revoke = useAction((id: string) => auth.revokeSession(id), { invalidate: [
 </script>
 
 <template>
-  <NavBar :title="$t('外观与账号')" />
+  <ScrollPage :title="$t('外观与账号')">
   <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <div class="flex items-start gap-1">
@@ -84,7 +84,7 @@ const revoke = useAction((id: string) => auth.revokeSession(id), { invalidate: [
       <Card class="gap-3.5" data-font-scale>
         <CardTitle>{{ $t("文字大小") }}</CardTitle>
         <p class="-mt-1.5 text-[13px] text-muted-foreground">{{ $t("在系统的文字大小（iOS 动态字体、安卓字体大小）之上再放大或缩小，只影响这台设备。") }}</p>
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3">
           <span class="text-xs" aria-hidden="true">A</span>
           <el-radio-group :model-value="scale" :aria-label="$t('文字大小')" @change="(v) => setScale(v as FontScale)">
             <el-radio-button v-for="v in FONT_SCALES" :key="v" :value="v">{{ SCALE_LABEL[v] }}</el-radio-button>
@@ -104,7 +104,7 @@ const revoke = useAction((id: string) => auth.revokeSession(id), { invalidate: [
         <p class="-mt-1.5 text-[13px] text-muted-foreground">{{ $t("默认跟随浏览器语言；手动选择后保存在账号上，所有设备通用。") }}</p>
         <el-select
           v-model="language"
-          class="!w-60"
+          class="!w-60 !max-w-full"
           :aria-label="$t('界面语言')"
           :disabled="saveLanguage.isPending.value"
           @change="(v: string) => saveLanguage.mutate(v)"
@@ -136,4 +136,5 @@ const revoke = useAction((id: string) => auth.revokeSession(id), { invalidate: [
       </Card>
     </div>
   </main>
+  </ScrollPage>
 </template>

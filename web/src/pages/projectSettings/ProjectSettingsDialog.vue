@@ -60,7 +60,7 @@ const dialog = computed(() => form.value === "dialog");
           {{ s.label }}
         </button>
       </nav>
-      <div class="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-5 pb-8 pt-4 [overflow-wrap:anywhere]">
+      <div class="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-5 pb-8 pt-4 [overflow-wrap:anywhere]">
         <MemorySection v-if="section === 'memory'" :project="project" />
         <EnvironmentSection v-else-if="section === 'environment'" :project="project" />
         <UsageSection v-else-if="section === 'usage'" :pid="project.id" />

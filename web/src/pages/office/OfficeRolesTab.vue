@@ -99,7 +99,7 @@ const historyRuns = computed<AgentRunView[]>(() => (agentsQuery.data.value?.page
         </RouterLink>
       </template>
 
-      <div class="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2.5">
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-2.5">
         <button
           v-for="r in memberRoles"
           :key="r.role"
@@ -165,18 +165,18 @@ const historyRuns = computed<AgentRunView[]>(() => (agentsQuery.data.value?.page
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <select v-model="pickedRole" :aria-label="$t('按岗位筛选')" class="h-8 rounded-lg border border-input bg-panel px-2.5 text-xs">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <select v-model="pickedRole" :aria-label="$t('按岗位筛选')" class="h-8 max-w-full rounded-lg border border-input bg-panel px-2.5 text-xs">
             <option value="all">{{ $t("全部岗位") }}</option>
             <option v-for="r in memberRoles" :key="r.role" :value="r.role">{{ r.title }} ({{ r.role }})</option>
           </select>
 
-          <select v-model="threadFilter" :aria-label="$t('按讨论串筛选')" class="h-8 rounded-lg border border-input bg-panel px-2.5 text-xs">
+          <select v-model="threadFilter" :aria-label="$t('按讨论串筛选')" class="h-8 max-w-full rounded-lg border border-input bg-panel px-2.5 text-xs">
             <option value="all">{{ $t("全部讨论串") }}</option>
             <option v-for="t in threads" :key="t.id" :value="String(t.no)">#{{ t.no }} {{ t.title.slice(0, 18) }}</option>
           </select>
 
-          <select v-model="statusFilter" :aria-label="$t('按状态筛选')" class="h-8 rounded-lg border border-input bg-panel px-2.5 text-xs">
+          <select v-model="statusFilter" :aria-label="$t('按状态筛选')" class="h-8 max-w-full rounded-lg border border-input bg-panel px-2.5 text-xs">
             <option value="all">{{ $t("全部状态") }}</option>
             <option value="active">{{ $t("运行中 / 排队") }}</option>
             <option value="completed">{{ $t("已完成") }}</option>

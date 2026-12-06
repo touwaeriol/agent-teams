@@ -9,7 +9,7 @@ import type { ServerView } from "@/api/views";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
 import ApplyRoleServers from "@/components/app/servers/ApplyRoleServers.vue";
-import NavBar from "@/components/shell/NavBar.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import ServerCard from "./servers/ServerCard.vue";
 import ServerDialog from "./servers/ServerDialog.vue";
 
@@ -24,7 +24,7 @@ function openDialog(s: ServerView | null) {
 </script>
 
 <template>
-  <NavBar :title="$t('服务器')" />
+  <ScrollPage :title="$t('服务器')">
   <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex flex-wrap items-end justify-between gap-3">
@@ -47,4 +47,5 @@ function openDialog(s: ServerView | null) {
     </div>
     <ServerDialog v-model:open="dialog" :server="editing" />
   </main>
+  </ScrollPage>
 </template>

@@ -47,7 +47,7 @@ watch(
 </script>
 
 <template>
-  <div v-if="mainMounted" v-show="mainActive" class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+  <div v-if="mainMounted" v-show="mainActive" class="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
     <Main :open-no="openNo" :view="view" :active="mainActive" />
   </div>
   <KeepAlive :max="5">

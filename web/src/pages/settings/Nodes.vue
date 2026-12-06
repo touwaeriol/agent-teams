@@ -8,7 +8,7 @@ import { useNodeGuide, useNodes } from "@/api/queries";
 import type { Enrollment } from "@/api/views";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import NavBar from "@/components/shell/NavBar.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import AddNode from "./nodes/AddNode.vue";
 import EnrollmentDialog from "./nodes/EnrollmentDialog.vue";
 import NodeCard from "./nodes/NodeCard.vue";
@@ -29,7 +29,7 @@ const shown = computed({ get: () => Boolean(enrollment.value), set: (v: boolean)
 </script>
 
 <template>
-  <NavBar :title="$t('节点')" />
+  <ScrollPage :title="$t('节点')">
   <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex flex-wrap items-end justify-between gap-3">
@@ -39,7 +39,7 @@ const shown = computed({ get: () => Boolean(enrollment.value), set: (v: boolean)
             <p class="text-[13px] text-muted-foreground">{{ $t("每台机器跑一个守护进程主动连上来。统筹、组长和成员都运行在这里，用的是机器上 Claude Code / Codex / Antigravity 的登录。") }}</p>
           </div>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <a :href="guide" target="_blank" rel="noopener" class="text-[13px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" :title="$t('公开文档，可以直接发给 AI')">{{ $t("Docker 部署说明") }}</a>
           <el-button type="primary" class="h-[38px]" @click="adding = true">{{ $t("添加节点") }}</el-button>
         </div>
@@ -58,4 +58,5 @@ const shown = computed({ get: () => Boolean(enrollment.value), set: (v: boolean)
     <AddNode v-model:open="adding" @created="(name: string, data: Enrollment) => (enrollment = { title: $t('节点 {name} 已创建', { name }), data })" />
     <EnrollmentDialog v-model:open="shown" :title="enrollment?.title ?? ''" :data="enrollment?.data ?? null" />
   </main>
+  </ScrollPage>
 </template>
