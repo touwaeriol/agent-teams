@@ -261,6 +261,7 @@ func TestMergedWaitsForRuns(t *testing.T) {
 		t.Fatalf("merged not recorded: %q %+v", v.PRState, v.Repos)
 	}
 	lead.mustCall("cancel_agent", map[string]any{"handle": run, "reason": "不需要了"})
+	lead.expectSend("[Agent a1") // the result reaches the lead before the reminder
 	c.reminded(t, 1)
 	c.stays(t, "review", time.Second)
 	finishInTurn(t, lead, "总结", "最终汇报", c.status(t))
@@ -509,6 +510,7 @@ func TestFinishThenNewRunDoesNotEnd(t *testing.T) {
 	turnStarted(lead)
 	lead.mustCall("cancel_agent", map[string]any{"handle": run, "reason": "审完了"})
 	finalReply(lead, "审完了")
+	lead.expectSend("[Agent a1")
 	c.reminded(t, 2) // ready again: reminded again
 	c.stays(t, "review", time.Second)
 	finishInTurn(t, lead, "总结", "最终汇报：审查通过", c.status(t))
@@ -540,6 +542,7 @@ func TestMergedThenRunDoesNotEnd(t *testing.T) {
 	turnStarted(lead)
 	lead.mustCall("cancel_agent", map[string]any{"handle": run, "reason": "文档写好了"})
 	finalReply(lead, "文档写好了")
+	lead.expectSend("[Agent a1") // the result reaches the lead before the reminder
 	c.reminded(t, 1)
 	c.stays(t, "running", time.Second)
 	finishInTurn(t, lead, "总结", "最终汇报：都合并了", c.status(t))
@@ -620,6 +623,7 @@ func TestMergedWithoutWebhook(t *testing.T) {
 		t.Fatalf("reminded with a run open: %d", n)
 	}
 	lead.mustCall("cancel_agent", map[string]any{"handle": run, "reason": "不需要了"})
+	lead.expectSend("[Agent a1") // the result reaches the lead before the reminder
 	c.reminded(t, 1)
 	c.stays(t, "review", 800*time.Millisecond)
 }
