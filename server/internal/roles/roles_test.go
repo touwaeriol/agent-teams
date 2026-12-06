@@ -502,3 +502,13 @@ func TestTierDefaults(t *testing.T) {
 		t.Fatalf("changed flags lost:\n%s", text)
 	}
 }
+
+// TestDefaultsSortByPosition: the default team is numbered as PUT /api/roles numbers a saved list
+// (its position), so saving the defaults back unchanged does not change their sort.
+func TestDefaultsSortByPosition(t *testing.T) {
+	for i, r := range Defaults(DefaultLooks()) {
+		if r.Sort != i {
+			t.Errorf("%s sort %d, want %d", r.Role, r.Sort, i)
+		}
+	}
+}
