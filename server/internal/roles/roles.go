@@ -24,8 +24,6 @@ const (
 	Member      = "member"
 	Claude      = runtimes.Claude
 	Codex       = runtimes.Codex
-	// DefaultMaxCount is the platform's max_role_count when the admin never set it.
-	DefaultMaxCount = 8
 	// MaxAgents is how many agent configurations one role may list.
 	MaxAgents = 12
 )
@@ -70,19 +68,9 @@ type Context struct {
 	McpServers map[string]bool
 	// Servers are the names of the user's remote servers; nil skips the check.
 	Servers map[string]bool
-	// MaxCount is the most members one role may have (platform max_role_count); 0 means no limit.
-	MaxCount int
 }
 
-// countCheck checks a role's count against the limit: 1..MaxCount, or at least 1 with no limit.
-func (c Context) countCheck(count int) check {
-	if c.MaxCount > 0 {
-		return check{"count", count < 1 || count > c.MaxCount, msg.T("人数在 1 到 {n} 之间", "n", c.MaxCount)}
-	}
-	return check{"count", count < 1, msg.T("人数至少为 1")}
-}
-
-// Normalize fills defaults in place: fixed counts, read_only and platform_only false when
+// Normalize fills defaults in place: read_only and platform_only false when
 // omitted, look from the layout.
 func Normalize(roles []store.Role, looks office.Looks) {
 	for i := range roles {
@@ -93,12 +81,6 @@ func Normalize(roles []store.Role, looks office.Looks) {
 func normalizeOne(r *store.Role, looks office.Looks) {
 	r.Role = strings.TrimSpace(r.Role)
 	normalizeAgents(r)
-	if r.Tier != Member {
-		r.Count = 1
-	}
-	if r.Count == 0 {
-		r.Count = 1
-	}
 	if r.PermissionMode == "" || r.PermissionMode == store.PermLegacyAuto {
 		r.PermissionMode = store.PermBypass
 	}
@@ -307,7 +289,6 @@ func validateOne(path string, r *store.Role, c Context) []Problem {
 	checks := []check{
 		{"tier", !slices.Contains([]string{Coordinator, Lead, Member}, r.Tier), msg.T("tier 只能是 coordinator、lead 或 member")},
 		{"role", !keyPattern.MatchString(r.Role), msg.T("岗位键只能用小写字母开头的小写字母、数字和 -，最多 24 个字符")},
-		c.countCheck(r.Count),
 		{"sandbox", !slices.Contains(sandboxes, r.Sandbox), msg.T("sandbox 只能是 read-only、workspace-write 或 danger-full-access")},
 		{"max_turns", r.MaxTurns != nil && *r.MaxTurns < 1, msg.T("max_turns 至少为 1")},
 		{"permission_mode", !slices.Contains(permModes, r.PermissionMode), msg.T("权限模式只能是 bypass 或 ask")},
@@ -579,7 +560,7 @@ func Defaults(looks office.Looks) []store.Role {
 			Description: "和你对话，开讨论串，跟进进度"}),
 		withTierDefaults(store.Role{Tier: Lead, Role: "lead", Title: "组长", Runtime: Claude,
 			Description: "拆任务、审查、合并、开 PR", CanDelegate: true}),
-		{Tier: Member, Role: "dev", Title: "开发", Runtime: Claude, Count: 2,
+		{Tier: Member, Role: "dev", Title: "开发", Runtime: Claude,
 			Description: "改代码、跑测试", Sort: 1},
 	}
 	Normalize(roles, looks)
@@ -590,19 +571,19 @@ func Defaults(looks office.Looks) []store.Role {
 // gets the built-in design and docs skills.
 func Presets(looks office.Looks) []store.Role {
 	presets := []store.Role{
-		{Tier: Member, Role: "designer", Title: "设计师", Runtime: Claude, Count: 1,
+		{Tier: Member, Role: "designer", Title: "设计师", Runtime: Claude,
 			Description: "做 HTML 原型、界面稿、示意图和设计文档，发布成交付物",
 			Instructions: "你是设计师。按 design 技能做单文件 HTML 原型或示意图（SVG 内嵌在 HTML 里，不单独发布），按 docs 技能写设计文档；" +
 				"做完用 publish_file 发布，收到批注后改稿并用同一个 deliverable_id 发布新版本；改已有的稿（包括别人做的）先 read_deliverable 取回文件，在原处修改后再发布。不要改产品代码，除非任务明确要求。",
 			TaskKinds: []string{"design", "doc"}, Skills: []string{"design", "docs"},
 			Look: store.Look{Accessory: "glasses"}},
-		{Tier: Member, Role: "reviewer", Title: "审查员", Runtime: Claude, Count: 3, ReadOnly: ptr(true),
+		{Tier: Member, Role: "reviewer", Title: "审查员", Runtime: Claude, ReadOnly: ptr(true),
 			Description: "只读审查每个开发任务的改动，不改代码",
 			Instructions: "你是只读审查子代理，不要改代码。按组长的说明审查被审分支的改动（diff）：核对是否满足原任务和验收方式，有没有补上相应的测试，" +
 				"有没有明显的 bug、遗漏或越界改动；有代码改动时核对作者交付里写的检查结果（跑了什么、结果如何），没写或没通过就驳回。" +
 				"用 report_result 交结论：summary 写通过或驳回及理由（驳回写清要改的点），data 可以按组长给的 output_schema 写。",
 			Look: store.Look{Accessory: "headset"}},
-		{Tier: Member, Role: "helper", Title: "助手", Runtime: Claude, Count: 3,
+		{Tier: Member, Role: "helper", Title: "助手", Runtime: Claude,
 			Description: "做简单、机械的杂活：跑命令收集信息、批量改文案或配置、格式化、更新文档",
 			Instructions: "你是助手，只做明确、机械的事：跑命令收集信息、批量改文案或配置、格式化、更新文档。" +
 				"不做设计决定，不扩大改动范围；拿不准就用 ask_lead 问组长。做完写清改了什么、结果如何。",

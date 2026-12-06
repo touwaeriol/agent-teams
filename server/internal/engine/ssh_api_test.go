@@ -18,7 +18,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/sshdial"
 	"github.com/touwaeriol/agent-teams/server/internal/sshdial/sshtest"
 	"github.com/touwaeriol/agent-teams/server/internal/sshgw"
-	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // TestSSHAPICutsConnections (platform.SSHHooks wired to the gateway): taking a role's grant away
@@ -29,11 +28,7 @@ func TestSSHAPICutsConnections(t *testing.T) {
 	tm := &team{w: w, b: w.signUp("sshapi@example.com")}
 	var node nodeCreated
 	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
-	var roles struct{ Roles []store.Role }
-	tm.b.must(200, "GET", "/api/roles", nil, &roles)
-	dev := &roles.Roles[2]
-	dev.Count = 1
-	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": roles.Roles}, nil)
+	tm.b.must(200, "GET", "/api/roles", nil, nil)
 	var project struct{ ID string }
 	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "p"}, &project)
 	tm.projectID, tm.token = project.ID, node.Token
@@ -57,7 +52,7 @@ func TestSSHAPICutsConnections(t *testing.T) {
 	tm.b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Deploy", "brief": "deploy it"}, nil)
 	lead, _ := expectOpen(t, w, tm.n, "lead-1")
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "todo"}}})
-	lead.mustCall("spawn_agent", map[string]any{"agent": dev.Role, "instruction": "deploy to prod"})
+	lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "deploy to prod"})
 	member, open := startTask(t, tm, "a1", "deploy to prod")
 	if len(open.SshServers) != 0 {
 		t.Fatalf("servers before the grant: %+v", open.SshServers)
@@ -80,7 +75,7 @@ func TestSSHAPICutsConnections(t *testing.T) {
 		}
 		_ = f
 	}
-	grant([]string{dev.Role})
+	grant([]string{"dev"})
 	update(1)
 
 	connect := func() *ssh.Client {
@@ -154,7 +149,7 @@ func TestSSHAPICutsConnections(t *testing.T) {
 	update(0)
 
 	// The server is deleted: same.
-	grant([]string{dev.Role})
+	grant([]string{"dev"})
 	update(1)
 	client = connect()
 	tm.b.must(204, "DELETE", "/api/servers/"+srv.ID, nil, nil)

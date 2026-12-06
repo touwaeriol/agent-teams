@@ -64,8 +64,8 @@ type AdminSettings struct {
 	RegistrationOpen  bool                  `json:"registration_open"`
 	DefaultMaxNodes   int                   `json:"default_max_nodes" minimum:"0"`
 	MaxRunningThreads int                   `json:"max_running_threads" minimum:"0" doc:"0 = no limit"`
-	MaxRoleCount      *int                  `json:"max_role_count,omitempty" minimum:"0" doc:"Most members one role may have; 0 = no limit (default 8); omit on PUT to keep the current value"`
 	DeliveryDefault   Delivery              `json:"delivery_default"`
+	RetiredRoleCount  *int                  `json:"max_role_count,omitempty" hidden:"true"` // older clients still send it: accepted and ignored
 	OfficeDefault     string                `json:"office_default" doc:"Default office layout id"`
 	NodeRelease       *platform.NodeRelease `json:"node_release,omitempty" doc:"Omit to clear"`
 	NodeURL           string                `json:"node_url" maxLength:"200" doc:"Address nodes register and connect with (an origin such as https://agent-backend.example.com, not a CDN in front of it); empty = node_url_default"`
@@ -301,7 +301,7 @@ func (s *Server) adminSettings(ctx context.Context) (AdminSettings, error) {
 		return AdminSettings{}, err
 	}
 	out := AdminSettings{RegistrationOpen: p.RegistrationOpen, DefaultMaxNodes: p.DefaultMaxNodes,
-		MaxRunningThreads: p.MaxRunningThreads, MaxRoleCount: &p.MaxRoleCount, DeliveryDefault: s.deliveryDefault(ctx), OfficeDefault: s.officeDefault(ctx),
+		MaxRunningThreads: p.MaxRunningThreads, DeliveryDefault: s.deliveryDefault(ctx), OfficeDefault: s.officeDefault(ctx),
 		NodeURL: p.NodeURL, NodeURLDefault: s.nodeURLDefault(ctx)}
 	var release platform.NodeRelease
 	if found, err := s.store.Setting(ctx, "node_release", &release); err == nil && found {
@@ -323,13 +323,6 @@ func (s *Server) adminSaveSettings(ctx context.Context, in *adminSettingsInput) 
 	if _, err := s.office.Get(b.OfficeDefault); err != nil {
 		return nil, invalidf([]FieldError{{Path: "office_default", Message: "没有这个布局"}}, "没有这个布局：{name}", "name", b.OfficeDefault)
 	}
-	if b.MaxRoleCount == nil {
-		current, err := s.maxRoleCount(ctx)
-		if err != nil {
-			return nil, err
-		}
-		b.MaxRoleCount = &current
-	}
 	err = s.store.Tx(ctx, func(tx *store.Store) error {
 		return saveSettings(ctx, tx, b)
 	})
@@ -342,8 +335,7 @@ func (s *Server) adminSaveSettings(ctx context.Context, in *adminSettingsInput) 
 
 func saveSettings(ctx context.Context, tx *store.Store, b AdminSettings) error {
 	if err := tx.SaveSetting(ctx, "platform", PlatformSettings{RegistrationOpen: b.RegistrationOpen,
-		DefaultMaxNodes: b.DefaultMaxNodes, MaxRunningThreads: b.MaxRunningThreads, NodeURL: b.NodeURL,
-		MaxRoleCount: *b.MaxRoleCount}); err != nil {
+		DefaultMaxNodes: b.DefaultMaxNodes, MaxRunningThreads: b.MaxRunningThreads, NodeURL: b.NodeURL}); err != nil {
 		return err
 	}
 	if err := tx.SaveSetting(ctx, "delivery_default", b.DeliveryDefault); err != nil {
