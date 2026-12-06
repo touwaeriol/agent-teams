@@ -149,6 +149,19 @@ func TestToolsAllowed(t *testing.T) {
 	if ok, _ := ToolsAllowed(emp("member", "dev", store.Role{}), []string{"Edit", "Write"}, false); !ok {
 		t.Fatal("members edit")
 	}
+	withRole := emp("coordinator", "coordinator", store.Role{McpServers: []string{"pg"}, Skills: []string{"review"}})
+	if ok, bad := ToolsAllowed(withRole, []string{"mcp__platform__open_thread", "mcp__pg__query", "Skill", "TodoWrite"}, false); !ok {
+		t.Fatalf("a platform-only session keeps its role's MCP servers and skills, refused %s", bad)
+	}
+	if ok, bad := ToolsAllowed(withRole, []string{"mcp__pg__query", "Bash"}, false); ok || bad != "Bash" {
+		t.Fatal("a platform-only session with MCP servers still has no Bash")
+	}
+	if ok, bad := ToolsAllowed(withRole, []string{"mcp__pgx__query"}, false); ok || bad != "mcp__pgx__query" {
+		t.Fatal("only the role's own servers")
+	}
+	if ok, bad := ToolsAllowed(coordinator, []string{"Skill"}, false); ok || bad != "Skill" {
+		t.Fatal("no Skill without skills")
+	}
 }
 
 // TestAllowMemoryFiles: a coordinator or read-only Claude session gets the file tools for the

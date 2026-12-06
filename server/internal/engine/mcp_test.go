@@ -81,3 +81,28 @@ func openWith(t *testing.T, tm *team, needle string) protocol.SessionOpen {
 	}
 	return open
 }
+
+// TestPlatformOnlyKeepsRoleTools: a platform-only coordinator with MCP servers and skills on its
+// role gets them in session.open, and its session reporting their tools (mcp__<name>__…, Skill)
+// passes the tool check and is released.
+func TestPlatformOnlyKeepsRoleTools(t *testing.T) {
+	tm := startTeam(t)
+	tm.b.must(201, "POST", "/api/mcp-servers", map[string]any{"name": "pg", "transport": "stdio", "command": "npx", "args": []string{"pg-mcp"}}, nil)
+	var roles struct{ Roles []store.Role }
+	tm.b.must(200, "GET", "/api/roles", nil, &roles)
+	for i := range roles.Roles {
+		if roles.Roles[i].Tier == "coordinator" {
+			roles.Roles[i].McpServers, roles.Roles[i].Skills = []string{"pg"}, []string{"docs"}
+		}
+	}
+	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": roles.Roles}, nil)
+	var coord struct {
+		ConversationID string `json:"conversation_id"`
+	}
+	tm.b.must(200, "GET", "/api/projects/"+tm.projectID+"/coordinator", nil, &coord)
+	tm.b.must(202, "POST", "/api/conversations/"+coord.ConversationID+"/messages", map[string]any{"content": "查一下库"}, nil)
+	_, open := expectOpen(t, tm.w, tm.n, "coordinator") // waits for session.release: the tool check passed
+	if _, ok := open.McpServers["pg"]; !ok || len(open.Skills) != 1 {
+		t.Fatalf("coordinator servers %v skills %d", open.McpServers, len(open.Skills))
+	}
+}
