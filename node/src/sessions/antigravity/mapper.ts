@@ -168,9 +168,21 @@ export function stopError(stopReason: acp.StopReason): string | null {
   return stopReason === "end_turn" || stopReason === "cancelled" ? null : `agy stopped the turn: ${stopReason}`;
 }
 
+/** A tool call refused in a turn, and why. */
+export interface Refusal {
+  tool: string;
+  reason: string;
+}
+
+/** The follow-up prompt after agy ended its turn on a refusal (it never sees the reason otherwise). */
+export function refusedPrompt(denied: readonly Refusal[]): string {
+  const what = denied.map((d) => `${d.tool}：${d.reason.replace(/[.。]\s*$/, "")}`).join("；");
+  return `（平台）刚才的工具调用被拒绝：${what}。这条路不通，换别的办法继续原来的工作；不要重复同样的命令。`;
+}
+
 /**
  * agy ends the whole turn at once, without a word, when a permission is refused: the refusal is
- * shown instead of an empty reply.
+ * shown instead of an empty reply once the follow-ups (refusedPrompt) ran out.
  */
 export function deniedNotice(denied: readonly string[]): EventFields | null {
   if (!denied.length) return null;

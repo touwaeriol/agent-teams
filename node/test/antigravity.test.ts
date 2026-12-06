@@ -190,7 +190,7 @@ describe("antigravity sessions over agy acp", () => {
     expect(h!.console.ofType("approval.request")).toEqual([]);
   });
 
-  it("names commands Bash for the card; a denied one fails the call and the silent turn end shows why", async () => {
+  it("names commands Bash for the card; a denied one fails the call and agy is told so in the same turn", async () => {
     const calls = await startAgy();
     await openAndRelease("s_A0");
     await say("s_A0", "m_1", "run make test");
@@ -199,10 +199,11 @@ describe("antigravity sessions over agy acp", () => {
     h!.console.command("approval.resolve", { approval_id: req.body.approval_id, decision: "deny", decided_by: "user:1" });
     await turnEnd("s_A0");
     expect(of(calls(), "__permission")[0]!.answer).toEqual({ outcome: { outcome: "selected", optionId: "deny" } });
+    expect(of(calls(), "session/prompt")[1]!.params.prompt[0].text).toMatch(/^（平台）刚才的工具调用被拒绝：run_command：the user did not allow it。/);
     expect(events("s_A0").find((e) => e.kind === "tool_ended")).toMatchObject({ ok: false });
-    expect(events("s_A0").find((e) => e.kind === "error")).toMatchObject({ message: "agy stopped the turn: it was not allowed to use run_command" });
+    expect(events("s_A0").filter((e) => e.kind === "turn_started" || e.kind === "turn_ended")).toHaveLength(2);
     expect(events("s_A0").at(-1)).toMatchObject({ kind: "turn_ended", result_subtype: "success" });
-    expect(events("s_A0").some((e) => e.kind === "text")).toBe(false);
+    expect(events("s_A0").some((e) => e.kind === "error")).toBe(false);
   });
 
   it("holds read-only sessions by ACP tool kind: writes refused, commands and other kinds run", async () => {
@@ -400,7 +401,7 @@ function policy(o: Partial<ToolPolicy> = {}): ToolPolicy {
 }
 
 /** A driver on fake agy with a sink that keeps the events, and what agy logged. */
-async function driver(sessionId: string, env: Record<string, string> = {}, o: { opts?: Record<string, unknown>; approve?: () => Promise<{ decision: string }> } = {}) {
+async function driver(sessionId: string, env: Record<string, string> = {}, o: { opts?: Record<string, unknown>; approve?: () => Promise<{ decision: string }>; policy?: Partial<ToolPolicy>; home?: string } = {}) {
   const log = join(scratch(), "log.jsonl");
   const toolhost = new LoopbackToolHost(silentLogger);
   await toolhost.start();
@@ -414,8 +415,8 @@ async function driver(sessionId: string, env: Record<string, string> = {}, o: { 
     requestApproval: async (a: { approval_id: string }) => (cards.push(a.approval_id), (o.approve ?? (async () => ({ decision: "deny" })))()),
     cancelApproval: (id: string, reason: string) => cancels.push([id, reason]), callTool: async () => ({ content: [] }), exited: (e: Error) => exits.push(e), anchor: () => "",
   };
-  const ctx = { spec: agyOpen(sessionId, o.opts), absCwd: scratch(), env: { ...process.env, FAKE_AGY_LOG: log, ...env } as Record<string, string>, policy: policy(), sink, log: silentLogger } as unknown as DriverContext;
-  const d = new AntigravityDriver(ctx, { toolhost, command: () => AGY, home: scratch() });
+  const ctx = { spec: agyOpen(sessionId, o.opts), absCwd: scratch(), env: { ...process.env, FAKE_AGY_LOG: log, ...env } as Record<string, string>, policy: policy(o.policy), sink, log: silentLogger } as unknown as DriverContext;
+  const d = new AntigravityDriver(ctx, { toolhost, command: () => AGY, home: o.home ?? scratch() });
   const ended = async (n: number) => {
     for (let i = 0; i < 300 && evs.filter((e) => e.kind === "turn_ended").length < n; i++) await new Promise((r) => setTimeout(r, 10));
     return evs.filter((e) => e.kind === "turn_ended");
@@ -429,6 +430,66 @@ async function driver(sessionId: string, env: Record<string, string> = {}, o: { 
   };
   return { d, evs, cards, cancels, exits, turns, ended, until, calls: () => readLog(log), close, opts: () => (ctx.spec as SessionOpen).antigravity! };
 }
+
+describe("antigravity driver: refused tools", () => {
+  const prompts = (t: { calls: () => Call[] }) => of(t.calls(), "session/prompt").map((c) => c.params.prompt[0].text as string);
+  const secretCmd = "That command touches node secrets and is not allowed";
+
+  it("tells agy why a tool was refused and goes on in the same turn, instead of ending it", async () => {
+    const t = await driver("s_R1", {}, { opts: { approval: "auto" } });
+    await t.d.start();
+    await t.d.push({ msg_id: "m1", text: "run cat /secret/token", priority: "next" });
+    const [ended] = await t.ended(1);
+    const follow = `（平台）刚才的工具调用被拒绝：run_command：${secretCmd}。这条路不通，换别的办法继续原来的工作；不要重复同样的命令。`;
+    expect(prompts(t)).toEqual(["run cat /secret/token", follow]);
+    expect(ended).toMatchObject({ result_subtype: "success" });
+    expect(t.evs.filter((e) => e.kind === "turn_started")).toHaveLength(1);
+    expect(t.evs.filter((e) => e.kind === "turn_ended")).toHaveLength(1);
+    expect(new Set(t.evs.map((e) => e.turn_id))).toEqual(new Set([ended!.turn_id]));
+    expect(t.evs.find((e) => e.kind === "text" && e.final)).toMatchObject({ text: `echo: ${follow}` });
+    expect(t.evs.some((e) => e.kind === "error")).toBe(false);
+    expect(t.turns).toEqual([true, false]);
+    await t.close();
+  });
+
+  it("follows a refusal up at most 3 times, then ends the turn showing what was refused", async () => {
+    const t = await driver("s_R2", { FAKE_AGY_STUBBORN: "run cat /secret/token" }, { opts: { approval: "auto" } });
+    await t.d.start();
+    await t.d.push({ msg_id: "m1", text: "run cat /secret/token", priority: "next" });
+    await t.ended(1);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(prompts(t)).toHaveLength(4);
+    expect(t.evs.filter((e) => e.kind === "turn_started" || e.kind === "turn_ended").map((e) => e.kind)).toEqual(["turn_started", "turn_ended"]);
+    expect(t.evs.find((e) => e.kind === "error")).toMatchObject({ message: "agy stopped the turn: it was not allowed to use run_command" });
+    await t.close();
+  });
+
+  it("does not follow up a refusal when the platform interrupted the turn", async () => {
+    const t = await driver("s_R3", {}, { opts: { approval: "auto" } });
+    await t.d.start();
+    await t.d.push({ msg_id: "m1", text: "deny then hold", priority: "next" });
+    await t.until(() => of(t.calls(), "__permission").length > 0);
+    await t.d.interrupt();
+    const [ended] = await t.ended(1);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ended).toMatchObject({ result_subtype: "cancelled" });
+    expect(prompts(t)).toEqual(["deny then hold"]);
+    await t.close();
+  });
+
+  it("lets commands use agy's brain directory of this session only", async () => {
+    const home = scratch();
+    const brain = join(home, ".gemini", "antigravity-cli", "brain");
+    const t = await driver("s_R4", {}, { opts: { approval: "auto" }, home, policy: { secretPaths: [join(home, ".gemini")] } });
+    await t.d.start();
+    await t.d.push({ msg_id: "m1", text: `run cat ${brain}/agy-conv-1/.system_generated/out.txt`, priority: "next" });
+    await t.ended(1);
+    await t.d.push({ msg_id: "m2", text: `run cat ${brain}/agy-conv-2/.system_generated/out.txt`, priority: "next" });
+    await t.ended(2);
+    expect(of(t.calls(), "__permission").map((c) => c.answer.outcome.optionId)).toEqual(["allow", "deny"]);
+    await t.close();
+  });
+});
 
 describe("antigravity driver: withdrawn cards and model changes", () => {
   const never = () => new Promise<{ decision: string }>(() => undefined);

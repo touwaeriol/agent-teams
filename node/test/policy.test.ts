@@ -74,6 +74,36 @@ describe("tool policy", () => {
     expect(decideTool(base, "Edit", { file_path: "src/a.ts" }, "/w")).toBeNull();
   });
 
+  it("lets a session use its exempt directories inside a secret path (agy's own brain), nothing else there", () => {
+    const dir = mkdtempSync(join(tmpdir(), "brain-"));
+    try {
+      const gemini = join(dir, ".gemini");
+      const brains = join(gemini, "antigravity-cli", "brain");
+      const mine = join(brains, "conv-1");
+      mkdirSync(mine, { recursive: true });
+      mkdirSync(join(brains, "conv-2"));
+      symlinkSync(gemini, join(mine, "up"), "dir");
+      const p: ToolPolicy = { ...base, secretPaths: [gemini], allowedPaths: [mine] };
+      expect(decideTool(p, "Read", { file_path: join(mine, ".system_generated", "steps", "out.txt") }, "/w")).toBeNull();
+      expect(decideTool(p, "Write", { file_path: join(mine, "scratch", "plan.md") }, "/w")).toBeNull();
+      expect(decideTool(p, "Grep", { pattern: "x", path: mine }, "/w")).toBeNull();
+      expect(decideTool(p, "Bash", { command: `cat ${mine}/.system_generated/steps/out.txt | head -50` }, "/w")).toBeNull();
+      expect(decideTool(p, "Bash", { command: `ls "${mine}"` }, "/w")).toBeNull();
+      // other sessions' brains, the rest of .gemini, a way out by .. or a link: still secret
+      expect(decideTool(p, "Read", { file_path: join(brains, "conv-2", "x.txt") }, "/w")).not.toBeNull();
+      expect(decideTool(p, "Read", { file_path: join(mine, "up", "oauth_creds.json") }, "/w")).not.toBeNull();
+      expect(decideTool(p, "Read", { file_path: join(gemini, "oauth_creds.json") }, "/w")).not.toBeNull();
+      expect(decideTool(p, "Bash", { command: `cat ${brains}/conv-2/x.txt` }, "/w")).not.toBeNull();
+      expect(decideTool(p, "Bash", { command: `cat ${mine}-other/x.txt` }, "/w")).not.toBeNull();
+      expect(decideTool(p, "Bash", { command: `cat ${mine}/../conv-2/x.txt` }, "/w")).not.toBeNull();
+      expect(decideTool(p, "Bash", { command: `cat ${mine}/x ${gemini}/oauth_creds.json` }, "/w")).not.toBeNull();
+      expect(decideTool(p, "Grep", { pattern: "x", path: brains }, "/w")).not.toBeNull();
+      expect(decideTool({ ...p, allowedPaths: [] }, "Bash", { command: `cat ${mine}/x` }, "/w")).not.toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("refuses searches rooted above a secret path", () => {
     expect(decideTool(base, "Grep", { pattern: "TOKEN", path: "/home/u" }, "/w")).not.toBeNull();
     expect(decideTool(base, "Glob", { pattern: "**/*.env", path: "/" }, "/w")).not.toBeNull();
