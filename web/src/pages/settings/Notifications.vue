@@ -136,7 +136,7 @@ const webNoVapid = computed(() => kind === "web" && mine.data.value && !mine.dat
           <div v-for="p in ownProjects" :key="p.id" class="flex items-center gap-3 rounded-lg bg-background px-3 py-2.5 text-[13px]">
             <span class="min-w-0 flex-1 truncate">{{ p.name }}</span>
             <span class="text-xs text-muted-foreground">{{ $t("静音") }}</span>
-            <el-switch :model-value="form.muted_projects.includes(p.id)" :aria-label="$t('静音 {name}', { name: p.name })" :data-mute="p.id" @change="(v) => mute(p.id, Boolean(v))" />
+            <el-switch :model-value="Boolean(form.muted_projects?.includes(p.id))" :aria-label="$t('静音 {name}', { name: p.name })" :data-mute="p.id" @change="(v) => mute(p.id, Boolean(v))" />
           </div>
         </Card>
 

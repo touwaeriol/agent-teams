@@ -191,13 +191,16 @@ export function cardArrival(q: QuestionView): CardArrival {
 }
 
 /**
- * ?msg=<message id> (with `messages`) and ?card=<card id> links: once the chat's first page and its
+ * ?msg=<message id> (with `messages`: only the chat the message belongs to, as for cards) and ?card=<card id> links: once the chat's first page and its
  * cards are loaded, scroll to the target and drop the query. A card link is handled only by the chat
  * holding the card (a thread page shows the coordinator and the thread side by side under one
  * address); answered says so (and still finds a question, which stays drawn), cancelled is not found.
  * ?card=review is for the chat drawing the acceptance card (`review`: the thread's own chat).
  */
-export function useJumpQuery(cid: MaybeRefOrGetter<string | undefined>, { messages: withMessages = false, review = false } = {}) {
+export function useJumpQuery(
+  cid: MaybeRefOrGetter<string | undefined>,
+  { messages: withMessages = false, review = false }: { messages?: MaybeRefOrGetter<boolean>; review?: MaybeRefOrGetter<boolean> } = {},
+) {
   const route = useRoute();
   const router = useRouter();
   const active = useSubtreeActive();
@@ -230,12 +233,12 @@ export function useJumpQuery(cid: MaybeRefOrGetter<string | undefined>, { messag
     () => [route.query.msg, route.query.card, toValue(cid), messages.isLoading.value, questions.data.value, active.value] as const,
     ([msg, card, c, loading, list, on]) => {
       if (!on || !c || loading) return;
-      if (withMessages && typeof msg === "string") {
+      if (toValue(withMessages) && typeof msg === "string") {
         drop("msg");
         void jump({ message: msg });
         return;
       }
-      if (review && card === REVIEW_CARD) return void toReview();
+      if (toValue(review) && card === REVIEW_CARD) return void toReview();
       const q = typeof card === "string" ? list?.find((x) => x.id === card) : undefined;
       if (q) void toCard(q);
     },

@@ -7,8 +7,8 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, nextTick, ref } from "vue";
-import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import { defineComponent, h, nextTick, onScopeDispose, ref } from "vue";
+import { createMemoryHistory, createRouter, useRoute, type Router } from "vue-router";
 import { keys } from "@/api/queries";
 import type { MessageView, ProjectView, QuestionView } from "@/api/views";
 import WaitingCard from "@/components/app/cards/WaitingCard.vue";
@@ -18,7 +18,7 @@ import ThreadRow from "@/components/app/ThreadRow.vue";
 import { useChatScroll } from "@/components/app/useChatScroll";
 import ProjectRow from "@/components/shell/ProjectRow.vue";
 import { waitingLanding } from "@/lib/inbox";
-import { isJumping, loadingOlder, useJumpQuery, useJumpToMessage } from "@/lib/jump";
+import { isJumping, loadingOlder, onConversationJump, useJumpQuery, useJumpToMessage } from "@/lib/jump";
 import { cardLabel, cardLink, cardsByThread, landingCard, nextUp, pendingCards } from "@/lib/pending";
 import { usePendingSteps } from "@/lib/pendingSteps";
 import { FOLLOW_PX } from "@/lib/persist";
@@ -400,6 +400,63 @@ describe("?card=review links (a 待验收 notification)", () => {
     const { r } = await arrive(true, false);
     expect(r.currentRoute.value.query.card).toBe("review");
     expect(info).not.toHaveBeenCalled();
+  });
+});
+
+describe("?msg= links (a notify_user notification)", () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+    vi.spyOn(toast, "info").mockImplementation(() => undefined as never);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+  });
+
+  /** The coordinator column and, on a thread address, the thread's chat beside it, wired as CoordinatorChat / ThreadChat do. */
+  async function arrive(path: string) {
+    serve({ questions: [], messages: [message("1")] });
+    const blank = { render: () => null };
+    const r = createRouter({ history: createMemoryHistory(), routes: [{ path: "/projects/:pid", component: blank }, { path: "/projects/:pid/threads/:no", component: blank }] });
+    await r.push(path);
+    const hits: string[] = [];
+    const Coordinator = defineComponent({
+      setup() {
+        const route = useRoute();
+        useJumpQuery(() => "boss", { messages: () => !route.params.no });
+        onScopeDispose(onConversationJump("boss", () => hits.push("boss")));
+        return () => h("div", [h("div", { id: "msg-7" })]);
+      },
+    });
+    const Thread = defineComponent({
+      setup() {
+        useJumpQuery(() => "t12", { messages: true, review: true });
+        onScopeDispose(onConversationJump("t12", () => hits.push("t12")));
+        return () => h("div", [h("div", { id: "msg-123" })]);
+      },
+    });
+    const Page = defineComponent({ setup: () => () => h("div", [h(Coordinator), r.currentRoute.value.params.no ? h(Thread) : null]) });
+    mount(Page, { global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }], r] as never[] }, attachTo: document.body });
+    await flushPromises();
+    await flushPromises();
+    return { r, hits };
+  }
+
+  it("on a thread page goes to the thread's chat, not the coordinator beside it", async () => {
+    const { r, hits } = await arrive("/projects/p1/threads/12?msg=123");
+    expect(r.currentRoute.value.query.msg).toBeUndefined();
+    expect(hits).toEqual(["t12"]);
+    const el = document.getElementById("msg-123")!;
+    expect((Element.prototype.scrollIntoView as ReturnType<typeof vi.fn>).mock.contexts).toEqual([el]);
+    expect(el.classList.contains("at-flash")).toBe(true);
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it("on the project page goes to the coordinator's chat", async () => {
+    const { r, hits } = await arrive("/projects/p1?msg=7");
+    expect(r.currentRoute.value.query.msg).toBeUndefined();
+    expect(hits).toEqual(["boss"]);
+    expect(document.getElementById("msg-7")!.classList.contains("at-flash")).toBe(true);
   });
 });
 

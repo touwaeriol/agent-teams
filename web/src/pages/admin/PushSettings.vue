@@ -14,7 +14,7 @@ import Field from "@/components/common/Field.vue";
 import Loading from "@/components/common/Loading.vue";
 
 const saved = usePushAdmin();
-const form = reactive({ apns_enabled: false, team_id: "", key_id: "", bundle_id: "", default_env: "production", private_key_p8: "" });
+const form = reactive({ apns_enabled: false, team_id: "", key_id: "", bundle_id: "", default_env: "production" as PushAdminView["default_env"], private_key_p8: "" });
 
 function load(v: PushAdminView | undefined) {
   if (!v) return;
