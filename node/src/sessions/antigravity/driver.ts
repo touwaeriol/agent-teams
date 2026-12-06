@@ -36,9 +36,6 @@ export interface AntigravityDriverDeps {
 export const AGY_NOT_INSTALLED = "Antigravity CLI (agy) is not installed on this node: install it with the official script (https://antigravity.google/cli/install.sh) and log in with `agy acp --login`";
 export const AGY_NOT_LOGGED_IN = "agy is not logged in on this node: run `agy acp --login` as the node user";
 
-/** agy truncated a rule file (the old AGENTS.md system prompt) above 24,000 bytes; the _meta prompt's own limit is not measured, so the cut stays. */
-export const AGENTS_MD_MAX = 24_000;
-
 /** How many times one turn tells agy about a refusal and lets it go on. */
 export const MAX_REFUSAL_FOLLOW_UPS = 3;
 /** An ACP session id that can name a directory (agy's brain/<session id>). */
@@ -185,10 +182,11 @@ export class AntigravityDriver implements Driver {
   /**
    * The appended system prompt: agy's own _meta.antigravity.systemPrompt.append (it ignores ACP's
    * systemPrompt field; measured with 1.5.20). Sent on resume and load too: whether agy then
-   * replaces or adds to the stored one is not established (#96 §9.2 #4).
+   * replaces or adds to the stored one is not established (#96 §9.2 #4). Sent whole: 1.5.20 delivered
+   * 400 KB intact (#133), the old AGENTS.md rule file's 24,000-byte cut does not apply.
    */
   private systemPrompt(): { _meta?: Record<string, unknown> } {
-    const text = cutBytes([this.opts.system_append, this.ctx.systemExtra].filter(Boolean).join("\n\n"), AGENTS_MD_MAX, this.ctx.log);
+    const text = [this.opts.system_append, this.ctx.systemExtra].filter(Boolean).join("\n\n");
     return text ? { _meta: { antigravity: { systemPrompt: { append: text } } } } : {};
   }
 
@@ -515,12 +513,4 @@ class NotLoggedIn extends Error {}
 /** agy's "not logged in": session/new's auth_required, else (resume, load, prompt) only agy's wording. */
 function isLoginError(err: unknown): boolean {
   return err instanceof NotLoggedIn || isAuthError(String((err as Error | null)?.message ?? ""));
-}
-
-/** text cut to max UTF-8 bytes on a character boundary. */
-export function cutBytes(text: string, max: number, log?: { warn: (o: object, m: string) => void }): string {
-  const bytes = Buffer.from(text, "utf8");
-  if (bytes.length <= max) return text;
-  log?.warn({ bytes: bytes.length, max }, "agy system prompt cut to its limit");
-  return bytes.subarray(0, max).toString("utf8").replace(/�+$/, "");
 }
