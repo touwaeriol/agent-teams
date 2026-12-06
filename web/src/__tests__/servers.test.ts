@@ -2,10 +2,11 @@
 import { describe, expect, it } from "vitest";
 import type { ServerView } from "@/api/views";
 import {
-  auditResult, auditWho, createBody, credentialRequired, emptyServerForm, endpoint, fingerprintCommand, patchBody, roleReason,
-  grantableOnly, isProjectServersKey, serverForm, serverFormProblem, serverRoleOptions, testView, toggleRole, toggleServer,
+  auditResult, auditWho, createBody, credentialRequired, emptyServerForm, endpoint, fingerprintCommand, patchBody,
+  knownRolesOnly, isProjectServersKey, serverForm, serverFormProblem, serverRoleOptions, testView, toggleRole, toggleServer,
 } from "@/lib/servers";
-import { canHaveServers, newRole, roleProblems } from "@/lib/roles";
+import { newRole, roleProblems } from "@/lib/roles";
+import { grantNotes, serverNote } from "@/lib/roleRisk";
 import { keys } from "@/api/queries";
 
 const saved: ServerView = {
@@ -78,14 +79,11 @@ describe("grants", () => {
     expect(g).toEqual([{ server_id: "a", roles: ["dev", "qa"] }]);
     expect(toggleRole(g, "a", "qa", false)).toEqual([{ server_id: "a", roles: ["dev"] }]);
     expect(toggleServer(g, "a", false)).toEqual([]);
-    expect(roleReason({ grantable: false, reason: "lead" })).toContain("只读");
-    expect(roleReason({ grantable: false, reason: "coordinator" })).toContain("凭证");
-    expect(roleReason({ grantable: true })).toBe("");
   });
-  it("drops roles the server would refuse from the PUT body", () => {
-    const roles = [{ role: "dev", grantable: true }, { role: "lead", grantable: false }];
-    expect(grantableOnly([{ server_id: "a", roles: ["dev", "lead", "gone"] }, { server_id: "b", roles: [] }], roles)).toEqual([
-      { server_id: "a", roles: ["dev"] },
+  it("drops only roles that no longer exist from the PUT body", () => {
+    const roles = [{ role: "dev" }, { role: "lead" }];
+    expect(knownRolesOnly([{ server_id: "a", roles: ["dev", "lead", "gone"] }, { server_id: "b", roles: [] }], roles)).toEqual([
+      { server_id: "a", roles: ["dev", "lead"] },
       { server_id: "b", roles: [] },
     ]);
   });
@@ -122,17 +120,29 @@ describe("role template servers", () => {
   const review = { ...dev, role: "review", title: "审查", read_only: true };
   const flagged = { ...dev, role: "ro", title: "只读", read_only: true };
 
-  it("lets only members that are not read-only reach servers", () => {
-    expect([coord, lead, dev, review, flagged, { ...review, read_only: false }].map(canHaveServers)).toEqual([false, false, true, false, false, true]);
-    expect(roleProblems([coord, lead, { ...dev, servers: ["prod"] }])).toEqual([]);
-    expect(roleProblems([coord, lead, { ...review, servers: ["prod"] }])).toContain("审查 不能访问服务器");
+  it("lets every role have servers", () => {
+    const servers = ["prod"];
+    expect(roleProblems([{ ...coord, servers }, { ...lead, servers }, { ...dev, servers }, { ...review, servers }, { ...flagged, servers }])).toEqual([]);
   });
-  it("shows every template on a server card with why it is disabled", () => {
+  it("notes a built-in role that can reach servers and a role that cannot run ssh", () => {
+    expect(serverNote(dev)).toBe("");
+    expect(serverNote(review)).toContain("执行不了 ssh");
+    expect(serverNote(coord)).toContain("执行不了 ssh"); // platform-only by default
+    expect(serverNote(lead)).toContain("执行不了 ssh"); // read-only by default
+    expect(serverNote({ ...coord, platform_only: false })).toContain("能直接登录服务器");
+    expect(serverNote({ ...lead, read_only: false })).toContain("能直接登录服务器");
+    expect(serverNote({ ...dev, platform_only: true })).toContain("执行不了 ssh");
+    expect(grantNotes([coord, { ...lead, read_only: false }, dev, review], ["lead", "dev", "review"])).toEqual([
+      "组长：打开后这个岗位能直接登录服务器执行命令。",
+      "审查：只读或只用平台工具的岗位执行不了 ssh，要用服务器请先关掉。",
+    ]);
+  });
+  it("shows every template on a server card, all of them tickable", () => {
     expect(serverRoleOptions([coord, lead, dev, review], ["dev"])).toEqual([
-      { role: "coordinator", title: "统筹", tier: "coordinator", grantable: false, reason: "coordinator", on: false },
-      { role: "lead", title: "组长", tier: "lead", grantable: false, reason: "lead", on: false },
-      { role: "dev", title: "开发", tier: "member", grantable: true, reason: undefined, on: true },
-      { role: "review", title: "审查", tier: "member", grantable: false, reason: "read_only", on: false },
+      { role: "coordinator", title: "统筹", tier: "coordinator", on: false },
+      { role: "lead", title: "组长", tier: "lead", on: false },
+      { role: "dev", title: "开发", tier: "member", on: true },
+      { role: "review", title: "审查", tier: "member", on: false },
     ]);
   });
   it("matches every project's servers query and nothing else", () => {

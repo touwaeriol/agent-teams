@@ -30,20 +30,32 @@ export function countText(r: Pick<RoleView, "tier" | "count">): string {
   return $t("项目编制 {count} 个", { count: r.count });
 }
 
-/** Read-only role (reviewers): read_only alone, omitted = false (api.md §2 RoleView). */
-export function isReadOnly(r: Pick<RoleView, "read_only">): boolean {
-  return r.read_only ?? false;
+/** The built-in roles (coordinator, lead): every project needs exactly one of each, so they cannot be deleted. */
+export const isBuiltinRole = (r: Pick<RoleView, "tier">): boolean => r.tier !== "member";
+
+/** Read-only role: read_only, omitted = the tier's default (the lead read-only, others not; api.md §2 RoleView). */
+export function isReadOnly(r: Pick<RoleView, "tier" | "read_only">): boolean {
+  return r.read_only ?? r.tier === "lead";
 }
 
-export function ruleText(r: Pick<RoleView, "tier" | "runtime" | "sandbox" | "read_only"> & Partial<Pick<RoleView, "runtimes" | "agents">>): string {
-  if (r.tier === "coordinator") return $t("只能用：开讨论串、看讨论串、给讨论串发话、问你。没有仓库、不能读写文件或执行命令（平台强制）。");
-  if (r.tier === "lead") return $t("可以只读查看代码来拆任务，不能修改文件；合并成员分支、开 PR 由平台代为执行。");
+/** platform_only: only the platform's tools, no built-in file / command tools, no repo credentials; omitted = the coordinator only. */
+export type PlatformOnlyOf = Pick<RoleView, "tier"> & { platform_only?: boolean | null };
+
+export function isPlatformOnly(r: PlatformOnlyOf): boolean {
+  return r.platform_only ?? r.tier === "coordinator";
+}
+
+type RuleOf = Pick<RoleView, "tier" | "runtime" | "sandbox" | "read_only"> & PlatformOnlyOf & Partial<Pick<RoleView, "runtimes" | "agents">>;
+
+export function ruleText(r: RuleOf): string {
+  if (isPlatformOnly(r)) return $t("只用平台工具：没有仓库，不能读写文件或执行命令。");
+  if (r.tier === "lead") return isReadOnly(r) ? $t("可以只读查看代码来拆任务，不能修改文件；合并成员分支、开 PR 由平台代为执行。") : $t("可以读写文件、执行命令；合并成员分支、开 PR 由平台代为执行。");
   if (isReadOnly(r)) return $t("只读：git diff / log / show、gh pr view，不改代码。");
   if (roleRuntimes(r).includes("codex")) return $t("{n}沙箱：{n2}；权限设成“直接执行”时沙箱完全放开。", { n: roleRuntimes(r).length > 1 ? "Codex " : "", n2: r.sandbox || "workspace-write" });
   return $t("可以给其他成员发消息、问组长、问你；不能直接推送基准分支。");
 }
 
-type CaveatOf = Pick<RoleView, "tier" | "runtime" | "read_only"> & Partial<Pick<RoleView, "runtimes" | "agents">>;
+type CaveatOf = Pick<RoleView, "tier" | "runtime" | "read_only"> & PlatformOnlyOf & Partial<Pick<RoleView, "runtimes" | "agents">>;
 
 /** The limits of the role's tier its runtimes hold only as far as they can (RuntimeSpec caveats), "" when all hold them fully. */
 export function runtimeCaveat(r: CaveatOf): string {
@@ -51,10 +63,10 @@ export function runtimeCaveat(r: CaveatOf): string {
   return kind ? roleRuntimes(r).map((rt) => runtimeSpec(rt)[kind]).filter(Boolean).join("；") : "";
 }
 
-/** The coordinator is platform-only; a lead and a read-only member are read-only; other members have no such limit. */
+/** A platform-only role, then a read-only one; others have no such limit. */
 function caveatKind(r: CaveatOf): "coordinatorCaveat" | "readOnlyCaveat" | null {
-  if (r.tier === "coordinator") return "coordinatorCaveat";
-  return r.tier === "lead" || (r.tier === "member" && isReadOnly(r)) ? "readOnlyCaveat" : null;
+  if (isPlatformOnly(r)) return "coordinatorCaveat";
+  return isReadOnly(r) ? "readOnlyCaveat" : null;
 }
 
 export type PermissionMode = "bypass" | "ask";
@@ -91,9 +103,12 @@ export function permissionHint(r: Pick<RoleView, "permission_mode" | "runtime"> 
   return list.map((rt) => `${runtimeLabel(rt)}：${MODE_HINT[rt][permissionMode(r)]}`).join(" ");
 }
 
-/** Whether any writing member role asks for permission (only then approval routing matters). */
-export function usesAsk(list: Pick<RoleView, "tier" | "permission_mode" | "read_only">[]): boolean {
-  return list.some((r) => r.tier === "member" && !isReadOnly(r) && permissionMode(r) === "ask");
+/** The role has built-in file / command tools that can write (neither platform-only nor read-only): only then its permission mode matters. */
+export const canWrite = (r: Pick<RoleView, "tier" | "read_only"> & PlatformOnlyOf): boolean => !isPlatformOnly(r) && !isReadOnly(r);
+
+/** Whether any writing role asks for permission (only then approval routing matters). */
+export function usesAsk(list: (Pick<RoleView, "tier" | "permission_mode" | "read_only"> & PlatformOnlyOf)[]): boolean {
+  return list.some((r) => canWrite(r) && permissionMode(r) === "ask");
 }
 
 /** The name tags the preview shows: lead-1 / dev-1, dev-2 … */
@@ -222,16 +237,6 @@ export function newRole(list: RoleView[], color: string): RoleView {
   };
 }
 
-/** The coordinator only has platform tools, so it cannot load skills or MCP servers (the server refuses too). */
-export function canHaveSkills(r: Pick<RoleView, "tier">): boolean {
-  return r.tier !== "coordinator";
-}
-
-/** Only members that are not read-only reach remote servers; the server refuses the others. */
-export function canHaveServers(r: Pick<RoleView, "tier" | "read_only">): boolean {
-  return r.tier === "member" && !isReadOnly(r);
-}
-
 export function toggleSkill(skills: string[] | null | undefined, name: string): string[] {
   const list = skills ?? [];
   return list.includes(name) ? list.filter((s) => s !== name) : [...list, name];
@@ -264,8 +269,6 @@ export function roleProblems(list: RoleView[], maxCount = DEFAULT_MAX_COUNT): st
   });
   const countProblem = (r: RoleView) => (maxCount > 0 ? $t("{r} 的数量要在 1–{n} 之间", { r: roleName(r), n: maxCount }) : $t("{r} 的数量至少为 1", { r: roleName(r) }));
   list.filter((r) => r.tier === "member" && countOutOfRange(r.count, maxCount)).forEach((r) => problems.push(countProblem(r)));
-  list.filter((r) => !canHaveSkills(r) && (r.skills ?? []).length > 0).forEach((r) => problems.push($t("{r} 不能加载技能", { r: roleName(r) })));
-  list.filter((r) => !canHaveServers(r) && (r.servers ?? []).length > 0).forEach((r) => problems.push($t("{r} 不能访问服务器", { r: roleName(r) })));
   list.filter((r) => unfit(r).length > 0).forEach((r) => problems.push($t("{r} 只能用提示词模板命令", { r: roleName(r) })));
   list.forEach((r) => problems.push(...contextProblems(r)));
   list.filter((r) => roleAgents(r).some((a) => !validModel(a.model ?? ""))).forEach((r) => problems.push($t("{r} 的{MODEL_FORMAT_HINT}", { r: roleName(r), MODEL_FORMAT_HINT })));

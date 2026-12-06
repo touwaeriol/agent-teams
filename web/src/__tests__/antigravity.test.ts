@@ -36,7 +36,8 @@ describe("antigravity runtime", () => {
     expect(runtimeCaveat({ ...r, runtimes: ["claude"] })).toBe("");
     expect(runtimeCaveat({ ...r, read_only: null })).toBe("");
     expect(runtimeCaveat({ ...r, read_only: true, runtime: "antigravity", runtimes: ["antigravity"] })).toBe(CAVEAT);
-    expect(runtimeCaveat({ ...r, tier: "lead", read_only: false, runtime: "antigravity", runtimes: ["antigravity"] })).toBe(CAVEAT);
+    expect(runtimeCaveat({ ...r, tier: "lead", read_only: null, runtime: "antigravity", runtimes: ["antigravity"] })).toBe(CAVEAT); // the lead is read-only by default
+    expect(runtimeCaveat({ ...r, tier: "lead", read_only: false, runtime: "antigravity", runtimes: ["antigravity"] })).toBe("");
     expect(runtimeCaveat({ ...r, tier: "lead", runtime: "claude", runtimes: ["claude"] })).toBe("");
     expect(runtimeCaveat({ ...r, tier: "coordinator", runtime: "antigravity", runtimes: ["antigravity"] })).toBe(COORD_AGY);
     const plans = (enabled: boolean) => [{ runtime: "claude" as const, enabled: true }, { runtime: "antigravity" as const, enabled }];

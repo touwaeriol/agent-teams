@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Remote server screens (讨论串 #38): the add / edit dialog (write-only credential), the test
-// connection result with host key reset, and project grants with disabled lead / reviewer roles.
+// connection result with host key reset, and project grants (every role tickable, notes for risky ticks).
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
@@ -186,16 +186,26 @@ describe("Servers page: role templates", () => {
     { role: "qa", title: "测试", tier: "member", read_only: false },
     { role: "review", title: "审查", tier: "member", read_only: true },
   ], warnings: [] };
-  it("ticks role templates on a server card", async () => {
+  it("ticks any role template on a server card, the coordinator and reviewer too", async () => {
     const spy = api([["GET", /\/api\/servers$/, [prod]], ["GET", /\/api\/roles$/, roles], ["PUT", /\/api\/servers\/srv_1\/roles$/, { ...prod, roles: ["dev", "qa"] }]]);
     const w = mountWith(Servers);
     await flushPromises();
     const box = (role: string) => w.get(`[data-server='prod'] [data-server-roles] [data-role='${role}'] input`);
-    for (const r of ["coordinator", "review"]) expect(box(r).attributes("disabled")).toBeDefined();
+    for (const r of ["coordinator", "dev", "qa", "review"]) expect(box(r).attributes("disabled")).toBeUndefined();
     expect((box("dev").element as HTMLInputElement).checked).toBe(true);
+    expect(w.find("[data-grant-note]").exists()).toBe(false);
     await box("qa").setValue(true);
     await flushPromises();
     expect(await bodyOf(calls(spy, "PUT", /roles$/)[0])).toEqual({ roles: ["dev", "qa"] });
+  });
+  it("notes a ticked coordinator and a ticked read-only role", async () => {
+    api([["GET", /\/api\/servers$/, [{ ...prod, roles: ["coordinator", "dev", "review"] }]], ["GET", /\/api\/roles$/, roles]]);
+    const w = mountWith(Servers);
+    await flushPromises();
+    expect(w.findAll("[data-grant-note]").map((n) => n.text())).toEqual([
+      "统筹：只读或只用平台工具的岗位执行不了 ssh，要用服务器请先关掉。",
+      "审查：只读或只用平台工具的岗位执行不了 ssh，要用服务器请先关掉。",
+    ]);
   });
   it("asks before updating every project's servers from the role templates", async () => {
     const spy = api([["GET", /\/api\/servers$/, [prod]], ["GET", /\/api\/roles$/, roles], ["POST", /\/api\/servers\/apply-roles$/, { projects: 3 }]]);
@@ -217,20 +227,19 @@ describe("ServersSection", () => {
     servers: [{ server: prod, roles: ["dev"] }],
     available: [prod, { ...prod, id: "srv_2", name: "staging", projects: [] }],
     roles: [
-      { role: "coordinator", title: "统筹", tier: "coordinator", grantable: false, reason: "coordinator" },
-      { role: "lead", title: "组长", tier: "lead", grantable: false, reason: "lead" },
+      { role: "coordinator", title: "统筹", tier: "coordinator", grantable: true },
+      { role: "lead", title: "组长", tier: "lead", grantable: true },
       { role: "dev", title: "开发", tier: "member", grantable: true },
       { role: "qa", title: "测试", tier: "member", grantable: true },
-      { role: "review", title: "审查", tier: "member", grantable: false, reason: "read_only" },
+      { role: "review", title: "审查", tier: "member", grantable: true },
     ],
   };
-  it("disables the coordinator, lead and read-only roles and saves ticks", async () => {
+  it("lets every role be ticked and saves ticks", async () => {
     const spy = api([["GET", /\/api\/projects\/p1\/servers$/, view], ["PUT", /\/api\/projects\/p1\/servers$/, view], ["GET", /server-audit$/, { items: [], next_cursor: null }], ["GET", /threads$/, []]]);
     const w = mountWith(ServersSection, { projectId: "p1" });
     await flushPromises();
     const box = (role: string) => w.get(`[data-project-server='prod'] [data-role='${role}'] input`);
-    for (const r of ["coordinator", "lead", "review"]) expect(box(r).attributes("disabled")).toBeDefined();
-    expect(box("dev").attributes("disabled")).toBeUndefined();
+    for (const r of ["coordinator", "lead", "dev", "qa", "review"]) expect(box(r).attributes("disabled")).toBeUndefined();
     expect((box("dev").element as HTMLInputElement).checked).toBe(true);
     expect(w.find("[data-project-server='staging'] [data-role]").exists()).toBe(false);
     await box("qa").setValue(true);
@@ -241,7 +250,25 @@ describe("ServersSection", () => {
     expect(await bodyOf(calls(spy, "PUT", /servers$/)[1])).toEqual({ servers: [{ server_id: "srv_1", roles: ["dev"] }, { server_id: "srv_2", roles: [] }] });
   });
 
-  it("builds each tick on the saved answer, not a stale GET, and drops refused roles", async () => {
+  it("notes a ticked lead by its role template: read-only by default, able to log in once that is off", async () => {
+    const granted = { ...view, servers: [{ server: prod, roles: ["lead"] }] };
+    const routes = (lead: Record<string, unknown>): Route[] => [
+      ["GET", /\/api\/projects\/p1\/servers$/, granted], ["GET", /server-audit$/, { items: [], next_cursor: null }], ["GET", /threads$/, []],
+      ["GET", /\/api\/roles$/, { roles: [{ role: "lead", title: "组长", tier: "lead", ...lead }], warnings: [] }],
+    ];
+    api(routes({}));
+    let w = mountWith(ServersSection, { projectId: "p1" });
+    await flushPromises();
+    expect(w.get("[data-grant-note]").text()).toBe("组长：只读或只用平台工具的岗位执行不了 ssh，要用服务器请先关掉。");
+    vi.restoreAllMocks();
+    w.unmount();
+    api(routes({ read_only: false }));
+    w = mountWith(ServersSection, { projectId: "p1" });
+    await flushPromises();
+    expect(w.get("[data-grant-note]").text()).toBe("组长：打开后这个岗位能直接登录服务器执行命令。");
+  });
+
+  it("builds each tick on the saved answer, not a stale GET, and drops removed roles", async () => {
     // GET keeps answering the first state (as if the refetch were slow / stale); PUT echoes the body.
     const stale: ProjectServersView = { ...view, servers: [{ server: prod, roles: ["dev", "gone"] }] };
     const puts: unknown[] = [];
