@@ -70,6 +70,8 @@ type ThreadCounts struct {
 	TasksDone     int `json:"tasks_done"`
 	TasksOpen     int `json:"tasks_open" doc:"Small tasks not finished yet (not done, failed or cancelled): queued for a member, being worked on, or in review"`
 	RunsOpen      int `json:"runs_open" doc:"Sub-agent runs not in a final state (queued, starting, running or interrupted)"`
+	SchedulesOpen int `json:"schedules_open" doc:"Active, enabled schedules targeting the thread's lead"`
+	MergesOpen    int `json:"merges_open" doc:"Merge queue entries still running or waiting on CI (queued, merging or ci_running)"`
 	MainTotal     int `json:"main_total"`
 	MainDone      int `json:"main_done"`
 	Deliverables  int `json:"deliverables" doc:"Deliverables the thread published"`

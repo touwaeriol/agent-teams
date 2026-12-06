@@ -301,21 +301,20 @@ describe("ThreadList", () => {
     expect(compact.findAll("button span.truncate").map((s) => s.text())).toEqual(["#1 T1"]);
     expect(compact.get("time").text()).toBe("51分钟");
   });
-  it("the #20 case (running, lead idle, no task left): list row, header mark, bottom line and card agree on 等你处理", () => {
+  it("running, lead idle, nothing running (#132): list row, header mark, bottom line and card agree on 等组长收尾 in 进行中", () => {
     const t20 = thread(20, { ...idle, counts: { ...thread(20).counts, tasks_total: 2, tasks_done: 2, tasks_open: 0 }, lead_last: { text: "改好了，你看看", at: "" } });
     const list = mountWith(ThreadList, { threads: [t20] });
-    expect(list.findAll("section[data-group] > button").map((b) => b.text())).toEqual(["等你处理 · 1"]);
-    const row = list.get("[data-group=waiting] [data-row]");
-    expect(row.get("[data-mark]").attributes("aria-label")).toBe("等你处理");
-    expect(row.text()).toContain("组长已回复：改好了，你看看");
+    expect(list.findAll("section[data-group] > button").map((b) => b.text())).toEqual(["进行中 · 1"]);
+    const row = list.get("[data-group=active] [data-row]");
+    expect(row.get("[data-mark]").attributes("aria-label")).toBe("等组长收尾");
+    expect(row.text()).toContain("组长这一轮结束了，没有在跑的事");
     const header = mountWith(ThreadMark, { thread: t20, mark: threadMark(t20) });
-    expect(header.get("[data-mark]").attributes()).toMatchObject({ "data-mark": "wait", "aria-label": "等你处理" });
+    expect(header.get("[data-mark]").attributes()).toMatchObject({ "data-mark": "idle", "aria-label": "等组长收尾" });
     const bottom = mountWith(TypingLine, { thread: t20 });
-    expect(bottom.text()).toBe("组长已回复，等你回复");
-    expect(bottom.text()).not.toContain("讨论串进行中");
-    expect(mountWith(TypingLine, { thread: t20, session: true }).text()).toBe("员工已回复，等你回复");
+    expect(bottom.text()).toBe("组长这一轮结束了，没有在跑的事");
+    expect(mountWith(TypingLine, { thread: t20, session: true }).text()).toBe("员工这一轮结束了，没有在跑的事");
     expect(bottom.find(".at-spin").exists()).toBe(false);
-    expect(cardLook(t20).label).toBe("等你处理");
+    expect(cardLook(t20).label).toBe("等组长收尾");
   });
   it("says what to do when there are none", () => {
     expect(mountWith(ThreadList, { threads: [] }).text()).toContain("还没有讨论串");

@@ -400,9 +400,18 @@ func updateSchedule(ctx context.Context, tx *core.Tx, cur Schedule, in ScheduleI
 }
 
 // changed tells the project's pages that s changed (they refetch the schedule list, so the
-// thread panel drops a cancelled wake-up without a reload).
+// thread panel drops a cancelled wake-up without a reload), and refreshes a lead's thread view
+// (counts.schedules_open).
 func changed(ctx context.Context, tx *core.Tx, s Schedule) error {
-	return core.EmitSchedule(ctx, tx, s.ProjectID, s.ThreadID, s.ID)
+	if err := core.EmitSchedule(ctx, tx, s.ProjectID, s.ThreadID, s.ID); err != nil {
+		return err
+	}
+	if s.Target == TargetLead && s.ThreadID != nil {
+		if err := tx.EmitThread(ctx, *s.ThreadID); err != nil && !errors.Is(err, core.ErrNotFound) {
+			return err
+		}
+	}
+	return nil
 }
 
 // endSchedule ends an active schedule with status (done / cancelled / missed).

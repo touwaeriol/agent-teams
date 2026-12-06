@@ -56,7 +56,7 @@ func (e *Engine) MergeBranch(ctx context.Context, t core.Thread, src MergeSource
 		return res, e.settleRows(ctx, parts, string(res.Status), deref(res.Error))
 	}
 	if d.Gates.MergeQueue && d.CI.Mode == core.CIModeChecks {
-		return e.awaitCI(ctx, handle, parts)
+		return e.awaitCI(ctx, t, handle, parts)
 	}
 	return e.promoteAll(ctx, t, src, into, handle, parts)
 }
@@ -206,7 +206,7 @@ func (e *Engine) dropTrials(ctx context.Context, parts []*mergeRepo) {
 }
 
 // awaitCI leaves the trial heads to CI: the lead gets the outcome as a message.
-func (e *Engine) awaitCI(ctx context.Context, handle string, parts []*mergeRepo) (protocol.MergeBranchResult, error) {
+func (e *Engine) awaitCI(ctx context.Context, t core.Thread, handle string, parts []*mergeRepo) (protocol.MergeBranchResult, error) {
 	err := e.core.InTx(ctx, func(tx *core.Tx) error {
 		for _, p := range parts {
 			fields := map[string]any{"status": "merged", "head_sha": p.head, "base_sha": p.head, "updated_at": e.now().UTC()}
@@ -218,7 +218,7 @@ func (e *Engine) awaitCI(ctx context.Context, handle string, parts []*mergeRepo)
 				return err
 			}
 		}
-		return nil
+		return tx.EmitThread(ctx, t.ID)
 	})
 	return protocol.MergeBranchResult{Status: protocol.MergeBranchResultStatusCiRunning, MergeID: &handle}, err
 }
@@ -446,7 +446,7 @@ func (e *Engine) branchMergeStep(ctx context.Context, m branchMerge) error {
 			return e.mergeNote(ctx, t, m.Handle, string(res.Status), fmt.Sprintf("[Merge %s · %s] %s 合并进 %s 没有完成：%s %s",
 				m.Handle, res.Status, src.Branch, into, deref(res.Error), deref(res.Hint)))
 		}
-		if _, err := e.awaitCI(ctx, m.Handle, rest); err != nil {
+		if _, err := e.awaitCI(ctx, t, m.Handle, rest); err != nil {
 			return err
 		}
 		if slices.ContainsFunc(rest, func(p *mergeRepo) bool { return p.trial != "" }) {
@@ -512,6 +512,9 @@ func (e *Engine) mergeNote(ctx context.Context, t core.Thread, handle, status, t
 		ev := core.SystemEvent{Type: core.EventNotice, Title: fmt.Sprintf("[Merge %s · %s]", handle, status), Status: status}
 		rec := core.EventRecord(t.ID, text, ev, map[string]any{"to": lead.Name, "merge_id": handle})
 		_, err = e.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later", Record: rec})
-		return err
+		if err != nil {
+			return err
+		}
+		return tx.EmitThread(ctx, t.ID)
 	})
 }

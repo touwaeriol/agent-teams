@@ -42,12 +42,15 @@ describe("listGroupOf", () => {
     expect(listGroupOf(thread(1, { status: "review", merge_policy: "auto", merge_error: "冲突" }))).toBe("waiting");
     expect(listGroupOf(thread(1, { status: "paused", members: [member("typing")] }))).toBe("idle");
   });
-  it("running with nobody working and no small task left: the lead replied, 等你处理", () => {
-    expect(listGroupOf(thread(1, { members: [member("idle")], lead_last: { text: "好了", at: "" } }))).toBe("waiting");
-    // A shared member typing for another thread does not make this one active.
-    expect(listGroupOf(thread(1, { members: [{ ...member("typing"), busy_elsewhere: true, thread_no: 2 }], lead_last: { text: "好了", at: "" } }))).toBe("waiting");
-    // ... but its task here still waits for it: 进行中.
-    expect(listGroupOf(thread(1, { members: [{ ...member("typing"), busy_elsewhere: true, thread_no: 2 }], counts: counts({ tasks_open: 1 }) }))).toBe("active");
+  it("running with nobody working and no card stays in 进行中 (awaiting wrap-up), never 等你处理", () => {
+    expect(listGroupOf(thread(1, { members: [member("idle")], lead_last: { text: "好了", at: "" } }))).toBe("active");
+    expect(listGroupOf(thread(1, { members: [member("idle")], counts: counts({ runs_open: 1 }), lead_last: { text: "好了", at: "" } }))).toBe("active");
+    expect(listGroupOf(thread(1, { members: [member("idle")], counts: counts({ schedules_open: 1 }), lead_last: { text: "好了", at: "" } }))).toBe("active");
+    expect(listGroupOf(thread(1, { members: [member("idle")], counts: counts({ merges_open: 1 }), lead_last: { text: "好了", at: "" } }))).toBe("active");
+    // A shared member typing for another thread does not make this one working, still in active (idle mark).
+    expect(rowMark(thread(1, { members: [{ ...member("typing"), busy_elsewhere: true, thread_no: 2 }], lead_last: { text: "好了", at: "" } }), "active")).toBe("idle");
+    // ... while its task here still waits for it: working mark.
+    expect(rowMark(thread(1, { members: [{ ...member("typing"), busy_elsewhere: true, thread_no: 2 }], counts: counts({ tasks_open: 1 }) }), "active")).toBe("working");
     // Older servers without tasks_open: everything not done counts as open.
     const old = counts({ tasks_total: 2, tasks_done: 1 });
     delete old.tasks_open;
@@ -101,8 +104,8 @@ describe("rows", () => {
     expect(rowLine(thread(1, { members: [member("typing")] }))).toBe("brief");
     // Nobody working, small tasks open: says so.
     expect(rowLine(thread(1, { counts: going, lead_last: { text: "派好了", at: "" } }))).toBe("等成员处理任务");
-    // The lead replied and stopped.
-    expect(rowLine(thread(1, { lead_last: { text: "\n做完了\n细节", at: "" } }))).toBe("组长已回复：做完了");
+    // The lead finished its round with nothing running.
+    expect(rowLine(thread(1, { lead_last: { text: "\n做完了\n细节", at: "" } }))).toBe("组长这一轮结束了，没有在跑的事");
     expect(rowLine(thread(1))).toBe("组长正在阅读任务");
   });
   it("shortAgo", () => {
@@ -120,7 +123,7 @@ describe("filterThreads", () => {
   const list = [
     thread(1, { title: "部署前端", status: "done", latest_deliverable: deliverable("d1") }),
     thread(2, { title: "接口", summary: "已上线 Deploy", members: [member("typing")] }),
-    thread(3, { title: "其它", lead_last: { text: "部署说明", at: "" } }),
+    thread(3, { title: "其它", counts: counts({ waiting: 1 }), lead_last: { text: "部署说明", at: "" } }),
   ];
   const nos = (f: Partial<typeof NO_FILTER>) => filterThreads(list, { ...NO_FILTER, ...f }).map((t) => t.no);
   it("searches number, title, summary and the lead's message, ignoring case", () => {
@@ -177,10 +180,10 @@ describe("list layout (Claude app style)", () => {
   it("已暂停, 已完成 and 已归档 rows are compact; 等你处理 and 进行中 stay rich", () => {
     expect((["waiting", "active", "idle", "done", "archived"] as const).map(isCompactGroup)).toEqual([false, false, true, true, true]);
   });
-  it("the header mark follows the list: spinner working, orange waiting, dashed paused, ✓ done, ✕ failed", () => {
+  it("the header mark follows the list: spinner working, quiet ring idle, orange waiting, dashed paused, ✓ done, ✕ failed", () => {
     expect(threadMark(thread(1, { members: [member("typing")] }))).toBe("working");
     expect(threadMark(thread(1, { status: "review" }))).toBe("wait");
-    expect(threadMark(thread(1, { members: [member("idle")], lead_last: { text: "好了", at: "" } }))).toBe("wait");
+    expect(threadMark(thread(1, { members: [member("idle")], lead_last: { text: "好了", at: "" } }))).toBe("idle");
     expect(threadMark(thread(1, { status: "paused" }))).toBe("paused");
     expect(threadMark(thread(1, { status: "done" }))).toBe("done");
     expect(threadMark(thread(1, { status: "failed" }))).toBe("failed");
