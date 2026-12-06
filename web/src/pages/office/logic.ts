@@ -45,7 +45,7 @@ export const isActiveWorkspaceThread = (t: Pick<ThreadView, "status">): boolean 
 export const isScopeThread = (t: Pick<ThreadView, "status">): boolean => LIVE_SCOPE_STATUSES.has(t.status);
 
 /** Maps role slug -> human title from the user's role templates. */
-export function roleTitleMap(roles: Pick<RoleView, "role" | "title">[] = []): Map<string, string> {
+export function roleTitleMap(roles: Pick<RoleView, "tier" | "role" | "title">[] = []): Map<string, string> {
   const out = new Map<string, string>();
   for (const r of roles) out.set(r.role, roleName(r));
   return out;
@@ -171,7 +171,7 @@ export function computeOfficeHeadline(input: {
 
 export type CiSummaryTone = "ok" | "running" | "bad" | "none";
 
-export function summarizeThreadCi(checks: CheckView[] | undefined): { tone: CiSummaryTone; label: string } {
+export function summarizeThreadCi(checks: CheckView[] | null | undefined): { tone: CiSummaryTone; label: string } {
   if (!checks?.length) return { tone: "none", label: "" };
   const bad = checks.some((c) => c.status === "completed" && c.conclusion && !["success", "neutral", "skipped"].includes(c.conclusion));
   if (bad) return { tone: "bad", label: $t("CI 失败") };
@@ -222,7 +222,7 @@ export function groupActiveRunsByThread(input: {
   threads: ThreadView[];
   runs: AgentRunView[];
   employees: OfficeEmployeeView[];
-  ci: Record<string, CheckView[]>;
+  ci: Record<string, CheckView[] | null>;
   focusThread: number | null;
   query: string;
   roleTitles?: Map<string, string>;

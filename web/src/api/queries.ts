@@ -11,6 +11,7 @@ import type {
   GitCredentialView,
   GitRepoView,
   MessageView,
+  OfficeSnapshot,
   Page,
   ProjectAgentsPage,
   ProjectServersView,
@@ -471,10 +472,14 @@ export const useMemoryFile = (pid: Arg, name: Arg) =>
   );
 
 export const useOfficeSnapshot = (pid: Arg) =>
-  useKeyed(() => keys.office(val(pid)), () => unwrap(client.GET("/api/projects/{pid}/office", path({ pid: val(pid) }))), {
-    enabled: has(pid),
-    staleTime: Infinity,
-  });
+  useKeyed(
+    () => keys.office(val(pid)),
+    () => unwrap(client.GET("/api/projects/{pid}/office", path({ pid: val(pid) }))) as unknown as Promise<OfficeSnapshot>,
+    {
+      enabled: has(pid),
+      staleTime: Infinity,
+    },
+  );
 
 export const useEmployee = (id: Arg<string | null>) =>
   useKeyed(() => keys.employee(val(id)), () => unwrap(client.GET("/api/employees/{id}", path({ id: val(id) }))), { enabled: has(id) });

@@ -206,26 +206,26 @@ const TIMELINE_META: Record<string, { tone: TimelineTone; label: () => string }>
 
 function synthesizeTimeline(
   run: Pick<AgentRunDetail, "created_at" | "started_at" | "warned_at" | "finished_at" | "status" | "queue_reason" | "node_name" | "merged" | "result">,
-  activities: Pick<ActivityView, "created_at" | "text">[] = [],
+  activities: Pick<ActivityView, "at" | "text">[] = [],
 ): AgentTimelineItem[] {
   const items: AgentTimelineItem[] = [];
   if (run.created_at) {
-    items.push({ at: run.created_at, kind: run.started_at ? "spawned" : "queued", text: run.started_at ? "" : run.queue_reason });
+    items.push({ actor: "", at: run.created_at, kind: run.started_at ? "spawned" : "queued", text: run.started_at ? "" : run.queue_reason });
   }
   if (run.started_at) {
-    items.push({ at: run.started_at, kind: "started", text: run.node_name ? $t("分配至节点 {node}", { node: run.node_name }) : "" });
+    items.push({ actor: "", at: run.started_at, kind: "started", text: run.node_name ? $t("分配至节点 {node}", { node: run.node_name }) : "" });
   }
   for (const a of activities) {
-    items.push({ at: a.created_at, kind: "tool", text: a.text });
+    items.push({ actor: "", at: a.at, kind: "tool", text: a.text });
   }
   if (run.warned_at) {
-    items.push({ at: run.warned_at, kind: "warned", text: $t("已达到运行超时阈值，进入宽限期") });
+    items.push({ actor: "", at: run.warned_at, kind: "warned", text: $t("已达到运行超时阈值，进入宽限期") });
   }
   if (run.finished_at) {
-    items.push({ at: run.finished_at, kind: "finished", text: run.result?.summary ?? "" });
+    items.push({ actor: "", at: run.finished_at, kind: "finished", text: run.result?.summary ?? "" });
   }
   if (run.merged && run.finished_at) {
-    items.push({ at: run.finished_at, kind: "merged", text: $t("分支已合入讨论串") });
+    items.push({ actor: "", at: run.finished_at, kind: "merged", text: $t("分支已合入讨论串") });
   }
   return items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
@@ -237,7 +237,7 @@ function synthesizeTimeline(
 export function foldTimeline(
   raw: AgentTimelineItem[] | null | undefined,
   fallbackRun?: Pick<AgentRunDetail, "created_at" | "started_at" | "warned_at" | "finished_at" | "status" | "queue_reason" | "node_name" | "merged" | "result">,
-  fallbackActivities?: Pick<ActivityView, "created_at" | "text">[],
+  fallbackActivities?: Pick<ActivityView, "at" | "text">[],
 ): FoldedTimelineEntry[] {
   const source = raw?.length ? raw : fallbackRun ? synthesizeTimeline(fallbackRun, fallbackActivities) : [];
   const out: FoldedTimelineEntry[] = [];
@@ -298,7 +298,7 @@ export interface TranscriptBlock {
 export function buildRunTranscript(
   run: Pick<AgentRunDetail, "handle" | "created_at" | "finished_at" | "instruction" | "output_tail" | "result" | "timeline" | "status" | "started_at" | "warned_at" | "queue_reason" | "node_name" | "merged">,
   liveTail = "",
-  activities: Pick<ActivityView, "created_at" | "text">[] = [],
+  activities: Pick<ActivityView, "at" | "text">[] = [],
 ): TranscriptBlock[] {
   const blocks: TranscriptBlock[] = [];
   if (run.instruction) {

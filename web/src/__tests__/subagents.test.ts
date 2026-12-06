@@ -10,6 +10,9 @@ import { thread } from "./fixtures";
 
 const run = (handle: string, status: AgentRun["status"], extra: Partial<AgentRun> = {}): AgentRun => ({
   id: `ar_${handle}`,
+  thread_id: "th12",
+  thread_no: 12,
+  thread_title: "T12",
   handle,
   title: `T ${handle}`,
   def_kind: "role",
@@ -28,11 +31,13 @@ const run = (handle: string, status: AgentRun["status"], extra: Partial<AgentRun
   session_id: null,
   timeout_min: 120,
   timeout_at: null,
+  warned_at: null,
   attempts: 0,
   error_kind: "",
   created_at: "2026-12-05T10:00:00Z",
   started_at: null,
   finished_at: null,
+  usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0, turns: 0 },
   result: undefined,
   ...extra,
 });

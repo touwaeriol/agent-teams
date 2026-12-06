@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import { flushPromises, mount } from "@vue/test-utils";
+import ElementPlus from "element-plus";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import type { AgentRunDetailView, AgentRunView, NodeBrief, OfficeEmployeeView } from "@/api/views";
+import AgentsView from "@/components/app/agents/AgentsView.vue";
+import Office from "@/pages/Office.vue";
 import {
   buildRunTranscript,
   cacheHitPercent,
@@ -52,7 +59,7 @@ function makeRun(handle: string, status: AgentRunView["status"], extra: Partial<
     created_at: "2026-12-06T10:00:00Z",
     started_at: status === "queued" ? null : "2026-12-06T10:01:00Z",
     finished_at: null,
-    usage: null,
+    usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0, turns: 0 },
     result: undefined,
     ...extra,
   };
@@ -85,13 +92,13 @@ describe("run duration, timeout warning, timeline folding and transcript", () =>
 
   it("folds 2+ consecutive tool events into one group while preserving milestones", () => {
     const folded = foldTimeline([
-      { at: "2026-12-06T10:01:00Z", kind: "started", text: "ovh-node-1" },
-      { at: "2026-12-06T10:02:00Z", kind: "tool", text: "read_file Office.vue" },
-      { at: "2026-12-06T10:02:10Z", kind: "tool", text: "read_file logic.ts" },
-      { at: "2026-12-06T10:02:20Z", kind: "tool", text: "grep_search office" },
-      { at: "2026-12-06T10:05:00Z", kind: "progress", text: "已完成调研" },
-      { at: "2026-12-06T10:06:00Z", kind: "tool", text: "write_file Office.vue" },
-      { at: "2026-12-06T10:10:00Z", kind: "finished", text: "测试全绿" },
+      { actor: "", at: "2026-12-06T10:01:00Z", kind: "started", text: "ovh-node-1" },
+      { actor: "", at: "2026-12-06T10:02:00Z", kind: "tool", text: "read_file Office.vue" },
+      { actor: "", at: "2026-12-06T10:02:10Z", kind: "tool", text: "read_file logic.ts" },
+      { actor: "", at: "2026-12-06T10:02:20Z", kind: "tool", text: "grep_search office" },
+      { actor: "", at: "2026-12-06T10:05:00Z", kind: "progress", text: "已完成调研" },
+      { actor: "", at: "2026-12-06T10:06:00Z", kind: "tool", text: "write_file Office.vue" },
+      { actor: "", at: "2026-12-06T10:10:00Z", kind: "finished", text: "测试全绿" },
     ]);
     expect(folded.map((e) => e.kind)).toEqual(["started", "tool_group", "progress", "tool", "finished"]);
     expect(folded[1].title).toBe("连续工具调用 ×3");
@@ -109,10 +116,11 @@ describe("run duration, timeout warning, timeline folding and transcript", () =>
       ...makeRun("a4", "completed", { finished_at: "2026-12-06T10:20:00Z" }),
       instruction: "重写办公室页面",
       inputs: {},
+      repos: null,
       output_tail: "vitest passed",
       timeline: [
-        { at: "2026-12-06T10:01:00Z", kind: "started", text: "分配节点" },
-        { at: "2026-12-06T10:08:00Z", kind: "message", text: "记得加暗色截图", actor: "user" },
+        { actor: "", at: "2026-12-06T10:01:00Z", kind: "started", text: "分配节点" },
+        { actor: "user", at: "2026-12-06T10:08:00Z", kind: "message", text: "记得加暗色截图" },
       ],
       result: { handle: "a4", status: "completed", summary: "已完成全部三标签页", checks: [{ command: "npm test", ok: true }] },
     };
@@ -221,5 +229,139 @@ describe("office grouping, attention merging and lightweight pixel workspace", (
     expect(racks[0].leds).toEqual(["on", "on", "off", "off"]);
     expect(racks[1].leds).toEqual(["warn", "warn", "warn", "warn"]);
     expect(racks[2].leds).toEqual(["offline", "offline"]);
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+});
+
+describe("Office.vue and shared Run Detail Drawer", () => {
+  it("renders the three office tabs, collapses empty attention bar, and shares the 4-tab drawer with AgentsView", async () => {
+    const r1 = makeRun("a1", "running", {
+      thread_id: "th_128",
+      thread_no: 128,
+      title: "重写办公室页面",
+      progress: "正在运行单元测试",
+      usage: { input_tokens: 12000, output_tokens: 1500, cache_read_tokens: 36000, cache_write_tokens: 2000, cost_usd: 0.42, turns: 4 },
+    });
+    const rDone = makeRun("a2", "completed", {
+      thread_id: "th_128",
+      thread_no: 128,
+      title: "完成设计交付物",
+      merged: true,
+      finished_at: "2026-12-06T10:20:00Z",
+    });
+    const detail: AgentRunDetailView = {
+      ...r1,
+      instruction: "按原型实现办公室三标签页与共用抽屉",
+      inputs: { files: ["web/src/pages/Office.vue"] },
+      repos: [{ repo: "touwaeriol/agent-teams", base: "develop" }],
+      output_tail: "✓ 56 tests passed",
+      timeline: [
+        { actor: "", at: "2026-12-06T10:01:00Z", kind: "started", text: "ovh-node-1" },
+        { actor: "", at: "2026-12-06T10:02:00Z", kind: "tool", text: "read_file A" },
+        { actor: "", at: "2026-12-06T10:02:05Z", kind: "tool", text: "read_file B" },
+        { actor: "", at: "2026-12-06T10:10:00Z", kind: "progress", text: "正在运行单元测试" },
+      ],
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+      const p = url.pathname;
+      let body: unknown = {};
+      if (p === "/api/projects/p1") body = { id: "p1", name: "agent-teams", repos: [], work_mode: "worktree" };
+      else if (p === "/api/projects/p1/office") {
+        body = {
+          threads: [thread(128, { id: "th_128", title: "办公室重设计", status: "running" })],
+          employees: [],
+          nodes: [{ id: "n1", name: "ovh-node-1", online: true, active_sessions: 2, parked_sessions: 0, queued: 0, slots: 4 }],
+          ci: {},
+          runs: [r1, rDone],
+          last_event_id: 1,
+        };
+      } else if (p === "/api/projects/p1/waiting") body = { questions: [], reviews: [] };
+      else if (p === "/api/roles") body = { roles: [{ id: "r_dev", tier: "member", role: "dev", title: "工程师", description: "写代码", look: { color: "#2F6FDB", outfit: "tee", accessory: "none", hair: null } }], warnings: [] };
+      else if (p === "/api/projects/p1/agents/stats") {
+        body = {
+          from: "2026-11-30T00:00:00Z",
+          to: "2026-12-06T12:00:00Z",
+          total: 12,
+          by_status: { running: 1, completed: 10, failed: 1 },
+          completion_rate: 0.91,
+          peak_concurrency: 4,
+          by_def: [{ def_kind: "role", def_name: "dev", total: 12, completed: 10, failed: 1, avg_duration_s: 600, cost_usd: 4.5, input_tokens: 100000, output_tokens: 12000 }],
+          by_thread: [{ thread_no: 128, thread_title: "办公室重设计", total: 4, active: 1, completed: 3, failed: 0 }],
+        };
+      } else if (p === "/api/projects/p1/agents") body = { runs: [r1, rDone], next_before: null };
+      else if (p === "/api/projects/p1/usage") body = { cost_usd_est: 4.5, turns: 20, tokens: { input: 50000, output: 12000, cache_read: 50000, cache_write: 5000 }, by_day: [], by_thread: [], by_employee: [] };
+      else if (p === "/api/threads/th_128/agents") body = { items: [r1, rDone] };
+      else if (p === "/api/threads/th_128/agents/a1") body = detail;
+      else if (p === "/api/threads/th_128/agents/a1/files") body = { base: "thread/128-work", head: "thread/128/agent/a1", files: [{ filename: "web/src/pages/Office.vue", status: "modified", additions: 120, deletions: 40 }], truncated: false };
+      else if (p === "/api/projects/p1/deliverables") body = { items: [] };
+      else if (p.endsWith("/activity")) body = { items: [], next_cursor: null };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/projects/:pid/office", component: Office },
+        { path: "/:rest(.*)*", component: { render: () => null } },
+      ],
+    });
+    await router.push("/projects/p1/office");
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const w = mount(RouterView, { global: { plugins: [router, [VueQueryPlugin, { queryClient: qc }], ElementPlus] as never[] }, attachTo: document.body });
+    await flushPromises();
+
+    // Never paints body dark, never shows "编制", collapses 0-item attention bar
+    expect(w.text()).not.toContain("编制");
+    expect(w.find("[data-attention-empty]").exists()).toBe(true);
+    expect(w.find("[data-thread-group='128']").exists()).toBe(true);
+
+    // Click run card to open the shared 4-tab drawer
+    await w.get("[data-agent='a1']").trigger("click");
+    await flushPromises();
+    const drawer = document.body.querySelector("[data-agent-output]")!;
+    expect(drawer).not.toBeNull();
+    expect(drawer.textContent).toContain("连续工具调用 ×2");
+
+    // Switch drawer sub-tabs: files & usage
+    document.body.querySelector<HTMLButtonElement>("[data-drawer-tab='files']")!.click();
+    await flushPromises();
+    expect(drawer.textContent).toContain("web/src/pages/Office.vue");
+    expect(drawer.textContent).toContain("+120");
+
+    document.body.querySelector<HTMLButtonElement>("[data-drawer-tab='usage']")!.click();
+    await flushPromises();
+    expect(drawer.textContent).toContain("$0.42");
+    expect(drawer.textContent).toContain("75%");
+
+    // Switch main office tabs: 岗位与历史 & 项目汇总
+    const mainTabs = w.findAll("[role='tablist'] [role='tab']");
+    await mainTabs[1].trigger("click");
+    await flushPromises();
+    expect(w.text()).toContain("岗位模板与调用统计");
+
+    await mainTabs[2].trigger("click");
+    await flushPromises();
+    expect(w.text()).toContain("91%");
+    expect(w.text()).toContain("ovh-node-1");
+    w.unmount();
+
+    // Thread panel AgentsView opens the exact same 4-tab drawer
+    document.body.innerHTML = "";
+    const av = mount(AgentsView, {
+      props: { thread: thread(128, { id: "th_128", project_id: "p1" }) },
+      global: { plugins: [router, [VueQueryPlugin, { queryClient: qc }], ElementPlus] as never[] },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    await av.get("[data-agent='a1'] button").trigger("click");
+    await flushPromises();
+    expect(document.body.querySelectorAll("[data-drawer-tab]")).toHaveLength(4);
+    av.unmount();
   });
 });

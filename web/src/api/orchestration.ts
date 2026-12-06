@@ -5,8 +5,6 @@
 // mismatch shows up as a type error at the call site).
 import type {
   ActivityView,
-  AgentRunDetailView,
-  AgentRunFilesView,
   CheckView,
   CoordinatorView,
   DeliverableComment,
@@ -19,11 +17,8 @@ import type {
   MainTaskView,
   MergeEntryView,
   MessageView,
-  OfficeSnapshot,
   OverviewView,
   Page,
-  ProjectAgentsPage,
-  ProjectAgentStatsView,
   QuestionView,
   SearchResult,
   TaskView,
@@ -72,13 +67,6 @@ export interface OrchestrationPaths {
     get: Op<Ok<{ items: DeliverableComment[] }>, { id: string }>;
     post: Op<Ok<DeliverableComment, 201>, { id: string }, never, { text: string; version?: number; attachments?: string[] }>;
   };
-  "/api/projects/{pid}/office": { get: Op<Ok<OfficeSnapshot>, Pid> };
-  "/api/projects/{pid}/agents": {
-    get: Op<Ok<ProjectAgentsPage>, Pid, { def_name?: string; thread_no?: number; status?: string; before?: string; limit?: number }>;
-  };
-  "/api/projects/{pid}/agents/stats": { get: Op<Ok<ProjectAgentStatsView>, Pid, { days?: number }> };
-  "/api/threads/{tid}/agents/{handle}": { get: Op<Ok<AgentRunDetailView>, Tid & { handle: string }> };
-  "/api/threads/{tid}/agents/{handle}/files": { get: Op<Ok<AgentRunFilesView>, Tid & { handle: string }> };
   "/api/employees/{id}": { get: Op<Ok<EmployeeCard>, { id: string }> };
 
   "/api/conversations/{cid}/messages": {

@@ -43,7 +43,7 @@ const props = defineProps<{
   runs: AgentRunView[];
   employees: OfficeEmployeeView[];
   nodes: NodeBrief[];
-  ci: Record<string, CheckView[]>;
+  ci: Record<string, CheckView[] | null>;
   roles?: RoleView[];
   questions: QuestionView[];
   focusThread: number | null;
