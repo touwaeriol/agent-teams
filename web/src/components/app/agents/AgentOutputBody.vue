@@ -22,6 +22,7 @@ import {
   useWaiting,
 } from "@/api/queries";
 import { openEventStream } from "@/api/sse";
+import { isNativeClient } from "@/lib/runtimeOrigin";
 import type { QuestionView } from "@/api/views";
 import WaitingCard from "@/components/app/cards/WaitingCard.vue";
 import Disclosure from "@/components/common/Disclosure.vue";
@@ -191,7 +192,7 @@ watch(
   () => (run.value && runBusy(run.value) ? run.value.session_id : null),
   (sid) => {
     stopStream();
-    if (!sid) return;
+    if (!sid || (typeof EventSource === "undefined" && !isNativeClient())) return;
     closeStream = openEventStream({
       url: sessionStreamPath(sid),
       events: ["delta"],

@@ -9,6 +9,7 @@ import { useAction } from "@/api/mutations";
 import { keys } from "@/api/queries";
 import type { QuestionView } from "@/api/views";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
+import { useMountOnce } from "@/lib/mountOnce";
 import { useSheetForm } from "@/lib/sheet";
 import AgentOutputBody, { type RunDrawerTab } from "./AgentOutputBody.vue";
 import type { AgentRun, AgentRunDetail } from "./agents";
@@ -64,6 +65,7 @@ const open = computed({
 
 const form = useSheetForm();
 const isDesktop = computed(() => form.value === "dialog");
+const drawerMounted = useMountOnce(() => open.value);
 
 const curIndex = computed(() => {
   const t = activeTarget.value;
@@ -105,6 +107,7 @@ const cancelAction = useAction(
 
 <template>
   <el-drawer
+    v-if="drawerMounted"
     v-model="open"
     direction="rtl"
     :size="isDesktop ? 'min(620px, 94vw)' : '100%'"
