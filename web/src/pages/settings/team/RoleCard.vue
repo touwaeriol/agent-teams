@@ -23,8 +23,9 @@ import PermissionField from "./PermissionField.vue";
 import RoleDialog from "./RoleDialog.vue";
 import CapsPicker, { type Choice } from "./CapsPicker.vue";
 
-/** agentErrors: the server's problems with the role's agents by row (-1: the list itself, agentFieldErrors). */
-const props = defineProps<{ role: RoleView; layout: OfficeLayout; roles?: RoleView[]; agentErrors?: Map<number, string[]> }>();
+/** agentErrors: the server's problems with the role's agents by row (-1: the list itself, agentFieldErrors);
+ * errors: its problems with the role's other fields (roleErrors). */
+const props = defineProps<{ role: RoleView; layout: OfficeLayout; roles?: RoleView[]; agentErrors?: Map<number, string[]>; errors?: string[] }>();
 const emit = defineEmits<{ change: [patch: Partial<RoleView>]; remove: [] }>();
 const level = computed(() => LEVEL[props.role.tier]);
 const editing = ref(false);
@@ -70,6 +71,9 @@ function save(r: RoleView) {
         </DropdownMenu>
       </span>
     </div>
+    <ul v-if="errors?.length" class="flex flex-col gap-0.5 rounded-lg bg-bad/10 px-2.5 py-2 text-xs leading-[19px] text-bad" role="alert" data-role-errors>
+      <li v-for="e in errors" :key="e">{{ e }}</li>
+    </ul>
     <AgentPlanList :role="role" :roles="roles" :errors="agentErrors" @change="setAgents" />
     <span class="rounded-lg bg-background px-2.5 py-2 text-xs leading-[19px] text-[#4A4843]">{{ ruleText(role) }}</span>
     <span v-if="runtimeCaveat(role)" class="rounded-lg bg-[hsl(var(--warn)/0.12)] px-2.5 py-2 text-xs leading-[19px] text-[hsl(var(--warn))]" data-readonly-caveat>{{ runtimeCaveat(role) }}</span>
