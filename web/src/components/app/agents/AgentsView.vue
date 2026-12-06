@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// 子代理 (#119): the thread's sub-agent runs with their counts; a card's 查看输出 / 发消息 open
-// the run's output panel, 取消 asks first. Phones get compact cards with a long-press menu. A
-// thread from before sub-agents (tasks, no runs) shows its old task list, read only.
+// 子代理 (#119 & #128): the thread's sub-agent runs with their counts; clicking any card or
+// 查看输出 / 发消息 opens the shared 4-tab Run Detail Drawer (AgentOutput.vue), 取消 asks first.
+// Phones get compact cards with a long-press menu. Legacy threads without runs show read-only tasks.
 import { $t } from "@/i18n";
 import { computed, ref, watch } from "vue";
 import { threads as threadActions } from "@/api/actions";
@@ -30,8 +30,16 @@ const now = useNow(() => runs.value.some(runBusy));
 const form = useSheetForm();
 const compact = computed(() => form.value !== "dialog");
 
-const shown = ref<{ handle: string; title: string; message: boolean } | null>(null);
-const show = (r: AgentRun, message = false) => (shown.value = { handle: r.handle, title: r.title, message });
+const shown = ref<{ tid: string; handle: string; title?: string; threadNo?: number | null; message: boolean } | null>(null);
+const show = (r: AgentRun, message = false) =>
+  (shown.value = {
+    tid: r.thread_id || props.thread.id,
+    handle: r.handle,
+    title: r.title,
+    threadNo: r.thread_no ?? props.thread.no,
+    message,
+  });
+
 watch(
   [() => props.focus, runs] as const,
   ([h, list]) => {
@@ -46,7 +54,10 @@ watch(
 const cancelling = ref<AgentRun | null>(null);
 const cancelOpen = computed({ get: () => cancelling.value !== null, set: (v: boolean) => v || (cancelling.value = null) });
 const cancel = useAction((handle: string) => threadActions.cancelAgent(props.thread.id, handle), {
-  invalidate: () => [keys.agents(props.thread.id)],
+  invalidate: () => [
+    keys.agents(props.thread.id),
+    ...(props.thread.project_id ? [keys.office(props.thread.project_id), keys.projectAllAgents(props.thread.project_id)] : []),
+  ],
   success: $t("已取消"),
 });
 
@@ -81,6 +92,7 @@ const onMenu = (key: string) => menuFor.value && MENU[key]?.(menuFor.value);
         :run="r"
         :now="now"
         :compact="compact"
+        :selected="shown?.handle === r.handle && shown?.tid === (r.thread_id || thread.id)"
         @output="show(r)"
         @message="show(r, true)"
         @cancel="cancelling = r"
@@ -88,7 +100,17 @@ const onMenu = (key: string) => menuFor.value && MENU[key]?.(menuFor.value);
       />
     </div>
   </template>
-  <AgentOutput :tid="thread.id" :handle="shown?.handle ?? null" :title="shown?.title" :focus-message="shown?.message" @close="shown = null" />
+  <AgentOutput
+    :tid="shown?.tid ?? thread.id"
+    :handle="shown?.handle ?? null"
+    :title="shown?.title"
+    :pid="thread.project_id"
+    :thread-no="shown?.threadNo ?? thread.no"
+    :focus-message="shown?.message"
+    :runs="runs"
+    @close="shown = null"
+    @select="(t) => (shown = { ...t, message: false })"
+  />
   <ActionSheet v-model:open="menuOpen" :title="menuFor ? `${menuFor.handle} · ${menuFor.title}` : undefined" :actions="menuActions" @select="onMenu" />
   <ConfirmAction
     v-model:open="cancelOpen"

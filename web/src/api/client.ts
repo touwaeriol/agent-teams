@@ -7,7 +7,7 @@ import createClient, { type Middleware } from "openapi-fetch";
 import type { OrchestrationPaths } from "./orchestration";
 import type { paths as CorePaths } from "./schema";
 
-export type Paths = CorePaths & OrchestrationPaths;
+export type Paths = Omit<CorePaths, keyof OrchestrationPaths> & OrchestrationPaths;
 
 export const CSRF_COOKIE = "agent_teams_csrf";
 export const CSRF_HEADER = "X-CSRF-Token";

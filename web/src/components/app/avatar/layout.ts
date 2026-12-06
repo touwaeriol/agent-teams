@@ -1,13 +1,10 @@
-// The office layout in effect (default unless a project picks another); shared by every avatar on
-// the page, so the Team page shows exactly what the office will draw.
-import { useQuery } from "@tanstack/vue-query";
+// Shared character look catalog for Avatar and LookEditor.
 import { computed, type ComputedRef } from "vue";
-import { BUILTIN_LAYOUT, composeFrame, loadLayout, resolveLook, type OfficeLayout } from "@/office";
+import { DEFAULT_LOOKS_LAYOUT, composeFrame, resolveLook, type OfficeLayout } from "@/office";
 import type { Look } from "@/api/views";
 
-export function useOfficeLayout(id?: string): ComputedRef<OfficeLayout> {
-  const q = useQuery({ queryKey: ["office-layout", id ?? "default"], queryFn: () => loadLayout(id), staleTime: 60_000, retry: false });
-  return computed(() => q.data.value?.layout ?? BUILTIN_LAYOUT);
+export function useOfficeLayout(_id?: string): ComputedRef<OfficeLayout> {
+  return computed(() => DEFAULT_LOOKS_LAYOUT);
 }
 
 export interface AvatarInput {

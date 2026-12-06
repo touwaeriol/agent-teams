@@ -40,7 +40,7 @@ async function setup(path: string, width: number, page: unknown = Page) {
     history: createMemoryHistory(),
     routes: [
       { path: "/projects/:pid", component: Page, meta: { chat: true } },
-      { path: "/projects/:pid/office", component: Page, meta: { full: true } },
+      { path: "/projects/:pid/deliverables/:id", component: Page, meta: { full: true } },
       { path: "/:any(.*)", component: page as never },
     ],
   });
@@ -95,7 +95,7 @@ describe("ShellFrame by window", () => {
   });
 
   it("hides the tab bar on chat pages and full-screen pages", async () => {
-    for (const path of ["/projects/p1", "/projects/p1/office"]) {
+    for (const path of ["/projects/p1", "/projects/p1/deliverables/d1"]) {
       const { w } = await setup(path, 390);
       expect(w.find("[data-tab-bar]").exists()).toBe(false);
       expect(w.get("[data-main]").classes()).toContain("pb-safe");

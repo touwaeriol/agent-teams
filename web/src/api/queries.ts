@@ -7,9 +7,28 @@ import { batchById } from "@/lib/batch";
 import { LIVE_MAX_MS, liveStaleTime, type AnyQuery } from "@/lib/liveCache";
 import { apiUrl } from "@/lib/runtimeOrigin";
 import { client, list, unwrap } from "./client";
-import type { GitCredentialView, GitRepoView, MessageView, Page, ProjectServersView, ServerView, SshAuditPage, ThreadDetail, ThreadView, UserView } from "./views";
+import type {
+  GitCredentialView,
+  GitRepoView,
+  MessageView,
+  Page,
+  ProjectAgentsPage,
+  ProjectServersView,
+  ServerView,
+  SshAuditPage,
+  ThreadDetail,
+  ThreadView,
+  UserView,
+} from "./views";
 
 type Arg<T = string> = MaybeRefOrGetter<T>;
+
+export interface ProjectAgentsFilter {
+  def_name?: string;
+  thread_no?: number;
+  status?: string;
+  limit?: number;
+}
 
 /** Filters of the SSH access log (api.md §3.9.1); empty values do not filter. */
 export interface AuditFilter {
@@ -45,6 +64,10 @@ export const keys = {
   scheduleRuns: (pid: string, id: string) => ["p", pid, "schedules", id, "runs"] as const,
   usage: (pid: string, days: number) => ["p", pid, "usage", days] as const,
   office: (pid: string) => ["p", pid, "office"] as const,
+  projectAllAgents: (pid: string) => ["p", pid, "agents"] as const,
+  projectAgents: (pid: string, f: ProjectAgentsFilter = {}) => ["p", pid, "agents", f] as const,
+  projectAgentStats: (pid: string, days = 7) => ["p", pid, "agent-stats", days] as const,
+  projectAllAgentStats: (pid: string) => ["p", pid, "agent-stats"] as const,
   search: (pid: string, q: string) => ["p", pid, "search", q] as const,
   messages: (cid: string) => ["c", cid, "messages"] as const,
   questions: (cid: string) => ["c", cid, "questions"] as const,
@@ -57,6 +80,7 @@ export const keys = {
   /** A thread's sub-agent runs (#119), and one run's detail; agent_run events refetch them. */
   agents: (tid: string) => ["t", tid, "agents"] as const,
   agent: (tid: string, handle: string) => ["t", tid, "agents", handle] as const,
+  agentFiles: (tid: string, handle: string) => ["t", tid, "agents", handle, "files"] as const,
   members: (tid: string) => ["t", tid, "members"] as const,
   mail: (tid: string) => ["t", tid, "mail"] as const,
   activity: (tid: string) => ["t", tid, "activity"] as const,
@@ -231,6 +255,43 @@ export const useAgent = (tid: Arg<string | undefined>, handle: Arg<string | null
     () => keys.agent(val(tid), toValue(handle) ?? ""),
     () => unwrap(client.GET("/api/threads/{tid}/agents/{handle}", path({ tid: val(tid), handle: toValue(handle) ?? "" }))),
     { enabled: () => Boolean(toValue(tid) && toValue(handle)), staleTime: liveStaleTime },
+  );
+
+export const useAgentFiles = (tid: Arg<string | undefined>, handle: Arg<string | null>, enabled: Arg<boolean> = true) =>
+  useKeyed(
+    () => keys.agentFiles(val(tid), toValue(handle) ?? ""),
+    () => unwrap(client.GET("/api/threads/{tid}/agents/{handle}/files", path({ tid: val(tid), handle: toValue(handle) ?? "" }))),
+    { enabled: () => Boolean(toValue(tid) && toValue(handle)) && toValue(enabled), staleTime: 30_000 },
+  );
+
+const cleanAgentsFilter = (f: ProjectAgentsFilter): ProjectAgentsFilter =>
+  Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined && v !== "")) as ProjectAgentsFilter;
+
+export const useProjectAgents = (pid: Arg, filter: Arg<ProjectAgentsFilter> = {}, enabled: Arg<boolean> = true) =>
+  useInfiniteQuery({
+    queryKey: computed(() => keys.projectAgents(val(pid), cleanAgentsFilter(toValue(filter)))),
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
+      const f = cleanAgentsFilter(toValue(filter));
+      return unwrap(
+        client.GET("/api/projects/{pid}/agents", {
+          params: {
+            path: { pid: val(pid) },
+            query: { def_name: f.def_name, thread_no: f.thread_no, status: f.status, before: pageParam, limit: f.limit ?? 30 },
+          },
+        }),
+      );
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page: ProjectAgentsPage) => page.next_before || undefined,
+    enabled: computed(() => Boolean(toValue(pid)) && toValue(enabled)),
+    staleTime: liveStaleTime,
+  });
+
+export const useProjectAgentStats = (pid: Arg, days: Arg<number> = 7, enabled: Arg<boolean> = true) =>
+  useKeyed(
+    () => keys.projectAgentStats(val(pid), toValue(days)),
+    () => unwrap(client.GET("/api/projects/{pid}/agents/stats", { params: { path: { pid: val(pid) }, query: { days: toValue(days) } } })),
+    { enabled: () => Boolean(toValue(pid)) && toValue(enabled), staleTime: liveStaleTime },
   );
 
 export const useMembers = (tid: Arg<string | undefined>) =>

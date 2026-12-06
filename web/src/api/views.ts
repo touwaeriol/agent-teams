@@ -600,53 +600,116 @@ export interface OverviewView {
 }
 
 export interface OfficeEmployeeView extends EmployeeBrief {
-  thread_no: number | null;
+  thread_no?: number | null;
+}
+
+export interface AgentRunUsage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd: number;
+  turns: number;
+}
+
+export type AgentTimelineKind =
+  | "spawned"
+  | "queued"
+  | "started"
+  | "progress"
+  | "tool"
+  | "message"
+  | "question"
+  | "deliverable"
+  | "warned"
+  | "interrupted"
+  | "finished"
+  | "merged"
+  | (string & {});
+
+export interface AgentTimelineItem {
+  at: string;
+  kind: AgentTimelineKind;
+  text: string;
+  actor?: string;
+}
+
+export type AgentRunView = S["AgentRunView"] & {
+  thread_id?: string;
+  thread_no?: number;
+  thread_title?: string;
+  warned_at?: string | null;
+  usage?: AgentRunUsage | null;
+};
+
+export type AgentRunDetailView = S["AgentRunDetail"] & {
+  thread_id?: string;
+  thread_no?: number;
+  thread_title?: string;
+  warned_at?: string | null;
+  usage?: AgentRunUsage | null;
+  timeline?: AgentTimelineItem[] | null;
+};
+
+export interface AgentChangedFile {
+  filename: string;
+  status: string;
+  additions: number;
+  deletions: number;
+}
+
+export interface AgentRunFilesView {
+  base: string;
+  head: string;
+  files: AgentChangedFile[] | null;
+  truncated: boolean;
+}
+
+export interface ProjectAgentsPage {
+  runs: AgentRunView[] | null;
+  next_before?: string | null;
+}
+
+export interface AgentStatsByDef {
+  def_kind: string;
+  def_name: string;
+  total: number;
+  completed: number;
+  failed: number;
+  avg_duration_s: number;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+}
+
+export interface AgentStatsByThread {
+  thread_no: number;
+  thread_title: string;
+  total: number;
+  active: number;
+  completed: number;
+  failed: number;
+}
+
+export interface ProjectAgentStatsView {
+  from: string;
+  to: string;
+  total: number;
+  by_status: Record<string, number> | null;
+  completion_rate: number;
+  peak_concurrency: number;
+  by_def: AgentStatsByDef[] | null;
+  by_thread: AgentStatsByThread[] | null;
 }
 
 export interface OfficeSnapshot {
-  layout_id: string;
-  layout_version: string;
   threads: ThreadView[];
   employees: OfficeEmployeeView[];
-  board: {
-    claimable: number;
-    waiting?: number;
-    by_thread?: Record<string, Record<string, number>>;
-    pool?: Record<string, { claimable: number; waiting: number }>;
-    queue?: QueueCardView[];
-  };
   nodes: NodeBrief[];
-  merge_queue: MergeEntryView[];
   ci: Record<string, CheckView[]>;
-  /** Sub-agent runs not in a final state (#119): desk tags. */
-  runs?: OfficeRunView[];
+  /** Unfinished sub-agent runs + runs finished in the last 24h. */
+  runs?: AgentRunView[] | null;
   last_event_id: number;
-}
-
-/** A sub-agent run on the office desks (server core.OfficeRun). */
-export type OfficeRunView = S["OfficeRun"];
-
-/** One pending task of the project queue (office task board). */
-export interface QueueCardView {
-  thread_no: number;
-  id: string;
-  role: string;
-  assignee: string;
-  locked: boolean;
-  reserved_for: string;
-  upstream?: { id: string; state: string }[];
-}
-
-export interface ReplayEvent {
-  id: number;
-  at: string;
-  type: string;
-  data: unknown;
-}
-
-export interface OfficeReplay {
-  snapshot: OfficeSnapshot;
-  events: ReplayEvent[];
 }
 
 export interface EmployeeCard extends EmployeeBrief {

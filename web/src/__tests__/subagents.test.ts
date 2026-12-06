@@ -6,7 +6,6 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import AgentsPill from "@/components/app/agents/AgentsPill.vue";
 import AgentsView from "@/components/app/agents/AgentsView.vue";
 import { appendTail, countsLine, defLine, errorKindLabel, resultFacts, runCounts, runDuration, runMessageable, sortRuns, type AgentRun } from "@/components/app/agents/agents";
-import { runTags } from "@/lib/office";
 import { thread } from "./fixtures";
 
 const run = (handle: string, status: AgentRun["status"], extra: Partial<AgentRun> = {}): AgentRun => ({
@@ -71,22 +70,6 @@ describe("agents logic", () => {
   it("keeps the tail of the live output", () => {
     expect(appendTail("abc", "def", 4)).toBe("cdef");
     expect(appendTail("", "x")).toBe("x");
-  });
-
-  it("puts run tags on desks: an employee's own, a role's spread over its members", () => {
-    const emps = [
-      { id: "e1", name: "dev-2", role: "dev", tier: "member" },
-      { id: "e2", name: "dev-1", role: "dev", tier: "member" },
-      { id: "e3", name: "lead", role: "lead", tier: "lead" },
-    ];
-    const office = (handle: string, def_kind: "employee" | "role", def_name: string) => ({ handle, def_kind, def_name, thread_no: 7, status: "running" });
-    const tags = runTags(emps, [office("a1", "role", "dev"), office("a2", "role", "dev"), office("a3", "employee", "dev-2"), office("a4", "role", "qa")]);
-    expect(tags.get("e2")).toEqual([{ thread_no: 7, label: "dev · a1" }]);
-    expect(tags.get("e1")).toEqual([
-      { thread_no: 7, label: "dev · a2" },
-      { thread_no: 7, label: "dev-2 · a3" },
-    ]);
-    expect(tags.has("e3")).toBe(false);
   });
 });
 

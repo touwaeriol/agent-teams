@@ -40,7 +40,6 @@ export const PROJECT_EVENTS = [
   "memory",
   "session_controls",
   "node",
-  "layout",
   "context",
   "schedule",
   "reset",
@@ -164,8 +163,12 @@ export const OFFICE_REFRESH_MS = 750;
 /** The same for the waiting list and the overview, which thread and question events make stale. */
 export const WAITING_REFRESH_MS = 400;
 
-/** Refetches the project's office snapshot at the end of the current window (one is already due: nothing). */
-export const refreshOffice = (qc: QueryClient, pid: string) => invalidateSoon(qc, keys.office(pid), OFFICE_REFRESH_MS);
+/** Refetches the project's office snapshot (and open history/stats tabs) at the end of the current window. */
+export function refreshOffice(qc: QueryClient, pid: string) {
+  invalidateSoon(qc, keys.office(pid), OFFICE_REFRESH_MS);
+  invalidateSoon(qc, keys.projectAllAgents(pid), OFFICE_REFRESH_MS);
+  invalidateSoon(qc, keys.projectAllAgentStats(pid), OFFICE_REFRESH_MS);
+}
 
 /** Refetches what thread and question events make stale but do not carry: the waiting list and the overview. */
 function refreshWaiting(qc: QueryClient, pid: string) {
@@ -244,7 +247,7 @@ export const statusLogKey = (pid: string) => ["p", pid, "status-log"] as const;
 function onMerge(qc: QueryClient, pid: string, d: { thread_no: number; entry: MergeEntryView }) {
   const t = threadOf(qc, pid, d.thread_no);
   if (t) liveWrite<MergeEntryView[]>(qc, keys.mergeQueue(t.id), (list) => (list ? upsert(list, d.entry) : list));
-  liveWrite<OfficeSnapshot>(qc, keys.office(pid), (s) => (s ? { ...s, merge_queue: upsert(s.merge_queue, d.entry) } : s));
+  refreshOffice(qc, pid);
 }
 
 function onCi(qc: QueryClient, pid: string, d: { thread_no: number; checks: CheckView[] }) {
@@ -324,12 +327,6 @@ function onNode(qc: QueryClient, pid: string) {
   refreshOffice(qc, pid);
 }
 
-export const layoutTickKey = (pid: string) => ["p", pid, "layout-tick"] as const;
-
-function onLayout(qc: QueryClient, pid: string) {
-  liveWrite<number>(qc, layoutTickKey(pid), (n) => (n ?? 0) + 1);
-}
-
 function onReset(qc: QueryClient, pid: string) {
   streamReset(pid);
   qc.invalidateQueries({ queryKey: keys.projectScope(pid) });
@@ -390,7 +387,6 @@ const HANDLERS: Partial<Record<ProjectEventType, Handler>> = {
   memory: onMemory,
   session_controls: onSessionControls,
   node: onNode,
-  layout: onLayout,
   context: onContext,
   schedule: onSchedule,
   reset: onReset,

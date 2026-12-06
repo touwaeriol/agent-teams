@@ -1,16 +1,84 @@
-// Employee looks (office-layout.md §4.7): resolve the look, then compose
-// character frames into pixel lists and cache them as small canvases.
+// Pixel character looks: resolve role/employee looks and compose pixel frames.
+import { $t } from "@/i18n";
 import { grayscale as toGray, resolveColor, shadeColor, type ColorContext } from "./color";
 import { instanceOf } from "./people";
 import type { Cell, Character, Look, LookPiece, OfficeEmployee, OfficeLayout } from "./types";
+
+export const DEFAULT_LOOKS_LAYOUT: OfficeLayout = {
+  id: "default",
+  palette: {
+    skin: "#F1C9A5",
+    shoe: "#2B2B2B",
+  },
+  characters: {
+    person: {
+      pixel: 4,
+      width: 11,
+      anchor: { x: 20, y: 56 },
+      colors: { h: "@hair", s: "@skin", e: "#2B2B2B", S: "@skin", c: "@shirt", a: "@accent", p: "@pants", k: "$shoe" },
+      parts: {
+        head: ["...hhhh....", "..hhhhhh...", "..hssssh...", "..seSSes...", "..ssssss...", "...ssss...."],
+        torso: ["..cccccc...", ".cccaaccc..", ".scccccc.s.", ".sccccccs..", "..cccccc..."],
+        torsoTypeA: ["..cccccc...", ".cccaaccc..", ".cccccccc..", "ss.cccc.ss.", "..cccccc..."],
+        torsoTypeB: ["..cccccc...", ".cccaaccc..", ".cccccccc..", ".ss.cc.ss..", "..cccccc..."],
+        legsStand: ["..pp..pp...", "..pp..pp...", "..kk..kk..."],
+        legsWalkA: ["..pp...pp..", ".pp....pp..", ".kk.....kk."],
+        legsWalkB: ["...pp.pp...", "...pp.pp...", "...kk.kk..."],
+        legsSit: [".pppppppp..", ".pp....pp..", ".kk....kk.."],
+      },
+      frames: {
+        stand: ["head", "torso", "legsStand"],
+        walkA: ["head", "torso", "legsWalkA"],
+        walkB: ["head", "torso", "legsWalkB"],
+        sit: ["head", "torso", "legsSit"],
+        typeA: ["head", "torsoTypeA", "legsSit"],
+        typeB: ["head", "torsoTypeB", "legsSit"],
+      },
+      animations: {
+        stand: { frames: ["stand"], fps: 1 },
+        walk: { frames: ["walkA", "walkB"], fps: 4 },
+        sit: { frames: ["sit"], fps: 1 },
+        typing: { frames: ["typeA", "typeB"], fps: 5 },
+      },
+      overlays: {
+        raiseHand: { cells: [[10, 1, "s"], [10, 2, "s"], [10, 3, "s"], [10, 4, "s"]], blinkFps: 1.5 },
+      },
+    },
+  },
+  looks: {
+    outfits: {
+      tee: { label: $t("T 恤"), colors: { shirt: "@color", accent: "shade(@color,-0.3)", pants: "#2F3A55" } },
+      hoodie: { label: $t("卫衣"), colors: { shirt: "@color", accent: "shade(@color,0.25)", pants: "#3B3F4A" }, patch: { torso: { "0": ".cccccccc.." } } },
+      suit: { label: $t("西装"), colors: { shirt: "@color", accent: "#FFFFFF", pants: "#23262D" } },
+      coat: { label: $t("白大褂"), colors: { shirt: "#F4F4F2", accent: "@color", pants: "@color" } },
+    },
+    accessories: {
+      none: { label: $t("无") },
+      glasses: { label: $t("眼镜"), colors: { S: "#2B2B2B" } },
+      headset: { label: $t("耳机"), cells: [[1, 2, "#2B2B2B"], [1, 3, "#2B2B2B"], [8, 2, "#2B2B2B"], [8, 3, "#2B2B2B"], [8, 4, "#2B2B2B"], [7, 5, "#2B2B2B"]] },
+      cap: { label: $t("帽子"), patch: { head: { "0": "..CCCC.....", "1": ".CCCCCCCC.." } }, colors: { C: "@color" } },
+    },
+    colors: ["#4C7BD0", "#3F8F6B", "#C8622A", "#7A4FD1", "#B7413E", "#2F8F9D", "#C79A1E", "#4A4843"],
+    hair: ["#3B2A20", "#6B4A2E", "#1F1E1C", "#8A5A36", "#B07A3E", "#5A3A2A"],
+    skin: ["#F1C9A5"],
+    variation: { hair: "byInstance", shirtShade: [0, -0.12, 0.12] },
+    defaults: {
+      coordinator: { color: "#7A4FD1", outfit: "hoodie", accessory: "headset", hair: "#3B2A20" },
+      lead: { color: "#C8622A", outfit: "suit", accessory: "none", hair: "#3B2A20" },
+      dev: { color: "#4C7BD0", outfit: "tee", accessory: "none" },
+      qa: { color: "#3F8F6B", outfit: "coat", accessory: "glasses" },
+      research: { color: "#2E7D4F", outfit: "hoodie", accessory: "glasses" },
+      review: { color: "#4A4843", outfit: "suit", accessory: "glasses", hair: "#1F1E1C" },
+      "*": { color: "#4A4843", outfit: "tee", accessory: "none" },
+    },
+  },
+};
 
 export interface ResolvedLook {
   look: Look;
   hair: string;
   skin: string;
-  /** Slot values: color, tag, hair, skin, shirt, accent, pants. */
   slots: Record<string, string>;
-  /** Character colour-key overrides (single-character keys such as S or C). */
   keyColors: Record<string, string>;
   patch: Record<string, Record<string, string>>;
   cells: Cell[];
@@ -21,7 +89,7 @@ const DEFAULT_SKIN = "#F1C9A5";
 
 export type LookSubject = Pick<OfficeEmployee, "id" | "name" | "tier" | "role" | "look" | "instance">;
 
-/** Fills the look: employee → defaults[role] → defaults[tier] → defaults["*"]. */
+/** Fills the look: employee -> defaults[role] -> defaults[tier] -> defaults["*"]. */
 export function baseLook(layout: OfficeLayout, e: LookSubject): Look & { hairExplicit: boolean } {
   const d = layout.looks.defaults;
   const chain = [e.look ?? {}, d[e.role] ?? {}, d[e.tier] ?? {}, d["*"]] as Partial<Look>[];
@@ -107,13 +175,11 @@ export interface ComposeOptions {
   grayscale?: boolean;
 }
 
-/** Rows of a frame (parts stacked top to bottom), with the look's patches applied. */
 export function frameRows(ch: Character, frame: string, patch: Record<string, Record<string, string>>): string[] {
   const parts = ch.frames[frame] ?? ch.frames.stand ?? [];
   return parts.flatMap((name) => (ch.parts[name] ?? []).map((row, i) => patch[name]?.[String(i)] ?? row));
 }
 
-/** Composes one frame (+ optional overlay) into art-pixel coordinates. */
 export function composeFrame(layout: OfficeLayout, look: ResolvedLook, frame: string, opts: ComposeOptions = {}): Pixel[] {
   const ch = layout.characters.person;
   const ctx: ColorContext = { palette: layout.palette, slots: look.slots };
@@ -148,40 +214,4 @@ export function pixelBounds(pixels: Pixel[]): Bounds {
   const minX = Math.min(...xs);
   const minY = Math.min(...ys);
   return { minX, minY, w: Math.max(...xs) - minX + 1, h: Math.max(...ys) - minY + 1 };
-}
-
-export interface SpriteBitmap {
-  canvas: HTMLCanvasElement;
-  bounds: Bounds;
-}
-
-const bitmapCache = new Map<string, SpriteBitmap>();
-const CACHE_LIMIT = 2000;
-
-/**
- * Cached bitmap of a composed frame at 1 art pixel = 1 canvas px (drawn
- * scaled by `pixel` with smoothing off). Key = look hash + frame + options.
- */
-export function frameBitmap(layout: OfficeLayout, look: ResolvedLook, frame: string, opts: ComposeOptions = {}): SpriteBitmap {
-  const key = `${layout.id}|${look.hash}|${frame}|${opts.overlay ?? ""}|${opts.grayscale ? 1 : 0}`;
-  const hit = bitmapCache.get(key);
-  if (hit) return hit;
-  const pixels = composeFrame(layout, look, frame, opts);
-  const bounds = pixelBounds(pixels);
-  const canvas = document.createElement("canvas");
-  canvas.width = bounds.w;
-  canvas.height = bounds.h;
-  const ctx = canvas.getContext("2d")!;
-  for (const p of pixels) {
-    ctx.fillStyle = p.color;
-    ctx.fillRect(p.x - bounds.minX, p.y - bounds.minY, 1, 1);
-  }
-  if (bitmapCache.size > CACHE_LIMIT) bitmapCache.clear();
-  const bmp = { canvas, bounds };
-  bitmapCache.set(key, bmp);
-  return bmp;
-}
-
-export function clearBitmapCache(): void {
-  bitmapCache.clear();
 }
