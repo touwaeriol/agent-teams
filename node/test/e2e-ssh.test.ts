@@ -149,9 +149,10 @@ describe.skipIf(!BASE)("e2e: remote servers through a real console", () => {
     await grant([pw.id, key.id]);
     const view = (await api<{ roles: Array<{ role: string; grantable: boolean; reason?: string }> }>("GET", `/api/projects/${project.id}/servers`, undefined, 200)).body;
     note(`可授权岗位：${view.roles.map((r) => `${r.role}=${r.grantable ? "可" : `否(${r.reason})`}`).join(" ")}`);
-    const leadGrant = await api<{ code?: string }>("PUT", `/api/projects/${project.id}/servers`, { servers: [{ server_id: pw.id, roles: ["dev", "lead"] }] });
-    note(`给组长授权：${leadGrant.status} ${leadGrant.body?.code ?? ""}`);
-    expect(leadGrant.status).toBe(422);
+    // Any role may be granted (#125); only an unknown one is refused.
+    const badGrant = await api<{ code?: string }>("PUT", `/api/projects/${project.id}/servers`, { servers: [{ server_id: pw.id, roles: ["dev", "nobody"] }] });
+    note(`给不存在的岗位授权：${badGrant.status} ${badGrant.body?.code ?? ""}`);
+    expect(badGrant.status).toBe(422);
 
     // 2. the daemon (fresh data directory): real ssh-proxy through the CLI (tsx), scripted Claude.
     rmSync(data, { recursive: true, force: true });

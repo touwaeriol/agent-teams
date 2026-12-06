@@ -7,7 +7,7 @@
 | 方面 | 最初设计 | #38 实现 |
 | --- | --- | --- |
 | 服务器放在哪 | 项目上配置（`/api/projects/{pid}/servers` 增删改） | **用户设置 → 服务器**里全局配置，属于用户；项目在“项目设置 → 环境”里勾选用哪些（§9.1、§11.4） |
-| 谁能用 | 按项目授权（组长和成员都能用），再加 `allowed_roles`、`allow_read_only`、`require_approval` 三个开关 | **按岗位授权**：每台选用的服务器勾选哪些岗位能用，没勾的岗位用不了；统筹、组长、只读岗位（审查 / 决策）不能勾（§9.1） |
+| 谁能用 | 按项目授权（组长和成员都能用），再加 `allowed_roles`、`allow_read_only`、`require_approval` 三个开关 | **按岗位授权**：每台选用的服务器勾选哪些岗位能用，没勾的岗位用不了；任何岗位都能勾（#125 起，统筹、组长、只读岗位也能，§9.1） |
 | 首次连接批准 | 讨论串首次连接要用户批准（卡片、等待、预先批准） | **以后**（第一期不做，§9.2） |
 | 表 | `at_remote_servers` + `at_remote_credentials` + `at_remote_host_keys` + `at_remote_grants`，迁移 00310 | `at_remote_servers`（凭证直接存在服务器行上，只存一条已确认的 host key）+ `at_project_servers` + `at_project_server_grants` + `at_ssh_certs` + `at_ssh_audit`，迁移 **`00330_remote_servers.sql`**（`data-model.md` §2.14，§11.2） |
 | host key | 可存多把，`pending` → 用户点“确认” | 用户第一次“测试连接”时固定看到的那把（同时醒目显示类型和指纹，附 `ssh-keygen -lf` 核对命令）；之后不一致就拒绝并提供“重置主机密钥”；网关自己从不固定（§5.3） |
@@ -124,7 +124,7 @@
 | 类型 | `ssh-ed25519-cert-v01@openssh.com`，用户证书 | |
 | Serial | 全局递增（`at_ssh_certs.serial`） | 吊销按序号 |
 | KeyId | `s_<会话>/g<open_gen>/em_<员工>/th_<讨论串>/n_<节点>` | 只为日志好读；**授权判断不信 KeyId**，以库里 serial 对应的行为准 |
-| ValidPrincipals | 本项目里这个会话**此刻可用**的服务器名，例如 `["prod","staging"]` | 签发时按 §9.1 的规则（岗位授权；统筹、组长、只读岗位永远为空，为空就拒签 `no_servers`）过滤 |
+| ValidPrincipals | 本项目里这个会话**此刻可用**的服务器名，例如 `["prod","staging"]` | 签发时按 §9.1 的规则（岗位授权，为空就拒签 `no_servers`）过滤 |
 | ValidAfter / ValidBefore | 签发时间 − 60 s / 签发时间 + 10 min | 60 s 容忍节点时钟偏差；有效期见 §4.4 |
 | critical options | **不用** `force-command`、`source-address` | `force-command` 由网关自己按通道类型决定，不需要证书来限；`source-address` 无意义：网关看到的连接来自本机 WebSocket 桥，不是节点 IP。网关遇到任何 critical option 都拒绝（防以后误签） |
 | extensions | `permit-pty`；第一期**不放** `permit-port-forwarding`、`permit-agent-forwarding`、`permit-X11-forwarding`、`permit-user-rc`；自定义扩展 `session@agent-teams.dev=<会话 id>`、`gen@agent-teams.dev=<open_gen>`、`node@agent-teams.dev=<节点 id>` | 端口转发即使以后开放，也只对 `allow_port_forward` 的服务器签（§5.2）。自定义扩展名按 OpenSSH 约定带 `@域名` |
@@ -159,7 +159,7 @@
 | --- | --- |
 | WebSocket 升级 | 节点令牌有效、所有者 active；请求的会话属于该节点（同 `owner.go` 的规则）；连接数限额（§5.7） |
 | SSH 认证（公钥认证，证书） | 证书由会话 CA 签、在有效期、无 critical option、serial 存在且未吊销、扩展里的会话/gen/节点与上一行一致；请求的服务器名在 principals 里 |
-| 打开每个 session channel（exec / shell / subsystem）| 会话仍活着且 gen 未变；项目仍选用这台服务器、仍授权给会话的岗位（§9.1，`store.SessionServerGrant`）；统筹、组长、只读会话一律拒绝。（首次连接批准是以后的事，§9.2） |
+| 打开每个 session channel（exec / shell / subsystem）| 会话仍活着且 gen 未变；项目仍选用这台服务器、仍授权给会话的岗位（§9.1，`store.SessionServerGrant`）。（首次连接批准是以后的事，§9.2） |
 | 连接存续期间，每 30 秒（及每条 `ssh:revoke` 提示） | 建连时用的节点令牌仍是该节点当前的令牌、节点还在、所有者 active（#55 L13）；加上上一行的前三项。不再满足就向 channel 写一行原因到 stderr、发 `exit-status 255`、断开。轮换令牌、删节点、停用用户都走 `nodegw.Disconnect`，它顺带发 `ssh:revoke` 提示，各副本立即复查，不用等 30 秒 |
 | 目标侧 | host key 必须等于已确认的指纹（§5.3），否则拒绝 |
 
@@ -521,7 +521,7 @@ sequenceDiagram
 - 服务器属于用户，在“设置 → 服务器”里增删改（§11.4）。
 - 项目在“项目设置 → 环境 → 服务器”里勾选用哪些服务器，再对每台勾选**哪些岗位**的员工能用（`at_project_servers`、`at_project_server_grants`，`PUT /api/projects/{pid}/servers` 在一个事务里整体替换）。没勾的岗位用不了；选用了但一个岗位都没勾的服务器谁都用不了。
 - **岗位模板带服务器**（迁移 00590，`at_roles.servers`，按服务器名）：“员工”页每个岗位卡片、或“服务器”页每台服务器的“能访问的岗位”（`PUT /api/servers/{id}/roles`）勾选模板里哪些岗位能用。新建服务器默认谁都不授权；新建项目按模板自动授权（`store.ApplyRoleServers`，在建项目的事务里）；两个页面上的“更新所有项目的服务器权限”（`POST /api/servers/apply-roles`）把用户的**每个项目**的服务器和岗位授权**覆盖**成模板的样子（项目里单独改过的会被替换，撤销的证书立即作废，并给在线会话推 `ssh.servers_update`）。之后仍可在项目设置里单独调整。服务器改名、删除时模板里的名字随之改名、移除。迁移时每个模板从它在各项目已有的授权合并而来。
-- **不能授权的岗位**（网页上置灰并说明原因，接口回 422 `role_not_grantable`）：统筹（`coordinator`：统筹不拿凭证，与统筹拿不到 GitHub 令牌一致）、组长（`lead`：只读会话）、只读岗位（`read_only: true` 的岗位）。判断按项目里的岗位副本优先、否则用模板（`store.ProjectServerRoles`，网页显示和保存校验用同一个函数）。只读会话现在也执行不了 `ssh`：只读会话的 Bash 走 argv 白名单（`server/internal/approvals/readonly.go`），`ssh` 不在里面。
+- **任何岗位都能授权**（#125 起；之前统筹、组长、只读岗位不能勾）：接口只对不存在的岗位回 422 `role_not_grantable`；岗位按项目里的岗位副本优先、否则用模板（`store.ProjectServerRoles`，网页显示和保存校验用同一个函数）。`roles[].grantable` 恒为 `true`、`reason` 不再设置，只为兼容老客户端保留。会话能做什么由会话自己的工具规则决定，不在授权层拦：只读会话的 Bash 走 argv 白名单（`server/internal/approvals/readonly.go`），`ssh` 不在里面；只用平台工具的会话（`platform_only`，统筹的默认）没有 Bash。
 - 会话能用哪些服务器：`session.open.ssh_servers` 和证书 principals 都按“会话的项目 × 岗位”现查（`store.SessionServers`）；网关每个 channel 再查一次（`store.SessionServerGrant`），授权撤销后已有连接最多 30 秒内（通常立即，靠吊销广播）断开。
 - 以后可能加的：“只读服务器访问”（只允许匹配前缀的 exec，例如 `docker logs`，给审查员看日志用）。
 
@@ -642,7 +642,7 @@ sequenceDiagram
 
 - **GitHub App** 连接的仓库：`ghops.FreshToken` 现铸一个不进缓存的安装令牌（读：contents/pull_requests/metadata 只读；写：contents write，项目允许改工作流时加 workflows），所以撤销它不会影响节点正在用的缓存令牌。个人令牌长期有效，拒绝（`ghops.ErrNotApp`）。公开仓库不需要凭据，直接拒绝。
 - **独立仓库**（非 GitHub）：把仓库自己的凭据（HTTPS 用户名+密码/令牌，或 SSH 私钥+主机公钥）原样装过去，权限就是用户给这份凭据的权限，`write` 不起作用。这份凭据长期有效、平台撤销不了，所以**每次都要用户确认**：工具调用挂起（`Result{Wait:true}`），在讨论串输入框上方弹出确认（`at_questions` 卡片，`detail.server_git`），用户点“允许”才安装、点“拒绝”工具调用直接失败；没有开关。只有用户本人的回答算数（`close_question` 关不掉这类卡片），安装前再核对调用仍在等待。SSH 仓库写 `~/.agent-teams/git-ssh` 包装脚本和 known_hosts，经 `includeIf "hasconfig:remote.*.url:<地址>"` 只对该仓库设 `core.sshCommand`。到期后照样删文件（无可撤销的令牌）。
-- 授权和员工自己 `ssh` 一样：`SessionServerGrant`（成员、非只读、项目把服务器授权给了岗位）。
+- 授权和员工自己 `ssh` 一样：`SessionServerGrant`（会话活着、项目把服务器授权给了岗位）。
 - 网关（`sshgw.RunForSession`）登录服务器，开一个 exec 通道跑 `servergit/install.sh`，令牌只走 stdin：写到 `/dev/shm/agent-teams-git-<uid>/<owner>__<name>/<到期unix>-<id>`（`/dev/shm` 不可写时 `~/.agent-teams/git-tokens/`，目录 0700 且必须属于本用户），装一个不含秘密的凭据助手 `~/.agent-teams/git-credential`，在 `~/.agent-teams/gitconfig` 里只对 `https://github.com/<owner>/<name>(.git)` 配置它（先清空该地址的其他助手），`~/.gitconfig` 加一行 `include.path`。审计照常写 `at_ssh_audit`（`kind=exec`，`detail.by=platform`），命令行里没有令牌。
 - 有效期 5–60 分钟（默认 60），记在 `at_server_git_tokens`（令牌用 SecretBox 密封，迁移 00600）。后台任务 `server-git-tokens`（每分钟）在到期或会话结束（closed/crashed）后撤销令牌（`DELETE /installation/token`）并 `rm` 文件；凭据助手自己也会跳过并删除过期文件，所以服务器连不上时最多留一个已撤销或已过期的令牌文件。
 - 残余风险：有效期内服务器上的 root 和同一用户的其他进程能读到令牌（只限这一个仓库、最多一小时、能推送时受 GitHub 分支保护约束）。需要在会话结束后继续跑的任务（定时部署）仍应给服务器配它自己的部署密钥。
@@ -690,7 +690,7 @@ sequenceDiagram
 - `GET/POST /api/servers`、`GET/PATCH/DELETE /api/servers/{id}`：服务器属于当前用户，响应 `ServerView` 里没有任何明文或密文字段（`has_passphrase`、`key_fingerprint`、`host_key_fp` 这类只是元数据）。
 - `POST /api/servers/{id}/test`：用户发起的测试连接，总是 200，看 `ok` 和 `error`（`host_key_mismatch`、`host_key_invalid`、`auth_failed`、`address_blocked`、`resolve_failed`、`connect_failed`、`timeout`、`handshake_failed`、`credential_unreadable`）。§5.3 的 host key 固定只在这里发生。
 - `POST /api/servers/{id}/host-key/reset`：清掉已固定的 host key。
-- `GET/PUT /api/projects/{pid}/servers`：项目选用哪些服务器、各授权给哪些岗位；响应里的 `roles` 带 `grantable` 和 `reason`（`coordinator` / `lead` / `read_only`）。
+- `GET/PUT /api/projects/{pid}/servers`：项目选用哪些服务器、各授权给哪些岗位；响应里的 `roles` 列出项目的全部岗位（`grantable` 恒为 `true`，`reason` 不再设置，#125）。
 - `GET /api/servers/{id}/audit`、`GET /api/projects/{pid}/server-audit`：访问记录，按 `kind`、`employee`（项目级还有 `server_id`、`thread_id`）筛选，游标翻页。
 - 写操作都记 `at_audit_log`（`server_create`、`server_update`、`server_delete`、`server_host_key_pin`、`server_host_key_reset`、`project_servers_set`）；`policy.csv` 给每条路由加了授权行。
 - 服务器删除、改名、项目授权变化时，控制台吊销相关证书、断开已有连接，并给受影响的会话发 `ssh.servers_update`（`platform.SSHHooks`）。
@@ -700,7 +700,7 @@ sequenceDiagram
 - **设置 → 服务器**（`web/src/pages/settings/Servers.vue`）：每台一张卡片，显示名称、`用户@主机:端口`、认证方式（有没有口令）、私钥指纹、主机指纹（还没固定时标黄提示先测试连接）、凭证更新时间、用到它的项目；按钮有测试连接、编辑、访问记录、删除（要确认）。
 - 新增 / 编辑对话框：名称、主机、端口（默认 22）、用户、认证方式（密码 / SSH 私钥，私钥可填口令）。凭证**只写不回显**：编辑时凭证框写“已保存，留空不修改”；改了主机、端口、用户或认证方式就提示旧凭证作废、必须重填；只改口令不贴私钥会提示“要改口令需同时重新粘贴私钥”。
 - 测试连接结果：醒目显示主机密钥类型和 SHA256 指纹，附可复制的 `ssh-keygen -lf …` 核对命令；第一次固定时注明“已固定”；指纹不符时同时显示已固定的和这次看到的指纹，提供“重置主机密钥”（二次确认）。
-- **项目设置 → 环境 → 服务器**（`web/src/pages/projectSettings/ServersSection.vue`）：勾选项目用哪些服务器，再按岗位勾选；统筹、组长、只读岗位的勾选框禁用，悬停显示原因。下面是本项目的访问记录（§9.4）。
+- **项目设置 → 环境 → 服务器**（`web/src/pages/projectSettings/ServersSection.vue`）：勾选项目用哪些服务器，再按岗位勾选（任何岗位都能勾）。下面是本项目的访问记录（§9.4）。
 - 截图：交付物“#38 服务器页与环境页截图”。
 
 ### 11.5 到期提醒（以后）
@@ -762,7 +762,7 @@ sequenceDiagram
 
 | 消息 | 方向 | 字段 | 说明 |
 | --- | --- | --- | --- |
-| `session.open.ssh_servers` | 控制台 → | `[{name}]` | 本会话的岗位在本项目被授权的服务器名（守护进程据此生成 ssh_config）；统筹、组长、只读岗位永远不带；空或缺省 = 不接 SSH。旧守护进程忽略 |
+| `session.open.ssh_servers` | 控制台 → | `[{name}]` | 本会话的岗位在本项目被授权的服务器名（守护进程据此生成 ssh_config）；空或缺省 = 不接 SSH。旧守护进程忽略 |
 | `ssh.cert_request` | 守护进程 → | `{req_id, session_id, open_gen, public_key}` | 不可靠 + `req_id`（同 `cred.request`），先过 `protocol.md` §2.3 归属校验；控制台在读循环之外的 goroutine 里处理 |
 | `ssh.cert_response` | 控制台 → | `{req_id, ok, certificate?, valid_before?, servers?: [{name}], known_hosts?: string[], error?}` | 不可靠，不写日志；`servers` 是签发时可用的服务器（也是 principals）。`error`：`session_not_found`、`stale_open_gen`、`no_servers`、`not_granted`、`bad_public_key`、`rate_limited`（每会话每分钟最多 20 张）、`unavailable` |
 | `ssh.servers_update` | 控制台 → | `{session_id, open_gen, version, servers: [{name}]}` | 可靠，键 `session_id + open_gen + version`，`version` 按会话递增；项目选用的服务器或岗位授权变化时发给受影响的存活会话，节点重连后给每个存活会话补发一次。守护进程原子重写 ssh_config、丢弃当前证书，`servers` 为空就删掉 ssh_config（§7.2） |
@@ -792,7 +792,7 @@ sequenceDiagram
 
 | 威胁 | 缓解 | 残余风险 |
 | --- | --- | --- |
-| **提示注入**让 AI 在目标上执行破坏性命令 | 按岗位授权（只给真正要部署的岗位）；统筹、组长、只读岗位不能用；完整 exec 审计；凭证本身拿不走 | 第一期没有首次连接批准（§9.2 以后），被授权岗位的会话里注入能做的事 = 部署用户的权限。建议目标上的部署用户最小权限（只能操作部署目录，`sudo` 只开必要命令） |
+| **提示注入**让 AI 在目标上执行破坏性命令 | 按岗位授权（只给真正要部署的岗位）；只读会话的 Bash 白名单里没有 `ssh`；完整 exec 审计；凭证本身拿不走 | 第一期没有首次连接批准（§9.2 以后），被授权岗位的会话里注入能做的事 = 部署用户的权限。建议目标上的部署用户最小权限（只能操作部署目录，`sudo` 只开必要命令） |
 | AI 试图读出凭证 | 凭证从不到节点；没有任何工具或接口返回明文；网关不把密码写进任何 channel | 无（除非主节点被攻破） |
 | **节点被攻破**（用户机器被入侵） | 攻击者拿到节点令牌和守护进程内存后，能在会话存活期内以这些会话的身份连服务器（与 AI 能做的相同）；拿不到密码和私钥；会话结束、节点被删除或令牌轮换后立即失效；所有使用都有审计 | 节点存活期内可以冒用；与 GitHub 令牌的情形相同 |
 | **主节点被攻破** | 主密钥在环境变量、密文在库里，攻破主节点进程就能解开全部凭证——这是“集中保管”的固有代价；信封加密 + AAD 至少防住“只拿到数据库备份”（没有主密钥解不开）；第四期改目标侧证书后，库里不再有长期私钥 | 主节点进程被控制 = 全部目标服务器暴露。主节点自身的加固（最小暴露端口、及时升级、管理员账号保护）比任何节点侧措施都重要 |
@@ -816,7 +816,7 @@ sequenceDiagram
 | Q1 | 传输通道选哪种 | **(b) 另开专用 WebSocket `/nodes/ssh`，同域名同端口** | 已实现（§6） |
 | Q2 | 是否加“讨论串首次连接需要用户批准” | **第一期不做**（以后） | 用户 2026-11-20 定：第一期不做首次连接批准卡片；靠按岗位授权和审计（§9.2） |
 | Q3 | 是否按岗位限制 | **做，而且是唯一的授权方式**：每台服务器勾选哪些岗位能用，默认一个都没勾 | 用户 2026-11-20 定：项目环境页按岗位授权（§9.1） |
-| Q3b | 只读会话（组长、审查员）能否用 | **不能**；统筹也不能 | 网页置灰、接口回 422 `role_not_grantable`、证书和网关都拒（§9.1） |
+| Q3b | 只读会话（组长、审查员）能否用 | #125 起任何岗位都能授权（用户决定）；只读会话的 Bash 白名单里没有 `ssh` | 原来网页置灰、接口回 422、证书和网关都拒，已去掉（§9.1） |
 | Q4 | 交互式 shell 是否录屏 | **第一期不录**（以后） | exec 已有完整命令审计 |
 | Q5 | 主密钥方案 | **信封加密，KEK 从 `AGENT_TEAMS_SECRET_KEYS` 派生** | 已实现（§11.1，`server/internal/credvault`） |
 | Q6 | 端口转发是否第一期支持 | **不支持**（以后再按服务器开关） | 网关拒绝 `direct-tcpip`、`tcpip-forward` 并记 `denied` |

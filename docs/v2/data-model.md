@@ -196,10 +196,13 @@ CREATE TABLE at_roles (
   model            TEXT NOT NULL DEFAULT '',            -- 手填的模型 ID（所有岗位，含统筹和组长），空 = 跟随项目指定，再落到内置默认 claude-opus-5-5，见 §2.12
   effort           TEXT NOT NULL DEFAULT '',
   permission_mode  TEXT NOT NULL DEFAULT 'bypass',      -- bypass | ask（00096 取代 skip_permissions；00097 去掉 auto，auto → bypass，
-                                                        -- at_employees.spec 的副本同样改写）；只对可写的 member 生效，只读岗位可以是 bypass（不生效）
+                                                        -- at_employees.spec 的副本同样改写）；任何层级都按配置（#125）
   can_delegate     BOOLEAN NOT NULL DEFAULT FALSE,
-  read_only        BOOLEAN NOT NULL DEFAULT FALSE,      -- 只读岗位：组长同款策略（disallowed Edit/Write/NotebookEdit + argv Bash 白名单 + 沙箱无可写路径 + init 核对；
-                                                        -- Codex = sandbox read-only）。只读只看这一列（00850 把 gate review/decision 的岗位改成 true）
+  read_only        BOOLEAN NOT NULL DEFAULT FALSE,      -- 只读会话（disallowed Edit/Write/NotebookEdit + argv Bash 白名单 + 沙箱无可写路径 + init 核对；
+                                                        -- Codex = sandbox read-only）。只读只看这一列（00850 把 gate review/decision 的岗位改成 true；
+                                                        -- 00870 把组长改成 true，原来组长隐含只读）
+  platform_only    BOOLEAN NOT NULL DEFAULT FALSE,      -- 00870（#125）：只用平台工具（没有内置文件和命令工具，不拿仓库凭证）；原来统筹隐含这样，
+                                                        -- 00870 把统筹改成 true。两列任何层级都可以改
   allowed_tools    TEXT[] NOT NULL DEFAULT '{}',
   disallowed_tools TEXT[] NOT NULL DEFAULT '{}',
   builtin_tools JSONB NOT NULL DEFAULT '{"mode":"all","tools":[]}',  -- 00700（#96）：写代码会话的内置工具 all/allow/deny
@@ -983,7 +986,7 @@ CREATE TABLE at_ssh_audit (                 -- 网关审计，一行一个事件
 
 - **凭证**（`server/internal/credvault`，remote-servers.md §11.1 方案 B）：每条凭证一把随机 32 字节 DEK，AES-256-GCM 加密明文；DEK 再用 KEK 以 AES-256-GCM 包裹。KEK = `HKDF-SHA256(AGENT_TEAMS_SECRET_KEYS 的每一把, info="agent-teams/remote-cred-kek/v1")`，第一把加密、全部可解。AAD = `credvault.ServerAAD(user_id, id, auth_kind, host, port, username)`（各字段带长度前缀），所以密文挪到别的行、或这几项被改过（哪怕直接改库）就解不开；改这几项必须同时重新录入凭证（`store.UpdateRemoteServer` 不带新凭证时返回 `ErrCredentialRequired`），改 host 或 port 还会清掉已确认的 host key。没有接口能读回明文，只能替换。`atctl admin reseal` 只重新包裹 DEK（`credvault.Vault.Rewrap`，密文不动），并用新 KEK 重算 host key MAC。
 - **网关自己的密钥**：`at_settings.ssh_session_ca`（会话 CA，给会话签用户证书）和 `at_settings.ssh_gateway_host_key`（网关 host key），值是 `credvault.SealedKey = {id, public_key, fingerprint, sealed, created_at}`，私钥（OpenSSH PEM）按同一方案密封，AAD = `credvault.SettingAAD(键名)`。第一次用到时 `credvault.EnsureKey` 自动生成（Ed25519，`INSERT … ON CONFLICT DO NOTHING`，多副本并发也只留一把），reseal 一并重新包裹。
-- **授权**：统筹、组长、只读岗位（`read_only`）不能被授权——`store.GrantableRoles` 按项目的岗位副本（没有就用模板）拒绝写入；查授权时（`store.SessionServers`、`store.SessionServerGrant`）再按会话员工自己的 tier 和 `spec.read_only` 判断一次，关闭的会话一律没有。授权按岗位名，换了名字的岗位要重新授权。
+- **授权**：任何岗位都能被授权（#125 起；之前统筹、组长、只读岗位不能）——`store.GrantableRoles` 只拒绝项目里（岗位副本，没有就用模板）不存在的岗位；查授权时（`store.SessionServers`、`store.SessionServerGrant`）只看会话是否结束和岗位的授权，关闭或崩溃的会话一律没有。只读会话的 Bash 白名单里没有 `ssh`，只用平台工具的会话没有 Bash。授权按岗位名，换了名字的岗位要重新授权。
 - **吊销**：服务器删除或改名、从项目移除、岗位授权取消时，store 在同一事务里把相关证书标 `revoked_at` 并返回序列号（网关据此断开连接）；会话关闭、`open_gen` 前进由会话生命周期调 `RevokeSessionCerts` / `RevokeOldGenCerts`。
 - **清理**：每日清理（`atctl serve` 的 `maintain` → `store.PruneSSH`）删 365 天前的审计行和过期超过 30 天的证书。审计不分区（量小）；删除用户时级联删除。
 
@@ -1156,5 +1159,7 @@ CREATE TABLE at_agent_runs (
 `00820_merge_branch.sql`（#119）：`at_merge_queue.handle`（讨论串内 `mg<n>`，merge_branch 一次合并的各仓库行共用）和 `target_branch`（'' = 讨论串分支）。
 
 `00830`（#119，删除旧任务机制）：部署时把未完成的旧任务一律置 `cancelled`，给每个受影响讨论串的组长写一条平台消息（任务机制已下线、请改用 spawn_agent）和待投标记，控制面启动后的一次性任务叫醒组长（[subagents.md](subagents.md) §10 块 6）。
+
+`00870_role_platform_only.sql`（#125，去掉岗位的层级限制）：加 `at_roles.platform_only`；把原来隐含的行为落成显式配置——统筹岗位（模板和项目副本）`platform_only = true`、组长 `read_only = true`；员工的岗位副本（`at_employees.spec`）同样：统筹写 `platform_only: true`，组长写 `read_only: true`，但会话的员工（`spec.solo = true`，会写代码）不动；讨论串 `roles_snapshot` 里非 solo 的组长写 `read_only: true`。其它配置不动。Down 删列并去掉员工副本里的 `platform_only`，`read_only` 保留（组长原本就是只读）。
 
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。
