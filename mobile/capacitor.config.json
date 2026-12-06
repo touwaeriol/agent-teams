@@ -2,7 +2,7 @@
   "appId": "ai.prophey.agentteams",
   "appName": "Agent Teams",
   "webDir": "www",
-  "appendUserAgent": "AgentTeamsApp/0.2.3",
+  "appendUserAgent": "AgentTeamsApp/0.2.4",
   "backgroundColor": "#fafaf8",
   "server": {
     "androidScheme": "https",
