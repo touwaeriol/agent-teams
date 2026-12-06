@@ -1,6 +1,6 @@
 {
   "name": "agent-teams-mobile",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Agent Teams mobile client (iOS / Android): a Capacitor shell for any Agent Teams server",
   "author": "touwaeriol",
   "license": "SEE LICENSE IN ../LICENSE",
