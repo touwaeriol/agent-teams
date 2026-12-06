@@ -31,7 +31,8 @@ import { CONNECT_PAGE, OFFLINE_PAGE, SETTINGS_PAGE, isLocalPage, showsOfflinePag
 import { allowPermission } from "./permissions";
 import { authStore, serverStore, settingsStore } from "./serverStore";
 import { servers } from "./servers";
-import { checkForUpdatesNow, installNow, startAutoUpdate, updateMode, updatesEnabled } from "./updater";
+import { checkForUpdatesNow, installNow, startAutoUpdate, updateMode, updateStatus, updatesEnabled } from "./updater";
+import type { UpdateStatus } from "./updateState";
 import { loadWindowState, trackWindowState } from "./windowStore";
 
 protocol.registerSchemesAsPrivileged([
@@ -304,7 +305,7 @@ function setupHost() {
   handle("host:open", openServer);
   handle("host:show-connect", () => showConnect());
   handle("host:show-settings", () => showSettings());
-  handle("host:get-info", () => ({ version: app.getVersion(), updates: updateMode(process.env) }));
+  handle("host:get-info", () => ({ version: app.getVersion(), updates: updateMode(process.env), status: updateStatus() }));
   handle("host:get-settings", () => settingsStore.load());
   handle("host:set-settings", (s) => void settingsStore.save(s));
   handle("host:check-updates", () => checkForUpdatesNow());
@@ -329,7 +330,7 @@ function setupHost() {
   });
 }
 
-function setupMenu() {
+function setupMenu(ready?: string) {
   const template = menuTemplate({
     platform: process.platform,
     appName: app.name,
@@ -342,8 +343,15 @@ function setupMenu() {
       if (url) void shell.openExternal(url);
     },
     checkForUpdates: updatesEnabled(process.env) ? () => showSettings(true) : undefined,
+    updateReady: ready ? { version: ready, install: installNow } : undefined,
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+/** Pushes the download status to the window's local pages (preload: agentTeamsHost.onUpdateStatus) and the menu. */
+function onUpdateStatus(s: UpdateStatus) {
+  mainWindow?.webContents.send("host:update-status", s);
+  if (s.state === "downloaded") setupMenu(s.version);
 }
 
 function registerProtocol() {
@@ -383,7 +391,7 @@ function main() {
     const link = findDeepLink(process.argv);
     const first = pendingUrl ?? (link && appOrigin ? deepLinkToUrl(link, uiOrigin()) : null);
     createMainWindow(first ?? homeUrl());
-    if (updatesEnabled(process.env)) startAutoUpdate();
+    if (updatesEnabled(process.env)) startAutoUpdate(onUpdateStatus);
   });
 }
 

@@ -27,8 +27,13 @@
         <label id="autoRow" class="toggle" hidden><span data-t="autoUpdate"></span><input id="auto" type="checkbox" /></label>
         <p id="hint" class="hint"></p>
         <p id="msg" class="msg" role="status"></p>
-        <button id="download" type="button" data-t="download" hidden></button>
-        <button id="restart" type="button" data-t="restartNow" hidden></button>
+        <div id="progress" hidden>
+          <progress id="bar" max="100" value="0"></progress>
+          <p id="progressText" class="hint"></p>
+        </div>
+        <button id="download" class="step" type="button" data-t="download" hidden></button>
+        <button id="restart" class="step" type="button" data-t="restartNow" hidden></button>
+        <button id="retry" class="step" type="button" data-t="retry" hidden></button>
       </div>
       <p class="hint" data-t="webNote"></p>
     </main>

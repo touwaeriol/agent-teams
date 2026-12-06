@@ -67,7 +67,7 @@ AGENT_TEAMS_URL=http://127.0.0.1:5173 npm start
 | 离线 | 主页面加载失败（断网、DNS、证书……）时显示本地提示页（四种语言），带“重试”和“更换服务器”；网络恢复（online 事件）时自动重新加载原来的地址。 |
 | 下载 | 用 Electron 默认行为：附件、共享文件的下载会弹出系统保存对话框。附件的下载按钮是普通链接，会被 302 重定向到对象存储（rustfs.prophey.ai）的预签名地址，所以壳**不拦截跨域重定向**（will-redirect），否则下载会被打断。 |
 | User-Agent | 原来的 UA 后面追加 `AgentTeamsDesktop/<版本号>`，网页以后可以据此识别桌面端。 |
-| 更新 | `updater.ts`：打包版启动时和每 6 小时检查 GitHub Releases（`desktop-v*`）。“自动更新”（客户端设置，存在 userData/settings.json，默认开）开着时后台下载、退出时安装，下完后弹系统对话框（立即重启 / 退出时再装）；关着时只发系统通知，点它才下载。没签名的 Mac 包不能自己安装，只链接到发布页。菜单“检查更新…”打开客户端设置并立即检查。 |
+| 更新 | `updater.ts`：打包版启动时和每 6 小时检查 GitHub Releases（`desktop-v*`）。“自动更新”（客户端设置，存在 userData/settings.json，默认开）开着时后台下载、退出时安装；关着时只发系统通知，点它才下载。客户端设置页跟着下载走（主进程经 `host:update-status` 推送，纯逻辑在 `updateState.ts`）：下载中显示进度条、百分比、已下载/总大小和速度；下好后显示“立即重启更新”（`quitAndInstall`，Windows 静默安装后自动重启），不点也会在退出时安装；下载失败显示原因和“重试”。下好后菜单里的“检查更新…”变成“重启以更新到 x.y.z”。没签名的 Mac 包不能自己安装，不下载，只给“前往下载页”。菜单“检查更新…”打开客户端设置并立即检查。 |
 | 通知 | Windows 上设了 AppUserModelId（`ai.prophey.agentteams`），否则系统通知弹不出来。 |
 
 ## 图标

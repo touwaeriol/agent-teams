@@ -12,16 +12,24 @@ export interface MenuOptions {
   openSettings: () => void;
   openWebsite: () => void;
   checkForUpdates?: () => void;
+  /** A downloaded version: 检查更新… becomes 重启以更新 to it. */
+  updateReady?: { version: string; install: () => void };
 }
 
 const sep: MenuItemConstructorOptions = { type: "separator" };
+
+/** 检查更新…, or 重启以更新 once a version is downloaded; none in development builds. */
+const updateItems = (o: MenuOptions): MenuItemConstructorOptions[] => {
+  if (!o.checkForUpdates) return [];
+  return [o.updateReady ? { label: `重启以更新到 ${o.updateReady.version}`, click: o.updateReady.install } : { label: "检查更新…", click: o.checkForUpdates }];
+};
 
 function appMenu(o: MenuOptions): MenuItemConstructorOptions {
   return {
     label: o.appName,
     submenu: [
       { role: "about", label: `关于 ${o.appName}` },
-      ...(o.checkForUpdates ? [{ label: "检查更新…", click: o.checkForUpdates }] : []),
+      ...updateItems(o),
       sep,
       { label: "设置…", accelerator: "Cmd+,", click: o.openSettings },
       sep,
@@ -84,7 +92,7 @@ const helpMenu = (o: MenuOptions): MenuItemConstructorOptions => ({
   label: "帮助",
   submenu: [
     { label: "在浏览器中打开", click: o.openWebsite },
-    ...(o.platform !== "darwin" && o.checkForUpdates ? [{ label: "检查更新…", click: o.checkForUpdates }] : []),
+    ...(o.platform !== "darwin" ? updateItems(o) : []),
     ...(o.platform !== "darwin" ? [sep, { role: "about", label: `关于 ${o.appName}` } as const] : []),
   ],
 });
