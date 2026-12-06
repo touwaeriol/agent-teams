@@ -110,6 +110,7 @@ func (e *Engine) timedOut(ctx context.Context, tx *core.Tx, run core.AgentRun) e
 	}
 	res := pendingResult(run)
 	res.ErrorKind, res.Branch = ptr(protocol.AgentErrorKindTimeout), optional(run.Branch)
+	e.salvage(ctx, tx, run, &res)
 	_, err := e.finish(ctx, tx, run, core.RunTimedOut, res)
 	return err
 }

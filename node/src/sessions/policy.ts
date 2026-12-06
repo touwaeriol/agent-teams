@@ -19,6 +19,8 @@ export interface ToolPolicy {
   readRoots: string[];
   /** Absolute paths no tool may touch (daemon config, state, runtime logins). */
   secretPaths: string[];
+  /** Directories inside the secret paths this session may still use, by real path (agy's brain directory of the session). */
+  allowedPaths?: string[];
   /**
    * The shared folder's memory directories as real paths (claude.memory_files): the file tools work
    * inside them even in a read-only or platform-only session. Targets are compared by real path, so
@@ -124,15 +126,29 @@ function isPlainDir(p: string): boolean {
 function secretDecision(policy: ToolPolicy, tool: string, input: Record<string, unknown>, cwd: string): Decision {
   const path = filePathOf(tool, input, cwd);
   const real = path ? realTarget(path) : null;
-  if (path && policy.secretPaths.some((s) => isInside(s, path) || isInside(s, real!))) return { deny: "That path holds node secrets and is off limits." };
+  if (path && !inAllowedPaths(policy, path, real!) && policy.secretPaths.some((s) => isInside(s, path) || isInside(s, real!))) return { deny: "That path holds node secrets and is off limits." };
   if (path && (isSensitiveProcPath(path) || isSensitiveProcPath(real!))) return { deny: "Reading other processes' environment, memory or files through /proc is not allowed." };
   if (SEARCH_TOOLS.has(tool) && (walksProc(path ?? cwd) || (real && walksProc(real)) || globWalksProc(tool, input, path ?? cwd))) return { deny: "Searching /proc process directories is not allowed; search a narrower path." };
   if (SEARCH_TOOLS.has(tool) && policy.secretPaths.some((s) => isInside(path ?? cwd, s))) return { deny: "Searching a directory that contains node secrets is not allowed; search a narrower path." };
   if (tool !== "Bash") return null;
   const command = String(input.command ?? "");
-  if (policy.secretPaths.some((s) => command.includes(s))) return { deny: "That command touches node secrets and is not allowed." };
+  const scrubbed = withoutAllowedPaths(command, policy.allowedPaths ?? []);
+  if (policy.secretPaths.some((s) => scrubbed.includes(s))) return { deny: "That command touches node secrets and is not allowed." };
   const hit = DANGEROUS_SHELL.find((d) => d.re.test(command));
   return hit ? { deny: `Blocked: ${hit.why}.` } : null;
+}
+
+function inAllowedPaths(policy: ToolPolicy, path: string, real: string): boolean {
+  return (policy.allowedPaths ?? []).some((a) => isInside(a, path) && isInside(realTarget(a), real));
+}
+
+/** The command with every path token inside an allowed directory dropped; a token with ".." stays (it could lead out). */
+function withoutAllowedPaths(command: string, allowed: string[]): string {
+  return allowed.reduce((cmd, a) => cmd.replace(new RegExp(`${escapeRegExp(a)}(?=[/\\s"'\`]|$)[^\\s"'\`;|&<>()]*`, "g"), (token) => (token.includes("..") ? token : "")), command);
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**

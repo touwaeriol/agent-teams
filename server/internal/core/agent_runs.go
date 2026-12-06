@@ -334,9 +334,14 @@ func UndeliveredRuns(ctx context.Context, tx *Tx, userID, threadID string) ([]Ag
 		Where("thread_id = ? AND user_id = ?", threadID, userID).Order("finished_at, id"))
 }
 
-// RunsUndelivered reports a thread with a final run whose result has not reached the lead yet.
+// RunsUndelivered reports a thread with a final run whose result has not reached the lead yet:
+// not sent, or its message not taken by the lead's session (session.delivered) yet.
 func RunsUndelivered(ctx context.Context, q DB, userID, threadID string) (bool, error) {
 	n, err := count(undelivered(agentRuns(ctx, q)).Where("thread_id = ? AND user_id = ?", threadID, userID))
+	if err != nil || n > 0 {
+		return n > 0, err
+	}
+	n, err = count(q.Gorm(ctx).Table("at_messages").Where("conversation_id = ? AND delivered_at IS NULL AND meta->'run_ids' IS NOT NULL", threadID))
 	return n > 0, err
 }
 
