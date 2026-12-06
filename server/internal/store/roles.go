@@ -48,7 +48,7 @@ type Role struct {
 	Instructions    string            `json:"instructions"`
 	Model           string            `json:"model" doc:"Derived: the first enabled agent's model (legacy input: the model of runtime)"`
 	Effort          string            `json:"effort"`
-	PermissionMode  string            `json:"permission_mode,omitempty" enum:"bypass,ask" doc:"bypass (default): members run without permission prompts on any node; ask: every non-read tool asks (lead or user, per the project's approval routing). Ignored for the coordinator, the lead and read-only roles"`
+	PermissionMode  string            `json:"permission_mode,omitempty" enum:"bypass,ask" doc:"bypass (default): the role's sessions run without permission prompts on any node; ask: every non-read tool asks (lead or user, per the project's approval routing). Any tier"`
 	CanDelegate     bool              `json:"can_delegate"`
 	ReadOnly        *bool             `json:"read_only,omitempty" nullable:"true" doc:"Read-only role (reviewers): never writes, never pushes. Omitted: false"`
 	PlatformOnly    *bool             `json:"platform_only,omitempty" nullable:"true" doc:"Platform tools only: no built-in file or command tools, no repository credentials (the coordinator's default). Omitted: false"`
@@ -60,8 +60,8 @@ type Role struct {
 	TaskKinds       []string          `json:"task_kinds" gorm:"serializer:pgtext"`
 	Look            Look              `json:"look" gorm:"serializer:jsonb"`
 	Skills          []string          `json:"skills" gorm:"serializer:pgtext" doc:"Skill names (built-in or uploaded) the role's sessions load"`
-	McpServers      []string          `json:"mcp_servers" gorm:"serializer:pgtext" doc:"Names of the user's MCP servers (/api/mcp-servers) the role's sessions bring; leads and read-only roles only reading ones"`
-	Servers         []string          `json:"servers" gorm:"serializer:pgtext" doc:"Names of the user's remote servers (/api/servers) the role's employees may reach; member roles that are not read-only only. Projects take them at creation and on POST /api/servers/apply-roles"`
+	McpServers      []string          `json:"mcp_servers" gorm:"serializer:pgtext" doc:"Names of the user's MCP servers (/api/mcp-servers) the role's sessions bring (any tier)"`
+	Servers         []string          `json:"servers" gorm:"serializer:pgtext" doc:"Names of the user's remote servers (/api/servers) the role's employees may reach (any tier). Projects take them at creation and on POST /api/servers/apply-roles"`
 	HiddenCommands  []string          `json:"hidden_commands,omitempty" gorm:"serializer:pgtext" doc:"Platform commands (model, status…) the role's chats do not offer"`
 	Commands        []CustomCommand   `json:"commands,omitempty" gorm:"serializer:jsonb" doc:"The role's own slash commands"`
 	Sort            int               `json:"sort" doc:"Display order; PUT uses the position in the list"`

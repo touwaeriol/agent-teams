@@ -26,11 +26,10 @@ var (
 	// ErrCredentialRequired: host, port, username or auth kind changed without a new credential
 	// (the old one is sealed for the old values and would no longer open).
 	ErrCredentialRequired = msg.Err("改了主机、端口、用户名或认证方式，必须重新填写凭证")
-	// ErrRoleNotGrantable: the coordinator, the lead, read-only roles and unknown roles cannot be
-	// granted a server.
+	// ErrRoleNotGrantable: a role the user does not have cannot be granted a server.
 	ErrRoleNotGrantable = msg.Err("这个岗位不能使用远程服务器")
 	// ErrNotGranted: the session may not use that server (not in the project, role not granted,
-	// session closed, coordinator / lead / read-only).
+	// session closed).
 	ErrNotGranted = errors.New("not granted")
 )
 
@@ -481,57 +480,30 @@ func (s *Store) RemoveProjectServer(ctx context.Context, userID, projectID, serv
 	return revoked, err
 }
 
-// ServerRole is one of a project's roles as far as server grants go: Reason is "" when it may be
-// granted servers, else coordinator, lead or read_only.
+// ServerRole is one of a project's roles as far as server grants go; any role may be granted
+// servers (#125: the session's own tool rules decide what it can run).
 type ServerRole struct {
-	Role   string
-	Title  string
-	Tier   string
-	Reason string
-}
-
-// ServerGrantReason is why a role cannot be granted servers ("" = it can): the coordinator holds no
-// credentials, and the lead and read-only roles cannot run ssh.
-func ServerGrantReason(tier string, readOnly bool) string {
-	switch {
-	case tier == "coordinator":
-		return "coordinator"
-	case tier != "member":
-		return "lead"
-	case readOnly:
-		return "read_only"
-	}
-	return ""
+	Role  string
+	Title string
+	Tier  string
 }
 
 // ProjectServerRoles lists the project's roles (each the project's copy, else the user's template)
-// in display order, with whether they may be granted servers. The settings page and the checks
-// when saving (GrantableRoles) both use it, so they never disagree.
+// in display order. The settings page and the checks when saving (GrantableRoles) both use it, so
+// they never disagree.
 func (s *Store) ProjectServerRoles(ctx context.Context, userID, projectID string) ([]ServerRole, error) {
-	var rows []struct {
-		Role     string
-		Title    string
-		Tier     string
-		ReadOnly bool
-	}
-	err := Raw(ctx, s.db, `SELECT role, title, tier, read_only FROM (
-		SELECT DISTINCT ON (role) role, title, tier, COALESCE(read_only, false) AS read_only, sort, created_at FROM at_roles
+	out := []ServerRole{}
+	err := Raw(ctx, s.db, `SELECT role, title, tier FROM (
+		SELECT DISTINCT ON (role) role, title, tier, sort, created_at FROM at_roles
 		 WHERE user_id = $1 AND (project_id = $2 OR project_id IS NULL)
 		 ORDER BY role, project_id NULLS LAST) r
-		ORDER BY CASE tier WHEN 'coordinator' THEN 0 WHEN 'lead' THEN 1 ELSE 2 END, sort, created_at`, userID, projectID).Scan(&rows).Error
-	if err != nil {
-		return nil, err
-	}
-	out := make([]ServerRole, len(rows))
-	for i, r := range rows {
-		out[i] = ServerRole{Role: r.Role, Title: r.Title, Tier: r.Tier, Reason: ServerGrantReason(r.Tier, r.ReadOnly)}
-	}
-	return out, nil
+		ORDER BY CASE tier WHEN 'coordinator' THEN 0 WHEN 'lead' THEN 1 ELSE 2 END, sort, created_at`, userID, projectID).Scan(&out).Error
+	return out, err
 }
 
-// GrantableRoles checks roles may be granted a server in the project (ProjectServerRoles): each must
-// be a member role of the user (the project's copy, else the template) that is not read-only. The
-// first that is not is reported in an ErrRoleNotGrantable error.
+// GrantableRoles checks roles may be granted a server in the project: each must be a role of the
+// user (the project's copy, else the template, ProjectServerRoles); the first that is not is
+// reported in an ErrRoleNotGrantable error.
 func (s *Store) GrantableRoles(ctx context.Context, userID, projectID string, roles []string) error {
 	if len(roles) == 0 {
 		return nil
@@ -540,32 +512,21 @@ func (s *Store) GrantableRoles(ctx context.Context, userID, projectID string, ro
 	if err != nil {
 		return err
 	}
-	byRole := map[string]ServerRole{}
+	known := map[string]bool{}
 	for _, r := range all {
-		byRole[r.Role] = r
+		known[r.Role] = true
 	}
+	return rolesExist(known, roles)
+}
+
+// rolesExist is ErrRoleNotGrantable for the first of roles not in known.
+func rolesExist(known map[string]bool, roles []string) error {
 	for _, role := range roles {
-		r, ok := byRole[role]
-		if !ok {
-			return roleNotGrantable(role, "")
-		}
-		if r.Reason != "" {
-			return roleNotGrantable(role, r.Reason)
+		if !known[role] {
+			return msg.Wrap(ErrRoleNotGrantable, "这个岗位不能使用远程服务器：没有岗位 “{role}”", "role", role)
 		}
 	}
 	return nil
-}
-
-// roleNotGrantable is the ErrRoleNotGrantable error for a role and its ServerGrantReason ("" = no
-// such role).
-func roleNotGrantable(role, reason string) error {
-	switch reason {
-	case "":
-		return msg.Wrap(ErrRoleNotGrantable, "这个岗位不能使用远程服务器：没有岗位 “{role}”", "role", role)
-	case "coordinator", "lead":
-		return msg.Wrap(ErrRoleNotGrantable, "这个岗位不能使用远程服务器：“{role}” 是统筹或组长", "role", role)
-	}
-	return msg.Wrap(ErrRoleNotGrantable, "这个岗位不能使用远程服务器：“{role}” 是只读岗位", "role", role)
 }
 
 // SetProjectServerGrants replaces the roles of a project that may use a server (the server must be
@@ -629,9 +590,7 @@ type SSHSession struct {
 	NodeID     string
 	EmployeeID string
 	Employee   string // name (dev-1)
-	Tier       string
 	Role       string
-	ReadOnly   bool
 	ProjectID  string
 	ThreadID   string
 	UserID     string // the project's owner
@@ -641,28 +600,22 @@ type SSHSession struct {
 // generation).
 func (x SSHSession) Ended() bool { return x.State == "closed" || x.State == "crashed" }
 
-// MayUseSSH reports whether the session may have servers at all: a live member session of a role
-// that is not read-only. The coordinator and the lead never may.
-func (x SSHSession) MayUseSSH() bool {
-	return !x.Ended() && x.Tier == "member" && !x.ReadOnly
-}
+// MayUseSSH reports whether the session may have servers at all: any live session (its role's
+// grants decide which; a read-only session's tool rules keep ssh out of its shell).
+func (x SSHSession) MayUseSSH() bool { return !x.Ended() }
 
-// sshSessionSelect reads the session's subject, an employee or a sub-agent run (a member of its
-// definition's role, read-only when spawned so), and its read-only flag from the spec (store.Role
-// JSON; a run's snapshot): read-only when read_only is true (the same rule as GrantableRoles, #38).
+// sshSessionSelect reads the session's subject: an employee or a sub-agent run (its definition's
+// role).
 const sshSessionSelect = `SELECT a.id, a.state, a.open_gen, COALESCE(a.node_id, ''), COALESCE(e.id, ar.id),
-	COALESCE(e.name, ar.handle), COALESCE(e.tier, 'member'), COALESCE(e.role, ar.spec->'role'->>'role', ''),
-	(CASE WHEN jsonb_typeof(sp.spec->'read_only') = 'boolean' THEN (sp.spec->>'read_only')::boolean ELSE false END
-	 OR COALESCE(ar.read_only, false)),
+	COALESCE(e.name, ar.handle), COALESCE(e.role, ar.spec->'role'->>'role', ''),
 	p.id, COALESCE(a.thread_id, e.thread_id, ''), p.user_id
 	FROM at_agent_sessions a LEFT JOIN at_employees e ON e.id = a.employee_id
 	LEFT JOIN at_agent_runs ar ON ar.id = a.run_id
-	CROSS JOIN LATERAL (SELECT COALESCE(e.spec, ar.spec->'role') AS spec) sp
 	JOIN at_projects p ON p.id = COALESCE(e.project_id, ar.project_id)`
 
 func scanSSHSession(r Scanner) (SSHSession, error) {
 	var x SSHSession
-	err := r.Scan(&x.SessionID, &x.State, &x.OpenGen, &x.NodeID, &x.EmployeeID, &x.Employee, &x.Tier, &x.Role, &x.ReadOnly,
+	err := r.Scan(&x.SessionID, &x.State, &x.OpenGen, &x.NodeID, &x.EmployeeID, &x.Employee, &x.Role,
 		&x.ProjectID, &x.ThreadID, &x.UserID)
 	return x, err
 }
@@ -680,22 +633,12 @@ func (s *Store) SSHSession(ctx context.Context, sessionID string) (SSHSession, e
 	return list[0], nil
 }
 
-// LiveSSHSessions lists the live sessions of a project that may use servers (MayUseSSH), for
-// ssh.servers_update after a project's servers or grants change.
+// LiveSSHSessions lists the live sessions of a project (MayUseSSH), for ssh.servers_update after a
+// project's servers or grants change.
 func (s *Store) LiveSSHSessions(ctx context.Context, projectID string) ([]SSHSession, error) {
-	rows, err := Query(ctx, s.db, sshSessionSelect+` WHERE p.id = $1 AND a.state <> 'closed'
+	rows, err := Query(ctx, s.db, sshSessionSelect+` WHERE p.id = $1 AND a.state NOT IN ('closed', 'crashed')
 		ORDER BY a.id`, projectID)
-	list, err := Collect(rows, err, scanSSHSession)
-	if err != nil {
-		return nil, err
-	}
-	out := list[:0]
-	for _, x := range list {
-		if x.MayUseSSH() {
-			out = append(out, x)
-		}
-	}
-	return out, nil
+	return Collect(rows, err, scanSSHSession)
 }
 
 // SessionServers returns the session and the servers it may use now (granted to its role in its

@@ -55,14 +55,15 @@ func TestRoleTemplateServers(t *testing.T) {
 	db := f.server(t, f.user, "db", "db.example.com")
 	foreign := f.server(t, f.other, "web", "x.example.com")
 
-	// Templates tick servers; read-only and unknown roles cannot.
+	// Templates tick servers; any role may (#125), unknown ones cannot.
+	if err := f.s.SetServerTemplateRoles(ctx, f.user, web.ID, []string{"sx-review", "lead"}); err != nil {
+		t.Fatalf("tier roles: %v", err)
+	}
 	if err := f.s.SetServerTemplateRoles(ctx, f.user, web.ID, []string{"sx-dev", "sx-qa", "sx-dev"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{"sx-review", "nobody"} {
-		if err := f.s.SetServerTemplateRoles(ctx, f.user, web.ID, []string{bad}); !errors.Is(err, store.ErrRoleNotGrantable) {
-			t.Fatalf("tick %s: %v", bad, err)
-		}
+	if err := f.s.SetServerTemplateRoles(ctx, f.user, web.ID, []string{"nobody"}); !errors.Is(err, store.ErrRoleNotGrantable) {
+		t.Fatalf("tick nobody: %v", err)
 	}
 	if err := f.s.SetServerTemplateRoles(ctx, f.user, foreign.ID, []string{"sx-dev"}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("foreign server: %v", err)
@@ -72,7 +73,7 @@ func TestRoleTemplateServers(t *testing.T) {
 	}
 
 	// Applying overwrites: p1's project-only db grant goes (its certificate is revoked), the
-	// template's web grant comes, and sx-qa (read-only in p1's copy) is skipped there.
+	// template's web grant comes (sx-qa too, though read-only in p1's copy).
 	if _, err := f.s.SetProjectServers(ctx, f.user, f.project, []store.ProjectServerSetting{{ServerID: db.ID, Roles: []string{"sx-ops"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestRoleTemplateServers(t *testing.T) {
 	if !slices.Equal(revoked, []int64{cert.Serial}) {
 		t.Fatalf("revoked %v", revoked)
 	}
-	if got := f.projectGrants(t, f.project); !sameGrants(got, map[string][]string{"web": {"sx-dev"}}) {
+	if got := f.projectGrants(t, f.project); !sameGrants(got, map[string][]string{"web": {"sx-dev", "sx-qa"}}) {
 		t.Fatalf("p1 %v", got)
 	}
 	if got := f.projectGrants(t, f.project2); !sameGrants(got, map[string][]string{"web": {"sx-dev", "sx-qa"}}) {

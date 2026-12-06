@@ -552,7 +552,7 @@ func serverTestError(err error, host string) (string, msg.Text) {
 type setServerRolesInput struct {
 	ID   string `path:"id" maxLength:"64"`
 	Body struct {
-		Roles []string `json:"roles" maxItems:"100" doc:"Role template keys; member roles that are not read-only only"`
+		Roles []string `json:"roles" maxItems:"100" doc:"Role template keys (any role)"`
 	}
 }
 
@@ -615,13 +615,13 @@ type ProjectServerView struct {
 	Roles  []string   `json:"roles"`
 }
 
-// GrantableRoleView is a role of the user and whether it may be granted servers.
+// GrantableRoleView is a role of the user that may be granted servers (every role may, #125).
 type GrantableRoleView struct {
 	Role      string `json:"role"`
 	Title     string `json:"title"`
 	Tier      string `json:"tier" enum:"coordinator,lead,member"`
-	Grantable bool   `json:"grantable"`
-	Reason    string `json:"reason,omitempty" enum:"coordinator,lead,read_only" doc:"Why it cannot be granted"`
+	Grantable bool   `json:"grantable" doc:"Always true (kept for older clients: every role may be granted servers)"`
+	Reason    string `json:"reason,omitempty" enum:"coordinator,lead,read_only" doc:"Never set (kept for older clients)"`
 }
 
 // ProjectServersView is GET/PUT /api/projects/{pid}/servers.
@@ -671,7 +671,7 @@ func (s *Server) projectServersView(ctx context.Context, userID, projectID strin
 	}
 	v.Roles = make([]GrantableRoleView, len(roles))
 	for i, r := range roles {
-		v.Roles[i] = GrantableRoleView{Role: r.Role, Title: r.Title, Tier: r.Tier, Grantable: r.Reason == "", Reason: r.Reason}
+		v.Roles[i] = GrantableRoleView{Role: r.Role, Title: r.Title, Tier: r.Tier, Grantable: true}
 	}
 	return v, nil
 }
