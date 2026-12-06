@@ -36,8 +36,8 @@ describe("thread panel", () => {
     const t = (status: ThreadView["status"], lead: string | null, patch: Partial<ThreadView> = {}) => thread(1, { status, members: [member("lead-1", lead)], ...patch });
     const open = { counts: { ...thread(1).counts, tasks_open: 2 } };
     expect(typingLine(t("running", "typing"))).toEqual({ text: "组长正在回复…", spin: true });
-    // The lead stopped and nothing else is going: the ball is with the user, no spinner.
-    expect(typingLine(t("running", "idle", { lead_last: { text: "好了", at: "" } }))).toEqual({ text: "组长已回复，等你回复", spin: false });
+    // The lead stopped and nothing else is going: awaits wrap-up, no spinner.
+    expect(typingLine(t("running", "idle", { lead_last: { text: "好了", at: "" } }))).toEqual({ text: "组长这一轮结束了，没有在跑的事", spin: false });
     // Before the lead's first word it is reading the brief.
     expect(typingLine(t("running", "idle"))).toEqual({ text: "组长正在阅读任务…", spin: true });
     // Small tasks still open (queued for members, or a member busy in another thread).

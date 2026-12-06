@@ -21,11 +21,12 @@ export const LIST_GROUPS: { id: ListGroupId; label: string }[] = [
 ];
 
 /** The round mark before a row and in the open thread's header. */
-export type RowMark = "wait" | "working" | "queued" | "paused" | "done" | "failed" | "archived" | "finished" | "resolved";
+export type RowMark = "wait" | "working" | "idle" | "queued" | "paused" | "done" | "failed" | "archived" | "finished" | "resolved";
 
 export const MARK_LABEL: Record<RowMark, string> = {
   wait: $t("等你处理"),
   working: $t("进行中"),
+  idle: $t("等组长收尾"),
   queued: $t("排队中"),
   paused: $t("已暂停"),
   done: $t("已完成"),
@@ -45,8 +46,8 @@ export type PhaseId =
   | "acceptance"
   /** An open card (question or approval) for the user, or status waiting. */
   | "asking"
-  /** Running, nobody working and no small task left: the lead spoke and stopped, the ball is with the user. */
-  | "replied"
+  /** Running, nobody working and nothing open: the lead's round ended and awaits wrap-up. */
+  | "idle"
   /** A session (solo): its employee finished a round and stopped, no card open: 已完成, waiting for the user to confirm it is solved (or to go on). */
   | "finished"
   /** A session (solo) the user confirmed solved (status done): 已解决. */
@@ -58,6 +59,10 @@ export type PhaseId =
   | "tasks"
   /** Running, nobody working here, but sub-agent runs the lead spawned are still going (queued, starting, running or interrupted). */
   | "runs"
+  /** Running, merge_branch is merging or waiting on CI. */
+  | "merging"
+  /** Running, the lead has an active, enabled scheduled wake-up. */
+  | "scheduled"
   /** Running, nothing else going, and the lead has not said anything yet: it is reading the brief. */
   | "reading"
   /** Running, nothing else going, the lead's session waits for a free slot on its node. */
@@ -113,6 +118,12 @@ export const openTasks = (t: Pick<ThreadView, "counts">): number => t.counts.tas
 /** Sub-agent runs not in a final state (older servers without runs_open: none). */
 export const openRuns = (t: Pick<ThreadView, "counts">): number => t.counts.runs_open ?? 0;
 
+/** Active, enabled schedules targeting the thread's lead (older servers without schedules_open: none). */
+export const openSchedules = (t: Pick<ThreadView, "counts">): number => t.counts.schedules_open ?? 0;
+
+/** Merge queue entries still running or waiting on CI (older servers without merges_open: none). */
+export const openMerges = (t: Pick<ThreadView, "counts">): number => t.counts.merges_open ?? 0;
+
 const PAUSE_REASONS: Record<string, string> = { user: $t("已暂停"), rate_limit: $t("Claude 使用限额用完，已暂停") };
 
 export function pauseLine(reason: string): string {
@@ -153,11 +164,13 @@ const phase = (id: PhaseId, group: ListGroupId, mark: RowMark, note: string, lab
  * coordinator end a thread — unless the lead is down, then 等你处理); status waiting; queued;
  * paused; review under pr / auto (进行中, waiting on checks); running with someone working here
  * (进行中); running with small tasks still open (进行中, members handle them); running with
- * sub-agent runs still going (进行中: the lead's turn ended after spawn_agent); then, with nothing
- * else going, by the lead's own state: offline or crashed (等你处理: nothing moves until the user
- * looks at the node), queued for a slot (进行中: it comes up by itself), waiting on someone else
- * (进行中); it has not spoken yet (进行中: reading the brief); else it replied and stopped (等你处理).
- * A session (solo) reads 已完成 instead when it replied and stopped, and 已解决 when done.
+ * sub-agent runs still going (进行中: the lead's turn ended after spawn_agent); running with an
+ * active merge / CI check or a scheduled wake-up for the lead (进行中); then, with nothing else
+ * going, by the lead's own state: offline or crashed (等你处理: nothing moves until the user looks
+ * at the node), queued for a slot (进行中: it comes up by itself), waiting on someone else
+ * (进行中); it has not spoken yet (进行中: reading the brief); else its round ended with nothing
+ * running (等组长收尾, in the active group).
+ * A session (solo) reads 已完成 instead when its round ended, and 已解决 when done.
  */
 export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>): ThreadPhase {
   if (t.status === "archived") return phase("archived", "archived", "archived", "");
@@ -178,6 +191,8 @@ export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>):
   if (t.members.some(workingHere)) return phase("working", "active", "working", liveLine(t) || $t("进行中"));
   if (openTasks(t) > 0) return phase("tasks", "active", "working", $t("等成员处理任务"));
   if (openRuns(t) > 0) return phase("runs", "active", "working", $t("等子代理完成（{n} 个在跑）", { n: openRuns(t) }));
+  if (openMerges(t) > 0) return phase("merging", "active", "working", $t("等 CI / 合并"));
+  if (openSchedules(t) > 0) return phase("scheduled", "active", "working", $t("组长在等定时唤醒"));
   if (down) return phase("lead_down", "waiting", "wait", down);
   switch (lead?.status?.state) {
     case "queued":
@@ -192,7 +207,7 @@ export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>):
   // core.PhaseOf.
   if (t.solo) return phase("finished", "done", "finished", $t("做完了，等你确认是否解决"));
   if (!t.lead_last) return phase("reading", "active", "working", $t("组长正在阅读任务"));
-  return phase("replied", "waiting", "wait", $t("组长已回复，等你回复"));
+  return phase("idle", "active", "idle", $t("组长这一轮结束了，没有在跑的事"));
 }
 
 /** The quiet line at the bottom of a thread's chat while it is going (null when there is nothing to say). */
@@ -213,6 +228,8 @@ export function phaseLine(t: PhaseInput): { text: string; spin: boolean } | null
       return leadLine() ?? { text: $t("成员正在干活…"), spin: true };
     case "tasks":
     case "runs":
+    case "merging":
+    case "scheduled":
     case "lead_waiting":
       return { text: p.note, spin: true };
     case "reading":
@@ -225,7 +242,7 @@ export function phaseLine(t: PhaseInput): { text: string; spin: boolean } | null
       return leadLine() ?? { text: p.note, spin: true };
     case "checks":
       return { text: t.pr_number ? `PR #${t.pr_number} ${p.note}` : p.note, spin: true };
-    case "replied":
+    case "idle":
       return { text: p.note, spin: false };
     case "asking":
     case "reminded":

@@ -12,9 +12,9 @@ export { LIST_GROUPS, MARK_LABEL, type ListGroupId, type RowMark } from "./phase
 
 /**
  * Where a thread goes (from threadPhase, like everything else that shows its state): 等你处理
- * (an open card, an acceptance, a fired reminder, or the lead replied and nothing else is going),
- * 进行中 (someone is working, small tasks are still open, it waits for a node or for the PR's
- * checks), 已暂停, 已完成 (done or failed), 已归档.
+ * (an open card, an acceptance, a fired reminder, or a down lead), 进行中 (someone is working,
+ * runs/merges/schedules/tasks are open, it waits for a node or PR checks, or awaits wrap-up),
+ * 已暂停, 已完成 (done or failed), 已归档.
  */
 export const listGroupOf = (t: ThreadView, waiting?: Map<number, QuestionView>): ListGroupId => threadPhase(t, waiting).group;
 
@@ -155,17 +155,17 @@ export const subthreadsOf = (threads: ThreadView[], no: number): ThreadView[] =>
 const firstLine = (s: string) => s.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
 
 /** Phases whose row line is threadPhase's note. */
-const NOTE_PHASES = new Set<PhaseId>(["tasks", "runs", "reading", "lead_queued", "lead_waiting", "lead_down", "finishing"]);
+const NOTE_PHASES = new Set<PhaseId>(["tasks", "runs", "merging", "scheduled", "reading", "lead_queued", "lead_waiting", "lead_down", "finishing", "idle"]);
 
 /**
- * The grey line under a title: what waits on the user; "组长已回复：…" when the lead replied and stopped;
- * threadPhase's note while small tasks or sub-agent runs are open, the lead reads / queues / waits / is down or has to finish the done work; else the lead's latest message (first line), the summary, the brief.
+ * The grey line under a title: what waits on the user; threadPhase's note while runs, merges,
+ * schedules or small tasks are open, or the lead reads / queues / waits / is down / finished its
+ * round / has to finish the done work; else the lead's latest message (first line), the summary, the brief.
  */
 export function rowLine(t: ThreadView, open?: QuestionView): string {
   if (!open && t.counts.waiting > 0 && t.status !== "review") return liveLine(t) || firstLine(threadLine(t));
   if (!open) {
     const p = threadPhase(t);
-    if (p.id === "replied") return t.lead_last?.text ? $t("组长已回复：{text}", { text: firstLine(t.lead_last.text) }) : p.note;
     if (NOTE_PHASES.has(p.id)) return p.note;
   }
   return firstLine(threadLine(t, open));
