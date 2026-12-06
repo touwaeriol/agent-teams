@@ -208,7 +208,7 @@ func TestLeadAgentTools(t *testing.T) {
 	if c.runs.thread != c.thread.ID || c.runs.calls[0] != "spawn dev by lead-1" {
 		t.Fatalf("spawn call %q in %s", c.runs.calls, c.runs.thread)
 	}
-	if st, res := c.call(t, c.lead, "spawn_agent", map[string]any{"agent": "nobody", "instruction": "x"}); st != "failed" || !strings.Contains(res.Text, "no employee or role") {
+	if st, res := c.call(t, c.lead, "spawn_agent", map[string]any{"agent": "nobody", "instruction": "x"}); st != "failed" || !strings.Contains(res.Text, "no role of that name") {
 		t.Fatalf("unknown agent %s %+v", st, res)
 	}
 	if st, res := c.call(t, c.lead, "spawn_agent", map[string]any{"agent": "dev"}); st != "failed" || !strings.Contains(res.Text, "invalid arguments") {

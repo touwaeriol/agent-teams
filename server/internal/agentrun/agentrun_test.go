@@ -143,3 +143,25 @@ func TestUnstartable(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyRolePrefix(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		role string
+		ok   bool
+	}{
+		{"dev-1", "dev", true},
+		{"code-reviewer-12", "code-reviewer", true},
+		{"dev-0", "", false},
+		{"dev-01", "", false},
+		{"dev", "", false},
+		{"-1", "", false},
+		{"dev-", "", false},
+		{"dev-x", "", false},
+	} {
+		role, ok := legacyRolePrefix(c.in)
+		if ok != c.ok || (ok && role != c.role) {
+			t.Errorf("legacyRolePrefix(%q) = (%q, %v), want (%q, %v)", c.in, role, ok, c.role, c.ok)
+		}
+	}
+}

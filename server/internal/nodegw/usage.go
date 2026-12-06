@@ -9,7 +9,14 @@ import (
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/platform"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
+
+// UsageHandler is implemented by a Handler that wants to know when a node's subscription quota
+// report (node.usage) arrived.
+type UsageHandler interface {
+	UsageReported(ctx context.Context, node store.Node)
+}
 
 // Limits for node.usage (the console keeps only these fields; the decoder already dropped the rest).
 const (

@@ -793,6 +793,28 @@ func (o *Orchestrator) ensureCoordinatorTx(ctx context.Context, tx *core.Tx, use
 	return emp, conv, err
 }
 
+// MemberRoles lists the project owner's member role templates that thread t may spawn (OnlyRoles).
+func (o *Orchestrator) MemberRoles(ctx context.Context, q core.DB, t core.Thread) ([]store.Role, error) {
+	userID := t.UserID
+	if userID == "" {
+		var err error
+		if userID, err = core.ProjectOwner(ctx, q, t.ProjectID); err != nil {
+			return nil, err
+		}
+	}
+	all, err := o.userRoles(ctx, q, userID)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Role
+	for _, r := range all {
+		if r.Tier == "member" && (len(t.OnlyRoles) == 0 || slices.Contains(t.OnlyRoles, r.Role)) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
 // userRoles are the user's templates, or the platform defaults when there are none yet.
 func (o *Orchestrator) userRoles(ctx context.Context, q core.DB, userID string) ([]store.Role, error) {
 	all, err := o.store.On(q).Roles(ctx, userID)

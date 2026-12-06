@@ -45,8 +45,8 @@ func (e *Engine) finish(ctx context.Context, tx *core.Tx, run core.AgentRun, sta
 	if err := core.EndRunSchedules(ctx, tx, run.ID); err != nil {
 		return run, err
 	}
-	project := run.ProjectID
-	tx.AfterCommit(func(ctx context.Context) { e.Kick(ctx, project) })
+	user := run.UserID
+	tx.AfterCommit(func(ctx context.Context) { e.KickUser(ctx, user) })
 	return run, nil
 }
 
