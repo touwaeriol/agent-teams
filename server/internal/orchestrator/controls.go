@@ -695,7 +695,7 @@ func controlsView(ctx context.Context, q core.DB, t core.Thread, e core.Employee
 			out.Pending = &ControlsPending{PermissionMode: pd.PermissionMode, Model: pd.Model, Effort: pd.Effort, Since: pd.At}
 		}
 	}
-	bypass := Bypass(e) && !readOnly(e)
+	bypass := Bypass(e)
 	out.Modes = modesFor(out.Runtime, out.Models, out.Model, bypass)
 	out.Efforts = effortsOf(out.Runtime, out.Models, out.Model)
 	if !runtimes.Of(out.Runtime).Efforts {
@@ -869,7 +869,7 @@ func (o *Orchestrator) SessionOptionsFor(ctx context.Context, userID string, rol
 			out.Model = out.Models[i].ID
 		}
 	}
-	out.Modes = modesFor(e.Runtime, out.Models, out.Model, Bypass(e) && !readOnly(e))
+	out.Modes = modesFor(e.Runtime, out.Models, out.Model, Bypass(e))
 	out.DefaultMode = soloMode(e)
 	if !slices.ContainsFunc(out.Modes, func(m ModeOption) bool { return m.ID == out.DefaultMode }) {
 		out.DefaultMode = "default"

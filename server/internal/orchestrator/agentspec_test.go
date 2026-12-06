@@ -37,12 +37,17 @@ type specCase struct {
 
 var (
 	roTrue  = true
+	roFalse = false
 	turns   = 40
 	member  = store.Role{PermissionMode: store.PermBypass, CanDelegate: true}
 	askRole = store.Role{PermissionMode: store.PermAsk}
 	review  = store.Role{PermissionMode: store.PermBypass, ReadOnly: &roTrue, DisallowedTools: []string{"WebFetch"}}
 	tuned   = store.Role{PermissionMode: store.PermBypass, Effort: "high", MaxTurns: &turns,
 		AllowedTools: []string{"Bash(make:*)"}, DisallowedTools: []string{"WebSearch"}}
+	// Roles configured off their tier's default: a writing coordinator and lead, a platform-only member.
+	writerCoordinator = store.Role{PermissionMode: store.PermBypass, PlatformOnly: &roFalse}
+	writerLead        = store.Role{PermissionMode: store.PermBypass, ReadOnly: &roFalse}
+	platformMember    = store.Role{PermissionMode: store.PermBypass, PlatformOnly: &roTrue}
 )
 
 func specCases() []specCase {
@@ -55,8 +60,12 @@ func specCases() []specCase {
 	return []specCase{
 		{name: "claude-coordinator", runtime: "claude", tier: "coordinator", iso: "agent_user"},
 		{name: "claude-coordinator-memory", runtime: "claude", tier: "coordinator", iso: "agent_user", memory: true, spec: store.Role{DisallowedTools: []string{"Write"}}},
+		{name: "claude-coordinator-skills-mcp", runtime: "claude", tier: "coordinator", iso: "agent_user", skills: true, mcp: true},
+		{name: "claude-coordinator-writer", runtime: "claude", tier: "coordinator", spec: writerCoordinator, iso: "agent_user", memory: true},
 		{name: "claude-lead", runtime: "claude", tier: "lead", iso: "sandbox"},
 		{name: "claude-lead-memory-skills-mcp", runtime: "claude", tier: "lead", iso: "none", memory: true, skills: true, mcp: true},
+		{name: "claude-lead-writer-skills-mcp", runtime: "claude", tier: "lead", spec: writerLead, iso: "agent_user", skills: true, mcp: true},
+		{name: "claude-member-platform-only-mcp", runtime: "claude", tier: "member", spec: platformMember, iso: "agent_user", mcp: true},
 		{name: "claude-member-bypass", runtime: "claude", tier: "member", spec: member, iso: "agent_user"},
 		{name: "claude-member-bypass-sandbox-skills-mcp", runtime: "claude", tier: "member", spec: member, iso: "sandbox", skills: true, mcp: true},
 		{name: "claude-member-ask", runtime: "claude", tier: "member", spec: askRole, iso: "agent_user"},
@@ -69,7 +78,9 @@ func specCases() []specCase {
 		{name: "claude-solo-bypass-skills", runtime: "claude", tier: "lead", spec: member, iso: "agent_user", solo: true, mode: "bypassPermissions", skills: true},
 		{name: "claude-solo-ask-role", runtime: "claude", tier: "lead", spec: askRole, iso: "sandbox", solo: true},
 		{name: "codex-coordinator", runtime: "codex", tier: "coordinator", iso: "agent_user"},
+		{name: "codex-coordinator-writer", runtime: "codex", tier: "coordinator", spec: writerCoordinator, iso: "agent_user"},
 		{name: "codex-lead", runtime: "codex", tier: "lead", iso: "agent_user"},
+		{name: "codex-lead-writer", runtime: "codex", tier: "lead", spec: writerLead, iso: "agent_user"},
 		{name: "codex-member-bypass", runtime: "codex", tier: "member", spec: member, iso: "agent_user"},
 		{name: "codex-member-ask-skills-mcp", runtime: "codex", tier: "member", spec: askRole, iso: "agent_user", skills: true, mcp: true},
 		{name: "codex-member-readonly", runtime: "codex", tier: "member", spec: review, iso: "agent_user"},
@@ -80,12 +91,25 @@ func specCases() []specCase {
 		{name: "codex-solo-bypass-skills", runtime: "codex", tier: "lead", spec: member, iso: "agent_user", solo: true, skills: true},
 		{name: "antigravity-coordinator-memory", runtime: "antigravity", tier: "coordinator", iso: "agent_user", memory: true},
 		{name: "antigravity-lead-skills", runtime: "antigravity", tier: "lead", iso: "agent_user", skills: true},
+		{name: "antigravity-lead-writer", runtime: "antigravity", tier: "lead", spec: writerLead, iso: "agent_user"},
 		{name: "antigravity-member-bypass-skills-mcp", runtime: "antigravity", tier: "member", spec: member, iso: "agent_user", skills: true, mcp: true},
 		{name: "antigravity-member-ask", runtime: "antigravity", tier: "member", spec: askRole, iso: "agent_user"},
 		{name: "antigravity-member-readonly", runtime: "antigravity", tier: "member", spec: review, iso: "agent_user"},
 		{name: "antigravity-solo-default", runtime: "antigravity", tier: "lead", spec: member, iso: "agent_user", solo: true, mode: "default"},
 		{name: "antigravity-solo-bypass", runtime: "antigravity", tier: "lead", spec: member, iso: "agent_user", solo: true, effort: "xhigh"},
 	}
+}
+
+// withTierDefaults gives a case's role its tier's default (what the roles migration and
+// defaultCoordinator / defaultLead set): the coordinator platform_only, a thread's lead read_only.
+func withTierDefaults(spec store.Role, tier string) store.Role {
+	if tier == "coordinator" && spec.PlatformOnly == nil {
+		spec.PlatformOnly = &roTrue
+	}
+	if tier == "lead" && !spec.Solo && spec.ReadOnly == nil {
+		spec.ReadOnly = &roTrue
+	}
+	return spec
 }
 
 func (c specCase) input(t *testing.T) sessionInput {
@@ -131,14 +155,11 @@ func (c specCase) render(t *testing.T, agentSpec bool) protocol.SessionOpen {
 		allowMemoryFiles(in.emp, o.Claude)
 		agentMemoryFiles(in.emp, o.Agent)
 	}
-	if c.tier == "coordinator" {
-		return o // no skills, no MCP servers
-	}
 	if c.skills {
 		applySkills(&o, fixtureSkills)
 	}
 	if c.mcp {
-		applyMcpServers(&o, fixtureMcp(readOnly(in.emp)))
+		applyMcpServers(&o, fixtureMcp(readOnly(in.emp)), !Writer(in.emp))
 	}
 	return o
 }
@@ -244,7 +265,7 @@ func TestAgentSpecSplit(t *testing.T) {
 			strings.Contains(o.Agent.Instructions, "Read the diff first") {
 			t.Fatalf("%s: agent open %s", c.name, raw)
 		}
-		if c.skills && c.tier != "coordinator" && len(o.Skills) != 1 {
+		if c.skills && len(o.Skills) != 1 {
 			t.Fatalf("%s: skills %+v", c.name, o.Skills)
 		}
 		var back protocol.AgentSpec

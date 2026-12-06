@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { AgentSpec, SessionOpen } from "../src/protocol.js";
-import { nativeOpen, translate } from "../src/agent/translate.js";
+import { nativeOpen, platformOnly, translate, writerSession } from "../src/agent/translate.js";
 import { switchesOff } from "../src/agent/codex.js";
 import { CLAUDE_TOOLS, openTools } from "../src/agent/claude.js";
 
@@ -197,5 +197,22 @@ describe("nativeOpen", () => {
     expect(nativeOpen(legacy)).toBe(legacy);
     const restored = { ...openOf(fx), codex: { ...fx.legacy.codex!, sandbox: "danger-full-access" as const } };
     expect(nativeOpen(restored)).toBe(restored);
+  });
+});
+
+describe("platformOnly / writerSession", () => {
+  const open = (name: string) => openOf(fixtures.find(([n]) => n === name)![1]);
+
+  it("follow the AgentSpec's profile, whatever the tier", () => {
+    expect([platformOnly(open("claude-coordinator.json")), writerSession(open("claude-coordinator.json"))]).toEqual([true, false]);
+    expect([platformOnly(open("claude-coordinator-writer.json")), writerSession(open("claude-coordinator-writer.json"))]).toEqual([false, true]);
+    expect([platformOnly(open("claude-member-platform-only-mcp.json")), writerSession(open("claude-member-platform-only-mcp.json"))]).toEqual([true, false]);
+    expect([platformOnly(open("claude-lead.json")), writerSession(open("claude-lead.json"))]).toEqual([false, false]);
+    expect(writerSession(open("claude-lead-writer-skills-mcp.json"))).toBe(true);
+  });
+
+  it("fall back to the tier for an older console's open", () => {
+    const legacy = (tier: "coordinator" | "lead" | "member") => ({ ...open("claude-lead.json"), agent: undefined, employee: { name: "x", project_id: "p1", tier } }) as SessionOpen;
+    expect([platformOnly(legacy("coordinator")), writerSession(legacy("member")), writerSession(legacy("lead"))]).toEqual([true, true, false]);
   });
 });

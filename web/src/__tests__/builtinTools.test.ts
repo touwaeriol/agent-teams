@@ -149,12 +149,14 @@ describe("BuiltinToolsField", () => {
     expect(w.find("[data-tool-group=codex] [data-falls-back]").exists()).toBe(true);
   });
 
-  it("notes the fixed limits of read-only members, the lead and the coordinator", async () => {
-    const writer = await mountModel(BuiltinToolsField, role());
-    expect(writer.w.find("[data-fixed-limits]").exists()).toBe(false);
-    for (const over of [{ read_only: true }, { tier: "lead" as const }, { tier: "coordinator" as const }]) {
+  it("notes the fixed limits of read-only and platform-only roles, whatever their tier", async () => {
+    for (const over of [{}, { tier: "lead" as const, read_only: false }, { tier: "coordinator" as const, platform_only: false }]) {
       const { w } = await mountModel(BuiltinToolsField, role(over));
-      expect(w.get("[data-fixed-limits]").text()).toContain("只读/统筹的固定限制优先，勾选写工具无效");
+      expect(w.find("[data-fixed-limits]").exists()).toBe(false);
+    }
+    for (const over of [{ read_only: true }, { tier: "lead" as const, read_only: true }, { tier: "coordinator" as const, platform_only: true }, { platform_only: true }]) {
+      const { w } = await mountModel(BuiltinToolsField, role(over));
+      expect(w.get("[data-fixed-limits]").text()).toContain("只读或只用平台工具的限制优先，勾选写工具无效");
     }
   });
 });

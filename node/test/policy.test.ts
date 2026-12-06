@@ -55,6 +55,14 @@ describe("tool policy", () => {
     expect(decideTool(p, "mcp__other__x", {}, "/w")).not.toBeNull();
   });
 
+  it("keeps the role's own MCP servers and skills in a platform-only session", () => {
+    const p = { ...base, denyNonPlatform: true, mcpServers: ["pg"] };
+    expect(decideTool(p, "mcp__pg__query", {}, "/w")).toBeNull();
+    expect(decideTool(p, "Skill", { skill: "review" }, "/w")).toBeNull();
+    expect(decideTool(p, "mcp__pgx__query", {}, "/w")).not.toBeNull();
+    expect(decideTool(p, "Bash", { command: "ls" }, "/w")).not.toBeNull();
+  });
+
   it("blocks node secrets for every session", () => {
     expect(decideTool(base, "Read", { file_path: "/home/u/.config/agent-teams/node.env" }, "/w")).not.toBeNull();
     expect(decideTool(base, "Bash", { command: "cat /home/u/.claude/.credentials.json" }, "/w")).not.toBeNull();

@@ -1,7 +1,7 @@
 // AgentSpec → ClaudeSessionOptions (#96): the decisions server/internal/orchestrator/spec.go
 // (claudeOptions, allowMemoryFiles, applySkills, applyMcpServers) made for the legacy block.
 import type { AgentSpec, ClaudeSessionOptions } from "../protocol.js";
-import { builtinChoice, merge, readingTools } from "./tools.js";
+import { approvedTools, builtinChoice, merge } from "./tools.js";
 import type { RuntimeTranslation, TranslateTop } from "./types.js";
 
 /** ClaudeSessionOptions plus all_tools: the SDK gets every built-in tool (tools preset claude_code, SDK 0.3.325). */
@@ -46,7 +46,8 @@ export function translateClaude(a: AgentSpec, top: TranslateTop): RuntimeTransla
   const c = withMemoryFiles({ ...base, ...profiles[a.profile](a, top) }, a);
   const skills = top.skills?.length ? [SKILL] : [];
   c.tools = merge(c.tools, skills);
-  c.allowed_tools = merge(c.allowed_tools, skills, readingTools(top.mcp_servers));
+  // dontAsk profiles (coordinator, read_only) have no permission cards: every server the role brings is pre-approved.
+  c.allowed_tools = merge(c.allowed_tools, skills, approvedTools(top.mcp_servers, a.profile !== "writer"));
   if (!c.disallowed_tools?.length) delete c.disallowed_tools;
   return { options: c, unsupported: [] };
 }

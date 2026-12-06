@@ -25,6 +25,16 @@ function block<K extends "claude" | "codex" | "antigravity">(key: K, t: { option
   return { [key]: t.options, unsupported: t.unsupported };
 }
 
+/** The session keeps to platform tools: the AgentSpec's coordinator profile; an older console's open by its tier. */
+export function platformOnly(open: SessionOpen): boolean {
+  return open.agent ? open.agent.profile === "coordinator" : open.employee.tier === "coordinator";
+}
+
+/** The session writes and runs commands (so it may reach remote servers): the writer profile; an older console's open: a member. */
+export function writerSession(open: SessionOpen): boolean {
+  return open.agent ? open.agent.profile === "writer" : open.employee.tier === "member";
+}
+
 /** The native block of an open carrying an AgentSpec; an open without one (older console) has nothing to translate. */
 export function translate(open: SessionOpen): Translation {
   return open.agent ? translators[open.runtime](open.agent, open) : { unsupported: [] };

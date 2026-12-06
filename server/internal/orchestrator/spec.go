@@ -89,20 +89,24 @@ func MemberBranch(threadNo int, name string) string {
 	return fmt.Sprintf("thread/%d/%s", threadNo, name)
 }
 
-// readOnly reports whether the employee gets the lead's read-only policy. A session's employee
-// (Spec.Solo) is a lead that writes.
+// A session's capabilities come from its role, whatever the tier: platform_only (the coordinator's
+// default), read_only (the lead's default; a session's employee has none) or else a writer.
+
+// platformOnly reports whether the employee keeps to platform tools: no built-in file or command
+// tools, no repository credentials.
+func platformOnly(e core.Employee) bool { return e.Spec.PlatformOnly != nil && *e.Spec.PlatformOnly }
+
+// readOnly reports whether the employee gets the read-only policy; platform_only wins over it.
 func readOnly(e core.Employee) bool {
-	return (e.Tier == "lead" && !e.Spec.Solo) || (e.Spec.ReadOnly != nil && *e.Spec.ReadOnly)
+	return !platformOnly(e) && e.Spec.ReadOnly != nil && *e.Spec.ReadOnly
 }
 
-// writer reports whether the employee works like a member: a member, or a session's employee.
-func writer(e core.Employee) bool { return e.Tier == "member" || (e.Tier == "lead" && e.Spec.Solo) }
+// Writer reports whether the employee writes files and runs commands: neither platform-only nor read-only.
+func Writer(e core.Employee) bool { return !platformOnly(e) && !readOnly(e) }
 
-// Bypass reports whether a member runs without permission prompts (§9): every writing
-// member (or session employee) whose role is not ask (bypass, and the pre-00097 auto), on any node.
-func Bypass(e core.Employee) bool {
-	return writer(e) && e.Spec.PermissionMode != store.PermAsk && !readOnly(e)
-}
+// Bypass reports whether a writer runs without permission prompts (§9): every writer whose role
+// is not ask (bypass, and the pre-00097 auto), on any node.
+func Bypass(e core.Employee) bool { return Writer(e) && e.Spec.PermissionMode != store.PermAsk }
 
 // soloTools are the platform tools of a session's employee: talking to the user and publishing
 // files. The team tools of a lead (tasks, merge queue, PRs, other threads, memory, schedules) do
@@ -170,7 +174,7 @@ func buildOpen(in sessionInput) (protocol.SessionOpen, error) {
 	if err != nil {
 		return protocol.SessionOpen{}, err
 	}
-	gitCreds := in.hasRepo && in.emp.Tier != "coordinator"
+	gitCreds := in.hasRepo && !platformOnly(in.emp)
 	open := protocol.SessionOpen{SessionID: protocol.SessionID(in.sess.ID), OpenGen: protocol.OpenGen(in.sess.OpenGen),
 		Employee: employeeRef(in.emp, in.thread), Runtime: protocol.Runtime(in.emp.Runtime), Cwd: protocol.RelPath(in.sess.Cwd),
 		PlatformTools: tools, Env: protocol.SessionOpenEnv{"LANG": "C.UTF-8"}, GitCredentials: &gitCreds,
@@ -264,7 +268,7 @@ func claudeOptions(in sessionInput) protocol.ClaudeSessionOptions {
 		c.MaxTurns = e.Spec.MaxTurns
 	}
 	switch {
-	case e.Tier == "coordinator":
+	case platformOnly(e):
 		coordinatorClaude(&c)
 	case readOnly(e):
 		readOnlyClaude(&c, in)
@@ -282,18 +286,18 @@ func coordinatorClaude(c *protocol.ClaudeSessionOptions) {
 	c.DenyNonPlatformTools = &t
 }
 
-// FeatureMemoryFiles is the hello feature of daemons that let a coordinator or read-only session
+// FeatureMemoryFiles is the hello feature of daemons that let a platform-only or read-only session
 // use the file tools inside the memory directories (claude.memory_files).
 const FeatureMemoryFiles = "memory_files"
 
-// memoryFileTools are the file tools a coordinator or read-only session keeps for the memory
+// memoryFileTools are the file tools a platform-only or read-only session keeps for the memory
 // directories of the shared folder; the daemon refuses them anywhere else.
 var memoryFileTools = []string{"Read", "Glob", "Grep", "Edit", "Write"}
 
-// allowMemoryFiles lets a coordinator or read-only Claude session edit the memory files itself
-// (members can already); the daemon's PreToolUse hook keeps the tools inside .memory/.
+// allowMemoryFiles lets a platform-only or read-only Claude session edit the memory files itself
+// (writers can already); the daemon's PreToolUse hook keeps the tools inside .memory/.
 func allowMemoryFiles(e core.Employee, c *protocol.ClaudeSessionOptions) {
-	if c == nil || (e.Tier != "coordinator" && !readOnly(e)) {
+	if c == nil || Writer(e) {
 		return
 	}
 	t := true
@@ -345,7 +349,7 @@ func codexOptions(in sessionInput) protocol.CodexSessionOptions {
 	dev := in.system
 	c := protocol.CodexSessionOptions{Model: core.Model(e, in.project), DeveloperInstructions: &dev, Sandbox: "read-only", ApprovalPolicy: "never"}
 	switch {
-	case readOnly(e) || e.Tier == "coordinator": // the coordinator writes no files either
+	case !Writer(e): // a platform-only session writes no files either
 	case Bypass(e):
 		c.Sandbox = "danger-full-access"
 	default:
@@ -369,7 +373,7 @@ func writableRoots(e core.Employee, repos []string) json.RawMessage {
 	return cfg
 }
 
-// antigravityOptions: read-only roles and the lead get read_only (agy's own deny rules: no
+// antigravityOptions: read-only roles get read_only (agy's own deny rules: no
 // writing tools, no web; commands are not restricted) with permission requests allowed by the
 // daemon, as bypass members; ask members forward them as approval.request.
 func antigravityOptions(in sessionInput) protocol.AntigravitySessionOptions {
@@ -381,7 +385,7 @@ func antigravityOptions(in sessionInput) protocol.AntigravitySessionOptions {
 	case readOnly(e):
 		// Only agy's own deny rules (read_only: no file writes, no web); no command filter, no cards.
 		a.ReadOnly, a.Approval = true, protocol.AntigravitySessionOptionsApprovalAuto
-	case Bypass(e) || e.Tier == "coordinator": // the daemon refuses a coordinator's every non-platform tool, so no cards
+	case Bypass(e) || platformOnly(e): // the daemon refuses a platform-only session's every non-platform tool, so no cards
 		a.Approval = protocol.AntigravitySessionOptionsApprovalAuto
 	}
 	if e.Spec.Solo && !readOnly(e) && in.controls {
@@ -432,7 +436,7 @@ func ToolsAllowed(e core.Employee, tools []string, memoryFiles bool) (bool, stri
 		if memoryFiles && slices.Contains(memoryFileTools, t) {
 			continue
 		}
-		if e.Tier == "coordinator" && !strings.HasPrefix(t, "mcp__platform__") && !slices.Contains(chatTools, t) {
+		if platformOnly(e) && !strings.HasPrefix(t, "mcp__platform__") && !slices.Contains(chatTools, t) && !roleTool(e, t) {
 			return false, t
 		}
 		if readOnly(e) && slices.Contains(writeTools, t) {
@@ -442,11 +446,20 @@ func ToolsAllowed(e core.Employee, tools []string, memoryFiles bool) (bool, stri
 	return true, ""
 }
 
+// roleTool reports whether a tool is the role's own, which a platform-only session keeps (as the
+// daemon's hook does): the Skill tool with skills, and the tools of its MCP servers (mcp__<name>__…).
+func roleTool(e core.Employee, t string) bool {
+	if t == skillTool {
+		return len(e.Spec.Skills) > 0
+	}
+	return slices.ContainsFunc(e.Spec.McpServers, func(name string) bool { return strings.HasPrefix(t, "mcp__"+name+"__") })
+}
+
 // MemoryFilesOn reports whether a session reporting tools may have the memory file tools among
 // them: only asked (of its node's daemon, which keeps them inside the memory directories) when a
-// coordinator or read-only session reports one.
+// platform-only or read-only session reports one.
 func MemoryFilesOn(ctx context.Context, q core.DB, e core.Employee, s core.AgentSession, tools []string) (bool, error) {
-	if s.NodeID == nil || (e.Tier != "coordinator" && !readOnly(e)) || !slices.ContainsFunc(tools, isMemoryFileTool) {
+	if s.NodeID == nil || Writer(e) || !slices.ContainsFunc(tools, isMemoryFileTool) {
 		return false, nil
 	}
 	return core.NodeHasFeature(ctx, q, *s.NodeID, FeatureMemoryFiles)

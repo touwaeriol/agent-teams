@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/composer"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
@@ -16,7 +17,15 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/workflows"
 )
 
-const coordinatorGuide = `You are this project's coordinator. You cannot run commands and cannot read or write files except the memory files (see "## Memory"); you only use platform tools:
+// coordinatorAbility opens the coordinator's guide by its session's profile: what it may do besides
+// the platform tools listed next.
+var coordinatorAbility = map[protocol.AgentSpecProfile]string{
+	protocol.AgentSpecProfileCoordinator: `You are this project's coordinator. You cannot run commands and cannot read or write files except the memory files (see "## Memory"); you only use platform tools:`,
+	protocol.AgentSpecProfileReadOnly:    `You are this project's coordinator. You can read files and run read-only commands but cannot change files except the memory files (see "## Memory"); your working directory holds no repository checkout, and the project's work goes through platform tools:`,
+	protocol.AgentSpecProfileWriter:      `You are this project's coordinator. Besides platform tools you have your runtime's file and command tools (your working directory holds no repository checkout: repository work goes to threads); the platform tools:`,
+}
+
+const coordinatorGuide = `
 - open_thread(title, brief, repos?): hand a concrete piece of work to a new thread (a lead plus members); the brief states the goal, the constraints and the acceptance criteria. When the project has several repositories, name the ones to change with repos=[{repo, base?}], and pass base for a repository whose base branch the project instructions name.
 - list_threads / thread_status(no): see how threads are doing; message_thread(no, text): talk to a thread's lead (messaging a done or failed thread reopens it and its lead carries on, as when the user writes on its page; an archived one cannot be messaged until the user unarchives it). The "status note" of thread_status is what the user sees on the page. close_thread(no, reason?) marks a thread done as the user's "resolve" on its page does: use it when the user asks you to close a thread, or when its work is clearly finished and merged and it is only stuck in wrap-up (refused while its PR waits for the user's acceptance or a merge is running). The platform never ends a thread by itself: only its lead's finish, the user on the page and your close_thread do. When a thread's end conditions hold and its lead stays idle after being reminded, you get "[Thread #n · title · 等组长收尾] …": nudge the lead with message_thread, or close_thread it once you see its work is done.
 - forward_to_thread(thread_no | new_thread{title}, message_ids?, latest?, note?): when what the user says belongs to an existing thread (more requirements, feedback, screenshots or files), forward the user's own words to its lead unchanged (images, attachments and @ references go along, and the lead treats them as the user's own words) instead of retelling them. The [message_id: N] at the end of each user message is a message_ids entry; without it the latest messages (default 1) are forwarded. note is one sentence of background the lead needs, never a rewrite of the user's words. When the user asks for a new thread, new_thread can also take their words as the task.
@@ -81,8 +90,16 @@ func noTodoWrite(rt string) string {
 	return "\nYou have no TodoWrite: where this guide mentions it, track progress with update_plan instead."
 }
 
-func leadReadingOf(rt string) string {
-	if text, ok := leadReading[rt]; ok {
+// leadAbility says what the lead's session may do by its profile: read code (the default), only
+// platform tools, or write.
+func leadAbility(e core.Employee) string {
+	switch profileOf(e) {
+	case protocol.AgentSpecProfileCoordinator:
+		return `You cannot run commands and cannot read or write files except the memory files (see "## Memory"); you only use platform tools.`
+	case protocol.AgentSpecProfileWriter:
+		return "You can change files and run commands in your working directory yourself, but cannot push: the thread branch only takes runs' branches through merge_branch, so work that must reach it goes to sub-agents."
+	}
+	if text, ok := leadReading[e.Runtime]; ok {
 		return text
 	}
 	return leadReading[runtimes.Claude]
@@ -261,6 +278,13 @@ func (o *Orchestrator) systemAppend(ctx context.Context, q core.DB, e core.Emplo
 		}
 		parts = append(parts, teamHeader[e.Tier == "lead"]+roster)
 	}
+	if e.Tier == "lead" && t != nil {
+		servers, err := o.serversSection(ctx, q, e, p)
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, servers)
+	}
 	if e.Tier == "lead" {
 		flow, err := workflows.LeadSection(ctx, q, p.UserID, p.WorkflowsEnabled, p.WorkflowsDisabled)
 		if err != nil {
@@ -271,6 +295,51 @@ func (o *Orchestrator) systemAppend(ctx context.Context, q core.DB, e core.Emplo
 		}
 	}
 	return strings.Join(parts, "\n\n"), nil
+}
+
+// serversSection tells a thread's lead which roles may reach the project's remote servers and
+// whether it may itself, so server work is done by the lead or a run it spawns, not handed away.
+func (o *Orchestrator) serversSection(ctx context.Context, q core.DB, e core.Employee, p store.Project) (string, error) {
+	list, err := o.store.On(q).ProjectServers(ctx, p.UserID, p.ID)
+	if err != nil {
+		return "", err
+	}
+	byRole := map[string][]string{}
+	var roles []string
+	for _, ps := range list {
+		for _, r := range ps.Roles {
+			if byRole[r] == nil {
+				roles = append(roles, r)
+			}
+			byRole[r] = append(byRole[r], ps.Server.Name)
+		}
+	}
+	slices.Sort(roles)
+	granted := make([]string, len(roles))
+	for i, r := range roles {
+		granted[i] = r + "（" + strings.Join(byRole[r], "、") + "）"
+	}
+	return serversText(granted, mineOf(e, byRole)), nil
+}
+
+// mineOf is the servers the employee's own session reaches: its role's, unless it may not run them.
+func mineOf(e core.Employee, byRole map[string][]string) []string {
+	if !Writer(e) {
+		return nil
+	}
+	return byRole[e.Role]
+}
+
+// serversText is the lead's server rule: granted lists "role（servers）", mine its own servers.
+func serversText(granted, mine []string) string {
+	head := "## 服务器操作\n本项目还没有岗位被授权服务器。"
+	if len(granted) > 0 {
+		head = "## 服务器操作\n有服务器授权的岗位（spawn_agent 的定义）：" + strings.Join(granted, "；") + "。"
+	}
+	if len(mine) > 0 {
+		return head + "\n你的会话能用 ssh 访问 " + strings.Join(mine, "、") + "：部署、更新、排查等服务器操作你自己做。"
+	}
+	return head + "\n你自己没有服务器权限：部署、更新、排查等服务器操作不要推给统筹或别的讨论串，用 spawn_agent 起一个有服务器授权的岗位去做，让它做完把结果交回给你；没有这样的岗位时，用 ask_user 请用户在项目设置里给岗位授权服务器。"
 }
 
 // ciSection tells a thread's lead and members that merges do not wait for GitHub CI, for a project
@@ -332,11 +401,11 @@ func guide(e core.Employee, t *core.Thread) string {
 	case e.IsRun() && t != nil:
 		return fmt.Sprintf(runGuide, e.Name, t.No, e.Run.DefName, runBranchNote(e.Run))
 	case e.Tier == "coordinator" || t == nil:
-		return coordinatorGuide + noTodoWrite(e.Runtime)
+		return coordinatorAbility[profileOf(e)] + coordinatorGuide + noTodoWrite(e.Runtime)
 	case e.Spec.Solo:
 		return fmt.Sprintf(soloGuide, t.Branch)
 	case e.Tier == "lead":
-		return fmt.Sprintf(leadGuide, t.No, t.Title, leadReadingOf(e.Runtime))
+		return fmt.Sprintf(leadGuide, t.No, t.Title, leadAbility(e))
 	}
 	return "" // a member from before sub-agents (#119) gets no guide: it no longer works
 }
@@ -356,15 +425,15 @@ const memoryFilesGuide = `
 - Preferences or habits across projects ("from now on always …", "I usually …", "reply in Chinese") go in the user memory; what concerns only this project goes in the project memory.`
 
 // memoryEditing says how a session edits the memory files: Claude's file tools, Antigravity's
-// file tools for writers and the coordinator (the daemon lets them into the memory directories).
+// file tools for writers and platform-only sessions (the daemon lets them into the memory directories).
 // agy and Codex's read-only sandbox refuse every write of a read-only session (the memory
 // directories included): its lead changes the memory with the memory_* tools, a read-only member
-// (which has no memory_write) hands what to remember to the lead. A Codex coordinator has no file
-// or shell tools at all.
+// (which has no memory_write) hands what to remember to the lead. A platform-only Codex session
+// has no file or shell tools at all.
 func memoryEditing(e core.Employee) string {
 	read, readOnlyRuntime := memoryReading[e.Runtime]
 	switch {
-	case e.Runtime == runtimes.Codex && e.Tier == "coordinator":
+	case e.Runtime == runtimes.Codex && platformOnly(e):
 		return "Read them with memory_read; you have no file tools here, so change them only with memory_write / memory_edit / memory_delete (below)"
 	case !readOnlyRuntime || (!readOnly(e) && e.Runtime == runtimes.Codex):
 		return "Search them with Read/Grep, change them with Edit, create them with Write"

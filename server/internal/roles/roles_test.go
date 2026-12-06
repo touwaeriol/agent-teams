@@ -101,7 +101,7 @@ func TestTierCountsAndCoordinatorRuntime(t *testing.T) {
 }
 
 // TestBypassIsDefault: members default to bypass and keep it on any node without a warning,
-// legacy auto reads as bypass, ask stays, read-only roles may carry bypass, non-members are bypass.
+// legacy auto reads as bypass, ask stays (on any tier, #125), read-only roles may carry bypass.
 func TestBypassIsDefault(t *testing.T) {
 	ro := true
 	roles := append(Defaults(looks), store.Role{Tier: Member, Role: "ops", PermissionMode: store.PermAsk, NodeIDs: []string{"n1"}},
@@ -116,7 +116,7 @@ func TestBypassIsDefault(t *testing.T) {
 	for _, r := range roles {
 		got = append(got, r.PermissionMode)
 	}
-	if strings.Join(got, ",") != "bypass,bypass,bypass,ask,bypass,bypass,bypass" {
+	if strings.Join(got, ",") != "bypass,bypass,bypass,ask,bypass,bypass,ask" {
 		t.Fatalf("modes %v", got)
 	}
 	if w := Warnings(roles, nodes()); len(w) != 0 {
@@ -184,10 +184,10 @@ func TestSkillsValidation(t *testing.T) {
 	}
 	known := map[string]bool{"design": true, "docs": true}
 	got := problemPaths(Validate(roles, Context{Nodes: nodes(), Looks: looks, Skills: known}))
-	if got != "roles[0].skills roles[2].skills" {
+	if got != "roles[2].skills" {
 		t.Fatalf("problems %q", got)
 	}
-	roles[0].Skills, roles[2].Skills = nil, []string{"docs"}
+	roles[2].Skills = []string{"docs"}
 	if p := Validate(roles, Context{Nodes: nodes(), Looks: looks, Skills: known}); len(p) != 0 {
 		t.Fatalf("valid skills refused: %v", p)
 	}
@@ -204,10 +204,10 @@ func TestServersValidation(t *testing.T) {
 	}
 	known := map[string]bool{"web": true, "db": true}
 	got := problemPaths(Validate(roles, Context{Nodes: nodes(), Looks: looks, Servers: known}))
-	if got != "roles[1].servers roles[2].servers roles[3].servers" {
+	if got != "roles[2].servers" {
 		t.Fatalf("problems %q", got)
 	}
-	roles[1].Servers, roles[2].Servers, roles[3].Servers = nil, []string{"db", "web"}, nil
+	roles[2].Servers = []string{"db", "web"}
 	if p := Validate(roles, Context{Nodes: nodes(), Looks: looks, Servers: known}); len(p) != 0 {
 		t.Fatalf("valid servers refused: %v", p)
 	}
@@ -456,5 +456,66 @@ func TestYAMLLegacyGate(t *testing.T) {
 	text, err := ToYAML(parsed.Roles, nil)
 	if err != nil || strings.Contains(text, "gate") || strings.Count(text, "read_only: true") != 2 {
 		t.Fatalf("yaml %v\n%s", err, text)
+	}
+}
+
+// TestAnyTierConfigures (#125): every tier, read-only roles included, may set skills, MCP
+// servers, servers, built-in tools, ask, read_only and platform_only; only the coordinator and
+// the lead must stay (exactly one each).
+func TestAnyTierConfigures(t *testing.T) {
+	roles := append(Defaults(looks), store.Role{Tier: Member, Role: "rev", ReadOnly: ptr(true)})
+	for i := range roles {
+		r := &roles[i]
+		r.Skills, r.McpServers, r.Servers = []string{"docs"}, []string{"fs"}, []string{"web"}
+		r.BuiltinTools = store.BuiltinTools{Mode: store.BuiltinAllow, Tools: []string{"Read"}}
+		r.PermissionMode = store.PermAsk
+		r.ReadOnly, r.PlatformOnly = ptr(i%2 == 0), ptr(i%2 == 1)
+	}
+	Normalize(roles, looks)
+	ctx := Context{Nodes: nodes(), Looks: looks, Skills: map[string]bool{"docs": true},
+		McpServers: map[string]bool{"fs": false}, Servers: map[string]bool{"web": true}}
+	if p := Validate(roles, ctx); len(p) != 0 {
+		t.Fatalf("problems %v", p)
+	}
+	for i, r := range roles {
+		if r.PermissionMode != store.PermAsk || *r.ReadOnly != (i%2 == 0) || *r.PlatformOnly != (i%2 == 1) {
+			t.Errorf("%s: %+v", r.Role, r)
+		}
+	}
+	for _, tier := range []string{Coordinator, Lead} {
+		rest := slices.DeleteFunc(slices.Clone(roles), func(r store.Role) bool { return r.Tier == tier })
+		if got := problemPaths(Validate(rest, ctx)); got != "roles" {
+			t.Errorf("without %s: %q", tier, got)
+		}
+	}
+}
+
+// TestTierDefaults: the default coordinator is platform_only and the default lead read_only;
+// Normalize leaves an omitted flag false whatever the tier; YAML omits a tier's default and an
+// export without the flags keeps the tier's default.
+func TestTierDefaults(t *testing.T) {
+	roles := Defaults(looks)
+	if !*roles[0].PlatformOnly || *roles[0].ReadOnly || !*roles[1].ReadOnly || *roles[1].PlatformOnly ||
+		*roles[2].ReadOnly || *roles[2].PlatformOnly {
+		t.Fatalf("defaults %+v", roles)
+	}
+	bare := []store.Role{{Tier: Coordinator, Role: "c"}, {Tier: Lead, Role: "l"}}
+	Normalize(bare, looks)
+	if *bare[0].PlatformOnly || *bare[1].ReadOnly {
+		t.Fatalf("normalize filled tier flags %+v", bare)
+	}
+	text, err := ToYAML(roles, nil)
+	if err != nil || strings.Contains(text, "read_only") || strings.Contains(text, "platform_only") {
+		t.Fatalf("defaults in yaml %v:\n%s", err, text)
+	}
+	back, err := FromYAML(text, nil)
+	if err != nil || !*back.Roles[0].PlatformOnly || !*back.Roles[1].ReadOnly || *back.Roles[2].ReadOnly {
+		t.Fatalf("round trip %+v %v", back.Roles, err)
+	}
+	roles[0].PlatformOnly, roles[1].ReadOnly, roles[2].PlatformOnly = ptr(false), ptr(false), ptr(true)
+	text, _ = ToYAML(roles, nil)
+	back, err = FromYAML(text, nil)
+	if err != nil || *back.Roles[0].PlatformOnly || *back.Roles[1].ReadOnly || !*back.Roles[2].PlatformOnly {
+		t.Fatalf("changed flags lost:\n%s", text)
 	}
 }

@@ -82,7 +82,8 @@ func (c Context) countCheck(count int) check {
 	return check{"count", count < 1, msg.T("人数至少为 1")}
 }
 
-// Normalize fills defaults in place: fixed counts, read_only false when omitted, look from the layout.
+// Normalize fills defaults in place: fixed counts, read_only and platform_only false when
+// omitted, look from the layout.
 func Normalize(roles []store.Role, looks office.Looks) {
 	for i := range roles {
 		normalizeOne(&roles[i], looks)
@@ -98,11 +99,14 @@ func normalizeOne(r *store.Role, looks office.Looks) {
 	if r.Count == 0 {
 		r.Count = 1
 	}
-	if r.PermissionMode == "" || r.PermissionMode == store.PermLegacyAuto || r.Tier != Member {
+	if r.PermissionMode == "" || r.PermissionMode == store.PermLegacyAuto {
 		r.PermissionMode = store.PermBypass
 	}
 	if r.ReadOnly == nil {
 		r.ReadOnly = new(bool)
+	}
+	if r.PlatformOnly == nil {
+		r.PlatformOnly = new(bool)
 	}
 	r.Look = fillLook(r.Look, defaultLook(looks, r.Role, r.Tier))
 	r.Skills = dedupe(r.Skills)
@@ -445,8 +449,6 @@ func skillProblems(path string, r *store.Role, known map[string]bool) []Problem 
 	switch {
 	case len(r.Skills) == 0:
 		return nil
-	case r.Tier == Coordinator:
-		return []Problem{prob(path+".skills", "统筹只能用平台工具，不能加载技能")}
 	case len(r.Skills) > MaxSkills:
 		return []Problem{prob(path+".skills", "一个岗位最多 {n} 个技能", "n", MaxSkills)}
 	}
@@ -461,16 +463,13 @@ func skillProblems(path string, r *store.Role, known map[string]bool) []Problem 
 // MaxMcpServers is how many MCP servers one role may bring.
 const MaxMcpServers = 16
 
-// mcpProblems: the coordinator brings none. Read-only sessions (thread leads, review roles) are
-// given only the reading ones at session open, so a writing server may still be ticked on them
-// (a 多仓库会话's lead writes and gets it).
+// mcpProblems checks the count and that each server exists; which of them a session gets is
+// decided at session open.
 func mcpProblems(path string, r *store.Role, known map[string]bool) []Problem {
 	field := path + ".mcp_servers"
 	switch {
 	case len(r.McpServers) == 0:
 		return nil
-	case r.Tier == Coordinator:
-		return []Problem{prob(field, "统筹只能用平台工具，不能带 MCP 服务器")}
 	case len(r.McpServers) > MaxMcpServers:
 		return []Problem{prob(field, "一个岗位最多 {n} 个 MCP 服务器", "n", MaxMcpServers)}
 	}
@@ -482,19 +481,11 @@ func mcpProblems(path string, r *store.Role, known map[string]bool) []Problem {
 	return nil
 }
 
-// serverProblems: only member roles that are not read-only reach remote servers (the same rule as
-// project grants, store.ServerGrantReason).
+// serverProblems: every ticked server must exist; any role may reach servers.
 func serverProblems(path string, r *store.Role, known map[string]bool) []Problem {
-	field := path + ".servers"
-	if len(r.Servers) == 0 {
-		return nil
-	}
-	if store.ServerGrantReason(r.Tier, r.ReadOnly != nil && *r.ReadOnly) != "" {
-		return []Problem{prob(field, "只有非只读的成员岗位能访问服务器")}
-	}
 	for _, name := range r.Servers {
 		if known != nil && !known[name] {
-			return []Problem{prob(field, "没有这台服务器：{name}", "name", name)}
+			return []Problem{prob(path+".servers", "没有这台服务器：{name}", "name", name)}
 		}
 	}
 	return nil
@@ -565,13 +556,29 @@ func agentTitle(a store.RoleAgent) string {
 	return runtimes.Of(a.Runtime).Title + "（" + a.Model + "）"
 }
 
+// Profile is a role's session profile: read_only and platform_only.
+type Profile struct{ ReadOnly, PlatformOnly bool }
+
+// TierDefaults is the profile a new role of a tier starts with (#125: what the tiers used to force):
+// the coordinator uses platform tools only, the lead is read-only. Any role may change it.
+func TierDefaults(tier string) Profile {
+	return Profile{ReadOnly: tier == Lead, PlatformOnly: tier == Coordinator}
+}
+
+// withTierDefaults gives r its tier's profile.
+func withTierDefaults(r store.Role) store.Role {
+	p := TierDefaults(r.Tier)
+	r.ReadOnly, r.PlatformOnly = ptr(p.ReadOnly), ptr(p.PlatformOnly)
+	return r
+}
+
 // Defaults is the starting team for a user with no templates.
 func Defaults(looks office.Looks) []store.Role {
 	roles := []store.Role{
-		{Tier: Coordinator, Role: "coordinator", Title: "项目统筹", Runtime: Claude,
-			Description: "和你对话，开讨论串，跟进进度"},
-		{Tier: Lead, Role: "lead", Title: "组长", Runtime: Claude,
-			Description: "拆任务、审查、合并、开 PR", CanDelegate: true},
+		withTierDefaults(store.Role{Tier: Coordinator, Role: "coordinator", Title: "项目统筹", Runtime: Claude,
+			Description: "和你对话，开讨论串，跟进进度"}),
+		withTierDefaults(store.Role{Tier: Lead, Role: "lead", Title: "组长", Runtime: Claude,
+			Description: "拆任务、审查、合并、开 PR", CanDelegate: true}),
 		{Tier: Member, Role: "dev", Title: "开发", Runtime: Claude, Count: 2,
 			Description: "改代码、跑测试", Sort: 1},
 	}

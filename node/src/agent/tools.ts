@@ -6,9 +6,9 @@ export function merge(...lists: (readonly string[] | undefined)[]): string[] {
   return [...new Set(lists.flatMap((l) => l ?? []).filter(Boolean))];
 }
 
-/** The tools of the MCP servers marked read_only, pre-approved as mcp__<name>__* (sorted). */
-export function readingTools(servers: Record<string, McpServer> | undefined): string[] {
-  return Object.entries(servers ?? {}).filter(([, s]) => s.read_only === true).map(([name]) => `mcp__${name}__*`).sort();
+/** The tools of the MCP servers marked read_only, or of all of them, pre-approved as mcp__<name>__* (sorted; server approvedTools). */
+export function approvedTools(servers: Record<string, McpServer> | undefined, all: boolean): string[] {
+  return Object.entries(servers ?? {}).filter(([, s]) => all || s.read_only === true).map(([name]) => `mcp__${name}__*`).sort();
 }
 
 /**

@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 860 {
+	if migrations.Latest() != 870 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3438,5 +3438,65 @@ func TestSessionThreadCascadeMigration(t *testing.T) {
 	}
 	if r := rule(); r != "n" {
 		t.Fatalf("down: on delete %q", r)
+	}
+}
+
+// TestRolePlatformOnlyMigration: 00870 adds at_roles.platform_only and makes the implied profiles
+// explicit: coordinators platform_only, leads read_only (templates, project copies, employees'
+// copies, thread snapshots), a session's employee (solo lead) and members untouched; Down drops it.
+func TestRolePlatformOnlyMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 860); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_roles (id, user_id, project_id, tier, role, read_only) VALUES ('r1', 'u1', NULL, 'coordinator', 'coordinator', false),
+			('r2', 'u1', NULL, 'lead', 'lead', false), ('r3', 'u1', NULL, 'member', 'dev', false),
+			('r4', 'u1', NULL, 'member', 'rev', true), ('r5', 'u1', 'p1', 'lead', 'lead', false)`,
+		`INSERT INTO at_employees (id, project_id, name, tier, role, runtime, spec) VALUES
+			('e1', 'p1', 'coordinator', 'coordinator', 'coordinator', 'claude', '{"role":"coordinator"}'),
+			('e2', 'p1', 'lead-1', 'lead', 'lead', 'claude', '{"role":"lead","read_only":false}'),
+			('e3', 'p1', 'solo-1', 'lead', 'solo', 'claude', '{"role":"solo","solo":true}'),
+			('e4', 'p1', 'dev-1', 'member', 'dev', 'claude', '{"role":"dev"}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread'), ('th2', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title, roles_snapshot) VALUES
+			('th1', 'p1', 'u1', 1, 't', '[{"tier":"lead","role":"lead"},{"tier":"member","role":"dev"}]'),
+			('th2', 'p1', 'u1', 2, 't', '[{"tier":"lead","role":"solo","solo":true}]')`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := p.UpTo(ctx, 870); err != nil {
+		t.Fatal(err)
+	}
+	var roles, emps, snap string
+	if err := db.QueryRow(`SELECT string_agg(id || '=' || read_only::text || '/' || platform_only::text, ',' ORDER BY id) FROM at_roles`).Scan(&roles); err != nil ||
+		roles != "r1=false/true,r2=true/false,r3=false/false,r4=true/false,r5=true/false" {
+		t.Fatalf("roles %q %v", roles, err)
+	}
+	if err := db.QueryRow(`SELECT string_agg(name || '=' || COALESCE(spec->>'read_only', '-') || '/' || COALESCE(spec->>'platform_only', '-'), ',' ORDER BY name)
+		FROM at_employees`).Scan(&emps); err != nil ||
+		emps != "coordinator=-/true,dev-1=-/-,lead-1=true/-,solo-1=-/-" {
+		t.Fatalf("employees %q %v", emps, err)
+	}
+	if err := db.QueryRow(`SELECT string_agg((r->>'role') || '=' || COALESCE(r->>'read_only', '-'), ',' ORDER BY t.no, i)
+		FROM at_threads t, jsonb_array_elements(roles_snapshot) WITH ORDINALITY AS e(r, i)`).Scan(&snap); err != nil || snap != "lead=true,dev=-,solo=-" {
+		t.Fatalf("snapshot %q %v", snap, err)
+	}
+	if _, err := p.DownTo(ctx, 860); err != nil {
+		t.Fatal(err)
+	}
+	var cols int
+	if err := db.QueryRow(`SELECT count(*) FROM information_schema.columns WHERE table_name = 'at_roles' AND column_name = 'platform_only'`).Scan(&cols); err != nil || cols != 0 {
+		t.Fatalf("down: platform_only columns %d %v", cols, err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM at_employees WHERE spec ? 'platform_only'`).Scan(&cols); err != nil || cols != 0 {
+		t.Fatalf("down: employees with platform_only %d %v", cols, err)
 	}
 }
