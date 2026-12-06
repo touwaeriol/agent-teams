@@ -21,6 +21,7 @@ import { MODEL_FORMAT_HINT, offersCodex, projectModelStatus, validModel, type Pr
 import { INSTRUCTIONS_MAX } from "@/lib/projectSettings";
 import { toast } from "@/lib/toast";
 import NavButton from "@/components/shell/NavButton.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 
 const router = useRouter();
 const roles = useRoles();
@@ -67,12 +68,13 @@ const chips = computed(() => teamChips(roles.data.value?.roles ?? []));
 </script>
 
 <template>
+  <ScrollPage :title="$t('新建项目')">
   <main class="px-4 pb-14 pt-4 sm:px-8 sm:pt-10">
     <form class="mx-auto flex max-w-[760px] flex-col gap-6" @submit.prevent="submit">
       <div class="flex items-start gap-1">
-        <NavButton />
+        <NavButton class="single:hidden" />
         <div class="flex flex-col gap-1.5">
-          <h1 class="text-2xl font-semibold">{{ $t("新建项目") }}</h1>
+          <h1 class="text-2xl font-semibold single:hidden">{{ $t("新建项目") }}</h1>
           <p class="text-[13px] leading-[22px] text-muted-foreground">{{ $t("项目是入口：你和项目统筹聊需求，统筹开讨论串，组长带成员在仓库里完成。") }}</p>
         </div>
       </div>
@@ -131,4 +133,5 @@ const chips = computed(() => teamChips(roles.data.value?.roles ?? []));
       </div>
     </form>
   </main>
+  </ScrollPage>
 </template>

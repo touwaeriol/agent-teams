@@ -6,6 +6,7 @@ import { $t } from "@/i18n";
  * to that message (the link under a forwarded copy in a thread chat), ?card=<id> to a card.
  */
 import { computed } from "vue";
+import { useRoute } from "vue-router";
 import { useQuestions } from "@/api/queries";
 import type { CoordinatorView, QuestionView, ThreadView } from "@/api/views";
 import Chat from "@/components/app/Chat.vue";
@@ -24,8 +25,10 @@ const questions = useQuestions(cid);
 const inserts = computed(() => (cid.value ? chatQuestions(questions.data.value).map((q: QuestionView) => ({ key: q.id, at: q.created_at, question: q })) : []));
 const selecting = computed(() => isSelecting(cid.value));
 
-// ?msg=<id> and ?card=<id>: scroll there once the chat is loaded, then drop the query.
-useJumpQuery(cid, { messages: true });
+// ?msg=<id> and ?card=<id>: scroll there once the chat is loaded, then drop the query. With a
+// thread open beside it (/threads/:no) ?msg= is the thread's message, so ThreadChat takes it.
+const route = useRoute();
+useJumpQuery(cid, { messages: () => !route.params.no });
 </script>
 
 <template>

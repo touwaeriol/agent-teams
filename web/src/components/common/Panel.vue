@@ -20,7 +20,7 @@ withDefaults(
 </script>
 
 <template>
-  <component :is="as" :aria-label="label" :data-tone="tone === 'default' ? undefined : tone" :class="cn('at-card flex flex-col rounded-xl border bg-panel', PAD[padding], TONE[tone], $props.class)">
+  <component :is="as" :aria-label="label" :data-tone="tone === 'default' ? undefined : tone" :class="cn('at-card flex min-w-0 flex-col rounded-xl border bg-panel', PAD[padding], TONE[tone], $props.class)">
     <div v-if="title || $slots.title || $slots.action" class="flex flex-wrap items-start justify-between gap-2">
       <div class="flex min-w-0 flex-col gap-1">
         <h2 v-if="title || $slots.title" class="at-card-title flex items-center gap-2 text-[15px] font-semibold [&_svg]:size-4 [&_svg]:text-muted-foreground">

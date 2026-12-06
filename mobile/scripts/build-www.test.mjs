@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { build, buildInfo, withAppViewport, withHost, withSpaHost } from "./build-www.mjs";
 
 test("withHost adds the missing host scripts right before the page script", () => {
@@ -35,7 +38,20 @@ test("buildInfo records the version", () => {
 });
 
 test("build bundles the Vue SPA as index.html and keeps connect/offline/settings pages alongside", () => {
-  build();
+  const defaultDist = new URL("../../web/dist/", import.meta.url);
+  let fixture = null;
+  if (!existsSync(new URL("index.html", defaultDist))) {
+    fixture = mkdtempSync(join(tmpdir(), "agent-teams-web-dist-"));
+    writeFileSync(
+      join(fixture, "index.html"),
+      '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" /><script type="module" crossorigin src="/assets/index.js"></script></head><body><div id="app"></div></body></html>',
+    );
+  }
+  try {
+    build(fixture ? pathToFileURL(`${fixture}/`) : undefined);
+  } finally {
+    if (fixture) rmSync(fixture, { recursive: true, force: true });
+  }
   const www = new URL("../www/", import.meta.url);
   const spa = readFileSync(new URL("index.html", www), "utf8");
   assert.ok(spa.indexOf('src="/servers.js"') < spa.indexOf('src="/host.js"'));

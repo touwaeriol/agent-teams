@@ -14,10 +14,10 @@ import { cn } from "@/lib/utils";
 import NavButton from "./NavButton.vue";
 
 defineOptions({ inheritAttrs: false });
-const props = defineProps<{ title?: string; large?: boolean }>();
+const props = defineProps<{ title?: string; large?: boolean; scroller?: HTMLElement | null; bodyLargeTitle?: boolean }>();
 const android = usePlatform().platform === "android";
 const bar = ref<HTMLElement | null>(null);
-const top = useScrollTop(bar, () => props.large === true);
+const top = useScrollTop(bar, () => props.large === true, () => props.scroller);
 const state = computed(() => largeTitleAt(top.value));
 const collapsed = computed(() => !props.large || state.value.progress >= 1);
 const BAR = "hidden shrink-0 items-center gap-2 px-2.5 single:flex";
@@ -40,7 +40,8 @@ useStatusTone(bar, tone, useSubtreeActive());
       cn(
         BAR,
         android ? 'h-16' : 'h-14',
-        large && 'sticky top-0 z-20 transition-colors duration-150',
+        'sticky top-0 z-20',
+        large && 'transition-colors duration-150',
         collapsed ? 'border-b border-[#EFEDE8] dark:border-border' : 'border-b border-transparent',
         TONE[tone],
       )
@@ -57,8 +58,8 @@ useStatusTone(bar, tone, useSubtreeActive());
     <div class="flex shrink-0 items-center gap-1.5"><slot name="right" /></div>
   </header>
   <h1
-    v-if="large && title"
-    :class="cn('hidden origin-left truncate px-4 pb-2 font-bold single:block', android ? 'text-[28px] leading-9' : 'text-[34px] leading-[41px]')"
+    v-if="large && title && !bodyLargeTitle"
+    :class="cn('hidden shrink-0 origin-left truncate px-4 pb-2 font-bold single:block', android ? 'text-[28px] leading-9' : 'text-[34px] leading-[41px]')"
     :style="state.scale !== 1 ? { transform: `scale(${state.scale})` } : undefined"
     data-large-title
   >

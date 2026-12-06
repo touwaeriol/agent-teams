@@ -41,7 +41,7 @@ const tab = (id: ThreadViewId) => cn("h-9 border-b-2 px-2 text-[13px]", props.vi
           <button v-for="[id, label] in THREAD_VIEWS" :key="id" type="button" :aria-pressed="view === id" :class="tab(id)" @click="emit('view', id)">{{ label }}</button>
         </nav>
       </div>
-      <div class="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+      <div class="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden overscroll-y-contain px-5 py-4">
         <AgentsView v-if="view === 'agents'" :thread="thread" :focus="focusAgent" @focused="emit('focused')" />
         <DeliverablesView v-else-if="view === 'deliverables'" :pid="pid" :thread="thread" />
         <MembersView v-else-if="view === 'members'" :thread="thread" />

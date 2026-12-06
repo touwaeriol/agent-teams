@@ -322,7 +322,7 @@ const TABS = computed<{ id: RunDrawerTab; label: string; count?: number }[]>(() 
     </div>
 
     <!-- Scrollable tab content -->
-    <div class="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+    <div class="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden overscroll-y-contain p-4">
       <!-- TAB 1: TIMELINE -->
       <template v-if="tab === 'timeline'">
         <div v-if="openQuestion && pid" class="rounded-xl border border-[hsl(var(--warn)/0.45)] bg-background p-3">

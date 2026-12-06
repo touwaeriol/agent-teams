@@ -12,7 +12,7 @@ import type { McpServerView, SkillFile, SkillView } from "@/api/views";
 import FolderButton from "@/components/app/library/FolderButton.vue";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import Loading from "@/components/common/Loading.vue";
-import NavBar from "@/components/shell/NavBar.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { cn } from "@/lib/utils";
 import IconPicker from "./capabilities/IconPicker.vue";
 import ItemRow, { type RowCommand } from "./capabilities/ItemRow.vue";
@@ -74,7 +74,7 @@ function openMcp(m: McpServerView | null) {
 </script>
 
 <template>
-  <NavBar :title="$t('技能与 MCP')" />
+  <ScrollPage :title="$t('技能与 MCP')">
   <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-9">
     <div class="flex w-full flex-col gap-6">
       <header class="flex flex-wrap items-end gap-3">
@@ -89,9 +89,9 @@ function openMcp(m: McpServerView | null) {
       </header>
 
       <div class="flex flex-wrap items-center gap-2.5">
-        <label class="flex h-9 flex-1 basis-64 items-center gap-2 rounded-[10px] bg-raised px-3 text-[13px] text-muted-foreground">
-          <Search class="size-4" />
-          <input v-model="query" :placeholder="$t('筛选技能和 MCP')" :aria-label="$t('筛选技能和 MCP')" class="flex-1 bg-transparent text-foreground outline-none" />
+        <label class="flex h-9 min-w-0 flex-1 basis-64 items-center gap-2 rounded-[10px] bg-raised px-3 text-[13px] text-muted-foreground">
+          <Search class="size-4 shrink-0" />
+          <input v-model="query" :placeholder="$t('筛选技能和 MCP')" :aria-label="$t('筛选技能和 MCP')" class="min-w-0 flex-1 bg-transparent text-foreground outline-none" />
         </label>
         <div role="tablist" class="inline-flex gap-0.5 rounded-[10px] bg-raised p-[3px]">
           <button
@@ -140,4 +140,5 @@ function openMcp(m: McpServerView | null) {
       @confirm="removing && remove.mutate(removing)"
     />
   </main>
+  </ScrollPage>
 </template>

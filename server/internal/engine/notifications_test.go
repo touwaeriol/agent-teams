@@ -288,3 +288,84 @@ func TestNotificationDeviceGoesWithSession(t *testing.T) {
 		t.Fatalf("devices after sign-out %d", n)
 	}
 }
+
+// TestNotifyUserWithdrawn (#135): the coordinator's notify_user links to its message on the project
+// page and the user's reply there withdraws it; a lead's is withdrawn by the user's words forwarded
+// into the thread or said to a member, and goes away as soon as its thread ends, on every device.
+func TestNotifyUserWithdrawn(t *testing.T) {
+	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Notify.CoalesceWindow = 50 * time.Millisecond })
+	tm := teamIn(t, w)
+	sink := newWebPushSink(t)
+	w.e.Notify.HTTP = sink.srv.Client()
+	tm.b.must(200, "POST", "/api/me/push-devices", map[string]any{"platform": "web", "web_push": sink.subscription()}, nil)
+
+	var coord struct {
+		ConversationID string `json:"conversation_id"`
+	}
+	tm.b.must(200, "GET", "/api/projects/"+tm.projectID+"/coordinator", nil, &coord)
+	tm.b.must(202, "POST", "/api/conversations/"+coord.ConversationID+"/messages", map[string]any{"content": "接下来做什么？"}, nil)
+	coordinator, _ := expectOpen(t, w, tm.n, "coordinator")
+	coordinator.mustCall("notify_user", map[string]any{"text": "先做登录还是先做支付？", "summary": "定优先级"})
+	n := tm.nextNote(t, 0, notify.OpSend)
+	if n.Kind != notify.KindAIRequest || n.Tag != "conv:"+coord.ConversationID || n.ThreadNo != nil ||
+		!strings.HasPrefix(n.URL, "/projects/"+tm.projectID+"?msg=") {
+		t.Fatalf("coordinator notify_user %+v", n)
+	}
+	seen := len(tm.notes(t))
+	var reply struct {
+		ID int64 `json:"id"`
+	}
+	tm.b.must(202, "POST", "/api/conversations/"+coord.ConversationID+"/messages", map[string]any{"content": "先做登录"}, &reply)
+	if d := tm.nextNote(t, seen, notify.OpDismiss); d.Tag != n.Tag {
+		t.Fatalf("coordinator reply dismiss %+v", d)
+	}
+
+	// The user's words reaching the thread another way than its chat box answer the lead too:
+	// forwarded from the project chat, or said straight to it (POST /members/{name}/message).
+	threadTag := "conv:" + tm.thread.ID
+	for _, say := range []func(){
+		func() {
+			tm.b.must(200, "POST", "/api/conversations/"+coord.ConversationID+"/forward", map[string]any{"message_ids": []int64{reply.ID}, "thread_no": tm.thread.No}, nil)
+		},
+		func() {
+			tm.b.must(202, "POST", "/api/threads/"+tm.thread.ID+"/members/lead-1/message", map[string]any{"content": "按这个拆"}, nil)
+		},
+	} {
+		seen = len(tm.notes(t))
+		tm.lead.mustCall("notify_user", map[string]any{"text": "这样拆可以吗？"})
+		if n := tm.nextNote(t, seen, notify.OpSend); n.Tag != threadTag {
+			t.Fatalf("lead notify_user %+v", n)
+		}
+		seen = len(tm.notes(t))
+		say()
+		if d := tm.nextNote(t, seen, notify.OpDismiss); d.Tag != threadTag {
+			t.Fatalf("dismiss %+v", d)
+		}
+	}
+
+	seen = len(tm.notes(t))
+	tm.lead.mustCall("notify_user", map[string]any{"text": "要不要顺手升级依赖？", "summary": "升级依赖"})
+	n = tm.nextNote(t, seen, notify.OpSend)
+	if n.Tag != "conv:"+tm.thread.ID || !strings.Contains(n.URL, "/threads/"+itoa(tm.thread.No)+"?msg=") {
+		t.Fatalf("lead notify_user %+v", n)
+	}
+	seen = len(tm.notes(t))
+	tm.inTx(t, func(tx *core.Tx) error {
+		th, err := core.ThreadByID(tm.w.ctx, tx, tm.thread.ID)
+		if err != nil {
+			return err
+		}
+		return w.e.Orch.SetStatus(tm.w.ctx, tx, th, "done", "")
+	})
+	if d := tm.nextNote(t, seen, notify.OpDismiss); d.Tag != n.Tag || d.UnreadTotal != 0 {
+		t.Fatalf("thread done dismiss %+v", d)
+	}
+	if s := tm.itemStatuses(t); strings.Contains(s, "ai_request=sent") {
+		t.Fatalf("items after the thread ended: %s", s)
+	}
+	// Pushes go out concurrently and a send whose request was already answered is dropped, so only
+	// the withdrawals are counted.
+	eventually(t, "push withdrawn on every device", func() bool {
+		return strings.Count(strings.Join(sink.ops(), ","), notify.OpDismiss) == 4
+	})
+}

@@ -77,4 +77,6 @@ openssl pkcs12 -export -inkey signing.key -in distribution.pem -out ios-dist.p12
 base64 -w0 ios-dist.p12   # → IOS_DIST_P12
 ```
 
+推送通知：Apple Developer 里这个 App ID 要勾上 `Push Notifications`，勾完重新生成描述文件并更新 `IOS_PROVISION_PROFILE`，否则带 `aps-environment` 的包签不过或收不到推送。服务端的 APNs `.p8` 密钥（Team ID、Key ID、Bundle ID）在网页「管理后台 → 平台设置」里配置。
+
 App Store Connect 里要先建好这个 Bundle ID 的 App 记录，否则上传报找不到 App。Info.plist 写了 `ITSAppUsesNonExemptEncryption = false`（只用系统 HTTPS），TestFlight 不再每个 build 问出口合规。

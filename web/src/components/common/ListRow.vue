@@ -82,7 +82,7 @@ const showChevron = computed(() => ios && (props.chevron ?? Boolean(props.to)));
 .at-row-body { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; align-self: stretch; justify-content: center; padding: 10px 0; }
 .at-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; line-height: 1.35; }
 .at-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; line-height: 1.35; color: hsl(var(--muted-foreground)); }
-.at-row-value { flex: none; white-space: nowrap; font-size: 0.9375rem; color: hsl(var(--muted-foreground)); }
+.at-row-value { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9375rem; color: hsl(var(--muted-foreground)); }
 .at-row-chev { flex: none; width: 1em; height: 1em; stroke-width: 2.4; color: hsl(var(--muted-foreground)); opacity: 0.6; }
 .at-row.is-dim > * { opacity: 0.55; }
 .at-row.is-danger { color: hsl(var(--bad)); }

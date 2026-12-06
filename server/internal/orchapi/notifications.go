@@ -3,7 +3,6 @@ package orchapi
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -183,7 +182,7 @@ func (a *API) putAdminPush(ctx context.Context, in *pushAdminInput) (*pushAdminO
 		return nil, notifyErr(err, "private_key_p8")
 	}
 	b := in.Body
-	httpapi.Audit(ctx, a.e.Store, slog.Default(), u.ID, "push_settings_change", "setting", notify.APNsKey, map[string]any{
+	httpapi.Audit(ctx, a.e.Store, a.e.Logger(), u.ID, "push_settings_change", "setting", notify.APNsKey, map[string]any{
 		"apns_enabled": b.APNsEnabled, "team_id": b.TeamID, "key_id": b.KeyID, "bundle_id": b.BundleID, "default_env": v.DefaultEnv,
 		"key_changed": b.PrivateKeyP8 != "", "key_cleared": b.ClearKey})
 	return &pushAdminOutput{Body: v}, nil

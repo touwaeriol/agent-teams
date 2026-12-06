@@ -20,7 +20,7 @@ import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
 import SegmentedTabs from "@/components/common/SegmentedTabs.vue";
-import NavBar from "@/components/shell/NavBar.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { useNow } from "@/lib/useNow";
 import OfficeLiveTab from "./office/OfficeLiveTab.vue";
 import OfficeRolesTab from "./office/OfficeRolesTab.vue";
@@ -118,9 +118,7 @@ function jumpToRole(defName: string) {
 </script>
 
 <template>
-  <div class="flex min-h-full flex-col bg-background text-foreground">
-    <NavBar :title="$t('办公室')" />
-
+  <ScrollPage :title="$t('办公室')" class="bg-background text-foreground">
     <EmptyState v-if="snapshot.error.value" class="flex-1" :title="$t('办公室打不开')" :description="errorText(snapshot.error.value)" />
     <Loading v-else-if="!snapshot.data.value || !project.data.value" class="flex-1" />
 
@@ -128,8 +126,8 @@ function jumpToRole(defName: string) {
       <!-- Top page bar -->
       <header class="border-b bg-panel px-4 py-3 sm:px-6">
         <div class="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <RouterLink :to="`/projects/${pid}/overview`" class="text-[13px] text-muted-foreground hover:text-foreground">
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <RouterLink :to="`/projects/${pid}/overview`" class="max-w-full truncate text-[13px] text-muted-foreground hover:text-foreground">
               {{ project.data.value.name }}
             </RouterLink>
             <span class="text-muted-foreground/60">/</span>
@@ -145,12 +143,12 @@ function jumpToRole(defName: string) {
             </span>
           </div>
 
-          <SegmentedTabs v-model="mainTab" :items="tabItems" :aria-label="$t('办公室主视图')" />
+          <SegmentedTabs v-model="mainTab" :items="tabItems" :aria-label="$t('办公室主视图')" class="min-w-0 max-w-full" />
         </div>
       </header>
 
       <!-- Main content container -->
-      <main class="mx-auto flex w-full max-w-[1240px] flex-1 flex-col px-4 pb-12 pt-4 sm:px-6">
+      <main class="mx-auto flex w-full min-w-0 max-w-[1240px] flex-1 flex-col px-4 pb-12 pt-4 sm:px-6">
         <OfficeLiveTab
           v-if="mainTab === 'live'"
           v-model:focus-thread="focusThread"
@@ -249,5 +247,5 @@ function jumpToRole(defName: string) {
         @confirm="confirmCancel"
       />
     </template>
-  </div>
+  </ScrollPage>
 </template>

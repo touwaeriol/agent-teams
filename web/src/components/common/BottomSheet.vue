@@ -263,6 +263,7 @@ defineExpose({ close });
 .at-sheet-body {
   flex: 1 1 auto;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 max(16px, var(--safe-right)) 16px max(16px, var(--safe-left));

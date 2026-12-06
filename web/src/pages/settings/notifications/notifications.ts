@@ -7,7 +7,9 @@ import type { DevicePermission } from "@/lib/pushDevice";
 
 export const DEVICE_LABEL = (): Record<DeviceKind, string> => ({ ios: $t("iOS App"), desktop: $t("桌面客户端"), web: $t("网页浏览器") });
 
-export const PLATFORM_LABEL = (): Record<PushPlatform, string> => ({ ios: "iOS", desktop: $t("桌面"), web: $t("网页"), android: "Android" });
+/** By platform; a device row's platform is a plain string, so an unknown one finds nothing. */
+export const PLATFORM_LABEL = (): Partial<Record<string, string>> =>
+  ({ ios: "iOS", desktop: $t("桌面"), web: $t("网页"), android: "Android" }) satisfies Record<PushPlatform, string>;
 
 export const TYPE_ROWS = (): { key: NotificationKind; label: string; hint: string }[] => [
   { key: "question", label: $t("提问卡片"), hint: $t("员工或组长通过提问卡请你做决定时") },
@@ -74,4 +76,5 @@ export function zoneOptions(saved: string, browser = browserZone()): string[] {
 }
 
 /** Mutes or unmutes one project in the list. */
-export const toggleMuted = (list: string[], pid: string, muted: boolean): string[] => (muted ? [...new Set([...list, pid])] : list.filter((x) => x !== pid));
+export const toggleMuted = (list: string[] | null, pid: string, muted: boolean): string[] =>
+  muted ? [...new Set([...(list ?? []), pid])] : (list ?? []).filter((x) => x !== pid);

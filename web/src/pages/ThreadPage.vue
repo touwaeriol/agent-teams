@@ -67,7 +67,7 @@ const expand = computed(() => (wide.value && thread.value ? { to: threadPath(pid
 </script>
 
 <template>
-  <div v-if="isLoading || !thread" class="flex h-full min-h-0 flex-col">
+  <div v-if="isLoading || !thread" class="flex h-full min-h-0 flex-col overflow-hidden">
     <NavBar />
     <Loading v-if="isLoading" class="min-h-0 flex-1" />
     <EmptyState v-else :title="$t('找不到讨论串 #{no}', { no })" :description="$t('它可能已被归档或删除。')">
@@ -78,7 +78,7 @@ const expand = computed(() => (wide.value && thread.value ? { to: threadPath(pid
       </template>
     </EmptyState>
   </div>
-  <div v-else class="flex h-full min-h-0 flex-col bg-panel">
+  <div v-else class="flex h-full min-h-0 flex-col overflow-hidden bg-panel">
     <ThreadDetail :key="thread.id" :pid="pid" :thread="thread" :view="active ? view : null" :expand="expand" :nav="nav" layout="page" :closable="wide" @view="(v) => (view = v)" @back="toList" @close="home" />
   </div>
 </template>

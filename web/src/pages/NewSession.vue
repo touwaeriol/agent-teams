@@ -134,9 +134,9 @@ const reposText = computed(() => (branch.value.trim() ? `${reposLabel(repos.valu
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col bg-panel">
+  <div class="flex h-full min-h-0 flex-col overflow-hidden bg-panel">
     <NavBar><h1 class="truncate text-[15px] font-semibold">{{ $t("新建会话") }}</h1></NavBar>
-    <div class="flex flex-1 items-center justify-center px-6 text-center">
+    <div class="flex min-h-0 flex-1 items-center justify-center overflow-hidden px-6 text-center">
       <p class="text-[15px] text-muted-foreground" data-testid="new-session-hint">{{ $t("要做点什么？可以选仓库，也可以不选，员工直接在节点上的本地文件夹里干。") }}</p>
     </div>
     <form class="mx-auto w-full max-w-[780px] shrink-0 px-4 pb-6" data-testid="new-session" @submit.prevent="submit">

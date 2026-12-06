@@ -38,7 +38,7 @@ watch(doc, async (d) => {
 </script>
 
 <template>
-  <div class="min-h-full bg-background px-4 py-6 sm:px-6 sm:py-10">
+  <div class="h-full overflow-y-auto overflow-x-hidden overscroll-y-contain bg-background px-4 py-6 sm:px-6 sm:py-10">
     <EmptyState v-if="error" class="mx-auto max-w-[820px]" :title="$t('文档加载失败')" :description="$t('刷新页面重试。')" />
     <Loading v-else-if="!doc" class="h-full" />
     <div v-else class="mx-auto flex max-w-[1100px] flex-col gap-6 lg:flex-row-reverse lg:items-start">
