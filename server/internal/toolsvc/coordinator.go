@@ -199,10 +199,6 @@ func (s *Service) statusOf(ctx context.Context, tx *core.Tx, t core.Thread) (pro
 	if v.LeadLast != nil {
 		out.LeadLastReply = &v.LeadLast.Text
 	}
-	merges, err := core.MergeQueue(ctx, tx, t.ID, true)
-	if err != nil {
-		return out, core.ThreadPhase{}, err
-	}
 	acts, err := core.ThreadActivity(ctx, tx, t.ID, 0, 10)
 	if err != nil {
 		return out, core.ThreadPhase{}, err
@@ -210,7 +206,7 @@ func (s *Service) statusOf(ctx context.Context, tx *core.Tx, t core.Thread) (pro
 	for _, a := range acts {
 		out.Recent = append(out.Recent, a.Employee+": "+a.Text)
 	}
-	return out, core.PhaseOf(v, len(merges)), nil
+	return out, core.PhaseOf(v), nil
 }
 
 func statusText(r protocol.ThreadStatusResult, phase core.ThreadPhase) string {

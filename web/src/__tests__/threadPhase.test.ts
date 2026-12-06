@@ -20,6 +20,7 @@ const GROUP_OF_KIND: Record<ThreadKind, ListGroupId> = {
   wait: "waiting",
   review: "waiting",
   doing: "active",
+  idle: "active",
   queued: "active",
   paused: "idle",
   done: "done",
@@ -75,11 +76,18 @@ const CASES: [string, ThreadView, { phase: string; group: ListGroupId; label: st
   ["lead waiting on others", thread(1, { members: [person("lead-1", "waiting")], lead_last: replied }), { phase: "lead_waiting", group: "active", label: "进行中" }],
   ["lead asked the coordinator (no card for the user)", thread(1, { members: [person("lead-1", "raising_hand")], lead_last: replied }), { phase: "lead_waiting", group: "active", label: "进行中" }],
   ["sub-agents still running after the lead's turn", thread(1, { members: [leadIdle], counts: counts({ runs_open: 2 }), lead_last: replied }), { phase: "runs", group: "active", label: "进行中" }],
+  ["merge_branch waiting on CI", thread(1, { members: [leadIdle], counts: counts({ merges_open: 1 }), lead_last: replied }), { phase: "merging", group: "active", label: "进行中" }],
+  ["lead has a scheduled wake-up", thread(1, { members: [leadIdle], counts: counts({ schedules_open: 1 }), lead_last: replied }), { phase: "scheduled", group: "active", label: "进行中" }],
+  [
+    "open card wins over runs, merges and wake-ups",
+    thread(1, { members: [leadIdle], counts: counts({ questions_open: 1, waiting: 1, runs_open: 1, merges_open: 1, schedules_open: 1 }), lead_last: replied }),
+    { phase: "asking", group: "waiting", label: "等你处理" },
+  ],
   ["tasks claimed / in review / merging", thread(1, { members: [leadIdle, person("dev-1", "waiting")], counts: counts({ tasks_total: 3, tasks_open: 3 }), lead_last: replied }), { phase: "tasks", group: "active", label: "进行中" }],
   [
-    "lead replied, nothing left (#20)",
+    "lead finished round, nothing running (#132)",
     thread(20, { members: [leadIdle, person("dev-1", "idle")], counts: counts({ tasks_total: 3, tasks_done: 2, tasks_open: 0 }), lead_last: { text: "改好了，你看看", at: "" } }),
-    { phase: "replied", group: "waiting", label: "等你处理" },
+    { phase: "idle", group: "active", label: "等组长收尾" },
   ],
   // Sessions (#53): a finished round is 已完成, not 等你处理; the user's 已解决 (done) reads 已解决.
   ["session replied and stopped", thread(1, { solo: true, members: [leadIdle], lead_last: replied }), { phase: "finished", group: "done", label: "已完成" }],
@@ -118,21 +126,26 @@ describe("threadPhase", () => {
     expect(threadLook(thread(1, { status: "done" })).label).toBe("已完成");
   });
 
-  it("the #20 screenshot: running, lead idle, nothing left — list, bottom line and cards all say 等你处理", () => {
+  it("running, lead idle, nothing running (#132): stays in 进行中 as 等组长收尾 with a quiet mark, never 等你处理", () => {
     const t = thread(20, { status: "running", members: [leadIdle], counts: counts({ tasks_total: 1, tasks_done: 1, tasks_open: 0 }), lead_last: { text: "改好了", at: "" } });
     const v = everywhere(t);
-    expect(v.groupLabel).toBe("等你处理");
-    expect(v.rowMark).toBe("wait");
-    expect(v.headerLabel).toBe("等你处理");
-    expect(v.card).toBe("等你处理");
-    expect(markTone(t)).toBe(INK.wait);
+    expect(v.group).toBe("active");
+    expect(v.groupLabel).toBe("进行中");
+    expect(v.rowMark).toBe("idle");
+    expect(v.headerLabel).toBe("等组长收尾");
+    expect(v.card).toBe("等组长收尾");
+    expect(markTone(t)).toBe(INK.gray);
     expect(threadLook(t).spin).toBeFalsy();
-    expect(v.typing).toEqual({ text: "组长已回复，等你回复", spin: false });
-    expect(v.line).toBe("组长已回复：改好了");
-    expect(JSON.stringify(v)).not.toContain("讨论串进行中");
+    expect(v.typing).toEqual({ text: "组长这一轮结束了，没有在跑的事", spin: false });
+    expect(v.line).toBe("组长这一轮结束了，没有在跑的事");
+    // Older servers omit schedules_open and merges_open: treated as 0.
+    const legacy = counts({});
+    delete legacy.schedules_open;
+    delete legacy.merges_open;
+    expect(threadPhase(thread(20, { status: "running", members: [leadIdle], counts: legacy, lead_last: replied })).id).toBe("idle");
   });
 
-  it("by the lead's own state when nothing else is going: the bottom line, the row line and the group agree", () => {
+  it("by the lead's own state and open signals: the bottom line, the row line and the group agree", () => {
     const at = (state: string, lead_last: ThreadView["lead_last"] = replied) => thread(1, { members: [person("lead-1", state)], lead_last });
     const expectAll = (t: ThreadView, group: ListGroupId, text: string, spin: boolean) => {
       const v = everywhere(t);
@@ -140,7 +153,6 @@ describe("threadPhase", () => {
       expect(v.typing).toEqual({ text, spin });
       expect(v.line).toBe(text.replace(/…$/, ""));
       expect(v.kindGroup).toBe(group);
-      expect(JSON.stringify(v)).not.toContain("组长已回复");
     };
     expectAll(at("queued"), "active", "等组长上线（节点工位已满，排队中）", true);
     // No node has the lead's runtime logged in (#42): waits on the user with the server's reason, like core/phase.go.
@@ -150,13 +162,16 @@ describe("threadPhase", () => {
     expectAll(at("offline"), "waiting", "组长离线：节点不在线，节点上线后才能继续", false);
     expectAll(at("broken"), "waiting", "组长的会话出错了，需要你看一下", false);
     expectAll(at("waiting"), "active", "组长在等别人回复", true);
-    // A new thread: the list says what the detail page says (组长正在阅读任务), never 组长已回复.
+    // A new thread: the list says what the detail page says (组长正在阅读任务).
     expectAll(at("idle", null), "active", "组长正在阅读任务…", true);
     expectAll(thread(1, { lead_last: null }), "active", "组长正在阅读任务…", true);
-    // Open tasks in any unfinished state: 等成员处理任务.
+    // Open tasks, sub-agents, merges and scheduled wake-ups all keep it 进行中.
     expectAll(thread(1, { members: [person("lead-1", "idle")], counts: counts({ tasks_open: 1 }), lead_last: replied }), "active", "等成员处理任务", true);
-    // Once the lead spoke and is idle: the #20 case stays 等你处理.
-    expect(everywhere(at("idle")).typing).toEqual({ text: "组长已回复，等你回复", spin: false });
+    expectAll(thread(1, { members: [person("lead-1", "idle")], counts: counts({ runs_open: 2 }), lead_last: replied }), "active", "等子代理完成（2 个在跑）", true);
+    expectAll(thread(1, { members: [person("lead-1", "idle")], counts: counts({ merges_open: 1 }), lead_last: replied }), "active", "等 CI / 合并", true);
+    expectAll(thread(1, { members: [person("lead-1", "idle")], counts: counts({ schedules_open: 1 }), lead_last: replied }), "active", "组长在等定时唤醒", true);
+    // Once the lead spoke and nothing is running: 等组长收尾 in active, without a spinner.
+    expectAll(at("idle"), "active", "组长这一轮结束了，没有在跑的事", false);
   });
 
   it("an open card the caller knows about (not yet in counts) also makes it 等你处理", () => {
@@ -173,7 +188,9 @@ describe("threadPhase", () => {
     expect(threadPhase(thread(1, { counts: counts({ tasks_open: 1 }) })).note).toBe("等成员处理任务");
     expect(threadPhase(thread(1, { status: "review", merge_policy: "pr", counts: counts({ tasks_open: 1, runs_open: 2 }) })).note).toBe("等检查通过，还有 1 个小任务、2 个子代理没结束");
     expect(threadPhase(thread(1, { counts: counts({ runs_open: 2 }), lead_last: replied })).note).toBe("等子代理完成（2 个在跑）");
-    expect(threadPhase(thread(1, { lead_last: { text: "好了", at: "" } })).note).toBe("组长已回复，等你回复");
+    expect(threadPhase(thread(1, { counts: counts({ merges_open: 1 }), lead_last: replied })).note).toBe("等 CI / 合并");
+    expect(threadPhase(thread(1, { counts: counts({ schedules_open: 1 }), lead_last: replied })).note).toBe("组长在等定时唤醒");
+    expect(threadPhase(thread(1, { lead_last: { text: "好了", at: "" } })).note).toBe("组长这一轮结束了，没有在跑的事");
     expect(threadPhase(thread(1)).note).toBe("组长正在阅读任务");
     expect(threadPhase(thread(1, { status: "queued", queue_position: 2 })).note).toBe("排队中，前面还有 2 个");
     expect(threadPhase(thread(1, { status: "paused", pause_reason: "rate_limit" })).note).toBe("Claude 使用限额用完，已暂停");
@@ -209,7 +226,7 @@ describe("threadPhase", () => {
 
   it("without finish_ready_at nothing changes", () => {
     for (const finish_ready_at of [null, undefined]) {
-      expect(threadPhase(thread(1, { finish_ready_at, lead_last: replied, members: [leadIdle] })).id).toBe("replied");
+      expect(threadPhase(thread(1, { finish_ready_at, lead_last: replied, members: [leadIdle] })).id).toBe("idle");
       expect(threadPhase(thread(1, { finish_ready_at, status: "waiting" })).id).toBe("asking");
       expect(threadPhase(thread(1, { finish_ready_at, status: "review", merge_policy: "pr" })).id).toBe("checks");
     }

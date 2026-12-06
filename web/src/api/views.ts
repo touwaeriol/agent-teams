@@ -152,6 +152,10 @@ export interface ThreadCounts {
   tasks_open?: number;
   /** Sub-agent runs not in a final state (queued, starting, running or interrupted); older servers leave it out. */
   runs_open?: number;
+  /** Active, enabled schedules targeting the thread's lead; older servers leave it out. */
+  schedules_open?: number;
+  /** Merge queue entries still running or waiting on CI; older servers leave it out. */
+  merges_open?: number;
   main_total: number;
   main_done: number;
   /** Deliverables the thread published (older servers leave it out). */
