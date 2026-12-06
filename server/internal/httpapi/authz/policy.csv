@@ -98,7 +98,13 @@ p, user, /api/me/memory, GET
 p, user, /api/me/memory/:name, GET
 p, user, /api/me/memory/:name, PUT
 p, user, /api/me/memory/:name, DELETE
+p, user, /api/me/notifications, GET
+p, user, /api/me/notifications, PUT
+p, user, /api/me/notifications/test, POST
 p, user, /api/me/password, POST
+p, user, /api/me/push-devices, GET
+p, user, /api/me/push-devices, POST
+p, user, /api/me/push-devices/:id, DELETE
 p, user, /api/me/scheduling, GET
 p, user, /api/me/scheduling, PUT
 p, user, /api/me/sessions, GET
@@ -251,6 +257,8 @@ p, admin, /api/admin/jobs, GET
 p, admin, /api/admin/jobs/:name, PATCH
 p, admin, /api/admin/jobs/:name/run, POST
 p, admin, /api/admin/jobs/:name/runs, GET
+p, admin, /api/admin/push, GET
+p, admin, /api/admin/push, PUT
 p, admin, /api/admin/settings, GET
 p, admin, /api/admin/settings, PUT
 p, admin, /api/admin/skills, POST

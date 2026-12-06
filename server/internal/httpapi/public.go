@@ -204,6 +204,10 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if path == "sw.js" { // the service worker: browsers must always revalidate it
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Service-Worker-Allowed", "/")
+		}
 		http.ServeFile(w, r, file)
 		return
 	}

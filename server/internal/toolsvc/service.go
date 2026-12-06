@@ -89,6 +89,13 @@ type Service struct {
 	ServerGit ServerGit
 	// Runs is the sub-agent run engine (spawn_agent and the other run tools; agentrun).
 	Runs Runs
+	// Notify raises the system notification of a notify_user call (notify.Engine).
+	Notify Notifier
+}
+
+// Notifier is the notifications engine as notify_user needs it.
+type Notifier interface {
+	Request(ctx context.Context, tx *core.Tx, emp core.Employee, m core.Message, summary string) error
 }
 
 // Reviewer is the approvals engine as review_permission needs it.
@@ -126,6 +133,7 @@ func (s *Service) table() map[string]handler {
 		protocol.ToolMemoryList: s.memoryList, protocol.ToolMemoryRead: s.memoryRead, protocol.ToolMemoryWrite: s.memoryWrite,
 		protocol.ToolMemoryDelete: s.memoryDelete, protocol.ToolMemoryEdit: s.memoryEdit, protocol.ToolListDeliverables: s.listDeliverables,
 		protocol.ToolReadDeliverable: s.readDeliverable, protocol.ToolTellUser: s.tellUser,
+		protocol.ToolNotifyUser:    s.notifyUser,
 		protocol.ToolCloseQuestion: s.closeQuestion,
 		protocol.ToolOpenSubthread: s.openSubthread, protocol.ToolCloseSubthread: s.closeSubthread,
 		protocol.ToolMessageCoordinator: s.messageCoordinator,

@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 890 {
+	if migrations.Latest() != 900 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3600,5 +3600,56 @@ func TestCoordinatorAnyRuntimeMigration(t *testing.T) {
 	}
 	if _, err := db.Exec(`UPDATE at_roles SET runtime = 'codex' WHERE id = 'r1'`); err == nil {
 		t.Fatal("down did not restore the check")
+	}
+}
+
+// TestNotificationsMigration: 00900 adds the notification tables; a push device goes with the login
+// session it was registered from, an item is notified once per source, and Down drops them all.
+func TestNotificationsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 900); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_sessions (token_hash, user_id, expires_at) VALUES ('h1', 'u1', now() + interval '1 day')`,
+		`INSERT INTO at_projects (id, user_id, name) VALUES ('p1', 'u1', 'P')`,
+		`INSERT INTO at_push_devices (id, user_id, session_id, platform, token_hash, sealed) VALUES
+			('d1', 'u1', 'h1', 'ios', 't1', '{}'), ('d2', 'u1', NULL, 'web', 't2', '{}')`,
+		`INSERT INTO at_notification_items (id, user_id, project_id, conversation_id, collapse_key, kind, source_id, summary, url, status)
+			VALUES ('n1', 'u1', 'p1', 'c1', 'conv:c1', 'question', 'q:c1:q1', 's', '/', 'pending')`,
+		`INSERT INTO at_user_notification_prefs (user_id) VALUES ('u1')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO at_notification_items (id, user_id, project_id, conversation_id, collapse_key, kind, source_id, summary, url, status)
+		VALUES ('n2', 'u1', 'p1', 'c1', 'conv:c1', 'question', 'q:c1:q1', 's', '/', 'pending')`); err == nil {
+		t.Fatal("a source was recorded twice")
+	}
+	var dnd string
+	if err := db.QueryRow(`SELECT dnd->>'timezone' FROM at_user_notification_prefs WHERE user_id = 'u1'`).Scan(&dnd); err != nil || dnd != "Asia/Shanghai" {
+		t.Fatalf("dnd default %q %v", dnd, err)
+	}
+	if _, err := db.Exec(`DELETE FROM at_sessions WHERE token_hash = 'h1'`); err != nil {
+		t.Fatal(err)
+	}
+	var devices string
+	if err := db.QueryRow(`SELECT string_agg(id, ',' ORDER BY id) FROM at_push_devices`).Scan(&devices); err != nil || devices != "d2" {
+		t.Fatalf("devices after sign-out %q %v", devices, err)
+	}
+	if _, err := p.DownTo(ctx, 890); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := db.QueryRow(`SELECT count(*) FROM pg_tables WHERE tablename IN ('at_push_devices', 'at_notification_items',
+		'at_notification_audit', 'at_user_notification_prefs')`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("tables left %d %v", left, err)
 	}
 }

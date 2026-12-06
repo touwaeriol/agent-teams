@@ -111,7 +111,7 @@ func Bypass(e core.Employee) bool { return Writer(e) && e.Spec.PermissionMode !=
 // soloTools are the platform tools of a session's employee: talking to the user and publishing
 // files. The team tools of a lead (tasks, merge queue, PRs, other threads, memory, schedules) do
 // not exist in a session.
-var soloTools = []string{"ask_user", "close_question", "tell_user", "set_status", "publish_file", "publish_deliverable",
+var soloTools = []string{"ask_user", "close_question", "tell_user", "notify_user", "set_status", "publish_file", "publish_deliverable",
 	"read_deliverable", "list_deliverables"}
 
 // platformTools are the platform tools an employee's (or a run's) session gets.

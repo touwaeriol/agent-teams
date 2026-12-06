@@ -42,7 +42,7 @@ func sseOp(id, path, desc string) huma.Operation {
 func (a *API) registerStreams(api huma.API) {
 	huma.Register(api, sseOp("project-events", "/api/projects/{pid}/events",
 		"Project event stream (SSE); id = project seq, Last-Event-ID replays from PostgreSQL"), a.projectEvents)
-	huma.Register(api, sseOp("user-events", "/api/events", "User event stream (project, node, notice)"), a.userEvents)
+	huma.Register(api, sseOp("user-events", "/api/events", "User event stream (project, node, notice, notification)"), a.userEvents)
 	huma.Register(api, sseOp("session-stream", "/api/sessions/{sid}/stream", "Live output of one session (not stored)"), a.sessionStream)
 }
 

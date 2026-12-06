@@ -58,6 +58,9 @@ type Store struct {
 	// Memory keeps auto memory in the owners' shared folders (NoMemoryFiles: rows only); set
 	// with Volume.
 	Memory MemoryFiles
+	// Waiting runs after NotifyProjectWaiting told the owner (the system notifications follow what
+	// waits on the user: notify.Engine.Sync); nil: nothing more. Set while the engine is built.
+	Waiting func(ctx context.Context, projectID string)
 }
 
 // Artifacts is where deliverable versions are stored and read.
