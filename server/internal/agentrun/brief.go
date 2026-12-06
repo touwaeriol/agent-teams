@@ -36,11 +36,11 @@ func (e *Engine) brief(ctx context.Context, q core.DB, run core.AgentRun) (orche
 	}
 	b.WriteString("\n\n---\n（平台）")
 	if run.Branch != "" {
-		fmt.Fprintf(&b, "你是子代理 %s，分支 %s 已经建好并检出（基于 %s）；提交到这个分支即可，回合结束时平台替你推送。", run.Handle, run.Branch, bases(run.Repos))
+		fmt.Fprintf(&b, "你是子代理 %s，分支 %s 已经建好并检出（基于 %s）；每完成一块就提交到这个分支并推送（push_branch），report_result 交付时平台也会替你推送（含未提交改动的保底提交）。", run.Handle, run.Branch, bases(run.Repos))
 	} else {
 		fmt.Fprintf(&b, "你是只读子代理 %s，工作区检出的是 %s，不要提交。", run.Handle, bases(run.Repos))
 	}
-	b.WriteString("完成前跑相关的本地检查，然后调用 report_result（summary、checks）交付；交付后本回合结束即可。需要等待时用 schedule_create 设唤醒再结束回合，不要空等。")
+	b.WriteString("只有调用 report_result 才会结束这个 run，回合结束本身不算交付。完成前跑相关的本地检查，然后调用 report_result（summary、checks）交付，交付后本回合结束即可。需要等待时用 schedule_create 设唤醒再结束回合，不要空等。")
 	return orchestrator.Delivery{Text: b.String(), Kind: "task", Priority: "now", Attachments: run.Attachments}, nil
 }
 

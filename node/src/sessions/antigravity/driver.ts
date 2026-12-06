@@ -10,10 +10,10 @@ import type { Confine } from "../confine.js";
 import type { AgyMcpServers } from "../plugins.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type EventFields, type ModeApplied, type ModeChange, type ModelOption, type OutgoingMessage, type StartResult } from "../types.js";
 import { acp, AgyAcp, AUTH_REQUIRED, errorCode } from "./acp.js";
-import { approvalInput, approvalToolName, configChanges, contextOf, currentValue, deniedNotice, describeCall, mergeCall, modelOptions, nameOf, PLATFORM_SERVER, promptBlocks, resultError, stopError, toolEnded, toolName, toolStarted, turnEnded, type AgyToolCall } from "./mapper.js";
+import { addUsage, approvalInput, approvalToolName, configChanges, contextOf, currentValue, deniedNotice, describeCall, mergeCall, modelOptions, nameOf, PLATFORM_SERVER, promptBlocks, refusedPrompt, resultError, stopError, toolEnded, toolName, toolStarted, turnEnded, type AgyToolCall, type Refusal } from "./mapper.js";
 import { decidePermission, permissionOutcome } from "./permissions.js";
 import { isAuthError } from "../../agy-sdk/index.js";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 export interface AntigravityDriverDeps {
   /** Wraps the agy process (session confinement). */
@@ -39,6 +39,11 @@ export const AGY_NOT_LOGGED_IN = "agy is not logged in on this node: run `agy ac
 /** agy truncated a rule file (the old AGENTS.md system prompt) above 24,000 bytes; the _meta prompt's own limit is not measured, so the cut stays. */
 export const AGENTS_MD_MAX = 24_000;
 
+/** How many times one turn tells agy about a refusal and lets it go on. */
+export const MAX_REFUSAL_FOLLOW_UPS = 3;
+/** An ACP session id that can name a directory (agy's brain/<session id>). */
+const SAFE_ID = /^[\w-]+$/;
+
 /** Why a pending permission request was given up. */
 type AbortReason = "agy" | "interrupted" | "closed" | "exited";
 /** How a withdrawn approval card is reported, by why the permission request was given up. */
@@ -49,8 +54,14 @@ interface Turn {
   /** Assistant text since the last tool call (a "text" event when a tool starts or the turn ends). */
   segment: string;
   startedAt: number;
-  /** Tools refused in this turn (agy then ends the turn without a word). */
-  denied: string[];
+  /** Tools refused since the last prompt (agy then ends the turn without a word). */
+  denied: Refusal[];
+  /** Follow-up prompts sent after refusals. */
+  followUps: number;
+  /** The usage of the prompts before the follow-ups, added to the last one's at turn_ended. */
+  usage?: acp.Usage | null;
+  /** The platform interrupted it: a refusal is not followed up. */
+  interrupted?: boolean;
   /** A /compact: its output is not shown, its end settles compact(). */
   compact?: (r: CompactResult) => void;
 }
@@ -237,7 +248,7 @@ export class AntigravityDriver implements Driver {
   }
 
   private startTurn(msg: OutgoingMessage, compact?: (r: CompactResult) => void): string {
-    const turn: Turn = { id: newId("t_"), segment: "", startedAt: Date.now(), denied: [], ...(compact ? { compact } : {}) };
+    const turn: Turn = { id: newId("t_"), segment: "", startedAt: Date.now(), denied: [], followUps: 0, ...(compact ? { compact } : {}) };
     this.turn = turn;
     this.calls.clear();
     if (!compact) {
@@ -311,16 +322,33 @@ export class AntigravityDriver implements Driver {
     if (r === null && this.agy?.disconnected) return;
     // No context in the result: agy's usage_update after /compact still counts the old context (measured with 1.5.20; the next turn shows the smaller one).
     if (turn.compact) return this.endCompact(r?.stopReason === "end_turn" ? { ok: true } : { ok: false, error: error ?? `compaction ended with ${r?.stopReason}` });
+    if (this.followUpRefusal(turn, r)) return;
     if (turn.segment) this.emit(textEvent(turn.segment, true));
-    const denied = turn.segment ? null : deniedNotice(turn.denied);
+    const denied = turn.segment ? null : deniedNotice(turn.denied.map((d) => d.tool));
     if (denied) this.emit(denied);
     if (loggedOut) this.noteLoggedOut();
     else if (error ?? (r && stopError(r.stopReason))) this.emit(resultError(error ?? stopError(r!.stopReason)!));
     const model = currentValue(this.config, "model") ?? this.model;
-    this.emit(turnEnded({ stopReason: r?.stopReason ?? null, usage: r?.usage, durationMs: Date.now() - turn.startedAt, ...(this.context ? { context: this.context } : {}), ...(model ? { model } : {}) }));
+    this.emit(turnEnded({ stopReason: r?.stopReason ?? null, usage: addUsage(turn.usage, r?.usage), durationMs: Date.now() - turn.startedAt, ...(this.context ? { context: this.context } : {}), ...(model ? { model } : {}) }));
     this.turn = null;
     this.ctx.sink.turn(false);
     this.next();
+  }
+
+  /**
+   * agy ends (or cancels) its turn on a refused tool without telling the model why: the reason goes
+   * back as a prompt in the same turn, at most MAX_REFUSAL_FOLLOW_UPS times, never after an interrupt.
+   */
+  private followUpRefusal(turn: Turn, r: acp.PromptResponse | null): boolean {
+    const stop = r?.stopReason;
+    if (!turn.denied.length || turn.interrupted || turn.followUps >= MAX_REFUSAL_FOLLOW_UPS || (stop !== "end_turn" && stop !== "cancelled")) return false;
+    turn.followUps++;
+    turn.usage = addUsage(turn.usage, r!.usage);
+    this.flushText(turn);
+    const text = refusedPrompt(turn.denied);
+    turn.denied = [];
+    this.send(turn, { msg_id: newId("m_refused_"), text, priority: "now" });
+    return true;
   }
 
   private next(): void {
@@ -331,6 +359,7 @@ export class AntigravityDriver implements Driver {
   /** session/cancel: agy ends the prompt with stopReason cancelled and keeps running. */
   async interrupt(): Promise<string[]> {
     if (this.turn && !this.turn.compact && this.agy && this.sessionId) {
+      this.turn.interrupted = true;
       this.abortPending("interrupted");
       await this.agy.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => undefined);
     }
@@ -422,14 +451,23 @@ export class AntigravityDriver implements Driver {
   private async onPermission(req: acp.RequestPermissionRequest, signal: AbortSignal): Promise<acp.RequestPermissionResponse> {
     const call = this.remember(req.toolCall).call;
     const d = decidePermission({
-      policy: this.ctx.policy, approval: this.approval, readOnly: this.readOnly, cwd: this.ctx.absCwd, platformTools: this.platformNames,
+      policy: { ...this.ctx.policy, allowedPaths: this.brainDirs() }, approval: this.approval, readOnly: this.readOnly, cwd: this.ctx.absCwd, platformTools: this.platformNames,
       servers: [PLATFORM_SERVER, ...(this.deps.mcp?.servers ?? []).map((m) => m.name)], readOnlyServers: this.deps.mcp?.readOnly ?? [], agyDirs: [join(this.deps.home, ".gemini", "antigravity-cli", "mcp")],
     }, call);
     if (d.note) this.ctx.log.info({ session: this.ctx.spec.session_id, tool: nameOf(call) }, d.note);
     if (d.action === "deny") this.ctx.log.info({ session: this.ctx.spec.session_id, tool: nameOf(call), reason: d.reason }, "agy tool refused");
     const allowed = d.action === "ask" ? await this.ask(call, signal) : d.action === "allow";
-    if (allowed === false) this.turn?.denied.push(nameOf(call));
+    if (allowed === false) this.turn?.denied.push({ tool: nameOf(call), reason: d.action === "deny" ? d.reason : "the user did not allow it" });
     return permissionOutcome(req.options, allowed);
+  }
+
+  /**
+   * agy keeps the session's long outputs, plans and scratch files in brain/<ACP session id>: the
+   * session's own, not a node secret like the rest of .gemini. The ACP session id is agy's cascade id
+   * and the brain directory's name (checked in production, #129: sdk_session_id = cascade_id = brain/<id>).
+   */
+  private brainDirs(): string[] {
+    return this.sessionId && SAFE_ID.test(this.sessionId) ? [resolve(this.deps.home, ".gemini", "antigravity-cli", "brain", this.sessionId)] : [];
   }
 
   /** An approval card: true / false as answered, null when withdrawn (agy gave up the request, interrupt, close, exit). */

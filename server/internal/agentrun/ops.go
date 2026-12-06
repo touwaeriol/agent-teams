@@ -48,10 +48,12 @@ func (e *Engine) message(ctx context.Context, tx *core.Tx, run core.AgentRun, te
 		return run, ErrFinal
 	}
 	_, err := e.send(ctx, tx, run, orchestrator.Delivery{Text: text, Kind: "mail", Priority: "next", Attachments: atts})
+	// A message reopens the work like a new run: only a new report_result hands it in.
 	rework := core.RunChange{}
-	if run.Status == core.RunCompleted {
+	if reported(run) {
 		rework.Result = json.RawMessage("null")
 	}
+	e.resetReminders(tx, run.ID)
 	switch {
 	case noNode(err):
 		return e.requeue(ctx, tx, run, rework, beforeStart+text)
@@ -59,6 +61,8 @@ func (e *Engine) message(ctx context.Context, tx *core.Tx, run core.AgentRun, te
 		return run, err
 	case run.Status == core.RunCompleted:
 		return e.restart(ctx, tx, run, core.RunRunning, rework)
+	case rework.Result != nil:
+		return e.set(ctx, tx, run, run.Status, rework)
 	}
 	return run, nil
 }
@@ -223,6 +227,7 @@ func (e *Engine) Report(ctx context.Context, tx *core.Tx, run core.AgentRun, in 
 	if msg := schemaError(run.OutputSchema, in.Data); msg != "" {
 		res.SchemaError, out.SchemaError = &msg, &msg
 	}
+	e.resetReminders(tx, run.ID)
 	_, err = e.set(ctx, tx, run, run.Status, core.RunChange{Result: asJSON(res)})
 	return out, err
 }
@@ -298,7 +303,7 @@ func (e *Engine) getOne(ctx context.Context, q core.DB, t core.Thread, handle st
 		return protocol.GetAgentResult{}, err
 	}
 	out := protocol.GetAgentResult{Agent: &items[0]}
-	if len(run.Result) > 0 && string(run.Result) != "null" {
+	if reported(run) {
 		res := pendingResult(run)
 		out.Result = &res
 	}

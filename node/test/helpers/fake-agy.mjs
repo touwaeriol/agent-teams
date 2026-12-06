@@ -4,7 +4,8 @@
 // options model / thought_level, allow_once / reject_once permission options, a refused permission
 // ends the turn without a word). Platform tools are called on the session's http MCP server (real
 // MCP client). Records the start (argv, cwd, a few env names) and every request in $FAKE_AGY_LOG.
-// $FAKE_AGY_AUTH=none: not logged in; $FAKE_AGY_USAGE_ERROR: /usage fails with that error.
+// $FAKE_AGY_AUTH=none: not logged in; $FAKE_AGY_USAGE_ERROR: /usage fails with that error;
+// $FAKE_AGY_STUBBORN: the prompt the platform's "(platform) refused" follow-ups are answered as.
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -130,7 +131,8 @@ function serve() {
         await update({ sessionUpdate: "tool_call_update", toolCallId: call.toolCallId, status: "completed" });
         return out;
       };
-      const text = params.prompt.filter((b) => b.type === "text").map((b) => b.text).join("");
+      const said = params.prompt.filter((b) => b.type === "text").map((b) => b.text).join("");
+      const text = process.env.FAKE_AGY_STUBBORN && said.startsWith("（平台）") ? process.env.FAKE_AGY_STUBBORN : said;
       const images = params.prompt.filter((b) => b.type !== "text");
       if (images.length) {
         await say(`seen: ${images.map((b) => b.type).join(",")}`);
@@ -139,8 +141,13 @@ function serve() {
       if (text.startsWith("/compact")) return done();
       if (text.includes("quota")) throw new acp.RequestError(-32603, "RESOURCE_EXHAUSTED: quota exceeded for model");
       if (text.includes("refuse")) return { stopReason: "refusal" };
-      if (text.includes("hold")) {
+      if (text.includes("hold on")) {
         await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "1\n2\n" } });
+        await cancelled;
+        return done("cancelled");
+      }
+      if (text.includes("deny then hold")) {
+        await tool({ toolCallId: "call_3", title: "cat /secret/token", name: "run_command", kind: "execute", rawInput: { CommandLine: "cat /secret/token" } }, async () => "done");
         await cancelled;
         return done("cancelled");
       }
