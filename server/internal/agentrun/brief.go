@@ -36,7 +36,7 @@ func (e *Engine) brief(ctx context.Context, q core.DB, run core.AgentRun) (orche
 	}
 	b.WriteString("\n\n---\n（平台）")
 	if run.Branch != "" {
-		fmt.Fprintf(&b, "你是子代理 %s，分支 %s 已经建好并检出（基于 %s）；每完成一块就提交到这个分支并推送（push_branch），回合结束时平台也会替你推送。", run.Handle, run.Branch, bases(run.Repos))
+		fmt.Fprintf(&b, "你是子代理 %s，分支 %s 已经建好并检出（基于 %s）；每完成一块就提交到这个分支并推送（push_branch），report_result 交付时平台也会替你推送（含未提交改动的保底提交）。", run.Handle, run.Branch, bases(run.Repos))
 	} else {
 		fmt.Fprintf(&b, "你是只读子代理 %s，工作区检出的是 %s，不要提交。", run.Handle, bases(run.Repos))
 	}
