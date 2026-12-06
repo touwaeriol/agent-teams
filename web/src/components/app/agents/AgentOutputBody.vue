@@ -262,8 +262,9 @@ const TABS = computed<{ id: RunDrawerTab; label: string; count?: number }[]>(() 
           <span v-if="run.merged" class="inline-flex items-center gap-0.5 rounded-full bg-[#2E7D4F]/12 px-2 py-0.5 text-[11px] font-medium text-[#2E7D4F] dark:text-[#5FD08A]">
             <GitMerge class="size-3" />{{ $t("已合并") }}
           </span>
-          <span v-if="timeoutWarn" class="rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive">
-            {{ $t("⏰ 超时预警") }} · {{ timeoutGraceText(run, now) }}
+          <span v-if="timeoutWarn" class="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive">
+            <span class="size-1.5 rounded-full bg-current" aria-hidden="true" />
+            {{ $t("超时预警") }} · {{ timeoutGraceText(run, now) }}
           </span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">

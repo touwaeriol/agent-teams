@@ -188,7 +188,7 @@ function toggleFocus(no: number) {
               <span
                 :class="
                   cn(
-                    'max-w-[92px] truncate rounded border px-1.5 py-0.5 text-[10px] leading-tight shadow-sm',
+                    'inline-flex max-w-[92px] items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] leading-tight shadow-sm',
                     seat.bubbleTone === 'warn'
                       ? 'border-[hsl(var(--warn))] bg-[hsl(var(--warn)/0.14)] font-semibold text-[hsl(var(--warn))]'
                       : seat.bubbleTone === 'info'
@@ -197,7 +197,8 @@ function toggleFocus(no: number) {
                   )
                 "
               >
-                {{ seat.bubble }}
+                <span v-if="seat.bubbleTone === 'warn'" class="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+                <span class="truncate">{{ seat.bubble }}</span>
               </span>
 
               <!-- Pixel character + desk -->
@@ -309,7 +310,7 @@ function toggleFocus(no: number) {
   </Panel>
 </template>
 
-<style scoped>
+<style>
 .at-pixel-stage {
   background-color: #f3efe6;
   background-image:
@@ -318,7 +319,7 @@ function toggleFocus(no: number) {
   background-size: 16px 16px;
   border-color: #d8cebe;
 }
-:global(html.dark) .at-pixel-stage {
+html.dark .at-pixel-stage {
   background-color: #151821;
   background-image:
     linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
@@ -330,7 +331,7 @@ function toggleFocus(no: number) {
   background-color: #fbf8f1;
   border-color: #d8cebe;
 }
-:global(html.dark) .at-pixel-room {
+html.dark .at-pixel-room {
   background-color: #1d212d;
   border-color: #32384c;
 }
@@ -339,7 +340,7 @@ function toggleFocus(no: number) {
   background-color: #efe8da;
   border-bottom-color: #d8cebe;
 }
-:global(html.dark) .at-pixel-plate {
+html.dark .at-pixel-plate {
   background-color: #252a3a;
   border-bottom-color: #32384c;
 }
@@ -348,17 +349,17 @@ function toggleFocus(no: number) {
   background-color: #b98b56;
   border-color: #8e6538;
 }
-:global(html.dark) .at-pixel-desk {
+html.dark .at-pixel-desk {
   background-color: #9d7244;
   border-color: #6d4d2b;
 }
 
-@keyframes pixel-bob {
+@keyframes at-pixel-bob {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-2px); }
 }
 .at-pixel-bob {
-  animation: pixel-bob 0.9s steps(2) infinite;
+  animation: at-pixel-bob 0.9s steps(2) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .at-pixel-bob { animation: none; }

@@ -410,7 +410,7 @@ export function buildPixelWorkspaces(input: {
       const leadEmp = employees.find((e) => e.tier === "lead" && e.thread_no === no) ?? t?.members?.find((m) => m.tier === "lead");
       const leadQ = questions.find((q) => q.status === "open" && q.thread_no === no && q.asker !== "" && !tRuns.some((r) => r.handle === q.asker));
       const leadBubble = leadQ
-        ? $t("✋ 等你决定")
+        ? $t("等你决定")
         : leadEmp?.status?.bubble
           ? shortBubble(statusBubble(leadEmp.status.bubble))
           : tRuns.length > 0
@@ -455,14 +455,14 @@ export function buildPixelWorkspaces(input: {
         const warn = Boolean(openQ) || timeoutWarn || r.status === "interrupted";
         const bubble = openQ
           ? openQ.kind === "approval"
-            ? $t("✋ 等你审批")
-            : $t("✋ 等你回复")
+            ? $t("等你审批")
+            : $t("等你回复")
           : timeoutWarn
-            ? $t("⏰ 超时预警")
+            ? $t("超时预警")
             : r.status === "interrupted"
-              ? $t("🔄 恢复中")
+              ? $t("恢复中")
               : queued
-                ? $t("⏳ 排队中")
+                ? $t("排队中")
                 : r.progress
                   ? shortBubble(r.progress, 9)
                   : $t("运行中");

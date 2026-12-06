@@ -118,11 +118,13 @@ onBeforeUnmount(release);
         {{ roleTitle }} · {{ run.def_name }}
       </span>
       <span class="min-w-0 flex-1 truncate font-medium" :title="run.title">{{ run.title }}</span>
-      <span v-if="waitingQuestion" class="shrink-0 rounded-full bg-[hsl(var(--warn)/0.15)] px-2 py-0.5 text-[11px] font-medium text-[hsl(var(--warn))]">
-        {{ waitingQuestion.kind === "approval" ? $t("✋ 等你审批") : $t("💬 等你回复") }}
+      <span v-if="waitingQuestion" class="inline-flex shrink-0 items-center gap-1 rounded-full bg-[hsl(var(--warn)/0.15)] px-2 py-0.5 text-[11px] font-medium text-[hsl(var(--warn))]">
+        <span class="size-1.5 rounded-full bg-current" aria-hidden="true" />
+        {{ waitingQuestion.kind === "approval" ? $t("等你审批") : $t("等你回复") }}
       </span>
-      <span v-else-if="timeoutWarn" class="shrink-0 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive">
-        {{ $t("⏰ 超时预警") }}
+      <span v-else-if="timeoutWarn" class="inline-flex shrink-0 items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive">
+        <span class="size-1.5 rounded-full bg-current" aria-hidden="true" />
+        {{ $t("超时预警") }}
       </span>
       <span v-else class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium" :class="look.badgeClass">
         {{ look.label }}
