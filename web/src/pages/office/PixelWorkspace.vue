@@ -141,9 +141,9 @@ function toggleFocus(no: number) {
       </div>
     </template>
 
-    <div class="at-pixel-stage flex flex-wrap items-stretch gap-3.5 rounded-xl border p-3.5">
+    <div class="at-pixel-stage flex flex-wrap items-stretch gap-2.5 rounded-xl border p-2.5">
       <!-- Active thread workrooms grid -->
-      <div v-if="stage.rooms.length" class="grid min-w-0 flex-[1_1_620px] grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
+      <div v-if="stage.rooms.length" class="grid min-w-0 flex-[1_1_620px] grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2.5">
         <div
           v-for="room in stage.rooms"
           :key="room.threadNo"
@@ -159,7 +159,7 @@ function toggleFocus(no: number) {
           <!-- Doorplate -->
           <button
             type="button"
-            class="at-pixel-plate flex items-center justify-between gap-2 border-b-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-accent"
+            class="at-pixel-plate flex items-center justify-between gap-2 border-b-2 px-2.5 py-1 text-left text-xs transition-colors hover:bg-accent"
             @click="toggleFocus(room.threadNo)"
           >
             <span class="font-mono font-bold text-brand">#{{ room.threadNo }}</span>
@@ -170,14 +170,14 @@ function toggleFocus(no: number) {
           </button>
 
           <!-- Non-overlapping seat grid -->
-          <div class="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] items-end gap-2 p-2.5">
+          <div class="grid grid-cols-[repeat(auto-fill,minmax(86px,1fr))] items-end gap-1.5 p-2">
             <button
               v-for="seat in room.seats"
               :key="seat.key"
               type="button"
               :class="
                 cn(
-                  'group flex min-w-0 flex-col items-center gap-1 rounded-lg border border-transparent px-1 py-1.5 text-center transition-all hover:-translate-y-0.5 hover:bg-brand/10',
+                  'group flex min-w-0 flex-col items-center gap-0.5 rounded-lg border border-transparent px-1 py-1 text-center transition-all hover:-translate-y-0.5 hover:bg-brand/10',
                   seat.run && selectedRunId === seat.run.id && 'border-brand bg-brand/12',
                 )
               "
@@ -188,7 +188,7 @@ function toggleFocus(no: number) {
               <span
                 :class="
                   cn(
-                    'inline-flex max-w-[92px] items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] leading-tight shadow-sm',
+                    'inline-flex max-w-[90px] items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] leading-tight shadow-sm',
                     seat.bubbleTone === 'warn'
                       ? 'border-[hsl(var(--warn))] bg-[hsl(var(--warn)/0.14)] font-semibold text-[hsl(var(--warn))]'
                       : seat.bubbleTone === 'info'
@@ -202,10 +202,10 @@ function toggleFocus(no: number) {
               </span>
 
               <!-- Pixel character + desk -->
-              <span class="relative flex h-12 w-14 flex-col items-center justify-end">
+              <span class="relative flex h-10 w-12 flex-col items-center justify-end">
                 <svg
-                  :width="seat.artW * 2.4"
-                  :height="seat.artH * 2.4"
+                  :width="seat.artW * 2.1"
+                  :height="seat.artH * 2.1"
                   :viewBox="`0 0 ${seat.artW} ${seat.artH}`"
                   shape-rendering="crispEdges"
                   :class="cn('relative z-[2]', seat.working && 'at-pixel-bob')"
@@ -215,15 +215,15 @@ function toggleFocus(no: number) {
                 </svg>
                 <span
                   v-if="seat.queued"
-                  class="-mt-1 h-2 w-11 rounded-sm border border-dashed border-muted-foreground/70"
+                  class="-mt-1 h-1.5 w-10 rounded-sm border border-dashed border-muted-foreground/70"
                   aria-hidden="true"
                 />
                 <span
                   v-else
-                  class="at-pixel-desk relative z-[3] -mt-1.5 flex h-3 w-12 items-center justify-center rounded-[2px] border-2"
+                  class="at-pixel-desk relative z-[3] -mt-1.5 flex h-2.5 w-11 items-center justify-center rounded-[2px] border-2"
                   aria-hidden="true"
                 >
-                  <span class="-mt-2.5 flex h-2.5 w-4 items-center justify-center rounded-[1px] border border-[#1E2028] bg-[#353945]">
+                  <span class="-mt-2 flex h-2 w-3.5 items-center justify-center rounded-[1px] border border-[#1E2028] bg-[#353945]">
                     <span :class="cn('h-1 w-2 rounded-[1px]', seat.warn ? 'bg-[#F2C14E]' : 'bg-[#5FD08A]')" />
                   </span>
                 </span>
@@ -233,14 +233,14 @@ function toggleFocus(no: number) {
               <span
                 :class="
                   cn(
-                    'max-w-[92px] truncate rounded px-1.5 py-px font-mono text-[10px] font-semibold',
+                    'max-w-[90px] truncate rounded px-1.5 py-px font-mono text-[10px] font-semibold',
                     seat.kind === 'lead' ? 'bg-[#7C4118] text-[#FFEAD5]' : 'bg-[#23262F] text-[#F4F2EC]',
                   )
                 "
               >
                 {{ seat.nametag }}
               </span>
-              <span class="h-3.5 max-w-[92px] truncate font-mono text-[10px] text-muted-foreground">{{ seat.subtext || "\u00A0" }}</span>
+              <span class="h-3 max-w-[90px] truncate font-mono text-[9.5px] text-muted-foreground">{{ seat.subtext || "\u00A0" }}</span>
             </button>
           </div>
         </div>

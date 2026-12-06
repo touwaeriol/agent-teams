@@ -47,7 +47,7 @@ export interface OrchestrationPaths {
   "/api/projects/{pid}/coordinator": { get: Op<Ok<CoordinatorView>, Pid> };
   "/api/projects/{pid}/threads": {
     get: Op<Ok<ThreadView[]>, Pid, { status?: string; group?: "waiting" | "active" | "done" }>;
-    post: Op<Ok<ThreadView, 201>, Pid, never, { title: string; brief: string; roles?: { role: string; count: number }[] }>;
+    post: Op<Ok<ThreadView, 201>, Pid, never, { title: string; brief: string; roles?: { role: string }[] }>;
   };
   "/api/projects/{pid}/threads/{no}": { get: Op<Ok<ThreadView>, Pid & { no: number }> };
   "/api/projects/{pid}/waiting": { get: Op<Ok<WaitingView>, Pid> };

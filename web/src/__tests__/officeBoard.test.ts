@@ -316,9 +316,12 @@ describe("Office.vue and shared Run Detail Drawer", () => {
     const w = mount(RouterView, { global: { plugins: [router, [VueQueryPlugin, { queryClient: qc }], ElementPlus] as never[] }, attachTo: document.body });
     await flushPromises();
 
-    // Never paints body dark, never shows "编制", collapses 0-item attention bar
+    // Never paints body dark, never shows "编制", collapses 0-item attention bar above pixel workspace
     expect(w.text()).not.toContain("编制");
     expect(w.find("[data-attention-empty]").exists()).toBe(true);
+    const attNode = w.get("[data-attention-empty]").element;
+    const pixelNode = w.get("[data-pixel-room='128']").element;
+    expect(Boolean(attNode.compareDocumentPosition(pixelNode) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(w.find("[data-thread-group='128']").exists()).toBe(true);
 
     // Click run card to open the shared 4-tab drawer

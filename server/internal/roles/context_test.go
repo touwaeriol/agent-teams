@@ -48,7 +48,7 @@ func TestContextDefaults(t *testing.T) {
 // TestContextValidation: limit ≥ 100000 (a session starts with 15–25K, Claude compacts by window − 33K), percentages 1–100, clear count ≥ 0, focus ≤ 2000 characters.
 func TestContextValidation(t *testing.T) {
 	base := Defaults(looks)
-	bad := store.Role{ID: "x", Tier: Member, Role: "qa", Runtime: Claude, Count: 1, ContextLimit: ptr(5000),
+	bad := store.Role{ID: "x", Tier: Member, Role: "qa", Runtime: Claude, ContextLimit: ptr(5000),
 		CompactBetweenPct: ptr(0), CompactInTaskPct: ptr(101), ClearAfterTasks: ptr(-1), CompactFocus: strings.Repeat("字", MaxFocus+1)}
 	list := append(base, bad)
 	Normalize(list, looks)
@@ -62,7 +62,7 @@ func TestContextValidation(t *testing.T) {
 			t.Errorf("no problem for %s: %v", f, problems)
 		}
 	}
-	good := store.Role{ID: "y", Tier: Member, Role: "qa", Runtime: Claude, Count: 1, ContextLimit: ptr(600000),
+	good := store.Role{ID: "y", Tier: Member, Role: "qa", Runtime: Claude, ContextLimit: ptr(600000),
 		CompactBetweenPct: ptr(60), CompactInTaskPct: ptr(80), ClearAfterTasks: ptr(0)}
 	list = append(Defaults(looks), good)
 	Normalize(list, looks)

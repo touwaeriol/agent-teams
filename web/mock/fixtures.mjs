@@ -316,7 +316,7 @@ export const nodes = [
       claude: usageOf("subscription", [{ key: "five_hour", used_percent: 42, window_minutes: 300, resets_at: later(130) }, { key: "weekly", used_percent: 83.4, window_minutes: 10080, resets_at: later(60 * 24 * 3 + 200) }, { key: "weekly_model", label: "Fable", used_percent: 61, window_minutes: 10080, resets_at: later(60 * 24 * 3 + 200) }], { plan: "Max 20x" }),
       codex: usageOf("chatgpt", [{ key: "primary", used_percent: 96, window_minutes: 300, resets_at: later(25) }, { key: "secondary", used_percent: 37, window_minutes: 10080, resets_at: later(60 * 24 * 5) }], { plan: "Pro" }),
     },
-    capacity: { max_active_sessions: 4 }, active_sessions: 1, parked_sessions: 0, queued: 0, isolated: false, labels: ["big-disk"], max_active_sessions: 4, park_after_s: null, created_at: ago(9000) },
+    capacity: { max_active_sessions: 4 }, active_sessions: 2, parked_sessions: 0, queued: 0, isolated: true, labels: ["big-disk"], max_active_sessions: 4, park_after_s: null, created_at: ago(9000) },
   { id: "n3", name: "ci-box", online: true, runtime_status: true, clis: [cli("claude", "api_key", "2.1.325", 4), cli("codex", "chatgpt", "0.169.0", 4, { expired: true, ready: false, error: "~/.codex/auth.json 里的令牌已过期，请在节点上重新运行 codex login" }), cli("antigravity", "unknown", "", 4, { error: "agy not found" })], usage_supported: true, since: ago(300), last_seen_at: ago(0), version: "2.0.3", protocol: 2, isolation: "sandbox", runtimes: { claude: { cli: "2.1.325", auth: "api_key" }, codex: { cli: "0.169.0", auth: "api_key" }, antigravity: { cli: "", auth: "none", installed: false } }, usage: { claude: { auth: "api_key", status: "unsupported", windows: [], fetched_at: ago(2), received_at: ago(2) }, codex: { auth: "api_key", status: "unsupported", windows: [], fetched_at: ago(2), received_at: ago(2) } }, capacity: { max_active_sessions: 2 }, active_sessions: 0, parked_sessions: 0, queued: 0, isolated: true, labels: [], max_active_sessions: 2, park_after_s: null, created_at: ago(5000) },
   { id: "n4", name: "laptop", online: true, runtime_status: true, clis: [cli("claude", "none", "2.1.325", 0), cli("codex", "chatgpt", "0.169.0", 0), cli("antigravity", "none", "1.5.14", 0, { path: "/usr/local/bin/agy" })], usage_supported: true, since: ago(8), last_seen_at: ago(0), version: "2.0.3", protocol: 2, isolation: "none", runtimes: { claude: { cli: "2.1.325", auth: "none" }, codex: { cli: "0.169.0", auth: "chatgpt" }, antigravity: { cli: "1.5.14", auth: "none" } }, usage: null, capacity: { max_active_sessions: 1 }, active_sessions: 0, parked_sessions: 0, queued: 0, isolated: false, labels: [], max_active_sessions: 1, park_after_s: null, created_at: ago(100) },
   // Old daemon (no "usage" feature): subscription login but never any quota, and no "loading" hint.
@@ -325,24 +325,45 @@ export const nodes = [
 
 export const nodeSessions = {
   n1: [
-    { session_id: "s1", employee: "统筹 · agent team", project: "agent team", thread_no: null, state: "active", last_active_at: ago(1) },
-    { session_id: "s2", employee: "lead-12", project: "员工通信与审批 · 只读", thread_no: 12, state: "active", last_active_at: ago(0) },
+    { session_id: "s1", employee: "统筹 · agent team", project: "agent team", thread_no: null, state: "active", runtime: "claude", last_active_at: ago(1) },
+    { session_id: "s2", employee: "lead-12", project: "员工通信与审批 · 只读", thread_no: 12, state: "active", runtime: "claude", last_active_at: ago(0) },
   ],
-  n2: [{ session_id: "s3", employee: "dev-2", project: "提问 / 审批卡片", thread_no: 12, state: "active", last_active_at: ago(0) }],
+  n2: [
+    { session_id: "s3", employee: "dev-2", project: "提问 / 审批卡片", thread_no: 12, state: "active", runtime: "claude", last_active_at: ago(0) },
+    { session_id: "s4", employee: "qa-1", project: "PG 往返测试", thread_no: 12, state: "active", runtime: "codex", last_active_at: ago(0) },
+  ],
 };
 
-const role = (id, tier, roleKey, title, runtime, count, node_ids, description, lk, extra = {}) => ({
-  id, tier, role: roleKey, title, runtime, count, node_ids, description, instructions: "", model: "", effort: "", permission_mode: "bypass",
+const role = (id, tier, roleKey, title, runtime, node_ids, description, lk, extra = {}) => ({
+  id, tier, role: roleKey, title, runtime, node_ids, description, instructions: "", model: "", effort: "", permission_mode: "bypass",
   can_delegate: false, read_only: null, allowed_tools: [], disallowed_tools: [], sandbox: "", max_turns: null, task_kinds: [], skills: [], plugins: [], look: lk, sort: 0, ...extra,
 });
 
 export const roles = [
-  role("r0", "coordinator", "coordinator", "项目统筹", "claude", 1, ["n1"], "和你对话，判断要做什么，开讨论串、跟进状态、向你汇报。", look("#7A4FD1", "hoodie", "headset", "#3B2A20"), { model: "claude-fable-5-2", platform_only: true }),
-  role("r1", "lead", "lead", "组长", "claude", 1, ["n1", "n2"], "列主要任务、拆小任务、审查成员提交并合并，完成后向统筹交总结。", look("#C8622A", "suit", "none", "#3B2A20"), { model: "claude-opus-5-5", read_only: true }),
-  role("r2", "member", "dev", "开发", "claude", 2, ["n1", "n2"], "从任务池领开发类小任务，在自己的 worktree 里改代码、跑测试、提交。", look("#4C7BD0", "tee", "none", "#8A5A36"), { model: "claude-sonnet-5-5", runtimes: ["claude", "codex", "antigravity"], models: { codex: "gpt-5.5-codex", antigravity: "gemini-4-neon-high" }, sort: 1, task_kinds: ["dev"], skills: ["docs"], plugins: ["release-notes@2", "pr-review"] }),
-  role("r3", "member", "qa", "测试", "codex", 1, ["n2"], "领测试类小任务：补用例、跑全量测试、复现问题并报告。", look("#3F8F6B", "coat", "glasses", "#6B4A2E"), { sort: 2, permission_mode: "ask", sandbox: "workspace-write", task_kinds: ["test"], plugins: ["playwright-kit"] }),
-  role("r4", "member", "review", "审查", "claude", 1, ["n1"], "审查合并前的改动，指出问题，不改代码。", look("#4A4843", "suit", "glasses", "#1F1E1C"), { sort: 3, read_only: true, model: "opus" }),
-  role("r5", "member", "research", "调研", "antigravity", 1, ["n4"], "查资料、读代码，写调研结论。", look("#2F6FB0", "coat", "none", "#3B2A20"), { sort: 4, model: "gemini-4-neon-high" }),
+  role("r0", "coordinator", "coordinator", "项目统筹", "claude", ["n1", "n2"], "和你对话，判断要做什么，开讨论串、跟进状态、向你汇报。", look("#7A4FD1", "hoodie", "headset", "#3B2A20"), {
+    model: "claude-fable-5-2",
+    runtimes: ["claude", "codex"],
+    agents: [
+      { id: "claude", runtime: "claude", model: "claude-fable-5-2", node_ids: ["n1"], enabled: true },
+      { id: "codex", runtime: "codex", model: "", node_ids: ["n2"], enabled: true },
+    ],
+    platform_only: true,
+  }),
+  role("r1", "lead", "lead", "组长", "claude", ["n1", "n2"], "列主要任务、拆小任务、审查成员提交并合并，完成后向统筹交总结。", look("#C8622A", "suit", "none", "#3B2A20"), {
+    model: "claude-opus-5-5",
+    runtimes: ["claude", "codex", "antigravity"],
+    models: { codex: "gpt-5.5-codex", antigravity: "gemini-4-neon-high" },
+    agents: [
+      { id: "claude", runtime: "claude", model: "claude-opus-5-5", node_ids: ["n1"], enabled: true },
+      { id: "codex", runtime: "codex", model: "gpt-5.5-codex", node_ids: ["n2"], enabled: true },
+      { id: "antigravity", runtime: "antigravity", model: "gemini-4-neon-high", node_ids: ["n2"], enabled: true },
+    ],
+    read_only: true,
+  }),
+  role("r2", "member", "dev", "开发", "claude", ["n1", "n2"], "从任务池领开发类小任务，在自己的 worktree 里改代码、跑测试、提交。", look("#4C7BD0", "tee", "none", "#8A5A36"), { model: "claude-sonnet-5-5", runtimes: ["claude", "codex", "antigravity"], models: { codex: "gpt-5.5-codex", antigravity: "gemini-4-neon-high" }, sort: 1, task_kinds: ["dev"], skills: ["docs"], plugins: ["release-notes@2", "pr-review"] }),
+  role("r3", "member", "qa", "测试", "codex", ["n2"], "领测试类小任务：补用例、跑全量测试、复现问题并报告。", look("#3F8F6B", "coat", "glasses", "#6B4A2E"), { sort: 2, permission_mode: "ask", sandbox: "workspace-write", task_kinds: ["test"], plugins: ["playwright-kit"] }),
+  role("r4", "member", "review", "审查", "claude", ["n1"], "审查合并前的改动，指出问题，不改代码。", look("#4A4843", "suit", "glasses", "#1F1E1C"), { sort: 3, read_only: true, model: "opus" }),
+  role("r5", "member", "research", "调研", "antigravity", ["n4"], "查资料、读代码，写调研结论。", look("#2F6FB0", "coat", "none", "#3B2A20"), { sort: 4, model: "gemini-4-neon-high" }),
 ];
 
 // GET /api/roles/presets (roles.Presets): 从预设添加.
@@ -354,9 +375,9 @@ export const runtimeCaps = [
 ];
 
 export const rolePresets = [
-  role("", "member", "designer", "设计师", "claude", 1, [], "做 HTML 原型、界面稿、示意图和设计文档，发布成交付物", look("#4C7BD0", "tee", "glasses"), { task_kinds: ["design", "doc"], skills: ["design", "docs"], read_only: false }),
-  role("", "member", "reviewer", "审查员", "claude", 3, [], "只读审查每个开发任务的改动，不改代码", look("#4C7BD0", "tee", "headset"), { read_only: true }),
-  role("", "member", "helper", "助手", "claude", 3, [], "做简单、机械的杂活：跑命令收集信息、批量改文案或配置、格式化、更新文档", look("#4C7BD0", "tee", "cap"), { read_only: false }),
+  role("", "member", "designer", "设计师", "claude", [], "做 HTML 原型、界面稿、示意图和设计文档，发布成交付物", look("#4C7BD0", "tee", "glasses"), { task_kinds: ["design", "doc"], skills: ["design", "docs"], read_only: false }),
+  role("", "member", "reviewer", "审查员", "claude", [], "只读审查每个开发任务的改动，不改代码", look("#4C7BD0", "tee", "headset"), { read_only: true }),
+  role("", "member", "helper", "助手", "claude", [], "做简单、机械的杂活：跑命令收集信息、批量改文案或配置、格式化、更新文档", look("#4C7BD0", "tee", "cap"), { read_only: false }),
 ];
 
 export const connections = [
@@ -378,7 +399,7 @@ export const adminUsers = [
   { id: "u3", email: "old@example.com", display_name: "", role: "user", active: false, max_nodes: null, must_change_password: false, created_at: ago(60 * 24 * 5), nodes: 0, running_tasks: 0, last_login_at: null, max_running_threads: null },
 ];
 
-export const adminSettings = { registration_open: true, default_max_nodes: 5, max_running_threads: 4, max_role_count: 8, delivery_default: delivery };
+export const adminSettings = { registration_open: true, default_max_nodes: 5, max_running_threads: 4, delivery_default: delivery, office_default: "default" };
 
 export const skills = [
   { id: "", name: "design", description: "单文件 HTML 原型、界面稿和 SVG 示意图，做完用 publish_file 发布。", builtin: true, size: 4200 },

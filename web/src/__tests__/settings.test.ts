@@ -7,7 +7,7 @@ import { addRepo, matchesRepo, moveRepo, normalizeRepo, removeRepo, repoOptions,
 import { draftValid, emptyDraft, scheduleBody } from "@/components/app/schedules/schedule";
 import { parseSetting } from "@/pages/admin/admin";
 import { connectionKind, usedText } from "@/pages/settings/github/github";
-import { accountView, cliLabel, cliLogin, cliRows, createRefreshCooldown, hoverIntent, recheckState, runtimeInfos, withNode, needsUsageRefresh, nodeMeta, nodeStats, planLabel, resetText, runtimeLine, settingsPatch, slotPct, updateView, usageLevel, usageView, windowLabel, withNodeUsage } from "@/pages/settings/nodes/nodes";
+import { accountView, cliLabel, cliLogin, cliRows, createRefreshCooldown, hoverIntent, isActiveSession, recheckState, runtimeInfos, sessionCounts, sessionSummaryText, withNode, needsUsageRefresh, nodeMeta, nodeStats, planLabel, resetText, runtimeLine, settingsPatch, slotPct, updateView, usageLevel, usageView, windowLabel, withNodeUsage } from "@/pages/settings/nodes/nodes";
 import { isDirty, nodePickerText, ordered, patchAt, removeAt, toggleId } from "@/pages/settings/team/team";
 import { memoryFileName, memoryWriter, splitMemory } from "@/components/memory/memory";
 import { employeeRows, fromChoice, inlineCommit, leadTimeoutLabel, repoRefs, threadRows, toChoice } from "@/pages/projectSettings/logic";
@@ -107,7 +107,7 @@ describe("team", () => {
     expect(removeAt(list, 0).map((r) => r.role)).toEqual(["b"]);
     expect(ordered([...list].reverse()).map((r) => [r.role, r.sort])).toEqual([["b", 0], ["a", 1]]);
     expect(isDirty(list, [...list])).toBe(false);
-    expect(isDirty(patchAt(list, 0, { count: 2 }), list)).toBe(true);
+    expect(isDirty(patchAt(list, 0, { title: "X" }), list)).toBe(true);
   });
   it("summarizes the node picker and toggles ids", () => {
     const nodes = [{ id: "n1", name: "rc" }, { id: "n2", name: "ovh" }];
@@ -325,6 +325,28 @@ describe("nodes", () => {
     expect(nodeStats([node({}), node({ online: false })]).map((s) => s.v)).toEqual(["2（在线 1）", "1 / 4", "0", "4"]);
     expect(settingsPatch("", "120", true, ["gpu"])).toEqual({ clear_max_active_sessions: true, park_after_s: 120, isolated: true, labels: ["gpu"] });
     expect(settingsPatch("3", "", false, [])).toEqual({ max_active_sessions: 3, clear_park_after_s: true, isolated: false, labels: [] });
+  });
+  it("groups active sessions by runtime and puts rows without runtime into 其他", () => {
+    const rows = [
+      { state: "active", runtime: "claude" },
+      { state: "turn_running", runtime: "claude" },
+      { state: "opening", runtime: "claude" },
+      { state: "active", runtime: "codex" },
+      { state: "parked", runtime: "antigravity" },
+      { state: "closed", runtime: "codex" },
+    ];
+    expect(rows.map(isActiveSession)).toEqual([true, true, true, true, false, false]);
+    const counts = sessionCounts(rows);
+    expect(sessionSummaryText(counts)).toBe("Claude Code 3 · Codex 1 · Antigravity 0");
+    // Older backend without runtime field + newcomer runtime not in the node's clis:
+    const mixed = [
+      { state: "active", runtime: "claude" },
+      { state: "active" },
+      { state: "active", runtime: "" },
+      { state: "active", runtime: "gemini" },
+      { state: "parked" },
+    ];
+    expect(sessionSummaryText(sessionCounts(mixed, ["claude", "codex"]))).toBe("Claude Code 1 · Codex 0 · Gemini CLI 1 · 其他 2");
   });
 });
 

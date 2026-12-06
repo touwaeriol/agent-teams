@@ -111,12 +111,8 @@ INSERT INTO at_projects (id, user_id, name) VALUES ('p1', 'u1', 'A');
 INSERT INTO at_nodes (id, user_id, name, token_hash) VALUES ('n1', 'u1', 'one', 'h1')`); err != nil {
 		t.Fatal(err)
 	}
-	leadRole := store.Role{Tier: "lead", Role: "lead", Title: "组长", Runtime: "claude", Count: 1}
-	roles := []store.Role{leadRole, {Tier: "member", Role: "dev", Title: "dev", Runtime: "claude", Count: 1}}
+	leadRole := store.Role{Tier: "lead", Role: "lead", Title: "组长", Runtime: "claude"}
 	err = cs.InTx(ctx, func(tx *core.Tx) error {
-		if err := core.EnsureStaff(ctx, tx, "p1", core.Staffing{Roles: roles, Nodes: []store.Node{{ID: "n1"}}, Hair: func(int) *string { return nil }}); err != nil {
-			return err
-		}
 		var err error
 		if c.thread, err = core.CreateThread(ctx, tx, core.NewThread{ProjectID: "p1", UserID: "u1", Title: "T", Roles: []store.Role{leadRole}}); err != nil {
 			return err
@@ -208,7 +204,7 @@ func TestLeadAgentTools(t *testing.T) {
 	if c.runs.thread != c.thread.ID || c.runs.calls[0] != "spawn dev by lead-1" {
 		t.Fatalf("spawn call %q in %s", c.runs.calls, c.runs.thread)
 	}
-	if st, res := c.call(t, c.lead, "spawn_agent", map[string]any{"agent": "nobody", "instruction": "x"}); st != "failed" || !strings.Contains(res.Text, "no employee or role") {
+	if st, res := c.call(t, c.lead, "spawn_agent", map[string]any{"agent": "nobody", "instruction": "x"}); st != "failed" || !strings.Contains(res.Text, "no role of that name") {
 		t.Fatalf("unknown agent %s %+v", st, res)
 	}
 	if st, res := c.call(t, c.lead, "spawn_agent", map[string]any{"agent": "dev"}); st != "failed" || !strings.Contains(res.Text, "invalid arguments") {

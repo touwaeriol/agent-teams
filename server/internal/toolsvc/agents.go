@@ -41,7 +41,7 @@ func (s *Service) runsBlocker(ctx context.Context, tx *core.Tx, t core.Thread) (
 }
 
 // runErrors are agentrun's refusals: explanations for the model, not faults.
-var runErrors = []error{agentrun.ErrUnknownAgent, agentrun.ErrNoAgent, agentrun.ErrFinal, agentrun.ErrNoHeadcount}
+var runErrors = []error{agentrun.ErrUnknownAgent, agentrun.ErrNoAgent, agentrun.ErrFinal}
 
 func (s *Service) agentTools() map[string]handler {
 	return map[string]handler{

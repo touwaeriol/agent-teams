@@ -27,8 +27,12 @@ func (e *Engine) registerJobs(ctx context.Context) {
 		Wake:        e.Delivery.Hints(ctx),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { e.Delivery.Tick(ctx); return "", nil }})
 	add(jobs.Job{Name: "timers", Title: msg.K("定时与恢复"), Every: e.Timers.Interval,
-		Description: msg.K("额度重置后恢复等待的讨论串、讨论串提醒、超时的会话迁移"),
-		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { e.Timers.Tick(ctx); return "", nil }})
+		Description: msg.K("额度重置后恢复等待的讨论串与排队的子代理、讨论串提醒、超时的会话迁移"),
+		Run: func(ctx context.Context, _ jobs.Trigger) (string, error) {
+			e.Timers.Tick(ctx)
+			e.Runs.KickUser(ctx, "")
+			return "", nil
+		}})
 	add(jobs.Job{Name: "schedules", Title: msg.K("用户定时任务对账"), Every: timers.ReconcileEvery,
 		Description: msg.K("给缺了下一次运行的用户定时任务补上，删除结束很久的定时任务（定时任务到点由 River 逐个触发）"),
 		Run:         func(ctx context.Context, _ jobs.Trigger) (string, error) { return "", e.Timers.Reconcile(ctx) }})

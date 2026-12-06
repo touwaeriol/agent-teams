@@ -2918,11 +2918,6 @@ export interface components {
             delivery_default: components["schemas"]["Delivery"];
             /**
              * Format: int64
-             * @description Most members one role may have; 0 = no limit (default 8); omit on PUT to keep the current value
-             */
-            max_role_count?: number;
-            /**
-             * Format: int64
              * @description 0 = no limit
              */
             max_running_threads: number;
@@ -4564,6 +4559,8 @@ export interface components {
             /** Format: date-time */
             last_active_at: string | null;
             project: string;
+            /** @description The runtime the session runs (claude, codex, antigravity) */
+            runtime: string;
             session_id: string;
             state: string;
             /** Format: int64 */
@@ -5075,8 +5072,6 @@ export interface components {
              * @description The role's context limit in tokens (e.g. 600000); the percentages below are of it. Null: the model's window
              */
             context_limit: number | null;
-            /** Format: int64 */
-            count: number;
             description: string;
             disallowed_tools: string[] | null;
             effort: string;
@@ -5147,11 +5142,6 @@ export interface components {
             role: string;
         };
         RolesBody: {
-            /**
-             * Format: int64
-             * @description Most members one role may have (platform max_role_count); 0 = no limit
-             */
-            readonly max_count: number;
             /** @description Conversion notes (dropped v1 settings, unknown nodes) */
             report?: string[] | null;
             roles: components["schemas"]["Role"][] | null;

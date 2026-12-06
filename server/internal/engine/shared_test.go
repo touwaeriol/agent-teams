@@ -58,31 +58,37 @@ func startTask(t *testing.T, tm *team, name, needle string) (*fakeAgent, protoco
 	return a, open
 }
 
-func memberNames(v core.ThreadView) string {
-	names := make([]string, len(v.Members))
-	for i, m := range v.Members {
-		names[i] = m.Name
-	}
-	return strings.Join(names, ",")
-}
-
-// TestRolesSavedRestaffs: saving the role templates re-staffs the project (a third dev appears).
-func TestRolesSavedRestaffs(t *testing.T) {
+// TestNoProjectStaff: members are only definitions: saving the role templates and opening a
+// thread create no project member rows.
+func TestNoProjectStaff(t *testing.T) {
 	tm := sharedTeam(t)
 	var roles struct{ Roles []store.Role }
 	tm.b.must(200, "GET", "/api/roles", nil, &roles)
 	qa := roles.Roles[2]
-	qa.ID, qa.Role, qa.Title, qa.Count = "", "qa", "测试", 1
+	qa.ID, qa.Role, qa.Title = "", "qa", "测试"
 	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": append(roles.Roles, qa)}, &roles)
-	tm.openThread(t, "Only", nil) // a thread staffs the project
-	roles.Roles[2].Count = 3
-	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": roles.Roles}, nil)
-	var staff string
-	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Raw(`SELECT string_agg(name || ':' || active, ' ' ORDER BY name) FROM at_employees
-		WHERE project_id = ? AND thread_id IS NULL AND tier = 'member'`, tm.projectID).Scan(&staff).Error; err != nil {
+	tm.openThread(t, "Only", nil)
+	var n int64
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Raw(`SELECT count(*) FROM at_employees
+		WHERE project_id = ? AND thread_id IS NULL AND tier = 'member'`, tm.projectID).Scan(&n).Error; err != nil {
 		t.Fatal(err)
 	}
-	if staff != "dev-1:true dev-2:true dev-3:true qa-1:true" {
-		t.Fatalf("staff after save %s", staff)
+	if n != 0 {
+		t.Fatalf("%d project members", n)
+	}
+}
+
+// TestNodeSessionsRuntime: the Nodes page's session list says which runtime each session runs.
+func TestNodeSessionsRuntime(t *testing.T) {
+	tm := sharedTeam(t)
+	tm.openThread(t, "Runtime", nil)
+	var nodeID string
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Raw(`SELECT id FROM at_nodes LIMIT 1`).Scan(&nodeID).Error; err != nil {
+		t.Fatal(err)
+	}
+	var list []store.NodeSession
+	tm.b.must(200, "GET", "/api/nodes/"+nodeID+"/sessions", nil, &list)
+	if len(list) != 1 || list[0].Employee != "lead-1" || list[0].Runtime != "claude" {
+		t.Fatalf("node sessions %+v", list)
 	}
 }

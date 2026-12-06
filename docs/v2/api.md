@@ -151,7 +151,7 @@ RuntimeUsage    = {auth: "subscription"|"chatgpt"|"api_key"|"none", status: "ok"
                    fetched_at: ISO|null,   // 守护进程取数的时间
                    received_at}            // 控制台收到上报的时间
                    // 只保留这些字段（不含任何凭证）；used_percent 超出 0..100 会被截到边界，字符串截断（plan 64、error 500、key 64 字节，label 40 个字符；label 是服务方给的显示名，如 weekly_model 窗口的模型名）
-RoleView        = {id, tier, role, title, agents: RoleAgent[], runtime, count, node_ids, description, instructions, model, effort,
+RoleView        = {id, tier, role, title, agents: RoleAgent[], runtime, node_ids, description, instructions, model, effort,
                    // agents（#70）：有序的 agent 方案列表，至少一个 enabled，最多 12 个。每个新会话在所有启用方案的 (方案, 节点) 组合里按负载分选
                    // （和 #52 同一套规则：就绪、有空槽、额度阈值、负载分；列表顺序只用于显示和打平）。续接（resume、已有工作区）留在原方案原节点；
                    // 原节点不可用时换方案，换了节点或 runtime 就不 resume，带交接摘要开新会话；成员的 /model 只在同一种 runtime 下生效。
@@ -236,7 +236,7 @@ RepoItem        = {full_name, private, default_branch, used_by_projects: [{id, n
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/projects/{pid}/threads` | `{title, brief, roles?: [{role, count}]}` → 201 `ThreadView`（用户直接开串，跳过统筹）。**`roles` 的含义变了**：以前是按岗位覆盖这个讨论串的人数，现在成员按项目编制共用，`roles` 只取岗位名，**限定**组长只能用这些岗位的定义 spawn 子代理（`only_roles`），`count` 忽略；不传 = 所有岗位。传了模板里没有的岗位 → 422 |
+| POST | `/api/projects/{pid}/threads` | `{title, brief, roles?: [{role, count}]}` → 201 `ThreadView`（用户直接开串，跳过统筹）。**`roles` 的含义变了**：以前是按岗位覆盖这个讨论串的人数，现在成员只是定义（没有编制），`roles` 只取岗位名，**限定**组长只能用这些岗位的定义 spawn 子代理（`only_roles`），`count` 忽略；不传 = 所有岗位。传了模板里没有的岗位 → 422 |
 | GET | `/api/threads/{tid}` | → `ThreadView`（完整，不截断） |
 | PATCH | `/api/threads/{tid}` | `{title?, status?: "paused"|"running"|"archived", auto_approve?}` → `ThreadView`。`auto_approve` = “本讨论串内全部放行”（只影响 `ask` 岗位，任何节点都能开；打开时一并放行当前所有待审批，并审计） |
 | POST | `/api/threads/{tid}/archive` | → `ThreadView`。归档：讨论串结束（会话关闭、节点上的检出按 `git.cleanup keep_unpushed` 清理），从主列表移到“已归档”，记下归档前的状态（`at_threads.archived_from`）。已结束的讨论串（done / failed）常用它在“解决后归档” |
@@ -370,10 +370,10 @@ PR 不在资料库里：它的状态在 `ThreadView.repos[].pr_*` 上，由平�
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/roles` | → `{roles: RoleView[], warnings: [{role, message}], max_count}`（`max_count` 是平台的 `max_role_count`，0 = 不限，前端据此校验人数）（按方案报，例如“Claude Code（opus）的候选节点已删除”“Codex 没有 agent_user 或 isolated 节点”） |
-| PUT | `/api/roles` | `{roles: RoleView[]}` 整体保存（按 `id` 匹配，缺失的删除）→ 同 GET。校验：恰好一个 coordinator 和一个 lead（这两个内置岗位不能删除，少了 → 422；除此之外各层级没有别的限制，#125；每个层级的方案都可以用任何 runtime；运行时只能尽量做到的限制只在网页提示，不拒绝保存：Antigravity 当组长或只读岗位时命令不受限制，可以通过命令写文件；Antigravity 当统筹时读文件和搜索拦不住；Codex 当统筹时新版本新增的内置工具关不掉）；方案（`agents`）至少启用一个、最多 12 个，错误路径写到 `roles[i].agents[j].runtime|model|node_ids`；每个方案的 `model`（以及派生的 `model`）对所有岗位（含 coordinator 和 lead）都是手填的模型 ID（去掉首尾空格后保存），空 = 跟随项目指定再落到内置默认，非空只校验格式（`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`，没有模型列表）；保存后，统筹和组长模板的 `model` 会同步到已有的统筹和未结束讨论串的组长，有活会话的从下一轮起生效；`role` 键唯一且符合 `^[a-z][a-z0-9-]{0,23}$`；`count` 至少 1，且不超过平台设置 `max_role_count`（默认 8，0 = 不限）；节点属于本人；`look.outfit`/`look.accessory` 是当前全局布局里存在的键；`permission_mode` 是 `bypass`/`ask`（`auto` 和空值按 `bypass` 保存），任何层级、任何节点都按配置；需要隔离的 runtime（Codex、Antigravity）的方案的候选节点不能是 `sandbox`/`none` 级别（`architecture.md` §10.3；没有任何启用方案能放上节点时报错，否则只在 warnings 里按方案提示）；`read_only`、`platform_only` 省略时为 false（YAML 视图里省略时取层级默认：组长 `read_only: true`、统筹 `platform_only: true`，导出时等于层级默认的不写；旧导出的 `gate: review|decision` 读成 `read_only: true`）；`skills` 每项须是内置或自己上传的技能，最多 16 个；`mcp_servers` 每项须是自己的 MCP 服务器，最多 16 个；`servers` 每项须是自己的服务器（任何层级都可以勾）；`plugins` 每项是 `name` 或 `name@N`，须是自己的或内置的插件（钉住的版本须存在），最多 8 个、不重复；`hidden_commands` 每项须是平台命令名；`context_limit` ≥ 100000，`compact_between_pct` / `compact_in_task_pct` 1–100，`clear_after_tasks` ≥ 0，`compact_focus` 最多 2000 字（YAML 视图里是岗位的 `context: {limit, compact_between_pct, compact_in_task_pct, clear_after_tasks, focus}`，没有这一段按岗位类型取默认值；导出时没有设置的岗位写 `context: {}`，导回去仍然没有设置）；`commands` 最多 30 个，名字 `^[a-z][a-z0-9_-]{0,31}(:[a-z0-9][a-z0-9_-]{0,31})?$`、岗位内不重复、不能是平台命令名，`mode` 是 `prompt`（`prompt` 必填，最多 8000 字，不能以 `/` 开头；`{{args}}` 换成命令后面的文字，原样一次替换，没有 `{{args}}` 时附在后面）或 `passthrough`（原样发给 Claude Code；Codex 岗位和成员不能用）。命令按员工的岗位模板现值生效（改了不用重开讨论串）；成员的命令在组长 `send_message` 和用户直接发给成员的消息以 `/名字` 开头时展开 |
+| GET | `/api/roles` | → `{roles: RoleView[], warnings: [{role, message}], runtimes}`（warnings 按方案报，例如“Claude Code（opus）的候选节点已删除”“Codex 没有 agent_user 或 isolated 节点”） |
+| PUT | `/api/roles` | `{roles: RoleView[]}` 整体保存（按 `id` 匹配，缺失的删除）→ 同 GET。校验：恰好一个 coordinator 和一个 lead（这两个内置岗位不能删除，少了 → 422；除此之外各层级没有别的限制，#125；每个层级的方案都可以用任何 runtime；运行时只能尽量做到的限制只在网页提示，不拒绝保存：Antigravity 当组长或只读岗位时命令不受限制，可以通过命令写文件；Antigravity 当统筹时读文件和搜索拦不住；Codex 当统筹时新版本新增的内置工具关不掉）；方案（`agents`）至少启用一个、最多 12 个，错误路径写到 `roles[i].agents[j].runtime|model|node_ids`；每个方案的 `model`（以及派生的 `model`）对所有岗位（含 coordinator 和 lead）都是手填的模型 ID（去掉首尾空格后保存），空 = 跟随项目指定再落到内置默认，非空只校验格式（`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`，没有模型列表）；保存后，统筹和组长模板的 `model` 会同步到已有的统筹和未结束讨论串的组长，有活会话的从下一轮起生效；`role` 键唯一且符合 `^[a-z][a-z0-9-]{0,23}$`；岗位没有人数（#127 删除编制；旧客户端或旧 YAML 带的 `count` 静默忽略，导出不再写）；节点属于本人；`look.outfit`/`look.accessory` 是当前全局布局里存在的键；`permission_mode` 是 `bypass`/`ask`（`auto` 和空值按 `bypass` 保存），任何层级、任何节点都按配置；需要隔离的 runtime（Codex、Antigravity）的方案的候选节点不能是 `sandbox`/`none` 级别（`architecture.md` §10.3；没有任何启用方案能放上节点时报错，否则只在 warnings 里按方案提示）；`read_only`、`platform_only` 省略时为 false（YAML 视图里省略时取层级默认：组长 `read_only: true`、统筹 `platform_only: true`，导出时等于层级默认的不写；旧导出的 `gate: review|decision` 读成 `read_only: true`）；`skills` 每项须是内置或自己上传的技能，最多 16 个；`mcp_servers` 每项须是自己的 MCP 服务器，最多 16 个；`servers` 每项须是自己的服务器（任何层级都可以勾）；`plugins` 每项是 `name` 或 `name@N`，须是自己的或内置的插件（钉住的版本须存在），最多 8 个、不重复；`hidden_commands` 每项须是平台命令名；`context_limit` ≥ 100000，`compact_between_pct` / `compact_in_task_pct` 1–100，`clear_after_tasks` ≥ 0，`compact_focus` 最多 2000 字（YAML 视图里是岗位的 `context: {limit, compact_between_pct, compact_in_task_pct, clear_after_tasks, focus}`，没有这一段按岗位类型取默认值；导出时没有设置的岗位写 `context: {}`，导回去仍然没有设置）；`commands` 最多 30 个，名字 `^[a-z][a-z0-9_-]{0,31}(:[a-z0-9][a-z0-9_-]{0,31})?$`、岗位内不重复、不能是平台命令名，`mode` 是 `prompt`（`prompt` 必填，最多 8000 字，不能以 `/` 开头；`{{args}}` 换成命令后面的文字，原样一次替换，没有 `{{args}}` 时附在后面）或 `passthrough`（原样发给 Claude Code；Codex 岗位和成员不能用）。命令按员工的岗位模板现值生效（改了不用重开讨论串）；成员的命令在组长 `send_message` 和用户直接发给成员的消息以 `/名字` 开头时展开 |
 | GET | `/api/commands` | → `{commands: CustomCommand[], platform: [平台命令名]}`：平台内置的自定义命令 |
-| GET | `/api/roles/presets` | → `{roles: RoleView[]}`：Team 页“从预设添加”的现成岗位（“设计师” = `design` + `docs` 技能；“审查员” = 只读岗位、编制 3；“助手” = 编制 3） |
+| GET | `/api/roles/presets` | → `{roles: RoleView[]}`：Team 页“从预设添加”的现成岗位（“设计师” = `design` + `docs` 技能；“审查员” = 只读岗位；“助手”） |
 | GET | `/api/workflows` | → `{workflows: Flow[]}`：自己的工作流程，按名称排序；第一次读时先把 4 套内置模板补建进来，只补一次（`Flow = {id, name, description, steps, edges, enabled_by_default, created_at, updated_at}`，见 `workflows.md`） |
 | POST | `/api/workflows` | `FlowDraft = {name, description?, steps, edges?, enabled_by_default?}`（`enabled_by_default` 不传为 true）→ 201 `Flow`；校验失败、重名、超过每用户 20 个 → 422 |
 | POST | `/api/workflows/batch` | `{workflows: FlowDraft[]}`（1～20 个）→ 201 `{workflows: Flow[]}`：一个事务里逐个校验并创建，任何一个不合法、重名或超过每用户 20 个就整体回滚并返回那个问题（422）；“一次添加全部”内置模板用 |
@@ -404,7 +404,7 @@ PR 不在资料库里：它的状态在 `ThreadView.repos[].pr_*` 上，由平�
 | POST | `/api/nodes/{id}/recheck` | → `{node: NodeView, stale?: true}`（权限同 `GET /api/nodes`；每个节点每分钟最多 20 次）。给守护进程发 `node.runtimes_refresh`（守护进程支持 `usage` 时同时发 `node.usage_refresh`，余量照 `usage/refresh` 的规则更新），等回复 `in_reply_to` 是这条命令的 `node.runtimes`，最多 15 s；回复存库后返回节点（`clis` 是新状态），超时返回已有状态并带 `stale: true`。不在任何数据库事务里等待。有运行时变为可用时，暂存的会话会自动开出（data-model.md §2.7）。节点不在线 → 409 `node_offline`；守护进程不支持（`hello.features` 没有 `runtime_status`）→ 409 `unsupported_daemon` |
 | POST | `/api/nodes/{id}/usage/refresh` | → `{usage: NodeUsage\|null, stale?: true}`（权限同 `GET /api/nodes`）。最近一次上报的 `received_at` 在 60 s 内直接返回缓存，不打扰节点；否则发 `node.usage_refresh`（protocol.md §9），等下一条 `node.usage`，最多 15 s，同一节点的并发请求合并成一次等待；超时返回已有的 usage 并带 `stale: true`；`node.usage_refresh` 发送失败、或调用方提前断开时同样返回 200 加 `stale: true`（等待挂在节点上、15 s 后自行结束，不依赖发起请求的连接）。不在任何数据库事务里等待。节点不在线 → 409 `node_offline`；守护进程不支持（`hello.features` 没有 `usage`）→ 409 `usage_unsupported` |
 | DELETE | `/api/nodes/{id}` | → 204；断开链路；该节点上的员工改派：在新节点开新会话并附交接摘要（`architecture.md` §6.2） |
-| GET | `/api/nodes/{id}/sessions` | → `[{session_id, employee, project, thread_no, state, last_active_at}]` |
+| GET | `/api/nodes/{id}/sessions` | → `[{session_id, employee, runtime, project, thread_no, state, last_active_at}]`（`employee` 是员工名或 run 的 handle，`runtime` 是会话实际跑的 runtime） |
 | GET | `/api/nodes/{id}/logs?level=&before=` | → 节点回传的 warn/error 日志 |
 | GET | `/install-node.sh` | 公开；v2 安装/升级脚本 |
 | GET | `/node-docker.md` | 公开（不登录），`text/markdown`；用 Docker / Docker Compose 部署节点的说明（控制面板地址和镜像已填好），可以直接交给 AI 助手照做 |
@@ -518,7 +518,7 @@ SshAuditView = {id, created_at, project_id, thread_id, session_id, employee_id, 
 | DELETE | `/api/admin/users/{id}` | 删除用户（关闭其节点链路） |
 | POST | `/api/admin/users/{id}/password-reset` | 新；→ `{temp_password}`（一次性显示，用户登录后必须修改） |
 | PUT | `/api/admin/commands` | `{commands}` 整体替换平台内置命令（`at_settings.composer_commands`，校验同岗位命令，两种方式都可以）。审计 `builtin_commands_change` |
-| GET / PUT | `/api/admin/settings` | v1 的 `{registration_open, default_max_nodes}` + `max_running_threads`（“每人最多同时运行的讨论串”，默认 3）、`max_role_count`（“每个岗位最多几人”，存在 `at_settings.platform`，没有这个键时按 8，0 = 不限，不能为负；PUT 省略时保留原值）、`delivery_default`、`office_default`、`node_release` |
+| GET / PUT | `/api/admin/settings` | v1 的 `{registration_open, default_max_nodes}` + `max_running_threads`（“每人最多同时运行的讨论串”，默认 3）、`delivery_default`、`office_default`、`node_release` |
 | POST | `/api/admin/github-app/manifest` | v1；manifest 增加 `checks: read, statuses: read`，webhook active |
 | DELETE | `/api/admin/github-app` | 删除平台 App 配置并清掉安装令牌缓存 |
 | GET | `/api/admin/audit?user=&action=&cursor=` | 新；审计日志 |

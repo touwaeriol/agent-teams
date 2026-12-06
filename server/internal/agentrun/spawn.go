@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
+	"strings"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -16,18 +18,15 @@ import (
 // defaultPerThread is the per-thread cap when the project has none.
 const defaultPerThread = 8
 
-// Spawn validates the definition (employee name, else role name, of the thread's project),
-// snapshots its spec, inserts the run (core.InsertAgentRun, branch RunBranch) and starts it when
-// the project and thread have a free slot, else leaves it queued with the reason. Runs inside the
-// tool's transaction; node work goes through the outbox.
+// Spawn validates the definition (a member role of the project owner allowed in the thread; a
+// legacy employee name maps to its role), snapshots its spec, inserts the run (core.InsertAgentRun,
+// branch RunBranch) and starts it when the thread has a free slot and a node fits, else leaves it
+// queued with the reason. Runs inside the tool's transaction; node work goes through the outbox.
 func (e *Engine) Spawn(ctx context.Context, tx *core.Tx, t core.Thread, lead core.Employee, in protocol.SpawnAgentInput) (protocol.SpawnAgentResult, error) {
 	if err := core.LockProject(ctx, tx, t.ProjectID); err != nil { // slot counts stay true until commit
 		return protocol.SpawnAgentResult{}, err
 	}
-	if err := e.staffed(ctx, tx, t.ProjectID); err != nil {
-		return protocol.SpawnAgentResult{}, err
-	}
-	kind, spec, err := e.definition(ctx, tx, t.ProjectID, in)
+	roleName, spec, err := e.definition(ctx, tx, t, in)
 	if err != nil {
 		return protocol.SpawnAgentResult{}, err
 	}
@@ -35,7 +34,7 @@ func (e *Engine) Spawn(ctx context.Context, tx *core.Tx, t core.Thread, lead cor
 	if err != nil {
 		return protocol.SpawnAgentResult{}, err
 	}
-	n.DefKind, n.Spec = kind, spec
+	n.DefKind, n.DefName, n.Spec = core.RunDefRole, roleName, spec
 	run, err := core.InsertAgentRun(ctx, tx, n)
 	if err != nil {
 		return protocol.SpawnAgentResult{}, err
@@ -53,47 +52,65 @@ func (e *Engine) Spawn(ctx context.Context, tx *core.Tx, t core.Thread, lead cor
 	return e.spawnResult(ctx, tx, run)
 }
 
-// definition resolves spawn_agent's agent: a project member's name (its spec and agent),
-// else a role one of the members has; runtime_agent / model narrow the role's enabled agents.
-func (e *Engine) definition(ctx context.Context, q core.DB, projectID string, in protocol.SpawnAgentInput) (string, core.RunSpec, error) {
-	kind, emp, err := e.defEmployee(ctx, q, projectID, in.Agent)
+// definition resolves spawn_agent's agent to a member role template of the project owner (within
+// the thread's OnlyRoles) and snapshots its RunSpec; runtime_agent / model narrow the role's
+// enabled agents.
+func (e *Engine) definition(ctx context.Context, q core.DB, t core.Thread, in protocol.SpawnAgentInput) (string, core.RunSpec, error) {
+	role, err := e.defRole(ctx, q, t, in.Agent)
 	if err != nil {
 		return "", core.RunSpec{}, err
 	}
 	model := deref(in.Model)
-	agents := store.MatchAgents(emp.Spec.EnabledAgents(), deref(in.RuntimeAgent), model)
+	agents := store.MatchAgents(role.EnabledAgents(), deref(in.RuntimeAgent), model)
 	if len(agents) == 0 {
 		return "", core.RunSpec{}, ErrNoAgent
 	}
-	spec := core.RunSpec{Role: emp.Spec, Runtime: agents[0].Runtime, Model: model}
+	spec := core.RunSpec{Role: role, Runtime: agents[0].Runtime, Model: model}
 	if in.RuntimeAgent != nil {
 		spec.AgentID = agents[0].ID // pinned; otherwise the node choice weighs every enabled agent
-	} else if emp.Runtime != "" && kind == core.RunDefEmployee {
-		spec.Runtime, spec.AgentID = emp.Runtime, emp.AgentID
 	}
-	return kind, spec, nil
+	return role.Role, spec, nil
 }
 
-// defEmployee finds the member behind a definition name: the member itself, or the first member
-// of the role.
-func (e *Engine) defEmployee(ctx context.Context, q core.DB, projectID, name string) (string, core.Employee, error) {
-	emp, err := core.ProjectMemberByName(ctx, q, projectID, name)
-	if err == nil && emp.Active {
-		return core.RunDefEmployee, emp, nil
-	}
-	if err != nil && !errors.Is(err, core.ErrNotFound) {
-		return "", emp, err
-	}
-	members, err := core.ProjectMembers(ctx, q, projectID)
+// defRole finds the member role template behind a definition name: the role itself, or the role of
+// a legacy employee name (an existing member row, active or not, or <role>-<n>).
+func (e *Engine) defRole(ctx context.Context, q core.DB, t core.Thread, name string) (store.Role, error) {
+	roles, err := e.orch.MemberRoles(ctx, q, t)
 	if err != nil {
-		return "", emp, err
+		return store.Role{}, err
 	}
-	for _, m := range members {
-		if m.Role == name && m.Active {
-			return core.RunDefRole, m, nil
+	byRole := make(map[string]store.Role, len(roles))
+	for _, r := range roles {
+		byRole[r.Role] = r
+	}
+	if r, ok := byRole[name]; ok {
+		return r, nil
+	}
+	emp, err := core.EmployeeByName(ctx, q, t.ProjectID, &t.ID, name)
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		return store.Role{}, err
+	}
+	if err == nil && emp.Tier == "member" {
+		if r, ok := byRole[emp.Role]; ok {
+			return r, nil
 		}
 	}
-	return "", emp, ErrUnknownAgent
+	if prefix, ok := legacyRolePrefix(name); ok {
+		if r, ok := byRole[prefix]; ok {
+			return r, nil
+		}
+	}
+	return store.Role{}, ErrUnknownAgent
+}
+
+// legacyRolePrefix splits a "<role>-<n>" employee name (n >= 1) into its role prefix.
+func legacyRolePrefix(name string) (string, bool) {
+	i := strings.LastIndexByte(name, '-')
+	if i <= 0 || i+1 >= len(name) || name[i+1] == '0' {
+		return "", false
+	}
+	n, err := strconv.Atoi(name[i+1:])
+	return name[:i], err == nil && n > 0
 }
 
 // newRun builds the run row of a spawn (the definition is filled in by the caller).
@@ -125,15 +142,6 @@ func (e *Engine) newRun(ctx context.Context, tx *core.Tx, t core.Thread, lead co
 		}
 	}
 	return n, nil
-}
-
-// staffed refuses a spawn in a project without staff (ErrNoHeadcount): every run would queue at 0/0.
-func (e *Engine) staffed(ctx context.Context, q core.DB, projectID string) error {
-	head, err := core.ProjectHeadcount(ctx, q, projectID)
-	if err == nil && head == 0 {
-		return ErrNoHeadcount
-	}
-	return err
 }
 
 var handleRe = regexp.MustCompile(`^a[0-9]+$`)
@@ -208,14 +216,10 @@ func (e *Engine) spawnResult(ctx context.Context, q core.DB, run core.AgentRun) 
 	return res, nil
 }
 
-// slotReason says why a run of the thread cannot take a slot now ("" when it can): the project's
-// runs are capped at its headcount, a thread's at agent_runs_per_thread.
+// slotReason says why a run of the thread cannot take a slot now ("" when it can): a thread's
+// runs are capped at agent_runs_per_thread.
 func (e *Engine) slotReason(ctx context.Context, q core.DB, p store.Project, threadID string) (string, error) {
-	project, thread, err := core.ActiveRunCounts(ctx, q, p.UserID, p.ID, threadID)
-	if err != nil {
-		return "", err
-	}
-	head, err := core.ProjectHeadcount(ctx, q, p.ID)
+	_, thread, err := core.ActiveRunCounts(ctx, q, p.UserID, p.ID, threadID)
 	if err != nil {
 		return "", err
 	}
@@ -223,10 +227,7 @@ func (e *Engine) slotReason(ctx context.Context, q core.DB, p store.Project, thr
 	if perThread <= 0 {
 		perThread = defaultPerThread
 	}
-	switch {
-	case project >= head:
-		return fmt.Sprintf("项目并发已满 %d/%d", project, head), nil
-	case thread >= perThread:
+	if thread >= perThread {
 		return fmt.Sprintf("讨论串并发已满 %d/%d", thread, perThread), nil
 	}
 	return "", nil

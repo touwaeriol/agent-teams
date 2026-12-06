@@ -41,13 +41,11 @@ type SessionRequest struct {
 // picked. Without one, a picked model applies to the role's first runtime, which the session then
 // keeps to; with neither it may run on any of the role's runtimes.
 //
-// The role is only a template (prompt, runtimes, model, permissions): the employee is not one of
-// the role's staff (Count, project members) and does not take the nodes the role's members are
-// placed on: the role's own node_ids are dropped, so a session runs on the node the user picked or
+// The role is only a template (prompt, runtimes, model, permissions): the role's own node_ids are dropped, so a session runs on the node the user picked or
 // on any of the user's nodes (nodepick). Only the node's physical cap (max_active_sessions) and
 // quota still apply, as for every live session.
 func SessionRole(r store.Role, runtime, model, nodeID string) store.Role {
-	r.ID, r.Tier, r.Solo, r.Count = "", "lead", true, 1
+	r.ID, r.Tier, r.Solo = "", "lead", true
 	r.ReadOnly, r.PlatformOnly, r.TaskKinds, r.CanDelegate = nil, nil, nil, false
 	r.CompactBetweenPct, r.ClearAfterTasks = nil, nil
 	model = strings.TrimSpace(model)

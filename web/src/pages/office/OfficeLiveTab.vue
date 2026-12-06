@@ -155,6 +155,15 @@ const doneRuns = computed(() =>
       </div>
     </div>
 
+    <!-- Top: Waiting on User / Attention Queue (highest priority on desktop & mobile) -->
+    <AttentionSection
+      :pid="pid"
+      :items="attentionItems"
+      :now="now"
+      @open-run="(r, msg) => emit('openRun', r, msg)"
+      @cancel-run="(r) => emit('cancelRun', r)"
+    />
+
     <!-- Lightweight Pixel Workspace -->
     <PixelWorkspace
       :pid="pid"
@@ -170,15 +179,6 @@ const doneRuns = computed(() =>
       @focus-thread="(no) => emit('update:focusThread', no)"
       @open-run="(r) => emit('openRun', r)"
       @open-lead="(no) => emit('openLead', no)"
-    />
-
-    <!-- Top: Waiting on User / Attention Queue -->
-    <AttentionSection
-      :pid="pid"
-      :items="attentionItems"
-      :now="now"
-      @open-run="(r, msg) => emit('openRun', r, msg)"
-      @cancel-run="(r) => emit('cancelRun', r)"
     />
 
     <!-- Middle: Active & Queued Runs grouped by thread -->

@@ -67,8 +67,7 @@ func (o *Orchestrator) OpenThread(ctx context.Context, req ThreadRequest) (core.
 	return core.ThreadByID(ctx, o.core.Pool, t.ID)
 }
 
-// OpenThreadTx creates the thread and its lead inside tx and makes sure the project has its
-// members (EnsureStaff); the caller starts queued threads after the commit (StartQueued).
+// OpenThreadTx creates the thread and its lead inside tx; the caller starts queued threads after the commit (StartQueued).
 func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req ThreadRequest) (core.Thread, error) {
 	p, err := o.store.On(tx).ProjectOf(ctx, req.UserID, req.ProjectID)
 	if err != nil {
@@ -93,11 +92,6 @@ func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req Thread
 		SourceMessageID: req.SourceMessageID, ForwardedBrief: req.ForwardedBrief, ParentID: req.ParentID, Branch: req.Branch})
 	if err != nil {
 		return t, err
-	}
-	if req.Solo == nil {
-		if err := o.EnsureStaff(ctx, tx, p.ID); err != nil {
-			return t, err
-		}
 	}
 	if req.Solo != nil {
 		// A session's brief is the user's first message, kept as written.
@@ -129,8 +123,8 @@ func (o *Orchestrator) focusThread(ctx context.Context, tx *core.Tx, p store.Pro
 	return t, core.UpdateThread(ctx, tx, t.ID, map[string]any{"brief": t.Brief})
 }
 
-// threadRoles snapshots the user's lead and member templates. Members are project staff now
-// (EnsureStaff): requested counts are ignored, only the role names are checked.
+// threadRoles snapshots the user's lead and member templates; only the requested role names are
+// checked.
 func (o *Orchestrator) threadRoles(ctx context.Context, q core.DB, req ThreadRequest) ([]store.Role, error) {
 	if req.Solo != nil {
 		return []store.Role{*req.Solo}, nil
@@ -192,11 +186,11 @@ func contains(list []string, v string) bool {
 }
 
 func defaultLead() store.Role {
-	return tierDefault(store.Role{Tier: "lead", Role: "lead", Title: "组长", Runtime: runtimes.Claude, Count: 1, NodeIDs: []string{}})
+	return tierDefault(store.Role{Tier: "lead", Role: "lead", Title: "组长", Runtime: runtimes.Claude, NodeIDs: []string{}})
 }
 
 func defaultCoordinator() store.Role {
-	return tierDefault(store.Role{Tier: "coordinator", Role: "coordinator", Title: "项目统筹", Runtime: runtimes.Claude, Count: 1, NodeIDs: []string{}})
+	return tierDefault(store.Role{Tier: "coordinator", Role: "coordinator", Title: "项目统筹", Runtime: runtimes.Claude, NodeIDs: []string{}})
 }
 
 // tierDefault gives a built-in role its tier's profile (the coordinator platform_only, the lead read_only).
@@ -787,6 +781,28 @@ func (o *Orchestrator) ensureCoordinatorTx(ctx context.Context, tx *core.Tx, use
 	emp, err = core.InsertEmployee(ctx, tx, core.NewEmployee{ProjectID: projectID, Name: "coordinator", Role: role,
 		InstanceNo: 1, Look: role.Look})
 	return emp, conv, err
+}
+
+// MemberRoles lists the project owner's member role templates that thread t may spawn (OnlyRoles).
+func (o *Orchestrator) MemberRoles(ctx context.Context, q core.DB, t core.Thread) ([]store.Role, error) {
+	userID := t.UserID
+	if userID == "" {
+		var err error
+		if userID, err = core.ProjectOwner(ctx, q, t.ProjectID); err != nil {
+			return nil, err
+		}
+	}
+	all, err := o.userRoles(ctx, q, userID)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Role
+	for _, r := range all {
+		if r.Tier == "member" && (len(t.OnlyRoles) == 0 || slices.Contains(t.OnlyRoles, r.Role)) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 // userRoles are the user's templates, or the platform defaults when there are none yet.

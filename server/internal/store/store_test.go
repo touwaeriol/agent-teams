@@ -120,9 +120,9 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatalf("want conflict, got %v", err)
 	}
 	ro := true
-	roles := []store.Role{{Tier: "lead", Role: "lead", Runtime: "claude", Count: 1, NodeIDs: []string{"n1"},
+	roles := []store.Role{{Tier: "lead", Role: "lead", Runtime: "claude", NodeIDs: []string{"n1"},
 		PermissionMode: store.PermBypass},
-		{Tier: "member", Role: "dev", Runtime: "claude", Count: 2, ReadOnly: &ro, Skills: []string{"design"},
+		{Tier: "member", Role: "dev", Runtime: "claude", ReadOnly: &ro, Skills: []string{"design"},
 			Look: store.Look{Color: "blue"}, PermissionMode: store.PermAsk}}
 	if err := s.Tx(ctx, func(tx *store.Store) error { return tx.ReplaceRoles(ctx, u.ID, roles) }); err != nil {
 		t.Fatal(err)

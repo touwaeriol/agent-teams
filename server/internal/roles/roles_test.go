@@ -39,25 +39,6 @@ func TestDefaultsValidate(t *testing.T) {
 	}
 }
 
-func TestValidateCountLimit(t *testing.T) {
-	cases := []struct {
-		max, count int
-		ok         bool
-	}{
-		{DefaultMaxCount, 8, true}, {DefaultMaxCount, 9, false},
-		{12, 10, true}, {12, 13, false},
-		{0, 50, true}, {0, 0, false}, {DefaultMaxCount, 0, false},
-	}
-	for _, tc := range cases {
-		list := Defaults(looks)
-		list[2].Count = tc.count // dev
-		got := problemPaths(Validate(list, Context{Nodes: nodes(), Looks: looks, MaxCount: tc.max}))
-		if bad := strings.Contains(got, "roles[2].count"); bad == tc.ok {
-			t.Errorf("max %d count %d: problems %q", tc.max, tc.count, got)
-		}
-	}
-}
-
 func problemPaths(ps []Problem) string {
 	var s []string
 	for _, p := range ps {
@@ -70,15 +51,15 @@ func TestValidateRules(t *testing.T) {
 	roles := Defaults(looks)
 	ro := true
 	roles = append(roles,
-		store.Role{Tier: Member, Role: "Bad Key", Count: 9},
+		store.Role{Tier: Member, Role: "Bad Key"},
 		store.Role{Tier: Member, Role: "qa", Runtime: Codex, NodeIDs: []string{"n1"}},
 		store.Role{Tier: Member, Role: "ops", PermissionMode: "always", NodeIDs: []string{"n1", "n2"}},
 		store.Role{Tier: Member, Role: "rev", ReadOnly: &ro, PermissionMode: store.PermBypass, NodeIDs: []string{"n2"}},
 		store.Role{Tier: Member, Role: "x", ReadOnly: &ro, NodeIDs: []string{"ghost"}, Look: store.Look{Outfit: "kimono"}},
 	)
 	Normalize(roles, looks)
-	got := problemPaths(Validate(roles, Context{Nodes: nodes(), Looks: looks, MaxCount: DefaultMaxCount}))
-	for _, want := range []string{"roles[3].role", "roles[3].count", "roles[4].agents[0].node_ids", "roles[5].permission_mode",
+	got := problemPaths(Validate(roles, Context{Nodes: nodes(), Looks: looks}))
+	for _, want := range []string{"roles[3].role", "roles[4].agents[0].node_ids", "roles[5].permission_mode",
 		"roles[7].agents[0].node_ids", "roles[7].look.outfit"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %s in %s", want, got)
@@ -143,7 +124,7 @@ func TestOldFormatRejected(t *testing.T) {
 
 func TestYAMLRoundTrip(t *testing.T) {
 	roles := append(Defaults(looks), store.Role{Tier: Member, Role: "qa", Title: "测试", Runtime: Codex,
-		Sandbox: "workspace-write", NodeIDs: []string{"n2"}, Count: 1, PermissionMode: store.PermAsk})
+		Sandbox: "workspace-write", NodeIDs: []string{"n2"}, PermissionMode: store.PermAsk})
 	Normalize(roles, looks)
 	text, err := ToYAML(roles, map[string]string{"n2": "cvp"})
 	if err != nil {
@@ -157,9 +138,12 @@ func TestYAMLRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	Normalize(back.Roles, looks)
-	if len(back.Roles) != 4 || back.Roles[3].Runtime != Codex || back.Roles[3].NodeIDs[0] != "n2" || back.Roles[2].Count != 2 ||
+	if len(back.Roles) != 4 || back.Roles[3].Runtime != Codex || back.Roles[3].NodeIDs[0] != "n2" || strings.Contains(text, "count:") ||
 		back.Roles[3].PermissionMode != store.PermAsk || back.Roles[2].PermissionMode != store.PermBypass || strings.Contains(text, "bypass") {
 		t.Fatalf("round trip %+v", back.Roles)
+	}
+	if _, err := FromYAML("members:\n  - {role: dev, count: 3}\n", nil); err != nil { // retired headcount: ignored
+		t.Fatalf("older YAML with count: %v", err)
 	}
 	if _, err := FromYAML("members:\n  - {role: dev, colour: red}\n", nil); err == nil {
 		t.Fatal("unknown field accepted")
@@ -390,12 +374,12 @@ func TestReviewerHelperPresets(t *testing.T) {
 		t.Fatalf("preset order %v", order)
 	}
 	rev, help := byRole["reviewer"], byRole["helper"]
-	if rev.Title != "审查员" || rev.Tier != Member || rev.Count != 3 || rev.ReadOnly == nil || !*rev.ReadOnly ||
+	if rev.Title != "审查员" || rev.Tier != Member || rev.ReadOnly == nil || !*rev.ReadOnly ||
 		rev.Look.Accessory != "headset" || !strings.Contains(rev.Instructions, "report_result") || strings.Contains(rev.Instructions, "complete_task") {
 		t.Fatalf("reviewer preset %+v", rev)
 	}
-	if help.Title != "助手" || help.Tier != Member || help.Count != 3 || help.ReadOnly == nil || *help.ReadOnly ||
-		help.Look.Accessory != "cap" || help.Count > DefaultMaxCount {
+	if help.Title != "助手" || help.Tier != Member || help.ReadOnly == nil || *help.ReadOnly ||
+		help.Look.Accessory != "cap" {
 		t.Fatalf("helper preset %+v", help)
 	}
 	for _, r := range Defaults(looks) {
@@ -413,7 +397,7 @@ func TestReviewerHelperPresets(t *testing.T) {
 		t.Fatal(err)
 	}
 	parsed, err := FromYAML(text, nil)
-	if err != nil || len(parsed.Roles) != 6 || parsed.Roles[4].Count != 3 || parsed.Roles[4].ReadOnly == nil || !*parsed.Roles[4].ReadOnly || parsed.Roles[5].Count != 3 {
+	if err != nil || len(parsed.Roles) != 6 || parsed.Roles[4].ReadOnly == nil || !*parsed.Roles[4].ReadOnly {
 		t.Fatalf("yaml round trip %+v %v", parsed.Roles, err)
 	}
 }
