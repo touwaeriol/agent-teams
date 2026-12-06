@@ -27,7 +27,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/kv"
 	"github.com/touwaeriol/agent-teams/server/internal/memfiles"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
-	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 	"github.com/touwaeriol/agent-teams/server/internal/servergit"
 	"github.com/touwaeriol/agent-teams/server/internal/sshgw"
@@ -46,7 +45,6 @@ type Deps struct {
 	GitHub  *github.Client
 	Tokens  *github.Tokens
 	Box     *auth.SecretBox
-	Office  *office.Registry
 	Log     *slog.Logger
 	Gateway nodegw.Config
 	// Vault opens remote server credentials and the SSH gateway's keys (nil or not Ready: the SSH
@@ -114,7 +112,7 @@ func New(d Deps) (*Engine, error) {
 	}
 	e.SSH = sshgw.New(sshgw.Deps{Store: d.Store, Core: cs, Nodes: gw, Fan: fan, Vault: vault, Log: d.Log, Cfg: d.SSH})
 	e.Status = status.New(cs, gw.Online, d.Log)
-	e.Orch = orchestrator.New(cs, d.Store, gw, e.Status, gh, d.Office, d.Log)
+	e.Orch = orchestrator.New(cs, d.Store, gw, e.Status, gh, d.Log)
 	e.Orch.Vault = vault
 	if d.KV != nil {
 		e.Orch.KV = d.KV

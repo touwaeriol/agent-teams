@@ -11,7 +11,6 @@ import (
 
 	"github.com/touwaeriol/agent-teams/server/internal/auth"
 	"github.com/touwaeriol/agent-teams/server/internal/config"
-	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/platform"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -320,9 +319,6 @@ func (s *Server) adminSaveSettings(ctx context.Context, in *adminSettingsInput) 
 	if b.NodeURL != "" && !config.IsOrigin(b.NodeURL) {
 		return nil, invalid([]FieldError{{Path: "node_url", Message: "要填 https://域名 这样的地址，不带路径"}}, "节点注册地址要填 https://域名 这样的地址，不带路径")
 	}
-	if _, err := s.office.Get(b.OfficeDefault); err != nil {
-		return nil, invalidf([]FieldError{{Path: "office_default", Message: "没有这个布局"}}, "没有这个布局：{name}", "name", b.OfficeDefault)
-	}
 	if b.MaxRoleCount == nil {
 		current, err := s.maxRoleCount(ctx)
 		if err != nil {
@@ -365,7 +361,7 @@ func (s *Server) officeDefault(ctx context.Context) string {
 	if found, err := s.store.Setting(ctx, "office_default", &v); err == nil && found && v.Layout != "" {
 		return v.Layout
 	}
-	return office.DefaultID
+	return "default"
 }
 
 func (s *Server) adminAudit(ctx context.Context, in *auditInput) (*auditOutput, error) {

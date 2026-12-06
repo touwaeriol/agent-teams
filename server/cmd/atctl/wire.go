@@ -27,7 +27,7 @@ import (
 // then only registers routes and never touches the database or the network.
 func wire(d httpapi.Deps) (httpapi.Deps, func(context.Context), error) {
 	if d.Store == nil {
-		d.Extensions = append(d.Extensions, orchapi.New(nil, nil).Register)
+		d.Extensions = append(d.Extensions, orchapi.New(nil).Register)
 		return d, func(context.Context) {}, nil
 	}
 	vault, err := credvault.New(d.Config.SecretKeys...)
@@ -43,13 +43,13 @@ func wire(d httpapi.Deps) (httpapi.Deps, func(context.Context), error) {
 	}
 	fs := sharedFolders(d.Config.FS, d.Config.PublicURL, d.Store, vault, d.Log)
 	e, err := engine.New(engine.Deps{Store: d.Store, KV: d.KV, GitHub: d.GitHub, Tokens: d.Tokens,
-		Box: auth.NewSecretBox(d.Config.SecretKeys...), Office: d.Office, Log: d.Log, Gateway: nodegw.Config{Validate: true},
+		Box: auth.NewSecretBox(d.Config.SecretKeys...), Log: d.Log, Gateway: nodegw.Config{Validate: true},
 		Vault: vault, Relay: d.Relay, Blobs: blobs, AttachmentTTL: d.Config.AttachmentTTL, FS: fs})
 	if err != nil {
 		return d, nil, err
 	}
 	d.Nodes, d.Events, d.Hooks, d.SSH, d.Memory = e.Gateway, e.Events, e.Hooks(), e.SSHHooks(), e.Core.Memory
-	d.Extensions = append(d.Extensions, orchapi.New(e, d.Office).WithRuns(e.Runs).WithOrigins(d.Config.ArtifactOrigin, d.Config.PublicURL).Register)
+	d.Extensions = append(d.Extensions, orchapi.New(e).WithRuns(e.Runs).WithOrigins(d.Config.ArtifactOrigin, d.Config.PublicURL).Register)
 	e.Jobs.Add(maintenanceJob(d.Store, e.Jobs))
 	return d, e.Start, nil
 }

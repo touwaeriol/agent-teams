@@ -10,7 +10,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/roles"
 	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/skills"
@@ -70,15 +69,8 @@ func (s *Server) registerRoles(api huma.API) {
 	s.registerMcpServers(api)
 }
 
-func (s *Server) currentLooks(ctx context.Context) office.Looks {
-	layout, err := s.office.Get(s.officeDefault(ctx))
-	if err != nil {
-		layout, _ = s.office.Get(office.DefaultID)
-	}
-	if layout == nil {
-		return office.Looks{}
-	}
-	return office.LooksOf(layout.Doc)
+func (s *Server) currentLooks(_ context.Context) roles.Looks {
+	return roles.DefaultLooks()
 }
 
 func (s *Server) nodeMaps(ctx context.Context, userID string) (map[string]store.Node, map[string]string, error) {

@@ -33,7 +33,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/kv"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
-	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/orchapi"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/testdb"
@@ -107,14 +106,13 @@ func newWorldWith(t *testing.T, gh *httptest.Server, tune func(*engine.Engine)) 
 		log = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	}
 	cache := testKV(t)
-	reg := officeRegistry(t, ctx, db, log)
 	client := github.NewClient()
 	if gh != nil {
 		client = &github.Client{BaseURL: gh.URL, WebURL: gh.URL, HTTP: gh.Client()}
 	}
 	box := auth.NewSecretBox(secret)
 	tokens := github.NewTokens(client, github.NewApps(db, box), cache, box)
-	e, err := engine.New(engine.Deps{Store: db, KV: cache, GitHub: client, Tokens: tokens, Box: box, Office: reg, Log: log,
+	e, err := engine.New(engine.Deps{Store: db, KV: cache, GitHub: client, Tokens: tokens, Box: box, Log: log,
 		Gateway: nodegw.Config{Validate: true, PingInterval: time.Hour}, Vault: testVault(t), Blobs: blobtest.New(t), JobsPoll: 20 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
@@ -126,9 +124,9 @@ func newWorldWith(t *testing.T, gh *httptest.Server, tune func(*engine.Engine)) 
 	}
 	dist := t.TempDir()
 	cfg := config.Config{PublicURL: "http://console.test", SecretKeys: []string{secret}, WebDir: t.TempDir(),
-		NodeDistDir: dist, OfficeDir: t.TempDir()}
-	api := orchapi.New(e, reg).WithRuns(e.Runs)
-	h := httpapi.New(httpapi.Deps{Config: cfg, Store: db, KV: cache, GitHub: client, Tokens: tokens, Office: reg, Log: log,
+		NodeDistDir: dist}
+	api := orchapi.New(e).WithRuns(e.Runs)
+	h := httpapi.New(httpapi.Deps{Config: cfg, Store: db, KV: cache, GitHub: client, Tokens: tokens, Log: log,
 		Relay: e.GH.Relay, Nodes: e.Gateway, Events: e.Events, Hooks: e.Hooks(), SSH: e.SSHHooks(), Extensions: []func(api huma.API, r gin.IRoutes){api.Register}})
 	srv := httptest.NewServer(h.Handler())
 	t.Cleanup(func() {
@@ -161,18 +159,6 @@ func testKV(t *testing.T) kv.KV {
 		return v
 	}
 	return kv.NewMemory()
-}
-
-func officeRegistry(t *testing.T, ctx context.Context, db *store.Store, log *slog.Logger) *office.Registry {
-	v, err := office.NewValidator()
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg := office.NewRegistry(t.TempDir(), v, store.OfficeDB{S: db}, log)
-	if err := reg.Load(ctx); err != nil {
-		t.Fatal(err)
-	}
-	return reg
 }
 
 // browser is a signed-in web client (cookie + CSRF).
