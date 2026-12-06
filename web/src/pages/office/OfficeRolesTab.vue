@@ -14,7 +14,7 @@ import Loading from "@/components/common/Loading.vue";
 import Panel from "@/components/common/Panel.vue";
 import { roleName } from "@/lib/roles";
 import { cn } from "@/lib/utils";
-import { questionForRun, roleColorOf, roleTitleMap } from "./logic";
+import { questionForRun, roleColorOf, roleTitleMap, threadTitleMap } from "./logic";
 
 const props = defineProps<{
   pid: string;
@@ -58,6 +58,7 @@ const memberRoles = computed(() => {
 });
 
 const roleTitles = computed(() => roleTitleMap(props.roles));
+const threadTitles = computed(() => threadTitleMap(props.threads));
 
 function activeForRole(role: string): number {
   return props.liveRuns.filter((r) => r.def_name === role && runActive(r)).length;
@@ -192,7 +193,9 @@ const historyRuns = computed<AgentRunView[]>(() => (agentsQuery.data.value?.page
           :key="r.id"
           :run="r"
           :now="now"
+          :pid="pid"
           show-thread
+          :thread-title="threadTitles.get(r.thread_no)"
           :selected="selectedRunId === r.id"
           :role-title="roleTitles.get(r.def_name)"
           :role-color="roleColorOf(r.def_name, roles)"

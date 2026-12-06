@@ -6,6 +6,7 @@
 import { $t } from "@/i18n";
 import { GitBranch, GitMerge } from "lucide-vue-next";
 import { computed, onBeforeUnmount } from "vue";
+import { RouterLink } from "vue-router";
 import type { QuestionView } from "@/api/views";
 import { cn } from "@/lib/utils";
 import LiveDot from "../LiveDot.vue";
@@ -27,7 +28,9 @@ const props = defineProps<{
   run: AgentRun;
   now: number;
   compact?: boolean;
+  pid?: string;
   showThread?: boolean;
+  threadTitle?: string;
   selected?: boolean;
   roleTitle?: string;
   roleColor?: string;
@@ -39,6 +42,10 @@ const look = computed(() => runLook(props.run.status));
 const duration = computed(() => (props.showThread ? runTimeLabel(props.run, props.now) : runDuration(props.run, props.now)));
 const facts = computed(() => resultFacts(props.run.result));
 const timeoutWarn = computed(() => isTimeoutWarn(props.run, props.now));
+const resolvedThreadTitle = computed(() => props.threadTitle || props.run.thread_title || "");
+const threadHref = computed(() =>
+  props.pid && props.run.thread_no ? `/projects/${props.pid}/threads/${props.run.thread_no}` : "",
+);
 
 // Long press opens the menu on touch screens (pointer held 500 ms without moving).
 let hold: ReturnType<typeof setTimeout> | null = null;
@@ -84,7 +91,17 @@ onBeforeUnmount(release);
     @contextmenu.prevent="emit('menu')"
   >
     <LiveDot :color="look.tone" :on="runBusy(run)" :size="7" />
-    <span v-if="showThread && run.thread_no" class="shrink-0 font-mono text-xs text-brand">#{{ run.thread_no }}/{{ run.handle }}</span>
+    <RouterLink
+      v-if="showThread && run.thread_no && threadHref"
+      :to="threadHref"
+      class="inline-flex max-w-[160px] shrink-0 items-center gap-1 rounded border bg-raised/70 px-1.5 py-0.5 text-xs text-muted-foreground hover:border-brand/50 hover:text-foreground"
+      data-thread-link
+      @click.stop
+    >
+      <span class="shrink-0 font-mono font-semibold text-brand">#{{ run.thread_no }}</span>
+      <span v-if="resolvedThreadTitle" class="truncate">{{ resolvedThreadTitle }}</span>
+    </RouterLink>
+    <span v-else-if="showThread && run.thread_no" class="shrink-0 font-mono text-xs text-brand">#{{ run.thread_no }}/{{ run.handle }}</span>
     <span class="min-w-0 flex-1 truncate">{{ run.title || run.handle }}</span>
     <span v-if="waitingQuestion" class="shrink-0 rounded-full bg-[hsl(var(--warn)/0.15)] px-1.5 py-0.5 text-[10px] font-medium text-[hsl(var(--warn))]">{{ $t("等你处理") }}</span>
     <span v-else-if="timeoutWarn" class="shrink-0 rounded-full bg-destructive/12 px-1.5 py-0.5 text-[10px] font-medium text-destructive">{{ $t("超时预警") }}</span>
@@ -107,8 +124,24 @@ onBeforeUnmount(release);
   >
     <div class="flex flex-wrap items-center gap-2 text-[13px]">
       <LiveDot :color="look.tone" :on="runBusy(run)" :size="7" />
-      <span class="font-mono font-semibold">
-        <template v-if="showThread && run.thread_no"><span class="text-brand">#{{ run.thread_no }}</span> / </template>{{ run.handle }}
+      <span class="font-mono font-semibold">{{ run.handle }}</span>
+      <RouterLink
+        v-if="showThread && run.thread_no && threadHref"
+        :to="threadHref"
+        :title="`#${run.thread_no} ${resolvedThreadTitle}`.trim()"
+        class="inline-flex max-w-[200px] items-center gap-1 rounded-md border bg-raised/70 px-1.5 py-0.5 text-[11.5px] text-muted-foreground transition-colors hover:border-brand/50 hover:bg-brand/10 hover:text-foreground sm:max-w-[260px]"
+        data-thread-link
+        @click.stop
+      >
+        <span class="shrink-0 font-mono font-semibold text-brand">#{{ run.thread_no }}</span>
+        <span v-if="resolvedThreadTitle" class="truncate">{{ resolvedThreadTitle }}</span>
+      </RouterLink>
+      <span
+        v-else-if="showThread && run.thread_no"
+        class="inline-flex max-w-[200px] items-center gap-1 rounded-md border bg-raised/70 px-1.5 py-0.5 text-[11.5px] text-muted-foreground sm:max-w-[260px]"
+      >
+        <span class="shrink-0 font-mono font-semibold text-brand">#{{ run.thread_no }}</span>
+        <span v-if="resolvedThreadTitle" class="truncate">{{ resolvedThreadTitle }}</span>
       </span>
       <span
         v-if="roleTitle"
@@ -117,7 +150,7 @@ onBeforeUnmount(release);
       >
         {{ roleTitle }} · {{ run.def_name }}
       </span>
-      <span class="min-w-0 flex-1 truncate font-medium" :title="run.title">{{ run.title }}</span>
+      <span class="min-w-[140px] flex-1 truncate font-medium" :title="run.title">{{ run.title }}</span>
       <span v-if="waitingQuestion" class="inline-flex shrink-0 items-center gap-1 rounded-full bg-[hsl(var(--warn)/0.15)] px-2 py-0.5 text-[11px] font-medium text-[hsl(var(--warn))]">
         <span class="size-1.5 rounded-full bg-current" aria-hidden="true" />
         {{ waitingQuestion.kind === "approval" ? $t("等你审批") : $t("等你回复") }}

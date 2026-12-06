@@ -1,10 +1,10 @@
 // Pure logic for the redesigned Office (/projects/:pid/office):
-// live counts, attention queue merging, active thread grouping, 24h done filtering,
-// and data-driven lightweight pixel workspace seating.
+// live counts, attention queue merging, flat active run sorting, 24h done filtering,
+// and unified data-driven pixel office seating.
 import { $t } from "@/i18n";
 import type {
   AgentRunView,
-  CheckView,
+  EmployeeBrief,
   NodeBrief,
   OfficeEmployeeView,
   QuestionView,
@@ -31,23 +31,41 @@ import {
 } from "@/office";
 
 export type OfficeMainTab = "live" | "roles" | "summary";
-export type ActiveLayoutMode = "grouped" | "flat";
 export type DoneRunFilter = "all" | "bad" | "merged";
 
 /** Pixel stage collapses into a one-line status bar by default on narrow screens (<700px). */
 export const PIXEL_STAGE_BREAKPOINT = 700;
 export const defaultPixelExpanded = (viewportWidth: number): boolean => viewportWidth >= PIXEL_STAGE_BREAKPOINT;
 
-const ACTIVE_THREAD_STATUSES = new Set(["running", "waiting"]);
 const LIVE_SCOPE_STATUSES = new Set(["queued", "running", "waiting", "review", "paused"]);
+const ENDED_THREAD_STATUSES = new Set(["done", "archived", "failed", "paused"]);
+const ACTIVE_LEAD_STATES = new Set([
+  "typing",
+  "reading",
+  "running",
+  "thinking",
+  "waiting",
+  "raising_hand",
+  "queued",
+  "broken",
+  "claiming",
+  "walking_to_board",
+  "returning",
+]);
 
-export const isActiveWorkspaceThread = (t: Pick<ThreadView, "status">): boolean => ACTIVE_THREAD_STATUSES.has(t.status);
 export const isScopeThread = (t: Pick<ThreadView, "status">): boolean => LIVE_SCOPE_STATUSES.has(t.status);
 
 /** Maps role slug -> human title from the user's role templates. */
 export function roleTitleMap(roles: Pick<RoleView, "tier" | "role" | "title">[] = []): Map<string, string> {
   const out = new Map<string, string>();
   for (const r of roles) out.set(r.role, roleName(r));
+  return out;
+}
+
+/** Maps thread number -> thread title for flat cross-thread cards. */
+export function threadTitleMap(threads: Pick<ThreadView, "no" | "title">[] = []): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const t of threads) out.set(t.no, t.title);
   return out;
 }
 
@@ -75,16 +93,81 @@ export function questionForRun(
   return questions.find((q) => q.status === "open" && q.thread_no === threadNo && q.asker === handle);
 }
 
-/** Case-insensitive search across run handle, title, role, node, progress and branch. */
+function findLeadEmployee(
+  threadNo: number,
+  thread: Pick<ThreadView, "members"> | undefined,
+  employees: OfficeEmployeeView[],
+): EmployeeBrief | undefined {
+  return (
+    employees.find((e) => e.tier === "lead" && e.thread_no === threadNo) ??
+    thread?.members?.find((m) => m.tier === "lead")
+  );
+}
+
+function leadOpenQuestion(threadNo: number, questions: QuestionView[], runs: AgentRunView[]): QuestionView | undefined {
+  return questions.find(
+    (q) =>
+      q.status === "open" &&
+      q.thread_no === threadNo &&
+      !runs.some((r) => r.thread_no === threadNo && r.handle === q.asker),
+  );
+}
+
+/** Whether a thread's lead is actively working, queued, or waiting on a question (idle/offline leads are omitted). */
+export function isLeadActive(input: {
+  threadNo: number;
+  thread?: Pick<ThreadView, "status" | "members">;
+  employees: OfficeEmployeeView[];
+  questions: QuestionView[];
+  runs: AgentRunView[];
+}): boolean {
+  const { threadNo, thread, employees, questions, runs } = input;
+  if (threadNo <= 0) return false;
+  if (thread && ENDED_THREAD_STATUSES.has(thread.status)) return false;
+  if (leadOpenQuestion(threadNo, questions, runs)) return true;
+  const emp = findLeadEmployee(threadNo, thread, employees);
+  return Boolean(emp?.status?.state && ACTIVE_LEAD_STATES.has(emp.status.state));
+}
+
+/**
+ * Returns thread numbers (highest first) that currently have an active lead or at least one active/queued run
+ * (including `review` threads that still have a sub-agent running or queued).
+ */
+export function activeOfficeThreadNos(input: {
+  threads: ThreadView[];
+  runs: AgentRunView[];
+  employees: OfficeEmployeeView[];
+  questions: QuestionView[];
+}): number[] {
+  const { threads, runs, employees, questions } = input;
+  const threadByNo = new Map(threads.map((t) => [t.no, t]));
+  const activeRunNos = new Set<number>();
+  for (const r of runs) {
+    if (runActive(r) && r.thread_no && r.thread_no > 0) activeRunNos.add(r.thread_no);
+  }
+
+  const candidates = new Set<number>(activeRunNos);
+  for (const t of threads) if (t.no > 0) candidates.add(t.no);
+  for (const e of employees) if (e.tier === "lead" && e.thread_no && e.thread_no > 0) candidates.add(e.thread_no);
+  for (const q of questions) if (q.status === "open" && q.thread_no && q.thread_no > 0) candidates.add(q.thread_no);
+
+  return [...candidates]
+    .filter((no) => activeRunNos.has(no) || isLeadActive({ threadNo: no, thread: threadByNo.get(no), employees, questions, runs }))
+    .sort((a, b) => b - a);
+}
+
+/** Case-insensitive search across run handle, thread number/title, title, role, node, progress and branch. */
 export function matchesRunFilter(
   r: AgentRunView,
-  opts: { focusThread?: number | null; query?: string; roleTitles?: Map<string, string> },
+  opts: { focusThread?: number | null; query?: string; roleTitles?: Map<string, string>; threadTitles?: Map<number, string> },
 ): boolean {
   if (opts.focusThread != null && r.thread_no !== opts.focusThread) return false;
   const q = (opts.query ?? "").trim().toLowerCase();
   if (!q) return true;
   const roleLabel = opts.roleTitles?.get(r.def_name) ?? "";
-  return [r.handle, r.title, r.def_name, roleLabel, r.node_name, r.progress, r.branch, r.thread_title ?? ""]
+  const threadLabel = (r.thread_no ? opts.threadTitles?.get(r.thread_no) : undefined) ?? r.thread_title ?? "";
+  const threadNoTag = r.thread_no ? `#${r.thread_no}` : "";
+  return [r.handle, r.title, r.def_name, roleLabel, r.node_name, r.progress, r.branch, threadLabel, threadNoTag]
     .some((field) => field?.toLowerCase().includes(q));
 }
 
@@ -157,6 +240,7 @@ export interface OfficeHeadlineCounts {
 export function computeOfficeHeadline(input: {
   threads: ThreadView[];
   runs: AgentRunView[];
+  employees?: OfficeEmployeeView[];
   questions: QuestionView[];
   now: number;
 }): OfficeHeadlineCounts {
@@ -165,19 +249,13 @@ export function computeOfficeHeadline(input: {
   const queued = openRuns.filter((r) => r.status === "queued").length;
   const attention = buildAttentionItems({ ...input, focusThread: null }).length;
   const openQuestions = input.questions.filter((q) => q.status === "open").length;
-  const activeThreads = input.threads.filter(isActiveWorkspaceThread).length;
+  const activeThreads = activeOfficeThreadNos({
+    threads: input.threads,
+    runs: input.runs,
+    employees: input.employees ?? [],
+    questions: input.questions,
+  }).length;
   return { running, queued, attention, openQuestions, activeThreads };
-}
-
-export type CiSummaryTone = "ok" | "running" | "bad" | "none";
-
-export function summarizeThreadCi(checks: CheckView[] | null | undefined): { tone: CiSummaryTone; label: string } {
-  if (!checks?.length) return { tone: "none", label: "" };
-  const bad = checks.some((c) => c.status === "completed" && c.conclusion && !["success", "neutral", "skipped"].includes(c.conclusion));
-  if (bad) return { tone: "bad", label: $t("CI 失败") };
-  const pending = checks.some((c) => c.status !== "completed");
-  if (pending) return { tone: "running", label: $t("CI 运行中") };
-  return { tone: "ok", label: $t("CI 通过") };
 }
 
 export interface LeadBriefInfo {
@@ -189,9 +267,7 @@ export interface LeadBriefInfo {
 }
 
 export function resolveThreadLead(thread: ThreadView, employees: OfficeEmployeeView[]): LeadBriefInfo {
-  const emp =
-    employees.find((e) => e.tier === "lead" && e.thread_no === thread.no) ??
-    thread.members?.find((m) => m.tier === "lead");
+  const emp = findLeadEmployee(thread.no, thread, employees);
   const doing = emp ? memberDoing(emp) : thread.lead_last?.text ? $t("等待下一步") : $t("推进中");
   return {
     id: emp?.id ?? `lead-${thread.no}`,
@@ -202,77 +278,49 @@ export function resolveThreadLead(thread: ThreadView, employees: OfficeEmployeeV
   };
 }
 
-export interface ThreadRunGroup {
-  threadId: string;
-  threadNo: number;
-  title: string;
-  branch: string;
-  prNumber: number | null;
-  status: ThreadView["status"];
-  lead: LeadBriefInfo;
-  ci: { tone: CiSummaryTone; label: string };
-  runs: AgentRunView[];
+function activeRunPriority(r: AgentRunView, questions: QuestionView[], now: number): number {
+  if (questionForRun(questions, r.thread_no, r.handle)) return 0;
+  if (isTimeoutWarn(r, now)) return 1;
+  if (r.status === "interrupted") return 2;
+  if (r.status === "queued") return 4;
+  return 3;
 }
 
 /**
- * Groups active/queued runs by thread, ordered by highest thread number first,
- * and includes active threads without current sub-agents when no text search is active.
+ * Filters and sorts active/queued runs into a flat list:
+ * 1. Needs attention first (open question/approval -> timeout warning -> interrupted)
+ * 2. Running / starting
+ * 3. Queued
+ * Within each status tier, ordered by start/creation timestamp (newest first).
  */
-export function groupActiveRunsByThread(input: {
-  threads: ThreadView[];
+export function listActiveOfficeRuns(input: {
   runs: AgentRunView[];
-  employees: OfficeEmployeeView[];
-  ci: Record<string, CheckView[] | null>;
-  focusThread: number | null;
-  query: string;
+  questions: QuestionView[];
+  now: number;
+  focusThread?: number | null;
+  query?: string;
   roleTitles?: Map<string, string>;
-}): ThreadRunGroup[] {
-  const { threads, runs, employees, ci, focusThread, query, roleTitles } = input;
-  const activeRuns = runs.filter((r) => runActive(r) && matchesRunFilter(r, { focusThread, query, roleTitles }));
-  const byNo = new Map<number, AgentRunView[]>();
-  for (const r of activeRuns) {
-    const no = r.thread_no ?? 0;
-    const list = byNo.get(no) ?? [];
-    list.push(r);
-    byNo.set(no, list);
-  }
-
-  const candidateNos = new Set<number>(byNo.keys());
-  if (!query.trim()) {
-    for (const t of threads) {
-      if (isActiveWorkspaceThread(t) && (focusThread === null || t.no === focusThread)) {
-        candidateNos.add(t.no);
-      }
-    }
-  }
-
-  const sortedNos = [...candidateNos].filter((n) => n > 0).sort((a, b) => b - a);
-  return sortedNos.map((no) => {
-    const t = threads.find((x) => x.no === no);
-    const list = sortRuns(byNo.get(no) ?? []);
-    const fallbackTitle = list[0]?.thread_title || `#${no}`;
-    const fallbackTid = list[0]?.thread_id || "";
-    return {
-      threadId: t?.id ?? fallbackTid,
-      threadNo: no,
-      title: t?.title ?? fallbackTitle,
-      branch: t?.branch ?? "",
-      prNumber: t?.pr_number ?? null,
-      status: t?.status ?? "running",
-      lead: t
-        ? resolveThreadLead(t, employees)
-        : { id: `lead-${no}`, name: "lead", nodeName: "", doing: $t("协调子代理"), state: "idle" },
-      ci: summarizeThreadCi(ci[String(no)]),
-      runs: list,
-    };
-  });
+  threadTitles?: Map<number, string>;
+}): AgentRunView[] {
+  const { runs, questions, now, focusThread = null, query = "", roleTitles, threadTitles } = input;
+  return runs
+    .filter((r) => runActive(r) && matchesRunFilter(r, { focusThread, query, roleTitles, threadTitles }))
+    .sort((a, b) => {
+      const pa = activeRunPriority(a, questions, now);
+      const pb = activeRunPriority(b, questions, now);
+      if (pa !== pb) return pa - pb;
+      const ta = Date.parse(a.started_at || a.created_at) || 0;
+      const tb = Date.parse(b.started_at || b.created_at) || 0;
+      if (tb !== ta) return tb - ta;
+      return (b.thread_no ?? 0) - (a.thread_no ?? 0) || handleNo(a.handle) - handleNo(b.handle);
+    });
 }
 
 /** Filters recent finished runs (last 24h from OfficeSnapshot.runs), newest finished first. */
 export function filterRecentDoneRuns(
   runs: AgentRunView[],
   filter: DoneRunFilter,
-  opts: { focusThread?: number | null; query?: string; roleTitles?: Map<string, string> } = {},
+  opts: { focusThread?: number | null; query?: string; roleTitles?: Map<string, string>; threadTitles?: Map<number, string> } = {},
 ): AgentRunView[] {
   return runs
     .filter((r) => {
@@ -289,7 +337,7 @@ export function filterRecentDoneRuns(
     });
 }
 
-// ---- Lightweight Data-Driven Pixel Workspace Seating ----
+// ---- Unified Data-Driven Pixel Office Seating ----
 
 export interface PixelSeat {
   key: string;
@@ -309,14 +357,6 @@ export interface PixelSeat {
   pixels: Pixel[];
   artW: number;
   artH: number;
-}
-
-export interface PixelRoom {
-  threadNo: number;
-  threadId: string;
-  title: string;
-  activeRunCount: number;
-  seats: PixelSeat[];
 }
 
 export interface NodeRackRow {
@@ -366,11 +406,12 @@ export function buildNodeRacks(nodes: NodeBrief[], maxLeds = 8): NodeRackRow[] {
 }
 
 /**
- * Generates non-overlapping grid workspaces for active threads:
- * - Only active threads (`running` / `waiting` or with open runs) get a room; no empty desks or idle benches.
- * - Seat 0 is the thread lead; Seats 1..N are active/queued runs in handle order (`def_name · aN`).
+ * Generates a single unified office grid for all active leads and active/queued sub-agent runs:
+ * - Idle/offline leads and finished runs are never drawn.
+ * - People from the same thread sit next to each other (active lead `#N · 组长`, then runs `#N · 岗位 · aN`),
+ *   with no room dividers or doorplates.
  */
-export function buildPixelWorkspaces(input: {
+export function buildPixelOffice(input: {
   threads: ThreadView[];
   runs: AgentRunView[];
   employees: OfficeEmployeeView[];
@@ -379,44 +420,52 @@ export function buildPixelWorkspaces(input: {
   now: number;
   layout?: OfficeLayout;
 }): {
-  rooms: PixelRoom[];
+  seats: PixelSeat[];
+  activeThreadNos: number[];
   coordinator: { name: string; statusText: string; pixels: Pixel[]; artW: number; artH: number };
-  racks?: NodeRackRow[];
 } {
   const { threads, runs, employees, roles = [], questions, now, layout = DEFAULT_LOOKS_LAYOUT } = input;
   const roleLooks = new Map(roles.map((r) => [r.role, r.look]));
+  const roleTitles = roleTitleMap(roles);
+  const leadRoleTitle = roleTitles.get("lead") || $t("组长");
+  const threadByNo = new Map(threads.map((t) => [t.no, t]));
 
   const openRuns = runs.filter(runActive);
   const byThread = new Map<number, AgentRunView[]>();
   for (const r of openRuns) {
     const no = r.thread_no ?? 0;
-    if (!no) continue;
-    byThread.set(no, [...(byThread.get(no) ?? []), r]);
+    if (no > 0) byThread.set(no, [...(byThread.get(no) ?? []), r]);
   }
 
-  const roomNos = new Set<number>(byThread.keys());
-  for (const t of threads) {
-    if (isActiveWorkspaceThread(t)) roomNos.add(t.no);
-  }
+  const activeThreadNos = activeOfficeThreadNos({ threads, runs, employees, questions });
+  const seats: PixelSeat[] = [];
 
-  const rooms: PixelRoom[] = [...roomNos]
-    .filter((no) => no > 0)
-    .sort((a, b) => b - a)
-    .map((no) => {
-      const t = threads.find((x) => x.no === no);
-      const tRuns = sortRuns(byThread.get(no) ?? []);
-      const threadId = t?.id ?? tRuns[0]?.thread_id ?? "";
-      const title = t?.title ?? tRuns[0]?.thread_title ?? `#${no}`;
-      const leadEmp = employees.find((e) => e.tier === "lead" && e.thread_no === no) ?? t?.members?.find((m) => m.tier === "lead");
-      const leadQ = questions.find((q) => q.status === "open" && q.thread_no === no && q.asker !== "" && !tRuns.some((r) => r.handle === q.asker));
+  for (const no of activeThreadNos) {
+    const t = threadByNo.get(no);
+    const tRuns = sortRuns(byThread.get(no) ?? []);
+    const threadId = t?.id ?? tRuns[0]?.thread_id ?? "";
+
+    if (isLeadActive({ threadNo: no, thread: t, employees, questions, runs })) {
+      const leadEmp = findLeadEmployee(no, t, employees);
+      const leadQ = leadOpenQuestion(no, questions, runs);
+      const leadState = leadEmp?.status?.state ?? "";
+      const leadQueued = leadState === "queued";
+      const leadBusy = ["typing", "reading", "running", "thinking"].includes(leadState);
+      const leadWarn = Boolean(leadQ) || leadState === "raising_hand" || leadState === "broken";
       const leadBubble = leadQ
-        ? $t("等你决定")
+        ? leadQ.kind === "approval"
+          ? $t("等你审批")
+          : $t("等你决定")
         : leadEmp?.status?.bubble
           ? shortBubble(statusBubble(leadEmp.status.bubble))
-          : tRuns.length > 0
-            ? $t("协调子代理")
-            : $t("推进中");
-      const leadBusy = Boolean(leadEmp?.status && ["typing", "reading", "running", "thinking"].includes(leadEmp.status.state));
+          : leadQueued
+            ? $t("排队中")
+            : tRuns.length > 0
+              ? $t("协调子代理")
+              : leadEmp
+                ? shortBubble(memberDoing(leadEmp))
+                : $t("推进中");
+      const leadPose: PixelSeat["pose"] = leadQueued ? "stand" : leadBusy ? "typing" : "sit";
       const leadArt = spritePixels(
         layout,
         {
@@ -427,88 +476,81 @@ export function buildPixelWorkspaces(input: {
           look: leadEmp?.look ?? roleLooks.get("lead"),
           instance: 1,
         },
-        leadBusy ? "typing" : "sit",
-        Boolean(leadQ),
+        leadPose,
+        Boolean(leadQ) || leadState === "raising_hand",
       );
 
-      const leadSeat: PixelSeat = {
+      seats.push({
         key: `lead:${no}`,
         kind: "lead",
         threadNo: no,
         threadId,
-        nametag: $t("组长 · lead"),
+        nametag: `#${no} · ${leadRoleTitle}`,
         bubble: leadBubble,
-        bubbleTone: leadQ ? "warn" : leadBusy ? "info" : "default",
+        bubbleTone: leadWarn ? "warn" : leadBusy ? "info" : "default",
         subtext: leadEmp?.node?.name ?? "",
-        pose: leadBusy ? "typing" : "sit",
+        pose: leadPose,
         working: leadBusy,
-        queued: false,
-        warn: Boolean(leadQ),
+        queued: leadQueued,
+        warn: leadWarn,
         ...leadArt,
-      };
-
-      const runSeats: PixelSeat[] = tRuns.map((r) => {
-        const openQ = questionForRun(questions, no, r.handle);
-        const timeoutWarn = isTimeoutWarn(r, now);
-        const queued = r.status === "queued";
-        const working = r.status === "running" || r.status === "starting";
-        const warn = Boolean(openQ) || timeoutWarn || r.status === "interrupted";
-        const bubble = openQ
-          ? openQ.kind === "approval"
-            ? $t("等你审批")
-            : $t("等你回复")
-          : timeoutWarn
-            ? $t("超时预警")
-            : r.status === "interrupted"
-              ? $t("恢复中")
-              : queued
-                ? $t("排队中")
-                : r.progress
-                  ? shortBubble(r.progress, 9)
-                  : $t("运行中");
-
-        const pose: PixelSeat["pose"] = queued ? "stand" : working ? "typing" : "sit";
-        const art = spritePixels(
-          layout,
-          {
-            id: r.id,
-            name: r.handle,
-            tier: "member",
-            role: r.def_name,
-            look: roleLooks.get(r.def_name),
-            instance: handleNo(r.handle),
-          },
-          pose,
-          Boolean(openQ),
-        );
-
-        return {
-          key: r.id,
-          kind: "run",
-          threadNo: no,
-          threadId: r.thread_id ?? threadId,
-          handle: r.handle,
-          run: r,
-          nametag: `${r.def_name} · ${r.handle}`,
-          bubble,
-          bubbleTone: warn ? "warn" : working ? "info" : "default",
-          subtext: runTimeLabel(r, now) || r.node_name || "",
-          pose,
-          working,
-          queued,
-          warn,
-          ...art,
-        };
       });
+    }
 
-      return {
+    for (const r of tRuns) {
+      const openQ = questionForRun(questions, no, r.handle);
+      const timeoutWarn = isTimeoutWarn(r, now);
+      const queued = r.status === "queued";
+      const working = r.status === "running" || r.status === "starting";
+      const warn = Boolean(openQ) || timeoutWarn || r.status === "interrupted";
+      const bubble = openQ
+        ? openQ.kind === "approval"
+          ? $t("等你审批")
+          : $t("等你回复")
+        : timeoutWarn
+          ? $t("超时预警")
+          : r.status === "interrupted"
+            ? $t("恢复中")
+            : queued
+              ? $t("排队中")
+              : r.progress
+                ? shortBubble(r.progress, 9)
+                : $t("运行中");
+      const pose: PixelSeat["pose"] = queued ? "stand" : working ? "typing" : "sit";
+      const art = spritePixels(
+        layout,
+        {
+          id: r.id,
+          name: r.handle,
+          tier: "member",
+          role: r.def_name,
+          look: roleLooks.get(r.def_name),
+          instance: handleNo(r.handle),
+        },
+        pose,
+        Boolean(openQ),
+      );
+      const roleLabel = roleTitles.get(r.def_name) || r.def_name;
+
+      seats.push({
+        key: r.id,
+        kind: "run",
         threadNo: no,
-        threadId,
-        title,
-        activeRunCount: tRuns.length,
-        seats: [leadSeat, ...runSeats],
-      };
-    });
+        threadId: r.thread_id ?? threadId,
+        handle: r.handle,
+        run: r,
+        nametag: `#${no} · ${roleLabel} · ${r.handle}`,
+        bubble,
+        bubbleTone: warn ? "warn" : working ? "info" : "default",
+        subtext: runTimeLabel(r, now) || r.node_name || "",
+        pose,
+        working,
+        queued,
+        warn,
+        ...art,
+      });
+    }
+  }
 
   const coordEmp = employees.find((e) => e.tier === "coordinator");
   const coordBusy = Boolean(coordEmp?.status && ["typing", "reading", "running", "thinking"].includes(coordEmp.status.state));
@@ -527,12 +569,13 @@ export function buildPixelWorkspaces(input: {
   );
   const coordStatus = coordEmp?.status?.bubble
     ? statusBubble(coordEmp.status.bubble)
-    : rooms.length > 0
-      ? $t("{n} 个活跃讨论串推进中", { n: rooms.length })
+    : activeThreadNos.length > 0
+      ? $t("{n} 个活跃讨论串推进中", { n: activeThreadNos.length })
       : $t("待命中");
 
   return {
-    rooms,
+    seats,
+    activeThreadNos,
     coordinator: {
       name: coordEmp?.name ?? "coordinator",
       statusText: coordStatus,
