@@ -57,7 +57,7 @@ async function onEnd() {
 
 onMounted(() => {
   const el = root.value!;
-  scroller = el.closest<HTMLElement>("[data-scroller]") ?? el;
+  scroller = el.closest<HTMLElement>("[data-page-scroller], [data-scroller]") ?? el;
   el.addEventListener("touchstart", onStart, { passive: true });
   el.addEventListener("touchmove", onMove, { passive: false });
   el.addEventListener("touchend", onEnd);

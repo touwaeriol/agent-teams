@@ -72,7 +72,7 @@ function goOn() {
 </script>
 
 <template>
-  <div v-if="project.isLoading.value || isLoading || !project.data.value || !thread || !view" class="flex h-full min-h-0 flex-col">
+  <div v-if="project.isLoading.value || isLoading || !project.data.value || !thread || !view" class="flex h-full min-h-0 flex-col overflow-hidden">
     <NavBar />
     <Loading v-if="project.isLoading.value || isLoading" class="min-h-0 flex-1" />
     <EmptyState v-else :title="$t('找不到这个会话')" :description="$t('它可能已被删除。')">
@@ -83,8 +83,8 @@ function goOn() {
       </template>
     </EmptyState>
   </div>
-  <div v-else class="flex h-full min-h-0">
-    <div class="flex min-w-0 flex-1 flex-col bg-panel">
+  <div v-else class="flex h-full min-h-0 overflow-hidden">
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel">
       <NavBar v-if="phone">
         <div class="flex min-w-0 items-center gap-1.5"><SessionTitle v-model:editing="renaming" :project="project.data.value" /></div>
         <template #right>
@@ -134,7 +134,7 @@ function goOn() {
           <X class="size-4" />
         </button>
       </div>
-      <div class="scroll-thin min-h-0 flex-1 overflow-y-auto">
+      <div class="scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain">
         <SessionWorkspace :project="project.data.value" :thread="view" />
       </div>
     </aside>

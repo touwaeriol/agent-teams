@@ -6,8 +6,8 @@ defineProps<{ subtitle: string }>();
 </script>
 
 <template>
-  <div class="flex min-h-full items-center justify-center p-safe">
-    <div class="flex w-full max-w-[412px] flex-col gap-7 px-4 py-12">
+  <div class="flex h-full overflow-y-auto overflow-x-hidden overscroll-y-contain p-safe">
+    <div class="m-auto flex w-full max-w-[412px] flex-col gap-7 px-4 py-8">
       <div class="text-center empty:hidden"><SwitchServerButton text /></div>
       <div class="flex flex-col items-center gap-3 text-center">
         <Logo class="size-10" />

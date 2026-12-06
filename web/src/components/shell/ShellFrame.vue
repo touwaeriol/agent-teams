@@ -25,6 +25,7 @@ import TabBar from "./TabBar.vue";
 const route = useRoute();
 const mode = useNavMode();
 const full = computed(() => route.meta.full === true);
+const locked = computed(() => full.value || route.meta.chat === true);
 const rail = computed(() => mode.value.bar === "rail" && !full.value);
 const list = computed(() => mode.value.list && !full.value);
 /** The tab bar under the list column (across a hinge), else under the page (phones, not on chat pages). Above it the
@@ -45,16 +46,22 @@ useBackGestures(page);
   <div class="relative flex h-full min-h-0 overflow-hidden max-md:bg-sidebar" :style="fold?.frame" :data-single="mode.list ? undefined : ''">
     <NavRail v-if="rail" />
     <div v-if="list" :class="cn('flex h-full flex-col bg-sidebar pb-safe', !stacked && 'pt-safe', !rail && 'pl-safe', fold && 'shrink-0 [&>*>*]:!w-full')" :style="fold?.list" data-shell-nav>
-      <div :class="cn('flex min-h-0 flex-1', listTabs && 'overflow-y-auto')"><slot name="nav" /></div>
+      <div :class="cn('flex min-h-0 flex-1', listTabs && 'overflow-y-auto overflow-x-hidden overscroll-y-contain')"><slot name="nav" /></div>
       <TabBar v-if="listTabs" />
     </div>
     <div
       ref="page"
       data-main
-      :class="cn('relative flex [container:page/inline-size] min-h-0 min-w-0 flex-1 flex-col bg-background pr-safe pt-safe', !tabs && !stacked && 'pb-safe', !rail && !list && 'pl-safe')"
+      :class="cn('relative flex [container:page/inline-size] min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background pr-safe pt-safe', !tabs && !stacked && 'pb-safe', !rail && !list && 'pl-safe')"
       :style="fold?.page"
     >
-      <div ref="content" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto" data-scroller><RouterView /></div>
+      <div
+        ref="content"
+        :class="cn('flex min-h-0 min-w-0 flex-1 flex-col', locked ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden overscroll-none')"
+        data-scroller
+      >
+        <RouterView />
+      </div>
       <TabBar v-if="tabs" />
     </div>
   </div>

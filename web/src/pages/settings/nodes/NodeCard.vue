@@ -82,8 +82,8 @@ const upgrade = useAction((mode: "wait_idle" | "now" | "cancel") => nodeActions.
 <template>
   <Card as="article" class="gap-3.5 px-5 py-[18px]">
     <div class="flex flex-wrap items-center justify-between gap-2.5">
-      <span class="flex flex-wrap items-center gap-2.5">
-        <span class="font-mono text-[17px] font-semibold">{{ node.name }}</span>
+      <span class="flex min-w-0 flex-wrap items-center gap-2.5">
+        <span class="min-w-0 break-all font-mono text-[17px] font-semibold">{{ node.name }}</span>
         <StatusPill :tone="node.online ? '#2E7D4F' : '#8A877F'" :label="node.online ? $t('在线') : $t('离线')" />
         <span class="text-[13px] text-muted-foreground">{{ nodeMeta(node) }}</span>
       </span>
@@ -140,7 +140,7 @@ const upgrade = useAction((mode: "wait_idle" | "now" | "cancel") => nodeActions.
       <span class="flex"><ProgressBar :pct="slotPct(node)" tone="#2F6FDB" :height="6" /></span>
     </div>
     <div class="flex flex-wrap gap-2 text-[13px]" @mouseenter="hover.enter" @mouseleave="hover.leave">
-      <div v-for="row in rows" :key="row.key" class="flex min-w-[260px] flex-1 basis-0 flex-col gap-1.5 rounded-lg border border-[#EFEDE8] bg-background px-2.5 dark:border-border py-1.5" :data-runtime="row.key" :data-tone="row.tone">
+      <div v-for="row in rows" :key="row.key" class="flex min-w-[min(260px,100%)] flex-1 basis-0 flex-col gap-1.5 rounded-lg border border-[#EFEDE8] bg-background px-2.5 dark:border-border py-1.5" :data-runtime="row.key" :data-tone="row.tone">
         <span class="flex flex-wrap items-center gap-x-2">
           <span class="font-medium">{{ row.label }}</span>
           <span class="font-mono text-xs text-[#4A4843] dark:text-foreground/70" data-ver>{{ row.ver }}</span>

@@ -11,9 +11,9 @@ import { useProjects } from "@/api/queries";
 import ProjectIcon from "@/components/app/ProjectIcon.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import NavBar from "@/components/shell/NavBar.vue";
 import NavButton from "@/components/shell/NavButton.vue";
 import NewMenu from "@/components/shell/NewMenu.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { ROUND_BUTTON } from "@/components/shell/shell";
 import ProjectList from "@/components/app/projects/ProjectList.vue";
 import { usePlatform } from "@/lib/platform";
@@ -35,52 +35,50 @@ const none = computed(() => (projects.data.value ?? []).every((p) => p.kind === 
 
 <template>
   <Loading v-if="projects.isLoading.value" class="h-full" />
-  <div v-else-if="!mode.list" class="flex min-h-full flex-col [&>*]:shrink-0">
-    <NavBar :title="$t('项目')" large>
-      <template v-if="!android" #right><NewMenu :button-class="ROUND_BUTTON" placement="bottom-end" /></template>
-    </NavBar>
-    <ProjectList :projects="projects.data.value ?? []" class="flex-1" />
-  </div>
-  <main v-else class="px-4 pb-14 pt-4 sm:px-8 sm:pt-10">
-    <div class="mx-auto flex max-w-[960px] flex-col gap-6">
-      <div class="flex items-center gap-2">
-        <NavButton />
-        <h1 class="min-w-0 flex-1 truncate text-2xl font-semibold">{{ $t("项目") }}</h1>
-        <label v-if="searching" class="flex h-8 w-56 min-w-0 shrink items-center gap-2 rounded-lg border px-2 text-muted-foreground">
-          <Search class="size-3.5" />
-          <input v-model="q" autofocus :placeholder="$t('搜索项目')" class="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none" @keydown.esc="(searching = false), (q = '')" />
-        </label>
-        <button v-else type="button" :aria-label="$t('搜索项目')" class="rounded-lg p-2 text-muted-foreground hover:bg-accent hover:text-foreground" @click="searching = true">
-          <Search class="size-4" />
-        </button>
-        <!-- Phones: a round + (the label stays for screen readers), so the header never runs out of room. -->
-        <RouterLink to="/projects/new" class="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-[13px] font-semibold text-primary-foreground hover:bg-primary/90 sm:h-8 sm:w-auto sm:rounded-lg sm:px-3">
-          <Plus class="size-4 sm:hidden" :stroke-width="2.2" /><span class="max-sm:sr-only">{{ $t("新建项目") }}</span>
-        </RouterLink>
-      </div>
-      <EmptyState v-if="none" :title="$t('还没有项目')" :description="$t('项目适合长期协作：关联仓库，和项目统筹说需求，它会开讨论串让团队去做。临时的活直接点左上角「新建」开个会话就行。')">
-        <template #icon><FolderPlus /></template>
-      </EmptyState>
-      <p v-else-if="groups.length === 0" class="text-[13px] text-muted-foreground">{{ $t("没有匹配的项目") }}</p>
-      <section v-for="g in groups" :key="g.title" class="flex flex-col gap-3">
-        <h2 class="text-[13px] text-muted-foreground">{{ g.title }}</h2>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <RouterLink
-            v-for="p in g.items"
-            :key="p.id"
-            :to="linkOf(p)"
-            :class="cn('flex items-center gap-3 rounded-xl bg-raised/60 px-4 py-3 hover:bg-raised', p.archived && 'opacity-60')"
-            data-testid="project-card"
-            v-on="prefetchOf(p.id)"
-          >
-            <ProjectIcon :project="p" :size="32" />
-            <span class="flex min-w-0 flex-col">
-              <span class="truncate text-[14px] font-medium">{{ p.name }}</span>
-              <span class="truncate text-xs text-muted-foreground">{{ timeAgo(p.updated_at) }}<template v-if="p.archived"> {{ $t("· 已归档") }}</template></span>
-            </span>
+  <ScrollPage v-else :title="$t('项目')" large>
+    <template v-if="!android" #right><NewMenu :button-class="ROUND_BUTTON" placement="bottom-end" /></template>
+    <ProjectList v-if="!mode.list" :projects="projects.data.value ?? []" />
+    <main v-else class="px-4 pb-14 pt-4 sm:px-8 sm:pt-10">
+      <div class="mx-auto flex max-w-[960px] flex-col gap-6">
+        <div class="flex items-center gap-2">
+          <NavButton />
+          <h1 class="min-w-0 flex-1 truncate text-2xl font-semibold">{{ $t("项目") }}</h1>
+          <label v-if="searching" class="flex h-8 w-56 min-w-0 shrink items-center gap-2 rounded-lg border px-2 text-muted-foreground">
+            <Search class="size-3.5" />
+            <input v-model="q" autofocus :placeholder="$t('搜索项目')" class="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none" @keydown.esc="(searching = false), (q = '')" />
+          </label>
+          <button v-else type="button" :aria-label="$t('搜索项目')" class="rounded-lg p-2 text-muted-foreground hover:bg-accent hover:text-foreground" @click="searching = true">
+            <Search class="size-4" />
+          </button>
+          <!-- Phones: a round + (the label stays for screen readers), so the header never runs out of room. -->
+          <RouterLink to="/projects/new" class="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-[13px] font-semibold text-primary-foreground hover:bg-primary/90 sm:h-8 sm:w-auto sm:rounded-lg sm:px-3">
+            <Plus class="size-4 sm:hidden" :stroke-width="2.2" /><span class="max-sm:sr-only">{{ $t("新建项目") }}</span>
           </RouterLink>
         </div>
-      </section>
-    </div>
-  </main>
+        <EmptyState v-if="none" :title="$t('还没有项目')" :description="$t('项目适合长期协作：关联仓库，和项目统筹说需求，它会开讨论串让团队去做。临时的活直接点左上角「新建」开个会话就行。')">
+          <template #icon><FolderPlus /></template>
+        </EmptyState>
+        <p v-else-if="groups.length === 0" class="text-[13px] text-muted-foreground">{{ $t("没有匹配的项目") }}</p>
+        <section v-for="g in groups" :key="g.title" class="flex flex-col gap-3">
+          <h2 class="text-[13px] text-muted-foreground">{{ g.title }}</h2>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <RouterLink
+              v-for="p in g.items"
+              :key="p.id"
+              :to="linkOf(p)"
+              :class="cn('flex min-w-0 items-center gap-3 rounded-xl bg-raised/60 px-4 py-3 hover:bg-raised', p.archived && 'opacity-60')"
+              data-testid="project-card"
+              v-on="prefetchOf(p.id)"
+            >
+              <ProjectIcon :project="p" :size="32" />
+              <span class="flex min-w-0 flex-col">
+                <span class="truncate text-[14px] font-medium">{{ p.name }}</span>
+                <span class="truncate text-xs text-muted-foreground">{{ timeAgo(p.updated_at) }}<template v-if="p.archived"> {{ $t("· 已归档") }}</template></span>
+              </span>
+            </RouterLink>
+          </div>
+        </section>
+      </div>
+    </main>
+  </ScrollPage>
 </template>

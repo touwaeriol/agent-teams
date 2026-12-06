@@ -10,7 +10,7 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
 import { Pin } from "lucide-vue-next";
 import { projects as projectActions } from "@/api/actions";
-import NavBar from "@/components/shell/NavBar.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { ROUND_BUTTON } from "@/components/shell/shell";
 import { teamSummary, type Filter } from "./overview/logic";
 import MemoryBox from "./overview/MemoryBox.vue";
@@ -38,34 +38,34 @@ const links = computed(() => [
 </script>
 
 <template>
-  <div class="flex min-h-full flex-col">
-    <NavBar class="sticky top-0 z-10">
+  <ScrollPage>
+    <template #bar>
       <span class="truncate text-[15px] font-semibold">{{ $t("项目首页") }}</span>
-      <template #right>
-        <button
-          v-if="o"
-          type="button"
-          :aria-label="o.project.pinned ? $t('取消置顶') : $t('置顶')"
-          :title="o.project.pinned ? $t('取消置顶') : $t('置顶')"
-          :aria-pressed="o.project.pinned"
-          :class="[ROUND_BUTTON, o.project.pinned && 'text-[#C8622A]']"
-          data-overview-pin
-          @click="pin.mutate(!o.project.pinned)"
-        >
-          <Pin :class="['size-5', o.project.pinned && 'fill-current']" :stroke-width="1.8" />
-        </button>
-      </template>
-    </NavBar>
+    </template>
+    <template #right>
+      <button
+        v-if="o"
+        type="button"
+        :aria-label="o.project.pinned ? $t('取消置顶') : $t('置顶')"
+        :title="o.project.pinned ? $t('取消置顶') : $t('置顶')"
+        :aria-pressed="o.project.pinned"
+        :class="[ROUND_BUTTON, o.project.pinned && 'text-[#C8622A]']"
+        data-overview-pin
+        @click="pin.mutate(!o.project.pinned)"
+      >
+        <Pin :class="['size-5', o.project.pinned && 'fill-current']" :stroke-width="1.8" />
+      </button>
+    </template>
     <EmptyState v-if="overview.error.value" :title="$t('打不开项目首页')" :description="errorText(overview.error.value)" />
     <Loading v-else-if="!o" class="flex-1" />
     <main v-else class="px-4 pb-12 pt-4 sm:px-8 sm:pt-8">
       <div class="mx-auto flex max-w-[1100px] flex-col gap-6">
         <header class="flex flex-wrap items-end justify-between gap-4">
-          <div class="flex items-start gap-1">
-            <div class="flex flex-col gap-1.5">
+          <div class="flex min-w-0 items-start gap-1">
+            <div class="flex min-w-0 flex-col gap-1.5">
               <h1 class="text-2xl font-semibold tracking-tight">{{ o.project.name }}</h1>
               <span class="flex flex-wrap gap-2 text-[13px] text-muted-foreground">
-                <span class="font-mono text-foreground">{{ repos }}</span>
+                <span class="min-w-0 break-all font-mono text-foreground">{{ repos }}</span>
                 <span>{{ $t("工作方式") }} {{ o.project.work_mode === "worktree" ? "worktree" : $t("独立克隆") }}</span>
                 <span v-if="roles.data.value?.roles">{{ $t("团队模板：{roles}", { roles: teamSummary(roles.data.value.roles) }) }}</span>
               </span>
@@ -86,5 +86,5 @@ const links = computed(() => [
         </div>
       </div>
     </main>
-  </div>
+  </ScrollPage>
 </template>

@@ -109,7 +109,7 @@ watch(
       <template #prefix><Search class="size-3.5" /></template>
     </el-input>
   </div>
-  <div ref="scroller" class="scroll-thin flex flex-1 flex-col gap-5 overflow-y-auto px-5 pb-6 pt-4">
+  <div ref="scroller" class="scroll-thin flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overflow-x-hidden overscroll-y-contain px-5 pb-6 pt-4">
     <Loading v-if="loading" />
     <template v-else>
       <DeliverableStrip v-if="!view.q.trim() && !filtering" :pid="pid" :folded="Boolean(folded.deliverables)" @fold="(v) => fold('deliverables', v)" @all="library" />

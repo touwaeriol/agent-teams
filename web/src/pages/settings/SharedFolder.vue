@@ -13,7 +13,7 @@ import { formatBytes } from "@/lib/bytes";
 import Callout from "@/components/common/Callout.vue";
 import Loading from "@/components/common/Loading.vue";
 import Panel from "@/components/common/Panel.vue";
-import NavBar from "@/components/shell/NavBar.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 
 const STATE: Record<string, { label: string; type: "success" | "warning" | "danger" | "info" }> = {
   provisioning: { label: $t("开通中"), type: "warning" },
@@ -39,7 +39,7 @@ const retry = useAction(() => sharedFolder.enable(), { invalidate: [keys.sharedF
 </script>
 
 <template>
-  <NavBar :title="$t('共享文件夹')" />
+  <ScrollPage :title="$t('共享文件夹')">
   <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex items-start gap-1">
@@ -72,9 +72,9 @@ const retry = useAction(() => sharedFolder.enable(), { invalidate: [keys.sharedF
               <dt class="text-muted-foreground">{{ $t("容量上限") }}</dt>
               <dd>{{ vol.capacity_gb > 0 ? $t("{capacity_gb} GB（写满后新的写入会失败，通常在保存或关闭文件时报 I/O 错误）", { capacity_gb: vol.capacity_gb }) : $t("不限") }}</dd>
               <dt class="text-muted-foreground">{{ $t("项目目录") }}</dt>
-              <dd class="font-mono">{{ view.project_dir }}</dd>
+              <dd class="min-w-0 break-all font-mono">{{ view.project_dir }}</dd>
               <dt class="text-muted-foreground">{{ $t("公共目录") }}</dt>
-              <dd class="font-mono">{{ view.shared_dir }}</dd>
+              <dd class="min-w-0 break-all font-mono">{{ view.shared_dir }}</dd>
             </dl>
             <Callout v-if="vol.read_only" tone="warn">
               {{ $t("已超出容量上限，节点上的共享文件夹暂时只能读和删除、不能写入。删掉一些文件降到上限以内后，15 分钟内自动恢复写入。") }}
@@ -100,4 +100,5 @@ const retry = useAction(() => sharedFolder.enable(), { invalidate: [keys.sharedF
       </template>
     </div>
   </main>
+  </ScrollPage>
 </template>

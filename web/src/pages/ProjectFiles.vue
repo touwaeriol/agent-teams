@@ -19,6 +19,7 @@ import FormDialog from "@/components/common/FormDialog.vue";
 import IconButton from "@/components/common/IconButton.vue";
 import Loading from "@/components/common/Loading.vue";
 import NavButton from "@/components/shell/NavButton.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { formatBytes } from "@/lib/bytes";
 import { formatDateTime } from "@/lib/library";
 import {
@@ -199,13 +200,14 @@ function createFolder() {
 </script>
 
 <template>
-  <main class="flex min-h-full flex-col px-4 pb-6 pt-4 sm:px-8 sm:pt-8">
+  <ScrollPage :title="$t('共享文件')">
+  <main class="flex flex-1 flex-col px-4 pb-6 pt-4 sm:px-8 sm:pt-8">
     <div class="mx-auto flex w-full min-w-0 max-w-[1080px] flex-1 flex-col gap-4">
       <div class="flex items-start gap-1">
-        <NavButton />
-        <div class="flex flex-col gap-1">
-          <RouterLink :to="`/projects/${pid}`" class="text-xs text-muted-foreground hover:text-foreground">{{ project.data.value?.name ?? $t("项目") }}</RouterLink>
-          <h1 class="text-[22px] font-semibold">{{ $t("共享文件") }}</h1>
+        <NavButton class="single:hidden" />
+        <div class="flex min-w-0 flex-col gap-1">
+          <RouterLink :to="`/projects/${pid}`" class="truncate text-xs text-muted-foreground hover:text-foreground">{{ project.data.value?.name ?? $t("项目") }}</RouterLink>
+          <h1 class="text-[22px] font-semibold single:hidden">{{ $t("共享文件") }}</h1>
         </div>
         <IconButton :label="$t('刷新')" class="ml-auto" data-testid="files-refresh" @click="refresh">
           <RefreshCw :class="cn(list.isFetching.value && 'animate-spin')" />
@@ -273,7 +275,7 @@ function createFolder() {
           </ul>
         </Callout>
 
-        <div class="scroll-thin min-h-0 flex-1 overflow-y-auto py-3">
+        <div class="scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain py-3">
           <Loading v-if="list.isLoading.value" />
           <Callout v-else-if="list.error.value" tone="bad">{{ list.error.value.message }}</Callout>
           <div
@@ -358,4 +360,5 @@ function createFolder() {
       <p v-if="folderError" class="text-[13px] text-destructive" role="alert">{{ folderError }}</p>
     </FormDialog>
   </main>
+  </ScrollPage>
 </template>

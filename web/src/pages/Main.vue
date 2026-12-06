@@ -150,7 +150,7 @@ watchEffect(() => {
 <template>
   <EmptyState v-if="project.error.value" :title="$t('找不到这个项目')" :description="errorText(project.error.value)" />
   <Loading v-else-if="!project.data.value" class="h-full" />
-  <div v-else ref="boardEl" class="flex h-full min-h-0 min-w-0 flex-1">
+  <div v-else ref="boardEl" class="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
     <main ref="mainEl" :class="['relative flex min-h-0 min-w-0 flex-1', peek && 'overflow-clip']" :data-peek="peek ? '' : undefined">
       <div :class="['flex min-h-0 min-w-0 flex-1 flex-col', peek && 'min-w-[720px]']" :inert="peek || undefined">
         <MainHeader :project="project.data.value" :coordinator="coordinator.data.value" :threads="list" :panel="panel" :place="place" @panel="setPanel" @library="toggleLibraryTab" @schedules="schedules = true" @overview="setSheet('threads')" />
