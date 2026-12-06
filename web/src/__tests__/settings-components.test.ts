@@ -249,12 +249,8 @@ describe("Team", () => {
     expect(save().attributes("disabled")).toBeDefined();
     await w.findAll("button").find((b) => b.text() === "添加岗位")!.trigger("click");
     expect(w.text()).toContain("新岗位");
+    expect(w.find("#project-staff").exists()).toBe(false);
     await save().trigger("click");
-    await flushPromises();
-    // A new member role changes 编制: saving asks first.
-    const dialog = document.querySelector("[role=alertdialog]") as HTMLElement;
-    expect(dialog.textContent).toContain("0→1");
-    [...dialog.querySelectorAll("button")].find((b) => b.textContent?.trim() === "保存")!.click();
     await flushPromises();
     const body = (await calls(spy, "PUT", /\/api\/roles$/)[0].json()) as { roles: { role: string; sort: number }[] };
     expect(body.roles.map((r) => [r.role, r.sort])).toEqual([["coordinator", 0], ["lead", 1], ["dev", 2], ["role-1", 3]]);

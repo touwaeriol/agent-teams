@@ -1,21 +1,21 @@
 <script setup lang="ts">
-// 编辑详情: the role template's other fields (type, model and nodes are on the card). Edits a copy taken when the dialog opens; 确定 hands
-// the copy back (the page saves all roles together). Every role has the same switches; only the key, the
-// headcount and the task kinds are a member's.
+// 编辑详情: the role template's fields and agent plans (every tier can configure multiple agents and per-agent nodes).
+// Edits a copy taken when the dialog opens; 确定 hands the copy back (the page saves all roles together).
 import { $t } from "@/i18n";
 import { computed, ref, watch } from "vue";
-import { useRoles } from "@/api/queries";
 import type { RoleView } from "@/api/views";
 import Field from "@/components/common/Field.vue";
 import FormDialog from "@/components/common/FormDialog.vue";
 import TagInput from "@/components/common/TagInput.vue";
-import { DEFAULT_MAX_COUNT, isPlatformOnly, isReadOnly, runtimeCaveat, roleName } from "@/lib/roles";
+import type { RoleAgent } from "@/lib/agents";
+import { isPlatformOnly, isReadOnly, runtimeCaveat, roleName } from "@/lib/roles";
 import { toolsRisk } from "@/lib/roleRisk";
 import { roleRuntimes } from "@/lib/runtimes";
+import AgentPlanList from "./AgentPlanList.vue";
 import BuiltinToolsField from "./BuiltinToolsField.vue";
 import ContextFields from "./ContextFields.vue";
 
-const props = defineProps<{ role: RoleView }>();
+const props = defineProps<{ role: RoleView; roles?: RoleView[] }>();
 const open = defineModel<boolean>("open", { required: true });
 const emit = defineEmits<{ save: [role: RoleView] }>();
 const copy = () => JSON.parse(JSON.stringify(props.role)) as RoleView;
@@ -26,9 +26,6 @@ const readOnly = computed(() => isReadOnly(d.value));
 const platformOnly = computed(() => isPlatformOnly(d.value));
 const SWITCH = "flex items-center justify-between gap-3 self-end rounded-lg border px-3 py-2 text-[13px]";
 const num = (v: string) => (v === "" ? null : Number(v));
-// The platform's headcount limit from the page's GET /api/roles (cached, no extra request); 0 = no limit.
-const roles = useRoles();
-const maxCount = computed(() => roles.data.value?.max_count ?? DEFAULT_MAX_COUNT);
 </script>
 
 <template>
@@ -38,9 +35,6 @@ const maxCount = computed(() => roles.data.value?.max_count ?? DEFAULT_MAX_COUNT
       <Field v-slot="{ id }" :label="$t('岗位键')" :hint="$t('小写字母、数字和 -，成员编号用它（dev-1）')">
         <el-input :id="id" :model-value="d.role" :disabled="!member" class="at-mono" @update:model-value="(v: string) => (d.role = v.trim())" />
       </Field>
-      <Field v-if="member" v-slot="{ id }" :label="$t('项目编制（人数）')" :hint="$t('每个项目按这个人数配成员，所有讨论串共用')">
-        <el-input :id="id" type="number" :min="1" :max="maxCount || undefined" :model-value="String(d.count)" @update:model-value="(v: string) => (d.count = Number(v))" />
-      </Field>
       <Field v-slot="{ id }" :label="$t('思考强度（effort）')">
         <el-input :id="id" :model-value="d.effort" :placeholder="$t('例如 high')" @update:model-value="(v: string) => (d.effort = v.trim())" />
       </Field>
@@ -48,6 +42,7 @@ const maxCount = computed(() => roles.data.value?.max_count ?? DEFAULT_MAX_COUNT
         <el-input :id="id" type="number" :min="1" :model-value="d.max_turns == null ? '' : String(d.max_turns)" @update:model-value="(v: string) => (d.max_turns = num(v))" />
       </Field>
     </div>
+    <AgentPlanList :role="d" :roles="roles" @change="(agents: RoleAgent[]) => (d.agents = agents)" />
     <Field v-slot="{ id }" :label="$t('职责说明')"><el-input :id="id" v-model="d.description" type="textarea" :rows="2" /></Field>
     <Field v-slot="{ id }" :label="$t('指令')" :hint="$t('开工时写进系统提示')"><el-input :id="id" v-model="d.instructions" type="textarea" :rows="4" /></Field>
     <ContextFields v-model="d" />
