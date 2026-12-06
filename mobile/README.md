@@ -32,8 +32,9 @@ mobile/
 | 触感 | `@capacitor/haptics`，网页调 `web/src/lib/haptics.ts` 的 `haptic("light" \| "medium" \| "heavy" \| "selection" \| "success" \| "warning" \| "error")`，不在 App 里时什么都不做。 |
 | 字号 | 安卓：本地插件 `AgentTeamsDisplay`（`android/.../DisplayPlugin.java`）读系统 `fontScale`，host.js 写进 CSS 变量 `--fs`，并把 WebView 的 textZoom 固定为 100，避免重复放大；iOS 由网页的 `font: -apple-system-body` 跟随动态字号。 |
 | 折叠屏 | 安卓：同一个插件用 Jetpack WindowManager 读铰链位置和姿态，host.js 换算成两段视口（`display().segments` / `posture`），`web/src/lib/layout.ts` 优先用它，写到 `<html data-pane data-fold data-posture>`。 |
+| 推送通知 | iOS APNs：`@capacitor/push-notifications` + `App.entitlements`（`aps-environment`）+ `UIBackgroundModes: remote-notification`。`AppDelegate.swift` 转发 APNs 注册回调并处理静默撤回推送（`op = "dismiss"` 按 `tag` 撤回已送达通知并更新角标，兼容 iOS 15+），本地插件 `AgentTeamsPushPlugin.swift` 提供角标设置与 `sandbox`/`production` 环境识别；`host.js` 暴露 `pushStatus`、`requestPushPermission`、`onPushToken`、`onNotificationOpen`（含冷启动点击缓冲与站内路径校验）、`syncNotifications`，并在退出登录或切换服务器时清空角标与已送达通知。 |
 
-还没做（第 2 期）：推送通知（自部署服务器需要我们的推送中转）、安卓附件下载、深链接、图标和启动图、安卓签名与上架。网页和原生之间只通过 `window.agentTeamsHost`（host.js）和 `agentteams:display` 事件交流，web 构建不引入 `@capacitor/core`（类型见 `web/src/lib/host.ts`）。
+还没做（第 2 期）：安卓推送通知、安卓附件下载、深链接、安卓签名与上架。网页和原生之间只通过 `window.agentTeamsHost`（host.js）和 `agentteams:display` 事件交流，web 构建不引入 `@capacitor/core`（类型见 `web/src/lib/host.ts`）。
 
 ## 本地开发
 
