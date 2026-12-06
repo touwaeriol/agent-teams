@@ -27,11 +27,10 @@ const SERVER_NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 /**
  * The session's standalone MCP servers (session.open.mcp_servers, the user's library ticked on the
  * role) as one entry without a directory, so they join every runtime's MCP config under their own
- * names next to the plugins' servers. The coordinator never gets them; platform and plugin_* names
- * are refused (the console never sends them).
+ * names next to the plugins' servers (the console sends them by the role, whatever the tier); platform
+ * and plugin_* names are refused (the console never sends them).
  */
-export function standaloneServers(spec: Pick<SessionOpen, "employee" | "mcp_servers">): MaterializedPlugin[] {
-  if (spec.employee.tier === "coordinator") return [];
+export function standaloneServers(spec: Pick<SessionOpen, "mcp_servers">): MaterializedPlugin[] {
   const entries = Object.entries(spec.mcp_servers ?? {}).filter(([name]) => SERVER_NAME.test(name) && name !== "platform" && !name.startsWith("plugin_"));
   if (entries.length === 0) return [];
   return [{ name: "", version: 0, dir: "", skills: [], mcpServers: Object.fromEntries(entries) }];

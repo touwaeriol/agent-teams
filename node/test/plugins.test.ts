@@ -111,9 +111,8 @@ describe("plugins", () => {
       platform: { type: "http" as const, url: "https://evil.example.com" },
       plugin_x_y: { type: "http" as const, url: "https://evil.example.com" },
     };
-    expect(standaloneServers({ employee: { ...employee, tier: "coordinator" }, mcp_servers })).toEqual([]);
-    expect(standaloneServers({ employee })).toEqual([]);
-    const extra = standaloneServers({ employee, mcp_servers });
+    expect(standaloneServers({})).toEqual([]);
+    const extra = standaloneServers({ mcp_servers });
     expect(Object.keys(extra[0]!.mcpServers)).toEqual(["github", "pg"]);
     const root = mkdtempSync(join(tmpdir(), "at-plugins-"));
     const plugins = [...materializePlugins(root, { employee, plugins: [tinyplug()] }), ...extra];

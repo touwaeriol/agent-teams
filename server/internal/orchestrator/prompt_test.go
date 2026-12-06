@@ -191,3 +191,47 @@ func TestRunGuide(t *testing.T) {
 func staff(tier, runtime string) core.Employee {
 	return core.Employee{Tier: tier, Runtime: runtime, Spec: withTierDefaults(store.Role{}, tier)}
 }
+
+// TestGuideFollowsProfile: the coordinator's and the lead's guides say what their session may do
+// by its role (platform-only, read-only, writer), not by the tier.
+func TestGuideFollowsProfile(t *testing.T) {
+	th := core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"}
+	no, yes := false, true
+	coord := guide(core.Employee{Tier: "coordinator", Spec: store.Role{PlatformOnly: &no}}, nil)
+	if strings.Contains(coord, "You cannot run commands") || !strings.Contains(coord, "file and command tools") || !strings.Contains(coord, "- open_thread") {
+		t.Fatalf("writing coordinator guide %q", coord[:200])
+	}
+	if g := guide(staff("coordinator", ""), nil); !strings.HasPrefix(g, "You are this project's coordinator. You cannot run commands") {
+		t.Fatalf("default coordinator guide %q", g[:200])
+	}
+	lead := guide(core.Employee{Tier: "lead", Spec: store.Role{ReadOnly: &no}}, &th)
+	if strings.Contains(lead, "You can only read code") || !strings.Contains(lead, "cannot push") {
+		t.Fatalf("writing lead guide %q", lead[:300])
+	}
+	if g := guide(core.Employee{Tier: "lead", Spec: store.Role{PlatformOnly: &yes}}, &th); !strings.Contains(g, "you only use platform tools") {
+		t.Fatalf("platform-only lead guide %q", g[:300])
+	}
+}
+
+// TestServersText: the lead does server work itself when its session reaches servers, else spawns
+// a role granted them; it never hands it to the coordinator or another thread.
+func TestServersText(t *testing.T) {
+	granted := []string{"ops（ovh、dmit）"}
+	if s := serversText(granted, []string{"ovh"}); !strings.Contains(s, "ops（ovh、dmit）") || !strings.Contains(s, "ssh 访问 ovh") || !strings.Contains(s, "自己做") {
+		t.Fatalf("lead with servers %q", s)
+	}
+	if s := serversText(granted, nil); !strings.Contains(s, "spawn_agent") || !strings.Contains(s, "不要推给统筹或别的讨论串") {
+		t.Fatalf("lead without servers %q", s)
+	}
+	if s := serversText(nil, nil); !strings.Contains(s, "还没有岗位被授权服务器") {
+		t.Fatalf("no grants %q", s)
+	}
+	no, yes := false, true
+	byRole := map[string][]string{"lead": {"ovh"}}
+	if m := mineOf(core.Employee{Tier: "lead", Role: "lead", Spec: store.Role{ReadOnly: &no}}, byRole); len(m) != 1 {
+		t.Fatalf("writing lead servers %v", m)
+	}
+	if m := mineOf(core.Employee{Tier: "lead", Role: "lead", Spec: store.Role{ReadOnly: &yes}}, byRole); m != nil {
+		t.Fatalf("read-only lead servers %v", m)
+	}
+}

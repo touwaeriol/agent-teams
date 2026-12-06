@@ -28,7 +28,7 @@ import type { QueryFn } from "./sessions/claude/driver.js";
 import { AntigravityAdapter, RuntimeRegistry } from "./sessions/registry.js";
 import { RuntimeMonitor, type RuntimeStatuses } from "./runtime-monitor.js";
 import { CodexHub } from "./sessions/codex/hub.js";
-import { nativeOpen, translate } from "./agent/translate.js";
+import { nativeOpen, platformOnly, translate, writerSession } from "./agent/translate.js";
 import { placeSkills, removeAgySkills } from "./agent/skills.js";
 import { materializePlugins, standaloneServers } from "./sessions/plugins.js";
 import { buildEnv, CODEX_PASS_ENV, gitIdentity } from "./sessions/env.js";
@@ -503,10 +503,10 @@ export class Daemon {
 
   /**
    * The shared folder as a session sees it, with the working directory linked to it: employees get
-   * the whole folder; the coordinator only its memory directories (claude.memory_files), or nothing.
+   * the whole folder; a platform-only session only its memory directories (claude.memory_files), or nothing.
    */
   private sessionFolders(open: SessionOpen, absCwd: string): { dirs: SharedDirs | null; memory: string[]; extraDirs: string[]; prompt: string } {
-    const coordinator = open.employee.tier === "coordinator";
+    const coordinator = platformOnly(open);
     const memoryFiles = open.claude?.memory_files === true;
     const fsDirs = coordinator && !memoryFiles ? null : this.sharedFs.sessionDirs(open.fs);
     // Only sessions that may not write otherwise need the memory exception.
@@ -571,7 +571,8 @@ export class Daemon {
     const a = spec.antigravity;
     const extra = (c?.sandbox?.extra_write_paths ?? []).map((p) => absPath(p, this.o.root, absCwd)).filter(Boolean);
     return {
-      denyNonPlatform: c?.deny_non_platform_tools === true || spec.employee.tier === "coordinator",
+      denyNonPlatform: c?.deny_non_platform_tools === true || platformOnly(spec),
+      ...(spec.mcp_servers ? { mcpServers: Object.keys(spec.mcp_servers) } : {}),
       readOnly: c?.read_only === true || a?.read_only === true,
       bash: c?.bash_policy ?? a?.bash_policy ?? null,
       readRoots: [absCwd, ...extra, ...readable],
@@ -602,13 +603,13 @@ export class Daemon {
   }
 
   /**
-   * Remote servers for this session (remote-servers.md §7.4): every member session is wired, even
+   * Remote servers for this session (remote-servers.md §7.4): every writer session is wired, even
    * with none granted yet, because its env is fixed at start while ssh.servers_update keeps the list
-   * current; the coordinator and leads never get servers. Not offered without an OpenSSH client or in
+   * current; read-only and platform-only sessions never get servers. Not offered without an OpenSSH client or in
    * the Claude Bash sandbox (its network isolation and denyRead keep ssh from the daemon's sockets, §8.3).
    */
   private sshEnabled(spec: SessionOpen): boolean {
-    if (spec.employee.tier !== "member" || !this.sshClient) return false;
+    if (!writerSession(spec) || !this.sshClient) return false;
     if (spec.runtime === "claude" && spec.claude?.sandbox?.enabled) {
       if (spec.ssh_servers?.length) this.o.log.warn({ session: spec.session_id }, "remote servers are not offered to sandboxed Claude sessions");
       return false;
@@ -631,7 +632,7 @@ export class Daemon {
 
   /** The per-session secret (new on every driver) for git/gh and, with remote servers, ssh-proxy. */
   private credEnv(spec: SessionOpen, ssh: boolean): Record<string, string> {
-    const git = spec.git_credentials === true && spec.employee.tier !== "coordinator";
+    const git = spec.git_credentials === true && !platformOnly(spec);
     if (!git && !ssh) return {};
     const secret = this.credServer.register(spec.session_id, spec.open_gen);
     if (!git) return { AT_CRED_SESSION: spec.session_id, AT_CRED_SECRET: secret };

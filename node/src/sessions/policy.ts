@@ -8,8 +8,10 @@ export const CHAT_TOOLS = new Set(["TodoWrite", "AskUserQuestion"]);
 
 /** Local tool restrictions for one session (architecture.md §10.2, §10.3). */
 export interface ToolPolicy {
-  /** Coordinator: only mcp__platform__* tools. */
+  /** Platform-only sessions: only mcp__platform__* tools, plus the role's own (roleTool). */
   denyNonPlatform: boolean;
+  /** The role's MCP servers (session.open.mcp_servers): their tools stay usable in a platform-only session. */
+  mcpServers?: string[];
   /** Lead / read_only roles. */
   readOnly: boolean;
   bash: BashPolicy | null;
@@ -83,8 +85,13 @@ const PLATFORM_OR_MEMORY = "This session may only use platform tools, and the fi
 export function decideTool(policy: ToolPolicy, tool: string, input: Record<string, unknown>, cwd: string): Decision {
   if (tool.startsWith(PLATFORM_TOOL_PREFIX) || CHAT_TOOLS.has(tool)) return null;
   const memory = inMemoryDirs(policy, tool, input, cwd);
-  if (policy.denyNonPlatform && !memory) return { deny: policy.memoryDirs?.length ? PLATFORM_OR_MEMORY : PLATFORM_ONLY };
+  if (policy.denyNonPlatform && !memory && !roleTool(policy, tool)) return { deny: policy.memoryDirs?.length ? PLATFORM_OR_MEMORY : PLATFORM_ONLY };
   return secretDecision(policy, tool, input, cwd) ?? (memory ? null : readOnlyDecision(policy, tool, input, cwd));
+}
+
+/** The role's own tools a platform-only session keeps: its skills (Skill) and its MCP servers' tools. */
+function roleTool(policy: ToolPolicy, tool: string): boolean {
+  return tool === "Skill" || (policy.mcpServers ?? []).some((name) => tool.startsWith(`mcp__${name}__`));
 }
 
 /**

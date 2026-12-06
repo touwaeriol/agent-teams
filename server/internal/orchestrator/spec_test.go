@@ -454,3 +454,40 @@ func TestNoTaskTools(t *testing.T) {
 		}
 	}
 }
+
+// TestProfileFromRole: a session's profile comes from its role's platform_only / read_only, not
+// its tier; platform_only wins, and a session's employee (SessionRole) always writes.
+func TestProfileFromRole(t *testing.T) {
+	yes, no := true, false
+	cases := []struct {
+		name string
+		tier string
+		spec store.Role
+		want protocol.AgentSpecProfile
+	}{
+		{"coordinator without platform_only", "coordinator", store.Role{}, protocol.AgentSpecProfileWriter},
+		{"coordinator platform_only false", "coordinator", store.Role{PlatformOnly: &no}, protocol.AgentSpecProfileWriter},
+		{"coordinator platform_only", "coordinator", store.Role{PlatformOnly: &yes}, protocol.AgentSpecProfileCoordinator},
+		{"lead read_only false", "lead", store.Role{ReadOnly: &no}, protocol.AgentSpecProfileWriter},
+		{"lead read_only", "lead", store.Role{ReadOnly: &yes}, protocol.AgentSpecProfileReadOnly},
+		{"lead platform_only", "lead", store.Role{PlatformOnly: &yes}, protocol.AgentSpecProfileCoordinator},
+		{"member platform_only", "member", store.Role{PlatformOnly: &yes}, protocol.AgentSpecProfileCoordinator},
+		{"member platform_only wins over read_only", "member", store.Role{PlatformOnly: &yes, ReadOnly: &yes}, protocol.AgentSpecProfileCoordinator},
+		{"member read_only", "member", store.Role{ReadOnly: &yes}, protocol.AgentSpecProfileReadOnly},
+		{"member", "member", store.Role{}, protocol.AgentSpecProfileWriter},
+		{"solo lead", "lead", SessionRole(store.Role{ReadOnly: &yes, PlatformOnly: &yes}, "claude", "", ""), protocol.AgentSpecProfileWriter},
+	}
+	for _, c := range cases {
+		e := core.Employee{Tier: c.tier, Runtime: "claude", Spec: c.spec}
+		if got := profileOf(e); got != c.want {
+			t.Errorf("%s: profile %s, want %s", c.name, got, c.want)
+		}
+		if gitCreds := !platformOnly(e); gitCreds != (c.want != protocol.AgentSpecProfileCoordinator) {
+			t.Errorf("%s: git credentials %v", c.name, gitCreds)
+		}
+	}
+	lead := core.Employee{Tier: "lead", Runtime: "claude", Spec: store.Role{ReadOnly: &no, PermissionMode: store.PermBypass}}
+	if !Bypass(lead) || ClaudeMode(lead) != "bypassPermissions" {
+		t.Fatal("a writing lead follows its role's permission mode")
+	}
+}
