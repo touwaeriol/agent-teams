@@ -9,13 +9,33 @@ const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`
 const isSite = location.protocol === "app:" || location.protocol === "http:" || location.protocol === "https:";
 const isHostPage = location.protocol === "app:" || location.protocol === "file:";
 
+// Notifications, the badge and in-app navigation (host:navigate, sent when a notification or a deep
+// link is opened while the SPA is loaded); main answers only frames on the bundled UI's origin.
+function siteApi() {
+  return {
+    copyImage: (png: Uint8Array): Promise<boolean> => ipcRenderer.invoke("host:copy-image", png),
+    deviceId: (): Promise<string> => ipcRenderer.invoke("host:desktop-device-id"),
+    showNotification: (payload: { tag: string; title: string; body: string; url: string }): Promise<boolean> =>
+      ipcRenderer.invoke("host:notify-show", payload),
+    dismissNotification: (tag: string): Promise<void> => ipcRenderer.invoke("host:notify-dismiss", tag),
+    setBadgeCount: (count: number): Promise<void> => ipcRenderer.invoke("host:notify-badge", count),
+    onNavigate: (fn: (url: string) => void): (() => void) => {
+      const listener = (_e: unknown, url: unknown) => {
+        if (typeof url === "string") fn(url);
+      };
+      ipcRenderer.on("host:navigate", listener);
+      return () => void ipcRenderer.removeListener("host:navigate", listener);
+    },
+  };
+}
+
 // copyImage: the site's 复制图片 hands PNG bytes to main (clipboard.writeImage); main checks the sender's origin again.
 contextBridge.exposeInMainWorld(
   "agentTeamsDesktop",
   Object.freeze({
     version: arg("agent-teams-version"),
     platform: process.platform,
-    ...(isSite ? { copyImage: (png: Uint8Array): Promise<boolean> => ipcRenderer.invoke("host:copy-image", png) } : {}),
+    ...(isSite ? siteApi() : {}),
   }),
 );
 
