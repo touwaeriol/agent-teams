@@ -593,6 +593,7 @@ func TestReadOnlyFinishThenReworkEscalates(t *testing.T) {
 	finalReply(tm.lead, "补派了核对")
 	tm.dev.expectSend("再核对一个数据")
 	handIn(tm.dev, "核对过了")
+	tm.lead.expectSend("[Agent a1")
 	tm.lead.expectSend("（平台）[Thread #1 · 可以收尾]")
 	escalated := func() int { return countMessages(t, tm.w, "", "[Thread #1 · % · 等组长收尾]%") }
 	eventually(t, "coordinator told", func() bool { return escalated() > 0 })
