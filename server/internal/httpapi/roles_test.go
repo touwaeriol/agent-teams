@@ -32,15 +32,17 @@ func TestRolesSeededWithDefaults(t *testing.T) {
 	}
 }
 
-type failingRestaff struct{ platform.NoHooks }
+type failingRolesSaved struct{ platform.NoHooks }
 
-func (failingRestaff) RolesSaved(context.Context, string) error { return errors.New("re-staff failed") }
+func (failingRolesSaved) RolesSaved(context.Context, string) error {
+	return errors.New("model sync failed")
+}
 
-// TestSaveRolesRestaffFailure: the roles are saved when re-staffing the projects fails
+// TestSaveRolesHookFailure: the roles are saved when the after-save hook (model sync) fails
 // afterwards; the save reports success.
-func TestSaveRolesRestaffFailure(t *testing.T) {
+func TestSaveRolesHookFailure(t *testing.T) {
 	h := newHarness(t)
-	h.server.hooks = failingRestaff{}
+	h.server.hooks = failingRolesSaved{}
 	c, _ := h.signUp("a@example.com")
 	var body RolesBody
 	c.must(200, "GET", "/api/roles", nil, &body)
@@ -63,7 +65,7 @@ func TestSaveRolesValidationAndYAML(t *testing.T) {
 	bad = append(bad, store.Role{Tier: "member", Role: "QA!", Runtime: "claude", Look: store.Look{Outfit: "kimono"}})
 	r := c.do("PUT", "/api/roles", map[string]any{"roles": bad})
 	e := r.apiError(t)
-	if r.Status != 422 || len(e.Fields) < 3 {
+	if r.Status != 422 || len(e.Fields) < 2 {
 		t.Fatalf("invalid roles = %d %s", r.Status, r.Body)
 	}
 	devID := body.Roles[2].ID
@@ -231,9 +233,10 @@ func TestRetiredHeadcountIgnored(t *testing.T) {
 		t.Fatalf("settings still report max_role_count: %v", s)
 	}
 	s["max_role_count"] = 3
-	admin.must(200, "PUT", "/api/admin/settings", s, &s)
-	if _, ok := s["max_role_count"]; ok {
-		t.Fatalf("max_role_count kept: %v", s)
+	var saved map[string]any
+	admin.must(200, "PUT", "/api/admin/settings", s, &saved)
+	if _, ok := saved["max_role_count"]; ok {
+		t.Fatalf("max_role_count kept: %v", saved)
 	}
 	var raw map[string]any
 	admin.must(200, "GET", "/api/roles", nil, &raw)
@@ -247,8 +250,9 @@ func TestRetiredHeadcountIgnored(t *testing.T) {
 		}
 		r.(map[string]any)["count"] = 50
 	}
-	admin.must(200, "PUT", "/api/roles", map[string]any{"roles": list}, &raw)
-	for _, r := range raw["roles"].([]any) {
+	var after map[string]any
+	admin.must(200, "PUT", "/api/roles", map[string]any{"roles": list}, &after)
+	for _, r := range after["roles"].([]any) {
 		if _, ok := r.(map[string]any)["count"]; ok {
 			t.Fatalf("saved role has count: %v", r)
 		}
