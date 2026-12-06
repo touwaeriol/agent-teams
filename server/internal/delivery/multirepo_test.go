@@ -61,5 +61,8 @@ func TestOutcomeOf(t *testing.T) {
 	if !fail.Done || fail.OK || PushError(&fail.Result) == "" {
 		t.Fatalf("failed outcome %+v", fail)
 	}
+	if o = outcomeOf(PushOutcome{}, "done", []byte(`{"job_id":"g_1","ok":true,"head_sha":"abc","autosaved":4}`)); o.Autosaved != 4 {
+		t.Fatalf("autosaved outcome %+v", o)
+	}
 	_ = protocol.GitResult{}
 }

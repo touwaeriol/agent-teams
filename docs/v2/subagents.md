@@ -327,7 +327,7 @@ AgentRunDetail = AgentRunView & { instruction, repos: {repo, base, base_sha}[], 
 
 - 写分支的 run：`thread/<no>/agent/a<n>`，从 `repos[].base`（默认讨论串分支）建出；worktree `projects/<pid>/threads/<no>/agent/a<n>/<owner__name>`。
 - 只读 run：从 base 检出同名本地分支 `thread/<no>/agent/a<n>`，从不推送（run.branch 为空，`push_branch` 返回 isError），只读规格（Spec.ReadOnly = true → profile read_only）。
-- 回合结束交付时平台推送 run 分支（`delivery.Push(run.Subject(), thread)`）；merge_branch 合并后删远端分支；讨论串结束 cleanup 删 `thread/<no>/agent/*` 和 `threads/<no>/agent/`。
+- 回合结束交付时平台推送 run 分支（`delivery.Push(run.Subject(), thread)`，run 的推送一律带 `commit_dirty`：没提交的改动先自动提交，结果 summary 末尾注明文件数）；run 被取消、超时或失败结束时再发一次同样的保底推送（不等结果，summary 注明已尝试；讨论串结束取消的 run 不推，分支会被删），worktree 只在讨论串结束的 cleanup 里删，有未提交/未推送的改动时保留；merge_branch 合并后删远端分支；讨论串结束 cleanup 删 `thread/<no>/agent/*` 和 `threads/<no>/agent/`。
 - 节点：见 §3.5，只改 doPush 校验和 hello 特性。
 
 ## 9. 删除旧机制后的收尾条件、状态和身份
