@@ -68,23 +68,68 @@ func (r *Relay) DefaultBranch(ctx context.Context, repo store.GitRepo) (string, 
 	return refs.Head, nil
 }
 
+// CompareFile is one changed file between two commits (matching GitHub's compare files[] entry).
+type CompareFile struct {
+	Filename  string `json:"filename"`
+	Status    string `json:"status"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+}
+
+func diffStatusName(code string) string {
+	switch {
+	case strings.HasPrefix(code, "A"):
+		return "added"
+	case strings.HasPrefix(code, "D"):
+		return "removed"
+	case strings.HasPrefix(code, "R"):
+		return "renamed"
+	default:
+		return "modified"
+	}
+}
+
 // Compare lists the files changed on head since it left base (base...head), at most max.
-func (r *Relay) Compare(ctx context.Context, repo store.GitRepo, base, head string, max int) ([]string, error) {
+func (r *Relay) Compare(ctx context.Context, repo store.GitRepo, base, head string, max int) ([]CompareFile, bool, error) {
 	dir, err := r.Sync(ctx, repo, false)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	out, err := r.Git.Local(ctx, dir, nil, "diff", "--name-only", "--no-renames", refArg(base)+"..."+refArg(head))
+	spec := refArg(base) + "..." + refArg(head)
+	statusOut, err := r.Git.Local(ctx, dir, nil, "diff", "--name-status", "--no-renames", spec)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	files := []string{}
-	for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if f != "" && len(files) < max {
-			files = append(files, f)
+	numOut, err := r.Git.Local(ctx, dir, nil, "diff", "--numstat", "--no-renames", spec)
+	if err != nil {
+		return nil, false, err
+	}
+	statuses := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(statusOut)), "\n") {
+		if parts := strings.SplitN(line, "\t", 2); len(parts) == 2 {
+			statuses[parts[1]] = diffStatusName(parts[0])
 		}
 	}
-	return files, nil
+	files := []CompareFile{}
+	truncated := false
+	for _, line := range strings.Split(strings.TrimSpace(string(numOut)), "\n") {
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) != 3 || parts[2] == "" {
+			continue
+		}
+		if len(files) >= max {
+			truncated = true
+			break
+		}
+		add, _ := strconv.Atoi(parts[0])
+		del, _ := strconv.Atoi(parts[1])
+		st := statuses[parts[2]]
+		if st == "" {
+			st = "modified"
+		}
+		files = append(files, CompareFile{Filename: parts[2], Status: st, Additions: add, Deletions: del})
+	}
+	return files, truncated, nil
 }
 
 // Ahead counts the commits reachable from head and not from base (base..head).

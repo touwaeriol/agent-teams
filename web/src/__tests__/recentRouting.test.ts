@@ -13,9 +13,9 @@ import ThreadMenu from "@/components/app/ThreadMenu.vue";
 import { boardTarget, resetBoardMemory, restoreLink } from "@/components/shell/lastBoard";
 import { lastProject } from "@/components/shell/lastProject";
 import ShellFrame from "@/components/shell/ShellFrame.vue";
+import NavBar from "@/components/shell/NavBar.vue";
 import { recentThreads, rememberVisit, resetRecentMemory, visitedAt } from "@/lib/recentNav";
 import Viewer from "@/pages/design/Viewer.vue";
-import OfficeHeader from "@/pages/office/OfficeHeader.vue";
 import ThreadRoute from "@/pages/ThreadRoute.vue";
 import { makeRouter } from "@/router";
 import { thread } from "./fixtures";
@@ -182,7 +182,7 @@ describe("Full-screen shell pages (DesignViewer & Office) have a back button", (
           component: defineComponent(() => () => h(ShellFrame, null, { nav: () => h("div", "drawer-nav") })),
           children: [
             { path: "/projects/:pid/deliverables/:id", component: defineComponent(() => () => h(Viewer, { pid: "p1", item })) },
-            { path: "/projects/:pid/office", component: defineComponent(() => () => h(OfficeHeader, { pid: "p1", name: "agent team", threads: [], focus: null, replaying: false })) },
+            { path: "/projects/:pid/office", component: defineComponent(() => () => h(NavBar, { title: "办公室" })) },
             { path: "/:rest(.*)*", component: { render: () => null } },
           ],
         },

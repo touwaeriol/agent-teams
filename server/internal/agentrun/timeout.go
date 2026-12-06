@@ -87,6 +87,10 @@ func (e *Engine) timeout(ctx context.Context, tx *core.Tx, a timeoutArgs) error 
 	if err := core.MarkRunWarned(ctx, tx, run); err != nil {
 		return err
 	}
+	if _, err := tx.Emit(ctx, run.ProjectID, &run.ThreadID, core.EvAgentRun, "",
+		map[string]any{"thread_id": run.ThreadID, "handle": run.Handle, "status": run.Status, "run_id": run.ID}); err != nil {
+		return err
+	}
 	t, err := core.ThreadByID(ctx, tx, run.ThreadID)
 	if err != nil {
 		return err

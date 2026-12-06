@@ -18,7 +18,7 @@ const IDBase = "https://agent-teams.dev/schemas/"
 //go:embed schemas manifest.json
 var embedded embed.FS
 
-// SchemaFS exposes the embedded schema tree (node/, tools/, office/).
+// SchemaFS exposes the embedded schema tree (node/, tools/).
 func SchemaFS() fs.FS {
 	sub, err := fs.Sub(embedded, "schemas")
 	if err != nil {
@@ -27,10 +27,9 @@ func SchemaFS() fs.FS {
 	return sub
 }
 
-// Validator validates frames, tool inputs and office layouts against the embedded schemas.
+// Validator validates frames and tool inputs against the embedded schemas.
 type Validator struct {
 	message *jsonschema.Schema
-	office  *jsonschema.Schema
 	tools   map[string]*jsonschema.Schema
 }
 
@@ -46,9 +45,6 @@ func NewValidator() (*Validator, error) {
 	if v.message, err = c.Compile(IDBase + "node/message.json"); err != nil {
 		return nil, err
 	}
-	if v.office, err = c.Compile(officeID); err != nil {
-		return nil, err
-	}
 	for name := range Tools {
 		if v.tools[name], err = c.Compile(IDBase + "tools/" + name + ".json"); err != nil {
 			return nil, err
@@ -56,8 +52,6 @@ func NewValidator() (*Validator, error) {
 	}
 	return v, nil
 }
-
-const officeID = "https://agent-teams.dev/schemas/office/office-layout.schema.json"
 
 func addResources(c *jsonschema.Compiler) error {
 	return fs.WalkDir(SchemaFS(), ".", func(path string, d fs.DirEntry, err error) error {
@@ -92,11 +86,6 @@ func (v *Validator) ValidateToolInput(tool string, args []byte) error {
 		return fmt.Errorf("unknown platform tool %q", tool)
 	}
 	return validateRaw(s, args)
-}
-
-// ValidateOffice checks an office layout document.
-func (v *Validator) ValidateOffice(layout []byte) error {
-	return validateRaw(v.office, layout)
 }
 
 func validateRaw(s *jsonschema.Schema, raw []byte) error {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Project pages: the project sidebar, plus the user's and the project's live event streams. A full-screen page
- * (route meta.full: a deliverable, the office) hides the sidebar. Phones get the tab bar instead (ShellFrame).
+ * (route meta.full: a deliverable viewer) hides the sidebar. Phones get the tab bar instead (ShellFrame).
  */
 import { $t } from "@/i18n";
 import { computed, watch, type Component } from "vue";

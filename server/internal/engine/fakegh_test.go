@@ -41,6 +41,7 @@ type fakeGitHub struct {
 	trees     map[string]string              // created commit → its tree (others: "tree-<sha>")
 	commits   []string                       // commits created with POST git/commits, in order
 	changed   map[string][]map[string]string // "repo:head" → the files compare base...head lists (with blob sha)
+	diffFiles map[string][]map[string]any    // "repo:head" → full compare file entries (status, additions, deletions)
 	blobs     map[string]string              // "repo:ref:path" → blob sha the contents API gives at that ref
 
 	latency     time.Duration  // added to every request (a slow GitHub)
@@ -239,8 +240,13 @@ func (f *fakeGitHub) compare(w http.ResponseWriter, r *http.Request) {
 		head = sha
 	}
 	f.mu.Lock()
+	rich, hasRich := f.diffFiles[repo+":"+branch]
 	files, ok := f.changed[repo+":"+branch]
 	f.mu.Unlock()
+	if hasRich {
+		write(w, 200, map[string]any{"ahead_by": 1, "files": rich, "status": "diverged"})
+		return
+	}
 	if ok {
 		write(w, 200, map[string]any{"ahead_by": 1, "files": files, "status": "diverged"})
 		return

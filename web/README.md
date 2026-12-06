@@ -16,13 +16,11 @@ npm run build         # vue-tsc -b && vite build → dist/
 npm run gen:api       # src/api/openapi.json → src/api/schema.d.ts (after `atctl openapi > src/api/openapi.json`)
 ```
 
-`/dev/office` under `npm run dev` is the office renderer demo (no backend).
-
 ## Build and the server image
 
 `npm run build` writes `dist/` (index.html + `assets/`); the Go server serves it from `WEB_DIR`.
 `server/Dockerfile`'s `web` stage runs `npx vue-tsc -b && npx vite build --outDir /out/web` and the
-runtime image serves `/srv/web`. The `/dev/office` demo imports `office/default.json`, which the web stage copies in.
+runtime image serves `/srv/web`.
 
 ## Layout
 

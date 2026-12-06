@@ -15,7 +15,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/httpapi"
 	"github.com/touwaeriol/agent-teams/server/internal/jobs"
 	"github.com/touwaeriol/agent-teams/server/internal/kv"
-	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/migrations"
 )
@@ -43,14 +42,10 @@ func serve(ctx context.Context, _ []string) error {
 		return err
 	}
 	defer cache.Close()
-	layouts, err := openOffice(ctx, cfg, db, log)
-	if err != nil {
-		return err
-	}
 	gh := githubClient(cfg)
 	box := auth.NewSecretBox(cfg.SecretKeys...)
 	tokens := github.NewTokens(gh, github.NewApps(db, box), cache, box)
-	deps, start, err := wire(httpapi.Deps{Config: cfg, Store: db, KV: cache, GitHub: gh, Tokens: tokens, Office: layouts,
+	deps, start, err := wire(httpapi.Deps{Config: cfg, Store: db, KV: cache, GitHub: gh, Tokens: tokens,
 		Log: log, Version: migrations.Latest})
 	if err != nil {
 		return err
@@ -90,21 +85,6 @@ func openKV(cfg config.Config, log *slog.Logger) (kv.KV, error) {
 		return kv.NewMemory(), nil
 	}
 	return kv.Dial(cfg.ValkeyURL)
-}
-
-func openOffice(ctx context.Context, cfg config.Config, db *store.Store, log *slog.Logger) (*office.Registry, error) {
-	validator, err := office.NewValidator()
-	if err != nil {
-		return nil, err
-	}
-	reg := office.NewRegistry(cfg.OfficeDir, validator, store.OfficeDB{S: db}, log)
-	if err := reg.Load(ctx); err != nil {
-		return nil, err
-	}
-	if err := reg.Watch(ctx); err != nil {
-		log.Warn("office layout watcher not running", "dir", cfg.OfficeDir, "err", err)
-	}
-	return reg, nil
 }
 
 // jobRunsKept is how long the recorded runs of the background jobs are kept.

@@ -21,7 +21,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/gitremote"
 	"github.com/touwaeriol/agent-teams/server/internal/kv"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
-	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/platform"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -36,7 +35,6 @@ type Deps struct {
 	KV     kv.KV
 	GitHub *github.Client
 	Tokens *github.Tokens // installation token cache; shared with cred.request handling
-	Office *office.Registry
 	Nodes  platform.NodeRegistry
 	Events platform.Events
 	Hooks  platform.Hooks
@@ -65,7 +63,6 @@ type Server struct {
 	gh      *github.Client
 	apps    *github.Apps
 	tokens  *github.Tokens
-	office  *office.Registry
 	nodes   platform.NodeRegistry
 	events  platform.Events
 	hooks   platform.Hooks
@@ -96,7 +93,7 @@ func New(d Deps) *Server {
 		mediaBox = auth.NewSecretBox(ephemeral)
 	}
 	s := &Server{cfg: d.Config, store: d.Store, kv: d.KV, limiter: kv.NewLimiter(d.KV), box: box,
-		states: auth.NewStateSigner(box), media: auth.NewStateSigner(mediaBox), gh: d.GitHub, office: d.Office, nodes: d.Nodes, events: d.Events,
+		states: auth.NewStateSigner(box), media: auth.NewStateSigner(mediaBox), gh: d.GitHub, nodes: d.Nodes, events: d.Events,
 		hooks: d.Hooks, memory: d.Memory, ssh: d.SSH, vault: mustVault(d.Config.SecretKeys), log: d.Log, expect: d.Version, repos: newRepoCache(), authz: mustAuthorizer(d.Store), relay: d.Relay}
 	if s.relay == nil {
 		s.relay = &gitrelay.Relay{}
@@ -119,9 +116,6 @@ func New(d Deps) *Server {
 	}
 	s.mountPublic(s.router)
 	s.handler = compressing(s.router)
-	if s.office != nil {
-		s.office.OnChange = s.layoutChanged
-	}
 	return s
 }
 
@@ -199,7 +193,6 @@ func (s *Server) register(api huma.API, r gin.IRoutes) {
 	s.registerNodes(api)
 	s.registerRoles(api)
 	s.registerCommands(api)
-	s.registerOffice(api)
 	s.registerHealth(api)
 	s.registerVoice(api)
 	s.registerVoiceStream(r)

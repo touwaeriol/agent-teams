@@ -12,7 +12,6 @@ import (
 
 	"github.com/touwaeriol/agent-teams/server/internal/composer"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
-	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
@@ -61,7 +60,7 @@ func warn(role string, m msg.Text) Warning { return Warning{Role: role, Message:
 // Context is what validation needs besides the roles themselves.
 type Context struct {
 	Nodes map[string]store.Node // the user's nodes by id
-	Looks office.Looks          // the current global layout's looks
+	Looks Looks                 // the role avatar palette
 	// Skills are the skill names the user may give roles (built-in + uploaded); nil skips the check.
 	Skills map[string]bool
 	// McpServers maps the user's MCP server names to whether the server only reads; nil skips the check.
@@ -71,14 +70,14 @@ type Context struct {
 }
 
 // Normalize fills defaults in place: read_only and platform_only false when
-// omitted, look from the layout.
-func Normalize(roles []store.Role, looks office.Looks) {
+// omitted, look from the palette.
+func Normalize(roles []store.Role, looks Looks) {
 	for i := range roles {
 		normalizeOne(&roles[i], looks)
 	}
 }
 
-func normalizeOne(r *store.Role, looks office.Looks) {
+func normalizeOne(r *store.Role, looks Looks) {
 	r.Role = strings.TrimSpace(r.Role)
 	normalizeAgents(r)
 	if r.PermissionMode == "" || r.PermissionMode == store.PermLegacyAuto {
@@ -223,16 +222,16 @@ func normalizeRuntimes(r *store.Role) {
 	r.Models = models
 }
 
-func defaultLook(looks office.Looks, role, tier string) office.LookDefault {
+func defaultLook(looks Looks, role, tier string) LookDefault {
 	for _, key := range []string{role, tier, "*"} {
 		if d, ok := looks.Defaults[key]; ok {
 			return d
 		}
 	}
-	return office.LookDefault{Color: "#4C7BD0", Outfit: "tee", Accessory: "none"}
+	return LookDefault{Color: "#4C7BD0", Outfit: "tee", Accessory: "none"}
 }
 
-func fillLook(l store.Look, d office.LookDefault) store.Look {
+func fillLook(l store.Look, d LookDefault) store.Look {
 	if l.Color == "" {
 		l.Color = first(d.Color, "#4C7BD0")
 	}
@@ -554,7 +553,7 @@ func withTierDefaults(r store.Role) store.Role {
 }
 
 // Defaults is the starting team for a user with no templates.
-func Defaults(looks office.Looks) []store.Role {
+func Defaults(looks Looks) []store.Role {
 	roles := []store.Role{
 		withTierDefaults(store.Role{Tier: Coordinator, Role: "coordinator", Title: "项目统筹", Runtime: Claude,
 			Description: "和你对话，开讨论串，跟进进度"}),
@@ -569,7 +568,7 @@ func Defaults(looks office.Looks) []store.Role {
 
 // Presets are ready-made member roles the Team page offers ("从预设添加"); the designer
 // gets the built-in design and docs skills.
-func Presets(looks office.Looks) []store.Role {
+func Presets(looks Looks) []store.Role {
 	presets := []store.Role{
 		{Tier: Member, Role: "designer", Title: "设计师", Runtime: Claude,
 			Description: "做 HTML 原型、界面稿、示意图和设计文档，发布成交付物",
@@ -593,8 +592,8 @@ func Presets(looks office.Looks) []store.Role {
 	return presets
 }
 
-// RandomLook picks a look from the layout's palette, outfits and accessories.
-func RandomLook(looks office.Looks, rng *rand.Rand) store.Look {
+// RandomLook picks a look from the palette, outfits and accessories.
+func RandomLook(looks Looks, rng *rand.Rand) store.Look {
 	pick := func(xs []string, fallback string) string {
 		if len(xs) == 0 {
 			return fallback

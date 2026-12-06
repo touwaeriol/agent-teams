@@ -1,7 +1,7 @@
 // Pure logic of the ported screens: thread panel / page, its views (任务 / 交付物 / 成员), project
 // home, library, deliverable viewer and office page. Mirrors web/src/__tests__ (threads, logic, design).
 import { describe, expect, it } from "vitest";
-import type { EmployeeBrief, OfficeSnapshot, ThreadView } from "@/api/views";
+import type { EmployeeBrief, ThreadView } from "@/api/views";
 import { saveView, storedView, typeName } from "@/components/app/deliverables/browser";
 import { closedBar, detailViewOf, reopenHint, typingLine } from "@/components/app/thread/detail";
 import { openPrMode, prLines, queueLines } from "@/components/app/threadviews/delivery";
@@ -11,7 +11,6 @@ import { formatBytes } from "@/lib/bytes";
 import { deliverableHref } from "@/lib/library";
 import { approvalText, pickedVersion, versionLabel, viewerSubtitle } from "@/pages/design/viewer";
 import { threadPath } from "@/pages/main/logic";
-import { actionTarget, boardItems, hhmmss, poolItem, lastHour, liveThreads, recentEvents, scopes, whoColor } from "@/pages/office/logic";
 import { cardLook, filterThreads, prText, reviewText, teamSummary, waitingFrom, waitingText } from "@/pages/overview/logic";
 import { isWorking, queueReason, stateLabel } from "@/lib/live";
 import { memberDoing } from "@/lib/present";
@@ -169,38 +168,5 @@ describe("library and viewer", () => {
     expect(viewerSubtitle({ no: 12, title: "T" }, "dev-2", new Date().toISOString())).toMatch(/^#12 T · dev-2 做的 · /);
     expect(approvalText("设计稿", "卡片", 3)).toBe("设计稿「卡片」第 3 版通过，按这个做。");
     expect(approvalText("文档", "说明", undefined)).toBe("文档「说明」通过，按这个做。");
-  });
-});
-
-describe("office page", () => {
-  it("board items in scope", () => {
-    const items = boardItems([thread(11, { status: "review" })], [question("q", { kind: "approval" })], { claimable: 2 }, null);
-    expect(items.map((i) => i.state)).toEqual(["可领", "等你", "待验收"]);
-    expect(boardItems([thread(11, { status: "review" })], [question("q")], { claimable: 2 }, 11).map((i) => i.state)).toEqual(["待验收"]);
-  });
-  it("the board line counts only ready tasks as claimable and shows the waiting ones apart", () => {
-    expect(poolItem({ claimable: 2, waiting: 0 })?.text).toBe("任务板上 2 个小任务");
-    expect(poolItem({ claimable: 2, waiting: 3 })?.text).toBe("任务板上 2 个小任务，另有 3 个等依赖");
-    expect(poolItem({ claimable: 0, waiting: 3 })).toMatchObject({ state: "等依赖", text: "任务板上 3 个小任务在等依赖" });
-    expect(poolItem({ claimable: 0, waiting: 0 })).toBeNull();
-    expect(poolItem({ claimable: 0 })).toBeNull();
-  });
-  it("scopes, clicks and the event list", () => {
-    const threads = liveThreads([thread(1), thread(2, { status: "done" }), thread(3, { status: "archived" })]);
-    expect(scopes(threads)).toEqual([[null, "全部讨论串"], [1, "#1"]]);
-    expect(actionTarget("p", { type: "openThread", threadNo: 4 }, null)).toBe("/projects/p/threads/4");
-    expect(actionTarget("p", { type: "openTaskPool" }, null)).toBeNull();
-    expect(actionTarget("p", { type: "openTaskPool" }, 7)).toBe("/projects/p/threads/7");
-    expect(actionTarget("p", { type: "openNode", nodeId: "n" }, null)).toBe("/settings/nodes");
-    const roster = new Map([["a", { thread_no: 1, tier: "member", role: "qa" }], ["b", { thread_no: null, tier: "coordinator", role: "x" }]] as never) as Map<string, OfficeSnapshot["employees"][number]>;
-    const ev = (seq: number, employee: string) => ({ seq, employee, at: 0, status: { state: "idle" } }) as never;
-    expect(recentEvents([ev(1, "a"), ev(2, "b"), ev(3, "a")], roster, null).map((e) => e.seq)).toEqual([3, 2, 1]);
-    expect(recentEvents([ev(1, "a"), ev(2, "b")], roster, 1).map((e) => e.seq)).toEqual([1]);
-    expect(whoColor(roster.get("a"))).toBe("#8FD3A2");
-    expect(whoColor(roster.get("b"))).toBe("#B49CF2");
-    expect(whoColor(undefined)).toBe("#7AA8FF");
-    expect(hhmmss(new Date(2026, 0, 1, 7, 5, 9).getTime())).toBe("07:05:09");
-    const r = lastHour(Date.parse("2026-11-14T10:00:00Z"));
-    expect(r).toEqual({ from: "2026-11-14T09:00:00.000Z", to: "2026-11-14T10:00:00.000Z" });
   });
 });

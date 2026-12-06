@@ -1,6 +1,5 @@
 // Compile-only check (npm run typecheck): the generated types describe real frames.
-import { MESSAGE_META, TOOL_META, type Message, type MessageType, type ToolInputs } from "../gen/ts/index.js";
-import type { OfficeLayout, SessionEvent } from "../gen/ts/index.js";
+import { MESSAGE_META, TOOL_META, type Message, type MessageType, type SessionEvent, type ToolInputs } from "../gen/ts/index.js";
 
 const open: Message<"session.open"> = {
   v: 2,
@@ -43,6 +42,5 @@ function eventLabel(e: SessionEvent): string {
 
 const input: ToolInputs["spawn_agent"] = { agent: "dev", instruction: "x", read_only: true };
 const types: MessageType[] = Object.keys(MESSAGE_META) as MessageType[];
-declare const layout: OfficeLayout;
 
-export const _checks = [describe(open), input, types, layout?.id];
+export const _checks = [describe(open), input, types];

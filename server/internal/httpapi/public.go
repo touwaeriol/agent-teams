@@ -36,7 +36,7 @@ var (
 )
 
 // reservedPrefixes never fall back to the web app.
-var reservedPrefixes = []string{"api", "auth", "nodes", "node", "mcp", "office", "install-node.sh", "node-docker.md", "healthz", "readyz"}
+var reservedPrefixes = []string{"api", "auth", "nodes", "node", "mcp", "install-node.sh", "node-docker.md", "healthz", "readyz"}
 
 // mountPublic adds the routes that need no session, and the web app for everything else.
 func (s *Server) mountPublic(e *gin.Engine) {
@@ -44,7 +44,6 @@ func (s *Server) mountPublic(e *gin.Engine) {
 	r.GET("/install-node.sh", gin.WrapF(s.installNode))
 	r.GET("/node-docker.md", gin.WrapF(s.nodeDockerDoc))
 	r.GET("/node/dist/:file", s.nodeDist)
-	r.GET("/office/*path", s.serveOfficeFile)
 	e.NoRoute(s.fallback)
 }
 

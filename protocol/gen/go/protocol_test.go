@@ -186,16 +186,6 @@ func TestNewEnvelopeSeqRules(t *testing.T) {
 	}
 }
 
-func TestOfficeExampleValidates(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/v2/office.example.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := newValidator(t).ValidateOffice(raw); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestDecodeRejectsMissingRequiredField(t *testing.T) {
 	frame := []byte(`{"v":2,"type":"session.send","id":"c_1","seq":1,"ts":"2026-11-14T12:00:00Z","body":{"session_id":"s_1","text":"x"}}`)
 	if _, _, err := Decode(frame); err == nil {

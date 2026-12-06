@@ -73,10 +73,6 @@ func TestAdminSettings(t *testing.T) {
 	if p.Delivery.MergeMethod != "merge" {
 		t.Fatalf("new project ignores delivery default: %+v", p.Delivery)
 	}
-	s.OfficeDefault = "missing"
-	if r := admin.do("PUT", "/api/admin/settings", s); r.Status != 422 {
-		t.Fatalf("unknown layout = %d", r.Status)
-	}
 }
 
 // TestNodeRegistrationURL: an administrator's 节点注册地址 replaces the public URL in the node

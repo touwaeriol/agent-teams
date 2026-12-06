@@ -168,11 +168,15 @@ func (e *Engine) targetHead(ctx context.Context, t core.Thread, repo ghops.Repo,
 
 // conflictResult names the files both sides changed (where the conflict can be) and what to do.
 func (e *Engine) conflictResult(ctx context.Context, src MergeSource, into string, p *mergeRepo) protocol.MergeBranchResult {
-	theirs, err1 := e.gh.Compare(ctx, p.repo, p.head, src.Branch)
-	ours, err2 := e.gh.Compare(ctx, p.repo, src.Branch, p.head)
+	theirs, _, err1 := e.gh.Compare(ctx, p.repo, p.head, src.Branch)
+	ours, _, err2 := e.gh.Compare(ctx, p.repo, src.Branch, p.head)
 	var files []string
 	if err1 == nil && err2 == nil {
-		files = slices.DeleteFunc(theirs, func(f string) bool { return !slices.Contains(ours, f) })
+		for _, tf := range theirs {
+			if slices.ContainsFunc(ours, func(of ghops.CompareFile) bool { return of.Filename == tf.Filename }) {
+				files = append(files, tf.Filename)
+			}
+		}
 	}
 	hint := fmt.Sprintf("让 %s 把 %s 合并进自己的分支并解决冲突后再调用 merge_branch（message_agent），"+
 		"或起一个子代理专门做这次合并。", src.Label, into)

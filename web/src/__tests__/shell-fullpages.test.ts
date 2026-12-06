@@ -36,11 +36,12 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("full-screen pages in the project shell", () => {
-  it("the deliverable viewer and the office are children of the project shell, marked full", () => {
+  it("the deliverable viewer is marked full while the office uses the standard project shell", () => {
     const shell = routes.find((r) => r.children === projectRoutes)!;
     expect(String(shell.component)).toContain("ProjectShellRoute");
+    expect(projectRoutes.find((r) => r.path === "/projects/:pid/deliverables/:id")?.meta?.full).toBe(true);
+    expect(projectRoutes.find((r) => r.path === "/projects/:pid/office")?.meta?.full).toBeFalsy();
     for (const path of ["/projects/:pid/deliverables/:id", "/projects/:pid/office"]) {
-      expect(projectRoutes.find((r) => r.path === path)?.meta?.full).toBe(true);
       expect(routes.some((r) => r.path === path)).toBe(false);
     }
   });

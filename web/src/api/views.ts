@@ -600,53 +600,27 @@ export interface OverviewView {
 }
 
 export interface OfficeEmployeeView extends EmployeeBrief {
-  thread_no: number | null;
+  thread_no?: number | null;
 }
+export type AgentRunUsage = S["AgentRunUsage"];
+export type AgentTimelineItem = S["AgentRunTimelineItem"];
+export type AgentTimelineKind = AgentTimelineItem["kind"];
+export type AgentRunView = S["AgentRunView"];
+export type AgentRunDetailView = S["AgentRunDetail"];
+export type AgentChangedFile = S["AgentRunDiffFile"];
+export type AgentRunFilesView = S["AgentRunFiles"];
+export type ProjectAgentsPage = S["ProjectAgentRunList"];
+export type AgentStatsByDef = S["AgentDefStats"];
+export type AgentStatsByThread = S["AgentThreadStats"];
+export type ProjectAgentStatsView = S["ProjectAgentStats"];
 
 export interface OfficeSnapshot {
-  layout_id: string;
-  layout_version: string;
   threads: ThreadView[];
   employees: OfficeEmployeeView[];
-  board: {
-    claimable: number;
-    waiting?: number;
-    by_thread?: Record<string, Record<string, number>>;
-    pool?: Record<string, { claimable: number; waiting: number }>;
-    queue?: QueueCardView[];
-  };
   nodes: NodeBrief[];
-  merge_queue: MergeEntryView[];
-  ci: Record<string, CheckView[]>;
-  /** Sub-agent runs not in a final state (#119): desk tags. */
-  runs?: OfficeRunView[];
+  ci: Record<string, CheckView[] | null>;
+  runs?: AgentRunView[] | null;
   last_event_id: number;
-}
-
-/** A sub-agent run on the office desks (server core.OfficeRun). */
-export type OfficeRunView = S["OfficeRun"];
-
-/** One pending task of the project queue (office task board). */
-export interface QueueCardView {
-  thread_no: number;
-  id: string;
-  role: string;
-  assignee: string;
-  locked: boolean;
-  reserved_for: string;
-  upstream?: { id: string; state: string }[];
-}
-
-export interface ReplayEvent {
-  id: number;
-  at: string;
-  type: string;
-  data: unknown;
-}
-
-export interface OfficeReplay {
-  snapshot: OfficeSnapshot;
-  events: ReplayEvent[];
 }
 
 export interface EmployeeCard extends EmployeeBrief {

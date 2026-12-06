@@ -19,7 +19,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/kv"
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
-	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/status"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -56,7 +55,6 @@ type Orchestrator struct {
 	gw     *nodegw.Gateway
 	status *status.Engine
 	gh     *ghops.GitHub
-	office *office.Registry
 	log    *slog.Logger
 
 	// Vault opens the sealed env and header values of MCP servers; nil or not Ready: servers with
@@ -101,9 +99,9 @@ type Orchestrator struct {
 }
 
 // New builds the orchestrator.
-func New(cs *core.Store, st *store.Store, gw *nodegw.Gateway, se *status.Engine, gh *ghops.GitHub, reg *office.Registry,
+func New(cs *core.Store, st *store.Store, gw *nodegw.Gateway, se *status.Engine, gh *ghops.GitHub,
 	log *slog.Logger) *Orchestrator {
-	return &Orchestrator{core: cs, store: st, gw: gw, status: se, gh: gh, office: reg, log: log, BusyRetry: DefaultBusyRetry,
+	return &Orchestrator{core: cs, store: st, gw: gw, status: se, gh: gh, log: log, BusyRetry: DefaultBusyRetry,
 		KV:          kv.NewMemory(),
 		Kick:        func(context.Context, string) {},
 		ThreadEnded: func(context.Context, string) {},

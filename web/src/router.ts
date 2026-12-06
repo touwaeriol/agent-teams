@@ -37,7 +37,7 @@ export const projectRoutes: RouteRecordRaw[] = [
   // Full-screen pages inside the shell (meta.full: no sidebar, rail or tab bar; the back button leaves): the project stream
   // and the cache it keeps stay up while they are open.
   { path: "/projects/:pid/deliverables/:id", component: () => import("@/pages/DesignViewer.vue"), meta: { full: true } },
-  { path: "/projects/:pid/office", component: () => import("@/pages/Office.vue"), meta: { full: true } },
+  { path: "/projects/:pid/office", component: () => import("@/pages/Office.vue") },
   { path: "/projects/:pid/files", component: () => import("@/pages/ProjectFiles.vue") },
   { path: "/projects/:pid/shared-files", redirect: (to) => `/projects/${String(to.params.pid)}/files` },
   { path: "/projects/:pid/settings", component: board, meta: chat },

@@ -320,9 +320,6 @@ func (s *Server) settingChanges(ctx context.Context, userID string, cur store.Pr
 		ch = append(ch, store.Change{Col: "delivery", Val: raw})
 	}
 	if b.OfficeLayout != nil {
-		if _, err := s.office.Get(*b.OfficeLayout); *b.OfficeLayout != "" && err != nil {
-			return nil, invalidf([]FieldError{{Path: "office_layout", Message: "没有这个布局"}}, "没有这个布局：{name}", "name", *b.OfficeLayout)
-		}
 		ch = append(ch, store.Change{Col: "office_layout", Val: *b.OfficeLayout})
 	}
 	wf, err := s.workflowChanges(ctx, userID, b)

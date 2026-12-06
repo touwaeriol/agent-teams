@@ -10,7 +10,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
-	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/roles"
 	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -202,9 +201,6 @@ func tierDefault(r store.Role) store.Role {
 }
 
 func (o *Orchestrator) hairFor(i int) *string {
-	if o.office == nil {
-		return nil
-	}
 	hairs := hairPalette(o)
 	if len(hairs) == 0 {
 		return nil
@@ -815,13 +811,7 @@ func (o *Orchestrator) userRoles(ctx context.Context, q core.DB, userID string) 
 	if err != nil || len(all) > 0 {
 		return all, err
 	}
-	var looks office.Looks
-	if o.office != nil {
-		if l, err := o.office.Get("default"); err == nil && l != nil {
-			looks = office.LooksOf(l.Doc)
-		}
-	}
-	return roles.Defaults(looks), nil
+	return roles.Defaults(roles.DefaultLooks()), nil
 }
 
 func (o *Orchestrator) coordinatorRole(ctx context.Context, q core.DB, userID string) (store.Role, error) {
@@ -960,13 +950,9 @@ func clip(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-// hairPalette is the default layout's hair colours (instance hair when the role has none).
-func hairPalette(o *Orchestrator) []string {
-	l, err := o.office.Get("default")
-	if err != nil || l == nil {
-		return nil
-	}
-	return office.LooksOf(l.Doc).Hair
+// hairPalette is the built-in hair colours (instance hair when the role has none).
+func hairPalette(_ *Orchestrator) []string {
+	return roles.DefaultLooks().Hair
 }
 
 func (o *Orchestrator) logErr(what string, err error) {
