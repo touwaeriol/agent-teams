@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -291,8 +290,8 @@ func TestNotificationDeviceGoesWithSession(t *testing.T) {
 }
 
 // TestNotifyUserWithdrawn (#135): the coordinator's notify_user links to its message on the project
-// page and the user's reply there withdraws it; a lead's open request goes away as soon as its thread
-// ends, on every device, without waiting for a reply.
+// page and the user's reply there withdraws it; a lead's is withdrawn by the user's words forwarded
+// into the thread or said to a member, and goes away as soon as its thread ends, on every device.
 func TestNotifyUserWithdrawn(t *testing.T) {
 	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Notify.CoalesceWindow = 50 * time.Millisecond })
 	tm := teamIn(t, w)
@@ -313,9 +312,35 @@ func TestNotifyUserWithdrawn(t *testing.T) {
 		t.Fatalf("coordinator notify_user %+v", n)
 	}
 	seen := len(tm.notes(t))
-	tm.b.must(202, "POST", "/api/conversations/"+coord.ConversationID+"/messages", map[string]any{"content": "先做登录"}, nil)
+	var reply struct {
+		ID int64 `json:"id"`
+	}
+	tm.b.must(202, "POST", "/api/conversations/"+coord.ConversationID+"/messages", map[string]any{"content": "先做登录"}, &reply)
 	if d := tm.nextNote(t, seen, notify.OpDismiss); d.Tag != n.Tag {
 		t.Fatalf("coordinator reply dismiss %+v", d)
+	}
+
+	// The user's words reaching the thread another way than its chat box answer the lead too:
+	// forwarded from the project chat, or said straight to it (POST /members/{name}/message).
+	threadTag := "conv:" + tm.thread.ID
+	for _, say := range []func(){
+		func() {
+			tm.b.must(200, "POST", "/api/conversations/"+coord.ConversationID+"/forward", map[string]any{"message_ids": []int64{reply.ID}, "thread_no": tm.thread.No}, nil)
+		},
+		func() {
+			tm.b.must(202, "POST", "/api/threads/"+tm.thread.ID+"/members/lead-1/message", map[string]any{"content": "按这个拆"}, nil)
+		},
+	} {
+		seen = len(tm.notes(t))
+		tm.lead.mustCall("notify_user", map[string]any{"text": "这样拆可以吗？"})
+		if n := tm.nextNote(t, seen, notify.OpSend); n.Tag != threadTag {
+			t.Fatalf("lead notify_user %+v", n)
+		}
+		seen = len(tm.notes(t))
+		say()
+		if d := tm.nextNote(t, seen, notify.OpDismiss); d.Tag != threadTag {
+			t.Fatalf("dismiss %+v", d)
+		}
 	}
 
 	seen = len(tm.notes(t))
@@ -338,10 +363,9 @@ func TestNotifyUserWithdrawn(t *testing.T) {
 	if s := tm.itemStatuses(t); strings.Contains(s, "ai_request=sent") {
 		t.Fatalf("items after the thread ended: %s", s)
 	}
-	// Pushes go out concurrently, so only the count of each op is fixed.
+	// Pushes go out concurrently and a send whose request was already answered is dropped, so only
+	// the withdrawals are counted.
 	eventually(t, "push withdrawn on every device", func() bool {
-		ops := sink.ops()
-		slices.Sort(ops)
-		return strings.Join(ops, ",") == "dismiss,dismiss,send,send"
+		return strings.Count(strings.Join(sink.ops(), ","), notify.OpDismiss) == 4
 	})
 }

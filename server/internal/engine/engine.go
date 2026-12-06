@@ -211,3 +211,6 @@ func (h *SSHHooks) ServersChanged(ctx context.Context, _ string, projectIDs []st
 
 // Hooks returns the platform.Hooks implementation.
 func (e *Engine) Hooks() *Hooks { return &Hooks{e: e} }
+
+// Logger is the engine's logger, for the HTTP layer's audit rows.
+func (e *Engine) Logger() *slog.Logger { return e.log }

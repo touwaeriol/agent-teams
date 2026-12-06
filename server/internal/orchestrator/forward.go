@@ -212,6 +212,9 @@ func (o *Orchestrator) forwardTo(ctx context.Context, tx *core.Tx, req ForwardRe
 	if err != nil {
 		return ForwardResult{}, err
 	}
+	if err := userRepliedInThread(ctx, tx, t); err != nil {
+		return ForwardResult{}, err
+	}
 	res := ForwardResult{Thread: t}
 	recs := forwardRecords(req, conv, t.ID, items)
 	for _, rec := range recs[:len(recs)-1] {

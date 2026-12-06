@@ -134,13 +134,20 @@ func (e *Engine) RegisterDevice(ctx context.Context, userID, sessionHash string,
 		session = &sessionHash
 	}
 	var v DeviceView
-	err = store.Raw(ctx, e.cs.Pool, `INSERT INTO at_push_devices (id, user_id, session_id, platform, device_name, token_hash, apns_env, sealed)
+	err = e.cs.InTx(ctx, func(tx *core.Tx) error {
+		// One physical device answers to its latest account only: after switching accounts the
+		// previous one's pushes must not reach it.
+		if _, err := store.Exec(ctx, tx, `DELETE FROM at_push_devices WHERE token_hash = $1 AND user_id <> $2`, hash, userID); err != nil {
+			return err
+		}
+		return store.Raw(ctx, tx, `INSERT INTO at_push_devices (id, user_id, session_id, platform, device_name, token_hash, apns_env, sealed)
 		VALUES ($1, $3, $4, $5, $6, $7, $8, $9::jsonb)
 		ON CONFLICT (user_id, token_hash) DO UPDATE SET session_id = EXCLUDED.session_id, platform = EXCLUDED.platform,
 			device_name = EXCLUDED.device_name, apns_env = EXCLUDED.apns_env, sealed = EXCLUDED.sealed, disabled_at = NULL,
 			last_error = '', last_active_at = now(), updated_at = now()
 		RETURNING `+deviceCols, core.NewID("pdev"), sessionHash, userID, session, in.Platform, in.DeviceName, hash, in.APNsEnv, jsonText(sealed)).
-		Scan(&v).Error
+			Scan(&v).Error
+	})
 	return v, err
 }
 
@@ -186,10 +193,13 @@ func (e *Engine) openDevice(ctx context.Context, q core.DB, id string) (device, 
 // pushed reports whether the platform gets pushes from the server.
 func pushed(platform string) bool { return platform == PlatformIOS || platform == PlatformWeb }
 
-// pushDeviceIDs lists the user's active devices that get pushes (deviceID: only that one).
+// pushDeviceIDs lists the user's active devices that get pushes (deviceID: only that one); a device
+// whose login session has expired gets nothing until that session is gone (and the device with it).
 func pushDeviceIDs(ctx context.Context, q core.DB, userID, deviceID string) ([]string, error) {
 	return store.Strings(ctx, q, `SELECT id FROM at_push_devices WHERE user_id = $1 AND disabled_at IS NULL
-		AND platform IN ('ios', 'web') AND ($2 = '' OR id = $2) ORDER BY created_at`, userID, deviceID)
+		AND platform IN ('ios', 'web') AND ($2 = '' OR id = $2)
+		AND (session_id IS NULL OR EXISTS (SELECT 1 FROM at_sessions s WHERE s.token_hash = at_push_devices.session_id AND s.expires_at > now()))
+		ORDER BY created_at`, userID, deviceID)
 }
 
 // deliverArgs is a notification_deliver job: push one notification (or its withdrawal) to a device.
@@ -245,6 +255,17 @@ func (e *Engine) deliver(ctx context.Context, a deliverArgs, last bool) error {
 		e.log.WarnContext(ctx, "open push device", "device_id", a.DeviceID, "err", err)
 		return nil
 	}
+	if a.Action == OpSend {
+		// A retry after the user dealt with everything under the tag would ring for nothing.
+		var open bool
+		if err := store.QueryRow(ctx, e.cs.Pool, `SELECT EXISTS (SELECT 1 FROM at_notification_items
+			WHERE user_id = $1 AND collapse_key = $2 AND status <> 'resolved')`, d.UserID, a.Note.Tag).Scan(&open); err != nil {
+			return err
+		}
+		if !open {
+			return nil
+		}
+	}
 	out := e.push(ctx, d, a.Action, a.Note)
 	if out.Retry && !last {
 		return out.Err
@@ -255,6 +276,7 @@ func (e *Engine) deliver(ctx context.Context, a deliverArgs, last bool) error {
 // outcome is how a push went.
 type outcome struct {
 	Code    int
+	Body    string // the error answer (up to 2 KB)
 	Err     error
 	Invalid bool // the token is gone: disable the device
 	Retry   bool // worth trying again (5xx, 429, network)

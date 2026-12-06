@@ -13,8 +13,10 @@ const read = (event) => {
   }
 };
 
-/** An address on this site only (not //host). */
-const sameSite = (url) => (typeof url === "string" && url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\") ? url : "/");
+/** An address on this site only (not //host, nor control characters or backslashes browsers rewrite into one: router.ts safeFrom). */
+// eslint-disable-next-line no-control-regex
+const unsafe = /[\u0000-\u001f\u007f\\]/;
+const sameSite = (url) => (typeof url === "string" && url.startsWith("/") && !url.startsWith("//") && !unsafe.test(url) ? url : "/");
 
 const badge = (n) => {
   if (typeof n !== "number" || !self.navigator.setAppBadge) return;

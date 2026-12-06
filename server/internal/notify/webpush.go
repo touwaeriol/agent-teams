@@ -278,7 +278,17 @@ func (e *Engine) sendWebPush(ctx context.Context, d device, action string, n Not
 		"Content-Type": "application/octet-stream", "TTL": "86400", "Urgency": urgency, "Topic": b64.EncodeToString(topic[:24])} {
 		req.Header.Set(k, v)
 	}
-	return e.doPush(req, func(code int, _ string) bool { return code == http.StatusNotFound || code == http.StatusGone })
+	return e.doPush(req, webPushGone)
+}
+
+// webPushGone tells an answer meaning the subscription no longer works: 404 / 410 (expired or
+// unsubscribed), 401 / 403 (made for another VAPID key, so it never will).
+func webPushGone(code int, _ string) bool {
+	switch code {
+	case http.StatusNotFound, http.StatusGone, http.StatusUnauthorized, http.StatusForbidden:
+		return true
+	}
+	return false
 }
 
 // doPush sends req and classifies the answer: invalid(code, body) tells a token that is gone.
@@ -293,6 +303,7 @@ func (e *Engine) doPush(req *http.Request, invalid func(code int, body string) b
 	if resp.StatusCode < 300 {
 		return out
 	}
+	out.Body = string(text)
 	out.Err = fmt.Errorf("push answered %d %s", resp.StatusCode, strings.TrimSpace(string(text)))
 	out.Invalid = invalid(resp.StatusCode, string(text))
 	out.Retry = resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500

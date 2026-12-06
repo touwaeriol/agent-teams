@@ -213,7 +213,8 @@ func (e *Engine) providerToken(s apnsSetting) (string, error) {
 func apnsPayload(action string, n Notification) []byte {
 	var v map[string]any
 	if action == OpDismiss {
-		v = map[string]any{"aps": map[string]any{"content-available": 1, "badge": n.UnreadTotal}, "op": OpDismiss, "tag": n.Tag}
+		// A background push carries content-available alone in aps (Apple); the app sets its badge from unread_total.
+		v = map[string]any{"aps": map[string]any{"content-available": 1}, "op": OpDismiss, "tag": n.Tag, "unread_total": n.UnreadTotal}
 	} else {
 		v = map[string]any{"aps": map[string]any{"alert": map[string]string{"title": n.Title, "body": n.Body}, "sound": "default",
 			"badge": n.UnreadTotal, "mutable-content": 0}, "url": n.URL, "tag": n.Tag, "kind": n.Kind}
@@ -259,11 +260,20 @@ func (e *Engine) sendAPNs(ctx context.Context, d device, action string, n Notifi
 		req.Header.Set(k, v)
 	}
 	out := e.doPush(req, apnsTokenGone)
-	if out.Code == http.StatusForbidden {
-		e.apnsJWT.reset() // ExpiredProviderToken and the like: sign again on the next try
+	if out.Code == http.StatusForbidden && apnsReason(out.Body) == "ExpiredProviderToken" {
+		// Sign again on the next try; any other 403 (InvalidProviderToken…) is the admin's settings,
+		// and signing again at once would only earn TooManyProviderTokenUpdates.
+		e.apnsJWT.reset()
 		out.Retry = true
 	}
 	return out
+}
+
+// apnsReason is the reason of an APNs error answer ({"reason": "..."}).
+func apnsReason(body string) string {
+	var r struct{ Reason string }
+	_ = json.Unmarshal([]byte(body), &r)
+	return r.Reason
 }
 
 // apnsTokenGone tells an answer meaning the device token no longer works (410 Unregistered, 400
@@ -272,9 +282,8 @@ func apnsTokenGone(code int, body string) bool {
 	if code == http.StatusGone {
 		return true
 	}
-	var r struct{ Reason string }
-	_ = json.Unmarshal([]byte(body), &r)
-	return code == http.StatusBadRequest && (r.Reason == "BadDeviceToken" || r.Reason == "DeviceTokenNotForTopic")
+	reason := apnsReason(body)
+	return code == http.StatusBadRequest && (reason == "BadDeviceToken" || reason == "DeviceTokenNotForTopic")
 }
 
 // ResealKeys re-wraps the DEKs of the VAPID and APNs keys and of every push device with the

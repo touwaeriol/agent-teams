@@ -243,6 +243,12 @@ func (o *Orchestrator) InterruptConversation(ctx context.Context, userID, convID
 	})
 }
 
+// userRepliedInThread is core.UserRepliedIn for the user's words recorded in a thread's conversation
+// (whose id is the thread's) by another path than the chat box: forwarded, or said to a member.
+func userRepliedInThread(ctx context.Context, tx *core.Tx, t core.Thread) error {
+	return core.UserRepliedIn(ctx, tx, core.Conversation{ID: t.ID, UserID: t.UserID, ProjectID: &t.ProjectID})
+}
+
 // MessageMember sends the user's words straight to a member (also recorded in the thread conversation).
 func (o *Orchestrator) MessageMember(ctx context.Context, t core.Thread, name, content string) (core.Message, error) {
 	var m core.Message
@@ -271,6 +277,9 @@ func (o *Orchestrator) MessageMember(ctx context.Context, t core.Thread, name, c
 		}
 		if deliver == "" {
 			deliver = content
+		}
+		if err := userRepliedInThread(ctx, tx, cur); err != nil {
+			return err
 		}
 		rec := &core.NewMessage{ConversationID: t.ID, Role: "user", Author: "user", Kind: "chat", Content: content, Meta: meta}
 		m, err = o.Deliver(ctx, tx, emp, Delivery{Text: "[用户直接对你说] " + deliver, Kind: "user", Priority: "next", Record: rec})
