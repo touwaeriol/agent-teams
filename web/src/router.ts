@@ -77,6 +77,8 @@ const moved = (path: string): RouteRecordRedirectOption => (to) => ({ path, quer
 
 export const routes: RouteRecordRaw[] = [
   { path: "/login", component: () => import("@/pages/Login.vue"), meta: { public: true } },
+  // Public documents: the server answers browsers with the app, which renders the Markdown it serves with ?raw=1.
+  { path: "/node-docker.md", component: () => import("@/pages/PublicDoc.vue"), meta: { public: true } },
   // The shell's list column shows the project overview beside the rail; the page layer hands it in, so the shell does not import pages.
   { path: "/", component: () => import("@/components/shell/ProjectShellRoute.vue"), props: { overview: defineAsyncComponent(() => import("@/pages/main/OverviewPane.vue")) }, children: projectRoutes },
   { path: "/", component: () => import("@/components/shell/SettingsShellRoute.vue"), children: settingsRoutes },

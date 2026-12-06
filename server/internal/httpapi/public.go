@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -61,13 +62,57 @@ func (s *Server) installNode(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, script)
 }
 
-// nodeDockerDoc is the public guide to running a node in Docker / Compose, in Markdown so it can be
-// read in a browser or handed to an AI assistant as is.
+// nodeDockerDoc is the public guide to running a node in Docker / Compose: rendered in a browser, Markdown
+// for everyone else so it can be handed to an AI assistant as is.
 func (s *Server) nodeDockerDoc(w http.ResponseWriter, r *http.Request) {
 	doc := strings.NewReplacer("__CONSOLE__", s.nodeURL(withRequest(r.Context(), r)), "__IMAGE__", s.cfg.NodeImage).Replace(nodeDockerGuide)
+	s.serveMarkdownDoc(w, r, doc)
+}
+
+// serveMarkdownDoc answers browsers with the web app, which renders the document from ?raw=1, and every
+// other client (curl, AI fetchers) with the Markdown itself.
+func (s *Server) serveMarkdownDoc(w http.ResponseWriter, r *http.Request, doc string) {
+	w.Header().Add("Vary", "Accept")
+	if prefersHTML(r) {
+		s.index(w, r)
+		return
+	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = io.WriteString(w, doc)
+}
+
+// prefersHTML: the Accept header ranks text/html or application/xhtml+xml strictly above text/markdown and
+// text/plain (a bare */* ranks nothing); ?raw=1 always asks for the source.
+func prefersHTML(r *http.Request) bool {
+	if r.URL.Query().Get("raw") == "1" {
+		return false
+	}
+	q := acceptQ(r.Header.Get("Accept"))
+	html := max(q["text/html"], q["application/xhtml+xml"])
+	return html > 0 && html > max(q["text/markdown"], q["text/plain"])
+}
+
+// acceptQ maps each explicitly listed media type of an Accept header to its q value (default 1).
+func acceptQ(accept string) map[string]float64 {
+	out := map[string]float64{}
+	for _, part := range strings.Split(accept, ",") {
+		params := strings.Split(part, ";")
+		typ := strings.ToLower(strings.TrimSpace(params[0]))
+		q := 1.0
+		for _, p := range params[1:] {
+			k, v, _ := strings.Cut(strings.TrimSpace(p), "=")
+			if strings.EqualFold(strings.TrimSpace(k), "q") {
+				if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
+					q = f
+				} else {
+					q = 0
+				}
+			}
+		}
+		out[typ] = max(out[typ], q)
+	}
+	return out
 }
 
 // renderInstallScript fills in the console URL and the release (validated values only).
