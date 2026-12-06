@@ -12,7 +12,7 @@ import CardTitle from "@/components/app/CardTitle.vue";
 import Callout from "@/components/common/Callout.vue";
 import Loading from "@/components/common/Loading.vue";
 import StatusBadge from "@/components/common/StatusBadge.vue";
-import NavBar from "@/components/shell/NavBar.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { $t } from "@/i18n";
 import { deviceKind, webPushOn } from "@/lib/notifications";
 import { disableWebPush, enableThisDevice, permission, refreshPermission } from "@/lib/pushDevice";
@@ -74,7 +74,7 @@ const webNoVapid = computed(() => kind === "web" && mine.data.value && !mine.dat
 </script>
 
 <template>
-  <NavBar :title="$t('通知')" />
+  <ScrollPage :title="$t('通知')">
   <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <div class="flex flex-col gap-1.5">
@@ -158,4 +158,5 @@ const webNoVapid = computed(() => kind === "web" && mine.data.value && !mine.dat
       </template>
     </div>
   </main>
+  </ScrollPage>
 </template>
