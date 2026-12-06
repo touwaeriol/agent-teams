@@ -540,8 +540,8 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 		return err
 	}
 	open.Import = imp
-	// The servers the role is granted in the project (remote-servers.md §7.1); none for the
-	// coordinator, the lead, read-only roles and daemons without ssh_gateway.
+	// The servers the role is granted in the project (remote-servers.md §7.1); none for sessions
+	// that may not run ssh (platform-only, read-only) and daemons without ssh_gateway.
 	if open.SshServers, err = sshgw.SessionServers(ctx, o.store, tx, node.ID, sess.ID); err != nil {
 		return err
 	}

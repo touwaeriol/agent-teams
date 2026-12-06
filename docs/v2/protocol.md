@@ -164,13 +164,13 @@
     "permission_mode": "default",                  // 总是显式
     "setting_sources": [],                         // 所有层级固定为 []（architecture.md §6.1）
     "max_turns": null, "max_budget_usd": null,
-    "read_only": false,                            // 组长与 read_only 岗位 = true：启用下面的 bash_policy、沙箱无可写路径
+    "read_only": false,                            // read_only 岗位（默认的组长）= true：启用下面的 bash_policy、沙箱无可写路径
     "bash_policy": {"mode": "argv", "allow": ["git log", "git diff", "git show", "git status", "git rev-parse", "git ls-files",
                     "git blame", "git merge-base", "git branch:list", "gh pr view", "gh pr diff", "gh pr checks"],
                     "deny_flags": ["--output", "-o", "--ext-diff", "--textconv", "-c", "--exec-path", "--git-dir", "--work-tree"],
                     "deny_metachar": true},        // 仅 read_only 会话；argv 解析，不是正则
     "sandbox": {"enabled": true, "write_paths": ["."], "extra_write_paths": ["<shared>/.git"], "deny_read": ["…"]},  // 按节点隔离级别生成（§10.3）；read_only 时 write_paths = []
-    "deny_non_platform_tools": false,              // 统筹 = true（PreToolUse 钩子拒绝非 mcp__platform__*）
+    "deny_non_platform_tools": false,              // platform_only 岗位（默认的统筹）= true（PreToolUse 钩子拒绝 mcp__platform__*、岗位自己的 MCP 工具和 Skill 以外的工具）
     "memory_files": false,                         // 有 fs 且节点报 memory_files 特性时，统筹和只读会话 = true：Read/Glob/Grep/Edit/Write 只在 <project>/.memory 和 <shared>/.memory 里放行（按真实路径）
     "protected_refs": ["thread/12-employee-comms", "main"]  // 写进平台 pre-push 钩子（纵深防护；员工本就没有写令牌）
   },
@@ -181,7 +181,7 @@
                                                    // 每个会话一个 `agy acp --process-per-session`（ACP，官方 SDK @agentclientprotocol/sdk）；平台工具以 http MCP 放进 session/new 的 mcpServers；ACP sessionId 作 sdk_session_id 上报（session.opened）
                                                    // model 可为 ""（交给 agy 自己选），否则用 session/set_config_option 设模型（`agy models` 式带档位的 id 拆成 model + thought_level）；approval：ask = agy 的 session/request_permission 转成 approval.request，auto = 守护进程就地放行（bypass 岗位）；
                                                    // read_only = true（只读岗位，如审查员）：按 ACP ToolCall.kind 拒绝 edit/delete/move，execute/read/search/fetch/think 放行（命令不受限制，可以通过命令写文件）；
-                                                   // system_append 放进 session/new（恢复时 session/resume、session/load 也带，后传的覆盖先前的）的 `_meta.antigravity.systemPrompt.append`。Antigravity 不能当统筹，可以当组长（组长和只读岗位下发 `read_only: true` 和 `approval: "auto"`）。
+                                                   // system_append 放进 session/new（恢复时 session/resume、session/load 也带，后传的覆盖先前的）的 `_meta.antigravity.systemPrompt.append`。Antigravity 不能当统筹，可以当组长（read_only 岗位，包括默认的组长，下发 `read_only: true` 和 `approval: "auto"`）。
   "platform_tools": [ {"name": "report_result", "description": "…", "input_schema": {…}, "blocking": false}, … ],   // 等平台结果的阻塞工具（ask_user、ask_lead…）另带 "resumable": true：守护进程重启时结果改由控制台当消息补上
   "env": {"LANG": "C.UTF-8"},                      // 额外的非秘密环境；守护进程自己加 PATH/HOME/MCP_TOOL_TIMEOUT/git 凭证变量
   "git_credentials": true,                         // 是否装 credential helper 与 gh 包装
@@ -202,22 +202,22 @@
 | `instructions` | 平台规则、项目和岗位指令（以前的 `system_append` / `developer_instructions`），不含技能正文 |
 | `model` | 模型 id；空串交给 runtime 自己选 |
 | `effort` | 可选：会话用的思考强度。Claude 和 Antigravity（thought_level）按 普通会话里用户选的 → 项目 → 岗位 取值，只读会话也带；Codex 只在普通会话的可写员工选了才有 |
-| `profile` | `coordinator`（只有平台工具和聊天工具）/ `read_only`（组长和只读岗位）/ `writer`（成员、普通会话的员工）。统筹和只读用固定工具集，不受 `builtin_tools` 影响 |
+| `profile` | 按岗位配置，不看层级：`coordinator`（岗位 `platform_only`，默认的统筹：只有平台工具、聊天工具和岗位自己的 MCP / 技能）/ `read_only`（岗位 `read_only`，默认的组长）/ `writer`（其余，含普通会话的员工）。`platform_only` 优先。coordinator 和 read_only 用固定工具集，不受 `builtin_tools` 影响；守护进程的 ssh 接入、git 凭证、共享文件夹范围也按 profile（旧控制台没有 AgentSpec 时按层级） |
 | `solo` | 可选：普通会话的员工，且节点支持 session_controls（`mode` 是会话里选的）。Codex 只有这时在 bypassPermissions 下也带 writable_roots 配置 |
 | `permission` | `bypass`：可写成员可以跳过权限确认（Claude 的 allow_dangerously_skip_permissions）；其余是 `ask` |
 | `mode` | 可写会话打开时的平台模式：`auto`（Claude 先 default 再切 auto，即 prefer_auto；Codex 是 workspace-write + on-request + approvals_reviewer auto_review）、`default`、`acceptEdits`、`plan`（这两个只有 Claude）、`bypassPermissions`。统筹和只读固定为 `default`，不使用 |
 | `builtin_tools` | 岗位的内置工具选择：`mode` 为 `all`（全部，真正全开）/ `allow`（只开 `tools`）/ `deny`（除 `tools` 外全开）。工具名用 runtime 自己的（Claude 工具名、Codex 的 feature 开关），一个列表混放各 runtime 的名字，每个 runtime 只认自己的、其余忽略。`allow` + 空列表 = 只给平台必需工具；`allow` 的列表非空但没有当前 runtime 认识的名字 = 这个 runtime 按 `all`；`deny` 只处理认识的名字 |
-| `allowed_tools` | 预批准规则：岗位的 allowed_tools 后接本会话的“总是允许”规则（讨论串和项目规则），已去重。Claude 放在 `mcp__platform__*` 和 profile 固定工具之后；统筹忽略 |
+| `allowed_tools` | 预批准规则：岗位的 allowed_tools 后接本会话的“总是允许”规则（讨论串和项目规则），已去重。Claude 放在 `mcp__platform__*` 和 profile 固定工具之后；profile coordinator 忽略 |
 | `disallowed_tools` | 岗位的 disallowed_tools。Claude 只读会话接在写类工具后面，可写会话原样用；统筹保持固定拒绝列表，只用它让某个记忆文件工具保持关闭 |
 | `max_turns` | 可选，只有 Claude 用：岗位的轮数上限 |
 | `bash_policy` | 只读会话，只有 Claude 用：argv 白名单（守护进程 PreToolUse 钩子执行） |
 | `sandbox` | Claude 的系统沙箱：只读会话没有可写路径（节点隔离为 none 时 enabled=false）；可写会话只在 sandbox 隔离的节点上有，写 `.` 和 extra_write_paths |
 | `protected_refs` | 只读和可写会话不能推送的分支（Claude 钩子检查；所有 runtime 也经 pre-push 钩子和 env 的 AT_PROTECTED_REFS 拦） |
-| `memory_files` | 可选：统筹和只读会话在有 fs 且节点有 memory_files 时为 true，文件工具可以进记忆目录 |
-| `deny_non_platform_tools` | 可选：统筹为 true（Claude 钩子拒绝 `mcp__platform__*` 以外的工具） |
-| `writable_roots` / `network` | 统筹和可写会话：要提交进去的共享克隆 `.git` 目录和联网开关（Codex workspace-write 的 sandbox_workspace_write） |
+| `memory_files` | 可选：coordinator 和 read_only 会话在有 fs 且节点有 memory_files 时为 true，文件工具可以进记忆目录 |
+| `deny_non_platform_tools` | 可选：profile coordinator 为 true（Claude 钩子拒绝 `mcp__platform__*`、`mcp_servers` 里的服务器工具和 `Skill` 以外的工具） |
+| `writable_roots` / `network` | coordinator 和 writer 会话：要提交进去的共享克隆 `.git` 目录和联网开关（Codex workspace-write 的 sandbox_workspace_write） |
 
-守护进程自己推导、控制台不下发：`mcp__platform__*` 的预批准、各 profile 的固定工具集、有 `skills` 时 Claude 的 Skill 工具、`mcp_servers` 里 `read_only` 服务器工具的预批准（`mcp__<名字>__*`）。一致性测试用 `protocol/testdata/agentspec/` 下的 golden 文件（服务端 `TestAgentSpecFixtures` 生成，`-update` 重写）：翻译结果必须等于其中的 `legacy`，有意的改动列在那里的 README。
+守护进程自己推导、控制台不下发：`mcp__platform__*` 的预批准、各 profile 的固定工具集、有 `skills` 时 Claude 的 Skill 工具、`mcp_servers` 里服务器工具的预批准（`mcp__<名字>__*`：writer 只预批准 `read_only` 的服务器，coordinator 和 read_only 会话没有权限卡片，预批准全部；read_only 会话本来只收到 `read_only` 的服务器）。一致性测试用 `protocol/testdata/agentspec/` 下的 golden 文件（服务端 `TestAgentSpecFixtures` 生成，`-update` 重写）：翻译结果必须等于其中的 `legacy`，有意的改动列在那里的 README。
 
 守护进程行为：
 
@@ -530,7 +530,7 @@ Antigravity（`source: "antigravity_permission"`）：`tool_name` 按 ACP ToolCa
 
 员工会话经主节点的 SSH 网关（`GET /nodes/ssh`，字节流不是协议消息）连用户在设置里配置、并在项目里授权给其岗位的服务器。节点上没有任何服务器凭证：会话的 ssh-agent 在守护进程内存里持有一把临时 Ed25519 密钥，向控制台换一张 10 分钟的会话证书，只用来向网关证明身份；能不能连由网关每次查库决定。下面几条只在双方 `features` 都含 `ssh_gateway` 时发。
 
-- `session.open` 的 `ssh_servers: [{name}]`：这个员工的岗位在本项目里被授权的服务器（名字即会话 ssh_config 里的 Host 别名，`^[a-z0-9][a-z0-9-]{0,62}$`）。统筹、组长和只读岗位永远不带；缺省或空 = 不接 SSH。
+- `session.open` 的 `ssh_servers: [{name}]`：这个员工的岗位在本项目里被授权的服务器（名字即会话 ssh_config 里的 Host 别名，`^[a-z0-9][a-z0-9-]{0,62}$`）。只有可写会话（岗位既不是 `platform_only` 也不是 `read_only`，默认的统筹和组长都不是）才带，守护进程也只给 profile writer 的会话（旧控制台：成员）接 SSH；缺省或空 = 不接 SSH。
 
 #### `ssh.cert_request`（守护进程 → 控制台，不可靠但带 `req_id`）
 

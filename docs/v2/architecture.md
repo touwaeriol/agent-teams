@@ -188,13 +188,15 @@ Go 写的控制台（REST + SSE + 节点 WebSocket + 调度器）存全部状态
 
 成员**只是定义**（[subagents.md](subagents.md) §1）：岗位模板的 `count` 是项目里这个岗位配几个人（`<岗位>-<n>`，`at_employees.thread_id = NULL`），编制合计就是项目同时运行的子代理上限；开讨论串只建组长 `lead-<no>`。成员没有常驻会话：组长每次 `spawn_agent(agent = 员工名或岗位名)` 都新建一个 run（`at_agent_runs`，讨论串内编号 `a<n>`），会话、凭证、worktree、分支都按 run 绑定，同一定义可以同时跑多个 run，run 结束会话就关。成员的技能 / 插件目录照旧是 `<project>/project/<name>`。
 
-| 层级 | 每个… | 会话类型 | 工作目录 | 内置工具 | 权限 | 平台工具集 |
+**能力看岗位配置，不看层级**（#125）：任何层级的岗位都能配置 agent、模型、服务器、技能、MCP、内置工具和权限模式；会话的能力只由岗位的两个开关决定（`orchestrator/spec.go` 的 `platformOnly` / `readOnly` / `Writer`）：`platform_only = true` → 只有平台工具（下表统筹那一行的做法，AgentSpec `profile: coordinator`）；否则 `read_only = true` → 只读策略（下表组长那一行，`profile: read_only`）；两者都不是 → 可写（同成员，`profile: writer`，按岗位的 `permission_mode` 和 `builtin_tools`）。`platform_only` 优先于 `read_only`；普通会话的员工（`SessionRole`）两个都清空，总是可写。内置统筹默认 `platform_only = true`、组长默认 `read_only = true`（迁移给已有岗位补上，`defaultCoordinator` / `defaultLead` 同样），所以默认行为就是下表。层级只决定会话层级、对话归属、提示词结构和平台工具集。可写的统筹工作目录里仍没有仓库检出（统筹不在讨论串里，没有讨论串分支）；可写的组长不能推送讨论串分支（受保护，改动仍经 run 分支和 `merge_branch` 进来）。
+
+| 层级 | 每个… | 会话类型 | 工作目录 | 内置工具（默认岗位） | 权限（默认岗位） | 平台工具集 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 项目统筹（coordinator） | 项目 1 个 | Claude，常驻 | `projects/<pid>/coordinator`（空目录，不克隆） | `tools: []`（一个内置工具都没有） | `permissionMode:'dontAsk'` + PreToolUse 钩子只放行 `mcp__platform__*` | coordinator |
-| 组长（lead） | 讨论串 1 个 | Claude（或 Codex），常驻 | `projects/<pid>/threads/<no>/lead`（讨论串分支的 worktree） | `Read, Glob, Grep, Bash` | `dontAsk`；`disallowedTools: Edit, Write, NotebookEdit`；**只读策略**（§10.2：Bash argv 白名单 + Claude Bash 沙箱无可写路径 + 文件工具限 cwd） | lead |
+| 项目统筹（coordinator） | 项目 1 个 | Claude，常驻 | `projects/<pid>/coordinator`（空目录，不克隆） | `tools: []`（一个内置工具都没有；`platform_only`） | `permissionMode:'dontAsk'` + PreToolUse 钩子只放行 `mcp__platform__*` 和岗位自己的 MCP 服务器、技能 | coordinator |
+| 组长（lead） | 讨论串 1 个 | Claude（或 Codex），常驻 | `projects/<pid>/threads/<no>/lead`（讨论串分支的 worktree） | `Read, Glob, Grep, Bash`（`read_only`） | `dontAsk`；`disallowedTools: Edit, Write, NotebookEdit`；**只读策略**（§10.2：Bash argv 白名单 + Claude Bash 沙箱无可写路径 + 文件工具限 cwd） | lead |
 | 子代理 run（member） | 每次 `spawn_agent` 一个（定义 = 员工或岗位，编制合计是并发上限） | Claude、Codex 或 Antigravity，一次性（run 结束即关） | `projects/<pid>/threads/<no>/agent/a<n>`（分支 `thread/<no>/agent/a<n>`，§8.1） | 按岗位模板 | 岗位 `permission_mode`（§9.1）：`bypass`（默认）= `bypassPermissions`，任何节点上都不弹权限确认；`ask` = `default`（除读文件外都走 canUseTool → 审批路由）；岗位 `read_only`（审查岗、决策岗默认开）= 与组长相同的只读策略（`dontAsk`，与权限模式无关） | member（run 另有 `report_result`） |
 
-Codex 对应：组长和 `read_only` 岗位 `sandbox: read-only, approvalPolicy: never`；`ask` 成员 `sandbox: workspace-write, approvalPolicy: untrusted`，并在 `thread/start.config` 里设 `sandbox_workspace_write.writable_roots = [<shared>/.git]`（worktree 的对象库和 refs 在共享克隆的 `.git` 里，不在 cwd 下，否则每次 `git commit` 都会被沙箱拦或弹审批）和 `sandbox_workspace_write.network_access = true`（装依赖需要；推送不靠它，见 §8.1）；`bypass` 成员（默认）= `danger-full-access + never`，任何节点上都一样。P3 的 SDK/Codex 验收脚本要实测 Codex 成员在 worktree 里能 `git commit`。
+Codex 对应：`read_only` 岗位（含默认的组长）`sandbox: read-only, approvalPolicy: never`；`ask` 成员 `sandbox: workspace-write, approvalPolicy: untrusted`，并在 `thread/start.config` 里设 `sandbox_workspace_write.writable_roots = [<shared>/.git]`（worktree 的对象库和 refs 在共享克隆的 `.git` 里，不在 cwd 下，否则每次 `git commit` 都会被沙箱拦或弹审批）和 `sandbox_workspace_write.network_access = true`（装依赖需要；推送不靠它，见 §8.1）；`bypass` 成员（默认）= `danger-full-access + never`，任何节点上都一样。P3 的 SDK/Codex 验收脚本要实测 Codex 成员在 worktree 里能 `git commit`。
 
 所有 Claude 会话固定：
 
@@ -222,7 +224,7 @@ Codex 对应：组长和 `read_only` 岗位 `sandbox: read-only, approvalPolicy:
 
 运行时只在两张注册表里登记，其余代码按能力判断，不比较 id：
 
-- 控制台 `server/internal/runtimes`：每种运行时一行（名称、YAML `type`、`list_team` 类型、内置默认模型、能力：`SlashCommands` 斜杠命令、`LiveModeSwitch` 运行中切权限模式、`NeedsIsolation` 只能派到隔离节点）；每个层级（统筹、组长、成员）都可以选任何运行时，某个运行时只能尽量做到的层级限制（统筹只用平台工具、组长和只读成员只读）在网页岗位卡片和对话框里提示（`web/src/lib/runtimes.ts` 的 `coordinatorCaveat` / `readOnlyCaveat`），不禁止选择，也不自己写拦截：Codex 统筹用只读沙箱并关掉除 `update_plan` 外的功能开关（`node/src/agent/codex.ts`），Antigravity 统筹的权限请求除平台工具和记忆目录外一律拒绝（`deny_non_platform_tools`），读文件、搜索和网页搜索不发权限请求，拦不住。`orchestrator.runtimeOptions` 和 `threadModels` 按运行时填 `session.open` 的选项块和项目的讨论串模型，测试保证覆盖注册表里的每一种。
+- 控制台 `server/internal/runtimes`：每种运行时一行（名称、YAML `type`、`list_team` 类型、内置默认模型、能力：`SlashCommands` 斜杠命令、`LiveModeSwitch` 运行中切权限模式、`NeedsIsolation` 只能派到隔离节点）；每个层级（统筹、组长、成员）都可以选任何运行时，某个运行时只能尽量做到的限制（`platform_only` 只用平台工具、`read_only` 只读）在网页岗位卡片和对话框里提示（`web/src/lib/runtimes.ts` 的 `coordinatorCaveat` / `readOnlyCaveat`），不禁止选择，也不自己写拦截：Codex 的 platform_only 会话用只读沙箱并关掉除 `update_plan` 外的功能开关（`node/src/agent/codex.ts`），Antigravity 的 platform_only 会话的权限请求除平台工具和记忆目录外一律拒绝（`deny_non_platform_tools`），读文件、搜索和网页搜索不发权限请求，拦不住。`orchestrator.runtimeOptions` 和 `threadModels` 按运行时填 `session.open` 的选项块和项目的讨论串模型，测试保证覆盖注册表里的每一种。
 - 守护进程 `node/src/sessions/registry.ts`：每种运行时一个 `RuntimeAdapter`（安装和登录检测 `detect()` 与要监听的凭证文件 `watchPaths()`、hello 上报、透传/固定环境变量、是否原生加载技能、`createDriver`）。会话管理器只认 `Driver` 接口（start / push / interrupt / setMode / compact / close）。
 - 网页 `web/src/lib/runtimes.ts`：同一张表的展示部分（名称、斜杠命令、内置模型、订阅登录类型）。
 
@@ -271,7 +273,7 @@ Codex 会话 ──(http://127.0.0.1:<port>/mcp/<sid>/<每次 ─┘            
 
 模型本身就能设计：用普通工具写单文件 HTML 原型、Markdown 文档、SVG。平台只提供两样东西，再把结果记下来、展示出来：
 
-- **技能（skills）**：内置技能随控制台发布（`server/internal/skills/builtin/<name>/SKILL.md`：`design` = HTML 原型与设计稿，`docs` = Markdown 文档与规格说明），用户还可以上传自己的技能（`at_skills.user_id` = 本人，只有本人能看到和勾选），管理员可以发布所有用户都能勾选的内置技能（`user_id` 为空，`POST /api/admin/skills`；用户自己早先上传的同名技能优先，用户新上传不能占用内置名）（zip 或文件夹，只收 UTF-8 文本，单个技能 ≤ 64 个文件、≤ 512 KB，`SKILL.md` 的 front matter 必须有 `name` 和 `description`，不能和内置技能重名；zip 解压时按实际解出的字节和文件数计数，超限立即停止，压缩炸弹不会被整个读进内存）。岗位模板的 `at_roles.skills` 勾选技能（统筹不能有技能）；Team 页的预设（`roles.Presets`）有“设计师”（默认带 `design` + `docs`）、“审查员”（`gate: review`、只读、编制 3）和“助手”（编制 3）；新用户的默认团队（`roles.Defaults`）不含后两者。
+- **技能（skills）**：内置技能随控制台发布（`server/internal/skills/builtin/<name>/SKILL.md`：`design` = HTML 原型与设计稿，`docs` = Markdown 文档与规格说明），用户还可以上传自己的技能（`at_skills.user_id` = 本人，只有本人能看到和勾选），管理员可以发布所有用户都能勾选的内置技能（`user_id` 为空，`POST /api/admin/skills`；用户自己早先上传的同名技能优先，用户新上传不能占用内置名）（zip 或文件夹，只收 UTF-8 文本，单个技能 ≤ 64 个文件、≤ 512 KB，`SKILL.md` 的 front matter 必须有 `name` 和 `description`，不能和内置技能重名；zip 解压时按实际解出的字节和文件数计数，超限立即停止，压缩炸弹不会被整个读进内存）。岗位模板的 `at_roles.skills` 勾选技能（任何层级都可以，统筹也行；platform_only 会话里守护进程放行 `Skill` 工具）；Team 页的预设（`roles.Presets`）有“设计师”（默认带 `design` + `docs`）、“审查员”（`gate: review`、只读、编制 3）和“助手”（编制 3）；新用户的默认团队（`roles.Defaults`）不含后两者。
   - 打开会话时控制台把技能内容放进 `session.open.skills`（每岗位最多 16 个、合计 ≤ 2 MiB），并给 Claude 会话的 `tools`/`allowed_tools` 加上 `Skill`。
   - Claude：守护进程把技能写成一个本地插件 `<root>/agent-skills/<project>/<thread_no>/<employee>/`（`.claude-plugin/plugin.json` + `skills/<name>/…`，每次打开重建），**不在任何 worktree 里**，所以不会被提交；SDK 选项 `plugins: [{type:'local', path, skipMcpDiscovery:true}]` + `skills: ['agent-teams-skills:<name>', …]`（只列本岗位的技能，SDK 自带的技能不出现）。`settingSources` 仍是 `[]`。已在 SDK 0.3.325 上实测（`node/scripts/smoke-skills.ts`：模型列出的技能恰好是岗位的两个，并用 Skill 工具读到了内容）。只读岗位的文件工具可以读这个目录。守护进程写文件时去掉每个 Markdown 文件 front matter 里的 `allowed-tools`（SDK 0.3.325 实测：技能带 `allowed-tools: Bash(mkdir:*)` 时 Bash 不经 canUseTool 直接执行；去掉后照常审批），所以技能不能替岗位预批准工具。
   - Codex 没有技能加载，控制台把每个技能的 `SKILL.md`（及其余文件）追加到 `developer_instructions`。
@@ -453,8 +455,8 @@ Claude 子进程                守护进程                      控制台     
 
 不受权限模式影响、始终生效的限制，都以 PreToolUse 钩子的 **deny** 返回给模型（作为工具结果，不出卡片）：
 
-- 统筹永远只有平台工具（`tools: []`、`disallowedTools`、`dontAsk`，钩子拒绝一切非平台工具）。
-- 只读岗位（组长、`read_only`、审查/决策岗）永远 `dontAsk` + 只读策略（禁写工具、Bash 走 argv 白名单），权限模式对它们不生效；`dontAsk` 下没预批准的工具直接拒绝，不会调 `canUseTool`。
+- `platform_only` 的会话（默认的统筹）只有平台工具（`tools: []`、`disallowedTools`、`dontAsk`，钩子拒绝平台工具、岗位自己的 MCP 服务器工具和 `Skill` 以外的一切工具；这些 MCP 工具在 `dontAsk` 下全部预批准）。
+- `read_only` 的会话（默认的组长、审查/决策岗）永远 `dontAsk` + 只读策略（禁写工具、Bash 走 argv 白名单），权限模式对它们不生效；`dontAsk` 下没预批准的工具直接拒绝，不会调 `canUseTool`。
 - 固定拒绝名单（§10.3：守护进程配置和状态目录、运行时登录、`curl|wget` 管道到 shell、改 git hooks/凭证配置等）。文件路径先按字面、再按解析符号链接后的真实路径检查。
 
 `auto` 时期“写到工作目录外改成询问”的钩子规则已删除：bypass 下没有询问，工作目录外的写入照常执行，只有固定拒绝名单里的路径会被拒绝。守护进程不以 root 运行（CLI 拒绝 root 下的 `--dangerously-skip-permissions`），节点安装脚本本来就用普通用户。
@@ -488,13 +490,13 @@ Claude 子进程                守护进程                      控制台     
   - P1 契约测试覆盖：v1 网页录制的写请求（无令牌、同源头）通过；跨站 `Origin` 被拒；v2 路由无令牌被拒。
 - 其余：登录/注册/节点创建限流（Valkey 令牌桶）、审计日志（`at_audit_log`：登录、角色变更、节点令牌、GitHub 连接、审批、验收、跳过确认开关）、修改密码、管理员重置密码（`atctl admin reset-password`）。
 
-### 10.2 统筹不能碰代码（三道防线）
+### 10.2 platform_only 会话不能碰代码（三道防线；默认的统筹）
 
 1. **会话配置**（守护进程）：`tools: []`、`disallowedTools` 覆盖全部文件/命令工具、`permissionMode:'dontAsk'`、`settingSources: []`、cwd 是空目录、不下发 git 凭证环境、不做 `git.prepare`。
-2. **钩子**（守护进程）：PreToolUse 钩子对任何不是 `mcp__platform__*` 的调用返回 `permissionDecision:'deny'`，与模式无关（这也防 SDK 版本变化导致 `tools: []` 语义改变）。
+2. **钩子**（守护进程）：PreToolUse 钩子对任何不是 `mcp__platform__*`（以及岗位自己的 MCP 服务器工具 `mcp__<名字>__*`、`Skill`）的调用返回 `permissionDecision:'deny'`。守护进程按 AgentSpec 的 `profile: coordinator` 判断（没有 AgentSpec 的旧控制台按 `tier = coordinator`）；旧守护进程仍按层级判断：可写的统筹在旧节点上会被拦成只有平台工具，platform_only 会话的 MCP 工具和 Skill 也会被拦，与模式无关（这也防 SDK 版本变化导致 `tools: []` 语义改变）。
 3. **控制台核对**：守护进程在 `query()` 启动后立即 `await q.initializationResult()`（并查 `mcpServerStatus()`），把工具列表放进 `session.opened`；控制台按角色白名单比对，**通过之前不放行第一条消息**（`first_message` 由守护进程扣住，控制台核对通过后发 `session.release`），不符就 `session.close` 并标红告警。之后每个回合的 `system/init` 再核对一次。统筹的平台工具集里也没有任何能改代码的工具（它只能开讨论串、发话、问用户、记忆）。
 
-**只读会话**（组长，以及 `read_only` 的岗位，如审查、决策）同样三道：
+**只读会话**（`read_only` 的岗位：默认的组长，以及审查、决策）同样三道：
 
 1. 会话配置：`disallowedTools: Edit, Write, NotebookEdit`；Claude Bash 沙箱开启且**没有任何可写路径**（§10.3），`allowUnsandboxedCommands: false`；文件工具（Read/Glob/Grep）由 PreToolUse 钩子限制在 cwd 和共享克隆的 `.git` 内。Codex 用 `sandbox: read-only`。
 2. Bash 钩子按 **argv 解析**（不是正则）：只允许 `git log|diff|show|status|rev-parse|ls-files|blame|merge-base`、`git branch` 的列表形式（无位置参数，或只带 `--list`/`-a`/`-r`/`--contains <sha>`/`--merged`）、`gh pr view|diff|checks|list|status|create|comment|review|edit`、`gh issue …`、`gh run list|view`、`gh workflow list|view`、`gh repo view`、`gh search`、`gh release list|view`、`gh auth status`（不含 `gh api`、`gh pr merge|checkout`；Codex 组长的只读沙箱没有网络，用不了 gh）；拒绝 `--output`/`-o`、`--ext-diff`、`--textconv`、`-c`、`--exec-path`、`--git-dir`/`--work-tree` 和任何 shell 元字符、重定向、管道、命令替换。
@@ -546,7 +548,7 @@ v1 在每次运行开始把 `GH_TOKEN` 放进环境。v2 会话是常驻的，�
 - **会话证书**：守护进程在内存里生成临时 Ed25519 密钥，发 `ssh.cert_request`；网关的归属校验（`nodegw/owner.go` 的 `checkSession`）之后，`sshgw.Gateway.CertRequest` 在 goroutine 里处理（最多 16 个同时进行，占满时丢弃并记 WARN，守护进程会重发），再查一遍会话（本节点、未关闭也未崩溃（crashed 是终态）、`open_gen` 是当前值、项目所有者 = 节点所有者），每会话每分钟最多签 20 张（超过回 `rate_limited`）。principals = 会话岗位此刻被授权的服务器名，没有就回 `no_servers`。证书有效期 10 分钟（`ValidAfter` 提前 60 秒），扩展带 `permit-pty` 和 `session@` / `gen@` / `node@agent-teams.dev`，不带 critical option；签发前先写 `at_ssh_certs` 行，serial 就是证书序号。`ssh.cert_response` 带 known_hosts 行 `agent-teams-gateway <host key>`。
 - **`GET /nodes/ssh`**：WebSocket 升级，二进制帧，每条连接一个 WebSocket。节点令牌认证同 `Gateway.Authenticate`（`policy.csv` 的 `node-token` 行）；请求头 `X-AT-Session` / `X-AT-Open-Gen` / `X-AT-Server` 在升级前就要满足：会话属于该节点、未关闭、gen 是当前值（否则 404），服务器此刻授权给它（`store.SessionServerGrant`，否则 403 并记 `denied`），连接数没超限（否则 429）。
 - **前段 SSH**：只开公钥认证，只认会话 CA 签的用户证书（`ssh.CertChecker`：有效期、principal = 用户名 = 服务器名、无 critical option），再核对扩展里的会话 / gen / 节点、库里 serial 存在且未吊销、行里的会话 / gen / 节点 / 公钥指纹一致、会话仍活着且 gen 未变。失败一律记一行 `auth_fail`。
-- **逐次授权**：每个 channel 打开时、每 30 秒、每次收到 `ssh:revoke` 提示都重新查库（证书未吊销 + `SessionServerGrant`：会话活着、gen 未变、岗位仍被授权、不是统筹 / 组长 / 只读岗位，只读的口径是 `read_only = true`）。不满足就拒绝新 channel，并向已开的 channel 的 stderr 写原因、发 `exit-status 255`（尽力而为，最多等 2 秒：不读输出的客户端窗口满了也不能拖住），再无条件关闭两段连接；复查时断开在后台并行做，一条卡住的连接不会拖慢别的。
+- **逐次授权**：每个 channel 打开时、每 30 秒、每次收到 `ssh:revoke` 提示都重新查库（证书未吊销 + `SessionServerGrant`：会话活着、gen 未变、岗位仍被授权、会话可写（岗位既不是 `platform_only` 也不是 `read_only`，默认的统筹和组长都不可写））。不满足就拒绝新 channel，并向已开的 channel 的 stderr 写原因、发 `exit-status 255`（尽力而为，最多等 2 秒：不读输出的客户端窗口满了也不能拖住），再无条件关闭两段连接；复查时断开在后台并行做，一条卡住的连接不会拖慢别的。
 - **后段 SSH**：第一个 channel 打开时，按库里**最新**的配置经 `server/internal/sshdial`（`Policy.Dial`：每次拨号前重新解析并校验地址，挡回环、链路本地、云元数据、100.64.0.0/10、主节点内网，管理员可在 `ssh_allowed_private_cidrs` 放行）拨号（一个前段连接对应一个后段连接）。host key 必须等于用户确认过的 `host_key`，而且它的 MAC（`credvault.HostKeyMACData`）要能验过，否则不拨号，提示用户先在设置里“测试连接”；拨通后看到的 host key 不一致，就在发送凭证之前断开，记 `host_key_mismatch`（含新旧指纹）。登录用解开的密码（同时作为 keyboard-interactive 唯一一个不回显问题的回答）或私钥（加口令）。
 - **转发的范围**：`exec`、`shell` + `pty-req`、`window-change`、`signal`，`env` 只放行 `LANG` / `LC_*`，子系统只放行 `sftp`（scp / rsync 都能用）。端口转发（`direct-tcpip`、`tcpip-forward`）、agent 转发、X11 和其他子系统一律拒绝，记 `denied`。目标发来的 `exit-status` / `exit-signal` 原样转回。
 - **限额与超时**（`sshgw.Config`，§5.7 的简化版，按副本计数）：每会话 4 条、每台服务器 8 条、每项目 16 条，每条连接最多同时 16 个 channel；前段握手 15 秒，后段拨号加登录 20 秒；空闲 30 分钟断开，单条最长 6 小时；两段都每 30 秒发一次 `keepalive@openssh.com`，WebSocket 每 30 秒 ping 一次。

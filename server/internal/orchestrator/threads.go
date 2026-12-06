@@ -193,11 +193,18 @@ func contains(list []string, v string) bool {
 }
 
 func defaultLead() store.Role {
-	return store.Role{Tier: "lead", Role: "lead", Title: "组长", Runtime: runtimes.Claude, Count: 1, NodeIDs: []string{}}
+	return tierDefault(store.Role{Tier: "lead", Role: "lead", Title: "组长", Runtime: runtimes.Claude, Count: 1, NodeIDs: []string{}})
 }
 
 func defaultCoordinator() store.Role {
-	return store.Role{Tier: "coordinator", Role: "coordinator", Title: "项目统筹", Runtime: runtimes.Claude, Count: 1, NodeIDs: []string{}}
+	return tierDefault(store.Role{Tier: "coordinator", Role: "coordinator", Title: "项目统筹", Runtime: runtimes.Claude, Count: 1, NodeIDs: []string{}})
+}
+
+// tierDefault gives a built-in role its tier's profile (the coordinator platform_only, the lead read_only).
+func tierDefault(r store.Role) store.Role {
+	p := roles.TierDefaults(r.Tier)
+	r.ReadOnly, r.PlatformOnly = ptr(p.ReadOnly), ptr(p.PlatformOnly)
+	return r
 }
 
 func (o *Orchestrator) hairFor(i int) *string {

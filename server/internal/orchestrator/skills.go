@@ -17,7 +17,7 @@ const skillTool = "Skill"
 // its own to add). Legacy blocks: Claude gets the bundles (a local plugin) plus the Skill tool;
 // Codex and Antigravity get the skill text appended to their instructions.
 func (o *Orchestrator) addSkills(ctx context.Context, q core.DB, userID string, e core.Employee, open *protocol.SessionOpen) error {
-	if e.Tier == "coordinator" || len(e.Spec.Skills) == 0 {
+	if len(e.Spec.Skills) == 0 {
 		return nil
 	}
 	bundles, err := skills.Bundles(ctx, q, userID, e.Spec.Skills)
