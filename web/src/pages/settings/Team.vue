@@ -12,22 +12,29 @@ import { conversationModels, keys, useRoles } from "@/api/queries";
 import type { RoleView } from "@/api/views";
 import { useOfficeLayout } from "@/components/app/avatar/layout";
 import Callout from "@/components/common/Callout.vue";
+import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import Loading from "@/components/common/Loading.vue";
 import Spinner from "@/components/common/Spinner.vue";
 import ApplyRoleServers from "@/components/app/servers/ApplyRoleServers.vue";
 import NavBar from "@/components/shell/NavBar.vue";
 import { agentFieldErrors } from "@/lib/agents";
-import { fromPreset, LEVEL, newRole, roleProblems, sortRoles } from "@/lib/roles";
+import { fromPreset, LEVEL, newRole, roleErrors, roleProblems, sortRoles } from "@/lib/roles";
 import PresetMenu from "./team/PresetMenu.vue";
 import RoleCard from "./team/RoleCard.vue";
+import { useLeaveGuard } from "./team/leaveGuard";
 import { isDirty, ordered, patchAt, removeAt } from "./team/team";
 import YamlEditor from "./team/YamlEditor.vue";
 
 const roles = useRoles();
 const yaml = ref(false);
+// base: the server's list the draft started from. A refetch (window focus, another observer, a
+// save elsewhere) moves both only while the draft has no edits of its own, never over them.
+const base = ref<RoleView[]>([]);
 const draft = ref<RoleView[] | null>(null);
-const saved = computed(() => sortRoles(roles.data.value?.roles ?? []));
-watch(() => roles.data.value, (d) => d && (draft.value = sortRoles(d.roles ?? [])), { immediate: true });
+const dirty = computed(() => draft.value !== null && isDirty(draft.value, base.value));
+const restart = (list: RoleView[]) => (draft.value = base.value = sortRoles(list));
+watch(() => roles.data.value, (d) => d && !dirty.value && restart(d.roles ?? []), { immediate: true });
+const discard = () => restart(roles.data.value?.roles ?? base.value);
 const client = useQueryClient();
 // The draft starts again from the PUT's answer (not a later refetch): the server derived the legacy
 // fields from the agents, and a draft with stale ones would read as an older client's edit next
@@ -36,18 +43,21 @@ const client = useQueryClient();
 const save = useAction(() => roleActions.save(ordered(draft.value ?? [])), {
   success: $t("岗位模板已保存"),
   onSuccess: (body) => {
+    restart(body.roles ?? []);
     client.setQueryData(keys.roles, body);
     void client.invalidateQueries({ queryKey: keys.rolesYaml });
     void client.invalidateQueries(conversationModels);
   },
 });
-// The server's problems with each role's agents, shown on their rows (by index) until the draft
-// changes: a removed, moved or added row or role would put them on another.
+// The server's problems, on their role's card (its agents' on their rows) by index, the rest on top,
+// until the draft changes: a removed, moved or added row or role would put them on another.
 const fieldErrors = computed(() => (save.error.value instanceof ApiError ? save.error.value.fields : []));
+const errors = computed(() => roleErrors(fieldErrors.value));
 watch(draft, () => save.error.value && save.reset());
 const layout = useOfficeLayout();
-const dirty = computed(() => draft.value !== null && isDirty(draft.value, saved.value));
 const problems = computed(() => roleProblems(draft.value ?? []));
+const canSave = computed(() => dirty.value && problems.value.length === 0 && !save.isPending.value);
+const { asking, leave } = useLeaveGuard(dirty);
 const warnings = computed(() => roles.data.value?.warnings ?? []);
 const list = () => draft.value ?? [];
 
@@ -79,7 +89,7 @@ const PILL = "rounded-full px-2.5 py-1";
           <template v-if="!yaml">
             <PresetMenu @pick="addPreset" />
             <el-button class="!ml-0 h-[38px]" @click="add">{{ $t("添加岗位") }}</el-button>
-            <el-button type="primary" class="!ml-0 h-[38px]" :disabled="!dirty || problems.length > 0 || save.isPending.value" @click="save.mutate()">
+            <el-button type="primary" class="!ml-0 h-[38px]" :disabled="!canSave" @click="save.mutate()">
               <Spinner v-if="save.isPending.value" /> {{ $t("保存") }}
             </el-button>
           </template>
@@ -96,6 +106,7 @@ const PILL = "rounded-full px-2.5 py-1";
       </Card>
       <Callout v-for="w in warnings" :key="`${w.role}-${w.message}`" tone="warn">{{ w.role ? `${w.role}：` : "" }}{{ serverText(w.text, w.message) }}</Callout>
       <Callout v-if="dirty && problems.length > 0" tone="warn">{{ problems.join("；") }}</Callout>
+      <Callout v-if="errors.other.length > 0" tone="bad" role="alert" data-save-errors>{{ errors.other.join("；") }}</Callout>
       <YamlEditor v-if="yaml" />
       <div v-else class="grid gap-3.5 lg:grid-cols-2">
         <RoleCard
@@ -105,8 +116,23 @@ const PILL = "rounded-full px-2.5 py-1";
           :roles="draft"
           :layout="layout"
           :agent-errors="agentFieldErrors(fieldErrors, i)"
+          :errors="errors.roles.get(i)"
           @change="(p) => setRole(i, p)" @remove="removeRole(i)" />
       </div>
     </div>
+    <!-- Floats over the page wherever it is scrolled to: 确定 in a role's dialog only changes the draft. -->
+    <div
+      v-if="dirty && !yaml"
+      class="fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] right-4 z-30 flex items-center gap-2 rounded-full border bg-popover py-1.5 pl-4 pr-1.5 text-[13px] shadow-lg"
+      role="status"
+      data-unsaved
+    >
+      <span>{{ $t("有未保存的更改") }}</span>
+      <el-button text size="small" class="!ml-0" @click="discard">{{ $t("放弃") }}</el-button>
+      <el-button type="primary" size="small" round class="!ml-0" :disabled="!canSave" @click="save.mutate()">
+        <Spinner v-if="save.isPending.value" /> {{ $t("保存") }}
+      </el-button>
+    </div>
+    <ConfirmAction v-model:open="asking" :title="$t('放弃未保存的更改？')" :description="$t('岗位的改动还没有保存，离开这个页面就没了。')" :confirm-label="$t('放弃更改')" @confirm="discard(); leave()" />
   </main>
 </template>

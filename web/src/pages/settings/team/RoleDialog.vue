@@ -8,12 +8,13 @@ import Field from "@/components/common/Field.vue";
 import FormDialog from "@/components/common/FormDialog.vue";
 import TagInput from "@/components/common/TagInput.vue";
 import type { RoleAgent } from "@/lib/agents";
-import { isPlatformOnly, isReadOnly, runtimeCaveat, roleName } from "@/lib/roles";
+import { dialogProblems, isPlatformOnly, isReadOnly, maxTurnsProblems, runtimeCaveat, roleName } from "@/lib/roles";
 import { toolsRisk } from "@/lib/roleRisk";
 import { roleRuntimes } from "@/lib/runtimes";
 import AgentPlanList from "./AgentPlanList.vue";
 import BuiltinToolsField from "./BuiltinToolsField.vue";
 import ContextFields from "./ContextFields.vue";
+import NumberInput from "./NumberInput.vue";
 
 const props = defineProps<{ role: RoleView; roles?: RoleView[] }>();
 const open = defineModel<boolean>("open", { required: true });
@@ -25,11 +26,13 @@ const member = computed(() => d.value.tier === "member");
 const readOnly = computed(() => isReadOnly(d.value));
 const platformOnly = computed(() => isPlatformOnly(d.value));
 const SWITCH = "flex items-center justify-between gap-3 self-end rounded-lg border px-3 py-2 text-[13px]";
-const num = (v: string) => (v === "" ? null : Number(v));
+const turnsProblems = computed(() => maxTurnsProblems(d.value));
+// 确定 stays off while a field has a problem (each listed next to its field), never a silent no-op.
+const blocked = computed(() => dialogProblems(d.value).length > 0);
 </script>
 
 <template>
-  <FormDialog v-model:open="open" :title="$t('编辑 {role}', { role: roleName(role) })" :submit-label="$t('确定')" width="42rem" class="max-h-[90vh] max-w-2xl overflow-y-auto" @submit="emit('save', d)">
+  <FormDialog v-model:open="open" :title="$t('编辑 {role}', { role: roleName(role) })" :submit-label="$t('确定')" width="42rem" class="max-h-[90vh] max-w-2xl overflow-y-auto" :disabled="blocked" @submit="emit('save', d)">
     <div class="grid gap-3 sm:grid-cols-2">
       <Field v-slot="{ id }" :label="$t('名称')"><el-input :id="id" v-model="d.title" /></Field>
       <Field v-slot="{ id }" :label="$t('岗位键')" :hint="$t('小写字母、数字和 -，成员编号用它（dev-1）')">
@@ -39,7 +42,8 @@ const num = (v: string) => (v === "" ? null : Number(v));
         <el-input :id="id" :model-value="d.effort" :placeholder="$t('例如 high')" @update:model-value="(v: string) => (d.effort = v.trim())" />
       </Field>
       <Field v-slot="{ id }" :label="$t('最多回合数')">
-        <el-input :id="id" type="number" :min="1" :model-value="d.max_turns == null ? '' : String(d.max_turns)" @update:model-value="(v: string) => (d.max_turns = num(v))" />
+        <NumberInput :id="id" v-model="d.max_turns" :placeholder="$t('运行时默认')" />
+        <p v-for="p in turnsProblems" :key="p" class="text-[12px] text-destructive" role="alert">{{ p }}</p>
       </Field>
     </div>
     <AgentPlanList :role="d" :roles="roles" @change="(agents: RoleAgent[]) => (d.agents = agents)" />
