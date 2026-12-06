@@ -9,7 +9,7 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
-import type { VNode } from "vue";
+import { h, type Component, type VNode } from "vue";
 import { Fragment, jsx, jsxs } from "vue/jsx-runtime";
 import { fenceCjkUrls } from "./autolink";
 
@@ -56,6 +56,10 @@ export interface MarkdownOptions {
   preview?: boolean;
   /** Single line endings are hard breaks (a thread's brief), not soft wraps. */
   breaks?: boolean;
+  /** Changes the finished tree before rendering (heading ids, code highlighting); nothing by default. */
+  decorate?: (tree: Root) => void;
+  /** Vue components that render these tags instead (the element's children become the default slot); none by default. */
+  components?: Partial<Record<string, Component>>;
 }
 
 /** react-markdown: raw HTML nodes become plain text (never markup). */
@@ -114,11 +118,29 @@ export function stripForPreview(node: Root | Element): void {
 export function renderMarkdown(text: string, transform?: UrlTransform, opts: MarkdownOptions = {}): VNode {
   const tree = markdownTree(text, transform, opts);
   if (opts.preview) stripForPreview(tree);
+  opts.decorate?.(tree);
+  return renderTree(tree, opts.components);
+}
+
+type JsxProps = Record<string, unknown> & { children?: unknown };
+
+/** vue/jsx-runtime, except that components get their children as a function slot (Vue warns about plain arrays). */
+function jsxSlots(runtime: typeof jsx) {
+  return (type: unknown, props: JsxProps, key?: string) => {
+    if (typeof type === "string" || type === Fragment) return runtime(type as never, props as never, key);
+    const { children, ...rest } = props;
+    return h(type as Component, key === undefined ? rest : { ...rest, key }, { default: () => children });
+  };
+}
+
+/** A hast tree as Vue vnodes. */
+function renderTree(tree: Root, components: MarkdownOptions["components"] = {}): VNode {
   wrapTables(tree);
   return toJsxRuntime(tree, {
     Fragment,
-    jsx: jsx as never,
-    jsxs: jsxs as never,
+    jsx: jsxSlots(jsx) as never,
+    jsxs: jsxSlots(jsxs) as never,
+    components: components as never,
     elementAttributeNameCase: "html",
     stylePropertyNameCase: "css",
     ignoreInvalidStyle: true,

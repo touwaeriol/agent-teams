@@ -3,6 +3,7 @@ package httpapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,6 +66,67 @@ func TestNodeDockerGuideIsPublic(t *testing.T) {
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "text/markdown") || strings.Contains(body, "__") ||
 		!strings.Contains(body, "AGENT_TEAMS_CONSOLE=http://console.test") || !strings.Contains(body, "image: ghcr.io/example/node:test") {
 		t.Fatalf("guide = %s\n%s", r.Header.Get("Content-Type"), body)
+	}
+}
+
+const browserAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+
+// TestNodeDockerGuideNegotiates: browsers get the web app (which renders the guide), everything else and
+// ?raw=1 get the Markdown, and caches key on Accept.
+func TestNodeDockerGuideNegotiates(t *testing.T) {
+	h := newHarness(t)
+	_ = os.WriteFile(filepath.Join(h.cfg.WebDir, "index.html"), []byte("<html>app</html>"), 0o644)
+	c := h.client()
+	for _, tc := range []struct {
+		path, accept string
+		html         bool
+	}{
+		{"/node-docker.md", browserAccept, true},
+		{"/node-docker.md", "text/html", true},
+		{"/node-docker.md", "*/*", false},
+		{"/node-docker.md", "", false},
+		{"/node-docker.md", "text/markdown", false},
+		{"/node-docker.md", "text/plain", false},
+		{"/node-docker.md?raw=1", browserAccept, false},
+	} {
+		var headers []string
+		if tc.accept != "" {
+			headers = []string{"Accept", tc.accept}
+		}
+		r := c.must(200, "GET", tc.path, nil, nil, headers...)
+		typ, body := r.Header.Get("Content-Type"), string(r.Body)
+		ok := strings.HasPrefix(typ, "text/markdown") && strings.Contains(body, "AGENT_TEAMS_CONSOLE=")
+		if tc.html {
+			ok = strings.HasPrefix(typ, "text/html") && body == "<html>app</html>"
+		}
+		if !ok || !strings.Contains(r.Header.Get("Vary"), "Accept") || r.Header.Get("Cache-Control") != "no-cache" {
+			t.Fatalf("%s Accept %q = %s %v %.80s", tc.path, tc.accept, typ, r.Header, body)
+		}
+	}
+}
+
+func TestPrefersHTML(t *testing.T) {
+	for _, tc := range []struct {
+		target, accept string
+		want           bool
+	}{
+		{"/d", browserAccept, true},
+		{"/d", "application/xhtml+xml", true},
+		{"/d", "*/*", false},
+		{"/d", "", false},
+		{"/d", "text/plain", false},
+		{"/d", "text/markdown, text/html", false},
+		{"/d", "text/html;q=0.5, text/markdown;q=0.9", false},
+		{"/d", "text/markdown;q=0.5, text/html", true},
+		{"/d", "text/html;q=0", false},
+		{"/d", "TEXT/HTML ; Q=0.8, text/plain;q=0.2", true},
+		{"/d?raw=1", browserAccept, false},
+	} {
+		r := httptest.NewRequest("GET", tc.target, nil)
+		r.Header.Set("Accept", tc.accept)
+		if got := prefersHTML(r); got != tc.want {
+			t.Errorf("%s Accept %q = %v, want %v", tc.target, tc.accept, got, tc.want)
+		}
 	}
 }
 

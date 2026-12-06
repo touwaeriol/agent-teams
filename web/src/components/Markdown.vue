@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // Markdown with the app's prose look (same classes as web/src/components/Markdown.tsx).
 import { computed } from "vue";
-import { renderMarkdown, type UrlTransform } from "@/lib/markdown";
+import { renderMarkdown, type MarkdownOptions, type UrlTransform } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 
-const props = defineProps<{ source: string; class?: string; urlTransform?: UrlTransform; /** links as text, no images (see stripForPreview) */ preview?: boolean; /** single line endings are hard breaks */ breaks?: boolean }>();
-const Rendered = computed(() => () => renderMarkdown(props.source, props.urlTransform, { preview: props.preview, breaks: props.breaks }));
+const props = defineProps<{ source: string; class?: string; urlTransform?: UrlTransform; /** links as text, no images (see stripForPreview) */ preview?: boolean; /** single line endings are hard breaks */ breaks?: boolean } & Pick<MarkdownOptions, "decorate" | "components">>();
+const Rendered = computed(() => () => renderMarkdown(props.source, props.urlTransform, { preview: props.preview, breaks: props.breaks, decorate: props.decorate, components: props.components }));
 const classes = computed(() =>
   cn(
     "prose prose-sm dark:prose-invert max-w-none at-wrap leading-6",
