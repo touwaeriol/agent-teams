@@ -140,17 +140,17 @@ describe("events → cache", () => {
     const opened = () => qc.getQueryData<ThreadView>(keys.thread(t20.id))!;
     const groups = () => [listGroupOf(listed()), listGroupOf(opened())];
     expect(groups()).toEqual(["active", "active"]);
-    // The lead's turn ends: status frame → the lead replied, nothing open → 等你处理, in both copies.
+    // The lead's turn ends with no card open: stays in 进行中 (等组长收尾), not 等你处理.
     applyProjectEvent(qc, "p1", "status", { seq: 1, at: "", employee: { id: "lead", thread_no: 20 }, status: { state: "idle" } } satisfies StatusFrame);
-    expect(groups()).toEqual(["waiting", "waiting"]);
-    expect(typingLine(opened())).toEqual({ text: "组长已回复，等你回复", spin: false });
-    // A task frame carries the thread's counts: a new open task puts it back to 进行中 (等成员处理任务).
-    applyProjectEvent(qc, "p1", "task", { thread_no: 20, task: task("t1"), counts: { ...t20.counts, tasks_total: 1, tasks_open: 1 } });
     expect(groups()).toEqual(["active", "active"]);
-    expect(listed().counts.tasks_open).toBe(1);
-    // ... and its completion back to 等你处理.
-    applyProjectEvent(qc, "p1", "task", { thread_no: 20, task: task("t1", { status: "done" }), counts: { ...t20.counts, tasks_total: 1, tasks_done: 1, tasks_open: 0 } });
+    expect(typingLine(opened())).toEqual({ text: "组长这一轮结束了，没有在跑的事", spin: false });
+    // A task frame carries the thread's counts: an open approval card moves it to 等你处理.
+    applyProjectEvent(qc, "p1", "task", { thread_no: 20, task: task("t1"), counts: { ...t20.counts, tasks_total: 1, tasks_open: 1, approvals_open: 1, waiting: 1 } });
     expect(groups()).toEqual(["waiting", "waiting"]);
+    expect(listed().counts.tasks_open).toBe(1);
+    // ... and clearing the card moves it back to 进行中.
+    applyProjectEvent(qc, "p1", "task", { thread_no: 20, task: task("t1", { status: "done" }), counts: { ...t20.counts, tasks_total: 1, tasks_done: 1, tasks_open: 0, approvals_open: 0, waiting: 0 } });
+    expect(groups()).toEqual(["active", "active"]);
     // Older servers: a task frame without counts leaves them alone.
     applyProjectEvent(qc, "p1", "task", { thread_no: 20, task: task("t2") });
     expect(listed().counts.tasks_open).toBe(0);

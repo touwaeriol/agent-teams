@@ -241,6 +241,8 @@ func ThreadCountsByID(ctx context.Context, q DB, ts []Thread) (map[string]Thread
 		(SELECT count(*) FROM at_tasks WHERE thread_id = th.id AND status = 'done'),
 		(SELECT count(*) FROM at_tasks WHERE thread_id = th.id AND status NOT IN ('done', 'failed', 'cancelled')),
 		(SELECT count(*) FROM at_agent_runs WHERE project_id = th.project_id AND thread_id = th.id AND status IN `+runOpenSQL+`),
+		(SELECT count(*) FROM at_schedules WHERE thread_id = th.id AND target = 'lead' AND status = 'active' AND enabled),
+		(SELECT count(*) FROM at_merge_queue WHERE thread_id = th.id AND `+activeMerge+`),
 		(SELECT count(*) FROM at_main_tasks WHERE thread_id = th.id),
 		(SELECT count(*) FROM at_main_tasks WHERE thread_id = th.id AND status = 'done'),
 		(SELECT count(*) FROM at_deliverables d WHERE d.thread_id = th.id AND `+notImageDeliverable+`),
@@ -253,8 +255,8 @@ func ThreadCountsByID(ctx context.Context, q DB, ts []Thread) (map[string]Thread
 	got, err := collect(rows, err, func(r Scanner) (row, error) {
 		var x row
 		c := &x.c
-		return x, r.Scan(&x.id, &c.QuestionsOpen, &c.ApprovalsOpen, &c.TasksTotal, &c.TasksDone, &c.TasksOpen, &c.RunsOpen, &c.MainTotal,
-			&c.MainDone, &c.Deliverables, &c.MergePolicy)
+		return x, r.Scan(&x.id, &c.QuestionsOpen, &c.ApprovalsOpen, &c.TasksTotal, &c.TasksDone, &c.TasksOpen, &c.RunsOpen,
+			&c.SchedulesOpen, &c.MergesOpen, &c.MainTotal, &c.MainDone, &c.Deliverables, &c.MergePolicy)
 	})
 	out := make(map[string]ThreadCounts, len(got))
 	for _, x := range got {

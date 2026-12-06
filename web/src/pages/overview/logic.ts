@@ -8,7 +8,7 @@ export type Filter = "all" | "doing" | "wait" | "review" | "done";
 
 export const FILTERS: [Filter, string, ThreadKind[]][] = [
   ["all", $t("全部"), []],
-  ["doing", $t("进行中"), ["doing", "queued", "paused"]],
+  ["doing", $t("进行中"), ["doing", "idle", "queued", "paused"]],
   ["wait", $t("等你"), ["wait"]],
   ["review", $t("待验收"), ["review"]],
   ["done", $t("已完成"), ["done", "failed", "finished", "resolved"]],
