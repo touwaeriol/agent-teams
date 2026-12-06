@@ -147,7 +147,7 @@ func runDelivered(t *testing.T, w *world, handle string) bool {
 	return n > 0
 }
 
-const readyLike ="（平台）[Thread #1 · 可以收尾]%"
+const readyLike = "（平台）[Thread #1 · 可以收尾]%"
 
 // reminded waits for the n-th "可以收尾" reminder to the lead.
 func (c *acceptCase) reminded(t *testing.T, n int) {
