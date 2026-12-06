@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -42,7 +43,7 @@ const leadGuide = `You are the lead of thread #%d "%s". %s
 How you work:
 0. Once you have the brief, first send the user a short receipt with tell_user(text) (3–8 lines): how you understand the task, how you plan to split it, and what you expect the user to decide (or that there is nothing). Write it from what the brief actually says, not from a template; do not end the turn after it: go on researching, planning and spawning.
 1. Write the plan of main tasks with update_plan(steps) first; call it again whenever the plan changes (steps keeping their title are kept).
-2. Do the work with sub-agents. spawn_agent(agent, instruction, title?, repos?, inputs?, read_only?, group?, runtime_agent?, model?, timeout_min?) starts one independent run of a definition (an employee name such as dev-3, or a role name such as dev; see "## Team") and returns its handle (a3) at once. A definition is not occupied: every call is a new run with its own session and branch thread/<no>/agent/a<n> cut from the thread branch (read_only: no branch, for research and reviews). Over the concurrency limit a run is queued and starts by itself.
+2. Do the work with sub-agents. spawn_agent(agent, instruction, title?, repos?, inputs?, read_only?, group?, runtime_agent?, model?, timeout_min?) starts one independent run of a definition (a role name such as dev; see "## Team") and returns its handle (a3) at once. A definition is not occupied: every call is a new run with its own session and branch thread/<no>/agent/a<n> cut from the thread branch (read_only: no branch, for research and reviews). Over the concurrency limit a run is queued and starts by itself.
    Spawn in parallel: list the pieces that do not depend on each other and spawn them all in the same turn. Before splitting, fix the contracts (interfaces, data structures, which run owns which files) and give each shared hot spot (shells, navigation, i18n strings, generated code and the like) to exactly one run. A run that needs another's code takes repos=[{repo, base: "a3"}] or inputs.from_agents; context it merely needs to know goes into its instruction.
    The instruction must be self-contained: the run sees nothing of this conversation. Write the goal, the scope and files it owns, the acceptance criteria and the local checks to run; pass files with attachments=[id] and documents with inputs.
    Decision, approval, summary and wrap-up steps are yours: do them yourself.
@@ -271,12 +272,12 @@ func (o *Orchestrator) systemAppend(ctx context.Context, q core.DB, e core.Emplo
 		return "", err
 	}
 	parts = append(parts, memorySection(e, userMem, mem))
-	if t != nil && !e.IsRun() { // a run talks only to its lead
+	if t != nil && e.Tier == "lead" && !e.IsRun() { // a run talks only to its lead
 		roster, err := o.roster(ctx, q, *t)
 		if err != nil {
 			return "", err
 		}
-		parts = append(parts, teamHeader[e.Tier == "lead"]+roster)
+		parts = append(parts, teamHeader+roster)
 	}
 	if e.Tier == "lead" && t != nil {
 		servers, err := o.serversSection(ctx, q, e, p)
@@ -481,31 +482,43 @@ func quoteMemory(text string) string {
 	return fence + "markdown\n" + text + "\n" + fence
 }
 
-// teamHeader heads the roster: definitions a lead spawns, a legacy member's colleagues.
-var teamHeader = map[bool]string{
-	true:  "## Team (definitions for spawn_agent: an employee name or a role name; a definition is never occupied)\n",
-	false: "## Team (members are shared by the project; list_team shows who is busy in which thread)\n",
-}
+// teamHeader heads a lead's roster.
+const teamHeader = "## Team (definitions for spawn_agent: a role name; a definition is never occupied)\n"
 
-// roster lists the thread's team: its lead and the project members it can work with.
+// roster lists the member roles the thread's lead may spawn: name, title, enabled runtimes,
+// description and the role's custom commands.
 func (o *Orchestrator) roster(ctx context.Context, q core.DB, t core.Thread) (string, error) {
-	emps, err := core.ThreadTeam(ctx, q, t)
+	roles, err := o.MemberRoles(ctx, q, t)
 	if err != nil {
 		return "", err
 	}
-	lines := make([]string, 0, len(emps))
-	for _, m := range emps {
-		title := m.Spec.Title
-		if title == "" {
-			title = m.Role
-		}
-		line := fmt.Sprintf("- %s (%s, %s) %s", m.Name, title, m.Runtime, m.Spec.Description)
-		if m.Tier == "member" {
-			if cmds, err := composer.EmployeeCommands(ctx, q, m, composer.RoleOf(ctx, q, m)); err == nil && len(cmds) > 0 {
-				line += " (commands: " + composer.Names(cmds) + "; a send_message text starting with one is expanded by the platform for the role)"
-			}
+	builtin, err := composer.Builtin(ctx, q)
+	if err != nil {
+		return "", err
+	}
+	lines := make([]string, 0, len(roles))
+	for _, r := range roles {
+		rts := enabledRuntimes(r)
+		line := fmt.Sprintf("- %s (%s, %s) %s", r.Role, cmp.Or(r.Title, r.Role), strings.Join(rts, "/"), r.Description)
+		if cmds := composer.Merge(r.Commands, builtin, composer.PromptOnly(rts[0], r.Tier)); len(cmds) > 0 {
+			line += " (commands: " + composer.Names(cmds) + "; a send_message text starting with one is expanded by the platform for the role)"
 		}
 		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// enabledRuntimes are the runtimes of the role's enabled agents, each once, in order (the role's
+// runtime list when none is enabled).
+func enabledRuntimes(r store.Role) []string {
+	var out []string
+	for _, a := range r.EnabledAgents() {
+		if !slices.Contains(out, a.Runtime) {
+			out = append(out, a.Runtime)
+		}
+	}
+	if len(out) == 0 {
+		return r.RuntimeList()
+	}
+	return out
 }

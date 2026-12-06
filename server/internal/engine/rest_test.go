@@ -13,6 +13,7 @@ import (
 // TestRESTSurface walks the read endpoints and the smaller writes of api.md §3.2–§3.5, §3.11, §3.13.
 func TestRESTSurface(t *testing.T) {
 	tm := startTeam(t)
+	tm.legacyStaff(t, "dev", 1)
 	b, pid, tid := tm.b, tm.projectID, tm.thread.ID
 	tm.lead.mustCall("send_message", map[string]string{"to": "dev-1", "text": "表单字段确认了"})
 

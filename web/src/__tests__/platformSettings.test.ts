@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PlatformSettings from "@/pages/admin/PlatformSettings.vue";
 
 const SETTINGS = {
-  registration_open: true, default_max_nodes: 5, max_running_threads: 0, max_role_count: 8, office_default: "default",
+  registration_open: true, default_max_nodes: 5, max_running_threads: 0, office_default: "default",
   delivery_default: {}, node_url: "", node_url_default: "https://agent.example.com",
 };
 
@@ -34,18 +34,10 @@ function mountWithPuts(puts: unknown[]) {
 }
 
 describe("平台设置", () => {
-  it("saves the per-role headcount limit (0 = no limit)", async () => {
-    const puts: unknown[] = [];
-    const w = mountWithPuts(puts);
+  it("does not offer a per-role headcount limit setting", async () => {
+    const w = mountWithPuts([]);
     await flushPromises();
-    const label = w.findAll("label").find((l) => l.text().includes("每个岗位最多几人（0 不限）"));
-    const input = label!.find("input");
-    expect((input.element as HTMLInputElement).value).toBe("8");
-    await input.setValue("0");
-    await input.trigger("keydown.enter");
-    await flushPromises();
-    expect(puts).toHaveLength(1);
-    expect((puts[0] as { max_role_count: number }).max_role_count).toBe(0);
+    expect(w.text()).not.toContain("每个岗位最多几人");
   });
 
   it("saves the node registration address", async () => {

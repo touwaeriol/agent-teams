@@ -38,13 +38,13 @@ export type RuntimeUsage = S["RuntimeUsage"];
 export type UsageWindow = S["UsageWindow"];
 /** POST /api/nodes/{id}/usage/refresh; usage is null when the node never reported. */
 export type UsageRefresh = Omit<S["UsageRefreshOutputBody"], "usage"> & { usage: NodeUsage | null };
-export type NodeSession = S["NodeSession"];
+export type NodeSession = Omit<S["NodeSession"], "runtime"> & { runtime?: string };
 export type FeedbackView = S["FeedbackView"];
 export type JobView = S["JobView"];
 export type JobRunView = S["JobRunView"];
 export type Enrollment = S["Enrollment"];
 export type NewNodeResult = S["NewNodeOutputBody"];
-export type RoleView = S["Role"];
+export type RoleView = Omit<S["Role"], "count">;
 export type RoleAgent = S["RoleAgent"];
 /** What a runtime supports (builtin_tools reach, its tool names, native skills), from GET/PUT /api/roles. */
 export type RuntimeInfo = S["RuntimeInfo"];
@@ -54,7 +54,7 @@ export type FlowEdge = S["FlowEdge"];
 export type FlowDraft = S["FlowDraft"];
 export type StepMulti = S["StepMulti"];
 export type FlowTemplate = S["Template"];
-export type RolesBody = S["RolesBody"];
+export type RolesBody = Omit<S["RolesBody"], "roles"> & { roles: RoleView[] | null };
 export type Look = S["Look"];
 export type SkillView = S["Skill"];
 export type SkillFile = S["File"];
@@ -124,7 +124,7 @@ export interface EmployeeBrief {
   thread_no?: number | null;
   /** In a thread's member list: the member's current task is in another thread (thread_no). */
   busy_elsewhere?: boolean;
-  /** Counts towards the project's headcount (a project-level member); absent in older data. */
+  /** Project-level member (not coordinator, lead or legacy per-thread member); absent in older data. */
   staff?: boolean;
   /** Position of the role in the team template (office desk rows). */
   sort?: number;

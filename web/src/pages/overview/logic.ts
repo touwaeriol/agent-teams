@@ -20,9 +20,9 @@ export function filterThreads(threads: ThreadView[], f: Filter): ThreadView[] {
   return kinds.length ? live.filter((t) => kinds.includes(threadKind(t))) : live;
 }
 
-/** “组长 + 2 开发 + 1 测试” from the role templates. */
+/** “组长 + 开发 + 测试” from the role templates. */
 export function teamSummary(roles: RoleView[]): string {
-  const members = roles.filter((r) => r.tier === "member").map((r) => `${r.count} ${r.title || r.role}`);
+  const members = roles.filter((r) => r.tier === "member").map((r) => r.title || r.role);
   return [$t("组长"), ...members].join(" + ");
 }
 

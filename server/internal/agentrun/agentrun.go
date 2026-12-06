@@ -1,12 +1,12 @@
 // Package agentrun runs sub-agents (docs/v2/subagents.md): every spawn_agent opens one
-// independent run of an employee or role definition, queues it while the project or thread is
-// at its limit, starts it through the orchestrator, stores its result and wakes the lead with it.
+// independent run of a role definition, queues it while the thread is at its limit or no node fits,
+// starts it through the orchestrator, stores its result and wakes the lead with it.
 // The run, not an employee, owns its session, branch and credentials.
 //
 // Everything is event driven (no polling loop): a run starts at spawn, when a slot frees (a run
-// ends), when a node comes online and once at control-plane start (Kick); its result is stored
-// with a River job that hands it to the lead 2 s later together with the thread's other fresh
-// results; its timeout is a River job at timeout_at.
+// ends or a session frees a node slot), when a node comes online or reports fresh quota and once
+// at control-plane start (Kick); its result is stored with a River job that hands it to the lead
+// 2 s later together with the thread's other fresh results; its timeout is a River job at timeout_at.
 package agentrun
 
 import (
@@ -25,10 +25,9 @@ import (
 
 // Errors the tools and REST map to an isError result / an HTTP status.
 var (
-	ErrUnknownAgent = errors.New("no employee or role of that name")         // 404 / tool error
+	ErrUnknownAgent = errors.New("no role of that name")                     // 404 / tool error
 	ErrNoAgent      = errors.New("the definition has no such runtime agent") // tool error
 	ErrFinal        = errors.New("the run has ended")                        // 409: message/cancel a final run
-	ErrNoHeadcount  = errors.New("the project has no active members: set the roles' headcount (设置 → 岗位) before spawning sub-agents")
 )
 
 // Actor is who acts on a run: the lead (tools) or the user (REST).

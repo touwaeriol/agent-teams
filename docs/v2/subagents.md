@@ -4,7 +4,7 @@
 
 讨论串 #119 · 方案见交付物 dl_01m92cdnjxmw72by1gxk8zbb4p（本文按 v4 写成，v5 起已同步；章节号按 v4：§4 工具、§5 数据模型、§7 可靠性、§11 阶段 1）。本文是并行开发块照着写代码的契约：接口签名、表结构、文件归属。和方案不一致的地方以本文为准（§11 列出修订）。
 
-**范围（用户 2026-12-05 决定：不试用，直接迁移架构）**：没有项目开关，所有项目的组长直接用子代理；旧任务机制这次一起删（§10 块 5、块 6）。`at_tasks` / `at_meetings` / `at_panels` / `at_merge_queue` 表保留只读，供历史讨论串查看。成员不再有常驻会话：员工和岗位只是定义，员工行保留作为定义和编制（编制合计 = 项目并发上限）。
+**范围（用户 2026-12-05 决定：不试用，直接迁移架构）**：没有项目开关，所有项目的组长直接用子代理；旧任务机制这次一起删（§10 块 5、块 6）。`at_tasks` / `at_meetings` / `at_panels` / `at_merge_queue` 表保留只读，供历史讨论串查看。成员不再有常驻会话：员工和岗位只是定义。**没有项目编制**（#127）：岗位没有人数，spawn 按成员岗位模板解析；项目级成员行（`thread_id IS NULL AND tier = member`）由迁移 00880 停用，只读保留历史（任务、会话、消息仍指向它们）。
 
 已提交（分支 thread/119/dev-5）：
 
@@ -60,7 +60,7 @@
 
 索引：`at_agent_runs_active (project_id, thread_id, created_at) WHERE status 未结束`（计数和排队顺序），`at_agent_runs_undelivered (thread_id) WHERE delivered_at IS NULL AND 终态`（补投）。
 
-项目设置（`at_projects`，和 pinned、merge_policy 一样是普通列）：`agent_runs_per_thread INT DEFAULT 8`（单讨论串同时占名额的 run 上限，超出的排队），`store.Project.AgentRunsPerThread` 已读出。没有子代理开关。**项目上限 = 项目编制合计**（`at_roles` 里各成员岗位 count 之和），不存列，由 agentrun 计算。
+项目设置（`at_projects`，和 pinned、merge_policy 一样是普通列）：`agent_runs_per_thread INT DEFAULT 8`（单讨论串同时占名额的 run 上限，超出的排队），`store.Project.AgentRunsPerThread` 已读出。没有子代理开关。没有项目级上限（#127 起删除编制）：并发只看讨论串上限和节点——每个 run 要有放得下的节点（节点 `max_active_sessions` 槽位、订阅额度），放不下就排队，节点槽位或额度恢复、节点设置修改、保存岗位时 Kick 排队的 run。
 
 状态机（`core.runMoves`，`SetAgentRunStatus` 校验，非法迁移或状态已变返回 `core.ErrConflict`）：
 
@@ -240,7 +240,7 @@ func (e *Engine) Kick(ctx context.Context, projectID string)
 
 要点：
 
-1. **Spawn**：`agent` 先按项目员工名找，再按岗位名找，都没有 → `ErrUnknownAgent`；`runtime_agent` 不在岗位 agents 里 → `ErrNoAgent`。快照 `RunSpec`；`repos` 默认讨论串全部仓库、base = 讨论串分支；base 写成 handle（`a17`）时换成那个 run 的分支。插入（queued，不占名额）后：`ActiveRunCounts` 得到的项目占名额数 < 编制合计 且 讨论串占名额数 < `AgentRunsPerThread` → `starting` + `orch.OpenRunSession`；`*NoNodeError` → 退回 `queued` 带原因（不报错）；否则留在 `queued` + 原因。同步返回 `SpawnAgentResult`。**进入 starting 时**（Spawn 直接起或 Kick 放出）才在同一个 `SetAgentRunStatus` 里写 `RunChange.TimeoutAt = now + timeout_min`，并插入一个 River 定时任务（`InsertTx` + `ScheduledAt`，到点触发一次，不轮询）；退回 queued 时 timeout_at 被清空，到点的任务看到 run 不在占名额状态或 timeout_at 已变就直接返回。
+1. **Spawn**：`agent` 是项目所有者的成员岗位名（受讨论串 `only_roles` 限制）；旧员工名（已有成员行的名字或 `<岗位>-<n>`）映射到它的岗位；都没有 → `ErrUnknownAgent`；`runtime_agent` 不在岗位 agents 里 → `ErrNoAgent`。快照 `RunSpec`；`repos` 默认讨论串全部仓库、base = 讨论串分支；base 写成 handle（`a17`）时换成那个 run 的分支。插入（queued，不占名额）后：`ActiveRunCounts` 得到的讨论串占名额数 < `AgentRunsPerThread` → `starting` + `orch.OpenRunSession`；`*NoNodeError` → 退回 `queued` 带原因（不报错）；否则留在 `queued` + 原因。同步返回 `SpawnAgentResult`。**进入 starting 时**（Spawn 直接起或 Kick 放出）才在同一个 `SetAgentRunStatus` 里写 `RunChange.TimeoutAt = now + timeout_min`，并插入一个 River 定时任务（`InsertTx` + `ScheduledAt`，到点触发一次，不轮询）；退回 queued 时 timeout_at 被清空，到点的任务看到 run 不在占名额状态或 timeout_at 已变就直接返回。
 2. **首条消息**（brief）：`instruction` + `inputs`（files、deliverables、from_agents 的结果摘要和分支）+ 平台说明（你的分支、完成后 report_result、跑本地检查）。附件走 `Delivery.Attachments`。
 3. **TurnEnded**：`TurnCut` 什么也不做；`TurnFailed` → `interrupted`，按 §7 重试一次（`attempts`），仍失败 → `failed(agent_failed)`；`TurnDone` 时如果 `timers.Waiting(run.ID)`、有阻塞卡片（ask_lead/ask_user 未答）或 resumable 工具调用 → 算等待中，不交付；否则只有调过 report_result（`run.Result` 里有待交付结果）才定稿交付（只读 run 也一样）；没调的不交付、保持 running，平台发系统提醒（`reminderNote`），连续 2 次后不再提醒、通知组长一次，之后由超时兜底；提醒计数存在 KV（`runremind:<run>`，提交后写），report_result 和 message_agent 清零，message_agent 同时清掉待交付结果（续做和新 run 一样要重新 report_result）。run 只会因 report_result、cancel、出错（TurnFailed / SessionLost 重试用尽）、超时结束。定稿：summary 取 report_result；`branch`；`commits` 取平台看到的推送 sha（回合结束先调 `delivery.Push`，推送完成回调里补 commits 再交付；没有改动 = unchanged）→ `completed` 或 report_result 的 `failed`。
 4. **结果投递**（生命线，§5）：同一事务里 `SetAgentRunStatus(终态, Result)` + 插入给组长的消息 + `MarkAgentRunDelivered`；2 秒合批用 KV 记"待合批的 run id"，2 秒后的 River 任务（或 AfterCommit 延时）把同讨论串所有 `delivered_at IS NULL` 的终态 run 合成一条，经 `orch.Deliver(lead, …)` 送达；`Kick(projectID)` 放出排队的 run。

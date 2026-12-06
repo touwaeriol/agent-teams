@@ -135,7 +135,7 @@ describe("agentFieldErrors", () => {
       { path: "roles[1].agents[2].node_ids", message: "节点" },
       { path: "roles[1].agents", message: "至少一个" },
       { path: "roles[10].agents[0].model", message: "别的岗位" },
-      { path: "roles[1].count", message: "人数" },
+      { path: "roles[1].title", message: "名称" },
     ];
     expect([...agentFieldErrors(fields, 1)]).toEqual([
       [0, ["格式"]],

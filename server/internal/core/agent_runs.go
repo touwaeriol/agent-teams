@@ -310,11 +310,6 @@ func (r AgentRun) Subject() Employee {
 		Bound: TaskBinding{Agent: r.Spec.AgentID, Model: r.Spec.Model}} // node choice stays among the spawn's agent and model
 }
 
-// ProjectHeadcount is the project's staff (its active members): the cap on its runs holding a slot.
-func ProjectHeadcount(ctx context.Context, q DB, projectID string) (int, error) {
-	return count(employees(ctx, q).Where("project_id = ? AND thread_id IS NULL AND tier = 'member' AND active", projectID))
-}
-
 // QueuedRuns lists a project's queued runs, oldest first (the order they start in); a halted
 // thread's wait for its Resume.
 func QueuedRuns(ctx context.Context, q DB, userID, projectID string) ([]AgentRun, error) {

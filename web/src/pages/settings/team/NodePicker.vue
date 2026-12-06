@@ -22,7 +22,7 @@ function command(c: string) {
 
 <template>
   <el-dropdown ref="menu" trigger="click" placement="bottom-start" popper-class="at-menu" :show-arrow="false" :hide-on-click="false" :popper-options="popperOptions" @command="command">
-    <button type="button" class="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input bg-well px-2.5 text-left">
+    <button type="button" :title="text" class="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input bg-well px-2.5 text-left">
       <span class="truncate">{{ text }}</span>
       <ChevronDown class="size-4 shrink-0 text-muted-foreground" />
     </button>

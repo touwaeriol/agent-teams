@@ -23,11 +23,7 @@ func TestSSHServersWiring(t *testing.T) {
 	tm := &team{w: w, b: w.signUp("ssh@example.com")}
 	var node nodeCreated
 	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
-	var roles struct{ Roles []store.Role }
-	tm.b.must(200, "GET", "/api/roles", nil, &roles)
-	dev := &roles.Roles[2]
-	dev.Count = 1
-	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": roles.Roles}, nil)
+	tm.b.must(200, "GET", "/api/roles", nil, nil)
 	var project struct{ ID string }
 	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "p"}, &project)
 	tm.projectID, tm.token = project.ID, node.Token
@@ -52,7 +48,7 @@ func TestSSHServersWiring(t *testing.T) {
 	if err := w.db.AddProjectServer(ctx, userID, project.ID, srv.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.db.SetProjectServerGrants(ctx, userID, project.ID, srv.ID, []string{dev.Role}); err != nil {
+	if _, err := w.db.SetProjectServerGrants(ctx, userID, project.ID, srv.ID, []string{"dev"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -64,7 +60,7 @@ func TestSSHServersWiring(t *testing.T) {
 		t.Fatalf("the lead got servers: %+v", leadOpen.SshServers)
 	}
 	lead.mustCall("update_plan", map[string]any{"steps": []map[string]string{{"title": "做", "status": "todo"}}})
-	lead.mustCall("spawn_agent", map[string]any{"agent": dev.Role, "instruction": "deploy to prod"})
+	lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "deploy to prod"})
 	member, open := startTask(t, tm, "a1", "deploy to prod")
 	if len(open.SshServers) != 1 || open.SshServers[0].Name != "prod" {
 		t.Fatalf("member session.open ssh_servers %+v", open.SshServers)

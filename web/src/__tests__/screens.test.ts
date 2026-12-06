@@ -114,7 +114,7 @@ describe("project home", () => {
     expect(filterThreads(list, "review").map((t) => t.no)).toEqual([2]);
   });
   it("cards and the waiting box", () => {
-    expect(teamSummary([{ tier: "lead", title: "组长", role: "lead", count: 1 }, { tier: "member", title: "开发", role: "dev", count: 2 }] as never)).toBe("组长 + 2 开发");
+    expect(teamSummary([{ tier: "lead", title: "组长", role: "lead" }, { tier: "member", title: "开发", role: "dev" }] as never)).toBe("组长 + 开发");
     expect(prText(thread(1))).toBe("PR 未创建");
     expect(prText(thread(1, { pr_number: 4, status: "done" }))).toBe("PR #4 已合并");
     expect(cardLook(thread(3, { status: "done" }))).toEqual({ tone: "#2E7D4F", label: "已完成" });

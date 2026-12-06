@@ -33,7 +33,7 @@ const update = useUpdate(() => props.project.id);
       :checked="project.auto_resume"
       @change="(v: boolean) => update.mutate({ auto_resume: v })"
     />
-    <Row :title="$t('单讨论串子代理上限')" :desc="$t('一个讨论串同时运行的子代理最多几个，多出来的排队（项目总数不超过编制合计）。')">
+    <Row :title="$t('单讨论串子代理上限')" :desc="$t('每个讨论串同时运行的子代理上限，多出来的排队；总量由节点负载把关。')">
       <el-input-number
         :model-value="project.agent_runs_per_thread"
         :min="1"

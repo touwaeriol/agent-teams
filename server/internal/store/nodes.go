@@ -110,6 +110,7 @@ func (s *Store) DeleteNode(ctx context.Context, userID, id string) error {
 type NodeSession struct {
 	SessionID    string     `json:"session_id"`
 	Employee     string     `json:"employee"`
+	Runtime      string     `json:"runtime" doc:"The runtime the session runs (claude, codex, antigravity)"`
 	Project      string     `json:"project"`
 	ThreadNo     *int       `json:"thread_no"`
 	State        string     `json:"state"`
@@ -120,7 +121,7 @@ type NodeSession struct {
 func (s *Store) NodeSessions(ctx context.Context, nodeID string) ([]NodeSession, error) {
 	out := []NodeSession{}
 	err := s.g(ctx).Table("at_agent_sessions a").
-		Select("a.id AS session_id, COALESCE(e.name, r.handle) AS employee, p.name AS project, t.no AS thread_no, a.state, a.last_active_at").
+		Select("a.id AS session_id, COALESCE(e.name, r.handle) AS employee, a.runtime, p.name AS project, t.no AS thread_no, a.state, a.last_active_at").
 		Joins("LEFT JOIN at_employees e ON e.id = a.employee_id").Joins("LEFT JOIN at_agent_runs r ON r.id = a.run_id").
 		Joins("JOIN at_projects p ON p.id = COALESCE(e.project_id, r.project_id)").
 		Joins("LEFT JOIN at_threads t ON t.id = COALESCE(e.thread_id, a.thread_id)").

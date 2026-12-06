@@ -15,7 +15,7 @@ import (
 // source messages, and node n1 reporting its root.
 func newViewWorld(t *testing.T) *staffWorld {
 	w := newStaffWorld(t)
-	w.ensure(lead(), member("dev", 2))
+	w.hire(member("dev"), 2)
 	w.exec(`UPDATE at_nodes SET last_hello = '{"root":"/srv/agent"}' WHERE id = 'n1';
 INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('cv', 'u1', 'c', 'p1', 'coordinator')`)
 	return w

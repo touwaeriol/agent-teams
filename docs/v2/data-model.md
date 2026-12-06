@@ -86,7 +86,7 @@ CREATE TABLE casbin_rule (
 );
 CREATE UNIQUE INDEX idx_casbin_rule ON casbin_rule (ptype, v0, v1, v2, v3, v4, v5);
 
--- v1: key PK, value JSONB。键：platform、github_app。platform 增加字段 max_running_threads（默认 0 = 不限）、max_role_count（每个岗位最多几人，没有这个键时按 8，0 = 不限）。v2 新增键：
+-- v1: key PK, value JSONB。键：platform、github_app。platform 增加字段 max_running_threads（默认 0 = 不限）；以前的 max_role_count 随编制删除（#127），旧值留在 JSON 里不再读写。v2 新增键：
 --   office_default   {"layout": "default"}           默认布局文件名
 --   delivery_default {"gates": {...}, "ci": {...}}  新项目的交付流程默认值
 --   node_release     {"version": "2.0.3", "sha256": "…", "signature": "…"}   -- 签名用发布私钥离线生成，控制台不持有私钥
@@ -189,7 +189,7 @@ CREATE TABLE at_roles (
   title            TEXT NOT NULL DEFAULT '',            -- 显示名：开发、测试…
   agents           JSONB NOT NULL DEFAULT '[]',         -- 00610：agent 方案列表 [{id, runtime, model, node_ids, enabled}]（#70），见下
   runtime          TEXT NOT NULL DEFAULT 'claude',      -- claude | codex | antigravity（coordinator 只能 claude；lead 可以是 claude 或 antigravity）；00610 起由 agents 派生
-  count            INT  NOT NULL DEFAULT 1,             -- member 每讨论串实例数；coordinator/lead 固定 1
+  count            INT  NOT NULL DEFAULT 1,             -- #127 起不再读写（编制已删除，列保留）
   node_ids         TEXT[] NOT NULL DEFAULT '{}',        -- 候选节点（存 id，不存名字，节点改名不失效）
   description      TEXT NOT NULL DEFAULT '',
   instructions     TEXT NOT NULL DEFAULT '',
@@ -467,7 +467,7 @@ CREATE INDEX IF NOT EXISTS at_questions_thread_open ON at_questions (thread_id) 
 CREATE TABLE at_employees (
   id          TEXT PRIMARY KEY,                    -- em_…
   project_id  TEXT NOT NULL REFERENCES at_projects(id) ON DELETE CASCADE,
-  thread_id   TEXT REFERENCES at_threads(id) ON DELETE CASCADE,   -- NULL = 项目统筹和项目成员（所有讨论串共用，00270 起）；非空 = 组长和迁移前随讨论串建的旧成员
+  thread_id   TEXT REFERENCES at_threads(id) ON DELETE CASCADE,   -- NULL = 项目统筹和项目成员（所有讨论串共用，00270 起；00880 起项目成员全部停用，只读保留历史，成员改由 spawn_agent 的 run 承担）；非空 = 组长和迁移前随讨论串建的旧成员
   current_thread_id TEXT REFERENCES at_threads(id) ON DELETE SET NULL, -- #119 起不再读写（列保留）；00270：项目成员当前在哪个讨论串干活（领任务时写，会话所在讨论串；讨论串结束时清空）。粘性和办公室显示用，不用于权限
   name        TEXT NOT NULL,                       -- coordinator | lead-12 | dev-1（项目成员 <岗位>-<n>，项目内唯一）
   tier        TEXT NOT NULL,
@@ -889,7 +889,7 @@ ALTER TABLE at_employees ADD COLUMN model TEXT NOT NULL DEFAULT '';            -
 - 组长（tier `lead`）：项目指定（`thread_model`；Codex 组长用 `thread_codex_model`）→ 岗位 `model` → 内置兜底。不看 `at_employees.model`（/model 对组长回 409）。
 - 统筹（tier `coordinator`）：项目 `coordinator_model` → 岗位 `model` → 内置兜底。/model 对统筹回 409。
 
-员工开会话用的是自己的岗位快照（`at_employees.spec`）。成员的快照在保存岗位后由 EnsureStaff 整个刷新；统筹和组长的快照创建后不再刷新，只有 `model` 一项会跟着模板走：保存岗位（`PUT /api/roles`、`/api/roles/yaml`）时，`orchestrator.RolesSaved` 把统筹模板和组长模板的 `model` 写进该用户所有统筹、以及未结束讨论串（状态不是 done/failed/archived）的组长的 `spec.model`，再把算出来的模型发给它们的活会话（`session.set_mode`）。
+员工开会话用的是自己的岗位快照（`at_employees.spec`）。成员不再有员工行（run 在 spawn 时快照岗位模板）；统筹和组长的快照创建后不再刷新，只有 `model` 一项会跟着模板走：保存岗位（`PUT /api/roles`、`/api/roles/yaml`）时，`orchestrator.RolesSaved` 把统筹模板和组长模板的 `model` 写进该用户所有统筹、以及未结束讨论串（状态不是 done/failed/archived）的组长的 `spec.model`，再把算出来的模型发给它们的活会话（`session.set_mode`）。
 
 内置兜底：Claude 为 `claude-opus-5-5`（Opus 5.5）；Codex 为空字符串，节点不传 `model`，由 Codex CLI 用自己的默认（Codex 员工不会落到 Claude 模型名）。平台内置命令存在 `at_settings.composer_commands = {commands: [...]}`。`at_usage.model` 记每一轮实际回答的模型（`session.event turn_ended.model`）。
 
@@ -1161,5 +1161,7 @@ CREATE TABLE at_agent_runs (
 `00830`（#119，删除旧任务机制）：部署时把未完成的旧任务一律置 `cancelled`，给每个受影响讨论串的组长写一条平台消息（任务机制已下线、请改用 spawn_agent）和待投标记，控制面启动后的一次性任务叫醒组长（[subagents.md](subagents.md) §10 块 6）。
 
 `00870_role_platform_only.sql`（#125，去掉岗位的层级限制）：加 `at_roles.platform_only`；把原来隐含的行为落成显式配置——统筹岗位（模板和项目副本）`platform_only = true`、组长 `read_only = true`；员工的岗位副本（`at_employees.spec`）同样：统筹写 `platform_only: true`，组长写 `read_only: true`，但会话的员工（`spec.solo = true`，会写代码）不动；讨论串 `roles_snapshot` 里非 solo 的组长写 `read_only: true`。其它配置不动。Down 删列并去掉员工副本里的 `platform_only`，`read_only` 保留（组长原本就是只读）。
+
+`00880_retire_project_staff.sql`（#127，删除项目编制）：项目级成员行（`tier = member AND thread_id IS NULL`，不含会话员工 `spec.solo = true`）`active = false`，行保留只读；它们没关的会话置 `closed`（`close_reason = employee_removed`，节点上报会话时 Reconcile 把节点上的进程关掉），这些会话 running/waiting 的工具调用置 `cancelled`。Down 不可逆（不知道迁移前哪些是 active），什么都不做。
 
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。

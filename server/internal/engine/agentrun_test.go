@@ -17,6 +17,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw/nodetest"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // fakeRunSessions stands in for the session layer of runs (block 1): it stores a session row per open
@@ -96,7 +97,7 @@ func (f *fakeRunSessions) list(which *[]string) []string {
 	return slices.Clone(*which)
 }
 
-// lifeTeam is a thread whose lead runs on the fake node, with devs devs (the project's headcount)
+// lifeTeam is a thread whose lead runs on the fake node, with perThread as the thread's run cap
 // and fake run sessions.
 type lifeTeam struct {
 	*team
@@ -104,7 +105,7 @@ type lifeTeam struct {
 	nodeID string
 }
 
-func startLifeTeam(t *testing.T, devs int, tune func(*engine.Engine)) *lifeTeam {
+func startLifeTeam(t *testing.T, perThread int, tune func(*engine.Engine)) *lifeTeam {
 	t.Helper()
 	runs := &fakeRunSessions{}
 	w := newWorldWith(t, nil, func(e *engine.Engine) {
@@ -118,10 +119,13 @@ func startLifeTeam(t *testing.T, devs int, tune func(*engine.Engine)) *lifeTeam 
 	var node nodeCreated
 	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "fake"}, &node)
 	tm.token, runs.nodeID = node.Token, node.Node.ID
-	tm.setRoleCount(t, "dev", devs)
+	tm.b.must(200, "GET", "/api/roles", nil, nil)
 	var project struct{ ID string }
 	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "p"}, &project)
 	tm.projectID = project.ID
+	if perThread > 0 {
+		tm.b.must(200, "PATCH", "/api/projects/"+project.ID, map[string]any{"agent_runs_per_thread": perThread}, nil)
+	}
 	tm.n = w.connect(node.Token, nodetest.Options{})
 	tm.b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Work", "brief": "do it"}, &tm.thread)
 	tm.lead, _ = expectOpen(t, w, tm.n, "lead-1")
@@ -297,13 +301,13 @@ func TestRunResultsBatch(t *testing.T) {
 	}
 }
 
-// TestRunQueueReleases: runs past the project's headcount queue with the reason and start when a
-// slot frees (a run cancelled); a run no node can take queues and starts once a node comes online.
+// TestRunQueueReleases: runs past the thread's agent_runs_per_thread queue with the reason and
+// start when a slot frees (a run cancelled); a run no node can take queues and starts once a node comes online.
 func TestRunQueueReleases(t *testing.T) {
 	rt := startLifeTeam(t, 1, nil)
 	rt.spawn(t, "第一个")
 	res := rt.spawn(t, "第二个")
-	if res.Status != "queued" || res.QueueReason == nil || *res.QueueReason != "项目并发已满 1/1" {
+	if res.Status != "queued" || res.QueueReason == nil || *res.QueueReason != "讨论串并发已满 1/1" {
 		t.Fatalf("second spawn %+v", res)
 	}
 	rt.inTx(t, func(tx *core.Tx, th core.Thread) error {
@@ -499,16 +503,28 @@ func TestQueueSkipsBrokenRun(t *testing.T) {
 	if r := rt.run(t, "a3"); r.Status != core.RunQueued {
 		t.Fatalf("a3 after a passing error: %s", r.Status)
 	}
-	rt.lead.expectSend("启动失败：no employee or role of that name: dev-9")
+	rt.lead.expectSend("启动失败：no role of that name: dev-9")
 }
 
-// TestSpawnChecks: a spawn in a project without staff is refused (every run would queue at 0/0),
-// so is one whose from_agents names no run; a merge_branch still in CI holds finish like a run.
+// TestSpawnChecks: spawn resolves member role templates directly without employee rows, maps legacy
+// employee names (<role>-<n> or an inactive member row) to their role, respects the thread's
+// OnlyRoles, and Blocker holds finish under a merge_branch still in CI.
 func TestSpawnChecks(t *testing.T) {
-	rt := startLifeTeam(t, 1, nil)
-	spawn := func(in protocol.SpawnAgentInput) error {
-		return rt.w.e.Core.InTx(rt.w.ctx, func(tx *core.Tx) error {
-			th, err := core.ThreadByID(rt.w.ctx, tx, rt.thread.ID)
+	rt := startLifeTeam(t, 4, nil)
+	var roles struct{ Roles []store.Role }
+	rt.b.must(200, "GET", "/api/roles", nil, &roles)
+	qa := roles.Roles[2]
+	qa.ID, qa.Role, qa.Title = "", "qa", "测试"
+	rt.b.must(200, "PUT", "/api/roles", map[string]any{"roles": append(roles.Roles, qa)}, nil)
+	// No member employee rows needed; one inactive custom-named row maps to its role.
+	rt.sql(t, `DELETE FROM at_employees WHERE project_id = $1 AND tier = 'member'`, rt.projectID)
+	rt.sql(t, `INSERT INTO at_employees (id, project_id, name, tier, role, runtime, active, spec)
+		VALUES ('em_old', $1, 'legacy-worker', 'member', 'dev', 'claude', false, '{"role":"dev"}')`, rt.projectID)
+
+	spawnIn := func(threadID string, in protocol.SpawnAgentInput) (protocol.SpawnAgentResult, error) {
+		var out protocol.SpawnAgentResult
+		err := rt.w.e.Core.InTx(rt.w.ctx, func(tx *core.Tx) error {
+			th, err := core.ThreadByID(rt.w.ctx, tx, threadID)
 			if err != nil {
 				return err
 			}
@@ -516,12 +532,12 @@ func TestSpawnChecks(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			_, err = rt.w.e.Runs.Spawn(rt.w.ctx, tx, th, lead, in)
+			out, err = rt.w.e.Runs.Spawn(rt.w.ctx, tx, th, lead, in)
 			return err
 		})
+		return out, err
 	}
-	err := spawn(protocol.SpawnAgentInput{Agent: "dev", Instruction: "x", Inputs: &protocol.SpawnAgentInputInputs{FromAgents: []protocol.AgentHandle{"a9"}}})
-	if !errors.Is(err, agentrun.ErrUnknownAgent) {
+	if _, err := spawnIn(rt.thread.ID, protocol.SpawnAgentInput{Agent: "dev", Instruction: "x", Inputs: &protocol.SpawnAgentInputInputs{FromAgents: []protocol.AgentHandle{"a9"}}}); !errors.Is(err, agentrun.ErrUnknownAgent) {
 		t.Fatalf("from_agents a9: %v", err)
 	}
 	rt.sql(t, `INSERT INTO at_merge_queue (id, thread_id, employee, repo, head_branch, status, handle)
@@ -533,10 +549,89 @@ func TestSpawnChecks(t *testing.T) {
 	if why, err := rt.w.e.Runs.Blocker(rt.w.ctx, rt.w.e.Core.Pool, th); err != nil || why != "merge_branch is still merging or waiting for CI: mg1 (wait for its result)" {
 		t.Fatalf("blocker under a merge in CI: %q %v", why, err)
 	}
-	rt.sql(t, `UPDATE at_employees SET active = false WHERE project_id = $1 AND tier = 'member'`, rt.projectID)
-	if err := spawn(protocol.SpawnAgentInput{Agent: "dev", Instruction: "x"}); !errors.Is(err, agentrun.ErrNoHeadcount) {
-		t.Fatalf("spawn without staff: %v", err)
+	for _, agent := range []string{"dev", "dev-3", "legacy-worker"} {
+		res, err := spawnIn(rt.thread.ID, protocol.SpawnAgentInput{Agent: agent, Instruction: "x"})
+		if err != nil {
+			t.Fatalf("spawn %s: %v", agent, err)
+		}
+		if r := rt.run(t, string(res.Handle)); r.DefKind != core.RunDefRole || r.DefName != "dev" || r.Spec.Role.Role != "dev" {
+			t.Fatalf("%s resolved to %s/%s (%s)", agent, r.DefKind, r.DefName, r.Spec.Role.Role)
+		}
 	}
+	// A thread restricted to qa refuses dev and dev-1.
+	var restricted core.ThreadView
+	rt.b.must(201, "POST", "/api/projects/"+rt.projectID+"/threads", map[string]any{
+		"title": "QA only", "brief": "test", "roles": []map[string]any{{"role": "qa", "count": 1}},
+	}, &restricted)
+	expectOpen(t, rt.w, rt.n, "lead-2")
+	for _, bad := range []string{"dev", "dev-1", "legacy-worker"} {
+		if _, err := spawnIn(restricted.ID, protocol.SpawnAgentInput{Agent: bad, Instruction: "x"}); !errors.Is(err, agentrun.ErrUnknownAgent) {
+			t.Fatalf("restricted thread accepted %s: %v", bad, err)
+		}
+	}
+	if res, err := spawnIn(restricted.ID, protocol.SpawnAgentInput{Agent: "qa-2", Instruction: "x"}); err != nil || res.Handle != "a1" {
+		t.Fatalf("restricted thread qa-2: %+v %v", res, err)
+	}
+}
+
+// TestQueuedRunStartsWhenNodeSlotOrQuotaFrees: a run queued because the only node is at
+// max_active_sessions or at QuotaHardFull (95%) starts as soon as a session parks (freeing the node
+// slot) or node.usage reports fresh quota.
+func TestQueuedRunStartsWhenNodeSlotOrQuotaFrees(t *testing.T) {
+	w := newWorld(t, nil)
+	b := w.signUp("kick-node@example.com")
+	var node nodeCreated
+	b.must(201, "POST", "/api/nodes", map[string]string{"name": "sole"}, &node)
+	b.must(200, "PATCH", "/api/nodes/"+node.Node.ID, map[string]any{"max_active_sessions": 1}, nil)
+	b.must(200, "GET", "/api/roles", nil, nil)
+	var project struct{ ID string }
+	b.must(201, "POST", "/api/projects", map[string]any{"name": "p"}, &project)
+	n := w.connect(node.Token, nodetest.Options{Features: append([]string{"usage"}, runFeatures...)})
+	var th core.ThreadView
+	b.must(201, "POST", "/api/projects/"+project.ID+"/threads", map[string]any{"title": "Slot", "brief": "go"}, &th)
+	lead, _ := expectOpen(t, w, n, "lead-1")
+
+	// Lead holds the node's single active session slot: a1 queues with no node available.
+	res := lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "first"})
+	var s1 protocol.SpawnAgentResult
+	if err := json.Unmarshal(*res.Structured, &s1); err != nil || s1.Status != "queued" || s1.QueueReason == nil || !strings.Contains(*s1.QueueReason, "没有可用的节点") {
+		t.Fatalf("spawn with full node: %+v %v", s1, err)
+	}
+	// Lead's session parks on the node: the freed slot kicks a1 open.
+	gen := protocol.OpenGen(lead.gen)
+	lead.send(protocol.TypeSessionState, protocol.SessionState{SessionID: protocol.SessionID(lead.session), OpenGen: &gen, State: protocol.SessionStateStateParked})
+	a1, open1 := expectOpen(t, w, n, "a1")
+	a1.send(protocol.TypeSessionDelivered, protocol.SessionDelivered{SessionID: open1.SessionID, MsgID: open1.FirstMessage.MsgID})
+	b.must(200, "PATCH", "/api/nodes/"+node.Node.ID, map[string]any{"max_active_sessions": 8}, nil)
+	handIn(a1, "done 1")
+	lead.expectSend("[Agent a1 · completed]")
+
+	// Node reports 96% quota (>= QuotaHardFull 95%): a2 queues until node.usage drops below 95%.
+	sendQuota := func(pct float64) {
+		t.Helper()
+		now := time.Now().UTC()
+		reset := now.Add(time.Hour)
+		if err := n.SendUnreliable(w.ctx, protocol.TypeNodeUsage, protocol.NodeUsage{
+			Runtimes: protocol.NodeUsageRuntimes{Claude: &protocol.RuntimeUsage{
+				Auth: "subscription", Status: "ok", FetchedAt: &now,
+				Windows: []protocol.UsageWindow{{Key: "five_hour", UsedPercent: pct, ResetsAt: &reset}},
+			}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sendQuota(96)
+	eventually(t, "96% usage cached", func() bool {
+		u := w.e.Gateway.Usage(node.Node.ID)
+		return u != nil && u.Claude != nil && len(u.Claude.Windows) == 1 && u.Claude.Windows[0].UsedPercent == 96
+	})
+	res2 := lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "second"})
+	var s2 protocol.SpawnAgentResult
+	if err := json.Unmarshal(*res2.Structured, &s2); err != nil || s2.Status != "queued" || s2.QueueReason == nil || !strings.Contains(*s2.QueueReason, "没有可用的节点") {
+		t.Fatalf("spawn with 96%% quota: %+v %v", s2, err)
+	}
+	sendQuota(20)
+	expectOpen(t, w, n, "a2")
 }
 
 // TestPauseHaltsRuns: pausing the thread interrupts its working run (thread_paused), which then

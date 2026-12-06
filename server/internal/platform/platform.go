@@ -155,7 +155,9 @@ type Hooks interface {
 	UserDeleting(ctx context.Context, userID string) error
 	// NodeDeleting runs before a node row is deleted (reassign its employees).
 	NodeDeleting(ctx context.Context, userID, nodeID string) error
-	// RolesSaved runs after the user's role templates were saved (re-staff the projects).
+	// NodeUpdated runs after PATCH /api/nodes/{id} (capacity or isolation may have opened a slot).
+	NodeUpdated(ctx context.Context, userID, nodeID string)
+	// RolesSaved runs after the user's role templates were saved (sync the coordinator and lead models).
 	RolesSaved(ctx context.Context, userID string) error
 	// ProjectUpdated runs after PATCH /api/projects/{pid} (its limits may have changed).
 	ProjectUpdated(ctx context.Context, userID, projectID string)
@@ -290,6 +292,9 @@ func (NoHooks) UserDeleting(context.Context, string) error { return nil }
 
 // NodeDeleting implements Hooks.
 func (NoHooks) NodeDeleting(context.Context, string, string) error { return nil }
+
+// NodeUpdated implements Hooks.
+func (NoHooks) NodeUpdated(context.Context, string, string) {}
 
 // RolesSaved implements Hooks.
 func (NoHooks) RolesSaved(context.Context, string) error { return nil }
