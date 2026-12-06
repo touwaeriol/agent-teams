@@ -52,9 +52,6 @@ func TestProjectsCRUD(t *testing.T) {
 	if r := other.do("DELETE", "/api/projects/"+p.ID, nil); r.Status != 404 {
 		t.Fatalf("other user delete = %d", r.Status)
 	}
-	if r := c.do("PATCH", "/api/projects/"+p.ID, map[string]any{"office_layout": "nope"}); r.Status != 422 {
-		t.Fatalf("unknown layout = %d", r.Status)
-	}
 	c.must(204, "DELETE", "/api/projects/"+p.ID, nil, nil)
 	if r := c.do("GET", "/api/projects/"+p.ID, nil); r.Status != 404 {
 		t.Fatalf("deleted = %d", r.Status)

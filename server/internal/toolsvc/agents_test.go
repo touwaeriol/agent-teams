@@ -98,7 +98,7 @@ func newAgentsCase(t *testing.T) *agentsCase {
 	cs := core.New(st.Pool, nil)
 	se := status.New(cs, func(string) bool { return false }, log)
 	hub := fanout.New(kv.NewMemory(), log)
-	orch := orchestrator.New(cs, st, nil, se, nil, nil, log)
+	orch := orchestrator.New(cs, st, nil, se, nil, log)
 	deliv := delivery.New(cs, orch, nil, nil, hub, log)
 	svc, err := New(cs, st, orch, deliv, se, nil, log)
 	if err != nil {

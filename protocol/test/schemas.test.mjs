@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { ROOT, messageSchemas, readJson, schemaFiles, loadSchema, schemaId, toolSchemas } from "../scripts/lib.mjs";
 import {
-  bodyValidator, createAjv, describeErrors, messageValidator, officeValidator, toolValidator,
+  bodyValidator, createAjv, describeErrors, messageValidator, toolValidator,
 } from "../scripts/validator.mjs";
 
 const ajv = createAjv();
@@ -68,11 +68,6 @@ test("every schema $id matches its path", () => {
   for (const rel of [...schemaFiles("node"), ...schemaFiles("tools")]) {
     assert.equal(loadSchema(rel).$id, schemaId(rel), rel);
   }
-});
-
-test("office schema is the copy of docs/v2/office-layout.schema.json", () => {
-  const docs = readJson(join(ROOT, "../docs/v2/office-layout.schema.json"));
-  assert.deepEqual(loadSchema("office/office-layout.schema.json"), docs);
 });
 
 test("message types and directions match protocol.md", () => {
@@ -139,9 +134,4 @@ test("manifest input_schema is self-contained and accepts the same examples", ()
     const validate = ajv.compile(tool.input_schema);
     for (const input of toolExamples.valid[tool.name]) assert.ok(validate(input), `${tool.name}: ${describeErrors(validate)}`);
   }
-});
-
-test("the office example validates", () => {
-  const validate = officeValidator(ajv);
-  assert.ok(validate(readJson(join(ROOT, "../docs/v2/office.example.json"))), describeErrors(validate));
 });

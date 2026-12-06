@@ -306,6 +306,61 @@
         ],
         "type": "object"
       },
+      "AgentDefStats": {
+        "additionalProperties": false,
+        "properties": {
+          "avg_duration_s": {
+            "format": "double",
+            "type": "number"
+          },
+          "completed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "format": "double",
+            "type": "number"
+          },
+          "def_kind": {
+            "enum": [
+              "employee",
+              "role"
+            ],
+            "type": "string"
+          },
+          "def_name": {
+            "type": "string"
+          },
+          "failed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "def_kind",
+          "def_name",
+          "total",
+          "completed",
+          "failed",
+          "avg_duration_s",
+          "cost_usd",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "type": "object"
+      },
       "AgentMessageInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -525,6 +580,25 @@
             ],
             "type": "string"
           },
+          "thread_id": {
+            "type": "string"
+          },
+          "thread_no": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "thread_title": {
+            "type": "string"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRunTimelineItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "timeout_at": {
             "format": "date-time",
             "type": [
@@ -538,6 +612,16 @@
           },
           "title": {
             "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/AgentRunUsage"
+          },
+          "warned_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -545,7 +629,11 @@
           "repos",
           "inputs",
           "output_tail",
+          "timeline",
           "id",
+          "thread_id",
+          "thread_no",
+          "thread_title",
           "handle",
           "title",
           "def_kind",
@@ -564,11 +652,69 @@
           "session_id",
           "timeout_min",
           "timeout_at",
+          "warned_at",
           "attempts",
           "error_kind",
+          "usage",
           "created_at",
           "started_at",
           "finished_at"
+        ],
+        "type": "object"
+      },
+      "AgentRunDiffFile": {
+        "additionalProperties": false,
+        "properties": {
+          "additions": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "deletions": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "status",
+          "additions",
+          "deletions"
+        ],
+        "type": "object"
+      },
+      "AgentRunFiles": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRunDiffFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "head": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "base",
+          "head",
+          "files",
+          "truncated"
         ],
         "type": "object"
       },
@@ -587,6 +733,83 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "AgentRunTimelineItem": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "spawned",
+              "queued",
+              "started",
+              "progress",
+              "tool",
+              "message",
+              "question",
+              "deliverable",
+              "warned",
+              "interrupted",
+              "finished",
+              "merged"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "kind",
+          "text",
+          "actor"
+        ],
+        "type": "object"
+      },
+      "AgentRunUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "cache_read_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "format": "double",
+            "type": "number"
+          },
+          "input_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "turns": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "input_tokens",
+          "output_tokens",
+          "cache_read_tokens",
+          "cache_write_tokens",
+          "cost_usd",
+          "turns"
         ],
         "type": "object"
       },
@@ -692,6 +915,16 @@
             ],
             "type": "string"
           },
+          "thread_id": {
+            "type": "string"
+          },
+          "thread_no": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "thread_title": {
+            "type": "string"
+          },
           "timeout_at": {
             "format": "date-time",
             "type": [
@@ -705,10 +938,23 @@
           },
           "title": {
             "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/AgentRunUsage"
+          },
+          "warned_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
+          "thread_id",
+          "thread_no",
+          "thread_title",
           "handle",
           "title",
           "def_kind",
@@ -727,11 +973,50 @@
           "session_id",
           "timeout_min",
           "timeout_at",
+          "warned_at",
           "attempts",
           "error_kind",
+          "usage",
           "created_at",
           "started_at",
           "finished_at"
+        ],
+        "type": "object"
+      },
+      "AgentThreadStats": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "completed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "thread_no": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "thread_title": {
+            "type": "string"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "thread_no",
+          "thread_title",
+          "total",
+          "active",
+          "completed",
+          "failed"
         ],
         "type": "object"
       },
@@ -1098,57 +1383,6 @@
         "required": [
           "items",
           "next_cursor"
-        ],
-        "type": "object"
-      },
-      "Board": {
-        "additionalProperties": false,
-        "properties": {
-          "by_thread": {
-            "additionalProperties": {
-              "additionalProperties": {
-                "format": "int64",
-                "type": "integer"
-              },
-              "type": "object"
-            },
-            "description": "By thread number",
-            "type": "object"
-          },
-          "claimable": {
-            "description": "Pending tasks members can claim now: dependencies done, in running, waiting and review threads",
-            "format": "int64",
-            "type": "integer"
-          },
-          "pool": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/PoolCounts"
-            },
-            "description": "By thread number, threads members claim from only",
-            "type": "object"
-          },
-          "queue": {
-            "description": "The project queue: pending tasks of running, waiting and review threads, by thread, then in claim order (priority, then readiness); at most 12 per thread and 120 in all",
-            "items": {
-              "$ref": "#/components/schemas/QueueCard"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "waiting": {
-            "description": "Pending tasks of those threads still waiting for a dependency",
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "claimable",
-          "waiting",
-          "by_thread",
-          "pool",
-          "queue"
         ],
         "type": "object"
       },
@@ -5522,45 +5756,9 @@
         ],
         "type": "object"
       },
-      "OfficeRun": {
-        "additionalProperties": false,
-        "properties": {
-          "def_kind": {
-            "enum": [
-              "employee",
-              "role"
-            ],
-            "type": "string"
-          },
-          "def_name": {
-            "type": "string"
-          },
-          "handle": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "thread_no": {
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "handle",
-          "def_kind",
-          "def_name",
-          "thread_no",
-          "status"
-        ],
-        "type": "object"
-      },
       "OfficeSnapshot": {
         "additionalProperties": false,
         "properties": {
-          "board": {
-            "$ref": "#/components/schemas/Board"
-          },
           "ci": {
             "additionalProperties": {
               "items": {
@@ -5587,21 +5785,6 @@
             "format": "int64",
             "type": "integer"
           },
-          "layout_id": {
-            "type": "string"
-          },
-          "layout_version": {
-            "type": "string"
-          },
-          "merge_queue": {
-            "items": {
-              "$ref": "#/components/schemas/MergeEntryView"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/NodeBrief"
@@ -5612,9 +5795,9 @@
             ]
           },
           "runs": {
-            "description": "Sub-agent runs not in a final state (desk tags)",
+            "description": "Open sub-agent runs and runs finished in the last 24h (newest first, up to 200)",
             "items": {
-              "$ref": "#/components/schemas/OfficeRun"
+              "$ref": "#/components/schemas/AgentRunView"
             },
             "type": [
               "array",
@@ -5632,13 +5815,9 @@
           }
         },
         "required": [
-          "layout_id",
-          "layout_version",
           "threads",
           "employees",
-          "board",
           "nodes",
-          "merge_queue",
           "ci",
           "runs",
           "last_event_id"
@@ -5831,24 +6010,6 @@
         },
         "type": "object"
       },
-      "PoolCounts": {
-        "additionalProperties": false,
-        "properties": {
-          "claimable": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "waiting": {
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "claimable",
-          "waiting"
-        ],
-        "type": "object"
-      },
       "PostMessageInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -5907,19 +6068,90 @@
         ],
         "type": "object"
       },
-      "Problem": {
+      "ProjectAgentRunList": {
         "additionalProperties": false,
         "properties": {
-          "message": {
-            "type": "string"
+          "next_before": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           },
-          "path": {
-            "type": "string"
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRunView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
-          "path",
-          "message"
+          "runs",
+          "next_before"
+        ],
+        "type": "object"
+      },
+      "ProjectAgentStats": {
+        "additionalProperties": false,
+        "properties": {
+          "by_def": {
+            "items": {
+              "$ref": "#/components/schemas/AgentDefStats"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "by_status": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "by_thread": {
+            "items": {
+              "$ref": "#/components/schemas/AgentThreadStats"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "completion_rate": {
+            "format": "double",
+            "type": "number"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "peak_concurrency": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "total",
+          "by_status",
+          "completion_rate",
+          "peak_concurrency",
+          "by_def",
+          "by_thread"
         ],
         "type": "object"
       },
@@ -6506,18 +6738,6 @@
         ],
         "type": "object"
       },
-      "PutLayoutInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "doc": {
-            "description": "Layout document (office-layout.schema.json)"
-          }
-        },
-        "required": [
-          "doc"
-        ],
-        "type": "object"
-      },
       "QuestionView": {
         "additionalProperties": false,
         "properties": {
@@ -6617,52 +6837,6 @@
           "decided_by",
           "created_at",
           "answered_at"
-        ],
-        "type": "object"
-      },
-      "QueueCard": {
-        "additionalProperties": false,
-        "properties": {
-          "assignee": {
-            "description": "Named active member, or empty when anyone of the role may claim it (a role name or a retired member)",
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "locked": {
-            "description": "Some dependency is not done yet",
-            "type": "boolean"
-          },
-          "reserved_for": {
-            "description": "Rework kept for this member until the reservation runs out (empty: none or expired)",
-            "type": "string"
-          },
-          "role": {
-            "type": "string"
-          },
-          "thread_no": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "upstream": {
-            "description": "A locked card's unfinished dependencies, in depends_on order",
-            "items": {
-              "$ref": "#/components/schemas/Upstream"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "thread_no",
-          "id",
-          "role",
-          "assignee",
-          "locked",
-          "reserved_for"
         ],
         "type": "object"
       },
@@ -6832,52 +7006,6 @@
         },
         "required": [
           "at"
-        ],
-        "type": "object"
-      },
-      "Replay": {
-        "additionalProperties": false,
-        "properties": {
-          "events": {
-            "items": {
-              "$ref": "#/components/schemas/ReplayEvent"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "snapshot": {
-            "$ref": "#/components/schemas/OfficeSnapshot"
-          }
-        },
-        "required": [
-          "snapshot",
-          "events"
-        ],
-        "type": "object"
-      },
-      "ReplayEvent": {
-        "additionalProperties": false,
-        "properties": {
-          "at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "data": {},
-          "id": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "type": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "at",
-          "type",
-          "data"
         ],
         "type": "object"
       },
@@ -9029,47 +9157,6 @@
         ],
         "type": "object"
       },
-      "Status": {
-        "additionalProperties": false,
-        "properties": {
-          "errors": {
-            "items": {
-              "$ref": "#/components/schemas/Problem"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "source": {
-            "type": "string"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "valid": {
-            "type": "boolean"
-          },
-          "version": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "source",
-          "version",
-          "updated_at",
-          "valid"
-        ],
-        "type": "object"
-      },
       "StepMulti": {
         "additionalProperties": false,
         "properties": {
@@ -10440,36 +10527,6 @@
         ],
         "type": "object"
       },
-      "Upstream": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "state": {
-            "description": "reviewing / deciding: a gate is open; awaiting_merge: gates passed, not queued for merging yet; merge_failed: blocked by a merge conflict or failed CI; missing: no such task",
-            "enum": [
-              "pending",
-              "running",
-              "reviewing",
-              "deciding",
-              "awaiting_merge",
-              "merging",
-              "merge_failed",
-              "blocked",
-              "failed",
-              "cancelled",
-              "missing"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "state"
-        ],
-        "type": "object"
-      },
       "Usage": {
         "additionalProperties": false,
         "properties": {
@@ -11634,126 +11691,6 @@
           }
         },
         "summary": "Recorded runs of a background job (the ones that did something, failed or were asked for)",
-        "tags": [
-          "admin"
-        ]
-      }
-    },
-    "/api/admin/office/layouts": {
-      "get": {
-        "operationId": "admin-list-office-layouts",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Status"
-                  },
-                  "type": [
-                    "array",
-                    "null"
-                  ]
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "tags": [
-          "admin"
-        ]
-      }
-    },
-    "/api/admin/office/layouts/{id}": {
-      "delete": {
-        "operationId": "admin-delete-office-layout",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "tags": [
-          "admin"
-        ]
-      },
-      "put": {
-        "operationId": "admin-put-office-layout",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PutLayoutInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Status"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Validate and store a database layout (overrides the file of the same id)",
         "tags": [
           "admin"
         ]
@@ -15342,153 +15279,6 @@
         ]
       }
     },
-    "/api/office/layout": {
-      "get": {
-        "operationId": "get-current-office-layout",
-        "parameters": [
-          {
-            "description": "Use this project's layout setting",
-            "explode": false,
-            "in": "query",
-            "name": "project",
-            "schema": {
-              "description": "Use this project's layout setting",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "If-None-Match",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "contentEncoding": "base64",
-                  "description": "Office layout JSON (office-layout.schema.json)",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "OK",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Content-Type": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Layout-Id": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "The layout in effect: project setting, then global default, then default",
-        "tags": [
-          "office"
-        ]
-      }
-    },
-    "/api/office/layouts/{id}": {
-      "get": {
-        "operationId": "get-office-layout",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "If-None-Match",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "contentEncoding": "base64",
-                  "description": "Office layout JSON (office-layout.schema.json)",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "OK",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Content-Type": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Layout-Id": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "A layout's JSON (ETag = content hash)",
-        "tags": [
-          "office"
-        ]
-      }
-    },
     "/api/projects": {
       "get": {
         "operationId": "list-projects",
@@ -15729,6 +15519,156 @@
         "summary": "Rename, pin, archive, change repository and settings",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/api/projects/{pid}/agents": {
+      "get": {
+        "operationId": "list-project-agents",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "def_name",
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "thread_no",
+            "schema": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Comma separated statuses",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Comma separated statuses",
+              "type": "string"
+            }
+          },
+          {
+            "description": "RFC3339 cursor (created_at)",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "description": "RFC3339 cursor (created_at)",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Default 50, max 200",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "Default 50, max 200",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectAgentRunList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sub-agent runs across the project",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/projects/{pid}/agents/stats": {
+      "get": {
+        "operationId": "project-agent-stats",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Window in days (default 7)",
+            "explode": false,
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "description": "Window in days (default 7)",
+              "format": "int64",
+              "maximum": 90,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectAgentStats"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Project sub-agent throughput, concurrency peak and stats",
+        "tags": [
+          "agents"
         ]
       }
     },
@@ -16780,77 +16720,6 @@
           }
         },
         "summary": "First paint of the office; continue with the event stream from last_event_id",
-        "tags": [
-          "office"
-        ]
-      }
-    },
-    "/api/projects/{pid}/office/replay": {
-      "get": {
-        "operationId": "project-office-replay",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "pid",
-            "required": true,
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          },
-          {
-            "explode": false,
-            "in": "query",
-            "name": "from",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "explode": false,
-            "in": "query",
-            "name": "to",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
-          },
-          {
-            "explode": false,
-            "in": "query",
-            "name": "thread",
-            "schema": {
-              "format": "int64",
-              "minimum": 0,
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Replay"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
         "tags": [
           "office"
         ]
@@ -19607,6 +19476,57 @@
           }
         },
         "summary": "Cancel a run (the lead gets its result event)",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/threads/{tid}/agents/{handle}/files": {
+      "get": {
+        "operationId": "get-agent-files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "handle",
+            "required": true,
+            "schema": {
+              "maxLength": 16,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunFiles"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Files changed on the run's branch relative to the thread branch",
         "tags": [
           "agents"
         ]

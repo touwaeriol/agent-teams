@@ -23,7 +23,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/config"
 	"github.com/touwaeriol/agent-teams/server/internal/github"
 	"github.com/touwaeriol/agent-teams/server/internal/kv"
-	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/platform"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/testdb"
@@ -167,15 +166,7 @@ func newHarness(t *testing.T) *harness {
 	h.cfg = config.Config{PublicURL: "http://console.test", NodeImage: "ghcr.io/example/node:test", SecretKeys: []string{testSecret}, AdminEmails: map[string]bool{"boss@example.com": true},
 		WebDir: t.TempDir(), NodeDistDir: t.TempDir(), OfficeDir: t.TempDir()}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	validator, err := office.NewValidator()
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg := office.NewRegistry(h.cfg.OfficeDir, validator, store.OfficeDB{S: db}, log)
-	if err := reg.Load(ctx); err != nil {
-		t.Fatal(err)
-	}
-	h.server = New(Deps{Config: h.cfg, Store: db, KV: testKV(t), Office: reg, Nodes: h.nodes, Events: h.events, SSH: h.ssh, Log: log,
+	h.server = New(Deps{Config: h.cfg, Store: db, KV: testKV(t), Nodes: h.nodes, Events: h.events, SSH: h.ssh, Log: log,
 		GitHub: &github.Client{BaseURL: h.gh.URL, WebURL: h.gh.URL, HTTP: h.gh.Client()}, Version: func() int64 { return 30 }})
 	h.srv = httptest.NewServer(h.server.Handler())
 	t.Cleanup(h.srv.Close)

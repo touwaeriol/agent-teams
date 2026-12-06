@@ -14,7 +14,7 @@ func TestOpenAPIDocument(t *testing.T) {
 	}
 	doc := string(raw)
 	for _, want := range []string{`"openapi": "3.1.0"`, `"/auth/login"`, `"/api/projects/{pid}"`, `"/api/roles"`,
-		`"/api/office/layouts/{id}"`, `"/api/nodes/{id}/token"`, `"APIError"`} {
+		`"/api/nodes/{id}/token"`, `"APIError"`} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("OpenAPI lacks %s", want)
 		}

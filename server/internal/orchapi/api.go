@@ -25,7 +25,6 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/engine"
 	"github.com/touwaeriol/agent-teams/server/internal/ghops"
 	"github.com/touwaeriol/agent-teams/server/internal/httpapi"
-	"github.com/touwaeriol/agent-teams/server/internal/office"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/toolsvc"
@@ -33,8 +32,7 @@ import (
 
 // API holds the handlers. Engine may be nil while generating the OpenAPI document.
 type API struct {
-	e      *engine.Engine
-	office *office.Registry
+	e *engine.Engine
 	// published files (files.go)
 	files          *artifacts.Server
 	artifactOrigin string
@@ -46,8 +44,8 @@ type API struct {
 }
 
 // New returns the API for an engine.
-func New(e *engine.Engine, reg *office.Registry) *API {
-	a := &API{e: e, office: reg, moveUploads: newMoveUploads()}
+func New(e *engine.Engine) *API {
+	a := &API{e: e, moveUploads: newMoveUploads()}
 	if e != nil {
 		e.Orch.RefContext = a.refContext
 	}

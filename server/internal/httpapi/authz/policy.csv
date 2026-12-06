@@ -38,7 +38,6 @@ p, public, /healthz, GET
 p, public, /install-node.sh, GET
 p, public, /node-docker.md, GET
 p, public, /node/dist/:file, GET
-p, public, /office/*path, GET
 p, public, /readyz, GET
 
 # Daemons (node token): the node WebSocket and attachment fetches.
@@ -116,14 +115,14 @@ p, user, /api/nodes/:id/token, POST
 p, user, /api/nodes/:id/upgrade, POST
 p, user, /api/nodes/:id/usage/refresh, POST
 p, user, /api/nodes/:id/recheck, POST
-p, user, /api/office/layout, GET
-p, user, /api/office/layouts/:id, GET
 p, user, /api/projects, GET
 p, user, /api/projects, POST
 p, user, /api/projects/order, PUT
 p, user, /api/projects/:pid, DELETE
 p, user, /api/projects/:pid, GET
 p, user, /api/projects/:pid, PATCH
+p, user, /api/projects/:pid/agents, GET
+p, user, /api/projects/:pid/agents/stats, GET
 p, user, /api/projects/:pid/attachments, POST
 p, user, /api/projects/:pid/uploads, POST
 p, user, /api/projects/:pid/uploads/:upload_id, DELETE
@@ -147,7 +146,6 @@ p, user, /api/projects/:pid/memory/:name, GET
 p, user, /api/projects/:pid/memory/:name, PUT
 p, user, /api/projects/:pid/memory/:name, DELETE
 p, user, /api/projects/:pid/office, GET
-p, user, /api/projects/:pid/office/replay, GET
 p, user, /api/projects/:pid/overview, GET
 p, user, /api/projects/:pid/references, GET
 p, user, /api/projects/:pid/schedules, GET
@@ -212,6 +210,7 @@ p, user, /api/threads/:tid/accept, POST
 p, user, /api/threads/:tid/activity, GET
 p, user, /api/threads/:tid/agents, GET
 p, user, /api/threads/:tid/agents/:handle, GET
+p, user, /api/threads/:tid/agents/:handle/files, GET
 p, user, /api/threads/:tid/agents/:handle/message, POST
 p, user, /api/threads/:tid/agents/:handle/cancel, POST
 p, user, /api/threads/:tid/archive, POST
@@ -252,9 +251,6 @@ p, admin, /api/admin/jobs, GET
 p, admin, /api/admin/jobs/:name, PATCH
 p, admin, /api/admin/jobs/:name/run, POST
 p, admin, /api/admin/jobs/:name/runs, GET
-p, admin, /api/admin/office/layouts, GET
-p, admin, /api/admin/office/layouts/:id, DELETE
-p, admin, /api/admin/office/layouts/:id, PUT
 p, admin, /api/admin/settings, GET
 p, admin, /api/admin/settings, PUT
 p, admin, /api/admin/skills, POST
