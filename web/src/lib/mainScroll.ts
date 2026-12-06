@@ -14,23 +14,29 @@ export function createMainScroll(state: () => unknown = () => window.history.sta
   let shown = 0;
   let restoring = 0;
   const position = () => Number((state() as { position?: unknown } | null)?.position) || 0;
+  const targetOf = (el: HTMLElement) => el.querySelector<HTMLElement>("[data-page-scroller]") ?? el;
 
   /** Sets the offset and, while the content is too short to reach it, retries each frame until the user scrolls. */
   function scrollTo(el: HTMLElement, top: number) {
     const run = ++restoring;
     const until = performance.now() + RESTORE_MS;
     const step = () => {
-      el.scrollTop = top;
-      const at = el.scrollTop;
+      const target = targetOf(el);
+      if (target !== el && el.scrollTop !== 0) el.scrollTop = 0;
+      target.scrollTop = top;
+      const at = target.scrollTop;
       if (Math.abs(at - top) < 1 || performance.now() > until) return;
-      requestAnimationFrame(() => run === restoring && el.scrollTop === at && step());
+      requestAnimationFrame(() => {
+        const next = targetOf(el);
+        if (run === restoring && (next !== target || next.scrollTop === at)) step();
+      });
     };
     step();
   }
 
   /** router.beforeEach: the old page is still on screen (also on popstate), so its offset is still readable. */
   const remember = () => {
-    if (main) tops.set(shown, main.scrollTop);
+    if (main) tops.set(shown, targetOf(main).scrollTop);
   };
 
   const behavior: RouterScrollBehavior = (to: RouteLocationNormalized, from: RouteLocationNormalized, saved) => {

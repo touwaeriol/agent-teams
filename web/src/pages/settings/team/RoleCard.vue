@@ -51,14 +51,14 @@ function save(r: RoleView) {
 <template>
   <Card as="article" class="gap-3.5 p-[18px]">
     <div class="flex items-start justify-between gap-2.5">
-      <div class="flex flex-col gap-1">
-        <span class="flex items-center gap-2">
+      <div class="flex min-w-0 flex-col gap-1">
+        <span class="flex flex-wrap items-center gap-2">
           <span class="text-base font-semibold">{{ roleName(role) }}</span>
           <span class="rounded-full px-2 py-0.5 text-[11px]" :style="{ background: level.bg, color: level.fg }">{{ level.label }}</span>
         </span>
         <span class="text-[13px] leading-[21px] text-[#4A4843]">{{ role.description || $t("还没有职责说明。") }}</span>
       </div>
-      <span class="flex items-center gap-1">
+      <span class="flex shrink-0 items-center gap-1">
         <span class="whitespace-nowrap text-xs text-muted-foreground">{{ tierScope(role) }}</span>
         <DropdownMenu placement="bottom-end" @command="(c: string) => COMMANDS[c]?.()">
           <button type="button" :aria-label="$t('{role} 的菜单', { role: roleName(role) })" class="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-raised">

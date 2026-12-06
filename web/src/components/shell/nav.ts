@@ -79,7 +79,8 @@ export function useTabs() {
   const active = computed(() => tabOf(route.path));
   function open(item: TabItem) {
     if (item.tab !== active.value || route.path !== item.to) return void router.replace(item.to);
-    document.querySelector("[data-scroller]")?.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    const scroller = document.querySelector<HTMLElement>("[data-page-scroller]") ?? document.querySelector<HTMLElement>("[data-scroller]");
+    scroller?.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
   }
   return { active, open };
 }

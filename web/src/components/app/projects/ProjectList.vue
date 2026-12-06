@@ -113,7 +113,7 @@ const dragging = computed(() => sorter.dragging.value !== null);
 </script>
 
 <template>
-  <PullToRefresh :refresh="refresh" :disabled="dragging" class="flex min-h-full flex-col pb-6">
+  <PullToRefresh :refresh="refresh" :disabled="dragging" class="flex flex-1 flex-col pb-6">
     <label class="at-search mx-4 mb-3 flex items-center gap-2 text-muted-foreground">
       <Search class="size-[1.1em] shrink-0" />
       <input v-model="q" type="search" enterkeyhint="search" :placeholder="$t('搜索项目')" class="min-w-0 flex-1 bg-transparent text-base text-foreground outline-none" />

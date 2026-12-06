@@ -48,7 +48,7 @@ const emit = defineEmits<{
     </template>
     <template #description>{{ $t("聚合提问卡、命令权限请求、待验收讨论串、超时预警、中断恢复与排队原因") }}</template>
 
-    <div class="grid grid-cols-[repeat(auto-fit,minmax(290px,1fr))] gap-2.5">
+    <div class="grid grid-cols-[repeat(auto-fit,minmax(min(290px,100%),1fr))] gap-2.5">
       <template v-for="item in items" :key="item.key">
         <!-- Question or Permission Request -->
         <div

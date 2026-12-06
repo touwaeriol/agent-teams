@@ -65,7 +65,7 @@ const vFocus = { mounted: (el: HTMLInputElement) => panel.value && el.focus() };
         <AddButton :pid="pid" />
       </span>
     </div>
-    <div ref="scroller" :class="cn('scroll-thin min-h-0 flex-1 overflow-y-auto', panel ? 'px-4 pb-3 pt-2' : 'pt-3')">
+    <div ref="scroller" :class="cn('scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain', panel ? 'px-4 pb-3 pt-2' : 'pt-3')">
       <Loading v-if="list.isLoading.value" />
       <p v-if="list.data.value && items.length === 0" class="rounded-xl border border-dashed p-8 text-center text-[13px] text-muted-foreground">
         {{ q || kind ? $t("没有匹配的内容。") : $t("资料库还是空的。员工发布的设计稿、文档、PR 会出现在这里，你也可以点“添加”上传文件。") }}

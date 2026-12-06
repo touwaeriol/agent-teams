@@ -32,7 +32,8 @@ export function keyboardBox(innerHeight: number, vv: VV | null | undefined, keyb
 /** The part of the visual viewport above the shell's keyboard; a WebView that shrank for it is already clear. */
 function shellBox(innerHeight: number, view: VV | null, { height, overlays }: HostKeyboard): ViewportBox {
   const clear = overlays ? innerHeight - height : innerHeight;
-  return { top: Math.max(0, Math.round(view?.offsetTop ?? 0)), height: Math.round(Math.min(clear, view?.height ?? clear)) };
+  const top = overlays ? 0 : Math.max(0, Math.round(view?.offsetTop ?? 0));
+  return { top, height: Math.round(Math.min(clear, view?.height ?? clear)) };
 }
 
 export function applyViewportBox(root: HTMLElement, box: ViewportBox | null): void {
@@ -50,6 +51,7 @@ export function applyViewportBox(root: HTMLElement, box: ViewportBox | null): vo
 
 /** How long <html data-keyboard-moving> marks a keyboard coming up or going down (the iOS app animates the box meanwhile, base.css). */
 export const KEYBOARD_MOVE_MS = 300;
+const FOCUSOUT_SETTLE_MS = 100;
 
 /** Keeps <html> in step with the visual viewport; returns the cleanup. Call once at startup. */
 export function trackVisualViewport(win: Window = window): () => void {
@@ -57,27 +59,37 @@ export function trackVisualViewport(win: Window = window): () => void {
   const root = win.document.documentElement;
   let up = false;
   let settle: ReturnType<typeof setTimeout> | undefined;
+  let focusTimer: ReturnType<typeof setTimeout> | undefined;
   const moving = () => {
     root.dataset.keyboardMoving = "";
     clearTimeout(settle);
     settle = setTimeout(() => delete root.dataset.keyboardMoving, KEYBOARD_MOVE_MS);
   };
   const update = () => {
-    const box = keyboardBox(win.innerHeight, vv, hostDisplay(win).keyboard);
+    const keyboard = hostDisplay(win).keyboard;
+    const box = keyboardBox(win.innerHeight, vv, keyboard);
     // Only the keyboard itself moving animates the box, not a rotation or a resize while it stays up.
     if (!!box !== up) moving();
     up = !!box;
     applyViewportBox(root, box);
+    if ((!box || keyboard?.overlays) && (win.scrollX || win.scrollY)) win.scrollTo?.(0, 0);
+  };
+  const onFocusOut = () => {
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(update, FOCUSOUT_SETTLE_MS);
   };
   vv?.addEventListener("resize", update);
   vv?.addEventListener("scroll", update);
   win.addEventListener(HOST_DISPLAY_EVENT, update);
+  win.addEventListener("focusout", onFocusOut);
   update();
   return () => {
     vv?.removeEventListener("resize", update);
     vv?.removeEventListener("scroll", update);
     win.removeEventListener(HOST_DISPLAY_EVENT, update);
+    win.removeEventListener("focusout", onFocusOut);
     clearTimeout(settle);
+    clearTimeout(focusTimer);
     delete root.dataset.keyboardMoving;
     applyViewportBox(root, null);
   };
