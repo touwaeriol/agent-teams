@@ -643,3 +643,30 @@ export interface SearchResult {
   tasks: TaskView[];
   deliverables: DeliverableView[];
 }
+
+// System notifications (thread #135): the user's settings, their push devices and the admin's APNs config.
+export type NotificationKind = keyof S["Types"];
+export type NotificationTypes = S["Types"];
+export type NotificationDND = S["DND"];
+export type NotificationSettings = S["Prefs"];
+export type MyNotificationsView = S["NotificationSettings"];
+export type PushDeviceInput = S["DeviceInput"];
+export type PushPlatform = PushDeviceInput["platform"];
+export type PushDeviceView = S["DeviceView"];
+export type NotificationTestResult = S["TestResult"];
+export type PushAdminView = S["PushAdmin"];
+export type PushAdminInput = S["PushAdminInput"];
+
+/** The user stream's `notification` frame: show, take back, or only move the unread badge. */
+export interface NotificationEventFrame {
+  op: "send" | "dismiss" | "badge";
+  id?: string;
+  tag?: string;
+  kind?: NotificationKind | "test";
+  title?: string;
+  body?: string;
+  url?: string;
+  project_id?: string;
+  thread_no?: number | null;
+  unread_total?: number;
+}

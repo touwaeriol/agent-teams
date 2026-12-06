@@ -308,3 +308,30 @@ func (s *Service) tellUser(ctx context.Context, tx *core.Tx, c *call) (Result, e
 	}
 	return okText("sent to the user"), nil
 }
+
+// notifyUser posts the text in the caller's conversation (coordinator, lead or session) and
+// raises a system notification asking the user to reply; their next message in the chat
+// withdraws it.
+func (s *Service) notifyUser(ctx context.Context, tx *core.Tx, c *call) (Result, error) {
+	var in protocol.NotifyUserInput
+	if err := c.decode(&in); err != nil {
+		return Result{}, err
+	}
+	if strings.TrimSpace(in.Text) == "" {
+		return Result{}, refuse("text must not be empty")
+	}
+	m, err := s.orch.PostReply(ctx, tx, c.emp(), in.Text)
+	if err != nil {
+		return Result{}, err
+	}
+	summary := ""
+	if in.Summary != nil {
+		summary = *in.Summary
+	}
+	if s.Notify != nil {
+		if err := s.Notify.Request(ctx, tx, c.emp(), m, summary); err != nil {
+			return Result{}, err
+		}
+	}
+	return okText("sent to the user; they get a system notification and their reply arrives as a message"), nil
+}

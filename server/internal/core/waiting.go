@@ -40,5 +40,24 @@ func (tx *Tx) NotifyProjectWaiting(projectID string) {
 		if err != nil {
 			slog.WarnContext(ctx, "notify project waiting", "project_id", projectID, "err", err)
 		}
+		if s.Waiting != nil {
+			s.Waiting(ctx, projectID)
+		}
 	})
+}
+
+// UserRepliedIn runs when the user writes in conversation c: a notify_user request still open there
+// is answered, so the project's waiting state is synced (NotifyProjectWaiting) and its system
+// notification withdrawn.
+func UserRepliedIn(ctx context.Context, tx *Tx, c Conversation) error {
+	if c.ProjectID == nil {
+		return nil
+	}
+	var open bool
+	err := store.QueryRow(ctx, tx, `SELECT EXISTS (SELECT 1 FROM at_notification_items
+		WHERE conversation_id = $1 AND kind = 'ai_request' AND status <> 'resolved')`, c.ID).Scan(&open)
+	if open {
+		tx.NotifyProjectWaiting(*c.ProjectID)
+	}
+	return MapErr(err)
 }

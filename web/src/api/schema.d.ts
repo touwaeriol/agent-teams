@@ -171,6 +171,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Push configuration (APNs) without the key */
+        get: operations["get-admin-push"];
+        /** Save the push configuration (the .p8 key is write-only) */
+        put: operations["put-admin-push"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/settings": {
         parameters: {
             query?: never;
@@ -629,7 +647,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** User event stream (project, node, notice) */
+        /** User event stream (project, node, notice, notification) */
         get: operations["user-events"];
         put?: never;
         post?: never;
@@ -979,6 +997,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My notification settings, push keys and open count */
+        get: operations["get-my-notifications"];
+        /** Save my notification settings */
+        put: operations["put-my-notifications"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/notifications/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send me a test notification */
+        post: operations["test-notification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/password": {
         parameters: {
             query?: never;
@@ -991,6 +1044,41 @@ export interface paths {
         /** Change password and sign out other sessions */
         post: operations["change-password"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/push-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My devices registered for system notifications */
+        get: operations["list-my-push-devices"];
+        put?: never;
+        /** Register (or refresh) this device for system notifications */
+        post: operations["register-push-device"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/push-devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one of my devices */
+        delete: operations["delete-push-device"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3543,6 +3631,13 @@ export interface components {
             /** @description mode prompt: the instruction sent instead; {{args}} is what follows the name */
             prompt?: string;
         };
+        DND: {
+            enabled: boolean;
+            end: string;
+            start: string;
+            /** @description IANA zone, e.g. Asia/Shanghai */
+            timezone: string;
+        };
         DayCost: {
             /** Format: double */
             cost_usd: number;
@@ -3631,6 +3726,33 @@ export interface components {
             repo: string;
             ruleset: components["schemas"]["Ruleset"];
             workflows: components["schemas"]["Workflow"][] | null;
+        };
+        DeviceInput: {
+            /**
+             * @description iOS: empty = the admin's default environment
+             * @enum {string}
+             */
+            apns_env?: "" | "production" | "sandbox";
+            /** @description iOS: the APNs device token (hex) */
+            apns_token?: string;
+            desktop_id?: string;
+            device_name?: string;
+            fcm_token?: string;
+            /** @enum {string} */
+            platform: "ios" | "web" | "desktop" | "android";
+            web_push?: components["schemas"]["WebPushSubscription"];
+        };
+        DeviceView: {
+            apns_env?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Registered from the login session making this request */
+            current_session: boolean;
+            device_name: string;
+            id: string;
+            /** Format: date-time */
+            last_active_at: string;
+            platform: string;
         };
         DispatchSource: {
             /** @description Same shape as a message's meta.attachments */
@@ -4640,6 +4762,24 @@ export interface components {
             usage_supported: boolean;
             version: string;
         };
+        NotificationPush: {
+            apns_configured: boolean;
+            /** @description Web Push applicationServerKey (base64url); empty when the server has no master key */
+            vapid_public_key: string;
+        };
+        NotificationSettings: {
+            push: components["schemas"]["NotificationPush"];
+            settings: components["schemas"]["Prefs"];
+            /**
+             * Format: int64
+             * @description Open items waiting on the user outside muted projects (the app badge)
+             */
+            unread_total: number;
+        };
+        NotificationTestInputBody: {
+            /** @description Only this device; omit for all of the user's devices */
+            device_id?: string;
+        };
         OfficeSnapshot: {
             /** @description By thread number */
             ci: {
@@ -4708,6 +4848,12 @@ export interface components {
             interrupt?: boolean;
             /** @description @ references: resolved into a context block delivered with the message, shown as chips (meta.refs) */
             refs?: components["schemas"]["MessageRef"][] | null;
+        };
+        Prefs: {
+            dnd: components["schemas"]["DND"];
+            enabled: boolean;
+            muted_projects: string[] | null;
+            types: components["schemas"]["Types"];
         };
         PresetsOutputBody: {
             roles: components["schemas"]["Role"][] | null;
@@ -4910,6 +5056,38 @@ export interface components {
             workflows_disabled: string[] | null;
             /** @description Workflows (流程图) off by default that its thread leads follow anyway (ids) */
             workflows_enabled: string[] | null;
+        };
+        PushAdmin: {
+            apns_enabled: boolean;
+            bundle_id: string;
+            /** @enum {string} */
+            default_env: "production" | "sandbox";
+            key_id: string;
+            key_set: boolean;
+            team_id: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Enabled, complete, and the server can unseal the key */
+            usable: boolean;
+            /** @description The Web Push application server key (base64url) */
+            vapid_public_key: string;
+        };
+        PushAdminInput: {
+            apns_enabled: boolean;
+            bundle_id?: string;
+            clear_key?: boolean;
+            /**
+             * @description Empty = production
+             * @enum {string}
+             */
+            default_env?: "" | "production" | "sandbox";
+            key_id?: string;
+            /** @description The .p8 key (PEM); omit to keep the saved one */
+            private_key_p8?: string;
+            team_id?: string;
+        };
+        PushDevicesOutputBody: {
+            items: components["schemas"]["DeviceView"][] | null;
         };
         QuestionView: {
             answer: string | null;
@@ -5688,6 +5866,16 @@ export interface components {
             credential_id?: string;
             url: string;
         };
+        TestResult: {
+            errors: string[] | null;
+            /**
+             * Format: int64
+             * @description Devices the push was accepted for
+             */
+            sent: number;
+            /** @description The event went to the user's open streams */
+            sse: boolean;
+        };
         Text: {
             /** @description Message key: the Simplified Chinese text with {name} placeholders */
             key: string;
@@ -6005,6 +6193,12 @@ export interface components {
             /** @description First line of the employee's first reply after this message ('' if none yet) */
             reply_preview: string;
         };
+        Types: {
+            acceptance: boolean;
+            ai_request: boolean;
+            approval: boolean;
+            question: boolean;
+        };
         UpdateGitCredInputBody: {
             /** Format: date-time */
             expires_at?: string;
@@ -6282,6 +6476,13 @@ export interface components {
             role: string;
             /** @description Translatable form of message */
             text?: components["schemas"]["Text"];
+        };
+        WebPushSubscription: {
+            /** @description The subscription's auth secret, base64url */
+            auth: string;
+            endpoint: string;
+            /** @description The subscription's P-256 public key, base64url */
+            p256dh: string;
         };
         WorkSessionView: {
             project: components["schemas"]["ProjectView"];
@@ -6627,6 +6828,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobRunView"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "get-admin-push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushAdmin"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "put-admin-push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushAdminInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushAdmin"];
                 };
             };
             /** @description Error */
@@ -8762,6 +9025,101 @@ export interface operations {
             };
         };
     };
+    "get-my-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "put-my-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Prefs"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "test-notification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationTestInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "change-password": {
         parameters: {
             query?: never;
@@ -8774,6 +9132,97 @@ export interface operations {
                 "application/json": components["schemas"]["PasswordInputBody"];
             };
         };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "list-my-push-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushDevicesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "register-push-device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "delete-push-device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description No Content */
             204: {

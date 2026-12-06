@@ -7,6 +7,7 @@ final class LockedBridgeViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        bridge?.registerPluginInstance(AgentTeamsPushPlugin())
         lockScrollView()
         guard let scrollView = webView?.scrollView else { return }
         scrollObservations = [

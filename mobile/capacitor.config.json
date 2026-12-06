@@ -2,14 +2,19 @@
   "appId": "ai.prophey.agentteams",
   "appName": "Agent Teams",
   "webDir": "www",
-  "appendUserAgent": "AgentTeamsApp/0.2.8",
+  "appendUserAgent": "AgentTeamsApp/0.2.9",
   "backgroundColor": "#fafaf8",
   "server": {
     "androidScheme": "https",
     "errorPath": "offline.html"
   },
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "includePlugins": [
+      "@capacitor/app",
+      "@capacitor/haptics",
+      "@capacitor/keyboard"
+    ]
   },
   "ios": {
     "contentInset": "never",

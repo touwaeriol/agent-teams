@@ -62,6 +62,10 @@ beforeEach(() => {
 });
 
 describe("ReviewCard accept", () => {
+  it("carries the anchor ?card=review jumps to", () => {
+    expect(setup().wrapper.find("section#q-review").exists()).toBe(true);
+  });
+
   it("locks at once and sends one request for a double click", async () => {
     const d = deferred<ThreadView>();
     api.accept.mockReturnValue(d.promise);

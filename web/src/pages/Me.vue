@@ -36,6 +36,7 @@ const ACCOUNT = computed(() => [
   { to: "/settings/nodes", label: $t("节点"), value: nodeText.value },
   { to: "/settings/team", label: $t("团队与岗位"), value: "" },
   { to: "/settings/appearance", label: $t("外观与语言"), value: "" },
+  { to: "/settings/notifications", label: $t("通知"), value: "" },
   { to: "/settings/team", label: $t("全部设置"), value: "" },
 ]);
 // The one-column layout has no settings sidebar: every settings (and, for admins, admin) page is listed here, from the

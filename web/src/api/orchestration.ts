@@ -96,5 +96,4 @@ export interface OrchestrationPaths {
   "/api/threads/{tid}/open-pr": { post: Op<Ok<ThreadView>, Tid, never, { title?: string; body?: string; force?: boolean }> };
   "/api/threads/{tid}/accept": { post: Op<Ok<ThreadView>, Tid> };
   "/api/threads/{tid}/reject": { post: Op<Ok<ThreadView>, Tid, never, { reason: string }> };
-
 }

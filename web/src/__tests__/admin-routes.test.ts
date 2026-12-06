@@ -66,7 +66,7 @@ describe("admin routes", { timeout: 30_000 }, () => {
 });
 
 describe("settings sidebar", { timeout: 30_000 }, () => {
-  const SETTINGS = ["/projects", "/settings/team", "/settings/capabilities", "/settings/workflows", "/settings/nodes", "/settings/git", "/settings/servers", "/settings/storage", "/settings/memory", "/settings/appearance"];
+  const SETTINGS = ["/projects", "/settings/team", "/settings/capabilities", "/settings/workflows", "/settings/nodes", "/settings/git", "/settings/servers", "/settings/storage", "/settings/memory", "/settings/appearance", "/settings/notifications"];
   const mountNav = async (role: "admin" | "member") => {
     const { router } = await visit(role, "/settings/team");
     return mount(SettingsNav, { props: { me: user(role) }, global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }], router] as never[] } });

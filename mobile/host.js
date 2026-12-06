@@ -11,6 +11,7 @@
   var AUTH_KEY = "agentTeams.auth";
   var IDB_NAME = "agent-teams-cache";
   var plugins = (window.Capacitor || {}).Plugins || {};
+  var quiet = function () {};
 
   function server() {
     try {
@@ -87,7 +88,6 @@
   function haptic(kind) {
     var h = plugins.Haptics;
     if (!h) return;
-    var quiet = function () {};
     if (kind === "selection") {
       // A selection tick only sounds between selectionStart and selectionEnd.
       h.selectionStart()
@@ -131,7 +131,7 @@
 
   /** Status bar text for the page theme: light text on the dark theme. */
   function setTheme(theme) {
-    if (plugins.SystemBars) plugins.SystemBars.setStyle({ style: theme === "dark" ? "DARK" : "LIGHT" }).catch(function () {});
+    if (plugins.SystemBars) plugins.SystemBars.setStyle({ style: theme === "dark" ? "DARK" : "LIGHT" }).catch(quiet);
   }
 
   function changed() {
@@ -177,24 +177,258 @@
       // ignore
     }
     plugins.AgentTeamsDisplay.addListener("change", onAndroidDisplay);
-    plugins.AgentTeamsDisplay.get().then(onAndroidDisplay, function () {});
+    plugins.AgentTeamsDisplay.get().then(onAndroidDisplay, quiet);
   }
 
   /** Android's back button and back gesture (@capacitor/app): while subscribed the page decides (web/src/lib/edgeBack.ts). */
   function onBackButton(cb) {
-    if (!plugins.App) return function () {};
+    if (!plugins.App) return quiet;
     var sub = Promise.resolve(plugins.App.addListener("backButton", function () {
       cb();
     }));
     return function () {
       sub.then(function (s) {
         return s && s.remove();
-      }).catch(function () {});
+      }).catch(quiet);
     };
   }
 
   function exitApp() {
-    if (plugins.App) plugins.App.exitApp().catch(function () {});
+    if (plugins.App) plugins.App.exitApp().catch(quiet);
+  }
+
+  // Native push notifications (@capacitor/push-notifications + local AgentTeamsPush plugin on iOS).
+  var PUSH_REGISTER_TIMEOUT_MS = 15000;
+  var latestPushToken = null;
+  var tokenListeners = [];
+  var registrationWaiters = [];
+  var openListeners = [];
+  var pendingNotificationUrl = null;
+
+  function normalizePermission(receive) {
+    if (receive === "granted") return "granted";
+    if (receive === "denied") return "denied";
+    return "prompt";
+  }
+
+  function getApnsEnv() {
+    var ap = plugins.AgentTeamsPush;
+    if (!ap || typeof ap.getEnvironment !== "function") return Promise.resolve("production");
+    return Promise.resolve(ap.getEnvironment()).then(
+      function (res) {
+        return res && res.apnsEnv === "sandbox" ? "sandbox" : "production";
+      },
+      function () {
+        return "production";
+      },
+    );
+  }
+
+  function safeNotificationUrl(raw) {
+    if (typeof raw !== "string" || raw.charAt(0) !== "/") return null;
+    var second = raw.charAt(1);
+    if (second === "/" || second === "\\") return null;
+    if (/[\u0000-\u001f\u007f]/.test(raw)) return null;
+    return raw;
+  }
+
+  function handlePushRegistration(event) {
+    var tok = event && typeof event.value === "string" ? event.value : "";
+    if (!tok) return;
+    latestPushToken = tok;
+    var waiters = registrationWaiters.splice(0, registrationWaiters.length);
+    var subs = tokenListeners.slice();
+    if (!waiters.length && !subs.length) return;
+    getApnsEnv().then(function (apnsEnv) {
+      waiters.forEach(function (w) {
+        w.resolveToken(tok, apnsEnv);
+      });
+      subs.forEach(function (sub) {
+        if (sub.active) sub.cb({ token: tok, apnsEnv: apnsEnv });
+      });
+    });
+  }
+
+  function handlePushRegistrationError(event) {
+    var errMsg = (event && typeof event.error === "string" && event.error) || "Push registration failed";
+    var waiters = registrationWaiters.splice(0, registrationWaiters.length);
+    waiters.forEach(function (w) {
+      w.resolveError(errMsg);
+    });
+  }
+
+  function handleNotificationAction(event) {
+    if (event && event.actionId === "dismiss") return;
+    var url = safeNotificationUrl(event && event.notification && event.notification.data && event.notification.data.url);
+    if (!url) return;
+    if (!openListeners.length) {
+      pendingNotificationUrl = url;
+      return;
+    }
+    openListeners.slice().forEach(function (cb) {
+      cb(url);
+    });
+  }
+
+  if (plugins.PushNotifications) {
+    if (typeof plugins.PushNotifications.addListener === "function") {
+      plugins.PushNotifications.addListener("registration", handlePushRegistration);
+      plugins.PushNotifications.addListener("registrationError", handlePushRegistrationError);
+      plugins.PushNotifications.addListener("pushNotificationActionPerformed", handleNotificationAction);
+    }
+    if (typeof plugins.PushNotifications.checkPermissions === "function" && typeof plugins.PushNotifications.register === "function") {
+      Promise.resolve(plugins.PushNotifications.checkPermissions())
+        .then(function (res) {
+          if (res && normalizePermission(res.receive) === "granted") {
+            return plugins.PushNotifications.register();
+          }
+        })
+        .catch(quiet);
+    }
+  }
+
+  function pushStatus() {
+    var pn = plugins.PushNotifications;
+    if (!pn || typeof pn.checkPermissions !== "function") {
+      return Promise.resolve({ supported: false, permission: "denied" });
+    }
+    return Promise.all([Promise.resolve(pn.checkPermissions()), getApnsEnv()]).then(
+      function (pair) {
+        var perm = normalizePermission(pair[0] && pair[0].receive);
+        return { supported: true, permission: perm, apnsEnv: pair[1] };
+      },
+      function () {
+        return { supported: false, permission: "denied" };
+      },
+    );
+  }
+
+  function waitForPushRegistration(pn) {
+    return new Promise(function (resolve) {
+      var settled = false;
+      var timer = null;
+      var waiter = {
+        resolveToken: function (tok, apnsEnv) {
+          if (settled) return;
+          settled = true;
+          if (timer !== null && typeof clearTimeout === "function") clearTimeout(timer);
+          resolve({ permission: "granted", token: tok, apnsEnv: apnsEnv });
+        },
+        resolveError: function (errMsg) {
+          if (settled) return;
+          settled = true;
+          if (timer !== null && typeof clearTimeout === "function") clearTimeout(timer);
+          resolve({ permission: "granted", error: errMsg });
+        },
+      };
+      registrationWaiters.push(waiter);
+      if (typeof setTimeout === "function") {
+        timer = setTimeout(function () {
+          var idx = registrationWaiters.indexOf(waiter);
+          if (idx >= 0) registrationWaiters.splice(idx, 1);
+          if (latestPushToken) {
+            getApnsEnv().then(function (apnsEnv) {
+              waiter.resolveToken(latestPushToken, apnsEnv);
+            });
+            return;
+          }
+          waiter.resolveError("Push registration timed out");
+        }, PUSH_REGISTER_TIMEOUT_MS);
+      }
+      Promise.resolve(pn.register()).catch(function (err) {
+        var idx = registrationWaiters.indexOf(waiter);
+        if (idx >= 0) registrationWaiters.splice(idx, 1);
+        waiter.resolveError((err && err.message) || String(err));
+      });
+    });
+  }
+
+  function requestPushPermission() {
+    var pn = plugins.PushNotifications;
+    if (!pn || typeof pn.checkPermissions !== "function") {
+      return Promise.resolve({ permission: "denied" });
+    }
+    return Promise.resolve(pn.checkPermissions())
+      .then(function (status) {
+        var perm = normalizePermission(status && status.receive);
+        if (perm === "prompt") {
+          return Promise.resolve(pn.requestPermissions()).then(function (next) {
+            return normalizePermission(next && next.receive);
+          });
+        }
+        return perm;
+      })
+      .then(function (perm) {
+        if (perm !== "granted") return { permission: "denied" };
+        return waitForPushRegistration(pn);
+      })
+      .catch(function () {
+        return { permission: "denied" };
+      });
+  }
+
+  function onPushToken(cb) {
+    if (typeof cb !== "function") return quiet;
+    var sub = { cb: cb, active: true };
+    tokenListeners.push(sub);
+    if (latestPushToken) {
+      var cached = latestPushToken;
+      getApnsEnv().then(function (apnsEnv) {
+        if (sub.active) cb({ token: cached, apnsEnv: apnsEnv });
+      });
+    }
+    return function () {
+      sub.active = false;
+      var idx = tokenListeners.indexOf(sub);
+      if (idx >= 0) tokenListeners.splice(idx, 1);
+    };
+  }
+
+  function onNotificationOpen(cb) {
+    if (typeof cb !== "function") return quiet;
+    openListeners.push(cb);
+    if (pendingNotificationUrl !== null) {
+      var pending = pendingNotificationUrl;
+      pendingNotificationUrl = null;
+      cb(pending);
+    }
+    return function () {
+      var idx = openListeners.indexOf(cb);
+      if (idx >= 0) openListeners.splice(idx, 1);
+    };
+  }
+
+  function syncNotifications(opts) {
+    var o = opts || {};
+    var pn = plugins.PushNotifications;
+    var ap = plugins.AgentTeamsPush;
+    var dismissTag = typeof o.dismissTag === "string" && o.dismissTag ? o.dismissTag : "";
+    var hasBadge = typeof o.badge === "number" && isFinite(o.badge);
+    var badge = hasBadge ? Math.max(0, Math.floor(o.badge)) : null;
+    var clearAll = badge === 0;
+    var tasks = [];
+
+    if (clearAll && pn && typeof pn.removeAllDeliveredNotifications === "function") {
+      tasks.push(Promise.resolve(pn.removeAllDeliveredNotifications()).catch(quiet));
+    } else if (dismissTag && pn && typeof pn.getDeliveredNotifications === "function" && typeof pn.removeDeliveredNotifications === "function") {
+      tasks.push(
+        Promise.resolve(pn.getDeliveredNotifications())
+          .then(function (res) {
+            var list = res && Array.isArray(res.notifications) ? res.notifications : [];
+            var matched = list.filter(function (n) {
+              return Boolean(n && n.data && n.data.tag === dismissTag);
+            });
+            if (matched.length) return pn.removeDeliveredNotifications({ notifications: matched });
+          })
+          .catch(quiet),
+      );
+    }
+
+    if (badge !== null && ap && typeof ap.setBadge === "function") {
+      tasks.push(Promise.resolve(ap.setBadge({ count: badge })).catch(quiet));
+    }
+
+    return Promise.all(tasks).then(quiet);
   }
 
   window.agentTeamsHost = Object.freeze({
@@ -204,7 +438,9 @@
       return Promise.resolve({ server: s, token: a.token, ticket: a.ticket });
     },
     setAuth: function (auth) {
-      saveAuth(server(), auth || {});
+      var a = auth || {};
+      saveAuth(server(), a);
+      if (typeof a.token !== "string" || !a.token) return syncNotifications({ badge: 0 });
       return Promise.resolve();
     },
     probe: function (origin) {
@@ -226,12 +462,14 @@
       if (!next) return Promise.resolve();
       var previous = server();
       saveServer(next);
-      if (previous !== next) {
+      var switched = previous !== next;
+      if (switched) {
         saveAuth(null, null);
         clearSiteCache();
       }
-      var clear = previous && previous !== next && plugins.CapacitorCookies ? plugins.CapacitorCookies.clearCookies({ url: previous }) : Promise.resolve();
-      return clear.catch(function () {}).then(function () {
+      var clearCookies = previous && switched && plugins.CapacitorCookies ? Promise.resolve(plugins.CapacitorCookies.clearCookies({ url: previous })).catch(quiet) : Promise.resolve();
+      var clearPush = switched ? syncNotifications({ badge: 0 }) : Promise.resolve();
+      return Promise.all([clearCookies, clearPush]).then(function () {
         goApp();
       });
     },
@@ -253,6 +491,11 @@
     display: display,
     onBackButton: onBackButton,
     exitApp: exitApp,
+    pushStatus: pushStatus,
+    requestPushPermission: requestPushPermission,
+    onPushToken: onPushToken,
+    onNotificationOpen: onNotificationOpen,
+    syncNotifications: syncNotifications,
   });
 
   // The connect / settings / offline pages follow the system appearance (page.css: color-scheme light dark);

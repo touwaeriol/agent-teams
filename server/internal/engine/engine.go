@@ -27,6 +27,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/kv"
 	"github.com/touwaeriol/agent-teams/server/internal/memfiles"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
+	"github.com/touwaeriol/agent-teams/server/internal/notify"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 	"github.com/touwaeriol/agent-teams/server/internal/servergit"
 	"github.com/touwaeriol/agent-teams/server/internal/sshgw"
@@ -83,8 +84,10 @@ type Engine struct {
 	Timers    *timers.Runner
 	// Jobs are the background jobs (the admin console's 后台任务 page).
 	Jobs *jobs.Registry
-	GH   *ghops.GitHub
-	SSH  *sshgw.Gateway
+	// Notify sends the system notifications of what waits on the user (#135).
+	Notify *notify.Engine
+	GH     *ghops.GitHub
+	SSH    *sshgw.Gateway
 	// ServerGit installs and cleans up repository tokens on remote servers (server_git_access).
 	ServerGit *servergit.Service
 	FS        *userfs.Service
@@ -125,6 +128,9 @@ func New(d Deps) (*Engine, error) {
 		return nil, err
 	}
 	e.Timers = timers.New(cs, e.Orch, e.Jobs, d.Log)
+	e.Notify = notify.New(cs, d.Store, e.Jobs, vault, d.Log)
+	cs.Waiting = e.Notify.Sync
+	e.Tools.Notify = e.Notify
 	e.wireRuns()
 	e.Orch.Kick = e.Runs.Kick
 	e.Tools.Schedules = e.Timers
@@ -205,3 +211,6 @@ func (h *SSHHooks) ServersChanged(ctx context.Context, _ string, projectIDs []st
 
 // Hooks returns the platform.Hooks implementation.
 func (e *Engine) Hooks() *Hooks { return &Hooks{e: e} }
+
+// Logger is the engine's logger, for the HTTP layer's audit rows.
+func (e *Engine) Logger() *slog.Logger { return e.log }

@@ -1375,6 +1375,39 @@
       }
     },
     {
+      "name": "notify_user",
+      "input": "NotifyUserInput",
+      "result": null,
+      "tiers": [
+        "coordinator",
+        "lead"
+      ],
+      "blocking": [],
+      "requires": null,
+      "description": "Send a message in the conversation and trigger a system notification (iOS push, desktop OS notification, web notification) asking the user to reply to an open question or decision when a structured ask_user card is not suitable. Do NOT use for routine progress updates (use tell_user instead).",
+      "input_schema": {
+        "description": "Send a message in the conversation and trigger a system notification (iOS push, desktop OS notification, web notification) asking the user to reply to an open question or decision when a structured ask_user card is not suitable. Do NOT use for routine progress updates (use tell_user instead).",
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Message posted to the user in the conversation right away (shown as the caller's message, just like tell_user)."
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Short one-line summary for the system notification body; defaults to a truncated single-line excerpt of text."
+          }
+        }
+      }
+    },
+    {
       "name": "open_pr",
       "input": "OpenPrInput",
       "result": "OpenPrResult",

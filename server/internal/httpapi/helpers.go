@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
@@ -30,6 +31,10 @@ func (s *Server) rateLimit(ctx context.Context, key string, limit int, window ti
 
 // audit records an action; failures are logged, never returned.
 func (s *Server) audit(ctx context.Context, userID, action, targetType, targetID string, detail any) {
+	audit(ctx, s.store, s.log, userID, action, targetType, targetID, detail)
+}
+
+func audit(ctx context.Context, st *store.Store, log *slog.Logger, userID, action, targetType, targetID string, detail any) {
 	raw, _ := json.Marshal(detail)
 	if detail == nil {
 		raw = nil
@@ -44,8 +49,8 @@ func (s *Server) audit(ctx context.Context, userID, action, targetType, targetID
 	if ip != "" {
 		entry.IP = &ip
 	}
-	if err := s.store.Audit(ctx, entry); err != nil {
-		s.log.Warn("audit failed", "action", action, "err", err)
+	if err := st.Audit(ctx, entry); err != nil {
+		log.Warn("audit failed", "action", action, "err", err)
 	}
 }
 

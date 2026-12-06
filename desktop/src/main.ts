@@ -5,6 +5,7 @@ import {
   BrowserWindow,
   ClipboardItem,
   Menu,
+  Notification,
   app,
   clipboard,
   ipcMain,
@@ -27,8 +28,10 @@ import { copyImageFromPage } from "./copyImage";
 import { PROTOCOL, deepLinkToUrl, findDeepLink } from "./deeplink";
 import { isDevToolsShortcut, menuTemplate } from "./menu";
 import { canOpenExternal, classifyLink, isSameOrigin, staysInWindow } from "./navigation";
+import { createNotificationCenter, deviceId, normalizeBadgeCount, normalizeDevice, openAction, validateNotificationPayload } from "./notifications";
 import { CONNECT_PAGE, OFFLINE_PAGE, SETTINGS_PAGE, isLocalPage, showsOfflinePage } from "./offline";
 import { allowPermission } from "./permissions";
+import { jsonStore } from "./jsonStore";
 import { authStore, serverStore, settingsStore } from "./serverStore";
 import { servers } from "./servers";
 import { checkForUpdatesNow, installNow, startAutoUpdate, updateMode, updateStatus, updatesEnabled } from "./updater";
@@ -217,11 +220,39 @@ function showApp(url?: string) {
   mainWindow.focus();
 }
 
+/** Opens a site URL: in-app navigation (host:navigate) when the SPA is already loaded, else a page load. */
+function openSiteUrl(url: string) {
+  const action = openAction(url, mainWindow?.webContents.getURL(), uiOrigin());
+  if (action.kind === "load" || !mainWindow) return showApp(url);
+  mainWindow.webContents.send("host:navigate", action.path);
+  showApp();
+}
+
 const openDeepLink = (link: string | undefined) => {
   if (!appOrigin) return showApp();
   const url = link ? deepLinkToUrl(link, uiOrigin()) : null;
-  if (url) showApp(url);
+  if (url) openSiteUrl(url);
 };
+
+const deviceStore = jsonStore("notification-device.json", normalizeDevice);
+const notifications = createNotificationCenter(
+  { isSupported: () => Notification.isSupported(), create: (options) => new Notification(options) },
+  (path) => openSiteUrl(`${uiOrigin()}${path}`),
+);
+
+function setBadge(count: number) {
+  try {
+    app.setBadgeCount(count);
+  } catch {
+    // Not every platform has an app badge.
+  }
+}
+
+/** Signing out or changing server: nothing from the old account stays on screen. */
+function resetNotifications() {
+  notifications.clearAll();
+  setBadge(0);
+}
 
 function setupBundleProtocol() {
   protocol.handle(BUNDLE_SCHEME, (req) => {
@@ -272,6 +303,7 @@ async function openServer(target: unknown) {
   const previous = appOrigin;
   appOrigin = next;
   if (previous !== next) {
+    resetNotifications();
     authStore.save({ server: null, sealedToken: null, ticket: null });
     await session.defaultSession.clearStorageData({ origin: BUNDLE_ORIGIN }).catch(() => undefined);
     if (previous) await session.defaultSession.clearStorageData({ origin: previous }).catch(() => undefined);
@@ -298,6 +330,7 @@ function setupHost() {
     const a = (raw as { token?: unknown; ticket?: unknown } | null) ?? {};
     const tok = typeof a.token === "string" && a.token ? a.token : null;
     const tkt = typeof a.ticket === "string" && a.ticket ? a.ticket : null;
+    if (!tok) resetNotifications();
     if (!appOrigin || !tok) authStore.save({ server: null, sealedToken: null, ticket: null });
     else authStore.save({ server: appOrigin, sealedToken: sealToken(tok), ticket: tkt });
   });
@@ -320,6 +353,16 @@ function setupHost() {
       writePng: (png) => clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) })]),
     }),
   );
+  // Notifications and the badge (agentTeamsDesktop.showNotification …): only the bundled UI.
+  const handleSite = (channel: string, fn: (arg: unknown) => unknown) =>
+    ipcMain.handle(channel, (event: IpcMainInvokeEvent, arg: unknown) => {
+      if (!isSameOrigin(event.senderFrame?.url ?? "", uiOrigin())) throw new Error("not allowed");
+      return fn(arg);
+    });
+  handleSite("host:desktop-device-id", () => deviceId(deviceStore));
+  handleSite("host:notify-show", (p) => validateNotificationPayload(p, uiOrigin()) && notifications.show(p));
+  handleSite("host:notify-dismiss", (tag) => notifications.dismiss(tag));
+  handleSite("host:notify-badge", (count) => setBadge(normalizeBadgeCount(count)));
   ipcMain.on("host:context-target", (event, raw: unknown) => {
     const target = validateContextTarget(raw, event.senderFrame?.url ?? "", uiOrigin());
     if (!target) {
