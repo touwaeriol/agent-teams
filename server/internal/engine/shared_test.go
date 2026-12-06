@@ -77,3 +77,18 @@ func TestNoProjectStaff(t *testing.T) {
 		t.Fatalf("%d project members", n)
 	}
 }
+
+// TestNodeSessionsRuntime: the Nodes page's session list says which runtime each session runs.
+func TestNodeSessionsRuntime(t *testing.T) {
+	tm := sharedTeam(t)
+	tm.openThread(t, "Runtime", nil)
+	var nodeID string
+	if err := tm.w.e.Core.Pool.Gorm(tm.w.ctx).Raw(`SELECT id FROM at_nodes LIMIT 1`).Scan(&nodeID).Error; err != nil {
+		t.Fatal(err)
+	}
+	var list []store.NodeSession
+	tm.b.must(200, "GET", "/api/nodes/"+nodeID+"/sessions", nil, &list)
+	if len(list) != 1 || list[0].Employee != "lead-1" || list[0].Runtime != "claude" {
+		t.Fatalf("node sessions %+v", list)
+	}
+}
