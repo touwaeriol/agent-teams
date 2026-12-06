@@ -34,6 +34,8 @@ if (isHostPage) {
       setSettings: (s: unknown) => ipcRenderer.invoke("host:set-settings", s),
       checkForUpdates: () => ipcRenderer.invoke("host:check-updates"),
       installUpdate: () => ipcRenderer.invoke("host:install-update"),
+      // Only the status object reaches the page, never the IPC event.
+      onUpdateStatus: (fn: (status: unknown) => void) => void ipcRenderer.on("host:update-status", (_e, status: unknown) => fn(status)),
       openExternal: (url: string) => ipcRenderer.invoke("host:open-external", url),
     }),
   );

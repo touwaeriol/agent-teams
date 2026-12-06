@@ -2,7 +2,8 @@
 // automatic-update switch and a manual check. What the shell can do about updates comes from
 // host.getInfo().updates: "auto" (downloads and installs itself), "notify" (says there is a new
 // version and links to it), "store" (the app store updates it) or "none" (development build).
-// ?check=1 checks right away (the desktop menu's 检查更新…).
+// ?check=1 checks right away (the desktop menu's 检查更新…). With "auto" the desktop pushes the
+// background download (host.onUpdateStatus): progress, then 立即重启更新, or the error and 重试.
 (function () {
   "use strict";
   var T = window.AgentTeamsStrings;
@@ -20,16 +21,49 @@
     $("msg").textContent = text || "";
   }
 
+  /** Shows the progress bar, 立即重启更新 or 重试 for one download status (the others hidden). */
+  function show(parts) {
+    $("progress").hidden = !parts.progress;
+    $("restart").hidden = !parts.restart;
+    $("retry").hidden = !parts.retry;
+  }
+
+  var status = { state: "idle" };
+  var STATUS = {
+    idle: function () {
+      show({});
+    },
+    downloading: function (s) {
+      var p = s.progress;
+      say("warn", T.t("updateDownloading", { version: s.version }));
+      $("bar").value = p ? p.percent : 0;
+      $("progressText").textContent = p ? [T.t("downloadProgress", p)].concat(p.speed ? [p.speed] : []).join(" · ") : "";
+      show({ progress: true });
+    },
+    downloaded: function (s) {
+      say("warn", T.t("updateReady", { version: s.version }));
+      show({ restart: true });
+    },
+    failed: function (s) {
+      say("error", T.t("downloadFailed", { version: s.version, detail: s.message || "" }));
+      show({ retry: true });
+    },
+  };
+  function render(s) {
+    status = s && STATUS[s.state] ? s : { state: "idle" };
+    STATUS[status.state](status);
+  }
+
   var RESULTS = {
     latest: function () {
       say("", T.t("upToDate"));
     },
     available: function (r) {
-      var key = r.downloaded ? "updateReady" : r.downloading ? "updateDownloading" : "updateAvailable";
-      say("warn", T.t(key, { version: r.version }));
-      downloadUrl = r.downloading || r.downloaded ? "" : r.url || "";
+      // A build that installs follows the download itself (render); else link to the release page.
+      if (r.downloading || r.downloaded) return render(status);
+      say("warn", T.t("updateAvailable", { version: r.version }));
+      downloadUrl = r.url || "";
       $("download").hidden = !downloadUrl;
-      $("restart").hidden = !r.downloaded;
     },
     error: function (r) {
       say("error", T.t("updateFailed", { detail: r.message || "" }));
@@ -39,6 +73,7 @@
   async function check() {
     $("check").disabled = true;
     $("download").hidden = true;
+    show({});
     say("", T.t("checking"));
     try {
       var r = await host.checkForUpdates();
@@ -62,6 +97,8 @@
     $("check").hidden = !checks;
     $("autoRow").hidden = !checks;
     if (!checks) return;
+    if (host.onUpdateStatus) host.onUpdateStatus(render);
+    if (info.status && info.status.state !== "idle") render(info.status);
     $("auto").checked = (await host.getSettings()).autoUpdate !== false;
     if (new URLSearchParams(location.search).has("check")) check();
   }
@@ -80,6 +117,7 @@
   $("restart").addEventListener("click", function () {
     host.installUpdate();
   });
+  $("retry").addEventListener("click", check);
   $("auto").addEventListener("change", function () {
     host.setSettings({ autoUpdate: $("auto").checked });
   });
