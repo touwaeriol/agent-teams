@@ -485,6 +485,8 @@ Antigravity（`source: "antigravity_permission"`）：`tool_name` 按 ACP ToolCa
 
 每个仓库一个作业。带 `unchanged_against` 时守护进程先同步镜像，HEAD 在这些分支（不存在的忽略）之外没有提交就不推送，回 `git.result {job_id, ok: true, unchanged: true, head_sha}`：员工没改这个仓库。
 
+子代理 run 的分支推送带 `commit_dirty: true`：守护进程推送前先 `git add -A`（未跟踪文件也算，遵守 .gitignore 和 info/exclude），有改动就做一个平台提交「（平台）自动保存未提交的改动」（身份用检出里配置的，没有就用员工的 gitIdentity），结果带 `autosaved: <文件数>`；工作区干净时什么都不做。自动提交失败只记日志，照常推送已有的提交。
+
 平台替员工推送分支走这个作业（`push_branch`、run 交付结果前的自动推送，architecture.md §8.1；员工也可以用自己的令牌直接 `git push` 非保护分支）。守护进程校验 `refspec` 的目标必须是 `refs/heads/thread/<thread_no>/<employee>`（`employee` 可以是 `agent/a<n>`，子代理 run 的分支）、不带 `+`（不强推，除非 body 里 `force_with_lease: "<sha>"`，只用于冲突修复后的成员分支）；用 `cred.request {job_id, purpose:"push"}` 取只对这一次作业有效的写令牌，经 `GIT_ASKPASS` 只传给这一个 `git push --no-verify` 子进程。结果 `git.result {job_id, ok, head_sha, error_code?}`，`error_code`：`rejected_non_ff|workflow_permission|auth_failed|refspec_not_allowed`。
 
 ### 7.4 `git.cleanup`（键：`job_id`）
