@@ -198,13 +198,19 @@ func TestSystemNotifications(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen = len(tm.notes(t))
-	tm.inTx(t, func(tx *core.Tx) error { _, err := core.SetThreadStatus(tm.w.ctx, tx, tm.thread.ID, "review", ""); return err })
+	tm.inTx(t, func(tx *core.Tx) error {
+		_, err := core.SetThreadStatus(tm.w.ctx, tx, tm.thread.ID, "review", "")
+		return err
+	})
 	n = tm.nextNote(t, seen, notify.OpSend)
 	if n.Kind != notify.KindAcceptance || n.Body != "PR 已就绪，等你验收合并" || !strings.HasSuffix(n.URL, "?card=review") {
 		t.Fatalf("acceptance %+v", n)
 	}
 	seen = len(tm.notes(t))
-	tm.inTx(t, func(tx *core.Tx) error { _, err := core.SetThreadStatus(tm.w.ctx, tx, tm.thread.ID, "running", ""); return err })
+	tm.inTx(t, func(tx *core.Tx) error {
+		_, err := core.SetThreadStatus(tm.w.ctx, tx, tm.thread.ID, "running", "")
+		return err
+	})
 	tm.nextNote(t, seen, notify.OpDismiss)
 
 	// A muted project: the card waits (resolved later) but raises nothing.
