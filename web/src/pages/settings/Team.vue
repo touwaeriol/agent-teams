@@ -16,7 +16,7 @@ import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import Loading from "@/components/common/Loading.vue";
 import Spinner from "@/components/common/Spinner.vue";
 import ApplyRoleServers from "@/components/app/servers/ApplyRoleServers.vue";
-import NavBar from "@/components/shell/NavBar.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { agentFieldErrors } from "@/lib/agents";
 import { fromPreset, LEVEL, newRole, roleErrors, roleProblems, sortRoles } from "@/lib/roles";
 import PresetMenu from "./team/PresetMenu.vue";
@@ -72,8 +72,8 @@ const PILL = "rounded-full px-2.5 py-1";
 </script>
 
 <template>
-  <NavBar :title="$t('团队岗位')" />
-  <Loading v-if="!draft" class="h-full" />
+  <ScrollPage :title="$t('团队岗位')">
+  <Loading v-if="!draft" class="flex-1" />
   <main v-else class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex flex-wrap items-end justify-between gap-3">
@@ -108,7 +108,7 @@ const PILL = "rounded-full px-2.5 py-1";
       <Callout v-if="dirty && problems.length > 0" tone="warn">{{ problems.join("；") }}</Callout>
       <Callout v-if="errors.other.length > 0" tone="bad" role="alert" data-save-errors>{{ errors.other.join("；") }}</Callout>
       <YamlEditor v-if="yaml" />
-      <div v-else class="grid gap-3.5 lg:grid-cols-2">
+      <div v-else class="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
         <RoleCard
           v-for="(r, i) in draft"
           :key="r.id || `new-${i}`"
@@ -135,4 +135,5 @@ const PILL = "rounded-full px-2.5 py-1";
     </div>
     <ConfirmAction v-model:open="asking" :title="$t('放弃未保存的更改？')" :description="$t('岗位的改动还没有保存，离开这个页面就没了。')" :confirm-label="$t('放弃更改')" @confirm="discard(); leave()" />
   </main>
+  </ScrollPage>
 </template>

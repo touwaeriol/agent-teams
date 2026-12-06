@@ -45,7 +45,7 @@ const open = (no: number) => void router.push(threadPath(props.pid, no));
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col" :data-overview="variant">
+  <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" :data-overview="variant">
     <header v-if="variant === 'pane'" class="flex h-14 shrink-0 items-center gap-1 px-2">
       <RouterLink to="/projects" :aria-label="$t('项目')" class="tap-area flex h-10 min-w-10 items-center justify-center text-[17px] text-primary active:opacity-50">
         <ArrowLeft v-if="android" class="size-6" :stroke-width="2" />
@@ -65,7 +65,7 @@ const open = (no: number) => void router.push(threadPath(props.pid, no));
       <PanelList :pid="pid" :threads="threads.data.value ?? []" :loading="threads.isLoading.value" :user-id="me.data.value?.id ?? 'anon'" sheet :selected="selected" :active="active && tab === 'threads'" @open="open" @library="tab = 'library'" />
     </div>
     <LibraryBrowser v-if="libraryMounted" v-show="tab === 'library'" :pid="pid" variant="sheet" :search="librarySearch" :active="active && tab === 'library'" />
-    <div v-if="schedulesMounted" v-show="tab === 'schedules'" class="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2">
+    <div v-if="schedulesMounted" v-show="tab === 'schedules'" class="scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-4 pb-6 pt-2">
       <SchedulesPanel :pid="pid" :active="active && tab === 'schedules'" />
     </div>
   </div>

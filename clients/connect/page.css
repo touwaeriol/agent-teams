@@ -1,9 +1,9 @@
 :root { color-scheme: light dark; --accent: #3b4258; --accent-hover: #2c3243; --muted: rgba(127, 127, 127, 0.18); --danger: #d64545; --warn: #b7791f;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans", "Malgun Gothic", "Microsoft YaHei", sans-serif; }
 * { box-sizing: border-box; }
-html { height: 100%; overflow: hidden; }
+html { height: 100%; overflow: hidden; overscroll-behavior: none; }
 /* body is the scroller: the iOS app turns the WebView's own scrolling off (no rubber-band drag of the page). */
-body { margin: 0; height: 100%; overflow-y: auto; display: flex; background: Canvas; color: CanvasText;
+body { margin: 0; height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior: none; display: flex; background: Canvas; color: CanvasText;
   padding: env(safe-area-inset-top) 16px max(env(safe-area-inset-bottom), var(--keyboard-inset, 0px)); }
 main { width: 100%; max-width: 420px; padding: 32px 0; margin: auto; }
 .center { text-align: center; }

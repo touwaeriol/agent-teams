@@ -32,7 +32,7 @@ const open = (i: InboxItem) => (i.kind === "question" ? (openKey.value = i.key) 
 </script>
 
 <template>
-  <PullToRefresh :refresh="refresh" class="pb-6">
+  <PullToRefresh :refresh="refresh" class="flex flex-1 flex-col pb-6">
     <Loading v-if="loading && items.length === 0" class="py-16" />
     <GroupedList v-else :header="items.length ? $t('等你处理 · {n}', { n: items.length }) : $t('等你处理')" :footer="$t('所有项目里等你做决定的事，处理完自动消失。')">
       <ListRow v-for="i in items" :key="i.key" :title="title(i)" :subtitle="subtitle(i)" :inset="68" chevron data-testid="inbox-row" @click="open(i)">

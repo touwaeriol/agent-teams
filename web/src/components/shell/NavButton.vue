@@ -22,7 +22,7 @@ const ANDROID = "tap-area flex size-10 shrink-0 items-center justify-center roun
     v-if="back.show.value"
     type="button"
     :aria-label="back.label.value"
-    :class="cn(platform === 'ios' ? IOS : platform === 'android' ? ANDROID : ROUND_BUTTON, $props.class, 'hidden single:flex')"
+    :class="cn(platform === 'ios' ? IOS : platform === 'android' ? ANDROID : ROUND_BUTTON, 'hidden single:flex', $props.class)"
     data-back-button
     @click="back.go"
   >

@@ -36,9 +36,10 @@ describe("keyboardBox with the app shell's keyboard", () => {
   it("Android (the WebView shrank, innerHeight too) keeps all of it", () => {
     expect(keyboardBox(500, vv(500), android(352))).toEqual({ top: 0, height: 500 });
   });
-  it("follows a panned visual viewport (offsetTop > 0)", () => {
-    expect(keyboardBox(852, vv(852, 60), ios(336))).toEqual({ top: 60, height: 516 });
-    expect(keyboardBox(852, vv(400, 60), ios(336))).toEqual({ top: 60, height: 400 });
+  it("pins top to 0 for an overlay keyboard (iOS app) and follows offsetTop when non-overlay", () => {
+    expect(keyboardBox(852, vv(852, 60), ios(336))).toEqual({ top: 0, height: 516 });
+    expect(keyboardBox(852, vv(400, 60), ios(336))).toEqual({ top: 0, height: 400 });
+    expect(keyboardBox(500, vv(440, 60), android(352))).toEqual({ top: 60, height: 440 });
   });
   it("is null once the shell says the keyboard is down, whatever the visual viewport says", () => {
     expect(keyboardBox(852, vv(400), android(0))).toBeNull();

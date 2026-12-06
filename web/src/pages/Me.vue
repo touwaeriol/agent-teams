@@ -16,7 +16,7 @@ import GroupedList from "@/components/common/GroupedList.vue";
 import ListRow from "@/components/common/ListRow.vue";
 import LanguageMenu from "@/components/app/language/LanguageMenu.vue";
 import SwitchServerButton from "@/components/app/shell/SwitchServerButton.vue";
-import NavBar from "@/components/shell/NavBar.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { useNavMode } from "@/components/shell/nav";
 import { settingsGroups, TILE } from "@/components/shell/settingsPages";
 import { summarizeNodes } from "@/components/shell/nodes";
@@ -50,8 +50,7 @@ const logout = useAction(() => auth.logout(), { onSuccess: () => qc.setQueryData
 </script>
 
 <template>
-  <div>
-    <NavBar :title="$t('我的')" large />
+  <ScrollPage :title="$t('我的')" large>
     <main class="px-4 pb-24 pt-4 single:pt-0 sm:px-8 sm:pt-10">
       <div v-if="user && single" class="-mx-4 flex flex-col pt-2" data-me-list>
         <GroupedList>
@@ -82,7 +81,7 @@ const logout = useAction(() => auth.logout(), { onSuccess: () => qc.setQueryData
         <div class="mt-3.5 flex items-center gap-3 rounded-2xl border bg-panel p-3.5">
           <Initial :name="name" bg="#F4E3D7" fg="#A24E1E" :size="48" round />
           <span class="flex min-w-0 flex-1 flex-col">
-            <b class="text-base">{{ name }}</b>
+            <b class="truncate text-base">{{ name }}</b>
             <span class="truncate text-[13px] text-muted-foreground">{{ user.role === "admin" ? $t("管理员") : $t("成员") }} · {{ user.email }}</span>
           </span>
           <SwitchServerButton />
@@ -101,8 +100,8 @@ const logout = useAction(() => auth.logout(), { onSuccess: () => qc.setQueryData
           <h2 class="mx-1 mb-2 mt-5 text-[13px] font-semibold text-muted-foreground">{{ $t("客户端（只存在这台设备上）") }}</h2>
           <div class="overflow-hidden rounded-2xl border bg-panel">
             <button type="button" class="flex min-h-[56px] w-full items-center justify-between gap-3 border-b border-[#F0EEE9] px-3.5 text-left text-[15px]" @click="client.switchServer()">
-              <span>{{ $t("服务器") }}</span>
-              <span class="text-right text-[13px] leading-[17px] text-muted-foreground">{{ host }}<br /><span class="text-[#2F6FEB]">{{ $t("更换") }} ›</span></span>
+              <span class="shrink-0">{{ $t("服务器") }}</span>
+              <span class="min-w-0 truncate text-right text-[13px] leading-[17px] text-muted-foreground">{{ host }}<br /><span class="text-[#2F6FEB]">{{ $t("更换") }} ›</span></span>
             </button>
             <button type="button" class="flex h-[50px] w-full items-center justify-between gap-3 px-3.5 text-left text-[15px]" @click="client.openSettings()">
               <span>{{ $t("更新与版本") }}</span>
@@ -115,5 +114,5 @@ const logout = useAction(() => auth.logout(), { onSuccess: () => qc.setQueryData
         <button type="button" class="mt-5 h-12 rounded-2xl border bg-panel text-[15px] text-[#C4322B] disabled:opacity-60" :disabled="logout.isPending.value" @click="logout.mutate()">{{ $t("退出登录") }}</button>
       </div>
     </main>
-  </div>
+  </ScrollPage>
 </template>

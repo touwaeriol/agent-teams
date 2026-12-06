@@ -38,24 +38,24 @@ const external = computed(() => (hosted.value ? files.data.value?.entry_url : sa
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col bg-[#ECEAE5] dark:bg-background">
+  <div class="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#ECEAE5] dark:bg-background">
     <header class="flex min-h-[52px] shrink-0 flex-wrap items-center gap-x-2.5 gap-y-2.5 border-b bg-panel px-4 py-2 sm:gap-x-4">
       <NavButton />
       <BackLink :fallback="`/projects/${pid}/deliverables`" :aria-label="$t('返回')" class="flex size-9 items-center justify-center rounded-lg hover:bg-raised">
         <ArrowLeft class="size-[18px]" :stroke-width="1.8" />
       </BackLink>
-      <span v-bind="ctxDeliverable(pid, item.id)" class="flex min-w-0 flex-[1_1_260px] flex-col">
+      <span v-bind="ctxDeliverable(pid, item.id)" class="flex min-w-0 flex-[1_1_180px] flex-col">
         <span class="truncate font-semibold">{{ item.title }} · {{ label }}</span>
         <span class="truncate text-xs text-muted-foreground">{{ sub }}</span>
       </span>
-      <span class="flex flex-wrap items-center gap-1.5">
+      <span class="flex min-w-0 flex-wrap items-center gap-1.5">
         <VersionPicker v-if="hosted && files.data.value" :files="files.data.value" :thread-no="item.thread_no" @pick="(v) => (version = v)" />
         <el-button tag="a" size="small" :href="external" target="_blank" rel="noreferrer noopener" class="!ml-0">{{ $t("新窗口打开") }} <ExternalLink /></el-button>
         <el-button type="primary" size="small" class="!ml-0" :disabled="!thread || approve.isPending.value" @click="approve.mutate()">{{ $t("通过，按这个做") }}</el-button>
       </span>
     </header>
-    <div data-viewer-body class="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-      <section :aria-label="$t('内容')" class="flex min-w-0 shrink-0 p-4 sm:px-12 sm:py-10 lg:min-h-0 lg:flex-1 lg:overflow-auto">
+    <div data-viewer-body class="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-y-contain lg:flex-row lg:overflow-hidden">
+      <section :aria-label="$t('内容')" class="flex min-w-0 shrink-0 p-4 sm:px-12 sm:py-10 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:overscroll-contain">
         <HostedContent v-if="hosted" :title="item.title" :files="files.data.value" :loading="files.isLoading.value" :failed="files.isError.value" />
         <LinkFrame v-else :item="item" />
       </section>

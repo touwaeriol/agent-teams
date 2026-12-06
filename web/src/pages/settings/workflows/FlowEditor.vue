@@ -182,7 +182,7 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
 
 <template>
   <div class="relative h-[max(520px,calc(100vh-380px))] supports-[height:100dvh]:h-[max(520px,calc(100dvh-380px))] overflow-hidden rounded-xl border bg-background">
-    <div class="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2">
+    <div class="absolute inset-x-3 top-3 z-10 flex flex-wrap items-center gap-2">
       <el-button size="small" @click="addStep"><Plus class="mr-1 size-3.5" />{{ $t("添加步骤") }}</el-button>
       <el-button size="small" @click="tidy"><Wand2 class="mr-1 size-3.5" />{{ $t("自动排列") }}</el-button>
       <el-radio-group :model-value="dir" size="small" :aria-label="$t('布局方向')" @update:model-value="(v) => turn(v as FlowDirection)">
@@ -226,7 +226,7 @@ const stepName = (id: string) => steps.value.find((s) => s.id === id)?.name ?? i
 
     <aside
       v-if="step || edge"
-      class="absolute inset-y-3 right-3 z-10 flex w-[min(320px,calc(100%-1.5rem))] flex-col gap-3 overflow-y-auto rounded-xl border bg-panel p-4 shadow-lg"
+      class="absolute inset-y-3 right-3 z-10 flex w-[min(320px,calc(100%-1.5rem))] flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-y-contain rounded-xl border bg-panel p-4 shadow-lg"
     >
       <template v-if="step">
         <div class="flex items-center justify-between gap-1">

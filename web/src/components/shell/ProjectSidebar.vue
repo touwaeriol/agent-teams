@@ -224,7 +224,7 @@ function openSchedules() {
       </button>
     </div>
 
-    <div class="scroll-thin flex-1 overflow-y-auto px-3 pt-1 max-md:pb-20 md:pb-3">
+    <div class="scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 pt-1 max-md:pb-20 md:pb-3">
       <div v-if="!hasQuery" class="flex flex-col gap-0.5">
         <div class="group relative">
           <SideLink to="/projects" @navigate="nav">

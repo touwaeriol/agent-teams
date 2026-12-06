@@ -134,13 +134,12 @@
     --bad: 0 100% 78%;
   }
   * { @apply border-border; }
-  html, body { overscroll-behavior-y: none; }
-  html, body { height: 100%; }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   /* The app box is the visible viewport: 100dvh (follows the mobile URL bar; 100vh where dvh is
      unknown), and while the keyboard is up exactly the part above it (--vv-top / --vv-height from
      lib/visualViewport.ts), so a composer at the bottom stays visible and nothing jumps.
      contain:layout makes it the containing block of the app's own position:fixed sheets too. */
-  #app { position: fixed; inset-inline: 0; top: var(--vv-top, 0px); height: var(--vv-height, 100vh); overflow-y: auto; contain: layout; }
+  #app { position: fixed; inset-inline: 0; top: var(--vv-top, 0px); height: var(--vv-height, 100vh); overflow: hidden; overscroll-behavior: none; contain: layout; }
   @supports (height: 100dvh) { #app { height: var(--vv-height, 100dvh); } }
   /* iOS app: the Keyboard plugin reports the keyboard as its animation starts, so the box follows it with the
      keyboard's own timing (≈ UIKit's keyboard curve) instead of jumping ahead and leaving a gap; only while the keyboard

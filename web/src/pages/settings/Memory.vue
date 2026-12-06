@@ -4,12 +4,12 @@
 // shared/.memory/ that employees can edit too.
 import { $t } from "@/i18n";
 import Panel from "@/components/common/Panel.vue";
-import NavBar from "@/components/shell/NavBar.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import MemoryFileList from "@/components/memory/MemoryFileList.vue";
 </script>
 
 <template>
-  <NavBar :title="$t('我的记忆')" />
+  <ScrollPage :title="$t('我的记忆')">
   <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex items-start gap-1">
@@ -23,4 +23,5 @@ import MemoryFileList from "@/components/memory/MemoryFileList.vue";
       </Panel>
     </div>
   </main>
+  </ScrollPage>
 </template>

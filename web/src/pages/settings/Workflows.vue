@@ -15,7 +15,7 @@ import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Field from "@/components/common/Field.vue";
 import Loading from "@/components/common/Loading.vue";
-import NavBar from "@/components/shell/NavBar.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { cn } from "@/lib/utils";
 import FlowEditor from "./workflows/FlowEditor.vue";
 import TemplateDialog from "./workflows/TemplateDialog.vue";
@@ -106,7 +106,7 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
 </script>
 
 <template>
-  <NavBar :title="$t('工作流程')" />
+  <ScrollPage :title="$t('工作流程')">
   <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex flex-wrap items-start gap-3">
@@ -133,10 +133,10 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
           <div
             v-for="f in flows"
             :key="f.id"
-            :class="cn('flex h-9 items-center gap-2 rounded-lg border pl-3 pr-2 text-[13px]', current?.id === f.id ? 'border-brand bg-brand/10' : 'bg-panel hover:bg-accent/60')"
+            :class="cn('flex h-9 max-w-full items-center gap-2 rounded-lg border pl-3 pr-2 text-[13px]', current?.id === f.id ? 'border-brand bg-brand/10' : 'bg-panel hover:bg-accent/60')"
           >
-            <button type="button" :aria-pressed="current?.id === f.id" :class="cn('flex items-center gap-1.5', current?.id === f.id && 'font-medium')" @click="open(f)">
-              {{ f.name }}<span class="text-xs font-normal text-muted-foreground">{{ $t("{n} 步", { n: (f.steps ?? []).length }) }}</span>
+            <button type="button" :aria-pressed="current?.id === f.id" :class="cn('flex min-w-0 items-center gap-1.5', current?.id === f.id && 'font-medium')" @click="open(f)">
+              <span class="truncate">{{ f.name }}</span><span class="shrink-0 text-xs font-normal text-muted-foreground">{{ $t("{n} 步", { n: (f.steps ?? []).length }) }}</span>
             </button>
             <el-switch
               size="small"
@@ -203,4 +203,5 @@ const unlabeled = computed(() => (current.value ? unlabeledBranches(current.valu
     </div>
     <TemplateDialog v-model:open="picking" :flows="flows" @use="startNew" @blank="startNew(blankDraft())" @added="onAdded" />
   </main>
+  </ScrollPage>
 </template>

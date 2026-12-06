@@ -60,11 +60,3 @@ public class AgentTeamsPushPlugin: CAPPlugin, CAPBridgedPlugin {
         #endif
     }
 }
-
-@objc(BridgeViewController)
-class BridgeViewController: CAPBridgeViewController {
-    override func capacitorDidLoad() {
-        super.capacitorDidLoad()
-        bridge?.registerPluginInstance(AgentTeamsPushPlugin())
-    }
-}

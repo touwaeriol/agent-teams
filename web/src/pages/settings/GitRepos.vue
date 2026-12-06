@@ -11,7 +11,7 @@ import type { GitCredentialView, GitRepoView } from "@/api/views";
 import Callout from "@/components/common/Callout.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
-import NavBar from "@/components/shell/NavBar.vue";
+import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { useFlash } from "@/lib/flash";
 import ConnectionCard from "./github/ConnectionCard.vue";
 import GitHubMark from "./github/GitHubMark.vue";
@@ -46,7 +46,7 @@ function openCredential(c: GitCredentialView) {
 </script>
 
 <template>
-  <NavBar :title="$t('Git 仓库')" />
+  <ScrollPage :title="$t('Git 仓库')">
   <main class="at-settings px-4 pb-14 pt-4 sm:px-8 sm:pt-8">
     <div class="flex w-full flex-col gap-5">
       <header class="flex flex-wrap items-end justify-between gap-3">
@@ -58,7 +58,7 @@ function openCredential(c: GitCredentialView) {
             </p>
           </div>
         </div>
-        <span class="flex gap-2 [&>.el-button]:!ml-0">
+        <span class="flex flex-wrap gap-2 [&>.el-button]:!ml-0">
           <el-button v-if="installUrl" tag="a" :href="installUrl" class="h-[38px]"><GitHubMark /> {{ $t("连接 GitHub") }}</el-button>
           <el-button type="primary" class="h-[38px]" @click="openRepo(null)">{{ $t("添加仓库") }}</el-button>
         </span>
@@ -95,4 +95,5 @@ function openCredential(c: GitCredentialView) {
     <AddRepoDialog v-model:open="dialog" :repo="editing" :credentials="credList" />
     <CredentialDialog v-model:open="credDialog" :credential="replacing" />
   </main>
+  </ScrollPage>
 </template>

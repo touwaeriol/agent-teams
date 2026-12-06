@@ -28,7 +28,7 @@ const onSend = (text: string, ids: string[]) => add.mutateAsync({ text, ids });
       <span class="font-semibold">{{ $t("批注 · {itemsCount}", { itemsCount: items.length }) }}</span>
       <span class="text-xs text-muted-foreground">{{ $t("批注会转给 {to}", { to }) }}</span>
     </span>
-    <div data-comment-list class="flex flex-col gap-3.5 lg:-mx-[18px] lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-[18px]">
+    <div data-comment-list class="flex flex-col gap-3.5 lg:-mx-[18px] lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-y-contain lg:px-[18px]">
       <p v-if="items.length === 0" class="text-[13px] leading-6 text-muted-foreground">{{ $t("看完写下意见，会直接发给 {to}，回复在讨论串里。", { to }) }}</p>
       <div v-for="(c, i) in items" :key="c.id" class="flex flex-col gap-1.5 rounded-[10px] border bg-background px-3 py-2.5">
         <span class="flex items-center gap-2 text-xs text-muted-foreground">

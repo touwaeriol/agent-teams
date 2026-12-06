@@ -1,7 +1,7 @@
 // The large title of a phone page (#107 design §4 大标题收缩): it scrolls away with the content; as it passes under the
 // bar the bar's small title fades in and the bar turns frosted. Pulled down at the top it grows a little.
 // Driven by the scroll container's scroll events, read once per frame (no scroll-driven animations: iOS 15).
-import { onBeforeUnmount, onMounted, ref, type Ref } from "vue";
+import { ref, watch, type Ref } from "vue";
 
 /** How far the content scrolls before the small title is fully in (about the large title's height). */
 export const COLLAPSE_PX = 40;
@@ -22,25 +22,39 @@ export function largeTitleAt(top: number): LargeTitleState {
   };
 }
 
-/** The scroll offset of the scroll container around `anchor` (the shell's [data-scroller]), at most once a frame. */
-export function useScrollTop(anchor: Ref<HTMLElement | null>, enabled: () => boolean): Ref<number> {
+/** The scroll offset of the scroll container around `anchor` ([data-page-scroller], else [data-scroller]), at most once a frame. */
+export function useScrollTop(
+  anchor: Ref<HTMLElement | null>,
+  enabled: () => boolean,
+  target?: () => HTMLElement | null | undefined,
+): Ref<number> {
   const top = ref(0);
-  let scroller: HTMLElement | null = null;
   let frame = 0;
-  const read = () => {
-    frame = 0;
-    top.value = scroller?.scrollTop ?? 0;
-  };
-  const onScroll = () => (frame ||= requestAnimationFrame(read));
-  onMounted(() => {
-    if (!enabled()) return;
-    scroller = anchor.value?.closest<HTMLElement>("[data-scroller]") ?? null;
-    scroller?.addEventListener("scroll", onScroll, { passive: true });
-    read();
-  });
-  onBeforeUnmount(() => {
-    scroller?.removeEventListener("scroll", onScroll);
-    cancelAnimationFrame(frame);
-  });
+  watch(
+    [enabled, anchor, () => target?.()] as const,
+    ([on, el, explicit], _prev, onCleanup) => {
+      if (!on) return;
+      const scroller =
+        explicit ??
+        el?.closest<HTMLElement>("[data-page-scroller]") ??
+        el?.parentElement?.querySelector<HTMLElement>(":scope > [data-page-scroller]") ??
+        el?.closest<HTMLElement>("[data-scroller]") ??
+        null;
+      if (!scroller) return;
+      const read = () => {
+        frame = 0;
+        top.value = scroller.scrollTop;
+      };
+      const onScroll = () => (frame ||= requestAnimationFrame(read));
+      scroller.addEventListener("scroll", onScroll, { passive: true });
+      read();
+      onCleanup(() => {
+        scroller.removeEventListener("scroll", onScroll);
+        cancelAnimationFrame(frame);
+        frame = 0;
+      });
+    },
+    { immediate: true, flush: "post" },
+  );
   return top;
 }
