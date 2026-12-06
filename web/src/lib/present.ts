@@ -33,7 +33,7 @@ export interface Look {
   icon?: "check" | "resolved";
 }
 
-export type ThreadKind = "wait" | "doing" | "queued" | "review" | "paused" | "done" | "failed" | "archived" | "finished" | "resolved";
+export type ThreadKind = "wait" | "doing" | "idle" | "queued" | "review" | "paused" | "done" | "failed" | "archived" | "finished" | "resolved";
 
 const KIND_OF: Record<PhaseId, ThreadKind> = {
   archived: "archived",
@@ -42,13 +42,15 @@ const KIND_OF: Record<PhaseId, ThreadKind> = {
   reminded: "wait",
   acceptance: "review",
   asking: "wait",
-  replied: "wait",
+  idle: "idle",
   finished: "finished",
   resolved: "resolved",
   queued: "queued",
   working: "doing",
   tasks: "doing",
   runs: "doing",
+  merging: "doing",
+  scheduled: "doing",
   reading: "doing",
   lead_queued: "queued",
   lead_waiting: "doing",
@@ -60,14 +62,15 @@ const KIND_OF: Record<PhaseId, ThreadKind> = {
 
 /**
  * A thread's state for marks, chips and the overview / coordinator cards: threadPhase's, the same
- * one the panel list and the open thread use (an open card or approval, a fired reminder, or the
- * lead having replied with nothing left going all make it 等你处理).
+ * one the panel list and the open thread use (an open card or approval, a fired reminder, or a
+ * down lead make it 等你处理).
  */
 export const threadKind = (t: PhaseInput): ThreadKind => KIND_OF[threadPhase(t).id];
 
 export const THREAD_LOOK: Record<ThreadKind, Look> = {
   wait: { tone: INK.wait, label: $t("等你处理") },
   doing: { tone: INK.doing, label: $t("进行中"), spin: true },
+  idle: { tone: INK.gray, label: $t("等组长收尾") },
   queued: { tone: INK.gray, label: $t("排队中") },
   review: { tone: INK.review, label: $t("待验收") },
   paused: { tone: INK.gray, label: $t("已暂停") },

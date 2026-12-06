@@ -120,7 +120,7 @@ func TestRuntimeStatusHoldsUntilLoggedIn(t *testing.T) {
 	var tv core.ThreadView
 	eventually(t, "thread phase names the reason", func() bool {
 		b.must(200, "GET", "/api/threads/"+thread.ID, nil, &tv)
-		return strings.Contains(core.PhaseOf(tv, 0).Note, "没有已登录 Claude Code")
+		return strings.Contains(core.PhaseOf(tv).Note, "没有已登录 Claude Code")
 	})
 	b.must(202, "POST", "/api/conversations/"+thread.ID+"/messages", map[string]string{"content": "顺便加个测试"}, nil)
 	eventually(t, "message joins the hold", func() bool {

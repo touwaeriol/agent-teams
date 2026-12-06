@@ -177,7 +177,7 @@ describe("in-progress marks spin", () => {
   it("spins the thread mark and status chip only while the thread is in progress", () => {
     const busy = thread(1, { status: "running", counts: { ...thread(1).counts, tasks_open: 1 } });
     expect(spins(ThreadMark, { thread: busy })).toBe(true);
-    // The lead replied and nothing else is going: 等你处理, not a spinner.
+    // The lead ended its round and nothing else is going: 等组长收尾, not a spinner.
     expect(spins(ThreadMark, { thread: thread(1, { status: "running", lead_last: { text: "好了", at: "" } }) })).toBe(false);
     expect(spins(ThreadMark, { thread: thread(2, { status: "queued" }) })).toBe(false);
     const look = threadLook(busy);

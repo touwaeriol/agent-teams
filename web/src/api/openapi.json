@@ -9417,12 +9417,22 @@
             "format": "int64",
             "type": "integer"
           },
+          "merges_open": {
+            "description": "Merge queue entries still running or waiting on CI (queued, merging or ci_running)",
+            "format": "int64",
+            "type": "integer"
+          },
           "questions_open": {
             "format": "int64",
             "type": "integer"
           },
           "runs_open": {
             "description": "Sub-agent runs not in a final state (queued, starting, running or interrupted)",
+            "format": "int64",
+            "type": "integer"
+          },
+          "schedules_open": {
+            "description": "Active, enabled schedules targeting the thread's lead",
             "format": "int64",
             "type": "integer"
           },
@@ -9452,6 +9462,8 @@
           "tasks_done",
           "tasks_open",
           "runs_open",
+          "schedules_open",
+          "merges_open",
           "main_total",
           "main_done",
           "deliverables"

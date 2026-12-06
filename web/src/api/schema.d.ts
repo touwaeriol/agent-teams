@@ -5712,6 +5712,11 @@ export interface components {
             main_done: number;
             /** Format: int64 */
             main_total: number;
+            /**
+             * Format: int64
+             * @description Merge queue entries still running or waiting on CI (queued, merging or ci_running)
+             */
+            merges_open: number;
             /** Format: int64 */
             questions_open: number;
             /**
@@ -5719,6 +5724,11 @@ export interface components {
              * @description Sub-agent runs not in a final state (queued, starting, running or interrupted)
              */
             runs_open: number;
+            /**
+             * Format: int64
+             * @description Active, enabled schedules targeting the thread's lead
+             */
+            schedules_open: number;
             /** Format: int64 */
             tasks_done: number;
             /**

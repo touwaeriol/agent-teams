@@ -200,8 +200,8 @@ func TestChecksPassedOnlyRemind(t *testing.T) {
 	lead.expectSend("（平台）[Thread #1 · 可以收尾]")
 	v := c.stays(t, "review", 2500*time.Millisecond) // past FinishEscalate: still review
 	c.reminded(t, 1)
-	if v.FinishReadyAt == nil || core.PhaseOf(v, 0).ID != "finishing" {
-		t.Fatalf("ready not shown: %v %+v", v.FinishReadyAt, core.PhaseOf(v, 0))
+	if v.FinishReadyAt == nil || core.PhaseOf(v).ID != "finishing" {
+		t.Fatalf("ready not shown: %v %+v", v.FinishReadyAt, core.PhaseOf(v))
 	}
 	escalated := func() int { return countMessages(t, c.w, "", "[Thread #1 · Acc · 等组长收尾]%") }
 	eventually(t, "coordinator told", func() bool { return escalated() > 0 })
