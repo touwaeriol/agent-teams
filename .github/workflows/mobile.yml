@@ -9,12 +9,11 @@
 #
 # Secrets for TestFlight (Settings → Secrets and variables → Actions):
 #   APPLE_TEAM_ID            10-character team ID
-#   ASC_API_KEY_ID           App Store Connect API key ID (role App Manager or higher)
+#   ASC_API_KEY_ID           App Store Connect API key ID (role App Manager or higher; fetches profile + uploads)
 #   ASC_API_ISSUER_ID        its issuer ID
 #   ASC_API_KEY_P8           the AuthKey_<id>.p8 file's text
 #   IOS_DIST_P12             Apple Distribution certificate + key, .p12 as base64
 #   IOS_DIST_P12_PASSWORD    its password
-#   IOS_PROVISION_PROFILE    App Store provisioning profile for ai.prophey.agentteams, base64
 
 name: Mobile
 
@@ -118,9 +117,8 @@ jobs:
           ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
           IOS_DIST_P12: ${{ secrets.IOS_DIST_P12 }}
           IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
-          IOS_PROVISION_PROFILE: ${{ secrets.IOS_PROVISION_PROFILE }}
         run: |
-          for v in APPLE_TEAM_ID ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_P8 IOS_DIST_P12 IOS_DIST_P12_PASSWORD IOS_PROVISION_PROFILE; do
+          for v in APPLE_TEAM_ID ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_P8 IOS_DIST_P12 IOS_DIST_P12_PASSWORD; do
             [ -n "${!v}" ] || { echo "::error::secret $v is not set"; exit 1; }
           done
           keychain="$RUNNER_TEMP/signing.keychain-db"
@@ -135,7 +133,7 @@ jobs:
           security find-identity -v -p codesigning "$keychain"
 
           profile="$RUNNER_TEMP/profile.mobileprovision"
-          printf '%s' "$IOS_PROVISION_PROFILE" | base64 --decode > "$profile"
+          node scripts/fetch-ios-profile.mjs "$profile"
           security cms -D -i "$profile" > "$RUNNER_TEMP/profile.plist"
           uuid=$(/usr/libexec/PlistBuddy -c 'Print UUID' "$RUNNER_TEMP/profile.plist")
           name=$(/usr/libexec/PlistBuddy -c 'Print Name' "$RUNNER_TEMP/profile.plist")
