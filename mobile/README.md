@@ -60,10 +60,9 @@ npm run ios           # 打开 Xcode
 | Secret | 内容 |
 | --- | --- |
 | `APPLE_TEAM_ID` | 10 位团队 ID |
-| `ASC_API_KEY_ID`、`ASC_API_ISSUER_ID` | App Store Connect API 密钥（团队密钥，App Manager 或以上）的 Key ID、Issuer ID |
+| `ASC_API_KEY_ID`、`ASC_API_ISSUER_ID` | App Store Connect API 密钥（团队密钥，App Manager 或以上，用于拉取描述文件与上传 TestFlight）的 Key ID、Issuer ID |
 | `ASC_API_KEY_P8` | `AuthKey_<id>.p8` 的全文 |
 | `IOS_DIST_P12`、`IOS_DIST_P12_PASSWORD` | Apple Distribution 证书 + 私钥的 .p12（base64）和密码 |
-| `IOS_PROVISION_PROFILE` | `ai.prophey.agentteams` 的 App Store 描述文件（base64），名字随意，CI 从文件里读 |
 
 没有 Mac 时用 openssl（Git Bash 或 Linux）做证书：私钥和 CSR → 后台上传 CSR 下载 .cer → 合成 .p12。Developer ID Application（桌面版，Secrets `MAC_CSC_LINK`）可以用同一个 CSR：
 
@@ -77,6 +76,6 @@ openssl pkcs12 -export -inkey signing.key -in distribution.pem -out ios-dist.p12
 base64 -w0 ios-dist.p12   # → IOS_DIST_P12
 ```
 
-推送通知：Apple Developer 里这个 App ID 要勾上 `Push Notifications`，勾完重新生成描述文件并更新 `IOS_PROVISION_PROFILE`，否则带 `aps-environment` 的包签不过或收不到推送。服务端的 APNs `.p8` 密钥（Team ID、Key ID、Bundle ID）在网页「管理后台 → 平台设置」里配置。
+推送通知：Apple Developer 里这个 App ID（`ai.prophey.agentteams`）已开启 `Push Notifications`；CI 构建时通过 App Store Connect API 按名称 `"Agent Teams App Store"` 自动下载当前有效的 `IOS_APP_STORE` 描述文件，后续若变更 App ID 能力只需在后台重建同名描述文件，无需手动更新 Secret。服务端的 APNs `.p8` 密钥（Team ID、Key ID、Bundle ID）在网页「管理后台 → 平台设置」里配置。
 
 App Store Connect 里要先建好这个 Bundle ID 的 App 记录，否则上传报找不到 App。Info.plist 写了 `ITSAppUsesNonExemptEncryption = false`（只用系统 HTTPS），TestFlight 不再每个 build 问出口合规。
