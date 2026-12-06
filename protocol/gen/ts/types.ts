@@ -4433,6 +4433,22 @@ export interface MessageThreadInput {
   attachments?: AttachmentIds;
 }
 /**
+ * Send a message in the conversation and trigger a system notification (iOS push, desktop OS notification, web notification) asking the user to reply to an open question or decision when a structured ask_user card is not suitable. Do NOT use for routine progress updates (use tell_user instead).
+ *
+ * This interface was referenced by `Envelope`'s JSON-Schema
+ * via the `definition` "NotifyUserInput".
+ */
+export interface NotifyUserInput {
+  /**
+   * Message posted to the user in the conversation right away (shown as the caller's message, just like tell_user).
+   */
+  text: string;
+  /**
+   * Short one-line summary for the system notification body; defaults to a truncated single-line excerpt of text.
+   */
+  summary?: string;
+}
+/**
  * This interface was referenced by `Envelope`'s JSON-Schema
  * via the `definition` "OpenPrResult".
  */

@@ -162,6 +162,7 @@ export interface ToolInputs {
   message_agent: T.MessageAgentInput;
   message_coordinator: T.MessageCoordinatorInput;
   message_thread: T.MessageThreadInput;
+  notify_user: T.NotifyUserInput;
   open_pr: T.OpenPrInput;
   open_subthread: T.OpenSubthreadInput;
   open_thread: T.OpenThreadInput;
@@ -214,6 +215,7 @@ export interface ToolResults {
   message_agent: T.MessageAgentResult;
   message_coordinator: unknown;
   message_thread: unknown;
+  notify_user: unknown;
   open_pr: T.OpenPrResult;
   open_subthread: T.OpenSubthreadResult;
   open_thread: T.OpenThreadResult;
@@ -406,6 +408,13 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     requires: null,
     description: "Send a message to another thread's lead. As the coordinator: a finished thread is reopened, an archived one refuses. As a lead: any thread of the project except your own; a finished thread is reopened only when it is your subthread; the reply comes back as \"[Message from thread #n ...]\". Write only what the other lead needs; do not reply just to acknowledge. At most 20 messages an hour between two threads.",
     input_schema: {"description":"Send a message to another thread's lead. As the coordinator: a finished thread is reopened, an archived one refuses. As a lead: any thread of the project except your own; a finished thread is reopened only when it is your subthread; the reply comes back as \"[Message from thread #n ...]\". Write only what the other lead needs; do not reply just to acknowledge. At most 20 messages an hour between two threads.","type":"object","required":["no","text"],"additionalProperties":false,"properties":{"no":{"description":"Thread number inside the project (#12).","type":"integer","minimum":1},"text":{"type":"string","minLength":1},"attachments":{"description":"Attachments to hand over with this message or task (ids from a message's attachment block, at most 20; duplicates are dropped). They must belong to this project. The recipient's daemon downloads them into its .attachments/ folder.","type":"array","maxItems":20,"items":{"description":"Attachment id (img_…), as listed in a message's [附件]/[Attachments] block.","type":"string","pattern":"^img_[0-9A-Za-z]{1,60}$"}}}},
+  },
+  notify_user: {
+    tiers: ["coordinator","lead"],
+    blocking: [],
+    requires: null,
+    description: "Send a message in the conversation and trigger a system notification (iOS push, desktop OS notification, web notification) asking the user to reply to an open question or decision when a structured ask_user card is not suitable. Do NOT use for routine progress updates (use tell_user instead).",
+    input_schema: {"description":"Send a message in the conversation and trigger a system notification (iOS push, desktop OS notification, web notification) asking the user to reply to an open question or decision when a structured ask_user card is not suitable. Do NOT use for routine progress updates (use tell_user instead).","type":"object","required":["text"],"additionalProperties":false,"properties":{"text":{"type":"string","minLength":1,"maxLength":4000,"description":"Message posted to the user in the conversation right away (shown as the caller's message, just like tell_user)."},"summary":{"type":"string","maxLength":200,"description":"Short one-line summary for the system notification body; defaults to a truncated single-line excerpt of text."}}},
   },
   open_pr: {
     tiers: ["lead"],
