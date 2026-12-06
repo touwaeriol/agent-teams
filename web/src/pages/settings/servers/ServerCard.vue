@@ -12,7 +12,8 @@ import ServerTestPanel from "@/components/app/servers/ServerTestPanel.vue";
 import ConfirmAction from "@/components/common/ConfirmAction.vue";
 import Spinner from "@/components/common/Spinner.vue";
 import { toggleSkill } from "@/lib/roles";
-import { AUTH_LABEL, endpoint, roleReason, serverRoleOptions } from "@/lib/servers";
+import { grantNotes } from "@/lib/roleRisk";
+import { AUTH_LABEL, endpoint, serverRoleOptions } from "@/lib/servers";
 import { timeAgo } from "@/lib/utils";
 import ServerAudit from "./ServerAudit.vue";
 
@@ -31,6 +32,7 @@ const reset = useAction(() => serverActions.resetHostKey(props.server.id), {
 });
 const roles = useRoles();
 const roleOptions = computed(() => serverRoleOptions(roles.data.value?.roles ?? [], props.server.roles ?? []));
+const notes = computed(() => grantNotes(roles.data.value?.roles ?? [], props.server.roles ?? []));
 // Changes the role templates only; projects follow on 更新所有项目的服务器权限.
 const setRoles = useAction((list: string[]) => serverActions.setRoles(props.server.id, list), { invalidate: [keys.servers, keys.roles] });
 const toggleRole = (role: string) => setRoles.mutate(toggleSkill(props.server.roles, role));
@@ -85,12 +87,13 @@ const remove = useAction(() => serverActions.remove(props.server.id), { invalida
       </div>
       <div class="flex gap-2 sm:col-span-2" data-server-roles>
         <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("能访问的岗位") }}</dt>
-        <dd class="flex flex-wrap gap-x-4 gap-y-1">
-          <el-tooltip v-for="o in roleOptions" :key="o.role" :content="roleReason(o)" :disabled="o.grantable" placement="top">
-            <span :data-role="o.role">
-              <el-checkbox :model-value="o.on" :disabled="!o.grantable || setRoles.isPending.value" @update:model-value="toggleRole(o.role)">{{ o.title }}</el-checkbox>
+        <dd class="flex flex-col gap-1">
+          <span class="flex flex-wrap gap-x-4 gap-y-1">
+            <span v-for="o in roleOptions" :key="o.role" :data-role="o.role">
+              <el-checkbox :model-value="o.on" :disabled="setRoles.isPending.value" @update:model-value="toggleRole(o.role)">{{ o.title }}</el-checkbox>
             </span>
-          </el-tooltip>
+          </span>
+          <span v-for="n in notes" :key="n" class="text-xs text-warn" data-grant-note>{{ n }}</span>
         </dd>
       </div>
     </dl>

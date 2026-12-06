@@ -39,7 +39,7 @@ const fallsBackToAll = (g: ToolGroup) => g.info.builtin_tools !== "none" && valu
     </div>
     <span class="text-xs leading-[18px] text-muted-foreground" data-mode-hint>{{ MODE_HINT[value.mode] }}</span>
     <span v-if="fixedToolLimits(d)" class="rounded-lg bg-[hsl(var(--warn)/0.12)] px-2.5 py-2 text-xs leading-[19px] text-[hsl(var(--warn))]" data-fixed-limits>
-      {{ $t("只读/统筹的固定限制优先，勾选写工具无效。") }}
+      {{ $t("只读或只用平台工具的限制优先，勾选写工具无效。") }}
     </span>
     <template v-if="value.mode !== 'all'">
       <div v-for="g in groups" :key="g.info.id" class="flex flex-col gap-1.5" :data-tool-group="g.info.id">

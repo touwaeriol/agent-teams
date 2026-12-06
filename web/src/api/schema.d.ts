@@ -5105,6 +5105,8 @@ export interface components {
              * @enum {string}
              */
             permission_mode?: "bypass" | "ask";
+            /** @description Platform tools only: no built-in file or command tools, no repository credentials (the coordinator's default). Omitted: false */
+            platform_only?: boolean | null;
             /** @description Read-only role (reviewers): never writes, never pushes. Omitted: false */
             read_only?: boolean | null;
             role: string;

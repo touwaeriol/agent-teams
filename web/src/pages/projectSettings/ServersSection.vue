@@ -1,16 +1,18 @@
 <script setup lang="ts">
 // 环境 → 服务器: which of the user's servers this project uses, and per server which roles' employees
-// may reach it. The coordinator, the lead and read-only roles cannot be ticked (the server refuses
-// them too). Every tick saves at once (PUT replaces the project's whole list).
+// may reach it; every role can be ticked, ticked roles that cannot run ssh or are built-in get a note
+// (their read-only / platform-only switches come from the role templates). Every tick saves at once
+// (PUT replaces the project's whole list).
 import { $t } from "@/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { servers as serverActions } from "@/api/actions";
 import { useQueryClient } from "@tanstack/vue-query";
 import { useAction } from "@/api/mutations";
-import { keys, useProjectServers } from "@/api/queries";
+import { keys, useProjectServers, useRoles } from "@/api/queries";
 import Loading from "@/components/common/Loading.vue";
-import { endpoint, grantableOnly, roleReason, toggleRole, toggleServer, type Grant } from "@/lib/servers";
+import { grantNotes } from "@/lib/roleRisk";
+import { endpoint, knownRolesOnly, toggleRole, toggleServer, type Grant } from "@/lib/servers";
 import Heading from "./Heading.vue";
 import ServerAuditSection from "./ServerAuditSection.vue";
 
@@ -19,6 +21,8 @@ const view = useProjectServers(() => props.projectId);
 const grants = computed<Grant[]>(() => (view.data.value?.servers ?? []).map((x) => ({ server_id: x.server.id, roles: [...x.roles] })));
 const grantOf = (id: string) => grants.value.find((g) => g.server_id === id);
 const roles = computed(() => view.data.value?.roles ?? []);
+const templates = useRoles();
+const notesOf = (g: Grant | undefined) => grantNotes(roles.value.map((r) => (templates.data.value?.roles ?? []).find((t) => t.role === r.role) ?? r), g?.roles ?? []);
 // The PUT answers with the new view: it goes straight into the cache, so the next tick builds on
 // it rather than on a stale GET (two quick ticks must not undo each other). Ticking is disabled
 // while a save or a refetch is in flight.
@@ -28,7 +32,7 @@ const put = useAction((list: Grant[]) => serverActions.setProjectServers(props.p
   onSuccess: (data) => queryClient.setQueryData(keys.projectServers(props.projectId), data),
 });
 const busy = computed(() => put.isPending.value || view.isFetching.value);
-const save = (list: Grant[]) => !busy.value && put.mutate(grantableOnly(list, roles.value));
+const save = (list: Grant[]) => !busy.value && put.mutate(knownRolesOnly(list, roles.value));
 </script>
 
 <template>
@@ -53,20 +57,18 @@ const save = (list: Grant[]) => !busy.value && put.mutate(grantableOnly(list, ro
       <div v-if="grantOf(s.id)" class="flex flex-col gap-1.5 pl-6">
         <span class="text-xs text-muted-foreground">{{ $t("能访问的岗位") }}</span>
         <div class="flex flex-wrap gap-x-4 gap-y-1">
-          <el-tooltip v-for="r in roles" :key="r.role" :content="roleReason(r)" :disabled="r.grantable" placement="top">
-            <span :data-role="r.role" :data-grantable="r.grantable">
-              <el-checkbox
-                :model-value="grantOf(s.id)?.roles.includes(r.role)"
-                :disabled="!r.grantable || busy"
-                @update:model-value="(v) => save(toggleRole(grants, s.id, r.role, Boolean(v)))"
-              >
-                {{ r.title || r.role }}<span class="ml-1 font-mono text-xs text-muted-foreground">{{ r.role }}</span>
-              </el-checkbox>
-            </span>
-          </el-tooltip>
+          <span v-for="r in roles" :key="r.role" :data-role="r.role">
+            <el-checkbox
+              :model-value="grantOf(s.id)?.roles.includes(r.role)"
+              :disabled="busy"
+              @update:model-value="(v) => save(toggleRole(grants, s.id, r.role, Boolean(v)))"
+            >
+              {{ r.title || r.role }}<span class="ml-1 font-mono text-xs text-muted-foreground">{{ r.role }}</span>
+            </el-checkbox>
+          </span>
         </div>
         <span v-if="grantOf(s.id)?.roles.length === 0" class="text-xs text-warn">{{ $t("还没勾选岗位：现在谁都连不上它。") }}</span>
-        <span class="text-xs leading-5 text-muted-foreground">{{ $t("统筹不拿服务器凭证；组长和审查、决策这类只读岗位的会话不能执行 ssh，所以不能勾选。") }}</span>
+        <span v-for="n in notesOf(grantOf(s.id))" :key="n" class="text-xs text-warn" data-grant-note>{{ n }}</span>
       </div>
     </div>
     <ServerAuditSection :project-id="projectId" :servers="view.data.value?.servers.map((x) => x.server) ?? []" />

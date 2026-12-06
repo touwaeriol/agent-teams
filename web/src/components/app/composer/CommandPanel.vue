@@ -98,7 +98,7 @@ const loading = computed(
       </template>
       <p v-if="!runtimeSpec(skills.runtime).slashCommands" class="text-muted-foreground">{{ $t("{label} 员工没有斜杠技能。", { label: runtimeSpec(skills.runtime).label }) }}</p>
       <p v-else-if="skills.commands.length === 0" class="text-muted-foreground">
-        {{ skills.tier === "coordinator" ? $t("项目统筹不带技能。") : $t("{employee} 的岗位没有配置技能。", { employee: skills.employee }) }}
+        {{ $t("{employee} 的岗位没有配置技能。", { employee: skills.employee }) }}
       </p>
       <template v-else>
         <p class="mb-1.5 text-xs text-muted-foreground">

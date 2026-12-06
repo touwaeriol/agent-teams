@@ -94,10 +94,8 @@ export function serverRoutes(state, { json, fail, body, roles, projects }) {
     servers: (S.projectServers[pid] ?? []).map((x) => ({ server: view(find(x.server_id)), roles: [...x.roles].sort() }))
       .filter((x) => x.server).sort((a, b) => a.server.name.localeCompare(b.server.name)),
     available: S.servers.map(view).sort((a, b) => a.name.localeCompare(b.name)),
-    roles: roles().map((r) => {
-      const reason = r.tier === "coordinator" ? "coordinator" : r.tier === "lead" ? "lead" : r.read_only ? "read_only" : "";
-      return { role: r.role, title: r.title, tier: r.tier, grantable: !reason, ...(reason ? { reason } : {}) };
-    }),
+    // Every existing role can be granted (grantable kept for older clients).
+    roles: roles().map((r) => ({ role: r.role, title: r.title, tier: r.tier, grantable: true })),
   });
   const auditPage = (rows, url) => {
     const kind = url.searchParams.get("kind");
@@ -177,8 +175,7 @@ export function serverRoutes(state, { json, fail, body, roles, projects }) {
       for (const x of b.servers ?? []) {
         if (!find(x.server_id)) return fail(res, 404, "没有这台服务器", "not_found");
         for (const role of x.roles ?? []) {
-          const r = view0.roles.find((y) => y.role === role);
-          if (!r || !r.grantable) return fail(res, 422, `这个岗位不能使用远程服务器：${role}`, "role_not_grantable");
+          if (!view0.roles.some((y) => y.role === role)) return fail(res, 422, `这个岗位不能使用远程服务器：${role}`, "role_not_grantable");
         }
       }
       S.projectServers[pid] = (b.servers ?? []).map((x) => ({ server_id: x.server_id, roles: [...new Set(x.roles ?? [])] }));

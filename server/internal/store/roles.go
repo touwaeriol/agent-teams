@@ -51,6 +51,7 @@ type Role struct {
 	PermissionMode  string            `json:"permission_mode,omitempty" enum:"bypass,ask" doc:"bypass (default): members run without permission prompts on any node; ask: every non-read tool asks (lead or user, per the project's approval routing). Ignored for the coordinator, the lead and read-only roles"`
 	CanDelegate     bool              `json:"can_delegate"`
 	ReadOnly        *bool             `json:"read_only,omitempty" nullable:"true" doc:"Read-only role (reviewers): never writes, never pushes. Omitted: false"`
+	PlatformOnly    *bool             `json:"platform_only,omitempty" nullable:"true" doc:"Platform tools only: no built-in file or command tools, no repository credentials (the coordinator's default). Omitted: false"`
 	AllowedTools    []string          `json:"allowed_tools" gorm:"serializer:pgtext"`
 	DisallowedTools []string          `json:"disallowed_tools" gorm:"serializer:pgtext"`
 	BuiltinTools    BuiltinTools      `json:"builtin_tools" required:"false" gorm:"serializer:jsonb" doc:"Which of the runtime's built-in tools the role's writing sessions get (all: every one; allow: only tools; deny: all but tools). The coordinator and read-only sessions keep their fixed tool sets. Omitted on PUT: all"`
@@ -137,6 +138,9 @@ func (s *Store) Roles(ctx context.Context, userID string) ([]Role, error) {
 		if out[i].ReadOnly == nil {
 			out[i].ReadOnly = new(bool)
 		}
+		if out[i].PlatformOnly == nil {
+			out[i].PlatformOnly = new(bool)
+		}
 	}
 	return out, err
 }
@@ -155,7 +159,7 @@ func (s *Store) ReplaceRoles(ctx context.Context, userID string, roles []Role) e
 		return err
 	}
 	// Park kept rows on unique placeholder keys so renames and tier swaps cannot collide mid-way.
-	park := map[string]any{"role": gorm.Expr("'~' || id"), "tier": "member", "runtime": runtimes.Claude, "read_only": false}
+	park := map[string]any{"role": gorm.Expr("'~' || id"), "tier": "member", "runtime": runtimes.Claude, "read_only": false, "platform_only": false}
 	if err := templates().Where("id = ANY(?)", keep).Updates(park).Error; err != nil {
 		return err
 	}
@@ -171,7 +175,7 @@ func roleColumns(r *Role) map[string]any {
 	return map[string]any{"tier": r.Tier, "role": r.Role, "title": r.Title, "agents": agentsJSON(r.Agents), "runtime": r.Runtime, "runtimes": TextArray(r.Runtimes), "models": modelsJSON(r.Models), "count": r.Count,
 		"node_ids": TextArray(r.NodeIDs), "description": r.Description, "instructions": r.Instructions,
 		"model": r.Model, "effort": r.Effort, "permission_mode": r.PermissionMode, "can_delegate": r.CanDelegate,
-		"read_only": r.ReadOnly != nil && *r.ReadOnly, "allowed_tools": TextArray(r.AllowedTools),
+		"read_only": r.ReadOnly != nil && *r.ReadOnly, "platform_only": r.PlatformOnly != nil && *r.PlatformOnly, "allowed_tools": TextArray(r.AllowedTools),
 		"disallowed_tools": TextArray(r.DisallowedTools), "builtin_tools": r.BuiltinTools.Normalized(), "sandbox": r.Sandbox, "max_turns": r.MaxTurns,
 		"task_kinds": TextArray(r.TaskKinds), "look": r.Look, "sort": r.Sort, "skills": TextArray(r.Skills),
 		"mcp_servers": TextArray(r.McpServers), "servers": TextArray(r.Servers), "hidden_commands": TextArray(r.HiddenCommands), "commands": commandsJSON(r.Commands),
