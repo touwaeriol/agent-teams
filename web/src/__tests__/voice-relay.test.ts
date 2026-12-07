@@ -372,7 +372,7 @@ describe("mic menu", () => {
     { code: "zh", name: "中文", zh: "中文" },
     { code: "en", name: "English", zh: "英语" },
   ];
-  const mountMenu = (devices: MediaDeviceInfo[], deviceId: string) => {
+  const mountMenu = (devices: MediaDeviceInfo[], deviceId: string, list = languages) => {
     const listeners: (() => void)[] = [];
     Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
@@ -383,7 +383,7 @@ describe("mic menu", () => {
       },
     });
     const w = mount(VoiceMenu, {
-      props: { prefs: { deviceId, language: "auto", pushToTalk: false }, languages, shortcut: "Alt+M" },
+      props: { prefs: { deviceId, language: "auto", pushToTalk: false }, languages: list, shortcut: "Alt+M" },
       global: { plugins: [ElementPlus] },
     });
     return { w, listeners };
@@ -437,6 +437,13 @@ describe("mic menu", () => {
     await options[0].trigger("click");
     expect(w.emitted("change")?.at(-1)).toEqual([{ language: "en" }]);
     expect(w.find("[data-testid=voice-language-row]").exists()).toBe(true);
+  });
+
+  it("hides the language row when the provider lists no languages (it detects them itself)", async () => {
+    const { w } = mountMenu(chrome, "", []);
+    await flushPromises();
+    expect(w.find("[data-testid=voice-language-row]").exists()).toBe(false);
+    expect(w.find("[data-testid=voice-ptt-row]").exists()).toBe(true);
   });
 });
 

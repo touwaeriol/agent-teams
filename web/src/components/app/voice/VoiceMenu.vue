@@ -99,12 +99,15 @@ const label = "px-2.5 pb-1 pt-1.5 text-xs text-muted-foreground";
       </p>
       <p v-if="micNote" class="px-2.5 py-1 text-xs text-muted-foreground">{{ micNote }}</p>
 
-      <div class="mx-1 my-1 border-t" />
-      <button type="button" :class="row" aria-haspopup="true" data-testid="voice-language-row" @click="openLanguages">
-        <span class="flex-1">{{ $t("语言") }}</span>
-        <span class="truncate text-[13px] text-muted-foreground">{{ language }}</span>
-        <ChevronRight class="size-4 shrink-0 text-muted-foreground" />
-      </button>
+      <!-- No languages: the provider only detects the language itself (豆包), nothing to pick. -->
+      <template v-if="languages.length">
+        <div class="mx-1 my-1 border-t" />
+        <button type="button" :class="row" aria-haspopup="true" data-testid="voice-language-row" @click="openLanguages">
+          <span class="flex-1">{{ $t("语言") }}</span>
+          <span class="truncate text-[13px] text-muted-foreground">{{ language }}</span>
+          <ChevronRight class="size-4 shrink-0 text-muted-foreground" />
+        </button>
+      </template>
 
       <div class="mx-1 my-1 border-t" />
       <!-- Only the switch itself changes the mode (a click anywhere on the row used to flip it unnoticed). -->
