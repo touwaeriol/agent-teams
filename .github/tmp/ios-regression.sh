@@ -33,7 +33,7 @@ drag() { # x y1 y2 name: holds the finger at y2 while the screenshot is taken
   cliclick "dd:$(at "$1" "$2")" "w:100" "dm:$(at "$1" $(( ($2+$3)/2 )))" "w:100" "dm:$(at "$1" "$3")" "w:400"
   shot "$4-dragging"; cliclick "du:$(at "$1" "$3")"; sleep 1; shot "$4-released"
 }
-typ() { printf %s "$1" | pbcopy; cliclick "kd:cmd" "t:v" "ku:cmd"; sleep 1; }  # Simulator types the Mac pasteboard
+typ() { osascript -e "tell application \"System Events\" to keystroke \"$1\""; sleep 1; }
 key() { cliclick "kp:$1"; sleep "${2:-1}"; }
 
 xcrun simctl launch "$udid" ai.prophey.agentteams; sleep 10
