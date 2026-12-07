@@ -96,6 +96,8 @@ func (s *Server) registerAdmin(api huma.API) {
 		Summary: "Create an account (works with registration closed)", Tags: tags, DefaultStatus: 201}, s.adminCreateUser)
 	huma.Register(api, huma.Operation{OperationID: "admin-update-user", Method: "PATCH", Path: "/api/admin/users/{id}", Tags: tags}, s.adminUpdateUser)
 	huma.Register(api, huma.Operation{OperationID: "admin-delete-user", Method: "DELETE", Path: "/api/admin/users/{id}", Tags: tags, DefaultStatus: 204}, s.adminDeleteUser)
+	huma.Register(api, huma.Operation{OperationID: "admin-reject-deletion", Method: "DELETE", Path: "/api/admin/users/{id}/deletion-request",
+		Summary: "Reject a user's account deletion request", Tags: tags, DefaultStatus: 204}, s.adminRejectDeletion)
 	huma.Register(api, huma.Operation{OperationID: "admin-reset-password", Method: "POST", Path: "/api/admin/users/{id}/password-reset", Tags: tags}, s.adminResetPassword)
 	huma.Register(api, huma.Operation{OperationID: "admin-get-settings", Method: "GET", Path: "/api/admin/settings", Tags: tags}, s.adminGetSettings)
 	huma.Register(api, huma.Operation{OperationID: "admin-save-settings", Method: "PUT", Path: "/api/admin/settings", Tags: tags}, s.adminSaveSettings)
@@ -248,21 +250,39 @@ func (s *Server) adminDeleteUser(ctx context.Context, in *userIDInput) (*struct{
 	if _, err := s.store.UserByID(ctx, in.ID); err != nil {
 		return nil, storeErr(err, "没有这个用户")
 	}
-	// The folder first: when it is being switched on the deletion is refused before anything else
-	// happened to the account.
-	if err := s.hooks.UserDeleting(ctx, in.ID); err != nil {
-		return nil, failErr(http.StatusConflict, "folder_busy", err)
-	}
-	s.cutOff(ctx, in.ID)
-	// Grouping rules first: if deleting the row then fails, a retry finishes the job and no
-	// rule outlives its user.
-	if err := s.authz.forget(in.ID); err != nil {
+	if err := s.deleteAccount(ctx, in.ID); err != nil {
 		return nil, err
 	}
-	if err := s.store.DeleteUser(ctx, in.ID); err != nil {
+	s.audit(ctx, admin.User.ID, "user_delete", "user", in.ID, nil)
+	return nil, nil
+}
+
+// deleteAccount removes a user and everything the database cascades from them (projects, nodes,
+// sessions…): the admin route and the user's own DELETE /api/me.
+func (s *Server) deleteAccount(ctx context.Context, userID string) error {
+	// The folder first: when it is being switched on the deletion is refused before anything else
+	// happened to the account.
+	if err := s.hooks.UserDeleting(ctx, userID); err != nil {
+		return failErr(http.StatusConflict, "folder_busy", err)
+	}
+	s.cutOff(ctx, userID)
+	// Grouping rules first: if deleting the row then fails, a retry finishes the job and no
+	// rule outlives its user.
+	if err := s.authz.forget(userID); err != nil {
+		return err
+	}
+	return storeErr(s.store.DeleteUser(ctx, userID), "没有这个用户")
+}
+
+func (s *Server) adminRejectDeletion(ctx context.Context, in *userIDInput) (*struct{}, error) {
+	admin, err := requireAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.SetDeletionRequest(ctx, in.ID, false); err != nil {
 		return nil, storeErr(err, "没有这个用户")
 	}
-	s.audit(ctx, admin.User.ID, "user_delete", "user", in.ID, nil)
+	s.audit(ctx, admin.User.ID, "deletion_reject", "user", in.ID, nil)
 	return nil, nil
 }
 

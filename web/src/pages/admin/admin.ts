@@ -126,3 +126,8 @@ export function jobState(j: { running: boolean; paused: boolean; run_requested: 
 }
 
 export const TRIGGER_LABEL: Record<string, string> = { scheduled: $t("按周期"), woken: $t("有新工作"), manual: $t("手动") };
+
+/** The accounts that asked to be deleted, oldest request first (the admin's queue). */
+export function deletionRequests<T extends { deletion_requested_at: string | null }>(users: T[]): T[] {
+  return users.filter((u) => u.deletion_requested_at).sort((a, b) => a.deletion_requested_at!.localeCompare(b.deletion_requested_at!));
+}

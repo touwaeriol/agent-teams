@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 910 {
+	if migrations.Latest() != 920 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3696,5 +3696,38 @@ func TestAgentRunEntriesMigration(t *testing.T) {
 	}
 	if _, err := db.Exec(`SELECT 1 FROM at_agent_run_entries`); err == nil {
 		t.Fatal("table survived down")
+	}
+}
+
+// TestAccountDeletionRequestsMigration: 00920 adds at_users.deletion_requested_at (empty for
+// existing accounts) and drops it on the way down.
+func TestAccountDeletionRequestsMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 910); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 920); err != nil {
+		t.Fatal(err)
+	}
+	var at sql.NullTime
+	if err := db.QueryRow(`SELECT deletion_requested_at FROM at_users WHERE id = 'u1'`).Scan(&at); err != nil || at.Valid {
+		t.Fatalf("existing account %v %v", at, err)
+	}
+	if _, err := db.Exec(`UPDATE at_users SET deletion_requested_at = now() WHERE id = 'u1'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, 910); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT deletion_requested_at FROM at_users`); err == nil {
+		t.Fatal("column survived down")
 	}
 }

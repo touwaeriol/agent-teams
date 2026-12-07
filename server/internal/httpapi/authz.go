@@ -94,6 +94,12 @@ func (a *authorizer) role(userID string) string {
 	return roleUser
 }
 
+// admins lists the users holding the admin role.
+func (a *authorizer) admins() []string {
+	users, _ := a.e.GetUsersForRole(roleAdmin)
+	return users
+}
+
 // setRole makes role the user's only role (registration, admin change, atctl), persisted in
 // casbin_rule by the enforcer's auto-save.
 func (a *authorizer) setRole(userID, role string) error {
