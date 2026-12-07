@@ -8,7 +8,7 @@ import type { AgentRunDetailView, AgentRunView, NodeBrief, OfficeEmployeeView, R
 import Office from "@/pages/Office.vue";
 import { attentionTarget, buildOfficeFloor, defaultSelection, stepSelection } from "@/pages/office/floor";
 import { MIN_RUN_DESKS, planFloor, rackColumns } from "@/office/floorplan";
-import { applyProjectEvent } from "@/api/events";
+import { AGENT_DETAIL_REFRESH_MS, applyProjectEvent, PROJECT_EVENTS } from "@/api/events";
 import { keys } from "@/api/queries";
 import type { OfficeSnapshot } from "@/api/views";
 import {
@@ -353,6 +353,24 @@ describe("office live status events", () => {
     // Someone not in the snapshot leaves it as it was
     applyProjectEvent(qc, "p1", "status", { seq: 3, at: "", employee: "x", status: { state: "idle" } });
     expect(qc.getQueryData(keys.office("p1"))).toBe(after);
+  });
+
+  it("agent_run_entry refetches only that run's detail, once per burst, without touching the office", () => {
+    vi.useFakeTimers();
+    const qc = new QueryClient();
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    expect(PROJECT_EVENTS).toContain("agent_run_entry");
+    for (let i = 1; i <= 5; i++) applyProjectEvent(qc, "p1", "agent_run_entry", { thread_id: "th_128", handle: "a1", run_id: "ar_1", entry_id: i, kind: "text" });
+    applyProjectEvent(qc, "p1", "agent_run_entry", { thread_id: "th_128", handle: "a2", run_id: "ar_2", entry_id: 1, kind: "tool_started" });
+    expect(spy).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(AGENT_DETAIL_REFRESH_MS);
+    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([keys.agent("th_128", "a1"), keys.agent("th_128", "a2")]);
+    // a later entry starts a new window
+    applyProjectEvent(qc, "p1", "agent_run_entry", { thread_id: "th_128", handle: "a1", run_id: "ar_1", entry_id: 6, kind: "tool_ended" });
+    vi.advanceTimersByTime(AGENT_DETAIL_REFRESH_MS);
+    expect(spy).toHaveBeenCalledTimes(3);
+    expect(spy.mock.calls.some((c) => JSON.stringify(c[0]?.queryKey) === JSON.stringify(keys.office("p1")))).toBe(false);
+    vi.useRealTimers();
   });
 
   it("refreshes an open run detail on that sub-agent's activity (throttled), not other runs", async () => {

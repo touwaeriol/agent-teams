@@ -30,6 +30,7 @@ export const PROJECT_EVENTS = [
   "main_task",
   "task",
   "agent_run",
+  "agent_run_entry",
   "question",
   "mail",
   "activity",
@@ -192,7 +193,7 @@ function onTask(qc: QueryClient, pid: string, d: { thread_no: number; task: Task
 }
 
 /** An open run detail follows tool calls and output at most this often (activity and agent_run bursts). */
-export const AGENT_DETAIL_REFRESH_MS = 600;
+export const AGENT_DETAIL_REFRESH_MS = 400;
 
 /** Refetches one run's detail (an open session pane) at the end of the current window; its files stay. */
 export function refreshAgentDetail(qc: QueryClient, tid: string, handle: string) {
@@ -204,6 +205,11 @@ export function refreshAgentDetail(qc: QueryClient, tid: string, handle: string)
 function onAgentRun(qc: QueryClient, pid: string, d: { thread_id: string; handle: string }) {
   void qc.invalidateQueries({ queryKey: keys.agents(d.thread_id) });
   refreshOffice(qc, pid);
+}
+
+/** A sub-agent wrote a conversation entry (thinking, tool start/end, text, message): refetch only that run's detail. */
+function onAgentRunEntry(qc: QueryClient, _pid: string, d: { thread_id: string; handle: string; run_id: string; entry_id: number; kind: string }) {
+  if (d?.thread_id && d.handle) refreshAgentDetail(qc, d.thread_id, d.handle);
 }
 
 function onQuestion(qc: QueryClient, pid: string, d: { thread_no?: number | null; question: QuestionView }) {
@@ -401,6 +407,7 @@ const HANDLERS: Partial<Record<ProjectEventType, Handler>> = {
   main_task: onMainTask,
   task: onTask,
   agent_run: onAgentRun,
+  agent_run_entry: onAgentRunEntry,
   question: onQuestion,
   mail: onMail,
   activity: onActivity,
