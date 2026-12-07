@@ -267,9 +267,11 @@ func (u *doubaoUpstream) Commit(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	u.mu.Lock()
-	u.cur = nil
-	u.mu.Unlock()
+	defer func() { // the next audio opens a new session; until then Close still reaches this one
+		u.mu.Lock()
+		u.cur = nil
+		u.mu.Unlock()
+	}()
 	before := s.acks.Load()
 	err = s.conn.Write(ctx, websocket.MessageBinary, doubaoAudio(u.buf, true))
 	u.buf = u.buf[:0]
@@ -282,6 +284,8 @@ func (u *doubaoUpstream) Commit(ctx context.Context) error {
 	case <-s.done:
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-u.closed:
+		return errUpstreamClosed
 	case <-wait.C:
 		s.conn.CloseNow()
 		return &Fatal{Code: "voice_timeout", Text: msg.T("豆包 {n} 秒内没有返回识别结果", "n", int(doubaoFinish.Seconds()))}

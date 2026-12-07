@@ -128,9 +128,8 @@ func doubaoAudio(pcm []byte, last bool) []byte {
 	return encodeDoubao(dbAudio, flags, dbRaw, pcm)
 }
 
-// Doubao error codes (20000000 is success).
+// Doubao error codes.
 const (
-	dbOK          = 20000000
 	dbBadParams   = 45000001
 	dbEmptyAudio  = 45000002
 	dbWaitTimeout = 45000081
