@@ -54,9 +54,21 @@ export interface OutgoingMessage {
   images?: LoadedImage[];
 }
 
-/** A runtime (Claude Agent SDK query or Codex thread) behind one logical session. */
+/** A runtime (Claude Agent SDK query, Codex thread or Antigravity ACP session) behind one logical session. */
 export interface Driver {
   start(): Promise<StartResult>;
+  /**
+   * Hands a message to the session. When idle, starts a new turn regardless of priority.
+   * When busy (a turn is running), each driver honors `msg.priority` by its runtime's capabilities:
+   * - `"next"`: folded into the running turn where supported (Claude: streaming input `priority: "next"`,
+   *   absorbed at the next tool-result boundary as a `queued_command` attachment; Codex: `turn/steer`
+   *   into the active turn with the `<!-- msg_id -->` marker), or queued ahead of `"later"` to run
+   *   after the turn ends when the runtime has no mid-turn injection (Antigravity / ACP v1) or the
+   *   turn has no insertion point left.
+   * - `"later"`: queued until the running turn finishes, then starts a new turn.
+   * - `"now"`: immediate / highest priority (`turn/steer` on Codex; ends the current turn after any
+   *   in-flight tool on Claude; queued ahead of `"next"` and `"later"` on Antigravity).
+   */
   push(msg: OutgoingMessage): Promise<{ turn_id?: string }>;
   interrupt(): Promise<string[]>;
   /** session.set_mode: what the session runs in afterwards and when that applies; throws when nothing of it applies. */
