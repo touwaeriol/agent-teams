@@ -152,6 +152,15 @@ describe("antigravity sessions over agy acp", () => {
     expect(of(calls(), "session/prompt").map((c) => c.params)).toEqual([{ sessionId: "agy-conv-1", prompt: [{ type: "text", text: "hello there" }] }]);
   });
 
+  it("reports agy's thought chunks as one redacted thinking event before the text", async () => {
+    await startAgy();
+    await openAndRelease("s_T1");
+    await say("s_T1", "m_1", "think first");
+    await turnEnd("s_T1");
+    expect(events("s_T1").map((e) => e.kind)).toEqual(["turn_started", "thinking", "text", "turn_ended"]);
+    expect(events("s_T1")[1]).toMatchObject({ kind: "thinking", text: "Let me consider ***." });
+  });
+
   it("runs platform tools through the loopback MCP server, allowed without a card", async () => {
     const calls = await startAgy();
     await openAndRelease("s_A3");
@@ -161,8 +170,8 @@ describe("antigravity sessions over agy acp", () => {
     expect(sessionRecord(h!, "s_A3").cut).toMatchObject({ tool: "mcp__platform__complete_task" });
     h!.console.command("tool.result", { session_id: "s_A3", call_id: call.body.call_id, ok: true, content: [{ type: "text", text: "recorded" }] });
     expect((await finalText("s_A3")).body.text).toBe("tool: recorded");
-    expect(events("s_A3").find((e) => e.kind === "tool_started")).toMatchObject({ tool: "mcp__platform__complete_task", category: "platform", tool_use_id: "call_1" });
-    expect(events("s_A3").find((e) => e.kind === "tool_ended")).toMatchObject({ tool_use_id: "call_1", ok: true });
+    expect(events("s_A3").find((e) => e.kind === "tool_started")).toMatchObject({ tool: "mcp__platform__complete_task", category: "platform", tool_use_id: "call_1", input: '{\n  "task_id": "t3",\n  "summary": "agy done"\n}' });
+    expect(events("s_A3").find((e) => e.kind === "tool_ended")).toMatchObject({ tool_use_id: "call_1", ok: true, output: "recorded" });
     await h!.console.waitType("session.event", (b) => b.session_id === "s_A3" && b.kind === "turn_ended");
     expect(sessionRecord(h!, "s_A3").cut).toBeUndefined();
     expect(of(calls(), "__permission")[0]!.answer).toEqual({ outcome: { outcome: "selected", optionId: "allow" } });

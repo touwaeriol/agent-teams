@@ -3135,6 +3135,7 @@ export interface components {
             /** @enum {string} */
             def_kind: "employee" | "role";
             def_name: string;
+            entries: components["schemas"]["AgentRunEntry"][] | null;
             error_kind: string;
             /** Format: date-time */
             finished_at: string | null;
@@ -3183,6 +3184,26 @@ export interface components {
             deletions: number;
             filename: string;
             status: string;
+        };
+        AgentRunEntry: {
+            author: string;
+            category?: string;
+            content: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            duration_ms?: number;
+            /** Format: int64 */
+            id: number;
+            input?: string;
+            /** @enum {string} */
+            kind: "message" | "thinking" | "tool" | "system";
+            ok?: boolean;
+            output?: string;
+            role: string;
+            summary?: string;
+            tool?: string;
+            tool_use_id?: string;
         };
         AgentRunFiles: {
             base: string;

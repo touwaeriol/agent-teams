@@ -287,9 +287,9 @@
 | --- | --- | --- |
 | `turn_started` | `trigger_msg_ids[]`, `tools[]`（本回合 init 的工具列表，控制台再核对） | `system/init` / `turn/started` |
 | `text` | `text`（助手文本，截断 8 KB）, `final: bool` | `assistant` text 块 / `agentMessage` |
-| `thinking` | — | `assistant` thinking 块（不带内容） |
-| `tool_started` | `tool`, `category`, `subcategory?`, `tool_use_id`, `summary` | PreToolUse 钩子 / `item/started` |
-| `tool_ended` | `tool_use_id`, `ok`, `duration_ms`, `summary?` | PostToolUse(+Failure) / `item/completed` |
+| `thinking` | `text?`（思考内容，脱敏后截断 8 KB；redacted 或空时不带） | `assistant` thinking 块 / `reasoning` 条目的 summary / agy `agent_thought_chunk` |
+| `tool_started` | `tool`, `category`, `subcategory?`, `tool_use_id`, `summary`, `input?`（脱敏的参数或命令，截断 4 KB） | PreToolUse 钩子 / `item/started` |
+| `tool_ended` | `tool_use_id`, `ok`, `duration_ms`, `summary?`, `output?`（脱敏的输出或错误片段，截断 4 KB） | PostToolUse(+Failure) / `item/completed` |
 | `turn_ended` | `result_subtype`, `is_error`, `num_turns`, `duration_ms`, `cost_usd?`, `usage{}`, `model?`, `context?` | `result` / `turn/completed`（`model`：Claude 取本轮最后一条主代理 assistant 消息的模型，Codex 取本轮用的模型；`context {used_tokens, max_tokens}`：`context_usage` 守护进程填，Claude 取 `getContextUsage({detail:"summary"})` 的 `totalTokens` / `maxTokens`，Codex 取最近一次 `thread/tokenUsage/updated` 的 `last.totalTokens` / `modelContextWindow`） |
 | `compacting` | `on: bool` | `system/status`、`compact_boundary` / `contextCompaction` 条目、`thread/compacted` |
 | `rate_limited` | `retry_at?`, `detail` | `rate_limit_event`, `api_retry` / 错误通知 |

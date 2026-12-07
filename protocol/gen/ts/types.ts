@@ -1736,7 +1736,7 @@ export interface SessionEvent {
    */
   tools?: string[];
   /**
-   * text: assistant text, truncated to 8 KB.
+   * text / thinking: assistant text or thinking content, truncated to 8 KB.
    */
   text?: string;
   /**
@@ -1764,6 +1764,14 @@ export interface SessionEvent {
    * tool_started / tool_ended: secret-free summary (Bash command truncated to 200 chars).
    */
   summary?: string;
+  /**
+   * tool_started: secret-free tool arguments or command detail, truncated to 4 KB.
+   */
+  input?: string;
+  /**
+   * tool_ended: secret-free tool output or error snippet, truncated to 4 KB.
+   */
+  output?: string;
   /**
    * tool_ended.
    */

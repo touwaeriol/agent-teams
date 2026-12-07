@@ -128,7 +128,8 @@ function serve() {
           return null;
         }
         const out = await run();
-        await update({ sessionUpdate: "tool_call_update", toolCallId: call.toolCallId, status: "completed" });
+        const content = typeof out === "string" ? [{ type: "content", content: { type: "text", text: out } }] : undefined;
+        await update({ sessionUpdate: "tool_call_update", toolCallId: call.toolCallId, status: "completed", ...(content ? { content } : {}) });
         return out;
       };
       const said = params.prompt.filter((b) => b.type === "text").map((b) => b.text).join("");
@@ -139,6 +140,11 @@ function serve() {
         return done();
       }
       if (text.startsWith("/compact")) return done();
+      if (text.includes("think first")) {
+        for (const t of ["Let me ", "consider sk-abcdefghijkl."]) await update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: t } });
+        await say("thought it through");
+        return done();
+      }
       if (text.includes("quota")) throw new acp.RequestError(-32603, "RESOURCE_EXHAUSTED: quota exceeded for model");
       if (text.includes("refuse")) return { stopReason: "refusal" };
       if (text.includes("hold on")) {

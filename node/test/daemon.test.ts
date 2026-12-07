@@ -850,6 +850,13 @@ describe("daemon with a fake console", () => {
     h.console.command("session.send", { session_id: "s_T", msg_id: "m_p", text: `builtin ExitPlanMode ${JSON.stringify({ planFile: join(plans, "p.md") })}` });
     const plan = await h.console.waitType("session.event", (b) => b.kind === "plan");
     expect(plan.body.plan).toBe("# Plan\n\n1. Do it");
+    const tools = h.console.ofType("session.event").map((f) => f.body).filter((b) => b.kind === "tool_started" || b.kind === "tool_ended");
+    expect(tools[0]).toMatchObject({ kind: "tool_started", tool: "TodoWrite", input: expect.stringContaining('"content": "Write tests"') });
+    expect(tools[1]).toMatchObject({ kind: "tool_ended", ok: true });
+    expect(tools[1]).not.toHaveProperty("output"); // an empty response carries no output
+    await h.console.waitFor(() => h!.console.ofType("session.event").filter((f) => f.body.kind === "tool_ended").length >= 2);
+    const ended = h.console.ofType("session.event").map((f) => f.body).filter((b) => b.kind === "tool_ended");
+    expect(ended[1]!.output).toContain('"filePath"');
   });
 
   it("answers resume_failed when a parked session's transcript is gone, without a closed state first", async () => {
