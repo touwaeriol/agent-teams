@@ -42,18 +42,23 @@ geom "$out/01-connect-keyboard.png"
 for try in 1 2 3; do  # keystrokes only land while Simulator is frontmost
   osascript -e 'tell application "Simulator" to activate'; sleep 1
   tap 201 339; typ "http://127.0.0.1:3400"; shot "connect-typed-$try"; tap 201 423 2
-  for i in $(seq 10); do grep -q 'GET /api/me' "$SHIM_LOG" && break 2; sleep 1; done
+  for i in $(seq 20); do grep -q '/api/' "$SHIM_LOG" && break 2; sleep 1; done
 done
 sleep 6; shot projects
-# Whole page must not move (#134): drag the header down and the tab bar up.
-drag 200 140 520 bounce-down
-drag 200 800 420 bounce-up
-# Keyboard in the SPA: search field.
+# The whole page must not move (#134): drag the header down and the tab bar up, finger held for the shot.
+drag 200 150 500 bounce-header
+drag 200 812 500 bounce-tabbar
+# Keyboard: project search, then a conversation's composer.
 tap 201 189 2; shot search-keyboard
 typ "agent"; shot search-typed
-tap 201 60 1; key esc; shot after-search
-# 我的 tab → notifications.
-tap 335 813 3; shot me
+tap 60 144 2; shot search-dismissed
+tap 150 386 4; shot conversation
+drag 200 600 800 bounce-conversation
+tap 180 735 2; shot composer-keyboard
+typ "hello"; shot composer-typed
+tap 40 91 3; shot back
 # 收件箱 → 开启通知 (#135): the system permission alert.
 tap 201 813 3; shot inbox
 tap 370 91 3; shot push-alert
+# 我的
+tap 335 813 3; shot me
