@@ -1,0 +1,17 @@
+name: iOS probe (temporary)
+on:
+  push:
+    branches: ['thread/139/agent/a1']
+    paths: ['.github/workflows/ios-probe.yml']
+jobs:
+  probe:
+    runs-on: namespace-profile-macos-arm64
+    timeout-minutes: 10
+    steps:
+      - run: |
+          sw_vers; uname -a
+          ls -d /Applications/Xcode*.app
+          xcode-select -p; xcodebuild -version
+          for x in /Applications/Xcode*.app; do echo "== $x"; DEVELOPER_DIR=$x/Contents/Developer xcodebuild -version; DEVELOPER_DIR=$x/Contents/Developer xcodebuild -showsdks | grep -i ios; done
+          xcrun simctl list runtimes
+          env | grep -i -E 'nsc|namespace|image' || true
