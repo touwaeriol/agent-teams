@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { VoiceChannel, VoiceChannelType } from "@/api/voice";
 import {
+  anyOptionShown,
   channelBody,
   channelForm,
   channelProblem,
@@ -15,6 +16,7 @@ import {
   routeTo,
   savedTestBody,
   testBody,
+  typeIcon,
 } from "@/lib/voice/channels";
 
 const openai: VoiceChannelType = {
@@ -67,6 +69,8 @@ describe("voice channels", () => {
     expect(fieldShown(openai, { models: ["gpt-4o-transcribe"] }, "base_url")).toBe(true);
     expect(["base_url", "noise_reduction", "delay", "transport"].some((o) => fieldShown(doubao, emptyChannelForm(doubao), o as never))).toBe(false);
     expect(fieldShown(undefined, f, "base_url")).toBe(false);
+    expect(anyOptionShown(openai, f)).toBe(true);
+    expect(anyOptionShown(doubao, emptyChannelForm(doubao))).toBe(false);
   });
 
   it("sends only the type's fields and the key when typed", () => {
@@ -99,12 +103,17 @@ describe("voice channels", () => {
 
   it("marks the current channel and masks keys", () => {
     const route = { channel_id: "c1", model: "volc.seedasr.sauc.duration" };
-    expect(channelStatus(channel(), route)).toMatchObject({ label: "当前", current: true });
-    expect(channelStatus(channel({ id: "c2" }), route)).toMatchObject({ label: "可用", tone: "ok", current: false });
+    expect(channelStatus(channel(), route)).toEqual({ kind: "current", label: "当前" });
+    expect(channelStatus(channel({ id: "c2" }), route)).toEqual({ kind: "usable", label: "可用" });
     expect(channelStatus(channel({ id: "c2", usable: false }), route).label).toBe("不可用");
     expect(channelStatus(channel({ id: "c2", key_set: false, usable: false }), route).label).toBe("未填 Key");
     expect(keyMask(channel())).toBe("••••ab12");
     expect(keyMask(channel({ key_set: false }))).toBe("");
+  });
+
+  it("gives each type its icon, others a grey initial", () => {
+    expect(typeIcon("doubao")).toEqual({ color: "#3370FF", letter: "豆" });
+    expect(typeIcon("azure", "azure speech")).toEqual({ color: "#8A8F98", letter: "A" });
   });
 
   it("routes only to channels with a key, preferring the type's default model", () => {

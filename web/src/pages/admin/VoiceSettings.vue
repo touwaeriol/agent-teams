@@ -5,7 +5,7 @@ import { $t } from "@/i18n";
  * route every user's mic button uses (当前使用: one channel and one of its models). Switching the
  * route or the 启用 switch saves at once.
  */
-import { Check, Plus } from "lucide-vue-next";
+import { Plus } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { useAction } from "@/api/mutations";
 import { useVoiceAdmin, voice, voiceKeys, type VoiceAdminInput, type VoiceChannel } from "@/api/voice";
@@ -14,12 +14,13 @@ import Loading from "@/components/common/Loading.vue";
 import { modelName, routeChannels, routeTo } from "@/lib/voice/channels";
 import VoiceChannelDialog from "./voice/VoiceChannelDialog.vue";
 import VoiceChannelRow from "./voice/VoiceChannelRow.vue";
+import VoiceTypeIcon from "./voice/VoiceTypeIcon.vue";
 
 const saved = useVoiceAdmin();
 const v = computed(() => saved.data.value);
 const choices = computed(() => routeChannels(v.value?.channels ?? []));
 const current = computed(() => v.value?.channels.find((c) => c.id === v.value?.route.channel_id));
-const columns = [$t("名称"), $t("类型"), $t("模型"), "Key", $t("状态"), ""];
+const columns = [$t("名称"), $t("类型"), $t("模型"), "API Key", $t("状态"), $t("操作")];
 
 const save = useAction((b: VoiceAdminInput) => voice.save(b), { invalidate: [voiceKeys.admin, voiceKeys.config], success: $t("已保存") });
 const setEnabled = (enabled: boolean) => v.value && save.mutate({ enabled, route: v.value.route });
@@ -51,26 +52,29 @@ function openDialog(c: VoiceChannel | null) {
       </label>
     </div>
 
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px]" data-testid="voice-route">
-      <div class="flex items-center gap-2">
-        <span class="shrink-0 text-muted-foreground">{{ $t("当前使用") }}</span>
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-xl bg-muted px-4 py-3 text-[13px]" data-testid="voice-route">
+      <div class="flex w-full items-center gap-2 sm:w-auto">
+        <span class="w-14 shrink-0 text-muted-foreground sm:w-auto">{{ $t("当前使用") }}</span>
         <el-select
           :model-value="v.route.channel_id || undefined"
-          class="!w-40"
+          class="min-w-0 flex-1 sm:!w-44 sm:flex-none"
           :placeholder="choices.length ? $t('选择渠道') : $t('先添加渠道')"
           :disabled="!choices.length"
           :aria-label="$t('当前渠道')"
           data-testid="voice-route-channel"
           @update:model-value="setChannel"
         >
-          <el-option v-for="c in choices" :key="c.id" :value="c.id" :label="c.name" />
+          <template v-if="current" #prefix><VoiceTypeIcon :type="current.type" /></template>
+          <el-option v-for="c in choices" :key="c.id" :value="c.id" :label="c.name">
+            <span class="flex items-center gap-2"><VoiceTypeIcon :type="c.type" />{{ c.name }}</span>
+          </el-option>
         </el-select>
       </div>
-      <div class="flex items-center gap-2">
-        <span class="shrink-0 text-muted-foreground">{{ $t("模型") }}</span>
+      <div class="flex w-full items-center gap-2 sm:w-auto">
+        <span class="w-14 shrink-0 text-muted-foreground sm:w-auto">{{ $t("模型") }}</span>
         <el-select
           :model-value="v.route.model || undefined"
-          class="!w-56"
+          class="min-w-0 flex-1 sm:!w-56 sm:flex-none"
           :disabled="!current"
           :aria-label="$t('当前模型')"
           data-testid="voice-route-model"
@@ -79,15 +83,16 @@ function openDialog(c: VoiceChannel | null) {
           <el-option v-for="m in current?.models ?? []" :key="m" :value="m" :label="modelName(v.types, current?.type ?? '', m)" />
         </el-select>
       </div>
-      <span v-if="v.usable" class="flex items-center gap-1 text-ok"><Check class="size-3.5" />{{ $t("可用") }}</span>
-      <span v-else-if="v.enabled" class="text-destructive">{{ $t("已启用但不可用：检查当前渠道的 API Key") }}</span>
+      <span v-if="v.usable" class="font-medium text-ok">● {{ $t("可用") }}</span>
+      <span v-else-if="v.enabled" class="font-medium text-destructive">● {{ $t("已启用但不可用：检查当前渠道的 API Key") }}</span>
+      <span class="text-xs text-muted-foreground">{{ $t("切换后立即生效") }}</span>
     </div>
 
-    <div class="flex items-center justify-between gap-3 border-t pt-4">
-      <span class="font-medium">{{ $t("识别渠道") }}</span>
-      <el-button size="small" data-testid="voice-channel-add" @click="openDialog(null)"><Plus class="size-3.5" />{{ $t("新增渠道") }}</el-button>
+    <div class="flex items-center justify-between gap-3 pt-1">
+      <span class="font-semibold">{{ $t("识别渠道") }}</span>
+      <el-button type="primary" data-testid="voice-channel-add" @click="openDialog(null)"><Plus class="size-3.5" />{{ $t("新增渠道") }}</el-button>
     </div>
-    <div class="divide-y rounded-lg border overflow-hidden [--voice-cols:minmax(6rem,1fr)_5rem_minmax(8rem,2fr)_5.5rem_6.5rem_17rem]" data-testid="voice-channels">
+    <div class="divide-y rounded-lg border overflow-hidden [--voice-cols:minmax(6rem,1fr)_5rem_minmax(8rem,2fr)_5.5rem_5.5rem_13rem]" data-testid="voice-channels">
       <div class="hidden gap-3 bg-well px-4 py-2.5 text-[13px] font-medium text-muted-foreground md:grid md:grid-cols-[var(--voice-cols)]">
         <span v-for="(h, i) in columns" :key="i">{{ h }}</span>
       </div>

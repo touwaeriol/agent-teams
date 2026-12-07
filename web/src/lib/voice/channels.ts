@@ -2,7 +2,6 @@
 // channel and the choices of the 当前使用 route, as plain functions (tested in voice-channels.test.ts).
 // Which optional fields a channel has comes from its type's options, never from the type's name.
 import { $t } from "@/i18n";
-import type { Tone } from "@/components/common/tone";
 import type { VoiceChannel, VoiceChannelInput, VoiceChannelType, VoiceDelay, VoiceModel, VoiceNoise, VoiceOption, VoiceRoute, VoiceTestInput, VoiceTransport } from "@/api/voice";
 
 export interface ChannelForm {
@@ -29,12 +28,19 @@ export const DELAY_LABEL: Record<VoiceDelay, string> = {
   high: $t("高（high）"),
   xhigh: $t("最高（xhigh）"),
 };
-/** What the dialog says about a type (types not listed here get no note). */
+/** The dialog's note under the type picker (types not listed here get none). */
 export const TYPE_NOTE: Record<string, string> = {
-  openai: $t("OpenAI 实时转写。默认经本平台服务器中转，API Key 只在服务器上。"),
-  doubao: $t("声音一律经本平台服务器中转。API Key 在火山引擎新版控制台的「API 调用」页创建。"),
+  doubao: $t("豆包的声音一律经本平台服务器中转，语言自动识别（中英文）。"),
+};
+/** Where to get a key, under the API Key field. */
+export const KEY_HINT: Record<string, string> = {
+  doubao: $t("在火山引擎新版控制台的「API 调用」页创建。"),
 };
 export const KEY_PLACEHOLDER: Record<string, string> = { openai: "sk-…" };
+
+/** The small square icon of a type: its colour and letter (others: grey, the first letter of the name). */
+const TYPE_ICON: Record<string, { color: string; letter: string }> = { openai: { color: "#10A37F", letter: "O" }, doubao: { color: "#3370FF", letter: "豆" } };
+export const typeIcon = (type: string, name = type) => TYPE_ICON[type] ?? { color: "#8A8F98", letter: (name[0] ?? "?").toUpperCase() };
 
 export const typeOf = (types: VoiceChannelType[], type: string) => types.find((t) => t.type === type);
 
@@ -84,6 +90,9 @@ const OPTION_VALUE: Record<VoiceOption, (f: ChannelForm) => string> = {
   transport: (f) => f.transport,
 };
 
+/** Whether the type shows any optional field (the dialog's 高级 grid). */
+export const anyOptionShown = (t: VoiceChannelType | undefined, form: Pick<ChannelForm, "models">) => (Object.keys(OPTION_VALUE) as VoiceOption[]).some((o) => fieldShown(t, form, o));
+
 /** The fields the type uses and the key when one was typed. */
 function settings(t: VoiceChannelType | undefined, f: ChannelForm): Omit<VoiceChannelInput, "name" | "models"> {
   const out: Record<string, string> = { type: f.type };
@@ -118,17 +127,17 @@ export function channelProblem(f: ChannelForm, editing: boolean): string {
 
 export const keyMask = (c: Pick<VoiceChannel, "key_set" | "key_last4">) => (c.key_set ? `••••${c.key_last4}` : "");
 
+export type StatusKind = "current" | "usable" | "unusable" | "no_key";
+
 export interface ChannelStatus {
-  tone: Tone;
+  kind: StatusKind;
   label: string;
-  current: boolean;
 }
 
 export function channelStatus(c: VoiceChannel, route: VoiceRoute): ChannelStatus {
-  const current = route.channel_id === c.id;
-  if (current) return { tone: "primary", label: $t("当前"), current };
-  if (!c.key_set) return { tone: "warn", label: $t("未填 Key"), current };
-  return c.usable ? { tone: "ok", label: $t("可用"), current } : { tone: "bad", label: $t("不可用"), current };
+  if (route.channel_id === c.id) return { kind: "current", label: $t("当前") };
+  if (!c.key_set) return { kind: "no_key", label: $t("未填 Key") };
+  return c.usable ? { kind: "usable", label: $t("可用") } : { kind: "unusable", label: $t("不可用") };
 }
 
 /** The channels 当前使用 can switch to: those with a key. */
