@@ -6,6 +6,7 @@ import type { ContextUsage, ModelOption } from "../../protocol.js";
 import type { acp } from "./acp.js";
 import { imageData, type LoadedImage } from "../images.js";
 import type { EventFields } from "../types.js";
+import { field, inputSnippet, outputSnippet, snippet, THINKING_MAX } from "../detail.js";
 
 /** One agy tool call as known so far: its tool_call update merged with later updates or a permission request. */
 export interface AgyToolCall {
@@ -115,11 +116,22 @@ export function describeCall(call: AgyToolCall): string {
 export function toolStarted(call: AgyToolCall, names: readonly string[]): EventFields {
   const platform = platformToolOf(call, names) !== null;
   const summary = commandOf(call) ?? pathOf(call) ?? call.title ?? "";
-  return { kind: "tool_started", tool: toolName(call, names), category: platform ? "platform" : (CATEGORY[call.kind ?? "other"] ?? "other"), tool_use_id: call.id, summary: summarize(summary) };
+  return {
+    kind: "tool_started", tool: toolName(call, names), category: platform ? "platform" : (CATEGORY[call.kind ?? "other"] ?? "other"), tool_use_id: call.id, summary: summarize(summary),
+    ...field("input", inputSnippet(call.rawInput)),
+  };
 }
 
-export function toolEnded(id: string, ok: boolean, durationMs: number): EventFields {
-  return { kind: "tool_ended", tool_use_id: id, ok, duration_ms: durationMs };
+/** tool_ended with the update's output: its text content, else agy's raw output. */
+export function toolEnded(id: string, ok: boolean, durationMs: number, u?: acp.ToolCallUpdate | acp.ToolCall): EventFields {
+  const result = u?.content?.length ? u.content : u?.rawOutput;
+  return { kind: "tool_ended", tool_use_id: id, ok, duration_ms: durationMs, ...field("output", outputSnippet(result)) };
+}
+
+/** The thought chunks gathered since the last switch, as a thinking event (none when empty). */
+export function thinkingEvent(thought: string): EventFields | null {
+  const text = snippet(thought, THINKING_MAX);
+  return text ? { kind: "thinking", text } : null;
 }
 
 /** PromptResponse.usage (an unstable ACP field) in the names agy's turn usage had before. */

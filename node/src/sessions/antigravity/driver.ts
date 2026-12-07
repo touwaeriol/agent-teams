@@ -10,7 +10,7 @@ import type { Confine } from "../confine.js";
 import type { AgyMcpServers } from "../plugins.js";
 import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type EventFields, type ModeApplied, type ModeChange, type ModelOption, type OutgoingMessage, type StartResult } from "../types.js";
 import { acp, AgyAcp, AUTH_REQUIRED, errorCode } from "./acp.js";
-import { addUsage, approvalInput, approvalToolName, configChanges, contextOf, currentValue, deniedNotice, describeCall, mergeCall, modelOptions, nameOf, PLATFORM_SERVER, promptBlocks, refusedPrompt, resultError, stopError, toolEnded, toolName, toolStarted, turnEnded, type AgyToolCall, type Refusal } from "./mapper.js";
+import { addUsage, approvalInput, approvalToolName, configChanges, contextOf, currentValue, deniedNotice, describeCall, mergeCall, modelOptions, nameOf, PLATFORM_SERVER, promptBlocks, refusedPrompt, resultError, stopError, thinkingEvent, toolEnded, toolName, toolStarted, turnEnded, type AgyToolCall, type Refusal } from "./mapper.js";
 import { decidePermission, permissionOutcome } from "./permissions.js";
 import { isAuthError } from "../../agy-sdk/index.js";
 import { join, resolve } from "node:path";
@@ -52,6 +52,8 @@ interface Turn {
   id: string;
   /** Assistant text since the last tool call (a "text" event when a tool starts or the turn ends). */
   segment: string;
+  /** Thought chunks since the last switch (a "thinking" event when text or a tool follows, or the turn ends). */
+  thought: string;
   startedAt: number;
   /** Tools refused since the last prompt (agy then ends the turn without a word). */
   denied: Refusal[];
@@ -249,7 +251,7 @@ export class AntigravityDriver implements Driver {
   }
 
   private startTurn(msg: OutgoingMessage, compact?: (r: CompactResult) => void): string {
-    const turn: Turn = { id: newId("t_"), segment: "", startedAt: Date.now(), denied: [], followUps: 0, ...(compact ? { compact } : {}) };
+    const turn: Turn = { id: newId("t_"), segment: "", thought: "", startedAt: Date.now(), denied: [], followUps: 0, ...(compact ? { compact } : {}) };
     this.turn = turn;
     this.calls.clear();
     if (!compact) {
@@ -282,7 +284,9 @@ export class AntigravityDriver implements Driver {
     if (u.sessionUpdate === "config_option_update") this.config = u.configOptions;
     const turn = this.turn;
     if (!turn || turn.compact) return;
+    if (u.sessionUpdate === "agent_thought_chunk" && u.content.type === "text") turn.thought += u.content.text;
     if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text" && u.content.text) {
+      this.flushThought(turn);
       turn.segment += u.content.text;
       this.ctx.sink.delta(u.content.text, turn.id);
     }
@@ -293,13 +297,14 @@ export class AntigravityDriver implements Driver {
     const s = this.remember(u);
     if (!s.started) {
       s.started = true;
+      this.flushThought(turn);
       this.flushText(turn);
       this.emit(toolStarted(s.call, this.platformNames));
       this.ctx.sink.toolUsed?.(toolName(s.call, this.platformNames), approvalInput(s.call));
     }
     if (!s.ended && (u.status === "completed" || u.status === "failed")) {
       s.ended = true;
-      this.emit(toolEnded(s.call.id, u.status === "completed", Date.now() - s.startedAt));
+      this.emit(toolEnded(s.call.id, u.status === "completed", Date.now() - s.startedAt, u));
     }
   }
 
@@ -308,6 +313,12 @@ export class AntigravityDriver implements Driver {
     s.call = mergeCall(s.call, u);
     this.calls.set(u.toolCallId, s);
     return s;
+  }
+
+  private flushThought(turn: Turn): void {
+    const ev = thinkingEvent(turn.thought);
+    turn.thought = "";
+    if (ev) this.emit(ev);
   }
 
   private flushText(turn: Turn): void {
@@ -324,6 +335,7 @@ export class AntigravityDriver implements Driver {
     // No context in the result: agy's usage_update after /compact still counts the old context (measured with 1.5.20; the next turn shows the smaller one).
     if (turn.compact) return this.endCompact(r?.stopReason === "end_turn" ? { ok: true } : { ok: false, error: error ?? `compaction ended with ${r?.stopReason}` });
     if (this.followUpRefusal(turn, r)) return;
+    this.flushThought(turn);
     if (turn.segment) this.emit(textEvent(turn.segment, true));
     const denied = turn.segment ? null : deniedNotice(turn.denied.map((d) => d.tool));
     if (denied) this.emit(denied);
@@ -345,6 +357,7 @@ export class AntigravityDriver implements Driver {
     if (!turn.denied.length || turn.interrupted || turn.followUps >= MAX_REFUSAL_FOLLOW_UPS || (stop !== "end_turn" && stop !== "cancelled")) return false;
     turn.followUps++;
     turn.usage = addUsage(turn.usage, r!.usage);
+    this.flushThought(turn);
     this.flushText(turn);
     const text = refusedPrompt(turn.denied);
     turn.denied = [];

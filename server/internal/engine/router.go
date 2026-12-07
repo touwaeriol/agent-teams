@@ -286,6 +286,11 @@ func (r *router) sessionEvent(ctx context.Context, ev *protocol.SessionEvent) er
 }
 
 func (r *router) applyEvent(ctx context.Context, tx *core.Tx, sc core.SessionContext, ev *protocol.SessionEvent) ([]status.Observation, error) {
+	if sc.Employee.IsRun() {
+		if err := r.e.Runs.RecordEvent(ctx, tx, *sc.Employee.Run, sc.Employee.Name, ev); err != nil {
+			return nil, err
+		}
+	}
 	cause := string(ev.Kind)
 	switch ev.Kind {
 	case "turn_started":

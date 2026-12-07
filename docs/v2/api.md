@@ -27,6 +27,7 @@
 | `thread` | `{thread: ThreadView}`，删除时 `{deleted: {id, no}}` | 讨论串新建 / 状态 / PR / 计数变化 / 删除 |
 | `main_task` | `{thread_no, main_tasks: MainTaskView[]}` | 计划变化、自动打勾 |
 | `agent_run` | `{thread_id, handle, status, run_id}` | 子代理 run 状态变化（#119，[subagents.md](subagents.md) §5）：网页据此失效 run 列表和详情查询；结果消息本身走 `message` |
+| `agent_run_entry` | `{thread_id, handle, run_id, entry_id, kind}` | 子代理对话流多了一条，或工具调用补齐了结果（#141，`at_agent_run_entries`）：网页据此刷新这个 run 的详情（`entries`） |
 | `task` | `{thread_no, task: TaskView, counts: ThreadCounts}` | 历史：#119 删除任务机制前的小任务变化（不再发出）；`counts` 是变化后讨论串的计数（含 `tasks_open`），网页据此更新列表里的讨论串，不用等 `thread` 事件 |
 | `question` | `{thread_no?, question: QuestionView}` | 提问 / 审批新建、答复、取消 |
 | `mail` | `{thread_no, mail: MailView}` | 员工间留言 |

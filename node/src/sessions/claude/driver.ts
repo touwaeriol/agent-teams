@@ -12,6 +12,7 @@ import { ResumeFailed, type CompactResult, type Driver, type DriverContext, type
 import { buildClaudeOptions } from "./options.js";
 import type { MaterializedPlugin } from "../plugins.js";
 import { describeTool, mapClaudeMessage } from "./mapper.js";
+import { field, outputSnippet } from "../detail.js";
 import { cancelledResult, toPermissionResult } from "./permissions.js";
 import { ToolUseCorrelator } from "./correlate.js";
 import { claudeContent } from "../images.js";
@@ -411,7 +412,8 @@ export class ClaudeDriver implements Driver {
     const started = this.toolStarts.get(i.tool_use_id);
     this.toolStarts.delete(i.tool_use_id);
     const duration = i.duration_ms ?? (started ? Date.now() - started : 0);
-    this.emit({ kind: "tool_ended", tool_use_id: i.tool_use_id, ok, duration_ms: duration });
+    const result = i.hook_event_name === "PostToolUse" ? i.tool_response : i.error;
+    this.emit({ kind: "tool_ended", tool_use_id: i.tool_use_id, ok, duration_ms: duration, ...field("output", outputSnippet(result)) });
   }
 
   private notification(i: HookInput): void {

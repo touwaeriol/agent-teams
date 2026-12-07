@@ -3,9 +3,23 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
+import AgentOutput from "@/components/app/agents/AgentOutput.vue";
 import AgentsPill from "@/components/app/agents/AgentsPill.vue";
 import AgentsView from "@/components/app/agents/AgentsView.vue";
-import { appendTail, countsLine, defLine, errorKindLabel, resultFacts, runCounts, runDuration, runMessageable, sortRuns, type AgentRun } from "@/components/app/agents/agents";
+import {
+  appendTail,
+  countsLine,
+  defLine,
+  errorKindLabel,
+  resultFacts,
+  runCounts,
+  runDuration,
+  runMessageable,
+  sortRuns,
+  type AgentRun,
+  type AgentRunDetail,
+  type AgentRunEntry,
+} from "@/components/app/agents/agents";
 import { thread } from "./fixtures";
 
 const run = (handle: string, status: AgentRun["status"], extra: Partial<AgentRun> = {}): AgentRun => ({
@@ -142,5 +156,150 @@ describe("AgentsPill", () => {
     const idle = mountView({ "/agents": { items: [run("a3", "completed")] } }, AgentsPill, { tid: "th13", place: "header" });
     await flushPromises();
     expect(idle.find("[data-agents-pill]").exists()).toBe(false);
+  });
+});
+
+const detail = (status: AgentRun["status"], extra: Partial<AgentRunDetail> & { entries?: AgentRunEntry[] } = {}) => ({
+  ...run("a1", status, { started_at: "2026-12-05T10:00:05Z", session_id: "s1" }),
+  instruction: "改造会话详情",
+  inputs: {},
+  repos: null,
+  output_tail: "",
+  timeline: null,
+  ...extra,
+});
+let eid = 0;
+const ent = (e: Partial<AgentRunEntry>): AgentRunEntry => ({ id: ++eid, kind: "message", role: "assistant", author: "a1", content: "", created_at: "2026-12-05T10:01:00Z", ...e });
+const readTool = (path: string) => ent({ kind: "tool", tool: "Read", category: "read", summary: path, ok: true, duration_ms: 300, output: `contents of ${path}` });
+
+function mountOutput(body: unknown, props: Record<string, unknown> = {}) {
+  return mountView({ "/agents/a1": body, "/activity": { items: [] } }, AgentOutput, { tid: "th12", handle: "a1", title: "T a1", threadNo: 12, inline: true, ...props });
+}
+
+class FakeSource {
+  static last: FakeSource | null = null;
+  listeners: Record<string, ((e: MessageEvent) => void)[]> = {};
+  constructor(public url: string) {
+    FakeSource.last = this;
+  }
+  addEventListener(type: string, fn: (e: MessageEvent) => void) {
+    (this.listeners[type] ??= []).push(fn);
+  }
+  removeEventListener() {}
+  close() {}
+  emit(type: string, data: unknown) {
+    for (const fn of this.listeners[type] ?? []) fn(new MessageEvent(type, { data: JSON.stringify(data), lastEventId: "1" }));
+  }
+}
+
+describe("AgentOutput chat (对话)", () => {
+  it("renders inline without a drawer, in order, with reads folded and other tools on their own rows", async () => {
+    const entries = [
+      ent({ kind: "message", role: "lead", content: "改造会话详情" }),
+      ent({ kind: "thinking", content: "先看看现有组件" }),
+      readTool("web/src/a.ts"),
+      readTool("web/src/b.ts"),
+      readTool("web/src/a.ts"),
+      ent({ kind: "tool", tool: "Bash", category: "shell", summary: "npm test", input: "npm test", output: "ok", ok: true, duration_ms: 1200 }),
+      ent({ kind: "tool", tool: "mcp__platform__report_progress", ok: false, summary: "进度" }),
+      ent({ kind: "message", role: "user", content: "加个截图" }),
+      ent({ content: "好的，**已完成**" }),
+    ];
+    const w = mountOutput(detail("completed", { entries, finished_at: "2026-12-05T10:05:00Z" }));
+    await flushPromises();
+    expect(w.find("[data-agent-output-inline]").exists()).toBe(true);
+    expect(document.querySelector(".el-drawer")).toBeNull();
+    expect(w.get("[data-drawer-tab=timeline]").text()).toBe("对话");
+    expect(w.find("[data-open-transcript]").exists()).toBe(false);
+    const chat = w.get("[data-agent-chat]");
+    const order = chat.findAll("[data-inbound], [data-thinking], [data-explore], [data-tool-row], [data-reply]").map((n) => n.attributes("data-role") ?? n.attributes("data-tool") ?? Object.keys(n.attributes()).find((k) => k.startsWith("data-")));
+    expect(order).toEqual(["lead", "data-thinking", "data-explore", "Bash", "report_progress", "user", "data-reply"]);
+    expect(chat.get("[data-explore]").text()).toContain("a.ts, b.ts");
+    expect(chat.get("[data-reply]").html()).toContain("<strong>已完成</strong>");
+    // Folded by default; the explore row opens onto its reads, a read onto its output.
+    expect(chat.find("[data-tool-body]").exists()).toBe(false);
+    await chat.get("[data-explore] button").trigger("click");
+    const reads = chat.get("[data-explore]").findAll("[data-tool-row]");
+    expect(reads).toHaveLength(3);
+    await reads[0].get("button").trigger("click");
+    expect(chat.get("[data-tool-output]").text()).toBe("contents of web/src/a.ts");
+    const bash = chat.get("[data-tool=Bash]");
+    expect(bash.get("[data-tool-status]").text()).toBe("✓1.2s");
+    await bash.get("button").trigger("click");
+    expect(bash.get("[data-tool-body] pre").text()).toBe("$ npm test");
+    expect(chat.get("[data-tool=report_progress] [data-tool-status]").text()).toBe("✕");
+    // Thinking folds, then shows its text.
+    expect(chat.get("[data-thinking]").findAll("p")).toHaveLength(0);
+    await chat.get("[data-thinking] button").trigger("click");
+    expect(chat.get("[data-thinking]").findAll("p").at(-1)?.text()).toBe("先看看现有组件");
+    expect(w.get("[data-result-bar]").text()).toContain("已完成");
+    await w.get("[data-agent-output-close]").trigger("click");
+    expect(w.emitted("close")).toHaveLength(1);
+    expect(w.find("[data-agent-chat]").exists()).toBe(true);
+  });
+
+  it("synthesizes the chat for an older server: instruction, output tail, summary and result facts", async () => {
+    const long = Array.from({ length: 9 }, (_, i) => `第 ${i + 1} 步`).join("\n");
+    const w = mountOutput(
+      detail("completed", {
+        instruction: long,
+        output_tail: "测试全绿",
+        finished_at: "2026-12-05T10:05:00Z",
+        timeline: [{ actor: "", at: "2026-12-05T10:01:00Z", kind: "tool", text: "Bash npm test" }],
+        result: { handle: "a1", status: "completed", summary: "交付完成", commits: { "o/agent-teams": "abcdef1234" }, checks: [{ command: "npm test", ok: true }] },
+      }),
+    );
+    await flushPromises();
+    const bubble = w.get("[data-inbound]");
+    expect(bubble.get("[data-inbound-text]").classes()).toContain("line-clamp-4");
+    await bubble.get("[data-inbound-toggle]").trigger("click");
+    expect(bubble.get("[data-inbound-text]").classes()).not.toContain("line-clamp-4");
+    expect(w.find("[data-tool=Bash]").exists()).toBe(true);
+    const replies = w.findAll("[data-reply]");
+    expect(replies.map((r) => r.find(".prose").text())).toEqual(["测试全绿", "交付完成"]);
+    expect(replies[1].attributes()).toHaveProperty("data-summary");
+    expect(w.get("[data-result-bar]").text()).toContain("agent-teams abcdef1");
+    expect(w.get("[data-result-bar]").text()).toContain("检查 1/1 通过");
+  });
+
+  it("streams live text below the saved entries and drops it once a saved reply holds it", async () => {
+    vi.stubGlobal("EventSource", FakeSource);
+    const saved = [ent({ kind: "message", role: "lead", content: "开工" })];
+    const w = mountOutput(detail("running", { entries: saved }));
+    await flushPromises();
+    expect(w.find("[data-live-reply]").exists()).toBe(false);
+    expect(w.find("[data-working-line]").exists()).toBe(true);
+    expect(FakeSource.last?.url).toContain("/api/sessions/s1/stream");
+    FakeSource.last?.emit("delta", { text: "正在修改 Agent" });
+    FakeSource.last?.emit("delta", { text: "Output.vue" });
+    await flushPromises();
+    expect(w.get("[data-live-reply]").text()).toContain("正在修改 AgentOutput.vue");
+    // The server saved the reply: the live copy goes away (no double).
+    vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/agents/a1")) return json(detail("running", { entries: [...saved, ent({ content: "正在修改 AgentOutput.vue" })] }));
+      return json({ items: [] });
+    });
+    await w.get("[data-agent-composer] textarea").setValue("再加测试");
+    await w.get("[data-agent-composer]").trigger("submit");
+    await flushPromises();
+    expect(w.findAll("[data-reply]")).toHaveLength(1);
+    expect(w.find("[data-live-reply]").exists()).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("sends with Enter but not while composing or with Shift", async () => {
+    const w = mountOutput(detail("running", { entries: [] }));
+    await flushPromises();
+    const box = w.get("[data-agent-composer] textarea");
+    await box.setValue("你好");
+    await box.trigger("keydown", { key: "Enter", shiftKey: true });
+    await box.trigger("keydown", { key: "Enter", isComposing: true });
+    await flushPromises();
+    const posts = () => vi.mocked(globalThis.fetch).mock.calls.filter(([i, init]) => (i instanceof Request ? i.method : init?.method) === "POST");
+    expect(posts()).toHaveLength(0);
+    await box.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(posts()).toHaveLength(1);
   });
 });

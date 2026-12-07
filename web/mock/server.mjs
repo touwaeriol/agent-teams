@@ -217,7 +217,7 @@ function officeRoster() {
 }
 
 function toRunView(r) {
-  const { instruction: _i, inputs: _in, output_tail: _o, result: _res, timeline: _tl, files: _f, ...view } = r;
+  const { instruction: _i, inputs: _in, output_tail: _o, result: _res, timeline: _tl, files: _f, entries: _e, ...view } = r;
   return view;
 }
 
@@ -586,13 +586,14 @@ const routes = [
     const r = (state.agentRuns ?? []).find((x) => x.thread_id === tid && x.handle === handle);
     if (!r) return fail(res, 404, "没有这个子代理", "not_found");
     const { files: _f, ...detail } = r;
-    json(res, 200, detail);
+    json(res, 200, { entries: null, ...detail });
   }],
   ["POST", /^\/api\/threads\/([^/]+)\/agents\/([^/]+)\/message$/, async (req, res, [tid, handle]) => {
     const r = (state.agentRuns ?? []).find((x) => x.thread_id === tid && x.handle === handle);
     if (!r) return fail(res, 404, "没有这个子代理", "not_found");
     const b = await body(req);
     (r.timeline ??= []).push({ at: now(), kind: "message", text: b.content ?? "", actor: "liu" });
+    r.entries?.push({ id: r.entries.length + 1, kind: "message", role: "user", author: "liu", content: b.content ?? "", created_at: now() });
     json(res, 202, { ok: true });
   }],
   ["POST", /^\/api\/threads\/([^/]+)\/agents\/([^/]+)\/cancel$/, (req, res, [tid, handle]) => {

@@ -255,15 +255,21 @@ func runStartText(r AgentRun) string {
 }
 
 func runFinishText(r AgentRun) string {
-	if len(r.Result) > 0 {
-		var res struct {
-			Summary string `json:"summary"`
-		}
-		if json.Unmarshal(r.Result, &res) == nil && strings.TrimSpace(res.Summary) != "" {
-			return clipText(strings.TrimSpace(res.Summary), 200)
-		}
+	if s := strings.TrimSpace(resultSummary(r.Result)); s != "" {
+		return clipText(s, 200)
 	}
 	return firstText(r.ErrorKind, r.Status)
+}
+
+// resultSummary is the summary of a stored protocol.AgentResult (empty when there is none).
+func resultSummary(raw json.RawMessage) string {
+	var res struct {
+		Summary string `json:"summary"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &res) != nil {
+		return ""
+	}
+	return res.Summary
 }
 
 func firstText(a, b string) string {

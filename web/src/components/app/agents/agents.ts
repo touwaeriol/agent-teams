@@ -2,7 +2,7 @@
 // live duration & timeout warning, timeline folding, and stitched transcript assembly.
 import type { InjectionKey } from "vue";
 import { $t } from "@/i18n";
-import type { ActivityView, AgentRunDetailView, AgentRunUsage, AgentRunView, AgentTimelineItem } from "@/api/views";
+import type { ActivityView, AgentRunDetailView, AgentRunEntryView, AgentRunUsage, AgentRunView, AgentTimelineItem } from "@/api/views";
 import { elapsed } from "@/lib/live";
 import { runtimeLabel } from "@/lib/runtimes";
 
@@ -357,6 +357,13 @@ export function buildRunTranscript(
   }
   return blocks;
 }
+
+/** One line of a run's conversation (server `entries`, or synthesized from older fields by chatStream.ts). */
+/** One saved step of a run's chat (message, thinking, tool call or system line). */
+export type AgentRunEntry = AgentRunEntryView;
+
+/** The server's entries of a run detail. */
+export const runEntries = (run: Pick<AgentRunDetail, "entries">): AgentRunEntry[] => run.entries ?? [];
 
 /** The live output stream of a run's session. */
 export const sessionStreamPath = (sid: string) => `/api/sessions/${encodeURIComponent(sid)}/stream`;

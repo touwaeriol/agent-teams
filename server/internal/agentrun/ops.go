@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
@@ -32,6 +33,9 @@ func (e *Engine) Message(ctx context.Context, tx *core.Tx, t core.Thread, handle
 		return run, err
 	}
 	if run, err = e.message(ctx, tx, run, text, atts); err != nil {
+		return run, err
+	}
+	if err := recordMessage(ctx, tx, run, by, text, time.Time{}); err != nil {
 		return run, err
 	}
 	if by.Kind != "user" {
