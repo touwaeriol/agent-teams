@@ -2,7 +2,7 @@ name: iOS probe (temporary)
 on:
   push:
     branches: ['thread/139/agent/a1']
-    paths: ['.github/workflows/ios-probe.yml']
+    paths: ['.github/workflows/ios-probe.yml', '.github/tmp/**']
 defaults:
   run:
     working-directory: mobile
@@ -39,27 +39,12 @@ jobs:
           grep -o 'iPhoneOS[0-9.]*sdk' "$RUNNER_TEMP/release.log" | sort -u
           grep -o 'iPhoneSimulator[0-9.]*sdk' "$RUNNER_TEMP/debug.log" | sort -u
       - name: Simulator regression
+        working-directory: .
         run: |
-          out="$RUNNER_TEMP/shots"; mkdir -p "$out"
-          app=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Debug-iphonesimulator/App.app)
-          rt=com.apple.CoreSimulator.SimRuntime.iOS-27-2
-          xcrun simctl list devicetypes | grep -i iphone
-          dt=$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; d=[t for t in json.load(sys.stdin)["devicetypes"] if t["name"].startswith("iPhone") and t["name"].endswith("Pro")]; print(d[-1]["identifier"])')
-          echo "device type $dt"
-          udid=$(xcrun simctl create reg "$dt" "$rt"); echo "UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid"
-          xcrun simctl spawn "$udid" defaults write -g AppleLanguages -array zh-Hans
-          xcrun simctl spawn "$udid" defaults write -g AppleLocale -string zh_CN
-          xcrun simctl shutdown "$udid"
-          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-          xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid"
-          open -a Simulator --args -CurrentDeviceUDID "$udid"; sleep 10
-          xcrun simctl install "$udid" "$app"
-          xcrun simctl launch "$udid" ai.prophey.agentteams; sleep 12
-          xcrun simctl io "$udid" screenshot "$out/1-launch.png"
-          osascript -e 'tell application "System Events" to tell process "Simulator" to get {position, size} of window 1' || true
-          brew install cliclick >/dev/null 2>&1 || true
-          which cliclick || true
+          brew install cliclick >/dev/null 2>&1
+          MOCK_PORT=3311 node web/mock/server.mjs > "$RUNNER_TEMP/mock.log" 2>&1 &
+          node .github/tmp/mock-shim.mjs 3400 3311 > "$RUNNER_TEMP/shim.log" 2>&1 &
+          .github/tmp/ios-regression.sh "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app" "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
