@@ -1,6 +1,6 @@
 // Pure logic for the redesigned Office (/projects/:pid/office):
 // live counts, attention queue merging, flat active run sorting, 24h done filtering,
-// and unified data-driven pixel office seating.
+// and the machine room's node racks (seating lives in floor.ts).
 import { $t } from "@/i18n";
 import type {
   AgentRunView,
@@ -15,27 +15,14 @@ import {
   handleNo,
   isTimeoutWarn,
   runActive,
-  runTimeLabel,
   sortRuns,
   timeoutGraceText,
 } from "@/components/app/agents/agents";
-import { statusBubble } from "@/lib/bubble";
 import { memberDoing } from "@/lib/present";
 import { roleName } from "@/lib/roles";
-import {
-  DEFAULT_LOOKS_LAYOUT,
-  composeFrame,
-  resolveLook,
-  type OfficeLayout,
-  type Pixel,
-} from "@/office";
 
 export type OfficeMainTab = "live" | "roles" | "summary";
 export type DoneRunFilter = "all" | "bad" | "merged";
-
-/** Pixel stage collapses into a one-line status bar by default on narrow screens (<700px). */
-export const PIXEL_STAGE_BREAKPOINT = 700;
-export const defaultPixelExpanded = (viewportWidth: number): boolean => viewportWidth >= PIXEL_STAGE_BREAKPOINT;
 
 const LIVE_SCOPE_STATUSES = new Set(["queued", "running", "waiting", "review", "paused"]);
 const ENDED_THREAD_STATUSES = new Set(["done", "archived", "failed", "paused"]);
@@ -93,7 +80,7 @@ export function questionForRun(
   return questions.find((q) => q.status === "open" && q.thread_no === threadNo && q.asker === handle);
 }
 
-function findLeadEmployee(
+export function findLeadEmployee(
   threadNo: number,
   thread: Pick<ThreadView, "members"> | undefined,
   employees: OfficeEmployeeView[],
@@ -104,7 +91,7 @@ function findLeadEmployee(
   );
 }
 
-function leadOpenQuestion(threadNo: number, questions: QuestionView[], runs: AgentRunView[]): QuestionView | undefined {
+export function leadOpenQuestion(threadNo: number, questions: QuestionView[], runs: AgentRunView[]): QuestionView | undefined {
   return questions.find(
     (q) =>
       q.status === "open" &&
@@ -337,27 +324,7 @@ export function filterRecentDoneRuns(
     });
 }
 
-// ---- Unified Data-Driven Pixel Office Seating ----
-
-export interface PixelSeat {
-  key: string;
-  kind: "lead" | "run";
-  threadNo: number;
-  threadId: string;
-  handle?: string;
-  run?: AgentRunView;
-  nametag: string;
-  bubble: string;
-  bubbleTone: "default" | "info" | "warn";
-  subtext: string;
-  pose: "typing" | "sit" | "stand";
-  working: boolean;
-  queued: boolean;
-  warn: boolean;
-  pixels: Pixel[];
-  artW: number;
-  artH: number;
-}
+// ---- Node racks (machine room and summary tab) ----
 
 export interface NodeRackRow {
   id: string;
@@ -366,25 +333,6 @@ export interface NodeRackRow {
   active: number;
   slots: number;
   leds: ("on" | "warn" | "off" | "offline")[];
-}
-
-function spritePixels(
-  layout: OfficeLayout,
-  subject: { id: string; name: string; tier: string; role: string; look?: RoleView["look"] | null; instance?: number },
-  pose: "typing" | "sit" | "stand",
-  raised: boolean,
-): { pixels: Pixel[]; artW: number; artH: number } {
-  const resolved = resolveLook(layout, subject);
-  const frame = pose === "typing" ? "typeA" : pose === "sit" ? "sit" : "stand";
-  const pixels = composeFrame(layout, resolved, frame, { overlay: raised ? "raiseHand" : undefined });
-  const artW = Math.max(11, ...pixels.map((p) => p.x + 1));
-  const artH = Math.max(14, ...pixels.map((p) => p.y + 1));
-  return { pixels, artW, artH };
-}
-
-function shortBubble(text: string, max = 10): string {
-  const clean = text.trim().replace(/\s+/g, " ");
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
 /** Builds read-only node slot LED rows for the pixel workspace rack and summary tab. */
@@ -403,183 +351,4 @@ export function buildNodeRacks(nodes: NodeBrief[], maxLeds = 8): NodeRackRow[] {
     }
     return { id: n.id, name: n.name, online: n.online, active: n.active_sessions, slots: n.slots, leds };
   });
-}
-
-/**
- * Generates a single unified office grid for all active leads and active/queued sub-agent runs:
- * - Idle/offline leads and finished runs are never drawn.
- * - People from the same thread sit next to each other (active lead `#N · 组长`, then runs `#N · 岗位 · aN`),
- *   with no room dividers or doorplates.
- */
-export function buildPixelOffice(input: {
-  threads: ThreadView[];
-  runs: AgentRunView[];
-  employees: OfficeEmployeeView[];
-  roles?: RoleView[];
-  questions: QuestionView[];
-  now: number;
-  layout?: OfficeLayout;
-}): {
-  seats: PixelSeat[];
-  activeThreadNos: number[];
-  coordinator: { name: string; statusText: string; pixels: Pixel[]; artW: number; artH: number };
-} {
-  const { threads, runs, employees, roles = [], questions, now, layout = DEFAULT_LOOKS_LAYOUT } = input;
-  const roleLooks = new Map(roles.map((r) => [r.role, r.look]));
-  const roleTitles = roleTitleMap(roles);
-  const leadRoleTitle = roleTitles.get("lead") || $t("组长");
-  const threadByNo = new Map(threads.map((t) => [t.no, t]));
-
-  const openRuns = runs.filter(runActive);
-  const byThread = new Map<number, AgentRunView[]>();
-  for (const r of openRuns) {
-    const no = r.thread_no ?? 0;
-    if (no > 0) byThread.set(no, [...(byThread.get(no) ?? []), r]);
-  }
-
-  const activeThreadNos = activeOfficeThreadNos({ threads, runs, employees, questions });
-  const seats: PixelSeat[] = [];
-
-  for (const no of activeThreadNos) {
-    const t = threadByNo.get(no);
-    const tRuns = sortRuns(byThread.get(no) ?? []);
-    const threadId = t?.id ?? tRuns[0]?.thread_id ?? "";
-
-    if (isLeadActive({ threadNo: no, thread: t, employees, questions, runs })) {
-      const leadEmp = findLeadEmployee(no, t, employees);
-      const leadQ = leadOpenQuestion(no, questions, runs);
-      const leadState = leadEmp?.status?.state ?? "";
-      const leadQueued = leadState === "queued";
-      const leadBusy = ["typing", "reading", "running", "thinking"].includes(leadState);
-      const leadWarn = Boolean(leadQ) || leadState === "raising_hand" || leadState === "broken";
-      const leadBubble = leadQ
-        ? leadQ.kind === "approval"
-          ? $t("等你审批")
-          : $t("等你决定")
-        : leadEmp?.status?.bubble
-          ? shortBubble(statusBubble(leadEmp.status.bubble))
-          : leadQueued
-            ? $t("排队中")
-            : tRuns.length > 0
-              ? $t("协调子代理")
-              : leadEmp
-                ? shortBubble(memberDoing(leadEmp))
-                : $t("推进中");
-      const leadPose: PixelSeat["pose"] = leadQueued ? "stand" : leadBusy ? "typing" : "sit";
-      const leadArt = spritePixels(
-        layout,
-        {
-          id: leadEmp?.id ?? `lead-${no}`,
-          name: leadEmp?.name ?? "lead",
-          tier: "lead",
-          role: "lead",
-          look: leadEmp?.look ?? roleLooks.get("lead"),
-          instance: 1,
-        },
-        leadPose,
-        Boolean(leadQ) || leadState === "raising_hand",
-      );
-
-      seats.push({
-        key: `lead:${no}`,
-        kind: "lead",
-        threadNo: no,
-        threadId,
-        nametag: `#${no} · ${leadRoleTitle}`,
-        bubble: leadBubble,
-        bubbleTone: leadWarn ? "warn" : leadBusy ? "info" : "default",
-        subtext: leadEmp?.node?.name ?? "",
-        pose: leadPose,
-        working: leadBusy,
-        queued: leadQueued,
-        warn: leadWarn,
-        ...leadArt,
-      });
-    }
-
-    for (const r of tRuns) {
-      const openQ = questionForRun(questions, no, r.handle);
-      const timeoutWarn = isTimeoutWarn(r, now);
-      const queued = r.status === "queued";
-      const working = r.status === "running" || r.status === "starting";
-      const warn = Boolean(openQ) || timeoutWarn || r.status === "interrupted";
-      const bubble = openQ
-        ? openQ.kind === "approval"
-          ? $t("等你审批")
-          : $t("等你回复")
-        : timeoutWarn
-          ? $t("超时预警")
-          : r.status === "interrupted"
-            ? $t("恢复中")
-            : queued
-              ? $t("排队中")
-              : r.progress
-                ? shortBubble(r.progress, 9)
-                : $t("运行中");
-      const pose: PixelSeat["pose"] = queued ? "stand" : working ? "typing" : "sit";
-      const art = spritePixels(
-        layout,
-        {
-          id: r.id,
-          name: r.handle,
-          tier: "member",
-          role: r.def_name,
-          look: roleLooks.get(r.def_name),
-          instance: handleNo(r.handle),
-        },
-        pose,
-        Boolean(openQ),
-      );
-      const roleLabel = roleTitles.get(r.def_name) || r.def_name;
-
-      seats.push({
-        key: r.id,
-        kind: "run",
-        threadNo: no,
-        threadId: r.thread_id ?? threadId,
-        handle: r.handle,
-        run: r,
-        nametag: `#${no} · ${roleLabel} · ${r.handle}`,
-        bubble,
-        bubbleTone: warn ? "warn" : working ? "info" : "default",
-        subtext: runTimeLabel(r, now) || r.node_name || "",
-        pose,
-        working,
-        queued,
-        warn,
-        ...art,
-      });
-    }
-  }
-
-  const coordEmp = employees.find((e) => e.tier === "coordinator");
-  const coordBusy = Boolean(coordEmp?.status && ["typing", "reading", "running", "thinking"].includes(coordEmp.status.state));
-  const coordArt = spritePixels(
-    layout,
-    {
-      id: coordEmp?.id ?? "coordinator",
-      name: coordEmp?.name ?? "coordinator",
-      tier: "coordinator",
-      role: "coordinator",
-      look: coordEmp?.look ?? roleLooks.get("coordinator"),
-      instance: 1,
-    },
-    coordBusy ? "typing" : "stand",
-    false,
-  );
-  const coordStatus = coordEmp?.status?.bubble
-    ? statusBubble(coordEmp.status.bubble)
-    : activeThreadNos.length > 0
-      ? $t("{n} 个活跃讨论串推进中", { n: activeThreadNos.length })
-      : $t("待命中");
-
-  return {
-    seats,
-    activeThreadNos,
-    coordinator: {
-      name: coordEmp?.name ?? "coordinator",
-      statusText: coordStatus,
-      ...coordArt,
-    },
-  };
 }

@@ -84,7 +84,7 @@ describe("chatItems", () => {
   it("keeps two reads, failed, running and non-read tools on their own rows", () => {
     const two = chatItems([read("a"), read("b"), entry({ kind: "thinking", content: "hm" }), read("c")]);
     expect(two.map((i) => i.type)).toEqual(["tool", "tool", "thinking", "tool"]);
-    const broken = chatItems([read("a"), read("b"), read("c", { ok: false }), read("d", { ok: null })]);
+    const broken = chatItems([read("a"), read("b"), read("c", { ok: false }), read("d", { ok: undefined })]);
     expect(broken.map((i) => i.type)).toEqual(["tool", "tool", "tool", "tool"]);
     const mixed = chatItems([read("a"), read("b"), entry({ kind: "tool", tool: "Bash", ok: true }), read("c"), read("d"), read("e")]);
     expect(mixed.map((i) => i.type)).toEqual(["tool", "tool", "tool", "explore"]);
@@ -159,7 +159,7 @@ describe("synthesizeEntries", () => {
     ]);
     expect(got.filter((e) => e.kind === "tool").map((e) => [e.tool, e.summary, e.ok])).toEqual([
       ["Read", "a.ts", true],
-      ["Bash", "npm test", null],
+      ["Bash", "npm test", undefined],
     ]);
     expect(got.some((e) => e.content === "partial")).toBe(false);
   });

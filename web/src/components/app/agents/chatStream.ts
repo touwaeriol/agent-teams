@@ -204,7 +204,7 @@ export function synthesizeEntries(run: SynthRun, activities: Pick<ActivityView, 
   }
   const busy = runBusy(run);
   const lastTool = [...out].reverse().find((e) => e.kind === "tool");
-  if (busy && lastTool) lastTool.ok = null;
+  if (busy && lastTool) lastTool.ok = undefined;
   if (!busy && run.output_tail?.trim()) {
     out.push(make({ kind: "message", role: "assistant", author: run.handle, content: run.output_tail.trim(), created_at: run.finished_at ?? out.at(-1)?.created_at ?? run.created_at }));
   }
