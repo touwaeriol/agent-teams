@@ -64,8 +64,6 @@ export interface FloorPlan {
   loungeSpots: Spot[];
   rackSpots: RackSpot[];
   furniture: Furniture[];
-  /** Where the 子代理开放工位 caption sits (between the lead row and the run grid). */
-  runsCaption: Spot;
   legend: Spot;
 }
 
@@ -249,7 +247,6 @@ export function planFloor(input: { leads: number; runs: number; racks: number; w
       { kind: "waterCooler", x: coord[0] + 30, y: coord[1] + 40 },
       ...l.furniture,
     ],
-    runsCaption: { x: devRect[0] + 14, y: dev.runsTop },
     legend: l.legend,
   };
 }

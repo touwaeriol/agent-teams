@@ -169,10 +169,7 @@ watch(() => props.model.scene, repaint);
         :style="{ left: px(room.rect[0] + 10), top: px(room.rect[1] + 10) }"
         :data-office-room="room.id"
       >
-        {{ ROOM_LABELS[room.id] }}
-      </span>
-      <span class="pointer-events-none absolute font-mono text-[10px] font-semibold text-[#8A6A45]" :style="{ left: px(plan.runsCaption.x + 34), top: px(plan.runsCaption.y + 10) }">
-        {{ $t("子代理开放工位") }} · {{ model.runs.length }}/{{ plan.runDesks.length }}
+        {{ ROOM_LABELS[room.id] }}<template v-if="room.id === 'dev'"> · {{ model.runs.length }}/{{ plan.runDesks.length }}</template>
       </span>
 
       <!-- Desk people: bubble above, nametag under, the whole cell clickable -->

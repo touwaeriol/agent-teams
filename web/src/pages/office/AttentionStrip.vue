@@ -47,8 +47,8 @@ function label(item: AttentionItem): { tag: string; who: string; text: string; u
         :data-attention-item="item.key"
         @click="emit('select', attentionTarget(item, threads))"
       >
-        <span :class="cn('font-medium', label(item).urgent ? 'text-[hsl(var(--warn))]' : 'text-muted-foreground')">{{ label(item).tag }}</span>
-        <span class="font-mono font-semibold">{{ label(item).who }}</span>
+        <span :class="cn('shrink-0 whitespace-nowrap font-medium', label(item).urgent ? 'text-[hsl(var(--warn))]' : 'text-muted-foreground')">{{ label(item).tag }}</span>
+        <span class="shrink-0 whitespace-nowrap font-mono font-semibold">{{ label(item).who }}</span>
         <span class="truncate text-muted-foreground">{{ label(item).text }}</span>
       </button>
     </div>

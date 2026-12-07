@@ -610,7 +610,7 @@ export const agentRuns = [
       { id: 10, kind: "message", role: "lead", author: "lead-12", content: "注意：窄屏（<700px）房间整宽纵向排布，不要横向滚动。", created_at: ago(16) },
       { id: 11, kind: "tool", role: "assistant", author: "a1", content: "", tool: "Bash", category: "shell", summary: "npx vitest run src/__tests__/officeBoard.test.ts", input: "cd web && npx vitest run src/__tests__/officeBoard.test.ts src/office", output: " ✓ src/office/__tests__/paint.test.ts (6 tests) 41ms\n ✓ src/__tests__/officeBoard.test.ts (15 tests) 304ms\n\n Test Files  2 passed (2)\n      Tests  21 passed (21)\n   Duration  2.53s", ok: true, duration_ms: 4120, created_at: ago(8) },
       { id: 12, kind: "tool", role: "assistant", author: "a1", content: "", tool: "Bash", category: "shell", summary: "npm run typecheck", input: "cd web && npm run typecheck", output: "> vue-tsc -b\n\n0 errors found.", ok: true, duration_ms: 18_400, created_at: ago(4) },
-      { id: 13, kind: "message", role: "assistant", author: "a1", content: "## 进度\n\n| 项 | 状态 |\n| --- | --- |\n| 自适应平面图 | ✅ 完成 |\n| 右侧会话栏 / 收起 | ✅ 完成 |\n| 手机全屏详情 | ✅ 完成 |\n| vitest + typecheck | ✅ 21 个用例通过 |\n\n还剩 lint 和 build，跑完就交付。", created_at: ago(3) },
+      { id: 13, kind: "message", role: "assistant", author: "a1", content: "## 进度\n\n| 项 | 状态 |\n| --- | --- |\n| 自适应平面图 | 完成 |\n| 右侧会话栏 / 收起 | 完成 |\n| 手机全屏详情 | 完成 |\n| vitest + typecheck | 21 个用例通过 |\n\n还剩 lint 和 build，跑完就交付。", created_at: ago(3) },
     ],
     files: {
       base: "thread/12-employee-comms",

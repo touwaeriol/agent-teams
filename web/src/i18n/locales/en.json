@@ -1118,7 +1118,6 @@
   "失败{n}{took}": "Failed{n}{took}",
   "子代理": "Sub-agents",
   "子代理会停下，组长会收到取消结果。": "The sub-agent stops and the lead gets the cancelled result.",
-  "子代理开放工位": "Sub-agent open desks",
   "子代理引擎没有启动": "The sub-agent engine is not running",
   "子代理报告失败": "The sub-agent reported failure",
   "子代理详情页签": "Sub-agent detail tabs",
