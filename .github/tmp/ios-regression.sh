@@ -41,3 +41,12 @@ shot connect-keyboard
 geom "$out/01-connect-keyboard.png"
 typ "http://127.0.0.1:3400"; shot connect-typed
 key return 8; shot login
+# Whole page must not move (#134): drag the header down and the tab bar up.
+drag 200 140 520 bounce-down
+drag 200 800 420 bounce-up
+# Keyboard in the SPA: search field.
+tap 201 189 2; shot search-keyboard
+typ "agent"; shot search-typed
+tap 201 60 1; key esc; shot after-search
+# 我的 tab → notifications.
+tap 335 813 3; shot me
