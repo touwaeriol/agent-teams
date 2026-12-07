@@ -6,6 +6,7 @@ import { $t } from "@/i18n";
 import { Inbox } from "lucide-vue-next";
 import { RouterLink } from "vue-router";
 import WaitingCard from "@/components/app/cards/WaitingCard.vue";
+import EnableNotificationsButton from "@/components/app/notifications/EnableNotificationsButton.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Loading from "@/components/common/Loading.vue";
 import NavButton from "@/components/shell/NavButton.vue";
@@ -15,6 +16,7 @@ import { timeAgo } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/vue-query";
 import InboxList from "@/components/app/inbox/InboxList.vue";
 import { useNavMode } from "@/components/shell/nav";
+import { ROUND_BUTTON } from "@/components/shell/shell";
 import { inboxLabel, inboxLink, inboxThreadNo, inboxTone } from "./inbox";
 
 const { items, loading } = useInbox();
@@ -27,12 +29,14 @@ const refresh = () => qc.refetchQueries({ predicate: (q) => q.queryKey[0] === "p
 
 <template>
   <ScrollPage :title="$t('收件箱')" large>
+    <template v-if="!mode.list" #right><EnableNotificationsButton :class="ROUND_BUTTON" /></template>
     <InboxList v-if="!mode.list" :items="items" :loading="loading" :refresh="refresh" />
     <main v-else class="px-4 pb-24 pt-4 sm:px-8 sm:pt-10">
       <div class="mx-auto flex max-w-[720px] flex-col gap-3">
         <div class="flex items-center gap-2">
           <NavButton />
           <h1 class="flex-1 text-2xl font-semibold">{{ $t("待处理") }}</h1>
+          <EnableNotificationsButton />
         </div>
         <p class="-mt-1 text-[13px] text-muted-foreground">{{ $t("所有项目里等你做决定的事，处理完自动消失。") }}</p>
         <Loading v-if="loading && items.length === 0" class="py-16" />

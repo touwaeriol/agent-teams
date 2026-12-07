@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 // System notifications on this device (lib/notifications.ts): frames routed to the desktop shell, the iOS app,
-// a browser's Notification or the in-page banner; skipped while the user looks at the page (tests always show);
+// a browser's Notification or an in-page hint (env.inApp, once per tag); skipped while the user looks at the page (tests always show);
 // take-backs and badges; the VAPID key bytes, device names and the stream hand-off.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotificationEventFrame } from "@/api/views";
 import {
-  banners,
   browserName,
   createNotifier,
   desktopName,
   deviceKind,
   emitNotification,
+  hintText,
   onNotificationFrame,
   samePlace,
   urlBase64ToUint8Array,
@@ -53,6 +53,7 @@ function env(patch: Partial<NotifierEnv> = {}): NotifierEnv {
     currentPath: () => "/projects/p1",
     navigate: vi.fn(),
     appBadge: vi.fn(),
+    inApp: vi.fn(),
     ...patch,
   };
 }
@@ -60,8 +61,9 @@ function env(patch: Partial<NotifierEnv> = {}): NotifierEnv {
 beforeEach(() => {
   FakeNotification.permission = "granted";
   FakeNotification.made = [];
-  banners.value = [];
 });
+
+const HINT = { tag: "q-1", title: "需要你决定", body: "选 A 还是 B", url: "/projects/p1/threads/3?card=q1" };
 
 describe("urlBase64ToUint8Array", () => {
   it("decodes base64url without padding", () => {
@@ -93,17 +95,22 @@ describe("desktop", () => {
 describe("iOS app", () => {
   it("leaves showing to APNs when allowed, syncs the badge and take-backs", () => {
     const host = { syncNotifications: vi.fn(async () => {}) };
-    const notify = createNotifier(env({ kind: "ios", host, hostPermission: () => "granted" }));
+    const e = env({ kind: "ios", host, hostPermission: () => "granted" });
+    const notify = createNotifier(e);
     notify(send());
-    expect(banners.value).toEqual([]);
+    expect(e.inApp).not.toHaveBeenCalled();
     expect(host.syncNotifications).toHaveBeenCalledWith({ badge: 2 });
     notify({ op: "dismiss", tag: "q-1", unread_total: 1 });
     expect(host.syncNotifications).toHaveBeenLastCalledWith({ dismissTag: "q-1", badge: 1 });
   });
 
-  it("shows the banner while notifications are not allowed", () => {
-    createNotifier(env({ kind: "ios", host: {}, hostPermission: () => "prompt" }))(send());
-    expect(banners.value).toEqual([{ tag: "q-1", title: "需要你决定", body: "选 A 还是 B", url: "/projects/p1/threads/3?card=q1", canAsk: true }]);
+  it("hints in the page once while notifications are not allowed", () => {
+    const e = env({ kind: "ios", host: {}, hostPermission: () => "prompt" });
+    const notify = createNotifier(e);
+    notify(send());
+    notify(send({ id: "n2", body: "更新" }));
+    expect(e.inApp).toHaveBeenCalledTimes(1);
+    expect(e.inApp).toHaveBeenCalledWith(HINT);
   });
 });
 
@@ -126,24 +133,33 @@ describe("browser", () => {
   });
 
   it("leaves it to the service worker while Web Push is on", () => {
-    createNotifier(env({ webPushOn: () => true }))(send());
+    const e = env({ webPushOn: () => true });
+    createNotifier(e)(send());
     expect(FakeNotification.made).toEqual([]);
-    expect(banners.value).toEqual([]);
+    expect(e.inApp).not.toHaveBeenCalled();
   });
 
-  it("draws the banner without permission (offering to ask only while the browser can)", () => {
+  it("hints in the page without permission: once per tag, again after the tag was taken back", () => {
     FakeNotification.permission = "default";
-    const notify = createNotifier(env());
+    const e = env();
+    const notify = createNotifier(e);
     notify(send());
-    expect(banners.value[0]).toMatchObject({ tag: "q-1", canAsk: true });
+    expect(e.inApp).toHaveBeenCalledExactlyOnceWith(HINT);
     FakeNotification.permission = "denied";
-    notify(send({ id: "n2", tag: "q-2" }));
-    expect(banners.value.map((b) => [b.tag, b.canAsk])).toEqual([
-      ["q-2", false],
-      ["q-1", true],
-    ]);
+    notify(send({ id: "n2" }));
+    notify(send({ id: "n3", tag: "q-2" }));
+    expect(vi.mocked(e.inApp).mock.calls.map(([n]) => n.tag)).toEqual(["q-1", "q-2"]);
     notify({ op: "dismiss", tag: "q-1" });
-    expect(banners.value.map((b) => b.tag)).toEqual(["q-2"]);
+    notify(send({ id: "n4" }));
+    expect(e.inApp).toHaveBeenCalledTimes(3);
+    expect(FakeNotification.made).toEqual([]);
+  });
+
+  it("does not hint once the browser may notify", () => {
+    const e = env();
+    createNotifier(e)(send());
+    expect(e.inApp).not.toHaveBeenCalled();
+    expect(FakeNotification.made).toHaveLength(1);
   });
 
   it("drops a frame replayed after a reconnect", () => {
@@ -182,6 +198,14 @@ describe("helpers", () => {
     expect(deviceKind()).toBe("ios");
     (window as { agentTeamsDesktop?: unknown }).agentTeamsDesktop = {};
     expect(deviceKind()).toBe("desktop");
+  });
+
+  it("writes the hint as 标题：正文, cut short", () => {
+    expect(hintText({ title: "需要你决定", body: "" })).toBe("需要你决定");
+    expect(hintText({ title: "需要你决定", body: "选 A 还是 B" })).toBe("需要你决定：选 A 还是 B");
+    const long = hintText({ title: "T", body: "x".repeat(200) });
+    expect(long).toHaveLength(80);
+    expect(long.endsWith("…")).toBe(true);
   });
 
   it("compares paths only", () => {

@@ -15,7 +15,7 @@ import StatusBadge from "@/components/common/StatusBadge.vue";
 import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { $t } from "@/i18n";
 import { deviceKind, webPushOn } from "@/lib/notifications";
-import { disableWebPush, enableThisDevice, permission, refreshPermission } from "@/lib/pushDevice";
+import { announceEnabled, disableWebPush, enableThisDevice, permission, refreshPermission } from "@/lib/pushDevice";
 import { toast } from "@/lib/toast";
 import { timeAgo } from "@/lib/utils";
 import { DEVICE_LABEL, deviceStatus, PLATFORM_LABEL, toggleMuted, TYPE_ROWS, zoneOptions } from "./notifications/notifications";
@@ -55,7 +55,7 @@ function mute(pid: string, muted: boolean) {
 const devicesChanged = { invalidate: [notificationKeys.devices] };
 const enable = useAction(() => enableThisDevice(kind, mine.data.value?.push.vapid_public_key ?? ""), {
   ...devicesChanged,
-  onSuccess: (p) => (p === "granted" ? toast.success($t("系统通知已开启")) : toast.info($t("通知被拒绝了，可以稍后在系统或浏览器设置里开启"))),
+  onSuccess: announceEnabled,
 });
 const disable = useAction(() => disableWebPush(devices.data.value ?? []), { ...devicesChanged, success: $t("已停用本机推送") });
 const remove = useAction((id: string) => notifications.removeDevice(id), { ...devicesChanged, success: $t("已移除") });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // 设置 → 通知 (load, switches saved at once, test, removing a device), 管理 → 推送通知 (APNs form, write-only key),
-// and the shell's NotificationRuntime (stream frames → banner → 去处理, clicked notifications, the permission prompt).
+// the shell's NotificationRuntime (stream frames → toast → 去处理, clicked notifications) and the inbox's 开启系统通知.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
@@ -8,8 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Component } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { MyNotificationsView, PushAdminView, PushDeviceView } from "@/api/views";
+import EnableNotificationsButton from "@/components/app/notifications/EnableNotificationsButton.vue";
 import NotificationRuntime from "@/components/app/notifications/NotificationRuntime.vue";
-import { banners, emitNotification, PROMPT_DISMISSED } from "@/lib/notifications";
+import { emitNotification } from "@/lib/notifications";
 import { permission } from "@/lib/pushDevice";
 import { toast } from "@/lib/toast";
 import PushSettings from "@/pages/admin/PushSettings.vue";
@@ -62,7 +63,6 @@ const PROJECTS = [
 beforeEach(() => {
   document.cookie = "agent_teams_csrf=tok";
   localStorage.clear();
-  banners.value = [];
   permission.value = "unsupported";
 });
 afterEach(() => {
@@ -164,17 +164,23 @@ describe("管理 → 推送通知", () => {
 });
 
 describe("NotificationRuntime", () => {
-  it("draws a banner for a stream frame the browser cannot show; 去处理 opens its page", async () => {
+  it("hints a stream frame the device cannot show with a toast; 去处理 opens its page", async () => {
+    const info = vi.spyOn(toast, "info").mockImplementation(() => undefined as never);
     api([["GET", /\/api\/projects$/, []]]);
     const { w, router } = mountWith(NotificationRuntime);
     await flushPromises();
-    emitNotification({ op: "send", id: "n1", tag: "q-1", kind: "question", title: "需要你决定", body: "选 A", url: "/projects/p1/threads/3?card=q1" });
+    const frame = { op: "send", id: "n1", tag: "q-1", kind: "question", title: "需要你决定", body: "选 A", url: "/projects/p1/threads/3?card=q1" } as const;
+    emitNotification(frame);
+    emitNotification({ ...frame, id: "n2" });
     await flushPromises();
-    expect(w.get("[data-notification-banner]").text()).toContain("需要你决定");
-    await w.get("[data-banner-open]").trigger("click");
+    expect(info).toHaveBeenCalledTimes(1);
+    const [text, action] = info.mock.calls[0];
+    expect(text).toBe("需要你决定：选 A");
+    expect(action?.label).toBe("去处理");
+    action!.onClick();
     await flushPromises();
     expect((router as Router).currentRoute.value.fullPath).toBe("/projects/p1/threads/3?card=q1");
-    expect(w.find("[data-notification-banner]").exists()).toBe(false);
+    expect(w.html()).not.toContain("data-notification");
   });
 
   it("follows a clicked desktop notification, only to an address on this site", async () => {
@@ -190,23 +196,44 @@ describe("NotificationRuntime", () => {
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/projects/p1/threads/3?card=review");
   });
+});
 
-  it("offers notifications only once something waits, and 暂不 keeps it away", async () => {
-    (window as { agentTeamsHost?: unknown }).agentTeamsHost = { pushStatus: async () => ({ supported: true, permission: "prompt" }) };
-    api([["GET", /\/api\/projects$/, PROJECTS]]);
-    const { w } = mountWith(NotificationRuntime);
-    await flushPromises();
-    expect(w.text()).toContain("开启系统通知，有需要你拍板的问题或审批时第一时间提醒你");
-    await w.get("[data-prompt-later]").trigger("click");
-    expect(w.find("[data-notification-prompt]").exists()).toBe(false);
-    expect(localStorage.getItem(PROMPT_DISMISSED)).toBe("1");
+describe("收件箱 → 开启系统通知", () => {
+  const ios = (requestPushPermission = vi.fn()) =>
+    ((window as { agentTeamsHost?: unknown }).agentTeamsHost = { pushStatus: async () => ({ supported: true, permission: "prompt" }), requestPushPermission });
+
+  it("shows only while the device can still ask", async () => {
+    ios();
+    permission.value = "prompt";
+    const { w } = mountWith(EnableNotificationsButton);
+    expect(w.find("[data-enable-notifications]").exists()).toBe(true);
+    for (const p of ["granted", "denied", "unsupported"] as const) {
+      permission.value = p;
+      await flushPromises();
+      expect(w.find("[data-enable-notifications]").exists()).toBe(false);
+    }
   });
 
-  it("stays quiet with nothing waiting", async () => {
-    (window as { agentTeamsHost?: unknown }).agentTeamsHost = { pushStatus: async () => ({ supported: true, permission: "prompt" }) };
-    api([["GET", /\/api\/projects$/, [{ ...PROJECTS[0], waiting: 0 }]]]);
-    const { w } = mountWith(NotificationRuntime);
+  it("is never offered in the desktop client", () => {
+    (window as { agentTeamsDesktop?: unknown }).agentTeamsDesktop = {};
+    permission.value = "prompt";
+    const { w } = mountWith(EnableNotificationsButton);
+    expect(w.find("[data-enable-notifications]").exists()).toBe(false);
+  });
+
+  it("asks the system and registers the device", async () => {
+    const ok = vi.spyOn(toast, "success").mockImplementation(() => undefined as never);
+    ios(vi.fn(async () => ({ permission: "granted" as const, token: "tok", apnsEnv: "sandbox" as const })));
+    permission.value = "prompt";
+    const spy = api([
+      ["GET", /\/api\/me\/notifications$/, MINE],
+      ["POST", /\/api\/me\/push-devices$/, DEVICES[0]],
+    ]);
+    const { w } = mountWith(EnableNotificationsButton);
+    await w.get("[data-enable-notifications]").trigger("click");
     await flushPromises();
-    expect(w.find("[data-notification-prompt]").exists()).toBe(false);
+    expect(await sent(spy, "POST", /\/api\/me\/push-devices$/)).toEqual([{ platform: "ios", apns_token: "tok", apns_env: "sandbox", device_name: "iOS App" }]);
+    expect(ok).toHaveBeenCalledWith("系统通知已开启");
+    expect(w.find("[data-enable-notifications]").exists()).toBe(false);
   });
 });
