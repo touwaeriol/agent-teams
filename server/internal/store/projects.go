@@ -406,11 +406,25 @@ func (s *Store) DeleteProject(ctx context.Context, userID, id string) error {
 	return s.Tx(ctx, func(tx *Store) error {
 		// Queued first: the attachments under users/ (uploaded before the project existed) are
 		// found through their rows, which the cascade removes.
-		if err := queueProjectObjects(ctx, tx, []string{id}); err != nil {
+		if err := dropProjectData(ctx, tx, []string{id}); err != nil {
 			return err
 		}
 		return Changed(tx.g(ctx).Where("id = ? AND user_id = ?", id, userID).Delete(&Project{}))
 	})
+}
+
+// dropProjectData removes what the cascade from at_projects does not reach: the objects (queued,
+// queueProjectObjects) and the event logs, partitioned tables without a foreign key.
+func dropProjectData(ctx context.Context, tx *Store, ids []string) error {
+	if err := queueProjectObjects(ctx, tx, ids); err != nil {
+		return err
+	}
+	for _, table := range []string{"at_events", "at_status_events"} {
+		if _, err := Exec(ctx, tx.db, `DELETE FROM `+table+` WHERE project_id = ANY($1)`, ids); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // queueProjectObjects queues the object-store prefix of each project for deletion (the

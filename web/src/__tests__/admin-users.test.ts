@@ -8,9 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Component } from "vue";
 import { ApiError } from "@/api/client";
 import type { AdminUserView } from "@/api/views";
-import { createUserError, emptyNewUserForm, MIN_PASSWORD_LENGTH, newUserBody, newUserProblem, USER_COLUMNS } from "@/pages/admin/admin";
+import { createUserError, deletionRequests, emptyNewUserForm, MIN_PASSWORD_LENGTH, newUserBody, newUserProblem, USER_COLUMNS } from "@/pages/admin/admin";
 import CreateUserDialog from "@/pages/admin/CreateUserDialog.vue";
 import UsersTable from "@/pages/admin/UsersTable.vue";
+import DropdownMenu from "@/components/common/DropdownMenu.vue";
 
 type Route = [method: string, path: RegExp, body: unknown, status?: number];
 
@@ -63,7 +64,7 @@ afterEach(() => {
 
 const created = (over: Partial<AdminUserView> = {}): AdminUserView => ({
   id: "u9", email: "new@example.com", display_name: "", role: "user", active: true, max_nodes: null, must_change_password: true,
-  created_at: "2026-11-23T00:00:00Z", nodes: 0, running_tasks: 0, max_running_threads: null, last_login_at: null, locale: "", ...over,
+  created_at: "2026-11-23T00:00:00Z", nodes: 0, running_tasks: 0, max_running_threads: null, last_login_at: null, locale: "", deletion_requested_at: null, ...over,
 });
 
 describe("new user form (pure)", () => {
@@ -173,5 +174,35 @@ describe("UsersTable", () => {
     expect(rows[1]![1]).toBe("小王");
     expect(document.body.querySelector('[aria-label="me@example.com 的操作"]')).toBeNull();
     expect(document.body.querySelector('[aria-label="w@example.com 的操作"]')).not.toBeNull();
+  });
+  it("lists deletion requests, filters to them and rejects one", async () => {
+    const spy = api([
+      ["GET", /^\/api\/me$/, created({ id: "u1", email: "me@example.com", role: "admin" })],
+      ["GET", /^\/api\/admin\/users$/, [
+        created({ id: "u1", email: "me@example.com", role: "admin" }),
+        created({ id: "u2", email: "late@example.com", deletion_requested_at: "2026-12-06T00:00:00Z" }),
+        created({ id: "u3", email: "keep@example.com" }),
+        created({ id: "u4", email: "early@example.com", deletion_requested_at: "2026-12-01T00:00:00Z" }),
+      ]],
+      ["DELETE", /^\/api\/admin\/users\/u2\/deletion-request$/, null, 204],
+    ]);
+    const w = mountWith(UsersTable);
+    await flushPromises();
+    const emails = () => [...document.body.querySelectorAll("tbody tr td:first-child")].map((td) => td.textContent?.match(/\S+@example\.com/)?.[0]);
+    expect(emails()).toHaveLength(4);
+    expect(document.body.querySelector("[data-deletion-requests]")?.textContent).toContain("（2）");
+    document.body.querySelector<HTMLInputElement>("[data-deletion-requests] input")!.click();
+    await flushPromises();
+    expect(emails()).toEqual(["early@example.com", "late@example.com"]);
+    w.findAllComponents(DropdownMenu).at(1)!.vm.$emit("command", "reject");
+    await flushPromises();
+    const rejects = spy.mock.calls.map((c) => c[0] as Request).filter((r) => r.method === "DELETE");
+    expect(rejects.map((r) => new URL(r.url).pathname)).toEqual(["/api/admin/users/u2/deletion-request"]);
+  });
+  it("orders deletion requests oldest first and leaves out the others", () => {
+    const a = created({ id: "a", deletion_requested_at: "2026-12-03T00:00:00Z" });
+    const b = created({ id: "b" });
+    const c = created({ id: "c", deletion_requested_at: "2026-12-02T00:00:00Z" });
+    expect(deletionRequests([a, b, c]).map((u) => u.id)).toEqual(["c", "a"]);
   });
 });

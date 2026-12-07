@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 外观与语言: theme, text size and reduced motion (this browser only), interface language (saved on the account),
-// plus the account basics: change password and signed-in sessions. On phones a page pushed from 我的 (NavBar back),
+// plus the account basics: change password, signed-in sessions and deleting the account. On phones a page pushed from 我的 (NavBar back),
 // its cards drawn as grouped lists (.at-settings).
 // Text size multiplies the system's own setting (iOS Dynamic Type, Android font scale): lib/fontScale.ts.
 // Reduced motion: 跟随系统 / 开 / 关 through lib/motion's useMotion.
@@ -9,6 +9,7 @@ import { ref } from "vue";
 import { auth } from "@/api/actions";
 import { useAction } from "@/api/mutations";
 import { keys, useSessions } from "@/api/queries";
+import DeleteAccount from "@/components/app/account/DeleteAccount.vue";
 import Card from "@/components/app/Card.vue";
 import CardTitle from "@/components/app/CardTitle.vue";
 import Field from "@/components/common/Field.vue";
@@ -134,6 +135,7 @@ const revoke = useAction((id: string) => auth.revokeSession(id), { invalidate: [
           <el-button v-if="!s.current" size="small" @click="revoke.mutate(s.id)">{{ $t("退出") }}</el-button>
         </div>
       </Card>
+      <DeleteAccount />
     </div>
   </main>
   </ScrollPage>

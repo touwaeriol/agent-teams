@@ -22,6 +22,8 @@ type User struct {
 	MustChangePassword bool
 	LastLoginAt        *time.Time
 	Locale             string
+	// DeletionRequestedAt is when the user asked for their account to be deleted (nil = no request).
+	DeletionRequestedAt *time.Time
 }
 
 // TableName maps User to at_users.
@@ -35,7 +37,7 @@ type UserSummary struct {
 }
 
 const userCols = `u.id, u.email, u.active, u.max_nodes, u.created_at,
-	u.display_name, u.max_running_threads, u.must_change_password, u.last_login_at, u.locale`
+	u.display_name, u.max_running_threads, u.must_change_password, u.last_login_at, u.locale, u.deletion_requested_at`
 
 func (s *Store) users(ctx context.Context) *gorm.DB {
 	return s.g(ctx).Table("at_users u").Select(userCols)
@@ -99,6 +101,16 @@ func (s *Store) UserByID(ctx context.Context, id string) (User, error) {
 	return u, mapErr(err)
 }
 
+// SetDeletionRequest records the user's request to delete their account (the first time stays) or
+// clears it.
+func (s *Store) SetDeletionRequest(ctx context.Context, id string, requested bool) error {
+	value := any(nil)
+	if requested {
+		value = gorm.Expr("COALESCE(deletion_requested_at, now())")
+	}
+	return Changed(s.g(ctx).Table("at_users").Where("id = ?", id).Update("deletion_requested_at", value))
+}
+
 // ListUsers returns every account with node and running-task counts.
 func (s *Store) ListUsers(ctx context.Context) ([]UserSummary, error) {
 	var out []UserSummary
@@ -139,7 +151,7 @@ func (s *Store) DeleteUser(ctx context.Context, id string) error {
 		if err := tx.g(ctx).Table("at_projects").Where("user_id = ?", id).Pluck("id", &projects).Error; err != nil {
 			return err
 		}
-		if err := queueProjectObjects(ctx, tx, projects); err != nil {
+		if err := dropProjectData(ctx, tx, projects); err != nil {
 			return err
 		}
 		// Attachments uploaded without a project (users/<id>/…).

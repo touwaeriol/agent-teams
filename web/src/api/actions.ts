@@ -20,6 +20,9 @@ export const auth = {
   register: (body: S["Credentials"]) => unwrap(client.POST("/auth/register", { body })),
   logout: () => unwrap(client.POST("/auth/logout")),
   changePassword: (body: S["PasswordInputBody"]) => unwrap(client.POST("/api/me/password", { body })),
+  /** Asks an admin to delete the account and everything in it (App Store 5.1.1(v)); returns the account. */
+  requestDeletion: (password: string) => unwrap(client.POST("/api/me/deletion-request", { body: { password } })),
+  withdrawDeletion: () => unwrap(client.DELETE("/api/me/deletion-request")),
   revokeSession: (id: string) => unwrap(client.DELETE("/api/me/sessions/{id}", { params: { path: { id } } })),
   /** The account's interface language ("" = follow the browser). */
   setLocale: (locale: string) => unwrap(client.PUT("/api/me/locale", { body: { locale } })),
@@ -215,6 +218,7 @@ export const admin = {
   createUser: (body: S["AdminCreateUserInputBody"]) => unwrap(client.POST("/api/admin/users", { body })),
   updateUser: (id: string, body: S["UserPatchInputBody"]) => unwrap(client.PATCH("/api/admin/users/{id}", { params: { path: { id } }, body })),
   removeUser: (id: string) => unwrap(client.DELETE("/api/admin/users/{id}", { params: { path: { id } } })),
+  rejectDeletion: (id: string) => unwrap(client.DELETE("/api/admin/users/{id}/deletion-request", { params: { path: { id } } })),
   resetPassword: (id: string) => unwrap(client.POST("/api/admin/users/{id}/password-reset", { params: { path: { id } } })),
   saveSettings: (body: AdminSettings): Promise<AdminSettings> => unwrap(client.PUT("/api/admin/settings", { body: body as S["AdminSettings"] })),
   saveCommands: (list: S["CustomCommand"][]) => unwrap(client.PUT("/api/admin/commands", { body: { commands: list } })),
