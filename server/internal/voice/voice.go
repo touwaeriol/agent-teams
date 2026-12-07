@@ -1,7 +1,8 @@
-// Package voice connects the composers' speech-to-text to OpenAI Realtime transcription. By
-// default the control plane relays the browser's audio over its own WebSocket (relay.go); the
-// optional direct mode mints short-lived client secrets so the browser connects to OpenAI with
-// WebRTC. The platform API key never leaves the server either way.
+// Package voice connects the composers' speech-to-text to the configured channel (settings.go):
+// OpenAI Realtime transcription (this file, openai.go) or Doubao streaming ASR (doubao.go). By
+// default the control plane relays the browser's audio over its own WebSocket (relay.go); for
+// OpenAI the optional direct mode mints short-lived client secrets so the browser connects to
+// OpenAI with WebRTC. The platform API keys never leave the server either way.
 //
 // Request shape (developers.openai.com, POST /v1/realtime/client_secrets, 2026-11):
 //
@@ -19,12 +20,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/msg"
 )
@@ -56,52 +57,21 @@ const (
 // Delays are gpt-realtime-whisper's latency/accuracy settings ("" = OpenAI's default).
 var Delays = []string{"minimal", "low", "medium", "high", "xhigh"}
 
-// Settings is the admin configuration kept in at_settings["voice"]. APIKey is sealed.
-type Settings struct {
-	Enabled        bool      `json:"enabled"`
-	Provider       string    `json:"provider"`
-	SealedKey      string    `json:"sealed_key,omitempty"`
-	KeyLast4       string    `json:"key_last4,omitempty"`
-	Model          string    `json:"model"`
-	BaseURL        string    `json:"base_url,omitempty"`
-	NoiseReduction string    `json:"noise_reduction,omitempty"`
-	Delay          string    `json:"delay,omitempty"`
-	Transport      string    `json:"transport,omitempty"`
-	UpdatedAt      time.Time `json:"updated_at"`
-}
-
-// WithDefaults fills the provider, model and noise reduction.
-func (s Settings) WithDefaults() Settings {
-	if s.Provider == "" {
-		s.Provider = "openai"
-	}
-	if s.Model == "" {
-		s.Model = DefaultModel
-	}
-	if s.NoiseReduction == "" {
-		s.NoiseReduction = NoiseNear
-	}
-	if s.Transport == "" {
-		s.Transport = TransportRelay
-	}
-	return s
-}
-
 // API is the base URL requests go to (DefaultBaseURL unless overridden), without a trailing slash.
-func (s Settings) API() string {
-	if s.BaseURL == "" {
+func (c Channel) API() string {
+	if c.BaseURL == "" {
 		return DefaultBaseURL
 	}
-	return strings.TrimRight(s.BaseURL, "/")
+	return strings.TrimRight(c.BaseURL, "/")
 }
 
 // SameAPI reports whether two base URL settings reach the same API root ("" = DefaultBaseURL).
 func SameAPI(a, b string) bool {
-	return Settings{BaseURL: strings.TrimSpace(a)}.API() == Settings{BaseURL: strings.TrimSpace(b)}.API()
+	return Channel{BaseURL: strings.TrimSpace(a)}.API() == Channel{BaseURL: strings.TrimSpace(b)}.API()
 }
 
 // ConnectURL is where the browser posts its WebRTC SDP offer with the client secret.
-func (s Settings) ConnectURL() string { return s.API() + "/realtime/calls" }
+func (c Channel) ConnectURL() string { return c.API() + "/realtime/calls" }
 
 // CheckBaseURL accepts an absolute http(s) URL without credentials, query or fragment.
 func CheckBaseURL(raw string) error {
@@ -137,6 +107,8 @@ type Request struct {
 	NoiseReduction string
 	Delay          string
 	TTL            int
+	// SafetyID identifies the user to the provider (SafetyID(userID), a hash).
+	SafetyID string
 }
 
 // Body is the JSON sent to POST /realtime/client_secrets.
@@ -194,29 +166,66 @@ type Secret struct {
 	SessionID string
 }
 
-// Error is a failed mint: Status is OpenAI's HTTP status (0 = no response).
+// Error is a failed upstream call: Status is the provider's HTTP status (0 = no response).
+// Kind, when set, overrides what Status says (Doubao reports errors inside a 200 stream).
 type Error struct {
+	Service string // shown to users: OpenAI, 豆包
 	Status  int
+	Kind    string // KindBusy | KindNotGranted | KindRejected
 	Code    string
 	Message string
 }
 
+// Error kinds.
+const (
+	KindBusy       = "busy"
+	KindNotGranted = "not_granted"
+	KindRejected   = "rejected"
+)
+
 func (e *Error) Error() string {
-	return fmt.Sprintf("openai %d %s: %s", e.Status, e.Code, e.Message)
+	return fmt.Sprintf("%s %d %s: %s", e.Service, e.Status, e.Code, e.Message)
 }
 
 // Unauthorized reports a rejected API key.
 func (e *Error) Unauthorized() bool {
-	return e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden
+	return e.Kind == KindRejected || (e.Kind == "" && (e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden))
+}
+
+// Describe maps a failed upstream call to an error code and the text users see.
+func Describe(err error) (string, msg.Text) {
+	var e *Error
+	if !errors.As(err, &e) {
+		return "voice_unreachable", msg.T("无法连接")
+	}
+	switch {
+	case e.Kind == KindNotGranted:
+		return "voice_model_not_granted", msg.T("{service} 账号没有开通这个模型", "service", e.Service)
+	case e.Unauthorized():
+		return "voice_key_rejected", msg.T("{service} 拒绝了 API Key", "service", e.Service)
+	case e.Kind == KindBusy || e.Status == http.StatusTooManyRequests:
+		return "voice_busy", msg.T("{service} 繁忙或配额已用完，请稍后再试", "service", e.Service)
+	case e.Status == 0 && e.Kind == "" && e.Code == "":
+		return "voice_unreachable", msg.T("服务器连不上 {service}", "service", e.Service)
+	case e.Message != "":
+		return "voice_upstream", msg.T("{service} 返回错误：{reason}", "service", e.Service, "reason", e.Message)
+	}
+	return "voice_upstream", msg.T("{service} 返回 {status}", "service", e.Service, "status", e.Status)
+}
+
+// Fatal is how a failed upstream call ends a relayed recording.
+func (e *Error) Fatal() *Fatal {
+	code, text := Describe(e)
+	return &Fatal{Code: code, Text: text}
 }
 
 // Mint asks OpenAI for a client secret configured for r.
-func Mint(ctx context.Context, hc *http.Client, s Settings, apiKey string, r Request) (Secret, error) {
+func Mint(ctx context.Context, hc *http.Client, ch Channel, apiKey string, r Request) (Secret, error) {
 	raw, err := json.Marshal(Body(r))
 	if err != nil {
 		return Secret{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.API()+"/realtime/client_secrets", bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ch.API()+"/realtime/client_secrets", bytes.NewReader(raw))
 	if err != nil {
 		return Secret{}, err
 	}
@@ -224,7 +233,7 @@ func Mint(ctx context.Context, hc *http.Client, s Settings, apiKey string, r Req
 	req.Header.Set("Content-Type", "application/json")
 	res, err := hc.Do(req)
 	if err != nil {
-		return Secret{}, &Error{Message: err.Error()}
+		return Secret{}, &Error{Service: openAIName, Message: redact(err.Error(), apiKey)}
 	}
 	defer res.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
@@ -241,7 +250,7 @@ func Mint(ctx context.Context, hc *http.Client, s Settings, apiKey string, r Req
 		} `json:"session"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil || out.Value == "" {
-		return Secret{}, &Error{Status: res.StatusCode, Message: "response has no client secret"}
+		return Secret{}, &Error{Service: openAIName, Status: res.StatusCode, Message: "response has no client secret"}
 	}
 	return Secret{Value: out.Value, ExpiresAt: out.ExpiresAt, SessionID: out.Session.ID}, nil
 }
@@ -258,7 +267,7 @@ func apiError(status int, body []byte) *Error {
 	if len(msg) > 300 {
 		msg = msg[:300]
 	}
-	return &Error{Status: status, Code: e.Error.Code, Message: msg}
+	return &Error{Service: openAIName, Status: status, Code: e.Error.Code, Message: msg}
 }
 
 // redact removes the API key from an upstream error message before it is logged or shown.
