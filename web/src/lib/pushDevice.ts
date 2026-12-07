@@ -3,6 +3,7 @@
 import { ref } from "vue";
 import { notifications } from "@/api/notifications";
 import type { PushDeviceView } from "@/api/views";
+import { $t } from "@/i18n";
 import { desktopBridge } from "./desktop";
 import { nativeHost, type ApnsEnv, type PushPermission } from "./host";
 import {
@@ -17,11 +18,15 @@ import {
   webPushSupported,
   type DeviceKind,
 } from "./notifications";
+import { toast } from "./toast";
 
 export type DevicePermission = PushPermission | "unsupported";
 
 /** Whether this device may show system notifications (the desktop client always may). */
 export const permission = ref<DevicePermission>("unsupported");
+
+/** The OS or browser can still be asked (the desktop client needs no asking). */
+export const canAskPermission = (kind: DeviceKind, p: DevicePermission) => kind !== "desktop" && p === "prompt";
 
 export async function readPermission(kind: DeviceKind): Promise<DevicePermission> {
   if (kind === "desktop") return "granted";
@@ -82,6 +87,12 @@ async function enableIos(): Promise<DevicePermission> {
 export async function enableThisDevice(kind: DeviceKind, vapid: string): Promise<DevicePermission> {
   const enable: Record<DeviceKind, () => Promise<DevicePermission>> = { desktop: async () => "granted", ios: enableIos, web: () => enableWeb(vapid) };
   return (permission.value = await enable[kind]());
+}
+
+/** The toast after 开启通知: on, or how to turn it on later. */
+export function announceEnabled(p: DevicePermission): void {
+  if (p === "granted") toast.success($t("系统通知已开启"));
+  else toast.info($t("通知被拒绝了，可以稍后在系统或浏览器设置里开启"));
 }
 
 /** 停用本机推送: unsubscribes this browser and removes its registrations; sign-in will not subscribe it again. */
