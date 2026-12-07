@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // Office tab 办公室: the 等你处理 strip (only when something waits), the big pixel office
-// (OfficeFloor) and the 最近完成 bar; on phones also a strip of chips for everyone on duty and
+// (OfficeFloor, filling all the height and width left) and the 最近完成 bar; on phones also a strip of chips for everyone on duty and
 // every server, easier to hit than the scaled-down floor. Every click selects a person for the
 // session pane (Office.vue owns the selection).
 import { $t } from "@/i18n";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { AgentRunView, NodeBrief, OfficeEmployeeView, QuestionView, RoleView, ThreadView } from "@/api/views";
 import { cn } from "@/lib/utils";
 import AttentionStrip from "./AttentionStrip.vue";
@@ -35,6 +35,9 @@ const attentionItems = computed(() =>
   buildAttentionItems({ threads: props.threads, runs: props.runs, questions: props.questions, focusThread: null, now: props.now }),
 );
 
+/** The floor container's measured size: the office is laid out for exactly this. */
+const viewport = ref({ width: 0, height: 0 });
+
 const model = computed(() =>
   buildOfficeFloor({
     threads: props.threads,
@@ -45,6 +48,7 @@ const model = computed(() =>
     nodes: props.nodes,
     now: props.now,
     nodeFilter: props.nodeFilter,
+    viewport: viewport.value,
   }),
 );
 
@@ -55,7 +59,7 @@ const isBad = (r: AgentRunView) => r.status === "failed" || r.status === "timed_
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-3">
+  <div class="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col gap-2">
     <AttentionStrip v-if="attentionItems.length" :items="attentionItems" :threads="threads" @select="(s) => emit('select', s)" />
 
     <!-- Phone: everyone on duty and every server as chips -->
@@ -94,9 +98,9 @@ const isBad = (r: AgentRunView) => r.status === "failed" || r.status === "timed_
       :model="model"
       :selected="selected"
       :node-filter="nodeFilter"
-      :min-scale="phone ? 0.5 : 0.55"
       @select="(s) => emit('select', s)"
       @toggle-node="(id) => emit('toggleNode', id)"
+      @viewport="(v) => (viewport = v)"
     />
 
     <!-- 最近完成: every run finished in the last 24 hours -->

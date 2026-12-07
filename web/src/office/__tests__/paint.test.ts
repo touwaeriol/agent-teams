@@ -52,7 +52,8 @@ describe("office painter", () => {
 
   it("cuts door gaps out of the walls", () => {
     const dev = planFloor({ leads: 0, runs: 0, racks: 0 }).rooms[0];
-    expect(wallSpans(dev, "s")).toEqual([[0, 330], [374, 704]]);
-    expect(wallSpans(dev, "n")).toEqual([[0, 704]]);
+    const w = dev.rect[2];
+    expect(wallSpans(dev, "s")).toEqual([[0, w / 2 - 22], [w / 2 + 22, w]]);
+    expect(wallSpans(dev, "n")).toEqual([[0, w]]);
   });
 });

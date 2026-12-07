@@ -7,7 +7,7 @@ import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import type { AgentRunDetailView, AgentRunView, NodeBrief, OfficeEmployeeView, RoleView } from "@/api/views";
 import Office from "@/pages/Office.vue";
 import { attentionTarget, buildOfficeFloor, defaultSelection, stepSelection } from "@/pages/office/floor";
-import { MIN_RUN_DESKS, planFloor, rackColumns } from "@/office/floorplan";
+import { MIN_RUN_DESKS, NARROW_WIDTH, planFloor, type FloorPlan } from "@/office/floorplan";
 import { AGENT_DETAIL_REFRESH_MS, applyProjectEvent, PROJECT_EVENTS } from "@/api/events";
 import { keys } from "@/api/queries";
 import type { OfficeSnapshot } from "@/api/views";
@@ -299,21 +299,59 @@ describe("unified office seating, flat run sorting and headline active thread co
   });
 
   it("grows rows for more leads, runs and servers and keeps every rack inside the machine room", () => {
-    expect([1, 4, 5, 9, 10, 16].map(rackColumns)).toEqual([2, 2, 3, 3, 4, 4]);
     const big = planFloor({ leads: 6, runs: 25, racks: 16 });
-    expect(big.leadDesks).toHaveLength(8);
-    expect(big.runDesks).toHaveLength(30);
+    expect(big.leadDesks.length).toBeGreaterThanOrEqual(6);
+    expect(big.leadDesks.length % 4).toBe(0);
+    expect(big.runDesks.length).toBeGreaterThanOrEqual(25);
     expect(big.height).toBeGreaterThan(860);
     expect(big.rackSpots).toHaveLength(16);
-    const [mx, my, mw, mh] = big.rooms.find((r) => r.id === "machine")!.rect;
-    for (const r of big.rackSpots) {
-      expect(r.x).toBeGreaterThanOrEqual(mx);
-      expect(r.x + 56 * r.k).toBeLessThanOrEqual(mx + mw);
-      expect(r.y).toBeGreaterThanOrEqual(my);
-      expect(r.y + 120 * r.k).toBeLessThanOrEqual(my + mh);
-    }
+    expectInside(big);
     const run = big.runDesks;
     expect(new Set(run.map((d) => `${d.x},${d.y}`)).size).toBe(run.length);
+  });
+
+  it("lays the office out for the viewport it gets: wider and taller screens get more desks, no 1180 cap, phones stack the rooms", () => {
+    const sizes = [
+      { width: 375, height: 720 },
+      { width: 1180, height: 860 },
+      { width: 1920, height: 1080 },
+      { width: 2560, height: 1440 },
+    ];
+    const plans = sizes.map((v) => planFloor({ leads: 2, runs: 5, racks: 12, ...v }));
+    const [phone, base, fhd, qhd] = plans;
+    plans.forEach((p, i) => {
+      // The canvas is exactly as wide as the container and at least as tall
+      expect(p.width).toBe(sizes[i].width);
+      expect(p.height).toBeGreaterThanOrEqual(sizes[i].height);
+      // Rooms reach the right and bottom edges (16 px wall gap wide, 8 px on phones): no dead borders
+      const pad = sizes[i].width < NARROW_WIDTH ? 8 : 16;
+      expect(Math.max(...p.rooms.map((r) => r.rect[0] + r.rect[2]))).toBe(p.width - pad);
+      expect(Math.max(...p.rooms.map((r) => r.rect[1] + r.rect[3]))).toBe(p.height - pad);
+      expect(p.runDesks.length).toBeGreaterThanOrEqual(MIN_RUN_DESKS);
+      expectInside(p);
+    });
+    expect(base.width).toBe(1180);
+    expect(fhd.width).toBe(1920);
+    expect(qhd.width).toBe(2560);
+    expect(qhd.height).toBe(1440);
+    // Columns follow the width, rows fill the height
+    const perRow = (p: FloorPlan) => new Set(p.runDesks.map((d) => d.x)).size;
+    const rows = (p: FloorPlan) => new Set(p.runDesks.map((d) => d.y)).size;
+    expect(perRow(base)).toBe(6);
+    expect(perRow(fhd)).toBeGreaterThan(perRow(base));
+    expect(perRow(qhd)).toBeGreaterThan(perRow(fhd));
+    expect(rows(qhd)).toBeGreaterThanOrEqual(rows(fhd));
+    expect(qhd.runDesks.length).toBeGreaterThan(fhd.runDesks.length);
+    expect(fhd.runDesks.length).toBeGreaterThan(base.runDesks.length);
+    expect(new Set(qhd.leadDesks.map((d) => d.x)).size).toBeGreaterThan(new Set(base.leadDesks.map((d) => d.x)).size);
+    const rackCols = (p: FloorPlan) => new Set(p.rackSpots.map((r) => r.x)).size;
+    expect(rackCols(qhd)).toBeGreaterThan(rackCols(base));
+    // Phone: rooms stacked full width (coordinator, dev, machine, lounge), the plan scrolls down
+    const order = [...phone.rooms].sort((a, b) => a.rect[1] - b.rect[1]).map((r) => r.id);
+    expect(order).toEqual(["coordinator", "dev", "machine", "lounge"]);
+    for (const r of phone.rooms) expect(r.rect[2]).toBe(375 - 16);
+    expect(perRow(phone)).toBe(3);
+    expect(phone.height).toBeGreaterThan(720);
   });
 
   it("routes attention items, the default pane pick and ↑ ↓ to the right person", () => {
@@ -332,6 +370,23 @@ describe("unified office seating, flat run sorting and headline active thread co
     expect(stepSelection(list, { kind: "lead", threadNo: 128 }, 1, allThreads)).toBeNull();
   });
 });
+
+/** Every desk, rack and lounge spot lies inside its room. */
+function expectInside(p: FloorPlan) {
+  const rect = (id: string) => p.rooms.find((r) => r.id === id)!.rect;
+  const inside = (id: string, x: number, y: number, w: number, h: number) => {
+    const [rx, ry, rw, rh] = rect(id);
+    expect(x).toBeGreaterThanOrEqual(rx);
+    expect(y).toBeGreaterThanOrEqual(ry);
+    expect(x + w).toBeLessThanOrEqual(rx + rw);
+    expect(y + h).toBeLessThanOrEqual(ry + rh);
+  };
+  for (const d of p.leadDesks) inside("dev", d.x, d.y - 50, 112, 124);
+  for (const d of p.runDesks) inside("dev", d.x, d.y - 50, 84, 112);
+  for (const r of p.rackSpots) inside("machine", r.x, r.y, 56 * r.k, 120 * r.k + 34);
+  for (const s of p.loungeSpots) inside("lounge", s.x, s.y, 33, 62);
+  inside("coordinator", p.coordDesk.x, p.coordDesk.y - 50, 132, 124);
+}
 
 describe("office live status events", () => {
   it("writes status frames into the office snapshot so lead and coordinator bubbles follow at once", () => {

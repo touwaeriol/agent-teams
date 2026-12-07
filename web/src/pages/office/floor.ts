@@ -8,7 +8,7 @@ import { formatDurationSeconds, handleNo, isTimeoutWarn, runActive, runTimeLabel
 import { statusBubble } from "@/lib/bubble";
 import { memberDoing } from "@/lib/present";
 import { DEFAULT_LOOKS_LAYOUT, resolveLook, type ResolvedLook } from "@/office";
-import { LOUNGE_SPOTS, planFloor, RACK_SLOTS, type Desk, type FloorPlan, type LedColor, type ScreenState, type Spot } from "@/office/floorplan";
+import { planFloor, RACK_SLOTS, type Desk, type FloorPlan, type LedColor, type ScreenState, type Spot } from "@/office/floorplan";
 import type { PaintPerson, PaintScene, PersonAnim } from "@/office/paint";
 import {
   activeOfficeThreadNos,
@@ -169,8 +169,10 @@ export function buildOfficeFloor(input: {
   nodes: NodeBrief[];
   now: number;
   nodeFilter?: string | null;
+  /** The floor container's size (0 / absent: DEFAULT_VIEWPORT). */
+  viewport?: { width: number; height: number };
 }): OfficeFloorModel {
-  const { threads, runs, employees, roles = [], questions, nodes, now, nodeFilter = null } = input;
+  const { threads, runs, employees, roles = [], questions, nodes, now, nodeFilter = null, viewport } = input;
   const roleLooks = new Map(roles.map((r) => [r.role, r.look]));
   const roleTitles = roleTitleMap(roles);
   const threadByNo = new Map(threads.map((t) => [t.no, t]));
@@ -183,7 +185,7 @@ export function buildOfficeFloor(input: {
     .filter((r) => !runActive(r))
     .sort((a, b) => (Date.parse(b.finished_at || b.created_at) || 0) - (Date.parse(a.finished_at || a.created_at) || 0));
   const threadNos = activeOfficeThreadNos({ threads, runs, employees, questions });
-  const plan = planFloor({ leads: threadNos.length, runs: open.length, racks: nodes.length });
+  const plan = planFloor({ leads: threadNos.length, runs: open.length, racks: nodes.length, width: viewport?.width, height: viewport?.height });
   const scene: PaintScene = { desks: {}, lounge: [], racks: [] };
   const paint = (p: FloorPerson): PaintPerson => ({ look: p.look, anim: p.anim, raised: p.raised, dim: p.dim });
   const seat = (p: FloorPerson) => {
@@ -269,7 +271,7 @@ export function buildOfficeFloor(input: {
       })
     : null;
 
-  const done = finished.slice(0, LOUNGE_SPOTS).map((r, i): FloorPerson => {
+  const done = finished.slice(0, plan.loungeSpots.length).map((r, i): FloorPerson => {
     const no = r.thread_no ?? 0;
     const bad = BAD_END.has(r.status);
     const nodeId = r.node_id || null;

@@ -185,7 +185,7 @@ function jumpToRole(defName: string) {
       </header>
 
       <div class="flex min-h-0 min-w-0 flex-1">
-        <main class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-3 pb-10 pt-3 sm:px-5">
+        <main :class="mainTab === 'live' ? 'flex h-full min-h-0 w-full min-w-0 flex-1 flex-col p-2' : 'flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-3 pb-10 pt-3 sm:px-5'">
           <OfficeLiveTab
             v-if="mainTab === 'live'"
             :threads="threads"

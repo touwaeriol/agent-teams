@@ -1,7 +1,8 @@
 <script setup lang="ts">
-// The big pixel office: a canvas (office/paint.ts) at the plan's native size (1180 wide), scaled to
-// the column's width (never under 0.5×: narrower screens scroll sideways), with DOM on top for the
-// room labels, bubbles, nametags, rack plates and the click targets. Without a 2D context (tests,
+// The big pixel office: fills its container (no fixed size). A ResizeObserver reports the container's
+// width and height (viewport event), the plan is laid out for exactly that, and the canvas
+// (office/paint.ts) is drawn at that size × devicePixelRatio, with DOM on top for the room labels,
+// bubbles, nametags, rack plates and the click targets; a plan taller than the container scrolls. Without a 2D context (tests,
 // old browsers) only the canvas stays blank; everything clickable is DOM.
 import { $t } from "@/i18n";
 import { ArrowUpRight } from "lucide-vue-next";
@@ -16,23 +17,17 @@ const props = defineProps<{
   model: OfficeFloorModel;
   selected: OfficeSelection | null;
   nodeFilter: string | null;
-  /** Smallest scale before the floor scrolls sideways. */
-  minScale?: number;
 }>();
 
 const emit = defineEmits<{
   select: [sel: OfficeSelection];
   toggleNode: [id: string];
+  viewport: [size: { width: number; height: number }];
 }>();
 
 const plan = computed(() => props.model.plan);
 const host = ref<HTMLElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
-const hostWidth = ref(0);
-const scale = computed(() => {
-  if (!hostWidth.value) return 1;
-  return Math.min(1.5, Math.max(props.minScale ?? 0.5, hostWidth.value / plan.value.width));
-});
 
 const ROOM_LABELS = computed<Record<RoomId, string>>(() => ({
   dev: $t("开发区 · 组长与子代理开放工位"),
@@ -98,7 +93,7 @@ const reducedMotion = typeof window !== "undefined" && window.matchMedia?.("(pre
 function setupCanvas() {
   const el = canvas.value;
   if (!el) return;
-  const dpr = Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1) * Math.max(1, scale.value);
+  const dpr = Math.min(3, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
   el.width = Math.round(plan.value.width * dpr);
   el.height = Math.round(plan.value.height * dpr);
   try {
@@ -129,10 +124,14 @@ function repaint() {
 }
 
 let observer: ResizeObserver | null = null;
+function measure() {
+  const el = host.value;
+  if (el?.clientWidth) emit("viewport", { width: el.clientWidth, height: el.clientHeight });
+}
 onMounted(() => {
-  hostWidth.value = host.value?.clientWidth ?? 0;
+  measure();
   if (typeof ResizeObserver !== "undefined" && host.value) {
-    observer = new ResizeObserver((entries) => (hostWidth.value = entries[0]?.contentRect.width ?? hostWidth.value));
+    observer = new ResizeObserver(measure);
     observer.observe(host.value);
   }
   setupCanvas();
@@ -143,7 +142,7 @@ onBeforeUnmount(() => {
   if (raf) cancelAnimationFrame(raf);
 });
 watch(
-  () => [plan.value.width, plan.value.height, Math.max(1, scale.value)],
+  () => [plan.value.width, plan.value.height],
   () => {
     setupCanvas();
     repaint();
@@ -153,143 +152,141 @@ watch(() => props.model.scene, repaint);
 </script>
 
 <template>
-  <div ref="host" class="w-full overflow-x-auto overflow-y-hidden rounded-xl border-2 border-[#3A3D48] bg-[#1E2027] dark:border-[#2D3244]" data-office-floor-host>
-    <div :style="{ width: px(plan.width * scale), height: px(plan.height * scale) }">
-      <div
-        class="relative origin-top-left select-none"
-        :style="{ width: px(plan.width), height: px(plan.height), transform: `scale(${scale})` }"
-        data-pixel-office
-        :data-desk-count="deskCount"
+  <div ref="host" class="relative min-h-0 w-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-[#EDE6D8]" data-office-floor-host>
+    <div
+      class="relative select-none"
+      :style="{ width: px(plan.width), height: px(plan.height) }"
+      data-pixel-office
+      :data-desk-count="deskCount"
+    >
+      <canvas ref="canvas" class="absolute inset-0 block size-full [image-rendering:pixelated]" aria-hidden="true" />
+
+      <!-- Room labels -->
+      <span
+        v-for="room in plan.rooms"
+        :key="room.id"
+        :class="cn('pointer-events-none absolute rounded px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wide', ROOM_LABEL_CLASS[room.id])"
+        :style="{ left: px(room.rect[0] + 10), top: px(room.rect[1] + 10) }"
+        :data-office-room="room.id"
       >
-        <canvas ref="canvas" class="absolute inset-0 block size-full [image-rendering:pixelated]" aria-hidden="true" />
+        {{ ROOM_LABELS[room.id] }}
+      </span>
+      <span class="pointer-events-none absolute font-mono text-[10px] font-semibold text-[#8A6A45]" :style="{ left: px(plan.runsCaption.x + 34), top: px(plan.runsCaption.y + 10) }">
+        {{ $t("子代理开放工位") }} · {{ model.runs.length }}/{{ plan.runDesks.length }}
+      </span>
 
-        <!-- Room labels -->
+      <!-- Desk people: bubble above, nametag under, the whole cell clickable -->
+      <button
+        v-for="p in deskPeople"
+        :key="p.key"
+        type="button"
+        :class="
+          cn(
+            'group absolute rounded-lg outline-none transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-brand',
+            isSelected(p) && 'bg-white/20 ring-2 ring-[#2F6FDB]',
+            p.dim && 'opacity-40',
+          )
+        "
+        :style="seatBox(p).hit"
+        :title="`${p.nametag} — ${p.bubble}`"
+        :data-office-seat="p.key"
+        :data-seat-kind="p.kind"
+        :aria-label="`${p.nametag}：${p.bubble}`"
+        @click="emit('select', p.selection)"
+      >
+        <span class="sr-only">{{ p.nametag }}</span>
+      </button>
+      <template v-for="p in deskPeople" :key="`label:${p.key}`">
         <span
-          v-for="room in plan.rooms"
-          :key="room.id"
-          :class="cn('pointer-events-none absolute rounded px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wide', ROOM_LABEL_CLASS[room.id])"
-          :style="{ left: px(room.rect[0] + 10), top: px(room.rect[1] + 10) }"
-          :data-office-room="room.id"
+          :class="cn('pointer-events-none absolute -translate-x-1/2 -translate-y-full truncate whitespace-nowrap rounded border px-1.5 py-px text-[10px] leading-[14px] shadow-sm', TONE_CLASS[p.tone], p.dim && 'opacity-40')"
+          :style="seatBox(p).bubble"
+          :data-seat-bubble="p.key"
         >
-          {{ ROOM_LABELS[room.id] }}
+          <span v-if="p.tone === 'warn' || p.tone === 'error'" class="mr-0.5 inline-block size-1.5 animate-pulse rounded-full bg-current align-middle" aria-hidden="true" />{{ p.bubble }}
         </span>
-        <span class="pointer-events-none absolute font-mono text-[10px] font-semibold text-[#8A6A45]" :style="{ left: px(plan.runsCaption.x + 34), top: px(plan.runsCaption.y + 10) }">
-          {{ $t("子代理开放工位") }} · {{ model.runs.length }}/{{ plan.runDesks.length }}
-        </span>
-
-        <!-- Desk people: bubble above, nametag under, the whole cell clickable -->
-        <button
-          v-for="p in deskPeople"
-          :key="p.key"
-          type="button"
+        <span
           :class="
             cn(
-              'group absolute rounded-lg outline-none transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-brand',
-              isSelected(p) && 'bg-white/20 ring-2 ring-[#2F6FDB]',
+              'pointer-events-none absolute flex -translate-x-1/2 flex-col items-center text-center leading-tight',
               p.dim && 'opacity-40',
             )
           "
-          :style="seatBox(p).hit"
-          :title="`${p.nametag} — ${p.bubble}`"
-          :data-office-seat="p.key"
-          :data-seat-kind="p.kind"
-          :aria-label="`${p.nametag}：${p.bubble}`"
-          @click="emit('select', p.selection)"
+          :style="{ left: px(p.desk!.x + DESK[p.desk!.size].personX), top: px(p.desk!.y + NAMETAG_Y[p.desk!.size]), width: px(DESK[p.desk!.size].cellW - 4) }"
         >
-          <span class="sr-only">{{ p.nametag }}</span>
-        </button>
-        <template v-for="p in deskPeople" :key="`label:${p.key}`">
-          <span
-            :class="cn('pointer-events-none absolute -translate-x-1/2 -translate-y-full truncate whitespace-nowrap rounded border px-1.5 py-px text-[10px] leading-[14px] shadow-sm', TONE_CLASS[p.tone], p.dim && 'opacity-40')"
-            :style="seatBox(p).bubble"
-            :data-seat-bubble="p.key"
-          >
-            <span v-if="p.tone === 'warn' || p.tone === 'error'" class="mr-0.5 inline-block size-1.5 animate-pulse rounded-full bg-current align-middle" aria-hidden="true" />{{ p.bubble }}
-          </span>
           <span
             :class="
               cn(
-                'pointer-events-none absolute flex -translate-x-1/2 flex-col items-center text-center leading-tight',
-                p.dim && 'opacity-40',
+                'max-w-full truncate whitespace-nowrap rounded px-1.5 py-px font-mono text-[10px] font-semibold',
+                p.kind === 'lead' ? 'bg-[#7C4118] text-[#FFEAD5]' : p.kind === 'coordinator' ? 'bg-[#3E5546] text-white' : 'bg-[#23262F] text-[#F4F2EC]',
               )
             "
-            :style="{ left: px(p.desk!.x + DESK[p.desk!.size].personX), top: px(p.desk!.y + NAMETAG_Y[p.desk!.size]), width: px(DESK[p.desk!.size].cellW - 4) }"
+            :data-seat-nametag="p.key"
+            >{{ p.nametag }}</span
           >
-            <span
-              :class="
-                cn(
-                  'max-w-full truncate whitespace-nowrap rounded px-1.5 py-px font-mono text-[10px] font-semibold',
-                  p.kind === 'lead' ? 'bg-[#7C4118] text-[#FFEAD5]' : p.kind === 'coordinator' ? 'bg-[#3E5546] text-white' : 'bg-[#23262F] text-[#F4F2EC]',
-                )
-              "
-              :data-seat-nametag="p.key"
-              >{{ p.nametag }}</span
-            >
-            <span v-if="p.subtext" class="max-w-full truncate whitespace-nowrap font-mono text-[9.5px] text-[#5C5F6B]">{{ p.subtext }}</span>
-          </span>
-        </template>
-
-        <!-- Lounge: the last finished runs -->
-        <button
-          v-for="p in model.done"
-          :key="p.key"
-          type="button"
-          :class="cn('absolute flex flex-col items-center justify-end rounded-lg pb-0.5 outline-none hover:bg-white/30 focus-visible:ring-2 focus-visible:ring-brand', isSelected(p) && 'bg-white/40 ring-2 ring-[#2F6FDB]', p.dim && 'opacity-40')"
-          :style="loungeBox(p)"
-          :data-office-seat="p.key"
-          data-seat-kind="done"
-          @click="emit('select', p.selection)"
-        >
-          <span :class="cn('truncate whitespace-nowrap rounded px-1 font-mono text-[10px] font-semibold', p.tone === 'error' ? 'bg-[#E5484D] text-white' : 'bg-[#2E7D4F] text-white')">{{ p.nametag }}</span>
-        </button>
-        <span v-if="!model.done.length" class="pointer-events-none absolute font-mono text-[10px] text-[#8A7A66]" :style="{ left: px(plan.loungeSpots[0].x), top: px(plan.loungeSpots[0].y + 16) }">
-          {{ $t("近 24 小时还没有子代理结束") }}
+          <span v-if="p.subtext" class="max-w-full truncate whitespace-nowrap font-mono text-[9.5px] text-[#5C5F6B]">{{ p.subtext }}</span>
         </span>
-        <span v-else-if="model.doneMore" class="pointer-events-none absolute font-mono text-[10px] text-[#8A7A66]" :style="{ left: px(plan.loungeSpots[0].x), top: px(plan.loungeSpots[0].y + PERSON_H + 30) }">
-          +{{ model.doneMore }} · {{ $t("更多见下方「最近完成」") }}
-        </span>
+      </template>
 
-        <!-- Screen colour legend -->
-        <div class="pointer-events-none absolute flex w-[190px] flex-col gap-1 rounded-md border border-[#B49A7C]/50 bg-[#FFF6E6]/80 p-2 text-[10px] text-[#5C5F6B]" :style="{ left: px(plan.legend.x), top: px(plan.legend.y) }" data-office-legend>
-          <span class="font-semibold text-[#8A6A45]">{{ $t("屏幕颜色") }}</span>
-          <span class="grid grid-cols-2 gap-x-2 gap-y-0.5">
-            <span v-for="l in LEGEND" :key="l.label" class="inline-flex items-center gap-1 whitespace-nowrap">
-              <span class="inline-block size-2.5 rounded-[2px] border border-[#23262D]/40" :style="{ background: l.color }" />{{ l.label }}
-            </span>
-          </span>
-        </div>
+      <!-- Lounge: the last finished runs -->
+      <button
+        v-for="p in model.done"
+        :key="p.key"
+        type="button"
+        :class="cn('absolute flex flex-col items-center justify-end rounded-lg pb-0.5 outline-none hover:bg-white/30 focus-visible:ring-2 focus-visible:ring-brand', isSelected(p) && 'bg-white/40 ring-2 ring-[#2F6FDB]', p.dim && 'opacity-40')"
+        :style="loungeBox(p)"
+        :data-office-seat="p.key"
+        data-seat-kind="done"
+        @click="emit('select', p.selection)"
+      >
+        <span :class="cn('truncate whitespace-nowrap rounded px-1 font-mono text-[10px] font-semibold', p.tone === 'error' ? 'bg-[#E5484D] text-white' : 'bg-[#2E7D4F] text-white')">{{ p.nametag }}</span>
+      </button>
+      <span v-if="!model.done.length" class="pointer-events-none absolute font-mono text-[10px] text-[#8A7A66]" :style="{ left: px(plan.loungeSpots[0].x), top: px(plan.loungeSpots[0].y + 16) }">
+        {{ $t("近 24 小时还没有子代理结束") }}
+      </span>
+      <span v-else-if="model.doneMore" class="pointer-events-none absolute font-mono text-[10px] text-[#8A7A66]" :style="{ left: px(plan.loungeSpots[0].x), top: px(plan.loungeSpots[0].y + PERSON_H + 30) }">
+        +{{ model.doneMore }} · {{ $t("更多见下方「最近完成」") }}
+      </span>
 
-        <!-- Machine room: every server, click to highlight who runs there -->
-        <RouterLink
-          to="/settings/nodes"
-          class="absolute inline-flex items-center gap-0.5 rounded bg-[#14161B] px-2 py-0.5 font-mono text-[10px] text-[#A8A49B] hover:text-white"
-          :style="{ left: px(plan.rooms[3].rect[0] + plan.rooms[3].rect[2] - 92), top: px(plan.rooms[3].rect[1] + 10) }"
-          data-office-nodes-link
-        >
-          {{ $t("节点页") }} <ArrowUpRight class="size-3" />
-        </RouterLink>
-        <span v-if="!model.racks.length" class="pointer-events-none absolute font-mono text-[11px] text-[#8A877F]" :style="{ left: px(plan.rooms[3].rect[0] + 24), top: px(plan.rooms[3].rect[1] + 60) }">
-          {{ $t("还没有服务器节点") }}
-        </span>
-        <button
-          v-for="r in model.racks"
-          :key="r.id"
-          type="button"
-          :class="cn('absolute flex flex-col items-center justify-end rounded-md outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-brand', nodeFilter === r.id && 'bg-white/15 ring-2 ring-[#5FD08A]', r.dim && 'opacity-50')"
-          :style="rackBox(r)"
-          :aria-pressed="nodeFilter === r.id"
-          :title="nodeFilter === r.id ? $t('再次点击取消筛选') : $t('只看跑在 {name} 上的成员', { name: r.name })"
-          :data-office-rack="r.id"
-          @click="emit('toggleNode', r.id)"
-        >
-          <span class="flex max-w-full flex-col items-center rounded bg-[#14161B] px-1.5 py-px font-mono text-[10px] leading-tight text-[#E6E3DC]">
-            <span class="max-w-full truncate whitespace-nowrap font-semibold">{{ r.name }}</span>
-            <span :class="cn('whitespace-nowrap', r.online ? 'text-[#A8A49B]' : 'text-[#E5484D]')">
-              {{ r.online ? `${r.active}/${r.slots || r.active}` : $t("离线") }}<template v-if="r.members"> · {{ r.members }} {{ $t("人") }}</template>
-            </span>
+      <!-- Screen colour legend -->
+      <div class="pointer-events-none absolute flex w-[190px] flex-col gap-1 rounded-md border border-[#B49A7C]/50 bg-[#FFF6E6]/80 p-2 text-[10px] text-[#5C5F6B]" :style="{ left: px(plan.legend.x), top: px(plan.legend.y) }" data-office-legend>
+        <span class="font-semibold text-[#8A6A45]">{{ $t("屏幕颜色") }}</span>
+        <span class="grid grid-cols-2 gap-x-2 gap-y-0.5">
+          <span v-for="l in LEGEND" :key="l.label" class="inline-flex items-center gap-1 whitespace-nowrap">
+            <span class="inline-block size-2.5 rounded-[2px] border border-[#23262D]/40" :style="{ background: l.color }" />{{ l.label }}
           </span>
-        </button>
+        </span>
       </div>
+
+      <!-- Machine room: every server, click to highlight who runs there -->
+      <RouterLink
+        to="/settings/nodes"
+        class="absolute inline-flex items-center gap-0.5 rounded bg-[#14161B] px-2 py-0.5 font-mono text-[10px] text-[#A8A49B] hover:text-white"
+        :style="{ left: px(plan.rooms[3].rect[0] + plan.rooms[3].rect[2] - 92), top: px(plan.rooms[3].rect[1] + 10) }"
+        data-office-nodes-link
+      >
+        {{ $t("节点页") }} <ArrowUpRight class="size-3" />
+      </RouterLink>
+      <span v-if="!model.racks.length" class="pointer-events-none absolute font-mono text-[11px] text-[#8A877F]" :style="{ left: px(plan.rooms[3].rect[0] + 24), top: px(plan.rooms[3].rect[1] + 60) }">
+        {{ $t("还没有服务器节点") }}
+      </span>
+      <button
+        v-for="r in model.racks"
+        :key="r.id"
+        type="button"
+        :class="cn('absolute flex flex-col items-center justify-end rounded-md outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-brand', nodeFilter === r.id && 'bg-white/15 ring-2 ring-[#5FD08A]', r.dim && 'opacity-50')"
+        :style="rackBox(r)"
+        :aria-pressed="nodeFilter === r.id"
+        :title="nodeFilter === r.id ? $t('再次点击取消筛选') : $t('只看跑在 {name} 上的成员', { name: r.name })"
+        :data-office-rack="r.id"
+        @click="emit('toggleNode', r.id)"
+      >
+        <span class="flex max-w-full flex-col items-center rounded bg-[#14161B] px-1.5 py-px font-mono text-[10px] leading-tight text-[#E6E3DC]">
+          <span class="max-w-full truncate whitespace-nowrap font-semibold">{{ r.name }}</span>
+          <span :class="cn('whitespace-nowrap', r.online ? 'text-[#A8A49B]' : 'text-[#E5484D]')">
+            {{ r.online ? `${r.active}/${r.slots || r.active}` : $t("离线") }}<template v-if="r.members"> · {{ r.members }} {{ $t("人") }}</template>
+          </span>
+        </span>
+      </button>
     </div>
   </div>
 </template>
