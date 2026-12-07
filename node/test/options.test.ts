@@ -98,9 +98,14 @@ describe("Claude message mapping", () => {
   });
 
   it("summarizes tools without secrets", () => {
-    expect(describeTool("Bash", { command: "GH_TOKEN=ghs_abcdefghijklmnop pytest -q tests" })).toEqual({ category: "shell", subcategory: "test", summary: "GH_TOKEN=*** pytest -q tests" });
+    expect(describeTool("Bash", { command: "GH_TOKEN=ghs_abcdefghijklmnop pytest -q tests" })).toEqual({ category: "shell", subcategory: "test", summary: "GH_TOKEN=*** pytest -q tests", input: "GH_TOKEN=*** pytest -q tests" });
     expect(describeTool("mcp__platform__complete_task", { task_id: "t1" })).toMatchObject({ category: "platform", summary: "complete_task" });
-    expect(describeTool("Read", { file_path: "/a/b.ts" })).toMatchObject({ category: "read", summary: "/a/b.ts" });
+    expect(describeTool("Read", { file_path: "/a/b.ts" })).toMatchObject({ category: "read", summary: "/a/b.ts", input: '{\n  "file_path": "/a/b.ts"\n}' });
+  });
+
+  it("carries the thinking text, redacted, and none for redacted thinking", () => {
+    const msg = { type: "assistant", message: { content: [{ type: "thinking", thinking: "use sk-abcdefghijkl here" }, { type: "redacted_thinking", data: "x" }, { type: "thinking", thinking: "  " }] } };
+    expect(mapClaudeMessage(msg as never)).toEqual([{ kind: "thinking", text: "use *** here" }, { kind: "thinking" }, { kind: "thinking" }]);
   });
 });
 

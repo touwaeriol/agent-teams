@@ -1,6 +1,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { summarize, truncate } from "../../util/redact.js";
 import type { EventFields } from "../types.js";
+import { field, inputSnippet, snippet, THINKING_MAX } from "../detail.js";
 
 const TEXT_MAX = 8 * 1024;
 const ERROR_CODES: Record<string, EventFields["code"]> = {
@@ -34,9 +35,9 @@ function assistantEvents(m: Msg): EventFields[] {
   const out: EventFields[] = [];
   const error = m.error as string | undefined;
   if (error) out.push(errorEvent(error));
-  const content = ((m.message as { content?: unknown[] })?.content ?? []) as Array<{ type: string; text?: string }>;
+  const content = ((m.message as { content?: unknown[] })?.content ?? []) as Array<{ type: string; text?: string; thinking?: unknown }>;
   for (const block of content) {
-    if (block.type === "thinking" || block.type === "redacted_thinking") out.push({ kind: "thinking" });
+    if (block.type === "thinking" || block.type === "redacted_thinking") out.push({ kind: "thinking", ...field("text", snippet(block.thinking, THINKING_MAX)) });
     if (block.type === "text" && block.text) out.push(textEvent(block.text, false));
   }
   return out;
@@ -92,12 +93,12 @@ const CATEGORIES: Record<string, string> = {
   WebFetch: "web", WebSearch: "web",
 };
 
-/** category / subcategory / summary for tool_started. */
-export function describeTool(tool: string, input: Record<string, unknown>): { category: string; subcategory?: string; summary: string } {
+/** category / subcategory / summary / input for tool_started. */
+export function describeTool(tool: string, input: Record<string, unknown>): { category: string; subcategory?: string; summary: string; input?: string } {
   const category = tool.startsWith("mcp__platform__") ? "platform" : CATEGORIES[tool] ?? "other";
   const summary = summarize(toolSummary(tool, input));
   const sub = category === "shell" ? shellSubcategory(String(input.command ?? "")) : undefined;
-  return { category, ...(sub ? { subcategory: sub } : {}), summary };
+  return { category, ...(sub ? { subcategory: sub } : {}), summary, ...field("input", inputSnippet(input)) };
 }
 
 function toolSummary(tool: string, input: Record<string, unknown>): string {
