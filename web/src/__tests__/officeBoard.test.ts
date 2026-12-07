@@ -328,7 +328,7 @@ describe("unified office seating, flat run sorting and headline active thread co
       const pad = sizes[i].width < NARROW_WIDTH ? 8 : 16;
       expect(Math.max(...p.rooms.map((r) => r.rect[0] + r.rect[2]))).toBe(p.width - pad);
       expect(Math.max(...p.rooms.map((r) => r.rect[1] + r.rect[3]))).toBe(p.height - pad);
-      expect(p.runDesks.length).toBeGreaterThanOrEqual(MIN_RUN_DESKS);
+      if (sizes[i].width >= NARROW_WIDTH) expect(p.runDesks.length).toBeGreaterThanOrEqual(MIN_RUN_DESKS);
       expectInside(p);
     });
     expect(base.width).toBe(1180);
@@ -353,6 +353,18 @@ describe("unified office seating, flat run sorting and headline active thread co
     for (const r of phone.rooms) expect(r.rect[2]).toBe(375 - 16);
     expect(perRow(phone)).toBe(3);
     expect(phone.height).toBeGreaterThan(720);
+    // Phones draw no spare rows: two lead desks a row at 375 px, 5 runs fill two rows of 3
+    expect(phone.leadDesks).toHaveLength(2);
+    expect(phone.runDesks).toHaveLength(6);
+    const narrowRuns = (runs: number) => planFloor({ leads: 0, runs, racks: 2, width: 375, height: 720 });
+    expect(narrowRuns(0).runDesks).toHaveLength(3);
+    expect(narrowRuns(6).runDesks).toHaveLength(6);
+    expect(narrowRuns(7).runDesks).toHaveLength(9);
+    expect(narrowRuns(0).leadDesks).toHaveLength(2);
+    expect(new Set(phone.leadDesks.map((d) => d.y)).size).toBe(1);
+    // …so the machine room starts within the first two screens
+    const machine = phone.rooms.find((r) => r.id === "machine")!;
+    expect(machine.rect[1]).toBeLessThan(900);
   });
 
   it("routes attention items, the default pane pick and ↑ ↓ to the right person", () => {

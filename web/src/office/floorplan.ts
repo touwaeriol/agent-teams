@@ -102,7 +102,7 @@ export const RUN_CELL = { w: 108, h: 118 };
 const RACK_CELL_W = RACK_W + 50;
 const RACK_MIN_K = 0.5;
 const COORD_H = 220;
-const COORD_NARROW_H = 190;
+const COORD_NARROW_H = 176;
 const LOUNGE_MIN_H = 208;
 const LOUNGE_NARROW_H = 270;
 const LOUNGE_SPOT_W = 76;
@@ -120,18 +120,20 @@ function deskGrid(prefix: string, size: DeskSize, count: number, n: number, room
  * 开发区 at (x, y), w wide: a lead row (more rows for more threads), then the open desks, as many
  * columns as fit and as many rows as fill minH (never fewer than the people need).
  */
-function devRoom(x: number, y: number, w: number, minH: number, leads: number, runs: number) {
+function devRoom(x: number, y: number, w: number, minH: number, leads: number, runs: number, narrow = false) {
   const inner = { x: x + 16, w: w - 32 };
-  const leadCols = cols(inner.w, LEAD_CELL.w);
-  const leadRows = Math.ceil(Math.max(leads, MIN_LEAD_DESKS, leadCols) / leadCols);
+  const leadCell = narrow ? { ...LEAD_CELL, w: DESK.lead.cellW } : LEAD_CELL;
+  const leadCols = cols(inner.w, leadCell.w);
+  // Phones pack leads two a row and only fill the rows the people need: the machine room stays near the first screen
+  const leadRows = Math.ceil(Math.max(leads, narrow ? 1 : MIN_LEAD_DESKS, leadCols) / leadCols);
   const runCols = cols(inner.w, RUN_CELL.w);
   const runsTop = y + 44 + leadRows * LEAD_CELL.h + 20;
-  const needRows = Math.ceil(Math.max(runs, MIN_RUN_DESKS) / runCols);
+  const needRows = Math.ceil(Math.max(runs, narrow ? 1 : MIN_RUN_DESKS) / runCols);
   const fitRows = Math.floor((y + minH - runsTop - 46) / RUN_CELL.h);
   const runRows = Math.max(needRows, fitRows, 1);
   return {
     rect: [x, y, w, runsTop + 46 + runRows * RUN_CELL.h - y] as Rect,
-    leadDesks: deskGrid("lead", "lead", leadRows * leadCols, leadCols, inner, y + 100, LEAD_CELL),
+    leadDesks: deskGrid("lead", "lead", leadRows * leadCols, leadCols, inner, y + 100, leadCell),
     runDesks: deskGrid("run", "run", runRows * runCols, runCols, inner, runsTop + 50, RUN_CELL),
     runsTop,
   };
@@ -190,7 +192,7 @@ function arrange(width: number, height: number, counts: { leads: number; runs: n
     const pad = 8;
     const w = width - pad * 2;
     const coord: Rect = [pad, pad, w, COORD_NARROW_H];
-    const dev = devRoom(pad, pad * 2 + COORD_NARROW_H, w, 0, counts.leads, counts.runs);
+    const dev = devRoom(pad, pad * 2 + COORD_NARROW_H, w, 0, counts.leads, counts.runs, true);
     const machineY = dev.rect[1] + dev.rect[3] + pad;
     const machine: Rect = [pad, machineY, w, Math.max(machineMinH(counts.racks, w), 220)];
     const loungeY = machineY + machine[3] + pad;
@@ -236,7 +238,7 @@ export function planFloor(input: { leads: number; runs: number; racks: number; w
     rooms,
     leadDesks: dev.leadDesks,
     runDesks: dev.runDesks,
-    coordDesk: { key: "coord", size: "boss", x: Math.round(coord[0] + (coord[2] - DESK.boss.w) / 2), y: coord[1] + 112 },
+    coordDesk: { key: "coord", size: "boss", x: Math.round(coord[0] + (coord[2] - DESK.boss.w) / 2), y: coord[1] + (narrow ? 96 : 112) },
     loungeSpots: l.spots,
     rackSpots: placeRacks(input.racks, machine),
     furniture: [
