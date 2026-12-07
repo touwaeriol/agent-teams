@@ -50,3 +50,6 @@ typ "agent"; shot search-typed
 tap 201 60 1; key esc; shot after-search
 # 我的 tab → notifications.
 tap 335 813 3; shot me
+# 收件箱 → 开启通知 (#135): the system permission alert.
+tap 201 813 3; shot inbox
+tap 370 91 3; shot push-alert
