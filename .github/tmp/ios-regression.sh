@@ -33,15 +33,17 @@ drag() { # x y1 y2 name: holds the finger at y2 while the screenshot is taken
   cliclick "dd:$(at "$1" "$2")" "w:100" "dm:$(at "$1" $(( ($2+$3)/2 )))" "w:100" "dm:$(at "$1" "$3")" "w:400"
   shot "$4-dragging"; cliclick "du:$(at "$1" "$3")"; sleep 1; shot "$4-released"
 }
-typ() { osascript -e "tell application \"System Events\" to keystroke \"$1\""; sleep 1; }
+typ() { osascript -e "tell application \"System Events\" to tell process \"Simulator\" to keystroke \"$1\""; sleep 1; }
 key() { cliclick "kp:$1"; sleep "${2:-1}"; }
 
 xcrun simctl launch "$udid" ai.prophey.agentteams; sleep 10
 shot connect-keyboard
 geom "$out/01-connect-keyboard.png"
-typ "http://127.0.0.1:3400"; shot connect-typed
-tap 201 423 2
-for i in $(seq 30); do grep -q 'GET /api/me' "$SHIM_LOG" && break; [ "$i" = 10 ] && key return; sleep 1; done
+for try in 1 2 3; do  # keystrokes only land while Simulator is frontmost
+  osascript -e 'tell application "Simulator" to activate'; sleep 1
+  tap 201 339; typ "http://127.0.0.1:3400"; shot "connect-typed-$try"; tap 201 423 2
+  for i in $(seq 10); do grep -q 'GET /api/me' "$SHIM_LOG" && break 2; sleep 1; done
+done
 sleep 6; shot projects
 # Whole page must not move (#134): drag the header down and the tab bar up.
 drag 200 140 520 bounce-down
