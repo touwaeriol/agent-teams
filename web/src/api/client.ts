@@ -42,6 +42,12 @@ export function isWrite(method: string): boolean {
   return !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
 }
 
+/** Whether a successful request ends the session (sign-out, account deletion): the client drops its Bearer token. */
+export function endsSession(method: string, pathname: string): boolean {
+  const m = method.toUpperCase();
+  return (m === "POST" && pathname === "/auth/logout") || (m === "DELETE" && pathname === "/api/me");
+}
+
 export function csrfToken(): string {
   return typeof document === "undefined" ? "" : readCookie(document.cookie, CSRF_COOKIE);
 }
@@ -102,7 +108,7 @@ async function dispatchFetch(input: Request): Promise<Response> {
   const nextTicket = res.headers.get("X-Media-Ticket");
   if (nextToken) setClientSession(nextToken, nextTicket);
   else if (nextTicket) setMediaTicket(nextTicket);
-  if (parsed.pathname === "/auth/logout" && res.ok) clearClientSession();
+  if (res.ok && endsSession(input.method, parsed.pathname)) clearClientSession();
   return res;
 }
 

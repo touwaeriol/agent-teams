@@ -20,6 +20,8 @@ export const auth = {
   register: (body: S["Credentials"]) => unwrap(client.POST("/auth/register", { body })),
   logout: () => unwrap(client.POST("/auth/logout")),
   changePassword: (body: S["PasswordInputBody"]) => unwrap(client.POST("/api/me/password", { body })),
+  /** Deletes the signed-in account and everything in it (App Store 5.1.1(v)). */
+  deleteAccount: (password: string) => unwrap(client.DELETE("/api/me", { body: { password } })),
   revokeSession: (id: string) => unwrap(client.DELETE("/api/me/sessions/{id}", { params: { path: { id } } })),
   /** The account's interface language ("" = follow the browser). */
   setLocale: (locale: string) => unwrap(client.PUT("/api/me/locale", { body: { locale } })),
