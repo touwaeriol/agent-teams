@@ -97,14 +97,20 @@ Checked with a real key (2026-12, `internal/voice/doubao.go`, `doubao_proto.go`)
   `/api/voice/config` returns `languages: []` and the composer offers 自动 only.
 - Events: responses carry the whole transcript so far (`result.utterances[]` with `definite`).
   Each utterance is an item (`doubao<session>_<index>`): growing text is sent as a `delta` of the
-  new suffix, a definite utterance as `completed`, and text Doubao rewrote (not an extension of
-  what was sent) as `completed` at once — the browser replaces an item on every `completed`, so
-  later revisions still land. The browser needs no change.
+  new suffix, a definite utterance as `completed` with the full text, and text Doubao rewrote (not
+  an extension of what was sent) as `completed` at once — the browser replaces an item on every
+  `completed`, so later revisions still land. Partial text always ends in punctuation (seen with a
+  real key: "Shall." → "Shall I say that?" → "Shall I say that she."), so partials are compared and
+  sent without trailing punctuation (`unicode.IsPunct` / spaces); only the definite or final text
+  brings it. The browser needs no change.
 - Commits: Doubao has its own VAD but can only be made to finalize by the last packet, so `ready`
   says `client_commits: true` and every browser commit finishes the current Doubao session (last
   packet, wait up to 8 s for the final response, then all its items are `completed`); the next
-  audio opens a new session. A commit that produced no item's first `completed` is answered with
-  an empty `completed` of a fresh item, so the composer's stop never waits for nothing.
+  audio opens a new session. The composer counts a commit as answered by some item's first
+  `completed`; a commit that brings none (nothing recorded since, or every item already
+  completed) is answered like OpenAI's empty commit, `{"type":"error","error":{"code":
+  "input_audio_buffer_commit_empty"}}`, which the composer takes silently — without it stopping
+  would wait out its 4 s.
 - Test (管理 → 测试): open a session, send 100 ms of silence as the last packet, pass on the final
   response.
 

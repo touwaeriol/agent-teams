@@ -82,6 +82,9 @@ type event struct {
 	ItemID     string `json:"item_id"`
 	Delta      string `json:"delta"`
 	Transcript string `json:"transcript"`
+	Error      struct {
+		Code string `json:"code"`
+	} `json:"error"`
 }
 
 func next(t *testing.T, up voice.Upstream) event {
@@ -132,11 +135,11 @@ func TestDoubaoUpstream(t *testing.T) {
 	if got := next(t, up); got != (event{Type: "conversation.item.input_audio_transcription.completed", ItemID: "doubao1_0", Transcript: "你好。"}) {
 		t.Fatalf("final %+v", got)
 	}
-	// Nothing recorded since: answered at once with an empty item.
+	// Nothing recorded since: answered at once like OpenAI's empty commit.
 	if err := up.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := next(t, up); got.Type != "conversation.item.input_audio_transcription.completed" || got.Transcript != "" {
+	if got := next(t, up); !emptyCommit(got) {
 		t.Fatalf("idle commit %+v", got)
 	}
 	// Talking again: a second session with its own items.
@@ -186,8 +189,46 @@ func TestDoubaoCommitAlwaysAnswered(t *testing.T) {
 	if got := next(t, up); got.ItemID != "doubao1_0" || got.Transcript != "你好" {
 		t.Fatalf("final %+v", got)
 	}
-	if got := next(t, up); got.ItemID != "doubao1_end" || got.Transcript != "" {
+	if got := next(t, up); !emptyCommit(got) {
 		t.Fatalf("answer %+v", got)
+	}
+}
+
+func emptyCommit(e event) bool {
+	return e.Type == "error" && e.Error.Code == "input_audio_buffer_commit_empty" && e.ItemID == ""
+}
+
+// Partials end in punctuation; they stream as grey deltas without it, and the commit's final
+// text (the item's first completed) answers the commit: nothing extra follows.
+func TestDoubaoPunctuatedPartials(t *testing.T) {
+	fakeDoubao(t, &doubaotest.Fake{Partials: []string{"Shall.", "Shall I say that?", "Shall I say that she."}, Final: "Shall I say that she knows?"})
+	ctx := t.Context()
+	up, _ := doubaoProvider(t).Open(ctx, voice.Channel{Type: "doubao"}, fakeKey, voice.Request{Model: "volc.seedasr.sauc.duration"})
+	defer up.Close()
+	if _, err := up.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	frame := make([]byte, 4800)
+	for range 3 {
+		_ = up.Audio(ctx, frame)
+	}
+	for _, d := range []string{"Shall", " I say that", " she"} {
+		if got := next(t, up); got.Type != "conversation.item.input_audio_transcription.delta" || got.Delta != d {
+			t.Fatalf("delta %+v, want %q", got, d)
+		}
+	}
+	if err := up.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(t, up); got.Type != "conversation.item.input_audio_transcription.completed" || got.Transcript != "Shall I say that she knows?" {
+		t.Fatalf("final %+v", got)
+	}
+	// The next event is the following commit's answer, not a leftover of this one.
+	if err := up.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(t, up); !emptyCommit(got) {
+		t.Fatalf("extra event %+v", got)
 	}
 }
 

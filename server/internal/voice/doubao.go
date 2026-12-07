@@ -170,7 +170,6 @@ type doubaoUpstream struct {
 	mu       sync.Mutex
 	cur      *dbSession
 	sessions int
-	idleAcks int
 	rs       resampler
 	buf      []byte // 16 kHz audio not sent yet
 }
@@ -253,15 +252,17 @@ func (u *doubaoUpstream) Audio(ctx context.Context, pcm []byte) error {
 	return err
 }
 
-// Commit finishes the current session: the last packet, then its final transcript. A commit
-// whose session sends no item's first completed is answered with an empty one.
+// Commit finishes the current session: the last packet, then its final transcript. The browser
+// counts each commit as answered by the first completed of some item; a commit that brings none
+// (nothing recorded since, or every item was already completed) is answered like OpenAI's empty
+// commit, an input_audio_buffer_commit_empty error the composer takes silently — otherwise
+// stopping would wait out its 4 s for an answer that never comes.
 func (u *doubaoUpstream) Commit(ctx context.Context) error {
 	u.mu.Lock()
 	idle := u.cur == nil && len(u.buf) == 0
 	u.mu.Unlock()
 	if idle {
-		u.idleAcks++
-		return u.emit(completedEvent("doubao_idle"+itoa(uint32(u.idleAcks)), ""))
+		return u.emit(emptyCommitEvent())
 	}
 	s, err := u.session(ctx)
 	if err != nil {
@@ -291,7 +292,7 @@ func (u *doubaoUpstream) Commit(ctx context.Context) error {
 		return &Fatal{Code: "voice_timeout", Text: msg.T("豆包 {n} 秒内没有返回识别结果", "n", int(doubaoFinish.Seconds()))}
 	}
 	if s.acks.Load() == before {
-		return u.emit(completedEvent(s.tr.prefix+"_end", ""))
+		return u.emit(emptyCommitEvent())
 	}
 	return nil
 }
@@ -321,6 +322,11 @@ func (u *doubaoUpstream) read(s *dbSession) {
 			return
 		}
 	}
+}
+
+func emptyCommitEvent() []byte {
+	b, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]string{"code": "input_audio_buffer_commit_empty", "message": "nothing new since the last commit"}})
+	return b
 }
 
 var errUpstreamClosed = &Fatal{Code: "voice_upstream_closed", Text: msg.T("和语音服务的连接断开了")}

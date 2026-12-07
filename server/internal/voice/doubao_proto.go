@@ -22,6 +22,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Message types and flags.
@@ -200,8 +201,11 @@ type dbResult struct {
 // translator turns Doubao's full-transcript responses into the browser's incremental events.
 // Each utterance is an item (prefix_<index>). The browser appends deltas to an item and replaces
 // it on completed, so: growing text sends the new suffix as a delta; a definite utterance (or
-// any at the end of the session) sends completed; text Doubao rewrote sends completed at once
-// (the browser keeps replacing an item on every completed, so later revisions still land).
+// any at the end of the session) sends completed with Doubao's full text; text Doubao rewrote
+// sends completed at once (the browser keeps replacing an item on every completed, so later
+// revisions still land). Partial text always ends in punctuation ("Shall." then "Shall I say
+// that?"), so it is compared and sent without its trailing punctuation, which only the final
+// text brings.
 type translator struct {
 	prefix string
 	sent   []string
@@ -243,6 +247,9 @@ func (t *translator) update(r dbResult, last bool) [][]byte {
 }
 
 func (t *translator) item(i int, text string, final bool) []byte {
+	if !final {
+		text = strings.TrimRightFunc(text, func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSpace(r) })
+	}
 	if t.done[i] || (!final && text == t.sent[i]) {
 		return nil
 	}
