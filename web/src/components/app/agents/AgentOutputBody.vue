@@ -1,17 +1,14 @@
 <script setup lang="ts">
 // Shared 4-tab Run Detail body (used inside AgentOutput drawer on both the thread panel and Office):
-// 1. 时间线 (Timeline, live progress, instruction, result summary, live output stream + 打开会话全文)
+// 1. 对话 (the run as a Claude Code style chat: AgentChatStream.vue)
 // 2. 代码与产物 (Branch, commits, changed files from /files, deliverables, merge status)
 // 3. 用量 (Tokens, cache hit %, cost, runtime/node/timeout metadata)
 // 4. 同岗位历史 (Paginated /api/projects/{pid}/agents filtered by def_name, thread & status)
 import { $t } from "@/i18n";
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, ExternalLink, FileCode2, GitBranch, GitMerge } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { ArrowUpRight, Check, Copy, FileCode2, GitBranch, GitMerge } from "lucide-vue-next";
+import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
-import { threads as threadActions } from "@/api/actions";
-import { useAction } from "@/api/mutations";
 import {
-  keys,
   useActorActivity,
   useAgent,
   useAgentFiles,
@@ -21,34 +18,25 @@ import {
   useThreads,
   useWaiting,
 } from "@/api/queries";
-import { openEventStream } from "@/api/sse";
-import { isNativeClient } from "@/lib/runtimeOrigin";
 import type { QuestionView } from "@/api/views";
-import WaitingCard from "@/components/app/cards/WaitingCard.vue";
-import Disclosure from "@/components/common/Disclosure.vue";
 import Loading from "@/components/common/Loading.vue";
 import StatCard from "@/components/common/StatCard.vue";
 import { useNow } from "@/lib/useNow";
 import { cn } from "@/lib/utils";
-import AgentTranscriptDialog from "./AgentTranscriptDialog.vue";
+import AgentChatStream from "./AgentChatStream.vue";
+import AgentComposer from "./AgentComposer.vue";
 import {
-  appendTail,
   cacheHitPercent,
   defLine,
-  errorKindLabel,
-  foldTimeline,
   isTimeoutWarn,
   runActive,
-  runBusy,
   runLook,
   runMessageable,
   runTimeLabel,
-  sessionStreamPath,
   sortRuns,
   timeoutGraceText,
   type AgentRun,
   type AgentRunDetail,
-  type TimelineTone,
 } from "./agents";
 
 export type RunDrawerTab = "timeline" | "files" | "usage" | "history";
@@ -85,7 +73,6 @@ watch(
   () => [props.tid, props.handle, props.initialTab] as const,
   ([, , nextTab]) => {
     tab.value = nextTab ?? "timeline";
-    expandedGroups.value = new Set();
   },
 );
 
@@ -159,53 +146,7 @@ const historyRuns = computed<AgentRun[]>(() => {
   return sortRuns((localAgents.data.value?.items ?? []).filter((x) => !def || x.def_name === def));
 });
 
-// Timeline folding + group expansion.
-const timelineEntries = computed(() => (run.value ? foldTimeline(run.value.timeline, run.value, lines.value) : []));
-const expandedGroups = ref<Set<string>>(new Set());
-function toggleGroup(key: string) {
-  const next = new Set(expandedGroups.value);
-  if (next.has(key)) next.delete(key);
-  else next.add(key);
-  expandedGroups.value = next;
-}
-
-const DOT_TONE: Record<TimelineTone, string> = {
-  info: "bg-[#2F6FDB] dark:bg-[#7AA8FF]",
-  ok: "bg-[#2E7D4F] dark:bg-[#5FD08A]",
-  warn: "bg-[hsl(var(--warn))]",
-  bad: "bg-destructive",
-  brand: "bg-brand",
-  purple: "bg-[#6E56CF] dark:bg-[#B49CF2]",
-  muted: "bg-muted-foreground/60",
-};
-
-// Live output stream while busy.
-const live = ref("");
-watch(
-  () => run.value?.output_tail,
-  (t) => (live.value = t ?? ""),
-  { immediate: true },
-);
-let closeStream: (() => void) | null = null;
-const stopStream = () => (closeStream?.(), (closeStream = null));
-watch(
-  () => (run.value && runBusy(run.value) ? run.value.session_id : null),
-  (sid) => {
-    stopStream();
-    if (!sid || (typeof EventSource === "undefined" && !isNativeClient())) return;
-    closeStream = openEventStream({
-      url: sessionStreamPath(sid),
-      events: ["delta"],
-      onEvent: (_type, data) => (live.value = appendTail(live.value, (data as { text?: string }).text ?? "")),
-      onState: () => {},
-    });
-  },
-  { immediate: true },
-);
-onBeforeUnmount(stopStream);
-
-// Transcript modal & branch copy.
-const transcriptOpen = ref(false);
+// Branch copy.
 const copied = ref(false);
 function copyBranch(branch: string) {
   navigator.clipboard?.writeText(branch).catch(() => {});
@@ -228,23 +169,8 @@ const usage = computed(() => {
 const cachePct = computed(() => cacheHitPercent(usage.value));
 const commits = computed(() => Object.entries(run.value?.result?.commits ?? {}));
 
-// Message composer.
-const text = ref("");
-const box = ref<HTMLTextAreaElement | null>(null);
-onMounted(() => props.focusMessage && setTimeout(() => box.value?.focus(), 60));
-const send = useAction((content: string) => threadActions.messageAgent(props.tid, props.handle, content), {
-  invalidate: () => [
-    keys.agents(props.tid),
-    keys.agent(props.tid, props.handle),
-    ...(props.pid ? [keys.office(props.pid), keys.projectAllAgents(props.pid)] : []),
-  ],
-  success: () => $t("已发给 {name}", { name: props.handle }),
-  onSuccess: () => (text.value = ""),
-});
-const submit = () => text.value.trim() && !send.isPending.value && send.mutate(text.value.trim());
-
 const TABS = computed<{ id: RunDrawerTab; label: string; count?: number }[]>(() => [
-  { id: "timeline", label: $t("时间线") },
+  { id: "timeline", label: $t("对话") },
   { id: "files", label: $t("代码与产物"), count: changedFiles.value.length + runDeliverables.value.length || undefined },
   { id: "usage", label: $t("用量") },
   { id: "history", label: $t("同岗位历史") },
@@ -268,9 +194,6 @@ const TABS = computed<{ id: RunDrawerTab; label: string; count?: number }[]>(() 
           </span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
-          <button type="button" class="inline-flex h-7 items-center gap-1 rounded-md border bg-panel px-2 text-xs hover:bg-raised" data-open-transcript @click="transcriptOpen = true">
-            {{ $t("会话全文") }} <ExternalLink class="size-3" />
-          </button>
           <RouterLink
             v-if="showThreadLink && pid && resolvedThreadNo"
             :to="`/projects/${pid}/threads/${resolvedThreadNo}`"
@@ -321,114 +244,21 @@ const TABS = computed<{ id: RunDrawerTab; label: string; count?: number }[]>(() 
       </button>
     </div>
 
-    <!-- Scrollable tab content -->
-    <div class="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden overscroll-y-contain p-4">
-      <!-- TAB 1: TIMELINE -->
-      <template v-if="tab === 'timeline'">
-        <div v-if="openQuestion && pid" class="rounded-xl border border-[hsl(var(--warn)/0.45)] bg-background p-3">
-          <WaitingCard :cid="openQuestion.conversation_id || tid" :pid="pid" :question="openQuestion" />
-        </div>
+    <!-- TAB 1: the run as a chat (scrolls on its own, follows the bottom) -->
+    <AgentChatStream
+      v-if="tab === 'timeline'"
+      :run="run"
+      :tid="tid"
+      :pid="pid"
+      :thread-no="resolvedThreadNo"
+      :question="openQuestion"
+      :activities="lines"
+    />
 
-        <section v-if="run.status === 'queued' && run.queue_reason" class="flex flex-col gap-1">
-          <span class="text-xs font-medium text-muted-foreground">{{ $t("排队原因") }}</span>
-          <div class="at-wrap rounded-lg bg-[hsl(var(--warn)/0.12)] px-3 py-2 text-xs text-[hsl(var(--warn))]">{{ run.queue_reason }}</div>
-        </section>
-
-        <section v-if="runActive(run) && run.progress" class="flex flex-col gap-1">
-          <span class="text-xs font-medium text-muted-foreground">{{ $t("当前步骤") }}</span>
-          <div class="at-wrap rounded-lg bg-raised px-3 py-2 text-xs text-foreground">{{ run.progress }}</div>
-        </section>
-
-        <Disclosure :summary="$t('指令')">
-          <p class="at-wrap whitespace-pre-wrap text-xs leading-relaxed">{{ run.instruction }}</p>
-          <div
-            v-if="run.inputs?.files?.length || run.inputs?.deliverables?.length || run.inputs?.from_agents?.length"
-            class="mt-2 flex flex-wrap gap-1.5 border-t border-dashed pt-2 font-mono text-[11px] text-muted-foreground"
-          >
-            <span v-for="f in run.inputs.files ?? []" :key="`f-${f}`" class="rounded bg-raised px-1.5 py-0.5">{{ f }}</span>
-            <span v-for="d in run.inputs.deliverables ?? []" :key="`d-${d}`" class="rounded bg-raised px-1.5 py-0.5">{{ d }}</span>
-            <span v-for="a in run.inputs.from_agents ?? []" :key="`a-${a}`" class="rounded bg-raised px-1.5 py-0.5">← {{ a }}</span>
-          </div>
-        </Disclosure>
-
-        <section v-if="run.result?.summary || run.error_kind || run.result?.checks?.length" class="flex flex-col gap-1.5">
-          <span class="text-xs font-medium text-muted-foreground">{{ $t("结果") }}</span>
-          <div
-            :class="
-              cn(
-                'flex flex-col gap-1.5 rounded-lg p-3 text-xs',
-                run.status === 'completed' ? 'bg-[#2E7D4F]/10' : run.error_kind ? 'bg-destructive/10' : 'bg-raised',
-              )
-            "
-          >
-            <span v-if="run.error_kind" class="font-medium text-destructive">{{ errorKindLabel(run.error_kind) }}</span>
-            <p v-if="run.result?.summary" class="at-wrap m-0 whitespace-pre-wrap leading-relaxed">{{ run.result.summary }}</p>
-            <ul v-if="run.result?.checks?.length" class="flex flex-col gap-0.5 pt-1 text-xs">
-              <li v-for="c in run.result.checks" :key="c.command" :class="c.ok ? 'text-[#2E7D4F] dark:text-[#5FD08A]' : 'text-destructive'">
-                {{ c.ok ? "✓" : "✗" }} <code class="font-mono">{{ c.command }}</code>
-              </li>
-            </ul>
-          </div>
-        </section>
-
-        <section class="flex flex-col gap-2">
-          <span class="text-xs font-medium text-muted-foreground">{{ $t("执行时间线 ({n})", { n: timelineEntries.length }) }}</span>
-          <div v-if="timelineEntries.length" class="flex flex-col pl-1" data-run-timeline>
-            <div
-              v-for="(ev, idx) in timelineEntries"
-              :key="ev.key"
-              class="relative flex gap-2.5 pb-3 last:pb-0"
-            >
-              <span
-                v-if="idx < timelineEntries.length - 1"
-                class="absolute bottom-0 left-[4.5px] top-3.5 w-[1.5px] bg-border"
-                aria-hidden="true"
-              />
-              <span :class="cn('z-[1] mt-1 size-2.5 shrink-0 rounded-full ring-2 ring-panel', DOT_TONE[ev.tone])" />
-              <div class="min-w-0 flex-1 text-xs">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span v-if="ev.time" class="font-mono text-[11px] text-muted-foreground">{{ ev.time }}</span>
-                  <button
-                    v-if="ev.foldedTools?.length"
-                    type="button"
-                    class="inline-flex items-center gap-1 font-medium text-foreground hover:text-brand"
-                    @click="toggleGroup(ev.key)"
-                  >
-                    <ChevronDown v-if="expandedGroups.has(ev.key)" class="size-3.5" />
-                    <ChevronRight v-else class="size-3.5" />
-                    <span>{{ ev.title }}</span>
-                  </button>
-                  <strong v-else class="font-medium text-foreground">{{ ev.title }}</strong>
-                </div>
-                <p v-if="ev.detail && !expandedGroups.has(ev.key)" class="at-wrap m-0 mt-0.5 text-muted-foreground">{{ ev.detail }}</p>
-                <ul v-if="ev.foldedTools?.length && expandedGroups.has(ev.key)" class="mt-1.5 flex flex-col gap-1 rounded-md bg-raised p-2 font-mono text-[11px] text-muted-foreground">
-                  <li v-for="(sub, sIdx) in ev.foldedTools" :key="sIdx" class="at-wrap">{{ sub.text }}</li>
-                </ul>
-              </div>
-            </div>
-          </div>
-          <span v-else class="text-xs text-muted-foreground">{{ $t("暂无时间线事件") }}</span>
-        </section>
-
-        <section class="flex min-h-0 flex-col gap-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              {{ $t("输出") }}
-              <span v-if="runBusy(run)" class="rounded-full bg-[#2E7D4F]/12 px-1.5 py-px text-[10px] font-semibold text-[#2E7D4F] dark:text-[#5FD08A]">● LIVE</span>
-            </span>
-            <button type="button" class="text-xs text-brand hover:underline" @click="transcriptOpen = true">{{ $t("打开会话全文 ↗") }}</button>
-          </div>
-          <pre
-            v-if="live"
-            class="scroll-thin m-0 max-h-[240px] overflow-auto whitespace-pre-wrap rounded-lg bg-[#171922] p-3 font-mono text-[11.5px] leading-relaxed text-[#E5E2DA]"
-            data-output-tail
-          >{{ live }}</pre>
-          <span v-else class="text-xs text-muted-foreground">{{ $t("还没有输出") }}</span>
-        </section>
-      </template>
-
+    <!-- Other tabs: one scrollable column -->
+    <div v-else class="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden overscroll-y-contain p-4">
       <!-- TAB 2: FILES & DELIVERABLES -->
-      <template v-else-if="tab === 'files'">
+      <template v-if="tab === 'files'">
         <section class="flex flex-col gap-1.5">
           <span class="text-xs font-medium text-muted-foreground">{{ $t("分支与合并状态") }}</span>
           <div class="flex flex-col gap-2 rounded-xl border bg-background p-3.5 text-xs">
@@ -651,27 +481,10 @@ const TABS = computed<{ id: RunDrawerTab; label: string; count?: number }[]>(() 
     </div>
 
     <!-- Bottom sticky composer -->
-    <form v-if="runMessageable(run)" class="flex shrink-0 items-end gap-2 border-t bg-panel px-4 py-3" @submit.prevent="submit">
-      <textarea
-        ref="box"
-        v-model="text"
-        rows="2"
-        maxlength="50000"
-        :aria-label="$t('发给 {name}', { name: run.handle })"
-        :placeholder="
-          run.status === 'completed'
-            ? $t('发给 {name}（组长会收到抄送；发送后自动重开返工）', { name: run.handle })
-            : $t('发给 {name}（组长会收到抄送）', { name: run.handle })
-        "
-        class="min-h-[42px] flex-1 resize-none rounded-lg border border-input bg-background px-2.5 py-1.5 text-[13px] outline-none focus:border-foreground/50"
-        @keydown.enter.exact.prevent="submit"
-      />
-      <el-button type="primary" native-type="submit" :disabled="!text.trim()" :loading="send.isPending.value">{{ $t("发送") }}</el-button>
-    </form>
+    <AgentComposer v-if="runMessageable(run)" :tid="tid" :handle="run.handle" :pid="pid" :reopens="run.status === 'completed'" :focus="focusMessage" />
     <div v-else class="shrink-0 border-t bg-panel px-4 py-2.5 text-xs text-muted-foreground">
       {{ $t("此子代理已结束（{state}），无法继续发消息。", { state: look?.label ?? run.status }) }}
     </div>
 
-    <AgentTranscriptDialog v-model:open="transcriptOpen" :run="run" :thread-no="resolvedThreadNo" :live-tail="live" :activities="lines" />
   </div>
 </template>

@@ -402,7 +402,8 @@ describe("Office.vue unified workspace, flat cards with thread links, and shared
     await flushPromises();
     const drawer = document.body.querySelector("[data-agent-output]")!;
     expect(drawer).not.toBeNull();
-    expect(drawer.textContent).toContain("连续工具调用 ×2");
+    expect(drawer.textContent).toContain("按原型实现办公室三标签页与共用抽屉");
+    expect(drawer.querySelectorAll("[data-tool-row]")).toHaveLength(2);
 
     // Switch drawer sub-tabs: files & usage
     document.body.querySelector<HTMLButtonElement>("[data-drawer-tab='files']")!.click();

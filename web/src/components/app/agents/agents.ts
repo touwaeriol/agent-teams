@@ -358,6 +358,29 @@ export function buildRunTranscript(
   return blocks;
 }
 
+/** One line of a run's conversation (server `entries`, or synthesized from older fields by chatStream.ts). */
+export interface AgentRunEntry {
+  id: number;
+  kind: "message" | "thinking" | "tool" | "system";
+  /** lead | user | assistant | system | error */
+  role: string;
+  author: string;
+  content: string;
+  tool?: string;
+  /** read | edit | shell | web | platform | other */
+  category?: string;
+  tool_use_id?: string;
+  summary?: string;
+  input?: string;
+  output?: string;
+  ok?: boolean | null;
+  duration_ms?: number | null;
+  created_at: string;
+}
+
+/** The server's entries of a run detail (absent before the server sends them). */
+export const runEntries = (run: AgentRunDetail): AgentRunEntry[] => (run as AgentRunDetail & { entries?: AgentRunEntry[] | null }).entries ?? [];
+
 /** The live output stream of a run's session. */
 export const sessionStreamPath = (sid: string) => `/api/sessions/${encodeURIComponent(sid)}/stream`;
 
