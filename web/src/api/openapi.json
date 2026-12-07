@@ -2428,6 +2428,19 @@
         ],
         "type": "object"
       },
+      "DeleteAccountInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "maxLength": 1024,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
       "DeliverableFiles": {
         "additionalProperties": false,
         "properties": {
@@ -15182,6 +15195,45 @@
       }
     },
     "/api/me": {
+      "delete": {
+        "operationId": "delete-my-account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete my account and everything in it (password required)",
+        "tags": [
+          "auth"
+        ]
+      },
       "get": {
         "operationId": "me",
         "responses": {

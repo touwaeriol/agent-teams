@@ -972,7 +972,8 @@ export interface paths {
         get: operations["me"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete my account and everything in it (password required) */
+        delete: operations["delete-my-account"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3701,6 +3702,9 @@ export interface components {
             cost_usd: number;
             day: string;
             tokens: components["schemas"]["UsageTokens"];
+        };
+        DeleteAccountInputBody: {
+            password: string;
         };
         DeliverableFiles: {
             /** @description Signed directory URL; append a file path */
@@ -9041,6 +9045,38 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "delete-my-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteAccountInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

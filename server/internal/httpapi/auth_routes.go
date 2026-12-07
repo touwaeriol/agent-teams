@@ -43,6 +43,12 @@ type passwordInput struct {
 	}
 }
 
+type deleteAccountInput struct {
+	Body struct {
+		Password string `json:"password" maxLength:"1024"`
+	}
+}
+
 // SessionView is one of the caller's login sessions.
 type SessionView struct {
 	ID         string     `json:"id" doc:"First 16 hex chars of the token hash"`
@@ -93,6 +99,8 @@ func (s *Server) registerAuth(api huma.API) {
 		Summary: "My login sessions", Tags: tags}, s.mySessions)
 	huma.Register(api, huma.Operation{OperationID: "delete-my-session", Method: "DELETE", Path: "/api/me/sessions/{id}",
 		Summary: "Sign out one of my sessions", Tags: tags, DefaultStatus: 204}, s.deleteMySession)
+	huma.Register(api, huma.Operation{OperationID: "delete-my-account", Method: "DELETE", Path: "/api/me",
+		Summary: "Delete my account and everything in it (password required)", Tags: tags, DefaultStatus: 204}, s.deleteMyAccount)
 }
 
 func (s *Server) registerUser(ctx context.Context, in *credentialsInput) (*userWithCookies, error) {
@@ -161,15 +169,21 @@ func (s *Server) signedIn(ctx context.Context, user store.User, action string) (
 	return out, nil
 }
 
-func (s *Server) login(ctx context.Context, in *credentialsInput) (*userWithCookies, error) {
+// checkAttempt rate limits a password attempt in the same buckets as sign-in, per address and
+// per account, so no route guesses faster than /auth/login.
+func (s *Server) checkAttempt(ctx context.Context, email string) error {
 	if err := s.rateLimit(ctx, "auth:"+requestOf(ctx).IP, 10, time.Minute); err != nil {
+		return err
+	}
+	return s.rateLimit(ctx, "auth-account:"+auth.NormalizeEmail(email), 30, 15*time.Minute)
+}
+
+func (s *Server) login(ctx context.Context, in *credentialsInput) (*userWithCookies, error) {
+	// Per account too, so many addresses cannot share the guessing of one password.
+	if err := s.checkAttempt(ctx, in.Body.Email); err != nil {
 		return nil, err
 	}
 	email := auth.NormalizeEmail(in.Body.Email)
-	// Per account too, so many addresses cannot share the guessing of one password.
-	if err := s.rateLimit(ctx, "auth-account:"+email, 30, 15*time.Minute); err != nil {
-		return nil, err
-	}
 	user, hash, err := s.store.UserCredentials(ctx, email)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, err
@@ -224,6 +238,34 @@ func (s *Server) changePassword(ctx context.Context, in *passwordInput) (*struct
 	}
 	s.audit(ctx, p.User.ID, "password_change", "user", p.User.ID, nil)
 	return nil, s.store.DeleteUserSessions(ctx, p.User.ID, p.Session.TokenHash)
+}
+
+// deleteMyAccount is App Store 5.1.1(v): an account that can be made in the app can be deleted
+// there. The last admin is kept, so the platform never ends up without one.
+func (s *Server) deleteMyAccount(ctx context.Context, in *deleteAccountInput) (*cookiesOnly, error) {
+	p, err := requireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkAttempt(ctx, p.User.Email); err != nil {
+		return nil, err
+	}
+	hash, err := s.store.PasswordHash(ctx, p.User.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !auth.VerifyPassword(in.Body.Password, hash) {
+		return nil, fail(http.StatusUnprocessableEntity, "bad_password", "当前密码不对")
+	}
+	if p.Role == roleAdmin && len(s.authz.admins()) < 2 {
+		return nil, fail(http.StatusConflict, "last_admin", "你是唯一的管理员，先把管理员身份交给别人再删除账号")
+	}
+	// Recorded before the row goes (the log's user_id references it, then turns NULL).
+	s.audit(ctx, p.User.ID, "account_delete", "user", p.User.ID, map[string]string{"email": p.User.Email})
+	if err := s.deleteAccount(ctx, p.User.ID); err != nil {
+		return nil, err
+	}
+	return &cookiesOnly{SetCookie: s.clearCookies()}, nil
 }
 
 func (s *Server) mySessions(ctx context.Context, _ *struct{}) (*sessionsOutput, error) {
