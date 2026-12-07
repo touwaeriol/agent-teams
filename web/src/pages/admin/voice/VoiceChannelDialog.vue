@@ -103,7 +103,7 @@ function submit() {
         </el-select>
       </Field>
       <Field v-if="shows('delay')" v-slot="{ id }" :label="$t('延迟')" :hint="$t('越低文字出来越快，越高越准。')">
-        <el-select :id="id" v-model="form.delay">
+        <el-select :id="id" v-model="form.delay" :empty-values="[null, undefined]">
           <el-option v-for="(label, k) in DELAY_LABEL" :key="k" :value="k" :label="label" />
         </el-select>
       </Field>

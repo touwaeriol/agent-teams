@@ -52,29 +52,33 @@ function openDialog(c: VoiceChannel | null) {
     </div>
 
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px]" data-testid="voice-route">
-      <span class="text-muted-foreground">{{ $t("当前使用") }}</span>
-      <el-select
-        :model-value="v.route.channel_id || undefined"
-        class="!w-40"
-        :placeholder="choices.length ? $t('选择渠道') : $t('先添加渠道')"
-        :disabled="!choices.length"
-        :aria-label="$t('当前渠道')"
-        data-testid="voice-route-channel"
-        @update:model-value="setChannel"
-      >
-        <el-option v-for="c in choices" :key="c.id" :value="c.id" :label="c.name" />
-      </el-select>
-      <span class="text-muted-foreground">{{ $t("模型") }}</span>
-      <el-select
-        :model-value="v.route.model || undefined"
-        class="!w-56"
-        :disabled="!current"
-        :aria-label="$t('当前模型')"
-        data-testid="voice-route-model"
-        @update:model-value="setModel"
-      >
-        <el-option v-for="m in current?.models ?? []" :key="m" :value="m" :label="modelName(v.types, current?.type ?? '', m)" />
-      </el-select>
+      <div class="flex items-center gap-2">
+        <span class="shrink-0 text-muted-foreground">{{ $t("当前使用") }}</span>
+        <el-select
+          :model-value="v.route.channel_id || undefined"
+          class="!w-40"
+          :placeholder="choices.length ? $t('选择渠道') : $t('先添加渠道')"
+          :disabled="!choices.length"
+          :aria-label="$t('当前渠道')"
+          data-testid="voice-route-channel"
+          @update:model-value="setChannel"
+        >
+          <el-option v-for="c in choices" :key="c.id" :value="c.id" :label="c.name" />
+        </el-select>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="shrink-0 text-muted-foreground">{{ $t("模型") }}</span>
+        <el-select
+          :model-value="v.route.model || undefined"
+          class="!w-56"
+          :disabled="!current"
+          :aria-label="$t('当前模型')"
+          data-testid="voice-route-model"
+          @update:model-value="setModel"
+        >
+          <el-option v-for="m in current?.models ?? []" :key="m" :value="m" :label="modelName(v.types, current?.type ?? '', m)" />
+        </el-select>
+      </div>
       <span v-if="v.usable" class="flex items-center gap-1 text-ok"><Check class="size-3.5" />{{ $t("可用") }}</span>
       <span v-else-if="v.enabled" class="text-destructive">{{ $t("已启用但不可用：检查当前渠道的 API Key") }}</span>
     </div>
@@ -83,7 +87,7 @@ function openDialog(c: VoiceChannel | null) {
       <span class="font-medium">{{ $t("识别渠道") }}</span>
       <el-button size="small" data-testid="voice-channel-add" @click="openDialog(null)"><Plus class="size-3.5" />{{ $t("新增渠道") }}</el-button>
     </div>
-    <div class="divide-y rounded-lg border [--voice-cols:minmax(6rem,1fr)_5rem_minmax(8rem,2fr)_5rem_5rem_auto]" data-testid="voice-channels">
+    <div class="divide-y rounded-lg border overflow-hidden [--voice-cols:minmax(6rem,1fr)_5rem_minmax(8rem,2fr)_5.5rem_6.5rem_17rem]" data-testid="voice-channels">
       <div class="hidden gap-3 bg-well px-4 py-2.5 text-[13px] font-medium text-muted-foreground md:grid md:grid-cols-[var(--voice-cols)]">
         <span v-for="(h, i) in columns" :key="i">{{ h }}</span>
       </div>
