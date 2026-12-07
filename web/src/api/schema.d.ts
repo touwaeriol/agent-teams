@@ -289,6 +289,23 @@ export interface paths {
         patch: operations["admin-update-user"];
         trace?: never;
     };
+    "/api/admin/users/{id}/deletion-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Reject a user's account deletion request */
+        delete: operations["admin-reject-deletion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users/{id}/password-reset": {
         parameters: {
             query?: never;
@@ -972,8 +989,25 @@ export interface paths {
         get: operations["me"];
         put?: never;
         post?: never;
-        /** Delete my account and everything in it (password required) */
-        delete: operations["delete-my-account"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/deletion-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask an admin to delete my account and everything in it (password required) */
+        post: operations["request-account-deletion"];
+        /** Withdraw my account deletion request */
+        delete: operations["withdraw-account-deletion"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3056,6 +3090,8 @@ export interface components {
             active: boolean;
             /** Format: date-time */
             created_at: string;
+            /** Format: date-time */
+            deletion_requested_at: string | null;
             display_name: string;
             email: string;
             id: string;
@@ -3703,7 +3739,7 @@ export interface components {
             day: string;
             tokens: components["schemas"]["UsageTokens"];
         };
-        DeleteAccountInputBody: {
+        DeletionRequestInputBody: {
             password: string;
         };
         DeliverableFiles: {
@@ -6424,6 +6460,8 @@ export interface components {
             active: boolean;
             /** Format: date-time */
             created_at: string;
+            /** Format: date-time */
+            deletion_requested_at: string | null;
             display_name: string;
             email: string;
             id: string;
@@ -7266,6 +7304,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "admin-reject-deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -9057,7 +9124,7 @@ export interface operations {
             };
         };
     };
-    "delete-my-account": {
+    "request-account-deletion": {
         parameters: {
             query?: never;
             header?: never;
@@ -9066,17 +9133,47 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DeleteAccountInputBody"];
+                "application/json": components["schemas"]["DeletionRequestInputBody"];
             };
         };
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
-                    "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UserView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "withdraw-account-deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserView"];
+                };
             };
             /** @description Error */
             default: {

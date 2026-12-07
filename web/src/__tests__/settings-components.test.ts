@@ -794,26 +794,41 @@ describe("LanguageMenu", () => {
 
 describe("DeleteAccount", () => {
   const button = (label: string) => [...document.body.querySelectorAll("button")].filter((b) => b.textContent?.trim() === label).at(-1)!;
-  it("lists what goes first, then deletes only with the password", async () => {
-    const spy = api([["DELETE", /\/api\/me$/, {}]]);
+  const me = { id: "u1", email: "a@example.com", role: "user", active: true, must_change_password: false, created_at: "", deletion_requested_at: null };
+  it("explains what goes and who decides first, then asks with the password", async () => {
+    const spy = api([["GET", /\/api\/me$/, me], ["POST", /\/api\/me\/deletion-request$/, { ...me, deletion_requested_at: "2026-12-07T08:00:00Z" }]]);
     mountWith(DeleteAccount);
+    await flushPromises();
     button("删除账号").click();
     await flushPromises();
     expect(document.body.textContent).toContain("所有项目、讨论串和对话");
+    expect(document.body.textContent).toContain("7 天内完成删除");
     expect(document.body.querySelector("input[type=password]")).toBeNull();
     button("继续").click();
     await flushPromises();
-    const submit = button("确认删除");
-    expect(submit.disabled).toBe(true);
+    expect(button("提交申请").disabled).toBe(true);
     const input = document.body.querySelector<HTMLInputElement>("input[type=password]")!;
     input.value = "password123";
     input.dispatchEvent(new Event("input"));
     await flushPromises();
-    expect(calls(spy, "DELETE", /\/api\/me$/)).toHaveLength(0);
-    submit.click();
+    expect(calls(spy, "POST", /deletion-request$/)).toHaveLength(0);
+    button("提交申请").click();
     await flushPromises();
-    const sent = calls(spy, "DELETE", /\/api\/me$/);
+    const sent = calls(spy, "POST", /deletion-request$/);
     expect(sent).toHaveLength(1);
     expect(await sent[0]!.json()).toEqual({ password: "password123" });
+    expect(document.body.textContent).toContain("删除申请已提交，等待处理");
+  });
+  it("shows a pending request with its time and withdraws it", async () => {
+    const spy = api([["GET", /\/api\/me$/, { ...me, deletion_requested_at: "2026-12-07T08:00:00Z" }], ["DELETE", /\/api\/me\/deletion-request$/, me]]);
+    mountWith(DeleteAccount);
+    await flushPromises();
+    expect(document.body.textContent).toContain("删除申请已提交，等待处理");
+    expect(document.body.textContent).toContain("等待管理员处理，通常 7 天内完成删除");
+    button("撤销申请").click();
+    await flushPromises();
+    expect(calls(spy, "DELETE", /deletion-request$/)).toHaveLength(1);
+    expect(document.body.textContent).toContain("删除账号");
+    expect(document.body.textContent).not.toContain("等待处理");
   });
 });

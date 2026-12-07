@@ -96,6 +96,8 @@ func (s *Server) registerAdmin(api huma.API) {
 		Summary: "Create an account (works with registration closed)", Tags: tags, DefaultStatus: 201}, s.adminCreateUser)
 	huma.Register(api, huma.Operation{OperationID: "admin-update-user", Method: "PATCH", Path: "/api/admin/users/{id}", Tags: tags}, s.adminUpdateUser)
 	huma.Register(api, huma.Operation{OperationID: "admin-delete-user", Method: "DELETE", Path: "/api/admin/users/{id}", Tags: tags, DefaultStatus: 204}, s.adminDeleteUser)
+	huma.Register(api, huma.Operation{OperationID: "admin-reject-deletion", Method: "DELETE", Path: "/api/admin/users/{id}/deletion-request",
+		Summary: "Reject a user's account deletion request", Tags: tags, DefaultStatus: 204}, s.adminRejectDeletion)
 	huma.Register(api, huma.Operation{OperationID: "admin-reset-password", Method: "POST", Path: "/api/admin/users/{id}/password-reset", Tags: tags}, s.adminResetPassword)
 	huma.Register(api, huma.Operation{OperationID: "admin-get-settings", Method: "GET", Path: "/api/admin/settings", Tags: tags}, s.adminGetSettings)
 	huma.Register(api, huma.Operation{OperationID: "admin-save-settings", Method: "PUT", Path: "/api/admin/settings", Tags: tags}, s.adminSaveSettings)
@@ -270,6 +272,18 @@ func (s *Server) deleteAccount(ctx context.Context, userID string) error {
 		return err
 	}
 	return storeErr(s.store.DeleteUser(ctx, userID), "没有这个用户")
+}
+
+func (s *Server) adminRejectDeletion(ctx context.Context, in *userIDInput) (*struct{}, error) {
+	admin, err := requireAdmin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.SetDeletionRequest(ctx, in.ID, false); err != nil {
+		return nil, storeErr(err, "没有这个用户")
+	}
+	s.audit(ctx, admin.User.ID, "deletion_reject", "user", in.ID, nil)
+	return nil, nil
 }
 
 func (s *Server) adminResetPassword(ctx context.Context, in *userIDInput) (*tempPasswordOutput, error) {

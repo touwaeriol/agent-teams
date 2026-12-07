@@ -2,7 +2,7 @@
 // cache logic must behave identically on vue-query.
 import { QueryClient } from "@tanstack/vue-query";
 import { describe, expect, it, vi } from "vitest";
-import { endsSession, isWrite, readCookie, toApiError } from "@/api/client";
+import { isWrite, readCookie, toApiError } from "@/api/client";
 import { appendMessage, applyProjectEvent, applyUserEvent, OFFICE_REFRESH_MS, statusLogKey, upsert, type StatusFrame } from "@/api/events";
 import { flattenMessages, keys, type MessagePages } from "@/api/queries";
 import { backoff, streamUrl } from "@/api/sse";
@@ -21,12 +21,6 @@ describe("client", () => {
     expect(readCookie("a=1", "nope")).toBe("");
     expect(isWrite("post")).toBe(true);
     expect(isWrite("GET")).toBe(false);
-  });
-  it("knows which requests end the session", () => {
-    expect(endsSession("POST", "/auth/logout")).toBe(true);
-    expect(endsSession("delete", "/api/me")).toBe(true);
-    expect(endsSession("GET", "/api/me")).toBe(false);
-    expect(endsSession("DELETE", "/api/me/sessions/abc")).toBe(false);
   });
   it("turns error bodies into ApiError", () => {
     const e = toApiError(422, { detail: "校验失败", code: "invalid", fields: [{ path: "name", message: "必填" }] });

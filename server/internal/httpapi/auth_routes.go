@@ -43,7 +43,7 @@ type passwordInput struct {
 	}
 }
 
-type deleteAccountInput struct {
+type deletionRequestInput struct {
 	Body struct {
 		Password string `json:"password" maxLength:"1024"`
 	}
@@ -99,8 +99,10 @@ func (s *Server) registerAuth(api huma.API) {
 		Summary: "My login sessions", Tags: tags}, s.mySessions)
 	huma.Register(api, huma.Operation{OperationID: "delete-my-session", Method: "DELETE", Path: "/api/me/sessions/{id}",
 		Summary: "Sign out one of my sessions", Tags: tags, DefaultStatus: 204}, s.deleteMySession)
-	huma.Register(api, huma.Operation{OperationID: "delete-my-account", Method: "DELETE", Path: "/api/me",
-		Summary: "Delete my account and everything in it (password required)", Tags: tags, DefaultStatus: 204}, s.deleteMyAccount)
+	huma.Register(api, huma.Operation{OperationID: "request-account-deletion", Method: "POST", Path: "/api/me/deletion-request",
+		Summary: "Ask an admin to delete my account and everything in it (password required)", Tags: tags}, s.requestDeletion)
+	huma.Register(api, huma.Operation{OperationID: "withdraw-account-deletion", Method: "DELETE", Path: "/api/me/deletion-request",
+		Summary: "Withdraw my account deletion request", Tags: tags}, s.withdrawDeletion)
 }
 
 func (s *Server) registerUser(ctx context.Context, in *credentialsInput) (*userWithCookies, error) {
@@ -219,12 +221,8 @@ func (s *Server) changePassword(ctx context.Context, in *passwordInput) (*struct
 	if err != nil {
 		return nil, err
 	}
-	hash, err := s.store.PasswordHash(ctx, p.User.ID)
-	if err != nil {
+	if err := s.verifyPassword(ctx, p.User.ID, in.Body.Current); err != nil {
 		return nil, err
-	}
-	if !auth.VerifyPassword(in.Body.Current, hash) {
-		return nil, fail(http.StatusUnprocessableEntity, "bad_password", "当前密码不对")
 	}
 	if err := auth.CheckPassword(in.Body.New); err != nil {
 		return nil, failErr(http.StatusUnprocessableEntity, "weak_password", err)
@@ -240,9 +238,10 @@ func (s *Server) changePassword(ctx context.Context, in *passwordInput) (*struct
 	return nil, s.store.DeleteUserSessions(ctx, p.User.ID, p.Session.TokenHash)
 }
 
-// deleteMyAccount is App Store 5.1.1(v): an account that can be made in the app can be deleted
-// there. The last admin is kept, so the platform never ends up without one.
-func (s *Server) deleteMyAccount(ctx context.Context, in *deleteAccountInput) (*cookiesOnly, error) {
+// requestDeletion is App Store 5.1.1(v): an account made in the app can ask to be deleted there;
+// an admin confirms (DELETE /api/admin/users/{id}) or rejects it. The only admin cannot ask, as no
+// one would be left to confirm.
+func (s *Server) requestDeletion(ctx context.Context, in *deletionRequestInput) (*userOutput, error) {
 	p, err := requireUser(ctx)
 	if err != nil {
 		return nil, err
@@ -250,22 +249,50 @@ func (s *Server) deleteMyAccount(ctx context.Context, in *deleteAccountInput) (*
 	if err := s.checkAttempt(ctx, p.User.Email); err != nil {
 		return nil, err
 	}
-	hash, err := s.store.PasswordHash(ctx, p.User.ID)
+	if err := s.verifyPassword(ctx, p.User.ID, in.Body.Password); err != nil {
+		return nil, err
+	}
+	if p.Role == roleAdmin && len(s.authz.admins()) < 2 {
+		return nil, fail(http.StatusConflict, "last_admin", "你是唯一的管理员，先把管理员身份交给别人再申请删除账号")
+	}
+	if err := s.store.SetDeletionRequest(ctx, p.User.ID, true); err != nil {
+		return nil, err
+	}
+	s.audit(ctx, p.User.ID, "deletion_request", "user", p.User.ID, nil)
+	return s.meNow(ctx, p)
+}
+
+func (s *Server) withdrawDeletion(ctx context.Context, _ *struct{}) (*userOutput, error) {
+	p, err := requireUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !auth.VerifyPassword(in.Body.Password, hash) {
-		return nil, fail(http.StatusUnprocessableEntity, "bad_password", "当前密码不对")
-	}
-	if p.Role == roleAdmin && len(s.authz.admins()) < 2 {
-		return nil, fail(http.StatusConflict, "last_admin", "你是唯一的管理员，先把管理员身份交给别人再删除账号")
-	}
-	// Recorded before the row goes (the log's user_id references it, then turns NULL).
-	s.audit(ctx, p.User.ID, "account_delete", "user", p.User.ID, map[string]string{"email": p.User.Email})
-	if err := s.deleteAccount(ctx, p.User.ID); err != nil {
+	if err := s.store.SetDeletionRequest(ctx, p.User.ID, false); err != nil {
 		return nil, err
 	}
-	return &cookiesOnly{SetCookie: s.clearCookies()}, nil
+	s.audit(ctx, p.User.ID, "deletion_withdraw", "user", p.User.ID, nil)
+	return s.meNow(ctx, p)
+}
+
+// meNow is the caller's account as stored now (after a change through this request).
+func (s *Server) meNow(ctx context.Context, p *principal) (*userOutput, error) {
+	u, err := s.store.UserByID(ctx, p.User.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &userOutput{Body: userView(u, p.Role)}, nil
+}
+
+// verifyPassword checks the caller's current password before a sensitive change.
+func (s *Server) verifyPassword(ctx context.Context, userID, password string) error {
+	hash, err := s.store.PasswordHash(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if !auth.VerifyPassword(password, hash) {
+		return fail(http.StatusUnprocessableEntity, "bad_password", "当前密码不对")
+	}
+	return nil
 }
 
 func (s *Server) mySessions(ctx context.Context, _ *struct{}) (*sessionsOutput, error) {

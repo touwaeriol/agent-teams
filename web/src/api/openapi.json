@@ -194,6 +194,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "deletion_requested_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "display_name": {
             "type": "string"
           },
@@ -267,7 +274,8 @@
           "max_nodes",
           "must_change_password",
           "created_at",
-          "locale"
+          "locale",
+          "deletion_requested_at"
         ],
         "type": "object"
       },
@@ -2428,7 +2436,7 @@
         ],
         "type": "object"
       },
-      "DeleteAccountInputBody": {
+      "DeletionRequestInputBody": {
         "additionalProperties": false,
         "properties": {
           "password": {
@@ -11153,6 +11161,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "deletion_requested_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "display_name": {
             "type": "string"
           },
@@ -11200,7 +11215,8 @@
           "max_nodes",
           "must_change_password",
           "created_at",
-          "locale"
+          "locale",
+          "deletion_requested_at"
         ],
         "type": "object"
       },
@@ -12760,6 +12776,41 @@
             "description": "Error"
           }
         },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/users/{id}/deletion-request": {
+      "delete": {
+        "operationId": "admin-reject-deletion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Reject a user's account deletion request",
         "tags": [
           "admin"
         ]
@@ -15195,45 +15246,6 @@
       }
     },
     "/api/me": {
-      "delete": {
-        "operationId": "delete-my-account",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DeleteAccountInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "No Content",
-            "headers": {
-              "Set-Cookie": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Delete my account and everything in it (password required)",
-        "tags": [
-          "auth"
-        ]
-      },
       "get": {
         "operationId": "me",
         "responses": {
@@ -15259,6 +15271,76 @@
           }
         },
         "summary": "The signed-in user",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/me/deletion-request": {
+      "delete": {
+        "operationId": "withdraw-account-deletion",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Withdraw my account deletion request",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "request-account-deletion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeletionRequestInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Ask an admin to delete my account and everything in it (password required)",
         "tags": [
           "auth"
         ]
