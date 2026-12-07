@@ -78,7 +78,7 @@ export const channelForm = (c: VoiceChannel): ChannelForm => ({
   models: [...c.models],
   api_key: "",
   base_url: c.base_url,
-  noise_reduction: c.noise_reduction,
+  noise_reduction: c.noise_reduction || "near_field",
   delay: c.delay,
   transport: c.transport || "relay",
 });

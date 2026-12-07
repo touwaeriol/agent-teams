@@ -272,3 +272,6 @@ p, admin, /api/admin/users/:id/password-reset, POST
 p, admin, /api/admin/voice, GET
 p, admin, /api/admin/voice, PUT
 p, admin, /api/admin/voice/test, POST
+p, admin, /api/admin/voice/channels, POST
+p, admin, /api/admin/voice/channels/:id, PUT
+p, admin, /api/admin/voice/channels/:id, DELETE

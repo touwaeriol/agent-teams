@@ -13,7 +13,7 @@ func TestStreamURL(t *testing.T) {
 		"http://127.0.0.1:9999/v1":  "ws://127.0.0.1:9999/v1/realtime?intent=transcription",
 	}
 	for base, want := range cases {
-		if got := (Settings{BaseURL: base}).StreamURL(); got != want {
+		if got := (Channel{BaseURL: base}).StreamURL(); got != want {
 			t.Errorf("%q → %q, want %q", base, got, want)
 		}
 	}

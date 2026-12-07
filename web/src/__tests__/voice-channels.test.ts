@@ -47,7 +47,7 @@ const channel = (over: Partial<VoiceChannel> = {}): VoiceChannel => ({
   key_set: true,
   key_last4: "ab12",
   base_url: "",
-  noise_reduction: "near_field",
+  noise_reduction: "",
   delay: "",
   transport: "relay",
   usable: true,
@@ -80,6 +80,7 @@ describe("voice channels", () => {
     expect(channelBody(openai, o)).toEqual({ type: "openai", name: "OpenAI", models: ["gpt-4o-transcribe"], base_url: "https://example.test/v1", noise_reduction: "near_field", transport: "relay" });
     const edit = channelForm(channel());
     expect(edit.api_key).toBe("");
+    expect(edit.noise_reduction).toBe("near_field"); // 豆包 sends "": the form still holds a valid choice
     expect(channelBody(doubao, edit)).not.toHaveProperty("api_key");
   });
 

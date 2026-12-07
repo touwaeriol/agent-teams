@@ -17,6 +17,7 @@ import (
 
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 	"github.com/touwaeriol/agent-teams/server/internal/voice"
+	"github.com/touwaeriol/agent-teams/server/internal/voice/doubaotest"
 )
 
 const relayKey = "sk-live-relay5555"
@@ -185,7 +186,7 @@ func relayHarness(t *testing.T, fake *fakeRealtime) (*harness, *client, UserView
 	admin, _ := h.signUp("a@example.com")
 	user, u := h.signUp("b@example.com")
 	oa := fake.start(t)
-	admin.must(200, "PUT", "/api/admin/voice", map[string]any{"enabled": true, "api_key": relayKey, "base_url": oa.URL + "/v1", "delay": "low"}, nil)
+	enableVoice(t, admin, oa.URL+"/v1", relayKey, map[string]any{"delay": "low"})
 	return h, user, u
 }
 
@@ -524,7 +525,7 @@ func TestVoiceStreamUpstreamErrors(t *testing.T) {
 	if _, err := h.db.Setting(t.Context(), "voice", &v); err != nil {
 		t.Fatal(err)
 	}
-	v.SealedKey = sealed
+	v.Channels[0].SealedKey = sealed
 	if err := h.db.SaveSetting(t.Context(), "voice", v); err != nil {
 		t.Fatal(err)
 	}
@@ -546,18 +547,98 @@ func TestVoiceTransportSetting(t *testing.T) {
 	admin, _ := h.signUp("a@example.com")
 	user, _ := h.signUp("b@example.com")
 	oa := (&fakeOpenAI{}).start(t)
+	id := enableVoice(t, admin, oa.URL+"/v1", "sk-live-abcd9876", nil)
 	var v VoiceAdmin
-	admin.must(200, "PUT", "/api/admin/voice", map[string]any{"enabled": true, "api_key": "sk-live-abcd9876", "base_url": oa.URL + "/v1"}, &v)
-	if v.Transport != "relay" {
+	admin.must(200, "GET", "/api/admin/voice", nil, &v)
+	if v.Channels[0].Transport != "relay" {
 		t.Fatalf("default %+v", v)
 	}
-	admin.must(200, "PUT", "/api/admin/voice", map[string]any{"enabled": true, "base_url": oa.URL + "/v1", "transport": "webrtc"}, &v)
+	admin.must(200, "PUT", "/api/admin/voice/channels/"+id, map[string]any{"name": "OpenAI", "type": "openai", "base_url": oa.URL + "/v1", "transport": "webrtc"}, &v)
 	var cfg VoiceConfig
 	user.must(200, "GET", "/api/voice/config", nil, &cfg)
-	if v.Transport != "webrtc" || cfg.Transport != "webrtc" {
+	if v.Channels[0].Transport != "webrtc" || cfg.Transport != "webrtc" {
 		t.Fatalf("webrtc %+v %+v", v, cfg)
 	}
-	if r := admin.do("PUT", "/api/admin/voice", map[string]any{"enabled": true, "base_url": oa.URL + "/v1", "transport": "carrier-pigeon"}); r.Status != 422 {
+	if r := admin.do("PUT", "/api/admin/voice/channels/"+id, map[string]any{"type": "openai", "base_url": oa.URL + "/v1", "transport": "carrier-pigeon"}); r.Status != 422 {
 		t.Fatalf("bad transport = %d", r.Status)
+	}
+}
+
+// A Doubao channel through the same relay: the browser sees the same protocol.
+func TestVoiceStreamDoubao(t *testing.T) {
+	const key = "test-doubao-key-0001"
+	fake := &doubaotest.Fake{Key: key, Granted: []string{"volc.seedasr.sauc.duration"}, Partials: []string{"你", "你好"}, Final: "你好。"}
+	old := voice.DoubaoURL
+	voice.DoubaoURL = fake.Start(t)
+	t.Cleanup(func() { voice.DoubaoURL = old })
+	h := newHarness(t)
+	admin, _ := h.signUp("a@example.com")
+	user, _ := h.signUp("b@example.com")
+	id := voiceChannel(t, admin, map[string]any{"name": "豆包", "type": "doubao", "api_key": key, "base_url": "https://ignored.example",
+		"models": []string{"volc.seedasr.sauc.duration", "volc.bigasr.sauc.duration"}})
+	route := func(model string) {
+		admin.must(200, "PUT", "/api/admin/voice", map[string]any{"enabled": true, "route": map[string]any{"channel_id": id, "model": model}}, nil)
+	}
+	route("volc.seedasr.sauc.duration")
+	var v VoiceAdmin
+	admin.must(200, "GET", "/api/admin/voice", nil, &v)
+	if c := v.Channels[0]; c.Type != "doubao" || c.BaseURL != "" || c.Transport != "relay" || !c.Usable || !v.Usable {
+		t.Fatalf("doubao channel %+v", v)
+	}
+	var test struct {
+		OK bool `json:"ok"`
+	}
+	admin.must(200, "POST", "/api/admin/voice/test", map[string]any{"channel_id": id, "type": "doubao", "model": "volc.seedasr.sauc.duration"}, &test)
+	if r := admin.do("POST", "/api/admin/voice/test", map[string]any{"channel_id": id, "type": "doubao", "model": "volc.bigasr.sauc.duration"}); r.Status != 502 ||
+		r.apiError(t).Code != "voice_model_not_granted" {
+		t.Fatalf("ungranted test = %d %s", r.Status, r.Body)
+	}
+	var cfg VoiceConfig
+	user.must(200, "GET", "/api/voice/config", nil, &cfg)
+	if !cfg.Enabled || cfg.Provider != "doubao" || cfg.Transport != "relay" || cfg.Languages == nil || len(cfg.Languages) != 0 {
+		t.Fatalf("config %+v", cfg)
+	}
+	if r := user.do("POST", "/api/voice/session", map[string]any{}); r.Status != 409 || r.apiError(t).Code != "voice_no_direct" {
+		t.Fatalf("direct session = %d %s", r.Status, r.Body)
+	}
+
+	conn, _, err := user.voiceWS(t, "?language=auto", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ready := readEvent(t, conn); ready.Type != "ready" || ready.Model != "volc.seedasr.sauc.duration" || !ready.ClientCommits {
+		t.Fatalf("ready %+v", ready)
+	}
+	ctx := t.Context()
+	frame := make([]byte, 4800)
+	for range 2 {
+		_ = conn.Write(ctx, websocket.MessageBinary, frame)
+	}
+	for _, d := range []string{"你", "好"} {
+		if ev := readEvent(t, conn); ev.Type != "conversation.item.input_audio_transcription.delta" || ev.ItemID != "doubao1_0" || ev.Delta != d {
+			t.Fatalf("delta %s", ev.raw)
+		}
+	}
+	_ = conn.Write(ctx, websocket.MessageText, []byte(`{"type":"commit"}`))
+	if ev := readEvent(t, conn); ev.Type != "conversation.item.input_audio_transcription.completed" || ev.ItemID != "doubao1_0" || ev.Transcript != "你好。" {
+		t.Fatalf("completed %s", ev.raw)
+	}
+	_ = conn.Write(ctx, websocket.MessageText, []byte(`{"type":"stop"}`))
+	drain(t, conn)
+	stop := waitAudit(t, h, "voice_stream_stop")
+	if stop["type"] != "doubao" || stop["reason"] != "stopped" || stop["commits"] != float64(1) || stop["audio_seconds"] != 0.2 || stop["channel_id"] != id {
+		t.Fatalf("stop audit %v", stop)
+	}
+	s := fake.Sessions()[1] // [0] is the test call
+	if len(s.Audio) != 6400 || !s.Last || s.Headers.Get("X-Api-Key") != key {
+		t.Fatalf("doubao got %d bytes last=%v", len(s.Audio), s.Last)
+	}
+
+	// A model the account hasn't enabled: the browser hears why.
+	time.Sleep(100 * time.Millisecond) // slot released
+	route("volc.bigasr.sauc.duration")
+	conn, _, _ = user.voiceWS(t, "", nil, nil)
+	if ev := readEvent(t, conn); !ev.Fatal || ev.Error.Code != "voice_model_not_granted" || !strings.Contains(ev.Error.Message, "豆包") {
+		t.Fatalf("not granted %+v", ev)
 	}
 }

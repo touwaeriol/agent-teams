@@ -321,6 +321,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/voice/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["admin-create-voice-channel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/voice/channels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["admin-update-voice-channel"];
+        post?: never;
+        delete: operations["admin-delete-voice-channel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/voice/test": {
         parameters: {
             query?: never;
@@ -6382,58 +6414,84 @@ export interface components {
             role: "admin" | "user";
         };
         VoiceAdmin: {
-            /** @description Empty = https://api.openai.com/v1 */
-            base_url: string;
-            default_model: string;
-            /**
-             * @description gpt-realtime-whisper only; empty = OpenAI's default
-             * @enum {string}
-             */
-            delay: "" | "minimal" | "low" | "medium" | "high" | "xhigh";
+            channels: components["schemas"]["VoiceChannel"][] | null;
             enabled: boolean;
-            key_last4: string;
-            key_set: boolean;
-            model: string;
-            /** @enum {string} */
-            noise_reduction: "near_field" | "far_field" | "off";
-            /** @enum {string} */
-            provider: "openai";
-            /**
-             * @description relay = audio through this server (default); webrtc = browser straight to OpenAI
-             * @enum {string}
-             */
-            transport: "relay" | "webrtc";
+            route: components["schemas"]["VoiceRoute"];
+            types: components["schemas"]["VoiceChannelType"][] | null;
             /** Format: date-time */
             updated_at: string;
-            /** @description Enabled, a key is saved and the server can unseal it */
+            /** @description Enabled and the routed channel is usable */
             usable: boolean;
         };
         VoiceAdminInput: {
-            /** @description New key; omit to keep the saved one */
+            enabled: boolean;
+            route: components["schemas"]["VoiceRoute"];
+        };
+        VoiceChannel: {
+            /** @description openai only; empty = https://api.openai.com/v1 */
+            base_url: string;
+            /** @description openai gpt-realtime-whisper only; empty = OpenAI's default */
+            delay: string;
+            id: string;
+            key_last4: string;
+            key_set: boolean;
+            models: string[] | null;
+            name: string;
+            /** @description openai only: near_field, far_field or off */
+            noise_reduction: string;
+            /** @description relay = audio through this server; webrtc = browser straight to the provider (types listing it) */
+            transport: string;
+            type: string;
+            /** @description A key is saved and the server can unseal it */
+            usable: boolean;
+        };
+        VoiceChannelInput: {
             api_key?: string;
             base_url?: string;
-            clear_key?: boolean;
             /** @enum {string} */
             delay?: "" | "minimal" | "low" | "medium" | "high" | "xhigh";
-            enabled: boolean;
-            model?: string;
+            /** @description Empty = the type's default model */
+            models?: string[] | null;
+            /** @description Empty = the type's name */
+            name?: string;
             /** @enum {string} */
-            noise_reduction?: "near_field" | "far_field" | "off";
+            noise_reduction?: "" | "near_field" | "far_field" | "off";
             /**
              * @description Empty = relay
              * @enum {string}
              */
-            transport?: "relay" | "webrtc";
+            transport?: "" | "relay" | "webrtc";
+            /** @description One of types[].type; can't change on update */
+            type: string;
+        };
+        VoiceChannelType: {
+            default_model: string;
+            models: components["schemas"]["VoiceModel"][] | null;
+            name: string;
+            /** @description Optional channel fields this type uses: base_url, noise_reduction, delay, transport */
+            options: string[] | null;
+            transports: string[] | null;
+            type: string;
         };
         VoiceConfig: {
             enabled: boolean;
+            /** @description Empty: the provider only detects the language itself */
             languages: components["schemas"]["Language"][] | null;
+            /** @description The routed channel's type */
             provider?: string;
             /**
-             * @description relay: stream to GET /api/voice/stream; webrtc: POST /api/voice/session then connect to OpenAI
+             * @description relay: stream to GET /api/voice/stream; webrtc: POST /api/voice/session then connect to the provider
              * @enum {string}
              */
             transport?: "relay" | "webrtc";
+        };
+        VoiceModel: {
+            id: string;
+            name: string;
+        };
+        VoiceRoute: {
+            channel_id: string;
+            model: string;
         };
         VoiceSession: {
             /** @description No server VAD: send input_audio_buffer.commit at the end of each utterance */
@@ -6455,15 +6513,24 @@ export interface components {
             /** @description ISO-639-1 code or auto */
             language?: string;
         };
-        VoiceTestInputBody: {
-            /** @description Test this key instead of the saved one */
+        VoiceTestInput: {
             api_key?: string;
             base_url?: string;
+            /** @description Use this channel's saved key when api_key is empty */
+            channel_id?: string;
+            /** @enum {string} */
+            delay?: "" | "minimal" | "low" | "medium" | "high" | "xhigh";
+            /** @description Empty = the type's default model */
             model?: string;
+            /** @enum {string} */
+            noise_reduction?: "" | "near_field" | "far_field" | "off";
+            /** @enum {string} */
+            transport?: "" | "relay" | "webrtc";
+            type: string;
         };
         VoiceTestOutputBody: {
             /** Format: int64 */
-            expires_at: number;
+            latency_ms: number;
             model: string;
             ok: boolean;
         };
@@ -7279,6 +7346,105 @@ export interface operations {
             };
         };
     };
+    "admin-create-voice-channel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoiceChannelInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceAdmin"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "admin-update-voice-channel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoiceChannelInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceAdmin"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "admin-delete-voice-channel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceAdmin"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "admin-test-voice": {
         parameters: {
             query?: never;
@@ -7288,7 +7454,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["VoiceTestInputBody"];
+                "application/json": components["schemas"]["VoiceTestInput"];
             };
         };
         responses: {
