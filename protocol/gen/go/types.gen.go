@@ -9761,6 +9761,9 @@ type SessionEvent struct {
 	// text.
 	Final *bool `json:"final,omitempty,omitzero"`
 
+	// tool_started: secret-free tool arguments or command detail, truncated to 4 KB.
+	Input *string `json:"input,omitempty,omitzero"`
+
 	// turn_ended.
 	IsError *bool `json:"is_error,omitempty,omitzero"`
 
@@ -9789,6 +9792,9 @@ type SessionEvent struct {
 	// OpenGen corresponds to the JSON schema field "open_gen".
 	OpenGen *OpenGen `json:"open_gen,omitempty,omitzero"`
 
+	// tool_ended: secret-free tool output or error snippet, truncated to 4 KB.
+	Output *string `json:"output,omitempty,omitzero"`
+
 	// plan: the Markdown plan of an ExitPlanMode call, truncated to 32 KB.
 	Plan *string `json:"plan,omitempty,omitzero"`
 
@@ -9808,7 +9814,7 @@ type SessionEvent struct {
 	// chars).
 	Summary *string `json:"summary,omitempty,omitzero"`
 
-	// text: assistant text, truncated to 8 KB.
+	// text / thinking: assistant text or thinking content, truncated to 8 KB.
 	Text *string `json:"text,omitempty,omitzero"`
 
 	// todos: the employee's whole checklist after a TodoWrite (latest state).
@@ -9956,11 +9962,17 @@ func (j *SessionEvent) UnmarshalJSON(value []byte) error {
 	if 1 > plain.EventNo {
 		return fmt.Errorf("field %s: must be >= %v", "event_no", 1)
 	}
+	if plain.Input != nil && utf8.RuneCountInString(string(*plain.Input)) > 4096 {
+		return fmt.Errorf("field %s length: must be <= %d", "input", 4096)
+	}
 	if plain.Model != nil && utf8.RuneCountInString(string(*plain.Model)) > 200 {
 		return fmt.Errorf("field %s length: must be <= %d", "model", 200)
 	}
 	if plain.NumTurns != nil && 0 > *plain.NumTurns {
 		return fmt.Errorf("field %s: must be >= %v", "num_turns", 0)
+	}
+	if plain.Output != nil && utf8.RuneCountInString(string(*plain.Output)) > 4096 {
+		return fmt.Errorf("field %s length: must be <= %d", "output", 4096)
 	}
 	if plain.Plan != nil && utf8.RuneCountInString(string(*plain.Plan)) > 32768 {
 		return fmt.Errorf("field %s length: must be <= %d", "plan", 32768)

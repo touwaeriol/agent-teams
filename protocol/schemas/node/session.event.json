@@ -67,7 +67,7 @@
       }
     },
     "text": {
-      "description": "text: assistant text, truncated to 8 KB.",
+      "description": "text / thinking: assistant text or thinking content, truncated to 8 KB.",
       "type": "string",
       "maxLength": 8192
     },
@@ -97,6 +97,16 @@
     "summary": {
       "description": "tool_started / tool_ended: secret-free summary (Bash command truncated to 200 chars).",
       "type": "string"
+    },
+    "input": {
+      "description": "tool_started: secret-free tool arguments or command detail, truncated to 4 KB.",
+      "type": "string",
+      "maxLength": 4096
+    },
+    "output": {
+      "description": "tool_ended: secret-free tool output or error snippet, truncated to 4 KB.",
+      "type": "string",
+      "maxLength": 4096
     },
     "ok": {
       "description": "tool_ended.",
