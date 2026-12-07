@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** A modal form: title, fields, one submit button that shows progress. `v-model:open`. A dialog on the desktop, a sheet on phones and tablets (AdaptiveSheet), where the button sits in the sheet's footer. */
+/** A modal form: title, fields, one submit button that shows progress (slot `footer-start`: something on the footer's left, e.g. 测试连接). `v-model:open`. A dialog on the desktop, a sheet on phones and tablets (AdaptiveSheet), where the button sits in the sheet's footer. */
 import { isTouchPlatform } from "@/lib/platform";
 import { DIALOG_CLASS, useSheetForm } from "@/lib/sheet";
 import { cn } from "@/lib/utils";
@@ -26,7 +26,8 @@ const focusFirst = () => isTouchPlatform() || form.value?.querySelector<HTMLElem
     <template v-if="$slots.description" #description><slot name="description" /></template>
     <form :id="formId" ref="form" class="flex flex-col gap-4" @submit.prevent="emit('submit')">
       <slot />
-      <div v-if="dialog === 'dialog'" class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <div v-if="dialog === 'dialog'" class="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+        <div v-if="$slots['footer-start']" class="flex min-w-0 flex-1 flex-wrap items-center gap-2"><slot name="footer-start" /></div>
         <el-button type="primary" native-type="submit" :disabled="disabled || busy">
           <Spinner v-if="busy" />
           {{ submitLabel }}
@@ -34,6 +35,7 @@ const focusFirst = () => isTouchPlatform() || form.value?.querySelector<HTMLElem
       </div>
     </form>
     <template v-if="dialog !== 'dialog'" #footer>
+      <div v-if="$slots['footer-start']" class="flex flex-wrap items-center gap-2"><slot name="footer-start" /></div>
       <el-button type="primary" native-type="submit" :form="formId" :disabled="disabled || busy">
         <Spinner v-if="busy" />
         {{ submitLabel }}
