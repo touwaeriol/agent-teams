@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // Shared Run Detail Drawer: right-side el-drawer on desktop, full-screen drawer on mobile.
 // Shared between Thread 子代理 panel (AgentsView.vue) and Office (/projects/:pid/office).
+// `inline`: no drawer, the same panel fills its parent (the office's side column); 关闭 only emits close.
 import { $t } from "@/i18n";
+import { ElDrawer } from "element-plus";
 import { ArrowDown, ArrowUp, ChevronLeft, X } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { threads as threadActions } from "@/api/actions";
@@ -26,6 +28,7 @@ const props = withDefaults(
     showThreadLink?: boolean;
     waitingQuestion?: QuestionView | null;
     runs?: AgentRun[];
+    inline?: boolean;
   }>(),
   {
     title: undefined,
@@ -36,6 +39,7 @@ const props = withDefaults(
     showThreadLink: false,
     waitingQuestion: null,
     runs: () => [],
+    inline: false,
   },
 );
 
@@ -66,6 +70,29 @@ const open = computed({
 const form = useSheetForm();
 const isDesktop = computed(() => form.value === "dialog");
 const drawerMounted = useMountOnce(() => open.value);
+
+function close() {
+  if (props.inline) emit("close");
+  else open.value = false;
+}
+
+// The drawer, or a plain column when inline (same panel inside).
+const wrap = computed(() =>
+  props.inline
+    ? { is: "div", attrs: { class: "flex h-full min-h-0 flex-col overflow-hidden", "data-agent-output-inline": "" } }
+    : {
+        is: ElDrawer,
+        attrs: {
+          modelValue: open.value,
+          "onUpdate:modelValue": (v: boolean) => (open.value = v),
+          direction: "rtl",
+          size: isDesktop.value ? "min(620px, 94vw)" : "100%",
+          withHeader: false,
+          appendToBody: true,
+          class: "at-agent-output at-agent-drawer",
+        },
+      },
+);
 
 const curIndex = computed(() => {
   const t = activeTarget.value;
@@ -106,24 +133,16 @@ const cancelAction = useAction(
 </script>
 
 <template>
-  <el-drawer
-    v-if="drawerMounted"
-    v-model="open"
-    direction="rtl"
-    :size="isDesktop ? 'min(620px, 94vw)' : '100%'"
-    :with-header="false"
-    append-to-body
-    class="at-agent-output at-agent-drawer"
-  >
-    <div v-if="activeTarget" class="flex h-full flex-col overflow-hidden bg-panel">
+  <component :is="wrap.is" v-if="inline ? activeTarget : drawerMounted" v-bind="wrap.attrs">
+    <div v-if="activeTarget" class="flex h-full min-h-0 flex-col overflow-hidden bg-panel">
       <header class="flex shrink-0 items-start justify-between gap-3 px-4 pb-2 pt-3.5">
         <div class="flex min-w-0 flex-1 flex-col gap-0.5">
           <div class="flex items-center gap-2">
             <button
-              v-if="!isDesktop"
+              v-if="!isDesktop && !inline"
               type="button"
               class="-ml-1 inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 text-xs font-medium text-muted-foreground hover:bg-raised hover:text-foreground"
-              @click="open = false"
+              @click="close"
             >
               <ChevronLeft class="size-4" />{{ $t("返回") }}
             </button>
@@ -158,11 +177,12 @@ const cancelAction = useAction(
             <ArrowDown class="size-3.5" />
           </button>
           <button
-            v-if="isDesktop"
+            v-if="isDesktop || inline"
             type="button"
             :aria-label="$t('关闭')"
             class="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-raised hover:text-foreground"
-            @click="open = false"
+            data-agent-output-close
+            @click="close"
           >
             <X class="size-4" />
           </button>
@@ -179,12 +199,12 @@ const cancelAction = useAction(
         :focus-message="focusMessage"
         :initial-tab="initialTab"
         :show-thread-link="showThreadLink"
-        @close="open = false"
+        @close="close"
         @cancel="(r) => (cancelling = r)"
         @select-run="pickRun"
       />
     </div>
-  </el-drawer>
+  </component>
 
   <ConfirmAction
     v-model:open="cancelOpen"
