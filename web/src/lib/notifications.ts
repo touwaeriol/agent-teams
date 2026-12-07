@@ -1,7 +1,7 @@
 // System notifications on this device: the user stream's `notification` frames (send / dismiss / badge) shown
 // the way this client can — the desktop shell's native notifications, the iOS app's APNs (plus its badge), a
-// browser's Web Push service worker (public/sw.js) or `new Notification()`, and an in-page banner when the
-// browser was not allowed to notify. NotificationRuntime.vue wires it to the router and the stream.
+// browser's Web Push service worker (public/sw.js) or `new Notification()`, and an in-page toast (env.inApp) when
+// the device was not allowed to notify. NotificationRuntime.vue wires it to the router and the stream.
 import { ref } from "vue";
 import type { NotificationEventFrame, PushDeviceInput } from "@/api/views";
 import { desktopBridge, type DesktopBridge } from "./desktop";
@@ -10,12 +10,9 @@ import { isNativeClient } from "./runtimeOrigin";
 
 /** The browser's opt-out of Web Push on this device (停用本机推送), so sign-in does not subscribe it again. */
 export const WEB_PUSH_OFF = "at:web-push-off";
-/** 暂不 on the permission prompt: it is not offered again on this device. */
-export const PROMPT_DISMISSED = "at:notif-prompt-dismissed";
 export const SW_URL = "/sw.js";
 /** Frame ids remembered against a replayed stream (resume after a reconnect). */
 const RECENT_IDS = 200;
-const MAX_BANNERS = 3;
 
 type Listener = (f: NotificationEventFrame) => void;
 const listeners = new Set<Listener>();
@@ -38,24 +35,12 @@ export function deviceKind(win: Window = window): DeviceKind {
   return nativeHost(win)?.pushStatus ? "ios" : "web";
 }
 
-/** A notification the page draws itself (the browser may not notify): 去处理 opens `url`. */
-export interface NotificationBanner {
+/** One notification as this device shows it: 去处理 / a click opens `url`. */
+export interface Shown {
   tag: string;
   title: string;
   body: string;
   url: string;
-  /** The browser can still be asked (permission "default" / iOS "prompt"): 开启系统通知 shows. */
-  canAsk: boolean;
-}
-
-export const banners = ref<NotificationBanner[]>([]);
-
-export function showBanner(b: NotificationBanner) {
-  banners.value = [b, ...banners.value.filter((x) => x.tag !== b.tag)].slice(0, MAX_BANNERS);
-}
-
-export function dismissBanner(tag: string) {
-  banners.value = banners.value.filter((x) => x.tag !== tag);
 }
 
 /** Web Push is subscribed and registered on this browser: the service worker shows the notifications. */
@@ -130,6 +115,13 @@ export function samePlace(path: string, url: string | undefined): boolean {
   }
 }
 
+const HINT_MAX = 80;
+/** The toast text of a notification: 标题：正文, cut short. */
+export function hintText(n: Pick<Shown, "title" | "body">): string {
+  const text = n.body ? `${n.title}：${n.body}` : n.title;
+  return text.length > HINT_MAX ? `${text.slice(0, HINT_MAX - 1)}…` : text;
+}
+
 export interface NotifierEnv {
   kind: DeviceKind;
   desktop?: DesktopBridge;
@@ -145,9 +137,9 @@ export interface NotifierEnv {
   navigate: (url: string) => void;
   /** Browser app badge (navigator.setAppBadge / clearAppBadge). */
   appBadge?: (n: number) => void;
+  /** The device may not notify: a passing in-page hint (a toast); the inbox keeps what was missed. */
+  inApp: (n: Shown) => void;
 }
-
-type Shown = Omit<NotificationBanner, "canAsk">;
 
 const shownOf = (f: NotificationEventFrame): Shown => ({
   tag: f.tag || f.id || f.url || "agent-teams",
@@ -172,6 +164,13 @@ function recentIds(limit: number) {
 export function createNotifier(env: NotifierEnv): (f: NotificationEventFrame) => void {
   const seen = recentIds(RECENT_IDS);
   const shown = new Map<string, Notification>();
+  // One hint per tag: a question updated again does not stack another toast.
+  const hinted = new Set<string>();
+  const hint = (n: Shown) => {
+    if (hinted.has(n.tag)) return;
+    hinted.add(n.tag);
+    env.inApp(n);
+  };
 
   const badge = (n: number | undefined) => {
     if (typeof n !== "number") return;
@@ -183,7 +182,7 @@ export function createNotifier(env: NotifierEnv): (f: NotificationEventFrame) =>
   const browser = (n: Shown) => {
     if (env.webPushOn()) return;
     const N = env.Notification;
-    if (N?.permission !== "granted") return showBanner({ ...n, canAsk: N?.permission === "default" });
+    if (N?.permission !== "granted") return hint(n);
     shown.get(n.tag)?.close();
     const note = new N(n.title, { body: n.body, tag: n.tag });
     note.onclick = () => {
@@ -196,11 +195,8 @@ export function createNotifier(env: NotifierEnv): (f: NotificationEventFrame) =>
 
   const show: Record<DeviceKind, (n: Shown) => void> = {
     desktop: (n) => (env.desktop?.showNotification ? void env.desktop.showNotification(n) : browser(n)),
-    // APNs shows it outside the app; inside, only a user who has not allowed notifications needs the banner.
-    ios: (n) => {
-      const p = env.hostPermission();
-      if (p !== "granted") showBanner({ ...n, canAsk: p === "prompt" });
-    },
+    // APNs shows it outside the app; inside, only a user who has not allowed notifications needs the hint.
+    ios: (n) => (env.hostPermission() === "granted" ? undefined : hint(n)),
     web: browser,
   };
 
@@ -212,7 +208,7 @@ export function createNotifier(env: NotifierEnv): (f: NotificationEventFrame) =>
   };
 
   const close = (tag: string) => {
-    dismissBanner(tag);
+    hinted.delete(tag);
     if (env.kind === "desktop") void env.desktop?.dismissNotification?.(tag);
     shown.get(tag)?.close();
     shown.delete(tag);
