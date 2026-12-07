@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Fake `codex app-server`: JSON-RPC over stdio, enough of the protocol for the daemon tests.
 // Records every request in $FAKE_CODEX_LOG; talks to the platform MCP URL with the real MCP client.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -117,7 +117,14 @@ const handlers = {
     setTimeout(() => void compactTurn(p.threadId), 300);
     return {};
   },
-  "thread/read": (p) => ({ thread: { id: p.threadId, turns: [{ items: [{ type: "userMessage", content: [{ type: "text", text: "<!-- m_seen -->\nold" }] }] }] } }),
+  "thread/read": (p) => {
+    const logged = process.env.FAKE_CODEX_LOG && existsSync(process.env.FAKE_CODEX_LOG)
+      ? readFileSync(process.env.FAKE_CODEX_LOG, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l))
+        .filter((e) => (e.method === "turn/start" || e.method === "turn/steer") && e.params?.threadId === p.threadId)
+        .map((e) => ({ type: "userMessage", content: e.params.input }))
+      : [];
+    return { thread: { id: p.threadId, turns: [{ items: [{ type: "userMessage", content: [{ type: "text", text: "<!-- m_seen -->\nold" }] }, ...logged] }] } };
+  },
   "turn/interrupt": () => ({}),
   "model/list": () => ({ data: [
     { id: "gpt-5.5-codex", model: "gpt-5.5-codex", displayName: "GPT-5.5 Codex", description: "", hidden: false, isDefault: true, defaultReasoningEffort: "medium",

@@ -727,6 +727,25 @@ describe("daemon with a fake console", () => {
       await new Promise((r) => setTimeout(r, 300));
       expect(steers("s_PE")).toBe(1);
     });
+
+    it("pushes a priority=next event into the SDK streaming prompt queue with priority=next while busy", async () => {
+      h = await startHarness();
+      await openAndRelease("s_PN");
+      h.console.command("session.send", { session_id: "s_PN", msg_id: "m_pn0", text: ask });
+      const started = await h.console.waitType("session.event", (b) => b.session_id === "s_PN" && b.kind === "turn_started");
+      const call = await h.console.waitType("tool.call", (b) => b.session_id === "s_PN");
+      h.console.command("session.send", { session_id: "s_PN", msg_id: "m_pn_res", text: "[Agent a3 · completed] done", priority: "next", kind: "system" });
+      const d1 = await h.console.waitType("session.delivered", (b) => b.msg_id === "m_pn_res");
+      expect(d1.body.turn_id).toBe(started.body.turn_id);
+      expect((JSON.parse(readFileSync(record("s_PN"), "utf8")).held ?? []).map((m: { msg_id: string }) => m.msg_id)).toEqual(["m_pn_res"]);
+      h.console.command("tool.result", { session_id: "s_PN", call_id: call.body.call_id, ok: true, content: [{ type: "text", text: "pg" }] });
+      await h.console.waitFor(() => (h.log.userMessages ?? []).some((m) => m.text === "[Agent a3 · completed] done"), 5000, "queued next message");
+      expect(h.log.userMessages?.find((m) => m.text === "[Agent a3 · completed] done")).toEqual({
+        text: "[Agent a3 · completed] done",
+        priority: "next",
+        uuid: msgUuid("m_pn_res"),
+      });
+    });
   });
 
   it("turns orphaned approval requests into cancels after a daemon restart", async () => {

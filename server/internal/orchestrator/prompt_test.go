@@ -144,6 +144,7 @@ func TestLeadParallelPrompt(t *testing.T) {
 	g := guide(staff("lead", ""), &core.Thread{No: 3, Title: "登录", Branch: "thread/3-x"})
 	for _, want := range []string{
 		"spawn them all in the same turn", "fix the contracts", "exactly one run", "self-contained", "[Agent a3 · completed]",
+		"mid-turn", "in the current turn", "without ending the turn first", "the result wakes you",
 		"Do not poll", "wait_agents", "message_agent", "Read the checks", "merge_branch", "The platform does not review",
 		"read_only=true", "N candidates", "panel/<thread no>/<name>", "call open_pr", "cannot finish while a sub-agent is still running",
 		"do them yourself",

@@ -19,6 +19,8 @@ export interface FakeQueryLog {
   hooks?: Array<{ event: string; output: unknown }>;
   /** getContextUsage calls by detail (context breakdown tests). */
   contextReads?: string[];
+  /** Raw user messages consumed from the streaming prompt queue, with priority and uuid. */
+  userMessages?: Array<{ text: string; priority?: SDKUserMessage["priority"]; uuid?: string }>;
 }
 
 /**
@@ -156,6 +158,7 @@ class FakeQuery {
       if (this.done) return;
       const text = promptText(msg.message.content);
       this.log.prompts.push(text);
+      (this.log.userMessages ??= []).push({ text, ...(msg.priority ? { priority: msg.priority } : {}), ...(msg.uuid ? { uuid: msg.uuid } : {}) });
       if (text === "crash" || text === "/compact crash") {
         this.crashed = true;
         this.wake?.();

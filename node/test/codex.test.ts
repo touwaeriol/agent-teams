@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { Daemon } from "../src/daemon.js";
 import { sessionRecord, startHarness, type Harness } from "./helpers/daemon.js";
 
 let h: Harness | undefined;
@@ -198,6 +199,52 @@ describe("codex dedup after a daemon restart", () => {
     expect(calls().filter((c) => c.method === "turn/start")).toEqual([]);
     h!.console.command("session.send", { session_id: "s_X5", msg_id: "m_new", text: "new" });
     await h!.console.waitType("session.event", (b) => b.kind === "text" && b.final && b.text === "echo: new");
+  });
+
+  it("steers priority=next into a busy turn (queuing later until turn/completed) and dedups steered messages after a crash", async () => {
+    const calls = await startCodex();
+    h!.console.command("session.open", codexOpen("s_XN"));
+    await h!.console.waitType("session.opened");
+    h!.console.command("session.release", { session_id: "s_XN", open_gen: 1 });
+    h!.console.command("session.send", { session_id: "s_XN", msg_id: "m_t0", text: "use the tool", priority: "next" });
+    const d0 = await h!.console.waitType("session.delivered", (b) => b.msg_id === "m_t0");
+    const call = await h!.console.waitType("tool.call", (b) => b.session_id === "s_XN");
+
+    // While the turn is busy on the tool call: priority=next steers at once; priority=later waits.
+    h!.console.command("session.send", { session_id: "s_XN", msg_id: "m_next", text: "[Agent a3 · completed] summary", priority: "next", kind: "system" });
+    h!.console.command("session.send", { session_id: "s_XN", msg_id: "m_later", text: "deferred note", priority: "later", kind: "system" });
+    const dNext = await h!.console.waitType("session.delivered", (b) => b.msg_id === "m_next");
+    const dLater = await h!.console.waitType("session.delivered", (b) => b.msg_id === "m_later");
+    expect(dNext.body.turn_id).toBe(d0.body.turn_id);
+    expect(dLater.body.turn_id).toBe(d0.body.turn_id);
+    const steers = calls().filter((c) => c.method === "turn/steer");
+    expect(steers).toHaveLength(1);
+    expect(steers[0]!.params).toMatchObject({
+      threadId: "th_1",
+      clientUserMessageId: "m_next",
+      input: [{ type: "text", text: "<!-- m_next -->\n[Agent a3 · completed] summary" }],
+    });
+    expect(calls().filter((c) => c.method === "turn/start")).toHaveLength(1);
+
+    // Finish the turn normally: m_later now starts a second turn, and held/pushed is cleared afterwards.
+    const snapshot = readFileSync(join(h!.opts.stateDir, "sessions", "s_XN.json"), "utf8");
+    h!.console.command("tool.result", { session_id: "s_XN", call_id: call.body.call_id, ok: true, content: [{ type: "text", text: "ok" }] });
+    await h!.console.waitFor(() => h!.console.ofType("session.event").filter((f) => f.body.session_id === "s_XN" && f.body.kind === "turn_ended").length === 2, 5000, "both turns ended");
+    const starts = calls().filter((c) => c.method === "turn/start");
+    expect(starts).toHaveLength(2);
+    expect(starts[1]!.params.input[0].text).toBe("<!-- m_later -->\ndeferred note");
+
+    // Simulate a daemon killed before the steered turn ended (snapshot still holds m_next in held):
+    // thread/read already has <!-- m_next -->, so restarting must not re-send m_next.
+    const countBefore = calls().filter((c) => c.method === "turn/start" || c.method === "turn/steer").length;
+    await h!.daemon.stop();
+    writeFileSync(join(h!.opts.stateDir, "sessions", "s_XN.json"), snapshot);
+    const framesBefore = h!.console.frames.length;
+    h!.daemon = new Daemon(h!.opts);
+    await h!.daemon.start();
+    await h!.console.waitFor((f) => f.type === "sessions.report" && h!.console.frames.indexOf(f) >= framesBefore, 10_000, "report after killed restart");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(calls().filter((c) => c.method === "turn/start" || c.method === "turn/steer")).toHaveLength(countBefore);
   });
 });
 

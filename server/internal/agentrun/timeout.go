@@ -127,7 +127,7 @@ func (e *Engine) notifyLead(ctx context.Context, tx *core.Tx, t core.Thread, run
 		meta["run_id"] = runID
 	}
 	ev := core.SystemEvent{Type: core.EventAgent, Title: text, Ref: ref}
-	_, err = e.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later",
+	_, err = e.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: text, Kind: "system", Priority: leadEventPriority,
 		Record: core.EventRecord(t.ID, text, ev, meta)})
 	return err
 }

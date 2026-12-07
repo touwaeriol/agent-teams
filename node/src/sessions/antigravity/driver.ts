@@ -45,6 +45,8 @@ const SAFE_ID = /^[\w-]+$/;
 type AbortReason = "agy" | "interrupted" | "closed" | "exited";
 /** How a withdrawn approval card is reported, by why the permission request was given up. */
 const CANCEL_REASON: Record<AbortReason, ApprovalCancel["reason"]> = { agy: "interrupted", interrupted: "interrupted", closed: "session_closed", exited: "process_restarted" };
+/** Queue order while a turn runs (ACP v1 has no mid-turn injection): now → next → later, FIFO within each. */
+const PRIORITY_RANK: Record<OutgoingMessage["priority"], number> = { now: 0, next: 1, later: 2 };
 
 interface Turn {
   id: string;
@@ -237,9 +239,10 @@ export class AntigravityDriver implements Driver {
   async push(msg: OutgoingMessage): Promise<{ turn_id?: string }> {
     if (!this.agy || this.closed) throw new Error("agy session is not running");
     if (this.turn) {
-      // One prompt at a time: a message for a running turn waits for its end.
-      if (msg.priority === "now") this.queue.unshift(msg);
-      else this.queue.push(msg);
+      // One prompt at a time: a message for a running turn waits for its end, ordered by priority.
+      const at = this.queue.findIndex((m) => PRIORITY_RANK[m.priority] > PRIORITY_RANK[msg.priority]);
+      if (at < 0) this.queue.push(msg);
+      else this.queue.splice(at, 0, msg);
       return this.turn.compact ? {} : { turn_id: this.turn.id };
     }
     return { turn_id: this.startTurn(msg) };
@@ -329,8 +332,8 @@ export class AntigravityDriver implements Driver {
     const model = currentValue(this.config, "model") ?? this.model;
     this.emit(turnEnded({ stopReason: r?.stopReason ?? null, usage: addUsage(turn.usage, r?.usage), durationMs: Date.now() - turn.startedAt, ...(this.context ? { context: this.context } : {}), ...(model ? { model } : {}) }));
     this.turn = null;
-    this.ctx.sink.turn(false);
     this.next();
+    if (!this.turn) this.ctx.sink.turn(false);
   }
 
   /**
