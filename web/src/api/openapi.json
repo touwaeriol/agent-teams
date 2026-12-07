@@ -11119,80 +11119,45 @@
       "VoiceAdmin": {
         "additionalProperties": false,
         "properties": {
-          "base_url": {
-            "description": "Empty = https://api.openai.com/v1",
-            "type": "string"
-          },
-          "default_model": {
-            "type": "string"
-          },
-          "delay": {
-            "description": "gpt-realtime-whisper only; empty = OpenAI's default",
-            "enum": [
-              "",
-              "minimal",
-              "low",
-              "medium",
-              "high",
-              "xhigh"
-            ],
-            "type": "string"
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceChannel"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "enabled": {
             "type": "boolean"
           },
-          "key_last4": {
-            "type": "string"
+          "route": {
+            "$ref": "#/components/schemas/VoiceRoute"
           },
-          "key_set": {
-            "type": "boolean"
-          },
-          "model": {
-            "type": "string"
-          },
-          "noise_reduction": {
-            "enum": [
-              "near_field",
-              "far_field",
-              "off"
-            ],
-            "type": "string"
-          },
-          "provider": {
-            "enum": [
-              "openai"
-            ],
-            "type": "string"
-          },
-          "transport": {
-            "description": "relay = audio through this server (default); webrtc = browser straight to OpenAI",
-            "enum": [
-              "relay",
-              "webrtc"
-            ],
-            "type": "string"
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceChannelType"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "updated_at": {
             "format": "date-time",
             "type": "string"
           },
           "usable": {
-            "description": "Enabled, a key is saved and the server can unseal it",
+            "description": "Enabled and the routed channel is usable",
             "type": "boolean"
           }
         },
         "required": [
           "enabled",
-          "provider",
-          "model",
-          "base_url",
-          "noise_reduction",
-          "delay",
-          "transport",
-          "key_set",
-          "key_last4",
+          "route",
           "usable",
-          "default_model",
+          "channels",
+          "types",
           "updated_at"
         ],
         "type": "object"
@@ -11200,17 +11165,92 @@
       "VoiceAdminInput": {
         "additionalProperties": false,
         "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "route": {
+            "$ref": "#/components/schemas/VoiceRoute"
+          }
+        },
+        "required": [
+          "enabled",
+          "route"
+        ],
+        "type": "object"
+      },
+      "VoiceChannel": {
+        "additionalProperties": false,
+        "properties": {
+          "base_url": {
+            "description": "openai only; empty = https://api.openai.com/v1",
+            "type": "string"
+          },
+          "delay": {
+            "description": "openai gpt-realtime-whisper only; empty = OpenAI's default",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key_last4": {
+            "type": "string"
+          },
+          "key_set": {
+            "type": "boolean"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "noise_reduction": {
+            "description": "openai only: near_field, far_field or off",
+            "type": "string"
+          },
+          "transport": {
+            "description": "relay = audio through this server; webrtc = browser straight to the provider (types listing it)",
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "usable": {
+            "description": "A key is saved and the server can unseal it",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "models",
+          "key_set",
+          "key_last4",
+          "base_url",
+          "noise_reduction",
+          "delay",
+          "transport",
+          "usable"
+        ],
+        "type": "object"
+      },
+      "VoiceChannelInput": {
+        "additionalProperties": false,
+        "properties": {
           "api_key": {
-            "description": "New key; omit to keep the saved one",
             "maxLength": 500,
             "type": "string"
           },
           "base_url": {
             "maxLength": 300,
             "type": "string"
-          },
-          "clear_key": {
-            "type": "boolean"
           },
           "delay": {
             "enum": [
@@ -11223,15 +11263,25 @@
             ],
             "type": "string"
           },
-          "enabled": {
-            "type": "boolean"
+          "models": {
+            "description": "Empty = the type's default model",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
           },
-          "model": {
-            "maxLength": 100,
+          "name": {
+            "description": "Empty = the type's name",
+            "maxLength": 60,
             "type": "string"
           },
           "noise_reduction": {
             "enum": [
+              "",
               "near_field",
               "far_field",
               "off"
@@ -11241,14 +11291,71 @@
           "transport": {
             "description": "Empty = relay",
             "enum": [
+              "",
               "relay",
               "webrtc"
             ],
             "type": "string"
+          },
+          "type": {
+            "description": "One of types[].type; can't change on update",
+            "maxLength": 40,
+            "type": "string"
           }
         },
         "required": [
-          "enabled"
+          "type"
+        ],
+        "type": "object"
+      },
+      "VoiceChannelType": {
+        "additionalProperties": false,
+        "properties": {
+          "default_model": {
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceModel"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "description": "Optional channel fields this type uses: base_url, noise_reduction, delay, transport",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "transports": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "models",
+          "default_model",
+          "transports",
+          "options"
         ],
         "type": "object"
       },
@@ -11259,6 +11366,7 @@
             "type": "boolean"
           },
           "languages": {
+            "description": "Empty: the provider only detects the language itself",
             "items": {
               "$ref": "#/components/schemas/Language"
             },
@@ -11268,10 +11376,11 @@
             ]
           },
           "provider": {
+            "description": "The routed channel's type",
             "type": "string"
           },
           "transport": {
-            "description": "relay: stream to GET /api/voice/stream; webrtc: POST /api/voice/session then connect to OpenAI",
+            "description": "relay: stream to GET /api/voice/stream; webrtc: POST /api/voice/session then connect to the provider",
             "enum": [
               "relay",
               "webrtc"
@@ -11282,6 +11391,40 @@
         "required": [
           "enabled",
           "languages"
+        ],
+        "type": "object"
+      },
+      "VoiceModel": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "VoiceRoute": {
+        "additionalProperties": false,
+        "properties": {
+          "channel_id": {
+            "maxLength": 40,
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel_id",
+          "model"
         ],
         "type": "object"
       },
@@ -11342,11 +11485,10 @@
         },
         "type": "object"
       },
-      "VoiceTestInputBody": {
+      "VoiceTestInput": {
         "additionalProperties": false,
         "properties": {
           "api_key": {
-            "description": "Test this key instead of the saved one",
             "maxLength": 500,
             "type": "string"
           },
@@ -11354,17 +11496,58 @@
             "maxLength": 300,
             "type": "string"
           },
+          "channel_id": {
+            "description": "Use this channel's saved key when api_key is empty",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "delay": {
+            "enum": [
+              "",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "type": "string"
+          },
           "model": {
+            "description": "Empty = the type's default model",
             "maxLength": 100,
+            "type": "string"
+          },
+          "noise_reduction": {
+            "enum": [
+              "",
+              "near_field",
+              "far_field",
+              "off"
+            ],
+            "type": "string"
+          },
+          "transport": {
+            "enum": [
+              "",
+              "relay",
+              "webrtc"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "maxLength": 40,
             "type": "string"
           }
         },
+        "required": [
+          "type"
+        ],
         "type": "object"
       },
       "VoiceTestOutputBody": {
         "additionalProperties": false,
         "properties": {
-          "expires_at": {
+          "latency_ms": {
             "format": "int64",
             "type": "integer"
           },
@@ -11378,7 +11561,7 @@
         "required": [
           "ok",
           "model",
-          "expires_at"
+          "latency_ms"
         ],
         "type": "object"
       },
@@ -12603,6 +12786,136 @@
         ]
       }
     },
+    "/api/admin/voice/channels": {
+      "post": {
+        "operationId": "admin-create-voice-channel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceChannelInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceAdmin"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/voice/channels/{id}": {
+      "delete": {
+        "operationId": "admin-delete-voice-channel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceAdmin"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "operationId": "admin-update-voice-channel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceChannelInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceAdmin"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/voice/test": {
       "post": {
         "operationId": "admin-test-voice",
@@ -12610,7 +12923,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/VoiceTestInputBody"
+                "$ref": "#/components/schemas/VoiceTestInput"
               }
             }
           },

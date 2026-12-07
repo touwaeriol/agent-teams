@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -16,7 +18,7 @@ import (
 )
 
 // GET /api/voice/stream: the browser streams microphone audio here (WebSocket) and the server
-// relays it to OpenAI with the sealed key (voice.Relay). Browsers can't set headers on a
+// relays it to the routed channel with its sealed key (voice.Relay). Browsers can't set headers on a
 // WebSocket, so the CSRF token rides in the subprotocol list: ["agent-teams-voice",
 // "csrf.<agent_teams_csrf cookie>"]; the server answers with "agent-teams-voice". The Origin must
 // match the host (coder/websocket's default check).
@@ -93,12 +95,14 @@ func (s *Server) voiceStream(c *gin.Context) {
 	s.relayVoice(ctx, conn, p, lang, accepted)
 }
 
-// relayVoice checks the settings and limits, dials OpenAI and relays until the recording ends.
-// Dialing and the session handshake share one deadline from Accept (voice.HandshakeTimeout,
-// the browser's own connect timeout); dial_ms and handshake_ms go to the audit log.
+// relayVoice checks the settings and limits, opens the routed channel's upstream and relays until
+// the recording ends. Dialing and the session handshake share one deadline from Accept
+// (voice.HandshakeTimeout, the browser's own connect timeout); dial_ms and handshake_ms go to the
+// audit log.
 func (s *Server) relayVoice(ctx context.Context, conn *websocket.Conn, p *principal, lang string, accepted time.Time) {
 	v, err := s.voiceSettings(ctx)
-	if err != nil || !s.voiceUsable(v) {
+	ch, model, ok := s.voiceRouted(v)
+	if err != nil || !ok {
 		voice.SendFatal(ctx, conn, "voice_disabled", msg.T("管理员没有开启语音输入"))
 		return
 	}
@@ -112,68 +116,64 @@ func (s *Server) relayVoice(ctx context.Context, conn *websocket.Conn, p *princi
 		return
 	}
 	defer release()
-	key, err := s.voiceKey(v)
+	key, err := s.voiceKey(ch)
 	if err != nil {
 		voice.SendFatal(ctx, conn, "voice_unseal", msg.T("服务器读不出语音服务的 API Key，请联系管理员"))
 		return
 	}
-	req := voice.Request{Model: v.Model, Language: lang, NoiseReduction: v.NoiseReduction, Delay: v.Delay}
+	provider, _ := voice.Lookup(ch.Type)
+	base := map[string]any{"channel_id": ch.ID, "type": ch.Type, "model": model, "language": lang}
+	detail := func(kv ...any) map[string]any {
+		d := maps.Clone(base)
+		for i := 0; i+1 < len(kv); i += 2 {
+			d[kv[i].(string)] = kv[i+1]
+		}
+		return d
+	}
+	req := voice.Request{Model: model, Language: lang, SafetyID: voice.SafetyID(p.User.ID)}
 	opts := voiceStreamOptions
-	opts.Request, opts.APIKey, opts.Started = req, key, accepted
+	opts.Request, opts.Started = req, accepted
 	if opts.Handshake == 0 {
 		opts.Handshake = voice.HandshakeTimeout
 	}
 	dctx, cancel := context.WithDeadline(ctx, accepted.Add(opts.Handshake))
 	dialStart := time.Now()
-	up, err := voice.Dial(dctx, v, key, voice.SafetyID(p.User.ID))
+	up, err := provider.Open(dctx, ch, key, req)
 	dialMS := time.Since(dialStart).Milliseconds()
 	timedOut := dctx.Err() != nil
 	cancel()
 	if err != nil {
 		code, why := s.voiceDialErr(err)
 		if timedOut && ctx.Err() == nil {
-			code, why = "voice_timeout", msg.T("{n} 秒内没有连上 OpenAI", "n", int(opts.Handshake.Seconds()))
+			code, why = "voice_timeout", msg.T("{n} 秒内没有连上语音服务", "n", int(opts.Handshake.Seconds()))
 		}
-		s.log.Warn("voice: relay dial failed", "code", code, "dial_ms", dialMS)
-		s.audit(ctx, p.User.ID, "voice_stream_stop", "voice", "", map[string]any{"model": v.Model, "language": lang, "ok": false, "reason": code, "dial_ms": dialMS})
+		s.log.Warn("voice: relay dial failed", "type", ch.Type, "code", code, "dial_ms", dialMS)
+		s.audit(ctx, p.User.ID, "voice_stream_stop", "voice", "", detail("ok", false, "reason", code, "dial_ms", dialMS))
 		voice.SendFatal(ctx, conn, code, msg.T("连不上语音服务：{reason}", "reason", why))
 		return
 	}
 	opts.OnReady = func(sessionID string, handshake time.Duration) {
-		s.log.Info("voice: relay ready", "dial_ms", dialMS, "handshake_ms", handshake.Milliseconds(), "setup_ms", time.Since(accepted).Milliseconds())
-		s.audit(ctx, p.User.ID, "voice_stream_start", "voice", sessionID, map[string]any{"model": v.Model, "language": lang,
-			"dial_ms": dialMS, "handshake_ms": handshake.Milliseconds()})
+		s.log.Info("voice: relay ready", "type", ch.Type, "session", sessionID, "dial_ms", dialMS, "handshake_ms", handshake.Milliseconds(),
+			"setup_ms", time.Since(accepted).Milliseconds())
+		s.audit(ctx, p.User.ID, "voice_stream_start", "voice", sessionID, detail("dial_ms", dialMS, "handshake_ms", handshake.Milliseconds()))
 	}
 	res := voice.Relay(ctx, conn, up, opts)
 	succeeded := !strings.HasPrefix(res.Reason, "handshake")
-	detail := map[string]any{"model": v.Model, "language": lang,
-		"seconds": res.Duration.Round(time.Second).Seconds(), "audio_seconds": float64(res.Bytes) / voice.BytesPerSecond, "commits": res.Commits,
-		"reason": res.Reason, "ok": succeeded}
+	stop := detail("seconds", res.Duration.Round(time.Second).Seconds(), "audio_seconds", float64(res.Bytes)/voice.BytesPerSecond,
+		"commits", res.Commits, "reason", res.Reason, "ok", succeeded)
 	if !succeeded {
-		detail["dial_ms"], detail["handshake_ms"] = dialMS, res.Handshake.Milliseconds()
-		s.log.Warn("voice: relay handshake failed", "reason", res.Reason, "dial_ms", dialMS, "handshake_ms", res.Handshake.Milliseconds())
+		stop["dial_ms"], stop["handshake_ms"] = dialMS, res.Handshake.Milliseconds()
+		s.log.Warn("voice: relay handshake failed", "type", ch.Type, "reason", res.Reason, "dial_ms", dialMS, "handshake_ms", res.Handshake.Milliseconds())
 	}
-	s.audit(context.WithoutCancel(ctx), p.User.ID, "voice_stream_stop", "voice", res.SessionID, detail)
+	s.audit(context.WithoutCancel(ctx), p.User.ID, "voice_stream_stop", "voice", res.SessionID, stop)
 }
 
 func (s *Server) voiceDialErr(err error) (string, msg.Text) {
-	e, ok := err.(*voice.Error)
-	if !ok {
-		return "voice_unreachable", msg.T("无法连接")
+	var e *voice.Error
+	if errors.As(err, &e) {
+		s.log.Warn("voice: relay dial", "service", e.Service, "status", e.Status, "code", e.Code, "msg", e.Message)
 	}
-	s.log.Warn("voice: relay dial", "status", e.Status, "code", e.Code, "msg", e.Message)
-	switch {
-	case e.Status == 0:
-		return "voice_unreachable", msg.T("服务器连不上 OpenAI")
-	case e.Unauthorized():
-		return "voice_key_rejected", msg.T("OpenAI 拒绝了 API Key")
-	case e.Status == http.StatusTooManyRequests:
-		return "voice_busy", msg.T("OpenAI 繁忙，请稍后再试")
-	}
-	if e.Message != "" {
-		return "voice_upstream", msg.T("OpenAI 返回 {status}：{reason}", "status", e.Status, "reason", e.Message)
-	}
-	return "voice_upstream", msg.T("OpenAI 返回 {status}", "status", e.Status)
+	return voice.Describe(err)
 }
 
 // voiceSlot claims one of the user's voiceMaxStreams relay slots in Valkey (shared by every

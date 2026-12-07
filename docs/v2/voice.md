@@ -1,13 +1,38 @@
 # Voice input (语音输入)
 
 The composers (coordinator chat and thread lead) get a mic button when an administrator has
-configured a speech-to-text provider in 管理 → 语音输入. Every signed-in user can use it.
+configured a speech-to-text channel in 管理 → 语音输入 and switched voice input on. Every
+signed-in user can use it.
 
-Two transports (管理 → 语音输入 → 连接方式):
+## Channels and the route
+
+The admin keeps any number of **channels** (渠道): each has a name, a type (`openai`, `doubao`),
+its own sealed API key, the models it offers, and the type's optional fields (OpenAI: base URL,
+noise reduction, delay, transport). Voice input goes to one **route**: a channel and one of its
+models. Everything lives in `at_settings["voice"]` as
+`{enabled, route: {channel_id, model}, channels: [{id, name, type, models, sealed_key, key_last4,
+base_url?, noise_reduction?, delay?, transport?}], updated_at}` (no SQL migration).
+
+- The configuration saved before channels existed (top-level `sealed_key`, `model`, `base_url`…)
+  is read as one channel named OpenAI (id `openai`) with the route pointing to it and `enabled`
+  kept; the next save writes the new shape (`voice.Settings.UnmarshalJSON`).
+- Rules (`internal/voice/settings.go`): a new channel needs a key and becomes the route if there
+  is none; the type can't change; the routed channel can't be deleted (409) and its routed model
+  can't be removed (422); switching on needs a route to an existing channel with a key and a
+  model it lists (422); a saved key is only ever sent to the address it was saved for (changing
+  an OpenAI channel's base URL, or testing against another one, needs the key typed again).
+- Types are providers (`internal/voice/provider.go`): `Provider` (`Info` — name, preset models,
+  default model, transports, the optional fields it uses, the composer's languages; `Normalize`;
+  `Test`; `Open` — the relay upstream) registered in one map. A provider that the browser can
+  reach directly also implements `Direct` (`Mint`, `ConnectURL`); `POST /api/voice/session` works
+  only for those. `Upstream` is one relayed recording (`Start`, `Audio`, `Commit`, `Next`,
+  `Close`); `relay.go` keeps the timing, rate and size limits for every type.
+
+Two transports (OpenAI channels: 连接方式; Doubao is relay only):
 
 - **经服务器中转** (`relay`, default). The browser streams microphone audio to the control plane
-  over a WebSocket (`GET /api/voice/stream`) and the control plane relays it to OpenAI with the
-  sealed key. The browser only ever talks to this site.
+  over a WebSocket (`GET /api/voice/stream`) and the control plane relays it to the routed channel
+  with its sealed key. The browser only ever talks to this site.
 - **浏览器直连 OpenAI** (`webrtc`, optional; lower latency). The control plane mints a short-lived
   client secret and the browser connects to OpenAI itself over WebRTC. Needs the browser to reach
   `api.openai.com` (and UDP for WebRTC).
@@ -46,16 +71,62 @@ Checked against developers.openai.com (realtime transcription and WebSocket guid
   `…completed` (`item_id`, `transcript`), `…failed`, `input_audio_buffer.committed` (`item_id`),
   `error`. Completions of different turns may arrive out of order: matched by `item_id`.
 
+## Provider: Doubao (Volcengine) streaming ASR
+
+Checked with a real key (2026-12, `internal/voice/doubao.go`, `doubao_proto.go`):
+
+- Endpoint `wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async` (realtime dictation).
+  Headers `X-Api-Key: <key>` (new console: no app id / access token), `X-Api-Resource-Id: <model>`,
+  `X-Api-Connect-Id: <uuid>`; the handshake answers `X-Tt-Logid`, logged as the session id.
+- Models are resource ids: `volc.seedasr.sauc.duration` (Seed-ASR 2.0 小时版, default),
+  `volc.seedasr.sauc.concurrent`, `volc.bigasr.sauc.duration`, `volc.bigasr.sauc.concurrent`. A
+  model the account hasn't enabled is refused at the handshake with 403
+  `{"error":"… requested resource not granted"}` → `voice_model_not_granted`
+  ("豆包 账号没有开通这个模型").
+- Binary frames: `[0x11, type<<4|flags, serialization<<4|compression, 0]`, then (flags&1) a 4-byte
+  sequence, a 4-byte big-endian size and the payload; error packets carry a 4-byte code and a
+  size + message instead. We send gzip everywhere: the full request
+  `{"user":{"uid":<SafetyID>},"audio":{"format":"pcm","rate":16000,"bits":16,"channel":1,"codec":"raw"},
+  "request":{"model_name":"bigmodel","enable_itn":true,"enable_punc":true,"show_utterances":true,"result_type":"full"}}`
+  (its first response = session accepted = `ready`), then 16 kHz PCM16 packets (the browser's
+  24 kHz resampled 3:2 by linear interpolation, 100 ms per packet), the last with flags 2; the
+  final response has flags 2/3.
+- Error codes: 45000001 参数无效, 45000002 空音频 (a session finished without audio counts as an
+  empty result), 45000081 等包超时, 55000031 繁忙 and 45000292 配额/并发超限 (`voice_busy`).
+- No language choice (automatic Chinese/English): the type lists no languages, so
+  `/api/voice/config` returns `languages: []` and the composer offers 自动 only.
+- Events: responses carry the whole transcript so far (`result.utterances[]` with `definite`).
+  Each utterance is an item (`doubao<session>_<index>`): growing text is sent as a `delta` of the
+  new suffix, a definite utterance as `completed` with the full text, and text Doubao rewrote (not
+  an extension of what was sent) as `completed` at once — the browser replaces an item on every
+  `completed`, so later revisions still land. Partial text always ends in punctuation (seen with a
+  real key: "Shall." → "Shall I say that?" → "Shall I say that she."), so partials are compared and
+  sent without trailing punctuation (`unicode.IsPunct` / spaces); only the definite or final text
+  brings it. The browser needs no change.
+- Commits: Doubao has its own VAD but can only be made to finalize by the last packet, so `ready`
+  says `client_commits: true` and every browser commit finishes the current Doubao session (last
+  packet, wait up to 8 s for the final response, then all its items are `completed`); the next
+  audio opens a new session. The composer counts a commit as answered by some item's first
+  `completed`; a commit that brings none (nothing recorded since, or every item already
+  completed) is answered like OpenAI's empty commit, `{"type":"error","error":{"code":
+  "input_audio_buffer_commit_empty"}}`, which the composer takes silently — without it stopping
+  would wait out its 4 s.
+- Test (管理 → 测试): open a session, send 100 ms of silence as the last packet, pass on the final
+  response.
+
 ## Server
 
 | Route | Who | What |
 | --- | --- | --- |
-| `GET /api/admin/voice` | admin | settings without the key (`key_set`, `key_last4`, `usable`, `transport`) |
-| `PUT /api/admin/voice` | admin | save; `api_key` is write-only (sealed with the SecretBox), empty keeps it, `clear_key` removes it; enabling needs a key; changing `base_url` while a key is saved needs the key typed again (422); `transport` `relay` (default) or `webrtc` |
-| `POST /api/admin/voice/test` | admin | mints a 10 s client secret with the typed or saved key (10/min); with the saved key `base_url` must equal the saved one |
-| `GET /api/voice/config` | user | `{enabled, provider, transport, languages}`; disabled/unusable → `enabled: false`, no mic anywhere |
+| `GET /api/admin/voice` | admin | `{enabled, route, usable, channels: [{id, name, type, models, key_set, key_last4, base_url, noise_reduction, delay, transport, usable}], types: [{type, name, models: [{id, name}], default_model, transports, options}], updated_at}`, never a key |
+| `PUT /api/admin/voice` | admin | `{enabled, route: {channel_id, model}}`: switch on/off and route |
+| `POST /api/admin/voice/channels` | admin | `{name?, type, models?, api_key, base_url?, noise_reduction?, delay?, transport?}` → the settings; `api_key` is write-only (sealed with the SecretBox) |
+| `PUT /api/admin/voice/channels/{id}` | admin | same body, `api_key` omitted keeps the saved key; `type` can't change |
+| `DELETE /api/admin/voice/channels/{id}` | admin | 409 `voice_channel_in_use` while routed |
+| `POST /api/admin/voice/test` | admin | `{channel_id?, type, model?, api_key?, base_url?, …}` → `{ok, model, latency_ms}`: the type's `Test` (OpenAI: mint a 10 s client secret; Doubao: a short session) with the typed key or the saved key of `channel_id` (10/min) |
+| `GET /api/voice/config` | user | `{enabled, provider (the routed channel's type), transport, languages}`; disabled/unusable → `enabled: false`, no mic anywhere |
 | `GET /api/voice/stream` | user | the relay WebSocket (below) |
-| `POST /api/voice/session` | user | direct mode: `{language}` → `{client_secret, expires_at, connect_url, transport: "webrtc", model, client_commits}`; 20/min per user |
+| `POST /api/voice/session` | user | direct mode (types with `Direct` only, else 409 `voice_no_direct`): `{language}` → `{client_secret, expires_at, connect_url, transport: "webrtc", model, client_commits}`; 20/min per user |
 
 ### Relay (`internal/voice/relay.go`, `internal/httpapi/voice_stream.go`)
 
@@ -68,29 +139,32 @@ Checked against developers.openai.com (realtime transcription and WebSocket guid
   console replicas, expiring after 6 minutes); 5 minutes per recording; 30 s without a message
   from the browser; 64 KiB per message; audio may not run more than 10 s ahead of real time,
   counted from Accept (the browser records while the relay connects and sends that audio, at
-  most 8 s, right after `ready`); one 10 s deadline from Accept for dialing OpenAI and getting
-  `session.updated` together (it used to be 10 s each, up to 20 s, while the browser gives up
+  most 8 s, right after `ready`); one 10 s deadline from Accept for dialing the upstream and
+  starting its session (OpenAI: `session.updated`; Doubao: the first response) together (it used to be 10 s each, up to 20 s, while the browser gives up
   after 10 s). A dial or handshake over the deadline is a fatal `voice_timeout`.
 - Connecting before ready: the browser opens the socket at the click, in parallel with the
   microphone, and starts recording once the microphone is open; frames arriving before `ready`
   are buffered in the browser, not here.
 - Browser → server: binary frames of 24 kHz mono PCM16 little-endian (≈100 ms), `{"type":"commit"}`,
   `{"type":"stop"}`. Server → browser: `{"type":"ready","model","client_commits","max_seconds"}`,
-  then OpenAI's transcript events reduced to `type/item_id/delta/transcript/error{code,message}`
+  then the transcript events (OpenAI's reduced, Doubao's translated) as `type/item_id/delta/transcript/error{code,message}`
   (anything else is dropped; the key is replaced by `***` in messages), and
   `{"type":"error","fatal":true,"error":{"code","message"}}` before it closes.
 - Never logged: audio, transcripts, the key. Audit: `voice_stream_start` once the browser got
-  `ready` (`dial_ms`: dialing OpenAI incl. DNS/TCP/TLS/upgrade, `handshake_ms`: session.update →
-  session.updated), `voice_stream_stop` (`seconds` since Accept, `audio_seconds`, `commits`,
-  `reason`, OpenAI session id as the target; on a failed dial or handshake also `dial_ms` /
+  `ready` (`channel_id`, `type`, `model`, `language`, `dial_ms`: dialing the upstream incl.
+  DNS/TCP/TLS/upgrade, `handshake_ms`: `Upstream.Start`), `voice_stream_stop` (`seconds` since
+  Accept, `audio_seconds`, `commits`, `reason`, the upstream session id — OpenAI session, Doubao
+  log id — as the target; on a failed dial or handshake also `dial_ms` /
   `handshake_ms`). Logs: `voice: relay ready` (info, `dial_ms`, `handshake_ms`, `setup_ms`),
   `voice: relay dial failed` / `voice: relay handshake failed` (warn).
 
-Settings live in `at_settings["voice"]`. The saved key is only ever sent to the base URL it was
-saved with, so a changed address can't redirect it to another host; an upstream error message is
-stripped of the key before it is logged or returned. Other audit actions: `voice_settings_change`,
-`voice_test`, `voice_session` (never the key or the secret). Direct-mode mint errors map to 502
-`voice_key_rejected` / `voice_upstream` / `voice_unreachable`, 503 `voice_busy`.
+The saved key is only ever sent to the base URL it was saved with, so a changed address can't
+redirect it to another host; an upstream error message is stripped of the key before it is logged
+or returned. Other audit actions: `voice_settings_change` (`action` route/create/update/delete,
+`channel_id`, `type`, `key_changed`, the route), `voice_test` (`channel_id`, `type`, `model`, `ok`,
+`latency_ms`), `voice_session` (never the key or the secret). Upstream errors (test, mint, relay
+dial) are described once (`voice.Describe`): 502 `voice_key_rejected` / `voice_model_not_granted`
+/ `voice_upstream` / `voice_unreachable`, 503 `voice_busy`.
 
 ## Web
 
@@ -150,7 +224,12 @@ the WebRTC transport), `audio.ts` (microphone, device list, level meter), `trans
   safety id, session.update body, audio bytes, events reduced and key-free, CSRF/Origin/auth,
   limits, idle, max duration, silent upstream, rejected key, audit, the shared dial + handshake
   deadline, `dial_ms`/`handshake_ms`, a buffered 10.5 s burst after a 1 s dial allowed and a
-  flood still `voice_too_fast`); `internal/voice/relay_test.go`.
+  flood still `voice_too_fast`), and `TestVoiceStreamDoubao` against the fake Doubao
+  (`internal/voice/doubaotest`): ready, deltas, commit → completed, 16 kHz audio received, a model
+  not enabled; `voice_test.go`: channel CRUD, route, 409 on deleting the routed channel, the old
+  configuration; `internal/voice`: `settings_test.go` (migration, rules), `doubao_proto_test.go`
+  (frames, errors, resampling, event translation), `doubao_test.go` (test call, upstream sessions
+  and commits), `openai_test.go`.
 - Web: `src/__tests__/voice-relay.test.ts` (resampling/framing math, relay with a fake socket,
   timeouts, cancel while connecting, the socket opening before the microphone, buffered frames
   sent in order before live ones and commits, the 8 s cap, stop/cancel before ready, refusal
