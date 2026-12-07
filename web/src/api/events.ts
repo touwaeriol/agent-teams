@@ -191,6 +191,15 @@ function onTask(qc: QueryClient, pid: string, d: { thread_no: number; task: Task
   refreshOffice(qc, pid);
 }
 
+/** An open run detail follows tool calls and output at most this often (activity and agent_run bursts). */
+export const AGENT_DETAIL_REFRESH_MS = 600;
+
+/** Refetches one run's detail (an open session pane) at the end of the current window; its files stay. */
+export function refreshAgentDetail(qc: QueryClient, tid: string, handle: string) {
+  const key = keys.agent(tid, handle);
+  throttled(qc, JSON.stringify(key), AGENT_DETAIL_REFRESH_MS, () => qc.invalidateQueries({ queryKey: key, exact: true }));
+}
+
 /** A sub-agent run changed status (#119): refetch the thread's panel and that run. */
 function onAgentRun(qc: QueryClient, pid: string, d: { thread_id: string; handle: string }) {
   void qc.invalidateQueries({ queryKey: keys.agents(d.thread_id) });
@@ -214,6 +223,8 @@ function onActivity(qc: QueryClient, pid: string, d: ActivityView) {
   const t = threadOf(qc, pid, d.thread_no);
   if (t) liveWrite<Page<ActivityView>>(qc, keys.activity(t.id), (p) => appendPaged(p, d));
   if (t) liveWrite<Page<ActivityView>>(qc, keys.actorActivity(t.id, d.employee), (p) => appendPaged(p, d));
+  // A sub-agent's tool call or output: its open detail (office pane, run drawer) scrolls on.
+  if (t && qc.getQueryData(keys.agent(t.id, d.employee)) !== undefined) refreshAgentDetail(qc, t.id, d.employee);
 }
 
 function employeeId(frame: StatusFrame): string {
@@ -239,7 +250,20 @@ function onStatus(qc: QueryClient, pid: string, d: StatusFrame) {
     patchThread(qc, pid, t.id, (x) => ({ ...x, members: x.members.map(after) }));
     liveWrite<ThreadView["members"]>(qc, keys.members(t.id), (list) => list?.map(after));
   }
+  // The office draws leads and the coordinator from its snapshot: bubbles and typing follow each frame.
+  liveWrite<OfficeSnapshot>(qc, keys.office(pid), (s) => (s ? officeAfterStatus(s, d) : s));
   liveWrite<StatusFrame[]>(qc, statusLogKey(pid), (log) => [...(log ?? []), d].slice(-STATUS_LOG_LIMIT));
+}
+
+/** The office snapshot after a status frame: that employee's status (and thread, when the frame names it). */
+export function officeAfterStatus(s: OfficeSnapshot, d: StatusFrame): OfficeSnapshot {
+  const id = employeeId(d);
+  if (!s.employees.some((e) => e.id === id)) return s;
+  const at = typeof d.employee === "string" ? undefined : d.employee.thread_no;
+  return {
+    ...s,
+    employees: s.employees.map((e) => (e.id !== id ? e : at === undefined ? { ...e, status: d.status } : { ...e, status: d.status, thread_no: at })),
+  };
 }
 
 export const statusLogKey = (pid: string) => ["p", pid, "status-log"] as const;
