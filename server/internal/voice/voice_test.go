@@ -88,7 +88,7 @@ func TestMint(t *testing.T) {
 		_, _ = w.Write([]byte(`{"value":"ek_123","expires_at":1900000000,"session":{"id":"sess_1","type":"transcription"}}`))
 	}))
 	defer srv.Close()
-	s := Settings{BaseURL: srv.URL + "/v1/"}
+	s := Channel{BaseURL: srv.URL + "/v1/"}
 	sec, err := Mint(context.Background(), srv.Client(), s, "sk-test", Request{Model: DefaultModel})
 	if err != nil || sec.Value != "ek_123" || sec.ExpiresAt != 1900000000 || sec.SessionID != "sess_1" {
 		t.Fatalf("mint %+v %v", sec, err)
@@ -121,7 +121,7 @@ func TestHelpers(t *testing.T) {
 	if !KnownLanguage("auto") || !KnownLanguage("zh") || KnownLanguage("xx") {
 		t.Fatal("languages")
 	}
-	if (Settings{}).WithDefaults().Model != DefaultModel || (Settings{}).API() != DefaultBaseURL {
+	if (Channel{}).API() != DefaultBaseURL {
 		t.Fatal("defaults")
 	}
 }

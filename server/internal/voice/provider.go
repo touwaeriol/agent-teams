@@ -3,7 +3,6 @@ package voice
 import (
 	"context"
 	"net/http"
-	"slices"
 	"sort"
 )
 
@@ -95,5 +94,3 @@ func DirectFor(ch Channel) (Direct, bool) {
 	d, ok := providers[ch.Type].(Direct)
 	return d, ok
 }
-
-func (t TypeInfo) uses(opt string) bool { return slices.Contains(t.Options, opt) }

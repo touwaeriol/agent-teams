@@ -77,9 +77,9 @@ type VoiceAdminInput struct {
 // VoiceChannelInput creates or updates a channel. APIKey is write-only: required for a new
 // channel, omitted on update to keep the saved key.
 type VoiceChannelInput struct {
-	Name           string   `json:"name" maxLength:"60"`
+	Name           string   `json:"name,omitempty" maxLength:"60" doc:"Empty = the type's name"`
 	Type           string   `json:"type" maxLength:"40" doc:"One of types[].type; can't change on update"`
-	Models         []string `json:"models" maxItems:"20" doc:"Empty = the type's default model"`
+	Models         []string `json:"models,omitempty" maxItems:"20" doc:"Empty = the type's default model"`
 	APIKey         string   `json:"api_key,omitempty" maxLength:"500"`
 	BaseURL        string   `json:"base_url,omitempty" maxLength:"300"`
 	NoiseReduction string   `json:"noise_reduction,omitempty" enum:",near_field,far_field,off"`
@@ -92,7 +92,7 @@ type VoiceChannelInput struct {
 type VoiceTestInput struct {
 	ChannelID      string `json:"channel_id,omitempty" maxLength:"40" doc:"Use this channel's saved key when api_key is empty"`
 	Type           string `json:"type" maxLength:"40"`
-	Model          string `json:"model" maxLength:"100"`
+	Model          string `json:"model,omitempty" maxLength:"100" doc:"Empty = the type's default model"`
 	APIKey         string `json:"api_key,omitempty" maxLength:"500"`
 	BaseURL        string `json:"base_url,omitempty" maxLength:"300"`
 	NoiseReduction string `json:"noise_reduction,omitempty" enum:",near_field,far_field,off"`
