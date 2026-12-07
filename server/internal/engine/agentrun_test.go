@@ -232,6 +232,9 @@ func TestRunResultReachesLeadOnce(t *testing.T) {
 	}
 	rt.handIn(t, "a1", "接口已完成")
 	send := rt.lead.expectSend("[Agent a1 · completed] 接口已完成")
+	if send.Priority != protocol.SessionSendPriorityNext {
+		t.Fatalf("result priority %q, want next", send.Priority)
+	}
 	if !strings.Contains(send.Text, "检查 1/1 通过") || !strings.Contains(send.Text, `get_agent("a1")`) {
 		t.Fatalf("result text %q", send.Text)
 	}
@@ -242,7 +245,9 @@ func TestRunResultReachesLeadOnce(t *testing.T) {
 	rt.turnRunning(t, rt.lead)
 	rt.spawn(t, "写测试")
 	rt.handIn(t, "a2", "测试已补")
-	rt.lead.expectSend("[Agent a2 · completed]")
+	if inTurn := rt.lead.expectSend("[Agent a2 · completed]"); inTurn.Priority != protocol.SessionSendPriorityNext {
+		t.Fatalf("in-turn result priority %q, want next", inTurn.Priority)
+	}
 	rt.quietLead(t, "[Agent a2")
 	once("a2")
 
@@ -340,8 +345,12 @@ func TestRunQueueReleases(t *testing.T) {
 func TestRunTimeout(t *testing.T) {
 	rt := startLifeTeam(t, 2, func(e *engine.Engine) { e.Runs.Minute = 100 * time.Millisecond })
 	rt.spawn(t, "慢任务") // timeout_min 8: warned after 0.8 s, cancelled 0.2 s later
-	rt.lead.expectSend("[Agent a1 · 超时提醒] 已运行 8 分钟")
-	rt.lead.expectSend("[Agent a1 · timed_out] 运行超过 10 分钟，已取消")
+	if warn := rt.lead.expectSend("[Agent a1 · 超时提醒] 已运行 8 分钟"); warn.Priority != protocol.SessionSendPriorityNext {
+		t.Fatalf("timeout warning priority %q, want next", warn.Priority)
+	}
+	if out := rt.lead.expectSend("[Agent a1 · timed_out] 运行超过 10 分钟，已取消"); out.Priority != protocol.SessionSendPriorityNext {
+		t.Fatalf("timed_out result priority %q, want next", out.Priority)
+	}
 	r := rt.run(t, "a1")
 	if r.Status != core.RunTimedOut || r.ErrorKind != "timeout" || r.WarnedAt == nil {
 		t.Fatalf("run %s %q warned %v", r.Status, r.ErrorKind, r.WarnedAt)
@@ -755,7 +764,9 @@ func TestRunTurnEndWithoutReportKeepsRunning(t *testing.T) {
 	}
 	rt.endTurn(t, "a1")
 	rt.expectRunning(t, "a1", 2)
-	rt.lead.expectSend("a1 回合结束但没有调用 report_result，已提醒 2 次仍未汇报")
+	if note := rt.lead.expectSend("a1 回合结束但没有调用 report_result，已提醒 2 次仍未汇报"); note.Priority != protocol.SessionSendPriorityNext {
+		t.Fatalf("unreported note priority %q, want next", note.Priority)
+	}
 	rt.endTurn(t, "a1")
 	rt.expectRunning(t, "a1", 2)
 	rt.quietLead(t, "没有调用 report_result")

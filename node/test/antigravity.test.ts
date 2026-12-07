@@ -276,6 +276,36 @@ describe("antigravity sessions over agy acp", () => {
     expect((await finalText("s_A9", "echo: second")).body.text).toBe("echo: second");
   });
 
+  it("queues priority=next while busy (ahead of later, FIFO) and sends session/prompt only after the turn ends", async () => {
+    const calls = await startAgy();
+    await openAndRelease("s_AN");
+    const first = await say("s_AN", "m_0", "use the tool");
+    const call = await h!.console.waitType("tool.call", (b) => b.session_id === "s_AN");
+
+    h!.console.command("session.send", { session_id: "s_AN", msg_id: "m_later", text: "later note", priority: "later", kind: "system" });
+    h!.console.command("session.send", { session_id: "s_AN", msg_id: "m_next1", text: "[Agent a1 · completed] one", priority: "next", kind: "system" });
+    h!.console.command("session.send", { session_id: "s_AN", msg_id: "m_next2", text: "[Agent a2 · completed] two", priority: "next", kind: "system" });
+    for (const id of ["m_later", "m_next1", "m_next2"]) {
+      const d = await h!.console.waitType("session.delivered", (b) => b.msg_id === id);
+      expect(d.body.turn_id).toBe(first.body.turn_id);
+    }
+    // No mid-turn session/prompt while the first turn is still running.
+    expect(of(calls(), "session/prompt")).toHaveLength(1);
+    const held = (sessionRecord(h!, "s_AN").held ?? []) as Array<{ msg_id: string }>;
+    expect(held.map((m) => m.msg_id)).toEqual(["m_later", "m_next1", "m_next2"]);
+
+    h!.console.command("tool.result", { session_id: "s_AN", call_id: call.body.call_id, ok: true, content: [{ type: "text", text: "done" }] });
+    await turnEnd("s_AN", 4);
+    expect(of(calls(), "session/prompt").map((c) => c.params.prompt[0].text)).toEqual([
+      "use the tool",
+      "[Agent a1 · completed] one",
+      "[Agent a2 · completed] two",
+      "later note",
+    ]);
+    await h!.console.waitType("session.state", (b) => b.session_id === "s_AN" && b.state === "active");
+    expect(sessionRecord(h!, "s_AN").held).toBeUndefined();
+  });
+
   it("resumes a stored session with session/resume, the system prompt and MCP servers again", async () => {
     process.env.FAKE_AGY_CONV = "never-used";
     const calls = await startAgy();

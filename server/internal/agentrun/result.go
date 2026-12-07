@@ -19,8 +19,12 @@ import (
 // The lifeline (subagents.md §5): a final run's result is stored in at_agent_runs together with a
 // River deliver job for its thread (same transaction), so neither can be lost. The job runs after
 // the batch window and puts every undelivered result of the thread into one message to the lead
-// (orch.Deliver: a new turn when idle, queued in a turn, kept in at_messages while the lead is
-// away), stamping delivered_at in that transaction: each result reaches the lead once.
+// (orch.Deliver: a new turn when idle, folded into a running turn or queued in it, kept in
+// at_messages while the lead is away), stamping delivered_at in that transaction: each result
+// reaches the lead once.
+
+// leadEventPriority lets runtimes with mid-turn injection fold sub-agent events into the lead's running turn, while others queue them until turn end.
+const leadEventPriority = "next"
 
 // finish moves a run to a final status with its result, queues the result's delivery and, after
 // the commit, starts queued runs on the slot it freed.
@@ -167,7 +171,7 @@ func (e *Engine) sendResults(ctx context.Context, tx *core.Tx, t core.Thread, ru
 		ev.Title = fmt.Sprintf("[Agents %s] %d 个子代理有结果", handles(runs), len(runs))
 	}
 	meta := map[string]any{"run_id": first.ID, "run_ids": ids, "to": lead.Name}
-	_, err = e.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: text, Kind: "system", Priority: "later",
+	_, err = e.orch.Deliver(ctx, tx, lead, orchestrator.Delivery{Text: text, Kind: "system", Priority: leadEventPriority,
 		Record: core.EventRecord(t.ID, text, ev, meta)})
 	return err
 }
