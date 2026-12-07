@@ -611,6 +611,7 @@ export type AgentTimelineItem = S["AgentRunTimelineItem"];
 export type AgentTimelineKind = AgentTimelineItem["kind"];
 export type AgentRunView = S["AgentRunView"];
 export type AgentRunDetailView = S["AgentRunDetail"];
+export type AgentRunEntryView = S["AgentRunEntry"];
 export type AgentChangedFile = S["AgentRunDiffFile"];
 export type AgentRunFilesView = S["AgentRunFiles"];
 export type ProjectAgentsPage = S["ProjectAgentRunList"];

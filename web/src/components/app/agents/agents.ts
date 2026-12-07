@@ -2,7 +2,7 @@
 // live duration & timeout warning, timeline folding, and stitched transcript assembly.
 import type { InjectionKey } from "vue";
 import { $t } from "@/i18n";
-import type { ActivityView, AgentRunDetailView, AgentRunUsage, AgentRunView, AgentTimelineItem } from "@/api/views";
+import type { ActivityView, AgentRunDetailView, AgentRunEntryView, AgentRunUsage, AgentRunView, AgentTimelineItem } from "@/api/views";
 import { elapsed } from "@/lib/live";
 import { runtimeLabel } from "@/lib/runtimes";
 
@@ -359,27 +359,11 @@ export function buildRunTranscript(
 }
 
 /** One line of a run's conversation (server `entries`, or synthesized from older fields by chatStream.ts). */
-export interface AgentRunEntry {
-  id: number;
-  kind: "message" | "thinking" | "tool" | "system";
-  /** lead | user | assistant | system | error */
-  role: string;
-  author: string;
-  content: string;
-  tool?: string;
-  /** read | edit | shell | web | platform | other */
-  category?: string;
-  tool_use_id?: string;
-  summary?: string;
-  input?: string;
-  output?: string;
-  ok?: boolean | null;
-  duration_ms?: number | null;
-  created_at: string;
-}
+/** One saved step of a run's chat (message, thinking, tool call or system line). */
+export type AgentRunEntry = AgentRunEntryView;
 
-/** The server's entries of a run detail (absent before the server sends them). */
-export const runEntries = (run: AgentRunDetail): AgentRunEntry[] => (run as AgentRunDetail & { entries?: AgentRunEntry[] | null }).entries ?? [];
+/** The server's entries of a run detail. */
+export const runEntries = (run: Pick<AgentRunDetail, "entries">): AgentRunEntry[] => run.entries ?? [];
 
 /** The live output stream of a run's session. */
 export const sessionStreamPath = (sid: string) => `/api/sessions/${encodeURIComponent(sid)}/stream`;
