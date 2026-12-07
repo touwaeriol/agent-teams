@@ -83,7 +83,26 @@ type AgentRunTimelineItem struct {
 	Actor string    `json:"actor"`
 }
 
-// AgentRunDetail is a run with its instruction, result, output tail and merged timeline.
+// AgentRunEntry is one line of a run's conversation: a message to or from it, its thinking, a tool
+// call (ok, duration and output once it ended) or a platform notice.
+type AgentRunEntry struct {
+	ID         int64     `json:"id"`
+	Kind       string    `json:"kind" enum:"message,thinking,tool,system"`
+	Role       string    `json:"role"`
+	Author     string    `json:"author"`
+	Content    string    `json:"content"`
+	Tool       string    `json:"tool,omitempty"`
+	Category   string    `json:"category,omitempty"`
+	ToolUseID  string    `json:"tool_use_id,omitempty"`
+	Summary    string    `json:"summary,omitempty"`
+	Input      string    `json:"input,omitempty"`
+	Output     string    `json:"output,omitempty"`
+	OK         *bool     `json:"ok,omitempty"`
+	DurationMS *int      `json:"duration_ms,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// AgentRunDetail is a run with its instruction, result, output tail, merged timeline and conversation.
 type AgentRunDetail struct {
 	AgentRunView
 	Instruction string                 `json:"instruction"`
@@ -91,6 +110,7 @@ type AgentRunDetail struct {
 	Inputs      core.RunInputs         `json:"inputs"`
 	OutputTail  string                 `json:"output_tail"`
 	Timeline    []AgentRunTimelineItem `json:"timeline"`
+	Entries     []AgentRunEntry        `json:"entries"`
 }
 
 // AgentRunList is GET /api/threads/{tid}/agents.
@@ -488,6 +508,16 @@ func (a *API) getAgent(ctx context.Context, in *agentInput) (*agentDetailOutput,
 			return nil, fail(err, "没有这个子代理")
 		}
 		d.OutputTail = deref(g.OutputTail)
+	}
+	entries, err := core.ListRunEntries(ctx, a.e.Core.Pool, r, d.OutputTail)
+	if err != nil {
+		return nil, err
+	}
+	d.Entries = make([]AgentRunEntry, len(entries))
+	for i, x := range entries {
+		d.Entries[i] = AgentRunEntry{ID: x.ID, Kind: x.Kind, Role: x.Role, Author: x.Author, Content: x.Content, Tool: x.Tool,
+			Category: x.Category, ToolUseID: x.ToolUseID, Summary: x.Summary, Input: x.Input, Output: x.Output, OK: x.OK,
+			DurationMS: x.DurationMS, CreatedAt: x.CreatedAt}
 	}
 	return &agentDetailOutput{Body: d}, nil
 }

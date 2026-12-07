@@ -478,6 +478,15 @@
           "def_name": {
             "type": "string"
           },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRunEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "error_kind": {
             "type": "string"
           },
@@ -624,6 +633,7 @@
           "inputs",
           "output_tail",
           "timeline",
+          "entries",
           "id",
           "thread_id",
           "thread_no",
@@ -679,6 +689,71 @@
           "status",
           "additions",
           "deletions"
+        ],
+        "type": "object"
+      },
+      "AgentRunEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "duration_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "input": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "message",
+              "thinking",
+              "tool",
+              "system"
+            ],
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "output": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "tool_use_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "role",
+          "author",
+          "content",
+          "created_at"
         ],
         "type": "object"
       },

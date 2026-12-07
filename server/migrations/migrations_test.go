@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 900 {
+	if migrations.Latest() != 910 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3651,5 +3651,50 @@ func TestNotificationsMigration(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pg_tables WHERE tablename IN ('at_push_devices', 'at_notification_items',
 		'at_notification_audit', 'at_user_notification_prefs')`).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("tables left %d %v", left, err)
+	}
+}
+
+// TestAgentRunEntriesMigration: 00910 adds a run's conversation entries; they go with their run and
+// Down drops the table.
+func TestAgentRunEntriesMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 910); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_conversations (id, user_id, title, project_id, kind) VALUES ('th1', 'u1', 't', 'p1', 'thread')`,
+		`INSERT INTO at_threads (id, project_id, user_id, no, title) VALUES ('th1', 'p1', 'u1', 1, 't')`,
+		`INSERT INTO at_agent_runs (id, thread_id, project_id, user_id, handle, def_kind, def_name, instruction)
+			VALUES ('r1', 'th1', 'p1', 'u1', 'a1', 'role', 'dev', 'x')`,
+		`INSERT INTO at_agent_run_entries (run_id, kind, role, content) VALUES ('r1', 'message', 'lead', 'x')`,
+		`INSERT INTO at_agent_run_entries (run_id, kind, tool, tool_use_id, input) VALUES ('r1', 'tool', 'Bash', 'tu1', 'ls')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	var ok *bool
+	if err := db.QueryRow(`SELECT ok FROM at_agent_run_entries WHERE tool_use_id = 'tu1'`).Scan(&ok); err != nil || ok != nil {
+		t.Fatalf("ok %v %v", ok, err)
+	}
+	if _, err := db.Exec(`DELETE FROM at_agent_runs WHERE id = 'r1'`); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM at_agent_run_entries`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("entries after the run went %d %v", n, err)
+	}
+	if _, err := p.DownTo(ctx, 900); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT 1 FROM at_agent_run_entries`); err == nil {
+		t.Fatal("table survived down")
 	}
 }

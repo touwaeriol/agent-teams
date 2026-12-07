@@ -39,6 +39,9 @@ func (e *Engine) Spawn(ctx context.Context, tx *core.Tx, t core.Thread, lead cor
 	if err != nil {
 		return protocol.SpawnAgentResult{}, err
 	}
+	if err := recordMessage(ctx, tx, run, Actor{Kind: "lead", Name: lead.Name}, run.Instruction, run.CreatedAt); err != nil {
+		return protocol.SpawnAgentResult{}, err
+	}
 	p, err := e.orch.Project(ctx, t.ProjectID)
 	if err != nil {
 		return protocol.SpawnAgentResult{}, err
