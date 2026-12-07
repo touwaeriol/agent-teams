@@ -30,32 +30,35 @@ const save = () => writeFileSync(statePath, JSON.stringify(state, null, 2));
 const log = createWriteStream(join(dir, `${tag}-events.jsonl`), { flags: "a" });
 
 const REPO = "local/hello";
+const FILE = `midturn-${leadRuntime}.txt`;
 const CONTENT = `midturn-ok-${leadRuntime}`;
 
 const ROLES = [
   { tier: "coordinator", role: "coordinator", title: "统筹", count: 1,
     instructions: "This is a test. Never open threads and never call remember. Reply in one short line." },
-  // read_only false + bypass: lets the lead run `sleep 60` in the foreground to hold its turn open.
+  // read_only false + bypass: lets the lead run a 60 s foreground command to hold its turn open.
   { tier: "lead", role: "lead", title: "组长", count: 1, runtime: leadRuntime,
     model: leadRuntime === "codex" ? "" : model, read_only: false, platform_only: false,
     permission_mode: "bypass", can_delegate: true,
     instructions: "This is an automated test; follow the thread brief step by step, in ONE single turn. " +
-      "Do NOT run `sleep 60` in the background: it must block in the foreground." },
+      "Never use run_in_background or Monitor: run the node sleep command synchronously in the foreground." },
   { tier: "member", role: "dev", title: "开发", count: 2, runtime: "claude", model, permission_mode: "bypass",
     instructions: "This is a cheap test. Do exactly the instruction, nothing more: no exploration." },
 ];
 
-const RUN_INSTRUCTION = `Create midturn.txt inside the repository directory (local__hello/midturn.txt) containing ` +
-  `exactly: ${CONTENT}. Run git add midturn.txt and git commit -m "add midturn.txt" in that repository directory, ` +
-  `then immediately call report_result with status "completed", summary "midturn.txt committed" and ` +
-  `checks [{"command":"test -f midturn.txt","ok":true}], and end your turn. Do nothing else.`;
+const RUN_INSTRUCTION = `Create ${FILE} inside the repository directory (local__hello/${FILE}) containing ` +
+  `exactly: ${CONTENT}. Run git add ${FILE} and git commit -m "add ${FILE}" in that repository directory, ` +
+  `then immediately call report_result with status "completed", summary "${FILE} committed" and ` +
+  `checks [{"command":"test -f ${FILE}","ok":true}], and end your turn. Do nothing else.`;
 
 const BRIEF = [
   "Execute ALL steps below in a SINGLE turn without ending your turn early:",
   "1. Call tell_user with a one-line receipt and call update_plan with one step: [{\"title\":\"midturn\",\"status\":\"doing\"}].",
   `2. Call spawn_agent once with agent "dev", title "fast" and instruction: ${RUN_INSTRUCTION}`,
-  "3. IMMEDIATELY in this SAME turn (do NOT end your turn after spawn_agent!), execute one foreground shell command: `sleep 60`.",
-  "4. When `sleep 60` finishes, `[Agent a1 · completed]` will appear in this same turn. Right away — still in this SAME turn — " +
+  "3. IMMEDIATELY in this SAME turn (do NOT end your turn after spawn_agent!), run this foreground shell command " +
+    "(never run_in_background, never Monitor; set timeout to 120000 ms if the tool takes a timeout) and wait for it to return: " +
+    "`node -e \"setTimeout(() => console.log('lead-awake'), 60000)\"`.",
+  "4. When that command finishes, `[Agent a1 · completed]` will appear in this same turn. Right away — still in this SAME turn — " +
     "call merge_branch with source \"a1\", call update_plan marking \"midturn\" as \"done\", call open_pr with title \"midturn pr\" and body \"e2e\", and then end your turn.",
 ].join("\n");
 
@@ -128,7 +131,7 @@ async function setup(c) {
   await c.patch(`/api/nodes/${node.node.id}`, { isolated: true });
   state.nodeId = node.node.id;
   state.nodeToken = node.token;
-  await c.put("/api/roles", { roles: ROLES.map((r, i) => roleBody(r, i, model)) });
+  await c.put("/api/roles", { roles: ROLES.map((r, i) => roleBody({ ...r, node_ids: [node.node.id] }, i, model)) });
   const conn = await c.post("/api/git/connections", { name: `local-${tag}-${Date.now() % 100000}`, token: "ghp_e2eToken" });
   const project = await c.post("/api/projects", {
     name: `${tag} e2e ${Date.now() % 100000}`,
@@ -180,7 +183,7 @@ async function drive(c) {
   const msg = await waitFor("result message delivered", async () => resultMessage(tid, run.id), { timeoutMs: 30_000, everyMs: 1000 });
   check(Boolean(msg?.msgId), `result message ${msg.msgId} delivered at ${msg.at} (+${relS(msg.at)})`);
 
-  const prio = sql(`SELECT payload->>'priority' FROM at_node_commands WHERE idem_key = 'session.send:${q(msg.msgId)}' LIMIT 1`);
+  const prio = sql(`SELECT body->>'priority' FROM at_node_commands WHERE idem_key = 'session.send:${q(msg.msgId)}' LIMIT 1`);
   check(prio === "next", `session.send for sub-agent result used priority=${prio}`);
 
   const sessAtDelivery = leadSession(tid);
@@ -221,7 +224,7 @@ async function drive(c) {
   check(deliveries === 1, `${run.handle}'s result was delivered exactly once`);
 
   const thread = await c.get(`/api/threads/${tid}`);
-  check(gitShow(gitRoot, REPO, thread.branch, "midturn.txt")?.trim() === CONTENT, "midturn.txt merged onto thread branch");
+  check(gitShow(gitRoot, REPO, thread.branch, FILE)?.trim() === CONTENT, `${FILE} merged onto thread branch`);
 
   let runtimeProof = {};
   if (leadRuntime === "claude") {
@@ -254,7 +257,7 @@ async function drive(c) {
     const v = await c.get(`/api/threads/${tid}`);
     return v.status === "done" && v;
   }, { timeoutMs: 180_000, everyMs: 3000 });
-  check(gitShow(gitRoot, REPO, "main", "midturn.txt")?.trim() === CONTENT, `midturn.txt merged into ${REPO} main`);
+  check(gitShow(gitRoot, REPO, "main", FILE)?.trim() === CONTENT, `${FILE} merged into ${REPO} main`);
 
   const timeline = {
     leadRuntime,
