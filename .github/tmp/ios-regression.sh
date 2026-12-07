@@ -59,6 +59,6 @@ typ "hello"; shot composer-typed
 tap 40 91 3; shot back
 # 收件箱 → 开启通知 (#135): the system permission alert.
 tap 201 813 3; shot inbox
-tap 370 91 3; shot push-alert
+tap 370 91 4; shot push-alert
 # 我的
 tap 335 813 3; shot me

@@ -12,6 +12,7 @@ createServer((req, res) => {
   console.log(req.method, req.url);
   if (req.method === "OPTIONS") return void res.writeHead(204, cors).end();
   if (req.url === "/healthz") return void res.writeHead(200, { ...cors, "Content-Type": "application/json" }).end('{"ok":true,"version":"mock"}');
+  if (req.url === "/api/me/notifications") return void res.writeHead(200, { ...cors, "Content-Type": "application/json" }).end('{"push":{"vapid_public_key":""}}');
   const headers = { ...req.headers, cookie: "agent_teams_session=mock; agent_teams_csrf=csrf-mock", "x-csrf-token": "csrf-mock" };
   const up = request({ host: "127.0.0.1", port: upstream, method: req.method, path: req.url, headers }, (r) => {
     const h = { ...r.headers, ...cors };
