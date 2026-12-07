@@ -1066,6 +1066,14 @@ CREATE TABLE at_agent_runs (
 );
 -- at_agent_runs_active：未结束的 run（名额计数、排队顺序、finish 检查）
 -- at_agent_runs_undelivered：已终态但结果还没投递的 run（补投）
+
+CREATE TABLE at_agent_run_entries (            -- 00910（#141）：run 的对话流（抽屉展示），只记 run，不进 at_messages
+  id BIGSERIAL PRIMARY KEY, run_id TEXT REFERENCES at_agent_runs(id) ON DELETE CASCADE,
+  kind TEXT,                                   -- message | thinking | tool | system
+  role TEXT, author TEXT, content TEXT,        -- role：lead | user | assistant | error
+  tool, category, tool_use_id, summary, input, output TEXT,  -- 工具调用：tool_started 写入，tool_ended 原地补 ok / duration_ms / output
+  ok BOOLEAN, duration_ms INT, created_at TIMESTAMPTZ
+);
 ```
 
 ## 3. 从 v1 表的映射（历史）
@@ -1163,5 +1171,7 @@ CREATE TABLE at_agent_runs (
 `00870_role_platform_only.sql`（#125，去掉岗位的层级限制）：加 `at_roles.platform_only`；把原来隐含的行为落成显式配置——统筹岗位（模板和项目副本）`platform_only = true`、组长 `read_only = true`；员工的岗位副本（`at_employees.spec`）同样：统筹写 `platform_only: true`，组长写 `read_only: true`，但会话的员工（`spec.solo = true`，会写代码）不动；讨论串 `roles_snapshot` 里非 solo 的组长写 `read_only: true`。其它配置不动。Down 删列并去掉员工副本里的 `platform_only`，`read_only` 保留（组长原本就是只读）。
 
 `00880_retire_project_staff.sql`（#127，删除项目编制）：项目级成员行（`tier = member AND thread_id IS NULL`，不含会话员工 `spec.solo = true`）`active = false`，行保留只读；它们没关的会话置 `closed`（`close_reason = employee_removed`，节点上报会话时 Reconcile 把节点上的进程关掉），这些会话 running/waiting 的工具调用置 `cancelled`。Down 不可逆（不知道迁移前哪些是 active），什么都不做。
+
+`00910_agent_run_entries.sql`（#141）：子代理 run 的对话流表 `at_agent_run_entries`（§2.16）：派发指令、发给 run 的消息、思考、工具调用（含平台工具）、回复（最终回复与上一条相同时不重复记）和错误；GET 详情的 `entries` 读它，迁移前的 run 从指令、消息、活动和结果拼出来。
 
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。
