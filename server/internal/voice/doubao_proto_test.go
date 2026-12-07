@@ -154,6 +154,32 @@ func TestTranslator(t *testing.T) {
 	if tr.firstAcks != 3 {
 		t.Fatalf("first acks %d", tr.firstAcks)
 	}
+	// Partials end in punctuation (Chinese and English): compared and sent without it.
+	tr = translator{prefix: "p"}
+	steps = []struct {
+		res  dbResult
+		last bool
+		want []string
+	}{
+		{result(dbUtterance{Text: "Shall."}), false, []string{"delta p_0 Shall"}},
+		{result(dbUtterance{Text: "Shall I say that?"}), false, []string{"delta p_0  I say that"}},
+		{result(dbUtterance{Text: "Shall I say that! "}), false, nil},
+		{result(dbUtterance{Text: "Shall I say that she."}), false, []string{"delta p_0  she"}},
+		{result(dbUtterance{Text: "Shall I say that she knows?", Definite: true}, dbUtterance{Text: "你好，"}), false,
+			[]string{"completed p_0 Shall I say that she knows?", "delta p_1 你好"}},
+		{result(dbUtterance{Text: "Shall I say that she knows?", Definite: true}, dbUtterance{Text: "你好，世界…"}), false, []string{"delta p_1 ，世界"}},
+		{result(dbUtterance{Text: "Shall I say that she knows?", Definite: true}, dbUtterance{Text: "您好，世界；"}), false, []string{"completed p_1 您好，世界"}},
+		{result(dbUtterance{Text: "Shall I say that she knows?", Definite: true}, dbUtterance{Text: "您好，世界。"}), true, []string{"completed p_1 您好，世界。"}},
+	}
+	for i, s := range steps {
+		got := events(t, tr.update(s.res, s.last))
+		if strings.Join(got, "|") != strings.Join(s.want, "|") {
+			t.Fatalf("punctuated step %d: %q, want %q", i, got, s.want)
+		}
+	}
+	if tr.firstAcks != 2 {
+		t.Fatalf("punctuated first acks %d", tr.firstAcks)
+	}
 	// A response with only the full text (no utterances).
 	tr = translator{prefix: "s2"}
 	var r dbResult
