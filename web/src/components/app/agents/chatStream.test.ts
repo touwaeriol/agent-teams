@@ -159,7 +159,7 @@ describe("synthesizeEntries", () => {
     ]);
     expect(got.filter((e) => e.kind === "tool").map((e) => [e.tool, e.summary, e.ok])).toEqual([
       ["Read", "a.ts", true],
-      ["Bash", "npm test", null],
+      ["Bash", "npm test", undefined],
     ]);
     expect(got.some((e) => e.content === "partial")).toBe(false);
   });
