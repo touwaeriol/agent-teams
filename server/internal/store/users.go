@@ -139,7 +139,7 @@ func (s *Store) DeleteUser(ctx context.Context, id string) error {
 		if err := tx.g(ctx).Table("at_projects").Where("user_id = ?", id).Pluck("id", &projects).Error; err != nil {
 			return err
 		}
-		if err := queueProjectObjects(ctx, tx, projects); err != nil {
+		if err := dropProjectData(ctx, tx, projects); err != nil {
 			return err
 		}
 		// Attachments uploaded without a project (users/<id>/…).

@@ -7,6 +7,7 @@ import ElementPlus from "element-plus";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, ref, type Component } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
+import DeleteAccount from "@/components/app/account/DeleteAccount.vue";
 import AddRepo from "@/components/app/repo/AddRepo.vue";
 import RepoList from "@/components/app/repo/RepoList.vue";
 import { PAT_WARNING, type RepoRef } from "@/components/app/repo/repo";
@@ -788,5 +789,31 @@ describe("LanguageMenu", () => {
     await flushPromises();
     const [req] = calls(spy, "PUT", /\/api\/me\/locale$/);
     expect(await req.json()).toEqual({ locale: "zh-CN" });
+  });
+});
+
+describe("DeleteAccount", () => {
+  const button = (label: string) => [...document.body.querySelectorAll("button")].filter((b) => b.textContent?.trim() === label).at(-1)!;
+  it("lists what goes first, then deletes only with the password", async () => {
+    const spy = api([["DELETE", /\/api\/me$/, {}]]);
+    mountWith(DeleteAccount);
+    button("删除账号").click();
+    await flushPromises();
+    expect(document.body.textContent).toContain("所有项目、讨论串和对话");
+    expect(document.body.querySelector("input[type=password]")).toBeNull();
+    button("继续").click();
+    await flushPromises();
+    const submit = button("确认删除");
+    expect(submit.disabled).toBe(true);
+    const input = document.body.querySelector<HTMLInputElement>("input[type=password]")!;
+    input.value = "password123";
+    input.dispatchEvent(new Event("input"));
+    await flushPromises();
+    expect(calls(spy, "DELETE", /\/api\/me$/)).toHaveLength(0);
+    submit.click();
+    await flushPromises();
+    const sent = calls(spy, "DELETE", /\/api\/me$/);
+    expect(sent).toHaveLength(1);
+    expect(await sent[0]!.json()).toEqual({ password: "password123" });
   });
 });
