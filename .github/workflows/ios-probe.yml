@@ -44,7 +44,7 @@ jobs:
           brew install cliclick >/dev/null 2>&1
           MOCK_PORT=3311 node web/mock/server.mjs > "$RUNNER_TEMP/mock.log" 2>&1 &
           node .github/tmp/mock-shim.mjs 3400 3311 > "$RUNNER_TEMP/shim.log" 2>&1 &
-          .github/tmp/ios-regression.sh "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app" "$RUNNER_TEMP/shots"
+          SHIM_LOG="$RUNNER_TEMP/shim.log" .github/tmp/ios-regression.sh "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app" "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -52,3 +52,4 @@ jobs:
           path: |
             ${{ runner.temp }}/shots
             ${{ runner.temp }}/*.log
+            ${{ runner.temp }}/shim.log

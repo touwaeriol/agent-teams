@@ -40,7 +40,9 @@ xcrun simctl launch "$udid" ai.prophey.agentteams; sleep 10
 shot connect-keyboard
 geom "$out/01-connect-keyboard.png"
 typ "http://127.0.0.1:3400"; shot connect-typed
-key return 8; shot login
+tap 201 423 2
+for i in $(seq 30); do grep -q 'GET /api/me' "$SHIM_LOG" && break; [ "$i" = 10 ] && key return; sleep 1; done
+sleep 6; shot projects
 # Whole page must not move (#134): drag the header down and the tab bar up.
 drag 200 140 520 bounce-down
 drag 200 800 420 bounce-up
