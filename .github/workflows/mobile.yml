@@ -19,7 +19,7 @@ name: Mobile
 
 on:
   push:
-    branches: [main, thread/139/agent/a1]   # automatic builds on main only; other branches via Run workflow
+    branches: [main]   # automatic builds on main only; other branches via Run workflow
     paths: ['mobile/**', 'clients/**', '.github/workflows/mobile.yml']   # not applied to tag pushes
     tags: ['mobile-v*']
   workflow_dispatch:
