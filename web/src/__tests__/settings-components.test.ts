@@ -682,6 +682,11 @@ describe("Project models", () => {
     await w.get("form").trigger("submit");
     await flushPromises();
   };
+  /** Submits and returns the n-th POST /api/projects body. */
+  const submitted = async (w: ReturnType<typeof mountWith>, spy: Parameters<typeof calls>[0], n = 0) => {
+    await submit(w);
+    return (await calls(spy, "POST", /\/api\/projects$/)[n]!.json()) as Record<string, unknown>;
+  };
 
   it("new project: follows the roles by default and sends empty model fields", async () => {
     const { w, spy } = await mountNew(withCodex);
@@ -691,6 +696,20 @@ describe("Project models", () => {
     await submit(w);
     const body = (await calls(spy, "POST", /\/api\/projects$/)[0]!.json()) as Record<string, unknown>;
     expect([body.coordinator_model, body.thread_model, body.thread_codex_model]).toEqual(["", "", ""]);
+  }, 15000);
+
+  it("new project: 统筹启动方案 sends the picked coordinator agent; the 统筹 field types its runtime's model", async () => {
+    const agents = [{ id: "c1", runtime: "claude", model: "", enabled: true }, { id: "c2", runtime: "codex", model: "gpt-5.5", enabled: false }];
+    const { w, spy } = await mountNew([{ ...teamRoles[0], agents }, ...teamRoles.slice(1)]);
+    expect((await submitted(w, spy)).coordinator_agent).toBeUndefined();
+    await w.get("[data-testid=start-agent] .el-select__wrapper").trigger("click");
+    await flushPromises();
+    [...document.body.querySelectorAll<HTMLElement>(".el-select-dropdown__item")].find((o) => o.textContent === "Codex · gpt-5.5 · 已停用")!.click();
+    await flushPromises();
+    await w.get("[data-testid=new-project-models]").findAll("button").find((b) => b.text() === "按类型指定")!.trigger("click");
+    await typeIn(w, "统筹", "gpt-y");
+    const body = await submitted(w, spy, 1);
+    expect([body.coordinator_agent, body.coordinator_model]).toEqual(["c2", "gpt-y"]);
   }, 15000);
 
   it("new project: types models for the coordinator and each thread type and sends them", async () => {

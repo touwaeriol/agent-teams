@@ -6,6 +6,7 @@
 // api.md until the orchestration routes land in openapi.json; when they do,
 // replace each hand-written type with the generated one in this file only.
 import type { ForwardedFrom } from "@/lib/forward";
+import type { SwitchedMeta } from "@/lib/modelSwitch";
 import type { ServerText } from "@/i18n";
 import type { Runtime } from "@/lib/runtimes";
 import type { components } from "./schema";
@@ -357,8 +358,8 @@ export interface MessageView {
   id: string;
   role: "user" | "leader" | "employee" | "system" | "error";
   author: string;
-  /** chat / note / interrupt / event (a system event, meta.event), or a chat card: todos, plan, artifact, resumed, image (screenshots an employee uploaded), relay (a message between threads or with the coordinator). */
-  kind: "chat" | "note" | "interrupt" | "event" | "todos" | "plan" | "artifact" | "resumed" | "image" | "relay";
+  /** chat / note / interrupt / event (a system event, meta.event), or a chat card: todos, plan, artifact, resumed, model_switched (#143), image (screenshots an employee uploaded), relay (a message between threads or with the coordinator). */
+  kind: "chat" | "note" | "interrupt" | "event" | "todos" | "plan" | "artifact" | "resumed" | "model_switched" | "image" | "relay";
   content: string;
   meta: {
     thread_no?: number;
@@ -376,6 +377,8 @@ export interface MessageView {
     refs?: MessageRefChip[];
     /** Chat cards: who the card is about. */
     employee?: string;
+    /** kind=model_switched: the lead's / coordinator's model before and after, and how (live: same session; handoff: new session with the transcript). */
+    model_switch?: SwitchedMeta;
     todos?: TodoItem[];
     deliverable?: { id: string; kind: string; title: string; url: string; hosted?: boolean; entry?: string; render?: string; version?: number };
     /** A copy in a thread chat of the user's project-chat message (forwarded). */
