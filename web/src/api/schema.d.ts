@@ -564,7 +564,7 @@ export interface paths {
         };
         /** The model of the conversation's employee (and of the thread's employees) */
         get: operations["conversation-model"];
-        /** Switch the lead or coordinator to an agent of its role and a model (scope lead, for its current session), or the thread's members' model (scope thread). Same runtime: the running session switches; another runtime: a new session takes over with the old transcript */
+        /** Switch the lead or coordinator to an agent of its role and a model (scope lead, kept until the next switch; the coordinator's is the project's coordinator_pick), or the thread's members' model (scope thread). Same runtime: the running session switches; another runtime: a new session takes over with the old transcript; no session: the next one opens with it */
         put: operations["set-conversation-model"];
         post?: never;
         delete?: never;
@@ -3157,6 +3157,17 @@ export interface components {
             attachments?: string[] | null;
             content: string;
         };
+        AgentPick: {
+            /** @description An agent of the role (its id, or a runtime: its first agent), disabled ones included; '' (leads only) = auto, the role's enabled agents by load */
+            agent: string;
+            /**
+             * @description '' = the role's effort
+             * @enum {string}
+             */
+            effort: "" | "low" | "medium" | "high" | "xhigh" | "max";
+            /** @description '' = the agent's model, then the built-in default; must be empty with an auto agent */
+            model: string;
+        };
         AgentRef: {
             id: string;
             /** @description The agent's configured model ('' = the project setting, then the built-in default) */
@@ -3677,10 +3688,12 @@ export interface components {
             since: string;
         };
         ConversationModel: {
-            /** @description The agent the employee runs on (the old one while a switch waits) */
+            /** @description The agent the employee runs on, or opens its next session on (the old one only while switch_pending) */
             agent: components["schemas"]["AgentRef"];
             /** @description The role's agents, disabled ones included */
             choices: components["schemas"]["AgentChoiceView"][] | null;
+            /** @description The effort it runs with ('' = the runtime's default) */
+            effort: string;
             employee: string;
             /** @description What the employee would run without the user's pick: the lead or coordinator on its role's default agent without a switch */
             inherited: string;
@@ -3688,17 +3701,22 @@ export interface components {
             live: boolean;
             /** @description Thread: every employee of the thread (lead first) */
             members: components["schemas"]["MemberModel"][] | null;
-            /** @description What the employee runs (or opens its next session with): its switch, else project setting → role → built-in default; while a switch to another runtime waits, the old session's */
+            /** @description What the employee runs (or opens its next session with): its switch or pick, else its role's, else the built-in default; while a switch to another runtime waits for the running session, the old session's */
             model: string;
             /** @description The model the switch picked ('' = the agent's or not switched) */
             override: string;
-            /** @description Switched by the user for its current session (else its role's default) */
+            /** @description On a chosen agent (the coordinator always: the project's; a lead: switched in its thread or given the project's lead_pick), else its role's agents by load */
             pinned: boolean;
             runtime: string;
             /** @enum {string} */
             scope: "coordinator" | "thread";
             /** @description The model the live session reported for its last turn ('' = no live session or no turn yet) */
             session: string;
+            /**
+             * @description Where the choice comes from: project (the coordinator: the project's coordinator_pick), thread (a lead with its own choice), auto (a lead on its role's enabled agents by load)
+             * @enum {string}
+             */
+            source: "project" | "thread" | "auto";
             /** @description A switch to another runtime waiting for the running turn or for the old transcript (null: none) */
             switch_pending: components["schemas"]["SwitchPendingView"] | null;
         };
@@ -4972,6 +4990,14 @@ export interface components {
             status?: "paused" | "running" | "archived";
             title?: string;
         };
+        PickInput: {
+            /** @description An agent of the role (its id, or a runtime: its first agent), disabled ones included; '' (leads only) = auto, the role's enabled agents by load */
+            agent?: string;
+            /** @description '' = the role's effort; low | medium | high | xhigh | max */
+            effort?: string;
+            /** @description '' = the agent's model, then the built-in default; must be empty with an auto agent */
+            model?: string;
+        };
         PostMessageInputBody: {
             /** @description Attachment ids (any type) from POST /api/projects/{pid}/uploads or /attachments, in order (at most 20) */
             attachments?: string[] | null;
@@ -5034,14 +5060,24 @@ export interface components {
             auto_approve?: boolean;
             /** @description 项目指令 */
             context?: string;
-            /** @description Agent of the coordinator's first session: an agent of the coordinator role (its id, or a runtime), disabled ones included; its model is the agent's. Not in the role: 422 */
+            /**
+             * @deprecated
+             * @description coordinator_pick.agent
+             */
             coordinator_agent?: string;
-            /** @description Model of the coordinator; '' = the coordinator role's model */
+            /**
+             * @deprecated
+             * @description coordinator_pick.model
+             */
             coordinator_model?: string;
+            /** @description The coordinator's agent, model and effort; agent omitted = the coordinator role's first enabled agent. Not in the role: 422 */
+            coordinator_pick?: components["schemas"]["PickInput"];
             delivery?: components["schemas"]["DeliveryPatch"];
             description?: string;
             /** @description Delivered to the project coordinator */
             first_message?: string;
+            /** @description What new threads' leads start on; omitted = auto */
+            lead_pick?: components["schemas"]["PickInput"];
             /**
              * @description Default pr
              * @enum {string}
@@ -5049,9 +5085,15 @@ export interface components {
             merge_policy?: "pr" | "auto" | "manual";
             name: string;
             repos?: components["schemas"]["RepoRef"][] | null;
-            /** @description Codex model of Codex leads and members; '' = each role's model */
+            /**
+             * @deprecated
+             * @description lead_pick: the lead role's first Codex agent with this model
+             */
             thread_codex_model?: string;
-            /** @description Claude model of Claude leads and members; '' = each role's model */
+            /**
+             * @deprecated
+             * @description lead_pick: the lead role's first Claude agent with this model
+             */
             thread_model?: string;
             /** @enum {string} */
             work_mode?: "worktree" | "clone";
@@ -5086,12 +5128,19 @@ export interface components {
             auto_resume?: boolean;
             /** @description 项目指令 */
             context?: string;
-            /** @description Model of the coordinator; '' = the coordinator role's model */
+            /**
+             * @deprecated
+             * @description coordinator_pick.model (an agent that runs it)
+             */
             coordinator_model?: string;
+            /** @description Switches the coordinator to it at once, as its model menu does (a running session of the same runtime switches; another runtime takes over with the old transcript after the running turn). Not in the role, or a model its runtime cannot run: 422 */
+            coordinator_pick?: components["schemas"]["PickInput"];
             delivery?: components["schemas"]["DeliveryPatch"];
             description?: string;
             /** @description '' = initial; an emoji; or color:#RRGGBB */
             icon?: string;
+            /** @description What new threads' leads start on (running threads keep theirs) */
+            lead_pick?: components["schemas"]["PickInput"];
             /** @enum {string} */
             merge_policy?: "pr" | "auto" | "manual";
             name?: string;
@@ -5100,11 +5149,20 @@ export interface components {
             pinned?: boolean;
             /** @description Replaces the bound repositories (order kept); [] unbinds all */
             repos?: components["schemas"]["RepoRef"][];
-            /** @description Codex model of Codex leads and members; '' = each role's model */
+            /**
+             * @deprecated
+             * @description lead_pick: the lead role's first Codex agent with this model ('' = auto when the pick is a Codex agent)
+             */
             thread_codex_model?: string;
-            /** @description '' | low | medium | high | xhigh | max */
+            /**
+             * @deprecated
+             * @description lead_pick.effort
+             */
             thread_effort?: string;
-            /** @description Claude model of Claude leads and members; '' = each role's model */
+            /**
+             * @deprecated
+             * @description lead_pick: the lead role's first Claude agent with this model ('' = auto when the pick is a Claude agent)
+             */
             thread_model?: string;
             /** @enum {string} */
             work_mode?: "worktree" | "clone";
@@ -5137,8 +5195,8 @@ export interface components {
             auto_resume: boolean;
             /** @description 项目指令: the owner's instructions (like CLAUDE.md), read by every session */
             context: string;
-            /** @description Model of the coordinator; '' = the coordinator role's model */
-            coordinator_model: string;
+            /** @description The coordinator's agent, model and effort (switching it in its conversation changes this) */
+            coordinator_pick: components["schemas"]["AgentPick"];
             /** Format: date-time */
             created_at: string;
             delivery: components["schemas"]["Delivery"];
@@ -5151,6 +5209,8 @@ export interface components {
              * @enum {string}
              */
             kind: "project" | "session";
+            /** @description The agent, model and effort new threads' leads start on (agent '' = auto: the lead role's enabled agents by load) */
+            lead_pick: components["schemas"]["AgentPick"];
             /**
              * @description How a thread with PRs ends: pr = done once the checks pass, the PRs stay open for a person to merge; auto = merged into the base once the checks pass; manual = the user accepts
              * @enum {string}
@@ -5168,12 +5228,6 @@ export interface components {
              * @description The user's manual order (ascending, after pinned DESC): new projects come first, only PUT /api/projects/order changes it, activity never does
              */
             sort_order: number;
-            /** @description Codex model of Codex leads and members; '' = each role's model */
-            thread_codex_model: string;
-            /** @description '' = each role's effort; low | medium | high | xhigh | max */
-            thread_effort: string;
-            /** @description Claude model of Claude leads and members; '' = each role's model */
-            thread_model: string;
             /** Format: int64 */
             threads_active: number;
             /**
@@ -5899,9 +5953,14 @@ export interface components {
         SetModelInputBody: {
             /** @description Lead scope: an agent of the lead / coordinator role (its id, or a runtime: its first agent), disabled ones included; omitted = the agent it runs on. Not in the role: 422 agent_not_in_role */
             agent?: string;
+            /**
+             * @description Lead scope: the effort ('' = the role's); omitted keeps the current one
+             * @enum {string}
+             */
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | "";
             /** @description Model id; '' goes back to the project / role setting (lead scope: the agent's model) */
             model: string;
-            /** @description Lead scope: back to the role's default (first enabled agent, its model); agent and model are ignored */
+            /** @description Lead scope: a lead goes back to the project's lead_pick (auto: its role's enabled agents by load); agent, model and effort are ignored. The coordinator always runs a chosen agent: 422 coordinator_reset */
             reset?: boolean;
             /**
              * @description thread: every member of the thread with the lead's runtime (the lead keeps its model; refused in the coordinator conversation). lead: the conversation's lead or coordinator switches (its current session only) to agent and model; a session (普通会话) is refused (409 model_fixed)
