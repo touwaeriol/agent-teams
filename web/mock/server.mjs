@@ -86,11 +86,12 @@ async function setConversationModel(req, res, cid) {
   if (b.reset) {
     delete pins[cid];
     delete switchWaits[cid];
+    const def = conversationModel(cid);
     emit("conversation_model", { conversation_id: cid }, pid);
-    return json(res, 200, { applied: [], skipped: [] });
+    return json(res, 200, { applied: [], skipped: [], switch: { from_runtime: before.runtime, to_runtime: def.runtime, how: def.runtime === before.runtime ? "live" : "handoff" } });
   }
   const to = agentChoices(tier).find((c) => c.id === b.agent);
-  if (!to) return json(res, 422, { detail: `岗位里没有这个方案：${b.agent}`, code: "invalid", field: "agent" });
+  if (!to) return fail(res, 422, "岗位里没有这个方案：只能选组长 / 统筹岗位里配置过的方案", "agent_not_in_role");
   const from = { runtime: before.runtime, model: before.model };
   const done = (how) => {
     delete switchWaits[cid];
@@ -982,6 +983,8 @@ routes.push(...serverRoutes(state, { json, fail, body, roles: () => state.roles,
 // session has nothing to answer: their switches are in force at once (no pending), as on the server.
 /** A role's runtimes (agents), its first first; the model of one of them (server Role.RuntimeList / ModelFor). */
 const roleRuntimes = (r) => (r.runtimes?.length ? r.runtimes : [r.runtime ?? "claude"]);
+/** session-options: a lead / coordinator role offers every agent's runtime (disabled ones too) for its switch menu. */
+const optionRuntimes = (r) => (r.tier === "member" ? roleRuntimes(r) : [...new Set([...roleRuntimes(r), ...(r.agents ?? []).map((a) => a.runtime)])]);
 const roleModel = (r, runtime) => (runtime === roleRuntimes(r)[0] ? r.model : (r.models?.[runtime] ?? ""));
 const sessionThread = (pid) => state.sessionThreads.find((t) => t.project_id === pid);
 const sessionPending = {};
@@ -1059,7 +1062,7 @@ routes.push(
     const r = state.roles.find((x) => x.role === url.searchParams.get("role"));
     if (!r) return fail(res, 404, "没有这个岗位", "not_found");
     const runtime = url.searchParams.get("runtime") || roleRuntimes(r)[0];
-    if (!roleRuntimes(r).includes(runtime)) return json(res, 422, { detail: `这个岗位没有配置这个 agent：${runtime}`, code: "invalid", field: "runtime" });
+    if (!optionRuntimes(r).includes(runtime)) return json(res, 422, { detail: `这个岗位没有配置这个 agent：${runtime}`, code: "invalid", field: "runtime" });
     const rt = state.sessionRuntimes[runtime] ?? state.sessionRuntimes.claude;
     const model = url.searchParams.get("model") || roleModel(r, runtime) || (rt.models.find((x) => x.default)?.id ?? "");
     const menus = controlsMenus(runtime, model);

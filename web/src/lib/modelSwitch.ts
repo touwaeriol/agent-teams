@@ -10,28 +10,18 @@ import { runtimeLabel } from "@/lib/runtimes";
 type S = components["schemas"];
 
 /** One agent of the role: GET /model choices[] (ready = an online node with the runtime logged in). */
-export interface AgentChoice {
-  id: string;
-  runtime: string;
-  model: string;
-  enabled: boolean;
-  ready: boolean;
-  reason: string;
-}
-export type AgentRef = Pick<AgentChoice, "id" | "runtime" | "model">;
-export interface SwitchPending extends Omit<AgentRef, "id"> {
-  agent: string;
-  since: string;
-}
-/** GET /api/conversations/{cid}/model with the #143 fields (optional until the server sends them). */
-export type ModelState = S["ConversationModel"] & {
+export type AgentChoice = S["AgentChoiceView"];
+export type AgentRef = S["AgentRef"];
+export type SwitchPending = S["SwitchPendingView"];
+/** GET /api/conversations/{cid}/model; the #143 fields stay optional for older servers (switch_pending is null when none). */
+export type ModelState = Omit<S["ConversationModel"], "agent" | "pinned" | "switch_pending" | "choices"> & {
   agent?: AgentRef | null;
   pinned?: boolean;
   switch_pending?: SwitchPending | null;
   choices?: AgentChoice[] | null;
 };
-export type When = "after_turn" | "now";
-export type SwitchHow = "live" | "handoff" | "after_turn" | "next_open";
+export type When = S["SetModelInputBody"]["when"];
+export type SwitchHow = S["ModelSwitch"]["how"];
 /** PUT /api/conversations/{cid}/model (the coordinator's conversation uses scope lead too). */
 export interface SwitchBody {
   scope: "lead";
@@ -40,7 +30,7 @@ export interface SwitchBody {
   reset?: boolean;
   when?: When;
 }
-export type SwitchResult = S["ModelResult"] & { switch?: { from_runtime: string; to_runtime: string; how: SwitchHow } };
+export type SwitchResult = S["ModelResult"];
 
 /** "Opus 5.5 · Claude Code"; an empty model (the CLI picks) shows the runtime alone. */
 export const agentText = (runtime: string, model: string) => (model ? `${modelName(model)} · ${runtimeLabel(runtime)}` : runtimeLabel(runtime));
