@@ -334,6 +334,7 @@ describe("Team · commands and models", () => {
 });
 
 describe("Team · role model field", () => {
+  const nodes = [{ id: "n1", name: "n1", online: true, isolation: "agent_user", clis: [] }];
   const roles = () => [
     { ...newRole([], "#111"), id: "r0", tier: "coordinator" as const, role: "coordinator", title: "项目统筹", sort: 0 },
     { ...newRole([], "#222"), id: "r1", tier: "lead" as const, role: "lead", title: "组长", model: "claude-lead-x", sort: 1 },
@@ -344,7 +345,8 @@ describe("Team · role model field", () => {
     const spy = api([
       ["GET", /\/api\/roles$/, { roles: roles(), warnings: [] }],
       ["PUT", /\/api\/roles$/, { roles: [], warnings: [] }],
-      ["GET", /\/api\/(skills|plugins|nodes|roles\/presets)$/, {}],
+      ["GET", /\/api\/nodes$/, nodes],
+      ["GET", /\/api\/(skills|plugins|roles\/presets)$/, {}],
     ]);
     const w = mountWith(Team);
     await flushPromises();
@@ -458,7 +460,7 @@ describe("Team · role model field", () => {
       const req = input as Request;
       const path = new URL(req.url).pathname;
       if (req.method === "PUT") return new Response(JSON.stringify(problem), { status: 422, headers: { "Content-Type": "application/json" } });
-      const body = path === "/api/roles" ? { roles: roles(), warnings: [] } : ["/api/servers", "/api/nodes"].includes(path) ? [] : {};
+      const body = path === "/api/roles" ? { roles: roles(), warnings: [] } : path === "/api/nodes" ? nodes : path === "/api/servers" ? [] : {};
       return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
     });
     const w = mountWith(Team);
@@ -490,7 +492,7 @@ describe("Team · role model field", () => {
       const req = input as Request;
       const path = new URL(req.url).pathname;
       if (req.method === "PUT" && path === "/api/roles") current = [first, second][puts++];
-      const body = path === "/api/roles" ? current : ["/api/servers", "/api/nodes"].includes(path) ? [] : {};
+      const body = path === "/api/roles" ? current : path === "/api/nodes" ? nodes : path === "/api/servers" ? [] : {};
       return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
     });
     const w = mountWith(Team);

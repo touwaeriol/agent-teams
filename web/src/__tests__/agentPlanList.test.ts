@@ -16,9 +16,10 @@ const agents: RoleAgent[] = [
 ];
 const role = (tier: RoleView["tier"]): RoleView => ({ ...newRole([], "#111"), tier, role: tier, agents });
 
-function mountList(tier: RoleView["tier"]) {
-  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify([{ id: "n1", name: "n1", online: true, isolation: "agent_user", clis: [] }]), { status: 200, headers: { "Content-Type": "application/json" } }));
-  return mount(AgentPlanList, { props: { role: role(tier) }, global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }], ElementPlus] as never[] }, attachTo: document.body });
+const NODES = [{ id: "n1", name: "n1", online: true, isolation: "agent_user", clis: [] }];
+function mountList(tier: RoleView["tier"], nodes: object[] = NODES, r: RoleView = role(tier)) {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify(nodes), { status: 200, headers: { "Content-Type": "application/json" } }));
+  return mount(AgentPlanList, { props: { role: r }, global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }], ElementPlus] as never[] }, attachTo: document.body });
 }
 /** jsdom has no PointerEvent: a MouseEvent of the same name with the pointer fields. */
 const pointer = (target: EventTarget, type: string, y: number) =>
@@ -79,5 +80,34 @@ describe("AgentPlanList", () => {
     await flushPromises();
     expect(dev.get("[data-agent-order-note]").text()).toBe("新会话按用量和会话数在各方案间分摊，顺序只用于显示");
     expect(dev.find("[data-agent-default]").exists()).toBe(false);
+  });
+
+  it("adds a row on a runtime some node can run; none: the button is off and says why", async () => {
+    const one = [agents[0]!];
+    const plain = [{ id: "n1", name: "n1", online: true, isolation: "none", clis: [] }];
+    const w = mountList("member", plain, { ...role("member"), agents: one });
+    await flushPromises();
+    const add = w.findAll("button").find((b) => b.text().includes("添加方案"))!;
+    await add.trigger("click");
+    expect((w.emitted("change")!.at(-1)![0] as RoleAgent[]).at(-1)?.runtime).toBe("claude");
+    w.unmount();
+    const off = mountList("member", [{ ...plain[0], online: false }], { ...role("member"), agents: one });
+    await flushPromises();
+    expect(off.findAll("button").find((b) => b.text().includes("添加方案"))!.attributes("disabled")).toBeDefined();
+    expect(off.get("[data-agent-no-node]").text()).toBe("没有可用节点，先让节点上线并安装、登录 agent");
+  });
+
+  it("disables a runtime no node can run, keeping the row's own choice", async () => {
+    const plain = [{ id: "n1", name: "n1", online: true, isolation: "none", clis: [] }];
+    const w = mountList("member", plain, { ...role("member"), agents: [agents[1]!] });
+    await flushPromises();
+    await w.get(".el-select").trigger("click");
+    await flushPromises();
+    const opts = [...document.body.querySelectorAll(".el-select-dropdown__item")].map((o) => [o.textContent?.trim(), o.classList.contains("is-disabled")]);
+    expect(opts).toEqual([
+      ["Claude Code", false],
+      ["Codex没有可用节点", false], // the row's own runtime stays selectable
+      ["Antigravity没有可用节点", true],
+    ]);
   });
 });

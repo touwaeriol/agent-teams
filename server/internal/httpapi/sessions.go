@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -155,40 +156,60 @@ func (s *Server) sessionStart(ctx context.Context, userID string, b SessionInput
 		Effort: strings.TrimSpace(b.Effort), NodeID: b.NodeID, Branch: strings.TrimSpace(b.Branch)}, nil
 }
 
-// nodeCannotRun says why a session of runtime cannot run on the node the user picked ("" when it
-// can): a runtime that needs an isolated node on one that is not, or a daemon that reports its CLIs
+// nodeCannotRun says why a session of runtime cannot run on the node the user picked (nil when it
+// can): see runtimeProblem.
+func (s *Server) nodeCannotRun(ctx context.Context, n store.Node, runtime string) (*msg.Text, error) {
+	rows, err := s.store.NodeRuntimes(ctx, []string{n.ID})
+	if err != nil {
+		return nil, err
+	}
+	return runtimeProblem(n, rows[n.ID], runtime), nil
+}
+
+// runtimeProblem says why runtime cannot run on node n whose CLI report is clis (nil when it can): a
+// runtime that needs an isolated node on one that is not, or a daemon that reports its CLIs
 // (at_node_runtimes) without that one installed and logged in. A daemon that never reported is
 // not judged (the session waits for it as before).
-func (s *Server) nodeCannotRun(ctx context.Context, n store.Node, runtime string) (*msg.Text, error) {
+func runtimeProblem(n store.Node, clis []store.NodeRuntime, runtime string) *msg.Text {
 	rt := runtimes.Of(runtime)
-	why := func(key string) (*msg.Text, error) {
+	why := func(key string) *msg.Text {
 		m := msg.T(key, "node", n.Name, "runtime", rt.Title)
-		return &m, nil
+		return &m
 	}
 	if !runtimes.RunsOn(rt.ID, n.Isolated, n.Isolation) {
 		return why("节点 {node} 没有隔离运行，不能跑 {runtime}")
 	}
-	rows, err := s.store.NodeRuntimes(ctx, []string{n.ID})
-	if err != nil || len(rows[n.ID]) == 0 {
+	if len(clis) == 0 {
+		return nil
+	}
+	i := slices.IndexFunc(clis, func(r store.NodeRuntime) bool { return r.Runtime == rt.ID })
+	if i < 0 {
+		return why("节点 {node} 上没有检测到 {runtime}")
+	}
+	switch r := clis[i]; {
+	case !r.Installed:
+		return why("节点 {node} 上没有安装 {runtime}")
+	case r.Expired:
+		return why("节点 {node} 上 {runtime} 的登录已过期")
+	case r.Outdated():
+		return why("节点 {node} 上 {runtime} 的版本过低，需要升级")
+	case !r.Ready(time.Now()):
+		return why("节点 {node} 上 {runtime} 没有登录")
+	}
+	return nil
+}
+
+// canRun reports, for the user's nodes, whether a node can run a runtime now: online and no
+// runtimeProblem (the Team page's agentReadiness judges the same).
+func (s *Server) canRun(ctx context.Context, nodes map[string]store.Node) (func(nodeID, runtime string) bool, error) {
+	rows, err := s.store.NodeRuntimes(ctx, slices.Collect(maps.Keys(nodes)))
+	if err != nil {
 		return nil, err
 	}
-	for _, r := range rows[n.ID] {
-		if r.Runtime != rt.ID {
-			continue
-		}
-		switch {
-		case !r.Installed:
-			return why("节点 {node} 上没有安装 {runtime}")
-		case r.Expired:
-			return why("节点 {node} 上 {runtime} 的登录已过期")
-		case r.Outdated():
-			return why("节点 {node} 上 {runtime} 的版本过低，需要升级")
-		case !r.Ready(time.Now()):
-			return why("节点 {node} 上 {runtime} 没有登录")
-		}
-		return nil, nil
-	}
-	return why("节点 {node} 上没有检测到 {runtime}")
+	return func(id, rt string) bool {
+		n, ok := nodes[id]
+		return ok && s.nodes.Status(id).Online && runtimeProblem(n, rows[id], rt) == nil
+	}, nil
 }
 
 // checkSessionControls refuses a mode the session's runtime does not have, bypass on an ask role and
