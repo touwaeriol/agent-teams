@@ -162,21 +162,12 @@ func TestRoleModelReachesFixed(t *testing.T) {
 
 // TestModelCommand: /model in a thread (scope thread) changes the thread's members with the
 // lead's runtime (none since sub-agents: a run's model is fixed by its spawn); the lead keeps its
-// model and is listed as skipped. The lead scope and the coordinator chat are refused (409 model_fixed):
-// their models are set in the role or the project settings. A turn_ended model shows as the session's model.
+// model and is listed as skipped. The coordinator chat has no thread scope (422); the lead scope
+// switches the lead or coordinator (model_switch_test.go). A turn_ended model shows as the session's model.
 func TestModelCommand(t *testing.T) {
 	tm := startTeam(t)
 	b := tm.b
 	conv := "/api/conversations/" + tm.thread.ID + "/model"
-	refused := func(path string, body map[string]any) {
-		t.Helper()
-		code, raw := b.do("PUT", path, body)
-		if code != 409 || !strings.Contains(string(raw), "统筹和组长不能用 /model 切换模型，请在岗位配置或项目设置里改") || !strings.Contains(string(raw), "model_fixed") {
-			t.Fatalf("PUT %s %v = %d %s", path, body, code, raw)
-		}
-	}
-	refused(conv, map[string]any{"model": "claude-sonnet-x"})
-	refused(conv, map[string]any{"model": "claude-sonnet-x", "scope": "lead"})
 
 	var res orchestrator.ModelResult
 	b.must(200, "PUT", conv, map[string]any{"model": "claude-haiku-y", "scope": "thread"}, &res)
@@ -212,8 +203,7 @@ func TestModelCommand(t *testing.T) {
 	}
 	b.must(200, "GET", "/api/projects/"+tm.projectID+"/coordinator", nil, &coord)
 	coordConv := "/api/conversations/" + coord.ConversationID + "/model"
-	refused(coordConv, map[string]any{"model": "claude-sonnet-x"})
-	refused(coordConv, map[string]any{"model": "claude-sonnet-x", "scope": "thread"})
+	b.must(422, "PUT", coordConv, map[string]any{"model": "claude-sonnet-x", "scope": "thread"}, nil)
 	b.must(200, "GET", coordConv, nil, &cm)
 	if cm.Scope != "coordinator" || cm.Model != "claude-opus-5-5" || cm.Override != "" || cm.Inherited != "claude-opus-5-5" || len(cm.Members) != 0 {
 		t.Fatalf("coordinator model: %+v", cm)
