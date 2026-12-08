@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 新建项目: name, 项目指令 (context), repositories, work mode, the per-thread team from the role templates,
-// the project's models (跟随岗位配置 unless set: the coordinator, the threads per type) and an optional first message for the coordinator.
+// the project's models (跟随岗位配置 unless set: the coordinator, the threads per type), the coordinator's 启动方案 (#143: a role agent,
+// sent as coordinator_agent; its model is the 统筹 field, coordinator_model) and an optional first message for the coordinator.
 import { $t } from "@/i18n";
 import { computed, ref } from "vue";
 import { RouterLink, useRouter } from "vue-router";
@@ -15,6 +16,7 @@ import { reposPayload, type RepoRef } from "@/components/app/repo/repo";
 import { teamChips } from "@/components/app/roles";
 import { WORK_MODES } from "@/components/app/workModes";
 import ModelPicker from "@/components/app/models/ModelPicker.vue";
+import StartAgentPicker from "@/components/app/models/StartAgentPicker.vue";
 import Field from "@/components/common/Field.vue";
 import Spinner from "@/components/common/Spinner.vue";
 import { MODEL_FORMAT_HINT, offersCodex, projectModelStatus, validModel, type ProjectField, type Runtime } from "@/lib/models";
@@ -34,16 +36,22 @@ const first = ref("");
 const NONE = { coordinator_model: "", thread_model: "", thread_codex_model: "" };
 const picked = ref({ ...NONE });
 const pickModels = ref(false);
+/** 统筹启动方案: a coordinator role agent ("" = automatic). */
+const coordinatorAgent = ref("");
 const MODEL_FIELDS: { key: keyof typeof NONE; runtime: Runtime; field: ProjectField; label: string }[] = [
   { key: "coordinator_model", runtime: "claude", field: "coordinator", label: $t("统筹") },
   { key: "thread_model", runtime: "claude", field: "claude", label: $t("讨论串 · Claude Code") },
   { key: "thread_codex_model", runtime: "codex", field: "codex", label: $t("讨论串 · Codex") },
 ];
 const roleList = computed(() => roles.data.value?.roles ?? []);
-const modelFields = computed(() => MODEL_FIELDS.filter((f) => f.runtime !== "codex" || offersCodex(roleList.value, picked.value.thread_codex_model)));
+const coordinatorRuntime = computed(() => (roleList.value.find((r) => r.tier === "coordinator")?.agents?.find((a) => a.id === coordinatorAgent.value)?.runtime ?? "claude") as Runtime);
+const modelFields = computed(() =>
+  MODEL_FIELDS.filter((f) => f.runtime !== "codex" || offersCodex(roleList.value, picked.value.thread_codex_model)).map((f) => (f.field === "coordinator" ? { ...f, runtime: coordinatorRuntime.value } : f)),
+);
 const statusOf = (f: (typeof MODEL_FIELDS)[number]) => projectModelStatus(picked.value[f.key], roleList.value, f.field);
 function followRoles() {
   picked.value = { ...NONE };
+  coordinatorAgent.value = "";
   pickModels.value = false;
 }
 const create = useAction(
@@ -55,6 +63,7 @@ const create = useAction(
       first_message: first.value.trim() || undefined,
       repos: reposPayload(repos.value),
       ...picked.value,
+      ...(coordinatorAgent.value ? { coordinator_agent: coordinatorAgent.value } : {}),
     }),
   { invalidate: [keys.projects], success: (p) => $t("已创建项目「{name}」", { name: p.name }), onSuccess: (p) => void router.push(`/projects/${p.id}`) },
 );
@@ -116,6 +125,9 @@ const chips = computed(() => teamChips(roles.data.value?.roles ?? []));
           </template>
         </CardTitle>
         <p class="text-[13px] text-muted-foreground">{{ $t("默认跟随岗位配置（每个岗位用自己的模型）；指定后覆盖这个项目里统筹、或同类型的组长和成员的模型，可以直接输入模型 ID；之后可在项目设置里修改。") }}</p>
+        <Field :label="$t('统筹启动方案')" :hint="$t('只决定统筹的第一个会话用哪个方案，之后还能在统筹对话里切换；模型用「按类型指定」里的统筹，没指定就用方案默认。')">
+          <StartAgentPicker v-model:agent="coordinatorAgent" tier="coordinator" :label="$t('统筹启动方案')" agent-only />
+        </Field>
         <div v-if="pickModels" class="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
           <Field v-for="f in modelFields" :key="f.key" v-slot="{ id }" :label="f.label" :hint="statusOf(f)">
             <ModelPicker :id="id" v-model="picked[f.key]" live :runtime="f.runtime" :label="f.label" :placeholder="$t('跟随岗位配置')" class="at-select-36" />

@@ -40,6 +40,7 @@ export const PROJECT_EVENTS = [
   "ci",
   "memory",
   "session_controls",
+  "conversation_model",
   "node",
   "context",
   "schedule",
@@ -296,6 +297,11 @@ function onSessionControls(qc: QueryClient, pid: string, _d: { thread_id: string
   qc.invalidateQueries({ queryKey: keys.sessionControls(pid) });
 }
 
+/** A lead's or coordinator's model changed (a switch, its node's answer, a session that ended): refetch that conversation's model. */
+function onConversationModel(qc: QueryClient, _pid: string, d: { conversation_id?: string }) {
+  if (d?.conversation_id) qc.invalidateQueries({ queryKey: keys.conversationModel(d.conversation_id) });
+}
+
 type DeliverableList = { items?: DeliverableView[] | null };
 
 /** Hosted lone images: lists asked with no_images leave them out. */
@@ -417,6 +423,7 @@ const HANDLERS: Partial<Record<ProjectEventType, Handler>> = {
   ci: onCi,
   memory: onMemory,
   session_controls: onSessionControls,
+  conversation_model: onConversationModel,
   node: onNode,
   context: onContext,
   schedule: onSchedule,

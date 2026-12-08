@@ -2,6 +2,7 @@
 // Pages wrap them with `useAction` (mutations.ts) for toasts and cache refresh.
 import { client, unwrap } from "./client";
 import { attachmentsField } from "@/lib/images";
+import type { SwitchBody, SwitchResult } from "@/lib/modelSwitch";
 import type { components } from "./schema";
 import type { AdminSettings, AskChoice, GitCredentialView, GitRepoView, GitTestResult, NodeRecheck, ProjectServersView, RolesBody, RoleView, ServerView, UsageRefresh } from "./views";
 
@@ -77,6 +78,9 @@ export const schedules = {
 };
 
 export const conversations = {
+  /** The lead's / coordinator's model (#143): a role agent and model, or reset; the #143 fields are cast until the schema has them. */
+  setModel: (cid: string, body: SwitchBody) =>
+    unwrap(client.PUT("/api/conversations/{cid}/model", { params: { path: { cid } }, body: body as S["SetModelInputBody"] })) as Promise<SwitchResult>,
   /** key: the Idempotency-Key; a retry of a failed send passes the first attempt's key. */
   send: (cid: string, content: string, interrupt = false, attachments: string[] = [], refs: S["MessageRef"][] = [], key?: string) =>
     unwrap(
