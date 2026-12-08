@@ -359,6 +359,25 @@
 
 每个会话每轮结束约 3 秒后，守护进程重新读一遍它的转录（不调用模型，不耗额度），整理出交接用的工作现场：最后一次的待办 / 计划、改过的文件、最近的命令、最近的往来（路径相对会话 cwd，≤ 24000 字符）。内容变了才发 `session.digest {session_id, open_gen, digest}`。控制台存到这个会话上（会话刚关闭也收）。以后对话没法 resume（完整迁移失败、换了节点、节点上的转录丢了）、走交接摘要时，控制台附上这个员工最新的一份，原节点离线也能用。
 
+### 4.12 会话记录转写（`hello.features` 含 `transcript`）
+
+组长 / 统筹跨 runtime 换方案时（Claude ↔ Codex ↔ Antigravity），新会话没法 resume 旧会话。控制台让旧会话所在的节点把 runtime 的会话记录抽成中性条目上传，自己渲染成新会话的第一条消息。旧会话可能已经关闭，只要记录文件还在就能转写。
+
+#### `session.transcript`（控制台 → 守护进程，可靠，键：`transcript_id`）
+
+```json
+{"transcript_id": "tr_01JD3V0000000000000000", "session_id": "s_01JD", "runtime": "codex",
+ "resume": {"codex_thread_id": "0199a1b2"}, "cwd": "projects/7a1c/threads/12/lead"}
+```
+
+守护进程按 `runtime` 读记录：Claude 是 `<配置目录>/projects/*/<sdk_session_id>.jsonl`，Codex 是 `$CODEX_HOME/sessions/**/rollout-…-<codex_thread_id>.jsonl`，Antigravity 用 ACP `session/load` 回放。转成中性条目（`TranscriptEntry`，JSONL 一行一条，按时间顺序），用节点令牌 `PUT <控制台>/nodes/transcripts/<transcript_id>` 上传（`X-Content-SHA256` 头 = 内容的 sha256），再回 `session.transcribed`。
+
+中性条目（字段 role、text、tool、input、output、ok、at，只有 role 必填）：`role` 是 `user` / `assistant` / `thinking` / `tool` / `compact`；`text` 在 user / assistant 是正文，thinking 是可读的思考摘要，compact 是压缩摘要；工具调用和它的结果合成一条 `tool` 条目（`tool` 名、`input`、`output`、`ok`）。不含签名和加密的 reasoning。
+
+#### `session.transcribed`（守护进程 → 控制台，可靠，键：`transcript_id`）
+
+成功 `session.transcribed {transcript_id, session_id, ok: true, size, sha256, entries}`，失败 `session.transcribed {transcript_id, session_id, ok: false, error}`（记录找不到、读取或上传失败……）。
+
 ## 5. 审批
 
 ### 5.1 `approval.request`（守护进程 → 控制台，可靠，键：`approval_id`）

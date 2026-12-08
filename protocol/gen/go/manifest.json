@@ -429,6 +429,24 @@
       "key": []
     },
     {
+      "type": "session.transcribed",
+      "name": "SessionTranscribed",
+      "direction": "node_to_console",
+      "reliable": true,
+      "key": [
+        "transcript_id"
+      ]
+    },
+    {
+      "type": "session.transcript",
+      "name": "SessionTranscript",
+      "direction": "console_to_node",
+      "reliable": true,
+      "key": [
+        "transcript_id"
+      ]
+    },
+    {
       "type": "session.watch",
       "name": "SessionWatch",
       "direction": "console_to_node",
@@ -1590,6 +1608,18 @@
             "description": "The user's own message (its [message_id: N]) this thread is opened for; it is shown with the brief and its images and files go to the lead. Default: the user's newest message delivered after your previous reply (none: no message is linked).",
             "type": "integer",
             "minimum": 1
+          },
+          "lead_agent": {
+            "description": "Which role agent the thread lead's first session starts with: a role agent id like codex-2, or a runtime (claude, codex, antigravity), as spawn_agent's runtime_agent. It must be an agent configured on the lead role (disabled ones count). Default: normal scheduling.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "lead_model": {
+            "description": "Model of the thread lead's first session; default: the chosen agent's.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
           }
         }
       }

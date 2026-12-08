@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/node/session.transcribed.json",
+  "title": "SessionTranscribed",
+  "description": "Result of session.transcript: the entries are uploaded (ok) or why not (error).",
+  "x-direction": "node_to_console",
+  "x-key": [
+    "transcript_id"
+  ],
+  "x-reliable": true,
+  "type": "object",
+  "required": [
+    "transcript_id",
+    "session_id",
+    "ok"
+  ],
+  "properties": {
+    "transcript_id": {
+      "$ref": "common.json#/$defs/TranscriptId"
+    },
+    "session_id": {
+      "$ref": "common.json#/$defs/SessionId"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "size": {
+      "description": "Uploaded JSONL bytes (ok).",
+      "type": "integer",
+      "minimum": 0
+    },
+    "sha256": {
+      "description": "Hex sha256 of the uploaded JSONL (ok).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "entries": {
+      "description": "Number of entries (lines) uploaded (ok).",
+      "type": "integer",
+      "minimum": 0
+    },
+    "error": {
+      "type": "string",
+      "maxLength": 2000
+    }
+  },
+  "if": {
+    "properties": {
+      "ok": {
+        "const": true
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "size",
+      "sha256",
+      "entries"
+    ]
+  },
+  "else": {
+    "required": [
+      "error"
+    ]
+  },
+  "$defs": {
+    "TranscriptEntry": {
+      "title": "TranscriptEntry",
+      "description": "One line of an uploaded transcript (JSONL, oldest first). No signatures or encrypted reasoning; a tool call and its result are one tool entry.",
+      "type": "object",
+      "required": [
+        "role"
+      ],
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": [
+            "user",
+            "assistant",
+            "thinking",
+            "tool",
+            "compact"
+          ]
+        },
+        "text": {
+          "description": "user / assistant: the message text; thinking: readable reasoning summary; compact: the compaction summary.",
+          "type": "string"
+        },
+        "tool": {
+          "description": "tool: the tool name.",
+          "type": "string"
+        },
+        "input": {
+          "description": "tool: the call's input (JSON or text).",
+          "type": "string"
+        },
+        "output": {
+          "description": "tool: the result text.",
+          "type": "string"
+        },
+        "ok": {
+          "description": "tool: false when the call failed.",
+          "type": "boolean"
+        },
+        "at": {
+          "$ref": "common.json#/$defs/Timestamp"
+        }
+      }
+    }
+  }
+}

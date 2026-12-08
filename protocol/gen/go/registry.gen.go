@@ -54,6 +54,8 @@ const (
 	TypeSessionSend           = "session.send"
 	TypeSessionSetMode        = "session.set_mode"
 	TypeSessionState          = "session.state"
+	TypeSessionTranscribed    = "session.transcribed"
+	TypeSessionTranscript     = "session.transcript"
 	TypeSessionWatch          = "session.watch"
 	TypeSessionsReport        = "sessions.report"
 	TypeSshCertRequest        = "ssh.cert_request"
@@ -118,6 +120,8 @@ var Messages = map[string]MessageMeta{
 	TypeSessionSend:           {Direction: ConsoleToNode, Reliable: true, Key: []string{"msg_id"}, New: func() any { return new(SessionSend) }},
 	TypeSessionSetMode:        {Direction: ConsoleToNode, Reliable: true, Key: []string{"id"}, New: func() any { return new(SessionSetMode) }},
 	TypeSessionState:          {Direction: NodeToConsole, Reliable: true, Key: nil, New: func() any { return new(SessionState) }},
+	TypeSessionTranscribed:    {Direction: NodeToConsole, Reliable: true, Key: []string{"transcript_id"}, New: func() any { return new(SessionTranscribed) }},
+	TypeSessionTranscript:     {Direction: ConsoleToNode, Reliable: true, Key: []string{"transcript_id"}, New: func() any { return new(SessionTranscript) }},
 	TypeSessionWatch:          {Direction: ConsoleToNode, Reliable: true, Key: []string{"id"}, New: func() any { return new(SessionWatch) }},
 	TypeSessionsReport:        {Direction: NodeToConsole, Reliable: true, Key: nil, New: func() any { return new(SessionsReport) }},
 	TypeSshCertRequest:        {Direction: NodeToConsole, Reliable: false, Key: []string{"req_id"}, New: func() any { return new(SshCertRequest) }},

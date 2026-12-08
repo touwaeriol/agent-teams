@@ -1025,6 +1025,44 @@
     {
       "properties": {
         "type": {
+          "const": "session.transcribed"
+        },
+        "body": {
+          "$ref": "session.transcribed.json"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^n_"
+        }
+      },
+      "required": [
+        "type",
+        "body",
+        "seq"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "session.transcript"
+        },
+        "body": {
+          "$ref": "session.transcript.json"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^c_"
+        }
+      },
+      "required": [
+        "type",
+        "body",
+        "seq"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
           "const": "session.watch"
         },
         "body": {
