@@ -97,9 +97,9 @@ npm run ios           # 打开 Xcode
 
 `.github/workflows/mobile.yml`：每次改动 mobile/ 或 clients/ 推到 main 都构建安卓 debug APK 和 iOS 模拟器版。发版时（由 `.github/workflows/release.yml` 调用）或在 Actions 页手动 Run workflow 时，在 GitHub 的 macOS 机器上打 Release 包、用 Apple Distribution 签名并上传 TestFlight；同时在 Linux 机器上打安卓 release APK（`agent-teams-android-<版本>.apk`），用固定的发布密钥签名，和 `latest-android.json`（`version`、`versionCode`、`file`、APK 的 `sha256` 和 `size`，供 App 内更新读取）一起作为工作流产物上传。iOS 的 build 号是工作流的运行序号；安卓的 versionName 是 `VERSION`，versionCode 只由它算出：major×1000000 + minor×1000 + patch（2.1.0 → 2001000），所以版本号必须是 `x.y.z`、minor 和 patch 小于 1000，新版本总能覆盖旧版本。不需要本地 Mac。
 
-iOS 的 TestFlight job 按版本跑矩阵（`fail-fast: false`，一个版本失败不影响另一个）：每个版本设 `AGENT_TEAMS_EDITION`，先 `apply-edition.mjs`，再按 `editions.json` 取描述文件、写 ExportOptions（`provisioningProfiles` 的键是该版本的 Bundle ID），分别上传到两个 App 的 TestFlight，两个包 build 号相同（同一次运行的序号）。要跑哪些版本由输入 `ios_editions`（JSON 数组，默认 `["global","cn"]`）决定。
+iOS 的 TestFlight job 按版本跑矩阵（`fail-fast: false`，一个版本失败不影响另一个）：每个版本设 `AGENT_TEAMS_EDITION`，先 `apply-edition.mjs`，再按 `editions.json` 取描述文件、写 ExportOptions（`provisioningProfiles` 的键是该版本的 Bundle ID），分别上传到各自 App 的 TestFlight，同一次运行的各版本 build 号相同（这次运行的序号）。要跑哪些版本由输入 `ios_editions`（JSON 数组，默认 `["global"]`）决定。
 
-发版：桌面端、iOS（两个版本）和安卓共用仓库根 `VERSION` 里的版本号，一个标签 `v<版本>` 同时发：
+发版：桌面端、iOS 海外版和安卓共用仓库根 `VERSION` 里的版本号，一个标签 `v<版本>` 同时发。**中国版暂不随版本发布**，需要时手动补传（见下文「只补传中国版」）：
 
 ```bash
 node scripts/version.mjs set 2.1.0   # 写 VERSION，同步 web/desktop/mobile/node/protocol 的 package.json、lock、App UA、DAEMON_VERSION
@@ -107,7 +107,7 @@ git commit -am "release: 2.1.0"
 git tag v2.1.0 && git push && git push origin v2.1.0
 ```
 
-推到 main 时如果 `VERSION` 的版本还没有 Release，也会自动发。release.yml 打完包后建一个 GitHub Release「Agent Teams <版本>」（标为 Latest），里面有桌面安装包、`agent-teams-android-<版本>.apk` 和 `latest-android.json`；iOS 上传 TestFlight。安卓用户从仓库的 GitHub Releases 下载 APK 安装。
+推到 main 时如果 `VERSION` 的版本还没有 Release，也会自动发。release.yml 打完包后建一个 GitHub Release「Agent Teams <版本>」（标为 Latest），里面有桌面安装包、`agent-teams-android-<版本>.apk` 和 `latest-android.json`；iOS 只把海外版上传 TestFlight。安卓用户从仓库的 GitHub Releases 下载 APK 安装。
 
 需要的 Secrets（macOS 公证也用前四个）：
 
@@ -131,7 +131,7 @@ openssl pkcs12 -export -inkey signing.key -in distribution.pem -out ios-dist.p12
 base64 -w0 ios-dist.p12   # → IOS_DIST_P12
 ```
 
-只补传中国版（比如中国版 App 记录或描述文件晚建好、或审核要重传）：Actions 页对 Mobile 工作流点 Run workflow，`ios_editions` 填 `["cn"]`（只要 global 就填 `["global"]`）。这样只上传 TestFlight，不建 GitHub Release（安卓 APK 也会重新打一份，但只作为工作流产物）；build 号是这次运行的序号，比之前的大。
+只补传中国版（中国版暂不随 `v<版本>` 发布，要发时就这样手动传）：Actions 页对 Mobile 工作流点 Run workflow，`ios_editions` 填 `["cn"]`（两个都要就填 `["global","cn"]`）。这样只上传 TestFlight，不建 GitHub Release（安卓 APK 也会重新打一份，但只作为工作流产物）；build 号是这次运行的序号，比之前的大。
 
 推送通知：Apple Developer 里两个 App ID（`ai.prophey.agentteams`、`ai.prophey.agentteams.cn`）都要开启 `Push Notifications`；CI 构建时通过 App Store Connect API 按 `editions.json` 里的名称（`"Agent Teams App Store"` / `"AgentTeams CN App Store"`）自动下载当前有效的 `IOS_APP_STORE` 描述文件，后续若变更 App ID 能力只需在后台重建同名描述文件，无需手动更新 Secret。服务端的 APNs `.p8` 密钥（Team ID、Key ID、Bundle ID）在网页「管理后台 → 平台设置」里配置。
 
