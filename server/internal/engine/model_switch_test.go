@@ -285,6 +285,13 @@ func TestLeadSwitchCrossRuntime(t *testing.T) {
 	_ = codex
 }
 
+// turnStarted reports a turn start.
+func (a *fakeAgent) turnStarted() {
+	a.event("turn_started", func(ev *protocol.SessionEvent) {
+		ev.TriggerMsgIds, ev.Tools = []protocol.MsgID{"m_turn"}, []string{"mcp__platform__update_plan"}
+	})
+}
+
 // name is the lead's employee name (lead-<no>).
 func (a *fakeAgent) name(t *testing.T, tm *team) string {
 	t.Helper()
@@ -305,7 +312,7 @@ func TestLeadSwitchAfterTurn(t *testing.T) {
 	tm := switchTeam(t, "session_controls", "transcript")
 	th, lead := tm.openThread(t, "After", nil)
 	path := "/api/conversations/" + th.ID + "/model"
-	lead.event("turn_started", func(ev *protocol.SessionEvent) { ev.TriggerMsgIds, ev.Tools = []protocol.MsgID{"m_turn"}, []string{"mcp__platform__update_plan"} })
+	lead.turnStarted()
 	var res switchResult
 	tm.b.must(200, "PUT", path, map[string]any{"scope": "lead", "agent": "codex", "model": ""}, &res)
 	if res.Switch.How != "after_turn" {
@@ -334,7 +341,7 @@ func TestLeadSwitchNowTimesOut(t *testing.T) {
 	tm := switchTeam(t, "session_controls", "transcript")
 	th, lead := tm.openThread(t, "Now", nil)
 	name := lead.name(t, tm)
-	lead.event("turn_started", func(ev *protocol.SessionEvent) { ev.TriggerMsgIds, ev.Tools = []protocol.MsgID{"m_turn"}, []string{"mcp__platform__update_plan"} })
+	lead.turnStarted()
 	var res switchResult
 	tm.b.must(200, "PUT", "/api/conversations/"+th.ID+"/model", map[string]any{"scope": "lead", "agent": "codex", "model": "gpt-5.5", "when": "now"}, &res)
 	if res.Switch.How != "handoff" {
