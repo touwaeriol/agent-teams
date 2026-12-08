@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-teams.dev/schemas/node/session.transcript.json",
+  "title": "SessionTranscript",
+  "description": "Read a session's runtime transcript (Claude jsonl, Codex rollout, Antigravity via ACP session/load) and turn it into runtime-neutral entries (session.transcribed.json#/$defs/TranscriptEntry, JSONL, one per line, oldest first). The daemon uploads it with PUT /nodes/transcripts/{transcript_id} and answers session.transcribed. The session may be closed already (its transcript files remain).",
+  "x-direction": "console_to_node",
+  "x-key": [
+    "transcript_id"
+  ],
+  "x-reliable": true,
+  "type": "object",
+  "required": [
+    "transcript_id",
+    "session_id",
+    "runtime",
+    "resume",
+    "cwd"
+  ],
+  "properties": {
+    "transcript_id": {
+      "$ref": "common.json#/$defs/TranscriptId"
+    },
+    "session_id": {
+      "$ref": "common.json#/$defs/SessionId"
+    },
+    "runtime": {
+      "type": "string",
+      "enum": [
+        "claude",
+        "codex",
+        "antigravity"
+      ]
+    },
+    "resume": {
+      "$ref": "session.open.json#/$defs/ResumeRef"
+    },
+    "cwd": {
+      "$ref": "common.json#/$defs/RelPath"
+    }
+  }
+}

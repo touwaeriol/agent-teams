@@ -4955,7 +4955,8 @@ type Hello struct {
 	// /nodes/attachments/<id>/url downloads into .attachments/, read_attachment
 	// attachment_download), fs_s3_mount / fs_external (shared folder: fs.mount,
 	// session.open.fs), agent_spec (session.open.agent instead of the per-runtime
-	// options block).
+	// options block), transcript (session.transcript, session.transcribed,
+	// /nodes/transcripts).
 	Features []string `json:"features,omitempty,omitzero"`
 
 	// Host corresponds to the JSON schema field "host".
@@ -7079,6 +7080,15 @@ type OpenThreadInput struct {
 	// Instructions for the thread lead.
 	Brief string `json:"brief"`
 
+	// Which role agent the thread lead's first session starts with: a role agent id
+	// like codex-2, or a runtime (claude, codex, antigravity), as spawn_agent's
+	// runtime_agent. It must be an agent configured on the lead role (disabled ones
+	// count). Default: normal scheduling.
+	LeadAgent *string `json:"lead_agent,omitempty,omitzero"`
+
+	// Model of the thread lead's first session; default: the chosen agent's.
+	LeadModel *string `json:"lead_model,omitempty,omitzero"`
+
 	// The user's own message (its [message_id: N]) this thread is opened for; it is
 	// shown with the brief and its images and files go to the lead. Default: the
 	// user's newest message delivered after your previous reply (none: no message is
@@ -7115,6 +7125,18 @@ func (j *OpenThreadInput) UnmarshalJSON(value []byte) error {
 	}
 	if utf8.RuneCountInString(string(plain.Brief)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "brief", 1)
+	}
+	if plain.LeadAgent != nil && utf8.RuneCountInString(string(*plain.LeadAgent)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "lead_agent", 1)
+	}
+	if plain.LeadAgent != nil && utf8.RuneCountInString(string(*plain.LeadAgent)) > 64 {
+		return fmt.Errorf("field %s length: must be <= %d", "lead_agent", 64)
+	}
+	if plain.LeadModel != nil && utf8.RuneCountInString(string(*plain.LeadModel)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "lead_model", 1)
+	}
+	if plain.LeadModel != nil && utf8.RuneCountInString(string(*plain.LeadModel)) > 100 {
+		return fmt.Errorf("field %s length: must be <= %d", "lead_model", 100)
 	}
 	if plain.MessageID != nil && 1 > *plain.MessageID {
 		return fmt.Errorf("field %s: must be >= %v", "message_id", 1)
@@ -11271,6 +11293,153 @@ func (j *SessionState) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Result of session.transcript: the entries are uploaded (ok) or why not (error).
+type SessionTranscribed struct {
+	// Number of entries (lines) uploaded (ok).
+	Entries *int `json:"entries,omitempty,omitzero"`
+
+	// Error corresponds to the JSON schema field "error".
+	Error *string `json:"error,omitempty,omitzero"`
+
+	// Ok corresponds to the JSON schema field "ok".
+	Ok bool `json:"ok"`
+
+	// SessionID corresponds to the JSON schema field "session_id".
+	SessionID SessionID `json:"session_id"`
+
+	// Hex sha256 of the uploaded JSONL (ok).
+	SHA256 *string `json:"sha256,omitempty,omitzero"`
+
+	// Uploaded JSONL bytes (ok).
+	Size *int `json:"size,omitempty,omitzero"`
+
+	// TranscriptID corresponds to the JSON schema field "transcript_id".
+	TranscriptID TranscriptID `json:"transcript_id"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SessionTranscribed) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["ok"]; raw != nil && !ok {
+		return fmt.Errorf("field ok in SessionTranscribed: required")
+	}
+	if _, ok := raw["session_id"]; raw != nil && !ok {
+		return fmt.Errorf("field session_id in SessionTranscribed: required")
+	}
+	if _, ok := raw["transcript_id"]; raw != nil && !ok {
+		return fmt.Errorf("field transcript_id in SessionTranscribed: required")
+	}
+	type Plain SessionTranscribed
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Entries != nil && 0 > *plain.Entries {
+		return fmt.Errorf("field %s: must be >= %v", "entries", 0)
+	}
+	if plain.Error != nil && utf8.RuneCountInString(string(*plain.Error)) > 2000 {
+		return fmt.Errorf("field %s length: must be <= %d", "error", 2000)
+	}
+	if plain.SHA256 != nil {
+		if matched, _ := regexp.MatchString(`^[0-9a-f]{64}$`, string(*plain.SHA256)); !matched {
+			return fmt.Errorf("field %s pattern match: must match %s", "SHA256", `^[0-9a-f]{64}$`)
+		}
+	}
+	if plain.Size != nil && 0 > *plain.Size {
+		return fmt.Errorf("field %s: must be >= %v", "size", 0)
+	}
+	*j = SessionTranscribed(plain)
+	return nil
+}
+
+// Read a session's runtime transcript (Claude jsonl, Codex rollout, Antigravity
+// via ACP session/load) and turn it into runtime-neutral entries
+// (session.transcribed.json#/$defs/TranscriptEntry, JSONL, one per line, oldest
+// first). The daemon uploads it with PUT /nodes/transcripts/{transcript_id} and
+// answers session.transcribed. The session may be closed already (its transcript
+// files remain).
+type SessionTranscript struct {
+	// Cwd corresponds to the JSON schema field "cwd".
+	Cwd RelPath `json:"cwd"`
+
+	// Resume corresponds to the JSON schema field "resume".
+	Resume ResumeRef `json:"resume"`
+
+	// Runtime corresponds to the JSON schema field "runtime".
+	Runtime SessionTranscriptRuntime `json:"runtime"`
+
+	// SessionID corresponds to the JSON schema field "session_id".
+	SessionID SessionID `json:"session_id"`
+
+	// TranscriptID corresponds to the JSON schema field "transcript_id".
+	TranscriptID TranscriptID `json:"transcript_id"`
+}
+
+type SessionTranscriptRuntime string
+
+const SessionTranscriptRuntimeAntigravity SessionTranscriptRuntime = "antigravity"
+const SessionTranscriptRuntimeClaude SessionTranscriptRuntime = "claude"
+const SessionTranscriptRuntimeCodex SessionTranscriptRuntime = "codex"
+
+var enumValues_SessionTranscriptRuntime = []interface{}{
+	"claude",
+	"codex",
+	"antigravity",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SessionTranscriptRuntime) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_SessionTranscriptRuntime {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_SessionTranscriptRuntime, v)
+	}
+	*j = SessionTranscriptRuntime(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SessionTranscript) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["cwd"]; raw != nil && !ok {
+		return fmt.Errorf("field cwd in SessionTranscript: required")
+	}
+	if _, ok := raw["resume"]; raw != nil && !ok {
+		return fmt.Errorf("field resume in SessionTranscript: required")
+	}
+	if _, ok := raw["runtime"]; raw != nil && !ok {
+		return fmt.Errorf("field runtime in SessionTranscript: required")
+	}
+	if _, ok := raw["session_id"]; raw != nil && !ok {
+		return fmt.Errorf("field session_id in SessionTranscript: required")
+	}
+	if _, ok := raw["transcript_id"]; raw != nil && !ok {
+		return fmt.Errorf("field transcript_id in SessionTranscript: required")
+	}
+	type Plain SessionTranscript
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = SessionTranscript(plain)
+	return nil
+}
+
 // Turn stream.delta on/off while someone watches live output.
 type SessionWatch struct {
 	// On corresponds to the JSON schema field "on".
@@ -12705,6 +12874,104 @@ func (j *ToolUpload) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be <= %d", "files", 64)
 	}
 	*j = ToolUpload(plain)
+	return nil
+}
+
+// One line of an uploaded transcript (JSONL, oldest first). No signatures or
+// encrypted reasoning; a tool call and its result are one tool entry.
+type TranscriptEntry struct {
+	// At corresponds to the JSON schema field "at".
+	At *time.Time `json:"at,omitempty,omitzero"`
+
+	// tool: the call's input (JSON or text).
+	Input *string `json:"input,omitempty,omitzero"`
+
+	// tool: false when the call failed.
+	Ok *bool `json:"ok,omitempty,omitzero"`
+
+	// tool: the result text.
+	Output *string `json:"output,omitempty,omitzero"`
+
+	// Role corresponds to the JSON schema field "role".
+	Role TranscriptEntryRole `json:"role"`
+
+	// user / assistant: the message text; thinking: readable reasoning summary;
+	// compact: the compaction summary.
+	Text *string `json:"text,omitempty,omitzero"`
+
+	// tool: the tool name.
+	Tool *string `json:"tool,omitempty,omitzero"`
+}
+
+type TranscriptEntryRole string
+
+const TranscriptEntryRoleAssistant TranscriptEntryRole = "assistant"
+const TranscriptEntryRoleCompact TranscriptEntryRole = "compact"
+const TranscriptEntryRoleThinking TranscriptEntryRole = "thinking"
+const TranscriptEntryRoleTool TranscriptEntryRole = "tool"
+const TranscriptEntryRoleUser TranscriptEntryRole = "user"
+
+var enumValues_TranscriptEntryRole = []interface{}{
+	"user",
+	"assistant",
+	"thinking",
+	"tool",
+	"compact",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TranscriptEntryRole) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_TranscriptEntryRole {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_TranscriptEntryRole, v)
+	}
+	*j = TranscriptEntryRole(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TranscriptEntry) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["role"]; raw != nil && !ok {
+		return fmt.Errorf("field role in TranscriptEntry: required")
+	}
+	type Plain TranscriptEntry
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = TranscriptEntry(plain)
+	return nil
+}
+
+// Transcript id (tr_ + ULID), generated by the console: session.transcript,
+// session.transcribed and /nodes/transcripts/{id}.
+type TranscriptID string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TranscriptID) UnmarshalJSON(value []byte) error {
+	type Plain TranscriptID
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^tr_[0-9A-Za-z]{10,40}$`, string(plain)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "", `^tr_[0-9A-Za-z]{10,40}$`)
+	}
+	*j = TranscriptID(plain)
 	return nil
 }
 

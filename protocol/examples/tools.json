@@ -7,7 +7,7 @@
 "wait_agents":[{"handles":["a1","a2"]},{"group":"g1"}],
 "merge_branch":[{"source":"a3"},{"source":"thread/9/agent/a3","repo":"o/r","into":"thread/9"}],
 "report_result":[{"summary":"Done.","checks":[{"command":"go test ./...","ok":true}]},{"summary":"Blocked by X.","status":"failed","data":{"verdict":"no"}}],
-"open_thread":[{"title":"Employee comms","brief":"Implement mail and questions.","roles":["dev","qa"]},{"title":"Login fix","brief":"Fix the login redirect.","message_id":42}],
+"open_thread":[{"title":"Employee comms","brief":"Implement mail and questions.","roles":["dev","qa"]},{"title":"Login fix","brief":"Fix the login redirect.","message_id":42},{"title":"Runtime switch","brief":"Continue on Claude.","lead_agent":"claude","lead_model":"claude-opus-5-5"}],
 "list_threads":[{},{"status":"running"}],
 "thread_status":[{"no":12}],
 "close_thread":[{"no":12},{"no":12,"reason":"Merged through the members' own PRs."}],
