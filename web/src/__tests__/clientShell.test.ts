@@ -1,5 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
-import { CLIENT_DOWNLOAD_URL, clientShell, mobileShellOrigin, offersClientDownload } from "@/lib/clientShell";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  CLIENT_DOWNLOAD_URL,
+  clientShell,
+  currentServerHost,
+  mobileShellOrigin,
+  offersClientDownload,
+  OFFICIAL_PRIVACY_URL,
+  privacyPolicyUrl,
+} from "@/lib/clientShell";
+import { configureRuntimeForTests } from "@/lib/runtimeOrigin";
 
 const IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 AgentTeamsApp/0.1.0";
 const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36 AgentTeamsApp/0.1.0";
@@ -49,5 +58,21 @@ describe("offersClientDownload", () => {
     expect(offersClientDownload("pwa")).toBe(true);
     expect(offersClientDownload("app")).toBe(false);
     expect(CLIENT_DOWNLOAD_URL).toBe("https://github.com/touwaeriol/agent-teams/releases/latest");
+  });
+});
+
+describe("currentServerHost and privacyPolicyUrl", () => {
+  afterEach(() => configureRuntimeForTests());
+
+  it("returns the connected server host and privacy URL inside native clients instead of localhost", () => {
+    expect(currentServerHost({ host: "localhost:5173" })).toBe("localhost:5173");
+    expect(privacyPolicyUrl()).toBe("/privacy.html");
+
+    configureRuntimeForTests({ native: true, origin: "https://agent.prophey.ai" });
+    expect(currentServerHost({ host: "localhost" })).toBe("agent.prophey.ai");
+    expect(privacyPolicyUrl()).toBe("https://agent.prophey.ai/privacy.html");
+
+    configureRuntimeForTests({ native: true, origin: "" });
+    expect(privacyPolicyUrl()).toBe(OFFICIAL_PRIVACY_URL);
   });
 });

@@ -116,6 +116,12 @@ describe("ThreadMenu actions", () => {
     w.findComponent(IconMenu).vm.$emit("command", "copy");
     await flushPromises();
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/projects/p1/threads/2`);
+
+    const { configureRuntimeForTests } = await import("@/lib/runtimeOrigin");
+    const { threadLink } = await import("@/components/app/threadMenu");
+    configureRuntimeForTests({ native: true, origin: "https://agent.prophey.ai" });
+    expect(threadLink({ project_id: "p1", no: 2 })).toBe("https://agent.prophey.ai/projects/p1/threads/2");
+    configureRuntimeForTests();
   });
   it("发送反馈 posts the text and the 包含讨论串内容 choice", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => ok({ id: "f1" }));

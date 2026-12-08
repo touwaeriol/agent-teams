@@ -15,6 +15,7 @@ import { usePlatform } from "@/lib/platform";
 const props = withDefaults(
   defineProps<{
     to?: RouteLocationRaw;
+    href?: string;
     title?: string;
     subtitle?: string;
     value?: string;
@@ -30,18 +31,19 @@ const props = withDefaults(
     selected?: boolean;
     static?: boolean;
   }>(),
-  { to: undefined, title: undefined, subtitle: undefined, value: undefined, chevron: undefined, inset: 16 },
+  { to: undefined, href: undefined, title: undefined, subtitle: undefined, value: undefined, chevron: undefined, inset: 16 },
 );
 defineEmits<{ click: [e: MouseEvent] }>();
 const ios = usePlatform().platform !== "android";
-const tag = computed(() => (props.to ? RouterLink : props.static ? "div" : "button"));
-const showChevron = computed(() => ios && (props.chevron ?? Boolean(props.to)));
+const tag = computed(() => (props.to ? RouterLink : props.href ? "a" : props.static ? "div" : "button"));
+const showChevron = computed(() => ios && (props.chevron ?? Boolean(props.to || props.href)));
 </script>
 
 <template>
   <component
     :is="tag"
     :to="to"
+    v-bind="tag === 'a' ? { href, target: '_blank', rel: 'noopener noreferrer' } : {}"
     :type="tag === 'button' ? 'button' : undefined"
     class="at-row"
     :class="{ 'is-dim': dim, 'is-danger': danger, 'is-center': center, 'is-selected': selected, 'is-static': static }"
