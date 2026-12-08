@@ -3688,7 +3688,7 @@ export interface components {
             live: boolean;
             /** @description Thread: every employee of the thread (lead first) */
             members: components["schemas"]["MemberModel"][] | null;
-            /** @description What the employee runs (or opens its next session with): its switch, else project setting → role → built-in default */
+            /** @description What the employee runs (or opens its next session with): its switch, else project setting → role → built-in default; while a switch to another runtime waits, the old session's */
             model: string;
             /** @description The model the switch picked ('' = the agent's or not switched) */
             override: string;

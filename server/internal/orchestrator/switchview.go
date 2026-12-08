@@ -43,6 +43,15 @@ type LeadModel struct {
 	Override      string             `json:"override" doc:"The model the switch picked ('' = the agent's or not switched)"`
 }
 
+// RunningModel is the model the employee's session runs: while a switch to another runtime waits,
+// the old session's (the switch's target is in LeadModel.SwitchPending).
+func RunningModel(e core.Employee, p store.Project) string {
+	if e.SwitchPending() && e.PinAgent.From != nil {
+		return e.PinAgent.From.Model
+	}
+	return core.Model(e, p)
+}
+
 // LeadModelOf computes LeadModel for the employee of a conversation.
 func (o *Orchestrator) LeadModelOf(ctx context.Context, e core.Employee, p store.Project) (LeadModel, error) {
 	cur := currentAgent(e)

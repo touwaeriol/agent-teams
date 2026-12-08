@@ -28,7 +28,7 @@ type ConversationModel struct {
 	Scope     string        `json:"scope" enum:"coordinator,thread"`
 	Employee  string        `json:"employee"`
 	Runtime   string        `json:"runtime"`
-	Model     string        `json:"model" doc:"What the employee runs (or opens its next session with): its switch, else project setting → role → built-in default"`
+	Model     string        `json:"model" doc:"What the employee runs (or opens its next session with): its switch, else project setting → role → built-in default; while a switch to another runtime waits, the old session's"`
 	Inherited string        `json:"inherited" doc:"What the employee would run without the user's pick: the lead or coordinator on its role's default agent without a switch"`
 	Session   string        `json:"session" doc:"The model the live session reported for its last turn ('' = no live session or no turn yet)"`
 	Live      bool          `json:"live" doc:"A session is open on a node: a change takes effect from its next turn"`
@@ -70,7 +70,7 @@ func (a *API) getModel(ctx context.Context, in *cidInput) (*conversationModelOut
 	}
 	q := a.e.Core.Pool
 	out := ConversationModel{Scope: "thread", Employee: e.Name, Runtime: e.Runtime, Members: []MemberModel{}}
-	out.Model = core.Model(e, p)
+	out.Model = orchestrator.RunningModel(e, p)
 	out.Inherited = orchestrator.InheritedModel(e, p)
 	if out.LeadModel, err = a.e.Orch.LeadModelOf(ctx, e, p); err != nil {
 		return nil, err
