@@ -1,5 +1,6 @@
 import { $t } from "@/i18n";
 import type { ThreadView } from "@/api/views";
+import { apiOrigin } from "@/lib/runtimeOrigin";
 
 /** Views of a thread that open over the chat from the ⋯ menu. */
 export type ThreadViewId = "agents" | "deliverables" | "members";
@@ -38,7 +39,7 @@ export function menuItems(t: Pick<ThreadView, "status"> & Partial<Pick<ThreadVie
 }
 
 /** The thread's link to share (the panel route; narrow screens get the thread page there). */
-export const threadLink = (t: Pick<ThreadView, "project_id" | "no">, origin: string = window.location.origin) =>
+export const threadLink = (t: Pick<ThreadView, "project_id" | "no">, origin: string = apiOrigin() || window.location.origin) =>
   `${origin}/projects/${t.project_id}/threads/${t.no}`;
 
 /** The full-page route of a thread (在新窗口中打开 / 全屏打开). */

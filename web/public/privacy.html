@@ -27,28 +27,29 @@
 
 <section id="en" lang="en">
 <h1>Privacy Policy</h1>
-<p class="muted">Agent Teams · Last updated: December 6, 2026</p>
+<p class="muted">Agent Teams · Last updated: December 8, 2026</p>
 
-<p>Agent Teams ("we", "us") is a platform for running teams of AI agents on servers ("nodes") connected to an Agent Teams server. This policy explains what information the Agent Teams web app and the Agent Teams mobile apps for iOS and Android ("the App") handle, and why.</p>
+<p>Agent Teams ("we", "us") is a platform for running teams of AI agents on servers ("nodes") connected to an Agent Teams server. This policy explains what information the Agent Teams web app and the Agent Teams desktop and mobile apps for iOS and Android ("the App") handle, and why.</p>
 
 <h2>1. Information we collect</h2>
 <ul>
-  <li><b>Account information:</b> your email address, display name, language preference, and a hashed version of your password. Accounts are created by an administrator; we do not offer public sign-up.</li>
+  <li><b>Account information:</b> your email address, display name, language preference, and a hashed version of your password. You can create an account with your email address and password when registration is open on the server, or an administrator can create one for you.</li>
   <li><b>Content you create:</b> projects, messages you send to agents and their replies, files and photos you attach, and files the agents produce. These are stored on the Agent Teams server and its file storage so the service can work.</li>
   <li><b>Connected resources you configure:</b> nodes, repositories, and servers you link to your projects, plus the credentials needed to reach them, which are stored only to perform the actions you request.</li>
-  <li><b>Technical information:</b> sign-in session cookies, IP addresses and request logs kept for security, troubleshooting and abuse prevention.</li>
+  <li><b>Technical information:</b> sign-in session tokens or cookies, push notification device tokens (when you enable notifications), IP addresses and request logs kept for security, troubleshooting and abuse prevention.</li>
 </ul>
 
 <h2>2. Device permissions</h2>
 <ul>
   <li><b>Camera and photo library:</b> used only when you choose to take or pick a photo to attach to a message.</li>
   <li><b>Microphone:</b> used only while you use voice input. Audio is streamed to the Agent Teams server and passed to a speech-to-text provider (OpenAI) to produce the text; we do not keep the audio recording.</li>
+  <li><b>Notifications (push notifications):</b> used only if you turn on notifications, to alert you when an agent finishes work, asks for your approval, or replies. Your device's push token is sent to the Agent Teams server so notifications can be delivered through Apple Push Notification service (APNs).</li>
 </ul>
 <p>You can turn these permissions off at any time in your device settings.</p>
 
 <h2>3. How we use information</h2>
 <ul>
-  <li>To provide the service: sign you in, run your agents, deliver messages and files, and show your projects.</li>
+  <li>To provide the service: sign you in, run your agents, deliver messages, files and notifications, and show your projects.</li>
   <li>To keep the service secure and reliable, and to fix problems.</li>
 </ul>
 <p>We do not sell your personal information, show ads, or use third-party analytics or advertising trackers in the App.</p>
@@ -57,12 +58,13 @@
 <ul>
   <li><b>AI model providers:</b> messages and files you give to agents are sent, by the nodes running those agents, to the AI model providers configured on those nodes (for example Anthropic or OpenAI) so the agents can respond.</li>
   <li><b>Speech-to-text:</b> voice input audio is sent to OpenAI for transcription, as described above.</li>
+  <li><b>Push notification delivery:</b> Apple Push Notification service (APNs) delivers notifications to iOS devices when you enable push notifications.</li>
   <li><b>Infrastructure:</b> our hosting, database and storage providers process data on our behalf.</li>
   <li><b>Legal reasons:</b> when required by law or to protect the rights and safety of users and the service.</li>
 </ul>
 
 <h2>5. Data retention and deletion</h2>
-<p>We keep your account and content while your account is active. Message attachments may be removed automatically after a retention period. You can delete projects and files in the App. You can request deletion of your account in the App under Settings → Appearance and language → Delete account (on the iOS app: Me → Appearance and language); we will delete your account and all its data within 7 days, and you can withdraw the request until then. You can also contact us at the address below and we will delete it within 30 days. In both cases we may keep information we must keep for legal reasons.</p>
+<p>We keep your account and content while your account is active. Message attachments may be removed automatically after a retention period. You can delete projects and files in the App. You can request deletion of your account in the App under Settings → Appearance and language → Delete account (on the iOS app: Me → Appearance and language → Delete account); we will delete your account and all its data within 7 days, and you can withdraw the request until then. You can also contact us at the address below and we will delete it within 30 days. In both cases we may keep information we must keep for legal reasons.</p>
 
 <h2>6. Security</h2>
 <p>Traffic between the App and the server is encrypted with HTTPS, passwords are stored only as hashes, and access to stored data is limited to what is needed to run the service. No method of transmission or storage is completely secure, but we work to protect your information.</p>
@@ -84,28 +86,29 @@
 
 <section id="zh" lang="zh-CN">
 <h1>隐私政策</h1>
-<p class="muted">Agent Teams · 最近更新：2026 年 12 月 6 日</p>
+<p class="muted">Agent Teams · 最近更新：2026 年 12 月 8 日</p>
 
-<p>Agent Teams（以下称“我们”）是一个在服务器（“节点”）上运行 AI 智能体团队的平台。本政策说明 Agent Teams 网页端及 iOS、Android 移动应用（以下称“本应用”）会处理哪些信息，以及处理的原因。</p>
+<p>Agent Teams（以下称“我们”）是一个在服务器（“节点”）上运行 AI 智能体团队的平台。本政策说明 Agent Teams 网页端、桌面端及 iOS、Android 移动应用（以下称“本应用”）会处理哪些信息，以及处理的原因。</p>
 
 <h2>1. 我们收集的信息</h2>
 <ul>
-  <li><b>账号信息：</b>邮箱、显示名称、语言偏好，以及经过哈希处理的密码。账号由管理员创建，不开放公开注册。</li>
+  <li><b>账号信息：</b>邮箱、显示名称、语言偏好，以及经过哈希处理的密码。当服务器开启注册时，你可以使用邮箱和密码注册账号；也可由管理员为你创建账号。</li>
   <li><b>你创建的内容：</b>项目、你发给智能体的消息及其回复、你上传的文件和照片、智能体生成的文件。这些内容存放在 Agent Teams 服务器及其文件存储中，用于提供服务。</li>
   <li><b>你配置的关联资源：</b>你关联到项目的节点、代码仓库、服务器，以及访问它们所需的凭据，仅用于执行你要求的操作。</li>
-  <li><b>技术信息：</b>登录会话 Cookie、IP 地址和请求日志，用于安全防护、排查问题和防止滥用。</li>
+  <li><b>技术信息：</b>登录会话令牌或 Cookie、推送通知设备令牌（在你开启通知时）、IP 地址和请求日志，用于安全防护、排查问题和防止滥用。</li>
 </ul>
 
 <h2>2. 设备权限</h2>
 <ul>
   <li><b>相机和照片图库：</b>仅在你拍照或选择照片作为附件时使用。</li>
   <li><b>麦克风：</b>仅在你使用语音输入时使用。音频会传到 Agent Teams 服务器，再交给语音转文字服务（OpenAI）识别成文字，我们不保存录音。</li>
+  <li><b>通知（推送通知）：</b>仅在你开启通知时使用，用于在智能体完成任务、请求你审批或回复时提醒你。你的设备推送令牌会发送到 Agent Teams 服务器，以便通过 Apple 推送通知服务（APNs）送达通知。</li>
 </ul>
 <p>你可以随时在设备设置中关闭这些权限。</p>
 
 <h2>3. 我们如何使用信息</h2>
 <ul>
-  <li>提供服务：登录、运行智能体、传递消息和文件、展示你的项目。</li>
+  <li>提供服务：登录、运行智能体、传递消息、文件和通知、展示你的项目。</li>
   <li>保障服务安全稳定，排查和修复问题。</li>
 </ul>
 <p>我们不出售你的个人信息，不展示广告，本应用中也没有第三方统计或广告追踪。</p>
@@ -114,12 +117,13 @@
 <ul>
   <li><b>AI 模型服务商：</b>你交给智能体的消息和文件，会由运行该智能体的节点发送给节点上配置的 AI 模型服务商（例如 Anthropic 或 OpenAI），以便智能体作答。</li>
   <li><b>语音转文字：</b>语音输入的音频会发送给 OpenAI 进行识别，如上所述。</li>
+  <li><b>推送通知送达：</b>当你开启推送通知时，通过 Apple 推送通知服务（APNs）向 iOS 设备发送通知。</li>
   <li><b>基础设施：</b>我们的主机、数据库和存储服务商代表我们处理数据。</li>
   <li><b>法律原因：</b>依法要求，或为保护用户和服务的权利与安全时。</li>
 </ul>
 
 <h2>5. 数据保留与删除</h2>
-<p>账号有效期间，我们会保留你的账号和内容。消息附件可能会在保留期满后自动删除。你可以在本应用中删除项目和文件。你可以在本应用的 设置 → 外观与语言 → 删除账号 中提交删除申请（iOS 应用中为 我的 → 外观与语言），我们会在 7 天内删除账号及全部数据，删除前你可以随时撤销申请；也可以通过下方邮箱联系我们，我们会在 30 天内删除。两种方式下，法律要求保留的信息除外。</p>
+<p>账号有效期间，我们会保留你的账号和内容。消息附件可能会在保留期满后自动删除。你可以在本应用中删除项目和文件。你可以在本应用的 设置 → 外观与语言 → 删除账号 中提交删除申请（iOS 应用中为 我的 → 外观与语言 → 删除账号），我们会在 7 天内删除账号及全部数据，删除前你可以随时撤销申请；也可以通过下方邮箱联系我们，我们会在 30 天内删除。两种方式下，法律要求保留的信息除外。</p>
 
 <h2>6. 安全</h2>
 <p>本应用与服务器之间的通信使用 HTTPS 加密，密码只以哈希形式保存，存储数据的访问权限仅限于提供服务所需。任何传输或存储方式都无法做到绝对安全，但我们会尽力保护你的信息。</p>

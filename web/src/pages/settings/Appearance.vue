@@ -17,6 +17,7 @@ import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { $t, storedChoice } from "@/i18n";
 import { languageOptions, useSaveLanguage } from "@/components/app/language/language";
 import { FONT_SCALES, useFontScale, type FontScale } from "@/lib/fontScale";
+import { privacyPolicyUrl } from "@/lib/clientShell";
 import { useMotion, type MotionChoice } from "@/lib/motion";
 import { useTheme, type Theme } from "@/lib/theme";
 import { cn, timeAgo } from "@/lib/utils";
@@ -54,6 +55,7 @@ const change = useAction(() => auth.changePassword({ current: current.value, new
 
 const sessions = useSessions();
 const revoke = useAction((id: string) => auth.revokeSession(id), { invalidate: [keys.sessions], success: $t("已退出该设备") });
+const privacyUrl = privacyPolicyUrl();
 </script>
 
 <template>
@@ -136,6 +138,9 @@ const revoke = useAction((id: string) => auth.revokeSession(id), { invalidate: [
         </div>
       </Card>
       <DeleteAccount />
+      <p class="text-xs text-muted-foreground">
+        <a :href="privacyUrl" target="_blank" rel="noopener noreferrer" class="hover:text-foreground hover:underline" data-privacy-link>{{ $t("隐私政策") }}</a>
+      </p>
     </div>
   </main>
   </ScrollPage>

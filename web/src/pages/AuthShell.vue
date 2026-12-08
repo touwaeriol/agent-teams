@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import SwitchServerButton from "@/components/app/shell/SwitchServerButton.vue";
 import Logo from "@/components/common/Logo.vue";
+import { $t } from "@/i18n";
+import { privacyPolicyUrl } from "@/lib/clientShell";
 
 defineProps<{ subtitle: string }>();
+const privacyUrl = privacyPolicyUrl();
 </script>
 
 <template>
@@ -15,6 +18,9 @@ defineProps<{ subtitle: string }>();
         <p class="leading-[22px] text-muted-foreground">{{ subtitle }}</p>
       </div>
       <slot />
+      <p class="text-center text-xs text-muted-foreground">
+        <a :href="privacyUrl" target="_blank" rel="noopener noreferrer" class="hover:text-foreground hover:underline" data-privacy-link>{{ $t("隐私政策") }}</a>
+      </p>
     </div>
   </div>
 </template>

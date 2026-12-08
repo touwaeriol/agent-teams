@@ -2,7 +2,16 @@
 // 更换服务器 and 更新与版本 (phones have no app menu; the desktop client keeps these in its menu and
 // adds nothing to the site). The mobile shell is recognised by its User-Agent token and its local
 // pages live at the Capacitor origin (https://localhost on Android, capacitor://localhost on iOS).
-import { apiOrigin } from "./runtimeOrigin";
+import { apiOrigin, isNativeClient } from "./runtimeOrigin";
+
+export const OFFICIAL_PRIVACY_URL = "https://agent.prophey.ai/privacy.html";
+
+/** Public privacy policy URL: the connected server's /privacy.html in native clients (official fallback), relative in browsers. */
+export function privacyPolicyUrl(): string {
+  if (!isNativeClient()) return "/privacy.html";
+  const remote = apiOrigin();
+  return remote ? `${remote}/privacy.html` : OFFICIAL_PRIVACY_URL;
+}
 
 export interface ShellWindow {
   navigator: { userAgent: string };

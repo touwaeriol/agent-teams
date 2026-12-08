@@ -20,12 +20,13 @@ import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { useNavMode } from "@/components/shell/nav";
 import { settingsGroups, TILE } from "@/components/shell/settingsPages";
 import { summarizeNodes } from "@/components/shell/nodes";
-import { currentClient } from "@/lib/clientShell";
+import { currentClient, currentServerHost, privacyPolicyUrl } from "@/lib/clientShell";
 
 const me = useMe();
 const nodes = useNodes();
 const client = currentClient();
-const host = location.host;
+const host = currentServerHost();
+const privacyUrl = privacyPolicyUrl();
 const user = computed(() => me.data.value);
 const name = computed(() => user.value?.display_name || user.value?.email.split("@")[0] || "");
 const nodeText = computed(() => {
@@ -66,9 +67,13 @@ const logout = useAction(() => auth.logout(), { onSuccess: () => qc.setQueryData
             </template>
           </ListRow>
         </GroupedList>
-        <GroupedList v-if="client" :header="$t('客户端（只存在这台设备上）')" :footer="$t('页面随服务器更新，客户端本身才需要更新。')">
+        <GroupedList v-if="client" :header="$t('客户端（只存在这台设备上）')" :footer="$t('界面随客户端一起发布，更新客户端即可用上新界面。')">
           <ListRow :title="$t('服务器')" :value="host" chevron @click="client.switchServer()" />
           <ListRow :title="$t('更新与版本')" chevron @click="client.openSettings()" />
+          <ListRow :href="privacyUrl" :title="$t('隐私政策')" />
+        </GroupedList>
+        <GroupedList v-else>
+          <ListRow :href="privacyUrl" :title="$t('隐私政策')" />
         </GroupedList>
         <GroupedList>
           <ListRow :title="$t('退出登录')" center danger @click="!logout.isPending.value && logout.mutate()" />
@@ -103,13 +108,20 @@ const logout = useAction(() => auth.logout(), { onSuccess: () => qc.setQueryData
               <span class="shrink-0">{{ $t("服务器") }}</span>
               <span class="min-w-0 truncate text-right text-[13px] leading-[17px] text-muted-foreground">{{ host }}<br /><span class="text-[#2F6FEB]">{{ $t("更换") }} ›</span></span>
             </button>
-            <button type="button" class="flex h-[50px] w-full items-center justify-between gap-3 px-3.5 text-left text-[15px]" @click="client.openSettings()">
+            <button type="button" class="flex h-[50px] w-full items-center justify-between gap-3 border-b border-[#F0EEE9] px-3.5 text-left text-[15px]" @click="client.openSettings()">
               <span>{{ $t("更新与版本") }}</span>
               <ChevronRight class="size-4 text-muted-foreground" :stroke-width="1.8" />
             </button>
+            <a :href="privacyUrl" target="_blank" rel="noopener noreferrer" class="flex h-[50px] w-full items-center justify-between gap-3 px-3.5 text-left text-[15px]">
+              <span>{{ $t("隐私政策") }}</span>
+              <ChevronRight class="size-4 text-muted-foreground" :stroke-width="1.8" />
+            </a>
           </div>
-          <p class="mx-1 mt-2 text-xs leading-[18px] text-muted-foreground">{{ $t("页面随服务器更新，客户端本身才需要更新。") }}</p>
+          <p class="mx-1 mt-2 text-xs leading-[18px] text-muted-foreground">{{ $t("界面随客户端一起发布，更新客户端即可用上新界面。") }}</p>
         </template>
+        <p v-else class="mx-1 mt-4 text-center text-xs text-muted-foreground">
+          <a :href="privacyUrl" target="_blank" rel="noopener noreferrer" class="hover:text-foreground hover:underline">{{ $t("隐私政策") }}</a>
+        </p>
 
         <button type="button" class="mt-5 h-12 rounded-2xl border bg-panel text-[15px] text-[#C4322B] disabled:opacity-60" :disabled="logout.isPending.value" @click="logout.mutate()">{{ $t("退出登录") }}</button>
       </div>

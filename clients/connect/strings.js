@@ -52,6 +52,7 @@
       restartNow: "立即重启更新",
       downloadProgress: "已下载 {done} / {total}（{percent}%）",
       downloadFailed: "新版本 {version} 下载失败：{detail}",
+      privacyPolicy: "隐私政策",
     },
     en: {
       connectTitle: "Connect to Agent Teams",
@@ -102,6 +103,7 @@
       restartNow: "Restart to update",
       downloadProgress: "{done} of {total} ({percent}%)",
       downloadFailed: "Couldn't download version {version}: {detail}",
+      privacyPolicy: "Privacy Policy",
     },
     ko: {
       connectTitle: "Agent Teams에 연결",
@@ -152,6 +154,7 @@
       restartNow: "다시 시작하여 업데이트",
       downloadProgress: "{done} / {total} 다운로드됨 ({percent}%)",
       downloadFailed: "새 버전 {version} 다운로드 실패: {detail}",
+      privacyPolicy: "개인정보 처리방침",
     },
     ja: {
       connectTitle: "Agent Teams に接続",
@@ -202,6 +205,7 @@
       restartNow: "再起動してアップデート",
       downloadProgress: "{done} / {total} をダウンロード済み（{percent}%）",
       downloadFailed: "バージョン {version} をダウンロードできませんでした：{detail}",
+      privacyPolicy: "プライバシーポリシー",
     },
   };
 
