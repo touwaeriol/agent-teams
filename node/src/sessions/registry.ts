@@ -24,6 +24,7 @@ import { readQuota, type AgyQuota } from "../agy-sdk/index.js";
 import { CODEX_PASS_ENV } from "./env.js";
 import { agyMcpServers, codexMcpServers, type MaterializedPlugin } from "./plugins.js";
 import type { MaterializedSkills } from "./skills.js";
+import type { AgyLaunch } from "./antigravity/acp.js";
 import type { Driver, DriverContext, ModelOption } from "./types.js";
 
 /** What a session brings beyond its spec: skill bundle and plugin copies, already on disk. */
@@ -239,6 +240,12 @@ export class AntigravityAdapter implements RuntimeAdapter {
   }
 
   private env(): Record<string, string> { return { ...(this.d.agyEnv?.() ?? {}), ...this.fixedEnv() }; }
+
+  /** How a one-off agy ACP process outside a session starts (transcript replay); null when agy is not installed. */
+  launch(): AgyLaunch | null {
+    const command = this.resolveCommand();
+    return command ? { command, env: this.env(), ...(this.d.confine ? { confine: this.d.confine } : {}) } : null;
+  }
 
   private stampOf(command: string[] | null, env: Record<string, string>): string {
     const bin = command?.at(-1) ?? "";

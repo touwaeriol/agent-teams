@@ -1,5 +1,6 @@
-// Session-move archives travel over HTTP with the node token (PUT / GET /nodes/moves/{id}), through
-// the same proxy as the console link: they are too large for the WebSocket's 4 MiB frames.
+// Session-move archives (PUT / GET /nodes/moves/{id}) and session transcripts (PUT /nodes/transcripts/{id})
+// travel over HTTP with the node token, through the same proxy as the console link: they are too large
+// for the WebSocket's 4 MiB frames.
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { proxyAgentFor } from "../link/proxy.js";
@@ -7,24 +8,34 @@ import { consoleBase } from "../sessions/images.js";
 import { sleep } from "../util/async.js";
 import { MAX_ARCHIVE_BYTES } from "./archive.js";
 
-export interface MoveTransfer {
-  upload(exportId: string, data: Buffer, sha256: string): Promise<void>;
+/** PUT <console>/nodes/<kind>/{id} with the content's sha256 (moves, transcripts). */
+export interface BlobUpload {
+  upload(id: string, data: Buffer, sha256: string): Promise<void>;
+}
+
+export interface MoveTransfer extends BlobUpload {
   download(exportId: string): Promise<Buffer>;
 }
 
 const TIMEOUT_MS = 10 * 60_000;
 const RETRY_MS = [2_000, 10_000];
 
-export function consoleTransfer(wsUrl: string, token: string): MoveTransfer {
-  const base = consoleBase(wsUrl);
-  const url = (id: string) => `${base}/nodes/moves/${encodeURIComponent(id)}`;
+const blobUrl = (wsUrl: string, kind: string, id: string) => `${consoleBase(wsUrl)}/nodes/${kind}/${encodeURIComponent(id)}`;
+
+export function consoleUpload(wsUrl: string, token: string, kind: "moves" | "transcripts"): BlobUpload {
   return {
     upload: (id, data, sha256) => retry(async () => {
-      const res = await send("PUT", url(id), token, data, { "Content-Type": "application/octet-stream", "X-Content-SHA256": sha256 });
+      const res = await send("PUT", blobUrl(wsUrl, kind, id), token, data, { "Content-Type": "application/octet-stream", "X-Content-SHA256": sha256 });
       if (res.status !== 204 && res.status !== 200) throw new Error(`upload: HTTP ${res.status} ${res.body.toString("utf8").slice(0, 200)}`);
     }),
+  };
+}
+
+export function consoleTransfer(wsUrl: string, token: string): MoveTransfer {
+  return {
+    ...consoleUpload(wsUrl, token, "moves"),
     download: (id) => retry(async () => {
-      const res = await send("GET", url(id), token);
+      const res = await send("GET", blobUrl(wsUrl, "moves", id), token);
       if (res.status !== 200) throw new Error(`download: HTTP ${res.status} ${res.body.toString("utf8").slice(0, 200)}`);
       return res.body;
     }),

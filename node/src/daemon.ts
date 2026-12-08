@@ -20,8 +20,12 @@ import { Inbox, type Reply } from "./link/inbox.js";
 import { Outbox } from "./link/outbox.js";
 import { LiveDigest } from "./move/live.js";
 import { Mover } from "./move/mover.js";
-import { consoleTransfer, type MoveTransfer } from "./move/transfer.js";
-import type { ApprovalResolve, ClaudeRuntime, CodexRuntime, CredResponse, FileDownload, Frame, GitCleanup, GitPrepare, GitPurge, GitPush, GitResult, GitStatus, Hello, NodeConfig, NodeUpgrade, NodeRuntimesRefresh, NodeUsageRefresh, SessionClose, FsMount, FsUnmount, SshCertResponse, SshServersUpdate, SessionCompact, SessionContextRefresh, SessionExport, SessionInterrupt, SessionOpen, SessionSend, SessionSetMode, SessionWatch, ToolResult, Welcome } from "./protocol.js";
+import { consoleTransfer, consoleUpload, type BlobUpload, type MoveTransfer } from "./move/transfer.js";
+import { Transcriber } from "./transcript/transcriber.js";
+import { claudeReader } from "./transcript/claude.js";
+import { codexReader } from "./transcript/codex.js";
+import { agyReader } from "./transcript/antigravity.js";
+import type { ApprovalResolve, ClaudeRuntime, CodexRuntime, CredResponse, FileDownload, Frame, GitCleanup, GitPrepare, GitPurge, GitPush, GitResult, GitStatus, Hello, NodeConfig, NodeUpgrade, NodeRuntimesRefresh, NodeUsageRefresh, SessionClose, FsMount, FsUnmount, SshCertResponse, SshServersUpdate, SessionCompact, SessionContextRefresh, SessionExport, SessionInterrupt, SessionOpen, SessionSend, SessionSetMode, SessionTranscript, SessionWatch, ToolResult, Welcome } from "./protocol.js";
 import { readClaudeAccount } from "./claude-account.js";
 import { readClaudeUsage, UsageReporter, type UsageSources } from "./usage.js";
 import type { QueryFn } from "./sessions/claude/driver.js";
@@ -110,6 +114,8 @@ export interface DaemonOptions {
   selfUpdate?: boolean;
   /** Where session-move archives are uploaded and downloaded (tests; default PUT / GET /nodes/moves/{id}). */
   moveTransfer?: MoveTransfer;
+  /** Where session transcripts are uploaded (tests; default PUT /nodes/transcripts/{id}). */
+  transcriptUpload?: BlobUpload;
   /** Tests: wait after a turn before the session.digest read (default 3 s). */
   liveDigestDelayMs?: number;
   /** .attachments/ download budget, disk reserve and retention (AGENT_TEAMS_ATTACHMENT_*; config.ts). */
@@ -126,7 +132,7 @@ export interface DaemonOptions {
   sharedFs?: Partial<Pick<SharedFsOptions, "run" | "fetchFn" | "fuse" | "platform" | "checkMs" | "mountWaitMs" | "mounted" | "procs" | "exitWaitMs">>;
 }
 
-const FEATURES = ["sessions", "codex_app_server", "git_worktree", "git_sync", "git_review_sha", "git_sync_merge", "cred_helper", "file_download", "context_usage", "session_compact", "usage", "ssh_gateway", "runtime_status", "session_move", "context_detail", "session_controls", "attachments_v2", "memory_files", "agent_spec", "agent_runs"];
+const FEATURES = ["sessions", "codex_app_server", "git_worktree", "git_sync", "git_review_sha", "git_sync_merge", "cred_helper", "file_download", "context_usage", "session_compact", "usage", "ssh_gateway", "runtime_status", "session_move", "context_detail", "session_controls", "attachments_v2", "memory_files", "agent_spec", "agent_runs", "transcript"];
 
 /** Wires the link, command handlers, sessions, tools, git and credentials together. */
 export class Daemon {
@@ -168,6 +174,8 @@ export class Daemon {
   private readonly updater: Updater;
   /** Session moves between nodes (protocol.md §4.11). */
   private readonly mover: Mover;
+  /** session.transcript: a session's runtime record as neutral entries (protocol.md §4.12). */
+  private readonly transcriber: Transcriber;
   /** session.digest after each turn: the console's handoff fallback (move/live.ts). */
   private readonly live: LiveDigest;
   private readonly ssh: SshHub;
@@ -256,6 +264,13 @@ export class Daemon {
       ...(o.crashDelaysMs ? { crashDelaysMs: o.crashDelaysMs } : {}),
       ...(o.compactWaitMs ? { compactWaitMs: o.compactWaitMs } : {}),
       ...(o.compactRunMs ? { compactRunMs: o.compactRunMs } : {}),
+    });
+    this.transcriber = new Transcriber({
+      root: o.root, upload: o.transcriptUpload ?? consoleUpload(o.url, o.token, "transcripts"), log: o.log,
+      readers: {
+        claude: claudeReader(o.claudeConfigDir), codex: codexReader(o.codexHome),
+        antigravity: agyReader({ launch: () => this.agy().launch(), running: (id) => this.sessions.hasDriver(id), log: o.log }),
+      },
     });
     this.usage = new UsageReporter({
       sources: { ...this.usageSources(), ...o.usageSources }, log: o.log,
@@ -414,6 +429,7 @@ export class Daemon {
       "session.compact": { lane: session, run: async (b) => s.compact(b as unknown as SessionCompact) },
       "session.close": { lane: session, onArrival: (b) => s.abortDownloads(b as unknown as SessionClose), run: (b) => s.close(b as unknown as SessionClose) },
       "session.export": { lane: session, run: async (b) => [{ type: "session.exported", body: await this.mover.export(b as unknown as SessionExport) }] },
+      "session.transcript": { lane: session, run: async (b) => [{ type: "session.transcribed", body: await this.transcriber.transcribe(b as unknown as SessionTranscript) }] },
       "session.watch": { run: async (b) => s.watch(b as unknown as SessionWatch) },
       "session.context_refresh": { run: (b) => s.refreshContext(b as unknown as SessionContextRefresh) },
       "approval.resolve": { run: async (b) => [{ type: "approval.ack", body: this.approvals.resolve(b as unknown as ApprovalResolve) }] },

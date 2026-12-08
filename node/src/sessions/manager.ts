@@ -155,6 +155,11 @@ export class SessionManager implements SessionHost {
     return [...this.sessions.values()].some((s) => s.driver && s.absCwd && isInside(abs, s.absCwd));
   }
 
+  /** True when the session's runtime process runs on this node (not parked or closed). */
+  hasDriver(id: string): boolean {
+    return !!this.sessions.get(id)?.driver;
+  }
+
   /** True when a session this node still knows works in exactly this directory. */
   cwdInUse(abs: string): boolean {
     return [...this.sessions.values()].some((s) => s.absCwd === abs);

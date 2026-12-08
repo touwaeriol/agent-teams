@@ -3,12 +3,16 @@
 import { describe, expect, it } from "vitest";
 import {
   agentFieldErrors,
+  agentKey,
   agentReadiness,
+  defaultAgentIndex,
   enabledAgents,
   moveAgent,
   newAgent,
+  orderNote,
   readinessText,
   removeAgent,
+  reorderAgents,
   roleAgents,
   setAgentRuntime,
   toggleAgent,
@@ -78,6 +82,22 @@ describe("row edits", () => {
     expect(moveAgent(list, 0, 1).map((x) => x.id)).toEqual(["fast", "claude", "codex"]);
     expect(moveAgent(list, 0, -1)).toBe(list);
     expect(moveAgent(list, 2, 1)).toBe(list);
+  });
+  it("reorders rows by drag keys, new rows keyed by place", () => {
+    const rows = [...list, newAgent()];
+    expect(rows.map(agentKey)).toEqual(["claude", "fast", "codex", "new-3"]);
+    expect(reorderAgents(rows, ["new-3", "codex", "claude", "fast"]).map((x) => x.id ?? "new")).toEqual(["new", "codex", "claude", "fast"]);
+    expect(reorderAgents(list, ["codex"]).map((x) => x.id)).toEqual(["codex", "claude", "fast"]);
+  });
+  it("makes the first enabled agent the default only for the lead and the coordinator (#143)", () => {
+    const off = list.map((a, i) => (i === 0 ? { ...a, enabled: false } : a));
+    expect(defaultAgentIndex("lead", list)).toBe(0);
+    expect(defaultAgentIndex("coordinator", off)).toBe(2); // fast is off too
+    expect(defaultAgentIndex("member", list)).toBe(-1);
+    expect(orderNote("lead", 1)).toBe("排第一的启用方案是新讨论串/统筹的默认方案，不可用时才按负载换其他方案");
+    expect(orderNote("coordinator", 3)).toBe(orderNote("lead", 1));
+    expect(orderNote("member", 2)).toBe("新会话按用量和会话数在各方案间分摊，顺序只用于显示");
+    expect(orderNote("member", 1)).toBe("");
   });
   it("never leaves no enabled agent", () => {
     const one = [a("claude", "claude"), a("codex", "codex", { enabled: false })];
