@@ -5,6 +5,7 @@
 !node/**
 !server/**
 !office/**
+!VERSION
 **/node_modules
 **/.git
 web/dist
