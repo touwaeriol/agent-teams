@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-// The lead's model chip (#143): a same-runtime pick goes out at once, a cross-runtime pick asks first
-// (with 本轮结束后 / 立即 while the lead is mid-turn), 恢复默认 resets.
+// The lead's / coordinator's agent chip (#143, #151): a same-runtime pick goes out at once, a cross-runtime pick asks first
+// (with 本轮结束后 / 立即 while the lead is mid-turn), 回到项目默认 resets a lead, the effort row, only agents with a node,
+// and the chip shows a pick at once when no session runs.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
@@ -14,22 +15,27 @@ const settle = async () => {
   await flushPromises();
 };
 
-function stub(opts: { working?: boolean; pinned?: boolean; roles?: { role: string; tier: string }[] } = {}) {
+type Stub = { working?: boolean; pinned?: boolean; coordinator?: boolean; live?: boolean; how?: string; roles?: { role: string; tier: string }[] };
+function stub(opts: Stub = {}) {
   const puts: unknown[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const req = input as Request;
     const url = req.url;
     if (req.method === "PUT") {
       puts.push(await req.json());
-      return json({ applied: [], skipped: [], switch: { from_runtime: "claude", to_runtime: "codex", how: "after_turn" } });
+      return json({ applied: [], skipped: [], switch: { from_runtime: "claude", to_runtime: "codex", how: opts.how ?? "after_turn" } });
     }
+    // After a PUT the refetch hangs: what the chip shows then is the state set from the PUT.
+    if (url.endsWith("/model") && puts.length) return new Promise<Response>(() => {});
     if (url.endsWith("/model"))
       return json({
-        scope: "thread", employee: "lead-1", runtime: "claude", model: "claude-opus-5-5", override: "", inherited: "claude-opus-5-5", session: "", live: true, members: [],
-        agent: { id: "a1", runtime: "claude", model: "claude-opus-5-5" }, pinned: Boolean(opts.pinned), switch_pending: null,
+        scope: opts.coordinator ? "coordinator" : "thread", employee: "lead-1", runtime: "claude", model: "claude-opus-5-5", override: "", inherited: "claude-opus-5-5", session: "", live: opts.live ?? true, members: [],
+        agent: { id: "a1", runtime: "claude", model: "claude-opus-5-5" }, pinned: false, switch_pending: null, effort: "",
+        source: opts.coordinator ? "project" : opts.pinned ? "thread" : "auto",
         choices: [
           { id: "a1", runtime: "claude", model: "claude-opus-5-5", enabled: true, ready: true, reason: "" },
           { id: "a2", runtime: "codex", model: "gpt-5.5", enabled: false, ready: true, reason: "" },
+          { id: "a3", runtime: "antigravity", model: "", enabled: true, ready: false, reason: "没有节点" },
         ],
       });
     if (url.includes("/session-options")) {
@@ -37,15 +43,16 @@ function stub(opts: { working?: boolean; pinned?: boolean; roles?: { role: strin
       return json({ runtime: rt, default_mode: "default", model: "", modes: [], efforts: [], models: rt === "claude" ? [{ id: "claude-opus-5-5", efforts: [], supports_auto: true }, { id: "claude-sonnet-5-5", efforts: [], supports_auto: true }] : [] });
     }
     if (url.includes("/api/roles")) return json({ roles: opts.roles ?? [{ role: "lead", tier: "lead", agents: [] }], runtimes: [], warnings: [] });
+    if (url.includes("/coordinator")) return json({ employee: { id: "e0", name: "coordinator", tier: "coordinator", status: { state: "idle" } } });
     if (url.includes("/api/threads/c1")) return json({ id: "c1", members: [{ id: "e1", name: "lead-1", tier: "lead", status: { state: opts.working ? "running" : "idle" } }] });
     return json({});
   });
   return puts;
 }
 
-function mountTag() {
+function mountTag(scope: "lead" | "coordinator" = "lead") {
   return mount(ModelTag, {
-    props: { assist: { pid: "p1", cid: "c1", scope: "lead" } },
+    props: { assist: { pid: "p1", cid: "c1", scope } },
     global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }], ElementPlus] as never[] },
     attachTo: document.body,
   });
@@ -129,6 +136,38 @@ describe("the lead's model chip", () => {
     $("[data-testid=model-reset]")!.click();
     await settle();
     expect(puts.at(-1)).toEqual({ scope: "lead", model: "", reset: true, when: "after_turn" });
+  });
+
+  it("offers only agents a node can run, and sets the effort with the current agent", async () => {
+    const puts = stub();
+    const w = mountTag();
+    await settle();
+    await w.get("[data-testid=composer-model]").trigger("click");
+    await settle();
+    expect([...document.body.querySelectorAll("[data-agent]")].map((e) => e.getAttribute("data-agent"))).toEqual(["a1", "a2"]);
+    expect($("[data-testid=model-reset]")).toBeNull();
+    $("[data-effort=high]")!.click();
+    await settle();
+    expect(puts).toEqual([{ scope: "lead", agent: "a1", model: "", effort: "high", when: "after_turn" }]);
+  });
+
+  it("shows the new agent right away when no session runs (the coordinator keeps it in the project, no reset)", async () => {
+    const puts = stub({ coordinator: true, live: false, how: "next_open", roles: [{ role: "boss", tier: "coordinator" }] });
+    const w = mountTag("coordinator");
+    await settle();
+    await w.get("[data-testid=composer-model]").trigger("click");
+    await settle();
+    expect($("[data-testid=runtime-model-menu]")!.textContent).toContain("保存到项目设置");
+    expect($("[data-testid=model-reset]")).toBeNull();
+    $("[data-agent=a2]")!.click();
+    await settle();
+    $("[data-model='gpt-5.5']")!.click();
+    await settle();
+    expect($("[data-testid=switch-confirm]")!.closest("form")!.textContent).toContain("下一条消息就用 Codex");
+    $("[data-testid=switch-confirm]")!.closest("form")!.requestSubmit();
+    await settle();
+    expect(puts).toEqual([{ scope: "lead", agent: "a2", model: "gpt-5.5", when: "after_turn" }]);
+    expect(w.get("[data-testid=composer-model]").text()).toBe("gpt-5.5 · Codex");
   });
 
   it("lists no models without a lead role (never a member role's), only the typed id", async () => {

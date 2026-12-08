@@ -4,12 +4,13 @@ import { $t } from "@/i18n";
 import { useQuery } from "@tanstack/vue-query";
 import { X } from "lucide-vue-next";
 import { computed } from "vue";
-import { projects } from "@/api/actions";
+import { conversations } from "@/api/actions";
 import { client, unwrap } from "@/api/client";
 import { useAction } from "@/api/mutations";
-import { keys, useCoordinator, useOverview, useProject } from "@/api/queries";
+import { keys, useConversationModel, useCoordinator, useOverview } from "@/api/queries";
 import type { OverviewView } from "@/api/views";
 import Spinner from "@/components/common/Spinner.vue";
+import { effortBody, type Effort, type ModelState } from "@/lib/modelSwitch";
 import { EFFORTS } from "@/lib/projectSettings";
 import { runtimeSpec } from "@/lib/runtimes";
 import { cn } from "@/lib/utils";
@@ -17,7 +18,8 @@ import { contextRows, statusSummary } from "./panels";
 import type { ComposerAssist, Panel } from "./useComposerAssist";
 
 const props = defineProps<{ assist: ComposerAssist; panel: Panel; pid: string; cid: string }>();
-const project = useProject(() => props.pid);
+// /effort: the lead's effort, kept on the thread with its agent pick (PUT /model, #151).
+const model = useConversationModel(() => (props.panel === "effort" ? props.cid : ""));
 const overview = useOverview(() => (props.panel === "status" ? props.pid : ""));
 const coordinator = useCoordinator(() => (props.panel === "status" ? props.pid : ""));
 const context = useQuery({
@@ -25,13 +27,13 @@ const context = useQuery({
   queryFn: () => unwrap(client.GET("/api/conversations/{cid}/context", { params: { path: { cid: props.cid } } })),
   enabled: computed(() => props.panel === "context" && Boolean(props.cid)),
 });
-const update = useAction((body: Parameters<typeof projects.update>[1]) => projects.update(props.pid, body), {
-  invalidate: () => [keys.project(props.pid)],
-  success: $t("已保存，之后打开的会话生效"),
+const setEffort = useAction((effort: Effort) => conversations.setModel(props.cid, effortBody(model.data.value as ModelState, effort)), {
+  invalidate: () => [keys.conversationModel(props.cid)],
+  success: $t("已保存，下一轮起生效"),
 });
 
 const TITLES: Record<Panel, string> = { effort: $t("思考强度"), status: $t("状态"), context: $t("上下文"), skills: $t("技能") };
-const effort = computed(() => project.data.value?.thread_effort ?? "");
+const effort = computed(() => model.data.value?.effort ?? "");
 const status = computed(() => (overview.data.value ? statusSummary(overview.data.value as unknown as OverviewView, coordinator.data.value) : null));
 const rows = computed(() => (context.data.value ? contextRows(context.data.value) : []));
 const skills = computed(() => {
@@ -39,7 +41,7 @@ const skills = computed(() => {
   return d ? { ...d, commands: d.commands ?? [] } : undefined;
 });
 const loading = computed(
-  () => ({ effort: project.isLoading, status: overview.isLoading, context: context.isLoading, skills: props.assist.commands.isLoading })[props.panel].value,
+  () => ({ effort: model.isLoading, status: overview.isLoading, context: context.isLoading, skills: props.assist.commands.isLoading })[props.panel].value,
 );
 </script>
 
@@ -53,14 +55,14 @@ const loading = computed(
     </header>
     <Spinner v-if="loading" class="size-4" />
     <template v-else-if="panel === 'effort'">
-      <p class="mb-2 text-xs text-muted-foreground">{{ $t("这个项目所有讨论串的思考强度，对之后打开的会话生效。") }}</p>
+      <p class="mb-2 text-xs text-muted-foreground">{{ $t("本讨论串组长的思考强度，一直有效，直到再改。") }}</p>
       <div class="flex flex-wrap gap-1.5">
         <button
           v-for="e in EFFORTS"
           :key="e.value"
           type="button"
           :class="cn('rounded-lg border px-3 py-1.5 text-[13px] hover:bg-raised', e.value === effort && 'border-foreground/40 bg-raised font-medium')"
-          @click="update.mutate({ thread_effort: e.value })"
+          @click="e.value === effort || setEffort.mutate(e.value)"
         >
           {{ e.label }}
         </button>

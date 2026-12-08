@@ -16,13 +16,13 @@ const delivery = {
 const project = (id, name, extra = {}) => ({
   id, name, description: "", context: "", repo: null, branch: "main", git_connection_id: null, pinned: false, archived: false,
   work_mode: "worktree", auto_approve: false, merge_policy: "pr", delivery, waiting: 0,
-  icon: "", coordinator_model: "", thread_model: "", thread_codex_model: "", thread_effort: "", auto_resume: false, title_source: "manual",
+  icon: "", coordinator_pick: { agent: "", model: "", effort: "" }, lead_pick: { agent: "", model: "", effort: "" }, auto_resume: false, title_source: "manual",
   threads_active: 0, created_at: ago(60 * 24 * 3), updated_at: ago(30), ...extra,
 });
 
 export const projects = [
   project("p1", "agent team", {
-    icon: "color:#2E7D4F", auto_resume: true, coordinator_model: "", thread_effort: "medium",
+    icon: "color:#2E7D4F", auto_resume: true, lead_pick: { agent: "", model: "", effort: "medium" },
     pinned: true, waiting: 3, threads_active: 2, repo: "touwaeriol/agent-teams", git_connection_id: "g1", updated_at: ago(1),
     description: "多员工协作平台",
     context: "后端 FastAPI + asyncpg，前端 React + Vite（pnpm）。改完跑 ruff、mypy、pytest 和 vite build。提交信息用中文。",

@@ -9,11 +9,6 @@ export function leadTimeoutLabel(seconds: number): string {
   return seconds % 60 === 0 ? $t("{n} 分钟", { n: seconds / 60 }) : $t("{seconds} 秒", { seconds });
 }
 
-/** The select value for "follow the role" (an empty string cannot be an option value everywhere). */
-export const ROLE = "__role";
-export const fromChoice = (v: string): string => (v === ROLE ? "" : v);
-export const toChoice = (v: string): string => v || ROLE;
-
 export function repoRefs(project: Pick<ProjectView, "repos">): RepoRef[] {
   return (project.repos ?? []).map((r) => ({ repo: r.repo, git_connection_id: r.git_connection_id ?? null, ...(r.git_repo_id ? { git_repo_id: r.git_repo_id } : {}), ...(r.base_branch ? { base_branch: r.base_branch } : {}) }));
 }

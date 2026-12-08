@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // 新建项目: name, 项目指令 (context), repositories, work mode, the per-thread team from the role templates,
-// the project's models (跟随岗位配置 unless set: the coordinator, the threads per type), the coordinator's 启动方案 (#143: a role agent,
-// sent as coordinator_agent; its model is the 统筹 field, coordinator_model) and an optional first message for the coordinator.
+// the agent picks (#151: the coordinator's, by default its role's first enabled agent a node can run; new threads'
+// lead, by default automatic) and an optional first message for the coordinator.
 import { $t } from "@/i18n";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { projects } from "@/api/actions";
 import { useAction } from "@/api/mutations";
-import { keys, useRoles } from "@/api/queries";
+import { keys, useNodes, useRoles } from "@/api/queries";
 import Card from "@/components/app/Card.vue";
 import CardTitle from "@/components/app/CardTitle.vue";
 import ChoiceCards from "@/components/app/ChoiceCards.vue";
@@ -15,11 +15,11 @@ import RepoList from "@/components/app/repo/RepoList.vue";
 import { reposPayload, type RepoRef } from "@/components/app/repo/repo";
 import { teamChips } from "@/components/app/roles";
 import { WORK_MODES } from "@/components/app/workModes";
-import ModelPicker from "@/components/app/models/ModelPicker.vue";
-import StartAgentPicker from "@/components/app/models/StartAgentPicker.vue";
+import AgentPicker from "@/components/app/models/AgentPicker.vue";
 import Field from "@/components/common/Field.vue";
 import Spinner from "@/components/common/Spinner.vue";
-import { MODEL_FORMAT_HINT, offersCodex, projectModelStatus, validModel, type ProjectField, type Runtime } from "@/lib/models";
+import { AUTO_PICK, defaultPick, tierAgents } from "@/lib/agentPick";
+import { MODEL_FORMAT_HINT, validModel } from "@/lib/models";
 import { INSTRUCTIONS_MAX } from "@/lib/projectSettings";
 import { toast } from "@/lib/toast";
 import NavButton from "@/components/shell/NavButton.vue";
@@ -27,33 +27,23 @@ import ScrollPage from "@/components/shell/ScrollPage.vue";
 
 const router = useRouter();
 const roles = useRoles();
+const nodes = useNodes();
 const name = ref("");
 const context = ref("");
 const repos = ref<RepoRef[]>([]);
 const mode = ref<"worktree" | "clone">("worktree");
 const first = ref("");
-/** The project's models; "" = 跟随岗位配置. */
-const NONE = { coordinator_model: "", thread_model: "", thread_codex_model: "" };
-const picked = ref({ ...NONE });
-const pickModels = ref(false);
-/** 统筹启动方案: a coordinator role agent ("" = automatic). */
-const coordinatorAgent = ref("");
-const MODEL_FIELDS: { key: keyof typeof NONE; runtime: Runtime; field: ProjectField; label: string }[] = [
-  { key: "coordinator_model", runtime: "claude", field: "coordinator", label: $t("统筹") },
-  { key: "thread_model", runtime: "claude", field: "claude", label: $t("讨论串 · Claude Code") },
-  { key: "thread_codex_model", runtime: "codex", field: "codex", label: $t("讨论串 · Codex") },
-];
-const roleList = computed(() => roles.data.value?.roles ?? []);
-const coordinatorRuntime = computed(() => (roleList.value.find((r) => r.tier === "coordinator")?.agents?.find((a) => a.id === coordinatorAgent.value)?.runtime ?? "claude") as Runtime);
-const modelFields = computed(() =>
-  MODEL_FIELDS.filter((f) => f.runtime !== "codex" || offersCodex(roleList.value, picked.value.thread_codex_model)).map((f) => (f.field === "coordinator" ? { ...f, runtime: coordinatorRuntime.value } : f)),
+const coordinatorPick = ref({ ...AUTO_PICK });
+const leadPick = ref({ ...AUTO_PICK });
+// The coordinator's default once roles and nodes are known (an empty agent is the server's same default).
+watch(
+  () => [roles.data.value, nodes.isPending.value ? undefined : (nodes.data.value ?? null)] as const,
+  ([r, n]) => {
+    if (coordinatorPick.value.agent || !r || n === undefined) return;
+    coordinatorPick.value = { ...coordinatorPick.value, ...defaultPick(tierAgents(r.roles ?? undefined, "coordinator"), Array.isArray(n) ? n : null) };
+  },
+  { immediate: true },
 );
-const statusOf = (f: (typeof MODEL_FIELDS)[number]) => projectModelStatus(picked.value[f.key], roleList.value, f.field);
-function followRoles() {
-  picked.value = { ...NONE };
-  coordinatorAgent.value = "";
-  pickModels.value = false;
-}
 const create = useAction(
   () =>
     projects.create({
@@ -62,15 +52,15 @@ const create = useAction(
       work_mode: mode.value,
       first_message: first.value.trim() || undefined,
       repos: reposPayload(repos.value),
-      ...picked.value,
-      ...(coordinatorAgent.value ? { coordinator_agent: coordinatorAgent.value } : {}),
+      coordinator_pick: coordinatorPick.value,
+      lead_pick: leadPick.value,
     }),
   { invalidate: [keys.projects], success: (p) => $t("已创建项目「{name}」", { name: p.name }), onSuccess: (p) => void router.push(`/projects/${p.id}`) },
 );
 const submit = () => {
   if (!name.value.trim()) return;
-  // The model boxes update `picked` as you type (live): a wrong format is refused here, not sent.
-  if (!Object.values(picked.value).every(validModel)) return void toast.error(MODEL_FORMAT_HINT);
+  // The model boxes update the picks as you type (live): a wrong format is refused here, not sent.
+  if (![coordinatorPick.value, leadPick.value].every((p) => validModel(p.model))) return void toast.error(MODEL_FORMAT_HINT);
   create.mutate();
 };
 const chips = computed(() => teamChips(roles.data.value?.roles ?? []));
@@ -117,22 +107,14 @@ const chips = computed(() => teamChips(roles.data.value?.roles ?? []));
         </div>
       </Card>
       <Card class="gap-3" data-testid="new-project-models">
-        <CardTitle>
-          {{ $t("模型") }}
-          <template #action>
-            <button v-if="pickModels" type="button" class="text-[13px] underline-offset-2 hover:underline" @click="followRoles">{{ $t("全部跟随岗位配置") }}</button>
-            <button v-else type="button" class="text-[13px] underline-offset-2 hover:underline" @click="pickModels = true">{{ $t("按类型指定") }}</button>
-          </template>
-        </CardTitle>
-        <p class="text-[13px] text-muted-foreground">{{ $t("默认跟随岗位配置（每个岗位用自己的模型）；指定后覆盖这个项目里统筹、或同类型的组长和成员的模型，可以直接输入模型 ID；之后可在项目设置里修改。") }}</p>
-        <Field :label="$t('统筹启动方案')" :hint="$t('只决定统筹的第一个会话用哪个方案，之后还能在统筹对话里切换；模型用「按类型指定」里的统筹，没指定就用方案默认。')">
-          <StartAgentPicker v-model:agent="coordinatorAgent" tier="coordinator" :label="$t('统筹启动方案')" agent-only />
+        <CardTitle>{{ $t("模型") }}</CardTitle>
+        <p class="text-[13px] text-muted-foreground">{{ $t("统筹和讨论串组长各用岗位里的哪个方案；只列出有可用节点的方案。模型留空用方案默认，也可以直接输入模型 ID；之后可在项目设置或输入框下方切换。") }}</p>
+        <Field :label="$t('统筹')">
+          <AgentPicker v-model="coordinatorPick" tier="coordinator" :label="$t('统筹方案')" effort live />
         </Field>
-        <div v-if="pickModels" class="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
-          <Field v-for="f in modelFields" :key="f.key" v-slot="{ id }" :label="f.label" :hint="statusOf(f)">
-            <ModelPicker :id="id" v-model="picked[f.key]" live :runtime="f.runtime" :label="f.label" :placeholder="$t('跟随岗位配置')" class="at-select-36" />
-          </Field>
-        </div>
+        <Field :label="$t('讨论串组长')" :hint="$t('自动：在岗位启用的方案间按负载分配。')">
+          <AgentPicker v-model="leadPick" tier="lead" :label="$t('讨论串组长方案')" :auto="$t('自动（按负载分配）')" effort live />
+        </Field>
       </Card>
       <Field v-slot="{ id }" :label="$t('第一件事（可选，直接发给项目统筹）')">
         <el-input :id="id" v-model="first" type="textarea" :rows="3" :placeholder="$t('例如：给项目加上置顶、归档、删除')" class="at-input-white" />

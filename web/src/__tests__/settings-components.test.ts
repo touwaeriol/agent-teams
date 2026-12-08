@@ -528,7 +528,7 @@ describe("Team · role model field", () => {
 describe("Project settings · 通用", () => {
   it("saves switches at once and the intro on blur", async () => {
     const project = {
-      id: "p1", name: "Agent", icon: "", description: "旧简介", context: "", auto_resume: false, archived: false, coordinator_model: "", thread_model: "", thread_codex_model: "", thread_effort: "",
+      id: "p1", name: "Agent", icon: "", description: "旧简介", context: "", auto_resume: false, archived: false, coordinator_pick: { agent: "c1", model: "", effort: "" }, lead_pick: { agent: "", model: "", effort: "" },
       delivery: { lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash" },
     };
     const spy = api([["PATCH", /\/api\/projects\/p1$/, project]]);
@@ -545,7 +545,7 @@ describe("Project settings · 通用", () => {
 });
 
 const settingsProject = {
-  id: "p1", name: "Agent", icon: "", description: "", context: "旧指令", auto_resume: false, archived: false, coordinator_model: "", thread_model: "", thread_codex_model: "", thread_effort: "",
+  id: "p1", name: "Agent", icon: "", description: "", context: "旧指令", auto_resume: false, archived: false, coordinator_pick: { agent: "c1", model: "", effort: "" }, lead_pick: { agent: "", model: "", effort: "" },
   work_mode: "worktree", repos: [{ repo: "o/api", git_connection_id: "g1" }],
   delivery: { lead_review_timeout_s: 120, notify_on_ask: true, merge_method: "squash" },
 };
@@ -655,24 +655,36 @@ describe("Project settings · 环境", () => {
 });
 
 describe("Project models", () => {
-  const teamRoles = [
-    { ...newRole([], "#111"), id: "r0", tier: "coordinator" as const, role: "coordinator", sort: 0 },
-    { ...newRole([], "#222"), id: "r1", tier: "lead" as const, role: "lead", model: "claude-sonnet-5-5", sort: 1 },
-    { ...newRole([], "#333"), id: "r2", role: "dev", sort: 2 },
+  const claudeNode = { id: "n1", name: "n1", online: true, isolated: true, isolation: "container", clis: [{ runtime: "claude", installed: true, auth: "ok", ready: true }] };
+  const coordAgents = [
+    { id: "x1", runtime: "codex", model: "gpt-5.5", node_ids: [], enabled: true },
+    { id: "c1", runtime: "claude", model: "", node_ids: [], enabled: true },
+    { id: "c2", runtime: "claude", model: "claude-sonnet-5-5", node_ids: [], enabled: false },
   ];
-  const withCodex = [...teamRoles, { ...newRole([], "#444"), id: "r3", role: "cx", runtime: "codex" as const, model: "gpt-x", sort: 3 }];
-  const created = { id: "p9", name: "新项目" };
-  async function typeIn(root: ReturnType<typeof mountWith>, label: string, value: string) {
-    const input = root.get(`input[aria-label='${label}']`);
+  const leadAgents = [
+    { id: "l1", runtime: "claude", model: "", node_ids: [], enabled: true },
+    { id: "l2", runtime: "claude", model: "claude-sonnet-5-5", node_ids: [], enabled: true },
+  ];
+  const roles = [
+    { ...newRole([], "#111"), id: "r0", tier: "coordinator" as const, role: "coordinator", agents: coordAgents, sort: 0 },
+    { ...newRole([], "#222"), id: "r1", tier: "lead" as const, role: "lead", agents: leadAgents, sort: 1 },
+  ];
+  const routes = (more: Parameters<typeof api>[0] = []) =>
+    api([["GET", /\/api\/roles$/, { roles, warnings: [] }], ["GET", /\/api\/nodes$/, [claudeNode]], ...more]);
+  async function choose(w: ReturnType<typeof mountWith>, label: string, value: string) {
+    w.findAllComponents({ name: "ElSelect" }).find((c) => c.props("ariaLabel") === label)!.vm.$emit("update:modelValue", value);
+    await flushPromises();
+  }
+  async function typeIn(w: ReturnType<typeof mountWith>, label: string, value: string) {
+    const input = w.get(`input[aria-label='${label}']`);
     await input.setValue(value);
     await input.trigger("keyup", { key: "Enter" });
     await flushPromises();
   }
 
-  async function mountNew(roles: unknown[]) {
-    const spy = api([
-      ["GET", /\/api\/roles$/, { roles, warnings: [] }],
-      ["POST", /\/api\/projects$/, created],
+  async function mountNew() {
+    const spy = routes([
+      ["POST", /\/api\/projects$/, { id: "p9", name: "新项目" }],
       ["GET", /\/api\/projects$/, []],
     ]);
     const w = mountWith(NewProject);
@@ -680,120 +692,83 @@ describe("Project models", () => {
     await w.get("input[placeholder='例如：agent team']").setValue("新项目");
     return { w, spy };
   }
-  const submit = async (w: ReturnType<typeof mountWith>) => {
+  const submitted = async (w: ReturnType<typeof mountWith>, spy: ReturnType<typeof api>, n = 0) => {
     await w.get("form").trigger("submit");
     await flushPromises();
-  };
-  /** Submits and returns the n-th POST /api/projects body. */
-  const submitted = async (w: ReturnType<typeof mountWith>, spy: Parameters<typeof calls>[0], n = 0) => {
-    await submit(w);
     return (await calls(spy, "POST", /\/api\/projects$/)[n]!.json()) as Record<string, unknown>;
   };
 
-  it("new project: follows the roles by default and sends empty model fields", async () => {
-    const { w, spy } = await mountNew(withCodex);
-    const card = w.get("[data-testid=new-project-models]");
-    expect(card.text()).toContain("默认跟随岗位配置");
-    expect(card.text()).not.toContain("我的默认");
-    await submit(w);
-    const body = (await calls(spy, "POST", /\/api\/projects$/)[0]!.json()) as Record<string, unknown>;
-    expect([body.coordinator_model, body.thread_model, body.thread_codex_model]).toEqual(["", "", ""]);
+  it("new project: the coordinator defaults to the first enabled agent a node can run, the lead to automatic", async () => {
+    const { w, spy } = await mountNew();
+    const body = await submitted(w, spy);
+    expect(body.coordinator_pick).toEqual({ agent: "c1", model: "", effort: "" });
+    expect(body.lead_pick).toEqual({ agent: "", model: "", effort: "" });
+    expect(body).not.toHaveProperty("coordinator_model");
   }, 15000);
 
-  it("new project: 统筹启动方案 sends the picked coordinator agent; the 统筹 field types its runtime's model", async () => {
-    const agents = [{ id: "c1", runtime: "claude", model: "", enabled: true }, { id: "c2", runtime: "codex", model: "gpt-5.5", enabled: false }];
-    const { w, spy } = await mountNew([{ ...teamRoles[0], agents }, ...teamRoles.slice(1)]);
-    expect((await submitted(w, spy)).coordinator_agent).toBeUndefined();
-    await w.get("[data-testid=start-agent] .el-select__wrapper").trigger("click");
+  it("new project: lists only agents with a node and sends the picked agents, models and efforts", async () => {
+    const { w, spy } = await mountNew();
+    await w.get("[aria-label='统筹方案']").element.closest(".el-select")!.querySelector<HTMLElement>(".el-select__wrapper")!.click();
     await flushPromises();
-    [...document.body.querySelectorAll<HTMLElement>(".el-select-dropdown__item")].find((o) => o.textContent === "Codex · gpt-5.5 · 已停用")!.click();
-    await flushPromises();
-    await w.get("[data-testid=new-project-models]").findAll("button").find((b) => b.text() === "按类型指定")!.trigger("click");
-    await typeIn(w, "统筹", "gpt-y");
-    const body = await submitted(w, spy, 1);
-    expect([body.coordinator_agent, body.coordinator_model]).toEqual(["c2", "gpt-y"]);
+    const listed = [...document.body.querySelectorAll<HTMLElement>(".el-select-dropdown__item")].map((o) => o.textContent);
+    expect(listed).toContain("Claude Code · Sonnet 5.5 · 已停用");
+    expect(listed.some((l) => l?.startsWith("Codex"))).toBe(false);
+    await choose(w, "统筹方案", "c2");
+    await choose(w, "统筹方案的思考强度", "high");
+    await choose(w, "讨论串组长方案", "l2");
+    await typeIn(w, "讨论串组长方案的模型", "claude-fable-5-2");
+    const body = await submitted(w, spy);
+    expect(body.coordinator_pick).toEqual({ agent: "c2", model: "", effort: "high" });
+    expect(body.lead_pick).toEqual({ agent: "l2", model: "claude-fable-5-2", effort: "" });
   }, 15000);
 
-  it("new project: types models for the coordinator and each thread type and sends them", async () => {
-    const { w, spy } = await mountNew(withCodex);
-    const card = () => w.get("[data-testid=new-project-models]");
-    await card().findAll("button").find((b) => b.text() === "按类型指定")!.trigger("click");
-    // thread fields cover leads and members: the lead's Sonnet counts
-    expect(card().text()).toContain("跟随岗位配置（岗位：Sonnet 5.5、内置默认 Opus 5.5）");
-    await typeIn(w, "统筹", "claude-fable-5-2");
-    await typeIn(w, "讨论串 · Claude Code", "claude-anything");
-    await typeIn(w, "讨论串 · Codex", "gpt-y");
-    expect(card().text()).toContain("项目指定：Fable 5.2");
-    await submit(w);
-    const body = (await calls(spy, "POST", /\/api\/projects$/)[0]!.json()) as Record<string, unknown>;
-    expect([body.coordinator_model, body.thread_model, body.thread_codex_model]).toEqual(["claude-fable-5-2", "claude-anything", "gpt-y"]);
-  }, 15000);
-
-  it("new project: creating right after typing sends what is in the boxes; a wrong format is not sent", async () => {
-    const { w, spy } = await mountNew(withCodex);
-    await w.get("[data-testid=new-project-models]").findAll("button").find((b) => b.text() === "按类型指定")!.trigger("click");
+  it("new project: a wrong model format is not sent", async () => {
+    const { w, spy } = await mountNew();
     const err = vi.spyOn(toast, "error").mockImplementation(() => {});
-    await w.get("input[aria-label='统筹']").setValue("bad id");
-    await submit(w);
+    await w.get("input[aria-label='统筹方案的模型']").setValue("bad id");
+    await w.get("form").trigger("submit");
+    await flushPromises();
     expect(err).toHaveBeenCalled();
     expect(calls(spy, "POST", /\/api\/projects$/)).toHaveLength(0);
-    await w.get("input[aria-label='统筹']").setValue(" claude-typed-x ");
-    await submit(w);
-    const body = (await calls(spy, "POST", /\/api\/projects$/)[0]!.json()) as Record<string, unknown>;
-    expect(body.coordinator_model).toBe("claude-typed-x");
+    await w.get("input[aria-label='统筹方案的模型']").setValue(" claude-typed-x ");
+    expect((await submitted(w, spy)).coordinator_pick).toEqual({ agent: "c1", model: "claude-typed-x", effort: "" });
   }, 15000);
 
-  it("new project: no Codex field without Codex roles", async () => {
-    const { w } = await mountNew(teamRoles);
-    await w.findAll("button").find((b) => b.text() === "按类型指定")!.trigger("click");
-    const card = w.get("[data-testid=new-project-models]");
-    expect(card.find("input[aria-label='讨论串 · Claude Code']").exists()).toBe(true);
-    expect(card.find("input[aria-label='讨论串 · Codex']").exists()).toBe(false);
-  }, 15000);
+  const picked = { ...settingsProject, coordinator_pick: { agent: "c1", model: "claude-opus-5-5", effort: "" }, lead_pick: { agent: "", model: "", effort: "medium" } };
 
-  it("project settings: coordinator and thread rows show what is in effect and save typed models", async () => {
-    const project = { ...settingsProject, coordinator_model: "", thread_model: "", thread_codex_model: "" } as never;
-    const spy = api([
-      ["GET", /\/api\/roles$/, { roles: withCodex, warnings: [] }],
-      ["PATCH", /\/api\/projects\/p1$/, project],
-    ]);
-    const w = mountWith(ModelFields, { project });
+  it("project settings: shows both picks and saves each change as a whole pick", async () => {
+    const spy = routes([["PATCH", /\/api\/projects\/p1$/, picked]]);
+    const w = mountWith(ModelFields, { project: picked });
     await flushPromises();
-    expect(w.text()).not.toContain("我的默认");
-    expect(w.get("[data-testid=model-row-coordinator]").text()).toContain("统筹 · 跟随岗位配置（岗位：内置默认 Opus 5.5）");
-    expect(w.get("[data-testid=model-row-claude]").text()).toContain("组长和成员 · 跟随岗位配置（岗位：Sonnet 5.5、内置默认 Opus 5.5）");
-    expect(w.get("[data-testid=model-row-codex]").text()).toContain("跟随岗位配置（岗位：gpt-x）");
-    await typeIn(w, "统筹模型", "claude-fable-5-2");
-    await typeIn(w, "讨论串 Codex 模型", "bad id");
-    await typeIn(w, "讨论串 Codex 模型", "gpt-z");
-    await typeIn(w, "讨论串 Claude Code 模型", "claude-sonnet-5-5");
+    expect(w.get("[data-testid=model-row-coordinator] input[aria-label='统筹方案的模型']").element).toHaveProperty("value", "claude-opus-5-5");
+    // The lead on automatic has no model box.
+    expect(w.find("input[aria-label='讨论串组长方案的模型']").exists()).toBe(false);
+    await choose(w, "统筹方案", "c2");
+    await choose(w, "讨论串组长方案", "l1");
+    await choose(w, "讨论串组长方案的思考强度", "max");
+    await typeIn(w, "统筹方案的模型", "bad id");
+    await typeIn(w, "统筹方案的模型", "claude-fable-5-2");
     const bodies = await Promise.all(calls(spy, "PATCH", /\/api\/projects\/p1$/).map((r) => r.json()));
-    expect(bodies).toEqual([{ coordinator_model: "claude-fable-5-2" }, { thread_codex_model: "gpt-z" }, { thread_model: "claude-sonnet-5-5" }]);
+    expect(bodies).toEqual([
+      { coordinator_pick: { agent: "c2", model: "", effort: "" } },
+      { lead_pick: { agent: "l1", model: "", effort: "medium" } },
+      { lead_pick: { agent: "", model: "", effort: "max" } },
+      { coordinator_pick: { agent: "c1", model: "claude-fable-5-2", effort: "" } },
+    ]);
   }, 15000);
 
   it("project settings: a typed model is saved even when the field goes away right after blur", async () => {
-    const project = { ...settingsProject, coordinator_model: "", thread_model: "", thread_codex_model: "" } as never;
-    const spy = api([
-      ["GET", /\/api\/roles$/, { roles: teamRoles, warnings: [] }],
-      ["PATCH", /\/api\/projects\/p1$/, project],
-    ]);
-    const w = mountWith(ModelFields, { project });
+    const spy = routes([["PATCH", /\/api\/projects\/p1$/, picked]]);
+    const w = mountWith(ModelFields, { project: picked });
     await flushPromises();
-    const input = w.get("input[aria-label='统筹模型']");
+    const input = w.get("input[aria-label='统筹方案的模型']");
     await input.trigger("focus");
     await input.setValue("claude-typed-x");
     await input.trigger("focusout");
     w.unmount();
     await flushPromises();
     const bodies = await Promise.all(calls(spy, "PATCH", /\/api\/projects\/p1$/).map((r) => r.json()));
-    expect(bodies).toEqual([{ coordinator_model: "claude-typed-x" }]);
-  }, 15000);
-
-  it("project settings: hides the Codex row without Codex roles", async () => {
-    api([["GET", /\/api\/roles$/, { roles: teamRoles, warnings: [] }]]);
-    const w = mountWith(ModelFields, { project: { ...settingsProject, thread_codex_model: "" } as never });
-    await flushPromises();
-    expect(w.find("[data-testid=model-row-codex]").exists()).toBe(false);
+    expect(bodies).toEqual([{ coordinator_pick: { agent: "c1", model: "claude-typed-x", effort: "" } }]);
   }, 15000);
 });
 

@@ -80,29 +80,6 @@ export function modelSuggestions(roles: ScopedRole[], runtime: Runtime, current 
   return out;
 }
 
-/** Which project model field covers a role: coordinator_model, or the thread field of its runtime (leads and members). */
-export type ProjectField = "coordinator" | Runtime;
-
-/** The roles a project model field covers: the coordinator; or the leads and members of one runtime. */
-export function scopeRoles<R extends ScopedRole>(roles: R[], field: ProjectField): R[] {
-  if (field === "coordinator") return roles.filter((r) => r.tier === "coordinator");
-  return roles.filter((r) => r.tier !== "coordinator" && runtimesOf(r).includes(field));
-}
-
-/** The model names the covered roles run with (each role's model, else the built-in default), once each. */
-export function roleModelNames(roles: ScopedRole[], field: ProjectField): string[] {
-  const out: string[] = [];
-  for (const r of scopeRoles(roles, field)) {
-    const rts = field === "coordinator" ? (runtimesOf(r) as Runtime[]) : [field];
-    for (const runtime of rts) {
-      const m = scopedModel(r, runtime);
-      const name = m ? modelName(m) : builtinName(runtime);
-      if (!out.includes(name)) out.push(name);
-    }
-  }
-  return out;
-}
-
 /** A role's runtimes (the old single runtime when it has no list). */
 /** Every runtime (agent) a role may run on, its first runtime first (server Role.RuntimeList). */
 export function runtimesOf(r: ScopedRole): string[] {
@@ -123,22 +100,4 @@ export function scopedModel(r: ScopedRole, runtime: string): string | undefined 
     return hit?.model ?? undefined;
   }
   return runtime === runtimesOf(r)[0] ? r.model : (r.models?.[runtime] ?? undefined);
-}
-
-/** The name of a runtime's built-in model, for the role lists. */
-function builtinName(runtime: Runtime): string {
-  const s = runtimeSpec(runtime);
-  return s.builtinModel ? $t("内置默认 {builtinModel}", { builtinModel: modelName(s.builtinModel) }) : $t("{label} 默认", { label: s.label });
-}
-
-/** The effective state of a project model field: 项目指定：X, or 跟随岗位配置（岗位：…）. */
-export function projectModelStatus(value: string, roles: ScopedRole[], field: ProjectField): string {
-  if (value) return $t("项目指定：{n}", { n: modelName(value) });
-  const names = roleModelNames(roles, field);
-  return $t("跟随岗位配置（{n}）", { n: names.length ? $t("岗位：{names}", { names: names.join("、") }) : $t("没有这类岗位") });
-}
-
-/** Whether to offer the Codex field: there is a Codex role, or the field is set. */
-export function offersCodex(roles: ScopedRole[], value = ""): boolean {
-  return Boolean(value) || scopeRoles(roles, "codex").length > 0;
 }

@@ -10,7 +10,7 @@ import { connectionKind, usedText } from "@/pages/settings/github/github";
 import { accountView, cliLabel, cliLogin, cliRows, createRefreshCooldown, hoverIntent, isActiveSession, recheckState, runtimeInfos, sessionCounts, sessionSummaryText, withNode, needsUsageRefresh, nodeMeta, nodeStats, planLabel, resetText, runtimeLine, settingsPatch, slotPct, updateView, usageLevel, usageView, windowLabel, withNodeUsage } from "@/pages/settings/nodes/nodes";
 import { isDirty, nodePickerText, ordered, patchAt, removeAt, toggleId } from "@/pages/settings/team/team";
 import { memoryFileName, memoryWriter, splitMemory } from "@/components/memory/memory";
-import { employeeRows, fromChoice, inlineCommit, leadTimeoutLabel, repoRefs, threadRows, toChoice } from "@/pages/projectSettings/logic";
+import { employeeRows, inlineCommit, leadTimeoutLabel, repoRefs, threadRows } from "@/pages/projectSettings/logic";
 import { newRole } from "@/lib/roles";
 
 const repo = (full_name: string, used: { id: string; name: string }[] = [], extra: object = {}) =>
@@ -378,8 +378,6 @@ describe("project settings", () => {
     expect(memoryFileName("a.MD")).toBe("a.MD");
     expect(leadTimeoutLabel(120)).toBe("2 分钟");
     expect(leadTimeoutLabel(90)).toBe("90 秒");
-    expect(fromChoice(toChoice(""))).toBe("");
-    expect(toChoice("claude-opus-5-5")).toBe("claude-opus-5-5");
   });
   it("inline text commits, resets a required empty value, ignores no change", () => {
     expect(inlineCommit("a", "a", true)).toEqual({});

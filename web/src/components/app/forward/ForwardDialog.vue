@@ -3,7 +3,7 @@ import { $t } from "@/i18n";
 /**
  * Pick where the selected project-chat messages go: a thread (searchable, grouped like the
  * thread list; archived ones cannot be picked) or 新建讨论串 with a title (the messages become
- * its brief, and its lead may start on a picked role agent: 组长启动方案, #143). Forwards on submit,
+ * its brief, and its lead may be given a role agent, else the project's 讨论串组长 setting: 组长方案, #151). Forwards on submit,
  * then opens the thread.
  */
 import { MessageSquarePlus, Search } from "lucide-vue-next";
@@ -14,7 +14,8 @@ import { keys } from "@/api/queries";
 import type { ForwardView, MessageView, ThreadView } from "@/api/views";
 import Disclosure from "@/components/common/Disclosure.vue";
 import FormDialog from "@/components/common/FormDialog.vue";
-import StartAgentPicker from "../models/StartAgentPicker.vue";
+import AgentPicker from "../models/AgentPicker.vue";
+import { AUTO_PICK } from "@/lib/agentPick";
 import { pickable, pickerGroups, titleFrom } from "@/lib/forward";
 import { validModel } from "@/lib/models";
 import { cn } from "@/lib/utils";
@@ -28,9 +29,8 @@ type Target = { kind: "thread"; no: number } | { kind: "new" } | null;
 const q = ref("");
 const target = ref<Target>(null);
 const title = ref("");
-/** 组长启动方案: "" = automatic. */
-const leadAgent = ref("");
-const leadModel = ref("");
+/** 组长方案: agent "" = the project's default. */
+const leadPick = ref({ ...AUTO_PICK });
 const groups = computed(() => pickerGroups(props.threads, q.value));
 const chosen = computed(() => props.messages.filter((m) => props.ids.includes(Number(m.id))));
 watch(open, (v) => {
@@ -38,9 +38,9 @@ watch(open, (v) => {
   q.value = "";
   target.value = null;
   title.value = titleFrom(chosen.value);
-  leadAgent.value = leadModel.value = "";
+  leadPick.value = { ...AUTO_PICK };
 });
-const lead = () => (leadAgent.value ? { lead_agent: leadAgent.value, ...(leadModel.value ? { lead_model: leadModel.value } : {}) } : {});
+const lead = () => { const { agent, model } = leadPick.value; return agent ? { lead_agent: agent, ...(model ? { lead_model: model } : {}) } : {}; };
 
 const send = useAction(
   () => {
@@ -58,7 +58,7 @@ const send = useAction(
   },
 );
 const isThread = (no: number) => target.value?.kind === "thread" && target.value.no === no;
-const ready = computed(() => target.value !== null && (target.value.kind === "thread" || (title.value.trim() !== "" && validModel(leadModel.value))));
+const ready = computed(() => target.value !== null && (target.value.kind === "thread" || (title.value.trim() !== "" && validModel(leadPick.value.model))));
 </script>
 
 <template>
@@ -87,9 +87,9 @@ const ready = computed(() => target.value !== null && (target.value.kind === "th
           :placeholder="$t('讨论串标题')"
           class="mt-1.5 h-9 w-full rounded-lg border border-input bg-panel px-3 text-sm outline-none focus:border-primary"
         />
-        <Disclosure v-if="target?.kind === 'new'" class="mt-2" :summary="$t('组长启动方案：{plan}', { plan: leadAgent ? $t('已指定') : $t('自动') })">
-          <StartAgentPicker v-model:agent="leadAgent" v-model:model="leadModel" tier="lead" :label="$t('组长启动方案')" size="small" />
-          <p class="text-xs leading-5 text-muted-foreground">{{ $t("默认用岗位里排第一的启用方案，不可用时按负载换。指定后只对这个讨论串的组长生效，之后还能在输入框下方切换。") }}</p>
+        <Disclosure v-if="target?.kind === 'new'" class="mt-2" :summary="$t('组长方案：{plan}', { plan: leadPick.agent ? $t('已指定') : $t('项目默认') })">
+          <AgentPicker v-model="leadPick" tier="lead" :label="$t('组长方案')" :auto="$t('项目默认')" live size="small" />
+          <p class="text-xs leading-5 text-muted-foreground">{{ $t("默认按项目设置里的「讨论串组长」。指定后这个讨论串的组长一直用它，之后还能在输入框下方切换。") }}</p>
         </Disclosure>
       </div>
       <section v-for="g in groups" :key="g.id" class="flex flex-col">

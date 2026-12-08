@@ -423,6 +423,39 @@
         ],
         "type": "object"
       },
+      "AgentPick": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "description": "An agent of the role (its id); '' = automatic (lead only: spread over the role's enabled agents by load)",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "effort": {
+            "description": "'' = the role's effort",
+            "enum": [
+              "",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "type": "string"
+          },
+          "model": {
+            "description": "'' = the agent's model; must be empty when agent is ''",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "model",
+          "effort"
+        ],
+        "type": "object"
+      },
       "AgentRef": {
         "additionalProperties": false,
         "properties": {
@@ -2239,6 +2272,10 @@
               "null"
             ]
           },
+          "effort": {
+            "description": "The effort the employee runs with ('' = the role's)",
+            "type": "string"
+          },
           "employee": {
             "type": "string"
           },
@@ -2286,6 +2323,15 @@
             "description": "The model the live session reported for its last turn ('' = no live session or no turn yet)",
             "type": "string"
           },
+          "source": {
+            "description": "Where the choice lives: project (the coordinator: project settings), thread (the lead's pin), auto (the lead by load)",
+            "enum": [
+              "project",
+              "thread",
+              "auto"
+            ],
+            "type": "string"
+          },
           "switch_pending": {
             "description": "A switch to another runtime waiting for the running turn or for the old transcript (null: none)",
             "oneOf": [
@@ -2311,7 +2357,9 @@
           "pinned",
           "switch_pending",
           "choices",
-          "override"
+          "override",
+          "effort",
+          "source"
         ],
         "type": "object"
       },
@@ -6654,7 +6702,12 @@
           "coordinator_model": {
             "description": "Model of the coordinator; '' = the coordinator role's model",
             "maxLength": 100,
-            "type": "string"
+            "type": "string",
+            "deprecated": true
+          },
+          "coordinator_pick": {
+            "$ref": "#/components/schemas/AgentPick",
+            "description": "The coordinator's agent, model and effort"
           },
           "delivery": {
             "$ref": "#/components/schemas/DeliveryPatch"
@@ -6667,6 +6720,10 @@
             "description": "Delivered to the project coordinator",
             "maxLength": 50000,
             "type": "string"
+          },
+          "lead_pick": {
+            "$ref": "#/components/schemas/AgentPick",
+            "description": "New threads' lead: agent '' = automatic"
           },
           "merge_policy": {
             "description": "Default pr",
@@ -6694,12 +6751,14 @@
           "thread_codex_model": {
             "description": "Codex model of Codex leads and members; '' = each role's model",
             "maxLength": 100,
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "thread_model": {
             "description": "Claude model of Claude leads and members; '' = each role's model",
             "maxLength": 100,
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "work_mode": {
             "enum": [
@@ -6840,7 +6899,12 @@
           "coordinator_model": {
             "description": "Model of the coordinator; '' = the coordinator role's model",
             "maxLength": 100,
-            "type": "string"
+            "type": "string",
+            "deprecated": true
+          },
+          "coordinator_pick": {
+            "$ref": "#/components/schemas/AgentPick",
+            "description": "The coordinator's agent, model and effort"
           },
           "delivery": {
             "$ref": "#/components/schemas/DeliveryPatch"
@@ -6853,6 +6917,10 @@
             "description": "'' = initial; an emoji; or color:#RRGGBB",
             "maxLength": 32,
             "type": "string"
+          },
+          "lead_pick": {
+            "$ref": "#/components/schemas/AgentPick",
+            "description": "New threads' lead: agent '' = automatic"
           },
           "merge_policy": {
             "enum": [
@@ -6884,17 +6952,20 @@
           "thread_codex_model": {
             "description": "Codex model of Codex leads and members; '' = each role's model",
             "maxLength": 100,
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "thread_effort": {
             "description": "'' | low | medium | high | xhigh | max",
             "maxLength": 16,
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "thread_model": {
             "description": "Claude model of Claude leads and members; '' = each role's model",
             "maxLength": 100,
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "work_mode": {
             "enum": [
@@ -7001,9 +7072,9 @@
             "description": "项目指令: the owner's instructions (like CLAUDE.md), read by every session",
             "type": "string"
           },
-          "coordinator_model": {
-            "description": "Model of the coordinator; '' = the coordinator role's model",
-            "type": "string"
+          "coordinator_pick": {
+            "$ref": "#/components/schemas/AgentPick",
+            "description": "The coordinator's agent, model and effort (an agent is always set)"
           },
           "created_at": {
             "format": "date-time",
@@ -7029,6 +7100,10 @@
               "session"
             ],
             "type": "string"
+          },
+          "lead_pick": {
+            "$ref": "#/components/schemas/AgentPick",
+            "description": "New threads' lead: agent '' = automatic (by load)"
           },
           "merge_policy": {
             "description": "How a thread with PRs ends: pr = done once the checks pass, the PRs stay open for a person to merge; auto = merged into the base once the checks pass; manual = the user accepts",
@@ -7066,18 +7141,6 @@
             "description": "The user's manual order (ascending, after pinned DESC): new projects come first, only PUT /api/projects/order changes it, activity never does",
             "format": "int64",
             "type": "integer"
-          },
-          "thread_codex_model": {
-            "description": "Codex model of Codex leads and members; '' = each role's model",
-            "type": "string"
-          },
-          "thread_effort": {
-            "description": "'' = each role's effort; low | medium | high | xhigh | max",
-            "type": "string"
-          },
-          "thread_model": {
-            "description": "Claude model of Claude leads and members; '' = each role's model",
-            "type": "string"
           },
           "threads_active": {
             "format": "int64",
@@ -7144,10 +7207,6 @@
           "delivery",
           "office_layout",
           "icon",
-          "coordinator_model",
-          "thread_model",
-          "thread_codex_model",
-          "thread_effort",
           "auto_resume",
           "agent_runs_per_thread",
           "workflows_enabled",
@@ -7158,7 +7217,9 @@
           "threads_active",
           "session_status",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "coordinator_pick",
+          "lead_pick"
         ],
         "type": "object"
       },
@@ -9497,6 +9558,18 @@
           "agent": {
             "description": "Lead scope: an agent of the lead / coordinator role (its id, or a runtime: its first agent), disabled ones included; omitted = the agent it runs on. Not in the role: 422 agent_not_in_role",
             "maxLength": 32,
+            "type": "string"
+          },
+          "effort": {
+            "description": "'' | low | medium | high | xhigh | max; omitted = unchanged",
+            "enum": [
+              "",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
             "type": "string"
           },
           "model": {
