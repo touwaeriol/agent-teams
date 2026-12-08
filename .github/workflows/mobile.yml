@@ -4,12 +4,13 @@
 #     change to the shell is known to compile.
 #   - Called by release.yml (a v<version> tag, or a push to main whose VERSION has no release yet), or Run
 #     workflow on the Actions page: the iOS app is archived, signed for the App Store and uploaded to
-#     TestFlight once per edition in ios_editions (mobile/editions.json: global = Agent Teams, cn = the
+#     TestFlight once per edition in ios_editions, default ["global"] (mobile/editions.json: global = Agent Teams, cn = the
 #     China mainland App Store's "Agent Teams - 智能体团队", a separate app that only connects to self-hosted servers).
 #     Each edition rewrites the checkout with scripts/apply-edition.mjs (Bundle ID, display name) and
 #     fetches its own profile. The build number is this workflow's run number, so every upload is a
-#     new build of that version, the same for both editions. To upload only the China edition again:
-#     Run workflow with ios_editions ["cn"] (the Android APK is built again too, as an artifact only).
+#     new build of that version, the same for every edition. The China edition is not released with a
+#     version for now: when needed, Run workflow with ios_editions ["cn"] (or ["global","cn"]); the
+#     Android APK is built again too, as an artifact only.
 #     The Android release APK is signed with the fixed release key and uploaded as the artifact
 #     agent-teams-android-<version> next to latest-android.json (read by the app's update
 #     check); release.yml attaches both to the GitHub Release v<version>. Its versionCode comes from
@@ -40,7 +41,7 @@ on:
       ios_editions:
         description: 'iOS editions to upload to TestFlight, a JSON array of mobile/editions.json names'
         type: string
-        default: '["global","cn"]'
+        default: '["global"]'
   workflow_call:   # release.yml: TestFlight + signed APK for the release
     inputs:
       release:
@@ -48,7 +49,7 @@ on:
         default: true
       ios_editions:
         type: string
-        default: '["global","cn"]'
+        default: '["global"]'
 
 permissions:
   contents: read
@@ -123,7 +124,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        edition: ${{ fromJSON(inputs.ios_editions || '["global","cn"]') }}
+        edition: ${{ fromJSON(inputs.ios_editions || '["global"]') }}
     env:
       AGENT_TEAMS_EDITION: ${{ matrix.edition }}   # build-www.mjs, apply-edition.mjs, fetch-ios-profile.mjs
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
