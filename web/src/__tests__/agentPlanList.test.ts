@@ -46,6 +46,21 @@ describe("AgentPlanList", () => {
     expect(ids(w.emitted("change")!.at(-1)![0] as RoleAgent[])).toEqual(["a2", "a3", "a1"]);
   });
 
+  it("moves the default mark with the row's place while dragging", async () => {
+    const w = mountList("lead");
+    await flushPromises();
+    const rows = w.findAll("[data-agent-row]").map((r) => r.element as HTMLElement);
+    rows.forEach((r, i) => (r.getBoundingClientRect = () => ({ top: i * 100, height: 100 }) as DOMRect));
+    pointer(w.findAll("[data-agent-handle]")[1]!.element, "pointerdown", 150);
+    pointer(window, "pointermove", 140);
+    pointer(window, "pointermove", 10);
+    await flushPromises();
+    const marks = () => w.findAll("[data-agent-row]").map((r) => [r.attributes("data-drag-id"), r.find("[data-agent-default]").exists()]);
+    expect(marks().map(([, d]) => d)).toEqual([true, false, false]);
+    expect(marks()[0]![0]).not.toBe(rows[0]!.getAttribute("data-drag-id"));
+    pointer(window, "pointerup", 10);
+  });
+
   it("moves a row with the arrow keys on its handle; no up/down buttons", async () => {
     const w = mountList("member");
     await flushPromises();

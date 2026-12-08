@@ -53,7 +53,6 @@ const support = (a: RoleAgent) => {
 };
 const enabledCount = computed(() => list.value.filter((a) => a.enabled).length);
 const note = computed(() => orderNote(props.role.tier, enabledCount.value));
-const defaultRow = computed(() => defaultAgentIndex(props.role.tier, list.value));
 const countLabel = computed(() =>
   enabledCount.value === list.value.length
     ? $t("共 {n} 个方案", { n: list.value.length })
@@ -69,6 +68,8 @@ const add = () => set([...list.value, newAgent()]);
 const rows = computed(() => list.value.map((a, i) => ({ id: agentKey(a, i), a, i })));
 const sorter = useDragSort({ enabled: () => list.value.length > 1, onDrop: (_g, keys) => set(reorderAgents(list.value, keys)) });
 const shown = computed(() => sorter.order("agents", rows.value));
+// The default follows the row's place, the previewed one while dragging.
+const defaultId = computed(() => shown.value[defaultAgentIndex(props.role.tier, shown.value.map((r) => r.a))]?.id);
 const keys = () => rows.value.map((r) => r.id);
 const KEY_MOVES: Record<string, number> = { ArrowUp: -1, ArrowDown: 1 };
 function onHandleKey(e: KeyboardEvent, i: number) {
@@ -134,7 +135,7 @@ function onHandleKey(e: KeyboardEvent, i: number) {
           {{ $t("候选节点里没有能运行这个 agent 的（离线、没安装或没登录），这个方案暂时用不上") }}
         </span>
         <span v-else class="text-[11px] leading-4 text-muted-foreground">
-          <span v-if="i === defaultRow" class="mr-1 rounded bg-[#EFF6FF] px-1 text-[#2563EB]" data-agent-default>{{ $t("默认") }}</span>{{ readinessText(readiness(a)) }}<template v-if="!a.enabled"> · {{ $t("已停用") }}</template>
+          <span v-if="id === defaultId" class="mr-1 rounded bg-[#EFF6FF] px-1 text-[#2563EB]" data-agent-default>{{ $t("默认") }}</span>{{ readinessText(readiness(a)) }}<template v-if="!a.enabled"> · {{ $t("已停用") }}</template>
         </span>
         <StatusBadge
           v-if="support(a)"

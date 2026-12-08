@@ -323,7 +323,7 @@
   "{where} · {n}": "{where} · {n}",
   "{who} · 等你回答": "{who} · 답변 대기",
   "{who}取消了定时任务「{name}」。": "{who}이(가) 예약 작업 \"{name}\"을(를) 취소했습니다.",
-  "{who}已切换到 {model}（{runtime}）· {where}": "{who}이(가) {model}({runtime})(으)로 전환됨 · {where}",
+  "{who} 已切换到 {model}（{runtime}）· {where}": "{who}이(가) {model}({runtime})(으)로 전환됨 · {where}",
   "{who}正在阅读任务…": "{who}이(가) 작업을 읽는 중…",
   "{who}现在没有打开的会话：只保存这次切换，下次唤醒时在 {runtime} 上开会话，并迁移之前的会话记录。": "{who}에게 열린 세션이 없습니다. 전환만 저장하고, 다음에 깨울 때 {runtime}에서 세션을 열어 이전 대화 기록을 옮깁니다.",
   "{who}设置了定时任务「{name}」：{when}，{wakes}。": "{who}이(가) 예약 작업 \"{name}\"을(를) 설정했습니다: {when}, {wakes}.",

@@ -31,10 +31,17 @@ function claudeLine(rec: Json, log: EntryLog): void {
   if (rec.type !== "user" && rec.type !== "assistant") return;
   const content = (rec.message as Json | undefined)?.content;
   if (rec.isCompactSummary === true) return log.add("compact", blocksText(content), rec.timestamp);
-  if (rec.isSidechain === true || rec.isMeta === true) return;
+  if (rec.isSidechain === true || rec.isMeta === true || isLocalCommand(rec.type, content)) return;
   if (typeof content === "string") return log.add(rec.type, content, rec.timestamp);
   if (!Array.isArray(content)) return;
   for (const block of content as Json[]) claudeBlock(block, rec.type, log, rec.timestamp);
+}
+
+/** A CLI-local slash command (the platform's /model on a live switch) or its output, recorded as a user line. */
+const LOCAL_COMMAND = /^\s*<(command-name|local-command-stdout|local-command-stderr)>/;
+
+function isLocalCommand(type: unknown, content: unknown): boolean {
+  return type === "user" && LOCAL_COMMAND.test(blocksText(content));
 }
 
 function claudeBlock(block: Json, who: "user" | "assistant", log: EntryLog, at: unknown): void {

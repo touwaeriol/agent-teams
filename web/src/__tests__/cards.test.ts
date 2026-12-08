@@ -124,7 +124,7 @@ describe("chat cards", () => {
     expect(html(ResumedNote, { message: msg("4", { kind: "resumed", content: "会话已恢复" }) })).toContain("会话已恢复");
     const switched = msg("6", { kind: "model_switched", meta: { employee: "组长", model_switch: { from: { runtime: "claude", model: "claude-opus-5-5" }, to: { runtime: "antigravity", model: "gemini-3-pro" }, how: "handoff" } } });
     expect(chatBlocks([switched]).map((b) => b.kind)).toEqual(["card"]);
-    expect(html(ModelSwitchedNote, { message: switched })).toContain("组长已切换到 gemini-3-pro（Antigravity）· 新会话，已迁移会话记录");
+    expect(html(ModelSwitchedNote, { message: switched })).toContain("组长 已切换到 gemini-3-pro（Antigravity）· 新会话，已迁移会话记录");
   });
 
   it("keeps an employee's uploaded screenshots as an image card with author, line and thumbnails", () => {

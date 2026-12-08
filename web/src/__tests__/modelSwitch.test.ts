@@ -85,8 +85,8 @@ describe("bodies, toasts and the card", () => {
   });
 
   it("writes the model_switched line", () => {
-    expect(switchedText("组长", { to: { runtime: "claude", model: "claude-sonnet-5-5" }, how: "live" })).toBe("组长已切换到 Sonnet 5.5（Claude Code）· 当前会话，立即生效");
-    expect(switchedText("组长", { to: { runtime: "antigravity", model: "gemini-3-pro" }, how: "handoff" })).toBe("组长已切换到 gemini-3-pro（Antigravity）· 新会话，已迁移会话记录");
+    expect(switchedText("组长", { to: { runtime: "claude", model: "claude-sonnet-5-5" }, how: "live" })).toBe("组长 已切换到 Sonnet 5.5（Claude Code）· 当前会话，立即生效");
+    expect(switchedText("组长", { to: { runtime: "antigravity", model: "gemini-3-pro" }, how: "handoff" })).toBe("组长 已切换到 gemini-3-pro（Antigravity）· 新会话，已迁移会话记录");
   });
 
   it("offers the role's agents with an id as 启动方案", () => {

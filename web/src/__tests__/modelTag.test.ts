@@ -91,6 +91,24 @@ describe("the lead's model chip", () => {
     expect(puts).toEqual([{ scope: "lead", agent: "a2", model: "gpt-5.5", when: "now" }]);
   });
 
+  it("cancels a cross-runtime pick with the dialog's 取消 button", async () => {
+    const puts = stub();
+    const w = mountTag();
+    await settle();
+    await w.get("[data-testid=composer-model]").trigger("click");
+    await settle();
+    $("[data-agent=a2]")!.click();
+    await settle();
+    $("[data-model='gpt-5.5']")!.click();
+    await settle();
+    const cancel = $("[data-form-cancel]")!;
+    expect(cancel.textContent).toContain("取消");
+    cancel.click();
+    await settle();
+    expect(($("[data-testid=switch-confirm]")!.closest(".el-overlay") as HTMLElement).style.display).toBe("none");
+    expect(puts).toEqual([]);
+  });
+
   it("asks no timing while the lead is idle (the server default), and resets a pick", async () => {
     const puts = stub({ pinned: true });
     const w = mountTag();

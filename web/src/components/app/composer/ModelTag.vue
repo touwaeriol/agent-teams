@@ -107,7 +107,7 @@ const chipClass = "inline-flex h-6 max-w-[16rem] shrink-0 items-center gap-1 rou
         <RuntimeModelMenu :state="state" :role="role" :title="title" :disabled="put.isPending.value" touch class="pb-2" @pick="pick" @reset="send(RESET_BODY)" />
       </BottomSheet>
     </template>
-    <FormDialog v-model:open="confirm" :title="$t('把{who}切换到 {runtime}？', { who, runtime: toRuntime })" :submit-label="$t('切换')" :busy="put.isPending.value" @submit="submitConfirm">
+    <FormDialog v-model:open="confirm" :title="$t('把{who}切换到 {runtime}？', { who, runtime: toRuntime })" :submit-label="$t('切换')" cancelable :busy="put.isPending.value" @submit="submitConfirm">
       <div class="flex flex-wrap items-center gap-2 text-[13px]" data-testid="switch-confirm">
         <span class="rounded-lg border bg-raised px-2.5 py-1">{{ from }}</span>
         <ArrowRight class="size-4 text-muted-foreground" />

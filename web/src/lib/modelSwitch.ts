@@ -125,7 +125,7 @@ export interface SwitchedMeta {
 export function switchedText(who: string, m: SwitchedMeta): string {
   const to = m.to ?? { runtime: "", model: "" };
   const where = m.how === "handoff" ? $t("新会话，已迁移会话记录") : m.how === "next_open" ? $t("下次开会话时生效") : $t("当前会话，立即生效");
-  return $t("{who}已切换到 {model}（{runtime}）· {where}", { who, model: modelName(to.model) || $t("默认模型"), runtime: runtimeLabel(to.runtime), where });
+  return $t("{who} 已切换到 {model}（{runtime}）· {where}", { who, model: modelName(to.model) || $t("默认模型"), runtime: runtimeLabel(to.runtime), where });
 }
 
 /** The 启动方案 options of a role: its agents with an id (disabled ones too), labelled "Codex · gpt-5.5 · 已停用". */

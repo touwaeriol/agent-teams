@@ -249,7 +249,7 @@ func TestLeadSwitchCrossRuntime(t *testing.T) {
 	tm.b.must(409, "PUT", path, map[string]any{"scope": "lead", "model": "gpt-5.4"}, nil) // still reading
 	var v leadModel
 	tm.b.must(200, "GET", path, nil, &v)
-	if v.SwitchPending == nil || v.SwitchPending.Runtime != "codex" || v.SwitchPending.Model != "gpt-5.5" {
+	if v.SwitchPending == nil || v.SwitchPending.Runtime != "codex" || v.SwitchPending.Model != "gpt-5.5" || v.Model != "claude-role" {
 		t.Fatalf("pending while reading %+v", v)
 	}
 	tm.say("切换期间的消息")
@@ -332,7 +332,7 @@ func TestLeadSwitchAfterTurn(t *testing.T) {
 	}
 	var v leadModel
 	tm.b.must(200, "GET", path, nil, &v)
-	if v.SwitchPending == nil || v.SwitchPending.Agent != "codex" || v.Agent.ID != "claude" || v.Runtime != "claude" {
+	if v.SwitchPending == nil || v.SwitchPending.Agent != "codex" || v.Agent.ID != "claude" || v.Runtime != "claude" || v.Model != "claude-role" {
 		t.Fatalf("pending %+v", v)
 	}
 	expectNone(t, tm.n, protocol.TypeSessionTranscript, 300*time.Millisecond, nil)
