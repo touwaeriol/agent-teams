@@ -378,7 +378,7 @@
 
 成功 `session.transcribed {transcript_id, session_id, ok: true, size, sha256, entries}`，失败 `session.transcribed {transcript_id, session_id, ok: false, error}`（记录找不到、读取或上传失败……）。
 
-控制台：只有这次切换在等的那个节点能上传（否则 404），读 body 之前核对归属、`Content-Length`（超过 32 MB 回 413）和摘要头格式（400），和会话迁移共用上传名额；内容只在 Valkey 里放 10 分钟、`session.transcribed` 一到就删，不进数据库。`session.transcribed` 也只认这次切换在等的（迟到的悄悄丢掉）。60 秒没有答复（每 20 秒扫一次）、`ok: false`、或上传的摘要对不上，控制台都改用交接摘要开新会话；等待期间员工的新消息暂扣，随新会话的第一条消息一起送达。
+控制台总是先发 `session.close` 关掉旧会话、再发 `session.transcript`（和 `session.export` 一样；Antigravity 有运行中的 driver 时守护进程会回 `ok: false`）。只有这次切换在等的那个节点能上传（否则 404），读 body 之前核对归属、`Content-Length`（超过 32 MB 回 413）和摘要头格式（400），和会话迁移共用上传名额；内容只在 Valkey 里放 10 分钟、`session.transcribed` 一到就删，不进数据库。`session.transcribed` 也只认这次切换在等的（迟到的悄悄丢掉）。150 秒没有答复（守护进程给 Antigravity 回放留 120 秒；每 20 秒扫一次）、`ok: false`、或上传的摘要对不上，控制台都改用交接摘要开新会话；等待期间员工的新消息暂扣，随新会话的第一条消息一起送达。
 
 ## 5. 审批
 

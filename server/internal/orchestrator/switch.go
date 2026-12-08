@@ -43,8 +43,9 @@ const CloseModelSwitch = "model_switch"
 // CardModelSwitched is the chat card of a switch that took ({from, to, how}).
 const CardModelSwitched = "model_switched"
 
-// transcriptTimeout: a session.transcript not answered by then falls back to the recap.
-const transcriptTimeout = 60 * time.Second
+// transcriptTimeout: a session.transcript not answered by then falls back to the recap (the
+// daemon gives Antigravity 120 s to replay a session).
+const transcriptTimeout = 150 * time.Second
 
 // maxTranscript caps an uploaded transcript (PUT /nodes/transcripts/{id}).
 const maxTranscript = 32 << 20
