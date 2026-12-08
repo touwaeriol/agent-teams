@@ -10,43 +10,26 @@ import { runtimeLabel } from "@/lib/runtimes";
 type S = components["schemas"];
 
 /** One agent of the role: GET /model choices[] (ready = an online node with the runtime logged in). */
-export interface AgentChoice {
-  id: string;
-  runtime: string;
-  model: string;
-  enabled: boolean;
-  ready: boolean;
-  reason: string;
-}
-export type AgentRef = Pick<AgentChoice, "id" | "runtime" | "model">;
-export interface SwitchPending extends Omit<AgentRef, "id"> {
-  agent: string;
-  since: string;
-}
-/** GET /api/conversations/{cid}/model with the #143 fields (optional until the server sends them). */
-export type ModelState = S["ConversationModel"] & {
-  agent?: AgentRef | null;
-  pinned?: boolean;
-  switch_pending?: SwitchPending | null;
-  choices?: AgentChoice[] | null;
-};
-export type When = "after_turn" | "now";
-export type SwitchHow = "live" | "handoff" | "after_turn" | "next_open";
+export type AgentChoice = S["AgentChoiceView"];
+export type AgentRef = S["AgentRef"];
+export type SwitchPending = S["SwitchPendingView"];
+/** GET /api/conversations/{cid}/model (switch_pending is null when no switch waits). */
+export type ModelState = Omit<S["ConversationModel"], "switch_pending"> & { switch_pending: SwitchPending | null };
+export type When = S["SetModelInputBody"]["when"];
+export type SwitchHow = S["ModelSwitch"]["how"];
 /** PUT /api/conversations/{cid}/model (the coordinator's conversation uses scope lead too). */
-export interface SwitchBody {
-  scope: "lead";
-  agent?: string;
-  model: string;
-  reset?: boolean;
-  when?: When;
-}
-export type SwitchResult = S["ModelResult"] & { switch?: { from_runtime: string; to_runtime: string; how: SwitchHow } };
+export type SwitchBody = S["SetModelInputBody"];
+export type SwitchResult = S["ModelResult"];
+
+/** The role whose models the menu lists: the conversation's coordinator or lead role ('' when the user has none: type a model id). */
+export const scopeRole = (roles: { role: string; tier: string }[] | null | undefined, scope: ModelState["scope"] | undefined) =>
+  (scope && roles?.find((r) => r.tier === (scope === "coordinator" ? "coordinator" : "lead"))?.role) || "";
 
 /** "Opus 5.5 · Claude Code"; an empty model (the CLI picks) shows the runtime alone. */
 export const agentText = (runtime: string, model: string) => (model ? `${modelName(model)} · ${runtimeLabel(runtime)}` : runtimeLabel(runtime));
 
-/** The agent the employee runs now (older servers: runtime + model only). */
-export const currentAgent = (s: ModelState): AgentRef => s.agent ?? { id: "", runtime: s.runtime, model: s.model };
+/** The agent the employee runs now (the old one while a switch waits). */
+export const currentAgent = (s: ModelState): AgentRef => s.agent;
 
 export type ChipKind = "default" | "pinned" | "sending" | "after_turn" | "no_node";
 export interface Chip {
@@ -113,12 +96,13 @@ export function rowHint(s: ModelState, choice: AgentChoice, model: string): stri
   return choice.runtime === "claude" ? $t("在当前会话上切换，立即生效") : $t("在当前会话上切换，下一轮生效");
 }
 
-export const switchBody = (choice: AgentChoice, model: string, when?: When): SwitchBody => ({ scope: "lead", agent: choice.id, model, ...(when ? { when } : {}) });
-export const RESET_BODY: SwitchBody = { scope: "lead", model: "", reset: true };
+/** when: the server's default (after_turn) unless the user picked one. */
+export const switchBody = (choice: AgentChoice, model: string, when: When = "after_turn"): SwitchBody => ({ scope: "lead", agent: choice.id, model, when });
+export const RESET_BODY: SwitchBody = { scope: "lead", model: "", reset: true, when: "after_turn" };
 
 /** The toast after PUT: how the server carries the switch out. */
 export function resultText(r: SwitchResult | undefined, reset: boolean): string {
-  if (reset) return $t("已恢复默认，按负载自动选择");
+  if (reset) return $t("已恢复默认（岗位首位方案）");
   const to = runtimeLabel(r?.switch?.to_runtime);
   const how = r?.switch?.how ?? "live";
   const texts: Record<SwitchHow, string> = {
