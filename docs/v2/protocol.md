@@ -539,7 +539,7 @@ Antigravity（`source: "antigravity_permission"`）：`tool_name` 按 ACP ToolCa
 
 `force_refresh`：git 拒绝了上一次给的令牌（凭证助手收到 `erase`）。控制台跳过自己的令牌缓存重新铸造，并替换缓存；同一令牌范围每个控制台进程每分钟最多强制铸一次，超出时交回刚铸的那个。PAT 连接忽略这个字段。
 
-控制台先做 §2.3 的归属校验，再按调用方决定令牌范围（architecture.md §10.4）：组长和成员的会话只给本项目仓库、按仓库缩小的员工令牌（`contents: write, pull_requests: write, issues: write, checks: read`，项目允许时加 `workflows: write`；PAT 连接直接给 PAT），`purpose` 对会话不起作用（git 的 credential helper 分不清 fetch 和 push），受保护分支由平台 pre-push 钩子拒绝；`git.prepare`/`git.status` 作业给只读令牌；`git.push` 作业给 `contents: write`（项目允许时加 `workflows: write`）；作业的令牌只发给作业自己的仓库（`body.repo`），用该仓库绑定的 Git 连接铸造；统筹会话一律拒绝。
+控制台先做 §2.3 的归属校验，再按调用方决定令牌范围（architecture.md §10.4）：组长和成员的会话只给本项目仓库、按仓库缩小的员工令牌（`contents: write, pull_requests: write, issues: write, actions: write, checks: read`，项目允许时加 `workflows: write`；PAT 连接直接给 PAT），`purpose` 对会话不起作用（git 的 credential helper 分不清 fetch 和 push），受保护分支由平台 pre-push 钩子拒绝；`git.prepare`/`git.status` 作业给只读令牌；`git.push` 作业给 `contents: write`（项目允许时加 `workflows: write`）；作业的令牌只发给作业自己的仓库（`body.repo`），用该仓库绑定的 Git 连接铸造；统筹会话一律拒绝。
 
 ### `cred.response`（控制台 → 守护进程，不可靠）
 

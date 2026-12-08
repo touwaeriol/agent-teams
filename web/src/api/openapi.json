@@ -3972,7 +3972,7 @@
             "type": "string"
           },
           "needs_permission_approval": {
-            "description": "App installation lacks checks:read",
+            "description": "App installation lacks checks or actions",
             "type": "boolean"
           },
           "permissions": {

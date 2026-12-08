@@ -371,7 +371,7 @@ func request(r Repo, scope Scope) github.TokenRequest {
 	case ScopePush:
 		req.Permissions = map[string]string{"contents": "write", "workflows": "write", "metadata": "read"}
 	case ScopeEmployee:
-		req.Permissions = map[string]string{"contents": "write", "workflows": "write", "pull_requests": "write", "issues": "write", "metadata": "read"}
+		req.Permissions = map[string]string{"contents": "write", "workflows": "write", "pull_requests": "write", "issues": "write", "actions": "write", "metadata": "read"}
 		if r.HasChecks() {
 			req.Permissions["checks"] = "read"
 		}

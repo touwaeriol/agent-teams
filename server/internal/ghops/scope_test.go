@@ -7,14 +7,15 @@ import (
 )
 
 // TestEmployeeScope: employee tokens are limited to the one repository and may push and open
-// PRs/issues and edit workflows (the user's call, 2026-12-02); read stays read-only.
+// PRs/issues, edit workflows (the user's call, 2026-12-02) and cancel/rerun Actions runs; read
+// stays read-only.
 func TestEmployeeScope(t *testing.T) {
 	r := Repo{Slug: "o/web", conn: store.GitConnection{Kind: "app", Permissions: map[string]string{"checks": "read"}}}
 	emp := request(r, ScopeEmployee)
 	if len(emp.Repositories) != 1 || emp.Repositories[0] != "web" {
 		t.Fatalf("repositories %v", emp.Repositories)
 	}
-	want := map[string]string{"contents": "write", "workflows": "write", "pull_requests": "write", "issues": "write", "metadata": "read", "checks": "read"}
+	want := map[string]string{"contents": "write", "workflows": "write", "pull_requests": "write", "issues": "write", "actions": "write", "metadata": "read", "checks": "read"}
 	if len(emp.Permissions) != len(want) {
 		t.Fatalf("employee permissions %v", emp.Permissions)
 	}

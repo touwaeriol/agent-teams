@@ -53,7 +53,7 @@ const settingsUrl = computed(() => props.connection.installation_settings_url ??
     </div>
     <Callout v-if="isPatConnection(connection)" tone="warn" data-pat-warning>{{ PAT_WARNING }}</Callout>
     <Callout v-if="connection.needs_permission_approval" tone="warn">
-      {{ $t("App 有新的权限（读取 CI 检查）等你在 GitHub 上批准，批准前平台看不到 CI 结果。") }}
+      {{ $t("App 有新的权限（读取 CI 检查、取消和重跑 Actions）等你在 GitHub 上批准，批准前平台看不到 CI 结果，员工也不能取消或重跑 Actions。") }}
       <a v-if="settingsUrl" :href="settingsUrl" target="_blank" rel="noreferrer">{{ $t("去批准") }}</a>
       <button type="button" class="underline" @click="refresh.mutate()">{{ $t("我已批准，刷新") }}</button>
     </Callout>

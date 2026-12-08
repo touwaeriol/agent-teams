@@ -361,7 +361,7 @@ func fakeGitHub(t *testing.T) http.Handler {
 	})
 	mux.HandleFunc("GET /app/installations/{id}", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"id": 42, "account": map[string]string{"login": "octo-org", "type": "Organization"},
-			"permissions": map[string]string{"contents": "write", "checks": "read"}})
+			"permissions": map[string]string{"contents": "write", "checks": "read", "actions": "write"}})
 	})
 	mux.HandleFunc("POST /login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string

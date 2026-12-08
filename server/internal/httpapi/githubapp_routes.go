@@ -25,10 +25,11 @@ import (
 // appBase is the v1 path prefix; GitHub's App settings point at it, so it never changes.
 const appBase = "/api/git/github-app"
 
-// appPermissions are requested in the manifest (v1 set + checks/statuses for CI, api.md §3.10).
+// appPermissions are requested in the manifest (v1 set + checks/statuses for CI, api.md §3.10,
+// + actions so employees can cancel and rerun workflow runs).
 var appPermissions = map[string]string{
 	"contents": "write", "pull_requests": "write", "workflows": "write", "metadata": "read",
-	"checks": "read", "statuses": "read",
+	"checks": "read", "statuses": "read", "actions": "write",
 }
 
 // AppPublic is the App as users see it.

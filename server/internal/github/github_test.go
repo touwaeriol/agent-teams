@@ -199,7 +199,7 @@ func TestTokensNarrowToGrantedPermissions(t *testing.T) {
 			var req TokenRequest
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			asked = append(asked, req.Permissions)
-			if req.Permissions["pull_requests"] == "write" || req.Permissions["checks"] != "" {
+			if req.Permissions["pull_requests"] == "write" || req.Permissions["checks"] != "" || req.Permissions["actions"] != "" {
 				w.WriteHeader(422)
 				_, _ = w.Write([]byte(`{"message":"The permissions requested are not granted to this installation."}`))
 				return
@@ -222,13 +222,13 @@ func TestTokensNarrowToGrantedPermissions(t *testing.T) {
 	}
 	client := &Client{BaseURL: srv.URL, WebURL: srv.URL, HTTP: srv.Client()}
 	tokens := NewTokens(client, apps, kv.NewMemory(), box)
-	want := map[string]string{"contents": "write", "pull_requests": "write", "checks": "read"}
+	want := map[string]string{"contents": "write", "pull_requests": "write", "checks": "read", "actions": "write"}
 	tok, err := tokens.Installation(context.Background(), 9, TokenRequest{Repositories: []string{"r"}, Permissions: want})
 	if err != nil || tok != "ghs_ok" {
 		t.Fatalf("tok=%q err=%v", tok, err)
 	}
 	last := asked[len(asked)-1]
-	if len(asked) != 2 || last["contents"] != "write" || last["pull_requests"] != "read" || last["checks"] != "" {
+	if len(asked) != 2 || last["contents"] != "write" || last["pull_requests"] != "read" || last["checks"] != "" || last["actions"] != "" {
 		t.Fatalf("asked %v", asked)
 	}
 }

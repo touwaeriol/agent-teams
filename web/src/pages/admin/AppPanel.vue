@@ -52,6 +52,6 @@ const details = computed(() => {
     <div>
       <el-button type="primary" :disabled="create.isPending.value" @click="create.mutate()"><Spinner v-if="create.isPending.value" /> {{ $t("一键创建 GitHub App") }}</el-button>
     </div>
-    <p class="text-xs leading-5 text-muted-foreground">{{ $t("会跳到 GitHub 的创建确认页，点“Create GitHub App”后自动回来。权限：代码读写、PR 读写、工作流文件写入、读取 CI 检查和状态。") }}</p>
+    <p class="text-xs leading-5 text-muted-foreground">{{ $t("会跳到 GitHub 的创建确认页，点“Create GitHub App”后自动回来。权限：代码读写、PR 读写、工作流文件写入、读取 CI 检查和状态、取消和重跑 Actions。") }}</p>
   </Card>
 </template>
