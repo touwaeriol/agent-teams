@@ -28,7 +28,7 @@ type ConversationModel struct {
 	Scope     string        `json:"scope" enum:"coordinator,thread"`
 	Employee  string        `json:"employee"`
 	Runtime   string        `json:"runtime"`
-	Model     string        `json:"model" doc:"What the employee runs (or opens its next session with): its switch, else project setting → role → built-in default; while a switch to another runtime waits, the old session's"`
+	Model     string        `json:"model" doc:"What the employee runs (or opens its next session with): its switch or pick, else its role's, else the built-in default; while a switch to another runtime waits for the running session, the old session's"`
 	Inherited string        `json:"inherited" doc:"What the employee would run without the user's pick: the lead or coordinator on its role's default agent without a switch"`
 	Session   string        `json:"session" doc:"The model the live session reported for its last turn ('' = no live session or no turn yet)"`
 	Live      bool          `json:"live" doc:"A session is open on a node: a change takes effect from its next turn"`
@@ -41,11 +41,12 @@ type conversationModelOutput struct{ Body ConversationModel }
 type setModelInput struct {
 	CID  string `path:"cid" maxLength:"64"`
 	Body struct {
-		Model string `json:"model" maxLength:"100" doc:"Model id; '' goes back to the project / role setting (lead scope: the agent's model)"`
-		Scope string `json:"scope,omitempty" enum:"lead,thread" default:"lead" doc:"thread: every member of the thread with the lead's runtime (the lead keeps its model; refused in the coordinator conversation). lead: the conversation's lead or coordinator switches (its current session only) to agent and model; a session (普通会话) is refused (409 model_fixed)"`
-		Agent string `json:"agent,omitempty" maxLength:"32" doc:"Lead scope: an agent of the lead / coordinator role (its id, or a runtime: its first agent), disabled ones included; omitted = the agent it runs on. Not in the role: 422 agent_not_in_role"`
-		Reset bool   `json:"reset,omitempty" doc:"Lead scope: back to the role's default (first enabled agent, its model); agent and model are ignored"`
-		When  string `json:"when,omitempty" enum:"after_turn,now" default:"after_turn" doc:"Lead scope, another runtime: after_turn waits for the running turn to end, now interrupts it"`
+		Model  string  `json:"model" maxLength:"100" doc:"Model id; '' goes back to the project / role setting (lead scope: the agent's model)"`
+		Scope  string  `json:"scope,omitempty" enum:"lead,thread" default:"lead" doc:"thread: every member of the thread with the lead's runtime (the lead keeps its model; refused in the coordinator conversation). lead: the conversation's lead or coordinator switches (its current session only) to agent and model; a session (普通会话) is refused (409 model_fixed)"`
+		Agent  string  `json:"agent,omitempty" maxLength:"32" doc:"Lead scope: an agent of the lead / coordinator role (its id, or a runtime: its first agent), disabled ones included; omitted = the agent it runs on. Not in the role: 422 agent_not_in_role"`
+		Effort *string `json:"effort,omitempty" enum:"low,medium,high,xhigh,max," doc:"Lead scope: the effort ('' = the role's); omitted keeps the current one"`
+		Reset  bool    `json:"reset,omitempty" doc:"Lead scope: a lead goes back to the project's lead_pick (auto: its role's enabled agents by load); agent, model and effort are ignored. The coordinator always runs a chosen agent: 422 coordinator_reset"`
+		When   string  `json:"when,omitempty" enum:"after_turn,now" default:"after_turn" doc:"Lead scope, another runtime: after_turn waits for the running turn to end, now interrupts it"`
 	}
 }
 
@@ -56,7 +57,7 @@ func (a *API) registerModel(api huma.API) {
 	huma.Register(api, op("conversation-model", "GET", "/api/conversations/{cid}/model", t,
 		summary("The model of the conversation's employee (and of the thread's employees)")), a.getModel)
 	huma.Register(api, op("set-conversation-model", "PUT", "/api/conversations/{cid}/model", t,
-		summary("Switch the lead or coordinator to an agent of its role and a model (scope lead, for its current session), or the thread's members' model (scope thread). Same runtime: the running session switches; another runtime: a new session takes over with the old transcript")), a.setModel)
+		summary("Switch the lead or coordinator to an agent of its role and a model (scope lead, kept until the next switch; the coordinator's is the project's coordinator_pick), or the thread's members' model (scope thread). Same runtime: the running session switches; another runtime: a new session takes over with the old transcript; no session: the next one opens with it")), a.setModel)
 }
 
 func (a *API) getModel(ctx context.Context, in *cidInput) (*conversationModelOutput, error) {
@@ -70,11 +71,12 @@ func (a *API) getModel(ctx context.Context, in *cidInput) (*conversationModelOut
 	}
 	q := a.e.Core.Pool
 	out := ConversationModel{Scope: "thread", Employee: e.Name, Runtime: e.Runtime, Members: []MemberModel{}}
-	out.Model = orchestrator.RunningModel(e, p)
 	out.Inherited = orchestrator.InheritedModel(e, p)
-	if out.LeadModel, err = a.e.Orch.LeadModelOf(ctx, e, p); err != nil {
+	lm, run, err := a.e.Orch.LeadModelOf(ctx, e, p)
+	if err != nil {
 		return nil, err
 	}
+	out.LeadModel, out.Runtime, out.Model = lm, run.Runtime, run.Model
 	if s, err := core.LiveSession(ctx, q, e.ID); err == nil && s.NodeID != nil {
 		out.Live = true
 		if usage, err := sessionUsage(ctx, q, e.ID); err == nil && usage != nil {
@@ -113,13 +115,16 @@ func (a *API) setModel(ctx context.Context, in *setModelInput) (*setModelOutput,
 	}
 	b := in.Body
 	res, err := a.e.Orch.SetConversationModel(ctx, orchestrator.ModelChange{UserID: u.ID, ConvID: c.ID, Model: b.Model,
-		WholeThread: b.Scope == "thread", Agent: b.Agent, Reset: b.Reset, Now: b.When == "now"})
+		WholeThread: b.Scope == "thread", Agent: b.Agent, Effort: b.Effort, Reset: b.Reset, Now: b.When == "now"})
 	if err != nil {
 		return nil, fail(err, "没有这个对话")
 	}
+	if c.Kind == "coordinator" { // the switch is the project's coordinator_pick
+		a.e.Events.User(ctx, u.ID, "project", map[string]any{"project_id": deref(c.ProjectID), "op": "update"})
+	}
 	_ = a.e.Core.Pool.Gorm(ctx).Table("at_audit_log").Create(map[string]any{"user_id": u.ID, "actor": "user:" + u.ID,
 		"action": "model_change", "target_type": "conversation", "target_id": c.ID,
-		"detail": store.Param(map[string]any{"model": b.Model, "scope": b.Scope, "agent": b.Agent, "when": b.When, "reset": b.Reset,
+		"detail": store.Param(map[string]any{"model": b.Model, "scope": b.Scope, "agent": b.Agent, "effort": b.Effort, "when": b.When, "reset": b.Reset,
 			"applied": res.Applied, "switch": res.Switch})}).Error
 	return &setModelOutput{Body: res}, nil
 }

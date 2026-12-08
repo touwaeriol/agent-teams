@@ -11,15 +11,17 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// AgentPin is at_employees.pin_agent (#143): the role agent the user switched a coordinator or
-// thread lead to, kept as a snapshot so a disabled agent or one removed from the role still runs.
-// It lasts one session: Session names the logical session running on it ("" = the next session
-// the employee opens takes it), and a later session that does not resume that one clears it
-// (orchestrator settlePin), back to the role's default.
+// AgentPin is at_employees.pin_agent (#143): the role agent a coordinator or thread lead runs on,
+// kept as a snapshot so a disabled agent or one removed from the role still runs. It lasts until
+// the next switch (#151): the coordinator's mirrors the project's coordinator_pick; a lead's is
+// the user's switch in its thread, or the project's lead_pick given when the thread opened (no
+// pin: the lead role's enabled agents by load).
 type AgentPin struct {
 	store.RoleAgent
-	Since time.Time `json:"since"`
-	// Session is the logical session that runs on the pin ("" = the next one opened takes it).
+	// Effort is the effort it runs with ('' = the role's; the coordinator reads coordinator_pick).
+	Effort string    `json:"effort,omitempty"`
+	Since  time.Time `json:"since"`
+	// Session is the logical session that took the pin ("" = the next one opened takes it).
 	Session string `json:"session,omitempty"`
 	// From and How are shown on the model_switched card once the switch takes (nil From: no card,
 	// e.g. a pin given when the thread or project was created).

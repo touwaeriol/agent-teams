@@ -11,7 +11,7 @@
     "disallowed_tools": [
       "WebSearch"
     ],
-    "effort": "medium",
+    "effort": "high",
     "instructions": "sys",
     "max_turns": 40,
     "mode": "bypassPermissions",
@@ -39,7 +39,7 @@
       "disallowed_tools": [
         "WebSearch"
       ],
-      "effort": "medium",
+      "effort": "high",
       "max_turns": 40,
       "model": "claude-opus-5-5",
       "permission_mode": "bypassPermissions",

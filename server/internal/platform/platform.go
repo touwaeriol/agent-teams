@@ -140,8 +140,11 @@ type Events interface {
 // Hooks are lifecycle callbacks from REST writes into the engines.
 type Hooks interface {
 	// ProjectCreated runs after POST /api/projects; firstMessage goes to the coordinator.
-	// coordinatorAgent ("" = none) is the agent of the coordinator's first session (checked).
-	ProjectCreated(ctx context.Context, p store.Project, firstMessage, coordinatorAgent string) error
+	ProjectCreated(ctx context.Context, p store.Project, firstMessage string) error
+	// CoordinatorPicked runs when PATCH /api/projects/{pid} changes coordinator_pick (checked),
+	// before the update is stored: it switches the project's coordinator to it as its model menu
+	// does (saving the pick with the switch).
+	CoordinatorPicked(ctx context.Context, projectID string, pick store.AgentPick) error
 	// ProjectDeleting runs before the project's rows are deleted (close sessions, git.purge).
 	ProjectDeleting(ctx context.Context, userID, projectID string) error
 	// ProjectDeleted runs after the project's rows were deleted (best effort: remove its folder from
@@ -274,7 +277,10 @@ func (NoHooks) SessionReposChanged(context.Context, string, []SessionRepo, []str
 }
 
 // ProjectCreated implements Hooks.
-func (NoHooks) ProjectCreated(context.Context, store.Project, string, string) error { return nil }
+func (NoHooks) ProjectCreated(context.Context, store.Project, string) error { return nil }
+
+// CoordinatorPicked implements Hooks.
+func (NoHooks) CoordinatorPicked(context.Context, string, store.AgentPick) error { return nil }
 
 // ProjectDeleting implements Hooks.
 func (NoHooks) ProjectDeleting(context.Context, string, string) error { return nil }

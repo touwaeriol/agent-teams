@@ -73,7 +73,6 @@
     "disallowed_tools": [
       "WebFetch"
     ],
-    "effort": "medium",
     "instructions": "sys",
     "mode": "default",
     "model": "",

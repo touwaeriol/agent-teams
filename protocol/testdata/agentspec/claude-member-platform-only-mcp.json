@@ -9,7 +9,6 @@
     },
     "deny_non_platform_tools": true,
     "disallowed_tools": [],
-    "effort": "medium",
     "instructions": "sys",
     "mode": "default",
     "model": "claude-opus-5-5",
@@ -42,7 +41,6 @@
         "WebSearch",
         "Task"
       ],
-      "effort": "medium",
       "model": "claude-opus-5-5",
       "permission_mode": "dontAsk",
       "setting_sources": [],
