@@ -3,7 +3,8 @@
 // on/off switch, reordered by dragging its handle (touch: long press; keyboard: arrow keys on the handle)
 // or removed; "添加方案" appends one. For the lead and the coordinator the first enabled row is the default (#143). The same runtime may appear
 // in several rows (Claude with opus on node A, with sonnet on node B). Each row says how many of
-// its candidate nodes can run its runtime now. Emits the whole list; the card keeps the draft.
+// its candidate nodes can run its runtime now; a runtime (or node) no node can run now is not
+// offered for a new choice. Emits the whole list; the card keeps the draft.
 import { $t } from "@/i18n";
 import { GripVertical, Plus, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";
@@ -24,6 +25,7 @@ import {
   removeAgent,
   reorderAgents,
   roleAgents,
+  runtimeUsable,
   setAgentRuntime,
   toggleAgent,
   type RoleAgent,
@@ -45,6 +47,11 @@ const list = computed(() => roleAgents(props.role));
 const nodes = useNodes();
 const nodeList = computed(() => (Array.isArray(nodes.data.value) ? nodes.data.value : []));
 const readiness = (a: RoleAgent) => agentReadiness(a, nodeList.value);
+// A runtime no node can run now is not offered for a new choice (the server refuses it); until the
+// node list arrives nothing is judged and 添加方案 waits.
+const loaded = computed(() => Array.isArray(nodes.data.value));
+const blocked = (rt: Runtime) => loaded.value && !runtimeUsable(rt, nodeList.value);
+const fresh = computed(() => newAgent(nodeList.value));
 // How far the role's 内置工具 setting reaches each row's runtime (the server's capability table).
 const caps = useRuntimeCaps();
 const support = (a: RoleAgent) => {
@@ -58,11 +65,12 @@ const countLabel = computed(() =>
     ? $t("共 {n} 个方案", { n: list.value.length })
     : $t("已启用 {on}/{n} 个方案", { on: enabledCount.value, n: list.value.length }),
 );
+const noNode = $t("没有可用节点，先让节点上线并安装、登录 agent");
 const keepOne = () => toast.info($t("至少要启用一个 agent 方案"));
 
 const set = (next: RoleAgent[] | null) => (next ? emit("change", next) : keepOne());
 const patch = (i: number, p: Partial<RoleAgent>) => set(patchAgent(list.value, i, p));
-const add = () => set([...list.value, newAgent()]);
+const add = () => fresh.value && set([...list.value, fresh.value]);
 
 // Drag the handle to reorder (the rows render in the previewed order while dragging).
 const rows = computed(() => list.value.map((a, i) => ({ id: agentKey(a, i), a, i })));
@@ -114,12 +122,17 @@ function onHandleKey(e: KeyboardEvent, i: number) {
           :aria-label="$t('方案 {n} 的 agent', { n: i + 1 })"
           @update:model-value="(runtime: Runtime) => set(setAgentRuntime(list, i, runtime))"
         >
-          <el-option v-for="r in RUNTIME_SPECS" :key="r.id" :value="r.id" :label="r.label" />
+          <el-option v-for="r in RUNTIME_SPECS" :key="r.id" :value="r.id" :label="r.label" :disabled="r.id !== a.runtime && blocked(r.id)">
+            <span class="flex w-full items-center justify-between gap-3">
+              <span>{{ r.label }}</span>
+              <span v-if="blocked(r.id)" class="text-xs text-muted-foreground" data-runtime-blocked>{{ $t("没有可用节点") }}</span>
+            </span>
+          </el-option>
         </el-select>
         <RoleModelSelect :runtime="a.runtime" :roles="roles" :model-value="a.model ?? ''" @update:model-value="(model: string) => patch(i, { model })" />
       </div>
       <div class="flex min-w-0 items-center gap-1">
-        <NodePicker class="min-w-0 flex-1" :model-value="a.node_ids ?? []" @update:model-value="(node_ids: string[]) => patch(i, { node_ids })" />
+        <NodePicker class="min-w-0 flex-1" :runtime="a.runtime" :model-value="a.node_ids ?? []" @update:model-value="(node_ids: string[]) => patch(i, { node_ids })" />
         <span class="flex shrink-0 items-center gap-0.5">
           <IconButton :label="$t('删除方案')" @click="set(removeAgent(list, i))"><Trash2 :stroke-width="1.8" /></IconButton>
           <el-switch
@@ -153,7 +166,8 @@ function onHandleKey(e: KeyboardEvent, i: number) {
     <span v-for="m in errors?.get(-1) ?? []" :key="m" class="text-[11px] leading-4 text-destructive" data-agent-error>{{ m }}</span>
     <span class="flex flex-wrap items-center justify-between gap-2">
       <span v-if="note" class="text-[11px] leading-4 text-muted-foreground" data-agent-order-note>{{ note }}</span>
-      <el-button text size="small" class="!ml-auto" :disabled="list.length >= MAX_AGENTS" @click="add"><Plus class="mr-1 size-3.5" />{{ $t("添加方案") }}</el-button>
+      <span v-if="loaded && !fresh" class="text-[11px] leading-4 text-[hsl(var(--warn))]" data-agent-no-node>{{ noNode }}</span>
+      <el-button text size="small" class="!ml-auto" :disabled="list.length >= MAX_AGENTS || !fresh" :title="loaded && !fresh ? noNode : undefined" @click="add"><Plus class="mr-1 size-3.5" />{{ $t("添加方案") }}</el-button>
     </span>
   </div>
 </template>

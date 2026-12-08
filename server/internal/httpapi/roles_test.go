@@ -32,6 +32,15 @@ func TestRolesSeededWithDefaults(t *testing.T) {
 	}
 }
 
+// onlineNode registers a node for c's user and marks it online (new role agents need one).
+func (h *harness) onlineNode(c *client, name string) string {
+	h.t.Helper()
+	var n createdNode
+	c.must(201, "POST", "/api/nodes", map[string]string{"name": name}, &n)
+	h.nodes.online[n.Node.ID] = true
+	return n.Node.ID
+}
+
 type failingRolesSaved struct{ platform.NoHooks }
 
 func (failingRolesSaved) RolesSaved(context.Context, string) error {
@@ -56,6 +65,7 @@ func TestSaveRolesHookFailure(t *testing.T) {
 func TestSaveRolesValidationAndYAML(t *testing.T) {
 	h := newHarness(t)
 	c, _ := h.signUp("a@example.com")
+	h.onlineNode(c, "box")
 	var body RolesBody
 	c.must(200, "GET", "/api/roles", nil, &body)
 	if len(body.Roles) != 3 || body.Warnings == nil {
@@ -108,14 +118,13 @@ func TestSaveRolesValidationAndYAML(t *testing.T) {
 func TestBypassDefaultNoWarnings(t *testing.T) {
 	h := newHarness(t)
 	c, _ := h.signUp("a@example.com")
-	var n createdNode
-	c.must(201, "POST", "/api/nodes", map[string]string{"name": "box"}, &n)
+	node := h.onlineNode(c, "box")
 	var body RolesBody
 	c.must(200, "GET", "/api/roles", nil, &body)
 	if body.Roles[2].PermissionMode != store.PermBypass {
 		t.Fatalf("default mode %q", body.Roles[2].PermissionMode)
 	}
-	body.Roles[2].NodeIDs = []string{n.Node.ID}
+	body.Roles[2].NodeIDs = []string{node}
 	c.must(200, "PUT", "/api/roles", map[string]any{"roles": body.Roles}, &body)
 	if len(body.Warnings) != 0 {
 		t.Fatalf("warnings %+v", body.Warnings)
@@ -138,7 +147,7 @@ func TestBypassDefaultNoWarnings(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("audit rows %d", count)
 	}
-	c.must(204, "DELETE", "/api/nodes/"+n.Node.ID, nil, nil)
+	c.must(204, "DELETE", "/api/nodes/"+node, nil, nil)
 	c.must(200, "GET", "/api/roles", nil, &body)
 	if len(body.Warnings) == 0 {
 		t.Fatal("no warning for deleted node")
@@ -266,6 +275,7 @@ func TestAnyTierConfigures(t *testing.T) {
 	c, _ := h.signUp("a@example.com")
 	c.must(201, "POST", "/api/mcp-servers", map[string]any{"name": "fs", "transport": "http", "url": "https://mcp.example.com"}, nil)
 	c.must(201, "POST", "/api/servers", passwordServer("web", "203.0.113.10", 22, "x"), nil)
+	h.onlineNode(c, "box")
 	var body RolesBody
 	c.must(200, "GET", "/api/roles", nil, &body)
 	if !*body.Roles[0].PlatformOnly || *body.Roles[0].ReadOnly || !*body.Roles[1].ReadOnly || *body.Roles[1].PlatformOnly {
@@ -293,5 +303,38 @@ func TestAnyTierConfigures(t *testing.T) {
 		if r := c.do("PUT", "/api/roles", map[string]any{"roles": rest}); r.Status != 422 {
 			t.Errorf("without %s = %d %s", tier, r.Status, r.Body)
 		}
+	}
+}
+
+// TestNewAgentNeedsUsableNode: a new agent no candidate node can run (offline, or its CLI report
+// lacks the runtime) is refused at roles[i].agents[j].runtime; a saved one whose node went
+// offline still saves.
+func TestNewAgentNeedsUsableNode(t *testing.T) {
+	h := newHarness(t)
+	c, _ := h.signUp("a@example.com")
+	node := h.onlineNode(c, "box")
+	ctx := context.Background()
+	if err := h.server.store.Tx(ctx, func(tx *store.Store) error {
+		_, err := tx.ReplaceNodeRuntimes(ctx, node, []store.NodeRuntime{{Runtime: "claude", Installed: true, Auth: "subscription"}})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var body RolesBody
+	c.must(200, "GET", "/api/roles", nil, &body)
+	saved := append([]store.Role{}, body.Roles...)
+	saved[2].Agents = append(saved[2].Agents, store.RoleAgent{Runtime: "codex", Enabled: true})
+	r := c.do("PUT", "/api/roles", map[string]any{"roles": saved})
+	if e := r.apiError(t); r.Status != 422 || len(e.Fields) != 1 || e.Fields[0].Path != "roles[2].agents[1].runtime" {
+		t.Fatalf("codex not reported = %d %s", r.Status, r.Body)
+	}
+	saved[2].Agents[1] = store.RoleAgent{ID: "opus", Runtime: "claude", Model: "claude-opus-5-5", Enabled: true}
+	c.must(200, "PUT", "/api/roles", map[string]any{"roles": saved}, &body)
+	h.nodes.online[node] = false
+	body.Roles[2].Title = "开发者"
+	c.must(200, "PUT", "/api/roles", map[string]any{"roles": body.Roles}, &body)
+	body.Roles[2].Agents[1].NodeIDs = []string{node}
+	if r := c.do("PUT", "/api/roles", map[string]any{"roles": body.Roles}); r.Status != 422 {
+		t.Fatalf("changed agent on an offline node = %d %s", r.Status, r.Body)
 	}
 }

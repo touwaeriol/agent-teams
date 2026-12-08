@@ -4,6 +4,7 @@ package roles
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"reflect"
 	"regexp"
@@ -67,6 +68,11 @@ type Context struct {
 	McpServers map[string]bool
 	// Servers are the names of the user's remote servers; nil skips the check.
 	Servers map[string]bool
+	// CanRun reports whether a node can run a runtime now (online, isolated enough, installed and
+	// logged in); nil skips the check that a new agent has such a node (newAgentProblems).
+	CanRun func(nodeID, runtime string) bool
+	// Saved are the user's saved roles by id: their unchanged agents are not checked by CanRun.
+	Saved map[string]store.Role
 }
 
 // Normalize fills defaults in place: read_only and platform_only false when
@@ -308,7 +314,48 @@ func validateOne(path string, r *store.Role, c Context) []Problem {
 	out = append(out, serverProblems(path, r, c.Servers)...)
 	out = append(out, commandProblems(path, r)...)
 	out = append(out, builtinProblems(path+".builtin_tools", r.BuiltinTools)...)
-	return append(out, agentProblems(path+".agents", r, c.Nodes)...)
+	out = append(out, agentProblems(path+".agents", r, c.Nodes)...)
+	return append(out, newAgentProblems(path+".agents", r, c)...)
+}
+
+// newAgentProblems refuses a new agent (one the saved role does not have with the same id, runtime
+// and nodes) that no candidate node can run now; a saved agent whose nodes went offline is kept.
+func newAgentProblems(path string, r *store.Role, c Context) []Problem {
+	if c.CanRun == nil {
+		return nil
+	}
+	var saved []store.RoleAgent
+	if old, ok := c.Saved[r.ID]; ok {
+		saved = old.AgentList()
+	}
+	var out []Problem
+	for j, a := range r.Agents {
+		if slices.ContainsFunc(saved, func(s store.RoleAgent) bool { return sameAgent(s, a) }) || runnable(a, c) {
+			continue
+		}
+		out = append(out, prob(fmt.Sprintf("%s[%d].runtime", path, j), "没有可用节点能运行 {runtime}（离线、没安装或没登录），不能添加这个方案",
+			"runtime", runtimes.Of(a.Runtime).Title))
+	}
+	return out
+}
+
+// sameAgent: the same id, runtime and candidate nodes (in any order).
+func sameAgent(x, y store.RoleAgent) bool {
+	return x.ID == y.ID && x.Runtime == y.Runtime && slices.Equal(slices.Sorted(slices.Values(x.NodeIDs)), slices.Sorted(slices.Values(y.NodeIDs)))
+}
+
+// runnable: some candidate node of a (its existing node_ids, all nodes when none is left) can run its runtime.
+func runnable(a store.RoleAgent, c Context) bool {
+	var cands []string
+	for _, id := range a.NodeIDs {
+		if _, ok := c.Nodes[id]; ok {
+			cands = append(cands, id)
+		}
+	}
+	if len(cands) == 0 {
+		cands = slices.Collect(maps.Keys(c.Nodes))
+	}
+	return slices.ContainsFunc(cands, func(id string) bool { return c.CanRun(id, a.Runtime) })
 }
 
 // agentProblems checks the role's agent configurations: how many, at least one enabled, each

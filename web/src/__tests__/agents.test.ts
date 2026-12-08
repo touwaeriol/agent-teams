@@ -9,11 +9,14 @@ import {
   enabledAgents,
   moveAgent,
   newAgent,
+  nodeRuntimeProblem,
+  nodeUsable,
   orderNote,
   readinessText,
   removeAgent,
   reorderAgents,
   roleAgents,
+  runtimeUsable,
   setAgentRuntime,
   toggleAgent,
   withModel,
@@ -70,13 +73,18 @@ describe("roleAgents", () => {
 
 describe("row edits", () => {
   const list = [a("claude", "claude"), a("fast", "claude", { enabled: false }), a("codex", "codex")];
-  it("adds a row without id on the default runtime", () => {
-    expect(newAgent()).toEqual({
+  const any = [{ id: "n", online: true }];
+  it("adds a row without id on the first runtime some node can run", () => {
+    expect(newAgent(any)).toEqual({
       runtime: "claude",
       model: "",
       node_ids: [],
       enabled: true,
     });
+    const codexOnly = [{ id: "u", online: true, isolation: "agent_user", clis: [{ runtime: "codex", installed: true, auth: "chatgpt" }] }];
+    expect(newAgent(codexOnly)?.runtime).toBe("codex");
+    expect(newAgent([{ id: "off", online: false }])).toBeNull();
+    expect(newAgent([])).toBeNull();
   });
   it("moves rows within the list", () => {
     expect(moveAgent(list, 0, 1).map((x) => x.id)).toEqual(["fast", "claude", "codex"]);
@@ -84,7 +92,7 @@ describe("row edits", () => {
     expect(moveAgent(list, 2, 1)).toBe(list);
   });
   it("reorders rows by drag keys, new rows keyed by place", () => {
-    const rows = [...list, newAgent()];
+    const rows = [...list, newAgent(any)!];
     expect(rows.map(agentKey)).toEqual(["claude", "fast", "codex", "new-3"]);
     expect(reorderAgents(rows, ["new-3", "codex", "claude", "fast"]).map((x) => x.id ?? "new")).toEqual(["new", "codex", "claude", "fast"]);
     expect(reorderAgents(list, ["codex"]).map((x) => x.id)).toEqual(["codex", "claude", "fast"]);
@@ -145,6 +153,19 @@ describe("agentReadiness", () => {
     expect(agentReadiness(a("x", "codex"), iso)).toEqual({ ready: 2, total: 4 });
     expect(agentReadiness(a("x", "antigravity", { node_ids: ["s", "n"] }), iso)).toEqual({ ready: 0, total: 2 });
     expect(agentReadiness(a("x", "claude", { node_ids: ["s", "n"] }), iso)).toEqual({ ready: 2, total: 2 });
+  });
+  it("says why a node cannot run a runtime and whether any node can", () => {
+    const iso = [
+      { id: "s", online: true, isolation: "sandbox", clis: [cli("codex")] },
+      { id: "o", online: false, isolation: "agent_user" },
+    ];
+    expect(nodeRuntimeProblem(iso[0]!, "codex")).toBe("未隔离");
+    expect(nodeRuntimeProblem(iso[1]!, "codex")).toBe("离线");
+    expect(nodeRuntimeProblem(iso[0]!, "claude")).toBe("没有检测到 Claude Code");
+    expect(nodeUsable(nodes[0]!, "claude")).toBe(true);
+    expect(runtimeUsable("codex", iso)).toBe(false);
+    expect(runtimeUsable("claude", nodes)).toBe(true);
+    expect(runtimeUsable("claude", [])).toBe(false);
   });
 });
 

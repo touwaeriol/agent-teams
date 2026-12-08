@@ -2099,6 +2099,8 @@
   "没有可以接收通知的设备": "No device can receive notifications",
   "没有可用的节点：请先在“节点”页添加并启动一个节点": "No node is available: add and start one on the Nodes page first",
   "没有可用节点": "No available node",
+  "没有可用节点能运行 {runtime}（离线、没安装或没登录），不能添加这个方案": "No available node can run {runtime} (offline, not installed or not logged in), so this configuration cannot be added",
+  "没有可用节点，先让节点上线并安装、登录 agent": "No available node: bring a node online and install and log in to an agent first",
   "没有名称包含“{q}”的文件。": "No files with \"{q}\" in the name.",
   "没有安装 {name}": "{name} isn't installed",
   "没有已登录 {runtime} 的在线节点": "No online node is logged in to {runtime}",

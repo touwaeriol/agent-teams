@@ -27,6 +27,7 @@ func zipBase64(t *testing.T, files map[string]string) string {
 func TestSkillsAPIAndRoleSkills(t *testing.T) {
 	h := newHarness(t)
 	c, _ := h.signUp("a@example.com")
+	h.onlineNode(c, "box")
 	other, _ := h.signUp("b@example.com")
 	var list SkillsBody
 	c.must(200, "GET", "/api/skills", nil, &list)

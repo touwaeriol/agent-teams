@@ -64,12 +64,7 @@ func TestAntigravityRuntimeStatus(t *testing.T) {
 	cli, auth := "1.5.14", protocol.AntigravityRuntimeAuth("oauth")
 	tm.n = w.connect(node.Token, nodetest.Options{MaxActive: 8, Isolation: "agent_user", Features: append(statusFeatures, runFeatures...),
 		Runtimes: &protocol.Runtimes{Antigravity: &protocol.AntigravityRuntime{CLI: &cli, Auth: &auth}}})
-	ctx, cancel := w.waitCtx()
-	defer cancel()
-	if err := tm.n.SendUnreliable(ctx, protocol.TypeNodeRuntimes, cliReport("hello", map[string]string{"claude": "subscription", "antigravity": "none"})); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "report stored", func() bool { return len(tm.b.nodeCLIs(t, node.Node.ID).CLIs) == 2 })
+	// Saved before the report: a new agent no node can run would be refused.
 	var roles struct{ Roles []store.Role }
 	tm.b.must(200, "GET", "/api/roles", nil, &roles)
 	for i := range roles.Roles {
@@ -78,6 +73,12 @@ func TestAntigravityRuntimeStatus(t *testing.T) {
 		}
 	}
 	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": roles.Roles}, nil)
+	ctx, cancel := w.waitCtx()
+	defer cancel()
+	if err := tm.n.SendUnreliable(ctx, protocol.TypeNodeRuntimes, cliReport("hello", map[string]string{"claude": "subscription", "antigravity": "none"})); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "report stored", func() bool { return len(tm.b.nodeCLIs(t, node.Node.ID).CLIs) == 2 })
 	var project struct{ ID string }
 	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "p"}, &project)
 	tm.projectID = project.ID
