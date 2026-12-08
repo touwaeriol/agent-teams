@@ -34,6 +34,9 @@ describe("claudeEntries", () => {
     { type: "user", isCompactSummary: true, timestamp: t(2), message: { role: "user", content: [{ type: "text", text: "Summary: did A" }] } },
     { type: "user", timestamp: t(3), message: { role: "user", content: "fix the bug" } },
     { type: "user", isMeta: true, message: { role: "user", content: "<command-caveat>" } },
+    { type: "user", timestamp: t(3), message: { role: "user", content: "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>claude-sonnet-5-5</command-args>" } },
+    { type: "user", timestamp: t(3), message: { role: "user", content: "<local-command-stdout>Set model to claude-sonnet-5-5</local-command-stdout>" } },
+    { type: "user", timestamp: t(3), message: { role: "user", content: [{ type: "text", text: "<local-command-stderr>oops</local-command-stderr>" }] } },
     { type: "assistant", timestamp: t(4), message: { content: [{ type: "thinking", thinking: "look at main.go", signature: "sig" }, { type: "redacted_thinking", data: "xxx" }] } },
     { type: "assistant", timestamp: t(5), message: { content: [{ type: "tool_use", id: "tu1", name: "Bash", input: { command: "ls" } }] } },
     { type: "assistant", timestamp: t(5), message: { content: [{ type: "tool_use", id: "tu2", name: "mcp__platform__report_progress", input: { text: "hi" } }] } },
@@ -42,7 +45,7 @@ describe("claudeEntries", () => {
     { type: "assistant", timestamp: t(7), message: { content: [{ type: "text", text: "done" }] } },
   ];
 
-  it("starts at the last compaction, pairs tool calls with results and drops signatures and redacted thinking", () => {
+  it("starts at the last compaction, pairs tool calls with results and drops signatures, redacted thinking and local slash commands", () => {
     const e = claudeEntries(jsonl(lines) + "not json\n");
     expect(e.map((x) => x.role)).toEqual(["compact", "user", "thinking", "tool", "tool", "assistant"]);
     expect(e[0]).toEqual({ role: "compact", text: "Summary: did A", at: t(2) });
@@ -50,7 +53,12 @@ describe("claudeEntries", () => {
     expect(e[3]).toMatchObject({ tool: "Bash", input: '{"command":"ls"}', ok: true, at: t(5) });
     expect(e[3]!.output).toBe(clipOutput(big));
     expect(e[4]).toMatchObject({ tool: "report_progress", output: "denied", ok: false });
-    expect(JSON.stringify(e)).not.toMatch(/sig|xxx|subagent|before the compaction|command-caveat/);
+    expect(JSON.stringify(e)).not.toMatch(/sig|xxx|subagent|before the compaction|command-caveat|command-name|local-command/);
+  });
+
+  it("keeps a user message that only mentions a command tag", () => {
+    const e = claudeEntries(jsonl([{ type: "user", message: { content: "why does <command-name> show up?" } }]));
+    expect(e).toEqual([{ role: "user", text: "why does <command-name> show up?" }]);
   });
 
   it("leaves a call without a result open", () => {
