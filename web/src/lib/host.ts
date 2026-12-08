@@ -38,6 +38,8 @@ export interface NativeHost {
   onNotificationOpen?: (cb: (url: string) => void) => () => void;
   /** Takes back a delivered notification and / or sets the app icon badge. */
   syncNotifications?: (opts: { dismissTag?: string; badge?: number }) => Promise<void>;
+  /** Android: a newer release the shell found (at start, then every 6 hours); returns the unsubscribe. */
+  onUpdateAvailable?: (cb: (update: { version: string }) => void) => () => void;
 }
 
 /** Fired on window whenever HostDisplay changes. */

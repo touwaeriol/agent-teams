@@ -42,8 +42,16 @@ export function withAppViewport(html) {
   return html.replace(meta[0], `${meta[1]}${meta[2]}, ${NO_ZOOM}${meta[3]}`);
 }
 
-/** window.AgentTeamsBuild for host.js. */
-export const buildInfo = (version) => `window.AgentTeamsBuild = ${JSON.stringify({ version })};\n`;
+/** window.AgentTeamsBuild for host.js: the app version and, when known, the bundled web build. */
+export const buildInfo = (version, web) => `window.AgentTeamsBuild = ${JSON.stringify(web ? { version, web } : { version })};\n`;
+
+/** The bundled web build from web/dist/build.json (web/vite.config.ts): "<build id> · <build date>", or "" without it. */
+export function webBuild(webDist) {
+  const file = new URL("build.json", webDist);
+  if (!existsSync(file)) return "";
+  const { build: id, builtAt } = JSON.parse(readFileSync(file, "utf8"));
+  return [id, String(builtAt || "").slice(0, 10)].filter(Boolean).join(" · ");
+}
 
 export function build(webDist = defaultWebDist) {
   if (!existsSync(new URL("index.html", webDist))) {
@@ -55,7 +63,7 @@ export function build(webDist = defaultWebDist) {
   cpSync(connectSrc, out, { recursive: true, filter: (p) => !/\.(d\.ts|md|html)$/.test(p) });
   cpSync(new URL("../host.js", import.meta.url), new URL("host.js", out));
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  writeFileSync(new URL("build-info.js", out), buildInfo(version));
+  writeFileSync(new URL("build-info.js", out), buildInfo(version, webBuild(webDist)));
 
   const spaHtml = readFileSync(new URL("index.html", webDist), "utf8");
   writeFileSync(new URL("index.html", out), withAppViewport(withSpaHost(spaHtml)));

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { build, buildInfo, withAppViewport, withHost, withSpaHost } from "./build-www.mjs";
+import { build, buildInfo, webBuild, withAppViewport, withHost, withSpaHost } from "./build-www.mjs";
 
 test("withHost adds the missing host scripts right before the page script", () => {
   const html = '<script src="servers.js"></script>\n    <script src="connect-page.js"></script>';
@@ -35,6 +35,19 @@ test("withAppViewport locks the app at scale 1 so a focused input never zooms th
 
 test("buildInfo records the version", () => {
   assert.equal(buildInfo("0.2.0"), 'window.AgentTeamsBuild = {"version":"0.2.0"};\n');
+  assert.equal(buildInfo("0.2.0", "mabc · 2026-12-08"), 'window.AgentTeamsBuild = {"version":"0.2.0","web":"mabc · 2026-12-08"};\n');
+});
+
+test("webBuild reads the bundled web build from dist/build.json", () => {
+  const dir = mkdtempSync(join(tmpdir(), "agent-teams-web-build-"));
+  try {
+    const dist = pathToFileURL(`${dir}/`);
+    assert.equal(webBuild(dist), "", "an older web build has no build.json");
+    writeFileSync(join(dir, "build.json"), JSON.stringify({ build: "mabc", builtAt: "2026-12-08T10:31:00.000Z" }));
+    assert.equal(webBuild(dist), "mabc · 2026-12-08");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("build bundles the Vue SPA as index.html and keeps connect/offline/settings pages alongside", () => {
