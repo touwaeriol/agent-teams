@@ -92,8 +92,11 @@ type Employee struct {
 	// or role effort. A reopened session keeps them; the role is left alone.
 	SessionMode   string
 	SessionEffort string
-	Active        bool
-	CreatedAt     time.Time
+	// PinAgent is the role agent a coordinator or lead was switched to for its current session
+	// (#143; nil = the role's agents, its first enabled one preferred).
+	PinAgent  *AgentPin `gorm:"column:pin_agent"`
+	Active    bool
+	CreatedAt time.Time
 	// CurrentThreadID is the thread a run works in (Subject), or the thread a tool call acts in;
 	// never stored (at_employees.current_thread_id is left from shared members' task days).
 	CurrentThreadID *string `gorm:"-"`
@@ -147,11 +150,14 @@ func (e Employee) Agents() []store.RoleAgent {
 }
 
 // spec is the employee's role copy; one from before roles had several runtimes runs the
-// employee's runtime (with the copy's model).
+// employee's runtime (with the copy's model). A pin (#143) narrows the agents to the pinned one.
 func (e Employee) spec() store.Role {
 	s := e.Spec
 	if len(s.Agents) == 0 && len(s.Runtimes) == 0 {
 		s.Runtime = e.Runtime
+	}
+	if e.PinAgent != nil {
+		s.Agents = []store.RoleAgent{e.PinAgent.Pinned(s)}
 	}
 	return s
 }
@@ -172,7 +178,7 @@ func (e Employee) WorkThreadID() *string {
 func (Employee) TableName() string { return "at_employees" }
 
 const employeeCols = `id, project_id, thread_id, name, tier, role, role_id, runtime, agent_id, node_id, instance_no, look, spec,
-	model, session_mode, session_effort, active, created_at`
+	model, session_mode, session_effort, pin_agent, active, created_at`
 
 // AgentSession is a row of at_agent_sessions (one logical session).
 type AgentSession struct {

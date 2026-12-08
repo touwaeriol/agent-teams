@@ -50,6 +50,9 @@ type ThreadRequest struct {
 	// Attachments are attachment ids of the project going with a session's first message
 	// (Solo only; checked by the caller: ready, of the project).
 	Attachments []string
+	// Lead is the agent and model of the lead's first session (open_thread lead_agent / lead_model,
+	// #143); ErrAgentNotInRole when the lead role has no such agent.
+	Lead AgentChoice
 }
 
 // OpenThread creates a thread (queued), its employees, then starts queued threads within the limit.
@@ -104,6 +107,9 @@ func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req Thread
 	if _, err := core.InstantiateThread(ctx, tx, t, o.hairFor); err != nil {
 		return t, err
 	}
+	if err := o.pinLead(ctx, tx, t, req.Lead); err != nil {
+		return t, err
+	}
 	if req.Solo != nil && (req.SoloMode != "" || req.SoloEffort != "") {
 		if err := tx.Gorm(ctx).Table("at_employees").Where("thread_id = ? AND tier = 'lead'", t.ID).
 			Updates(map[string]any{"session_mode": req.SoloMode, "session_effort": req.SoloEffort}).Error; err != nil {
@@ -111,6 +117,18 @@ func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req Thread
 		}
 	}
 	return t, tx.EmitThread(ctx, t.ID)
+}
+
+// pinLead gives the new thread's lead the agent and model chosen for its first session.
+func (o *Orchestrator) pinLead(ctx context.Context, tx *core.Tx, t core.Thread, c AgentChoice) error {
+	if !c.Set() {
+		return nil
+	}
+	lead, err := core.Lead(ctx, tx, t.ID)
+	if err != nil {
+		return err
+	}
+	return PinNew(ctx, tx, lead, c)
 }
 
 // focusThread records open_thread's repositories and explicit bases and names them in the brief.
@@ -835,9 +853,15 @@ func (o *Orchestrator) coordinatorRole(ctx context.Context, q core.DB, userID st
 
 // handoffSummary is the first message of a fresh session that replaces a lost one (§6.2).
 func (o *Orchestrator) handoffSummary(ctx context.Context, tx *core.Tx, e core.Employee) (string, error) {
+	return o.recap(ctx, tx, e, fmt.Sprintf("[会话恢复] 你之前的会话记录无法恢复（换了节点，或节点上的会话记录丢失），平台开了新会话让你继续担任 %s（%s）。"+
+		"下面是平台整理的现状和最近的对话，请接着之前的工作继续，不要从头再来，也不要向用户重复已经说过的话：\n", e.Name, e.Role))
+}
+
+// recap is intro followed by the platform's recap of the employee's work: its thread's plan, its
+// open questions, the recent conversation and the node's digest of its last session.
+func (o *Orchestrator) recap(ctx context.Context, tx *core.Tx, e core.Employee, intro string) (string, error) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "[会话恢复] 你之前的会话记录无法恢复（换了节点，或节点上的会话记录丢失），平台开了新会话让你继续担任 %s（%s）。"+
-		"下面是平台整理的现状和最近的对话，请接着之前的工作继续，不要从头再来，也不要向用户重复已经说过的话：\n", e.Name, e.Role)
+	b.WriteString(intro)
 	if e.WorkThreadID() != nil {
 		if err := o.threadDigest(ctx, tx, &b, e); err != nil {
 			return "", err

@@ -5,7 +5,7 @@
 ## 1. 连接
 
 - URL：`wss://<console>/nodes/connect`；`/nodes/v2/connect` 是同一入口的别名（两者都只接受协议 2）。
-- 认证：`Authorization: Bearer <node token>`。控制台 `sha256(token)` 查 `at_nodes.token_hash`，所有者必须存在且 `active`。令牌在 WebSocket 升级**之前**校验：不通过直接回 HTTP **401**（响应体不说明原因，不会拿到 101；守护进程视为“令牌无效”，每 10 分钟重试一次并在日志里提示），数据库故障回 503。被拒的令牌按来源地址计数（地址取法同登录限速：只有来自本机/内网反代的请求才采信 `X-Forwarded-For` 的最后一项），5 分钟内超过 20 次后，该地址在窗口结束前访问所有守护进程接口（`/nodes/connect`、`/nodes/v2/connect`、`/nodes/ssh`、`/nodes/moves/*`、`/nodes/attachments/*`（含 #58 的 `/nodes/attachments/<id>/url`））都回 **429** + `Retry-After`，且不再查令牌。这些 HTTP 接口令牌校验失败的状态码一致（`nodegw.AuthStatus`：429 / 401 / 503）；`/nodes/attachments/<id>/url` 是 JSON 接口，响应体是带 `detail`、`code`、`status` 三个字段的 JSON，`code` 取 `too_many_requests` / `unauthorized` / `unavailable`，其余接口是纯文本。已连上的链路被吊销时仍以 4401 关闭。
+- 认证：`Authorization: Bearer <node token>`。控制台 `sha256(token)` 查 `at_nodes.token_hash`，所有者必须存在且 `active`。令牌在 WebSocket 升级**之前**校验：不通过直接回 HTTP **401**（响应体不说明原因，不会拿到 101；守护进程视为“令牌无效”，每 10 分钟重试一次并在日志里提示），数据库故障回 503。被拒的令牌按来源地址计数（地址取法同登录限速：只有来自本机/内网反代的请求才采信 `X-Forwarded-For` 的最后一项），5 分钟内超过 20 次后，该地址在窗口结束前访问所有守护进程接口（`/nodes/connect`、`/nodes/v2/connect`、`/nodes/ssh`、`/nodes/moves/*`、`/nodes/transcripts/*`、`/nodes/attachments/*`（含 #58 的 `/nodes/attachments/<id>/url`））都回 **429** + `Retry-After`，且不再查令牌。这些 HTTP 接口令牌校验失败的状态码一致（`nodegw.AuthStatus`：429 / 401 / 503）；`/nodes/attachments/<id>/url` 是 JSON 接口，响应体是带 `detail`、`code`、`status` 三个字段的 JSON，`code` 取 `too_many_requests` / `unauthorized` / `unavailable`，其余接口是纯文本。已连上的链路被吊销时仍以 4401 关闭。
 - 帧：WebSocket 文本帧，一帧一个 JSON 对象（UTF-8）。单帧上限 4 MiB；更大的内容（例如很长的命令输出）由发送方截断并标 `truncated: true`。启用 permessage-deflate。
 - 心跳：双方每 20 s 发 WebSocket ping；45 s 收不到任何帧则断开重连。
 - 重连：指数退避 1 s → 30 s，带 ±20% 抖动。
@@ -383,6 +383,8 @@
 - Antigravity 另起一个 `agy acp`，`session/load` 该会话（不发 prompt），收集回放的 `session/update` 后关掉。该会话在本节点还有运行中的 driver 时不读，回 `ok: false`（两个 agy 进程同时打开一个会话可能互相干扰），会话关闭或停放后再发。
 
 成功 `session.transcribed {transcript_id, session_id, ok: true, size, sha256, entries}`，失败 `session.transcribed {transcript_id, session_id, ok: false, error}`（记录找不到、读取或上传失败……）。
+
+控制台总是先发 `session.close` 关掉旧会话、再发 `session.transcript`（和 `session.export` 一样；Antigravity 有运行中的 driver 时守护进程会回 `ok: false`）。只有这次切换在等的那个节点能上传（否则 404），读 body 之前核对归属、`Content-Length`（超过 32 MB 回 413）和摘要头格式（400），和会话迁移共用上传名额；内容只在 Valkey 里放 10 分钟、`session.transcribed` 一到就删，不进数据库。`session.transcribed` 也只认这次切换在等的（迟到的悄悄丢掉）。150 秒没有答复（守护进程给 Antigravity 回放留 120 秒；每 20 秒扫一次）、`ok: false`、或上传的摘要对不上，控制台都改用交接摘要开新会话；等待期间员工的新消息暂扣，随新会话的第一条消息一起送达。
 
 ## 5. 审批
 

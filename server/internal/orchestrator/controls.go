@@ -579,6 +579,10 @@ func (o *Orchestrator) HandleModeSet(ctx context.Context, nodeID string, m *prot
 		set := map[string]any{}
 		applyControls(&c, set, deref(m.PermissionMode), deref(m.Model), reported)
 		c.Error = ""
+		lead, err := switchedLead(ctx, tx, s)
+		if err != nil {
+			return err
+		}
 		if !m.Ok {
 			c.Error = deref(m.Error)
 			if c.Error == "" {
@@ -586,6 +590,14 @@ func (o *Orchestrator) HandleModeSet(ctx context.Context, nodeID string, m *prot
 			}
 			if err := revertChoice(ctx, tx, s.EmployeeID, sent, m); err != nil {
 				return err
+			}
+		} else if lead != nil {
+			// A lead's or the coordinator's switch keeps the model picked ('' = the agent's); the card
+			// says it took.
+			if sent != nil && sent.Model != "" {
+				if err := o.switchTook(ctx, tx, *lead); err != nil {
+					return err
+				}
 			}
 		} else if sent != nil {
 			// The switch took: the employee's picks follow what the session now runs (also undoing a
@@ -606,6 +618,9 @@ func (o *Orchestrator) HandleModeSet(ctx context.Context, nodeID string, m *prot
 		if err := tx.Gorm(ctx).Table("at_agent_sessions").Where("id = ?", s.ID).Updates(set).Error; err != nil {
 			return err
 		}
+		if lead != nil {
+			return o.emitConversationModel(ctx, tx, *lead)
+		}
 		if s.ThreadID == nil {
 			return nil
 		}
@@ -615,6 +630,19 @@ func (o *Orchestrator) HandleModeSet(ctx context.Context, nodeID string, m *prot
 		}
 		return emitControls(ctx, tx, t, c.Error, m.Ok)
 	})
+}
+
+// switchedLead is the session's employee when it is a coordinator or lead (their switches,
+// switch.go), nil for anyone else.
+func switchedLead(ctx context.Context, tx *core.Tx, s core.AgentSession) (*core.Employee, error) {
+	if s.EmployeeID == "" {
+		return nil, nil
+	}
+	e, err := core.EmployeeByID(ctx, tx, s.EmployeeID)
+	if err != nil || !core.LeadTier(e.Tier) || e.Spec.Solo {
+		return nil, ignoreMissing(err)
+	}
+	return &e, nil
 }
 
 // revertChoice puts the picks the failed switch made back to what the session still runs (only the

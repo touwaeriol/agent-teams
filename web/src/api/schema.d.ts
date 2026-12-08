@@ -564,7 +564,7 @@ export interface paths {
         };
         /** The model of the conversation's employee (and of the thread's employees) */
         get: operations["conversation-model"];
-        /** Change the model of the thread's members (scope thread); the coordinator and leads cannot switch. Running sessions switch from their next turn */
+        /** Switch the lead or coordinator to an agent of its role and a model (scope lead, for its current session), or the thread's members' model (scope thread). Same runtime: the running session switches; another runtime: a new session takes over with the old transcript */
         put: operations["set-conversation-model"];
         post?: never;
         delete?: never;
@@ -3122,6 +3122,17 @@ export interface components {
             ok: boolean;
             summary?: string;
         };
+        AgentChoiceView: {
+            /** @description Enabled in the role (a disabled agent may still be switched to) */
+            enabled: boolean;
+            id: string;
+            model: string;
+            /** @description An online candidate node has the runtime logged in */
+            ready: boolean;
+            /** @description Why it is not ready ('' when it is) */
+            reason: string;
+            runtime: string;
+        };
         AgentDefStats: {
             /** Format: double */
             avg_duration_s: number;
@@ -3145,6 +3156,12 @@ export interface components {
             /** @description Attachment ids of the thread's project */
             attachments?: string[] | null;
             content: string;
+        };
+        AgentRef: {
+            id: string;
+            /** @description The agent's configured model ('' = the project setting, then the built-in default) */
+            model: string;
+            runtime: string;
         };
         AgentResult: {
             attachments?: string[] | null;
@@ -3660,22 +3677,30 @@ export interface components {
             since: string;
         };
         ConversationModel: {
+            /** @description The agent the employee runs on (the old one while a switch waits) */
+            agent: components["schemas"]["AgentRef"];
+            /** @description The role's agents, disabled ones included */
+            choices: components["schemas"]["AgentChoiceView"][] | null;
             employee: string;
-            /** @description What the employee runs without the override (= model) */
+            /** @description What the employee would run without a switch (the role's default agent) */
             inherited: string;
             /** @description A session is open on a node: a change takes effect from its next turn */
             live: boolean;
             /** @description Thread: every employee of the thread (lead first) */
             members: components["schemas"]["MemberModel"][] | null;
-            /** @description What the employee runs (or opens its next session with): project setting → role → built-in default; shown read-only */
+            /** @description What the employee runs (or opens its next session with): its switch, else project setting → role → built-in default */
             model: string;
-            /** @description Always '': the coordinator and the lead have no /model (their model is set in their role or the project settings) */
+            /** @description The model the switch picked ('' = the agent's or not switched) */
             override: string;
+            /** @description Switched by the user for its current session (else its role's default) */
+            pinned: boolean;
             runtime: string;
             /** @enum {string} */
             scope: "coordinator" | "thread";
             /** @description The model the live session reported for its last turn ('' = no live session or no turn yet) */
             session: string;
+            /** @description A switch to another runtime waiting for the running turn or for the old transcript (null: none) */
+            switch_pending: components["schemas"]["SwitchPendingView"];
         };
         CoordinatorView: {
             conversation_id: string;
@@ -4109,6 +4134,10 @@ export interface components {
             thread_no?: number;
         };
         ForwardNewThread: {
+            /** @description Agent of the lead's first session: an agent of the lead role (its id, or a runtime), disabled ones included; default: normal scheduling. Not in the role: 422 agent_not_in_role */
+            lead_agent?: string;
+            /** @description Model of the lead's first session; default: the agent's */
+            lead_model?: string;
             /** @description Default: the first forwarded line */
             title?: string;
         };
@@ -4463,7 +4492,7 @@ export interface components {
         MemberModel: {
             model: string;
             name: string;
-            /** @description Picked with /model ('' = project or role setting; always '' for the lead, whose model is set in its role or the project) */
+            /** @description Picked with /model ('' = project or role setting; for the lead: the model of its switch, see the conversation's override) */
             override: string;
             runtime: string;
             tier: string;
@@ -4587,8 +4616,19 @@ export interface components {
         };
         ModelResult: {
             applied: components["schemas"]["ModelApplied"][] | null;
-            /** @description Employees that keep their model: the lead (its model is set in its role or the project) and members of another runtime */
+            /** @description Employees that keep their model: the lead (scope thread) and members of another runtime */
             skipped: string[] | null;
+            /** @description Scope lead: what the switch of the lead or coordinator did */
+            switch?: components["schemas"]["ModelSwitch"];
+        };
+        ModelSwitch: {
+            from_runtime: string;
+            /**
+             * @description live: the running session switched (set_mode); handoff: a new session on the new runtime takes over now (old transcript carried over); after_turn: that happens when the running turn ends; next_open: no session runs, the next one opens with it
+             * @enum {string}
+             */
+            how: "live" | "handoff" | "after_turn" | "next_open";
+            to_runtime: string;
         };
         NewCommentInputBody: {
             /** @description Attachment ids of the deliverable's project (POST /api/projects/{pid}/uploads): they go to the employee with the comment */
@@ -4994,6 +5034,8 @@ export interface components {
             auto_approve?: boolean;
             /** @description 项目指令 */
             context?: string;
+            /** @description Agent of the coordinator's first session: an agent of the coordinator role (its id, or a runtime), disabled ones included; its model is the agent's. Not in the role: 422 */
+            coordinator_agent?: string;
             /** @description Model of the coordinator; '' = the coordinator role's model */
             coordinator_model?: string;
             delivery?: components["schemas"]["DeliveryPatch"];
@@ -5855,14 +5897,24 @@ export interface components {
             permission_mode?: "auto" | "default" | "acceptEdits" | "plan" | "bypassPermissions";
         };
         SetModelInputBody: {
-            /** @description Model id; '' goes back to the project / role setting */
+            /** @description Lead scope: an agent of the lead / coordinator role (its id, or a runtime: its first agent), disabled ones included; omitted = the agent it runs on. Not in the role: 422 agent_not_in_role */
+            agent?: string;
+            /** @description Model id; '' goes back to the project / role setting (lead scope: the agent's model) */
             model: string;
+            /** @description Lead scope: back to the role's default (first enabled agent, its model); agent and model are ignored */
+            reset?: boolean;
             /**
-             * @description thread: every member of the thread with the lead's runtime (the lead keeps its model). lead, and any change in the coordinator conversation, is refused (409 model_fixed): the coordinator's and leads' models are set in their role or the project settings
+             * @description thread: every member of the thread with the lead's runtime (the lead keeps its model; refused in the coordinator conversation). lead: the conversation's lead or coordinator switches (its current session only) to agent and model; a session (普通会话) is refused (409 model_fixed)
              * @default lead
              * @enum {string}
              */
             scope: "lead" | "thread";
+            /**
+             * @description Lead scope, another runtime: after_turn waits for the running turn to end, now interrupts it
+             * @default after_turn
+             * @enum {string}
+             */
+            when: "after_turn" | "now";
         };
         SetProjectServersInputBody: {
             servers: components["schemas"]["Item"][] | null;
@@ -5904,6 +5956,14 @@ export interface components {
             agents?: string[] | null;
             /** Format: int64 */
             count: number;
+        };
+        SwitchPendingView: {
+            agent: string;
+            /** @description The model picked ('' = the agent's) */
+            model: string;
+            runtime: string;
+            /** Format: date-time */
+            since: string;
         };
         TaskView: {
             agent: string;
@@ -12267,9 +12327,9 @@ export interface operations {
     "session-options": {
         parameters: {
             query?: {
-                /** @description Member role template ('' = the first member role) */
+                /** @description Role template: a member role, or the lead / coordinator role for its switch menu ('' = the first member role) */
                 role?: string;
-                /** @description The agent picked on the page, one of the role's runtimes ('' = the role's first) */
+                /** @description The agent picked on the page, one of the role's runtimes (a lead / coordinator role: any of its agents', disabled ones included; '' = the role's first) */
                 runtime?: string;
                 /** @description The model picked on the page ('' = the role's for the runtime) */
                 model?: string;

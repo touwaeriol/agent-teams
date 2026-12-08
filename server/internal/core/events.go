@@ -34,6 +34,9 @@ const (
 	EvAgentRun        = "agent_run" // a sub-agent run was spawned or changed status ({thread_id, handle, status})
 	// EvAgentRunEntry: a run's conversation got an entry or a tool call's outcome ({thread_id, handle, run_id, entry_id, kind}).
 	EvAgentRunEntry = "agent_run_entry"
+	// EvConversationModel: the model state of a conversation's lead or coordinator changed (a
+	// switch saved, answered, waiting, done or failed; {conversation_id}, #143).
+	EvConversationModel = "conversation_model"
 )
 
 // EmitSchedule tells the project's pages that a schedule changed, in tx: an agent's schedule_*
