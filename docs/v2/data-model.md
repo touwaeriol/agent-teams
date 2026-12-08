@@ -480,6 +480,10 @@ CREATE TABLE at_employees (
   spec        JSONB NOT NULL DEFAULT '{}',         -- 开会话用的完整配置快照（model、tools、权限…）
   session_mode   TEXT NOT NULL DEFAULT '',         -- 00440：普通会话里用户选的权限模式（set_mode 值；'' = 初始模式），重开会话沿用，不改岗位
   session_effort TEXT NOT NULL DEFAULT '',         -- 00440：普通会话里用户选的思考强度（'' = 项目 / 岗位设置）；选的模型写在 model 列
+  pin_agent   JSONB,                               -- 00930（#143）：统筹 / 组长被切换到的岗位方案，NULL = 没切换（岗位第一个启用方案优先）。快照 {id, runtime, model, node_ids}
+                                                   -- + 状态：since；session = 跑在它上面的逻辑会话（'' = 下次开的会话接手；之后开的会话不是续接它就清掉，切换只管一次会话）；
+                                                   -- from / how = 生效时插 model_switched 卡片用；transcript = {id, node_id, session_id, at} 正在向旧节点要会话记录。
+                                                   -- 切换选的模型写在 model 列（'' = 方案的模型）
   active      BOOLEAN NOT NULL DEFAULT TRUE,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );

@@ -69,6 +69,7 @@ func (a *API) Register(api huma.API, r gin.IRoutes) {
 	a.registerAttachments(api, r)
 	a.registerUploads(api, r)
 	a.registerMoves(r)
+	a.registerTranscripts(r)
 	a.registerProjectFiles(api)
 	a.registerComposer(api)
 	a.registerContextDetail(api)
@@ -168,7 +169,11 @@ var errorMap = []struct {
 	{toolsvc.ErrNotForUser, 409, "not_for_user"},
 	{toolsvc.ErrBadAnswer, 422, "validation"},
 	{core.ErrTaskDone, 409, "task_state"},
-	{orchestrator.ErrFixedModel, 409, "model_fixed"},
+	{orchestrator.ErrSoloSwitch, 409, "model_fixed"},
+	{orchestrator.ErrNoThreadScope, 422, "validation"},
+	{orchestrator.ErrAgentNotInRole, 422, "agent_not_in_role"},
+	{orchestrator.ErrSwitchBusy, 409, "switch_pending"},
+	{orchestrator.ErrModelRuntime, 422, "validation"},
 	{orchestrator.ErrNotSession, 409, "not_session"},
 	{orchestrator.ErrControlsBusy, 409, "switch_pending"},
 }

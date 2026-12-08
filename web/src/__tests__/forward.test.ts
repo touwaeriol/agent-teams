@@ -3,6 +3,7 @@
 // archived threads, 新建讨论串, the request it sends) and the forwarded copy in a thread chat.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
+import ElementPlus from "element-plus";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nextTick, type Component } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -17,6 +18,8 @@ function plugins() {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
   return [[VueQueryPlugin, { queryClient: new QueryClient() }], router] as never[];
 }
+/** The body of the one POST among the calls (the 启动方案 also reads the roles). */
+const posted = (fetch: { mock: { calls: unknown[][] } }) => (fetch.mock.calls.map((c) => c[0] as Request).find((r) => r.method === "POST") as Request).json();
 const mountWith = (c: Component, props: Record<string, unknown> = {}) => mount(c, { props, global: { plugins: plugins() }, attachTo: document.body });
 
 afterEach(() => {
@@ -112,7 +115,29 @@ describe("picker", () => {
     expect(document.body.querySelector<HTMLInputElement>("input[aria-label=新讨论串的标题]")!.value).toBe("做个暗色模式");
     document.body.querySelector<HTMLFormElement>("form")!.requestSubmit();
     await flushPromises();
-    expect(await (fetch.mock.calls[0][0] as Request).json()).toEqual({ message_ids: [40], new_thread: { title: "做个暗色模式" } });
+    expect(await posted(fetch)).toEqual({ message_ids: [40], new_thread: { title: "做个暗色模式" } });
+  });
+  it("新建讨论串 can start its lead on a picked role agent (组长启动方案)", async () => {
+    document.cookie = "agent_teams_csrf=tok";
+    const roles = { roles: [{ role: "lead", tier: "lead", agents: [{ id: "a1", runtime: "claude", model: "", enabled: true }, { id: "a2", runtime: "codex", model: "gpt-5.5", enabled: false }] }], runtimes: [], warnings: [] };
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      new Response(JSON.stringify((input as Request).url.includes("/api/roles") ? roles : { thread_no: 4, created: true }), { status: 200, headers: { "Content-Type": "application/json" } }),
+    );
+    const w = mount(ForwardDialog, { props: { open: false, cid: "c1", ids: [40], messages: [message("40", { role: "user", content: "做个暗色模式" })], threads }, global: { plugins: [...plugins(), ElementPlus] }, attachTo: document.body });
+    await w.setProps({ open: true });
+    await nextTick();
+    document.body.querySelector<HTMLButtonElement>("[role=option]")!.click();
+    await flushPromises();
+    expect(document.body.querySelector("summary")!.textContent).toBe("组长启动方案：自动");
+    document.body.querySelector<HTMLElement>("[data-testid=start-agent] .el-select__wrapper")!.click();
+    await flushPromises();
+    const option = [...document.body.querySelectorAll<HTMLElement>(".el-select-dropdown__item")].find((o) => o.textContent === "Codex · gpt-5.5 · 已停用")!;
+    option.click();
+    await flushPromises();
+    expect(document.body.querySelector("summary")!.textContent).toBe("组长启动方案：已指定");
+    document.body.querySelector<HTMLFormElement>("form")!.requestSubmit();
+    await flushPromises();
+    expect(await posted(fetch)).toEqual({ message_ids: [40], new_thread: { title: "做个暗色模式", lead_agent: "a2" } });
   });
 });
 

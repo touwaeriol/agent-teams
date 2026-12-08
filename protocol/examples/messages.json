@@ -469,6 +469,50 @@
   },
   {
     "v": 2,
+    "type": "session.transcript",
+    "id": "c_01JD3V0000000000000000064",
+    "seq": 996,
+    "ts": "2026-11-14T12:32:00Z",
+    "body": {
+      "transcript_id": "tr_01JD3V0000000000000000",
+      "session_id": "s_01JD",
+      "runtime": "codex",
+      "resume": {
+        "codex_thread_id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+      },
+      "cwd": "projects/7a1c/threads/12/lead"
+    }
+  },
+  {
+    "v": 2,
+    "type": "session.transcribed",
+    "id": "n_01JD3V0000000000000000064",
+    "seq": 5602,
+    "ts": "2026-11-14T12:32:03Z",
+    "body": {
+      "transcript_id": "tr_01JD3V0000000000000000",
+      "session_id": "s_01JD",
+      "ok": true,
+      "size": 48211,
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "entries": 137
+    }
+  },
+  {
+    "v": 2,
+    "type": "session.transcribed",
+    "id": "n_01JD3V0000000000000000065",
+    "seq": 5603,
+    "ts": "2026-11-14T12:32:04Z",
+    "body": {
+      "transcript_id": "tr_01JD3V0000000000000001",
+      "session_id": "s_01JE",
+      "ok": false,
+      "error": "rollout 0199a1b2… not found"
+    }
+  },
+  {
+    "v": 2,
     "type": "session.digest",
     "id": "n_01JD3V0000000000000000063",
     "ts": "2026-11-14T12:31:07Z",

@@ -2,6 +2,7 @@
 // quota is spent when a session moves): the last plan / todo list, the files it changed, its
 // recent commands and the recent exchange in plain text. It goes back in session.exported and the
 // console quotes it when the conversation itself cannot be resumed (protocol.md §4.11).
+import { parseLine as parse, type Json } from "../transcript/entries.js";
 
 /** Upper bound of a digest (session.exported.digest maxLength). */
 export const MAX_DIGEST = 24000;
@@ -24,7 +25,8 @@ interface Facts {
   turns: Turn[];
 }
 
-type Json = Record<string, unknown>;
+/** Codex records its environment and instructions as user messages wrapped in these tags. */
+export const CODEX_CONTEXT = /^\s*<(environment_context|user_instructions|permissions)/;
 
 /** The digest of a Claude transcript (.jsonl) or a Codex rollout; "" when nothing is readable. */
 export function conversationDigest(runtime: "claude" | "codex", jsonl: string): string {
@@ -35,16 +37,6 @@ export function conversationDigest(runtime: "claude" | "codex", jsonl: string): 
     if (rec) read(rec, facts);
   }
   return render(facts);
-}
-
-function parse(line: string): Json | null {
-  if (!line.trim()) return null;
-  try {
-    const v = JSON.parse(line) as unknown;
-    return v && typeof v === "object" ? (v as Json) : null;
-  } catch {
-    return null;
-  }
 }
 
 // ---- Claude Code transcript -----------------------------------------------------------------
@@ -92,8 +84,7 @@ function codexMessage(p: Json, f: Facts): void {
   if (p.role !== "user" && p.role !== "assistant") return;
   const parts = Array.isArray(p.content) ? (p.content as Json[]) : [];
   const text = parts.map((c) => (typeof c.text === "string" ? c.text : "")).filter(Boolean).join("\n");
-  // Codex records its environment and instructions as user messages wrapped in tags.
-  if (text && !/^\s*<(environment_context|user_instructions|permissions)/.test(text)) addTurn(f, p.role, text);
+  if (text && !CODEX_CONTEXT.test(text)) addTurn(f, p.role, text);
 }
 
 function codexCall(name: string, args: Json, f: Facts): void {

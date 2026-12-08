@@ -53,6 +53,8 @@ export interface MessageBodies {
   "session.send": T.SessionSend;
   "session.set_mode": T.SessionSetMode;
   "session.state": T.SessionState;
+  "session.transcribed": T.SessionTranscribed;
+  "session.transcript": T.SessionTranscript;
   "session.watch": T.SessionWatch;
   "sessions.report": T.SessionsReport;
   "ssh.cert_request": T.SshCertRequest;
@@ -126,6 +128,8 @@ export const MESSAGE_META: { readonly [K in MessageType]: MessageMeta } = {
   "session.send": { direction: "console_to_node", reliable: true, key: ["msg_id"] },
   "session.set_mode": { direction: "console_to_node", reliable: true, key: ["id"] },
   "session.state": { direction: "node_to_console", reliable: true, key: [] },
+  "session.transcribed": { direction: "node_to_console", reliable: true, key: ["transcript_id"] },
+  "session.transcript": { direction: "console_to_node", reliable: true, key: ["transcript_id"] },
   "session.watch": { direction: "console_to_node", reliable: true, key: ["id"] },
   "sessions.report": { direction: "node_to_console", reliable: true, key: [] },
   "ssh.cert_request": { direction: "node_to_console", reliable: false, key: ["req_id"] },
@@ -435,7 +439,7 @@ export const TOOL_META: { readonly [K in ToolName]: ToolMeta } = {
     blocking: [],
     requires: null,
     description: "Open a new thread (number, branch, member instances) for a piece of work; the brief becomes the lead's first message. Returns #no immediately.",
-    input_schema: {"description":"Open a new thread (number, branch, member instances) for a piece of work; the brief becomes the lead's first message. Returns #no immediately.","type":"object","required":["title","brief"],"additionalProperties":false,"properties":{"title":{"type":"string","minLength":1,"maxLength":200},"brief":{"description":"Instructions for the thread lead.","type":"string","minLength":1},"roles":{"description":"Role names to staff the thread with; default = all member roles of the team.","type":"array","items":{"type":"string"}},"repos":{"description":"Repositories of the project the thread should work in, with an optional explicit base branch each (when the project context states one).","type":"array","maxItems":20,"items":{"type":"object","required":["repo"],"additionalProperties":false,"properties":{"repo":{"description":"Repository of the project (owner/name).","type":"string","minLength":1,"maxLength":300},"base":{"description":"Base branch for this repository; default its default branch.","type":"string","minLength":1,"maxLength":255}}}},"message_id":{"description":"The user's own message (its [message_id: N]) this thread is opened for; it is shown with the brief and its images and files go to the lead. Default: the user's newest message delivered after your previous reply (none: no message is linked).","type":"integer","minimum":1}}},
+    input_schema: {"description":"Open a new thread (number, branch, member instances) for a piece of work; the brief becomes the lead's first message. Returns #no immediately.","type":"object","required":["title","brief"],"additionalProperties":false,"properties":{"title":{"type":"string","minLength":1,"maxLength":200},"brief":{"description":"Instructions for the thread lead.","type":"string","minLength":1},"roles":{"description":"Role names to staff the thread with; default = all member roles of the team.","type":"array","items":{"type":"string"}},"repos":{"description":"Repositories of the project the thread should work in, with an optional explicit base branch each (when the project context states one).","type":"array","maxItems":20,"items":{"type":"object","required":["repo"],"additionalProperties":false,"properties":{"repo":{"description":"Repository of the project (owner/name).","type":"string","minLength":1,"maxLength":300},"base":{"description":"Base branch for this repository; default its default branch.","type":"string","minLength":1,"maxLength":255}}}},"message_id":{"description":"The user's own message (its [message_id: N]) this thread is opened for; it is shown with the brief and its images and files go to the lead. Default: the user's newest message delivered after your previous reply (none: no message is linked).","type":"integer","minimum":1},"lead_agent":{"description":"Which role agent the thread lead's first session starts with: a role agent id like codex-2, or a runtime (claude, codex, antigravity), as spawn_agent's runtime_agent. It must be an agent configured on the lead role (disabled ones count). Default: normal scheduling.","type":"string","minLength":1,"maxLength":64},"lead_model":{"description":"Model of the thread lead's first session; default: the chosen agent's.","type":"string","minLength":1,"maxLength":100}}},
   },
   publish_deliverable: {
     tiers: ["lead","member"],

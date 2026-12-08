@@ -83,9 +83,13 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 		states = append(states, o.nodeStates(ctx, tx, core.NodeCandidates(as, nodes), a.ID, a.Runtime, pickModel(as, p), reports, limits)...)
 	}
 	if current.id == "" && len(states) == 0 {
+		if e.PinAgent != nil { // the switch waits for its agent rather than failing
+			return nodePick{hold: holdReason(agentRuntimes(agents), states)}, nil
+		}
 		return nodePick{}, ErrNoNode
 	}
-	got := chooseNode(current, states, stay)
+	pool, cur := preferFirst(e, agents, states, current)
+	got := chooseNode(cur, pool, stay)
 	i := slices.IndexFunc(nodes, func(n store.Node) bool { return n.ID == got.id })
 	pick := nodePick{node: nodes[i], rt: got.rt, agent: got.agent, usable: got.usable && !got.hardFull()}
 	if held(got, states) {
@@ -96,7 +100,7 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 }
 
 // quotaLimits are the user's scheduling thresholds (defaults when the user row is gone).
-func (o *Orchestrator) quotaLimits(ctx context.Context, tx *core.Tx, userID string) (store.QuotaLimits, error) {
+func (o *Orchestrator) quotaLimits(ctx context.Context, tx core.DB, userID string) (store.QuotaLimits, error) {
 	l, err := o.store.On(tx).UserQuotaLimits(ctx, userID)
 	if errors.Is(err, store.ErrNotFound) {
 		return store.DefaultQuotaLimits(), nil
@@ -189,9 +193,10 @@ func pickModel(e core.Employee, p store.Project) string {
 }
 
 // onAgent is the employee as it would run on agent a: its runtime and agent id, and no /model
-// pick when a runs another runtime (the picked id is one of the employee's current runtime).
+// pick when a runs another runtime (the picked id is one of the employee's current runtime). A
+// switch's model (pin, #143) belongs to the pinned agent's runtime and stays.
 func onAgent(e core.Employee, a store.RoleAgent) core.Employee {
-	if a.Runtime != e.Runtime {
+	if a.Runtime != e.Runtime && e.PinAgent == nil {
 		e.Model = ""
 	}
 	e.Runtime, e.AgentID = a.Runtime, a.ID
@@ -238,7 +243,7 @@ func (s nodeState) full() bool { return s.free <= 0 || s.tight != "" }
 // then even when every other node is over the user's thresholds too.
 func (s nodeState) hardFull() bool { return s.free <= 0 || s.used >= QuotaHardFull }
 
-func (o *Orchestrator) nodeStates(ctx context.Context, tx *core.Tx, cands []store.Node, agent, runtime, model string,
+func (o *Orchestrator) nodeStates(ctx context.Context, tx core.DB, cands []store.Node, agent, runtime, model string,
 	reports map[string][]store.NodeRuntime, limits store.QuotaLimits) []nodeState {
 	now := time.Now()
 	out := make([]nodeState, 0, len(cands))
@@ -324,11 +329,14 @@ func runtimeHoldReason(rt string, states []nodeState) string {
 }
 
 // boundAgents are the agents e's session may run on (core.Employee.Agents: narrowed by its task's
-// binding) and its current pair as a fallback: none when the binding excludes the current agent.
-// hold: the binding matches no enabled agent of the role any more.
+// binding, or to the agent a switch pinned) and its current pair as a fallback: none when the
+// binding or the pin excludes the current agent (a switch waits for its agent, it never falls
+// back to the old one). hold: the binding matches no enabled agent of the role any more.
 func boundAgents(e core.Employee, current nodeState) ([]store.RoleAgent, nodeState, string) {
 	agents := e.Agents()
 	switch {
+	case e.PinAgent != nil && !slices.ContainsFunc(agents, func(a store.RoleAgent) bool { return a.ID == current.agent && a.Runtime == current.rt }):
+		return agents, nodeState{}, ""
 	case !e.Bound.Set():
 		return agents, current, ""
 	case len(agents) == 0:
@@ -353,7 +361,7 @@ func boundHoldReason(b core.TaskBinding) string {
 // (id "" when it has none or it was deleted) and runtime, which may not be a candidate any more.
 func chooseNode(current nodeState, cands []nodeState, stay bool) nodeState {
 	cur := slices.IndexFunc(cands, func(c nodeState) bool { return c.same(current) })
-	if stay && cur >= 0 && cands[cur].usable && !cands[cur].hardFull() && (!cands[cur].full() || !openElsewhere(cands, cur)) {
+	if stay && stays(current, cands) {
 		return cands[cur]
 	}
 	best := -1
@@ -370,6 +378,38 @@ func chooseNode(current nodeState, cands []nodeState, stay bool) nodeState {
 	default:
 		return cands[0]
 	}
+}
+
+// stays: the employee's current pair is a candidate it may stay on (usable, not hardFull, and not
+// tight unless no other usable pair is under the user's thresholds).
+func stays(current nodeState, cands []nodeState) bool {
+	cur := slices.IndexFunc(cands, func(c nodeState) bool { return c.same(current) })
+	return cur >= 0 && cands[cur].usable && !cands[cur].hardFull() && (!cands[cur].full() || !openElsewhere(cands, cur))
+}
+
+// preferFirst narrows the pairs of a coordinator or lead (not a session's employee, nor one a
+// switch pinned or a binding narrowed) to its role's first enabled agent while one of that agent's
+// pairs is usable and not full (a free slot, quota under the user's thresholds): the first agent
+// is the default, the others only take the load when it cannot (#143). Staying (stay) then keeps
+// only the node: current becomes the first agent's pair on it, so an employee left on another
+// agent (a switch that ended, a reset) goes back to the first one; a new runtime there turns the
+// resume into a recap (moveResume). Members spread by load and stay on their agent.
+func preferFirst(e core.Employee, agents []store.RoleAgent, states []nodeState, current nodeState) ([]nodeState, nodeState) {
+	if !core.LeadTier(e.Tier) || e.Spec.Solo || e.PinAgent != nil || e.Bound.Set() || len(agents) == 0 {
+		return states, current
+	}
+	var first []nodeState
+	open := false
+	for _, s := range states {
+		if s.agent == agents[0].ID && s.rt == agents[0].Runtime {
+			first = append(first, s)
+			open = open || (s.usable && !s.full())
+		}
+	}
+	if !open {
+		return states, current
+	}
+	return first, nodeState{id: current.id, agent: agents[0].ID, rt: agents[0].Runtime}
 }
 
 // openElsewhere: a usable pair other than cands[cur] has a free slot and quota that is not tight,

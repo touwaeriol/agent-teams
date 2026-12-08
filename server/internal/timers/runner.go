@@ -34,7 +34,8 @@ func New(cs *core.Store, orch *orchestrator.Orchestrator, reg *jobs.Registry, lo
 	return r
 }
 
-// Tick does one round: usage-limit resumes first, then thread reminders, then stale session moves.
+// Tick does one round: usage-limit resumes first, then thread reminders, then stale session moves
+// and switch transcripts.
 func (r *Runner) Tick(ctx context.Context) {
 	if err := r.resumeWaits(ctx); err != nil && ctx.Err() == nil {
 		r.log.Warn("resume after usage limit", "err", err)
@@ -44,6 +45,9 @@ func (r *Runner) Tick(ctx context.Context) {
 	}
 	if err := r.orch.SweepMoves(ctx, r.Now()); err != nil && ctx.Err() == nil {
 		r.log.Warn("session moves", "err", err)
+	}
+	if err := r.orch.SweepTranscripts(ctx, r.Now()); err != nil && ctx.Err() == nil {
+		r.log.Warn("switch transcripts", "err", err)
 	}
 }
 

@@ -2,6 +2,7 @@
 // Composer assist: "/" and "@" triggers, platform commands, popup rows, picks, references kept
 // in the text, file kinds, /status and /context panels, and the popup driving the real Composer.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import ElementPlus from "element-plus";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -121,6 +122,7 @@ function stubApi() {
       return json({
         scope: "thread", employee: "lead-1", runtime: "claude", model: "claude-opus-5-5", override: "", inherited: "claude-opus-5-5", session: "claude-opus-5-5", live: true,
         members: [{ name: "lead-1", tier: "lead", runtime: "claude", model: "claude-opus-5-5", override: "" }, { name: "codex-1", tier: "member", runtime: "codex", model: "gpt-x", override: "" }],
+        agent: { id: "a1", runtime: "claude", model: "claude-opus-5-5" }, pinned: false, switch_pending: null, choices: [],
       });
     if (url.includes("/references")) return json({ items: [{ kind: "file", label: "src/app.go", detail: "o/r@main", repo: "o/r", path: "src/app.go" }], files_note: "" });
     if (url.includes("/context")) return json({ employee: "lead-1", runtime: "claude", instructions_chars: 3, memory_index_chars: 10, memory_files: 0, messages: 1, message_chars: 5, session: null });
@@ -132,7 +134,7 @@ function mountComposer(onSend: ReturnType<typeof vi.fn>, variant: "inline" | "la
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: { render: () => null } }] });
   const w = mount(Composer, {
     props: { label: "发给组长", placeholder: "x", onSend: onSend as never, variant, hint: "提示", assist: { pid: "p1", cid: "c1", scope } },
-    global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }], router] as never[] },
+    global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }], router, ElementPlus] as never[] },
     attachTo: document.body,
   });
   return { w, router };
@@ -199,29 +201,31 @@ describe("Composer with assist", () => {
     expect(spy.mock.calls.some((c) => (c[0] as Request).method === "PUT")).toBe(false);
   });
 
-  it("shows the employee's model read-only beside the hint, only once it is known", async () => {
+  it("shows the employee's model as a chip beside the hint that opens the switch menu, only once it is known", async () => {
     stubApi();
     const { w } = mountComposer(vi.fn(), "large");
     expect(w.find("[data-testid=composer-model]").exists()).toBe(false);
     await settle(10);
     const tag = w.get("[data-testid=composer-model]");
-    expect(tag.text()).toBe("Opus 5.5");
-    expect(tag.element.tagName).toBe("SPAN");
-    expect(tag.attributes("title")).toBe("当前模型：claude-opus-5-5。统筹和组长不能用 /model 切换，请在岗位配置或项目设置里改");
-    expect(tag.attributes("title")).not.toContain("我的默认");
-    expect(tag.attributes("aria-label")).toBe(tag.attributes("title"));
-    expect(tag.element.closest("button, [role=combobox], select")).toBeNull();
+    expect(tag.text()).toBe("Opus 5.5 · Claude Code");
+    expect(tag.element.tagName).toBe("BUTTON");
+    expect(tag.attributes("data-state")).toBe("default");
+    expect(tag.attributes("title")).toBe("当前模型：claude-opus-5-5。点击切换");
+    expect(tag.attributes("title")).not.toContain("/model");
+    await tag.trigger("click");
+    await settle(10);
+    expect(document.body.querySelector("[data-testid=runtime-model-menu]")).not.toBeNull();
   });
 
   it("shows a typed model id as is (the server works out project → role → built-in default)", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
       (input as Request).url.endsWith("/model")
-        ? json({ scope: "coordinator", employee: "coordinator", runtime: "claude", model: "claude-role-typed", override: "", inherited: "claude-role-typed", session: "", live: false, members: [] })
+        ? json({ scope: "coordinator", employee: "coordinator", runtime: "claude", model: "claude-role-typed", override: "", inherited: "claude-role-typed", session: "", live: false, members: [], agent: { id: "a1", runtime: "claude", model: "" }, pinned: false, switch_pending: null, choices: [] })
         : json({}),
     );
     const { w } = mountComposer(vi.fn(), "large", "coordinator");
     await settle(10);
-    expect(w.get("[data-testid=composer-model]").text()).toBe("claude-role-typed");
+    expect(w.get("[data-testid=composer-model]").text()).toBe("claude-role-typed · Claude Code");
   });
 
   it("has no /model in the coordinator's / menu", async () => {

@@ -46,20 +46,72 @@ function effectiveModel(m, p) {
   const role = m.tier === "member" ? roleOf("member", m.role) : roleOf(m.tier);
   return (m.tier === "member" && m.override) || project || role?.model || builtinModel(runtime);
 }
-/** GET /api/conversations/{cid}/model: the coordinator's or the lead's effective model (no /model override); members as above. */
+/** #143: the lead's / coordinator's switch per conversation: { agent, model } picked, and a cross-runtime one waiting for the turn. */
+const pins = {};
+const switchWaits = {};
+/** The role's agents as GET /model choices (ready: Antigravity has no logged-in node in the mock). */
+const agentChoices = (tier) => (roleOf(tier)?.agents ?? []).map((a) => ({ id: a.id, runtime: a.runtime, model: a.model ?? "", enabled: a.enabled, ready: a.runtime !== "antigravity", reason: a.runtime === "antigravity" ? "没有已登录 Antigravity 的在线节点" : "" }));
+/** The #143 fields: the agent in use (the pin, else the role's first enabled agent of the runtime), pinned, switch_pending, choices. */
+function switchFields(cid, tier, runtime, model) {
+  const choices = agentChoices(tier);
+  const pin = pins[cid];
+  const agent = pin ? choices.find((c) => c.id === pin.agent) : choices.find((c) => c.runtime === runtime && c.enabled);
+  const w = switchWaits[cid];
+  return {
+    runtime: agent?.runtime ?? runtime, model: pin ? pin.model || agent?.model || builtinModel(agent?.runtime) : model,
+    agent: agent ? { id: agent.id, runtime: agent.runtime, model: agent.model } : null, pinned: Boolean(pin),
+    switch_pending: w ? { agent: w.agent, runtime: w.runtime, model: w.model, since: w.since } : null, choices,
+  };
+}
+/** GET /api/conversations/{cid}/model: the coordinator's or the lead's model (a #143 pick first, then project → role → built in); members as above. */
 function conversationModel(cid) {
   const t = threadById(cid);
   if (!t) {
     const p = state.projects.find((x) => x.id === "p1");
-    const model = effectiveModel({ tier: "coordinator", runtime: "claude" }, p);
-    return { scope: "coordinator", employee: state.coordinator.name, runtime: "claude", model, override: "", inherited: model, session: "", live: false, members: [] };
+    const sw = switchFields(cid, "coordinator", "claude", effectiveModel({ tier: "coordinator", runtime: "claude" }, p));
+    return { scope: "coordinator", employee: state.coordinator.name, override: pins[cid]?.model ?? "", inherited: sw.model, session: "", live: true, members: [], ...sw };
   }
   const p = state.projects.find((x) => x.id === t.project_id);
   const lead = t.members.find((m) => m.tier === "lead");
-  const runtime = lead?.runtime ?? "claude";
-  const model = effectiveModel({ tier: "lead", runtime }, p);
-  const members = t.members.map((m) => ({ name: m.name, tier: m.tier, runtime: m.runtime, model: effectiveModel(m, p), override: "" }));
-  return { scope: "thread", employee: lead?.name ?? "", runtime, model, override: "", inherited: model, session: "", live: false, members };
+  const sw = switchFields(cid, "lead", lead?.runtime ?? "claude", effectiveModel({ tier: "lead", runtime: lead?.runtime ?? "claude" }, p));
+  const members = t.members.map((m) => ({ name: m.name, tier: m.tier, runtime: m.runtime, model: m.tier === "lead" ? sw.model : effectiveModel(m, p), override: "" }));
+  return { scope: "thread", employee: lead?.name ?? "", override: pins[cid]?.model ?? "", inherited: sw.model, session: "", live: true, members, ...sw };
+}
+/** PUT /api/conversations/{cid}/model (#143): same runtime at once; another runtime after a running turn (MOCK_SWITCH_MS) unless when=now, else now (a model_switched card). */
+async function setConversationModel(req, res, cid) {
+  const b = await body(req);
+  const pid = threadById(cid)?.project_id ?? "p1";
+  const tier = threadById(cid) ? "lead" : "coordinator";
+  const before = conversationModel(cid);
+  if (b.reset) {
+    delete pins[cid];
+    delete switchWaits[cid];
+    const def = conversationModel(cid);
+    emit("conversation_model", { conversation_id: cid }, pid);
+    return json(res, 200, { applied: [], skipped: [], switch: { from_runtime: before.runtime, to_runtime: def.runtime, how: def.runtime === before.runtime ? "live" : "handoff" } });
+  }
+  const to = agentChoices(tier).find((c) => c.id === b.agent);
+  if (!to) return fail(res, 422, "岗位里没有这个方案：只能选组长 / 统筹岗位里配置过的方案", "agent_not_in_role");
+  const from = { runtime: before.runtime, model: before.model };
+  const done = (how) => {
+    delete switchWaits[cid];
+    pins[cid] = { agent: to.id, model: b.model };
+    const m = conversationModel(cid);
+    const card = { id: String(Date.now()), role: "system", author: before.employee, kind: "model_switched", content: "", created_at: now(),
+      meta: { employee: tier === "lead" ? "组长" : "统筹", model_switch: { from, to: { runtime: m.runtime, model: m.model }, how } } };
+    (state.messages[cid] ??= []).push(card);
+    emit("message", { conversation_id: cid, message: card }, pid);
+    emit("conversation_model", { conversation_id: cid }, pid);
+  };
+  const lead = threadById(cid)?.members.find((m) => m.tier === "lead") ?? state.coordinator;
+  const inTurn = WORKING.has(lead?.status?.state);
+  const how = to.runtime === before.runtime ? "live" : inTurn && b.when !== "now" ? "after_turn" : "handoff";
+  if (how === "after_turn") {
+    switchWaits[cid] = { agent: to.id, runtime: to.runtime, model: b.model || to.model, since: now() };
+    setTimeout(() => switchWaits[cid] && done("handoff"), Number(process.env.MOCK_SWITCH_MS ?? 8000));
+    emit("conversation_model", { conversation_id: cid }, pid);
+  } else done(how);
+  json(res, 200, { applied: [], skipped: [], switch: { from_runtime: before.runtime, to_runtime: to.runtime, how } });
 }
 const threadByNo = (no) => state.threads.find((t) => t.no === Number(no));
 
@@ -613,8 +665,7 @@ const routes = [
   ["POST", /^\/api\/conversations\/([^/]+)\/messages$/, (req, res, [cid]) => sendMessage(res, cid, req)],
   ["GET", /^\/api\/conversations\/([^/]+)\/turns$/, (req, res, [cid]) => json(res, 200, turnsOf(state.messages[cid] ?? []))],
   ["GET", /^\/api\/conversations\/([^/]+)\/model$/, (req, res, [cid]) => json(res, 200, conversationModel(cid))],
-  // Same refusal as the server (orchestrator.ErrFixedModel → 409 model_fixed); the mock keeps no member overrides.
-  ["PUT", /^\/api\/conversations\/([^/]+)\/model$/, (req, res) => fail(res, 409, "统筹和组长不能用 /model 切换模型，请在岗位配置或项目设置里改", "model_fixed")],
+  ["PUT", /^\/api\/conversations\/([^/]+)\/model$/, (req, res, [cid]) => setConversationModel(req, res, cid)],
   ["POST", /^\/api\/conversations\/([^/]+)\/interrupt$/, (req, res) => json(res, 202)],
   ["GET", /^\/api\/conversations\/([^/]+)\/questions$/, (req, res, [cid]) => json(res, 200, state.questions[cid] ?? [])],
   ["POST", /^\/api\/conversations\/([^/]+)\/questions\/([^/]+)\/answer$/, (req, res, [cid, qid]) => answer(res, cid, qid, req)],
@@ -934,6 +985,8 @@ routes.push(...serverRoutes(state, { json, fail, body, roles: () => state.roles,
 // session has nothing to answer: their switches are in force at once (no pending), as on the server.
 /** A role's runtimes (agents), its first first; the model of one of them (server Role.RuntimeList / ModelFor). */
 const roleRuntimes = (r) => (r.runtimes?.length ? r.runtimes : [r.runtime ?? "claude"]);
+/** session-options: a lead / coordinator role offers every agent's runtime (disabled ones too) for its switch menu. */
+const optionRuntimes = (r) => (r.tier === "member" ? roleRuntimes(r) : [...new Set([...roleRuntimes(r), ...(r.agents ?? []).map((a) => a.runtime)])]);
 const roleModel = (r, runtime) => (runtime === roleRuntimes(r)[0] ? r.model : (r.models?.[runtime] ?? ""));
 const sessionThread = (pid) => state.sessionThreads.find((t) => t.project_id === pid);
 const sessionPending = {};
@@ -1008,10 +1061,10 @@ routes.push(
     json(res, 200, controlsView(pid));
   }],
   ["GET", /^\/api\/session-options$/, (req, res, _m, url) => {
-    const r = state.roles.find((x) => x.role === url.searchParams.get("role") && x.tier === "member");
+    const r = state.roles.find((x) => x.role === url.searchParams.get("role"));
     if (!r) return fail(res, 404, "没有这个岗位", "not_found");
     const runtime = url.searchParams.get("runtime") || roleRuntimes(r)[0];
-    if (!roleRuntimes(r).includes(runtime)) return json(res, 422, { detail: `这个岗位没有配置这个 agent：${runtime}`, code: "invalid", field: "runtime" });
+    if (!optionRuntimes(r).includes(runtime)) return json(res, 422, { detail: `这个岗位没有配置这个 agent：${runtime}`, code: "invalid", field: "runtime" });
     const rt = state.sessionRuntimes[runtime] ?? state.sessionRuntimes.claude;
     const model = url.searchParams.get("model") || roleModel(r, runtime) || (rt.models.find((x) => x.default)?.id ?? "");
     const menus = controlsMenus(runtime, model);

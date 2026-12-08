@@ -1,17 +1,35 @@
 <script setup lang="ts">
 // A role's agent configurations (#70): one row each with runtime, model, candidate nodes and an
-// on/off switch, moved up/down or removed; "添加方案" appends one. The same runtime may appear
+// on/off switch, reordered by dragging its handle (touch: long press; keyboard: arrow keys on the handle)
+// or removed; "添加方案" appends one. For the lead and the coordinator the first enabled row is the default (#143). The same runtime may appear
 // in several rows (Claude with opus on node A, with sonnet on node B). Each row says how many of
 // its candidate nodes can run its runtime now. Emits the whole list; the card keeps the draft.
 import { $t } from "@/i18n";
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-vue-next";
+import { GripVertical, Plus, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";
 import { useNodes, useRuntimeCaps } from "@/api/queries";
 import type { RoleView } from "@/api/views";
 import IconButton from "@/components/common/IconButton.vue";
 import StatusBadge from "@/components/common/StatusBadge.vue";
-import { agentReadiness, MAX_AGENTS, moveAgent, newAgent, patchAgent, readinessText, removeAgent, roleAgents, setAgentRuntime, toggleAgent, type RoleAgent } from "@/lib/agents";
+import {
+  agentKey,
+  agentReadiness,
+  defaultAgentIndex,
+  MAX_AGENTS,
+  moveAgent,
+  newAgent,
+  orderNote,
+  patchAgent,
+  readinessText,
+  removeAgent,
+  reorderAgents,
+  roleAgents,
+  setAgentRuntime,
+  toggleAgent,
+  type RoleAgent,
+} from "@/lib/agents";
 import { SUPPORT } from "@/lib/builtinTools";
+import { useDragSort } from "@/lib/dragSort";
 import { RUNTIME_SPECS, type Runtime } from "@/lib/runtimes";
 import { toast } from "@/lib/toast";
 import NodePicker from "./NodePicker.vue";
@@ -34,7 +52,7 @@ const support = (a: RoleAgent) => {
   return level && SUPPORT[level];
 };
 const enabledCount = computed(() => list.value.filter((a) => a.enabled).length);
-const spread = computed(() => enabledCount.value > 1);
+const note = computed(() => orderNote(props.role.tier, enabledCount.value));
 const countLabel = computed(() =>
   enabledCount.value === list.value.length
     ? $t("共 {n} 个方案", { n: list.value.length })
@@ -45,6 +63,21 @@ const keepOne = () => toast.info($t("至少要启用一个 agent 方案"));
 const set = (next: RoleAgent[] | null) => (next ? emit("change", next) : keepOne());
 const patch = (i: number, p: Partial<RoleAgent>) => set(patchAgent(list.value, i, p));
 const add = () => set([...list.value, newAgent()]);
+
+// Drag the handle to reorder (the rows render in the previewed order while dragging).
+const rows = computed(() => list.value.map((a, i) => ({ id: agentKey(a, i), a, i })));
+const sorter = useDragSort({ enabled: () => list.value.length > 1, onDrop: (_g, keys) => set(reorderAgents(list.value, keys)) });
+const shown = computed(() => sorter.order("agents", rows.value));
+// The default follows the row's place, the previewed one while dragging.
+const defaultId = computed(() => shown.value[defaultAgentIndex(props.role.tier, shown.value.map((r) => r.a))]?.id);
+const keys = () => rows.value.map((r) => r.id);
+const KEY_MOVES: Record<string, number> = { ArrowUp: -1, ArrowDown: 1 };
+function onHandleKey(e: KeyboardEvent, i: number) {
+  const delta = KEY_MOVES[e.key];
+  if (!delta) return;
+  e.preventDefault();
+  set(moveAgent(list.value, i, delta));
+}
 </script>
 
 <template>
@@ -53,7 +86,27 @@ const add = () => set([...list.value, newAgent()]);
       <span>{{ $t("agent 方案") }}</span>
       <span v-if="list.length > 1" data-agent-count>{{ countLabel }}</span>
     </div>
-    <div v-for="(a, i) in list" :key="a.id || `new-${i}`" :class="['flex flex-col gap-1.5 rounded-lg border px-2.5 py-2', a.enabled ? '' : 'opacity-60']" data-agent-row>
+    <div class="flex flex-col gap-2" data-drag-group="agents">
+    <div
+      v-for="{ id, a, i } in shown"
+      :key="id"
+      :data-drag-id="id"
+      :class="['flex gap-1.5 rounded-lg border py-2 pl-1 pr-2.5', a.enabled ? '' : 'opacity-60', sorter.dragging.value === id ? 'shadow-md ring-1 ring-[#2563EB]/40' : '']"
+      data-agent-row
+    >
+      <button
+        type="button"
+        class="flex w-6 shrink-0 cursor-grab touch-none select-none items-start justify-center rounded pt-2 text-muted-foreground hover:bg-accent hover:text-foreground active:cursor-grabbing disabled:cursor-default disabled:opacity-40"
+        :disabled="list.length < 2"
+        :aria-label="$t('拖动排序方案 {n}（也可以用上下方向键）', { n: i + 1 })"
+        :title="$t('拖动排序；手机上长按后拖动')"
+        data-agent-handle
+        @pointerdown="(e: PointerEvent) => sorter.press(e, 'agents', id, keys())"
+        @keydown="(e: KeyboardEvent) => onHandleKey(e, i)"
+      >
+        <GripVertical class="size-4" :stroke-width="1.8" />
+      </button>
+      <div class="flex min-w-0 flex-1 flex-col gap-1.5">
       <div class="grid grid-cols-1 items-center gap-2 min-[480px]:grid-cols-[8rem_minmax(0,1fr)]">
         <el-select
           :model-value="a.runtime"
@@ -68,8 +121,6 @@ const add = () => set([...list.value, newAgent()]);
       <div class="flex min-w-0 items-center gap-1">
         <NodePicker class="min-w-0 flex-1" :model-value="a.node_ids ?? []" @update:model-value="(node_ids: string[]) => patch(i, { node_ids })" />
         <span class="flex shrink-0 items-center gap-0.5">
-          <IconButton :label="$t('上移')" :disabled="i === 0" @click="set(moveAgent(list, i, -1))"><ArrowUp :stroke-width="1.8" /></IconButton>
-          <IconButton :label="$t('下移')" :disabled="i === list.length - 1" @click="set(moveAgent(list, i, 1))"><ArrowDown :stroke-width="1.8" /></IconButton>
           <IconButton :label="$t('删除方案')" @click="set(removeAgent(list, i))"><Trash2 :stroke-width="1.8" /></IconButton>
           <el-switch
             :model-value="a.enabled"
@@ -84,7 +135,7 @@ const add = () => set([...list.value, newAgent()]);
           {{ $t("候选节点里没有能运行这个 agent 的（离线、没安装或没登录），这个方案暂时用不上") }}
         </span>
         <span v-else class="text-[11px] leading-4 text-muted-foreground">
-          {{ readinessText(readiness(a)) }}<template v-if="!a.enabled"> · {{ $t("已停用") }}</template>
+          <span v-if="id === defaultId" class="mr-1 rounded bg-[#EFF6FF] px-1 text-[#2563EB]" data-agent-default>{{ $t("默认") }}</span>{{ readinessText(readiness(a)) }}<template v-if="!a.enabled"> · {{ $t("已停用") }}</template>
         </span>
         <StatusBadge
           v-if="support(a)"
@@ -96,10 +147,12 @@ const add = () => set([...list.value, newAgent()]);
         />
       </span>
       <span v-for="m in errors?.get(i) ?? []" :key="m" class="text-[11px] leading-4 text-destructive" data-agent-error>{{ m }}</span>
+      </div>
+    </div>
     </div>
     <span v-for="m in errors?.get(-1) ?? []" :key="m" class="text-[11px] leading-4 text-destructive" data-agent-error>{{ m }}</span>
     <span class="flex flex-wrap items-center justify-between gap-2">
-      <span v-if="spread" class="text-[11px] leading-4 text-muted-foreground">{{ $t("新会话按用量和会话数在各方案间分摊，顺序只用于显示") }}</span>
+      <span v-if="note" class="text-[11px] leading-4 text-muted-foreground" data-agent-order-note>{{ note }}</span>
       <el-button text size="small" class="!ml-auto" :disabled="list.length >= MAX_AGENTS" @click="add"><Plus class="mr-1 size-3.5" />{{ $t("添加方案") }}</el-button>
     </span>
   </div>

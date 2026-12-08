@@ -197,9 +197,9 @@ func SetEmployeeNode(ctx context.Context, tx *Tx, employeeID string, nodeID *str
 // is the employee's own thread (lead, legacy member) or, for a project member, the thread of its
 // claimed / running task (from before sub-agents); busy_elsewhere compares that task's thread
 // with thread (SQL: the thread the list is for; NULL: never). Of the role copy it reads only what
-// the agent and model need (briefModel).
+// the agent and model need (briefModel), with the switch (pin_agent).
 func briefCols(thread string) string {
-	return `SELECT e.id, e.name, e.tier, e.role, COALESCE(e.spec->>'title', ''), e.runtime, e.agent_id, e.model,
+	return `SELECT e.id, e.name, e.tier, e.role, COALESCE(e.spec->>'title', ''), e.runtime, e.agent_id, e.model, e.pin_agent,
 	jsonb_strip_nulls(jsonb_build_object('agents', e.spec->'agents', 'runtime', e.spec->'runtime', 'runtimes', e.spec->'runtimes',
 		'models', e.spec->'models', 'model', e.spec->'model', 'solo', e.spec->'solo')),
 	pj.coordinator_model, pj.thread_model, pj.thread_codex_model, t.no,
@@ -284,13 +284,20 @@ func (s *Store) scanBrief(r Scanner) (EmployeeBrief, error) {
 	var seq *int64
 	var e Employee
 	var p store.Project
-	err := r.Scan(&b.ID, &b.Name, &b.Tier, &b.Role, &b.Title, &b.Runtime, &b.AgentID, &e.Model, &e.Spec,
+	var pin []byte
+	err := r.Scan(&b.ID, &b.Name, &b.Tier, &b.Role, &b.Title, &b.Runtime, &b.AgentID, &e.Model, &pin, &e.Spec,
 		&p.CoordinatorModel, &p.ThreadModel, &p.ThreadCodexModel, &b.ThreadNo, &b.Sort, &b.Instance, &nodeID, &nodeName, &b.Look,
 		&state, &sub, &bubble, &bk, &taskID, &taskKind, &since, &seq, &b.BusyElsewhere, &b.Staff)
 	if err != nil {
 		return b, err
 	}
 	e.Tier, e.Runtime, e.AgentID = b.Tier, b.Runtime, b.AgentID
+	if len(pin) > 0 {
+		e.PinAgent = &AgentPin{}
+		if err := e.PinAgent.Scan(pin); err != nil {
+			return b, err
+		}
+	}
 	b.AgentID, b.Model = briefModel(e, p)
 	if nodeID != nil {
 		b.Node = &NodeRef{ID: *nodeID, Name: deref(nodeName), Online: s.Online(*nodeID)}

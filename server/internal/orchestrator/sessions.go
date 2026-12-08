@@ -173,6 +173,9 @@ func (o *Orchestrator) continuation(ctx context.Context, tx *core.Tx, e core.Emp
 		return "", nil, err
 	}
 	if last.CloseReason == "node_removed" {
+		if err := handOverPin(ctx, tx, e); err != nil {
+			return "", nil, err
+		}
 		summary, err := o.handoffSummary(ctx, tx, e)
 		if err != nil {
 			return "", nil, err
@@ -327,7 +330,10 @@ func (o *Orchestrator) openSession(ctx context.Context, tx *core.Tx, e core.Empl
 		s, err := o.openRun(ctx, tx, env, first, resume)
 		return s, o.runLost(ctx, tx, *e.Run, err)
 	}
-	e = env.emp
+	if e, err = o.settlePin(ctx, tx, env.emp, resume); err != nil {
+		return core.AgentSession{}, err
+	}
+	env.emp = e
 	worked, err := o.workedHere(ctx, tx, e)
 	if err != nil {
 		return core.AgentSession{}, err
@@ -340,6 +346,9 @@ func (o *Orchestrator) openSession(ctx context.Context, tx *core.Tx, e core.Empl
 		return core.AgentSession{}, o.hold(ctx, tx, e, first, resume, pick.hold)
 	}
 	node, rt := pick.node, pick.rt
+	if asked, err := o.transcribeOnOpen(ctx, tx, e, rt, first); err != nil || asked {
+		return core.AgentSession{}, err
+	}
 	if e, err = pinLocal(ctx, tx, e, node.ID); err != nil {
 		return core.AgentSession{}, err
 	}
@@ -370,6 +379,9 @@ func (o *Orchestrator) openOn(ctx context.Context, tx *core.Tx, env sessionEnv, 
 		}
 	}
 	if err := o.placeEmployee(ctx, tx, e, node.ID, o.checkoutPaths(ctx, tx, paths, env)); err != nil {
+		return sess, err
+	}
+	if err := o.adoptPin(ctx, tx, e, sess.ID); err != nil {
 		return sess, err
 	}
 	return sess, o.queueOpen(ctx, tx, env, node, sess, first, resume, imp)
@@ -563,6 +575,7 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 		return err
 	}
 	agentOpen(&open)
+	fitOpen(&open)
 	_, err = o.gw.Enqueue(ctx, tx, node.ID, nodegw.Command{Type: protocol.TypeSessionOpen, Body: open,
 		SessionID: sess.ID, OpenGen: sess.OpenGen, Meta: fitMeta})
 	o.touch(tx, env.emp.ID, "session.open")
@@ -825,12 +838,13 @@ func (o *Orchestrator) RefreshWorktree(ctx context.Context, tx *core.Tx, e core.
 // switchAgent records the role agent and runtime the employee's new session runs on (a role with
 // several agents, pickNode). The /model pick goes with the old runtime: its id would not run on a
 // new one, so it is cleared when the runtime changes (kept between agents of the same runtime).
+// A switch's model (pin, #143) is the new runtime's and stays.
 func switchAgent(ctx context.Context, tx *core.Tx, e core.Employee, agent, rt string) (core.Employee, error) {
 	if rt == "" || (rt == e.Runtime && agent == e.AgentID) {
 		return e, nil
 	}
 	set := map[string]any{"runtime": rt, "agent_id": agent}
-	if rt != e.Runtime {
+	if rt != e.Runtime && e.PinAgent == nil {
 		set["model"], e.Model = "", ""
 	}
 	err := tx.Gorm(ctx).Table("at_employees").Where("id = ?", e.ID).Updates(set).Error
@@ -839,13 +853,25 @@ func switchAgent(ctx context.Context, tx *core.Tx, e core.Employee, agent, rt st
 }
 
 // moveResume turns a resume into a recap (recapOf) when the session opens on another node than the one
-// that holds the old conversation's transcript, or on another runtime.
+// that holds the old conversation's transcript, or on another runtime. The first session of a
+// user's switch to another runtime gets the recap in the switch's words even without a resume
+// (its old transcript could not be read, transcribeOnOpen).
 func (o *Orchestrator) moveResume(ctx context.Context, tx *core.Tx, e core.Employee, nodeID, runtime string,
 	first *protocol.FirstMessage, resume *protocol.ResumeRef) (*protocol.FirstMessage, *protocol.ResumeRef, error) {
-	if resume == nil || ((e.NodeID == nil || *e.NodeID == nodeID) && runtime == e.Runtime) {
+	switching, err := o.switchesWithHistory(ctx, tx, e, runtime)
+	if err != nil {
+		return first, resume, err
+	}
+	if !switching && (resume == nil || ((e.NodeID == nil || *e.NodeID == nodeID) && runtime == e.Runtime)) {
 		return first, resume, nil
 	}
-	summary, err := o.recapOf(ctx, tx, e)
+	recap := o.recapOf
+	if switching {
+		recap = func(ctx context.Context, tx *core.Tx, e core.Employee) (string, error) {
+			return o.switchHead(ctx, tx, e, nil, maxFirstBytes)
+		}
+	}
+	summary, err := recap(ctx, tx, e)
 	if err != nil {
 		return first, resume, err
 	}
@@ -898,6 +924,9 @@ func deref(p *string) string {
 // in the same first message, and the chat gets a quiet "会话已恢复" note.
 func (o *Orchestrator) handoff(ctx context.Context, tx *core.Tx, e core.Employee, s core.AgentSession, pending *protocol.FirstMessage) error {
 	if err := o.closeSession(ctx, tx, s, "employee_removed"); err != nil {
+		return err
+	}
+	if err := handOverPin(ctx, tx, e); err != nil {
 		return err
 	}
 	summary, err := o.recapOf(ctx, tx, e)

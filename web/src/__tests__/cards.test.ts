@@ -16,6 +16,7 @@ import ArtifactCard from "@/components/app/chatcards/ArtifactCard.vue";
 import ChatCard from "@/components/app/chatcards/ChatCard.vue";
 import ImageCard from "@/components/app/chatcards/ImageCard.vue";
 import PlanCard from "@/components/app/chatcards/PlanCard.vue";
+import ModelSwitchedNote from "@/components/app/chatcards/ModelSwitchedNote.vue";
 import ResumedNote from "@/components/app/chatcards/ResumedNote.vue";
 import TodoCard from "@/components/app/chatcards/TodoCard.vue";
 import LiveDot from "@/components/app/LiveDot.vue";
@@ -121,6 +122,9 @@ describe("chat cards", () => {
     expect(art).toContain('href="/projects/p1/deliverables/dl_1"');
     expect(art).toContain("第 2 版");
     expect(html(ResumedNote, { message: msg("4", { kind: "resumed", content: "会话已恢复" }) })).toContain("会话已恢复");
+    const switched = msg("6", { kind: "model_switched", meta: { employee: "组长", model_switch: { from: { runtime: "claude", model: "claude-opus-5-5" }, to: { runtime: "antigravity", model: "gemini-3-pro" }, how: "handoff" } } });
+    expect(chatBlocks([switched]).map((b) => b.kind)).toEqual(["card"]);
+    expect(html(ModelSwitchedNote, { message: switched })).toContain("组长 已切换到 gemini-3-pro（Antigravity）· 新会话，已迁移会话记录");
   });
 
   it("keeps an employee's uploaded screenshots as an image card with author, line and thumbnails", () => {

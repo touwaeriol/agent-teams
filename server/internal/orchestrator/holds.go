@@ -85,8 +85,8 @@ func (o *Orchestrator) releaseHold(ctx context.Context, tx *core.Tx, projectID, 
 		return err // the move releases it (HandleExported, SweepMoves)
 	}
 	e, err := core.EmployeeByID(ctx, tx, employeeID)
-	if err != nil {
-		return ignoreMissing(err)
+	if err != nil || (e.PinAgent != nil && e.PinAgent.Transcript != nil) {
+		return ignoreMissing(err) // a switch reading its transcript releases it (endTranscript)
 	}
 	if err := core.DropHold(ctx, tx, employeeID); err != nil {
 		return err

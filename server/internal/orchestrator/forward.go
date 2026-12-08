@@ -41,6 +41,8 @@ type ForwardRequest struct {
 	// message) whose brief is the forwarded messages.
 	ThreadNo int
 	NewTitle string
+	// NewLead is the new thread's lead agent and model (#143; zero: the role's default).
+	NewLead AgentChoice
 	// Note is a short line from whoever forwards (the coordinator's 附言).
 	Note string
 	// By is "user" (from the project chat) or "coordinator" (forward_to_thread).
@@ -242,7 +244,7 @@ func (o *Orchestrator) forwardNew(ctx context.Context, tx *core.Tx, req ForwardR
 		title = titleFrom(items)
 	}
 	t, err := o.OpenThreadTx(ctx, tx, ThreadRequest{UserID: req.UserID, ProjectID: req.ProjectID, Title: title,
-		Brief: forwardText(req, items), OpenedBy: req.By, ForwardedBrief: true})
+		Brief: forwardText(req, items), OpenedBy: req.By, ForwardedBrief: true, Lead: req.NewLead})
 	if err != nil {
 		return ForwardResult{}, err
 	}

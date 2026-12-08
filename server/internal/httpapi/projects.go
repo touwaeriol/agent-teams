@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
+	"github.com/touwaeriol/agent-teams/server/internal/roles"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -74,6 +77,7 @@ type ProjectInput struct {
 	CoordinatorModel string         `json:"coordinator_model,omitempty" maxLength:"100" doc:"Model of the coordinator; '' = the coordinator role's model"`
 	ThreadModel      string         `json:"thread_model,omitempty" maxLength:"100" doc:"Claude model of Claude leads and members; '' = each role's model"`
 	ThreadCodexModel string         `json:"thread_codex_model,omitempty" maxLength:"100" doc:"Codex model of Codex leads and members; '' = each role's model"`
+	CoordinatorAgent string         `json:"coordinator_agent,omitempty" maxLength:"32" doc:"Agent of the coordinator's first session: an agent of the coordinator role (its id, or a runtime), disabled ones included; its model is the agent's. Not in the role: 422"`
 }
 
 // ProjectUpdate is PATCH /api/projects/{pid}.
@@ -205,6 +209,10 @@ func (s *Server) createProject(ctx context.Context, in *createProjectInput) (*pr
 		{"thread_model", &np.ThreadModel}, {"thread_codex_model", &np.ThreadCodexModel}}); err != nil {
 		return nil, err
 	}
+	agent := strings.TrimSpace(b.CoordinatorAgent)
+	if err := s.checkCoordinatorAgent(ctx, p.User.ID, agent); err != nil {
+		return nil, err
+	}
 	row, err := s.store.CreateProject(ctx, p.User.ID, np)
 	if errors.Is(err, store.ErrConflict) {
 		return nil, failf(http.StatusConflict, "project_exists", "已经有叫 {name} 的项目了", "name", name)
@@ -212,11 +220,32 @@ func (s *Server) createProject(ctx context.Context, in *createProjectInput) (*pr
 	if err != nil {
 		return nil, err
 	}
-	if err := s.hooks.ProjectCreated(ctx, row, strings.TrimSpace(b.FirstMessage)); err != nil {
+	if err := s.hooks.ProjectCreated(ctx, row, strings.TrimSpace(b.FirstMessage), agent); err != nil {
 		s.log.Warn("project created hook", "project_id", row.ID, "err", err)
 	}
 	s.events.User(ctx, p.User.ID, "project", map[string]any{"project_id": row.ID, "op": "create"})
 	return &projectOutput{Body: s.projectView(row, s.deliveryDefault(ctx))}, nil
+}
+
+// checkCoordinatorAgent refuses a coordinator_agent the user's coordinator role (else the built-in
+// one) has no agent for.
+func (s *Server) checkCoordinatorAgent(ctx context.Context, userID, ref string) error {
+	if ref == "" {
+		return nil
+	}
+	list, err := s.store.Roles(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(list, func(r store.Role) bool { return r.Tier == "coordinator" }) {
+		list = roles.Defaults(roles.DefaultLooks())
+	}
+	for _, r := range list {
+		if _, ok := r.AgentByRef(ref); ok && r.Tier == "coordinator" {
+			return nil
+		}
+	}
+	return invalidField("coordinator_agent", msg.T("统筹岗位里没有方案 {agent}", "agent", ref))
 }
 
 func newProject(b ProjectInput, name string, repos []store.ProjectRepo, defaults Delivery) store.NewProject {

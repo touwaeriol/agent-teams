@@ -18,20 +18,22 @@ type MemberModel struct {
 	Tier     string `json:"tier"`
 	Runtime  string `json:"runtime"`
 	Model    string `json:"model"`
-	Override string `json:"override" doc:"Picked with /model ('' = project or role setting; always '' for the lead, whose model is set in its role or the project)"`
+	Override string `json:"override" doc:"Picked with /model ('' = project or role setting; for the lead: the model of its switch, see the conversation's override)"`
 }
 
-// ConversationModel is GET /api/conversations/{cid}/model: what /model shows.
+// ConversationModel is GET /api/conversations/{cid}/model: what /model shows. The lead or
+// coordinator switches to an agent of its role and a model (#143, LeadModel: agent, pinned,
+// switch_pending, choices, override).
 type ConversationModel struct {
 	Scope     string        `json:"scope" enum:"coordinator,thread"`
 	Employee  string        `json:"employee"`
 	Runtime   string        `json:"runtime"`
-	Model     string        `json:"model" doc:"What the employee runs (or opens its next session with): project setting → role → built-in default; shown read-only"`
-	Override  string        `json:"override" doc:"Always '': the coordinator and the lead have no /model (their model is set in their role or the project settings)"`
-	Inherited string        `json:"inherited" doc:"What the employee runs without the override (= model)"`
+	Model     string        `json:"model" doc:"What the employee runs (or opens its next session with): its switch, else project setting → role → built-in default; while a switch to another runtime waits, the old session's"`
+	Inherited string        `json:"inherited" doc:"What the employee would run without the user's pick: the lead or coordinator on its role's default agent without a switch"`
 	Session   string        `json:"session" doc:"The model the live session reported for its last turn ('' = no live session or no turn yet)"`
 	Live      bool          `json:"live" doc:"A session is open on a node: a change takes effect from its next turn"`
 	Members   []MemberModel `json:"members" doc:"Thread: every employee of the thread (lead first)"`
+	orchestrator.LeadModel
 }
 
 type conversationModelOutput struct{ Body ConversationModel }
@@ -39,8 +41,11 @@ type conversationModelOutput struct{ Body ConversationModel }
 type setModelInput struct {
 	CID  string `path:"cid" maxLength:"64"`
 	Body struct {
-		Model string `json:"model" maxLength:"100" doc:"Model id; '' goes back to the project / role setting"`
-		Scope string `json:"scope,omitempty" enum:"lead,thread" default:"lead" doc:"thread: every member of the thread with the lead's runtime (the lead keeps its model). lead, and any change in the coordinator conversation, is refused (409 model_fixed): the coordinator's and leads' models are set in their role or the project settings"`
+		Model string `json:"model" maxLength:"100" doc:"Model id; '' goes back to the project / role setting (lead scope: the agent's model)"`
+		Scope string `json:"scope,omitempty" enum:"lead,thread" default:"lead" doc:"thread: every member of the thread with the lead's runtime (the lead keeps its model; refused in the coordinator conversation). lead: the conversation's lead or coordinator switches (its current session only) to agent and model; a session (普通会话) is refused (409 model_fixed)"`
+		Agent string `json:"agent,omitempty" maxLength:"32" doc:"Lead scope: an agent of the lead / coordinator role (its id, or a runtime: its first agent), disabled ones included; omitted = the agent it runs on. Not in the role: 422 agent_not_in_role"`
+		Reset bool   `json:"reset,omitempty" doc:"Lead scope: back to the role's default (first enabled agent, its model); agent and model are ignored"`
+		When  string `json:"when,omitempty" enum:"after_turn,now" default:"after_turn" doc:"Lead scope, another runtime: after_turn waits for the running turn to end, now interrupts it"`
 	}
 }
 
@@ -51,7 +56,7 @@ func (a *API) registerModel(api huma.API) {
 	huma.Register(api, op("conversation-model", "GET", "/api/conversations/{cid}/model", t,
 		summary("The model of the conversation's employee (and of the thread's employees)")), a.getModel)
 	huma.Register(api, op("set-conversation-model", "PUT", "/api/conversations/{cid}/model", t,
-		summary("Change the model of the thread's members (scope thread); the coordinator and leads cannot switch. Running sessions switch from their next turn")), a.setModel)
+		summary("Switch the lead or coordinator to an agent of its role and a model (scope lead, for its current session), or the thread's members' model (scope thread). Same runtime: the running session switches; another runtime: a new session takes over with the old transcript")), a.setModel)
 }
 
 func (a *API) getModel(ctx context.Context, in *cidInput) (*conversationModelOutput, error) {
@@ -65,8 +70,11 @@ func (a *API) getModel(ctx context.Context, in *cidInput) (*conversationModelOut
 	}
 	q := a.e.Core.Pool
 	out := ConversationModel{Scope: "thread", Employee: e.Name, Runtime: e.Runtime, Members: []MemberModel{}}
-	out.Model = core.Model(e, p)
-	out.Inherited = out.Model // the coordinator and the lead have no /model override (orchestrator.Model)
+	out.Model = orchestrator.RunningModel(e, p)
+	out.Inherited = orchestrator.InheritedModel(e, p)
+	if out.LeadModel, err = a.e.Orch.LeadModelOf(ctx, e, p); err != nil {
+		return nil, err
+	}
 	if s, err := core.LiveSession(ctx, q, e.ID); err == nil && s.NodeID != nil {
 		out.Live = true
 		if usage, err := sessionUsage(ctx, q, e.ID); err == nil && usage != nil {
@@ -103,13 +111,23 @@ func (a *API) setModel(ctx context.Context, in *setModelInput) (*setModelOutput,
 	if in.Body.Model != "" && !composer.ValidModel(in.Body.Model) {
 		return nil, httpapi.Invalid("model", composer.ModelFormatProblem)
 	}
-	res, err := a.e.Orch.SetConversationModel(ctx, orchestrator.ModelChange{UserID: u.ID, ConvID: c.ID, Model: in.Body.Model,
-		WholeThread: in.Body.Scope == "thread"})
+	b := in.Body
+	res, err := a.e.Orch.SetConversationModel(ctx, orchestrator.ModelChange{UserID: u.ID, ConvID: c.ID, Model: b.Model,
+		WholeThread: b.Scope == "thread", Agent: b.Agent, Reset: b.Reset, Now: b.When == "now"})
 	if err != nil {
 		return nil, fail(err, "没有这个对话")
 	}
 	_ = a.e.Core.Pool.Gorm(ctx).Table("at_audit_log").Create(map[string]any{"user_id": u.ID, "actor": "user:" + u.ID,
 		"action": "model_change", "target_type": "conversation", "target_id": c.ID,
-		"detail": store.Param(map[string]any{"model": in.Body.Model, "scope": in.Body.Scope, "applied": res.Applied})}).Error
+		"detail": store.Param(map[string]any{"model": b.Model, "scope": b.Scope, "agent": b.Agent, "when": b.When, "reset": b.Reset,
+			"applied": res.Applied, "switch": res.Switch})}).Error
 	return &setModelOutput{Body: res}, nil
+}
+
+// TransformSchema marks switch_pending nullable: huma's nullable tag does not take an object ref.
+func (ConversationModel) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	if p := s.Properties["switch_pending"]; p != nil && p.Ref != "" {
+		s.Properties["switch_pending"] = &huma.Schema{Description: p.Description, OneOf: []*huma.Schema{{Ref: p.Ref}, {Type: "null"}}}
+	}
+	return s
 }

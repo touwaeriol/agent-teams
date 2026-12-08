@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // Message box. `large`: the coordinator and lead chats (textarea + hint row, with the employee's
-// model as a read-only tag when `assist` names the conversation); `inline`: one-line box. Enter
+// model chip (switch menu, #143) when `assist` names the conversation); `inline`: one-line box. Enter
 // sends, Shift+Enter breaks; IME composition is respected. With `draftKey` the unsent text survives
 // reloads (localStorage). Slots: `hint` (left of the action row), `controls` (in place of the
-// model tag: a session's model / mode chips), `extra`.
+// model chip: a session's model / mode chips), `extra`.
 import { $t } from "@/i18n";
 import { computed, ref, watch } from "vue";
 import { useDraft } from "@/lib/persist";
@@ -187,7 +187,7 @@ function onKey(e: KeyboardEvent) {
         <PlusMenu v-if="assist.enabled.value" :assist="assist" :a="attachments" />
         <span class="min-w-0 truncate text-xs text-muted-foreground" data-testid="composer-hint"><slot name="hint">{{ hint }}</slot></span>
         <slot v-if="$slots.controls" name="controls" />
-        <ModelTag v-else-if="props.assist?.cid" :cid="props.assist.cid" />
+        <ModelTag v-else-if="props.assist?.cid" :assist="props.assist" />
       </span>
       <span class="tap-gap flex shrink-0 items-center">
         <AttachButton v-if="attachments && !assist.enabled.value" :a="attachments" />

@@ -5,7 +5,7 @@
 ## 1. 连接
 
 - URL：`wss://<console>/nodes/connect`；`/nodes/v2/connect` 是同一入口的别名（两者都只接受协议 2）。
-- 认证：`Authorization: Bearer <node token>`。控制台 `sha256(token)` 查 `at_nodes.token_hash`，所有者必须存在且 `active`。令牌在 WebSocket 升级**之前**校验：不通过直接回 HTTP **401**（响应体不说明原因，不会拿到 101；守护进程视为“令牌无效”，每 10 分钟重试一次并在日志里提示），数据库故障回 503。被拒的令牌按来源地址计数（地址取法同登录限速：只有来自本机/内网反代的请求才采信 `X-Forwarded-For` 的最后一项），5 分钟内超过 20 次后，该地址在窗口结束前访问所有守护进程接口（`/nodes/connect`、`/nodes/v2/connect`、`/nodes/ssh`、`/nodes/moves/*`、`/nodes/attachments/*`（含 #58 的 `/nodes/attachments/<id>/url`））都回 **429** + `Retry-After`，且不再查令牌。这些 HTTP 接口令牌校验失败的状态码一致（`nodegw.AuthStatus`：429 / 401 / 503）；`/nodes/attachments/<id>/url` 是 JSON 接口，响应体是带 `detail`、`code`、`status` 三个字段的 JSON，`code` 取 `too_many_requests` / `unauthorized` / `unavailable`，其余接口是纯文本。已连上的链路被吊销时仍以 4401 关闭。
+- 认证：`Authorization: Bearer <node token>`。控制台 `sha256(token)` 查 `at_nodes.token_hash`，所有者必须存在且 `active`。令牌在 WebSocket 升级**之前**校验：不通过直接回 HTTP **401**（响应体不说明原因，不会拿到 101；守护进程视为“令牌无效”，每 10 分钟重试一次并在日志里提示），数据库故障回 503。被拒的令牌按来源地址计数（地址取法同登录限速：只有来自本机/内网反代的请求才采信 `X-Forwarded-For` 的最后一项），5 分钟内超过 20 次后，该地址在窗口结束前访问所有守护进程接口（`/nodes/connect`、`/nodes/v2/connect`、`/nodes/ssh`、`/nodes/moves/*`、`/nodes/transcripts/*`、`/nodes/attachments/*`（含 #58 的 `/nodes/attachments/<id>/url`））都回 **429** + `Retry-After`，且不再查令牌。这些 HTTP 接口令牌校验失败的状态码一致（`nodegw.AuthStatus`：429 / 401 / 503）；`/nodes/attachments/<id>/url` 是 JSON 接口，响应体是带 `detail`、`code`、`status` 三个字段的 JSON，`code` 取 `too_many_requests` / `unauthorized` / `unavailable`，其余接口是纯文本。已连上的链路被吊销时仍以 4401 关闭。
 - 帧：WebSocket 文本帧，一帧一个 JSON 对象（UTF-8）。单帧上限 4 MiB；更大的内容（例如很长的命令输出）由发送方截断并标 `truncated: true`。启用 permessage-deflate。
 - 心跳：双方每 20 s 发 WebSocket ping；45 s 收不到任何帧则断开重连。
 - 重连：指数退避 1 s → 30 s，带 ±20% 抖动。
@@ -358,6 +358,33 @@
 #### `session.digest`（守护进程 → 控制台，不可靠，最新的为准）
 
 每个会话每轮结束约 3 秒后，守护进程重新读一遍它的转录（不调用模型，不耗额度），整理出交接用的工作现场：最后一次的待办 / 计划、改过的文件、最近的命令、最近的往来（路径相对会话 cwd，≤ 24000 字符）。内容变了才发 `session.digest {session_id, open_gen, digest}`。控制台存到这个会话上（会话刚关闭也收）。以后对话没法 resume（完整迁移失败、换了节点、节点上的转录丢了）、走交接摘要时，控制台附上这个员工最新的一份，原节点离线也能用。
+
+### 4.12 会话记录转写（`hello.features` 含 `transcript`）
+
+组长 / 统筹跨 runtime 换方案时（Claude ↔ Codex ↔ Antigravity），新会话没法 resume 旧会话。控制台让旧会话所在的节点把 runtime 的会话记录抽成中性条目上传，自己渲染成新会话的第一条消息。旧会话可能已经关闭，只要记录文件还在就能转写。
+
+#### `session.transcript`（控制台 → 守护进程，可靠，键：`transcript_id`）
+
+```json
+{"transcript_id": "tr_01JD3V0000000000000000", "session_id": "s_01JD", "runtime": "codex",
+ "resume": {"codex_thread_id": "0199a1b2"}, "cwd": "projects/7a1c/threads/12/lead"}
+```
+
+守护进程按 `runtime` 读记录：Claude 是 `<配置目录>/projects/*/<sdk_session_id>.jsonl`，Codex 是 `$CODEX_HOME/sessions/**/rollout-…-<codex_thread_id>.jsonl`，Antigravity 用 ACP `session/load` 回放。转成中性条目（`TranscriptEntry`，JSONL 一行一条，按时间顺序），用节点令牌 `PUT <控制台>/nodes/transcripts/<transcript_id>` 上传（`X-Content-SHA256` 头 = 内容的 sha256），再回 `session.transcribed`。
+
+中性条目（字段 role、text、tool、input、output、ok、at，只有 role 必填）：`role` 是 `user` / `assistant` / `thinking` / `tool` / `compact`；`text` 在 user / assistant 是正文，thinking 是可读的思考摘要，compact 是压缩摘要；工具调用和它的结果合成一条 `tool` 条目（`tool` 名、`input`、`output`、`ok`）。不含签名和加密的 reasoning。
+
+#### `session.transcribed`（守护进程 → 控制台，可靠，键：`transcript_id`）
+
+守护进程的实现（`node/src/transcript/`，每个 runtime 一个读取器）：
+
+- 内容不压成摘要，只保护单条超大的工具输出：超过 16 KB（`TOOL_OUTPUT_MAX`）的保留开头 8 KB 和结尾 4 KB，中间写「…省略 N 字…」。
+- Claude 从最后一个 `compact_boundary` 开始取，压缩摘要（`isCompactSummary`）作为 `compact` 条目放最前；`thinking` 块的文字成为 `thinking`，`redacted_thinking` 和签名丢掉；子代理（`isSidechain`）和 `isMeta` 行不要。Codex 的 `compacted` 行清空之前的条目，换成 `compact` 加它的 `replacement_history`；reasoning 只取明文 summary。平台工具名去掉 `mcp__platform__` / `mcp_platform_` 前缀。
+- Antigravity 另起一个 `agy acp`，`session/load` 该会话（不发 prompt），收集回放的 `session/update` 后关掉。该会话在本节点还有运行中的 driver 时不读，回 `ok: false`（两个 agy 进程同时打开一个会话可能互相干扰），会话关闭或停放后再发。
+
+成功 `session.transcribed {transcript_id, session_id, ok: true, size, sha256, entries}`，失败 `session.transcribed {transcript_id, session_id, ok: false, error}`（记录找不到、读取或上传失败……）。
+
+控制台总是先发 `session.close` 关掉旧会话、再发 `session.transcript`（和 `session.export` 一样；Antigravity 有运行中的 driver 时守护进程会回 `ok: false`）。只有这次切换在等的那个节点能上传（否则 404），读 body 之前核对归属、`Content-Length`（超过 32 MB 回 413）和摘要头格式（400），和会话迁移共用上传名额；内容只在 Valkey 里放 10 分钟、`session.transcribed` 一到就删，不进数据库。`session.transcribed` 也只认这次切换在等的（迟到的悄悄丢掉）。150 秒没有答复（守护进程给 Antigravity 回放留 120 秒；每 20 秒扫一次）、`ok: false`、或上传的摘要对不上，控制台都改用交接摘要开新会话；等待期间员工的新消息暂扣，随新会话的第一条消息一起送达。渲染后的首条消息不超过 2.5 MiB（超了和超上下文一样先删思考摘要、再截最早部分），`session.open` 入队前若整条命令仍超过帧上限（4 MiB 减余量）就截掉首条消息的中间部分。没有活会话时保存的跨 runtime 切换，下次开会话前对最近一个已关闭的会话做同样的转写。
 
 ## 5. 审批
 
