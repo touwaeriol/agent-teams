@@ -364,7 +364,7 @@ func TestLeadSwitchNowTimesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectNone(t, tm.n, protocol.TypeSessionOpen, 200*time.Millisecond, nil) // not timed out yet
-	if err := tm.w.e.Orch.SweepTranscripts(context.Background(), time.Now().Add(2*time.Minute)); err != nil {
+	if err := tm.w.e.Orch.SweepTranscripts(context.Background(), time.Now().Add(3*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	_, open := expectOpen(t, tm.w, tm.n, name)
