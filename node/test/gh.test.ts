@@ -204,16 +204,16 @@ function filesContaining(root: string, needle: string): string[] {
 describe("pre-push hook", () => {
   const git = (cwd: string, env: Record<string, string>, ...args: string[]) =>
     execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", ...env } });
-  const tryPush = (cwd: string, env: Record<string, string>, ref: string): string => {
+  const tryPush = (cwd: string, env: Record<string, string>, refspec: string, ...flags: string[]): string => {
     try {
-      git(cwd, env, "push", "origin", `HEAD:${ref}`);
+      git(cwd, env, "push", ...flags, "origin", refspec.includes(":") ? refspec : `HEAD:${refspec}`);
       return "ok";
     } catch (e) {
       return String((e as { stderr?: string }).stderr ?? e);
     }
   };
 
-  it("lets an employee push its own and new branches but not protected, other thread branches or tags", () => {
+  it("lets an employee push its own and new branches and new tags but not protected or other thread branches, nor move or delete tags", () => {
     const platform = installPlatformFiles(join(dir, "platform"), ["node", "cli"]);
     const bare = join(dir, "remote.git");
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
@@ -229,7 +229,10 @@ describe("pre-push hook", () => {
     expect(tryPush(wt, env, "refs/heads/feature/login")).toBe("ok");
     for (const ref of ["refs/heads/main", "refs/heads/master", "refs/heads/develop", "refs/heads/thread/12-comms"]) expect(tryPush(wt, env, ref)).toContain("protected branch");
     expect(tryPush(wt, env, "refs/heads/thread/12/dev-3")).toContain("thread/* branches belong to the platform");
-    expect(tryPush(wt, env, "refs/tags/v1")).toContain("only branches");
+    expect(tryPush(wt, env, "refs/tags/v1")).toBe("ok");
+    git(wt, {}, "commit", "-q", "--allow-empty", "-m", "more");
+    expect(tryPush(wt, env, "refs/tags/v1", "--force")).toContain("existing tags cannot be deleted or moved");
+    expect(tryPush(wt, env, ":refs/tags/v1")).toContain("existing tags cannot be deleted or moved");
     expect(tryPush(wt, {}, "refs/heads/main")).toContain("protected branch");
   });
 });

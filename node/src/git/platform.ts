@@ -12,8 +12,9 @@ export interface PlatformFiles {
 /**
  * Employees push with their own short-lived token (§10.4); this hook keeps them off the branches
  * the platform owns: AT_PROTECTED_REFS (thread, base and default branches, set by the console),
- * main/master and origin/HEAD as a fallback, other employees' thread/* branches, tags and
- * anything that is not a branch. Merging stays with the merge queue and user acceptance.
+ * main/master and origin/HEAD as a fallback, other employees' thread/* branches, deleting or
+ * moving an existing tag and any other ref that is neither a branch nor a new tag. Merging stays
+ * with the lead and user acceptance.
  */
 const PRE_PUSH = `#!/bin/sh
 # agent-teams platform hook (architecture.md §8.1, §10.4)
@@ -26,8 +27,13 @@ refuse() {
   exit 1
 }
 while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/tags/*)
+      case "$remote_sha" in *[!0]*) ;; *) case "$local_sha" in *[!0]*) continue ;; esac ;; esac
+      refuse "$remote_ref" "existing tags cannot be deleted or moved; push a new tag instead." ;;
+  esac
   branch=\${remote_ref#refs/heads/}
-  [ "$branch" != "$remote_ref" ] || refuse "$remote_ref" "only branches can be pushed."
+  [ "$branch" != "$remote_ref" ] || refuse "$remote_ref" "only branches and new tags can be pushed."
   for p in $protected; do
     [ "$branch" != "$p" ] || refuse "$branch" "it is a protected branch (base, default or thread branch). Push your own branch; merging goes through the lead (merge_branch / open_pr) and user acceptance."
   done
