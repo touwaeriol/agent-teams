@@ -741,7 +741,8 @@ describe("Project models", () => {
     const w = mountWith(ModelFields, { project: picked });
     await flushPromises();
     expect(w.get("[data-testid=model-row-coordinator] input[aria-label='统筹方案的模型']").element).toHaveProperty("value", "claude-opus-5-5");
-    // The lead on automatic has no model box.
+    // The lead on automatic shows 自动 (not the placeholder) and has no model box.
+    expect(w.get("[data-testid=model-row-lead] .el-select").text()).toContain("自动（按负载分配）");
     expect(w.find("input[aria-label='讨论串组长方案的模型']").exists()).toBe(false);
     await choose(w, "统筹方案", "c2");
     await choose(w, "讨论串组长方案", "l1");

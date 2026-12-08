@@ -27,7 +27,8 @@ const set = (patch: Partial<AgentPick>) => (pick.value = { ...pick.value, ...pat
 
 <template>
   <div class="flex flex-wrap items-start gap-2" data-testid="agent-picker">
-    <el-select :model-value="pick.agent" :aria-label="label" :size="size" :placeholder="$t('选择方案')" class="at-select-36 !w-[min(200px,48vw)]" @update:model-value="(v: string) => (pick = withAgent(pick, v, runtimeOf(v)))">
+    <!-- With `auto`, '' is the 自动 option, not "nothing picked" (Element Plus shows the placeholder for ''). -->
+    <el-select :model-value="pick.agent" :empty-values="auto ? [null, undefined] : undefined" :aria-label="label" :size="size" :placeholder="$t('选择方案')" class="at-select-36 !w-[min(200px,48vw)]" @update:model-value="(v: string) => (pick = withAgent(pick, v, runtimeOf(v)))">
       <el-option v-if="auto" value="" :label="auto" />
       <el-option v-for="o in options" :key="o.id" :value="o.id" :label="o.label" />
     </el-select>
