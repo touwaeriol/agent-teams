@@ -39,9 +39,9 @@ mobile/
 安卓包只在 GitHub Release 上发签名 APK（和桌面安装包同一个 `v<版本>` Release）。Release 里有 `agent-teams-android-<版本>.apk` 和清单 `latest-android.json`（`{ version, versionCode, file, sha256, size }`，`versionCode = 主*1000000 + 次*1000 + 修订`）。App 直接从 GitHub 取，不经控制面。
 
 - **检查**：本地插件 `AgentTeamsUpdate`（`android/.../UpdatePlugin.java`）读 `releases/latest/download/latest-android.json`，拿清单的 `versionCode` 和本机 `PackageInfo` 的比较。host.js 在 SPA 里启动时和之后每 6 小时检查一次（“更新与版本”里的“自动更新”开着时），有新版本就通过 `agentTeamsHost.onUpdateAvailable` 让网页弹提示（`NotificationRuntime.vue`），点“更新”打开 `settings.html?check=1`。
-- **下载**：设置页“检查更新”发现新版本就开始下载 `releases/download/v<版本>/<file>` 到 App 缓存目录 `updates/`，进度通过 `onUpdateStatus` 显示。
-- **校验**：大小和 sha256 与清单一致；`getPackageArchiveInfo`（`GET_SIGNING_CERTIFICATES`，安卓 9 以下 `GET_SIGNATURES`）读出的包名、`versionCode` 与清单一致，签名证书与当前已安装的 App 相同。任何一项不过就删掉文件并显示失败。
-- **安装**：“立即安装”通过 FileProvider（`res/xml/file_paths.xml` 的 `cache-path updates/`）把 APK 交给系统安装器覆盖安装。没有“安装未知应用”授权（`canRequestPackageInstalls`）时先跳到系统设置页，授权回来后继续安装；不授权就留着下载好的文件，下次再点。
+- **下载**：设置页“检查更新”发现新版本就开始下载 `releases/download/v<版本>/<file>` 到 App 缓存目录 `updates/`，进度通过 `onUpdateStatus` 显示。先写成 `.part`，校验通过才改名；同目录的 `release.json` 记着这次的清单，App 被系统杀掉后再打开，“更新与版本”或“立即安装”会重新校验缓存里的 APK，通过就不用重下。启动时清掉下载到一半的文件，以及不比已安装版本新的缓存。检查和下载各用一个线程，下载中也能检查更新；清单最多读 64 KB。
+- **校验**：大小和 sha256 与清单一致；`getPackageArchiveInfo`（安卓 9 起 `GET_SIGNING_CERTIFICATES | GET_SIGNATURES`，`signingInfo` 为空时退回 `signatures`；更早的只用 `GET_SIGNATURES`）读出的包名、`versionCode` 与清单一致，签名证书与当前已安装的 App 相同。任何一项不过就删掉文件并显示失败。
+- **安装**：“立即安装”通过 FileProvider（`res/xml/file_paths.xml` 的 `cache-path updates/`）把 APK 交给系统安装器覆盖安装。没有“安装未知应用”授权（`canRequestPackageInstalls`）时先跳到系统设置页，授权回来后继续安装；不授权就留着下载好的文件，设置页提示“需要允许安装未知应用才能更新”，下次再点。
 - **权限**：`REQUEST_INSTALL_PACKAGES`（AndroidManifest）。iOS 没有这个插件，`getInfo().updates` 仍是 `store`，行为不变。
 
 还没做（第 2 期）：安卓推送通知、安卓附件下载、深链接。网页和原生之间只通过 `window.agentTeamsHost`（host.js）和 `agentteams:display` 事件交流，web 构建不引入 `@capacitor/core`（类型见 `web/src/lib/host.ts`）。

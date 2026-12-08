@@ -47,7 +47,7 @@
       show({ progress: true });
     },
     downloaded: function (s) {
-      say("warn", T.t(ready.ready, { version: s.version }));
+      say("warn", T.t(s.needsPermission ? "installPermissionNeeded" : ready.ready, { version: s.version }));
       show({ restart: true });
     },
     failed: function (s) {

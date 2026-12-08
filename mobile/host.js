@@ -503,9 +503,12 @@
       });
   }
 
+  /** Opens the system installer; refused 安装未知应用 keeps the download and says why (needsPermission). */
   function installUpdate() {
     return Promise.resolve(updater.install())
-      .then(quiet)
+      .then(function (r) {
+        if (r && r.installing === false && r.reason === "permission") setUpdateStatus({ state: "downloaded", version: updateStatus.version, needsPermission: true });
+      })
       .catch(function (err) {
         setUpdateStatus({ state: "failed", version: updateStatus.version, message: errorText(err) });
       });

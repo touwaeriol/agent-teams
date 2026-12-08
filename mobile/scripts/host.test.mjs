@@ -482,6 +482,22 @@ test("Android: the SPA checks at start and every 6 hours, announces each new ver
   assert.deepEqual(later.calls, [], "自动更新 off: no background check");
 });
 
+test("Android: refusing 安装未知应用 keeps the download and asks for the permission", async () => {
+  const AgentTeamsUpdate = updater(NEWER, { install: { installing: false, reason: "permission" } });
+  const { host } = load({ AgentTeamsUpdate }, {}, { pathname: "/settings.html" });
+  const seen = [];
+  host.onUpdateStatus((s) => seen.push(plain(s)));
+  AgentTeamsUpdate.emit("status", { state: "downloaded", version: "2.1.0" });
+  await host.installUpdate();
+  assert.deepEqual(seen, [{ state: "downloaded", version: "2.1.0" }, { state: "downloaded", version: "2.1.0", needsPermission: true }]);
+  const installing = updater(NEWER);
+  const ok = load({ AgentTeamsUpdate: installing }, {}, { pathname: "/settings.html" });
+  const quietSeen = [];
+  ok.host.onUpdateStatus((s) => quietSeen.push(s));
+  await ok.host.installUpdate();
+  assert.deepEqual(quietSeen, [], "the installer opened: nothing to say");
+});
+
 test("showSettings opens 更新与版本, checking right away when asked", () => {
   const { host, replaced } = load({});
   host.showSettings();
