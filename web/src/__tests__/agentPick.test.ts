@@ -47,6 +47,14 @@ describe("agent picks", () => {
     expect(pickValid({ ...p, model: "bad id" }, "lead")).toBe(false);
   });
 
+  it("keeps only an effort the new agent's runtime takes (Codex none, Antigravity up to xhigh)", () => {
+    const p = { agent: "c1", model: "", effort: "max" as const };
+    expect(withAgent(p, "x1", "codex").effort).toBe("");
+    expect(withAgent(p, "a1", "antigravity").effort).toBe("");
+    expect(withAgent({ ...p, effort: "xhigh" }, "a1", "antigravity").effort).toBe("xhigh");
+    expect(withAgent(p, "c2", "claude").effort).toBe("max");
+  });
+
   it("maps the effort select's follow-the-role value", () => {
     expect(fromEffortChoice(toEffortChoice(""))).toBe("");
     expect(toEffortChoice("max")).toBe("max");

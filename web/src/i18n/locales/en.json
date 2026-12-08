@@ -3155,5 +3155,9 @@
   "，输入 /名字 让 {employee} 使用。": "; type /name for {employee} to use it.",
   "，默认 {five_hour_pct}%": ", default {five_hour_pct}%",
   "，默认 {weekly_pct}%": ", default {weekly_pct}%",
-  "；浏览器也会连这个地址": "; browsers connect to this address too"
+  "；浏览器也会连这个地址": "; browsers connect to this address too",
+  "{runtime} 方案不支持设置思考强度": "{runtime} agents do not take a thinking effort",
+  "{runtime} 方案的思考强度只能是 {levels}": "The thinking effort of a {runtime} agent can only be {levels}",
+  "所选方案的运行时不支持这个思考强度（Codex 不支持设置，Antigravity 最高 xhigh）": "The selected agent's runtime does not take this thinking effort (Codex takes none, Antigravity up to xhigh)",
+  "这个方案的运行时不支持设置思考强度。": "This agent's runtime does not take a thinking effort."
 }

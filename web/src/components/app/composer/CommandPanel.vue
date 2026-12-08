@@ -10,8 +10,7 @@ import { useAction } from "@/api/mutations";
 import { keys, useConversationModel, useCoordinator, useOverview } from "@/api/queries";
 import type { OverviewView } from "@/api/views";
 import Spinner from "@/components/common/Spinner.vue";
-import { effortBody, type Effort, type ModelState } from "@/lib/modelSwitch";
-import { EFFORTS } from "@/lib/projectSettings";
+import { effortBody, stateEfforts, type Effort, type ModelState } from "@/lib/modelSwitch";
 import { runtimeSpec } from "@/lib/runtimes";
 import { cn } from "@/lib/utils";
 import { contextRows, statusSummary } from "./panels";
@@ -34,6 +33,7 @@ const setEffort = useAction((effort: Effort) => conversations.setModel(props.cid
 
 const TITLES: Record<Panel, string> = { effort: $t("思考强度"), status: $t("状态"), context: $t("上下文"), skills: $t("技能") };
 const effort = computed(() => model.data.value?.effort ?? "");
+const efforts = computed(() => (model.data.value ? stateEfforts(model.data.value as ModelState) : []));
 const status = computed(() => (overview.data.value ? statusSummary(overview.data.value as unknown as OverviewView, coordinator.data.value) : null));
 const rows = computed(() => (context.data.value ? contextRows(context.data.value) : []));
 const skills = computed(() => {
@@ -56,9 +56,10 @@ const loading = computed(
     <Spinner v-if="loading" class="size-4" />
     <template v-else-if="panel === 'effort'">
       <p class="mb-2 text-xs text-muted-foreground">{{ $t("本讨论串组长的思考强度，一直有效，直到再改。") }}</p>
-      <div class="flex flex-wrap gap-1.5">
+      <p v-if="!efforts.length" class="text-[13px] text-muted-foreground">{{ $t("这个方案的运行时不支持设置思考强度。") }}</p>
+      <div v-else class="flex flex-wrap gap-1.5">
         <button
-          v-for="e in EFFORTS"
+          v-for="e in efforts"
           :key="e.value"
           type="button"
           :class="cn('rounded-lg border px-3 py-1.5 text-[13px] hover:bg-raised', e.value === effort && 'border-foreground/40 bg-raised font-medium')"

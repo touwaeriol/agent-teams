@@ -11,7 +11,7 @@ import { useNodes, useRoles } from "@/api/queries";
 import { $t } from "@/i18n";
 import { fromEffortChoice, pickOptions, tierAgents, toEffortChoice, withAgent, type AgentPick, type PickTier } from "@/lib/agentPick";
 import type { Runtime } from "@/lib/models";
-import { EFFORTS } from "@/lib/projectSettings";
+import { effortChoices } from "@/lib/projectSettings";
 import ModelPicker from "./ModelPicker.vue";
 
 const props = defineProps<{ tier: PickTier; label: string; auto?: string; effort?: boolean; live?: boolean; size?: "default" | "small" }>();
@@ -20,12 +20,14 @@ const roles = useRoles();
 const nodes = useNodes();
 const options = computed(() => pickOptions(tierAgents(roles.data.value?.roles ?? undefined, props.tier), Array.isArray(nodes.data.value) ? nodes.data.value : null, pick.value.agent));
 const picked = computed(() => options.value.find((o) => o.id === pick.value.agent));
+const efforts = computed(() => effortChoices(picked.value?.runtime));
+const runtimeOf = (id: string) => options.value.find((o) => o.id === id)?.runtime;
 const set = (patch: Partial<AgentPick>) => (pick.value = { ...pick.value, ...patch });
 </script>
 
 <template>
   <div class="flex flex-wrap items-start gap-2" data-testid="agent-picker">
-    <el-select :model-value="pick.agent" :aria-label="label" :size="size" :placeholder="$t('选择方案')" class="at-select-36 !w-[min(200px,48vw)]" @update:model-value="(v: string) => (pick = withAgent(pick, v))">
+    <el-select :model-value="pick.agent" :aria-label="label" :size="size" :placeholder="$t('选择方案')" class="at-select-36 !w-[min(200px,48vw)]" @update:model-value="(v: string) => (pick = withAgent(pick, v, runtimeOf(v)))">
       <el-option v-if="auto" value="" :label="auto" />
       <el-option v-for="o in options" :key="o.id" :value="o.id" :label="o.label" />
     </el-select>
@@ -41,14 +43,14 @@ const set = (patch: Partial<AgentPick>) => (pick.value = { ...pick.value, ...pat
       @update:model-value="(model: string) => set({ model })"
     />
     <el-select
-      v-if="effort"
+      v-if="effort && efforts.length"
       :model-value="toEffortChoice(pick.effort)"
       :aria-label="$t('{label}的思考强度', { label })"
       :size="size"
       class="at-select-36 !w-[112px]"
       @update:model-value="(v: string) => set({ effort: fromEffortChoice(v) })"
     >
-      <el-option v-for="e in EFFORTS" :key="toEffortChoice(e.value)" :value="toEffortChoice(e.value)" :label="e.value ? e.label : $t('强度跟随岗位')" />
+      <el-option v-for="e in efforts" :key="toEffortChoice(e.value)" :value="toEffortChoice(e.value)" :label="e.value ? e.label : $t('强度跟随岗位')" />
     </el-select>
   </div>
 </template>
