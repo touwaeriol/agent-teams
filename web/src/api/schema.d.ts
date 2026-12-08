@@ -3682,7 +3682,7 @@ export interface components {
             /** @description The role's agents, disabled ones included */
             choices: components["schemas"]["AgentChoiceView"][] | null;
             employee: string;
-            /** @description What the employee would run without a switch (the role's default agent) */
+            /** @description What the employee would run without the user's pick: the lead or coordinator on its role's default agent without a switch */
             inherited: string;
             /** @description A session is open on a node: a change takes effect from its next turn */
             live: boolean;

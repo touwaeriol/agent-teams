@@ -2243,7 +2243,7 @@
             "type": "string"
           },
           "inherited": {
-            "description": "What the employee would run without a switch (the role's default agent)",
+            "description": "What the employee would run without the user's pick: the lead or coordinator on its role's default agent without a switch",
             "type": "string"
           },
           "live": {
