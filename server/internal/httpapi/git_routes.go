@@ -27,7 +27,7 @@ type GitConnectionView struct {
 	InstallationID          *int64            `json:"installation_id"`
 	CreatedAt               time.Time         `json:"created_at"`
 	Permissions             map[string]string `json:"permissions"`
-	NeedsPermissionApproval bool              `json:"needs_permission_approval" doc:"App installation lacks checks:read"`
+	NeedsPermissionApproval bool              `json:"needs_permission_approval" doc:"App installation lacks a permission the App manifest asks for"`
 	InstallationSettingsURL *string           `json:"installation_settings_url"`
 }
 
@@ -38,11 +38,21 @@ func connectionView(c store.GitConnection) GitConnectionView {
 		v.Permissions = map[string]string{}
 	}
 	if c.Kind == "app" && c.InstallationID != nil {
-		// An empty snapshot (never read, or {}) also lacks checks: the card must offer approve + refresh.
-		v.NeedsPermissionApproval = c.Permissions["checks"] == ""
+		// An empty snapshot (never read, or {}) also lacks them: the card must offer approve + refresh.
+		v.NeedsPermissionApproval = lacksAppPermission(c.Permissions)
 		v.InstallationSettingsURL = ptr(installationSettingsURL(c))
 	}
 	return v
+}
+
+// lacksAppPermission reports whether the installation misses a permission the manifest asks for.
+func lacksAppPermission(granted map[string]string) bool {
+	for p := range appPermissions {
+		if granted[p] == "" {
+			return true
+		}
+	}
+	return false
 }
 
 func installationSettingsURL(c store.GitConnection) string {
