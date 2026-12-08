@@ -35,7 +35,10 @@ export const agentText = (runtime: string, model: string) => (model ? `${modelNa
 /** The agent the employee runs now (the old one while a switch waits). */
 export const currentAgent = (s: ModelState): AgentRef => s.agent;
 
-export type ChipKind = "default" | "pinned" | "sending" | "after_turn" | "no_node";
+/** A cross-runtime switch past the turn: the old session's record is being read for the new one. */
+export const handingOff = (s: ModelState) => s.switch_pending?.stage === "transcript";
+
+export type ChipKind = "default" | "pinned" | "sending" | "handing_off" | "after_turn" | "no_node";
 export interface Chip {
   kind: ChipKind;
   text: string;
@@ -58,6 +61,7 @@ export function chipOf(s: ModelState, sending: SwitchBody | null): Chip {
     return { kind: "sending", text: $t("切换到 {to}…", { to }), tip: $t("已提交，等节点确认后才算切换成功") };
   }
   const p = s.switch_pending;
+  if (p && handingOff(s)) return { kind: "handing_off", text: $t("正在交接到 {to}…", { to: runtimeLabel(p.runtime) }), tip: $t("正在读取旧会话的记录，读完就在 {to} 上新开会话", { to: agentText(p.runtime, p.model) }) };
   if (p) return { kind: "after_turn", text: $t("本轮结束后切到 {to}", { to: runtimeLabel(p.runtime) }), tip: $t("这一轮结束后切换到 {to}，可以在菜单里改成立即切换", { to: agentText(p.runtime, p.model) }) };
   const choice = choiceOf(s, cur.id);
   if (choice && !choice.ready && !s.live)

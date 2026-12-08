@@ -11,7 +11,7 @@ import { computed, ref, watch } from "vue";
 import { useSessionOptions } from "@/api/queries";
 import { $t } from "@/i18n";
 import { validModel, type Runtime } from "@/lib/models";
-import { agentTabs, agentText, choiceOf, currentAgent, menuChoices, modelRows, rowHint, stateEfforts, type AgentChoice, type Effort, type ModelState, type When } from "@/lib/modelSwitch";
+import { agentTabs, agentText, choiceOf, currentAgent, handingOff, menuChoices, modelRows, rowHint, stateEfforts, type AgentChoice, type Effort, type ModelState, type When } from "@/lib/modelSwitch";
 import { cn } from "@/lib/utils";
 import ModelPicker from "./ModelPicker.vue";
 
@@ -59,9 +59,12 @@ const row = (touch?: boolean) => cn("flex w-full items-start gap-2 rounded-lg px
     </div>
     <div v-if="pending" class="mx-1.5 mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-[#FEF3C7] px-2.5 py-1.5 text-xs text-[#92400E]" data-testid="switch-pending">
       <Clock class="size-3.5 shrink-0" />
-      <span class="min-w-0 flex-1">{{ $t("本轮结束后切换到 {to}", { to: agentText(pending.runtime, pending.model) }) }}</span>
-      <button type="button" class="font-medium underline-offset-2 hover:underline" :disabled="disabled" @click="now">{{ $t("立即切换") }}</button>
-      <button type="button" class="underline-offset-2 hover:underline" :disabled="disabled" @click="cancel">{{ $t("撤销") }}</button>
+      <span v-if="handingOff(state)" class="min-w-0 flex-1">{{ $t("正在交接到 {to}，读取旧会话的记录…", { to: agentText(pending.runtime, pending.model) }) }}</span>
+      <template v-else>
+        <span class="min-w-0 flex-1">{{ $t("本轮结束后切换到 {to}", { to: agentText(pending.runtime, pending.model) }) }}</span>
+        <button type="button" class="font-medium underline-offset-2 hover:underline" :disabled="disabled" @click="now">{{ $t("立即切换") }}</button>
+        <button type="button" class="underline-offset-2 hover:underline" :disabled="disabled" @click="cancel">{{ $t("撤销") }}</button>
+      </template>
     </div>
     <p v-if="!tabs.length" class="px-2.5 py-1 text-xs text-muted-foreground">{{ $t("岗位里没有有可用节点的方案。") }}</p>
     <div v-else class="flex gap-1 px-1.5 pb-2" role="tablist" :aria-label="$t('方案')">

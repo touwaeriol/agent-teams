@@ -19,8 +19,11 @@ describe("the chip", () => {
     expect(chipOf(base, switchBody(claude, "claude-sonnet-5-5"))).toMatchObject({ kind: "sending", text: "切换到 Sonnet 5.5…" });
     expect(chipOf(base, switchBody(agy, ""))).toMatchObject({ kind: "sending", text: "切换到 Antigravity…" });
     expect(chipOf(base, RESET_BODY).text).toBe("切换到 项目默认…");
-    const waiting = { ...base, switch_pending: { agent: "a2", runtime: "codex", model: "gpt-5.5", since: "2026-12-08T00:00:00Z" } };
+    const waiting = { ...base, switch_pending: { agent: "a2", runtime: "codex", model: "gpt-5.5", since: "2026-12-08T00:00:00Z", stage: "turn" as const } };
     expect(chipOf(waiting, null)).toMatchObject({ kind: "after_turn", text: "本轮结束后切到 Codex" });
+    // Past the turn, the old session's record being read: a handoff, not a wait for the turn.
+    const reading = { ...waiting, switch_pending: { ...waiting.switch_pending, stage: "transcript" as const } };
+    expect(chipOf(reading, null)).toMatchObject({ kind: "handing_off", text: "正在交接到 Codex…", tip: "正在读取旧会话的记录，读完就在 gpt-5.5 · Codex 上新开会话" });
     const parked = { ...base, live: false, pinned: true, runtime: "antigravity", model: "", agent: { id: "a3", runtime: "antigravity", model: "" } };
     expect(chipOf(parked, null)).toMatchObject({ kind: "no_node", text: "Antigravity · 等待节点", tip: "没有已登录 Antigravity 的在线节点" });
   });
@@ -43,7 +46,7 @@ describe("the menu", () => {
     expect(menuChoices(base).map((c) => c.id)).toEqual(["a1", "a2"]);
     const onAgy = { ...base, agent: { id: "a3", runtime: "antigravity", model: "" } };
     expect(menuChoices(onAgy).map((c) => c.id)).toEqual(["a1", "a2", "a3"]);
-    const waiting = { ...base, choices: [claude, { ...codex, ready: false }], switch_pending: { agent: "a2", runtime: "codex", model: "", since: "" } };
+    const waiting = { ...base, choices: [claude, { ...codex, ready: false }], switch_pending: { agent: "a2", runtime: "codex", model: "", since: "", stage: "turn" as const } };
     expect(menuChoices(waiting).map((c) => c.id)).toEqual(["a1", "a2"]);
     expect(menuChoices({ ...base, choices: null })).toEqual([]);
   });
@@ -87,7 +90,7 @@ describe("bodies, toasts and the card", () => {
     expect(RESET_BODY).toEqual({ scope: "lead", model: "", reset: true, when: "after_turn" });
     // Effort keeps the agent and the picked model (or the waiting switch's).
     expect(effortBody({ ...base, override: "claude-sonnet-5-5" }, "high")).toEqual({ scope: "lead", agent: "a1", model: "claude-sonnet-5-5", effort: "high", when: "after_turn" });
-    const waiting = { ...base, switch_pending: { agent: "a2", runtime: "codex", model: "gpt-5.5", since: "" } };
+    const waiting = { ...base, switch_pending: { agent: "a2", runtime: "codex", model: "gpt-5.5", since: "", stage: "turn" as const } };
     expect(effortBody(waiting, "")).toMatchObject({ agent: "a2", model: "gpt-5.5", effort: "" });
   });
 
@@ -124,7 +127,7 @@ describe("the effort row", () => {
     expect(stateEfforts(base).map((e) => e.value)).toEqual(["", "low", "medium", "high", "xhigh", "max"]);
     expect(stateEfforts({ ...base, agent: { id: "a3", runtime: "antigravity", model: "" } }).map((e) => e.value)).toEqual(["", "low", "medium", "high", "xhigh"]);
     expect(stateEfforts({ ...base, agent: { id: "a2", runtime: "codex", model: "" } })).toEqual([]);
-    const waiting = { ...base, switch_pending: { agent: "a2", runtime: "codex", model: "", since: "2026-12-08T00:00:00Z" } };
+    const waiting = { ...base, switch_pending: { agent: "a2", runtime: "codex", model: "", since: "2026-12-08T00:00:00Z", stage: "turn" as const } };
     expect(stateEfforts(waiting)).toEqual([]);
     expect(afterSwitch({ ...base, effort: "high" }, switchBody(codex, ""), "next_open").effort).toBe("");
   });

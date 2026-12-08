@@ -22,6 +22,7 @@ type SwitchPendingView struct {
 	Runtime string    `json:"runtime"`
 	Model   string    `json:"model" doc:"The model picked ('' = the agent's)"`
 	Since   time.Time `json:"since"`
+	Stage   string    `json:"stage" enum:"turn,transcript" doc:"What it waits for: turn (the running turn's end) or transcript (the old session's record, read for the handoff)"`
 }
 
 // AgentChoiceView is one agent of the lead or coordinator role the menu offers.
@@ -66,7 +67,10 @@ func (o *Orchestrator) LeadModelOf(ctx context.Context, e core.Employee, p store
 	ran := Running{Runtime: run.Runtime, Model: core.Model(run, p)}
 	switch {
 	case waits:
-		out.SwitchPending = &SwitchPendingView{Agent: pin.ID, Runtime: pin.Runtime, Model: e.Model, Since: pin.Since}
+		out.SwitchPending = &SwitchPendingView{Agent: pin.ID, Runtime: pin.Runtime, Model: e.Model, Since: pin.Since, Stage: "turn"}
+		if pin.Transcript != nil {
+			out.SwitchPending.Stage = "transcript"
+		}
 		if pin.From != nil {
 			ran.Model = pin.From.Model
 		}
