@@ -442,3 +442,27 @@ func TestNewLeadAgent(t *testing.T) {
 		t.Fatalf("new coordinator pin %+v", e.PinAgent)
 	}
 }
+
+// TestSwitchWaitsForItsAgent: a switch to an agent no node can run holds the session instead of
+// falling back to the old runtime.
+func TestSwitchWaitsForItsAgent(t *testing.T) {
+	tm := switchTeam(t)
+	var other nodeCreated
+	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "plain"}, &other) // not isolated: no Codex there
+	var roles struct{ Roles []store.Role }
+	tm.b.must(200, "GET", "/api/roles", nil, &roles)
+	for i := range roles.Roles {
+		if roles.Roles[i].Tier == "coordinator" {
+			roles.Roles[i].Agents[1].NodeIDs = []string{other.Node.ID}
+		}
+	}
+	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": roles.Roles}, nil)
+	conv := tm.coordinatorConv(t)
+	tm.b.must(200, "PUT", "/api/conversations/"+conv+"/model", map[string]any{"scope": "lead", "agent": "codex", "model": ""}, nil)
+	tm.b.must(202, "POST", "/api/conversations/"+conv+"/messages", map[string]any{"content": "你好"}, nil)
+	expectNone(t, tm.n, protocol.TypeSessionOpen, 300*time.Millisecond, nil)
+	if n := tm.count(t, `SELECT count(*) FROM at_session_holds h JOIN at_employees e ON e.id = h.employee_id
+		WHERE e.project_id = ? AND e.tier = 'coordinator' AND h.reason LIKE '%Codex%'`, tm.projectID); n != 1 {
+		t.Fatalf("held sessions %d", n)
+	}
+}
