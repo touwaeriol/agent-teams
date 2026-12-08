@@ -53,7 +53,7 @@ npm run ios           # 打开 Xcode
 
 ## CI、签名与 TestFlight
 
-`.github/workflows/mobile.yml`：每次改动 mobile/ 或 clients/ 都构建安卓 debug APK 和 iOS 模拟器版；打标签 `mobile-v<版本>`（等于 package.json 的 version）或在 Actions 页手动 Run workflow 时，在 GitHub 的 macOS 机器上打 Release 包、用 Apple Distribution 签名并上传 TestFlight；同时在 Linux 机器上打安卓 release APK（`agent-teams-android-<版本>.apk`），用固定的发布密钥签名，作为工作流产物保存。iOS 的 build 号和安卓的 versionCode 都是这个工作流的运行序号，新版本总能覆盖旧版本。不需要本地 Mac。
+`.github/workflows/mobile.yml`：每次改动 mobile/ 或 clients/ 都构建安卓 debug APK 和 iOS 模拟器版；打标签 `mobile-v<版本>`（等于 package.json 的 version）或在 Actions 页手动 Run workflow 时，在 GitHub 的 macOS 机器上打 Release 包、用 Apple Distribution 签名并上传 TestFlight；同时在 Linux 机器上打安卓 release APK（`agent-teams-android-<版本>.apk`），用固定的发布密钥签名，和 `latest-android.json`（`version`、`versionCode`、`file`、APK 的 `sha256` 和 `size`，供 App 内更新读取）一起作为工作流产物保存。iOS 的 build 号是这个工作流的运行序号；安卓的 versionCode 只由版本号算出：major×1000000 + minor×1000 + patch（2.1.0 → 2001000），所以版本号必须是 `x.y.z`、minor 和 patch 小于 1000，新版本总能覆盖旧版本。不需要本地 Mac。
 
 需要的 Secrets（macOS 公证也用前四个）：
 
