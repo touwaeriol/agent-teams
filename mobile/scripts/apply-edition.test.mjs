@@ -11,8 +11,8 @@ import { EDITIONS, edition } from "./edition.mjs";
 const ios = new URL("../ios/App/", import.meta.url);
 
 test("editions.json: every edition has a distinct Bundle ID, display name and profile; global is today's app", () => {
-  assert.deepEqual(edition("global"), { name: "global", appId: "ai.prophey.agentteams", displayName: "Agent Teams", iosProfile: "Agent Teams App Store" });
-  assert.deepEqual(edition("cn"), { name: "cn", appId: "ai.prophey.agentteams.cn", displayName: "AgentTeams", iosProfile: "AgentTeams CN App Store" });
+  assert.deepEqual(edition("global"), { name: "global", appId: "ai.prophey.agentteams", displayName: "Agent Teams", iosProfile: "Agent Teams App Store", privacyPage: "privacy.html" });
+  assert.deepEqual(edition("cn"), { name: "cn", appId: "ai.prophey.agentteams.cn", displayName: "AgentTeams", iosProfile: "AgentTeams CN App Store", privacyPage: "privacy-cn.html" });
   for (const field of ["appId", "iosProfile"]) {
     const values = Object.values(EDITIONS).map((e) => e[field]);
     assert.equal(new Set(values).size, values.length, field);

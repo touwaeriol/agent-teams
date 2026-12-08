@@ -1,5 +1,6 @@
 // The app edition being built (AGENT_TEAMS_EDITION=global|cn, default global) and its row of
-// ../editions.json: the iOS Bundle ID, display name and App Store provisioning profile name.
+// ../editions.json: the iOS Bundle ID, display name, App Store provisioning profile name and the
+// bundled privacy policy page the app links to.
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 

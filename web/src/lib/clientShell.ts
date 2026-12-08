@@ -4,7 +4,7 @@
 // pages live at the Capacitor origin (https://localhost on Android, capacitor://localhost on iOS).
 // In a plain browser the site offers 下载客户端 instead: every client is published on one GitHub Release.
 import type { Shell } from "./platform";
-import { namesHostedService } from "./edition";
+import { bundledPrivacyPage, namesHostedService } from "./edition";
 import { apiOrigin, isNativeClient } from "./runtimeOrigin";
 
 export const OFFICIAL_PRIVACY_URL = "https://agent.prophey.ai/privacy.html";
@@ -12,13 +12,13 @@ const LOCAL_PRIVACY_URL = "/privacy.html";
 
 /**
  * Public privacy policy URL: relative in browsers; the connected server's /privacy.html in native
- * clients, falling back to the official one (the China edition: the copy bundled in the app).
+ * clients, falling back to the official one (the China edition: its own page bundled in the app).
  */
 export function privacyPolicyUrl(): string {
   if (!isNativeClient()) return LOCAL_PRIVACY_URL;
   const remote = apiOrigin();
   if (remote) return `${remote}/privacy.html`;
-  return namesHostedService() ? OFFICIAL_PRIVACY_URL : LOCAL_PRIVACY_URL;
+  return namesHostedService() ? OFFICIAL_PRIVACY_URL : bundledPrivacyPage();
 }
 
 export interface ShellWindow {

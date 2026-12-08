@@ -47,7 +47,8 @@ mobile/
 | Bundle ID | `ai.prophey.agentteams` | `ai.prophey.agentteams.cn` |
 | 描述文件（App Store Connect 里的名字） | `Agent Teams App Store` | `AgentTeams CN App Store` |
 | 连接页 | “使用官方服务器”按钮，说明提到官方服务器 | 没有官方服务器按钮，说明只说自建服务器 |
-| 隐私政策链接（连接页、设置页；网页没连服务器时的兜底） | `https://agent.prophey.ai/privacy.html`（系统浏览器） | 包里自带的 `privacy.html`，在 App 里打开，顶部有返回 |
+| 隐私政策链接（连接页、设置页；网页没连服务器时的兜底） | `https://agent.prophey.ai/privacy.html`（系统浏览器） | 包里自带的 `privacy-cn.html`（中国版专用中文隐私政策），在 App 里打开，顶部有返回 |
+| 隐私政策页（`editions.json` 的 `privacyPage`，经 `build-info.js` 传给本地页面和网页） | `privacy.html` | `privacy-cn.html`；App Store Connect 里的隐私政策网址填 `https://agent.prophey.ai/privacy-cn.html` |
 
 同一团队、同一张 Apple Distribution 证书，能力相同（含推送，`App.entitlements` 不分版本）。中国版不内置、不推荐、不链接我们运营的 agent.prophey.ai，只能连用户自建的服务器；连上服务器后，网页里的隐私政策指向那台服务器自己的 `/privacy.html`（两版相同）。安卓只有 global。
 
