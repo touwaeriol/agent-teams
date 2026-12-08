@@ -20,6 +20,7 @@
   var READY_BY_MODE = { android: { restart: "installNow", ready: "updateReadyInstall" } };
   var ready = READY;
 
+  Object.assign($("privacy"), window.AgentTeamsServers.edition(window.AgentTeamsBuild).privacy);
   T.apply(document);
 
   function say(kind, text) {

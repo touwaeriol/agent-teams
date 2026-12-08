@@ -7,7 +7,7 @@
 | `connect.html` + `connect-page.js` | 服务器页：没有服务器时连接；已有时是“更换服务器”（当前地址、退出登录提醒、校验并更换、取消） |
 | `settings.html` + `settings-page.js` | 客户端设置：当前服务器（更换服务器）、版本、自动更新开关、检查更新、下载进度、立即重启更新 / 重试 / 前往下载页 |
 | `offline.html` + `offline-page.js` | 站点打不开时的提示页：重试、网络恢复自动重试、更换服务器 |
-| `servers.js`（+ `servers.d.ts`） | 纯逻辑：输入 → origin（不带协议时补 https://，去掉路径；http 且不是本机时提示不安全）、判断 `/healthz` 的回答是不是 Agent Teams（200 且 `{"ok":true,"version":"…"}`）、保存的服务器只留纯 origin |
+| `servers.js`（+ `servers.d.ts`） | 纯逻辑：输入 → origin（不带协议时补 https://，去掉路径；http 且不是本机时提示不安全）、判断 `/healthz` 的回答是不是 Agent Teams（200 且 `{"ok":true,"version":"…"}`）、保存的服务器只留纯 origin；`edition(window.AgentTeamsBuild)` 给出该 App 版本的官方服务器（中国版为 null，不显示“使用官方服务器”）、连接页说明文案和隐私政策链接（`mobile/README.md`「两个版本」） |
 | `strings.js` | 两页的文字，简体中文 / English / 한국어 / 日本語，按系统语言选 |
 | `page.css` | 两页的样式，跟随系统深浅色 |
 
