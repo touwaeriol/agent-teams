@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,4 +69,11 @@ test("applyEdition rewrites a copy of the iOS project for cn and leaves global a
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the command lines: edition.mjs prints one field, apply-edition.mjs global changes nothing", () => {
+  const run = (script, ...args) => execFileSync(process.execPath, [new URL(script, import.meta.url).pathname, ...args], { encoding: "utf8" }).trim();
+  assert.equal(run("edition.mjs", "appId", "cn"), "ai.prophey.agentteams.cn");
+  assert.equal(run("edition.mjs", "iosProfile", "global"), "Agent Teams App Store");
+  assert.equal(run("apply-edition.mjs", "global"), "edition global: nothing to change");
 });

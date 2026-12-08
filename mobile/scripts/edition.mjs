@@ -1,6 +1,7 @@
 // The app edition being built (AGENT_TEAMS_EDITION=global|cn, default global) and its row of
 // ../editions.json: the iOS Bundle ID, display name and App Store provisioning profile name.
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 
 export const EDITIONS = JSON.parse(readFileSync(new URL("../editions.json", import.meta.url), "utf8"));
 export const DEFAULT_EDITION = "global";
@@ -13,7 +14,7 @@ export function edition(name = process.env.AGENT_TEAMS_EDITION || DEFAULT_EDITIO
 }
 
 // `node scripts/edition.mjs <field> [edition]` prints one field (the iOS workflow reads iosProfile and appId).
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("edition.mjs")) {
+if (basename(process.argv[1] ?? "") === "edition.mjs") {
   const [field, name] = process.argv.slice(2);
   const value = edition(name)[field];
   if (typeof value !== "string") throw new Error(`usage: node scripts/edition.mjs <${Object.keys(edition()).join("|")}> [edition]`);
