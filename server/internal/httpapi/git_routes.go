@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,12 +27,9 @@ type GitConnectionView struct {
 	InstallationID          *int64            `json:"installation_id"`
 	CreatedAt               time.Time         `json:"created_at"`
 	Permissions             map[string]string `json:"permissions"`
-	NeedsPermissionApproval bool              `json:"needs_permission_approval" doc:"App installation lacks checks or actions"`
+	NeedsPermissionApproval bool              `json:"needs_permission_approval" doc:"App installation lacks a permission the App manifest asks for"`
 	InstallationSettingsURL *string           `json:"installation_settings_url"`
 }
-
-// approvalPermissions are the App permissions added after v1 that an installation must approve.
-var approvalPermissions = []string{"checks", "actions"}
 
 func connectionView(c store.GitConnection) GitConnectionView {
 	v := GitConnectionView{ID: c.ID, Name: c.Name, Provider: c.Provider, Kind: c.Kind, Login: c.Login,
@@ -43,10 +39,20 @@ func connectionView(c store.GitConnection) GitConnectionView {
 	}
 	if c.Kind == "app" && c.InstallationID != nil {
 		// An empty snapshot (never read, or {}) also lacks them: the card must offer approve + refresh.
-		v.NeedsPermissionApproval = slices.ContainsFunc(approvalPermissions, func(p string) bool { return c.Permissions[p] == "" })
+		v.NeedsPermissionApproval = lacksAppPermission(c.Permissions)
 		v.InstallationSettingsURL = ptr(installationSettingsURL(c))
 	}
 	return v
+}
+
+// lacksAppPermission reports whether the installation misses a permission the manifest asks for.
+func lacksAppPermission(granted map[string]string) bool {
+	for p := range appPermissions {
+		if granted[p] == "" {
+			return true
+		}
+	}
+	return false
 }
 
 func installationSettingsURL(c store.GitConnection) string {

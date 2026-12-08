@@ -31,7 +31,7 @@ const (
 	ScopeFull     Scope = iota // console-side merge queue, PRs, merges
 	ScopeRead                  // prepare/status jobs
 	ScopePush                  // push jobs: contents and workflows write
-	ScopeEmployee              // lead/member sessions: push branches (workflows too), open PRs and issues, read checks
+	ScopeEmployee              // lead/member sessions: every permission the installation grants, on the one repository
 )
 
 // ErrNoRepo means the project has no GitHub repository with a connection.
@@ -370,12 +370,9 @@ func request(r Repo, scope Scope) github.TokenRequest {
 		}
 	case ScopePush:
 		req.Permissions = map[string]string{"contents": "write", "workflows": "write", "metadata": "read"}
-	case ScopeEmployee:
-		req.Permissions = map[string]string{"contents": "write", "workflows": "write", "pull_requests": "write", "issues": "write", "actions": "write", "metadata": "read"}
-		if r.HasChecks() {
-			req.Permissions["checks"] = "read"
-		}
 	}
+	// ScopeFull and ScopeEmployee send no permissions: GitHub grants all the installation has
+	// (the user's call: employees get what the installation grants, narrowed to the repository).
 	return req
 }
 

@@ -418,7 +418,7 @@ PR 不在资料库里：它的状态在 `ThreadView.repos[].pr_*` 上，由平�
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/git/connections` | v1；`GitConnectionView` 加 `permissions`、`needs_permission_approval: bool`（App 连接的权限快照里缺 `checks` 或 `actions`，含从未读取或为 `{}` 的情况）、`installation_settings_url`（GitHub 页“在 GitHub 上调整仓库”链接） |
+| GET | `/api/git/connections` | v1；`GitConnectionView` 加 `permissions`、`needs_permission_approval: bool`（App 连接的权限快照里缺 manifest 申请的任一权限，含从未读取或为 `{}` 的情况）、`installation_settings_url`（GitHub 页“在 GitHub 上调整仓库”链接） |
 | POST | `/api/git/connections` | v1（粘贴 PAT）；网页目前没有新建 PAT 连接的表单（“连接 GitHub”只走 GitHub App 安装），PAT 连接只能经这个接口建。注意：PAT 连接的 PAT 会原样交给项目里的每个 AI 会话（组长和成员）用于 git/gh，请用只授权到项目仓库、设了过期时间的 fine-grained PAT；要更严格的隔离用 GitHub App 连接（会话只拿收窄过的短期令牌）。网页在 PAT 连接卡片和项目选仓库处显示同样的警告（#55 M4） |
 | DELETE | `/api/git/connections/{id}` | v1 |
 | GET | `/api/git/github-app` | v1；加 `permissions`、`webhook_active` |
@@ -521,7 +521,7 @@ SshAuditView = {id, created_at, project_id, thread_id, session_id, employee_id, 
 | POST | `/api/admin/users/{id}/password-reset` | 新；→ `{temp_password}`（一次性显示，用户登录后必须修改） |
 | PUT | `/api/admin/commands` | `{commands}` 整体替换平台内置命令（`at_settings.composer_commands`，校验同岗位命令，两种方式都可以）。审计 `builtin_commands_change` |
 | GET / PUT | `/api/admin/settings` | v1 的 `{registration_open, default_max_nodes}` + `max_running_threads`（“每人最多同时运行的讨论串”，默认 3）、`delivery_default`、`office_default`、`node_release` |
-| POST | `/api/admin/github-app/manifest` | v1；manifest 增加 `checks: read, statuses: read, actions: write`，webhook active |
+| POST | `/api/admin/github-app/manifest` | v1；manifest 权限为 `contents: write, pull_requests: write, issues: write, workflows: write, actions: write, checks: read, statuses: read, metadata: read`，webhook active |
 | DELETE | `/api/admin/github-app` | 删除平台 App 配置并清掉安装令牌缓存 |
 | GET | `/api/admin/audit?user=&action=&cursor=` | 新；审计日志 |
 | GET | `/api/admin/plugins` | → `{plugins: Plugin[]}`：所有内置插件（含停用的） |
