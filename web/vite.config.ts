@@ -1,7 +1,7 @@
 import path from "node:path";
 import vue from "@vitejs/plugin-vue";
 import vueJsx from "@vitejs/plugin-vue-jsx";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import Components, { type ComponentResolver } from "unplugin-vue-components/vite";
 import { defineConfig } from "vitest/config";
 
@@ -39,7 +39,11 @@ export default defineConfig({
   ],
   resolve: { alias: { "@": path.resolve(__dirname, "src") } },
   // Each build gets its own id: the query cache on disk (api/persistCache.ts) of another build is dropped.
-  define: { __BUILD_ID__: JSON.stringify(process.env.BUILD_ID || Date.now().toString(36)) },
+  // The repository's one version (VERSION, scripts/version.mjs) is the bundled web app's version.
+  define: {
+    __BUILD_ID__: JSON.stringify(process.env.BUILD_ID || Date.now().toString(36)),
+    __APP_VERSION__: JSON.stringify(readFileSync(path.resolve(__dirname, "../VERSION"), "utf8").trim()),
+  },
   build: {
     outDir: path.resolve(__dirname, "dist"),
     emptyOutDir: true,

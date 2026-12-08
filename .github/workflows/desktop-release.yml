@@ -4,7 +4,7 @@
 #     uploaded as workflow artifacts (Actions → the run → Artifacts).
 #   - Called by release.yml (a v<version> tag, or a push to main whose VERSION has no release yet): the
 #     same builds; release.yml attaches the installers and the latest*.yml files electron-updater reads
-#     to the GitHub Release v<version>. Release: edit VERSION, `node scripts/version.mjs set`, commit,
+#     to the GitHub Release v<version>. Release: `node scripts/version.mjs set <version>` (writes VERSION and syncs every package), commit,
 #     tag v<version> (release.yml says more).
 #
 # Secrets (Settings → Secrets and variables → Actions). All optional: without them the

@@ -12,6 +12,7 @@ cd web && npm test && npm run typecheck && npm run lint && npm run build
 cd protocol && npm test && npm run check:examples && npm run typecheck
 cd desktop && npm ci && npm run typecheck && npm test && npm run build   # desktop shell; npm run dist:dir to package
 cd mobile && npm ci && npm test && npm run sync                         # mobile shell (www/ + native projects)
+node scripts/version.mjs set 2.2.0           # one repo version: VERSION → every package.json/lock, capacitor UA, DAEMON_VERSION (`check` in CI)
 make gen-protocol                            # schemas → message.json, bundle, TS types, Go types (Go in docker)
 docker run --rm -e GOFLAGS=-mod=mod -v "$PWD:/src" -v agent-teams-gomod:/go/pkg/mod -w /src/server golang:1.26 \
   go run ./cmd/atctl openapi > web/src/api/openapi.json   # after any API change (TestOpenAPIUpToDate)

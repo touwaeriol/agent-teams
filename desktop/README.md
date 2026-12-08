@@ -144,8 +144,7 @@ Windows 安装包是 NSIS 向导式（中文界面）：安装时可以改安装
 发一个新版本：
 
 ```bash
-echo 2.1.0 > VERSION
-node scripts/version.mjs set   # 把 VERSION 同步到各 package.json
+node scripts/version.mjs set 2.1.0   # 写 VERSION，同步 web/desktop/mobile/node/protocol 的 package.json、lock、App UA、DAEMON_VERSION
 git commit -am "release: 2.1.0"
 git tag v2.1.0 && git push && git push origin v2.1.0
 ```

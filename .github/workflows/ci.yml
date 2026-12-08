@@ -32,6 +32,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      # One version for the repo: every package.json, lock, capacitor UA and DAEMON_VERSION match VERSION.
+      - run: node scripts/version.mjs check
+      - run: node --test scripts/version.test.mjs
       - run: make test-protocol
 
   node:

@@ -10,7 +10,7 @@
 #     check); release.yml attaches both to the GitHub Release v<version>. Its versionCode comes from
 #     VERSION alone, major*1000000 + minor*1000 + patch (2.1.0 → 2001000), so it does not depend on
 #     which workflow builds it.
-#     Release: see release.yml (edit VERSION, `node scripts/version.mjs set`, commit, tag v<version>).
+#     Release: see release.yml (`node scripts/version.mjs set <version>`, commit, tag v<version>).
 #
 # Secrets (Settings → Secrets and variables → Actions), TestFlight:
 #   APPLE_TEAM_ID            10-character team ID
@@ -171,7 +171,7 @@ jobs:
       - name: Archive
         working-directory: mobile/ios/App
         run: |
-          version=$(node -p 'require("../../package.json").version')
+          version=$(cat ../../../VERSION)
           xcodebuild -project App.xcodeproj -scheme App -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
             MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" archive
@@ -193,7 +193,7 @@ jobs:
             -exportOptionsPlist "$plist" -exportPath "$RUNNER_TEMP/export" \
             -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_API_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_API_ISSUER_ID"
-          echo "Uploaded $(node -p 'require("../../package.json").version') ($GITHUB_RUN_NUMBER); it shows in TestFlight once App Store Connect has processed it." >> "$GITHUB_STEP_SUMMARY"
+          echo "Uploaded $(cat ../../../VERSION) ($GITHUB_RUN_NUMBER); it shows in TestFlight once App Store Connect has processed it." >> "$GITHUB_STEP_SUMMARY"
       - name: Remove keychain and key
         if: always()
         run: |

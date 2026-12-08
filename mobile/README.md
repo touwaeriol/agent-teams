@@ -58,8 +58,7 @@ npm run ios           # 打开 Xcode
 发版：桌面端、iOS 和安卓共用仓库根 `VERSION` 里的版本号，一个标签 `v<版本>` 同时发三端：
 
 ```bash
-echo 2.1.0 > VERSION
-node scripts/version.mjs set   # 把 VERSION 同步到各 package.json
+node scripts/version.mjs set 2.1.0   # 写 VERSION，同步 web/desktop/mobile/node/protocol 的 package.json、lock、App UA、DAEMON_VERSION
 git commit -am "release: 2.1.0"
 git tag v2.1.0 && git push && git push origin v2.1.0
 ```
@@ -101,7 +100,7 @@ pw=$(node -e 'console.log(require("crypto").randomBytes(24).toString("base64url"
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PW="$pw" -v "$PWD:/out" eclipse-temurin:21-jdk \
   keytool -genkeypair -storetype PKCS12 -keystore /out/agent-teams-release.p12 -alias agentteams \
     -keyalg RSA -keysize 4096 -validity 10000 -storepass:env PW -dname "CN=Agent Teams"
-base64 -w0 agent-teams-release.p12 > agent-teams-release.p12.b64
+openssl base64 -A -in agent-teams-release.p12 -out agent-teams-release.p12.b64
 gh secret set ANDROID_KEYSTORE_BASE64 -R touwaeriol/agent-teams < agent-teams-release.p12.b64
 printf '%s' "$pw" | gh secret set ANDROID_KEYSTORE_PASSWORD -R touwaeriol/agent-teams
 echo "密码：$pw"   # 和 agent-teams-release.p12 一起离线备份，然后删掉 .b64

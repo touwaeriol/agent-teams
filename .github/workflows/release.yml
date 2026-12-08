@@ -4,7 +4,7 @@
 #     v<version> is then created on that commit, so merging a version bump publishes it).
 #   - Run workflow on the Actions page: the same, and it also re-uploads the files of an existing
 #     release (gh release upload --clobber), e.g. after a failed or replaced build.
-#   Release: edit VERSION, `node scripts/version.mjs set`, commit, `git tag v2.1.0 && git push && git push origin v2.1.0`.
+#   Release: `node scripts/version.mjs set <version>` (writes VERSION and syncs every package), commit, `git tag v2.1.0 && git push && git push origin v2.1.0`.
 #
 # It calls desktop-release.yml (Mac / Windows installers, latest*.yml) and mobile.yml (TestFlight, signed
 # Android APK + latest-android.json), which only build and upload artifacts, then publishes them all as

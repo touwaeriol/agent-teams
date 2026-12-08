@@ -7,6 +7,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import type { PlatformToolSpec } from "../protocol.js";
 import { randomSecret } from "../util/ids.js";
 import type { Logger } from "../util/log.js";
+import { DAEMON_VERSION } from "../version.js";
 import type { ToolInvoker } from "./sdk-server.js";
 
 interface Route {
@@ -87,7 +88,7 @@ export class LoopbackToolHost {
 }
 
 function buildMcpServer(route: Route): Server {
-  const server = new Server({ name: "platform", version: "2.0.0" }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "platform", version: DAEMON_VERSION }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: route.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema as { type: "object" } })),
   }));
