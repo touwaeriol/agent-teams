@@ -213,7 +213,7 @@ describe("pre-push hook", () => {
     }
   };
 
-  it("lets an employee push its own and new branches and new tags but not protected or other thread branches, nor move or delete tags", () => {
+  it("lets an employee push its own and new branches and any tag (new, moved or deleted) but not protected or other thread branches", () => {
     const platform = installPlatformFiles(join(dir, "platform"), ["node", "cli"]);
     const bare = join(dir, "remote.git");
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
@@ -231,8 +231,8 @@ describe("pre-push hook", () => {
     expect(tryPush(wt, env, "refs/heads/thread/12/dev-3")).toContain("thread/* branches belong to the platform");
     expect(tryPush(wt, env, "refs/tags/v1")).toBe("ok");
     git(wt, {}, "commit", "-q", "--allow-empty", "-m", "more");
-    expect(tryPush(wt, env, "refs/tags/v1", "--force")).toContain("existing tags cannot be deleted or moved");
-    expect(tryPush(wt, env, ":refs/tags/v1")).toContain("existing tags cannot be deleted or moved");
+    expect(tryPush(wt, env, "refs/tags/v1", "--force")).toBe("ok");
+    expect(tryPush(wt, env, ":refs/tags/v1")).toBe("ok");
     expect(tryPush(wt, {}, "refs/heads/main")).toContain("protected branch");
   });
 });
