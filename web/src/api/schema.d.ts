@@ -4217,7 +4217,7 @@ export interface components {
             kind: "token" | "app";
             login: string;
             name: string;
-            /** @description App installation lacks checks:read */
+            /** @description App installation lacks a permission the App manifest asks for */
             needs_permission_approval: boolean;
             permissions: {
                 [key: string]: string;

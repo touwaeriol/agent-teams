@@ -73,7 +73,7 @@ func TestGitHubAppFlow(t *testing.T) {
 	}
 	admin.must(200, "POST", "/api/admin/github-app/manifest", map[string]string{"organization": "acme"}, &form)
 	if !strings.HasPrefix(form.Action, "https://github.com/organizations/acme/settings/apps/new?state=") ||
-		!strings.Contains(form.Manifest, `"checks":"read"`) || !strings.Contains(form.Manifest, "http://console.test/api/git/github-app/created") {
+		!strings.Contains(form.Manifest, `"checks":"read"`) || !strings.Contains(form.Manifest, `"actions":"write"`) || !strings.Contains(form.Manifest, `"issues":"write"`) || !strings.Contains(form.Manifest, "http://console.test/api/git/github-app/created") {
 		t.Fatalf("manifest %+v", form)
 	}
 	state := mustURL(form.Action).Query().Get("state")
@@ -165,12 +165,13 @@ func postWebhook(t *testing.T, h *harness, event, body, secret string) *http.Res
 	return resp
 }
 
-func TestConnectionViewNeedsApprovalWithoutChecks(t *testing.T) {
+func TestConnectionViewNeedsApprovalWhenLackingAppPermission(t *testing.T) {
 	inst := int64(7)
 	for _, tc := range []struct {
 		perms map[string]string
 		want  bool
-	}{{nil, true}, {map[string]string{}, true}, {map[string]string{"contents": "write"}, true}, {map[string]string{"checks": "read"}, false}} {
+	}{{nil, true}, {map[string]string{}, true}, {map[string]string{"contents": "write"}, true}, {map[string]string{"checks": "read", "actions": "write"}, true},
+		{appPermissions, false}} {
 		v := connectionView(store.GitConnection{Kind: "app", InstallationID: &inst, Permissions: tc.perms})
 		if v.NeedsPermissionApproval != tc.want {
 			t.Fatalf("perms %v: needs approval = %v", tc.perms, v.NeedsPermissionApproval)
