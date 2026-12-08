@@ -53,7 +53,7 @@ npm run ios           # 打开 Xcode
 
 ## CI、签名与 TestFlight
 
-`.github/workflows/mobile.yml`：每次改动 mobile/ 或 clients/ 都构建安卓 debug APK 和 iOS 模拟器版；打标签 `mobile-v<版本>`（等于 package.json 的 version）或在 Actions 页手动 Run workflow 时，在 GitHub 的 macOS 机器上打 Release 包、用 Apple Distribution 签名并上传 TestFlight，build 号 = 这个工作流的运行序号。不需要本地 Mac。
+`.github/workflows/mobile.yml`：每次改动 mobile/ 或 clients/ 都构建安卓 debug APK 和 iOS 模拟器版；打标签 `v<版本>`（等于仓库根目录 `VERSION`；改版本用 `node scripts/version.mjs set <版本>`，同时发桌面、iOS、安卓）或在 Actions 页手动 Run workflow 时，在 GitHub 的 macOS 机器上打 Release 包、用 Apple Distribution 签名并上传 TestFlight，build 号 = 这个工作流的运行序号。不需要本地 Mac。
 
 需要的 Secrets（macOS 公证也用前四个）：
 

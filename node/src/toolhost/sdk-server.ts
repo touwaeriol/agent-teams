@@ -1,5 +1,6 @@
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import type { PlatformToolSpec } from "../protocol.js";
+import { DAEMON_VERSION } from "../version.js";
 import type { McpToolResult } from "./broker.js";
 import { zodShape } from "./schema.js";
 
@@ -14,5 +15,5 @@ export function platformSdkServer(specs: PlatformToolSpec[], invoke: ToolInvoker
   const tools = specs.map((spec) =>
     tool(spec.name, spec.description, zodShape(spec.input_schema), (args) => invoke(spec.name, args as Record<string, unknown>), { alwaysLoad: true }),
   );
-  return createSdkMcpServer({ name: PLATFORM_SERVER, version: "2.0.0", tools, alwaysLoad: true, timeout: DAY_MS });
+  return createSdkMcpServer({ name: PLATFORM_SERVER, version: DAEMON_VERSION, tools, alwaysLoad: true, timeout: DAY_MS });
 }

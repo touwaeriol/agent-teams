@@ -142,16 +142,15 @@ Windows 安装包是 NSIS 向导式（中文界面）：安装时可以改安装
 - 推送 `desktop-v<版本号>` 的 tag：同样打包，然后建 GitHub Release，上传 dmg、zip、exe、blockmap 和 `latest.yml` / `latest-mac.yml`。
 - 推到 main 时，如果 `desktop/package.json` 的版本还没有发布过：同样建 Release（tag `desktop-v<版本号>` 打在那个提交上）。所以 PR 里改了版本号，合并就会发布。
 
-发一个新版本：
+发一个新版本：整个仓库共用一个版本号（根目录 `VERSION`），桌面端、iOS、安卓一起发。改 VERSION → `node scripts/version.mjs set <版本>` 同步到各处 → 打 `v<版本>` 标签：
 
 ```bash
-cd desktop
-npm version 0.2.0 --no-git-tag-version   # 改 package.json 和 package-lock.json 里的版本号
-git commit -am "desktop: 0.2.0"
-git tag desktop-v0.2.0 && git push && git push origin desktop-v0.2.0
+node scripts/version.mjs set 2.2.0   # 写 VERSION，同步 desktop/mobile/web/node/protocol 的 package.json、lock 等
+git commit -am "version 2.2.0"
+git tag v2.2.0 && git push && git push origin v2.2.0
 ```
 
-tag 必须和 package.json 的版本号一致（workflow 会检查）。产物文件名不带空格（`agent-teams-<版本>-mac-<arch>.dmg/zip`、`agent-teams-setup-<版本>-x64.exe`）：GitHub 上传时会把空格换成点，`latest*.yml` 里的文件名就对不上了，electron-updater 会下载到 404，所以不要改回 `${productName}`。签名用的 secrets 列在 workflow 文件头部的注释里，都是可选的。
+tag 必须和 VERSION 一致。产物文件名不带空格（`agent-teams-<版本>-mac-<arch>.dmg/zip`、`agent-teams-setup-<版本>-x64.exe`）：GitHub 上传时会把空格换成点，`latest*.yml` 里的文件名就对不上了，electron-updater 会下载到 404，所以不要改回 `${productName}`。签名用的 secrets 列在 workflow 文件头部的注释里，都是可选的。
 
 ## 自动更新
 
