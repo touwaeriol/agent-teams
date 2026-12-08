@@ -16,8 +16,8 @@ input:focus { outline: 2px solid #7aa8ff; outline-offset: 1px; }
 button { font: inherit; font-size: 14px; padding: 9px 20px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
 button:hover { background: var(--accent-hover); }
 button:disabled { opacity: 0.6; cursor: default; }
-button.link { background: none; color: #4f7de0; padding: 4px 0; }
-button.link:hover { text-decoration: underline; background: none; }
+button.link, a.link { background: none; color: #4f7de0; padding: 4px 0; text-decoration: none; }
+button.link:hover, a.link:hover { text-decoration: underline; background: none; }
 .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
 .row .grow { flex: 1; text-align: left; }
 .msg { font-size: 13px; line-height: 1.5; margin: 10px 0 0; min-height: 1em; }
