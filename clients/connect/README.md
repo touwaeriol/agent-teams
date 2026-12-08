@@ -26,7 +26,7 @@
 | `getInfo()` | `{ version, webVersion?, updates, status? }`，`webVersion` 是手机包内置网页的版本（SPA 启动时用 `setWebVersion` 报给宿主），`status` 是后台下载的当前状态（同 `onUpdateStatus`），`updates` = `auto`（桌面：自己下载安装）/ `notify`（没签名的 Mac 包：提示并给下载链接）/ `android`（安卓：检查更新后下载 APK，校验后“立即安装”交给系统安装器，见 `mobile/README.md`）/ `store`（iOS：App Store / TestFlight 更新，只显示版本号）/ `none`（开发版） |
 | `getSettings()` / `setSettings(s)` | 客户端设置，目前只有 `{ autoUpdate }`（默认开） |
 | `checkForUpdates()` | `{ state: "latest", version }`、`{ state: "available", version, url?, downloading?, downloaded? }` 或 `{ state: "error", message }` |
-| `installUpdate()`（桌面、安卓） | 桌面：已下载的新版本立即重启安装；安卓：打开系统安装器（没有“安装未知应用”授权时先去系统设置） |
+| `installUpdate()`（桌面、安卓） | 桌面：已下载的新版本立即重启安装；安卓：打开系统安装器（没有“安装未知应用”授权时先去系统设置；仍不授权就推 `{ state: "downloaded", needsPermission: true }`，设置页提示去授权） |
 | `onUpdateStatus(fn)`（桌面、安卓，可选） | 后台下载的状态推送：`{ state: "idle" }`、`{ state: "downloading", version, progress?: { percent, done, total, speed? } }`、`{ state: "downloaded", version }`、`{ state: "failed", version, message }`（`desktop/src/updateState.ts`） |
 | `openExternal(url)` | 用系统浏览器打开（下载新版本） |
 | `showSettings(opts?)` | 打开客户端设置页；`{ check: true }` 打开后立刻检查更新 |
