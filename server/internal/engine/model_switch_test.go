@@ -22,6 +22,7 @@ import (
 // leadModel is GET /api/conversations/{cid}/model (the parts a switch shows).
 type leadModel struct {
 	Runtime, Model, Override string
+	Effort, Source           string
 	Pinned                   bool
 	Agent                    struct{ ID, Runtime, Model string }
 	SwitchPending            *struct{ Agent, Runtime, Model string } `json:"switch_pending"`
@@ -154,7 +155,7 @@ func jsonl(entries ...map[string]any) []byte {
 
 // TestLeadSwitchSameRuntime (#143): the lead switches its model on the same runtime: the running
 // session gets session.set_mode with a request_id, the answer puts the model_switched card in the
-// chat; a role save keeps the switch; a later fresh session runs on the role's default again.
+// chat; a role save keeps the switch; a later fresh session still runs it (#151: kept until the next switch).
 func TestLeadSwitchSameRuntime(t *testing.T) {
 	tm := switchTeam(t, "session_controls")
 	th, lead := tm.openThread(t, "Same", nil)
@@ -207,7 +208,7 @@ func TestLeadSwitchSameRuntime(t *testing.T) {
 		t.Fatalf("after a role save %+v", v)
 	}
 
-	// The session ends for good (not resumable): the next one is the role's default again.
+	// The session ends for good (not resumable): the next one keeps the switch.
 	emp := tm.employee(t, &th.ID, "lead")
 	tm.inTx(t, func(tx *core.Tx) error {
 		s, err := core.LiveSession(tm.w.ctx, tx, emp.ID)
@@ -219,13 +220,13 @@ func TestLeadSwitchSameRuntime(t *testing.T) {
 	tm.thread = th
 	tm.say("继续")
 	_, open := expectOpen(t, tm.w, tm.n, emp.Name)
-	if open.Claude == nil || open.Claude.Model != "claude-new" {
+	if open.Claude == nil || open.Claude.Model != "claude-sonnet-5-5" {
 		t.Fatalf("fresh session %+v", open.Claude)
 	}
 	v = leadModel{}
 	tm.b.must(200, "GET", path, nil, &v)
-	if v.Pinned || v.Override != "" {
-		t.Fatalf("switch kept past its session %+v", v)
+	if !v.Pinned || v.Override != "claude-sonnet-5-5" {
+		t.Fatalf("switch lost with its session %+v", v)
 	}
 }
 
@@ -445,6 +446,7 @@ func TestNewLeadAgent(t *testing.T) {
 	var p struct{ ID string }
 	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "q2", "coordinator_agent": "codex"}, &p)
 	tm.projectID = p.ID
+	tm.coordinatorConv(t) // the coordinator starts on the project's coordinator_pick
 	if e := tm.employee(t, nil, "coordinator"); e.PinAgent == nil || e.PinAgent.ID != "codex" || e.PinAgent.Session != "" {
 		t.Fatalf("new coordinator pin %+v", e.PinAgent)
 	}
@@ -483,9 +485,9 @@ func (tm *team) closeLive(t *testing.T, e core.Employee, reason string) {
 	})
 }
 
-// TestSwitchSurvivesRecovery: a switch lasts its session also when that session is rebuilt
-// (resume_failed, its node removed); once the session ends for good the lead goes back to the
-// role's first agent on its node, and after a reset a resume across runtimes becomes a recap.
+// TestSwitchSurvivesRecovery: a switch outlasts its session, rebuilt (resume_failed, its node
+// removed) or ended for good (#151); after a reset (the project's lead_pick: auto) the lead goes
+// back to its role's enabled agent and a resume across runtimes becomes a recap.
 func TestSwitchSurvivesRecovery(t *testing.T) {
 	tm := switchTeam(t, "session_controls")
 	th, lead := tm.openThread(t, "Recover", nil)
@@ -517,22 +519,20 @@ func TestSwitchSurvivesRecovery(t *testing.T) {
 		t.Fatalf("switch lost in a recovery %+v", v)
 	}
 
-	// Ended for good: back on Claude, on the same node (the lead has a worktree there: stay).
+	// Ended for good: still Codex.
 	tm.closeLive(t, emp, "context_clear")
 	tm.say("重新开始")
 	_, open = expectOpen(t, tm.w, tm.n, name)
-	if open.Claude == nil || open.Claude.Model != "claude-role" || open.Resume != nil {
-		t.Fatalf("after the switch ended %+v %+v", open.Codex, open.Resume)
+	if open.Codex == nil || open.Codex.Model != "gpt-5.5" || open.Resume != nil {
+		t.Fatalf("after the session ended %+v %+v", open.Claude, open.Resume)
 	}
 	v = leadModel{}
 	tm.b.must(200, "GET", path, nil, &v)
-	if v.Pinned || v.Agent.ID != "claude" {
+	if !v.Pinned || v.Agent.ID != "codex" {
 		t.Fatalf("view after the end %+v", v)
 	}
 
 	// A reset without a session: the next one goes back to Claude, its Codex resume a recap.
-	tm.b.must(200, "PUT", path, map[string]any{"scope": "lead", "agent": "codex", "model": "", "when": "now"}, nil)
-	expectOpen(t, tm.w, tm.n, name)
 	tm.closeLive(t, emp, "node_closed")
 	tm.b.must(200, "PUT", path, map[string]any{"scope": "lead", "reset": true, "model": ""}, nil)
 	tm.say("回到默认")

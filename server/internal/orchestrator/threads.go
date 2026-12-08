@@ -107,7 +107,7 @@ func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req Thread
 	if _, err := core.InstantiateThread(ctx, tx, t, o.hairFor); err != nil {
 		return t, err
 	}
-	if err := o.pinLead(ctx, tx, t, req.Lead); err != nil {
+	if err := o.pinLead(ctx, tx, t, req.Lead, p.LeadPick); err != nil {
 		return t, err
 	}
 	if req.Solo != nil && (req.SoloMode != "" || req.SoloEffort != "") {
@@ -119,16 +119,22 @@ func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req Thread
 	return t, tx.EmitThread(ctx, t.ID)
 }
 
-// pinLead gives the new thread's lead the agent and model chosen for its first session.
-func (o *Orchestrator) pinLead(ctx context.Context, tx *core.Tx, t core.Thread, c AgentChoice) error {
-	if !c.Set() {
+// pinLead gives the new thread's lead the agent and model chosen for it, else the project's
+// lead_pick (auto: no pin, the role's enabled agents by load); the pick's effort unless the choice
+// names one.
+func (o *Orchestrator) pinLead(ctx context.Context, tx *core.Tx, t core.Thread, c AgentChoice, pick store.AgentPick) error {
+	if !c.Set() && pick.Agent == "" {
 		return nil
 	}
 	lead, err := core.Lead(ctx, tx, t.ID)
-	if err != nil {
+	if err != nil || lead.Spec.Solo {
 		return err
 	}
-	return PinNew(ctx, tx, lead, c)
+	if c.Set() {
+		c.Effort = firstNonEmpty(c.Effort, pick.Effort)
+		return PinNew(ctx, tx, lead, c)
+	}
+	return pinPick(ctx, tx, lead, choiceOf(pick))
 }
 
 // focusThread records open_thread's repositories and explicit bases and names them in the brief.
@@ -788,6 +794,9 @@ func (o *Orchestrator) ensureCoordinatorTx(ctx context.Context, tx *core.Tx, use
 		return core.Employee{}, "", err
 	}
 	emp, err := core.Coordinator(ctx, tx, projectID)
+	if err == nil && emp.PinAgent == nil {
+		err = o.pinCoordinator(ctx, tx, &emp) // one from before coordinator_pick (#151)
+	}
 	if !errors.Is(err, core.ErrNotFound) {
 		return emp, conv, err
 	}
@@ -804,7 +813,23 @@ func (o *Orchestrator) ensureCoordinatorTx(ctx context.Context, tx *core.Tx, use
 	}
 	emp, err = core.InsertEmployee(ctx, tx, core.NewEmployee{ProjectID: projectID, Name: "coordinator", Role: role,
 		InstanceNo: 1, Look: role.Look})
+	if err == nil {
+		err = o.pinCoordinator(ctx, tx, &emp)
+	}
 	return emp, conv, err
+}
+
+// pinCoordinator pins the coordinator to its project's coordinator_pick (e is reloaded).
+func (o *Orchestrator) pinCoordinator(ctx context.Context, tx *core.Tx, e *core.Employee) error {
+	p, err := o.project(ctx, tx, e.ProjectID)
+	if err != nil {
+		return err
+	}
+	if err := pinPick(ctx, tx, *e, choiceOf(p.CoordinatorPick)); err != nil {
+		return err
+	}
+	*e, err = core.EmployeeByID(ctx, tx, e.ID)
+	return err
 }
 
 // MemberRoles lists the project owner's member role templates that thread t may spawn (OnlyRoles).

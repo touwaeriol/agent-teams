@@ -237,55 +237,50 @@ func TestMatchRepo(t *testing.T) {
 	}
 }
 
-// TestProjectModelOverrides: the project's models and thread effort override the roles; ”
-// keeps the role's. The coordinator follows coordinator_model (and keeps its role's effort), leads
-// and members thread_model.
-func TestProjectModelOverrides(t *testing.T) {
-	p := store.Project{CoordinatorModel: "claude-coord-y", ThreadModel: "claude-thread-y", ThreadEffort: "high"}
+// TestProjectPickOverrides (#151): the coordinator runs the project's coordinator_pick model and
+// effort; an unpinned lead its role's model and lead_pick's effort; a member its role's model and
+// effort whatever the project says.
+func TestProjectPickOverrides(t *testing.T) {
+	p := store.Project{CoordinatorPick: store.AgentPick{Model: "claude-coord-y", Effort: "max"},
+		LeadPick: store.AgentPick{Agent: "claude", Model: "claude-thread-y", Effort: "high"}}
 	in := open(t, emp("coordinator", "coordinator", store.Role{Model: "role-model", Effort: "low"}), store.Node{})
 	in.project = p
-	c := claudeOptions(in)
-	if c.Model != "claude-coord-y" || c.Effort == nil || *c.Effort != "low" {
+	if c := claudeOptions(in); c.Model != "claude-coord-y" || c.Effort == nil || *c.Effort != "max" {
 		t.Fatalf("coordinator %q %v", c.Model, c.Effort)
 	}
 	in = open(t, emp("member", "dev", store.Role{Model: "role-model", Effort: "low"}), store.Node{})
 	in.project = p
-	d := claudeOptions(in)
-	if d.Model != "claude-thread-y" || d.Effort == nil || *d.Effort != "high" {
+	if d := claudeOptions(in); d.Model != "role-model" || d.Effort == nil || *d.Effort != "low" {
 		t.Fatalf("member %q %v", d.Model, d.Effort)
 	}
-	in.project = store.Project{}
-	d = claudeOptions(in)
-	if d.Model != "role-model" || *d.Effort != "low" {
-		t.Fatalf("role defaults %q %v", d.Model, *d.Effort)
-	}
-	in = open(t, emp("lead", "lead", store.Role{Model: "role-model"}), store.Node{})
+	in = open(t, emp("lead", "lead", store.Role{Model: "role-model", Effort: "low"}), store.Node{})
 	in.project = p
-	if l := claudeOptions(in); l.Model != "claude-thread-y" {
-		t.Fatalf("lead %q", l.Model)
+	if l := claudeOptions(in); l.Model != "role-model" || l.Effort == nil || *l.Effort != "high" {
+		t.Fatalf("lead %q %v", l.Model, l.Effort)
+	}
+	lead := in.emp
+	lead.PinAgent = &core.AgentPin{RoleAgent: store.RoleAgent{ID: "claude", Runtime: "claude"}, Effort: "medium", Session: "s"}
+	if got := effort(lead, p); got != "medium" {
+		t.Fatalf("a pinned lead runs its pin's effort: %q", got)
 	}
 }
 
-// TestFixedModels: the coordinator and leads (Claude, and a Codex lead as far as Model goes) run
-// project → role → built in; /model (at_employees.model) never reaches them.
+// TestFixedModels: the coordinator and leads run their pick or role, then the built-in default;
+// /model (at_employees.model) never reaches them unpinned.
 func TestFixedModels(t *testing.T) {
-	full := store.Project{CoordinatorModel: "coord-m", ThreadModel: "thread-m", ThreadCodexModel: "gpt-project"}
+	full := store.Project{CoordinatorPick: store.AgentPick{Model: "coord-m"}, LeadPick: store.AgentPick{Agent: "claude", Model: "thread-m"}}
 	cases := []struct {
 		name, tier, runtime, roleModel string
 		p                              store.Project
 		want                           string
 	}{
 		{"coordinator project", "coordinator", "claude", "role-m", full, "coord-m"},
-		{"coordinator ignores thread_model", "coordinator", "claude", "role-m", store.Project{ThreadModel: "thread-m"}, "role-m"},
 		{"coordinator role", "coordinator", "claude", "role-m", store.Project{}, "role-m"},
 		{"coordinator built in", "coordinator", "claude", "", store.Project{}, DefaultModel},
-		{"lead project", "lead", "claude", "role-m", full, "thread-m"},
-		{"lead ignores coordinator_model", "lead", "claude", "role-m", store.Project{CoordinatorModel: "coord-m"}, "role-m"},
-		{"lead role", "lead", "claude", "role-m", store.Project{}, "role-m"},
+		{"lead role, not lead_pick", "lead", "claude", "role-m", full, "role-m"},
 		{"lead built in", "lead", "claude", "", store.Project{}, DefaultModel},
-		{"codex lead project", "lead", "codex", "gpt-role", full, "gpt-project"},
-		{"codex lead role", "lead", "codex", "gpt-role", store.Project{ThreadModel: "thread-m"}, "gpt-role"},
-		{"codex lead built in", "lead", "codex", "", store.Project{ThreadModel: "thread-m"}, DefaultCodexModel},
+		{"codex lead role", "lead", "codex", "gpt-role", full, "gpt-role"},
+		{"codex lead built in", "lead", "codex", "", full, DefaultCodexModel},
 	}
 	for _, c := range cases {
 		e := emp(c.tier, c.tier, store.Role{Model: c.roleModel})
@@ -304,35 +299,7 @@ func TestFixedModels(t *testing.T) {
 	}
 }
 
-// TestProjectModelOverride: a project without an override runs the role's model; setting one
-// switches the members of its runtime to it; setting it back to ” returns to the role's model.
-// Codex members follow thread_codex_model only, Claude members thread_model only.
-func TestProjectModelOverride(t *testing.T) {
-	claudeDev := emp("member", "dev", store.Role{Model: "claude-role"})
-	codexDev := emp("member", "dev", store.Role{Model: "gpt-role"})
-	codexDev.Runtime = "codex"
-	steps := []struct {
-		name               string
-		p                  store.Project
-		wantClaude, wantCx string
-	}{
-		{"not set", store.Project{}, "claude-role", "gpt-role"},
-		{"thread_model set", store.Project{ThreadModel: "claude-proj"}, "claude-proj", "gpt-role"},
-		{"thread_codex_model set", store.Project{ThreadCodexModel: "gpt-proj"}, "claude-role", "gpt-proj"},
-		{"both set", store.Project{ThreadModel: "claude-proj", ThreadCodexModel: "gpt-proj"}, "claude-proj", "gpt-proj"},
-		{"back to ''", store.Project{}, "claude-role", "gpt-role"},
-	}
-	for _, s := range steps {
-		if got := core.Model(claudeDev, s.p); got != s.wantClaude {
-			t.Errorf("%s: claude %q, want %q", s.name, got, s.wantClaude)
-		}
-		if got := core.Model(codexDev, s.p); got != s.wantCx {
-			t.Errorf("%s: codex %q, want %q", s.name, got, s.wantCx)
-		}
-	}
-}
-
-// TestModelSteps: every level of a member's fallback order (/model → project → role → built in),
+// TestModelSteps: every level of a member's fallback order (/model → role → built in, no project),
 // one step at a time from the top, for each runtime; a Codex member never ends on a Claude id.
 func TestModelSteps(t *testing.T) {
 	member := func(runtime, picked, roleModel string) core.Employee {
@@ -340,8 +307,8 @@ func TestModelSteps(t *testing.T) {
 		e.Runtime, e.Model = runtime, picked
 		return e
 	}
-	full := store.Project{CoordinatorModel: "coord-m", ThreadModel: "thread-m", ThreadCodexModel: "gpt-project"}
-	claudeOnly := store.Project{ThreadModel: "thread-m"}
+	full := store.Project{CoordinatorPick: store.AgentPick{Model: "coord-m"}, LeadPick: store.AgentPick{Agent: "claude", Model: "thread-m"}}
+	claudeOnly := store.Project{LeadPick: store.AgentPick{Agent: "claude", Model: "thread-m"}}
 	cases := []struct {
 		name                string
 		runtime, picked, rm string
@@ -349,15 +316,13 @@ func TestModelSteps(t *testing.T) {
 		want                string
 	}{
 		{"claude /model", "claude", "picked", "role-m", full, "picked"},
-		{"claude project", "claude", "", "role-m", full, "thread-m"},
+		{"claude no project", "claude", "", "role-m", full, "role-m"},
 		{"claude role", "claude", "", "role-m", store.Project{}, "role-m"},
 		{"claude built in", "claude", "", "", store.Project{}, DefaultModel},
-		{"claude ignores coordinator_model", "claude", "", "", store.Project{CoordinatorModel: "coord-m"}, DefaultModel},
-		{"claude ignores thread_codex_model", "claude", "", "role-m", store.Project{ThreadCodexModel: "gpt-project"}, "role-m"},
+		{"claude ignores coordinator_pick", "claude", "", "", full, DefaultModel},
 		{"codex /model", "codex", "gpt-picked", "gpt-role", full, "gpt-picked"},
-		{"codex project", "codex", "", "gpt-role", full, "gpt-project"},
 		{"codex role", "codex", "", "gpt-role", store.Project{}, "gpt-role"},
-		{"codex ignores thread_model", "codex", "", "gpt-role", claudeOnly, "gpt-role"},
+		{"codex ignores lead_pick", "codex", "", "gpt-role", claudeOnly, "gpt-role"},
 		{"codex built in is empty", "codex", "", "", claudeOnly, DefaultCodexModel},
 	}
 	for _, c := range cases {
@@ -436,11 +401,11 @@ func TestAntigravityOptions(t *testing.T) {
 		t.Fatalf("antigravity lead %+v", a)
 	}
 	e.Spec.Model = "gemini-4-neon-high"
-	if got := core.Model(e, store.Project{ThreadModel: "claude-x", ThreadCodexModel: "gpt-x"}); got != "gemini-4-neon-high" {
+	if got := core.Model(e, store.Project{LeadPick: store.AgentPick{Model: "claude-x"}}); got != "gemini-4-neon-high" {
 		t.Fatalf("antigravity model %q", got)
 	}
 	e.Spec.Model = ""
-	if got := core.Model(e, store.Project{ThreadModel: "claude-x", ThreadCodexModel: "gpt-x"}); got != "" {
+	if got := core.Model(e, store.Project{LeadPick: store.AgentPick{Model: "claude-x"}}); got != "" {
 		t.Fatalf("antigravity built-in model %q", got)
 	}
 }

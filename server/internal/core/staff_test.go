@@ -260,7 +260,7 @@ func TestEmployeeBriefsProjectWide(t *testing.T) {
 }
 
 // TestEmployeeBriefModel: a brief names the agent and model the employee runs (Model): its
-// agent's model, under the project setting, under /model; a copy from before roles had several
+// agent's model, under /model (the project's picks are not a member's); a copy from before roles had several
 // runtimes runs the employee's runtime.
 func TestEmployeeBriefModel(t *testing.T) {
 	w := newStaffWorld(t)
@@ -281,7 +281,7 @@ func TestEmployeeBriefModel(t *testing.T) {
 	}
 	steps := []struct{ sql, want string }{
 		{`UPDATE at_employees SET agent_id = 'fast' WHERE name = 'dev-1'`, "fast sonnet"},
-		{`UPDATE at_projects SET thread_model = 'proj' WHERE id = 'p1'`, "fast proj"},
+		{`UPDATE at_projects SET lead_pick = '{"agent":"fast","model":"proj"}' WHERE id = 'p1'`, "fast sonnet"}, // no project model for members (#151)
 		{`UPDATE at_employees SET model = 'picked' WHERE name = 'dev-1'`, "fast picked"},
 		{`UPDATE at_employees SET runtime = 'codex', model = '', agent_id = '', spec = spec - 'agents' - 'runtimes' - 'runtime' WHERE name = 'dev-1'`, "codex "},
 	}

@@ -173,6 +173,7 @@ var errorMap = []struct {
 	{orchestrator.ErrNoThreadScope, 422, "validation"},
 	{orchestrator.ErrAgentNotInRole, 422, "agent_not_in_role"},
 	{orchestrator.ErrSwitchBusy, 409, "switch_pending"},
+	{orchestrator.ErrCoordinatorReset, 422, "coordinator_reset"},
 	{orchestrator.ErrModelRuntime, 422, "validation"},
 	{orchestrator.ErrNotSession, 409, "not_session"},
 	{orchestrator.ErrControlsBusy, 409, "switch_pending"},

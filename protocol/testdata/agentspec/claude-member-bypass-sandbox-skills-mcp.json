@@ -8,7 +8,6 @@
       "tools": []
     },
     "disallowed_tools": [],
-    "effort": "medium",
     "instructions": "sys",
     "mode": "bypassPermissions",
     "model": "claude-opus-5-5",
@@ -43,7 +42,6 @@
         "Skill",
         "mcp__wiki__*"
       ],
-      "effort": "medium",
       "model": "claude-opus-5-5",
       "permission_mode": "bypassPermissions",
       "protected_refs": [

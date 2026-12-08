@@ -7,23 +7,27 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// Every registered runtime has its project thread model override (and nothing else does).
-func TestThreadModelsCoverRegistry(t *testing.T) {
-	for _, id := range runtimes.IDs() {
-		if threadModels[id] == nil {
-			t.Errorf("threadModels has no entry for %s", id)
+// TestProjectPickModel (#151): only the coordinator takes a project model (coordinator_pick, until
+// it is pinned to it, and only on a runtime that runs it); leads and members take none.
+func TestProjectPickModel(t *testing.T) {
+	spec := store.Role{Agents: []store.RoleAgent{{ID: "cl", Runtime: runtimes.Claude, Model: "role-m", Enabled: true}}}
+	p := store.Project{CoordinatorPick: store.AgentPick{Agent: "cl", Model: "claude-coord"}, LeadPick: store.AgentPick{Agent: "cl", Model: "claude-lead"}}
+	cases := []struct {
+		tier, runtime string
+		want          string
+	}{
+		{"coordinator", runtimes.Claude, "claude-coord"},
+		{"lead", runtimes.Claude, "role-m"},
+		{"member", runtimes.Claude, "role-m"},
+	}
+	for _, c := range cases {
+		if got := Model(Employee{Tier: c.tier, Runtime: c.runtime, Spec: spec}, p); got != c.want {
+			t.Errorf("%s: %q, want %q", c.tier, got, c.want)
 		}
 	}
-	if len(threadModels) != len(runtimes.IDs()) {
-		t.Error("an entry names a runtime the registry does not have")
-	}
-}
-
-// An unknown runtime takes the default runtime's project override instead of panicking.
-func TestProjectModelUnknownRuntime(t *testing.T) {
-	e := Employee{Tier: "member", Runtime: "gemini"}
-	if got := projectModel(e, store.Project{ThreadModel: "m", ThreadCodexModel: "c"}); got != "m" {
-		t.Fatalf("projectModel(unknown) = %q", got)
+	codex := store.Role{Agents: []store.RoleAgent{{ID: "cx", Runtime: runtimes.Codex, Enabled: true}}}
+	if got := Model(Employee{Tier: "coordinator", Runtime: runtimes.Codex, Spec: codex}, p); got != "" {
+		t.Errorf("a Codex coordinator never runs the Claude pick: %q", got)
 	}
 }
 
@@ -34,7 +38,7 @@ func TestTaskModel(t *testing.T) {
 	spec := store.Role{Agents: []store.RoleAgent{{ID: "claude", Runtime: runtimes.Claude, Model: "opus", Enabled: true},
 		{ID: "codex", Runtime: runtimes.Codex, Model: "gpt-role", Enabled: true}}}
 	e := Employee{Tier: "member", Runtime: runtimes.Claude, AgentID: "claude", Model: "picked", Spec: spec}
-	p := store.Project{ThreadModel: "claude-project"}
+	p := store.Project{}
 	cases := []struct {
 		name string
 		bind TaskBinding
@@ -54,7 +58,7 @@ func TestTaskModel(t *testing.T) {
 		}
 	}
 	lead := Employee{Tier: "lead", Runtime: runtimes.Claude, Spec: spec, Bound: TaskBinding{Model: "claude-sonnet-5-5"}}
-	if got := Model(lead, p); got != "claude-project" {
+	if got := Model(lead, p); got != "opus" {
 		t.Errorf("a lead has no task model: %q", got)
 	}
 }

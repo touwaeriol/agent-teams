@@ -228,7 +228,7 @@ Codex 对应：`read_only` 岗位（含默认的组长）`sandbox: read-only, ap
 - 守护进程 `node/src/sessions/registry.ts`：每种运行时一个 `RuntimeAdapter`（安装和登录检测 `detect()` 与要监听的凭证文件 `watchPaths()`、hello 上报、透传/固定环境变量、是否原生加载技能、`createDriver`）。会话管理器只认 `Driver` 接口（start / push / interrupt / setMode / compact / close）。
 - 网页 `web/src/lib/runtimes.ts`：同一张表的展示部分（名称、斜杠命令、内置模型、订阅登录类型）。
 
-岗位可以配多种运行时（`at_roles.runtimes`），每次开新会话在这些运行时的候选节点里按负载分挑（用量 + 每个活跃会话 10 分，低者优先）（shared-members.md §4.3；节点用量的读取在 `orchestrator.usageOf`）。统筹和组长（不含普通会话）例外（#143）：岗位里排第一的启用方案是默认，只要它有可用且不满（有空槽、额度没超阈值）的候选节点，就只在它里面按负载挑，否则才在全部启用方案上按负载挑；续接时只留在原节点、不锁方案（首位方案在原节点可用就回到首位，换了 runtime 时 resume 变成交接摘要）。用户把统筹 / 组长切换到某个方案（`at_employees.pin_agent`，只管当前这一次会话，`orchestrator/switch.go`）时只选这个方案（停用的也行），没有可用节点就等，不会退回旧方案：同 runtime 在跑的会话直接 `set_mode`，跨 runtime 关掉旧会话、向旧节点要会话记录（`session.transcript`，protocol.md §4.12），新会话的第一条消息是转写（超过新模型上下文——按目标模型上报过的窗口，没有才用 runtime 默认——或 2.5 MiB 才先删思考摘要、再把最早的部分换成交接摘要；发 `session.open` 前还会把超过节点 4 MiB 帧上限的首条消息从中间截掉），读不到时退回交接摘要；没有活会话时保存的跨 runtime 切换在下次开会话前同样先读会话记录。会话因故重建（resume 失败、节点被删）时切换保留，正常结束后才回到岗位默认。
+岗位可以配多种运行时（`at_roles.runtimes`），每次开新会话在这些运行时的候选节点里按负载分挑（用量 + 每个活跃会话 10 分，低者优先）（shared-members.md §4.3；节点用量的读取在 `orchestrator.usageOf`）。统筹和组长（不含普通会话，#151）：统筹总是用项目 `coordinator_pick` 选定的方案（存为统筹员工的 `at_employees.pin_agent`）；组长用自己选定的方案（讨论串里切换的，或开讨论串时给的项目 `lead_pick`），没选定（自动）就和成员一样在岗位全部启用方案上纯负载分摊，首位方案不再优先。选定 / 切换（`orchestrator/switch.go`）一直保留到下次切换，只选这个方案（停用的也行），没有可用节点就等，不会退回旧方案：同 runtime 在跑的会话直接 `set_mode`，跨 runtime 关掉旧会话、向旧节点要会话记录（`session.transcript`，protocol.md §4.12），新会话的第一条消息是转写（超过新模型上下文——按目标模型上报过的窗口，没有才用 runtime 默认——或 2.5 MiB 才先删思考摘要、再把最早的部分换成交接摘要；发 `session.open` 前还会把超过节点 4 MiB 帧上限的首条消息从中间截掉），读不到时退回交接摘要；没有活会话时保存的跨 runtime 切换在下次开会话前同样先读会话记录（/model 立刻显示新方案）。会话结束、重建、重开都继续用选定的方案。
 
 加一种运行时：写它的 `Driver` 和 adapter（adapter 的 `detect()` 返回统一的 `RuntimeStatus` 字段，注册后 `node/src/runtime-monitor.ts` 的 `RuntimeMonitor` 就会定时、按文件变化检测它并在 `node.runtimes` 里上报，protocol.md §9.2），协议 `Runtime` 枚举加 id 并加它的 `session.open` 选项块（以及 `hello.runtimes` 的信息结构），三张注册表各加一行。用量上报（`node/src/usage.ts`）目前按运行时各写一份读取（Claude、Codex、Antigravity），加运行时时一并补上。
 
@@ -753,7 +753,7 @@ Go 接管的、在 Python 内存里有副作用的接口，**先写库，再同�
 | R10 | 一个项目的事件写入用 `at_projects.event_seq` 行锁串行化 | 高频状态事件时的写吞吐 | 状态去抖 800 ms、事件插入放在事务最后；P5 压测（单项目 30 员工）若锁等待明显，改为“IDENTITY + 安全窗口重读（`seq > last − 200` 且客户端按 id 去重）” |
 | Q1 | 每个讨论串的成员是否允许跨项目共享节点额度上限？ | — | 先按节点 `max_active_sessions` 全局限制，不分项目 |
 | Q2 | 审查岗是独立会话还是组长兼任？ | — | #119 起平台不审查：组长要审查时起只读 run（定义可以是 `review` 岗） |
-| Q3 | 统筹和组长默认模型、成员默认模型 | 成本 | 默认都用 `claude-opus-5-5`（与 v1 约定一致）；没有模型列表，每个岗位（含统筹和组长）在岗位配置里手填模型，项目可以指定覆盖（data-model.md §2.12）。/model 对成员生效；统筹和组长（#143 起）也能在对话里切换到岗位里配置过的方案和模型，只管当前这一次会话，优先于项目设置 |
+| Q3 | 统筹和组长默认模型、成员默认模型 | 成本 | 默认都用 `claude-opus-5-5`（与 v1 约定一致）；没有模型列表，每个岗位（含统筹和组长）在岗位配置里手填模型，项目可以指定覆盖（data-model.md §2.12）。/model 对成员生效；统筹和组长（#143 起）也能在对话里切换到岗位里配置过的方案和模型；#151 起切换一直保留，统筹的切换就是项目设置 `coordinator_pick`，项目 `lead_pick` 只决定新讨论串组长的起步方案，成员不受项目设置影响 |
 | Q4 | 项目记忆的上限和摘要方式 | 提示长度 | 已定（§6.7）：记忆按文件存，只注入 MEMORY.md（200 行 / 12 KB），细节按需 `memory_read`；超出时提示员工精简 MEMORY.md |
 | Q5 | 办公室布局是全站一个还是每项目可覆盖 | — | 两者都支持：文件提供默认，项目设置可选择/覆盖（`office-layout.md` §7） |
 | Q6 | v1 的库功能（`chat`、`run`、SSH/本地节点、`Agent`/`Sequential` 等） | 范围 | v2 不带；保留在 v1 Python 包里，P6 后从仓库删除 |

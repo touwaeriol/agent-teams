@@ -195,7 +195,7 @@ func modelsJSON(m map[string]string) any {
 type RoleAgent struct {
 	ID      string   `json:"id" required:"false" maxLength:"32" doc:"Unique in the role; given by the server when empty and kept afterwards (employees record the one their session runs: agent_id)"`
 	Runtime string   `json:"runtime" enum:"claude,codex,antigravity"`
-	Model   string   `json:"model" required:"false" doc:"Typed by hand; '' = the project setting (Claude: thread_model, Codex: thread_codex_model), then the built-in default. Below the project setting and, for members, /model"`
+	Model   string   `json:"model" required:"false" doc:"Typed by hand; '' = the built-in default. Below /model (members) and a coordinator's or lead's own pick of the agent (the project's or a switch's model)"`
 	NodeIDs []string `json:"node_ids" required:"false" doc:"Candidate nodes ([] = any of the user's nodes; when every listed node was deleted, any node)"`
 	Enabled bool     `json:"enabled" doc:"Off: kept in the list but never scheduled"`
 }

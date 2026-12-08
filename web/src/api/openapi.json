@@ -427,7 +427,7 @@
         "additionalProperties": false,
         "properties": {
           "agent": {
-            "description": "An agent of the role (its id); '' = automatic (lead only: spread over the role's enabled agents by load)",
+            "description": "An agent of the role (its id, or a runtime: its first agent), disabled ones included; '' (leads only) = auto, the role's enabled agents by load",
             "maxLength": 32,
             "type": "string"
           },
@@ -444,7 +444,7 @@
             "type": "string"
           },
           "model": {
-            "description": "'' = the agent's model; must be empty when agent is ''",
+            "description": "'' = the agent's model, then the built-in default; must be empty with an auto agent",
             "maxLength": 100,
             "type": "string"
           }
@@ -463,7 +463,7 @@
             "type": "string"
           },
           "model": {
-            "description": "The agent's configured model ('' = the project setting, then the built-in default)",
+            "description": "The agent's configured model ('' = the built-in default)",
             "type": "string"
           },
           "runtime": {
@@ -2260,7 +2260,7 @@
         "properties": {
           "agent": {
             "$ref": "#/components/schemas/AgentRef",
-            "description": "The agent the employee runs on (the old one while a switch waits)"
+            "description": "The agent the employee runs on, or opens its next session on (the old one only while switch_pending)"
           },
           "choices": {
             "description": "The role's agents, disabled ones included",
@@ -2273,7 +2273,7 @@
             ]
           },
           "effort": {
-            "description": "The effort the employee runs with ('' = the role's)",
+            "description": "The effort it runs with ('' = the runtime's default)",
             "type": "string"
           },
           "employee": {
@@ -2298,7 +2298,7 @@
             ]
           },
           "model": {
-            "description": "What the employee runs (or opens its next session with): its switch, else project setting → role → built-in default; while a switch to another runtime waits, the old session's",
+            "description": "What the employee runs (or opens its next session with): its switch or pick, else its role's, else the built-in default; while a switch to another runtime waits for the running session, the old session's",
             "type": "string"
           },
           "override": {
@@ -2306,7 +2306,7 @@
             "type": "string"
           },
           "pinned": {
-            "description": "Switched by the user for its current session (else its role's default)",
+            "description": "On a chosen agent (the coordinator always: the project's; a lead: switched in its thread or given the project's lead_pick), else its role's agents by load",
             "type": "boolean"
           },
           "runtime": {
@@ -2324,7 +2324,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Where the choice lives: project (the coordinator: project settings), thread (the lead's pin), auto (the lead by load)",
+            "description": "Where the choice comes from: project (the coordinator: the project's coordinator_pick), thread (a lead with its own choice), auto (a lead on its role's enabled agents by load)",
             "enum": [
               "project",
               "thread",
@@ -2355,11 +2355,11 @@
           "members",
           "agent",
           "pinned",
+          "effort",
+          "source",
           "switch_pending",
           "choices",
-          "override",
-          "effort",
-          "source"
+          "override"
         ],
         "type": "object"
       },
@@ -3082,7 +3082,7 @@
             "$ref": "#/components/schemas/Look"
           },
           "model": {
-            "description": "The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)",
+            "description": "The model the employee's sessions run: /model (members, sessions) or the switch / project pick (coordinator, leads), else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)",
             "type": "string"
           },
           "name": {
@@ -3167,7 +3167,7 @@
             "$ref": "#/components/schemas/Look"
           },
           "model": {
-            "description": "The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)",
+            "description": "The model the employee's sessions run: /model (members, sessions) or the switch / project pick (coordinator, leads), else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)",
             "type": "string"
           },
           "name": {
@@ -6446,6 +6446,27 @@
         },
         "type": "object"
       },
+      "PickInput": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "description": "An agent of the role (its id, or a runtime: its first agent), disabled ones included; '' (leads only) = auto, the role's enabled agents by load",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "effort": {
+            "description": "'' = the role's effort; low | medium | high | xhigh | max",
+            "maxLength": 16,
+            "type": "string"
+          },
+          "model": {
+            "description": "'' = the agent's model, then the built-in default; must be empty with an auto agent",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "PostMessageInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6695,19 +6716,20 @@
             "type": "string"
           },
           "coordinator_agent": {
-            "description": "Agent of the coordinator's first session: an agent of the coordinator role (its id, or a runtime), disabled ones included; its model is the agent's. Not in the role: 422",
+            "deprecated": true,
+            "description": "coordinator_pick.agent",
             "maxLength": 32,
             "type": "string"
           },
           "coordinator_model": {
-            "description": "Model of the coordinator; '' = the coordinator role's model",
+            "deprecated": true,
+            "description": "coordinator_pick.model",
             "maxLength": 100,
-            "type": "string",
-            "deprecated": true
+            "type": "string"
           },
           "coordinator_pick": {
-            "$ref": "#/components/schemas/AgentPick",
-            "description": "The coordinator's agent, model and effort"
+            "$ref": "#/components/schemas/PickInput",
+            "description": "The coordinator's agent, model and effort; agent omitted = the coordinator role's first enabled agent. Not in the role: 422"
           },
           "delivery": {
             "$ref": "#/components/schemas/DeliveryPatch"
@@ -6722,8 +6744,8 @@
             "type": "string"
           },
           "lead_pick": {
-            "$ref": "#/components/schemas/AgentPick",
-            "description": "New threads' lead: agent '' = automatic"
+            "$ref": "#/components/schemas/PickInput",
+            "description": "What new threads' leads start on; omitted = auto"
           },
           "merge_policy": {
             "description": "Default pr",
@@ -6749,16 +6771,16 @@
             ]
           },
           "thread_codex_model": {
-            "description": "Codex model of Codex leads and members; '' = each role's model",
+            "deprecated": true,
+            "description": "lead_pick: the lead role's first Codex agent with this model",
             "maxLength": 100,
-            "type": "string",
-            "deprecated": true
+            "type": "string"
           },
           "thread_model": {
-            "description": "Claude model of Claude leads and members; '' = each role's model",
+            "deprecated": true,
+            "description": "lead_pick: the lead role's first Claude agent with this model",
             "maxLength": 100,
-            "type": "string",
-            "deprecated": true
+            "type": "string"
           },
           "work_mode": {
             "enum": [
@@ -6897,14 +6919,14 @@
             "type": "string"
           },
           "coordinator_model": {
-            "description": "Model of the coordinator; '' = the coordinator role's model",
+            "deprecated": true,
+            "description": "coordinator_pick.model (an agent that runs it)",
             "maxLength": 100,
-            "type": "string",
-            "deprecated": true
+            "type": "string"
           },
           "coordinator_pick": {
-            "$ref": "#/components/schemas/AgentPick",
-            "description": "The coordinator's agent, model and effort"
+            "$ref": "#/components/schemas/PickInput",
+            "description": "Switches the coordinator to it at once, as its model menu does (a running session of the same runtime switches; another runtime takes over with the old transcript after the running turn). Not in the role, or a model its runtime cannot run: 422"
           },
           "delivery": {
             "$ref": "#/components/schemas/DeliveryPatch"
@@ -6919,8 +6941,8 @@
             "type": "string"
           },
           "lead_pick": {
-            "$ref": "#/components/schemas/AgentPick",
-            "description": "New threads' lead: agent '' = automatic"
+            "$ref": "#/components/schemas/PickInput",
+            "description": "What new threads' leads start on (running threads keep theirs)"
           },
           "merge_policy": {
             "enum": [
@@ -6950,22 +6972,22 @@
             "type": "array"
           },
           "thread_codex_model": {
-            "description": "Codex model of Codex leads and members; '' = each role's model",
+            "deprecated": true,
+            "description": "lead_pick: the lead role's first Codex agent with this model ('' = auto when the pick is a Codex agent)",
             "maxLength": 100,
-            "type": "string",
-            "deprecated": true
+            "type": "string"
           },
           "thread_effort": {
-            "description": "'' | low | medium | high | xhigh | max",
+            "deprecated": true,
+            "description": "lead_pick.effort",
             "maxLength": 16,
-            "type": "string",
-            "deprecated": true
+            "type": "string"
           },
           "thread_model": {
-            "description": "Claude model of Claude leads and members; '' = each role's model",
+            "deprecated": true,
+            "description": "lead_pick: the lead role's first Claude agent with this model ('' = auto when the pick is a Claude agent)",
             "maxLength": 100,
-            "type": "string",
-            "deprecated": true
+            "type": "string"
           },
           "work_mode": {
             "enum": [
@@ -7074,7 +7096,7 @@
           },
           "coordinator_pick": {
             "$ref": "#/components/schemas/AgentPick",
-            "description": "The coordinator's agent, model and effort (an agent is always set)"
+            "description": "The coordinator's agent, model and effort (switching it in its conversation changes this)"
           },
           "created_at": {
             "format": "date-time",
@@ -7103,7 +7125,7 @@
           },
           "lead_pick": {
             "$ref": "#/components/schemas/AgentPick",
-            "description": "New threads' lead: agent '' = automatic (by load)"
+            "description": "The agent, model and effort new threads' leads start on (agent '' = auto: the lead role's enabled agents by load)"
           },
           "merge_policy": {
             "description": "How a thread with PRs ends: pr = done once the checks pass, the PRs stay open for a person to merge; auto = merged into the base once the checks pass; manual = the user accepts",
@@ -7207,6 +7229,8 @@
           "delivery",
           "office_layout",
           "icon",
+          "coordinator_pick",
+          "lead_pick",
           "auto_resume",
           "agent_runs_per_thread",
           "workflows_enabled",
@@ -7217,9 +7241,7 @@
           "threads_active",
           "session_status",
           "created_at",
-          "updated_at",
-          "coordinator_pick",
-          "lead_pick"
+          "updated_at"
         ],
         "type": "object"
       },
@@ -8057,7 +8079,7 @@
             "type": "string"
           },
           "model": {
-            "description": "Typed by hand; '' = the project setting (Claude: thread_model, Codex: thread_codex_model), then the built-in default. Below the project setting and, for members, /model",
+            "description": "Typed by hand; '' = the built-in default. Below /model (members) and a coordinator's or lead's own pick of the agent (the project's or a switch's model)",
             "type": "string"
           },
           "node_ids": {
@@ -9561,14 +9583,14 @@
             "type": "string"
           },
           "effort": {
-            "description": "'' | low | medium | high | xhigh | max; omitted = unchanged",
+            "description": "Lead scope: the effort ('' = the role's); omitted keeps the current one",
             "enum": [
-              "",
               "low",
               "medium",
               "high",
               "xhigh",
-              "max"
+              "max",
+              ""
             ],
             "type": "string"
           },
@@ -9578,7 +9600,7 @@
             "type": "string"
           },
           "reset": {
-            "description": "Lead scope: back to the role's default (first enabled agent, its model); agent and model are ignored",
+            "description": "Lead scope: a lead goes back to the project's lead_pick (auto: its role's enabled agents by load); agent, model and effort are ignored. The coordinator always runs a chosen agent: 422 coordinator_reset",
             "type": "boolean"
           },
           "scope": {
@@ -13983,7 +14005,7 @@
             "description": "Error"
           }
         },
-        "summary": "Switch the lead or coordinator to an agent of its role and a model (scope lead, for its current session), or the thread's members' model (scope thread). Same runtime: the running session switches; another runtime: a new session takes over with the old transcript",
+        "summary": "Switch the lead or coordinator to an agent of its role and a model (scope lead, kept until the next switch; the coordinator's is the project's coordinator_pick), or the thread's members' model (scope thread). Same runtime: the running session switches; another runtime: a new session takes over with the old transcript; no session: the next one opens with it",
         "tags": [
           "conversations"
         ]

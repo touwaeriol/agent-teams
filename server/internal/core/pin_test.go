@@ -15,12 +15,12 @@ func leadSpec() store.Role {
 }
 
 // TestPinnedModel (#143): a switched lead or coordinator runs the switch's model, else the pinned
-// agent's, ahead of the project setting; while a switch to another runtime waits, its model is
-// skipped (it belongs to the new runtime). Without a pin the project setting comes first as before.
+// agent's; while a switch to another runtime waits, its model is skipped (it belongs to the new
+// runtime). Without a pin a lead runs its role's model (#151: no project override).
 func TestPinnedModel(t *testing.T) {
-	p := store.Project{ThreadModel: "claude-project", ThreadCodexModel: "gpt-project", CoordinatorModel: "claude-coord"}
+	p := store.Project{CoordinatorPick: store.AgentPick{Agent: "claude", Model: "claude-coord"}, LeadPick: store.AgentPick{Agent: "claude", Model: "claude-project"}}
 	lead := Employee{Tier: "lead", Runtime: runtimes.Claude, AgentID: "claude", Spec: leadSpec()}
-	if got := Model(lead, p); got != "claude-project" {
+	if got := Model(lead, p); got != "claude-role" {
 		t.Fatalf("unpinned lead %q", got)
 	}
 	pinned := lead
@@ -30,7 +30,7 @@ func TestPinnedModel(t *testing.T) {
 	}
 	pinned.Model = ""
 	if got := Model(pinned, p); got != "claude-role" {
-		t.Fatalf("then the pinned agent's, before the project: %q", got)
+		t.Fatalf("then the pinned agent's: %q", got)
 	}
 	waiting := lead
 	waiting.PinAgent, waiting.Model = &AgentPin{RoleAgent: leadSpec().Agents[1]}, "gpt-picked"
@@ -46,7 +46,7 @@ func TestPinnedModel(t *testing.T) {
 	coord := Employee{Tier: "coordinator", Runtime: runtimes.Codex, AgentID: "codex", Spec: spec,
 		PinAgent: &AgentPin{RoleAgent: store.RoleAgent{ID: "codex", Runtime: runtimes.Codex}, Session: "s1"}}
 	if got := Model(coord, p); got != "" {
-		t.Fatalf("a Codex coordinator never takes the Claude coordinator_model: %q", got)
+		t.Fatalf("a pinned coordinator runs its pin, not a Claude project model: %q", got)
 	}
 	coord.Model = "gpt-5.5"
 	if got := Model(coord, p); got != "gpt-5.5" {
