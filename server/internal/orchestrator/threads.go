@@ -107,7 +107,7 @@ func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req Thread
 	if _, err := core.InstantiateThread(ctx, tx, t, o.hairFor); err != nil {
 		return t, err
 	}
-	if err := o.pinLead(ctx, tx, t, req.Lead); err != nil {
+	if err := o.pinLead(ctx, tx, t, req.Lead, p.LeadPick); err != nil {
 		return t, err
 	}
 	if req.Solo != nil && (req.SoloMode != "" || req.SoloEffort != "") {
@@ -119,16 +119,22 @@ func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req Thread
 	return t, tx.EmitThread(ctx, t.ID)
 }
 
-// pinLead gives the new thread's lead the agent and model chosen for its first session.
-func (o *Orchestrator) pinLead(ctx context.Context, tx *core.Tx, t core.Thread, c AgentChoice) error {
-	if !c.Set() {
+// pinLead gives the new thread's lead the agent and model chosen for it, else the project's
+// lead_pick (auto: no pin, the role's enabled agents by load); the pick's effort unless the choice
+// names one.
+func (o *Orchestrator) pinLead(ctx context.Context, tx *core.Tx, t core.Thread, c AgentChoice, pick store.AgentPick) error {
+	if !c.Set() && pick.Agent == "" {
 		return nil
 	}
 	lead, err := core.Lead(ctx, tx, t.ID)
-	if err != nil {
+	if err != nil || lead.Spec.Solo {
 		return err
 	}
-	return PinNew(ctx, tx, lead, c)
+	if c.Set() {
+		c.Effort = firstNonEmpty(c.Effort, pick.Effort)
+		return PinNew(ctx, tx, lead, c)
+	}
+	return pinLeadPick(ctx, tx, lead, choiceOf(pick))
 }
 
 // focusThread records open_thread's repositories and explicit bases and names them in the brief.
@@ -715,8 +721,9 @@ func firstLine(text string) string {
 // EnsureCoordinator returns the project's coordinator and its conversation, creating both
 // (no session yet: it opens with the first message).
 func (o *Orchestrator) EnsureCoordinator(ctx context.Context, userID, projectID string) (core.Employee, string, error) {
-	// Read first: only a project that has none yet needs the write path (and its project row lock).
-	if emp, conv, err := core.CoordinatorOf(ctx, o.core.Pool, projectID); !errors.Is(err, core.ErrNotFound) {
+	// Read first: only a project that has none yet, or one not pinned to its coordinator_pick yet
+	// (from before #151), needs the write path (and its project row lock).
+	if emp, conv, err := core.CoordinatorOf(ctx, o.core.Pool, projectID); err != nil && !errors.Is(err, core.ErrNotFound) || err == nil && emp.PinAgent != nil {
 		return emp, conv, err
 	}
 	var emp core.Employee
@@ -788,6 +795,9 @@ func (o *Orchestrator) ensureCoordinatorTx(ctx context.Context, tx *core.Tx, use
 		return core.Employee{}, "", err
 	}
 	emp, err := core.Coordinator(ctx, tx, projectID)
+	if err == nil && emp.PinAgent == nil {
+		err = o.pinCoordinator(ctx, tx, &emp) // one from before coordinator_pick (#151)
+	}
 	if !errors.Is(err, core.ErrNotFound) {
 		return emp, conv, err
 	}
@@ -804,7 +814,52 @@ func (o *Orchestrator) ensureCoordinatorTx(ctx context.Context, tx *core.Tx, use
 	}
 	emp, err = core.InsertEmployee(ctx, tx, core.NewEmployee{ProjectID: projectID, Name: "coordinator", Role: role,
 		InstanceNo: 1, Look: role.Look})
+	if err == nil {
+		err = o.pinCoordinator(ctx, tx, &emp)
+	}
 	return emp, conv, err
+}
+
+// pinCoordinator pins the coordinator (one from before #151, or new) to its project's
+// coordinator_pick under the project lock (e is reloaded). A pick its role copy cannot take (an
+// agent since removed) is not run behind the user's back: the coordinator takes its role's first
+// enabled agent and the project's coordinator_pick says so (project event).
+func (o *Orchestrator) pinCoordinator(ctx context.Context, tx *core.Tx, e *core.Employee) error {
+	if err := core.LockProject(ctx, tx, e.ProjectID); err != nil {
+		return err
+	}
+	cur, err := core.EmployeeByID(ctx, tx, e.ID)
+	if err != nil || cur.PinAgent != nil {
+		*e = cur
+		return err
+	}
+	p, err := o.project(ctx, tx, e.ProjectID)
+	if err != nil {
+		return err
+	}
+	err = PinNew(ctx, tx, cur, choiceOf(p.CoordinatorPick))
+	if pickBroken(err) {
+		err = o.repickCoordinator(ctx, tx, cur, p)
+	}
+	if err != nil {
+		return err
+	}
+	*e, err = core.EmployeeByID(ctx, tx, e.ID)
+	return err
+}
+
+// repickCoordinator pins the coordinator to its role's first enabled agent and writes it back as
+// the project's coordinator_pick (none enabled: no pin, nothing to say).
+func (o *Orchestrator) repickCoordinator(ctx context.Context, tx *core.Tx, e core.Employee, p store.Project) error {
+	a, err := choiceAgent(e, "")
+	if errors.Is(err, ErrAgentNotInRole) {
+		return nil
+	}
+	pick := store.AgentPick{Agent: a.ID, Effort: p.CoordinatorPick.Effort}
+	if err := PinNew(ctx, tx, e, choiceOf(pick)); err != nil {
+		return err
+	}
+	return setCoordinatorPick(ctx, tx, e, pick, p.UserID)
 }
 
 // MemberRoles lists the project owner's member role templates that thread t may spawn (OnlyRoles).

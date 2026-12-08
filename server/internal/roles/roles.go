@@ -385,7 +385,7 @@ func agentOneProblems(path string, a store.RoleAgent, nodes map[string]store.Nod
 	if !runtimes.Valid(a.Runtime) {
 		out = append(out, prob(path+".runtime", "runtime 只能是 {runtimes}", "runtimes", strings.Join(runtimes.IDs(), " / ")))
 	}
-	// Typed by hand for every tier: '' follows the project setting and then the built-in default
+	// Typed by hand for every tier: '' follows the built-in default
 	// (orchestrator.Model); otherwise only the id's format is checked, there is no list.
 	if a.Model != "" && !composer.ValidModel(a.Model) {
 		out = append(out, Problem{Path: path + ".model", Message: composer.ModelFormatProblem})

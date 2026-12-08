@@ -1,8 +1,8 @@
-// Models and custom commands (pure parts): model suggestions and format, project model status,
+// Models and custom commands (pure parts): model suggestions and format,
 // command validation and the role card hints.
 import { describe, expect, it } from "vitest";
 import { chatScope, cleanCommand, commandProblem, commandsHint, promptOnly, toggleHidden, togglable, unfit } from "@/lib/commands";
-import { BUILTIN_MODEL, emptyRoleModel, MODEL_ID, modelName, modelSuggestions, offersCodex, projectModelStatus, validModel } from "@/lib/models";
+import { BUILTIN_MODEL, emptyRoleModel, MODEL_ID, modelName, modelSuggestions, validModel } from "@/lib/models";
 import { newRole, roleProblems } from "@/lib/roles";
 
 describe("models (no list: typed ids)", () => {
@@ -34,26 +34,6 @@ describe("models (no list: typed ids)", () => {
     expect(modelName("gpt-x")).toBe("gpt-x");
     expect(emptyRoleModel("claude")).toBe(`留空 = ${BUILTIN_MODEL}`);
     expect(emptyRoleModel("codex")).toBe("留空 = 默认");
-  });
-
-  it("says what a project model field puts in effect", () => {
-    const roles = [
-      { tier: "coordinator", runtime: "claude", model: "" },
-      { tier: "lead", runtime: "claude", model: "claude-haiku-x" },
-      { tier: "member", runtime: "claude", model: "" },
-      { tier: "member", runtime: "claude", model: "claude-haiku-x" },
-    ];
-    // The thread fields cover leads and members of their type; coordinator_model covers the coordinator.
-    expect(projectModelStatus("", roles, "claude")).toBe("跟随岗位配置（岗位：claude-haiku-x、内置默认 Opus 5.5）");
-    expect(projectModelStatus("", roles, "coordinator")).toBe("跟随岗位配置（岗位：内置默认 Opus 5.5）");
-    expect(projectModelStatus("", roles, "codex")).toBe("跟随岗位配置（没有这类岗位）");
-    expect(projectModelStatus("", [{ tier: "member", runtime: "codex", model: "" }], "codex")).toBe("跟随岗位配置（岗位：Codex 默认）");
-    expect(projectModelStatus("claude-sonnet-5-5", roles, "claude")).toBe("项目指定：Sonnet 5.5");
-    expect(projectModelStatus("gone", roles, "coordinator")).toBe("项目指定：gone");
-    expect(offersCodex(roles)).toBe(false);
-    expect(offersCodex([{ tier: "member", runtime: "codex" }])).toBe(true);
-    expect(offersCodex([{ tier: "lead", runtime: "codex" }])).toBe(true);
-    expect(offersCodex([], "gpt-x")).toBe(true);
   });
 });
 

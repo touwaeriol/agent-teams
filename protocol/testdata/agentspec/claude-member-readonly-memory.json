@@ -73,7 +73,6 @@
     "disallowed_tools": [
       "WebFetch"
     ],
-    "effort": "medium",
     "instructions": "sys",
     "memory_files": true,
     "mode": "default",
@@ -170,7 +169,6 @@
         "MultiEdit",
         "WebFetch"
       ],
-      "effort": "medium",
       "memory_files": true,
       "model": "claude-opus-5-5",
       "permission_mode": "dontAsk",

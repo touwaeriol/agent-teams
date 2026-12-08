@@ -97,13 +97,14 @@ describe("row edits", () => {
     expect(reorderAgents(rows, ["new-3", "codex", "claude", "fast"]).map((x) => x.id ?? "new")).toEqual(["new", "codex", "claude", "fast"]);
     expect(reorderAgents(list, ["codex"]).map((x) => x.id)).toEqual(["codex", "claude", "fast"]);
   });
-  it("makes the first enabled agent the default only for the lead and the coordinator (#143)", () => {
+  it("makes the first enabled agent the default only for the coordinator (#151: a lead on 自动 goes by load)", () => {
     const off = list.map((a, i) => (i === 0 ? { ...a, enabled: false } : a));
-    expect(defaultAgentIndex("lead", list)).toBe(0);
+    expect(defaultAgentIndex("lead", list)).toBe(-1);
+    expect(defaultAgentIndex("coordinator", list)).toBe(0);
     expect(defaultAgentIndex("coordinator", off)).toBe(2); // fast is off too
     expect(defaultAgentIndex("member", list)).toBe(-1);
-    expect(orderNote("lead", 1)).toBe("排第一的启用方案是新讨论串/统筹的默认方案，不可用时才按负载换其他方案");
-    expect(orderNote("coordinator", 3)).toBe(orderNote("lead", 1));
+    expect(orderNote("coordinator", 1)).toBe("排第一的启用方案是新项目统筹的默认方案，之后在项目设置或统筹输入框下方切换");
+    expect(orderNote("lead", 2)).toBe("新会话按用量和会话数在各方案间分摊，顺序只用于显示");
     expect(orderNote("member", 2)).toBe("新会话按用量和会话数在各方案间分摊，顺序只用于显示");
     expect(orderNote("member", 1)).toBe("");
   });

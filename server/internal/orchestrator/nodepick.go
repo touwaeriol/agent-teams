@@ -88,8 +88,7 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 		}
 		return nodePick{}, ErrNoNode
 	}
-	pool, cur := preferFirst(e, agents, states, current)
-	got := chooseNode(cur, pool, stay)
+	got := chooseNode(current, states, stay)
 	i := slices.IndexFunc(nodes, func(n store.Node) bool { return n.ID == got.id })
 	pick := nodePick{node: nodes[i], rt: got.rt, agent: got.agent, usable: got.usable && !got.hardFull()}
 	if held(got, states) {
@@ -385,31 +384,6 @@ func chooseNode(current nodeState, cands []nodeState, stay bool) nodeState {
 func stays(current nodeState, cands []nodeState) bool {
 	cur := slices.IndexFunc(cands, func(c nodeState) bool { return c.same(current) })
 	return cur >= 0 && cands[cur].usable && !cands[cur].hardFull() && (!cands[cur].full() || !openElsewhere(cands, cur))
-}
-
-// preferFirst narrows the pairs of a coordinator or lead (not a session's employee, nor one a
-// switch pinned or a binding narrowed) to its role's first enabled agent while one of that agent's
-// pairs is usable and not full (a free slot, quota under the user's thresholds): the first agent
-// is the default, the others only take the load when it cannot (#143). Staying (stay) then keeps
-// only the node: current becomes the first agent's pair on it, so an employee left on another
-// agent (a switch that ended, a reset) goes back to the first one; a new runtime there turns the
-// resume into a recap (moveResume). Members spread by load and stay on their agent.
-func preferFirst(e core.Employee, agents []store.RoleAgent, states []nodeState, current nodeState) ([]nodeState, nodeState) {
-	if !core.LeadTier(e.Tier) || e.Spec.Solo || e.PinAgent != nil || e.Bound.Set() || len(agents) == 0 {
-		return states, current
-	}
-	var first []nodeState
-	open := false
-	for _, s := range states {
-		if s.agent == agents[0].ID && s.rt == agents[0].Runtime {
-			first = append(first, s)
-			open = open || (s.usable && !s.full())
-		}
-	}
-	if !open {
-		return states, current
-	}
-	return first, nodeState{id: current.id, agent: agents[0].ID, rt: agents[0].Runtime}
 }
 
 // openElsewhere: a usable pair other than cands[cur] has a free slot and quota that is not tight,

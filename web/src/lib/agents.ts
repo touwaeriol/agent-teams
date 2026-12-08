@@ -1,7 +1,7 @@
 // A role's agent configurations (#70, pure): each has its own runtime, model, candidate nodes and
 // on/off switch; the same runtime may appear several times. New sessions spread over the enabled
-// ones by load (the server's pickNode); for the lead and the coordinator the first enabled one is the
-// default (#143: the others only when it cannot run), elsewhere the order is only the display order. The draft edits
+// ones by load (the server's pickNode; a thread lead on 自动 too, #151); for the coordinator the first enabled one
+// is a new project's default pick, elsewhere the order is only the display order. The draft edits
 // `agents` only; the server derives runtime/runtimes/models/model/node_ids from them on save.
 import { $t } from "@/i18n";
 import type { RoleAgent, RoleView } from "@/api/views";
@@ -69,16 +69,16 @@ export function reorderAgents(list: RoleAgent[], keys: readonly string[]): RoleA
   return list.map((a, i) => ({ a, p: at(a, i) })).sort((x, y) => x.p - y.p).map((r) => r.a);
 }
 
-/** Tiers whose first enabled agent is the default one (#143). */
-const FIRST_IS_DEFAULT = new Set(["lead", "coordinator"]);
+/** Tiers whose first enabled agent is the default one (#151: the coordinator's pick in a new project). */
+const FIRST_IS_DEFAULT = new Set(["coordinator"]);
 export const firstIsDefault = (tier: string | undefined) => FIRST_IS_DEFAULT.has(tier ?? "");
 
-/** The default agent's row for the lead and the coordinator (the first enabled one), else -1. */
+/** The default agent's row for the coordinator (the first enabled one), else -1. */
 export const defaultAgentIndex = (tier: string | undefined, list: RoleAgent[]) => (firstIsDefault(tier) ? list.findIndex((a) => a.enabled) : -1);
 
 /** The line under the list: what the order means for this tier ("" for one enabled agent of another tier). */
 export function orderNote(tier: string | undefined, enabled: number): string {
-  if (firstIsDefault(tier)) return $t("排第一的启用方案是新讨论串/统筹的默认方案，不可用时才按负载换其他方案");
+  if (firstIsDefault(tier)) return $t("排第一的启用方案是新项目统筹的默认方案，之后在项目设置或统筹输入框下方切换");
   return enabled > 1 ? $t("新会话按用量和会话数在各方案间分摊，顺序只用于显示") : "";
 }
 

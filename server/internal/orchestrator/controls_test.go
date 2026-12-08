@@ -92,10 +92,10 @@ func TestSoloInitialModes(t *testing.T) {
 // TestSoloModelAndEffort: a session's employee runs the model and effort its user picked in the
 // session (unlike a thread lead, whose model is fixed).
 func TestSoloModelAndEffort(t *testing.T) {
-	p := store.Project{ThreadModel: "claude-project", ThreadEffort: "high"}
+	p := store.Project{LeadPick: store.AgentPick{Effort: "high"}}
 	e := soloEmp("claude", store.PermBypass)
 	e.Spec.Model = "claude-role"
-	if core.Model(e, p) != "claude-project" || effort(e, p) != "high" {
+	if core.Model(e, p) != "claude-role" || effort(e, p) != "high" {
 		t.Fatalf("before a pick: %q %q", core.Model(e, p), effort(e, p))
 	}
 	e.Model, e.SessionEffort = "claude-picked", "low"
@@ -104,7 +104,7 @@ func TestSoloModelAndEffort(t *testing.T) {
 	}
 	lead := emp("lead", "lead", store.Role{Model: "claude-role"})
 	lead.Model = "claude-picked"
-	if core.Model(lead, p) != "claude-project" {
+	if core.Model(lead, p) != "claude-role" {
 		t.Fatalf("a thread lead's model stays fixed: %q", core.Model(lead, p))
 	}
 }
@@ -233,7 +233,7 @@ func TestAntigravityEffortMenu(t *testing.T) {
 		t.Fatal("no menu (daemon without agent_spec): no effort")
 	}
 	e := soloEmp("antigravity", store.PermBypass)
-	if got := soloEffort(e, store.Project{ThreadEffort: "high"}); got != "high" {
+	if got := soloEffort(e, store.Project{LeadPick: store.AgentPick{Effort: "high"}}); got != "high" {
 		t.Fatalf("antigravity takes the project's effort: %q", got)
 	}
 	e.Spec.Effort = "low"
@@ -241,7 +241,7 @@ func TestAntigravityEffortMenu(t *testing.T) {
 		t.Fatalf("then the role's: %q", got)
 	}
 	e.SessionEffort = "xhigh"
-	if got := soloEffort(e, store.Project{ThreadEffort: "high"}); got != "xhigh" {
+	if got := soloEffort(e, store.Project{LeadPick: store.AgentPick{Effort: "high"}}); got != "xhigh" {
 		t.Fatalf("the session's pick first: %q", got)
 	}
 }

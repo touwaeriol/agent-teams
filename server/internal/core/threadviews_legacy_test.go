@@ -16,7 +16,7 @@ import (
 const legacyBriefSelect = `SELECT e.id, e.name, e.tier, e.role, COALESCE(e.spec->>'title', ''), e.runtime, e.agent_id, e.model, e.pin_agent,
 	jsonb_strip_nulls(jsonb_build_object('agents', e.spec->'agents', 'runtime', e.spec->'runtime', 'runtimes', e.spec->'runtimes',
 		'models', e.spec->'models', 'model', e.spec->'model', 'solo', e.spec->'solo')),
-	pj.coordinator_model, pj.thread_model, pj.thread_codex_model, t.no,
+	pj.coordinator_pick, t.no,
 	COALESCE((e.spec->>'sort')::int, 0), e.instance_no,
 	n.id, n.name, e.look, st.state, st.substate, st.bubble, st.bubble_kind, st.task_id, st.task_kind, st.since, st.seq,
 	COALESCE(cur.thread_id <> $1::text, false), (e.thread_id IS NULL AND e.tier = 'member')

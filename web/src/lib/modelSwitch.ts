@@ -1,10 +1,13 @@
-// Switching the model of a thread lead or the project coordinator mid-way (#143), pure: the chip's
-// state, the menu's agent tabs and row hints, the PUT bodies, the result toast and the
-// model_switched card line. Only the agents of the employee's role (disabled ones too) can be
-// picked; a pick lasts for the current session (it ends: back to the role's default).
+// Switching the agent of a thread lead or the project coordinator (#143, #151), pure: the chip's
+// state, the menu's agent tabs and row hints, the PUT bodies, the result toast, the state shown
+// right after a PUT and the model_switched card line. Only the agents of the employee's role that
+// a node can run (disabled ones too) are offered. A pick lasts until the next one: the
+// coordinator's is the project setting (source project), a lead's is kept on the thread (source
+// thread) until reset to the project default (source auto when that is automatic).
 import type { components } from "@/api/schema";
 import { $t } from "@/i18n";
 import { modelName } from "@/lib/models";
+import { effortChoices, effortLabel } from "@/lib/projectSettings";
 import { runtimeLabel } from "@/lib/runtimes";
 
 type S = components["schemas"];
@@ -20,6 +23,7 @@ export type SwitchHow = S["ModelSwitch"]["how"];
 /** PUT /api/conversations/{cid}/model (the coordinator's conversation uses scope lead too). */
 export type SwitchBody = S["SetModelInputBody"];
 export type SwitchResult = S["ModelResult"];
+export type Effort = NonNullable<SwitchBody["effort"]>;
 
 /** The role whose models the menu lists: the conversation's coordinator or lead role ('' when the user has none: type a model id). */
 export const scopeRole = (roles: { role: string; tier: string }[] | null | undefined, scope: ModelState["scope"] | undefined) =>
@@ -38,12 +42,19 @@ export interface Chip {
   tip: string;
 }
 
-/** The chip under the box: what was just sent, a cross-runtime switch waiting for the turn, no node for the agent, a pick, or the default. */
+/** Where the choice lives, for the chip's tip. */
+const SOURCE_TIPS: Record<ModelState["source"], string> = {
+  project: $t("保存在项目设置里，一直有效，点击切换"),
+  thread: $t("本讨论串的组长一直用它，直到再切换"),
+  auto: $t("项目默认：按负载自动分配，点击切换"),
+};
+
+/** The chip under the box: what was just sent, a cross-runtime switch waiting for the turn, no node for the agent, a thread's pick, or the project's choice. */
 export function chipOf(s: ModelState, sending: SwitchBody | null): Chip {
   const cur = currentAgent(s);
-  const text = agentText(cur.runtime, s.model);
+  const text = [agentText(cur.runtime, s.model), s.effort ? effortLabel(s.effort) : ""].filter(Boolean).join(" · ");
   if (sending) {
-    const to = sending.reset ? $t("默认") : modelName(sending.model) || runtimeLabel(choiceOf(s, sending.agent)?.runtime);
+    const to = sending.reset ? $t("项目默认") : sending.effort !== undefined ? effortLabel(sending.effort) : modelName(sending.model) || runtimeLabel(choiceOf(s, sending.agent)?.runtime);
     return { kind: "sending", text: $t("切换到 {to}…", { to }), tip: $t("已提交，等节点确认后才算切换成功") };
   }
   const p = s.switch_pending;
@@ -51,9 +62,13 @@ export function chipOf(s: ModelState, sending: SwitchBody | null): Chip {
   const choice = choiceOf(s, cur.id);
   if (choice && !choice.ready && !s.live)
     return { kind: "no_node", text: $t("{runtime} · 等待节点", { runtime: runtimeLabel(cur.runtime) }), tip: choice.reason || $t("没有已登录 {runtime} 的在线节点", { runtime: runtimeLabel(cur.runtime) }) };
-  if (s.pinned) return { kind: "pinned", text, tip: $t("当前模型：{id}。这次会话手动切换过，会话结束后回到岗位默认", { id: s.model || runtimeLabel(cur.runtime) }) };
-  return { kind: "default", text, tip: $t("当前模型：{id}。点击切换", { id: s.model || runtimeLabel(cur.runtime) }) };
+  const tip = $t("当前模型：{id}。{where}", { id: s.model || runtimeLabel(cur.runtime), where: SOURCE_TIPS[s.source] });
+  return { kind: s.source === "thread" ? "pinned" : "default", text, tip };
 }
+
+/** The agents the menu offers: those a node can run, plus the current one and a waiting switch's. */
+export const menuChoices = (s: ModelState): AgentChoice[] =>
+  (s.choices ?? []).filter((c) => c.ready || c.id === currentAgent(s).id || c.id === s.switch_pending?.agent);
 
 export const choiceOf = (s: ModelState, id: string | undefined) => (id ? (s.choices ?? []).find((c) => c.id === id) : undefined);
 
@@ -91,25 +106,58 @@ export function modelRows(listed: { id: string; name?: string }[], choice: Agent
 export function rowHint(s: ModelState, choice: AgentChoice, model: string): string {
   const cur = currentAgent(s);
   if (choice.id === cur.id && model === s.model) return $t("当前");
-  if (crossRuntime(s, choice)) return s.live ? $t("新开会话，迁移完整会话记录") : $t("下次开会话时生效");
-  if (!s.live) return $t("下次开会话时生效");
+  if (!s.live) return $t("下一条消息就用它");
+  if (crossRuntime(s, choice)) return $t("新开会话，迁移完整会话记录");
   return choice.runtime === "claude" ? $t("在当前会话上切换，立即生效") : $t("在当前会话上切换，下一轮生效");
 }
 
 /** when: the server's default (after_turn) unless the user picked one. */
 export const switchBody = (choice: AgentChoice, model: string, when: When = "after_turn"): SwitchBody => ({ scope: "lead", agent: choice.id, model, when });
+/** Back to the project's 讨论串组长 setting (leads only: the coordinator always has a pick). */
 export const RESET_BODY: SwitchBody = { scope: "lead", model: "", reset: true, when: "after_turn" };
+
+/** The effort options of the agent the employee runs (or is switching to): none for a runtime without role effort (Codex). */
+export const stateEfforts = (s: ModelState) => effortChoices(s.switch_pending?.runtime ?? currentAgent(s).runtime);
+
+/** The effort shown for an agent of runtime: none when it takes no role effort (the server drops it). */
+const shownEffort = (runtime: string, effort: string) => (effortChoices(runtime).some((e) => e.value === effort) ? effort : "");
+
+/** Another effort for the agent and model the employee runs (or is switching to). */
+export function effortBody(s: ModelState, effort: Effort): SwitchBody {
+  const p = s.switch_pending;
+  return { scope: "lead", agent: p?.agent ?? currentAgent(s).id, model: p ? p.model : s.override, effort, when: "after_turn" };
+}
+
+/**
+ * The state to show right after a PUT went through, before the refetch: the new agent, model and
+ * effort, kept by the project (coordinator) or the thread (lead). A switch waiting for the turn
+ * and a reset (the project default is the server's to resolve) keep the state as it was.
+ */
+export function afterSwitch(s: ModelState, body: SwitchBody, how: SwitchHow | undefined): ModelState {
+  const c = choiceOf(s, body.agent);
+  if (body.reset || !c || how === "after_turn") return s;
+  return {
+    ...s,
+    agent: { id: c.id, runtime: c.runtime, model: c.model },
+    runtime: c.runtime,
+    model: body.model || c.model,
+    override: body.model,
+    effort: shownEffort(c.runtime, body.effort ?? s.effort),
+    source: s.scope === "coordinator" ? "project" : "thread",
+    switch_pending: null,
+  };
+}
 
 /** The toast after PUT: how the server carries the switch out. */
 export function resultText(r: SwitchResult | undefined, reset: boolean): string {
-  if (reset) return $t("已恢复默认（岗位首位方案）");
+  if (reset) return $t("已回到项目默认");
   const to = runtimeLabel(r?.switch?.to_runtime);
   const how = r?.switch?.how ?? "live";
   const texts: Record<SwitchHow, string> = {
     live: $t("已在当前会话上切换"),
     handoff: $t("已在 {to} 新开会话，迁移了会话记录", { to }),
     after_turn: $t("这一轮结束后切换到 {to}", { to }),
-    next_open: $t("已保存，下次开会话时生效"),
+    next_open: $t("已保存，下一条消息就用它"),
   };
   return texts[how];
 }
@@ -126,16 +174,4 @@ export function switchedText(who: string, m: SwitchedMeta): string {
   const to = m.to ?? { runtime: "", model: "" };
   const where = m.how === "handoff" ? $t("新会话，已迁移会话记录") : m.how === "next_open" ? $t("下次开会话时生效") : $t("当前会话，立即生效");
   return $t("{who} 已切换到 {model}（{runtime}）· {where}", { who, model: modelName(to.model) || $t("默认模型"), runtime: runtimeLabel(to.runtime), where });
-}
-
-/** The 启动方案 options of a role: its agents with an id (disabled ones too), labelled "Codex · gpt-5.5 · 已停用". */
-export function startAgents(agents: { id?: string; runtime: string; model?: string; enabled: boolean }[]) {
-  return agents
-    .filter((a) => a.id)
-    .map((a) => ({
-      id: a.id!,
-      runtime: a.runtime,
-      label: [runtimeLabel(a.runtime), a.model ? modelName(a.model) : "", a.enabled ? "" : $t("已停用")].filter(Boolean).join(" · "),
-      placeholder: a.model ? $t("方案默认：{model}", { model: a.model }) : $t("方案默认"),
-    }));
 }

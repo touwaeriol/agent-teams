@@ -118,7 +118,7 @@ func (c specCase) input(t *testing.T) sessionInput {
 	e := emp(c.tier, map[string]string{"coordinator": "coordinator", "lead": "lead", "member": "dev"}[c.tier], spec)
 	e.Runtime, e.SessionMode, e.SessionEffort = c.runtime, c.mode, c.effort
 	in := open(t, e, store.Node{Isolation: c.iso})
-	in.project = store.Project{ThreadEffort: "medium"}
+	in.project = store.Project{LeadPick: store.AgentPick{Effort: "medium"}}
 	in.controls = c.solo
 	if e.Tier != "coordinator" {
 		in.protRefs = []string{"develop", "thread/3-x"}
@@ -314,7 +314,7 @@ func TestAgentSpecFields(t *testing.T) {
 		t.Fatalf("ask member %+v", ask)
 	}
 	tuned := byName["claude-member-tuned"]
-	if *tuned.Effort != "medium" || *tuned.MaxTurns != 40 || strings.Join(tuned.AllowedTools, ",") != "Bash(make:*),Bash(pnpm add:*)" ||
+	if *tuned.Effort != "high" || *tuned.MaxTurns != 40 || strings.Join(tuned.AllowedTools, ",") != "Bash(make:*),Bash(pnpm add:*)" ||
 		strings.Join(tuned.DisallowedTools, ",") != "WebSearch" {
 		t.Fatalf("tuned %+v", tuned)
 	}
@@ -340,14 +340,14 @@ func TestAgentSpecFields(t *testing.T) {
 	if s := byName["codex-solo-bypass-skills"]; s.Mode != "bypassPermissions" || s.Solo == nil {
 		t.Fatalf("codex solo bypass %+v", s)
 	}
-	// Antigravity (thought_level) takes Claude's layers: the session's pick, the project's, the role's.
+	// Antigravity (thought_level) takes Claude's layers: the session's pick, the project's lead_pick, the role's.
 	if s := byName["antigravity-solo-default"]; s.Mode != "default" || s.Effort == nil || *s.Effort != "medium" {
 		t.Fatalf("antigravity solo %+v", s)
 	}
 	if s := byName["antigravity-solo-bypass"]; s.Effort == nil || *s.Effort != "xhigh" {
 		t.Fatalf("antigravity solo pick %+v", s)
 	}
-	if s := byName["antigravity-member-readonly"]; s.Profile != "read_only" || s.Effort == nil || *s.Effort != "medium" {
+	if s := byName["antigravity-member-readonly"]; s.Profile != "read_only" || s.Effort != nil { // no project effort for members (#151)
 		t.Fatalf("antigravity read-only %+v", s)
 	}
 	// A role or snapshot from before #96 (no builtin_tools) is all.
@@ -358,11 +358,11 @@ func TestAgentSpecFields(t *testing.T) {
 }
 
 // TestAgentSpecTaskModel: the AgentSpec of a member runs the model its current task binds (#93),
-// ahead of the session's pick and the project's, when the runtime can run it.
+// ahead of the session's pick, when the runtime can run it.
 func TestAgentSpecTaskModel(t *testing.T) {
 	e := emp("member", "dev", member)
 	e.Model = "picked"
-	p := store.Project{ThreadModel: "claude-project"}
+	p := store.Project{}
 	e.Bound = core.TaskBinding{Model: "claude-sonnet-5-5"}
 	if a := buildAgentSpec(sessionInput{emp: e, project: p}); a.Model != "claude-sonnet-5-5" {
 		t.Fatalf("task model: %q", a.Model)

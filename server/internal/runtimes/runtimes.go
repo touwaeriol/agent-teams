@@ -4,7 +4,10 @@
 // session.open options block in the protocol).
 package runtimes
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // ClaudeDefaultModel is the built-in model of Claude sessions (CLAUDE.md).
 const ClaudeDefaultModel = "claude-opus-5-5"
@@ -129,6 +132,25 @@ var byID = func() map[string]Runtime {
 	}
 	return m
 }()
+
+// effortLevels are every thinking effort level, lowest first.
+var effortLevels = []string{"low", "medium", "high", "xhigh", "max"}
+
+// RoleEfforts are the effort levels a role, a project pick or a switch may give the runtime (#151):
+// none when it takes no role effort (Codex: only a session's own pick), its DefaultEfforts when it
+// has a shorter menu (Antigravity), else every level.
+func (r Runtime) RoleEfforts() []string {
+	switch {
+	case !r.RoleEffort:
+		return nil
+	case len(r.DefaultEfforts) > 0:
+		return r.DefaultEfforts
+	}
+	return effortLevels
+}
+
+// TakesEffort reports whether the runtime runs a role effort of level e ("" = none: always).
+func (r Runtime) TakesEffort(e string) bool { return e == "" || slices.Contains(r.RoleEfforts(), e) }
 
 // Default is the runtime of a role or employee that names none.
 func Default() Runtime { return order[0] }

@@ -8,7 +8,6 @@
       "tools": []
     },
     "disallowed_tools": [],
-    "effort": "medium",
     "instructions": "sys",
     "mode": "default",
     "model": "claude-opus-5-5",
@@ -30,7 +29,6 @@
         "mcp__platform__*",
         "Bash(pnpm add:*)"
       ],
-      "effort": "medium",
       "model": "claude-opus-5-5",
       "permission_mode": "default",
       "protected_refs": [

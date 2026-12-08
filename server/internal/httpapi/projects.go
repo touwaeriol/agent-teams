@@ -5,48 +5,43 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/touwaeriol/agent-teams/server/internal/msg"
-	"github.com/touwaeriol/agent-teams/server/internal/roles"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
 // ProjectView is api.md §2 ProjectView.
 type ProjectView struct {
-	ID                 string    `json:"id"`
-	Name               string    `json:"name"`
-	Description        string    `json:"description"`
-	Context            string    `json:"context" doc:"项目指令: the owner's instructions (like CLAUDE.md), read by every session"`
-	Repos              []RepoRef `json:"repos" doc:"Bound repositories in project order; base branches belong in context (the project instructions)"`
-	Pinned             bool      `json:"pinned"`
-	Archived           bool      `json:"archived"`
-	SortOrder          int64     `json:"sort_order" doc:"The user's manual order (ascending, after pinned DESC): new projects come first, only PUT /api/projects/order changes it, activity never does"`
-	WorkMode           string    `json:"work_mode" enum:"worktree,clone"`
-	AutoApprove        bool      `json:"auto_approve"`
-	MergePolicy        string    `json:"merge_policy" enum:"pr,auto,manual" doc:"How a thread with PRs ends: pr = done once the checks pass, the PRs stay open for a person to merge; auto = merged into the base once the checks pass; manual = the user accepts"`
-	Delivery           Delivery  `json:"delivery"`
-	OfficeLayout       string    `json:"office_layout"`
-	Icon               string    `json:"icon" doc:"'' = initial on the default color; an emoji; or color:#RRGGBB"`
-	CoordinatorModel   string    `json:"coordinator_model" doc:"Model of the coordinator; '' = the coordinator role's model"`
-	ThreadModel        string    `json:"thread_model" doc:"Claude model of Claude leads and members; '' = each role's model"`
-	ThreadCodexModel   string    `json:"thread_codex_model" doc:"Codex model of Codex leads and members; '' = each role's model"`
-	ThreadEffort       string    `json:"thread_effort" doc:"'' = each role's effort; low | medium | high | xhigh | max"`
-	AutoResume         bool      `json:"auto_resume" doc:"Continue threads paused by a usage limit once it resets"`
-	AgentRunsPerThread int       `json:"agent_runs_per_thread" doc:"Sub-agent runs a thread may have running at once; more queue (default 8)"`
-	WorkflowsEnabled   []string  `json:"workflows_enabled" doc:"Workflows (流程图) off by default that its thread leads follow anyway (ids)"`
-	WorkflowsDisabled  []string  `json:"workflows_disabled" doc:"Workflows on by default that its thread leads do not follow (ids); the rest of the on-by-default ones apply (the lead picks the one that fits each task)"`
-	Kind               string    `json:"kind" enum:"project,session" doc:"project, or session (多仓库会话: one employee the user talks to directly in thread 1; no coordinator)"`
-	TitleSource        string    `json:"title_source" enum:"manual,generated,truncated,fallback" doc:"Where name came from: manual (typed by the user; never replaced), generated (the first # heading of the employee's reply, taken while the title still is truncated or fallback), truncated (the first line of a session's first message), fallback (a session started with attachments only)"`
-	Waiting            int       `json:"waiting"`
-	ThreadsActive      int       `json:"threads_active"`
-	SessionStatus      string    `json:"session_status" doc:"A session's state for the sidebar ('' for a project), the same rule as the session page: working (in a turn, waking or using a tool), finished (not in a turn and nothing to answer: 已完成), resolved (the user confirmed: 已解决), attention (node offline, session crashed or no node can run it: 等你处理), queued (waiting for a slot), or the thread's status (queued, waiting, review, paused, failed). Open cards are in waiting"`
-	CreatedAt          time.Time `json:"created_at"`
-	UpdatedAt          time.Time `json:"updated_at"`
+	ID                 string          `json:"id"`
+	Name               string          `json:"name"`
+	Description        string          `json:"description"`
+	Context            string          `json:"context" doc:"项目指令: the owner's instructions (like CLAUDE.md), read by every session"`
+	Repos              []RepoRef       `json:"repos" doc:"Bound repositories in project order; base branches belong in context (the project instructions)"`
+	Pinned             bool            `json:"pinned"`
+	Archived           bool            `json:"archived"`
+	SortOrder          int64           `json:"sort_order" doc:"The user's manual order (ascending, after pinned DESC): new projects come first, only PUT /api/projects/order changes it, activity never does"`
+	WorkMode           string          `json:"work_mode" enum:"worktree,clone"`
+	AutoApprove        bool            `json:"auto_approve"`
+	MergePolicy        string          `json:"merge_policy" enum:"pr,auto,manual" doc:"How a thread with PRs ends: pr = done once the checks pass, the PRs stay open for a person to merge; auto = merged into the base once the checks pass; manual = the user accepts"`
+	Delivery           Delivery        `json:"delivery"`
+	OfficeLayout       string          `json:"office_layout"`
+	Icon               string          `json:"icon" doc:"'' = initial on the default color; an emoji; or color:#RRGGBB"`
+	CoordinatorPick    store.AgentPick `json:"coordinator_pick" doc:"The coordinator's agent, model and effort (switching it in its conversation changes this)"`
+	LeadPick           store.AgentPick `json:"lead_pick" doc:"The agent, model and effort new threads' leads start on (agent '' = auto: the lead role's enabled agents by load)"`
+	AutoResume         bool            `json:"auto_resume" doc:"Continue threads paused by a usage limit once it resets"`
+	AgentRunsPerThread int             `json:"agent_runs_per_thread" doc:"Sub-agent runs a thread may have running at once; more queue (default 8)"`
+	WorkflowsEnabled   []string        `json:"workflows_enabled" doc:"Workflows (流程图) off by default that its thread leads follow anyway (ids)"`
+	WorkflowsDisabled  []string        `json:"workflows_disabled" doc:"Workflows on by default that its thread leads do not follow (ids); the rest of the on-by-default ones apply (the lead picks the one that fits each task)"`
+	Kind               string          `json:"kind" enum:"project,session" doc:"project, or session (多仓库会话: one employee the user talks to directly in thread 1; no coordinator)"`
+	TitleSource        string          `json:"title_source" enum:"manual,generated,truncated,fallback" doc:"Where name came from: manual (typed by the user; never replaced), generated (the first # heading of the employee's reply, taken while the title still is truncated or fallback), truncated (the first line of a session's first message), fallback (a session started with attachments only)"`
+	Waiting            int             `json:"waiting"`
+	ThreadsActive      int             `json:"threads_active"`
+	SessionStatus      string          `json:"session_status" doc:"A session's state for the sidebar ('' for a project), the same rule as the session page: working (in a turn, waking or using a tool), finished (not in a turn and nothing to answer: 已完成), resolved (the user confirmed: 已解决), attention (node offline, session crashed or no node can run it: 等你处理), queued (waiting for a slot), or the thread's status (queued, waiting, review, paused, failed). Open cards are in waiting"`
+	CreatedAt          time.Time       `json:"created_at"`
+	UpdatedAt          time.Time       `json:"updated_at"`
 }
 
 func (s *Server) projectView(p store.Project, defaults Delivery) ProjectView {
@@ -58,8 +53,8 @@ func ProjectViewOf(p store.Project, d Delivery) ProjectView {
 	return ProjectView{ID: p.ID, Name: p.Name, Description: p.Description, Context: p.Context, Repos: RepoRefs(p.Repos),
 		Pinned: p.Pinned, Archived: p.Archived, SortOrder: p.SortOrder,
 		WorkMode: p.WorkMode, AutoApprove: p.AutoApprove, MergePolicy: p.MergePolicy,
-		Delivery: d, OfficeLayout: p.OfficeLayout, Icon: p.Icon, CoordinatorModel: p.CoordinatorModel,
-		ThreadModel: p.ThreadModel, ThreadCodexModel: p.ThreadCodexModel, ThreadEffort: p.ThreadEffort, AutoResume: p.AutoResume, AgentRunsPerThread: p.AgentRunsPerThread, WorkflowsEnabled: nonNilStrings(p.WorkflowsEnabled), WorkflowsDisabled: nonNilStrings(p.WorkflowsDisabled), Kind: p.Kind, TitleSource: p.TitleSource, Waiting: p.Waiting,
+		Delivery: d, OfficeLayout: p.OfficeLayout, Icon: p.Icon, CoordinatorPick: p.CoordinatorPick,
+		LeadPick: p.LeadPick, AutoResume: p.AutoResume, AgentRunsPerThread: p.AgentRunsPerThread, WorkflowsEnabled: nonNilStrings(p.WorkflowsEnabled), WorkflowsDisabled: nonNilStrings(p.WorkflowsDisabled), Kind: p.Kind, TitleSource: p.TitleSource, Waiting: p.Waiting,
 		ThreadsActive: p.ThreadsActive, SessionStatus: p.SessionStatus, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 }
 
@@ -74,10 +69,17 @@ type ProjectInput struct {
 	MergePolicy      string         `json:"merge_policy,omitempty" enum:"pr,auto,manual" doc:"Default pr"`
 	Delivery         *DeliveryPatch `json:"delivery,omitempty"`
 	FirstMessage     string         `json:"first_message,omitempty" maxLength:"50000" doc:"Delivered to the project coordinator"`
-	CoordinatorModel string         `json:"coordinator_model,omitempty" maxLength:"100" doc:"Model of the coordinator; '' = the coordinator role's model"`
-	ThreadModel      string         `json:"thread_model,omitempty" maxLength:"100" doc:"Claude model of Claude leads and members; '' = each role's model"`
-	ThreadCodexModel string         `json:"thread_codex_model,omitempty" maxLength:"100" doc:"Codex model of Codex leads and members; '' = each role's model"`
-	CoordinatorAgent string         `json:"coordinator_agent,omitempty" maxLength:"32" doc:"Agent of the coordinator's first session: an agent of the coordinator role (its id, or a runtime), disabled ones included; its model is the agent's. Not in the role: 422"`
+	CoordinatorPick  *PickInput     `json:"coordinator_pick,omitempty" doc:"The coordinator's agent, model and effort; agent omitted = the coordinator role's first enabled agent. Not in the role: 422"`
+	LeadPick         *PickInput     `json:"lead_pick,omitempty" doc:"What new threads' leads start on; omitted = auto"`
+	CoordinatorAgent string         `json:"coordinator_agent,omitempty" maxLength:"32" deprecated:"true" doc:"coordinator_pick.agent"`
+	CoordinatorModel *string        `json:"coordinator_model,omitempty" maxLength:"100" deprecated:"true" doc:"coordinator_pick.model"`
+	ThreadModel      *string        `json:"thread_model,omitempty" maxLength:"100" deprecated:"true" doc:"lead_pick: the lead role's first Claude agent with this model"`
+	ThreadCodexModel *string        `json:"thread_codex_model,omitempty" maxLength:"100" deprecated:"true" doc:"lead_pick: the lead role's first Codex agent with this model"`
+}
+
+func (b ProjectInput) picks() pickFields {
+	return pickFields{Coordinator: b.CoordinatorPick.pick(), Lead: b.LeadPick.pick(), CoordinatorAgent: b.CoordinatorAgent,
+		CoordinatorModel: b.CoordinatorModel, ThreadModel: b.ThreadModel, ThreadCodexModel: b.ThreadCodexModel}
 }
 
 // ProjectUpdate is PATCH /api/projects/{pid}.
@@ -94,10 +96,12 @@ type ProjectUpdate struct {
 	Delivery           *DeliveryPatch `json:"delivery,omitempty"`
 	OfficeLayout       *string        `json:"office_layout,omitempty" doc:"'' = global default"`
 	Icon               *string        `json:"icon,omitempty" maxLength:"32" doc:"'' = initial; an emoji; or color:#RRGGBB"`
-	CoordinatorModel   *string        `json:"coordinator_model,omitempty" maxLength:"100" doc:"Model of the coordinator; '' = the coordinator role's model"`
-	ThreadModel        *string        `json:"thread_model,omitempty" maxLength:"100" doc:"Claude model of Claude leads and members; '' = each role's model"`
-	ThreadCodexModel   *string        `json:"thread_codex_model,omitempty" maxLength:"100" doc:"Codex model of Codex leads and members; '' = each role's model"`
-	ThreadEffort       *string        `json:"thread_effort,omitempty" maxLength:"16" doc:"'' | low | medium | high | xhigh | max"`
+	CoordinatorPick    *PickInput     `json:"coordinator_pick,omitempty" doc:"Switches the coordinator to it at once, as its model menu does (a running session of the same runtime switches; another runtime takes over with the old transcript after the running turn). Not in the role, or a model its runtime cannot run: 422"`
+	LeadPick           *PickInput     `json:"lead_pick,omitempty" doc:"What new threads' leads start on (running threads keep theirs)"`
+	CoordinatorModel   *string        `json:"coordinator_model,omitempty" maxLength:"100" deprecated:"true" doc:"coordinator_pick.model (an agent that runs it)"`
+	ThreadModel        *string        `json:"thread_model,omitempty" maxLength:"100" deprecated:"true" doc:"lead_pick: the lead role's first Claude agent with this model ('' = auto when the pick is a Claude agent)"`
+	ThreadCodexModel   *string        `json:"thread_codex_model,omitempty" maxLength:"100" deprecated:"true" doc:"lead_pick: the lead role's first Codex agent with this model ('' = auto when the pick is a Codex agent)"`
+	ThreadEffort       *string        `json:"thread_effort,omitempty" maxLength:"16" deprecated:"true" doc:"lead_pick.effort"`
 	AutoResume         *bool          `json:"auto_resume,omitempty"`
 	AgentRunsPerThread *int           `json:"agent_runs_per_thread,omitempty" minimum:"1" maximum:"50" doc:"Sub-agent runs per thread at once"`
 	WorkflowsEnabled   *[]string      `json:"workflows_enabled,omitempty" maxItems:"20" doc:"Replaces the workflows off by default turned on for this project (ids)"`
@@ -205,12 +209,7 @@ func (s *Server) createProject(ctx context.Context, in *createProjectInput) (*pr
 		return nil, err
 	}
 	np := newProject(b, name, repos, s.deliveryDefault(ctx))
-	if err := checkProjectModels([]projectModel{{"coordinator_model", &np.CoordinatorModel},
-		{"thread_model", &np.ThreadModel}, {"thread_codex_model", &np.ThreadCodexModel}}); err != nil {
-		return nil, err
-	}
-	agent := strings.TrimSpace(b.CoordinatorAgent)
-	if err := s.checkCoordinatorAgent(ctx, p.User.ID, agent); err != nil {
+	if np.CoordinatorPick, np.LeadPick, err = s.projectPicks(ctx, p.User.ID, store.Project{}, b.picks()); err != nil {
 		return nil, err
 	}
 	row, err := s.store.CreateProject(ctx, p.User.ID, np)
@@ -220,32 +219,11 @@ func (s *Server) createProject(ctx context.Context, in *createProjectInput) (*pr
 	if err != nil {
 		return nil, err
 	}
-	if err := s.hooks.ProjectCreated(ctx, row, strings.TrimSpace(b.FirstMessage), agent); err != nil {
+	if err := s.hooks.ProjectCreated(ctx, row, strings.TrimSpace(b.FirstMessage)); err != nil {
 		s.log.Warn("project created hook", "project_id", row.ID, "err", err)
 	}
 	s.events.User(ctx, p.User.ID, "project", map[string]any{"project_id": row.ID, "op": "create"})
 	return &projectOutput{Body: s.projectView(row, s.deliveryDefault(ctx))}, nil
-}
-
-// checkCoordinatorAgent refuses a coordinator_agent the user's coordinator role (else the built-in
-// one) has no agent for.
-func (s *Server) checkCoordinatorAgent(ctx context.Context, userID, ref string) error {
-	if ref == "" {
-		return nil
-	}
-	list, err := s.store.Roles(ctx, userID)
-	if err != nil {
-		return err
-	}
-	if !slices.ContainsFunc(list, func(r store.Role) bool { return r.Tier == "coordinator" }) {
-		list = roles.Defaults(roles.DefaultLooks())
-	}
-	for _, r := range list {
-		if _, ok := r.AgentByRef(ref); ok && r.Tier == "coordinator" {
-			return nil
-		}
-	}
-	return invalidField("coordinator_agent", msg.T("统筹岗位里没有方案 {agent}", "agent", ref))
 }
 
 func newProject(b ProjectInput, name string, repos []store.ProjectRepo, defaults Delivery) store.NewProject {
@@ -256,8 +234,7 @@ func newProject(b ProjectInput, name string, repos []store.ProjectRepo, defaults
 	}
 	return store.NewProject{Name: name, Description: b.Description, Context: b.Context, Repos: repos,
 		WorkMode: workMode, AutoApprove: b.AutoApprove,
-		MergePolicy: b.MergePolicy, Delivery: raw, CoordinatorModel: strings.TrimSpace(b.CoordinatorModel),
-		ThreadModel: strings.TrimSpace(b.ThreadModel), ThreadCodexModel: strings.TrimSpace(b.ThreadCodexModel)}
+		MergePolicy: b.MergePolicy, Delivery: raw}
 }
 
 func (s *Server) updateProject(ctx context.Context, in *updateProjectInput) (*projectOutput, error) {
@@ -277,6 +254,10 @@ func (s *Server) updateProject(ctx context.Context, in *updateProjectInput) (*pr
 	if err != nil {
 		return nil, err
 	}
+	coord, err := s.patchPicks(ctx, p.User.ID, current, in.Body, &changes)
+	if err != nil {
+		return nil, err
+	}
 	row, err := s.store.UpdateProject(ctx, p.User.ID, in.PID, changes)
 	if err == nil && repos != nil {
 		row, err = s.store.SetProjectRepos(ctx, p.User.ID, in.PID, repos)
@@ -286,6 +267,12 @@ func (s *Server) updateProject(ctx context.Context, in *updateProjectInput) (*pr
 	}
 	if err != nil {
 		return nil, storeErr(err, "没有这个项目")
+	}
+	if coord != nil { // the rest is stored: now the coordinator switches (saving the pick)
+		if err := s.hooks.CoordinatorPicked(ctx, row.ID, *coord); err != nil {
+			return nil, s.mapError(err, "没有这个项目")
+		}
+		row.CoordinatorPick = *coord
 	}
 	if row.Archived && !current.Archived {
 		if err := s.hooks.ProjectArchived(ctx, p.User.ID, row.ID); err != nil {
@@ -322,17 +309,31 @@ func (s *Server) projectChanges(ctx context.Context, userID string, cur store.Pr
 	if err != nil {
 		return nil, err
 	}
-	modelCh, err := modelChanges(b)
-	if err != nil {
-		return nil, err
-	}
-	ch = append(ch, modelCh...)
 	ch = append(ch, chromeCh...)
 	settingCh, err := s.settingChanges(ctx, userID, cur, b)
 	if err != nil {
 		return nil, err
 	}
 	return append(ch, settingCh...), nil
+}
+
+// patchPicks checks an update's agent picks and adds a new lead_pick to its changes; a new
+// coordinator_pick is returned: the coordinator switches to it once the update is stored
+// (Hooks.CoordinatorPicked, which saves it).
+func (s *Server) patchPicks(ctx context.Context, userID string, cur store.Project, b ProjectUpdate, ch *[]store.Change) (*store.AgentPick, error) {
+	f := pickFields{Coordinator: b.CoordinatorPick.pick(), Lead: b.LeadPick.pick(), CoordinatorModel: b.CoordinatorModel,
+		ThreadModel: b.ThreadModel, ThreadCodexModel: b.ThreadCodexModel, ThreadEffort: b.ThreadEffort}
+	coord, lead, err := s.projectPicks(ctx, userID, cur, f)
+	if err != nil {
+		return nil, err
+	}
+	if lead != cur.LeadPick {
+		*ch = append(*ch, store.Change{Col: "lead_pick", Val: lead})
+	}
+	if coord == cur.CoordinatorPick {
+		return nil, nil
+	}
+	return &coord, nil
 }
 
 func (s *Server) settingChanges(ctx context.Context, userID string, cur store.Project, b ProjectUpdate) ([]store.Change, error) {

@@ -18,29 +18,23 @@ type Hooks struct{ e *Engine }
 
 var _ platform.Hooks = (*Hooks)(nil)
 
-// ProjectCreated gives the (new) coordinator the agent chosen for its first session and delivers
-// first_message to it.
-func (h *Hooks) ProjectCreated(ctx context.Context, p store.Project, firstMessage, coordinatorAgent string) error {
-	if strings.TrimSpace(firstMessage) == "" && coordinatorAgent == "" {
-		return nil
-	}
-	emp, conv, err := h.e.Orch.EnsureCoordinator(ctx, p.UserID, p.ID)
-	if err != nil {
-		return err
-	}
-	if coordinatorAgent != "" {
-		err := h.e.Core.InTx(ctx, func(tx *core.Tx) error {
-			return orchestrator.PinNew(ctx, tx, emp, orchestrator.AgentChoice{Agent: coordinatorAgent})
-		})
-		if err != nil {
-			return err
-		}
-	}
+// ProjectCreated delivers first_message to the (new) coordinator, which starts on the project's
+// coordinator_pick.
+func (h *Hooks) ProjectCreated(ctx context.Context, p store.Project, firstMessage string) error {
 	if strings.TrimSpace(firstMessage) == "" {
 		return nil
 	}
+	_, conv, err := h.e.Orch.EnsureCoordinator(ctx, p.UserID, p.ID)
+	if err != nil {
+		return err
+	}
 	_, err = h.e.Orch.PostUserMessage(ctx, p.UserID, conv, firstMessage, false, nil)
 	return err
+}
+
+// CoordinatorPicked switches the project's coordinator to its new coordinator_pick.
+func (h *Hooks) CoordinatorPicked(ctx context.Context, projectID string, pick store.AgentPick) error {
+	return h.e.Orch.SetCoordinatorPick(ctx, projectID, pick)
 }
 
 // ProjectDeleting closes the project's sessions and purges its directories on the nodes.

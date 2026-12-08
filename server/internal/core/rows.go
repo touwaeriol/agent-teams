@@ -86,14 +86,14 @@ type Employee struct {
 	InstanceNo int
 	Look       store.Look `gorm:"serializer:jsonb"`
 	Spec       store.Role `gorm:"serializer:jsonb"`
-	Model      string     // picked with /model; ahead of the project and role models
+	Model      string     // picked with /model (a lead or coordinator: its switch); ahead of the role model
 	// SessionMode / SessionEffort: picked by the user of a session (Spec.Solo) for its employee
-	// (a session.set_mode permission mode; an effort level); '' = the initial mode / the project
-	// or role effort. A reopened session keeps them; the role is left alone.
+	// (a session.set_mode permission mode; an effort level); '' = the initial mode / the role
+	// effort. A reopened session keeps them; the role is left alone.
 	SessionMode   string
 	SessionEffort string
-	// PinAgent is the role agent a coordinator or lead was switched to for its current session
-	// (#143; nil = the role's agents, its first enabled one preferred).
+	// PinAgent is the role agent a coordinator or lead runs on (#143, kept until the next switch
+	// #151; nil = the role's enabled agents by load).
 	PinAgent  *AgentPin `gorm:"column:pin_agent"`
 	Active    bool
 	CreatedAt time.Time

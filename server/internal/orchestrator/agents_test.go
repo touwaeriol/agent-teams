@@ -90,29 +90,24 @@ func TestEmployeeAgents(t *testing.T) {
 }
 
 // TestModelByAgent: the role step of Model is the employee's agent's model (by agent_id, else
-// the first enabled agent of its runtime); the project override only reaches its own runtime.
+// the first enabled agent of its runtime); a member takes no project model (#151).
 func TestModelByAgent(t *testing.T) {
 	on := func(agent, rt, picked string) string {
 		e := emp("member", "dev", agentSpec())
 		e.AgentID, e.Runtime, e.Model = agent, rt, picked
-		return core.Model(e, store.Project{ThreadCodexModel: "gpt-project"})
+		return core.Model(e, store.Project{LeadPick: store.AgentPick{Agent: "codex", Model: "gpt-project"}})
 	}
 	cases := []struct{ name, got, want string }{
 		{"agent claude", on("claude", runtimes.Claude, ""), "opus"},
 		{"agent fast", on("fast", runtimes.Claude, ""), "sonnet"},
 		{"unknown id: first Claude agent", on("gone", runtimes.Claude, ""), "opus"},
-		{"codex: the project override", on("codex", runtimes.Codex, ""), "gpt-project"},
+		{"codex: its agent's, no project override", on("codex", runtimes.Codex, ""), "gpt-role"},
 		{"/model first", on("fast", runtimes.Claude, "picked"), "picked"},
 	}
 	for _, c := range cases {
 		if c.got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, c.got, c.want)
 		}
-	}
-	e := emp("member", "dev", agentSpec())
-	e.AgentID, e.Runtime = "fast", runtimes.Claude
-	if got := core.Model(e, store.Project{ThreadModel: "claude-project"}); got != "claude-project" {
-		t.Errorf("thread_model on a Claude agent: %q", got)
 	}
 }
 

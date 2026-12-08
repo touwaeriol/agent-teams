@@ -42,7 +42,7 @@ export interface PlatformCommand {
 }
 
 export const PLATFORM_COMMANDS: PlatformCommand[] = [
-  { name: "effort", desc: $t("讨论串的思考强度"), scopes: ["lead"] },
+  { name: "effort", desc: $t("组长的思考强度"), scopes: ["lead"] },
   { name: "status", desc: $t("谁在忙、待处理的卡片、节点"), scopes: ["coordinator", "lead"] },
   { name: "context", desc: $t("员工手上的上下文和本次会话的用量"), scopes: ["coordinator", "lead"] },
   { name: "skills", desc: $t("这位员工的技能"), scopes: ["coordinator", "lead"] },

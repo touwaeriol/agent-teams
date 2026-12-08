@@ -30,7 +30,7 @@ const status = { state: "idle", substate: "", bubble: "", bubble_kind: "", task_
 const employee = { id: "e0", name: "leader", tier: "coordinator", role: "coordinator", title: "项目统筹", runtime: "claude", node: { id: "n1", name: "rc", online: true }, look: null, status };
 const project = {
   id: "p1", name: "agent team", description: "", context: "", repo: null, branch: "main", git_connection_id: null, pinned: false, archived: false, work_mode: "worktree",
-  auto_approve: false, merge_policy: "pr", office_layout: "default", waiting: 0, icon: "", coordinator_model: "", thread_model: "", thread_codex_model: "", thread_effort: "", auto_resume: false,
+  auto_approve: false, merge_policy: "pr", office_layout: "default", waiting: 0, icon: "", coordinator_pick: { agent: "", model: "", effort: "" }, lead_pick: { agent: "", model: "", effort: "" }, auto_resume: false,
   threads_active: 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
 };
 const t12 = thread(12, { id: "t12", title: "移动端保活" });

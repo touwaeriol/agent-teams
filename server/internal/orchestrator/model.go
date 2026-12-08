@@ -31,7 +31,9 @@ type ModelChange struct {
 	// Agent is the role agent of the switch (an agent id or a runtime, switch.go); "" keeps the
 	// agent the employee runs on.
 	Agent string
-	// Reset goes back to the role's default (its first enabled agent, its model).
+	// Effort is the switch's effort (nil keeps the current one, "" = the role's).
+	Effort *string
+	// Reset puts a lead back on the project's lead_pick (auto: no pin); refused for the coordinator.
 	Reset bool
 	// Now: a switch to another runtime interrupts the running turn instead of waiting for its end.
 	Now bool

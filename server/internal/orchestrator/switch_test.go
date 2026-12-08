@@ -20,44 +20,25 @@ func pair(agent, rt, id string, used float64) nodeState {
 	return s
 }
 
-// TestPreferFirst (#143): the coordinator's and a lead's sessions go to their role's first enabled
-// agent while one of its pairs is usable and not full; otherwise every agent by load. Members, a
-// session's employee and a switched (pinned) employee spread by load as before.
-func TestPreferFirst(t *testing.T) {
-	lead := core.Employee{Tier: "lead", Runtime: runtimes.Claude}
-	busyFirst := []nodeState{pair("claude", "claude", "a", 60), pair("codex", "codex", "b", 0)}
-	cases := []struct {
-		name   string
-		e      core.Employee
+// TestLeadAutoByLoad (#151): a lead on auto (no pin) spreads over its role's enabled agents by
+// load alone, the first agent getting no preference: of two agents the less loaded one wins,
+// whichever comes first in the role.
+func TestLeadAutoByLoad(t *testing.T) {
+	lead := core.Employee{Tier: "lead", Runtime: runtimes.Claude, Spec: store.Role{Tier: "lead", Agents: twoAgents}}
+	agents, cur, hold := boundAgents(lead, nodeState{})
+	if hold != "" || len(agents) != 2 {
+		t.Fatalf("auto lead agents %+v %q", agents, hold)
+	}
+	for _, c := range []struct {
 		states []nodeState
 		want   string
 	}{
-		{"first agent usable: it, though busier", lead, busyFirst, "claude/a"},
-		{"first agent full: load over all", lead, []nodeState{{id: "a", agent: "claude", rt: "claude", usable: true, free: 0}, pair("codex", "codex", "b", 0)}, "codex/b"},
-		{"first agent over the thresholds: load over all", lead, []nodeState{func() nodeState { s := tightAt("a", 90); s.agent, s.rt = "claude", "claude"; return s }(), pair("codex", "codex", "b", 50)}, "codex/b"},
-		{"first agent offline: load over all", lead, []nodeState{{id: "a", agent: "claude", rt: "claude"}, pair("codex", "codex", "b", 0)}, "codex/b"},
-		{"a member: load", core.Employee{Tier: "member", Runtime: runtimes.Claude}, busyFirst, "codex/b"},
-		{"a session's employee: load", core.Employee{Tier: "lead", Runtime: runtimes.Claude, Spec: store.Role{Solo: true}}, busyFirst, "codex/b"},
-	}
-	for _, c := range cases {
-		pool, cur := preferFirst(c.e, twoAgents, c.states, nodeState{})
-		got := chooseNode(cur, pool, false)
-		if got.agent+"/"+got.id != c.want {
-			t.Errorf("%s: %s/%s, want %s", c.name, got.agent, got.id, c.want)
+		{[]nodeState{pair("claude", "claude", "a", 60), pair("codex", "codex", "b", 0)}, "codex/b"},
+		{[]nodeState{pair("claude", "claude", "a", 0), pair("codex", "codex", "b", 60)}, "claude/a"},
+	} {
+		if got := chooseNode(cur, c.states, false); got.agent+"/"+got.id != c.want {
+			t.Errorf("%s/%s, want %s", got.agent, got.id, c.want)
 		}
-	}
-	// Staying keeps the node, not the agent: a lead left on Codex (a switch ended) goes back to
-	// Claude on the same node, while a member stays on its agent.
-	same := []nodeState{pair("claude", "claude", "a", 60), pair("codex", "codex", "a", 0), pair("claude", "claude", "b", 0)}
-	onCodex := nodeState{id: "a", agent: "codex", rt: "codex"}
-	pool, cur := preferFirst(lead, twoAgents, same, onCodex)
-	if got := chooseNode(cur, pool, true); got.agent+"/"+got.id != "claude/a" {
-		t.Errorf("lead staying: %s/%s", got.agent, got.id)
-	}
-	member := core.Employee{Tier: "member", Runtime: runtimes.Codex}
-	pool, cur = preferFirst(member, twoAgents, same, onCodex)
-	if got := chooseNode(cur, pool, true); got.agent+"/"+got.id != "codex/a" {
-		t.Errorf("member staying: %s/%s", got.agent, got.id)
 	}
 }
 

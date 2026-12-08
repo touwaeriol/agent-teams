@@ -259,11 +259,15 @@ ALTER TABLE at_projects
 
 ALTER TABLE at_projects                                                     -- 00090
   ADD COLUMN IF NOT EXISTS icon TEXT NOT NULL DEFAULT '',                   -- '' = 首字母配稳定底色；表情；或 color:#RRGGBB
-  ADD COLUMN IF NOT EXISTS coordinator_model TEXT NOT NULL DEFAULT '',      -- 统筹的项目指定，'' = 统筹岗位的 model（00310 曾清空并停用，00320 起恢复）
-  ADD COLUMN IF NOT EXISTS thread_model TEXT NOT NULL DEFAULT '',           -- Claude 组长和成员的项目指定，'' = 各自岗位的 model
-  ADD COLUMN IF NOT EXISTS thread_codex_model TEXT NOT NULL DEFAULT '',     -- 00230：Codex 组长和成员的项目指定，'' = 跟随岗位
-  ADD COLUMN IF NOT EXISTS thread_effort TEXT NOT NULL DEFAULT '',          -- '' = 岗位的 effort；low | medium | high | xhigh | max
+  ADD COLUMN IF NOT EXISTS coordinator_model TEXT NOT NULL DEFAULT '',      -- 00940 起不再读写（迁到 coordinator_pick），列保留待批准后删
+  ADD COLUMN IF NOT EXISTS thread_model TEXT NOT NULL DEFAULT '',           -- 同上（迁到 lead_pick）
+  ADD COLUMN IF NOT EXISTS thread_codex_model TEXT NOT NULL DEFAULT '',     -- 00230；同上（迁到 lead_pick）
+  ADD COLUMN IF NOT EXISTS thread_effort TEXT NOT NULL DEFAULT '',          -- 同上（迁到 lead_pick.effort）
   ADD COLUMN IF NOT EXISTS auto_resume BOOLEAN NOT NULL DEFAULT FALSE;      -- 使用限额重置后自动继续讨论串（§2.10）
+
+ALTER TABLE at_projects                                                     -- 00940（#151）
+  ADD COLUMN coordinator_pick JSONB NOT NULL DEFAULT '{}',                  -- {agent, model, effort}：统筹用的岗位方案（统筹员工的 pin_agent 跟它一致）
+  ADD COLUMN lead_pick JSONB NOT NULL DEFAULT '{}';                         -- {agent ('' = 自动), model, effort}：新讨论串组长起步的方案
 
 ALTER TABLE at_projects                                                     -- 00620（取代 00560 的 workflows）
   ADD COLUMN IF NOT EXISTS workflows_enabled TEXT[] NOT NULL DEFAULT '{}',  -- 默认禁用、本项目手动启用的流程 id
@@ -479,9 +483,10 @@ CREATE TABLE at_employees (
   look        JSONB NOT NULL DEFAULT '{}',         -- 解析后的形象（岗位 look + 实例发色）
   spec        JSONB NOT NULL DEFAULT '{}',         -- 开会话用的完整配置快照（model、tools、权限…）
   session_mode   TEXT NOT NULL DEFAULT '',         -- 00440：普通会话里用户选的权限模式（set_mode 值；'' = 初始模式），重开会话沿用，不改岗位
-  session_effort TEXT NOT NULL DEFAULT '',         -- 00440：普通会话里用户选的思考强度（'' = 项目 / 岗位设置）；选的模型写在 model 列
-  pin_agent   JSONB,                               -- 00930（#143）：统筹 / 组长被切换到的岗位方案，NULL = 没切换（岗位第一个启用方案优先）。快照 {id, runtime, model, node_ids}
-                                                   -- + 状态：since；session = 跑在它上面的逻辑会话（'' = 下次开的会话接手；之后开的会话不是续接它就清掉，切换只管一次会话）；
+  session_effort TEXT NOT NULL DEFAULT '',         -- 00440：普通会话里用户选的思考强度（'' = 项目 lead_pick / 岗位设置）；选的模型写在 model 列
+  pin_agent   JSONB,                               -- 00930（#143）：统筹 / 组长用的岗位方案，NULL = 没选定（组长：岗位启用方案纯负载分摊）。快照 {id, runtime, model, node_ids, effort}
+                                                   -- #151 起一直保留到下次切换：统筹的 = 项目 coordinator_pick；组长的 = 讨论串里的切换，或开讨论串时给的 lead_pick。
+                                                   -- + 状态：since；session = 已接手它的逻辑会话（'' = 下次开的会话接手；跨 runtime 切换在此之前算等待中）；
                                                    -- from / how = 生效时插 model_switched 卡片用；transcript = {id, node_id, session_id, at} 正在向旧节点要会话记录。
                                                    -- 切换选的模型写在 model 列（'' = 方案的模型）
   active      BOOLEAN NOT NULL DEFAULT TRUE,
@@ -885,13 +890,14 @@ ALTER TABLE at_roles ADD COLUMN commands JSONB NOT NULL DEFAULT '[]';          -
 ALTER TABLE at_employees ADD COLUMN model TEXT NOT NULL DEFAULT '';            -- /model 给这位成员选的模型（统筹和组长恒为 ''）
 ```
 
-没有模型列表：`at_models`（00170 建、00210 改成每个用户自己的列表）在 00320 删除。模型 ID 都是手填的——每个岗位（含统筹和组长）的 `at_roles.model`、项目的 `coordinator_model` / `thread_model` / `thread_codex_model`、/model——只校验格式（`composer.ValidModel`：`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`），空串 = 不指定。
+没有模型列表：`at_models`（00170 建、00210 改成每个用户自己的列表）在 00320 删除。模型 ID 都是手填的——每个岗位（含统筹和组长）的 `at_roles.model`、项目的 `coordinator_pick.model` / `lead_pick.model`、/model——只校验格式（`composer.ValidModel`：`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`），空串 = 不指定。
 
 会话的模型（集中在 `orchestrator.Model`），取第一个非空的：
 
-- 成员（tier `member`）：`at_employees.model`（/model）→ 项目指定（按类型：Claude 用 `thread_model`，Codex 用 `thread_codex_model`）→ 岗位 `model`（员工的 `spec.model`）→ 内置兜底。
-- 组长（tier `lead`）：项目指定（`thread_model`；Codex 组长用 `thread_codex_model`）→ 岗位 `model` → 内置兜底。不看 `at_employees.model`（/model 对组长回 409）。
-- 统筹（tier `coordinator`）：项目 `coordinator_model` → 岗位 `model` → 内置兜底。/model 对统筹回 409。
+- 成员和子代理 run（tier `member`）：任务绑定的模型 → `at_employees.model`（/model）→ 岗位方案的 `model` → 内置兜底。不受项目设置影响（#151）。
+- 选定了方案的统筹和组长（`pin_agent`）：选的模型（`at_employees.model`）→ 方案的 `model` → 内置兜底。统筹的选择就是项目 `coordinator_pick`。
+- 没选定的组长（自动）：岗位方案的 `model` → 内置兜底（岗位启用方案纯负载分摊）。
+- 思考强度：统筹 `coordinator_pick.effort` → 岗位；组长 选定的 → 项目 `lead_pick.effort` → 岗位；成员和 run 只看岗位。
 
 员工开会话用的是自己的岗位快照（`at_employees.spec`）。成员不再有员工行（run 在 spawn 时快照岗位模板）；统筹和组长的快照创建后不再刷新，只有 `model` 一项会跟着模板走：保存岗位（`PUT /api/roles`、`/api/roles/yaml`）时，`orchestrator.RolesSaved` 把统筹模板和组长模板的 `model` 写进该用户所有统筹、以及未结束讨论串（状态不是 done/failed/archived）的组长的 `spec.model`，再把算出来的模型发给它们的活会话（`session.set_mode`）。
 
@@ -1177,5 +1183,7 @@ CREATE TABLE at_agent_run_entries (            -- 00910（#141）：run 的对�
 `00880_retire_project_staff.sql`（#127，删除项目编制）：项目级成员行（`tier = member AND thread_id IS NULL`，不含会话员工 `spec.solo = true`）`active = false`，行保留只读；它们没关的会话置 `closed`（`close_reason = employee_removed`，节点上报会话时 Reconcile 把节点上的进程关掉），这些会话 running/waiting 的工具调用置 `cancelled`。Down 不可逆（不知道迁移前哪些是 active），什么都不做。
 
 `00910_agent_run_entries.sql`（#141）：子代理 run 的对话流表 `at_agent_run_entries`（§2.16）：派发指令、发给 run 的消息、思考、工具调用（含平台工具）、回复（最终回复与上一条相同时不重复记）和错误；GET 详情的 `entries` 读它，迁移前的 run 从指令、消息、活动和结果拼出来。
+
+`00940_project_agent_picks.sql`（#151）：`at_projects.coordinator_pick` / `lead_pick`（JSONB `{agent, model, effort}`，`store.AgentPick`），取代项目的模型覆盖（旧四列保留不读写，删数据等批准）。旧值：`coordinator_pick` = 统筹已有的 #143 切换（`pin_agent` 的方案 + `model` 列），否则用户统筹岗位（没有就是内置的：方案 `claude`）第一个启用方案 + `coordinator_model`（该方案 runtime 跑不了就换成第一个能跑的启用方案，都不行模型留空），effort 空；`lead_pick` = `thread_model` 非空时组长岗位第一个启用的 Claude 方案 + 它，否则 `thread_codex_model` 非空时第一个启用的 Codex 方案 + 它，找不到对应方案或都为空 = 自动（agent、model 空），effort = `thread_effort`。Codex 方案的 `lead_pick` 不带 effort（Codex 不接受岗位强度）。还没有切换过（没有 `pin_agent`）的统筹钉到它的 `coordinator_pick`（岗位模板里该方案的快照 + 模型），之后统筹总是按 pick 跑；读取统筹时（`EnsureCoordinator`）遇到没钉住的也会在项目锁下补钉，pick 已经不在岗位副本里就钉岗位第一个启用方案并把它写回 `coordinator_pick`（发 project 事件）。新讨论串的 `lead_pick` 失效（方案被删、模型跑不了）时组长走自动。不改岗位（`at_roles`）。Down 删两列（补的 pin 保留）。
 
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。

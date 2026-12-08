@@ -49,7 +49,7 @@ func wire(d httpapi.Deps) (httpapi.Deps, func(context.Context), error) {
 	if err != nil {
 		return d, nil, err
 	}
-	d.Nodes, d.Events, d.Hooks, d.SSH, d.Memory = e.Gateway, e.Events, e.Hooks(), e.SSHHooks(), e.Core.Memory
+	d.Nodes, d.Events, d.Hooks, d.SSH, d.Memory, d.MapError = e.Gateway, e.Events, e.Hooks(), e.SSHHooks(), e.Core.Memory, orchapi.Fail
 	if u, err := url.Parse(d.Config.PublicURL); err == nil && u.Hostname() != "" {
 		e.Notify.Subject = "mailto:noreply@" + u.Hostname()
 	}

@@ -15,8 +15,16 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/timers"
 )
 
-// TestProjectChromeSettings: icon, effort and model overrides are validated; the thread effort
-// and thread_model reach the lead's next session.open; coordinator_model is saved.
+// projectPicks is the agent picks of a ProjectView.
+type projectPicks struct {
+	ID              string
+	CoordinatorPick store.AgentPick `json:"coordinator_pick"`
+	LeadPick        store.AgentPick `json:"lead_pick"`
+}
+
+// TestProjectChromeSettings: the icon and the old model fields of older clients are validated;
+// thread_model / thread_effort map onto lead_pick, which the next new thread's lead starts on;
+// coordinator_model onto coordinator_pick (#151).
 func TestProjectChromeSettings(t *testing.T) {
 	tm := startTeam(t)
 	path := "/api/projects/" + tm.projectID
@@ -26,16 +34,16 @@ func TestProjectChromeSettings(t *testing.T) {
 		}
 	}
 	var p struct {
-		Icon             string
-		CoordinatorModel string `json:"coordinator_model"`
-		ThreadModel      string `json:"thread_model"`
-		AutoResume       bool   `json:"auto_resume"`
+		Icon       string
+		AutoResume bool `json:"auto_resume"`
+		projectPicks
 	}
 	body := map[string]any{"icon": "🚀", "coordinator_model": "claude-opus-5-5", "thread_model": "claude-thread-test",
 		"thread_effort": "high", "auto_resume": true}
 	tm.b.must(200, "PATCH", path, body, &p)
 	tm.b.must(200, "GET", path, nil, &p)
-	if p.Icon != "🚀" || !p.AutoResume || p.CoordinatorModel != "claude-opus-5-5" || p.ThreadModel != "claude-thread-test" {
+	if p.Icon != "🚀" || !p.AutoResume || p.CoordinatorPick != (store.AgentPick{Agent: "claude", Model: "claude-opus-5-5"}) ||
+		p.LeadPick != (store.AgentPick{Agent: "claude", Model: "claude-thread-test", Effort: "high"}) {
 		t.Fatalf("project %+v", p)
 	}
 	tm.b.must(200, "PATCH", path, map[string]any{"icon": "color:#3B82F6"}, nil)
@@ -211,61 +219,63 @@ func TestSchedulesFireOnce(t *testing.T) {
 	tm.b.must(204, "DELETE", "/api/schedules/"+s.ID, nil, nil)
 }
 
-// TestProjectModels: the project's model overrides (coordinator_model, thread_model: Claude
-// threads, thread_codex_model: Codex threads) are typed by hand: on create and on update ”
-// follows each role and any other id only needs a valid format (there is no model list).
-func TestProjectModels(t *testing.T) {
-	tm := startTeam(t)
-	type project struct {
-		ID               string
-		CoordinatorModel string `json:"coordinator_model"`
-		ThreadModel      string `json:"thread_model"`
-		ThreadCodexModel string `json:"thread_codex_model"`
-	}
-	type fieldErr struct {
-		Fields []struct{ Path, Message string }
-	}
+// TestProjectPicks (#151): a new project's coordinator starts on its role's first enabled agent and
+// its threads on auto; picks are checked against the coordinator and lead roles (agent, model
+// format and runtime, effort; the coordinator needs an agent, auto takes no model); the old model
+// fields map onto them.
+func TestProjectPicks(t *testing.T) {
+	tm := switchTeam(t)
 	refuse := func(method, path string, body map[string]any, field string) {
 		t.Helper()
 		code, raw := tm.b.do(method, path, body)
-		var e fieldErr
+		var e struct{ Fields []struct{ Path string } }
 		_ = json.Unmarshal(raw, &e)
-		if code != 422 || len(e.Fields) != 1 || e.Fields[0].Path != field || !strings.Contains(e.Fields[0].Message, "模型 ID 只能用") {
+		if code != 422 || len(e.Fields) != 1 || e.Fields[0].Path != field {
 			t.Fatalf("%s %s %v = %d %s", method, path, body, code, raw)
 		}
 	}
-
-	// Create: defaults are '' (follow the roles).
-	var plain project
+	var plain projectPicks
 	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "plain"}, &plain)
-	if plain.CoordinatorModel != "" || plain.ThreadModel != "" || plain.ThreadCodexModel != "" {
+	if plain.CoordinatorPick != (store.AgentPick{Agent: "claude"}) || plain.LeadPick != (store.AgentPick{}) {
 		t.Fatalf("defaults %+v", plain)
 	}
-	refuse("POST", "/api/projects", map[string]any{"name": "x", "thread_model": "bad model"}, "thread_model")
-	refuse("POST", "/api/projects", map[string]any{"name": "x", "coordinator_model": "bad model"}, "coordinator_model")
-	var made project
-	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "with models", "coordinator_model": " claude-coord-x ",
-		"thread_model": " claude-anything ", "thread_codex_model": "gpt-y"}, &made)
-	if made.CoordinatorModel != "claude-coord-x" || made.ThreadModel != "claude-anything" || made.ThreadCodexModel != "gpt-y" {
+	refuse("POST", "/api/projects", map[string]any{"name": "x", "coordinator_pick": map[string]any{"agent": "antigravity"}}, "coordinator_pick.agent")
+	refuse("POST", "/api/projects", map[string]any{"name": "x", "lead_pick": map[string]any{"agent": "codex", "model": "claude-sonnet-5-5"}}, "lead_pick.model")
+	refuse("POST", "/api/projects", map[string]any{"name": "x", "lead_pick": map[string]any{"model": "claude-sonnet-5-5"}}, "lead_pick.model")
+	refuse("POST", "/api/projects", map[string]any{"name": "x", "thread_model": "bad model"}, "lead_pick.model")
+	refuse("POST", "/api/projects", map[string]any{"name": "x", "coordinator_agent": "antigravity"}, "coordinator_pick.agent")
+	var made projectPicks
+	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "picked",
+		"coordinator_pick": map[string]any{"agent": "codex", "model": "gpt-5.5"},
+		"lead_pick":        map[string]any{"agent": "claude", "effort": "low"}}, &made)
+	if made.CoordinatorPick != (store.AgentPick{Agent: "codex", Model: "gpt-5.5"}) ||
+		made.LeadPick != (store.AgentPick{Agent: "claude", Effort: "low"}) {
 		t.Fatalf("created %+v", made)
 	}
 
-	// Update.
 	path := "/api/projects/" + made.ID
-	refuse("PATCH", path, map[string]any{"thread_codex_model": "gpt nope"}, "thread_codex_model")
-	var p project
-	tm.b.must(200, "PATCH", path, map[string]any{"thread_codex_model": "gpt-x", "coordinator_model": "claude-sonnet-x"}, &p)
-	if p.ThreadCodexModel != "gpt-x" || p.ThreadModel != "claude-anything" || p.CoordinatorModel != "claude-sonnet-x" {
-		t.Fatalf("patched %+v", p)
+	refuse("PATCH", path, map[string]any{"coordinator_pick": map[string]any{"agent": ""}}, "coordinator_pick.agent")
+	refuse("PATCH", path, map[string]any{"lead_pick": map[string]any{"agent": "claude", "effort": "huge"}}, "lead_pick.effort")
+	var p projectPicks
+	tm.b.must(200, "PATCH", path, map[string]any{"lead_pick": map[string]any{"agent": ""}}, &p)
+	if p.LeadPick != (store.AgentPick{}) || p.CoordinatorPick.Agent != "codex" {
+		t.Fatalf("lead back on auto %+v", p)
 	}
-	var stored string
-	if err := store.QueryRow(tm.w.ctx, tm.w.e.Core.Pool, `SELECT coordinator_model FROM at_projects WHERE id = $1`, made.ID).Scan(&stored); err != nil || stored != "claude-sonnet-x" {
-		t.Fatalf("stored coordinator_model %q %v", stored, err)
+	// Older clients: a Claude coordinator_model moves the Codex coordinator to the Claude agent;
+	// thread_codex_model reaches no lead (the role's Codex agent is off) and is ignored, as before;
+	// thread_model picks the lead role's Claude agent.
+	tm.b.must(200, "PATCH", path, map[string]any{"coordinator_model": "claude-sonnet-5-5", "thread_codex_model": "gpt-5.5", "thread_effort": "low"}, &p)
+	if p.CoordinatorPick != (store.AgentPick{Agent: "claude", Model: "claude-sonnet-5-5"}) ||
+		p.LeadPick != (store.AgentPick{Effort: "low"}) {
+		t.Fatalf("legacy %+v", p)
 	}
-	// '' goes back to the roles.
-	tm.b.must(200, "PATCH", path, map[string]any{"coordinator_model": "", "thread_model": "", "thread_codex_model": ""}, &p)
-	if p.CoordinatorModel != "" || p.ThreadModel != "" || p.ThreadCodexModel != "" {
-		t.Fatalf("cleared %+v", p)
+	tm.b.must(200, "PATCH", path, map[string]any{"thread_model": "opus", "thread_codex_model": ""}, &p)
+	if p.LeadPick != (store.AgentPick{Agent: "claude", Model: "opus", Effort: "low"}) {
+		t.Fatalf("legacy claude %+v", p)
+	}
+	tm.b.must(200, "PATCH", path, map[string]any{"thread_model": "", "thread_effort": ""}, &p)
+	if p.LeadPick != (store.AgentPick{}) {
+		t.Fatalf("legacy cleared %+v", p)
 	}
 }
 

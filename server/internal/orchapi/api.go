@@ -173,10 +173,15 @@ var errorMap = []struct {
 	{orchestrator.ErrNoThreadScope, 422, "validation"},
 	{orchestrator.ErrAgentNotInRole, 422, "agent_not_in_role"},
 	{orchestrator.ErrSwitchBusy, 409, "switch_pending"},
+	{orchestrator.ErrCoordinatorReset, 422, "coordinator_reset"},
+	{orchestrator.ErrEffortRuntime, 422, "validation"},
 	{orchestrator.ErrModelRuntime, 422, "validation"},
 	{orchestrator.ErrNotSession, 409, "not_session"},
 	{orchestrator.ErrControlsBusy, 409, "switch_pending"},
 }
+
+// Fail is fail for the REST layer (httpapi Deps.MapError).
+func Fail(err error, notFound string) error { return fail(err, notFound) }
 
 // fail maps an engine error to the API error format.
 func fail(err error, notFound string) error {
