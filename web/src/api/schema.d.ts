@@ -12327,9 +12327,9 @@ export interface operations {
     "session-options": {
         parameters: {
             query?: {
-                /** @description Member role template ('' = the first member role) */
+                /** @description Role template: a member role, or the lead / coordinator role for its switch menu ('' = the first member role) */
                 role?: string;
-                /** @description The agent picked on the page, one of the role's runtimes ('' = the role's first) */
+                /** @description The agent picked on the page, one of the role's runtimes (a lead / coordinator role: any of its agents', disabled ones included; '' = the role's first) */
                 runtime?: string;
                 /** @description The model picked on the page ('' = the role's for the runtime) */
                 model?: string;

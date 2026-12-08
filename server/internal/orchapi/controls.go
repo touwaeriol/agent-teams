@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/touwaeriol/agent-teams/server/internal/composer"
+	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/httpapi"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -93,8 +94,8 @@ func (a *API) setControls(ctx context.Context, in *setControlsInput) (*controlsO
 }
 
 type sessionOptionsInput struct {
-	Role    string `query:"role" maxLength:"64" doc:"Member role template ('' = the first member role)"`
-	Runtime string `query:"runtime" maxLength:"32" doc:"The agent picked on the page, one of the role's runtimes ('' = the role's first)"`
+	Role    string `query:"role" maxLength:"64" doc:"Role template: a member role, or the lead / coordinator role for its switch menu ('' = the first member role)"`
+	Runtime string `query:"runtime" maxLength:"32" doc:"The agent picked on the page, one of the role's runtimes (a lead / coordinator role: any of its agents', disabled ones included; '' = the role's first)"`
 	Model   string `query:"model" maxLength:"100" doc:"The model picked on the page ('' = the role's for the runtime)"`
 }
 
@@ -114,12 +115,17 @@ func (a *API) sessionOptions(ctx context.Context, in *sessionOptionsInput) (*ses
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(roles, func(r store.Role) bool { return r.Tier == "member" && (in.Role == "" || r.Role == in.Role) })
+	// Without a role: the first member role (the new-session page). A lead or coordinator role
+	// lists the models of any of its agents, disabled ones included (the switch menu, #143).
+	i := slices.IndexFunc(roles, func(r store.Role) bool {
+		return (in.Role == "" && r.Tier == "member") || (in.Role != "" && r.Role == in.Role)
+	})
 	if i < 0 {
 		return nil, httpapi.Invalidf("role", "没有这个岗位：{role}", "role", in.Role)
 	}
 	rt := strings.TrimSpace(in.Runtime)
-	if rt != "" && !slices.Contains(roles[i].RuntimeList(), rt) {
+	if rt != "" && !slices.Contains(roles[i].RuntimeList(), rt) &&
+		!(core.LeadTier(roles[i].Tier) && slices.ContainsFunc(roles[i].AgentList(), func(a store.RoleAgent) bool { return a.Runtime == rt })) {
 		return nil, httpapi.Invalidf("runtime", "这个岗位没有配置这个 agent：{runtime}", "runtime", rt)
 	}
 	out, err := a.e.Orch.SessionOptionsFor(ctx, u.ID, roles[i], rt, strings.TrimSpace(in.Model))

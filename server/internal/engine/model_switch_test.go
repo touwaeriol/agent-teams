@@ -169,6 +169,13 @@ func TestLeadSwitchSameRuntime(t *testing.T) {
 	if set.RequestID == nil || set.Model == nil || *set.Model != "claude-sonnet-5-5" {
 		t.Fatalf("set_mode %+v", set)
 	}
+	var opts struct{ Runtime, Model string }
+	tm.b.must(200, "GET", "/api/session-options?role=lead&runtime=codex", nil, &opts) // a disabled agent of the lead role
+	if opts.Runtime != "codex" {
+		t.Fatalf("lead session options %+v", opts)
+	}
+	tm.b.must(200, "GET", "/api/session-options?role=coordinator&runtime=claude", nil, &opts)
+	tm.b.must(422, "GET", "/api/session-options?role=lead&runtime=antigravity", nil, nil)
 	var v leadModel
 	tm.b.must(200, "GET", path, nil, &v)
 	if !v.Pinned || v.Override != "claude-sonnet-5-5" || v.Agent.ID != "claude" || v.SwitchPending != nil || len(v.Choices) != 2 ||
@@ -178,7 +185,7 @@ func TestLeadSwitchSameRuntime(t *testing.T) {
 	modeSet(lead, *set.RequestID, true, "default", "claude-sonnet-5-5", "", "")
 	eventually(t, "model_switched card", func() bool { return len(tm.cards(t, th.ID, "model_switched")) == 1 })
 	card := tm.cards(t, th.ID, "model_switched")[0]
-	if card.Meta["how"] != "live" {
+	if sw, _ := card.Meta["model_switch"].(map[string]any); sw["how"] != "live" || sw["to"].(map[string]any)["model"] != "claude-sonnet-5-5" {
 		t.Fatalf("card %+v", card.Meta)
 	}
 	if tm.modelEvents(t) < events+2 {
@@ -274,7 +281,7 @@ func TestLeadSwitchCrossRuntime(t *testing.T) {
 		t.Errorf("held messages go after the transcript:\n%s", first)
 	}
 	eventually(t, "card", func() bool { return len(tm.cards(t, th.ID, "model_switched")) == 1 })
-	if c := tm.cards(t, th.ID, "model_switched")[0]; c.Meta["how"] != "handoff" {
+	if c := tm.cards(t, th.ID, "model_switched")[0]; c.Meta["model_switch"].(map[string]any)["how"] != "handoff" {
 		t.Fatalf("card %+v", c.Meta)
 	}
 	v = leadModel{}

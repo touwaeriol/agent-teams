@@ -19976,23 +19976,23 @@
         "operationId": "session-options",
         "parameters": [
           {
-            "description": "Member role template ('' = the first member role)",
+            "description": "Role template: a member role, or the lead / coordinator role for its switch menu ('' = the first member role)",
             "explode": false,
             "in": "query",
             "name": "role",
             "schema": {
-              "description": "Member role template ('' = the first member role)",
+              "description": "Role template: a member role, or the lead / coordinator role for its switch menu ('' = the first member role)",
               "maxLength": 64,
               "type": "string"
             }
           },
           {
-            "description": "The agent picked on the page, one of the role's runtimes ('' = the role's first)",
+            "description": "The agent picked on the page, one of the role's runtimes (a lead / coordinator role: any of its agents', disabled ones included; '' = the role's first)",
             "explode": false,
             "in": "query",
             "name": "runtime",
             "schema": {
-              "description": "The agent picked on the page, one of the role's runtimes ('' = the role's first)",
+              "description": "The agent picked on the page, one of the role's runtimes (a lead / coordinator role: any of its agents', disabled ones included; '' = the role's first)",
               "maxLength": 32,
               "type": "string"
             }

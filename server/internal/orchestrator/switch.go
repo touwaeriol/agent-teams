@@ -251,7 +251,7 @@ func (o *Orchestrator) switchTook(ctx context.Context, tx *core.Tx, e core.Emplo
 		return err
 	}
 	return o.recordCard(ctx, tx, e, conv, CardModelSwitched, "已切换到 "+modelLabel(to.Model)+"（"+runtimes.Of(to.Runtime).Title+"）",
-		map[string]any{"from": from, "to": to, "how": how})
+		map[string]any{"model_switch": map[string]any{"from": from, "to": to, "how": how}})
 }
 
 // startSwitch moves a cross-runtime switch on from its old session: closed, and its transcript
