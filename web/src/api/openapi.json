@@ -308,6 +308,41 @@
         ],
         "type": "object"
       },
+      "AgentChoiceView": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Enabled in the role (a disabled agent may still be switched to)",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "ready": {
+            "description": "An online candidate node has the runtime logged in",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why it is not ready ('' when it is)",
+            "type": "string"
+          },
+          "runtime": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "runtime",
+          "model",
+          "enabled",
+          "ready",
+          "reason"
+        ],
+        "type": "object"
+      },
       "AgentDefStats": {
         "additionalProperties": false,
         "properties": {
@@ -385,6 +420,27 @@
         },
         "required": [
           "content"
+        ],
+        "type": "object"
+      },
+      "AgentRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "model": {
+            "description": "The agent's configured model ('' = the project setting, then the built-in default)",
+            "type": "string"
+          },
+          "runtime": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "runtime",
+          "model"
         ],
         "type": "object"
       },
@@ -2169,11 +2225,25 @@
       "ConversationModel": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentRef",
+            "description": "The agent the employee runs on (the old one while a switch waits)"
+          },
+          "choices": {
+            "description": "The role's agents, disabled ones included",
+            "items": {
+              "$ref": "#/components/schemas/AgentChoiceView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "employee": {
             "type": "string"
           },
           "inherited": {
-            "description": "What the employee runs without the override (= model)",
+            "description": "What the employee would run without a switch (the role's default agent)",
             "type": "string"
           },
           "live": {
@@ -2191,12 +2261,16 @@
             ]
           },
           "model": {
-            "description": "What the employee runs (or opens its next session with): project setting → role → built-in default; shown read-only",
+            "description": "What the employee runs (or opens its next session with): its switch, else project setting → role → built-in default",
             "type": "string"
           },
           "override": {
-            "description": "Always '': the coordinator and the lead have no /model (their model is set in their role or the project settings)",
+            "description": "The model the switch picked ('' = the agent's or not switched)",
             "type": "string"
+          },
+          "pinned": {
+            "description": "Switched by the user for its current session (else its role's default)",
+            "type": "boolean"
           },
           "runtime": {
             "type": "string"
@@ -2211,6 +2285,10 @@
           "session": {
             "description": "The model the live session reported for its last turn ('' = no live session or no turn yet)",
             "type": "string"
+          },
+          "switch_pending": {
+            "$ref": "#/components/schemas/SwitchPendingView",
+            "description": "A switch to another runtime waiting for the running turn or for the old transcript (null: none)"
           }
         },
         "required": [
@@ -2218,11 +2296,15 @@
           "employee",
           "runtime",
           "model",
-          "override",
           "inherited",
           "session",
           "live",
-          "members"
+          "members",
+          "agent",
+          "pinned",
+          "switch_pending",
+          "choices",
+          "override"
         ],
         "type": "object"
       },
@@ -3643,6 +3725,16 @@
       "ForwardNewThread": {
         "additionalProperties": false,
         "properties": {
+          "lead_agent": {
+            "description": "Agent of the lead's first session: an agent of the lead role (its id, or a runtime), disabled ones included; default: normal scheduling. Not in the role: 422 agent_not_in_role",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "lead_model": {
+            "description": "Model of the lead's first session; default: the agent's",
+            "maxLength": 100,
+            "type": "string"
+          },
           "title": {
             "description": "Default: the first forwarded line",
             "maxLength": 200,
@@ -4745,7 +4837,7 @@
             "type": "string"
           },
           "override": {
-            "description": "Picked with /model ('' = project or role setting; always '' for the lead, whose model is set in its role or the project)",
+            "description": "Picked with /model ('' = project or role setting; for the lead: the model of its switch, see the conversation's override)",
             "type": "string"
           },
           "runtime": {
@@ -5150,7 +5242,7 @@
             ]
           },
           "skipped": {
-            "description": "Employees that keep their model: the lead (its model is set in its role or the project) and members of another runtime",
+            "description": "Employees that keep their model: the lead (scope thread) and members of another runtime",
             "items": {
               "type": "string"
             },
@@ -5158,11 +5250,42 @@
               "array",
               "null"
             ]
+          },
+          "switch": {
+            "$ref": "#/components/schemas/ModelSwitch",
+            "description": "Scope lead: what the switch of the lead or coordinator did"
           }
         },
         "required": [
           "applied",
           "skipped"
+        ],
+        "type": "object"
+      },
+      "ModelSwitch": {
+        "additionalProperties": false,
+        "properties": {
+          "from_runtime": {
+            "type": "string"
+          },
+          "how": {
+            "description": "live: the running session switched (set_mode); handoff: a new session on the new runtime takes over now (old transcript carried over); after_turn: that happens when the running turn ends; next_open: no session runs, the next one opens with it",
+            "enum": [
+              "live",
+              "handoff",
+              "after_turn",
+              "next_open"
+            ],
+            "type": "string"
+          },
+          "to_runtime": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_runtime",
+          "to_runtime",
+          "how"
         ],
         "type": "object"
       },
@@ -6514,6 +6637,11 @@
           "context": {
             "description": "项目指令",
             "maxLength": 16000,
+            "type": "string"
+          },
+          "coordinator_agent": {
+            "description": "Agent of the coordinator's first session: an agent of the coordinator role (its id, or a runtime), disabled ones included; its model is the agent's. Not in the role: 422",
+            "maxLength": 32,
             "type": "string"
           },
           "coordinator_model": {
@@ -9359,17 +9487,35 @@
       "SetModelInputBody": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "description": "Lead scope: an agent of the lead / coordinator role (its id, or a runtime: its first agent), disabled ones included; omitted = the agent it runs on. Not in the role: 422 agent_not_in_role",
+            "maxLength": 32,
+            "type": "string"
+          },
           "model": {
-            "description": "Model id; '' goes back to the project / role setting",
+            "description": "Model id; '' goes back to the project / role setting (lead scope: the agent's model)",
             "maxLength": 100,
             "type": "string"
           },
+          "reset": {
+            "description": "Lead scope: back to the role's default (first enabled agent, its model); agent and model are ignored",
+            "type": "boolean"
+          },
           "scope": {
             "default": "lead",
-            "description": "thread: every member of the thread with the lead's runtime (the lead keeps its model). lead, and any change in the coordinator conversation, is refused (409 model_fixed): the coordinator's and leads' models are set in their role or the project settings",
+            "description": "thread: every member of the thread with the lead's runtime (the lead keeps its model; refused in the coordinator conversation). lead: the conversation's lead or coordinator switches (its current session only) to agent and model; a session (普通会话) is refused (409 model_fixed)",
             "enum": [
               "lead",
               "thread"
+            ],
+            "type": "string"
+          },
+          "when": {
+            "default": "after_turn",
+            "description": "Lead scope, another runtime: after_turn waits for the running turn to end, now interrupts it",
+            "enum": [
+              "after_turn",
+              "now"
             ],
             "type": "string"
           }
@@ -9566,6 +9712,32 @@
         },
         "required": [
           "count"
+        ],
+        "type": "object"
+      },
+      "SwitchPendingView": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "model": {
+            "description": "The model picked ('' = the agent's)",
+            "type": "string"
+          },
+          "runtime": {
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "runtime",
+          "model",
+          "since"
         ],
         "type": "object"
       },
@@ -13731,7 +13903,7 @@
             "description": "Error"
           }
         },
-        "summary": "Change the model of the thread's members (scope thread); the coordinator and leads cannot switch. Running sessions switch from their next turn",
+        "summary": "Switch the lead or coordinator to an agent of its role and a model (scope lead, for its current session), or the thread's members' model (scope thread). Same runtime: the running session switches; another runtime: a new session takes over with the old transcript",
         "tags": [
           "conversations"
         ]
