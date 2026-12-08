@@ -127,7 +127,7 @@ func newWorldWith(t *testing.T, gh *httptest.Server, tune func(*engine.Engine)) 
 		NodeDistDir: dist}
 	api := orchapi.New(e).WithRuns(e.Runs)
 	h := httpapi.New(httpapi.Deps{Config: cfg, Store: db, KV: cache, GitHub: client, Tokens: tokens, Log: log,
-		Relay: e.GH.Relay, Nodes: e.Gateway, Events: e.Events, Hooks: e.Hooks(), SSH: e.SSHHooks(), Extensions: []func(api huma.API, r gin.IRoutes){api.Register}})
+		Relay: e.GH.Relay, Nodes: e.Gateway, Events: e.Events, Hooks: e.Hooks(), SSH: e.SSHHooks(), MapError: orchapi.Fail, Extensions: []func(api huma.API, r gin.IRoutes){api.Register}})
 	srv := httptest.NewServer(h.Handler())
 	t.Cleanup(func() {
 		cancel()

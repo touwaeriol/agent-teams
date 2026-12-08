@@ -119,9 +119,6 @@ func (a *API) setModel(ctx context.Context, in *setModelInput) (*setModelOutput,
 	if err != nil {
 		return nil, fail(err, "没有这个对话")
 	}
-	if c.Kind == "coordinator" { // the switch is the project's coordinator_pick
-		a.e.Events.User(ctx, u.ID, "project", map[string]any{"project_id": deref(c.ProjectID), "op": "update"})
-	}
 	_ = a.e.Core.Pool.Gorm(ctx).Table("at_audit_log").Create(map[string]any{"user_id": u.ID, "actor": "user:" + u.ID,
 		"action": "model_change", "target_type": "conversation", "target_id": c.ID,
 		"detail": store.Param(map[string]any{"model": b.Model, "scope": b.Scope, "agent": b.Agent, "effort": b.Effort, "when": b.When, "reset": b.Reset,

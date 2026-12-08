@@ -11,12 +11,13 @@
 -- with coordinator_model when that agent's runtime runs it, else the first enabled agent that
 -- does, else no model. lead_pick is the lead role's first enabled Claude agent with thread_model,
 -- else (no thread_model or no such agent) its first enabled Codex agent with thread_codex_model,
--- else auto; its effort is thread_effort.
+-- else auto; its effort is thread_effort (none on a Codex agent: Codex takes no role effort).
+-- Coordinators without a switch are pinned to their coordinator_pick.
 ALTER TABLE at_projects ADD COLUMN coordinator_pick JSONB NOT NULL DEFAULT '{}',
     ADD COLUMN lead_pick JSONB NOT NULL DEFAULT '{}';
 
 CREATE TEMP TABLE pick_agents AS
-SELECT p.id AS project_id, t.tier, a.ord, a.agent->>'id' AS id, a.agent->>'runtime' AS runtime,
+SELECT p.id AS project_id, t.tier, a.ord, a.agent, a.agent->>'id' AS id, a.agent->>'runtime' AS runtime,
     COALESCE((a.agent->>'enabled')::boolean, false) AS enabled
 FROM at_projects p
 CROSS JOIN (VALUES ('coordinator'), ('lead')) AS t(tier)
@@ -48,11 +49,20 @@ UPDATE at_projects p SET coordinator_pick = COALESCE(
     '{"agent":"","model":"","effort":""}');
 
 UPDATE at_projects p SET lead_pick = COALESCE(
-    (SELECT jsonb_build_object('agent', a.id, 'model', CASE a.runtime WHEN 'claude' THEN p.thread_model ELSE p.thread_codex_model END)
+    (SELECT jsonb_build_object('agent', a.id, 'model', CASE a.runtime WHEN 'claude' THEN p.thread_model ELSE p.thread_codex_model END,
+            'effort', CASE a.runtime WHEN 'claude' THEN COALESCE(p.thread_effort, '') ELSE '' END) -- Codex takes no role effort
         FROM pick_agents a WHERE a.project_id = p.id AND a.tier = 'lead' AND a.enabled
             AND ((a.runtime = 'claude' AND p.thread_model <> '') OR (a.runtime = 'codex' AND p.thread_codex_model <> ''))
         ORDER BY a.runtime = 'claude' DESC, a.ord LIMIT 1),
-    '{"agent":"","model":""}') || jsonb_build_object('effort', COALESCE(p.thread_effort, ''));
+    jsonb_build_object('agent', '', 'model', '', 'effort', COALESCE(p.thread_effort, '')));
+
+-- Coordinators without a #143 switch run their coordinator_pick from now on: pinned to it (a
+-- snapshot of the role template's agent, as orchestrator.PinNew does) with its model.
+UPDATE at_employees e SET pin_agent = a.agent || jsonb_build_object('enabled', true, 'since', now()),
+    model = p.coordinator_pick->>'model'
+FROM at_projects p, pick_agents a
+WHERE e.project_id = p.id AND e.tier = 'coordinator' AND e.pin_agent IS NULL
+    AND a.project_id = p.id AND a.tier = 'coordinator' AND a.id = p.coordinator_pick->>'agent';
 DROP FUNCTION pg_temp.runs(text, text);
 DROP TABLE pick_agents;
 

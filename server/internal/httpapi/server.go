@@ -45,6 +45,9 @@ type Deps struct {
 	Relay   *gitrelay.Relay
 	Log     *slog.Logger
 	Version func() (expected int64) // goose version this binary ships (readyz)
+	// MapError maps an engine error a hook returned to the API error format (orchapi's errorMap;
+	// nil: as it is).
+	MapError func(err error, notFound string) error
 	// Extensions register more operations/routes (node gateway, threads, SSE…)
 	// before the web app fallback is mounted.
 	// Raw routes go on r, which runs the session and authorization middleware.
@@ -68,13 +71,15 @@ type Server struct {
 	hooks   platform.Hooks
 	memory  core.MemoryFiles
 	ssh     platform.SSHHooks
-	vault   *credvault.Vault
-	git     gitremote.Git
-	relay   *gitrelay.Relay
-	log     *slog.Logger
-	expect  func() int64
-	repos   *repoCache
-	authz   *authorizer
+	// mapError is Deps.MapError.
+	mapError func(err error, notFound string) error
+	vault    *credvault.Vault
+	git      gitremote.Git
+	relay    *gitrelay.Relay
+	log      *slog.Logger
+	expect   func() int64
+	repos    *repoCache
+	authz    *authorizer
 
 	router *gin.Engine
 	// handler is router behind response compression (compress.go).
@@ -94,7 +99,7 @@ func New(d Deps) *Server {
 	}
 	s := &Server{cfg: d.Config, store: d.Store, kv: d.KV, limiter: kv.NewLimiter(d.KV), box: box,
 		states: auth.NewStateSigner(box), media: auth.NewStateSigner(mediaBox), gh: d.GitHub, nodes: d.Nodes, events: d.Events,
-		hooks: d.Hooks, memory: d.Memory, ssh: d.SSH, vault: mustVault(d.Config.SecretKeys), log: d.Log, expect: d.Version, repos: newRepoCache(), authz: mustAuthorizer(d.Store), relay: d.Relay}
+		hooks: d.Hooks, memory: d.Memory, ssh: d.SSH, mapError: d.MapError, vault: mustVault(d.Config.SecretKeys), log: d.Log, expect: d.Version, repos: newRepoCache(), authz: mustAuthorizer(d.Store), relay: d.Relay}
 	if s.relay == nil {
 		s.relay = &gitrelay.Relay{}
 	}
@@ -161,6 +166,9 @@ func withDefaults(d Deps) Deps {
 	}
 	if d.Version == nil {
 		d.Version = func() int64 { return 0 }
+	}
+	if d.MapError == nil {
+		d.MapError = func(err error, _ string) error { return err }
 	}
 	return d
 }

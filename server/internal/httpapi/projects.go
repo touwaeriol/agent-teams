@@ -10,7 +10,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
@@ -255,7 +254,8 @@ func (s *Server) updateProject(ctx context.Context, in *updateProjectInput) (*pr
 	if err != nil {
 		return nil, err
 	}
-	if err := s.patchPicks(ctx, p.User.ID, current, in.Body, &changes); err != nil {
+	coord, err := s.patchPicks(ctx, p.User.ID, current, in.Body, &changes)
+	if err != nil {
 		return nil, err
 	}
 	row, err := s.store.UpdateProject(ctx, p.User.ID, in.PID, changes)
@@ -267,6 +267,12 @@ func (s *Server) updateProject(ctx context.Context, in *updateProjectInput) (*pr
 	}
 	if err != nil {
 		return nil, storeErr(err, "没有这个项目")
+	}
+	if coord != nil { // the rest is stored: now the coordinator switches (saving the pick)
+		if err := s.hooks.CoordinatorPicked(ctx, row.ID, *coord); err != nil {
+			return nil, s.mapError(err, "没有这个项目")
+		}
+		row.CoordinatorPick = *coord
 	}
 	if row.Archived && !current.Archived {
 		if err := s.hooks.ProjectArchived(ctx, p.User.ID, row.ID); err != nil {
@@ -311,30 +317,23 @@ func (s *Server) projectChanges(ctx context.Context, userID string, cur store.Pr
 	return append(ch, settingCh...), nil
 }
 
-// patchPicks adds an update's agent picks to its changes; a new coordinator_pick switches the
-// coordinator to it at once (Hooks.CoordinatorPicked, which saves it too).
-func (s *Server) patchPicks(ctx context.Context, userID string, cur store.Project, b ProjectUpdate, ch *[]store.Change) error {
+// patchPicks checks an update's agent picks and adds a new lead_pick to its changes; a new
+// coordinator_pick is returned: the coordinator switches to it once the update is stored
+// (Hooks.CoordinatorPicked, which saves it).
+func (s *Server) patchPicks(ctx context.Context, userID string, cur store.Project, b ProjectUpdate, ch *[]store.Change) (*store.AgentPick, error) {
 	f := pickFields{Coordinator: b.CoordinatorPick.pick(), Lead: b.LeadPick.pick(), CoordinatorModel: b.CoordinatorModel,
 		ThreadModel: b.ThreadModel, ThreadCodexModel: b.ThreadCodexModel, ThreadEffort: b.ThreadEffort}
-	if !f.set() {
-		return nil
-	}
 	coord, lead, err := s.projectPicks(ctx, userID, cur, f)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if lead != cur.LeadPick {
 		*ch = append(*ch, store.Change{Col: "lead_pick", Val: lead})
 	}
 	if coord == cur.CoordinatorPick {
-		return nil
+		return nil, nil
 	}
-	*ch = append(*ch, store.Change{Col: "coordinator_pick", Val: coord})
-	err = s.hooks.CoordinatorPicked(ctx, cur.ID, coord)
-	if m := (*msg.Error)(nil); errors.As(err, &m) {
-		return failErr(http.StatusConflict, "switch_pending", err) // a switch still moving the transcript
-	}
-	return err
+	return &coord, nil
 }
 
 func (s *Server) settingChanges(ctx context.Context, userID string, cur store.Project, b ProjectUpdate) ([]store.Change, error) {

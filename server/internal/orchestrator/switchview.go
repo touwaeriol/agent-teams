@@ -62,7 +62,7 @@ func (o *Orchestrator) LeadModelOf(ctx context.Context, e core.Employee, p store
 	run := running(e, waits)
 	cur := currentAgent(run)
 	out := LeadModel{Agent: AgentRef{ID: cur.ID, Runtime: cur.Runtime, Model: cur.Model}, Pinned: pin != nil,
-		Effort: effort(e, p), Source: modelSource(e), Choices: []AgentChoiceView{}}
+		Effort: shownEffort(run, p), Source: modelSource(e), Choices: []AgentChoiceView{}}
 	ran := Running{Runtime: run.Runtime, Model: core.Model(run, p)}
 	switch {
 	case waits:

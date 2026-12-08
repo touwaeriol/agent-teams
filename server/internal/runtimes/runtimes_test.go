@@ -62,3 +62,19 @@ func TestRuns(t *testing.T) {
 		}
 	}
 }
+
+// TestRoleEfforts (#151): Claude takes every level, Antigravity its own menu, Codex no role effort.
+func TestRoleEfforts(t *testing.T) {
+	cases := []struct {
+		rt, effort string
+		want       bool
+	}{
+		{Claude, "max", true}, {Claude, "", true}, {Antigravity, "xhigh", true}, {Antigravity, "max", false},
+		{Codex, "high", false}, {Codex, "", true}, {Claude, "huge", false},
+	}
+	for _, c := range cases {
+		if got := Of(c.rt).TakesEffort(c.effort); got != c.want {
+			t.Errorf("%s takes %q: %v, want %v", c.rt, c.effort, got, c.want)
+		}
+	}
+}

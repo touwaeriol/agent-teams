@@ -32,42 +32,55 @@ type pickFields struct {
 	CoordinatorModel, ThreadModel, ThreadCodexModel, ThreadEffort *string
 }
 
-func (f pickFields) set() bool {
-	return f.Coordinator != nil || f.Lead != nil || f.CoordinatorAgent != "" || f.CoordinatorModel != nil ||
-		f.ThreadModel != nil || f.ThreadCodexModel != nil || f.ThreadEffort != nil
+// coordinatorSet / leadSet: the request touches that pick (only those are checked: a pick left
+// alone stays as it is, even one its role no longer takes).
+func (f pickFields) coordinatorSet() bool {
+	return f.Coordinator != nil || f.CoordinatorAgent != "" || f.CoordinatorModel != nil
+}
+
+func (f pickFields) leadSet() bool {
+	return f.Lead != nil || f.ThreadModel != nil || f.ThreadCodexModel != nil || f.ThreadEffort != nil
 }
 
 // projectPicks is the project's coordinator and lead picks after f (cur: the current ones; a new
-// project's coordinator starts on its role's first enabled agent), checked against the user's
-// coordinator and lead roles (roles.CheckPick).
+// project's coordinator starts on its role's first enabled agent), the ones f touches (all on
+// create) checked against the user's coordinator and lead roles (roles.CheckPick).
 func (s *Server) projectPicks(ctx context.Context, userID string, cur store.Project, f pickFields) (store.AgentPick, store.AgentPick, error) {
+	coord, lead := cur.CoordinatorPick, cur.LeadPick
+	create := cur.ID == ""
+	coordSet, leadSet := create || f.coordinatorSet(), create || f.leadSet()
+	if !coordSet && !leadSet {
+		return coord, lead, nil
+	}
 	list, err := s.store.Roles(ctx, userID)
 	if err != nil {
-		return cur.CoordinatorPick, cur.LeadPick, err
+		return coord, lead, err
 	}
 	coordRole, leadRole := roles.TierRole(list, roles.Coordinator), roles.TierRole(list, roles.Lead)
-	coord, lead := cur.CoordinatorPick, cur.LeadPick
-	if coord.Agent == "" {
-		coord.Agent = firstAgent(coordRole)
+	if _, ok := coordRole.AgentByRef(coord.Agent); !ok && coordSet {
+		coord.Agent = firstAgent(coordRole) // new, or a pick its role lost: the role's default
 	}
 	coord, lead = legacyPicks(coordRole, leadRole, coord, lead, f)
 	if f.Coordinator != nil {
 		agent := coord.Agent
 		coord = *f.Coordinator
-		if coord.Agent == "" && cur.ID == "" {
+		if coord.Agent == "" && create {
 			coord.Agent = agent // a new project: the role's first enabled agent
 		}
 	}
 	if f.Lead != nil {
 		lead = *f.Lead
 	}
-	coord, bad := roles.CheckPick(coordRole, coord, false)
-	if bad != nil {
-		return coord, lead, pickInvalid("coordinator_pick", bad)
+	var bad *roles.PickProblem
+	if coordSet {
+		if coord, bad = roles.CheckPick(coordRole, coord, false); bad != nil {
+			return coord, lead, pickInvalid("coordinator_pick", bad)
+		}
 	}
-	lead, bad = roles.CheckPick(leadRole, lead, true)
-	if bad != nil {
-		return coord, lead, pickInvalid("lead_pick", bad)
+	if leadSet {
+		if lead, bad = roles.CheckPick(leadRole, lead, true); bad != nil {
+			return coord, lead, pickInvalid("lead_pick", bad)
+		}
 	}
 	return coord, lead, nil
 }
@@ -109,12 +122,18 @@ func legacyPicks(coordRole, leadRole store.Role, coord, lead store.AgentPick, f 
 		}
 		v := strings.TrimSpace(*m.model)
 		a, ok := leadRole.AgentByRef(lead.Agent)
+		if !ok {
+			lead.Agent, lead.Model = "", "" // a pick its role lost runs auto anyway
+		}
 		switch {
 		case v == "" && ok && runtimes.Of(a.Runtime).ID == m.runtime:
 			lead.Agent, lead.Model = "", ""
 		case v != "" && roles.FirstAgentOf(leadRole, m.runtime) != "":
 			lead.Agent, lead.Model = roles.FirstAgentOf(leadRole, m.runtime), v
 		}
+	}
+	if _, ok := leadRole.AgentByRef(lead.Agent); !ok && f.ThreadEffort != nil {
+		lead.Agent, lead.Model = "", ""
 	}
 	if f.ThreadEffort != nil {
 		lead.Effort = *f.ThreadEffort

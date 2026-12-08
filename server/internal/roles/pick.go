@@ -59,7 +59,25 @@ func CheckPick(r store.Role, p store.AgentPick, auto bool) (store.AgentPick, *Pi
 	if p.Model != "" && !runtimes.Of(a.Runtime).Runs(p.Model) {
 		return p, &PickProblem{"model", msg.T("这个模型不能在所选方案的运行时上跑，请换一个模型或方案")}
 	}
+	if bad := EffortProblem(a.Runtime, p.Effort); bad != nil {
+		return p, &PickProblem{"effort", *bad}
+	}
 	return p, nil
+}
+
+// EffortProblem is why runtime cannot run a role effort of level e (nil when it can): Codex takes
+// none, Antigravity only its own levels (runtimes.RoleEfforts).
+func EffortProblem(runtime, e string) *msg.Text {
+	rt := runtimes.Of(runtime)
+	switch {
+	case rt.TakesEffort(e):
+		return nil
+	case len(rt.RoleEfforts()) == 0:
+		m := msg.T("{runtime} 方案不支持设置思考强度", "runtime", rt.Title)
+		return &m
+	}
+	m := msg.T("{runtime} 方案的思考强度只能是 {levels}", "runtime", rt.Title, "levels", strings.Join(rt.RoleEfforts(), "、"))
+	return &m
 }
 
 // FirstAgentOf is the role's first enabled agent of the runtime ("" when it has none).
