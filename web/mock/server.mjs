@@ -39,27 +39,29 @@ const mergeTried = new Set();
 /** The built-in last resort per runtime (orchestrator.DefaultModel / DefaultCodexModel). */
 const builtinModel = (runtime) => (runtime === "codex" ? "" : "claude-opus-5-5");
 const roleOf = (tier, roleKey) => state.roles.find((r) => (roleKey ? r.role === roleKey : r.tier === tier));
-/** orchestrator.Model: member /model → project → role → built in; lead project → role → built in; coordinator coordinator_model → role → built in. */
+/** orchestrator.Model: member /model → role → built in; lead lead_pick → role → built in; coordinator coordinator_pick → role → built in (#151). */
 function effectiveModel(m, p) {
   const runtime = m.runtime ?? "claude";
-  const project = m.tier === "coordinator" ? p?.coordinator_model : runtime === "codex" ? p?.thread_codex_model : p?.thread_model;
+  const project = m.tier === "coordinator" ? p?.coordinator_pick?.model : m.tier === "lead" ? p?.lead_pick?.model : "";
   const role = m.tier === "member" ? roleOf("member", m.role) : roleOf(m.tier);
   return (m.tier === "member" && m.override) || project || role?.model || builtinModel(runtime);
 }
-/** #143: the lead's / coordinator's switch per conversation: { agent, model } picked, and a cross-runtime one waiting for the turn. */
+/** #143/#151: the lead's / coordinator's pick per conversation: { agent, model, effort } (kept until reset), and a cross-runtime one waiting for the turn. */
 const pins = {};
 const switchWaits = {};
 /** The role's agents as GET /model choices (ready: Antigravity has no logged-in node in the mock). */
 const agentChoices = (tier) => (roleOf(tier)?.agents ?? []).map((a) => ({ id: a.id, runtime: a.runtime, model: a.model ?? "", enabled: a.enabled, ready: a.runtime !== "antigravity", reason: a.runtime === "antigravity" ? "没有已登录 Antigravity 的在线节点" : "" }));
-/** The #143 fields: the agent in use (the pin, else the role's first enabled agent of the runtime), pinned, switch_pending, choices. */
-function switchFields(cid, tier, runtime, model) {
+/** The #143 fields: the agent in use (the pin or the project's coordinator pick, else the role's first enabled agent of the runtime), effort, source, switch_pending, choices. */
+function switchFields(cid, tier, runtime, model, p) {
   const choices = agentChoices(tier);
-  const pin = pins[cid];
+  const pin = pins[cid] ?? (tier === "coordinator" && p?.coordinator_pick?.agent ? p.coordinator_pick : null);
   const agent = pin ? choices.find((c) => c.id === pin.agent) : choices.find((c) => c.runtime === runtime && c.enabled);
   const w = switchWaits[cid];
   return {
     runtime: agent?.runtime ?? runtime, model: pin ? pin.model || agent?.model || builtinModel(agent?.runtime) : model,
     agent: agent ? { id: agent.id, runtime: agent.runtime, model: agent.model } : null, pinned: Boolean(pin),
+    effort: pin?.effort ?? (tier === "lead" ? (p?.lead_pick?.effort ?? "") : (p?.coordinator_pick?.effort ?? "")),
+    source: tier === "coordinator" ? "project" : pins[cid] ? "thread" : "auto",
     switch_pending: w ? { agent: w.agent, runtime: w.runtime, model: w.model, since: w.since } : null, choices,
   };
 }
@@ -68,12 +70,12 @@ function conversationModel(cid) {
   const t = threadById(cid);
   if (!t) {
     const p = state.projects.find((x) => x.id === "p1");
-    const sw = switchFields(cid, "coordinator", "claude", effectiveModel({ tier: "coordinator", runtime: "claude" }, p));
+    const sw = switchFields(cid, "coordinator", "claude", effectiveModel({ tier: "coordinator", runtime: "claude" }, p), p);
     return { scope: "coordinator", employee: state.coordinator.name, override: pins[cid]?.model ?? "", inherited: sw.model, session: "", live: true, members: [], ...sw };
   }
   const p = state.projects.find((x) => x.id === t.project_id);
   const lead = t.members.find((m) => m.tier === "lead");
-  const sw = switchFields(cid, "lead", lead?.runtime ?? "claude", effectiveModel({ tier: "lead", runtime: lead?.runtime ?? "claude" }, p));
+  const sw = switchFields(cid, "lead", lead?.runtime ?? "claude", effectiveModel({ tier: "lead", runtime: lead?.runtime ?? "claude" }, p), p);
   const members = t.members.map((m) => ({ name: m.name, tier: m.tier, runtime: m.runtime, model: m.tier === "lead" ? sw.model : effectiveModel(m, p), override: "" }));
   return { scope: "thread", employee: lead?.name ?? "", override: pins[cid]?.model ?? "", inherited: sw.model, session: "", live: true, members, ...sw };
 }
@@ -83,6 +85,7 @@ async function setConversationModel(req, res, cid) {
   const pid = threadById(cid)?.project_id ?? "p1";
   const tier = threadById(cid) ? "lead" : "coordinator";
   const before = conversationModel(cid);
+  if (b.reset && tier === "coordinator") return fail(res, 422, "统筹必须指定一个方案", "coordinator_pick_required");
   if (b.reset) {
     delete pins[cid];
     delete switchWaits[cid];
@@ -95,7 +98,8 @@ async function setConversationModel(req, res, cid) {
   const from = { runtime: before.runtime, model: before.model };
   const done = (how) => {
     delete switchWaits[cid];
-    pins[cid] = { agent: to.id, model: b.model };
+    pins[cid] = { agent: to.id, model: b.model, effort: b.effort ?? before.effort };
+    if (tier === "coordinator") Object.assign(state.projects.find((x) => x.id === pid) ?? {}, { coordinator_pick: pins[cid] });
     const m = conversationModel(cid);
     const card = { id: String(Date.now()), role: "system", author: before.employee, kind: "model_switched", content: "", created_at: now(),
       meta: { employee: tier === "lead" ? "组长" : "统筹", model_switch: { from, to: { runtime: m.runtime, model: m.model }, how } } };
@@ -449,7 +453,7 @@ const routes = [
   }],
   ["POST", /^\/api\/projects$/, async (req, res) => {
     const b = await body(req);
-    const p = { ...state.projects[3], id: `p${Date.now()}`, name: b.name, coordinator_model: b.coordinator_model ?? "", thread_model: b.thread_model ?? "", thread_codex_model: b.thread_codex_model ?? "", repo: b.repo ?? null, branch: b.branch ?? "main", git_connection_id: b.git_connection_id ?? null, pinned: false, archived: false, waiting: 0, sort_order: firstOrder(), created_at: now(), updated_at: now() };
+    const p = { ...state.projects[3], id: `p${Date.now()}`, name: b.name, coordinator_pick: { agent: "", model: "", effort: "", ...b.coordinator_pick }, lead_pick: { agent: "", model: "", effort: "", ...b.lead_pick }, repo: b.repo ?? null, branch: b.branch ?? "main", git_connection_id: b.git_connection_id ?? null, pinned: false, archived: false, waiting: 0, sort_order: firstOrder(), created_at: now(), updated_at: now() };
     state.projects.unshift(p);
     json(res, 201, p);
   }],

@@ -117,24 +117,29 @@ describe("picker", () => {
     await flushPromises();
     expect(await posted(fetch)).toEqual({ message_ids: [40], new_thread: { title: "做个暗色模式" } });
   });
-  it("新建讨论串 can start its lead on a picked role agent (组长启动方案)", async () => {
+  it("新建讨论串 can give its lead a role agent a node can run (组长方案)", async () => {
     document.cookie = "agent_teams_csrf=tok";
-    const roles = { roles: [{ role: "lead", tier: "lead", agents: [{ id: "a1", runtime: "claude", model: "", enabled: true }, { id: "a2", runtime: "codex", model: "gpt-5.5", enabled: false }] }], runtimes: [], warnings: [] };
+    const roles = { roles: [{ role: "lead", tier: "lead", agents: [{ id: "a1", runtime: "claude", model: "", enabled: true }, { id: "a2", runtime: "codex", model: "gpt-5.5", enabled: false }, { id: "a3", runtime: "antigravity", model: "", enabled: true }] }], runtimes: [], warnings: [] };
+    const cli = (runtime: string) => ({ runtime, installed: true, auth: "ok", ready: true });
+    const nodes = [{ id: "n1", online: true, isolated: true, isolation: "container", clis: [cli("claude"), cli("codex")] }];
+    const answer = (url: string) => (url.includes("/api/roles") ? roles : url.includes("/api/nodes") ? nodes : { thread_no: 4, created: true });
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
-      new Response(JSON.stringify((input as Request).url.includes("/api/roles") ? roles : { thread_no: 4, created: true }), { status: 200, headers: { "Content-Type": "application/json" } }),
+      new Response(JSON.stringify(answer((input as Request).url)), { status: 200, headers: { "Content-Type": "application/json" } }),
     );
     const w = mount(ForwardDialog, { props: { open: false, cid: "c1", ids: [40], messages: [message("40", { role: "user", content: "做个暗色模式" })], threads }, global: { plugins: [...plugins(), ElementPlus] }, attachTo: document.body });
     await w.setProps({ open: true });
     await nextTick();
     document.body.querySelector<HTMLButtonElement>("[role=option]")!.click();
     await flushPromises();
-    expect(document.body.querySelector("summary")!.textContent).toBe("组长启动方案：自动");
-    document.body.querySelector<HTMLElement>("[data-testid=start-agent] .el-select__wrapper")!.click();
+    expect(document.body.querySelector("summary")!.textContent).toBe("组长方案：项目默认");
+    document.body.querySelector<HTMLElement>("[data-testid=agent-picker] .el-select__wrapper")!.click();
     await flushPromises();
-    const option = [...document.body.querySelectorAll<HTMLElement>(".el-select-dropdown__item")].find((o) => o.textContent === "Codex · gpt-5.5 · 已停用")!;
+    const items = [...document.body.querySelectorAll<HTMLElement>(".el-select-dropdown__item")];
+    expect(items.map((o) => o.textContent)).toEqual(["项目默认", "Claude Code", "Codex · gpt-5.5 · 已停用"]);
+    const option = items.find((o) => o.textContent === "Codex · gpt-5.5 · 已停用")!;
     option.click();
     await flushPromises();
-    expect(document.body.querySelector("summary")!.textContent).toBe("组长启动方案：已指定");
+    expect(document.body.querySelector("summary")!.textContent).toBe("组长方案：已指定");
     document.body.querySelector<HTMLFormElement>("form")!.requestSubmit();
     await flushPromises();
     expect(await posted(fetch)).toEqual({ message_ids: [40], new_thread: { title: "做个暗色模式", lead_agent: "a2" } });

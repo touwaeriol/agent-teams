@@ -1,13 +1,15 @@
 <script setup lang="ts">
 /**
- * The model of the box's employee (project coordinator or thread lead) as a chip that opens the
- * switch menu (#143; a popover on the desktop, a bottom sheet on phones). Same-runtime picks go out
- * at once; a cross-runtime pick asks first (the session ends and a new one on the other runtime
- * gets the whole transcript), with 本轮结束后 / 立即 while the employee is mid-turn. The chip
- * shows the default, a pick (pin), a switch being sent, one waiting for the turn, or no node.
- * Hidden until the conversation's model is loaded.
+ * The agent of the box's employee (project coordinator or thread lead) as a chip that opens the
+ * switch menu (#143, #151; a popover on the desktop, a bottom sheet on phones). Same-runtime picks
+ * go out at once; a cross-runtime pick asks first (the session ends and a new one on the other
+ * runtime gets the whole transcript), with 本轮结束后 / 立即 while the employee is mid-turn. A pick
+ * lasts (the coordinator's is the project setting, a lead's stays on the thread) and the chip shows
+ * it as soon as the PUT returns. The chip shows the agent, model and effort, a switch being sent,
+ * one waiting for the turn, or no node. Hidden until the conversation's model is loaded.
  */
 import { AlertTriangle, ArrowRight, ChevronDown, Clock, Loader2, Pin } from "lucide-vue-next";
+import { useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 import { conversations } from "@/api/actions";
 import { useAction } from "@/api/mutations";
@@ -17,7 +19,7 @@ import FormDialog from "@/components/common/FormDialog.vue";
 import { $t } from "@/i18n";
 import { isWorking } from "@/lib/live";
 import { useIsMobile } from "@/lib/media";
-import { agentText, chipOf, crossRuntime, currentAgent, RESET_BODY, resultText, scopeRole, switchBody, type AgentChoice, type ChipKind, type ModelState, type SwitchBody, type When } from "@/lib/modelSwitch";
+import { afterSwitch, agentText, chipOf, crossRuntime, currentAgent, effortBody, RESET_BODY, resultText, scopeRole, switchBody, type AgentChoice, type ChipKind, type Effort, type ModelState, type SwitchBody, type When } from "@/lib/modelSwitch";
 import { runtimeLabel } from "@/lib/runtimes";
 import { cn } from "@/lib/utils";
 import RuntimeModelMenu from "../models/RuntimeModelMenu.vue";
@@ -49,10 +51,12 @@ const TONES: Record<ChipKind, string> = {
   no_node: "bg-[#FEF3C7] text-[#B45309]",
 };
 
+const client = useQueryClient();
 const put = useAction((body: SwitchBody) => conversations.setModel(props.assist.cid, body), {
-  invalidate: () => [keys.conversationModel(props.assist.cid)],
+  invalidate: () => [keys.conversationModel(props.assist.cid), ...(coordinator.value ? [keys.project(props.assist.pid)] : [])],
   success: (r) => resultText(r, Boolean(sent.value?.reset)),
-  onSuccess: () => {
+  onSuccess: (r, body) => {
+    if (state.value) client.setQueryData(keys.conversationModel(props.assist.cid), afterSwitch(state.value, body, r?.switch?.how));
     sent.value = null;
     open.value = confirm.value = false;
   },
@@ -74,6 +78,7 @@ function pick(choice: AgentChoice, model: string, w?: When) {
   open.value = false;
   confirm.value = true;
 }
+const setEffort = (effort: Effort) => state.value && send(effortBody(state.value, effort));
 const submitConfirm = () => target.value && send(switchBody(target.value.choice, target.value.model, working.value ? when.value : undefined));
 const from = computed(() => (state.value ? agentText(currentAgent(state.value).runtime, state.value.model) : ""));
 const to = computed(() => (target.value ? agentText(target.value.choice.runtime, target.value.model || target.value.choice.model) : ""));
@@ -95,7 +100,7 @@ const chipClass = "inline-flex h-6 max-w-[16rem] shrink-0 items-center gap-1 rou
           <ChevronDown class="size-3 shrink-0" />
         </button>
       </template>
-      <RuntimeModelMenu :state="state" :role="role" :title="title" :disabled="put.isPending.value" @pick="pick" @reset="send(RESET_BODY)" />
+      <RuntimeModelMenu :state="state" :role="role" :title="title" :disabled="put.isPending.value" @pick="pick" @effort="setEffort" @reset="send(RESET_BODY)" />
     </el-popover>
     <template v-else>
       <button type="button" :class="cn(chipClass, TONES[chip.kind])" data-testid="composer-model" :data-state="chip.kind" :title="chip.tip" :aria-label="chip.tip" @click="open = true">
@@ -104,7 +109,7 @@ const chipClass = "inline-flex h-6 max-w-[16rem] shrink-0 items-center gap-1 rou
         <ChevronDown class="size-3 shrink-0" />
       </button>
       <BottomSheet v-model:open="open" fit :title="title">
-        <RuntimeModelMenu :state="state" :role="role" :title="title" :disabled="put.isPending.value" touch class="pb-2" @pick="pick" @reset="send(RESET_BODY)" />
+        <RuntimeModelMenu :state="state" :role="role" :title="title" :disabled="put.isPending.value" touch class="pb-2" @pick="pick" @effort="setEffort" @reset="send(RESET_BODY)" />
       </BottomSheet>
     </template>
     <FormDialog v-model:open="confirm" :title="$t('把{who}切换到 {runtime}？', { who, runtime: toRuntime })" :submit-label="$t('切换')" cancelable :busy="put.isPending.value" @submit="submitConfirm">
@@ -116,9 +121,9 @@ const chipClass = "inline-flex h-6 max-w-[16rem] shrink-0 items-center gap-1 rou
       <p class="text-[13px] leading-[22px]">
         {{ state.live
           ? $t("换 runtime 没办法沿用原来的会话。平台会结束当前会话，在 {runtime} 上新开一个，并把完整的会话记录迁移过去：你的消息、{who}的回复、工具调用和结果、思考摘要都会带上。", { runtime: toRuntime, who })
-          : $t("{who}现在没有打开的会话：只保存这次切换，下次唤醒时在 {runtime} 上开会话，并迁移之前的会话记录。", { runtime: toRuntime, who }) }}
+          : $t("{who}现在没有打开的会话：下一条消息就用 {runtime}，并迁移之前的会话记录。", { runtime: toRuntime, who }) }}
       </p>
-      <p class="text-xs leading-5 text-muted-foreground">{{ coordinator ? $t("只影响这个项目的统筹的当前会话，不改岗位配置。") : $t("已经派出的子代理不受影响，结果照常送到新会话。只影响本讨论串组长的当前会话，不改岗位配置。") }}</p>
+      <p class="text-xs leading-5 text-muted-foreground">{{ coordinator ? $t("会保存到项目设置，统筹之后一直用它，直到再切换；不改岗位配置。") : $t("已经派出的子代理不受影响，结果照常送到新会话。本讨论串的组长之后一直用它，直到再切换；不改岗位配置。") }}</p>
       <p v-if="target && !target.choice.ready" class="text-xs leading-5 text-[#B45309]">{{ $t("{runtime} 现在没有可用节点，切换后会等有节点再开会话。", { runtime: toRuntime }) }}</p>
       <div v-if="working" class="flex flex-col gap-2" role="radiogroup" :aria-label="$t('什么时候切换')">
         <label v-for="r in WHEN_ROWS" :key="r.id" :class="cn('flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-[13px]', when === r.id && 'border-[#2563EB] bg-[#EFF6FF]')">
