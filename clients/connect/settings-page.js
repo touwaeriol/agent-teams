@@ -1,9 +1,11 @@
 // Client settings: the one server (and 更换服务器), the shell's version, the
 // automatic-update switch and a manual check. What the shell can do about updates comes from
 // host.getInfo().updates: "auto" (downloads and installs itself), "notify" (says there is a new
-// version and links to it), "store" (the app store updates it) or "none" (development build).
+// version and links to it), "android" (the Android app: downloads the APK, then the system installer), "store"
+// (the app store updates it) or "none" (development build).
 // ?check=1 checks right away (the desktop menu's 检查更新…). With "auto" the desktop pushes the
-// background download (host.onUpdateStatus): progress, then 立即重启更新, or the error and 重试.
+// background download (host.onUpdateStatus): progress, then 立即重启更新, or the error and 重试; "android"
+// does the same after 检查更新, ending in 立即安装.
 (function () {
   "use strict";
   var T = window.AgentTeamsStrings;
@@ -13,6 +15,10 @@
   };
   var server = null;
   var downloadUrl = "";
+  // What a downloaded update says and its button: the desktop restarts, Android opens the system installer.
+  var READY = { restart: "restartNow", ready: "updateReady" };
+  var READY_BY_MODE = { android: { restart: "installNow", ready: "updateReadyInstall" } };
+  var ready = READY;
 
   T.apply(document);
 
@@ -41,7 +47,7 @@
       show({ progress: true });
     },
     downloaded: function (s) {
-      say("warn", T.t("updateReady", { version: s.version }));
+      say("warn", T.t(ready.ready, { version: s.version }));
       show({ restart: true });
     },
     failed: function (s) {
@@ -85,15 +91,18 @@
     }
   }
 
-  var HINTS = { auto: "autoUpdateHintAuto", notify: "autoUpdateHintNotify", store: "storeUpdates", none: "noUpdates" };
+  var HINTS = { auto: "autoUpdateHintAuto", notify: "autoUpdateHintNotify", android: "autoUpdateHintAndroid", store: "storeUpdates", none: "noUpdates" };
+  var CHECKS = { auto: true, notify: true, android: true };
 
   async function init() {
     var info = await host.getInfo();
     server = window.AgentTeamsServers.normalizeState(await host.getState()).server;
     $("server").textContent = server || T.t("notConnected");
-    $("version").textContent = T.t("version", { version: info.version });
+    $("version").textContent = [T.t("version", { version: info.version })].concat(info.webVersion ? [T.t("webVersion", { version: info.webVersion })] : []).join(" · ");
     $("hint").textContent = T.t(HINTS[info.updates] || "noUpdates");
-    var checks = info.updates === "auto" || info.updates === "notify";
+    ready = READY_BY_MODE[info.updates] || READY;
+    $("restart").textContent = T.t(ready.restart);
+    var checks = !!CHECKS[info.updates];
     $("check").hidden = !checks;
     $("autoRow").hidden = !checks;
     if (!checks) return;

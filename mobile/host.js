@@ -431,7 +431,159 @@
     return Promise.all(tasks).then(quiet);
   }
 
-  window.agentTeamsHost = Object.freeze({
+  // Android in-app updates (local AgentTeamsUpdate plugin, android/.../UpdatePlugin.java; iOS has no such plugin and
+  // keeps updates: "store"). The settings page (clients/connect/settings-page.js) drives it like the desktop's
+  // automatic updates: 检查更新 starts the download, onUpdateStatus pushes the progress, installUpdate opens the
+  // system installer. The SPA hears of a new version from onUpdateAvailable: at start and every 6 hours.
+  var updater = plugins.AgentTeamsUpdate;
+  var SETTINGS_KEY = "agentTeams.settings";
+  var WEB_VERSION_KEY = "agentTeams.webVersion";
+  var UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
+  var UNITS = ["B", "KB", "MB", "GB"];
+  var updateStatus = { state: "idle" };
+  var statusListeners = [];
+  var availableListeners = [];
+  var announced = null;
+
+  function getSettings() {
+    try {
+      var s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
+      return Promise.resolve({ autoUpdate: !(s && s.autoUpdate === false) });
+    } catch (e) {
+      return Promise.resolve({ autoUpdate: true });
+    }
+  }
+
+  function setSettings(s) {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ autoUpdate: !(s && s.autoUpdate === false) }));
+    } catch (e) {
+      // ignore
+    }
+    return Promise.resolve();
+  }
+
+  /** 1536 → "1.5 KB" (desktop/src/updateState.ts formatBytes). */
+  function formatBytes(n) {
+    var v = Math.max(0, n || 0);
+    var i = 0;
+    for (; v >= 1024 && i < UNITS.length - 1; i++) v /= 1024;
+    return (i === 0 || v >= 100 ? Math.round(v) : v.toFixed(1)) + " " + UNITS[i];
+  }
+
+  /** The plugin's status (byte counts) → the settings page's ({ progress: { percent, done, total } }). */
+  function pageStatus(s) {
+    if (!s || !s.state) return { state: "idle" };
+    if (s.state !== "downloading") return s;
+    var percent = s.total > 0 ? Math.min(100, Math.floor((s.done * 100) / s.total)) : 0;
+    return { state: "downloading", version: s.version, progress: { percent: percent, done: formatBytes(s.done), total: formatBytes(s.total) } };
+  }
+
+  function setUpdateStatus(s) {
+    updateStatus = pageStatus(s);
+    statusListeners.slice().forEach(function (cb) {
+      cb(updateStatus);
+    });
+  }
+
+  function errorText(err) {
+    return (err && err.message) || String(err);
+  }
+
+  function checkForUpdates() {
+    return Promise.resolve(updater.check())
+      .then(function (r) {
+        if (!r.available) return { state: "latest", version: r.current && r.current.version };
+        return Promise.resolve(updater.download()).then(function () {
+          return { state: "available", version: r.version, downloading: true };
+        });
+      })
+      .catch(function (err) {
+        return { state: "error", message: errorText(err) };
+      });
+  }
+
+  function installUpdate() {
+    return Promise.resolve(updater.install())
+      .then(quiet)
+      .catch(function (err) {
+        setUpdateStatus({ state: "failed", version: updateStatus.version, message: errorText(err) });
+      });
+  }
+
+  function onUpdateStatus(cb) {
+    statusListeners.push(cb);
+  }
+
+  /** New versions for the SPA's prompt; one found before the SPA subscribed is replayed. */
+  function onUpdateAvailable(cb) {
+    if (typeof cb !== "function") return quiet;
+    availableListeners.push(cb);
+    if (announced) cb({ version: announced });
+    return function () {
+      var idx = availableListeners.indexOf(cb);
+      if (idx >= 0) availableListeners.splice(idx, 1);
+    };
+  }
+
+  /** A background check (automatic updates on): announces each new version once per page. */
+  function checkInBackground() {
+    return getSettings()
+      .then(function (s) {
+        if (!s.autoUpdate) return;
+        return Promise.resolve(updater.check()).then(function (r) {
+          if (!r.available || r.version === announced) return;
+          announced = r.version;
+          availableListeners.slice().forEach(function (cb) {
+            cb({ version: announced });
+          });
+        });
+      })
+      .catch(quiet);
+  }
+
+  /** The bundled SPA reports its version (web/src/lib/appVersion.ts) for the settings page, which cannot read it. */
+  function setWebVersion(version) {
+    try {
+      if (typeof version === "string" && version) localStorage.setItem(WEB_VERSION_KEY, version);
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  function getInfo() {
+    var web = null;
+    try {
+      web = localStorage.getItem(WEB_VERSION_KEY);
+    } catch (e) {
+      // ignore
+    }
+    var base = web ? { version: BUILD.version, webVersion: web } : { version: BUILD.version };
+    if (!updater) return Promise.resolve(Object.assign(base, { updates: "store" }));
+    return Promise.resolve(updater.status()).then(
+      function (s) {
+        return Object.assign(base, { updates: "android", status: pageStatus(s) });
+      },
+      function () {
+        return Object.assign(base, { updates: "android" });
+      },
+    );
+  }
+
+  var localPage = /\/(connect|settings|offline)\.html$/.test(location.pathname);
+  if (updater) {
+    updater.addListener("status", setUpdateStatus);
+    if (!localPage) {
+      checkInBackground();
+      setInterval(checkInBackground, UPDATE_EVERY_MS);
+    }
+  }
+
+  var updates = updater
+    ? { checkForUpdates: checkForUpdates, installUpdate: installUpdate, onUpdateStatus: onUpdateStatus, onUpdateAvailable: onUpdateAvailable, getSettings: getSettings, setSettings: setSettings }
+    : {};
+
+  var api = {
     getState: function () {
       var s = server();
       var a = loadAuth(s);
@@ -476,16 +628,16 @@
     showConnect: function () {
       location.replace("/connect.html?switch=1");
     },
-    showSettings: function () {
-      location.replace("/settings.html");
+    /** Client settings (更新与版本); { check: true } checks for updates right away. */
+    showSettings: function (opts) {
+      location.replace("/settings.html" + (opts && opts.check ? "?check=1" : ""));
     },
     /** Local SPA home for offline retry. */
     homeUrl: function () {
       return server() ? "/" : "/connect.html";
     },
-    getInfo: function () {
-      return Promise.resolve({ version: BUILD.version, updates: "store" });
-    },
+    getInfo: getInfo,
+    setWebVersion: setWebVersion,
     setTheme: setTheme,
     haptic: haptic,
     display: display,
@@ -496,11 +648,12 @@
     onPushToken: onPushToken,
     onNotificationOpen: onNotificationOpen,
     syncNotifications: syncNotifications,
-  });
+  };
+  window.agentTeamsHost = Object.freeze(Object.assign(api, updates));
 
   // The connect / settings / offline pages follow the system appearance (page.css: color-scheme light dark);
   // the SPA calls setTheme itself (web/src/lib/theme.ts).
-  if (/\/(connect|settings|offline)\.html$/.test(location.pathname) && typeof window.matchMedia === "function") {
+  if (localPage && typeof window.matchMedia === "function") {
     var darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
     var followScheme = function () {
       setTheme(darkScheme.matches ? "dark" : "light");

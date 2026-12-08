@@ -2,10 +2,11 @@
 // /me (我的, phones' third tab): the account, shortcuts to the settings that live on the server, and
 // inside a client the settings that live on this device (server, updates). Signing out ends here.
 // In the one-column layout it is a grouped list (#107 design: GroupedList / ListRow) of every settings page, and the
-// admin pages for admins, each pushed as a page of its own; wider windows keep the short cards.
+// admin pages for admins, each pushed as a page of its own; wider windows keep the short cards. In a browser it
+// offers 下载客户端 (the GitHub release), never inside a client.
 import { $t } from "@/i18n";
 import { useQueryClient } from "@tanstack/vue-query";
-import { ChevronRight } from "lucide-vue-next";
+import { ChevronRight, ExternalLink } from "lucide-vue-next";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { auth } from "@/api/actions";
@@ -20,11 +21,14 @@ import ScrollPage from "@/components/shell/ScrollPage.vue";
 import { useNavMode } from "@/components/shell/nav";
 import { settingsGroups, TILE } from "@/components/shell/settingsPages";
 import { summarizeNodes } from "@/components/shell/nodes";
-import { currentClient } from "@/lib/clientShell";
+import { CLIENT_DOWNLOAD_URL, currentClient, offersClientDownload } from "@/lib/clientShell";
+import { usePlatform } from "@/lib/platform";
 
 const me = useMe();
 const nodes = useNodes();
 const client = currentClient();
+const download = offersClientDownload(usePlatform().shell);
+const openDownload = () => window.open(CLIENT_DOWNLOAD_URL, "_blank", "noopener");
 const host = location.host;
 const user = computed(() => me.data.value);
 const name = computed(() => user.value?.display_name || user.value?.email.split("@")[0] || "");
@@ -70,6 +74,9 @@ const logout = useAction(() => auth.logout(), { onSuccess: () => qc.setQueryData
           <ListRow :title="$t('服务器')" :value="host" chevron @click="client.switchServer()" />
           <ListRow :title="$t('更新与版本')" chevron @click="client.openSettings()" />
         </GroupedList>
+        <GroupedList v-if="download" :footer="$t('Mac、Windows、安卓的安装包在 GitHub 发布页；iOS 见 App Store / TestFlight。')">
+          <ListRow :title="$t('下载客户端')" chevron @click="openDownload" />
+        </GroupedList>
         <GroupedList>
           <ListRow :title="$t('退出登录')" center danger @click="!logout.isPending.value && logout.mutate()" />
         </GroupedList>
@@ -109,6 +116,14 @@ const logout = useAction(() => auth.logout(), { onSuccess: () => qc.setQueryData
             </button>
           </div>
           <p class="mx-1 mt-2 text-xs leading-[18px] text-muted-foreground">{{ $t("页面随服务器更新，客户端本身才需要更新。") }}</p>
+        </template>
+
+        <template v-if="download">
+          <a :href="CLIENT_DOWNLOAD_URL" target="_blank" rel="noopener noreferrer" class="mt-5 flex h-[50px] items-center justify-between gap-3 rounded-2xl border bg-panel px-3.5 text-[15px]">
+            <span>{{ $t("下载客户端") }}</span>
+            <ExternalLink class="size-4 text-muted-foreground" :stroke-width="1.8" />
+          </a>
+          <p class="mx-1 mt-2 text-xs leading-[18px] text-muted-foreground">{{ $t("Mac、Windows、安卓的安装包在 GitHub 发布页；iOS 见 App Store / TestFlight。") }}</p>
         </template>
 
         <button type="button" class="mt-5 h-12 rounded-2xl border bg-panel text-[15px] text-[#C4322B] disabled:opacity-60" :disabled="logout.isPending.value" @click="logout.mutate()">{{ $t("退出登录") }}</button>

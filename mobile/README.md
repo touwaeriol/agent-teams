@@ -20,8 +20,8 @@ mobile/
 | --- | --- |
 | 服务器页 | 本地页面在 `capacitor://localhost`（iOS）/ `https://localhost`（安卓）。保存的服务器和客户端设置存在这个来源的 localStorage；`/healthz` 用 Capacitor 自带的原生 CapacitorHttp 请求（不受 CORS 限制，没有全局打开它的 fetch 替换，站点自己的请求不受影响）。 |
 | 打开站点 | `location.replace(<服务器>/)`。启动时如果有保存的服务器且地址里没有 `?switch=1`，直接跳过去。 |
-| 更换服务器 | 站点里的“更换服务器”跳到 `<Capacitor 来源>/index.html?switch=1`，“更新与版本”跳到 `settings.html`（只显示版本号）；离线页同理。 |
-| 更新 | iOS 通过 TestFlight / App Store 发布；安卓不上商店，签名的 APK 和 `latest-android.json` 发在 GitHub Releases（`v<版本>`，和桌面端同一个 Release）。客户端设置只显示版本号（build-info.js）。 |
+| 更换服务器 | 站点里的“更换服务器”跳到 `<Capacitor 来源>/index.html?switch=1`，“更新与版本”跳到 `settings.html`（版本号、内置网页版本号，安卓还有检查更新）；离线页同理。 |
+| 更新 | iOS 通过 TestFlight / App Store 发布，客户端设置只显示版本号（build-info.js）；安卓不上商店，签名的 APK 和 `latest-android.json` 发在 GitHub Releases（`v<版本>`，和桌面端同一个 Release），App 内自己更新，见「安卓自动更新」。 |
 | 离线 | 站点加载失败时 Capacitor 显示 `offline.html`（errorPath），重试回到保存的服务器，网络恢复自动重试。 |
 | 语音 | 安卓 RECORD_AUDIO（Capacitor 在 WebView 请求麦克风时弹系统授权），iOS NSMicrophoneUsageDescription。 |
 | 上传 | `<input type=file>` 由 Capacitor 接管，可选相册、拍照、文件。 |
@@ -34,7 +34,17 @@ mobile/
 | 折叠屏 | 安卓：同一个插件用 Jetpack WindowManager 读铰链位置和姿态，host.js 换算成两段视口（`display().segments` / `posture`），`web/src/lib/layout.ts` 优先用它，写到 `<html data-pane data-fold data-posture>`。 |
 | 推送通知 | iOS APNs：`@capacitor/push-notifications` + `App.entitlements`（`aps-environment`）+ `UIBackgroundModes: remote-notification`。`AppDelegate.swift` 转发 APNs 注册回调并处理静默撤回推送（`op = "dismiss"` 按 `tag` 撤回已送达通知并更新角标，兼容 iOS 15+），本地插件 `AgentTeamsPushPlugin.swift` 提供角标设置与 `sandbox`/`production` 环境识别；`host.js` 暴露 `pushStatus`、`requestPushPermission`、`onPushToken`、`onNotificationOpen`（含冷启动点击缓冲与站内路径校验）、`syncNotifications`，并在退出登录或切换服务器时清空角标与已送达通知。 |
 
-还没做（第 2 期）：安卓推送通知、安卓附件下载、深链接、安卓 App 内更新。网页和原生之间只通过 `window.agentTeamsHost`（host.js）和 `agentteams:display` 事件交流，web 构建不引入 `@capacitor/core`（类型见 `web/src/lib/host.ts`）。
+## 安卓自动更新
+
+安卓包只在 GitHub Release 上发签名 APK（和桌面安装包同一个 `v<版本>` Release）。Release 里有 `agent-teams-android-<版本>.apk` 和清单 `latest-android.json`（`{ version, versionCode, file, sha256, size }`，`versionCode = 主*1000000 + 次*1000 + 修订`）。App 直接从 GitHub 取，不经控制面。
+
+- **检查**：本地插件 `AgentTeamsUpdate`（`android/.../UpdatePlugin.java`）读 `releases/latest/download/latest-android.json`，拿清单的 `versionCode` 和本机 `PackageInfo` 的比较。host.js 在 SPA 里启动时和之后每 6 小时检查一次（“更新与版本”里的“自动更新”开着时），有新版本就通过 `agentTeamsHost.onUpdateAvailable` 让网页弹提示（`NotificationRuntime.vue`），点“更新”打开 `settings.html?check=1`。
+- **下载**：设置页“检查更新”发现新版本就开始下载 `releases/download/v<版本>/<file>` 到 App 缓存目录 `updates/`，进度通过 `onUpdateStatus` 显示。
+- **校验**：大小和 sha256 与清单一致；`getPackageArchiveInfo`（`GET_SIGNING_CERTIFICATES`，安卓 9 以下 `GET_SIGNATURES`）读出的包名、`versionCode` 与清单一致，签名证书与当前已安装的 App 相同。任何一项不过就删掉文件并显示失败。
+- **安装**：“立即安装”通过 FileProvider（`res/xml/file_paths.xml` 的 `cache-path updates/`）把 APK 交给系统安装器覆盖安装。没有“安装未知应用”授权（`canRequestPackageInstalls`）时先跳到系统设置页，授权回来后继续安装；不授权就留着下载好的文件，下次再点。
+- **权限**：`REQUEST_INSTALL_PACKAGES`（AndroidManifest）。iOS 没有这个插件，`getInfo().updates` 仍是 `store`，行为不变。
+
+还没做（第 2 期）：安卓推送通知、安卓附件下载、深链接。网页和原生之间只通过 `window.agentTeamsHost`（host.js）和 `agentteams:display` 事件交流，web 构建不引入 `@capacitor/core`（类型见 `web/src/lib/host.ts`）。
 
 ## 本地开发
 

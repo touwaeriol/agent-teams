@@ -52,6 +52,10 @@
       restartNow: "立即重启更新",
       downloadProgress: "已下载 {done} / {total}（{percent}%）",
       downloadFailed: "新版本 {version} 下载失败：{detail}",
+      autoUpdateHintAndroid: "定期检查新版本，有新版本时提醒你；检查更新后自动下载，下载好点“立即安装”。",
+      installNow: "立即安装",
+      updateReadyInstall: "新版本 {version} 已下载并校验好，点“立即安装”交给系统安装。",
+      webVersion: "内置网页 {version}",
     },
     en: {
       connectTitle: "Connect to Agent Teams",
@@ -102,6 +106,10 @@
       restartNow: "Restart to update",
       downloadProgress: "{done} of {total} ({percent}%)",
       downloadFailed: "Couldn't download version {version}: {detail}",
+      autoUpdateHintAndroid: "Checks for new versions now and then and tells you; Check for updates downloads it, then tap Install now.",
+      installNow: "Install now",
+      updateReadyInstall: "Version {version} is downloaded and verified. Tap Install now to hand it to the system installer.",
+      webVersion: "bundled web {version}",
     },
     ko: {
       connectTitle: "Agent Teams에 연결",
@@ -152,6 +160,10 @@
       restartNow: "다시 시작하여 업데이트",
       downloadProgress: "{done} / {total} 다운로드됨 ({percent}%)",
       downloadFailed: "새 버전 {version} 다운로드 실패: {detail}",
+      autoUpdateHintAndroid: "새 버전을 주기적으로 확인해 알려 드립니다. 업데이트 확인을 누르면 내려받고, 다 받으면 지금 설치를 누르세요.",
+      installNow: "지금 설치",
+      updateReadyInstall: "새 버전 {version}을(를) 내려받고 검증했습니다. 지금 설치를 누르면 시스템 설치 프로그램이 열립니다.",
+      webVersion: "내장 웹 {version}",
     },
     ja: {
       connectTitle: "Agent Teams に接続",
@@ -202,6 +214,10 @@
       restartNow: "再起動してアップデート",
       downloadProgress: "{done} / {total} をダウンロード済み（{percent}%）",
       downloadFailed: "バージョン {version} をダウンロードできませんでした：{detail}",
+      autoUpdateHintAndroid: "新しいバージョンを定期的に確認してお知らせします。アップデートを確認するとダウンロードし、終わったら「今すぐインストール」を押してください。",
+      installNow: "今すぐインストール",
+      updateReadyInstall: "新しいバージョン {version} のダウンロードと検証が完了しました。「今すぐインストール」でシステムのインストーラーを開きます。",
+      webVersion: "内蔵 Web {version}",
     },
   };
 
