@@ -256,7 +256,7 @@ func (o *Orchestrator) unpinLead(ctx context.Context, tx *core.Tx, e core.Employ
 }
 
 // switchEffort is the effort a switch runs with: the one it names, else the one the employee
-// was given (its pin's, else the project's pick; '' = the role's).
+// was given (its pin's, else the project's pick; ” = the role's).
 func switchEffort(e core.Employee, p store.Project, in ModelChange) string {
 	switch {
 	case in.Effort != nil:
