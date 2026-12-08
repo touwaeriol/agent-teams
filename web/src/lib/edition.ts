@@ -5,7 +5,7 @@
 export type Edition = "global" | "cn";
 
 interface BuildWindow {
-  AgentTeamsBuild?: { edition?: unknown };
+  AgentTeamsBuild?: { edition?: unknown; privacyPage?: unknown };
 }
 
 /** This window's edition: "cn" only when the shell says so. */
@@ -15,3 +15,9 @@ export function edition(win: BuildWindow | undefined = globalThis as BuildWindow
 
 /** Whether this build may point at our hosted service (its privacy policy, its server). */
 export const namesHostedService = (e: Edition = edition()): boolean => e === "global";
+
+/** The privacy policy page bundled with this build (mobile/editions.json privacyPage), as a root path. */
+export function bundledPrivacyPage(win: BuildWindow | undefined = globalThis as BuildWindow): string {
+  const page = win?.AgentTeamsBuild?.privacyPage;
+  return `/${typeof page === "string" && page ? page : "privacy.html"}`;
+}

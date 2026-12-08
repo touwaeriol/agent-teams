@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { edition, namesHostedService } from "@/lib/edition";
+import { bundledPrivacyPage, edition, namesHostedService } from "@/lib/edition";
 
 describe("edition", () => {
   it("is global unless the shell's build info says cn", () => {
@@ -12,5 +12,10 @@ describe("edition", () => {
   it("lets only the global edition name the hosted service", () => {
     expect(namesHostedService("global")).toBe(true);
     expect(namesHostedService("cn")).toBe(false);
+  });
+  it("names the privacy policy page the shell bundles, privacy.html without one", () => {
+    expect(bundledPrivacyPage(undefined)).toBe("/privacy.html");
+    expect(bundledPrivacyPage({ AgentTeamsBuild: { edition: "global", privacyPage: "privacy.html" } })).toBe("/privacy.html");
+    expect(bundledPrivacyPage({ AgentTeamsBuild: { edition: "cn", privacyPage: "privacy-cn.html" } })).toBe("/privacy-cn.html");
   });
 });

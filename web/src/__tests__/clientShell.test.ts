@@ -77,10 +77,10 @@ describe("currentServerHost and privacyPolicyUrl", () => {
   });
 
   it("falls back to the privacy policy bundled in the China edition, never the official one", () => {
-    vi.stubGlobal("AgentTeamsBuild", { version: "2.1.0", edition: "cn" });
+    vi.stubGlobal("AgentTeamsBuild", { version: "2.1.0", edition: "cn", privacyPage: "privacy-cn.html" });
     try {
       configureRuntimeForTests({ native: true, origin: "" });
-      expect(privacyPolicyUrl()).toBe("/privacy.html");
+      expect(privacyPolicyUrl()).toBe("/privacy-cn.html");
       configureRuntimeForTests({ native: true, origin: "https://agent.example.com" });
       expect(privacyPolicyUrl()).toBe("https://agent.example.com/privacy.html");
     } finally {

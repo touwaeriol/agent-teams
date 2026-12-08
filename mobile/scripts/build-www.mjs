@@ -43,20 +43,21 @@ export function withAppViewport(html) {
   return html.replace(meta[0], `${meta[1]}${meta[2]}, ${NO_ZOOM}${meta[3]}`);
 }
 
-/** window.AgentTeamsBuild for host.js, the local pages and the SPA (web/src/lib/edition.ts). */
-export const buildInfo = (version, name) => `window.AgentTeamsBuild = ${JSON.stringify({ version, edition: name })};\n`;
+/** window.AgentTeamsBuild for host.js, the local pages (servers.js) and the SPA (web/src/lib/edition.ts). */
+export const buildInfo = (version, { name, privacyPage }) =>
+  `window.AgentTeamsBuild = ${JSON.stringify({ version, edition: name, privacyPage })};\n`;
 
-// The bundled privacy policy opens in place inside the app (the China edition links to it: a new window
+// The edition's bundled privacy policy opens in place inside the app (the China edition links to it: a new window
 // would go to Safari, which cannot open capacitor://), so it gets a way back.
 const BACK_LINK = '<nav class="muted"><a href="#" onclick="history.back(); return false;">← Back · 返回</a></nav>';
 
-/** Adds the back link at the top of the bundled privacy.html. */
+/** Adds the back link at the top of a bundled privacy policy page. */
 export function withBackLink(html) {
-  if (!html.includes("<main>")) throw new Error("privacy.html: <main> not found");
+  if (!html.includes("<main>")) throw new Error("privacy page: <main> not found");
   return html.replace("<main>", `<main>\n${BACK_LINK}`);
 }
 
-export function build(webDist = defaultWebDist, name = edition().name) {
+export function build(webDist = defaultWebDist, ed = edition()) {
   if (!existsSync(new URL("index.html", webDist))) {
     throw new Error("web/dist/index.html is missing: build ../web before building mobile www/");
   }
@@ -66,8 +67,8 @@ export function build(webDist = defaultWebDist, name = edition().name) {
   cpSync(connectSrc, out, { recursive: true, filter: (p) => !/\.(d\.ts|md|html)$/.test(p) });
   cpSync(new URL("../host.js", import.meta.url), new URL("host.js", out));
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  writeFileSync(new URL("build-info.js", out), buildInfo(version, name));
-  const privacy = new URL("privacy.html", out);
+  writeFileSync(new URL("build-info.js", out), buildInfo(version, ed));
+  const privacy = new URL(ed.privacyPage, out);
   if (existsSync(privacy)) writeFileSync(privacy, withBackLink(readFileSync(privacy, "utf8")));
 
   const spaHtml = readFileSync(new URL("index.html", webDist), "utf8");
