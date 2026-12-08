@@ -282,6 +282,11 @@ func TestLeadSwitchCrossRuntime(t *testing.T) {
 	if !v.Pinned || v.Agent.ID != "codex" || v.Runtime != "codex" || v.SwitchPending != nil || v.Override != "gpt-5.5" {
 		t.Fatalf("after the switch %+v", v)
 	}
+	var view core.ThreadView
+	tm.b.must(200, "GET", "/api/threads/"+th.ID, nil, &view)
+	if len(view.Members) == 0 || view.Members[0].AgentID != "codex" || view.Members[0].Model != "gpt-5.5" {
+		t.Fatalf("member list shows the switch: %+v", view.Members)
+	}
 	_ = codex
 }
 
