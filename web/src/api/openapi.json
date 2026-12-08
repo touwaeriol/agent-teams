@@ -463,7 +463,7 @@
             "type": "string"
           },
           "model": {
-            "description": "The agent's configured model ('' = the project setting, then the built-in default)",
+            "description": "The agent's configured model ('' = the built-in default)",
             "type": "string"
           },
           "runtime": {
@@ -3082,7 +3082,7 @@
             "$ref": "#/components/schemas/Look"
           },
           "model": {
-            "description": "The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)",
+            "description": "The model the employee's sessions run: /model (members, sessions) or the switch / project pick (coordinator, leads), else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)",
             "type": "string"
           },
           "name": {
@@ -3167,7 +3167,7 @@
             "$ref": "#/components/schemas/Look"
           },
           "model": {
-            "description": "The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)",
+            "description": "The model the employee's sessions run: /model (members, sessions) or the switch / project pick (coordinator, leads), else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex)",
             "type": "string"
           },
           "name": {
@@ -8079,7 +8079,7 @@
             "type": "string"
           },
           "model": {
-            "description": "Typed by hand; '' = the project setting (Claude: thread_model, Codex: thread_codex_model), then the built-in default. Below the project setting and, for members, /model",
+            "description": "Typed by hand; '' = the built-in default. Below /model (members) and a coordinator's or lead's own pick of the agent (the project's or a switch's model)",
             "type": "string"
           },
           "node_ids": {

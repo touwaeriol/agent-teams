@@ -255,12 +255,18 @@ func (o *Orchestrator) unpinLead(ctx context.Context, tx *core.Tx, e core.Employ
 	return o.emitConversationModel(ctx, tx, e)
 }
 
-// switchEffort is the effort a switch runs with: the one it names, else the employee's current one.
+// switchEffort is the effort a switch runs with: the one it names, else the one the employee
+// was given (its pin's, else the project's pick; '' = the role's).
 func switchEffort(e core.Employee, p store.Project, in ModelChange) string {
-	if in.Effort != nil {
+	switch {
+	case in.Effort != nil:
 		return *in.Effort
+	case e.PinAgent != nil:
+		return e.PinAgent.Effort
+	case e.Tier == "coordinator":
+		return p.CoordinatorPick.Effort
 	}
-	return effort(e, p)
+	return p.LeadPick.Effort
 }
 
 // setCoordinatorPick keeps the project's coordinator_pick the coordinator's switch.
@@ -334,7 +340,11 @@ func (o *Orchestrator) applySwitch(ctx context.Context, tx *core.Tx, e core.Empl
 	if err != nil || m == "" {
 		return out, err
 	}
-	if err := o.sendControls(ctx, tx, e, ControlsPending{Model: m}); err != nil {
+	ch := ControlsPending{Model: m}
+	if runtimes.Of(e.Runtime).RoleEffort { // Codex takes no role effort (agentEffort)
+		ch.Effort = effort(e, p)
+	}
+	if err := o.sendControls(ctx, tx, e, ch); err != nil {
 		return out, err
 	}
 	out.Live = true

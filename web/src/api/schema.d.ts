@@ -3170,7 +3170,7 @@ export interface components {
         };
         AgentRef: {
             id: string;
-            /** @description The agent's configured model ('' = the project setting, then the built-in default) */
+            /** @description The agent's configured model ('' = the built-in default) */
             model: string;
             runtime: string;
         };
@@ -3934,7 +3934,7 @@ export interface components {
              */
             instance: number;
             look: components["schemas"]["Look"];
-            /** @description The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex) */
+            /** @description The model the employee's sessions run: /model (members, sessions) or the switch / project pick (coordinator, leads), else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex) */
             model: string;
             name: string;
             node: components["schemas"]["NodeRef"];
@@ -3968,7 +3968,7 @@ export interface components {
              */
             instance: number;
             look: components["schemas"]["Look"];
-            /** @description The model the employee's sessions run: /model (members, sessions), else the project setting, else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex) */
+            /** @description The model the employee's sessions run: /model (members, sessions) or the switch / project pick (coordinator, leads), else its agent's model, else the runtime's built-in default ('' = the CLI picks, Codex) */
             model: string;
             name: string;
             node: components["schemas"]["NodeRef"];
@@ -5496,7 +5496,7 @@ export interface components {
             enabled: boolean;
             /** @description Unique in the role; given by the server when empty and kept afterwards (employees record the one their session runs: agent_id) */
             id?: string;
-            /** @description Typed by hand; '' = the project setting (Claude: thread_model, Codex: thread_codex_model), then the built-in default. Below the project setting and, for members, /model */
+            /** @description Typed by hand; '' = the built-in default. Below /model (members) and a coordinator's or lead's own pick of the agent (the project's or a switch's model) */
             model?: string;
             /** @description Candidate nodes ([] = any of the user's nodes; when every listed node was deleted, any node) */
             node_ids?: string[] | null;

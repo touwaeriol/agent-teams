@@ -235,18 +235,18 @@ func employeeRef(e core.Employee, t *core.Thread) protocol.EmployeeRef {
 	return ref
 }
 
-// effort is the effort the employee's sessions run: the coordinator the project's
-// coordinator_pick; a lead its pin (the user's switch, or lead_pick when its thread opened), else
-// the project's lead_pick; a session's employee the effort its user picked in the session, then
+// effort is the effort the employee's sessions run: a coordinator or lead its pin's (the
+// coordinator's mirrors the project's coordinator_pick; a lead's is the user's switch, or lead_pick
+// when its thread opened), else the project's coordinator_pick / lead_pick; a session's employee the effort its user picked in the session, then
 // lead_pick's; then the role's. Members and runs take no project effort.
 func effort(e core.Employee, p store.Project) string {
 	switch {
 	case e.Spec.Solo:
 		return firstNonEmpty(e.SessionEffort, p.LeadPick.Effort, e.Spec.Effort)
+	case core.LeadTier(e.Tier) && e.PinAgent != nil:
+		return firstNonEmpty(e.PinAgent.Effort, e.Spec.Effort)
 	case e.Tier == "coordinator":
 		return firstNonEmpty(p.CoordinatorPick.Effort, e.Spec.Effort)
-	case e.Tier == "lead" && e.PinAgent != nil:
-		return firstNonEmpty(e.PinAgent.Effort, e.Spec.Effort)
 	case e.Tier == "lead":
 		return firstNonEmpty(p.LeadPick.Effort, e.Spec.Effort)
 	}

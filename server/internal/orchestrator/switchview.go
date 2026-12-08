@@ -13,7 +13,7 @@ import (
 type AgentRef struct {
 	ID      string `json:"id"`
 	Runtime string `json:"runtime"`
-	Model   string `json:"model" doc:"The agent's configured model ('' = the project setting, then the built-in default)"`
+	Model   string `json:"model" doc:"The agent's configured model ('' = the built-in default)"`
 }
 
 // SwitchPendingView is a switch to another runtime that has not taken yet.
