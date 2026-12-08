@@ -55,6 +55,24 @@ describe("saved server", () => {
   });
 });
 
+describe("edition", () => {
+  it("offers the official server and its privacy policy in the global edition and shells without one", () => {
+    for (const build of [undefined, {}, { edition: "global" }, { edition: "global", privacyPage: "privacy.html" }, { edition: "other" }]) {
+      expect(servers.edition(build)).toEqual({
+        official: servers.OFFICIAL,
+        lead: "connectLead",
+        privacy: { href: `${servers.OFFICIAL}/privacy.html`, target: "_blank" },
+      });
+    }
+  });
+  it("never names the hosted server in the China edition: self-hosted lead, bundled privacy policy in place", () => {
+    const cn = servers.edition({ edition: "cn", privacyPage: "privacy-cn.html" });
+    expect(cn).toEqual({ official: null, lead: "connectLeadSelfHosted", privacy: { href: "privacy-cn.html", target: "_self" } });
+    expect(JSON.stringify(cn)).not.toContain("prophey");
+    for (const texts of Object.values(strings.TEXTS)) expect(texts[cn.lead]).toBeTruthy();
+  });
+});
+
 describe("page texts", () => {
   it("every language has every key, with the same placeholders", () => {
     const keys = Object.keys(strings.TEXTS["zh-CN"]!).sort();

@@ -6,8 +6,9 @@
 #     release (gh release upload --clobber), e.g. after a failed or replaced build.
 #   Release: `node scripts/version.mjs set <version>` (writes VERSION and syncs every package), commit, `git tag v2.1.0 && git push && git push origin v2.1.0`.
 #
-# It calls desktop-release.yml (Mac / Windows installers, latest*.yml) and mobile.yml (TestFlight, signed
-# Android APK + latest-android.json), which only build and upload artifacts, then publishes them all as
+# It calls desktop-release.yml (Mac / Windows installers, latest*.yml) and mobile.yml (TestFlight for both
+# iOS editions, Agent Teams and the China edition "Agent Teams - 智能体团队", each to its own app with the same build
+# number; signed Android APK + latest-android.json), which only build and upload artifacts, then publishes them all as
 # the release "Agent Teams <version>" marked Latest: the desktop app's electron-updater reads the
 # repo's Latest release, and the Android app reads latest-android.json from it. Their secrets are
 # listed in those two files (passed on with secrets: inherit).

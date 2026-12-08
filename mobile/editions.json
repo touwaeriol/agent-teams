@@ -1,0 +1,14 @@
+{
+  "global": {
+    "appId": "ai.prophey.agentteams",
+    "displayName": "Agent Teams",
+    "iosProfile": "Agent Teams App Store",
+    "privacyPage": "privacy.html"
+  },
+  "cn": {
+    "appId": "ai.prophey.agentteams.cn",
+    "displayName": "Agent Teams - 智能体团队",
+    "iosProfile": "AgentTeams CN App Store",
+    "privacyPage": "privacy-cn.html"
+  }
+}

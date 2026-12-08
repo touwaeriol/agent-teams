@@ -11,6 +11,25 @@
   var OFFICIAL = "https://agent.prophey.ai";
   var MAX_LENGTH = 2048;
 
+  // What the local pages offer in each app edition (window.AgentTeamsBuild, mobile/editions.json):
+  // the China edition connects to self-hosted servers only, so it never names our hosted server and
+  // opens its privacy policy page (build.privacyPage) bundled in the app. Shells without an edition
+  // (desktop) are global.
+  var EDITIONS = {
+    global: function (page) {
+      return { official: OFFICIAL, lead: "connectLead", privacy: { href: OFFICIAL + "/" + page, target: "_blank" } };
+    },
+    cn: function (page) {
+      return { official: null, lead: "connectLeadSelfHosted", privacy: { href: page, target: "_self" } };
+    },
+  };
+
+  /** The local pages' settings for this build (window.AgentTeamsBuild), global when it names no known edition. */
+  function edition(build) {
+    var make = EDITIONS[build && build.edition] || EDITIONS.global;
+    return make((build && build.privacyPage) || "privacy.html");
+  }
+
   function isLoopback(host) {
     return host === "localhost" || host === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(host);
   }
@@ -61,5 +80,5 @@
     return { server: raw ? asOrigin(raw.server) : null };
   }
 
-  return { OFFICIAL: OFFICIAL, toOrigin: toOrigin, checkHealth: checkHealth, normalizeState: normalizeState };
+  return { OFFICIAL: OFFICIAL, edition: edition, toOrigin: toOrigin, checkHealth: checkHealth, normalizeState: normalizeState };
 });

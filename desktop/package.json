@@ -1,7 +1,7 @@
 {
   "name": "agent-teams-desktop",
   "productName": "Agent Teams",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Agent Teams desktop client (Mac / Windows): an Electron shell for any Agent Teams server",
   "author": "touwaeriol",
   "license": "SEE LICENSE IN ../LICENSE",

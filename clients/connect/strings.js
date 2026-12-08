@@ -6,6 +6,7 @@
     "zh-CN": {
       connectTitle: "连接到 Agent Teams",
       connectLead: "输入你的 Agent Teams 服务器地址。可以是官方服务器，也可以是自己部署的。",
+      connectLeadSelfHosted: "输入你自己部署的 Agent Teams 服务器地址。",
       addressLabel: "服务器地址",
       connect: "连接",
       connecting: "正在连接…",
@@ -62,6 +63,7 @@
     en: {
       connectTitle: "Connect to Agent Teams",
       connectLead: "Enter the address of your Agent Teams server: the official one or one you run yourself.",
+      connectLeadSelfHosted: "Enter the address of the Agent Teams server you run yourself.",
       addressLabel: "Server address",
       connect: "Connect",
       connecting: "Connecting…",
@@ -118,6 +120,7 @@
     ko: {
       connectTitle: "Agent Teams에 연결",
       connectLead: "Agent Teams 서버 주소를 입력하세요. 공식 서버나 직접 운영하는 서버 모두 가능합니다.",
+      connectLeadSelfHosted: "직접 운영하는 Agent Teams 서버 주소를 입력하세요.",
       addressLabel: "서버 주소",
       connect: "연결",
       connecting: "연결 중…",
@@ -174,6 +177,7 @@
     ja: {
       connectTitle: "Agent Teams に接続",
       connectLead: "Agent Teams サーバーのアドレスを入力してください。公式サーバーでも、自分で運用しているサーバーでも構いません。",
+      connectLeadSelfHosted: "自分で運用している Agent Teams サーバーのアドレスを入力してください。",
       addressLabel: "サーバーアドレス",
       connect: "接続",
       connecting: "接続中…",
