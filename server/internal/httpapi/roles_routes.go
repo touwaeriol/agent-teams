@@ -168,7 +168,11 @@ func (s *Server) replaceRoles(ctx context.Context, userID string, list []store.R
 	if err != nil {
 		return err
 	}
-	vc := roles.Context{Nodes: byID, Looks: looks, Skills: skillNames, McpServers: mcpChoices, Servers: serverNames}
+	canRun, err := s.canRun(ctx, byID)
+	if err != nil {
+		return err
+	}
+	vc := roles.Context{Nodes: byID, Looks: looks, Skills: skillNames, McpServers: mcpChoices, Servers: serverNames, CanRun: canRun, Saved: known}
 	if problems := roles.Validate(list, vc); len(problems) > 0 {
 		return rolesInvalid(problems)
 	}

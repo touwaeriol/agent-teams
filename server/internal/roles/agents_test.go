@@ -116,6 +116,42 @@ func TestAgentValidation(t *testing.T) {
 	}
 }
 
+// TestNewAgentNeedsRunnableNode: a new agent (new role, new id, or a saved one with another runtime
+// or other nodes) needs a candidate node that can run it; a saved, unchanged one does not.
+func TestNewAgentNeedsRunnableNode(t *testing.T) {
+	saved := agentRoleKey("qa", store.RoleAgent{ID: "claude", Runtime: Claude, NodeIDs: []string{"n3"}, Enabled: true})
+	saved.ID = "r1"
+	canRun := func(id, rt string) bool { return id == "n2" && rt == Claude } // n1 and n3 offline, n2 runs Claude only
+	cases := []struct {
+		name  string
+		role  store.Role
+		saved bool
+		want  string
+	}{
+		{"new role, any node", agentRoleKey("qa", store.RoleAgent{Runtime: Claude, Enabled: true}), false, ""},
+		{"new role, offline node", agentRoleKey("qa", store.RoleAgent{Runtime: Claude, NodeIDs: []string{"n1"}, Enabled: true}), false, "roles[3].agents[0].runtime"},
+		{"new role, no node runs codex", agentRoleKey("qa", store.RoleAgent{Runtime: Codex, Enabled: true}), false, "roles[3].agents[0].runtime"},
+		{"saved agent, node offline", saved, true, ""},
+		{"saved agent moved to another runtime", agentRoleKey("qa", store.RoleAgent{ID: "claude", Runtime: Codex, NodeIDs: []string{"n3"}, Enabled: true}), true, "roles[3].agents[0].runtime"},
+		{"saved agent with other nodes", agentRoleKey("qa", store.RoleAgent{ID: "claude", Runtime: Claude, NodeIDs: []string{"n3", "n1"}, Enabled: true}), true, "roles[3].agents[0].runtime"},
+		{"new agent next to a saved one", agentRoleKey("qa", saved.Agents[0], store.RoleAgent{ID: "x", Runtime: Claude, NodeIDs: []string{"n1"}, Enabled: true}), true, "roles[3].agents[1].runtime"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			roles := append(Defaults(looks), tc.role)
+			c := Context{Nodes: nodes(), Looks: looks, CanRun: canRun}
+			if tc.saved {
+				roles[3].ID = "r1"
+				c.Saved = map[string]store.Role{"r1": saved}
+			}
+			Normalize(roles, looks)
+			if got := problemPaths(Validate(roles, c)); got != tc.want {
+				t.Fatalf("problems %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestAgentWarnings: deleted nodes are reported per enabled agent.
 func TestAgentWarnings(t *testing.T) {
 	r := agentRole(store.RoleAgent{ID: "a", Runtime: Claude, Model: "opus", NodeIDs: []string{"gone"}, Enabled: true},

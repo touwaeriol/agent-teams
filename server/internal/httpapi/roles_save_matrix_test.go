@@ -36,6 +36,7 @@ func newRoleTeam(t *testing.T, h *harness, email string) roleTeam {
 	if _, err := store.Exec(context.Background(), h.db.Pool, `UPDATE at_nodes SET isolation = 'agent_user' WHERE id = $1`, n.Node.ID); err != nil {
 		t.Fatal(err)
 	}
+	h.nodes.online[n.Node.ID] = true
 	var body RolesBody
 	c.must(200, "GET", "/api/roles", nil, &body)
 	var presets struct{ Roles []store.Role }

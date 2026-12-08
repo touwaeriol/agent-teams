@@ -34,14 +34,13 @@ export function roleAgents(r: AgentsOf): RoleAgent[] {
 
 export const enabledAgents = (r: AgentsOf) => roleAgents(r).filter((a) => a.enabled);
 
-/** A new agent row: no id (the server gives one), the default runtime (every tier may pick any), any node. */
-export function newAgent(): RoleAgent {
-  return {
-    runtime: RUNTIME_SPECS[0]!.id,
-    model: "",
-    node_ids: [],
-    enabled: true,
-  };
+/**
+ * A new agent row: no id (the server gives one), the first runtime some node can run now (every
+ * tier may pick any), any node; null when no node can run any runtime (the server refuses such a row).
+ */
+export function newAgent(nodes: NodeState[]): RoleAgent | null {
+  const spec = RUNTIME_SPECS.find((r) => runtimeUsable(r.id, nodes));
+  return spec ? { runtime: spec.id, model: "", node_ids: [], enabled: true } : null;
 }
 
 /** The list with row i patched. */
@@ -109,6 +108,16 @@ interface NodeState {
 }
 
 /**
+ * Why the node cannot run the runtime now ("" when it can): not isolated enough for it (runsOn),
+ * offline, or its CLI report lacks the runtime or its login (nodeAgentProblem); the server's
+ * runtimeProblem judges the same when a new agent is saved.
+ */
+export const nodeRuntimeProblem = (n: NodeState, runtime: string): string =>
+  runsOn(runtime, n) ? nodeAgentProblem(n, runtime, runtimeLabel) : $t("未隔离");
+
+export const nodeUsable = (n: NodeState, runtime: string) => !nodeRuntimeProblem(n, runtime);
+
+/**
  * How many of the agent's candidate nodes (its node_ids, all nodes when empty or when every listed
  * node was deleted) can run its runtime now: isolated enough for it (runsOn), online and its CLI
  * report (runtime_status) has the runtime installed and logged in; a node that never reported
@@ -118,10 +127,13 @@ export function agentReadiness(a: Pick<RoleAgent, "runtime" | "node_ids">, nodes
   const listed = nodes.filter((n) => (a.node_ids ?? []).includes(n.id));
   const cands = listed.length ? listed : nodes;
   return {
-    ready: cands.filter((n) => runsOn(a.runtime, n) && !nodeAgentProblem(n, a.runtime, runtimeLabel)).length,
+    ready: cands.filter((n) => nodeUsable(n, a.runtime)).length,
     total: cands.length,
   };
 }
+
+/** Some of the user's nodes can run the runtime now (a new agent of it may be added). */
+export const runtimeUsable = (runtime: Runtime, nodes: NodeState[]) => agentReadiness({ runtime, node_ids: [] }, nodes).ready > 0;
 
 /** "2/3 个节点就绪" for an agent row. */
 export const readinessText = (r: { ready: number; total: number }) => $t("{ready}/{total} 个节点就绪", r);

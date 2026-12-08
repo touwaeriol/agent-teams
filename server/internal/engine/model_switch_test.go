@@ -456,14 +456,12 @@ func TestSwitchWaitsForItsAgent(t *testing.T) {
 	tm := switchTeam(t)
 	var other nodeCreated
 	tm.b.must(201, "POST", "/api/nodes", map[string]string{"name": "plain"}, &other) // not isolated: no Codex there
-	var roles struct{ Roles []store.Role }
-	tm.b.must(200, "GET", "/api/roles", nil, &roles)
-	for i := range roles.Roles {
-		if roles.Roles[i].Tier == "coordinator" {
-			roles.Roles[i].Agents[1].NodeIDs = []string{other.Node.ID}
-		}
+	// Written directly: PUT /api/roles refuses a changed agent no node can run (a saved agent's node
+	// may still lose its isolation later).
+	if _, err := store.Exec(tm.w.ctx, tm.w.db.Pool, `UPDATE at_roles SET agents = jsonb_set(agents, '{1,node_ids}', jsonb_build_array($1::text))
+		WHERE tier = 'coordinator'`, other.Node.ID); err != nil {
+		t.Fatal(err)
 	}
-	tm.b.must(200, "PUT", "/api/roles", map[string]any{"roles": roles.Roles}, nil)
 	conv := tm.coordinatorConv(t)
 	tm.b.must(200, "PUT", "/api/conversations/"+conv+"/model", map[string]any{"scope": "lead", "agent": "codex", "model": ""}, nil)
 	tm.b.must(202, "POST", "/api/conversations/"+conv+"/messages", map[string]any{"content": "你好"}, nil)
