@@ -2,11 +2,10 @@
 #
 #   - Every push to main that touches desktop/ or clients/: typecheck, tests, then unsigned-or-signed builds
 #     uploaded as workflow artifacts (Actions → the run → Artifacts).
-#   - A tag desktop-v<version> (equal to desktop/package.json "version"): the same builds,
-#     then a GitHub Release with the installers and the latest*.yml files electron-updater
-#     reads. Release: bump desktop/package.json, commit, `git tag desktop-v0.2.0 && git push --tags`.
-#   - A push to main whose desktop/package.json version has no release yet: the same release,
-#     tagged desktop-v<version> on that commit. So bumping the version in a merged PR publishes it.
+#   - Called by release.yml (a v<version> tag, or a push to main whose VERSION has no release yet): the
+#     same builds; release.yml attaches the installers and the latest*.yml files electron-updater reads
+#     to the GitHub Release v<version>. Release: edit VERSION, `node scripts/version.mjs set`, commit,
+#     tag v<version> (release.yml says more).
 #
 # Secrets (Settings → Secrets and variables → Actions). All optional: without them the
 # installers are unsigned (desktop/README.md says what users then see).
@@ -22,22 +21,22 @@
 #   Artifact Signing   AZURE_SIGN_ENDPOINT          e.g. https://eus.codesigning.azure.net
 #                      AZURE_SIGN_ACCOUNT           Artifact Signing account name
 #                      AZURE_SIGN_PROFILE           certificate profile name
-# GITHUB_TOKEN (built in) creates the release; nothing to add for it.
+# release.yml passes them on with `secrets: inherit`; GITHUB_TOKEN (built in) creates the release there.
 
 name: Desktop
 
 on:
   push:
     branches: [main]   # automatic builds on main only; other branches via Run workflow
-    paths: ['desktop/**', 'clients/**', '.github/workflows/desktop-release.yml']   # not applied to tag pushes
-    tags: ['desktop-v*']
+    paths: ['desktop/**', 'clients/**', '.github/workflows/desktop-release.yml']
   workflow_dispatch:
+  workflow_call:   # release.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ github.workflow }}-${{ github.ref }}   # github.workflow is the caller's under workflow_call
   cancel-in-progress: true
 
 defaults:
@@ -58,9 +57,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - name: Tag matches package.json
-        if: startsWith(github.ref, 'refs/tags/desktop-v')
-        run: test "desktop-v$(node -p 'require("./package.json").version')" = "${GITHUB_REF_NAME}"
+      - name: Tag matches VERSION
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "v$(cat ../VERSION)" = "${GITHUB_REF_NAME}"
 
   build:
     needs: test
@@ -132,30 +131,3 @@ jobs:
             desktop/release/*.blockmap
             desktop/release/latest*.yml
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/desktop-v') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: build
-    runs-on: namespace-profile-linux-amd64
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          sparse-checkout: desktop/package.json
-          sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v8
-        with:
-          path: dist
-          merge-multiple: true
-      - name: GitHub Release
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(node -p 'require("./desktop/package.json").version')
-          if gh release view "desktop-v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "desktop-v$version is already released"; exit 0
-          fi
-          ls -la dist
-          gh release create "desktop-v$version" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Agent Teams 桌面端 $version" --generate-notes --latest
