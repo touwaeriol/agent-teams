@@ -11,8 +11,7 @@ import { computed, ref, watch } from "vue";
 import { useSessionOptions } from "@/api/queries";
 import { $t } from "@/i18n";
 import { validModel, type Runtime } from "@/lib/models";
-import { EFFORTS } from "@/lib/projectSettings";
-import { agentTabs, agentText, choiceOf, currentAgent, menuChoices, modelRows, rowHint, type AgentChoice, type Effort, type ModelState, type When } from "@/lib/modelSwitch";
+import { agentTabs, agentText, choiceOf, currentAgent, menuChoices, modelRows, rowHint, stateEfforts, type AgentChoice, type Effort, type ModelState, type When } from "@/lib/modelSwitch";
 import { cn } from "@/lib/utils";
 import ModelPicker from "./ModelPicker.vue";
 
@@ -21,6 +20,7 @@ const emit = defineEmits<{ pick: [choice: AgentChoice, model: string, when?: Whe
 
 const coordinator = computed(() => props.state.scope === "coordinator");
 const choices = computed(() => menuChoices(props.state));
+const efforts = computed(() => stateEfforts(props.state));
 const tabs = computed(() => agentTabs(choices.value));
 const pending = computed(() => props.state.switch_pending ?? null);
 const tab = ref("");
@@ -105,10 +105,10 @@ const row = (touch?: boolean) => cn("flex w-full items-start gap-2 rounded-lg px
       <ModelPicker v-model="typed" live :runtime="choice.runtime as Runtime" :label="$t('其他模型 ID')" :placeholder="$t('其他模型 ID…')" size="small" class="flex-1" />
       <el-button size="small" native-type="submit" :disabled="disabled || !typed || !validModel(typed)">{{ $t("切换") }}</el-button>
     </form>
-    <div class="flex flex-wrap items-center gap-1 px-2.5 pt-2" role="radiogroup" :aria-label="$t('思考强度')" data-testid="effort-row">
+    <div v-if="efforts.length" class="flex flex-wrap items-center gap-1 px-2.5 pt-2" role="radiogroup" :aria-label="$t('思考强度')" data-testid="effort-row">
       <span class="mr-1 text-xs text-muted-foreground">{{ $t("思考强度") }}</span>
       <button
-        v-for="e in EFFORTS"
+        v-for="e in efforts"
         :key="e.value"
         type="button"
         role="radio"

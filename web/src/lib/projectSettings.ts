@@ -1,6 +1,7 @@
 // 项目设置 dialog: sections, the instructions limit, worktree choice, model and effort choices, usage numbers.
 import { $t } from "@/i18n";
 import { modelName } from "./models";
+import { runtimeSpec } from "./runtimes";
 
 export const SETTINGS_SECTIONS = [
   { id: "general", label: $t("通用") },
@@ -45,6 +46,13 @@ export const EFFORTS = [
   { value: "xhigh", label: $t("超高") },
   { value: "max", label: $t("最高") },
 ] as const;
+
+/** The effort options for an agent of runtime ('' first: the role's); none for a runtime without role effort; every one when no runtime is known (an auto pick). */
+export function effortChoices(runtime?: string | null): (typeof EFFORTS)[number][] {
+  if (!runtime) return [...EFFORTS];
+  const levels = runtimeSpec(runtime).roleEfforts;
+  return levels.length ? EFFORTS.filter((e) => !e.value || levels.includes(e.value)) : [];
+}
 
 export function effortLabel(value: string): string {
   return EFFORTS.find((e) => e.value === value)?.label ?? value;

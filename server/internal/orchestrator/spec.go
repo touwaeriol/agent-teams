@@ -242,15 +242,33 @@ func employeeRef(e core.Employee, t *core.Thread) protocol.EmployeeRef {
 func effort(e core.Employee, p store.Project) string {
 	switch {
 	case e.Spec.Solo:
-		return firstNonEmpty(e.SessionEffort, p.LeadPick.Effort, e.Spec.Effort)
+		return firstNonEmpty(e.SessionEffort, taken(e, p.LeadPick.Effort), e.Spec.Effort)
 	case core.LeadTier(e.Tier) && e.PinAgent != nil:
-		return firstNonEmpty(e.PinAgent.Effort, e.Spec.Effort)
+		return firstNonEmpty(taken(e, e.PinAgent.Effort), e.Spec.Effort)
 	case e.Tier == "coordinator":
-		return firstNonEmpty(p.CoordinatorPick.Effort, e.Spec.Effort)
+		return firstNonEmpty(taken(e, p.CoordinatorPick.Effort), e.Spec.Effort)
 	case e.Tier == "lead":
-		return firstNonEmpty(p.LeadPick.Effort, e.Spec.Effort)
+		return firstNonEmpty(taken(e, p.LeadPick.Effort), e.Spec.Effort)
 	}
 	return e.Spec.Effort
+}
+
+// taken is a picked effort the employee's runtime runs as a role effort, else "" (Codex takes
+// none, Antigravity only its levels: an auto lead_pick's effort reaches the runtimes that take it).
+func taken(e core.Employee, level string) string {
+	if !runtimes.Of(e.Runtime).TakesEffort(level) {
+		return ""
+	}
+	return level
+}
+
+// shownEffort is the effort GET /model shows: what the runtime runs (” for one without role
+// effort, whatever the role says).
+func shownEffort(e core.Employee, p store.Project) string {
+	if !runtimes.Of(e.Runtime).RoleEffort {
+		return ""
+	}
+	return effort(e, p)
 }
 
 func firstNonEmpty(vals ...string) string {

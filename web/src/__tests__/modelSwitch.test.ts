@@ -1,6 +1,6 @@
 // Switching the lead's / coordinator's agent (#143, #151): chip states, agent tabs, row hints, bodies, toasts, the state after a PUT, the card line.
 import { describe, expect, it } from "vitest";
-import { afterSwitch, agentTabs, chipOf, scopeRole, crossRuntime, effortBody, menuChoices, modelRows, RESET_BODY, resultText, rowHint, switchBody, switchedText, type AgentChoice, type ModelState } from "@/lib/modelSwitch";
+import { afterSwitch, agentTabs, chipOf, scopeRole, crossRuntime, effortBody, menuChoices, stateEfforts, modelRows, RESET_BODY, resultText, rowHint, switchBody, switchedText, type AgentChoice, type ModelState } from "@/lib/modelSwitch";
 
 const claude: AgentChoice = { id: "a1", runtime: "claude", model: "claude-opus-5-5", enabled: true, ready: true, reason: "" };
 const codex: AgentChoice = { id: "a2", runtime: "codex", model: "gpt-5.5", enabled: false, ready: true, reason: "" };
@@ -116,5 +116,16 @@ describe("bodies, toasts and the card", () => {
     // A switch waiting for the turn and a reset wait for the server.
     expect(afterSwitch(base, switchBody(codex, ""), "after_turn")).toBe(base);
     expect(afterSwitch(base, RESET_BODY, "next_open")).toBe(base);
+  });
+});
+
+describe("the effort row", () => {
+  it("offers only what the runtime takes: every level on Claude, up to xhigh on Antigravity, none on Codex (#151)", () => {
+    expect(stateEfforts(base).map((e) => e.value)).toEqual(["", "low", "medium", "high", "xhigh", "max"]);
+    expect(stateEfforts({ ...base, agent: { id: "a3", runtime: "antigravity", model: "" } }).map((e) => e.value)).toEqual(["", "low", "medium", "high", "xhigh"]);
+    expect(stateEfforts({ ...base, agent: { id: "a2", runtime: "codex", model: "" } })).toEqual([]);
+    const waiting = { ...base, switch_pending: { agent: "a2", runtime: "codex", model: "", since: "2026-12-08T00:00:00Z" } };
+    expect(stateEfforts(waiting)).toEqual([]);
+    expect(afterSwitch({ ...base, effort: "high" }, switchBody(codex, ""), "next_open").effort).toBe("");
   });
 });

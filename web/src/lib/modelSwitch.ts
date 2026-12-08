@@ -7,7 +7,7 @@
 import type { components } from "@/api/schema";
 import { $t } from "@/i18n";
 import { modelName } from "@/lib/models";
-import { effortLabel } from "@/lib/projectSettings";
+import { effortChoices, effortLabel } from "@/lib/projectSettings";
 import { runtimeLabel } from "@/lib/runtimes";
 
 type S = components["schemas"];
@@ -116,6 +116,12 @@ export const switchBody = (choice: AgentChoice, model: string, when: When = "aft
 /** Back to the project's 讨论串组长 setting (leads only: the coordinator always has a pick). */
 export const RESET_BODY: SwitchBody = { scope: "lead", model: "", reset: true, when: "after_turn" };
 
+/** The effort options of the agent the employee runs (or is switching to): none for a runtime without role effort (Codex). */
+export const stateEfforts = (s: ModelState) => effortChoices(s.switch_pending?.runtime ?? currentAgent(s).runtime);
+
+/** The effort shown for an agent of runtime: none when it takes no role effort (the server drops it). */
+const shownEffort = (runtime: string, effort: string) => (effortChoices(runtime).some((e) => e.value === effort) ? effort : "");
+
 /** Another effort for the agent and model the employee runs (or is switching to). */
 export function effortBody(s: ModelState, effort: Effort): SwitchBody {
   const p = s.switch_pending;
@@ -136,7 +142,7 @@ export function afterSwitch(s: ModelState, body: SwitchBody, how: SwitchHow | un
     runtime: c.runtime,
     model: body.model || c.model,
     override: body.model,
-    effort: body.effort ?? s.effort,
+    effort: shownEffort(c.runtime, body.effort ?? s.effort),
     source: s.scope === "coordinator" ? "project" : "thread",
     switch_pending: null,
   };

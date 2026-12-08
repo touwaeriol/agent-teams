@@ -73,6 +73,7 @@ var (
 	ErrAgentNotInRole   = msg.Err("岗位里没有这个方案：只能选组长 / 统筹岗位里配置过的方案")
 	ErrSwitchBusy       = msg.Err("上一次切换正在迁移会话记录，请稍后再试")
 	ErrModelRuntime     = msg.Err("这个模型不能在所选方案的运行时上跑，请换一个模型或方案")
+	ErrEffortRuntime    = msg.Err("所选方案的运行时不支持这个思考强度（Codex 不支持设置，Antigravity 最高 xhigh）")
 	ErrCoordinatorReset = msg.Err("统筹必须选一个方案：请直接选要切换到的方案")
 )
 
@@ -125,17 +126,18 @@ func PinNew(ctx context.Context, tx *core.Tx, e core.Employee, c AgentChoice) er
 	return core.SetPin(ctx, tx, e.ID, &core.AgentPin{RoleAgent: a, Effort: c.Effort, Since: time.Now().UTC()}, c.Model)
 }
 
-// pinPick pins a lead or coordinator to its project's pick; a pick the role copy cannot take (an
-// agent since removed, a model its runtime does not run) pins the role's first enabled agent.
-func pinPick(ctx context.Context, tx *core.Tx, e core.Employee, c AgentChoice) error {
-	err := PinNew(ctx, tx, e, c)
-	if errors.Is(err, ErrAgentNotInRole) || errors.Is(err, ErrModelRuntime) {
-		err = PinNew(ctx, tx, e, AgentChoice{Effort: c.Effort})
+// pinLeadPick pins a new lead to its project's lead_pick; a pick its role copy cannot take (an
+// agent since removed, a model its runtime does not run) leaves it on auto.
+func pinLeadPick(ctx context.Context, tx *core.Tx, e core.Employee, c AgentChoice) error {
+	if err := PinNew(ctx, tx, e, c); !pickBroken(err) {
+		return err
 	}
-	if errors.Is(err, ErrAgentNotInRole) {
-		return nil // no enabled agent either: nothing to pin
-	}
-	return err
+	return nil
+}
+
+// pickBroken: a project's pick the employee's role copy cannot take.
+func pickBroken(err error) bool {
+	return errors.Is(err, ErrAgentNotInRole) || errors.Is(err, ErrModelRuntime)
 }
 
 // switchLead switches the conversation's lead or coordinator (ModelChange without WholeThread).
@@ -179,14 +181,18 @@ func (o *Orchestrator) switchLead(ctx context.Context, tx *core.Tx, e core.Emplo
 	sw := &ModelSwitch{FromRuntime: runtimes.Of(from.Runtime).ID, ToRuntime: runtimes.Of(target.Runtime).ID}
 	sw.How = switchHow(s, live && sw.FromRuntime == sw.ToRuntime, live, in.Now)
 	out.Switch = sw
-	pin := &core.AgentPin{RoleAgent: target, Effort: switchEffort(e, p, in), Since: time.Now().UTC(), From: &from, How: sw.How}
+	eff, err := switchEffort(e, p, in, target.Runtime)
+	if err != nil {
+		return err
+	}
+	pin := &core.AgentPin{RoleAgent: target, Effort: eff, Since: time.Now().UTC(), From: &from, How: sw.How}
 	if sw.How == switchLive {
 		pin.Session = s.ID
 	}
 	if err := core.SetPin(ctx, tx, e.ID, pin, model); err != nil {
 		return err
 	}
-	if err := setCoordinatorPick(ctx, tx, e, store.AgentPick{Agent: target.ID, Model: model, Effort: pin.Effort}); err != nil {
+	if err := setCoordinatorPick(ctx, tx, e, store.AgentPick{Agent: target.ID, Model: model, Effort: pin.Effort}, p.UserID); err != nil {
 		return err
 	}
 	e.PinAgent, e.Model = pin, model
@@ -201,14 +207,14 @@ func (o *Orchestrator) switchLead(ctx context.Context, tx *core.Tx, e core.Emplo
 // saves it (its coordinator starts on it).
 func (o *Orchestrator) SetCoordinatorPick(ctx context.Context, projectID string, pick store.AgentPick) error {
 	return o.core.InTx(ctx, func(tx *core.Tx) error {
-		e, err := core.Coordinator(ctx, tx, projectID)
-		if errors.Is(err, core.ErrNotFound) {
-			return setCoordinatorPick(ctx, tx, core.Employee{Tier: "coordinator", ProjectID: projectID}, pick)
-		}
+		p, err := o.project(ctx, tx, projectID)
 		if err != nil {
 			return err
 		}
-		p, err := o.project(ctx, tx, projectID)
+		e, err := core.Coordinator(ctx, tx, projectID)
+		if errors.Is(err, core.ErrNotFound) {
+			return setCoordinatorPick(ctx, tx, core.Employee{Tier: "coordinator", ProjectID: projectID}, pick, p.UserID)
+		}
 		if err != nil {
 			return err
 		}
@@ -257,25 +263,41 @@ func (o *Orchestrator) unpinLead(ctx context.Context, tx *core.Tx, e core.Employ
 
 // switchEffort is the effort a switch runs with: the one it names, else the one the employee
 // was given (its pin's, else the project's pick; ” = the role's).
-func switchEffort(e core.Employee, p store.Project, in ModelChange) string {
-	switch {
-	case in.Effort != nil:
-		return *in.Effort
-	case e.PinAgent != nil:
-		return e.PinAgent.Effort
-	case e.Tier == "coordinator":
-		return p.CoordinatorPick.Effort
+// An effort the target runtime takes no role effort at is refused when named (ErrEffortRuntime),
+// dropped when carried over.
+func switchEffort(e core.Employee, p store.Project, in ModelChange, rt string) (string, error) {
+	if in.Effort != nil {
+		if !runtimes.Of(rt).TakesEffort(*in.Effort) {
+			return "", ErrEffortRuntime
+		}
+		return *in.Effort, nil
 	}
-	return p.LeadPick.Effort
+	kept := p.LeadPick.Effort
+	switch {
+	case e.PinAgent != nil:
+		kept = e.PinAgent.Effort
+	case e.Tier == "coordinator":
+		kept = p.CoordinatorPick.Effort
+	}
+	if !runtimes.Of(rt).TakesEffort(kept) {
+		return "", nil
+	}
+	return kept, nil
 }
 
-// setCoordinatorPick keeps the project's coordinator_pick the coordinator's switch.
-func setCoordinatorPick(ctx context.Context, tx *core.Tx, e core.Employee, pick store.AgentPick) error {
+// setCoordinatorPick keeps the project's coordinator_pick the coordinator's switch and tells the
+// owner's pages (user event project, op update).
+func setCoordinatorPick(ctx context.Context, tx *core.Tx, e core.Employee, pick store.AgentPick, userID string) error {
 	if e.Tier != "coordinator" {
 		return nil
 	}
-	return tx.Gorm(ctx).Table("at_projects").Where("id = ?", e.ProjectID).
+	err := tx.Gorm(ctx).Table("at_projects").Where("id = ?", e.ProjectID).
 		Updates(map[string]any{"coordinator_pick": pick, "updated_at": time.Now().UTC()}).Error
+	if err != nil {
+		return err
+	}
+	_, err = tx.EmitUser(ctx, userID, "project", map[string]any{"project_id": e.ProjectID, "op": "update"})
+	return err
 }
 
 // runSwitch carries out a saved switch: the live set_mode, or the handoff to the new runtime.

@@ -7,6 +7,7 @@ import type { RoleAgent, RoleView } from "@/api/views";
 import { $t } from "@/i18n";
 import { agentReadiness, roleAgents } from "@/lib/agents";
 import { modelName, validModel } from "@/lib/models";
+import { effortChoices } from "@/lib/projectSettings";
 import { runtimeLabel } from "@/lib/runtimes";
 
 export type AgentPick = components["schemas"]["AgentPick"];
@@ -58,8 +59,12 @@ export function defaultPick(agents: RoleAgent[], nodes: NodeList | null): AgentP
   return { ...AUTO_PICK, agent: a?.id ?? "" };
 }
 
-/** The pick with another agent: a model belongs to a runtime, so it goes; automatic has no model. */
-export const withAgent = (p: AgentPick, agent: string): AgentPick => (agent === p.agent ? p : { ...p, agent, model: "" });
+/** The pick with another agent (of runtime, when known): a model belongs to a runtime, so it goes, and so does an effort the runtime does not take; automatic has no model. */
+export function withAgent(p: AgentPick, agent: string, runtime?: string): AgentPick {
+  if (agent === p.agent) return p;
+  const keep = !runtime || effortChoices(runtime).some((e) => e.value === p.effort);
+  return { ...p, agent, model: "", effort: keep ? p.effort : "" };
+}
 
 /** Whether the pick can be saved: the coordinator names an agent, a model is well formed and only set with an agent. */
 export const pickValid = (p: AgentPick, tier: PickTier): boolean => (tier === "lead" || p.agent !== "") && validModel(p.model) && (p.agent !== "" || p.model === "");

@@ -3791,11 +3791,12 @@ func TestProjectAgentPicksMigration(t *testing.T) {
 			('r2', 'u1', 'lead', 'lead', '[{"id":"cx1","runtime":"codex","enabled":true},{"id":"c1","runtime":"claude","enabled":false},{"id":"c2","runtime":"claude","enabled":true}]')`,
 		`INSERT INTO at_projects (id, user_id, name, delivery, coordinator_model, thread_model, thread_codex_model, thread_effort) VALUES
 			('p1', 'u1', 'p1', '{}', 'claude-opus-5-5', 'opus', 'gpt-5.5', 'high'),
-			('p2', 'u1', 'p2', '{}', '', '', 'gpt-5.5', ''),
+			('p2', 'u1', 'p2', '{}', '', '', 'gpt-5.5', 'high'),
 			('p3', 'u1', 'p3', '{}', 'opus', '', '', ''),
 			('p4', 'u2', 'p4', '{}', 'gpt-5.5', '', 'gpt-5.5', 'low')`,
 		`INSERT INTO at_employees (id, project_id, name, tier, role, runtime, model, pin_agent) VALUES
-			('e3', 'p3', 'coordinator', 'coordinator', 'coordinator', 'codex', 'sonnet', '{"id":"cl","runtime":"claude"}')`,
+			('e3', 'p3', 'coordinator', 'coordinator', 'coordinator', 'codex', 'sonnet', '{"id":"cl","runtime":"claude"}'),
+			('e1', 'p1', 'coordinator', 'coordinator', 'coordinator', 'claude', '', NULL)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -3807,6 +3808,7 @@ func TestProjectAgentPicksMigration(t *testing.T) {
 	want := map[string][2]string{
 		// coordinator: cdx (Codex) cannot run a Claude id, cl can; lead: c1 is off, c2 runs opus.
 		"p1": {`{"agent": "cl", "model": "claude-opus-5-5", "effort": ""}`, `{"agent": "c2", "model": "opus", "effort": "high"}`},
+		// a Codex lead pick takes no effort.
 		"p2": {`{"agent": "cdx", "model": "", "effort": ""}`, `{"agent": "cx1", "model": "gpt-5.5", "effort": ""}`},
 		// the coordinator's #143 switch wins; nothing for threads: auto.
 		"p3": {`{"agent": "cl", "model": "sonnet", "effort": ""}`, `{"agent": "", "model": "", "effort": ""}`},
@@ -3821,6 +3823,15 @@ func TestProjectAgentPicksMigration(t *testing.T) {
 		if coord != w[0] || lead != w[1] {
 			t.Errorf("%s: coordinator %s lead %s, want %s %s", id, coord, lead, w[0], w[1])
 		}
+	}
+	// The coordinator without a switch is pinned to its pick; the switched one keeps its pin.
+	var pinned, model, kept string
+	if err := db.QueryRow(`SELECT pin_agent->>'id' || '/' || (pin_agent->>'runtime') || '/' || (pin_agent->>'enabled'), model FROM at_employees WHERE id = 'e1'`).Scan(&pinned, &model); err != nil ||
+		pinned != "cl/claude/true" || model != "claude-opus-5-5" {
+		t.Fatalf("e1 pin %q model %q %v", pinned, model, err)
+	}
+	if err := db.QueryRow(`SELECT pin_agent::text FROM at_employees WHERE id = 'e3'`).Scan(&kept); err != nil || kept != `{"id": "cl", "runtime": "claude"}` {
+		t.Fatalf("e3 pin %q %v", kept, err)
 	}
 	var roles string
 	_ = db.QueryRow(`SELECT string_agg(agents::text, '|' ORDER BY id) FROM at_roles`).Scan(&roles)

@@ -246,10 +246,10 @@ func TestProjectPicks(t *testing.T) {
 	refuse("POST", "/api/projects", map[string]any{"name": "x", "coordinator_agent": "antigravity"}, "coordinator_pick.agent")
 	var made projectPicks
 	tm.b.must(201, "POST", "/api/projects", map[string]any{"name": "picked",
-		"coordinator_pick": map[string]any{"agent": "codex", "model": "gpt-5.5", "effort": "high"},
-		"lead_pick":        map[string]any{"agent": "codex", "effort": "low"}}, &made)
-	if made.CoordinatorPick != (store.AgentPick{Agent: "codex", Model: "gpt-5.5", Effort: "high"}) ||
-		made.LeadPick != (store.AgentPick{Agent: "codex", Effort: "low"}) {
+		"coordinator_pick": map[string]any{"agent": "codex", "model": "gpt-5.5"},
+		"lead_pick":        map[string]any{"agent": "claude", "effort": "low"}}, &made)
+	if made.CoordinatorPick != (store.AgentPick{Agent: "codex", Model: "gpt-5.5"}) ||
+		made.LeadPick != (store.AgentPick{Agent: "claude", Effort: "low"}) {
 		t.Fatalf("created %+v", made)
 	}
 
@@ -265,7 +265,7 @@ func TestProjectPicks(t *testing.T) {
 	// thread_codex_model reaches no lead (the role's Codex agent is off) and is ignored, as before;
 	// thread_model picks the lead role's Claude agent.
 	tm.b.must(200, "PATCH", path, map[string]any{"coordinator_model": "claude-sonnet-5-5", "thread_codex_model": "gpt-5.5", "thread_effort": "low"}, &p)
-	if p.CoordinatorPick != (store.AgentPick{Agent: "claude", Model: "claude-sonnet-5-5", Effort: "high"}) ||
+	if p.CoordinatorPick != (store.AgentPick{Agent: "claude", Model: "claude-sonnet-5-5"}) ||
 		p.LeadPick != (store.AgentPick{Effort: "low"}) {
 		t.Fatalf("legacy %+v", p)
 	}
