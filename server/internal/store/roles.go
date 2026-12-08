@@ -251,6 +251,23 @@ func (r Role) Agent(id, rt string) (RoleAgent, bool) {
 	return RoleAgent{}, false
 }
 
+// AgentByRef is the role agent a switch of a coordinator or lead names (#143): ref is an agent id
+// (exact match first) or a runtime (its first enabled agent, else its first one). Disabled agents
+// count; false when the role has none that matches.
+func (r Role) AgentByRef(ref string) (RoleAgent, bool) {
+	list := r.AgentList()
+	if i := slices.IndexFunc(list, func(a RoleAgent) bool { return a.ID == ref }); i >= 0 {
+		return list[i], true
+	}
+	if i := slices.IndexFunc(r.EnabledAgents(), func(a RoleAgent) bool { return a.Runtime == ref }); i >= 0 {
+		return r.EnabledAgents()[i], true
+	}
+	if i := slices.IndexFunc(list, func(a RoleAgent) bool { return a.Runtime == ref }); i >= 0 {
+		return list[i], true
+	}
+	return RoleAgent{}, false
+}
+
 // MatchAgents narrows agents to those a task binding allows (#93): agent is a role agent id
 // (exact match first) or a runtime (the first agent of it); model keeps the agents whose runtime
 // can run it. Both empty: agents as they are. Empty result: the binding matches none.

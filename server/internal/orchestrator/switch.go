@@ -1,0 +1,534 @@
+package orchestrator
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"strings"
+	"time"
+
+	protocol "github.com/touwaeriol/agent-teams/protocol"
+
+	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/msg"
+	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
+	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
+	"github.com/touwaeriol/agent-teams/server/internal/store"
+)
+
+// Switching the coordinator or a thread lead to another agent of its role or another model (#143).
+// The switch is a pin on the employee (core.AgentPin) that lasts one session:
+//
+//   - same runtime: the running session switches its model (session.set_mode with a request_id,
+//     sendControls; HandleModeSet records the answer), how "live";
+//   - no session: the pin waits for the next one (pickNode only picks the pinned agent), "next_open";
+//   - another runtime with a session in a turn: the pin waits for the turn's end
+//     (SwitchAfterTurn), "after_turn", unless the user asked to switch now;
+//   - another runtime otherwise: startSwitch closes the old session and asks its node for the
+//     transcript (session.transcript, FeatureTranscript); the employee's messages wait in a hold
+//     until session.transcribed (HandleTranscribed) or transcriptTimeout (SweepTranscripts), then
+//     finishSwitch opens the new session with the transcript (transcript.go) — or the platform's
+//     recap when the transcript could not be read — and the messages that were still on their way.
+//
+// A new session that does not resume the pinned one clears the pin (settlePin): the employee is
+// back on its role's default. The session a switch opens takes the pin (adoptPin).
+
+// FeatureTranscript is the hello feature of daemons that answer session.transcript.
+const FeatureTranscript = "transcript"
+
+// CloseModelSwitch closes the old session of a cross-runtime switch.
+const CloseModelSwitch = "model_switch"
+
+// CardModelSwitched is the chat card of a switch that took ({from, to, how}).
+const CardModelSwitched = "model_switched"
+
+// transcriptTimeout: a session.transcript not answered by then falls back to the recap.
+const transcriptTimeout = 60 * time.Second
+
+// maxTranscript caps an uploaded transcript (PUT /nodes/transcripts/{id}).
+const maxTranscript = 32 << 20
+
+// transcriptTTL is how long an uploaded transcript waits for its session.transcribed in the KV.
+const transcriptTTL = 10 * time.Minute
+
+// Switch "how" values (ModelSwitch.How).
+const (
+	switchLive      = "live"
+	switchHandoff   = "handoff"
+	switchAfterTurn = "after_turn"
+	switchNextOpen  = "next_open"
+)
+
+// Errors of a switch.
+var (
+	ErrAgentNotInRole = msg.Err("岗位里没有这个方案：只能选组长 / 统筹岗位里配置过的方案")
+	ErrSwitchBusy     = msg.Err("上一次切换正在迁移会话记录，请稍后再试")
+)
+
+// AgentChoice is a role agent (an agent id or a runtime, store.Role.AgentByRef; "" = the role's
+// first enabled agent) and a model ("" = the agent's) a lead or coordinator starts with.
+type AgentChoice struct{ Agent, Model string }
+
+// Set reports whether anything was chosen.
+func (c AgentChoice) Set() bool { return c.Agent != "" || c.Model != "" }
+
+// choiceAgent resolves the choice in the employee's role copy (disabled agents count).
+func choiceAgent(e core.Employee, ref string) (store.RoleAgent, error) {
+	if ref == "" {
+		if enabled := e.Spec.EnabledAgents(); len(enabled) > 0 {
+			return enabled[0], nil
+		}
+	}
+	a, ok := e.Spec.AgentByRef(ref)
+	if !ok {
+		return a, ErrAgentNotInRole
+	}
+	return a, nil
+}
+
+// PinNew gives a new lead or coordinator the agent and model of its first session (open_thread
+// lead_agent / lead_model, a new thread from forwarded messages, a new project's
+// coordinator_agent): as if the user switched it before it ever ran.
+func PinNew(ctx context.Context, tx *core.Tx, e core.Employee, c AgentChoice) error {
+	a, err := choiceAgent(e, c.Agent)
+	if err != nil {
+		return err
+	}
+	return core.SetPin(ctx, tx, e.ID, &core.AgentPin{RoleAgent: a, Since: time.Now().UTC()}, c.Model)
+}
+
+// switchLead switches the conversation's lead or coordinator (ModelChange without WholeThread).
+func (o *Orchestrator) switchLead(ctx context.Context, tx *core.Tx, e core.Employee, p store.Project, in ModelChange, out *ModelResult) error {
+	if e.Spec.Solo {
+		return ErrSoloSwitch
+	}
+	if err := core.LockProject(ctx, tx, e.ProjectID); err != nil {
+		return err
+	}
+	e, err := core.EmployeeByID(ctx, tx, e.ID)
+	if err != nil {
+		return err
+	}
+	if e.PinAgent != nil && e.PinAgent.Transcript != nil {
+		return ErrSwitchBusy
+	}
+	target, model, err := switchTarget(e, in)
+	if err != nil {
+		return err
+	}
+	s, live, err := liveOnNode(ctx, tx, e.ID)
+	if err != nil {
+		return err
+	}
+	from := core.ModelRef{Runtime: e.Runtime, Model: core.Model(e, p)}
+	if live {
+		from = core.ModelRef{Runtime: s.Runtime, Model: firstNonEmpty(s.Controls.Model, from.Model)}
+	}
+	sw := &ModelSwitch{FromRuntime: runtimes.Of(from.Runtime).ID, ToRuntime: runtimes.Of(target.Runtime).ID}
+	out.Switch = sw
+	pin := &core.AgentPin{RoleAgent: target, Since: time.Now().UTC(), From: &from}
+	if in.Reset && (!live || sw.FromRuntime == sw.ToRuntime) {
+		pin = nil // the role's default again; another runtime is still a switch, for this session
+	}
+	switch {
+	case !live:
+		sw.How = switchNextOpen
+	case sw.FromRuntime == sw.ToRuntime:
+		sw.How = switchLive
+		if pin != nil {
+			pin.Session = s.ID
+		}
+	case s.InTurn && !in.Now:
+		sw.How = switchAfterTurn
+	default:
+		sw.How = switchHandoff
+	}
+	if pin != nil {
+		pin.How = sw.How
+	}
+	if err := core.SetPin(ctx, tx, e.ID, pin, model); err != nil {
+		return err
+	}
+	e.PinAgent, e.Model = pin, model
+	if err := o.runSwitch(ctx, tx, e, p, s, target, sw.How, out); err != nil {
+		return err
+	}
+	return o.emitConversationModel(ctx, tx, e)
+}
+
+// runSwitch carries out a saved switch: the live set_mode, or the handoff to the new runtime.
+func (o *Orchestrator) runSwitch(ctx context.Context, tx *core.Tx, e core.Employee, p store.Project, s core.AgentSession,
+	target store.RoleAgent, how string, out *ModelResult) error {
+	switch how {
+	case switchLive:
+		if err := tx.Gorm(ctx).Table("at_employees").Where("id = ?", e.ID).Update("agent_id", target.ID).Error; err != nil {
+			return err
+		}
+		e.AgentID = target.ID
+		a, err := o.applySwitch(ctx, tx, e, p, s)
+		out.Applied = append(out.Applied, a)
+		return err
+	case switchHandoff:
+		return o.startSwitch(ctx, tx, e, s)
+	}
+	return nil
+}
+
+// switchTarget is the agent and model a change switches to: the agent it names, the role's
+// default on reset, else the agent the employee runs on.
+func switchTarget(e core.Employee, in ModelChange) (store.RoleAgent, string, error) {
+	switch {
+	case in.Reset:
+		a, err := choiceAgent(e, "")
+		return a, "", err
+	case in.Agent != "":
+		a, err := choiceAgent(e, in.Agent)
+		return a, in.Model, err
+	}
+	return currentAgent(e), in.Model, nil
+}
+
+// currentAgent is the agent the employee's session runs on (the old one while a switch waits).
+func currentAgent(e core.Employee) store.RoleAgent {
+	if !e.SwitchPending() {
+		if a, ok := e.Agent(); ok {
+			return a
+		}
+	}
+	if a, ok := e.Spec.Agent(e.AgentID, e.Runtime); ok {
+		return a
+	}
+	return store.RoleAgent{ID: e.AgentID, Runtime: e.Runtime, NodeIDs: []string{}}
+}
+
+// liveOnNode is the employee's live session when it has a node.
+func liveOnNode(ctx context.Context, tx *core.Tx, employeeID string) (core.AgentSession, bool, error) {
+	s, err := core.LiveSession(ctx, tx, employeeID)
+	if errors.Is(err, core.ErrNotFound) {
+		return s, false, nil
+	}
+	return s, err == nil && s.NodeID != nil, err
+}
+
+// applySwitch sends a same-runtime switch's model to the running session (with a request_id when
+// the daemon answers; the card follows its answer, HandleModeSet), or records it as taken.
+func (o *Orchestrator) applySwitch(ctx context.Context, tx *core.Tx, e core.Employee, p store.Project, s core.AgentSession) (ModelApplied, error) {
+	m := core.Model(e, p)
+	out := ModelApplied{Employee: e.Name, Model: m}
+	answers, err := core.NodeHasFeature(ctx, tx, *s.NodeID, FeatureSessionControls)
+	if err != nil || m == "" {
+		return out, err
+	}
+	if err := o.sendControls(ctx, tx, e, ControlsPending{Model: m}); err != nil {
+		return out, err
+	}
+	out.Live = true
+	if answers {
+		return out, nil
+	}
+	return out, o.switchTook(ctx, tx, e)
+}
+
+// switchTook records a pin's switch as taken: the model_switched card (once: From is cleared).
+func (o *Orchestrator) switchTook(ctx context.Context, tx *core.Tx, e core.Employee) error {
+	pin := e.PinAgent
+	if pin == nil || pin.From == nil {
+		return nil
+	}
+	from, how := *pin.From, pin.How
+	pin.From, pin.How = nil, ""
+	if err := core.SavePin(ctx, tx, e.ID, pin); err != nil {
+		return err
+	}
+	p, err := o.project(ctx, tx, e.ProjectID)
+	if err != nil {
+		return err
+	}
+	to := core.ModelRef{Runtime: runtimes.Of(e.Runtime).ID, Model: core.Model(e, p)}
+	conv, err := o.conversationOf(ctx, tx, e)
+	if err != nil {
+		return err
+	}
+	return o.recordCard(ctx, tx, e, conv, CardModelSwitched, "已切换到 "+modelLabel(to.Model)+"（"+runtimes.Of(to.Runtime).Title+"）",
+		map[string]any{"from": from, "to": to, "how": how})
+}
+
+// startSwitch moves a cross-runtime switch on from its old session: closed, and its transcript
+// asked for when its node can read it (the messages wait in a hold), else the new session opens
+// at once with the platform's recap.
+func (o *Orchestrator) startSwitch(ctx context.Context, tx *core.Tx, e core.Employee, s core.AgentSession) error {
+	if err := o.closeSession(ctx, tx, s, CloseModelSwitch); err != nil {
+		return err
+	}
+	queued, err := o.inFlight(ctx, tx, s, nil)
+	if err != nil {
+		return err
+	}
+	first, err := o.fold(ctx, tx, s.ID, "", queued)
+	if err != nil {
+		return err
+	}
+	ok, err := o.canTranscribe(ctx, tx, s)
+	if err != nil || !ok {
+		if err != nil {
+			return err
+		}
+		return o.finishSwitch(ctx, tx, e, first, nil)
+	}
+	tr := &core.PinTranscript{ID: core.NewID("tr"), NodeID: *s.NodeID, SessionID: s.ID, At: time.Now().UTC()}
+	e.PinAgent.Transcript = tr
+	if err := core.SavePin(ctx, tx, e.ID, e.PinAgent); err != nil {
+		return err
+	}
+	if err := o.hold(ctx, tx, e, first, nil, "正在迁移会话记录（切换模型）"); err != nil {
+		return err
+	}
+	body := protocol.SessionTranscript{TranscriptID: protocol.TranscriptID(tr.ID), SessionID: protocol.SessionID(s.ID),
+		Runtime: protocol.SessionTranscriptRuntime(runtimes.Of(s.Runtime).ID), Resume: *resumeRef(s), Cwd: protocol.RelPath(s.Cwd)}
+	_, err = o.gw.Enqueue(ctx, tx, tr.NodeID, nodegw.Command{Type: protocol.TypeSessionTranscript, Body: body,
+		Meta: map[string]any{"purpose": "model_switch", "employee_id": e.ID}})
+	return err
+}
+
+// canTranscribe: the old session has a conversation id and its node is online with FeatureTranscript.
+func (o *Orchestrator) canTranscribe(ctx context.Context, tx *core.Tx, s core.AgentSession) (bool, error) {
+	if s.NodeID == nil || resumeRef(s) == nil || !o.gw.Online(*s.NodeID) {
+		return false, nil
+	}
+	return core.NodeHasFeature(ctx, tx, *s.NodeID, FeatureTranscript)
+}
+
+// SwitchAfterTurn runs a cross-runtime switch that waited for the end of the turn that just ended
+// in session s.
+func (o *Orchestrator) SwitchAfterTurn(ctx context.Context, tx *core.Tx, employeeID, sessionID string) error {
+	e, err := core.EmployeeByID(ctx, tx, employeeID)
+	if err != nil || !e.SwitchPending() || e.PinAgent.Transcript != nil {
+		return ignoreMissing(err)
+	}
+	if err := core.LockProject(ctx, tx, e.ProjectID); err != nil {
+		return err
+	}
+	s, live, err := liveOnNode(ctx, tx, e.ID)
+	if err != nil || !live || s.ID != sessionID {
+		return err
+	}
+	if err := o.startSwitch(ctx, tx, e, s); err != nil {
+		return err
+	}
+	return o.emitConversationModel(ctx, tx, e)
+}
+
+// PutTranscript keeps a transcript the old node uploaded (PUT /nodes/transcripts/{id}) until its
+// session.transcribed: only for a switch waiting for it from that node. ErrNotFound otherwise.
+func (o *Orchestrator) PutTranscript(ctx context.Context, nodeID, id string, data []byte, digest string) error {
+	if _, err := core.TranscriptHolder(ctx, o.core.Pool, id, nodeID); err != nil {
+		return err
+	}
+	return o.KV.Set(ctx, transcriptKey(id), digest+"\n"+string(data), transcriptTTL)
+}
+
+func transcriptKey(id string) string { return "transcript:" + id }
+
+// takeTranscript reads and drops the uploaded transcript of a session.transcribed that reports
+// success; false when it is missing or not the one reported.
+func (o *Orchestrator) takeTranscript(ctx context.Context, m *protocol.SessionTranscribed) ([]protocol.TranscriptEntry, bool) {
+	key := transcriptKey(string(m.TranscriptID))
+	raw, found, err := o.KV.Get(ctx, key)
+	o.logErr("drop transcript", o.KV.Del(ctx, key))
+	if err != nil || !found || !m.Ok {
+		return nil, false
+	}
+	digest, data, _ := strings.Cut(raw, "\n")
+	sum := sha256.Sum256([]byte(data))
+	if digest != hex.EncodeToString(sum[:]) || (m.SHA256 != nil && *m.SHA256 != digest) {
+		return nil, false
+	}
+	return parseTranscript([]byte(data)), true
+}
+
+// HandleTranscribed takes the old node's answer to session.transcript: the switch's new session
+// opens with the transcript, or with the recap when it failed or never arrived.
+func (o *Orchestrator) HandleTranscribed(ctx context.Context, node store.Node, m *protocol.SessionTranscribed) error {
+	entries, ok := o.takeTranscript(ctx, m)
+	if !ok {
+		o.log.Warn("session transcript not usable, switching with the recap", "transcript_id", m.TranscriptID, "error", deref(m.Error))
+	}
+	return o.core.InTx(ctx, func(tx *core.Tx) error {
+		e, err := core.TranscriptHolder(ctx, tx, string(m.TranscriptID), node.ID)
+		if err != nil || e.PinAgent.Transcript.SessionID != string(m.SessionID) {
+			return ignoreMissing(err)
+		}
+		return o.endTranscript(ctx, tx, e.ID, string(m.TranscriptID), entries)
+	})
+}
+
+// SweepTranscripts gives up the transcripts not answered within transcriptTimeout (the switch goes
+// on with the recap).
+func (o *Orchestrator) SweepTranscripts(ctx context.Context, now time.Time) error {
+	ids, err := core.StaleTranscripts(ctx, o.core.Pool, now.Add(-transcriptTimeout))
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		err := o.core.InTx(ctx, func(tx *core.Tx) error {
+			e, err := core.EmployeeByID(ctx, tx, id)
+			if err != nil || e.PinAgent == nil || e.PinAgent.Transcript == nil {
+				return ignoreMissing(err)
+			}
+			o.logErr("drop transcript", o.KV.Del(ctx, transcriptKey(e.PinAgent.Transcript.ID)))
+			return o.endTranscript(ctx, tx, e.ID, e.PinAgent.Transcript.ID, nil)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// endTranscript ends the wait for transcript id: the hold's messages follow the new session's
+// head (finishSwitch); when the employee's thread ended meanwhile they stay in its conversation.
+func (o *Orchestrator) endTranscript(ctx context.Context, tx *core.Tx, employeeID, id string, entries []protocol.TranscriptEntry) error {
+	e, err := core.EmployeeByID(ctx, tx, employeeID)
+	if err != nil {
+		return ignoreMissing(err)
+	}
+	if err := core.LockProject(ctx, tx, e.ProjectID); err != nil {
+		return err
+	}
+	if e, err = core.EmployeeByID(ctx, tx, employeeID); err != nil || e.PinAgent == nil || e.PinAgent.Transcript == nil || e.PinAgent.Transcript.ID != id {
+		return ignoreMissing(err)
+	}
+	e.PinAgent.Transcript = nil
+	if err := core.SavePin(ctx, tx, e.ID, e.PinAgent); err != nil {
+		return err
+	}
+	var first *protocol.FirstMessage
+	var more []string
+	h, err := core.LockHold(ctx, tx, e.ID)
+	switch {
+	case err == nil:
+		first, more = &h.First, h.More
+		if err := core.DropHold(ctx, tx, e.ID); err != nil {
+			return err
+		}
+	case !errors.Is(err, core.ErrNotFound):
+		return err
+	}
+	if awake, err := o.awake(ctx, tx, e); err != nil || !awake {
+		return err
+	}
+	if err := o.finishSwitch(ctx, tx, e, first, entries); err != nil {
+		return err
+	}
+	if err := markHeldDelivered(ctx, tx, more); err != nil {
+		return err
+	}
+	return o.emitConversationModel(ctx, tx, e)
+}
+
+// finishSwitch opens the switch's new session on the pinned agent: the transcript (or the recap
+// when there is none), then the messages that were still on their way (pending).
+func (o *Orchestrator) finishSwitch(ctx context.Context, tx *core.Tx, e core.Employee, pending *protocol.FirstMessage, entries []protocol.TranscriptEntry) error {
+	head, err := o.switchHead(ctx, tx, e, entries)
+	if err != nil {
+		return err
+	}
+	first := &protocol.FirstMessage{MsgID: protocol.MsgID(core.NewID("m")), Text: head}
+	if pending != nil {
+		first = pending
+		if rest := strings.TrimPrefix(pending.Text, "\n\n---\n"); rest != "" {
+			first.Text = head + "\n\n---\n" + rest
+		} else {
+			first.Text = head
+		}
+	}
+	if err := setSubjectNode(ctx, tx, e, nil); err != nil {
+		return err
+	}
+	e.NodeID = nil
+	_, err = o.openSession(ctx, tx, e, first, nil)
+	return err
+}
+
+// switchHead is the first part of a switched session's first message: the old session's
+// transcript within the new model's budget, else the platform's recap in the switch's words.
+func (o *Orchestrator) switchHead(ctx context.Context, tx *core.Tx, e core.Employee, entries []protocol.TranscriptEntry) (string, error) {
+	p, err := o.project(ctx, tx, e.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	pin := e.PinAgent
+	next := onAgent(e, pin.Pinned(e.Spec))
+	to := core.ModelRef{Runtime: runtimes.Of(next.Runtime).ID, Model: core.Model(next, p)}
+	from := to
+	if pin.From != nil {
+		from = *pin.From
+	}
+	if len(entries) == 0 {
+		return o.recap(ctx, tx, e, switchRecapIntro(e, from, to))
+	}
+	window, err := core.LastContextWindow(ctx, tx, e.ID, to.Runtime)
+	if err != nil {
+		return "", err
+	}
+	return transcriptText(transcriptIntro(from, to), entries, transcriptBudget(to.Runtime, window), func() (string, error) {
+		return o.recap(ctx, tx, e, "")
+	})
+}
+
+// settlePin ends a pin whose session is over (#143: a switch lasts one session): a new session
+// that does not resume the pinned one runs on the role's default again.
+func (o *Orchestrator) settlePin(ctx context.Context, tx *core.Tx, e core.Employee, resume *protocol.ResumeRef) (core.Employee, error) {
+	pin := e.PinAgent
+	if pin == nil || pin.Session == "" {
+		return e, nil
+	}
+	if resume != nil {
+		last, err := core.LatestSession(ctx, tx, e.ID)
+		if err == nil && last.ID == pin.Session {
+			return e, nil
+		}
+		if err != nil && !errors.Is(err, core.ErrNotFound) {
+			return e, err
+		}
+	}
+	if err := core.SetPin(ctx, tx, e.ID, nil, ""); err != nil {
+		return e, err
+	}
+	e.PinAgent, e.Model = nil, ""
+	return e, o.emitConversationModel(ctx, tx, e)
+}
+
+// adoptPin gives the pin to the session just opened for the employee; a switch that waited for
+// it took now (its card).
+func (o *Orchestrator) adoptPin(ctx context.Context, tx *core.Tx, e core.Employee, sessionID string) error {
+	if e.IsRun() || e.PinAgent == nil {
+		return nil
+	}
+	e.PinAgent.Session = sessionID
+	if err := core.SavePin(ctx, tx, e.ID, e.PinAgent); err != nil {
+		return err
+	}
+	if e.PinAgent.From == nil {
+		return nil
+	}
+	if err := o.switchTook(ctx, tx, e); err != nil {
+		return err
+	}
+	return o.emitConversationModel(ctx, tx, e)
+}
+
+// emitConversationModel tells the conversation's page that the model state of its lead or
+// coordinator changed (api.md §1.1 conversation_model).
+func (o *Orchestrator) emitConversationModel(ctx context.Context, tx *core.Tx, e core.Employee) error {
+	if !core.LeadTier(e.Tier) || e.Spec.Solo {
+		return nil
+	}
+	conv, err := o.conversationOf(ctx, tx, e)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Emit(ctx, e.ProjectID, e.WorkThreadID(), core.EvConversationModel, "", map[string]any{"conversation_id": conv})
+	return err
+}

@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 920 {
+	if migrations.Latest() != 930 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3728,6 +3728,44 @@ func TestAccountDeletionRequestsMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`SELECT deletion_requested_at FROM at_users`); err == nil {
+		t.Fatal("column survived down")
+	}
+}
+
+// TestEmployeePinAgentMigration: 00930 adds at_employees.pin_agent, NULL for existing employees.
+func TestEmployeePinAgentMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 920); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x')`,
+		`INSERT INTO at_projects (id, user_id, name, delivery) VALUES ('p1', 'u1', 'p', '{}')`,
+		`INSERT INTO at_employees (id, project_id, name, tier, role, runtime) VALUES ('e1', 'p1', 'coordinator', 'coordinator', 'coordinator', 'claude')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := p.UpTo(ctx, 930); err != nil {
+		t.Fatal(err)
+	}
+	var pin sql.NullString
+	if err := db.QueryRow(`SELECT pin_agent FROM at_employees WHERE id = 'e1'`).Scan(&pin); err != nil || pin.Valid {
+		t.Fatalf("existing employee %v %v", pin, err)
+	}
+	if _, err := db.Exec(`UPDATE at_employees SET pin_agent = '{"id":"codex","runtime":"codex"}' WHERE id = 'e1'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, 920); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT pin_agent FROM at_employees`); err == nil {
 		t.Fatal("column survived down")
 	}
 }

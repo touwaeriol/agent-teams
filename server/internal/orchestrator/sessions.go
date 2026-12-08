@@ -327,7 +327,10 @@ func (o *Orchestrator) openSession(ctx context.Context, tx *core.Tx, e core.Empl
 		s, err := o.openRun(ctx, tx, env, first, resume)
 		return s, o.runLost(ctx, tx, *e.Run, err)
 	}
-	e = env.emp
+	if e, err = o.settlePin(ctx, tx, env.emp, resume); err != nil {
+		return core.AgentSession{}, err
+	}
+	env.emp = e
 	worked, err := o.workedHere(ctx, tx, e)
 	if err != nil {
 		return core.AgentSession{}, err
@@ -370,6 +373,9 @@ func (o *Orchestrator) openOn(ctx context.Context, tx *core.Tx, env sessionEnv, 
 		}
 	}
 	if err := o.placeEmployee(ctx, tx, e, node.ID, o.checkoutPaths(ctx, tx, paths, env)); err != nil {
+		return sess, err
+	}
+	if err := o.adoptPin(ctx, tx, e, sess.ID); err != nil {
 		return sess, err
 	}
 	return sess, o.queueOpen(ctx, tx, env, node, sess, first, resume, imp)
@@ -825,12 +831,13 @@ func (o *Orchestrator) RefreshWorktree(ctx context.Context, tx *core.Tx, e core.
 // switchAgent records the role agent and runtime the employee's new session runs on (a role with
 // several agents, pickNode). The /model pick goes with the old runtime: its id would not run on a
 // new one, so it is cleared when the runtime changes (kept between agents of the same runtime).
+// A switch's model (pin, #143) is the new runtime's and stays.
 func switchAgent(ctx context.Context, tx *core.Tx, e core.Employee, agent, rt string) (core.Employee, error) {
 	if rt == "" || (rt == e.Runtime && agent == e.AgentID) {
 		return e, nil
 	}
 	set := map[string]any{"runtime": rt, "agent_id": agent}
-	if rt != e.Runtime {
+	if rt != e.Runtime && e.PinAgent == nil {
 		set["model"], e.Model = "", ""
 	}
 	err := tx.Gorm(ctx).Table("at_employees").Where("id = ?", e.ID).Updates(set).Error
@@ -845,7 +852,11 @@ func (o *Orchestrator) moveResume(ctx context.Context, tx *core.Tx, e core.Emplo
 	if resume == nil || ((e.NodeID == nil || *e.NodeID == nodeID) && runtime == e.Runtime) {
 		return first, resume, nil
 	}
-	summary, err := o.recapOf(ctx, tx, e)
+	recap := o.recapOf
+	if e.PinAgent != nil && e.PinAgent.From != nil && runtime != e.Runtime {
+		recap = func(ctx context.Context, tx *core.Tx, e core.Employee) (string, error) { return o.switchHead(ctx, tx, e, nil) }
+	}
+	summary, err := recap(ctx, tx, e)
 	if err != nil {
 		return first, resume, err
 	}
