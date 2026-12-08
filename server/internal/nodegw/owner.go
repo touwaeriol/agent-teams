@@ -3,6 +3,7 @@ package nodegw
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
@@ -216,7 +217,7 @@ func (g *Gateway) checkExport(ctx context.Context, node store.Node, exportID, se
 func (g *Gateway) checkTranscript(ctx context.Context, node store.Node, id string) (verdict, string, error) {
 	_, err := core.TranscriptHolder(ctx, g.core.Pool, id, node.ID)
 	switch {
-	case err == core.ErrNotFound:
+	case errors.Is(err, core.ErrNotFound):
 		return dropped, "", nil
 	case err != nil:
 		return rejected, "", err

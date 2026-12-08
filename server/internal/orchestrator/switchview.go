@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
@@ -50,22 +51,21 @@ func (o *Orchestrator) LeadModelOf(ctx context.Context, e core.Employee, p store
 	if out.Pinned && !e.SwitchPending() {
 		out.Override = e.Model
 	}
-	err := o.core.InTx(ctx, func(tx *core.Tx) error {
-		_, live, err := liveOnNode(ctx, tx, e.ID)
-		if err != nil {
-			return err
-		}
-		if pin := e.PinAgent; e.SwitchPending() && (live || pin.Transcript != nil) {
-			out.SwitchPending = &SwitchPendingView{Agent: pin.ID, Runtime: pin.Runtime, Model: e.Model, Since: pin.Since}
-		}
-		out.Choices, err = o.agentChoices(ctx, tx, e, p)
-		return err
-	})
+	q := o.core.Pool // a read: no transaction
+	s, err := core.LiveSession(ctx, q, e.ID)
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		return out, err
+	}
+	live := err == nil && s.NodeID != nil
+	if pin := e.PinAgent; e.SwitchPending() && (live || pin.Transcript != nil) {
+		out.SwitchPending = &SwitchPendingView{Agent: pin.ID, Runtime: pin.Runtime, Model: e.Model, Since: pin.Since}
+	}
+	out.Choices, err = o.agentChoices(ctx, q, e, p)
 	return out, err
 }
 
 // agentChoices lists the role's agents with whether a node could run each now.
-func (o *Orchestrator) agentChoices(ctx context.Context, tx *core.Tx, e core.Employee, p store.Project) ([]AgentChoiceView, error) {
+func (o *Orchestrator) agentChoices(ctx context.Context, tx core.DB, e core.Employee, p store.Project) ([]AgentChoiceView, error) {
 	nodes, err := o.store.On(tx).ListNodes(ctx, p.UserID)
 	if err != nil {
 		return nil, err
@@ -94,4 +94,17 @@ func (o *Orchestrator) agentChoices(ctx context.Context, tx *core.Tx, e core.Emp
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// InheritedModel is what the employee would run without the user's pick: a lead or coordinator on
+// its role's default (first enabled) agent without a switch, anyone else without its /model.
+func InheritedModel(e core.Employee, p store.Project) string {
+	e.Model = ""
+	if core.LeadTier(e.Tier) && !e.Spec.Solo {
+		e.PinAgent = nil
+		if a, err := choiceAgent(e, ""); err == nil {
+			e.Runtime, e.AgentID = a.Runtime, a.ID
+		}
+	}
+	return core.Model(e, p)
 }

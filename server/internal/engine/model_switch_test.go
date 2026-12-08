@@ -473,3 +473,141 @@ func TestSwitchWaitsForItsAgent(t *testing.T) {
 		t.Fatalf("held sessions %d", n)
 	}
 }
+
+func (tm *team) closeLive(t *testing.T, e core.Employee, reason string) {
+	t.Helper()
+	tm.inTx(t, func(tx *core.Tx) error {
+		s, err := core.LiveSession(tm.w.ctx, tx, e.ID)
+		if err != nil {
+			return err
+		}
+		return tm.w.e.Orch.CloseSession(tm.w.ctx, tx, s, reason)
+	})
+}
+
+// TestSwitchSurvivesRecovery: a switch lasts its session also when that session is rebuilt
+// (resume_failed, its node removed); once the session ends for good the lead goes back to the
+// role's first agent on its node, and after a reset a resume across runtimes becomes a recap.
+func TestSwitchSurvivesRecovery(t *testing.T) {
+	tm := switchTeam(t, "session_controls")
+	th, lead := tm.openThread(t, "Recover", nil)
+	tm.thread = th
+	name := lead.name(t, tm)
+	path := "/api/conversations/" + th.ID + "/model"
+	tm.b.must(200, "PUT", path, map[string]any{"scope": "lead", "agent": "codex", "model": "gpt-5.5"}, nil)
+	codex, open := expectOpen(t, tm.w, tm.n, name) // no transcript support: the recap at once
+	if open.Codex == nil {
+		t.Fatalf("switched %+v", open.Claude)
+	}
+	failed, why := true, "transcript gone"
+	codex.send(protocol.TypeSessionOpened, protocol.SessionOpened{SessionID: protocol.SessionID(codex.session), OpenGen: protocol.OpenGen(codex.gen),
+		ResumeFailed: &failed, Error: &why})
+	_, open = expectOpen(t, tm.w, tm.n, name)
+	if open.Codex == nil || open.Codex.Model != "gpt-5.5" {
+		t.Fatalf("rebuilt after resume_failed %+v %+v", open.Codex, open.Claude)
+	}
+	emp := tm.employee(t, &th.ID, "lead")
+	tm.closeLive(t, emp, "node_removed")
+	tm.say("节点没了以后")
+	_, open = expectOpen(t, tm.w, tm.n, name)
+	if open.Codex == nil || open.Codex.Model != "gpt-5.5" {
+		t.Fatalf("rebuilt after node removal %+v", open.Claude)
+	}
+	var v leadModel
+	tm.b.must(200, "GET", path, nil, &v)
+	if !v.Pinned || v.Agent.ID != "codex" {
+		t.Fatalf("switch lost in a recovery %+v", v)
+	}
+
+	// Ended for good: back on Claude, on the same node (the lead has a worktree there: stay).
+	tm.closeLive(t, emp, "context_clear")
+	tm.say("重新开始")
+	_, open = expectOpen(t, tm.w, tm.n, name)
+	if open.Claude == nil || open.Claude.Model != "claude-role" || open.Resume != nil {
+		t.Fatalf("after the switch ended %+v %+v", open.Codex, open.Resume)
+	}
+	v = leadModel{}
+	tm.b.must(200, "GET", path, nil, &v)
+	if v.Pinned || v.Agent.ID != "claude" {
+		t.Fatalf("view after the end %+v", v)
+	}
+
+	// A reset without a session: the next one goes back to Claude, its Codex resume a recap.
+	tm.b.must(200, "PUT", path, map[string]any{"scope": "lead", "agent": "codex", "model": "", "when": "now"}, nil)
+	expectOpen(t, tm.w, tm.n, name)
+	tm.closeLive(t, emp, "node_closed")
+	tm.b.must(200, "PUT", path, map[string]any{"scope": "lead", "reset": true, "model": ""}, nil)
+	tm.say("回到默认")
+	_, open = expectOpen(t, tm.w, tm.n, name)
+	if open.Claude == nil || open.Resume != nil || !strings.Contains(open.FirstMessage.Text, "[会话恢复]") {
+		t.Fatalf("after a reset %+v %+v", open.Claude, open.FirstMessage)
+	}
+}
+
+// TestSwitchNextOpenTranscript: a switch to another runtime saved while no session runs still
+// reads the old session's transcript before the new session opens.
+func TestSwitchNextOpenTranscript(t *testing.T) {
+	tm := switchTeam(t, "session_controls", "transcript")
+	conv := tm.coordinatorConv(t)
+	tm.b.must(202, "POST", "/api/conversations/"+conv+"/messages", map[string]any{"content": "你好"}, nil)
+	coord, _ := expectOpen(t, tm.w, tm.n, "coordinator")
+	emp := tm.employee(t, nil, "coordinator")
+	tm.closeLive(t, emp, "node_closed")
+	var res switchResult
+	tm.b.must(200, "PUT", "/api/conversations/"+conv+"/model", map[string]any{"scope": "lead", "agent": "codex", "model": "gpt-5.5"}, &res)
+	if res.Switch.How != "next_open" {
+		t.Fatalf("switch %+v", res.Switch)
+	}
+	tm.b.must(202, "POST", "/api/conversations/"+conv+"/messages", map[string]any{"content": "接着做"}, nil)
+	ctx, cancel := tm.w.waitCtx()
+	f, err := tm.n.Wait(ctx, protocol.TypeSessionTranscript, nil)
+	cancel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tr protocol.SessionTranscript
+	_ = f.Decode(&tr)
+	if string(tr.SessionID) != coord.session {
+		t.Fatalf("transcript of %s, want %s", tr.SessionID, coord.session)
+	}
+	body := jsonl(map[string]any{"role": "user", "text": "你好"}, map[string]any{"role": "assistant", "text": "在的"})
+	if code := uploadTranscript(t, tm, string(tr.TranscriptID), body); code != 204 {
+		t.Fatalf("upload %d", code)
+	}
+	transcribed(coord, tr, body, true)
+	_, open := expectOpen(t, tm.w, tm.n, "coordinator")
+	if open.Codex == nil || !strings.Contains(open.FirstMessage.Text, "【你】在的") || !strings.Contains(open.FirstMessage.Text, "接着做") ||
+		strings.Count(open.FirstMessage.Text, "[切换模型]") != 1 {
+		t.Fatalf("next open with the transcript %+v %q", open.Codex, open.FirstMessage.Text)
+	}
+}
+
+// TestSwitchChecks: a model the target runtime cannot run is refused (422, isError for
+// open_thread); a reset while a switch waits for the turn's end cancels it (the turn's end
+// re-reads the employee, no transcript is asked for).
+func TestSwitchChecks(t *testing.T) {
+	tm := switchTeam(t, "session_controls", "transcript")
+	th, lead := tm.openThread(t, "Checks", nil)
+	path := "/api/conversations/" + th.ID + "/model"
+	tm.b.must(422, "PUT", path, map[string]any{"scope": "lead", "agent": "codex", "model": "claude-sonnet-5-5"}, nil)
+
+	lead.turnStarted()
+	var res switchResult
+	tm.b.must(200, "PUT", path, map[string]any{"scope": "lead", "agent": "codex", "model": ""}, &res)
+	if res.Switch.How != "after_turn" {
+		t.Fatalf("switch %+v", res.Switch)
+	}
+	tm.b.must(200, "PUT", path, map[string]any{"scope": "lead", "reset": true, "model": ""}, &res)
+	lead.turnEnded(10, 100)
+	expectNone(t, tm.n, protocol.TypeSessionTranscript, 300*time.Millisecond, nil)
+
+	conv := tm.coordinatorConv(t)
+	tm.b.must(202, "POST", "/api/conversations/"+conv+"/messages", map[string]any{"content": "开串"}, nil)
+	coord, _ := expectOpen(t, tm.w, tm.n, "coordinator")
+	for _, args := range []map[string]any{{"lead_agent": "codex", "lead_model": "claude-x"}, {"lead_model": "bad model"}} {
+		args["title"], args["brief"] = "Bad", "x"
+		if r := coord.call("open_thread", args); r.Ok {
+			t.Fatalf("open_thread %v accepted", args)
+		}
+	}
+}

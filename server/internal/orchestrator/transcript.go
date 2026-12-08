@@ -11,6 +11,7 @@ import (
 	protocol "github.com/touwaeriol/agent-teams/protocol"
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
+	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
 	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 )
 
@@ -119,13 +120,19 @@ func joinEntries(list []renderedEntry) string {
 	return strings.Join(parts, "\n\n")
 }
 
-// transcriptText is intro followed by the entries within budget tokens: all of them when they fit,
+// transcriptLimit is what a rendered transcript must fit: the new model's token budget and the
+// bytes the first message may take (maxFirstBytes).
+type transcriptLimit struct{ tokens, bytes int }
+
+func (l transcriptLimit) fits(s string) bool { return estTokens(s) <= l.tokens && len(s) <= l.bytes }
+
+// transcriptText is intro followed by the entries within the limit: all of them when they fit,
 // else without the thinking summaries, else the latest that fit after the platform's recap of the
 // rest (older).
-func transcriptText(intro string, entries []protocol.TranscriptEntry, budget int, older func() (string, error)) (string, error) {
+func transcriptText(intro string, entries []protocol.TranscriptEntry, limit transcriptLimit, older func() (string, error)) (string, error) {
 	list := renderEntries(entries)
 	whole := intro + "\n\n" + joinEntries(list)
-	if estTokens(whole) <= budget {
+	if limit.fits(whole) {
 		return whole, nil
 	}
 	var plain []renderedEntry
@@ -134,7 +141,7 @@ func transcriptText(intro string, entries []protocol.TranscriptEntry, budget int
 			plain = append(plain, r)
 		}
 	}
-	if text := intro + "\n\n" + joinEntries(plain); estTokens(text) <= budget {
+	if text := intro + "\n\n" + joinEntries(plain); limit.fits(text) {
 		return text, nil
 	}
 	recap, err := older()
@@ -142,11 +149,15 @@ func transcriptText(intro string, entries []protocol.TranscriptEntry, budget int
 		return "", err
 	}
 	head := intro + "\n\n〔更早的记录太长，换成了平台整理的摘要〕\n" + strings.TrimSpace(recap) + "\n\n〔下面是最近的记录〕"
-	left := budget - estTokens(head)
+	tokens, bytes := limit.tokens-estTokens(head), limit.bytes-len(head)
 	start := len(plain)
-	for start > 0 && estTokens(plain[start-1].text)+2 <= left {
+	for start > 0 {
+		t, b := estTokens(plain[start-1].text)+2, len(plain[start-1].text)+2
+		if t > tokens || b > bytes {
+			break
+		}
 		start--
-		left -= estTokens(plain[start].text) + 2
+		tokens, bytes = tokens-t, bytes-b
 	}
 	return head + "\n\n" + joinEntries(plain[start:]), nil
 }
@@ -155,7 +166,7 @@ func transcriptText(intro string, entries []protocol.TranscriptEntry, budget int
 func parseTranscript(data []byte) []protocol.TranscriptEntry {
 	var out []protocol.TranscriptEntry
 	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64<<10), maxTranscript)
+	sc.Buffer(make([]byte, 0, 64<<10), MaxTranscript)
 	for sc.Scan() {
 		line := bytes.TrimSpace(sc.Bytes())
 		var e protocol.TranscriptEntry
@@ -191,4 +202,39 @@ func switchRecapIntro(e core.Employee, from, to core.ModelRef) string {
 	return fmt.Sprintf("[切换模型] 用户把你%s，平台开了新会话让你继续担任 %s（%s）。原会话的完整记录没能读到，"+
 		"下面是平台整理的现状和最近的对话，请接着之前的工作继续，不要从头再来，也不要向用户重复已经说过的话：\n",
 		switchWhat(from, to), e.Name, e.Role)
+}
+
+// maxOpenBytes is the most a session.open body may take: the node's frame limit less room for the
+// envelope.
+const maxOpenBytes = nodegw.MaxFrame - 256<<10
+
+// fitOpen cuts the middle of a session.open's first message until the command fits a node frame
+// (a long transcript or recap; the start and the latest part stay).
+func fitOpen(open *protocol.SessionOpen) {
+	for open.FirstMessage != nil {
+		raw, _ := json.Marshal(open)
+		over := len(raw) - maxOpenBytes
+		if over <= 0 {
+			return
+		}
+		first := *open.FirstMessage
+		first.Text = cutMiddle(first.Text, over+1024) // every byte cut shrinks the JSON by one or more
+		open.FirstMessage = &first
+	}
+}
+
+// openCut marks where fitOpen cut a first message.
+const openCut = "\n\n〔中间过长，已省略〕\n\n"
+
+// cutMiddle drops about n bytes after the first 4 KB of s (on rune boundaries), marking the cut.
+func cutMiddle(s string, n int) string {
+	keep := min(4<<10, len(s)/2)
+	for keep > 0 && !utf8.RuneStart(s[keep]) {
+		keep--
+	}
+	end := min(len(s), keep+n)
+	for end < len(s) && !utf8.RuneStart(s[end]) {
+		end++
+	}
+	return s[:keep] + openCut + s[end:]
 }

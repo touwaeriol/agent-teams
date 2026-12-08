@@ -3152,5 +3152,6 @@
   "，输入 /名字 让 {employee} 使用。": "; type /name for {employee} to use it.",
   "，默认 {five_hour_pct}%": ", default {five_hour_pct}%",
   "，默认 {weekly_pct}%": ", default {weekly_pct}%",
-  "；浏览器也会连这个地址": "; browsers connect to this address too"
+  "；浏览器也会连这个地址": "; browsers connect to this address too",
+  "这个模型不能在所选方案的运行时上跑，请换一个模型或方案": "This model cannot run on the chosen agent's runtime; pick another model or agent"
 }

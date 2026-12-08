@@ -14,7 +14,7 @@ export type AgentChoice = S["AgentChoiceView"];
 export type AgentRef = S["AgentRef"];
 export type SwitchPending = S["SwitchPendingView"];
 /** GET /api/conversations/{cid}/model (switch_pending is null when no switch waits). */
-export type ModelState = Omit<S["ConversationModel"], "switch_pending"> & { switch_pending: SwitchPending | null };
+export type ModelState = S["ConversationModel"];
 export type When = S["SetModelInputBody"]["when"];
 export type SwitchHow = S["ModelSwitch"]["how"];
 /** PUT /api/conversations/{cid}/model (the coordinator's conversation uses scope lead too). */
