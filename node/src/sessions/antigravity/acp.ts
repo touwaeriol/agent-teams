@@ -35,6 +35,9 @@ export interface AgyAcpOptions {
   signal?: AbortSignal;
 }
 
+/** What starts agy outside a session's driver (a transcript replay). */
+export type AgyLaunch = Pick<AgyAcpOptions, "command" | "env" | "confine">;
+
 /** agy's arguments: one ACP server, a worker process per session (user decision #96). */
 export const AGY_ACP_ARGS = ["acp", "--process-per-session"];
 const STDERR_LINES = 20;
@@ -124,7 +127,7 @@ export class AgyAcp {
   }
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+export function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   return Promise.race([p, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(message)), ms)))]).finally(() => clearTimeout(timer));
 }

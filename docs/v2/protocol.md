@@ -376,6 +376,12 @@
 
 #### `session.transcribed`（守护进程 → 控制台，可靠，键：`transcript_id`）
 
+守护进程的实现（`node/src/transcript/`，每个 runtime 一个读取器）：
+
+- 内容不压成摘要，只保护单条超大的工具输出：超过 16 KB（`TOOL_OUTPUT_MAX`）的保留开头 8 KB 和结尾 4 KB，中间写「…省略 N 字…」。
+- Claude 从最后一个 `compact_boundary` 开始取，压缩摘要（`isCompactSummary`）作为 `compact` 条目放最前；`thinking` 块的文字成为 `thinking`，`redacted_thinking` 和签名丢掉；子代理（`isSidechain`）和 `isMeta` 行不要。Codex 的 `compacted` 行清空之前的条目，换成 `compact` 加它的 `replacement_history`；reasoning 只取明文 summary。平台工具名去掉 `mcp__platform__` / `mcp_platform_` 前缀。
+- Antigravity 另起一个 `agy acp`，`session/load` 该会话（不发 prompt），收集回放的 `session/update` 后关掉。该会话在本节点还有运行中的 driver 时不读，回 `ok: false`（两个 agy 进程同时打开一个会话可能互相干扰），会话关闭或停放后再发。
+
 成功 `session.transcribed {transcript_id, session_id, ok: true, size, sha256, entries}`，失败 `session.transcribed {transcript_id, session_id, ok: false, error}`（记录找不到、读取或上传失败……）。
 
 ## 5. 审批
