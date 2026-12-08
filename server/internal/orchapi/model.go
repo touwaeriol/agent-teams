@@ -123,3 +123,11 @@ func (a *API) setModel(ctx context.Context, in *setModelInput) (*setModelOutput,
 			"applied": res.Applied, "switch": res.Switch})}).Error
 	return &setModelOutput{Body: res}, nil
 }
+
+// TransformSchema marks switch_pending nullable: huma's nullable tag does not take an object ref.
+func (ConversationModel) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	if p := s.Properties["switch_pending"]; p != nil && p.Ref != "" {
+		s.Properties["switch_pending"] = &huma.Schema{Description: p.Description, OneOf: []*huma.Schema{{Ref: p.Ref}, {Type: "null"}}}
+	}
+	return s
+}

@@ -2287,8 +2287,15 @@
             "type": "string"
           },
           "switch_pending": {
-            "$ref": "#/components/schemas/SwitchPendingView",
-            "description": "A switch to another runtime waiting for the running turn or for the old transcript (null: none)"
+            "description": "A switch to another runtime waiting for the running turn or for the old transcript (null: none)",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SwitchPendingView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

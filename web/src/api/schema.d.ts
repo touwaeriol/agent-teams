@@ -3700,7 +3700,7 @@ export interface components {
             /** @description The model the live session reported for its last turn ('' = no live session or no turn yet) */
             session: string;
             /** @description A switch to another runtime waiting for the running turn or for the old transcript (null: none) */
-            switch_pending: components["schemas"]["SwitchPendingView"];
+            switch_pending: components["schemas"]["SwitchPendingView"] | null;
         };
         CoordinatorView: {
             conversation_id: string;
