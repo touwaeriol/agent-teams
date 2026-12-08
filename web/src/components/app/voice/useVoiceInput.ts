@@ -9,9 +9,8 @@ import { VoiceController, type VoiceDeps, type VoiceState } from "@/lib/voice/co
 import { connectOpenAI } from "@/lib/voice/openai";
 import { connectRelay, relaySession } from "@/lib/voice/relay";
 import { onPrefsChange, readPrefs, writePrefs, type LanguageOption, type VoicePrefs } from "@/lib/voice/prefs";
+import { voiceTargets as pageTargets, type VoiceField as Field, type VoiceTarget } from "@/lib/voice/targets";
 import type { Part, Transcript } from "@/lib/voice/transcript";
-
-type Field = HTMLInputElement | HTMLTextAreaElement;
 
 export interface VoiceInput {
   enabled: Readonly<Ref<boolean>>;
@@ -65,7 +64,7 @@ export function browserDeps(onText: (t: Transcript) => void, transport: () => st
   };
 }
 
-export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeDeps = browserDeps): VoiceInput {
+export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeDeps = browserDeps, targets = pageTargets): VoiceInput {
   const config = useVoiceConfig();
   const me = useMe();
   const userId = computed(() => me.data.value?.id ?? "");
@@ -77,24 +76,31 @@ export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeD
   const languages = computed<LanguageOption[]>(() => config.data.value?.languages ?? []);
   const holding = ref(false);
   const latched = ref(false);
+  /** The other field this recording writes into (a card's 其他 line); null: our own box. */
+  let target: VoiceTarget | null = null;
+
+  const caretAt = (el: Field | null | undefined, caret: number) => void nextTick(() => el?.setSelectionRange(caret, caret));
 
   function render(t: Transcript) {
+    // Another field has no grey overlay: its partial text goes straight into the value.
+    if (target) return (target.set(t.value), caretAt(target.el, t.caret));
     text.value = t.value;
     parts.value = t.pending ? t.parts : null;
-    const caret = t.caret;
-    void nextTick(() => {
-      const el = field.value;
-      if (!el) return;
-      el.setSelectionRange(caret, caret);
-    });
+    caretAt(field.value, t.caret);
   }
 
   const deps = makeDeps(render, () => config.data.value?.transport ?? "relay");
   const ctl = new VoiceController(state, deps);
   const active = computed(() => state.phase === "connecting" || state.phase === "recording" || state.phase === "stopping");
   watch(active, (on) => {
-    if (!on) latched.value = false;
+    if (on) return;
+    latched.value = false;
+    untarget();
   });
+  function untarget() {
+    if (target && targets.active.value === target) targets.setActive(null);
+    target = null;
+  }
 
   function syncPrefs() {
     if (loadedFor === userId.value) return;
@@ -120,8 +126,10 @@ export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeD
   function start(focus = true) {
     syncPrefs();
     ctl.reset();
-    const el = field.value;
-    const value = text.value;
+    target = targets.resolve();
+    targets.setActive(target);
+    const el = target ? target.el : field.value;
+    const value = target ? target.get() : text.value;
     const selStart = el?.selectionStart ?? value.length;
     const selEnd = el?.selectionEnd ?? selStart;
     if (focus) el?.focus();
@@ -207,8 +215,12 @@ export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeD
     if (holding.value && (e.code === "KeyM" || e.key === "Alt")) release();
   }
 
+  const disown = targets.own({ active: () => active.value, onKeyDown, onKeyUp });
+
   onBeforeUnmount(() => {
     unsubscribe();
+    disown();
+    untarget();
     if (holding.value) watchLoss(false);
     holding.value = false;
     latched.value = false;
