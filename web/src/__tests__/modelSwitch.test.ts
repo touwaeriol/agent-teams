@@ -1,6 +1,6 @@
 // Switching the lead's / coordinator's model (#143): chip states, agent tabs, row hints, bodies, toasts, the card line.
 import { describe, expect, it } from "vitest";
-import { agentTabs, chipOf, crossRuntime, modelRows, RESET_BODY, resultText, rowHint, startAgents, switchBody, switchedText, type AgentChoice, type ModelState } from "@/lib/modelSwitch";
+import { agentTabs, chipOf, scopeRole, crossRuntime, modelRows, RESET_BODY, resultText, rowHint, startAgents, switchBody, switchedText, type AgentChoice, type ModelState } from "@/lib/modelSwitch";
 
 const claude: AgentChoice = { id: "a1", runtime: "claude", model: "claude-opus-5-5", enabled: true, ready: true, reason: "" };
 const codex: AgentChoice = { id: "a2", runtime: "codex", model: "gpt-5.5", enabled: false, ready: true, reason: "" };
@@ -23,13 +23,20 @@ describe("the chip", () => {
     expect(chipOf(parked, null)).toMatchObject({ kind: "no_node", text: "Antigravity · 等待节点", tip: "没有已登录 Antigravity 的在线节点" });
   });
 
-  it("works with an older server (no agent, no choices)", () => {
-    const old = { ...base, agent: undefined, choices: undefined, pinned: undefined };
-    expect(chipOf(old, null)).toMatchObject({ kind: "default", text: "Opus 5.5 · Claude Code" });
+  it("works without a choices list", () => {
+    expect(chipOf({ ...base, choices: null }, null)).toMatchObject({ kind: "default", text: "Opus 5.5 · Claude Code" });
   });
 });
 
 describe("the menu", () => {
+  it("takes the conversation's coordinator or lead role, never a member role", () => {
+    const roles = [{ role: "dev", tier: "member" }, { role: "lead", tier: "lead" }];
+    expect(scopeRole(roles, "thread")).toBe("lead");
+    expect(scopeRole(roles, "coordinator")).toBe("");
+    expect(scopeRole([...roles, { role: "boss", tier: "coordinator" }], "coordinator")).toBe("boss");
+    expect(scopeRole(undefined, "thread")).toBe("");
+  });
+
   it("lists the role's agents in order, disabled and not ready noted, the model added when two share a runtime", () => {
     expect(agentTabs([claude, codex, agy]).map((t) => [t.label, t.sub, t.ready])).toEqual([
       ["Claude Code", "岗位方案", true],
@@ -64,8 +71,8 @@ describe("the menu", () => {
 describe("bodies, toasts and the card", () => {
   it("builds PUT bodies with scope lead (the coordinator too)", () => {
     expect(switchBody(codex, "gpt-5.5", "now")).toEqual({ scope: "lead", agent: "a2", model: "gpt-5.5", when: "now" });
-    expect(switchBody(claude, "")).toEqual({ scope: "lead", agent: "a1", model: "" });
-    expect(RESET_BODY).toEqual({ scope: "lead", model: "", reset: true });
+    expect(switchBody(claude, "")).toEqual({ scope: "lead", agent: "a1", model: "", when: "after_turn" });
+    expect(RESET_BODY).toEqual({ scope: "lead", model: "", reset: true, when: "after_turn" });
   });
 
   it("tells how the switch is carried out", () => {
@@ -74,7 +81,7 @@ describe("bodies, toasts and the card", () => {
     expect(resultText(r("handoff"), false)).toBe("已在 Codex 新开会话，迁移了会话记录");
     expect(resultText(r("after_turn"), false)).toBe("这一轮结束后切换到 Codex");
     expect(resultText(r("next_open"), false)).toBe("已保存，下次开会话时生效");
-    expect(resultText(undefined, true)).toBe("已恢复默认，按负载自动选择");
+    expect(resultText(undefined, true)).toBe("已恢复默认（岗位首位方案）");
   });
 
   it("writes the model_switched line", () => {

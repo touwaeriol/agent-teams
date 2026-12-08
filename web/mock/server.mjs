@@ -77,7 +77,7 @@ function conversationModel(cid) {
   const members = t.members.map((m) => ({ name: m.name, tier: m.tier, runtime: m.runtime, model: m.tier === "lead" ? sw.model : effectiveModel(m, p), override: "" }));
   return { scope: "thread", employee: lead?.name ?? "", override: pins[cid]?.model ?? "", inherited: sw.model, session: "", live: true, members, ...sw };
 }
-/** PUT /api/conversations/{cid}/model (#143): same runtime at once; another runtime after the turn (MOCK_SWITCH_MS) or now (a model_switched card). */
+/** PUT /api/conversations/{cid}/model (#143): same runtime at once; another runtime after a running turn (MOCK_SWITCH_MS) unless when=now, else now (a model_switched card). */
 async function setConversationModel(req, res, cid) {
   const b = await body(req);
   const pid = threadById(cid)?.project_id ?? "p1";
@@ -86,11 +86,12 @@ async function setConversationModel(req, res, cid) {
   if (b.reset) {
     delete pins[cid];
     delete switchWaits[cid];
+    const def = conversationModel(cid);
     emit("conversation_model", { conversation_id: cid }, pid);
-    return json(res, 200, { applied: [], skipped: [] });
+    return json(res, 200, { applied: [], skipped: [], switch: { from_runtime: before.runtime, to_runtime: def.runtime, how: def.runtime === before.runtime ? "live" : "handoff" } });
   }
   const to = agentChoices(tier).find((c) => c.id === b.agent);
-  if (!to) return json(res, 422, { detail: `岗位里没有这个方案：${b.agent}`, code: "invalid", field: "agent" });
+  if (!to) return fail(res, 422, "岗位里没有这个方案：只能选组长 / 统筹岗位里配置过的方案", "agent_not_in_role");
   const from = { runtime: before.runtime, model: before.model };
   const done = (how) => {
     delete switchWaits[cid];
@@ -102,7 +103,9 @@ async function setConversationModel(req, res, cid) {
     emit("message", { conversation_id: cid, message: card }, pid);
     emit("conversation_model", { conversation_id: cid }, pid);
   };
-  const how = to.runtime === before.runtime ? "live" : b.when === "after_turn" ? "after_turn" : "handoff";
+  const lead = threadById(cid)?.members.find((m) => m.tier === "lead") ?? state.coordinator;
+  const inTurn = WORKING.has(lead?.status?.state);
+  const how = to.runtime === before.runtime ? "live" : inTurn && b.when !== "now" ? "after_turn" : "handoff";
   if (how === "after_turn") {
     switchWaits[cid] = { agent: to.id, runtime: to.runtime, model: b.model || to.model, since: now() };
     setTimeout(() => switchWaits[cid] && done("handoff"), Number(process.env.MOCK_SWITCH_MS ?? 8000));
@@ -982,6 +985,8 @@ routes.push(...serverRoutes(state, { json, fail, body, roles: () => state.roles,
 // session has nothing to answer: their switches are in force at once (no pending), as on the server.
 /** A role's runtimes (agents), its first first; the model of one of them (server Role.RuntimeList / ModelFor). */
 const roleRuntimes = (r) => (r.runtimes?.length ? r.runtimes : [r.runtime ?? "claude"]);
+/** session-options: a lead / coordinator role offers every agent's runtime (disabled ones too) for its switch menu. */
+const optionRuntimes = (r) => (r.tier === "member" ? roleRuntimes(r) : [...new Set([...roleRuntimes(r), ...(r.agents ?? []).map((a) => a.runtime)])]);
 const roleModel = (r, runtime) => (runtime === roleRuntimes(r)[0] ? r.model : (r.models?.[runtime] ?? ""));
 const sessionThread = (pid) => state.sessionThreads.find((t) => t.project_id === pid);
 const sessionPending = {};
@@ -1059,7 +1064,7 @@ routes.push(
     const r = state.roles.find((x) => x.role === url.searchParams.get("role"));
     if (!r) return fail(res, 404, "没有这个岗位", "not_found");
     const runtime = url.searchParams.get("runtime") || roleRuntimes(r)[0];
-    if (!roleRuntimes(r).includes(runtime)) return json(res, 422, { detail: `这个岗位没有配置这个 agent：${runtime}`, code: "invalid", field: "runtime" });
+    if (!optionRuntimes(r).includes(runtime)) return json(res, 422, { detail: `这个岗位没有配置这个 agent：${runtime}`, code: "invalid", field: "runtime" });
     const rt = state.sessionRuntimes[runtime] ?? state.sessionRuntimes.claude;
     const model = url.searchParams.get("model") || roleModel(r, runtime) || (rt.models.find((x) => x.default)?.id ?? "");
     const menus = controlsMenus(runtime, model);

@@ -14,7 +14,7 @@ const settle = async () => {
   await flushPromises();
 };
 
-function stub(opts: { working?: boolean; pinned?: boolean } = {}) {
+function stub(opts: { working?: boolean; pinned?: boolean; roles?: { role: string; tier: string }[] } = {}) {
   const puts: unknown[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const req = input as Request;
@@ -36,7 +36,7 @@ function stub(opts: { working?: boolean; pinned?: boolean } = {}) {
       const rt = new URL(url).searchParams.get("runtime");
       return json({ runtime: rt, default_mode: "default", model: "", modes: [], efforts: [], models: rt === "claude" ? [{ id: "claude-opus-5-5", efforts: [], supports_auto: true }, { id: "claude-sonnet-5-5", efforts: [], supports_auto: true }] : [] });
     }
-    if (url.includes("/api/roles")) return json({ roles: [{ role: "lead", tier: "lead", agents: [] }], runtimes: [], warnings: [] });
+    if (url.includes("/api/roles")) return json({ roles: opts.roles ?? [{ role: "lead", tier: "lead", agents: [] }], runtimes: [], warnings: [] });
     if (url.includes("/api/threads/c1")) return json({ id: "c1", members: [{ id: "e1", name: "lead-1", tier: "lead", status: { state: opts.working ? "running" : "idle" } }] });
     return json({});
   });
@@ -66,7 +66,7 @@ describe("the lead's model chip", () => {
     await settle();
     $("[data-model=claude-sonnet-5-5]")!.click();
     await settle();
-    expect(puts).toEqual([{ scope: "lead", agent: "a1", model: "claude-sonnet-5-5" }]);
+    expect(puts).toEqual([{ scope: "lead", agent: "a1", model: "claude-sonnet-5-5", when: "after_turn" }]);
     expect($("[data-testid=switch-confirm]")).toBeNull();
   });
 
@@ -91,7 +91,7 @@ describe("the lead's model chip", () => {
     expect(puts).toEqual([{ scope: "lead", agent: "a2", model: "gpt-5.5", when: "now" }]);
   });
 
-  it("leaves the timing out while the lead is idle, and resets a pick", async () => {
+  it("asks no timing while the lead is idle (the server default), and resets a pick", async () => {
     const puts = stub({ pinned: true });
     const w = mountTag();
     await settle();
@@ -105,11 +105,22 @@ describe("the lead's model chip", () => {
     expect(document.body.querySelectorAll("input[name=switch-when]").length).toBe(0);
     $("[data-testid=switch-confirm]")!.closest("form")!.requestSubmit();
     await settle();
-    expect(puts).toEqual([{ scope: "lead", agent: "a2", model: "gpt-5.5" }]);
+    expect(puts).toEqual([{ scope: "lead", agent: "a2", model: "gpt-5.5", when: "after_turn" }]);
     await w.get("[data-testid=composer-model]").trigger("click");
     await settle();
     $("[data-testid=model-reset]")!.click();
     await settle();
-    expect(puts.at(-1)).toEqual({ scope: "lead", model: "", reset: true });
+    expect(puts.at(-1)).toEqual({ scope: "lead", model: "", reset: true, when: "after_turn" });
+  });
+
+  it("lists no models without a lead role (never a member role's), only the typed id", async () => {
+    stub({ roles: [{ role: "dev", tier: "member" }] });
+    const w = mountTag();
+    await settle();
+    await w.get("[data-testid=composer-model]").trigger("click");
+    await settle();
+    expect($("[data-model]")).toBeNull();
+    expect((fetch as unknown as { mock: { calls: [Request][] } }).mock.calls.some(([r]) => r.url.includes("/session-options"))).toBe(false);
+    expect($("[data-testid=runtime-model-menu] form")).not.toBeNull();
   });
 });

@@ -89,7 +89,7 @@ const ready = computed(() => target.value !== null && (target.value.kind === "th
         />
         <Disclosure v-if="target?.kind === 'new'" class="mt-2" :summary="$t('组长启动方案：{plan}', { plan: leadAgent ? $t('已指定') : $t('自动') })">
           <StartAgentPicker v-model:agent="leadAgent" v-model:model="leadModel" tier="lead" :label="$t('组长启动方案')" size="small" />
-          <p class="text-xs leading-5 text-muted-foreground">{{ $t("默认自动（按负载在岗位方案里选）。指定后只对这个讨论串的组长生效，之后还能在输入框下方切换。") }}</p>
+          <p class="text-xs leading-5 text-muted-foreground">{{ $t("默认用岗位里排第一的启用方案，不可用时按负载换。指定后只对这个讨论串的组长生效，之后还能在输入框下方切换。") }}</p>
         </Disclosure>
       </div>
       <section v-for="g in groups" :key="g.id" class="flex flex-col">
