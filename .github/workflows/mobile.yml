@@ -258,7 +258,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$out/$file"
           certs=$("$apksigner" verify --verbose --print-certs "$out/$file")
           echo "$certs"
-          cert=$(echo "$certs" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          cert=$(echo "$certs" | sed -n 's/^.*certificate SHA-256 digest: //p' | head -n 1)
           [ -n "$cert" ] || { echo "::error::APK is not signed"; exit 1; }
           node -e '
             const [dir, file, version, code] = process.argv.slice(1);
