@@ -21,10 +21,10 @@ module.exports = {
   files: ["dist/**/*", "package.json", "!**/*.map"],
   asar: true,
   protocols: [{ name: "Agent Teams", schemes: ["agentteams"] }],
-  // Releases are tagged desktop-v<version> (the repo's other tags stay out of the way). The CI
-  // workflow builds with --publish never and uploads the files itself (.github/workflows/desktop-release.yml);
-  // this entry still goes into app-update.yml, which electron-updater reads.
-  publish: [{ provider: "github", owner: "touwaeriol", repo: "agent-teams", releaseType: "release", tagNamePrefix: "desktop-v" }],
+  // One release v<version> for all clients (.github/workflows/release.yml). CI builds with --publish never
+  // and release.yml uploads the files; this entry still goes into app-update.yml, which electron-updater
+  // reads (it follows the repo's Latest release, not the tag prefix).
+  publish: [{ provider: "github", owner: "touwaeriol", repo: "agent-teams", releaseType: "release", tagNamePrefix: "v" }],
   // No spaces in file names: GitHub turns them into dots on upload, and then the URLs in
   // latest*.yml (written with the local names) would 404 for electron-updater.
   artifactName: "agent-teams-${version}-${os}-${arch}.${ext}",

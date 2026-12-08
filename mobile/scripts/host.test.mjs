@@ -27,7 +27,7 @@ function plugin(methods = {}) {
   return p;
 }
 
-function load(plugins, store = {}, { platform = "android", pathname = "/index.html", dark } = {}) {
+function load(plugins, store = {}, { platform = "android", pathname = "/index.html", dark, intervals = [] } = {}) {
   const win = new EventTarget();
   const style = new Map();
   Object.assign(win, {
@@ -37,22 +37,24 @@ function load(plugins, store = {}, { platform = "android", pathname = "/index.ht
     AgentTeamsServers: { normalizeState: (s) => ({ server: (s && s.server) || null }) },
     AgentTeamsBuild: { version: "1.2.3" },
   });
+  const replaced = [];
   const events = [];
   win.addEventListener("agentteams:display", () => events.push(plain(win.agentTeamsHost.display())));
   const context = {
     window: win,
     document: { documentElement: { style: { setProperty: (k, v) => style.set(k, v) } } },
     localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => (store[k] = v), removeItem: (k) => delete store[k] },
-    location: { pathname, search: "", replace() {} },
+    location: { pathname, search: "", replace: (url) => replaced.push(url) },
     URLSearchParams,
     Event,
     setTimeout,
     clearTimeout,
+    setInterval: (fn, ms) => intervals.push([fn, ms]),
   };
   if (dark) win.matchMedia = () => dark;
   vm.runInNewContext(source, context);
   const host = win.agentTeamsHost;
-  return { host, win, display: () => plain(host.display()), events, style, store };
+  return { host, win, display: () => plain(host.display()), events, style, store, replaced };
 }
 
 const tick = () => new Promise((r) => setTimeout(r));
@@ -397,4 +399,108 @@ test("syncNotifications filters by data.tag, clears all on badge 0, and resets o
   await host.open("https://b.example");
   assert.deepEqual(PushNotifications.calls, [["removeAllDeliveredNotifications"]]);
   assert.deepEqual(AgentTeamsPush.calls, [["setBadge", { count: 0 }]]);
+});
+
+/** The Android update plugin: check() answers `release`, download/install record their calls. */
+function updater(release, { install = { installing: true } } = {}) {
+  const p = plugin({ download: undefined, status: { state: "idle" } });
+  p.check = () => {
+    p.calls.push(["check"]);
+    return release instanceof Error ? Promise.reject(release) : Promise.resolve(release);
+  };
+  p.install = () => {
+    p.calls.push(["install"]);
+    return install instanceof Error ? Promise.reject(install) : Promise.resolve(install);
+  };
+  return p;
+}
+
+const NEWER = { version: "2.1.0", versionCode: 2001000, current: { version: "2.0.0", versionCode: 2000000 }, available: true };
+const SAME = { version: "2.0.0", versionCode: 2000000, current: { version: "2.0.0", versionCode: 2000000 }, available: false };
+
+test("iOS (no update plugin): updates come from the store and the update methods are absent", async () => {
+  const store = {};
+  assert.deepEqual(plain(await load({}, store, { platform: "ios" }).host.getInfo()), { version: "1.2.3", updates: "store" }, "the SPA has not reported its version yet");
+  load({}, store, { platform: "ios" }).host.setWebVersion("2.1.0");
+  const { host } = load({}, store, { platform: "ios", pathname: "/settings.html" });
+  assert.deepEqual(plain(await host.getInfo()), { version: "1.2.3", webVersion: "2.1.0", updates: "store" }, "the settings page shows the SPA's version");
+  assert.equal(host.checkForUpdates, undefined);
+  assert.equal(host.onUpdateAvailable, undefined);
+});
+
+test("Android: getInfo says android with the download status; 检查更新 reports latest or starts the download", async () => {
+  const AgentTeamsUpdate = updater(SAME);
+  const { host } = load({ AgentTeamsUpdate }, { "agentTeams.webVersion": "2.1.0" }, { pathname: "/settings.html" });
+  assert.deepEqual(plain(await host.getInfo()), { version: "1.2.3", webVersion: "2.1.0", updates: "android", status: { state: "idle" } });
+  assert.deepEqual(plain(await host.checkForUpdates()), { state: "latest", version: "2.0.0" });
+  assert.deepEqual(AgentTeamsUpdate.calls, [["status"], ["check"]], "the settings page does not check in the background");
+
+  const newer = updater(NEWER);
+  assert.deepEqual(plain(await load({ AgentTeamsUpdate: newer }, {}, { pathname: "/settings.html" }).host.checkForUpdates()), { state: "available", version: "2.1.0", downloading: true });
+  assert.deepEqual(newer.calls, [["check"], ["download"]]);
+
+  const offline = updater(new Error("HTTP 404"));
+  assert.deepEqual(plain(await load({ AgentTeamsUpdate: offline }, {}, { pathname: "/settings.html" }).host.checkForUpdates()), { state: "error", message: "HTTP 404" });
+});
+
+test("Android: download status events reach onUpdateStatus with readable progress; a failed install becomes failed", async () => {
+  const AgentTeamsUpdate = updater(NEWER, { install: new Error("no installer") });
+  const { host } = load({ AgentTeamsUpdate }, {}, { pathname: "/settings.html" });
+  const seen = [];
+  host.onUpdateStatus((s) => seen.push(plain(s)));
+  AgentTeamsUpdate.emit("status", { state: "downloading", version: "2.1.0", done: 5 * 1024 * 1024, total: 20 * 1024 * 1024 });
+  AgentTeamsUpdate.emit("status", { state: "downloaded", version: "2.1.0" });
+  await host.installUpdate();
+  assert.deepEqual(seen, [
+    { state: "downloading", version: "2.1.0", progress: { percent: 25, done: "5.0 MB", total: "20.0 MB" } },
+    { state: "downloaded", version: "2.1.0" },
+    { state: "failed", version: "2.1.0", message: "no installer" },
+  ]);
+});
+
+test("Android: the SPA checks at start and every 6 hours, announces each new version once, and honours 自动更新", async () => {
+  const intervals = [];
+  const AgentTeamsUpdate = updater(NEWER);
+  const { host } = load({ AgentTeamsUpdate }, {}, { intervals });
+  await tick();
+  assert.deepEqual(intervals.map(([, ms]) => ms), [6 * 60 * 60 * 1000]);
+  const heard = [];
+  const stop = host.onUpdateAvailable((u) => heard.push(plain(u)));
+  assert.deepEqual(heard, [{ version: "2.1.0" }], "found before the SPA subscribed: replayed");
+  await intervals[0][0]();
+  assert.deepEqual(heard, [{ version: "2.1.0" }], "the same version is not announced again");
+  stop();
+
+  const store = {};
+  const off = updater(NEWER);
+  const quiet = load({ AgentTeamsUpdate: off }, store);
+  await quiet.host.setSettings({ autoUpdate: false });
+  assert.deepEqual(plain(await quiet.host.getSettings()), { autoUpdate: false });
+  const later = updater(NEWER);
+  load({ AgentTeamsUpdate: later }, store);
+  await tick();
+  assert.deepEqual(later.calls, [], "自动更新 off: no background check");
+});
+
+test("Android: refusing 安装未知应用 keeps the download and asks for the permission", async () => {
+  const AgentTeamsUpdate = updater(NEWER, { install: { installing: false, reason: "permission" } });
+  const { host } = load({ AgentTeamsUpdate }, {}, { pathname: "/settings.html" });
+  const seen = [];
+  host.onUpdateStatus((s) => seen.push(plain(s)));
+  AgentTeamsUpdate.emit("status", { state: "downloaded", version: "2.1.0" });
+  await host.installUpdate();
+  assert.deepEqual(seen, [{ state: "downloaded", version: "2.1.0" }, { state: "downloaded", version: "2.1.0", needsPermission: true }]);
+  const installing = updater(NEWER);
+  const ok = load({ AgentTeamsUpdate: installing }, {}, { pathname: "/settings.html" });
+  const quietSeen = [];
+  ok.host.onUpdateStatus((s) => quietSeen.push(s));
+  await ok.host.installUpdate();
+  assert.deepEqual(quietSeen, [], "the installer opened: nothing to say");
+});
+
+test("showSettings opens 更新与版本, checking right away when asked", () => {
+  const { host, replaced } = load({});
+  host.showSettings();
+  host.showSettings({ check: true });
+  assert.deepEqual(replaced, ["/settings.html", "/settings.html?check=1"]);
 });

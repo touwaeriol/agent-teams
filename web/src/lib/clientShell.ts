@@ -2,6 +2,8 @@
 // 更换服务器 and 更新与版本 (phones have no app menu; the desktop client keeps these in its menu and
 // adds nothing to the site). The mobile shell is recognised by its User-Agent token and its local
 // pages live at the Capacitor origin (https://localhost on Android, capacitor://localhost on iOS).
+// In a plain browser the site offers 下载客户端 instead: every client is published on one GitHub Release.
+import type { Shell } from "./platform";
 import { apiOrigin, isNativeClient } from "./runtimeOrigin";
 
 export const OFFICIAL_PRIVACY_URL = "https://agent.prophey.ai/privacy.html";
@@ -16,13 +18,20 @@ export function privacyPolicyUrl(): string {
 export interface ShellWindow {
   navigator: { userAgent: string };
   location: { assign(url: string): void; host?: string };
-  agentTeamsHost?: { showConnect?: () => void; showSettings?: () => void };
+  agentTeamsHost?: { showConnect?: () => void; showSettings?: (opts?: { check?: boolean }) => void };
 }
 
 export interface ClientShell {
   switchServer: () => void;
-  openSettings: () => void;
+  /** 更新与版本; `check` checks for updates right away (the Android app then downloads the new version). */
+  openSettings: (check?: boolean) => void;
 }
+
+/** The latest release: Mac and Windows installers and the Android APK (iOS ships through the App Store / TestFlight). */
+export const CLIENT_DOWNLOAD_URL = "https://github.com/touwaeriol/agent-teams/releases/latest";
+
+/** 下载客户端 shows on the web only (browser or installed web app); the clients update themselves. */
+export const offersClientDownload = (shell: Shell): boolean => shell !== "app";
 
 /** The mobile shell's origin for its local pages, or null outside the mobile app. */
 export function mobileShellOrigin(userAgent: string): string | null {
@@ -47,7 +56,8 @@ export function clientShell(win: ShellWindow): ClientShell | null {
   if (!origin) return null;
   return {
     switchServer: () => (win.agentTeamsHost?.showConnect ? win.agentTeamsHost.showConnect() : win.location.assign(`${origin}/connect.html?switch=1`)),
-    openSettings: () => (win.agentTeamsHost?.showSettings ? win.agentTeamsHost.showSettings() : win.location.assign(`${origin}/settings.html`)),
+    openSettings: (check = false) =>
+      win.agentTeamsHost?.showSettings ? win.agentTeamsHost.showSettings({ check }) : win.location.assign(`${origin}/settings.html${check ? "?check=1" : ""}`),
   };
 }
 

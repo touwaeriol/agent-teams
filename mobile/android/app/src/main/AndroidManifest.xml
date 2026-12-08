@@ -43,4 +43,6 @@
     <!-- Voice input in the site (getUserMedia, audio only). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- In-app updates: the downloaded APK goes to the system installer (UpdatePlugin, FileProvider cache-path). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>

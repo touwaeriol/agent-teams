@@ -7,6 +7,8 @@ import { ApiError } from "./api/client";
 import { endSessionOn401 } from "./api/session";
 import { startCache } from "./api/persistCache";
 import { DEFAULT_STALE_MS, trackFetches } from "./lib/liveCache";
+import { APP_VERSION } from "./lib/appVersion";
+import { nativeHost } from "./lib/host";
 import { initClientRuntime } from "./lib/runtimeOrigin";
 import { installPageTransitions } from "./lib/transitions";
 import { installSelectionHaptics } from "./lib/haptics";
@@ -43,6 +45,7 @@ endSessionOn401(queryClient);
 // opens the server picker and returns false.
 void Promise.all([initClientRuntime(), startCache(queryClient, __BUILD_ID__)]).then(([ready]) => {
   if (!ready) return;
+  nativeHost()?.setWebVersion?.(APP_VERSION);
   const router = makeRouter(queryClient);
   const { platform, shell } = usePlatform();
   // Push / pop transitions in the phone and tablet one-column layout (ShellFrame marks it data-single).

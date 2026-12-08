@@ -25,7 +25,7 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// Version is reported in the OpenAPI document and /healthz.
+// Version is reported in the OpenAPI document and /healthz; server/Dockerfile sets it from VERSION.
 var Version = "2.0.0-dev"
 
 // Deps are the server's collaborators. Store may be nil only for OpenAPI generation.

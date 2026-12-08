@@ -7,6 +7,7 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
+COPY VERSION /src/VERSION
 RUN npx vue-tsc -b && npx vite build --outDir /out/web --emptyOutDir
 
 # The daemon tarball served at /node/dist/agent-teams-node-<version>.tgz (architecture.md §14.3).
@@ -26,7 +27,9 @@ COPY protocol/gen/go/ /src/protocol/gen/go/
 COPY server/go.mod server/go.sum ./
 RUN go mod download
 COPY server/ ./
-RUN go build -ldflags="-s -w" -o /out/atctl ./cmd/atctl
+COPY VERSION /src/VERSION
+# httpapi.Version (/healthz, OpenAPI) is the repository's VERSION.
+RUN go build -ldflags="-s -w -X github.com/touwaeriol/agent-teams/server/internal/httpapi.Version=$(cat /src/VERSION)" -o /out/atctl ./cmd/atctl
 
 FROM debian:bookworm-slim
 RUN apt-get update \
