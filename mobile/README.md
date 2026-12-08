@@ -43,7 +43,7 @@ mobile/
 
 | | global（海外版） | cn（中国大陆版） |
 | --- | --- | --- |
-| 名称（所有语言的 CFBundleDisplayName） | Agent Teams | AgentTeams |
+| 名称（所有语言的 CFBundleDisplayName） | Agent Teams | Agent Teams - 智能体团队 |
 | Bundle ID | `ai.prophey.agentteams` | `ai.prophey.agentteams.cn` |
 | 描述文件（App Store Connect 里的名字） | `Agent Teams App Store` | `AgentTeams CN App Store` |
 | 连接页 | “使用官方服务器”按钮，说明提到官方服务器 | 没有官方服务器按钮，说明只说自建服务器 |
@@ -54,6 +54,7 @@ mobile/
 
 - **网页和连接页**：`web/dist` 只构建一份。`scripts/build-www.mjs` 把版本写进 `www/build-info.js`（`window.AgentTeamsBuild = { version, edition }`），连接页和设置页用 `clients/connect/servers.js` 的 `edition(build)` 取该版本的设置（官方服务器、说明文案、隐私链接），网页用 `web/src/lib/edition.ts`。桌面端和网站没有 build-info，按 global。
 - **原生工程**：仓库里只有一套（global）。构建中国版前 `node scripts/apply-edition.mjs cn` 改写检出副本的 `project.pbxproj`（PRODUCT_BUNDLE_IDENTIFIER）、`Info.plist` 和各 `*.lproj/InfoPlist.strings`（CFBundleDisplayName）；`fetch-ios-profile.mjs` 按版本取描述文件。
+- **主屏名称**：iOS 主屏图标下的名字太长时会被系统截断（显示成“Agent Te…”这样），中国版的完整名称“Agent Teams - 智能体团队”在主屏上看不全。以后要改短，只改 `editions.json` 里 cn 的 `displayName`，`apply-edition.mjs` 会把它写进 Info.plist 和各语言的 InfoPlist.strings；App Store 上的商店名称在 App Store Connect 里单独设置，不受影响。
 
 本地构建中国版（改完原生工程别提交，用 `git checkout ios` 还原）：
 

@@ -8,11 +8,13 @@ import { pathToFileURL } from "node:url";
 import { applyEdition, withBundleId, withPlistDisplayName, withStringsDisplayName } from "./apply-edition.mjs";
 import { EDITIONS, edition } from "./edition.mjs";
 
+const CN_NAME = "Agent Teams - 智能体团队";
+
 const ios = new URL("../ios/App/", import.meta.url);
 
 test("editions.json: every edition has a distinct Bundle ID, display name and profile; global is today's app", () => {
   assert.deepEqual(edition("global"), { name: "global", appId: "ai.prophey.agentteams", displayName: "Agent Teams", iosProfile: "Agent Teams App Store", privacyPage: "privacy.html" });
-  assert.deepEqual(edition("cn"), { name: "cn", appId: "ai.prophey.agentteams.cn", displayName: "AgentTeams", iosProfile: "AgentTeams CN App Store", privacyPage: "privacy-cn.html" });
+  assert.deepEqual(edition("cn"), { name: "cn", appId: "ai.prophey.agentteams.cn", displayName: CN_NAME, iosProfile: "AgentTeams CN App Store", privacyPage: "privacy-cn.html" });
   for (const field of ["appId", "iosProfile"]) {
     const values = Object.values(EDITIONS).map((e) => e[field]);
     assert.equal(new Set(values).size, values.length, field);
@@ -41,13 +43,15 @@ test("withBundleId swaps every App target Bundle ID and refuses a project withou
 
 test("display name helpers replace or add CFBundleDisplayName", () => {
   const plist = "<key>CFBundleDisplayName</key>\n        <string>Agent Teams</string>";
-  assert.equal(withPlistDisplayName(plist, "AgentTeams"), "<key>CFBundleDisplayName</key>\n        <string>AgentTeams</string>");
-  assert.throws(() => withPlistDisplayName("<dict/>", "AgentTeams"));
+  assert.equal(withPlistDisplayName(plist, CN_NAME), `<key>CFBundleDisplayName</key>\n        <string>${CN_NAME}</string>`);
+  assert.equal(withPlistDisplayName(plist, "A & <B> $1 $&"), "<key>CFBundleDisplayName</key>\n        <string>A &amp; &lt;B&gt; $1 $&amp;</string>");
+  assert.throws(() => withPlistDisplayName("<dict/>", CN_NAME));
   const strings = '"NSMicrophoneUsageDescription" = "x";\n';
-  const added = withStringsDisplayName(strings, "AgentTeams");
-  assert.equal(added, '"NSMicrophoneUsageDescription" = "x";\n"CFBundleDisplayName" = "AgentTeams";\n');
-  assert.equal(withStringsDisplayName(added, "AgentTeams"), added);
+  const added = withStringsDisplayName(strings, CN_NAME);
+  assert.equal(added, `"NSMicrophoneUsageDescription" = "x";\n"CFBundleDisplayName" = "${CN_NAME}";\n`);
+  assert.equal(withStringsDisplayName(added, CN_NAME), added);
   assert.equal(withStringsDisplayName('"CFBundleDisplayName" = "Old";\n', "New"), '"CFBundleDisplayName" = "New";\n');
+  assert.equal(withStringsDisplayName('"CFBundleDisplayName" = "Old";\n', 'Say "hi" \\ $1 $&'), '"CFBundleDisplayName" = "Say \\"hi\\" \\\\ $1 $&";\n');
 });
 
 test("applyEdition rewrites a copy of the iOS project for cn and leaves global alone", () => {
@@ -61,9 +65,9 @@ test("applyEdition rewrites a copy of the iOS project for cn and leaves global a
     const read = (p) => readFileSync(join(dir, p), "utf8");
     assert.equal((read("App.xcodeproj/project.pbxproj").match(/PRODUCT_BUNDLE_IDENTIFIER = ai\.prophey\.agentteams\.cn;/g) ?? []).length, 2);
     assert.doesNotMatch(read("App.xcodeproj/project.pbxproj"), /PRODUCT_BUNDLE_IDENTIFIER = ai\.prophey\.agentteams;/);
-    assert.match(read("App/Info.plist"), /<key>CFBundleDisplayName<\/key>\s*<string>AgentTeams<\/string>/);
+    assert.match(read("App/Info.plist"), new RegExp(`<key>CFBundleDisplayName</key>\\s*<string>${CN_NAME}</string>`));
     for (const lang of ["en", "ja", "ko", "zh-Hans", "zh-Hant"]) {
-      assert.match(read(`App/${lang}.lproj/InfoPlist.strings`), /^"CFBundleDisplayName" = "AgentTeams";$/m, lang);
+      assert.match(read(`App/${lang}.lproj/InfoPlist.strings`), new RegExp(`^"CFBundleDisplayName" = "${CN_NAME}";$`, "m"), lang);
     }
     assert.equal(read("App/App.entitlements"), readFileSync(new URL("App/App.entitlements", ios), "utf8"));
   } finally {

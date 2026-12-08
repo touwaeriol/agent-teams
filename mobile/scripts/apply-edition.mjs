@@ -15,18 +15,20 @@ export function withBundleId(pbx, appId) {
   return pbx.replaceAll(from, `PRODUCT_BUNDLE_IDENTIFIER = ${appId};`);
 }
 
-/** Info.plist with CFBundleDisplayName set to `name`. */
+const xmlEscape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Info.plist with CFBundleDisplayName set to `name` (XML-escaped; UTF-8 text such as Chinese is kept as is). */
 export function withPlistDisplayName(plist, name) {
   const re = /(<key>CFBundleDisplayName<\/key>\s*<string>)[^<]*(<\/string>)/;
   if (!re.test(plist)) throw new Error("Info.plist: CFBundleDisplayName not found");
-  return plist.replace(re, `$1${name}$2`);
+  return plist.replace(re, (_, open, close) => `${open}${xmlEscape(name)}${close}`);
 }
 
 /** An InfoPlist.strings with CFBundleDisplayName set to `name` (added when the language has none). */
 export function withStringsDisplayName(strings, name) {
   const line = `"CFBundleDisplayName" = ${JSON.stringify(name)};`;
   const re = /^"CFBundleDisplayName" = .*;$/m;
-  if (re.test(strings)) return strings.replace(re, line);
+  if (re.test(strings)) return strings.replace(re, () => line);
   return `${strings.replace(/\n*$/, "\n")}${line}\n`;
 }
 

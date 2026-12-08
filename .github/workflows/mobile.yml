@@ -5,7 +5,7 @@
 #   - Called by release.yml (a v<version> tag, or a push to main whose VERSION has no release yet), or Run
 #     workflow on the Actions page: the iOS app is archived, signed for the App Store and uploaded to
 #     TestFlight once per edition in ios_editions (mobile/editions.json: global = Agent Teams, cn = the
-#     China mainland App Store's AgentTeams, a separate app that only connects to self-hosted servers).
+#     China mainland App Store's "Agent Teams - 智能体团队", a separate app that only connects to self-hosted servers).
 #     Each edition rewrites the checkout with scripts/apply-edition.mjs (Bundle ID, display name) and
 #     fetches its own profile. The build number is this workflow's run number, so every upload is a
 #     new build of that version, the same for both editions. To upload only the China edition again:
