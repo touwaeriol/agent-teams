@@ -405,15 +405,6 @@ func TestCasbinRuleMigration(t *testing.T) {
 	if _, err := p.DownTo(ctx, 97); err != nil {
 		t.Fatal(err)
 	}
-	// The coordinator without a switch is pinned to its pick; the switched one keeps its pin.
-	var pinned, model, kept string
-	if err := db.QueryRow(`SELECT pin_agent->>'id' || '/' || (pin_agent->>'runtime') || '/' || (pin_agent->>'enabled'), model FROM at_employees WHERE id = 'e1'`).Scan(&pinned, &model); err != nil ||
-		pinned != "cl/claude/true" || model != "claude-opus-5-5" {
-		t.Fatalf("e1 pin %q model %q %v", pinned, model, err)
-	}
-	if err := db.QueryRow(`SELECT pin_agent::text FROM at_employees WHERE id = 'e3'`).Scan(&kept); err != nil || kept != `{"id": "cl", "runtime": "claude"}` {
-		t.Fatalf("e3 pin %q %v", kept, err)
-	}
 	var roles string
 	_ = db.QueryRow(`SELECT string_agg(id || '=' || role, ',' ORDER BY id) FROM at_users`).Scan(&roles)
 	if roles != "u1=admin,u2=user,u3=admin" {
@@ -3832,6 +3823,15 @@ func TestProjectAgentPicksMigration(t *testing.T) {
 		if coord != w[0] || lead != w[1] {
 			t.Errorf("%s: coordinator %s lead %s, want %s %s", id, coord, lead, w[0], w[1])
 		}
+	}
+	// The coordinator without a switch is pinned to its pick; the switched one keeps its pin.
+	var pinned, model, kept string
+	if err := db.QueryRow(`SELECT pin_agent->>'id' || '/' || (pin_agent->>'runtime') || '/' || (pin_agent->>'enabled'), model FROM at_employees WHERE id = 'e1'`).Scan(&pinned, &model); err != nil ||
+		pinned != "cl/claude/true" || model != "claude-opus-5-5" {
+		t.Fatalf("e1 pin %q model %q %v", pinned, model, err)
+	}
+	if err := db.QueryRow(`SELECT pin_agent::text FROM at_employees WHERE id = 'e3'`).Scan(&kept); err != nil || kept != `{"id": "cl", "runtime": "claude"}` {
+		t.Fatalf("e3 pin %q %v", kept, err)
 	}
 	var roles string
 	_ = db.QueryRow(`SELECT string_agg(agents::text, '|' ORDER BY id) FROM at_roles`).Scan(&roles)
