@@ -77,7 +77,7 @@ function conversationModel(cid) {
   const members = t.members.map((m) => ({ name: m.name, tier: m.tier, runtime: m.runtime, model: m.tier === "lead" ? sw.model : effectiveModel(m, p), override: "" }));
   return { scope: "thread", employee: lead?.name ?? "", override: pins[cid]?.model ?? "", inherited: sw.model, session: "", live: true, members, ...sw };
 }
-/** PUT /api/conversations/{cid}/model (#143): same runtime at once; another runtime after the turn (MOCK_SWITCH_MS) or now (a model_switched card). */
+/** PUT /api/conversations/{cid}/model (#143): same runtime at once; another runtime after a running turn (MOCK_SWITCH_MS) unless when=now, else now (a model_switched card). */
 async function setConversationModel(req, res, cid) {
   const b = await body(req);
   const pid = threadById(cid)?.project_id ?? "p1";
@@ -103,7 +103,9 @@ async function setConversationModel(req, res, cid) {
     emit("message", { conversation_id: cid, message: card }, pid);
     emit("conversation_model", { conversation_id: cid }, pid);
   };
-  const how = to.runtime === before.runtime ? "live" : b.when === "after_turn" ? "after_turn" : "handoff";
+  const lead = threadById(cid)?.members.find((m) => m.tier === "lead") ?? state.coordinator;
+  const inTurn = WORKING.has(lead?.status?.state);
+  const how = to.runtime === before.runtime ? "live" : inTurn && b.when !== "now" ? "after_turn" : "handoff";
   if (how === "after_turn") {
     switchWaits[cid] = { agent: to.id, runtime: to.runtime, model: b.model || to.model, since: now() };
     setTimeout(() => switchWaits[cid] && done("handoff"), Number(process.env.MOCK_SWITCH_MS ?? 8000));

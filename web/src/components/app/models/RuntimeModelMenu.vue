@@ -2,7 +2,7 @@
 /**
  * The lead's / coordinator's model menu (#143): the agents of its role as tabs (disabled ones too;
  * one without a ready node is greyed with the reason), the models of the tab's runtime (GET
- * /api/session-options), any model id typed by hand (ModelPicker), a cross-runtime switch waiting
+ * /api/session-options; none when the user has no such role), any model id typed by hand (ModelPicker), a cross-runtime switch waiting
  * for the turn (switch now / cancel) and 恢复默认. Emits picks; ModelTag sends them.
  */
 import { Check, Clock } from "lucide-vue-next";
@@ -78,7 +78,7 @@ const row = (touch?: boolean) => cn("flex w-full items-start gap-2 rounded-lg px
       </button>
     </div>
     <p v-if="choice && !choice.ready" class="px-2.5 pb-1 text-xs text-[#B45309]" data-testid="agent-not-ready">{{ tabs.find((t) => t.id === choice!.id)?.reason }}</p>
-    <div v-if="choice" class="scroll-thin flex max-h-[min(36vh,280px)] flex-col overflow-y-auto">
+    <div v-if="choice && role" class="scroll-thin flex max-h-[min(36vh,280px)] flex-col overflow-y-auto">
       <button
         v-for="m in rows"
         :key="m.id"
@@ -104,7 +104,7 @@ const row = (touch?: boolean) => cn("flex w-full items-start gap-2 rounded-lg px
     </form>
     <div class="mt-1.5 border-t px-2.5 pt-1.5 text-[11.5px] leading-[18px] text-muted-foreground">
       {{ $t("同一个 runtime 内换模型会沿用当前会话；换到别的 runtime 会新开会话，并迁移完整会话记录。会话结束后回到岗位默认。") }}
-      <button v-if="state.pinned" type="button" class="mt-1 block text-xs text-[#2563EB] hover:underline" :disabled="disabled" data-testid="model-reset" @click="emit('reset')">{{ $t("恢复默认（按负载自动选择）") }}</button>
+      <button v-if="state.pinned" type="button" class="mt-1 block text-xs text-[#2563EB] hover:underline" :disabled="disabled" data-testid="model-reset" @click="emit('reset')">{{ $t("恢复默认（岗位首位方案）") }}</button>
     </div>
   </div>
 </template>

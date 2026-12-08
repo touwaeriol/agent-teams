@@ -25,7 +25,7 @@ watch(agent, () => props.agentOnly || (model.value = ""));
 <template>
   <div :class="agentOnly ? '' : 'grid gap-3 sm:grid-cols-2'" data-testid="start-agent">
     <el-select v-model="agent" :aria-label="label" :size="size" class="at-select-36">
-      <el-option value="" :label="$t('自动（按负载在岗位方案里选）')" />
+      <el-option value="" :label="$t('默认（岗位首位方案）')" />
       <el-option v-for="o in options" :key="o.id" :value="o.id" :label="o.label" />
     </el-select>
     <ModelPicker

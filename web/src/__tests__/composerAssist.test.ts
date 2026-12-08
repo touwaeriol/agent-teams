@@ -122,6 +122,7 @@ function stubApi() {
       return json({
         scope: "thread", employee: "lead-1", runtime: "claude", model: "claude-opus-5-5", override: "", inherited: "claude-opus-5-5", session: "claude-opus-5-5", live: true,
         members: [{ name: "lead-1", tier: "lead", runtime: "claude", model: "claude-opus-5-5", override: "" }, { name: "codex-1", tier: "member", runtime: "codex", model: "gpt-x", override: "" }],
+        agent: { id: "a1", runtime: "claude", model: "claude-opus-5-5" }, pinned: false, switch_pending: null, choices: [],
       });
     if (url.includes("/references")) return json({ items: [{ kind: "file", label: "src/app.go", detail: "o/r@main", repo: "o/r", path: "src/app.go" }], files_note: "" });
     if (url.includes("/context")) return json({ employee: "lead-1", runtime: "claude", instructions_chars: 3, memory_index_chars: 10, memory_files: 0, messages: 1, message_chars: 5, session: null });
@@ -219,7 +220,7 @@ describe("Composer with assist", () => {
   it("shows a typed model id as is (the server works out project → role → built-in default)", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
       (input as Request).url.endsWith("/model")
-        ? json({ scope: "coordinator", employee: "coordinator", runtime: "claude", model: "claude-role-typed", override: "", inherited: "claude-role-typed", session: "", live: false, members: [] })
+        ? json({ scope: "coordinator", employee: "coordinator", runtime: "claude", model: "claude-role-typed", override: "", inherited: "claude-role-typed", session: "", live: false, members: [], agent: { id: "a1", runtime: "claude", model: "" }, pinned: false, switch_pending: null, choices: [] })
         : json({}),
     );
     const { w } = mountComposer(vi.fn(), "large", "coordinator");

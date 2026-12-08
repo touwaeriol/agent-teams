@@ -78,9 +78,9 @@ export const schedules = {
 };
 
 export const conversations = {
-  /** The lead's / coordinator's model (#143): a role agent and model, or reset (when defaults to after_turn on the server). */
+  /** The lead's / coordinator's model (#143): a role agent and model, or reset. */
   setModel: (cid: string, body: SwitchBody) =>
-    unwrap(client.PUT("/api/conversations/{cid}/model", { params: { path: { cid } }, body: body as S["SetModelInputBody"] })),
+    unwrap(client.PUT("/api/conversations/{cid}/model", { params: { path: { cid } }, body })),
   /** key: the Idempotency-Key; a retry of a failed send passes the first attempt's key. */
   send: (cid: string, content: string, interrupt = false, attachments: string[] = [], refs: S["MessageRef"][] = [], key?: string) =>
     unwrap(
