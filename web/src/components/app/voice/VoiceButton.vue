@@ -116,7 +116,7 @@ onBeforeUnmount(() => listen(false));
 </script>
 
 <template>
-  <span class="flex shrink-0 items-center gap-0.5" data-testid="voice">
+  <span class="flex shrink-0 items-center gap-0.5" data-testid="voice" data-voice-control>
     <VoiceWave v-if="wave" :level="v.state.level" :bars="small ? 7 : 12" :max="small ? 14 : 18" :class="small ? 'mr-0.5' : 'mr-1.5'" />
     <button
       type="button"

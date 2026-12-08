@@ -3160,5 +3160,6 @@
   "这个模型不能在所选方案的运行时上跑，请换一个模型或方案": "이 모델은 선택한 에이전트의 런타임에서 실행할 수 없습니다. 다른 모델이나 에이전트를 선택하세요",
   "发现新版本 {version}": "새 버전 {version}이(가) 나왔습니다",
   "下载客户端": "클라이언트 다운로드",
-  "Mac、Windows、安卓的安装包在 GitHub 发布页；iOS 见 App Store / TestFlight。": "Mac, Windows, Android 설치 파일은 GitHub 릴리스 페이지에 있습니다. iOS는 App Store / TestFlight를 이용하세요."
+  "Mac、Windows、安卓的安装包在 GitHub 发布页；iOS 见 App Store / TestFlight。": "Mac, Windows, Android 설치 파일은 GitHub 릴리스 페이지에 있습니다. iOS는 App Store / TestFlight를 이용하세요.",
+  "语音正在输入到这里": "음성 입력이 여기에 들어갑니다"
 }
