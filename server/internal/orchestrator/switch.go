@@ -18,7 +18,9 @@ import (
 )
 
 // Switching the coordinator or a thread lead to another agent of its role or another model (#143).
-// The switch is a pin on the employee (core.AgentPin) that lasts one session:
+// The switch is a pin on the employee (core.AgentPin) kept until the next switch (#151); the
+// coordinator's is the project's coordinator_pick (switching it writes the project, and a project
+// update switches it):
 //
 //   - same runtime: the running session switches its model (session.set_mode with a request_id,
 //     sendControls; HandleModeSet records the answer), how "live";
@@ -31,8 +33,8 @@ import (
 //     finishSwitch opens the new session with the transcript (transcript.go) — or the platform's
 //     recap when the transcript could not be read — and the messages that were still on their way.
 //
-// A new session that does not resume the pinned one clears the pin (settlePin): the employee is
-// back on its role's default. The session a switch opens takes the pin (adoptPin).
+// The session a switch opens takes the pin (adoptPin); a lead's reset goes back to the project's
+// lead_pick (auto: no pin, the role's enabled agents by load).
 
 // FeatureTranscript is the hello feature of daemons that answer session.transcript.
 const FeatureTranscript = "transcript"
@@ -68,14 +70,21 @@ const (
 
 // Errors of a switch.
 var (
-	ErrAgentNotInRole = msg.Err("岗位里没有这个方案：只能选组长 / 统筹岗位里配置过的方案")
-	ErrSwitchBusy     = msg.Err("上一次切换正在迁移会话记录，请稍后再试")
-	ErrModelRuntime   = msg.Err("这个模型不能在所选方案的运行时上跑，请换一个模型或方案")
+	ErrAgentNotInRole   = msg.Err("岗位里没有这个方案：只能选组长 / 统筹岗位里配置过的方案")
+	ErrSwitchBusy       = msg.Err("上一次切换正在迁移会话记录，请稍后再试")
+	ErrModelRuntime     = msg.Err("这个模型不能在所选方案的运行时上跑，请换一个模型或方案")
+	ErrCoordinatorReset = msg.Err("统筹必须选一个方案：请直接选要切换到的方案")
 )
 
 // AgentChoice is a role agent (an agent id or a runtime, store.Role.AgentByRef; "" = the role's
-// first enabled agent) and a model ("" = the agent's) a lead or coordinator starts with.
-type AgentChoice struct{ Agent, Model string }
+// first enabled agent), a model ("" = the agent's) and an effort ("" = the role's) a lead or
+// coordinator starts with.
+type AgentChoice struct{ Agent, Model, Effort string }
+
+// choiceOf is a project's agent pick as a choice.
+func choiceOf(p store.AgentPick) AgentChoice {
+	return AgentChoice{Agent: p.Agent, Model: p.Model, Effort: p.Effort}
+}
 
 // Set reports whether anything was chosen.
 func (c AgentChoice) Set() bool { return c.Agent != "" || c.Model != "" }
@@ -102,9 +111,9 @@ func checkModel(a store.RoleAgent, model string) error {
 	return nil
 }
 
-// PinNew gives a new lead or coordinator the agent and model of its first session (open_thread
-// lead_agent / lead_model, a new thread from forwarded messages, a new project's
-// coordinator_agent): as if the user switched it before it ever ran.
+// PinNew gives a new lead or coordinator the agent, model and effort it runs on (open_thread
+// lead_agent / lead_model, a new thread from forwarded messages, the project's lead_pick or
+// coordinator_pick): as if the user switched it before it ever ran.
 func PinNew(ctx context.Context, tx *core.Tx, e core.Employee, c AgentChoice) error {
 	a, err := choiceAgent(e, c.Agent)
 	if err != nil {
@@ -113,13 +122,31 @@ func PinNew(ctx context.Context, tx *core.Tx, e core.Employee, c AgentChoice) er
 	if err := checkModel(a, c.Model); err != nil {
 		return err
 	}
-	return core.SetPin(ctx, tx, e.ID, &core.AgentPin{RoleAgent: a, Since: time.Now().UTC()}, c.Model)
+	return core.SetPin(ctx, tx, e.ID, &core.AgentPin{RoleAgent: a, Effort: c.Effort, Since: time.Now().UTC()}, c.Model)
+}
+
+// pinPick pins a lead or coordinator to its project's pick; a pick the role copy cannot take (an
+// agent since removed, a model its runtime does not run) pins the role's first enabled agent.
+func pinPick(ctx context.Context, tx *core.Tx, e core.Employee, c AgentChoice) error {
+	err := PinNew(ctx, tx, e, c)
+	if errors.Is(err, ErrAgentNotInRole) || errors.Is(err, ErrModelRuntime) {
+		err = PinNew(ctx, tx, e, AgentChoice{Effort: c.Effort})
+	}
+	if errors.Is(err, ErrAgentNotInRole) {
+		return nil // no enabled agent either: nothing to pin
+	}
+	return err
 }
 
 // switchLead switches the conversation's lead or coordinator (ModelChange without WholeThread).
+// The coordinator's switch is the project's coordinator_pick too; a lead's reset goes back to the
+// project's lead_pick.
 func (o *Orchestrator) switchLead(ctx context.Context, tx *core.Tx, e core.Employee, p store.Project, in ModelChange, out *ModelResult) error {
 	if e.Spec.Solo {
 		return ErrSoloSwitch
+	}
+	if e.Tier == "coordinator" && in.Reset {
+		return ErrCoordinatorReset
 	}
 	if err := core.LockProject(ctx, tx, e.ProjectID); err != nil {
 		return err
@@ -130,6 +157,12 @@ func (o *Orchestrator) switchLead(ctx context.Context, tx *core.Tx, e core.Emplo
 	}
 	if e.PinAgent != nil && e.PinAgent.Transcript != nil {
 		return ErrSwitchBusy
+	}
+	if in.Reset {
+		if _, err := choiceAgent(e, p.LeadPick.Agent); p.LeadPick.Agent == "" || err != nil {
+			return o.unpinLead(ctx, tx, e, p, out) // auto, or a pick the role copy no longer has
+		}
+		in = ModelChange{Agent: p.LeadPick.Agent, Model: p.LeadPick.Model, Effort: &p.LeadPick.Effort, Now: in.Now}
 	}
 	target, model, err := switchTarget(e, in)
 	if err != nil {
@@ -144,28 +177,16 @@ func (o *Orchestrator) switchLead(ctx context.Context, tx *core.Tx, e core.Emplo
 		from = core.ModelRef{Runtime: s.Runtime, Model: firstNonEmpty(s.Controls.Model, from.Model)}
 	}
 	sw := &ModelSwitch{FromRuntime: runtimes.Of(from.Runtime).ID, ToRuntime: runtimes.Of(target.Runtime).ID}
+	sw.How = switchHow(s, live && sw.FromRuntime == sw.ToRuntime, live, in.Now)
 	out.Switch = sw
-	pin := &core.AgentPin{RoleAgent: target, Since: time.Now().UTC(), From: &from}
-	if in.Reset && (!live || sw.FromRuntime == sw.ToRuntime) {
-		pin = nil // the role's default again; another runtime is still a switch, for this session
-	}
-	switch {
-	case !live:
-		sw.How = switchNextOpen
-	case sw.FromRuntime == sw.ToRuntime:
-		sw.How = switchLive
-		if pin != nil {
-			pin.Session = s.ID
-		}
-	case s.InTurn && !in.Now:
-		sw.How = switchAfterTurn
-	default:
-		sw.How = switchHandoff
-	}
-	if pin != nil {
-		pin.How = sw.How
+	pin := &core.AgentPin{RoleAgent: target, Effort: switchEffort(e, p, in), Since: time.Now().UTC(), From: &from, How: sw.How}
+	if sw.How == switchLive {
+		pin.Session = s.ID
 	}
 	if err := core.SetPin(ctx, tx, e.ID, pin, model); err != nil {
+		return err
+	}
+	if err := setCoordinatorPick(ctx, tx, e, store.AgentPick{Agent: target.ID, Model: model, Effort: pin.Effort}); err != nil {
 		return err
 	}
 	e.PinAgent, e.Model = pin, model
@@ -173,6 +194,82 @@ func (o *Orchestrator) switchLead(ctx context.Context, tx *core.Tx, e core.Emplo
 		return err
 	}
 	return o.emitConversationModel(ctx, tx, e)
+}
+
+// SetCoordinatorPick switches the project's coordinator to its new coordinator_pick (checked) as
+// its model menu does, saving the pick with the switch; a project without a coordinator yet only
+// saves it (its coordinator starts on it).
+func (o *Orchestrator) SetCoordinatorPick(ctx context.Context, projectID string, pick store.AgentPick) error {
+	return o.core.InTx(ctx, func(tx *core.Tx) error {
+		e, err := core.Coordinator(ctx, tx, projectID)
+		if errors.Is(err, core.ErrNotFound) {
+			return setCoordinatorPick(ctx, tx, core.Employee{Tier: "coordinator", ProjectID: projectID}, pick)
+		}
+		if err != nil {
+			return err
+		}
+		p, err := o.project(ctx, tx, projectID)
+		if err != nil {
+			return err
+		}
+		in := ModelChange{Agent: pick.Agent, Model: pick.Model, Effort: &pick.Effort}
+		return o.switchLead(ctx, tx, e, p, in, &ModelResult{})
+	})
+}
+
+// switchHow is how a switch takes: in the running session of the same runtime (same), at the
+// next session (no live one), or by a handoff now or after the running turn.
+func switchHow(s core.AgentSession, same, live, now bool) string {
+	switch {
+	case same:
+		return switchLive
+	case !live:
+		return switchNextOpen
+	case s.InTurn && !now:
+		return switchAfterTurn
+	}
+	return switchHandoff
+}
+
+// unpinLead puts a lead back on auto (its role's enabled agents by load): no pin; a running
+// session keeps its agent and takes the agent's model.
+func (o *Orchestrator) unpinLead(ctx context.Context, tx *core.Tx, e core.Employee, p store.Project, out *ModelResult) error {
+	rt := runtimes.Of(e.Runtime).ID // a switch still waiting is dropped: the runtime it runs stays
+	if err := core.SetPin(ctx, tx, e.ID, nil, ""); err != nil {
+		return err
+	}
+	e.PinAgent, e.Model = nil, ""
+	s, live, err := liveOnNode(ctx, tx, e.ID)
+	if err != nil {
+		return err
+	}
+	out.Switch = &ModelSwitch{FromRuntime: rt, ToRuntime: rt, How: switchNextOpen}
+	if live {
+		out.Switch.How = switchLive
+		a, err := o.applySwitch(ctx, tx, e, p, s)
+		out.Applied = append(out.Applied, a)
+		if err != nil {
+			return err
+		}
+	}
+	return o.emitConversationModel(ctx, tx, e)
+}
+
+// switchEffort is the effort a switch runs with: the one it names, else the employee's current one.
+func switchEffort(e core.Employee, p store.Project, in ModelChange) string {
+	if in.Effort != nil {
+		return *in.Effort
+	}
+	return effort(e, p)
+}
+
+// setCoordinatorPick keeps the project's coordinator_pick the coordinator's switch.
+func setCoordinatorPick(ctx context.Context, tx *core.Tx, e core.Employee, pick store.AgentPick) error {
+	if e.Tier != "coordinator" {
+		return nil
+	}
+	return tx.Gorm(ctx).Table("at_projects").Where("id = ?", e.ProjectID).
+		Updates(map[string]any{"coordinator_pick": pick, "updated_at": time.Now().UTC()}).Error
 }
 
 // runSwitch carries out a saved switch: the live set_mode, or the handoff to the new runtime.
@@ -193,21 +290,16 @@ func (o *Orchestrator) runSwitch(ctx context.Context, tx *core.Tx, e core.Employ
 	return nil
 }
 
-// switchTarget is the agent and model a change switches to: the agent it names, the role's
-// default on reset, else the agent the employee runs on.
+// switchTarget is the agent and model a change switches to: the agent it names, else the agent
+// the employee runs on (or is switching to).
 func switchTarget(e core.Employee, in ModelChange) (store.RoleAgent, string, error) {
-	switch {
-	case in.Reset:
-		a, err := choiceAgent(e, "")
-		return a, "", err
-	case in.Agent != "":
-		a, err := choiceAgent(e, in.Agent)
-		if err == nil {
-			err = checkModel(a, in.Model)
+	a := currentAgent(running(e, false)) // a switch waiting for no session counts as taken
+	if in.Agent != "" {
+		var err error
+		if a, err = choiceAgent(e, in.Agent); err != nil {
+			return a, "", err
 		}
-		return a, in.Model, err
 	}
-	a := currentAgent(e)
 	return a, in.Model, checkModel(a, in.Model)
 }
 
@@ -578,41 +670,6 @@ func (o *Orchestrator) switchHead(ctx context.Context, tx *core.Tx, e core.Emplo
 	}
 	return transcriptText(transcriptIntro(from, to), entries, transcriptLimit{tokens: transcriptBudget(to.Runtime, window), bytes: room},
 		func() (string, error) { return o.recap(ctx, tx, e, "") })
-}
-
-// settlePin ends a pin whose session is over (#143: a switch lasts one session): a new session
-// that does not resume the pinned one runs on the role's default again. A session rebuilt after a
-// loss (handOverPin) finds the pin handed over and keeps it.
-func (o *Orchestrator) settlePin(ctx context.Context, tx *core.Tx, e core.Employee, resume *protocol.ResumeRef) (core.Employee, error) {
-	pin := e.PinAgent
-	if pin == nil || pin.Session == "" {
-		return e, nil
-	}
-	if resume != nil {
-		last, err := core.LatestSession(ctx, tx, e.ID)
-		if err == nil && last.ID == pin.Session {
-			return e, nil
-		}
-		if err != nil && !errors.Is(err, core.ErrNotFound) {
-			return e, err
-		}
-	}
-	if err := core.SetPin(ctx, tx, e.ID, nil, ""); err != nil {
-		return e, err
-	}
-	e.PinAgent, e.Model = nil, ""
-	return e, o.emitConversationModel(ctx, tx, e)
-}
-
-// handOverPin keeps a switch across a session that is rebuilt rather than ended (resume_failed,
-// its node removed): the recovered session takes the pin over (adoptPin), settlePin leaves it.
-// The pin is changed in place, so every copy of e sees it.
-func handOverPin(ctx context.Context, tx *core.Tx, e core.Employee) error {
-	if e.IsRun() || e.PinAgent == nil || e.PinAgent.Session == "" {
-		return nil
-	}
-	e.PinAgent.Session = ""
-	return core.SavePin(ctx, tx, e.ID, e.PinAgent)
 }
 
 // adoptPin gives the pin to the session just opened for the employee; a switch that waited for

@@ -118,7 +118,7 @@ func (c specCase) input(t *testing.T) sessionInput {
 	e := emp(c.tier, map[string]string{"coordinator": "coordinator", "lead": "lead", "member": "dev"}[c.tier], spec)
 	e.Runtime, e.SessionMode, e.SessionEffort = c.runtime, c.mode, c.effort
 	in := open(t, e, store.Node{Isolation: c.iso})
-	in.project = store.Project{ThreadEffort: "medium"}
+	in.project = store.Project{LeadPick: store.AgentPick{Effort: "medium"}}
 	in.controls = c.solo
 	if e.Tier != "coordinator" {
 		in.protRefs = []string{"develop", "thread/3-x"}
@@ -358,11 +358,11 @@ func TestAgentSpecFields(t *testing.T) {
 }
 
 // TestAgentSpecTaskModel: the AgentSpec of a member runs the model its current task binds (#93),
-// ahead of the session's pick and the project's, when the runtime can run it.
+// ahead of the session's pick, when the runtime can run it.
 func TestAgentSpecTaskModel(t *testing.T) {
 	e := emp("member", "dev", member)
 	e.Model = "picked"
-	p := store.Project{ThreadModel: "claude-project"}
+	p := store.Project{}
 	e.Bound = core.TaskBinding{Model: "claude-sonnet-5-5"}
 	if a := buildAgentSpec(sessionInput{emp: e, project: p}); a.Model != "claude-sonnet-5-5" {
 		t.Fatalf("task model: %q", a.Model)

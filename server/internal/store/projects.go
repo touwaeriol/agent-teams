@@ -28,18 +28,18 @@ type Project struct {
 	Archived    bool
 	// SortOrder is the user's manual order (ascending, pinned first): set on create (first) and by
 	// ReorderProjects only, never by activity (#88, 00670_project_sort_order.sql).
-	SortOrder        int64
-	WorkMode         string
-	AutoApprove      bool
-	MergePolicy      string // pr | auto | manual (architecture.md §8.4)
-	Delivery         json.RawMessage
-	OfficeLayout     string
-	Icon             string
-	CoordinatorModel string
-	ThreadModel      string
-	ThreadCodexModel string
-	ThreadEffort     string
-	AutoResume       bool
+	SortOrder    int64
+	WorkMode     string
+	AutoApprove  bool
+	MergePolicy  string // pr | auto | manual (architecture.md §8.4)
+	Delivery     json.RawMessage
+	OfficeLayout string
+	Icon         string
+	// CoordinatorPick / LeadPick are the project's agent choices (#151, 00940): the coordinator's
+	// (kept: switching it in its conversation writes it) and new threads' leads ('' agent = auto).
+	CoordinatorPick AgentPick
+	LeadPick        AgentPick
+	AutoResume      bool
 	// WorkflowsEnabled / WorkflowsDisabled adjust which of the user's flows its leads follow:
 	// flows off by default turned on here, and flows on by default turned off here.
 	WorkflowsEnabled  []string `gorm:"serializer:pgtext"`
@@ -68,9 +68,8 @@ type NewProject struct {
 	AutoApprove                bool
 	MergePolicy                string // '' = pr
 	Delivery                   json.RawMessage
-	// Model overrides ('' = each role's model): the coordinator, Claude leads and members, Codex
-	// leads and members (orchestrator.Model).
-	CoordinatorModel, ThreadModel, ThreadCodexModel string
+	// CoordinatorPick / LeadPick: the agent choices (Project.CoordinatorPick, LeadPick).
+	CoordinatorPick, LeadPick AgentPick
 	// Kind: '' = project; session for a 多仓库会话.
 	Kind string
 	// TitleSource: '' = manual (typed by the user).
@@ -137,7 +136,7 @@ const projectCols = `p.id, p.user_id, p.name, p.description, p.context,
 	COALESCE((SELECT json_agg(json_build_object('repo', r.repo, 'git_connection_id', r.git_connection_id, 'git_repo_id', r.git_repo_id, 'base_branch', r.base_branch)
 	  ORDER BY r.position, r.created_at) FROM at_project_repos r WHERE r.project_id = p.id), '[]'::json) AS repos,
 	p.created_at, p.updated_at, p.pinned, p.archived, p.sort_order, p.work_mode, p.auto_approve, p.merge_policy,
-	p.delivery, p.office_layout, p.icon, p.coordinator_model, p.thread_model, p.thread_codex_model, p.thread_effort, p.auto_resume, p.workflows_enabled, p.workflows_disabled, p.kind,
+	p.delivery, p.office_layout, p.icon, p.coordinator_pick, p.lead_pick, p.auto_resume, p.workflows_enabled, p.workflows_disabled, p.kind,
 	p.title_source, p.agent_runs_per_thread,
 	(SELECT count(*) FROM at_questions q WHERE q.project_id = p.id AND ` + UserCardOpen + `)
 	  + (SELECT count(*) FROM at_threads t WHERE t.project_id = p.id AND ` + ReviewAwaitsUser + `) AS waiting,
@@ -265,7 +264,7 @@ func (s *Store) CreateProject(ctx context.Context, userID string, n NewProject) 
 		err := tx.g(ctx).Table("at_projects").Create(map[string]any{"id": id, "user_id": userID, "name": n.Name,
 			"description": n.Description, "context": n.Context, "work_mode": n.WorkMode, "auto_approve": n.AutoApprove,
 			"merge_policy": mergePolicy(n.MergePolicy), "delivery": delivery,
-			"coordinator_model": n.CoordinatorModel, "thread_model": n.ThreadModel, "thread_codex_model": n.ThreadCodexModel,
+			"coordinator_pick": n.CoordinatorPick, "lead_pick": n.LeadPick,
 			"kind": projectKind(n.Kind), "title_source": titleSource(n.TitleSource),
 			"sort_order": gorm.Expr("(SELECT COALESCE(MIN(sort_order), 1) - 1 FROM at_projects WHERE user_id = ?)", userID)}).Error
 		if err != nil {

@@ -173,9 +173,6 @@ func (o *Orchestrator) continuation(ctx context.Context, tx *core.Tx, e core.Emp
 		return "", nil, err
 	}
 	if last.CloseReason == "node_removed" {
-		if err := handOverPin(ctx, tx, e); err != nil {
-			return "", nil, err
-		}
 		summary, err := o.handoffSummary(ctx, tx, e)
 		if err != nil {
 			return "", nil, err
@@ -330,10 +327,6 @@ func (o *Orchestrator) openSession(ctx context.Context, tx *core.Tx, e core.Empl
 		s, err := o.openRun(ctx, tx, env, first, resume)
 		return s, o.runLost(ctx, tx, *e.Run, err)
 	}
-	if e, err = o.settlePin(ctx, tx, env.emp, resume); err != nil {
-		return core.AgentSession{}, err
-	}
-	env.emp = e
 	worked, err := o.workedHere(ctx, tx, e)
 	if err != nil {
 		return core.AgentSession{}, err
@@ -924,9 +917,6 @@ func deref(p *string) string {
 // in the same first message, and the chat gets a quiet "会话已恢复" note.
 func (o *Orchestrator) handoff(ctx context.Context, tx *core.Tx, e core.Employee, s core.AgentSession, pending *protocol.FirstMessage) error {
 	if err := o.closeSession(ctx, tx, s, "employee_removed"); err != nil {
-		return err
-	}
-	if err := handOverPin(ctx, tx, e); err != nil {
 		return err
 	}
 	summary, err := o.recapOf(ctx, tx, e)
