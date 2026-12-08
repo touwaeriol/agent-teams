@@ -12,8 +12,11 @@ const FeatureSessionCompact = "session_compact"
 
 // wireCloseReason is the session.close reason the node is sent.
 func wireCloseReason(reason string) string {
-	if reason == CloseRuntimeError {
+	switch reason {
+	case CloseRuntimeError:
 		return string(protocol.SessionCloseReasonNodeMove) // the protocol has no runtime_error
+	case CloseModelSwitch:
+		return string(protocol.SessionCloseReasonEmployeeRemoved) // nor model_switch: the session ends for good
 	}
 	return reason
 }
