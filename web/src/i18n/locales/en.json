@@ -1617,7 +1617,7 @@
   "按项目静音": "Mute projects",
   "换 runtime 没办法沿用原来的会话。平台会结束当前会话，在 {runtime} 上新开一个，并把完整的会话记录迁移过去：你的消息、{who}的回复、工具调用和结果、思考摘要都会带上。": "Another runtime cannot take over the session. The platform ends the current session, opens a new one on {runtime} and carries over the full transcript: your messages, the {who}'s replies, tool calls and results, and thinking summaries.",
   "换图标": "Change icon",
-  "排第一的启用方案是新讨论串/统筹的默认方案，不可用时才按负载换其他方案": "The first enabled agent is the default for new threads / the coordinator; others are picked by load only when it is unavailable",
+  "排第一的启用方案是新项目统筹的默认方案，之后在项目设置或统筹输入框下方切换": "The first enabled agent is a new project's coordinator default; switch it later in project settings or below the coordinator's message box.",
   "排队": "Queued",
   "排队 {n}": "{n} queued",
   "排队 {time}": "Queued {time}",

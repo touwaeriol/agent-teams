@@ -48,7 +48,7 @@ describe("AgentPlanList", () => {
   });
 
   it("moves the default mark with the row's place while dragging", async () => {
-    const w = mountList("lead");
+    const w = mountList("coordinator");
     await flushPromises();
     const rows = w.findAll("[data-agent-row]").map((r) => r.element as HTMLElement);
     rows.forEach((r, i) => (r.getBoundingClientRect = () => ({ top: i * 100, height: 100 }) as DOMRect));
@@ -70,16 +70,19 @@ describe("AgentPlanList", () => {
     expect(w.find("button[aria-label=上移]").exists()).toBe(false);
   });
 
-  it("marks the lead's first enabled row as the default and says so; other tiers keep the load note", async () => {
-    const lead = mountList("lead");
+  it("marks the coordinator's first enabled row as the default and says so; other tiers keep the load note", async () => {
+    const lead = mountList("coordinator");
     await flushPromises();
-    expect(lead.get("[data-agent-order-note]").text()).toBe("排第一的启用方案是新讨论串/统筹的默认方案，不可用时才按负载换其他方案");
+    expect(lead.get("[data-agent-order-note]").text()).toBe("排第一的启用方案是新项目统筹的默认方案，之后在项目设置或统筹输入框下方切换");
     expect(lead.findAll("[data-agent-row]").map((r) => r.find("[data-agent-default]").exists())).toEqual([true, false, false]);
     lead.unmount();
-    const dev = mountList("member");
-    await flushPromises();
-    expect(dev.get("[data-agent-order-note]").text()).toBe("新会话按用量和会话数在各方案间分摊，顺序只用于显示");
-    expect(dev.find("[data-agent-default]").exists()).toBe(false);
+    for (const tier of ["lead", "member"] as const) {
+      const dev = mountList(tier);
+      await flushPromises();
+      expect(dev.get("[data-agent-order-note]").text()).toBe("新会话按用量和会话数在各方案间分摊，顺序只用于显示");
+      expect(dev.find("[data-agent-default]").exists()).toBe(false);
+      dev.unmount();
+    }
   });
 
   it("adds a row on a runtime some node can run; none: the button is off and says why", async () => {
