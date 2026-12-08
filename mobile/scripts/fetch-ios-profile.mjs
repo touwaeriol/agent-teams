@@ -1,10 +1,12 @@
 // Downloads the active App Store provisioning profile from the App Store Connect API
 // using an ES256 JWT signed with the team API key (.p8), avoiding a static profile secret.
+// The CLI fetches the profile of the edition being built (AGENT_TEAMS_EDITION, ../editions.json).
 import crypto from "node:crypto";
 import { writeFileSync } from "node:fs";
+import { DEFAULT_EDITION, edition } from "./edition.mjs";
 
 const ASC_ORIGIN = "https://api.appstoreconnect.apple.com";
-export const DEFAULT_PROFILE_NAME = "Agent Teams App Store";
+export const DEFAULT_PROFILE_NAME = edition(DEFAULT_EDITION).iosProfile;
 
 const b64url = (v) => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
 
@@ -66,6 +68,7 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
     keyId: process.env.ASC_API_KEY_ID,
     issuerId: process.env.ASC_API_ISSUER_ID,
     privateKey: process.env.ASC_API_KEY_P8,
+    name: edition().iosProfile,
   });
   writeFileSync(outPath, profile.bytes);
   console.log(`Fetched profile "${profile.name}" (id=${profile.id}, expires=${profile.expirationDate})`);

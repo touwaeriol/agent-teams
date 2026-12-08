@@ -13,7 +13,11 @@
   };
   var current = null;
   var busy = false;
+  var E = S.edition(window.AgentTeamsBuild);
 
+  $("lead").setAttribute("data-t", E.lead);
+  $("official").hidden = !E.official;
+  Object.assign($("privacy"), E.privacy);
   T.apply(document);
 
   function say(kind, text) {
@@ -72,8 +76,8 @@
     connect($("address").value);
   });
   $("official").addEventListener("click", function () {
-    $("address").value = S.OFFICIAL;
-    connect(S.OFFICIAL);
+    $("address").value = E.official;
+    connect(E.official);
   });
   $("cancel").addEventListener("click", function () {
     if (current) host.open(current);

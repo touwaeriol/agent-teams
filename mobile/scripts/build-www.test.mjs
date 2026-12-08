@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { build, buildInfo, withAppViewport, withHost, withSpaHost } from "./build-www.mjs";
+import { edition } from "./edition.mjs";
+import { build, buildInfo, withAppViewport, withBackLink, withHost, withSpaHost } from "./build-www.mjs";
 
 test("withHost adds the missing host scripts right before the page script", () => {
   const html = '<script src="servers.js"></script>\n    <script src="connect-page.js"></script>';
@@ -33,8 +34,15 @@ test("withAppViewport locks the app at scale 1 so a focused input never zooms th
   assert.throws(() => withAppViewport("<head></head>"));
 });
 
-test("buildInfo records the version", () => {
-  assert.equal(buildInfo("0.2.0"), 'window.AgentTeamsBuild = {"version":"0.2.0"};\n');
+test("buildInfo records the version and the edition", () => {
+  assert.equal(buildInfo("0.2.0", "global"), 'window.AgentTeamsBuild = {"version":"0.2.0","edition":"global"};\n');
+  assert.equal(buildInfo("0.2.0", "cn"), 'window.AgentTeamsBuild = {"version":"0.2.0","edition":"cn"};\n');
+});
+
+test("withBackLink gives the bundled privacy policy a way back", () => {
+  const out = withBackLink("<body>\n<main>\n<h1>Privacy</h1>");
+  assert.match(out, /<main>\n<nav class="muted"><a href="#" onclick="history\.back\(\); return false;">/);
+  assert.throws(() => withBackLink("<body></body>"));
 });
 
 test("build bundles the Vue SPA as index.html and keeps connect/offline/settings pages alongside", () => {
@@ -64,6 +72,6 @@ test("build bundles the Vue SPA as index.html and keeps connect/offline/settings
     assert.ok(html.indexOf("build-info.js") < html.indexOf("host.js"), page);
     assert.match(html, /maximum-scale=1, user-scalable=no/, page);
   }
-  assert.match(readFileSync(new URL("build-info.js", www), "utf8"), /"version":/);
+  assert.match(readFileSync(new URL("build-info.js", www), "utf8"), new RegExp(`"version":.*"edition":"${edition().name}"`));
   assert.ok(!existsSync(new URL("README.md", www)));
 });
