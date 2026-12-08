@@ -61,52 +61,52 @@ func ProjectViewOf(p store.Project, d Delivery) ProjectView {
 
 // ProjectInput is POST /api/projects.
 type ProjectInput struct {
-	Name             string           `json:"name" maxLength:"200"`
-	Description      string           `json:"description,omitempty" maxLength:"2000"`
-	Context          string           `json:"context,omitempty" maxLength:"16000" doc:"项目指令"`
-	Repos            []RepoRef        `json:"repos,omitempty" maxItems:"20"`
-	WorkMode         string           `json:"work_mode,omitempty" enum:"worktree,clone"`
-	AutoApprove      bool             `json:"auto_approve,omitempty"`
-	MergePolicy      string           `json:"merge_policy,omitempty" enum:"pr,auto,manual" doc:"Default pr"`
-	Delivery         *DeliveryPatch   `json:"delivery,omitempty"`
-	FirstMessage     string           `json:"first_message,omitempty" maxLength:"50000" doc:"Delivered to the project coordinator"`
-	CoordinatorPick  *store.AgentPick `json:"coordinator_pick,omitempty" doc:"The coordinator's agent, model and effort; agent omitted = the coordinator role's first enabled agent. Not in the role: 422"`
-	LeadPick         *store.AgentPick `json:"lead_pick,omitempty" doc:"What new threads' leads start on; omitted = auto"`
-	CoordinatorAgent string           `json:"coordinator_agent,omitempty" maxLength:"32" deprecated:"true" doc:"coordinator_pick.agent"`
-	CoordinatorModel *string          `json:"coordinator_model,omitempty" maxLength:"100" deprecated:"true" doc:"coordinator_pick.model"`
-	ThreadModel      *string          `json:"thread_model,omitempty" maxLength:"100" deprecated:"true" doc:"lead_pick: the lead role's first Claude agent with this model"`
-	ThreadCodexModel *string          `json:"thread_codex_model,omitempty" maxLength:"100" deprecated:"true" doc:"lead_pick: the lead role's first Codex agent with this model"`
+	Name             string         `json:"name" maxLength:"200"`
+	Description      string         `json:"description,omitempty" maxLength:"2000"`
+	Context          string         `json:"context,omitempty" maxLength:"16000" doc:"项目指令"`
+	Repos            []RepoRef      `json:"repos,omitempty" maxItems:"20"`
+	WorkMode         string         `json:"work_mode,omitempty" enum:"worktree,clone"`
+	AutoApprove      bool           `json:"auto_approve,omitempty"`
+	MergePolicy      string         `json:"merge_policy,omitempty" enum:"pr,auto,manual" doc:"Default pr"`
+	Delivery         *DeliveryPatch `json:"delivery,omitempty"`
+	FirstMessage     string         `json:"first_message,omitempty" maxLength:"50000" doc:"Delivered to the project coordinator"`
+	CoordinatorPick  *PickInput     `json:"coordinator_pick,omitempty" doc:"The coordinator's agent, model and effort; agent omitted = the coordinator role's first enabled agent. Not in the role: 422"`
+	LeadPick         *PickInput     `json:"lead_pick,omitempty" doc:"What new threads' leads start on; omitted = auto"`
+	CoordinatorAgent string         `json:"coordinator_agent,omitempty" maxLength:"32" deprecated:"true" doc:"coordinator_pick.agent"`
+	CoordinatorModel *string        `json:"coordinator_model,omitempty" maxLength:"100" deprecated:"true" doc:"coordinator_pick.model"`
+	ThreadModel      *string        `json:"thread_model,omitempty" maxLength:"100" deprecated:"true" doc:"lead_pick: the lead role's first Claude agent with this model"`
+	ThreadCodexModel *string        `json:"thread_codex_model,omitempty" maxLength:"100" deprecated:"true" doc:"lead_pick: the lead role's first Codex agent with this model"`
 }
 
 func (b ProjectInput) picks() pickFields {
-	return pickFields{Coordinator: b.CoordinatorPick, Lead: b.LeadPick, CoordinatorAgent: b.CoordinatorAgent,
+	return pickFields{Coordinator: b.CoordinatorPick.pick(), Lead: b.LeadPick.pick(), CoordinatorAgent: b.CoordinatorAgent,
 		CoordinatorModel: b.CoordinatorModel, ThreadModel: b.ThreadModel, ThreadCodexModel: b.ThreadCodexModel}
 }
 
 // ProjectUpdate is PATCH /api/projects/{pid}.
 type ProjectUpdate struct {
-	Name               *string          `json:"name,omitempty" maxLength:"200"`
-	Description        *string          `json:"description,omitempty" maxLength:"2000"`
-	Context            *string          `json:"context,omitempty" maxLength:"16000" doc:"项目指令"`
-	Repos              *[]RepoRef       `json:"repos,omitempty" maxItems:"20" doc:"Replaces the bound repositories (order kept); [] unbinds all"`
-	Pinned             *bool            `json:"pinned,omitempty"`
-	Archived           *bool            `json:"archived,omitempty"`
-	WorkMode           *string          `json:"work_mode,omitempty" enum:"worktree,clone"`
-	AutoApprove        *bool            `json:"auto_approve,omitempty"`
-	MergePolicy        *string          `json:"merge_policy,omitempty" enum:"pr,auto,manual"`
-	Delivery           *DeliveryPatch   `json:"delivery,omitempty"`
-	OfficeLayout       *string          `json:"office_layout,omitempty" doc:"'' = global default"`
-	Icon               *string          `json:"icon,omitempty" maxLength:"32" doc:"'' = initial; an emoji; or color:#RRGGBB"`
-	CoordinatorPick    *store.AgentPick `json:"coordinator_pick,omitempty" doc:"Switches the coordinator to it at once, as its model menu does (a running session of the same runtime switches; another runtime takes over with the old transcript after the running turn). Not in the role, or a model its runtime cannot run: 422"`
-	LeadPick           *store.AgentPick `json:"lead_pick,omitempty" doc:"What new threads' leads start on (running threads keep theirs)"`
-	CoordinatorModel   *string          `json:"coordinator_model,omitempty" maxLength:"100" deprecated:"true" doc:"coordinator_pick.model (an agent that runs it)"`
-	ThreadModel        *string          `json:"thread_model,omitempty" maxLength:"100" deprecated:"true" doc:"lead_pick: the lead role's first Claude agent with this model ('' = auto when the pick is a Claude agent)"`
-	ThreadCodexModel   *string          `json:"thread_codex_model,omitempty" maxLength:"100" deprecated:"true" doc:"lead_pick: the lead role's first Codex agent with this model ('' = auto when the pick is a Codex agent)"`
-	ThreadEffort       *string          `json:"thread_effort,omitempty" maxLength:"16" deprecated:"true" doc:"lead_pick.effort"`
-	AutoResume         *bool            `json:"auto_resume,omitempty"`
-	AgentRunsPerThread *int             `json:"agent_runs_per_thread,omitempty" minimum:"1" maximum:"50" doc:"Sub-agent runs per thread at once"`
-	WorkflowsEnabled   *[]string        `json:"workflows_enabled,omitempty" maxItems:"20" doc:"Replaces the workflows off by default turned on for this project (ids)"`
-	WorkflowsDisabled  *[]string        `json:"workflows_disabled,omitempty" maxItems:"20" doc:"Replaces the workflows on by default turned off for this project (ids)"`
+	Name               *string        `json:"name,omitempty" maxLength:"200"`
+	Description        *string        `json:"description,omitempty" maxLength:"2000"`
+	Context            *string        `json:"context,omitempty" maxLength:"16000" doc:"项目指令"`
+	Repos              *[]RepoRef     `json:"repos,omitempty" maxItems:"20" doc:"Replaces the bound repositories (order kept); [] unbinds all"`
+	Pinned             *bool          `json:"pinned,omitempty"`
+	Archived           *bool          `json:"archived,omitempty"`
+	WorkMode           *string        `json:"work_mode,omitempty" enum:"worktree,clone"`
+	AutoApprove        *bool          `json:"auto_approve,omitempty"`
+	MergePolicy        *string        `json:"merge_policy,omitempty" enum:"pr,auto,manual"`
+	Delivery           *DeliveryPatch `json:"delivery,omitempty"`
+	OfficeLayout       *string        `json:"office_layout,omitempty" doc:"'' = global default"`
+	Icon               *string        `json:"icon,omitempty" maxLength:"32" doc:"'' = initial; an emoji; or color:#RRGGBB"`
+	CoordinatorPick    *PickInput     `json:"coordinator_pick,omitempty" doc:"Switches the coordinator to it at once, as its model menu does (a running session of the same runtime switches; another runtime takes over with the old transcript after the running turn). Not in the role, or a model its runtime cannot run: 422"`
+	LeadPick           *PickInput     `json:"lead_pick,omitempty" doc:"What new threads' leads start on (running threads keep theirs)"`
+	CoordinatorModel   *string        `json:"coordinator_model,omitempty" maxLength:"100" deprecated:"true" doc:"coordinator_pick.model (an agent that runs it)"`
+	ThreadModel        *string        `json:"thread_model,omitempty" maxLength:"100" deprecated:"true" doc:"lead_pick: the lead role's first Claude agent with this model ('' = auto when the pick is a Claude agent)"`
+	ThreadCodexModel   *string        `json:"thread_codex_model,omitempty" maxLength:"100" deprecated:"true" doc:"lead_pick: the lead role's first Codex agent with this model ('' = auto when the pick is a Codex agent)"`
+	ThreadEffort       *string        `json:"thread_effort,omitempty" maxLength:"16" deprecated:"true" doc:"lead_pick.effort"`
+	AutoResume         *bool          `json:"auto_resume,omitempty"`
+	AgentRunsPerThread *int           `json:"agent_runs_per_thread,omitempty" minimum:"1" maximum:"50" doc:"Sub-agent runs per thread at once"`
+	WorkflowsEnabled   *[]string      `json:"workflows_enabled,omitempty" maxItems:"20" doc:"Replaces the workflows off by default turned on for this project (ids)"`
+	WorkflowsDisabled  *[]string      `json:"workflows_disabled,omitempty" maxItems:"20" doc:"Replaces the workflows on by default turned off for this project (ids)"`
 }
 
 // ProjectOrder is PUT /api/projects/order.
@@ -314,7 +314,7 @@ func (s *Server) projectChanges(ctx context.Context, userID string, cur store.Pr
 // patchPicks adds an update's agent picks to its changes; a new coordinator_pick switches the
 // coordinator to it at once (Hooks.CoordinatorPicked, which saves it too).
 func (s *Server) patchPicks(ctx context.Context, userID string, cur store.Project, b ProjectUpdate, ch *[]store.Change) error {
-	f := pickFields{Coordinator: b.CoordinatorPick, Lead: b.LeadPick, CoordinatorModel: b.CoordinatorModel,
+	f := pickFields{Coordinator: b.CoordinatorPick.pick(), Lead: b.LeadPick.pick(), CoordinatorModel: b.CoordinatorModel,
 		ThreadModel: b.ThreadModel, ThreadCodexModel: b.ThreadCodexModel, ThreadEffort: b.ThreadEffort}
 	if !f.set() {
 		return nil

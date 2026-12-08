@@ -4,11 +4,24 @@ import (
 	"context"
 	"strings"
 
-	"github.com/touwaeriol/agent-teams/server/internal/msg"
 	"github.com/touwaeriol/agent-teams/server/internal/roles"
 	"github.com/touwaeriol/agent-teams/server/internal/runtimes"
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
+
+// PickInput is an agent pick a create or an update sends (store.AgentPick; omitted fields are ”).
+type PickInput struct {
+	Agent  string `json:"agent,omitempty" maxLength:"32" doc:"An agent of the role (its id, or a runtime: its first agent), disabled ones included; '' (leads only) = auto, the role's enabled agents by load"`
+	Model  string `json:"model,omitempty" maxLength:"100" doc:"'' = the agent's model, then the built-in default; must be empty with an auto agent"`
+	Effort string `json:"effort,omitempty" maxLength:"16" doc:"'' = the role's effort; low | medium | high | xhigh | max"`
+}
+
+func (p *PickInput) pick() *store.AgentPick {
+	if p == nil {
+		return nil
+	}
+	return &store.AgentPick{Agent: p.Agent, Model: p.Model, Effort: p.Effort}
+}
 
 // pickFields are the agent choices (#151) a project create or update asks for: the picks, and
 // the fields of older clients mapped onto them (legacyPicks).
@@ -37,12 +50,13 @@ func (s *Server) projectPicks(ctx context.Context, userID string, cur store.Proj
 	if coord.Agent == "" {
 		coord.Agent = firstAgent(coordRole)
 	}
-	coord, lead, err = legacyPicks(coordRole, leadRole, coord, lead, f)
-	if err != nil {
-		return coord, lead, err
-	}
+	coord, lead = legacyPicks(coordRole, leadRole, coord, lead, f)
 	if f.Coordinator != nil {
+		agent := coord.Agent
 		coord = *f.Coordinator
+		if coord.Agent == "" && cur.ID == "" {
+			coord.Agent = agent // a new project: the role's first enabled agent
+		}
 	}
 	if f.Lead != nil {
 		lead = *f.Lead
@@ -78,7 +92,7 @@ func firstAgent(r store.Role) string {
 // can, as migration 00940 did); thread_model / thread_codex_model onto the lead's (the lead
 // role's first enabled agent of that runtime; ” puts a lead pick of that runtime back on auto;
 // Claude wins when both are set) and thread_effort onto its effort.
-func legacyPicks(coordRole, leadRole store.Role, coord, lead store.AgentPick, f pickFields) (store.AgentPick, store.AgentPick, error) {
+func legacyPicks(coordRole, leadRole store.Role, coord, lead store.AgentPick, f pickFields) (store.AgentPick, store.AgentPick) {
 	if f.CoordinatorAgent != "" {
 		coord.Agent = strings.TrimSpace(f.CoordinatorAgent)
 	}
@@ -87,9 +101,9 @@ func legacyPicks(coordRole, leadRole store.Role, coord, lead store.AgentPick, f 
 		coord.Agent = agentRunning(coordRole, coord.Agent, coord.Model)
 	}
 	for _, m := range []struct {
-		runtime, field string
-		model          *string
-	}{{runtimes.Codex, "thread_codex_model", f.ThreadCodexModel}, {runtimes.Claude, "thread_model", f.ThreadModel}} {
+		runtime string
+		model   *string
+	}{{runtimes.Codex, f.ThreadCodexModel}, {runtimes.Claude, f.ThreadModel}} {
 		if m.model == nil {
 			continue
 		}
@@ -98,18 +112,14 @@ func legacyPicks(coordRole, leadRole store.Role, coord, lead store.AgentPick, f 
 		switch {
 		case v == "" && ok && runtimes.Of(a.Runtime).ID == m.runtime:
 			lead.Agent, lead.Model = "", ""
-		case v != "":
-			id := roles.FirstAgentOf(leadRole, m.runtime)
-			if id == "" {
-				return coord, lead, invalidField(m.field, msg.T("组长岗位里没有方案 {agent}", "agent", m.runtime))
-			}
-			lead.Agent, lead.Model = id, v
+		case v != "" && roles.FirstAgentOf(leadRole, m.runtime) != "":
+			lead.Agent, lead.Model = roles.FirstAgentOf(leadRole, m.runtime), v
 		}
 	}
 	if f.ThreadEffort != nil {
 		lead.Effort = *f.ThreadEffort
 	}
-	return coord, lead, nil
+	return coord, lead
 }
 
 // agentRunning is ref when its agent runs model, else the role's first enabled agent that does.

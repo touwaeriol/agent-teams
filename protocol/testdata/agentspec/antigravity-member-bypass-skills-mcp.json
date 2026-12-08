@@ -8,7 +8,6 @@
       "tools": []
     },
     "disallowed_tools": [],
-    "effort": "medium",
     "instructions": "sys",
     "mode": "bypassPermissions",
     "model": "",

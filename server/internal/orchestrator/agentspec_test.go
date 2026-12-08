@@ -314,7 +314,7 @@ func TestAgentSpecFields(t *testing.T) {
 		t.Fatalf("ask member %+v", ask)
 	}
 	tuned := byName["claude-member-tuned"]
-	if *tuned.Effort != "medium" || *tuned.MaxTurns != 40 || strings.Join(tuned.AllowedTools, ",") != "Bash(make:*),Bash(pnpm add:*)" ||
+	if *tuned.Effort != "high" || *tuned.MaxTurns != 40 || strings.Join(tuned.AllowedTools, ",") != "Bash(make:*),Bash(pnpm add:*)" ||
 		strings.Join(tuned.DisallowedTools, ",") != "WebSearch" {
 		t.Fatalf("tuned %+v", tuned)
 	}
@@ -340,14 +340,14 @@ func TestAgentSpecFields(t *testing.T) {
 	if s := byName["codex-solo-bypass-skills"]; s.Mode != "bypassPermissions" || s.Solo == nil {
 		t.Fatalf("codex solo bypass %+v", s)
 	}
-	// Antigravity (thought_level) takes Claude's layers: the session's pick, the project's, the role's.
+	// Antigravity (thought_level) takes Claude's layers: the session's pick, the project's lead_pick, the role's.
 	if s := byName["antigravity-solo-default"]; s.Mode != "default" || s.Effort == nil || *s.Effort != "medium" {
 		t.Fatalf("antigravity solo %+v", s)
 	}
 	if s := byName["antigravity-solo-bypass"]; s.Effort == nil || *s.Effort != "xhigh" {
 		t.Fatalf("antigravity solo pick %+v", s)
 	}
-	if s := byName["antigravity-member-readonly"]; s.Profile != "read_only" || s.Effort == nil || *s.Effort != "medium" {
+	if s := byName["antigravity-member-readonly"]; s.Profile != "read_only" || s.Effort != nil { // no project effort for members (#151)
 		t.Fatalf("antigravity read-only %+v", s)
 	}
 	// A role or snapshot from before #96 (no builtin_tools) is all.

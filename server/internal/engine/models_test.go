@@ -46,8 +46,8 @@ func TestModelListGone(t *testing.T) {
 	}
 }
 
-// TestModelFallback: the lead's model falls back from the project's thread_model to its role and Opus 5.5;
-// the coordinator from the project's coordinator_model to its role and Opus 5.5.
+// TestModelFallback: the lead's model falls back to its role and Opus 5.5 (the project's lead_pick
+// only reaches new threads); the coordinator's from the project's coordinator_pick to its role and Opus 5.5.
 func TestModelFallback(t *testing.T) {
 	tm := startTeam(t)
 	b := tm.b
@@ -86,7 +86,7 @@ func TestModelFallback(t *testing.T) {
 	b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"thread_model": "claude-project-z", "coordinator_model": "claude-coord-z"}, nil)
 	b.must(200, "GET", conv, nil, &cm)
 	b.must(200, "GET", coordConv, nil, &cc)
-	if cm.Model != "claude-project-z" || cc.Model != "claude-coord-z" || cc.Inherited != "claude-coord-z" {
+	if cm.Model != "lead-role-m" || cc.Model != "claude-coord-z" || cc.Inherited != "claude-coord-z" || cc.Source != "project" || cm.Source != "auto" {
 		t.Fatalf("project ahead of the roles: %+v %+v", cm, cc)
 	}
 	b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"thread_model": "", "coordinator_model": ""}, nil)
