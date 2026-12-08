@@ -67,7 +67,7 @@ AGENT_TEAMS_URL=http://127.0.0.1:5173 npm start
 | 离线 | 主页面加载失败（断网、DNS、证书……）时显示本地提示页（四种语言），带“重试”和“更换服务器”；网络恢复（online 事件）时自动重新加载原来的地址。 |
 | 下载 | 用 Electron 默认行为：附件、共享文件的下载会弹出系统保存对话框。附件的下载按钮是普通链接，会被 302 重定向到对象存储（rustfs.prophey.ai）的预签名地址，所以壳**不拦截跨域重定向**（will-redirect），否则下载会被打断。 |
 | User-Agent | 原来的 UA 后面追加 `AgentTeamsDesktop/<版本号>`，网页以后可以据此识别桌面端。 |
-| 更新 | `updater.ts`：打包版启动时和每 6 小时检查 GitHub Releases（`desktop-v*`）。“自动更新”（客户端设置，存在 userData/settings.json，默认开）开着时后台下载、退出时安装；关着时只发系统通知，点它才下载。客户端设置页跟着下载走（主进程经 `host:update-status` 推送，纯逻辑在 `updateState.ts`）：下载中显示进度条、百分比、已下载/总大小和速度；下好后显示“立即重启更新”（`quitAndInstall`，Windows 静默安装后自动重启），不点也会在退出时安装；下载失败显示原因和“重试”。下好后菜单里的“检查更新…”变成“重启以更新到 x.y.z”。没签名的 Mac 包不能自己安装，不下载，只给“前往下载页”。菜单“检查更新…”打开客户端设置并立即检查。 |
+| 更新 | `updater.ts`：打包版启动时和每 6 小时检查 GitHub Releases（仓库的 Latest Release，`v<版本>`）。“自动更新”（客户端设置，存在 userData/settings.json，默认开）开着时后台下载、退出时安装；关着时只发系统通知，点它才下载。客户端设置页跟着下载走（主进程经 `host:update-status` 推送，纯逻辑在 `updateState.ts`）：下载中显示进度条、百分比、已下载/总大小和速度；下好后显示“立即重启更新”（`quitAndInstall`，Windows 静默安装后自动重启），不点也会在退出时安装；下载失败显示原因和“重试”。下好后菜单里的“检查更新…”变成“重启以更新到 x.y.z”。没签名的 Mac 包不能自己安装，不下载，只给“前往下载页”。菜单“检查更新…”打开客户端设置并立即检查。 |
 | 通知 | Windows 上设了 AppUserModelId（`ai.prophey.agentteams`），否则系统通知弹不出来。 |
 
 ## 图标
@@ -136,26 +136,25 @@ Windows 安装包是 NSIS 向导式（中文界面）：安装时可以改安装
 
 ## 发布
 
-发布走 GitHub Actions（`.github/workflows/desktop-release.yml`）：
+桌面端、iOS 和安卓共用一个版本号（仓库根的 `VERSION`），一个标签 `v<版本>` 对应一个 GitHub Release，走 GitHub Actions：
 
-- 改了 desktop/ 的每次 push：Linux 上跑 typecheck 和测试，再在 `macos-latest` 和 `windows-latest`（GitHub 自带的 runner）上打包，产物作为 workflow artifacts 上传（Actions → 那次运行 → Artifacts）。
-- 推送 `desktop-v<版本号>` 的 tag：同样打包，然后建 GitHub Release，上传 dmg、zip、exe、blockmap 和 `latest.yml` / `latest-mac.yml`。
-- 推到 main 时，如果 `desktop/package.json` 的版本还没有发布过：同样建 Release（tag `desktop-v<版本号>` 打在那个提交上）。所以 PR 里改了版本号，合并就会发布。
+- 改了 desktop/ 的每次 push 到 main（`.github/workflows/desktop-release.yml`）：Linux 上跑 typecheck 和测试，再在 Mac 和 `windows-latest` 上打包，产物作为 workflow artifacts 上传（Actions → 那次运行 → Artifacts）。不发 Release。
+- 发版由 `.github/workflows/release.yml` 负责：推送 `v<版本>` 标签，或者推到 main 时 `VERSION` 的版本还没有 Release（标签 `v<版本>` 打在那个提交上，所以 PR 里改了版本号，合并就会发布）。它调用 desktop-release.yml 和 mobile.yml 打包，最后建一个 Release「Agent Teams <版本>」并标为 Latest，上传桌面的 dmg、zip、exe、blockmap、`latest.yml` / `latest-mac.yml`，以及安卓的 `agent-teams-android-<版本>.apk` 和 `latest-android.json`；iOS 同时上传 TestFlight。Actions 页手动 Run workflow 可以重新上传已有 Release 的文件。
 
 发一个新版本：
 
 ```bash
-cd desktop
-npm version 0.2.0 --no-git-tag-version   # 改 package.json 和 package-lock.json 里的版本号
-git commit -am "desktop: 0.2.0"
-git tag desktop-v0.2.0 && git push && git push origin desktop-v0.2.0
+echo 2.1.0 > VERSION
+node scripts/version.mjs set   # 把 VERSION 同步到各 package.json
+git commit -am "release: 2.1.0"
+git tag v2.1.0 && git push && git push origin v2.1.0
 ```
 
-tag 必须和 package.json 的版本号一致（workflow 会检查）。产物文件名不带空格（`agent-teams-<版本>-mac-<arch>.dmg/zip`、`agent-teams-setup-<版本>-x64.exe`）：GitHub 上传时会把空格换成点，`latest*.yml` 里的文件名就对不上了，electron-updater 会下载到 404，所以不要改回 `${productName}`。签名用的 secrets 列在 workflow 文件头部的注释里，都是可选的。
+标签必须和 `VERSION` 一致（workflow 会检查）。产物文件名不带空格（`agent-teams-<版本>-mac-<arch>.dmg/zip`、`agent-teams-setup-<版本>-x64.exe`）：GitHub 上传时会把空格换成点，`latest*.yml` 里的文件名就对不上了，electron-updater 会下载到 404，所以不要改回 `${productName}`。签名用的 secrets 列在 workflow 文件头部的注释里，都是可选的。
 
 ## 自动更新
 
 - 用 electron-updater，更新源是 GitHub Releases（touwaeriol/agent-teams），配置在 electron-builder.config.cjs 的 `publish`，打包时写进 App 里的 app-update.yml。
 - 只在打包后的正式版本里检查：启动时检查一次，有新版就在后台下载，退出 App 时安装，并弹系统通知。菜单里也有“检查更新…”。开发模式（`npm start`）不检查；环境变量 `AGENT_TEAMS_NO_UPDATE=1` 也可以关掉。
-- electron-updater 取的是仓库的 **Latest release**。这个仓库目前只有桌面端在发 Release；以后如果别的东西也要发 Release，要么标成 pre-release / 不设为 latest，要么把桌面端的发布挪到单独的公开仓库（改 `publish` 的 `repo`）。
+- electron-updater 取的是仓库的 **Latest release**（不按标签前缀过滤），所以只有 release.yml 发的 `v<版本>` Release 可以标成 Latest，它里面必须有 `latest*.yml`；以后别的东西要发 Release，要标成 pre-release 或 `--latest=false`。老的 `desktop-v*` 客户端（如 0.2.7）也是这样升级到 `v<版本>` 的。
 - 没签名的 Mac 版不能自动更新，见上文。检查失败只写日志，不影响使用。

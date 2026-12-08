@@ -1,0 +1,96 @@
+# Release of all clients: one version (the repo's VERSION file), one tag v<version>, one GitHub Release.
+#
+#   - A tag v<version> (equal to VERSION), or a push to main whose VERSION has no release yet (the tag
+#     v<version> is then created on that commit, so merging a version bump publishes it).
+#   - Run workflow on the Actions page: the same, and it also re-uploads the files of an existing
+#     release (gh release upload --clobber), e.g. after a failed or replaced build.
+#   Release: edit VERSION, `node scripts/version.mjs set`, commit, `git tag v2.1.0 && git push && git push origin v2.1.0`.
+#
+# It calls desktop-release.yml (Mac / Windows installers, latest*.yml) and mobile.yml (TestFlight, signed
+# Android APK + latest-android.json), which only build and upload artifacts, then publishes them all as
+# the release "Agent Teams <version>" marked Latest: the desktop app's electron-updater reads the
+# repo's Latest release, and the Android app reads latest-android.json from it. Their secrets are
+# listed in those two files (passed on with secrets: inherit).
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A tag pushed on main's head and that main push share the commit: the second run waits, then skips.
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: namespace-profile-linux-amd64
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: VERSION
+          sparse-checkout-cone-mode: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat VERSION)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* ]] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match VERSION $version"; exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v$version is already released"; echo "release=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: gate
+    if: needs.gate.outputs.release == 'true'
+    uses: ./.github/workflows/desktop-release.yml
+    secrets: inherit
+
+  mobile:
+    needs: gate
+    if: needs.gate.outputs.release == 'true'
+    uses: ./.github/workflows/mobile.yml
+    secrets: inherit
+
+  publish:
+    needs: [gate, desktop, mobile]
+    runs-on: namespace-profile-linux-amd64
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: agent-teams-android-${{ needs.gate.outputs.version }}
+          path: dist
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          ls -la dist
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Agent Teams $VERSION" --generate-notes --latest
+          fi
