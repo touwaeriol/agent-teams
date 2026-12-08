@@ -38,6 +38,8 @@ export interface NativeHost {
   onNotificationOpen?: (cb: (url: string) => void) => () => void;
   /** Takes back a delivered notification and / or sets the app icon badge. */
   syncNotifications?: (opts: { dismissTag?: string; badge?: number }) => Promise<void>;
+  /** Tells the shell this bundled web build's version (APP_VERSION), shown on its 更新与版本 page. */
+  setWebVersion?: (version: string) => void;
   /** Android: a newer release the shell found (at start, then every 6 hours); returns the unsubscribe. */
   onUpdateAvailable?: (cb: (update: { version: string }) => void) => () => void;
 }

@@ -437,6 +437,7 @@
   // system installer. The SPA hears of a new version from onUpdateAvailable: at start and every 6 hours.
   var updater = plugins.AgentTeamsUpdate;
   var SETTINGS_KEY = "agentTeams.settings";
+  var WEB_VERSION_KEY = "agentTeams.webVersion";
   var UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
   var UNITS = ["B", "KB", "MB", "GB"];
   var updateStatus = { state: "idle" };
@@ -541,8 +542,23 @@
       .catch(quiet);
   }
 
+  /** The bundled SPA reports its version (web/src/lib/appVersion.ts) for the settings page, which cannot read it. */
+  function setWebVersion(version) {
+    try {
+      if (typeof version === "string" && version) localStorage.setItem(WEB_VERSION_KEY, version);
+    } catch (e) {
+      // ignore
+    }
+  }
+
   function getInfo() {
-    var base = { version: BUILD.version, webVersion: BUILD.web };
+    var web = null;
+    try {
+      web = localStorage.getItem(WEB_VERSION_KEY);
+    } catch (e) {
+      // ignore
+    }
+    var base = web ? { version: BUILD.version, webVersion: web } : { version: BUILD.version };
     if (!updater) return Promise.resolve(Object.assign(base, { updates: "store" }));
     return Promise.resolve(updater.status()).then(
       function (s) {
@@ -621,6 +637,7 @@
       return server() ? "/" : "/connect.html";
     },
     getInfo: getInfo,
+    setWebVersion: setWebVersion,
     setTheme: setTheme,
     haptic: haptic,
     display: display,

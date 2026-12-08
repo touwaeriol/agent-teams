@@ -20,7 +20,7 @@ mobile/
 | --- | --- |
 | 服务器页 | 本地页面在 `capacitor://localhost`（iOS）/ `https://localhost`（安卓）。保存的服务器和客户端设置存在这个来源的 localStorage；`/healthz` 用 Capacitor 自带的原生 CapacitorHttp 请求（不受 CORS 限制，没有全局打开它的 fetch 替换，站点自己的请求不受影响）。 |
 | 打开站点 | `location.replace(<服务器>/)`。启动时如果有保存的服务器且地址里没有 `?switch=1`，直接跳过去。 |
-| 更换服务器 | 站点里的“更换服务器”跳到 `<Capacitor 来源>/index.html?switch=1`，“更新与版本”跳到 `settings.html`（版本号、内置网页构建号，安卓还有检查更新）；离线页同理。 |
+| 更换服务器 | 站点里的“更换服务器”跳到 `<Capacitor 来源>/index.html?switch=1`，“更新与版本”跳到 `settings.html`（版本号、内置网页版本号，安卓还有检查更新）；离线页同理。 |
 | 更新 | iOS 只通过 App Store / TestFlight 发布，客户端设置只显示版本号（build-info.js）。安卓不上商店，App 内自己更新，见下一节。 |
 | 离线 | 站点加载失败时 Capacitor 显示 `offline.html`（errorPath），重试回到保存的服务器，网络恢复自动重试。 |
 | 语音 | 安卓 RECORD_AUDIO（Capacitor 在 WebView 请求麦克风时弹系统授权），iOS NSMicrophoneUsageDescription。 |

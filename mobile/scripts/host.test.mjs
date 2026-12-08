@@ -35,7 +35,7 @@ function load(plugins, store = {}, { platform = "android", pathname = "/index.ht
     innerHeight: 900,
     Capacitor: { Plugins: plugins, getPlatform: () => platform },
     AgentTeamsServers: { normalizeState: (s) => ({ server: (s && s.server) || null }) },
-    AgentTeamsBuild: { version: "1.2.3", web: "mabc · 2026-12-08" },
+    AgentTeamsBuild: { version: "1.2.3" },
   });
   const replaced = [];
   const events = [];
@@ -419,16 +419,19 @@ const NEWER = { version: "2.1.0", versionCode: 2001000, current: { version: "2.0
 const SAME = { version: "2.0.0", versionCode: 2000000, current: { version: "2.0.0", versionCode: 2000000 }, available: false };
 
 test("iOS (no update plugin): updates come from the store and the update methods are absent", async () => {
-  const { host } = load({}, {}, { platform: "ios" });
-  assert.deepEqual(plain(await host.getInfo()), { version: "1.2.3", webVersion: "mabc · 2026-12-08", updates: "store" });
+  const store = {};
+  assert.deepEqual(plain(await load({}, store, { platform: "ios" }).host.getInfo()), { version: "1.2.3", updates: "store" }, "the SPA has not reported its version yet");
+  load({}, store, { platform: "ios" }).host.setWebVersion("2.1.0");
+  const { host } = load({}, store, { platform: "ios", pathname: "/settings.html" });
+  assert.deepEqual(plain(await host.getInfo()), { version: "1.2.3", webVersion: "2.1.0", updates: "store" }, "the settings page shows the SPA's version");
   assert.equal(host.checkForUpdates, undefined);
   assert.equal(host.onUpdateAvailable, undefined);
 });
 
 test("Android: getInfo says android with the download status; 检查更新 reports latest or starts the download", async () => {
   const AgentTeamsUpdate = updater(SAME);
-  const { host } = load({ AgentTeamsUpdate }, {}, { pathname: "/settings.html" });
-  assert.deepEqual(plain(await host.getInfo()), { version: "1.2.3", webVersion: "mabc · 2026-12-08", updates: "android", status: { state: "idle" } });
+  const { host } = load({ AgentTeamsUpdate }, { "agentTeams.webVersion": "2.1.0" }, { pathname: "/settings.html" });
+  assert.deepEqual(plain(await host.getInfo()), { version: "1.2.3", webVersion: "2.1.0", updates: "android", status: { state: "idle" } });
   assert.deepEqual(plain(await host.checkForUpdates()), { state: "latest", version: "2.0.0" });
   assert.deepEqual(AgentTeamsUpdate.calls, [["status"], ["check"]], "the settings page does not check in the background");
 

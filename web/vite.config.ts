@@ -3,7 +3,6 @@ import vue from "@vitejs/plugin-vue";
 import vueJsx from "@vitejs/plugin-vue-jsx";
 import { existsSync } from "node:fs";
 import Components, { type ComponentResolver } from "unplugin-vue-components/vite";
-import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
 /**
@@ -28,11 +27,6 @@ const elementPlus: ComponentResolver = {
   },
 };
 
-// Each build gets its own id: the query cache on disk (api/persistCache.ts) of another build is dropped. dist/build.json
-// carries it with the build time, so the mobile app's 更新与版本 can show which web build it bundles (mobile/scripts/build-www.mjs).
-const BUILD_ID = process.env.BUILD_ID || Date.now().toString(36);
-const buildJson: Plugin = { name: "build-json", generateBundle() { this.emitFile({ type: "asset", fileName: "build.json", source: JSON.stringify({ build: BUILD_ID, builtAt: new Date().toISOString() }) }); } };
-
 // `npm run build` writes dist/ (git-ignored); the Go server serves it from WEB_DIR.
 // server/Dockerfile builds it with `vite build --outDir /out/web` (see README.md, "Build").
 export default defineConfig({
@@ -42,10 +36,10 @@ export default defineConfig({
     // <el-*> tags in templates import just that component (tree-shaken); the full Element Plus
     // stylesheet is loaded once in main.ts so the theme overrides in styles/element.css apply.
     Components({ resolvers: [elementPlus], dts: path.resolve(__dirname, "src/components.d.ts"), dirs: [] }),
-    buildJson,
   ],
   resolve: { alias: { "@": path.resolve(__dirname, "src") } },
-  define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
+  // Each build gets its own id: the query cache on disk (api/persistCache.ts) of another build is dropped.
+  define: { __BUILD_ID__: JSON.stringify(process.env.BUILD_ID || Date.now().toString(36)) },
   build: {
     outDir: path.resolve(__dirname, "dist"),
     emptyOutDir: true,
