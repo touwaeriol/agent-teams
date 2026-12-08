@@ -4,9 +4,14 @@
 #     change to the shell is known to compile.
 #   - Called by release.yml (a v<version> tag, or a push to main whose VERSION has no release yet), or Run
 #     workflow on the Actions page: the iOS app is archived, signed for the App Store and uploaded to
-#     TestFlight. The build number is this workflow's run number, so every upload is a new build of
-#     that version. The Android release APK is signed with the fixed release key and uploaded as the
-#     artifact agent-teams-android-<version> next to latest-android.json (read by the app's update
+#     TestFlight once per edition in ios_editions (mobile/editions.json: global = Agent Teams, cn = the
+#     China mainland App Store's AgentTeams, a separate app that only connects to self-hosted servers).
+#     Each edition rewrites the checkout with scripts/apply-edition.mjs (Bundle ID, display name) and
+#     fetches its own profile. The build number is this workflow's run number, so every upload is a
+#     new build of that version, the same for both editions. To upload only the China edition again:
+#     Run workflow with ios_editions ["cn"] (the Android APK is built again too, as an artifact only).
+#     The Android release APK is signed with the fixed release key and uploaded as the artifact
+#     agent-teams-android-<version> next to latest-android.json (read by the app's update
 #     check); release.yml attaches both to the GitHub Release v<version>. Its versionCode comes from
 #     VERSION alone, major*1000000 + minor*1000 + patch (2.1.0 → 2001000), so it does not depend on
 #     which workflow builds it.
@@ -31,11 +36,19 @@ on:
     branches: [main]   # automatic builds on main only; other branches via Run workflow
     paths: ['mobile/**', 'clients/**', '.github/workflows/mobile.yml']
   workflow_dispatch:
+    inputs:
+      ios_editions:
+        description: 'iOS editions to upload to TestFlight, a JSON array of mobile/editions.json names'
+        type: string
+        default: '["global","cn"]'
   workflow_call:   # release.yml: TestFlight + signed APK for the release
     inputs:
       release:
         type: boolean
         default: true
+      ios_editions:
+        type: string
+        default: '["global","cn"]'
 
 permissions:
   contents: read
@@ -103,10 +116,16 @@ jobs:
         working-directory: mobile/ios/App
 
   testflight:
+    name: testflight (${{ matrix.edition }})
     if: inputs.release || github.event_name == 'workflow_dispatch'
     runs-on: namespace-profile-macos-arm64
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: ${{ fromJSON(inputs.ios_editions || '["global","cn"]') }}
     env:
+      AGENT_TEAMS_EDITION: ${{ matrix.edition }}   # build-www.mjs, apply-edition.mjs, fetch-ios-profile.mjs
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
       ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
@@ -127,6 +146,7 @@ jobs:
         run: npm ci --no-audit --no-fund && npm run build
       - run: npm ci
       - run: npm test
+      - run: node scripts/apply-edition.mjs "$AGENT_TEAMS_EDITION"
       - run: npm run sync -- ios
       - name: Signing keychain, profile and API key
         env:
@@ -179,6 +199,7 @@ jobs:
         working-directory: mobile/ios/App
         run: |
           plist="$RUNNER_TEMP/ExportOptions.plist"
+          app_id=$(node ../../scripts/edition.mjs appId)
           /usr/libexec/PlistBuddy \
             -c 'Add :method string app-store-connect' \
             -c 'Add :destination string upload' \
@@ -186,14 +207,14 @@ jobs:
             -c 'Add :signingStyle string manual' \
             -c 'Add :signingCertificate string Apple Distribution' \
             -c 'Add :provisioningProfiles dict' \
-            -c "Add :provisioningProfiles:ai.prophey.agentteams string $PROFILE_NAME" \
+            -c "Add :provisioningProfiles:$app_id string $PROFILE_NAME" \
             -c 'Add :manageAppVersionAndBuildNumber bool false' \
             "$plist"
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
             -exportOptionsPlist "$plist" -exportPath "$RUNNER_TEMP/export" \
             -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_API_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_API_ISSUER_ID"
-          echo "Uploaded $(cat ../../../VERSION) ($GITHUB_RUN_NUMBER); it shows in TestFlight once App Store Connect has processed it." >> "$GITHUB_STEP_SUMMARY"
+          echo "Uploaded $AGENT_TEAMS_EDITION ($app_id) $(cat ../../../VERSION) ($GITHUB_RUN_NUMBER); it shows in TestFlight once App Store Connect has processed it." >> "$GITHUB_STEP_SUMMARY"
       - name: Remove keychain and key
         if: always()
         run: |
