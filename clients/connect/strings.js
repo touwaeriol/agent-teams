@@ -57,6 +57,7 @@
       updateReadyInstall: "新版本 {version} 已下载并校验好，点“立即安装”交给系统安装。",
       webVersion: "内置网页 {version}",
       installPermissionNeeded: "需要允许“安装未知应用”才能更新。再点“立即安装”，在系统设置里为 Agent Teams 打开这个权限。",
+      privacyPolicy: "隐私政策",
     },
     en: {
       connectTitle: "Connect to Agent Teams",
@@ -112,6 +113,7 @@
       updateReadyInstall: "Version {version} is downloaded and verified. Tap Install now to hand it to the system installer.",
       webVersion: "bundled web {version}",
       installPermissionNeeded: "Updating needs permission to install unknown apps. Tap Install now again and allow it for Agent Teams in system settings.",
+      privacyPolicy: "Privacy Policy",
     },
     ko: {
       connectTitle: "Agent Teams에 연결",
@@ -167,6 +169,7 @@
       updateReadyInstall: "새 버전 {version}을(를) 내려받고 검증했습니다. 지금 설치를 누르면 시스템 설치 프로그램이 열립니다.",
       webVersion: "내장 웹 {version}",
       installPermissionNeeded: "업데이트하려면 '출처를 알 수 없는 앱 설치'를 허용해야 합니다. 지금 설치를 다시 누르고 시스템 설정에서 Agent Teams에 이 권한을 허용하세요.",
+      privacyPolicy: "개인정보 처리방침",
     },
     ja: {
       connectTitle: "Agent Teams に接続",
@@ -222,6 +225,7 @@
       updateReadyInstall: "新しいバージョン {version} のダウンロードと検証が完了しました。「今すぐインストール」でシステムのインストーラーを開きます。",
       webVersion: "内蔵 Web {version}",
       installPermissionNeeded: "アップデートには「不明なアプリのインストール」の許可が必要です。もう一度「今すぐインストール」を押し、システム設定で Agent Teams に許可してください。",
+      privacyPolicy: "プライバシーポリシー",
     },
   };
 

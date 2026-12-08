@@ -1,0 +1,4 @@
+/* 権限の説明（Info.plist および他言語の InfoPlist.strings と一致させる）。 */
+"NSCameraUsageDescription" = "Agent Teams は写真を撮影して添付するためにカメラを使用します。";
+"NSPhotoLibraryUsageDescription" = "Agent Teams は添付する写真を選択するためにフォトライブラリにアクセスします。";
+"NSMicrophoneUsageDescription" = "Agent Teams は音声入力のためにマイクを使用します。";
