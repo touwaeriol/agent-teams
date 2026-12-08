@@ -50,6 +50,9 @@ type ThreadRequest struct {
 	// Attachments are attachment ids of the project going with a session's first message
 	// (Solo only; checked by the caller: ready, of the project).
 	Attachments []string
+	// Lead is the agent and model of the lead's first session (open_thread lead_agent / lead_model,
+	// #143); ErrAgentNotInRole when the lead role has no such agent.
+	Lead AgentChoice
 }
 
 // OpenThread creates a thread (queued), its employees, then starts queued threads within the limit.
@@ -104,6 +107,9 @@ func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req Thread
 	if _, err := core.InstantiateThread(ctx, tx, t, o.hairFor); err != nil {
 		return t, err
 	}
+	if err := o.pinLead(ctx, tx, t, req.Lead); err != nil {
+		return t, err
+	}
 	if req.Solo != nil && (req.SoloMode != "" || req.SoloEffort != "") {
 		if err := tx.Gorm(ctx).Table("at_employees").Where("thread_id = ? AND tier = 'lead'", t.ID).
 			Updates(map[string]any{"session_mode": req.SoloMode, "session_effort": req.SoloEffort}).Error; err != nil {
@@ -111,6 +117,18 @@ func (o *Orchestrator) OpenThreadTx(ctx context.Context, tx *core.Tx, req Thread
 		}
 	}
 	return t, tx.EmitThread(ctx, t.ID)
+}
+
+// pinLead gives the new thread's lead the agent and model chosen for its first session.
+func (o *Orchestrator) pinLead(ctx context.Context, tx *core.Tx, t core.Thread, c AgentChoice) error {
+	if !c.Set() {
+		return nil
+	}
+	lead, err := core.Lead(ctx, tx, t.ID)
+	if err != nil {
+		return err
+	}
+	return PinNew(ctx, tx, lead, c)
 }
 
 // focusThread records open_thread's repositories and explicit bases and names them in the brief.

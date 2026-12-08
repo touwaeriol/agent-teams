@@ -17,7 +17,7 @@ import (
 //	switched lead/coord: switched model (e.Model) → the pinned agent's model → project → builtin
 //
 // The coordinator and leads follow their role and the project (LeadTier) until the user switches
-// them (a pin, #143): then the switch beats the project setting, its model ('' = the agent's)
+// them (a pin, #143): then the switch beats the project setting, its model (empty: the agent's)
 // only once the switch took (SwitchPending: e.Model belongs to the new runtime). A session's
 // employee (a lead with Spec.Solo) goes the member's way: the model its user switched to in the
 // session (e.Model) comes first. A Codex employee never falls through to a Claude id: its
@@ -30,8 +30,8 @@ func Model(e Employee, p store.Project) string {
 func modelSteps(e Employee, p store.Project) []string {
 	if LeadTier(e.Tier) && !e.Spec.Solo && e.PinAgent != nil {
 		return []string{
-			pinModel(e),             // 1. the model of the switch ('' = the pinned agent's)
-			e.AgentModel(),          // 2. the pinned agent's model
+			pinModel(e),                     // 1. the model of the switch ('' = the pinned agent's)
+			e.AgentModel(),                  // 2. the pinned agent's model
 			runnable(e, projectModel(e, p)), // 3. the project override (coordinator_model only on a runtime that runs it)
 			BuiltinModel(e.Runtime),         // 4. built in
 		}

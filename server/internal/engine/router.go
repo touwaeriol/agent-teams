@@ -48,6 +48,8 @@ func (r *router) Handle(ctx context.Context, node store.Node, typ string, body a
 		return r.compacted(ctx, node.ID, m)
 	case *protocol.SessionExported:
 		return e.Orch.HandleExported(ctx, node, m)
+	case *protocol.SessionTranscribed:
+		return e.Orch.HandleTranscribed(ctx, node, m)
 	case *protocol.SessionDigest:
 		return core.SetSessionDigest(ctx, e.Core.Pool, string(m.SessionID), strings.ToValidUTF8(m.Digest, ""))
 	case *protocol.SessionEvent:
@@ -389,7 +391,14 @@ func (r *router) turnEnded(ctx context.Context, tx *core.Tx, sc core.SessionCont
 			return err
 		}
 	}
-	return r.e.Approvals.ExpireDetached(ctx, tx, sc.Employee)
+	if err := r.e.Approvals.ExpireDetached(ctx, tx, sc.Employee); err != nil {
+		return err
+	}
+	if !sc.Employee.SwitchPending() {
+		return nil
+	}
+	// A switch to another runtime waited for this turn to end (#143).
+	return r.e.Orch.SwitchAfterTurn(ctx, tx, sc.Employee.ID, sc.Session.ID)
 }
 
 // runTurnEnded hands a run session's ended turn to the run engine.

@@ -90,7 +90,7 @@ func (e Employee) SwitchPending() bool {
 	return e.PinAgent != nil && e.PinAgent.Session == "" && runtimes.Of(e.PinAgent.Runtime).ID != runtimes.Of(e.Runtime).ID
 }
 
-// SetPin stores the employee's pin (nil clears it) and the model it runs with ('' = the agent's).
+// SetPin stores the employee's pin (nil clears it) and the model it runs with (empty: the agent's).
 func SetPin(ctx context.Context, tx *Tx, employeeID string, pin *AgentPin, model string) error {
 	return tx.Gorm(ctx).Table("at_employees").Where("id = ?", employeeID).
 		Updates(map[string]any{"pin_agent": pin, "model": model}).Error

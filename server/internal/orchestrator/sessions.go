@@ -854,7 +854,9 @@ func (o *Orchestrator) moveResume(ctx context.Context, tx *core.Tx, e core.Emplo
 	}
 	recap := o.recapOf
 	if e.PinAgent != nil && e.PinAgent.From != nil && runtime != e.Runtime {
-		recap = func(ctx context.Context, tx *core.Tx, e core.Employee) (string, error) { return o.switchHead(ctx, tx, e, nil) }
+		recap = func(ctx context.Context, tx *core.Tx, e core.Employee) (string, error) {
+			return o.switchHead(ctx, tx, e, nil)
+		}
 	}
 	summary, err := recap(ctx, tx, e)
 	if err != nil {

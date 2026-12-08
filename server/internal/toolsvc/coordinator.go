@@ -24,8 +24,8 @@ func (s *Service) openThread(ctx context.Context, tx *core.Tx, c *call) (Result,
 	}
 	t, err := s.orch.OpenThreadTx(ctx, tx, orchestrator.ThreadRequest{UserID: owner, ProjectID: c.emp().ProjectID,
 		Title: strings.TrimSpace(in.Title), Brief: in.Brief, OnlyRoles: in.Roles, Repos: focusOf(in.Repos), OpenedBy: "coordinator",
-		SourceMessageID: source})
-	if errors.Is(err, orchestrator.ErrUnknownRepo) {
+		SourceMessageID: source, Lead: orchestrator.AgentChoice{Agent: deref(in.LeadAgent), Model: deref(in.LeadModel)}})
+	if errors.Is(err, orchestrator.ErrUnknownRepo) || errors.Is(err, orchestrator.ErrAgentNotInRole) {
 		return Result{}, refuse("%s", err.Error())
 	}
 	if err != nil {

@@ -26,13 +26,14 @@ var terminal = map[string]bool{
 }
 
 type refs struct {
-	SessionID  *string `json:"session_id"`
-	JobID      *string `json:"job_id"`
-	OpenGen    *int    `json:"open_gen"`
-	ExportID   *string `json:"export_id"`
-	ApprovalID *string `json:"approval_id"`
-	MsgID      *string `json:"msg_id"`
-	CompactID  *string `json:"compact_id"`
+	SessionID    *string `json:"session_id"`
+	JobID        *string `json:"job_id"`
+	OpenGen      *int    `json:"open_gen"`
+	ExportID     *string `json:"export_id"`
+	TranscriptID *string `json:"transcript_id"`
+	ApprovalID   *string `json:"approval_id"`
+	MsgID        *string `json:"msg_id"`
+	CompactID    *string `json:"compact_id"`
 }
 
 type verdict int
@@ -68,6 +69,10 @@ func (g *Gateway) check(ctx context.Context, node store.Node, typ string, r refs
 	if typ == protocol.TypeSessionExported {
 		// About a session the console already closed (it is being moved): the export must be this node's.
 		return g.checkExport(ctx, node, deref(r.ExportID), deref(r.SessionID))
+	}
+	if typ == protocol.TypeSessionTranscribed {
+		// About a session closed for a model switch: the transcript must be one asked of this node.
+		return g.checkTranscript(ctx, node, deref(r.TranscriptID))
 	}
 	if typ == protocol.TypeApprovalCancel || typ == protocol.TypeApprovalAck {
 		// session_id is optional here: the card's own session decides (#55 N3).
@@ -202,6 +207,19 @@ func (g *Gateway) checkExport(ctx context.Context, node store.Node, exportID, se
 	}
 	if n == 0 {
 		return rejected, "unknown_session", nil
+	}
+	return allowed, "", nil
+}
+
+// checkTranscript: session.transcribed answers a session.transcript a switch still waits for from
+// this node; a late answer (the switch went on with the recap) is dropped quietly.
+func (g *Gateway) checkTranscript(ctx context.Context, node store.Node, id string) (verdict, string, error) {
+	_, err := core.TranscriptHolder(ctx, g.core.Pool, id, node.ID)
+	switch {
+	case err == core.ErrNotFound:
+		return dropped, "", nil
+	case err != nil:
+		return rejected, "", err
 	}
 	return allowed, "", nil
 }

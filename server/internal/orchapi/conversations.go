@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/touwaeriol/agent-teams/server/internal/composer"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/httpapi"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
@@ -264,7 +265,9 @@ type forwardInput struct {
 
 // ForwardNewThread opens a thread for forwarded messages.
 type ForwardNewThread struct {
-	Title string `json:"title,omitempty" maxLength:"200" doc:"Default: the first forwarded line"`
+	Title     string `json:"title,omitempty" maxLength:"200" doc:"Default: the first forwarded line"`
+	LeadAgent string `json:"lead_agent,omitempty" maxLength:"32" doc:"Agent of the lead's first session: an agent of the lead role (its id, or a runtime), disabled ones included; default: normal scheduling. Not in the role: 422 agent_not_in_role"`
+	LeadModel string `json:"lead_model,omitempty" maxLength:"100" doc:"Model of the lead's first session; default: the agent's"`
 }
 
 // ForwardView is what POST /api/conversations/{cid}/forward did.
@@ -297,7 +300,11 @@ func (a *API) forward(ctx context.Context, in *forwardInput) (*forwardOutput, er
 	req := orchestrator.ForwardRequest{UserID: u.ID, ProjectID: deref(c.ProjectID), MessageIDs: in.Body.MessageIDs,
 		ThreadNo: in.Body.ThreadNo, Note: in.Body.Note, By: "user"}
 	if in.Body.NewThread != nil {
-		req.NewTitle = in.Body.NewThread.Title
+		nt := in.Body.NewThread
+		if nt.LeadModel != "" && !composer.ValidModel(nt.LeadModel) {
+			return nil, httpapi.Invalid("new_thread.lead_model", composer.ModelFormatProblem)
+		}
+		req.NewTitle, req.NewLead = nt.Title, orchestrator.AgentChoice{Agent: nt.LeadAgent, Model: nt.LeadModel}
 	}
 	v, err := idempotent(ctx, a, u.ID, "forward:"+c.ID, in.IdempotencyKey, func() (ForwardView, error) {
 		return a.runForward(ctx, req)
