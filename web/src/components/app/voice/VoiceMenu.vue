@@ -74,7 +74,7 @@ const label = "px-2.5 pb-1 pt-1.5 text-xs text-muted-foreground";
 </script>
 
 <template>
-  <div class="flex w-full flex-col text-sm" data-testid="voice-menu">
+  <div class="flex w-full flex-col text-sm" data-testid="voice-menu" data-voice-control>
     <template v-if="view === 'main'">
       <span :class="label">{{ $t("麦克风") }}</span>
       <div role="radiogroup" :aria-label="$t('麦克风')" class="scroll-thin flex max-h-[240px] flex-col overflow-y-auto">

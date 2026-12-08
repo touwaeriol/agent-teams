@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { $t } from "@/i18n";
 /** One question of an open AskCard: lettered options (推荐, descriptions) and a free 其他 line. */
-import { Check } from "lucide-vue-next";
+import { Check, Mic } from "lucide-vue-next";
+import { ref } from "vue";
 import type { AskChoice, AskItem } from "@/api/views";
 import { letter } from "@/lib/ask";
 import { cn } from "@/lib/utils";
+import { useVoiceTarget } from "../voice/useVoiceTarget";
 import LetterBadge from "./LetterBadge.vue";
 
-defineProps<{ item: AskItem; choice: AskChoice; busy: boolean; who?: string }>();
+const props = defineProps<{ item: AskItem; choice: AskChoice; busy: boolean; who?: string }>();
 const emit = defineEmits<{ pick: [label: string]; other: [text: string]; submit: [] }>();
+// The composer's mic writes into 其他 while the cursor is (or just was) in it.
+const otherEl = ref<HTMLInputElement | null>(null);
+const { listening } = useVoiceTarget(otherEl, () => props.choice.other ?? "", (v) => emit("other", v));
 </script>
 
 <template>
@@ -39,16 +44,22 @@ const emit = defineEmits<{ pick: [label: string]; other: [text: string]; submit:
       </span>
       <Check v-if="choice.selected.includes(o.label)" aria-hidden="true" class="mt-1.5 size-4 shrink-0 text-[#5E5B54]" :stroke-width="2" />
     </button>
-    <label :class="cn('flex items-center gap-3 rounded-xl px-3 py-2', choice.other ? 'bg-[#F1EFEA]' : '')">
+    <label
+      :class="cn('flex items-center gap-3 rounded-xl px-3 py-2 transition-shadow', choice.other ? 'bg-[#F1EFEA]' : '', listening && 'bg-[#2F6FDB]/5 ring-2 ring-[#2F6FDB]/50')"
+      :data-listening="listening || undefined"
+    >
       <LetterBadge>{{ letter(item.options.length) }}</LetterBadge>
       <input
+        ref="otherEl"
         :value="choice.other ?? ''"
+        :readonly="listening"
         :placeholder="$t('其他（自己写）')"
         :aria-label="$t('其他回答：{question}', { question: item.question })"
         class="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/80"
         @input="emit('other', ($event.target as HTMLInputElement).value)"
-        @keydown.enter="!$event.isComposing && emit('submit')"
+        @keydown.enter="!$event.isComposing && !listening && emit('submit')"
       />
+      <Mic v-if="listening" :aria-label="$t('语音正在输入到这里')" class="size-4 shrink-0 text-[#2F6FDB] motion-on:animate-pulse" :stroke-width="2.1" data-testid="ask-other-voice" />
     </label>
   </fieldset>
 </template>
