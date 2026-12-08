@@ -80,10 +80,14 @@ export function useVoiceInput(text: Ref<string>, field: Ref<Field | null>, makeD
   let target: VoiceTarget | null = null;
 
   const caretAt = (el: Field | null | undefined, caret: number) => void nextTick(() => el?.setSelectionRange(caret, caret));
+  // An unfocused field (the mic took focus, always on phones) doesn't scroll to its caret: scroll
+  // to where it is, estimated by its share of the text (centred; the browser clamps at the ends).
+  const showCaret = (el: Field, caret: number) =>
+    void nextTick(() => (el.scrollLeft = (el.scrollWidth * caret) / Math.max(1, el.value.length) - el.clientWidth / 2));
 
   function render(t: Transcript) {
     // Another field has no grey overlay: its partial text goes straight into the value.
-    if (target) return (target.set(t.value), caretAt(target.el, t.caret));
+    if (target) return (target.set(t.value), caretAt(target.el, t.caret), showCaret(target.el, t.caret));
     text.value = t.value;
     parts.value = t.pending ? t.parts : null;
     caretAt(field.value, t.caret);

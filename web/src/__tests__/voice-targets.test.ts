@@ -225,6 +225,24 @@ describe("composer mic writing into a card's 其他 line", () => {
     expect(r.choices.value).toMatchObject([{ other: undefined }, { other: "abc def" }]);
   });
 
+  it("scrolls an unfocused 其他 line to the spoken text (jsdom has no layout: sizes stubbed)", async () => {
+    const r = await rig(["很长的一段已经打好的文字"]);
+    const [first] = r.inputs();
+    let left = 0;
+    Object.defineProperties(first, {
+      scrollWidth: { get: () => 1000 },
+      clientWidth: { get: () => 200 },
+      scrollLeft: { get: () => left, set: (v: number) => (left = Math.max(0, Math.min(v, 1000 - 200))) },
+    });
+    first.focus();
+    first.setSelectionRange(first.value.length, first.value.length);
+    await r.clickMic();
+    first.blur(); // a touch on the mic leaves no field focused
+    r.say("i1", "继续说的话");
+    await r.settle();
+    expect(left).toBe(800); // the end of the text is in view
+  });
+
   it("after the user clicks into the main box the mic writes there again", async () => {
     const r = await rig([""]);
     const [first] = r.inputs();
