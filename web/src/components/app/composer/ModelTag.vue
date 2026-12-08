@@ -6,7 +6,7 @@
  * runtime gets the whole transcript), with 本轮结束后 / 立即 while the employee is mid-turn. A pick
  * lasts (the coordinator's is the project setting, a lead's stays on the thread) and the chip shows
  * it as soon as the PUT returns. The chip shows the agent, model and effort, a switch being sent,
- * one waiting for the turn, or no node. Hidden until the conversation's model is loaded.
+ * one waiting for the turn, one handing off (the old record being read), or no node. Hidden until the conversation's model is loaded.
  */
 import { AlertTriangle, ArrowRight, ChevronDown, Clock, Loader2, Pin } from "lucide-vue-next";
 import { useQueryClient } from "@tanstack/vue-query";
@@ -42,11 +42,12 @@ const narrow = useIsMobile();
 const open = ref(false);
 const sent = ref<SwitchBody | null>(null);
 const chip = computed(() => (state.value?.runtime ? chipOf(state.value, sent.value) : null));
-const ICONS: Partial<Record<ChipKind, unknown>> = { pinned: Pin, sending: Loader2, after_turn: Clock, no_node: AlertTriangle };
+const ICONS: Partial<Record<ChipKind, unknown>> = { pinned: Pin, sending: Loader2, handing_off: Loader2, after_turn: Clock, no_node: AlertTriangle };
 const TONES: Record<ChipKind, string> = {
   default: "bg-raised text-muted-foreground hover:text-foreground",
   pinned: "border-[#D6D3CC] bg-panel text-foreground",
   sending: "bg-raised text-muted-foreground",
+  handing_off: "bg-raised text-muted-foreground",
   after_turn: "bg-[#FEF3C7] text-[#B45309]",
   no_node: "bg-[#FEF3C7] text-[#B45309]",
 };
@@ -95,7 +96,7 @@ const chipClass = "inline-flex h-6 max-w-[16rem] shrink-0 items-center gap-1 rou
     <el-popover v-if="!narrow" v-model:visible="open" trigger="click" placement="top-start" :width="350" popper-class="at-session-menu !p-1.5">
       <template #reference>
         <button type="button" :class="cn(chipClass, TONES[chip.kind])" data-testid="composer-model" :data-state="chip.kind" :title="chip.tip" :aria-label="chip.tip" aria-haspopup="menu" :aria-expanded="open">
-          <component :is="ICONS[chip.kind]" v-if="ICONS[chip.kind]" :class="cn('size-3 shrink-0', chip.kind === 'sending' && 'animate-spin')" />
+          <component :is="ICONS[chip.kind]" v-if="ICONS[chip.kind]" :class="cn('size-3 shrink-0', (chip.kind === 'sending' || chip.kind === 'handing_off') && 'animate-spin')" />
           <span class="truncate">{{ chip.text }}</span>
           <ChevronDown class="size-3 shrink-0" />
         </button>
@@ -104,7 +105,7 @@ const chipClass = "inline-flex h-6 max-w-[16rem] shrink-0 items-center gap-1 rou
     </el-popover>
     <template v-else>
       <button type="button" :class="cn(chipClass, TONES[chip.kind])" data-testid="composer-model" :data-state="chip.kind" :title="chip.tip" :aria-label="chip.tip" @click="open = true">
-        <component :is="ICONS[chip.kind]" v-if="ICONS[chip.kind]" :class="cn('size-3 shrink-0', chip.kind === 'sending' && 'animate-spin')" />
+        <component :is="ICONS[chip.kind]" v-if="ICONS[chip.kind]" :class="cn('size-3 shrink-0', (chip.kind === 'sending' || chip.kind === 'handing_off') && 'animate-spin')" />
         <span class="truncate">{{ chip.text }}</span>
         <ChevronDown class="size-3 shrink-0" />
       </button>

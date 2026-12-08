@@ -25,7 +25,7 @@ type leadModel struct {
 	Effort, Source           string
 	Pinned                   bool
 	Agent                    struct{ ID, Runtime, Model string }
-	SwitchPending            *struct{ Agent, Runtime, Model string } `json:"switch_pending"`
+	SwitchPending            *struct{ Agent, Runtime, Model, Stage string } `json:"switch_pending"`
 	Choices                  []struct {
 		ID, Runtime    string
 		Enabled, Ready bool
@@ -250,7 +250,7 @@ func TestLeadSwitchCrossRuntime(t *testing.T) {
 	tm.b.must(409, "PUT", path, map[string]any{"scope": "lead", "model": "gpt-5.4"}, nil) // still reading
 	var v leadModel
 	tm.b.must(200, "GET", path, nil, &v)
-	if v.SwitchPending == nil || v.SwitchPending.Runtime != "codex" || v.SwitchPending.Model != "gpt-5.5" || v.Model != "claude-role" {
+	if v.SwitchPending == nil || v.SwitchPending.Runtime != "codex" || v.SwitchPending.Model != "gpt-5.5" || v.SwitchPending.Stage != "transcript" || v.Model != "claude-role" {
 		t.Fatalf("pending while reading %+v", v)
 	}
 	tm.say("切换期间的消息")
@@ -333,7 +333,7 @@ func TestLeadSwitchAfterTurn(t *testing.T) {
 	}
 	var v leadModel
 	tm.b.must(200, "GET", path, nil, &v)
-	if v.SwitchPending == nil || v.SwitchPending.Agent != "codex" || v.Agent.ID != "claude" || v.Runtime != "claude" || v.Model != "claude-role" {
+	if v.SwitchPending == nil || v.SwitchPending.Agent != "codex" || v.SwitchPending.Stage != "turn" || v.Agent.ID != "claude" || v.Runtime != "claude" || v.Model != "claude-role" {
 		t.Fatalf("pending %+v", v)
 	}
 	expectNone(t, tm.n, protocol.TypeSessionTranscript, 300*time.Millisecond, nil)

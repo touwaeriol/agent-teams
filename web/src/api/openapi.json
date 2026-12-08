@@ -9833,13 +9833,22 @@
           "since": {
             "format": "date-time",
             "type": "string"
+          },
+          "stage": {
+            "description": "What it waits for: turn (the running turn's end) or transcript (the old session's record, read for the handoff)",
+            "enum": [
+              "turn",
+              "transcript"
+            ],
+            "type": "string"
           }
         },
         "required": [
           "agent",
           "runtime",
           "model",
-          "since"
+          "since",
+          "stage"
         ],
         "type": "object"
       },

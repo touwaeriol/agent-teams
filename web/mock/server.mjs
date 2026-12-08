@@ -62,7 +62,7 @@ function switchFields(cid, tier, runtime, model, p) {
     agent: agent ? { id: agent.id, runtime: agent.runtime, model: agent.model } : null, pinned: Boolean(pin),
     effort: pin?.effort ?? (tier === "lead" ? (p?.lead_pick?.effort ?? "") : (p?.coordinator_pick?.effort ?? "")),
     source: tier === "coordinator" ? "project" : pins[cid] ? "thread" : "auto",
-    switch_pending: w ? { agent: w.agent, runtime: w.runtime, model: w.model, since: w.since } : null, choices,
+    switch_pending: w ? { agent: w.agent, runtime: w.runtime, model: w.model, since: w.since, stage: "turn" } : null, choices,
   };
 }
 /** GET /api/conversations/{cid}/model: the coordinator's or the lead's model (a #143 pick first, then project → role → built in); members as above. */

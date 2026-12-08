@@ -6023,6 +6023,11 @@ export interface components {
             runtime: string;
             /** Format: date-time */
             since: string;
+            /**
+             * @description What it waits for: turn (the running turn's end) or transcript (the old session's record, read for the handoff)
+             * @enum {string}
+             */
+            stage: "turn" | "transcript";
         };
         TaskView: {
             agent: string;

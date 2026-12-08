@@ -15,7 +15,7 @@ const settle = async () => {
   await flushPromises();
 };
 
-type Stub = { working?: boolean; pinned?: boolean; coordinator?: boolean; live?: boolean; how?: string; roles?: { role: string; tier: string }[] };
+type Stub = { working?: boolean; pinned?: boolean; coordinator?: boolean; live?: boolean; how?: string; roles?: { role: string; tier: string }[]; pending?: "turn" | "transcript" };
 function stub(opts: Stub = {}) {
   const puts: unknown[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -30,7 +30,8 @@ function stub(opts: Stub = {}) {
     if (url.endsWith("/model"))
       return json({
         scope: opts.coordinator ? "coordinator" : "thread", employee: "lead-1", runtime: "claude", model: "claude-opus-5-5", override: "", inherited: "claude-opus-5-5", session: "", live: opts.live ?? true, members: [],
-        agent: { id: "a1", runtime: "claude", model: "claude-opus-5-5" }, pinned: false, switch_pending: null, effort: "",
+        agent: { id: "a1", runtime: "claude", model: "claude-opus-5-5" }, pinned: false, effort: "",
+        switch_pending: opts.pending ? { agent: "a2", runtime: "codex", model: "gpt-5.5", since: "2026-12-08T00:00:00Z", stage: opts.pending } : null,
         source: opts.coordinator ? "project" : opts.pinned ? "thread" : "auto",
         choices: [
           { id: "a1", runtime: "claude", model: "claude-opus-5-5", enabled: true, ready: true, reason: "" },
@@ -63,6 +64,31 @@ describe("the lead's model chip", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     document.body.innerHTML = "";
+  });
+
+  it("says handing off while the old record is read, and waiting for the turn only while a turn runs", async () => {
+    stub({ pending: "transcript" });
+    const w = mountTag();
+    await settle();
+    const chip = w.get("[data-testid=composer-model]");
+    expect(chip.attributes("data-state")).toBe("handing_off");
+    expect(chip.text()).toBe("正在交接到 Codex…");
+    await chip.trigger("click");
+    await settle();
+    expect($("[data-testid=switch-pending]")!.textContent).toContain("正在交接到 gpt-5.5 · Codex，读取旧会话的记录…");
+    expect($("[data-testid=switch-pending]")!.textContent).not.toContain("立即切换");
+    w.unmount();
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+
+    stub({ pending: "turn", working: true });
+    const t = mountTag();
+    await settle();
+    expect(t.get("[data-testid=composer-model]").text()).toBe("本轮结束后切到 Codex");
+    await t.get("[data-testid=composer-model]").trigger("click");
+    await settle();
+    expect($("[data-testid=switch-pending]")!.textContent).toContain("本轮结束后切换到 gpt-5.5 · Codex");
+    expect($("[data-testid=switch-pending]")!.textContent).toContain("立即切换");
   });
 
   it("switches a model of the same runtime at once", async () => {
