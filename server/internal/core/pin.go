@@ -25,6 +25,9 @@ type AgentPin struct {
 	// e.g. a pin given when the thread or project was created).
 	From *ModelRef `json:"from,omitempty"`
 	How  string    `json:"how,omitempty"`
+	// Carried: the first message of the session about to open already carries the old session
+	// (transcript or recap), so opening it asks for no transcript again (cleared when it opens).
+	Carried bool `json:"carried,omitempty"`
 	// Transcript: a cross-runtime switch is reading the old session's transcript on its node; the
 	// employee's messages wait in a hold until session.transcribed or the timeout.
 	Transcript *PinTranscript `json:"transcript,omitempty"`
@@ -112,7 +115,24 @@ func TranscriptHolder(ctx context.Context, q DB, id, nodeID string) (Employee, e
 // StaleTranscripts are the employees whose transcript was asked for before cutoff.
 func StaleTranscripts(ctx context.Context, q DB, cutoff time.Time) ([]string, error) {
 	var ids []string
-	err := q.Gorm(ctx).Table("at_employees").Where("(pin_agent->'transcript'->>'at')::timestamptz < ?", cutoff).
+	err := q.Gorm(ctx).Table("at_employees").Where("pin_agent IS NOT NULL AND (pin_agent->'transcript'->>'at')::timestamptz < ?", cutoff).
 		Limit(50).Pluck("id", &ids).Error
 	return ids, err
+}
+
+// ModelContextWindow is the context window (tokens) the user's latest session of that runtime
+// running model reported; nil when none did (or model is "": the runtime picks it).
+func ModelContextWindow(ctx context.Context, q DB, userID, runtime, model string) (*int, error) {
+	if model == "" {
+		return nil, nil
+	}
+	var max []int
+	err := q.Gorm(ctx).Raw(`SELECT s.context_max FROM at_agent_sessions s
+		JOIN at_employees e ON e.id = s.employee_id JOIN at_projects p ON p.id = e.project_id
+		WHERE p.user_id = ? AND s.runtime = ? AND s.controls->>'model' = ? AND s.context_max > 0
+		ORDER BY s.opened_at DESC LIMIT 1`, userID, runtime, model).Scan(&max).Error
+	if err != nil || len(max) == 0 {
+		return nil, err
+	}
+	return &max[0], nil
 }

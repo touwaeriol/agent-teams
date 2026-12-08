@@ -12,10 +12,8 @@ import (
 
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/nodegw"
+	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 )
-
-// maxTranscriptUpload caps a switch transcript (protocol.md §4.12).
-const maxTranscriptUpload = 32 << 20
 
 // registerTranscripts adds the node-token route of switch transcripts (protocol.md §4.12): the old
 // node of a cross-runtime switch uploads the session's transcript before session.transcribed.
@@ -38,7 +36,7 @@ func (a *API) uploadTranscript(c *gin.Context) {
 		nodegw.WriteAuthError(w, err)
 		return
 	}
-	if r.ContentLength > maxTranscriptUpload {
+	if r.ContentLength > orchestrator.MaxTranscript {
 		http.Error(w, "transcript too large", http.StatusRequestEntityTooLarge)
 		return
 	}
@@ -58,7 +56,7 @@ func (a *API) uploadTranscript(c *gin.Context) {
 	defer release()
 	var buf bytes.Buffer
 	h := sha256.New()
-	_, err = io.Copy(io.MultiWriter(&buf, h), http.MaxBytesReader(w, r.Body, maxTranscriptUpload))
+	_, err = io.Copy(io.MultiWriter(&buf, h), http.MaxBytesReader(w, r.Body, orchestrator.MaxTranscript))
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):

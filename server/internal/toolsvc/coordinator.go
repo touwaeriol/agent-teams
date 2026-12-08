@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	protocol "github.com/touwaeriol/agent-teams/protocol"
+	"github.com/touwaeriol/agent-teams/server/internal/composer"
 	"github.com/touwaeriol/agent-teams/server/internal/core"
 	"github.com/touwaeriol/agent-teams/server/internal/orchestrator"
 )
@@ -17,6 +18,9 @@ func (s *Service) openThread(ctx context.Context, tx *core.Tx, c *call) (Result,
 	if err := c.decode(&in); err != nil {
 		return Result{}, err
 	}
+	if m := deref(in.LeadModel); m != "" && !composer.ValidModel(m) {
+		return Result{}, refuse("lead_model %q is not a model id", m)
+	}
 	owner := c.sc.OwnerID
 	source, err := s.sourceMessage(ctx, tx, c, in.MessageID)
 	if err != nil {
@@ -25,7 +29,7 @@ func (s *Service) openThread(ctx context.Context, tx *core.Tx, c *call) (Result,
 	t, err := s.orch.OpenThreadTx(ctx, tx, orchestrator.ThreadRequest{UserID: owner, ProjectID: c.emp().ProjectID,
 		Title: strings.TrimSpace(in.Title), Brief: in.Brief, OnlyRoles: in.Roles, Repos: focusOf(in.Repos), OpenedBy: "coordinator",
 		SourceMessageID: source, Lead: orchestrator.AgentChoice{Agent: deref(in.LeadAgent), Model: deref(in.LeadModel)}})
-	if errors.Is(err, orchestrator.ErrUnknownRepo) || errors.Is(err, orchestrator.ErrAgentNotInRole) {
+	if errors.Is(err, orchestrator.ErrUnknownRepo) || errors.Is(err, orchestrator.ErrAgentNotInRole) || errors.Is(err, orchestrator.ErrModelRuntime) {
 		return Result{}, refuse("%s", err.Error())
 	}
 	if err != nil {

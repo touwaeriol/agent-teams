@@ -88,11 +88,8 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 		}
 		return nodePick{}, ErrNoNode
 	}
-	pool := states
-	if !stay || !stays(current, states) {
-		pool = preferFirst(e, agents, states)
-	}
-	got := chooseNode(current, pool, stay)
+	pool, cur := preferFirst(e, agents, states, current)
+	got := chooseNode(cur, pool, stay)
 	i := slices.IndexFunc(nodes, func(n store.Node) bool { return n.ID == got.id })
 	pick := nodePick{node: nodes[i], rt: got.rt, agent: got.agent, usable: got.usable && !got.hardFull()}
 	if held(got, states) {
@@ -103,7 +100,7 @@ func (o *Orchestrator) pickNode(ctx context.Context, tx *core.Tx, e core.Employe
 }
 
 // quotaLimits are the user's scheduling thresholds (defaults when the user row is gone).
-func (o *Orchestrator) quotaLimits(ctx context.Context, tx *core.Tx, userID string) (store.QuotaLimits, error) {
+func (o *Orchestrator) quotaLimits(ctx context.Context, tx core.DB, userID string) (store.QuotaLimits, error) {
 	l, err := o.store.On(tx).UserQuotaLimits(ctx, userID)
 	if errors.Is(err, store.ErrNotFound) {
 		return store.DefaultQuotaLimits(), nil
@@ -246,7 +243,7 @@ func (s nodeState) full() bool { return s.free <= 0 || s.tight != "" }
 // then even when every other node is over the user's thresholds too.
 func (s nodeState) hardFull() bool { return s.free <= 0 || s.used >= QuotaHardFull }
 
-func (o *Orchestrator) nodeStates(ctx context.Context, tx *core.Tx, cands []store.Node, agent, runtime, model string,
+func (o *Orchestrator) nodeStates(ctx context.Context, tx core.DB, cands []store.Node, agent, runtime, model string,
 	reports map[string][]store.NodeRuntime, limits store.QuotaLimits) []nodeState {
 	now := time.Now()
 	out := make([]nodeState, 0, len(cands))
@@ -393,10 +390,13 @@ func stays(current nodeState, cands []nodeState) bool {
 // preferFirst narrows the pairs of a coordinator or lead (not a session's employee, nor one a
 // switch pinned or a binding narrowed) to its role's first enabled agent while one of that agent's
 // pairs is usable and not full (a free slot, quota under the user's thresholds): the first agent
-// is the default, the others only take the load when it cannot (#143). Members spread by load.
-func preferFirst(e core.Employee, agents []store.RoleAgent, states []nodeState) []nodeState {
+// is the default, the others only take the load when it cannot (#143). Staying (stay) then keeps
+// only the node: current becomes the first agent's pair on it, so an employee left on another
+// agent (a switch that ended, a reset) goes back to the first one; a new runtime there turns the
+// resume into a recap (moveResume). Members spread by load and stay on their agent.
+func preferFirst(e core.Employee, agents []store.RoleAgent, states []nodeState, current nodeState) ([]nodeState, nodeState) {
 	if !core.LeadTier(e.Tier) || e.Spec.Solo || e.PinAgent != nil || e.Bound.Set() || len(agents) == 0 {
-		return states
+		return states, current
 	}
 	var first []nodeState
 	open := false
@@ -407,9 +407,9 @@ func preferFirst(e core.Employee, agents []store.RoleAgent, states []nodeState) 
 		}
 	}
 	if !open {
-		return states
+		return states, current
 	}
-	return first
+	return first, nodeState{id: current.id, agent: agents[0].ID, rt: agents[0].Runtime}
 }
 
 // openElsewhere: a usable pair other than cands[cur] has a free slot and quota that is not tight,
