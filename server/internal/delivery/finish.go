@@ -184,18 +184,20 @@ func (e *Engine) markPending(ctx context.Context, tx *core.Tx, t core.Thread) er
 // leadInTurn reports whether the thread's lead is in the middle of a turn: a node reports a
 // running turn as turn_running, an idle open session as active.
 func (e *Engine) leadInTurn(ctx context.Context, q core.DB, t core.Thread) (bool, error) {
-	lead, err := core.Lead(ctx, q, t.ID)
-	if errors.Is(err, core.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	s, err := core.LiveSession(ctx, q, lead.ID)
+	s, err := e.leadSession(ctx, q, t)
 	if errors.Is(err, core.ErrNotFound) {
 		return false, nil
 	}
 	return err == nil && s.InTurn && (s.State == "active" || s.State == "turn_running"), err
+}
+
+// leadSession is the live session of the thread's lead (core.ErrNotFound: no lead or none open).
+func (e *Engine) leadSession(ctx context.Context, q core.DB, t core.Thread) (core.AgentSession, error) {
+	lead, err := core.Lead(ctx, q, t.ID)
+	if err != nil {
+		return core.AgentSession{}, err
+	}
+	return core.LiveSession(ctx, q, lead.ID)
 }
 
 func (e *Engine) finishEscalate() time.Duration {
@@ -206,7 +208,8 @@ func (e *Engine) finishEscalate() time.Duration {
 }
 
 // LeadTurnEnded runs in the transaction of a lead's turn_ended (after its final reply was
-// recorded): an end requested in this turn (done_pending_at) is settled (settleEnd); a reminder
+// recorded): an end requested in this turn (done_pending_at) is settled (settleEnd); a stall the
+// coordinator was told about is cleared (the lead was pushed, stallTx starts over); a reminder
 // held back during the turn (nudgeEarly) is looked at again once it commits (Kick).
 func (e *Engine) LeadTurnEnded(ctx context.Context, tx *core.Tx, threadID string) error {
 	t, err := core.LockThread(ctx, tx, threadID)
@@ -215,6 +218,11 @@ func (e *Engine) LeadTurnEnded(ctx context.Context, tx *core.Tx, threadID string
 	}
 	if t.DonePendingAt != nil {
 		return e.settleEnd(ctx, tx, t)
+	}
+	if t.StalledAt != nil { // pushed by the user or the coordinator: a new stall reminds again
+		if err := e.clearStall(ctx, tx, t); err != nil {
+			return err
+		}
 	}
 	if t.Active() && watched(t) && t.FinishNudgedAt == nil {
 		tx.AfterCommit(e.Kick)

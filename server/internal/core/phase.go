@@ -34,8 +34,9 @@ var pauseNotes = map[string]string{"user": "用户暂停了", "rate_limit": "Cla
 // PhaseOf works out a thread's phase in threadPhase's order. A session's thread (Solo) is
 // resolved (已解决) when done and finished (已完成) instead of reading / idle. A thread whose PRs
 // are merged but that still waits for its tasks, sub-agent runs or merge queue says so; while
-// running, open merges (merge_branch waiting on CI) and active lead wake-ups keep it 进行中, and
-// an idle lead with nothing open reads 等组长收尾 rather than 等你处理.
+// running, open merges (merge_branch waiting on CI) and active lead wake-ups keep it 进行中; an
+// idle lead with nothing open reads 等组长收尾 when the plan is done, 进行中 while the plan is open
+// (the platform reminds it, stallTx) and 等你处理 once it stayed stalled after the reminder.
 func PhaseOf(v ThreadView) ThreadPhase {
 	ph := func(id, label, note string) ThreadPhase { return ThreadPhase{ID: id, Label: label, Note: note} }
 	switch v.Status {
@@ -146,8 +147,22 @@ func PhaseOf(v ThreadView) ThreadPhase {
 	if v.LeadLast == nil {
 		return ph("reading", "进行中", "组长正在阅读任务")
 	}
-	return ph("idle", "等组长收尾", "组长这一轮结束了，没有在跑的事")
+	switch {
+	case !v.Counts.PlanOpen():
+		return ph("idle", "等组长收尾", "组长这一轮做完了，等它收尾")
+	case v.StalledAt != nil:
+		return ph("stalled", "等你处理", "组长停下了，计划还没完成，需要你发条消息推一下")
+	}
+	return ph("lead_idle", "进行中", "组长暂停了一下，平台会提醒它继续")
 }
+
+// Stalls reports the phase of a thread whose lead stopped with the plan open and nothing that
+// would wake it (lead_idle, or stalled once the coordinator was told): the platform reminds the
+// lead (delivery stallTx).
+func (p ThreadPhase) Stalls() bool { return p.ID == "lead_idle" || p.ID == "stalled" }
+
+// PlanOpen reports main tasks not done yet.
+func (c ThreadCounts) PlanOpen() bool { return c.MainDone < c.MainTotal }
 
 // openWork names the work still open that holds the thread's end, small tasks and sub-agent runs
 // ("" when none; web phase.ts openWork).

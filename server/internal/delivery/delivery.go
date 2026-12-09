@@ -70,6 +70,9 @@ type Engine struct {
 	// FinishEscalate is how long a lead may stay idle after the "可以收尾" reminder before the
 	// coordinator is told (DefaultFinishEscalate).
 	FinishEscalate time.Duration
+	// StallGrace is how long a lead may stay stopped with the plan open and nothing to wake it
+	// before it is reminded, and again before the coordinator is told (DefaultStallGrace).
+	StallGrace time.Duration
 	// accepting holds the threads Accept is merging in the background (merge_policy pr or auto).
 	accepting sync.Map
 
@@ -84,7 +87,7 @@ func New(cs *core.Store, orch *orchestrator.Orchestrator, gh *ghops.GitHub, gw *
 	hub *fanout.Hub, log *slog.Logger) *Engine {
 	return &Engine{core: cs, orch: orch, gh: gh, gw: gw, hub: hub, log: log,
 		PollInterval: 15 * time.Second, CITimeout: DefaultCITimeout, PushTimeout: DefaultPushTimeout,
-		AcceptTimeout: defaultAcceptTimeout, FinishEscalate: DefaultFinishEscalate,
+		AcceptTimeout: defaultAcceptTimeout, FinishEscalate: DefaultFinishEscalate, StallGrace: DefaultStallGrace,
 		PushDone: func(context.Context, *core.Tx, map[string]any, *protocol.GitResult) error { return nil }}
 }
 
