@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // System notifications on this device (lib/notifications.ts): frames routed to the desktop shell, the iOS app,
-// a browser's Notification or an in-page hint (env.inApp, once per tag); skipped while the user looks at the page (tests always show);
+// a browser's Notification in the background; an in-app card (env.inApp) in front, or where the device may not notify;
+// nothing while the user looks at the page (tests always go to the system);
 // take-backs and badges; the VAPID key bytes, device names and the stream hand-off.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotificationEventFrame } from "@/api/views";
@@ -10,7 +11,6 @@ import {
   desktopName,
   deviceKind,
   emitNotification,
-  hintText,
   onNotificationFrame,
   samePlace,
   urlBase64ToUint8Array,
@@ -53,7 +53,7 @@ function env(patch: Partial<NotifierEnv> = {}): NotifierEnv {
     currentPath: () => "/projects/p1",
     navigate: vi.fn(),
     appBadge: vi.fn(),
-    inApp: vi.fn(),
+    inApp: { show: vi.fn(), close: vi.fn() },
     ...patch,
   };
 }
@@ -98,19 +98,19 @@ describe("iOS app", () => {
     const e = env({ kind: "ios", host, hostPermission: () => "granted" });
     const notify = createNotifier(e);
     notify(send());
-    expect(e.inApp).not.toHaveBeenCalled();
+    expect(e.inApp.show).not.toHaveBeenCalled();
     expect(host.syncNotifications).toHaveBeenCalledWith({ badge: 2 });
     notify({ op: "dismiss", tag: "q-1", unread_total: 1 });
     expect(host.syncNotifications).toHaveBeenLastCalledWith({ dismissTag: "q-1", badge: 1 });
   });
 
-  it("hints in the page once while notifications are not allowed", () => {
+  it("hands it to the in-app cards while notifications are not allowed (they merge one tag)", () => {
     const e = env({ kind: "ios", host: {}, hostPermission: () => "prompt" });
     const notify = createNotifier(e);
     notify(send());
     notify(send({ id: "n2", body: "更新" }));
-    expect(e.inApp).toHaveBeenCalledTimes(1);
-    expect(e.inApp).toHaveBeenCalledWith(HINT);
+    expect(e.inApp.show).toHaveBeenCalledTimes(2);
+    expect(e.inApp.show).toHaveBeenNthCalledWith(1, HINT);
   });
 });
 
@@ -136,29 +136,27 @@ describe("browser", () => {
     const e = env({ webPushOn: () => true });
     createNotifier(e)(send());
     expect(FakeNotification.made).toEqual([]);
-    expect(e.inApp).not.toHaveBeenCalled();
+    expect(e.inApp.show).not.toHaveBeenCalled();
   });
 
-  it("hints in the page without permission: once per tag, again after the tag was taken back", () => {
+  it("hands it to the in-app cards without permission; a take-back closes the card", () => {
     FakeNotification.permission = "default";
     const e = env();
     const notify = createNotifier(e);
     notify(send());
-    expect(e.inApp).toHaveBeenCalledExactlyOnceWith(HINT);
+    expect(e.inApp.show).toHaveBeenCalledExactlyOnceWith(HINT);
     FakeNotification.permission = "denied";
-    notify(send({ id: "n2" }));
     notify(send({ id: "n3", tag: "q-2" }));
-    expect(vi.mocked(e.inApp).mock.calls.map(([n]) => n.tag)).toEqual(["q-1", "q-2"]);
+    expect(vi.mocked(e.inApp.show).mock.calls.map(([n]) => n.tag)).toEqual(["q-1", "q-2"]);
     notify({ op: "dismiss", tag: "q-1" });
-    notify(send({ id: "n4" }));
-    expect(e.inApp).toHaveBeenCalledTimes(3);
+    expect(e.inApp.close).toHaveBeenCalledWith("q-1");
     expect(FakeNotification.made).toEqual([]);
   });
 
   it("does not hint once the browser may notify", () => {
     const e = env();
     createNotifier(e)(send());
-    expect(e.inApp).not.toHaveBeenCalled();
+    expect(e.inApp.show).not.toHaveBeenCalled();
     expect(FakeNotification.made).toHaveLength(1);
   });
 
@@ -169,14 +167,32 @@ describe("browser", () => {
     expect(FakeNotification.made).toHaveLength(1);
   });
 
-  it("skips the alert while the user looks at that conversation, but always shows a test", () => {
-    const notify = createNotifier(env({ focused: () => true, currentPath: () => "/projects/p1/threads/3" }));
+  it("in front: an in-app card instead of the system notification, none on the page looked at; a test goes to the system", () => {
+    const e = env({ focused: () => true, currentPath: () => "/projects/p1/threads/3" });
+    const notify = createNotifier(e);
     notify(send());
+    expect(e.inApp.show).not.toHaveBeenCalled();
+    notify(send({ id: "n2", tag: "q-9", url: "/projects/p1/threads/9" }));
+    expect(e.inApp.show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tag: "q-9" }));
     expect(FakeNotification.made).toEqual([]);
     notify(send({ id: "t1", kind: "test", tag: "test" }));
     expect(FakeNotification.made).toHaveLength(1);
-    createNotifier(env({ focused: () => false, currentPath: () => "/projects/p1/threads/3" }))(send({ id: "n3" }));
-    expect(FakeNotification.made).toHaveLength(2);
+    expect(e.inApp.show).toHaveBeenCalledTimes(1);
+  });
+
+  it("in the background: the system notification only, even on the page last looked at", () => {
+    const e = env({ focused: () => false, currentPath: () => "/projects/p1/threads/3" });
+    createNotifier(e)(send());
+    expect(FakeNotification.made).toHaveLength(1);
+    expect(e.inApp.show).not.toHaveBeenCalled();
+  });
+
+  it.each(["desktop", "ios"] as const)("in front on %s: an in-app card, no system notification", (kind) => {
+    const desktop = { showNotification: vi.fn(async () => true) };
+    const e = env({ kind, desktop, host: {}, hostPermission: () => "granted", focused: () => true });
+    createNotifier(e)(send());
+    expect(e.inApp.show).toHaveBeenCalledExactlyOnceWith(HINT);
+    expect(desktop.showNotification).not.toHaveBeenCalled();
   });
 
   it("moves the app badge", () => {
@@ -198,14 +214,6 @@ describe("helpers", () => {
     expect(deviceKind()).toBe("ios");
     (window as { agentTeamsDesktop?: unknown }).agentTeamsDesktop = {};
     expect(deviceKind()).toBe("desktop");
-  });
-
-  it("writes the hint as 标题：正文, cut short", () => {
-    expect(hintText({ title: "需要你决定", body: "" })).toBe("需要你决定");
-    expect(hintText({ title: "需要你决定", body: "选 A 还是 B" })).toBe("需要你决定：选 A 还是 B");
-    const long = hintText({ title: "T", body: "x".repeat(200) });
-    expect(long).toHaveLength(80);
-    expect(long.endsWith("…")).toBe(true);
   });
 
   it("compares paths only", () => {
