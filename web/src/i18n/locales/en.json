@@ -1011,7 +1011,7 @@
   "员工或组长通过提问卡请你做决定时": "When an employee or a lead asks you to decide with a question card",
   "员工手上的上下文和本次会话的用量": "The employee's current context and this session's usage",
   "员工正在别的讨论串跑回合，请稍后再试": "The employee is running a turn in another thread; try again in a moment",
-  "员工用“问你”提问时，侧栏和项目首页都会提醒。": "When an employee asks you a question, the sidebar and project home remind you.",
+  "员工提问或请求审批时给你发通知（含手机和桌面推送）。关掉后不再通知，卡片照样在待处理里等你。": "Notify you (including phone and desktop pushes) when an employee asks a question or requests approval. When off, nothing is sent; the cards still wait in your to-do list.",
   "员工的会话通过主节点登录这台服务器，节点上拿不到密码或私钥。保存后凭证不能再查看，只能替换。": "Employee sessions sign in to this server through the main node; nodes never get the password or private key. After saving, credentials can't be viewed, only replaced.",
   "员工的唤醒最多在 24 小时之内": "An employee's wake-up must be within 24 hours",
   "员工直接执行，Antigravity 的权限请求由节点自动放行。": "Employees run directly; the node auto-approves Antigravity's permission requests.",

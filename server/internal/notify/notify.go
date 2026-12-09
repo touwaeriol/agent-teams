@@ -5,7 +5,8 @@
 // project's waiting state after every change of it (Sync, hooked on core.NotifyProjectWaiting). A
 // new item waits CoalesceWindow on a River job (notification_coalesce), so the cards of one turn
 // make one notification per conversation (collapse key conv:<id>); the job checks the user's
-// preferences (types, muted projects, quiet hours), emits the user event "notification" and queues
+// preferences (types, muted projects, quiet hours) and the project's delivery.notify_on_ask (questions,
+// approvals), emits the user event "notification" and queues
 // one notification_deliver job per push device (APNs, Web Push). Once a conversation has nothing
 // open any more, its notification is withdrawn the same ways (op dismiss).
 package notify

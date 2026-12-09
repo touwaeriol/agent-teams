@@ -84,7 +84,7 @@ RepoRef         = {repo: "owner/name", git_connection_id: string|null}
 DeliverySettings = {gates: {review, decision, merge_queue},   // #119 起不再生效（平台不审查、没有合并队列），只为兼容旧客户端保留
                    ci: {mode, required, appear_timeout_s, timeout_s, on_missing},
                    merge_method: "squash"|"merge"|"rebase", approval_timeout_s: number|null,
-                   notify_on_ask: boolean,          // “成员提问时通知我”（默认 true）；2.1.3 起不再起作用：提问 / 审批的提醒由通知设置和 notify 引擎的 notification 帧负责
+                   notify_on_ask: boolean,          // “成员提问时通知我”（默认 true）；关掉后这个项目的提问 / 审批不发 `notification` send 帧和系统推送（notify 引擎记为 suppressed），卡片、待处理计数和角标照常；notify_user 和验收不受影响
                    lead_review_timeout_s: number}   // 组长判断时限，10–3600，默认 120；到期转给用户
 ThreadView      = {id, project_id, no, title, brief, status, queue_position: number|null, pause_reason: string, branch, base_branch /*旧字段*/, pr_number, pr_url, pr_state, summary,
                    merge_error: string|null,  // 验收后没能合并的原因（检查未通过/还在跑、冲突、没有权限…，中文可读）；accept、reject 和合并成功时清空
