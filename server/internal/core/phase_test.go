@@ -74,7 +74,14 @@ func TestPhaseOf(t *testing.T) {
 		{"lead queued", running(func(v *ThreadView) { v.Members = []EmployeeBrief{lead("queued")} }), "lead_queued", "进行中：等组长上线（节点工位已满，排队中）"},
 		{"lead waiting", running(func(v *ThreadView) { v.Members = []EmployeeBrief{lead("raising_hand")} }), "lead_waiting", "进行中：组长在等别人回复"},
 		{"reading", running(func(v *ThreadView) { v.LeadLast = nil }), "reading", "进行中：组长正在阅读任务"},
-		{"idle after lead spoke", running(func(*ThreadView) {}), "idle", "等组长收尾：组长这一轮结束了，没有在跑的事"},
+		{"idle after lead spoke", running(func(*ThreadView) {}), "idle", "等组长收尾：组长这一轮做完了，等它收尾"},
+		{"idle, plan done", running(func(v *ThreadView) { v.Counts.MainTotal, v.Counts.MainDone = 2, 2 }), "idle", "等组长收尾：组长这一轮做完了，等它收尾"},
+		{"idle, plan open", running(func(v *ThreadView) { v.Counts.MainTotal, v.Counts.MainDone, v.StallNudgedAt = 3, 1, &now }), "lead_idle",
+			"进行中：组长暂停了一下，平台会提醒它继续"},
+		{"stalled after the reminder", running(func(v *ThreadView) { v.Counts.MainTotal, v.StalledAt = 3, &now }), "stalled",
+			"等你处理：组长停下了，计划还没完成，需要你发条消息推一下"},
+		{"stalled mark with a run going", running(func(v *ThreadView) { v.Counts.MainTotal, v.Counts.RunsOpen, v.StalledAt = 3, 1, &now }), "runs",
+			"进行中：等子代理完成（1 个在跑）"},
 		// Sessions (#53): 已完成 when the employee is not in a turn and nothing waits for the user,
 		// replied or not (the user stopped it); 已解决 once done; the rest as threads.
 		{"session replied", running(func(v *ThreadView) { v.Solo = true }), "finished", "已完成：员工这一轮做完了，等用户确认是否解决"},
@@ -85,6 +92,9 @@ func TestPhaseOf(t *testing.T) {
 		{"session offline", running(func(v *ThreadView) { v.Solo, v.Members = true, []EmployeeBrief{lead("offline")} }), "lead_down", "等你处理：组长离线：节点不在线，节点上线后才能继续"},
 	}
 	for _, c := range cases {
+		if stalls := c.wantID == "lead_idle" || c.wantID == "stalled"; PhaseOf(c.v).Stalls() != stalls {
+			t.Errorf("%s: Stalls %v", c.name, !stalls)
+		}
 		got := PhaseOf(c.v)
 		if got.ID != c.wantID || got.Text() != c.want {
 			t.Errorf("%s: (%s) %q, want (%s) %q", c.name, got.ID, got.Text(), c.wantID, c.want)

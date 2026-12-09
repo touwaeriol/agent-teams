@@ -43,6 +43,8 @@ const KIND_OF: Record<PhaseId, ThreadKind> = {
   acceptance: "review",
   asking: "wait",
   idle: "idle",
+  lead_idle: "doing",
+  stalled: "wait",
   finished: "finished",
   resolved: "resolved",
   queued: "queued",

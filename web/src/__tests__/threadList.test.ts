@@ -105,7 +105,7 @@ describe("rows", () => {
     // Nobody working, small tasks open: says so.
     expect(rowLine(thread(1, { counts: going, lead_last: { text: "派好了", at: "" } }))).toBe("等成员处理任务");
     // The lead finished its round with nothing running.
-    expect(rowLine(thread(1, { lead_last: { text: "\n做完了\n细节", at: "" } }))).toBe("组长这一轮结束了，没有在跑的事");
+    expect(rowLine(thread(1, { lead_last: { text: "\n做完了\n细节", at: "" } }))).toBe("组长这一轮做完了，等它收尾");
     expect(rowLine(thread(1))).toBe("组长正在阅读任务");
   });
   it("shortAgo", () => {

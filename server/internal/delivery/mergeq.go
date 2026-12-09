@@ -24,6 +24,7 @@ func (e *Engine) Tick(ctx context.Context) {
 	e.branchMergeTick(ctx)
 	e.prTick(ctx)
 	e.readyTick(ctx)
+	e.stallTick(ctx)
 	e.ciWatchTick(ctx)
 }
 

@@ -331,6 +331,8 @@ CREATE TABLE at_threads (
   done_pending_at TIMESTAMPTZ,                    -- 00311（#103 改义）：本回合的显式结束请求（组长 finish 或用户 accept 的合并在组长回合中完成）；组长 turn_ended 时条件仍满足就 done，不论结果都清掉，不跨回合
   finish_nudged_at TIMESTAMPTZ,                   -- 00311（#103 改义）：结束条件满足、已给组长发“（平台）[Thread #n · 可以收尾]”提醒的时间；条件不再满足时清掉，下次满足再提醒；视图字段 finish_ready_at
   finish_escalated_at TIMESTAMPTZ,                -- 00710：提醒后组长空闲超过 delivery.FinishEscalate（30 分钟）仍没收尾，已通知统筹的时间；和 finish_nudged_at 一起清
+  stall_nudged_at TIMESTAMPTZ,                    -- 00960：组长停住（计划没完成、没有会叫醒它的东西）超过 delivery.StallGrace，已提醒组长继续的时间
+  stalled_at TIMESTAMPTZ,                         -- 00960：提醒后又过一个宽限期仍停住，已通知统筹的时间（页面 等你处理）；和 stall_nudged_at 一起清
   UNIQUE (project_id, no)
 );
 CREATE INDEX at_threads_project ON at_threads (project_id, status, updated_at DESC);

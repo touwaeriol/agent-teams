@@ -143,7 +143,7 @@ describe("events → cache", () => {
     // The lead's turn ends with no card open: stays in 进行中 (等组长收尾), not 等你处理.
     applyProjectEvent(qc, "p1", "status", { seq: 1, at: "", employee: { id: "lead", thread_no: 20 }, status: { state: "idle" } } satisfies StatusFrame);
     expect(groups()).toEqual(["active", "active"]);
-    expect(typingLine(opened())).toEqual({ text: "组长这一轮结束了，没有在跑的事", spin: false });
+    expect(typingLine(opened())).toEqual({ text: "组长这一轮做完了，等它收尾", spin: false });
     // A task frame carries the thread's counts: an open approval card moves it to 等你处理.
     applyProjectEvent(qc, "p1", "task", { thread_no: 20, task: task("t1"), counts: { ...t20.counts, tasks_total: 1, tasks_open: 1, approvals_open: 1, waiting: 1 } });
     expect(groups()).toEqual(["waiting", "waiting"]);

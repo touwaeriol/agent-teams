@@ -764,3 +764,75 @@ func TestFinishRecordsMergeItReads(t *testing.T) {
 		t.Fatalf("merge not recorded: %q %+v", v.PRState, v.Repos)
 	}
 }
+
+// TestStalledLeadReminded: a lead whose turn ends with the plan open and nothing that would wake
+// it (its run delivered, no schedule, merge or card) is reminded once after StallGrace (phase
+// lead_idle, 进行中); stopped again after it, a grace period later the coordinator is told once and the
+// thread reads stalled (等你处理). The lead's next turn end clears both marks.
+func TestStalledLeadReminded(t *testing.T) {
+	tm := startTeam(t)
+	tm.w.e.Delivery.StallGrace = 700 * time.Millisecond
+	handIn(tm.dev, "做完了")
+	tm.lead.expectSend("[Agent a1 · completed]")
+	turnStarted(tm.lead)
+	finalReply(tm.lead, "CI 还在跑，我在后台等结果")
+	row := func() core.Thread {
+		th, err := core.ThreadByID(tm.w.ctx, tm.w.e.Core.Pool, tm.thread.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return th
+	}
+	phase := func() string {
+		v, err := tm.w.e.Core.ThreadViewOf(tm.w.ctx, tm.w.e.Core.Pool, row())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return core.PhaseOf(v).ID
+	}
+	if p := phase(); p != "lead_idle" {
+		t.Fatalf("phase %s right after the turn", p)
+	}
+	tm.lead.expectSend("（平台）[Thread #1 · 停住了]")
+	told := func() int { return countMessages(t, tm.w, "", "[Thread #1 · % · 组长停住了]%") }
+	turnStarted(tm.lead) // the reminder wakes the lead, which stops again without doing anything
+	finalReply(tm.lead, "好的")
+	eventually(t, "coordinator told", func() bool { return told() > 0 })
+	eventually(t, "stalled", func() bool { return phase() == "stalled" })
+	time.Sleep(1500 * time.Millisecond)
+	if n, r := told(), countMessages(t, tm.w, tm.thread.ID, "（平台）[Thread #1 · 停住了]%"); n != 1 || r != 1 {
+		t.Fatalf("coordinator told %d times, reminders %d", n, r)
+	}
+	turnStarted(tm.lead)
+	finalReply(tm.lead, "继续推进")
+	if th := row(); th.StallNudgedAt != nil || th.StalledAt != nil || phase() != "lead_idle" {
+		t.Fatalf("marks after the next turn: %v %v (%s)", th.StallNudgedAt, th.StalledAt, phase())
+	}
+}
+
+// TestStallNotRemindedWhenWoken: nothing reminds a lead that has something to wake it or whose
+// plan is done: a scheduled wake-up, a card for the user, the plan done.
+func TestStallNotRemindedWhenWoken(t *testing.T) {
+	cases := map[string]func(tm *team){
+		"schedule": func(tm *team) {
+			tm.lead.mustCall("schedule_create", map[string]any{"name": "等 CI", "message": "看 CI", "in_minutes": 10})
+		},
+		"card":      func(tm *team) { tm.lead.startCall("ask_user", `{"question":"选哪个？"}`) },
+		"plan done": func(tm *team) { planDone(tm.lead) },
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			tm := startTeam(t)
+			tm.w.e.Delivery.StallGrace = 300 * time.Millisecond
+			handIn(tm.dev, "做完了")
+			tm.lead.expectSend("[Agent a1 · completed]")
+			turnStarted(tm.lead)
+			setup(tm)
+			finalReply(tm.lead, "先这样")
+			time.Sleep(1500 * time.Millisecond)
+			if n := countMessages(t, tm.w, tm.thread.ID, "（平台）[Thread #1 · 停住了]%"); n != 0 {
+				t.Fatalf("reminded %d times", n)
+			}
+		})
+	}
+}

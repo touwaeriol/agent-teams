@@ -307,12 +307,12 @@ describe("ThreadList", () => {
     expect(list.findAll("section[data-group] > button").map((b) => b.text())).toEqual(["进行中 · 1"]);
     const row = list.get("[data-group=active] [data-row]");
     expect(row.get("[data-mark]").attributes("aria-label")).toBe("等组长收尾");
-    expect(row.text()).toContain("组长这一轮结束了，没有在跑的事");
+    expect(row.text()).toContain("组长这一轮做完了，等它收尾");
     const header = mountWith(ThreadMark, { thread: t20, mark: threadMark(t20) });
     expect(header.get("[data-mark]").attributes()).toMatchObject({ "data-mark": "idle", "aria-label": "等组长收尾" });
     const bottom = mountWith(TypingLine, { thread: t20 });
-    expect(bottom.text()).toBe("组长这一轮结束了，没有在跑的事");
-    expect(mountWith(TypingLine, { thread: t20, session: true }).text()).toBe("员工这一轮结束了，没有在跑的事");
+    expect(bottom.text()).toBe("组长这一轮做完了，等它收尾");
+    expect(mountWith(TypingLine, { thread: t20, session: true }).text()).toBe("员工这一轮做完了，等它收尾");
     expect(bottom.find(".at-spin").exists()).toBe(false);
     expect(cardLook(t20).label).toBe("等组长收尾");
   });

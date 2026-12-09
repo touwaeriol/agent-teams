@@ -10391,6 +10391,22 @@
             "description": "The thread is a session's (多仓库会话): its lead is the one employee the user talks to directly",
             "type": "boolean"
           },
+          "stall_nudged_at": {
+            "description": "When the platform reminded the lead to go on: its turn ended with the plan open and nothing to wake it (null: not stalled, or not reminded yet)",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stalled_at": {
+            "description": "When the lead was still stalled after that reminder: the thread waits on the user to push it (null: not)",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "started_at": {
             "description": "When the thread first ran (null while queued)",
             "format": "date-time",
@@ -10461,6 +10477,8 @@
           "remind_at",
           "reminded_at",
           "finish_ready_at",
+          "stall_nudged_at",
+          "stalled_at",
           "last_activity_at",
           "latest_deliverable",
           "dispatch",
@@ -10800,6 +10818,22 @@
             "description": "The thread is a session's (多仓库会话): its lead is the one employee the user talks to directly",
             "type": "boolean"
           },
+          "stall_nudged_at": {
+            "description": "When the platform reminded the lead to go on: its turn ended with the plan open and nothing to wake it (null: not stalled, or not reminded yet)",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stalled_at": {
+            "description": "When the lead was still stalled after that reminder: the thread waits on the user to push it (null: not)",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "started_at": {
             "description": "When the thread first ran (null while queued)",
             "format": "date-time",
@@ -10870,6 +10904,8 @@
           "remind_at",
           "reminded_at",
           "finish_ready_at",
+          "stall_nudged_at",
+          "stalled_at",
           "last_activity_at",
           "latest_deliverable",
           "dispatch",

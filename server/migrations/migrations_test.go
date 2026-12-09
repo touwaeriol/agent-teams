@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 950 {
+	if migrations.Latest() != 960 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3895,5 +3895,33 @@ func TestReviewerWritableMigration(t *testing.T) {
 	}
 	if _, err := p.DownTo(ctx, 940); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestThreadStallMigration: 00960 adds the stall reminder marks to at_threads; Down drops them.
+func TestThreadStallMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(col string) bool {
+		var found bool
+		_ = db.QueryRow(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'at_threads' AND column_name = $1)`,
+			col).Scan(&found)
+		return found
+	}
+	if _, err := p.UpTo(ctx, 960); err != nil {
+		t.Fatal(err)
+	}
+	if !has("stall_nudged_at") || !has("stalled_at") {
+		t.Fatal("stall columns missing")
+	}
+	if _, err := p.DownTo(ctx, 950); err != nil {
+		t.Fatal(err)
+	}
+	if has("stall_nudged_at") || has("stalled_at") {
+		t.Fatal("stall columns left after down")
 	}
 }
