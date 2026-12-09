@@ -1,6 +1,7 @@
 // SSE frames (api.md §1) written straight into the vue-query cache, so every
 // page that shows a thread, message, task or question updates in place.
 import type { QueryClient, QueryKey } from "@tanstack/vue-query";
+import type { Notice } from "@/lib/inAppToasts";
 import { liveWrite, streamReset } from "@/lib/liveCache";
 import { withMessage } from "@/lib/turns";
 import { fetchThread, keys, type MessagePages } from "./queries";
@@ -438,8 +439,8 @@ export function applyProjectEvent(qc: QueryClient, pid: string, type: string, da
 /** A user "project" frame saying only that a project's waiting count may have changed (#92): no count, refetch the list. */
 const isWaitingSignal = (type: string, data: unknown) => type === "project" && (data as { op?: string } | undefined)?.op === "waiting";
 
-/** Applies one user SSE frame (`/api/events`). Returns a notice text to show, if any. */
-export function applyUserEvent(qc: QueryClient, type: string, data: unknown): string | undefined {
+/** Applies one user SSE frame (`/api/events`). Returns the notice to show, if any. */
+export function applyUserEvent(qc: QueryClient, type: string, data: unknown): Notice | undefined {
   if (isWaitingSignal(type, data)) {
     invalidateSoon(qc, keys.projects, WAITING_REFRESH_MS);
     return undefined;
@@ -450,6 +451,6 @@ export function applyUserEvent(qc: QueryClient, type: string, data: unknown): st
   if (type === "reset") qc.invalidateQueries({ queryKey: ["project"] });
   if (type === "node" || type === "reset") qc.invalidateQueries({ queryKey: keys.nodes });
   if (type === "memory" || type === "reset") qc.invalidateQueries({ queryKey: keys.userMemory });
-  if (type === "notice") return (data as { text?: string })?.text;
+  if (type === "notice") return data as Notice;
   return undefined;
 }

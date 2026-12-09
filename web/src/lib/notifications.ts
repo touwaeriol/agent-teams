@@ -1,7 +1,8 @@
 // System notifications on this device: the user stream's `notification` frames (send / dismiss / badge) shown
 // the way this client can — the desktop shell's native notifications, the iOS app's APNs (plus its badge), a
-// browser's Web Push service worker (public/sw.js) or `new Notification()`, and an in-page toast (env.inApp) when
-// the device was not allowed to notify. NotificationRuntime.vue wires it to the router and the stream.
+// browser's Web Push service worker (public/sw.js) or `new Notification()` while the window is in the background; in
+// front, an in-app card (env.inApp, lib/inAppToasts.ts) instead, never both. NotificationRuntime.vue wires it to the
+// router and the stream.
 import { ref } from "vue";
 import type { NotificationEventFrame, PushDeviceInput } from "@/api/views";
 import { desktopBridge, type DesktopBridge } from "./desktop";
@@ -115,11 +116,10 @@ export function samePlace(path: string, url: string | undefined): boolean {
   }
 }
 
-const HINT_MAX = 80;
-/** The toast text of a notification: 标题：正文, cut short. */
-export function hintText(n: Pick<Shown, "title" | "body">): string {
-  const text = n.body ? `${n.title}：${n.body}` : n.title;
-  return text.length > HINT_MAX ? `${text.slice(0, HINT_MAX - 1)}…` : text;
+/** The in-app cards (lib/inAppToasts.ts): one per tag, a newer one replaces it. */
+export interface InApp {
+  show: (n: Shown) => void;
+  close: (tag: string) => void;
 }
 
 export interface NotifierEnv {
@@ -137,8 +137,8 @@ export interface NotifierEnv {
   navigate: (url: string) => void;
   /** Browser app badge (navigator.setAppBadge / clearAppBadge). */
   appBadge?: (n: number) => void;
-  /** The device may not notify: a passing in-page hint (a toast); the inbox keeps what was missed. */
-  inApp: (n: Shown) => void;
+  /** In front, or where the device may not notify: a passing in-app card; the inbox keeps what was missed. */
+  inApp: InApp;
 }
 
 const shownOf = (f: NotificationEventFrame): Shown => ({
@@ -164,13 +164,7 @@ function recentIds(limit: number) {
 export function createNotifier(env: NotifierEnv): (f: NotificationEventFrame) => void {
   const seen = recentIds(RECENT_IDS);
   const shown = new Map<string, Notification>();
-  // One hint per tag: a question updated again does not stack another toast.
-  const hinted = new Set<string>();
-  const hint = (n: Shown) => {
-    if (hinted.has(n.tag)) return;
-    hinted.add(n.tag);
-    env.inApp(n);
-  };
+  const hint = (n: Shown) => env.inApp.show(n);
 
   const badge = (n: number | undefined) => {
     if (typeof n !== "number") return;
@@ -195,20 +189,23 @@ export function createNotifier(env: NotifierEnv): (f: NotificationEventFrame) =>
 
   const show: Record<DeviceKind, (n: Shown) => void> = {
     desktop: (n) => (env.desktop?.showNotification ? void env.desktop.showNotification(n) : browser(n)),
-    // APNs shows it outside the app; inside, only a user who has not allowed notifications needs the hint.
+    // APNs shows it outside the app; a user who has not allowed notifications gets the card when back.
     ios: (n) => (env.hostPermission() === "granted" ? undefined : hint(n)),
     web: browser,
   };
 
+  // In the background (or a test of the system notification) the system shows it; in front a card does, unless the
+  // user is looking at that page already.
   const send = (f: NotificationEventFrame) => {
     if (seen(f.id)) return;
     badge(f.unread_total);
-    if (f.kind !== "test" && env.focused() && samePlace(env.currentPath(), f.url)) return;
-    show[env.kind](shownOf(f));
+    const n = shownOf(f);
+    if (f.kind === "test" || !env.focused()) return show[env.kind](n);
+    if (!samePlace(env.currentPath(), f.url)) hint(n);
   };
 
   const close = (tag: string) => {
-    hinted.delete(tag);
+    env.inApp.close(tag);
     if (env.kind === "desktop") void env.desktop?.dismissNotification?.(tag);
     shown.get(tag)?.close();
     shown.delete(tag);
