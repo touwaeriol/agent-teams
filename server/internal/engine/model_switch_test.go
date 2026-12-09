@@ -38,6 +38,7 @@ type switchResult struct {
 		ToRuntime   string `json:"to_runtime"`
 		How         string
 	}
+	State leadModel // GET /model right after the change
 }
 
 // switchTeam is a team on one isolated node whose lead and coordinator roles have an enabled
@@ -242,6 +243,10 @@ func TestLeadSwitchCrossRuntime(t *testing.T) {
 	tm.b.must(200, "PUT", path, map[string]any{"scope": "lead", "agent": "codex", "model": "gpt-5.5"}, &res)
 	if res.Switch.How != "handoff" || res.Switch.ToRuntime != "codex" {
 		t.Fatalf("switch %+v", res.Switch)
+	}
+	// The answer already shows the handoff (GET's view), not the new agent as if it had taken.
+	if p := res.State.SwitchPending; p == nil || p.Agent != "codex" || p.Stage != "transcript" || res.State.Runtime != "claude" {
+		t.Fatalf("state in the PUT answer %+v", res.State)
 	}
 	tr := expectTranscript(t, tm, lead.session)
 	if string(tr.SessionID) != lead.session || tr.Runtime != "claude" || tr.Resume.SDKSessionID == nil {

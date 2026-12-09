@@ -22,7 +22,8 @@ export type When = S["SetModelInputBody"]["when"];
 export type SwitchHow = S["ModelSwitch"]["how"];
 /** PUT /api/conversations/{cid}/model (the coordinator's conversation uses scope lead too). */
 export type SwitchBody = S["SetModelInputBody"];
-export type SwitchResult = S["ModelResult"];
+/** PUT's answer: what the switch did and GET's view right after it (`state`). */
+export type SwitchResult = S["ModelSwitchResult"];
 export type Effort = NonNullable<SwitchBody["effort"]>;
 
 /** The role whose models the menu lists: the conversation's coordinator or lead role ('' when the user has none: type a model id). */
@@ -123,33 +124,10 @@ export const RESET_BODY: SwitchBody = { scope: "lead", model: "", reset: true, w
 /** The effort options of the agent the employee runs (or is switching to): none for a runtime without role effort (Codex). */
 export const stateEfforts = (s: ModelState) => effortChoices(s.switch_pending?.runtime ?? currentAgent(s).runtime);
 
-/** The effort shown for an agent of runtime: none when it takes no role effort (the server drops it). */
-const shownEffort = (runtime: string, effort: string) => (effortChoices(runtime).some((e) => e.value === effort) ? effort : "");
-
 /** Another effort for the agent and model the employee runs (or is switching to). */
 export function effortBody(s: ModelState, effort: Effort): SwitchBody {
   const p = s.switch_pending;
   return { scope: "lead", agent: p?.agent ?? currentAgent(s).id, model: p ? p.model : s.override, effort, when: "after_turn" };
-}
-
-/**
- * The state to show right after a PUT went through, before the refetch: the new agent, model and
- * effort, kept by the project (coordinator) or the thread (lead). A switch waiting for the turn
- * and a reset (the project default is the server's to resolve) keep the state as it was.
- */
-export function afterSwitch(s: ModelState, body: SwitchBody, how: SwitchHow | undefined): ModelState {
-  const c = choiceOf(s, body.agent);
-  if (body.reset || !c || how === "after_turn") return s;
-  return {
-    ...s,
-    agent: { id: c.id, runtime: c.runtime, model: c.model },
-    runtime: c.runtime,
-    model: body.model || c.model,
-    override: body.model,
-    effort: shownEffort(c.runtime, body.effort ?? s.effort),
-    source: s.scope === "coordinator" ? "project" : "thread",
-    switch_pending: null,
-  };
 }
 
 /** The toast after PUT: how the server carries the switch out. */
@@ -159,7 +137,7 @@ export function resultText(r: SwitchResult | undefined, reset: boolean): string 
   const how = r?.switch?.how ?? "live";
   const texts: Record<SwitchHow, string> = {
     live: $t("已在当前会话上切换"),
-    handoff: $t("已在 {to} 新开会话，迁移了会话记录", { to }),
+    handoff: $t("正在交接到 {to}…", { to }),
     after_turn: $t("这一轮结束后切换到 {to}", { to }),
     next_open: $t("已保存，下一条消息就用它"),
   };

@@ -91,7 +91,7 @@ async function setConversationModel(req, res, cid) {
     delete switchWaits[cid];
     const def = conversationModel(cid);
     emit("conversation_model", { conversation_id: cid }, pid);
-    return json(res, 200, { applied: [], skipped: [], switch: { from_runtime: before.runtime, to_runtime: def.runtime, how: def.runtime === before.runtime ? "live" : "handoff" } });
+    return json(res, 200, { applied: [], skipped: [], switch: { from_runtime: before.runtime, to_runtime: def.runtime, how: def.runtime === before.runtime ? "live" : "handoff" }, state: def });
   }
   const to = agentChoices(tier).find((c) => c.id === b.agent);
   if (!to) return fail(res, 422, "岗位里没有这个方案：只能选组长 / 统筹岗位里配置过的方案", "agent_not_in_role");
@@ -115,7 +115,7 @@ async function setConversationModel(req, res, cid) {
     setTimeout(() => switchWaits[cid] && done("handoff"), Number(process.env.MOCK_SWITCH_MS ?? 8000));
     emit("conversation_model", { conversation_id: cid }, pid);
   } else done(how);
-  json(res, 200, { applied: [], skipped: [], switch: { from_runtime: before.runtime, to_runtime: to.runtime, how } });
+  json(res, 200, { applied: [], skipped: [], switch: { from_runtime: before.runtime, to_runtime: to.runtime, how }, state: conversationModel(cid) });
 }
 const threadByNo = (no) => state.threads.find((t) => t.no === Number(no));
 

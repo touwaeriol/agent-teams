@@ -50,7 +50,14 @@ type setModelInput struct {
 	}
 }
 
-type setModelOutput struct{ Body orchestrator.ModelResult }
+// ModelSwitchResult is PUT /api/conversations/{cid}/model: what the switch did and the model view
+// right after it (GET's), so the box shows a handoff from the answer on instead of guessing.
+type ModelSwitchResult struct {
+	orchestrator.ModelResult
+	State ConversationModel `json:"state" doc:"GET /api/conversations/{cid}/model after the change (a cross-runtime switch still reading the old record: switch_pending with stage transcript)"`
+}
+
+type setModelOutput struct{ Body ModelSwitchResult }
 
 func (a *API) registerModel(api huma.API) {
 	t := "conversations"
@@ -61,20 +68,29 @@ func (a *API) registerModel(api huma.API) {
 }
 
 func (a *API) getModel(ctx context.Context, in *cidInput) (*conversationModelOutput, error) {
-	u, c, e, err := a.conversationEmployee(ctx, in.CID)
+	out, err := a.modelView(ctx, in.CID)
 	if err != nil {
 		return nil, err
 	}
+	return &conversationModelOutput{Body: out}, nil
+}
+
+// modelView is the conversation's model view (GET /model).
+func (a *API) modelView(ctx context.Context, cid string) (ConversationModel, error) {
+	u, c, e, err := a.conversationEmployee(ctx, cid)
+	if err != nil {
+		return ConversationModel{}, err
+	}
 	p, err := a.e.Store.ProjectOf(ctx, u.ID, e.ProjectID)
 	if err != nil {
-		return nil, err
+		return ConversationModel{}, err
 	}
 	q := a.e.Core.Pool
 	out := ConversationModel{Scope: "thread", Employee: e.Name, Runtime: e.Runtime, Members: []MemberModel{}}
 	out.Inherited = orchestrator.InheritedModel(e, p)
 	lm, run, err := a.e.Orch.LeadModelOf(ctx, e, p)
 	if err != nil {
-		return nil, err
+		return ConversationModel{}, err
 	}
 	out.LeadModel, out.Runtime, out.Model = lm, run.Runtime, run.Model
 	if s, err := core.LiveSession(ctx, q, e.ID); err == nil && s.NodeID != nil {
@@ -85,10 +101,10 @@ func (a *API) getModel(ctx context.Context, in *cidInput) (*conversationModelOut
 	}
 	if c.Kind == "coordinator" {
 		out.Scope = "coordinator"
-		return &conversationModelOutput{Body: out}, nil
+		return out, nil
 	}
 	out.Members, err = a.memberModels(ctx, c.ID, p)
-	return &conversationModelOutput{Body: out}, err
+	return out, err
 }
 
 func (a *API) memberModels(ctx context.Context, threadID string, p store.Project) ([]MemberModel, error) {
@@ -123,7 +139,11 @@ func (a *API) setModel(ctx context.Context, in *setModelInput) (*setModelOutput,
 		"action": "model_change", "target_type": "conversation", "target_id": c.ID,
 		"detail": store.Param(map[string]any{"model": b.Model, "scope": b.Scope, "agent": b.Agent, "effort": b.Effort, "when": b.When, "reset": b.Reset,
 			"applied": res.Applied, "switch": res.Switch})}).Error
-	return &setModelOutput{Body: res}, nil
+	state, err := a.modelView(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &setModelOutput{Body: ModelSwitchResult{ModelResult: res, State: state}}, nil
 }
 
 // TransformSchema marks switch_pending nullable: huma's nullable tag does not take an object ref.
