@@ -447,7 +447,7 @@ function alive(pid: number): boolean {
 }
 
 function policy(o: Partial<ToolPolicy> = {}): ToolPolicy {
-  return { denyNonPlatform: false, readOnly: false, bash: null, readRoots: ["/w"], secretPaths: ["/secret"], ...o };
+  return { denyNonPlatform: false, readOnly: false, readRoots: ["/w"], secretPaths: ["/secret"], ...o };
 }
 
 /** A driver on fake agy with a sink that keeps the events, and what agy logged. */

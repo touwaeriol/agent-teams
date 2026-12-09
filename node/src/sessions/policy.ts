@@ -1,6 +1,5 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import type { BashPolicy } from "../protocol.js";
 import { isInside, realpathLoose } from "../util/paths.js";
 
 /** Claude's own tools that only talk to the user (shown in the chat); they touch no files. */
@@ -12,9 +11,8 @@ export interface ToolPolicy {
   denyNonPlatform: boolean;
   /** The role's MCP servers (session.open.mcp_servers): their tools stay usable in a platform-only session. */
   mcpServers?: string[];
-  /** Lead / read_only roles. */
+  /** Lead / read_only roles: the file tools only read; Bash is the runtime's (sandbox), not checked here. */
   readOnly: boolean;
-  bash: BashPolicy | null;
   /** Absolute roots the file tools may read in read-only sessions. */
   readRoots: string[];
   /** Absolute paths no tool may touch (daemon config, state, runtime logins). */
@@ -37,10 +35,6 @@ const READ_TOOLS = new Set(["Read", "Glob", "Grep", "LS"]);
 const MEMORY_TOOLS = new Set(["Read", "Glob", "Grep", "Edit", "Write"]);
 /** Tools that walk a directory tree: their root must not contain a secret path. */
 const SEARCH_TOOLS = new Set(["Glob", "Grep"]);
-const DEFAULT_DENY_FLAGS = ["--output", "-o", "--ext-diff", "--textconv", "--filters", "-c", "--exec-path", "--git-dir", "--work-tree", "--upload-pack"];
-const LIST_FLAGS = new Set(["--list", "-l", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--no-color", "--color"]);
-const LIST_FLAGS_WITH_ARG = new Set(["--contains", "--merged", "--no-merged", "--points-at"]);
-const METACHARS = /[;&|<>$`(){}\n\r\\]/;
 const DANGEROUS_SHELL = [
   { re: /\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b/, why: "piping a download into a shell is not allowed" },
   { re: /\/proc\/[^\s/]+\/environ/, why: "reading another process's environment is not allowed" },
@@ -164,7 +158,6 @@ function globWalksProc(tool: string, input: Record<string, unknown>, root: strin
 
 function readOnlyDecision(policy: ToolPolicy, tool: string, input: Record<string, unknown>, cwd: string): Decision {
   if (!policy.readOnly) return null;
-  if (tool === "Bash") return bashDecision(policy.bash, String(input.command ?? ""), { cwd, readRoots: policy.readRoots });
   if (FILE_TOOLS[tool] && !READ_TOOLS.has(tool)) return { deny: "This is a read-only session." };
   const path = filePathOf(tool, input, cwd) ?? cwd;
   if (READ_TOOLS.has(tool) && !policy.readRoots.some((r) => isInside(r, path))) return { deny: "Read-only sessions can only read inside their worktree." };
@@ -186,135 +179,4 @@ function filePathOf(tool: string, input: Record<string, unknown>, cwd: string): 
   const raw = key ? input[key] : undefined;
   if (typeof raw !== "string" || !raw) return null;
   return isAbsolute(raw) ? resolve(raw) : resolve(cwd, raw);
-}
-
-/** Where a read-only Bash command runs: lets `git -C <dir>` point at a repository inside the read roots. */
-export interface BashContext {
-  cwd: string;
-  readRoots: string[];
-}
-
-/**
- * argv-based allow list for read-only Bash (not regex matching of the whole command).
- * `git -C <dir> …` is accepted when every <dir> is inside the read roots (literally and by real
- * path); the -C pairs are then dropped before matching the allow list. Sessions work above their
- * repositories (one subdirectory per repository) and may not cd, so this is how they reach them.
- */
-export function bashDecision(policy: BashPolicy | null, command: string, ctx?: BashContext): Decision {
-  if (!policy) return { deny: "Bash is not available in this read-only session." };
-  if (policy.deny_metachar !== false && METACHARS.test(command)) return { deny: "Shell operators, redirection and substitution are not allowed here." };
-  const parsed = splitArgv(command);
-  if (!parsed) return { deny: "Could not parse the command." };
-  const argv = stripGitDirs(parsed, ctx);
-  if (typeof argv === "string") return { deny: argv };
-  const denyFlags = policy.deny_flags ?? DEFAULT_DENY_FLAGS;
-  const bad = argv.find((a) => denyFlags.some((f) => deniedFlag(a, f)));
-  if (bad) return { deny: `The flag ${bad} is not allowed in read-only sessions.` };
-  return policy.allow.some((rule) => matchesRule(rule, argv)) ? null : { deny: `Read-only sessions may only run: ${policy.allow.join(", ")}.` };
-}
-
-const GIT_DIR_OPTION = /^-C(.*)$/;
-
-/**
- * Removes leading `-C <dir>` (or `-C<dir>`) options from a git command, checking each directory.
- * Returns the remaining argv, or a deny reason.
- */
-function stripGitDirs(argv: string[], ctx: BashContext | undefined): string[] | string {
-  if (argv[0] !== "git") return argv;
-  let i = 1;
-  let cwd = ctx?.cwd;
-  while (i < argv.length) {
-    const m = GIT_DIR_OPTION.exec(argv[i]!);
-    if (!m) break;
-    const dir = m[1] ? m[1] : argv[i + 1];
-    i += m[1] ? 1 : 2;
-    if (!dir) return "git -C needs a directory.";
-    if (!ctx || !cwd) return "git -C is not available in this session.";
-    // Successive -C options are relative to the previous one, as git does.
-    const abs = isAbsolute(dir) ? resolve(dir) : resolve(cwd, dir);
-    const real = realpathLoose(abs);
-    const inside = real !== null && ctx.readRoots.some((r) => isInside(r, abs) && isInside(realpathLoose(resolve(r)) ?? resolve(r), real));
-    if (!inside) return `git -C ${dir}: read-only sessions can only run git inside their working directory.`;
-    cwd = abs;
-  }
-  return ["git", ...argv.slice(i)];
-}
-
-/** Exact options git also accepts as unambiguous abbreviations (`--outp=x` is `--output=x`). */
-const EXACT_OPTIONS = new Set(["--text"]);
-
-function deniedFlag(arg: string, flag: string): boolean {
-  if (arg === flag || arg.startsWith(`${flag}=`)) return true;
-  if (!flag.startsWith("--") || !arg.startsWith("--")) return false;
-  const name = arg.split("=", 1)[0]!;
-  return name.length >= 4 && flag.startsWith(name) && !EXACT_OPTIONS.has(name);
-}
-
-function matchesRule(rule: string, argv: string[]): boolean {
-  const [words, mode] = rule.split(":") as [string, string | undefined];
-  const parts = words.trim().split(/\s+/);
-  if (argv.length < parts.length || parts.some((p, i) => argv[i] !== p)) return false;
-  const rest = argv.slice(parts.length);
-  switch (mode) {
-    case "list":
-      return isListForm(rest);
-    case "fetch":
-      return isFetchForm(rest);
-    case "reflog":
-      return rest[0] !== "expire" && rest[0] !== "delete";
-    default:
-      return mode === undefined;
-  }
-}
-
-/** Options of git fetch / ls-remote that only read the remote or update remote-tracking refs. */
-const FETCH_FLAGS = new Set(["--prune", "-p", "--prune-tags", "-P", "--all", "--tags", "-t", "--no-tags", "-n", "--quiet", "-q",
-  "--verbose", "-v", "--dry-run", "--unshallow", "--heads", "-h", "--refs", "--symref", "--get-url", "--branches", "-b"]);
-const FETCH_FLAGS_WITH_VALUE = /^--(depth|deepen|shallow-since|sort)=[^=]+$/;
-
-/**
- * `git fetch` / `git ls-remote` with a configured remote name and plain refs or patterns: no URLs,
- * paths or refspecs with a destination (`a:b`, `+a`), so nothing but FETCH_HEAD and remote-tracking
- * refs changes and no other host or transport is reached.
- */
-function isFetchForm(args: string[]): boolean {
-  return args.every((a) => {
-    if (a.startsWith("-")) return FETCH_FLAGS.has(a) || FETCH_FLAGS_WITH_VALUE.test(a);
-    return a !== "" && !a.includes(":") && !/^[/.~+]/.test(a);
-  });
-}
-
-function isListForm(args: string[]): boolean {
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (LIST_FLAGS_WITH_ARG.has(a)) i++;
-    else if (!LIST_FLAGS.has(a)) return false;
-  }
-  return true;
-}
-
-/** Minimal POSIX-ish word splitting with quotes; null on unbalanced quotes. */
-export function splitArgv(command: string): string[] | null {
-  const out: string[] = [];
-  let cur = "";
-  let quote: '"' | "'" | null = null;
-  let has = false;
-  for (const ch of command) {
-    if (quote) {
-      if (ch === quote) quote = null;
-      else cur += ch;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      has = true;
-    } else if (/\s/.test(ch)) {
-      if (has || cur) out.push(cur);
-      cur = "";
-      has = false;
-    } else cur += ch;
-  }
-  if (quote) return null;
-  if (has || cur) out.push(cur);
-  return out;
 }

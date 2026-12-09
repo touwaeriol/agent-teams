@@ -299,10 +299,10 @@ func MarkAgentRunDelivered(ctx context.Context, tx *Tx, r AgentRun) error {
 
 // Subject is the in-memory employee a run's session runs as, so the session layer (spec, prompt,
 // node choice) takes runs and employees alike; it is never stored. Code that reads or writes
-// at_employees by id checks IsRun first.
+// at_employees by id checks IsRun first. The session's abilities follow the role: a read-only run
+// only has no branch of its own (r.ReadOnly), it is not a read-only session.
 func (r AgentRun) Subject() Employee {
 	spec := r.Spec.Role
-	spec.ReadOnly = &r.ReadOnly
 	thread := r.ThreadID
 	return Employee{ID: r.ID, ProjectID: r.ProjectID, ThreadID: &thread, Name: r.Handle, Tier: "member",
 		Role: spec.Role, Runtime: r.Spec.Runtime, AgentID: r.Spec.AgentID, NodeID: r.NodeID, Spec: spec,

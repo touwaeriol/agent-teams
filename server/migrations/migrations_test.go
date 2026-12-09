@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 940 {
+	if migrations.Latest() != 950 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3846,5 +3846,54 @@ func TestProjectAgentPicksMigration(t *testing.T) {
 	}
 	if _, err := p.UpTo(ctx, 940); err != nil {
 		t.Fatalf("up again: %v", err)
+	}
+}
+
+// TestReviewerWritableMigration: 00950 makes the read-only reviewer templates writable and swaps the
+// preset's read-only texts where the user left them; other roles and edited texts stay.
+func TestReviewerWritableMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 940); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_users (id, email, password_hash) VALUES ('u1', 'a@example.com', 'x'), ('u2', 'b@example.com', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO at_roles (id, user_id, tier, role, runtime, read_only, description, instructions) VALUES
+		('r1', 'u1', 'member', 'reviewer', 'claude', true, '只读审查每个开发任务的改动，不改代码', '你是只读审查子代理，不要改代码。按组长的说明审查。'),
+		('r2', 'u2', 'member', 'reviewer', 'claude', true, '我的审查员', '自己写的说明'),
+		('r3', 'u1', 'member', 'auditor', 'claude', true, '只读审查每个开发任务的改动，不改代码', ''),
+		('r4', 'u1', 'lead', 'lead', 'claude', true, '', '')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 950); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]struct {
+		ro          bool
+		desc, instr string
+	}{
+		"r1": {false, "审查每个开发任务的改动，不改被审代码", "你是审查子代理，不要改被审的代码（可以跑测试、写临时文件来验证）。按组长的说明审查。"},
+		"r2": {false, "我的审查员", "自己写的说明"},
+		"r3": {true, "只读审查每个开发任务的改动，不改代码", ""},
+		"r4": {true, "", ""},
+	}
+	for id, w := range want {
+		var ro bool
+		var desc, instr string
+		if err := db.QueryRow(`SELECT read_only, description, instructions FROM at_roles WHERE id = $1`, id).Scan(&ro, &desc, &instr); err != nil {
+			t.Fatal(err)
+		}
+		if ro != w.ro || desc != w.desc || instr != w.instr {
+			t.Fatalf("%s: read_only %v %q %q", id, ro, desc, instr)
+		}
+	}
+	if _, err := p.DownTo(ctx, 940); err != nil {
+		t.Fatal(err)
 	}
 }

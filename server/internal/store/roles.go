@@ -50,7 +50,7 @@ type Role struct {
 	Effort          string            `json:"effort"`
 	PermissionMode  string            `json:"permission_mode,omitempty" enum:"bypass,ask" doc:"bypass (default): the role's sessions run without permission prompts on any node; ask: every non-read tool asks (lead or user, per the project's approval routing). Any tier"`
 	CanDelegate     bool              `json:"can_delegate"`
-	ReadOnly        *bool             `json:"read_only,omitempty" nullable:"true" doc:"Read-only role (reviewers): never writes, never pushes. Omitted: false"`
+	ReadOnly        *bool             `json:"read_only,omitempty" nullable:"true" doc:"Read-only role (the lead by default): its sessions get no write tools (the runtime's own read-only mode) and never push. Omitted: false"`
 	PlatformOnly    *bool             `json:"platform_only,omitempty" nullable:"true" doc:"Platform tools only: no built-in file or command tools, no repository credentials (the coordinator's default). Omitted: false"`
 	AllowedTools    []string          `json:"allowed_tools" gorm:"serializer:pgtext"`
 	DisallowedTools []string          `json:"disallowed_tools" gorm:"serializer:pgtext"`

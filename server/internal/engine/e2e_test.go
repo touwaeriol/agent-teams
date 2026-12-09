@@ -267,7 +267,7 @@ func assertCoordinatorSpec(t *testing.T, open protocol.SessionOpen) {
 func assertLeadSpec(t *testing.T, open protocol.SessionOpen) {
 	t.Helper()
 	c := open.Claude
-	if c == nil || c.ReadOnly == nil || !*c.ReadOnly || c.BashPolicy == nil || !contains(c.DisallowedTools, "Edit") {
+	if c == nil || c.ReadOnly == nil || !*c.ReadOnly || !contains(c.DisallowedTools, "Edit") {
 		t.Fatalf("lead options %+v", c)
 	}
 	if open.Cwd != protocol.RelPath("projects/"+open.Employee.ProjectID+"/threads/1/lead") {

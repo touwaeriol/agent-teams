@@ -23,17 +23,9 @@ var (
 	// AskUserQuestion becomes the platform question card. Every tier has them.
 	chatTools = []string{"TodoWrite", "AskUserQuestion"}
 	// planTools let a writing member plan first; the plan shows as a card (approval for ask roles).
-	planTools         = []string{"EnterPlanMode", "ExitPlanMode"}
-	writeTools        = []string{"Edit", "Write", "NotebookEdit", "MultiEdit"}
-	coordinatorDeny   = []string{"Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Glob", "Grep", "WebFetch", "WebSearch", "Task"}
-	readOnlyBashAllow = []string{"git log", "git diff", "git show", "git status", "git rev-parse", "git ls-files", "git blame",
-		"git merge-base", "git branch:list", "git tag:list", "git remote:list", "git remote get-url", "git remote show",
-		"git fetch:fetch", "git ls-remote:fetch", "git reflog:reflog", "git describe", "git shortlog", "git show-ref",
-		"git for-each-ref", "git name-rev", "git rev-list", "git cat-file", "git count-objects", "git stash list", "git worktree list",
-		"gh pr view", "gh pr diff", "gh pr checks", "gh pr list", "gh pr status",
-		"gh pr create", "gh pr comment", "gh pr review", "gh pr edit", "gh issue", "gh run list", "gh run view",
-		"gh workflow list", "gh workflow view", "gh repo view", "gh search", "gh release list", "gh release view", "gh auth status"}
-	readOnlyDenyFlags = []string{"--output", "-o", "--ext-diff", "--textconv", "--filters", "-c", "--exec-path", "--git-dir", "--work-tree", "--upload-pack"}
+	planTools       = []string{"EnterPlanMode", "ExitPlanMode"}
+	writeTools      = []string{"Edit", "Write", "NotebookEdit", "MultiEdit"}
+	coordinatorDeny = []string{"Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Glob", "Grep", "WebFetch", "WebSearch", "Task"}
 )
 
 // ProtectedRefsEnv names the branches an employee may not push, space separated (read by the pre-push hook).
@@ -340,11 +332,10 @@ func readOnlyClaude(c *protocol.ClaudeSessionOptions, in sessionInput) {
 	c.DisallowedTools = mergeLists(writeTools, in.emp.Spec.DisallowedTools)
 	c.PermissionMode = "dontAsk"
 	c.ReadOnly = &t
-	c.BashPolicy = &protocol.BashPolicy{Mode: "argv", Allow: readOnlyBashAllow, DenyFlags: readOnlyDenyFlags, DenyMetachar: &t}
 	c.Sandbox = &protocol.SandboxPolicy{Enabled: in.node.Isolation != "none", WritePaths: []string{}}
 	c.ProtectedRefs = in.protRefs
-	// dontAsk denies whatever is not pre-approved: the read tools are allowed here,
-	// Bash is narrowed further by bash_policy in the daemon's PreToolUse hook.
+	// dontAsk denies whatever is not pre-approved: the read tools and Bash are allowed here. Writes are
+	// kept off by the runtime alone: no write tools, and the sandbox (its own temp dir stays writable).
 	c.AllowedTools = mergeLists(c.AllowedTools, leadTools, chatTools, in.emp.Spec.AllowedTools, in.rules)
 }
 

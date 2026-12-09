@@ -40,8 +40,12 @@ func TestAgentRuns(t *testing.T) {
 	if _, err := AgentRunByID(w.ctx, w.s.Pool, "u2", a1.ID); err != ErrNotFound {
 		t.Fatalf("other user reads a run: %v", err)
 	}
-	if s := a1.Subject(); !s.IsRun() || s.ID != a1.ID || s.Name != "a1" || s.Tier != "member" || s.Spec.ReadOnly == nil || *s.Spec.ReadOnly {
+	if s := a1.Subject(); !s.IsRun() || s.ID != a1.ID || s.Name != "a1" || s.Tier != "member" || s.Spec.ReadOnly != nil {
 		t.Fatalf("subject %+v", s)
+	}
+	// A read-only run has no branch; its session's abilities still follow the role.
+	if s := a2.Subject(); s.Spec.ReadOnly != nil || !s.Run.ReadOnly {
+		t.Fatalf("read-only run subject %+v", s.Spec)
 	}
 
 	move := func(r AgentRun, to string, ch RunChange) (AgentRun, error) {

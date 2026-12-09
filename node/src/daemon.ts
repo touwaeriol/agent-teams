@@ -590,7 +590,6 @@ export class Daemon {
       denyNonPlatform: c?.deny_non_platform_tools === true || platformOnly(spec),
       ...(spec.mcp_servers ? { mcpServers: Object.keys(spec.mcp_servers) } : {}),
       readOnly: c?.read_only === true || a?.read_only === true,
-      bash: c?.bash_policy ?? a?.bash_policy ?? null,
       readRoots: [absCwd, ...extra, ...readable],
       secretPaths: this.secretPaths(),
       ...(memoryDirs.length ? { memoryDirs } : {}),
