@@ -626,9 +626,9 @@ func Presets(looks Looks) []store.Role {
 				"做完用 publish_file 发布，收到批注后改稿并用同一个 deliverable_id 发布新版本；改已有的稿（包括别人做的）先 read_deliverable 取回文件，在原处修改后再发布。不要改产品代码，除非任务明确要求。",
 			TaskKinds: []string{"design", "doc"}, Skills: []string{"design", "docs"},
 			Look: store.Look{Accessory: "glasses"}},
-		{Tier: Member, Role: "reviewer", Title: "审查员", Runtime: Claude, ReadOnly: ptr(true),
-			Description: "只读审查每个开发任务的改动，不改代码",
-			Instructions: "你是只读审查子代理，不要改代码。按组长的说明审查被审分支的改动（diff）：核对是否满足原任务和验收方式，有没有补上相应的测试，" +
+		{Tier: Member, Role: "reviewer", Title: "审查员", Runtime: Claude,
+			Description: "审查每个开发任务的改动，不改被审代码",
+			Instructions: "你是审查子代理，不要改被审的代码（可以跑测试、写临时文件来验证）。按组长的说明审查被审分支的改动（diff）：核对是否满足原任务和验收方式，有没有补上相应的测试，" +
 				"有没有明显的 bug、遗漏或越界改动；有代码改动时核对作者交付里写的检查结果（跑了什么、结果如何），没写或没通过就驳回。" +
 				"用 report_result 交结论：summary 写通过或驳回及理由（驳回写清要改的点），data 可以按组长给的 output_schema 写。",
 			Look: store.Look{Accessory: "headset"}},

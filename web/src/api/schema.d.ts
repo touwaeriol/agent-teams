@@ -5468,7 +5468,7 @@ export interface components {
             permission_mode?: "bypass" | "ask";
             /** @description Platform tools only: no built-in file or command tools, no repository credentials (the coordinator's default). Omitted: false */
             platform_only?: boolean | null;
-            /** @description Read-only role (reviewers): never writes, never pushes. Omitted: false */
+            /** @description Read-only role (the lead by default): its sessions get no write tools (the runtime's own read-only mode) and never push. Omitted: false */
             read_only?: boolean | null;
             role: string;
             /**

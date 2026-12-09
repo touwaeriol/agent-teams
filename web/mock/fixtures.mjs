@@ -377,7 +377,7 @@ export const runtimeCaps = [
 
 export const rolePresets = [
   role("", "member", "designer", "设计师", "claude", [], "做 HTML 原型、界面稿、示意图和设计文档，发布成交付物", look("#4C7BD0", "tee", "glasses"), { task_kinds: ["design", "doc"], skills: ["design", "docs"], read_only: false }),
-  role("", "member", "reviewer", "审查员", "claude", [], "只读审查每个开发任务的改动，不改代码", look("#4C7BD0", "tee", "headset"), { read_only: true }),
+  role("", "member", "reviewer", "审查员", "claude", [], "审查每个开发任务的改动，不改被审代码", look("#4C7BD0", "tee", "headset")),
   role("", "member", "helper", "助手", "claude", [], "做简单、机械的杂活：跑命令收集信息、批量改文案或配置、格式化、更新文档", look("#4C7BD0", "tee", "cap"), { read_only: false }),
 ];
 

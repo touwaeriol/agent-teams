@@ -198,7 +198,7 @@ CREATE TABLE at_roles (
   permission_mode  TEXT NOT NULL DEFAULT 'bypass',      -- bypass | ask（00096 取代 skip_permissions；00097 去掉 auto，auto → bypass，
                                                         -- at_employees.spec 的副本同样改写）；任何层级都按配置（#125）
   can_delegate     BOOLEAN NOT NULL DEFAULT FALSE,
-  read_only        BOOLEAN NOT NULL DEFAULT FALSE,      -- 只读会话（disallowed Edit/Write/NotebookEdit + argv Bash 白名单 + 沙箱无可写路径 + init 核对；
+  read_only        BOOLEAN NOT NULL DEFAULT FALSE,      -- 只读会话（disallowed Edit/Write/NotebookEdit + 沙箱无可写路径 + init 核对，#153 起无 Bash 白名单；
                                                         -- Codex = sandbox read-only）。只读只看这一列（00850 把 gate review/decision 的岗位改成 true；
                                                         -- 00870 把组长改成 true，原来组长隐含只读）
   platform_only    BOOLEAN NOT NULL DEFAULT FALSE,      -- 00870（#125）：只用平台工具（没有内置文件和命令工具，不拿仓库凭证）；原来统筹隐含这样，
@@ -1185,5 +1185,7 @@ CREATE TABLE at_agent_run_entries (            -- 00910（#141）：run 的对�
 `00910_agent_run_entries.sql`（#141）：子代理 run 的对话流表 `at_agent_run_entries`（§2.16）：派发指令、发给 run 的消息、思考、工具调用（含平台工具）、回复（最终回复与上一条相同时不重复记）和错误；GET 详情的 `entries` 读它，迁移前的 run 从指令、消息、活动和结果拼出来。
 
 `00940_project_agent_picks.sql`（#151）：`at_projects.coordinator_pick` / `lead_pick`（JSONB `{agent, model, effort}`，`store.AgentPick`），取代项目的模型覆盖（旧四列保留不读写，删数据等批准）。旧值：`coordinator_pick` = 统筹已有的 #143 切换（`pin_agent` 的方案 + `model` 列），否则用户统筹岗位（没有就是内置的：方案 `claude`）第一个启用方案 + `coordinator_model`（该方案 runtime 跑不了就换成第一个能跑的启用方案，都不行模型留空），effort 空；`lead_pick` = `thread_model` 非空时组长岗位第一个启用的 Claude 方案 + 它，否则 `thread_codex_model` 非空时第一个启用的 Codex 方案 + 它，找不到对应方案或都为空 = 自动（agent、model 空），effort = `thread_effort`。Codex 方案的 `lead_pick` 不带 effort（Codex 不接受岗位强度）。还没有切换过（没有 `pin_agent`）的统筹钉到它的 `coordinator_pick`（岗位模板里该方案的快照 + 模型），之后统筹总是按 pick 跑；读取统筹时（`EnsureCoordinator`）遇到没钉住的也会在项目锁下补钉，pick 已经不在岗位副本里就钉岗位第一个启用方案并把它写回 `coordinator_pick`（发 project 事件）。新讨论串的 `lead_pick` 失效（方案被删、模型跑不了）时组长走自动。不改岗位（`at_roles`）。Down 删两列（补的 pin 保留）。
+
+`00950_reviewer_writable.sql`（#153）：审查员可写——`at_roles` 里 `role = 'reviewer'` 且 `read_only` 的行改为 `false`；描述和说明还是旧预设原文（"只读审查…"）的换成新预设的。不可逆（没记录原来哪些是只读）。
 
 每个迁移的测试（`server/migrations/migrations_test.go`）：空库全量 up；在生产 v1 结构快照（`testdata/v1_schema.sql`）上 up，基线不改结构、账号/项目/节点/Git 连接保留、只有有意删除的 v1 元素消失；有数据搬迁的迁移各有一个先 `UpTo` 前一版、种数据、再 up（必要时 down）的测试。

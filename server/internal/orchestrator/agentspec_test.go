@@ -297,7 +297,7 @@ func TestAgentSpecFields(t *testing.T) {
 		t.Fatalf("coordinator %+v", coord)
 	}
 	lead := byName["claude-lead"]
-	if lead.Profile != "read_only" || lead.BashPolicy == nil || lead.Sandbox == nil || !lead.Sandbox.Enabled || lead.MemoryFiles != nil ||
+	if lead.Profile != "read_only" || lead.Sandbox == nil || !lead.Sandbox.Enabled || lead.MemoryFiles != nil ||
 		len(lead.ProtectedRefs) != 2 || *lead.Effort != "medium" || lead.WritableRoots != nil {
 		t.Fatalf("lead %+v", lead)
 	}

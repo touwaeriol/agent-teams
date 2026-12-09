@@ -30,7 +30,7 @@ const profiles: Record<AgentSpec["profile"], Profile> = {
   read_only: (a) => ({
     tools: merge(READ_TOOLS, CHAT_TOOLS), disallowed_tools: merge(WRITE_TOOLS, a.disallowed_tools), permission_mode: "dontAsk", read_only: true,
     allowed_tools: merge([PLATFORM], READ_TOOLS, CHAT_TOOLS, a.allowed_tools),
-    ...(a.bash_policy ? { bash_policy: a.bash_policy } : {}), ...(a.sandbox ? { sandbox: a.sandbox } : {}), ...refs(a),
+    ...(a.sandbox ? { sandbox: a.sandbox } : {}), ...refs(a),
   }),
   writer: (a, top) => ({
     ...writerTools(a, top), allowed_tools: merge([PLATFORM], a.allowed_tools),

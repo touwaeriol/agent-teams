@@ -193,8 +193,8 @@ Go 写的控制台（REST + SSE + 节点 WebSocket + 调度器）存全部状态
 | 层级 | 每个… | 会话类型 | 工作目录 | 内置工具（默认岗位） | 权限（默认岗位） | 平台工具集 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 项目统筹（coordinator） | 项目 1 个 | Claude，常驻 | `projects/<pid>/coordinator`（空目录，不克隆） | `tools: []`（一个内置工具都没有；`platform_only`） | `permissionMode:'dontAsk'` + PreToolUse 钩子只放行 `mcp__platform__*` 和岗位自己的 MCP 服务器、技能 | coordinator |
-| 组长（lead） | 讨论串 1 个 | Claude（或 Codex），常驻 | `projects/<pid>/threads/<no>/lead`（讨论串分支的 worktree） | `Read, Glob, Grep, Bash`（`read_only`） | `dontAsk`；`disallowedTools: Edit, Write, NotebookEdit`；**只读策略**（§10.2：Bash argv 白名单 + Claude Bash 沙箱无可写路径 + 文件工具限 cwd） | lead |
-| 子代理 run（member） | 每次 `spawn_agent` 一个（定义 = 员工或岗位，编制合计是并发上限） | Claude、Codex 或 Antigravity，一次性（run 结束即关） | `projects/<pid>/threads/<no>/agent/a<n>`（分支 `thread/<no>/agent/a<n>`，§8.1） | 按岗位模板 | 岗位 `permission_mode`（§9.1）：`bypass`（默认）= `bypassPermissions`，任何节点上都不弹权限确认；`ask` = `default`（除读文件外都走 canUseTool → 审批路由）；岗位 `read_only`（审查岗、决策岗默认开）= 与组长相同的只读策略（`dontAsk`，与权限模式无关） | member（run 另有 `report_result`） |
+| 组长（lead） | 讨论串 1 个 | Claude（或 Codex），常驻 | `projects/<pid>/threads/<no>/lead`（讨论串分支的 worktree） | `Read, Glob, Grep, Bash`（`read_only`） | `dontAsk`；`disallowedTools: Edit, Write, NotebookEdit`；**只读策略**（§10.2：只靠 runtime 原生机制——不给写工具 + Claude Bash 沙箱无平台给的可写路径 + 文件工具限 cwd；Bash 命令不另设白名单） | lead |
+| 子代理 run（member） | 每次 `spawn_agent` 一个（定义 = 员工或岗位，编制合计是并发上限） | Claude、Codex 或 Antigravity，一次性（run 结束即关） | `projects/<pid>/threads/<no>/agent/a<n>`（分支 `thread/<no>/agent/a<n>`，§8.1） | 按岗位模板 | 岗位 `permission_mode`（§9.1）：`bypass`（默认）= `bypassPermissions`，任何节点上都不弹权限确认；`ask` = `default`（除读文件外都走 canUseTool → 审批路由）；岗位 `read_only` = 与组长相同的只读策略（`dontAsk`，与权限模式无关）。spawn_agent 的 `read_only` 只表示 run 没有自己的分支（不推送、不能被 merge_branch），会话能力仍按岗位（#153）；审查员预设 #153 起可写（迁移 00950） | member（run 另有 `report_result`） |
 
 Codex 对应：`read_only` 岗位（含默认的组长）`sandbox: read-only, approvalPolicy: never`；`ask` 成员 `sandbox: workspace-write, approvalPolicy: untrusted`，并在 `thread/start.config` 里设 `sandbox_workspace_write.writable_roots = [<shared>/.git]`（worktree 的对象库和 refs 在共享克隆的 `.git` 里，不在 cwd 下，否则每次 `git commit` 都会被沙箱拦或弹审批）和 `sandbox_workspace_write.network_access = true`（装依赖需要；推送不靠它，见 §8.1）；`bypass` 成员（默认）= `danger-full-access + never`，任何节点上都一样。P3 的 SDK/Codex 验收脚本要实测 Codex 成员在 worktree 里能 `git commit`。
 
@@ -456,7 +456,7 @@ Claude 子进程                守护进程                      控制台     
 不受权限模式影响、始终生效的限制，都以 PreToolUse 钩子的 **deny** 返回给模型（作为工具结果，不出卡片）：
 
 - `platform_only` 的会话（默认的统筹）只有平台工具（`tools: []`、`disallowedTools`、`dontAsk`，钩子拒绝平台工具、岗位自己的 MCP 服务器工具和 `Skill` 以外的一切工具；这些 MCP 工具在 `dontAsk` 下全部预批准）。
-- `read_only` 的会话（默认的组长、审查/决策岗）永远 `dontAsk` + 只读策略（禁写工具、Bash 走 argv 白名单），权限模式对它们不生效；`dontAsk` 下没预批准的工具直接拒绝，不会调 `canUseTool`。
+- `read_only` 岗位的会话（默认的组长）永远 `dontAsk` + 只读策略（禁写工具、隔离节点上的系统沙箱；Bash 照常预批准，不再有平台自己的命令白名单），权限模式对它们不生效；`dontAsk` 下没预批准的工具直接拒绝，不会调 `canUseTool`。
 - 固定拒绝名单（§10.3：守护进程配置和状态目录、运行时登录、`curl|wget` 管道到 shell、改 git hooks/凭证配置等）。文件路径先按字面、再按解析符号链接后的真实路径检查。
 
 `auto` 时期“写到工作目录外改成询问”的钩子规则已删除：bypass 下没有询问，工作目录外的写入照常执行，只有固定拒绝名单里的路径会被拒绝。守护进程不以 root 运行（CLI 拒绝 root 下的 `--dangerously-skip-permissions`），节点安装脚本本来就用普通用户。
@@ -496,13 +496,13 @@ Claude 子进程                守护进程                      控制台     
 2. **钩子**（守护进程）：PreToolUse 钩子对任何不是 `mcp__platform__*`（以及岗位自己的 MCP 服务器工具 `mcp__<名字>__*`、`Skill`）的调用返回 `permissionDecision:'deny'`。守护进程按 AgentSpec 的 `profile: coordinator` 判断（没有 AgentSpec 的旧控制台按 `tier = coordinator`）；旧守护进程仍按层级判断：可写的统筹在旧节点上会被拦成只有平台工具，platform_only 会话的 MCP 工具和 Skill 也会被拦，与模式无关（这也防 SDK 版本变化导致 `tools: []` 语义改变）。
 3. **控制台核对**：守护进程在 `query()` 启动后立即 `await q.initializationResult()`（并查 `mcpServerStatus()`），把工具列表放进 `session.opened`；控制台按角色白名单比对，**通过之前不放行第一条消息**（`first_message` 由守护进程扣住，控制台核对通过后发 `session.release`），不符就 `session.close` 并标红告警。之后每个回合的 `system/init` 再核对一次。统筹的平台工具集里也没有任何能改代码的工具（它只能开讨论串、发话、问用户、记忆）。
 
-**只读会话**（`read_only` 的岗位：默认的组长，以及审查、决策）同样三道：
+**只读会话**（`read_only` 的岗位，默认的组长）只靠 runtime 原生机制（用户原则：原生没有就不做、直接放行，#153 删除了平台自研的 Bash argv 白名单）：
 
 1. 会话配置：`disallowedTools: Edit, Write, NotebookEdit`；Claude Bash 沙箱开启且**没有任何可写路径**（§10.3），`allowUnsandboxedCommands: false`；文件工具（Read/Glob/Grep）由 PreToolUse 钩子限制在 cwd 和共享克隆的 `.git` 内。Codex 用 `sandbox: read-only`。
-2. Bash 钩子按 **argv 解析**（不是正则）：只允许 `git log|diff|show|status|rev-parse|ls-files|blame|merge-base`、`git branch` 的列表形式（无位置参数，或只带 `--list`/`-a`/`-r`/`--contains <sha>`/`--merged`）、`gh pr view|diff|checks|list|status|create|comment|review|edit`、`gh issue …`、`gh run list|view`、`gh workflow list|view`、`gh repo view`、`gh search`、`gh release list|view`、`gh auth status`（不含 `gh api`、`gh pr merge|checkout`；Codex 组长的只读沙箱没有网络，用不了 gh）；拒绝 `--output`/`-o`、`--ext-diff`、`--textconv`、`-c`、`--exec-path`、`--git-dir`/`--work-tree` 和任何 shell 元字符、重定向、管道、命令替换。
+2. Bash 不另做拦截：Claude 在隔离节点上由系统沙箱挡住写入（沙箱自带的临时目录 `/tmp/claude` 仍可写，`TMPDIR` 指向它），节点隔离为 none 时不挡；Codex 的只读沙箱、agy 的 `read_only` 各自管命令。固定拒绝名单（§10.3）照常生效。
 3. init 工具核对（同上）。
 
-组长要看成员新推的分支：控制台在每条带分支的消息（`[Agent … completed]`、`[Merge …]`）发给只读会话前，先对它的 worktree 发 `git.prepare {fetch: true}`（只 fetch，不改工作区）；只读会话自己的 Bash 不允许 `git fetch`。
+组长要看成员新推的分支：控制台在每条带分支的消息（`[Agent … completed]`、`[Merge …]`）发给只读会话前，先对它的 worktree 发 `git.prepare {fetch: true}`（只 fetch，不改工作区）。
 
 ### 10.3 守护进程本机边界
 

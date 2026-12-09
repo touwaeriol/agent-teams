@@ -2913,11 +2913,8 @@
           "minimum": 0
         },
         "read_only": {
-          "description": "Lead and read_only roles: enables bash_policy and a sandbox without writable paths.",
+          "description": "Lead and read_only roles: no write tools (Edit, Write, NotebookEdit, MultiEdit) and a sandbox without writable paths of the platform's; Bash runs as usual.",
           "type": "boolean"
-        },
-        "bash_policy": {
-          "$ref": "#/$defs/BashPolicy"
         },
         "sandbox": {
           "$ref": "#/$defs/SandboxPolicy"
@@ -2938,38 +2935,6 @@
         },
         "prefer_auto": {
           "description": "A session's employee: open in permission_mode, then switch to auto once the session's model reports supportsAutoMode (init.permission_mode says which it runs in).",
-          "type": "boolean"
-        }
-      }
-    },
-    "BashPolicy": {
-      "title": "BashPolicy",
-      "description": "argv-parsed allow list for read-only sessions (not regex).",
-      "type": "object",
-      "required": [
-        "mode",
-        "allow"
-      ],
-      "properties": {
-        "mode": {
-          "type": "string",
-          "enum": [
-            "argv"
-          ]
-        },
-        "allow": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "deny_flags": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "deny_metachar": {
           "type": "boolean"
         }
       }
@@ -3095,10 +3060,6 @@
         "system_append": {
           "description": "Appended to agy's system prompt (session/new _meta.antigravity.systemPrompt.append): platform rules, role instructions and skills inlined.",
           "type": "string"
-        },
-        "bash_policy": {
-          "description": "Unused: the server does not send it (read_only sessions included) and the daemon does not apply it to agy sessions, whose permission requests check commands only against the node policy (secret paths, dangerous shell).",
-          "$ref": "#/$defs/BashPolicy"
         }
       }
     },
@@ -3132,7 +3093,7 @@
           "maxLength": 32
         },
         "profile": {
-          "description": "coordinator: platform tools and chat tools only (Claude: fixed tool set, deny list and deny_non_platform_tools). read_only: the lead and read_only roles (Claude: read tools + bash_policy + sandbox without writable paths; Codex: read-only sandbox; Antigravity: ACP tool calls of kind edit, delete or move are rejected). writer: a member or a session's employee; permission and mode decide its approvals. The fixed tool sets of coordinator and read_only ignore builtin_tools.",
+          "description": "coordinator: platform tools and chat tools only (Claude: fixed tool set, deny list and deny_non_platform_tools). read_only: the lead and read_only roles (Claude: read tools and Bash, no write tools, sandbox without writable paths; Codex: read-only sandbox; Antigravity: ACP tool calls of kind edit, delete or move are rejected). writer: a member or a session's employee; permission and mode decide its approvals. The fixed tool sets of coordinator and read_only ignore builtin_tools.",
           "type": "string",
           "enum": [
             "coordinator",
@@ -3184,10 +3145,6 @@
           "description": "Claude only: the role's turn cap.",
           "type": "integer",
           "minimum": 1
-        },
-        "bash_policy": {
-          "description": "read_only, Claude only: argv allow list enforced by the daemon's PreToolUse hook.",
-          "$ref": "#/$defs/BashPolicy"
         },
         "sandbox": {
           "description": "OS sandbox of the session (Claude): read_only gets one without writable paths (enabled unless the node's isolation is none); writers only on sandbox-isolated nodes, writing in . and extra_write_paths.",
@@ -7280,7 +7237,7 @@
         "read_only": {
           "type": "boolean",
           "default": false,
-          "description": "No branch, the base is checked out read-only (research, a second look at another run's work)."
+          "description": "The run gets no branch of its own: the base is checked out and nothing it changes is pushed or merged. What it can do (files, commands) follows its role. For research and reviews (a second look at another run's work)."
         },
         "output_schema": {
           "type": "object",

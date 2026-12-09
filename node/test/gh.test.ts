@@ -253,7 +253,7 @@ describe("gh wrapper without a credential socket", () => {
 });
 
 describe("gh and git push policy", () => {
-  const policy: ToolPolicy = { denyNonPlatform: false, readOnly: false, bash: null, readRoots: [], secretPaths: [] };
+  const policy: ToolPolicy = { denyNonPlatform: false, readOnly: false, readRoots: [], secretPaths: [] };
   const bash = (command: string) => decideTool(policy, "Bash", { command }, "/w");
   it("blocks hook bypass and printing tokens; allows gh (merging PRs too) and git push", () => {
     expect(bash("git push --no-verify origin HEAD:main")).toMatchObject({ deny: expect.stringContaining("no-verify") });
