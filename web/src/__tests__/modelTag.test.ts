@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The lead's / coordinator's agent chip (#143, #151): a same-runtime pick goes out at once, a cross-runtime pick asks first
 // (with 本轮结束后 / 立即 while the lead is mid-turn), 回到项目默认 resets a lead, the effort row, only agents with a node,
-// and the chip shows a pick at once when no session runs.
+// and the chip shows the PUT's answer at once: the pick when no session runs, a handoff while the old record is read.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
@@ -15,30 +15,33 @@ const settle = async () => {
   await flushPromises();
 };
 
-type Stub = { working?: boolean; pinned?: boolean; coordinator?: boolean; live?: boolean; how?: string; roles?: { role: string; tier: string }[]; pending?: "turn" | "transcript" };
+type View = Record<string, unknown>;
+type Stub = { working?: boolean; pinned?: boolean; coordinator?: boolean; live?: boolean; how?: string; roles?: { role: string; tier: string }[]; pending?: "turn" | "transcript"; after?: View };
 function stub(opts: Stub = {}) {
   const puts: unknown[] = [];
+  const view = (over: View = {}) => ({
+    scope: opts.coordinator ? "coordinator" : "thread", employee: "lead-1", runtime: "claude", model: "claude-opus-5-5", override: "", inherited: "claude-opus-5-5", session: "", live: opts.live ?? true, members: [],
+    agent: { id: "a1", runtime: "claude", model: "claude-opus-5-5" }, pinned: false, effort: "",
+    switch_pending: opts.pending ? { agent: "a2", runtime: "codex", model: "gpt-5.5", since: "2026-12-08T00:00:00Z", stage: opts.pending } : null,
+    source: opts.coordinator ? "project" : opts.pinned ? "thread" : "auto",
+    choices: [
+      { id: "a1", runtime: "claude", model: "claude-opus-5-5", enabled: true, ready: true, reason: "" },
+      { id: "a2", runtime: "codex", model: "gpt-5.5", enabled: false, ready: true, reason: "" },
+      { id: "a3", runtime: "antigravity", model: "", enabled: true, ready: false, reason: "没有节点" },
+    ],
+    ...over,
+  });
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const req = input as Request;
     const url = req.url;
     if (req.method === "PUT") {
       puts.push(await req.json());
-      return json({ applied: [], skipped: [], switch: { from_runtime: "claude", to_runtime: "codex", how: opts.how ?? "after_turn" } });
+      // The answer carries GET's view right after the change (`after`, else the view as it was).
+      return json({ applied: [], skipped: [], switch: { from_runtime: "claude", to_runtime: "codex", how: opts.how ?? "after_turn" }, state: view(opts.after) });
     }
-    // After a PUT the refetch hangs: what the chip shows then is the state set from the PUT.
+    // After a PUT the refetch hangs: what the chip shows then is the PUT's state.
     if (url.endsWith("/model") && puts.length) return new Promise<Response>(() => {});
-    if (url.endsWith("/model"))
-      return json({
-        scope: opts.coordinator ? "coordinator" : "thread", employee: "lead-1", runtime: "claude", model: "claude-opus-5-5", override: "", inherited: "claude-opus-5-5", session: "", live: opts.live ?? true, members: [],
-        agent: { id: "a1", runtime: "claude", model: "claude-opus-5-5" }, pinned: false, effort: "",
-        switch_pending: opts.pending ? { agent: "a2", runtime: "codex", model: "gpt-5.5", since: "2026-12-08T00:00:00Z", stage: opts.pending } : null,
-        source: opts.coordinator ? "project" : opts.pinned ? "thread" : "auto",
-        choices: [
-          { id: "a1", runtime: "claude", model: "claude-opus-5-5", enabled: true, ready: true, reason: "" },
-          { id: "a2", runtime: "codex", model: "gpt-5.5", enabled: false, ready: true, reason: "" },
-          { id: "a3", runtime: "antigravity", model: "", enabled: true, ready: false, reason: "没有节点" },
-        ],
-      });
+    if (url.endsWith("/model")) return json(view());
     if (url.includes("/session-options")) {
       const rt = new URL(url).searchParams.get("runtime");
       return json({ runtime: rt, default_mode: "default", model: "", modes: [], efforts: [], models: rt === "claude" ? [{ id: "claude-opus-5-5", efforts: [], supports_auto: true }, { id: "claude-sonnet-5-5", efforts: [], supports_auto: true }] : [] });
@@ -89,6 +92,25 @@ describe("the lead's model chip", () => {
     await settle();
     expect($("[data-testid=switch-pending]")!.textContent).toContain("本轮结束后切换到 gpt-5.5 · Codex");
     expect($("[data-testid=switch-pending]")!.textContent).toContain("立即切换");
+  });
+
+  it("shows a handoff from the PUT's answer on, never the new agent before it takes", async () => {
+    const pending = { agent: "a2", runtime: "codex", model: "gpt-5.5", since: "2026-12-08T00:00:00Z", stage: "transcript" };
+    const puts = stub({ how: "handoff", after: { switch_pending: pending } });
+    const w = mountTag();
+    await settle();
+    await w.get("[data-testid=composer-model]").trigger("click");
+    await settle();
+    $("[data-agent=a2]")!.click();
+    await settle();
+    $("[data-model='gpt-5.5']")!.click();
+    await settle();
+    $("[data-testid=switch-confirm]")!.closest("form")!.requestSubmit();
+    await settle();
+    expect(puts).toHaveLength(1);
+    const chip = w.get("[data-testid=composer-model]");
+    expect(chip.attributes("data-state")).toBe("handing_off");
+    expect(chip.text()).toBe("正在交接到 Codex…");
   });
 
   it("switches a model of the same runtime at once", async () => {
@@ -178,7 +200,8 @@ describe("the lead's model chip", () => {
   });
 
   it("shows the new agent right away when no session runs (the coordinator keeps it in the project, no reset)", async () => {
-    const puts = stub({ coordinator: true, live: false, how: "next_open", roles: [{ role: "boss", tier: "coordinator" }] });
+    const after = { runtime: "codex", model: "gpt-5.5", override: "gpt-5.5", agent: { id: "a2", runtime: "codex", model: "gpt-5.5" }, pinned: true };
+    const puts = stub({ coordinator: true, live: false, how: "next_open", roles: [{ role: "boss", tier: "coordinator" }], after });
     const w = mountTag("coordinator");
     await settle();
     await w.get("[data-testid=composer-model]").trigger("click");

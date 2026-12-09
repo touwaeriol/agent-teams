@@ -19,7 +19,7 @@ import FormDialog from "@/components/common/FormDialog.vue";
 import { $t } from "@/i18n";
 import { isWorking } from "@/lib/live";
 import { useIsMobile } from "@/lib/media";
-import { afterSwitch, agentText, chipOf, crossRuntime, currentAgent, effortBody, RESET_BODY, resultText, scopeRole, switchBody, type AgentChoice, type ChipKind, type Effort, type ModelState, type SwitchBody, type When } from "@/lib/modelSwitch";
+import { agentText, chipOf, crossRuntime, currentAgent, effortBody, RESET_BODY, resultText, scopeRole, switchBody, type AgentChoice, type ChipKind, type Effort, type ModelState, type SwitchBody, type When } from "@/lib/modelSwitch";
 import { runtimeLabel } from "@/lib/runtimes";
 import { cn } from "@/lib/utils";
 import RuntimeModelMenu from "../models/RuntimeModelMenu.vue";
@@ -56,8 +56,9 @@ const client = useQueryClient();
 const put = useAction((body: SwitchBody) => conversations.setModel(props.assist.cid, body), {
   invalidate: () => [keys.conversationModel(props.assist.cid), ...(coordinator.value ? [keys.project(props.assist.pid)] : [])],
   success: (r) => resultText(r, Boolean(sent.value?.reset)),
-  onSuccess: (r, body) => {
-    if (state.value) client.setQueryData(keys.conversationModel(props.assist.cid), afterSwitch(state.value, body, r?.switch?.how));
+  onSuccess: (r) => {
+    // The server's view right after the change: a handoff shows as one until the new session takes.
+    if (r?.state) client.setQueryData(keys.conversationModel(props.assist.cid), r.state);
     sent.value = null;
     open.value = confirm.value = false;
   },

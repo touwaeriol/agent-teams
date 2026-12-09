@@ -1,6 +1,6 @@
 // Switching the lead's / coordinator's agent (#143, #151): chip states, agent tabs, row hints, bodies, toasts, the state after a PUT, the card line.
 import { describe, expect, it } from "vitest";
-import { afterSwitch, agentTabs, chipOf, scopeRole, crossRuntime, effortBody, menuChoices, stateEfforts, modelRows, RESET_BODY, resultText, rowHint, switchBody, switchedText, type AgentChoice, type ModelState } from "@/lib/modelSwitch";
+import { agentTabs, chipOf, scopeRole, crossRuntime, effortBody, menuChoices, stateEfforts, modelRows, RESET_BODY, resultText, rowHint, switchBody, switchedText, type AgentChoice, type ModelState } from "@/lib/modelSwitch";
 
 const claude: AgentChoice = { id: "a1", runtime: "claude", model: "claude-opus-5-5", enabled: true, ready: true, reason: "" };
 const codex: AgentChoice = { id: "a2", runtime: "codex", model: "gpt-5.5", enabled: false, ready: true, reason: "" };
@@ -95,9 +95,9 @@ describe("bodies, toasts and the card", () => {
   });
 
   it("tells how the switch is carried out", () => {
-    const r = (how: "live" | "handoff" | "after_turn" | "next_open") => ({ applied: [], skipped: [], switch: { from_runtime: "claude", to_runtime: "codex", how } });
+    const r = (how: "live" | "handoff" | "after_turn" | "next_open") => ({ applied: [], skipped: [], switch: { from_runtime: "claude", to_runtime: "codex", how }, state: base });
     expect(resultText(r("live"), false)).toBe("已在当前会话上切换");
-    expect(resultText(r("handoff"), false)).toBe("已在 Codex 新开会话，迁移了会话记录");
+    expect(resultText(r("handoff"), false)).toBe("正在交接到 Codex…");
     expect(resultText(r("after_turn"), false)).toBe("这一轮结束后切换到 Codex");
     expect(resultText(r("next_open"), false)).toBe("已保存，下一条消息就用它");
     expect(resultText(undefined, true)).toBe("已回到项目默认");
@@ -106,19 +106,6 @@ describe("bodies, toasts and the card", () => {
   it("writes the model_switched line", () => {
     expect(switchedText("组长", { to: { runtime: "claude", model: "claude-sonnet-5-5" }, how: "live" })).toBe("组长 已切换到 Sonnet 5.5（Claude Code）· 当前会话，立即生效");
     expect(switchedText("组长", { to: { runtime: "antigravity", model: "gemini-3-pro" }, how: "handoff" })).toBe("组长 已切换到 gemini-3-pro（Antigravity）· 新会话，已迁移会话记录");
-  });
-
-  it("shows the new agent at once after a PUT with no session, kept by the project or the thread", () => {
-    const parked = { ...base, live: false, choices: [claude, codex, { ...agy, ready: true }] };
-    const lead = afterSwitch(parked, switchBody(agy, "gemini-4-carbon"), "next_open");
-    expect(lead).toMatchObject({ agent: { id: "a3", runtime: "antigravity" }, runtime: "antigravity", model: "gemini-4-carbon", override: "gemini-4-carbon", source: "thread" });
-    expect(chipOf(lead, null).text).toBe("gemini-4-carbon · Antigravity");
-    const coord = afterSwitch({ ...parked, scope: "coordinator", source: "project" }, switchBody(codex, ""), "next_open");
-    expect(coord).toMatchObject({ runtime: "codex", model: "gpt-5.5", override: "", source: "project" });
-    expect(afterSwitch(base, effortBody(base, "low"), "live")).toMatchObject({ agent: { id: "a1" }, effort: "low", source: "thread" });
-    // A switch waiting for the turn and a reset wait for the server.
-    expect(afterSwitch(base, switchBody(codex, ""), "after_turn")).toBe(base);
-    expect(afterSwitch(base, RESET_BODY, "next_open")).toBe(base);
   });
 });
 
@@ -129,6 +116,5 @@ describe("the effort row", () => {
     expect(stateEfforts({ ...base, agent: { id: "a2", runtime: "codex", model: "" } })).toEqual([]);
     const waiting = { ...base, switch_pending: { agent: "a2", runtime: "codex", model: "", since: "2026-12-08T00:00:00Z", stage: "turn" as const } };
     expect(stateEfforts(waiting)).toEqual([]);
-    expect(afterSwitch({ ...base, effort: "high" }, switchBody(codex, ""), "next_open").effort).toBe("");
   });
 });

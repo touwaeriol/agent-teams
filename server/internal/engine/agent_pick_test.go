@@ -28,6 +28,9 @@ func TestSwitchShowsAtOnce(t *testing.T) {
 	if res.Switch.How != "next_open" {
 		t.Fatalf("switch %+v", res.Switch)
 	}
+	if st := res.State; st.Agent.ID != "codex" || st.Runtime != "codex" || st.Model != "gpt-5.5" || st.SwitchPending != nil {
+		t.Fatalf("state in the PUT answer %+v", st)
+	}
 	user.wait(t, "project", `"op":"update"`, tm.projectID)
 	var v leadModel
 	tm.b.must(200, "GET", path, nil, &v)

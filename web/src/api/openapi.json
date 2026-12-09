@@ -5284,39 +5284,6 @@
         ],
         "type": "object"
       },
-      "ModelResult": {
-        "additionalProperties": false,
-        "properties": {
-          "applied": {
-            "items": {
-              "$ref": "#/components/schemas/ModelApplied"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "skipped": {
-            "description": "Employees that keep their model: the lead (scope thread) and members of another runtime",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "switch": {
-            "$ref": "#/components/schemas/ModelSwitch",
-            "description": "Scope lead: what the switch of the lead or coordinator did"
-          }
-        },
-        "required": [
-          "applied",
-          "skipped"
-        ],
-        "type": "object"
-      },
       "ModelSwitch": {
         "additionalProperties": false,
         "properties": {
@@ -5341,6 +5308,44 @@
           "from_runtime",
           "to_runtime",
           "how"
+        ],
+        "type": "object"
+      },
+      "ModelSwitchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "applied": {
+            "items": {
+              "$ref": "#/components/schemas/ModelApplied"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "skipped": {
+            "description": "Employees that keep their model: the lead (scope thread) and members of another runtime",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/ConversationModel",
+            "description": "GET /api/conversations/{cid}/model after the change (a cross-runtime switch still reading the old record: switch_pending with stage transcript)"
+          },
+          "switch": {
+            "$ref": "#/components/schemas/ModelSwitch",
+            "description": "Scope lead: what the switch of the lead or coordinator did"
+          }
+        },
+        "required": [
+          "state",
+          "applied",
+          "skipped"
         ],
         "type": "object"
       },
@@ -13997,7 +14002,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ModelResult"
+                  "$ref": "#/components/schemas/ModelSwitchResult"
                 }
               }
             },

@@ -206,10 +206,13 @@ export class AntigravityDriver implements Driver {
     this.ctx.sink.event({ kind: "error", code: "auth_failed", message: AGY_NOT_LOGGED_IN, fatal: false });
   }
 
+  /** What the session runs as agy reports it: an `agy models` id ("gemini-4-carbon-high") is ACP model + thought level, so both. */
   private init(): SessionInit {
     const model = currentValue(this.config, "model") ?? this.model;
+    const effort = currentValue(this.config, "thought_level");
     return {
       ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
       tools: this.platformNames.map((t) => `mcp__platform__${t}`),
       permission_mode: `agy/${this.approval}${this.readOnly ? "/read_only" : ""}`,
       mcp_servers: [{ name: "platform", status: "connected" }],

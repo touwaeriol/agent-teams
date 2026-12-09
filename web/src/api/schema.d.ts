@@ -4632,13 +4632,6 @@ export interface components {
             /** @description Claude: the model supports the auto permission mode */
             supports_auto: boolean;
         };
-        ModelResult: {
-            applied: components["schemas"]["ModelApplied"][] | null;
-            /** @description Employees that keep their model: the lead (scope thread) and members of another runtime */
-            skipped: string[] | null;
-            /** @description Scope lead: what the switch of the lead or coordinator did */
-            switch?: components["schemas"]["ModelSwitch"];
-        };
         ModelSwitch: {
             from_runtime: string;
             /**
@@ -4647,6 +4640,15 @@ export interface components {
              */
             how: "live" | "handoff" | "after_turn" | "next_open";
             to_runtime: string;
+        };
+        ModelSwitchResult: {
+            applied: components["schemas"]["ModelApplied"][] | null;
+            /** @description Employees that keep their model: the lead (scope thread) and members of another runtime */
+            skipped: string[] | null;
+            /** @description GET /api/conversations/{cid}/model after the change (a cross-runtime switch still reading the old record: switch_pending with stage transcript) */
+            state: components["schemas"]["ConversationModel"];
+            /** @description Scope lead: what the switch of the lead or coordinator did */
+            switch?: components["schemas"]["ModelSwitch"];
         };
         NewCommentInputBody: {
             /** @description Attachment ids of the deliverable's project (POST /api/projects/{pid}/uploads): they go to the employee with the comment */
@@ -8118,7 +8120,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ModelResult"];
+                    "application/json": components["schemas"]["ModelSwitchResult"];
                 };
             };
             /** @description Error */

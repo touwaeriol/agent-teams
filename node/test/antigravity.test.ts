@@ -375,7 +375,8 @@ describe("antigravity sessions over agy acp", () => {
   it("sets the role's model as config options (an `agy models` id: model + thought level), and changes it in the session", async () => {
     const calls = await startAgy();
     const opened = await openAndRelease("s_B5", { model: "claude-sonnet-5-5-low" });
-    expect(opened.body.init.model).toBe("claude-sonnet-5-5");
+    // The record names what agy runs: the ACP model and its thought level (not the `agy models` id).
+    expect(opened.body.init).toMatchObject({ model: "claude-sonnet-5-5", effort: "low" });
     expect(of(calls(), "session/set_config_option").map((c) => [c.params.configId, c.params.value])).toEqual([["model", "claude-sonnet-5-5"], ["thought_level", "low"]]);
     h!.console.command("session.set_mode", { session_id: "s_B5", permission_mode: "bypassPermissions", model: "gemini-4-neon", request_id: "ra1" });
     expect((await h!.console.waitType("session.mode_set")).body).toMatchObject({ ok: true, permission_mode: "bypassPermissions", model: "gemini-4-neon", applies: "now" });
