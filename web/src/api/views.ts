@@ -212,6 +212,10 @@ export interface ThreadView {
   reminded_at?: string | null;
   /** When the thread's end conditions were met and the platform reminded its lead to finish it (null: not yet; older servers leave it out). */
   finish_ready_at?: string | null;
+  /** When the platform reminded the lead to go on: its round ended with the plan open and nothing to wake it (null: not; older servers leave it out). */
+  stall_nudged_at?: string | null;
+  /** When the lead was still stopped after that reminder: the thread waits on the user to push it (null: not; older servers leave it out). */
+  stalled_at?: string | null;
   /** Who handed over the brief and the user's words it came from (null: forwarded, or older threads; older servers leave it out). */
   dispatch?: ThreadDispatch | null;
   /** A session's thread (多仓库会话): its lead is the one employee the user talks to (older servers leave it out). */
