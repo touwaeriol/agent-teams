@@ -21,7 +21,7 @@
 
 - **定义**：员工（`dev-3`）或岗位（`dev`），即 spawn_agent 的 `agent` 参数。只读取，不占用，不建员工行。
 - **run**：`at_agent_runs` 一行。每次 spawn_agent 新建一个，同一定义可以并发多个。会话、投递、凭证、worktree、分支都按 run 绑定。
-- **Subject（主体）**：`run.Subject()` 返回一个**只在内存里**的 `core.Employee`：`ID` = run id（`ar_…`），`Name` = handle（`a3`），`Tier` = `member`，`ThreadID` = run 的讨论串（所以 `WorkThreadID()` 就是它的讨论串，`ProjectMember()` 为假），`Spec` = spawn 时的岗位快照（`ReadOnly` = run.read_only），`Runtime / AgentID / Model / NodeID` 取自快照，`Run` 指回这条 run。
+- **Subject（主体）**：`run.Subject()` 返回一个**只在内存里**的 `core.Employee`：`ID` = run id（`ar_…`），`Name` = handle（`a3`），`Tier` = `member`，`ThreadID` = run 的讨论串（所以 `WorkThreadID()` 就是它的讨论串，`ProjectMember()` 为假），`Spec` = spawn 时的岗位快照（原样，`ReadOnly` 是岗位自己的；#153 起 run.read_only 不再改它），`Runtime / AgentID / Model / NodeID` 取自快照，`Run` 指回这条 run。
   - 员工 id 是 `em_…`，run id 是 `ar_…`，两者不会撞，所以所有"按员工 id 查会话"的地方传 Subject 的 ID 也能查到（`LiveSession`、`LatestSession` 已改成 `employee_id = ? OR run_id = ?`）。
   - **规则**：会读写 `at_employees` / `at_employee_status` / `at_session_holds` / `at_session_moves` / `at_rate_limit_waits` 这类以员工 id 为主键、有外键的表时，先判 `e.IsRun()`，走 run 自己的分支或者直接跳过。其余只用 `e.Spec / e.Runtime / e.Name / e.ProjectID / e.WorkThreadID()` 的代码不用改。
 - 会话行：`at_agent_sessions.employee_id` 改成可空，新增 `run_id`，CHECK 保证两者恰好一个非空；`run_id` 上有"未关闭唯一"的部分索引（一个 run 同时只有一个活会话）。`core.NewSession.RunID` 已加，`InsertSession` 对空 `EmployeeID` 写 NULL。`AgentSession.EmployeeID` 保持 `string`（run 的会话读出来是 `""`），新增 `RunID *string`。**直接用 `store.QueryRow(...).Scan(&string)` 读 `employee_id` 的地方要改成 COALESCE**（见 §3 清单）。
@@ -41,7 +41,7 @@
 | node_id / session_id | 当前所在节点和会话（续接、迁移后更新） |
 | title / instruction / inputs / attachments | 原始指令（handoff 重开时用） |
 | repos | `[]core.RunRepo{repo, base, base_sha}` |
-| read_only | 只读：worktree 检出同名本地分支，从不推送（`push_branch` 拒绝） |
+| read_only | 没有自己的分支：worktree 检出同名本地分支，从不推送（`push_branch` 拒绝），不能被 merge_branch；会话能力仍按岗位（#153） |
 | branch | `thread/<no>/agent/a<n>`（`orchestrator.RunBranch`），要合并的分支；只读时为空（本地检出的分支同名，但从不推送） |
 | status | 8 个状态，见下 |
 | queue_reason | queued 的原因（"项目并发已满 6/6"、"额度"、"没有支持子代理的节点"…） |
@@ -160,7 +160,7 @@ func (o *Orchestrator) CloseRunSession(ctx, tx *core.Tx, run core.AgentRun, reas
 | `spec.go:84` RunBranch | **已加** |
 | `spec.go:108` platformTools | run：`flags = ["agent_run"]`，再按 `runTools` 白名单过滤（report_result、report_progress、push_branch、ask_lead、ask_user、publish_file、publish_deliverable、read_deliverable、list_deliverables、read_attachment、memory_list、memory_read、schedule_create/list/update/cancel、server_git_access），去掉 complete_task / get_task / request_review / assign_subtask / wait_task / end_meeting / send_message / read_messages / list_team |
 | `spec.go:207` employeeRef | run：`Name = handle`、`Tier = member`、scope thread |
-| `agentspec.go:66` profileOf | 无需改（Spec.ReadOnly 已按 run.read_only） |
+| `agentspec.go:66` profileOf | 无需改（按岗位的 Spec.ReadOnly；run.read_only 不影响，#153） |
 | `anchor.go` heldTask / sendAnchor / openAnchor | run：无锚点（nil） |
 | `inbound.go:17` HandleOpened、`:133` crashed、`:231` reconcileOne、`redeliver.go:57` ReopenInFlight | 把 `core.EmployeeByID(s.EmployeeID)` 换成一个 `subjectOf(ctx, q, s)`（run 会话返回 run.Subject()）。**inbound.go 的 reconcileOne 阶段 0 在改**：只替换这一行取主体的调用，别动周围逻辑，合并时以阶段 0 为准 |
 | `inbound.go:106` HandleState → touch | run 跳过 status |
@@ -326,7 +326,7 @@ AgentRunDetail = AgentRunView & { instruction, repos: {repo, base, base_sha}[], 
 ## 8. 分支和工作区
 
 - 写分支的 run：`thread/<no>/agent/a<n>`，从 `repos[].base`（默认讨论串分支）建出；worktree `projects/<pid>/threads/<no>/agent/a<n>/<owner__name>`。
-- 只读 run：从 base 检出同名本地分支 `thread/<no>/agent/a<n>`，从不推送（run.branch 为空，`push_branch` 返回 isError），只读规格（Spec.ReadOnly = true → profile read_only）。
+- 只读 run：从 base 检出同名本地分支 `thread/<no>/agent/a<n>`，从不推送（run.branch 为空，`push_branch` 返回 isError）；会话能力按岗位（#153 起不再把 run 变成只读岗位：可写岗位的只读 run 照常能改文件、跑命令，只是改动不推送、不合并）。
 - 回合结束交付时平台推送 run 分支（`delivery.Push(run.Subject(), thread)`，run 的推送一律带 `commit_dirty`：没提交的改动先自动提交，结果 summary 末尾注明文件数）；run 被取消、超时或失败结束时再发一次同样的保底推送（不等结果，summary 注明已尝试；讨论串结束取消的 run 不推，分支会被删），worktree 只在讨论串结束的 cleanup 里删，有未提交/未推送的改动时保留；merge_branch 合并后删远端分支；讨论串结束 cleanup 删 `thread/<no>/agent/*` 和 `threads/<no>/agent/`。
 - 节点：见 §3.5，只改 doPush 校验和 hello 特性。
 

@@ -262,7 +262,7 @@ const TABS = computed<{ id: RunDrawerTab; label: string; count?: number }[]>(() 
         <section class="flex flex-col gap-1.5">
           <span class="text-xs font-medium text-muted-foreground">{{ $t("分支与合并状态") }}</span>
           <div class="flex flex-col gap-2 rounded-xl border bg-background p-3.5 text-xs">
-            <span v-if="run.read_only" class="text-muted-foreground">{{ $t("此子代理为只读模式，不创建代码分支。") }}</span>
+            <span v-if="run.read_only" class="text-muted-foreground">{{ $t("此子代理没有自己的分支，改动不会推送或合并。") }}</span>
             <template v-else>
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="inline-flex items-center gap-1.5 font-mono font-semibold text-foreground">

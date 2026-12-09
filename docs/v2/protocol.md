@@ -164,11 +164,7 @@
     "permission_mode": "default",                  // 总是显式
     "setting_sources": [],                         // 所有层级固定为 []（architecture.md §6.1）
     "max_turns": null, "max_budget_usd": null,
-    "read_only": false,                            // read_only 岗位（默认的组长）= true：启用下面的 bash_policy、沙箱无可写路径
-    "bash_policy": {"mode": "argv", "allow": ["git log", "git diff", "git show", "git status", "git rev-parse", "git ls-files",
-                    "git blame", "git merge-base", "git branch:list", "gh pr view", "gh pr diff", "gh pr checks"],
-                    "deny_flags": ["--output", "-o", "--ext-diff", "--textconv", "-c", "--exec-path", "--git-dir", "--work-tree"],
-                    "deny_metachar": true},        // 仅 read_only 会话；argv 解析，不是正则
+    "read_only": false,                            // read_only 岗位（默认的组长）= true：不给写工具、沙箱无可写路径；Bash 照常（#153 起没有 bash_policy）
     "sandbox": {"enabled": true, "write_paths": ["."], "extra_write_paths": ["<shared>/.git"], "deny_read": ["…"]},  // 按节点隔离级别生成（§10.3）；read_only 时 write_paths = []
     "deny_non_platform_tools": false,              // platform_only 岗位（默认的统筹）= true（PreToolUse 钩子拒绝 mcp__platform__*、岗位自己的 MCP 工具和 Skill 以外的工具）
     "memory_files": false,                         // 有 fs 且节点报 memory_files 特性时，统筹和只读会话 = true：Read/Glob/Grep/Edit/Write 只在 <project>/.memory 和 <shared>/.memory 里放行（按真实路径）
@@ -177,7 +173,7 @@
   "codex": null,                                   // runtime=codex 时：{"model","sandbox","approval_policy","developer_instructions","config":{…}}（model 可为 ""：节点不传给 thread/start，用 Codex 自己的默认，init.model 报实际解析出的模型）；
                                                    // 成员 config 含 sandbox_workspace_write.writable_roots=[<shared>/.git]、network_access=true；
                                                    // mcp_servers.platform 由守护进程每次 start/resume 自己填（URL 路径秘密，architecture.md §6.3）
-  "antigravity": null,                             // runtime=antigravity 时：{"model","effort"（可选，agy 的 thought_level；agy 不提供的值跳过）,"read_only","approval","system_append","bash_policy"}；bash_policy 已不使用：服务端不下发（只读的 agy 会话也不带），守护进程也不对 agy 会话生效，命令只按节点策略（秘密路径、危险 shell）检查；
+  "antigravity": null,                             // runtime=antigravity 时：{"model","effort"（可选，agy 的 thought_level；agy 不提供的值跳过）,"read_only","approval","system_append"}；命令只按节点策略（秘密路径、危险 shell）检查；
                                                    // 每个会话一个 `agy acp --process-per-session`（ACP，官方 SDK @agentclientprotocol/sdk）；平台工具以 http MCP 放进 session/new 的 mcpServers；ACP sessionId 作 sdk_session_id 上报（session.opened）
                                                    // model 可为 ""（交给 agy 自己选），否则用 session/set_config_option 设模型（`agy models` 式带档位的 id 拆成 model + thought_level）；approval：ask = agy 的 session/request_permission 转成 approval.request，auto = 守护进程就地放行（bypass 岗位）；
                                                    // read_only = true（只读岗位，如审查员）：按 ACP ToolCall.kind 拒绝 edit/delete/move，execute/read/search/fetch/think 放行（命令不受限制，可以通过命令写文件）；
@@ -210,7 +206,6 @@
 | `allowed_tools` | 预批准规则：岗位的 allowed_tools 后接本会话的“总是允许”规则（讨论串和项目规则），已去重。Claude 放在 `mcp__platform__*` 和 profile 固定工具之后；profile coordinator 忽略 |
 | `disallowed_tools` | 岗位的 disallowed_tools。Claude 只读会话接在写类工具后面，可写会话原样用；统筹保持固定拒绝列表，只用它让某个记忆文件工具保持关闭 |
 | `max_turns` | 可选，只有 Claude 用：岗位的轮数上限 |
-| `bash_policy` | 只读会话，只有 Claude 用：argv 白名单（守护进程 PreToolUse 钩子执行） |
 | `sandbox` | Claude 的系统沙箱：只读会话没有可写路径（节点隔离为 none 时 enabled=false）；可写会话只在 sandbox 隔离的节点上有，写 `.` 和 extra_write_paths |
 | `protected_refs` | 只读和可写会话不能推送的分支（Claude 钩子检查；所有 runtime 也经 pre-push 钩子和 env 的 AT_PROTECTED_REFS 拦） |
 | `memory_files` | 可选：coordinator 和 read_only 会话在有 fs 且节点有 memory_files 时为 true，文件工具可以进记忆目录 |
