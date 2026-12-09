@@ -71,25 +71,11 @@ func (s *Service) askUser(ctx context.Context, tx *core.Tx, c *call) (Result, er
 	if err := s.refreshThread(ctx, tx, q.ThreadID); err != nil {
 		return Result{}, err
 	}
-	if err := s.notice(ctx, tx, c, q); err != nil {
-		return Result{}, err
-	}
 	if blocking {
 		return Result{Wait: true}, nil
 	}
 	return okJSON(fmt.Sprintf("asked %s; the user's answer reaches you as a \"[Answer to %s] …\" message.", q.ID, q.ID),
 		protocol.AskUserResult{QuestionID: protocol.QuestionID(q.ID)}), nil
-}
-
-// notice pushes a user notification when the project wants one (notify_on_ask).
-func (s *Service) notice(ctx context.Context, tx *core.Tx, c *call, q core.Question) error {
-	d, err := core.DeliveryOf(ctx, tx, c.emp().ProjectID)
-	if err != nil || !d.NotifyOnAsk {
-		return err
-	}
-	_, err = tx.EmitUser(ctx, c.sc.OwnerID, "notice", map[string]any{"kind": "question", "project_id": c.emp().ProjectID,
-		"question": core.QuestionViewOf(q, nil), "text": q.Asker + "：" + q.Text})
-	return err
 }
 
 // askLead blocks until the lead answers with reply_to.

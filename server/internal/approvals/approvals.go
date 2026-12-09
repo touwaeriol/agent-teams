@@ -191,7 +191,7 @@ func rulesFor(ctx context.Context, q core.DB, projectID string, threadID *string
 		projectID, threadID, employee)
 }
 
-// showCard leaves the card open: SSE question event, raised hand, thread waiting, user notice.
+// showCard leaves the card open: SSE question event, raised hand, thread waiting (notify sends the notification).
 func (e *Engine) showCard(ctx context.Context, tx *core.Tx, sc core.SessionContext, q core.Question) error {
 	if err := tx.EmitQuestion(ctx, q); err != nil {
 		return err
@@ -200,13 +200,7 @@ func (e *Engine) showCard(ctx context.Context, tx *core.Tx, sc core.SessionConte
 		return err
 	}
 	e.orch.Touch(tx, sc.Employee.ID, "approval.open:"+deref(q.ApprovalID))
-	d, err := core.DeliveryOf(ctx, tx, sc.Employee.ProjectID)
-	if err != nil || !d.NotifyOnAsk {
-		return err
-	}
-	_, err = tx.EmitUser(ctx, sc.OwnerID, "notice", map[string]any{"kind": "approval", "project_id": sc.Employee.ProjectID,
-		"question": core.QuestionViewOf(q, nil), "text": q.Text})
-	return err
+	return nil
 }
 
 func deref(p *string) string {
