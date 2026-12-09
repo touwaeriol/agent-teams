@@ -6231,6 +6231,16 @@ export interface components {
             solo: boolean;
             /**
              * Format: date-time
+             * @description When the platform reminded the lead to go on: its turn ended with the plan open and nothing to wake it (null: not stalled, or not reminded yet)
+             */
+            stall_nudged_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the lead was still stalled after that reminder: the thread waits on the user to push it (null: not)
+             */
+            stalled_at: string | null;
+            /**
+             * Format: date-time
              * @description When the thread first ran (null while queued)
              */
             started_at: string | null;
@@ -6371,6 +6381,16 @@ export interface components {
             session: components["schemas"]["ThreadSession"];
             /** @description The thread is a session's (多仓库会话): its lead is the one employee the user talks to directly */
             solo: boolean;
+            /**
+             * Format: date-time
+             * @description When the platform reminded the lead to go on: its turn ended with the plan open and nothing to wake it (null: not stalled, or not reminded yet)
+             */
+            stall_nudged_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the lead was still stalled after that reminder: the thread waits on the user to push it (null: not)
+             */
+            stalled_at: string | null;
             /**
              * Format: date-time
              * @description When the thread first ran (null while queued)

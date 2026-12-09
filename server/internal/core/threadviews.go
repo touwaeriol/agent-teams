@@ -45,7 +45,8 @@ func baseView(t Thread) ThreadView {
 		PauseReason: t.PauseReason, Branch: t.Branch, BaseBranch: t.BaseBranch, PRNumber: t.PRNumber, PRURL: t.PRURL,
 		PRState: t.PRState, MergeError: t.MergeError, Summary: t.Summary, AutoApprove: t.AutoApprove, OpenedBy: t.OpenedBy,
 		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, StartedAt: t.StartedAt, FinishedAt: t.FinishedAt,
-		PinnedAt: t.PinnedAt, RemindAt: t.RemindAt, RemindedAt: t.RemindedAt, FinishReadyAt: t.FinishNudgedAt, LastActivityAt: t.UpdatedAt, Solo: t.Solo()}
+		PinnedAt: t.PinnedAt, RemindAt: t.RemindAt, RemindedAt: t.RemindedAt, FinishReadyAt: t.FinishNudgedAt,
+		StallNudgedAt: t.StallNudgedAt, StalledAt: t.StalledAt, LastActivityAt: t.UpdatedAt, Solo: t.Solo()}
 }
 
 // viewBatch fills vs[i] (the view of ts[i]) one kind of data at a time.

@@ -13,7 +13,7 @@ export function detailViewOf(value: unknown): ThreadViewId | null {
 
 /**
  * The quiet line at the bottom of a thread's chat while it is going: from threadPhase, so it says
- * what the list and the header say (组长这一轮结束了，没有在跑的事 without a spinner once the lead
+ * what the list and the header say (组长这一轮做完了，等它收尾 without a spinner once the lead
  * stopped and nothing else is going; 等子代理完成 / 等 CI / 组长在等定时唤醒 while those are open;
  * 组长正在阅读任务 before its first word).
  */

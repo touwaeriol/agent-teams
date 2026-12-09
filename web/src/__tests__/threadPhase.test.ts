@@ -136,8 +136,8 @@ describe("threadPhase", () => {
     expect(v.card).toBe("等组长收尾");
     expect(markTone(t)).toBe(INK.gray);
     expect(threadLook(t).spin).toBeFalsy();
-    expect(v.typing).toEqual({ text: "组长这一轮结束了，没有在跑的事", spin: false });
-    expect(v.line).toBe("组长这一轮结束了，没有在跑的事");
+    expect(v.typing).toEqual({ text: "组长这一轮做完了，等它收尾", spin: false });
+    expect(v.line).toBe("组长这一轮做完了，等它收尾");
     // Older servers omit schedules_open and merges_open: treated as 0.
     const legacy = counts({});
     delete legacy.schedules_open;
@@ -171,7 +171,21 @@ describe("threadPhase", () => {
     expectAll(thread(1, { members: [person("lead-1", "idle")], counts: counts({ merges_open: 1 }), lead_last: replied }), "active", "等 CI / 合并", true);
     expectAll(thread(1, { members: [person("lead-1", "idle")], counts: counts({ schedules_open: 1 }), lead_last: replied }), "active", "组长在等定时唤醒", true);
     // Once the lead spoke and nothing is running: 等组长收尾 in active, without a spinner.
-    expectAll(at("idle"), "active", "组长这一轮结束了，没有在跑的事", false);
+    expectAll(at("idle"), "active", "组长这一轮做完了，等它收尾", false);
+  });
+
+  it("lead idle with the plan open (#155): 进行中 while the platform reminds it, 等你处理 once it stayed stopped", () => {
+    const open = { members: [leadIdle], lead_last: replied, counts: counts({ main_total: 3, main_done: 1 }) };
+    const paused = everywhere(thread(1, { ...open, stall_nudged_at: "2026-12-09T10:00:00Z" }));
+    expect([paused.phase, paused.group, paused.kindGroup]).toEqual(["lead_idle", "active", "active"]);
+    expect(paused.typing).toEqual({ text: "组长暂停了一下，平台会提醒它继续", spin: false });
+    expect(paused.line).toBe("组长暂停了一下，平台会提醒它继续");
+    const stalled = everywhere(thread(1, { ...open, stalled_at: "2026-12-09T10:10:00Z" }));
+    expect([stalled.phase, stalled.group, stalled.kindGroup, stalled.headerLabel]).toEqual(["stalled", "waiting", "waiting", "等你处理"]);
+    expect(stalled.line).toBe("组长停下了，计划还没完成，需要你发条消息推一下");
+    // The plan done reads 等组长收尾; open work still comes first.
+    expect(threadPhase(thread(1, { ...open, counts: counts({ main_total: 3, main_done: 3 }), stalled_at: "x" })).id).toBe("idle");
+    expect(threadPhase(thread(1, { ...open, counts: counts({ main_total: 3, runs_open: 1 }), stalled_at: "x" })).id).toBe("runs");
   });
 
   it("an open card the caller knows about (not yet in counts) also makes it 等你处理", () => {
@@ -190,7 +204,7 @@ describe("threadPhase", () => {
     expect(threadPhase(thread(1, { counts: counts({ runs_open: 2 }), lead_last: replied })).note).toBe("等子代理完成（2 个在跑）");
     expect(threadPhase(thread(1, { counts: counts({ merges_open: 1 }), lead_last: replied })).note).toBe("等 CI / 合并");
     expect(threadPhase(thread(1, { counts: counts({ schedules_open: 1 }), lead_last: replied })).note).toBe("组长在等定时唤醒");
-    expect(threadPhase(thread(1, { lead_last: { text: "好了", at: "" } })).note).toBe("组长这一轮结束了，没有在跑的事");
+    expect(threadPhase(thread(1, { lead_last: { text: "好了", at: "" } })).note).toBe("组长这一轮做完了，等它收尾");
     expect(threadPhase(thread(1)).note).toBe("组长正在阅读任务");
     expect(threadPhase(thread(1, { status: "queued", queue_position: 2 })).note).toBe("排队中，前面还有 2 个");
     expect(threadPhase(thread(1, { status: "paused", pause_reason: "rate_limit" })).note).toBe("Claude 使用限额用完，已暂停");

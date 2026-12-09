@@ -46,8 +46,12 @@ export type PhaseId =
   | "acceptance"
   /** An open card (question or approval) for the user, or status waiting. */
   | "asking"
-  /** Running, nobody working and nothing open: the lead's round ended and awaits wrap-up. */
+  /** Running, nobody working and nothing open, the plan done (or none): the lead's round ended and awaits wrap-up. */
   | "idle"
+  /** Running, nothing open and nothing to wake the lead, the plan still open: the platform reminds the lead to go on (stall_nudged_at). */
+  | "lead_idle"
+  /** As lead_idle, but the lead did not move after the reminder (stalled_at): the user has to push it. */
+  | "stalled"
   /** A session (solo): its employee finished a round and stopped, no card open: 已完成, waiting for the user to confirm it is solved (or to go on). */
   | "finished"
   /** A session (solo) the user confirmed solved (status done): 已解决. */
@@ -133,7 +137,7 @@ export function pauseLine(reason: string): string {
 
 export type PhaseInput = Pick<
   ThreadView,
-  "no" | "status" | "members" | "counts" | "merge_policy" | "merge_error" | "queue_position" | "pause_reason" | "pr_number" | "reminded_at" | "lead_last" | "finish_ready_at"
+  "no" | "status" | "members" | "counts" | "merge_policy" | "merge_error" | "queue_position" | "pause_reason" | "pr_number" | "reminded_at" | "lead_last" | "finish_ready_at" | "stalled_at"
 > & { pr_state?: string | null; solo?: boolean };
 
 /** The states in which a thread whose work is done waits for its lead to finish it (server core/phase.go). */
@@ -169,7 +173,8 @@ const phase = (id: PhaseId, group: ListGroupId, mark: RowMark, note: string, lab
  * going, by the lead's own state: offline or crashed (等你处理: nothing moves until the user looks
  * at the node), queued for a slot (进行中: it comes up by itself), waiting on someone else
  * (进行中); it has not spoken yet (进行中: reading the brief); else its round ended with nothing
- * running (等组长收尾, in the active group).
+ * running: 等组长收尾 with the plan done, 进行中 while the plan is open (the platform reminds the
+ * lead), 等你处理 once it stayed stopped after the reminder (stalled_at; server core/phase.go).
  * A session (solo) reads 已完成 instead when its round ended, and 已解决 when done.
  */
 export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>): ThreadPhase {
@@ -207,8 +212,13 @@ export function threadPhase(t: PhaseInput, waiting?: Map<number, QuestionView>):
   // core.PhaseOf.
   if (t.solo) return phase("finished", "done", "finished", $t("做完了，等你确认是否解决"));
   if (!t.lead_last) return phase("reading", "active", "working", $t("组长正在阅读任务"));
-  return phase("idle", "active", "idle", $t("组长这一轮结束了，没有在跑的事"));
+  if (!planOpen(t)) return phase("idle", "active", "idle", $t("组长这一轮做完了，等它收尾"));
+  if (t.stalled_at) return phase("stalled", "waiting", "wait", $t("组长停下了，计划还没完成，需要你发条消息推一下"));
+  return phase("lead_idle", "active", "working", $t("组长暂停了一下，平台会提醒它继续"));
 }
+
+/** Main tasks not done yet (server ThreadCounts.PlanOpen). */
+const planOpen = (t: Pick<ThreadView, "counts">): boolean => t.counts.main_done < t.counts.main_total;
 
 /** The quiet line at the bottom of a thread's chat while it is going (null when there is nothing to say). */
 export function phaseLine(t: PhaseInput): { text: string; spin: boolean } | null {
@@ -243,6 +253,8 @@ export function phaseLine(t: PhaseInput): { text: string; spin: boolean } | null
     case "checks":
       return { text: t.pr_number ? `PR #${t.pr_number} ${p.note}` : p.note, spin: true };
     case "idle":
+    case "lead_idle":
+    case "stalled":
       return { text: p.note, spin: false };
     case "asking":
     case "reminded":

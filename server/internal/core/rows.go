@@ -52,6 +52,12 @@ type Thread struct {
 	FinishNudgedAt *time.Time
 	// FinishEscalatedAt: the lead stayed idle after the reminder and the coordinator was told.
 	FinishEscalatedAt *time.Time
+	// StallNudgedAt: the lead stopped with the plan open and nothing to wake it, and was reminded
+	// to go on (nil: not stalled, or no reminder yet).
+	StallNudgedAt *time.Time
+	// StalledAt: still stalled after the reminder; the coordinator was told and the thread waits
+	// on the user.
+	StalledAt *time.Time
 	// BriefAttachments are the attachments of a session's first message, delivered with it when
 	// the thread starts ([] = none; at_threads.brief_attachments, #58 D6).
 	BriefAttachments []AttachmentRef `gorm:"serializer:jsonb"`
