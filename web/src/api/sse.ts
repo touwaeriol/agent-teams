@@ -11,7 +11,7 @@ import { createFetchEventSource } from "@/lib/fetchSse";
 import { frameBatched } from "@/lib/frameBatch";
 import { catchUp, holdStream, noteCursor, streamCursor, streamOpened } from "@/lib/liveCache";
 import { apiUrl, bearerToken, isNativeClient } from "@/lib/runtimeOrigin";
-import { toast } from "@/lib/toast";
+import { inAppToasts, showNotice } from "@/lib/inAppToasts";
 import { emitNotification } from "@/lib/notifications";
 import { applyProjectEvent, applyUserEvent, PROJECT_EVENTS, USER_EVENTS } from "./events";
 import type { NotificationEventFrame } from "./views";
@@ -232,8 +232,7 @@ export function useUserEvents(enabled: MaybeRefOrGetter<boolean>): Ref<StreamSta
     events: USER_EVENTS,
     onEvent: (type, data) => {
       if (type === "notification") return emitNotification(data as NotificationEventFrame);
-      const notice = applyUserEvent(qc, type, data);
-      if (notice) toast(notice);
+      showNotice(inAppToasts, applyUserEvent(qc, type, data));
     },
   });
 }

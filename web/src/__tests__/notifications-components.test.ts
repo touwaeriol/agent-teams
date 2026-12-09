@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // 设置 → 通知 (load, switches saved at once, test, removing a device), 管理 → 推送通知 (APNs form, write-only key),
-// the shell's NotificationRuntime (stream frames → toast → 去处理, clicked notifications) and the inbox's 开启系统通知.
+// the shell's NotificationRuntime (stream frames → in-app cards, clicked notifications), the cards themselves and the inbox's 开启系统通知.
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import ElementPlus from "element-plus";
@@ -10,9 +10,11 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { MyNotificationsView, PushAdminView, PushDeviceView } from "@/api/views";
 import EnableNotificationsButton from "@/components/app/notifications/EnableNotificationsButton.vue";
 import NotificationRuntime from "@/components/app/notifications/NotificationRuntime.vue";
+import NotificationToasts from "@/components/app/notifications/NotificationToasts.vue";
+import { createToastStack, DURATION, inAppToasts } from "@/lib/inAppToasts";
 import { emitNotification } from "@/lib/notifications";
-import { permission } from "@/lib/pushDevice";
 import { toast } from "@/lib/toast";
+import { permission } from "@/lib/pushDevice";
 import PushSettings from "@/pages/admin/PushSettings.vue";
 import Notifications from "@/pages/settings/Notifications.vue";
 
@@ -164,23 +166,26 @@ describe("管理 → 推送通知", () => {
 });
 
 describe("NotificationRuntime", () => {
-  it("hints a stream frame the device cannot show with a toast; 去处理 opens its page", async () => {
-    const info = vi.spyOn(toast, "info").mockImplementation(() => undefined as never);
+  it("shows a frame as an in-app card in front (one per conversation, counted); a click opens its page and closes it", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
     api([["GET", /\/api\/projects$/, []]]);
     const { w, router } = mountWith(NotificationRuntime);
     await flushPromises();
-    const frame = { op: "send", id: "n1", tag: "q-1", kind: "question", title: "需要你决定", body: "选 A", url: "/projects/p1/threads/3?card=q1" } as const;
+    const frame = { op: "send", id: "n1", tag: "q-1", kind: "question", title: "agent team · #3 讨论", body: "lead-3 提问：选 A", url: "/projects/p1/threads/3?card=q1" } as const;
     emitNotification(frame);
-    emitNotification({ ...frame, id: "n2" });
+    emitNotification({ ...frame, id: "n2", body: "lead-3 提问：选 B" });
     await flushPromises();
-    expect(info).toHaveBeenCalledTimes(1);
-    const [text, action] = info.mock.calls[0];
-    expect(text).toBe("需要你决定：选 A");
-    expect(action?.label).toBe("去处理");
-    action!.onClick();
+    const cards = document.querySelectorAll<HTMLElement>("[data-toast]");
+    expect(cards).toHaveLength(1);
+    expect(cards[0].textContent).toContain("agent team · #3 讨论");
+    expect(cards[0].textContent).toContain("选 B");
+    expect(cards[0].querySelector("[data-toast-count]")?.textContent).toBe("2");
+    expect(document.querySelector(".el-message")).toBeNull();
+    cards[0].click();
     await flushPromises();
     expect((router as Router).currentRoute.value.fullPath).toBe("/projects/p1/threads/3?card=q1");
-    expect(w.html()).not.toContain("data-notification");
+    expect(inAppToasts.shown.value).toEqual([]);
+    w.unmount();
   });
 
   it("follows a clicked desktop notification, only to an address on this site", async () => {
@@ -237,3 +242,66 @@ describe("收件箱 → 开启系统通知", () => {
     expect(w.find("[data-enable-notifications]").exists()).toBe(false);
   });
 });
+
+describe("NotificationToasts", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const card = (tag: string) => ({ tag, title: `项目 · #${tag}`, body: "正文 ".repeat(80), url: `/projects/p1/threads/${tag}` });
+  const mountStack = () => {
+    const stack = createToastStack();
+    const w = mount(NotificationToasts, { props: { stack }, attachTo: document.body });
+    return { stack, w };
+  };
+  const touch = (y: number) => ({ touches: [{ clientY: y }] });
+
+  it("shows three cards and 还有 N 条, closes them after DURATION unless pointed at", async () => {
+    const { stack, w } = mountStack();
+    ["1", "2", "3", "4"].forEach((t) => stack.show(card(t)));
+    await flushPromises();
+    expect(w.findAll("[data-toast]").map((c) => c.attributes("data-toast"))).toEqual(["4", "3", "2"]);
+    expect(w.get("[data-toast-more]").text()).toBe("还有 1 条");
+    await w.get("[data-toast='4']").trigger("mouseenter");
+    vi.advanceTimersByTime(DURATION * 2);
+    await flushPromises();
+    expect(w.findAll("[data-toast]")).toHaveLength(3);
+    await w.get("[data-toast='4']").trigger("mouseleave");
+    vi.advanceTimersByTime(DURATION);
+    await flushPromises();
+    expect(w.find("[data-toast-more]").exists()).toBe(false);
+  });
+
+  it("closes with ×, without opening", async () => {
+    const { stack, w } = mountStack();
+    stack.show(card("1"));
+    await flushPromises();
+    await w.get("[data-toast-close]").trigger("click");
+    expect(stack.shown.value).toEqual([]);
+    expect(w.emitted("open")).toBeUndefined();
+  });
+
+  it("emits open with the card's url on click", async () => {
+    const { stack, w } = mountStack();
+    stack.show(card("5"));
+    await flushPromises();
+    await w.get("[data-toast='5']").trigger("click");
+    expect(w.emitted("open")).toEqual([["/projects/p1/threads/5"]]);
+  });
+
+  it("goes when swiped up past the threshold, springs back otherwise", async () => {
+    const { stack, w } = mountStack();
+    stack.show(card("1"));
+    await flushPromises();
+    const el = w.get("[data-toast='1']");
+    await el.trigger("touchstart", touch(100));
+    await el.trigger("touchmove", touch(80));
+    await el.trigger("touchend");
+    expect(stack.shown.value).toHaveLength(1);
+    await el.trigger("touchstart", touch(100));
+    await el.trigger("touchmove", touch(30));
+    await el.trigger("touchend");
+    expect(stack.shown.value).toEqual([]);
+  });
+});
+
+afterEach(() => inAppToasts.shown.value.forEach((t) => inAppToasts.close(t.tag)));

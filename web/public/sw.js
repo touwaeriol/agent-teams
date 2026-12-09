@@ -28,12 +28,11 @@ async function dismiss(tag) {
   shown.forEach((n) => n.close());
 }
 
-/** A focused window already showing that page needs no notification (a test always shows). */
+/** A focused window shows it itself, as an in-app card (lib/notifications.ts); a test always shows. */
 async function watching(data) {
-  if (data.kind === "test" || !data.url) return false;
-  const path = new URL(sameSite(data.url), self.location.origin).pathname;
+  if (data.kind === "test") return false;
   const windows = await self.clients.matchAll({ type: "window" });
-  return windows.some((c) => c.focused && new URL(c.url).pathname === path);
+  return windows.some((c) => c.focused);
 }
 
 async function show(data) {
