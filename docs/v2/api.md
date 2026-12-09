@@ -48,7 +48,7 @@
 
 ### 1.2 用户事件流 `GET /api/events`
 
-侧栏和设置页用：`project`（项目列表变化；`{project_id, op: "waiting"}` 表示该项目“等你处理”的数可能变了：用户卡片打开/作答/取消、讨论串进出 review、merge_error 变化、讨论串删除，提交后发出，不带数字，客户端重拉 `/api/projects`）、`node`（节点上下线）、`notice`（系统通知）。同样支持 `Last-Event-ID`（序号来自 `at_users.event_seq`，只补 1 h，之后 `reset`）。
+侧栏和设置页用：`project`（项目列表变化；`{project_id, op: "waiting"}` 表示该项目“等你处理”的数可能变了：用户卡片打开/作答/取消、讨论串进出 review、merge_error 变化、讨论串删除，提交后发出，不带数字，客户端重拉 `/api/projects`）、`node`（节点上下线）、`notice`（平台提醒，如节点令牌被盗用 `kind: "node_takeover"`；提问 / 审批走 `notification`）。同样支持 `Last-Event-ID`（序号来自 `at_users.event_seq`，只补 1 h，之后 `reset`）。
 
 ### 1.3 只在需要时的实时输出
 
@@ -84,7 +84,7 @@ RepoRef         = {repo: "owner/name", git_connection_id: string|null}
 DeliverySettings = {gates: {review, decision, merge_queue},   // #119 起不再生效（平台不审查、没有合并队列），只为兼容旧客户端保留
                    ci: {mode, required, appear_timeout_s, timeout_s, on_missing},
                    merge_method: "squash"|"merge"|"rebase", approval_timeout_s: number|null,
-                   notify_on_ask: boolean,          // “成员提问时通知我”：员工 ask_user / 审批卡片出现时发浏览器通知 + 用户事件流 notice（默认 true）
+                   notify_on_ask: boolean,          // “成员提问时通知我”（默认 true）；2.1.3 起不再起作用：提问 / 审批的提醒由通知设置和 notify 引擎的 notification 帧负责
                    lead_review_timeout_s: number}   // 组长判断时限，10–3600，默认 120；到期转给用户
 ThreadView      = {id, project_id, no, title, brief, status, queue_position: number|null, pause_reason: string, branch, base_branch /*旧字段*/, pr_number, pr_url, pr_state, summary,
                    merge_error: string|null,  // 验收后没能合并的原因（检查未通过/还在跑、冲突、没有权限…，中文可读）；accept、reject 和合并成功时清空

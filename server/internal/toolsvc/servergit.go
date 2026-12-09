@@ -59,10 +59,7 @@ func (s *Service) serverGitAccess(ctx context.Context, tx *core.Tx, c *call) (Re
 	if err != nil {
 		return Result{}, err
 	}
-	if err := s.refreshThread(ctx, tx, q.ThreadID); err != nil {
-		return Result{}, err
-	}
-	return Result{Wait: true}, s.notice(ctx, tx, c, q)
+	return Result{Wait: true}, s.refreshThread(ctx, tx, q.ThreadID)
 }
 
 func (s *Service) grantLater(req servergit.Request) func(ctx context.Context) Result {

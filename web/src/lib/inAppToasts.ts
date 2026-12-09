@@ -92,24 +92,21 @@ export type ToastStack = ReturnType<typeof createToastStack>;
 /** The app's one stack: notification frames (NotificationRuntime) and platform notices (api/sse.ts). */
 export const inAppToasts = createToastStack();
 
-/** A user-stream `notice` frame (server: toolsvc notice, approvals showCard, nodegw takeover). */
+/** A user-stream `notice` frame (server: nodegw takeover; questions and approvals come as notification frames). */
 export interface Notice {
   kind?: string;
   text?: string;
 }
 
-/** How a notice kind shows; null: not here (questions and approvals reach the inbox as notification frames). */
-const NOTICES: Record<string, { title: () => string; url: string; tone: Toast["tone"] } | null> = {
-  question: null,
-  approval: null,
+/** How a notice kind shows; any other kind is a plain platform note. */
+const NOTICES: Record<string, { title: () => string; url: string; tone: Toast["tone"] }> = {
   node_takeover: { title: () => $t("节点安全提醒"), url: "/settings/nodes", tone: "bad" },
 };
 const PLAIN_NOTICE = { title: () => $t("平台"), url: "", tone: "info" as const };
 
-/** Shows a notice as a card (nothing for the kinds the notification frames already cover). */
+/** Shows a notice as a card. */
 export function showNotice(stack: ToastStack, n: Notice | undefined) {
   if (!n?.text) return;
   const as = n.kind && Object.hasOwn(NOTICES, n.kind) ? NOTICES[n.kind] : PLAIN_NOTICE;
-  if (!as) return;
   stack.show({ tag: `notice:${n.kind ?? ""}`, title: as.title(), body: n.text, url: as.url }, as.tone);
 }

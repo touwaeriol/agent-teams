@@ -86,11 +86,10 @@ describe("toast stack", () => {
 });
 
 describe("platform notices", () => {
-  it("drops questions and approvals (the notification frames carry them), shows the rest as cards", () => {
+  it("shows a notice with text as a card, by kind", () => {
     const s = createToastStack();
-    showNotice(s, { kind: "question", text: "lead-39：阶段 1 的 PR #13 已开到 develop……".repeat(5) });
-    showNotice(s, { kind: "approval", text: "要不要执行 rm -rf？" });
     showNotice(s, undefined);
+    showNotice(s, { kind: "node_takeover" });
     expect(tags(s)).toEqual([]);
     showNotice(s, { kind: "node_takeover", text: "节点 n1 的令牌 10 分钟内被两个守护进程使用了 2 次" });
     expect(s.shown.value[0]).toMatchObject({ tag: "notice:node_takeover", title: "节点安全提醒", url: "/settings/nodes", tone: "bad" });
