@@ -359,9 +359,9 @@ func TestYAMLSeveralRuntimes(t *testing.T) {
 	}
 }
 
-// TestReviewerHelperPresets: the Team page offers a reviewer (review gate, read-only) and a
-// helper, three of each, after the designer; next to the default team they validate cleanly and
-// survive a YAML round trip. The default team itself has neither.
+// TestReviewerHelperPresets: the Team page offers a reviewer (writable since #153: a review runs
+// tests and scratch files too) and a helper, after the designer; next to the default team they
+// validate cleanly and survive a YAML round trip. The default team itself has neither.
 func TestReviewerHelperPresets(t *testing.T) {
 	p := Presets(looks)
 	byRole := map[string]store.Role{}
@@ -374,7 +374,7 @@ func TestReviewerHelperPresets(t *testing.T) {
 		t.Fatalf("preset order %v", order)
 	}
 	rev, help := byRole["reviewer"], byRole["helper"]
-	if rev.Title != "审查员" || rev.Tier != Member || rev.ReadOnly == nil || !*rev.ReadOnly ||
+	if rev.Title != "审查员" || rev.Tier != Member || rev.ReadOnly == nil || *rev.ReadOnly ||
 		rev.Look.Accessory != "headset" || !strings.Contains(rev.Instructions, "report_result") || strings.Contains(rev.Instructions, "complete_task") {
 		t.Fatalf("reviewer preset %+v", rev)
 	}
@@ -397,7 +397,7 @@ func TestReviewerHelperPresets(t *testing.T) {
 		t.Fatal(err)
 	}
 	parsed, err := FromYAML(text, nil)
-	if err != nil || len(parsed.Roles) != 6 || parsed.Roles[4].ReadOnly == nil || !*parsed.Roles[4].ReadOnly {
+	if err != nil || len(parsed.Roles) != 6 || parsed.Roles[4].ReadOnly == nil || *parsed.Roles[4].ReadOnly {
 		t.Fatalf("yaml round trip %+v %v", parsed.Roles, err)
 	}
 }

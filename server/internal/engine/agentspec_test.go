@@ -58,7 +58,7 @@ func TestAgentSpecOpen(t *testing.T) {
 	if a == nil || open.Claude != nil || open.Codex != nil || open.Antigravity != nil {
 		t.Fatalf("agent_spec daemon got %+v / claude %v", a, open.Claude)
 	}
-	if a.Profile != protocol.AgentSpecProfileReadOnly || a.Permission != protocol.AgentSpecPermissionAsk || a.BashPolicy == nil ||
+	if a.Profile != protocol.AgentSpecProfileReadOnly || a.Permission != protocol.AgentSpecPermissionAsk ||
 		a.BuiltinTools.Mode != protocol.BuiltinToolsModeDeny || len(a.BuiltinTools.Tools) != 1 || a.Instructions == "" || a.Model == "" {
 		t.Fatalf("lead agent %+v", a)
 	}

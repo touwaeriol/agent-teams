@@ -2007,10 +2007,9 @@ export interface ClaudeSessionOptions {
   max_turns?: number | null;
   max_budget_usd?: number | null;
   /**
-   * Lead and read_only roles: enables bash_policy and a sandbox without writable paths.
+   * Lead and read_only roles: no write tools (Edit, Write, NotebookEdit, MultiEdit) and a sandbox without writable paths of the platform's; Bash runs as usual.
    */
   read_only?: boolean;
-  bash_policy?: BashPolicy | null;
   sandbox?: SandboxPolicy;
   /**
    * Coordinator: PreToolUse hook rejects everything except mcp__platform__* (and, with memory_files, the file tools inside the memory directories).
@@ -2025,18 +2024,6 @@ export interface ClaudeSessionOptions {
    * A session's employee: open in permission_mode, then switch to auto once the session's model reports supportsAutoMode (init.permission_mode says which it runs in).
    */
   prefer_auto?: boolean;
-}
-/**
- * argv-parsed allow list for read-only sessions (not regex).
- *
- * This interface was referenced by `Envelope`'s JSON-Schema
- * via the `definition` "BashPolicy".
- */
-export interface BashPolicy {
-  mode: "argv";
-  allow: string[];
-  deny_flags?: string[];
-  deny_metachar?: boolean;
 }
 /**
  * This interface was referenced by `Envelope`'s JSON-Schema
@@ -2099,10 +2086,6 @@ export interface AntigravitySessionOptions {
    * Appended to agy's system prompt (session/new _meta.antigravity.systemPrompt.append): platform rules, role instructions and skills inlined.
    */
   system_append?: string;
-  /**
-   * Unused: the server does not send it (read_only sessions included) and the daemon does not apply it to agy sessions, whose permission requests check commands only against the node policy (secret paths, dangerous shell).
-   */
-  bash_policy?: BashPolicy | null;
 }
 /**
  * Runtime-neutral agent definition (#96): what the role and the session ask for, never a runtime's own option names. Values are already resolved for the session's runtime (e.g. effort is left out where the runtime takes none). Derived by the daemon, not sent: the platform tools' allow rule (mcp__platform__*), the fixed tool sets of each profile, the Skill tool when skills is non-empty, and the pre-approval of reading MCP servers' tools (mcp_servers with read_only).
@@ -2124,7 +2107,7 @@ export interface AgentSpec {
    */
   effort?: string;
   /**
-   * coordinator: platform tools and chat tools only (Claude: fixed tool set, deny list and deny_non_platform_tools). read_only: the lead and read_only roles (Claude: read tools + bash_policy + sandbox without writable paths; Codex: read-only sandbox; Antigravity: ACP tool calls of kind edit, delete or move are rejected). writer: a member or a session's employee; permission and mode decide its approvals. The fixed tool sets of coordinator and read_only ignore builtin_tools.
+   * coordinator: platform tools and chat tools only (Claude: fixed tool set, deny list and deny_non_platform_tools). read_only: the lead and read_only roles (Claude: read tools and Bash, no write tools, sandbox without writable paths; Codex: read-only sandbox; Antigravity: ACP tool calls of kind edit, delete or move are rejected). writer: a member or a session's employee; permission and mode decide its approvals. The fixed tool sets of coordinator and read_only ignore builtin_tools.
    */
   profile: "coordinator" | "read_only" | "writer";
   /**
@@ -2152,7 +2135,6 @@ export interface AgentSpec {
    * Claude only: the role's turn cap.
    */
   max_turns?: number;
-  bash_policy?: BashPolicy1;
   sandbox?: SandboxPolicy1;
   /**
    * Branches the session may not push (read_only and writer): Claude checks them in its hook; every runtime gets them through the pre-push hook (env AT_PROTECTED_REFS).
@@ -2184,15 +2166,6 @@ export interface AgentSpec {
 export interface BuiltinTools {
   mode: "all" | "allow" | "deny";
   tools: string[];
-}
-/**
- * argv-parsed allow list for read-only sessions (not regex).
- */
-export interface BashPolicy1 {
-  mode: "argv";
-  allow: string[];
-  deny_flags?: string[];
-  deny_metachar?: boolean;
 }
 /**
  * OS sandbox of the session (Claude): read_only gets one without writable paths (enabled unless the node's isolation is none); writers only on sandbox-isolated nodes, writing in . and extra_write_paths.
@@ -7589,7 +7562,7 @@ export interface SpawnAgentInput {
         }
       ];
   /**
-   * No branch, the base is checked out read-only (research, a second look at another run's work).
+   * The run gets no branch of its own: the base is checked out and nothing it changes is pushed or merged. What it can do (files, commands) follows its role. For research and reviews (a second look at another run's work).
    */
   read_only?: boolean;
   /**

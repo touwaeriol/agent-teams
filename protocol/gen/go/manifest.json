@@ -2469,7 +2469,7 @@
           "read_only": {
             "type": "boolean",
             "default": false,
-            "description": "No branch, the base is checked out read-only (research, a second look at another run's work)."
+            "description": "The run gets no branch of its own: the base is checked out and nothing it changes is pushed or merged. What it can do (files, commands) follows its role. For research and reviews (a second look at another run's work)."
           },
           "output_schema": {
             "type": "object",

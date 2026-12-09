@@ -177,7 +177,7 @@ func TestRunGuide(t *testing.T) {
 		}
 	}
 	run.ReadOnly, run.Branch = true, ""
-	if g := guide(run.Subject(), &th); !strings.Contains(g, "You are read-only") {
+	if g := guide(run.Subject(), &th); !strings.Contains(g, "You have no branch of your own") {
 		t.Fatalf("read-only run guide:\n%s", g)
 	}
 	if m := memorySection(run.Subject(), "", ""); !strings.Contains(m, "your report_result summary") || strings.Contains(m, "complete_task") {

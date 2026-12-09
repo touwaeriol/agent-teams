@@ -10,14 +10,16 @@ describe("reviewer and helper presets", () => {
   ];
   // As GET /api/roles/presets returns them (mock/fixtures.mjs rolePresets).
   const presets: Partial<RoleView>[] = [
-    { role: "reviewer", title: "审查员", read_only: true },
+    { role: "reviewer", title: "审查员", read_only: false }, // writable since #153
+    { role: "auditor", title: "审计", read_only: true },
     { role: "helper", title: "助手", read_only: false },
   ];
   const preset = (key: string): RoleView => ({ ...newRole([], "#333"), ...presets.find((r) => r.role === key)! });
 
   it("keeps read_only when added and shows 按需启动", () => {
     const reviewer = fromPreset(base(), preset("reviewer"));
-    expect(isReadOnly(reviewer)).toBe(true);
+    expect(isReadOnly(reviewer)).toBe(false);
+    expect(isReadOnly(fromPreset(base(), preset("auditor")))).toBe(true);
     expect(tierScope(reviewer)).toBe("按需启动");
     const helper = fromPreset(base(), preset("helper"));
     expect(isReadOnly(helper)).toBe(false);

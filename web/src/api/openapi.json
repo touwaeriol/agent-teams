@@ -7959,7 +7959,7 @@
             ]
           },
           "read_only": {
-            "description": "Read-only role (reviewers): never writes, never pushes. Omitted: false",
+            "description": "Read-only role (the lead by default): its sessions get no write tools (the runtime's own read-only mode) and never push. Omitted: false",
             "type": [
               "boolean",
               "null"

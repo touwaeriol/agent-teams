@@ -306,29 +306,39 @@ func TestBypassRoleApprovalsPass(t *testing.T) {
 }
 
 // TestReadOnlyRoleAutoAllowsReads: a read_only role's run: its read-only shell commands pass
-// without a card; anything that writes still asks the user.
+// without a card; anything that writes still asks the user. A run's own read_only (no branch) does
+// not count: the role decides.
 func TestReadOnlyRoleAutoAllowsReads(t *testing.T) {
 	tm := startTeam(t)
 	pool, ctx := tm.w.e.Core.Pool, tm.w.ctx
-	if _, err := store.Exec(ctx, pool, `UPDATE at_agent_runs SET read_only = true WHERE project_id = $1 AND handle = 'a1'`, tm.projectID); err != nil {
-		t.Fatal(err)
-	}
 	gen := protocol.OpenGen(tm.dev.gen)
 	ask := func(id, cmd string) {
 		input, _ := json.Marshal(map[string]string{"command": cmd})
 		tm.dev.send(protocol.TypeApprovalRequest, protocol.ApprovalRequest{ApprovalID: protocol.ApprovalID(id), SessionID: protocol.SessionID(tm.dev.session),
 			OpenGen: &gen, Source: "claude_can_use_tool", ToolName: "Bash", Input: input, Available: []protocol.ApprovalDecision{"allow", "deny"}})
 	}
+	openCards := func(n int) func() bool {
+		return func() bool {
+			var cards []core.QuestionView
+			tm.b.must(200, "GET", "/api/conversations/"+tm.thread.ID+"/questions?status=open", nil, &cards)
+			return len(cards) == n && cards[0].Kind == "approval"
+		}
+	}
+	// A read-only run only has no branch (#153): its writer role still asks.
+	if _, err := store.Exec(ctx, pool, `UPDATE at_agent_runs SET read_only = true WHERE project_id = $1 AND handle = 'a1'`, tm.projectID); err != nil {
+		t.Fatal(err)
+	}
+	ask("ap_run", "git log --oneline -5")
+	eventually(t, "a read-only run of a writer role asks", openCards(1))
+	if _, err := store.Exec(ctx, pool, `UPDATE at_agent_runs SET spec = jsonb_set(spec, '{role,read_only}', 'true') WHERE project_id = $1 AND handle = 'a1'`, tm.projectID); err != nil {
+		t.Fatal(err)
+	}
 	ask("ap_read", "git log --oneline -5")
 	if r := waitResolve(t, tm.w, tm.dev, "ap_read"); r.Decision != "allow" || r.DecidedBy != approvals.DecidedReadOnly {
 		t.Fatalf("read-only command: %+v", r)
 	}
 	ask("ap_write", "rm -rf build")
-	eventually(t, "write still asks", func() bool {
-		var cards []core.QuestionView
-		tm.b.must(200, "GET", "/api/conversations/"+tm.thread.ID+"/questions?status=open", nil, &cards)
-		return len(cards) == 1 && cards[0].Kind == "approval"
-	})
+	eventually(t, "write still asks", openCards(2))
 }
 
 // askApproval sends a Bash approval request from the agent.

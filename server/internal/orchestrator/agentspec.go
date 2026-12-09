@@ -42,7 +42,6 @@ var profileSpec = map[protocol.AgentSpecProfile]func(*protocol.AgentSpec, sessio
 		writableSpec(a, in)
 	},
 	protocol.AgentSpecProfileReadOnly: func(a *protocol.AgentSpec, in sessionInput) {
-		a.BashPolicy = &protocol.BashPolicy{Mode: "argv", Allow: readOnlyBashAllow, DenyFlags: readOnlyDenyFlags, DenyMetachar: ptr(true)}
 		a.Sandbox = &protocol.SandboxPolicy{Enabled: in.node.Isolation != "none", WritePaths: []string{}}
 		a.ProtectedRefs = in.protRefs
 	},

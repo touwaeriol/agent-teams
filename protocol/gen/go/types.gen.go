@@ -415,10 +415,6 @@ type AgentSpec struct {
 	// profile's tools; the coordinator ignores them.
 	AllowedTools []string `json:"allowed_tools"`
 
-	// read_only, Claude only: argv allow list enforced by the daemon's PreToolUse
-	// hook.
-	BashPolicy *BashPolicy `json:"bash_policy,omitempty,omitzero"`
-
 	// BuiltinTools corresponds to the JSON schema field "builtin_tools".
 	BuiltinTools BuiltinTools `json:"builtin_tools"`
 
@@ -470,11 +466,11 @@ type AgentSpec struct {
 
 	// coordinator: platform tools and chat tools only (Claude: fixed tool set, deny
 	// list and deny_non_platform_tools). read_only: the lead and read_only roles
-	// (Claude: read tools + bash_policy + sandbox without writable paths; Codex:
-	// read-only sandbox; Antigravity: ACP tool calls of kind edit, delete or move are
-	// rejected). writer: a member or a session's employee; permission and mode decide
-	// its approvals. The fixed tool sets of coordinator and read_only ignore
-	// builtin_tools.
+	// (Claude: read tools and Bash, no write tools, sandbox without writable paths;
+	// Codex: read-only sandbox; Antigravity: ACP tool calls of kind edit, delete or
+	// move are rejected). writer: a member or a session's employee; permission and
+	// mode decide its approvals. The fixed tool sets of coordinator and read_only
+	// ignore builtin_tools.
 	Profile AgentSpecProfile `json:"profile"`
 
 	// Branches the session may not push (read_only and writer): Claude checks them in
@@ -738,11 +734,6 @@ type AntigravitySessionOptions struct {
 	// approval.request; auto: the daemon allows it (bypass roles, read_only
 	// sessions).
 	Approval AntigravitySessionOptionsApproval `json:"approval"`
-
-	// Unused: the server does not send it (read_only sessions included) and the
-	// daemon does not apply it to agy sessions, whose permission requests check
-	// commands only against the node policy (secret paths, dangerous shell).
-	BashPolicy *BashPolicy `json:"bash_policy,omitempty,omitzero"`
 
 	// Thought level (agy's thought_level config option: low, medium, high, xhigh);
 	// null or absent: the level the model id carries, else agy's default. A value agy
@@ -1476,70 +1467,6 @@ func (j *AttachmentRef) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// argv-parsed allow list for read-only sessions (not regex).
-type BashPolicy struct {
-	// Allow corresponds to the JSON schema field "allow".
-	Allow []string `json:"allow"`
-
-	// DenyFlags corresponds to the JSON schema field "deny_flags".
-	DenyFlags []string `json:"deny_flags,omitempty,omitzero"`
-
-	// DenyMetachar corresponds to the JSON schema field "deny_metachar".
-	DenyMetachar *bool `json:"deny_metachar,omitempty,omitzero"`
-
-	// Mode corresponds to the JSON schema field "mode".
-	Mode BashPolicyMode `json:"mode"`
-}
-
-type BashPolicyMode string
-
-const BashPolicyModeArgv BashPolicyMode = "argv"
-
-var enumValues_BashPolicyMode = []interface{}{
-	"argv",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *BashPolicyMode) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_BashPolicyMode {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_BashPolicyMode, v)
-	}
-	*j = BashPolicyMode(v)
-	return nil
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *BashPolicy) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["allow"]; raw != nil && !ok {
-		return fmt.Errorf("field allow in BashPolicy: required")
-	}
-	if _, ok := raw["mode"]; raw != nil && !ok {
-		return fmt.Errorf("field mode in BashPolicy: required")
-	}
-	type Plain BashPolicy
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = BashPolicy(plain)
-	return nil
-}
-
 // Send a message to every member of the thread.
 type BroadcastInput struct {
 	// Text corresponds to the JSON schema field "text".
@@ -1827,9 +1754,6 @@ type ClaudeSessionOptions struct {
 	// AllowedTools corresponds to the JSON schema field "allowed_tools".
 	AllowedTools []string `json:"allowed_tools"`
 
-	// BashPolicy corresponds to the JSON schema field "bash_policy".
-	BashPolicy *BashPolicy `json:"bash_policy,omitempty,omitzero"`
-
 	// Coordinator: PreToolUse hook rejects everything except mcp__platform__* (and,
 	// with memory_files, the file tools inside the memory directories).
 	DenyNonPlatformTools *bool `json:"deny_non_platform_tools,omitempty,omitzero"`
@@ -1865,8 +1789,8 @@ type ClaudeSessionOptions struct {
 	// ProtectedRefs corresponds to the JSON schema field "protected_refs".
 	ProtectedRefs []string `json:"protected_refs,omitempty,omitzero"`
 
-	// Lead and read_only roles: enables bash_policy and a sandbox without writable
-	// paths.
+	// Lead and read_only roles: no write tools (Edit, Write, NotebookEdit, MultiEdit)
+	// and a sandbox without writable paths of the platform's; Bash runs as usual.
 	ReadOnly *bool `json:"read_only,omitempty,omitzero"`
 
 	// Sandbox corresponds to the JSON schema field "sandbox".
@@ -11674,8 +11598,9 @@ type SpawnAgentInput struct {
 	// JSON Schema that report_result data must match.
 	OutputSchema *json.RawMessage `json:"output_schema,omitempty,omitzero"`
 
-	// No branch, the base is checked out read-only (research, a second look at
-	// another run's work).
+	// The run gets no branch of its own: the base is checked out and nothing it
+	// changes is pushed or merged. What it can do (files, commands) follows its role.
+	// For research and reviews (a second look at another run's work).
 	ReadOnly bool `json:"read_only,omitempty,omitzero"`
 
 	// Repositories to check out and their base; default: every repository of the

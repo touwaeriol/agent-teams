@@ -158,7 +158,6 @@
         "max_turns": null,
         "max_budget_usd": null,
         "read_only": false,
-        "bash_policy": null,
         "sandbox": {
           "enabled": true,
           "write_paths": [
@@ -321,20 +320,7 @@
         "model": "gemini-4-neon-high",
         "read_only": true,
         "approval": "ask",
-        "system_append": "You are reviewer-1.",
-        "bash_policy": {
-          "mode": "argv",
-          "allow": [
-            "git",
-            "ls",
-            "cat",
-            "rg"
-          ],
-          "deny_flags": [
-            "--output"
-          ],
-          "deny_metachar": true
-        }
+        "system_append": "You are reviewer-1."
       },
       "platform_tools": []
     }

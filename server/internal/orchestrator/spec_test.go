@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -361,15 +362,46 @@ func TestProtectedRefsEnv(t *testing.T) {
 	if _, ok := coord.Env[ProtectedRefsEnv]; ok || *coord.GitCredentials {
 		t.Fatalf("coordinator env %+v", coord.Env)
 	}
-	lead, _ := buildOpen(open(t, emp("lead", "lead", store.Role{}), store.Node{Isolation: "none"}))
-	allow := lead.Claude.BashPolicy.Allow
-	if !contains(allow, "gh pr create") || !contains(allow, "gh issue") || contains(allow, "gh api") || contains(allow, "gh pr merge") {
-		t.Fatalf("lead gh allow list %v", allow)
+}
+
+// TestReadOnlyClaudeRunsBash: a read-only role's Claude session keeps writes off with the runtime's
+// own means only (no write tools, the sandbox); Bash is pre-approved and no command list goes out.
+func TestReadOnlyClaudeRunsBash(t *testing.T) {
+	lead, _ := buildOpen(open(t, emp("lead", "lead", store.Role{}), store.Node{Isolation: "sandbox"}))
+	l := lead.Claude
+	if !contains(l.AllowedTools, "Bash") || !contains(l.Tools, "Bash") || contains(l.DisallowedTools, "Bash") || !contains(l.DisallowedTools, "Edit") ||
+		l.Sandbox == nil || !l.Sandbox.Enabled {
+		t.Fatalf("lead %+v", l)
+	}
+	raw, _ := json.Marshal(lead)
+	if strings.Contains(string(raw), "bash_policy") {
+		t.Fatalf("session.open carries a bash policy: %s", raw)
+	}
+}
+
+// TestReadOnlyRunFollowsRole: a read-only run only has no branch; its session is its role's (a dev
+// run writes, a read-only role's run stays read-only).
+func TestReadOnlyRunFollowsRole(t *testing.T) {
+	run := func(role store.Role) protocol.ClaudeSessionOptions {
+		r := core.AgentRun{ID: "ar_1", ProjectID: "p1", ThreadID: "th1", Handle: "a2", ReadOnly: true,
+			Spec: core.RunSpec{Role: role, Runtime: "claude"}}
+		o, err := buildOpen(open(t, r.Subject(), store.Node{Isolation: "agent_user"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *o.Claude
+	}
+	if dev := run(store.Role{Role: "dev"}); dev.ReadOnly != nil || !contains(dev.Tools, "Edit") || contains(dev.DisallowedTools, "Write") {
+		t.Fatalf("read-only dev run %+v", dev)
+	}
+	ro := true
+	if r := run(store.Role{Role: "auditor", ReadOnly: &ro}); r.ReadOnly == nil || !*r.ReadOnly || !contains(r.DisallowedTools, "Edit") {
+		t.Fatalf("read-only role's run %+v", r)
 	}
 }
 
 // TestAntigravityOptions: ask members forward permission requests, bypass members have them
-// allowed by the daemon, read-only roles get read_only with the read-only shell allow list; agy
+// allowed by the daemon, read-only roles get agy's read_only; agy
 // picks the model when no level names one, and the project's Claude/Codex overrides never apply.
 func TestAntigravityOptions(t *testing.T) {
 	e := emp("member", "qa", store.Role{PermissionMode: store.PermAsk})
@@ -379,7 +411,7 @@ func TestAntigravityOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := o.Antigravity
-	if a == nil || o.Claude != nil || o.Codex != nil || a.Approval != "ask" || a.ReadOnly || a.BashPolicy != nil ||
+	if a == nil || o.Claude != nil || o.Codex != nil || a.Approval != "ask" || a.ReadOnly ||
 		a.Model != "" || a.SystemAppend == nil || *a.SystemAppend != "sys" || string(o.Runtime) != "antigravity" {
 		t.Fatalf("ask antigravity %+v", a)
 	}
@@ -391,13 +423,13 @@ func TestAntigravityOptions(t *testing.T) {
 	e.Spec.ReadOnly = &ro
 	o, _ = buildOpen(open(t, e, store.Node{Isolation: "agent_user"}))
 	// Read-only (and the lead) is only agy's own deny rules: read_only, no command filter, no cards.
-	if a := o.Antigravity; !a.ReadOnly || a.Approval != "auto" || a.BashPolicy != nil {
+	if a := o.Antigravity; !a.ReadOnly || a.Approval != "auto" {
 		t.Fatalf("read-only antigravity %+v", a)
 	}
 	lead := emp("lead", "lead", store.Role{})
 	lead.Runtime = "antigravity"
 	o, _ = buildOpen(open(t, lead, store.Node{Isolation: "agent_user"}))
-	if a := o.Antigravity; !a.ReadOnly || a.Approval != "auto" || a.BashPolicy != nil {
+	if a := o.Antigravity; !a.ReadOnly || a.Approval != "auto" {
 		t.Fatalf("antigravity lead %+v", a)
 	}
 	e.Spec.Model = "gemini-4-neon-high"

@@ -12,8 +12,9 @@ import (
 // DecidedReadOnly marks approvals the read-only allow list let through.
 const DecidedReadOnly = "policy:rule:builtin-read-only"
 
-// The read-only allow list (architecture.md §9 ②½): read_only and reviewer roles get shell
-// commands that only read the worktree without a card. Anything with shell operators,
+// The read-only allow list (architecture.md §9 ②½): the lead's shell commands that only read the
+// worktree pass without a card. A read_only role's session never asks (dontAsk / never / auto), so
+// in practice this serves a lead whose role writes. Anything with shell operators,
 // absolute or parent paths, or a flag that writes or runs programs still asks.
 var (
 	sedPrint    = regexp.MustCompile(`^(\d+|\$)(,(\d+|\$))?p$`)
