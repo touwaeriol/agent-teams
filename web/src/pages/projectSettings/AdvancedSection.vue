@@ -81,7 +81,7 @@ const MERGE = [
     <ApprovalRows v-else :project="project" />
     <SwitchRow
       :title="$t('成员提问时通知我')"
-      :desc="$t('员工用“问你”提问时，侧栏和项目首页都会提醒。')"
+      :desc="$t('员工提问或请求审批时给你发通知（含手机和桌面推送）。关掉后不再通知，卡片照样在待处理里等你。')"
       :checked="project.delivery.notify_on_ask"
       @change="(v: boolean) => update.mutate({ delivery: { notify_on_ask: v } })"
     />

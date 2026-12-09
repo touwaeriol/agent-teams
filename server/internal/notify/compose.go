@@ -43,8 +43,8 @@ type openRow struct {
 }
 
 // coalesce notifies the user's pending items of one conversation (the notification_coalesce job):
-// items handled meanwhile were resolved by Sync and are not sent; the preferences may suppress the
-// rest. One notification covers everything open there.
+// items handled meanwhile were resolved by Sync and are not sent; the preferences and the project's
+// "成员提问时通知我" may suppress the rest. One notification covers everything open there.
 func (e *Engine) coalesce(ctx context.Context, tx *core.Tx, userID, key string) error {
 	var rows []openRow
 	err := store.Raw(ctx, tx, `SELECT id, project_id, kind, source_id, summary, url, status, thread_id, thread_no
@@ -57,12 +57,16 @@ func (e *Engine) coalesce(ctx context.Context, tx *core.Tx, userID, key string) 
 	if err != nil {
 		return err
 	}
+	silent, err := silentKinds(ctx, tx, rows)
+	if err != nil {
+		return err
+	}
 	var send, quiet []string
 	var shown []openRow
 	now := e.Now()
 	for _, r := range rows {
 		switch {
-		case r.Status == "pending" && prefs.Allows(r.Kind, r.ProjectID, now):
+		case r.Status == "pending" && !silent[r.Kind] && prefs.Allows(r.Kind, r.ProjectID, now):
 			send = append(send, r.ID)
 			shown = append(shown, r)
 		case r.Status == "pending":
@@ -89,6 +93,22 @@ func (e *Engine) coalesce(ctx context.Context, tx *core.Tx, userID, key string) 
 		sources[i] = r.SourceID
 	}
 	return e.queueDevices(ctx, tx, userID, deliverArgs{Action: OpSend, Note: n, Sources: sources})
+}
+
+// askKinds are the items the project setting delivery.notify_on_ask switches.
+var askKinds = map[string]bool{KindQuestion: true, KindApproval: true}
+
+// silentKinds are the kinds the project of rows (one conversation, so one project) keeps quiet:
+// with "成员提问时通知我" off its questions and approvals stay open (counted, listed) but notify nothing.
+func silentKinds(ctx context.Context, tx *core.Tx, rows []openRow) (map[string]bool, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	d, err := core.DeliveryOf(ctx, tx, rows[0].ProjectID)
+	if err != nil || d.NotifyOnAsk {
+		return nil, err
+	}
+	return askKinds, nil
 }
 
 func setStatus(ctx context.Context, tx *core.Tx, ids []string, status string) error {

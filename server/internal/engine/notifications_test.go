@@ -369,3 +369,46 @@ func TestNotifyUserWithdrawn(t *testing.T) {
 		return strings.Count(strings.Join(sink.ops(), ","), notify.OpDismiss) == 4
 	})
 }
+
+// TestNotifyOnAskOff: with the project's "成员提问时通知我" off a card to the user stays open and
+// counted but sends nothing (no event "send", no push), while notify_user still notifies; switched
+// back on, the next card is notified again.
+func TestNotifyOnAskOff(t *testing.T) {
+	w := newWorldWith(t, nil, func(e *engine.Engine) { e.Notify.CoalesceWindow = 50 * time.Millisecond })
+	tm := teamIn(t, w)
+	sink := newWebPushSink(t)
+	w.e.Notify.HTTP = sink.srv.Client()
+	tm.b.must(200, "POST", "/api/me/push-devices", map[string]any{"platform": "web", "web_push": sink.subscription()}, nil)
+	setAsk := func(on bool) {
+		tm.b.must(200, "PATCH", "/api/projects/"+tm.projectID, map[string]any{"delivery": map[string]any{"notify_on_ask": on}}, nil)
+	}
+
+	setAsk(false)
+	tm.lead.mustCall("ask_user", map[string]any{"question": "A 还是 B？"})
+	eventually(t, "card suppressed", func() bool { return tm.itemStatuses(t) == "question=suppressed" })
+	for _, x := range tm.notes(t) {
+		if x.Op == notify.OpSend {
+			t.Fatalf("card notified with notify_on_ask off: %+v", x)
+		}
+	}
+	var settings struct {
+		UnreadTotal int `json:"unread_total"`
+	}
+	tm.b.must(200, "GET", "/api/me/notifications", nil, &settings)
+	if settings.UnreadTotal != 1 || len(tm.userCards(t)) != 1 {
+		t.Fatalf("open count %d, cards %d", settings.UnreadTotal, len(tm.userCards(t)))
+	}
+
+	tm.lead.mustCall("notify_user", map[string]any{"text": "看一下这个方案？", "summary": "看方案"})
+	if n := tm.nextNote(t, 0, notify.OpSend); n.Kind != notify.KindAIRequest {
+		t.Fatalf("notify_user %+v", n)
+	}
+	eventually(t, "notify_user pushed", func() bool { return strings.Join(sink.ops(), ",") == "send" })
+
+	setAsk(true)
+	seen := len(tm.notes(t))
+	tm.lead.mustCall("ask_user", map[string]any{"question": "C 还是 D？"})
+	if n := tm.nextNote(t, seen, notify.OpSend); n.Kind != notify.KindQuestion || !strings.Contains(n.Body, "C 还是 D？") {
+		t.Fatalf("card with notify_on_ask on %+v", n)
+	}
+}
