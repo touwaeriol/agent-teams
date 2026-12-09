@@ -1,6 +1,6 @@
 {
   "name": "@agent-teams/node",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "private": true,
   "type": "module",
   "description": "agent-teams v2 node daemon: hosts Claude / Codex employee sessions and talks to the console over WebSocket",

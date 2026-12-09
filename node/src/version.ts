@@ -2,7 +2,7 @@
 import { fileURLToPath } from "node:url";
 import { buildOf, releaseId } from "./release.js";
 
-export const DAEMON_VERSION = "2.1.4";
+export const DAEMON_VERSION = "2.1.5";
 /** First 8 hex of sha256 of the running bundle (dist/node.mjs); the release id is <version>+<build>. */
 export const DAEMON_BUILD = selfBuild();
 export const DAEMON_RELEASE = releaseId(DAEMON_VERSION, DAEMON_BUILD);
