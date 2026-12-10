@@ -523,7 +523,7 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 	if err != nil {
 		return err
 	}
-	window, err := core.LastContextWindow(ctx, tx, env.emp.ID, env.emp.Runtime)
+	defaults, err := o.store.On(tx).UserRoleDefaults(ctx, env.project.UserID)
 	if err != nil {
 		return err
 	}
@@ -540,7 +540,7 @@ func (o *Orchestrator) queueOpen(ctx context.Context, tx *core.Tx, env sessionEn
 	open, err := buildOpen(sessionInput{emp: env.emp, thread: env.thread, project: env.project, node: node, sess: sess,
 		prepare: prepare, first: first, resume: resume, system: system, rules: rules, hasRepo: env.project.HasRepos(), // the credential channel is fixed when the session opens
 		repos: env.slugs(), protRefs: o.protectedRefs(ctx, tx, env), gitHosts: env.gitHosts(),
-		window: window, controls: controls, agentSpec: agent})
+		defaults: defaults, controls: controls, agentSpec: agent})
 	if err != nil {
 		return err
 	}

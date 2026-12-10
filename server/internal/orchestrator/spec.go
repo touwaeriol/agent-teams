@@ -151,7 +151,7 @@ type sessionInput struct {
 	repos    []string // repository slugs checked out under the employee's directory
 	protRefs []string
 	gitHosts []protocol.SessionOpenGitHostsElem // standalone repositories' hosts (git-repos.md §5)
-	window   *int                               // the context window the employee's last session of the runtime reported
+	defaults store.RoleDefaults                 // the project owner's role defaults (compact_at_tokens)
 	// controls: the node's daemon has session_controls (#53), so a session's employee opens in the
 	// mode picked in the session (Claude: auto). Older daemons get the role's mode as before.
 	controls bool
@@ -170,7 +170,7 @@ func buildOpen(in sessionInput) (protocol.SessionOpen, error) {
 	open := protocol.SessionOpen{SessionID: protocol.SessionID(in.sess.ID), OpenGen: protocol.OpenGen(in.sess.OpenGen),
 		Employee: employeeRef(in.emp, in.thread), Runtime: protocol.Runtime(in.emp.Runtime), Cwd: protocol.RelPath(in.sess.Cwd),
 		PlatformTools: tools, Env: protocol.SessionOpenEnv{"LANG": "C.UTF-8"}, GitCredentials: &gitCreds,
-		FirstMessage: in.first, Resume: in.resume, Context: sessionContext(in.emp.Spec, in.window)}
+		FirstMessage: in.first, Resume: in.resume, Context: sessionContext(in.emp.Spec, in.defaults)}
 	if gitCreds {
 		open.GitHosts = in.gitHosts
 	}
@@ -230,19 +230,26 @@ func employeeRef(e core.Employee, t *core.Thread) protocol.EmployeeRef {
 // effort is the effort the employee's sessions run: a coordinator or lead its pin's (the
 // coordinator's mirrors the project's coordinator_pick; a lead's is the user's switch, or lead_pick
 // when its thread opened), else the project's coordinator_pick / lead_pick; a session's employee the effort its user picked in the session, then
-// lead_pick's; then the role's. Members and runs take no project effort.
+// lead_pick's; then the role's (roleEffort). Members and runs take no project effort.
 func effort(e core.Employee, p store.Project) string {
 	switch {
 	case e.Spec.Solo:
-		return firstNonEmpty(e.SessionEffort, taken(e, p.LeadPick.Effort), e.Spec.Effort)
+		return firstNonEmpty(e.SessionEffort, taken(e, p.LeadPick.Effort), roleEffort(e))
 	case core.LeadTier(e.Tier) && e.PinAgent != nil:
-		return firstNonEmpty(taken(e, e.PinAgent.Effort), e.Spec.Effort)
+		return firstNonEmpty(taken(e, e.PinAgent.Effort), roleEffort(e))
 	case e.Tier == "coordinator":
-		return firstNonEmpty(taken(e, p.CoordinatorPick.Effort), e.Spec.Effort)
+		return firstNonEmpty(taken(e, p.CoordinatorPick.Effort), roleEffort(e))
 	case e.Tier == "lead":
-		return firstNonEmpty(taken(e, p.LeadPick.Effort), e.Spec.Effort)
+		return firstNonEmpty(taken(e, p.LeadPick.Effort), roleEffort(e))
 	}
-	return e.Spec.Effort
+	return roleEffort(e)
+}
+
+// roleEffort is the role layer of the effort: the effort of the agent the session runs on, else
+// the role's (#157).
+func roleEffort(e core.Employee) string {
+	a, _ := e.Agent()
+	return firstNonEmpty(a.Effort, e.Spec.Effort)
 }
 
 // taken is a picked effort the employee's runtime runs as a role effort, else "" (Codex takes

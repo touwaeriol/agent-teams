@@ -251,8 +251,7 @@
         }
       ],
       "context": {
-        "limit_tokens": 600000,
-        "in_task_pct": 80,
+        "compact_at_tokens": 480000,
         "focus": "保留当前任务 id、分支、改过的文件"
       }
     }

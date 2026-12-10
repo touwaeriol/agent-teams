@@ -234,6 +234,13 @@ describe("NumberSetting", () => {
   });
 });
 
+/** Opens role i of the Team page's list; its detail panel. */
+async function openRole(w: ReturnType<typeof mountWith>, i: number) {
+  await w.findAll("[data-role-row]")[i]!.trigger("click");
+  await flushPromises();
+  return w.get("[data-role-detail]");
+}
+
 describe("Team", () => {
   it("adds a role and saves the whole draft in display order", async () => {
     const coordinator = { ...newRole([], "#111"), id: "r0", tier: "coordinator" as const, role: "coordinator", sort: 0 };
@@ -247,9 +254,11 @@ describe("Team", () => {
     const w = mountWith(Team);
     await flushPromises();
     const save = () => w.findAll("button").find((b) => b.text() === "保存")!;
-    expect(save().attributes("disabled")).toBeDefined();
+    expect(save()).toBeUndefined(); // no edits, no save bar
     await w.findAll("button").find((b) => b.text() === "添加岗位")!.trigger("click");
-    expect(w.text()).toContain("新岗位");
+    await flushPromises();
+    expect(w.get("[data-role-detail]").text()).toContain("新岗位"); // the new role opens
+    expect(w.get("[data-unsaved]").text()).toContain("1 个岗位");
     expect(w.find("#project-staff").exists()).toBe(false);
     await save().trigger("click");
     await flushPromises();
@@ -275,15 +284,14 @@ describe("Team · commands and models", () => {
     ]);
     const w = mountWith(Team);
     await flushPromises();
-    const editors = w.findAll("[data-testid=command-editor]");
-    expect(editors).toHaveLength(3);
-    const leadEditor = editors[1]!;
+    const editor = async (i: number) => (await openRole(w, i)).get("[data-testid=command-editor]");
+    expect((await editor(0)).findAll("button[aria-pressed]").map((b) => b.text())).not.toContain("/effort");
+    expect((await editor(2)).findAll("button[aria-pressed]")).toHaveLength(0);
+    expect((await editor(2)).text()).toContain("Codex 没有斜杠命令");
+    const leadEditor = await editor(1);
     expect(leadEditor.findAll("button[aria-pressed]").map((b) => b.text())).toContain("/effort");
-    expect(editors[0]!.findAll("button[aria-pressed]").map((b) => b.text())).not.toContain("/effort");
-    expect(editors[2]!.findAll("button[aria-pressed]")).toHaveLength(0);
-    expect(editors[2]!.text()).toContain("Codex 没有斜杠命令");
     await leadEditor.findAll("button[aria-pressed]").find((b) => b.text() === "/usage")!.trigger("click");
-    await w.findAll("[data-testid=command-editor]")[1]!.findAll("button").find((b) => b.text().includes("添加命令"))!.trigger("click");
+    await w.get("[data-testid=command-editor]").findAll("button").find((b) => b.text().includes("添加命令"))!.trigger("click");
     await flushPromises();
     const dialog = document.querySelector(".at-dialog")!;
     expect(dialog.textContent).toContain("透传给 Claude Code");
@@ -296,7 +304,7 @@ describe("Team · commands and models", () => {
     await flushPromises();
     dialog.querySelector("form")!.dispatchEvent(new Event("submit"));
     await flushPromises();
-    expect(w.findAll("[data-testid=command-editor]")[1]!.text()).toContain("/plan");
+    expect(w.get("[data-testid=command-editor]").text()).toContain("/plan");
     await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
     await flushPromises();
     const body = (await calls(spy, "PUT", /\/api\/roles$/)[0]!.json()) as { roles: { role: string; hidden_commands: string[]; commands: unknown[] }[] };
@@ -314,7 +322,7 @@ describe("Team · commands and models", () => {
     ]);
     const w = mountWith(Team);
     await flushPromises();
-    await w.findAll("[data-testid=command-editor]")[2]!.findAll("button").find((b) => b.text().includes("添加命令"))!.trigger("click");
+    await (await openRole(w, 2)).get("[data-testid=command-editor]").findAll("button").find((b) => b.text().includes("添加命令"))!.trigger("click");
     await flushPromises();
     const dialog = document.querySelector(".at-dialog")!;
     expect(dialog.textContent).toContain("提示词模板");
@@ -352,14 +360,15 @@ describe("Team · role model field", () => {
     await flushPromises();
     return { w, spy };
   }
-  const cards = (w: ReturnType<typeof mountWith>) => w.findAll("article");
-  const modelInput = (card: ReturnType<ReturnType<typeof mountWith>["findAll"]>[number]) => card.get<HTMLInputElement>("input[aria-label=模型]");
+  const card = openRole;
+  type Detail = Awaited<ReturnType<typeof card>>;
+  const modelInput = (card: Detail) => card.get<HTMLInputElement>("input[aria-label=模型]");
   /** The option texts of a card's select (by aria-label), from its listbox. */
-  function options(card: ReturnType<ReturnType<typeof mountWith>["findAll"]>[number], label: string) {
+  function options(card: Detail, label: string) {
     const listbox = document.getElementById(card.get(`input[aria-label=${label}]`).attributes("aria-controls")!)!;
     return [...listbox.querySelectorAll<HTMLElement>(".el-select-dropdown__item")];
   }
-  async function type(card: ReturnType<ReturnType<typeof mountWith>["findAll"]>[number], value: string) {
+  async function type(card: Detail, value: string) {
     const input = modelInput(card);
     await input.setValue(value);
     await input.trigger("keyup", { key: "Enter" });
@@ -368,21 +377,18 @@ describe("Team · role model field", () => {
 
   it("gives every tier an editable model box with the built-in default as placeholder", async () => {
     const { w } = await mountTeam();
-    const [coordinator, lead, dev, rev] = cards(w);
-    for (const c of [coordinator!, lead!, dev!]) {
-      expect(modelInput(c).attributes("placeholder")).toBe("留空 = claude-opus-5-5");
-    }
-    expect(modelInput(rev!).attributes("placeholder")).toBe("留空 = 默认");
-    expect(modelInput(coordinator!).element.value).toBe("");
-    expect(modelInput(lead!).element.value).toBe("claude-lead-x");
-    expect(modelInput(dev!).element.value).toBe("claude-sonnet-5-5");
+    for (const i of [0, 1, 2]) expect(modelInput(await card(w, i)).attributes("placeholder")).toBe("留空 = claude-opus-5-5");
+    expect(modelInput(await card(w, 3)).attributes("placeholder")).toBe("留空 = 默认");
+    expect(modelInput(await card(w, 0)).element.value).toBe("");
+    expect(modelInput(await card(w, 1)).element.value).toBe("claude-lead-x");
+    expect(modelInput(await card(w, 2)).element.value).toBe("claude-sonnet-5-5");
     expect(w.find("[data-testid=role-model-fixed]").exists()).toBe(false);
     expect(w.text()).not.toContain("我的默认");
   }, 15000);
 
   it("suggests the roles' models and the common ids for the card's type", async () => {
     const { w } = await mountTeam();
-    await modelInput(cards(w)[0]!).trigger("focus");
+    await modelInput((await card(w, 0))).trigger("focus");
     await flushPromises();
     await new Promise((r) => setTimeout(r, 400)); // el-autocomplete debounces the fetch
     await flushPromises();
@@ -393,7 +399,7 @@ describe("Team · role model field", () => {
 
   it("saves what is in the box when 保存 is clicked right after typing (no Enter, no blur)", async () => {
     const { w, spy } = await mountTeam();
-    await modelInput(cards(w)[0]!).setValue("claude-typed-x");
+    await modelInput((await card(w, 0))).setValue("claude-typed-x");
     const save = w.findAll("button").find((b) => b.text() === "保存")!;
     expect(save.attributes("disabled")).toBeUndefined();
     await save.trigger("click");
@@ -404,9 +410,9 @@ describe("Team · role model field", () => {
 
   it("will not save a role model in the wrong format", async () => {
     const { w, spy } = await mountTeam();
-    await modelInput(cards(w)[1]!).setValue("bad model");
+    await modelInput((await card(w, 1))).setValue("bad model");
     await flushPromises();
-    expect(cards(w)[1]!.find("[data-testid=model-input-error]").exists()).toBe(true);
+    expect((await card(w, 1)).find("[data-testid=model-input-error]").exists()).toBe(true);
     const save = w.findAll("button").find((b) => b.text() === "保存")!;
     expect(save.attributes("disabled")).toBeDefined();
     expect(w.text()).toContain("组长 的模型 ID 只能用");
@@ -418,28 +424,28 @@ describe("Team · role model field", () => {
   it("saves typed models for the coordinator, the lead and a member, refuses a bad id, and keeps each agent's model", async () => {
     const info = vi.spyOn(toast, "info").mockImplementation(() => {});
     const { w, spy } = await mountTeam();
-    await type(cards(w)[0]!, " claude-fable-5-2 ");
-    await type(cards(w)[1]!, "");
-    await type(cards(w)[2]!, "bad model");
-    expect(cards(w)[2]!.find("[data-testid=model-input-error]").exists()).toBe(true);
-    await type(cards(w)[2]!, "us.anthropic.claude-x:0[1m]");
-    expect(cards(w)[2]!.find("[data-testid=model-input-error]").exists()).toBe(false);
+    await type((await card(w, 0)), " claude-fable-5-2 ");
+    await type((await card(w, 1)), "");
+    await type((await card(w, 2)), "bad model");
+    expect((await card(w, 2)).find("[data-testid=model-input-error]").exists()).toBe(true);
+    await type((await card(w, 2)), "us.anthropic.claude-x:0[1m]");
+    expect((await card(w, 2)).find("[data-testid=model-input-error]").exists()).toBe(false);
     // rev (codex, ""): add a Claude Code agent → a model box per agent; type the Claude one, then drop Codex
-    const addPlan = (i: number) => cards(w)[i]!.findAll("button").find((b) => b.text().includes("添加方案"))!.trigger("click");
+    const addPlan = async (i: number) => (await card(w, i)).findAll("button").find((b) => b.text().includes("添加方案"))!.trigger("click");
     await addPlan(3);
     await flushPromises();
-    const boxes = cards(w)[3]!.findAll<HTMLInputElement>("input[aria-label=模型]");
+    const boxes = (await card(w, 3)).findAll<HTMLInputElement>("input[aria-label=模型]");
     expect(boxes).toHaveLength(2);
-    expect(cards(w)[3]!.text()).toContain("新会话按用量和会话数在各方案间分摊");
+    expect((await card(w, 3)).text()).toContain("顺序只在负载相同时起作用");
     await boxes[1]!.setValue("claude-sonnet-5-5");
     await boxes[1]!.trigger("keyup", { key: "Enter" });
     await flushPromises();
-    await cards(w)[3]!.get("[aria-label=删除方案]").trigger("click");
+    await (await card(w, 3)).get("[aria-label=删除方案]").trigger("click");
     await flushPromises();
     // dev: add a second agent and make it Codex
     await addPlan(2);
     await flushPromises();
-    options(cards(w)[2]!, "'方案 2 的 agent'").find((o) => o.textContent!.includes("Codex"))!.click();
+    options((await card(w, 2)), "'方案 2 的 agent'").find((o) => o.textContent!.includes("Codex"))!.click();
     await flushPromises();
     expect(info).not.toHaveBeenCalled();
     await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
@@ -465,12 +471,12 @@ describe("Team · role model field", () => {
     });
     const w = mountWith(Team);
     await flushPromises();
-    await type(cards(w)[2]!, "claude-x");
+    await type((await card(w, 2)), "claude-x");
     await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
     await flushPromises();
-    expect(cards(w)[2]!.find("[data-agent-error]").text()).toBe("模型格式不对");
+    expect((await card(w, 2)).find("[data-agent-error]").text()).toBe("模型格式不对");
     // A new row (or a moved / removed one) would put the index on another row: the problem goes.
-    await cards(w)[2]!.findAll("button").find((b) => b.text().includes("添加方案"))!.trigger("click");
+    await (await card(w, 2)).findAll("button").find((b) => b.text().includes("添加方案"))!.trigger("click");
     await flushPromises();
     expect(w.find("[data-agent-error]").exists()).toBe(false);
   }, 15000);
@@ -501,13 +507,13 @@ describe("Team · role model field", () => {
       await w.findAll("button").find((b) => b.text() === "保存")!.trigger("click");
       await flushPromises();
     };
-    await cards(w)[2]!.findAll("button").find((b) => b.text().includes("添加方案"))!.trigger("click");
+    await (await card(w, 2)).findAll("button").find((b) => b.text().includes("添加方案"))!.trigger("click");
     await flushPromises();
-    options(cards(w)[2]!, "'方案 2 的 agent'").find((o) => o.textContent!.includes("Codex"))!.click();
+    options((await card(w, 2)), "'方案 2 的 agent'").find((o) => o.textContent!.includes("Codex"))!.click();
     await flushPromises();
     await save();
     // The second edit starts from the answer (ids, runtimes claude,codex), not the stale draft.
-    const boxes = cards(w)[2]!.findAll<HTMLInputElement>("input[aria-label=模型]");
+    const boxes = (await card(w, 2)).findAll<HTMLInputElement>("input[aria-label=模型]");
     await boxes[1]!.setValue("gpt-x");
     await boxes[1]!.trigger("keyup", { key: "Enter" });
     await flushPromises();

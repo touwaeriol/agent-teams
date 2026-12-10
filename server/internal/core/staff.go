@@ -37,13 +37,16 @@ func NodeCandidates(e Employee, nodes []store.Node) []store.Node {
 }
 
 // StaleRoleModels are the user's coordinators and the leads of unfinished threads whose role copy
-// (spec.model, spec.agents) differs from the template of their tier (tier: coordinator or lead),
-// rows locked. Their copy is otherwise not refreshed after creation; only the model and the agents
-// (each with its model) follow the template (orchestrator.RolesSaved).
+// (spec.model, spec.agents, spec.compact_at_tokens, spec.compact_focus) differs from the template of
+// their tier (tier: coordinator or lead), rows locked. Their copy is otherwise not refreshed after
+// creation; only the model, the agents (each with its model and effort) and the compaction settings
+// follow the template (orchestrator.RolesSaved).
 func StaleRoleModels(ctx context.Context, tx *Tx, userID string, r store.Role) ([]Employee, error) {
 	var out []Employee
 	err := employees(ctx, tx).Clauses(ForUpdate).
-		Where("tier = ? AND (COALESCE(spec->>'model', '') <> ? OR COALESCE(spec->'agents', '[]'::jsonb) <> ?::jsonb)", r.Tier, r.Model, agentsJSON(r)).
+		Where("tier = ? AND (COALESCE(spec->>'model', '') <> ? OR COALESCE(spec->'agents', '[]'::jsonb) <> ?::jsonb"+
+			" OR (spec->>'compact_at_tokens')::int IS DISTINCT FROM ?::int OR COALESCE(spec->>'compact_focus', '') <> ?)",
+			r.Tier, r.Model, agentsJSON(r), r.CompactAtTokens, r.CompactFocus).
 		Where("project_id IN (SELECT id FROM at_projects WHERE user_id = ?)", userID).
 		Where("NOT COALESCE((spec->>'solo')::boolean, false)"). // a session's employee: a copy of a member role (SessionRole)
 		Where("thread_id IS NULL OR thread_id IN (SELECT id FROM at_threads WHERE status NOT IN ('done', 'failed', 'archived'))").
@@ -51,11 +54,12 @@ func StaleRoleModels(ctx context.Context, tx *Tx, userID string, r store.Role) (
 	return out, err
 }
 
-// SetSpecModel writes the template's model and agents into the employee's role copy (spec.model,
-// spec.agents).
+// SetSpecModel writes the template's model, agents and compaction settings into the employee's
+// role copy (spec.model, spec.agents, spec.compact_at_tokens, spec.compact_focus).
 func SetSpecModel(ctx context.Context, tx *Tx, employeeID string, r store.Role) error {
-	return tx.Gorm(ctx).Exec(`UPDATE at_employees SET spec = jsonb_set(jsonb_set(spec, '{model}', to_jsonb(?::text)), '{agents}', ?::jsonb) WHERE id = ?`,
-		r.Model, agentsJSON(r), employeeID).Error
+	return tx.Gorm(ctx).Exec(`UPDATE at_employees SET spec = jsonb_set(jsonb_set(spec, '{model}', to_jsonb(?::text)), '{agents}', ?::jsonb)
+		|| jsonb_build_object('compact_at_tokens', ?::int, 'compact_focus', ?::text) WHERE id = ?`,
+		r.Model, agentsJSON(r), r.CompactAtTokens, r.CompactFocus, employeeID).Error
 }
 
 func agentsJSON(r store.Role) string {

@@ -126,7 +126,7 @@ func TestYAMLRoundTrip(t *testing.T) {
 	roles := append(Defaults(looks), store.Role{Tier: Member, Role: "qa", Title: "测试", Runtime: Codex,
 		Sandbox: "workspace-write", NodeIDs: []string{"n2"}, PermissionMode: store.PermAsk})
 	Normalize(roles, looks)
-	text, err := ToYAML(roles, map[string]string{"n2": "cvp"})
+	text, err := ToYAML(roles, store.RoleDefaults{}, map[string]string{"n2": "cvp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestServersValidation(t *testing.T) {
 	if p := Validate(roles, Context{Nodes: nodes(), Looks: looks, Servers: known}); len(p) != 0 {
 		t.Fatalf("valid servers refused: %v", p)
 	}
-	text, err := ToYAML(roles, nil)
+	text, err := ToYAML(roles, store.RoleDefaults{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestDesignerPreset(t *testing.T) {
 	if probs := Validate(roles, Context{Nodes: nodes(), Looks: looks, Skills: known}); len(probs) != 0 {
 		t.Fatalf("designer preset invalid: %v", probs)
 	}
-	text, err := ToYAML(roles, nil)
+	text, err := ToYAML(roles, store.RoleDefaults{}, nil)
 	if err != nil || !strings.Contains(text, "skills:") {
 		t.Fatalf("yaml %v %s", err, text)
 	}
@@ -353,7 +353,7 @@ func TestYAMLSeveralRuntimes(t *testing.T) {
 	if strings.Join(r.Runtimes, ",") != "claude,codex" || r.Model != "claude-fable-5-2" || r.Models[Codex] != "gpt-x" {
 		t.Fatalf("from yaml %+v", r)
 	}
-	out, err := ToYAML(p.Roles, nil)
+	out, err := ToYAML(p.Roles, store.RoleDefaults{}, nil)
 	if err != nil || !strings.Contains(out, "types:") || !strings.Contains(out, "- codex") || !strings.Contains(out, "codex: gpt-x") || strings.Contains(out, "type: claude_code") {
 		t.Fatalf("to yaml %v:\n%s", err, out)
 	}
@@ -392,7 +392,7 @@ func TestReviewerHelperPresets(t *testing.T) {
 	if probs := Validate(roles, Context{Nodes: nodes(), Looks: looks, Skills: known}); len(probs) != 0 {
 		t.Fatalf("presets invalid: %v", probs)
 	}
-	text, err := ToYAML(roles, nil)
+	text, err := ToYAML(roles, store.RoleDefaults{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +436,7 @@ func TestYAMLLegacyGate(t *testing.T) {
 			t.Fatalf("%s read_only %v, want %v", r.Role, r.ReadOnly, want)
 		}
 	}
-	text, err := ToYAML(parsed.Roles, nil)
+	text, err := ToYAML(parsed.Roles, store.RoleDefaults{}, nil)
 	if err != nil || strings.Contains(text, "gate") || strings.Count(text, "read_only: true") != 2 {
 		t.Fatalf("yaml %v\n%s", err, text)
 	}
@@ -487,7 +487,7 @@ func TestTierDefaults(t *testing.T) {
 	if *bare[0].PlatformOnly || *bare[1].ReadOnly {
 		t.Fatalf("normalize filled tier flags %+v", bare)
 	}
-	text, err := ToYAML(roles, nil)
+	text, err := ToYAML(roles, store.RoleDefaults{}, nil)
 	if err != nil || strings.Contains(text, "read_only") || strings.Contains(text, "platform_only") {
 		t.Fatalf("defaults in yaml %v:\n%s", err, text)
 	}
@@ -496,7 +496,7 @@ func TestTierDefaults(t *testing.T) {
 		t.Fatalf("round trip %+v %v", back.Roles, err)
 	}
 	roles[0].PlatformOnly, roles[1].ReadOnly, roles[2].PlatformOnly = ptr(false), ptr(false), ptr(true)
-	text, _ = ToYAML(roles, nil)
+	text, _ = ToYAML(roles, store.RoleDefaults{}, nil)
 	back, err = FromYAML(text, nil)
 	if err != nil || *back.Roles[0].PlatformOnly || *back.Roles[1].ReadOnly || !*back.Roles[2].PlatformOnly {
 		t.Fatalf("changed flags lost:\n%s", text)

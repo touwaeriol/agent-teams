@@ -46,9 +46,9 @@ export function newAgent(nodes: NodeState[]): RoleAgent | null {
 /** The list with row i patched. */
 export const patchAgent = (list: RoleAgent[], i: number, patch: Partial<RoleAgent>): RoleAgent[] => list.map((a, j) => (j === i ? { ...a, ...patch } : a));
 
-/** The list with row i switched to runtime: a model is per runtime, so a changed runtime clears it. */
+/** The list with row i switched to runtime: model and effort are per runtime, so a changed runtime clears them. */
 export const setAgentRuntime = (list: RoleAgent[], i: number, runtime: Runtime): RoleAgent[] =>
-  list[i]?.runtime === runtime ? list : patchAgent(list, i, { runtime, model: "" });
+  list[i]?.runtime === runtime ? list : patchAgent(list, i, { runtime, model: "", effort: undefined });
 
 /** The list with row i moved by delta (-1 up, 1 down); unchanged at the ends. */
 export function moveAgent(list: RoleAgent[], i: number, delta: number): RoleAgent[] {
@@ -76,11 +76,40 @@ export const firstIsDefault = (tier: string | undefined) => FIRST_IS_DEFAULT.has
 /** The default agent's row for the coordinator (the first enabled one), else -1. */
 export const defaultAgentIndex = (tier: string | undefined, list: RoleAgent[]) => (firstIsDefault(tier) ? list.findIndex((a) => a.enabled) : -1);
 
-/** The line under the list: what the order means for this tier ("" for one enabled agent of another tier). */
-export function orderNote(tier: string | undefined, enabled: number): string {
-  if (firstIsDefault(tier)) return $t("排第一的启用方案是新项目统筹的默认方案，之后在项目设置或统筹输入框下方切换");
-  return enabled > 1 ? $t("新会话按用量和会话数在各方案间分摊，顺序只用于显示") : "";
+export interface Schedule {
+  /** The list row's tag. */
+  mode: string;
+  /** How a session of the tier picks among the role's agents. */
+  rule: string;
+  /** What the agents' order changes. */
+  order: string;
 }
+
+/**
+ * How each tier's sessions pick an agent (#151, #143): the coordinator runs its project's coordinator_pick, a new project
+ * (or one whose picked agent is gone) the first enabled agent (httpapi projectPicks, orchestrator repickCoordinator);
+ * leads and members spread by load, the order breaking ties (pickNode), unless a thread / spawn_agent names one.
+ */
+const SCHEDULE: Record<string, Schedule> = {
+  coordinator: {
+    mode: $t("项目选定"),
+    rule: $t("统筹用项目选定的方案（在项目设置或统筹对话里切换），不按负载分摊。"),
+    order: $t("排第一的启用方案是新项目的默认方案；项目选定的方案从岗位里删掉后，也回落到它。"),
+  },
+  lead: {
+    mode: $t("均衡·可切换"),
+    rule: $t("默认在已启用的方案间按负载均衡分摊；讨论串里可手动切换方案 / 模型，项目也可固定一个组长方案。"),
+    order: $t("顺序只在负载相同时起作用：靠前的优先。"),
+  },
+  member: {
+    mode: $t("均衡"),
+    rule: $t("默认在已启用的方案间按负载均衡分摊；组长 spawn_agent 时指定了 agent / 模型，就用指定的配置创建子代理。"),
+    order: $t("顺序只在负载相同时起作用：靠前的优先。"),
+  },
+};
+export const scheduleOf = (tier: string | undefined): Schedule => SCHEDULE[tier ?? ""] ?? SCHEDULE.member!;
+
+export const DRAG_NOTE = $t("拖动 ⋮⋮ 调整顺序，也可在把手上按 ↑ ↓");
 
 /** Whether row i is the only enabled agent (it may be neither switched off nor removed). */
 export const lastEnabled = (list: RoleAgent[], i: number) => !!list[i]?.enabled && list.filter((a) => a.enabled).length === 1;

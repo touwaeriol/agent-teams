@@ -185,7 +185,7 @@
   "skills": [{"name": "design", "files": [{"path": "SKILL.md", "content": "…"}]}],  // 可选：岗位的技能（architecture.md §6.5）
   "plugins": [{"name": "tinyplug", "version": 2, "files": [{"path": ".claude-plugin/plugin.json", "content": "…"}], "skills": ["tinyplug:greet"], "mcp_servers": {}}],  // 可选：岗位的插件，确切版本（architecture.md §6.5）
   "first_message": {"msg_id": "m_…", "text": "…"}, // 可选：工具核对通过、收到 session.release 后才发送
-  "context": {"limit_tokens": 600000, "in_task_pct": 80, "focus": "保留当前任务 id、分支…"}  // 可选：岗位的上下文管理（§4.10）
+  "context": {"compact_at_tokens": 480000, "focus": "保留当前任务 id、分支…"}  // 可选：岗位的上下文管理（§4.10）
 }
 ```
 
@@ -264,7 +264,7 @@
 
 ### 4.6 `session.close`（键：`session_id + open_gen`）
 
-`{"session_id": "s_…", "reason": "thread_done|employee_removed|policy_violation|node_drain|switch_thread|context_clear", "forget": false}`（`context_clear`：同一讨论串里做满 `clear_after_tasks` 个任务或上下文太满，下一个任务开新会话；只发给有 `session_compact` 的守护进程，旧的收到 `switch_thread`） → Claude `q.close()`；Codex 不再路由该 thread（app-server 无需关闭）。`forget: true` 同时删除本机会话记录（SDK 转录文件保留，用于排查，按 7 天清理）。回 `session.closed`。
+`{"session_id": "s_…", "reason": "thread_done|employee_removed|policy_violation|node_drain|switch_thread|context_clear", "forget": false}`（`context_clear`：旧任务池的“做满几个任务或上下文太满就开新会话”，任务池退役后控制台不再发） → Claude `q.close()`；Codex 不再路由该 thread（app-server 无需关闭）。`forget: true` 同时删除本机会话记录（SDK 转录文件保留，用于排查，按 7 天清理）。回 `session.closed`。
 
 ### 4.7 停放（守护进程自主）
 
@@ -304,9 +304,9 @@
 
 ### 4.10 上下文管理（`hello.features` 含 `context_usage`、`session_compact`）
 
-设计见 `shared-members.md` §5。百分比都相对岗位的 `context_limit`（不是模型窗口）。
+设计见 `shared-members.md` §5；#157 起阈值是一个 token 数（岗位的 `compact_at_tokens`，没设用用户默认）。
 
-- **任务中自动压缩**：`session.open.context {limit_tokens?, in_task_pct?, window_tokens?, focus?}`，`window_tokens` 是这个员工上一个同运行时会话报的窗口（`turn_ended.context.max_tokens`，没有就不带）。Claude：有 `limit_tokens` 时 `CLAUDE_CODE_AUTO_COMPACT_WINDOW = clamp(limit_tokens, 100K, 1M)`，`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = limit_tokens × in_task_pct / (窗口 − 20K)`（CLI 的阈值是有效窗口 = 窗口 − 20K 的百分比，SDK 0.3.325 实测；CLI 自己再把窗口夹到模型窗口，并且最晚在有效窗口 − 13K 压缩）；没有 `limit_tokens` 时不设窗口，有 `window_tokens` 就把 PCT 换算成 `window_tokens × in_task_pct` 个 token（`in_task_pct × W / (W − 20K)`），都没有就直接用 `in_task_pct`（这时是 CLI 有效窗口 = 窗口 − 20K 的百分比）。Codex：`thread/start` 配置 `model_auto_compact_token_limit = L × in_task_pct / 100`，`L = min(limit_tokens, window_tokens)`（上限超过模型窗口时永远到不了），没有 `limit_tokens` 时 `L = window_tokens`，两者都没有就不设（Codex 自己的默认）。
+- **任务中自动压缩**：`session.open.context {compact_at_tokens?, focus?}`，`compact_at_tokens` = 岗位的阈值，岗位没设用用户默认，都没设就不带（运行时自己的默认，守护进程不设任何压缩配置）。Claude：`CLAUDE_CODE_AUTO_COMPACT_WINDOW = clamp(compact_at_tokens + 33000, 100K, 1M)`，不设 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`（不设 PCT 时 CLI 在窗口 − 33K 压缩，即正好在阈值处；CLI 再把窗口夹到模型窗口，SDK 0.3.325 实测）。Codex：`thread/start` 和 `thread/resume` 的配置 `model_auto_compact_token_limit = compact_at_tokens`（Codex 自己取 min(它, 模型窗口 × 90%)）。Antigravity：没有原生配置，忽略。#157 之前的 `limit_tokens`、`in_task_pct`、`window_tokens` 仍在 schema 里（可选），控制台不再发，守护进程不再读。
 - **平台主动压缩** `session.compact {session_id, open_gen, compact_id, instructions?}`（可靠，键 `compact_id`）：守护进程清掉保存的锚点，等当前回合结束后压缩——Claude 往提示队列推 `/compact <instructions>`，以 `compact_boundary` 之后的 `result` 为完成；Codex 调 `thread/compact/start`（没有指令参数），以 `contextCompaction` 条目完成（或 `thread/compacted`）之后的 `turn/completed` 为完成。Codex 只把压缩那个回合（`thread/compact/start` 之后第一个不是我们消息触发的回合）或报过压缩的回合的结束算作完成，期间来的消息自己的回合不算。完成后回 `session.compacted {session_id, open_gen, compact_id, ok, context?, error?}`（可靠，键 `compact_id`）。会话停放时先 resume 再压缩；会话不在本机回 `ok: false`。失败也一定回：等空闲最多 2 分钟，期间一直在跑回合或来了新的 `session.send` 就放弃（`error: "busy: …"`，简报直接发，不压缩）；压缩本身最多 7 分钟（`timed out: …`）；压缩中运行时退出回 `exited: …`；守护进程把进行中的 `compact_id` 记在本机会话记录里，重启后对每个回 `restarted: …`。控制台只认跑这个会话的节点发来的 `session.compacted`。
 - **压缩后补锚点**：运行时自己压缩（不是 `session.compact`）后，守护进程把 `session.send.anchor` 存下的锚点补给模型。Claude：SessionStart 钩子（`source: "compact"`）返回 `additionalContext`；自动压缩的 PreCompact 钩子返回 `systemMessage = focus + 锚点`，CLI 把它拼进压缩指令。Codex：压缩完成后如果回合还在跑，用 `turn/steer` 把锚点插进当前回合；回合已经结束（或 steer 被拒）就丢掉，绝不为锚点单开一个回合（下一条任务消息自带简报）。
 

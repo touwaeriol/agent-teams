@@ -173,7 +173,7 @@ func TestYAMLAgents(t *testing.T) {
 	))
 	Normalize(roles, looks)
 	names := map[string]string{"n1": "rc-erio", "n2": "cvp"}
-	text, err := ToYAML(roles, names)
+	text, err := ToYAML(roles, store.RoleDefaults{}, names)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestYAMLAgents(t *testing.T) {
 			t.Fatalf("round trip %d\n got %+v\nwant %+v", i, parsed.Roles[i].Agents, roles[i].Agents)
 		}
 	}
-	again, err := ToYAML(parsed.Roles, names)
+	again, err := ToYAML(parsed.Roles, store.RoleDefaults{}, names)
 	if err != nil || again != text {
 		t.Fatalf("second export differs %v\n%s", err, again)
 	}

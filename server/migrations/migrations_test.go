@@ -199,7 +199,7 @@ func monthSuffix(t *testing.T, db *sql.DB) string {
 }
 
 func TestLatest(t *testing.T) {
-	if migrations.Latest() != 970 {
+	if migrations.Latest() != 980 {
 		t.Fatalf("latest %d", migrations.Latest())
 	}
 }
@@ -3953,5 +3953,35 @@ func TestSessionBackgroundTasksMigration(t *testing.T) {
 	}
 	if has() {
 		t.Fatal("background_tasks left after down")
+	}
+}
+
+// TestCompactThresholdMigration: 00980 adds the nullable compact_at_tokens to at_roles and at_users
+// (#157) and keeps the retired context columns; Down drops only the new ones.
+func TestCompactThresholdMigration(t *testing.T) {
+	db := open(t, testdb.URL(t))
+	ctx := context.Background()
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(table, column string) bool {
+		var found bool
+		_ = db.QueryRow(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name = $2 AND is_nullable = 'YES')`, table, column).Scan(&found)
+		return found
+	}
+	if _, err := p.UpTo(ctx, 980); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range [][2]string{{"at_roles", "compact_at_tokens"}, {"at_users", "compact_at_tokens"}, {"at_roles", "context_limit"}, {"at_roles", "compact_in_task_pct"}} {
+		if !has(c[0], c[1]) {
+			t.Fatalf("%s.%s missing", c[0], c[1])
+		}
+	}
+	if _, err := p.DownTo(ctx, 970); err != nil {
+		t.Fatal(err)
+	}
+	if has("at_roles", "compact_at_tokens") || has("at_users", "compact_at_tokens") || !has("at_roles", "context_limit") {
+		t.Fatal("down did not drop exactly the new columns")
 	}
 }

@@ -11,6 +11,7 @@ import { serverRoutes } from "./servers.mjs";
 const PORT = Number(process.env.MOCK_PORT ?? 3001);
 const { ago, ...data } = F;
 const state = structuredClone(data);
+const rolesBody = () => ({ roles: state.roles, defaults: state.roleDefaults, context_windows: F.contextWindows, warnings: [], runtimes: F.runtimeCaps });
 // Projects keep a manual order (sort_order); new ones go first, like the server.
 state.projects.forEach((p, i) => (p.sort_order ??= i));
 const firstOrder = () => Math.min(0, ...state.projects.map((p) => p.sort_order)) - 1;
@@ -916,7 +917,7 @@ const routes = [
   }],
   ["POST", /^\/api\/nodes\/([^/]+)\/upgrade$/, (req, res) => json(res, 202)],
   ["GET", /^\/api\/nodes\/([^/]+)\/sessions$/, (req, res, [id]) => json(res, 200, state.nodeSessions[id] ?? [])],
-  ["GET", /^\/api\/roles$/, (req, res) => json(res, 200, { roles: state.roles, warnings: [], runtimes: F.runtimeCaps })],
+  ["GET", /^\/api\/roles$/, (req, res) => json(res, 200, rolesBody())],
   ["PUT", /^\/api\/roles$/, async (req, res) => {
     const b = await body(req);
     // Every tier keeps its typed model and agents, deriving runtime/runtimes like the server.
@@ -930,7 +931,8 @@ const routes = [
         id: r.id || `r${Date.now()}${i}`,
       };
     });
-    json(res, 200, { roles: state.roles, warnings: [], runtimes: F.runtimeCaps });
+    if (b.defaults) state.roleDefaults = { compact_at_tokens: b.defaults.compact_at_tokens ?? null };
+    json(res, 200, rolesBody());
   }],
   ["POST", /^\/api\/roles\/look\/random$/, (req, res) => {
     const colors = ["#4C7BD0", "#3F8F6B", "#C8622A", "#7A4FD1", "#B7413E", "#2F8F9D", "#C79A1E", "#4A4843"];
@@ -938,7 +940,7 @@ const routes = [
     json(res, 200, { color: pick(colors), outfit: pick(["tee", "hoodie", "suit", "coat"]), accessory: pick(["none", "glasses", "headset", "cap"]), hair: null });
   }],
   ["GET", /^\/api\/roles\/yaml$/, (req, res) => json(res, 200, { yaml: state.roles.map((r) => `- role: ${r.role}\n  tier: ${r.tier}\n  title: ${r.title}\n  runtime: ${r.runtime}`).join("\n") + "\n" })],
-  ["PUT", /^\/api\/roles\/yaml$/, (req, res) => json(res, 200, { roles: state.roles, warnings: [], runtimes: F.runtimeCaps })],
+  ["PUT", /^\/api\/roles\/yaml$/, (req, res) => json(res, 200, rolesBody())],
   ["GET", /^\/api\/git\/connections$/, (req, res) => json(res, 200, state.connections)],
   ["POST", /^\/api\/git\/connections$/, async (req, res) => json(res, 201, { ...state.connections[0], id: `g${Date.now()}`, kind: "token", installation_settings_url: null })],
   ["DELETE", /^\/api\/git\/connections\/([^/]+)$/, (req, res) => json(res, 204)],

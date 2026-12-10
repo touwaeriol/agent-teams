@@ -260,18 +260,6 @@ func RecordContext(ctx context.Context, tx *Tx, id string, used, max int) error 
 	return openSession(ctx, tx, id).Updates(map[string]any{"context_used": used, "context_max": max}).Error
 }
 
-// LastContextWindow is the context window the employee's latest session of this runtime reported
-// (tokens; nil when none did): session.open's window_tokens (shared-members.md §5.1).
-func LastContextWindow(ctx context.Context, q DB, employeeID, runtime string) (*int, error) {
-	var max []int
-	err := q.Gorm(ctx).Table("at_agent_sessions").Where("(employee_id = ? OR run_id = ?) AND runtime = ? AND context_max > 0", employeeID, employeeID, runtime).
-		Order("opened_at DESC").Limit(1).Pluck("context_max", &max).Error
-	if err != nil || len(max) == 0 {
-		return nil, err
-	}
-	return &max[0], nil
-}
-
 // SetSessionDigest stores a session's live handoff digest (session.digest).
 func SetSessionDigest(ctx context.Context, q DB, sessionID, digest string) error {
 	return q.Gorm(ctx).Table("at_agent_sessions").Where("id = ?", sessionID).Update("digest", digest).Error
