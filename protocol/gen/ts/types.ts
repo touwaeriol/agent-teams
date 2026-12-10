@@ -2629,11 +2629,15 @@ export interface SessionOpen {
     [k: string]: string;
   };
   /**
-   * Context management of the role (shared-members.md §5.1): the runtime compacts by itself at limit_tokens × in_task_pct / 100 (Codex: limit_tokens capped at window_tokens). Without limit_tokens the target is in_task_pct of window_tokens; without either, Codex keeps its own default and Claude applies in_task_pct to its effective window (window − 20K). Claude never compacts later than its effective window − 13K. focus is added to the instructions of such a compaction.
+   * Context management of the role (#157): the runtime compacts by itself once the context reaches compact_at_tokens (Claude: CLAUDE_CODE_AUTO_COMPACT_WINDOW = clamp(compact_at_tokens + 33000, 100000, 1000000); Codex: model_auto_compact_token_limit; Antigravity: not configurable). Without it the runtime keeps its own default. focus is added to the instructions of such a compaction. limit_tokens, in_task_pct and window_tokens are the settings before #157: no longer sent, kept for older consoles.
    */
   context?: {
     /**
-     * The role's context limit in tokens.
+     * Auto-compaction threshold in tokens (the role's, else the user's default).
+     */
+    compact_at_tokens?: number;
+    /**
+     * Retired: the role's context limit in tokens.
      */
     limit_tokens?: number;
     in_task_pct?: number;

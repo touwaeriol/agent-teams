@@ -84,6 +84,14 @@ const of = (calls: Call[], method: string) => calls.filter((c) => c.method === m
 const events = (id: string) => h!.console.ofType("session.event").filter((f) => f.body.session_id === id).map((f) => f.body);
 
 describe("antigravity sessions over agy acp", () => {
+  it("ignores the compaction threshold (agy has no setting for it, #157)", async () => {
+    const calls = await startAgy();
+    await openAndRelease("s_AC", {}, { context: { compact_at_tokens: 300000 } });
+    const start = of(calls(), "__start")[0]!;
+    expect(Object.keys(start.env!).filter((k) => /COMPACT/.test(k))).toEqual([]);
+    expect(JSON.stringify(of(calls(), "session/new")[0]!.params)).not.toMatch(/compact/i);
+  });
+
   it("starts `agy acp --process-per-session` with its own HOME, the system prompt in _meta and the MCP servers in session/new", async () => {
     const calls = await startAgy();
     const plugins = [{ name: "tinyplug", version: 2, files: [{ path: ".claude-plugin/plugin.json", content: '{"name":"tinyplug"}' }, { path: "s.mjs", content: "//" }],

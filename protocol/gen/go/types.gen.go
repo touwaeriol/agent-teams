@@ -10417,13 +10417,13 @@ type SessionOpen struct {
 	// Set when runtime = codex.
 	Codex *CodexSessionOptions `json:"codex,omitempty,omitzero"`
 
-	// Context management of the role (shared-members.md §5.1): the runtime compacts
-	// by itself at limit_tokens × in_task_pct / 100 (Codex: limit_tokens capped at
-	// window_tokens). Without limit_tokens the target is in_task_pct of
-	// window_tokens; without either, Codex keeps its own default and Claude applies
-	// in_task_pct to its effective window (window − 20K). Claude never compacts later
-	// than its effective window − 13K. focus is added to the instructions of such a
-	// compaction.
+	// Context management of the role (#157): the runtime compacts by itself once the
+	// context reaches compact_at_tokens (Claude: CLAUDE_CODE_AUTO_COMPACT_WINDOW =
+	// clamp(compact_at_tokens + 33000, 100000, 1000000); Codex:
+	// model_auto_compact_token_limit; Antigravity: not configurable). Without it the
+	// runtime keeps its own default. focus is added to the instructions of such a
+	// compaction. limit_tokens, in_task_pct and window_tokens are the settings before
+	// #157: no longer sent, kept for older consoles.
 	Context *SessionOpenContext `json:"context,omitempty,omitzero"`
 
 	// Cwd corresponds to the JSON schema field "cwd".
@@ -10507,20 +10507,24 @@ type SessionOpen struct {
 	SshServers SshServers `json:"ssh_servers,omitempty,omitzero"`
 }
 
-// Context management of the role (shared-members.md §5.1): the runtime compacts by
-// itself at limit_tokens × in_task_pct / 100 (Codex: limit_tokens capped at
-// window_tokens). Without limit_tokens the target is in_task_pct of window_tokens;
-// without either, Codex keeps its own default and Claude applies in_task_pct to
-// its effective window (window − 20K). Claude never compacts later than its
-// effective window − 13K. focus is added to the instructions of such a compaction.
+// Context management of the role (#157): the runtime compacts by itself once the
+// context reaches compact_at_tokens (Claude: CLAUDE_CODE_AUTO_COMPACT_WINDOW =
+// clamp(compact_at_tokens + 33000, 100000, 1000000); Codex:
+// model_auto_compact_token_limit; Antigravity: not configurable). Without it the
+// runtime keeps its own default. focus is added to the instructions of such a
+// compaction. limit_tokens, in_task_pct and window_tokens are the settings before
+// #157: no longer sent, kept for older consoles.
 type SessionOpenContext struct {
+	// Auto-compaction threshold in tokens (the role's, else the user's default).
+	CompactAtTokens *int `json:"compact_at_tokens,omitempty,omitzero"`
+
 	// What a compaction must keep.
 	Focus *string `json:"focus,omitempty,omitzero"`
 
 	// InTaskPct corresponds to the JSON schema field "in_task_pct".
 	InTaskPct *int `json:"in_task_pct,omitempty,omitzero"`
 
-	// The role's context limit in tokens.
+	// Retired: the role's context limit in tokens.
 	LimitTokens *int `json:"limit_tokens,omitempty,omitzero"`
 
 	// The context window the runtime reported for this employee's last session
@@ -10536,6 +10540,9 @@ func (j *SessionOpenContext) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.CompactAtTokens != nil && 1 > *plain.CompactAtTokens {
+		return fmt.Errorf("field %s: must be >= %v", "compact_at_tokens", 1)
 	}
 	if plain.Focus != nil && utf8.RuneCountInString(string(*plain.Focus)) > 2000 {
 		return fmt.Errorf("field %s length: must be <= %d", "focus", 2000)

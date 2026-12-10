@@ -65,12 +65,15 @@ type Role struct {
 	HiddenCommands  []string          `json:"hidden_commands,omitempty" gorm:"serializer:pgtext" doc:"Platform commands (model, status…) the role's chats do not offer"`
 	Commands        []CustomCommand   `json:"commands,omitempty" gorm:"serializer:jsonb" doc:"The role's own slash commands"`
 	Sort            int               `json:"sort" doc:"Display order; PUT uses the position in the list"`
-	// Session management (shared-members.md §5.1): percentages are of ContextLimit, not of the model's window.
-	ContextLimit      *int   `json:"context_limit" nullable:"true" doc:"The role's context limit in tokens (e.g. 600000); the percentages below are of it. Null: the model's window"`
-	CompactBetweenPct *int   `json:"compact_between_pct" nullable:"true" doc:"Members: claiming the next task with context ≥ limit × pct compacts the session first. Null: never"`
-	CompactInTaskPct  *int   `json:"compact_in_task_pct" nullable:"true" doc:"The runtime compacts by itself at limit × pct during a turn. Null: the runtime's default"`
-	ClearAfterTasks   *int   `json:"clear_after_tasks" nullable:"true" doc:"Members: a session that did this many tasks in a row is closed and the next task starts a fresh one (0: never). Null: not applicable"`
-	CompactFocus      string `json:"compact_focus" doc:"What a compaction must keep, added to its instructions"`
+	// CompactAtTokens is the auto-compaction threshold (#157); null inherits the user's default
+	// (UserCompactDefaults), and with none set the runtime compacts at its own default.
+	CompactAtTokens *int   `json:"compact_at_tokens" required:"false" nullable:"true" doc:"The runtime compacts the session by itself once its context reaches this many tokens (100000–10000000; capped by the runtime at what the model allows). Null: the user's default (defaults.compact_at_tokens), then the runtime's default"`
+	CompactFocus    string `json:"compact_focus" doc:"What a compaction must keep, added to its instructions"`
+	// Retired session settings older clients still send (#157): accepted, never read or written.
+	RetiredContextLimit *int `json:"context_limit,omitempty" hidden:"true" gorm:"-"`
+	RetiredBetweenPct   *int `json:"compact_between_pct,omitempty" hidden:"true" gorm:"-"`
+	RetiredInTaskPct    *int `json:"compact_in_task_pct,omitempty" hidden:"true" gorm:"-"`
+	RetiredClearAfter   *int `json:"clear_after_tasks,omitempty" hidden:"true" gorm:"-"`
 	// Solo marks the employee of a 多仓库会话 (kind session): a thread's lead that writes code and
 	// talks to the user directly (no members, no task pool). Only in employee specs and thread
 	// role snapshots, never in at_roles nor the API.
@@ -179,8 +182,7 @@ func roleColumns(r *Role) map[string]any {
 		"disallowed_tools": TextArray(r.DisallowedTools), "builtin_tools": r.BuiltinTools.Normalized(), "sandbox": r.Sandbox, "max_turns": r.MaxTurns,
 		"task_kinds": TextArray(r.TaskKinds), "look": r.Look, "sort": r.Sort, "skills": TextArray(r.Skills),
 		"mcp_servers": TextArray(r.McpServers), "servers": TextArray(r.Servers), "hidden_commands": TextArray(r.HiddenCommands), "commands": commandsJSON(r.Commands),
-		"context_limit": r.ContextLimit, "compact_between_pct": r.CompactBetweenPct, "compact_in_task_pct": r.CompactInTaskPct,
-		"clear_after_tasks": r.ClearAfterTasks, "compact_focus": r.CompactFocus}
+		"compact_at_tokens": r.CompactAtTokens, "compact_focus": r.CompactFocus}
 }
 
 func modelsJSON(m map[string]string) any {
@@ -198,6 +200,7 @@ type RoleAgent struct {
 	Model   string   `json:"model" required:"false" doc:"Typed by hand; '' = the built-in default. Below /model (members) and a coordinator's or lead's own pick of the agent (the project's or a switch's model)"`
 	NodeIDs []string `json:"node_ids" required:"false" doc:"Candidate nodes ([] = any of the user's nodes; when every listed node was deleted, any node)"`
 	Enabled bool     `json:"enabled" doc:"Off: kept in the list but never scheduled"`
+	Effort  string   `json:"effort,omitempty" doc:"Thinking effort of the agent's sessions (one of the runtime's role levels: low, medium, high, xhigh, max; Antigravity up to xhigh, Codex none); '' = the role's effort"`
 }
 
 func agentsJSON(list []RoleAgent) any {
@@ -368,4 +371,41 @@ func (s *Store) SaveOfficeLayout(ctx context.Context, id string, doc []byte, by 
 // DeleteOfficeLayout removes a database layout.
 func (s *Store) DeleteOfficeLayout(ctx context.Context, id string) error {
 	return Changed(s.g(ctx).Where("id = ? AND owner_id IS NULL", id).Delete(&OfficeLayoutRow{}))
+}
+
+// RoleDefaults are the user's settings for every role whose own is null (at_users, #157).
+type RoleDefaults struct {
+	CompactAtTokens *int `json:"compact_at_tokens" required:"false" nullable:"true" doc:"Auto-compaction threshold in tokens of every role without its own (100000–10000000). Null: the runtime's default"`
+}
+
+// UserRoleDefaults loads the user's role defaults.
+func (s *Store) UserRoleDefaults(ctx context.Context, userID string) (RoleDefaults, error) {
+	var out RoleDefaults
+	err := s.g(ctx).Table("at_users").Select("compact_at_tokens").Where("id = ?", userID).Take(&out).Error
+	return out, mapErr(err)
+}
+
+// SaveUserRoleDefaults stores the user's role defaults (callers validate).
+func (s *Store) SaveUserRoleDefaults(ctx context.Context, userID string, d RoleDefaults) error {
+	return Changed(s.g(ctx).Table("at_users").Where("id = ?", userID).Update("compact_at_tokens", d.CompactAtTokens))
+}
+
+// ModelContextWindows are the context windows (tokens) the user's latest session of each model
+// reported (at_agent_sessions.context_max, employees' and runs'), by model id; models never seen
+// are absent.
+func (s *Store) ModelContextWindows(ctx context.Context, userID string) (map[string]int, error) {
+	var rows []struct {
+		Model  string
+		Window int
+	}
+	err := s.g(ctx).Raw(`SELECT DISTINCT ON (s.controls->>'model') s.controls->>'model' AS model, s.context_max AS window
+		FROM at_agent_sessions s LEFT JOIN at_employees e ON e.id = s.employee_id LEFT JOIN at_agent_runs r ON r.id = s.run_id
+		JOIN at_projects p ON p.id = COALESCE(e.project_id, r.project_id)
+		WHERE p.user_id = ? AND COALESCE(s.controls->>'model', '') <> '' AND s.context_max > 0
+		ORDER BY s.controls->>'model', s.opened_at DESC`, userID).Scan(&rows).Error
+	out := make(map[string]int, len(rows))
+	for _, r := range rows {
+		out[r.Model] = r.Window
+	}
+	return out, mapErr(err)
 }

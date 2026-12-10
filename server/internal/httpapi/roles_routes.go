@@ -18,7 +18,9 @@ import (
 
 // RolesBody is GET/PUT /api/roles.
 type RolesBody struct {
-	Roles    []store.Role           `json:"roles"`
+	Roles          []store.Role           `json:"roles"`
+	Defaults       store.RoleDefaults     `json:"defaults" doc:"The user's settings for every role whose own is null"`
+	ContextWindows map[string]int         `json:"context_windows" doc:"Context window (tokens) the user's latest session of each model reported, by model id; models never run are absent (the Team page warns when a threshold exceeds a known one)"`
 	Warnings []roles.Warning        `json:"warnings"`
 	Report   []string               `json:"report,omitempty" doc:"Conversion notes (dropped v1 settings, unknown nodes)"`
 	Runtimes []runtimes.RuntimeInfo `json:"runtimes" doc:"What each runtime supports (builtin_tools reach, native skills), for the Team page's badges"`
@@ -28,7 +30,8 @@ type rolesOutput struct{ Body RolesBody }
 
 type rolesInput struct {
 	Body struct {
-		Roles []store.Role `json:"roles" maxItems:"40"`
+		Roles    []store.Role        `json:"roles" maxItems:"40"`
+		Defaults *store.RoleDefaults `json:"defaults,omitempty" doc:"Omitted: the saved defaults stay"`
 	}
 }
 
@@ -105,7 +108,13 @@ func (s *Server) rolesBody(ctx context.Context, userID string, list []store.Role
 	if err != nil {
 		return RolesBody{}, err
 	}
-	return RolesBody{Roles: list, Warnings: roles.Warnings(list, byID), Report: report, Runtimes: runtimes.Infos()}, nil
+	defaults, err := s.store.UserRoleDefaults(ctx, userID)
+	if err != nil {
+		return RolesBody{}, err
+	}
+	windows, err := s.store.ModelContextWindows(ctx, userID)
+	return RolesBody{Roles: list, Defaults: defaults, ContextWindows: windows, Warnings: roles.Warnings(list, byID), Report: report,
+		Runtimes: runtimes.Infos()}, err
 }
 
 func (s *Server) getRoles(ctx context.Context, _ *struct{}) (*rolesOutput, error) {
@@ -126,14 +135,15 @@ func (s *Server) saveRoles(ctx context.Context, in *rolesInput) (*rolesOutput, e
 	if err != nil {
 		return nil, err
 	}
-	if err := s.replaceRoles(ctx, p.User.ID, in.Body.Roles); err != nil {
+	if err := s.replaceRoles(ctx, p.User.ID, in.Body.Roles, in.Body.Defaults); err != nil {
 		return nil, err
 	}
 	return s.getRoles(ctx, nil)
 }
 
-// replaceRoles validates and saves a full set; unknown ids are treated as new rows.
-func (s *Server) replaceRoles(ctx context.Context, userID string, list []store.Role) error {
+// replaceRoles validates and saves a full set and, when given, the user's role defaults; unknown
+// ids are treated as new rows.
+func (s *Server) replaceRoles(ctx context.Context, userID string, list []store.Role, defaults *store.RoleDefaults) error {
 	current, err := s.store.Roles(ctx, userID)
 	if err != nil {
 		return err
@@ -173,10 +183,22 @@ func (s *Server) replaceRoles(ctx context.Context, userID string, list []store.R
 		return err
 	}
 	vc := roles.Context{Nodes: byID, Looks: looks, Skills: skillNames, McpServers: mcpChoices, Servers: serverNames, CanRun: canRun, Saved: known}
-	if problems := roles.Validate(list, vc); len(problems) > 0 {
+	problems := roles.Validate(list, vc)
+	if defaults != nil {
+		problems = append(problems, roles.ValidateDefaults(*defaults)...)
+	}
+	if len(problems) > 0 {
 		return rolesInvalid(problems)
 	}
-	if err := s.store.Tx(ctx, func(tx *store.Store) error { return tx.ReplaceRoles(ctx, userID, list) }); err != nil {
+	err = s.store.Tx(ctx, func(tx *store.Store) error {
+		if defaults != nil {
+			if err := tx.SaveUserRoleDefaults(ctx, userID, *defaults); err != nil {
+				return err
+			}
+		}
+		return tx.ReplaceRoles(ctx, userID, list)
+	})
+	if err != nil {
 		return err
 	}
 	s.auditBypass(ctx, userID, known, list)
@@ -266,7 +288,11 @@ func (s *Server) rolesYAML(ctx context.Context, userID string) (string, error) {
 	for id, n := range byID {
 		names[id] = n.Name
 	}
-	return roles.ToYAML(list, names)
+	defaults, err := s.store.UserRoleDefaults(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	return roles.ToYAML(list, defaults, names)
 }
 
 func (s *Server) getRolesYAML(ctx context.Context, _ *struct{}) (*yamlOutput, error) {
@@ -294,7 +320,7 @@ func (s *Server) saveYAML(ctx context.Context, userID, text string) ([]string, e
 		return nil, err
 	}
 	keepIDs(parsed.Roles, current)
-	return parsed.Report, s.replaceRoles(ctx, userID, parsed.Roles)
+	return parsed.Report, s.replaceRoles(ctx, userID, parsed.Roles, parsed.Defaults)
 }
 
 // keepIDs matches YAML roles to saved ones by role key so links survive a YAML save.

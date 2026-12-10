@@ -415,17 +415,10 @@ export function codexModelOption(m: CodexModel): ModelOption {
 type Compacting = { done: Deferred<CompactResult>; seen: boolean; turn: string | null };
 type TokenUsage = { last?: { totalTokens: number }; modelContextWindow?: number | null };
 
-/** The role's in-task compaction as Codex config: an absolute token count (limit × pct; shared-members.md §5.1). */
+/** The role's threshold as Codex config (#157): Codex compacts at min(it, 90% of the model's window) by itself. */
 export function autoCompactConfig(context: SessionOpen["context"]): Record<string, number> {
-  const limit = effectiveLimit(context?.limit_tokens, context?.window_tokens);
-  if (!limit || !context?.in_task_pct) return {};
-  return { model_auto_compact_token_limit: Math.floor((limit * context.in_task_pct) / 100) };
-}
-
-/** The role's limit capped at the model's window (a larger one would never trigger), else the window. */
-function effectiveLimit(limit?: number, window?: number): number {
-  if (limit && window) return Math.min(limit, window);
-  return limit ?? window ?? 0;
+  const at = context?.compact_at_tokens;
+  return at ? { model_auto_compact_token_limit: at } : {};
 }
 
 /** The node root: absCwd is root + the spec's relative cwd. */

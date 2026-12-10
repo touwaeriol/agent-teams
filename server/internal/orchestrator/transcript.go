@@ -22,7 +22,7 @@ import (
 // the oldest entries replaced by the platform's recap.
 
 // defaultWindows are the context windows (tokens) assumed for a runtime the employee never ran a
-// session of that reported one (core.LastContextWindow) (TestRuntimeOptionsCoverRegistry).
+// session of that reported one (core.ModelContextWindow) (TestRuntimeOptionsCoverRegistry).
 var defaultWindows = map[string]int{
 	runtimes.Claude:      200_000,
 	runtimes.Codex:       272_000,

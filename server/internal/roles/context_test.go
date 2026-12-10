@@ -1,93 +1,71 @@
 package roles
 
 import (
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-func policyText(r store.Role) string {
-	n := func(p *int) string {
-		if p == nil {
-			return "-"
-		}
-		return strconv.Itoa(*p)
-	}
-	return n(r.ContextLimit) + "/" + n(r.CompactBetweenPct) + "/" + n(r.CompactInTaskPct) + "/" + n(r.ClearAfterTasks)
-}
-
-// TestContextDefaults: a new role without settings gets its kind's defaults (dev 60/80/8 with a
-// focus, read-only members —/80/1, lead and coordinator —/70/—); a saved role keeps what it has, and the lead
-// and coordinator never keep between-task or clear settings.
+// TestContextDefaults: no role gets a threshold of its own (null inherits the user's default); a
+// new writing member gets the default focus, a saved one keeps what it has.
 func TestContextDefaults(t *testing.T) {
 	list := []store.Role{
 		{Tier: Coordinator, Role: "coordinator"}, {Tier: Lead, Role: "lead"},
-		{Tier: Member, Role: "dev"}, {Tier: Member, Role: "review", ReadOnly: ptr(true)}, {Tier: Member, Role: "pick", ReadOnly: ptr(true)},
-		{ID: "ro_1", Tier: Member, Role: "old"},
-		{Tier: Lead, Role: "lead2", CompactBetweenPct: ptr(50), ClearAfterTasks: ptr(3), CompactInTaskPct: ptr(90)},
+		{Tier: Member, Role: "dev"}, {Tier: Member, Role: "review", ReadOnly: ptr(true)},
+		{ID: "ro_1", Tier: Member, Role: "old"}, {Tier: Member, Role: "set", CompactAtTokens: ptr(300000)},
 	}
 	Normalize(list, looks)
-	want := []string{"-/-/70/-", "-/-/70/-", "-/60/80/8", "-/-/80/1", "-/-/80/1", "-/-/-/-", "-/-/90/-"}
-	for i, r := range list {
-		if got := policyText(r); got != want[i] {
-			t.Errorf("%s: %s, want %s", r.Role, got, want[i])
+	for i, want := range []string{"", "", DevFocus, "", "", ""} {
+		if list[i].CompactFocus != want {
+			t.Errorf("%s focus %q", list[i].Role, list[i].CompactFocus)
 		}
-	}
-	if list[2].CompactFocus != DevFocus || list[3].CompactFocus != "" {
-		t.Fatalf("focus: %q / %q", list[2].CompactFocus, list[3].CompactFocus)
-	}
-	for _, r := range Defaults(looks) {
-		if r.CompactInTaskPct == nil {
-			t.Fatalf("default team role %s has no in-task pct", r.Role)
+		if set := list[i].CompactAtTokens != nil; set != (i == 5) {
+			t.Errorf("%s threshold %v", list[i].Role, list[i].CompactAtTokens)
 		}
 	}
 }
 
-// TestContextValidation: limit ≥ 100000 (a session starts with 15–25K, Claude compacts by window − 33K), percentages 1–100, clear count ≥ 0, focus ≤ 2000 characters.
+// TestContextValidation: a threshold is null or 100000–10000000 tokens, the focus ≤ 2000
+// characters; the user's default follows the same bounds.
 func TestContextValidation(t *testing.T) {
-	base := Defaults(looks)
-	bad := store.Role{ID: "x", Tier: Member, Role: "qa", Runtime: Claude, ContextLimit: ptr(5000),
-		CompactBetweenPct: ptr(0), CompactInTaskPct: ptr(101), ClearAfterTasks: ptr(-1), CompactFocus: strings.Repeat("字", MaxFocus+1)}
-	list := append(base, bad)
-	Normalize(list, looks)
-	problems := Validate(list, Context{Nodes: nodes(), Looks: looks})
-	got := map[string]bool{}
-	for _, p := range problems {
-		got[p.Path] = true
+	cases := []struct {
+		name string
+		at   *int
+		bad  bool
+	}{
+		{"null", nil, false}, {"min", ptr(MinCompactAt), false}, {"max", ptr(MaxCompactAt), false},
+		{"below", ptr(MinCompactAt - 1), true}, {"above", ptr(MaxCompactAt + 1), true}, {"zero", ptr(0), true},
 	}
-	for _, f := range []string{"context_limit", "compact_between_pct", "compact_in_task_pct", "clear_after_tasks", "compact_focus"} {
-		if !got["roles[3]."+f] {
-			t.Errorf("no problem for %s: %v", f, problems)
+	for _, c := range cases {
+		list := append(Defaults(looks), store.Role{ID: "x", Tier: Member, Role: "qa", Runtime: Claude, CompactAtTokens: c.at})
+		Normalize(list, looks)
+		p := Validate(list, Context{Nodes: nodes(), Looks: looks})
+		if got := len(p) == 1 && p[0].Path == "roles[3].compact_at_tokens"; got != c.bad || (!c.bad && len(p) > 0) {
+			t.Errorf("role %s: %v", c.name, p)
+		}
+		d := ValidateDefaults(store.RoleDefaults{CompactAtTokens: c.at})
+		if got := len(d) == 1 && d[0].Path == "defaults.compact_at_tokens"; got != c.bad || (!c.bad && len(d) > 0) {
+			t.Errorf("defaults %s: %v", c.name, d)
 		}
 	}
-	good := store.Role{ID: "y", Tier: Member, Role: "qa", Runtime: Claude, ContextLimit: ptr(600000),
-		CompactBetweenPct: ptr(60), CompactInTaskPct: ptr(80), ClearAfterTasks: ptr(0)}
-	list = append(Defaults(looks), good)
+	list := append(Defaults(looks), store.Role{ID: "x", Tier: Member, Role: "qa", Runtime: Claude, CompactFocus: strings.Repeat("字", MaxFocus+1)})
 	Normalize(list, looks)
-	if p := Validate(list, Context{Nodes: nodes(), Looks: looks}); len(p) != 0 {
-		t.Fatalf("valid settings refused: %v", p)
-	}
-	small := good
-	small.ContextLimit = ptr(50000)
-	list = append(Defaults(looks), small)
-	Normalize(list, looks)
-	if p := Validate(list, Context{Nodes: nodes(), Looks: looks}); len(p) != 1 || p[0].Path != "roles[3].context_limit" {
-		t.Fatalf("a 50K limit: %v", p)
+	if p := Validate(list, Context{Nodes: nodes(), Looks: looks}); len(p) != 1 || p[0].Path != "roles[3].compact_focus" {
+		t.Fatalf("long focus: %v", p)
 	}
 }
 
-// TestContextYAML: the context: block round-trips; a role without one gets its kind's defaults.
+// TestContextYAML: the context: block and the defaults: block round-trip; a role without settings
+// writes no block; the retired keys of older exports are read and ignored.
 func TestContextYAML(t *testing.T) {
 	list := Defaults(looks)
-	list[2].ContextLimit = ptr(600000)
-	contextPolicy{}.apply(&list[1]) // the lead without any setting
-	text, err := ToYAML(list, nil)
+	list[2].CompactAtTokens = ptr(600000)
+	text, err := ToYAML(list, store.RoleDefaults{CompactAtTokens: ptr(400000)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"context:", "limit: 600000", "compact_between_pct: 60", "compact_in_task_pct: 80", "clear_after_tasks: 8", "focus: " + DevFocus} {
+	for _, want := range []string{"defaults:\n  compact_at_tokens: 400000", "compact_at_tokens: 600000"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("yaml lacks %q:\n%s", want, text)
 		}
@@ -96,17 +74,17 @@ func TestContextYAML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := policyText(p.Roles[2]); got != "600000/60/80/8" {
-		t.Fatalf("round trip %s", got)
+	if p.Defaults == nil || *p.Defaults.CompactAtTokens != 400000 || *p.Roles[2].CompactAtTokens != 600000 || p.Roles[1].CompactAtTokens != nil {
+		t.Fatalf("round trip %+v %+v", p.Defaults, p.Roles)
 	}
-	if got := policyText(p.Roles[1]); got != "-/-/-/-" || !strings.Contains(text, "context: {}") {
-		t.Fatalf("a role without settings came back as %s:\n%s", got, text)
-	}
-	p, err = FromYAML("lead: {}\nmembers:\n  - role: review\n    gate: review\n  - role: dev\n    context:\n      compact_in_task_pct: 90\n", nil)
+	p, err = FromYAML("lead:\n  context:\n    limit: 600000\n    compact_in_task_pct: 90\n    compact_between_pct: 60\n    clear_after_tasks: 8\n    focus: keep\nmembers: []\n", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := policyText(p.Roles[0]) + " " + policyText(p.Roles[1]) + " " + policyText(p.Roles[2]); got != "-/-/70/- -/-/80/1 -/-/90/-" {
-		t.Fatalf("from yaml %s", got)
+	if p.Defaults != nil || p.Roles[0].CompactAtTokens != nil || p.Roles[0].CompactFocus != "keep" {
+		t.Fatalf("older export: %+v %+v", p.Defaults, p.Roles[0])
+	}
+	if text, _ := ToYAML(p.Roles, store.RoleDefaults{}, nil); strings.Contains(text, "limit") || strings.Contains(text, "defaults") {
+		t.Fatalf("retired keys written back:\n%s", text)
 	}
 }

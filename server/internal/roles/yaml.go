@@ -77,13 +77,14 @@ type yamlAgent struct {
 	Model   string   `yaml:"model,omitempty"`
 	Nodes   []string `yaml:"nodes,omitempty"`
 	Enabled *bool    `yaml:"enabled,omitempty"` // default true
+	Effort  string   `yaml:"effort,omitempty"`
 }
 
 func agentsFromYAML(list []yamlAgent, nodeIDs map[string]string, role string, report *[]string) []store.RoleAgent {
 	var out []store.RoleAgent
 	for _, a := range list {
 		out = append(out, store.RoleAgent{ID: a.ID, Runtime: runtimeOf(a.Type), Model: a.Model,
-			NodeIDs: resolveNodes(a.Nodes, nodeIDs, role, report), Enabled: a.Enabled == nil || *a.Enabled})
+			NodeIDs: resolveNodes(a.Nodes, nodeIDs, role, report), Enabled: a.Enabled == nil || *a.Enabled, Effort: a.Effort})
 	}
 	return out
 }
@@ -104,7 +105,7 @@ func agentsToYAML(r store.Role, nodeNames map[string]string) []yamlAgent {
 	auto = cleanAgents(auto)
 	out := make([]yamlAgent, len(r.Agents))
 	for i, a := range r.Agents {
-		out[i] = yamlAgent{Type: runtimes.Of(a.Runtime).YAMLType, Model: a.Model, Nodes: nodeNamesOf(a.NodeIDs, nodeNames)}
+		out[i] = yamlAgent{Type: runtimes.Of(a.Runtime).YAMLType, Model: a.Model, Nodes: nodeNamesOf(a.NodeIDs, nodeNames), Effort: a.Effort}
 		if a.ID != auto[i].ID {
 			out[i].ID = a.ID
 		}
@@ -156,15 +157,22 @@ type yamlLook struct {
 }
 
 type yamlTeam struct {
-	Coordinator *yamlRole  `yaml:"coordinator,omitempty"`
+	Defaults    *yamlDefaults `yaml:"defaults,omitempty"`
+	Coordinator *yamlRole     `yaml:"coordinator,omitempty"`
 	Lead        *yamlRole  `yaml:"lead,omitempty"`
 	Members     []yamlRole `yaml:"members"`
 }
 
+// yamlDefaults is the team's defaults: block (store.RoleDefaults).
+type yamlDefaults struct {
+	CompactAtTokens *int `yaml:"compact_at_tokens,omitempty"`
+}
+
 // Parsed is the result of reading YAML: roles plus a conversion report.
 type Parsed struct {
-	Roles  []store.Role
-	Report []string // dropped settings, unknown nodes
+	Roles    []store.Role
+	Defaults *store.RoleDefaults // nil: the YAML has no defaults: block (the saved ones stay)
+	Report   []string            // dropped settings, unknown nodes
 }
 
 // FromYAML reads the coordinator/lead/members format. nodeIDs maps node names to ids.
@@ -190,6 +198,9 @@ func fromNew(text string, nodeIDs map[string]string) (Parsed, error) {
 		return Parsed{}, msg.Wrap(err, "YAML 格式错误：{reason}", "reason", err.Error())
 	}
 	var p Parsed
+	if team.Defaults != nil {
+		p.Defaults = &store.RoleDefaults{CompactAtTokens: team.Defaults.CompactAtTokens}
+	}
 	if team.Coordinator != nil {
 		p.add(fromYAMLRole(*team.Coordinator, Coordinator, "coordinator", nodeIDs, &p.Report))
 	}
@@ -249,7 +260,7 @@ func fromYAMLRole(y yamlRole, tier, key string, nodeIDs map[string]string, repor
 		Sandbox: y.Sandbox, MaxTurns: y.MaxTurns,
 		TaskKinds: y.TaskKinds, Skills: y.Skills, McpServers: y.McpServers, Servers: y.Servers,
 		HiddenCommands: y.HiddenCommands, Commands: commandsFromYAML(y.Commands)}
-	contextFromYAML(y.Context, tier, r.ReadOnly != nil && *r.ReadOnly).apply(&r)
+	contextFromYAML(y.Context, &r)
 	r.NodeIDs = resolveNodes(append(nonEmpty(y.Node), y.Nodes...), nodeIDs, r.Role, report)
 	r.Agents = agentsFromYAML(y.Agents, nodeIDs, r.Role, report)
 	if y.Look != nil {
@@ -296,8 +307,11 @@ func nonEmpty(s string) []string {
 }
 
 // ToYAML renders roles in the threads.md format. nodeNames maps ids to names.
-func ToYAML(roles []store.Role, nodeNames map[string]string) (string, error) {
+func ToYAML(roles []store.Role, defaults store.RoleDefaults, nodeNames map[string]string) (string, error) {
 	team := yamlTeam{Members: []yamlRole{}}
+	if defaults.CompactAtTokens != nil {
+		team.Defaults = &yamlDefaults{CompactAtTokens: defaults.CompactAtTokens}
+	}
 	for _, r := range roles {
 		y := toYAMLRole(r, nodeNames)
 		switch r.Tier {
