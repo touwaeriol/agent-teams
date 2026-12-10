@@ -261,7 +261,7 @@ describe("codex error mapping", () => {
 describe("codex context management", () => {
   it("sets the auto-compact token limit, reports context use and compacts on session.compact", async () => {
     const calls = await startCodex();
-    h!.console.command("session.open", { ...codexOpen("s_XC"), context: { limit_tokens: 600000, in_task_pct: 80 } });
+    h!.console.command("session.open", { ...codexOpen("s_XC"), context: { compact_at_tokens: 480000 } });
     await h!.console.waitType("session.opened");
     expect(calls().find((c) => c.method === "thread/start")!.params.config.model_auto_compact_token_limit).toBe(480000);
     h!.console.command("session.release", { session_id: "s_XC", open_gen: 1 });
@@ -273,6 +273,16 @@ describe("codex context management", () => {
     expect(done.body).toEqual({ session_id: "s_XC", open_gen: 1, compact_id: "cp_1", ok: true, context: { used_tokens: 3000, max_tokens: 272000 } });
     expect(calls().filter((c) => c.method === "thread/compact/start").map((c) => c.params)).toEqual([{ threadId: "th_1" }]);
     expect(calls().some((c) => c.method === "turn/steer")).toBe(false); // the console's compaction drops the anchor
+  });
+
+  it("passes the threshold on thread/resume too, and nothing without one", async () => {
+    const calls = await startCodex();
+    h!.console.command("session.open", { ...codexOpen("s_XR", { codex_thread_id: "th_9" }), context: { compact_at_tokens: 300000 } });
+    await h!.console.waitType("session.opened");
+    expect(calls().find((c) => c.method === "thread/resume")!.params.config.model_auto_compact_token_limit).toBe(300000);
+    h!.console.command("session.open", codexOpen("s_XN"));
+    await h!.console.waitType("session.opened", (b) => b.session_id === "s_XN");
+    expect(calls().find((c) => c.method === "thread/start")!.params.config).not.toHaveProperty("model_auto_compact_token_limit");
   });
 
   it("steers the task anchor into the turn once after the runtime compacted by itself", async () => {

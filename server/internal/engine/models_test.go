@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -157,6 +158,39 @@ func TestRoleModelReachesFixed(t *testing.T) {
 	b.must(200, "GET", coordConv, nil, &cm)
 	if cm.Model != "claude-opus-5-5" {
 		t.Fatalf("coordinator cleared: %+v", cm)
+	}
+}
+
+// TestCompactThresholdReachesSessions (#157): saving the lead template's threshold and focus
+// reaches the open thread's lead (its role copy) without a set_mode; a member role without its own
+// threshold opens with the user's default.
+func TestCompactThresholdReachesSessions(t *testing.T) {
+	tm := startTeam(t)
+	b := tm.b
+	var roles httpapi.RolesBody
+	b.must(200, "GET", "/api/roles", nil, &roles)
+	at := 300000
+	for i := range roles.Roles {
+		switch roles.Roles[i].Tier {
+		case "lead":
+			roles.Roles[i].CompactAtTokens, roles.Roles[i].CompactFocus = &at, "keep the plan"
+		case "member":
+			roles.Roles[i].CompactAtTokens = nil
+		}
+	}
+	b.must(200, "PUT", "/api/roles", map[string]any{"roles": roles.Roles, "defaults": map[string]any{"compact_at_tokens": 200000}}, nil)
+	var spec string
+	if err := store.QueryRow(context.Background(), tm.w.db.Pool, `SELECT spec::text FROM at_employees WHERE name = 'lead-1' AND project_id = $1`, tm.projectID).Scan(&spec); err != nil {
+		t.Fatal(err)
+	}
+	var lead store.Role
+	if err := json.Unmarshal([]byte(spec), &lead); err != nil || lead.CompactAtTokens == nil || *lead.CompactAtTokens != at || lead.CompactFocus != "keep the plan" {
+		t.Fatalf("lead copy %s (%v)", spec, err)
+	}
+	tm.lead.mustCall("spawn_agent", map[string]any{"agent": "dev", "instruction": "do t2"})
+	_, open := expectOpen(t, tm.w, tm.n, "a2")
+	if open.Context == nil || open.Context.CompactAtTokens == nil || *open.Context.CompactAtTokens != 200000 || open.Context.LimitTokens != nil {
+		t.Fatalf("member context %+v", open.Context)
 	}
 }
 

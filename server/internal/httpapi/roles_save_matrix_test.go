@@ -7,6 +7,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/touwaeriol/agent-teams/server/internal/store"
@@ -125,38 +126,33 @@ func TestSaveRolesEditMatrix(t *testing.T) {
 				}
 			}
 		}},
-		{"context_limit off the 10000 grid and null", func(_ ctx, r []store.Role) []store.Role {
-			r[0].ContextLimit, r[1].ContextLimit, r[2].ContextLimit, r[3].ContextLimit = ip(100000), ip(256000), ip(1048576), nil
+		{"compact_at_tokens at the bounds, off the grid and null (inherit)", func(_ ctx, r []store.Role) []store.Role {
+			r[0].CompactAtTokens, r[1].CompactAtTokens, r[2].CompactAtTokens, r[3].CompactAtTokens = ip(100000), ip(10000000), ip(256001), nil
+			r[2].CompactFocus, r[1].CompactFocus = "保留分支名", "保留讨论串进度"
 			return r
 		}, func(t *testing.T, _ ctx, got []store.Role) {
-			want := []*int{ip(100000), ip(256000), ip(1048576), nil}
+			want := []*int{ip(100000), ip(10000000), ip(256001), nil}
 			for i, r := range got {
-				if !reflect.DeepEqual(r.ContextLimit, want[i]) {
-					t.Errorf("%s context_limit %v", r.Role, r.ContextLimit)
+				if !reflect.DeepEqual(r.CompactAtTokens, want[i]) {
+					t.Errorf("%s compact_at_tokens %v", r.Role, r.CompactAtTokens)
 				}
 			}
+			if got[2].CompactFocus != "保留分支名" || got[1].CompactFocus != "保留讨论串进度" {
+				t.Errorf("focus %q %q", got[2].CompactFocus, got[1].CompactFocus)
+			}
 		}},
-		{"compaction settings", func(_ ctx, r []store.Role) []store.Role {
-			r[0].CompactInTaskPct, r[1].CompactInTaskPct, r[2].CompactInTaskPct, r[3].CompactInTaskPct = ip(1), ip(100), ip(55), nil
-			r[2].CompactBetweenPct, r[3].CompactBetweenPct = ip(1), ip(100)
-			r[2].ClearAfterTasks, r[3].ClearAfterTasks = ip(0), ip(5)
-			r[2].CompactFocus, r[1].CompactFocus = "保留分支名", "保留讨论串进度"
-			// The coordinator and the lead never claim queued tasks: these are dropped, not refused.
-			r[1].CompactBetweenPct, r[1].ClearAfterTasks = ip(40), ip(3)
+		{"agent effort per agent, empty inherits the role's", func(c ctx, r []store.Role) []store.Role {
+			r[2].Effort = "medium"
+			r[2].Agents = []store.RoleAgent{
+				{ID: "claude", Runtime: "claude", NodeIDs: []string{}, Enabled: true, Effort: "max"},
+				{ID: "claude-2", Runtime: "claude", Model: "claude-sonnet-5-5", NodeIDs: []string{}, Enabled: true},
+				{ID: "antigravity", Runtime: "antigravity", NodeIDs: []string{c.node}, Enabled: true, Effort: " xhigh "},
+			}
 			return r
 		}, func(t *testing.T, _ ctx, got []store.Role) {
-			c, l, d, v := got[0], got[1], got[2], got[3]
-			if *c.CompactInTaskPct != 1 || *l.CompactInTaskPct != 100 || *d.CompactInTaskPct != 55 || v.CompactInTaskPct != nil {
-				t.Errorf("in-task %v %v %v %v", c.CompactInTaskPct, l.CompactInTaskPct, d.CompactInTaskPct, v.CompactInTaskPct)
-			}
-			if *d.CompactBetweenPct != 1 || *v.CompactBetweenPct != 100 || *d.ClearAfterTasks != 0 || *v.ClearAfterTasks != 5 {
-				t.Errorf("members %+v %+v", d, v)
-			}
-			if d.CompactFocus != "保留分支名" || l.CompactFocus != "保留讨论串进度" {
-				t.Errorf("focus %q %q", d.CompactFocus, l.CompactFocus)
-			}
-			if l.CompactBetweenPct != nil || l.ClearAfterTasks != nil || c.CompactBetweenPct != nil {
-				t.Errorf("lead/coordinator kept member-only settings: %+v", l)
+			d := got[2]
+			if d.Effort != "medium" || len(d.Agents) != 3 || d.Agents[0].Effort != "max" || d.Agents[1].Effort != "" || d.Agents[2].Effort != "xhigh" {
+				t.Errorf("efforts %+v", d.Agents)
 			}
 		}},
 		{"agents: runtimes, models, nodes, several and one off", func(c ctx, r []store.Role) []store.Role {
@@ -259,17 +255,17 @@ func TestSaveRolesEditMatrix(t *testing.T) {
 			r[2].Role, r[2].Title = "backend", "后端"
 			blank := store.Role{Tier: "member", Role: "qa", Title: "测试", Runtime: "claude", ReadOnly: new(false)}
 			agentsOnly := store.Role{Tier: "member", Role: "ops", Title: "运维", Runtime: "claude", // stale legacy runtime: agents win
-				Agents: []store.RoleAgent{{Runtime: "codex", Enabled: true}}, ContextLimit: ip(256000)}
+				Agents: []store.RoleAgent{{Runtime: "codex", Enabled: true}}, CompactAtTokens: ip(256000)}
 			return append(r[:3], blank, agentsOnly) // reviewer deleted
 		}, func(t *testing.T, c ctx, got []store.Role) {
 			if !slices.Equal(roleKeys(got), []string{"coordinator", "lead", "backend", "qa", "ops"}) || got[2].ID != c.base[2].ID {
 				t.Fatalf("keys %v", roleKeys(got))
 			}
 			qa, ops := got[3], got[4]
-			if qa.ID == "" || qa.Look.Outfit == "" || qa.CompactInTaskPct == nil || len(qa.Agents) != 1 || qa.Agents[0].ID != "claude" {
+			if qa.ID == "" || qa.Look.Outfit == "" || qa.CompactAtTokens != nil || qa.CompactFocus == "" || len(qa.Agents) != 1 || qa.Agents[0].ID != "claude" {
 				t.Errorf("qa defaults %+v", qa)
 			}
-			if ops.Runtime != "codex" || ops.Agents[0].ID != "codex" || *ops.ContextLimit != 256000 || ops.CompactInTaskPct != nil {
+			if ops.Runtime != "codex" || ops.Agents[0].ID != "codex" || *ops.CompactAtTokens != 256000 {
 				t.Errorf("ops %+v", ops)
 			}
 		}},
@@ -374,13 +370,17 @@ func TestSaveRolesInvalidPaths(t *testing.T) {
 		{"duplicate key", set(3, "role", "dev"), "roles[3].role"},
 		{"bad key", set(2, "role", "Dev!"), "roles[2].role"},
 		{"key too long", set(2, "role", "abcdefghijklmnopqrstuvwxy"), "roles[2].role"},
-		{"context_limit below 100000", set(2, "context_limit", 99999), "roles[2].context_limit"},
-		{"context_limit not an integer", set(2, "context_limit", 150000.5), "roles[2].context_limit"},
-		{"compact_in_task_pct 0", set(0, "compact_in_task_pct", 0), "roles[0].compact_in_task_pct"},
-		{"compact_in_task_pct 101", set(1, "compact_in_task_pct", 101), "roles[1].compact_in_task_pct"},
-		{"compact_between_pct 0", set(2, "compact_between_pct", 0), "roles[2].compact_between_pct"},
-		{"compact_between_pct 101", set(3, "compact_between_pct", 101), "roles[3].compact_between_pct"},
-		{"clear_after_tasks negative", set(3, "clear_after_tasks", -1), "roles[3].clear_after_tasks"},
+		{"compact_at_tokens below 100000", set(2, "compact_at_tokens", 99999), "roles[2].compact_at_tokens"},
+		{"compact_at_tokens above 10000000", set(0, "compact_at_tokens", 10000001), "roles[0].compact_at_tokens"},
+		{"compact_at_tokens not an integer", set(2, "compact_at_tokens", 150000.5), "roles[2].compact_at_tokens"},
+		{"agent effort unknown", func(r []map[string]any) []map[string]any {
+			r[2]["agents"].([]any)[0].(map[string]any)["effort"] = "huge"
+			return r
+		}, "roles[2].agents[0].effort"},
+		{"agent effort on codex", func(r []map[string]any) []map[string]any {
+			r[1]["agents"] = []any{map[string]any{"runtime": "codex", "enabled": true, "effort": "high"}}
+			return r
+		}, "roles[1].agents[0].effort"},
 		{"max_turns 0", set(1, "max_turns", 0), "roles[1].max_turns"},
 		{"max_turns negative", set(2, "max_turns", -3), "roles[2].max_turns"},
 		{"model id", func(r []map[string]any) []map[string]any {
@@ -431,5 +431,74 @@ func TestSaveRolesInvalidPaths(t *testing.T) {
 	team.c.must(200, "PUT", "/api/roles", map[string]any{"roles": withCount}, nil)
 	if after := getRolesRaw(t, team.c); !reflect.DeepEqual(before, after) {
 		t.Fatal("count changed the roles")
+	}
+}
+
+// TestSaveRolesDefaults: the user's default threshold (#157) saves with PUT /api/roles defaults and
+// the YAML defaults: block, an omitted one stays, null clears it, out-of-range values are 422 at
+// defaults.compact_at_tokens; GET carries the observed context windows (none yet: {}); the retired
+// session settings older clients still send are accepted and dropped.
+func TestSaveRolesDefaults(t *testing.T) {
+	h := newHarness(t)
+	team := newRoleTeam(t, h, "a@example.com")
+	var body RolesBody
+	team.c.must(200, "GET", "/api/roles", nil, &body)
+	if body.Defaults.CompactAtTokens != nil || body.ContextWindows == nil || len(body.ContextWindows) != 0 {
+		t.Fatalf("fresh defaults %+v windows %v", body.Defaults, body.ContextWindows)
+	}
+	put := func(defaults any) int {
+		in := map[string]any{"roles": getRolesRaw(t, team.c)}
+		if defaults != "omit" {
+			in["defaults"] = defaults
+		}
+		return team.c.do("PUT", "/api/roles", in).Status
+	}
+	steps := []struct {
+		name     string
+		defaults any
+		status   int
+		want     *int
+	}{
+		{"set", map[string]any{"compact_at_tokens": 300000}, 200, ip(300000)},
+		{"omitted keeps", "omit", 200, ip(300000)},
+		{"below the minimum", map[string]any{"compact_at_tokens": 99999}, 422, ip(300000)},
+		{"above the maximum", map[string]any{"compact_at_tokens": 10000001}, 422, ip(300000)},
+		{"maximum", map[string]any{"compact_at_tokens": 10000000}, 200, ip(10000000)},
+		{"null clears", map[string]any{"compact_at_tokens": nil}, 200, nil},
+	}
+	for _, s := range steps {
+		if got := put(s.defaults); got != s.status {
+			t.Fatalf("%s: status %d", s.name, got)
+		}
+		team.c.must(200, "GET", "/api/roles", nil, &body)
+		if !reflect.DeepEqual(body.Defaults.CompactAtTokens, s.want) {
+			t.Fatalf("%s: defaults %v", s.name, body.Defaults.CompactAtTokens)
+		}
+	}
+	r := team.c.do("PUT", "/api/roles", map[string]any{"roles": getRolesRaw(t, team.c), "defaults": map[string]any{"compact_at_tokens": 5}})
+	if e := r.apiError(t); !slices.ContainsFunc(e.Fields, func(f FieldError) bool { return f.Path == "defaults.compact_at_tokens" }) {
+		t.Fatalf("fields %+v", e.Fields)
+	}
+
+	old := getRolesRaw(t, team.c)
+	for _, k := range []string{"context_limit", "compact_between_pct", "compact_in_task_pct", "clear_after_tasks"} {
+		old[2][k] = 80
+	}
+	team.c.must(200, "PUT", "/api/roles", map[string]any{"roles": old}, nil)
+	for _, k := range []string{"context_limit", "compact_between_pct", "compact_in_task_pct", "clear_after_tasks"} {
+		if _, ok := getRolesRaw(t, team.c)[2][k]; ok {
+			t.Fatalf("retired %s came back", k)
+		}
+	}
+
+	var y struct{ YAML string }
+	team.c.must(200, "GET", "/api/roles/yaml", nil, &y)
+	team.c.must(200, "PUT", "/api/roles/yaml", map[string]string{"yaml": "defaults:\n  compact_at_tokens: 400000\n" + y.YAML}, &body)
+	if body.Defaults.CompactAtTokens == nil || *body.Defaults.CompactAtTokens != 400000 {
+		t.Fatalf("yaml defaults %v", body.Defaults.CompactAtTokens)
+	}
+	team.c.must(200, "GET", "/api/roles/yaml", nil, &y)
+	if !strings.Contains(y.YAML, "defaults:\n  compact_at_tokens: 400000") {
+		t.Fatalf("yaml export:\n%s", y.YAML)
 	}
 }

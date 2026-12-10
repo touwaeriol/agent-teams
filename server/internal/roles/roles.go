@@ -121,6 +121,7 @@ func normalizeAgents(r *store.Role) {
 	used := map[string]bool{}
 	for i, a := range r.Agents {
 		a.ID, a.Runtime, a.Model, a.NodeIDs = strings.TrimSpace(a.ID), strings.TrimSpace(a.Runtime), strings.TrimSpace(a.Model), dedupe(a.NodeIDs)
+		a.Effort = strings.TrimSpace(a.Effort)
 		if !agentPattern.MatchString(a.ID) || used[a.ID] {
 			a.ID = ""
 		}
@@ -389,6 +390,9 @@ func agentOneProblems(path string, a store.RoleAgent, nodes map[string]store.Nod
 	// (orchestrator.Model); otherwise only the id's format is checked, there is no list.
 	if a.Model != "" && !composer.ValidModel(a.Model) {
 		out = append(out, Problem{Path: path + ".model", Message: composer.ModelFormatProblem})
+	}
+	if bad := EffortProblem(a.Runtime, a.Effort); bad != nil && runtimes.Valid(a.Runtime) {
+		out = append(out, Problem{Path: path + ".effort", Message: bad.String(), Text: bad})
 	}
 	if i := slices.IndexFunc(a.NodeIDs, func(id string) bool { _, ok := nodes[id]; return !ok }); i >= 0 {
 		out = append(out, prob(path+".node_ids", "候选节点不存在或不属于你：{id}", "id", a.NodeIDs[i]))

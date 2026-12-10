@@ -1,7 +1,7 @@
 // Real smoke test of compaction with the pinned Agent SDK (shared-members.md §5.2, plan P2-7),
 // using this machine's Claude Code login. Checks, with a tiny window and short prompts:
 //   a. Query.getContextUsage() shape before / after turns;
-//   b. CLAUDE_CODE_AUTO_COMPACT_WINDOW + CLAUDE_AUTOCOMPACT_PCT_OVERRIDE trigger autocompact
+//   b. CLAUDE_CODE_AUTO_COMPACT_WINDOW (threshold + 33K) triggers autocompact
 //      at the threshold the driver computes (claudeCompactEnv);
 //   c. a "/compact <instructions>" user message compacts and emits compact_boundary;
 //   d. a PreCompact hook's systemMessage is added to the compaction instructions;
@@ -15,9 +15,8 @@ import { AsyncQueue } from "../src/util/async.js";
 import { claudeCompactEnv } from "../src/sessions/claude/compact.js";
 
 const MODEL = process.env.SMOKE_MODEL ?? "claude-opus-5-5";
-/** The role-level limit and in-task percentage the smoke pretends to have. */
-const LIMIT = Number(process.env.SMOKE_LIMIT ?? 30000);
-const PCT = Number(process.env.SMOKE_PCT ?? 80);
+/** The role's threshold the smoke pretends to have (the console's minimum). */
+const AT = Number(process.env.SMOKE_AT ?? 100000);
 const HOOK_WORD = "ZEBRA-42";
 const USER_WORD = "MANGO-3";
 const ANCHOR_WORD = "PELICAN-7";
@@ -76,8 +75,8 @@ async function usage(label: string, q: ReturnType<typeof query>): Promise<number
 }
 
 async function main(): Promise<void> {
-  const env = claudeCompactEnv({ limit_tokens: LIMIT, in_task_pct: PCT });
-  console.log("compact env:", JSON.stringify(env), `(limit ${LIMIT} × ${PCT}% = ${Math.floor((LIMIT * PCT) / 100)} tokens)`);
+  const env = claudeCompactEnv({ compact_at_tokens: AT });
+  console.log("compact env:", JSON.stringify(env), `(threshold ${AT} tokens)`);
   const on = [{ hooks: [async (i: HookInput) => onHook(i)] }];
   const q = query({
     prompt,
@@ -102,8 +101,8 @@ async function main(): Promise<void> {
   const base = await usage("after turn 1", q);
   check(base > 0, "a. getContextUsage reports used tokens after a turn");
 
-  // b. grow the context past limit × pct with file reads; autocompact should fire before a request.
-  const threshold = Math.floor((LIMIT * PCT) / 100);
+  // b. grow the context past the threshold with file reads; autocompact should fire before a request.
+  const threshold = AT;
   const read = Math.max(2000, Math.ceil((threshold - base) * 0.6));
   const autoBefore = seen.length;
   for (const [i, name] of ["a.txt", "b.txt"].entries()) {

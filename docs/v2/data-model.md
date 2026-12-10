@@ -63,6 +63,8 @@ ALTER TABLE at_users
   ADD COLUMN IF NOT EXISTS quota_weekly_pct SMALLINT CHECK (quota_weekly_pct BETWEEN 1 AND 100);
 -- 00640：内置工作流程模板补建进流程库的时间（workflows.md 内置模板）；NULL = 还没补建
 ALTER TABLE at_users ADD COLUMN IF NOT EXISTS workflows_seeded_at TIMESTAMPTZ;
+-- 00980（#157）：岗位自动压缩阈值的用户默认（token，100000–10000000）；岗位自己的 compact_at_tokens 为 NULL 时用它，NULL = 运行时默认
+ALTER TABLE at_users ADD COLUMN IF NOT EXISTS compact_at_tokens INT;
 
 -- v1: token_hash PK, user_id, expires_at
 ALTER TABLE at_sessions
@@ -213,14 +215,16 @@ CREATE TABLE at_roles (
   look             JSONB NOT NULL DEFAULT '{}',         -- {"color":"#4C7BD0","outfit":"tee","accessory":"none","hair":null}；outfit/accessory 为字符串
   skills           TEXT[] NOT NULL DEFAULT '{}',        -- 技能名（内置 design/docs 或 at_skills.name），统筹必须为空（00060）
   plugins          TEXT[] NOT NULL DEFAULT '{}',        -- 插件：name（最新版本）或 name@N（钉住版本），最多 8 个，统筹必须为空（00080）
-  -- 00280（shared-members.md §5.1）：会话管理，百分比都相对 context_limit（不是模型窗口）
-  context_limit        INT,                             -- 岗位的上下文上限（token，保存时校验 ≥ 100000）；NULL = 模型窗口
-  compact_between_pct  INT,                             -- 成员领下一个任务时已用 ≥ 上限 × 比例就先压缩；NULL = 不压缩（组长、统筹总是 NULL）
-  compact_in_task_pct  INT,                             -- 任务中运行时自己压缩的比例；NULL = 运行时默认
-  clear_after_tasks    INT,                             -- 同一会话做满几个任务就换新会话；0 = 不按次数，NULL = 不适用（组长、统筹）
-  compact_focus        TEXT NOT NULL DEFAULT '',        -- 压缩时要保留什么，拼进压缩指令
-                                                        -- 默认值：写代码的成员 60/80/8 + 默认重点，审查 / 决策 —/80/1，组长和统筹 —/70/—；
-                                                        -- 迁移同时写进 at_employees.spec（员工按岗位快照用这些值）
+  -- 00280（shared-members.md §5.1）：会话管理。#157 起 context_limit / compact_between_pct / compact_in_task_pct /
+  -- clear_after_tasks 不再读写（列保留，删列需另行同意），由 00980 的 compact_at_tokens 取代
+  context_limit        INT,                             -- 退役
+  compact_between_pct  INT,                             -- 退役
+  compact_in_task_pct  INT,                             -- 退役
+  clear_after_tasks    INT,                             -- 退役
+  compact_focus        TEXT NOT NULL DEFAULT '',        -- 压缩时要保留什么，拼进压缩指令（新建的写代码成员默认给一段重点）
+  compact_at_tokens    INT,                             -- 00980（#157）：自动压缩阈值（token，保存时校验 100000–10000000）；
+                                                        -- NULL = at_users.compact_at_tokens，再 NULL = 运行时默认。统筹、组长的员工
+                                                        -- spec 快照在保存岗位时同步它和 compact_focus
   sort             INT NOT NULL DEFAULT 0,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),

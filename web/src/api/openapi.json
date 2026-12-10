@@ -7822,14 +7822,6 @@
           "can_delegate": {
             "type": "boolean"
           },
-          "clear_after_tasks": {
-            "description": "Members: a session that did this many tasks in a row is closed and the next task starts a fresh one (0: never). Null: not applicable",
-            "format": "int64",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "commands": {
             "description": "The role's own slash commands",
             "items": {
@@ -7840,8 +7832,8 @@
               "null"
             ]
           },
-          "compact_between_pct": {
-            "description": "Members: claiming the next task with context ≥ limit × pct compacts the session first. Null: never",
+          "compact_at_tokens": {
+            "description": "The runtime compacts the session by itself once its context reaches this many tokens (100000–10000000; capped by the runtime at what the model allows). Null: the user's default (defaults.compact_at_tokens), then the runtime's default",
             "format": "int64",
             "type": [
               "integer",
@@ -7851,22 +7843,6 @@
           "compact_focus": {
             "description": "What a compaction must keep, added to its instructions",
             "type": "string"
-          },
-          "compact_in_task_pct": {
-            "description": "The runtime compacts by itself at limit × pct during a turn. Null: the runtime's default",
-            "format": "int64",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "context_limit": {
-            "description": "The role's context limit in tokens (e.g. 600000); the percentages below are of it. Null: the model's window",
-            "format": "int64",
-            "type": [
-              "integer",
-              "null"
-            ]
           },
           "description": {
             "type": "string"
@@ -8063,10 +8039,6 @@
           "mcp_servers",
           "servers",
           "sort",
-          "context_limit",
-          "compact_between_pct",
-          "compact_in_task_pct",
-          "clear_after_tasks",
           "compact_focus"
         ],
         "type": "object"
@@ -8074,6 +8046,10 @@
       "RoleAgent": {
         "additionalProperties": false,
         "properties": {
+          "effort": {
+            "description": "Thinking effort of the agent's sessions (one of the runtime's role levels: low, medium, high, xhigh, max; Antigravity up to xhigh, Codex none); '' = the role's effort",
+            "type": "string"
+          },
           "enabled": {
             "description": "Off: kept in the list but never scheduled",
             "type": "boolean"
@@ -8130,9 +8106,35 @@
         ],
         "type": "object"
       },
+      "RoleDefaults": {
+        "additionalProperties": false,
+        "properties": {
+          "compact_at_tokens": {
+            "description": "Auto-compaction threshold in tokens of every role without its own (100000–10000000). Null: the runtime's default",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "RolesBody": {
         "additionalProperties": false,
         "properties": {
+          "context_windows": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Context window (tokens) the user's latest session of each model reported, by model id; models never run are absent (the Team page warns when a threshold exceeds a known one)",
+            "type": "object"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/RoleDefaults",
+            "description": "The user's settings for every role whose own is null"
+          },
           "report": {
             "description": "Conversion notes (dropped v1 settings, unknown nodes)",
             "items": {
@@ -8174,6 +8176,8 @@
         },
         "required": [
           "roles",
+          "defaults",
+          "context_windows",
           "warnings",
           "runtimes"
         ],
@@ -8182,6 +8186,10 @@
       "RolesInputBody": {
         "additionalProperties": false,
         "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/RoleDefaults",
+            "description": "Omitted: the saved defaults stay"
+          },
           "roles": {
             "items": {
               "$ref": "#/components/schemas/Role"
