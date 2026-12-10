@@ -36,10 +36,14 @@ func (o *Orchestrator) syncRoleModels(ctx context.Context, userID string) error 
 				if err := core.SetSpecModel(ctx, tx, e.ID, r); err != nil {
 					return err
 				}
-				e.Spec.Model, e.Spec.Agents, e.Spec.CompactAtTokens, e.Spec.CompactFocus = r.Model, r.Agents, r.CompactAtTokens, r.CompactFocus
 				p, err := o.project(ctx, tx, e.ProjectID)
 				if err != nil {
 					return err
+				}
+				before := core.Model(e, p)
+				e.Spec.Model, e.Spec.Agents, e.Spec.CompactAtTokens, e.Spec.CompactFocus = r.Model, r.Agents, r.CompactAtTokens, r.CompactFocus
+				if core.Model(e, p) == before {
+					continue // only the compaction settings changed: the next session takes them
 				}
 				// The new model is saved either way: a session that misses it picks it up when it reopens.
 				_, err = o.ApplyModel(ctx, tx, e, p)
