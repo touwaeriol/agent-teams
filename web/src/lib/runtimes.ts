@@ -28,7 +28,7 @@ export interface RuntimeSpec {
   coordinatorCaveat: string;
   /** The effort levels a role, a project pick or a switch may give it (server runtimes.RoleEfforts): [] = none (Codex: only a session's own pick). */
   roleEfforts: string[];
-  /** Takes a compaction threshold (compact_at_tokens) natively; otherwise the threshold is ignored. */
+  /** Takes the platform's compaction threshold (compact_at_tokens); false = compacts on its own at a threshold we cannot set. */
   compacts: boolean;
 }
 
