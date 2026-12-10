@@ -45,16 +45,10 @@ export type JobView = S["JobView"];
 export type JobRunView = S["JobRunView"];
 export type Enrollment = S["Enrollment"];
 export type NewNodeResult = S["NewNodeOutputBody"];
-// #157 until the generated schema has its fields (the backend's run regenerates openapi.json): drop the
-// Pending157 parts then. Old context fields (context_limit…clear_after_tasks) are gone from the API.
-type LegacyContext = "context_limit" | "compact_in_task_pct" | "compact_between_pct" | "clear_after_tasks";
-type Pending157Agent = { /** '' / absent: the role's effort. */ effort?: string };
-type Pending157Role = { /** Compact at this many input tokens; null: the team default (RolesBody.defaults). */ compact_at_tokens?: number | null; agents?: RoleAgent[] | null };
+export type RoleView = Omit<S["Role"], "count">;
+export type RoleAgent = S["RoleAgent"];
 /** The team-wide default of GET/PUT /api/roles; null: each runtime's own default. */
-export type RoleDefaults = { compact_at_tokens: number | null };
-type Pending157Roles = { defaults?: RoleDefaults | null; /** Observed context window by model id (unknown models absent). */ context_windows?: Record<string, number> | null };
-export type RoleView = Omit<S["Role"], "count" | "agents" | LegacyContext> & Pending157Role;
-export type RoleAgent = S["RoleAgent"] & Pending157Agent;
+export type RoleDefaults = S["RoleDefaults"];
 /** What a runtime supports (builtin_tools reach, its tool names, native skills), from GET/PUT /api/roles. */
 export type RuntimeInfo = S["RuntimeInfo"];
 export type FlowView = S["Flow"];
@@ -63,7 +57,7 @@ export type FlowEdge = S["FlowEdge"];
 export type FlowDraft = S["FlowDraft"];
 export type StepMulti = S["StepMulti"];
 export type FlowTemplate = S["Template"];
-export type RolesBody = Omit<S["RolesBody"], "roles"> & { roles: RoleView[] | null } & Pending157Roles;
+export type RolesBody = Omit<S["RolesBody"], "roles"> & { roles: RoleView[] | null };
 export type Look = S["Look"];
 export type SkillView = S["Skill"];
 export type SkillFile = S["File"];

@@ -150,7 +150,7 @@ function onHandleKey(e: KeyboardEvent, i: number) {
         >
           <el-option v-for="e in efforts(a)" :key="e.value" :value="e.value" :label="e.label" />
         </el-select>
-        <span v-else class="px-1 text-xs text-muted-foreground" :title="$t('{rt} 没有岗位级 effort，只能在会话里选', { rt: runtimeLabel(a.runtime) })">—</span>
+        <span v-else class="px-1 text-xs text-muted-foreground" :title="$t('{rt} 的思考强度随模型走，方案里不设', { rt: runtimeLabel(a.runtime) })" data-agent-no-effort>—</span>
       </div>
       <div class="flex min-w-0 items-center gap-1">
         <NodePicker class="min-w-0 flex-1" :runtime="a.runtime" :model-value="a.node_ids ?? []" @update:model-value="(node_ids: string[]) => patch(i, { node_ids })" />

@@ -166,8 +166,7 @@ export const sharedFolder = {
 };
 
 export const roles = {
-  save: (list: RoleView[], defaults: RoleDefaults): Promise<RolesBody> =>
-    unwrap(client.PUT("/api/roles", { body: { roles: list, defaults } as unknown as S["RolesInputBody"] })) as Promise<RolesBody>,
+  save: (list: RoleView[], defaults: RoleDefaults): Promise<RolesBody> => unwrap(client.PUT("/api/roles", { body: { roles: list as S["Role"][], defaults } })) as Promise<RolesBody>,
   saveYaml: (yaml: string): Promise<RolesBody> => unwrap(client.PUT("/api/roles/yaml", { body: { yaml } })),
   randomLook: (role: string) => unwrap(client.POST("/api/roles/look/random", { body: { role } })),
 };

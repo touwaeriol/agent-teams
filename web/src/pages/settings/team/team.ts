@@ -12,7 +12,7 @@ export interface TeamDraft {
 }
 
 /** The draft as the server has it: roles in display order, a missing default as null (never an edit of its own). */
-export const teamOf = (body: Pick<RolesBody, "roles" | "defaults">): TeamDraft => ({
+export const teamOf = (body: Pick<RolesBody, "roles"> & { defaults?: RolesBody["defaults"] }): TeamDraft => ({
   roles: sortRoles(body.roles ?? []),
   defaults: { compact_at_tokens: body.defaults?.compact_at_tokens ?? null },
 });

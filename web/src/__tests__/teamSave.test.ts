@@ -309,7 +309,8 @@ describe("per-agent effort", () => {
     const { w } = await page();
     const d = await open(w, "dev");
     const efforts = d.findAll("[data-agent-effort]");
-    expect(efforts).toHaveLength(1); // Codex has no role-level effort
+    expect(efforts).toHaveLength(1); // Codex takes none (the server refuses roles[i].agents[j].effort): its effort goes with the model
+    expect(d.findAll("[data-agent-no-effort]")).toHaveLength(1);
     expect(efforts[0]!.text()).toContain("继承 超高");
     expect(bar()).toBeNull();
     efforts[0]!.findComponent(ElSelect).vm.$emit("update:modelValue", "low");
