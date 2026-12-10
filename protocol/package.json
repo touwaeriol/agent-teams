@@ -1,6 +1,6 @@
 {
   "name": "@agent-teams/protocol",
-  "version": "2.1.6",
+  "version": "2.1.7",
   "private": true,
   "type": "module",
   "description": "JSON Schemas for the agent-teams node protocol, platform tools and office layout, plus generated TS/Go types",
