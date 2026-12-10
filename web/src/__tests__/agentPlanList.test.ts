@@ -70,16 +70,17 @@ describe("AgentPlanList", () => {
     expect(w.find("button[aria-label=上移]").exists()).toBe(false);
   });
 
-  it("marks the coordinator's first enabled row as the default and says so; other tiers keep the load note", async () => {
+  it("marks the coordinator's first enabled row as the default; each tier says how it schedules", async () => {
     const lead = mountList("coordinator");
     await flushPromises();
-    expect(lead.get("[data-agent-order-note]").text()).toBe("排第一的启用方案是新项目统筹的默认方案，之后在项目设置或统筹输入框下方切换");
+    expect(lead.get("[data-agent-order-note]").text()).toContain("统筹用项目选定的方案");
     expect(lead.findAll("[data-agent-row]").map((r) => r.find("[data-agent-default]").exists())).toEqual([true, false, false]);
     lead.unmount();
     for (const tier of ["lead", "member"] as const) {
       const dev = mountList(tier);
       await flushPromises();
-      expect(dev.get("[data-agent-order-note]").text()).toBe("新会话按用量和会话数在各方案间分摊，顺序只用于显示");
+      expect(dev.get("[data-agent-order-note]").text()).toContain(tier === "lead" ? "讨论串里可手动切换" : "组长 spawn_agent 时指定了");
+      expect(dev.get("[data-agent-order-note]").text()).toContain("顺序只在负载相同时起作用");
       expect(dev.find("[data-agent-default]").exists()).toBe(false);
       dev.unmount();
     }

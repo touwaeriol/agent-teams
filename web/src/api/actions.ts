@@ -4,7 +4,7 @@ import { client, unwrap } from "./client";
 import { attachmentsField } from "@/lib/images";
 import type { SwitchBody } from "@/lib/modelSwitch";
 import type { components } from "./schema";
-import type { AdminSettings, AskChoice, GitCredentialView, GitRepoView, GitTestResult, NodeRecheck, ProjectServersView, RolesBody, RoleView, ServerView, UsageRefresh } from "./views";
+import type { AdminSettings, AskChoice, GitCredentialView, GitRepoView, GitTestResult, NodeRecheck, ProjectServersView, RoleDefaults, RolesBody, RoleView, ServerView, UsageRefresh } from "./views";
 
 type S = components["schemas"];
 
@@ -166,7 +166,7 @@ export const sharedFolder = {
 };
 
 export const roles = {
-  save: (list: RoleView[]): Promise<RolesBody> => unwrap(client.PUT("/api/roles", { body: { roles: list as S["Role"][] } })),
+  save: (list: RoleView[], defaults: RoleDefaults): Promise<RolesBody> => unwrap(client.PUT("/api/roles", { body: { roles: list as S["Role"][], defaults } })) as Promise<RolesBody>,
   saveYaml: (yaml: string): Promise<RolesBody> => unwrap(client.PUT("/api/roles/yaml", { body: { yaml } })),
   randomLook: (role: string) => unwrap(client.POST("/api/roles/look/random", { body: { role } })),
 };

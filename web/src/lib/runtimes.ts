@@ -28,15 +28,17 @@ export interface RuntimeSpec {
   coordinatorCaveat: string;
   /** The effort levels a role, a project pick or a switch may give it (server runtimes.RoleEfforts): [] = none (Codex: only a session's own pick). */
   roleEfforts: string[];
+  /** Takes a compaction threshold (compact_at_tokens) natively; otherwise the threshold is ignored. */
+  compacts: boolean;
 }
 
 export const RUNTIME_SPECS: RuntimeSpec[] = [
   { id: "claude", label: "Claude Code", slashCommands: true, builtinModel: "claude-opus-5-5", subscriptionAuth: "subscription", installHint: $t("安装后登录"), needsIsolation: false, loginHint: $t("未登录"), readOnlyCaveat: "", coordinatorCaveat: "",
-    roleEfforts: ["low", "medium", "high", "xhigh", "max"] },
-  { id: "codex", label: "Codex", slashCommands: false, builtinModel: "", subscriptionAuth: "chatgpt", installHint: $t("安装后登录或设置 CODEX_API_KEY"), needsIsolation: true, loginHint: $t("未登录"), readOnlyCaveat: "", roleEfforts: [],
+    roleEfforts: ["low", "medium", "high", "xhigh", "max"], compacts: true },
+  { id: "codex", label: "Codex", slashCommands: false, builtinModel: "", subscriptionAuth: "chatgpt", installHint: $t("安装后登录或设置 CODEX_API_KEY"), needsIsolation: true, loginHint: $t("未登录"), readOnlyCaveat: "", roleEfforts: [], compacts: true,
     coordinatorCaveat: $t("Codex 当统筹时靠只读沙箱和关掉命令、网页搜索、子代理等功能开关，只剩平台工具；Codex 没有工具白名单，以后版本新增的内置工具关不掉") },
   // Google Antigravity CLI (agy, headless stream-json): a Google account login has a quota (agy -p /usage, node.usage).
-  { id: "antigravity", label: "Antigravity", slashCommands: false, builtinModel: "", subscriptionAuth: "subscription", roleEfforts: ["low", "medium", "high", "xhigh"], installHint: $t("安装 agy 后运行 agy acp --login 登录"),
+  { id: "antigravity", label: "Antigravity", slashCommands: false, builtinModel: "", subscriptionAuth: "subscription", roleEfforts: ["low", "medium", "high", "xhigh"], compacts: false, installHint: $t("安装 agy 后运行 agy acp --login 登录"),
     // The daemon re-checks agy's login when its token files change (a session that finds it logged out says so
     // at once; node.runtimes); 重新检测 checks at once. No restart needed.
     needsIsolation: true, loginHint: $t("未登录 · 用节点的 agy HOME 运行 agy acp --login，登录后点重新检测"), readOnlyCaveat: $t("Antigravity 用在只读岗位时只靠 agy 原生规则禁掉写文件工具和网页访问；命令不受限制，可以通过命令写文件"),

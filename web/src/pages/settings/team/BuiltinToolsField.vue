@@ -17,12 +17,12 @@ const groups = computed(() => toolGroups(d.value, caps.value));
 const hidden = computed(() => hiddenTools(d.value, caps.value));
 // The mode the list was ticked under (all until allow / deny is picked): see switchMode.
 const listMode = ref<BuiltinMode>(value.value.mode);
-watch(() => d.value, () => (listMode.value = value.value.mode)); // the dialog opened on a fresh copy
+watch(() => d.value.id || d.value.role, () => (listMode.value = value.value.mode)); // another role opened
 const setMode = (mode: BuiltinMode) => {
-  d.value.builtin_tools = switchMode(value.value, mode, listMode.value);
+  d.value = { ...d.value, builtin_tools: switchMode(value.value, mode, listMode.value) };
   if (mode !== "all") listMode.value = mode;
 };
-const setTools = (tools: string[]) => (d.value.builtin_tools = { ...value.value, tools });
+const setTools = (tools: string[]) => (d.value = { ...d.value, builtin_tools: { ...value.value, tools } });
 const toggle = (name: string, on: boolean) => setTools(toggleTool(value.value.tools, name, on));
 const clearHidden = () => setTools(value.value.tools.filter((t) => !hidden.value.includes(t)));
 // allow with names of other runtimes only: this runtime keeps all of its tools (the node's rule).
@@ -30,7 +30,7 @@ const fallsBackToAll = (g: ToolGroup) => g.info.builtin_tools !== "none" && valu
 </script>
 
 <template>
-  <section class="flex flex-col gap-2.5 rounded-lg border px-3 py-3" :aria-label="$t('内置工具')" data-builtin-tools>
+  <section class="flex flex-col gap-2.5" :aria-label="$t('内置工具')" data-builtin-tools>
     <div class="flex flex-wrap items-center justify-between gap-2">
       <span class="text-[13px] font-medium">{{ $t("内置工具") }}</span>
       <el-radio-group :model-value="value.mode" size="small" @update:model-value="(m) => setMode(m as BuiltinMode)">

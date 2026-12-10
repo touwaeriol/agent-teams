@@ -47,6 +47,8 @@ export type Enrollment = S["Enrollment"];
 export type NewNodeResult = S["NewNodeOutputBody"];
 export type RoleView = Omit<S["Role"], "count">;
 export type RoleAgent = S["RoleAgent"];
+/** The team-wide default of GET/PUT /api/roles; null: each runtime's own default. */
+export type RoleDefaults = S["RoleDefaults"];
 /** What a runtime supports (builtin_tools reach, its tool names, native skills), from GET/PUT /api/roles. */
 export type RuntimeInfo = S["RuntimeInfo"];
 export type FlowView = S["Flow"];
