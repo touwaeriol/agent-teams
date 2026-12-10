@@ -6,7 +6,7 @@
 // its candidate nodes can run its runtime now; a runtime (or node) no node can run now is not
 // offered for a new choice. Emits the whole list; the card keeps the draft.
 import { $t } from "@/i18n";
-import { GripVertical, Plus, Trash2 } from "lucide-vue-next";
+import { GripVertical, Info, Plus, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";
 import { useNodes, useRuntimeCaps } from "@/api/queries";
 import type { RoleView } from "@/api/views";
@@ -24,7 +24,7 @@ import {
   removeAgent,
   reorderAgents,
   roleAgents,
-  scheduleNote,
+  scheduleOf,
   runtimeUsable,
   setAgentRuntime,
   toggleAgent,
@@ -60,7 +60,7 @@ const support = (a: RoleAgent) => {
   return level && SUPPORT[level];
 };
 const enabledCount = computed(() => list.value.filter((a) => a.enabled).length);
-const note = computed(() => scheduleNote(props.role.tier));
+const schedule = computed(() => scheduleOf(props.role.tier));
 const countLabel = computed(() =>
   enabledCount.value === list.value.length
     ? $t("共 {n} 个方案", { n: list.value.length })
@@ -94,9 +94,13 @@ function onHandleKey(e: KeyboardEvent, i: number) {
 
 <template>
   <div class="flex flex-col gap-2 text-[13px]" data-agent-plans>
-    <div class="flex items-start justify-between gap-3 text-xs text-muted-foreground">
-      <span class="leading-[18px]" data-agent-order-note>{{ note }}</span>
-      <span v-if="list.length > 1" class="shrink-0" data-agent-count>{{ countLabel }}</span>
+    <div class="flex items-start gap-2 rounded-[9px] bg-raised/60 px-2.5 py-2 text-xs leading-[18px] text-[#4A4843] dark:text-foreground/80" data-agent-order-note>
+      <Info class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+      <span class="flex min-w-0 flex-1 flex-col">
+        <span>{{ schedule.rule }}</span>
+        <span class="text-muted-foreground">{{ schedule.order }}</span>
+      </span>
+      <span v-if="list.length > 1" class="shrink-0 text-muted-foreground" data-agent-count>{{ countLabel }}</span>
     </div>
     <div class="flex flex-col gap-2" data-drag-group="agents">
     <div

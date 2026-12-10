@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoleView } from "@/api/views";
-import { fromPreset, isReadOnly, newRole, roleProblems, tierScope } from "@/lib/roles";
+import { fromPreset, isReadOnly, newRole, roleProblems } from "@/lib/roles";
 
 // The reviewer and helper presets (roles.Presets) are sub-agent definitions launched on demand.
 describe("reviewer and helper presets", () => {
@@ -16,14 +16,12 @@ describe("reviewer and helper presets", () => {
   ];
   const preset = (key: string): RoleView => ({ ...newRole([], "#333"), ...presets.find((r) => r.role === key)! });
 
-  it("keeps read_only when added and shows 按需启动", () => {
+  it("keeps read_only when added", () => {
     const reviewer = fromPreset(base(), preset("reviewer"));
     expect(isReadOnly(reviewer)).toBe(false);
     expect(isReadOnly(fromPreset(base(), preset("auditor")))).toBe(true);
-    expect(tierScope(reviewer)).toBe("按需启动");
     const helper = fromPreset(base(), preset("helper"));
     expect(isReadOnly(helper)).toBe(false);
-    expect(tierScope(helper)).toBe("按需启动");
     expect(roleProblems([...base(), reviewer, { ...helper, sort: 3 }])).toEqual([]);
   });
 

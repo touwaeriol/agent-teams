@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // One role's settings (#157), the side panel beside the list (full screen on a phone): a header (the role's look, name,
-// tier, edited dot, 删除岗位, close), the look editor (preview, random, palette, outfit, accessory), section tabs that jump, then 基本信息 → Agent 方案 → 自动压缩 → 服务器 → 技能 →
+// tier, edited dot, 删除岗位, close) inside the look area (the figure large, palette, outfit, accessory, random; it folds
+// into a small title bar once scrolled away), section tabs that jump, then 基本信息 → Agent 方案 → 自动压缩 → 服务器 → 技能 →
 // MCP → 工具 → 权限 → 高级 (folded: max turns, Codex sandbox, task kinds, what compaction keeps, commands).
 // Every edit is a patch of the page's draft; the floating bar saves them all.
 import { $t } from "@/i18n";
 import { MoreHorizontal, X } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useMcpServers, useNodes, useRuntimeCaps, useServers, useSkills } from "@/api/queries";
 import type { RoleDefaults, RoleView } from "@/api/views";
 import Disclosure from "@/components/common/Disclosure.vue";
@@ -16,7 +17,7 @@ import TagInput from "@/components/common/TagInput.vue";
 import type { OfficeLayout } from "@/office";
 import { DRAG_NOTE, roleAgents, type RoleAgent } from "@/lib/agents";
 import { noNativeSkills } from "@/lib/builtinTools";
-import { canWrite, isBuiltinRole, isPlatformOnly, isReadOnly, LEVEL, maxTurnsProblems, roleName, ruleText, runtimeCaveat, tierScope } from "@/lib/roles";
+import { canWrite, isBuiltinRole, isPlatformOnly, isReadOnly, LEVEL, maxTurnsProblems, roleName, ruleText, runtimeCaveat } from "@/lib/roles";
 import { serverNote, toolsRisk } from "@/lib/roleRisk";
 import { roleRuntimes } from "@/lib/runtimes";
 import { endpoint } from "@/lib/servers";
@@ -28,6 +29,7 @@ import CompactField from "./CompactField.vue";
 import LookEditor from "./LookEditor.vue";
 import NumberInput from "./NumberInput.vue";
 import PermissionField from "./PermissionField.vue";
+import LookStage from "./LookStage.vue";
 import RoleAvatar from "./RoleAvatar.vue";
 import { roleReadiness } from "./team";
 
@@ -76,6 +78,16 @@ const SECTIONS = [
   { id: "advanced", label: $t("高级") },
 ] as const;
 const root = ref<HTMLElement | null>(null);
+// The look area folds into a small title bar once scrolled out of view.
+const hero = ref<HTMLElement | null>(null);
+const collapsed = ref(false);
+let watcher: IntersectionObserver | null = null;
+onMounted(() => {
+  if (typeof IntersectionObserver === "undefined" || !hero.value) return;
+  watcher = new IntersectionObserver(([e]) => (collapsed.value = !!e && !e.isIntersecting));
+  watcher.observe(hero.value);
+});
+onBeforeUnmount(() => watcher?.disconnect());
 const current = ref<string>("basic");
 function jump(id: string) {
   current.value = id;
@@ -90,43 +102,57 @@ const WARN = "rounded-lg bg-[hsl(var(--warn)/0.12)] px-2.5 py-2 text-xs leading-
 
 <template>
   <article ref="root" class="flex min-w-0 flex-col bg-panel" :aria-label="roleName(role)" data-role-detail>
-    <header class="flex items-start gap-3 px-5 pb-3 pt-4 single:px-4">
-      <RoleAvatar :role="role" :layout="layout" :size="40" />
-      <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span class="flex min-w-0 items-center gap-2">
-          <span class="truncate text-base font-semibold">{{ roleName(role) }}</span>
-          <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px]" :style="{ background: level.bg, color: level.fg }">{{ level.label }}</span>
-          <span v-if="dirty" class="size-1.5 shrink-0 rounded-full bg-brand" :title="$t('未保存')" />
+    <header ref="hero" class="flex gap-4 border-b bg-gradient-to-b from-[#FBF8F3] to-panel px-5 py-4 single:gap-3 single:px-4 dark:from-raised/40" data-look-area>
+      <LookStage :role="role" :layout="layout" :scale="phone ? 4 : 5" class="w-[150px] self-start single:w-[116px]" />
+      <div class="flex min-w-0 flex-1 flex-col gap-2">
+        <span class="flex items-start gap-1">
+          <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span class="flex min-w-0 items-center gap-2">
+              <span class="truncate text-base font-semibold">{{ roleName(role) }}</span>
+              <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px]" :style="{ background: level.bg, color: level.fg }">{{ level.label }}</span>
+              <span v-if="dirty" class="size-1.5 shrink-0 rounded-full bg-brand" :title="$t('未保存')" />
+            </span>
+            <span class="truncate text-xs text-muted-foreground">
+              <span class="at-mono">{{ role.role }}</span> · {{ $t("{on}/{n} 方案启用", { on: enabled, n: plans.length }) }}<template v-if="ready"> · {{ $t("{ready}/{total} 节点就绪", ready) }}</template>
+            </span>
+          </span>
+          <DropdownMenu placement="bottom-end" @command="(c: string) => COMMANDS[c]?.()">
+            <button type="button" :aria-label="$t('{role} 的菜单', { role: roleName(role) })" class="flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-raised">
+              <MoreHorizontal class="size-4" />
+            </button>
+            <template #menu>
+              <el-dropdown-item command="remove" class="is-destructive" :disabled="isBuiltinRole(role)" :title="isBuiltinRole(role) ? $t('内置岗位不能删除') : undefined" data-remove-role>{{ $t("删除岗位") }}</el-dropdown-item>
+            </template>
+          </DropdownMenu>
+          <IconButton v-if="!phone" :label="$t('关闭')" @click="emit('close')"><X /></IconButton>
         </span>
-        <span class="truncate text-xs text-muted-foreground">
-          <span class="at-mono">{{ role.role }}</span> · {{ tierScope(role) }} · {{ $t("{on}/{n} 方案启用", { on: enabled, n: plans.length }) }}<template v-if="ready"> · {{ $t("{ready}/{total} 节点就绪", ready) }}</template>
-        </span>
-      </span>
-      <DropdownMenu placement="bottom-end" @command="(c: string) => COMMANDS[c]?.()">
-        <button type="button" :aria-label="$t('{role} 的菜单', { role: roleName(role) })" class="flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-raised">
-          <MoreHorizontal class="size-4" />
-        </button>
-        <template #menu>
-          <el-dropdown-item command="remove" class="is-destructive" :disabled="isBuiltinRole(role)" :title="isBuiltinRole(role) ? $t('内置岗位不能删除') : undefined" data-remove-role>{{ $t("删除岗位") }}</el-dropdown-item>
-        </template>
-      </DropdownMenu>
-      <IconButton v-if="!phone" :label="$t('关闭')" @click="emit('close')"><X /></IconButton>
+        <LookEditor :role="role" :layout="layout" @change="(look) => set({ look })" />
+      </div>
     </header>
-    <LookEditor class="mx-5 mb-3 single:mx-4" :role="role" :layout="layout" @change="(look) => set({ look })" />
-    <nav class="sticky top-0 z-10 flex gap-1 overflow-x-auto border-b bg-panel px-4 pb-2 single:px-3" :aria-label="$t('岗位设置分区')">
-      <button
-        v-for="s in SECTIONS"
-        :key="s.id"
-        type="button"
-        :aria-current="current === s.id || undefined"
-        :class="['h-7 shrink-0 rounded-full px-2.5 text-xs transition-colors', current === s.id ? 'bg-raised font-medium text-foreground' : 'text-muted-foreground hover:bg-raised/60']"
-        @click="jump(s.id)"
-      >{{ s.label }}</button>
-    </nav>
+    <div class="sticky top-0 z-10 bg-panel">
+      <div v-if="collapsed" class="flex items-center gap-2.5 border-b px-5 py-2 single:px-4" data-look-collapsed>
+        <RoleAvatar :role="role" :layout="layout" :size="30" />
+        <span class="truncate text-sm font-semibold">{{ roleName(role) }}</span>
+        <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px]" :style="{ background: level.bg, color: level.fg }">{{ level.label }}</span>
+        <span v-if="dirty" class="size-1.5 shrink-0 rounded-full bg-brand" />
+        <span class="at-mono truncate text-xs text-muted-foreground">{{ role.role }}</span>
+        <IconButton v-if="!phone" class="ml-auto" :label="$t('关闭')" @click="emit('close')"><X /></IconButton>
+      </div>
+      <nav class="flex gap-1 overflow-x-auto border-b px-4 py-2 single:px-3" :aria-label="$t('岗位设置分区')">
+        <button
+          v-for="s in SECTIONS"
+          :key="s.id"
+          type="button"
+          :aria-current="current === s.id || undefined"
+          :class="['h-7 shrink-0 rounded-full px-2.5 text-xs transition-colors', current === s.id ? 'bg-raised font-medium text-foreground' : 'text-muted-foreground hover:bg-raised/60']"
+          @click="jump(s.id)"
+        >{{ s.label }}</button>
+      </nav>
+    </div>
     <ul v-if="errors?.length" class="mx-5 mt-3 flex flex-col gap-0.5 rounded-lg bg-bad/10 px-2.5 py-2 text-xs leading-[19px] text-bad" role="alert" data-role-errors>
       <li v-for="e in errors" :key="e">{{ e }}</li>
     </ul>
-    <div class="flex flex-col divide-y px-5 single:px-4 [&>section]:flex [&>section]:scroll-mt-12 [&>section]:flex-col [&>section]:gap-3 [&>section]:py-4">
+    <div class="flex flex-col divide-y px-5 single:px-4 [&>section]:flex [&>section]:scroll-mt-28 [&>section]:flex-col [&>section]:gap-3 [&>section]:py-4">
       <section data-section="basic">
         <h3 :class="H">{{ $t("基本信息") }}</h3>
         <div class="grid gap-3 sm:grid-cols-2">

@@ -68,15 +68,23 @@ describe("RoleDetail", () => {
     expect(w.text()).not.toContain("思考强度");
   });
 
-  it("shows the role's look on top (preview, random, palette), not folded under 高级; the order note says load ties", async () => {
+  it("shows the role's look on top (two figures, random, palette), not folded under 高级; the order note says load ties", async () => {
     stub();
     const w = detail(dev);
     await flushPromises();
-    expect(w.find("header [data-role-avatar] svg").exists()).toBe(true);
     expect(w.get("button[aria-label^='颜色 ']").element.closest("[data-section='advanced']")).toBeNull();
-    expect(w.findAll("button").some((b) => b.text() === "随机一个")).toBe(true);
-    expect(w.get("[data-agent-drag-note]").text()).toContain("负载相同时靠前优先");
+    expect(w.get("[data-look-area] [data-look-random]").text()).toBe("随机换一个");
+    expect(w.findAll("[data-look-stage] svg")).toHaveLength(2); // dev-1 and dev-2
+    expect(w.get("[data-agent-order-note]").text()).toContain("顺序只在负载相同时起作用");
     expect(w.text()).not.toContain("按顺序");
+  });
+
+  it("shows the coordinator alone on the stage (one per project)", async () => {
+    stub();
+    const w = detail(coord);
+    await flushPromises();
+    expect(w.findAll("[data-look-stage] svg")).toHaveLength(1);
+    expect(w.get("[data-look-stage]").text()).toBe("leader");
   });
 
   it("disables 删除岗位 for the coordinator and the lead, and lets any member (the reviewer too) be deleted", async () => {

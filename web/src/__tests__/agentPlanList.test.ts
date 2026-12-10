@@ -79,7 +79,8 @@ describe("AgentPlanList", () => {
     for (const tier of ["lead", "member"] as const) {
       const dev = mountList(tier);
       await flushPromises();
-      expect(dev.get("[data-agent-order-note]").text()).toContain(tier === "lead" ? "组长默认按负载均衡" : "成员默认按负载均衡");
+      expect(dev.get("[data-agent-order-note]").text()).toContain(tier === "lead" ? "讨论串里可手动切换" : "组长 spawn_agent 时指定了");
+      expect(dev.get("[data-agent-order-note]").text()).toContain("顺序只在负载相同时起作用");
       expect(dev.find("[data-agent-default]").exists()).toBe(false);
       dev.unmount();
     }

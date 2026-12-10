@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The roles as a compact list (#157): who (the role's look, name, tier, key, an orange dot when edited), the agent plans
-// (switched off struck through, no usable node in orange), the state and the compaction threshold
+// The roles as a compact list (#157): who (the role's look, name, tier, key, an orange dot when edited), the tier's
+// scheduling tag and agent plans (switched off struck through, no usable node in orange), the state and the compaction threshold
 // (inherited grey, own bold, over a model's window orange). A row opens its role. `wide` while no role is open on a
 // wide screen; `narrow` beside the open role; `stack` on a phone.
 import Card from "@/components/app/Card.vue";
@@ -12,6 +12,7 @@ import type { RoleDefaults, RoleView } from "@/api/views";
 import { agentCompact, compactProblem, effectiveThreshold, overWindow, tokenText } from "@/lib/compact";
 import { isPlatformOnly, isReadOnly, LEVEL, permissionMode, roleName } from "@/lib/roles";
 import { cn } from "@/lib/utils";
+import { scheduleOf } from "@/lib/agents";
 import type { OfficeLayout } from "@/office";
 import RoleAvatar from "./RoleAvatar.vue";
 import { planSummary, roleReadiness } from "./team";
@@ -52,6 +53,9 @@ function rowOf(r: RoleView, i: number) {
 }
 const rows = computed(() => props.roles.map(rowOf));
 const overridden = computed(() => rows.value.filter((x) => x.own).length);
+// The tier's scheduling tag in front of its plans, in the tier's colours.
+const MODE_TAG = "shrink-0 whitespace-nowrap rounded-[5px] border border-current/20 px-1.5 text-[10.5px] leading-4";
+const modeStyle = (r: RoleView) => ({ background: LEVEL[r.tier].bg, color: LEVEL[r.tier].fg });
 const SHOWN: Record<ListMode, number> = { wide: 3, narrow: 1, stack: 2 };
 const shownPlans = (plans: ReturnType<typeof planSummary>) => plans.slice(0, SHOWN[props.mode]);
 </script>
@@ -87,8 +91,9 @@ const shownPlans = (plans: ReturnType<typeof planSummary>) => plans.slice(0, SHO
             </span>
             <span class="at-mono truncate text-[11px] text-muted-foreground">{{ x.r.role }}</span>
             <span v-if="mode === 'stack'" class="mt-0.5 flex min-w-0 flex-col gap-0.5 text-xs">
-              <span class="truncate">
-                <template v-for="(p, j) in shownPlans(x.plans)" :key="j"><template v-if="j > 0"> · </template><span :class="cn('at-mono', p.off && 'text-muted-foreground line-through', p.unready && 'text-warn')">{{ p.label }}</span></template>
+              <span class="flex min-w-0 items-center gap-1.5">
+                <span :class="MODE_TAG" :style="modeStyle(x.r)" data-schedule-mode>{{ scheduleOf(x.r.tier).mode }}</span>
+                <span class="truncate"><template v-for="(p, j) in shownPlans(x.plans)" :key="j"><template v-if="j > 0"> / </template><span :class="cn('at-mono', p.off && 'text-muted-foreground line-through', p.unready && 'text-warn')">{{ p.label }}</span></template></span>
               </span>
               <span class="text-muted-foreground">
                 <span v-if="x.unready" class="text-warn">{{ $t("无可用节点") }}</span><template v-else>{{ $t("{on}/{n} 启用", { on: x.on, n: x.plans.length }) }}</template>
@@ -99,10 +104,8 @@ const shownPlans = (plans: ReturnType<typeof planSummary>) => plans.slice(0, SHO
         </span>
         <template v-if="mode !== 'stack'">
           <span class="flex min-w-0 items-center gap-1 truncate text-xs">
-            <template v-for="(p, j) in shownPlans(x.plans)" :key="j">
-              <span v-if="j > 0" class="text-muted-foreground">·</span>
-              <span :class="cn('at-mono truncate rounded bg-raised px-1.5 py-0.5', p.off && 'text-muted-foreground line-through', p.unready && 'bg-warn/10 text-warn')">{{ p.label }}</span>
-            </template>
+            <span :class="MODE_TAG" :style="modeStyle(x.r)" data-schedule-mode>{{ scheduleOf(x.r.tier).mode }}</span>
+            <span v-for="(p, j) in shownPlans(x.plans)" :key="j" :class="cn('at-mono truncate rounded bg-raised px-1.5 py-0.5', p.off && 'text-muted-foreground line-through', p.unready && 'bg-warn/10 text-warn')">{{ p.label }}</span>
             <span v-if="x.plans.length > shownPlans(x.plans).length" class="shrink-0 text-muted-foreground">+{{ x.plans.length - shownPlans(x.plans).length }}</span>
           </span>
           <span v-if="mode === 'wide'" class="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">

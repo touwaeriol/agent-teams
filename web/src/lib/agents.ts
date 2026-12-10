@@ -76,16 +76,40 @@ export const firstIsDefault = (tier: string | undefined) => FIRST_IS_DEFAULT.has
 /** The default agent's row for the coordinator (the first enabled one), else -1. */
 export const defaultAgentIndex = (tier: string | undefined, list: RoleAgent[]) => (firstIsDefault(tier) ? list.findIndex((a) => a.enabled) : -1);
 
-/** How a tier's sessions pick among its agents (the order only breaks ties of equal load, DRAG_NOTE). */
-const SCHEDULE_NOTE: Record<string, string> = {
-  coordinator: $t("统筹用项目选定的方案（项目设置的统筹方案）；新项目默认用排第一的启用方案，之后可在项目设置或统筹输入框下方切换。"),
-  lead: $t("组长默认按负载均衡分配到启用的方案，可在讨论串里手动切换；项目也可以指定组长方案。"),
-  member: $t("成员默认按负载均衡分配到启用的方案；组长用 spawn_agent 指定 agent 或模型时，按指定的配置创建。"),
-};
-export const scheduleNote = (tier: string | undefined): string => SCHEDULE_NOTE[tier ?? ""] ?? SCHEDULE_NOTE.member!;
+export interface Schedule {
+  /** The list row's tag. */
+  mode: string;
+  /** How a session of the tier picks among the role's agents. */
+  rule: string;
+  /** What the agents' order changes. */
+  order: string;
+}
 
-/** What the order of the agents means for every tier. */
-export const DRAG_NOTE = $t("拖动把手排序（把手上也可按 ↑ ↓）：负载相同时靠前优先");
+/**
+ * How each tier's sessions pick an agent (#151, #143): the coordinator runs its project's coordinator_pick, a new project
+ * (or one whose picked agent is gone) the first enabled agent (httpapi projectPicks, orchestrator repickCoordinator);
+ * leads and members spread by load, the order breaking ties (pickNode), unless a thread / spawn_agent names one.
+ */
+const SCHEDULE: Record<string, Schedule> = {
+  coordinator: {
+    mode: $t("项目选定"),
+    rule: $t("统筹用项目选定的方案（在项目设置或统筹对话里切换），不按负载分摊。"),
+    order: $t("排第一的启用方案是新项目的默认方案；项目选定的方案从岗位里删掉后，也回落到它。"),
+  },
+  lead: {
+    mode: $t("均衡·可切换"),
+    rule: $t("默认在已启用的方案间按负载均衡分摊；讨论串里可手动切换方案 / 模型，项目也可固定一个组长方案。"),
+    order: $t("顺序只在负载相同时起作用：靠前的优先。"),
+  },
+  member: {
+    mode: $t("均衡"),
+    rule: $t("默认在已启用的方案间按负载均衡分摊；组长 spawn_agent 时指定了 agent / 模型，就用指定的配置创建子代理。"),
+    order: $t("顺序只在负载相同时起作用：靠前的优先。"),
+  },
+};
+export const scheduleOf = (tier: string | undefined): Schedule => SCHEDULE[tier ?? ""] ?? SCHEDULE.member!;
+
+export const DRAG_NOTE = $t("拖动 ⋮⋮ 调整顺序，也可在把手上按 ↑ ↓");
 
 /** Whether row i is the only enabled agent (it may be neither switched off nor removed). */
 export const lastEnabled = (list: RoleAgent[], i: number) => !!list[i]?.enabled && list.filter((a) => a.enabled).length === 1;

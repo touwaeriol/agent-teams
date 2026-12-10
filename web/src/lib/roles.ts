@@ -25,12 +25,6 @@ export function roleName(r: Pick<RoleView, "tier" | "title" | "role">): string {
   return r.title || r.role;
 }
 
-export function tierScope(r: Pick<RoleView, "tier">): string {
-  if (r.tier === "coordinator") return $t("每个项目 1 个");
-  if (r.tier === "lead") return $t("每个讨论串 1 个");
-  return $t("按需启动");
-}
-
 /** The built-in roles (coordinator, lead): every project needs exactly one of each, so they cannot be deleted. */
 export const isBuiltinRole = (r: Pick<RoleView, "tier">): boolean => r.tier !== "member";
 
