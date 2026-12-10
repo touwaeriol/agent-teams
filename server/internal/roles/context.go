@@ -5,10 +5,12 @@ import (
 	"github.com/touwaeriol/agent-teams/server/internal/store"
 )
 
-// MinContextLimit is the smallest context limit a role may set (tokens): a session starts with
-// 15–25K of prompt and tools, and Claude compacts by itself at most at its window − 33K
-// (shared-members.md §5.2), so a smaller limit leaves no room for work.
-const MinContextLimit = 100000
+// Bounds of an auto-compaction threshold (tokens, #157): a session starts with 15–25K of prompt and
+// tools and Claude's compaction window is at least 100K, so a lower one leaves no room for work.
+const (
+	MinCompactAt = 100000
+	MaxCompactAt = 10000000
+)
 
 // MaxFocus is how long compact_focus may be (characters).
 const MaxFocus = 2000
@@ -16,89 +18,56 @@ const MaxFocus = 2000
 // DevFocus is what a writing member's compaction keeps by default (shared-members.md §5.2).
 const DevFocus = "保留当前任务 id、分支、改过的文件、做过的决定、还没做完的事和已知的坑"
 
-// contextPolicy is a role's session-management settings (shared-members.md §5.1).
-type contextPolicy struct {
-	Limit      *int
-	BetweenPct *int
-	InTaskPct  *int
-	ClearAfter *int
-	Focus      string
-}
-
-// contextDefaults are the settings a role of this kind starts with: writing members 60 / 80 / 8,
-// read-only members — / 80 / 1 (every task in a fresh session), lead and coordinator — / 70 / —.
-func contextDefaults(tier string, readOnly bool) contextPolicy {
-	switch {
-	case tier != Member:
-		return contextPolicy{InTaskPct: ptr(70)}
-	case readOnly:
-		return contextPolicy{InTaskPct: ptr(80), ClearAfter: ptr(1)}
-	}
-	return contextPolicy{BetweenPct: ptr(60), InTaskPct: ptr(80), ClearAfter: ptr(8), Focus: DevFocus}
-}
-
-// policyOf reads a role's settings.
-func policyOf(r store.Role) contextPolicy {
-	return contextPolicy{Limit: r.ContextLimit, BetweenPct: r.CompactBetweenPct, InTaskPct: r.CompactInTaskPct,
-		ClearAfter: r.ClearAfterTasks, Focus: r.CompactFocus}
-}
-
-func (p contextPolicy) apply(r *store.Role) {
-	r.ContextLimit, r.CompactBetweenPct, r.CompactInTaskPct, r.ClearAfterTasks, r.CompactFocus =
-		p.Limit, p.BetweenPct, p.InTaskPct, p.ClearAfter, p.Focus
-}
-
-func (p contextPolicy) unset() bool {
-	return p.Limit == nil && p.BetweenPct == nil && p.InTaskPct == nil && p.ClearAfter == nil && p.Focus == ""
-}
-
-// normalizeContext gives a new role without any setting its kind's defaults; the lead and the
-// coordinator never claim queued tasks, so they have no between-task compaction or clear count.
+// normalizeContext gives a new writing member without any setting the default focus.
 func normalizeContext(r *store.Role) {
-	if r.ID == "" && policyOf(*r).unset() {
-		contextDefaults(r.Tier, r.ReadOnly != nil && *r.ReadOnly).apply(r)
-	}
-	if r.Tier != Member {
-		r.CompactBetweenPct, r.ClearAfterTasks = nil, nil
+	if r.ID == "" && r.Tier == Member && (r.ReadOnly == nil || !*r.ReadOnly) && r.CompactAtTokens == nil && r.CompactFocus == "" {
+		r.CompactFocus = DevFocus
 	}
 }
+
+func badCompactAt(v *int) bool { return v != nil && (*v < MinCompactAt || *v > MaxCompactAt) }
+
+var compactAtText = msg.T("自动压缩阈值在 100000 到 10000000 token 之间")
 
 func contextChecks(r *store.Role) []check {
 	return []check{
-		{"context_limit", r.ContextLimit != nil && *r.ContextLimit < MinContextLimit, msg.T("上下文上限至少 100000 token")},
-		{"compact_between_pct", badPct(r.CompactBetweenPct), msg.T("领任务时压缩的比例在 1 到 100 之间")},
-		{"compact_in_task_pct", badPct(r.CompactInTaskPct), msg.T("任务中自动压缩的比例在 1 到 100 之间")},
-		{"clear_after_tasks", r.ClearAfterTasks != nil && *r.ClearAfterTasks < 0, msg.T("连续任务数不能是负数（0 = 不按次数清空）")},
+		{"compact_at_tokens", badCompactAt(r.CompactAtTokens), compactAtText},
 		{"compact_focus", len([]rune(r.CompactFocus)) > MaxFocus, msg.T("压缩重点最多 2000 字")},
 	}
 }
 
-func badPct(p *int) bool { return p != nil && (*p < 1 || *p > 100) }
+// ValidateDefaults checks the user's role defaults (PUT /api/roles defaults).
+func ValidateDefaults(d store.RoleDefaults) []Problem {
+	if !badCompactAt(d.CompactAtTokens) {
+		return nil
+	}
+	t := compactAtText
+	return []Problem{{Path: "defaults.compact_at_tokens", Message: t.String(), Text: &t}}
+}
 
 func ptr[T any](v T) *T { return &v }
 
-// yamlContext is a role's context: block in the YAML view.
+// yamlContext is a role's context: block in the YAML view. The retired keys of older exports are
+// read and ignored.
 type yamlContext struct {
-	Limit             *int   `yaml:"limit,omitempty"`
-	CompactBetweenPct *int   `yaml:"compact_between_pct,omitempty"`
-	CompactInTaskPct  *int   `yaml:"compact_in_task_pct,omitempty"`
-	ClearAfterTasks   *int   `yaml:"clear_after_tasks,omitempty"`
-	Focus             string `yaml:"focus,omitempty"`
+	CompactAtTokens *int   `yaml:"compact_at_tokens,omitempty"`
+	Focus           string `yaml:"focus,omitempty"`
+	Limit           *int   `yaml:"limit,omitempty"`
+	BetweenPct      *int   `yaml:"compact_between_pct,omitempty"`
+	InTaskPct       *int   `yaml:"compact_in_task_pct,omitempty"`
+	ClearAfter      *int   `yaml:"clear_after_tasks,omitempty"`
 }
 
-// contextFromYAML: a role without a context: block gets its kind's defaults.
-func contextFromYAML(y *yamlContext, tier string, readOnly bool) contextPolicy {
-	if y == nil {
-		return contextDefaults(tier, readOnly)
+func contextFromYAML(y *yamlContext, r *store.Role) {
+	if y != nil {
+		r.CompactAtTokens, r.CompactFocus = y.CompactAtTokens, y.Focus
 	}
-	return contextPolicy{Limit: y.Limit, BetweenPct: y.CompactBetweenPct, InTaskPct: y.CompactInTaskPct,
-		ClearAfter: y.ClearAfterTasks, Focus: y.Focus}
 }
 
-// contextToYAML always writes the block: a role without settings gets "context: {}", so reading
-// the YAML back keeps it without settings instead of giving it its kind's defaults.
+// contextToYAML is nil for a role without settings.
 func contextToYAML(r store.Role) *yamlContext {
-	p := policyOf(r)
-	return &yamlContext{Limit: p.Limit, CompactBetweenPct: p.BetweenPct, CompactInTaskPct: p.InTaskPct,
-		ClearAfterTasks: p.ClearAfter, Focus: p.Focus}
+	if r.CompactAtTokens == nil && r.CompactFocus == "" {
+		return nil
+	}
+	return &yamlContext{CompactAtTokens: r.CompactAtTokens, Focus: r.CompactFocus}
 }

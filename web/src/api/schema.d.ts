@@ -5417,30 +5417,15 @@ export interface components {
             /** @description Which of the runtime's built-in tools the role's writing sessions get (all: every one; allow: only tools; deny: all but tools). The coordinator and read-only sessions keep their fixed tool sets. Omitted on PUT: all */
             builtin_tools?: components["schemas"]["BuiltinTools"];
             can_delegate: boolean;
-            /**
-             * Format: int64
-             * @description Members: a session that did this many tasks in a row is closed and the next task starts a fresh one (0: never). Null: not applicable
-             */
-            clear_after_tasks: number | null;
             /** @description The role's own slash commands */
             commands?: components["schemas"]["CustomCommand"][] | null;
             /**
              * Format: int64
-             * @description Members: claiming the next task with context ≥ limit × pct compacts the session first. Null: never
+             * @description The runtime compacts the session by itself once its context reaches this many tokens (100000–10000000; capped by the runtime at what the model allows). Null: the user's default (defaults.compact_at_tokens), then the runtime's default
              */
-            compact_between_pct: number | null;
+            compact_at_tokens?: number | null;
             /** @description What a compaction must keep, added to its instructions */
             compact_focus: string;
-            /**
-             * Format: int64
-             * @description The runtime compacts by itself at limit × pct during a turn. Null: the runtime's default
-             */
-            compact_in_task_pct: number | null;
-            /**
-             * Format: int64
-             * @description The role's context limit in tokens (e.g. 600000); the percentages below are of it. Null: the model's window
-             */
-            context_limit: number | null;
             description: string;
             disallowed_tools: string[] | null;
             effort: string;
@@ -5494,6 +5479,8 @@ export interface components {
             title: string;
         };
         RoleAgent: {
+            /** @description Thinking effort of the agent's sessions (one of the runtime's role levels: low, medium, high, xhigh, max; Antigravity up to xhigh, Codex none); '' = the role's effort */
+            effort?: string;
             /** @description Off: kept in the list but never scheduled */
             enabled: boolean;
             /** @description Unique in the role; given by the server when empty and kept afterwards (employees record the one their session runs: agent_id) */
@@ -5510,7 +5497,20 @@ export interface components {
             count: number;
             role: string;
         };
+        RoleDefaults: {
+            /**
+             * Format: int64
+             * @description Auto-compaction threshold in tokens of every role without its own (100000–10000000). Null: the runtime's default
+             */
+            compact_at_tokens?: number | null;
+        };
         RolesBody: {
+            /** @description Context window (tokens) the user's latest session of each model reported, by model id; models never run are absent (the Team page warns when a threshold exceeds a known one) */
+            context_windows: {
+                [key: string]: number;
+            };
+            /** @description The user's settings for every role whose own is null */
+            defaults: components["schemas"]["RoleDefaults"];
             /** @description Conversion notes (dropped v1 settings, unknown nodes) */
             report?: string[] | null;
             roles: components["schemas"]["Role"][] | null;
@@ -5519,6 +5519,8 @@ export interface components {
             warnings: components["schemas"]["Warning"][] | null;
         };
         RolesInputBody: {
+            /** @description Omitted: the saved defaults stay */
+            defaults?: components["schemas"]["RoleDefaults"];
             roles: components["schemas"]["Role"][] | null;
         };
         Ruleset: {

@@ -1,6 +1,6 @@
 // Real smoke test of context management through the daemon (protocol.md §4.10), using this
 // machine's Claude Code login and the in-repo fake console: turn_ended carries context, the
-// role's limit × in-task pct makes the session compact by itself, the task anchor of the brief
+// role's compaction threshold makes the session compact by itself, the task anchor of the brief
 // comes back after that compaction, and session.compact answers session.compacted.
 //   SMOKE_MODEL=<model> npm run smoke:compact-daemon      (a small model keeps it cheap)
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -48,10 +48,10 @@ async function main(): Promise<void> {
     await fc.waitType("sessions.report", () => true, 120_000);
     const filler = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\n";
     mkdirSync(join(root, CWD), { recursive: true });
-    for (const f of ["a.txt", "b.txt"]) writeFileSync(join(root, CWD, f), filler.repeat(260));
+    for (const f of ["a.txt", "b.txt"]) writeFileSync(join(root, CWD, f), filler.repeat(1600)); // ~60K tokens each: past the 100K threshold
     fc.command("session.open", {
       session_id: SID, open_gen: 1, employee: { name: "dev-1", role: "dev", tier: "member", project_id: "smoke", thread_no: 1 },
-      runtime: "claude", cwd: CWD, resume: null, context: { limit_tokens: 30000, in_task_pct: 80, focus: "Keep the anchor word." },
+      runtime: "claude", cwd: CWD, resume: null, context: { compact_at_tokens: 100000, focus: "Keep the anchor word." },
       claude: { model: MODEL, tools: ["Read"], allowed_tools: ["Read"], permission_mode: "dontAsk", setting_sources: [], system_append: "You are a terse test employee. Answer in one short line." },
       platform_tools: [],
       first_message: { msg_id: "m_cd_0", text: "Reply with the word ok.", anchor: ANCHOR },
@@ -61,7 +61,7 @@ async function main(): Promise<void> {
     fc.command("session.release", { session_id: SID, open_gen: 1 });
     const first = await turnEnded(mark0);
     const ctx0 = first.body.context as { used_tokens: number; max_tokens: number } | undefined;
-    check(ctx0 && ctx0.used_tokens > 0 && ctx0.max_tokens === 100000, `turn_ended carries context ${JSON.stringify(ctx0)} (window 100000 for a 30K limit)`);
+    check(ctx0 && ctx0.used_tokens > 0 && ctx0.max_tokens === 133000, `turn_ended carries context ${JSON.stringify(ctx0)} (window 133000 for a 100K threshold)`);
 
     const compBefore = fc.frames.length - 1;
     await say(1, "Use the Read tool to read a.txt completely, then reply with the word read.");

@@ -11,44 +11,38 @@ import { autoCompactConfig } from "../src/sessions/codex/driver.js";
 import { claudeOpen, startHarness, type Harness } from "./helpers/daemon.js";
 
 describe("claudeCompactEnv", () => {
-  it("turns the role's limit × in-task pct into the CLI's window and a percentage of window − 20K", () => {
-    const env = (limit_tokens?: number, in_task_pct?: number, window_tokens?: number) => claudeCompactEnv({ limit_tokens, in_task_pct, window_tokens });
-    expect(env(600_000, 80)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "600000", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "82.76" });
-    // 600000 × 82.76% of 580000 = 480008: compaction at ~480K whatever the model's window
-    expect(Math.floor(580_000 * 0.8276)).toBeGreaterThanOrEqual(480_000);
-    expect(env(30_000, 80)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "30" });
-    expect(env(2_000_000, 50)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "1000000", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "100" });
-    expect(env(600_000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "600000" });
-    expect(env(undefined, undefined)).toEqual({});
-    expect(claudeCompactEnv(undefined)).toEqual({});
+  it("sets the CLI's window to threshold + 33K, clamped to 100K…1M, and no percentage", () => {
+    const env = (compact_at_tokens?: number) => claudeCompactEnv({ compact_at_tokens });
+    expect(env(567_000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "600000" });
+    expect(env(100_000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "133000" }); // the console's minimum
+    expect(env(50_000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000" }); // the CLI's floor
+    expect(env(967_000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "1000000" });
+    expect(env(10_000_000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "1000000" }); // the CLI's ceiling
   });
 
-  it("without a limit takes the pct of the window the last session reported, leaving the window to the CLI", () => {
-    // 200K window seen: 70% = 140000 tokens = 77.78% of 180000 (window − 20K); no window env (it would stick)
-    expect(claudeCompactEnv({ in_task_pct: 70, window_tokens: 200_000 })).toEqual({ CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "77.78" });
-    // nothing known: the pct applies to the CLI's effective window (window − 20K)
-    expect(claudeCompactEnv({ in_task_pct: 70 })).toEqual({ CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "70" });
-    // a limit wins over the seen window (the CLI clamps its window to the model's by itself)
-    expect(claudeCompactEnv({ limit_tokens: 600_000, in_task_pct: 80, window_tokens: 200_000 })).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "600000", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "82.76" });
+  it("sets nothing without a threshold (the runtime's default), whatever the retired fields say", () => {
+    expect(claudeCompactEnv(undefined)).toEqual({});
+    expect(claudeCompactEnv({ focus: "keep" })).toEqual({});
+    expect(claudeCompactEnv({ limit_tokens: 600_000, in_task_pct: 80, window_tokens: 200_000 })).toEqual({});
   });
 
   it("goes into the session's env, on top of the daemon's", () => {
     const opts = buildClaudeOptions({
       claude: { model: "m", tools: [], allowed_tools: [], permission_mode: "default", setting_sources: [] } as never, root: "/r", cwd: "/r/c",
       env: { PATH: "/bin" }, sessionId: "x", resume: false, server: {} as never, canUseTool: (async () => ({ behavior: "deny", message: "" })) as never,
-      hooks: {}, secretPaths: [], context: { limit_tokens: 600_000, in_task_pct: 80 },
+      hooks: {}, secretPaths: [], context: { compact_at_tokens: 567_000 },
     });
-    expect(opts.env).toMatchObject({ PATH: "/bin", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "600000", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "82.76" });
+    expect(opts.env).toMatchObject({ PATH: "/bin", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "600000" });
+    expect(opts.env).not.toHaveProperty("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE");
   });
+});
 
-  it("gives Codex an absolute token limit, capped at the model's window", () => {
-    expect(autoCompactConfig({ limit_tokens: 600_000, in_task_pct: 80 })).toEqual({ model_auto_compact_token_limit: 480_000 });
-    // a 600K limit on a 272K model would never trigger: 80% of the window instead
-    expect(autoCompactConfig({ limit_tokens: 600_000, in_task_pct: 80, window_tokens: 272_000 })).toEqual({ model_auto_compact_token_limit: 217_600 });
-    expect(autoCompactConfig({ limit_tokens: 100_000, in_task_pct: 80, window_tokens: 272_000 })).toEqual({ model_auto_compact_token_limit: 80_000 });
-    // no limit: the pct of the window the last session reported
-    expect(autoCompactConfig({ in_task_pct: 80, window_tokens: 272_000 })).toEqual({ model_auto_compact_token_limit: 217_600 });
-    expect(autoCompactConfig({ in_task_pct: 80 })).toEqual({});
+describe("autoCompactConfig", () => {
+  it("gives Codex the threshold as is (Codex caps it at 90% of the model's window itself)", () => {
+    expect(autoCompactConfig({ compact_at_tokens: 480_000 })).toEqual({ model_auto_compact_token_limit: 480_000 });
+    expect(autoCompactConfig({ compact_at_tokens: 10_000_000 })).toEqual({ model_auto_compact_token_limit: 10_000_000 });
+    expect(autoCompactConfig({ limit_tokens: 600_000, in_task_pct: 80, window_tokens: 272_000 })).toEqual({});
+    expect(autoCompactConfig({ focus: "keep" })).toEqual({});
     expect(autoCompactConfig(undefined)).toEqual({});
   });
 });
@@ -66,7 +60,7 @@ const FOCUS = "keep the task id and branch";
 const ANCHOR = "[任务锚点 t5] 给登录接口加限流，分支 thread/12/dev-2";
 
 async function open(id: string) {
-  h!.console.command("session.open", claudeOpen(id, 1, { context: { limit_tokens: 600_000, in_task_pct: 80, focus: FOCUS } }));
+  h!.console.command("session.open", claudeOpen(id, 1, { context: { compact_at_tokens: 567_000, focus: FOCUS } }));
   await h!.console.waitType("session.opened", (b) => b.session_id === id);
   h!.console.command("session.release", { session_id: id, open_gen: 1 });
 }
@@ -87,7 +81,7 @@ describe("claude sessions", () => {
     await open("s_C1");
     const ended = await say("s_C1", "m_1", "hello");
     expect(ended.body.context).toEqual({ used_tokens: 6000, max_tokens: 600_000 });
-    expect(h.log.options[0]!.env).toMatchObject({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "600000", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "82.76" });
+    expect(h.log.options[0]!.env).toMatchObject({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "600000" });
   });
 
   it("compacts on session.compact with /compact <instructions> and answers session.compacted", async () => {
