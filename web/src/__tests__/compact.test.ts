@@ -81,17 +81,17 @@ describe("agentCompact / overWindow", () => {
     expect(agentModel(agent("codex"))).toBe("");
   });
 
-  it("marks agents over their model's window, Antigravity unsupported, unknown windows never over", () => {
+  it("marks agents over their model's window, Antigravity builtin (unconfigurable), unknown windows never over", () => {
     const rows = agentCompact(r, 500_000, windows);
     expect(rows.map((x) => [x.state, x.window])).toEqual([
       ["ok", 1_000_000],
       ["over", 400_000],
-      ["unsupported", null],
+      ["builtin", null],
       ["over", 200_000],
     ]);
     expect(overWindow(rows)).toEqual({ index: 1, model: "gpt-5.5", window: 400_000 });
-    expect(agentCompact(r, 5_000_000, {}).map((x) => x.state)).toEqual(["ok", "ok", "unsupported", "ok"]);
-    expect(agentCompact(r, null, windows).map((x) => x.state)).toEqual(["ok", "ok", "unsupported", "ok"]);
+    expect(agentCompact(r, 5_000_000, {}).map((x) => x.state)).toEqual(["ok", "ok", "builtin", "ok"]);
+    expect(agentCompact(r, null, windows).map((x) => x.state)).toEqual(["ok", "ok", "builtin", "ok"]);
   });
 
   it("warns only for an enabled agent", () => {

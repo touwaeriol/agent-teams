@@ -45,7 +45,10 @@ export function effectiveThreshold(r: Pick<RoleView, "compact_at_tokens">, defau
 /** The model an agent runs: its own, else its runtime's built-in default ("" when that is unnamed). */
 export const agentModel = (a: Pick<RoleAgent, "runtime" | "model">): string => a.model || runtimeSpec(a.runtime).builtinModel;
 
-export type AgentCompactState = "ok" | "over" | "unsupported";
+export type AgentCompactState = "ok" | "over" | "builtin";
+
+/** Why a builtin agent ignores the threshold (#158: agy compacts itself, ACP exposes no setting). */
+export const builtinCompactNote = () => $t("Antigravity 自己约在 512K 时压缩，阈值不能配置，这里的设置对它不生效");
 
 export interface AgentCompact {
   agent: RoleAgent;
@@ -54,11 +57,11 @@ export interface AgentCompact {
   state: AgentCompactState;
 }
 
-/** Per agent: its model's window and whether the threshold applies (Antigravity ignores it) or exceeds that window. */
+/** Per agent: its model's window and whether the threshold applies (Antigravity compacts on its own, unconfigurable) or exceeds that window. */
 export function agentCompact(r: Parameters<typeof roleAgents>[0], tokens: number | null, windows: Record<string, number> | null | undefined): AgentCompact[] {
   return roleAgents(r).map((agent) => {
     const window = windows?.[agentModel(agent)] ?? null;
-    if (!runtimeSpec(agent.runtime).compacts) return { agent, window, state: "unsupported" };
+    if (!runtimeSpec(agent.runtime).compacts) return { agent, window, state: "builtin" };
     return { agent, window, state: tokens != null && window != null && tokens > window ? "over" : "ok" };
   });
 }

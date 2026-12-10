@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // 上下文自动压缩阈值 of a role (#157): empty inherits the team default (then each runtime's own); a value at least
-// 100k. Per agent: its model's observed window and whether the runtime takes the threshold (Antigravity ignores it).
+// 100k. Per agent: its model's observed window and whether the runtime takes the threshold (Antigravity compacts on its own,
+// around 512K, and cannot be configured).
 // A threshold above a model's window is only a warning, never a block.
 import { $t } from "@/i18n";
 import { computed } from "vue";
 import type { RoleDefaults, RoleView } from "@/api/views";
 import StatusBadge from "@/components/common/StatusBadge.vue";
 import type { Tone } from "@/components/common/tone";
-import { agentCompact, agentModel, compactProblem, effectiveThreshold, overWindow, tokenText, type AgentCompact } from "@/lib/compact";
+import { agentCompact, agentModel, builtinCompactNote, compactProblem, effectiveThreshold, overWindow, tokenText, type AgentCompact } from "@/lib/compact";
 import { runtimeLabel } from "@/lib/runtimes";
 import TokenInput from "./TokenInput.vue";
 
@@ -19,10 +20,10 @@ const team = computed(() => tokenText(props.defaults.compact_at_tokens) || $t("�
 const problem = computed(() => compactProblem(own.value));
 const rows = computed(() => agentCompact(props.role, problem.value ? null : effective.value.tokens, props.windows));
 const over = computed(() => overWindow(rows.value));
-const BADGE: Record<AgentCompact["state"], (x: AgentCompact) => { tone: Tone; label: string }> = {
+const BADGE: Record<AgentCompact["state"], (x: AgentCompact) => { tone: Tone; label: string; title?: string }> = {
   ok: () => ({ tone: "ok", label: $t("支持") }),
   over: (x) => ({ tone: "warn", label: $t("超出 · 按 {w} 算", { w: tokenText(x.window) }) }),
-  unsupported: () => ({ tone: "neutral", label: $t("不支持 · 忽略") }),
+  builtin: () => ({ tone: "neutral", label: $t("自带 · 不可配"), title: builtinCompactNote() }),
 };
 const set = (v: number | null | undefined) => emit("change", { compact_at_tokens: v ?? null });
 </script>

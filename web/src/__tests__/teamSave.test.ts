@@ -278,13 +278,13 @@ describe("the compaction threshold", () => {
     expect(barButton("保存").disabled).toBe(true);
   });
 
-  it("warns, never blocks, when the threshold is above a model's window; Antigravity is marked unsupported", async () => {
+  it("warns, never blocks, when the threshold is above a model's window; Antigravity is marked builtin", async () => {
     stub();
     const { w } = await page();
     await open(w, "reviewer");
     await type(threshold(w), "300k");
     expect(w.get("[data-compact-over]").text()).toContain("超过了方案 1 模型 claude-sonnet-5-5 的上下文长度 200k");
-    expect(w.findAll("[data-compact-row] [data-compact-state]").map((b) => b.attributes("data-compact-state"))).toEqual(["over", "unsupported"]);
+    expect(w.findAll("[data-compact-row] [data-compact-state]").map((b) => b.attributes("data-compact-state"))).toEqual(["over", "builtin"]);
     await saveNow();
     expect(putRole("reviewer").compact_at_tokens).toBe(300000);
   });
